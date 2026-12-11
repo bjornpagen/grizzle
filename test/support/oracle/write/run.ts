@@ -530,7 +530,8 @@ const loggedContext = (
 	...ctx,
 	pool: {
 		...ctx.pool,
-		lease: Effect.map(ctx.pool.lease, (session) => loggedSession(session, log, immediate))
+		lease: (deadline) =>
+			Effect.map(ctx.pool.lease(deadline), (session) => loggedSession(session, log, immediate))
 	}
 })
 

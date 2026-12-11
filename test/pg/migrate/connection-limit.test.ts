@@ -40,6 +40,7 @@ import {
 import { roleNameOf } from "#adapter/served/served.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { login, relation, role, schema } from "#compiler/public/schema.ts"
+import { leaseOf } from "#test/support/deadline.ts"
 import { Id } from "#test/support/ids.ts"
 import { noPlaceholders, type Version } from "#test/support/install-migrate.ts"
 import { migrated } from "#test/support/installed.ts"
@@ -178,7 +179,7 @@ const limitCase = (limits: Limits, c: Case<LimitFeature>) =>
 		)
 		const leases = yield* Effect.forEach(pools, ({ pool }) =>
 			Effect.forkScoped(
-				pool.lease.pipe(
+				leaseOf(pool).pipe(
 					Effect.flatMap((session) => rowsOn(session, "SELECT 'leased'::text", [])),
 					Effect.scoped
 				)
@@ -208,7 +209,7 @@ const limitCase = (limits: Limits, c: Case<LimitFeature>) =>
 					}),
 					own
 				)
-				const lease = yield* Effect.forkScoped(pool.lease.pipe(Effect.scoped))
+				const lease = yield* Effect.forkScoped(leaseOf(pool).pipe(Effect.scoped))
 				yield* refusedTwice(tap, lease)
 				return { pool, lease }
 			})

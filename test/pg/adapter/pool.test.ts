@@ -26,6 +26,7 @@ import {
 	type WaitFeature,
 	waitEnds
 } from "#test/pg/adapter/pool.fixtures.ts"
+import { leaseOf } from "#test/support/deadline.ts"
 import {
 	backendPidOf,
 	backendState,
@@ -69,7 +70,7 @@ export const adapterSessionPoolsReleaseWaitsForAnIdleSessionsBackendToExitUntilT
 							layerScope
 						)
 						const leaseScope = yield* Scope.fork(scope)
-						const session = yield* Scope.provide(pool.lease, leaseScope)
+						const session = yield* Scope.provide(leaseOf(pool), leaseScope)
 						const pid = yield* backendPidOf(session)
 						yield* rowsOn(session, oneTemporaryTableSql, [])
 						const [temporary] = yield* rowsOn(session, temporarySchemaSql, [])
@@ -169,7 +170,7 @@ export const adapterSessionPoolsReleaseReturnsOnceNoBackendOfItsIdleSessionsIsLe
 							Effect.all(
 								Array.from({ length: k.sessions }, () =>
 									Effect.gen(function* () {
-										const session = yield* pool.lease
+										const session = yield* leaseOf(pool)
 										if (k.tables > 0) {
 											yield* rowsOn(session, temporaryTablesSql(k.tables), [])
 										}

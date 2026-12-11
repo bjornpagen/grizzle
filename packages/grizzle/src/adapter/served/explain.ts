@@ -1,6 +1,7 @@
 import { Array as Arr, Effect, Result, type Scope } from "effect"
 import { type BoundInputs, type HostCall, hostInputs, writeStatements } from "#adapter/apply/run.ts"
-import type { ServedDbContext } from "#adapter/db/context.ts"
+import { dbCallDeadline, type ServedDbContext } from "#adapter/db/context.ts"
+import type { CallDeadline } from "#adapter/deadline.ts"
 import { type ReadError, ReadFailure } from "#adapter/errors/execution.ts"
 import { InputRejected, UnreadableAnswer } from "#adapter/errors/failures.ts"
 import { decodeExecuted, decodePlan } from "#adapter/explain/plan.ts"
@@ -162,14 +163,16 @@ const plansOf = Effect.fn("plansOf")(function* <R>(
 		statements: ReadonlyArray<Explained>,
 		outcomes: ReadonlyArray<BatchOutcome>
 	) => Result.Result<R, ReadFailure>
-): Effect.fn.Return<R, ReadError, Scope.Scope> {
+): Effect.fn.Return<R, ReadError, Scope.Scope | CallDeadline> {
+	const deadline = yield* dbCallDeadline(ctx)
 	const session = yield* Effect.mapError(
-		ctx.pool.lease,
+		ctx.pool.lease(deadline),
 		leaseRefused((reason) => new ReadFailure({ reason }))
 	)
 	const statements = yield* Effect.fromResult(made(session))
 	const outcomes = yield* runFramed(
 		session,
+		deadline,
 		{
 			...frame,
 			prologue: ctx.prologue,
@@ -195,7 +198,11 @@ const unread = (): void => undefined
  */
 const explainReadBy =
 	<P>(mode: Mode<P>) =>
-	(ctx: ServedDbContext, installed: ServedTables, call: ReadCall): Effect.Effect<P, ReadError> =>
+	(
+		ctx: ServedDbContext,
+		installed: ServedTables,
+		call: ReadCall
+	): Effect.Effect<P, ReadError, CallDeadline> =>
 		call.open(unread).pipe(
 			Effect.mapError((reason) => new ReadFailure({ reason })),
 			Effect.flatMap((opened) => {
@@ -231,7 +238,7 @@ export const explainChange = (
 	installed: ServedTables,
 	change: LoadedChange,
 	host: HostCall
-): Effect.Effect<ReadonlyArray<StatementPlan>, ReadError> =>
+): Effect.Effect<ReadonlyArray<StatementPlan>, ReadError, CallDeadline> =>
 	Effect.flatMap(boundChange(change, host), ({ inputs, backs }) => {
 		const entry = change.entry
 		/**

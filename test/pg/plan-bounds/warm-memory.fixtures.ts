@@ -18,6 +18,7 @@ import {
 } from "#test/pg/plan-bounds/planned-queries.fixtures.ts"
 import { ordinarySession } from "#test/support/ambient.ts"
 import { isRefusal, readOnce, writeOnce } from "#test/support/calls.ts"
+import { bounded } from "#test/support/deadline.ts"
 import { installGenerated } from "#test/support/install-migrate.ts"
 import type { SqlError } from "#test/support/pg.ts"
 import { defaultPool, poolFor } from "#test/support/pg/adapter/support.ts"
@@ -144,4 +145,4 @@ export const warmedMemory = (
 			total: Number(total),
 			used: Number(used)
 		}))
-	})
+	}).pipe(bounded)

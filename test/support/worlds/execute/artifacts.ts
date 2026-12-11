@@ -28,6 +28,7 @@ import {
 	testCompile
 } from "#test/support/compile.ts"
 import { conservativePageRuntime } from "#test/support/conservative.ts"
+import { bounded } from "#test/support/deadline.ts"
 import { parsedSchemaName } from "#test/support/kernel/naming.ts"
 import { flown, readThrough } from "#test/support/read-calls.ts"
 import { factKeySet, sameFact } from "#test/support/worlds/model/host.ts"
@@ -305,7 +306,7 @@ export const onceAgrees = <E>(
 		const once = readOnce(memberCalls(ctx, member))
 		const viaOnce = yield* read({
 			fields: flight.fields,
-			read: (input) => Effect.orDie(once(input))
+			read: (input) => Effect.orDie(once(input)).pipe(bounded)
 		})
 		return sameDelivery(viaFlight, viaOnce)
 	}).pipe(Effect.orDie)

@@ -22,6 +22,7 @@ import { Db } from "#adapter/public/db.ts"
 import { admittedIdentifier, identifierOf, identity, liveSlotOf } from "#compiler/core/identity.ts"
 import { admitInet } from "#compiler/scalar/values/net.ts"
 import { succeeded } from "#test/support/assert.ts"
+import { perTestRead } from "#test/support/deadline.ts"
 import { campusAt, campusTemplate } from "#test/support/pg/net/network.fixtures.ts"
 import { servedGenerated } from "#test/support/served-db.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
@@ -56,7 +57,9 @@ export const eachDatabaseOfOneInstallationHoldsTheSlotOfItsOwnLeader = property.
 										token: tokenOf({}),
 										attested: { Origin: { address: anyOrigin } }
 									})
-									const first = yield* Stream.runHead(db.workload.networks.watch())
+									const first = yield* Stream.runHead(
+										db.workload.networks.watch().pipe(perTestRead)
+									)
 									assert.ok(Option.isSome(first), "the watch answers its first event")
 								}),
 								context

@@ -25,6 +25,7 @@ import {
 import type { AnyLogin } from "#compiler/public/schema.ts"
 import { type HttpConfigRefused, type HttpHandler, httpHandler } from "#http/index.ts"
 import { jsonOf } from "#test/support/chunked.ts"
+import { bounded, perTestRead, testSla } from "#test/support/deadline.ts"
 import { readStream } from "#test/support/event-stream.ts"
 import { hangLimit } from "#test/support/limits.ts"
 import { commitDirectly, commitStatements } from "#test/support/live/direct.ts"
@@ -175,20 +176,22 @@ const byName = (callsOf: (name: string) => Effect.Effect<ServedCalls, CallError>
 			switch (member.shape) {
 				case "list":
 				case "answeredList":
-					return member.once(input)
+					return member.once(input).pipe(bounded)
 				case "write":
 					return Effect.die(misnamed(name, "a write"))
 			}
 		}),
 	write: (name, input) =>
 		Effect.flatMap(callsOf(name), (member) =>
-			member.shape === "write" ? member.once(input) : Effect.die(misnamed(name, "a read"))
+			member.shape === "write"
+				? member.once(input).pipe(bounded)
+				: Effect.die(misnamed(name, "a read"))
 		),
 	watch: (name, input) =>
 		Effect.map(callsOf(name), (member): Stream.Stream<LiveValue, CallError> => {
 			switch (member.shape) {
 				case "list":
-					return readiesOf(member.watch(input))
+					return readiesOf(member.watch(input).pipe(perTestRead))
 				case "answeredList":
 					return Stream.die(misnamed(name, "a read at its call's instant, never watched"))
 				case "write":
@@ -340,7 +343,7 @@ export const liveSurfaces = (
 ): Effect.Effect<LiveSurfaces, HttpConfigRefused, DbLayerOf<AnyLogin, "transaction">> =>
 	Effect.gen(function* () {
 		const inProcess = yield* inProcessCalls(file, role, token)
-		const handler = yield* httpHandler({ logins: [file], heartbeatMs: hangLimit })
+		const handler = yield* httpHandler({ logins: [file], heartbeatMs: hangLimit, sla: testSla })
 		return { inProcess, http: httpCalls(handler, file, role, token), raw: rawCall(handler) }
 	})
 
@@ -417,7 +420,7 @@ export const liveRegistrations = (
 					`the served member ${name} of role ${role}`
 				)
 				const started = yield* defined(
-					Option.getOrUndefined(liveRead(opened.ctx, member, input)),
+					Option.getOrUndefined(liveRead(opened.ctx, member, input, testSla)),
 					`the served member ${name}, a read`
 				)
 				return yield* registeredFrom(started)

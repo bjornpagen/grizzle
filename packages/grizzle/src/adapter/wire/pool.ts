@@ -14,8 +14,9 @@
  * wait for a session is the lease's own: its ask takes one of the pool's `max`
  * permits, or waits for one in order, before pg's Pool is asked for a client, and the permit is held until pg has
  * that client back, so pg's Pool always has an idle client or room and never keeps a lease waiting for one, holding
- * an ask only for the turn it takes to hand an idle client over. The lease waits, interruptibly and with no deadline
- * of its own, only for its ask to settle: the caller's own timeout bounds it. A permit and a client move between the
+ * an ask only for the turn it takes to hand an idle client over. The lease waits, interruptibly, only for its ask to
+ * settle or for its call's deadline (adapter/deadline.ts), whichever comes first: past the deadline its ask is
+ * withdrawn, AcquireTimedOut at the stage it stood at. A permit and a client move between the
  * ask, pg's callback and the lease only in plain synchronous code, so no interruption at any step can drop one. A
  * wait that is interrupted leaves nothing behind: a connection still being opened for a lease that left is cut
  * (cutAttempt), and a client that arrives for it is closed, never kept idle (no lease took it, so none read its reap
@@ -72,11 +73,14 @@ import {
 	Result
 } from "effect"
 import type { Scope } from "effect"
+import { type Deadline, passed } from "#adapter/deadline.ts"
 import { AdviceUnloaded } from "#adapter/errors/execution.ts"
 import {
 	type AcquireRefusal,
+	AcquireTimedOut,
 	ConnectionClosed,
 	LayerReleased,
+	type LeaseStage,
 	NoCancelKey,
 	type ServerError
 } from "#adapter/errors/failures.ts"
@@ -91,6 +95,7 @@ import type {
 } from "#adapter/types/driver.ts"
 import {
 	type ApartFailure,
+	byDeadline,
 	oneShotStatement,
 	rowsAlone,
 	runApart,
@@ -147,9 +152,29 @@ interface Reaping extends Opened {
  * setting it reads.
  */
 const readWindow = (
-	session: Session
-): Effect.Effect<Option.Option<ReapWindow>, ApartFailure | ServerError> =>
-	Effect.map(rowsAlone(session, oneShotStatement(session.controls.reapWindow, [])), windowOf)
+	session: Session,
+	deadline: Deadline
+): Effect.Effect<Option.Option<ReapWindow>, ApartFailure | ServerError | AcquireTimedOut> =>
+	Effect.map(
+		byDeadline(
+			session,
+			deadline,
+			rowsAlone(session, oneShotStatement(session.controls.reapWindow, [])),
+			sealTimedOut,
+			sealExpired
+		),
+		windowOf
+	)
+
+/** A lease's deadline passed at its session's first read or probe (AcquireTimedOut `seal`). */
+const sealTimedOut = (): AcquireTimedOut => new AcquireTimedOut({ stage: "seal" })
+
+/**
+ * A first read's or a probe's failure once the lease's deadline passed first, its session destroyed for it: the lost
+ * connection is the deadline's, AcquireTimedOut `seal`; a failure an answer decided before stands.
+ */
+const sealExpired = <E extends { readonly _tag: string }>(failure: E): E | AcquireTimedOut =>
+	failure._tag === "ConnectionLost" ? sealTimedOut() : failure
 
 /** The one row of a read of the reap window as its window, or none (readWindow). */
 const windowOf = (rows: OutputRows): Option.Option<ReapWindow> => {
@@ -178,17 +203,28 @@ export const sealRefused = (failure: ServerError): AdviceUnloaded | ServerError 
  * any statement of a caller's, so the session is sealed by its pool before any SQL of anyone else's runs on it, and its
  * secret is the pool's alone; a seal that refuses the session's libraries refuses the lease (sealRefused). None where
  * the server answers anything but the window's one row and the seal's one row of one nonempty text, which the lease
- * refuses as a defect (leaseWith).
+ * refuses as a defect (leaseWith). Both reads run by the lease's deadline (wire/batch.ts byDeadline): one it ends is
+ * AcquireTimedOut at stage `seal`.
  */
 const firstRead = (
 	session: Session,
-	seal: EmittedText
-): Effect.Effect<Option.Option<Opened>, ApartFailure | ServerError | AdviceUnloaded> =>
+	seal: EmittedText,
+	deadline: Deadline
+): Effect.Effect<
+	Option.Option<Opened>,
+	ApartFailure | ServerError | AdviceUnloaded | AcquireTimedOut
+> =>
 	Effect.flatMap(
-		runApart(session, [
-			oneShotStatement(session.controls.reapWindow, []),
-			oneShotStatement(seal, [])
-		]),
+		byDeadline(
+			session,
+			deadline,
+			runApart(session, [
+				oneShotStatement(session.controls.reapWindow, []),
+				oneShotStatement(seal, [])
+			]),
+			sealTimedOut,
+			sealExpired
+		),
 		(answers) =>
 			Effect.map(
 				Effect.all([
@@ -224,10 +260,22 @@ export const leaseRefused =
 	(refusal: LeaseRefusal): W | AdviceUnloaded =>
 		refusal._tag === "AdviceUnloaded" ? refusal : wrapped(refusal)
 
-/** Whether a first read failed at the seal's refusal of the session's libraries (sealRefused). */
-const unadvised = (cause: Cause.Cause<ApartFailure | ServerError | AdviceUnloaded>): boolean => {
+/**
+ * What a first read or a probe failed with that refuses its lease as itself: the seal's refusal of the session's
+ * libraries (sealRefused, AdviceUnloaded), or the lease's deadline passed (AcquireTimedOut `seal`); none for any other
+ * failure, a dead session's among them.
+ */
+const leaseRefusalIn = (
+	cause: Cause.Cause<ApartFailure | ServerError | AdviceUnloaded | AcquireTimedOut>
+): Option.Option<AdviceUnloaded | AcquireTimedOut> => {
 	const failure = Cause.findError(cause)
-	return Result.isSuccess(failure) && failure.success._tag === "AdviceUnloaded"
+	if (Result.isFailure(failure)) {
+		return Option.none()
+	}
+	const found = failure.success
+	return found._tag === "AdviceUnloaded" || found._tag === "AcquireTimedOut"
+		? Option.some(found)
+		: Option.none()
 }
 
 /**
@@ -237,6 +285,32 @@ const unadvised = (cause: Cause.Cause<ApartFailure | ServerError | AdviceUnloade
 type Settled =
 	| { readonly _tag: "connected"; readonly client: PgPoolClient }
 	| { readonly _tag: "refused"; readonly failure: Effect.Effect<never, AcquireRefusal> }
+
+/** What a lease's wait came to: its ask settled, or its deadline passed first (leaseWith). */
+type Waited = Settled | { readonly _tag: "timedOut" }
+
+const timedOut: Waited = { _tag: "timedOut" }
+
+/**
+ * What a lease whose deadline passed fails with, by its ask's state then: AcquireTimedOut at the stage it stood at,
+ * queued for a permit `lease`, cooling `cooling`, asking pg's Pool (a connection being made or an idle client being
+ * handed over) or answered with a client it never took `connect`; and an ask refused, its refusal, the answer that
+ * came first.
+ */
+const expiredAt = (state: AskState): Effect.Effect<never, AcquireRefusal> => {
+	const at = (stage: LeaseStage) => Effect.fail(new AcquireTimedOut({ stage }))
+	switch (state._tag) {
+		case "queued":
+			return at("lease")
+		case "cooling":
+			return at("cooling")
+		case "connecting":
+		case "connected":
+			return at("connect")
+		case "refused":
+			return state.failure
+	}
+}
 
 /**
  * Where one lease's ask for a client stands, and so who holds its permit: queued for a permit, holding none; connecting,
@@ -403,8 +477,8 @@ const answerAttempt =
  * 2^(refusals − 1). PostgreSQL counts a starting backend before it checks the role's limit (miscinit.c
  * InitializeSessionUserId), so asks refused together, of this pool or another process's, met the same count: drawn
  * apart, they ask again apart. Each most is one latency past the sum of every earlier most, so a slot that frees is
- * asked for within about the time the ask had already waited, and no wait outlasts its lease: the lease's own
- * interruption ends it (wire/pool.ts withdraw), as it ends every wait of a lease.
+ * asked for within about the time the ask had already waited, and no wait outlasts its lease: the lease's interruption
+ * or its call's deadline ends it (wire/pool.ts withdraw), as it ends every wait of a lease.
  *
  * @limitKind derived
  * @owner the session pool (wire/pool.ts makePool, an ask's cooling)
@@ -480,8 +554,11 @@ export interface SessionPool {
 	readonly seal: EmittedText
 	/** pg's Pool, holding the pool's bounds. */
 	readonly native: PgPool
-	/** A session for the scope, sealed by the pool at its first lease (firstRead), with its seal's secret. */
-	readonly lease: Effect.Effect<SealedSession, LeaseRefusal, Scope.Scope>
+	/**
+	 * A session for the scope, sealed by the pool at its first lease (firstRead), with its seal's secret, had by
+	 * `deadline`, the call's: past it, AcquireTimedOut at the stage the lease stood at, its ask withdrawn.
+	 */
+	readonly lease: (deadline: Deadline) => Effect.Effect<SealedSession, LeaseRefusal, Scope.Scope>
 	/** Open connections: leased, idle, or still being established. */
 	readonly size: Effect.Effect<number>
 	/** The pool's permits and its waiting leases, read in one step (PoolState). */
@@ -846,12 +923,16 @@ export const makePool = (config: PoolConfig): Effect.Effect<SessionPool, never, 
 		 * session is read before its probe, so from the decision on its session's state until its client is counted leased
 		 * nothing yields to another fiber, the pool's end among them.
 		 *
-		 * Only the wait for the ask to settle is interruptible, and it carries nothing and has no deadline: an interrupted
-		 * lease withdraws its ask in one step, without interruption, so a client that arrived for it goes back with its
-		 * permit, and a leased client is always released.
+		 * Only the wait for the ask to settle is interruptible, and it carries nothing: it ends at the ask's settling or at
+		 * `deadline`, the call's, whichever comes first. A lease interrupted, or whose deadline passed, withdraws its ask in
+		 * one step, without interruption, so a client that arrived for it goes back with its permit, a connection it was
+		 * making is cut (cutAttempt), and a leased client is always released; past the deadline it fails AcquireTimedOut at
+		 * the stage its ask stood at (expiredAt). The first read and the probe run by the same deadline: one it ends
+		 * refuses the lease AcquireTimedOut at stage `seal`, its client closed.
 		 */
 		const leaseWith = (
-			replacements: number
+			replacements: number,
+			deadline: Deadline
 		): Effect.Effect<SealedSession, LeaseRefusal, Scope.Scope> =>
 			Effect.uninterruptibleMask((restore) =>
 				Effect.gen(function* () {
@@ -860,12 +941,27 @@ export const makePool = (config: PoolConfig): Effect.Effect<SessionPool, never, 
 					}
 					const context = yield* Effect.context()
 					const asked = newAsk(context.pipe(Effect.runPromiseWith))
-					const waited = yield* Effect.exit(restore(Deferred.await(asked.settled)))
+					const waited = yield* Effect.exit(
+						restore(
+							Effect.raceFirst(
+								asked.settled.pipe(
+									Deferred.await,
+									Effect.map((settled): Waited => settled)
+								),
+								Effect.as(passed(deadline), timedOut)
+							)
+						)
+					)
 					if (Exit.isFailure(waited)) {
 						withdraw(asked)
 						return yield* Effect.failCause(waited.cause)
 					}
 					const settled = waited.value
+					if (settled._tag === "timedOut") {
+						const expiry = expiredAt(asked.state)
+						withdraw(asked)
+						return yield* expiry
+					}
 					if (settled._tag === "refused") {
 						return yield* settled.failure
 					}
@@ -884,8 +980,8 @@ export const makePool = (config: PoolConfig): Effect.Effect<SessionPool, never, 
 							: yield* Effect.exit(
 									restore(
 										known === undefined
-											? firstRead(session, config.seal)
-											: Effect.map(readWindow(session), (window) =>
+											? firstRead(session, config.seal, deadline)
+											: Effect.map(readWindow(session, deadline), (window) =>
 													Option.map(window, (w): Opened => ({ window: w, secret: known.secret }))
 												)
 									)
@@ -894,9 +990,10 @@ export const makePool = (config: PoolConfig): Effect.Effect<SessionPool, never, 
 						yield* untaken(asked, client)
 						return yield* Effect.interrupt
 					}
-					if (Exit.isFailure(read) && unadvised(read.cause)) {
+					const refusal = Exit.isFailure(read) ? leaseRefusalIn(read.cause) : Option.none()
+					if (Option.isSome(refusal)) {
 						yield* untaken(asked, client)
-						return yield* new AdviceUnloaded()
+						return yield* refusal.value
 					}
 					if (session.state() !== "open") {
 						yield* untaken(asked, client)
@@ -904,7 +1001,7 @@ export const makePool = (config: PoolConfig): Effect.Effect<SessionPool, never, 
 							return yield* new LayerReleased()
 						}
 						if (replacements > 0) {
-							return yield* restore(leaseWith(replacements - 1))
+							return yield* restore(leaseWith(replacements - 1, deadline))
 						}
 						return yield* new ConnectionClosed()
 					}
@@ -936,7 +1033,7 @@ export const makePool = (config: PoolConfig): Effect.Effect<SessionPool, never, 
 			role: spec.role,
 			seal: config.seal,
 			native,
-			lease: leaseWith(max),
+			lease: (deadline) => leaseWith(max, deadline),
 			size: Effect.sync(() => native.totalCount),
 			state: Effect.sync((): PoolState => ({
 				free: permits._tag === "free" ? permits.count : 0,

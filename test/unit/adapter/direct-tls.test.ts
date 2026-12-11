@@ -58,6 +58,7 @@ import type { ConnectionCredential, DbConnection } from "#adapter/types/layer.ts
 import { makePool } from "#adapter/wire/pool.ts"
 import { connectSession, destroyWire, type Session, sessionClient } from "#adapter/wire/session.ts"
 import { servedSession } from "#compiler/program/session.ts"
+import { leaseOf } from "#test/support/deadline.ts"
 import { scriptedSeal } from "#test/support/flight/scripted.ts"
 import { policyServer } from "#test/support/memory-tls.ts"
 import { parsedConnection } from "#test/support/pg.ts"
@@ -679,7 +680,7 @@ export const aClosingPoolIsAttachedAndClosesItsIdleSessionsAtItsServersReapWindo
 							seal: scriptedSeal
 						})
 						assert.equal(server.accepted.length, 0, "nothing connects before a lease")
-						yield* Effect.scoped(pool.lease)
+						yield* Effect.scoped(leaseOf(pool))
 						if (kind === "kept") {
 							yield* wallClock(idleSessionTimeoutMs * 4)
 							assert.equal(attached.length, 0, "a kept pool is attached to nothing")

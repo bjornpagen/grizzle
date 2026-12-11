@@ -63,6 +63,7 @@ import { changeSetOver } from "#compiler/write/changeset/value.ts"
 import { ambientOwner, ordinarySession } from "#test/support/ambient.ts"
 import { writeOnce } from "#test/support/calls.ts"
 import { filledSql } from "#test/support/compile.ts"
+import { bounded } from "#test/support/deadline.ts"
 import { Id } from "#test/support/ids.ts"
 import {
 	generatedDrafting,
@@ -1588,7 +1589,7 @@ const real = (
 		"add stored generated columns in bulk": modelOnly,
 		"add a field filled by a data step": modelOnly,
 		migrate: (p, before, after) =>
-			Effect.as(migration(h, before, after, p.batch, observer, note), took)
+			Effect.as(migration(h, before, after, p.batch, observer, note), took).pipe(bounded)
 	}
 }
 

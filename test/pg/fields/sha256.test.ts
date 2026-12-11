@@ -39,6 +39,7 @@ import {
 	wrongLength
 } from "#test/pg/fields/sha256.fixtures.ts"
 import { listedRows, writeAnswerOf } from "#test/support/calls.ts"
+import { bounded } from "#test/support/deadline.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
 import { probe } from "#test/support/pg/physical/checks.ts"
 import { openedIn } from "#test/support/pg/reads/support.ts"
@@ -167,7 +168,7 @@ export const aDigestRoundTripsAKeyOverItHoldsAnyPathAndAParameterOfItFindsItsRow
 							"PostgreSQL stores each digest as SHA-256 of its path's UTF-8, of its length"
 						)
 					}).pipe(Effect.scoped, Effect.provideService(Substrate, taken.substrate))
-				),
+				).pipe(bounded),
 		oracle: {
 			kind: "second-implementation",
 			name: "the digests written, and PostgreSQL's sha256 over each path's UTF-8 and its octet_length"

@@ -19,6 +19,7 @@ import {
 	powersOf,
 	type Subject
 } from "#test/pg/served/context-imports.fixtures.ts"
+import { bounded } from "#test/support/deadline.ts"
 import { servedFixture } from "#test/support/served-db.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
 import { withLayer } from "#test/support/with-layer.ts"
@@ -81,7 +82,8 @@ export const anImportOfAQueryMatchingAContextIsReadInTheSessionThatRunsItSoTwoSe
 							taken.substrate
 						)
 					),
-					Effect.scoped
+					Effect.scoped,
+					bounded
 				),
 		oracle: {
 			kind: "specification",

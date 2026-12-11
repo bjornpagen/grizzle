@@ -25,6 +25,7 @@ import { Db } from "#adapter/public/db.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
 import { ordersAt, ordersTemplate } from "#test/pg/write/clock-order/clock-order.fixtures.ts"
 import { writeAnswerOf } from "#test/support/calls.ts"
+import { bounded } from "#test/support/deadline.ts"
 import { servedFixture } from "#test/support/served-db.ts"
 import { ownerSession, Substrate } from "#test/support/substrate/substrate.ts"
 import { withLayer } from "#test/support/with-layer.ts"
@@ -109,7 +110,8 @@ export const aClocksGuardReadsItsScopesKeyByNameInEveryKeyOrder = property.exhau
 							taken.substrate
 						)
 					),
-					Effect.scoped
+					Effect.scoped,
+					bounded
 				),
 		oracle: { kind: "specification", name: `docs/reads-and-writes.md "Instants"` },
 		box: "rows of Ab, Ba or both at U's key ('k1', 2), filed by two calls in turn",

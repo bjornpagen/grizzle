@@ -89,6 +89,7 @@ import type { CallError } from "#compiler/live/index.ts"
 import { ChangeSet } from "#compiler/public/changeset.ts"
 import type { ParamMap } from "#compiler/types/core/phantom.ts"
 import { oneOf, readOnce, writeAnswerOf, writeOnce } from "#test/support/calls.ts"
+import { bounded } from "#test/support/deadline.ts"
 import { toInstant } from "#test/support/fixtures/api/domains.ts"
 import { statementLawId } from "#test/support/kernel/naming.ts"
 import type { SqlError } from "#test/support/pg.ts"
@@ -557,7 +558,8 @@ export default defineGate({
 									Effect.mapBoth({
 										onFailure: (error) => new PickFailed({ error }),
 										onSuccess: (row) => Option.map(row, (r) => trusted<Picked>(r))
-									})
+									}),
+									bounded
 								)
 					)
 				)
@@ -921,7 +923,7 @@ export default defineGate({
 						worker,
 						holders,
 						"fresh",
-						{ kind: "alongside", run: enqueueLoop },
+						{ kind: "alongside", run: enqueueLoop.pipe(bounded) },
 						false
 					)
 					bump(enqueueOutcomes, (yield* enqueueBatch)._tag)
@@ -1480,5 +1482,5 @@ export default defineGate({
 				]
 			}
 			return { cases, verdicts: { queue } }
-		})
+		}).pipe(bounded)
 })

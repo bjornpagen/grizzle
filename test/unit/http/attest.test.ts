@@ -21,6 +21,7 @@ import { Effect, Exit, Layer } from "effect"
 import { DbLayer } from "#adapter/public/layer.ts"
 import { trusted } from "#compiler/core/trusted.ts"
 import { httpHandler } from "#http/index.ts"
+import { testSla } from "#test/support/deadline.ts"
 import { ShelvingServed, shelvingConfig } from "#test/support/unit/adapter/services.fixtures.ts"
 import { attestGivens } from "#test/unit/http/attest.dictionary.ts"
 
@@ -31,7 +32,11 @@ type AttestFeature = "no attest built" | "an attest no role reads refused" | "no
  * is none, else its attest, a value the logins' types refuse (`never`), as the parse is handed it.
  */
 const configOf = (given: (typeof attestGivens)[number]) => {
-	const base = { logins: [ShelvingServed] as const, heartbeatMs: gRuntime.timerMinMs }
+	const base = {
+		logins: [ShelvingServed] as const,
+		heartbeatMs: gRuntime.timerMinMs,
+		sla: testSla
+	}
 	switch (given) {
 		case "none":
 			return base

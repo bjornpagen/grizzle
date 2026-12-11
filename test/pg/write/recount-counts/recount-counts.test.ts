@@ -29,6 +29,7 @@ import {
 	recountInstall,
 	recountTemplate
 } from "#test/pg/write/recount-counts/recount-counts.fixtures.ts"
+import { bounded } from "#test/support/deadline.ts"
 import { openedIn } from "#test/support/pg/reads/support.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
 import { withLayer } from "#test/support/with-layer.ts"
@@ -105,7 +106,7 @@ export const aWritesCountsNetEveryChangeOfAFamilysOwnerByItsWholeFactSoAPutOfThe
 						Substrate,
 						taken.substrate
 					)
-				),
+				).pipe(bounded),
 		oracle: {
 			kind: "specification",
 			name: "the owner's and the members' facts before and after, their difference counted"

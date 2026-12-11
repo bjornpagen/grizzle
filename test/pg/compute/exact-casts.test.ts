@@ -31,6 +31,7 @@ import {
 	rowsGen
 } from "#test/pg/compute/exact-casts.fixtures.ts"
 import { listedRows, writeAnswerOf } from "#test/support/calls.ts"
+import { bounded } from "#test/support/deadline.ts"
 import { openedIn } from "#test/support/pg/reads/support.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
 
@@ -93,7 +94,7 @@ export const aCastIntoAnExactIntegerOnPostgreSQLAgreesWithTheHostAndXsIntegersMa
 							Effect.scoped
 						)
 					}).pipe(Effect.scoped, Effect.provideService(Substrate, taken.substrate))
-				),
+				).pipe(bounded),
 		oracle: {
 			kind: "specification",
 			name: "xs:integer's lexical mapping, BigInt over the numeral"

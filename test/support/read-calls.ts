@@ -2,14 +2,10 @@ import { Effect } from "effect"
 import { dbReadFrame, type ServedDbContext } from "#adapter/db/context.ts"
 import { type ReadError, ReadFailure } from "#adapter/errors/execution.ts"
 import type { DecodedRow, ReadCall } from "#adapter/reader/stream.ts"
-import {
-	asReadFailure,
-	type BatchOutcome,
-	type BatchStatement,
-	runFramed
-} from "#adapter/wire/batch.ts"
+import { asReadFailure, type BatchOutcome, type BatchStatement } from "#adapter/wire/batch.ts"
 import { leaseRefused } from "#adapter/wire/pool.ts"
 import type { Advice } from "#compiler/core/advice.ts"
+import { framedNow, leaseOf } from "#test/support/deadline.ts"
 
 /**
  * A read member's call run through a flight of a suite's own (adapter/db/handles.ts readCallOf): what a suite reads when
@@ -24,10 +20,10 @@ export const flown = (
 	statement: BatchStatement,
 	advice: Advice
 ): Effect.Effect<ReadonlyArray<BatchOutcome>, ReadError> =>
-	ctx.pool.lease.pipe(
+	leaseOf(ctx.pool).pipe(
 		Effect.mapError(leaseRefused((reason) => new ReadFailure({ reason }))),
 		Effect.flatMap((session) =>
-			Effect.mapError(runFramed(session, dbReadFrame(ctx, advice), [statement]), asReadFailure)
+			Effect.mapError(framedNow(session, dbReadFrame(ctx, advice), [statement]), asReadFailure)
 		),
 		Effect.scoped
 	)

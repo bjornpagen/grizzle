@@ -1,5 +1,6 @@
 import { Array as Arr, Effect, Option } from "effect"
 import type { OnceCalls, WrittenOutcome } from "#adapter/db/handles.ts"
+import type { CallDeadline } from "#adapter/deadline.ts"
 import type { DecodedRow } from "#adapter/reader/stream.ts"
 import type { Plan, PlanFunction } from "#adapter/types/db.ts"
 import type { CallError, CallErrorOf, WriteOutcome } from "#compiler/live/index.ts"
@@ -55,7 +56,7 @@ export const writeAnswerOf = <Reads, R>(
 /** A read member's once over its rows, from its untyped calls: a write member here is a defect of the test. */
 export const readOnce =
 	(calls: OnceCalls) =>
-	(input: unknown): Effect.Effect<ReadonlyArray<DecodedRow>, CallError> => {
+	(input: unknown): Effect.Effect<ReadonlyArray<DecodedRow>, CallError, CallDeadline> => {
 		switch (calls.shape) {
 			case "list":
 			case "answeredList":
@@ -68,7 +69,7 @@ export const readOnce =
 /** A write member's once, from its untyped calls: a read member here is a defect of the test. */
 export const writeOnce =
 	(calls: OnceCalls) =>
-	(input: unknown): Effect.Effect<WrittenOutcome, CallError> =>
+	(input: unknown): Effect.Effect<WrittenOutcome, CallError, CallDeadline> =>
 		calls.shape === "write"
 			? calls.once(input)
 			: Effect.sync(() => defect("a write of a read member"))

@@ -2,6 +2,7 @@ import { assert } from "@bjornpagen/testing/assert"
 import { Effect, Formatter, type Scope } from "effect"
 import type { ServedDbContext } from "#adapter/db/context.ts"
 import { sqlstates } from "#compiler/core/sqlstate.ts"
+import { leaseOf } from "#test/support/deadline.ts"
 import { defaultPool, poolFor, rowsOn } from "#test/support/pg/adapter/support.ts"
 import type { Credentials } from "#test/support/substrate/session.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
@@ -85,7 +86,7 @@ export const oneFlight = <C extends ServedDbContext>(
 			transport: { kind: "given", transport: tap.transport },
 			pool: { kind: "kept", max: 1 }
 		})
-		yield* pool.lease.pipe(
+		yield* leaseOf(pool).pipe(
 			Effect.tap((leased) => rowsOn(leased, "SELECT 'warm'::text", [])),
 			Effect.scoped,
 			Effect.orDie

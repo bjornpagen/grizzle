@@ -56,6 +56,7 @@ import {
 	variantsTemplate
 } from "#test/pg/fields/variant.fixtures.ts"
 import { listedRows, writeAnswerOf } from "#test/support/calls.ts"
+import { bounded } from "#test/support/deadline.ts"
 import { parsedName } from "#test/support/kernel/naming.ts"
 import { openedIn } from "#test/support/pg/reads/support.ts"
 import { refusedLaws } from "#test/support/refused.ts"
@@ -231,7 +232,7 @@ export const aVariantRoundTrips = property.explore(space, {
 						Effect.scoped
 					)
 				}).pipe(Effect.scoped, Effect.provideService(Substrate, taken.substrate))
-			),
+			).pipe(bounded),
 	oracle: { kind: "second-implementation", name: "the values written" },
 	kept: [],
 	kills: [
@@ -334,7 +335,7 @@ export const anEmptyRelationOfAVariantAnswersNoRow = property.exhaust(finite(emp
 						Effect.scoped
 					)
 				}).pipe(Effect.scoped, Effect.provideService(Substrate, taken.substrate))
-			),
+			).pipe(bounded),
 	oracle: {
 		kind: "specification",
 		name: "a filter of no disjunct holds of no row, and an insert removes nothing"
@@ -475,7 +476,7 @@ export const aVariantOverASubsetHoldsItsArmsAlone = property.explore(space, {
 						Effect.scoped
 					)
 				}).pipe(Effect.scoped, Effect.provideService(Substrate, taken.substrate))
-			),
+			).pipe(bounded),
 	oracle: { kind: "specification", name: "the subset as the arms name it" },
 	kept: [],
 	kills: [
@@ -622,7 +623,7 @@ export const aVariantsEqualityIsItsIdentity = property.explore(identitySpace, {
 						Effect.scoped
 					)
 				}).pipe(Effect.scoped, Effect.provideService(Substrate, taken.substrate))
-			),
+			).pipe(bounded),
 	oracle: {
 		kind: "second-implementation",
 		name: "the reference model's identity and image of each value"
@@ -721,7 +722,7 @@ export const anExactIntegersImageIsItsValue = property.explore(exactGen, {
 						Effect.scoped
 					)
 				}).pipe(Effect.scoped, Effect.provideService(Substrate, taken.substrate))
-			),
+			).pipe(bounded),
 	oracle: {
 		kind: "second-implementation",
 		name: "the reference model's image of an exact integer"
@@ -840,7 +841,7 @@ export const aVariantsHostAdmissionIsItsDomain = property.exhaust(finite(replySp
 						Effect.scoped
 					)
 				}).pipe(Effect.scoped, Effect.provideService(Substrate, taken.substrate))
-			),
+			).pipe(bounded),
 	oracle: { kind: "second-implementation", name: "PostgreSQL, the variant's domain's CHECK" },
 	kept: [
 		{

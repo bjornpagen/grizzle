@@ -30,6 +30,7 @@ import { makeSubscriptions } from "#adapter/live/subscriptions.ts"
 import { Db } from "#adapter/public/db.ts"
 import { DbLayer } from "#adapter/public/layer.ts"
 import { httpHandler } from "#http/index.ts"
+import { bounded, testSla } from "#test/support/deadline.ts"
 import {
 	asCaller,
 	built,
@@ -186,7 +187,8 @@ export const aDbsCallRunsForTheCallerThatMakesItInProcessUnderItsCallersTraceOve
 							)
 							const handler = yield* httpHandler({
 								logins: [ShelvingServed],
-								heartbeatMs
+								heartbeatMs,
+								sla: testSla
 							}).pipe(Effect.provideContext(services), asCaller(built))
 							const [route] = fileRoutes(ShelvingServed.file)
 							assert.ok(route !== undefined, "the login serves its member's route")
@@ -251,7 +253,7 @@ export const aDbsCallRunsForTheCallerThatMakesItInProcessUnderItsCallersTraceOve
 								}
 							}
 						})
-					),
+					).pipe(bounded),
 			oracle: {
 				kind: "specification",
 				name: "services.ts ownServices: the caller each piece of work runs for"

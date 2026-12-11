@@ -47,6 +47,7 @@ import {
 } from "#test/pg/cli/cli.fixtures.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { readCatalog } from "#test/support/catalog/read.ts"
+import { bounded } from "#test/support/deadline.ts"
 import {
 	commandConnections,
 	configName,
@@ -188,7 +189,8 @@ export const configurations = property.explore(steeredAt(configGen, refusalAims)
 				Effect.provideServiceEffect(
 					Substrate,
 					Effect.map(caseSubstrate, (taken) => taken.substrate)
-				)
+				),
+				bounded
 			),
 	oracle: {
 		kind: "second-implementation",

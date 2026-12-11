@@ -46,6 +46,7 @@ import {
 	subjectOf
 } from "#test/pg/write/entry-owner-append/member-entry.fixtures.ts"
 import { writeAnswerOf } from "#test/support/calls.ts"
+import { bounded } from "#test/support/deadline.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
 import { servedFixture } from "#test/support/served-db.ts"
 import { pgErrorFields } from "#test/support/substrate/errors.ts"
@@ -250,7 +251,7 @@ export const aFamilysMembersInsertedThroughAClaimsEntryAreWrittenBesideTheirOwne
 									added ? Arr.map(members, (x) => [String(x.owner), String(x.m), subject]) : [],
 									`${label}: the stored members, each by the session's subject`
 								)
-							}),
+							}).pipe(bounded),
 							Substrate,
 							taken.substrate
 						)

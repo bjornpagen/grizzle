@@ -7,7 +7,6 @@ import {
 	type Frame,
 	oneShotStatement,
 	readFrame,
-	runFramed,
 	writeFrame
 } from "#adapter/wire/batch.ts"
 import { sealRefused } from "#adapter/wire/pool.ts"
@@ -15,6 +14,7 @@ import { identifierOf, identity } from "#compiler/core/identity.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
 import { noAdvice } from "#compiler/sql/advice.ts"
 import { firstCodes } from "#test/support/compile.ts"
+import { framedNow } from "#test/support/deadline.ts"
 import { fenceSql, prologueIn } from "#test/support/flight/model.ts"
 import { atName, parsedSchemaName } from "#test/support/kernel/naming.ts"
 import { draftChain, fromEmpty, noDeclarations } from "#test/support/migrate/kit.ts"
@@ -197,7 +197,7 @@ export const runCase = (x: AdviceCase) =>
 				}
 				const outcome: string = Result.isFailure(sealing)
 					? sealing.failure._tag
-					: yield* runFramed(sealing.success, frame, [statement]).pipe(
+					: yield* framedNow(sealing.success, frame, [statement]).pipe(
 							Effect.result,
 							Effect.map((ran) => (Result.isSuccess(ran) ? "ran" : ran.failure._tag))
 						)

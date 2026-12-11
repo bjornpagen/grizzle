@@ -4,7 +4,7 @@ import * as gClient from "@bjornpagen/grizzle/client"
 import * as gHttp from "@bjornpagen/grizzle/http"
 import * as gRuntime from "@bjornpagen/grizzle/runtime"
 import { verifyToken } from "@clerk/backend"
-import { Config, Effect, Layer, ManagedRuntime, Redacted, Result, Schema } from "effect"
+import { Config, Effect, Layer, ManagedRuntime, Redacted, Result, Schema, Stream } from "effect"
 import pgDriver from "pg"
 import type config from "#test/types/examples/fixtures/readme.ts"
 import type { Indexer, TrackerApp, UsageApi, Web } from "#test/types/examples/fixtures/readme.ts"
@@ -83,6 +83,12 @@ const web = ManagedRuntime.make(
 const bearer = (request: Request) =>
 	/^Bearer (.+)$/.exec(request.headers.get("authorization") ?? "")?.[1]
 
+/**
+ * A request's SLA, yours: every call of a request ends by it, `unavailable` (`timedOut`) where nothing committed, or
+ * `commitUnknown` once a write's COMMIT is sent and its answer has not come. grizzle states no bound of its own.
+ */
+const requestSla = Result.getOrThrow(gRuntime.Sla.parse("2 seconds"))
+
 /** GET /posts: the caller's organization's published posts. */
 export const GET = (request: Request) =>
 	web.runPromise(
@@ -94,11 +100,15 @@ export const GET = (request: Request) =>
 			const db = yield* gRuntime.Db.open(WebServed.roles.member, { token })
 			const posts = yield* db.workload.feed.once()
 			return Response.json(posts)
-		})
+		}).pipe(gRuntime.Deadline.provide(requestSla))
 	)
 
 /** Serve every program of `Web` at `POST /web/<role>/<program>` as `text/event-stream`. */
-export const handler = gHttp.httpHandler({ logins: [WebServed], heartbeatMs: 15_000 })
+export const handler = gHttp.httpHandler({
+	logins: [WebServed],
+	heartbeatMs: 15_000,
+	sla: requestSla
+})
 
 /**
  * Browser-safe typed client built once from `Web`'s type and OpenAPI document alone; each call reads the session's
@@ -131,6 +141,22 @@ export const productionUnderMoved =
 	gRuntime.Db.openMoved(UsageServed.roles.analyst, {}, Effect.succeed(0n))
 
 export const movedOpened = gRuntime.Db.openMoved(UsageMoved.roles.analyst, {}, Effect.succeed(0n))
+
+/** The web login's Db, as Db.open types it, and what its calls require beside it. */
+const webDb = gRuntime.Db.open(WebServed.roles.member, { token: "token" })
+type WebCalls = Effect.Success<typeof webDb>["workload"]
+type FeedOnce = ReturnType<WebCalls["feed"]["once"]>
+type WriteWatch = ReturnType<WebCalls["write"]["watch"]>
+
+/** A call requires its caller's deadline, CallDeadline, which Deadline.provide(sla) discharges: a once, a write's watch. */
+export const onceRequiresItsDeadline: [Effect.Services<FeedOnce>] extends [gRuntime.CallDeadline]
+	? true
+	: false = true
+export const watchRequiresItsDeadline: [Stream.Services<WriteWatch>] extends [gRuntime.CallDeadline]
+	? true
+	: false = true
+// @ts-expect-error -- refused: a Db call runs only by its caller's deadline, Deadline.provide(sla)
+export const onceRequiresNothing: [Effect.Services<FeedOnce>] extends [never] ? true : false = true
 
 /** The first 50 calls, then the 50 after the last one shown. */
 export const calls = (workspace: string) =>
@@ -178,6 +204,7 @@ export const POST = (request: Request) =>
 			})
 			return outcome._tag === "accepted" ? 201 : 200
 		}).pipe(
+			gRuntime.Deadline.provide(requestSla),
 			Effect.catchTags({
 				refused: () => Effect.succeed(409),
 				paramRejected: () => Effect.succeed(422),

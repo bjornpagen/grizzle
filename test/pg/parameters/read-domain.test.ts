@@ -38,6 +38,7 @@ import {
 } from "#test/pg/parameters/read-domain.fixtures.ts"
 import { bareRecord } from "#test/support/assert.ts"
 import { listedRows } from "#test/support/calls.ts"
+import { bounded } from "#test/support/deadline.ts"
 import { openedIn } from "#test/support/pg/reads/support.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
 import { withLayer } from "#test/support/with-layer.ts"
@@ -128,7 +129,7 @@ export const aReadsRefusalByADeclaredDomainAgainstPostgreSQL19IsTheDomainsLawWhe
 						Substrate,
 						taken.substrate
 					)
-				),
+				).pipe(bounded),
 		oracle: {
 			kind: "specification",
 			name: "the domains' bounds restated over the bound value, then the reads' rows restated over the stored prices"

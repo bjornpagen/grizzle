@@ -19,7 +19,6 @@ import {
 	type PrologueClaims,
 	readFrame,
 	runAlongside,
-	runFramed,
 	type Transaction,
 	type Uncommitting,
 	writeFrame
@@ -61,6 +60,7 @@ import {
 import type { EmittedText, SqlStatement } from "#compiler/sql/ast.ts"
 import { emit, costChosen } from "#compiler/sql/emit.ts"
 import { emptyNameMap } from "#compiler/sql/naming.ts"
+import { framedNow } from "#test/support/deadline.ts"
 import {
 	type Delivered,
 	type Rows,
@@ -628,6 +628,7 @@ export type Failure =
 	| { readonly tag: "StaleSnapshot"; readonly reason: FenceFault; readonly sqlstate: string }
 	| { readonly tag: "AdviceUnloaded" }
 	| { readonly tag: "CommitLost" }
+	| { readonly tag: "FlightTimedOut" }
 	| { readonly tag: "ConnectionLost"; readonly sqlstate: string | null }
 	| { readonly tag: "DriverFailure" }
 	| { readonly tag: "UnreadableAnswer"; readonly index: number; readonly fate: TransactionFate }
@@ -689,6 +690,8 @@ const failureData = (failure: FlightFailure | ConnectionLost | DriverFailure): F
 		}
 		case "StatementTooLarge":
 			return { tag: "StatementTooLarge", bytes: failure.bytes }
+		case "FlightTimedOut":
+			return { tag: "FlightTimedOut" }
 	}
 }
 
@@ -728,7 +731,7 @@ export const callOf = (
 	const frame = frameOf(call.frame, prologue)
 	const statement = (planned: Planned): BatchStatement => plannedFor(sent, planned)
 	if (call.kind === "framed") {
-		return Effect.mapBoth(runFramed(session, frame, Arr.map(call.statements, statement)), {
+		return Effect.mapBoth(framedNow(session, frame, Arr.map(call.statements, statement)), {
 			onSuccess: (outcomes): Value => ({ kind: "outcomes", rows: outcomeRows(outcomes) }),
 			onFailure: failureData
 		})

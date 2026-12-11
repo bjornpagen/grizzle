@@ -42,6 +42,7 @@ import {
 	shownVector,
 	take
 } from "#test/pg/nearest/nearest.fixtures.ts"
+import { bounded } from "#test/support/deadline.ts"
 import { openedIn } from "#test/support/pg/reads/support.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
 import { withLayer } from "#test/support/with-layer.ts"
@@ -165,7 +166,7 @@ export const aSearchWhoseQueryVectorIsAStoredItemsByItsKeyAnswersWhatReadingTheI
 						Substrate,
 						taken.substrate
 					)
-				),
+				).pipe(bounded),
 		oracle: {
 			kind: "second-implementation",
 			name: "the two-step reference: the item's row by its key, then the search by its vector, a parameter"
@@ -286,7 +287,7 @@ export const aRecordOfReadsAnswersOneRowHoldingEachReadsOwnAnswerTheSearchsCandi
 						Substrate,
 						taken.substrate
 					)
-				),
+				).pipe(bounded),
 		oracle: {
 			kind: "second-implementation",
 			name: "each read's own answer, read alone on the same served Db"

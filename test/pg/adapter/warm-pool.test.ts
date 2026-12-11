@@ -32,6 +32,7 @@ import {
 	type WarmFeature,
 	warmTemplate
 } from "#test/pg/adapter/warm-pool.fixtures.ts"
+import { bounded } from "#test/support/deadline.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
 
 /**
@@ -58,7 +59,8 @@ export const dbOpenPerRequestWithPausesOpensNoSessionTwiceClosesNoneAndPlansEach
 			(visits) =>
 				fixture.pipe(
 					Effect.flatMap((taken) => runVisits(taken, visits, c)),
-					Effect.scoped
+					Effect.scoped,
+					bounded
 				),
 		oracle: {
 			kind: "postgresql",
@@ -119,7 +121,8 @@ export const aPooledSessionItsServerEndedHeardOrUnheardIsReplacedBeforeACallsFir
 			(reap) =>
 				fixture.pipe(
 					Effect.flatMap((taken) => runReap(taken, reap, c)),
-					Effect.scoped
+					Effect.scoped,
+					bounded
 				),
 		oracle: {
 			kind: "postgresql",
@@ -174,7 +177,8 @@ export const aLayersPoolOpensExactlyItsShareOfTheConnectionsItsServedFileCarries
 			(share) =>
 				fixture.pipe(
 					Effect.flatMap((taken) => runShare(taken, share, c)),
-					Effect.scoped
+					Effect.scoped,
+					bounded
 				),
 		oracle: {
 			kind: "postgresql",

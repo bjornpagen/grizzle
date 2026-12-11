@@ -13,6 +13,7 @@ import type { LawId } from "#compiler/core/ids.ts"
 import type { CallError, CallErrorOf, WriteOutcome } from "#compiler/live/index.ts"
 import { defect } from "#compiler/plan/runtime.ts"
 import { oneOf, writeAnswerOf, type WriteAnswer } from "#test/support/calls.ts"
+import { bounded } from "#test/support/deadline.ts"
 import { toInstant } from "#test/support/fixtures/api/domains.ts"
 import * as Q from "#test/support/fixtures/api/queue.ts"
 import { kA, kB, kG, queueFacts } from "#test/support/fixtures/golden/queue.ts"
@@ -374,7 +375,7 @@ export const runRace = (
 									}
 									lost.push(lostRace.value)
 									return yield* pickedThenClaimed(2)
-								})
+								}).pipe(bounded)
 							return pickedThenClaimed(1)
 						}
 						const writeOf = (session: "g" | "h", db: typeof first.db): RaceTxn<WorkerAnswer> => {
@@ -386,19 +387,19 @@ export const runRace = (
 									write.kind === "claim"
 										? `claim from ${write.from} at seat ${write.fromSeat}`
 										: "settle kB epoch 1",
-								call:
-									write.kind === "claim"
-										? claimed(db, write)
-										: writeAnswerOf(
-												db.workload.settle.once({
-													params: {
-														key: Q.toDigest(kB),
-														epoch: 1n,
-														outcome: "succeeded"
-													},
-													facts: {}
-												})
-											),
+								call: (write.kind === "claim"
+									? claimed(db, write)
+									: writeAnswerOf(
+											db.workload.settle.once({
+												params: {
+													key: Q.toDigest(kB),
+													epoch: 1n,
+													outcome: "succeeded"
+												},
+												facts: {}
+											})
+										)
+								).pipe(bounded),
 								footprint: everyRelation
 							}
 						}
@@ -426,7 +427,7 @@ export const runRace = (
 				)
 			})
 		)
-	})
+	}).pipe(bounded)
 
 /** The cases of the rotating stream; its floor runs a quarter of them. */
 export const runs = 8

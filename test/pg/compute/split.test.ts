@@ -39,6 +39,7 @@ import {
 	splitsTemplate,
 	unprefixedModel
 } from "#test/pg/compute/split.fixtures.ts"
+import { bounded } from "#test/support/deadline.ts"
 import { openedIn } from "#test/support/pg/reads/support.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
 import { withLayer } from "#test/support/with-layer.ts"
@@ -146,7 +147,8 @@ export const aTextsPiecesAtASeparatorAreJavaScriptsSplitOfItAndItsRestAfterAPref
 							taken.substrate
 						)
 					),
-					Effect.scoped
+					Effect.scoped,
+					bounded
 				),
 		oracle: {
 			kind: "specification",

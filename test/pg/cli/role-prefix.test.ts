@@ -35,6 +35,7 @@ import { finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
 import { spaceCase, type SpaceFeature, spacesGen } from "#test/pg/cli/role-prefix.fixtures.ts"
+import { bounded } from "#test/support/deadline.ts"
 import { Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
 
 /** Two installations of one generated output on one cluster, each under its own role space install one output into two databases under disjoint role spaces, each working against its own database only, and uninstall exactly one of them, refused whole while a role is held elsewhere. */
@@ -53,7 +54,7 @@ export const rolePrefix = property.exhaust(finite(spacesGen), {
 				spaceCase(value, c),
 				Substrate,
 				Effect.map(substrate, (taken) => taken.substrate)
-			),
+			).pipe(bounded),
 	oracle: {
 		kind: "specification",
 		name: "roleNameOf under each installation's role space, and PostgreSQL's own roles and grants"

@@ -109,6 +109,7 @@ import { untilAnswered } from "#test/support/transient.ts"
 
 import { openServed } from "#adapter/db/served.ts"
 import { namedLaws } from "#compiler/runtime/law-entry.ts"
+import { bounded } from "#test/support/deadline.ts"
 import { beginReadCommittedAction } from "#test/support/schedules/types.ts"
 /**
  * The platform's concurrency races: the application's writes of the usage-billing platform, raced by grizzle writers
@@ -620,7 +621,7 @@ const openApp = (
 	i.rig.servedWriter(
 		name,
 		(context) => openServed(i.rig.served.roles.app, {}).pipe(Effect.provideContext(context)),
-		(db) => writeAnswerOf(db.workload.noop.once())
+		(db) => writeAnswerOf(db.workload.noop.once()).pipe(bounded)
 	)
 
 /** Opens the writers of a race's placed transactions (Connected): a grizzle writer by openApp, a direct one by psql. */

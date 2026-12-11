@@ -14,6 +14,7 @@ import { param, query, v } from "#compiler/public/query.ts"
 import { closed, login, relation, role, schema, wholeEntriesOf } from "#compiler/public/schema.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { compiledServed } from "#test/support/compiled-served.ts"
+import { bounded, boundedStream, perTestRead } from "#test/support/deadline.ts"
 import { fatalStates, fenceRefusal, prologueStepOf } from "#test/support/flight/model.ts"
 import {
 	answeringScript,
@@ -213,11 +214,17 @@ export const answerOf = (
 		)
 	switch (calls.shape) {
 		case "list":
-			return read(calls.watch(input), (e) => (e._tag === "error" ? e.error : undefined))
+			return read(calls.watch(input).pipe(perTestRead), (e) =>
+				e._tag === "error" ? e.error : undefined
+			)
 		case "answeredList":
-			return read(calls.answer(input), (e) => (e._tag === "error" ? e.error : undefined))
+			return read(calls.answer(input).pipe(boundedStream), (e) =>
+				e._tag === "error" ? e.error : undefined
+			)
 		case "write":
-			return read(calls.watch(input), (e) => (e._tag === "error" ? e.error : undefined))
+			return read(calls.watch(input).pipe(boundedStream), (e) =>
+				e._tag === "error" ? e.error : undefined
+			)
 	}
 }
 
@@ -228,11 +235,11 @@ export const onceOf = (
 ): Effect.Effect<Exit.Exit<void, CallError>> => {
 	switch (calls.shape) {
 		case "list":
-			return calls.once(input).pipe(Effect.asVoid, Effect.exit)
+			return calls.once(input).pipe(bounded, Effect.asVoid, Effect.exit)
 		case "answeredList":
-			return calls.once(input).pipe(Effect.asVoid, Effect.exit)
+			return calls.once(input).pipe(bounded, Effect.asVoid, Effect.exit)
 		case "write":
-			return calls.once(input).pipe(Effect.asVoid, Effect.exit)
+			return calls.once(input).pipe(bounded, Effect.asVoid, Effect.exit)
 	}
 }
 

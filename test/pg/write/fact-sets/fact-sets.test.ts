@@ -42,6 +42,7 @@ import {
 	paramTexts,
 	testCompile
 } from "#test/support/compile.ts"
+import { bounded } from "#test/support/deadline.ts"
 import { parsedSchemaName } from "#test/support/kernel/naming.ts"
 import { openedIn } from "#test/support/pg/reads/support.ts"
 import { conservativeServed, servedFixtureOf } from "#test/support/served-db.ts"
@@ -198,7 +199,8 @@ export const aParameterRelationsFactsAreStoredWithTheBitsTheyWereWrittenWithByBo
 							taken.substrate
 						)
 					),
-					Effect.scoped
+					Effect.scoped,
+					bounded
 				),
 		oracle: {
 			kind: "specification",

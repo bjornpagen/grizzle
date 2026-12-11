@@ -63,6 +63,7 @@ import {
 	StimulusRef
 } from "#test/pg/write/generated-pk/generated-pk.fixtures.ts"
 import { listedRows, writeAnswerOf } from "#test/support/calls.ts"
+import { bounded } from "#test/support/deadline.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
 import { openedIn } from "#test/support/pg/reads/support.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
@@ -337,7 +338,8 @@ export const aWriteNamesItsRowsByTheirTextsAndMeetsEveryOtherFactAtItsKeyGenerat
 								taken.substrate
 							)
 						),
-						Effect.scoped
+						Effect.scoped,
+						bounded
 					),
 			oracle: {
 				kind: "specification",
@@ -650,7 +652,8 @@ export const aFamilyOverAKeyGenerationGroupsItsMembersByTheOwnersDigest = proper
 							taken.substrate
 						)
 					),
-					Effect.scoped
+					Effect.scoped,
+					bounded
 				),
 		oracle: {
 			kind: "specification",
@@ -907,7 +910,8 @@ export const aSetLikeRelationKeyedByItsValuesDigestsHoldsAndFindsValuesOfAnyLeng
 							taken.substrate
 						)
 					),
-					Effect.scoped
+					Effect.scoped,
+					bounded
 				),
 		oracle: {
 			kind: "specification",

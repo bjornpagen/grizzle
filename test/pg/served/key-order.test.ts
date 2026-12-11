@@ -35,6 +35,7 @@ import {
 } from "#test/pg/served/key-order.fixtures.ts"
 import { ordinarySession } from "#test/support/ambient.ts"
 import { readOnce } from "#test/support/calls.ts"
+import { bounded } from "#test/support/deadline.ts"
 import { installGenerated, loadMigrated } from "#test/support/install-migrate.ts"
 import { member, withServedDb } from "#test/support/served-db.ts"
 import { Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
@@ -90,7 +91,7 @@ export const aDeclaredCallReceivesEachArgumentByItsNameAndARowEachValueByItsFiel
 					}).pipe(Effect.scoped),
 					Substrate,
 					Effect.map(substrate, (taken) => taken.substrate)
-				),
+				).pipe(bounded),
 		oracle: {
 			kind: "specification",
 			name: "an argument passed by its name and a row's field read by its name come back as the seed holds them"

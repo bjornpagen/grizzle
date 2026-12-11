@@ -74,6 +74,7 @@ import {
 	servedRead
 } from "#test/support/advice.ts"
 import { listedRows, writeAnswerOf } from "#test/support/calls.ts"
+import { bounded } from "#test/support/deadline.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
 import { servedGenerated } from "#test/support/served-db.ts"
 import { ownerSession, Substrate, worldSession } from "#test/support/substrate/substrate.ts"
@@ -512,7 +513,8 @@ export const aRoleWithAScopeReadsAndWritesItsWorldEveryLawOverEveryRow = propert
 							taken.substrate
 						)
 					),
-					Effect.scoped
+					Effect.scoped,
+					bounded
 				),
 		oracle: {
 			kind: "specification",

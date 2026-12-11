@@ -30,6 +30,7 @@ import {
 	worldOf
 } from "#test/pg/served/explain-guarded.fixtures.ts"
 import { writeOnce } from "#test/support/calls.ts"
+import { bounded } from "#test/support/deadline.ts"
 import { loadMigrated } from "#test/support/install-migrate.ts"
 import { member, withServedDb } from "#test/support/served-db.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
@@ -106,7 +107,7 @@ export const anExplainOfAGuardedFlightPlansItsGuardWhetherOrNotOneRanOnItsSessio
 							taken.substrate
 						)
 					})
-				),
+				).pipe(bounded),
 			oracle: {
 				kind: "postgresql",
 				name: "PostgreSQL's planner, which plans the guard, and the flight's own statements"

@@ -36,6 +36,7 @@ import {
 	storedTexts
 } from "#test/pg/fields/exact.fixtures.ts"
 import { listedRows, writeAnswerOf } from "#test/support/calls.ts"
+import { bounded } from "#test/support/deadline.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
 import { openedIn } from "#test/support/pg/reads/support.ts"
 import { refusedLaws } from "#test/support/refused.ts"
@@ -228,7 +229,7 @@ export const anExactFieldStoresAndReadsBackEveryDrawnValueBitExactlyItsExactSums
 							"no refused value is stored"
 						)
 					}).pipe(Effect.scoped, Effect.provideService(Substrate, taken.substrate))
-				),
+				).pipe(bounded),
 		oracle: {
 			kind: "specification",
 			name: "the drawn values, their doubles and their own texts; the column holds no other value"

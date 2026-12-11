@@ -76,6 +76,7 @@ import {
 	admitTemplate
 } from "#test/pg/parameters/admission.fixtures.ts"
 import { writeAnswerOf } from "#test/support/calls.ts"
+import { bounded } from "#test/support/deadline.ts"
 import { openedIn } from "#test/support/pg/reads/support.ts"
 import { refusedLaws } from "#test/support/refused.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
@@ -328,7 +329,7 @@ export const aWritesParametersAdmittedBeforeItsStatementsAgainstPostgreSQL19APar
 						Substrate,
 						taken.substrate
 					)
-				),
+				).pipe(bounded),
 		oracle: {
 			kind: "specification",
 			name: "each type restated over the bound value, then Item's key over the first stratum's items, then the items the write names"

@@ -29,7 +29,6 @@ import {
 	preparedStatement,
 	runAlongside,
 	runApart,
-	runFramed,
 	runTransaction,
 	type Transaction,
 	type Uncommitting,
@@ -40,6 +39,7 @@ import { prepared } from "#compiler/core/prepared.ts"
 import type { Param } from "#compiler/core/wire.ts"
 import { servedSession } from "#compiler/program/session.ts"
 import { noAdvice } from "#compiler/sql/advice.ts"
+import { framedNow } from "#test/support/deadline.ts"
 import { flightPrologue } from "#test/support/flight/model.ts"
 import { scriptedSecret } from "#test/support/flight/scripted.ts"
 import { type TlsEndpoint, tlsMaterial } from "#test/support/memory-tls.ts"
@@ -475,7 +475,7 @@ export const boundCallOf = (
 			)
 		case "framed":
 			return Effect.asVoid(
-				runFramed(
+				framedNow(
 					{ ...session, secret: scriptedSecret },
 					writeFrame(flightPrologue, nothingImmediate, noAdvice),
 					Arr.map(c.first, servedOfSpec)

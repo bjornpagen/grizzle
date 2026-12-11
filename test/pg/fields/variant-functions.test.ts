@@ -31,6 +31,7 @@ import {
 	type FunctionsCase,
 	functionsCases
 } from "#test/pg/fields/variant-functions.fixtures.ts"
+import { bounded } from "#test/support/deadline.ts"
 import { baseSubstrate, Substrate } from "#test/support/substrate/substrate.ts"
 
 /** A library level's function over its variant answers alike in two applications of two codes. */
@@ -82,7 +83,8 @@ export const aLibraryLevelsFunctionNamingItsVariantAnswersAlikeUnderEveryApplica
 						Substrate,
 						Effect.map(substrate, (taken) => taken.substrate)
 					),
-					Effect.scoped
+					Effect.scoped,
+					bounded
 				),
 		oracle: {
 			kind: "specification",
@@ -157,7 +159,8 @@ export const anExactArmIsHeldToItsScaleByItsVariantsDomain = property.exhaust(fi
 					Substrate,
 					Effect.map(substrate, (taken) => taken.substrate)
 				),
-				Effect.scoped
+				Effect.scoped,
+				bounded
 			),
 	oracle: {
 		kind: "specification",

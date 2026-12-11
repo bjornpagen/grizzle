@@ -29,6 +29,7 @@ import {
 } from "#test/pg/records/records.fixtures.ts"
 import { ordinarySession } from "#test/support/ambient.ts"
 import { readOnce, writeOnce } from "#test/support/calls.ts"
+import { bounded } from "#test/support/deadline.ts"
 import { installGenerated } from "#test/support/install-migrate.ts"
 import { member, openServedDb } from "#test/support/served-db.ts"
 import { Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
@@ -111,7 +112,8 @@ export const aRowAQueryFoundReadsBackFromItsRecordsExactlyAsTheQueryFoundIt = pr
 					Effect.provideServiceEffect(
 						Substrate,
 						Effect.map(substrate, (taken) => taken.substrate)
-					)
+					),
+					bounded
 				),
 		oracle: { kind: "second-implementation", name: "the query's own read of Item" },
 		show: Formatter.format,

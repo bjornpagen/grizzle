@@ -28,6 +28,7 @@ import { memberCalls } from "#adapter/db/handles.ts"
 import { isRecord } from "#compiler/core/record.ts"
 import { ordinarySession } from "#test/support/ambient.ts"
 import { readOnce, writeAnswerOf, writeOnce } from "#test/support/calls.ts"
+import { bounded } from "#test/support/deadline.ts"
 import { installGenerated } from "#test/support/install-migrate.ts"
 import {
 	caseGen,
@@ -185,7 +186,7 @@ export const everyServedReadDeliversItsRowsInItsKeysDeclaredOrderWhateverTheTabl
 					}).pipe(Effect.scoped),
 					Substrate,
 					Effect.map(substrate, (taken) => taken.substrate)
-				),
+				).pipe(bounded),
 		oracle: {
 			kind: "specification",
 			name: "each read's rows sorted by its key's declared fields, or its whole heading where it keeps no key, texts by code point"

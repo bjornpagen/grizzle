@@ -49,6 +49,7 @@ import {
 	runBelow,
 	runCalls
 } from "#test/pg/adapter/second-call.fixtures.ts"
+import { bounded } from "#test/support/deadline.ts"
 import { Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
 
 /**
@@ -68,7 +69,8 @@ export const aServedStatementIsPlannedOnceASessionAndIsOneStatementInEverySessio
 					Effect.provideServiceEffect(
 						Substrate,
 						Effect.map(substrate, (taken) => taken.substrate)
-					)
+					),
+					bounded
 				),
 		oracle: {
 			kind: "postgresql",
@@ -111,7 +113,8 @@ export const aLoginBelowARulesLevelHasEachWriteOfATableTheRuleReadsJudgedByIt = 
 					Effect.provideServiceEffect(
 						Substrate,
 						Effect.map(substrate, (taken) => taken.substrate)
-					)
+					),
+					bounded
 				),
 		oracle: {
 			kind: "specification",

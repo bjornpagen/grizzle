@@ -39,6 +39,7 @@ import {
 	textsTemplate
 } from "#test/pg/write/text-arrays/text-arrays.fixtures.ts"
 import { writeAnswerOf, listedRows } from "#test/support/calls.ts"
+import { bounded } from "#test/support/deadline.ts"
 import { openedIn } from "#test/support/pg/reads/support.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
 import { uuidOf } from "#test/support/unit/write/changeset/fixtures.ts"
@@ -187,7 +188,8 @@ export const carriesEveryTextAWritesSlotsOrAReadsRelationParameterHoldToPostgreS
 							taken.substrate
 						)
 					),
-					Effect.scoped
+					Effect.scoped,
+					bounded
 				),
 		oracle: {
 			kind: "second-implementation",

@@ -60,6 +60,7 @@ import type { Statement } from "#compiler/types/schema/statements.ts"
 import { changeSetOver as ChangeSet } from "#compiler/write/changeset/value.ts"
 import { ordinarySession } from "#test/support/ambient.ts"
 import { isRefusal, readOnce, writeOnce } from "#test/support/calls.ts"
+import { bounded } from "#test/support/deadline.ts"
 import { pgCluster } from "#test/support/env.ts"
 import { installGenerated } from "#test/support/install-migrate.ts"
 import type { PgConnection, SqlError } from "#test/support/pg.ts"
@@ -843,4 +844,4 @@ export const measuredWorld = <F extends string>(
 			})
 		}
 		return out
-	})
+	}).pipe(bounded)

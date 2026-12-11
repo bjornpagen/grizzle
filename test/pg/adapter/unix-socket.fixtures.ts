@@ -8,6 +8,7 @@ import { BatchRefused } from "#adapter/errors/failures.ts"
 import { makePool } from "#adapter/wire/pool.ts"
 import { connectSession, type Session } from "#adapter/wire/session.ts"
 import { servedSession } from "#compiler/program/session.ts"
+import { leaseOf } from "#test/support/deadline.ts"
 import { clusterSocketConnection, parsedConnection } from "#test/support/pg.ts"
 import {
 	backendState,
@@ -45,7 +46,7 @@ const sessionOver = (path: SocketPath, role: string, schema: string) =>
 						bounds: { kind: "kept", max: 1 },
 						seal: sealText(schema)
 					}),
-					(pool) => pool.lease
+					(pool) => leaseOf(pool)
 				)
 		}
 	})

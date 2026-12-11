@@ -11,6 +11,7 @@ import type { EmittedText } from "#compiler/sql/ast.ts"
 import { lit, provedSelect, qualifiedCall, target, types } from "#compiler/sql/build.ts"
 import { emit, costChosen } from "#compiler/sql/emit.ts"
 import { emptyNameMap } from "#compiler/sql/naming.ts"
+import { leaseOf } from "#test/support/deadline.ts"
 import { canonicallySpelled, type SpelledValue } from "#test/support/oracle/gen/domain.ts"
 import type { GenFacts, StoredRow } from "#test/support/oracle/gen/facts.ts"
 import type { GenRelation, GenSchema } from "#test/support/oracle/gen/schema.ts"
@@ -355,6 +356,8 @@ export const perturbedContext = <C extends Pick<ServedDbContext, "pool">>(
 				...ctx,
 				pool: {
 					...ctx.pool,
-					lease: Effect.map(ctx.pool.lease, (session) => plannedSession(session, plannerSelect(p)))
+					lease: Effect.map(leaseOf(ctx.pool), (session) =>
+						plannedSession(session, plannerSelect(p))
+					)
 				}
 			}

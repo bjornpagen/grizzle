@@ -149,8 +149,10 @@ export const twoReadBacksOfOneNameOverOneQueryAreOneReadAfterTheWholeChangeSetIt
 		kills: [
 			{
 				file: "packages/grizzle/src/adapter/apply/run.ts",
-				original: "runFramed(session, frame, [...writes.statements, ...backs.statements])",
-				replacement: "runFramed(session, frame, [...backs.statements, ...writes.statements])",
+				original:
+					"runFramed(session, deadline, frame, [...writes.statements, ...backs.statements])",
+				replacement:
+					"runFramed(session, deadline, frame, [...backs.statements, ...writes.statements])",
 				why: "The read-backs' statements are sent before the writes in the applying transaction, so the one standing reads the stored state, not the state after the whole ChangeSet."
 			}
 		]

@@ -23,6 +23,7 @@ import {
 	zerosTemplate
 } from "#test/pg/write/zero-sign/zero-sign.fixtures.ts"
 import { writeAnswerOf } from "#test/support/calls.ts"
+import { bounded } from "#test/support/deadline.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
 import { openedIn } from "#test/support/pg/reads/support.ts"
 import { type PlanShape, planShapeGen, planShapeOn } from "#test/support/plan-shapes.ts"
@@ -135,7 +136,8 @@ export const aFloatsZerosAreOneKeyAndTwoFactsAWriteOfAFactAtAStoredFactsKeyWhose
 							taken.substrate
 						)
 					),
-					Effect.scoped
+					Effect.scoped,
+					bounded
 				),
 		oracle: {
 			kind: "specification",
@@ -221,7 +223,8 @@ export const twoFactsAtMinusZeroAndPlusZeroOfAFloatKeyAreOneKeyAPutOfBothIsRefus
 							taken.substrate
 						)
 					),
-					Effect.scoped
+					Effect.scoped,
+					bounded
 				),
 		oracle: {
 			kind: "specification",
@@ -289,7 +292,8 @@ export const aFloatKeysZerosAreOneKeyToAnAttachmentAParentAtEitherZeroHasTheChil
 							taken.substrate
 						)
 					),
-					Effect.scoped
+					Effect.scoped,
+					bounded
 				),
 		oracle: {
 			kind: "specification",

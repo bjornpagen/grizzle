@@ -28,6 +28,7 @@ import { Array as Arr, Effect, Formatter } from "effect"
 import { Db } from "#adapter/public/db.ts"
 import { claimsAt, claimsTemplate } from "#test/pg/write/head-reach/head-reach.fixtures.ts"
 import { writeAnswerOf } from "#test/support/calls.ts"
+import { bounded } from "#test/support/deadline.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
 import { servedFixture } from "#test/support/served-db.ts"
 import { ownerSession, Substrate } from "#test/support/substrate/substrate.ts"
@@ -134,7 +135,8 @@ export const aFilteredWriterReachesNoHeadOutsideItsRows = property.exhaust(
 							taken.substrate
 						)
 					),
-					Effect.scoped
+					Effect.scoped,
+					bounded
 				),
 		oracle: { kind: "specification", name: `docs/reads-and-writes.md "Places": its group's own` },
 		box: "one or two claims filed at step 2, then one or two direct stamps of step 2's group by clerk, then one claim filed",

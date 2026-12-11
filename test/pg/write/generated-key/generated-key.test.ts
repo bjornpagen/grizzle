@@ -49,6 +49,7 @@ import {
 	keysCase,
 	keysTemplate
 } from "#test/pg/write/generated-key/generated-key.fixtures.ts"
+import { bounded } from "#test/support/deadline.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
 
 /**
@@ -86,7 +87,8 @@ export const aWriteMeetsAKeyOverGeneratedFieldsAtTheValuesPostgreSQLStoresInside
 					Effect.flatMap((taken) =>
 						Effect.provideService(keysCase(taken, k, c), Substrate, taken.substrate)
 					),
-					Effect.scoped
+					Effect.scoped,
+					bounded
 				),
 		oracle: {
 			kind: "specification",

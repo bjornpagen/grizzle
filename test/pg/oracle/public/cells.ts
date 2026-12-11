@@ -41,6 +41,7 @@ import { statementOutput } from "#compiler/runtime/lower/tree.ts"
 import type { Bytes } from "#compiler/scalar/values/bytes.ts"
 import { isHostValue } from "#compiler/scalar/values/identity.ts"
 import type { ServedPart } from "#compiler/served/read.ts"
+import { bounded } from "#test/support/deadline.ts"
 import {
 	type StrictCell,
 	strictArrayText,
@@ -524,7 +525,7 @@ const valueOf =
 		switch (calls.shape) {
 			case "list":
 			case "answeredList":
-				return calls.once(input)
+				return calls.once(input).pipe(bounded)
 			case "write":
 				return Effect.die(new Error("a read of a write member"))
 		}
@@ -628,11 +629,12 @@ export const strictReaderOf = (ctx: ServedDbContext): StrictReader => {
 		...ctx,
 		pool: {
 			...ctx.pool,
-			lease: Effect.map(ctx.pool.lease, (session) =>
-				recordingSession(session, (run) => {
-					flight.push(run)
-				})
-			)
+			lease: (deadline) =>
+				Effect.map(ctx.pool.lease(deadline), (session) =>
+					recordingSession(session, (run) => {
+						flight.push(run)
+					})
+				)
 		}
 	}
 	const checked = (

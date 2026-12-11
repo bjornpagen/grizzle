@@ -20,6 +20,7 @@ import {
 	runAdmitted,
 	runWholeCall
 } from "#test/pg/write/whole-call/whole-call.fixtures.ts"
+import { bounded } from "#test/support/deadline.ts"
 import { Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
 
 /**
@@ -71,7 +72,7 @@ export const anInsertCarryingARelationParametersAdmissionIsOneExecutionInOneFlig
 			(drawn) =>
 				Effect.flatMap(fixture, (taken) =>
 					Effect.provideService(runAdmitted(drawn, k, taken), Substrate, taken.substrate)
-				),
+				).pipe(bounded),
 		oracle: {
 			kind: "specification",
 			name: "Code restated over the call's codes: inside it, one flight sending one execution of the insert and every fact and code stored once; outside it, ParamRejected at named's field, nothing stored, and the execution, sent alone, refused as the parameter's"

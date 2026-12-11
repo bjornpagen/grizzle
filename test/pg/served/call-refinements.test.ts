@@ -44,6 +44,7 @@ import {
 	worldOf
 } from "#test/pg/served/call-refinements.fixtures.ts"
 import { readOnce } from "#test/support/calls.ts"
+import { bounded } from "#test/support/deadline.ts"
 import { loadMigrated } from "#test/support/install-migrate.ts"
 import { member, withServedDb } from "#test/support/served-db.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
@@ -136,7 +137,7 @@ export const aReadOfAFunctionsRefinedResultIsCheckedAtItsCast = property.explore
 					taken.substrate
 				)
 			})
-		),
+		).pipe(bounded),
 	oracle: {
 		kind: "postgresql",
 		name: "the owner's direct call of the function at the case's item, and the installation's catalog"

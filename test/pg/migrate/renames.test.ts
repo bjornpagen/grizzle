@@ -40,6 +40,7 @@ import {
 	renameSituations,
 	renamesCase
 } from "#test/pg/migrate/renames.fixtures.ts"
+import { bounded } from "#test/support/deadline.ts"
 import { Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
 
 /** Declared renames through grizzle's migrations on PostgreSQL 19 a declared rename keeps the table, the column and the code it renames, with every stored value, and a declared drop leaves exactly the fields that stand. */
@@ -56,7 +57,7 @@ export const renames = property.explore(planSpace, {
 				renamesCase(value, c),
 				Substrate,
 				Effect.map(substrate, (taken) => taken.substrate)
-			),
+			).pipe(bounded),
 	oracle: {
 		kind: "postgresql",
 		name: "a model of declared identities, judged by PostgreSQL's OIDs, attribute numbers and stored values"

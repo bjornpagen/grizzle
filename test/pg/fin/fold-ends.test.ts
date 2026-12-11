@@ -21,6 +21,7 @@ import {
 	endsTemplates
 } from "#test/pg/fin/fold-ends.fixtures.ts"
 import { writeAnswerOf, writeOnce } from "#test/support/calls.ts"
+import { bounded } from "#test/support/deadline.ts"
 import {
 	brokenOf,
 	cellLabel,
@@ -133,7 +134,8 @@ export const everyFoldsEndThroughGrizzlesApplyOnPostgreSQL19StoresExactlyTheREAD
 						taken.substrate
 					)
 				),
-				Effect.scoped
+				Effect.scoped,
+				bounded
 			),
 		oracle: {
 			kind: "specification",

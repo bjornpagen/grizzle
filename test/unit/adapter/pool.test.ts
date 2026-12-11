@@ -43,6 +43,7 @@ import { Array as Arr, Effect, Exit, Fiber, Formatter, Scheduler, Scope } from "
 import pgDriver from "pg"
 import { makePool, type PoolState } from "#adapter/wire/pool.ts"
 import { servedSession } from "#compiler/program/session.ts"
+import { leaseOf } from "#test/support/deadline.ts"
 import { scriptedSeal } from "#test/support/flight/scripted.ts"
 import { noPassword } from "#test/support/pg.ts"
 import { parsedConnection } from "#test/support/pg.ts"
@@ -131,7 +132,7 @@ export const theSessionPoolKeepsExactlyTheOpenConnectionsAndRecoversFromEveryInt
 					const lease = Effect.gen(function* () {
 						const scope = yield* Scope.fork(poolScope)
 						const opened = server.opened
-						const session = yield* Scope.provide(pool.lease, scope)
+						const session = yield* Scope.provide(leaseOf(pool), scope)
 						c.note(server.opened > opened ? "leased a new session" : "leased an idle session")
 						held.push({ session, scope })
 					})
@@ -152,7 +153,7 @@ export const theSessionPoolKeepsExactlyTheOpenConnectionsAndRecoversFromEveryInt
 					) =>
 						Effect.gen(function* () {
 							const leasing = yield* Effect.forkChild(
-								pool.lease.pipe(
+								leaseOf(pool).pipe(
 									Effect.andThen(Effect.never),
 									Effect.scoped,
 									Effect.provideService(Scheduler.MaxOpsBeforeYield, step.ops)
@@ -234,9 +235,12 @@ export const theSessionPoolKeepsExactlyTheOpenConnectionsAndRecoversFromEveryInt
 								const leases = yield* Effect.forEach(
 									upTo(count, (i) => i + 1),
 									() =>
-										Effect.forkChild(pool.lease.pipe(Effect.andThen(Effect.never), Effect.scoped), {
-											startImmediately: true
-										})
+										Effect.forkChild(
+											leaseOf(pool).pipe(Effect.andThen(Effect.never), Effect.scoped),
+											{
+												startImmediately: true
+											}
+										)
 								)
 								yield* settle
 								assert.equal(
@@ -262,7 +266,7 @@ export const theSessionPoolKeepsExactlyTheOpenConnectionsAndRecoversFromEveryInt
 								}
 								server.holding = true
 								const opened = server.opened
-								const waiter = yield* Effect.forkChild(Effect.scoped(pool.lease), {
+								const waiter = yield* Effect.forkChild(Effect.scoped(leaseOf(pool)), {
 									startImmediately: true
 								})
 								const connecting = server.opened > opened
@@ -319,7 +323,7 @@ export const theSessionPoolKeepsExactlyTheOpenConnectionsAndRecoversFromEveryInt
 								}
 								server.next = step.startup
 								const scope = yield* Scope.fork(poolScope)
-								const exit = yield* pool.lease.pipe(Scope.provide(scope), Effect.exit)
+								const exit = yield* leaseOf(pool).pipe(Scope.provide(scope), Effect.exit)
 								yield* Scope.close(scope, Exit.void)
 								assert.equal<Startup>(server.next, "ready", "the lease opened a connection")
 								const failure = typedFailureOf(exit)
@@ -359,7 +363,7 @@ export const theSessionPoolKeepsExactlyTheOpenConnectionsAndRecoversFromEveryInt
 						Effect.all(
 							Arr.map(
 								upTo(max, (i) => i + 1),
-								() => pool.lease
+								() => leaseOf(pool)
 							),
 							{ concurrency: max }
 						)
@@ -467,15 +471,15 @@ export const aLeaseThatFindsItsSessionClosedWithNoReplacementLeftIsRefusedWithCo
 						poolScope
 					)
 					const pastWindow = wallClock(closedWindowMs * 2)
-					yield* Effect.scoped(pool.lease)
+					yield* Effect.scoped(leaseOf(pool))
 					yield* pastWindow
 					server.reads = shape === "leased before" ? "probes hung up" : "all hung up"
-					const leasing = yield* Effect.forkChild(Effect.scoped(pool.lease), {
+					const leasing = yield* Effect.forkChild(Effect.scoped(leaseOf(pool)), {
 						startImmediately: true
 					})
 					if (shape === "leased before") {
 						const queued = yield* Effect.forkChild(
-							pool.lease.pipe(Effect.andThen(pastWindow), Effect.scoped),
+							leaseOf(pool).pipe(Effect.andThen(pastWindow), Effect.scoped),
 							{ startImmediately: true }
 						)
 						const held = yield* Fiber.await(queued)

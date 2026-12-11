@@ -31,7 +31,6 @@ import {
 	type BatchOutcome,
 	nothingImmediate,
 	oneShotStatement,
-	runFramed,
 	writeFrame
 } from "#adapter/wire/batch.ts"
 import type { Advice } from "#compiler/core/advice.ts"
@@ -62,6 +61,7 @@ import {
 } from "#test/support/advice.ts"
 import { ordinarySession } from "#test/support/ambient.ts"
 import { readOnce, writeAnswerOf, writeOnce } from "#test/support/calls.ts"
+import { bounded, framedNow, leaseOf } from "#test/support/deadline.ts"
 import { type Installed, installGenerated } from "#test/support/install-migrate.ts"
 import type { SqlError } from "#test/support/pg.ts"
 import { defaultPool, poolFor } from "#test/support/pg/adapter/support.ts"
@@ -251,7 +251,10 @@ const observed = (
 		]
 		for (const read of reads) {
 			const executed = yield* executedBy(
-				readOnce(memberCalls(ctx, member(loaded, read.program)))({ params: read.params, facts: {} })
+				readOnce(memberCalls(ctx, member(loaded, read.program)))({
+					params: read.params,
+					facts: {}
+				}).pipe(bounded)
 			)
 			const loadedRead = member(loaded, read.program)
 			const advice =
@@ -283,7 +286,7 @@ const observed = (
 						facts: write.facts(2 * at + n)
 					})
 				)
-			yield* executedBy(call(0))
+			yield* executedBy(call(0).pipe(bounded))
 			const loadedWrite = member(loaded, write.program)
 			const program =
 				loadedWrite.kind === "change" && loadedWrite.variants.kind === "change"
@@ -292,7 +295,7 @@ const observed = (
 			/** The statement the write sends last before COMMIT, which states what it checks there and plans nothing
 			 * (runtime/write/flight.ts WriteImmediate), a step of its frame as BEGIN and COMMIT are. */
 			const immediate = program.immediate.kind === "set" ? program.immediate.text.name : undefined
-			const executedAll = yield* executedBy(call(1))
+			const executedAll = yield* executedBy(call(1).pipe(bounded))
 			const executed = Arr.filter(executedAll, (e) => e.name !== immediate)
 			const scope = yield* servedWrite(
 				installed,
@@ -321,7 +324,7 @@ const observed = (
 		 * call's scope planned through the substrate's planner function (test/support/planner.ts), fresh, each answering one plan.
 		 */
 		const framed = () =>
-			pool.lease.pipe(
+			leaseOf(pool).pipe(
 				Effect.orDie,
 				Effect.flatMap((session) =>
 					Effect.forEach(judged, (j) =>
@@ -331,7 +334,7 @@ const observed = (
 									? [oneShotStatement(j.nothingRecorded.text, [])]
 									: []
 							const outcomes = yield* Effect.orDie(
-								runFramed(
+								framedNow(
 									session,
 									{
 										...writeFrame(ctx.prologue, nothingImmediate, j.advice),

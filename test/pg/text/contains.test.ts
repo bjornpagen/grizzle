@@ -37,6 +37,7 @@ import {
 	searchFeatures,
 	staffTemplate
 } from "#test/pg/text/contains.fixtures.ts"
+import { bounded } from "#test/support/deadline.ts"
 import { Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
 import { values } from "#test/support/unit/compute/text.fixtures.ts"
 
@@ -151,7 +152,8 @@ export const aStaffSearchWhoseTermIsAQueryParameterFindsExactlyTheMembersWhoseNa
 	property.explore(searchCase, {
 		needs: { staff: Substrate.fresh(staffTemplate) },
 		situations: searchFeatures,
-		check: (resources, c: Case<SearchFeature>) => (k: SearchCase) => searchCaseRun(resources)(k, c),
+		check: (resources, c: Case<SearchFeature>) => (k: SearchCase) =>
+			searchCaseRun(resources)(k, c).pipe(bounded),
 		oracle: {
 			kind: "second-implementation",
 			name: "the reference evaluator's code point search over the names, folded by the host's ASCII case fold"

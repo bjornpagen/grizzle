@@ -45,6 +45,7 @@ import { int8Max } from "#compiler/core/integers.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
 import { visitsAt, visitsTemplate } from "#test/pg/write/clock-reach/clock-reach.fixtures.ts"
 import { writeAnswerOf } from "#test/support/calls.ts"
+import { bounded } from "#test/support/deadline.ts"
 import { servedFixture } from "#test/support/served-db.ts"
 import {
 	claimsOfNoFact,
@@ -249,7 +250,8 @@ export const aFilteredWriterNeitherReachesAnotherKeysClockNorStatesItsInstant = 
 							taken.substrate
 						)
 					),
-					Effect.scoped
+					Effect.scoped,
+					bounded
 				),
 		oracle: { kind: "specification", name: `docs/reads-and-writes.md "Instants"` },
 		box: "student's login a mover or not, its transaction moved a year ahead or not, its direct stamp of learner 2 between filer's two visits there",

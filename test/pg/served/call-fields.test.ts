@@ -47,6 +47,7 @@ import {
 	worldOf
 } from "#test/pg/served/call-fields.fixtures.ts"
 import { declaredEvaluations, readOnce, writeOnce } from "#test/support/calls.ts"
+import { bounded } from "#test/support/deadline.ts"
 import { loadMigrated } from "#test/support/install-migrate.ts"
 import { member, withServedDb } from "#test/support/served-db.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
@@ -151,7 +152,7 @@ export const aReadOfTheFieldsOfAFunctionsRowAnswersTheReferencesRowsOfItsModel =
 						taken.substrate
 					)
 				})
-			),
+			).pipe(bounded),
 		oracle: {
 			kind: "second-implementation",
 			name: "the reference evaluator over machine's model, a reading of its body in TypeScript"
@@ -289,7 +290,7 @@ export const aStatementThatReadsSeveralFieldsOfOneCallCallsItOnce = property.exp
 						taken.substrate
 					)
 				})
-			),
+			).pipe(bounded),
 		oracle: {
 			kind: "postgresql",
 			name: "PostgreSQL's plan of each statement, and machine's model of the rows land writes"
@@ -421,7 +422,7 @@ export const aReadWhoseAttachmentsReadOneCallAtTheirParentsKeyAnswersWhatEachFie
 						taken.substrate
 					)
 				})
-			),
+			).pipe(bounded),
 		oracle: {
 			kind: "second-implementation",
 			name: "each field's rows read in a region over the sessions, and PostgreSQL's plan of the attached read"

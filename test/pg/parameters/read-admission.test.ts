@@ -37,6 +37,7 @@ import {
 } from "#test/pg/parameters/read-admission.fixtures.ts"
 import { bareRecord } from "#test/support/assert.ts"
 import { listedRows } from "#test/support/calls.ts"
+import { bounded } from "#test/support/deadline.ts"
 import { openedIn } from "#test/support/pg/reads/support.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
 import { withLayer } from "#test/support/with-layer.ts"
@@ -141,7 +142,7 @@ export const aReadsParametersAdmittedWhateverItsLogicReadsAgainstPostgreSQL19APa
 						Substrate,
 						taken.substrate
 					)
-				),
+				).pipe(bounded),
 		oracle: {
 			kind: "specification",
 			name: "Code restated over the bound text, then the read's rows restated over the stored items"

@@ -612,7 +612,7 @@ export const scriptedPool = (overrides: Partial<SessionPool>): SessionPool => ({
 	role: "main",
 	seal: scriptedSeal,
 	native: new Pool({ max: 1 }),
-	lease: unused("lease"),
+	lease: () => unused("lease"),
 	size: Effect.succeed(0),
 	state: Effect.succeed({ free: 1, attempting: 0, leased: 0, waiting: 0 }),
 	...overrides

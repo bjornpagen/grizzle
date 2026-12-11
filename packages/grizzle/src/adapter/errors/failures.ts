@@ -346,10 +346,31 @@ export class LayerReleased extends Data.TaggedError("LayerReleased") {
 }
 
 /**
- * Why no session was acquired: a connection attempt's refusal, or a released layer. The wait for a session has no
- * deadline of grizzle's: an interruption, the caller's own timeout among them, ends it.
+ * Where a lease stood when its call's deadline passed (AcquireTimedOut): `lease`, queued for a permit of its pool;
+ * `cooling`, waiting to ask again after its startup was refused for the login's role being full; `connect`, its
+ * connection being made, TLS and the startup among it; `seal`, its session's first read, the reap window and the seal,
+ * or a probe of a session silent past its reap window.
  */
-export type AcquireRefusal = ConnectRefusal | LayerReleased
+export type LeaseStage = "lease" | "cooling" | "connect" | "seal"
+
+/**
+ * The call's deadline (adapter/deadline.ts) passed before its lease had a session, at `stage`: nothing of the call was
+ * sent. The ask was withdrawn, a connection it was making cut, so its permit is back. May pass later, as a server that
+ * answers again or a pool with a session free.
+ */
+export class AcquireTimedOut extends Data.TaggedError("AcquireTimedOut")<{
+	readonly stage: LeaseStage
+}> {
+	override get message(): string {
+		return `the call's deadline passed before a session was had, at stage ${this.stage}: nothing was sent`
+	}
+}
+
+/**
+ * Why no session was acquired: a connection attempt's refusal, a released layer, or the call's deadline passed first
+ * (AcquireTimedOut).
+ */
+export type AcquireRefusal = ConnectRefusal | LayerReleased | AcquireTimedOut
 
 /** Each tag of a refusal of a session (AcquireRefusal), under itself: the roster is complete by its type. */
 const acquireTags: { readonly [T in AcquireRefusal["_tag"]]: T } = {
@@ -367,7 +388,8 @@ const acquireTags: { readonly [T in AcquireRefusal["_tag"]]: T } = {
 	BearerRefused: "BearerRefused",
 	WebSocketFailed: "WebSocketFailed",
 	NoCancelKey: "NoCancelKey",
-	LayerReleased: "LayerReleased"
+	LayerReleased: "LayerReleased",
+	AcquireTimedOut: "AcquireTimedOut"
 }
 
 /** The tags of a refusal of a session (acquireTags). */
@@ -423,6 +445,7 @@ export type SettingRule =
 			readonly unit: "port" | "milliseconds"
 	  }
 	| { readonly kind: "integerFrom"; readonly least: number }
+	| { readonly kind: "sla" }
 	| { readonly kind: "instances"; readonly login: string; readonly connections: number }
 	| { readonly kind: "certificates" }
 	| { readonly kind: "readableCertificates" }
@@ -483,6 +506,8 @@ const ruleText = (rule: SettingRule): string => {
 			return `must be an integer ${rule.unit === "port" ? "port number" : "number of milliseconds"} from ${rule.least} to ${rule.most}`
 		case "integerFrom":
 			return `must be an integer from ${rule.least}`
+		case "sla":
+			return "must be an Sla, the bound of each call, as Sla.parse reads it from a duration"
 		case "instances":
 			return `must be at most ${rule.connections}, login ${rule.login}'s connections: each of the processes holds at least one of its sessions`
 		case "certificates":
@@ -865,15 +890,38 @@ export class RollbackRefused extends Data.TaggedError("RollbackRefused")<{
 }
 
 /**
+ * Why a write's COMMIT went unanswered (CommitLost): its connection was `lost`, or the call's deadline passed first,
+ * `timedOut`, which destroyed the connection (adapter/deadline.ts).
+ */
+export type CommitLostWhy = "lost" | "timedOut"
+
+/**
  * The connection was gone once a write's COMMIT was written whole, before its answer decided the transaction: the
  * transport failed, a FATAL ended the session, or a router in front of the server reported the link behind it lost
- * (class 08, PlanetScale's 08006). The transaction may have committed, so it is never retried as unavailable. COMMIT is
- * written alone, once every other answer of its transaction came and none refused (wire/batch.ts runCommitting), so
- * this is the one failure whose commit is unknown, and only a loss of COMMIT's own flight is it.
+ * (class 08, PlanetScale's 08006); or the call's deadline passed with COMMIT's answer still to come (`why`). The
+ * transaction may have committed, so it is never retried as unavailable. COMMIT is written alone, once every other
+ * answer of its transaction came and none refused (wire/batch.ts runCommitting), so this is the one failure whose
+ * commit is unknown, and only a loss of COMMIT's own flight is it.
  */
-export class CommitLost extends Data.TaggedError("CommitLost") {
+export class CommitLost extends Data.TaggedError("CommitLost")<{ readonly why: CommitLostWhy }> {
 	override get message(): string {
-		return "the connection was lost after COMMIT was sent: the transaction may have committed"
+		switch (this.why) {
+			case "lost":
+				return "the connection was lost after COMMIT was sent: the transaction may have committed"
+			case "timedOut":
+				return "the call's deadline passed after COMMIT was sent and before its answer: the transaction may have committed"
+		}
+	}
+}
+
+/**
+ * The call's deadline (adapter/deadline.ts) passed while a flight that sends no write's COMMIT waited for its answers,
+ * or before the flight was written: its connection was destroyed, so the session is never reused, and nothing
+ * committed. May pass later.
+ */
+export class FlightTimedOut extends Data.TaggedError("FlightTimedOut") {
+	override get message(): string {
+		return "the call's deadline passed before the server answered: nothing committed"
 	}
 }
 

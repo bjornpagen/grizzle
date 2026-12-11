@@ -32,6 +32,7 @@ import {
 	writtenOf
 } from "#test/pg/served/call-writes.fixtures.ts"
 import { declaredEvaluations, writeOnce } from "#test/support/calls.ts"
+import { bounded } from "#test/support/deadline.ts"
 import { loadMigrated } from "#test/support/install-migrate.ts"
 import { member, withServedDb } from "#test/support/served-db.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
@@ -99,7 +100,7 @@ export const writesFromACallGuardedByADerivedRelationCallItOnceAndWriteTheGuarde
 						taken.substrate
 					)
 				})
-			),
+			).pipe(bounded),
 		oracle: {
 			kind: "postgresql",
 			name: "PostgreSQL's own call of grade at the answered session's lines and shift, and its plan of each statement"

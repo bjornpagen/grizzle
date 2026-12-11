@@ -30,6 +30,7 @@ import {
 } from "#test/pg/dates/range.fixtures.ts"
 import { bareRecord, succeeded } from "#test/support/assert.ts"
 import { listedRows } from "#test/support/calls.ts"
+import { bounded } from "#test/support/deadline.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
 import { openedIn } from "#test/support/pg/reads/support.ts"
 import { pgErrorFields } from "#test/support/substrate/errors.ts"
@@ -92,7 +93,7 @@ export const aDateColumnHoldsTheDaysACalendarDateSpellsAgainstPostgreSQL19ADirec
 						Substrate,
 						taken.substrate
 					)
-				),
+				).pipe(bounded),
 		oracle: {
 			kind: "specification",
 			name: "the range 0001-01-01 to 9999-12-31 restated over the drawn day"

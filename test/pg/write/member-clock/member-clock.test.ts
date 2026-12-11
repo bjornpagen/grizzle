@@ -40,6 +40,7 @@ import {
 } from "#test/pg/write/member-clock/member-clock.fixtures.ts"
 import { ordinarySession } from "#test/support/ambient.ts"
 import { writeAnswerOf, writeOnce } from "#test/support/calls.ts"
+import { bounded } from "#test/support/deadline.ts"
 import { installFullWorld } from "#test/support/installed.ts"
 import { lawNamesOf, namesOf } from "#test/support/kernel/naming.ts"
 import { oneFlight } from "#test/support/one-flight.ts"
@@ -144,7 +145,7 @@ export const aCountedFamilysMemberWithAClockOfItsOwnIsStampedByItsFamilyStatemen
 					}),
 					Substrate,
 					Effect.map(substrate, (taken) => taken.substrate)
-				),
+				).pipe(bounded),
 		oracle: {
 			kind: "specification",
 			name: "the rule: each call stamps each group's member with its clock's next instant there, which its owner counts; two members of one group in a call are refused at the member's key"

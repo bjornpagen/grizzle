@@ -5,7 +5,7 @@ import type { PageRuntime } from "#adapter/page/template.ts"
 import type { HostParams } from "#adapter/reader/execution.ts"
 import { executionInputs, paramCodecs } from "#adapter/reader/relations.ts"
 import { compiledPageTemplateFor } from "#adapter/served/forms.ts"
-import { type FlightFailure, readFrame, runFramed, takenRows } from "#adapter/wire/batch.ts"
+import { type FlightFailure, readFrame, takenRows } from "#adapter/wire/batch.ts"
 import type { VariantStatement } from "#bench/harness/variant.ts"
 import {
 	type Compiled,
@@ -22,6 +22,7 @@ import { noAdvice } from "#compiler/sql/advice.ts"
 import type { Select } from "#compiler/sql/ast.ts"
 import { programAsts } from "#test/support/compile.ts"
 import { conservativePageRuntime } from "#test/support/conservative.ts"
+import { framedNow } from "#test/support/deadline.ts"
 
 /**
  * A window as the page runtime runs it (R05).
@@ -119,7 +120,7 @@ export const deliverPage = Effect.fn("deliverPage")(
 		)
 		runtime.recorded.length = 0
 		runtime.flights = 0
-		yield* runFramed(runtime.session, readFrame(runtime.prologue, pages.advice), [statement])
+		yield* framedNow(runtime.session, readFrame(runtime.prologue, pages.advice), [statement])
 		yield* intake.end().pipe(
 			Effect.fromResult,
 			Effect.mapError((reason) => new ReadFailure({ reason }))

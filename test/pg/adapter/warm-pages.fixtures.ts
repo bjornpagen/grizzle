@@ -9,6 +9,7 @@ import { quoteIdent } from "#compiler/core/text.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { param, query, v } from "#compiler/public/query.ts"
 import { relation, schema } from "#compiler/public/schema.ts"
+import { bounded } from "#test/support/deadline.ts"
 import { pgCluster } from "#test/support/env.ts"
 import type { Generated } from "#test/support/install-migrate.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
@@ -181,7 +182,7 @@ export const runWarmPages = (
 		)
 		yield* read
 		yield* read
-		const alone = yield* warmPagesOf(read)
+		const alone = yield* warmPagesOf(read.pipe(bounded))
 		switch (feature) {
 			case "again":
 				break
@@ -210,7 +211,7 @@ export const runWarmPages = (
 					yield* locker.query("ROLLBACK", [])
 					yield* Fiber.join(call)
 				})
-				const refused = yield* blocked.pipe(warmPagesOf, Effect.flip)
+				const refused = yield* blocked.pipe(bounded, warmPagesOf, Effect.flip)
 				assert.ok(
 					refused._tag === "NotWarm" && refused.planned > 0n,
 					`the read called while another database's burst reset its session planned again, no warm count: ${Formatter.format(refused)}`
@@ -219,7 +220,7 @@ export const runWarmPages = (
 				break
 			}
 		}
-		const warm = yield* warmPagesOf(read)
+		const warm = yield* warmPagesOf(read.pipe(bounded))
 		assert.equal(
 			warm,
 			alone,

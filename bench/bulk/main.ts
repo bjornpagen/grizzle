@@ -37,6 +37,7 @@ import {
 import { str } from "#compiler/public/text.ts"
 import { ordinarySession } from "#test/support/ambient.ts"
 import { InitializedCluster } from "#test/support/cluster.ts"
+import { bounded } from "#test/support/deadline.ts"
 import { Id, idKey, toId } from "#test/support/ids.ts"
 import { installFullWorld } from "#test/support/installed.ts"
 import { applicationOf, member, openServedDb } from "#test/support/served-db.ts"
@@ -458,6 +459,7 @@ NodeRuntime.runMain(
 				})
 			)
 		),
-		Effect.provide([NodeServices.layer, InitializedCluster.layer])
+		Effect.provide([NodeServices.layer, InitializedCluster.layer]),
+		bounded
 	)
 )

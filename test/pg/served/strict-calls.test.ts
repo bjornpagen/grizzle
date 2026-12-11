@@ -49,6 +49,7 @@ import {
 	worldOf
 } from "#test/pg/served/strict-calls.fixtures.ts"
 import { readOnce } from "#test/support/calls.ts"
+import { bounded } from "#test/support/deadline.ts"
 import { loadMigrated } from "#test/support/install-migrate.ts"
 import { member, withServedDb } from "#test/support/served-db.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
@@ -145,7 +146,7 @@ export const aStrictFunctionsCallAtANullArgumentIsNullWithoutRunningItsBody = pr
 						taken.substrate
 					)
 				})
-			),
+			).pipe(bounded),
 		oracle: {
 			kind: "postgresql",
 			name: "PostgreSQL's own call of each installed function at literal arguments, as the owner, and the declaration's meaning: STRICT's, and the body's text read in TypeScript"

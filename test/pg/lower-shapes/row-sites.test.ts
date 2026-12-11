@@ -36,6 +36,7 @@ import {
 	sitesInstall,
 	sitesTemplate
 } from "#test/pg/lower-shapes/row-sites.fixtures.ts"
+import { bounded } from "#test/support/deadline.ts"
 import { openedIn } from "#test/support/pg/reads/support.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
 import { withLayer } from "#test/support/with-layer.ts"
@@ -116,7 +117,7 @@ export const aRegionReadsAFoldOncePerRowOnlyWhereOneRowComesBeforeItElseOncePerD
 						Substrate,
 						taken.substrate
 					)
-				),
+				).pipe(bounded),
 		oracle: {
 			kind: "specification",
 			name: "the reads' executed plans counted: Owner's and Pin's scans, Note's scans' runs against the distinct documents read"

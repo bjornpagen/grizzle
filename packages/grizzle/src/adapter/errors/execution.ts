@@ -6,11 +6,13 @@ import {
 	type BeginRefused,
 	type ClaimRefused,
 	CommitLost,
+	type CommitLostWhy,
 	ConnectionEnvironmentRefused,
 	ConnectionLost,
 	DbConfigRefused,
 	DriverFailure,
 	type ExpiryRefused,
+	FlightTimedOut,
 	InputRejected,
 	InputTooLarge,
 	LawRejected,
@@ -140,8 +142,8 @@ export class OpenError extends Data.TaggedError("OpenError")<{
  * Why a read failed: the server refused its statement (ServerError), by a law of the schema (LawRejected) or a
  * parameter's pattern (ParamRejected) as the statement bound or cast a value, or refused its transaction's BEGIN
  * (BeginRefused) or the ROLLBACK that ends it (RollbackRefused); its session was not acquired
- * (AcquireRefusal); the session it ran on failed (the connection lost, before or after COMMIT was sent; the driver;
- * rows grizzle cannot read); the compiler refused it before any SQL, for a query that does not compile for this Db; the
+ * (AcquireRefusal); the session it ran on failed (the connection lost, the call's deadline passed before the server
+ * answered, FlightTimedOut; the driver; rows grizzle cannot read); the compiler refused it before any SQL, for a query that does not compile for this Db; the
  * server refused a temporary table a change member's explain creates to a role without TEMPORARY on the database; or
  * the host refused its input before any SQL: a codec's refusal, the exact parse's, a ChangeSet's input the host's parse
  * into its keyed sets refuses (a change member's explain, InputRejected), parameters past a bound of their transport,
@@ -156,6 +158,7 @@ export type ReadReason =
 	| AcquireRefusal
 	| ConnectionLost
 	| CommitLost
+	| FlightTimedOut
 	| DriverFailure
 	| UnreadableAnswer
 	| CompileError
@@ -195,6 +198,7 @@ const readStage = (reason: ReadReason): ReadStage => {
 			return "execute"
 		case "ConnectionLost":
 		case "CommitLost":
+		case "FlightTimedOut":
 			return "transport"
 		case "DriverFailure":
 			return "driver"
@@ -321,9 +325,10 @@ export type ReadError = ReadFailure | StaleSnapshot | AdviceUnloaded
 
 /**
  * Why a write changed nothing because its session could not be had or broke before COMMIT was sent: the
- * acquisition's refusal, its layer released, or the connection lost or the driver failed.
+ * acquisition's refusal, its layer released or the call's deadline passed first among them, the connection lost, the
+ * call's deadline passed before COMMIT was sent (FlightTimedOut), or the driver failed.
  */
-export type TransportReason = AcquireRefusal | ConnectionLost | DriverFailure
+export type TransportReason = AcquireRefusal | ConnectionLost | FlightTimedOut | DriverFailure
 
 /** Where a write's transport failed. */
 export type TransportStage = "acquire" | "transport" | "driver"
@@ -339,6 +344,7 @@ export class TransportFailure extends Data.TaggedError("TransportFailure")<{
 		}
 		switch (reason._tag) {
 			case "ConnectionLost":
+			case "FlightTimedOut":
 				return "transport"
 			case "DriverFailure":
 				return "driver"
@@ -381,12 +387,20 @@ export class ExecutionFailure extends Data.TaggedError("ExecutionFailure")<{
 }
 
 /**
- * COMMIT was sent and no acknowledgement arrived; the change may be committed. Not retryable: what the database holds
- * is unknown, so a caller reads it back before deciding to run the call again.
+ * COMMIT was sent and no acknowledgement arrived, `why` the connection was lost or the call's deadline passed first
+ * (failures.ts CommitLostWhy); the change may be committed. Not retryable: what the database holds is unknown, so a
+ * caller reads it back before deciding to run the call again.
  */
-export class CommitUnknown extends Data.TaggedError("CommitUnknown") {
+export class CommitUnknown extends Data.TaggedError("CommitUnknown")<{
+	readonly why: CommitLostWhy
+}> {
 	override get message(): string {
-		return "COMMIT was sent and no answer came: the change may have committed"
+		switch (this.why) {
+			case "lost":
+				return "COMMIT was sent and no answer came: the change may have committed"
+			case "timedOut":
+				return "COMMIT was sent and the call's deadline passed before its answer came: the change may have committed"
+		}
 	}
 }
 

@@ -37,6 +37,7 @@ import { printObjectName } from "#compiler/sql/print.ts"
 import type { Law } from "#compiler/types/changeset/changeset.ts"
 import { ordinarySession } from "#test/support/ambient.ts"
 import { writeAnswerOf, type WriteAnswer } from "#test/support/calls.ts"
+import { bounded } from "#test/support/deadline.ts"
 import { type Generated, generatedTemplate, type Installed } from "#test/support/install-migrate.ts"
 import { migrated } from "#test/support/installed.ts"
 import { namesOf, parsedName, parsedSchemaName } from "#test/support/kernel/naming.ts"
@@ -1306,7 +1307,7 @@ export const runCurriculum =
 							message: `the stored memberships ${Formatter.format(stored)} and homes ${Formatter.format(homes)}, where the host holds ${Formatter.format(hosted)} and ${Formatter.format(hostedHomes)}`
 						})
 					}
-				}).pipe(Effect.scoped)
+				}).pipe(Effect.scoped, bounded)
 			)
 		})
 

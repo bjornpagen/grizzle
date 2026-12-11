@@ -36,6 +36,7 @@ import {
 	showDrawn,
 	type Stored
 } from "#test/pg/fields/delivery.fixtures.ts"
+import { bounded } from "#test/support/deadline.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
 import { strictDelivered } from "#test/support/kernel/strict.ts"
 import { openedIn } from "#test/support/pg/reads/support.ts"
@@ -142,7 +143,7 @@ export const aDeliveryAtChunkBoundariesReadsBackEveryRowStoredInTheStatementsOrd
 							assert.ok(t === row.t, "the text")
 						}
 					}).pipe(Effect.scoped, Effect.provideService(Substrate, taken.substrate))
-				),
+				).pipe(bounded),
 		oracle: { kind: "second-implementation", name: "the drawn rows themselves" },
 		kept: [],
 		kills: [

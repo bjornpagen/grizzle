@@ -3,6 +3,7 @@ import { faultAt, timerDelay, timerRule } from "#adapter/connection/config.ts"
 import { transactionDbClock } from "#adapter/db/context.ts"
 import { memberCalls, type ServedCalls } from "#adapter/db/handles.ts"
 import { roleToken, servedContext } from "#adapter/db/served.ts"
+import { Deadline, isSla, type Sla } from "#adapter/deadline.ts"
 import { readHost, toResult } from "#adapter/engine.ts"
 import { OpenError } from "#adapter/errors/execution.ts"
 import {
@@ -56,13 +57,16 @@ export type Attest<Ls extends ReadonlyArray<AnyLogin>> = (
 
 /**
  * A handler's config that attests nothing, as no served role reads an attested context: the served logins whose roles'
- * members it serves, each a served login, whose DbLayer the handler's Effect requires; and the interval of the
- * heartbeat every answer carries, in milliseconds, an integer from 1 to 2,147,483,647: the caller's, since grizzle states
- * no interval of its own. It holds no `attest`, so a config that gives one is no UnattestedConfig.
+ * members it serves, each a served login, whose DbLayer the handler's Effect requires; the interval of the heartbeat
+ * every answer carries, in milliseconds, an integer from 1 to 2,147,483,647: the caller's, since grizzle states no
+ * interval of its own; and `sla`, the bound of each request's call and of each read a live read's watch runs
+ * (adapter/deadline.ts), the caller's, parsed by Sla.parse, since grizzle states no bound of its own. It holds no
+ * `attest`, so a config that gives one is no UnattestedConfig.
  */
 export interface UnattestedConfig<Ls extends ReadonlyArray<AnyLogin>> {
 	readonly logins: { readonly [K in keyof Ls]: ServedLogin<Ls[K], "transaction"> }
 	readonly heartbeatMs: number
+	readonly sla: Sla
 }
 
 /** A handler's config that attests its requests: an UnattestedConfig's, and `attest`, the facts the server attests of each (Attest). */
@@ -120,7 +124,7 @@ export class HttpConfigRefused extends Data.TaggedError("HttpConfigRefused")<{
 const httpConfig = ["HttpConfig"] as const
 
 /** The settings of a handler's config. */
-const httpSettings: ReadonlyArray<string> = ["logins", "heartbeatMs", "attest"]
+const httpSettings: ReadonlyArray<string> = ["logins", "heartbeatMs", "sla", "attest"]
 
 /** The settings a handler's config reads off its typed value, leaving them unread on the copy: its logins and attest. */
 const typedSettings: ReadonlySet<string> = new Set(["logins", "attest"])
@@ -143,6 +147,7 @@ type ConfigAttesting =
 interface ReadConfig {
 	readonly logins: Arr.NonEmptyReadonlyArray<ServedLoginRead>
 	readonly heartbeatMs: number
+	readonly sla: Sla
 	readonly attesting: ConfigAttesting
 }
 
@@ -174,6 +179,10 @@ const readConfig = <Ls extends ReadonlyArray<AnyLogin>>(
 		if (typeof heartbeatMs !== "number" || !timerDelay(heartbeatMs)) {
 			return Result.fail(faultAt(httpConfig, "heartbeatMs", timerRule))
 		}
+		const sla = read.value.data["sla"]
+		if (!isSla(sla)) {
+			return Result.fail(faultAt(httpConfig, "sla", { kind: "sla" }))
+		}
 		const attest: unknown = "attest" in config ? config.attest : undefined
 		if (attest !== undefined && typeof attest !== "function") {
 			return Result.fail(faultAt(httpConfig, "attest", { kind: "function" }))
@@ -200,7 +209,7 @@ const readConfig = <Ls extends ReadonlyArray<AnyLogin>>(
 			logins.push(served.success)
 		}
 		return Arr.isReadonlyArrayNonEmpty(logins)
-			? Result.succeed({ logins, heartbeatMs, attesting })
+			? Result.succeed({ logins, heartbeatMs, sla, attesting })
 			: Result.fail(loginRefused)
 	})
 
@@ -322,23 +331,29 @@ const openingAttested = (
 }
 
 /**
- * A member's events as their frames, by the member's shape: a live read's, its watch; an answered one's, at its call's
- * instant alone, its answer, which ends after its ready and never watches, so it holds no live source; or a write's,
- * each event framed as its shape's by its descriptor's payload (live/codec.ts eventFrame), its slots encoded by the
- * member's wire.
+ * A member's events as their frames, by the member's shape: a live read's, its watch, each read it runs bound by `sla`
+ * from its start; an answered one's, at its call's instant alone, its answer, which ends after its ready and never
+ * watches, so it holds no live source; or a write's, each of the two bound by `sla` from the call's start
+ * (adapter/deadline.ts); each event framed as its shape's by its descriptor's payload (live/codec.ts eventFrame), its
+ * slots encoded by the member's wire.
  */
 const framed = (
 	calls: ServedCalls,
 	slots: SlotEncoders,
-	input: unknown
+	input: unknown,
+	sla: Sla
 ): Stream.Stream<SseEvent> => {
 	switch (calls.shape) {
 		case "list":
-			return Stream.map(calls.watch(input), eventFrame("list", slots))
+			return calls.watch(input).pipe(Deadline.perRead(sla), Stream.map(eventFrame("list", slots)))
 		case "answeredList":
-			return Stream.map(calls.answer(input), eventFrame("answeredList", slots))
+			return calls
+				.answer(input)
+				.pipe(Deadline.provideStream(sla), Stream.map(eventFrame("answeredList", slots)))
 		case "write":
-			return Stream.map(calls.watch(input), eventFrame("write", slots))
+			return calls
+				.watch(input)
+				.pipe(Deadline.provideStream(sla), Stream.map(eventFrame("write", slots)))
 	}
 }
 
@@ -362,7 +377,8 @@ const inputRefused = (fault: WireFault): FailureOf<"door"> =>
  */
 const routeCall = (
 	route: ServedRoute,
-	request: Request
+	request: Request,
+	sla: Sla
 ): Effect.Effect<Stream.Stream<SseEvent>, FailureOf<"door" | "open">> =>
 	Effect.gen(function* () {
 		yield* Effect.fromResult(wireNamed(request, route.member.loaded.wire.digest))
@@ -385,7 +401,7 @@ const routeCall = (
 			Result.mapError(inputRefused),
 			Effect.fromResult
 		)
-		return framed(memberCalls(ctx, member.loaded), member.slots, input)
+		return framed(memberCalls(ctx, member.loaded), member.slots, input, sla)
 	})
 
 /**
@@ -505,7 +521,8 @@ const answerProgress = (): AnswerProgress => {
 const answerEvents = (
 	table: ReadonlyMap<string, ServedRoute>,
 	request: Request,
-	progress: AnswerProgress
+	progress: AnswerProgress,
+	sla: Sla
 ): Stream.Stream<SseEvent> => {
 	const line = requestLine(request)
 	return Option.match(Option.fromNullishOr(table.get(line)), {
@@ -517,7 +534,7 @@ const answerEvents = (
 				)
 			),
 		onSome: (route) =>
-			routeCall(route, request).pipe(
+			routeCall(route, request, sla).pipe(
 				Effect.map(progress.reading),
 				Effect.match({
 					onFailure: (error) => progress.refusing(refusedFrames(route.member.slots.error, error)),
@@ -618,7 +635,10 @@ export const httpAnswers = <const Ls extends readonly [AnyLogin, ...Array<AnyLog
 			return {
 				response: new Response(
 					context.readableStream(
-						sseStream(progress.writing(answerEvents(table, request, progress)), read.heartbeatMs),
+						sseStream(
+							progress.writing(answerEvents(table, request, progress, read.sla)),
+							read.heartbeatMs
+						),
 						{ signal: request.signal }
 					),
 					{ status: 200, headers: sseHeaders }

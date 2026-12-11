@@ -53,6 +53,7 @@ import { served } from "#adapter/served/served.ts"
 import type { AnyLogin } from "#compiler/public/schema.ts"
 import { httpAnswers } from "#http/handler.ts"
 import { httpRoutes } from "#http/index.ts"
+import { testSla } from "#test/support/deadline.ts"
 import { offlineDecoders, servedSourcedLayer } from "#test/support/live-layer.ts"
 import { printCase } from "#test/support/oracle/public/print.ts"
 import { offlineConnection } from "#test/support/pg/cli/support.ts"
@@ -143,7 +144,7 @@ export const anHTTPHandlersRoutesAreExactlyTheServedMembersAndEveryRequestIsAnsw
 						}
 						const probes = probesOf(probing, planned, routes)
 						yield* Effect.gen(function* () {
-							const answers = yield* httpAnswers({ logins: [login], heartbeatMs })
+							const answers = yield* httpAnswers({ logins: [login], heartbeatMs, sla: testSla })
 							for (const probe of probes) {
 								const {
 									request,

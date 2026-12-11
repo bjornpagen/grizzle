@@ -33,6 +33,7 @@ import { quoteIdent } from "#compiler/core/text.ts"
 import type { AnyRelation } from "#compiler/types/schema/relation.ts"
 import { ordinarySession } from "#test/support/ambient.ts"
 import { writeAnswerOf, writeOnce } from "#test/support/calls.ts"
+import { bounded } from "#test/support/deadline.ts"
 import { installFullWorld } from "#test/support/installed.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
 import { member, openServedDb } from "#test/support/served-db.ts"
@@ -155,7 +156,7 @@ export const everyRowOfACallInsertingACountedFamilysOwnersBesideItsMembersAField
 					}),
 					Substrate,
 					Effect.map(substrate, (taken) => taken.substrate)
-				),
+				).pipe(bounded),
 		oracle: {
 			kind: "specification",
 			name: "the rule: every row of the call holds the call's one value of each computed field, each node its Attrs' count, each Attr its node's key and copied tag"

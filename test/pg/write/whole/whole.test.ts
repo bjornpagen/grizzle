@@ -61,6 +61,7 @@ import {
 	weights,
 	worldOf
 } from "#test/pg/write/whole/whole.fixtures.ts"
+import { bounded } from "#test/support/deadline.ts"
 import { lawNamesOf, namesOf } from "#test/support/kernel/naming.ts"
 import { applicationOf, member, openServedDb } from "#test/support/served-db.ts"
 import { tableState } from "#test/support/substrate/state.ts"
@@ -468,7 +469,7 @@ export const deletingAGroupWholeAndReplacingItOnPostgreSQL19EveryChangeSetStores
 												notesOf(w, before, c.note)
 												return took
 											})
-										),
+										).pipe(bounded),
 									"partial group": (p) =>
 										Effect.orDie(
 											Effect.gen(function* () {
@@ -518,7 +519,7 @@ export const deletingAGroupWholeAndReplacingItOnPostgreSQL19EveryChangeSetStores
 												c.note("a tree's node named by its key refused")
 												return refused("a tree's node named by its key")
 											})
-										),
+										).pipe(bounded),
 									"crossing alone": (p) =>
 										Effect.orDie(
 											Effect.gen(function* () {

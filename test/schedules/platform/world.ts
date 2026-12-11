@@ -31,6 +31,7 @@ import {
 } from "#test/support/platform/generate.ts"
 
 import { writeAnswerOf, listedRows } from "#test/support/calls.ts"
+import { bounded } from "#test/support/deadline.ts"
 import { type IdValue } from "#test/support/ids.ts"
 import {
 	deleteOp,
@@ -207,7 +208,7 @@ const usageOps = (record: P.UsageRecord): ReadonlyArray<PlatformOp> => [
 const recordCall = (record: P.UsageRecord) => (db: RacesDb) =>
 	db.workload.recordUsage
 		.once({ params: {}, facts: P.usageFacts(record) })
-		.pipe(writeAnswerOf, Effect.map(answerOf))
+		.pipe(writeAnswerOf, Effect.map(answerOf), bounded)
 
 /**
  * One usage event recorded: the fixture's recordUsage, one ChangeSet; a direct writer inserts the same facts. A request
@@ -265,7 +266,8 @@ export const quotedUsageWrite = (priced: P.UsageRecord, tokens: bigint, label: s
 								total: { ...priced.total, amount: P.toMicros(total) }
 							}
 							return { apply: recordCall(record), ops: usageOps(record) }
-						})
+						}),
+						bounded
 					)
 		},
 		direct: statementsOf(usageOps(priced))
@@ -291,7 +293,7 @@ const rateChangeWrite = (kind: WriteKind, label: string, change: P.RateChange): 
 			(db) =>
 				db.workload.changeRate
 					.once({ params: {}, facts: P.rateChangeFacts(change) })
-					.pipe(writeAnswerOf, Effect.map(answerOf)),
+					.pipe(writeAnswerOf, Effect.map(answerOf), bounded),
 			ops
 		),
 		direct: statementsOf(ops)
@@ -339,7 +341,7 @@ export const capWrite = (from: bigint, to: bigint): Write => ({
 		(db) =>
 			db.workload.setCap
 				.once({ params: {}, facts: { put: { WorkspaceLimit: [limitOf(to)] } } })
-				.pipe(writeAnswerOf, Effect.map(answerOf)),
+				.pipe(writeAnswerOf, Effect.map(answerOf), bounded),
 		[putOp("WorkspaceLimit", [limitOf(to)])]
 	),
 	direct: statementsOf([putOp("WorkspaceLimit", [limitOf(to)])])
@@ -360,7 +362,7 @@ export const capsGivenWrite = (caps: ReadonlyArray<Addition<typeof P.WorkspaceLi
 		(db) =>
 			db.workload.setCaps
 				.once({ params: { caps }, facts: {} })
-				.pipe(writeAnswerOf, Effect.map(answerOf)),
+				.pipe(writeAnswerOf, Effect.map(answerOf), bounded),
 		[putOp("WorkspaceLimit", caps)]
 	),
 	direct: statementsOf([putOp("WorkspaceLimit", caps)])
@@ -380,7 +382,7 @@ export const grantWrite = (
 		(db) =>
 			db.workload.putGrant
 				.once({ params: {}, facts: { put: { CreditGrant: [to] } } })
-				.pipe(writeAnswerOf, Effect.map(answerOf)),
+				.pipe(writeAnswerOf, Effect.map(answerOf), bounded),
 		[putOp("CreditGrant", [to])]
 	),
 	direct: statementsOf([putOp("CreditGrant", [to])])
@@ -433,7 +435,7 @@ export const refundWrite = (r: Fact<typeof P.Refund>, label: string): Write => {
 			(db) =>
 				db.workload.refund
 					.once({ params: {}, facts: { insert: { Refund: [r] } } })
-					.pipe(writeAnswerOf, Effect.map(answerOf)),
+					.pipe(writeAnswerOf, Effect.map(answerOf), bounded),
 			ops
 		),
 		direct: statementsOf(ops)
@@ -497,7 +499,7 @@ export const payWrite = (amount: bigint): Write =>
 				params: { invoice: ids.invoice, charge: ids.charge },
 				facts: {}
 			})
-			.pipe(writeAnswerOf, Effect.map(answerOf))
+			.pipe(writeAnswerOf, Effect.map(answerOf), bounded)
 	)
 
 export const disputeWrite = (amount: bigint): Write =>
@@ -507,14 +509,14 @@ export const disputeWrite = (amount: bigint): Write =>
 				params: { invoice: ids.invoice, at: settledAt },
 				facts: {}
 			})
-			.pipe(writeAnswerOf, Effect.map(answerOf))
+			.pipe(writeAnswerOf, Effect.map(answerOf), bounded)
 	)
 
 export const voidWrite = (amount: bigint): Write =>
 	settlementWrite("void", amount, "open", "void", (db) =>
 		db.workload.voidInvoice
 			.once({ params: { invoice: ids.invoice, at: settledAt }, facts: {} })
-			.pipe(writeAnswerOf, Effect.map(answerOf))
+			.pipe(writeAnswerOf, Effect.map(answerOf), bounded)
 	)
 
 /**
@@ -542,7 +544,7 @@ export const revokeWrite = (at: bigint, active: RangeV): Write => {
 						},
 						facts: P.revokeFacts(ids.key, P.toInstant(at), instants(active))
 					})
-					.pipe(writeAnswerOf, Effect.map(answerOf)),
+					.pipe(writeAnswerOf, Effect.map(answerOf), bounded),
 			(s) => {
 				const keyActive = Arr.some(
 					rowsIn(s, "ApiKey"),

@@ -26,6 +26,20 @@ export type {
 export const Db: DbConstructor = { open: openDb, openMoved }
 
 /**
+ * A call's deadline (adapter/deadline.ts): Sla.parse reads the caller's bound once at its boundary, Deadline.provide and
+ * Deadline.provideStream discharge CallDeadline, which every once, write watch, explain and measure requires,
+ * Deadline.within narrows it, and Deadline.perRead discharges ReadSla, which a read's watch requires.
+ */
+export {
+	type CallDeadline,
+	Deadline,
+	type ReadSla,
+	Sla,
+	type SlaFault,
+	SlaRefused
+} from "#adapter/deadline.ts"
+
+/**
  * grizzle's artifact format (engine core/format.ts artifactFormat), the identity of every file generate writes and the
  * codec texts a served file's programs read: a reader folding it into a fingerprint of what it read (den's
  * RequestedWith) changes that fingerprint with every repin that changes the format, with no file regenerated.

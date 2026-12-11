@@ -180,10 +180,10 @@ export type RoleSecret = (role: string) => Effect.Effect<Redacted.Redacted, Cred
  * credential), the database and its installation's role space. A connection over a Unix socket or a WebSocket holds
  * no credential: the server authenticates the operating-system account the kernel names, or the far end's.
  *
- * It states no timeout: a connection attempt waits for its server's own answer or failure, as the operating system
- * reports an unreachable host (a refused or timed-out TCP connect, a socket file that is not there, SocketFailed with
- * its code) and as PostgreSQL ends a startup it does not finish (its authentication_timeout). A caller that answers by
- * a deadline states it on its own call (`Effect.timeout`), its own decision, never grizzle's.
+ * It states no timeout: a call's connection attempt ends by the call's deadline, its caller's (adapter/deadline.ts),
+ * or earlier at its server's own answer or failure, as the operating system reports an unreachable host (a refused or
+ * timed-out TCP connect, a socket file that is not there, SocketFailed with its code) and as PostgreSQL ends a startup
+ * it does not finish (its authentication_timeout).
  */
 export interface DbConnection {
 	/** node-postgres, as the caller imports it (`import pg from "pg"`): grizzle imports no driver itself. */
@@ -204,8 +204,9 @@ export interface DbConnection {
 /**
  * The session pool a DbLayer builds for its login. Its most sessions is no number of the caller's: it is derived from the
  * login's `connections`, the CONNECTION LIMIT its served file carries, and the pool's kind (pool/served.ts
- * sessionBounds), so a pool never opens more sessions than its share of what the login admits. A lease waits for a session as long as its caller lets it: no deadline of
- * grizzle's bounds the wait, which is interruptible and holds nothing, so the caller's own timeout ends it.
+ * sessionBounds), so a pool never opens more sessions than its share of what the login admits. A lease waits for a
+ * session until the call's deadline, its caller's (adapter/deadline.ts), and no number of grizzle's bounds the wait,
+ * which holds nothing past it: its ask withdrawn, a connection it was making cut, its permit back.
  *
  * It is one of two kinds, by `kind`. A `kept` pool (KeptPool) keeps a session, once opened, for the pool's life, the
  * layer's, and closes it only when it fails or the layer's scope closes: a session's cold cost, its connection and the

@@ -71,6 +71,7 @@ import { storedInput } from "#test/support/oracle/runner.ts"
 
 import { scalarReader } from "#compiler/codec/read.ts"
 import { listedRows, writeOnce } from "#test/support/calls.ts"
+import { bounded } from "#test/support/deadline.ts"
 import {
 	type BuiltSchema,
 	buildMixed,
@@ -1813,8 +1814,8 @@ export const runCase = (
 						plain: (name) => readCalls(ctx, member(loaded, name)),
 						strict: (name) => strict.calls(member(loaded, name)),
 						sentRows: strict.sentRows,
-						back: (name) => writeOnce(served(name))({ params: {}, facts: {} }),
-						store: (name, facts) => writeOnce(served(name))({ params: {}, facts })
+						back: (name) => writeOnce(served(name))({ params: {}, facts: {} }).pipe(bounded),
+						store: (name, facts) => writeOnce(served(name))({ params: {}, facts }).pipe(bounded)
 					}
 					/** A read through the members, first reading and second (Again). */
 					const readOf = (read: ProgramRead, i: number): Effect.Effect<Again, Disagreement> => {

@@ -29,6 +29,7 @@ import {
 	warmPagesGen,
 	warmPagesTemplate
 } from "#test/pg/adapter/warm-pages.fixtures.ts"
+import { bounded } from "#test/support/deadline.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
 
 /**
@@ -45,7 +46,8 @@ export const aWarmReadReadsItsPagesAloneAndAfterAnotherDatabaseResetItsSession =
 			(feature) =>
 				fixture.pipe(
 					Effect.flatMap((taken) => runWarmPages(taken, feature, c)),
-					Effect.scoped
+					Effect.scoped,
+					bounded
 				),
 		oracle: {
 			kind: "postgresql",

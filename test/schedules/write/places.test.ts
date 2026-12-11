@@ -79,6 +79,7 @@ import {
 	stampedDeparture
 } from "#test/schedules/write/places.fixtures.ts"
 import { writeAnswerOf } from "#test/support/calls.ts"
+import { bounded } from "#test/support/deadline.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
 import { openActors } from "#test/support/schedules/actors.ts"
 import { triedUntilAnswered, type TriedWrite } from "#test/support/schedules/grizzle.ts"
@@ -135,12 +136,12 @@ export const twoWritersStampingOneGroupsPlaceStampItsPlacesGaplessFromItsHeadInT
 								const a = yield* rig.servedWriter("a", open, (db) =>
 									writeAnswerOf(
 										db.workload.stamp.once({ params: {}, facts: { insert: { Session: [] } } })
-									)
+									).pipe(bounded)
 								)
 								const b = yield* rig.servedWriter("b", open, (db) =>
 									writeAnswerOf(
 										db.workload.stamp.once({ params: {}, facts: { insert: { Session: [] } } })
-									)
+									).pipe(bounded)
 								)
 								const { holder } = yield* openActors(s, {
 									holder: { kind: "raw", as: rig.installed.ambientOwner.credentials }
@@ -296,7 +297,8 @@ export const twoWritersStampingOneGroupsPlaceStampItsPlacesGaplessFromItsHeadInT
 							taken.substrate
 						)
 					),
-					Effect.scoped
+					Effect.scoped,
+					bounded
 				),
 		oracle: {
 			kind: "specification",
@@ -354,7 +356,7 @@ export const aDeleteOfAPlacesWholeGroupsLeavesEachClearedGroupStampingItsFirstPl
 									(db) =>
 										writeAnswerOf(
 											db.workload.clear.once({ params: { child: 1, item: 0 }, facts: {} })
-										)
+										).pipe(bounded)
 								)
 								const writer = yield* rig.servedWriter(
 									"writer",
@@ -363,7 +365,7 @@ export const aDeleteOfAPlacesWholeGroupsLeavesEachClearedGroupStampingItsFirstPl
 									(db) =>
 										writeAnswerOf(
 											db.workload.stamp.once({ params: {}, facts: { insert: { Session: [] } } })
-										)
+										).pipe(bounded)
 								)
 								const clears = yield* Effect.forEach(c.cleared, (item) =>
 									(owner
@@ -437,7 +439,8 @@ export const aDeleteOfAPlacesWholeGroupsLeavesEachClearedGroupStampingItsFirstPl
 							taken.substrate
 						)
 					),
-					Effect.scoped
+					Effect.scoped,
+					bounded
 				),
 		oracle: {
 			kind: "specification",

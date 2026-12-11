@@ -38,6 +38,7 @@ import {
 } from "#test/pg/physical/query-entry-base.fixtures.ts"
 import { ordinarySession } from "#test/support/ambient.ts"
 import { readOnce } from "#test/support/calls.ts"
+import { bounded } from "#test/support/deadline.ts"
 import { installGenerated, loadMigrated } from "#test/support/install-migrate.ts"
 import { member, withServedDb } from "#test/support/served-db.ts"
 import { ownerSession, Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
@@ -133,7 +134,7 @@ export const aQueryEntryOverARelationItsRoleDoesNotHoldInstallsAndReadsItsRowsWh
 					}).pipe(Effect.scoped),
 					Substrate,
 					Effect.map(substrate, (taken) => taken.substrate)
-				),
+				).pipe(bounded),
 		oracle: {
 			kind: "specification",
 			name: "the rows PostgreSQL's view returns against Secret's rows, has_table_privilege of the viewer's role on Secret's table, and the compile's refusal by its kind"

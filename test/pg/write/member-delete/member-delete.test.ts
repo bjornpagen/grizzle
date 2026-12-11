@@ -19,6 +19,7 @@ import {
 	seeded,
 	sketchGen
 } from "#test/pg/write/member-delete/member-delete.fixtures.ts"
+import { bounded } from "#test/support/deadline.ts"
 import { applicationOf, member, openServedDb } from "#test/support/served-db.ts"
 import { tableState } from "#test/support/substrate/state.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
@@ -69,7 +70,7 @@ export const aDeletionOfAMemberItsOwnerOrAPlainRelationIsExactFactIdentityAStale
 						Substrate,
 						substrate
 					)
-				),
+				).pipe(bounded),
 		oracle: {
 			kind: "specification",
 			name: "exact fact identity: a stale fact deletes nothing; a stored one is deleted, its owner recounted or its unit removed (member-delete.fixtures.ts expected)"

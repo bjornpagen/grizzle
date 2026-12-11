@@ -18,6 +18,7 @@ import { type ClockSource, codeNames, defect, Engine } from "#compiler/plan/comm
 import { type RowDecoder, transactionClock } from "#compiler/plan/common.ts"
 import { ownCheck, templateFor } from "#compiler/plan/read.ts"
 import type { AnyLoginRole } from "#compiler/types/schema/world.ts"
+import { leaseOf, testDeadline } from "#test/support/deadline.ts"
 import type { Installed } from "#test/support/install-migrate.ts"
 import { snapshotValue } from "#test/support/snapshot-json.ts"
 
@@ -141,9 +142,11 @@ export const runEntry = <R>(
 		if (fitted.kind === "rejected") {
 			return hostRejection<R>(fitted)
 		}
-		return yield* ctx.pool.lease.pipe(
+		return yield* leaseOf(ctx.pool).pipe(
 			Effect.mapError(leaseRefused((reason) => new TransportFailure({ reason }))),
-			Effect.flatMap((session) => runWrite(session, fitted)),
+			Effect.flatMap((session) =>
+				Effect.flatMap(testDeadline, (deadline) => runWrite(session, deadline, fitted))
+			),
 			Effect.scoped
 		)
 	})

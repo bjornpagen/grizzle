@@ -36,6 +36,7 @@ import {
 	modelOf,
 	readerApp
 } from "#test/pg/served/unwritten-read-backs.fixtures.ts"
+import { bounded } from "#test/support/deadline.ts"
 import { loadMigrated } from "#test/support/install-migrate.ts"
 import { Served } from "#test/support/served-db.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
@@ -97,7 +98,7 @@ export const aRoleThatWritesNothingRunsTheReadBacksItsLoginServesEachDeliveringE
 						modelOf(c),
 						`the parents read back, each on its shelf with its tag and badge: ${Formatter.format(rows)}`
 					)
-				}),
+				}).pipe(bounded),
 		oracle: {
 			kind: "specification",
 			name: "the delivered types over the stored rows: every parent, on its shelf, with its tag and badge where it has them"

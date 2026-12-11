@@ -12,6 +12,7 @@ import {
 	readsRow,
 	riddenRows
 } from "#adapter/apply/readback.ts"
+import type { Deadline } from "#adapter/deadline.ts"
 import {
 	type ApplyError,
 	CommitUnknown,
@@ -25,6 +26,7 @@ import {
 	type CommitRefused,
 	type ConnectionLost,
 	type DriverFailure,
+	type FlightTimedOut,
 	type InputTooLarge,
 	factsBound,
 	literalBound,
@@ -495,6 +497,7 @@ const sessionFailure = (
 	failure:
 		| ConnectionLost
 		| DriverFailure
+		| FlightTimedOut
 		| BeginRefused
 		| RollbackRefused
 		| UnreadableAnswer
@@ -504,6 +507,7 @@ const sessionFailure = (
 	switch (failure._tag) {
 		case "ConnectionLost":
 		case "DriverFailure":
+		case "FlightTimedOut":
 			return new TransportFailure({ reason: failure })
 		case "BeginRefused":
 		case "RollbackRefused":
@@ -532,11 +536,12 @@ const flightFailure = <R>(
 				})
 			)
 		case "CommitLost":
-			return Effect.fail(new CommitUnknown())
+			return Effect.fail(new CommitUnknown({ why: failure.why }))
 		case "BeginRefused":
 		case "RollbackRefused":
 		case "ConnectionLost":
 		case "DriverFailure":
+		case "FlightTimedOut":
 		case "UnreadableAnswer":
 		case "InputTooLarge":
 		case "StatementTooLarge":
@@ -584,11 +589,12 @@ const commitRefusal = <R>(
  */
 const unmatchedWitness = (
 	session: SealedSession,
+	deadline: Deadline,
 	frame: Frame,
 	statements: ReadonlyArray<BatchStatement>,
 	unmatched: Unmatched
 ): Effect.Effect<Witness, ApplyError> =>
-	runFramed(session, { ...frame, immediate: nothingImmediate, end: "ROLLBACK" }, [
+	runFramed(session, deadline, { ...frame, immediate: nothingImmediate, end: "ROLLBACK" }, [
 		...statements,
 		oneShotStatement(unmatched.sql, [])
 	]).pipe(
@@ -633,6 +639,7 @@ const diagnosedRefusal = (
 		case "RollbackRefused":
 		case "ConnectionLost":
 		case "DriverFailure":
+		case "FlightTimedOut":
 		case "UnreadableAnswer":
 		case "InputTooLarge":
 		case "StatementTooLarge":
@@ -978,6 +985,7 @@ const readBackRows = (
  */
 export const runWrite = <R>(
 	session: SealedSession,
+	deadline: Deadline,
 	fitted: FittedWrite<R>
 ): Effect.Effect<ApplyOutcome<R>, ApplyError> =>
 	Effect.gen(function* () {
@@ -989,7 +997,7 @@ export const runWrite = <R>(
 		/** The write's statements, each one execution over every fact of the call. */
 		const writes = inputs.written
 		const ran = yield* Effect.result(
-			runFramed(session, frame, [...writes.statements, ...backs.statements])
+			runFramed(session, deadline, frame, [...writes.statements, ...backs.statements])
 		)
 		/** Every statement the write sends but the read-backs, by its index in its flight. */
 		const sent = writes.sent
@@ -1006,6 +1014,7 @@ export const runWrite = <R>(
 							hidden,
 							runFramed(
 								session,
+								deadline,
 								{ ...frame, immediate: nothingImmediate, end: "ROLLBACK" },
 								writes.statements
 							).pipe(
@@ -1032,7 +1041,7 @@ export const runWrite = <R>(
 						)
 			}
 			return yield* commitRefusal<R>(failure.failure, context, entry, (unmatched) =>
-				unmatchedWitness(session, frame, writes.statements, unmatched)
+				unmatchedWitness(session, deadline, frame, writes.statements, unmatched)
 			)
 		}
 		const outcomes = ran.success

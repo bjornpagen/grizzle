@@ -27,6 +27,7 @@ import {
 	cellsInstall,
 	cellsTemplate
 } from "#test/pg/reads/union-cells.fixtures.ts"
+import { bounded } from "#test/support/deadline.ts"
 import { namesOf, parsedName } from "#test/support/kernel/naming.ts"
 import { openedIn } from "#test/support/pg/reads/support.ts"
 import { member, openServedDb } from "#test/support/served-db.ts"
@@ -151,7 +152,8 @@ export const unionCellsDecodesAUnionsRowsToExactlyTheRecordsItsArmsDecodeToEachR
 							taken.substrate
 						)
 					),
-					Effect.scoped
+					Effect.scoped,
+					bounded
 				),
 		oracle: {
 			kind: "second-implementation",

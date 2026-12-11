@@ -20,6 +20,7 @@ import {
 	aboveCaseGen,
 	runAboveCheck
 } from "#test/pg/laws/above-check.fixtures.ts"
+import { bounded } from "#test/support/deadline.ts"
 import { Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
 
 /** A refusal by a CHECK above names the law above, the base's own CHECKs held, and the one row written as its witness. */
@@ -41,7 +42,8 @@ export const aRefusalByACheckAboveJudgesTheBasesOwnChecksAndWitnessesTheOneRowWr
 					Effect.provideServiceEffect(
 						Substrate,
 						Effect.map(substrate, (taken) => taken.substrate)
-					)
+					),
+					bounded
 				),
 		oracle: {
 			kind: "specification",

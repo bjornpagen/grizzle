@@ -20,6 +20,7 @@ import type { LoginRole } from "#compiler/types/schema/world.ts"
 import { changeSetOver, type ChangeSetValue } from "#compiler/write/changeset/value.ts"
 import type { DeltaValue } from "#compiler/write/delta/source.ts"
 import type { TestCompileOptions } from "#test/support/compile.ts"
+import { bounded } from "#test/support/deadline.ts"
 import { Id } from "#test/support/ids.ts"
 import { argumentsOf } from "#test/support/list.ts"
 import { answeredPrograms, applicationOf } from "#test/support/served-db.ts"
@@ -950,7 +951,7 @@ export const applySession = (
 		}
 		const readBacks = yield* Effect.forEach(planned, (p) => readBackOf(p, answer.reads))
 		return seen({ kind: "applied", outcome: answer._tag, reads: readBacks })
-	})
+	}).pipe(bounded)
 
 /**
  * How a read-back's delta is had: read through the change's delta of the relation; or `unchanged`, a whole entry over a
@@ -1029,7 +1030,7 @@ export const applyValue = (session: DbSession, changes: unknown): Effect.Effect<
 		}
 		const appliedSuccess = yield* applied(outcome.success, session.refusals)
 		return seen(appliedSuccess)
-	})
+	}).pipe(bounded)
 
 /**
  * A value served as a read member of the role's workload, whatever it is, and executed: its rows are not compared,

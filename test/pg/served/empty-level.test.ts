@@ -26,6 +26,7 @@ import {
 	type EmptyLevelFeature,
 	emptyLevelCase
 } from "#test/pg/served/empty-level.fixtures.ts"
+import { bounded } from "#test/support/deadline.ts"
 import { Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
 
 /** A read of no relation runs on a role holding nothing of the base, which holds no level beyond it. */
@@ -45,7 +46,7 @@ export const aReadOfNoRelationRunsOnARoleHoldingNothingOfTheBaseWhichHoldsNoLeve
 					emptyLevelCase(call, c),
 					Substrate,
 					Effect.map(substrate, (taken) => taken.substrate)
-				),
+				).pipe(bounded),
 		oracle: {
 			kind: "postgresql",
 			name: "PostgreSQL's privileges over the base's level and its acceptance of every served statement, and the level rule's refusal"

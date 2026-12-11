@@ -47,6 +47,7 @@ import {
 	sealedTemplate
 } from "#test/pg/served/sealed-claims.fixtures.ts"
 import { listedRows } from "#test/support/calls.ts"
+import { bounded } from "#test/support/deadline.ts"
 import { servedFixture } from "#test/support/served-db.ts"
 import { pgErrorFields } from "#test/support/substrate/errors.ts"
 import type { RawSession } from "#test/support/substrate/session.ts"
@@ -321,7 +322,8 @@ export const aDbTransactionVerifiesItsClaimsOnceAndEachStatementReadsThemOnceHow
 							taken.substrate
 						)
 					),
-					Effect.scoped
+					Effect.scoped,
+					bounded
 				),
 		oracle: { kind: "specification", name: "the session protocol's call counts restated" },
 		box: "one read of one post, then two of two to four posts, each a Db transaction over a pool of one session",

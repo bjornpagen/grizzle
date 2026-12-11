@@ -61,6 +61,7 @@ import {
 import { ordinarySession } from "#test/support/ambient.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { readOnce, writeOnce } from "#test/support/calls.ts"
+import { bounded } from "#test/support/deadline.ts"
 import { installGenerated } from "#test/support/install-migrate.ts"
 import { dateText, daysOfDate } from "#test/support/oracle/reference/calendar.ts"
 import { wallMillis, type Zone, zoneOf } from "#test/support/oracle/reference/tzif.ts"
@@ -143,7 +144,8 @@ export const timeWallOnPostgreSQL19EveryProbesWallClockIsTheTzifReferencesOverTh
 					Effect.provideServiceEffect(
 						Substrate,
 						Effect.map(substrate, (taken) => taken.substrate)
-					)
+					),
+					bounded
 				),
 		oracle: {
 			kind: "second-implementation",
@@ -341,7 +343,8 @@ export const timeEpochDayAndDateOfEpochDayOnPostgreSQL19AndTheHostAreHinnantsDay
 					Effect.provideServiceEffect(
 						Substrate,
 						Effect.map(substrate, (taken) => taken.substrate)
-					)
+					),
+					bounded
 				),
 		oracle: {
 			kind: "second-implementation",

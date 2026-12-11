@@ -1,6 +1,14 @@
 import type { Effect } from "effect"
 import type { WireSession } from "#adapter/apply/run.ts"
 import type { Expiry } from "#adapter/db/claims.ts"
+import {
+	type CallDeadline,
+	callDeadlineWithin,
+	type Deadline,
+	type ReadSla,
+	readSlaWithin,
+	type Sla
+} from "#adapter/deadline.ts"
 import type { Subscriptions } from "#adapter/live/subscriptions.ts"
 import {
 	type Frame,
@@ -55,6 +63,11 @@ export interface ServedDbContext {
 	 * pool's sessions' wire and the texts they send for a transaction's controls, its login's.
 	 */
 	readonly wire: WireSession
+	/**
+	 * Its login's SLA (adapter/deadline.ts loginSla), which narrows every call's deadline and every live read's Sla
+	 * (dbCallDeadline, dbReadSla).
+	 */
+	readonly sla: Sla
 	/** Whose clock the Db's calls read (DbClock). */
 	readonly dbClock: DbClock
 	/** When the Db's token stops authorizing it, read once from its verified claims: what ends its live reads. */
@@ -67,6 +80,24 @@ export interface ServedDbContext {
 	 */
 	readonly domain: InstallationWitness["domain"]
 }
+
+/**
+ * The deadline a call of a Db runs by (adapter/deadline.ts): the deadline of the call it runs in, or its login's SLA
+ * from the call's start where that is earlier, never later than either. The one place a Db's bounded call takes its
+ * deadline, its lease and every flight of it (db/handles.ts, served/explain.ts, served/measure.ts): so the call ends
+ * before the server's own timeouts of its login, armed inside it at the SLA and one millisecond past it (engine
+ * core/sla.ts), can end its session.
+ */
+export const dbCallDeadline = (
+	ctx: Pick<ServedDbContext, "sla">
+): Effect.Effect<Deadline, never, CallDeadline> => callDeadlineWithin(ctx.sla)
+
+/**
+ * The Sla each read of a live read of a Db runs by (adapter/deadline.ts ReadSla): its watch's, or its login's SLA where
+ * that is shorter, never longer than either. The one place a live read takes it (db/handles.ts).
+ */
+export const dbReadSla = (ctx: Pick<ServedDbContext, "sla">): Effect.Effect<Sla, never, ReadSla> =>
+	readSlaWithin(ctx.sla)
 
 /**
  * The frame of a read of the Db: READ COMMITTED READ ONLY, its one statement one snapshot (engine served/read.ts

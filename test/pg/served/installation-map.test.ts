@@ -30,6 +30,7 @@ import {
 } from "#test/pg/served/installation-map.fixtures.ts"
 import { factsOf, graded, gradeOf, programsOf } from "#test/pg/served/measure.fixtures.ts"
 import { ordinarySession } from "#test/support/ambient.ts"
+import { bounded } from "#test/support/deadline.ts"
 import { installGenerated, loadMigrated } from "#test/support/install-migrate.ts"
 import { member, withServedDb } from "#test/support/served-db.ts"
 import { baseSubstrate, Substrate } from "#test/support/substrate/substrate.ts"
@@ -140,7 +141,7 @@ export const anInstallationsMapIsTheInstallationPostgreSQLHolds = property.exhau
 						taken.substrate
 					)
 				})
-			),
+			).pipe(bounded),
 		oracle: {
 			kind: "postgresql",
 			name: "PostgreSQL's catalog of the installed database, and its cumulative statistics through the measure"

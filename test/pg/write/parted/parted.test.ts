@@ -41,6 +41,7 @@ import {
 	S3,
 	wholeChange
 } from "#test/pg/write/parted/parted.fixtures.ts"
+import { bounded } from "#test/support/deadline.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
 import { openedIn } from "#test/support/pg/reads/support.ts"
 import { member, withServedDb } from "#test/support/served-db.ts"
@@ -151,7 +152,7 @@ export const aSingleStatementsShapesWriteJudgeAndCaptureAsItsWholeStatementDoesA
 							c.note("a refusal at COMMIT")
 						}
 					})
-				),
+				).pipe(bounded),
 		oracle: {
 			kind: "second-implementation",
 			name: "the whole statement, every unit sent: its stored rows, outcome, verdict and read-back rows; and by the box, each sidecar's rows its parameter's facts"

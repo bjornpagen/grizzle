@@ -23,6 +23,7 @@ import {
 	crossBasesGen,
 	runCrossBases
 } from "#test/pg/laws/cross-bases.fixtures.ts"
+import { bounded } from "#test/support/deadline.ts"
 import { Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
 
 /** The laws of a level over several bases, and of levels beside one another over one base, refuse exactly the writes that break them, whichever level their login is compiled over. */
@@ -45,7 +46,8 @@ export const theLawsOfALevelOverSeveralBasesAndOfLevelsBesideOneAnotherRefuseExa
 					Effect.provideServiceEffect(
 						Substrate,
 						Effect.map(substrate, (taken) => taken.substrate)
-					)
+					),
+					bounded
 				),
 		oracle: {
 			kind: "specification",

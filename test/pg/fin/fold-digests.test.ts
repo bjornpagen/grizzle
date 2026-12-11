@@ -56,6 +56,7 @@ import {
 	treeRows
 } from "#test/pg/fin/fold-digests.fixtures.ts"
 import { listedRows, writeAnswerOf } from "#test/support/calls.ts"
+import { bounded } from "#test/support/deadline.ts"
 import { openedIn } from "#test/support/pg/reads/support.ts"
 import { attemptChecked, refusalText } from "#test/support/substrate.ts"
 import { reportedOwnerOf } from "#test/support/substrate/errors.ts"
@@ -317,7 +318,7 @@ export const concatFoldsCarriedByTheirDigestsStoreTheREADMEsFoldOfTextsPastTheBT
 							}
 						}).pipe(withLayer(opened.served.layer))
 					})
-				),
+				).pipe(bounded),
 		oracle: {
 			kind: "second-implementation",
 			name: "the README's concat fold of each sequence with node:crypto's SHA-256 of each text, and PostgreSQL's verdict on each direct copy"

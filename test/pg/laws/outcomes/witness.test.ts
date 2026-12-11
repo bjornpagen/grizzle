@@ -27,6 +27,7 @@ import {
 	type NativeFeature,
 	recordedNatives
 } from "#test/pg/laws/outcomes/suites/witness.ts"
+import { bounded } from "#test/support/deadline.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
 
 /**
@@ -55,7 +56,8 @@ export const aRefusedWriteNamesOneLawItsAccountsBreakAndTheKeyOfAnAccountThatBre
 			(k) =>
 				accounts.pipe(
 					Effect.flatMap((taken) => hostCase(taken, k, c)),
-					Effect.scoped
+					Effect.scoped,
+					bounded
 				),
 		oracle: {
 			kind: "specification",
@@ -133,7 +135,8 @@ export const statementTimeNativeViolationsAreRaisedUnderTheirLawsConstraintAndAS
 					Effect.flatMap((taken) =>
 						Effect.provideService(nativeCase(taken, k, c), Substrate, taken.substrate)
 					),
-					Effect.scoped
+					Effect.scoped,
+					bounded
 				),
 		oracle: {
 			kind: "postgresql",
@@ -198,7 +201,7 @@ export const aCellBreakingOneToThreeRulesIsRefusedNamingEveryRuleItBreaksUnderAn
 						const takenBackward = yield* backward
 						yield* everyCase(takenForward, takenBackward, k, c)
 					})
-				),
+				).pipe(bounded),
 		oracle: {
 			kind: "specification",
 			name: "the four rules restated over the drawn values, the count the parts' number and the end their sum"

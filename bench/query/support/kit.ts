@@ -18,7 +18,7 @@ import { type ReadError, ReadFailure } from "#adapter/errors/execution.ts"
 import type { HostParams } from "#adapter/reader/execution.ts"
 import { executionInputs, paramCodecs } from "#adapter/reader/relations.ts"
 import { programFlight, readProgram } from "#adapter/reader/run.ts"
-import { type FlightFailure, type Prologue, readFrame, runFramed } from "#adapter/wire/batch.ts"
+import { type FlightFailure, type Prologue, readFrame } from "#adapter/wire/batch.ts"
 import { connectSession, type SealedSession } from "#adapter/wire/session.ts"
 import { type Summary, summarize } from "#bench/cold/stats.ts"
 import type { ExplainOptions, MalformedPlan, PlanMode } from "#bench/harness/explain.ts"
@@ -76,6 +76,7 @@ import {
 	type OracleTemplate,
 	withConservative
 } from "#test/support/conservative.ts"
+import { framedNow } from "#test/support/deadline.ts"
 import { ledgerPrologue, unclaimed, prologueStepOf } from "#test/support/flight/model.ts"
 import { type Installed, installGenerated, type Version } from "#test/support/install-migrate.ts"
 import { renamed } from "#test/support/installed.ts"
@@ -681,7 +682,7 @@ export const deliver = Effect.fn("deliver")(
 		runtime.recorded.length = 0
 		runtime.flights = 0
 		const rows = yield* Effect.flatMap(
-			runFramed(
+			framedNow(
 				runtime.session,
 				readFrame(
 					runtime.prologue,

@@ -28,6 +28,7 @@ import {
 	armWriteGen
 } from "#test/pg/write/arm-grants/arm-grants.fixtures.ts"
 import { listedRows, writeAnswerOf } from "#test/support/calls.ts"
+import { bounded } from "#test/support/deadline.ts"
 import { namesOf, parsedName } from "#test/support/kernel/naming.ts"
 import { servedFixture } from "#test/support/served-db.ts"
 import { pgErrorFields } from "#test/support/substrate/errors.ts"
@@ -161,7 +162,8 @@ export const aRoleWritesOnlyTheVariantArmsItsWritableEntryNamesAndEveryWriterIsH
 							taken.substrate
 						)
 					),
-					Effect.scoped
+					Effect.scoped,
+					bounded
 				),
 		oracle: {
 			kind: "specification",

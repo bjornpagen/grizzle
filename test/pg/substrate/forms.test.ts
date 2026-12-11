@@ -35,6 +35,7 @@ import {
 	workTemplate,
 	writtenAccounts
 } from "#test/pg/substrate/forms.fixtures.ts"
+import { bounded } from "#test/support/deadline.ts"
 import { pgCluster } from "#test/support/env.ts"
 import { Account, Work } from "#test/support/fixtures/api/work.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
@@ -399,7 +400,7 @@ export const served = property.exhaust(finite(int(1, 4)), {
 					})
 				).pipe(withLayer(fixture.layer))
 				assert.equal(read.size, rows, "the served login reads the case's accounts")
-			}),
+			}).pipe(bounded),
 	oracle: { kind: "specification", name: "a served login reads its case's own clone" },
 	box: "every count of rows a case writes, one to four",
 	kept: [],

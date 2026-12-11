@@ -44,6 +44,7 @@ import {
 	splitsText,
 	textsText
 } from "#test/pg/compute/split-last.fixtures.ts"
+import { bounded } from "#test/support/deadline.ts"
 import { openedIn } from "#test/support/pg/reads/support.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
 import { withLayer } from "#test/support/with-layer.ts"
@@ -153,7 +154,8 @@ export const aTextSplitAtItsLastSeparatorIsTheTextAroundJavaScriptsLastIndexOfAn
 							taken.substrate
 						)
 					),
-					Effect.scoped
+					Effect.scoped,
+					bounded
 				),
 		oracle: {
 			kind: "specification",

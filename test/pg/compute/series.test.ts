@@ -23,6 +23,7 @@ import {
 	seriesTemplate
 } from "#test/pg/compute/series.fixtures.ts"
 import { listedRows } from "#test/support/calls.ts"
+import { bounded } from "#test/support/deadline.ts"
 import { openedIn } from "#test/support/pg/reads/support.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
 import { withLayer } from "#test/support/with-layer.ts"
@@ -73,7 +74,7 @@ export const aSeriesDeliversExactlyTheIntegersFromItsLowEndToItsHighEndNoneWhere
 						Substrate,
 						taken.substrate
 					)
-				),
+				).pipe(bounded),
 		oracle: {
 			kind: "specification",
 			name: "brute force: every integer from lo to hi, none where lo lies above hi"

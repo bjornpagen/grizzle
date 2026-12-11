@@ -23,6 +23,7 @@ import {
 	outcomeKind,
 	readFeature
 } from "#test/pg/http/stream.fixtures.ts"
+import { testSla } from "#test/support/deadline.ts"
 import { readStream } from "#test/support/event-stream.ts"
 import { clusterConnection, clusterPool } from "#test/support/pg.ts"
 import { installed } from "#test/support/pg/reads/support.ts"
@@ -70,7 +71,7 @@ export const anAnsweredLoginIsServedOverHTTPWithNoLiveSourceEachReadAnsweredOnce
 							login
 						})
 						yield* Effect.gen(function* () {
-							const answers = yield* httpAnswers({ logins: [login], heartbeatMs })
+							const answers = yield* httpAnswers({ logins: [login], heartbeatMs, sla: testSla })
 							const opened = yield* openServed(role, {})
 							const member = memberNamed(opened.role.members, call.member)
 							const calls = memberCalls(opened.ctx, member)

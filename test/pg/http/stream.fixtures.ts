@@ -18,6 +18,7 @@ import { param, query, v } from "#compiler/public/query.ts"
 import { mutable, relation, schema, unit } from "#compiler/public/schema.ts"
 import { answered, paged } from "#compiler/public/workload.ts"
 import type { SseEvent } from "#http/sse.ts"
+import { boundedStream, perTestRead } from "#test/support/deadline.ts"
 import type { StreamEvent } from "#test/support/event-stream.ts"
 
 const Item = relation("Item", { id: int4, score: int4 }, ["id"])
@@ -251,13 +252,17 @@ export const inProcess = (
 ): Stream.Stream<StreamEvent> => {
 	switch (calls.shape) {
 		case "list":
-			return Stream.map(calls.watch(body), (event) => carried(eventFrame("list", slots)(event)))
+			return Stream.map(calls.watch(body).pipe(perTestRead), (event) =>
+				carried(eventFrame("list", slots)(event))
+			)
 		case "answeredList":
-			return Stream.map(calls.answer(body), (event) =>
+			return Stream.map(calls.answer(body).pipe(boundedStream), (event) =>
 				carried(eventFrame("answeredList", slots)(event))
 			)
 		case "write":
-			return Stream.map(calls.watch(body), (event) => carried(eventFrame("write", slots)(event)))
+			return Stream.map(calls.watch(body).pipe(boundedStream), (event) =>
+				carried(eventFrame("write", slots)(event))
+			)
 	}
 }
 

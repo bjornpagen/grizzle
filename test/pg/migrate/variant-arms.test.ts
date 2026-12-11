@@ -31,6 +31,7 @@ import {
 	subsetCases,
 	type SubsetFeature
 } from "#test/pg/migrate/variant-arms.fixtures.ts"
+import { bounded } from "#test/support/deadline.ts"
 import { baseSubstrate, Substrate } from "#test/support/substrate/substrate.ts"
 
 /** A variant's arms appended, renamed and their fields' rosters shrunk by migration keep every stored value. */
@@ -44,7 +45,8 @@ export const aVariantsArmsGrowByMigrationKeepingEveryStoredValue = property.expl
 					Substrate,
 					Effect.map(substrate, (taken) => taken.substrate)
 				),
-				Effect.scoped
+				Effect.scoped,
+				bounded
 			),
 	oracle: {
 		kind: "second-implementation",
@@ -98,7 +100,8 @@ export const aVariantsSubsetWidensAndNarrowsByMigration = property.explore(subse
 					Substrate,
 					Effect.map(substrate, (taken) => taken.substrate)
 				),
-				Effect.scoped
+				Effect.scoped,
+				bounded
 			),
 	oracle: {
 		kind: "second-implementation",

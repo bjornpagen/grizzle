@@ -5,7 +5,6 @@ import {
 	nothingImmediate,
 	oneShotStatement,
 	preparedStatement,
-	runFramed,
 	writeFrame
 } from "#adapter/wire/batch.ts"
 import type { Advice } from "#compiler/core/advice.ts"
@@ -16,6 +15,7 @@ import { printAdvice } from "#compiler/sql/advice.ts"
 import { indexRef, type IndexRef } from "#compiler/sql/index-ref.ts"
 import { AdviceScope } from "#compiler/sql/naming.ts"
 import type { PlanScan } from "#compiler/sql/plan.ts"
+import { framedNow } from "#test/support/deadline.ts"
 import { fenceSql, prologueIn } from "#test/support/flight/model.ts"
 import { sealSession } from "#test/support/session-seal.ts"
 import { testSql } from "#test/support/sql.ts"
@@ -127,7 +127,7 @@ export const runTiming = (x: TimingCase) =>
 			types: ["pg_catalog.int8"]
 		})
 		const first = yield* Effect.result(
-			runFramed(
+			framedNow(
 				sealed,
 				writeFrame(prologue, nothingImmediate, adviceOf(x.scan, new AdviceScope(), raw)),
 				[preparedStatement(read, [textParam(String(x.key))])]
@@ -136,7 +136,7 @@ export const runTiming = (x: TimingCase) =>
 		const other = new AdviceScope()
 		other.alias({ kind: "internal", purpose: "the case's table, aliased past the read's" })
 		const explained = yield* Effect.result(
-			runFramed(sealed, writeFrame(prologue, nothingImmediate, adviceOf("seq", other, raw)), [
+			framedNow(sealed, writeFrame(prologue, nothingImmediate, adviceOf("seq", other, raw)), [
 				oneShotStatement(
 					testSql(`EXPLAIN (COSTS OFF) EXECUTE ${quoteIdent(read.name)}(${String(x.key)})`),
 					[]

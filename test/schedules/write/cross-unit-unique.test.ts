@@ -51,6 +51,7 @@ import {
 	wId
 } from "#test/schedules/write/cross-unit-unique.fixtures.ts"
 import { writeAnswerOf } from "#test/support/calls.ts"
+import { bounded } from "#test/support/deadline.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
 import { openActors } from "#test/support/schedules/actors.ts"
 import { untilAnswered } from "#test/support/schedules/grizzle.ts"
@@ -88,7 +89,7 @@ export const twoCallsInTwoUnitsAtOneValueOfAKeyAcrossUnitsTheLaterWaitsAtItsInde
 								rig.servedWriter(who, open, (db) =>
 									writeAnswerOf(
 										db.workload.take.once({ params: {}, facts: { insert: { Account: [] } } })
-									)
+									).pipe(bounded)
 								)
 							const w = yield* take("w")
 							const a = yield* take("a")
@@ -196,7 +197,7 @@ export const twoCallsInTwoUnitsAtOneValueOfAKeyAcrossUnitsTheLaterWaitsAtItsInde
 						Substrate,
 						taken.substrate
 					)
-				),
+				).pipe(bounded),
 		oracle: { kind: "specification", name: "the serial order W, then A, over the stated accounts" },
 		box: "A's account at W's id or another, at W's handle or another",
 		kept: [],

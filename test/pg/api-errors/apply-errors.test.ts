@@ -65,6 +65,7 @@ import {
 } from "#test/pg/api-errors/apply-errors.fixtures.ts"
 import { tappedPool } from "#test/pg/api-errors/support.ts"
 import { writeAnswerOf, writeOnce } from "#test/support/calls.ts"
+import { bounded } from "#test/support/deadline.ts"
 import { openedIn } from "#test/support/pg/reads/support.ts"
 import { member, openServedDb } from "#test/support/served-db.ts"
 import { sealText } from "#test/support/session-seal.ts"
@@ -178,7 +179,7 @@ export const applyErrorThroughThePublicAPIAValueItsCodecRefusesIsRefusedAsInputN
 							taken.substrate
 						)
 					})
-				),
+				).pipe(bounded),
 		oracle: {
 			kind: "specification",
 			name: "the codecs' fault vocabulary: each invalid class's one fault, a parameter's at its slot"
@@ -279,7 +280,7 @@ export const aCallWhoseParamsHoldAKeyItsMemberDeclaresNoParameterOfIsRefusedAsIn
 							taken.substrate
 						)
 					})
-				),
+				).pipe(bounded),
 		oracle: {
 			kind: "specification",
 			name: "the member's declared parameters: a key of its params outside them is refused as itself, naming the member"

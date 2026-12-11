@@ -30,6 +30,7 @@ import {
 	type WithinFeature,
 	withinFeatures
 } from "#test/pg/compute/resolved-within.fixtures.ts"
+import { bounded } from "#test/support/deadline.ts"
 import { openedIn } from "#test/support/pg/reads/support.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
 import { withLayer } from "#test/support/with-layer.ts"
@@ -101,7 +102,8 @@ export const aReferencesTargetWithinItsBaseIsRFC3986sTargetWhereNoDotDotClimbsPa
 							taken.substrate
 						)
 					),
-					Effect.scoped
+					Effect.scoped,
+					bounded
 				),
 		oracle: {
 			kind: "second-implementation",

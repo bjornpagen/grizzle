@@ -22,6 +22,7 @@ import {
 	verdictLabel
 } from "#test/pg/write/reinsert/reinsert.fixtures.ts"
 import { ordinarySession } from "#test/support/ambient.ts"
+import { bounded } from "#test/support/deadline.ts"
 import { againVerdict, differed, unitDelete, unitRelations } from "#test/support/families/again.ts"
 import {
 	buildFill,
@@ -260,7 +261,7 @@ export const aStoredInstanceInsertedAgainAnswersNoChangeWhereEveryStatedRowIsSto
 					}).pipe(Effect.scoped),
 					Substrate,
 					Effect.map(substrate, (taken) => taken.substrate)
-				),
+				).pipe(bounded),
 		oracle: {
 			kind: "specification",
 			name: "the README's set rule over relations as sets of facts (test/support/families/again.ts againVerdict), every drawn value the reference writer's (test/support/families/fill.ts writtenRows)"

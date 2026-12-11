@@ -38,6 +38,7 @@ import { Array as Arr, Effect, Exit, Formatter, Option } from "effect"
 import { wireLimits } from "#adapter/apply/run.ts"
 import { transactionDbClock, type ServedDbContext } from "#adapter/db/context.ts"
 import { memberCalls } from "#adapter/db/handles.ts"
+import { loginSla } from "#adapter/deadline.ts"
 import { LayerReleased } from "#adapter/errors/failures.ts"
 import { makeSubscriptions, type Subscriptions } from "#adapter/live/subscriptions.ts"
 import { prologueOf } from "#adapter/wire/batch.ts"
@@ -156,13 +157,14 @@ export const aLiveAnswerOverTheProtocolsResultsSendsReadyOnlyAfterItsCOMMITAnswe
 					const context: ServedDbContext = {
 						prologue,
 						wire: { limits: wireLimits, controls: loaded.session },
+						sla: loginSla(loaded.sla),
 						claims: new Set(),
 						expiry: { kind: "never" },
 						dbClock: transactionDbClock,
 						subscriptions,
 						domain: loadedApp.domain,
 						pool: scriptedPool({
-							lease:
+							lease: () =>
 								c.fault.kind === "no session"
 									? Effect.fail(new LayerReleased())
 									: Effect.sync(() => sessionOf(c, { prologue }))
@@ -251,9 +253,9 @@ export const aLiveAnswerOverTheProtocolsResultsSendsReadyOnlyAfterItsCOMMITAnswe
 			{
 				file: "packages/grizzle/src/adapter/reader/stream.ts",
 				original:
-					"\t\t\tconst last = yield* runRead(ctx, call, (row) => {\n\t\t\t\topening()\n\t\t\t\toffer(upsert(call.decode(row)))\n\t\t\t}).pipe(\n\t\t\t\tEffect.map(() => {\n\t\t\t\t\topening()\n\t\t\t\t\treturn events.ready\n\t\t\t\t}),\n\t\t\t\tEffect.catch((failure) => Effect.succeed(events.error(readCallError(failure))))",
+					"\t\t\tconst last = yield* runRead(ctx, call, deadline, (row) => {\n\t\t\t\topening()\n\t\t\t\toffer(upsert(call.decode(row)))\n\t\t\t}).pipe(\n\t\t\t\tEffect.map(() => {\n\t\t\t\t\topening()\n\t\t\t\t\treturn events.ready\n\t\t\t\t}),\n\t\t\t\tEffect.catch((failure) => Effect.succeed(events.error(readCallError(failure))))",
 				replacement:
-					"\t\t\tlet decoded = false\n\t\t\tconst last = yield* runRead(ctx, call, (row) => {\n\t\t\t\topening()\n\t\t\t\tdecoded = true\n\t\t\t\toffer(upsert(call.decode(row)))\n\t\t\t}).pipe(\n\t\t\t\tEffect.map(() => {\n\t\t\t\t\topening()\n\t\t\t\t\treturn events.ready\n\t\t\t\t}),\n\t\t\t\tEffect.catch((failure) => {\n\t\t\t\t\tif (decoded) offer(events.ready)\n\t\t\t\t\treturn Effect.succeed(events.error(readCallError(failure)))\n\t\t\t\t})",
+					"\t\t\tlet decoded = false\n\t\t\tconst last = yield* runRead(ctx, call, deadline, (row) => {\n\t\t\t\topening()\n\t\t\t\tdecoded = true\n\t\t\t\toffer(upsert(call.decode(row)))\n\t\t\t}).pipe(\n\t\t\t\tEffect.map(() => {\n\t\t\t\t\topening()\n\t\t\t\t\treturn events.ready\n\t\t\t\t}),\n\t\t\t\tEffect.catch((failure) => {\n\t\t\t\t\tif (decoded) offer(events.ready)\n\t\t\t\t\treturn Effect.succeed(events.error(readCallError(failure)))\n\t\t\t\t})",
 				why: "A read sends ready once its rows decode, before COMMIT's answer: a COMMIT refused or lost finds a ready before the error."
 			}
 		]

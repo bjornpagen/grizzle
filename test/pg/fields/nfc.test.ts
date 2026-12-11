@@ -34,6 +34,7 @@ import {
 	witnessCase,
 	witnessFeatures
 } from "#test/pg/fields/nfc.fixtures.ts"
+import { bounded } from "#test/support/deadline.ts"
 import { baseSubstrate, Substrate } from "#test/support/substrate/substrate.ts"
 
 /** The host's NFC verdict of a text is PostgreSQL's IS NFC NORMALIZED, over combining marks, Hangul jamo and singletons. */
@@ -92,7 +93,8 @@ export const aFreeTextsColumnCarriesTheNfcCheckAnAsciiCodesNonePostgresqlRefuses
 						Substrate,
 						Effect.map(substrate, (taken) => taken.substrate)
 					),
-					Effect.scoped
+					Effect.scoped,
+					bounded
 				),
 		oracle: {
 			kind: "specification",

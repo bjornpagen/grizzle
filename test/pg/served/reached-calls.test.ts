@@ -44,6 +44,7 @@ import {
 } from "#test/pg/served/reached-calls.fixtures.ts"
 import { ordinarySession } from "#test/support/ambient.ts"
 import { readOnce, writeAnswerOf, writeOnce } from "#test/support/calls.ts"
+import { bounded } from "#test/support/deadline.ts"
 import { installGenerated, loadMigrated } from "#test/support/install-migrate.ts"
 import { openServedDbOf, servedGenerated } from "#test/support/served-db.ts"
 import { baseSubstrate, Substrate } from "#test/support/substrate/substrate.ts"
@@ -174,7 +175,7 @@ export const aRoleMayExecuteExactlyTheDeclaredFunctionsItsProgramsReachThroughEv
 					}).pipe(Effect.scoped),
 					Substrate,
 					Effect.map(substrate, (taken) => taken.substrate)
-				),
+				).pipe(bounded),
 		oracle: {
 			kind: "specification",
 			name: "a role executes exactly the functions its readings reach, and runs every program it serves"

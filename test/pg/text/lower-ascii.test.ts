@@ -48,6 +48,7 @@ import {
 	textBatch
 } from "#test/pg/text/lower-ascii.fixtures.ts"
 import { succeeded } from "#test/support/assert.ts"
+import { bounded } from "#test/support/deadline.ts"
 import { Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
 
 /**
@@ -277,7 +278,8 @@ export const theReproCompilesAndHoldsAQueryFoldsEachAttributesUnboundedTextAsThe
 	property.explore(foldCase, {
 		needs: { fold: Substrate.fresh(foldTemplate) },
 		situations: reproFeatures,
-		check: (resources, c: Case<ReproFeature>) => (k: FoldCase) => reproCase(resources)(k, c),
+		check: (resources, c: Case<ReproFeature>) => (k: FoldCase) =>
+			reproCase(resources)(k, c).pipe(bounded),
 		oracle: {
 			kind: "specification",
 			name: "the host's fold of each attribute's text, and the rule restated over the rows"

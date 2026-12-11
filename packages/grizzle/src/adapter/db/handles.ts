@@ -26,8 +26,15 @@ import {
 	restOfFlight,
 	runWrite
 } from "#adapter/apply/run.ts"
-import { dbChangeFrame, type DbClock, type ServedDbContext } from "#adapter/db/context.ts"
+import {
+	dbCallDeadline,
+	dbChangeFrame,
+	type DbClock,
+	dbReadSla,
+	type ServedDbContext
+} from "#adapter/db/context.ts"
 import { type CallInput, callInput, noFacts, windowedInput } from "#adapter/db/input.ts"
+import { after, type CallDeadline, type ReadSla, type Sla } from "#adapter/deadline.ts"
 import { toResult } from "#adapter/engine.ts"
 import {
 	type ApplyError,
@@ -130,30 +137,41 @@ import type { ServedReadLive, ServedTables } from "#compiler/plan/serve.ts"
  */
 export type ServedCalls =
 	| (Extract<OnceCalls, { readonly shape: "list" }> & {
-			readonly watch: (input: unknown) => Stream.Stream<ListEvent<DecodedRow>>
+			readonly watch: (input: unknown) => Stream.Stream<ListEvent<DecodedRow>, never, ReadSla>
 	  })
 	| (Extract<OnceCalls, { readonly shape: "answeredList" }> & {
-			readonly answer: (input: unknown) => Stream.Stream<AnsweredListEvent<DecodedRow>>
+			readonly answer: (
+				input: unknown
+			) => Stream.Stream<AnsweredListEvent<DecodedRow>, never, CallDeadline>
 	  })
 	| (Extract<OnceCalls, { readonly shape: "write" }> & {
-			readonly watch: (input: unknown) => Stream.Stream<WriteEvent<WrittenOutcome>>
+			readonly watch: (
+				input: unknown
+			) => Stream.Stream<WriteEvent<WrittenOutcome>, never, CallDeadline>
 	  })
 
-/** A member's `once` alone, by the shape of its answer: the once half of every member's calls (ServedCalls). */
+/**
+ * A member's `once` alone, by the shape of its answer: the once half of every member's calls (ServedCalls), each bound
+ * by the deadline of the call it runs in (adapter/deadline.ts CallDeadline).
+ */
 export type OnceCalls =
 	| {
 			readonly shape: "list"
-			readonly once: (input: unknown) => Effect.Effect<KeyedList<DecodedRow>, ShapeFailure<"list">>
+			readonly once: (
+				input: unknown
+			) => Effect.Effect<KeyedList<DecodedRow>, ShapeFailure<"list">, CallDeadline>
 	  }
 	| {
 			readonly shape: "answeredList"
 			readonly once: (
 				input: unknown
-			) => Effect.Effect<KeyedList<DecodedRow>, ShapeFailure<"answeredList">>
+			) => Effect.Effect<KeyedList<DecodedRow>, ShapeFailure<"answeredList">, CallDeadline>
 	  }
 	| {
 			readonly shape: "write"
-			readonly once: (input: unknown) => Effect.Effect<WrittenOutcome, ShapeFailure<"write">>
+			readonly once: (
+				input: unknown
+			) => Effect.Effect<WrittenOutcome, ShapeFailure<"write">, CallDeadline>
 	  }
 
 /** What a write member's once answers: a ChangeSet's outcome over its read-backs. */
@@ -415,33 +433,37 @@ const keysOf = (
 
 /**
  * A read's call registered live on its Db's layer's registry (live/subscriptions.ts), what its watch runs: its run is
- * the call's own statement through the Db's read frame (reader/stream.ts readStream), its routing keys its read's
- * (keysOf), and its expiry its Db's. A constant read is registered under no key, so no change of a row reaches it, and
- * only its source's loss ends it, a migration's `stale` among them.
+ * the call's own statement through the Db's read frame (reader/stream.ts readStream), each run bound by a deadline of
+ * its own, `sla` from the moment it starts (adapter/deadline.ts ReadSla), its routing keys its read's (keysOf), and its
+ * expiry its Db's. A constant read is registered under no key, so no change of a row reaches it, and only its source's
+ * loss ends it, a migration's `stale` among them.
  */
 const registered = <E>(
 	ctx: ServedDbContext,
 	routing: Routing,
 	read: LoadedRead,
 	answer: ShapeAnswer<E>,
-	parsed: ParsedRead
+	parsed: ParsedRead,
+	sla: Sla
 ): Effect.Effect<Live<E>, never, Scope.Scope> =>
 	ctx.subscriptions.register({
-		read: readStream(ctx, parsed.call, answer),
+		read: readStream(ctx, parsed.call, answer, after(sla)),
 		answer,
 		keys: keysOf(routing, read, parsed),
 		expiry: ctx.expiry
 	})
 
 /**
- * A live read member's registration for one input, exactly what its watch registers (readCalls), for as long as the
- * scope it is made in: a suite keeps its `state` while it pulls its `initial` and `changes` itself. An input that does
- * not parse is the call's error; an answered read, which registers nothing, and a write member are none.
+ * A live read member's registration for one input, exactly what its watch registers (readCalls), each read it runs
+ * bound by `sla`, for as long as the scope it is made in: a suite keeps its `state` while it pulls its `initial` and
+ * `changes` itself. An input that does not parse is the call's error; an answered read, which registers nothing, and a
+ * write member are none.
  */
 export const liveRead = (
 	ctx: ServedDbContext,
 	member: LoadedMember,
-	input: unknown
+	input: unknown,
+	sla: Sla
 ): Option.Option<Effect.Effect<Live<ListEvent<DecodedRow>>, FailureOf<"read">, Scope.Scope>> => {
 	const live = (
 		read: LoadedRead,
@@ -455,7 +477,7 @@ export const liveRead = (
 			case "routed":
 				return parse(input).pipe(
 					Effect.mapError(readCallError),
-					Effect.flatMap((parsed) => registered(ctx, routing, read, liveAnswer, parsed)),
+					Effect.flatMap((parsed) => registered(ctx, routing, read, liveAnswer, parsed, sla)),
 					Option.some
 				)
 		}
@@ -483,13 +505,17 @@ const readCalls = <E>(
 	answer: ShapeAnswer<E>,
 	parse: (input: unknown) => Effect.Effect<ParsedRead, ReadError>
 ): {
-	readonly once: (input: unknown) => Effect.Effect<KeyedList<DecodedRow>, ShapeFailure<"list">>
-	readonly watch: (input: unknown) => Stream.Stream<E>
+	readonly once: (
+		input: unknown
+	) => Effect.Effect<KeyedList<DecodedRow>, ShapeFailure<"list">, CallDeadline>
+	readonly watch: (input: unknown) => Stream.Stream<E, never, ReadSla>
 } => {
 	const refused = (failure: ReadError): Stream.Stream<E> =>
 		Stream.make(answer.error(readCallError(failure)))
-	const live = (parsed: ParsedRead): Stream.Stream<E> =>
-		registered(ctx, routing, read, answer, parsed).pipe(
+	const live = (parsed: ParsedRead): Stream.Stream<E, never, ReadSla> =>
+		Effect.flatMap(dbReadSla(ctx), (sla) =>
+			registered(ctx, routing, read, answer, parsed, sla)
+		).pipe(
 			Effect.map((registration) => Stream.concat(registration.initial, registration.changes)),
 			Stream.unwrap
 		)
@@ -497,7 +523,8 @@ const readCalls = <E>(
 		watch: (input) =>
 			parse(input).pipe(
 				Effect.match({
-					onFailure: (failure) => failure.pipe(refused, Stream.concat(Stream.make(answer.end))),
+					onFailure: (failure): Stream.Stream<E, never, ReadSla> =>
+						failure.pipe(refused, Stream.concat(Stream.make(answer.end))),
 					onSuccess: live
 				}),
 				Stream.unwrap
@@ -508,7 +535,7 @@ const readCalls = <E>(
 
 /**
  * One call's events of a read, its input parsed by `parse`: a refusal of the input its one error event; else its run
- * (reader/stream.ts readStream), from its reset to its ready or its error.
+ * (reader/stream.ts readStream), from its reset to its ready or its error, by the deadline of the call it runs in.
  */
 const callEvents =
 	<E>(
@@ -516,11 +543,12 @@ const callEvents =
 		events: ShapeEvents<E>,
 		parse: (input: unknown) => Effect.Effect<ParsedRead, ReadError>
 	) =>
-	(input: unknown): Stream.Stream<E> =>
-		parse(input).pipe(
+	(input: unknown): Stream.Stream<E, never, CallDeadline> =>
+		Effect.zip(parse(input), dbCallDeadline(ctx)).pipe(
 			Effect.match({
 				onFailure: (failure) => Stream.make(events.error(readCallError(failure))),
-				onSuccess: (parsed) => readStream(ctx, parsed.call, events)
+				onSuccess: ([parsed, deadline]) =>
+					readStream(ctx, parsed.call, events, Effect.succeed(deadline))
 			}),
 			Stream.unwrap
 		)
@@ -528,10 +556,10 @@ const callEvents =
 /** A read's once: one call's events (`events`) settled to ready by `settle`, the read's value, or the error that ended them. */
 const readOnce =
 	<E, Failure>(
-		events: (input: unknown) => Stream.Stream<E>,
+		events: (input: unknown) => Stream.Stream<E, never, CallDeadline>,
 		settle: (events: ReadonlyArray<E>) => ReadState<DecodedRow, Failure>
 	) =>
-	(input: unknown): Effect.Effect<KeyedList<DecodedRow>, Failure> =>
+	(input: unknown): Effect.Effect<KeyedList<DecodedRow>, Failure, CallDeadline> =>
 		Effect.flatMap(events(input).pipe(Stream.runCollect), (collected) => {
 			const state = settle(collected)
 			switch (state._tag) {
@@ -557,8 +585,8 @@ const answeredCalls = <E>(
 ): {
 	readonly once: (
 		input: unknown
-	) => Effect.Effect<KeyedList<DecodedRow>, ShapeFailure<"answeredList">>
-	readonly answer: (input: unknown) => Stream.Stream<E>
+	) => Effect.Effect<KeyedList<DecodedRow>, ShapeFailure<"answeredList">, CallDeadline>
+	readonly answer: (input: unknown) => Stream.Stream<E, never, CallDeadline>
 } => {
 	const events = callEvents(ctx, answer, parse)
 	return {
@@ -591,7 +619,7 @@ const readMemberCalls = (
  * Effect settled.
  */
 const writeCalls = (
-	write: (input: unknown) => Effect.Effect<WrittenOutcome, ShapeFailure<"write">>
+	write: (input: unknown) => Effect.Effect<WrittenOutcome, ShapeFailure<"write">, CallDeadline>
 ): ServedCalls => ({
 	shape: "write",
 	once: write,
@@ -747,21 +775,24 @@ const changePacker = (ctx: ServedDbContext, change: LoadedChange, params: unknow
 })
 
 /**
- * A fitted call's one transaction on a session of the Db's pool (run.ts runWrite), whose acquisition's refusal is a
- * TransportFailure at stage acquire; a host rejection answered as invariant-rejected, before any SQL.
+ * A fitted call's one transaction on a session of the Db's pool (run.ts runWrite), the lease and every flight by the
+ * call's deadline, whose acquisition's refusal is a TransportFailure at stage acquire; a host rejection answered as
+ * invariant-rejected, before any SQL.
  */
 const runFitted = (
 	ctx: ServedDbContext,
 	fitted: FittedWrite<unknown> | HostRejection
-): Effect.Effect<ApplyOutcome<unknown>, ApplyError> =>
+): Effect.Effect<ApplyOutcome<unknown>, ApplyError, CallDeadline> =>
 	fitted.kind === "rejected"
 		? Effect.succeed(hostRejection(fitted))
-		: Effect.mapError(
-				ctx.pool.lease,
-				leaseRefused((reason) => new TransportFailure({ reason }))
-			).pipe(
-				Effect.flatMap((session) => runWrite(session, fitted)),
-				Effect.scoped
+		: Effect.flatMap(dbCallDeadline(ctx), (deadline) =>
+				Effect.mapError(
+					ctx.pool.lease(deadline),
+					leaseRefused((reason) => new TransportFailure({ reason }))
+				).pipe(
+					Effect.flatMap((session) => runWrite(session, deadline, fitted)),
+					Effect.scoped
+				)
 			)
 
 /** One application of a loaded ChangeSet for `host`: its call fitted (`fitChange`), then run (`runFitted`). */
@@ -769,7 +800,7 @@ const applyChange = (
 	ctx: ServedDbContext,
 	change: LoadedChange,
 	host: HostCall
-): Effect.Effect<ApplyOutcome<unknown>, ApplyError> =>
+): Effect.Effect<ApplyOutcome<unknown>, ApplyError, CallDeadline> =>
 	Effect.flatMap(fitChange(ctx, change, host), (fitted) => runFitted(ctx, fitted))
 
 /**
@@ -808,7 +839,7 @@ const writtenOf = (
  */
 export const changeApplication =
 	(ctx: ServedDbContext, change: LoadedChange) =>
-	(input: unknown): Effect.Effect<ApplyOutcome<unknown>, ApplyError> =>
+	(input: unknown): Effect.Effect<ApplyOutcome<unknown>, ApplyError, CallDeadline> =>
 		changeInput(ctx.dbClock, change, input).pipe(
 			Effect.mapError(inputApplyError),
 			Effect.flatMap((host) => applyChange(ctx, change, host))
@@ -817,7 +848,7 @@ export const changeApplication =
 /** A change member's write: its one application (changeApplication), its outcome or its error. */
 const changeWrite =
 	(ctx: ServedDbContext, change: LoadedChange) =>
-	(input: unknown): Effect.Effect<WrittenOutcome, AnswerFailure<"change">> =>
+	(input: unknown): Effect.Effect<WrittenOutcome, AnswerFailure<"change">, CallDeadline> =>
 		changeApplication(
 			ctx,
 			change
@@ -828,14 +859,16 @@ const changeWrite =
 
 /**
  * A change member's fit, run and pack (types/db ChangeFit): `fit`, a call fitted before any session is leased
- * (`fitChange`), refused as once refuses it; `run`, a fitted call's one transaction (`runFitted`), answered as once
- * answers it; `pack`, a loader's units packed into fitted calls in order (apply/pack.ts packedCalls). Once is fit then
+ * (`fitChange`), refused as once refuses it, which leases nothing and so meets no deadline; `run`, a fitted call's one
+ * transaction (`runFitted`), answered as once answers it, by the deadline of the call it runs in; `pack`, a loader's units packed into fitted calls in order (apply/pack.ts packedCalls). Once is fit then
  * run (`applyChange`): the same code.
  */
 export interface ChangeFits {
 	readonly locks: CallLocks
 	readonly fit: (input: unknown) => Effect.Effect<FittedCall, AnswerFailure<"change">>
-	readonly run: (call: FittedCall) => Effect.Effect<WrittenOutcome, AnswerFailure<"change">>
+	readonly run: (
+		call: FittedCall
+	) => Effect.Effect<WrittenOutcome, AnswerFailure<"change">, CallDeadline>
 	readonly pack: (given: {
 		readonly params: unknown
 		readonly units: Iterable<unknown>
@@ -971,14 +1004,18 @@ const workCalls = (ctx: ServedDbContext, work: MemberWork): ServedCalls => {
 export type MemberExplains =
 	| {
 			readonly kind: "read"
-			readonly explain: (input: unknown) => Effect.Effect<StatementPlan, ReadError>
-			readonly explainAnalyze: (input: unknown) => Effect.Effect<ExecutedStatement, ReadError>
-			readonly measure: (input: unknown) => Effect.Effect<CallMeasure, ReadError>
+			readonly explain: (input: unknown) => Effect.Effect<StatementPlan, ReadError, CallDeadline>
+			readonly explainAnalyze: (
+				input: unknown
+			) => Effect.Effect<ExecutedStatement, ReadError, CallDeadline>
+			readonly measure: (input: unknown) => Effect.Effect<CallMeasure, ReadError, CallDeadline>
 	  }
 	| {
 			readonly kind: "change"
-			readonly explain: (input: unknown) => Effect.Effect<ReadonlyArray<StatementPlan>, ReadError>
-			readonly measure: (input: unknown) => Effect.Effect<CallMeasure, ReadError>
+			readonly explain: (
+				input: unknown
+			) => Effect.Effect<ReadonlyArray<StatementPlan>, ReadError, CallDeadline>
+			readonly measure: (input: unknown) => Effect.Effect<CallMeasure, ReadError, CallDeadline>
 	  }
 
 /** A read member's explains, of the call its input parses to by `parse`. */

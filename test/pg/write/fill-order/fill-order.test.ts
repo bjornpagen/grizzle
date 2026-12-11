@@ -20,6 +20,7 @@ import {
 	type ClusterCase,
 	recordedFirstInserts
 } from "#test/pg/write/fill-order/fill-order.fixtures.ts"
+import { bounded } from "#test/support/deadline.ts"
 import { Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
 export const theFillOrderOnTheClusterAnAdmittedSchemaWhoseGeneratedFieldsReadFieldsGrizzleDrawsOrAccumulatesStoresEachAsTheReferenceWriterRowEvaluatorAndInsertPreviewGiveItThroughEveryWrite =
 	property.explore(steered(steeredBy(generationAims, generationCaseGen)), {
@@ -32,7 +33,7 @@ export const theFillOrderOnTheClusterAnAdmittedSchemaWhoseGeneratedFieldsReadFie
 					checkCase(value, c),
 					Substrate,
 					Effect.map(substrate, (taken) => taken.substrate)
-				),
+				).pipe(bounded),
 		oracle: {
 			kind: "second-implementation",
 			name: "the reference writer (test/support/families/fill.ts writtenRows), rowEvaluator and insertPreview"
@@ -196,7 +197,7 @@ export const theFillOrderOnTheClusterAnAdmittedSchemaInstallsAndItsInstancesFirs
 						checkCase(value, c),
 						Substrate,
 						Effect.map(substrate, (taken) => taken.substrate)
-					),
+					).pipe(bounded),
 			oracle: {
 				kind: "second-implementation",
 				name: "the reference writer (test/support/families/fill.ts writtenRows)"

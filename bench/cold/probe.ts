@@ -3,6 +3,7 @@ import type * as gRuntime from "@bjornpagen/grizzle/runtime"
 import {
 	Array as Arr,
 	Console,
+	Duration,
 	Effect,
 	FileSystem,
 	Layer,
@@ -15,6 +16,7 @@ import {
 } from "effect"
 import type { ColdConfig } from "#bench/cold/workload.ts"
 import { type IdValue } from "#test/support/ids.ts"
+import { testSlaMs } from "#test/support/limits.ts"
 
 const boot = performance.now()
 
@@ -173,7 +175,10 @@ const main = Effect.gen(function* () {
 		let opened = 0
 		let finished = 0
 		/** The first execution of a read, then its warm executions, each read once to its value of host values. */
-		const measure = <E>(name: string, read: () => Effect.Effect<{ readonly size: number }, E>) =>
+		const measure = <E, R>(
+			name: string,
+			read: () => Effect.Effect<{ readonly size: number }, E, R>
+		) =>
 			Effect.gen(function* () {
 				let s = performance.now()
 				const rows = yield* read()
@@ -211,7 +216,8 @@ const main = Effect.gen(function* () {
 		const program = Effect.gen(function* () {
 			const context = yield* Layer.build(layer)
 			phases["layerMs"] = since(t)
-			yield* Effect.provide(executions, context)
+			const sla = yield* Effect.fromResult(runtime.Sla.parse(Duration.millis(testSlaMs)))
+			yield* Effect.provide(executions.pipe(runtime.Deadline.provide(sla)), context)
 		})
 		t = performance.now()
 		yield* Effect.scoped(program)

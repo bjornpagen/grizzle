@@ -83,6 +83,7 @@ import {
 	unqueuedOf
 } from "#test/pg/write/computed/computed.fixtures.ts"
 import { writeAnswerOf } from "#test/support/calls.ts"
+import { bounded } from "#test/support/deadline.ts"
 import { openedIn } from "#test/support/pg/reads/support.ts"
 import { refusedLaws } from "#test/support/refused.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
@@ -236,7 +237,7 @@ export const everyRowOfACallHoldsItsOneValueOfEachComputedFieldTheOwnerAndEveryM
 						Substrate,
 						taken.substrate
 					)
-				),
+				).pipe(bounded),
 		oracle: {
 			kind: "specification",
 			name: `docs/reads-and-writes.md "Writes": every row of a call holds the call's one value of each field its insert computes`
@@ -373,7 +374,7 @@ export const anInsertComputingAKeyFieldIsJudgedAtTheKeyAsTheTableHoldsTheRowsItW
 						Substrate,
 						taken.substrate
 					)
-				),
+				).pipe(bounded),
 		oracle: {
 			kind: "second-implementation",
 			name: "slotAnswer, a model of Slot's rows, and Digested's: every row of a call holds the call's `t` at `at` (Digested's path at `t`, its digest h), the key compared as the table holds it"

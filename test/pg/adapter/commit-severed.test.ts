@@ -36,12 +36,13 @@ import { finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Effect, Fiber, Formatter, Result } from "effect"
 import pgDriver from "pg"
-import { nothingImmediate, oneShotStatement, runFramed, writeFrame } from "#adapter/wire/batch.ts"
+import { nothingImmediate, oneShotStatement, writeFrame } from "#adapter/wire/batch.ts"
 import { connectSession } from "#adapter/wire/session.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
 import { servedSession } from "#compiler/program/session.ts"
 import { noAdvice } from "#compiler/sql/advice.ts"
 import { severances } from "#test/pg/adapter/commit-severed.dictionary.ts"
+import { framedNow } from "#test/support/deadline.ts"
 import { fenceSql, prologueIn } from "#test/support/flight/model.ts"
 import { parsedConnection, runAlone } from "#test/support/pg.ts"
 import { until } from "#test/support/pg/adapter/support.ts"
@@ -153,7 +154,7 @@ export const aRoutersLostLinkAfterCOMMITLeftIsACommitOfUnknownFateAndIts08006AtS
 					if (before) {
 						yield* tapped.gate.holding
 					}
-					const write = yield* runFramed(
+					const write = yield* framedNow(
 						sealed,
 						writeFrame(prologueIn(raw), nothingImmediate, noAdvice),
 						[oneShotStatement(testSql(`INSERT INTO ${table} ("k") VALUES (1)`), [])]

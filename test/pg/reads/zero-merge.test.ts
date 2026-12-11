@@ -32,6 +32,7 @@ import {
 	setText,
 	sketchGen
 } from "#test/pg/reads/zero-merge.fixtures.ts"
+import { bounded } from "#test/support/deadline.ts"
 import { openedIn } from "#test/support/pg/reads/support.ts"
 import { planShapeOn } from "#test/support/plan-shapes.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
@@ -100,7 +101,8 @@ export const aFloatsTwoZerosAreOneValueToEveryMergeWhichDeliversPlus0ForEitherAn
 							taken.substrate
 						)
 					),
-					Effect.scoped
+					Effect.scoped,
+					bounded
 				),
 		oracle: {
 			kind: "specification",

@@ -4,6 +4,7 @@ import { defined } from "@bjornpagen/testing/assert"
 import { array, element, type Gen } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect, Fiber, Option } from "effect"
 import type { SessionPool } from "#adapter/wire/pool.ts"
+import { leaseOf } from "#test/support/deadline.ts"
 import { timekeepingHistory } from "#test/support/history/families.ts"
 import type { PgConnection } from "#test/support/pg.ts"
 import { rowsOn } from "#test/support/pg/adapter/support.ts"
@@ -72,7 +73,7 @@ export const interruptedCall = (
 	Effect.gen(function* () {
 		yield* admin.queryValues(lockStatement, [key])
 		const call = yield* Effect.forkChild(
-			pool.lease.pipe(
+			leaseOf(pool).pipe(
 				Effect.flatMap((session) => rowsOn(session, lockStatement, [key])),
 				Effect.scoped
 			),

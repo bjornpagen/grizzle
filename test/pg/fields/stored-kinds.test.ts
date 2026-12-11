@@ -40,6 +40,7 @@ import {
 	withinKept
 } from "#test/pg/fields/stored-kinds.fixtures.ts"
 import { listedRows, writeAnswerOf } from "#test/support/calls.ts"
+import { bounded } from "#test/support/deadline.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
 import { openedIn } from "#test/support/pg/reads/support.ts"
 import { ownerSession, Substrate } from "#test/support/substrate/substrate.ts"
@@ -190,7 +191,7 @@ export const eachStoredKindIsWrittenAndReadBackExactlyAsAReadDeliveredItACompute
 						)
 						c.note("a direct writer's amount past the bound refused")
 					}).pipe(Effect.scoped, Effect.provideService(Substrate, taken.substrate))
-				),
+				).pipe(bounded),
 		oracle: {
 			kind: "second-implementation",
 			name: "Source's rows as PostgreSQL holds them, each amount judged by the bound's rule"

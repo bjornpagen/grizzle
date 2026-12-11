@@ -51,6 +51,7 @@ import {
 	unmarkedOf
 } from "#test/pg/write/insert-all-computed/insert-all-computed.fixtures.ts"
 import { writeAnswerOf } from "#test/support/calls.ts"
+import { bounded } from "#test/support/deadline.ts"
 import { openedIn } from "#test/support/pg/reads/support.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
 import { withLayer } from "#test/support/with-layer.ts"
@@ -145,7 +146,7 @@ export const aPublishComputingItsPackageFromItsOneParameterStoresWhatInsertAllSt
 						Substrate,
 						taken.substrate
 					)
-				),
+				).pipe(bounded),
 		oracle: {
 			kind: "second-implementation",
 			name: "insertAll of the same rows, every one stating its package, its rows and its refusal's witness"

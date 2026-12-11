@@ -30,6 +30,7 @@ import {
 	wantedOf,
 	worldOf
 } from "#test/pg/served/measure.fixtures.ts"
+import { bounded } from "#test/support/deadline.ts"
 import { loadMigrated } from "#test/support/install-migrate.ts"
 import { member, withServedDb } from "#test/support/served-db.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
@@ -167,7 +168,7 @@ export const anExplainIsTheServedGenericPlanAndAnAnalyzedOneCountsItsIndexSearch
 							taken.substrate
 						)
 					})
-				),
+				).pipe(bounded),
 			oracle: {
 				kind: "postgresql",
 				name: "PostgreSQL's planner and executor: a prepared statement's EXECUTE plans its generic plan under force_generic_plan, and an index scan counts its searches"

@@ -76,9 +76,9 @@ deployment can open are a sum its tests can state before it deploys.
   asks again after a wait drawn at random up to the refused attempt's own latency times 2^(k−1) at the k-th refusal in
   a row, each wait's most one latency past the sum of every earlier one's, so a call learns of a freed session within
   about the time it had already waited, and two refused together draw apart. The call waits until a session of the
-  login frees, as long as you let it: grizzle states no deadline of its own, and your `Effect.timeout` on the call
-  ends the wait. The server's own limit reached is `unavailable`, `tooManyConnections`
-  ([Errors](errors-and-concurrency.md)).
+  login frees, or until its deadline, the one its caller states ([Deadlines](errors-and-concurrency.md#deadlines)),
+  which ends it `unavailable`, `timedOut`, at stage `cooling`. The server's own limit reached is `unavailable`,
+  `tooManyConnections` ([Errors](errors-and-concurrency.md)).
 - **Budgeted.** `g.loginConnections(logins)` is the sum of the logins' limits, a pure function of the logins your
   installations list, so a test of yours holds the server's budget:
 

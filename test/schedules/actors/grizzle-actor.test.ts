@@ -29,6 +29,7 @@ import {
 	interruptedCall,
 	timekeepingTemplate
 } from "#test/schedules/actors/grizzle-actor.fixtures.ts"
+import { leaseOf } from "#test/support/deadline.ts"
 import { timekeeping } from "#test/support/laws/boxes.ts"
 import { openWriter } from "#test/support/laws/support.ts"
 import { rowsOn } from "#test/support/pg/adapter/support.ts"
@@ -62,10 +63,10 @@ export const grizzleActorsAGrizzleActorIsTheBackendItsDbsCallsRunOnWhateverSessi
 								schema: timekeeping(install.params)(install.installed.declared)
 							}
 							/** A Db of the writers' login whose pool leases one session, which the case holds to its end. */
-							const held = Effect.flatMap(openWriter(opened), (db) => db.ctx.pool.lease)
+							const held = Effect.flatMap(openWriter(opened), (db) => leaseOf(db.ctx.pool))
 							/** A Db of the writers' login whose pool leased one session and ended at once. */
 							const departed = openWriter(opened).pipe(
-								Effect.flatMap((db) => Effect.scoped(db.ctx.pool.lease)),
+								Effect.flatMap((db) => Effect.scoped(leaseOf(db.ctx.pool))),
 								Effect.scoped
 							)
 							/**
@@ -85,7 +86,7 @@ export const grizzleActorsAGrizzleActorIsTheBackendItsDbsCallsRunOnWhateverSessi
 									writer.first === "interrupted"
 										? yield* Effect.asSome(interruptedCall(s.admin, db.ctx.pool, actor, statement))
 										: Option.none()
-								const read = yield* db.ctx.pool.lease.pipe(
+								const read = yield* leaseOf(db.ctx.pool).pipe(
 									Effect.flatMap((session) =>
 										Effect.andThen(rowsOn(session, statement, []), actor.backend)
 									),

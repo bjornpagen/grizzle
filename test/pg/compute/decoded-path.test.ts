@@ -31,6 +31,7 @@ import {
 	pathsTemplate,
 	undecodableModel
 } from "#test/pg/compute/decoded-path.fixtures.ts"
+import { bounded } from "#test/support/deadline.ts"
 import { openedIn } from "#test/support/pg/reads/support.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
 import type { PathFeature } from "#test/support/unit/text/uri.fixtures.ts"
@@ -89,7 +90,8 @@ export const aTextsDecodedPathIsThePathItsEscapesSpellAsUTF8NoneWhereRFC3986Give
 							taken.substrate
 						)
 					),
-					Effect.scoped
+					Effect.scoped,
+					bounded
 				),
 		oracle: {
 			kind: "second-implementation",

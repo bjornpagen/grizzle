@@ -28,6 +28,7 @@ import {
 	type WriteText
 } from "#compiler/plan/runtime.ts"
 
+import { type Deadline, passed, remainingOf } from "#adapter/deadline.ts"
 import { type ReadError, ReadFailure, StaleSnapshot } from "#adapter/errors/execution.ts"
 
 import {
@@ -39,6 +40,7 @@ import {
 	CommitRefused,
 	ConnectionLost,
 	DriverFailure,
+	FlightTimedOut,
 	InputTooLarge,
 	Migrated,
 	Migrating,
@@ -334,6 +336,7 @@ export type FlightFailure =
 	| StaleSnapshot
 	| InputTooLarge
 	| StatementTooLarge
+	| FlightTimedOut
 
 /** The prologue's steps: the ledger's lock NOWAIT and the guard's call. */
 export type FenceStep = "lock" | "guard"
@@ -375,12 +378,77 @@ export const asReadFailure = (failure: FlightFailure): ReadError => {
 		case "CommitLost":
 		case "ConnectionLost":
 		case "DriverFailure":
+		case "FlightTimedOut":
 		case "UnreadableAnswer":
 		case "InputTooLarge":
 		case "StatementTooLarge":
 			return new ReadFailure({ reason: failure })
 	}
 }
+
+/**
+ * A Db flight's failure once its deadline passed first (runFramed, byDeadline), its session destroyed for it, which
+ * failed every query still in flight: a read-only or uncommitted flight's lost connection, FlightTimedOut, nothing
+ * committed; a write's COMMIT sent and unanswered, CommitLost `timedOut`; any failure an answer decided before, the
+ * server's refusal or an unreadable answer, as it is.
+ */
+const timedOutFlight = (failure: FlightFailure): FlightFailure => {
+	switch (failure._tag) {
+		case "ConnectionLost":
+			return new FlightTimedOut()
+		case "CommitLost":
+			return new CommitLost({ why: "timedOut" })
+		case "BatchRefused":
+		case "BeginRefused":
+		case "CommitRefused":
+		case "RollbackRefused":
+		case "DriverFailure":
+		case "UnreadableAnswer":
+		case "PrologueRefused":
+		case "StaleSnapshot":
+		case "InputTooLarge":
+		case "StatementTooLarge":
+		case "FlightTimedOut":
+			return failure
+	}
+}
+
+/**
+ * `flight` on `session` run by `deadline` (adapter/deadline.ts): where the deadline has passed it is never written, and
+ * fails `unsent()`, no byte of it sent. Else one timer, the deadline's, watches it while it runs, through an
+ * interruption's abandon too: should the deadline pass before the flight ends, the session is destroyed, which fails
+ * every query still in flight and ends its pipeline, so every waiter on the flight settles from that one event, and
+ * the flight's failure is read by `expired`. The one place a Db's flight meets its deadline: a framed transaction's
+ * (runFramed) and a lease's first read and probe (wire/pool.ts).
+ */
+export const byDeadline = <A, E, T>(
+	session: Session,
+	deadline: Deadline,
+	flight: Effect.Effect<A, E>,
+	unsent: () => T,
+	expired: (failure: E) => E | T
+): Effect.Effect<A, E | T> =>
+	Effect.flatMap(remainingOf(deadline), (left): Effect.Effect<A, E | T> => {
+		switch (left._tag) {
+			case "expired":
+				return Effect.failSync(unsent)
+			case "open": {
+				const struck = { at: false }
+				const strike = Effect.sync(() => {
+					struck.at = true
+					session.destroy()
+				})
+				return passed(deadline).pipe(
+					Effect.andThen(strike),
+					Effect.forkScoped,
+					Effect.andThen(
+						flight.pipe(Effect.mapError((failure) => (struck.at ? expired(failure) : failure)))
+					),
+					Effect.scoped
+				)
+			}
+		}
+	})
 
 /** The BEGIN control of `transaction`: a read's, or a write's at its snapshots. */
 const beginOf = (transaction: Transaction): TxControl =>
@@ -637,7 +705,7 @@ const failureAt = <P, F>(
 	const commits = committing(plan.transaction) && ends(plan.carried)
 	if (commits && !cut && connectionGone(answer)) {
 		session.retire()
-		return new CommitLost()
+		return new CommitLost({ why: "lost" })
 	}
 	switch (position.kind) {
 		case "begin":
@@ -888,8 +956,8 @@ const afterRound = (sent: Sent, end: RoundEnd): Abandoning => {
  * the server has ended it, then its connection destroyed, so the interruption ends only once the server runs nothing of
  * the flight and nothing more runs on its backend, or once a CancelRequest could not reach the server, when the
  * connection is destroyed at once, which fails every query still in flight.
- * No clock bounds it: it waits for the server's own answers, or for the operating system's report that the server
- * cannot be reached, and a caller that answers by a deadline states it on its own call.
+ * It waits for the server's own answers, or for the operating system's report that the server cannot be reached, or,
+ * for a Db's flight, for the flight's deadline (byDeadline), whose passing destroys the session.
  */
 const abandon = (session: Session, sent: Sent): Effect.Effect<void> => {
 	const from = (state: Abandoning): Effect.Effect<void> => {
@@ -1155,7 +1223,7 @@ const settledEnd = <P, F>(
 				!(answer._tag === "result" && answer.outcome.command === "COMMIT")
 			) {
 				session.retire()
-				return Result.fail(new CommitLost())
+				return Result.fail(new CommitLost({ why: "lost" }))
 			}
 			return outcomesOf(plan, sent.answers, decided)
 		}
@@ -1179,10 +1247,7 @@ const sendPlan = <P, F>(
 	Effect.suspend(() => {
 		const plan = planOf(alone, principal, statements, transaction, carried)
 		return send(session, plan.pipeline, lastStatement(plan)).pipe(
-			Result.map((sent) => ({
-				plan,
-				sent
-			})),
+			Result.map((sent) => ({ plan, sent })),
 			Effect.fromResult
 		)
 	})
@@ -1319,8 +1384,8 @@ const runEntered = <P, F>(
  *   released, and a COMMIT it sent has committed or not. Then its connection is destroyed: a request may reach the
  *   backend after the statement it aimed at ended and cancel whatever it runs next, so nothing more runs on it, the
  *   transaction's ROLLBACK among them, and the server aborts the transaction as the backend exits. The session is
- *   retired, never reused, which counts it out of the pool before its permit admits another lease. No clock paces or
- *   ends it: a request the backend ignored leaves the statement it then reads to run to its own end, whose answer sends
+ *   retired, never reused, which counts it out of the pool before its permit admits another lease. No clock paces it,
+ *   and only a Db flight's deadline ends it early (byDeadline): a request the backend ignored leaves the statement it then reads to run to its own end, whose answer sends
  *   the next request. A connection whose CancelRequest could not reach the server, refused, timed out or reset as the
  *   operating system reports it, is destroyed at once, and what the server runs of the flight then is unknown. A committing transaction
  *   (runCommitting) is interrupted as every flight of it is: one that lands before its COMMIT is written, while its
@@ -1997,13 +2062,20 @@ export const bindOverrun = (
  */
 export const runFramed = <F extends Frame>(
 	session: SealedSession,
+	deadline: Deadline,
 	frame: F,
 	statements: FramedStatements<F>
 ): Effect.Effect<ReadonlyArray<BatchOutcome>, FlightFailure> =>
 	Effect.suspend((): Effect.Effect<ReadonlyArray<BatchOutcome>, FlightFailure> => {
 		const overrun = bindOverrun(statements, session.messageMaxBytes)
 		return overrun === undefined
-			? runAs(session, asDb(session.secret, frame), statements, frame)
+			? byDeadline(
+					session,
+					deadline,
+					runAs(session, asDb(session.secret, frame), statements, frame),
+					() => new FlightTimedOut(),
+					timedOutFlight
+				)
 			: Effect.fail(overrun)
 	})
 

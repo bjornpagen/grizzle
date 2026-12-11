@@ -29,6 +29,7 @@ import { type ChangeSetValue, changeSetOver } from "#compiler/write/changeset/va
 import type { AmbientSession } from "#test/support/ambient.ts"
 import { unstated } from "#test/support/change-login.ts"
 import { type ClosedField, closedField, namedText } from "#test/support/closed/stored.ts"
+import { bounded } from "#test/support/deadline.ts"
 import {
 	type Generated,
 	generatedTemplate,
@@ -376,7 +377,7 @@ export const servedWrite = <S extends AnySchema>(
 		Effect.suspend(() => {
 			const step = stepChangeOf(opened.schema, relations, ops)
 			return Effect.map(memberOf(step), (member) =>
-				applicationOf(opened.ctx, member)({ params: {}, facts: step.facts })
+				applicationOf(opened.ctx, member)({ params: {}, facts: step.facts }).pipe(bounded)
 			)
 		})
 }

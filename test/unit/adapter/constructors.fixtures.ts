@@ -118,6 +118,8 @@ const constructors: {
 	InputTooLarge: Failures.InputTooLarge,
 	LawRejected: Failures.LawRejected,
 	LayerReleased: Failures.LayerReleased,
+	AcquireTimedOut: Failures.AcquireTimedOut,
+	FlightTimedOut: Failures.FlightTimedOut,
 	LiveSourceMissing: gRuntime.LiveSourceMissing,
 	LookupMoved: Failures.LookupMoved,
 	Migrated: Failures.Migrated,

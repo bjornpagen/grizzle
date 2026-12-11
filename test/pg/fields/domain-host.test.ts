@@ -32,6 +32,7 @@ import {
 	space
 } from "#test/pg/fields/domain-host.fixtures.ts"
 import { listedRows, writeAnswerOf } from "#test/support/calls.ts"
+import { bounded } from "#test/support/deadline.ts"
 import { exactValue } from "#test/support/equivalence.ts"
 import { openedIn } from "#test/support/pg/reads/support.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
@@ -97,7 +98,7 @@ export const aDomainsMintedValueRoundTripsAndItsPredicateRefusesTheRest = proper
 						Effect.scoped
 					)
 				}).pipe(Effect.scoped, Effect.provideService(Substrate, taken.substrate))
-			),
+			).pipe(bounded),
 	oracle: {
 		kind: "specification",
 		name: "the drawn values, returned as they are by a round trip through PostgreSQL, and Amount's predicate"

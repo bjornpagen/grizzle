@@ -1,6 +1,7 @@
 import { Array as Arr, Effect, Order, Record as Rec, Result, type Scope } from "effect"
 import { type HostCall, writeStatements } from "#adapter/apply/run.ts"
-import type { ServedDbContext } from "#adapter/db/context.ts"
+import { dbCallDeadline, type ServedDbContext } from "#adapter/db/context.ts"
+import type { CallDeadline } from "#adapter/deadline.ts"
 import { type ReadError, ReadFailure } from "#adapter/errors/execution.ts"
 import { UnreadableAnswer } from "#adapter/errors/failures.ts"
 import type { ReadCall } from "#adapter/reader/stream.ts"
@@ -244,9 +245,10 @@ const measured = Effect.fn("measured")(function* (
 	ctx: ServedDbContext,
 	advice: Advice,
 	made: () => Result.Result<ReadonlyArray<BatchStatement>, ReadFailure>
-): Effect.fn.Return<CallMeasure, ReadError, Scope.Scope> {
+): Effect.fn.Return<CallMeasure, ReadError, Scope.Scope | CallDeadline> {
+	const deadline = yield* dbCallDeadline(ctx)
 	const session = yield* Effect.mapError(
-		ctx.pool.lease,
+		ctx.pool.lease(deadline),
 		leaseRefused((reason) => new ReadFailure({ reason }))
 	)
 	const call = yield* Effect.fromResult(made())
@@ -254,6 +256,7 @@ const measured = Effect.fn("measured")(function* (
 	const outcomes = yield* Effect.mapError(
 		runFramed(
 			session,
+			deadline,
 			{
 				...measureFrame,
 				prologue: ctx.prologue,
@@ -283,7 +286,7 @@ const unread = (): void => undefined
 export const measureRead = (
 	ctx: ServedDbContext,
 	call: ReadCall
-): Effect.Effect<CallMeasure, ReadError> =>
+): Effect.Effect<CallMeasure, ReadError, CallDeadline> =>
 	call.open(unread).pipe(
 		Effect.mapError((reason) => new ReadFailure({ reason })),
 		Effect.flatMap((opened) => measured(ctx, call.advice, () => Result.succeed([opened.statement])))
@@ -297,7 +300,7 @@ export const measureChange = (
 	ctx: ServedDbContext,
 	change: LoadedChange,
 	host: HostCall
-): Effect.Effect<CallMeasure, ReadError> =>
+): Effect.Effect<CallMeasure, ReadError, CallDeadline> =>
 	Effect.flatMap(boundChange(change, host), ({ inputs, backs }) => {
 		const program = change.entry.program
 		return measured(ctx, program.advice, () =>

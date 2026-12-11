@@ -247,7 +247,7 @@ In your server (`app/posts/route.ts`), import the generated `served/web.ts` modu
 import net from "node:net"
 import * as gRuntime from "@bjornpagen/grizzle/runtime"
 import { verifyToken } from "@clerk/backend"
-import { Config, Effect, ManagedRuntime } from "effect"
+import { Config, Effect, ManagedRuntime, Result } from "effect"
 import pgDriver from "pg"
 import { caPem, clerkJwtKey } from "../../certs.ts"
 import WebServed from "../../migrations/blog/served/web.ts"
@@ -292,6 +292,12 @@ const web = ManagedRuntime.make(
 const bearer = (request: Request) =>
 	/^Bearer (.+)$/.exec(request.headers.get("authorization") ?? "")?.[1]
 
+/**
+ * A request's SLA, yours: every call of a request ends by it, `unavailable` (`timedOut`) where nothing committed, or
+ * `commitUnknown` once a write's COMMIT is sent and its answer has not come. grizzle states no bound of its own.
+ */
+const requestSla = Result.getOrThrow(gRuntime.Sla.parse("2 seconds"))
+
 /** GET /posts: the caller's organization's published posts. */
 export const GET = (request: Request) =>
 	web.runPromise(
@@ -303,7 +309,7 @@ export const GET = (request: Request) =>
 			const db = yield* gRuntime.Db.open(WebServed.roles.member, { token })
 			const posts = yield* db.workload.feed.once()
 			return Response.json(posts)
-		})
+		}).pipe(gRuntime.Deadline.provide(requestSla))
 	)
 ```
 
@@ -320,7 +326,11 @@ import webOpenApi from "./migrations/blog/openapi/web.json" with { type: "json" 
 import WebServed from "./migrations/blog/served/web.ts"
 
 /** Serve every program of `Web` at `POST /web/<role>/<program>` as `text/event-stream`. */
-export const handler = gHttp.httpHandler({ logins: [WebServed], heartbeatMs: 15_000 })
+export const handler = gHttp.httpHandler({
+	logins: [WebServed],
+	heartbeatMs: 15_000,
+	sla: requestSla
+})
 
 /**
  * Browser-safe typed client built once from `Web`'s type and OpenAPI document alone; each call reads the session's
@@ -370,6 +380,12 @@ export const client = Result.getOrThrow(
   against declared `g.unit` advisory locks, assigns a global cycle-free lock order (refusing unsafe sites as
   `BorrowRefused` or `LockOrderCycle`), and acquires all locks in one upfront statement so concurrent writes serialize
   cleanly without automatic retries. ([docs/errors-and-concurrency.md "READ COMMITTED writes"](docs/errors-and-concurrency.md#read-committed-writes))
+- **Every call by your deadline.** A call's type requires its caller's deadline (`gRuntime.Deadline.provide(sla)`, an
+  `sla` read once by `gRuntime.Sla.parse`), which bounds every wait of it: the pool, the connection and every answer, a
+  write's COMMIT's among them. A server that accepts and never answers, a failover's proxy or a half-open connection
+  ends the call at its deadline, `unavailable` (`timedOut`) where nothing committed and `commitUnknown` once COMMIT was
+  sent, its session destroyed and its pool's permit back. grizzle states no bound of its own.
+  ([docs/errors-and-concurrency.md "Deadlines"](docs/errors-and-concurrency.md#deadlines))
 - **Live reactive streams, HTTP/SSE, typed client and CLI generation.** Any non-`answered` read exposes `.watch(input)`,
   returning an Effect `Stream` of `reset` / `upsert` / `remove` / `ready` events driven by `gRuntime.LiveSource.layer`
   (PostgreSQL logical replication decoding `pgoutput` on a leader session with HMAC-sealed `LISTEN/NOTIFY` fan-out).
@@ -975,6 +991,7 @@ export const POST = (request: Request) =>
 			})
 			return outcome._tag === "accepted" ? 201 : 200
 		}).pipe(
+			gRuntime.Deadline.provide(requestSla),
 			Effect.catchTags({
 				refused: () => Effect.succeed(409),
 				paramRejected: () => Effect.succeed(422),
@@ -1086,7 +1103,7 @@ Import each entry as a namespace (`import * as g from "@bjornpagen/grizzle"`, `g
 | Import | As | What it holds |
 | --- | --- | --- |
 | `@bjornpagen/grizzle` | `g` | Schema, rule, query, ChangeSet, role, login, and workload builders, `defineConfig`, `CredentialRefused` and `CredentialUnavailable`. Loads no compiler. |
-| `@bjornpagen/grizzle/runtime` | `gRuntime` | Production runtime: `DbLayer`, `Db`, `LiveSource`, `roleNameOf`, `servedLogin`, and all runtime errors, `CredentialRefused` and `CredentialUnavailable` among them. Loads no compiler or schema. |
+| `@bjornpagen/grizzle/runtime` | `gRuntime` | Production runtime: `DbLayer`, `Db`, `Deadline`, `Sla`, `LiveSource`, `roleNameOf`, `servedLogin`, and all runtime errors, `CredentialRefused` and `CredentialUnavailable` among them. Loads no compiler or schema. |
 | `@bjornpagen/grizzle/domain` | `gDomain` | `schemaOf` (Effect Schema boundary decoders derived from fields) and `digestOf` (host variant digests). |
 | `@bjornpagen/grizzle/http` | `gHttp` | Serve logins over HTTP/SSE: `httpHandler`, `nodeListener`, `httpRoutes`. |
 | `@bjornpagen/grizzle/client` | `gClient` | Browser-safe typed HTTP client over a login's OpenAPI document: `clientOf`, `clientCalls`, `handlerClient`, and the value constructors an input holds (`Numeric`, `Money`, `Vector`, `Sha256`, `Uuid`, `Inet`, `Cidr`). A client's input takes a domain's value at its base type, which the server's door and PostgreSQL judge, and a set over a roster as a plain `Set` of the roster's handles. |

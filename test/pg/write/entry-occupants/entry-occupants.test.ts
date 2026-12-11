@@ -34,6 +34,7 @@ import {
 	storedNights
 } from "#test/pg/write/entry-occupants/entry-occupants.fixtures.ts"
 import { writeAnswerOf } from "#test/support/calls.ts"
+import { bounded } from "#test/support/deadline.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
 import { servedFixture } from "#test/support/served-db.ts"
 import { Substrate, ownerSession } from "#test/support/substrate/substrate.ts"
@@ -186,7 +187,8 @@ export const aQueryEntrysWriteMeetsEveryUniqueObjectOfItsTargetAStoredFactAtAnyU
 							taken.substrate
 						)
 					),
-					Effect.scoped
+					Effect.scoped,
+					bounded
 				),
 		oracle: {
 			kind: "specification",
@@ -318,7 +320,8 @@ export const aQueryEntrysInsertMeetingAStoredFactAtARangeKeyInsideTheEntryOrOuts
 							taken.substrate
 						)
 					),
-					Effect.scoped
+					Effect.scoped,
+					bounded
 				),
 		oracle: {
 			kind: "specification",

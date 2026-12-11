@@ -36,6 +36,7 @@ import {
 	blobsTemplate
 } from "#test/pg/fields/bytes.fixtures.ts"
 import { writeAnswerOf, listedRows } from "#test/support/calls.ts"
+import { bounded } from "#test/support/deadline.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
 import { openedIn } from "#test/support/pg/reads/support.ts"
 import { ownerSession, Substrate } from "#test/support/substrate/substrate.ts"
@@ -195,7 +196,7 @@ export const bytesWrittenAndReadBackWholeStoresEveryDrawnValueExactlySingleOrBat
 						),
 						Effect.provideService(Substrate, taken.substrate)
 					)
-				),
+				).pipe(bounded),
 		oracle: {
 			kind: "second-implementation",
 			name: "the drawn bytes, and PostgreSQL's octet_length and SHA-256 beside Effect's SHA-256"

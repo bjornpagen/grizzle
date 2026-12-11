@@ -60,6 +60,7 @@ import {
 	wPut
 } from "#test/schedules/write/moved-lookups.fixtures.ts"
 import { writeAnswerOf } from "#test/support/calls.ts"
+import { bounded } from "#test/support/deadline.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
 import { openActors } from "#test/support/schedules/actors.ts"
 import { rigIn } from "#test/support/schedules/rig.ts"
@@ -99,7 +100,7 @@ export const aLockKeyedByALookupIsHeldAtTheKeyItFindsUnderEveryLock = property.e
 								rig.servedWriter(who, open, (db) =>
 									writeAnswerOf(
 										db.workload.move.once({ params: {}, facts: { put: { Account: [] } } })
-									)
+									).pipe(bounded)
 								)
 							const w = yield* writer("w")
 							const b = yield* writer("b")
@@ -283,7 +284,7 @@ export const aLockKeyedByALookupIsHeldAtTheKeyItFindsUnderEveryLock = property.e
 						Substrate,
 						taken.substrate
 					)
-				),
+				).pipe(bounded),
 		oracle: {
 			kind: "specification",
 			name: "the serial order W, then B, then A, over the seeded accounts"

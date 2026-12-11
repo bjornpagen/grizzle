@@ -14,6 +14,7 @@ import { finite } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
 import { type ArmLawFeature, armLawGen, runArmLaw } from "#test/pg/laws/arm-laws.fixtures.ts"
+import { bounded } from "#test/support/deadline.ts"
 import { Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
 
 /** A containment and checks over derived relations that match or negate a variant's arm refuse exactly the writes that break them. */
@@ -36,7 +37,8 @@ export const lawsOverARelationThatReadsAVariantsArmRefuseExactlyTheWritesThatBre
 					Effect.provideServiceEffect(
 						Substrate,
 						Effect.map(substrate, (taken) => taken.substrate)
-					)
+					),
+					bounded
 				),
 		oracle: {
 			kind: "specification",

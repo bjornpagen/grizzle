@@ -37,6 +37,7 @@ import {
 	packCases
 } from "#test/pg/served/pack.fixtures.ts"
 import { readOnce } from "#test/support/calls.ts"
+import { bounded } from "#test/support/deadline.ts"
 import { openedIn } from "#test/support/pg/reads/support.ts"
 import { member, withServedDb } from "#test/support/served-db.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
@@ -190,7 +191,7 @@ export const aChangeMembersPackHoldsEveryUnitOnceInOrderEachCallItsUnitsExactFit
 							})
 						)
 					})
-				),
+				).pipe(bounded),
 		oracle: {
 			kind: "specification",
 			name: "the member's own fit of each run of units, the greedy longest run it gives, and the items stored"
@@ -352,7 +353,7 @@ export const aDisjointPackReadsEachUnitsFactsAsOftenAsOneFitOfItsUnitAlone = pro
 							})
 						)
 					})
-				),
+				).pipe(bounded),
 		oracle: {
 			kind: "specification",
 			name: "the reads one fit of each unit alone makes of its facts"

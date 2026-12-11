@@ -20,6 +20,7 @@ import { type Case, property } from "@bjornpagen/testing/property"
 import { Effect, Exit, Formatter, Layer } from "effect"
 import { DbLayer } from "#adapter/public/layer.ts"
 import { httpHandler } from "#http/index.ts"
+import { testSla } from "#test/support/deadline.ts"
 import { ShelvingServed, shelvingConfig } from "#test/support/unit/adapter/services.fixtures.ts"
 
 type HeartbeatFeature = "a timer's delay built" | "a delay no timer keeps refused"
@@ -61,7 +62,7 @@ export const httpHandlerBuildsAHeartbeatANodeTimerKeepsAndRefusesAnyOtherNamingH
 						const services = yield* Layer.build(DbLayer.make(shelvingConfig([])))
 						/** A JavaScript caller's config, its heartbeat any value, as the parse is handed it. */
 						const config = Object.assign(
-							{ logins: [ShelvingServed] as const, heartbeatMs: gRuntime.timerMinMs },
+							{ logins: [ShelvingServed] as const, heartbeatMs: gRuntime.timerMinMs, sla: testSla },
 							{ heartbeatMs: heartbeat }
 						)
 						const built = yield* Effect.exit(

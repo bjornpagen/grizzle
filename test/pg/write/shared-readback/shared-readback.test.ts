@@ -16,6 +16,7 @@ import {
 	sharedGen,
 	sharedTemplate
 } from "#test/pg/write/shared-readback/shared-readback.fixtures.ts"
+import { bounded } from "#test/support/deadline.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
 
 /**
@@ -34,7 +35,7 @@ export const aLargeCallReadsBackEveryRowOfItsCarriedDelta = property.explore(sha
 		(drawn) =>
 			Effect.flatMap(shared, ({ substrate: s, value: generated }) =>
 				Effect.provideService(runShared(drawn, generated, c), Substrate, s)
-			),
+			).pipe(bounded),
 	oracle: {
 		kind: "specification",
 		name: "accepted, written reading back every response the table holds, each once"

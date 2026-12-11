@@ -18,6 +18,7 @@ import {
 } from "#compiler/public/schema.ts"
 import { workload } from "#compiler/public/workload.ts"
 import { writeAnswerOf } from "#test/support/calls.ts"
+import { bounded } from "#test/support/deadline.ts"
 import { theorem } from "#test/support/families/theorem.ts"
 import { type Generated } from "#test/support/install-migrate.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
@@ -151,7 +152,7 @@ export const contentionCase = (taken: SubstrateCase<Generated>) =>
 			rig.servedWriter(
 				session,
 				(context) => openServed(rig.served.roles.app, {}).pipe(Effect.provideContext(context)),
-				(db) => writeAnswerOf(db.workload.noop.once())
+				(db) => writeAnswerOf(db.workload.noop.once()).pipe(bounded)
 			)
 		const writers = { a: yield* writer("a"), b: yield* writer("b") }
 		const direct = yield* openActors(s, {
@@ -186,7 +187,8 @@ export const contentionCase = (taken: SubstrateCase<Generated>) =>
 											: Result.fail(`${r.failure._tag}: ${r.failure.message}`)
 									)
 								})
-							)
+							),
+							bounded
 						),
 					everyRelation
 				)

@@ -33,6 +33,7 @@ import {
 	parentBindsTemplate
 } from "#test/pg/reads/parent-binds.fixtures.ts"
 import { listedRows } from "#test/support/calls.ts"
+import { bounded } from "#test/support/deadline.ts"
 import { openedIn } from "#test/support/pg/reads/support.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
 import { ParentBinds } from "#test/support/unit/check/parent-binds.fixtures.ts"
@@ -106,7 +107,7 @@ export const anAttachmentChildsImportBoundToAParentVariableReadsTheRowsTheParent
 						Substrate,
 						taken.substrate
 					)
-				),
+				).pipe(bounded),
 		oracle: {
 			kind: "specification",
 			name: "the reads restated over the facts on the host: each attempt with the marks of its child at its item"

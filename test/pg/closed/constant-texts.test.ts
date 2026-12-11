@@ -38,6 +38,7 @@ import {
 	type Feature,
 	situations
 } from "#test/pg/closed/constant-texts.fixtures.ts"
+import { bounded } from "#test/support/deadline.ts"
 import { Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
 
 /**
@@ -56,7 +57,7 @@ export const aComparisonOfTextsThatReadNoRowInstallsAndJudgesEachRowByItsValueIn
 					constantCase(value, c),
 					Substrate,
 					Effect.map(substrate, (taken) => taken.substrate)
-				),
+				).pipe(bounded),
 		oracle: {
 			kind: "specification",
 			name: "SQL's logic over the drawn texts ordered by code point, a list value longer than a concatenation of literals DomainLiteral, and a schema that compiles installs"

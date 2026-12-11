@@ -63,6 +63,7 @@ import {
 	clocksRig
 } from "#test/schedules/write/instants.fixtures.ts"
 import { writeAnswerOf } from "#test/support/calls.ts"
+import { bounded } from "#test/support/deadline.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
 import { openActors } from "#test/support/schedules/actors.ts"
 import { triedUntilAnswered, type TriedWrite } from "#test/support/schedules/grizzle.ts"
@@ -106,12 +107,12 @@ export const twoWritersStampingOneClockStampEachChildsInstantsInTheOrderItsCalls
 								const a = yield* rig.servedWriter("a", open, (db) =>
 									writeAnswerOf(
 										db.workload.stamp.once({ params: {}, facts: { insert: { Log: [] } } })
-									)
+									).pipe(bounded)
 								)
 								const b = yield* rig.servedWriter("b", open, (db) =>
 									writeAnswerOf(
 										db.workload.stamp.once({ params: {}, facts: { insert: { Log: [] } } })
-									)
+									).pipe(bounded)
 								)
 								const { holder } = yield* openActors(s, {
 									holder: { kind: "raw", as: rig.installed.ambientOwner.credentials }
@@ -267,7 +268,8 @@ export const twoWritersStampingOneClockStampEachChildsInstantsInTheOrderItsCalls
 							taken.substrate
 						)
 					),
-					Effect.scoped
+					Effect.scoped,
+					bounded
 				),
 		oracle: {
 			kind: "specification",

@@ -35,6 +35,7 @@ import {
 import { ordinarySession } from "#test/support/ambient.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { writeAnswerOf } from "#test/support/calls.ts"
+import { bounded } from "#test/support/deadline.ts"
 import {
 	type Installed,
 	migratedTemplate,
@@ -1115,7 +1116,7 @@ const loweredIn = (taken: SubstrateCase<Installed>, shape: Shape, order: Order) 
 									return { kind: "other", text: Formatter.format(outcome) }
 							}
 						}
-					)
+					).pipe(bounded)
 			}
 			return low
 		}),

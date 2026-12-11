@@ -23,6 +23,7 @@ import { Effect, Exit, Fiber, Formatter } from "effect"
 import pgDriver from "pg"
 import { makePool } from "#adapter/wire/pool.ts"
 import { servedSession } from "#compiler/program/session.ts"
+import { leaseOf } from "#test/support/deadline.ts"
 import { scriptedSeal } from "#test/support/flight/scripted.ts"
 import { noPassword, parsedConnection } from "#test/support/pg.ts"
 import { until } from "#test/support/pg/adapter/support.ts"
@@ -65,7 +66,7 @@ export const aLeaseThatLeavesWhileItsAttemptConnectsCutsTheConnectionAndItsPermi
 						seal: scriptedSeal
 					})
 					const leases = yield* Effect.forEach(Array.from({ length: max }), () =>
-						Effect.forkChild(pool.lease.pipe(Effect.scoped), { startImmediately: true })
+						Effect.forkChild(leaseOf(pool).pipe(Effect.scoped), { startImmediately: true })
 					)
 					yield* until(Effect.sync(() => server.opened === max))
 					yield* server.startupHeld()
@@ -79,7 +80,7 @@ export const aLeaseThatLeavesWhileItsAttemptConnectsCutsTheConnectionAndItsPermi
 					)
 					yield* until(Effect.sync(() => server.open.size === 0))
 					server.releaseHeld()
-					const next = yield* pool.lease.pipe(Effect.scoped, Effect.exit)
+					const next = yield* leaseOf(pool).pipe(Effect.scoped, Effect.exit)
 					assert.ok(
 						Exit.isSuccess(next),
 						`the lease after them connects: ${Formatter.format(next)}`
@@ -146,9 +147,9 @@ export const aSessionHandedToALeaseThatLeftIsClosedNeverKeptIdle = property.exha
 					bounds: kind === "kept" ? { kind, max: 1 } : { kind, attach: () => undefined },
 					seal: scriptedSeal
 				})
-				yield* pool.lease.pipe(Effect.scoped)
+				yield* leaseOf(pool).pipe(Effect.scoped)
 				assert.equal(server.open.size, 1, "the released session is idle, open")
-				const lease = yield* Effect.forkChild(pool.lease.pipe(Effect.scoped), {
+				const lease = yield* Effect.forkChild(leaseOf(pool).pipe(Effect.scoped), {
 					startImmediately: true
 				})
 				yield* Fiber.interrupt(lease)

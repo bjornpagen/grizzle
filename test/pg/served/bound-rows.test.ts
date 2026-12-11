@@ -51,6 +51,7 @@ import {
 } from "#test/pg/served/bound-rows.fixtures.ts"
 import { readOnce, writeOnce } from "#test/support/calls.ts"
 import { changeLogin, membersOrRefused } from "#test/support/change-login.ts"
+import { bounded } from "#test/support/deadline.ts"
 import { loadMigrated } from "#test/support/install-migrate.ts"
 import { member, withServedDb } from "#test/support/served-db.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
@@ -247,7 +248,7 @@ export const aRelationParameterBoundToAHigherLevelsQueryReadsItsRowsInTheLowerLe
 						taken.substrate
 					)
 				})
-			),
+			).pipe(bounded),
 		oracle: {
 			kind: "second-implementation",
 			name: "today's form, the ledger's programs fed the rows the app's guard returns, and its writes as stated"

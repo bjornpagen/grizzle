@@ -21,6 +21,7 @@ import {
 	type DomainUsageFeature,
 	domainUsageCase
 } from "#test/pg/served/domain-usage.fixtures.ts"
+import { bounded } from "#test/support/deadline.ts"
 import { Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
 
 /** A role holding USAGE on no domain runs every served statement over values of the installation's domains. */
@@ -38,7 +39,7 @@ export const aRoleHoldingUsageOnNoDomainRunsEveryServedStatementOverValuesOfTheI
 					domainUsageCase(call, c),
 					Substrate,
 					Effect.map(substrate, (taken) => taken.substrate)
-				),
+				).pipe(bounded),
 		oracle: {
 			kind: "postgresql",
 			name: "PostgreSQL's privileges: has_type_privilege of every domain, and its acceptance of every served statement"

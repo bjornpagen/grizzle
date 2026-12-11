@@ -29,6 +29,7 @@ import {
 	Array as Arr,
 	Context,
 	Data,
+	Duration,
 	Effect,
 	FileSystem,
 	Formatter,
@@ -348,7 +349,11 @@ const twinOf = (
 		const handler = yield* stepOf(
 			"building the login's handler",
 			Effect.provideContext(
-				gHttp.httpHandler({ logins: [login], heartbeatMs: unboundedMillis }),
+				gHttp.httpHandler({
+					logins: [login],
+					heartbeatMs: unboundedMillis,
+					sla: Result.getOrThrow(gRuntime.Sla.parse(Duration.millis(unboundedMillis)))
+				}),
 				layers
 			)
 		)

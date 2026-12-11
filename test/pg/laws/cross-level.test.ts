@@ -23,6 +23,7 @@ import {
 	crossLevelGen,
 	runCrossLevel
 } from "#test/pg/laws/cross-level.fixtures.ts"
+import { bounded } from "#test/support/deadline.ts"
 import { Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
 
 /** A level's containments between the relations of a level below it refuse exactly the lower writes that break them, whichever level their login is compiled over. */
@@ -45,7 +46,8 @@ export const aLevelsContainmentsBetweenALowerLevelsRelationsRefuseExactlyTheLowe
 					Effect.provideServiceEffect(
 						Substrate,
 						Effect.map(substrate, (taken) => taken.substrate)
-					)
+					),
+					bounded
 				),
 		oracle: {
 			kind: "specification",

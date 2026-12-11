@@ -3,6 +3,7 @@ import { Array as Arr, Effect, Layer, Option, Record as Rec, Result, type Scope 
 import type { ServedDbContext } from "#adapter/db/context.ts"
 import { changeApplication, memberCalls, type OnceCalls, variantOf } from "#adapter/db/handles.ts"
 import { openServed } from "#adapter/db/served.ts"
+import type { CallDeadline } from "#adapter/deadline.ts"
 import { fromEngine, toResult } from "#adapter/engine.ts"
 import type { ApplyError, OpenError } from "#adapter/errors/execution.ts"
 import { compileServed, compileServedMoved, type ServedRefusal } from "#adapter/public/compile.ts"
@@ -504,7 +505,7 @@ const servedOn = (snapshot: unknown, role: AnyLoginRole, ctx: ServedDbContext): 
  */
 export const applicationOf =
 	(ctx: ServedDbContext, loaded: LoadedMember) =>
-	(input: unknown): Effect.Effect<ApplyOutcome<unknown>, ApplyError> =>
+	(input: unknown): Effect.Effect<ApplyOutcome<unknown>, ApplyError, CallDeadline> =>
 		loaded.kind === "change"
 			? changeApplication(ctx, variantOf(ctx, loaded.variants))(input)
 			: Effect.sync(() => defect(`a write of the ${loaded.kind} member ${loaded.name}`))

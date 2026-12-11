@@ -40,6 +40,7 @@ import { httpHandler } from "#http/index.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { listedRows } from "#test/support/calls.ts"
 import { jsonOf } from "#test/support/chunked.ts"
+import { bounded, testSla } from "#test/support/deadline.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
 import {
 	campusAt,
@@ -226,7 +227,8 @@ export const pgInetAndPgCidrOnPostgreSQL19GrizzleReadsEveryTextAsPostgreSQLDoesA
 							taken.substrate
 						)
 					),
-					Effect.scoped
+					Effect.scoped,
+					bounded
 				),
 		oracle: {
 			kind: "specification",
@@ -489,6 +491,7 @@ export const netContainmentOfAContextsAddressItsDbReadsTheNetworksPostgreSQLsHol
 									const handler = yield* httpHandler({
 										logins: [served.login],
 										heartbeatMs: 60_000,
+										sla: testSla,
 										attest: (request) => ({
 											Origin: {
 												address: succeeded(
@@ -542,7 +545,8 @@ export const netContainmentOfAContextsAddressItsDbReadsTheNetworksPostgreSQLsHol
 							taken.substrate
 						)
 					),
-					Effect.scoped
+					Effect.scoped,
+					bounded
 				),
 		oracle: {
 			kind: "specification",

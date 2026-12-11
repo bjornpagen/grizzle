@@ -175,10 +175,12 @@ export const readFailed = (error: ReadError): Effect.Effect<Observation> => {
 		case "WebSocketFailed":
 		case "NoCancelKey":
 		case "LayerReleased":
+		case "AcquireTimedOut":
 		case "ConnectionLost":
 		case "BeginRefused":
 		case "RollbackRefused":
 		case "CommitLost":
+		case "FlightTimedOut":
 		case "DriverFailure":
 			return defect(`a read failure at stage ${error.stage}`, error)
 	}

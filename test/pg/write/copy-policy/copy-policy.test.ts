@@ -27,6 +27,7 @@ import { Array as Arr, Effect } from "effect"
 import { Db } from "#adapter/public/db.ts"
 import { showsAt, showsTemplate } from "#test/pg/write/copy-policy/copy-policy.fixtures.ts"
 import { writeAnswerOf } from "#test/support/calls.ts"
+import { bounded } from "#test/support/deadline.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
 import { servedFixture } from "#test/support/served-db.ts"
 import { ownerSession, Substrate } from "#test/support/substrate/substrate.ts"
@@ -109,7 +110,8 @@ export const anOwnersUpdateRewritesItsMembersCopiesUnderTheRolesOwnPolicyOnTheMe
 								taken.substrate
 							)
 						),
-						Effect.scoped
+						Effect.scoped,
+						bounded
 					),
 			oracle: {
 				kind: "specification",

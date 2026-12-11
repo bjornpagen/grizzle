@@ -39,6 +39,7 @@ import {
 	worldOf
 } from "#test/pg/served/call-numeric.fixtures.ts"
 import { readOnce, writeOnce } from "#test/support/calls.ts"
+import { bounded } from "#test/support/deadline.ts"
 import { loadMigrated } from "#test/support/install-migrate.ts"
 import { member, withServedDb } from "#test/support/served-db.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
@@ -223,7 +224,7 @@ export const aCallOfANumericOfNoTypmodPassesItsValueAsItIsThroughReadsAndWrites 
 						taken.substrate
 					)
 				})
-			),
+			).pipe(bounded),
 		oracle: {
 			kind: "specification",
 			name: "the host Numeric model: each text's parse, numeric_uminus and numeric_add"

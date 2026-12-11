@@ -46,3 +46,17 @@ export const hangLimit = 3_600_000
  * @from {@link hangLimit}
  */
 export const testExitWait = hangLimit
+
+/**
+ * The Sla of every call a test makes (adapter/deadline.ts): the hang limit, so a call that waits past it is a hang,
+ * judged as one. A test of a deadline's passing states its own, a short one, where it is the case under test.
+ *
+ * @limitKind derived
+ * @owner grizzle's test tiers
+ * @unit milliseconds
+ * @scope the deadline of one Db call a test makes, its lease and every flight of it, or of one read of a live read's
+ *   watch
+ * @derivation a call is one wait inside a test, which the hang limit bounds
+ * @from {@link hangLimit}
+ */
+export const testSlaMs = hangLimit

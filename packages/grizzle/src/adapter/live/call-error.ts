@@ -197,7 +197,7 @@ const openReading = {
 /**
  * Why a read failed, by its reason, and its refusal by the fence by its class, a session never had (connectCallError)
  * and the server's report of a refusal (serverCallError) aside: a connection broken while it ran is `transport`, since a read commits nothing; the
- * host's refusal of its input is `input`; PostgreSQL's refusal of a parameter's value by its pattern as it binds it is
+ * call's deadline passed before its answer came is `unavailable`, `timedOut`, its session destroyed; the host's refusal of its input is `input`; PostgreSQL's refusal of a parameter's value by its pattern as it binds it is
  * `paramRejected`, naming the parameter; a refusal by laws, PostgreSQL's by a domain's or a pattern's domain
  * (LawRejected) or an explain's of the host's key parse (InputRejected), is `refused` with its laws; the fence's refusal
  * is `stale`; the rest is the server's or the driver's, `failed`: pg's refusal of a query on a connection still
@@ -210,6 +210,7 @@ const readReading = {
 	ParamRejected: "paramRejected",
 	ConnectionLost: "transport",
 	CommitLost: "transport",
+	FlightTimedOut: { kind: "unavailable", cause: "timedOut" },
 	DriverFailure: "failed",
 	UnreadableAnswer: "failed",
 	CompileError: "failed",
@@ -228,15 +229,17 @@ const readReading = {
 /**
  * Why a write failed, by the reason of its transport's or its execution's failure, and by its class otherwise, a
  * session never had (connectCallError) and the server's report of a refusal (serverCallError) aside: its session broke
- * before its COMMIT was sent, `transport`; a relation input past its bound, or an input the host refused, `input`; a
+ * before its COMMIT was sent, `transport`; the call's deadline passed before its COMMIT was sent, `unavailable`,
+ * `timedOut`, nothing committed; a relation input past its bound, or an input the host refused, `input`; a
  * parameter's value PostgreSQL refused by its pattern as it bound it, `paramRejected`, naming the parameter; a deadlock
  * or a concurrent writer's change, `transient`; the fence's refusal, `stale`; a COMMIT sent and unanswered,
- * `commitUnknown`; the rest is the server's or the driver's, `failed`: pg's refusal of a query on a connection still
+ * `commitUnknown`, the call's deadline passing after it was sent among them; the rest is the server's or the driver's, `failed`: pg's refusal of a query on a connection still
  * standing (DriverFailure), which broke no connection; and a session that does not load pg_plan_advice
  * (AdviceUnloaded).
  */
 const applyReading = {
 	ConnectionLost: "transport",
+	FlightTimedOut: { kind: "unavailable", cause: "timedOut" },
 	DriverFailure: "failed",
 	ParamRejected: "paramRejected",
 	CompileError: "failed",
@@ -483,8 +486,8 @@ const socketCallError = (code: string, message: string): CallErrorIn<"unavailabl
  * the server's refusal reads by its SQLSTATE (serverCallError) and the socket's by its code (socketCallError), an
  * unreachable host's ETIMEDOUT `timedOut` among them; the credential Effect's provider unavailable,
  * `providerUnavailable`, and a connection closed before it was ready, `connectionClosed`, are `unavailable`; a server
- * that sends no cancellation key is `failed`, since every attempt meets it; and a released layer is `unavailable`,
- * `layerReleased`.
+ * that sends no cancellation key is `failed`, since every attempt meets it; a released layer is `unavailable`,
+ * `layerReleased`; and the call's deadline passed before a session was had, nothing sent, `unavailable`, `timedOut`.
  */
 const connectCallError = (refusal: AcquireRefusal, message: string): CallErrorIn<ConnectKind> => {
 	switch (refusal._tag) {
@@ -513,6 +516,8 @@ const connectCallError = (refusal: AcquireRefusal, message: string): CallErrorIn
 			return messageErrors.failed(message)
 		case "LayerReleased":
 			return unavailable("layerReleased", message)
+		case "AcquireTimedOut":
+			return unavailable("timedOut", message)
 	}
 }
 
@@ -643,7 +648,7 @@ export const readCallError = (error: ReadError): FailureOf<"read"> => {
 			if (isInputRefusal(reason)) {
 				return inputCallError(reason, error.message)
 			}
-			return messageErrors[readReading[reason._tag]](error.message)
+			return readAs(readReading[reason._tag], error.message)
 		}
 		case "StaleSnapshot":
 			return staleCallError(error)
@@ -719,7 +724,7 @@ export const applyCallError = (error: ApplyError): FailureOf<"apply"> => {
 				? connectCallError(reason, error.message)
 				: isServerReport(reason)
 					? serverCallError(reportedError(reason), error.message)
-					: messageErrors[applyReading[reason._tag]](error.message)
+					: readAs(applyReading[reason._tag], error.message)
 		}
 		case "ExecutionFailure": {
 			const reason = error.reason

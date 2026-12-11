@@ -72,6 +72,7 @@ import {
 	watchRun,
 	watchTemplates
 } from "#test/pg/derived/stored.fixtures.ts"
+import { bounded } from "#test/support/deadline.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
 
 /** A stored relation's rows are its definition's after every COMMIT, whatever its holders gained or lost. */
@@ -374,7 +375,7 @@ export const aServedWriteThatBreaksALawOverAStoredRelationIsRefusedNamingTheLaw 
 						Effect.scoped,
 						Effect.provideService(Substrate, s)
 					)
-				),
+				).pipe(bounded),
 		oracle: {
 			kind: "specification",
 			name: "the lawful schema's key over Placed and check over Counted over the places a call states: a value twice refused by the key, three places by the check, as the schema states each"

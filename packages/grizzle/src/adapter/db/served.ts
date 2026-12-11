@@ -17,6 +17,7 @@ import {
 import { type DbClock, type ServedDbContext, transactionDbClock } from "#adapter/db/context.ts"
 import { servedHandles } from "#adapter/db/handles.ts"
 import { anonymous, type Credential, parseToken, type Token } from "#adapter/db/token.ts"
+import { loginSla } from "#adapter/deadline.ts"
 import { OpenError } from "#adapter/errors/execution.ts"
 import {
 	type ClaimRefused,
@@ -262,6 +263,7 @@ export const servedContext = (
 			subscriptions: held.sessions.subscriptions,
 			pool: held.sessions.pool,
 			wire: { limits: wireLimits, controls: login.session },
+			sla: loginSla(login.sla),
 			dbClock: clock,
 			domain: held.role.domain
 		}

@@ -19,6 +19,7 @@ import { defined, unorderedEqual } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Record as Rec } from "effect"
+import type { CallDeadline } from "#adapter/deadline.ts"
 import { Db } from "#adapter/public/db.ts"
 import type { CallError } from "#compiler/live/index.ts"
 import { Money } from "#compiler/public/fields.ts"
@@ -36,6 +37,7 @@ import {
 	totalTemplate
 } from "#test/pg/reads/total-folds.fixtures.ts"
 import { listedRows } from "#test/support/calls.ts"
+import { bounded } from "#test/support/deadline.ts"
 import { openedIn } from "#test/support/pg/reads/support.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
 import { withLayer } from "#test/support/with-layer.ts"
@@ -115,8 +117,11 @@ export const aCountOrASumOfEachParentsChildRowsIsOneChildAtEveryParentItsIdentit
 								/** A read's rows, each a record whatever the read: every read delivers a parent and its child. */
 								const rowsOf = (
 									read: Read
-								): Effect.Effect<Iterable<Readonly<Record<string, unknown>>>, CallError<never>> =>
-									defined(db.workload[read], `the read ${read}`).once()
+								): Effect.Effect<
+									Iterable<Readonly<Record<string, unknown>>>,
+									CallError<never>,
+									CallDeadline
+								> => defined(db.workload[read], `the read ${read}`).once()
 								for (const read of reads) {
 									const rows = yield* listedRows(rowsOf(read))
 									unorderedEqual(
@@ -131,7 +136,7 @@ export const aCountOrASumOfEachParentsChildRowsIsOneChildAtEveryParentItsIdentit
 						Substrate,
 						taken.substrate
 					)
-				),
+				).pipe(bounded),
 		oracle: {
 			kind: "specification",
 			name: "the folds restated over the facts on the host: each parent's rows of C at its k, none its identities"

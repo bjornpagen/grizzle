@@ -63,6 +63,7 @@ import {
 	wTeam
 } from "#test/schedules/write/team-seats.fixtures.ts"
 import { writeAnswerOf } from "#test/support/calls.ts"
+import { bounded } from "#test/support/deadline.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
 import { refusedLaws } from "#test/support/refused.ts"
 import { openActors } from "#test/support/schedules/actors.ts"
@@ -103,7 +104,7 @@ export const aCountOfAGroupAtAForeignKeyAndAWriteOfItsRowsSerializeAtTheReferenc
 								rig.servedWriter(who, open, (db) =>
 									writeAnswerOf(
 										db.workload.enrol.once({ params: {}, facts: { insert: { Seat: [] } } })
-									)
+									).pipe(bounded)
 								)
 							const w = yield* writer("w")
 							const a = yield* writer("a")
@@ -216,7 +217,7 @@ export const aCountOfAGroupAtAForeignKeyAndAWriteOfItsRowsSerializeAtTheReferenc
 						Substrate,
 						taken.substrate
 					)
-				),
+				).pipe(bounded),
 		oracle: { kind: "specification", name: "the serial order W, then A, over the seeded seats" },
 		box: "W's member, A's team, the seats W's team holds before, Team under Squad or in no unit",
 		kept: [],
@@ -290,7 +291,7 @@ export const anInsertAtATeamNoRowHoldsIsRefusedOnItsContainment = property.exhau
 							const a = yield* rig.servedWriter("a", open, (db) =>
 								writeAnswerOf(
 									db.workload.enrol.once({ params: {}, facts: { insert: { Seat: [] } } })
-								)
+								).pipe(bounded)
 							)
 							yield* rig.replace([
 								`INSERT INTO ${names.table(Team)} (${names.column(Team, "team")}) VALUES (${wTeam})`
@@ -339,7 +340,7 @@ export const anInsertAtATeamNoRowHoldsIsRefusedOnItsContainment = property.exhau
 						Substrate,
 						taken.substrate
 					)
-				),
+				).pipe(bounded),
 		oracle: { kind: "specification", name: "the containment of Seat's crew in Team's team" },
 		box: "the member, seat or enrol, and Team under Squad or in no unit",
 		kept: [],

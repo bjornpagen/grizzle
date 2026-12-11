@@ -24,6 +24,7 @@ import {
 	rangedTemplate
 } from "#test/pg/fin/edits.fixtures.ts"
 import { writeAnswerOf } from "#test/support/calls.ts"
+import { bounded } from "#test/support/deadline.ts"
 import { openedIn } from "#test/support/pg/reads/support.ts"
 import { tableState } from "#test/support/substrate/state.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
@@ -121,7 +122,8 @@ export const countedPutAndDeleteThroughGrizzlesApplyOnPostgreSQL19PutARangeKeyed
 							taken.substrate
 						)
 					),
-					Effect.scoped
+					Effect.scoped,
+					bounded
 				),
 		oracle: {
 			kind: "second-implementation",

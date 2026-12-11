@@ -22,6 +22,7 @@ import {
 import { str } from "#compiler/public/text.ts"
 import { workload } from "#compiler/public/workload.ts"
 import { type WriteAnswer, writeAnswerOf } from "#test/support/calls.ts"
+import { bounded } from "#test/support/deadline.ts"
 import type { Generated } from "#test/support/install-migrate.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
 import { openActors, textOfValue } from "#test/support/schedules/actors.ts"
@@ -214,12 +215,14 @@ export const runProbeRace = (
 				(context) =>
 					openServed(author, { token: tokenOf({ sub: ann }) }).pipe(Effect.provideContext(context)),
 				(db) =>
-					writeAnswerOf(db.workload.addTag.once({ params: {}, facts: { insert: { MyTag: [] } } }))
+					writeAnswerOf(
+						db.workload.addTag.once({ params: {}, facts: { insert: { MyTag: [] } } })
+					).pipe(bounded)
 			)
 			const direct = yield* openActors(taken.substrate, {
 				direct: { kind: "raw", as: rig.installed.world(rig.worlds.direct) }
 			})
-			const call: Effect.Effect<Answer, CallError> =
+			const call: Effect.Effect<Answer, CallError> = (
 				race.at === "Doc"
 					? writeAnswerOf(
 							writer.db.workload.addDoc.once({
@@ -233,6 +236,7 @@ export const runProbeRace = (
 								facts: { insert: { MyTag: [requestedTag] } }
 							})
 						)
+			).pipe(bounded)
 			const [standing, fact] = race.direct
 			const docColumns = Arr.map(["doc", "org", "words", "owner"] as const, (f) =>
 				names.column(Doc, f)

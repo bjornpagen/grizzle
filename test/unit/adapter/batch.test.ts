@@ -4,8 +4,9 @@ import type { Reached } from "@bjornpagen/testing/features"
 import { array, finite, int } from "@bjornpagen/testing/gen"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
-import { joinFlights, nothingImmediate, runFramed, writeFrame } from "#adapter/wire/batch.ts"
+import { joinFlights, nothingImmediate, writeFrame } from "#adapter/wire/batch.ts"
 import { noAdvice } from "#compiler/sql/advice.ts"
+import { framedNow } from "#test/support/deadline.ts"
 import { smallCases } from "#test/support/flight/cases.ts"
 import { type FlightFeature, flightPrologue } from "#test/support/flight/model.ts"
 import {
@@ -200,7 +201,7 @@ export const joinedFlightsSendEveryPartsStatementsInPartOrderAndHandEachPartExac
 					expected.flat()
 				)
 				const values = yield* Effect.flatMap(
-					runFramed(
+					framedNow(
 						session,
 						writeFrame(flightPrologue, nothingImmediate, noAdvice),
 						joined.statements

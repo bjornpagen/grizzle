@@ -59,6 +59,7 @@ import {
 } from "#test/pg/adapter/login-ambient.fixtures.ts"
 import { ambientFeatures } from "#test/support/ambient.ts"
 import { writeAnswerOf, oneOf, listedRows } from "#test/support/calls.ts"
+import { bounded } from "#test/support/deadline.ts"
 import { installedSchemas, replaceMigrated } from "#test/support/install-migrate.ts"
 import { installed } from "#test/support/pg/reads/support.ts"
 import { pickFrom } from "#test/support/pick.ts"
@@ -183,11 +184,13 @@ export const aLoginUnderHostileDatabaseDefaultsAnswersExactlyAsUnderTheDatabases
 									),
 									pages: yield* walk(
 										(anchor) =>
-											db.workload.byExact.once({
-												params: {},
-												facts: {},
-												window: { anchor, size: p.pageSize }
-											}),
+											db.workload.byExact
+												.once({
+													params: {},
+													facts: {},
+													window: { anchor, size: p.pageSize }
+												})
+												.pipe(bounded),
 										{ kind: "start" }
 									)
 								}
@@ -234,7 +237,7 @@ export const aLoginUnderHostileDatabaseDefaultsAnswersExactlyAsUnderTheDatabases
 					}).pipe(Effect.scoped),
 					Substrate,
 					Effect.map(substrate, (taken) => taken.substrate)
-				),
+				).pipe(bounded),
 		oracle: {
 			kind: "universal",
 			name: "the program under the drawn defaults answers as under the database's own"
@@ -276,8 +279,8 @@ export const aLoginUnderHostileDatabaseDefaultsAnswersExactlyAsUnderTheDatabases
 			{
 				file: "packages/grizzle/src/adapter/apply/run.ts",
 				original:
-					'\trunFramed(session, { ...frame, immediate: nothingImmediate, end: "ROLLBACK" }, [\n',
-				replacement: '\trunFramed(session, { ...frame, end: "ROLLBACK" }, [\n',
+					'\trunFramed(session, deadline, { ...frame, immediate: nothingImmediate, end: "ROLLBACK" }, [\n',
+				replacement: '\trunFramed(session, deadline, { ...frame, end: "ROLLBACK" }, [\n',
 				why: "The diagnosis flight sends the SET CONSTRAINTS IMMEDIATE again, which refuses before its witness query answers: the diagnosis dies on a COMMIT's checks where it reads the key the refusal met."
 			}
 		]

@@ -343,10 +343,10 @@ fails with its `CallError`, by its `_tag`:
 | `outsideWorld`  | `never` | a row the write adds lies outside the written world relation (`relation`)                                       |
 | `transient`     | `safe`  | the attempt changed nothing, refused by a concurrent transaction (`reason`)                                     |
 | `credentialRefused` | `never` | no session could be had: its connection was not authenticated, either way (`reason`)                       |
-| `unavailable`   | `safe`  | no session could be had for now: the network, the server, a released layer, `verify`'s verifier (`reason`)     |
+| `unavailable`   | `safe`  | no session could be had for now: the network, the server, a released layer, `verify`'s verifier, or the call's deadline passed before anything committed (`reason`) |
 | `transport`     | `safe`  | a connection broke before the call's end: a read's, which commits nothing, or a write's before COMMIT was sent |
 | `stale`         | `never` | the database is not at the Db's snapshot ([Deploying](operations.md#deploying)), or the call's wire names another form, so the call ran nothing (`reason`) |
-| `commitUnknown` | `never` | a write's COMMIT was sent and no answer said its fate (a lost connection, a FATAL, a router's 08006): it may have committed |
+| `commitUnknown` | `never` | a write's COMMIT was sent and no answer said its fate (a lost connection, a FATAL, a router's 08006, the call's deadline passed): it may have committed |
 | `failed`        | `never` | the server refused a statement, or answered rows grizzle cannot read                                            |
 | `route`         | `never` | over HTTP, no served member at the path                                                                         |
 
@@ -371,7 +371,7 @@ fails with its `CallError`, by its `_tag`:
   occupant: it answers `unchanged` where the occupant is the fact it inserts, and otherwise is refused by the key's law,
   witnessed by the key it submitted, the outcome of the two writes run one after the other. grizzle never runs a call
   again: running it again is the caller's (a den step runs again past one). Each refusal changed nothing, and a call
-  run again starts past the work it met. A deadline is yours to put on the call, `Effect.timeout`.
+  run again starts past the work it met, by a deadline of its own ([Deadlines](#deadlines)).
 - **`input`**: the call ran nothing. Its `reason` is a `{ _tag }` record, one of: `wireAbsent`, `bodyUnreadable` or
   `bodyNoJson`, the HTTP door's refusal of a call naming no wire digest, a body it could not read, or one that is no
   JSON text; `{ _tag: "unparsed", kind, at }`, the body or a typed client's input does not parse as the member's wire
@@ -389,8 +389,9 @@ fails with its `CallError`, by its `_tag`:
   committed. A write's COMMIT is written alone, once every answer of its statements came and none refused, so this is
   a connection that ended after that write: the transport failed, a FATAL report, or a class 08 report such as
   PlanetScale's proxy's 08006 "no primary available", which a router sends for queries the server may already have
-  run. Read back before running it again. A write whose connection ended before its COMMIT was written, or whose socket
-  failed before COMMIT's last byte left the process, is `transport` instead: COMMIT never reached the server.
+  run; or the call's deadline passed once COMMIT left, before its answer came ([Deadlines](#deadlines)). Read back
+  before running it again. A write whose connection ended before its COMMIT was written, or whose socket failed before
+  COMMIT's last byte left the process, is `transport` instead: COMMIT never reached the server.
 - **`credentialRefused`**: no session could be had, and the same call meets the same refusal until the connection's
   configuration changes, so it is never to retry. Its `reason` is `{ _tag }`, one of:
   - `providerRefused`: your `password` or `bearer` Effect refused the role a credential (`CredentialRefused`), so none
@@ -413,7 +414,12 @@ fails with its `CallError`, by its `_tag`:
     that is not there);
   - `hostUnreachable`: no route reaches the host, EHOSTUNREACH, ENETUNREACH, EHOSTDOWN or ENETDOWN;
   - `hostUnresolved`: the host's name did not resolve, ENOTFOUND or EAI_AGAIN;
-  - `timedOut`: the operating system gave up on the connection, ETIMEDOUT;
+  - `timedOut`: the operating system gave up on the connection, ETIMEDOUT; or the call's deadline passed
+    ([Deadlines](#deadlines)) before a session was had (`AcquireTimedOut`, at its `stage`: `lease`, waiting for a
+    permit of its pool; `cooling`, waiting to ask again after its login's role was full; `connect`, the connection,
+    its TLS and its startup; `seal`, the session's first read or its probe), or before a flight that sends no write's
+    COMMIT was answered (`FlightTimedOut`): a read's, which commits nothing, or a write's before its COMMIT was sent.
+    Nothing committed, and the session was destroyed;
   - `connectionClosed`: the connection closed before the session was ready, with no ErrorResponse
     (`ConnectionClosed`), ECONNRESET, EPIPE or ECONNABORTED, a TLS handshake's among them, or a WebSocket's connection
     failed, closed or sent a text message (`WebSocketFailed`);
@@ -442,8 +448,8 @@ fails with its `CallError`, by its `_tag`:
   statement, a live source's or its leader's), such as 3D000 for a database that does not exist, 42501 for a privilege
   the role lacks or 55000 for a setting, and a socket's failure with any other code, such as EACCES, is `failed`: no
   name says it passes, so it is never retried.
-- **`credentialRefused`**, **`unavailable`** and **`transport`** change nothing. Waiting for a session never fails: a
-  call waits until it has one or is interrupted. A server that reaches ReadyForQuery without a cancellation key
+- **`credentialRefused`**, **`unavailable`** and **`transport`** change nothing. Waiting for a session ends at the
+  call's deadline, `unavailable`, `timedOut`, or at its interruption. A server that reaches ReadyForQuery without a cancellation key
   (`NoCancelKey`) is `failed`: every attempt meets it.
 - **The server's report** is in the `message` of every call PostgreSQL's refusal ends, `SQLSTATE <code>: <message>`, its
   message exactly as the server gave it. The server writes in the language of `lc_messages`, the database owner's
@@ -476,15 +482,15 @@ A call's `CallError` is read from the reason that failed it, each reason a class
 | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------- |
 | the server's `ServerError`, `BeginRefused` and `RollbackRefused` (its refusal of a statement, of a transaction's BEGIN or of its ROLLBACK) and `StartupRefused`, each read by its SQLSTATE alike: class 28 `credentialRefused`, a code `unavailable` names (57P01, 57P02, 57P03, 08006, 53300) `unavailable`, any other, 53200 and 54001 among them, `failed`; `SocketFailed` of a code `unavailable` names none of; `StatementTooLarge`, below; `UnreadableAnswer`, rows grizzle cannot read or its compiled proof says the query cannot deliver; `CompileError`; `DriverFailure`, pg's refusal of a query on a connection still standing; `AdviceUnloaded`, a session that does not load `pg_plan_advice` ([Install](../README.md#install)) | `failed`        |
 | `CredentialRefused`; a server's report of SQLSTATE class 28; `TlsRefused`; `DriverRefused`; `PasswordAsked`, a password asked over a Unix socket or a WebSocket; `BearerUnoffered`, `BearerChannelUnverified`, `BearerMalformed` and `BearerRefused`, an OAUTHBEARER startup the server did not offer, over a channel it did not verify, with a token that is no b64token, or refused | `credentialRefused` |
-| `CredentialUnavailable`; a server's report of a code `unavailable` names; `SocketFailed` of a code it names, a socket that failed under the TLS handshake among them; `ConnectionClosed`; `WebSocketFailed`; `LayerReleased`, a layer whose scope has closed | `unavailable`   |
+| `CredentialUnavailable`; a server's report of a code `unavailable` names; `SocketFailed` of a code it names, a socket that failed under the TLS handshake among them; `ConnectionClosed`; `WebSocketFailed`; `LayerReleased`, a layer whose scope has closed; `AcquireTimedOut`, the call's deadline passed before a session was had, and `FlightTimedOut`, before a flight that sends no write's COMMIT was answered, each `timedOut` | `unavailable`   |
 | `NoCancelKey`                                                                                                                                                                 | `failed`        |
-| `ConnectionLost`, `CommitLost`                                                                                                                                               | `transport`     |
+| `ConnectionLost`, a read's `CommitLost`                                                                                                                                      | `transport`     |
 | `EncodingFailure`; `InputTooLarge`, below; `CallInputRefused`, below                                                                                                         | `input`         |
 | `ParamRejected`, a parameter's value outside its pattern, its `param` the `CallError`'s                                                                                      | `paramRejected` |
 | `LawRejected`, the laws a domain's or a pattern's domain discharges, which refused a value a statement cast to it; `InputRejected`, below                                 | `refused`       |
 | `TransientFailure`, its reason the `CallError`'s `reason`                                                                                                                    | `transient`     |
 | `StaleSnapshot`: `Migrating` or `Migrated` ([Deploying](operations.md#deploying))                                                                                                         | `stale`         |
-| `CommitUnknown`, a COMMIT sent and never answered: the change may have committed                                                                                             | `commitUnknown` |
+| `CommitUnknown`, a write's COMMIT sent and never answered (its `CommitLost`, `lost` or `timedOut`): the change may have committed                                          | `commitUnknown` |
 | a live read's source, or `LeaderFailed`, its leader's candidacy failed, by its reason: `ListenerLost`, its listener's session lost, `sessionLost`; `SourceInvalidated`, its replication slot invalidated, `slotInvalidated`; `SourceClosed`, its layer released, `layerReleased`; its leader's `ReplicationEnded`, `leaderFailed`, and `CommitLost` or `ReplicationSilent`, `sessionLost`; its leader's `ServerError`, `BatchRefused`, `BeginRefused`, `CommitRefused` and `RollbackRefused` by their SQLSTATE | `unavailable`, or by the SQLSTATE |
 | a live read's source: `UnreadableAnswer`, `DriverFailure`, `SecretUnreadable`, `InputTooLarge`, `StatementTooLarge`, and its leader's `LeaderDied`, `MessageUnreadable`, `ChangesUnroutable` and `SenderTimeoutUnreadable`, causes every candidacy meets again; `Unsourced`, a layer whose login's served file holds no live source | `failed` |
 | a live read's `SourceMigrated`, a migration of the installation                                                                                                              | `stale`         |
@@ -600,10 +606,9 @@ column of the page's order, each its column's.
   locks before it held them (`LookupMoved`), which the call run again reads under its lock, one at a key a put had
   deleted (`PutTargetConflict`), or one at a key after an insert's snapshot (`UnseenOccupant`), which the call run again
   reads as a repeat or as the key's refusal. Running the call again is the caller's.
-- **No timeouts.** grizzle sets no `statement_timeout` or `lock_timeout`, and no connect timeout: a connection attempt
-  waits for the server's own answer, or for the failure the operating system reports (a refused, reset or timed-out
-  connection) and PostgreSQL's own `authentication_timeout`. Put a deadline on a call yourself, `Effect.timeout`.
-  Interrupting the Effect is the only cancellation: a call interrupted while its statements run sends a
+- **Deadlines, yours.** Every call runs by the deadline its caller states ([Deadlines](#deadlines)), and grizzle
+  states no bound of its own: no `statement_timeout`, `lock_timeout` or connect timeout of grizzle's. Interrupting the
+  Effect cancels a call too: a call interrupted while its statements run sends a
   CancelRequest, then waits on its own connection for the server to end the statement. PostgreSQL ignores a
   CancelRequest that reaches the backend before it has read the statement, so each time the server answers another
   statement of the call while it has not ended, the call sends another; a statement a CancelRequest missed runs to its
@@ -611,9 +616,40 @@ column of the page's order, each its column's.
   locks and snapshot are released, a write's COMMIT has run or never will, and a read after the interruption sees the
   outcome. The session is never used again, and a write interrupted before its COMMIT was written is rolled back. A CancelRequest that cannot reach the server (refused, reset or timed out,
   as the operating system reports it) counts it unreachable: the call destroys the connection and ends, and what the
-  server then runs of the statement is unknown. A server that goes silent without the operating system noticing is
-  found only by your transport's TCP keepalive (`open`). Treat an interrupted write like `commitUnknown`: one
-  interrupted while its COMMIT was in flight may have committed.
+  server then runs of the statement is unknown. A server that goes silent without the operating system noticing ends
+  the call at its deadline. Treat an interrupted write like `commitUnknown`: one interrupted while its COMMIT was in
+  flight may have committed.
+
+### Deadlines
+
+A server that accepts a connection and never answers it, a failover's proxy that holds a connection, or a half-open
+connection whose answers never come would hold a call for good; so every served call runs by a deadline its caller
+states, which its types require:
+
+- **`Sla.parse(duration)`** reads your bound on one call, once, at your boundary: strictly positive, finite and at most
+  2,147,483,647 ms, the longest delay a Node timer keeps (`SlaRefused` otherwise). grizzle states none of its own.
+- **`Deadline.provide(sla)`** discharges `CallDeadline`, which every `once`, a write's `watch`, a fitted call's `run`,
+  `explain`, `explainAnalyze` and `measure` require: the call's deadline is `sla` after the moment the Effect runs, each
+  time it runs, on Effect's monotonic clock, so a request handler provides it per request and every call of the
+  request, in helpers or fibers it forks, shares the one deadline. `Deadline.provideStream(sla)` does the same for a
+  Stream. There is no `Layer` of it, so a deadline is never built once for a process.
+- **`Deadline.within(sla)`** narrows the deadline of a part of a call to `sla` from now, where that is earlier: never
+  wider.
+- **`Deadline.perRead(sla)`** discharges `ReadSla`, which a read's `watch` requires: a live read runs until its
+  consumer stops it, so each read it runs, its first and each a change wakes, is bound by `sla` from its start.
+
+One deadline bounds every wait of a call: the pool's permit, its cooling after the login's role was full, the
+connection, its TLS, its startup and its seal, and every flight's answers, the ReadyForQuery after the last and a
+write's COMMIT's among them, one timer each, which destroys the session where the deadline passes, so every wait on
+it ends at once and its permit comes back. Where it passes:
+
+- before a session was had, `unavailable`, `timedOut` (`AcquireTimedOut`, at its `stage`), nothing sent;
+- before a write's COMMIT was sent, or in a read, which commits nothing, `unavailable`, `timedOut` (`FlightTimedOut`),
+  nothing committed: safe to run again;
+- once a write's COMMIT was sent and before its answer, `commitUnknown`: it may have committed, so read back before
+  running it again.
+
+`httpHandler`'s `sla` bounds every request it serves: each call, and each read of a live read's watch.
 
 ### READ COMMITTED writes
 

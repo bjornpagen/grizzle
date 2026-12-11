@@ -1,3 +1,11 @@
+import { defined } from "@bjornpagen/testing/assert"
+import { Effect, Layer } from "effect"
+import { Db } from "#adapter/public/db.ts"
+import { jsonText, trustedJson } from "#compiler/core/trusted.ts"
+import { int4 } from "#compiler/public/fields.ts"
+import { query, v } from "#compiler/public/query.ts"
+import { relation, schema } from "#compiler/public/schema.ts"
+import { listedRows } from "#test/support/calls.ts"
 /**
  * A process's whole life over the test substrate, run as a child by test/pg/substrate/exit.test.ts: it builds
  * Substrate.lentLayer in a scope, in the place the case that runs it lent it (its database, its member, its permits), installs a schema of one relation in it and opens `dbs` Dbs over it one after
@@ -8,14 +16,7 @@
  *
  * Its case is its one argument, JSON: `{ "dbs": 0 | 1 | 2, "read": boolean }`.
  */
-import { defined } from "@bjornpagen/testing/assert"
-import { Effect, Layer } from "effect"
-import { Db } from "#adapter/public/db.ts"
-import { jsonText, trustedJson } from "#compiler/core/trusted.ts"
-import { int4 } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
-import { relation, schema } from "#compiler/public/schema.ts"
-import { listedRows } from "#test/support/calls.ts"
+import { bounded } from "#test/support/deadline.ts"
 import { installed } from "#test/support/pg/reads/support.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
 import { withLayer } from "#test/support/with-layer.ts"
@@ -61,7 +62,7 @@ const work = (c: ExitCase) =>
 					Effect.gen(function* () {
 						const db = yield* Db.open(o.served.login.roles.app, {})
 						if (c.read) {
-							yield* listedRows(db.workload.notes.once())
+							yield* listedRows(db.workload.notes.once().pipe(bounded))
 						}
 					}).pipe(withLayer(o.served.layer))
 				)

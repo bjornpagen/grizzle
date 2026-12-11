@@ -19,6 +19,7 @@ import {
 	streamedGen,
 	streamedTemplate
 } from "#test/pg/write/streamed/streamed.fixtures.ts"
+import { bounded } from "#test/support/deadline.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
 
 /**
@@ -44,7 +45,7 @@ export const aLargeCallIsOneTransactionAnsweringAsItsLawsJudgeEveryFact = proper
 			(drawn) =>
 				Effect.flatMap(streamed, ({ substrate: s, value: generated }) =>
 					Effect.provideService(runStreamed(drawn, generated, c), Substrate, s)
-				),
+				).pipe(bounded),
 		oracle: {
 			kind: "universal",
 			name: "accepted with every distinct fact added and stored once and every area's members counted, or a pair, a pair the host refuses or a node its marks fall short of, refused storing nothing, the last witnessed by the node's key"

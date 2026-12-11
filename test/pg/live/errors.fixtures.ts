@@ -25,6 +25,7 @@ import {
 	wholeEntriesOf
 } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
+import { perTestRead } from "#test/support/deadline.ts"
 import { errorOf } from "#test/support/live/calls.ts"
 import type { RawEvent } from "#test/support/live/system.ts"
 import { openingFor } from "#test/support/worlds.ts"
@@ -267,6 +268,7 @@ export const watched = (
 			return yield* Effect.die(new Error(`the served member ${name} is no live read`))
 		}
 		return yield* calls.watch(input).pipe(
+			perTestRead,
 			Stream.takeUntil((event) => event._tag === "ready" || event._tag === "error"),
 			Stream.runCollect
 		)

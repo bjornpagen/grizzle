@@ -5,6 +5,7 @@ import type { Case } from "@bjornpagen/testing/property"
 import { Data, Effect, Formatter } from "effect"
 import { connectListener, connectSession, type Session } from "#adapter/wire/session.ts"
 import { servedSession } from "#compiler/plan/common.ts"
+import { leaseOf } from "#test/support/deadline.ts"
 import { clusterConnection, parsedConnection } from "#test/support/pg.ts"
 import {
 	defaultPool,
@@ -47,7 +48,7 @@ const sessionOf = (kind: GenericPlansFeature) =>
 		if (kind === "a login's pool session") {
 			const login = yield* substrateLogin(schema, "pooled", roleDefaults)
 			const pool = yield* poolFor(login, { ...defaultPool, seal: sealText(schema) })
-			return yield* pool.lease
+			return yield* leaseOf(pool)
 		}
 		const owner = yield* substrateLogin(schema, "owner", [])
 		const connection = {

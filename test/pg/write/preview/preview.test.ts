@@ -39,6 +39,7 @@
 import type { Reached } from "@bjornpagen/testing/features"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
+import { bounded } from "#test/support/deadline.ts"
 import {
 	caseGen,
 	type PreviewFeature,
@@ -60,7 +61,7 @@ export const thePreviewsRowsAreTheRowsTheSameInsertAllStoresFreshAndMigratedAndI
 					previewCase(k, c).pipe(Effect.scoped),
 					Substrate,
 					Effect.map(caseSubstrate, (taken) => taken.substrate)
-				),
+				).pipe(bounded),
 		oracle: {
 			kind: "postgresql",
 			name: "the rows the same insertAll stores, and its refusal, in a fresh installation and in one migrated past a dropped handle"

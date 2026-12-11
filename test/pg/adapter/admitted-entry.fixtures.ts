@@ -5,7 +5,6 @@ import {
 	type Frame,
 	oneShotStatement,
 	readFrame,
-	runFramed,
 	writeFrame
 } from "#adapter/wire/batch.ts"
 import { SchemaFingerprint } from "#compiler/core/ids.ts"
@@ -13,6 +12,7 @@ import { quoteIdent } from "#compiler/core/text.ts"
 import { ledgerStatements } from "#compiler/deploy/ledger/ledger.ts"
 import { ledgerHeadTableName } from "#compiler/physical/ddl/ledger.ts"
 import { noAdvice } from "#compiler/sql/advice.ts"
+import { framedNow } from "#test/support/deadline.ts"
 import { pgCluster } from "#test/support/env.ts"
 import { fenceSql, ledgerPrologue, prologueIn, unclaimed } from "#test/support/flight/model.ts"
 import { sealSession } from "#test/support/session-seal.ts"
@@ -119,7 +119,7 @@ export const runCase = (x: EntryCase) =>
 			[]
 		)
 		const sealed = yield* Effect.orDie(sealSession(tapped.session, raw))
-		const ran = yield* Effect.result(runFramed(sealed, frame, [statement]))
+		const ran = yield* Effect.result(framedNow(sealed, frame, [statement]))
 		if (Result.isFailure(ran)) {
 			const refused: EntryOutcome = { kind: "refused", tag: ran.failure._tag }
 			return refused

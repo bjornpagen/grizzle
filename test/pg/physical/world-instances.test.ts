@@ -48,6 +48,7 @@ import {
 	seenAt
 } from "#test/pg/physical/world-instances.fixtures.ts"
 import { readOnce, writeOnce } from "#test/support/calls.ts"
+import { bounded } from "#test/support/deadline.ts"
 import { loadMigrated } from "#test/support/install-migrate.ts"
 import { member, withServedDb } from "#test/support/served-db.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
@@ -206,7 +207,7 @@ export const aStatementReadingAWorldViewMoreThanOnceReadsEachReadPastItsFirstThr
 						taken.substrate
 					)
 				})
-			),
+			).pipe(bounded),
 		oracle: {
 			kind: "specification",
 			name: "Seen's places at the document restated: each program's pairs, triples and attached places, and the reader's two installed instances"

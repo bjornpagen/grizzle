@@ -25,6 +25,7 @@ import {
 	type State,
 	verdictOf
 } from "#test/pg/fin/counted-set.fixtures.ts"
+import { bounded } from "#test/support/deadline.ts"
 import { lawNamesOf, namesOf } from "#test/support/kernel/naming.ts"
 import { applicationOf, member, openServedDb } from "#test/support/served-db.ts"
 import { tableState } from "#test/support/substrate/state.ts"
@@ -197,7 +198,7 @@ export const aCountedSetKeyedByThreeFieldsAndANameStoresEachOwnersCountAndFoldsO
 						Substrate,
 						s
 					)
-				),
+				).pipe(bounded),
 		oracle: {
 			kind: "specification",
 			name: "the reference fold of each owner's members (test/support/families/fold.ts foldStoredOf) over the README's set of members"

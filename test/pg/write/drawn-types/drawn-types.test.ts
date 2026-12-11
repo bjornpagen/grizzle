@@ -51,6 +51,7 @@ import {
 	toWide
 } from "#test/pg/write/drawn-types/drawn-types.fixtures.ts"
 import { writeAnswerOf, type WriteAnswer } from "#test/support/calls.ts"
+import { bounded } from "#test/support/deadline.ts"
 import { openedIn } from "#test/support/pg/reads/support.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
 import { withLayer } from "#test/support/with-layer.ts"
@@ -174,7 +175,7 @@ export const aFamilyDrawnOverADomainOverAnIntegerCountsAndIndexesByItsTypeAndIsR
 															}))
 														}
 													}
-												})
+												}).pipe(bounded)
 											)
 										case "Small":
 											return answerOfCall(
@@ -189,7 +190,7 @@ export const aFamilyDrawnOverADomainOverAnIntegerCountsAndIndexesByItsTypeAndIsR
 															}))
 														}
 													}
-												})
+												}).pipe(bounded)
 											)
 										case "Whole":
 											return answerOfCall(
@@ -204,7 +205,7 @@ export const aFamilyDrawnOverADomainOverAnIntegerCountsAndIndexesByItsTypeAndIsR
 															}))
 														}
 													}
-												})
+												}).pipe(bounded)
 											)
 										case "Big":
 											return answerOfCall(
@@ -219,7 +220,7 @@ export const aFamilyDrawnOverADomainOverAnIntegerCountsAndIndexesByItsTypeAndIsR
 															}))
 														}
 													}
-												})
+												}).pipe(bounded)
 											)
 										case "Wide":
 											return answerOfCall(
@@ -231,7 +232,7 @@ export const aFamilyDrawnOverADomainOverAnIntegerCountsAndIndexesByItsTypeAndIsR
 															WideNumber: Arr.map(held, (n) => ({ test: n + 1, number: toWide(n) }))
 														}
 													}
-												})
+												}).pipe(bounded)
 											)
 										case "Tall":
 											return answerOfCall(
@@ -243,7 +244,7 @@ export const aFamilyDrawnOverADomainOverAnIntegerCountsAndIndexesByItsTypeAndIsR
 															TallNumber: Arr.map(held, (n) => ({ test: n + 1, number: toTall(n) }))
 														}
 													}
-												})
+												}).pipe(bounded)
 											)
 									}
 								}
@@ -496,7 +497,7 @@ export const aPutThatMovesMembersIntoAGroupPastItsCarriersBoundIsRefusedOnTheDra
 						Substrate,
 						taken.substrate
 					)
-				),
+				).pipe(bounded),
 		oracle: {
 			kind: "specification",
 			name: "the family's rule, a group's indexes 0 … n − 1 and its count n, against smallint's carrier: a count past it refused on the domain"

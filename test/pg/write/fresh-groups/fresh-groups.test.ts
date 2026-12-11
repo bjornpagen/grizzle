@@ -40,6 +40,7 @@ import { namedLaws } from "#compiler/runtime/law-entry.ts"
 import { changeSetOver as ChangeSet } from "#compiler/write/changeset/value.ts"
 import { ordinarySession } from "#test/support/ambient.ts"
 import { writeAnswerOf, writeOnce } from "#test/support/calls.ts"
+import { bounded } from "#test/support/deadline.ts"
 import {
 	buildFill,
 	type InstanceRow,
@@ -293,7 +294,7 @@ export const aFreshCountedGroupDrawnByTheHostIsStoredAsTheFamilysScanDrawsItAndA
 					}).pipe(Effect.scoped),
 					Substrate,
 					Effect.map(caseSubstrate, (taken) => taken.substrate)
-				),
+				).pipe(bounded),
 		oracle: {
 			kind: "postgresql",
 			name: "the family's scan (write/family/scan.ts scanOf), run by PostgreSQL over the stored groups, and every native over both installations"

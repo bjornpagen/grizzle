@@ -53,6 +53,7 @@ import {
 	recordedNullCases,
 	type NullCase
 } from "#test/pg/null/positions.fixtures.ts"
+import { bounded } from "#test/support/deadline.ts"
 import { Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
 
 /**
@@ -92,7 +93,7 @@ export const everyExpressionInEveryPositionIsJudgedAsPostgreSQLJudgesItInEveryRu
 						nullCase(value, c),
 						Substrate,
 						Effect.map(substrate, (taken) => taken.substrate)
-					),
+					).pipe(bounded),
 			oracle: {
 				kind: "postgresql",
 				name: "each expression written in plain SQL from its meaning alone and evaluated by one SELECT at every row it is judged at, with the model of language.ts agreeing; grizzle's host evaluator, writer and reader held to its values"

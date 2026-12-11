@@ -864,10 +864,14 @@ fix above, by both commands; a compiler's refusal of a schema, a login or a draf
   one session per instance, which closes once idle for its server's reap window (`idle_session_timeout` where set and shorter, else its
   keepalive's), and `attach` is handed the driver's pool as it is made, for the platform's hook that keeps the process
   up until they have closed (Vercel's `attachDatabasePool`).
-  grizzle states no number of its own: a `Db` call waits for a session until it gets one or is interrupted, a
-  connection attempt for the server's answer or the operating system's failure, and an interrupted statement ends once
-  the server has stopped it, a CancelRequest sent at the interruption and again at each answer of the server until it
-  has, and its session is never used again.
+  grizzle states no number of its own: every `Db` call runs by its caller's deadline, which its type requires
+  (`CallDeadline`): read your bound once with `gRuntime.Sla.parse(duration)` and wrap each request's Effect in
+  `gRuntime.Deadline.provide(sla)`, a stream in `Deadline.provideStream(sla)`, a part of a call in
+  `Deadline.within(sla)` (never wider), and a read's `watch` in `Deadline.perRead(sla)`, each read it runs bound by
+  `sla`; `httpHandler` takes `sla`. A call whose deadline passes ends `unavailable`, `timedOut`, where nothing committed,
+  and `commitUnknown` once a write's COMMIT was sent, its session destroyed and its permit back (docs/errors-and-concurrency.md
+  "Deadlines"). An interrupted statement ends once the server has stopped it, a CancelRequest sent at the interruption
+  and again at each answer of the server until it has, or at the call's deadline, and its session is never used again.
 
   `DbLayer.make` loads the served file once and compiles nothing; it refuses, at stage `config`, a file of another
   login than the name its served module was given. `grizzle check` refuses a served file that is not its login's compile under

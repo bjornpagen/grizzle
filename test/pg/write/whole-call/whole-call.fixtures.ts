@@ -15,7 +15,8 @@ import {
 } from "effect"
 import { dbChangeFrame } from "#adapter/db/context.ts"
 import { memberCalls, variantOf } from "#adapter/db/handles.ts"
-import { type PreparedStatement, runFramed, transactionFrameClock } from "#adapter/wire/batch.ts"
+import type { Deadline } from "#adapter/deadline.ts"
+import { type PreparedStatement, transactionFrameClock } from "#adapter/wire/batch.ts"
 import type { SealedSession } from "#adapter/wire/session.ts"
 import type { WrittenAt } from "#adapter/witness/classify.ts"
 import {
@@ -32,6 +33,7 @@ import { key, on, relation, schema } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
 import { printObjectName } from "#compiler/sql/print.ts"
 import { writeAnswerOf, writeOnce } from "#test/support/calls.ts"
+import { framedNow, leaseOf } from "#test/support/deadline.ts"
 import type { Generated } from "#test/support/install-migrate.ts"
 import { fixtureTemplate, openedIn } from "#test/support/pg/reads/support.ts"
 import { member, openServedDb } from "#test/support/served-db.ts"
@@ -307,13 +309,14 @@ export const runAdmitted = (
 				...db.ctx,
 				pool: {
 					...db.ctx.pool,
-					lease: Effect.map(db.ctx.pool.lease, (session): SealedSession => ({
-						...session,
-						send: (pipeline, onAnswer, onEnd, onCut) => {
-							flights.push(Arr.flatMap(pipeline, (q) => (q._tag === "prepared" ? [q] : [])))
-							session.send(pipeline, onAnswer, onEnd, onCut)
-						}
-					}))
+					lease: (deadline: Deadline) =>
+						Effect.map(db.ctx.pool.lease(deadline), (session): SealedSession => ({
+							...session,
+							send: (pipeline, onAnswer, onEnd, onCut) => {
+								flights.push(Arr.flatMap(pipeline, (q) => (q._tag === "prepared" ? [q] : [])))
+								session.send(pipeline, onAnswer, onEnd, onCut)
+							}
+						}))
 				}
 			}
 			/** Wide's insert's executions in a flight. */
@@ -383,11 +386,11 @@ export const runAdmitted = (
 			)
 			assert.deepEqual(stored, [["0", "0"]], `${Formatter.format(c)}: nothing is written`)
 			for (const [at, execution] of executions.entries()) {
-				const alone = yield* db.ctx.pool.lease.pipe(
+				const alone = yield* leaseOf(db.ctx.pool).pipe(
 					Effect.orDie,
 					Effect.flatMap((session) =>
 						Effect.result(
-							runFramed(
+							framedNow(
 								session,
 								{
 									...dbChangeFrame(

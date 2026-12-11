@@ -79,10 +79,11 @@
  *   interrupted flight sends one, and another each time the server answers a query of it after the one before was
  *   sent, until the server has ended it, and destroys the session only once a request could not reach the server
  *   (wire/batch.ts abandon).
- * - Waiting. No connection, CancelRequest or interrupted flight is bounded by a clock of grizzle's: each waits for its
- *   server's own answer or failure, as the operating system reports an unreachable host (a refused or timed-out TCP
- *   connect, a reset) and as PostgreSQL ends a startup it does not finish (authentication_timeout). A caller that
- *   answers by a deadline states it on its own call (`Effect.timeout`).
+ * - Waiting. No connection, CancelRequest or interrupted flight is bounded by a number of grizzle's: each waits for
+ *   its server's own answer or failure, as the operating system reports an unreachable host (a refused or timed-out TCP
+ *   connect, a reset) and as PostgreSQL ends a startup it does not finish (authentication_timeout), or for its call's
+ *   deadline, its caller's (adapter/deadline.ts): a pooled connection's lease (wire/pool.ts) and a Db's flight
+ *   (wire/batch.ts byDeadline) end at it, the flight destroying its session.
  * - State. A session is open, in a transaction, retired or ended (SessionState): its standing moves only as
  *   sessionTransitions says, retired on an interruption with a statement in flight or a failure batch.ts cannot account
  *   for, ended once its connection ends, lost, ended by the server, or destroyed; a standing session is open only while

@@ -66,6 +66,7 @@ import {
 	toRange
 } from "#test/pg/served/moved-clock.fixtures.ts"
 import { writeAnswerOf } from "#test/support/calls.ts"
+import { bounded } from "#test/support/deadline.ts"
 import { openedIn } from "#test/support/pg/reads/support.ts"
 import { movedServedFixture, servedFixture } from "#test/support/served-db.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
@@ -143,7 +144,7 @@ export const aDbOverAMovedClockReadsEveryReadingAndStampOfACallAsExactlyTheInsta
 						Substrate,
 						taken.substrate
 					)
-				),
+				).pipe(bounded),
 		oracle: {
 			kind: "specification",
 			name: "a moved Db's every reading and stamp of a call is the instant the call states"
@@ -254,7 +255,7 @@ export const aMovedFileAndAProductionFileNeverCrossEachsRoleIsRefusedByTheOthers
 						Substrate,
 						taken.substrate
 					)
-				),
+				).pipe(bounded),
 		oracle: {
 			kind: "specification",
 			name: "a role, its login and its layer are of one clock, and each opener opens its own clock's alone"
@@ -346,7 +347,7 @@ export const aMovedInstantIsAnyInstantTimestamptzHoldsAndOneOutsideTheClocksRang
 						Substrate,
 						taken.substrate
 					)
-				),
+				).pipe(bounded),
 		oracle: {
 			kind: "specification",
 			name: "core/clock.ts clockReadingRange: the instants timestamptz holds, from MIN_TIMESTAMP to the one before END_TIMESTAMP"

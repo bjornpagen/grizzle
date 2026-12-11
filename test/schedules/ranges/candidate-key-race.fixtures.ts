@@ -15,6 +15,7 @@ import { range, int4 } from "#compiler/public/fields.ts"
 import { key, login, mutable, on, relation, role, schema, unit } from "#compiler/public/schema.ts"
 import { workload } from "#compiler/public/workload.ts"
 import { writeAnswerOf, type WriteAnswer } from "#test/support/calls.ts"
+import { bounded } from "#test/support/deadline.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
 import type { SqlError } from "#test/support/pg.ts"
 import { openActors, textOfValue } from "#test/support/schedules/actors.ts"
@@ -346,7 +347,7 @@ export const runRaces = (
 		const app = yield* rig.servedWriter(
 			"app",
 			(context) => openServed(rig.served.roles.app, {}).pipe(Effect.provideContext(context)),
-			(db) => writeAnswerOf(db.workload.noop.once())
+			(db) => writeAnswerOf(db.workload.noop.once()).pipe(bounded)
 		)
 		const directWorld = rig.installed.world(rig.worlds.direct)
 		const direct = yield* openActors(s, {
@@ -378,20 +379,20 @@ export const runRaces = (
 						kind: "grizzle",
 						session: "app",
 						label: `apply ${race.how}`,
-						call:
-							race.how === "insert"
-								? writeAnswerOf(
-										app.db.workload.insertBooking.once({
-											params: {},
-											facts: { insert: { Booking: [race.requested] } }
-										})
-									)
-								: writeAnswerOf(
-										app.db.workload.putBooking.once({
-											params: {},
-											facts: { put: { Booking: [race.requested] } }
-										})
-									),
+						call: (race.how === "insert"
+							? writeAnswerOf(
+									app.db.workload.insertBooking.once({
+										params: {},
+										facts: { insert: { Booking: [race.requested] } }
+									})
+								)
+							: writeAnswerOf(
+									app.db.workload.putBooking.once({
+										params: {},
+										facts: { put: { Booking: [race.requested] } }
+									})
+								)
+						).pipe(bounded),
 						footprint: everyRelation
 					},
 					directTxn("direct", insert(race.direct), "commit"),
@@ -595,7 +596,7 @@ export const runSeatRaces = (
 		const app = yield* rig.servedWriter(
 			"app",
 			(context) => openServed(rig.served.roles.app, {}).pipe(Effect.provideContext(context)),
-			(db) => writeAnswerOf(db.workload.noop.once())
+			(db) => writeAnswerOf(db.workload.noop.once()).pipe(bounded)
 		)
 		const direct = yield* openActors(s, {
 			direct: { kind: "raw", as: rig.installed.world(rig.worlds.direct) }
@@ -614,20 +615,20 @@ export const runSeatRaces = (
 						kind: "grizzle",
 						session: "app",
 						label: `apply ${race.how}`,
-						call:
-							race.how === "insert"
-								? writeAnswerOf(
-										app.db.workload.insertSeat.once({
-											params: {},
-											facts: { insert: { Seat: [seatRequested] } }
-										})
-									)
-								: writeAnswerOf(
-										app.db.workload.putSeat.once({
-											params: {},
-											facts: { put: { Seat: [seatRequested] } }
-										})
-									),
+						call: (race.how === "insert"
+							? writeAnswerOf(
+									app.db.workload.insertSeat.once({
+										params: {},
+										facts: { insert: { Seat: [seatRequested] } }
+									})
+								)
+							: writeAnswerOf(
+									app.db.workload.putSeat.once({
+										params: {},
+										facts: { put: { Seat: [seatRequested] } }
+									})
+								)
+						).pipe(bounded),
 						footprint: everyRelation
 					},
 					{

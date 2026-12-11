@@ -409,8 +409,10 @@ export const aSessionNeverHadReadsAsTheOracleTablesKindAndReasonByItsSQLSTATEOrI
 			},
 			{
 				file: "packages/grizzle/src/adapter/live/call-error.ts",
-				original: '\tCommitLost: "transport",\n\tDriverFailure: "failed",',
-				replacement: '\tCommitLost: "transport",\n\tDriverFailure: "transport",',
+				original:
+					'\tCommitLost: "transport",\n\tFlightTimedOut: { kind: "unavailable", cause: "timedOut" },\n\tDriverFailure: "failed",',
+				replacement:
+					'\tCommitLost: "transport",\n\tFlightTimedOut: { kind: "unavailable", cause: "timedOut" },\n\tDriverFailure: "transport",',
 				why: "A read's DriverFailure reads as `transport`; the session-never-had property fails."
 			},
 			{

@@ -17,6 +17,7 @@ import {
 	wantedBatch
 } from "#test/pg/served/clock.fixtures.ts"
 import { readOnce, writeOnce } from "#test/support/calls.ts"
+import { bounded } from "#test/support/deadline.ts"
 import { openedIn } from "#test/support/pg/reads/support.ts"
 import { member, withServedDb } from "#test/support/served-db.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
@@ -163,7 +164,7 @@ export const aMemberBoundToTheDatabasesClockReadsTheInstantItsCallsTransactionBe
 						})
 					)
 				})
-			),
+			).pipe(bounded),
 		oracle: {
 			kind: "specification",
 			name: "the readings each call delivers, and the rows due before the first reading"

@@ -59,6 +59,7 @@ import {
 	wTeam
 } from "#test/schedules/write/entry-occupants.fixtures.ts"
 import { writeAnswerOf } from "#test/support/calls.ts"
+import { bounded } from "#test/support/deadline.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
 import { openActors } from "#test/support/schedules/actors.ts"
 import { untilAnswered } from "#test/support/schedules/grizzle.ts"
@@ -99,17 +100,17 @@ export const aQueryEntrysInsertionRacingACommitAtItsKeyWaitsAtItsKeysBorrowAndAn
 							const a = yield* rig.servedWriter("a", openAs("u_ann"), (db) =>
 								writeAnswerOf(
 									db.workload.take.once({ params: {}, facts: { insert: { MySeat: [] } } })
-								)
+								).pipe(bounded)
 							)
 							const carl = yield* rig.servedWriter("carl", openAs("u_carl"), (db) =>
 								writeAnswerOf(
 									db.workload.take.once({ params: {}, facts: { insert: { MySeat: [] } } })
-								)
+								).pipe(bounded)
 							)
 							const ann = yield* rig.servedWriter("ann", openAs("u_ann"), (db) =>
 								writeAnswerOf(
 									db.workload.take.once({ params: {}, facts: { insert: { MySeat: [] } } })
-								)
+								).pipe(bounded)
 							)
 							const { owner } = yield* openActors(s, {
 								owner: { kind: "raw", as: rig.installed.ambientOwner.credentials }
@@ -215,7 +216,7 @@ export const aQueryEntrysInsertionRacingACommitAtItsKeyWaitsAtItsKeysBorrowAndAn
 						Substrate,
 						taken.substrate
 					)
-				),
+				).pipe(bounded),
 		oracle: {
 			kind: "specification",
 			name: "the serial order W, then A, over the stated seats"

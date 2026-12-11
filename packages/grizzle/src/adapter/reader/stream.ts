@@ -1,5 +1,6 @@
 import { Effect, Queue, type Result, Stream } from "effect"
 import { type ServedDbContext, dbReadFrame } from "#adapter/db/context.ts"
+import type { Deadline } from "#adapter/deadline.ts"
 import { type ReadError, ReadFailure } from "#adapter/errors/execution.ts"
 import {
 	type InputTooLarge,
@@ -138,18 +139,21 @@ const readFailureOf =
 	}
 
 /**
- * The call's one flight on a session of the Db's pool, every delivered Row handed to `emit` as it is whole: the lease,
- * the statement, the flight in the Db's read frame, then the intake's end.
+ * The call's one flight on a session of the Db's pool, every delivered Row handed to `emit` as it is whole, by the
+ * deadline `deadline` gives as the read starts (adapter/deadline.ts): the lease, the statement, the flight in the Db's
+ * read frame, then the intake's end.
  */
 const runRead = (
 	ctx: Pick<ServedDbContext, "pool" | "prologue" | "domain">,
 	call: ReadCall,
+	deadline: Effect.Effect<Deadline>,
 	emit: (row: Row) => void
 ): Effect.Effect<void, ReadError> =>
 	Effect.scoped(
 		Effect.gen(function* () {
+			const until = yield* deadline
 			const session = yield* Effect.mapError(
-				ctx.pool.lease,
+				ctx.pool.lease(until),
 				leaseRefused((reason) => new ReadFailure({ reason }))
 			)
 			const opened = yield* Effect.mapError(
@@ -157,7 +161,7 @@ const runRead = (
 				(reason) => new ReadFailure({ reason })
 			)
 			yield* Effect.catch(
-				runFramed(session, dbReadFrame(ctx, call.advice), [opened.statement]),
+				runFramed(session, until, dbReadFrame(ctx, call.advice), [opened.statement]),
 				readFailureOf(ctx)
 			)
 			return yield* opened.end().pipe(
@@ -180,11 +184,16 @@ const openingOf = <E>(offer: (event: E) => void, reset: E): (() => void) => {
 	}
 }
 
-/** The events of one read call through the Db's frame, each made by its shape's `events` (see the header). */
+/**
+ * The events of one read call through the Db's frame, each made by its shape's `events` (see the header), its every
+ * wait ending by the deadline `deadline` gives as the read starts: a call's own, or one minted for each run of a live
+ * read.
+ */
 export const readStream = <E>(
 	ctx: Pick<ServedDbContext, "pool" | "prologue" | "domain">,
 	call: ReadCall,
-	events: ShapeEvents<E>
+	events: ShapeEvents<E>,
+	deadline: Effect.Effect<Deadline>
 ): Stream.Stream<E> =>
 	Stream.callback<E>((queue) =>
 		Effect.gen(function* () {
@@ -193,7 +202,7 @@ export const readStream = <E>(
 			}
 			const opening = openingOf(offer, events.reset(call.fields))
 			const upsert = events.upserts(call.fields)
-			const last = yield* runRead(ctx, call, (row) => {
+			const last = yield* runRead(ctx, call, deadline, (row) => {
 				opening()
 				offer(upsert(call.decode(row)))
 			}).pipe(

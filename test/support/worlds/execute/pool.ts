@@ -5,6 +5,7 @@ import { oneShotStatement } from "#adapter/wire/batch.ts"
 import type { SessionPool } from "#adapter/wire/pool.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
 import { claimsReaderName } from "#compiler/physical/ddl/session.ts"
+import { leaseOf } from "#test/support/deadline.ts"
 import { runAlone } from "#test/support/pg.ts"
 import { testSql } from "#test/support/sql.ts"
 import type { Probe } from "#test/support/worlds/model/types.ts"
@@ -33,31 +34,32 @@ export const leaseRecording = (
 	held: Ref.Ref<Option.Option<number>>
 ): SessionPool => ({
 	...pool,
-	lease: Effect.gen(function* () {
-		const native = pool.native
-		if (!isNativePool(native)) {
-			return yield* Effect.die(new Error("a login's pool is not node-postgres's Pool"))
-		}
-		const handed: { pid: number | undefined } = { pid: undefined }
-		const onAcquire = (client: PoolClient): void => {
-			handed.pid = leasedBackend(client)
-		}
-		native.on("acquire", onAcquire)
-		const session = yield* Effect.ensuring(
-			pool.lease,
-			Effect.sync(() => {
-				native.off("acquire", onAcquire)
-			})
-		)
-		const pid = handed.pid
-		if (pid === undefined) {
-			return yield* Effect.die(new Error("a Db's lease named no backend"))
-		}
-		yield* Effect.acquireRelease(Ref.set(held, Option.some(pid)), () =>
-			Ref.set(held, Option.none())
-		)
-		return session
-	})
+	lease: (deadline) =>
+		Effect.gen(function* () {
+			const native = pool.native
+			if (!isNativePool(native)) {
+				return yield* Effect.die(new Error("a login's pool is not node-postgres's Pool"))
+			}
+			const handed: { pid: number | undefined } = { pid: undefined }
+			const onAcquire = (client: PoolClient): void => {
+				handed.pid = leasedBackend(client)
+			}
+			native.on("acquire", onAcquire)
+			const session = yield* Effect.ensuring(
+				pool.lease(deadline),
+				Effect.sync(() => {
+					native.off("acquire", onAcquire)
+				})
+			)
+			const pid = handed.pid
+			if (pid === undefined) {
+				return yield* Effect.die(new Error("a Db's lease named no backend"))
+			}
+			yield* Effect.acquireRelease(Ref.set(held, Option.some(pid)), () =>
+				Ref.set(held, Option.none())
+			)
+			return session
+		})
 })
 
 /**
@@ -139,7 +141,7 @@ export const probePool = (pool: SessionPool, installation: string): Effect.Effec
 				Effect.sync(() => native.on("acquire", onAcquire)),
 				() => Effect.sync(() => native.off("acquire", onAcquire))
 			)
-			const session = yield* Effect.orDie(pool.lease)
+			const session = yield* Effect.orDie(leaseOf(pool))
 			const client = handed.client
 			if (client === undefined) {
 				return yield* Effect.die(new Error("the pooled probe's lease named no client"))

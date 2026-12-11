@@ -692,7 +692,10 @@ export const calledWith = (
 		}
 		case "a live source":
 		case "a live leader": {
-			assert.ok(cause._tag !== "LayerReleased", "a live source connects outside the pool")
+			assert.ok(
+				cause._tag !== "LayerReleased" && cause._tag !== "AcquireTimedOut",
+				"a live source connects outside the pool, by no call's deadline"
+			)
 			const reason = path === "a live source" ? cause : new LeaderFailed({ reason: cause })
 			return { error: sourceCallError(reason, reason.message), own: reason.message }
 		}

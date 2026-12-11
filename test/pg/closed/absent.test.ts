@@ -80,6 +80,7 @@ import {
 	type Feature,
 	situations
 } from "#test/pg/closed/absent.fixtures.ts"
+import { bounded } from "#test/support/deadline.ts"
 import { Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
 
 /**
@@ -103,7 +104,7 @@ export const aClosedReadIsTotalSoEveryRuleThatReadsOneIsTwoValuedAGuardsOtherwis
 						absentCase(value2, c),
 						Substrate,
 						Effect.map(substrate, (taken) => taken.substrate)
-					),
+					).pipe(bounded),
 			oracle: {
 				kind: "specification",
 				name: "the documented domain over the world's rows: C.has false at an absent key, C.row empty where nothing completes its prefix, Logic.when and Logic.whenHolds over C.has their branch where the key is held and their otherwise where it is absent, two-valued logic, a selection holding where it is true, and a generated field storing its term"

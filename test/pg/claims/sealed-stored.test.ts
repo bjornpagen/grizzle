@@ -40,6 +40,7 @@ import {
 	worldRows
 } from "#test/pg/claims/sealed-stored.fixtures.ts"
 import { readOnce } from "#test/support/calls.ts"
+import { bounded } from "#test/support/deadline.ts"
 import { loadMigrated } from "#test/support/install-migrate.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
 import { member, withServedDb } from "#test/support/served-db.ts"
@@ -181,7 +182,7 @@ export const aScopedRoleReadsAStoredTableOverASealedUnitsMembersByReferenceOverI
 						taken.substrate
 					)
 				})
-			),
+			).pipe(bounded),
 		oracle: {
 			kind: "specification",
 			name: "each read's rows its definition's over the world restated, every attempt and the granted packages' content alone; each table its definition's over every row"

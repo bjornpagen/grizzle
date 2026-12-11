@@ -71,6 +71,7 @@ import {
 	type State
 } from "#test/schedules/write/model.ts"
 import { writeAnswerOf, type WriteAnswer, writeOnce } from "#test/support/calls.ts"
+import { bounded, leaseOf } from "#test/support/deadline.ts"
 import { nonEmptyList } from "#test/support/oracle/pick.ts"
 import type { SqlError } from "#test/support/pg.ts"
 import { defaultPool, poolFor, rowsOn } from "#test/support/pg/adapter/support.ts"
@@ -1116,10 +1117,10 @@ export const runRace = (
 		const sql = sqlOf(o)
 		const laws = lawsOf(o)
 		const app = yield* o.rig.servedWriter("app", openApp(o.rig), (db) =>
-			writeAnswerOf(db.workload.noop.once())
+			writeAnswerOf(db.workload.noop.once()).pipe(bounded)
 		)
 		const app2 = yield* o.rig.servedWriter("app2", openApp(o.rig), (db) =>
-			writeAnswerOf(db.workload.noop.once())
+			writeAnswerOf(db.workload.noop.once()).pipe(bounded)
 		)
 		const actors = yield* openActors(s, {
 			[raceBlocker]: { kind: "raw", as: o.rig.installed.ambientOwner.credentials }
@@ -1182,7 +1183,8 @@ export const runRace = (
 								Effect.map((r) => {
 									seen.set(key, answerOf(o.names.reported, r))
 									return succeeded
-								})
+								}),
+								bounded
 							),
 							footprint: reaches(Arr.map(op.strata.flat(), writtenBy))
 						})
@@ -1666,12 +1668,12 @@ export const runInserters = (
 		const ins1 = yield* o.rig.servedWriter("ins1", openInserter(o.rig), (db) =>
 			writeAnswerOf(
 				db.workload.addBadges.once({ params: {}, facts: { insert: { Badge: [], Gate: [] } } })
-			)
+			).pipe(bounded)
 		)
 		const ins2 = yield* o.rig.servedWriter("ins2", openInserter(o.rig), (db) =>
 			writeAnswerOf(
 				db.workload.addBadges.once({ params: {}, facts: { insert: { Badge: [], Gate: [] } } })
-			)
+			).pipe(bounded)
 		)
 		const writers = { ins1, ins2 }
 		const actors = yield* openActors(s, {
@@ -1707,7 +1709,8 @@ export const runInserters = (
 							Effect.map((r) => {
 								seen.set(actor, inserterAnswerOf(o.names.reported, r))
 								return succeeded
-							})
+							}),
+							bounded
 						),
 						footprint: reaches(["Badge", "Gate"])
 					}
@@ -2083,7 +2086,7 @@ export const runClaimers = (
 					params: {},
 					facts: { insert: { Claim: [], Seat: [], Gate: [] } }
 				})
-			)
+			).pipe(bounded)
 		)
 		const cl2 = yield* o.rig.servedWriter("cl2", openClaimer(o.rig), (db) =>
 			writeAnswerOf(
@@ -2091,7 +2094,7 @@ export const runClaimers = (
 					params: {},
 					facts: { insert: { Claim: [], Seat: [], Gate: [] } }
 				})
-			)
+			).pipe(bounded)
 		)
 		const writers = { cl1, cl2 }
 		const actors = yield* openActors(s, {
@@ -2126,7 +2129,8 @@ export const runClaimers = (
 							Effect.map((r) => {
 								seen.set(actor, claimerAnswerOf(o.names.reported, r))
 								return succeeded
-							})
+							}),
+							bounded
 						),
 						footprint: reaches(["Claim", "Seat", "Gate"])
 					}
@@ -2370,7 +2374,7 @@ export const runInserterAlone = (
 		const writer = yield* o.rig.servedWriter("ins1", openInserter(o.rig), (db) =>
 			writeAnswerOf(
 				db.workload.addBadges.once({ params: {}, facts: { insert: { Badge: [], Gate: [] } } })
-			)
+			).pipe(bounded)
 		)
 		const tap = makeTap(s.cluster)
 		const pool = yield* poolFor(o.rig.installed.as(o.rig.worlds.server), {
@@ -2380,7 +2384,7 @@ export const runInserterAlone = (
 			pool: { kind: "kept", max: 1 },
 			session: servedSession
 		})
-		yield* pool.lease.pipe(
+		yield* leaseOf(pool).pipe(
 			Effect.flatMap((leased) => rowsOn(leased, "SELECT 'warm'::text", [])),
 			Effect.scoped,
 			Effect.orDie
@@ -2424,7 +2428,7 @@ export const runInserterAlone = (
 			})
 		}
 		c.note(`alone ${answer.answer.kind}`)
-	})
+	}).pipe(bounded)
 
 /**
  * The serial model's problem with a run as the interleaving's judgment of it, after `what` the run was: its tag kept, so

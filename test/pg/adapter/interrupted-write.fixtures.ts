@@ -8,7 +8,6 @@ import {
 	type BatchStatement,
 	nothingImmediate,
 	oneShotStatement,
-	runFramed,
 	takenRows,
 	writeFrame
 } from "#adapter/wire/batch.ts"
@@ -17,6 +16,7 @@ import { prepared } from "#compiler/core/prepared.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
 import type { Param } from "#compiler/plan/common.ts"
 import { noAdvice } from "#compiler/sql/advice.ts"
+import { framedNow, leaseOf } from "#test/support/deadline.ts"
 import { fenceSql, prologueIn } from "#test/support/flight/model.ts"
 import {
 	backendPidOf,
@@ -163,9 +163,9 @@ export const runInterrupted = (stop: Stop, c: Case<StopFeature>) =>
 		const stopped = yield* Effect.forkChild(
 			Effect.scoped(
 				Effect.gen(function* () {
-					const session = yield* pool.lease
+					const session = yield* leaseOf(pool)
 					yield* Deferred.succeed(leased, { session, pid: yield* backendPidOf(session) })
-					return yield* runFramed(session, frame, statements)
+					return yield* framedNow(session, frame, statements)
 				})
 			),
 			{ startImmediately: true }
@@ -243,9 +243,9 @@ export const runInterrupted = (stop: Stop, c: Case<StopFeature>) =>
 			[],
 			`a write stopped before its COMMIT was written, or whose COMMIT its interruption cancelled, commits nothing: ${stop}`
 		)
-		const lawful = yield* pool.lease.pipe(
+		const lawful = yield* leaseOf(pool).pipe(
 			Effect.flatMap((session) =>
-				Effect.tap(backendPidOf(session), () => runFramed(session, frame, [insert(9, [])]))
+				Effect.tap(backendPidOf(session), () => framedNow(session, frame, [insert(9, [])]))
 			),
 			Effect.scoped,
 			Effect.exit

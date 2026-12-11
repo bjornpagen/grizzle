@@ -57,6 +57,7 @@ import {
 	Rise,
 	RiseItem
 } from "#test/pg/write/put-recount/put-recount.fixtures.ts"
+import { bounded } from "#test/support/deadline.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
 import { applicationOf, member, openServedDb } from "#test/support/served-db.ts"
 import { blockedBefore } from "#test/support/substrate/barrier.ts"
@@ -258,7 +259,7 @@ export const anOwnersPutBesideAChangeOfItsCountedFamilyWritesItsRowOnceWithItsFi
 						Substrate,
 						s
 					)
-				),
+				).pipe(bounded),
 		oracle: {
 			kind: "specification",
 			name: "each case's rows as its call states them, the owner's count its items'"

@@ -1,5 +1,6 @@
 import { Effect } from "effect"
 import type { EmittedText } from "#compiler/sql/ast.ts"
+import { leaseOf } from "#test/support/deadline.ts"
 import { defaultPool, poolFor, rowsOn } from "#test/support/pg/adapter/support.ts"
 import type { Credentials } from "#test/support/substrate/session.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
@@ -22,7 +23,7 @@ export const tappedPool = (credentials: Credentials, seal: EmittedText) =>
 			transport: { kind: "given", transport: tap.transport },
 			pool: { kind: "kept", max: 1 }
 		})
-		yield* pool.lease.pipe(
+		yield* leaseOf(pool).pipe(
 			Effect.flatMap((session) => rowsOn(session, "SELECT 'warm'::text", [])),
 			Effect.scoped,
 			Effect.orDie

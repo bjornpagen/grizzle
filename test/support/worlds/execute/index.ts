@@ -52,6 +52,7 @@ import type { LoginRole } from "#compiler/types/schema/world.ts"
 import type { AmbientSession } from "#test/support/ambient.ts"
 import { succeeded } from "#test/support/assert.ts"
 import type { TestCompileOptions } from "#test/support/compile.ts"
+import { leaseOf } from "#test/support/deadline.ts"
 import {
 	appliedGenerated,
 	type FreshCatalog,
@@ -1091,7 +1092,7 @@ const worldOver = (
 						yield* Effect.all(
 							upTo(
 								Option.getOrElse(poolSize, () => 1),
-								() => ctx.pool.lease
+								() => leaseOf(ctx.pool)
 							),
 							{ concurrency: "unbounded" }
 						).pipe(Effect.scoped, Effect.orDie)

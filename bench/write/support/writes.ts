@@ -74,6 +74,7 @@ import { Substrate } from "#test/support/substrate/substrate.ts"
 
 import { ConnectionLost, type ServerError, type TransientReason } from "#adapter/errors/failures.ts"
 import type { RoleWrites } from "#compiler/types/schema/world.ts"
+import { leaseOf, testDeadline } from "#test/support/deadline.ts"
 import { fieldText } from "#test/support/server-fields.ts"
 import { paramText } from "#test/support/wire.ts"
 import { type fullWorld, writingWorld } from "#test/support/worlds.ts"
@@ -745,7 +746,10 @@ const observedPool = (
 	beforeCommit: BeforeCommit
 ): SessionPool => ({
 	...pool,
-	lease: Effect.map(pool.lease, (session) => observedSession(session, attribute, log, beforeCommit))
+	lease: (deadline) =>
+		Effect.map(pool.lease(deadline), (session) =>
+			observedSession(session, attribute, log, beforeCommit)
+		)
 })
 
 const failedOf = (f: AttemptFailure): FailedOutcome => {
@@ -904,9 +908,11 @@ const appliedChange = (
 		if (fitted.kind === "rejected") {
 			return hostRejection(fitted)
 		}
-		return yield* ctx.pool.lease.pipe(
+		return yield* leaseOf(ctx.pool).pipe(
 			Effect.mapError(leaseRefused((reason) => new TransportFailure({ reason }))),
-			Effect.flatMap((session) => runWrite(session, fitted)),
+			Effect.flatMap((session) =>
+				Effect.flatMap(testDeadline, (deadline) => runWrite(session, deadline, fitted))
+			),
 			Effect.scoped
 		)
 	})
@@ -1092,9 +1098,10 @@ export const explainedChange = (
 			...opened.ctx,
 			pool: {
 				...opened.ctx.pool,
-				lease: Effect.map(opened.ctx.pool.lease, (session) =>
-					explainingSession(session, texts, plans)
-				)
+				lease: (deadline) =>
+					Effect.map(opened.ctx.pool.lease(deadline), (session) =>
+						explainingSession(session, texts, plans)
+					)
 			}
 		}
 		const parsed = parseChangeSet(changes)

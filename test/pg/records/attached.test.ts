@@ -18,6 +18,7 @@ import {
 	attachedCase,
 	attachedCaseGen
 } from "#test/pg/records/attached.fixtures.ts"
+import { bounded } from "#test/support/deadline.ts"
 import { Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
 
 /** What a case stores: each delivery below the books with a child, a third level's, an order of several. */
@@ -82,7 +83,8 @@ export const aQuerysRecordsReadBackExactlyTheRowsTheQueryDelivered = property.ex
 					Effect.provideServiceEffect(
 						Substrate,
 						Effect.map(substrate, (taken) => taken.substrate)
-					)
+					),
+					bounded
 				),
 		oracle: {
 			kind: "second-implementation",

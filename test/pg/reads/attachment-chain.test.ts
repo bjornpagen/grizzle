@@ -35,6 +35,7 @@ import {
 	nameOf
 } from "#test/pg/reads/attachment-chain.fixtures.ts"
 import { listedRows } from "#test/support/calls.ts"
+import { bounded } from "#test/support/deadline.ts"
 import { openedIn } from "#test/support/pg/reads/support.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
 import { withLayer } from "#test/support/with-layer.ts"
@@ -114,7 +115,7 @@ export const aChainOfAttachmentsWhoseLinksImportALookupAtTheirParentsIdReadsTheR
 						Substrate,
 						taken.substrate
 					)
-				),
+				).pipe(bounded),
 		oracle: {
 			kind: "specification",
 			name: "the reads restated over the facts on the host: each item with its seeds of at least each link's index"

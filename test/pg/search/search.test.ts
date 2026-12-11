@@ -50,6 +50,7 @@ import {
 	searchInstall,
 	searchTemplate
 } from "#test/pg/search/search.fixtures.ts"
+import { bounded } from "#test/support/deadline.ts"
 import { openedIn } from "#test/support/pg/reads/support.ts"
 import { ownerSession, Substrate } from "#test/support/substrate/substrate.ts"
 import { withLayer } from "#test/support/with-layer.ts"
@@ -172,7 +173,7 @@ export const aMatchAndItsRanksAreWhatPostgreSQLsOwnParseOfTheStoredTextsAnswersI
 						Substrate,
 						taken.substrate
 					)
-				),
+				).pipe(bounded),
 		oracle: {
 			kind: "postgresql",
 			name: "to_tsvector, setweight, websearch_to_tsquery, plainto_tsquery, ts_rank and ts_rank_cd over the stored texts in plain SQL"
@@ -256,7 +257,7 @@ export const atScaleAMatchOfAMarkerWordFewLessonsHoldReadsLessonThroughTheGINInd
 						Substrate,
 						taken.substrate
 					)
-				),
+				).pipe(bounded),
 		oracle: {
 			kind: "postgresql",
 			name: "the served member's executed plan, its nodes named by the installation"

@@ -96,6 +96,7 @@ import {
 	twoParts as twoPartsOf,
 	unskippedTarget
 } from "#test/pg/write/bound-once/bound-once.fixtures.ts"
+import { bounded } from "#test/support/deadline.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
 import { openedIn } from "#test/support/pg/reads/support.ts"
 import { member, withServedDb } from "#test/support/served-db.ts"
@@ -230,7 +231,7 @@ export const aRelationParameterBoundToAQueryIsReadOnceBeforeThePartItIsBoundOnBy
 						}
 						assertThat(items, multisetOf(c.items), "no item is written")
 					})
-				),
+				).pipe(bounded),
 		oracle: {
 			kind: "specification",
 			name: "each binding evaluated once, before its part's first stratum: the first part's over the stored state, the second's after the first stratum's marks (bound-once.fixtures.ts modelOf)"
@@ -359,7 +360,7 @@ export const aBindingNoStratumAtOrAfterItsPartWritesIsEvaluatedOnceAfterTheWrite
 							)
 						}
 					})
-				),
+				).pipe(bounded),
 		oracle: {
 			kind: "specification",
 			name: "the binding evaluated once after the marks: each read-back the items no mark holds then, or every item"
@@ -459,7 +460,7 @@ export const aBindingsQueryReadsTheCallsOwnRelationParameterThroughEveryComposit
 						)
 						assert.deepEqual<ReadonlyArray<number>>(marks, model.mark, "Mark is the model's")
 					})
-				),
+				).pipe(bounded),
 		oracle: {
 			kind: "specification",
 			name: "the binding evaluated once before the call's first stratum over the stored items and marks and the caller's skip: Mark the marks and that target, Log the target"

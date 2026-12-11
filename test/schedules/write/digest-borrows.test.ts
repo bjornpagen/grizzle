@@ -48,6 +48,7 @@ import {
 	wRef
 } from "#test/schedules/write/digest-borrows.fixtures.ts"
 import { writeAnswerOf } from "#test/support/calls.ts"
+import { bounded } from "#test/support/deadline.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
 import { openActors } from "#test/support/schedules/actors.ts"
 import { untilAnswered } from "#test/support/schedules/grizzle.ts"
@@ -85,7 +86,7 @@ export const aKeyAtAGeneratedFieldIsBorrowedAtTheGeneratedValueTheCallWrites = p
 								rig.servedWriter(who, open, (db) =>
 									writeAnswerOf(
 										db.workload.drop.once({ params: { x: digestOf("no document") }, facts: {} })
-									)
+									).pipe(bounded)
 								)
 							const w = yield* writer("w")
 							const a = yield* writer("a")
@@ -154,7 +155,7 @@ export const aKeyAtAGeneratedFieldIsBorrowedAtTheGeneratedValueTheCallWrites = p
 						Substrate,
 						taken.substrate
 					)
-				),
+				).pipe(bounded),
 		oracle: {
 			kind: "specification",
 			name: "two borrows of one unit at one key value take one lock: a writer and a deleter at one digest serialize, at two they do not"

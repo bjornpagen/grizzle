@@ -78,6 +78,7 @@ import {
 	collisionsRig
 } from "#test/schedules/write/collisions.fixtures.ts"
 import { writeAnswerOf } from "#test/support/calls.ts"
+import { bounded } from "#test/support/deadline.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
 import { openActors } from "#test/support/schedules/actors.ts"
 import { triedUntilAnswered } from "#test/support/schedules/grizzle.ts"
@@ -138,12 +139,12 @@ export const collidingAdditionsOfACertifiedREADCOMMITTEDRoleAnswerAsTheSerialOrd
 								const a = yield* rig.servedWriter("a", open, (db) =>
 									writeAnswerOf(
 										db.workload.start.once({ params: {}, facts: { insert: { Sitting: [] } } })
-									)
+									).pipe(bounded)
 								)
 								const b = yield* rig.servedWriter("b", open, (db) =>
 									writeAnswerOf(
 										db.workload.start.once({ params: {}, facts: { insert: { Sitting: [] } } })
-									)
+									).pipe(bounded)
 								)
 								const { holder } = yield* openActors(s, {
 									holder: { kind: "raw", as: rig.installed.ambientOwner.credentials }
@@ -223,7 +224,7 @@ export const collidingAdditionsOfACertifiedREADCOMMITTEDRoleAnswerAsTheSerialOrd
 														facts: { insert: { Gate: [{ n: 0 }] } }
 													})
 													.pipe(writeAnswerOf, Effect.map(read))
-									)
+									).pipe(bounded)
 								/** B's call, run again after each TransientFailure as an application runs it, its runs counted. */
 								const start = (form: Form, rows: ReadonlyArray<Request>) =>
 									triedUntilAnswered(
@@ -333,7 +334,8 @@ export const collidingAdditionsOfACertifiedREADCOMMITTEDRoleAnswerAsTheSerialOrd
 							taken.substrate
 						)
 					),
-					Effect.scoped
+					Effect.scoped,
+					bounded
 				),
 		oracle: {
 			kind: "specification",

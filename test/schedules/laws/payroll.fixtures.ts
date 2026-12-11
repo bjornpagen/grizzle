@@ -12,6 +12,7 @@ import type { CompileError, TransientTag } from "#compiler/core/errors.ts"
 import type { WriteOutcome } from "#compiler/live/index.ts"
 import { writeAnswerOf, type WriteAnswer } from "#test/support/calls.ts"
 import { closedField } from "#test/support/closed/stored.ts"
+import { bounded } from "#test/support/deadline.ts"
 import { toInstant } from "#test/support/fixtures/api/domains.ts"
 import * as P from "#test/support/fixtures/api/payroll.ts"
 import { ada, stateA, t0 } from "#test/support/fixtures/golden/payroll.ts"
@@ -218,7 +219,7 @@ export const runRace = (
 									}
 								}
 							})
-						),
+						).pipe(bounded),
 						footprint: everyRelation
 					},
 					{
@@ -246,7 +247,7 @@ export const runRace = (
 			every,
 			(e) => c.noteAll(featuresOf(e))
 		)
-	})
+	}).pipe(bounded)
 
 /** The cases of the rotating stream; its floor runs a quarter of them. */
 export const runs = 8

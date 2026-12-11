@@ -36,6 +36,7 @@ import {
 } from "#test/pg/fields/set-padding.fixtures.ts"
 import { writeAnswerOf, listedRows } from "#test/support/calls.ts"
 import { setText, setWidth } from "#test/support/closed/bit-text.ts"
+import { bounded } from "#test/support/deadline.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
 import { installed } from "#test/support/pg/reads/support.ts"
 import { ownerSession, Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
@@ -160,7 +161,8 @@ export const theSetAlgebraOverADraftedBitsDomainComputesEverySetWithItsPaddingBi
 					Effect.provideServiceEffect(
 						Substrate,
 						Effect.map(substrate, (taken) => taken.substrate)
-					)
+					),
+					bounded
 				),
 		oracle: {
 			kind: "second-implementation",

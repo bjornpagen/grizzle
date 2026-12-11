@@ -25,6 +25,7 @@ import pgDriver from "pg"
 import { openMigrationSession } from "#adapter/migrate/session.ts"
 import { makePool } from "#adapter/wire/pool.ts"
 import { servedSession } from "#compiler/program/session.ts"
+import { leaseOf } from "#test/support/deadline.ts"
 import { scriptedSeal } from "#test/support/flight/scripted.ts"
 import { noPassword, parsedConnection } from "#test/support/pg.ts"
 import { FakeServer, wallClock } from "#test/unit/adapter/pool.fixtures.ts"
@@ -65,7 +66,7 @@ const attemptOver = (server: FakeServer, path: Path): Effect.Effect<void, string
 				bounds: { kind: "kept", max: 1 },
 				seal: scriptedSeal
 			}).pipe(
-				Effect.flatMap((pool) => Effect.scoped(pool.lease)),
+				Effect.flatMap((pool) => Effect.scoped(leaseOf(pool))),
 				Effect.scoped,
 				Effect.asVoid,
 				Effect.mapError((error) => error.message)

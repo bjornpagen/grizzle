@@ -54,6 +54,7 @@ import {
 	servedByHnsw,
 	vectorOf
 } from "#test/pg/search/hybrid.fixtures.ts"
+import { bounded } from "#test/support/deadline.ts"
 import { openedIn } from "#test/support/pg/reads/support.ts"
 import { ownerSession, Substrate } from "#test/support/substrate/substrate.ts"
 import { withLayer } from "#test/support/with-layer.ts"
@@ -253,7 +254,7 @@ export const aHybridSearchFusesItsArmsByReciprocalRankInOneStatementEachArmTheRo
 					Substrate,
 					taken.substrate
 				)
-			),
+			).pipe(bounded),
 		oracle: {
 			kind: "second-implementation",
 			name: "the route's lessons by PostgreSQL's reading of the stored rows and pgvector's cosine_distance, and the host's fusion of the record's arms"

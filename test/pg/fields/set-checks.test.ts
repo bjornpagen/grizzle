@@ -32,6 +32,7 @@ import {
 	situationOf
 } from "#test/pg/fields/set-checks.fixtures.ts"
 import { writeAnswerOf, listedRows } from "#test/support/calls.ts"
+import { bounded } from "#test/support/deadline.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
 import { byCodePoints } from "#test/support/key-order.ts"
 import { openedIn } from "#test/support/pg/reads/support.ts"
@@ -109,7 +110,7 @@ export const aRowCheckOverASetAndASetValueHoldsARowExactlyWhenItsFlagsAreDisjoin
 							Effect.scoped
 						)
 					})
-				),
+				).pipe(bounded),
 		oracle: {
 			kind: "specification",
 			name: "the checks' set algebra restated over each set of the roster's handles"

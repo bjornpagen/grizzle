@@ -1,5 +1,6 @@
 import type { Effect, Stream } from "effect"
 import type { FittedCall, UnitRefused, UnitsConflict } from "#adapter/apply/fitted.ts"
+import type { CallDeadline, ReadSla } from "#adapter/deadline.ts"
 import type { OpenError } from "#adapter/errors/execution.ts"
 import type { DbLayerService, ServedRole } from "#adapter/types/layer.ts"
 import type {
@@ -145,6 +146,12 @@ export type LawNamesOfRole<R> = "base" extends keyof R
  *   `end`; the Stream itself never fails, and a read's runs until the consumer interrupts it.
  * - `once(input)`: watch taken to `ready`, folded (live/fold.ts): a read's value (ValueOf: its KeyedList, in its
  *   order), or a write's outcome; the CallError that ended it is its error.
+ *
+ * Every call is bound (adapter/deadline.ts): a once, a write's watch, an explain and a measure require CallDeadline,
+ * the one deadline of the call they run in, which Deadline.provide(sla) discharges at the caller's boundary; a read's
+ * watch requires ReadSla, each read it runs bound by its own deadline, which Deadline.perRead(sla) discharges. A call
+ * whose deadline passes ends with `unavailable` (`timedOut`) where nothing committed, `commitUnknown` where a write's
+ * COMMIT was sent and its answer did not come.
  */
 export type MemberHandle<X, N extends string = string> = MemberCalls<X, N> &
 	Phantom<{ readonly program: Invariant<X> }>
@@ -183,24 +190,31 @@ type CallsOf<Sh, In, A, Ps, Key extends boolean, V, Ev, N extends string> = [Sh]
 	? OnceCall<In, A, Ps, Key, V, N> & ReadExplain<In, A, Ps, Key>
 	: [Sh] extends ["write"]
 		? OnceCall<In, A, Ps, Key, V, N> &
-				WatchCall<In, A, Ps, Key, Ev> &
+				WatchCall<In, A, Ps, Key, Ev, CallDeadline> &
 				ChangeExplain<In, A, Ps, Key> &
 				ChangeFit<In, A, Ps, Key, V, N>
-		: OnceCall<In, A, Ps, Key, V, N> & WatchCall<In, A, Ps, Key, Ev> & ReadExplain<In, A, Ps, Key>
+		: OnceCall<In, A, Ps, Key, V, N> &
+				WatchCall<In, A, Ps, Key, Ev, ReadSla> &
+				ReadExplain<In, A, Ps, Key>
 
 /**
  * A served member's once: its events taken to ready, folded, the value V or the CallError that ended them, a refusal's
- * own laws named by one of N.
+ * own laws named by one of N, bound by the deadline of the call it runs in (CallDeadline).
  */
 interface OnceCall<In, A, Ps, Key extends boolean, V, N extends string> {
 	once<const I>(
 		...input: CallArgs<I, In, InputCheckOf<I, In, A, Ps, Key>>
-	): Effect.Effect<V, CallError<N>>
+	): Effect.Effect<V, CallError<N>, CallDeadline>
 }
 
-/** A served member's watch: its events Ev, a read's live after its ready. */
-interface WatchCall<In, A, Ps, Key extends boolean, Ev> {
-	watch<const I>(...input: CallArgs<I, In, InputCheckOf<I, In, A, Ps, Key>>): Stream.Stream<Ev>
+/**
+ * A served member's watch: its events Ev, a read's live after its ready, each read it runs bound by its own deadline
+ * (ReadSla), a write's bound by the deadline of the call it runs in (CallDeadline): the requirement Rq.
+ */
+interface WatchCall<In, A, Ps, Key extends boolean, Ev, Rq> {
+	watch<const I>(
+		...input: CallArgs<I, In, InputCheckOf<I, In, A, Ps, Key>>
+	): Stream.Stream<Ev, never, Rq>
 }
 
 /**
@@ -214,10 +228,10 @@ interface WatchCall<In, A, Ps, Key extends boolean, Ev> {
 export interface ReadExplain<In, A, Ps, Key extends boolean> extends MeasureOf<In, A, Ps, Key> {
 	explain<const I>(
 		...input: CallArgs<I, In, InputCheckOf<I, In, A, Ps, Key>>
-	): Effect.Effect<StatementPlan, CallError>
+	): Effect.Effect<StatementPlan, CallError, CallDeadline>
 	explainAnalyze<const I>(
 		...input: CallArgs<I, In, InputCheckOf<I, In, A, Ps, Key>>
-	): Effect.Effect<ExecutedStatement, CallError>
+	): Effect.Effect<ExecutedStatement, CallError, CallDeadline>
 }
 
 /**
@@ -236,7 +250,7 @@ export interface ReadExplain<In, A, Ps, Key extends boolean> extends MeasureOf<I
 export interface MeasureOf<In, A, Ps, Key extends boolean> {
 	measure<const I>(
 		...input: CallArgs<I, In, InputCheckOf<I, In, A, Ps, Key>>
-	): Effect.Effect<CallMeasure, CallError>
+	): Effect.Effect<CallMeasure, CallError, CallDeadline>
 }
 
 /**
@@ -248,7 +262,7 @@ export interface MeasureOf<In, A, Ps, Key extends boolean> {
 export interface ChangeExplain<In, A, Ps, Key extends boolean> extends MeasureOf<In, A, Ps, Key> {
 	explain<const I>(
 		...input: CallArgs<I, In, InputCheckOf<I, In, A, Ps, Key>>
-	): Effect.Effect<ReadonlyArray<StatementPlan>, CallError>
+	): Effect.Effect<ReadonlyArray<StatementPlan>, CallError, CallDeadline>
 }
 
 /**
@@ -259,8 +273,9 @@ export interface ChangeExplain<In, A, Ps, Key extends boolean> extends MeasureOf
  *   the bytes PostgreSQL holds it in), each statement's Bind and the whole flight, as its leased session checks them.
  *   It fails with the CallError its once would, a refusal of its laws the host decides among them, and answers a
  *   FittedCall holding the encoded call and how it fits (CallFit).
- * - `run(fitted)`: a fitted call's one transaction, sent as it was fitted, answered as once answers. `once(input)` is
- *   `fit` then `run`.
+ * - `run(fitted)`: a fitted call's one transaction, sent as it was fitted, answered as once answers, bound by the
+ *   deadline of the call it runs in (CallDeadline); `fit` and `pack` lease nothing and send nothing, so no deadline
+ *   bounds them. `once(input)` is `fit` then `run`.
  * - `pack({ params, units })`: a loader's units, each a facts record its member takes whole, packed in order into
  *   fitted calls under `params`, each the longest run of the next units whose flight fits (apply/pack.ts). A unit
  *   refused alone fails it as UnitRefused, at its position; two units each admitted alone that state different facts at
@@ -274,7 +289,7 @@ export interface ChangeFit<In, A, Ps, Key extends boolean, V, N extends string> 
 	fit<const I>(
 		...input: CallArgs<I, In, InputCheckOf<I, In, A, Ps, Key>>
 	): Effect.Effect<FittedCallOf<V>, CallError<N>>
-	run(fitted: FittedCallOf<V>): Effect.Effect<V, CallError<N>>
+	run(fitted: FittedCallOf<V>): Effect.Effect<V, CallError<N>, CallDeadline>
 	pack(given: PackOf<In>): Stream.Stream<PackedCall<V>, CallError<N> | UnitRefused | UnitsConflict>
 }
 

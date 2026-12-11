@@ -29,6 +29,7 @@ import {
 	stored
 } from "#test/pg/write/displaced-net/displaced-net.fixtures.ts"
 import { writeAnswerOf } from "#test/support/calls.ts"
+import { bounded } from "#test/support/deadline.ts"
 import { openedIn } from "#test/support/pg/reads/support.ts"
 import { conservativeServed, servedFixtureOf } from "#test/support/served-db.ts"
 import { tableState } from "#test/support/substrate/state.ts"
@@ -128,7 +129,8 @@ export const aWritesOutcomeIsItsNetChangeSoAPutsDisplacedOccupantThatALaterStrat
 						)
 					),
 					Effect.scoped,
-					Effect.orDie
+					Effect.orDie,
+					bounded
 				),
 		oracle: {
 			kind: "specification",

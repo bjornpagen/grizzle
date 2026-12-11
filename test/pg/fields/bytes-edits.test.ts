@@ -36,6 +36,7 @@ import {
 	sameBytes
 } from "#test/pg/fields/bytes-edits.fixtures.ts"
 import { writeAnswerOf, listedRows } from "#test/support/calls.ts"
+import { bounded } from "#test/support/deadline.ts"
 import { openedIn } from "#test/support/pg/reads/support.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
 
@@ -207,7 +208,7 @@ export const countsEachPutOfAnotherValueAndEachExactDelete = property.explore(ca
 						Effect.scoped
 					)
 				}).pipe(Effect.scoped, Effect.provideService(Substrate, taken.substrate))
-			),
+			).pipe(bounded),
 	oracle: { kind: "second-implementation", name: "a model of the relation's rows" },
 	kept: [],
 	kills: [

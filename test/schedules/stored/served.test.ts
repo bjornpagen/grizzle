@@ -34,6 +34,7 @@ import {
 	storedRig
 } from "#test/schedules/stored/borrows.fixtures.ts"
 import { writeAnswerOf } from "#test/support/calls.ts"
+import { bounded } from "#test/support/deadline.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
 import { triedUntilAnswered } from "#test/support/schedules/grizzle.ts"
 import { rigIn } from "#test/support/schedules/rig.ts"
@@ -74,12 +75,12 @@ export const aServedWriteOfAStoredRelationsHolderStandsTheJudgeUpAndKeepsTheStor
 								const a = yield* rig.servedWriter("a", open, (db) =>
 									writeAnswerOf(
 										db.workload.put.once({ params: {}, facts: { insert: { Doc: [] } } })
-									)
+									).pipe(bounded)
 								)
 								const b = yield* rig.servedWriter("b", open, (db) =>
 									writeAnswerOf(
 										db.workload.put.once({ params: {}, facts: { insert: { Doc: [] } } })
-									)
+									).pipe(bounded)
 								)
 								const seeded = seededTuples(c)
 								yield* rig.replace(
@@ -130,7 +131,8 @@ export const aServedWriteOfAStoredRelationsHolderStandsTheJudgeUpAndKeepsTheStor
 							taken.substrate
 						)
 					),
-					Effect.scoped
+					Effect.scoped,
+					bounded
 				),
 		oracle: {
 			kind: "specification",

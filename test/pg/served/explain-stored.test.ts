@@ -34,6 +34,7 @@ import {
 	readers,
 	worldOf
 } from "#test/pg/served/explain-stored.fixtures.ts"
+import { bounded } from "#test/support/deadline.ts"
 import { loadMigrated } from "#test/support/install-migrate.ts"
 import { member, withServedDb } from "#test/support/served-db.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
@@ -152,7 +153,7 @@ export const aReadOfAStoredRelationExplainsOverItsTableAndAnUnnamedTableIsRefuse
 							taken.substrate
 						)
 					})
-				),
+				).pipe(bounded),
 			oracle: {
 				kind: "postgresql",
 				name: "PostgreSQL's catalog, the indexes it holds on each table the served file names, and the places the case loads"

@@ -25,6 +25,7 @@ import {
 	stated
 } from "#test/pg/write/entry-owner-append/shadowed-count.fixtures.ts"
 import { writeAnswerOf } from "#test/support/calls.ts"
+import { bounded } from "#test/support/deadline.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
 import { servedFixture } from "#test/support/served-db.ts"
 import { ownerSession, Substrate } from "#test/support/substrate/substrate.ts"
@@ -96,7 +97,8 @@ export const aMutableOwnerInsertedThroughAnEntryFieldNamedAsItsCountStoresTheFie
 							taken.substrate
 						)
 					),
-					Effect.scoped
+					Effect.scoped,
+					bounded
 				),
 		oracle: {
 			kind: "specification",

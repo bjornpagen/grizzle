@@ -40,6 +40,7 @@ import {
 	rewriteCase,
 	situations
 } from "#test/pg/closed/null-rewrites.fixtures.ts"
+import { bounded } from "#test/support/deadline.ts"
 import { Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
 
 /**
@@ -58,7 +59,7 @@ export const everyRewriteOfAComparisonComputesExactlyTheComparisonsPlainMeaningI
 					rewriteCase(value, c2),
 					Substrate,
 					Effect.map(substrate, (taken) => taken.substrate)
-				),
+				).pipe(bounded),
 		oracle: {
 			kind: "specification",
 			name: "each comparison's plain meaning over the drawn values: texts by code point, a pattern of letters, IEEE 754's division and order, and two-valued AND, OR and NOT"

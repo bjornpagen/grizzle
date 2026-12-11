@@ -45,6 +45,7 @@ import { placeholderToken } from "#compiler/sql/print.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { oneOf } from "#test/support/calls.ts"
 import { chunked, joined } from "#test/support/chunked.ts"
+import { bounded } from "#test/support/deadline.ts"
 import { type IdValue, toId } from "#test/support/ids.ts"
 import { decodersIn, servedSourcedLayer } from "#test/support/live-layer.ts"
 import { migrationFolders } from "#test/support/migrate/kit.ts"
@@ -764,7 +765,7 @@ const runOpen = (r: Workspace, model: Model) =>
 							Effect.scoped
 						),
 						servedSourcedLayer(decoderOf, servedConfigOf(connection, servedV2))
-					)
+					).pipe(bounded)
 				: withLayer(
 						Db.open(servedV1.roles.reader, {}).pipe(
 							Effect.flatMap((db) =>
@@ -773,7 +774,7 @@ const runOpen = (r: Workspace, model: Model) =>
 							Effect.scoped
 						),
 						servedSourcedLayer(decoderOf, servedConfigOf(connection, servedV1))
-					)
+					).pipe(bounded)
 		const read: Effect.Effect<unknown, OpenError | CallError> = Effect.scope.pipe(
 			Effect.flatMap((scope) => decodersIn(substrate, scope)),
 			Effect.flatMap(readIn),

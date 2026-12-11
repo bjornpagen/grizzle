@@ -29,6 +29,7 @@ import {
 	filesTemplate
 } from "#test/pg/fields/bytes-family.fixtures.ts"
 import { writeAnswerOf, listedRows } from "#test/support/calls.ts"
+import { bounded } from "#test/support/deadline.ts"
 import { openedIn } from "#test/support/pg/reads/support.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
 import { uuidOf } from "#test/support/unit/write/changeset/fixtures.ts"
@@ -112,7 +113,7 @@ export const aFamilysBytesMembersReadTheirStoredSuffixInChunksAndWriteEachRePlac
 							Effect.scoped
 						)
 					}).pipe(Effect.scoped, Effect.provideService(Substrate, taken.substrate))
-				),
+				).pipe(bounded),
 		oracle: {
 			kind: "second-implementation",
 			name: "the drawn values in slot order, less the one deleted"

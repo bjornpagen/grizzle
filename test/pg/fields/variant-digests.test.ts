@@ -28,6 +28,7 @@ import {
 	space
 } from "#test/pg/fields/variant-digests.fixtures.ts"
 import { listedRows, writeAnswerOf } from "#test/support/calls.ts"
+import { bounded } from "#test/support/deadline.ts"
 import { openedIn } from "#test/support/pg/reads/support.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
 
@@ -94,7 +95,7 @@ export const aVariantsImageOfEveryArmTypeIsPostgreSQLsAndItsIdentity = property.
 						Effect.scoped
 					)
 				}).pipe(Effect.scoped, Effect.provideService(Substrate, taken.substrate))
-			),
+			).pipe(bounded),
 	oracle: {
 		kind: "postgresql",
 		name: "PostgreSQL's own image of each value, and the reference model's identity"
