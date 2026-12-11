@@ -95,7 +95,10 @@ const acceptingRuntime = (
 	return stub
 }
 
-/** A generated upgrade refusal: an arbitrary non-101 HTTP status, a 101 without `.webSocket`, or a fetch error. */
+/**
+ * A generated upgrade refusal: an arbitrary non-101 HTTP status carrying a socket, so its status alone refuses it, a 101
+ * without `.webSocket`, or a fetch error.
+ */
 type RefusalCase =
 	| { readonly kind: "http-status"; readonly status: number }
 	| { readonly kind: "missing-socket" }
@@ -112,11 +115,45 @@ const refusalGen: Gen<RefusalCase> = (source) => {
 /** A synthetic header secret that must never leak into a close reason. */
 const syntheticSecret = "synthetic-upgrade-token"
 
+/**
+ * A socket a refused upgrade's response carries anyway: accepted, it closes cleanly after a yield, so a refusal that
+ * accepted it would dispatch `open` and a clean `close` where the refusal's `error` and unclean `close` belong.
+ */
+const strayWebSocket = (): FetchUpgradedWebSocket => {
+	const listeners = new Map<string, ReadonlyArray<(event: unknown) => void>>()
+	return {
+		binaryType: "blob",
+		accept: () => {
+			Effect.runFork(
+				Effect.yieldNow.pipe(
+					Effect.andThen(
+						Effect.sync(() => {
+							for (const listener of listeners.get("close") ?? []) {
+								listener({ code: 1000, reason: "", wasClean: true })
+							}
+						})
+					)
+				)
+			)
+		},
+		send: () => undefined,
+		close: () => undefined,
+		addEventListener: (type, listener) => {
+			listeners.set(type, [...(listeners.get(type) ?? []), listener])
+		}
+	}
+}
+
 /** A runtime `fetch` exhibiting one refusal case. */
 const refusingRuntime = (refusal: RefusalCase): typeof globalThis.fetch => {
 	switch (refusal.kind) {
 		case "http-status":
-			return () => Promise.resolve(new Response(null, { status: refusal.status }))
+			return () =>
+				Promise.resolve(
+					Object.assign(new Response(null, { status: refusal.status }), {
+						webSocket: strayWebSocket()
+					})
+				)
 		case "missing-socket":
 			return () =>
 				Promise.resolve(Object.defineProperty(new Response(null), "status", { value: 101 }))
@@ -242,7 +279,7 @@ export const fetchWebSocketRefusesNon101AndFetchFailures = property.explore(refu
 			file: "packages/grizzle/src/adapter/wire/fetch-websocket.ts",
 			original: "\tresponse.status === switchingProtocols &&",
 			replacement: "\tresponse.status >= switchingProtocols &&",
-			why: "Non-101 responses would not be rejected by status check alone."
+			why: "A response of a status past 101 carrying a socket is accepted: it dispatches open and a clean close where the refusal's error and unclean close belong."
 		}
 	]
 })

@@ -48,11 +48,23 @@ const abnormalClosure = 1006
  */
 const switchingProtocols = 101
 
-/** Options for opening a `PgWebSocket` through a `fetch` upgrade request carrying custom headers. */
+/**
+ * How a `PgWebSocket` is opened through a `fetch` upgrade request: the `fetch` that sends it and the headers it carries
+ * beside `upgrade: websocket`, none an empty record.
+ */
 export type FetchWebSocketOptions = Readonly<{
 	readonly fetch: typeof globalThis.fetch
-	readonly headers?: Readonly<Record<string, string>>
+	readonly headers: Readonly<Record<string, string>>
 }>
+
+/**
+ * Where a fetch-upgraded connection stands: its upgrade under way; closed by its caller before the upgrade answered,
+ * so the socket it answers is closed at once; or open, its socket accepted. Only an open connection holds a socket.
+ */
+type Connection =
+	| Readonly<{ kind: "upgrading" }>
+	| Readonly<{ kind: "closedEarly" }>
+	| Readonly<{ kind: "open"; socket: FetchUpgradedWebSocket }>
 
 /** Extracts the runtime WebSocket from a `101` response, or none for any other status or missing socket. */
 const upgradedOf = (response: Response): Option.Option<FetchUpgradedWebSocket> =>
@@ -71,7 +83,7 @@ const httpUrlOf = (url: string): string =>
 			: url
 
 /**
- * Opens a `PgWebSocket` through a `fetch` implementation with `Upgrade: websocket` and optional custom request headers
+ * Opens a `PgWebSocket` through a `fetch` implementation with `Upgrade: websocket` and the caller's request headers
  * (such as `Authorization`), for runtimes whose `new WebSocket(url)` cannot attach headers but whose `fetch` answers a
  * `101` response carrying `.webSocket` (e.g. Cloudflare Workers).
  *
@@ -88,10 +100,7 @@ export const fetchWebSocket =
 				listener(event)
 			}
 		}
-		const state: { socket: Option.Option<FetchUpgradedWebSocket>; closed: boolean } = {
-			socket: Option.none(),
-			closed: false
-		}
+		let connection: Connection = { kind: "upgrading" }
 		const refused = (reason: string) => {
 			dispatch("error", {})
 			dispatch("close", { code: abnormalClosure, reason, wasClean: false })
@@ -99,11 +108,12 @@ export const fetchWebSocket =
 		const accepted = (socket: FetchUpgradedWebSocket) => {
 			socket.binaryType = "arraybuffer"
 			socket.accept()
-			state.socket = Option.some(socket)
+			const closedEarly = connection.kind === "closedEarly"
+			connection = { kind: "open", socket }
 			socket.addEventListener("message", (event) => dispatch("message", event))
 			socket.addEventListener("close", (event) => dispatch("close", event))
 			socket.addEventListener("error", (event) => dispatch("error", event))
-			if (state.closed) {
+			if (closedEarly) {
 				socket.close()
 			} else {
 				dispatch("open", {})
@@ -138,17 +148,24 @@ export const fetchWebSocket =
 				listeners.set(type, [...(listeners.get(type) ?? []), listener])
 			},
 			send: (data) => {
-				Option.getOrThrowWith(
-					state.socket,
-					() =>
-						new WebSocketFailed({
-							fault: { kind: "closed", code: abnormalClosure, reason: "sent before open" }
-						})
-				).send(data)
+				if (connection.kind !== "open") {
+					throw new WebSocketFailed({
+						fault: { kind: "closed", code: abnormalClosure, reason: "sent before open" }
+					})
+				}
+				connection.socket.send(data)
 			},
 			close: () => {
-				state.closed = true
-				Option.map(state.socket, (socket) => socket.close())
+				switch (connection.kind) {
+					case "upgrading":
+						connection = { kind: "closedEarly" }
+						return
+					case "closedEarly":
+						return
+					case "open":
+						connection.socket.close()
+						return
+				}
 			}
 		}
 	}

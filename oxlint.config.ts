@@ -51,6 +51,7 @@ const DICTIONARY_MINTS = [
 	"test/types/api/command-refusals.dictionary.ts",
 	"test/types/api/results.dictionary.ts",
 	"test/types/api/surface.dictionary.ts",
+	"test/types/api/fetch-websocket.dictionary.ts",
 	"test/types/api/untyped.dictionary.ts",
 	"test/types/changeset/bind-scope.dictionary.ts",
 	"test/types/changeset/budget/members.dictionary.ts",
