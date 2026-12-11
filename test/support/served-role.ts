@@ -1,10 +1,9 @@
 import { Array as Arr, Data, Effect, Result } from "effect"
 import { changeCall } from "#adapter/apply/collect.ts"
-import { encodedInputs, inputApplyError, runWrite } from "#adapter/apply/run.ts"
+import { fitWrite, hostRejection, inputApplyError, runWrite } from "#adapter/apply/run.ts"
 import { dbChangeFrame, type ServedDbContext } from "#adapter/db/context.ts"
 import { fromEngine } from "#adapter/engine.ts"
 import { type ApplyError, ExecutionFailure, TransportFailure } from "#adapter/errors/execution.ts"
-import { applyOutcome } from "#adapter/outcomes/index.ts"
 import { type SnapshotCompiled, snapshotCompiled } from "#adapter/served/compile.ts"
 import { boundReads, type CompiledEntry } from "#adapter/served/forms.ts"
 import { builtLogin, type LayerRole, ownLoginOver } from "#adapter/served/login.ts"
@@ -132,24 +131,19 @@ export const runEntry = <R>(
 			changeCall("the suite's ChangeSet", entry, params),
 			inputApplyError
 		)
-		const inputs = yield* Effect.mapError(encodedInputs(entry, call), inputApplyError)
-		if (inputs.kind === "rejected") {
-			return applyOutcome.invariantRejected(
-				{ kind: "every", laws: [inputs.refused] },
-				inputs.witness
-			)
+		const fitted = yield* fitWrite(
+			dbChangeFrame(ctx, entry.program.immediate, entry.program.advice, transactionFrameClock),
+			entry,
+			call,
+			reads.success,
+			ctx.wire
+		)
+		if (fitted.kind === "rejected") {
+			return hostRejection<R>(fitted)
 		}
 		return yield* ctx.pool.lease.pipe(
 			Effect.mapError(leaseRefused((reason) => new TransportFailure({ reason }))),
-			Effect.flatMap((session) =>
-				runWrite(
-					session,
-					dbChangeFrame(ctx, entry.program.immediate, entry.program.advice, transactionFrameClock),
-					entry,
-					inputs,
-					reads.success
-				)
-			),
+			Effect.flatMap((session) => runWrite(session, fitted)),
 			Effect.scoped
 		)
 	})

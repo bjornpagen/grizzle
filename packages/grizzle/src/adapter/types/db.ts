@@ -1,4 +1,5 @@
 import type { Effect, Stream } from "effect"
+import type { FittedCall, UnitRefused, UnitsConflict } from "#adapter/apply/fitted.ts"
 import type { OpenError } from "#adapter/errors/execution.ts"
 import type { DbLayerService, ServedRole } from "#adapter/types/layer.ts"
 import type {
@@ -180,7 +181,10 @@ type CallsOf<Sh, In, A, Ps, Key extends boolean, V, Ev, N extends string> = [Sh]
 ]
 	? OnceCall<In, A, Ps, Key, V, N> & ReadExplain<In, A, Ps, Key>
 	: [Sh] extends ["write"]
-		? OnceCall<In, A, Ps, Key, V, N> & WatchCall<In, A, Ps, Key, Ev> & ChangeExplain<In, A, Ps, Key>
+		? OnceCall<In, A, Ps, Key, V, N> &
+				WatchCall<In, A, Ps, Key, Ev> &
+				ChangeExplain<In, A, Ps, Key> &
+				ChangeFit<In, A, Ps, Key, V, N>
 		: OnceCall<In, A, Ps, Key, V, N> & WatchCall<In, A, Ps, Key, Ev> & ReadExplain<In, A, Ps, Key>
 
 /**
@@ -245,6 +249,44 @@ export interface ChangeExplain<In, A, Ps, Key extends boolean> extends MeasureOf
 		...input: CallArgs<I, In, InputCheckOf<I, In, A, Ps, Key>>
 	): Effect.Effect<ReadonlyArray<StatementPlan>, CallError>
 }
+
+/**
+ * A served change member's call split at its lease, and a loader's units packed into calls, every call bound once:
+ *
+ * - `fit(input)`: the call fitted before any session is leased: its input admitted, its facts normalized and bound, its
+ *   flight encoded, and that flight checked against every bound of its wire, each column's array (elements, bytes and
+ *   the bytes PostgreSQL holds it in), each statement's Bind and the whole flight, as its leased session checks them.
+ *   It fails with the CallError its once would, a refusal of its laws the host decides among them, and answers a
+ *   FittedCall holding the encoded call and how it fits (CallFit).
+ * - `run(fitted)`: a fitted call's one transaction, sent as it was fitted, answered as once answers. `once(input)` is
+ *   `fit` then `run`.
+ * - `pack({ params, units })`: a loader's units, each a facts record its member takes whole, packed in order into
+ *   fitted calls under `params`, each the longest run of the next units whose flight fits (apply/pack.ts). A unit
+ *   refused alone fails it as UnitRefused, at its position; two units each admitted alone that state different facts at
+ *   one key fail it as UnitsConflict, naming both.
+ */
+export interface ChangeFit<In, A, Ps, Key extends boolean, V, N extends string> {
+	fit<const I>(
+		...input: CallArgs<I, In, InputCheckOf<I, In, A, Ps, Key>>
+	): Effect.Effect<FittedCallOf<V>, CallError<N>>
+	run(fitted: FittedCallOf<V>): Effect.Effect<V, CallError<N>>
+	pack(given: PackOf<In>): Stream.Stream<PackedCall<V>, CallError<N> | UnitRefused | UnitsConflict>
+}
+
+/** A call pack gives: the units it holds, `first` to `last` of the loader's, in order, and the call fitted. */
+export interface PackedCall<V> {
+	readonly first: number
+	readonly last: number
+	readonly call: FittedCallOf<V>
+}
+
+/** A FittedCall of a member whose once answers V: one member's fitted call is no other's. */
+export type FittedCallOf<V> = FittedCall & Phantom<{ readonly value: Invariant<V> }>
+
+/** What a change member's pack takes: its call's params, and its units, each a facts record of its input's. */
+export type PackOf<In> = In extends { readonly params: infer P; readonly facts: infer F }
+	? { readonly params: P; readonly units: Iterable<F> }
+	: never
 
 /**
  * What a ChangeSet's application answers: a committed one's outcome, the one a write member's call answers (live

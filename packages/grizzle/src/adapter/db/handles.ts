@@ -1,14 +1,25 @@
 import * as Arr from "effect/Array"
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
+import * as Rec from "effect/Record"
 import * as Result from "effect/Result"
 import type * as Scope from "effect/Scope"
 import * as Stream from "effect/Stream"
 import {
+	type FittedCall,
+	fittedCall,
+	fittedWrite,
+	UnitRefused,
+	UnitsConflict
+} from "#adapter/apply/fitted.ts"
+import { type FitRun, type PackFailure, packedCalls } from "#adapter/apply/pack.ts"
+import {
 	type HostCall,
+	type FittedWrite,
+	fitWrite,
+	type HostRejection,
 	hostRejection,
 	inputApplyError,
-	encodedInputs,
 	runWrite
 } from "#adapter/apply/run.ts"
 import { dbChangeFrame, type DbClock, type ServedDbContext } from "#adapter/db/context.ts"
@@ -75,6 +86,8 @@ import {
 	calledInput,
 	clockInstantName,
 	defect,
+	isList,
+	isRecord,
 	encodeFailure,
 	type RouteKey,
 	slotPlace,
@@ -637,36 +650,53 @@ const frameClockOf = (clock: DbClock, params: ParamValues): FrameClock => {
 }
 
 /**
- * One application of a loaded ChangeSet for `host`: its inputs readied on the host, a same-key pair the host already
- * refuses answered as invariant-rejected before any SQL, else its one transaction on a session of the Db's pool, whose
- * acquisition's refusal is a TransportFailure at stage acquire.
+ * A loaded ChangeSet's call for `host` fitted before any session is leased (run.ts fitWrite): its inputs encoded as its
+ * flight sends them, a same-key pair the host already refuses answered as invariant-rejected before any SQL, and its
+ * flight measured by the checks its leased session makes, in its Db's frame.
  */
+const fitChange = (
+	ctx: ServedDbContext,
+	change: LoadedChange,
+	host: HostCall
+): Effect.Effect<FittedWrite<unknown> | HostRejection, ApplyError> =>
+	fitWrite(
+		dbChangeFrame(
+			ctx,
+			change.entry.program.immediate,
+			change.entry.program.advice,
+			frameClockOf(ctx.dbClock, host.params)
+		),
+		change.entry,
+		host,
+		change.reads,
+		ctx.wire
+	)
+
+/**
+ * A fitted call's one transaction on a session of the Db's pool (run.ts runWrite), whose acquisition's refusal is a
+ * TransportFailure at stage acquire; a host rejection answered as invariant-rejected, before any SQL.
+ */
+const runFitted = (
+	ctx: ServedDbContext,
+	fitted: FittedWrite<unknown> | HostRejection
+): Effect.Effect<ApplyOutcome<unknown>, ApplyError> =>
+	fitted.kind === "rejected"
+		? Effect.succeed(hostRejection(fitted))
+		: Effect.mapError(
+				ctx.pool.lease,
+				leaseRefused((reason) => new TransportFailure({ reason }))
+			).pipe(
+				Effect.flatMap((session) => runWrite(session, fitted)),
+				Effect.scoped
+			)
+
+/** One application of a loaded ChangeSet for `host`: its call fitted (`fitChange`), then run (`runFitted`). */
 const applyChange = (
 	ctx: ServedDbContext,
 	change: LoadedChange,
 	host: HostCall
 ): Effect.Effect<ApplyOutcome<unknown>, ApplyError> =>
-	Effect.gen(function* () {
-		const frame = dbChangeFrame(
-			ctx,
-			change.entry.program.immediate,
-			change.entry.program.advice,
-			frameClockOf(ctx.dbClock, host.params)
-		)
-		const lease = Effect.mapError(
-			ctx.pool.lease,
-			leaseRefused((reason) => new TransportFailure({ reason }))
-		)
-		const prepared = yield* Effect.mapError(encodedInputs(change.entry, host), inputApplyError)
-		if (prepared.kind === "rejected") {
-			return hostRejection(prepared)
-		}
-		const inputs = prepared
-		return yield* lease.pipe(
-			Effect.flatMap((session) => runWrite(session, frame, change.entry, inputs, change.reads)),
-			Effect.scoped
-		)
-	})
+	Effect.flatMap(fitChange(ctx, change, host), (fitted) => runFitted(ctx, fitted))
 
 /**
  * A committed application's outcome, or the refusal it is: accepted, with its counts and read-backs; unchanged, with
@@ -722,6 +752,122 @@ const changeWrite =
 			Effect.flatMap((outcome) => Effect.fromResult(writtenOf(outcome)))
 		)
 
+/**
+ * A change member's fit, run and pack (types/db ChangeFit): `fit`, a call fitted before any session is leased
+ * (`fitChange`), refused as once refuses it; `run`, a fitted call's one transaction (`runFitted`), answered as once
+ * answers it; `pack`, a loader's units packed into fitted calls in order (apply/pack.ts packedCalls). Once is fit then
+ * run (`applyChange`): the same code.
+ */
+export interface ChangeFits {
+	readonly fit: (input: unknown) => Effect.Effect<FittedCall, AnswerFailure<"change">>
+	readonly run: (call: FittedCall) => Effect.Effect<WrittenOutcome, AnswerFailure<"change">>
+	readonly pack: (given: {
+		readonly params: unknown
+		readonly units: Iterable<unknown>
+	}) => Stream.Stream<
+		{ readonly first: number; readonly last: number; readonly call: FittedCall },
+		AnswerFailure<"change"> | UnitRefused | UnitsConflict
+	>
+}
+
+const changeFits = (ctx: ServedDbContext, change: LoadedChange): ChangeFits => {
+	/** A fitted call of `host`, or the refusal once would meet: a host rejection as its outcome's CallError. */
+	const fitted = (host: HostCall): Effect.Effect<FittedCall, AnswerFailure<"change">> =>
+		fitChange(ctx, change, host).pipe(
+			Effect.mapError(applyCallError),
+			Effect.flatMap((write) =>
+				write.kind === "rejected"
+					? Effect.fail(rejectionError(write))
+					: Effect.succeed(fittedCall(write))
+			)
+		)
+	/** The fit of `units`, a run of a loader's units, their facts concatenated member by member, under `params`. */
+	const fitRun =
+		(params: unknown): FitRun =>
+		(units) =>
+			changeInput(ctx.dbClock, change, { params, facts: concatenated(units) }).pipe(
+				Effect.mapError(inputApplyError),
+				Effect.flatMap((host) => fitChange(ctx, change, host))
+			)
+	return {
+		fit: (input) =>
+			changeInput(ctx.dbClock, change, input).pipe(
+				Effect.mapError((reason) => applyCallError(inputApplyError(reason))),
+				Effect.flatMap(fitted)
+			),
+		run: (call) => {
+			const write = fittedWrite(call)
+			return write.entry === change.entry
+				? runFitted(ctx, write).pipe(
+						Effect.mapError(applyCallError),
+						Effect.flatMap((outcome) => Effect.fromResult(writtenOf(outcome)))
+					)
+				: defect("a FittedCall is run by the member that fitted it")
+		},
+		pack: (given) =>
+			packedCalls(given.units, fitRun(given.params), ctx.wire.limits).pipe(
+				Stream.map((packed) => ({
+					first: packed.first,
+					last: packed.last,
+					call: fittedCall(packed.write)
+				})),
+				Stream.mapError(packError)
+			)
+	}
+}
+
+/** A unit's refusal as the CallError its once would meet: a host rejection as its outcome's. */
+const unitError = (error: ApplyError | HostRejection): AnswerFailure<"change"> =>
+	"_tag" in error ? applyCallError(error) : rejectionError(error)
+
+/** A host rejection as the CallError its once meets (writtenOf). */
+const rejectionError = (rejection: HostRejection): AnswerFailure<"change"> => {
+	const written = writtenOf(hostRejection(rejection))
+	return Result.isFailure(written) ? written.failure : defect("a host rejection is refused")
+}
+
+/** Packing's refusal as a handle's: each refusal as the CallError its once would meet, a unit's with its position. */
+const packError = (failure: PackFailure): AnswerFailure<"change"> | UnitRefused | UnitsConflict => {
+	switch (failure.kind) {
+		case "run":
+			return applyCallError(failure.error)
+		case "unit":
+			return new UnitRefused({ unit: failure.unit, error: unitError(failure.error) })
+		case "conflict":
+			return new UnitsConflict({
+				first: failure.first,
+				second: failure.second,
+				error: rejectionError(failure.rejection)
+			})
+	}
+}
+
+/**
+ * A run of units' facts as one call's: records merged key by key, and each array member's facts, an array, concatenated
+ * in the units' order; a value of no other shape is its first unit's, which its fit alone admitted.
+ */
+const concatenated = (units: ReadonlyArray<unknown>): unknown => {
+	if (Arr.every(units, isList)) {
+		const facts: Array<unknown> = []
+		for (const unit of units) {
+			for (const fact of unit) {
+				facts.push(fact)
+			}
+		}
+		return facts
+	}
+	if (Arr.every(units, isRecord)) {
+		const keys = new Set(Arr.flatMap(units, Rec.keys))
+		return Rec.fromEntries(
+			Arr.map([...keys], (key) => [
+				key,
+				concatenated(Arr.flatMap(units, (unit) => (Rec.has(unit, key) ? [unit[key]] : [])))
+			])
+		)
+	}
+	return units[0]
+}
+
 /** The change a Db runs: the one compiled for the fill contexts its claims hold a fact of. */
 export const variantOf = (ctx: ServedDbContext, variants: LoadedVariants): LoadedChange =>
 	variantOn(variants, (context) => ctx.claims.has(context))
@@ -741,6 +887,20 @@ export const readCallOf = (
 			return Option.some(work.parse)
 		case "change":
 			return Option.none()
+	}
+}
+
+/** A change member's fit, run and pack as its handle holds them: its fit typed by its caller's input (Typed). */
+const fitsOf = (fits: ChangeFits, typed: Typed): object => ({ ...fits, fit: typed(fits.fit) })
+
+/** A loaded change member's fit, run and pack over a Db's context (`changeFits`); a read member has none. */
+export const memberFits = (ctx: ServedDbContext, member: LoadedMember): ChangeFits => {
+	const work = workOf(ctx, member)
+	switch (work.kind) {
+		case "read":
+			return defect(`the read member ${member.name} fits no call`)
+		case "change":
+			return changeFits(ctx, work.change)
 	}
 }
 
@@ -893,7 +1053,8 @@ export const servedHandles = (
 		const typed = typedBy(callerInput(member))
 		handles[member.name] = Object.freeze({
 			...handleCalls(workCalls(ctx, work), typed),
-			...explainsOf(workExplains(ctx, installed, work), typed)
+			...explainsOf(workExplains(ctx, installed, work), typed),
+			...(work.kind === "change" ? fitsOf(changeFits(ctx, work.change), typed) : {})
 		})
 	}
 	return Object.freeze(handles)

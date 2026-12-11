@@ -59,7 +59,8 @@ import {
 	type WireQuery,
 	type SealedSession,
 	type Session,
-	type SessionSecret
+	type SessionSecret,
+	sessionSecret
 } from "#adapter/wire/session.ts"
 import type { BindFrame } from "#compiler/plan/change.ts"
 import type {
@@ -421,12 +422,12 @@ export const enterOf = (secret: SessionSecret, frame: Frame): PreparedStatement 
  * pg_plan_advice is refused at its seal, before it is leased (wire/pool.ts sealRefused), so no Db transaction meets it.
  */
 const asDb = (
-	sealed: SealedSession,
+	secret: SessionSecret,
 	frame: Frame
 ): Principal<FenceStep, PrologueRefused | StaleSnapshot> => ({
 	prologue: [
 		{ statement: frame.prologue.fence, step: "lock" },
-		{ statement: enterOf(sealed.secret, frame), step: "guard" }
+		{ statement: enterOf(secret, frame), step: "guard" }
 	],
 	immediate: frame.immediate,
 	refused: (step, failure) =>
@@ -903,15 +904,9 @@ const send = (
 	pipeline: ReadonlyArray<WireQuery>,
 	awaited: number
 ): Result.Result<Sent, InputTooLarge | StatementTooLarge> => {
-	const accounted = accountFlight(pipeline, session.messageMaxBytes, session.controls)
+	const accounted = flightBytes(pipeline, session, session.controls)
 	if (Result.isFailure(accounted)) {
 		return Result.fail(accounted.failure)
-	}
-	const bytes = accounted.success
-	if (bytes > session.flightMaxBytes) {
-		return Result.fail(
-			new InputTooLarge({ bound: { kind: "flight", bytes, limit: session.flightMaxBytes } })
-		)
 	}
 	const answers: Array<Received> = []
 	for (let index = 0; index < pipeline.length; index++) {
@@ -1613,10 +1608,56 @@ const nameBytes = (statement: BatchStatement): number =>
 export const bindLength = (statement: BatchStatement): number => {
 	let length = bindFixedBytes + nameBytes(statement)
 	for (const param of statement.params) {
-		length +=
-			bindParamFixedBytes + (typeof param === "string" ? utf8Length(param) : param.byteLength)
+		length += bindParamFixedBytes + paramBytes(param)
 	}
 	return length
+}
+
+/** A parameter's bytes in a Bind message: a text's UTF-8 bytes, a binary value's own. */
+export const paramBytes = (param: Param): number =>
+	typeof param === "string" ? utf8Length(param) : param.byteLength
+
+/**
+ * A served statement as its flight's bytes read it, nothing of its values but their lengths: its name, the length of
+ * its Parse (parseLength), and each parameter's bytes in its Bind (`params`).
+ */
+export interface StatementSize {
+	readonly name: StatementName
+	readonly parse: number
+	readonly params: ReadonlyArray<number>
+}
+
+/** The size of a served statement (StatementSize). */
+export const statementSize = (statement: PreparedStatement): StatementSize => ({
+	name: statement.text.name,
+	parse: parseLength(statement),
+	params: statement.params.map(paramBytes)
+})
+
+/** The length of a sized statement's Bind message, as bindLength counts a statement's. */
+export const sizedBind = (size: StatementSize): number => {
+	let length = bindFixedBytes + size.name.length
+	for (const bytes of size.params) {
+		length += bindParamFixedBytes + bytes
+	}
+	return length
+}
+
+/**
+ * The bytes a flight writes for its sized statements, as accountFlight counts a pipeline's: each statement's Bind,
+ * Describe, Execute and Sync, and the Parse of the first under each name; its controls and prologue not.
+ */
+export const sizedStatementsBytes = (sizes: ReadonlyArray<StatementSize>): number => {
+	let bytes = 0
+	const named = new Set<StatementName>()
+	for (const size of sizes) {
+		bytes += executedBytes(sizedBind(size))
+		if (!named.has(size.name)) {
+			named.add(size.name)
+			bytes += parsedBytes(size.parse)
+		}
+	}
+	return bytes
 }
 
 /**
@@ -1659,9 +1700,14 @@ const parseLength = (statement: BatchStatement): number =>
 	messageFields.end +
 	messageFields.typeCount
 
+/** A statement's Bind of `bind` bytes, as its length word counts it, then its Describe, Execute and Sync. */
+const executedBytes = (bind: number): number => messageFields.type + bind + portalBytes
+
+/** A statement's Parse of `parse` bytes, as its length word counts it, with its type byte. */
+const parsedBytes = (parse: number): number => messageFields.type + parse
+
 /** A statement's Bind, then its Describe, Execute and Sync. */
-const executionBytes = (statement: BatchStatement): number =>
-	messageFields.type + bindLength(statement) + portalBytes
+const executionBytes = (statement: BatchStatement): number => executedBytes(bindLength(statement))
 
 /**
  * The bytes of a flight as pg writes it in its one corked write (session.ts send), or its refusal: every query of
@@ -1695,9 +1741,74 @@ const accountFlight = (
 		if (parse > messageLimit) {
 			return Result.fail(new StatementTooLarge({ bytes: parse, limit: messageLimit }))
 		}
-		bytes += messageFields.type + parse
+		bytes += parsedBytes(parse)
 	}
 	return Result.succeed(bytes)
+}
+
+/**
+ * The bytes of `pipeline` as one flight writes it (accountFlight), or its refusal: a Parse past the longest message
+ * `limits` names, or a flight past the most one write carries, InputTooLarge (`flight`), so no flight is ever cut short
+ * by its own length. What `send` checks of every flight, and what a Db call's fit checks of its flight before any
+ * session is leased (`framedFit`).
+ */
+const flightBytes = (
+	pipeline: ReadonlyArray<WireQuery>,
+	limits: WireLimits,
+	controls: ControlTexts
+): Result.Result<number, InputTooLarge | StatementTooLarge> =>
+	Result.flatMap(accountFlight(pipeline, limits.messageMaxBytes, controls), (bytes) =>
+		bytes > limits.flightMaxBytes
+			? Result.fail(
+					new InputTooLarge({ bound: { kind: "flight", bytes, limit: limits.flightMaxBytes } })
+				)
+			: Result.succeed(bytes)
+	)
+
+/** The two bounds of what one flight writes: the longest message its server reads and the most one write carries. */
+export type WireLimits = Pick<Session, "messageMaxBytes" | "flightMaxBytes">
+
+/**
+ * The secret a Db call's flight is sized with before a session is leased (`framedFit`): the nil UUID. A session's
+ * secret is the UUID its seal returns (physical/ddl/session.ts), whose text, uuid_out's, is 36 characters for every
+ * UUID, so the prologue it enters, and the flight, are as long with any session's secret as with this.
+ *
+ * @formatConstant uuid_out's text: 32 hexadecimal digits in groups of 8, 4, 4, 4 and 12, hyphenated
+ */
+const sizingSecret = sessionSecret("00000000-0000-0000-0000-000000000000")
+
+/**
+ * How a Db call's flight fits its wire's bounds, found before any session is leased: `bytes`, the flight's, every
+ * message pg writes for it on a new connection (accountFlight), its frame's included; `largestBind`, the longest Bind
+ * message of its statements (bindLength).
+ */
+export interface FlightFit {
+	readonly bytes: number
+	readonly largestBind: number
+}
+
+/**
+ * The fit of `statements` sent framed in `frame` (runFramed) under `limits`, or the refusal runFramed would meet: a
+ * statement whose Bind passes the longest message (bindOverrun), a Parse past it (StatementTooLarge), or a flight
+ * past the most one write carries. The same checks, over the same pipeline (planOf), as the call's runFramed and send
+ * make on its leased session, sized with any session's secret's length (`sizingSecret`), so a call that fits here is
+ * refused by neither.
+ */
+export const framedFit = (
+	frame: Frame,
+	statements: ReadonlyArray<BatchStatement>,
+	limits: WireLimits,
+	controls: ControlTexts
+): Result.Result<FlightFit, InputTooLarge | StatementTooLarge> => {
+	const overrun = bindOverrun(statements, limits.messageMaxBytes)
+	if (overrun !== undefined) {
+		return Result.fail(overrun)
+	}
+	const plan = planOf([], asDb(sizingSecret, frame), statements, frame, "whole")
+	return Result.map(flightBytes(plan.pipeline, limits, controls), (bytes) => ({
+		bytes,
+		largestBind: statements.reduce((most, one) => Math.max(most, bindLength(one)), 0)
+	}))
 }
 
 /**
@@ -1741,7 +1852,7 @@ export const runFramed = <F extends Frame>(
 	Effect.suspend((): Effect.Effect<ReadonlyArray<BatchOutcome>, FlightFailure> => {
 		const overrun = bindOverrun(statements, session.messageMaxBytes)
 		return overrun === undefined
-			? runEntered(session, asDb(session, frame), statements, frame)
+			? runEntered(session, asDb(session.secret, frame), statements, frame)
 			: Effect.fail(overrun)
 	})
 

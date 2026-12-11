@@ -3,6 +3,7 @@ import * as Effect from "effect/Effect"
 import * as Predicate from "effect/Predicate"
 import * as Rec from "effect/Record"
 import * as Result from "effect/Result"
+import { wireLimits } from "#adapter/apply/run.ts"
 import {
 	attestedFacts,
 	type Claims,
@@ -260,6 +261,7 @@ export const servedContext = (
 			expiry: claims.expiry,
 			subscriptions: held.sessions.subscriptions,
 			pool: held.sessions.pool,
+			wire: { limits: wireLimits, controls: login.session },
 			dbClock: clock,
 			domain: held.role.domain
 		}

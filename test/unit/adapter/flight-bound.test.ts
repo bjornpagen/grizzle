@@ -125,8 +125,8 @@ export const theFlightBoundRefusesAFlightLongerThanOneWriteCarriesBeforeAnyByteO
 		kills: [
 			{
 				file: "packages/grizzle/src/adapter/wire/batch.ts",
-				original: "\tif (bytes > session.flightMaxBytes) {",
-				replacement: "\tif (bytes > session.flightMaxBytes + 1) {",
+				original: "\t\tbytes > limits.flightMaxBytes",
+				replacement: "\t\tbytes > limits.flightMaxBytes + 1",
 				why: "A flight one byte past its bound is written; the flight bound's property fails."
 			},
 			{

@@ -1,4 +1,5 @@
 import type { Effect } from "effect"
+import type { WireSession } from "#adapter/apply/run.ts"
 import type { Expiry } from "#adapter/db/claims.ts"
 import type { Subscriptions } from "#adapter/live/subscriptions.ts"
 import {
@@ -49,6 +50,11 @@ export interface ServedDbContext {
 	 */
 	readonly claims: ReadonlySet<string>
 	readonly pool: SessionPool
+	/**
+	 * What its calls' flights are fitted under before a session is leased (apply/run.ts WireSession): the bounds of its
+	 * pool's sessions' wire and the texts they send for a transaction's controls, its login's.
+	 */
+	readonly wire: WireSession
 	/** Whose clock the Db's calls read (DbClock). */
 	readonly dbClock: DbClock
 	/** When the Db's token stops authorizing it, read once from its verified claims: what ends its live reads. */

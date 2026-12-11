@@ -55,13 +55,15 @@ import {
 	type BatchOutcome,
 	type PreparedStatement,
 	type Flight,
+	framedFit,
 	joinFlights,
 	nothingImmediate,
 	oneShotStatement,
 	preparedStatement,
-	runFramed
+	runFramed,
+	type WireLimits
 } from "#adapter/wire/batch.ts"
-import type { SealedSession } from "#adapter/wire/session.ts"
+import type { ControlTexts, SealedSession } from "#adapter/wire/session.ts"
 import type { WrittenAt } from "#adapter/witness/classify.ts"
 import type { Unmatched } from "#adapter/witness/index.ts"
 import type {
@@ -92,9 +94,11 @@ import {
 	defect,
 	defined,
 	encodeFailure,
+	flightMaxBytes,
 	hostJudgement,
 	inForce,
 	interpretRows,
+	messageMaxBytes,
 	once,
 	slotPlace,
 	statementRelations
@@ -123,9 +127,14 @@ export interface BoundInputs extends ExecutionInputs {
 	readonly bound: BoundWrite
 }
 
-type HostInputs =
-	| BoundInputs
-	| { readonly kind: "rejected"; readonly refused: RefusedLaw; readonly witness: Witness }
+type HostInputs = BoundInputs | HostRejection
+
+/** The laws' rejection a call's host met as it bound it, before any SQL: the law refused and its witness. */
+export interface HostRejection {
+	readonly kind: "rejected"
+	readonly refused: RefusedLaw
+	readonly witness: Witness
+}
 
 /**
  * How readying an application's inputs fails, before any SQL: a codec refused an input, or an input's texts are past a
@@ -229,8 +238,7 @@ const boundWrite = (
 	entry: WriteEntry,
 	bound: ReturnType<typeof bindWrite>
 ): Result.Result<
-	| { readonly kind: "bound"; readonly bound: BoundWrite }
-	| Extract<HostInputs, { readonly kind: "rejected" }>,
+	{ readonly kind: "bound"; readonly bound: BoundWrite } | HostRejection,
 	InputFailure
 > => {
 	if (!bound.ok) {
@@ -283,7 +291,7 @@ export interface EncodedInputs extends ExecutionInputs {
 /** A call's write as its flight sends it, or the laws' rejection its host met (`firstWritten`). */
 type FirstWritten =
 	| { readonly kind: "written"; readonly written: WrittenStatements }
-	| Extract<HostInputs, { readonly kind: "rejected" }>
+	| HostRejection
 
 /**
  * A call's write bound by `bind` and its statements written as its flight sends them, or the laws' rejection its host
@@ -311,10 +319,7 @@ const firstWritten = (
 export const encodedInputs = (
 	entry: WriteEntry,
 	call: HostCall
-): Effect.Effect<
-	EncodedInputs | Extract<HostInputs, { readonly kind: "rejected" }>,
-	InputFailure
-> =>
+): Effect.Effect<EncodedInputs | HostRejection, InputFailure> =>
 	Effect.gen(function* () {
 		const host = yield* declaredParams(entry.program.params, call.params, call.bound)
 		const bind = binder(entry, call.members, host)
@@ -656,19 +661,103 @@ const witnessContext = (entry: WriteEntry, stated: () => StatedRows): WitnessCon
 }
 
 /**
+ * How a call's flight fits its wire's bounds, found before any session is leased (wire/batch.ts framedFit): its
+ * statements, the write's and the read-backs'; its bytes, every message pg writes for it on a new connection, and the
+ * most one write carries; its longest Bind message, and the longest message PostgreSQL reads.
+ */
+export interface CallFit {
+	readonly statements: number
+	readonly flightBytes: number
+	readonly flightLimit: number
+	readonly largestBind: number
+	readonly messageLimit: number
+}
+
+/**
+ * A call's write fitted before any session is leased (`fitWrite`): its frame, its write, its encoded inputs and its
+ * read-backs' statements, the one encoding its flight sends, and how that flight fits its wire's bounds (CallFit). A
+ * leased session runs it as it is (runWrite), so nothing of the call is bound or encoded twice.
+ */
+export interface FittedWrite<R> {
+	readonly kind: "fitted"
+	readonly frame: Frame
+	readonly entry: WriteEntry
+	readonly inputs: EncodedInputs
+	readonly reads: BoundReads<R>
+	readonly backs: SentReadBacks
+	readonly fit: CallFit
+}
+
+/**
+ * The bounds every flight of a Db's calls is written under: the longest message PostgreSQL reads and the most one write
+ * carries (core/wire.ts), which every session of a pool holds (wire/session.ts Session).
+ */
+export const wireLimits: WireLimits = { messageMaxBytes, flightMaxBytes }
+
+/**
+ * A call's write fitted before any session is leased (FittedWrite): its inputs encoded as its flight sends them
+ * (`encodedInputs`), its read-backs' statements, and its flight measured by the checks its leased session makes
+ * (wire/batch.ts framedFit), so a call past a bound of its wire is refused here, before any lease, as the InputTooLarge
+ * or StatementTooLarge its flight would meet; or the laws' rejection its host met.
+ */
+export const fitWrite = <R>(
+	frame: Frame,
+	entry: WriteEntry,
+	call: HostCall,
+	reads: BoundReads<R>,
+	wire: WireSession
+): Effect.Effect<FittedWrite<R> | HostRejection, ApplyError> =>
+	Effect.gen(function* () {
+		const inputs = yield* Effect.mapError(encodedInputs(entry, call), inputApplyError)
+		if (inputs.kind === "rejected") {
+			return inputs
+		}
+		const backs = yield* sentReadBacks(reads, inputs)
+		const statements = [...inputs.written.statements, ...backs.backs.statements]
+		const fit = yield* framedFit(frame, statements, wire.limits, wire.controls).pipe(
+			Effect.fromResult,
+			Effect.mapError((reason) => new ExecutionFailure({ reason }))
+		)
+		return {
+			kind: "fitted",
+			frame,
+			entry,
+			inputs,
+			reads,
+			backs,
+			fit: {
+				statements: statements.length,
+				flightBytes: fit.bytes,
+				flightLimit: wire.limits.flightMaxBytes,
+				largestBind: fit.largestBind,
+				messageLimit: wire.limits.messageMaxBytes
+			}
+		}
+	})
+
+/**
+ * What a call's flight is fitted under (`fitWrite`): the bounds of its wire, which every session of its pool holds
+ * (`wireLimits`), and the texts its sessions send for its transaction's controls.
+ */
+export interface WireSession {
+	readonly limits: WireLimits
+	readonly controls: ControlTexts
+}
+
+/** A write's read-backs sent behind its statements, and their statements as one flight (`sentReadBacks`). */
+interface SentReadBacks {
+	readonly sent: ReadonlyArray<Extract<ReadBackRun, { readonly kind: "sent" }>>
+	readonly backs: Flight<ReadonlyArray<ReadonlyArray<Row>>, UnreadableAnswer>
+}
+
+/**
  * The read-backs sent behind a write's statements, a riding one's statements being parts of the write statement it rides,
  * each bound over `inputs`, and their statements as one flight.
  */
 const sentReadBacks = <R>(
 	reads: BoundReads<R>,
 	inputs: ExecutionInputs
-): Effect.Effect<
-	{
-		readonly sent: ReadonlyArray<Extract<ReadBackRun, { readonly kind: "sent" }>>
-		readonly backs: Flight<ReadonlyArray<ReadonlyArray<Row>>, UnreadableAnswer>
-	},
-	ApplyError
-> => {
+): Effect.Effect<SentReadBacks, ApplyError> => {
 	const sent = Arr.flatMap(reads.runs.runs, (run) => (run.kind === "sent" ? [run] : []))
 	return Effect.mapBoth(
 		Effect.forEach(sent, (run) => readBackFlight(run, inputs)),
@@ -718,16 +807,14 @@ const readBackRows = (
  */
 export const runWrite = <R>(
 	session: SealedSession,
-	frame: Frame,
-	entry: WriteEntry,
-	inputs: EncodedInputs,
-	reads: BoundReads<R>
+	fitted: FittedWrite<R>
 ): Effect.Effect<ApplyOutcome<R>, ApplyError> =>
 	Effect.gen(function* () {
+		const { frame, entry, inputs, reads } = fitted
+		const { sent: sentBacks, backs } = fitted.backs
 		const flight = entry.program
 		/** A refusal judged over the rows the ChangeSet states as the write statements fill them, bound again for it. */
 		const context = witnessContext(entry, () => inputs.again().stated)
-		const { sent: sentBacks, backs } = yield* sentReadBacks(reads, inputs)
 		/** The write's statements, each one execution over every fact of the call. */
 		const writes = inputs.written
 		const ran = yield* Effect.result(
@@ -814,7 +901,5 @@ export const runWrite = <R>(
  * A call's rejection by the laws its host judges as it binds it (hostInputs `rejected`): the law and the witness, the
  * call's answer as it stands.
  */
-export const hostRejection = <R>(
-	rejected: Extract<HostInputs, { readonly kind: "rejected" }>
-): ApplyOutcome<R> =>
+export const hostRejection = <R>(rejected: HostRejection): ApplyOutcome<R> =>
 	applyOutcome.invariantRejected({ kind: "every", laws: [rejected.refused] }, rejected.witness)

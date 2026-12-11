@@ -38,8 +38,8 @@ export const handle = boxAgreement(finite(word(handleBox)), {
 		},
 		{
 			file: "packages/grizzle/src/adapter/types/db.ts",
-			original: "& WatchCall<In, A, Ps, Key, Ev> & ChangeExplain<In, A, Ps, Key>",
-			replacement: "& WatchCall<In, A, Ps, Key, Ev> & ReadExplain<In, A, Ps, Key>",
+			original: "\t\t\t\tChangeExplain<In, A, Ps, Key> &",
+			replacement: "\t\t\t\tReadExplain<In, A, Ps, Key> &",
 			why: "A ChangeSet's handle explains as a read's, its one statement's plan and an explainAnalyze, though it sends several statements and runs none under EXPLAIN ANALYZE; each ChangeSet kind's explains fail."
 		}
 	]

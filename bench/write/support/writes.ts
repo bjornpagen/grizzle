@@ -9,12 +9,11 @@ import {
 	Result,
 	type Scope
 } from "effect"
-import { encodedInputs, inputApplyError, runWrite } from "#adapter/apply/run.ts"
+import { fitWrite, hostRejection, inputApplyError, runWrite } from "#adapter/apply/run.ts"
 import { dbChangeFrame, type ServedDbContext } from "#adapter/db/context.ts"
 import { variantOf } from "#adapter/db/handles.ts"
 import { fromEngine, toResult } from "#adapter/engine.ts"
 import { type ApplyError, OpenError, TransportFailure } from "#adapter/errors/execution.ts"
-import { applyOutcome } from "#adapter/outcomes/index.ts"
 import type { ServedRefusal } from "#adapter/public/compile.ts"
 import { snapshotCompiled } from "#adapter/served/compile.ts"
 import { boundReads, type CompiledEntry, compiledWrite } from "#adapter/served/forms.ts"
@@ -94,7 +93,7 @@ const round = (x: number): number => Num.round(x, 3)
  * - grizzle writers: a Db opened through its login's own served layer, as an application opens one, applying
  *   ChangeSets as members of a served workload. `observedChange` compiles a ChangeSet into a member of the Db's role's
  *   workload by the one compile `grizzle generate` commits, and runs each call of it through the runtime's own
- *   application of a served change member (appliedChange: apply/run.ts encodedInputs and runWrite, its SERIALIZABLE
+ *   application of a served change member (appliedChange: apply/run.ts fitWrite and runWrite, its SERIALIZABLE
  *   transaction, its flights and its classification, unchanged), read before a call classifies it as a CallError, so
  *   a TransientFailure keeps its reason, one attempt per call, over the Db's session pool with every session it
  *   leases observed on the wire, so the attempt's failure is known by the statement (or COMMIT) that raised it, with
@@ -887,7 +886,7 @@ const realized = (
  * One application of the loaded change `change` with `facts` and `params` on the Db `ctx`, as a served change member
  * applies one (adapter/db/handles.ts) before its outcome is classified as a call's: its host call read as the served
  * change reads it (adapter/served/load.ts ChangeCall), `facts` given only where its ChangeSet holds array members; its
- * inputs readied on the host (apply/run.ts encodedInputs), a same-key pair the host already refuses answered as
+ * inputs fitted on the host (apply/run.ts fitWrite), a same-key pair the host already refuses answered as
  * invariant-rejected before any SQL; else its one transaction (apply/run.ts runWrite) on a session of the Db's pool.
  * Its failure is the runtime's ApplyError, so a TransientFailure keeps its reason.
  */
@@ -903,29 +902,24 @@ const appliedChange = (
 			Effect.fromResult,
 			Effect.mapError(inputApplyError)
 		)
-		const inputs = yield* Effect.mapError(encodedInputs(change.entry, host), inputApplyError)
-		if (inputs.kind === "rejected") {
-			return applyOutcome.invariantRejected(
-				{ kind: "every", laws: [inputs.refused] },
-				inputs.witness
-			)
+		const fitted = yield* fitWrite(
+			dbChangeFrame(
+				ctx,
+				change.entry.program.immediate,
+				change.entry.program.advice,
+				transactionFrameClock
+			),
+			change.entry,
+			host,
+			change.reads,
+			ctx.wire
+		)
+		if (fitted.kind === "rejected") {
+			return hostRejection(fitted)
 		}
 		return yield* ctx.pool.lease.pipe(
 			Effect.mapError(leaseRefused((reason) => new TransportFailure({ reason }))),
-			Effect.flatMap((session) =>
-				runWrite(
-					session,
-					dbChangeFrame(
-						ctx,
-						change.entry.program.immediate,
-						change.entry.program.advice,
-						transactionFrameClock
-					),
-					change.entry,
-					inputs,
-					change.reads
-				)
-			),
+			Effect.flatMap((session) => runWrite(session, fitted)),
 			Effect.scoped
 		)
 	})

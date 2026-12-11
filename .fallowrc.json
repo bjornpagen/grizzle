@@ -124,6 +124,8 @@
 				"name": "adapter-runtime",
 				"patterns": [
 					"packages/grizzle/src/adapter/apply/entry.ts",
+					"packages/grizzle/src/adapter/apply/fitted.ts",
+					"packages/grizzle/src/adapter/apply/pack.ts",
 					"packages/grizzle/src/adapter/apply/readback.ts",
 					"packages/grizzle/src/adapter/apply/run.ts",
 					"packages/grizzle/src/adapter/apply/stand-up.ts",
