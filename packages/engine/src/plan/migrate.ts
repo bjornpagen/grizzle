@@ -131,8 +131,14 @@ export {
 export { parseIdent } from "#compiler/physical/obligations/graph.ts"
 export { servedSession } from "#compiler/program/session.ts"
 export { servedDirectory, servedPath } from "#compiler/served/forms.ts"
-export { databaseLock } from "#compiler/sql/catalog.ts"
-export { costChosen, emit, emitCatalog, emitCommands, filledText } from "#compiler/sql/emit.ts"
+export {
+	costChosen,
+	emit,
+	emitCatalog,
+	emitCatalogCommands,
+	emitCommands,
+	filledText
+} from "#compiler/sql/emit.ts"
 export { differenceShown, escaped } from "#compiler/sql/escape.ts"
 export { leadingTokens, lex } from "#compiler/sql/lexer.ts"
 export { emptyNameMap } from "#compiler/sql/naming.ts"

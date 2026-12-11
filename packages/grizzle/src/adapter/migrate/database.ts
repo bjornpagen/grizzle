@@ -232,7 +232,10 @@ export const databaseCopied = Effect.fn("databaseCopied")(function* (input: {
 		session,
 		database,
 		"copy",
-		oneShotStatement(emitCatalog(C.databaseAccessCopied(input.template, database)), [])
+		oneShotStatement(
+			emitCatalog({ kind: "databaseAccessCopied", template: input.template, copy: database }),
+			[]
+		)
 	)
 	yield* advicePreloaded(session, database, input.planAdvice)
 }, Effect.scoped)

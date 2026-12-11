@@ -31,7 +31,13 @@ import {
 import type { CatalogStatement } from "#compiler/sql/catalog.ts"
 import { ungrantedColumns } from "#compiler/sql/grants.ts"
 import type { AdviceScope, NameMap } from "#compiler/sql/naming.ts"
-import { printCatalogStatement, printCommands, printedStatement } from "#compiler/sql/print.ts"
+import {
+	type OwnCatalogStatement,
+	printCatalogCommands,
+	printCatalogStatement,
+	printCommands,
+	printedStatement
+} from "#compiler/sql/print.ts"
 import { disjointUpdates } from "#compiler/sql/regions.ts"
 
 const emitted = nominal<string, EmittedText>()
@@ -180,16 +186,22 @@ export const sentText =
 export const unprintedText: TextOf<UnprintedSql> = (_statement, nameMap) => ({ nameMap })
 
 /**
- * The text of a catalog statement (sql/catalog.ts): a catalog read, the drift transaction's closed search path or a DO
- * block the shell sends.
+ * The text of a catalog statement (sql/catalog.ts) that is one command of its own (sql/print.ts OwnCatalogStatement):
+ * a catalog read, the drift transaction's closed search path or a DO block the shell sends. A statement that writes a
+ * row every installation in the database writes is sent as its commands (emitCatalogCommands).
  */
-export const emitCatalog = (statement: CatalogStatement): EmittedText =>
+export const emitCatalog = (statement: OwnCatalogStatement): EmittedText =>
 	printedCatalog(statement).text
+
+/** The texts of a catalog statement's commands (sql/print.ts printCatalogCommands), each one message's, in order. */
+export const emitCatalogCommands = (
+	statement: CatalogStatement
+): NonEmptyReadonlyArray<EmittedText> => mapNonEmpty(printCatalogCommands(statement), emitted)
 
 /** A catalog statement's text (emitCatalog) and its placeholders' types (sql/print.ts PrintedStatement), which a
  * statement prepared of it carries (core/prepared.ts). */
 export const printedCatalog = (
-	statement: CatalogStatement
+	statement: OwnCatalogStatement
 ): { readonly text: EmittedText; readonly types: PlaceholderTypes } => {
 	const printed = printCatalogStatement(statement)
 	return { text: emitted(printed.text), types: printed.types }

@@ -26,10 +26,10 @@ import type { UninstallStatement } from "#compiler/plan/catalog.ts"
 import {
 	C,
 	costChosen,
-	databaseLock,
 	defect,
 	emit,
 	emitCatalog,
+	emitCatalogCommands,
 	emptyNameMap,
 	type Identifier,
 	identifierOf,
@@ -158,9 +158,12 @@ const readAlone = <Row>(
 const rolesHeld = (namespace: Namespace, names: ReadonlyArray<string>): ReadonlyArray<HeldRole> =>
 	installationRolesAmong(namespace.session.installation.roles, namespace.levels, names)
 
-/** A catalog statement as uninstall sends it, printed: every role in it named as pg_roles read it. */
-const sent = (statement: UninstallStatement): BatchStatement =>
-	oneShotStatement(emitCatalog(statement), [])
+/**
+ * A catalog statement as uninstall sends it, printed as its commands (emitCatalogCommands), the database lock's first
+ * where it writes a row every installation in the database writes: every role in it named as pg_roles read it.
+ */
+const sent = (statement: UninstallStatement): ReadonlyArray<BatchStatement> =>
+	Arr.map(emitCatalogCommands(statement), (text) => oneShotStatement(text, []))
 
 /** A statement of the SQL AST as uninstall sends it, printed. */
 const emitted = (statement: Parameters<typeof emit>[0]): BatchStatement => {
@@ -215,14 +218,12 @@ const uninstallStatements = (
 	const names = Arr.map(roles, (r) => r.role)
 	return [
 		...Arr.map(publications, (name) => emitted({ kind: "dropPublication", name })),
-		...(Arr.isReadonlyArrayNonEmpty(schemas) ? [sent({ kind: "dropSchemas", schemas })] : []),
+		...(Arr.isReadonlyArrayNonEmpty(schemas) ? sent({ kind: "dropSchemas", schemas }) : []),
 		...(Arr.isReadonlyArrayNonEmpty(names)
 			? [
-					sent({ kind: "adoptRoles", roles: names }),
-					emitted(databaseLock),
-					sent({ kind: "endHolders", roles: names }),
-					sent({ kind: "dropOwned", roles: names }),
-					sent({ kind: "dropRoles", roles: names })
+					...sent({ kind: "adoptRoles", roles: names }),
+					...sent({ kind: "dropOwned", roles: names }),
+					...sent({ kind: "dropRoles", roles: names })
 				]
 			: []),
 		...(Arr.isReadonlyArrayNonEmpty(slots) ? [droppedSlots(slots)] : [])

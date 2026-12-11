@@ -27,7 +27,6 @@ export { vectorExtension } from "#compiler/physical/vector/storage.ts"
 export { admitSchemaDesc } from "#compiler/schema/admit.ts"
 export * as C from "#compiler/sql/catalog.ts"
 export {
-	databaseLock,
 	type DatabaseSource,
 	type DatabaseStatement,
 	type UninstallStatement

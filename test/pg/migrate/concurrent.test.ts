@@ -1,7 +1,8 @@
 /**
  * Installations migrating into one database at once (DEFACL). Each is a schema of its own, but they write catalog rows
  * they share: the owner's global default privileges (one pg_default_acl row per owner and object kind), the vector
- * extension's schema's ACL, the database's ACL. Every statement that writes one is the database lock's
+ * extension's schema's ACL, the database's ACL (each runner's sign-in revokes PUBLIC's access and grants its logins
+ * CONNECT). Every statement that writes one is the database lock's
  * command and its own (packages/engine/src/sql/print.ts databaseWide); without the lock two of them at once fail with
  * XX000 (tuple concurrently updated), as installations did when test seats installed at once (2484d498), and a lock
  * printed into the same text as its statement fails every door that sends one command a message (42601, 2f3f4a14).
@@ -73,6 +74,12 @@ export const concurrent = property.exhaust(finite(caseGen), {
 			replacement:
 				"const databaseWide: Emitter = (command) => [\n\t(out) => {\n\t\tterminated(out, (lines) => writeCommand(lines, databaseLock))\n\t\tcommand(out)\n\t}\n]",
 			why: "The lock and its statement one command, as 732aa5b2 printed them, so the script door is refused with 42601."
+		},
+		{
+			file: "packages/engine/src/sql/print.ts",
+			original: '\tsignIn: "databaseWide",\n',
+			replacement: '\tsignIn: "own",\n',
+			why: "A login sign-in is sent without the database lock, its REVOKE and GRANT on the database one pg_database row another installation's sign-in updates at once: the runner's installation is refused at its signIn stage with XX000 (tuple concurrently updated)."
 		}
 	]
 })

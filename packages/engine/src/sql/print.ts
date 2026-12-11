@@ -137,12 +137,15 @@ import {
 	type DatabaseSource,
 	type DoBlock,
 	type DoStatement,
+	databaseAccessCopied,
 	databaseLock,
 	captureSwapBlock,
 	guardBracketBlock,
+	replicationRightBlock,
 	transitionEventText,
 	transitionReferences,
 	guardTriggerClauses,
+	signInBlock,
 	signInCarrier,
 	signInColumns
 } from "#compiler/sql/catalog.ts"
@@ -2267,6 +2270,76 @@ const own: Emitter = (command) => [command]
 const databaseWide: Emitter = (command) => [(out) => writeCommand(out, databaseLock), command]
 
 /**
+ * Who else writes the catalog rows each statement of the catalog language writes, its one table: a login sign-in
+ * (sql/catalog.ts signInBlock) revokes CONNECT and TEMPORARY on the database from PUBLIC and grants each login CONNECT
+ * on it, and an uninstall's DROP OWNED revokes what its roles hold on the database and its shared schemas, each a row
+ * every installation in the database writes (`databaseWide`): its commands are the database lock's and then its own
+ * (printCatalogCommands). A database copy's grants (sql/catalog.ts databaseAccessCopied) write the ACL of a database
+ * made a statement before, which no other session reaches yet, from another database's session, whose lock would be
+ * that database's; a decoder login's replication right is its own role's; every other statement writes rows of its
+ * installation, its session or its own database alone (`own`). Only an `own` statement of one command prints as one
+ * text (printCatalogStatement); every statement prints as its commands, so a database-wide one is never sent without
+ * the lock.
+ */
+const catalogScopes = {
+	catalogSelect: "own",
+	setClosedSearchPath: "own",
+	replicationRight: "own",
+	databaseAccessCopied: "own",
+	dropSchemas: "own",
+	adoptRoles: "own",
+	dropOwned: "databaseWide",
+	dropRoles: "own",
+	createDatabase: "own",
+	preloadAdvice: "own",
+	closeDatabase: "own",
+	dropDatabase: "own",
+	createSignInCarrier: "own",
+	copySignIns: "own",
+	signIn: "databaseWide",
+	listen: "own"
+} as const satisfies { readonly [K in CatalogStatement["kind"]]: "own" | "databaseWide" }
+
+/** A catalog statement that is one command of its own (catalogScopes `own`), which emit.ts emitCatalog prints whole. */
+export type OwnCatalogStatement = Extract<
+	CatalogStatement,
+	{
+		readonly kind: {
+			readonly [K in keyof typeof catalogScopes]: (typeof catalogScopes)[K] extends "own"
+				? K
+				: never
+		}[keyof typeof catalogScopes]
+	}
+>
+
+/** A catalog statement that is one command (writeCatalogStatement): every one but DROP OWNED, which ends its roles'
+ * holders first (ownCommands). */
+type OneCommandCatalogStatement = Exclude<CatalogStatement, { readonly kind: "dropOwned" }>
+
+/**
+ * A catalog statement's own commands, without the lock: an uninstall's DROP OWNED is two, the end of every session
+ * that holds a temporary object of one of its roles and then the drop, which would drop a live session's temporary
+ * tables under it; every other statement is one.
+ */
+const ownCommands = (statement: CatalogStatement): NonEmptyReadonlyArray<Command> =>
+	statement.kind === "dropOwned"
+		? [
+				(out) => writeEndHolders(out, mapNonEmpty(statement.roles, quoteString)),
+				(out) => out.line(`DROP OWNED BY ${statement.roles.map(quoteIdent).join(", ")}`)
+			]
+		: [(out) => writeCatalogStatement(out, statement)]
+
+/** Each scope's commands of a statement's own (catalogScopes): its own alone, or the database lock's first. */
+const scoped: {
+	readonly [S in (typeof catalogScopes)[keyof typeof catalogScopes]]: (
+		commands: NonEmptyReadonlyArray<Command>
+	) => NonEmptyReadonlyArray<Command>
+} = {
+	own: (commands) => commands,
+	databaseWide: (commands) => [(out) => writeCommand(out, databaseLock), ...commands]
+}
+
+/**
  * How a GRANT or REVOKE on each kind of object is emitted (Emitter): a schema's ACL is a row of pg_namespace, and an
  * installation grants on the vector extension's schema (physical/ddl/roles.ts), which every installation of the
  * database shares, by the same arm it grants on its own schemas, so a grant on any schema is database-wide. A table's,
@@ -3241,7 +3314,8 @@ const writeCommand = (out: Lines, statement: SqlStatement): void => {
 /**
  * The commands `statement` is (Emitter): a statement that writes a catalog row another installation in the same
  * database writes too is the database lock's command and its own (databaseWide): every ALTER DEFAULT PRIVILEGES, every
- * CREATE EXTENSION, and a GRANT or REVOKE on the database or a schema (grantEmitter).
+ * CREATE EXTENSION, a GRANT or REVOKE on a schema (grantEmitter), and a REVOKE of a dropped login's CONNECT on the
+ * database (revokeConnect), whose ACL is one pg_database row every installation in the database writes.
  * Every other statement is its own command alone. A statement is printed as print once prints it (sql/print-once.ts
  * printedOnce): each CTE PostgreSQL would inline printed in place. The one source of a statement's commands: a drafted file writes
  * them (writeStatement, deploy/render/sql.ts), meta.json records them (deploy/render/sql.ts recordFile), and a driver
@@ -3253,6 +3327,7 @@ export const commandsOf = (given: SqlStatement): NonEmptyReadonlyArray<Command> 
 	switch (statement.kind) {
 		case "alterDefaultPrivileges":
 		case "createExtension":
+		case "revokeConnect":
 			return databaseWide(command)
 		case "grant":
 		case "revoke":
@@ -3286,7 +3361,6 @@ export const commandsOf = (given: SqlStatement): NonEmptyReadonlyArray<Command> 
 		case "createDeclaredFunction":
 		case "createRowType":
 		case "alterRowType":
-		case "revokeConnect":
 		case "adoptRole":
 		case "endHolders":
 		case "packConstant":
@@ -3640,24 +3714,22 @@ const databaseSourceText = (from: DatabaseSource): string => {
 }
 
 /** A statement of the catalog language (sql/catalog.ts), written into `out`: a read on one line, a DO block nested. */
-const writeCatalogStatement = (out: Lines, statement: CatalogStatement): void => {
+const writeCatalogStatement = (out: Lines, statement: OneCommandCatalogStatement): void => {
 	switch (statement.kind) {
 		case "catalogSelect":
 			return out.line(catalogSelectText(statement))
 		case "setClosedSearchPath":
 			return out.line(`SET LOCAL search_path TO ${printedSearchPath}`)
-		case "do":
-			return writeDo(out, statement)
+		case "replicationRight":
+			return writeDo(out, replicationRightBlock(statement.role, statement.given))
+		case "databaseAccessCopied":
+			return writeDo(out, databaseAccessCopied(statement.template, statement.copy))
 		case "dropSchemas":
 			return out.line(`DROP SCHEMA ${printIdentList(statement.schemas)} CASCADE`)
 		case "adoptRoles":
 			return out.line(
 				`GRANT ${statement.roles.map(quoteIdent).join(", ")} TO CURRENT_ROLE WITH INHERIT TRUE, SET FALSE`
 			)
-		case "endHolders":
-			return writeEndHolders(out, mapNonEmpty(statement.roles, quoteString))
-		case "dropOwned":
-			return out.line(`DROP OWNED BY ${statement.roles.map(quoteIdent).join(", ")}`)
 		case "dropRoles":
 			return out.line(`DROP ROLE ${statement.roles.map(quoteIdent).join(", ")}`)
 		case "createDatabase":
@@ -3680,6 +3752,8 @@ const writeCatalogStatement = (out: Lines, statement: CatalogStatement): void =>
 			return out.line(
 				`COPY ${printObjectName(signInCarrier)} (${printIdentList(signInColumns)}) FROM STDIN`
 			)
+		case "signIn":
+			return writeDo(out, signInBlock(statement.steps, statement.rdsIam))
 		case "listen":
 			return out.line(`LISTEN ${quoteIdent(statement.channel)}`)
 	}
@@ -3691,11 +3765,21 @@ const catalogTextLoc = SourceLoc("catalog statement text", [])
  * One catalog statement's text, without a terminator: what a driver sends (statementText). Its placeholders are the
  * catalog language's few, each written where its read is (sql/catalog.ts), so none is counted.
  */
-export const printCatalogStatement = (statement: CatalogStatement): PrintedStatement =>
+export const printCatalogStatement = (statement: OwnCatalogStatement): PrintedStatement =>
 	typedStatementText(
 		catalogTextLoc,
 		(out) => writeCatalogStatement(out, statement),
 		(spelled) => spelled.inOrder(spelled.count)
+	)
+
+/**
+ * The texts of a catalog statement's commands, each one message's (catalogScopes, ownCommands): a database-wide
+ * statement's the database lock's and then its own, an own statement's its own alone. A transaction sends them in turn, so the lock is
+ * held from before the statement to the transaction's end.
+ */
+export const printCatalogCommands = (statement: CatalogStatement): NonEmptyReadonlyArray<string> =>
+	mapNonEmpty(scoped[catalogScopes[statement.kind]](ownCommands(statement)), (command) =>
+		statementText(catalogTextLoc, command)
 	)
 
 /**

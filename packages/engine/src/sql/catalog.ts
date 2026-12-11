@@ -401,6 +401,17 @@ export type DoStatement =
 	  }
 	| Extract<PlStatement, { readonly kind: "perform" | "raise" }>
 
+/**
+ * A DO block the shell sends, by what it does, its block built where it is printed (sql/print.ts
+ * writeCatalogStatement): a decoder login's replication right (replicationRightBlock), and a database copy's grants
+ * (databaseAccessCopied). The login sign-in's is a SignInStatement. No bare DoBlock is a catalog statement, so each
+ * block the shell sends has its own entry in the printer's table of who else writes its rows (sql/print.ts
+ * catalogScopes).
+ */
+export type CatalogBlock =
+	| { readonly kind: "replicationRight"; readonly role: string; readonly given: ReplicationGiven }
+	| { readonly kind: "databaseAccessCopied"; readonly template: string; readonly copy: string }
+
 /** DO <block>: an anonymous PL/pgSQL block, dollar-quoted as a function body is. */
 export interface DoBlock {
 	readonly kind: "do"
@@ -412,10 +423,11 @@ export interface DoBlock {
  * A statement of an installation's uninstall (adapter/migrate/uninstall.ts), each of one transaction, in this order:
  * DROP SCHEMA of its schemas in its database, CASCADE, with everything they hold; GRANT of its roles TO CURRENT_ROLE
  * WITH INHERIT TRUE, SET FALSE, so the migration identity, which holds ADMIN on each role it created, holds their
- * privileges, as DROP OWNED asks, and may end their logins' sessions; the end of every session that holds a temporary
- * object of one of them (sql/ast.ts EndHolders, the text a migration sends before a role's DROP ROLE, its roles named
- * here by quoted literals); DROP OWNED BY them, which revokes what they hold in the database and on its shared objects
- * (the database's own TEMPORARY among them) and drops what they own; DROP ROLE of them, which PostgreSQL refuses
+ * privileges, as DROP OWNED asks, and may end their logins' sessions; DROP OWNED BY them, which revokes what they hold
+ * in the database and on its shared objects (the database's own TEMPORARY among them) and drops what they own, sent as
+ * the database lock's command, the end of every session that holds a temporary object of one of them (sql/ast.ts
+ * EndHolders, the text a migration sends before a role's DROP ROLE, its roles named here by quoted literals) and DROP
+ * OWNED itself (sql/print.ts printCatalogCommands), so no wait falls between the end and the drop; DROP ROLE of them, which PostgreSQL refuses
  * (2BP01) while anything of another database depends on one. The sessions end before DROP OWNED, which would drop a
  * live session's temporary tables under it, the session's own buffers of them left to fail its next temporary work
  * ("could not open file"), and leave no object for the end to find them by. Each role is the cluster's role by the
@@ -425,7 +437,6 @@ export interface DoBlock {
 export type UninstallStatement =
 	| { readonly kind: "dropSchemas"; readonly schemas: NonEmptyReadonlyArray<string> }
 	| { readonly kind: "adoptRoles"; readonly roles: NonEmptyReadonlyArray<string> }
-	| { readonly kind: "endHolders"; readonly roles: NonEmptyReadonlyArray<string> }
 	| { readonly kind: "dropOwned"; readonly roles: NonEmptyReadonlyArray<string> }
 	| { readonly kind: "dropRoles"; readonly roles: NonEmptyReadonlyArray<string> }
 
@@ -485,13 +496,21 @@ export interface Listen {
 export const signInCarrier: ObjectName = { schema: "pg_temp", name: "__sign_in" }
 
 /**
- * A statement of a login sign-in's transaction beside its DO block (adapter/migrate/sign-in.ts): the carrier's CREATE
- * (CREATE TABLE pg_temp.__sign_in (role text, verifier text) ON COMMIT DROP), and the COPY that fills it from the
- * client (COPY pg_temp.__sign_in (role, verifier) FROM STDIN).
+ * A statement of a login sign-in's transaction (adapter/migrate/sign-in.ts): the carrier's CREATE (CREATE TABLE
+ * pg_temp.__sign_in (role text, verifier text) ON COMMIT DROP), the COPY that fills it from the client (COPY
+ * pg_temp.__sign_in (role, verifier) FROM STDIN), and the sign-in itself, the DO block of `steps` (signInBlock), which
+ * writes the database's ACL, a row every installation in the database writes, so it is sent behind the database lock
+ * (sql/print.ts catalogCommandsOf).
  */
 export type SignInStatement =
 	| { readonly kind: "createSignInCarrier" }
 	| { readonly kind: "copySignIns" }
+	| {
+			readonly kind: "signIn"
+			readonly steps: ReadonlyArray<SignInStep>
+			/** Whether the cluster has Amazon RDS's rds_iam (signInBlock). */
+			readonly rdsIam: boolean
+	  }
 
 /** The columns of the sign-in carrier, each text: a login's role, and the SCRAM verifier it signs in by. */
 export const signInColumns = ["role", "verifier"] as const
@@ -652,7 +671,7 @@ export const signInBlock = (steps: ReadonlyArray<SignInStep>, rdsIam: boolean): 
 export type CatalogStatement =
 	| CatalogSelect
 	| SetClosedSearchPath
-	| DoBlock
+	| CatalogBlock
 	| UninstallStatement
 	| DatabaseStatement
 	| SignInStatement

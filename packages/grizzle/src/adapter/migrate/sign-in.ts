@@ -30,7 +30,13 @@ import type { LoginSignIn, SignIn } from "#adapter/types/config.ts"
 import type { ApartAnswer } from "#adapter/wire/batch.ts"
 import { booleanCell, type CatalogQuery } from "#adapter/wire/statement.ts"
 import type { CompileError } from "#compiler/plan/common.ts"
-import { C, emitCatalog, manifestStatements, roleInSpace } from "#compiler/plan/migrate.ts"
+import {
+	C,
+	emitCatalog,
+	emitCatalogCommands,
+	manifestStatements,
+	roleInSpace
+} from "#compiler/plan/migrate.ts"
 import type { RoleSpace } from "#compiler/plan/migration.ts"
 import type { DeploySnapshot } from "#compiler/plan/serve.ts"
 
@@ -48,7 +54,9 @@ import type { DeploySnapshot } from "#compiler/plan/serve.ts"
  *   record a nested ALTER ROLE's text (track = all and track_utility on), is refused with nothing run.
  * - After every file committed, before the replication right and the drift check: one transaction on a copying session
  *   of its own (wire/session.ts connectCopying): a temporary table, `pg_temp.__sign_in`, ON COMMIT DROP, filled by COPY
- *   FROM STDIN with each password login's role and verifier, then one DO block (sql/catalog.ts signInBlock) that
+ *   FROM STDIN with each password login's role and verifier, then the database lock (sql/catalog.ts databaseLock), since
+ *   the sign-in writes the database's ACL, a row every installation migrating into the database writes, and one DO block
+ *   (sql/catalog.ts signInBlock, sent as the catalog statement `signIn`, whose commands are the lock's and its own) that
  *   revokes CONNECT and TEMPORARY on the database from PUBLIC and sets every login's sign-in and grants it CONNECT on
  *   the database, each concealed, then COMMIT.
  *
@@ -481,7 +489,10 @@ export const applySignIns = Effect.fn("applySignIns")(function* (
 							text: emitCatalog({ kind: "copySignIns" }),
 							data: carrierData(resolved.logins)
 						},
-						{ kind: "statement", text: emitCatalog(C.signInBlock(steps, resolved.rdsIam)) }
+						...Arr.map(
+							emitCatalogCommands({ kind: "signIn", steps, rdsIam: resolved.rdsIam }),
+							(text) => ({ kind: "statement", text }) as const
+						)
 					])
 					.pipe(Effect.mapError((failure) => stopped(new SignInFailed({ failure }))))
 			)

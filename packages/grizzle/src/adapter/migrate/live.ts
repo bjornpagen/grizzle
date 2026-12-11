@@ -146,9 +146,10 @@ export const grantReplicationRight = Effect.fn("grantReplicationRight")(function
 	const decoder = live.role
 	const unreplicated = (failure: StatementFailure) =>
 		stopped(new DecoderUnreplicated({ schema, role: decoder, failure }))
-	const block = C.replicationRightBlock(decoder, given)
 	const answers = yield* Effect.mapError(
-		session.apart([oneShotStatement(emitCatalog(block), [])]),
+		session.apart([
+			oneShotStatement(emitCatalog({ kind: "replicationRight", role: decoder, given }), [])
+		]),
 		unreplicated
 	)
 	const refused = Arr.findFirst(answers, Result.isFailure)

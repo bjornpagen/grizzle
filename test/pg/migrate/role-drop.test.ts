@@ -59,12 +59,11 @@ export const droppingARoleEndsExactlyTheSessionsThatHoldATemporaryObjectOfItAndL
 				why: "A migration drops a role while a resting session holds its carrier: PostgreSQL refuses DROP ROLE (2BP01) and the migration rolls back."
 			},
 			{
-				file: "packages/grizzle/src/adapter/migrate/uninstall.ts",
+				file: "packages/engine/src/sql/print.ts",
 				original:
-					'\t\t\t\t\tsent({ kind: "endHolders", roles: names }),\n\t\t\t\t\tsent({ kind: "dropOwned", roles: names }),\n',
-				replacement:
-					'\t\t\t\t\tsent({ kind: "dropOwned", roles: names }),\n\t\t\t\t\tsent({ kind: "endHolders", roles: names }),\n',
-				why: "Uninstall ends the holders after DROP OWNED, which dropped their carriers under them and left nothing to find them by: they run on, their buffers of the dropped carriers failing their next temporary work."
+					"\t\t\t\t(out) => writeEndHolders(out, mapNonEmpty(statement.roles, quoteString)),\n",
+				replacement: "",
+				why: "Uninstall ends no session holding a carrier of its roles before DROP OWNED, which drops their carriers under them: they run on, their buffers of the dropped carriers failing their next temporary work."
 			},
 			{
 				file: "packages/engine/src/sql/print.ts",
