@@ -1,9 +1,11 @@
 import { maxOf } from "@bjornpagen/grizzle-text/base/array"
+import { defined } from "@bjornpagen/grizzle-text/base/invariant"
 import {
 	isNonEmpty,
 	mapNonEmpty,
 	type NonEmptyReadonlyArray
 } from "@bjornpagen/grizzle-text/base/nonempty"
+import { nominal } from "#compiler/core/brand.ts"
 import type { PlainQuery } from "#compiler/lower/delivery.ts"
 import type {
 	ArraysSource,
@@ -27,7 +29,7 @@ import {
 	windowOf
 } from "#compiler/sql/build.ts"
 import type { NameSupply } from "#compiler/sql/naming.ts"
-import { identityHooks, transformSelect } from "#compiler/sql/transform.ts"
+import { identityHooks, placeholderReadings, transformSelect } from "#compiler/sql/transform.ts"
 
 /**
  * One part of a statement whose rows are several relations' rows, each behind its tag, as the host reads it: `rows`,
@@ -147,22 +149,30 @@ export const taggedParts = (
 	return { body: unionAll("disjoint", arms), width }
 }
 
-/** `slot` numbered `offset` later. */
-const moved = <P extends ValuePlaceholder>(slot: P, offset: number): P =>
-	offset === 0 ? slot : { ...slot, number: slot.number + offset }
+/** A placeholder renumbered by `number`: its number $n is `number(n)`. */
+type Renumbering = (n: number) => number
+
+/** `slot` renumbered by `number` (Renumbering). */
+const renumberedSlot = <P extends ValuePlaceholder>(slot: P, number: Renumbering): P => ({
+	...slot,
+	number: number(slot.number)
+})
 
 /**
- * A relation input's arrays with each placeholder numbered `offset` later; a row's carried arrays hold none, each an
+ * A relation input's arrays with each placeholder renumbered by `number`; a row's carried arrays hold none, each an
  * expression the transform's own expression hook renumbers.
  */
-const movedArrays = (source: ArraysSource, offset: number): ArraysSource => {
+const renumberedArrays = (source: ArraysSource, number: Renumbering): ArraysSource => {
 	switch (source.kind) {
 		case "count":
-			return { kind: "count", count: moved(source.count, offset) }
+			return { kind: "count", count: renumberedSlot(source.count, number) }
 		case "columns":
 			return {
 				kind: "columns",
-				columns: mapNonEmpty(source.columns, (c) => ({ ...c, array: moved(c.array, offset) })),
+				columns: mapNonEmpty(source.columns, (c) => ({
+					...c,
+					array: renumberedSlot(c.array, number)
+				})),
 				ordinal: source.ordinal
 			}
 		case "carried":
@@ -170,6 +180,20 @@ const movedArrays = (source: ArraysSource, offset: number): ArraysSource => {
 			return source
 	}
 }
+
+/**
+ * `query` with each placeholder renumbered by `number`, a value's `$n` and a relation input's array or count alike:
+ * the one renumbering of a lowered query's placeholders (shiftedPart, ownNumbered).
+ */
+const renumbered = (query: Select, number: Renumbering): Select =>
+	transformSelect(query, {
+		...identityHooks,
+		replaceSource: (item) =>
+			item.kind === "arrays"
+				? { ...item, source: renumberedArrays(item.source, number) }
+				: undefined,
+		expr: (e) => (e.kind === "param" ? { ...e, slot: renumberedSlot(e.slot, number) } : e)
+	})
 
 /**
  * A part's query and slots with each placeholder $n renumbered $n + offset: a part's placeholders number from $1, and
@@ -180,17 +204,38 @@ export const shiftedPart = <Slot extends ValuePlaceholder>(
 	query: Select,
 	params: ReadonlyArray<Slot>,
 	offset: number
-): { readonly query: Select; readonly params: ReadonlyArray<Slot> } =>
-	offset === 0
-		? { query, params }
-		: {
-				query: transformSelect(query, {
-					...identityHooks,
-					replaceSource: (item) =>
-						item.kind === "arrays"
-							? { ...item, source: movedArrays(item.source, offset) }
-							: undefined,
-					expr: (e) => (e.kind === "param" ? { ...e, slot: moved(e.slot, offset) } : e)
-				}),
-				params: params.map((slot) => moved(slot, offset))
-			}
+): { readonly query: Select; readonly params: ReadonlyArray<Slot> } => {
+	if (offset === 0) {
+		return { query, params }
+	}
+	const shift: Renumbering = (n) => n + offset
+	return {
+		query: renumbered(query, shift),
+		params: params.map((slot) => renumberedSlot(slot, shift))
+	}
+}
+
+declare const ownNumberedBrand: unique symbol
+
+/** A query numbered as a statement of its own (ownNumbered), which only ownNumbered makes. */
+export type OwnNumbered = Select & { readonly [ownNumberedBrand]: true }
+
+const ownNumberedQuery = nominal<Select, OwnNumbered>()
+
+/**
+ * `query` numbered as a statement of its own: the placeholders it reads (placeholderReadings), in the order of their
+ * numbers in the statement it is part of, numbered $1 on, none skipped, so it prints alone (sql/print.ts
+ * printedStatement, whose placeholders $1 to its highest are each spelled). What a tagged part delivers as lowered is
+ * (shapes/index.ts loweredTaggedPart): a part reads only some of its statement's placeholders, $2 and not $1 among them.
+ */
+export const ownNumbered = (query: Select): OwnNumbered => {
+	const own = new Map(
+		placeholderReadings(query)
+			.map((p) => p.number)
+			.toSorted((a, b) => a - b)
+			.map((n, i) => [n, i + 1] as const)
+	)
+	return ownNumberedQuery(
+		renumbered(query, (n) => defined(own.get(n), `placeholder $${n} is one the query reads`))
+	)
+}

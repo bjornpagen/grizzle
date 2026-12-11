@@ -82,7 +82,14 @@ import {
 	type SharedCte,
 	semiJoinDriven
 } from "#compiler/lower/optimize/cte-policy/index.ts"
-import { partQuery, shiftedPart, type TaggedPart, taggedParts } from "#compiler/lower/parts.ts"
+import {
+	ownNumbered,
+	type OwnNumbered,
+	partQuery,
+	shiftedPart,
+	type TaggedPart,
+	taggedParts
+} from "#compiler/lower/parts.ts"
 import { aggregateLowerer, keyedGroup } from "#compiler/lower/shapes/aggregate/index.ts"
 import { seededAttachment } from "#compiler/lower/shapes/attach-recursive/index.ts"
 import {
@@ -206,12 +213,13 @@ export interface DeliveredPart {
 /**
  * A part of a statement of tagged parts as its lowering built it: how the host reads its rows (lower/parts.ts
  * TaggedPart), and `delivered`, the query whose rows it delivers as lowered, before its executable form casts its
- * outputs to texts and the statement tags them: a query of its own, its WITH each CTE of the statement it may read, its
+ * outputs to texts and the statement tags them: a query of its own, numbered as one (lower/parts.ts ownNumbered), its
+ * WITH each CTE of the statement it may read, its
  * operands not yet bound laterally (lower/conservative/expr/lateral.ts bindLaterally), which moves a binding into its
  * core's FROM and changes no column's type. The type oracle describes it as it describes a statement of one part.
  */
 export interface LoweredTaggedPart extends TaggedPart {
-	readonly delivered: Select
+	readonly delivered: OwnNumbered
 }
 
 /**
@@ -320,7 +328,7 @@ export const partedConservative = <Slot extends ConservativeParamSlot>(
 		return {
 			cte: cte(name, query),
 			columns,
-			shape: { ...shape, delivered: shift.query }
+			shape: { ...shape, delivered: ownNumbered(shift.query) }
 		}
 	})
 	const { body } = taggedParts(
@@ -1201,7 +1209,7 @@ export class OptimizedDelivery<
 			return {
 				cte: cte(name, query),
 				columns,
-				shape: { ...shape, delivered: withLeading(ast, entries) }
+				shape: { ...shape, delivered: ownNumbered(withLeading(ast, entries)) }
 			}
 		})
 		const { body } = taggedParts(

@@ -57,9 +57,23 @@ export const paramNames = differentialProperty(namedSpace, Function.identity, {
 			reason:
 				"S-ATTACH's census at c86913fb: an anti-join of a region of R0 twice with a projection of a structurally equal region, which the optimized lowering shares as one NOT MATERIALIZED CTE printed in place at both reads, each copy declaring the region's aliases; the printer flattened both copies, so the NOT EXISTS's reference to the left side's column read the NOT EXISTS's own copy and the anti-join delivered nothing where the conservative form delivers (1, 0) and (1, 1) (sql/pull-up.ts Pinned)",
 			since: "2026-12-09"
+		},
+		{
+			token: ReplayToken(
+				"test/pg/oracle/optimized/param-names.test.ts#paramNames:-:1.0.0.0.1.1.0.0.0.0.0.0.0.0.0.0.0.2.2.1.7.2.7.2.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.3.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.1.0.0.a.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.0.0.1.0.1.b.0.1.4.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.1.0.0.1.0.3.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.1.0.1.1.0.0.0.0.0.0.0.0.0.0"
+			),
+			reason:
+				"main's census at 9d49ddc0, rotating 0xdd2b9e74, case 117: an optimized program of tagged parts, a part reading the statement's $2 and not its $1; its delivered query as lowered kept the whole statement's numbering, so printing it as a statement of its own died at the printer's invariant that placeholders $1 to the highest are each spelled (sql/print.ts SpelledTypes.inOrder, since 7fc775e6). A part's delivered query is numbered as a statement of its own (lower/parts.ts ownNumbered)",
+			since: "2026-12-10"
 		}
 	],
 	kills: [
+		{
+			file: "packages/engine/src/lower/parts.ts",
+			original: "\t\t\t.map((n, i) => [n, i + 1] as const)\n",
+			replacement: "\t\t\t.map((n) => [n, n] as const)\n",
+			why: "A tagged part's delivered query keeps the whole statement's numbering (lower/parts.ts ownNumbered): the kept part reads $2 and not $1, and printing it alone dies at the printer's invariant that every placeholder up to the highest is spelled."
+		},
 		{
 			file: "packages/engine/src/lower/conservative/expr/share.ts",
 			original: "\t\t\t\tif (!this.#raisesAsPlanned(split) || this.#raisesAsPlanned(unsplit)) {\n",
