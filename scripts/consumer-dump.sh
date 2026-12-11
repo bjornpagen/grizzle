@@ -227,6 +227,11 @@ loginLimits() {
 	git -C $G show $1:packages/engine/src/program/workload/login.ts | grep -q 'export const loginConnections'
 }
 
+# grizzle d9f6874d (CONN-SLA): every login states its sla, login(base, name, roles, { connections, sla, workload }).
+loginSlas() {
+	git -C $G cat-file -e $1:packages/engine/src/core/sla.ts 2> /dev/null
+}
+
 # The qti-pie sources that declare a login, relative to its root.
 loginSources() {
 	(cd $Q && grep -rl --include=*.ts --exclude-dir=node_modules --exclude-dir=vendor 'g\.login(' .)
@@ -512,6 +517,14 @@ restate() {
 		loginSources | while read -r path; do
 			python3 -I $H/restate-login.py $C/$path 20 || exit 1
 			echo "restated $path: login(..., { connections: 20, workload })"
+		done || return 1
+	fi
+	# Each login's options state its sla where the grizzle takes it (core/sla.ts, grizzle d9f6874d); else the checkout's
+	# own: qti-pie's provisional values by login, a marked placeholder for the rest (restate-sla.py).
+	if { loginSlas $sha && ! loginSlas $QG; }; then
+		loginSources | while read -r path; do
+			python3 -I $H/restate-sla.py $C/$path || exit 1
+			echo "restated $path: login(..., { connections, sla, workload }) (restate-sla.py: provisional or placeholder)"
 		done || return 1
 	fi
 	# Each clocked member's keys in its binding's entry, { unit, keys }, where the grizzle takes them so; else the
