@@ -56,7 +56,7 @@ export const aFlightKeepsItsPromiseAtEveryInterruptionPointOfEveryFlightOfOneSta
 			{
 				file: "packages/grizzle/src/adapter/wire/batch.ts",
 				original:
-					'\t\tcase "answered":\n\t\t\treturn { _tag: "cancelling", answered: answeredIn(sent) }',
+					'\t\tcase "answered":\n\t\t\treturn session.state() === "ended"\n\t\t\t\t? severed\n\t\t\t\t: { _tag: "cancelling", answered: answeredIn(sent) }',
 				replacement: '\t\tcase "answered":\n\t\t\treturn draining',
 				why: "abandon sends one CancelRequest and then only awaits the drain, so a second statement that waits for one, past the one the first request stopped, is never stopped: the interrupted call waits with nothing left to deliver; both flight properties fail."
 			},
@@ -124,7 +124,7 @@ export const aFlightKeepsItsPromiseAtEveryInterruptionPointOfDrawnFlights = prop
 			{
 				file: "packages/grizzle/src/adapter/wire/batch.ts",
 				original:
-					'\t\tcase "answered":\n\t\t\treturn { _tag: "cancelling", answered: answeredIn(sent) }',
+					'\t\tcase "answered":\n\t\t\treturn session.state() === "ended"\n\t\t\t\t? severed\n\t\t\t\t: { _tag: "cancelling", answered: answeredIn(sent) }',
 				replacement: '\t\tcase "answered":\n\t\t\treturn draining',
 				why: "abandon sends one CancelRequest and then only awaits the drain, so a second statement that waits for one, past the one the first request stopped, is never stopped: the interrupted call waits with nothing left to deliver; both flight properties fail."
 			},

@@ -936,15 +936,18 @@ const round = (session: Session, sent: Sent, answered: number): Effect.Effect<Ro
 	)
 
 /**
- * The state after a round: the next round, past every answer so far; or severed, the flight drained after a request, or
- * the server unreachable.
+ * The state after a round: the next round, past every answer so far, while the session stands; or severed, the flight
+ * drained after a request, the server unreachable, or the session ended during the round (a deadline's timer, the
+ * server's close or its holder destroyed it), on which no request is sent again.
  */
-const afterRound = (sent: Sent, end: RoundEnd): Abandoning => {
+const afterRound = (session: Session, sent: Sent, end: RoundEnd): Abandoning => {
 	switch (end._tag) {
 		case "drained":
 			return severed
 		case "answered":
-			return { _tag: "cancelling", answered: answeredIn(sent) }
+			return session.state() === "ended"
+				? severed
+				: { _tag: "cancelling", answered: answeredIn(sent) }
 		case "unreached":
 			return severed
 	}
@@ -966,7 +969,7 @@ const abandon = (session: Session, sent: Sent): Effect.Effect<void> => {
 				return Deferred.await(sent.drained)
 			case "cancelling":
 				return Effect.flatMap(round(session, sent, state.answered), (end) =>
-					from(afterRound(sent, end))
+					from(afterRound(session, sent, end))
 				)
 			case "severed":
 				return Effect.sync(() => {
