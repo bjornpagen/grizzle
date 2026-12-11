@@ -465,10 +465,20 @@ const DashboardEntry = derived(
  * The dashboard's entries keyed by tab and number, as metis's restated DashboardEntry (main's ruling: stored, keyed
  * (tab, number)): a sitting stands once on each tab it is listed on, its number one assignment's.
  */
+/** SittingStatusOne's rows as they are, a reader of it besides its key and containment, so a table serves it
+ * (analysis/derived/storage.ts DerivedReaders), live itself as a copy of them. */
+const SittingStatusSeen = derived(
+	"SittingStatusSeen",
+	query(Statuses).rule((r) => {
+		const { child, number, status } = v(SittingStatusOne, "s")
+		return r.match(SittingStatusOne, { child, number, status }).find({ child, number, status })
+	})
+)
+
 const Views = schema.extend(
 	[Statuses],
 	"PageKeys_2",
-	[DashboardEntry],
+	[DashboardEntry, SittingStatusSeen],
 	[key(on(DashboardEntry, "tab", "number"))]
 )
 
@@ -503,7 +513,19 @@ const OperatorMay = derived(
 		})
 )
 
-const Ops = schema.extend([Views], "PageKeys_3", [OperatorMay], [])
+/** DashboardEntry's rows as they are, a reader of it besides its key, so a table serves the page reads over it
+ * (analysis/derived/storage.ts DerivedReaders), live itself as a copy of them. */
+const DashboardSeen = derived(
+	"DashboardSeen",
+	query(Views).rule((r) => {
+		const { tab, child, number, user, scored, at, assignedAt } = v(DashboardEntry, "e")
+		return r
+			.match(DashboardEntry, { tab, child, number, user, scored, at, assignedAt })
+			.find({ tab, child, number, user, scored, at, assignedAt })
+	})
+)
+
+const Ops = schema.extend([Views], "PageKeys_3", [OperatorMay, DashboardSeen], [])
 
 /** The programs the signed-in operator may run, as metis's `may`. */
 const may = query(Ops).rule((r) => {

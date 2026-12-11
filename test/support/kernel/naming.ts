@@ -1034,7 +1034,17 @@ const namesOver = (installation: Installation, schema: string): Names => {
 		}
 		return name
 	}
+	/** A relation's table, refused for a derived relation the installation keeps live, which has none: a name for it
+	 * would be a 42P01 at the statement that read it, far from the test that named it. */
 	const table = (relation: NamedRelation): string => {
+		if (
+			installation.owned.relations[relation.name]?.kind === "derived" &&
+			installation.checked.holding(relation.name)?.kind !== "stored"
+		) {
+			throw new Error(
+				`the test names the table of ${relation.name}, which the installation keeps live, no table (analysis/derived/storage.ts): a relation read by laws alone is live, so give it a reader besides its laws to keep it stored`
+			)
+		}
 		const q = names.relation(relation.name)
 		return `${quoteIdent(q.schema)}.${quoteIdent(q.name)}`
 	}

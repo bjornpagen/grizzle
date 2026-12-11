@@ -159,6 +159,27 @@ relative to the repository root; engine paths are under `packages/engine/src/`.
   their column grants withhold (Neon, research/agent-raw/f-keyed-update). Proof: test/pg/physical/keyed-writes.test.ts
   (every upkeep routine of two counts in every pg_class state, 2^19 rows a table: the old shape breaks Law 2 counted
   empty), held with the change.
+- **STORAGE-BY-SERVED-READERS (P5).** Storage is decided from the owned schema alone (analysis/derived/storage.ts
+  DerivedReaders): a derived relation its schema's laws alone read is live, so a relation a served program reads AND a
+  law reads goes live and the program derives it at its keys, and adding a law to a served relation drops its table.
+  Ruled (main, Neon p5-storage (a)): a derived relation is stored iff a non-law served reader at any login reaches it,
+  transitively; zero logins means every derived relation is live; a LogicalSchema phase without holdings that logins
+  bind against, then an InstallationSchema that decides storage once for every login; the installation-wide reader set
+  recorded in the snapshot, since each login's served compile recomputes holdings over its own reads
+  (adapter/served/compile.ts overOf), and every stored/live flip attributed in generate's diff. Measured at step 1
+  (6f78ed2d): no served read regressed (qti-pie submit's SettledSitting read, p50 39.5 -> 37.4 ms). Lane F-UPKEEP.
+- **UPKEEP-ONE-MERGE.** A checked delta form's upkeep is two calls (its lost facts' union checked against every arm it
+  meets, then its gains) and a changed fact is a DELETE beside an INSERT; the bound is one keyed delta per written row.
+  Neon (F-UPKEEP-neon/lost-query/split-b): a hidden per-arm provenance column (bit i: arm i derives the fact) so a lost
+  candidate re-checks no untouched arm, and one MERGE per stored relation over the write's keys (update in place,
+  delete at no arm, insert); also meet the candidates against the stored table before the negations (a phantom
+  candidate is checked today). Lane F-UPKEEP.
+- **UPKEEP-ZERO-ROW-LOCKS.** An upkeep call that runs (its deltas hold a row) and changes nothing still opens, and so
+  locks, its stored table and every index of it (H-6, relations locked per write; qti-pie SCHEMA-AUDIT G4).
+- **PAGE-KEYS-LIVE-CASE.** test/pg/lower-shapes/page-keys keeps SittingStatusOne and DashboardEntry stored through copy
+  readers; no case reads a page over their live definitions, the path step 1 made the default for relations read by
+  laws alone (STORED-LIVE's note).
+
 - **FK-MUTABLE-TARGETS.** Three kinds of containment still land as PostgreSQL foreign keys into a target a write changes
   (neon-r2 laws-model #4), where FOREIGN-KEYS F1 (approved 2026-11-28) holds a native foreign key only where PostgreSQL
   checks it unplanned, a target no write deletes or re-keys (`laws/model/plan.ts` `targetChanges`). One function
