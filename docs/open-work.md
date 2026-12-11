@@ -9,6 +9,25 @@ relative to the repository root; engine paths are under `packages/engine/src/`.
 
 ### Slower plans and larger SQL
 
+- **CHAIN-CROSS-APART.** lower/optimize/cte-policy keyedRegionChain can still nest two fan-out reads each bound only by
+  the read's own values, then probe what relates them: a region reading a package's files (one unit's rows, rank
+  `unit`) and a text's slots in no unit (a key's prefix, rank `prefix`), each at a head row's value, with each slot's
+  target joining them, starts at the files, then reads every slot beside each file (placement breaks the tie with the
+  target), then probes the target per pair: (files) × (slots) descents where from the slots each target and each file
+  is a key. qti-pie's Timeback met it (replyOf, replyAt, testItemsOf: 6,561 descents at 81 media) only because its
+  slots' unit counted no code held at a value (fixed: a single read's unit is held by bound or constant fields); a
+  schema whose slots are in no unit, or in a unit of a key no longer than the files', still meets it. Three rules were
+  tried and refused, each with a counter-region (Neon, research/REPLY-PLAN/design): preferring a candidate after which
+  no pending stored read is left apart from the key steps it reaches (a1: X(p, u) in unit U(p), C(k, u, v) key (k, u,
+  v), Y(k, v) key (k, v), at p and k: the rule starts at C, a prefix of N rows, where X then C then Y reads 3 rows,
+  since the closure over key steps alone misses that X narrows C); starting at a root of the rest (a2: X(a, z) key (a,
+  z), C(a, y, z) key (a, y), at a: the root C reads its n rows where X then C reads 1 + m); and, between two candidates
+  that bound alike, the one joined to the chain before one apart from it (qti-pie's ledger: a learner's part ends of a
+  stage, apart, narrow the test's members, joined, which read first are every member probed for its part end). No
+  rule over the ranks alone decides it; the candidates are a declared fact that bounds a prefix's rows (a text's slots
+  are its own, never the store's), or the region's reader stating the bound its rows meet. Witness to build first:
+  test/pg/lower-shapes/slot-chain.fixtures.ts with its slots in no unit, red at main.
+
 - **SELECTIVE-ELEMENT-NO-FACT.** test/pg/lower-shapes/read-once.test.ts's kept case of nine items
   (`7f.0:0.0.0.0.0.0.0.0.0`) is red at main. Its terms region (seven elements of Node) is read per term at three
   element values (purpose, source, id), each Node.value, on no declared key (Node's is (pkg, path, at); the derived

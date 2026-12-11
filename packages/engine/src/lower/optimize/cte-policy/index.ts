@@ -47,6 +47,7 @@ import { baseOf, fewValued, type ScalarType, textBoundsOf, textOf } from "#compi
 import {
 	closedUnder,
 	coversUnit,
+	type HeldFields,
 	type HeldRead,
 	passageOf,
 	unitBound
@@ -411,12 +412,6 @@ export const fixedVariables = (region: NodeOf<"MatchRegion">): ReadonlyArray<Fie
 	])
 ]
 
-/** A stored relation's fields a read holds (closedUnder): `bound` at the values it is read at, `constant` at others. */
-type HeldFields = {
-	readonly bound: ReadonlySet<FieldName>
-	readonly constant: ReadonlySet<FieldName>
-}
-
 /**
  * How much of a declared key a read holds, each column `bound` or `constant` (HeldFields), in key order: `whole`, every
  * column, so its rows are at most one, whatever its columns' types; `prefix`, a proper prefix holding a `bound` column,
@@ -733,8 +728,8 @@ const extendedChain = (
 		)
 	/**
 	 * How `o` is bound now (Bound): a stored relation on the longest declared key it holds (boundPrefix), each column of
-	 * a code's type a constant, ranked by how much of a key it holds (KeyHold: wholly, `key`) or the unit key its bound
-	 * fields determine; any other source where its bound columns prove it, a take's partition among them, the columns its
+	 * a code's type a constant, ranked by how much of a key it holds (KeyHold: wholly, `key`) or the unit key its held
+	 * fields, bound or constant, determine (ir/unit-bound.ts coversUnit); any other source where its bound columns prove it, a take's partition among them, the columns its
 	 * correlations hold at what the steps before it bind (take/partition.ts, readsChained), each evaluation ranking its
 	 * input's rows at them alone, on the shortest prefix they bind of the stored relations it reads (keyPrefixLength),
 	 * ranked `unit` where they hold every stored relation it reads at one unit's rows (unitBound): a rule's take of three
@@ -782,7 +777,7 @@ const extendedChain = (
 		if (source.kind === "Base") {
 			const closed = closedUnder(source, new Set(at), constant)
 			const key = keyCovered(source, closed)
-			const unit = coversUnit(source, closed.bound)
+			const unit = coversUnit(source, closed)
 			return {
 				at: seek,
 				bound: {

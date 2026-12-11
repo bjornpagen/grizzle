@@ -156,7 +156,7 @@ export const aPrefixHoldingTheCallsOwnValueLeadsOneAClosedRowBinds = stageProper
 	[
 		{
 			file: "packages/engine/src/lower/optimize/cte-policy/index.ts",
-			original: "\t\t\tconst unit = coversUnit(source, closed.bound)\n",
+			original: "\t\t\tconst unit = coversUnit(source, closed)\n",
 			replacement: "\t\t\tconst unit = false\n",
 			why: "No bound field determines a unit's key: once the course binds the grade and track, the seats' two-column grade key outranks the child's seats, read by the user's one-column prefix of their key, and leads, every child's seats of the grade read, past three times the child's rows."
 		}
@@ -175,8 +175,8 @@ export const aPrefixHoldingTheCallsOwnValueLeadsOneAClosedRowBinds = stageProper
 export const aParameterThatDeterminesNoUnitDrivesNoUnitsRead = stageProperty("grade", boundOracle, [
 	{
 		file: "packages/engine/src/lower/optimize/cte-policy/index.ts",
-		original: "\t\t\tconst unit = coversUnit(source, closed.bound)\n",
-		replacement: "\t\t\tconst unit = at.length > 0 || coversUnit(source, closed.bound)\n",
+		original: "\t\t\tconst unit = coversUnit(source, closed)\n",
+		replacement: "\t\t\tconst unit = at.length > 0 || coversUnit(source, closed)\n",
 		why: "Any held value counts as determining a unit's key, a catalog entity's among them: the grade and track parameters rank as the child's seats do and drive them, every child's seats of the grade read at their keys, past three times the child's rows."
 	},
 	{

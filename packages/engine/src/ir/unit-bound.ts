@@ -9,6 +9,12 @@ import type { FieldName } from "#compiler/core/field-name.ts"
 import type { NodeOf, Occurrence, RelKind, RelNode } from "#compiler/ir/rel.ts"
 import { regionVarClasses, unionArms } from "#compiler/ir/rel.ts"
 
+/** A stored relation's fields a read holds (closedUnder): `bound` at the values it is read at, `constant` at others. */
+export interface HeldFields {
+	readonly bound: ReadonlySet<FieldName>
+	readonly constant: ReadonlySet<FieldName>
+}
+
 /**
  * The fields of a stored relation `bound` and `constant` hold, each closed under the dependencies its fields hold
  * (ir/keys.ts ContainedDependency, rel.ts Base determined): an ordinary relation's, its declared containments give it,
@@ -19,7 +25,7 @@ export const closedUnder = (
 	base: NodeOf<"Base">,
 	bound: ReadonlySet<FieldName>,
 	constant: ReadonlySet<FieldName>
-): { readonly bound: ReadonlySet<FieldName>; readonly constant: ReadonlySet<FieldName> } => {
+): HeldFields => {
 	const determined = base.determined
 	const b = new Set(bound)
 	const c = new Set(constant)
@@ -42,11 +48,15 @@ export const closedUnder = (
 }
 
 /**
- * Whether a relation's unit key (rel.ts Base unit) is among `bound`: its rows there are one unit's, a stored relation's
- * by its declaration, a view's by what its definition proves of it (ir/keys.ts ViewRead unit).
+ * Whether a relation's unit key (rel.ts Base unit) is held, each of its fields `bound` or `constant` (closedUnder): its
+ * rows there are one unit's, a stored relation's by its declaration, a view's by what its definition proves of it
+ * (ir/keys.ts ViewRead unit). A field one read holds at a constant holds one value as a bound one does, so a unit
+ * keyed by a code beside a value is held where the read holds the code: Timeback's text unit (its digest and its extractor, a closed roster's
+ * code) read at a head row's digest and extractor is that text's slots, one unit's, where the bound digest alone held
+ * none and ranked the read a prefix below a package's files (cte-policy Rank `unit`).
  */
-export const coversUnit = (base: NodeOf<"Base">, bound: ReadonlySet<FieldName>): boolean =>
-	base.unit.length > 0 && base.unit.every((f) => bound.has(f))
+export const coversUnit = (base: NodeOf<"Base">, held: HeldFields): boolean =>
+	base.unit.length > 0 && base.unit.every((f) => held.bound.has(f) || held.constant.has(f))
 
 /**
  * A stored relation a node's rows read itself, as fixing some of the node's columns holds it: `bound`, its fields at
@@ -197,9 +207,19 @@ export const passageOf = <K extends RelKind>(
 export const unitBound = (node: RelNode, columns: ReadonlyArray<FieldName>): boolean =>
 	columns.length > 0 && unitHeld(passageOf(node, columns))
 
-/** Whether a passage holds a stored relation at one unit's rows (`unitBound`): one it reads itself, or every input's. */
+/**
+ * Whether a passage holds a stored relation at one unit's rows (`unitBound`): one it reads itself, or every input's. Its
+ * bound fields alone count, never a constant: a passage's constants are each read's own, and a union's arms may hold a
+ * unit's code at two values, a literal or a parameter apiece or a field each arm's relation fixes to its own value (a
+ * dependency of no field), so at one value of its columns its rows may be two units'.
+ */
 const unitHeld = ({ held, through }: Passage): boolean =>
-	held.some((r) => coversUnit(r.base, closedUnder(r.base, r.bound, new Set()).bound)) ||
+	held.some((r) =>
+		coversUnit(r.base, {
+			bound: closedUnder(r.base, r.bound, new Set()).bound,
+			constant: new Set()
+		})
+	) ||
 	(through.length > 0 && through.every((t) => unitBound(t.node, t.columns)))
 
 /**
