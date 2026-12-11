@@ -202,6 +202,21 @@ export const aMembersBorrowsAndFaultsAreExactlyTheBorrowRulesOverItsFactsAndTheI
 			kills: [
 				{
 					file: "packages/engine/src/analysis/isolation/borrows.ts",
+					original:
+						"const makesRows = (s: StatementFacts): boolean => s.writes.length > 0 || s.stashes\n",
+					replacement: "const makesRows = (s: StatementFacts): boolean => s.writes.length > 0\n",
+					why: "A statement that only fills a carrier makes no rows: the gate judges no fact its fill reads, and a statement after it reads the carrier joined with no row the call holds (its put-admission witness unreached since F-PUT 26dc2598, reached by this property's drawn members)."
+				},
+				{
+					file: "packages/engine/src/analysis/isolation/borrows.ts",
+					original:
+						'\tp.mode === "positive" && (p.seal.kind === "point" || p.seal.kind === "counted")\n',
+					replacement:
+						'\tp.seal.kind === "point"\n\t\t? p.mode === "positive" || p.mode === "counted"\n\t\t: p.mode === "positive" && p.seal.kind === "counted"\n',
+					why: "A whole-key count read as an immutable fact, as before the counted-drop: the gate judges a count no write of its statement is joined with, where its group's lock holds it (its put-admission witness unreached since F-PUT 26dc2598)."
+				},
+				{
+					file: "packages/engine/src/analysis/isolation/borrows.ts",
 					original: "\tconst placed = read.placed.filter((p) => p.statement <= decided)\n",
 					replacement: "\tconst placed = read.placed\n",
 					why: "An observation's reads borrowed as a decision's: a statement after the member's last that writes or stashes faults at its unbound reads (edullm's decideStage: its read-back of the items' modes and controls at the packages the learner's sessions name, refused as binding no key of unit Package)."

@@ -223,6 +223,13 @@ export const aBodyReadAtTwoPlacesBindsEachWalksOwnReads = property.exhaust(finit
 	kills: [
 		{
 			file: "packages/engine/src/program/isolation/extract.ts",
+			original:
+				'found.context.reader === "owner" ? undefined : this.#statement.names.policyOf(table)',
+			replacement: "undefined",
+			why: "A read under the writer's row policy read as no policy's: the rows its USING holds it to go unread, so a read the policy narrows binds nothing its predicate binds (its policed-reads witness unreached since F-PUT 26dc2598, reached by this property's bodies)."
+		},
+		{
+			file: "packages/engine/src/program/isolation/extract.ts",
 			original: "\t\treturn structuredClone(body)\n",
 			replacement: "\t\treturn body\n",
 			why: "Every walk reads the one node, as before B5: the second walk's S binds the first walk's R; the property fails in every case."

@@ -377,6 +377,13 @@ export const aChangeMembersFactsNameEveryReadByItsModeItsOwnItsGroupAndItsBindin
 			kills: [
 				{
 					file: "packages/engine/src/program/isolation/extract.ts",
+					original: '\t\t\t\treturn r?.read.mode === "positive" && feeds(r.feeds)\n',
+					replacement:
+						'\t\t\t\treturn r?.read.mode === "positive" && r.read.probes.length === 0 && feeds(r.feeds)\n',
+					why: "A read under two negations joins nothing: a write's rows are joined with no read beneath a universal, though every row it makes stands on that read (its put-admission witness unreached since F-PUT 26dc2598, reached by this property's drawn statements)."
+				},
+				{
+					file: "packages/engine/src/program/isolation/extract.ts",
 					original:
 						"\t\t\t\t...parts.values.filter((v) => carrierFill(v) === undefined && !(output && countsItsRows(v)))\n",
 					replacement: "\t\t\t\t...parts.values.filter((v) => carrierFill(v) === undefined)\n",
