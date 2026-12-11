@@ -393,6 +393,13 @@ export const aMirrorsWriteBorrowsTheOthersUnitSharedAtTheKeyTheWrittenRowsFields
 		kills: [
 			{
 				file: "packages/engine/src/analysis/isolation/borrows.ts",
+				original:
+					"\t\t\t\t\tanchors.some((h) => founds(at, h, n.occurrence)) ||\n\t\t\t\t\tborrowed(n.occurrence))\n",
+				replacement: "\t\t\t\t\tanchors.some((h) => founds(at, h, n.occurrence)))\n",
+				why: "A law's occurrence in the other's unit is held only where the whole rule's unit holds it, never by the other's unit the write borrows at its tie (witnessAt `borrowed`): an insert of A setting its tie to :tie, the other not read, leaves A_in_B unheld, a fault, where the borrow of F the write takes at :tie holds it."
+			},
+			{
+				file: "packages/engine/src/analysis/isolation/borrows.ts",
 				original: '\t\t\t\ttake(unitKey(own).lock, "shared", site)\n\t\t\t}\n\t\t\treturn true\n',
 				replacement: "\t\t\t}\n\t\t\treturn true\n",
 				why: "The law holds its other row without borrowing it: the judged call takes no lock the other row's writer meets, and a write of the other at :tie commits beside it unseen."
