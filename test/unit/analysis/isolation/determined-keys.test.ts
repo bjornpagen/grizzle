@@ -202,8 +202,8 @@ export const aReadIsKeyedWhereItsBoundFieldsDetermineTheUnitKey = property.exhau
 			{
 				file: "packages/engine/src/analysis/isolation/borrows.ts",
 				original:
-					"\tconst determined = determinedSite(at, site.read.relation, values, place, from)\n",
-				replacement: "\tconst determined = undefined as LookupSite | undefined\n",
+					"\t\treturn { values, site: determinedSite(at, site.read.relation, values, place, from) }\n",
+				replacement: "\t\treturn { values, site: undefined as LookupSite | undefined }\n",
 				why: "No read is keyed by what its bound fields determine, as before MAT-NODE: every case faults, and the property fails."
 			}
 		]

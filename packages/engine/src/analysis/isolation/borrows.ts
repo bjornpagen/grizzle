@@ -106,6 +106,7 @@ import { appendAll, maxOf, sameMembers } from "@bjornpagen/grizzle-text/base/arr
 import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
 import {
 	appendNonEmpty,
+	flatMapNonEmpty,
 	isNonEmpty,
 	mapNonEmpty,
 	type NonEmptyReadonlyArray,
@@ -1602,11 +1603,21 @@ const keyFrom = (
 	if (key.kind === "site") {
 		return key
 	}
-	const values = heldValues(at, reach, site)
-	const determined = determinedSite(at, site.read.relation, values, place, from)
-	return determined === undefined
-		? { kind: "missing", fields: key.fields, binds: [...values.keys()].toSorted(compareStrings) }
-		: { kind: "site", sites: [determined] }
+	const choices = mapNonEmpty(armBindings(site.read.bound), (bound) => {
+		const values = heldValues(at, reach, site, bound)
+		return { values, site: determinedSite(at, site.read.relation, values, place, from) }
+	})
+	const missed = choices.find((c) => c.site === undefined)
+	return missed === undefined
+		? {
+				kind: "site",
+				sites: mapNonEmpty(choices, (c) => defined(c.site, "a choice's determined site"))
+			}
+		: {
+				kind: "missing",
+				fields: key.fields,
+				binds: [...missed.values.keys()].toSorted(compareStrings)
+			}
 }
 
 /** The unit key a read binds at its place through its bindings alone, every choice of a UNION's arm (keyOf, keyAt). */
@@ -1628,17 +1639,96 @@ const choicesKey = (
 		})
 	)
 
+/** A UNION's column as a read binds it (facts.ts ReadBinding `union`). */
+type UnionBinding = Extract<FieldBinding["by"], { readonly kind: "union" }>
+
+/** The first UNION a binding holds, itself or one a generated field's input is bound to (ReadBinding `computed`); none
+ * where it holds none. A UNION an arm holds is chosen with that arm (`choseArm`). */
+const unionIn = (by: FieldBinding["by"]): UnionBinding | undefined => {
+	switch (by.kind) {
+		case "union":
+			return by
+		case "computed":
+			return by.inputs.map((i) => unionIn(i.by)).find((u) => u !== undefined)
+		case "param":
+		case "context":
+		case "input":
+		case "constant":
+		case "own":
+		case "proposed":
+		case "stored":
+		case "placed":
+			return undefined
+	}
+}
+
+/** Whether two UNION bindings are at one UNION's rows (facts.ts UnionRows), every row of which is one arm's. */
+const sameRows = (a: UnionBinding, b: UnionBinding): boolean =>
+	a.rows.union === b.rows.union &&
+	a.rows.uses.length === b.rows.uses.length &&
+	a.rows.uses.every((u, i) => u === b.rows.uses[i])
+
 /**
- * The fields a read binds to values the call holds, each with its value (keyValue): a binding it holds before its first
- * snapshot, or the column of a row a lookup finds at a key site of its own.
+ * `by` at the choice of arm `arm` of the UNION `split`: wherever it is bound at that UNION's rows, at the top, in an arm
+ * of another UNION or as a generated field's input, that arm's binding, so no binding holds one arm of a UNION beside
+ * another arm of it.
+ */
+const choseArm = (by: FieldBinding["by"], split: UnionBinding, arm: number): FieldBinding["by"] => {
+	switch (by.kind) {
+		case "union":
+			return sameRows(by, split)
+				? choseArm(
+						defined(by.arms[arm], "an arm of a UNION its every binding at its rows holds"),
+						split,
+						arm
+					)
+				: { ...by, arms: mapArms(by.arms, (each) => choseArm(each, split, arm)) }
+		case "computed":
+			return { ...by, inputs: by.inputs.map((i) => ({ ...i, by: choseArm(i.by, split, arm) })) }
+		case "param":
+		case "context":
+		case "input":
+		case "constant":
+		case "own":
+		case "proposed":
+		case "stored":
+		case "placed":
+			return by
+	}
+}
+
+/**
+ * A read's bindings at each choice of an arm of each UNION its fields' bindings hold (unionIn), once each, in arm
+ * order: every binding at one UNION's rows, wherever it stands in a field's binding, holding that arm's (choseArm), never
+ * one arm's beside another's (Choice); the read's own bindings where they hold no UNION. Each row the read finds lies at
+ * one choice's values, so a key every choice determines keys its rows at every choice's site (keyFrom), as keyAt keys a
+ * read's unit fields bound to UNIONs.
+ */
+const armBindings = (
+	bound: ReadonlyArray<FieldBinding>
+): NonEmptyReadonlyArray<ReadonlyArray<FieldBinding>> => {
+	const split = bound.map((b) => unionIn(b.by)).find((u) => u !== undefined)
+	if (split === undefined) {
+		return [bound]
+	}
+	return flatMapNonEmpty(split.arms, (_, arm) =>
+		armBindings(bound.map((b) => ({ ...b, by: choseArm(b.by, split, arm) })))
+	)
+}
+
+/**
+ * The fields a read binds by `bound`, its bindings at one choice of UNION arms (armBindings), to values the call holds,
+ * each with its value (keyValue): a binding it holds before its first snapshot, or the column of a row a lookup finds at
+ * a key site of its own.
  */
 const heldValues = (
 	at: BorrowInstallation,
 	reach: Reach,
-	site: SiteRead
+	site: SiteRead,
+	bound: ReadonlyArray<FieldBinding>
 ): ReadonlyMap<string, KeyValue> => {
 	const values = new Map<string, KeyValue>()
-	for (const b of site.read.bound) {
+	for (const b of bound) {
 		const value = keyValue(at, reach, site.reads, b.by, new Set([site.read]))
 		if (value !== undefined) {
 			values.set(b.field, value)
