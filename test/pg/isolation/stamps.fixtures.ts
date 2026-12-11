@@ -775,13 +775,13 @@ export const runDirect = (s: InstalledShape, c: DirectCase) =>
 					case "above the head, unstamped":
 						return `INSERT INTO ${mark} ${cols} VALUES (0, 1, ${h + 1000n}, 9)`
 					case "at its own stamp":
-						return `INSERT INTO ${mark} ${cols} SELECT 0, 1, s.__stamp, 9 FROM ${stamp(0)}`
+						return `INSERT INTO ${mark} ${cols} SELECT 0, 1, s.__instant, 9 FROM ${stamp(0)}`
 					case "at its own stamp, at another key":
-						return `INSERT INTO ${mark} ${cols} SELECT 1, 1, s.__stamp, 9 FROM ${stamp(0)}`
+						return `INSERT INTO ${mark} ${cols} SELECT 1, 1, s.__instant, 9 FROM ${stamp(0)}`
 					case "a move off its stamp":
 						return `UPDATE ${mark} SET ${n.column(Mark, "at")} = ${n.column(Mark, "at")} + 2 WHERE ${n.column(Mark, "kid")} = 0`
 					case "a move to its own stamp":
-						return `UPDATE ${mark} SET ${n.column(Mark, "at")} = s.__stamp FROM ${stamp(0)} WHERE ${mark}.${n.column(Mark, "kid")} = 0`
+						return `UPDATE ${mark} SET ${n.column(Mark, "at")} = s.__instant FROM ${stamp(0)} WHERE ${mark}.${n.column(Mark, "kid")} = 0`
 				}
 			})()
 			/** Both writers may move the installation's clock (physical/ddl/clock.ts): the role's login is granted it, the

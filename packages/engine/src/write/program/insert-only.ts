@@ -50,7 +50,7 @@ const modifiedBy = (body: CteBody): ReadonlyArray<Modified> => {
 		case "select":
 			return []
 		case "insert":
-			return body.onConflict.kind === "columns" && body.onConflict.action.kind === "doUpdate"
+			return body.onConflict.kind !== "none" && body.onConflict.action.kind === "doUpdate"
 				? [
 						{
 							table: body.table,

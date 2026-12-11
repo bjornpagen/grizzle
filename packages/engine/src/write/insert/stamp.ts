@@ -131,17 +131,12 @@ export const stampParams = (
 		return { name: `__children_${at + 1}`, type: array }
 	})
 
-/** The column of a stamp function's result that holds its `i`th key field's value (stampOutput). */
-const stampedKeyColumn = (i: number): string => `__stamped_${i + 1}`
-
-/** The column of a stamp function's result that holds each key's stamp (stampOutput). */
-const stampColumn = "__stamp"
-
 /**
- * What a head's stamp function returns, a row a key it stamped: the key's fields, `__stamped_1` the first, then its
- * stamp, `__stamp`, and nothing else of the head, so a caller learns of a key only the stamp it takes there, never who
- * stamped it last (physical/ddl/stamps.ts). The columns are named apart from the head's, every one starting `__`, which
- * no declared name does, so no PL/pgSQL variable they make shadows a column the function's body reads.
+ * What a head's stamp function returns, a row a key it stamped: the key's fields, then its stamp, each under its head
+ * column's own name (headValue), and nothing else of the head, so a caller learns of a key only the stamp it takes
+ * there, never who stamped it last (physical/ddl/stamps.ts), and reads each as the head's column it is. PL/pgSQL makes
+ * each a variable of the body, which every column reference of the body names apart: the body qualifies each column by
+ * its alias and names its arbiter by the head key's constraint (sql/ast.ts OnConflict), never by its columns.
  */
 export const stampOutput = (
 	head: Head,
@@ -149,11 +144,11 @@ export const stampOutput = (
 	stampType: TypeRef
 ): ReturnsTable => ({
 	table: [
-		...mapNonEmpty(headKey(head), (field, i): FunctionParam => ({
-			name: stampedKeyColumn(i),
+		...mapNonEmpty(headKey(head), (field): FunctionParam => ({
+			name: field.column,
 			type: columnType(field)
 		})),
-		{ name: stampColumn, type: stampType }
+		{ name: headValue(head).column, type: stampType }
 	]
 })
 
@@ -199,8 +194,8 @@ export const headStampsCte = (
 				provedCore(
 					"keyed",
 					[
-						...mapNonEmpty(headKey(head), (_, i) => target(col(stamped, stampedKeyColumn(i)))),
-						target(written(w, col(stamped, stampColumn), value.type))
+						...mapNonEmpty(headKey(head), (f) => target(col(stamped, f.column))),
+						target(written(w, col(stamped, value.column), value.type))
 					],
 					[
 						derived(

@@ -30,7 +30,7 @@ export const ownUpdates = (statement: SqlStatement | CteBody): ReadonlyArray<Upd
 	}
 	if (statement.kind === "insert") {
 		const conflict = statement.onConflict
-		return conflict.kind === "columns" && conflict.action.kind === "doUpdate"
+		return conflict.kind !== "none" && conflict.action.kind === "doUpdate"
 			? [{ table: printObjectName(statement.table), region: conflict.action.region }]
 			: []
 	}

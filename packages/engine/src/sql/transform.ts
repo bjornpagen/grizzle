@@ -979,7 +979,8 @@ export class Transform {
 			}
 			case "constraint": {
 				const constraint = this.constraintName(table, c.constraint)
-				return constraint === c.constraint ? c : { ...c, constraint }
+				const action = this.conflictAction(c.action)
+				return constraint === c.constraint && action === c.action ? c : { ...c, constraint, action }
 			}
 		}
 	}

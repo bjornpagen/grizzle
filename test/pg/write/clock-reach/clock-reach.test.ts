@@ -161,7 +161,7 @@ export const aFilteredWriterNeitherReachesAnotherKeysClockNorStatesItsInstant = 
 									[]
 								)
 								const atBound = yield* Effect.result(
-									student.values(`SELECT __stamp::text FROM ${stampFn}(ARRAY[3])`, [])
+									student.values(`SELECT __instant::text FROM ${stampFn}(ARRAY[3])`, [])
 								)
 								yield* student.query("ROLLBACK", [])
 								assert.equal(
@@ -175,7 +175,7 @@ export const aFilteredWriterNeitherReachesAnotherKeysClockNorStatesItsInstant = 
 								)
 								assert.deepEqual(
 									Arr.map(returned, (r) => String(r[0])),
-									["__stamp,__stamped_1"],
+									["__instant,learner"],
 									"the stamp returns its key and its stamp alone, nothing of who stamped learner 2's head"
 								)
 								yield* student.query("BEGIN", [])
@@ -186,7 +186,7 @@ export const aFilteredWriterNeitherReachesAnotherKeysClockNorStatesItsInstant = 
 									)
 								}
 								const stamped = yield* student.values(
-									`SELECT __stamp::text FROM ${stampFn}(ARRAY[2])`,
+									`SELECT __instant::text FROM ${stampFn}(ARRAY[2])`,
 									[]
 								)
 								yield* student.query("COMMIT", [])
@@ -212,7 +212,7 @@ export const aFilteredWriterNeitherReachesAnotherKeysClockNorStatesItsInstant = 
 								)
 								yield* student.query("BEGIN", [])
 								const ownFirst = yield* student.values(
-									`SELECT __stamp::text FROM ${stampFn}(ARRAY[5])`,
+									`SELECT __instant::text FROM ${stampFn}(ARRAY[5])`,
 									[]
 								)
 								const ownAt = String(ownFirst[0]?.[0])
@@ -221,7 +221,7 @@ export const aFilteredWriterNeitherReachesAnotherKeysClockNorStatesItsInstant = 
 									[]
 								)
 								const ownAgain = yield* student.values(
-									`SELECT __stamp::text FROM ${stampFn}(ARRAY[5])`,
+									`SELECT __instant::text FROM ${stampFn}(ARRAY[5])`,
 									[]
 								)
 								yield* student.query("COMMIT", [])
@@ -272,9 +272,9 @@ export const aFilteredWriterNeitherReachesAnotherKeysClockNorStatesItsInstant = 
 			},
 			{
 				file: "packages/engine/src/write/insert/stamp.ts",
-				original: "\t\t{ name: stampColumn, type: stampType }\n",
+				original: "\t\t{ name: headValue(head).column, type: stampType }\n",
 				replacement:
-					'\t\t{ name: stampColumn, type: stampType },\n\t\t{ name: "__stamper", type: { kind: "builtin", name: "xid8", array: false } }\n',
+					'\t\t{ name: headValue(head).column, type: stampType },\n\t\t{ name: "__stamper", type: { kind: "builtin", name: "xid8", array: false } }\n',
 				why: "The stamp returns its head's stamper beside its stamp: a role calling it at another learner's key learns whether that key was ever stamped, and by which transaction."
 			},
 			{

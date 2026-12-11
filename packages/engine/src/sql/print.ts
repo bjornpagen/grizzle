@@ -2124,11 +2124,11 @@ const conflictLines = (out: Lines, conflict: OnConflict): void => {
 	if (conflict.kind === "none") {
 		return
 	}
-	if (conflict.kind === "constraint") {
-		return out.line(`ON CONFLICT ON CONSTRAINT ${quoteIdent(conflict.constraint)} DO NOTHING`)
-	}
 	const action = conflict.action
-	const head = `ON CONFLICT (${printIdentList(conflict.columns)})`
+	const head =
+		conflict.kind === "constraint"
+			? `ON CONFLICT ON CONSTRAINT ${quoteIdent(conflict.constraint)}`
+			: `ON CONFLICT (${printIdentList(conflict.columns)})`
 	switch (action.kind) {
 		case "doNothing":
 			return out.line(`${head} DO NOTHING`)

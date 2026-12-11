@@ -735,7 +735,7 @@ const setsOf = (set: Assignments): RowEffect => ({
 
 /** What an INSERT's ON CONFLICT does to rows past adding them: a DO UPDATE sets its columns; nothing else does. */
 const conflictUpdates = (c: Insert["onConflict"]): ReadonlyArray<RowEffect> =>
-	c.kind === "columns" && c.action.kind === "doUpdate" ? [setsOf(c.action.set)] : []
+	c.kind !== "none" && c.action.kind === "doUpdate" ? [setsOf(c.action.set)] : []
 
 /** What a MERGE's WHEN clause's action does to its target's rows. */
 const mergeEffects = (action: Merge["whens"][number]["action"]): ReadonlyArray<RowEffect> => {

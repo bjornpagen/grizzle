@@ -11,12 +11,12 @@
  *     CONSTRAINT "<head key>" PRIMARY KEY ("<k1>", …))
  *   REVOKE ALL ON TABLE "<schema>"."<head>" FROM PUBLIC
  *   CREATE OR REPLACE FUNCTION "<schema>"."<stamp>"("__children_1" <type 1>[], …)
- *     RETURNS TABLE("__stamped_1" <type 1>, …, "__stamp" <type>) LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp
+ *     RETURNS TABLE("<k1>" <type 1>, …, "<at>" <type>) LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp
  *     AS $$ BEGIN
  *       INSERT INTO "<schema>"."<head>" AS "r2" ("<k1>", …[, "<at>", "__stamper"])
  *       SELECT DISTINCT "r3"."c1", "__children_2"["r3"."c2"], …[, "<schema>"."__now"(), '0'::xid8]
  *       FROM unnest("__children_1") WITH ORDINALITY AS "r3"("c1", "c2") ORDER BY "r3"."c1", "__children_2"["r3"."c2"], …
- *       ON CONFLICT ("<k1>", …) DO UPDATE SET <its last column> = "r2".<its last column> WHERE FALSE;
+ *       ON CONFLICT ON CONSTRAINT "<head key>" DO UPDATE SET <its last column> = "r2".<its last column> WHERE FALSE;
  *       RETURN QUERY WITH "r1" AS (<the stamp: a clock's read, a place's>) SELECT "r1"."c1", …, "r1"."c<n>"
  *         FROM "r1";
  *     END $$
@@ -389,6 +389,7 @@ const stampFunction = (
 	head: Head,
 	name: ObjectName,
 	tableName: ObjectName,
+	keyName: string,
 	params: NonEmptyReadonlyArray<FunctionParam>
 ): PlFunction => {
 	const [stamped, held, unnested, stored] = [alias(1), alias(2), alias(3), alias(4)]
@@ -432,8 +433,8 @@ const stampFunction = (
 		table: tableName,
 		alias: { kind: "as", name: held },
 		onConflict: {
-			kind: "columns",
-			columns: mapNonEmpty(key, (f) => f.column),
+			kind: "constraint",
+			constraint: keyName,
 			action: {
 				kind: "doUpdate",
 				set: assignments(ungenerated, held, [{ column: kept, value: col(held, kept) }]),
@@ -647,7 +648,7 @@ export const addStamps = (
 		const tableName = stored.table
 		const fnName = b.names.stamp(headNameOf(head))
 		const params = stampParams(head, (f) => fieldColumnType(b.names, f.type).type)
-		const fn = stampFunction(b.names, clock, head, fnName, tableName, params)
+		const fn = stampFunction(b.names, clock, head, fnName, tableName, key, params)
 		const relations = headSources(instants, head).map((s) => s.relation)
 		const { level: at } = named
 		const ident = (kind: "table" | "function", of: typeof named.table | typeof named.stamp) =>

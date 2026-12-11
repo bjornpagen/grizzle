@@ -1586,6 +1586,14 @@ export const crossings: NonEmptyReadonlyArray<Crossing> = [
 		change:
 			"lane DRIFT-FN created each stored table of its heading's declared types (sql/ast.ts CreateStoredTable StoredTableColumn), where CREATE TABLE AS let PostgreSQL type its columns from its definition, reducing a domain to its base and dropping typmods and collations, and recorded it by those typed columns alone (StoredTableShape): each recorded createStoredTable is a crossedStoredTable of its name and query, which the migration drops, creates again typed and refills",
 		step: storedByColumns
+	},
+	{
+		pin: "6f012b623f763522f01420af40c6eaba6d638995",
+		from: "14:16cd4941008cd43aeb98a1ad2729b84cfe43e888c9ec7111cb903ae212102212",
+		to: "14:46177c5d969cb61ecc8de6588fe346a3ba3e47bb36217a3a01897180d1ef8095",
+		change:
+			"lane NC-HEAD-GRANT (served-bytes) let an INSERT's arbiter named by its constraint take any conflict action (sql/ast.ts OnConflict), by which a head's stamp names its key, its result columns being its head's own: a member the record's type widened, which every recorded statement holds as it stands, and the migration that reaches the format replaces each stamp, its definition changed (deploy/diff/diff.ts headStamp)",
+		step: unchanged
 	}
 ]
 

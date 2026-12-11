@@ -71,7 +71,7 @@ const updateOf = (set: Assignments): WriteEvent => ({
 const writeEvents = (s: Exclude<Dml, { readonly kind: "select" }>): ReadonlyArray<WriteEvent> => {
 	switch (s.kind) {
 		case "insert":
-			return s.onConflict.kind === "columns" && s.onConflict.action.kind === "doUpdate"
+			return s.onConflict.kind !== "none" && s.onConflict.action.kind === "doUpdate"
 				? [{ kind: "insert" }, updateOf(s.onConflict.action.set)]
 				: [{ kind: "insert" }]
 		case "update":

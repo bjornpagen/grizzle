@@ -1012,7 +1012,7 @@ class ScopeWalk {
 		}
 		frame.reachFrom(0)
 		const conflict = insert.onConflict
-		if (conflict.kind === "columns") {
+		if (conflict.kind !== "none") {
 			const action = conflict.action
 			this.#at("onConflict", () => {
 				if (action.kind === "doUpdate") {

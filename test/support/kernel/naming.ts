@@ -409,7 +409,7 @@ export interface Names extends LawNames {
 	 * The stamp of the clock `field` of `relation` at the key `key`, the SQL terms of its scope's key fields in order,
 	 * read at the instant `instant`, a SQL term of microseconds since the Unix epoch: the call of its scope's stamp
 	 * function (physical/ddl/stamps.ts) after the clock is moved to `instant` for the transaction (physical/ddl/clock.ts),
-	 * a FROM item of one row whose `__stamp` column is the stamp (write/insert/stamp.ts stampOutput), which a direct writer reads in the transaction that
+	 * a FROM item of one row whose `__instant` column is the stamp (write/insert/stamp.ts stampOutput), which a direct writer reads in the transaction that
 	 * then inserts rows at that instant, the one the clock's guard admits (physical/ddl/clocked.ts). The instant is
 	 * `instant` where the key's head is below it and the session's login may move the clock, the owner's: a seed of
 	 * history stamps each of a key's instants in its own transaction, in order; any other session's stamp reads the

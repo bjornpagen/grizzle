@@ -1755,7 +1755,11 @@ export type ConflictAction =
 			readonly region: UpdateRegion
 	  }
 
-/** An INSERT's ON CONFLICT: none, so a conflict raises, or the arbiter it names and what it does there. */
+/**
+ * An INSERT's ON CONFLICT: none, so a conflict raises, or the arbiter it names and what it does there, by its columns or
+ * by its constraint's name. A PL/pgSQL function whose variables share a name with the arbiter's columns names it by its
+ * constraint, which no variable shadows: a head's stamp, whose result columns are its head's own (physical/ddl/stamps.ts).
+ */
 export type OnConflict =
 	| { readonly kind: "none" }
 	| {
@@ -1763,7 +1767,7 @@ export type OnConflict =
 			readonly columns: NonEmptyReadonlyArray<string>
 			readonly action: ConflictAction
 	  }
-	| { readonly kind: "constraint"; readonly constraint: string; readonly action: DoNothing }
+	| { readonly kind: "constraint"; readonly constraint: string; readonly action: ConflictAction }
 
 /**
  * The columns an INSERT assigns and the source of their values, in order. A query's columns may be none, PostgreSQL's
@@ -3298,8 +3302,8 @@ export interface SetOf {
 /**
  * RETURNS TABLE(<column> <type>, …): a set-returning function's rows, each of `columns`, which its RETURN QUERY appends
  * by position: a head's stamp function's, the keys it stamped and each one's stamp, and nothing else of the head
- * (physical/ddl/stamps.ts). PL/pgSQL declares each column a variable of the body, so a column is named apart from every
- * column the body reads.
+ * (physical/ddl/stamps.ts). PL/pgSQL declares each column a variable of the body, so the body names every column it
+ * reads by its alias, and an arbiter by its constraint (OnConflict), never a bare column a variable could shadow.
  */
 export interface ReturnsTable {
 	readonly table: NonEmptyReadonlyArray<FunctionParam>

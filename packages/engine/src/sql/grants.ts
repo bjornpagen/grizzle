@@ -96,7 +96,7 @@ class NamingWalk extends Transform {
 		const alias = insertName(i)
 		this.#names.targets.push(alias)
 		this.#names.writes(alias, i.table, "INSERT", i.columns)
-		if (i.onConflict.kind === "columns" && i.onConflict.action.kind === "doUpdate") {
+		if (i.onConflict.kind !== "none" && i.onConflict.action.kind === "doUpdate") {
 			this.#names.writes(
 				alias,
 				i.table,
