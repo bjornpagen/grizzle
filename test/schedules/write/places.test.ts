@@ -20,7 +20,12 @@
  *
  * A case's stored state gives each of the items 1 and 2 of child 1 none, one or two places before the calls, nesting no
  * mark, and no group's head row (schedules/rig.ts replace): a place's head holds no value, so the calls' stamps insert
- * the rows they lock, two first stamps of one group meeting at the head's primary key. Two writers A and B, two
+ * the rows they lock, two first stamps of one group meeting at the head's primary key, as after a crash or a failover,
+ * which empty the unlogged head. Session stands in no unit, so the head alone orders the calls: where both stamp one
+ * item concurrently, B's lock waits on A's uncommitted insert of the head row at its key (PostgreSQL 19,
+ * nodeModifyTable.c ExecInsert's speculative insertion), then locks the row A committed, and its read of the group's
+ * greatest place, the stamp function's next statement, takes its READ COMMITTED snapshot after that wait and holds A's
+ * place. Two writers A and B, two
  * Dbs of `writer` over DbLayers of their own, run one call each, A `held` and B `stamp`, each stating one row at each
  * item it names, at a stage of its own, nesting none, one or two marks, each retried after a TransientFailure until it
  * answers. In `concurrent`, the schema's owner holds Gate in SHARE mode while A runs: A's rows are stamped, its groups'
@@ -308,6 +313,14 @@ export const twoWritersStampingOneGroupsPlaceStampItsPlacesGaplessFromItsHeadInT
 		budget: { floor: 25, steered: 100 },
 		kept: [],
 		kills: [
+			{
+				file: "packages/engine/src/physical/ddl/stamps.ts",
+				original:
+					'\t\t\tbody: appendNonEmpty<PlStatement>([locked], {\n\t\t\t\tkind: "returnQuery",\n\t\t\t\tquery: {\n\t\t\t\t\t...provedSelect(\n\t\t\t\t\t\t"keyed",\n\t\t\t\t\t\tmapNonEmpty(output.table, (_, i) => target(col(stamped, childColumn(i)))),\n\t\t\t\t\t\t[cteRef(stamped)],\n\t\t\t\t\t\t[]\n\t\t\t\t\t),\n\t\t\t\t\twith: {\n\t\t\t\t\t\tkind: "ctes",\n\t\t\t\t\t\trecursive: false,\n\t\t\t\t\t\tctes: [{ name: stamped, materialized: "planner", query: last }]\n\t\t\t\t\t}\n\t\t\t\t}\n\t\t\t})\n',
+				replacement:
+					'\t\t\tbody: [\n\t\t\t\t{\n\t\t\t\tkind: "returnQuery",\n\t\t\t\tquery: {\n\t\t\t\t\t...provedSelect(\n\t\t\t\t\t\t"keyed",\n\t\t\t\t\t\tmapNonEmpty(output.table, (_, i) => target(col(stamped, childColumn(i)))),\n\t\t\t\t\t\t[cteRef(stamped)],\n\t\t\t\t\t\t[]\n\t\t\t\t\t),\n\t\t\t\t\twith: {\n\t\t\t\t\t\tkind: "ctes",\n\t\t\t\t\t\trecursive: false,\n\t\t\t\t\t\tctes: [{ name: stamped, materialized: "planner", query: last }]\n\t\t\t\t\t}\n\t\t\t\t}\n\t\t\t\t},\n\t\t\t\tlocked\n\t\t\t]\n',
+				why: "The stamp reads its group's greatest place before its lock, in a statement whose snapshot predates the wait: B, stamping an empty head A holds uncommitted, reads the group without A's place, stamps it again and is refused at the key."
+			},
 			{
 				file: "packages/engine/src/physical/ddl/stamps.ts",
 				original: "\t\t\tbody: appendNonEmpty<PlStatement>([locked], {\n",
