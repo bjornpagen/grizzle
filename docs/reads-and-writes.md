@@ -805,7 +805,8 @@ without a value.
   member's head computes its own fields instead, and an insert through a query entry states every field.
 - **A put at a no-overlap key** holds its row over every point of its range, as a put at a scalar key holds its row at
   its key: it displaces each stored row that agrees with it on the key's other fields and shares a point of its range,
-  which the key would refuse beside it, every such row, one or several, and inserts its own. A row equal to it stays,
+  which the key would refuse beside it, every such row, one or several, and inserts its own. A row at its very range is
+  its own key's: it is updated in place, the fields that differ, as a scalar key's row is, and a row equal to it stays,
   so an identical put is no change. A window extended to a later end is a put of the whole new window, which displaces
   the window it grows from ([A window a put extends](#a-window-a-put-extends)).
 - **`read`** runs its query after the change, before COMMIT. `delta.added(T)` and `delta.removed(T)` are the rows the

@@ -23,10 +23,9 @@ import { type FamilyAt, foldedPut } from "#compiler/write/frontend/schedule.ts"
 import { inPlaceOf, movingFields, payloadOf } from "#compiler/write/frontend/targets.ts"
 import { existingKeysProofOver } from "#compiler/write/put/proof.ts"
 
-/** Why a put displaces occupants by deletion before its insert half (see `choosePutTargets`): a key holding a range,
- * whose put removes every occupant of its scalars whose range overlaps its own, which no ON CONFLICT arbitrates, or a
- * scalar key whose rows may move a unique value where a read-back reads the relation's delta, which a split would make
- * in several statements. */
+/** Why a put displaces occupants by deletion before its insert half or its split (see `choosePutTargets`): a key
+ * holding a range, whose put removes every occupant of its scalars at another range overlapping its own, which no
+ * ON CONFLICT arbitrates, or a scalar key whose rows may move a unique value. */
 type PairReason = "rangeKey" | "candidateKey"
 
 /** What an update in place may assume of its relation, proved where its choice is made: the payload its UPDATE sets,
@@ -64,10 +63,11 @@ export type PutChoice = {
 	| { readonly target: "updateFrom"; readonly reason: "existingKeys"; readonly inPlace: InPlace }
 	| {
 			readonly target: "uniqueSplit"
-			readonly reason: "candidateKey"
+			readonly reason: PairReason
 			readonly inPlace: InPlace
-			/** The payload fields that decide a unique object's value outside the key (`movingFields`), each one a
-			 * fact carries: a row whose value differs at one moves it. */
+			/** The fields at which an occupant at a fact's key is displaced: a range key's range, whose occupant at another
+			 * range overlapping the fact's is another fact at the key, and the payload fields that decide a unique object's
+			 * value outside the key (`movingFields`), each one a fact carries: a row whose value differs at one moves it. */
 			readonly moved: NonEmptyReadonlyArray<LawField>
 	  }
 	| {
@@ -170,11 +170,17 @@ export interface ChosenTargets {
  *   carries a stored fact's key, in a stratum that deletes nothing of the relation, the put is an UPDATE ... FROM alone
  *   (updateFrom), which tries no insert: an earlier deletion of a key in the same stratum would leave the UPDATE no row
  *   to update, where the put's definition inserts its member (S' = (S \ D) ∪ A).
- * - A key holding a range: its displacing deletion and its insert half (deleteThenInsert, rangeKey). Its key is an
- *   exclusion constraint, which no ON CONFLICT DO UPDATE accepts as its arbiter (42P10 for the inferred form, and only DO
- *   NOTHING by name), and its fact collides with each occupant of its scalars whose range overlaps its own, which the
- *   key's WITHOUT OVERLAPS refuses beside it: the deletion removes every one that differs from it, at its range or a
- *   field it carries (write/delete/exact.ts), so a put of a range key holds its fact over every point of its range.
+ * - A key holding a range, an exclusion constraint, which no ON CONFLICT DO UPDATE accepts as its arbiter (42P10 for
+ *   the inferred form, and only DO NOTHING by name): its fact collides with each occupant of its scalars whose range
+ *   overlaps its own, which the key's WITHOUT OVERLAPS refuses beside it. An occupant at its range is the fact's own key,
+ *   updated in place like a scalar key's; one at another overlapping range is another fact, displaced. So it is split
+ *   (uniqueSplit, rangeKey) as a move is, its range a moved field: its displacing deletion removes each occupant whose
+ *   range, or a moved field, differs from its fact's (write/delete/exact.ts collidingAtKey), then UPDATE ... FROM updates
+ *   in place, at the whole key, every occupant whose payload differs, heap-only where its page has room, and the insert
+ *   half inserts each fact no row holds, so a put of a range key holds its fact over every point of its range and an
+ *   existing key's put deletes nothing. Where it sets no field, or a read-back reads the relation's delta, its displacing
+ *   deletion of every occupant that differs at its range or a field it carries and its insert half (deleteThenInsert,
+ *   rangeKey), as a move's.
  *
  * A move: a relation carrying a non-deferrable UNIQUE constraint or index with a field outside the primary key, a
  * declared candidate key, a key over a selected side, or a WITHOUT OVERLAPS or temporal uniqueness, checks it at each
@@ -278,15 +284,24 @@ export const choosePutTargets = (frontend: WriteFrontend): ChosenTargets => {
 					}
 					const arbiter = relation.uniques.arbiter
 					const fields = payload.kind === "keyed" ? payload.fields : []
-					if (arbiter.kind === "range") {
-						return chosen({
-							...place,
-							target: "deleteThenInsert",
-							reason: "rangeKey",
-							differing: [arbiter.range, ...fields]
-						})
-					}
 					const set = inPlaceOf(info.entry, payload)
+					if (arbiter.kind === "range") {
+						const moved = extendNonEmpty([arbiter.range], movedOf(fields))
+						return isNonEmpty(set) && !deltaRead.has(action.relation)
+							? chosen({
+									...place,
+									target: "uniqueSplit",
+									reason: "rangeKey",
+									inPlace: Object.freeze({ payload: set }),
+									moved
+								})
+							: chosen({
+									...place,
+									target: "deleteThenInsert",
+									reason: "rangeKey",
+									differing: [arbiter.range, ...fields]
+								})
+					}
 					const moved = movedOf(fields)
 					if (isNonEmpty(moved)) {
 						return isNonEmpty(set) && !deltaRead.has(action.relation)

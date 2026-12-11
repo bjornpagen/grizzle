@@ -157,8 +157,10 @@ export const theWorldsModelsCompileRulesCompileAWriteExactlyWhereTheModelAdmitsI
 			},
 			{
 				file: "packages/engine/src/write/put/choose.ts",
-				original: "\t\t\t\t\t\treturn isNonEmpty(set) && !deltaRead.has(action.relation)\n",
-				replacement: "\t\t\t\t\t\treturn isNonEmpty(set)\n",
+				original:
+					'\t\t\t\t\t\treturn isNonEmpty(set) && !deltaRead.has(action.relation)\n\t\t\t\t\t\t\t? chosen({\n\t\t\t\t\t\t\t\t\t...place,\n\t\t\t\t\t\t\t\t\ttarget: "uniqueSplit",\n\t\t\t\t\t\t\t\t\treason: "candidateKey",\n',
+				replacement:
+					'\t\t\t\t\t\treturn isNonEmpty(set)\n\t\t\t\t\t\t\t? chosen({\n\t\t\t\t\t\t\t\t\t...place,\n\t\t\t\t\t\t\t\t\ttarget: "uniqueSplit",\n\t\t\t\t\t\t\t\t\treason: "candidateKey",\n',
 				why: "A put of a relation a read-back reads a delta of is split by its unique values: its added rows are its update's and its insert half's, two statements', and the compile refuses the read-back Doc's put serves."
 			},
 			{

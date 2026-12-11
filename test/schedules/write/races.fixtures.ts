@@ -964,6 +964,7 @@ const describeRace = (race: Race): string =>
 export type RaceFeature =
 	| `put target ${PutChoice["target"]}`
 	| `pair reason ${Extract<PutChoice, { readonly target: "deleteThenInsert" }>["reason"]}`
+	| `split reason ${Extract<PutChoice, { readonly target: "uniqueSplit" }>["reason"]}`
 	| `grizzle ${GrizzleAnswer["kind"]}`
 	| `transient ${TransientTag}`
 	| `planted ${PlantedRace}`
@@ -985,7 +986,7 @@ export const situations: Arr.NonEmptyReadonlyArray<RaceFeature> = [
 	"put target updateFrom",
 	"put target uniqueSplit",
 	"put target insertHalf",
-	"pair reason rangeKey",
+	"split reason rangeKey",
 	"grizzle accepted",
 	"grizzle unchanged",
 	"grizzle refused",
@@ -1159,9 +1160,11 @@ export const runRace = (
 								(choice): ReadonlyArray<RaceFeature> =>
 									choice.target === "deleteThenInsert"
 										? [`pair reason ${choice.reason}`]
-										: choice.target === "uniqueSplit" || choice.target === "insertHalf"
-											? [`put target ${choice.target}`]
-											: []
+										: choice.target === "uniqueSplit"
+											? [`put target ${choice.target}`, `split reason ${choice.reason}`]
+											: choice.target === "insertHalf"
+												? [`put target ${choice.target}`]
+												: []
 							),
 							...putTargetsOf(change)
 						])

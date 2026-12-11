@@ -112,8 +112,10 @@ export const aPutsStatementIsTheOneItsRelationsUniqueObjectsAndItsStratumsOtherA
 		kills: [
 			{
 				file: "packages/engine/src/write/put/choose.ts",
-				original: "\t\t\t\t\t\treturn isNonEmpty(set) && !deltaRead.has(action.relation)\n",
-				replacement: "\t\t\t\t\t\treturn false\n",
+				original:
+					'\t\t\t\t\t\treturn isNonEmpty(set) && !deltaRead.has(action.relation)\n\t\t\t\t\t\t\t? chosen({\n\t\t\t\t\t\t\t\t\t...place,\n\t\t\t\t\t\t\t\t\ttarget: "uniqueSplit",\n\t\t\t\t\t\t\t\t\treason: "candidateKey",\n',
+				replacement:
+					'\t\t\t\t\t\treturn false\n\t\t\t\t\t\t\t? chosen({\n\t\t\t\t\t\t\t\t\t...place,\n\t\t\t\t\t\t\t\t\ttarget: "uniqueSplit",\n\t\t\t\t\t\t\t\t\treason: "candidateKey",\n',
 				why: "Every row of a put that may move a value of a unique object outside the key routed through the pair (candidateKey), where only the rows whose value differs need it: every unchanged row deleted and inserted again, a dead tuple and a new entry in every index, and every deferred reference to it checked again."
 			},
 			{

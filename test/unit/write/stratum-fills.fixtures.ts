@@ -6,7 +6,7 @@ import { Array as Arr, Option, String as Str } from "effect"
 import { Logic } from "#compiler/public/compute.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { param, query, type Rule, v } from "#compiler/public/query.ts"
-import { login, mutable, relation, role, schema, unit } from "#compiler/public/schema.ts"
+import { key, login, mutable, on, relation, role, schema, unit } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
 import { workload } from "#compiler/public/workload.ts"
 import { changeSetOver, type ChangeSetValue } from "#compiler/write/changeset/value.ts"
@@ -22,7 +22,9 @@ const Account = relation("Account", { subject: Name, access: int4 }, ["subject"]
 /** A person, insert-only, in unit Person. */
 const Person = relation("Person", { person: int4 }, ["person"])
 
-/** A person's mail, open in unit Person: a put's relation. */
+/** A person's mail, open in unit Person, unique across every person's (its candidate key, key(on(Mail, "mail"))): a put's
+ * relation, which a mail may move between persons, so its put is split (write/put/choose.ts uniqueSplit), three
+ * statements reading its member. */
 const Mail = relation("Mail", { person: int4, mail: Name }, ["person"])
 
 /** A person's tags, open in unit Person: a delete's relation. */
@@ -33,7 +35,7 @@ const writerOf = (name: string) => {
 	const base = schema(
 		name,
 		[Account, Person, Mail, Tag],
-		[unit("Person", { person: int4 }), mutable(Mail), mutable(Tag)]
+		[unit("Person", { person: int4 }), mutable(Mail), mutable(Tag), key(on(Mail, "mail"))]
 	)
 	const writer = role(
 		base,

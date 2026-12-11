@@ -29,8 +29,8 @@
  * show each raced table won, its own fact added and nothing met, or met, nothing added and the fact the final state
  * holds at its key met, so a call may win one table and meet the other.
  *
- * Features: each put target the served write runs (its statements' steps) and each pair reason the compile that
- * served it chose (PutChoice), each answer, each TransientFailure reason met, waits, deadlocks, nature's branches, a
+ * Features: each put target the served write runs (its statements' steps) and each pair or split reason the compile
+ * that served it chose (PutChoice), each answer, each TransientFailure reason met, waits, deadlocks, nature's branches, a
  * write held between its strata by the blocker, and each planted shape.
  */
 
