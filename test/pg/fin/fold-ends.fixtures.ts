@@ -845,6 +845,10 @@ export const judgeRefused = (
 				`a refusal that names some of ${Formatter.format(refusedLaws(outcome.refused))} names one its rows break`
 			)
 			break
+		case "missing":
+			return assert.fail(
+				`a fold write updates nothing, so no key is missing: ${Formatter.format(w)}`
+			)
 		case "above":
 			return assert.fail(
 				`a fold schema is one level, so no law above it refuses a write: ${Formatter.format(outcome.refused)}`

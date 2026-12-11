@@ -91,6 +91,8 @@ const widenedStep = (step: SoloStep, needs: Needs): SoloStep => {
 			return { ...step, needs: either([step.needs, needs]) }
 		case "check":
 			return { ...step, needs: either([step.needs, needs]) }
+		case "held":
+			return { ...step, needs: either([step.needs, needs]) }
 		case "carrier":
 		case "borrow":
 			return step

@@ -43,6 +43,7 @@ export type SentStep =
 	| "familyWrite"
 	| "carrier"
 	| "check"
+	| "held"
 	| "borrow"
 	| "guard"
 	| "readBack"
@@ -104,6 +105,7 @@ const writeStep = (statement: ServedStatement): SentStep => {
 		case "familyWrite":
 		case "carrier":
 		case "check":
+		case "held":
 			return statement.step.kind
 	}
 }

@@ -366,7 +366,9 @@ const realize = (frontend: WriteFrontend, options: ConservativeWriteOptions): Co
 									})
 								)
 							}
-							statement(buildUpdateFrom(w, { relation, input, inPlace: { payload: set } }))
+							statement(
+								buildUpdateFrom(w, { relation, input, inPlace: { payload: set }, missing: "left" })
+							)
 						}
 					} else {
 						/** The conservative put is the displacing deletion and the insert half: every occupant at the fact's key

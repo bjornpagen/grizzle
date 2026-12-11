@@ -320,7 +320,8 @@ export const refusedGen: Gen<Public.BrokenLaws> = (source) => {
 				witness: { kind: "unreported" }
 			},
 			{ kind: "above", own: "none", above: [above, ...moreAbove] },
-			{ kind: "above", own: "unjudged", above: [above, ...moreAbove] }
+			{ kind: "above", own: "unjudged", above: [above, ...moreAbove] },
+			{ kind: "missing" }
 		])
 	)
 }
@@ -357,6 +358,8 @@ const canonicalList = <L extends { readonly id: string }>(
  */
 export const canonicalOf = (refused: Public.BrokenLaws): Public.BrokenLaws => {
 	switch (refused.kind) {
+		case "missing":
+			return refused
 		case "every":
 		case "first":
 			return { kind: refused.kind, laws: canonicalList(refused.laws) }
@@ -381,7 +384,13 @@ export const canonicalOf = (refused: Public.BrokenLaws): Public.BrokenLaws => {
 export const outOfOrderOfThree = (refused: Public.BrokenLaws): boolean => {
 	const canonical = canonicalOf(refused)
 	const lists = (r: Public.BrokenLaws): ReadonlyArray<ReadonlyArray<{ readonly id: string }>> =>
-		r.kind === "above" ? (r.own === "every" ? [r.above, r.laws] : [r.above]) : [r.laws]
+		r.kind === "missing"
+			? []
+			: r.kind === "above"
+				? r.own === "every"
+					? [r.above, r.laws]
+					: [r.above]
+				: [r.laws]
 	const drawn = lists(refused)
 	return Arr.some(lists(canonical), (list, i) => {
 		const was = defined(drawn[i], "the drawn list")

@@ -229,6 +229,7 @@ import { withStagedSlots } from "#compiler/write/program/slot-carriers.ts"
 import { choosePutTargets, type ChosenTargets, type PutChoice } from "#compiler/write/put/choose.ts"
 import {
 	buildReplace,
+	buildHeldCheck,
 	buildUpdateFrom,
 	buildUpsert,
 	type PutStatement
@@ -1044,7 +1045,7 @@ const ridingFamily = (
 export const placeStatement = (
 	b: ArtifactBuilder,
 	statement: WriteStatement | PutStatement,
-	step: Extract<WriteStep, { readonly kind: "write" | "carrier" | "check" }>
+	step: Extract<WriteStep, { readonly kind: "write" | "carrier" | "check" | "held" }>
 ): void => {
 	b.statements.push({
 		kind: "own",
@@ -1512,7 +1513,9 @@ const optimizedPlacement = (
 	/** The statement `build` builds, placed after the statements so far with the step `step` gives of it. */
 	const placed = <S extends WriteStatement | PutStatement>(
 		build: () => S,
-		step: (statement: S) => Extract<WriteStep, { readonly kind: "write" | "carrier" | "check" }>
+		step: (
+			statement: S
+		) => Extract<WriteStep, { readonly kind: "write" | "carrier" | "check" | "held" }>
 	): void => {
 		const statement = built(build)
 		placeStatement(b, statement, step(statement))
@@ -1746,6 +1749,18 @@ const optimizedPlacement = (
 						kind: "check",
 						stratum: step.stratum,
 						entry: statement.result.entry,
+						needs: statement.needs
+					})
+				)
+				break
+			}
+			case "held": {
+				placed(
+					() => buildHeldCheck(w, step.relation, step.input),
+					(statement) => ({
+						kind: "held",
+						stratum: step.stratum,
+						relation: statement.result.relation,
 						needs: statement.needs
 					})
 				)
@@ -2029,7 +2044,12 @@ const buildWriteOp = <T extends StatementText>(
 		case "upsert":
 			return buildUpsert(w, { relation, input, inPlace: step.inPlace, arbiter: step.arbiter })
 		case "updateFrom":
-			return buildUpdateFrom(w, { relation, input, inPlace: step.inPlace })
+			return buildUpdateFrom(w, {
+				relation,
+				input,
+				inPlace: step.inPlace,
+				missing: step.missing
+			})
 		case "replace":
 			return buildReplace(w, {
 				relation,

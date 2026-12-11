@@ -253,6 +253,7 @@ const lostRaceOf = (o: ObservedApply, seatLaw: LawId): Option.Option<LostRace> =
 			return Option.some("item")
 		case "InvariantRejected":
 			return o.value.refused.kind !== "above" &&
+				o.value.refused.kind !== "missing" &&
 				Arr.every(o.value.refused.laws, (refused) => refused.id === seatLaw)
 				? Option.some("seat")
 				: Option.none()

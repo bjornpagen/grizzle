@@ -2535,12 +2535,20 @@ export interface ComputedSourceDesc<L = Located> {
  * computes. */
 export type AddSourceDesc<L = Located> = MemberSourceDesc<L> | ComputedSourceDesc<L>
 
-/** What a member does to its relation's facts: inserts, deletes or puts them. */
-export type WriteOp = "insert" | "delete" | "put"
+/** What a member does to its relation's facts: inserts, deletes or puts them, or updates them, a put whose every
+ * fact's key its relation holds before the member's stratum writes (write/frontend/compile.ts HeldCheck). */
+export type WriteOp = "insert" | "delete" | "put" | "update"
+
+/** What a write's front end plans its facts by: an update is a put of facts a held check refuses unless their relation
+ * holds each one's key (write/frontend/compile.ts HeldCheck). */
+export type FactsOp = Exclude<WriteOp, "update">
+
+/** The op a write's front end plans a member of `op` by (FactsOp): an update's is a put's. */
+export const factsOp = (op: WriteOp): FactsOp => (op === "update" ? "put" : op)
 
 /**
  * A member: a write of its relation, `op` its facts' operation, an insert's or a put's facts its source or the fields
- * its host rows leave out for the call to compute; a delete's its source.
+ * its host rows leave out for the call to compute; a delete's or an update's its source.
  */
 export type MemberDesc<L = Located> = L &
 	(
@@ -2550,7 +2558,7 @@ export type MemberDesc<L = Located> = L &
 				readonly member: AddSourceDesc<L>
 		  }
 		| {
-				readonly op: "delete"
+				readonly op: "delete" | "update"
 				readonly relation: string
 				readonly member: MemberSourceDesc<L>
 		  }
@@ -2560,7 +2568,7 @@ export type MemberDesc<L = Located> = L &
  * an array of its slot, its record read apart (write/frontend/compile.ts strataComputed), and a query member's query
  * with every query it names inlined. */
 export type FactsMemberDesc<L = Located> = L & {
-	readonly op: WriteOp
+	readonly op: FactsOp
 	readonly relation: string
 	readonly member: MemberSourceDesc<L>
 }
@@ -2772,9 +2780,17 @@ export interface BoundRowsDesc<L = Located> {
 	readonly rows: RowsDesc<L>
 }
 
-/** A ChangeSet's Description as the planner reads it: every member a FactsMemberDesc (write/frontend/compile.ts). */
+/** A member as the planner's Description states it: its facts as a FactsMemberDesc reads them, under the op its
+ * ChangeSet states it by, an update's its own, which a served call gives its facts under. */
+export type PlannedMemberDesc<L = Located> = L & {
+	readonly op: WriteOp
+	readonly relation: string
+	readonly member: MemberSourceDesc<L>
+}
+
+/** A ChangeSet's Description as the planner reads it: every member a PlannedMemberDesc (write/frontend/compile.ts). */
 export interface PlannedChangeSetDesc<L = Located> {
-	readonly strata: ReadonlyArray<{ readonly members: ReadonlyArray<FactsMemberDesc<L>> }>
+	readonly strata: ReadonlyArray<{ readonly members: ReadonlyArray<PlannedMemberDesc<L>> }>
 	readonly reads: ReadonlyArray<ReadBackDesc<L>>
 	readonly bindings: ReadonlyArray<string>
 	readonly boundRows: Readonly<Record<string, BoundRowsDesc<L>>>
@@ -5243,7 +5259,8 @@ const memberDescShape: S.Shape<MemberDesc> = S.located(
 	S.tagged<MemberDesc>()("op", {
 		insert: S.structWith({ relation: name, member: addSourceShape }, loc),
 		delete: writeMemberShape,
-		put: S.structWith({ relation: name, member: addSourceShape }, loc)
+		put: S.structWith({ relation: name, member: addSourceShape }, loc),
+		update: writeMemberShape
 	})
 )
 

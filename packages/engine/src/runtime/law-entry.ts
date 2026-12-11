@@ -189,15 +189,15 @@ export const namedAbove = (above: AboveLaw<RecordedLaw>): AboveLaw =>
 	Object.freeze({ kind: "above", level: above.level, law: namedLaw(above.law) })
 
 /**
- * namedLaws(refused): every law a refusal names, with its identity and the object that refused it, at least one, in
- * the refusal's order: an `every`, `first` or `some` refusal's laws; an `above` refusal's laws of the levels above
- * first, then, where its `own` is `every`, its own. How each was decided is the refusal's `kind` (types/changeset
+ * namedLaws(refused): every law a refusal names, with its identity and the object that refused it, in the refusal's
+ * order: an `every`, `first` or `some` refusal's laws; an `above` refusal's laws of the levels above first, then, where
+ * its `own` is `every`, its own; none of a `missing` refusal, an update's fact at a key its relation holds no row at. How each was decided is the refusal's `kind` (types/changeset
  * BrokenLaws), which this list keeps nothing of: a law of a `some` refusal is one of the laws at least one of which the
  * write broke, never a law it is known to break; refusedBy reads that.
  */
 export const namedLaws = <N extends string>(
 	refused: BrokenLaws<N>
-): readonly [RefusedLaw<Law<N>>, ...Array<RefusedLaw<Law<N>>>] => {
+): ReadonlyArray<RefusedLaw<Law<N>>> => {
 	switch (refused.kind) {
 		case "every":
 		case "first":
@@ -205,6 +205,8 @@ export const namedLaws = <N extends string>(
 			return refused.laws
 		case "above":
 			return refused.own === "every" ? [...refused.above, ...refused.laws] : refused.above
+		case "missing":
+			return []
 	}
 }
 
@@ -240,5 +242,7 @@ export const refusedBy = <N extends string>(
 			return names(refused.laws) ? "possible" : "unnamed"
 		case "above":
 			return refused.own === "every" && names(refused.laws) ? "broken" : "unnamed"
+		case "missing":
+			return "unnamed"
 	}
 }

@@ -49,7 +49,8 @@ import { encodeFailure, fieldPlace, outcomeKind, sqlstates } from "#compiler/pla
  *
  * - Refusals a write statement raises: 23000 with a law's identity and a `k` DETAIL, a conflict, a same-key pair or a
  *   unique object's refusal, is InvariantRejected with that law and the refused key; 42Z01, a query entry's precheck,
- *   is OutsideWorld for the entry it names; 40Z01 with an `a` DETAIL, a concurrent change the statement met, is the
+ *   is OutsideWorld for the entry it names; 23Z01, an update's held check, is InvariantRejected with BrokenLaws
+ *   `missing` and the key of the fact its relation holds no row at; 40Z01 with an `a` DETAIL, a concurrent change the statement met, is the
  *   TransientFailure of the reason it names (LookupMoved, PutTargetConflict). The installation's violation classifier
  *   converts them (packages/grizzle/src/adapter/witness). A query entry's precheck raises a key a fact outside the entry holds the same
  *   way, on that key's law at the submitted key (write/entry/precheck.ts), so an insert through an entry meets no fact
@@ -148,7 +149,7 @@ const carrierAt = (scope: CarrierScope): StatementAt => {
  * actions, at its stratum; a family statement's relations; the fill of an action's member's carrier, which casts the
  * facts the action writes into its relation's types (CarrierScope `member`); a query entry's precheck, which casts the
  * entry's facts into its target's types; nothing for another carrier's statement, the borrow statement and its guard,
- * a read-back, or the COMMIT.
+ * a read-back, or the COMMIT; an update's held check, which casts the update's facts into its relation's types.
  */
 const statementAt = (origin: FailureOrigin): StatementAt => {
 	if (origin.kind !== "statement") {
@@ -172,6 +173,8 @@ const statementAt = (origin: FailureOrigin): StatementAt => {
 			}
 		case "check":
 			return { kind: "precheck", stratum: step.stratum, entry: step.entry }
+		case "held":
+			return { kind: "write", stratum: step.stratum, relations: [step.relation] }
 		case "carrier":
 			return carrierAt(step.scope)
 		case "borrow":
@@ -199,6 +202,8 @@ const stepText = (step: OwnStep): string => {
 			return step.statement === "borrow" ? "the borrow statement" : "the borrow statement's guard"
 		case "check":
 			return `the precheck of entry ${step.entry}`
+		case "held":
+			return `the held check of an update of ${step.relation}`
 		case "familyWrite":
 			return `the family ${step.statement} writing ${Arr.join(
 				Arr.dedupe(Arr.map(step.parts, (p) => p.relation)),
@@ -247,6 +252,7 @@ const resultsAt = (origin: FailureOrigin): ReadonlyArray<WrittenResult> => {
 			return Arr.map(step.parts, (p) => p.result)
 		case "carrier":
 		case "check":
+		case "held":
 		case "borrow":
 			return []
 	}
@@ -456,6 +462,7 @@ export const hiddenOccupantRefusal = (
 	if (
 		classified.kind !== "rejected" ||
 		classified.refused.kind === "above" ||
+		classified.refused.kind === "missing" ||
 		origin.kind !== "statement" ||
 		origin.step.kind !== "check" ||
 		origin.step.stratum !== hidden.stratum

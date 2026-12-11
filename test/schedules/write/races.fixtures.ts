@@ -48,7 +48,6 @@ import type { BrokenLaws, Witness } from "#compiler/plan/change.ts"
 import { servedSession } from "#compiler/program/session.ts"
 import { queryOver as query, varsOver as v } from "#compiler/query/build/query.ts"
 import type { RuleValue } from "#compiler/query/build/rule.ts"
-import { namedLaws } from "#compiler/runtime/law-entry.ts"
 import type { WriteStepResult } from "#compiler/runtime/write/steps.ts"
 import { schemaDescOf } from "#compiler/schema/schema.ts"
 import type { IdentifiedLaw } from "#compiler/types/changeset/changeset.ts"
@@ -75,6 +74,7 @@ import { bounded, leaseOf } from "#test/support/deadline.ts"
 import { nonEmptyList } from "#test/support/oracle/pick.ts"
 import type { SqlError } from "#test/support/pg.ts"
 import { defaultPool, poolFor, rowsOn } from "#test/support/pg/adapter/support.ts"
+import { lawsNamed } from "#test/support/refused.ts"
 import { openActors } from "#test/support/schedules/actors.ts"
 import { type Retried, untilAnswered } from "#test/support/schedules/grizzle.ts"
 import {
@@ -1042,13 +1042,13 @@ const grizzleAnswer = (
 ): GrizzleAnswer => {
 	switch (value._tag) {
 		case "refused": {
-			const [law, ...more] = namedLaws(value.refused)
+			const [law, ...more] = lawsNamed(value.refused)
 			return more.length === 0
 				? { kind: "refused", law: reported(law) }
 				: {
 						kind: "failed",
-						what: `a refusal naming ${Arr.length(namedLaws(value.refused))} laws: ${Arr.join(
-							Arr.map(namedLaws(value.refused), reported),
+						what: `a refusal naming ${Arr.length(lawsNamed(value.refused))} laws: ${Arr.join(
+							Arr.map(lawsNamed(value.refused), reported),
 							", "
 						)}`
 					}

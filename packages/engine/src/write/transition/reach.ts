@@ -28,7 +28,9 @@ export type FlightWrite =
  *   is refused; a race relation's keeps the row held, ir/law.ts Inserts) and removes none;
  * - `deletesOnly`: a deletion, which adds no key and changes no row it leaves;
  * - `storedKeys`: an UPDATE ... FROM of a put whose every row carries a stored fact's key (write/put/proof.ts
- *   existingKeysProofOver), which adds no key;
+ *   existingKeysProofOver), which adds no key; or any write of an update's facts, every key of which its held check
+ *   proves its relation holds before its stratum, which writes the relation by no other member and inserts none of its
+ *   rows (write/frontend/compile.ts HeldCheck);
  * - `setsNothing`: a put that sets no field over a stored row (insertHalf, an owner's put with no payload), which
  *   changes no row;
  * - `keysKept`: a put, whose statements remove no key they do not write again: an ON CONFLICT DO UPDATE or UPDATE at its
@@ -88,9 +90,20 @@ const putEffect = (choice: PutChoice): Effect => {
 	}
 }
 
+/** What an entry `touch` is where a held check proves the write adds no key (`held`): `storedKeys`, an update's, whose
+ * every key its relation holds before its stratum, which writes the relation by no other member
+ * (write/frontend/compile.ts HeldCheck). */
+const enteredBy = (touch: Effect["entered"], held: boolean): Effect["entered"] =>
+	held && touch === "reaches" ? "storedKeys" : touch
+
 /** An action's effect on `relation`, undefined where it writes no row of it: an action writes its own relation's rows
- * alone, every other row its family statements'. */
-const actionEffect = (action: ChosenAction, relation: string): Effect | undefined => {
+ * alone, every other row its family statements'. A put a held check covers (`held`) enters no key, whatever its
+ * statements. */
+const actionEffect = (
+	action: ChosenAction,
+	relation: string,
+	held: boolean
+): Effect | undefined => {
 	if (action.relation !== relation) {
 		return undefined
 	}
@@ -99,8 +112,10 @@ const actionEffect = (action: ChosenAction, relation: string): Effect | undefine
 			return { entered: "reaches", step: "insertsOnly", exited: "insertsOnly" }
 		case "delete":
 			return { entered: "deletesOnly", step: "deletesOnly", exited: "reaches" }
-		case "put":
-			return putEffect(action.choice)
+		case "put": {
+			const effect = putEffect(action.choice)
+			return { ...effect, entered: enteredBy(effect.entered, held) }
+		}
 	}
 }
 
@@ -124,7 +139,8 @@ const rewrites = (changes: ReadonlyArray<RowChanges>, relation: string): boolean
 const familyEffects = (
 	node: FamilyNode,
 	relation: string,
-	puts: boolean
+	puts: boolean,
+	held: boolean
 ): ReadonlyArray<Effect> => {
 	switch (node.kind) {
 		case "unit":
@@ -134,7 +150,13 @@ const familyEffects = (
 		case "additions": {
 			const appended: ReadonlyArray<Effect> =
 				node.appends === "rows" && node.members.includes(relation)
-					? [{ entered: "reaches", step: puts ? "reaches" : "insertsOnly", exited: "insertsOnly" }]
+					? [
+							{
+								entered: enteredBy("reaches", held),
+								step: puts ? "reaches" : "insertsOnly",
+								exited: "insertsOnly"
+							}
+						]
 					: []
 			const riders = node.appends === "rows" ? node.riders : []
 			return [...appended, ...(rewrites([...node.owners, ...riders], relation) ? [inPlace] : [])]
@@ -144,7 +166,7 @@ const familyEffects = (
 				node.member === relation
 					? [
 							{
-								entered: node.edits.includes("put") ? "reaches" : "inPlace",
+								entered: enteredBy(node.edits.includes("put") ? "reaches" : "inPlace", held),
 								step: "reaches",
 								exited: node.edits.includes("delete") ? "reaches" : "keysKept"
 							}
@@ -192,15 +214,18 @@ const effectsOf = (
 	write: FlightWrite,
 	relation: string
 ): ReadonlyArray<Effect> => {
+	const stratum = chosen.strata[write.stratum]
+	/** Whether a held check of the write's stratum covers its puts of `relation`, an update's. */
+	const held = stratum?.held.some((h) => h.relation.name === relation) === true
 	if (write.kind === "action") {
-		const effect = actionEffect(write.action, relation)
+		const effect = actionEffect(write.action, relation, held)
 		return effect === undefined ? [] : [effect]
 	}
-	const stratum = chosen.strata[write.stratum]
 	return familyEffects(
 		write.family.node,
 		relation,
-		stratum !== undefined && movesStored(stratum, relation)
+		stratum !== undefined && movesStored(stratum, relation),
+		held
 	)
 }
 

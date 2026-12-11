@@ -1,7 +1,7 @@
 /**
  * namedLaws(refused) (runtime/law-entry.ts, public on @bjornpagen/grizzle/runtime) names every law a refusal holds,
  * each once, in the refusal's order: an `every`, `first` or `some` refusal's laws as it lists them, and an `above`
- * refusal's laws of the levels above first, then, where its `own` is `every`, its own.
+ * refusal's laws of the levels above first, then, where its `own` is `every`, its own; none of a `missing` refusal.
  *
  * - **Property:** over drawn refusals of every kind and every `own` (constructors.fixtures.ts refusedGen), each list of
  *   one law or more and a `some` of two or more, namedLaws gives exactly the refusal's lists joined in that order.
@@ -36,6 +36,7 @@ type NamedFeature =
 	| "above, own every"
 	| "above, own none"
 	| "above, own unjudged"
+	| "missing"
 
 /** namedLaws names exactly the laws a refusal holds, the levels above first, each once, in the refusal's order. */
 export const namedLawsNamesExactlyTheLawsARefusalHoldsTheLevelsAboveFirstEachOnceInTheRefusalsOrder =
@@ -48,7 +49,8 @@ export const namedLawsNamesExactlyTheLawsARefusalHoldsTheLevelsAboveFirstEachOnc
 			"some",
 			"above, own every",
 			"above, own none",
-			"above, own unjudged"
+			"above, own unjudged",
+			"missing"
 		] satisfies ReadonlyArray<Reached<NamedFeature>>,
 		check: (_, k: Case<NamedFeature>) => (refused) =>
 			Effect.sync(() => {
@@ -69,6 +71,14 @@ export const namedLawsNamesExactlyTheLawsARefusalHoldsTheLevelsAboveFirstEachOnc
 							gRuntime.namedLaws(refused),
 							refused.own === "every" ? [...refused.above, ...refused.laws] : refused.above,
 							"its laws of the levels above, then its own where it judged them"
+						)
+						return
+					case "missing":
+						k.note("missing")
+						assert.deepEqual(
+							gRuntime.namedLaws(refused),
+							[],
+							"an update's missing key names no law"
 						)
 						return
 				}
@@ -112,7 +122,13 @@ const probeGen: Gen<Probe> = (source) => ({
 
 /** The refusal's own laws: the Db's own levels' it names, none for an above refusal that judged none of them. */
 const ownOf = (refused: g.BrokenLaws): ReadonlyArray<g.RefusedLaw> =>
-	refused.kind === "above" ? (refused.own === "every" ? refused.laws : []) : refused.laws
+	refused.kind === "missing"
+		? []
+		: refused.kind === "above"
+			? refused.own === "every"
+				? refused.laws
+				: []
+			: refused.laws
 
 /** The name a probe asks of: an entry's name of the law it draws, or a name no drawn law's entry spells (a `#`). */
 const nameOf = (p: Probe): string => {

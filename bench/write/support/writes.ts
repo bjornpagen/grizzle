@@ -278,6 +278,7 @@ type StatementLabel =
 	| { readonly kind: "borrow"; readonly position: number }
 	| { readonly kind: "readBack"; readonly position: number; readonly name: string }
 	| { readonly kind: "check"; readonly position: number; readonly entry: string }
+	| { readonly kind: "held"; readonly position: number; readonly relation: string }
 	| {
 			readonly kind: "single"
 			readonly position: number
@@ -305,6 +306,8 @@ const statementLabel = (statement: ArtifactStatement, position: number): Stateme
 			return { kind: "readBack", position, name: step.name }
 		case "check":
 			return { kind: "check", position, entry: step.entry }
+		case "held":
+			return { kind: "held", position, relation: step.relation }
 		case "single":
 			return {
 				kind: "single",
@@ -358,6 +361,8 @@ export const labelText = (label: StatementLabel): string => {
 			return `read ${label.name}`
 		case "check":
 			return `check ${label.entry}`
+		case "held":
+			return `held ${label.relation}`
 		case "single":
 			return `single (${Arr.join(
 				Arr.map(label.parts, (p) => writeText(p.relation, p.result)),

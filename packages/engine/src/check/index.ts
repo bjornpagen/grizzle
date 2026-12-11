@@ -18,7 +18,7 @@ import type { CompileError } from "#compiler/core/errors.ts"
 import { childLoc, SourceLoc } from "#compiler/core/loc.ts"
 import { noClock } from "#compiler/ir/clock.ts"
 import { rooted } from "#compiler/ir/dag.ts"
-import type { InferredQuery, ReadBackDesc, WriteOp } from "#compiler/ir/desc.ts"
+import type { FactsOp, InferredQuery, ReadBackDesc } from "#compiler/ir/desc.ts"
 import type { LogicalQuery } from "#compiler/ir/products.ts"
 import type { RootedDag } from "#compiler/ir/rel.ts"
 
@@ -187,7 +187,7 @@ export const checkReadBack = (
  * which no ChangeSet writes, is refused there.
  */
 export interface DescribedMember {
-	readonly op: WriteOp
+	readonly op: FactsOp
 	readonly relation: MemberRelation
 	readonly query: InferredQuery
 	/** The fields of the relation grizzle draws that the member's head carries drawn already: a query entry's fill's

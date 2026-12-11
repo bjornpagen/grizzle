@@ -175,6 +175,19 @@ relative to the repository root; engine paths are under `packages/engine/src/`.
 
 ### Slower writes and migrations
 
+- **UPDATE-OWNER-HALF.** An update of a family's owner (`ownerPut`) sends its held check as a statement of its own and
+  then its insert protocol's put half, which inserts nothing once the held check passed; where its payload is updated
+  in place, the check could fold into that UPDATE ... FROM as an update's `updateFrom` does (write/put/statement.ts
+  buildUpdateFrom `missing` `refused`) and the put half go. Owner: F-TRANSITION.
+- **TRANSITION-ROW-LOCAL.** Every law over entered(R) or step(R) is judged at COMMIT: the rule judge captures R's rows
+  whole on both sides at every write of R and judges the law over the call's netted delta (analysis/theory/query.ts
+  TransitionRule), though a law a put's own statement decides could be refused there, over the statement's RETURNING
+  old/new (write/put/statement.ts, an outer verdict over the data-modifying CTE, never a guard in its WHERE). That arm
+  saves work only once the flight's judge stops capturing R and judging a law the statement decides, so it waits on
+  F-A1's per-flight due set (write/schedule due(F), fed by write/transition/reach.ts transitionReach): built before it,
+  the arm is a second check of the same law. Under F-PUT-2's plain INSERT (write/insert/statement.ts Arbitration
+  `plain`) a unit relation's insert returns no OLD, so the arm is the ON CONFLICT DO UPDATE's and the UPDATE ... FROM's
+  alone. Owner: F-TRANSITION, after F-A1's due set lands.
 - **XID-BUDGET.** No test holds a write call's transaction ids: today every student write call takes exactly one and a
   read none (measured on qti-pie's result composition, research/agent-raw/f-xid VERDICTS.md), but a call that changes
   nothing still takes one, through the rule judge's bookkeeping (F-A1 step 4, F-JUDGE). Once that bookkeeping is gone: a

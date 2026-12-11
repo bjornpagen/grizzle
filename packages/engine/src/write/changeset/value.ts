@@ -335,6 +335,7 @@ export interface ChangeSetValue extends Built {
 		rows: Readonly<Record<string, MemberInput>>,
 		computed: Readonly<Record<string, unknown>>
 	): ChangeSetValue
+	update(relation: unknown, facts: MemberInput): ChangeSetValue
 	/** A read-back from a JavaScript caller may be any value; the builder checks it is a function. */
 	read(name: unknown, readBack: unknown): ChangeSetValue
 	bind(params: unknown): ChangeSetValue
@@ -523,8 +524,8 @@ const arrayDesc = (m: ArrayState, slot: string, loc: SourceLoc): MemberDesc => {
 		})
 	}
 	const { op } = m
-	if (op === "delete") {
-		return defect("a delete's rows state every field: no computed record completes them")
+	if (op === "delete" || op === "update") {
+		return defect(`a ${op}'s rows state every field: no computed record completes them`)
 	}
 	return Object.freeze({
 		op,
@@ -1073,6 +1074,9 @@ const make = <S, P, W extends string, Rd, Done extends Strata, Last extends Stra
 		},
 		putAllComputed(rows, computed) {
 			return addComputed(stateOf(this, "ChangeSet.putAllComputed"), "put", rows, computed)
+		},
+		update(relation, facts) {
+			return addMember(stateOf(this, "ChangeSet.update"), "update", relation, facts)
 		},
 		read: (name, readBack) => addRead(state, name, readBack),
 		bind: (params) => bindParams(state, params)

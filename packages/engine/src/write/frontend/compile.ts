@@ -30,7 +30,11 @@ import type { IdentityDigest } from "#compiler/core/fingerprint.ts"
 import { EntryName, type LawId, ParamId, type StoredRelationName } from "#compiler/core/ids.ts"
 import { childLoc, SourceLoc } from "#compiler/core/loc.ts"
 import * as Order from "#compiler/core/order.ts"
-import { closedChangeRefusals, keptDeleteRefusal } from "#compiler/core/refusals.ts"
+import {
+	closedChangeRefusals,
+	keptDeleteRefusal,
+	updateBesideRefusal
+} from "#compiler/core/refusals.ts"
 import { type DeleteStates, deleteHeading } from "#compiler/core/writings.ts"
 import type { ClockBinding, ClockSource } from "#compiler/ir/clock.ts"
 import type { Codebook } from "#compiler/ir/codes.ts"
@@ -47,12 +51,15 @@ import {
 	identityQuery,
 	memberParamNames,
 	type PlannedChangeSetDesc,
+	type PlannedMemberDesc,
 	type FactsMemberDesc,
 	deleteSelectionOf,
+	factsOp,
 	type QueryDesc,
 	queryParamNames,
 	type RelationParamSourceDesc,
 	rowsParamNames,
+	type FactsOp,
 	type WriteOp
 } from "#compiler/ir/desc.ts"
 import { fieldReads, sameExprValue } from "#compiler/ir/expr.ts"
@@ -573,6 +580,10 @@ const infoIn = (info: ActionInfo, at: Counterpart): ActionInfo =>
 const outsideIn = (write: OutsideWrite, at: Counterpart): OutsideWrite =>
 	Object.freeze({ entry: write.entry, reads: sourceReadsIn(write.reads, at) })
 
+/** An update's held check with the node its facts name read through `at`. */
+const heldIn = (check: HeldCheck, at: Counterpart): HeldCheck =>
+	Object.freeze({ relation: check.relation, reads: sourceReadsIn(check.reads, at) })
+
 /** A family statement's source with the node it names read through `at`. */
 const familySourceIn = (source: FamilySource, at: Counterpart): FamilySource =>
 	source.kind === "described" ? Object.freeze({ kind: "described", node: at(source.node) }) : source
@@ -607,6 +618,7 @@ const memberCheckIn = (check: MemberCheck, at: Counterpart): MemberCheck =>
 interface NamedStratum<A> {
 	readonly actions: ReadonlyArray<A>
 	readonly outside: ReadonlyArray<OutsideWrite>
+	readonly held: ReadonlyArray<HeldCheck>
 	readonly checks: ReadonlyArray<MemberCheck>
 	readonly family: ReadonlyArray<FamilyAt>
 }
@@ -631,6 +643,7 @@ export const stratumIn = <A extends { readonly source: ActionSource; readonly in
 			)
 		),
 		outside: Object.freeze(stratum.outside.map((write) => outsideIn(write, at))),
+		held: Object.freeze(stratum.held.map((check) => heldIn(check, at))),
 		checks: Object.freeze(stratum.checks.map((c) => memberCheckIn(c, at))),
 		family: Object.freeze(stratum.family.map((f) => familyAtIn(f, at)))
 	})
@@ -760,6 +773,19 @@ export interface OutsideWrite {
 	readonly reads: SourceReads
 }
 
+/**
+ * An update's held check (ChangeSet.update): the facts of `relation` its put reads, `reads`, each of whose key the
+ * relation must hold before the stratum writes, a fact at a key it holds no row at refused as missing. A put chosen
+ * `updateFrom` refuses that fact in its own statement (write/put/choose.ts `heldKeys`), and its check is dropped; any
+ * other runs at the start of its stratum, before any of its statements (write/schedule/plan.ts). The stratum writes the
+ * relation by no other member, so the state it reads is the one the stratum starts from and the put it covers adds no key
+ * (write/transition/reach.ts `storedKeys`).
+ */
+export interface HeldCheck {
+	readonly relation: WrittenRelation
+	readonly reads: SourceReads
+}
+
 /** What a source of facts reads, the write-side refinement of an action's source (`ActionSource`): its enumerated slot
  * alone, an enumerated or stream source; or a described source, its node, which holds the slot as one more union arm
  * when the action has one. A slot of no field is read like any other, as the unit relation. */
@@ -799,6 +825,8 @@ export interface MemberCheck {
  * (OutsideWrite), and the prechecks of the facts only its family statements write (MemberCheck). */
 export interface WriteStratum extends Stratum<ActionInfo> {
 	readonly outside: ReadonlyArray<OutsideWrite>
+	/** The held checks of its updates, at its start (HeldCheck). */
+	readonly held: ReadonlyArray<HeldCheck>
 	readonly checks: ReadonlyArray<MemberCheck>
 	/** Where each of the stratum's family statements runs among its actions (schedule.ts FamilyAt). */
 	readonly family: ReadonlyArray<FamilyAt>
@@ -941,9 +969,10 @@ const refuseUnstatedKey = (member: FactsMemberDesc, relation: WrittenRelation): 
 }
 
 /** The parameter a write's member slot binds, spelled by the one slot rule (slots.ts reservedSlot) at its stratum's
- * index among the ChangeSet's strata, empty ones included, as the ChangeSet value names its members' arrays.
+ * index among the ChangeSet's strata, empty ones included, as the ChangeSet value names its members' arrays, by the op
+ * the ChangeSet states them by, an update's its own though the front end plans it as a put (FactsOp).
  * `relation` is the member's own: an ordinary relation, or a query entry's facts. */
-const writeSlotId = (stratum: number, act: ActionOp, relation: string): ParamId =>
+const writeSlotId = (stratum: number, act: { readonly op: WriteOp }, relation: string): ParamId =>
 	ParamId(reservedSlot(stratum, act.op, relation))
 
 /**
@@ -1047,7 +1076,7 @@ interface CheckedTarget {
  * can set the heading another operation's slot of its relation is admitted and carried under.
  */
 interface CheckedMember {
-	readonly op: WriteOp
+	readonly op: FactsOp
 	readonly target: CheckedTarget
 	readonly loc: SourceLoc
 	/** What its delete removes of its relation's place groups (write/frontend/instants.ts Removal). */
@@ -1324,7 +1353,7 @@ const compile = (
 	 * apart (`strataComputed`). */
 	const strataWrites = desc.strata.map((stratum) =>
 		stratum.members.map((m): FactsMemberDesc => ({
-			op: m.op,
+			op: factsOp(m.op),
 			relation: m.relation,
 			member: m.member.kind === "computed" ? { kind: "array", slot: m.member.slot } : m.member,
 			loc: m.loc
@@ -1609,7 +1638,11 @@ const compile = (
 	 * schema never exits (`kept`), whose rows a put changes in place and no write removes. A put at a scalar key removes
 	 * no key: it replaces its row there, the one row of its key the schema admits (a range key, whose put displaces other
 	 * keys, keeps no transition, schema/own.ts rangeTransition). */
-	const refuseClosedChange = (op: "put" | "delete", name: string, loc: SourceLoc): void => {
+	const refuseClosedChange = (
+		op: "put" | "delete" | "update",
+		name: string,
+		loc: SourceLoc
+	): void => {
 		if (!writtenOf(name, loc).mutable) {
 			throw new Refusal(ruleRefused(loc, closedChangeRefusals[op]))
 		}
@@ -1905,7 +1938,7 @@ const compile = (
 		(stratum, s): ReadonlyMap<StoredRelationName, OpComputed> => {
 			const records = new Map<StoredRelationName, OpComputed>()
 			for (const m of stratum.members) {
-				if (m.op === "delete" || m.member.kind !== "computed") {
+				if (m.op === "delete" || m.op === "update" || m.member.kind !== "computed") {
 					continue
 				}
 				const op = m.op
@@ -2055,14 +2088,16 @@ const compile = (
 		inserted: new Set(members.filter((m) => m.op === "insert").flatMap((m) => [...addedBy(m)]))
 	}))
 	const strataMembers = strataInserting.map(({ members, inserted }, s) =>
-		members.map((member): CheckedMember => {
+		members.map((member, i): CheckedMember => {
 			const loc = member.loc
 			const target = targetOf(member.relation, loc)
 			const { relation, entry } = target
-			if (member.op === "insert") {
+			/** The op the ChangeSet states it by: an update's, which every later pass reads as a put (FactsOp). */
+			const statedOp = desc.strata[s]?.members[i]?.op ?? member.op
+			if (statedOp === "insert") {
 				refuseNestedOutsideRole(relation.name, loc)
 			} else {
-				refuseClosedChange(member.op, relation.name, loc)
+				refuseClosedChange(statedOp, relation.name, loc)
 			}
 			const sequence = sequenceOf(relation.name)
 			if (sequence !== undefined && member.op === "insert") {
@@ -2356,7 +2391,7 @@ const compile = (
 	const mergeFill = (
 		entry: CheckedEntry,
 		relation: WrittenRelation,
-		op: WriteOp,
+		op: FactsOp,
 		input: Heading,
 		loc: SourceLoc
 	): RelNode =>
@@ -2434,6 +2469,37 @@ const compile = (
 	const draftsByStratum = occupied.map(([stratum, { s, members }]) => {
 		const drafts: Array<Draft> = []
 		const outside: Array<OutsideDraft> = []
+		/** The held checks of the stratum's updates of family members, which its family statements write (HeldCheck). */
+		const heldEdits: Array<HeldCheck> = []
+		/** Each relation the stratum writes, with the ops of its members as the ChangeSet states them: an update's is a
+		 * put's to every pass after this one (FactsOp), and the relations it updates take held checks. */
+		const statedOps = new Map<string, Set<WriteOp>>()
+		for (const [i, m] of (desc.strata[s]?.members ?? []).entries()) {
+			const name = defined(members[i], "a stratum's member of each it states").target.relation.name
+			const ops = statedOps.get(name) ?? new Set<WriteOp>()
+			statedOps.set(name, ops.add(m.op))
+		}
+		/** The relations the stratum updates (ChangeSet.update), each written by its updates alone. */
+		const updated = new Set(
+			[...statedOps].flatMap(([name, ops]) => (ops.has("update") ? [name] : []))
+		)
+		/** The relations the stratum's inserts write rows of, a nested member's among them (`addedBy`). */
+		const inserted = defined(strataInserting[s], "a stratum's inserted relations").inserted
+		for (const name of updated) {
+			if (
+				defined(statedOps.get(name), "an updated relation's ops").size > 1 ||
+				[...inserted].some((r) => r === name)
+			) {
+				refuse(
+					"UnsupportedOperation",
+					defined(
+						members.find((m) => m.target.relation.name === name),
+						"an updated relation's member"
+					).loc,
+					updateBesideRefusal(name)
+				)
+			}
+		}
 		const units: Array<UnitDraft> = []
 		const byRelation = [...groupBy(members, (m) => m.target.relation.name)].toSorted(
 			Order.mapInput(Order.compareStrings, ([name]: readonly [string, unknown]) => name)
@@ -2494,7 +2560,11 @@ const compile = (
 					walked: ReadonlySet<ColumnKey>,
 					call: CallPart
 				): MemberSlot => {
-					const id = writeSlotId(s, act, written.name)
+					const id = writeSlotId(
+						s,
+						act.op === "put" && updated.has(relation.name) ? { op: "update" } : act,
+						written.name
+					)
 					const heading = [...stated, ...beside]
 					return Object.freeze({
 						slot: id,
@@ -2703,6 +2773,16 @@ const compile = (
 								write: { op, slot: slot.slot, stamps }
 							})
 						)
+						if (updated.has(relation.name)) {
+							if (target.kind === "entry") {
+								refuse(
+									"UnsupportedOperation",
+									loc,
+									`an update of ${relation.name} through the query entry ${written.name}: ${relation.name} is a family's member, whose family statement writes the entry's facts, which no held check reads in ${relation.name}'s terms; update ${relation.name} whole, or put it`
+								)
+							}
+							heldEdits.push(Object.freeze({ relation, reads: { kind: "slot" as const, slot } }))
+						}
 						if (target.kind === "entry") {
 							entryEdits.push(
 								Object.freeze({
@@ -2880,7 +2960,7 @@ const compile = (
 				)
 			)
 		}
-		return { stratum, drafts, outside, units, below }
+		return { stratum, drafts, outside, units, below, updated, heldEdits }
 	})
 
 	const glue = new GlueBuilder(merger.dag)
@@ -2911,9 +2991,9 @@ const compile = (
 		/** Where its first member stands (Draft). */
 		readonly loc: SourceLoc
 	}
-	const builtByStratum = draftsByStratum.map(({ stratum, drafts, outside }) => ({
+	const builtByStratum = draftsByStratum.map(({ stratum, drafts, ...drafted }) => ({
+		...drafted,
 		stratum,
-		outside,
 		built: drafts.map(
 			({ act, relation, carried, reads, entry, claims, removes, loc, computed }): Built => {
 				/** The source, what it reads and the heading it delivers: the slot alone; one described member's query alone;
@@ -3067,9 +3147,19 @@ const compile = (
 		return node
 	})
 	/** Each refused addition's sources, in the entry's facts, built after every action's. */
-	const placedByStratum = builtByStratum.map(({ stratum, built, outside }) => ({
+	const placedByStratum = builtByStratum.map(({ stratum, built, outside, updated, heldEdits }) => ({
 		stratum,
 		built,
+		/** Each update's held check: of every action of a relation the stratum updates, a put of the update's facts, and of
+		 * each update of a family member its family statement writes. */
+		held: Object.freeze([
+			...built.flatMap(({ action, info }): ReadonlyArray<HeldCheck> =>
+				updated.has(action.relation)
+					? [Object.freeze({ relation: info.relation, reads: info.reads })]
+					: []
+			),
+			...heldEdits
+		]),
 		outside: Object.freeze(
 			outside.map((d): OutsideWrite => {
 				const reads: SourceReads =
@@ -3883,7 +3973,7 @@ const compile = (
 	 * stratum's order runs a delta's relation before a relation the same read-back reads as state, the stratum is ordered
 	 * again with that delta's relation after every action no key orders before it (schedule.ts canonicalActionOrder), so
 	 * the read-back rides with no carrier, and any other stratum keeps its order. */
-	const strata = placedByStratum.map(({ stratum, built, outside }): WriteStratum => {
+	const strata = placedByStratum.map(({ stratum, built, outside, held }): WriteStratum => {
 		const scheduleOf = (last: ReadonlySet<string>) =>
 			scheduleStratum(
 				canonicalActionOrder(
@@ -3928,6 +4018,7 @@ const compile = (
 				)
 			),
 			outside,
+			held,
 			checks: Object.freeze(memberChecks.flatMap((c) => (c.stratum === stratum ? [c.check] : []))),
 			family: Object.freeze(schedule.family)
 		})
@@ -4246,9 +4337,16 @@ const compile = (
 		...restatement,
 		desc: Object.freeze({
 			strata: Object.freeze(
-				strataMembers.map((members) =>
+				strataMembers.map((members, s) =>
 					Object.freeze({
-						members: Object.freeze(members.map((m) => m.planned))
+						members: Object.freeze(
+							members.map((m, i): PlannedMemberDesc =>
+								Object.freeze({
+									...m.planned,
+									op: defined(desc.strata[s]?.members[i], "a planned member's stated member").op
+								})
+							)
+						)
 					})
 				)
 			),

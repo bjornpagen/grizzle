@@ -1,6 +1,6 @@
 import { defined } from "@bjornpagen/testing/assert"
 import { Array as Arr, Effect, String as Str } from "effect"
-import { keptDeleteRefusal, type Refused } from "#compiler/core/refusals.ts"
+import { closedChangeRefusals, keptDeleteRefusal, type Refused } from "#compiler/core/refusals.ts"
 import { preludeAt, preludeFrom, preludeModule } from "#test/support/prelude.ts"
 import { batchOwned, caseOwned, type Entry, type Program } from "#test/support/types/batch/batch.ts"
 
@@ -10,7 +10,8 @@ import { batchOwned, caseOwned, type Entry, type Program } from "#test/support/t
  * relation its schema opens (types/schema/schema.ts TransitionsOpen) and keys by scalars (schema/api.ts ScalarKeyed),
  * and empty(name, source) takes a transition; a schema stating empty(name, exited(R)) keeps R, so a delete of R, a
  * deleteWhere of R and a delete of a relation whose family R is are refused (types/changeset EditOf IsKept), where a put
- * of R, and every write of a schema that keeps nothing, is admitted. Each statement is a cell of the box.
+ * or an update of R, and every write of a schema that keeps nothing, is admitted; an update of a closed relation is
+ * refused as a put of one is. Each statement is a cell of the box.
  */
 
 /** A cell: what it states, its statement, and the rule's verdict, a refusal its types name or one they name none of. */
@@ -60,6 +61,16 @@ const boxCases: ReadonlyArray<NeverExitedCase> = [
 		what: "a put of a kept relation",
 		statement: "ChangeSet.empty(Kept).put(Sign, [])",
 		verdict: admitted
+	},
+	{
+		what: "an update of a kept relation",
+		statement: "ChangeSet.empty(Kept).update(Sign, [])",
+		verdict: admitted
+	},
+	{
+		what: "an update of a closed relation",
+		statement: "ChangeSet.empty(Closes).update(Note, [])",
+		verdict: { kind: "refusal", refusal: closedChangeRefusals.update }
 	},
 	{
 		what: "a delete of a kept relation",
@@ -118,7 +129,7 @@ const prelude = await Effect.runPromise(preludeAt("test/support/programs/never-e
 
 /**
  * Sign, an open relation keyed by scalars, Mark, a counted member of Sitting, Note, closed, and Lease, keyed by a range,
- * each under the unit Learner over child; Kept keeps Sign and Mark, Open keeps nothing.
+ * each under the unit Learner over child; Kept keeps Sign and Mark, Open keeps nothing, and Closes leaves Note closed.
  */
 const neverExitedHeader = `const childKey = Symbol("Child")
 export const Child = domain(childKey, "Child", int8)
@@ -129,6 +140,7 @@ export const Note = relation("Note", { child: Child, at: int8 }, ["child", "at"]
 export const Lease = relation("Lease", { child: Child, during: range(int8) }, ["child", "during"])
 export const learner = unit("Learner", { child: Child }, "keyed")
 export const Kept = schema("Kept", [Sitting, Sign, Mark], [learner, counted(on(Mark, "child"), fin(Sitting, "n")), mutable(Sitting), mutable(Sign), mutable(Mark), empty("SignsKept", exited(Sign)), empty("MarksKept", exited(Mark))])
+export const Closes = schema("Closes", [Sign, Note], [learner, mutable(Sign)])
 export const Open = schema("Open", [Sitting, Sign, Mark], [learner, counted(on(Mark, "child"), fin(Sitting, "n")), mutable(Sitting), mutable(Sign), mutable(Mark)])
 `
 

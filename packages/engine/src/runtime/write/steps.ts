@@ -88,6 +88,14 @@ export type WriteStep =
 	  }
 	| { readonly kind: "readBack"; readonly name: string }
 	| {
+			/** An update's held check (write/put/statement.ts buildHeldCheck): where its needs hold over the call's inputs,
+			 * at the start of its stratum. */
+			readonly kind: "held"
+			readonly stratum: StratumAt
+			readonly relation: StoredRelationName
+			readonly needs: Needs
+	  }
+	| {
 			readonly kind: "check"
 			readonly stratum: StratumAt
 			readonly entry: EntryName
@@ -199,6 +207,7 @@ export const writeRows = (
 		case "carrier":
 		case "readBack":
 		case "check":
+		case "held":
 		case "borrow":
 			return []
 	}
@@ -235,6 +244,7 @@ const stratumOf = (step: WriteStep): StratumAt | undefined => {
 			return scopeStratum(step.scope)
 		case "write":
 		case "check":
+		case "held":
 		case "single":
 		case "familyWrite":
 			return step.stratum
@@ -250,6 +260,7 @@ export const sentWhere = (step: WholeStep): Needs => {
 	switch (step.kind) {
 		case "write":
 		case "check":
+		case "held":
 			return step.needs
 		case "carrier":
 		case "familyWrite":

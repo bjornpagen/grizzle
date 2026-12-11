@@ -219,6 +219,7 @@ export const claimLabel = (f: AttemptFailure): string => {
 		case "borrow":
 		case "readBack":
 		case "check":
+		case "held":
 		case "single":
 			return `at ${labelText(label)} ${f.sqlstate}`
 	}

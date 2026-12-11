@@ -1,3 +1,4 @@
+import { defect } from "@bjornpagen/grizzle-text/base/invariant"
 import { nonEmpty } from "@bjornpagen/testing/assert"
 import { keyOf, type Reached } from "@bjornpagen/testing/features"
 import { element, type Gen, steeredAtList } from "@bjornpagen/testing/gen"
@@ -2683,7 +2684,11 @@ const arraysOf = (
 ): ReadonlyArray<{ readonly relation: string; readonly op: Op }> =>
 	Arr.flatMap(desc.strata, (st) =>
 		Arr.flatMap(st.members, (m) =>
-			m.member.kind === "array" ? [{ relation: m.relation, op: m.op }] : []
+			m.member.kind !== "array"
+				? []
+				: m.op === "update"
+					? defect("an agreement ChangeSet's update: the agreement writes none")
+					: [{ relation: m.relation, op: m.op }]
 		)
 	)
 

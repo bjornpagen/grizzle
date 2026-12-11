@@ -15,7 +15,7 @@ import {
 import { CheckSession } from "#compiler/check/session.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
 import { noClock } from "#compiler/ir/clock.ts"
-import { decodeDesc, type SchemaDesc } from "#compiler/ir/desc.ts"
+import { decodeDesc, factsOp, type SchemaDesc } from "#compiler/ir/desc.ts"
 import type { LogicalQuery } from "#compiler/ir/products.ts"
 import { parseSchemaInput, type SchemaInput } from "#compiler/program/input.ts"
 import { type Owned, own, ownRole } from "#compiler/schema/own.ts"
@@ -132,7 +132,7 @@ export const checkMemberOf = (
 	}
 	return checkMember(
 		checked,
-		{ op: decoded.op, relation, query: source.query, drawn: new Set(), loc: decoded.loc },
+		{ op: factsOp(decoded.op), relation, query: source.query, drawn: new Set(), loc: decoded.loc },
 		{ ...checkOptions(`${member.op} ${member.relation}`), ...extra }
 	)
 }

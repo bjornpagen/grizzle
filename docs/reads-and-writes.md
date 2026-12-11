@@ -717,7 +717,7 @@ export const BranchesClock = g.workload(Branches, {
 
 ## Writes
 
-A write is a ChangeSet: rows to insert, delete and put, applied as one transaction.
+A write is a ChangeSet: rows to insert, delete, put and update, applied as one transaction.
 
 ```text
 ChangeSet.empty(Blog)               a write over a schema, or over a role: ChangeSet.empty(MemberBlog)
@@ -728,6 +728,7 @@ ChangeSet.empty(Blog)               a write over a schema, or over a role: Chang
   .delete(Comment, rows)            remove these rows
   .deleteWhere({ Comment: { post: param("post", Slug) } })     remove the rows whose fields equal these values
   .put(PostViews, rows)             after the change, the row at each key is the one given
+  .update(PostViews, rows)          a put whose every key holds a row before its stratum; else refused, missing
   .read("name", (delta) => query)   a query over the result, delivered in the outcome
   .bind({ org, sittings: mine })    the parameters it names, ahead of the call: a value, rows, or a query of a relation
                                     parameter's rows, read once before this ChangeSet's first stratum; the rest stay
@@ -867,6 +868,16 @@ without a value.
   its own key's: it is updated in place, the fields that differ, as a scalar key's row is, and a row equal to it stays,
   so an identical put is no change. A window extended to a later end is a put of the whole new window, which displaces
   the window it grows from ([A window a put extends](#a-window-a-put-extends)).
+- **`update`** is a put of rows whose every key the relation holds before the update's stratum writes, and refuses the
+  call where a row names a key the relation holds no row at, `invariant-rejected` with `refused` of kind `missing` and
+  that key as its witness, nothing written. Where no row can move a unique value it is one `UPDATE ... FROM` that
+  refuses such a row itself, as many statements as a put; an owner's update, one whose rows may move a unique value, one
+  of a relation keyed by a range and one that sets no field check every key in a statement of their own at the
+  stratum's start first, since their first statement displaces rows or inserts. So an update adds no key and makes no row of `entered(R)` ([Laws over
+  transitions](schema.md#laws-over-transitions)). Its stratum writes the relation by no other member, an insert, a put, a
+  delete or a nested insert of it being refused as `UnsupportedOperation`: sequence them (`ChangeSet.sequence`), and an
+  update in a later stratum reads the rows the earlier strata wrote. A closed relation takes no update, as it takes no
+  put, and a family's member is updated whole.
 - **`read`** runs its query after the change, before COMMIT. `delta.added(T)` and `delta.removed(T)` are the rows the
   change added and removed, and `delta.met(T)` the stored rows its insertions met ([Rows an insertion
   met](#rows-an-insertion-met)). A ChangeSet's read-backs are one set by name, each run once after the whole change,

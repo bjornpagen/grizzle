@@ -5,7 +5,7 @@ import type { ConstraintName, EntryName, StoredRelationName } from "#compiler/co
 import type { TypeRef } from "#compiler/core/literal.ts"
 import type { CopyHops } from "#compiler/ir/copies.ts"
 import type { DagTemplates } from "#compiler/ir/dag-digest.ts"
-import type { WriteOp } from "#compiler/ir/desc.ts"
+import type { FactsOp } from "#compiler/ir/desc.ts"
 import { columnReads } from "#compiler/ir/expr.ts"
 import type { HeadName } from "#compiler/ir/instant.ts"
 import { generationOf, type LawField, type RelationInfo } from "#compiler/ir/law.ts"
@@ -249,6 +249,13 @@ export interface EntryCheckResult {
 	readonly entry: EntryName
 }
 
+/** An update's held check of the facts its put is about to write (write/put/statement.ts buildHeldCheck): no rows, or
+ * the missing-key refusal of the least fact at a key `relation` holds no row at, raised inside it. */
+export interface HeldCheckResult {
+	readonly kind: "heldCheck"
+	readonly relation: StoredRelationName
+}
+
 /** A call's borrow statement (write/borrow/statement.ts), right after its admission, or its guard, right after it; the
  * one row of either carries nothing to decode. */
 export interface BorrowResult {
@@ -260,6 +267,7 @@ export type WriteResult =
 	| DeleteResult
 	| CarrierResult
 	| EntryCheckResult
+	| HeldCheckResult
 	| BorrowResult
 
 /** A built statement whose rows mean `R`.
@@ -719,7 +727,7 @@ export const castKeeps = (heading: Heading, relation: RelationInfo, field: strin
 
 /** The type a member of each operation reads a column of type `t` at (`readHeading`): an addition's as it writes it, a
  * domain's or a refinement's domain included; a deletion's as it compares it against stored facts, unrefined. */
-const readType: Readonly<Record<WriteOp, (t: ScalarType) => ScalarType>> = {
+const readType: Readonly<Record<FactsOp, (t: ScalarType) => ScalarType>> = {
 	insert: (t) => t,
 	put: (t) => t,
 	delete: unrefined
@@ -728,7 +736,7 @@ const readType: Readonly<Record<WriteOp, (t: ScalarType) => ScalarType>> = {
 /** The heading a member of `op` is read at, its facts carrying `heading` (`readType`), wherever it is read: a deletion's
  * is unrefined (`CastInto` "compare"), so a value outside a domain matches no fact instead of raising its check where
  * the member's sources are conformed to one heading (write/frontend/dag.ts GlueBuilder conform) or it fills a carrier. */
-export const readHeading = (op: WriteOp, heading: Heading): Heading =>
+export const readHeading = (op: FactsOp, heading: Heading): Heading =>
 	heading.map((c) => ({ name: c.name, type: readType[op](c.type) }))
 
 /** One column a write statement returns: its value, its result text (lower/delivery.ts), and its name. */

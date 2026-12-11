@@ -174,6 +174,13 @@ export type ArmRefusal =
 			readonly key: ReadonlyArray<RefusedValue>
 	  }
 	| { readonly kind: "outside"; readonly entry: EntryName }
+	| {
+			/** An update's fact at a key `relation` holds no row at (write/put/statement.ts buildHeldCheck), under the
+			 * relation's own name, its DETAIL a law refusal's at the fact's key. */
+			readonly kind: "missing"
+			readonly relation: string
+			readonly key: ReadonlyArray<RefusedValue>
+	  }
 
 /** The arms' precedence (see `refusalGuard`). A breach is a read-back's, alone among its statement's arms; a fact outside a
  * query entry and a key a fact outside it holds are its precheck's, alone among theirs. */
@@ -185,7 +192,8 @@ export const refusalRank = {
 	breach: 4,
 	outside: 5,
 	heldOutside: 6,
-	defect: 7
+	defect: 7,
+	missing: 8
 } as const
 
 /** One arm of a write statement: the verdict rows `when` holds of raise `refusal`. */
@@ -295,6 +303,12 @@ export const raised = (
 				state: sqlstates.grizzleDeliveredType,
 				constraint: { kind: "breach" },
 				detail: detailExpr(breachTag, [], refusal.key)
+			}
+		case "missing":
+			return {
+				state: sqlstates.grizzleMissingKey,
+				constraint: { kind: "relation", relation: refusal.relation },
+				detail: lawKeyDetail(refusal.relation, refusal.key)
 			}
 		case "outside":
 			return {

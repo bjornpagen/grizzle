@@ -77,6 +77,7 @@ import {
 	type InPlace,
 	type KeyArbiter
 } from "#compiler/write/put/choose.ts"
+import type { MissingKeys } from "#compiler/write/put/statement.ts"
 import { deltaTarget } from "#compiler/write/readback/deltas.ts"
 
 /** An action a planned statement realizes: its stratum and its position among the stratum's actions
@@ -126,7 +127,7 @@ type WriteOpStep =
 	| { readonly op: "displace"; readonly differing: NonEmptyReadonlyArray<LawField> }
 	| { readonly op: "putInsert"; readonly half: PutPayload }
 	| { readonly op: "upsert"; readonly inPlace: InPlace; readonly arbiter: KeyArbiter }
-	| { readonly op: "updateFrom"; readonly inPlace: InPlace }
+	| { readonly op: "updateFrom"; readonly inPlace: InPlace; readonly missing: MissingKeys }
 	| {
 			readonly op: "replace"
 			readonly inPlace: InPlace
@@ -187,6 +188,13 @@ export type PlanStep =
 			readonly stratum: StratumAt
 			readonly input: WriteInput
 			readonly check: PlannedCheck
+	  }
+	| {
+			/** An update's held check (write/frontend/compile.ts HeldCheck), at the start of its stratum. */
+			readonly kind: "held"
+			readonly stratum: StratumAt
+			readonly input: WriteInput
+			readonly relation: WrittenRelation
 	  }
 	| {
 			readonly kind: "admit"
@@ -609,10 +617,17 @@ const putOps = (put: Extract<ChosenAction, { readonly op: "put" }>): ReadonlyArr
 				{ op: "upsert", inPlace: choice.inPlace, arbiter: choice.arbiter }
 			]
 		case "updateFrom":
-			return [...precheckOf(put), { op: "updateFrom", inPlace: choice.inPlace }]
+			return [
+				...precheckOf(put),
+				{
+					op: "updateFrom",
+					inPlace: choice.inPlace,
+					missing: choice.reason === "heldKeys" ? "refused" : "left"
+				}
+			]
 		case "uniqueSplit": {
 			const displace = { op: "displace", differing: choice.moved } as const
-			const update = { op: "updateFrom", inPlace: choice.inPlace } as const
+			const update = { op: "updateFrom", inPlace: choice.inPlace, missing: "left" } as const
 			const insert = { op: "putInsert", half: "settled" } as const
 			return admitted([displace, update, insert], [displace, ...precheckOf(put), update, insert])
 		}
@@ -622,13 +637,17 @@ const putOps = (put: Extract<ChosenAction, { readonly op: "put" }>): ReadonlyArr
 				case "none":
 					return [...precheckOf(put), insert]
 				case "inPlace": {
-					const update = { op: "updateFrom", inPlace: choice.payload.inPlace } as const
+					const update = {
+						op: "updateFrom",
+						inPlace: choice.payload.inPlace,
+						missing: "left"
+					} as const
 					return admitted([update, insert], [...precheckOf(put), update, insert])
 				}
 				case "replaced": {
 					const { inPlace, moved, layout } = choice.payload
 					const replace = { op: "replace", inPlace, moved, layout } as const
-					const update = { op: "updateFrom", inPlace } as const
+					const update = { op: "updateFrom", inPlace, missing: "left" } as const
 					return admitted([replace, update, insert], [...precheckOf(put), replace, update, insert])
 				}
 				case "recount":
@@ -1204,7 +1223,7 @@ const storedReads = (
 }
 
 /** The stored relations a step's statements change: a write's relation, a single statement's writes', a family
- * statement's; a carrier's, a check's and an admission's change none. */
+ * statement's; a carrier's, a check's, a held check's and an admission's change none. */
 const stepWrites = (step: PlanStep): ReadonlyArray<string> => {
 	switch (step.kind) {
 		case "write":
@@ -1216,6 +1235,7 @@ const stepWrites = (step: PlanStep): ReadonlyArray<string> => {
 		case "bound":
 		case "fill":
 		case "check":
+		case "held":
 		case "admit":
 		case "readBack":
 			return []
@@ -1356,6 +1376,7 @@ const stepSides = (step: PlanStep): ReadonlyArray<SideWrite> => {
 		case "bound":
 		case "fill":
 		case "check":
+		case "held":
 		case "admit":
 		case "readBack":
 			return []
@@ -1765,7 +1786,7 @@ export const planWrite = (
 		const { carrier } = defined(boundOf.get(input.param), "a carried bound input")
 		strata.push({ kind: "bound", input, carrier })
 	}
-	for (const [s, { actions, outside, checks, family }] of strataAt(chosen.strata)) {
+	for (const [s, { actions, outside, held, checks, family }] of strataAt(chosen.strata)) {
 		/** The carried inputs of the stratum, filled first among its steps, before its outside checks and statements. */
 		const own = bound.filter((b) => b.input.at.kind === "stratum" && b.input.at.stratum === s)
 		for (const { input } of own) {
@@ -1783,6 +1804,17 @@ export const planWrite = (
 				check: { kind: "outside", entry: refused.entry }
 			})
 		}
+		/** Each update's held check, before the stratum's statements, which reads the state the stratum starts from. */
+		const heldSteps = held.map(({ relation, reads }): PlanStep => ({
+			kind: "held",
+			stratum: s,
+			input:
+				reads.kind === "slot"
+					? reads.slot.input
+					: { kind: "described", node: reads.node, proof: unproved },
+			relation
+		}))
+		appendAll(strata, heldSteps)
 		const drafted = actionsAt(actions).map(([index, action]): ActionDraft => ({
 			at: { stratum: s, index },
 			action,

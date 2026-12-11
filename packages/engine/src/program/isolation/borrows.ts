@@ -240,6 +240,7 @@ export class ServedWrites {
 					}
 					break
 				case "put":
+				case "update":
 					inserts.add(relation)
 					updates.add(relation)
 					if (this.#rangeKeyed.has(relation)) {

@@ -138,6 +138,9 @@ export const sqlstates = {
 	grizzleConcurrentChange: brand("40Z01"),
 	grizzleDeliveredType: brand("21Z01"),
 	grizzleOutsideWorld: brand("42Z01"),
+	/** grizzle's own, of class 23 (integrity constraint violation): an update's fact at a key its relation holds no row
+	 * at, which the update's held check raises (write/put/statement.ts buildHeldCheck). */
+	grizzleMissingKey: brand("23Z01"),
 	/**
 	 * grizzle's own, of class 55 (object not in prerequisite state), which the snapshot guard raises (snapshotGuardDdl):
 	 * the ledger holds an unfinished folder, a migration running or stopped part-way; or its latest

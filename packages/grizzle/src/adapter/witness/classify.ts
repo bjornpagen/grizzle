@@ -257,6 +257,17 @@ const refusalRejection = (
 			}
 }
 
+/** An update's fact at a key its relation holds no row at, raised by its held check (write/put/statement.ts
+ * buildHeldCheck) under its relation's name with a law refusal's DETAIL at the fact's key: `missing`, that key its
+ * witness; undefined for a DETAIL that is no such refusal's. */
+const missingKey = (detail: string, decoder: KeyDecoder): Violation | undefined => {
+	const read = readLawDetail(detail)
+	const witness = read.kind === "law" ? decoder.fromRefusal(read.relation, read.key) : undefined
+	return witness === undefined
+		? undefined
+		: { kind: "rejected", refused: { kind: "missing" }, witness }
+}
+
 /**
  * A concurrent change a write statement raised: its reason, at a relation `names` holds for it, a put's conflict at a
  * stored relation the role writes and a moved lookup at one its guards read held (ReportedNames); undefined for a
@@ -325,6 +336,8 @@ const byIdentity = <L extends { readonly id: string }>(
  */
 export const canonicalRefusal = (refused: BrokenLaws): BrokenLaws => {
 	switch (refused.kind) {
+		case "missing":
+			return refused
 		case "every":
 		case "first":
 			return { kind: refused.kind, laws: byIdentity(refused.laws) }
@@ -529,6 +542,9 @@ export const violationClassifier =
 	(failure, written) => {
 		if (failure.sqlstate === sqlstates.grizzleConcurrentChange) {
 			return concurrentChange(failure.detail, names)
+		}
+		if (failure.sqlstate === sqlstates.grizzleMissingKey) {
+			return failure.detail._tag === "Unsaid" ? undefined : missingKey(failure.detail.text, decoder)
 		}
 		if (failure.sqlstate === sqlstates.grizzleOutsideWorld) {
 			const entry =

@@ -4,7 +4,6 @@ import type { ApplyError, OpenError, ReadError } from "#adapter/errors/execution
 import type { StaleReason } from "#adapter/errors/failures.ts"
 import type { LawId, RelationIdent } from "#compiler/core/ids.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"
-import { namedLaws } from "#compiler/runtime/law-entry.ts"
 import type {
 	Law,
 	RecordedLaw,
@@ -14,6 +13,7 @@ import type {
 import type { ApplyAnswer, ApplyRefusal } from "#test/support/apply-answer.ts"
 import { reportedLawId } from "#test/support/kernel/naming.ts"
 import { valueText } from "#test/support/laws/model.ts"
+import { lawsNamed } from "#test/support/refused.ts"
 import { factOfKey } from "#test/support/worlds/execute/host.ts"
 import type {
 	Observation,
@@ -305,11 +305,11 @@ export const applied = (
 				 * A refusal reports several laws only from a foreign key a containment merges into a family's axis
 				 * (fin.md §15 rule 3), and no worlds base states a family: one law, or a defect of the executor.
 				 */
-				const [reported, ...more] = namedLaws(outcome.refused)
+				const [reported, ...more] = lawsNamed(outcome.refused)
 				if (more.length > 0) {
 					return yield* Effect.die(
 						new Error(
-							`a worlds refusal reports ${namedLaws(outcome.refused).length} laws, where no base merges one`
+							`a worlds refusal reports ${lawsNamed(outcome.refused).length} laws, where no base merges one`
 						)
 					)
 				}

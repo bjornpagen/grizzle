@@ -169,6 +169,7 @@ export const programWrites = (
 				case "insert":
 					return updatedOwners(m.relation)
 				case "put":
+				case "update":
 					return [m.relation, ...updatedOwners(m.relation)]
 				case "delete":
 					return owners.has(m.relation) && !members.has(m.relation)

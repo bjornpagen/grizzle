@@ -616,14 +616,14 @@ type InsertedParams<Rows> = {
  * hold: a schema whose statements are generic refuses nothing, and neither does a relation of no one name or no
  * ordinary relation, which WritableCheck refuses.
  */
-type EditCheck<S, R, Op extends "put" | "delete"> = [R] extends [AnyRelation]
+type EditCheck<S, R, Op extends "put" | "delete" | "update"> = [R] extends [AnyRelation]
 	? string extends NameOf<R>
 		? unknown
 		: EditOf<S, R, Op>
 	: unknown
 
 /** EditCheck of an ordinary relation of one name. */
-type EditOf<S, R, Op extends "put" | "delete"> =
+type EditOf<S, R, Op extends "put" | "delete" | "update"> =
 	IsClosed<S, NameOf<R>> extends true
 		? Refusal<(typeof closedChangeRefusals)[Op]>
 		: Op extends "delete"
@@ -633,7 +633,7 @@ type EditOf<S, R, Op extends "put" | "delete"> =
 			: OpenEditOf<S, R, Op>
 
 /** EditOf of a relation S opens, a delete of which removes no row of a relation S keeps (IsKept). */
-type OpenEditOf<S, R, Op extends "put" | "delete"> =
+type OpenEditOf<S, R, Op extends "put" | "delete" | "update"> =
 	IsTreeRow<S, R> extends true
 		? Op extends "delete"
 			? IsFamilyMember<S, R> extends true
@@ -775,11 +775,14 @@ type GrizzleWrittenFieldsOf<R> = R extends { readonly fields: infer Fields }
  * Whether a key of R that `op` names its rows by holds a field grizzle writes (GrizzleWrittenFieldsOf): a delete's
  * primary key, and a put's every declared key, which it compares its facts at.
  */
-type UnstatedKey<S, R, Op extends "put" | "delete"> = [GrizzleWrittenFieldsOf<R>] extends [never]
+type UnstatedKey<S, R, Op extends "put" | "delete" | "update"> = [
+	GrizzleWrittenFieldsOf<R>
+] extends [never]
 	? false
 	: IsNone<
 				Extract<
-					PrimaryKeyOf<R>[number] | (Op extends "put" ? CandidateKeyFieldOf<S, R> : never),
+					| PrimaryKeyOf<R>[number]
+					| (Op extends "put" | "update" ? CandidateKeyFieldOf<S, R> : never),
 					GrizzleWrittenFieldsOf<R>
 				>
 		  > extends true
@@ -931,6 +934,15 @@ export interface ChangeSetOf<
 	 * lacks one. Each key is a put of its relation, checked as put checks one and refused at its key.
 	 */
 	readonly putAllComputed: ChangeSetPutAllComputed
+	/**
+	 * After the change, R's fact at each member's key is that member, as put leaves it, where R holds a row at every
+	 * member's key before its stratum writes: a member at a key R holds no row at refuses the whole ChangeSet,
+	 * `invariant-rejected` with BrokenLaws `missing` and the key's witness, before any of the stratum's statements runs.
+	 * So an update adds no key and changes only rows R holds, and a law over entered(R) holds of it by construction. Its
+	 * stratum writes R by no other member, which the engine refuses (an update's every key is one R holds before its
+	 * stratum writes); a relation a put may not edit (EditCheck) is no update's either.
+	 */
+	readonly update: ChangeSetUpdate
 	/**
 	 * A query over the post-change state and the change's own delta, delivered in the outcome under `name`. It runs
 	 * before COMMIT, so its rows are typed by immediate-constraint evidence only: they are the records its immediate
@@ -1474,6 +1486,43 @@ type ChangeSetPut = <
 	Arrays | ArrayAdded<"put", R, M, S, Done>
 >
 
+/** ChangeSet.update over the ChangeSet it is called on (ChangeSet): a put's, its rows each at a key R holds. */
+type ChangeSetUpdate = <
+	S,
+	Params,
+	Writes extends string,
+	Reads,
+	Cx,
+	Done extends Strata,
+	Last extends Stratum,
+	Arrays,
+	R extends AnyRelation | AnyWorld,
+	const M extends Member<S, unknown>
+>(
+	this: ChangeSetOf<S, Params, Writes, Reads, Cx, Done, Last, Arrays>,
+	relation: R &
+		WritableCheck<S, R> &
+		EditCheck<S, R, "update"> &
+		EditsOnce<Done, EditsWith<Last, S, R>> &
+		PutBesideDoomed<NameOf<R>, Last["doomed"]>,
+	facts: M & MemberCheck<M, Addition<R>, R>
+) => ChangeSetOf<
+	S,
+	JointParams<Params, ParamsOf<M>>,
+	Writes | NameOf<R>,
+	Reads,
+	Cx | ContextsOf<M>,
+	Done,
+	Stratum<
+		Last["inserts"],
+		Last["needs"],
+		EditsWith<Last, S, R>,
+		Last["puts"] | NameOf<R>,
+		Last["doomed"]
+	>,
+	Arrays | ArrayAdded<"update", R, M, S, Done>
+>
+
 /**
  * The parameters two parts of a program need together, A those of the program so far and B a part's own: one map of
  * them, and unknown where neither names one, as an empty ChangeSet's and a bound one's are, so every ChangeSet that
@@ -1489,12 +1538,12 @@ type ChangeSetPut = <
 type JointParams<A, B> = A & ([keyof B] extends [never] ? unknown : B)
 
 /** The op a ChangeSet's array member is added by, which a call's facts key it under first: insertAll's are inserts. */
-type ArrayOp = "insert" | "put" | "delete"
+type ArrayOp = "insert" | "put" | "update" | "delete"
 
 /**
  * An array member of a ChangeSet: the relation R it writes, the type of each of its facts, Row, the facts insert,
  * delete or put takes for R (AdditionIn for an insert, its sequences' members nested at its count fields, and Addition
- * for a delete or a put), and its stratum's position, At, one element for each stratum before it. A served workload's
+ * for a delete, a put or an update), and its stratum's position, At, one element for each stratum before it. A served workload's
  * member takes an array member's facts with each call, in place of the array the ChangeSet was built with.
  */
 interface ArrayFacts<R, Row, At extends ReadonlyArray<unknown>> {
@@ -1643,7 +1692,7 @@ type RecordOf<S, A> =
 		: never
 
 /** The facts Op takes for R over its level L: an insert's addition, less the fields Computed its insert computes
- * (ComputedRow), a delete's row, a put's written fact. */
+ * (ComputedRow), a delete's row, a put's or an update's written fact. */
 type RowOfOp<Op, L, R, Computed> = Op extends "insert"
 	? ComputedRow<AdditionIn<L, R>, Computed>
 	: Op extends "delete"
@@ -2290,6 +2339,8 @@ export type DrawnBy = "clock" | "place" | "call"
  *   above, a row the ChangeSet does not state, or a CHECK the host cannot evaluate there. Only `every` holds `laws` and
  *   their witness. The outcome's own witness is the row the object above refused: where it is a CHECK, the one row of its
  *   table the refused statement writes where the statement writes the stated rows alone, and otherwise `unreported`.
+ * - `missing`: an update's fact names a key its relation holds no row at before the update's stratum writes
+ *   (ChangeSet.update), no law at all: the outcome's witness is that fact's key, `{ kind: "key", relation, values }`.
  */
 export type BrokenLaws<N extends string = string> =
 	| {
@@ -2316,6 +2367,7 @@ export type BrokenLaws<N extends string = string> =
 			readonly own: "none" | "unjudged"
 			readonly above: readonly [AboveRefusedLaw, ...Array<AboveRefusedLaw>]
 	  }
+	| { readonly kind: "missing" }
 
 /**
  * A law of a schema with its identity: the law as the schema states it (`law`) and its identity (`id`), a theory law's

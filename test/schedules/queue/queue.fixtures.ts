@@ -182,6 +182,7 @@ const lostRaceOf = (
 			return Option.some("item")
 		case "refused":
 			return answer.refused.kind !== "above" &&
+				answer.refused.kind !== "missing" &&
 				Arr.every(answer.refused.laws, (refused) => refused.id === seatLaw)
 				? Option.some("seat")
 				: Option.none()

@@ -1,3 +1,4 @@
+import { defect } from "@bjornpagen/grizzle-text/base/invariant"
 import { TupleMap } from "@bjornpagen/grizzle-text/base/tuple-map"
 import { Array as Arr, Effect, Record as Rec, Result, type Scope } from "effect"
 import type { ServedDbContext } from "#adapter/db/context.ts"
@@ -621,6 +622,8 @@ const refusedIdsOf = (
 ): RefusedIds => {
 	const id = (r: RefusedLaw<Law>): LawId => reportedLawId(described, r)
 	switch (refused.kind) {
+		case "missing":
+			return defect("an oracle write's refusal of a missing key: the oracle writes no update")
 		case "every":
 		case "first":
 			return { kind: refused.kind, laws: Arr.map(refused.laws, id) }

@@ -381,6 +381,7 @@ export const resultHeading = (result: (WriteStatement | PutStatement)["result"])
 			return result.columns
 		case "carrier":
 		case "entryCheck":
+		case "heldCheck":
 		case "borrow":
 			return []
 	}

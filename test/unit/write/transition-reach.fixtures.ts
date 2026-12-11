@@ -40,10 +40,13 @@ export const writes = [
 	"put Sign's own facts",
 	"delete Sign",
 	"delete Sign, then insert it",
+	"update Sign",
 	"put Sitting",
+	"update Sitting",
 	"delete Sitting",
 	"insert Mark",
 	"put Mark",
+	"update Mark",
 	"delete Mark"
 ] as const
 type Write = (typeof writes)[number]
@@ -88,14 +91,20 @@ export const changeSetOf = (write: Write) => {
 				empty.delete(Sign, [sign]),
 				empty.insert(Sign, [{ ...sign, last: 4 }])
 			)
+		case "update Sign":
+			return empty.update(Sign, [sign])
 		case "put Sitting":
 			return empty.put(Sitting, [{ child: 1n }])
+		case "update Sitting":
+			return empty.update(Sitting, [{ child: 1n }])
 		case "delete Sitting":
 			return empty.delete(Sitting, [{ child: 1n }])
 		case "insert Mark":
 			return empty.insert(Mark, [{ child: 1n, at: 2 }])
 		case "put Mark":
 			return empty.put(Mark, [{ child: 1n, at: 2 }])
+		case "update Mark":
+			return empty.update(Mark, [{ child: 1n, at: 2 }])
 		case "delete Mark":
 			return empty.delete(Mark, [{ child: 1n, at: 2 }])
 	}
@@ -123,6 +132,8 @@ export type Expected =
  *   count in place; its deletion the removals, which remove its row, redraw the rest of the group in place and rewrite
  *   Sitting's count in place; its put the removals, which delete the stored row at its key, entering one where none
  *   was, and the additions, which place it again, moved or new, both rewriting Sitting's count in place.
+ * - An update is its put, whose every key its held check proves held before its stratum (write/frontend/compile.ts
+ *   HeldCheck): it enters no key (`storedKeys`) whatever statements write it, and steps and exits as its put does.
  */
 export const expectedOf = (c: ReachCase): Expected => {
 	type Side = ReadonlyArray<Writer> | { readonly why: ReadonlyArray<Unreached> }
@@ -147,9 +158,15 @@ export const expectedOf = (c: ReachCase): Expected => {
 				: unwritten
 		case "delete Sign, then insert it":
 			return c.relation === "Sign" ? of(["action"], ["action"], ["action"]) : unwritten
+		case "update Sign":
+			return c.relation === "Sign" ? of(not("storedKeys"), ["action"], not("keysKept")) : unwritten
 		case "put Sitting":
 			return c.relation === "Sitting"
 				? of(["action"], not("setsNothing"), not("keysKept"))
+				: unwritten
+		case "update Sitting":
+			return c.relation === "Sitting"
+				? of(not("storedKeys"), not("setsNothing"), not("keysKept"))
 				: unwritten
 		case "delete Sitting":
 			return c.relation === "Sign"
@@ -164,6 +181,12 @@ export const expectedOf = (c: ReachCase): Expected => {
 		case "put Mark":
 			return c.relation === "Mark"
 				? of(["additions", "removals"], ["additions", "removals"], not("insertsOnly", "keysKept"))
+				: c.relation === "Sitting"
+					? of(not("inPlace"), ["additions", "removals"], not("inPlace"))
+					: unwritten
+		case "update Mark":
+			return c.relation === "Mark"
+				? of(not("storedKeys"), ["additions", "removals"], not("insertsOnly", "keysKept"))
 				: c.relation === "Sitting"
 					? of(not("inPlace"), ["additions", "removals"], not("inPlace"))
 					: unwritten

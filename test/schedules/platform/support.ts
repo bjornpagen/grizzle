@@ -108,8 +108,8 @@ import {
 import { untilAnswered } from "#test/support/transient.ts"
 
 import { openServed } from "#adapter/db/served.ts"
-import { namedLaws } from "#compiler/runtime/law-entry.ts"
 import { bounded } from "#test/support/deadline.ts"
+import { lawsNamed } from "#test/support/refused.ts"
 import { beginReadCommittedAction } from "#test/support/schedules/types.ts"
 /**
  * The platform's concurrency races: the application's writes of the usage-billing platform, raced by grizzle writers
@@ -275,7 +275,7 @@ export const answerOf = (outcome: CallAnswer<WriteOutcome<unknown, string>>): An
 		case "refused":
 			return {
 				kind: outcome._tag,
-				laws: Arr.map(namedLaws(outcome.refused), (law) => platformNames.reported(law))
+				laws: Arr.map(lawsNamed(outcome.refused), (law) => platformNames.reported(law))
 			}
 		case "outsideWorld":
 			return { kind: outcome._tag, relation: outcome.relation }

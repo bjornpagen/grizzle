@@ -44,7 +44,10 @@ import {
 	lit,
 	provedCore,
 	provedSelect,
+	not,
+	rowCount,
 	select,
+	simpleSelect,
 	target,
 	targetAs,
 	types,
@@ -85,10 +88,12 @@ import {
 	type WriteContext,
 	type StatementWriting,
 	writtenFields,
-	factHeading
+	factHeading,
+	type HeldCheckResult,
+	type WriteStatement
 } from "#compiler/write/insert/statement.ts"
 import { buildProbe, ownRefusal, unnormalized, unseenAt } from "#compiler/write/insert/unique.ts"
-import { installed, joinedAtKey } from "#compiler/write/probe.ts"
+import { atFields, installed, joinedAtKey, storedAt } from "#compiler/write/probe.ts"
 import type { InPlace, KeyArbiter } from "#compiler/write/put/choose.ts"
 import { type RefusalArm, refusalGuard, refusalRank } from "#compiler/write/refusal.ts"
 
@@ -215,11 +220,22 @@ interface UpsertSpec extends PutSpec {
 	readonly arbiter: KeyArbiter
 }
 
-/** The shared head of every put statement: the input CTE r1 reading the member as facts of the relation, cast into its
- * column types. */
-const putHead = (w: WriteContext, spec: PutSpec, at: string) => {
+/** The facts a put reads (`factsHead`): its relation and its input. */
+interface PutFacts {
+	readonly relation: WrittenRelation
+	readonly input: WriteInput
+}
+
+/** The shared head of every put statement (`factsHead`) and the payload its choice proved it may update in place. */
+const putHead = (w: WriteContext, spec: PutSpec, at: string) => ({
+	...factsHead(w, spec, at),
+	payload: spec.inPlace.payload
+})
+
+/** The input CTE r1 of a statement reading a put's facts, each of the relation, cast into its column types, every
+ * statement over a put's facts reading them alike: its own and its held check's (`buildHeldCheck`). */
+const factsHead = (w: WriteContext, spec: PutFacts, at: string) => {
 	const { relation, input } = spec
-	const payload = spec.inPlace.payload
 	const all = keyFirst(relation)
 	/** The written fields its input carries: a put's facts state the caller's fields, and an enumerated put
 	 * of an owner carries its counts and ends beside them (input.ts RelationInput family), at their starts or as its
@@ -272,7 +288,6 @@ const putHead = (w: WriteContext, spec: PutSpec, at: string) => {
 		all,
 		written,
 		pk,
-		payload,
 		r1,
 		r2,
 		r3,
@@ -676,10 +691,26 @@ export const buildUpsert = <T extends StatementText>(
 	})
 }
 
-/** UPDATE ... FROM the member, with the differs condition, RETURNING the new and the old fact. */
+/** What an UPDATE ... FROM does with a row at a key its relation holds no row at: `refused`, an update's put, whose
+ * statement refuses it as missing (`buildUpdateFrom`, choose.ts `heldKeys`); `left`, any other's, whose row its choice
+ * proves stored or another statement of its put inserts. */
+export type MissingKeys = "refused" | "left"
+
+/** An UPDATE ... FROM's spec: what it does with a row at a key its relation holds no row at (`MissingKeys`). */
+interface UpdateFromSpec extends PutSpec {
+	readonly missing: MissingKeys
+}
+
+/**
+ * UPDATE ... FROM the member, with the differs condition, RETURNING the new and the old fact. An update's (`missing`
+ * `refused`, choose.ts `heldKeys`) refuses, in the same statement, each row at a key its relation holds no row at under
+ * the statement's snapshot, the update's held check folded into it: the front end refuses any other write of the
+ * relation in an update's stratum, so that snapshot holds the relation's rows at the stratum's start, and the arm raises
+ * buildHeldCheck's refusal, `missing` at the row's key, beside the same-key pair's.
+ */
 export const buildUpdateFrom = <T extends StatementText>(
 	w: StatementWriting<T>,
-	spec: PutSpec
+	spec: UpdateFromSpec
 ): UpdateStatement<T> => {
 	const { relation, input } = spec
 	const at = `put update ${relation.name}`
@@ -743,7 +774,10 @@ export const buildUpdateFrom = <T extends StatementText>(
 				removed: { columns: old, conditions: [] }
 			}
 		} as const
-		if (c9 === undefined || check === undefined) {
+		/** The missing marker of a verdict row, where the update refuses a row at a key its relation holds no row at. */
+		const cm =
+			spec.missing === "refused" ? w.cx.supply.column(internal("missing marker")) : undefined
+		if ((c9 === undefined || check === undefined) && cm === undefined) {
 			return {
 				ast: {
 					...returnedRows("keyed", text(r2), [cteRef(r2)], []),
@@ -753,20 +787,64 @@ export const buildUpdateFrom = <T extends StatementText>(
 				...shared
 			}
 		}
-		/** The verdict rows: every new fact with the old one it displaced, then the same-key pair. */
+		/** A verdict row's markers after its facts, each where its check is stated: the same-key pair's, the missing key's. */
+		const markers = (pair: boolean, missing: boolean): ReadonlyArray<Expr> => [
+			...(c9 === undefined ? [] : [lit.bool(pair)]),
+			...(cm === undefined ? [] : [lit.bool(missing)])
+		]
+		const markerColumns = [...(c9 === undefined ? [] : [c9]), ...(cm === undefined ? [] : [cm])]
+		/** The verdict rows: every new fact with the old one it displaced, then the same-key pair, then each row at a key
+		 * the relation holds no row at, its requested fact on both sides. */
+		const [first, ...more] = [
+			...(c9 === undefined || check === undefined
+				? []
+				: [(rv: string) => sameKeyRefusal(spec, rv, c9, fresh.of)]),
+			...(cm === undefined
+				? []
+				: [
+						(rv: string): RefusalArm => ({
+							rank: refusalRank.missing,
+							when: col(rv, cm),
+							refusal: {
+								kind: "missing",
+								relation: relation.name,
+								key: pk.map((f) => ({ field: f.name, expr: col(rv, fresh.of(f)), type: f.type }))
+							}
+						})
+					])
+		]
+		if (first === undefined) {
+			return defect(`an UPDATE ... FROM of ${relation.name} refusing nothing, with verdicts`)
+		}
 		const body: Select["body"] = unionAll("disjoint", [
 			provedCore(
 				"keyed",
 				[
 					...[...fresh.columns, ...old.columns].map((c) => targetAs(col(r2, c), c)),
-					targetAs(lit.bool(false), c9)
+					...markers(false, false).map((e, i) => targetAs(e, defined(markerColumns[i], "a marker")))
 				],
 				[cteRef(r2)],
 				[]
 			),
-			sameKeyArm(w, head, check, [], [fresh, old], [lit.bool(true)])
+			...(c9 === undefined || check === undefined
+				? []
+				: [sameKeyArm(w, head, check, [], [fresh, old], markers(true, false))]),
+			...(cm === undefined
+				? []
+				: [
+						provedCore(
+							"keyed",
+							[
+								...all.map((f) => head.requested(f)),
+								...all.map((f) => head.requested(f)),
+								...markers(false, true)
+							].map((e) => target(e)),
+							[cteRef(r1)],
+							[not(storedAt(w, relation.name, atFields(w, relation.name, pk, inCol), [], "key"))]
+						)
+					])
 		])
-		const ast = guardedPut(w, ctes, body, (rv) => [sameKeyRefusal(spec, rv, c9, fresh.of)], text)
+		const ast = guardedPut(w, ctes, body, (rv) => [first(rv), ...more.map((arm) => arm(rv))], text)
 		return { ast, result, ...shared }
 	})
 }
@@ -1039,5 +1117,83 @@ export const buildReplace = <T extends StatementText>(
 		])
 		const ast = guardedPut(w, ctes, body, (rv) => [sameKeyRefusal(spec, rv, c9, fresh.of)], text)
 		return { ast, result, ...shared }
+	})
+}
+
+/**
+ * An update's held check (write/frontend/compile.ts HeldCheck), where its put cannot refuse a missing key itself: its own
+ * statement over the facts its put reads, read as the put reads them (`factsHead`), that refuses the least fact at a key `relation` holds no row at as missing, its
+ * relation's name and the fact's key its DETAIL, and else returns one row. A put chosen `updateFrom` refuses that row
+ * in its own UPDATE ... FROM (`buildUpdateFrom` `missing` `refused`), so it has none. Every other target forces it:
+ * `insertHalf` and an owner's put of no payload or a recount have no UPDATE to fold it into, its first statement an
+ * insert; `deleteThenInsert`, `uniqueSplit` and an owner's `replaced` payload begin with a displacing deletion, after
+ * which a displaced row's key is no longer stored, so only a statement before it reads the stratum's start; an owner's
+ * `inPlace` UPDATE could hold it (docs/open-work.md UPDATE-OWNER-HALF); and a family member's update is written by its
+ * family statements, which no check folds into. It runs at the start of its stratum, so the
+ * rows it reads are the state the stratum starts from, and every key it reads is one the call borrows exclusively, so no
+ * other writer changes them before the put.
+ *
+ *   WITH "r1"(...) AS (<the put's input>),
+ *        "rv"(<key>, "missing") AS MATERIALIZED (SELECT <key>, NOT EXISTS (<probe of the relation at the key>) FROM "r1"),
+ *        "rw"(...) AS (SELECT 8, '23Z01', '<relation>', <key DETAIL> FROM "rv" WHERE "missing" ORDER BY 1, 4 LIMIT 1)
+ *   SELECT 'true' FROM "rv" WHERE NOT EXISTS (SELECT 1 FROM "rw" WHERE "s"."<refuse>"(...)) LIMIT 1
+ */
+export const buildHeldCheck = (
+	w: StatementWriting<UnprintedSql>,
+	relation: WrittenRelation,
+	input: WriteInput
+): WriteStatement<HeldCheckResult> => {
+	const at = `held check ${relation.name}`
+	return buildStatement(w, ownBuild, () => {
+		const { pk, r1, inCol, ctes } = factsHead(w, { relation, input }, at)
+		const rv = w.cx.supply.relation(internal("verdicts"))
+		const keys = fieldColumns(pk, (f) => w.cx.supply.column(internal(`key ${f.name}`)))
+		const missing = w.cx.supply.column(internal("missing"))
+		const verdicts: Cte = {
+			name: rv,
+			materialized: "MATERIALIZED",
+			query: simpleSelect(
+				[
+					...pk.map((f) => targetAs(inCol(f), keys.of(f))),
+					targetAs(
+						not(storedAt(w, relation.name, atFields(w, relation.name, pk, inCol), [], "key")),
+						missing
+					)
+				],
+				[cteRef(r1)],
+				[]
+			)
+		}
+		const guarded = refusalGuard(w.cx, {
+			schema: w.names.schema,
+			verdicts: rv,
+			arms: [
+				{
+					rank: refusalRank.missing,
+					when: col(rv, missing),
+					refusal: {
+						kind: "missing",
+						relation: relation.name,
+						key: pk.map((f) => ({ field: f.name, expr: col(rv, keys.of(f)), type: f.type }))
+					}
+				}
+			]
+		})
+		const output = w.cx.supply.column(internal("held"))
+		return {
+			ast: {
+				...provedSelect(
+					"oneRow",
+					[targetAs(lit.text("true", types.text), output)],
+					[cteRef(rv)],
+					[guarded.guard()]
+				),
+				limit: rowCount(lit.int(1, types.integer)),
+				with: { kind: "ctes", recursive: false, ctes: [...ctes, verdicts, guarded.cte] }
+			},
+			role: "probe",
+			result: { kind: "heldCheck", relation: relation.name },
+			needs: inputNeeds(input)
+		}
 	})
 }

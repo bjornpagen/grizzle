@@ -1126,6 +1126,7 @@ const partOf = (step: OwnStep): ExecutionPart => {
 			return "fill"
 		case "write":
 		case "check":
+		case "held":
 		case "single":
 		case "familyWrite":
 		case "borrow":

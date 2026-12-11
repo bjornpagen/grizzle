@@ -15,6 +15,7 @@ import type { Json, Path } from "#compiler/core/canonical.ts"
 import type { Delivery } from "#compiler/core/decoder.ts"
 import { valueFaultWords } from "#compiler/core/errors.ts"
 import { int8Max } from "#compiler/core/integers.ts"
+import type { WriteOp } from "#compiler/ir/desc.ts"
 import {
 	type AnswerKind,
 	answers,
@@ -107,7 +108,7 @@ export type WireLevel<L> = {
  * first, a nested insert's members of the levels its families name, to any depth.
  */
 export type WireFacts<L> = {
-	readonly op: "insert" | "delete" | "put"
+	readonly op: WriteOp
 	readonly relation: string
 	readonly levels: NonEmptyReadonlyArray<WireLevel<L>>
 }
@@ -605,13 +606,14 @@ export const witnessSchema = <L>(
 
 /**
  * The JSON Schema of a refusal's laws (types/changeset BrokenLaws): how grizzle decided them, and each law with its
- * identity and the object that refused it, the law's own members a gap (`lawShape`).
+ * identity and the object that refused it, the law's own members a gap (`lawShape`); an update's missing key names
+ * no law.
  */
 const refusedSchema: WireSchema = withGaps(
 	{
 		type: "object",
 		properties: {
-			kind: { enum: ["every", "first", "some", "above"] },
+			kind: { enum: ["every", "first", "some", "above", "missing"] },
 			own: { enum: ["every", "none", "unjudged"] },
 			laws: {
 				type: "array",
@@ -624,7 +626,7 @@ const refusedSchema: WireSchema = withGaps(
 				}
 			}
 		},
-		required: ["kind", "laws"],
+		required: ["kind"],
 		additionalProperties: false
 	},
 	["lawShape"]

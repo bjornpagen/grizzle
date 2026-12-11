@@ -88,6 +88,7 @@ export const refusals = [
 	"a program on a Db of a role matches only the contexts the role declares, whose facts its claims hold",
 	"a program over no level of the database's schema",
 	"a put of a closed relation: its facts are inserted, never changed or deleted; declare it mutable inside a unit, or record the change as an inserted fact",
+	"an update of a closed relation: its facts are inserted, never changed or deleted; declare it mutable inside a unit, or record the change as an inserted fact",
 	"a put or a delete names its rows by their key, and no fact states a key field grizzle writes: key the relation by fields its caller writes",
 	"a put or a delete states every instant of its rows from a stored instant: write it from a query",
 	"a query binds a relation parameter, whose rows are any number; a scalar parameter takes one value",
@@ -230,14 +231,25 @@ export const unkeyedAggregateRefusals = {
 
 /**
  * The refusal of a change of a closed relation, by its op: a closed relation's facts are inserted, never changed or
- * deleted, and only an open one, mutable inside a unit, takes a put or a delete. The engine's front end refuses a member
+ * deleted, and only an open one, mutable inside a unit, takes a put, an update or a delete. The engine's front end refuses a member
  * by it (write/frontend/compile.ts) and the types a ChangeSet's member (types/changeset), one message an op.
  */
 export const closedChangeRefusals = {
 	put: "a put of a closed relation: its facts are inserted, never changed or deleted; declare it mutable inside a unit, or record the change as an inserted fact",
 	delete:
-		"a delete of a closed relation: its facts are inserted, never changed or deleted; declare it mutable inside a unit, or record the change as an inserted fact"
-} as const satisfies Readonly<Record<"put" | "delete", Refused>>
+		"a delete of a closed relation: its facts are inserted, never changed or deleted; declare it mutable inside a unit, or record the change as an inserted fact",
+	update:
+		"an update of a closed relation: its facts are inserted, never changed or deleted; declare it mutable inside a unit, or record the change as an inserted fact"
+} as const satisfies Readonly<Record<"put" | "delete" | "update", Refused>>
+
+/**
+ * The refusal of an update of a relation beside another write of it in one stratum: an update's facts are held at keys
+ * its relation holds before the stratum writes, which its held check reads (write/frontend/compile.ts HeldCheck), and an
+ * insert, a put or a delete of the relation in the same stratum would change what it holds there. The engine's front
+ * end refuses it.
+ */
+export const updateBesideRefusal = (relation: string): string =>
+	`an update of ${relation} beside another write of ${relation} in one stratum: an update's every key is one ${relation} holds before its stratum writes, so write ${relation} otherwise in another stratum (ChangeSet.sequence)`
 
 /**
  * The refusal of a delete of a relation its schema never exits (empty(name, exited(R))): its rows are kept for good, so

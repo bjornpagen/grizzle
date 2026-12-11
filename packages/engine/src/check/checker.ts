@@ -98,6 +98,7 @@ import {
 	descText,
 	exprChildren,
 	exprVars,
+	type FactsOp,
 	type FieldDesc,
 	functionTypeLabel,
 	type LiteralDesc,
@@ -275,7 +276,7 @@ export type CheckOptions = CheckCommon & { readonly read: QueryRead }
 /** A ChangeSet member described by a query: its head takes the types of the relation it is written into. */
 export interface MemberTarget {
 	readonly relation: MemberRelation
-	readonly op: "insert" | "delete" | "put"
+	readonly op: FactsOp
 }
 
 interface ParentColumn {

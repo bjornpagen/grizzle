@@ -126,6 +126,7 @@ export const aCountedSetKeyedByThreeFieldsAndANameStoresEachOwnersCountAndFoldsO
 											break
 										case "first":
 										case "above":
+										case "missing":
 											return assert.fail(
 												`${label}: a key's or a family's refusal is decided, not ${outcome.refused.kind}`
 											)

@@ -14,8 +14,10 @@ import { type RowLayout, rowLayout } from "#compiler/write/family/statements.ts"
 import {
 	type ActionInfo,
 	type Counterpart,
+	type HeldCheck,
 	type MemberCheck,
 	type OutsideWrite,
+	type WriteStratum,
 	stratumIn,
 	type WriteFrontend
 } from "#compiler/write/frontend/compile.ts"
@@ -60,7 +62,14 @@ export type PutChoice = {
 			readonly inPlace: InPlace
 			readonly arbiter: KeyArbiter
 	  }
-	| { readonly target: "updateFrom"; readonly reason: "existingKeys"; readonly inPlace: InPlace }
+	| {
+			/** An UPDATE ... FROM alone: of a put existingKeysProof proves every row of carries a stored fact's key
+			 * (`existingKeys`), or of an update's put (`heldKeys`), whose statement refuses each row at a key its relation
+			 * holds no row at itself, the update's held check folded into it (write/put/statement.ts buildUpdateFrom). */
+			readonly target: "updateFrom"
+			readonly reason: "existingKeys" | "heldKeys"
+			readonly inPlace: InPlace
+	  }
 	| {
 			readonly target: "uniqueSplit"
 			readonly reason: PairReason
@@ -107,6 +116,10 @@ export type OwnerPayload =
 	  }
 	| { readonly kind: "recount" }
 
+/** Whether a held check of a stratum covers `relation`'s puts, an update's. */
+const heldIn = (held: ReadonlyArray<HeldCheck>, relation: string): boolean =>
+	held.some((h) => h.relation.name === relation)
+
 /** Whether a relation owns a family, whose count and ends grizzle draws on the owner's row. */
 const ownsFamily = (frontend: WriteFrontend, relation: string): boolean =>
 	frontend.laws.families.some((f) => f.owner.name === relation)
@@ -122,6 +135,9 @@ export type ChosenAction =
 export interface ChosenStratum {
 	readonly actions: ReadonlyArray<ChosenAction>
 	readonly outside: ReadonlyArray<OutsideWrite>
+	/** The held checks of its updates (write/frontend/compile.ts HeldCheck), which prove each put they cover adds no
+	 * key. */
+	readonly held: ReadonlyArray<HeldCheck>
 	readonly checks: ReadonlyArray<MemberCheck>
 	/** Where each of the stratum's family statements runs among its actions (frontend/schedule.ts FamilyAt). */
 	readonly family: ReadonlyArray<FamilyAt>
@@ -167,8 +183,10 @@ export interface ChosenTargets {
  *   nodeModifyTable.c ExecOnConflictUpdate, ExecOnConflictSelect). A put that sets no field, of a pure set or through an
  *   entry fixing every field it carries, has no occupant to change: an occupant at its key equals its fact, so its insert
  *   half alone (insertHalf) meets it as an exact repeat. Where existingKeysProof proves every row of a described put
- *   carries a stored fact's key, in a stratum that deletes nothing of the relation, the put is an UPDATE ... FROM alone
- *   (updateFrom), which tries no insert: an earlier deletion of a key in the same stratum would leave the UPDATE no row
+ *   carries a stored fact's key, in a stratum that deletes nothing of the relation, or a held check of its stratum
+ *   refuses every row whose key the relation does not hold (an update's, write/frontend/compile.ts HeldCheck, in a
+ *   stratum that writes the relation by no other member), the put is an UPDATE ... FROM alone (updateFrom), which tries
+ *   no insert: an earlier deletion of a key in the same stratum would leave the UPDATE no row
  *   to update, where the put's definition inserts its member (S' = (S \ D) ∪ A).
  * - A key holding a range, an exclusion constraint, which no ON CONFLICT DO UPDATE accepts as its arbiter (42P10 for
  *   the inferred form, and only DO NOTHING by name): its fact collides with each occupant of its scalars whose range
@@ -217,8 +235,9 @@ export const choosePutTargets = (frontend: WriteFrontend): ChosenTargets => {
 	const deltaRead = new Set(
 		frontend.deltas.flatMap((d) => (d.kind === "relation" ? [d.relation.name] : []))
 	)
-	const strata = strataAt(ir.strata).map(([s, stratum]): ChosenStratum =>
-		Object.freeze({
+	/** A stratum's actions, each put with its choice. */
+	const choose = (s: StratumAt, stratum: WriteStratum): Omit<ChosenStratum, "held"> => {
+		return Object.freeze({
 			outside: stratum.outside,
 			checks: stratum.checks,
 			family: stratum.family,
@@ -326,6 +345,9 @@ export const choosePutTargets = (frontend: WriteFrontend): ChosenTargets => {
 						return chosen({ ...place, target: "insertHalf", reason: "nothingSet" })
 					}
 					const inPlace: InPlace = Object.freeze({ payload: set })
+					if (heldIn(stratum.held, action.relation)) {
+						return chosen({ ...place, target: "updateFrom", reason: "heldKeys", inPlace })
+					}
 					return reads.kind === "described" &&
 						deletions.length === 0 &&
 						existingKeysProof(
@@ -344,7 +366,23 @@ export const choosePutTargets = (frontend: WriteFrontend): ChosenTargets => {
 				})
 			)
 		})
-	)
+	}
+	/** A stratum with each put's choice, its held checks those no choice folds into its statement (`heldKeys`). */
+	const folded = (s: StratumAt, stratum: WriteStratum): ChosenStratum => {
+		const chosenStratum = choose(s, stratum)
+		const kept = stratum.held.filter(
+			(h) =>
+				!chosenStratum.actions.some(
+					(a) =>
+						a.op === "put" &&
+						a.relation === h.relation.name &&
+						a.choice.target === "updateFrom" &&
+						a.choice.reason === "heldKeys"
+				)
+		)
+		return Object.freeze({ ...chosenStratum, held: Object.freeze(kept) })
+	}
+	const strata = strataAt(ir.strata).map(([s, stratum]): ChosenStratum => folded(s, stratum))
 	const choices = strata.flatMap((stratum) =>
 		stratum.actions.flatMap((a) => (a.op === "put" ? [a.choice] : []))
 	)

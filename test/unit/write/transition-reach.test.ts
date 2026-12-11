@@ -6,9 +6,10 @@
  * write of no row of it is not among them.
  *
  * The box: Sitting (child | n), counting its Marks (child, at), and Sign (child, at | last), all mutable in the unit
- * Learner, written by an insert, an enumerated put, a put of its own facts and a delete of Sign, a put and a delete of
- * Sitting, and an insert and a delete of Mark; each law over entered, step or exited of Sitting, Sign or Mark. The
- * oracle is the rule restated over the box (transition-reach.fixtures.ts expectedOf).
+ * Learner, written by an insert, an enumerated put, a put of its own facts, an update and a delete of Sign, a put, an
+ * update and a delete of Sitting, and an insert, a put, an update and a delete of Mark; each law over entered, step or
+ * exited of Sitting, Sign or Mark. The oracle is the rule restated over the box (transition-reach.fixtures.ts
+ * expectedOf). An update of Sitting, whose facts carry nothing beside its key, reaches no transition.
  *
  * Features: each write reaching a law's transition or proved vacuous for it.
  */
@@ -43,10 +44,9 @@ const canonical = <A extends string>(xs: ReadonlyArray<A>): ReadonlyArray<A> =>
 export const aFlightReachesALawsTransitionByEachWriteThatMayMakeARowOfItAndIsVacuousForItOtherwise =
 	property.exhaust(finite(caseGen), {
 		needs: {},
-		situations: Arr.flatMap(writes, (w): ReadonlyArray<Situation> => [
-			`${w} reachable`,
-			`${w} vacuous`
-		]) satisfies ReadonlyArray<Reached<Situation>>,
+		situations: Arr.flatMap(writes, (w): ReadonlyArray<Situation> =>
+			w === "update Sitting" ? [`${w} vacuous`] : [`${w} reachable`, `${w} vacuous`]
+		) satisfies ReadonlyArray<Reached<Situation>>,
 		check: (_, k: Case<Situation>) => (c) =>
 			Effect.sync(() => {
 				const prepared = succeeded(
@@ -89,6 +89,12 @@ export const aFlightReachesALawsTransitionByEachWriteThatMayMakeARowOfItAndIsVac
 		box: "an insert, an enumerated put, a put of its own facts, a delete, and a delete then an insert in a later stratum of Sign (child, at | last); a put and a delete of Sitting (child | n); an insert, a put and a delete of Mark (child, at), Sitting's counted member; each law over entered, step or exited of each",
 		kept: [],
 		kills: [
+			{
+				file: "packages/engine/src/write/transition/reach.ts",
+				original: '\theld && touch === "reaches" ? "storedKeys" : touch\n',
+				replacement: "\ttouch\n",
+				why: "An update's put counted as entering a key: its held check proves every key held before its stratum, yet every law over entered(R) is due on it, a capture and a judge for a write that can add none."
+			},
 			{
 				file: "packages/engine/src/write/transition/reach.ts",
 				original: '\t\t\treturn { entered: "storedKeys", step: "reaches", exited: "keysKept" }\n',

@@ -3,7 +3,7 @@
 import { array, element, type Gen, int, option } from "@bjornpagen/testing/gen"
 import { Array as Arr, Option } from "effect"
 import { noClock, transactionClock } from "#compiler/ir/clock.ts"
-import type { WriteOp } from "#compiler/ir/desc.ts"
+import type { FactsOp } from "#compiler/ir/desc.ts"
 import { writeOptionsOf } from "#compiler/program/write-world.ts"
 import { Logic } from "#compiler/public/compute.ts"
 import { accumulated, drawn as drawnField, natural, int8 } from "#compiler/public/fields.ts"
@@ -72,8 +72,8 @@ const restatedLedger = query(Books).rule((r) => {
 type OwnerSource = "given" | "restated" | "stated"
 
 interface Stratum {
-	readonly owner: Option.Option<{ readonly op: WriteOp; readonly source: OwnerSource }>
-	readonly member: Option.Option<WriteOp>
+	readonly owner: Option.Option<{ readonly op: FactsOp; readonly source: OwnerSource }>
+	readonly member: Option.Option<FactsOp>
 }
 
 /**
