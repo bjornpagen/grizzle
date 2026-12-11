@@ -592,9 +592,15 @@ const familyAtIn = (placed: FamilyAt, at: Counterpart): FamilyAt =>
 			})
 		: placed
 
-/** A family statement's precheck with the described source it reads read through `at`. */
+/** A member's facts with the node they are read through read through `at`. */
+const memberSourceIn = (facts: MemberSource, at: Counterpart): MemberSource =>
+	facts.kind === "filled"
+		? Object.freeze({ kind: "filled", node: at(facts.node), slot: facts.slot })
+		: familySourceIn(facts, at)
+
+/** A family statement's precheck with the node its facts are read through read through `at`. */
 const memberCheckIn = (check: MemberCheck, at: Counterpart): MemberCheck =>
-	Object.freeze({ ...check, source: familySourceIn(check.source, at) })
+	Object.freeze({ ...check, source: memberSourceIn(check.source, at) })
 
 /** A stratum's writes as each form of the write DAG names their nodes: its actions, its refused additions, its prechecks
  * and its family statements (`stratumIn`). */
@@ -765,16 +771,28 @@ export type SourceReads =
 export type Counterpart = (node: RelNode) => RelNode
 
 /**
- * The facts of a relation a claims-held write writes (ClaimsCheck `claimed`) that no action of their stratum writes, read
- * off their source: a managed member's insert, put or delete, a stamped nesting's root, each off its slot, or a unit
- * delete's units, off its slot or its described source, each of which its family statement writes. Its precheck is its
- * family statement's, before the first of the stratum's that writes its relation (schedule/plan.ts familyStepsOf), as an
- * action's is before its first statement.
+ * The facts of a relation its family statements write, as their checks and their statement read them: a slot's, a unit
+ * delete's described source (write/delete/unit.ts FamilySource), or a member slot written through a query entry read
+ * through the entry's fill over it (`filled`), as an action through the entry reads its facts: its head fields at the
+ * target fields they bind, each field the entry fixes at its literal or its claim. A carrier holds a filled slot's facts
+ * once, which its checks and its family statement read (schedule/plan.ts familyStepsOf).
+ */
+export type MemberSource =
+	| FamilySource
+	| { readonly kind: "filled"; readonly node: RelNode; readonly slot: ParamId }
+
+/**
+ * The facts of a relation that no action of their stratum writes, read off their source (MemberSource), each of which
+ * its family statement writes: a managed member's insert, put or delete, a stamped nesting's root, a unit delete's
+ * units. Its facts are checked as an action's are (schedule/plan.ts checksOf), against what it writes through, `entry`,
+ * and the role's claims, `claims`, before the first of the stratum's family statements that writes its relation
+ * (familyStepsOf), as an action's are before its first statement; one with no check and no fill is none.
  */
 export interface MemberCheck {
 	readonly relation: WrittenRelation
-	readonly source: FamilySource
-	readonly check: Extract<ClaimsCheck, { readonly kind: "claimed" }>
+	readonly source: MemberSource
+	readonly entry: Via
+	readonly claims: ClaimsCheck
 }
 
 /** A stratum of a write: its actions, each carrying its information, the additions it refuses outright
@@ -2131,11 +2149,18 @@ const compile = (
 			}
 			const edited = managed(relation.name) && tree === undefined
 			const described = !enumeratedMember(member.member)
-			if (edited && (entry.kind !== "whole" || described)) {
+			if (edited && described) {
 				refuse(
 					"UnsupportedOperation",
 					loc,
-					`a ${member.op} of ${relation.name}, a member of a family, ${entry.kind !== "whole" ? "through a query entry" : "by a query"}: grizzle draws its family's values from its rows on the host, so write ${relation.name} whole from an array`
+					`a ${member.op} of ${relation.name}, a member of a family, by a query: grizzle draws its family's values from its rows on the host, so write ${relation.name} from an array`
+				)
+			}
+			if (edited && member.op !== "insert" && entry.kind !== "whole") {
+				refuse(
+					"UnsupportedOperation",
+					loc,
+					`a ${member.op} of ${relation.name}, a member of a family, through a query entry: a member's put or delete is its family's edit of stored rows, so ${member.op} ${relation.name} whole`
 				)
 			}
 			if (edited && member.op !== "insert" && nests(relation.name)) {
@@ -2375,10 +2400,11 @@ const compile = (
 	/** What each of `edits`' inserts, puts and deletes stamps, by the family statement that writes its slot's rows, which
 	 * the ChangeSet's stamps are checked beside every other writer's (`stamping`). */
 	const familyStamping: Array<StampingAction> = []
-	/** Each stratum's prechecks of the slots of `edits` a claims-held write writes. */
+	/** Each stratum's member checks (MemberCheck): the facts of `edits` and of its unit deletes a claims-held write
+	 * writes, and every member slot written through a query entry, read through the entry's fill. */
 	const memberChecks: Array<{ readonly stratum: StratumAt; readonly check: MemberCheck }> = []
-	/** Records the precheck of `source`'s facts of `relation`, which a family statement of `stratum` writes, where they are
-	 * held to the claims (`heldClaims`). */
+	/** Records the precheck of `source`'s facts of `relation`, which a family statement of `stratum` writes whole, where
+	 * they are held to the claims (`heldClaims`). */
 	const precheckMember = (
 		stratum: StratumAt,
 		relation: WrittenRelation,
@@ -2388,10 +2414,23 @@ const compile = (
 		const held = heldClaims(claims, source)
 		if (held.kind === "claimed") {
 			memberChecks.push(
-				Object.freeze({ stratum, check: Object.freeze({ relation, source, check: held }) })
+				Object.freeze({
+					stratum,
+					check: Object.freeze({ relation, source, entry: wholeVia, claims: held })
+				})
 			)
 		}
 	}
+	/** Each member slot a stratum's family statement writes through a query entry, with the entry's fill over its facts
+	 * (`mergeFill`), whose relation parameter the slot fills once the glue is built (`filledMembers`). */
+	const entryEdits: Array<{
+		readonly stratum: StratumAt
+		readonly relation: WrittenRelation
+		readonly entry: CheckedEntry
+		readonly fill: RelNode
+		readonly slot: MemberSlot
+		readonly claims: ClaimsCheck
+	}> = []
 	const draftsByStratum = occupied.map(([stratum, { s, members }]) => {
 		const drafts: Array<Draft> = []
 		const outside: Array<OutsideDraft> = []
@@ -2649,6 +2688,14 @@ const compile = (
 							statement: { kind: "family" },
 							loc
 						})
+						if (target.kind === "entry" && !target.fillable) {
+							outside.push({
+								entry: target.entry.entry,
+								carried: slot.heading,
+								reads: { kind: "slot", slot }
+							})
+							continue
+						}
 						edits.push(
 							Object.freeze({
 								stratum,
@@ -2656,7 +2703,20 @@ const compile = (
 								write: { op, slot: slot.slot, stamps }
 							})
 						)
-						precheckMember(stratum, relation, { kind: "slot", input: slot.input }, claims)
+						if (target.kind === "entry") {
+							entryEdits.push(
+								Object.freeze({
+									stratum,
+									relation,
+									entry: target.entry,
+									fill: mergeFill(target.entry, relation, op, slot.heading, loc),
+									slot,
+									claims
+								})
+							)
+						} else {
+							precheckMember(stratum, relation, { kind: "slot", input: slot.input }, claims)
+						}
 					}
 					continue
 				}
@@ -2985,6 +3045,27 @@ const compile = (
 			return Object.freeze({ relation: unit.relation, match, source })
 		})
 	}))
+	/** Each member slot a family statement writes through a query entry, read through the entry's fill over its facts
+	 * (MemberSource `filled`), as an action through the entry reads them: checked against the entry and the role's
+	 * claims, as an action's facts are, and held by a carrier its family statement reads (schedule/plan.ts
+	 * familyStepsOf). */
+	const filledMembers = entryEdits.map(({ stratum, relation, entry, fill, slot, claims }) => {
+		const node = substitute(fill, entryRowsParam, (input) =>
+			glue.conform(glue.inputSet(slot, entry.entry), input)
+		)
+		memberChecks.push(
+			Object.freeze({
+				stratum,
+				check: Object.freeze({
+					relation,
+					source: Object.freeze({ kind: "filled", node, slot: slot.slot }),
+					entry: Object.freeze({ kind: "entry", entry }),
+					claims: heldClaims(claims, { kind: "described", node })
+				})
+			})
+		)
+		return node
+	})
 	/** Each refused addition's sources, in the entry's facts, built after every action's. */
 	const placedByStratum = builtByStratum.map(({ stratum, built, outside }) => ({
 		stratum,
@@ -3012,7 +3093,8 @@ const compile = (
 		),
 		...unitsByStratum.flatMap(({ units }) =>
 			units.flatMap((u) => (u.source.kind === "described" ? [u.source.node] : []))
-		)
+		),
+		...filledMembers
 	]
 	/** A ChangeSet of enumerated members alone and no read-back has no query: its DAG has no root. */
 	const structural = glue.build([
@@ -4179,10 +4261,12 @@ const compile = (
 		views,
 		written: Object.freeze(
 			[
-				...new Set([
-					...strataMembers.flat().map((m) => m.target.relation),
-					...[...nestedRelations].map((name) => writtenOf(name, at))
-				])
+				...new Map(
+					[
+						...strataMembers.flat().map((m) => m.target.relation),
+						...[...nestedRelations].map((name) => writtenOf(name, at))
+					].map((r) => [r.name, r] as const)
+				).values()
 			].toSorted(Order.mapInput(Order.compareStrings, (r: WrittenRelation) => r.name))
 		),
 		params: Object.freeze(userParams),

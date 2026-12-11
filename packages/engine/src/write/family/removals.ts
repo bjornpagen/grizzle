@@ -184,6 +184,7 @@ import {
 	type FamilyReturning,
 	rowNumber,
 	shapedCte,
+	type FilledSlots,
 	type SlotReader,
 	slotReader,
 	recountFields,
@@ -750,11 +751,12 @@ export const removalsSql = (
 	members: NonEmptyReadonlyArray<EditedMember>,
 	roots: ReadonlyArray<RefillRoot>,
 	deferring: ReadonlyArray<Deferring>,
-	relations: ReadonlyMap<string, RelationInfo>
+	relations: ReadonlyMap<string, RelationInfo>,
+	filled: FilledSlots
 ): FamilyWriteSql => {
 	const params = beginStatement(w)
 	const ctes: Array<Cte> = []
-	const slots = slotReader(w, ctes)
+	const slots = slotReader(w, ctes, filled)
 	const at: DrawIn = {
 		w,
 		ctes,

@@ -1108,10 +1108,12 @@ const partOf = (step: OwnStep): ExecutionPart => {
 	}
 }
 
-/** A fact of a slot inserting an owner (binding.ts OwnerSlot) as a fact of the owner: a query entry's in its target's
- * words (witness.ts targetFact), which leaves out the counts and ends it carries beside its head, the fill's to draw
- * and the slot's family part to take back (OwnerSlot `family`); one stated in the owner's own words is its own. */
-const ownerFact = (stated: StatedIn, fact: Fact): Fact =>
+/** A fact of a slot inserting a family's owner or appending its member (binding.ts OwnerSlot, FreshStratum `appended`)
+ * as a fact of its relation: a query entry's in its target's words (witness.ts targetFact), which leaves out the counts
+ * and ends it carries beside its head, the fill's to draw and the slot's family part to take back (OwnerSlot `family`),
+ * and every field the entry fixes to a claim, which no fact the host holds states; one stated in the relation's own
+ * words is its own. */
+const slotFact = (stated: StatedIn, fact: Fact): Fact =>
 	stated.kind === "entry" ? targetFact(stated.entry, fact) : fact
 
 /** A part of a fresh fill filled, or its refusal (fill.ts filledEach). */
@@ -1233,9 +1235,10 @@ const freshOwners = (
 				const read: ReadonlyArray<CellRow> = [
 					...appended.flatMap((a) =>
 						a.relation === relation
-							? normal
-									.slot(a.slot)
-									.facts.map((fact) => ({ values: factCells(columns, fact), texts: [] }))
+							? normal.slot(a.slot).facts.map((fact) => ({
+									values: factCells(columns, slotFact(a.stated, fact)),
+									texts: []
+								}))
 							: []
 					),
 					...normal.nested(s, relation)
@@ -1330,7 +1333,7 @@ const freshOwners = (
 					})
 					const facts = filledEach(current.facts, (fact) => {
 						const row: CellRow = {
-							values: factCells(ownerColumns, ownerFact(stated, fact)),
+							values: factCells(ownerColumns, slotFact(stated, fact)),
 							texts: []
 						}
 						const inputs = inputsOf(row)

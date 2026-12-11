@@ -90,6 +90,7 @@ import {
 } from "#compiler/write/family/scan.ts"
 import { endColumns } from "#compiler/write/family/statements.ts"
 import type { MemberSlot } from "#compiler/write/frontend/compile.ts"
+import { readInputFields, type WriteInput } from "#compiler/write/insert/input.ts"
 import {
 	type DeleteResult,
 	type InsertResult,
@@ -274,21 +275,83 @@ export const updateReturning = (
 }
 
 /** A statement's reader of member slots' facts: each slot's CTE, pushed onto the statement's CTEs at its first read and
- * shared by every later one (`slotFacts`). */
+ * shared by every later one (`slotFacts`, `carriedFacts`). */
 export type SlotReader = (relation: string, slot: MemberSlot) => Shaped
 
-/** A reader of the member slots of the statement whose CTEs are `ctes`, each slot's facts read once. */
-export const slotReader = (w: WriteContext, ctes: Array<Cte>): SlotReader => {
-	const read = new Map<MemberSlot["slot"], Shaped>()
-	return (relation, slot) => {
-		const known = read.get(slot.slot)
-		if (known !== undefined) {
-			return known
-		}
-		const facts = slotFacts(w, ctes, relation, slot)
-		read.set(slot.slot, facts)
-		return facts
+/** The carrier that holds a member slot written through a query entry, read through the entry's fill over it (write/
+ * schedule/plan.ts WritePlan `filled`), by the slot's parameter. */
+export type FilledSlots = ReadonlyMap<
+	MemberSlot["slot"],
+	{ readonly input: Extract<WriteInput, { readonly kind: "carrier" }> }
+>
+
+/** A member slot `filled` holds as its family statement reads it (`slotReader`): headed by the carrier's columns, the
+ * target's fields its entry's fill delivers, each in its target's words, and stating all of them but the counts and
+ * ends it carries beside them (insert/input.ts RelationInput `family`); any other slot as it is. */
+export const filledSlot = (slot: MemberSlot, filled: FilledSlots): MemberSlot => {
+	const carried = filled.get(slot.slot)
+	if (carried === undefined) {
+		return slot
 	}
+	const heading = carried.input.carrier.heading
+	return Object.freeze({
+		...slot,
+		heading,
+		input: Object.freeze({
+			...slot.input,
+			stated: heading.filter((c) => !slot.input.family.some((f) => f.name === c.name))
+		})
+	})
+}
+
+/**
+ * A reader of the member slots of the statement whose CTEs are `ctes`, each slot's facts read once: its arrays
+ * (`slotFacts`), or, for a slot `filled` holds, the carrier of its query entry's fill over it, as an action through the
+ * entry writes its facts: each field of the target the carrier holds, its head fields at the fields they bind and each
+ * field the entry fixes, by key (`carriedFacts`).
+ */
+export const slotReader = (w: WriteContext, ctes: Array<Cte>, filled: FilledSlots): SlotReader => {
+	const read = new Map<MemberSlot["slot"], Shaped>()
+	return (relation, slot) =>
+		read.getOrInsertComputed(slot.slot, () => {
+			const carried = filled.get(slot.slot)
+			return carried === undefined
+				? slotFacts(w, ctes, relation, slot)
+				: carriedFacts(w, ctes, relation, carried.input)
+		})
+}
+
+/** The facts a carrier holds as a CTE: each column of its heading, cast into its column's type as a write stores it, by
+ * key. */
+const carriedFacts = (
+	w: WriteContext,
+	ctes: Array<Cte>,
+	relation: string,
+	input: Extract<WriteInput, { readonly kind: "carrier" }>
+): Shaped => {
+	const heading = input.carrier.heading
+	const { from, read } = readInputFields(w, input, `a family write of ${relation}`)
+	const facts = shapedCte(
+		w,
+		"carried fact",
+		heading.map((c) => fieldColumnKey(c))
+	)
+	ctes.push(
+		cte(
+			facts.name,
+			select(
+				provedCore(
+					"input",
+					heading.map((c) =>
+						targetAs(written(w, read(c.name).value, c.type), columnAt(facts, fieldColumnKey(c)))
+					),
+					[from],
+					[]
+				)
+			)
+		)
+	)
+	return facts
 }
 
 /**

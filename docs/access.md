@@ -246,6 +246,13 @@ reason.
   writes it. Such an entry is put-only: a delete of an owner removes its rows whole with every row nested under them
   ([Families](schema.md#families)), which a role does only through a whole entry of the owner, so the role holds no
   DELETE on the owner's table, and a delete through the entry is `UnsupportedOperation` when the ChangeSet compiles.
+- **An entry over a counted family's member inserts the member as an insert of the table does**, from an array, beside
+  its owner or into a stored one: grizzle draws the family's counts from the rows the call states, and its family
+  statement writes each member as the entry's fill gives it, its fixed columns the constants' and the claims', after
+  the entry's precheck, under its row policy. So metis's `MyVersionFramework`, its filter fixing `by` to the session's
+  subject and gated on its power, inserts a version's frameworks: a session outside it is `outsideWorld`, and a
+  direct writer's row of another subject's is refused by the policy with 42501. A put or a delete of a member through
+  an entry is `UnsupportedOperation` when the ChangeSet compiles: it is the family's edit of stored rows, written whole.
 - **A collision with a row outside the entry**, by a put or an insert, on a key over the table or over a side of it,
   is `refused` on that rule. The witness is the key you submitted, in the entry's fields, never the other
   row. An error PostgreSQL still raises there is a typed failure, never an outcome.
@@ -462,7 +469,8 @@ claims gives that judgment's answer: 42501 for a write, no rows for a read, fals
 - On a table it writes through a whole entry by `"insert"`: SELECT and INSERT. By `"write"`, which writes only a
   mutable table: SELECT, INSERT, UPDATE and DELETE.
 - On a table it writes through a query entry: column SELECT on every column and column INSERT on every column but a
-  generated one, with the hidden columns grizzle fills for it; by `"write"`, column UPDATE on each of the entry's
+  generated one, each with the hidden columns grizzle draws for it, which a member's family statement reads at its
+  group's last member; by `"write"`, column UPDATE on each of the entry's
   columns outside every key that its table's family does not draw, no claim fixes directly and PostgreSQL does not
   generate, and DELETE but on a family's owner, which an entry writes put-only; by `"insert"`, neither. Never
   table-level SELECT, INSERT or UPDATE.

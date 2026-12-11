@@ -168,7 +168,7 @@ import {
 	type RowLayout,
 	rowLayout
 } from "#compiler/write/family/statements.ts"
-import type { FamilyWriteSql } from "#compiler/write/family/written.ts"
+import { type FamilyWriteSql, filledSlot } from "#compiler/write/family/written.ts"
 import {
 	compileChangeSet,
 	type EnumeratedInput,
@@ -520,7 +520,8 @@ const memberSlotOf = (frontend: RestatedFrontend, slot: ParamId): MemberSlot =>
 const familyProgram = (
 	frontend: RestatedFrontend,
 	w: WriteContext,
-	sources: WritePlan["sources"]
+	sources: WritePlan["sources"],
+	filled: WritePlan["filled"]
 ): ReadonlyArray<FamilyPlacement> => {
 	const all = frontend.laws.families
 	/** Every stored relation of the schema, beyond the role's world: a family's statement names its owner, which a
@@ -557,12 +558,15 @@ const familyProgram = (
 					return frontend.slots.flatMap((group) =>
 						group.stratum === s && group.relation.name === relation.name
 							? group.inputs.flatMap((input): ReadonlyArray<AddedRows> =>
-									insertingSlots(input).map((slot) => ({ kind: "slot", slot }))
+									insertingSlots(input).map((slot) => ({
+										kind: "slot",
+										slot: filledSlot(slot, filled)
+									}))
 								)
 							: []
 					)
 				}
-				const sql = unitSql({ ...w, start: ownStatement }, node.units, node.below, addedOf)
+				const sql = unitSql({ ...w, start: ownStatement }, node.units, node.below, addedOf, filled)
 				const step: FamilyWriteStep = {
 					kind: "familyWrite",
 					stratum: s,
@@ -709,7 +713,13 @@ const familyProgram = (
 						if (e.as === "deletes") {
 							return []
 						}
-						return [{ as: e.as, slot: memberSlotOf(frontend, e.slot), stamps: e.stamps }]
+						return [
+							{
+								as: e.as,
+								slot: filledSlot(memberSlotOf(frontend, e.slot), filled),
+								stamps: e.stamps
+							}
+						]
 					})
 					if (isNonEmpty(slots)) {
 						sourced.set(edit.relation.name, [{ kind: "slots", slots }])
@@ -828,7 +838,16 @@ const familyProgram = (
 							] as const
 					)
 				)
-				const sql = additionsSql(w0, appended, putOwners, ownerCopies, ownerRows, deferring, stored)
+				const sql = additionsSql(
+					w0,
+					appended,
+					putOwners,
+					ownerCopies,
+					ownerRows,
+					deferring,
+					stored,
+					filled
+				)
 				const step: FamilyWriteStep = {
 					kind: "familyWrite",
 					stratum: s,
@@ -871,7 +890,8 @@ const familyProgram = (
 				[removing, ...ridersOf(node.riders.map((r) => r.relation))],
 				roots,
 				deferring,
-				stored
+				stored,
+				filled
 			)
 			const step: FamilyWriteStep = {
 				kind: "familyWrite",
@@ -1501,7 +1521,7 @@ const optimizedPlacement = (
 		needs: filled.needs
 	})
 	/** The family statements, each placed where its stratum's schedule runs it (plan step `family`). */
-	const families = familyProgram(frontend, w, plan.sources)
+	const families = familyProgram(frontend, w, plan.sources, plan.filled)
 	for (const step of plan.steps) {
 		switch (step.kind) {
 			case "bound": {

@@ -196,6 +196,7 @@ import {
 	type FamilyReturning,
 	rowNumber,
 	shapedCte,
+	type FilledSlots,
 	type SlotReader,
 	slotReader,
 	recountUpdate,
@@ -515,11 +516,12 @@ export const additionsSql = (
 	ownerCopies: ReadonlyArray<OwnerCopy>,
 	ownerRows: ReadonlyMap<string, NonEmptyReadonlyArray<OwnerRows>>,
 	deferring: ReadonlyArray<Deferring>,
-	relations: ReadonlyMap<string, RelationInfo>
+	relations: ReadonlyMap<string, RelationInfo>,
+	filled: FilledSlots
 ): FamilyWriteSql => {
 	const params = beginStatement(w)
 	const ctes: Array<Cte> = []
-	const stated = slotReader(w, ctes)
+	const stated = slotReader(w, ctes, filled)
 	/** Each relation's nested rows of the stratum, a CTE pushed at its first read and shared by every later one. */
 	const nestedRead = new Map<string, Shaped>()
 	const sent: NestedReader = (relation, source) => {

@@ -146,7 +146,16 @@ const freshAgrees = (frontend: WriteFrontend, binding: Binding): void => {
 		const appended = Arr.flatMap(frontend.edits, (e) =>
 			e.stratum === stratum
 				? Arr.flatMap(e.slots, (s) =>
-						s.as === "deletes" ? [] : [{ relation: e.relation.name, slot: s.slot }]
+						s.as === "deletes"
+							? []
+							: [
+									{
+										relation: e.relation.name,
+										slot: s.slot,
+										stated: defined(frontend.slotsById.get(s.slot), `the member slot ${s.slot}`)
+											.group.facts.stated
+									}
+								]
 					)
 				: []
 		)

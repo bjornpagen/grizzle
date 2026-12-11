@@ -770,9 +770,12 @@ ChangeSet.empty(Blog)               a write over a schema, or over a role: Chang
   `ChangeSet.empty(S).deleteWhere({ Node: { package }, Entry: { package } }).insertAll(rows)` replaces a package.
 - **A row holds the fields its caller writes**, `Written<R>` ([How a field is written](schema.md#how-a-field-is-written)). A
   family's member is a row of its own, nested under its owner only in a sequence ([Families](schema.md#families)), and written
-  from an array, never from a query or through a query entry, since grizzle draws its family's values
-  from its rows on the host. Its owner may be written through a query entry
-  ([Writing through a role](access.md#writing-through-a-role)).
+  from an array, never from a query, since grizzle draws its family's values from its rows on the host. Its owner may be
+  written through a query entry, and so may a counted family's member be inserted
+  ([Writing through a role](access.md#writing-through-a-role)): its family statement writes each member as the
+  entry's fill gives it, each field the entry fixes at its literal or the session's claim, after the entry's precheck
+  and under its row policy, so metis's `MyVersionFramework`, fixing `by` to the session's subject, inserts a version's
+  frameworks beside it. A put or a delete of a member is its family's edit of stored rows, and is written whole.
 
 ### A table a put updates keeps room for its rows' new versions
 

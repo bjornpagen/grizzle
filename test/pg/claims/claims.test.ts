@@ -578,9 +578,9 @@ export const aRoleWithAScopeReadsAndWritesItsWorldEveryLawOverEveryRow = propert
 			{
 				file: "packages/engine/src/write/frontend/compile.ts",
 				original:
-					'\t\t\t\t\t\t)\n\t\t\t\t\t\tprecheckMember(stratum, relation, { kind: "slot", input: slot.input }, claims)\n',
+					'\t\t\t\t\t\t} else {\n\t\t\t\t\t\t\tprecheckMember(stratum, relation, { kind: "slot", input: slot.input }, claims)\n',
 				replacement:
-					'\t\t\t\t\t\t)\n\t\t\t\t\t\tif (op !== "delete") {\n\t\t\t\t\t\t\tprecheckMember(stratum, relation, { kind: "slot", input: slot.input }, claims)\n\t\t\t\t\t\t}\n',
+					'\t\t\t\t\t\t} else if (op !== "delete") {\n\t\t\t\t\t\t\tprecheckMember(stratum, relation, { kind: "slot", input: slot.input }, claims)\n',
 				why: "A family member's delete is held to nothing: another child's item is removed where its delete is outsideWorld."
 			},
 			{

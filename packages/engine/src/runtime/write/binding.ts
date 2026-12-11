@@ -122,7 +122,7 @@ export interface FreshOwner {
 
 /**
  * A stratum with family statements, as its fresh groups are drawn on the host (runtime/write/bind.ts freshOwners): the
- * member slots its edits append from, each with its relation; every counted family whose member relation its appends
+ * member slots its edits append from, each with its relation and the words its facts are stated in; every counted family whose member relation its appends
  * or nested writes reach, in the law model's order, of which an application counts those its members name, with the
  * fresh layout its fresh groups' members are sent in; and each owner of those families, by name.
  */
@@ -131,6 +131,9 @@ export interface FreshStratum {
 	readonly appended: ReadonlyArray<{
 		readonly relation: StoredRelationName
 		readonly slot: ParamId
+		/** The words its facts are stated in (write/frontend/compile.ts StatedIn), which the host reads them into rows of
+		 * the member by, as an owner slot's (OwnerSlot `stated`). */
+		readonly stated: StatedIn
 	}>
 	readonly counted: ReadonlyArray<CountedFamily>
 	/** Each counted family's fresh layout (write/program/decide.ts freshLayoutOf), by the family's key: its fresh groups'

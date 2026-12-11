@@ -136,7 +136,16 @@ const freshStrata = (frontend: WriteFrontend): ReadonlyArray<FreshStratum> => {
 		const appended = frontend.edits.flatMap((e) =>
 			e.stratum === stratum
 				? e.slots.flatMap((s) =>
-						s.as === "deletes" ? [] : [{ relation: e.relation.name, slot: s.slot }]
+						s.as === "deletes"
+							? []
+							: [
+									{
+										relation: e.relation.name,
+										slot: s.slot,
+										stated: defined(frontend.slotsById.get(s.slot), `the member slot ${s.slot}`)
+											.group.facts.stated
+									}
+								]
 					)
 				: []
 		)

@@ -845,9 +845,10 @@ const columnsGrant = (
 
 /**
  * The grants a role's write of one entry holds on the table it writes (`entryPrivileges`). A whole entry's are on the
- * table. A query entry writes by column grants on its fields alone: SELECT of every field; INSERT of every column a
- * write names, every field but a generated one, the caller's and those grizzle writes for it (a family's drawn index
- * and count, a fold's accumulator), then the drawn law columns grizzle writes; UPDATE of its updatable fields where its
+ * table. A query entry writes by column grants on its fields alone: SELECT of every field, then the drawn law columns
+ * grizzle reads, a member's family statement reading its group's last index; INSERT of every column a write names,
+ * every field but a generated one, the caller's and those grizzle writes for it (a family's drawn index and count, a
+ * fold's accumulator), then the drawn law columns grizzle writes; UPDATE of its updatable fields where its
  * entry holds UPDATE; then DELETE on the table where it holds it. A generated field, which PostgreSQL computes, takes no
  * INSERT or UPDATE.
  */
@@ -861,16 +862,13 @@ const entryGrants = (
 		return [{ kind: "table", relation, privileges: held }]
 	}
 	const fields = w.target.fields
+	const drawn = drawnColumnsOf(natives, relation)
 	const deletes: TableGrant = { kind: "table", relation, privileges: ["DELETE"] }
 	return [
-		...columnsGrant(
-			relation,
-			"SELECT",
-			fields.map((f) => f.column)
-		),
+		...columnsGrant(relation, "SELECT", [...fields.map((f) => f.column), ...drawn]),
 		...columnsGrant(relation, "INSERT", [
 			...fields.filter((f) => f.writing.kind !== "generated").map((f) => f.column),
-			...drawnColumnsOf(natives, relation)
+			...drawn
 		]),
 		...columnsGrant(
 			relation,

@@ -40,6 +40,7 @@ import type { RowLayout } from "#compiler/write/family/statements.ts"
 import {
 	type ClaimsCheck,
 	type MemberCheck,
+	type Via,
 	viaRows,
 	type WriteFrontend,
 	type WrittenRelation
@@ -313,6 +314,10 @@ export interface WritePlan {
 	/** Each unit delete's described source a claims precheck reads, by its node, with the carrier the precheck's steps
 	 * fill, which the delete reads in its place (`familyStepsOf`, write/delete/unit.ts FamilySource). */
 	readonly sources: ReadonlyMap<RelNode, CarriedSource>
+	/** Each member slot written through a query entry, by its parameter, with the carrier its family steps fill from the
+	 * entry's fill over it, which its family statement reads in the slot's place (`familyStepsOf`,
+	 * write/frontend/compile.ts MemberSource `filled`). */
+	readonly filled: ReadonlyMap<ParamId, CarriedSource>
 }
 
 /** A family statement's source as a carrier holds it (write/delete/unit.ts FamilySource). */
@@ -521,9 +526,17 @@ const precheckOf = (action: ChosenAction): ReadonlyArray<DraftStep> =>
  * membership, probing every unique object of its relation as the entry reaches it. A write that holds every row of its
  * relation, whole or through an entry whose filter is none, meets no fact outside it (analysis/schema.ts HeldRows).
  */
-const checksOf = (action: ChosenAction): ReadonlyArray<DraftCheck> => {
-	const rows = viaRows(action.info.entry)
-	const claims = action.info.claims
+const checksOf = (action: ChosenAction): ReadonlyArray<DraftCheck> => factsChecks(action.info)
+
+/** The checks of facts written through `entry`, held to `claims`, of `relation` (`checksOf`): an action's, and those a
+ * family statement writes (write/frontend/compile.ts MemberCheck). */
+const factsChecks = (facts: {
+	readonly entry: Via
+	readonly claims: ClaimsCheck
+	readonly relation: WrittenRelation
+}): ReadonlyArray<DraftCheck> => {
+	const rows = viaRows(facts.entry)
+	const claims = facts.claims
 	const claimed = claims.kind === "claimed" ? [claims] : []
 	switch (rows.kind) {
 		case "every":
@@ -531,7 +544,7 @@ const checksOf = (action: ChosenAction): ReadonlyArray<DraftCheck> => {
 		case "filtered":
 			return [
 				...claimed,
-				{ kind: "membership", entry: rows.entry, probes: action.info.relation.uniques.probes }
+				{ kind: "membership", entry: rows.entry, probes: facts.relation.uniques.probes }
 			]
 	}
 }
@@ -762,42 +775,57 @@ const sourceInput = (action: ChosenAction, evidence: PlanEvidence): WriteInput =
 }
 
 /**
- * The steps of stratum `stratum`'s family statements, each its statement after the prechecks of the facts `checks` it is
- * the first of the stratum's to write (write/frontend/compile.ts MemberCheck): a check reads the relation its statement
- * writes, so the statement follows it, and every earlier statement of the stratum, an owner's insert a reached entry's
- * membership reads among them, precedes it. A check of a unit delete's
- * described source and the delete read one evaluation of it: a carrier from `supply` the check's steps fill, recorded in
- * `sources`, which the delete then reads in its place (write/delete/unit.ts FamilySource), as an action's described
- * member several statements read is carried (`sequentialSteps`).
+ * The steps of stratum `stratum`'s family statements, each its statement after the steps of the facts `checks` it is the
+ * first of the stratum's to write (write/frontend/compile.ts MemberCheck): their checks as an action's are checked
+ * (`factsChecks`), each reading the relation its statement writes, so the statement follows them, and every earlier
+ * statement of the stratum, an owner's insert a reached entry's membership reads among them, precedes them. Facts read
+ * through a node, a unit delete's described source or a member slot read through its query entry's fill, are
+ * evaluated once: filled into a carrier from `supply` first, which their checks and their statement then read, the
+ * unit delete's recorded in `sources` by its node and the filled slot's in `filled` by its slot (WritePlan), as an
+ * action's described member several statements read is carried (`sequentialSteps`); a slot's are its relation
+ * parameter, which needs no step.
  */
 const familyStepsOf = (
 	stratum: StratumAt,
 	checks: ReadonlyArray<MemberCheck>,
 	supply: CarrierSupply,
-	sources: Map<RelNode, CarriedSource>
+	sources: Map<RelNode, CarriedSource>,
+	filled: Map<ParamId, CarriedSource>
 ): ((f: FamilyAt) => ReadonlyArray<PlanStep>) => {
 	const checked = new Set<MemberCheck>()
-	/** The steps of check `c`: its source carried first where it is described, then the check of it. */
+	/** The steps of `c`: its facts carried first where a node reads them, then each of its checks. */
 	const checkSteps = (c: MemberCheck): ReadonlyArray<PlanStep> => {
-		const check = { ...c.check, addition: { kind: "family" } as const, relation: c.relation }
-		if (c.source.kind !== "described") {
-			return [{ kind: "check", stratum, input: familyInput(c.source), check }]
+		const checksOver = (input: WriteInput): ReadonlyArray<PlanStep> =>
+			factsChecks(c).map((check) => ({
+				kind: "check",
+				stratum,
+				input,
+				check: { ...check, addition: { kind: "family" }, relation: c.relation }
+			}))
+		const source = c.source
+		if (source.kind === "slot" || source.kind === "carrier") {
+			return checksOver(familyInput(source))
 		}
-		const node = c.source.node
+		const node = source.node
 		const fields = keyFirst(c.relation).filter((f) => node.heading.some((h) => h.name === f.name))
+		const op = source.kind === "filled" ? "insert" : "delete"
 		const carrier = supply.next(
-			readHeading("delete", factHeading(fields)),
+			readHeading(op, factHeading(fields)),
 			nodeRows([node], `a member of ${c.relation.name}`)
 		)
 		const input = { kind: "carrier", carrier, family: [], proof: unproved } as const
-		sources.set(node, { kind: "carrier", input })
+		if (source.kind === "filled") {
+			filled.set(source.slot, { kind: "carrier", input })
+		} else {
+			sources.set(node, { kind: "carrier", input })
+		}
 		return [
 			{
 				kind: "fill",
 				stratum,
 				fills: [{ kind: "member", carrier, node, relation: c.relation.name }]
 			},
-			{ kind: "check", stratum, input, check }
+			...checksOver(input)
 		]
 	}
 	return (f) => {
@@ -1696,6 +1724,8 @@ export const planWrite = (
 	const strata: Array<PlanStep> = []
 	/** Each checked unit delete's described source with the carrier its precheck fills (WritePlan `sources`). */
 	const sources = new Map<RelNode, CarriedSource>()
+	/** Each member slot read through its query entry's fill, with the carrier its steps fill (WritePlan `filled`). */
+	const filled = new Map<ParamId, CarriedSource>()
 	/** The nodes each stratum's members reach: a carrier holds its stratum's starting state, so a node another
 	 * stratum's member also reaches is never carried across statements; a single statement's parts are its own CTEs,
 	 * which no later statement reads (write/program/compile.ts uncarries them), so it holds such a node too. */
@@ -1778,7 +1808,7 @@ export const planWrite = (
 						outside: (copy) => reached.some((nodes, t) => t !== s && nodes.has(copy))
 					}
 		const shares = members.length < 2 ? [] : evidence.shares(members, realizing)
-		const familyStep = familyStepsOf(s, checks, supply, sources)
+		const familyStep = familyStepsOf(s, checks, supply, sources, filled)
 		if (realization.kind === "sequential") {
 			refuseStampedStatements(
 				drafted.flatMap((d) =>
@@ -1833,6 +1863,7 @@ export const planWrite = (
 		declaring: carried.declaring,
 		made: placement.made,
 		carried: placement.carried,
-		sources
+		sources,
+		filled
 	})
 }

@@ -150,6 +150,7 @@ import {
 	deletedResult,
 	type FamilyReturning,
 	type FamilyWriteSql,
+	type FilledSlots,
 	slotReader,
 	taggedRows
 } from "#compiler/write/family/written.ts"
@@ -268,16 +269,18 @@ type Prefix =
 /** The prefix rule a relation's kept rows hold (`Prefix`), or none where none applies. */
 type PrefixRule = Prefix | { readonly kind: "none" }
 
-/** The statement of a stratum's unit deletes (see the header): `added` gives each relation's rows the stratum adds. */
+/** The statement of a stratum's unit deletes (see the header): `added` gives each relation's rows the stratum adds, a
+ * member slot `filled` holds read through its query entry's fill (write/family/written.ts slotReader). */
 export const unitSql = (
 	w: WriteContext,
 	units: NonEmptyReadonlyArray<UnitDelete>,
 	below: ReadonlyArray<UnitMember>,
-	added: (relation: RelationInfo) => ReadonlyArray<AddedRows>
+	added: (relation: RelationInfo) => ReadonlyArray<AddedRows>,
+	filled: FilledSlots
 ): FamilyWriteSql => {
 	const params = beginStatement(w)
 	const ctes: Array<Cte> = []
-	const slots = slotReader(w, ctes)
+	const slots = slotReader(w, ctes, filled)
 	const doomed = new Map<string, Doomed>()
 	const stored = (alias: string, relation: RelationInfo, field: LawField): Expr =>
 		col(alias, w.names.column(relation.name, field.name))
