@@ -1687,7 +1687,7 @@ const inScratch = (
 		case "createConstant":
 		case "stubConstant":
 		case "packConstant":
-		case "createStoredTable":
+		case "storedTableShape":
 		case "createView":
 		case "createPolicy":
 		case "createFunction":

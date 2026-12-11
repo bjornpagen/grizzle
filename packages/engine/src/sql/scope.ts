@@ -1596,6 +1596,7 @@ class ScopeWalk {
 				})
 				return
 			case "createSchema":
+			case "storedTableShape":
 			case "rename":
 			case "renameColumn":
 			case "renameConstraint":
@@ -1719,6 +1720,7 @@ const headOf = (subject: Walked): string => {
 		case "createPolicy":
 			return `${s.kind} of ${s.table.schema}.${s.table.name}`
 		case "createStoredTable":
+		case "storedTableShape":
 		case "createView":
 		case "createFunction":
 		case "createConstant":

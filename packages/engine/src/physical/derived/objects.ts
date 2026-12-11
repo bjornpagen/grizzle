@@ -38,6 +38,7 @@ import { enforcement, lawReasons, type Node } from "#compiler/physical/obligatio
 import type {
 	CreateIndex,
 	CreateStoredTable,
+	StoredTableColumn,
 	FillStored,
 	PrimaryKey,
 	Revoke,
@@ -226,7 +227,10 @@ const viewObjects = (
 	const name = a.name
 	b.name(b.names.relationNamed(name))
 	const view = b.names.relation(name)
-	const columns = mapNonEmpty(a.heading, (c) => b.name(identity.column(c.name)))
+	const columns = mapNonEmpty(a.heading, (c): StoredTableColumn => ({
+		name: b.name(identity.column(c.name)),
+		...fieldColumnType(b.names, c.type)
+	}))
 	/** Each field an index or statistics object on the view may name. */
 	const fields: Array<readonly [string, TargetField]> = []
 	for (const c of a.heading) {
@@ -492,6 +496,6 @@ export const storedTablesExtension: InstallExtension = {
 export const fillStatement = (create: CreateStoredTable): FillStored => ({
 	kind: "fillStored",
 	table: create.name,
-	columns: create.columns,
+	columns: mapNonEmpty(create.columns, (c) => c.name),
 	query: create.query
 })

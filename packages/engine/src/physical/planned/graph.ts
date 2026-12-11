@@ -1255,6 +1255,7 @@ class Indexed {
 				}
 				return
 			case "createStoredTable":
+			case "storedTableShape":
 				this.shape(s.name)
 				return
 			case "createJudgeMarker":

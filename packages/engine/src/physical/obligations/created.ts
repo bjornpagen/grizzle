@@ -77,6 +77,7 @@ export const createdIdents = (s: SqlStatement): ReadonlyArray<string> => {
 		case "createJudgeMarker":
 			return [qualifiedIdent("table", s.table.schema, s.table.name)]
 		case "createStoredTable":
+		case "storedTableShape":
 			return [qualifiedIdent("table", s.name.schema, s.name.name)]
 		case "alterTable":
 			return s.actions.flatMap((a) => alteredIn(s.table, a))

@@ -49,6 +49,7 @@ import {
 	type ContextClaims,
 	type ContextSource,
 	type ConstantDefinition,
+	type StoredTableColumn,
 	type PlConstant,
 	type CreateConstant,
 	type CreateDeclaredFunction,
@@ -2294,6 +2295,13 @@ const columnHead = (column: ColumnDef): string => {
 export const placeholderToken = "__GRIZZLE_PLACEHOLDER__"
 
 /** A column with its nullity: NOT NULL, but a partial projection, which is NULL outside its selection. */
+/** A stored table's column as its CREATE TABLE declares it (sql/ast.ts StoredTableColumn): its name, its type and its
+ * collation where it states one. */
+const storedColumnText = (column: StoredTableColumn): string =>
+	column.collation === "default"
+		? `${quoteIdent(column.name)} ${printType(column.type)}`
+		: `${quoteIdent(column.name)} ${printType(column.type)} COLLATE ${printObjectName(column.collation)}`
+
 const printColumnDef = (column: ColumnDef): string =>
 	column.generated.kind === "partial" ? columnHead(column) : `${columnHead(column)} NOT NULL`
 
@@ -3349,11 +3357,10 @@ const writeCommand = (out: Lines, statement: SqlStatement): void => {
 				`DROP INDEX ${statement.concurrently ? "CONCURRENTLY " : ""}${statement.ifExists ? "IF EXISTS " : ""}${printObjectName(statement.name)}`
 			)
 		case "createStoredTable":
-			out.line(
-				`CREATE TABLE ${printObjectName(statement.name)} (${printIdentList(statement.columns)}) AS`
-			)
-			selectBlock(out, statement.query)
-			return out.line("WITH NO DATA")
+		case "storedTableShape":
+			out.line(`CREATE TABLE ${printObjectName(statement.name)} (`)
+			listed(out.nested(), statement.columns.map(storedColumnText))
+			return out.line(")")
 		case "createView":
 			out.line(
 				`CREATE VIEW ${printObjectName(statement.name)} (${printIdentList(statement.columns)})${statement.barrier ? " WITH (security_barrier)" : ""} AS`
@@ -3594,6 +3601,7 @@ export const commandsOf = (given: SqlStatement): NonEmptyReadonlyArray<Command> 
 		case "createIndex":
 		case "dropIndex":
 		case "createStoredTable":
+		case "storedTableShape":
 		case "createView":
 		case "createPolicy":
 		case "dropPolicy":

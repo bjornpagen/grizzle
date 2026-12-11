@@ -3853,7 +3853,7 @@ class Model {
 					`the stored table ${printObjectName(s.name)}`
 				)
 				this.#views.set(s.name.name, {
-					columns: s.columns,
+					columns: Arr.map(s.columns, (c) => c.name),
 					reads: readsOf(s.query, this.#schema, (r) => this.#columnsOfRelation(r)),
 					calls: queryCalls(s.query, this.#schema)
 				})
@@ -4097,6 +4097,7 @@ class Model {
 			case "select":
 			case "comment":
 			case "swapCaptures":
+			case "storedTableShape":
 				return
 			case "update":
 				if (this.#ours(s.table)) {

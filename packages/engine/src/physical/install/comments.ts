@@ -117,11 +117,12 @@ const created = (s: SqlStatement): ReadonlyArray<Created> => {
 				}
 			]
 		case "createStoredTable":
+		case "storedTableShape":
 			return [
 				{ on: { kind: "TABLE", name: s.name }, identifier: s.name.name },
 				...s.columns.map((c): Created => ({
-					on: { kind: "COLUMN", relation: s.name, column: c },
-					identifier: c
+					on: { kind: "COLUMN", relation: s.name, column: c.name },
+					identifier: c.name
 				}))
 			]
 		case "createView":

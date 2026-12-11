@@ -576,6 +576,7 @@ const statementRowSteps = (
 		case "createRowType":
 		case "createSchema":
 		case "createStoredTable":
+		case "storedTableShape":
 		case "createTable":
 		case "createTransitionTrigger":
 		case "createView":

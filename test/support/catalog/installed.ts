@@ -77,7 +77,9 @@ const judgeMarkerOf = (s: SqlStatement | RecordedStatement): Option.Option<strin
 	s.kind === "createJudgeMarker" ? Option.some(s.table.name) : Option.none()
 
 const storedTableOf = (s: SqlStatement | RecordedStatement): Option.Option<string> =>
-	s.kind === "createStoredTable" ? Option.some(s.name.name) : Option.none()
+	s.kind === "createStoredTable" || s.kind === "storedTableShape"
+		? Option.some(s.name.name)
+		: Option.none()
 
 const functionOf = (s: SqlStatement | RecordedStatement): Option.Option<string> =>
 	s.kind === "createFunction"
@@ -480,6 +482,14 @@ export const installedScope = (
 		),
 		([table]) => table
 	)
+	/** Each stored table's typed columns, as the record holds them (sql/ast.ts StoredTableShape). */
+	const storedShapes = new Map(
+		Arr.flatMap(snapshot.manifest.objects, (o) =>
+			Arr.flatMap(o.ddl, (s) =>
+				s.kind === "storedTableShape" ? [[s.name.name, s.columns] as const] : []
+			)
+		)
+	)
 	/** Each table the manifest's objects of `kind` create, as `what`. */
 	const tablesOf = (
 		kind: PhysicalKind,
@@ -502,7 +512,8 @@ export const installedScope = (
 								t === table ? [[role, columns] as const] : []
 							)
 						)
-					)
+					),
+					columns: defined(storedShapes.get(table), `the stored table ${table}'s recorded shape`)
 				})),
 				...tablesOf(
 					"ledger",

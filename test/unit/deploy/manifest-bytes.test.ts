@@ -38,13 +38,13 @@ const box: NonEmptyReadonlyArray<{
 	readonly desc: SchemaDesc
 	readonly bound: number
 }> = [
-	{ name: "shop 1", desc: shopV1, bound: 793 },
-	{ name: "shop 2", desc: shopV2, bound: 875 },
-	{ name: "shop 3", desc: shopV3, bound: 913 },
-	{ name: "shop 4", desc: shopV4, bound: 927 },
-	{ name: "books 1", desc: books1, bound: 844 },
-	{ name: "books 2", desc: books2, bound: 835 },
-	{ name: "plans", desc: plainPlans(3n), bound: 893 }
+	{ name: "shop 1", desc: shopV1, bound: 797 },
+	{ name: "shop 2", desc: shopV2, bound: 878 },
+	{ name: "shop 3", desc: shopV3, bound: 917 },
+	{ name: "shop 4", desc: shopV4, bound: 931 },
+	{ name: "books 1", desc: books1, bound: 849 },
+	{ name: "books 2", desc: books2, bound: 840 },
+	{ name: "plans", desc: plainPlans(3n), bound: 897 }
 ]
 
 /** A schema's record holds at most its bound of bytes per installed object. */

@@ -16,6 +16,10 @@ import type {
 	PlConstant,
 	ManifestStatement,
 	PlFunction,
+	CreateStoredTable,
+	ObjectName,
+	Select,
+	StoredTableShape,
 	StubConstant
 } from "#compiler/sql/ast.ts"
 import { declaredBody, stubBody } from "#compiler/sql/ast.ts"
@@ -117,6 +121,19 @@ export interface RecordedConstant {
 }
 
 /**
+ * A stored table as a snapshot of a format before stored columns were typed holds it, stepped across by a crossing
+ * (core/crossing.ts storedByColumns): its name and its definition, an earlier format's CREATE TABLE AS's, whose columns
+ * PostgreSQL typed from it. Only a crossing writes it, and only generate's draft reads it, which drops it and creates it
+ * again of its typed columns, refilling it (deploy/diff/diff.ts viewDropsOf), reading what its definition names
+ * (installedReads, lock demand); generate commits the compile's record, so the drift check never meets one.
+ */
+export interface CrossedStoredTable {
+	readonly kind: "crossedStoredTable"
+	readonly name: ObjectName
+	readonly query: Select
+}
+
+/**
  * A literal pack as a committed snapshot records it: its statement but the elements its literal spells (sql/ast.ts
  * PackConstant `elements`), which the compile's readers of its own packs read and no reader of a record does; the drift
  * check replays it from its literal, reading the elements back from it (replayedStatement).
@@ -143,8 +160,11 @@ export interface CrossedConstant {
  * statement whose function's body PostgreSQL stores as text (pg_proc.prosrc), a PL/pgSQL function's (RecordedFunction),
  * a declared function's (RecordedDeclaredFunction) and a PL/pgSQL constant's (RecordedConstant), by its header and its
  * source's digest, which the drift check holds every installed source to; every other statement whole, an SQL
- * constant's and a literal pack's among them, whose body PostgreSQL parses (pg_proc.prosqlbody) and the drift check
- * replays and compares whole. A crossed record holds a crossed constant besides (CrossedConstant).
+ * constant's among them, whose body PostgreSQL parses (pg_proc.prosqlbody) and the drift check replays and compares
+ * whole; a literal pack by its literal (RecordedPack); and a stored table by its typed columns (sql/ast.ts
+ * StoredTableShape), all PostgreSQL holds of a table, its definition the committed migration's and its meaning the
+ * theory's. A crossed record holds a crossed constant and a crossed stored table besides (CrossedConstant,
+ * CrossedStoredTable).
  */
 export type RecordedStatement =
 	| WholeStatement
@@ -152,13 +172,15 @@ export type RecordedStatement =
 	| RecordedDeclaredFunction
 	| RecordedConstant
 	| RecordedPack
+	| StoredTableShape
+	| CrossedStoredTable
 	| CrossedConstant
 
 /** A statement a committed snapshot records whole: every installed statement but one whose function's body PostgreSQL
  * stores as text, a PL/pgSQL function, a declared function and a PL/pgSQL constant. */
 export type WholeStatement = Exclude<
 	ManifestStatement,
-	PlFunction | CreateDeclaredFunction | PlConstant | PackConstant
+	PlFunction | CreateDeclaredFunction | PlConstant | PackConstant | CreateStoredTable
 >
 
 /**
@@ -171,6 +193,7 @@ export type ReplayedStatement =
 	| CreateDeclaredFunction
 	| StubConstant
 	| PackConstant
+	| StoredTableShape
 
 /**
  * An installed object as a committed snapshot records it: its kind, its identity, its statements recorded
@@ -283,6 +306,9 @@ export const constantSignature = (
 /** An installed statement as its snapshot records it (RecordedStatement): a function whose body PostgreSQL stores as
  * text by its header and its source's digest; every other statement whole. */
 const recordedStatement = (s: ManifestStatement): RecordedStatement => {
+	if (s.kind === "createStoredTable") {
+		return { kind: "storedTableShape", name: s.name, columns: s.columns }
+	}
 	if (s.kind === "packConstant") {
 		const { kind: _kind, elements: _elements, ...pack } = s
 		return { kind: "recordedPack", ...pack }
@@ -322,6 +348,8 @@ export const wholeStatements = (
 		s.kind === "recordedDeclaredFunction" ||
 		s.kind === "recordedConstant" ||
 		s.kind === "recordedPack" ||
+		s.kind === "storedTableShape" ||
+		s.kind === "crossedStoredTable" ||
 		s.kind === "crossedConstant"
 			? []
 			: [s]
@@ -364,6 +392,7 @@ const heldOf = (s: RecordedStatement): RecordedStatement | string =>
 	s.kind === "recordedDeclaredFunction" ||
 	s.kind === "recordedConstant" ||
 	s.kind === "recordedPack" ||
+	s.kind === "crossedStoredTable" ||
 	s.kind === "crossedConstant"
 		? s
 		: printStatement(s)
@@ -478,6 +507,11 @@ export const replayedStatement = (s: RecordedStatement): ReplayedStatement => {
 					"a recorded pack's literal spells its layout: the compile wrote it so, under the record's seal"
 				)
 	}
+	if (s.kind === "crossedStoredTable") {
+		return defect(
+			"a committed snapshot holds no crossed stored table: generate commits the compile's record, every stored column typed in it"
+		)
+	}
 	if (s.kind === "crossedConstant") {
 		return defect(
 			"a committed snapshot holds no crossed constant: generate commits the compile's record, every body in it"
@@ -539,6 +573,16 @@ export const transformRecorded = (
 		}
 		if (s.kind === "recordedPack") {
 			return { ...s, function: t.name(s.function, "function") }
+		}
+		if (s.kind === "storedTableShape") {
+			return {
+				...s,
+				name: t.name(s.name, "relation"),
+				columns: mapNonEmpty(s.columns, (c) => t.storedColumn(c))
+			}
+		}
+		if (s.kind === "crossedStoredTable") {
+			return { ...s, name: t.name(s.name, "relation"), query: t.setQuery(s.query) }
 		}
 		if (s.kind === "crossedConstant") {
 			const { language, name, params, returns } = s.header

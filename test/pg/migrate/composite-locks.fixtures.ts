@@ -266,7 +266,11 @@ export const statementOf = (situation: CompositeSituation, schema: string): SqlS
 			return {
 				kind: "createStoredTable",
 				name: n.s,
-				columns: ["n", "v", "e"],
+				columns: [
+					{ name: "n", type: types.integer, collation: "default" },
+					{ name: "v", type: typeIn(schema, "r2", false), collation: "default" },
+					{ name: "e", type: typeIn(schema, "e", false), collation: "default" }
+				],
 				query: tableQuery(schema)
 			}
 		case "cast":

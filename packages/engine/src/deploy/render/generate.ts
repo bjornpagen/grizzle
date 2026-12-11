@@ -53,8 +53,7 @@ import {
 	finishSnapshot,
 	rosterFates,
 	targetState,
-	withAttnums,
-	withInstalledViews
+	withAttnums
 } from "#compiler/deploy/snapshot/build.ts"
 import { installedState } from "#compiler/deploy/snapshot/read.ts"
 import {
@@ -286,9 +285,7 @@ export const planMigration = (input: DraftInput): Result.Result<PlannedDraft, Co
 		/** The target's content, its attribute numbers continuing the previous snapshot's, fingerprinted: the new
 		 * snapshot where its fingerprint is another than the previous one's, the previous snapshot itself, as the
 		 * schemas compile it, where it is the same, since the fingerprint digests the whole content. */
-		const content = unwrap(
-			withAttnums(withInstalledViews(state, plan), applied.previous, plan, tableMaxColumns)
-		)
+		const content = unwrap(withAttnums(state, applied.previous, plan, tableMaxColumns))
 		const snapshot = unwrap(finishSnapshot(content))
 		const change: DraftChange =
 			plan.steps.length > 0 || snapshot.fingerprint !== previous.fingerprint ? "schema" : "none"
@@ -333,7 +330,7 @@ interface FolderInput {
  * (SnapshotFile), the snapshot and the installation's derived runtime facts snapshot.json records beside it, the plan
  * its folder's files render, and what the rendering reads beside them (FolderInput). It holds no installation. The snapshot is all a login's served file reads
  * of the draft, and of the snapshot's facts the plan decides one alone, its fingerprint, over the content's attribute
- * numbers and installed views (snapshot/build.ts withAttnums, withInstalledViews); the rest is the installation's. So the
+ * numbers (snapshot/build.ts withAttnums); the rest is the installation's. So the
  * served files compile between the plan and the folder's rendering (renderMigration), neither the installation nor what
  * the rendering makes held beside what they compile over, and the rendering runs once they are written.
  */

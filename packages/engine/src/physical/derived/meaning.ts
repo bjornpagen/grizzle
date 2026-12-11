@@ -17,8 +17,9 @@ import type { Installation } from "#compiler/physical/install/compile.ts"
  * view's own keys are unique indexes beside it, which a draft adds or drops alone. A change of the definition, of a
  * relation it reads or of a column it reads is a new meaning, and a change of how grizzle lowers, rewrites, analyzes
  * or settles it, or of a key, is none. The snapshot records each view's meaning (deploy/snapshot/types.ts SnapshotRelation), by
- * which a draft creates the view again exactly when its meaning changes (deploy/diff/diff.ts viewDropsOf), and records
- * a view it keeps as it was installed, an earlier lowering's SQL (deploy/snapshot/build.ts withInstalledViews).
+ * which a draft creates the view again exactly when its meaning changes (deploy/diff/diff.ts viewDropsOf); a stored
+ * table is recorded by its typed columns alone (sql/ast.ts StoredTableShape), so a change of how grizzle lowers its
+ * definition changes no record.
  *
  * Each view's meaning, by its derived relation's declared name, in the installation's order of its derived relations.
  */

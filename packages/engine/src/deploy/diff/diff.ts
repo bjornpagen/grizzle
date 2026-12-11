@@ -1166,10 +1166,10 @@ class Differ {
 	readonly replaced: ReadonlyMap<string, ReplacedKey>
 	/** Each table both installations hold as its visit drafts it, by identity (KeptPlan). */
 	readonly keptPlans: ReadonlyMap<string, KeptPlan>
-	/** Recreated stored tables, by table key: none is kept as the previous installation ran it (keptViews). */
+	/** Recreated stored tables, by table key: none is kept (keptViews). */
 	readonly recreatedViews: ReadonlySet<NameKey>
-	/** What each installed stored table reads, by table key: the previous snapshot's edges, and the qualified
-	 * names of every installed definition. */
+	/** What each installed stored table reads, by table key: the previous snapshot's edges, and a crossed stored
+	 * table's recorded reads (installedReads). */
 	readonly reads: ReadonlyMap<NameKey, ReadonlySet<NameKey>>
 	/** The names of the roles' views and world functions this migration drops at the start of Structure, by name key,
 	 * whose privileges went with them. */
@@ -1254,7 +1254,7 @@ class Differ {
 			...input.target.levels.map((l) => l.schema),
 			...input.previous.levels.map((l) => l.schema)
 		])
-		this.reads = installedReads(input.previous, this.levelSchemas)
+		this.reads = installedReads(input.previous, input.target, this.levelSchemas)
 		this.keptTables = this.keptTablesOf()
 		this.rewritten = rewrittenColumns(this.keptTables)
 		const replacedBy = this.takenByReplacement()
@@ -1828,7 +1828,7 @@ class Differ {
 		this.defaults()
 		this.draftRemovals()
 		this.comments()
-		return { steps: this.orderedSteps(), swaps: this.swaps, keptViews: this.keptViews() }
+		return { steps: this.orderedSteps(), swaps: this.swaps }
 	}
 
 	/** The plan's steps in run order (stepOrder), each after every step that creates what it names, every name the
@@ -1917,23 +1917,19 @@ class Differ {
 	 * changes (physical/derived/meaning.ts definitionMeanings), never its SQL alone, so a change of how grizzle lowers a
 	 * definition keeps the table its earlier lowering installed, and a change of a field it reads, dropped or renamed, is
 	 * a change of its meaning; each one whose primary key changes, a key its definition newly proves narrower, so its
-	 * key is the target's; each one whose installed definition names what the target no longer holds (readsGone);
+	 * key is the target's; each one whose typed columns change; each one created after a relation, function or type the
+	 * target no longer holds (its record's `after`, the compile's edges), which its definition read, so its rows are of
+	 * what is gone, a stored table it read renamed with its new definition among them; each one a crossed record holds
+	 * (snapshot/recorded.ts CrossedStoredTable), whose columns an earlier format let PostgreSQL type from its query, so
+	 * it is created again of its declared types and refilled;
 	 * and every installed view above one of them or above a table whose column this migration converts or rewrites in
 	 * place, which PostgreSQL refuses under a view that reads it. So a view the migration keeps reads, under the names it
-	 * was installed with, only what the target holds as it was, and the target's snapshot records it as installed
-	 * (keptViews). PostgreSQL refuses to drop a relation a view reads, so they go top-down
-	 * (dropViews): one the target keeps is created again WITH NO DATA, and one it no longer has cannot outlive what it
-	 * reads and is dropped with them. */
+	 * was installed with, only what the target holds as it was (keptViews). PostgreSQL refuses to drop a relation a
+	 * view reads, so they go top-down (dropViews): one the target keeps is created again of its typed columns and
+	 * refilled, and one it no longer has cannot outlive what it reads and is dropped with them. */
 	viewDropsOf(): ReadonlyArray<ViewDrop> {
 		const was = viewMeanings(this.input.previous)
 		const now = viewMeanings(this.input.target)
-		const held = qualifiedNames((hooks) => {
-			for (const o of this.input.target.manifest.objects) {
-				for (const ddl of o.ddl) {
-					transformStatement(ddl, hooks)
-				}
-			}
-		}, this.levelSchemas)
 		const seeds = new Set<string>()
 		for (const o of this.input.target.manifest.objects) {
 			const v = installed(o)
@@ -1946,7 +1942,9 @@ class Differ {
 				ran.kind !== "storedTable" ||
 				was.get(ran.create.name.name) !== now.get(v.create.name.name) ||
 				!canonicalEquals(ran.primaryKey, v.primaryKey) ||
-				this.readsGone(ran.create, held)
+				ran.create.kind === "crossedStoredTable" ||
+				!canonicalEquals(ran.create.columns, compiledStored(v).columns) ||
+				before.after.some((ident) => readable.has(parseIdent(ident).kind) && !this.next.has(ident))
 			) {
 				seeds.add(relationKey(v))
 			}
@@ -1973,23 +1971,9 @@ class Differ {
 		})
 	}
 
-	/**
-	 * Whether the installed definition `create` names a relation, type or function of the installation's schemas that no
-	 * statement of the target names (`held`): one an earlier lowering read and the target's does without, or one the
-	 * migration renames, which PostgreSQL refuses to drop under the view, and which a replay of the definition as
-	 * installed would not find. A declared rename of a field the view reads changes its meaning (viewDropsOf).
-	 */
-	readsGone(create: CreateStoredTable, held: ReadonlySet<NameKey>): boolean {
-		return [
-			...qualifiedNames((hooks) => {
-				transformSelect(create.query, hooks)
-			}, this.levelSchemas)
-		].some((name) => !held.has(name))
-	}
-
-	/** The stored tables this migration keeps, each as it was installed: every view of the target the previous
-	 * installation holds and no view drop takes away (viewDropsOf), by the definition the previous installation
-	 * records, which the target's snapshot records in place of the target's own (render/generate.ts). */
+	/** The stored tables this migration keeps: every stored table of the target the previous installation holds and no
+	 * view drop takes away (viewDropsOf), by the target's definition, whose meaning is the installed one's, and whose
+	 * typed columns are what the installation holds of it. */
 	keptViews(): ReadonlyArray<KeptView> {
 		return this.input.target.manifest.objects.flatMap((o) => {
 			const v = installed(o)
@@ -2001,8 +1985,7 @@ class Differ {
 			) {
 				return []
 			}
-			const ran = installed(before)
-			return ran.kind === "storedTable" ? [{ ident: o.ident, create: ran.create }] : []
+			return v.create.kind === "createStoredTable" ? [{ ident: o.ident, create: v.create }] : []
 		})
 	}
 
@@ -4088,11 +4071,12 @@ class Differ {
 			this.compressed(before, v.object, "structure.views")
 			return
 		}
-		this.tablesCreated.set(nameKey(v.create.name), "structure.views")
+		const create = compiledStored(v)
+		this.tablesCreated.set(nameKey(create.name), "structure.views")
 		this.sql("structure.views", v.object.ddl)
-		this.stored.set(nameKey(v.create.name), {
-			draft: actionOf(fillStatement(v.create)),
-			table: v.create.name
+		this.stored.set(nameKey(create.name), {
+			draft: actionOf(fillStatement(create)),
+			table: create.name
 		})
 	}
 
@@ -5520,14 +5504,36 @@ const qualifiedNames = (
 	return out
 }
 
-/** What each installed stored table reads, by table key: the previous snapshot's edges, and the relations every
- * installed definition names. A view's query names schema relations only as what it reads, and relations, types and
+/** The kinds of object a stored table's definition reads: a relation, a function it calls, a type it casts to. */
+const readable: ReadonlySet<string> = new Set(["table", "view", "function", "domain", "type"])
+
+/** A target's stored table, the compile's, its definition beside its typed columns: never a record's shape or a crossed
+ * record's, which only a previous installation holds. */
+const compiledStored = (
+	v: Installed<AnyObject> & { readonly kind: "storedTable" }
+): CreateStoredTable =>
+	v.create.kind === "createStoredTable"
+		? v.create
+		: defect("a target's stored table is the compile's, its definition beside its typed columns")
+
+/** What each installed stored table reads, by table key: the previous snapshot's edges, and the relations its
+ * definition names, a crossed record's own (snapshot/recorded.ts CrossedStoredTable), else the target's definition of
+ * the table, whose meaning a kept table shares and which a table the target recreates or drops reads as well as any:
+ * a record holds a stored table by its typed columns alone. A view's query names schema relations only as what it reads, and relations, types and
  * sequences share one namespace, so a qualified name in it is a relation it reads, a type it casts to, or neither; only
  * relation keys are ever looked up. */
 const installedReads = (
 	previous: InstallationState,
+	target: SnapshotContent,
 	schemas: ReadonlySet<string>
 ): ReadonlyMap<NameKey, ReadonlySet<NameKey>> => {
+	/** Each stored table's definition the target holds, by its object's identity. */
+	const definitions = new Map(
+		target.manifest.objects.flatMap((o) => {
+			const v = installed(o)
+			return v.kind === "storedTable" ? [[o.ident, compiledStored(v).query] as const] : []
+		})
+	)
 	const out = new Map<NameKey, Set<NameKey>>()
 	const add = (view: NameKey, relation: NameKey): void => {
 		if (view === relation) {
@@ -5553,10 +5559,13 @@ const installedReads = (
 		}
 		const view = nameKey(v.create.name)
 		out.getOrInsertComputed(view, () => new Set())
-		for (const name of qualifiedNames((hooks) => {
-			transformSelect(v.create.query, hooks)
-		}, schemas)) {
-			add(view, name)
+		const query = v.create.kind === "crossedStoredTable" ? v.create.query : definitions.get(o.ident)
+		if (query !== undefined) {
+			for (const name of qualifiedNames((hooks) => {
+				transformSelect(query, hooks)
+			}, schemas)) {
+				add(view, name)
+			}
 		}
 	}
 	return out
@@ -5710,15 +5719,15 @@ const worldKinds: ReadonlySet<PhysicalKind> = new Set(["view", "worldFunction", 
 /**
  * Whether a role's object reads a previous object as it reads the target's: one whose statements print alike, what
  * PostgreSQL holds of it (recorded.ts samePrinted), so a world object whose compile states a proof of its rows where it
- * stated none is the same object; a stored table, which the migration keeps as it was installed while its meaning
- * stands (Differ.keptViews), however grizzle lowers its definition now, and takes away where its meaning changes
- * (Differ.viewDropsOf, worldChangesOf's `beneath`), so a view over one is created again with its table alone; or a table
+ * stated none is the same object, a stored table among them, recorded by its typed columns, which the migration
+ * keeps while its meaning stands (Differ.keptViews) and takes away where it changes (Differ.viewDropsOf,
+ * worldChangesOf's `beneath`), so a view over one is created again with its table alone; or a table
  * whose columns keep their names, types and collations, whose generations and constraints alone change. PostgreSQL
  * keeps every view, function and policy over a column a SET EXPRESSION re-expresses and a table whose CHECK is
  * replaced, and a column a migration converts or rebuilds takes the table beneath (worldChangesOf's `beneath`).
  */
 const sameRead = (was: RecordedObject, now: ManifestObject): boolean => {
-	if (samePrinted(was, now) || (was.kind === "storedTable" && now.kind === "storedTable")) {
+	if (samePrinted(was, now)) {
 		return true
 	}
 	const [before] = was.ddl

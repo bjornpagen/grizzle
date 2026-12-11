@@ -440,30 +440,6 @@ export const withAttnums = <S extends Pick<SnapshotContent, "theory" | "levels">
 }
 
 /**
- * The target state with each stored table the migration keeps recorded as it was installed (MigrationPlan
- * keptViews): its CREATE TABLE AS the previous installation's, which reads, under the names it was installed
- * with, only what the target holds as it was (diff.ts viewDropsOf). So a snapshot records what is installed, a change of
- * how grizzle lowers a definition alone changes no snapshot, and the drift check replays each view as PostgreSQL holds
- * it.
- */
-export const withInstalledViews = <S extends Pick<SnapshotContent, "manifest">>(
-	state: S,
-	plan: MigrationPlan
-): S => {
-	const kept = new Map(plan.keptViews.map((k) => [k.ident, k.create] as const))
-	return {
-		...state,
-		manifest: {
-			...state.manifest,
-			objects: state.manifest.objects.map((o) => {
-				const create = kept.get(o.ident)
-				return create === undefined ? o : { ...o, ddl: [create, ...o.ddl.slice(1)] }
-			})
-		}
-	}
-}
-
-/**
  * What a draft under `declared` makes of each roster `previous` records, against the names of the rosters the schema
  * declares, as declared.ts applyDeclarations reads the declarations: a roster a declared rename names continues as the
  * rename's new name; one whose name a rename of another takes ends; any other continues as the schema's roster of an

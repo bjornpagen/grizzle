@@ -1043,6 +1043,19 @@ const packsByLiteral = everyNode((node) => {
 	return { kind: "recordedPack", ...pack }
 })
 
+/**
+ * Each recorded stored table of a format before stored columns were typed, its CREATE TABLE AS whole, its columns
+ * named and its query beside them, is a crossed stored table (deploy/snapshot/recorded.ts CrossedStoredTable) of its
+ * name and its query: all that record states of it, PostgreSQL having typed its columns from the query. The migration
+ * generate drafts from the crossed record drops it and creates it again of its declared types, refilling it. A stored
+ * table recorded as its typed columns (storedTableShape) is this format's and stands.
+ */
+const storedByColumns = everyNode((node) =>
+	node["kind"] === "createStoredTable"
+		? { kind: "crossedStoredTable", name: node["name"], query: node["query"] }
+		: node
+)
+
 export const metaFormat = "14:63b5fde77202bd8e906d31f65a3b9b12ad4a1e58626a989a6eb3b45091cf6cd5"
 
 export const crossings: NonEmptyReadonlyArray<Crossing> = [
@@ -1565,6 +1578,14 @@ export const crossings: NonEmptyReadonlyArray<Crossing> = [
 		change:
 			"lane F-FRAME gave CREATE TABLE its persistence (sql/ast.ts TablePersistence), a place's head unlogged, since it holds no state (physical/ddl/stamps.ts headPersistence); the step states every recorded table logged, as each was created, and the draft from it makes each place's head again, unlogged",
 		step: tablesLogged
+	},
+	{
+		pin: "e40af6298383fb1cb22424fb706e0d61267a453c",
+		from: "14:07fd8fb4f4f563385931dfa4f645412ff7fa129cd6b6566e14c6834728288922",
+		to: "14:16cd4941008cd43aeb98a1ad2729b84cfe43e888c9ec7111cb903ae212102212",
+		change:
+			"lane DRIFT-FN created each stored table of its heading's declared types (sql/ast.ts CreateStoredTable StoredTableColumn), where CREATE TABLE AS let PostgreSQL type its columns from its definition, reducing a domain to its base and dropping typmods and collations, and recorded it by those typed columns alone (StoredTableShape): each recorded createStoredTable is a crossedStoredTable of its name and query, which the migration drops, creates again typed and refills",
+		step: storedByColumns
 	}
 ]
 

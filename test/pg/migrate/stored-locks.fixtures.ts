@@ -6,10 +6,16 @@ import { runnerRows } from "#compiler/deploy/ledger/ledger.ts"
 import { fileLockSets, lockTargetText, migrationCatalog } from "#compiler/deploy/locks/demand.ts"
 import type { DraftFile } from "#compiler/deploy/phases/files.ts"
 import { emptySnapshot, installedState } from "#compiler/deploy/snapshot/read.ts"
-import { recordedDdl, type WholeStatement } from "#compiler/deploy/snapshot/recorded.ts"
+import { recordedDdl } from "#compiler/deploy/snapshot/recorded.ts"
 import { definerTrigger } from "#compiler/physical/ddl/definer.ts"
 import { noAdvice } from "#compiler/sql/advice.ts"
-import type { ManifestStatement, ObjectName, Select, SqlStatement } from "#compiler/sql/ast.ts"
+import type {
+	CreateStoredTable,
+	ManifestStatement,
+	ObjectName,
+	Select,
+	SqlStatement
+} from "#compiler/sql/ast.ts"
 import {
 	binary,
 	col,
@@ -81,19 +87,19 @@ const storedQuery = (schema: string): Select =>
 const stackedQuery = (schema: string): Select =>
 	select(provedCore("keyed", [target(col("s", "c"))], [table(schema, "s", "s")], []))
 
-/** The CREATE TABLE AS of S. */
-const createStored = (schema: string): WholeStatement => ({
+/** The CREATE TABLE of S, its column of D, as its heading declares it. */
+const createStored = (schema: string): CreateStoredTable => ({
 	kind: "createStoredTable",
 	name: namesIn(schema).stored,
-	columns: ["c"],
+	columns: [{ name: "c", type: namedType(installedTypes(schema), "d", []), collation: "default" }],
 	query: storedQuery(schema)
 })
 
-/** The CREATE TABLE AS of S2. */
-const createStacked = (schema: string): WholeStatement => ({
+/** The CREATE TABLE of S2, its column of D. */
+const createStacked = (schema: string): CreateStoredTable => ({
 	kind: "createStoredTable",
 	name: namesIn(schema).stacked,
-	columns: ["c"],
+	columns: [{ name: "c", type: namedType(installedTypes(schema), "d", []), collation: "default" }],
 	query: stackedQuery(schema)
 })
 

@@ -1322,7 +1322,7 @@ const storedDifference = (create: CreateStoredTable): ReadonlyArray<string> => {
 	const held = (alias: string) =>
 		operandSelect(
 			core(
-				Arr.map(create.columns, (c) => targetAs(col(alias, c), c)),
+				Arr.map(create.columns, (c) => targetAs(col(alias, c.name), c.name)),
 				[table(create.name.schema, create.name.name, alias)],
 				[]
 			)
@@ -1338,7 +1338,7 @@ const storedDifference = (create: CreateStoredTable): ReadonlyArray<string> => {
 				simpleSelect(
 					[],
 					[derivedTable(select(setOperation("EXCEPT", [held("s"), create.query])), "x", false)],
-					mapNonEmpty(create.columns, (c) => eq(col("x", c), col("t", c)))
+					mapNonEmpty(create.columns, (c) => eq(col("x", c.name), col("t", c.name)))
 				)
 			)
 		],

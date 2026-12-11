@@ -2473,15 +2473,38 @@ export interface DropIndex {
 }
 
 /**
- * CREATE TABLE <name> (<columns>) AS <query> WITH NO DATA: a stored derived relation's table, its columns of the types
- * its definition delivers, as a view's are; the migration that creates it fills it (FillStored), and the judge's upkeep
- * keeps it at every COMMIT after (physical/ddl/rules.ts).
+ * A stored table's column: its name and the type and collation its relation's heading declares it of (ir/physical.ts
+ * fieldColumnType), as an ordinary table's column is declared, so the installed column is of its declared type, a
+ * domain's CHECK and a typmod among it, whatever PostgreSQL would resolve the definition's output to.
+ */
+export interface StoredTableColumn {
+	readonly name: string
+	readonly type: TypeRef
+	readonly collation: Collation | "default"
+}
+
+/**
+ * CREATE TABLE <name> (<column> <type> [COLLATE <collation>], …): a stored derived relation's table, each column of the
+ * type its heading declares (StoredTableColumn), and its definition, `query`, which the migration that creates it fills it by
+ * (FillStored, an INSERT, which coerces each value to its column's type as any INSERT does) and the judge's upkeep keeps
+ * it by at every COMMIT after (physical/ddl/rules.ts). The statement prints its columns alone (StoredTableShape).
  */
 export interface CreateStoredTable {
 	readonly kind: "createStoredTable"
 	readonly name: ObjectName
-	readonly columns: NonEmptyReadonlyArray<string>
+	readonly columns: NonEmptyReadonlyArray<StoredTableColumn>
 	readonly query: Select
+}
+
+/**
+ * CREATE TABLE <name> (<column> <type> [COLLATE <collation>], …): a stored table as the drift check replays it from a
+ * committed record (deploy/snapshot/recorded.ts RecordedStoredTable), its typed columns, which are all PostgreSQL holds
+ * of it: a table keeps no definition.
+ */
+export interface StoredTableShape {
+	readonly kind: "storedTableShape"
+	readonly name: ObjectName
+	readonly columns: NonEmptyReadonlyArray<StoredTableColumn>
 }
 
 /**
@@ -3637,6 +3660,7 @@ export type Ddl =
 	| CreateIndex
 	| DropIndex
 	| CreateStoredTable
+	| StoredTableShape
 	| CreateView
 	| CreatePolicy
 	| DropPolicy

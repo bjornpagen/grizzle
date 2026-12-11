@@ -21,6 +21,7 @@ import {
 	type Call,
 	type Collation,
 	type ColumnDef,
+	type StoredTableColumn,
 	type CommentTarget,
 	type CreateConstant,
 	type CreateFunction,
@@ -1789,6 +1790,21 @@ class StatementAuditor {
 		})
 	}
 
+	/** A stored table's typed columns (sql/ast.ts StoredTableColumn): each a column's name, type and collation. */
+	storedColumns(columns: ReadonlyArray<StoredTableColumn>): void {
+		this.at("columns", () => {
+			for (const [i, column] of columns.entries()) {
+				this.at(String(i), () => {
+					this.ident(column.name, "column", "name")
+					this.at("type", () => {
+						this.type(column.type)
+					})
+					this.collatable(column.type, column.collation, "column")
+				})
+			}
+		})
+	}
+
 	columnDef(column: ColumnDef): void {
 		this.ident(column.name, "column", "name")
 		this.at("type", () => {
@@ -2243,6 +2259,7 @@ class StatementAuditor {
 			case "createIndex":
 			case "dropIndex":
 			case "createStoredTable":
+			case "storedTableShape":
 			case "drop":
 			case "createView":
 			case "createPolicy":
@@ -2524,9 +2541,7 @@ class StatementAuditor {
 				return
 			case "createStoredTable": {
 				this.objectName(statement.name, "table", "name")
-				this.at("columns", () => {
-					this.baseColumns(statement.columns, "stored column")
-				})
+				this.storedColumns(statement.columns)
 				if (statement.columns.length !== selectWidth(statement.query)) {
 					this.report(
 						"columnList",
@@ -2538,6 +2553,10 @@ class StatementAuditor {
 				})
 				return
 			}
+			case "storedTableShape":
+				this.objectName(statement.name, "table", "name")
+				this.storedColumns(statement.columns)
+				return
 			case "drop":
 				if (statement.object === "ROLE") {
 					this.ident(statement.name, "role", "name")
@@ -3967,6 +3986,7 @@ export const guardedTermsOf = (statement: SqlStatement): number => {
 		case "createIndex":
 		case "dropIndex":
 		case "createStoredTable":
+		case "storedTableShape":
 		case "drop":
 		case "createView":
 		case "createPolicy":

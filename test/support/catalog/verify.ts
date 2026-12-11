@@ -2,6 +2,8 @@ import type { ReadonlyTupleMap } from "@bjornpagen/grizzle-text/base/tuple-map"
 import { assert } from "@bjornpagen/testing/assert"
 import { regex } from "arkregex"
 import { Array as Arr, Equal, Option, Order, String as Str } from "effect"
+import type { StoredTableColumn } from "#compiler/sql/ast.ts"
+import { printType } from "#compiler/sql/print.ts"
 import type {
 	Catalog,
 	CatalogGrant,
@@ -150,10 +152,12 @@ export type InstalledTable =
 			readonly successors: ReadonlySet<string>
 	  }
 	| {
+			/** A stored derived relation's table, each column of the type and collation its heading declares (sql/ast.ts
+			 * StoredTableColumn), as the record holds it, and each role that reads it whole, by the columns it holds SELECT
+			 * on: exactly its heading's (physical/ddl/roles.ts wholeGrants). */
 			readonly kind: "stored"
-			/** Each role that reads it whole, by the columns it holds SELECT on: exactly its heading's
-			 * (physical/ddl/roles.ts wholeGrants). */
 			readonly readers: ReadonlyMap<string, ReadonlySet<string>>
+			readonly columns: ReadonlyArray<StoredTableColumn>
 	  }
 	| { readonly kind: "ledger"; readonly part: LedgerPart }
 	| { readonly kind: "bookkeeping" }
@@ -283,6 +287,13 @@ export type ErasureProblem =
 	| { readonly kind: "immutableUpdate"; readonly object: CatalogObject; readonly grantee: string }
 	| { readonly kind: "foreignRelation"; readonly relation: string; readonly relkind: string }
 	| { readonly kind: "unexpectedTable"; readonly table: string }
+	| {
+			readonly kind: "storedColumnType"
+			readonly table: string
+			readonly column: string
+			readonly declared: string
+			readonly installed: string
+	  }
 	| { readonly kind: "unexpectedSequence"; readonly sequence: string }
 	| { readonly kind: "decoderLacks"; readonly object: CatalogObject; readonly privilege: string }
 	| { readonly kind: "strangerPublished"; readonly publication: string; readonly table: string }
@@ -767,6 +778,34 @@ const tableProblems = (j: Judging, t: Table): ReadonlyArray<ErasureProblem> => {
 	})
 }
 
+/** A type as PostgreSQL's format_type and grizzle's printer spell it: each identifier unquoted, and pg_catalog's types
+ * unqualified, as format_type prints them where pg_catalog is on the path. */
+const unquoted = (text: string): string =>
+	Str.replaceAll("pg_catalog.", "")(Str.replaceAll('"', "")(text))
+
+/**
+ * Each column of a stored table whose installed type, typmod or collation is not the one its heading declares
+ * (StoredTableColumn): the type as format_type prints atttypid and atttypmod, the collation as pg_attribute.attcollation
+ * names it where the heading states one. So a stored column holds its declared domain, CHECK and all, its typmod and
+ * its collation, whatever PostgreSQL would resolve its definition's output to.
+ */
+const storedColumnProblems = (
+	t: Table,
+	columns: ReadonlyArray<StoredTableColumn>
+): ReadonlyArray<ErasureProblem> =>
+	Arr.flatMap(columns, (c): ReadonlyArray<ErasureProblem> => {
+		const held = Arr.findFirst(t.columns, (x) => x.name === c.name)
+		const declared = `${unquoted(printType(c.type))}${c.collation === "default" ? "" : ` COLLATE ${c.collation.schema}.${c.collation.name}`}`
+		const installed = Option.match(held, {
+			onNone: () => "no column",
+			onSome: (x) =>
+				`${unquoted(x.type.formatted)}${c.collation === "default" ? "" : ` COLLATE ${Option.getOrElse(x.collation, () => "none")}`}`
+		})
+		return declared === installed
+			? []
+			: [{ kind: "storedColumnType", table: t.name, column: c.name, declared, installed }]
+	})
+
 const installedTableProblems = (
 	j: Judging,
 	t: Table,
@@ -778,6 +817,7 @@ const installedTableProblems = (
 	const columns = columnGrants(t)
 	const world = worldPrivileges(table)
 	return [
+		...(table.kind === "stored" ? storedColumnProblems(t, table.columns) : []),
 		...unless(t.owner === j.owner, { kind: "misowned", object: relation, owner: t.owner }),
 		...unless(
 			t.rowSecurity === j.expect.rowSecure.has(t.name),

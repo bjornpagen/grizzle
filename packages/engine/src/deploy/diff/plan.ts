@@ -504,16 +504,15 @@ export interface Swap {
 	readonly of: string
 }
 
-/** A migration plan: what the diff of two snapshots drafts, slot by slot, before the phases group it into files; every
- * index it builds under a temporary name, in the order the diff mints their names; and the views it keeps. */
+/** A migration plan: what the diff of two snapshots drafts, slot by slot, before the phases group it into files; and every
+ * index it builds under a temporary name, in the order the diff mints their names. */
 export interface MigrationPlan {
 	readonly steps: ReadonlyArray<Step>
 	readonly swaps: ReadonlyArray<Swap>
-	readonly keptViews: ReadonlyArray<KeptView>
 }
 
-/** A stored table a migration keeps, by its object's identity, with the definition it was installed with
- * (diff.ts keptViews). */
+/** A stored table a migration keeps, by its object's identity, with its definition, whose meaning is the installed
+ * one's (diff.ts keptViews). */
 export interface KeptView {
 	readonly ident: string
 	readonly create: CreateStoredTable

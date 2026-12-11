@@ -535,13 +535,15 @@ const objectAt = (
 /**
  * What the snapshot's statements break of the one spelling, read off its AST: a text literal of a bit type, a bit
  * literal off hex digits or, typed by a bits domain, not of its width, a bits domain of another width, a live
- * constant other than its roster's live codes, and a pack whose literal the oracle refuses over its cells and payload
- * codes, or counts other rows than it holds.
+ * constant (`lives`, by its function's name) other than its roster's live codes, any other bit constant (a closed
+ * relation's completions, physical/ddl/constants.ts createOf `bits`) other than one hex literal, and a pack, as the
+ * compile or the record holds it (RecordedPack), whose literal the oracle refuses over its cells and payload codes, or
+ * counts other rows than it holds.
  */
 export const snapshotViolations = (
 	snapshot: unknown,
 	widths: ReadonlyMap<string, number>,
-	lives: ReadonlySet<string>
+	lives: ReadonlyMap<string, string>
 ): ReadonlyArray<string> =>
 	Arr.flatMap(nodesOf(snapshot), (node): ReadonlyArray<string> => {
 		const kind = textAt(node, "kind")
@@ -577,14 +579,19 @@ export const snapshotViolations = (
 				: []
 		}
 		if (kind === "createConstant" && typeName === "bit varying") {
+			const name = textAt(objectAt(node, "name") ?? {}, "name") ?? ""
 			const body = objectAt(node, "body")
 			const value = body === undefined ? undefined : objectAt(body, "value")
 			const hex = value === undefined ? undefined : textAt(value, "hex")
-			return hex !== undefined && lives.has(hex)
+			const live = lives.get(name)
+			if (live !== undefined) {
+				return hex === live ? [] : [`the live constant ${name} other than its live codes`]
+			}
+			return hex !== undefined && hexDigits.test(hex)
 				? []
-				: ["a live constant other than its live codes"]
+				: [`the bit constant ${name} other than one hex literal`]
 		}
-		if (kind === "packConstant") {
+		if (kind === "packConstant" || kind === "recordedPack") {
 			const text = textAt(node, "text") ?? ""
 			const layout = objectAt(node, "layout")
 			const rows = node["rows"]

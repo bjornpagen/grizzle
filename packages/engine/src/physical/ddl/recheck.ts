@@ -1,4 +1,4 @@
-import { defect } from "@bjornpagen/grizzle-text/base/invariant"
+import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
 /**
  * The re-check of a data step (README, Migrations): what a write that lifts the immutability guards
  * (physical/ddl/immutable.ts guardBracket) owes the judge, which compiles under the premise that no served write
@@ -56,6 +56,7 @@ import {
 } from "#compiler/sql/ast.ts"
 import {
 	and,
+	cast,
 	col,
 	derived,
 	eq,
@@ -167,17 +168,23 @@ export const recheckBlock = (r: DataStepRecheck): PlBlock => {
  *     WHEN MATCHED AND record_image_ne(ROW(<S's other columns>), ROW(<the definition's>)) THEN UPDATE SET …
  *
  * The comparison past the key is the binary one, `*<>`'s, which the immutability guard decides a change by: a row is
- * written exactly where its stored bytes differ. A table its key ranges whole has no clause of MATCHED.
+ * written exactly where its stored bytes differ. A table its key ranges whole has no clause of MATCHED. Each of the
+ * definition's columns is read as its stored column's declared type (sql/ast.ts StoredTableColumn), a cast PostgreSQL makes
+ * nothing of where the definition's output is of that type already, so the two rows compare as one type and the row a
+ * MATCHED or NOT MATCHED writes is the column's, a domain's CHECK among it.
  */
 const refillOf = (create: CreateStoredTable, key: ReadonlyArray<string>): Merge => {
 	/** The generated name the definition's derived table gives the column `column` of S's, c<i+1> at its place i. */
-	const generated = (column: string): string => `c${create.columns.indexOf(column) + 1}`
-	const definition = namedQuery(create.query, create.columns.map(generated))
+	const columns = mapNonEmpty(create.columns, (c) => c.name)
+	const generated = (column: string): string => `c${columns.indexOf(column) + 1}`
+	const definition = namedQuery(create.query, columns.map(generated))
 	const source = `r${lastNumbered(definition) + 1}`
 	const target = `r${lastNumbered(definition) + 2}`
-	const from = (column: string) => col(source, generated(column))
-	const keyed = create.columns.filter((c) => key.includes(c))
-	const rest = create.columns.filter((c) => !key.includes(c))
+	const typeOf = new Map(create.columns.map((c) => [c.name, c.type] as const))
+	const from = (column: string) =>
+		cast(col(source, generated(column)), defined(typeOf.get(column), "a stored column's type"))
+	const keyed = columns.filter((c) => key.includes(c))
+	const rest = columns.filter((c) => !key.includes(c))
 	if (!isNonEmpty(keyed)) {
 		defect(`the key of the stored table ${create.name.name} among its columns`)
 	}
@@ -194,7 +201,7 @@ const refillOf = (create: CreateStoredTable, key: ReadonlyArray<string>): Merge 
 				condition: [],
 				action: {
 					kind: "insert",
-					row: mapNonEmpty(create.columns, (c) => ({ column: c, value: from(c) }))
+					row: mapNonEmpty(columns, (c) => ({ column: c, value: from(c) }))
 				}
 			},
 			{ match: "NOT MATCHED BY SOURCE", condition: [], action: { kind: "delete" } },

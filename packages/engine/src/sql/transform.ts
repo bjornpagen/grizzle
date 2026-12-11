@@ -19,6 +19,7 @@ import type {
 	Call,
 	ClockInstant,
 	ColumnDef,
+	StoredTableColumn,
 	ColumnDefinition,
 	ContextClaims,
 	CommentTarget,
@@ -1127,6 +1128,11 @@ export class Transform {
 		}
 	}
 
+	storedColumn(c: StoredTableColumn): StoredTableColumn {
+		const type = this.type(c.type)
+		return type === c.type ? c : { ...c, type }
+	}
+
 	columnDef(c: ColumnDef): ColumnDef {
 		const type = this.type(c.type)
 		const generated =
@@ -1620,7 +1626,19 @@ export class Transform {
 			}
 			case "createIndex":
 				return this.createIndex(s)
-			case "createStoredTable":
+			case "createStoredTable": {
+				const name = this.name(s.name, "relation")
+				const columns = mapNonEmptyKept(s.columns, (c) => this.storedColumn(c))
+				const query = this.setQuery(s.query)
+				return name === s.name && columns === s.columns && query === s.query
+					? s
+					: { ...s, name, columns, query }
+			}
+			case "storedTableShape": {
+				const name = this.name(s.name, "relation")
+				const columns = mapNonEmptyKept(s.columns, (c) => this.storedColumn(c))
+				return name === s.name && columns === s.columns ? s : { ...s, name, columns }
+			}
 			case "createView": {
 				const name = this.name(s.name, "relation")
 				const query = this.setQuery(s.query)

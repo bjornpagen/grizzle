@@ -42,8 +42,8 @@ import { assert, defined } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option, String as Str } from "effect"
-import { maxStringLength } from "#compiler/core/canonical.ts"
-import type { ConstantDigest } from "#compiler/core/fingerprint.ts"
+import { everyProperty, maxStringLength } from "#compiler/core/canonical.ts"
+import { type ConstantDigest, constantDigest } from "#compiler/core/fingerprint.ts"
 import { identifierOf, identity } from "#compiler/core/identity.ts"
 import { silentPhases } from "#compiler/core/phase.ts"
 import { draftMigration } from "#compiler/deploy/render/generate.ts"
@@ -144,15 +144,22 @@ export const aDraftedMigrationWritesEveryBitStringAsOneHexConstantAndEveryArrayO
 					})
 				)
 				const setRosters = [d.setRoster, d.key[0], ...(d.fold ? [d.foldRoster] : [])]
-				const lives = new Set(
+				/** Each set roster's live constant by its function's name, with the live codes' bits it holds: every code of
+				 * the roster at its set's width (physical/ddl/constants.ts rosterConstants, ir/codes.ts liveHex). */
+				const lives = new Map(
 					Arr.map(setRosters, (r) => {
 						const size = defined(d.sizes[r])
-						return hexOfText(
+						const hex = hexOfText(
 							setText(
 								size,
 								Array.from({ length: size }, (_, code) => code)
 							)
 						)
+						const live = identity.rosterLive(
+							parsedName(rosterName(r)),
+							constantDigest("roster-live", hex, everyProperty)
+						)
+						return [identifierOf(live), hex] as const
 					})
 				)
 				const domains = new Set(widths.keys())

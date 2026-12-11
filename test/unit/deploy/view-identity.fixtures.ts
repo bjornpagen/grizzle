@@ -16,8 +16,7 @@ import { Logic } from "#compiler/public/compute.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { param, query, v } from "#compiler/public/query.ts"
 import { derived, key, on, relation, schema, unit } from "#compiler/public/schema.ts"
-import type { CreateIndex, CreateStoredTable, Expr } from "#compiler/sql/ast.ts"
-import { lit, types, rowCount } from "#compiler/sql/build.ts"
+import type { CreateIndex, StoredTableShape } from "#compiler/sql/ast.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { servedOver } from "#test/support/compiled-served.ts"
 import {
@@ -62,29 +61,24 @@ export const inInstallOrder = (
 }
 
 /**
- * What the second version changes: nothing; how Ones is lowered alone, its installed definition another lowering's of
- * the same definition (`lowering`), or one that calls a function of its schema the target no longer holds, as an
- * earlier lowering's helper the new one does without (`gone`); a key of T's `b`, which Ones and Twos then hold too
- * (`key`); Ones' definition; Twos'; or Fives', the stored relation above Ones.
+ * What the second version changes: nothing; a key of T's `b`, which Ones and Twos then hold too (`key`); Ones'
+ * definition; Twos'; or Fives', the stored relation above Ones.
  */
-const changes = ["none", "lowering", "gone", "key", "Ones", "Twos", "Fives"] as const
+const changes = ["none", "key", "Ones", "Twos", "Fives"] as const
 export type Change = (typeof changes)[number]
 
 export const changeGen: Gen<Change> = (s) => s.draw(element(changes))
 
 /** The stored tables a change creates again, by the schema's own reads, in install order: each whose meaning or primary
- * key it changes, or whose installed definition reads what the target no longer holds, and every one above one, whose
- * definition names it. A lowering alone changes neither; T's key of `b` yields no other row, and though it is a key of
+ * key it changes, and every one above one, whose definition names it. T's key of `b` yields no other row, and though it is a key of
  * Ones and Twos too, narrower than their (doc, at), a stored table's primary key is its narrowest proven key that holds
  * its unit, (doc, at), the unit's fields first (analysis/theory/theory.ts storedPrimaryKey), so theirs stays and they
  * gain b's unique index beside it. */
 export const recreatedBy = (change: Change): ReadonlyArray<View> => {
 	switch (change) {
 		case "none":
-		case "lowering":
 		case "key":
 			return []
-		case "gone":
 		case "Ones":
 			return ["Ones", "Fives"]
 		case "Twos":
@@ -157,70 +151,18 @@ const viewNamed = (snapshot: Pick<InstallationState, "theory">, name: string): V
 		`a view of the schema, not ${name}`
 	)
 
-/** Each stored relation's CREATE TABLE as `snapshot` records it. */
+/** Each stored relation's table as `snapshot` records it: its typed columns (sql/ast.ts StoredTableShape). */
 export const recordedViews = (
 	snapshot: Pick<InstallationState, "manifest" | "theory">
-): ReadonlyMap<View, CreateStoredTable> =>
+): ReadonlyMap<View, StoredTableShape> =>
 	new Map(
 		Arr.flatMap(snapshot.manifest.objects, (o) => {
-			const [create] = o.ddl
-			return create?.kind === "createStoredTable"
-				? [[viewNamed(snapshot, create.name.name), create] as const]
+			const [shape] = o.ddl
+			return shape?.kind === "storedTableShape"
+				? [[viewNamed(snapshot, shape.name.name), shape] as const]
 				: []
 		})
 	)
-
-/** How an earlier lowering installed Ones: under OFFSET 0, which keeps every row, or under an OFFSET a function of its
- * schema computes, which the target no longer holds. */
-type Relowering = "lowering" | "gone"
-
-/** The OFFSET of Ones' query in `schema`, as `relowering` installed it. */
-const offsetOf = (relowering: Relowering, schema: string): Expr => {
-	switch (relowering) {
-		case "lowering":
-			return lit.int(0, types.bigint)
-		case "gone":
-			return {
-				kind: "call",
-				fn: { kind: "qualified", schema, name: "earlier_helper", volatility: "IMMUTABLE" },
-				args: [],
-				star: false,
-				distinct: false,
-				orderBy: [],
-				withinGroup: [],
-				over: undefined
-			}
-	}
-}
-
-/** `snapshot` with Ones recorded as an earlier lowering of its definition installed it (Relowering). */
-const relowered = (snapshot: DeploySnapshot, relowering: Relowering): DeploySnapshot => {
-	const ident = defined(snapshot.theory.relations["Ones"], "Ones' record").ident
-	return {
-		...snapshot,
-		manifest: {
-			...snapshot.manifest,
-			objects: Arr.map(snapshot.manifest.objects, (o) => {
-				const [create, ...rest] = o.ddl
-				return create?.kind === "createStoredTable" && create.name.name === ident
-					? {
-							...o,
-							ddl: [
-								{
-									...create,
-									query: {
-										...create.query,
-										offset: rowCount(offsetOf(relowering, create.name.schema))
-									}
-								},
-								...rest
-							]
-						}
-					: o
-			})
-		}
-	}
-}
 
 /** A stored table a draft's step creates or fills, with the step's slot. */
 interface ViewStep {
@@ -301,7 +243,7 @@ const identitiesOf = (desc: ReturnType<typeof schemaOf>): ReadonlyMap<View, Iden
 }
 
 /** The two drafts of `change`: the first version's from no installation, and the second's over the first's snapshot as
- * its committed files read, with Ones relowered (`relowered`) where the change is an earlier lowering's. */
+ * its committed files read. */
 export const viewDrafts = (
 	change: Change
 ): { readonly first: ViewDraft; readonly second: ViewDraft } => {
@@ -313,10 +255,7 @@ export const viewDrafts = (
 	const one = defined(first, "the first migration")
 	/** The first snapshot as the next draft reads it, from the files generate wrote. */
 	const committed = succeeded(readSnapshot(succeeded(writeSnapshot(one))))
-	const previous =
-		change === "lowering" || change === "gone"
-			? relowered(committed.snapshot, change)
-			: committed.snapshot
+	const previous = committed.snapshot
 	const secondVersion = versionOf(change, "second")
 	const [second] = draftChain(
 		[{ desc: secondVersion.schema, options: servingOf(secondVersion), declared: noDeclarations }],

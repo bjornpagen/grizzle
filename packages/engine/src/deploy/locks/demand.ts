@@ -805,9 +805,10 @@ export interface LockCatalog {
 	 * (rewriteHandler.c ApplyRetrieveRule), and the rule its drop deletes. */
 	readonly views: Map<string, Names>
 	/**
-	 * Each stored table's definition (CreateStoredTable), whose columns are of the types its query delivers, as a
-	 * view's are: a table of rows of its own, which a query reads as it reads any table, its definition never run in its
-	 * place, and which holds no rule.
+	 * Each crossed stored table's definition (deploy/snapshot/recorded.ts CrossedStoredTable), a table an earlier format
+	 * created by CREATE TABLE AS, its columns of the types its query delivers, as a view's are: a table of rows of its
+	 * own, which a query reads as it reads any table, its definition never run in its place, and which holds no rule. A
+	 * stored table of this format is a table of typed columns (sql/ast.ts CreateStoredTable), learned as any table's.
 	 */
 	readonly stored: Map<string, Names>
 	/**
@@ -973,7 +974,7 @@ const madeAnew = (catalogOf: LockCatalog, name: ObjectName): string => {
 const addColumns = (
 	catalogOf: LockCatalog,
 	table: ObjectName,
-	columns: ReadonlyArray<ColumnDef>
+	columns: ReadonlyArray<Pick<ColumnDef, "name" | "type">>
 ): ReadonlyArray<string> => {
 	const key = relationKey(catalogOf, table)
 	let types = catalogOf.columnTypes.get(key)
@@ -1070,15 +1071,7 @@ const addAlterationAction = (
 			member(catalogOf.notNull, relationKey(catalogOf, table)).add(a.column)
 			return []
 		case "alterColumnType":
-			return addColumns(catalogOf, table, [
-				{
-					name: a.column,
-					type: a.type,
-					collation: a.collation,
-					compression: a.compression,
-					generated: { kind: "plain" }
-				}
-			])
+			return addColumns(catalogOf, table, [{ name: a.column, type: a.type }])
 		case "addConstraint":
 			addConstraint(catalogOf, table, a.constraint)
 			return []
@@ -1171,7 +1164,11 @@ const learn = (
 				])
 			)
 			return []
-		case "createStoredTable": {
+		case "createStoredTable":
+		case "storedTableShape":
+			madeAnew(catalogOf, s.name)
+			return addColumns(catalogOf, s.name, s.columns)
+		case "crossedStoredTable": {
 			const key = madeAnew(catalogOf, s.name)
 			catalogOf.stored.set(key, queryNames(s.query))
 			return toasting(catalogOf, key, [{ kind: "opaque", toast: "maybe" }])
@@ -1784,7 +1781,7 @@ class Locks {
 	}
 
 	/**
-	 * A stored table, which CREATE TABLE AS … WITH NO DATA defines from its query's target list, neither rewriting,
+	 * A crossed stored table (deploy/snapshot/recorded.ts CrossedStoredTable), which an earlier format's CREATE TABLE AS … WITH NO DATA defined from its query's target list, neither rewriting,
 	 * planning nor running the query, nor storing it (createas.c ExecCreateTableAs, create_ctas_nodata): the table
 	 * created, each relation the query names, which its parse opens, and its columns, each of a type its query delivers,
 	 * as a view's are (queriedColumns).
@@ -2703,6 +2700,13 @@ const lockStatement = (locks: Locks, s: SqlStatement | RecordedStatement): void 
 			locks.droppedIndex(s)
 			return
 		case "createStoredTable":
+		case "storedTableShape":
+			locks.created(s.name)
+			for (const c of s.columns) {
+				locks.column(c.type)
+			}
+			return
+		case "crossedStoredTable":
 			locks.storedTable(s.name, queryNames(s.query))
 			return
 		case "createView": {

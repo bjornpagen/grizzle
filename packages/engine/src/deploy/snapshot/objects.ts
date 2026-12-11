@@ -12,7 +12,8 @@ import {
 	functionHeader,
 	type RecordedObject,
 	type RecordedStatement,
-	transformRecorded
+	transformRecorded,
+	type CrossedStoredTable
 } from "#compiler/deploy/snapshot/recorded.ts"
 import type { PhysicalObject } from "#compiler/ir/products.ts"
 import { parseIdent, qualifiedIdent } from "#compiler/physical/obligations/graph.ts"
@@ -25,6 +26,7 @@ import {
 	type CreateImmutableGuardTrigger,
 	type CreateIndex,
 	type CreateStoredTable,
+	type StoredTableShape,
 	type CreatePolicy,
 	type CreatePublication,
 	type CreateRole,
@@ -108,11 +110,13 @@ export type Installed<O extends AnyObject = ManifestObject> =
 			readonly constraints: readonly [] | readonly [DomainConstraint]
 	  }
 	| {
-			/** A stored derived relation's table, one object (physical/derived/objects.ts): its CREATE TABLE AS, its primary
-			 * key's ALTER TABLE ... ADD CONSTRAINT with every other column's SET NOT NULL, then its revoke. */
+			/** A stored derived relation's table, one object (physical/derived/objects.ts): its CREATE TABLE of typed
+			 * columns, the compile's with its definition, a record's as its shape, or a crossed record's by what its
+			 * definition names; its primary key's ALTER TABLE ... ADD CONSTRAINT with every other column's SET NOT NULL,
+			 * then its revoke. */
 			readonly kind: "storedTable"
 			readonly object: O
-			readonly create: CreateStoredTable
+			readonly create: CreateStoredTable | StoredTableShape | CrossedStoredTable
 			readonly primaryKey: PrimaryKey
 	  }
 	| {
@@ -385,14 +389,16 @@ export const installed = <O extends AnyObject>(o: O): Installed<O> => {
 		case "storedTable": {
 			const [, keyed, ...revokes] = o.ddl.filter((st) => !compressionAlone(st))
 			const [action, ...more] = keyed?.kind === "alterTable" ? keyed.actions : []
-			return s?.kind === "createStoredTable" &&
+			return (s?.kind === "createStoredTable" ||
+				s?.kind === "storedTableShape" ||
+				s?.kind === "crossedStoredTable") &&
 				action?.kind === "addConstraint" &&
 				action.constraint.kind === "primaryKey" &&
 				more.every((a) => a.kind === "setNotNull") &&
 				revokes.every((r) => r.kind === "revoke")
 				? { kind: o.kind, object: o, create: s, primaryKey: action.constraint }
 				: malformed(
-						"a stored table's CREATE TABLE AS, its compression, its primary key's ALTER TABLE ... ADD CONSTRAINT and its other columns' SET NOT NULL, then its revokes"
+						"a stored table's CREATE TABLE, its compression, its primary key's ALTER TABLE ... ADD CONSTRAINT and its other columns' SET NOT NULL, then its revokes"
 					)
 		}
 		case "index":

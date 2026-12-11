@@ -2039,7 +2039,8 @@ const withColumns = (
 		case "createPolicy":
 		case "comment":
 		case "createDomain":
-		case "createStoredTable":
+		case "storedTableShape":
+		case "crossedStoredTable":
 		case "createView":
 		case "createFunction":
 		case "recordedFunction":
@@ -2104,7 +2105,6 @@ const withRoles = (s: WholeStatement, roles: ReadonlyMap<string, string>): Whole
 		case "alterTable":
 		case "createDomain":
 		case "createIndex":
-		case "createStoredTable":
 		case "createView":
 		case "createFunction":
 		case "createRowType":
@@ -2241,7 +2241,8 @@ const manifestUnderRoles = (
 		s.kind === "createFunction" ||
 		s.kind === "createDeclaredFunction" ||
 		s.kind === "createConstant" ||
-		s.kind === "packConstant"
+		s.kind === "packConstant" ||
+		s.kind === "createStoredTable"
 			? s
 			: withRoles(s, roles)
 	const renamedIn = (list: ReadonlyArray<ManifestStatement>): ReadonlyArray<ManifestStatement> =>
@@ -2256,6 +2257,8 @@ const manifestUnderRoles = (
 				s.kind === "recordedDeclaredFunction" ||
 				s.kind === "recordedConstant" ||
 				s.kind === "recordedPack" ||
+				s.kind === "storedTableShape" ||
+				s.kind === "crossedStoredTable" ||
 				s.kind === "crossedConstant"
 					? s
 					: withRoles(s, roles)

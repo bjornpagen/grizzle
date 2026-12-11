@@ -879,6 +879,7 @@ export const reportable = (installation: Installation): ReadonlyArray<Identified
 			case "adoptRole":
 			case "endHolders":
 			case "createStoredTable":
+			case "storedTableShape":
 			case "drop":
 			case "revoke":
 			case "dropIndex":
