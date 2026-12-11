@@ -34,6 +34,7 @@ import {
 	itemIdBytes,
 	pageHeaderBytes
 } from "#compiler/core/page.ts"
+import type { FieldDesc } from "#compiler/ir/desc.ts"
 import type { LawField } from "#compiler/ir/law.ts"
 import type { InstallBuilder } from "#compiler/physical/ddl/context.ts"
 import { readColumns } from "#compiler/physical/indexes/coverage.ts"
@@ -108,12 +109,35 @@ const toastPointerBytes = 18
  */
 const heapMinFill = 10
 
-/** A column of a table's row, in the table's column order: the datum it holds at most, none for a text or bytes of no
- * byte bound, and whether it may hold NULL, as a law column generated outside its guard may. */
+/** The datum a column holds at most (`bounded`), or no byte bound, a text or bytes of none (`unbounded`), a varlena the
+ * toaster may move. */
+type RowDatum =
+	| { readonly kind: "bounded"; readonly bound: DatumBound }
+	| { readonly kind: "unbounded" }
+
+/** A column of a table's row, in the table's column order: the datum it holds at most, and whether it may hold NULL,
+ * as a law column generated outside its guard may. */
 interface RowColumn {
-	readonly datum: DatumBound | undefined
+	readonly datum: RowDatum
 	readonly nullable: boolean
 }
+
+/** The datum a field's column holds at most: its type's bound, none for bytes or a text of no byte bound. */
+const rowDatum = (desc: FieldDesc): RowDatum => {
+	const bound = desc.kind === "bytea" ? undefined : datumBound(desc)
+	return bound === undefined ? { kind: "unbounded" } : { kind: "bounded", bound }
+}
+
+/** A column's datum in a tuple laid out inline: its bound, or no bound at all, of every byte, so the tuple has none
+ * (alignUp keeps it infinite). */
+const inlinePlace = (datum: RowDatum): { readonly align: number; readonly bytes: number } =>
+	datum.kind === "bounded" ? datum.bound : { align: 1, bytes: Number.POSITIVE_INFINITY }
+
+/** A column's datum once the toaster moved every varlena out of line: a fixed-width datum where it is, else its pointer. */
+const outOfLinePlace = (datum: RowDatum): { readonly align: number; readonly bytes: number } =>
+	datum.kind === "bounded" && isFixedWidth(datum.bound)
+		? datum.bound
+		: { align: 1, bytes: toastPointerBytes }
 
 /**
  * A table's heap fill: PostgreSQL's own, 100, which a table states nothing for (`packed`); or one that reserves room on
@@ -155,17 +179,11 @@ const laidOut = (
  */
 const widestTuple = (columns: ReadonlyArray<RowColumn>): number => {
 	const header = tupleHeader(columns)
-	const inline = columns.some((c) => c.datum === undefined)
-		? Number.POSITIVE_INFINITY
-		: laidOut(header, columns, (c) => c.datum ?? { align: 1, bytes: Number.POSITIVE_INFINITY })
+	const inline = laidOut(header, columns, (c) => inlinePlace(c.datum))
 	if (inline <= toastTupleThreshold) {
 		return alignUp(inline, maxAlign)
 	}
-	const outOfLine = laidOut(header, columns, (c) =>
-		c.datum !== undefined && isFixedWidth(c.datum)
-			? c.datum
-			: { align: 1, bytes: toastPointerBytes }
-	)
+	const outOfLine = laidOut(header, columns, (c) => outOfLinePlace(c.datum))
 	return alignUp(Math.max(toastTupleThreshold, outOfLine), maxAlign)
 }
 
@@ -266,7 +284,7 @@ export const addHeapFills = (
 		}
 		const fill = heapFill(
 			target.fields.map(([, field], at) => ({
-				datum: field.desc.kind === "bytea" ? undefined : datumBound(field.desc),
+				datum: rowDatum(field.desc),
 				nullable: at >= stored.fields.length
 			}))
 		)
