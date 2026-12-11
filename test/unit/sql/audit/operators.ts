@@ -141,7 +141,8 @@ export const auditRuleReason: {
 	context: "MalformedDescription",
 	positional: "MalformedDescription",
 	lex: "MalformedDescription",
-	emptyList: "MalformedDescription"
+	emptyList: "MalformedDescription",
+	unreadOrder: "MalformedDescription"
 }
 
 export interface StatementBreak extends WildOperator {
@@ -806,6 +807,50 @@ const requiredBreakTable = breakTable([
 						query: {
 							...item.query,
 							body: { ...inner, targets: appendNonEmpty(inner.targets, unnamedTarget) }
+						}
+					}
+					return [
+						{ ...q, body: { ...body, from: Arr.map(body.from, (f) => (f === item ? derived : f)) } }
+					]
+				})
+			}
+		}
+	},
+	{
+		name: "a derived table ordering the rows its reader orders again, by an ORDER BY that chooses none of them",
+		rule: "unreadOrder",
+		holes: {
+			...noHoles,
+			select: (q) => {
+				const body = q.body
+				if (body.kind !== "core" || q.orderBy.length === 0) {
+					return []
+				}
+				return Arr.flatMap(body.from, (item) => {
+					if (
+						item.kind !== "derived" ||
+						item.query.body.kind !== "core" ||
+						item.query.orderBy.length > 0 ||
+						item.query.limit.kind !== "all" ||
+						item.query.offset.kind !== "none"
+					) {
+						return []
+					}
+					const first = item.query.body.targets.at(0)
+					if (first === undefined) {
+						return []
+					}
+					const derived = {
+						...item,
+						query: {
+							...item.query,
+							orderBy: [
+								{
+									expr: first.expr,
+									direction: "ASC" as const,
+									zeroSign: "none" as const
+								}
+							]
 						}
 					}
 					return [

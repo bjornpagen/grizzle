@@ -1596,14 +1596,27 @@ const queryOf = (
 	scoped: Scoped | undefined
 ): { readonly select: Select; readonly types: Arr.NonEmptyReadonlyArray<SqlColumnType> } => {
 	const inScope: Env = scoped === undefined ? env : { ...env, ctes: scoped.ctes }
-	/** The query of a body and its order, with the WITH and the drawn LIMIT and OFFSET. */
-	const query = (body: SelectBody, order: ReadonlyArray<OrderItem>): Select => ({
-		...select(body),
-		with: scoped === undefined ? { kind: "none" } : scoped.with,
-		orderBy: order,
-		limit: d.keep("limit") ? { kind: "count", count: bound(d) } : { kind: "all" },
-		offset: d.keep("offset") ? { kind: "count", count: bound(d) } : { kind: "none" }
-	})
+	/**
+	 * The query of a body and its order, with the WITH and the drawn LIMIT and OFFSET. A nested query keeps its order
+	 * only where it chooses rows by it, a LIMIT's, an OFFSET's or a DISTINCT ON's (`chooses`): its reader keeps no order
+	 * of its rows, so an order it chose none by is one grizzle never states (the audit's unreadOrder).
+	 */
+	const query = (body: SelectBody, order: ReadonlyArray<OrderItem>, chooses: boolean): Select => {
+		const limit: Select["limit"] = d.keep("limit")
+			? { kind: "count", count: bound(d) }
+			: { kind: "all" }
+		const offset: Select["offset"] = d.keep("offset")
+			? { kind: "count", count: bound(d) }
+			: { kind: "none" }
+		const kept = top || chooses || limit.kind !== "all" || offset.kind !== "none"
+		return {
+			...select(body),
+			with: scoped === undefined ? { kind: "none" } : scoped.with,
+			orderBy: kept ? order : [],
+			limit,
+			offset
+		}
+	}
 	if (inScope.depth < maxQueryDepth && d.keep("set operation")) {
 		const left = armOf(d, inScope, outputs, true)
 		const right = armOf(d, inScope, left.types, d.from([true, false]))
@@ -1615,7 +1628,7 @@ const queryOf = (
 				: { kind: "setOp", op, arms }
 		const names = Arr.map(generatedColumns(left.types), (c): Expr => tableCol(c.name))
 		const order = d.keep("order by") ? orderOf(d, names, []) : []
-		return { select: query(body, order), types: left.types }
+		return { select: query(body, order, false), types: left.types }
 	}
 	const c = coreOf(d, inScope, outputs)
 	const start = d.count(0, publicNames.length - 1)
@@ -1625,7 +1638,7 @@ const queryOf = (
 			? mapTargets(c.core, (t, i) => targetAs(t.expr, names[i] ?? `c${i + 1}`))
 			: c.core
 	const order = d.keep("order by") || c.leading.length > 0 ? orderOf(d, c.orderable, c.leading) : []
-	return { select: query(body, order), types: c.types }
+	return { select: query(body, order, c.leading.length > 0), types: c.types }
 }
 
 /** What a write returns: its RETURNING list and the columns a CTE over it has. */

@@ -165,10 +165,17 @@ export const executableQueryFrom = (
 	)
 	/**
 	 * The public names move to the outer SELECT, the only one that renames; the derived table's own
-	 * columns are named by its column list.
+	 * columns are named by its column list. The outer SELECT orders the rows, so the statement keeps its own ORDER BY
+	 * only where it chooses rows by it, a LIMIT's, an OFFSET's or a DISTINCT ON's: ordered inside too, a deduplication
+	 * was a sort of every row it read, its rows sorted again above it.
 	 */
+	const chooses =
+		ast.limit.kind !== "all" ||
+		ast.offset.kind !== "none" ||
+		(ast.body.kind === "core" && typeof ast.body.distinct === "object")
+	const inner: Select = chooses ? ast : { ...ast, orderBy: [] }
 	const query: Select =
-		plain === undefined ? ast : { ...ast, body: mapTargets(plain, (t) => target(t.expr)) }
+		plain === undefined ? inner : { ...inner, body: mapTargets(plain, (t) => target(t.expr)) }
 	const rows: PlainQuery = {
 		kind: "select",
 		with: { kind: "none" },

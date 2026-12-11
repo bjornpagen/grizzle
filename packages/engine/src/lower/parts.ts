@@ -66,8 +66,11 @@ export interface PartQuery {
  * The executable query `executable` (lower/template.ts executableQueryFrom) as one part of a statement of tagged parts,
  * its names drawn from `supply`: each of its outermost targets named a generated column, since inside the statement
  * the query is a CTE's, whose columns the CTE names, and only a statement's outermost output carries public names;
- * and, for one that orders its rows, each row's number in that order after its cells, which keeps its own ORDER BY and
- * LIMIT.
+ * and, for one that orders its rows, each row's number in that order after its cells. The number alone carries the
+ * order: no arm of the statement's UNION ALL keeps its rows in any order, and the host puts a numbered part's rows back
+ * in it by their numbers (TaggedPart `numbered`), so the part states its ORDER BY only where it chooses rows by it, a
+ * LIMIT's or an OFFSET's, and a part of neither states none, where it sorted its rows a second time by what its window
+ * sorted them by already.
  */
 export const partQuery = (executable: PlainQuery, supply: NameSupply): PartQuery => {
 	const named = executable.body.targets.map((t) => ({
@@ -84,9 +87,11 @@ export const partQuery = (executable: PlainQuery, supply: NameSupply): PartQuery
 		return { query, columns, shape: { kind: "rows", width } }
 	}
 	const number = supply.column({ kind: "internal", purpose: "part row number" })
+	const chooses = query.limit.kind !== "all" || query.offset.kind !== "none"
 	return {
 		query: {
 			...query,
+			orderBy: chooses ? query.orderBy : [],
 			body: {
 				...query.body,
 				targets: [

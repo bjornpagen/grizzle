@@ -112,7 +112,8 @@ const auditRuleCode = {
 	untypedLiteral: "UnsupportedOperation",
 	checkWithoutIsTrue: "UnsupportedOperation",
 	domainCheckRefusingNull: "UnsupportedOperation",
-	caseWithoutElse: "UnsupportedOperation"
+	caseWithoutElse: "UnsupportedOperation",
+	unreadOrder: "MalformedDescription"
 } as const satisfies Record<string, "MalformedDescription" | "UnsupportedOperation">
 
 type AuditRule = keyof typeof auditRuleCode
@@ -289,18 +290,41 @@ const monotone = (ctx: ExprContext): ExprContext =>
 /** The context of an operand of a form that absorbs nothing for it. */
 const opaque = (ctx: ExprContext): ExprContext => absorbing(ctx, "none")
 
-/** Where a query body sits: inside PL/pgSQL or not, and whether it is the outermost output, whose names may be public. */
+/** Whether a query body keeps one row per DISTINCT ON key, through parentheses of no clause of their own. */
+const distinctOn = (body: OperandBody): boolean =>
+	body.kind === "core"
+		? typeof body.distinct === "object"
+		: body.kind === "select" && clauseFree(body) && distinctOn(body.body)
+
+/** Whether `e` numbers its rows at its own level by a window, row_number() OVER (...), under any cast. */
+const numbers = (e: Expr): boolean =>
+	e.kind === "cast"
+		? numbers(e.expr)
+		: e.kind === "call" &&
+			e.over !== undefined &&
+			e.fn.kind === "builtin" &&
+			e.fn.name === "row_number"
+
+/**
+ * Where a query body sits: inside PL/pgSQL or not; whether it is the outermost output, whose names may be public; and
+ * whether the query it is the body of orders its rows by an ORDER BY of its own (`orders`), which every derived table of
+ * its FROM is then read under.
+ */
 interface BodyContext {
 	readonly pl: boolean
 	readonly outermost: boolean
+	readonly orders: boolean
 }
 
 /**
  * A full query's context: `topLevel` is the statement itself, whose own WITH may hold a data-modifying CTE; never a
- * nested query.
+ * nested query. `reader`: how the query's reader reads its rows: `orders`, a derived table whose reader orders them
+ * again by an ORDER BY of its own; `unordered`, a CTE's body, whose readers keep no order of its rows; `kept`, any
+ * other place, whose order a reader may read.
  */
 interface SelectContext extends BodyContext {
 	readonly topLevel: boolean
+	readonly reader: "orders" | "unordered" | "kept"
 }
 
 /**
@@ -1052,7 +1076,13 @@ class StatementAuditor {
 			return
 		}
 		this.at("query", () => {
-			this.select(body.query, { pl: false, outermost: true, topLevel: false })
+			this.select(body.query, {
+				pl: false,
+				outermost: true,
+				orders: false,
+				reader: "kept",
+				topLevel: false
+			})
 		})
 	}
 
@@ -1060,7 +1090,13 @@ class StatementAuditor {
 	subquery(query: OperandSelect, ctx: ExprContext): void {
 		if (ctx.mode === "pl") {
 			this.embedded(() => {
-				this.select(query, { pl: true, outermost: false, topLevel: false })
+				this.select(query, {
+					pl: true,
+					outermost: false,
+					orders: false,
+					reader: "kept",
+					topLevel: false
+				})
 			})
 			return
 		}
@@ -1070,7 +1106,13 @@ class StatementAuditor {
 				`a subquery in ${ctx.mode === "output" ? "a set operation's ORDER BY" : "DDL"}`
 			)
 		}
-		this.select(query, { pl: inPl(ctx), outermost: false, topLevel: false })
+		this.select(query, {
+			pl: inPl(ctx),
+			outermost: false,
+			orders: false,
+			reader: "kept",
+			topLevel: false
+		})
 	}
 
 	/** `topLevel`: the WITH of the statement itself, the only one that may hold a data-modifying CTE. */
@@ -1108,7 +1150,13 @@ class StatementAuditor {
 		if (body.kind === "select") {
 			this.at("columns", () => this.columnList(selectNames(body), "CTE", true))
 			this.at("query", () => {
-				this.select(body, { pl, outermost: false, topLevel: false })
+				this.select(body, {
+					pl,
+					outermost: false,
+					orders: false,
+					reader: "unordered",
+					topLevel: false
+				})
 			})
 			return
 		}
@@ -1148,7 +1196,11 @@ class StatementAuditor {
 			this.with(select.with.ctes, select.with.recursive, ctx.pl, ctx.topLevel)
 		}
 		this.at("body", () => {
-			this.body(select.body, { pl: ctx.pl, outermost: ctx.outermost })
+			this.body(select.body, {
+				pl: ctx.pl,
+				outermost: ctx.outermost,
+				orders: select.orderBy.length > 0
+			})
 		})
 		/** ORDER BY over a set operation names its output columns, unqualified; over a core it reads the core's FROM. */
 		const tail: ExprContext =
@@ -1156,6 +1208,29 @@ class StatementAuditor {
 				? queryContext(ctx.pl, plainScope)
 				: { mode: "output", pl: ctx.pl }
 		this.orderBy(select.orderBy, tail, "orderBy")
+		/** Whether the query's ORDER BY chooses its rows: by a LIMIT, an OFFSET, or which row each DISTINCT ON keeps. */
+		const chooses =
+			select.limit.kind !== "all" || select.offset.kind !== "none" || distinctOn(select.body)
+		if (select.orderBy.length > 0 && !chooses) {
+			if (ctx.reader === "orders") {
+				this.report(
+					"unreadOrder",
+					"an ORDER BY of a derived table that chooses none of its rows, whose reader orders them again",
+					"orderBy"
+				)
+			}
+			if (
+				ctx.reader !== "kept" &&
+				select.body.kind === "core" &&
+				Arr.some(select.body.targets, (t) => numbers(t.expr))
+			) {
+				this.report(
+					"unreadOrder",
+					"an ORDER BY beside a row number that carries the order, choosing none of the rows",
+					"orderBy"
+				)
+			}
+		}
 		const bound = queryContext(ctx.pl, plainScope)
 		if (select.limit.kind === "count") {
 			const limit = select.limit.count
@@ -1207,14 +1282,14 @@ class StatementAuditor {
 				this.at("arms", () => {
 					for (const [i, arm] of body.arms.entries()) {
 						this.at(i, () => {
-							this.body(arm, ctx)
+							this.body(arm, { ...ctx, orders: false })
 						})
 					}
 				})
 				return
 			}
 			case "select":
-				this.select(body, { ...ctx, topLevel: false })
+				this.select(body, { ...ctx, reader: "kept", topLevel: false })
 				return
 		}
 	}
@@ -1228,7 +1303,7 @@ class StatementAuditor {
 		this.at("from", () => {
 			for (const [i, item] of core.from.entries()) {
 				this.at(i, () => {
-					this.fromItem(item, ctx.pl)
+					this.fromItem(item, ctx.pl, ctx.orders)
 				})
 			}
 		})
@@ -1342,7 +1417,8 @@ class StatementAuditor {
 	 * a probe it makes of a table read (sql/bind.ts), its tuple id a write's target is read at among them. Which relations
 	 * each place of it reaches is the printer's scope check (sql/scope.ts).
 	 */
-	fromItem(item: FromItem, pl: boolean): void {
+	/** `reordered`: the query whose FROM holds the item orders its rows by an ORDER BY of its own. */
+	fromItem(item: FromItem, pl: boolean, reordered: boolean): void {
 		switch (item.kind) {
 			case "table":
 				this.tableName(item.table, "table")
@@ -1423,7 +1499,13 @@ class StatementAuditor {
 			case "derived": {
 				this.at("columns", () => this.columnList(selectNames(item.query), "derived table", true))
 				this.at("query", () => {
-					this.select(item.query, { pl, outermost: false, topLevel: false })
+					this.select(item.query, {
+						pl,
+						outermost: false,
+						orders: false,
+						reader: reordered ? "orders" : "kept",
+						topLevel: false
+					})
 				})
 				if (item.alias === operandsAlias) {
 					this.ident(item.alias, "operand binding", "alias")
@@ -1525,13 +1607,13 @@ class StatementAuditor {
 			}
 			case "joins":
 				this.at("first", () => {
-					this.fromItem(item.first, pl)
+					this.fromItem(item.first, pl, reordered)
 				})
 				this.at("steps", () => {
 					for (const [i, step] of item.steps.entries()) {
 						this.at(i, () => {
 							this.at("source", () => {
-								this.fromItem(step.source, pl)
+								this.fromItem(step.source, pl, reordered)
 							})
 							if (step.kind !== "cross") {
 								this.at("on", () => {
@@ -1551,7 +1633,7 @@ class StatementAuditor {
 		this.at(at, () => {
 			for (const [i, item] of items.entries()) {
 				this.at(i, () => {
-					this.fromItem(item, pl)
+					this.fromItem(item, pl, false)
 				})
 			}
 		})
@@ -1579,7 +1661,13 @@ class StatementAuditor {
 	dml(statement: CteBody, topLevel: boolean, pl: boolean): void {
 		switch (statement.kind) {
 			case "select":
-				this.select(statement, { pl, outermost: topLevel, topLevel })
+				this.select(statement, {
+					pl,
+					outermost: topLevel,
+					orders: false,
+					reader: "kept",
+					topLevel
+				})
 				return
 			case "insert":
 				this.insert(statement, topLevel, pl)
@@ -1625,7 +1713,13 @@ class StatementAuditor {
 					)
 				}
 				this.at("query", () => {
-					this.select(source.query, { pl, outermost: false, topLevel: false })
+					this.select(source.query, {
+						pl,
+						outermost: false,
+						orders: false,
+						reader: "kept",
+						topLevel: false
+					})
 				})
 			} else {
 				this.valuesRows(source.rows, insert.columns.length, queryContext(pl, plainScope))
@@ -1733,7 +1827,7 @@ class StatementAuditor {
 		this.objectName(merge.table, "table", "table")
 		this.defineRelation(merge.alias, "alias")
 		this.at("using", () => {
-			this.fromItem(merge.using, pl)
+			this.fromItem(merge.using, pl, false)
 		})
 		const ctx = queryContext(pl, plainScope)
 		this.at("on", () => {
@@ -2054,7 +2148,13 @@ class StatementAuditor {
 		const ctx = plContext
 		const embeddedSelect = (query: OperandSelect): void => {
 			this.embedded(() => {
-				this.select(query, { pl: true, outermost: false, topLevel: false })
+				this.select(query, {
+					pl: true,
+					outermost: false,
+					orders: false,
+					reader: "kept",
+					topLevel: false
+				})
 			})
 		}
 		switch (statement.kind) {
@@ -2087,7 +2187,13 @@ class StatementAuditor {
 				}
 				this.at("query", () => {
 					this.embedded(() => {
-						this.select(statement.query, { pl: true, outermost: false, topLevel: true })
+						this.select(statement.query, {
+							pl: true,
+							outermost: false,
+							orders: false,
+							reader: "kept",
+							topLevel: true
+						})
 					})
 				})
 				this.at("body", () => {
@@ -2134,7 +2240,13 @@ class StatementAuditor {
 			case "returnQuery":
 				this.at("query", () => {
 					this.embedded(() => {
-						this.select(statement.query, { pl: true, outermost: false, topLevel: true })
+						this.select(statement.query, {
+							pl: true,
+							outermost: false,
+							orders: false,
+							reader: "kept",
+							topLevel: true
+						})
 					})
 				})
 				return
@@ -2144,7 +2256,13 @@ class StatementAuditor {
 				const into = statement.statement
 				this.at("statement", () => {
 					if (into.kind === "select") {
-						this.select(into, { pl: true, outermost: false, topLevel: true })
+						this.select(into, {
+							pl: true,
+							outermost: false,
+							orders: false,
+							reader: "kept",
+							topLevel: true
+						})
 					} else {
 						this.embedded(() => {
 							this.dml(into, true, true)
@@ -2210,7 +2328,13 @@ class StatementAuditor {
 	statement(statement: SqlStatement): void {
 		switch (statement.kind) {
 			case "select":
-				this.select(statement, { pl: false, outermost: true, topLevel: true })
+				this.select(statement, {
+					pl: false,
+					outermost: true,
+					orders: false,
+					reader: "kept",
+					topLevel: true
+				})
 				return
 			case "insert":
 			case "update":
@@ -2244,7 +2368,13 @@ class StatementAuditor {
 					)
 				}
 				this.at("query", () => {
-					this.select(statement.query, { pl: false, outermost: true, topLevel: false })
+					this.select(statement.query, {
+						pl: false,
+						outermost: true,
+						orders: false,
+						reader: "kept",
+						topLevel: false
+					})
 				})
 				return
 			case "createSchema":
@@ -2549,7 +2679,13 @@ class StatementAuditor {
 					)
 				}
 				this.at("query", () => {
-					this.select(statement.query, { pl: false, outermost: true, topLevel: false })
+					this.select(statement.query, {
+						pl: false,
+						outermost: true,
+						orders: false,
+						reader: "kept",
+						topLevel: false
+					})
 				})
 				return
 			}
@@ -2574,7 +2710,13 @@ class StatementAuditor {
 				}
 				this.at("query", () => {
 					this.embedded(() => {
-						this.select(statement.query, { pl: false, outermost: true, topLevel: true })
+						this.select(statement.query, {
+							pl: false,
+							outermost: true,
+							orders: false,
+							reader: "kept",
+							topLevel: true
+						})
 					})
 				})
 				return
