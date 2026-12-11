@@ -20,7 +20,7 @@ import { assert } from "@bjornpagen/testing/assert"
 import { finite } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Result } from "effect"
-import { memberCalls, memberExplains } from "#adapter/db/handles.ts"
+import { memberCalls, memberWriteExplain } from "#adapter/db/handles.ts"
 import {
 	factsOf,
 	guardedTemplate,
@@ -57,7 +57,7 @@ export const anExplainOfAGuardedFlightPlansItsGuardWhetherOrNotOneRanOnItsSessio
 									installed,
 									world.server.roles.app,
 									{},
-									({ ctx: db, loadWithTables }) =>
+									({ ctx: db, writer, loadWithTables }) =>
 										Effect.gen(function* () {
 											const loaded = yield* loadWithTables(programsOf(installed.declared))
 											const bump = member(loaded.members, "bump")
@@ -75,7 +75,7 @@ export const anExplainOfAGuardedFlightPlansItsGuardWhetherOrNotOneRanOnItsSessio
 											if (guardName === undefined) {
 												return assert.fail("bump's flight sends a guard after its borrow statement")
 											}
-											const explains = memberExplains(db, loaded.tables, bump)
+											const explains = memberWriteExplain(writer, loaded.tables, bump)
 											if (explains.kind !== "change") {
 												return assert.fail("a ChangeSet explains as a change")
 											}

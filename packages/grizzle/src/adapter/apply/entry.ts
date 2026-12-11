@@ -1,3 +1,4 @@
+import type { LoadedCall } from "#compiler/plan/runtime.ts"
 import type { ReadBackRuns } from "#adapter/apply/readback.ts"
 import type { ParamCodecs } from "#adapter/reader/relations.ts"
 import type { InstallationWitness } from "#adapter/witness/index.ts"
@@ -28,6 +29,8 @@ declare const installedBrand: unique symbol
 export interface WriteEntry {
 	/** The program as an application runs it, loaded as a served one is (runtime/write/flight.ts FlightWrite). */
 	readonly program: FlightWrite
+	/** The flight function's call that runs the program (runtime/write/flight-call.ts), what its transaction sends. */
+	readonly call: LoadedCall
 	readonly witness: InstallationWitness
 	/** The read-backs of the program's artifact, ready to run, built with the program. */
 	readonly readBacks: ReadBackRuns

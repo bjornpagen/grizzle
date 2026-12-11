@@ -59,7 +59,12 @@ import {
 	readStream,
 	type ShapeEvents
 } from "#adapter/reader/stream.ts"
-import { explainChange, explainRead, explainReadAnalyzed } from "#adapter/served/explain.ts"
+import {
+	explainRead,
+	explainReadAnalyzed,
+	explainWrite,
+	type WriterContext
+} from "#adapter/served/explain.ts"
 import type {
 	ChangeCall,
 	LoadedChange,
@@ -971,9 +976,6 @@ export type MemberExplains =
 	  }
 	| {
 			readonly kind: "change"
-			readonly explain: (
-				input: unknown
-			) => Effect.Effect<ReadonlyArray<StatementPlan>, ReadError, CallDeadline>
 			readonly measure: (input: unknown) => Effect.Effect<CallMeasure, ReadError, CallDeadline>
 	  }
 
@@ -1015,8 +1017,6 @@ const workExplains = (
 				)
 			return {
 				kind: "change",
-				explain: (input) =>
-					Effect.flatMap(host(input), (call) => explainChange(ctx, installed, change, call)),
 				measure: (input) => Effect.flatMap(host(input), (call) => measureChange(ctx, change, call))
 			}
 		}
@@ -1055,9 +1055,6 @@ export type HandleExplains =
 			readonly measure: TypedCall<Effect.Effect<CallMeasure, FailureOf<"read">, CallDeadline>>
 	  }
 	| {
-			readonly explain: TypedCall<
-				Effect.Effect<ReadonlyArray<StatementPlan>, FailureOf<"read">, CallDeadline>
-			>
 			readonly measure: TypedCall<Effect.Effect<CallMeasure, FailureOf<"read">, CallDeadline>>
 	  }
 
@@ -1077,7 +1074,6 @@ const explainsOf = (explains: MemberExplains, typed: Typed): HandleExplains => {
 			}
 		case "change":
 			return {
-				explain: typed((input) => Effect.mapError(explains.explain(input), readCallError)),
 				measure: typed((input) => Effect.mapError(explains.measure(input), readCallError))
 			}
 	}
@@ -1109,6 +1105,16 @@ export type HandleCalls =
  * change member's holds its fits (HandleFits) beside them.
  */
 export type RuntimeHandle = HandleCalls & HandleExplains
+
+/** An explaining Db's handle of a write member as the runtime builds it (writeExplainHandles). */
+export interface ExplainRuntimeHandle {
+	readonly explain: TypedCall<
+		Effect.Effect<ReadonlyArray<StatementPlan>, FailureOf<"read">, CallDeadline>
+	>
+}
+
+/** An explaining Db's handles as the runtime builds them, each write member's under its name. */
+export type ExplainRuntimeHandles = { readonly [name: string]: ExplainRuntimeHandle }
 
 /** A Db's workload handles as the runtime builds them, each member's under its name (RuntimeHandle). */
 export type RuntimeHandles = { readonly [name: string]: RuntimeHandle }
@@ -1148,6 +1154,66 @@ export const servedHandles = (
 			...explainsOf(workExplains(ctx, installed, work), typed),
 			...(work.kind === "change" ? fitsOf(changeFits(ctx, work.change), typed) : {})
 		})
+	}
+	return Object.freeze(handles)
+}
+
+/** A write member's explain under `writer`, named by the login's served tables `installed` (writeExplainHandles). */
+export const writeExplainOf = (
+	writer: WriterContext,
+	installed: ServedTables,
+	change: LoadedChange
+): ((input: unknown) => Effect.Effect<ReadonlyArray<StatementPlan>, ReadError, CallDeadline>) =>
+	(input) =>
+		changeInput(writer.ctx.dbClock, change, input).pipe(
+			Effect.mapError((reason) => new ReadFailure({ reason })),
+			Effect.flatMap((call) => explainWrite(writer, installed, change, call))
+		)
+
+/** A member's explain under `writer`, a write member's alone (writeExplainOf): none for a read, which a Db explains. */
+export type MemberWriteExplain =
+	| {
+			readonly kind: "change"
+			readonly explain: (
+				input: unknown
+			) => Effect.Effect<ReadonlyArray<StatementPlan>, ReadError, CallDeadline>
+	  }
+	| { readonly kind: "read" }
+
+/** `member`'s explain under `writer`, named by the login's served tables `installed` (MemberWriteExplain). */
+export const memberWriteExplain = (
+	writer: WriterContext,
+	installed: ServedTables,
+	member: LoadedMember
+): MemberWriteExplain => {
+	const work = workOf(writer.ctx, member)
+	return work.kind === "change"
+		? { kind: "change", explain: writeExplainOf(writer, installed, work.change) }
+		: { kind: "read" }
+}
+
+/**
+ * An explaining Db's handles (types/db.ts ExplainHandles): each write member's explain under `writer` (served/explain.ts
+ * WriterContext), named by the login's served tables `installed`, typed as its Db handle is, failing as a read of its
+ * statements fails; no read member has one.
+ */
+export const writeExplainHandles = (
+	writer: WriterContext,
+	members: ReadonlyArray<LoadedMember>,
+	installed: ServedTables
+): ExplainRuntimeHandles => {
+	const handles: Record<string, ExplainRuntimeHandle> = {}
+	for (const member of members) {
+		const work = workOf(writer.ctx, member)
+		if (work.kind === "change") {
+			const change = work.change
+			const typed = typedBy(callerInput(member))
+			handles[member.name] = Object.freeze({
+				explain: typed((input) =>
+					Effect.mapError(writeExplainOf(writer, installed, change)(input), readCallError)
+				)
+			})
+		}
 	}
 	return Object.freeze(handles)
 }

@@ -121,6 +121,41 @@ export type WorkloadHandles<R, P> = {
 }
 
 /**
+ * A Db of role R opened for explaining its writes (gDeploy.openExplain): its workload's write members alone, each with
+ * its explain (WriteExplain). It runs on the installation owner's connection, as the installation's writer, which is
+ * the role every flight function runs its statements as, so it holds no once, no watch and no read: a login never
+ * reaches it.
+ */
+export interface ExplainDbOf<R, P> {
+	readonly workload: ExplainHandles<R, P>
+}
+
+/** An explaining Db's handles: each write member of P under its name, for R (WriteExplain). */
+export type ExplainHandles<R, P> = {
+	readonly [K in keyof P as [ServedShape<P[K]>] extends ["write"] ? K : never]: WriteExplain<
+		ServedInput<P[K]>,
+		ServedArrays<P[K]>,
+		ServedParams<P[K]>,
+		KeyRead<P[K]>
+	> &
+		Phantom<{ readonly schema: Invariant<R>; readonly program: Invariant<P[K]> }>
+}
+
+/**
+ * A served write member's plans for a call's input, as its flight function runs them: the estimates of every statement
+ * its flight runs, each its generic plan under the flight's advice, and of its read-backs', in one transaction of the
+ * installation owner's session, sealed and entered with the Db's claims as a Db's is, taking on the installation's
+ * writer, at READ COMMITTED as the flight runs, rolled back, so it writes nothing. A carrier's fill runs, and nothing
+ * else of the flight runs: no statement is explained under EXPLAIN ANALYZE. It fails with the CallError a read of its
+ * statements would end in (FailureOf "read").
+ */
+export interface WriteExplain<In, A, Ps, Key extends boolean> {
+	explain<const I>(
+		...input: CallArgs<I, In, InputCheckOf<I, In, A, Ps, Key>>
+	): Effect.Effect<ReadonlyArray<StatementPlan>, FailureOf<"read">, CallDeadline>
+}
+
+/**
  * The names the levels of role R's base declare for their laws (LawNameOf), which a refusal of a call of the Db's names
  * its own laws by: read by key, any text where R states no base schema.
  */
@@ -181,7 +216,7 @@ export type MemberCalls<X, N extends string = string> = CallsOf<
  * maps X to the program through the call's own mapper, which instantiates the program whole, its schema with it, so
  * the calls are over X's parts alone; and the shape is a parameter of its own, since a tuple of an alias over X,
  * `[ShapeOf<X>] extends [...]`, is a reference the checker resolves later, holding X. The shape tells every call
- * apart, once: an answered read's once and a read's explains; a write's once, watch and a change's explains; a read's
+ * apart, once: an answered read's once and a read's explains; a write's once, watch and a change's measure; a read's
  * once, watch and explains.
  */
 type CallsOf<Sh, In, A, Ps, Key extends boolean, V, Ev, N extends string> = [Sh] extends [
@@ -191,7 +226,7 @@ type CallsOf<Sh, In, A, Ps, Key extends boolean, V, Ev, N extends string> = [Sh]
 	: [Sh] extends ["write"]
 		? OnceCall<Sh, In, A, Ps, Key, V, N> &
 				WatchCall<In, A, Ps, Key, Ev, CallDeadline> &
-				ChangeExplain<In, A, Ps, Key> &
+				MeasureOf<In, A, Ps, Key> &
 				ChangeFit<In, A, Ps, Key, V, N>
 		: OnceCall<Sh, In, A, Ps, Key, V, N> &
 				WatchCall<In, A, Ps, Key, Ev, ReadSla> &
@@ -260,19 +295,6 @@ export interface MeasureOf<In, A, Ps, Key extends boolean> {
 	measure<const I>(
 		...input: CallArgs<I, In, InputCheckOf<I, In, A, Ps, Key>>
 	): Effect.Effect<CallMeasure, FailureOf<"read">, CallDeadline>
-}
-
-/**
- * A served change member's plans for a call's input, as its once takes it: the estimates of every statement its once
- * sends, each its generic plan under the call's advice, in one transaction of the Db's role at READ COMMITTED that is
- * rolled back, so it writes nothing. A ChangeSet's
- * statements are never run under EXPLAIN ANALYZE, which would run them. It fails with the CallError a read of its
- * statements would end in (FailureOf "read").
- */
-export interface ChangeExplain<In, A, Ps, Key extends boolean> extends MeasureOf<In, A, Ps, Key> {
-	explain<const I>(
-		...input: CallArgs<I, In, InputCheckOf<I, In, A, Ps, Key>>
-	): Effect.Effect<ReadonlyArray<StatementPlan>, FailureOf<"read">, CallDeadline>
 }
 
 /**

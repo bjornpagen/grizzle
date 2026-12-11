@@ -74,8 +74,8 @@ export const drift = property.explore(steered(aimedPlantsGen), {
 	needs: { caseSubstrate: Substrate.fresh(baseSubstrate) },
 	situations: [
 		"a view's security barrier",
-		"row security disabled",
-		"a policy widened",
+		"row security enabled",
+		"a policy planted",
 		"a function's volatility",
 		"a privilege granted",
 		"a role's setting",

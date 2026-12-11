@@ -132,13 +132,10 @@ export const aFittedCallsWitnessBindsTheRowsItsFlightSentWhateverItsCallerDoesTo
 				const inputs = Effect.runSync(encodedInputs(entry, host))
 				assert.ok(inputs.kind === "encoded", "the call is readied for its flight")
 				mutate(facts, c.mutation)
-				const again = Result.getOrThrow(writeStatements(inputs.again().sent))
+				const again = Result.getOrThrow(writeStatements(inputs.again(), entry.call))
 				assert.deepEqual(
-					Arr.map(again.statements, (s) => [s.text.name, Arr.map(s.params, bytesOf)] as const),
-					Arr.map(
-						inputs.written.statements,
-						(s) => [s.text.name, Arr.map(s.params, bytesOf)] as const
-					),
+					[again.call.text.name, Arr.map(again.call.params, bytesOf)],
+					[inputs.written.call.text.name, Arr.map(inputs.written.call.params, bytesOf)],
 					`${c.kind} facts, ${c.mutation}: the witness's bind sends what the flight sent`
 				)
 			}),

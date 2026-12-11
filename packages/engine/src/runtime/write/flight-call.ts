@@ -8,7 +8,14 @@
  * function returned them.
  */
 import { mapNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
+import { defect } from "@bjornpagen/grizzle-text/base/invariant"
 import type { TypeRef } from "#compiler/core/literal.ts"
+import type { OutputRows, OutputText } from "#compiler/core/wire.ts"
+import type { Codebook } from "#compiler/ir/codes.ts"
+import type { WriteSlot } from "#compiler/ir/products.ts"
+import { writeSlotOf } from "#compiler/runtime/lower/slots.ts"
+import type { FlightCall, ServedWrite } from "#compiler/runtime/write/flight.ts"
+import { recordCells } from "#compiler/runtime/write/record.ts"
 import { type Prepared, prepared } from "#compiler/core/prepared.ts"
 import type { EmittedText } from "#compiler/sql/ast.ts"
 import { composite, param, provedSelect, qualifiedCall, targetAs } from "#compiler/sql/build.ts"
@@ -96,4 +103,46 @@ export const statementAt = (
 	const digits = last.slice(marker + ") line ".length).split(" ")[0] ?? ""
 	const line = Number(digits)
 	return lines.find((l) => l.line === line)?.statement
+}
+
+/**
+ * A flight's call as an application sends it (runtime/write/flight.ts FlightCall loaded): its named text, the encoder
+ * of each input attribute's slot in placeholder order (runtime/lower/slots.ts writeSlotOf), its function's name, which
+ * a failure's CONTEXT names it by, and the lines its statements start at.
+ */
+export interface LoadedCall {
+	readonly text: Prepared<EmittedText>
+	readonly slots: ReadonlyArray<WriteSlot>
+	readonly fn: string
+	readonly lines: ReadonlyArray<CallLine>
+}
+
+/**
+ * The rows of each statement a flight's call returned, by its index among the flight's statements: each row of the
+ * call one record text (runtime/write/record.ts), its first cell the statement's index, the rest the statement's row as
+ * it would have delivered it sent alone. A statement no row names returned none.
+ */
+export const statementRows = (rows: OutputRows): ReadonlyMap<number, OutputRows> => {
+	const by = new Map<number, Array<ReadonlyArray<OutputText>>>()
+	for (const row of rows) {
+		const [index, ...cells] = recordCells(row[0] ?? defect("a flight's call returns one text a row"))
+		const at = Number(index ?? defect("a flight's row names its statement"))
+		by.getOrInsert(at, []).push(cells)
+	}
+	return by
+}
+
+/** `call` as an application sends it under the installation's codes and its write's lock ranks and reserve (`LoadedCall`). */
+export const loadCall = (
+	call: FlightCall,
+	codes: Codebook,
+	served: Pick<ServedWrite, "ranks" | "reserve">
+): LoadedCall => {
+	const slotOf = writeSlotOf(codes, served.ranks, served.reserve)
+	return Object.freeze({
+		text: call.call,
+		slots: Object.freeze(call.input.kind === "none" ? [] : call.input.attributes.map((a) => slotOf(a.slot))),
+		fn: call.fn,
+		lines: call.lines
+	})
 }

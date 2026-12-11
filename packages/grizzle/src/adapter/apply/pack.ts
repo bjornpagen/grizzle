@@ -133,17 +133,16 @@ const sizeOf = (statement: RunStatement): StatementSize => ({
 	params: Arr.map(statement.params, paramBytesOf)
 })
 
-/** A unit's size (RunSize): its measured write statements, the facts it states, and the rest of its flight. */
+/** A unit's size (RunSize): its flight function's measured call, the facts it states, and the rest of its flight. */
 const unitSizeOf = (unit: BoundUnit): RunSize => {
-	const statements = new Map<StatementName, RunStatement>()
-	for (const { execution } of unit.alone.statements) {
-		statements.set(execution.text.name, {
-			name: execution.text.name,
-			parse: statementParse(execution.text),
-			params: Arr.map(execution.params, paramSize)
-		})
+	const { text, params } = unit.alone.call
+	return {
+		statements: new Map([
+			[text.name, { name: text.name, parse: statementParse(text), params: Arr.map(params, paramSize) }]
+		]),
+		facts: unit.admitted.stated,
+		rest: unit.rest
 	}
-	return { statements, facts: unit.admitted.stated, rest: unit.rest }
 }
 
 /** Two sizes of one statement's parameter added: arrays' measures summed; a parameter of the call's alike. */

@@ -23,7 +23,7 @@ import type { Reached } from "@bjornpagen/testing/features"
 import { assertThat, elementsAre, fieldsAre } from "@bjornpagen/testing/matcher"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Result } from "effect"
-import { memberExplains, memberCalls } from "#adapter/db/handles.ts"
+import { memberCalls, memberExplains, memberWriteExplain } from "#adapter/db/handles.ts"
 import { sqlstates } from "#compiler/core/sqlstate.ts"
 import {
 	answeredTexts,
@@ -246,16 +246,20 @@ export const aStatementThatReadsSeveralFieldsOfOneCallCallsItOnce = property.exp
 								installed,
 								world.server.roles.app,
 								{},
-								({ ctx: db, loadWithTables }) =>
+								({ ctx: db, writer, loadWithTables }) =>
 									Effect.gen(function* () {
 										const loaded = yield* loadWithTables(programsOf(installed.declared).programs)
 										const read = member(loaded.members, statement)
 										const input = { params: paramsOf(c), facts: {} }
 										const explains = memberExplains(db, loaded.tables, read)
-										/** The declared functions its statements evaluate: a read's one statement's, a ChangeSet's every one's. */
+										const writes = memberWriteExplain(writer, loaded.tables, read)
+										/** The declared functions its statements evaluate: a read's one statement's, a ChangeSet's every one's, as
+										 * its flight runs them. */
 										const evaluated = yield* explains.kind === "read"
 											? Effect.map(explains.explain(input), declaredEvaluations)
-											: Effect.map(explains.explain(input), Arr.flatMap(declaredEvaluations))
+											: writes.kind === "change"
+												? Effect.map(writes.explain(input), Arr.flatMap(declaredEvaluations))
+												: assert.fail("a member explains as a read or a change")
 										assertThat(
 											evaluated,
 											elementsAre([fieldsAre({ name: "machine" })]),

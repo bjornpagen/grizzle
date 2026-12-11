@@ -19,7 +19,7 @@ import { assert } from "@bjornpagen/testing/assert"
 import { assertThat, elementsAre, fieldsAre } from "@bjornpagen/testing/matcher"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Result } from "effect"
-import { memberExplains, memberCalls } from "#adapter/db/handles.ts"
+import { memberWriteExplain, memberCalls } from "#adapter/db/handles.ts"
 import {
 	drawnFeatures,
 	expectedOf,
@@ -68,12 +68,12 @@ export const writesFromACallGuardedByADerivedRelationCallItOnceAndWriteTheGuarde
 								installed,
 								world.server.roles.app,
 								{},
-								({ ctx: db, loadWithTables }) =>
+								({ ctx: db, writer, loadWithTables }) =>
 									Effect.gen(function* () {
 										const loaded = yield* loadWithTables(programsOf(installed.declared))
 										const answer = member(loaded.members, "answer")
 										const input = { params: { session: c.answered }, facts: {} }
-										const explains = memberExplains(db, loaded.tables, answer)
+										const explains = memberWriteExplain(writer, loaded.tables, answer)
 										if (explains.kind !== "change") {
 											return assert.fail("a ChangeSet explains as a change")
 										}

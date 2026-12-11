@@ -24,6 +24,8 @@ export {
 	uninstall,
 	vacuumAnalyze
 } from "#cli/migrate.ts"
+export { openExplain } from "#cli/explain.ts"
+export type { ExplainDbOf, ExplainHandles, WriteExplain } from "#adapter/types/db.ts"
 export type { RetireReport } from "#adapter/migrate/flights.ts"
 export type { DroppedDatabase, EnsuredDatabase } from "#adapter/migrate/database.ts"
 export type { SchemaApplyReport } from "#adapter/migrate/apply.ts"

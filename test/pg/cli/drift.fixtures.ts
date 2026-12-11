@@ -10,8 +10,8 @@ import { Substrate, underDatabaseLock } from "#test/support/substrate/substrate.
 
 type Planted =
 	| "a view's security barrier"
-	| "row security disabled"
-	| "a policy widened"
+	| "row security enabled"
+	| "a policy planted"
 	| "a function's volatility"
 	| "a privilege granted"
 	| "a role's setting"
@@ -33,8 +33,8 @@ type Plants = { readonly [P in Planted]: Option.Option<Picks> }
 /** Every operator's choice, made by `each`. */
 const plantsOf = (each: () => Option.Option<Picks>): Plants => ({
 	"a view's security barrier": each(),
-	"row security disabled": each(),
-	"a policy widened": each(),
+	"row security enabled": each(),
+	"a policy planted": each(),
 	"a function's volatility": each(),
 	"a privilege granted": each(),
 	"a role's setting": each(),
@@ -164,36 +164,31 @@ export const changeOf = (kind: Planted, [first, second, third]: Picks, n: DriftN
 					: { plant: [set], undo: [reset], named: view, reaches: [] }
 				return change
 			}
-			case "row security disabled": {
+			case "row security enabled": {
 				const rows = yield* admin.queryValues(
-					"SELECT c.relname::text FROM pg_catalog.pg_class AS c JOIN pg_catalog.pg_namespace AS s ON s.oid = c.relnamespace WHERE s.nspname = $1::text AND c.relkind = 'r' AND c.relrowsecurity ORDER BY 1",
+					"SELECT c.relname::text FROM pg_catalog.pg_class AS c JOIN pg_catalog.pg_namespace AS s ON s.oid = c.relnamespace WHERE s.nspname = $1::text AND c.relkind = 'r' ORDER BY 1",
 					[n.schema]
 				)
-				const row = picked(rows, first, "a table under row security")
-				const name = column(row, 0)
+				const name = column(picked(rows, first, "a table of the installation"), 0)
 				const change: Change = {
-					plant: [`ALTER TABLE ${table(name)} DISABLE ROW LEVEL SECURITY`],
-					undo: [`ALTER TABLE ${table(name)} ENABLE ROW LEVEL SECURITY`],
+					plant: [`ALTER TABLE ${table(name)} ENABLE ROW LEVEL SECURITY`],
+					undo: [`ALTER TABLE ${table(name)} DISABLE ROW LEVEL SECURITY`],
 					named: name,
 					reaches: []
 				}
 				return change
 			}
-			case "a policy widened": {
+			case "a policy planted": {
 				const rows = yield* admin.queryValues(
-					"SELECT p.tablename::text, p.policyname::text, array_to_string(p.roles, ',') FROM pg_catalog.pg_policies AS p WHERE p.schemaname = $1::text ORDER BY 1, 2",
+					"SELECT c.relname::text FROM pg_catalog.pg_class AS c JOIN pg_catalog.pg_namespace AS s ON s.oid = c.relnamespace WHERE s.nspname = $1::text AND c.relkind = 'r' ORDER BY 1",
 					[n.schema]
 				)
-				const row = picked(rows, first, "a policy of a role")
-				const on = table(column(row, 0))
-				const policy = column(row, 1)
-				const to = Arr.join(
-					Arr.map(Str.split(column(row, 2), ","), (r) => quoteIdent(r)),
-					", "
-				)
+				const on = table(column(picked(rows, first, "a table of the installation"), 0))
+				const to = quoteIdent(defined(roles[second % roles.length], "a role of the installation"))
+				const policy = "planted"
 				const change: Change = {
-					plant: [`ALTER POLICY ${quoteIdent(policy)} ON ${on} TO ${to}, PUBLIC`],
-					undo: [`ALTER POLICY ${quoteIdent(policy)} ON ${on} TO ${to}`],
+					plant: [`CREATE POLICY ${quoteIdent(policy)} ON ${on} TO ${to} USING (true)`],
+					undo: [`DROP POLICY ${quoteIdent(policy)} ON ${on}`],
 					named: policy,
 					reaches: []
 				}

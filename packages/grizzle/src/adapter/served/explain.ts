@@ -1,5 +1,5 @@
 import { Array as Arr, Effect, Result, type Scope } from "effect"
-import { type BoundInputs, type HostCall, hostInputs, writeStatements } from "#adapter/apply/run.ts"
+import { type BoundInputs, type HostCall, hostInputs, statementsApart } from "#adapter/apply/run.ts"
 import { dbCallDeadline, type ServedDbContext } from "#adapter/db/context.ts"
 import type { CallDeadline } from "#adapter/deadline.ts"
 import { type ReadError, ReadFailure } from "#adapter/errors/execution.ts"
@@ -128,7 +128,7 @@ const explainedBy = (
 
 /**
  * A read's EXPLAIN in its own read-only transaction, READ COMMITTED READ ONLY as the read runs; a ChangeSet's in a
- * read-write one at READ COMMITTED as the write runs; each rolled back, never committed.
+ * read-write one at READ COMMITTED as its flight runs; each rolled back, never committed.
  */
 const readFrame: Transaction = { access: "readOnly", end: "ROLLBACK" }
 const changeFrame: Transaction = { access: "readWrite", snapshot: "statement", end: "ROLLBACK" }
@@ -227,38 +227,37 @@ export const explainRead = explainReadBy(estimate)
 export const explainReadAnalyzed = explainReadBy(analyze)
 
 /**
- * A change member's program for `call`, rolled back: its write statements, then its read-backs' (change.reads), each
- * read-back's statement as apply's flight sends it behind the writes (apply/readback.ts readBackFlight), over the same
- * inputs, in the artifact's order; a riding read-back's is a part of the write statement it rides, planned with it.
- * Every setting its statements set for a later one is set to its value over nothing before them, and each carrier's
- * fill runs (see the header).
+ * A change member's program for `call` as its flight runs it, rolled back, under `writer`, a Db context whose sessions
+ * are the installation owner's and whose prologue takes on the writer (db/explain.ts openExplain): its write
+ * statements, each written apart (apply/run.ts statementsApart), then its read-backs' (change.reads), each read-back's
+ * statement as apply's flight sends it behind the call (apply/readback.ts readBackFlight), over the same inputs, in the
+ * artifact's order; a riding read-back's is a part of the write statement it rides, planned with it. Every setting its
+ * statements set for a later one is set to its value over nothing before them, and each carrier's fill runs (see the
+ * header).
  */
-export const explainChange = (
-	ctx: ServedDbContext,
+export const explainWrite = (
+	writer: WriterContext,
 	installed: ServedTables,
 	change: LoadedChange,
 	host: HostCall
 ): Effect.Effect<ReadonlyArray<StatementPlan>, ReadError, CallDeadline> =>
 	Effect.flatMap(boundChange(change, host), ({ inputs, backs }) => {
 		const entry = change.entry
-		/**
-		 * The write's statements as apply sends them (apply/run.ts writeStatements), after what they record is set to
-		 * nothing, each fill run, the rest planned.
-		 */
+		/** The write's statements apart, after what they record is set to nothing, each fill run, the rest planned. */
 		const explainedOf = (): Result.Result<ReadonlyArray<Explained>, ReadFailure> =>
-			Result.mapBoth(writeStatements(inputs.bound.sent), {
+			Result.mapBoth(statementsApart(inputs.bound), {
 				onFailure: (reason) => new ReadFailure({ reason }),
-				onSuccess: (writes) => [
+				onSuccess: (apart) => [
 					...recordedNothing(entry.program),
-					...Arr.flatMap(writes.statements, (statement, at): ReadonlyArray<Explained> =>
-						writes.sent[at]?.part === "fill"
-							? [{ kind: "run", statement }]
-							: explainedBy(estimate, statement)
+					...Arr.flatMap(apart, (one): ReadonlyArray<Explained> =>
+						one.part === "fill"
+							? [{ kind: "run", statement: one.statement }]
+							: explainedBy(estimate, one.statement)
 					),
 					...Arr.flatMap(backs, (back) => explainedBy(estimate, back))
 				]
 			})
-		return plansOf(ctx, changeFrame, entry.program.advice, explainedOf, (statements, outcomes) =>
+		return plansOf(writer.ctx, changeFrame, entry.program.advice, explainedOf, (statements, outcomes) =>
 			Result.all(
 				Arr.flatMap(statements, (e, index) =>
 					e.kind === "planned" ? [decodedAt(estimate, installed, e, index, outcomes)] : []
@@ -266,6 +265,16 @@ export const explainChange = (
 			)
 		)
 	})
+
+/**
+ * A Db context whose sessions are the installation owner's, sealed as a pool seals a login's, and whose transactions'
+ * prologue takes on the installation's writer where a Db's takes on its theory role (db/explain.ts openExplain): the
+ * one context a write's statements are explained under, as its flight function runs them. Only openExplain makes one.
+ */
+export interface WriterContext {
+	readonly kind: "writer"
+	readonly ctx: ServedDbContext
+}
 
 /** A change member's call bound for one flight: its inputs, and its sent read-backs' statements, in the artifact's order. */
 export interface BoundChange {

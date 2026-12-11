@@ -42,9 +42,6 @@ import {
 	type Classified,
 	classifyServerError,
 	type FailureOrigin,
-	type HiddenOccupant,
-	hiddenOccupantAt,
-	hiddenOccupantRefusal,
 	writeOutcome
 } from "#adapter/outcomes/index.ts"
 import type { ExecutionInputs, HostParams } from "#adapter/reader/execution.ts"
@@ -72,10 +69,9 @@ import type { Unmatched } from "#adapter/witness/index.ts"
 import type { WriteOutcome } from "#compiler/live/index.ts"
 import type {
 	AdmittedFacts,
-	BoundStatement,
+	BoundParam,
 	CallSnapshot,
 	BoundWrite,
-	Execution,
 	ExecutionPart,
 	FlightStatement,
 	MemberFacts,
@@ -112,7 +108,10 @@ import {
 	messageMaxBytes,
 	once,
 	slotPlace,
+	statementAt,
 	statementRelations,
+	statementRows,
+	type LoadedCall,
 	writtenParam
 } from "#compiler/plan/runtime.ts"
 
@@ -321,25 +320,28 @@ export const hostInputs = (
 	})
 
 /**
- * A call's write bound and each of its statements' values measured, none written yet (bind.ts BoundStatement,
+ * A call's write bound and its flight function's input measured, none written yet (bind.ts BoundWrite `encode`,
  * core/wire.ts BoundParam): what a bulk loader sizes a unit by, and what a call writes once before its flight
  * (`writtenStatements`). It holds the rows its arrays are written from until they are written.
  */
 export interface MeasuredWrite {
 	readonly kind: "measured"
-	readonly statements: ReadonlyArray<MeasuredStatement>
+	/** The flight's statements the call runs, in order, each what it is (SentStatement). */
+	readonly sent: ReadonlyArray<SentStatement>
+	/** The call of the flight's function (runtime/write/flight-call.ts), each value of its input measured. */
+	readonly call: MeasuredCall
 }
 
-/** A statement a call sends, and its one execution, its values measured (runtime/write/executions.ts Execution). */
-export interface MeasuredStatement {
-	readonly statement: BoundStatement["statement"]
-	readonly execution: Execution
+/** A flight function's call, its text and each of its input attributes' values, measured. */
+export interface MeasuredCall {
+	readonly text: LoadedCall["text"]
+	readonly params: ReadonlyArray<BoundParam>
 }
 
 /**
- * The write of `calls`, each admitted once (`admittedFacts`), settled as one call under `params` and its statements'
- * values measured (MeasuredWrite), or the laws' rejection its host met, or the refusal of a value: a bulk loader's unit
- * alone, its run of units, or one call.
+ * The write of `calls`, each admitted once (`admittedFacts`), settled as one call under `params` and its flight's input
+ * measured (MeasuredWrite), or the laws' rejection its host met, or the refusal of a value: a bulk loader's unit alone,
+ * its run of units, or one call.
  */
 export const measuredWrite = (
 	entry: WriteEntry,
@@ -349,27 +351,22 @@ export const measuredWrite = (
 	Result.flatMap(
 		boundWrite(entry, settledWrite(entry, params, calls)),
 		(bound): Result.Result<MeasuredWrite | HostRejection, InputFailure> =>
-			bound.kind === "rejected"
-				? Result.succeed(bound)
-				: Result.map(measuredStatements(bound.bound.sent), (statements): MeasuredWrite => ({
-						kind: "measured",
-						statements
-					}))
+			bound.kind === "rejected" ? Result.succeed(bound) : measuredOf(bound.bound, entry.call)
 	)
 
-/** The statements a call sends (bind.ts BoundWrite `sent`), in order, each its one execution, its values measured. */
-const measuredStatements = (
-	bound: ReadonlyArray<BoundStatement>
-): Result.Result<ReadonlyArray<MeasuredStatement>, InputFailure> => {
-	const out: Array<MeasuredStatement> = []
-	for (const { statement, execution } of bound) {
-		const executed = execution()
-		if (!executed.ok) {
-			return Result.fail(valuesFailure(executed.error))
-		}
-		out.push({ statement, execution: executed.value })
-	}
-	return Result.succeed(out)
+/**
+ * The write `bound` as `call` carries it: the statements it sends, each what it is, and the function's input, each
+ * attribute's value its slot's as the slot's placeholder carried it (bind.ts BoundWrite `encode`), measured.
+ */
+const measuredOf = (bound: BoundWrite, call: LoadedCall): Result.Result<MeasuredWrite, InputFailure> => {
+	const params = bound.encode(call.slots)
+	return params.ok
+		? Result.succeed({
+				kind: "measured",
+				sent: Arr.map(bound.sent, (one) => ({ statement: one.statement, part: one.part })),
+				call: { text: call.text, params: params.value }
+			})
+		: Result.fail(valuesFailure(params.error))
 }
 
 /**
@@ -485,14 +482,39 @@ interface SentStatement {
 }
 
 /**
- * The origin of the write's statement at `index`: the statement sent there, or a read-back, whose statements follow
- * every sent one.
+ * The origin of a refusal of the write's flight: a read-back, whose statements follow the flight function's one call; or
+ * the flight's statement the call's failure names (`calledStatement`).
  */
-const statementOrigin = (sent: ReadonlyArray<SentStatement>, index: number): FailureOrigin => {
-	const one = sent[index]
+const statementOrigin = (
+	sent: ReadonlyArray<SentStatement>,
+	call: LoadedCall,
+	failure: BatchRefused
+): FailureOrigin => {
+	if (failure.index > 0) {
+		return { kind: "readBack", index: sent.length + failure.index - 1 }
+	}
+	const index = calledStatement(sent, call, failure)
+	const one = Option.getOrUndefined(Arr.findFirst(sent, (s) => s.statement.index === index)) ?? sent[0]
 	return one === undefined
-		? { kind: "readBack", index }
-		: { kind: "statement", index, step: one.statement.step }
+		? defect("a flight that failed sent a statement")
+		: { kind: "statement", index: one.statement.index, step: one.statement.step }
+}
+
+/**
+ * The index of the flight's statement the call's failure names (runtime/write/flight-call.ts statementAt): its CONTEXT's
+ * line of the flight function; the flight's first statement for a refusal of the call itself, before its body ran, a
+ * value its input's type refuses, which a statement sent alone would have met at its first placeholder.
+ */
+const calledStatement = (
+	sent: ReadonlyArray<SentStatement>,
+	call: LoadedCall,
+	failure: BatchRefused
+): number | undefined => {
+	const where = failure.failure.where
+	return (
+		(where._tag === "Said" ? statementAt(call.lines, call.fn, where.text) : undefined) ??
+		sent[0]?.statement.index
+	)
 }
 
 /**
@@ -532,6 +554,7 @@ const sessionFailure = (
 const flightFailure = (
 	failure: Exclude<FlightFailure, CommitRefused>,
 	sent: ReadonlyArray<SentStatement>,
+	call: LoadedCall,
 	context: WitnessContext
 ): Effect.Effect<never, ApplyError> => {
 	switch (failure._tag) {
@@ -539,7 +562,7 @@ const flightFailure = (
 			return classifiedFailure(
 				classifyServerError(failure.failure, {
 					...context,
-					origin: statementOrigin(sent, failure.index)
+					origin: statementOrigin(sent, call, failure)
 				})
 			)
 		case "CommitLost":
@@ -630,7 +653,7 @@ const diagnosisFailure = (failure: FlightFailure): Effect.Effect<Witness, ApplyE
 	failure.pipe(diagnosedRefusal, Effect.as(unreproduced))
 
 /**
- * The statement's refusal a diagnosis flight's failure is (unmatchedWitness, hiddenOccupant): a statement's, as the
+ * The statement's refusal a diagnosis flight's failure is (unmatchedWitness): a statement's, as the
  * server reported it; none for its prologue's or its fence's, which met a state another commit changed; a lost
  * connection, an answer grizzle cannot read or a session without pg_plan_advice fails the call as the write's own
  * flight would.
@@ -663,65 +686,6 @@ const diagnosedRefusal = (
 	}
 }
 
-/**
- * What a hidden occupant's diagnosis flight met (hiddenOccupant): a statement's refusal, the server's report, the
- * statement's origin in that flight and how a refusal is judged there (witnessContext); or none.
- */
-type Diagnosis =
-	| {
-			readonly kind: "refused"
-			readonly failure: ServerError
-			readonly origin: FailureOrigin
-			readonly context: WitnessContext
-	  }
-	| { readonly kind: "unrefused" }
-
-const unrefused: Diagnosis = { kind: "unrefused" }
-
-/**
- * What a 42501 a hidden occupant may have raised means (outcomes hiddenOccupantAt): the write's statements were sent
- * again by `diagnosis`, in a transaction of the write's frame that sends no SET CONSTRAINTS and ends ROLLBACK, as
- * unmatchedWitness sends them, so their precheck reads at READ COMMITTED the facts committed since, the occupant among
- * them, and nothing of the flight lasts. A refusal of its precheck by the key's law at the stratum the 42501 was raised
- * in (outcomes hiddenOccupantRefusal) is the write's answer, InvariantRejected with that law and the precheck's
- * witness, the key the write submitted: the outcome of the write run after the occupant's commit, which the borrow rules
- * give every call of grizzle's. Anything else, a flight that commits nothing refused, another refusal, or the same 42501
- * again, a privilege refusal, leaves the write's own report `unconfirmed`, an ExecutionFailure.
- */
-const hiddenOccupant = (
-	hidden: HiddenOccupant,
-	diagnosis: Effect.Effect<Diagnosis, ApplyError>,
-	unconfirmed: Effect.Effect<never, ApplyError>
-): Effect.Effect<never, ApplyError> =>
-	Effect.flatMap(diagnosis, (diagnosed) => {
-		const refusal =
-			diagnosed.kind === "unrefused"
-				? undefined
-				: hiddenOccupantRefusal(
-						hidden,
-						classifyServerError(diagnosed.failure, {
-							...diagnosed.context,
-							origin: diagnosed.origin
-						}),
-						diagnosed.origin
-					)
-		return refusal === undefined ? unconfirmed : classifiedFailure(refusal)
-	})
-
-/**
- * The hidden occupant `failure` at `sent[index]` may be, where its flight sent `sent` (outcomes hiddenOccupantAt): the
- * steps the flight sent before it read for its stratum's precheck.
- */
-const hiddenAt = (
-	failure: BatchRefused,
-	sent: ReadonlyArray<SentStatement>
-): HiddenOccupant | undefined =>
-	hiddenOccupantAt(
-		failure.failure,
-		statementOrigin(sent, failure.index),
-		Arr.map(Arr.take(sent, failure.index), (one) => one.statement.step)
-	)
-
 /** The key a witness query's one row names (write/unmatched.ts), its DETAIL as the installation's encoding reads it. */
 const unmatchedKey = (unmatched: Unmatched, detail: OutputText): Witness => {
 	const key = unmatched.key(detail)
@@ -740,44 +704,75 @@ export interface BoundReads<R> {
 	readonly read: (row: Row) => R
 }
 
-/** A write's statements as its flight sends them (`writeStatements`): each statement and what it is, and its prepared
- * statement. */
+/** A write as its flight sends it (`writeStatements`): each statement it runs and what it is, and the flight function's
+ * call that runs them (runtime/write/flight-call.ts), what the write's transaction sends. */
 interface WrittenStatements {
 	readonly sent: ReadonlyArray<SentStatement>
-	readonly statements: ReadonlyArray<PreparedStatement>
+	readonly call: PreparedStatement
 }
 
 /**
- * A call's statements as its flight sends them (WrittenStatements), each its one execution over every fact of the call
- * (SentStatement), its measured values written (core/wire.ts MeasuredArray `write`): a bytes value its caller changed
- * since admission refused as it is written. The read-backs' follow every write.
+ * A call's write as its flight sends it (WrittenStatements), its function's input's measured values written (core/wire.ts
+ * MeasuredArray `write`): a bytes value its caller changed since admission refused as it is written. The read-backs'
+ * follow the call.
  */
 const writtenStatements = (
 	measured: MeasuredWrite
 ): Result.Result<WrittenStatements, InputFailure> => {
-	const sent: Array<SentStatement> = []
-	const statements: Array<PreparedStatement> = []
-	for (const { statement, execution } of measured.statements) {
-		const params: Array<Param> = []
-		for (const param of execution.params) {
-			const written = writtenParam(param)
-			if (!written.ok) {
-				return Result.fail(written.error)
-			}
-			params.push(written.value)
+	const params: Array<Param> = []
+	for (const param of measured.call.params) {
+		const written = writtenParam(param)
+		if (!written.ok) {
+			return Result.fail(written.error)
 		}
-		sent.push({ statement, part: execution.part })
-		statements.push(preparedStatement(execution.text, params))
+		params.push(written.value)
 	}
-	return Result.succeed({ sent, statements })
+	return Result.succeed({
+		sent: measured.sent,
+		call: preparedStatement(measured.call.text, params)
+	})
 }
 
-/** The statements a call sends (bind.ts BoundWrite `sent`), measured and written (`writtenStatements`). */
+/** The write `bound` as `call` carries it, measured and written (`writtenStatements`). */
 export const writeStatements = (
-	bound: ReadonlyArray<BoundStatement>
+	bound: BoundWrite,
+	call: LoadedCall
 ): Result.Result<WrittenStatements, InputFailure> =>
-	Result.flatMap(measuredStatements(bound), (statements) =>
-		writtenStatements({ kind: "measured", statements })
+	Result.flatMap(measuredOf(bound, call), writtenStatements)
+
+/** One statement of a write written apart from its flight, and what it is (`statementsApart`). */
+export interface StatementApart {
+	readonly part: ExecutionPart
+	readonly statement: PreparedStatement
+}
+
+/**
+ * The write `bound`'s statements each written apart, its one execution over every fact of the call, its measured values
+ * written: what an explain plans one by one in the flight's order (served/explain.ts explainWrite), never what a call
+ * sends, which is the flight function's call (`writeStatements`).
+ */
+export const statementsApart = (
+	bound: BoundWrite
+): Result.Result<ReadonlyArray<StatementApart>, InputFailure> =>
+	Result.all(
+		Arr.map(bound.sent, (one) => {
+			const executed = one.execution()
+			if (!executed.ok) {
+				return Result.fail(valuesFailure(executed.error))
+			}
+			const params: Array<Param> = []
+			for (const param of executed.value.params) {
+				const written = writtenParam(param)
+				if (!written.ok) {
+					return Result.fail(written.error)
+				}
+				params.push(written.value)
+			}
+			return Result.succeed({
+				part: one.part,
+				statement: preparedStatement(executed.value.text, params)
+			})
+		})
 	)
 
 /**
@@ -879,7 +874,7 @@ export const fittedMeasured = <R>(
 			Effect.mapError(inputApplyError)
 		)
 		const backs = yield* sentReadBacks(reads, inputs)
-		const statements = [...inputs.written.statements, ...backs.backs.statements]
+		const statements = [inputs.written.call, ...backs.backs.statements]
 		const fit = yield* framedFit(frame, statements, wire.limits, wire.controls).pipe(
 			Effect.fromResult,
 			Effect.mapError((reason) => new ExecutionFailure({ reason }))
@@ -955,18 +950,6 @@ const sentReadBacks = <R>(
 	)
 }
 
-/** The rows of each sent write statement of `sent`, by its index in the artifact: each statement is sent once. */
-const rowsByStatement = (
-	sent: ReadonlyArray<SentStatement>,
-	outcomes: ReadonlyArray<BatchOutcome>
-): ReadonlyMap<number, OutputRows> =>
-	new Map(
-		Arr.map(
-			Arr.zip(sent, outcomes),
-			([one, outcome]) => [one.statement.index, outcome.rows] as const
-		)
-	)
-
 /**
  * The read-backs' rows from `outcomes`, their flight's, which follow `offset` statements of the write's: a read-back
  * whose answer repeats a row is UnreadableAnswer at its index in the write's flight, after the transaction committed.
@@ -1006,56 +989,24 @@ export const runWrite = <R>(
 		/** The write's statements, each one execution over every fact of the call. */
 		const writes = inputs.written
 		const ran = yield* Effect.result(
-			runFramed(session, deadline, frame, [...writes.statements, ...backs.statements])
+			runFramed(session, deadline, frame, [writes.call, ...backs.statements])
 		)
 		/** Every statement the write sends but the read-backs, by its index in its flight. */
 		const sent = writes.sent
-		/** How many statements precede the read-backs. */
-		const written = sent.length
+		/** How many statements precede the read-backs: the flight's one call. */
+		const written = 1
 		if (Result.isFailure(ran)) {
 			const failure = ran.failure
 			if (failure._tag !== "CommitRefused") {
-				const unconfirmed = flightFailure(failure, sent, context)
-				const hidden = failure._tag === "BatchRefused" ? hiddenAt(failure, sent) : undefined
-				return yield* hidden === undefined
-					? unconfirmed
-					: hiddenOccupant(
-							hidden,
-							runFramed(
-								session,
-								deadline,
-								{ ...frame, immediate: nothingImmediate, end: "ROLLBACK" },
-								writes.statements
-							).pipe(
-								Effect.result,
-								Effect.flatMap((again) =>
-									Result.isSuccess(again)
-										? Effect.succeed(unrefused)
-										: again.failure.pipe(
-												diagnosedRefusal,
-												Effect.map((refused): Diagnosis =>
-													refused === undefined
-														? unrefused
-														: {
-																kind: "refused",
-																failure: refused.failure,
-																origin: statementOrigin(sent, refused.index),
-																context
-															}
-												)
-											)
-								)
-							),
-							unconfirmed
-						)
+				return yield* flightFailure(failure, sent, entry.call, context)
 			}
 			return yield* commitRefusal(failure.failure, context, entry, (unmatched) =>
-				unmatchedWitness(session, deadline, frame, writes.statements, unmatched)
+				unmatchedWitness(session, deadline, frame, [writes.call], unmatched)
 			)
 		}
 		const outcomes = ran.success
 		/** The rows of each sent write statement, by its position in the artifact; a statement not sent answered none. */
-		const raws = rowsByStatement(sent, outcomes)
+		const raws = statementRows(defined(outcomes[0], "the flight's call answered").rows)
 		/**
 		 * The read-backs' Rows: a sent one's read from the statements after the written ones (readBackRows), a riding one's
 		 * from the rows of the write statement it rides.

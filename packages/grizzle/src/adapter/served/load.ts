@@ -1,3 +1,5 @@
+import { admittedIdentifier, loadCall } from "#compiler/plan/runtime.ts"
+import { writerRole } from "#compiler/plan/change.ts"
 import * as Arr from "effect/Array"
 import * as Result from "effect/Result"
 import { installedEntry, type WriteEntry } from "#adapter/apply/entry.ts"
@@ -205,6 +207,9 @@ export interface LoadedLogin {
 	readonly login: string
 	readonly base: string
 	readonly role: string
+	/** The installation's writer (physical/ddl/flights.ts writerRole of its root's schema), the role its flights run
+	 * their statements as, which an explain of a write takes on (db/served.ts openExplain). */
+	readonly writer: string
 	readonly fingerprint: SchemaFingerprint
 	/** The login's CONNECTION LIMIT, which its pool's bound is derived from (pool/served.ts sessionBounds). */
 	readonly connections: SessionsLimit
@@ -299,6 +304,7 @@ const loadChange = (
 	const program = change.program
 	const entry = installedEntry({ kind: "loaded", change }, (loaded) => ({
 		program: loadWrite(loaded.change.program, codes, closed, patterns),
+		call: loadCall(loaded.change.flight, codes, loaded.change.program),
 		witness,
 		readBacks: readBacks(loaded.change.readBacks, codes),
 		codecs: paramCodecs(loaded.change.program.params, codes),
@@ -507,6 +513,7 @@ export const loadServed = (
 			login: file.login,
 			base: file.base,
 			role,
+			writer: writerRole(admittedIdentifier<"schema">(file.schema)),
 			fingerprint: file.fingerprint,
 			connections: file.connections,
 			sla: file.sla,

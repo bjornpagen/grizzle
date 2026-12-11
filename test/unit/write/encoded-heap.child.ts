@@ -3,7 +3,8 @@
  * the case's facts readied for its flight (adapter/apply/run.ts encodedInputs) and held alone by one object (`Readied`),
  * then V8's heap snapshot (node:v8 getHeapSnapshot) read for what that object retains: every node reachable from the
  * snapshot's root only through it, by strong edges, and their bytes (self sizes), an ArrayBuffer's store among them;
- * and the bytes of every parameter of every statement its flight sends, a text's UTF-8 and a binary array's own. It
+ * and the bytes of every parameter of the flight function's call its flight sends, a text's UTF-8 and a binary array's
+ * own. It
  * prints one JSON line (HeapReport).
  *
  * What a node retains is a fact of the heap's graph, never of when a collection ran or what an earlier readying left
@@ -66,10 +67,8 @@ const heap = await Effect.runPromise(snapshot)
 const report: HeapReport = {
 	held: retainedBy(heap, Readied.name).bytes,
 	encoded: Num.sumAll(
-		Arr.flatMap(live.readied.inputs.written.statements, (statement) =>
-			Arr.map(statement.params, (param) =>
-				typeof param === "string" ? utf8Length(param) : param.byteLength
-			)
+		Arr.map(live.readied.inputs.written.call.params, (param) =>
+			typeof param === "string" ? utf8Length(param) : param.byteLength
 		)
 	)
 }

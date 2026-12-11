@@ -8,13 +8,16 @@ import {
 	variantOf,
 	type WrittenOutcome
 } from "#adapter/db/handles.ts"
-import { openServed } from "#adapter/db/served.ts"
+import { liveSourceSettings, parseConnection } from "#adapter/connection/config.ts"
+import { openServed, writerContextOver } from "#adapter/db/served.ts"
+import { loginConnection } from "#adapter/pool/served.ts"
+import type { WriterContext } from "#adapter/served/explain.ts"
 import type { CallDeadline } from "#adapter/deadline.ts"
 import { fromEngine, toResult } from "#adapter/engine.ts"
 import type { ApplyError, OpenError } from "#adapter/errors/execution.ts"
 import { compileServed, compileServedMoved, type ServedRefusal } from "#adapter/public/compile.ts"
 import { compiledWrite } from "#adapter/served/forms.ts"
-import { type LoadedMember, loadServed } from "#adapter/served/load.ts"
+import { type LoadedLogin, type LoadedMember, loadServed } from "#adapter/served/load.ts"
 import type { RoleContext } from "#adapter/served/role.ts"
 import { served } from "#adapter/served/served.ts"
 import type { ServedClock, ServedLogin, ServedRole } from "#adapter/types/layer.ts"
@@ -346,6 +349,11 @@ export const Served = {
  */
 export interface ServedDb {
 	readonly ctx: ServedDbContext
+	/**
+	 * The context its writes are explained under (served/explain.ts WriterContext): its claims over the installation
+	 * owner's sessions, as the writer (db/served.ts writerContextOver), what gDeploy.openExplain explains by.
+	 */
+	readonly writer: WriterContext
 	readonly load: (
 		programs: Readonly<Record<string, unknown>>
 	) => Effect.Effect<ReadonlyMap<string, LoadedMember>, ServedRefusal | OpenError>
@@ -409,7 +417,7 @@ export const openServedDbOf = (
 ): Effect.Effect<ServedDb, OpenError, Scope.Scope> =>
 	Effect.gen(function* () {
 		const context = yield* Layer.build(fixture.layer)
-		const { ctx } = yield* Effect.provideContext(
+		const { ctx, sessions } = yield* Effect.provideContext(
 			openServed(
 				servedRoleOf(fixture.login, role),
 				openingFor(fixture.login, role.role.name, tokenOf(payload))
@@ -418,9 +426,30 @@ export const openServedDbOf = (
 		)
 		return {
 			ctx,
+			writer: yield* ownerWriter(installed, ctx, sessions.login),
 			...servedOn(snapshotValue(installed.snapshot, installed.installation), role, ctx)
 		}
 	})
+
+/**
+ * The context `ctx`'s writes are explained under (db/served.ts writerContextOver), its sessions the installation's
+ * owner's, logging in as `installed`'s own migrations do (Installed ambientOwner).
+ */
+const ownerWriter = (
+	installed: Installed,
+	ctx: ServedDbContext,
+	login: LoadedLogin
+): Effect.Effect<WriterContext, never, Scope.Scope> => {
+	const owner = installed.ambientOwner.credentials
+	const parsed = Result.getOrThrow(
+		parseConnection(
+			clusterConnection(installed.cluster, installed.database, owner.password),
+			["owner"],
+			liveSourceSettings
+		)
+	)
+	return writerContextOver(ctx, login, loginConnection(parsed, owner.role))
+}
 
 /**
  * `body` run with a Db of `role` opened over `installed` as openServedDb opens one, its login's served layer built for
@@ -435,12 +464,14 @@ export const withServedDb = <A, E, R>(
 	Effect.gen(function* () {
 		const fixture = yield* servedFixture(installed, role.login)
 		return yield* Effect.gen(function* () {
-			const { ctx } = yield* openServed(
+			const { ctx, sessions } = yield* openServed(
 				servedRoleOf(fixture.login, role),
 				openingFor(fixture.login, role.role.name, tokenOf(payload))
 			)
+			const writer = yield* ownerWriter(installed, ctx, sessions.login)
 			return yield* body({
 				ctx,
+				writer,
 				...servedOn(snapshotValue(installed.snapshot, installed.installation), role, ctx)
 			})
 		}).pipe(withLayer(fixture.layer))

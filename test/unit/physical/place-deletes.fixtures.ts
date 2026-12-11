@@ -217,3 +217,15 @@ export const scanOf = (
 			)
 		)
 	)
+
+/** The tag of the scan `advice` advises through the index `index`, at any level, whatever the alias it scans
+ * (`scanItem`); none where no scan names it. */
+export const scanThrough = (advice: string, index: string): Option.Option<string> =>
+	Str.match(adviceItem)(advice).pipe(
+		Option.getOrElse((): ReadonlyArray<string> => []),
+		Arr.findFirst((item) =>
+			Option.flatMap(Str.match(scanItem)(item), (match) =>
+				match[3] === index ? Option.some(defined(match[1], "a scan's tag")) : Option.none()
+			)
+		)
+	)

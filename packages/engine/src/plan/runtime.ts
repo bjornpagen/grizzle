@@ -162,6 +162,12 @@ export { Vector } from "#compiler/scalar/values/vector.ts"
 export { admittedCall, bindSettled, bindWrite } from "#compiler/runtime/write/bind.ts"
 export { admittedSnapshot } from "#compiler/runtime/write/normalize.ts"
 export { loadWrite } from "#compiler/runtime/write/flight.ts"
+export {
+	type LoadedCall,
+	loadCall,
+	statementAt,
+	statementRows
+} from "#compiler/runtime/write/flight-call.ts"
 export { memberFactsOf } from "#compiler/runtime/write/members.ts"
 export { outcomeKind } from "#compiler/runtime/write/net.ts"
 export { writtenCounts } from "#compiler/core/counts.ts"

@@ -31,7 +31,7 @@ import { assert, defined } from "@bjornpagen/testing/assert"
 import { finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Option, Result } from "effect"
-import { memberCalls, memberExplains } from "#adapter/db/handles.ts"
+import { memberCalls, memberWriteExplain } from "#adapter/db/handles.ts"
 import type { Plan } from "#adapter/types/db.ts"
 import {
 	type BoundCase,
@@ -150,7 +150,7 @@ export const aRelationParameterBoundToAHigherLevelsQueryReadsItsRowsInTheLowerLe
 								installed,
 								world.server.roles.app,
 								{ sub: c.operator },
-								({ ctx: db, loadWithTables }) =>
+								({ ctx: db, writer, loadWithTables }) =>
 									Effect.gen(function* () {
 										const loaded = yield* loadWithTables(world.programs)
 										const call = (name: string) => memberCalls(db, member(loaded.members, name))
@@ -173,8 +173,8 @@ export const aRelationParameterBoundToAHigherLevelsQueryReadsItsRowsInTheLowerLe
 											"the import's bind of the guard reads what openVisit fed its rows reads"
 										)
 										const input = { params: { child: c.child }, facts: {} }
-										const explains = memberExplains(
-											db,
+										const explains = memberWriteExplain(
+											writer,
 											loaded.tables,
 											member(loaded.members, "suspendBound")
 										)
@@ -194,8 +194,8 @@ export const aRelationParameterBoundToAHigherLevelsQueryReadsItsRowsInTheLowerLe
 											)
 										}
 										const evaluation = { params: { child: c.child, score: c.score }, facts: {} }
-										const evaluates = memberExplains(
-											db,
+										const evaluates = memberWriteExplain(
+											writer,
 											loaded.tables,
 											member(loaded.members, "evaluate")
 										)
@@ -217,8 +217,8 @@ export const aRelationParameterBoundToAHigherLevelsQueryReadsItsRowsInTheLowerLe
 											return assert.fail(`evaluate applies: ${Formatter.format(evaluated.failure)}`)
 										}
 										const decision = { params: { child: c.child, decided: c.decided }, facts: {} }
-										const takes = memberExplains(
-											db,
+										const takes = memberWriteExplain(
+											writer,
 											loaded.tables,
 											member(loaded.members, "decideTake")
 										)

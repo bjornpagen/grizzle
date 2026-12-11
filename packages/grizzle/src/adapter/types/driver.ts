@@ -276,6 +276,8 @@ export interface PgDatabaseError extends Error {
 	readonly routine: unknown
 	readonly detail: unknown
 	readonly hint: unknown
+	/** The CONTEXT (pg's DatabaseError `where`). */
+	readonly where: unknown
 	readonly schema: unknown
 	readonly table: unknown
 	readonly column: unknown

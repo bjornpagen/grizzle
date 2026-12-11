@@ -19,7 +19,7 @@ import { assert } from "@bjornpagen/testing/assert"
 import { finite } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Result } from "effect"
-import { memberExplains } from "#adapter/db/handles.ts"
+import { memberExplains, memberWriteExplain } from "#adapter/db/handles.ts"
 import type { ExecutedPlan, Plan, StatementPlan } from "#adapter/types/db.ts"
 import {
 	factsOf,
@@ -97,7 +97,7 @@ export const anExplainIsTheServedGenericPlanAndAnAnalyzedOneCountsItsIndexSearch
 									installed,
 									world.server.roles.app,
 									{},
-									({ ctx: db, loadWithTables }) =>
+									({ ctx: db, writer, loadWithTables }) =>
 										Effect.gen(function* () {
 											const loaded = yield* loadWithTables(programsOf(installed.declared))
 											const wanted = memberExplains(
@@ -105,8 +105,8 @@ export const anExplainIsTheServedGenericPlanAndAnAnalyzedOneCountsItsIndexSearch
 												loaded.tables,
 												member(loaded.members, "wanted")
 											)
-											const grade = memberExplains(
-												db,
+											const grade = memberWriteExplain(
+												writer,
 												loaded.tables,
 												member(loaded.members, "grade")
 											)

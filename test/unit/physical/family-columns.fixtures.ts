@@ -1,5 +1,6 @@
 /** What the properties of family-columns.test.ts read: its spaces, models and helpers. */
 
+import { writerRole } from "#compiler/plan/change.ts"
 import { compareCodePoints } from "@bjornpagen/grizzle-text/text"
 import { assert, defined, nonEmpty } from "@bjornpagen/testing/assert"
 import { array, boolean, type Gen, int } from "@bjornpagen/testing/gen"
@@ -301,9 +302,13 @@ export const property = (r: Resolved, k: Case<FamilyFeature>) =>
 		}
 		const natives = i.laws.natives
 		assert.deepEqual(
-			Arr.filter(i.statements, (s) => s.kind === "grantColumns"),
+			Arr.filter(
+				i.statements,
+				(s) =>
+					s.kind === "grantColumns" && s.privilege !== "SELECT" && s.to !== writerRole(i.names.schema)
+			),
 			[],
-			"no table holds a column grant: no role writes a table but through its flights, which run as the writer"
+			"no role but the writer holds a column grant that writes: no role writes a table but through its flights, which run as the writer; a role's column grants are the SELECT of a table it holds whole"
 		)
 		const drawnColumns = Arr.flatMap(natives, (n) =>
 			n.object.kind === "LawColumn" && n.object.value.kind === "drawn" ? [n.object] : []

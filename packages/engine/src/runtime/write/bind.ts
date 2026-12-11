@@ -178,6 +178,14 @@ export interface BoundWrite extends BoundRows {
 	 * (ir/needs.ts, runtime/write/parted.ts), which it sends nothing of and holds no form of.
 	 */
 	readonly sent: ReadonlyArray<BoundStatement>
+	/**
+	 * The values of a flight function's input attributes (runtime/write/flight-call.ts), each its slot's as the slot's
+	 * placeholder carried it when the host sent the statement that reads it: the one encoding of every slot, so a call
+	 * fills the function's input as the statements' placeholders were filled.
+	 */
+	readonly encode: (
+		slots: ReadonlyArray<WriteSlot>
+	) => Result.Result<ReadonlyArray<BoundParam>, EncodingFailure | LiteralBound>
 }
 
 /**
@@ -191,6 +199,8 @@ export interface BoundWrite extends BoundRows {
 export interface BoundStatement {
 	readonly statement: FlightStatement
 	readonly form: FlightForm
+	/** What its execution is: the statement itself, or one of its staged carriers' emptying or fills. */
+	readonly part: ExecutionPart
 	readonly execution: () => Result.Result<Execution, EncodingFailure | LiteralBound>
 }
 
@@ -1036,6 +1046,7 @@ const boundStatements = (flight: FlightWrite, inputs: CallInputs, host: HostRows
 					{
 						statement,
 						form,
+						part: partOf(statement.step),
 						execution: () =>
 							Result.map(valuesOf(form), (params) => ({
 								text: form.text,
@@ -1048,6 +1059,7 @@ const boundStatements = (flight: FlightWrite, inputs: CallInputs, host: HostRows
 	return {
 		kind: "bound",
 		sent: sentStatements,
+		encode: (slots) => Result.each(slots, (slot) => encodeSlot(slot, sentRows)),
 		stated: host.stated,
 		inserted: host.inserted
 	}

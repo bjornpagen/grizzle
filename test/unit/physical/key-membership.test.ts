@@ -28,7 +28,7 @@ import {
 	membershipGen,
 	servedOf
 } from "#test/unit/physical/key-membership.fixtures.ts"
-import { scanOf } from "#test/unit/physical/place-deletes.fixtures.ts"
+import { scanThrough } from "#test/unit/physical/place-deletes.fixtures.ts"
 
 type Feature = `${Lead} of ${"one" | "two"}`
 
@@ -48,11 +48,10 @@ export const aReadHoldingItsKeysFirstColumnToAMembershipSeeksItsKeyOverAVectorAs
 			Effect.sync(() => {
 				c.note(`${m.lead} of ${m.members === 1 ? "one" : "two"}`)
 				const served = servedOf(m)
-				const scan = scanOf(served.advice, '"T"')
+				/** The scan of T its advice names, whatever alias the read's statement gives T: the one through T's key. */
+				const scan = scanThrough(served.advice, served.key)
 				assert.ok(
-					Option.isSome(scan) &&
-						(scan.value.tag === "INDEX_SCAN" || scan.value.tag === "INDEX_ONLY_SCAN") &&
-						scan.value.index === served.key,
+					Option.isSome(scan) && (scan.value === "INDEX_SCAN" || scan.value === "INDEX_ONLY_SCAN"),
 					`T held at its ${m.lead} key's first column to ${String(m.members)} literal(s) reads T through ${served.key} by an index scan: ${served.advice}`
 				)
 			}),

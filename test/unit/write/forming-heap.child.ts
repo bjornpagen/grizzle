@@ -4,7 +4,8 @@
  * (callParams), its facts admitted (admittedFacts) and its write bound and measured (measuredWrite), the admission and
  * the measured write held together, as the fit holds them before it writes them, by one object (`Formed`); then V8's
  * heap snapshot read for what that object retains (support/heap-retained.ts retainedBy), and the bytes of every
- * parameter of every statement the measured write sends, a text's UTF-8 and a binary array's as its Bind carries it. It
+ * parameter of the flight function's call the measured write sends, a text's UTF-8 and a binary array's as its Bind
+ * carries it. It
  * prints one JSON line (FormingReport).
  */
 import { utf8Length } from "@bjornpagen/grizzle-text/utf8"
@@ -68,10 +69,8 @@ const report: FormingReport = {
 	held: held.bytes,
 	objects: held.nodes,
 	encoded: Num.sumAll(
-		Arr.flatMap(live.formed.measured.statements, (statement) =>
-			Arr.map(statement.execution.params, (param) =>
-				typeof param === "string" ? utf8Length(param) : arrayBytes(param.measure)
-			)
+		Arr.map(live.formed.measured.call.params, (param) =>
+			typeof param === "string" ? utf8Length(param) : arrayBytes(param.measure)
 		)
 	)
 }

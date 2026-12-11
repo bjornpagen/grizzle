@@ -154,9 +154,12 @@ export const rolesThatWriteEachRelationUnderItsListTheDeclarationItsGrantsAndThe
 					for (const t of [...written, "Open"] as const) {
 						const table = i.names.relation(t)
 						assert.deepEqual(
-							Arr.filter(tablePrivileges, (p) => holds(i.statements, theory, table, p)),
+							Arr.filter(
+								tablePrivileges,
+								(p) => p !== "SELECT" && holds(i.statements, theory, table, p)
+							),
 							[],
-							`${d.name} is granted no privilege on ${t}: its writes are its flights, which run as the writer`
+							`${d.name} is granted no privilege that writes ${t}: its writes are its flights, which run as the writer; a SELECT it holds is the read of a table it holds whole`
 						)
 						const held: ReadonlyArray<TablePrivilege> = sortedPrivileges(granted.get(t) ?? [])
 						assert.deepEqual(

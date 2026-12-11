@@ -3,6 +3,7 @@ import * as Effect from "effect/Effect"
 import * as Predicate from "effect/Predicate"
 import * as Rec from "effect/Record"
 import * as Result from "effect/Result"
+import type * as Scope from "effect/Scope"
 import { wireLimits } from "#adapter/apply/run.ts"
 import {
 	attestedFacts,
@@ -15,7 +16,7 @@ import {
 	tokenFacts
 } from "#adapter/db/claims.ts"
 import { type DbClock, type ServedDbContext, transactionDbClock } from "#adapter/db/context.ts"
-import { type RuntimeHandles, servedHandles } from "#adapter/db/handles.ts"
+import { type RuntimeHandles, servedHandles, writeExplainHandles } from "#adapter/db/handles.ts"
 import { anonymous, type Credential, parseToken, type Token } from "#adapter/db/token.ts"
 import { loginSla } from "#adapter/deadline.ts"
 import { OpenError } from "#adapter/errors/execution.ts"
@@ -34,11 +35,22 @@ import {
 	type RoleToken,
 	servedSessions
 } from "#adapter/pool/served.ts"
-import type { DbConstructor, DbOf, OpenOptions, WorkloadHandles } from "#adapter/types/db.ts"
+import type { WriterContext } from "#adapter/served/explain.ts"
+import type { LoadedLogin } from "#adapter/served/load.ts"
+import type {
+	DbConstructor,
+	DbOf,
+	ExplainDbOf,
+	ExplainHandles,
+	OpenOptions,
+	WorkloadHandles
+} from "#adapter/types/db.ts"
+import { makePool } from "#adapter/wire/pool.ts"
+import type { LoginConnection } from "#adapter/wire/session.ts"
 import type { DbLayerService, ServedClock, ServedRole, Verify } from "#adapter/types/layer.ts"
 import { prologueOf } from "#adapter/wire/batch.ts"
 import type { AnyRole } from "#compiler/plan/common.ts"
-import { SourceLoc, defect, malformedDescription, readCaller } from "#compiler/plan/runtime.ts"
+import { SourceLoc, defect, malformedDescription, readCaller, trusted } from "#compiler/plan/runtime.ts"
 
 const openLoc = SourceLoc("Db.open", [])
 
@@ -338,6 +350,61 @@ export const openedWith = <R extends AnyRole, P, C extends ServedClock>(
 			)
 		}
 		return { db: { workload: handles }, ctx, ...held }
+	})
+
+/**
+ * The context a write of `login` is explained under (served/explain.ts WriterContext): the Db context `ctx`, its claims
+ * and its prologue as its Db's, over a pool of its own of the installation owner's sessions at `owner`, scoped, sealed at
+ * each first lease as a login's are, its prologue taking on the installation's writer. Its pool holds one session: an
+ * explain runs its statements in one transaction of one session, and the owner's connections are the migration
+ * identity's, which nothing else of an application holds.
+ */
+export const writerContextOver = (
+	ctx: ServedDbContext,
+	login: Pick<LoadedLogin, "session" | "prologue" | "writer">,
+	owner: LoginConnection
+): Effect.Effect<WriterContext, never, Scope.Scope> =>
+	Effect.map(
+		makePool({
+			connection: owner,
+			session: login.session,
+			bounds: { kind: "kept", max: 1 },
+			seal: login.prologue.seal
+		}),
+		(pool): WriterContext => ({
+			kind: "writer",
+			ctx: { ...ctx, pool, prologue: { ...ctx.prologue, role: login.writer } }
+		})
+	)
+
+/**
+ * An explaining Db of `role` opened with `options` (types/db.ts ExplainDbOf), as openServed opens a Db (steps 1 to 3:
+ * the same role, options, layer and claims), its sessions the installation owner's at `owner`, in a pool of the
+ * explain's own, scoped, sealed at each first lease as a login's are (wire/pool.ts makePool), and its prologue taking
+ * on the installation's writer (flights.ts writerRole of the installation's schema) where a Db's takes on the theory
+ * role: the role each flight function runs its statements as (writerContextOver). Its handles are each write member's
+ * explain alone (handles.ts writeExplainHandles).
+ */
+export const openExplain = <R extends AnyRole, P>(
+	role: ServedRole<R, P, "transaction">,
+	options: OpenOptions<R>,
+	owner: LoginConnection
+): Effect.Effect<
+	ExplainDbOf<R, P>,
+	OpenError,
+	DbLayerService<R, "transaction"> | Scope.Scope
+> =>
+	Effect.gen(function* () {
+		const reached: unknown = role
+		const address = yield* Effect.fromResult(readServedRole<R, "transaction">(reached, "transaction"))
+		const opening = yield* Effect.fromResult(openOptions(options))
+		const held = yield* servedSessions(address)
+		const matched = yield* Effect.fromResult(roleOpening(held, opening))
+		const ctx = yield* servedContext(held, matched, transactionDbClock)
+		const login = held.sessions.login
+		const writer = yield* writerContextOver(ctx, login, owner)
+		const handles = writeExplainHandles(writer, held.role.members, login.tables)
+		return { workload: trusted<ExplainHandles<R, P>>(handles) }
 	})
 
 /** Db.open: the Db openServed opens. The role is reached through its served login, whose layer provides the Effect. */

@@ -95,7 +95,6 @@ export type { CallFit } from "#adapter/apply/run.ts"
 export { type FittedCall, UnitRefused, UnitsConflict } from "#adapter/apply/fitted.ts"
 export type {
 	CallMeasure,
-	ChangeExplain,
 	ChangeFit,
 	FittedCallOf,
 	PackedCall,
