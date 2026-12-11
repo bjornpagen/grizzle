@@ -10,12 +10,12 @@
  * beside its insertion of presenceStretches, which read alike the parts PartRunOut holds none of, their keys bound
  * through PartClock (FOUND METIS-LEARNED-DERIVED part 2, ISEE-PARTS, lane G-BORROWS).
  *
- * The box, exhausted: Clock(child, stage, part, banked, window), Budget(child, stage, part, micros), Win(child,
- * stage, n) and Stretch, each open in unit Learner at child, Account(child, user), keyed (user); RunOut, derived, each
+ * The box, exhausted: Clock(child, stage, part, banked, window), its candidate key (child, stage, window), Budget(child,
+ * stage, part, micros), Win(child, stage, n) and Stretch, each open in unit Learner at child, Account(child, user), keyed (user); RunOut, derived, each
  * clock and budget at one key where the budget is at most the banked time; a change putting the clock of each part of
  * the call's sittings RunOut holds none of, rolled to its sitting's window, and opening one at each budgeted part with
- * none, two statements, the put displacing before it inserts; inserting the stretch of each rolled clock; or both, in
- * either order; its sittings named by the call's parameters, or learned, the child the account at the call's user
+ * none, several statements, the put split where its rows move the candidate key (write/put/choose.ts uniqueSplit),
+ * as a scalar key's put alone is one statement; inserting the stretch of each rolled clock; or both, in either order; its sittings named by the call's parameters, or learned, the child the account at the call's user
  * holds. Two axes: 8 cases. The laps: the put and the insertion beside the lap of each budgeted part RunOut holds none
  * of, its keys bound through Budget, read inline at its turn, written before the put (Bank) or after it (Lap), the
  * share's key set reading Clock, which the put changes; each sittings. Two axes: 4 cases. The late parts: Late,

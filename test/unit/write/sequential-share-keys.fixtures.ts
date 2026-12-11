@@ -11,8 +11,10 @@ import { int8, natural } from "#compiler/public/fields.ts"
 import { param, query, v } from "#compiler/public/query.ts"
 import {
 	derived,
+	key,
 	login,
 	mutable,
+	on,
 	relation,
 	role,
 	schema,
@@ -34,7 +36,7 @@ const sittingsAxis = [
 /**
  * What the change of the clocks holds, each write reading the parts of the call's sittings RunOut holds none of: the
  * put of the clocks or the insertion of the stretches alone; or the two in either order, one stratum its statements
- * realize one after another, the put displacing before it inserts, the stratum's canonical order
+ * realize one after another, the put in several statements, the stratum's canonical order
  * (write/frontend/schedule.ts) running the put first whichever the ChangeSet names first.
  */
 type Change =
@@ -129,7 +131,8 @@ const Base = schema(
 		mutable(Win),
 		mutable(Stretch),
 		mutable(Bank),
-		mutable(Lap)
+		mutable(Lap),
+		key(on(Clock, "child", "stage", "window"))
 	]
 )
 /** Each part whose budget its banked time reaches, a derived relation over two stored ones, as qti-pie's PartRunOut. */
@@ -164,8 +167,9 @@ const sittingHeading = { child: int8, stage: natural } as const
 /**
  * Each clock of a part of the call's sittings at a window other than its sitting's (Win), RunOut holding no row at the
  * part, rolled to its sitting's window, as qti-pie's presenceClocks rolls a part's clock; and the clock each budgeted
- * part with none opens at it, which no stored clock's key proves (write/put/choose.ts existingKeysProof), so the put
- * displaces before it inserts, two statements.
+ * part with none opens at it. A clock's window is its candidate key with its sitting, (child, stage, window), which a
+ * rolled clock's row moves, so the put is split, several statements (write/put/choose.ts uniqueSplit), and its stratum
+ * is realized one statement after another.
  */
 const clocks = query(School)
 	.rule((r) => {
@@ -227,7 +231,7 @@ const laps = query(School).rule((r) => {
 
 /**
  * The clock each budgeted part of the call's sittings with none opens at its sitting's window, the clocks' second rule
- * alone: two statements, the put displacing before it inserts, which read no late part and nothing RunOut holds.
+ * alone: several statements, the put split at Clock's candidate key, which read no late part and nothing RunOut holds.
  */
 const opened = query(School).rule((r) => {
 	const sittings = r.relation("sittings", sittingHeading)
