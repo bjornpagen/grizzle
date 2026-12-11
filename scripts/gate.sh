@@ -7,9 +7,12 @@
 # to a module re-judges every property whose closure holds it, and a change to a file a property reads as data (a
 # script, a fixture, a document) every property whose trace read it. It runs as a unit of grizzle.slice in the account
 # manager's environment and one TMPDIR, whatever the caller's, so every run of it gives its workers one environment and
-# answers from every earlier run's verdicts, in any workspace, for each property whose key and trace stand.
+# answers from every earlier run's verdicts, in any workspace, for each property whose key and trace stand. It judges a
+# lane's workspace, never the store checkout its workspaces are linked to (scripts/tree.sh laneTree).
 set -euo pipefail
-top=$(git rev-parse --show-toplevel)
+# shellcheck source=scripts/tree.sh
+. "$(dirname -- "$0")/tree.sh"
+laneTree gate.sh
 tmp="$HOME/.cache/grizzle/gate-tmp"
 mkdir -p "$tmp"
 # The unit is named by this process and stopped when it ends, however it ends: an interrupted gate leaves no run behind.

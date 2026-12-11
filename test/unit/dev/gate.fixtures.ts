@@ -7,9 +7,11 @@ import { Array as Arr, Record as Rec, String as Str } from "effect"
  * What the working tree does to the repository's one property, test/held.test.ts, which imports lib/value.ts (which
  * re-exports lib/deep.ts) and reads lib/data.txt at run time: keeps it green; turns it red through a module of its
  * closure (lib/deep.ts) or through the file it reads (lib/data.txt); or holds it running for good (lib/data.txt reads
- * hang), while the gate is ended from outside, as a lane's interrupted gate is.
+ * hang), while the gate is ended from outside, as a lane's interrupted gate is. Or keeps it green in a lane workspace
+ * linked to the repository (`lane`, a git worktree, as a colocated jj workspace is), the gate run there, or in the store
+ * checkout such a workspace is linked to (`store`), the gate run in the store.
  */
-const trees = ["green", "module", "data", "interrupted"] as const
+const trees = ["green", "module", "data", "interrupted", "lane", "store"] as const
 
 /** One case: what the working tree does to the property. */
 type Tree = (typeof trees)[number]
@@ -19,10 +21,15 @@ export const gateTrees: FiniteSpace<Tree> = finite((source) => source.draw(eleme
 
 /**
  * The specification's verdict (CONTRIBUTING "How changes land", scripts/gate.sh): the gate passes exactly when every
- * property is green on the working tree; and a gate ended from outside leaves no run of it behind.
+ * property is green on the working tree of a lane's own workspace, and refuses the store checkout its workspaces are
+ * linked to, which holds no lane's tree (scripts/tree.sh); and a gate ended from outside leaves no run of it behind.
  */
 export const verdictOf = (tree: Tree): "passes" | "fails" | "leaves nothing" =>
-	tree === "green" ? "passes" : tree === "interrupted" ? "leaves nothing" : "fails"
+	tree === "green" || tree === "lane"
+		? "passes"
+		: tree === "interrupted"
+			? "leaves nothing"
+			: "fails"
 
 /**
  * The CPU a run of the case repository's one property may spend beyond its workers' starts and readyings (the
@@ -112,7 +119,19 @@ const EDITS: Readonly<Record<Tree, Readonly<Record<string, string>>>> = {
 	green: {},
 	module: { "lib/deep.ts": "export const value = 2\n" },
 	data: { "lib/data.txt": "2\n" },
-	interrupted: { "lib/data.txt": "hang\n" }
+	interrupted: { "lib/data.txt": "hang\n" },
+	lane: {},
+	store: {}
+}
+
+/** The trees gated beside a lane workspace linked to the repository, and where the gate runs: the lane's or the store's. */
+const LINKED: Readonly<Record<Tree, "none" | "lane" | "store">> = {
+	green: "none",
+	module: "none",
+	data: "none",
+	interrupted: "none",
+	lane: "lane",
+	store: "store"
 }
 
 /** `text` quoted for bash, so the setup writes it byte for byte. */
@@ -128,7 +147,8 @@ const written = (files: Readonly<Record<string, string>>): ReadonlyArray<string>
 /**
  * The bash that builds `tree`'s repository in the current directory, the home of the run: work, a git repository whose
  * first commit holds FILES and its lockfile, installed, its library and effect the checkout's at `checkout`, so the
- * gate runs the checkout's runner, and its working tree edited as `tree` says.
+ * gate runs the checkout's runner, and its working tree edited as `tree` says; and, for a tree gated beside a lane
+ * workspace, lane, a worktree linked to work at its first commit, installed, from which runOf gates the `lane` tree.
  */
 export const setupOf = (tree: Tree, checkout: string): string =>
 	Arr.join(
@@ -142,13 +162,20 @@ export const setupOf = (tree: Tree, checkout: string): string =>
 			`ln -s "$(readlink -f ${quoted(`${checkout}/node_modules/effect`)})" vendor/effect`,
 			"pnpm install --offline --silent",
 			"git add -A && git commit -q -m First.",
-			...written(EDITS[tree])
+			...written(EDITS[tree]),
+			...(LINKED[tree] === "none"
+				? []
+				: [
+						"git worktree add -q --detach ../lane",
+						"(cd ../lane && pnpm install --offline --silent)"
+					])
 		],
 		"\n"
 	)
 
 /**
- * The bash that runs the gate at `gate` in the current directory: to its end, its status its own; or, interrupted, from
+ * The bash that runs the gate at `gate` in the current directory (work), or in the lane workspace linked to it for the
+ * `lane` tree: to its end, its status its own; or, interrupted, from
  * the moment its property runs (it writes the FIFO started, so its unit, grizzle-gate-<the gate's pid>, runs), ended by
  * SIGTERM, then 0 when the unit is gone and 3 when it still runs.
  */
@@ -165,4 +192,6 @@ export const runOf = (tree: Tree, gate: string): string =>
 				],
 				"\n"
 			)
-		: `exec bash ${quoted(gate)}`
+		: LINKED[tree] === "lane"
+			? `cd ../lane && exec bash ${quoted(gate)}`
+			: `exec bash ${quoted(gate)}`

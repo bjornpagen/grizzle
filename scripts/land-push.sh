@@ -2,12 +2,16 @@
 # scripts/land-push.sh <commit>: land <commit> on main at hub then origin, fast-forward only. The one way a commit
 # lands on main: plain `git push` refuses a non-fast-forward; `jj git push` does not (it force-pushes a bookmark that
 # moved sideways, which dropped four landed commits on 2026-12-10). Run it from the lane's own workspace, whose
-# scripts/ holds it: it reads and pushes the repository of the current directory.
+# scripts/ holds it: it reads and pushes the repository of the current directory, never the store checkout its
+# workspaces are linked to (scripts/tree.sh laneTree).
 set -euo pipefail
 (($# == 1)) || {
 	echo "usage: scripts/land-push.sh <commit>" >&2
 	exit 2
 }
+# shellcheck source=scripts/tree.sh
+. "$(dirname -- "$0")/tree.sh"
+laneTree land-push.sh
 sha=$(git rev-parse --verify "$1^{commit}")
 remotes=(hub origin)
 # Every remote is fetched and every check passes before any push, so a refusal leaves both remotes as they were.
@@ -105,7 +109,6 @@ done
 # What lands is what the lane's working tree holds: every tracked file and submodule as <commit> holds them, and no
 # untracked file .gitignore does not name, so every run the lane made of its tree (scripts/gate.sh among them) judged
 # exactly what lands, never an edit or a file beside it that the commit lacks.
-top=$(git rev-parse --show-toplevel)
 untracked=$(git -C "$top" ls-files --others --exclude-standard)
 if ! git -C "$top" diff --quiet "$sha" -- || [ -n "$untracked" ]; then
 	echo "land-push: the working tree is not $(git rev-parse --short "$sha")'s, so no run of it judged what lands: check out the commit (jj new $(git rev-parse --short "$sha")), then retry" >&2

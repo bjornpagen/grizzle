@@ -2,16 +2,18 @@
  * scripts/land-push.sh, the one way a commit lands on main, lands a commit touching packages/*\/src only by the Neon
  * review its `Neon-review` trailer names: an answered review (review.md or combined.md, non-empty, its call ended stop)
  * or an exhausted record naming tests the commit holds; a commit touching no such path lands with no trailer. And it
- * lands a commit only from a working tree that is the commit's, holding no edit or untracked file beside it, so every
- * run the lane made of its tree judged what lands. A refusal leaves both remotes as they were; a landing moves both to
+ * lands a commit only from a working tree that is the commit's, holding no edit or untracked file beside it, in a lane's
+ * own workspace, never the store checkout its workspaces are linked to, so every run the lane made of its tree judged
+ * what lands. A refusal leaves both remotes as they were; a landing moves both to
  * the commit.
  *
  * Boxes: the review rule's, every pairing of what the commit touches (a source path, a document) with the trailer it
  * carries (none, an answered review.md, an empty one, one whose call ended length, a combined.md whose continuation
  * ended stop, an exhausted record naming a test the commit holds, one naming a test it does not), the tree the commit's;
- * and the tree rule's, every working tree (the commit's, one with an edit beside it, one with an untracked file) beside
- * a commit the review rule lets through. The real script runs in a throwaway repository with two bare remotes, hub and
- * origin, its HOME the case's own, so its research root is too.
+ * and the tree rule's, every working tree (the commit's, one with an edit beside it, one with an untracked file, the
+ * commit's in the store checkout a lane workspace is linked to) beside a commit the review rule lets through. The real
+ * script runs in a throwaway repository with two bare remotes, hub and origin, its HOME the case's own, so its research
+ * root is too.
  *
  * Oracle: the specification, CONTRIBUTING "How changes land".
  */
@@ -131,7 +133,7 @@ export const landPushLandsASourceCommitOnlyByAnAnsweredNeonReviewOrAnExhaustedRe
 
 /** land-push lands a commit only from a working tree that is the commit's. */
 export const landPushLandsACommitOnlyFromAWorkingTreeThatIsTheCommits = property.exhaust(treed, {
-	box: "the working tree beside a commit the review rule lets through: the commit's, one with an edit, one with an untracked file, landed from a throwaway repository with two bare remotes",
+	box: "the working tree beside a commit the review rule lets through: the commit's, one with an edit, one with an untracked file, or the commit's in the store checkout a lane workspace is linked to, landed from a throwaway repository with two bare remotes",
 	needs: { checkout: Checkout.dir },
 	situations: ["landed", "refused"] satisfies ReadonlyArray<Reached<"landed" | "refused">>,
 	check: landed,
@@ -149,6 +151,13 @@ export const landPushLandsACommitOnlyFromAWorkingTreeThatIsTheCommits = property
 			original: 'if ! git -C "$top" diff --quiet "$sha" -- || [ -n "$untracked" ]; then',
 			replacement: 'if ! git -C "$top" diff --quiet "$sha" --; then',
 			why: "A working tree holding an untracked file the commit lacks passes, so the lane's runs judged a tree other than what lands."
+		},
+		{
+			file: "scripts/tree.sh",
+			original:
+				'\tif [ "$own" = "$common" ] && [ -n "$(ls -A "$common/worktrees" 2> /dev/null)" ]; then\n',
+			replacement: "\tif false; then\n",
+			why: "land-push lands from the store checkout its lane workspaces are linked to, whose tree no lane's run judged: every gate a lane ran judged its own workspace, never that checkout."
 		}
 	]
 })

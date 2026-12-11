@@ -23,9 +23,10 @@ const trailers = [
 
 /**
  * What the lane's working tree holds beside the commit: nothing (the commit itself); an edit of a file the commit holds,
- * uncommitted; or a file the commit lacks, untracked.
+ * uncommitted; or a file the commit lacks, untracked. Or nothing, in the store checkout a lane workspace is linked to (a
+ * git worktree, as a colocated jj workspace is), which land-push refuses whatever it holds (scripts/tree.sh).
  */
-const trees = ["commit", "edited", "untracked"] as const
+const trees = ["commit", "edited", "untracked", "store"] as const
 
 /** One landing: what the commit touches, the trailer it carries, and what the working tree holds beside it. */
 export interface Landing {
@@ -51,7 +52,8 @@ export const treed: FiniteSpace<Landing> = finite((source) => ({
 /**
  * The specification's verdict (CONTRIBUTING "How changes land"): a commit touching no packages/*\/src path passes the
  * review rule; one touching it passes only by an answered review or an exhausted record naming tests it holds; and a
- * commit lands only when it passes that rule and the working tree is the commit's.
+ * commit lands only when it passes that rule and the working tree is the commit's, a lane's own, never the store
+ * checkout its workspaces are linked to.
  */
 export const lands = (l: Landing): boolean =>
 	(l.touches === "docs" ||
@@ -105,11 +107,15 @@ const slices: Readonly<
 	}
 }
 
-/** The bash that leaves the working tree as `l.tree` says, beside the commit: nothing, an edit, an untracked file. */
+/**
+ * The bash that leaves the working tree as `l.tree` says, beside the commit: nothing, an edit, an untracked file, or
+ * nothing with a lane workspace linked to it.
+ */
 const besides: Readonly<Record<Landing["tree"], ReadonlyArray<string>>> = {
 	commit: [],
 	edited: ["echo edited >> test/unit/held.test.ts"],
-	untracked: ["echo untracked > untracked.txt"]
+	untracked: ["echo untracked > untracked.txt"],
+	store: ["git worktree add -q --detach ../lane"]
 }
 
 /** `text` quoted for bash, so the setup writes it byte for byte. */
@@ -117,9 +123,10 @@ const quoted = (text: string): string => `'${Str.replaceAll("'", `'\\''`)(text)}
 
 /**
  * The bash that builds `l`'s landing in the current directory, the home of the run: bare hub.git and origin.git, whose
- * main holds a first commit with test/unit/held.test.ts; work, a clone of it on main with the commit under landing on
- * top, its message carrying the trailer, and what the working tree holds beside it; and the slice's files under
- * .cache/grizzle/research.
+ * main holds a first commit with test/unit/held.test.ts and a .gitignore of node_modules; work, a clone of it on main
+ * with the commit under landing on top, its message carrying the trailer, and what the working tree holds beside it,
+ * its toolchain-turbo (node_modules/.bin, ignored) a stub that passes the tree's lint, dead-code and format step; and
+ * the slice's files under .cache/grizzle/research.
  */
 export const setupOf = (l: Landing): string => {
 	const changed = l.touches === "src" ? "packages/engine/src/changed.ts" : "docs/changed.md"
@@ -136,7 +143,10 @@ export const setupOf = (l: Landing): string => {
 			"git init -q -b main work",
 			"cd work",
 			"mkdir -p test/unit && echo held > test/unit/held.test.ts",
+			"echo node_modules > .gitignore",
 			"git add -A && git commit -q -m First.",
+			"mkdir -p node_modules/.bin && printf '#!/bin/sh\\n' > node_modules/.bin/toolchain-turbo",
+			"chmod +x node_modules/.bin/toolchain-turbo",
 			"git remote add hub ../hub.git && git remote add origin ../origin.git",
 			"git push -q hub main && git push -q origin main",
 			`mkdir -p "$(dirname ${changed})" && echo changed > ${changed}`,
