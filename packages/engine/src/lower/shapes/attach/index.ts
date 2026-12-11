@@ -13,6 +13,7 @@ import {
 	type ColumnMap,
 	correlationEqualities,
 	type Env,
+	emptyEnv,
 	equalitiesTo,
 	equalTo,
 	envOf,
@@ -374,13 +375,16 @@ const keyedRows = (
  * by that test: one row at every parent key, the fold's value there as read at each parent it is, which the part joins
  * to the parent keys at the correlation, as it joins a child read at a key prefix's values. A group of no parent key
  * is joined to none. O(N + P) for N input rows and P parent keys, where read at each key it descended an index for
- * every key; and no row is padded, as no read's is.
+ * every key; and no row is padded, as no read's is. The groups are lowered in their CTE's own scope (emptyEnv), as a
+ * CTE's body at the part's WITH is: no parent row is in reach there, so a fold whose input read a parent value would be
+ * refused where it is lowered (scopeColumn), never printed reading the parent keys' alias from inside the CTE; the
+ * policy derives whole only a fold whose input reads none (cte-policy wholeTotal), the missing keys reading the parent
+ * keys through their own FROM.
  */
 const filledGroups = (
 	cx: LowerContext,
 	attach: NodeOf<"Attach">,
 	total: Extract<WholeChild, { readonly kind: "total" }>,
-	env: Env,
 	rows: ParentRows,
 	parentColumns: Heading,
 	facts: ShapeFacts,
@@ -393,7 +397,10 @@ const filledGroups = (
 	ctes.push({
 		name: groupsName,
 		materialized: "MATERIALIZED",
-		query: namedQuery(keyedGroup(facts, total.fold, cx, env, noRestriction, "whole"), groupColumns)
+		query: namedQuery(
+			keyedGroup(facts, total.fold, cx, emptyEnv, noRestriction, "whole"),
+			groupColumns
+		)
 	})
 	/** A CTE's columns read under `alias`, by the names of `heading`. */
 	const readAt = (alias: string, heading: Heading, columns: ReadonlyArray<string>): ColumnMap =>
@@ -641,9 +648,10 @@ export const pipelinedAttachment = (
 						 * as a region's chain was pulled up into the parent keys' level, its stored reads joined to each key there:
 						 * OnPs read whole, then again by its key at each row, was probed at every parent key on a column of three
 						 * values, 4,444 rows for each of 13,333 keys (fuzz-c7b1-hang, 2026-12-08). Read through a level of its own, the
-						 * child hid its stored reads from that rule.
+						 * child hid its stored reads from that rule. It is lowered in a scope of its own (emptyEnv), a derived table
+						 * that is not LATERAL reading nothing of the parent keys beside it, which the policy proved it reads none of.
 						 */
-						const source = cx.apart(child, env)
+						const source = cx.apart(child, emptyEnv)
 						return {
 							from: [parent.item, source.item],
 							child: source.map,
@@ -651,16 +659,7 @@ export const pipelinedAttachment = (
 						}
 					}
 					case "total": {
-						const source = filledGroups(
-							cx,
-							attach,
-							read.child,
-							env,
-							rows,
-							parentColumns,
-							facts,
-							ctes
-						)
+						const source = filledGroups(cx, attach, read.child, rows, parentColumns, facts, ctes)
 						return {
 							from: [source.item, parent.item],
 							child: source.map,

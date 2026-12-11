@@ -119,13 +119,28 @@ export const readBackDelivery = property.explore(attachCases, {
 		kind: "specification",
 		name: "a read-back reads only what the engine proves in the transaction context"
 	},
-	kept: [],
+	kept: [
+		{
+			token: ReplayToken(
+				"test/types/evidence/attachments.test.ts#readBackDelivery:0:4.4.2.0.0.0.0.0.0.0.0.0.2.0.1.0.1.0.1.0.0.0.0.1.1.1.0"
+			),
+			reason:
+				"a count of TaskLabel, an attachment's total fold, whose region's key slot no match binds, so it is correlated to the parent's value and its input reads that value as its group's key and under a filter comparing the task to it: the policy derived it whole (cte-policy wholeTotal, which took the input's read of the parent for its keys' own), its groups a MATERIALIZED CTE lowered in the parent keys' scope, reading their alias from inside the CTE, which sql/scope.ts refused (the floor stream's case 28 at seed 0xd19d00d3, main's full suite at 8f926915; first bad 87ca3b10)",
+			since: "2026-12-10"
+		}
+	],
 	kills: [
 		{
 			file: "packages/engine/src/scalar/compute/evaluate.ts",
 			original: "\tif (!member.value) {",
 			replacement: "\tif (member.value) {",
 			why: "Operator mutant bc066f6b77 at packages/engine/src/scalar/compute/evaluate.ts:1357 in refined: `!member.value` becomes `member.value`; the property fails (the census, lane TESTPOLICY2)."
+		},
+		{
+			file: "packages/engine/src/lower/optimize/cte-policy/index.ts",
+			original: "\t\touterOf(fold.input).length === 0\n",
+			replacement: "\t\ttrue\n",
+			why: "A total fold whose input reads a parent value is derived whole (cte-policy wholeTotal), its groups lowered in their CTE's own scope (lower/shapes/attach filledGroups, emptyEnv), where the parent's column is in no reach: the kept count of TaskLabel is refused at its lowering (scopeColumn)."
 		}
 	]
 })

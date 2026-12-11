@@ -155,8 +155,8 @@ export const aChildAPullUpWouldMergeIsDerivedWholeApartAndHashedNeverProbedAtEac
 			},
 			{
 				file: "packages/engine/src/lower/shapes/attach/index.ts",
-				original: "\t\t\t\t\t\tconst source = cx.apart(child, env)\n",
-				replacement: "\t\t\t\t\t\tconst source = cx.source(child, env)\n",
+				original: "\t\t\t\t\t\tconst source = cx.apart(child, emptyEnv)\n",
+				replacement: "\t\t\t\t\t\tconst source = cx.source(child, emptyEnv)\n",
 				why: "A child derived whole is read unfenced: each task's peers, a plain read of Task, is pulled up into the tasks' level, and the binding probes Task at each task's `done` through its key, no Hash Join, every peer of a state read again for each task (G-SERVE2's fuzz-c7b1-hang, 13,333 parents probing OnPs)."
 			}
 		]

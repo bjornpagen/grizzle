@@ -1,10 +1,6 @@
 import { immediateDominators, postorder } from "@bjornpagen/grizzle-text/base/graph"
 import { defined } from "@bjornpagen/grizzle-text/base/invariant"
-import {
-	isNonEmpty,
-	mapNonEmpty,
-	type NonEmptyReadonlyArray
-} from "@bjornpagen/grizzle-text/base/nonempty"
+import { isNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import { analyzeDemand, noPins } from "#compiler/analysis/demand/demand.ts"
 import type { Realization } from "#compiler/analysis/physical/props.ts"
 import { outerOf } from "#compiler/analysis/physical/rules.ts"
@@ -1625,11 +1621,13 @@ export type WholeChild =
 	  }
 
 /**
- * The total fold an attachment's child is (ir/rel.ts FoldOver `total`), where it reads no parent value but its keys'
- * (outerOf) and the attachment correlates each key's column to the parent column its value is, once, and no other
- * column: its groups, derived at once, are its value at every parent, a parent with no group given its identities
- * (WholeChild `total`). Undefined for any other child, a union of total folds among them, whose arms' values at a
- * parent are one row each.
+ * The total fold an attachment's child is (ir/rel.ts FoldOver `total`), where its input reads no value outside itself
+ * (outerOf), its keys' own expressions the fold's only reads of the parent, and the attachment correlates each key's
+ * column to the parent column its value is, once, and no other column: its groups, derived at once in a scope of their
+ * own (lower/shapes/attach filledGroups, under emptyEnv), are its value at every parent, a parent with no group given
+ * its identities (WholeChild `total`). Undefined for any other child: a union of total folds, whose arms' values at a
+ * parent are one row each, and a fold whose input reads a parent value (a region's slot correlated to the parent, a
+ * filter comparing a child column to it), which no derivation holds for every parent at once.
  */
 const wholeTotal = (
 	attach: NodeOf<"Attach">
@@ -1644,18 +1642,14 @@ const wholeTotal = (
 		}
 		const at = expr.column
 		return attach.correlation.some((c) => c.child === column && c.parent === at.name)
-			? [{ column, parent: at.name, read: at }]
+			? [{ column, parent: at.name }]
 			: []
 	})
 	return isNonEmpty(keys) &&
 		keys.length === fold.over.keys.length &&
 		attach.correlation.length === keys.length &&
-		outerOf(fold).every((o) => keys.some((k) => k.read.node === o.node && k.read.name === o.column))
-		? {
-				kind: "total",
-				fold,
-				keys: mapNonEmpty(keys, ({ column, parent }) => ({ column, parent }))
-			}
+		outerOf(fold.input).length === 0
+		? { kind: "total", fold, keys }
 		: undefined
 }
 
