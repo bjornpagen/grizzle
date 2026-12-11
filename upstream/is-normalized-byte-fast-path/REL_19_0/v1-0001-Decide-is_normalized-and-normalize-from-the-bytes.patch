@@ -1,0 +1,305 @@
+From a4829a2c686388bb8c53b5a5c87249e0787a5baf Mon Sep 17 00:00:00 2001
+From: Bjorn Pagen <bjorn@REPLACE-ME>
+Date: Thu, 10 Dec 2026 17:49:15 -0600
+Subject: [PATCH v1] Decide is_normalized() and normalize() from the bytes when
+ they suffice
+
+For NFC and NFKC, unicode_is_normalized() counts the characters of its
+input, decodes them into an array of code points, and runs the UAX #15
+quick check over it, two perfect-hash lookups a code point; for NFD and
+NFKD it normalizes the whole string.  unicode_normalize_func() always
+decomposes, reorders, recomposes and re-encodes.  Neither looks at the
+bytes first, so ASCII costs as much as any other text: on aarch64,
+is_normalized(x, 'NFC') takes about 34 us per KB whatever the text holds,
+where one pass over the bytes takes well under 0.1 us per KB.  A column
+CHECK of IS NFC NORMALIZED pays that on every row written.
+
+Every code point below U+0300 has canonical combining class 0 and NFC_QC
+Yes, so a string of them is in NFC; in valid UTF-8 those are exactly the
+strings with no byte of 0xCC or above.  ASCII, the strings with no byte of
+0x80 or above, is in all four forms.  Test the bytes first, a vector at a
+time, and when the test holds answer true from is_normalized() and return
+the input unchanged from normalize().  Any other string takes the existing
+path, after a scan that stops at its first byte of 0xCC or above (0x80 for
+NFD, NFKC and NFKD).
+
+Unicode's normalization stability policy fixes both facts for these
+code points; the two table generators now also refuse data that breaks
+either, so the fast paths cannot silently disagree with the tables.
+
+The regression test covers each form over the empty string, ASCII and
+Latin-1 strings shorter and longer than a vector, the first code point
+past the limit inside a vector, across a vector boundary and in the tail,
+three- and four-byte code points, and every code point below U+0300 alone
+against the slow path.
+---
+ src/backend/utils/adt/varlena.c               | 58 ++++++++++++++++
+ .../unicode/generate-unicode_norm_table.pl    |  9 +++
+ .../generate-unicode_normprops_table.pl       |  8 +++
+ src/test/regress/expected/unicode.out         | 68 +++++++++++++++++++
+ src/test/regress/sql/unicode.sql              | 41 +++++++++++
+ 5 files changed, 184 insertions(+)
+
+diff --git a/src/backend/utils/adt/varlena.c b/src/backend/utils/adt/varlena.c
+index e98bb1a..35158db 100644
+--- a/src/backend/utils/adt/varlena.c
++++ b/src/backend/utils/adt/varlena.c
+@@ -34,6 +34,7 @@
+ #include "nodes/execnodes.h"
+ #include "parser/scansup.h"
+ #include "port/pg_bswap.h"
++#include "port/simd.h"
+ #include "regex/regex.h"
+ #include "utils/builtins.h"
+ #include "utils/guc.h"
+@@ -5512,6 +5513,55 @@ unicode_assigned(PG_FUNCTION_ARGS)
+ 	PG_RETURN_BOOL(true);
+ }
+ 
++/*
++ * Every code point below U+0300 has canonical combining class 0 and NFC_QC
++ * Yes, so a string of them alone is in NFC.  In UTF-8 those are exactly the
++ * strings none of whose bytes is 0xCC or greater: a byte below 0xCC is ASCII,
++ * a continuation byte, or the lead byte of a code point below U+0300.  ASCII,
++ * the bytes below 0x80, is in every normalization form.  Unicode's
++ * normalization stability policy keeps both facts for these long-assigned
++ * code points, and the table generators (generate-unicode_norm_table.pl,
++ * generate-unicode_normprops_table.pl) refuse Unicode data that breaks either.
++ */
++#define NFC_FAST_PATH_LIMIT		0xCC
++#define ASCII_FAST_PATH_LIMIT	0x80
++
++/*
++ * Is every byte of s[0 .. len - 1] less than limit?
++ */
++static bool
++bytes_below(const unsigned char *s, size_t len, uint8 limit)
++{
++#ifndef USE_NO_SIMD
++	for (; len >= sizeof(Vector8); s += sizeof(Vector8), len -= sizeof(Vector8))
++	{
++		Vector8		chunk;
++
++		vector8_load(&chunk, s);
++		if (vector8_has_ge(chunk, limit))
++			return false;
++	}
++#endif
++	for (; len > 0; s++, len--)
++	{
++		if (*s >= limit)
++			return false;
++	}
++	return true;
++}
++
++/*
++ * Is the string trivially in the given normalization form, decided from its
++ * bytes alone without decoding it?
++ */
++static bool
++trivially_normalized(text *input, UnicodeNormalizationForm form)
++{
++	return bytes_below((const unsigned char *) VARDATA_ANY(input),
++					   VARSIZE_ANY_EXHDR(input),
++					   form == UNICODE_NFC ? NFC_FAST_PATH_LIMIT : ASCII_FAST_PATH_LIMIT);
++}
++
+ Datum
+ unicode_normalize_func(PG_FUNCTION_ARGS)
+ {
+@@ -5527,6 +5577,10 @@ unicode_normalize_func(PG_FUNCTION_ARGS)
+ 
+ 	form = unicode_norm_form_from_string(formstr);
+ 
++	/* fast path: the string is its own normal form */
++	if (trivially_normalized(input, form))
++		PG_RETURN_TEXT_P(input);
++
+ 	/* convert to char32_t */
+ 	size = pg_mbstrlen_with_len(VARDATA_ANY(input), VARSIZE_ANY_EXHDR(input));
+ 	input_chars = palloc_array(char32_t, size + 1);
+@@ -5595,6 +5649,10 @@ unicode_is_normalized(PG_FUNCTION_ARGS)
+ 
+ 	form = unicode_norm_form_from_string(formstr);
+ 
++	/* fast path: decided from the bytes, without decoding them */
++	if (trivially_normalized(input, form))
++		PG_RETURN_BOOL(true);
++
+ 	/* convert to char32_t */
+ 	size = pg_mbstrlen_with_len(VARDATA_ANY(input), VARSIZE_ANY_EXHDR(input));
+ 	input_chars = palloc_array(char32_t, size + 1);
+diff --git a/src/common/unicode/generate-unicode_norm_table.pl b/src/common/unicode/generate-unicode_norm_table.pl
+index 4c1d105..195780c 100644
+--- a/src/common/unicode/generate-unicode_norm_table.pl
++++ b/src/common/unicode/generate-unicode_norm_table.pl
+@@ -68,6 +68,15 @@ while (my $line = <$FH>)
+ 	# table size.
+ 	next if $class eq '0' && $decomp eq '';
+ 
++	# The fast paths of unicode_is_normalized() and unicode_normalize_func()
++	# in src/backend/utils/adt/varlena.c take every code point below U+0300
++	# to have combining class 0, and every ASCII one to have no
++	# decomposition (see NFC_FAST_PATH_LIMIT there).
++	die "U+$code has combining class $class, below U+0300"
++	  if hex($code) < 0x300 && $class ne '0';
++	die "U+$code has decomposition $decomp, below U+0080"
++	  if hex($code) < 0x80 && $decomp ne '';
++
+ 	my %char_entry = (code => $code, class => $class, decomp => $decomp);
+ 	push(@characters, \%char_entry);
+ 	$character_hash{$code} = \%char_entry;
+diff --git a/src/common/unicode/generate-unicode_normprops_table.pl b/src/common/unicode/generate-unicode_normprops_table.pl
+index 73a6a31..3649942 100644
+--- a/src/common/unicode/generate-unicode_normprops_table.pl
++++ b/src/common/unicode/generate-unicode_normprops_table.pl
+@@ -63,6 +63,14 @@ foreach my $line (<ARGV>)
+ 
+ 	foreach my $cp (hex($first) .. hex($last))
+ 	{
++		# The fast paths of unicode_is_normalized() and
++		# unicode_normalize_func() in src/backend/utils/adt/varlena.c take
++		# every code point below U+0300 to be NFC_QC Yes, and every ASCII
++		# one to be Yes in every form (see NFC_FAST_PATH_LIMIT there).
++		die sprintf("U+%04X has %s %s, below U+0300", $cp, $prop, $value)
++		  if $prop eq 'NFC_QC' && $cp < 0x300 && $value ne 'Y';
++		die sprintf("U+%04X has %s %s, below U+0080", $cp, $prop, $value)
++		  if $cp < 0x80 && $value ne 'Y';
+ 		$data{$prop}{$cp} = $value;
+ 	}
+ }
+diff --git a/src/test/regress/expected/unicode.out b/src/test/regress/expected/unicode.out
+index 63e48d3..25ff95a 100644
+--- a/src/test/regress/expected/unicode.out
++++ b/src/test/regress/expected/unicode.out
+@@ -105,6 +105,74 @@ ORDER BY num;
+ 
+ SELECT is_normalized('abc', 'def');  -- run-time error
+ ERROR:  invalid normalization form: def
++
++-- decided from the bytes alone: ASCII in every form, code points below U+0300 in NFC
++SELECT num, octet_length(val) AS bytes,
++    val IS NFC NORMALIZED AS nfc,
++    val IS NFD NORMALIZED AS nfd,
++    val IS NFKC NORMALIZED AS nfkc,
++    val IS NFKD NORMALIZED AS nfkd,
++    normalize(val, NFC) = val COLLATE "C" AS nfc_same,
++    normalize(val, NFD) = val COLLATE "C" AS nfd_same,
++    normalize(val, NFKC) = val COLLATE "C" AS nfkc_same,
++    normalize(val, NFKD) = val COLLATE "C" AS nfkd_same
++FROM
++  (VALUES (1, ''),
++          (2, 'abc'),
++          (3, repeat('a', 200)),
++          (4, U&'caf\00E9'),
++          (5, U&'\00AA\02FF'),
++          (6, U&'\02FFe\0301'),
++          (7, U&'caf\00E9' || repeat('x', 100)),
++          (8, repeat('x', 40) || U&'e\0301'),
++          (9, U&'e\0300' || repeat('x', 40)),
++          (10, repeat('x', 14) || U&'e\0300' || repeat('x', 40)),
++          (11, repeat('x', 15) || U&'e\0300' || repeat('x', 40)),
++          (12, repeat('x', 10) || U&'\212B' || repeat('x', 40)),
++          (13, repeat('x', 10) || U&'\+02F800' || repeat('x', 40)),
++          (14, U&'\00AA' || repeat('x', 40)),
++          (15, repeat('x', 32) || U&'\00AA'),
++          (16, repeat(U&'\02FF', 20)),
++          (17, repeat('x', 31) || U&'\0300'),
++          (18, U&'\007F\0080'),
++          (19, repeat(U&'\00E9', 2000))) vals (num, val)
++ORDER BY num;
++ num | bytes | nfc | nfd | nfkc | nfkd | nfc_same | nfd_same | nfkc_same | nfkd_same 
++-----+-------+-----+-----+------+------+----------+----------+-----------+-----------
++   1 |     0 | t   | t   | t    | t    | t        | t        | t         | t
++   2 |     3 | t   | t   | t    | t    | t        | t        | t         | t
++   3 |   200 | t   | t   | t    | t    | t        | t        | t         | t
++   4 |     5 | t   | f   | t    | f    | t        | f        | t         | f
++   5 |     4 | t   | t   | f    | f    | t        | t        | f         | f
++   6 |     5 | f   | t   | f    | t    | f        | t        | f         | t
++   7 |   105 | t   | f   | t    | f    | t        | f        | t         | f
++   8 |    43 | f   | t   | f    | t    | f        | t        | f         | t
++   9 |    43 | f   | t   | f    | t    | f        | t        | f         | t
++  10 |    57 | f   | t   | f    | t    | f        | t        | f         | t
++  11 |    58 | f   | t   | f    | t    | f        | t        | f         | t
++  12 |    53 | f   | f   | f    | f    | f        | f        | f         | f
++  13 |    54 | f   | f   | f    | f    | f        | f        | f         | f
++  14 |    42 | t   | t   | f    | f    | t        | t        | f         | f
++  15 |    34 | t   | t   | f    | f    | t        | t        | f         | f
++  16 |    40 | t   | t   | t    | t    | t        | t        | t         | t
++  17 |    33 | t   | t   | t    | t    | t        | t        | t         | t
++  18 |     3 | t   | t   | t    | t    | t        | t        | t         | t
++  19 |  4000 | t   | f   | t    | f    | t        | f        | t         | f
++(19 rows)
++
++-- every code point below U+0300 alone, against the slow path (a leading U+4E00 takes it)
++SELECT bool_and(chr(i) IS NFC NORMALIZED) AS fast_nfc,
++       bool_and((U&'\4E00' || chr(i)) IS NFC NORMALIZED) AS slow_nfc,
++       bool_and(normalize(chr(i), NFC) = chr(i) COLLATE "C") AS fast_normalize,
++       bool_and(normalize(U&'\4E00' || chr(i), NFC) = (U&'\4E00' || chr(i)) COLLATE "C") AS slow_normalize
++FROM generate_series(1, x'02FF'::int) AS i;
++ fast_nfc | slow_nfc | fast_normalize | slow_normalize 
++----------+----------+----------------+----------------
++ t        | t        | t              | t
++(1 row)
++
++SELECT "normalize"('abc', 'def');  -- run-time error, before the fast path
++ERROR:  invalid normalization form: def
+ -- Hangul NFC recomposition tests
+ -- L+V -> LV composition (first and last)
+ SELECT normalize(U&'\1100\1161', NFC) = U&'\AC00' COLLATE "C" AS hangul_lv_first;
+diff --git a/src/test/regress/sql/unicode.sql b/src/test/regress/sql/unicode.sql
+index 951f86a..01233ff 100644
+--- a/src/test/regress/sql/unicode.sql
++++ b/src/test/regress/sql/unicode.sql
+@@ -37,6 +37,47 @@ ORDER BY num;
+ 
+ SELECT is_normalized('abc', 'def');  -- run-time error
+ 
++-- decided from the bytes alone: ASCII in every form, code points below U+0300 in NFC
++SELECT num, octet_length(val) AS bytes,
++    val IS NFC NORMALIZED AS nfc,
++    val IS NFD NORMALIZED AS nfd,
++    val IS NFKC NORMALIZED AS nfkc,
++    val IS NFKD NORMALIZED AS nfkd,
++    normalize(val, NFC) = val COLLATE "C" AS nfc_same,
++    normalize(val, NFD) = val COLLATE "C" AS nfd_same,
++    normalize(val, NFKC) = val COLLATE "C" AS nfkc_same,
++    normalize(val, NFKD) = val COLLATE "C" AS nfkd_same
++FROM
++  (VALUES (1, ''),
++          (2, 'abc'),
++          (3, repeat('a', 200)),
++          (4, U&'caf\00E9'),
++          (5, U&'\00AA\02FF'),
++          (6, U&'\02FFe\0301'),
++          (7, U&'caf\00E9' || repeat('x', 100)),
++          (8, repeat('x', 40) || U&'e\0301'),
++          (9, U&'e\0300' || repeat('x', 40)),
++          (10, repeat('x', 14) || U&'e\0300' || repeat('x', 40)),
++          (11, repeat('x', 15) || U&'e\0300' || repeat('x', 40)),
++          (12, repeat('x', 10) || U&'\212B' || repeat('x', 40)),
++          (13, repeat('x', 10) || U&'\+02F800' || repeat('x', 40)),
++          (14, U&'\00AA' || repeat('x', 40)),
++          (15, repeat('x', 32) || U&'\00AA'),
++          (16, repeat(U&'\02FF', 20)),
++          (17, repeat('x', 31) || U&'\0300'),
++          (18, U&'\007F\0080'),
++          (19, repeat(U&'\00E9', 2000))) vals (num, val)
++ORDER BY num;
++
++-- every code point below U+0300 alone, against the slow path (a leading U+4E00 takes it)
++SELECT bool_and(chr(i) IS NFC NORMALIZED) AS fast_nfc,
++       bool_and((U&'\4E00' || chr(i)) IS NFC NORMALIZED) AS slow_nfc,
++       bool_and(normalize(chr(i), NFC) = chr(i) COLLATE "C") AS fast_normalize,
++       bool_and(normalize(U&'\4E00' || chr(i), NFC) = (U&'\4E00' || chr(i)) COLLATE "C") AS slow_normalize
++FROM generate_series(1, x'02FF'::int) AS i;
++
++SELECT "normalize"('abc', 'def');  -- run-time error, before the fast path
++
+ -- Hangul NFC recomposition tests
+ -- L+V -> LV composition (first and last)
+ SELECT normalize(U&'\1100\1161', NFC) = U&'\AC00' COLLATE "C" AS hangul_lv_first;
+-- 
+2.53.0
+
