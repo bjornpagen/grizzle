@@ -90,8 +90,8 @@ const retrySafe: Retry = "safe"
 /**
  * The schema of a scalar type: its carrier's spelling (live/wire.ts), with each pattern of a refined text as an
  * ECMA-262 `pattern` printed from the pattern's IR (scalar/regex/print.ts toEcma), and the laws no keyword states listed as its
- * gaps: a domain's predicate, a byte bound (beside `maxLength`, which every value within it meets, a code point
- * taking at least a byte), and a pattern no IR prints.
+ * gaps beside its carrier's own (withGaps adds them): a domain's predicate, a byte bound (beside `maxLength`, which
+ * every value within it meets, a code point taking at least a byte), and a pattern no IR prints.
  */
 const typeSchema = (type: ScalarType, carrierOf: (type: ScalarType) => WireSchema): WireSchema => {
 	const carrier = carrierOf(type)

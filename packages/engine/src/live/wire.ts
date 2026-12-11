@@ -290,9 +290,25 @@ interface CarrierWire<C extends Carrier> {
 /** The table's type: one row per carrier, each over its own spec and host type. */
 type CarrierWires = { readonly [C in Carrier]: CarrierWire<C> }
 
-/** A schema with its type's gaps (schemaGaps), none where the schema states the whole type. */
-export const withGaps = (schema: WireSchema, gaps: ReadonlyArray<SchemaGap>): WireSchema =>
-	gaps.length === 0 ? schema : { ...schema, [gapsKeyword]: [...gaps] }
+/** The gaps a schema lists (gapsKeyword), which withGaps alone writes: a set, in schemaGaps' order. */
+const listedGaps = (schema: WireSchema): ReadonlyArray<SchemaGap> =>
+	trusted<ReadonlyArray<SchemaGap>>(schema[gapsKeyword] ?? [])
+
+/**
+ * A schema with its type's gaps (schemaGaps): the union of those it lists already (listedGaps) and `gaps`, each once,
+ * in schemaGaps' order; none where the schema states the whole type, and the schema itself where `gaps` adds none.
+ * Gaps combine, never replace: a schema built over another's, a domain's over its carrier's or a refined text's, keeps
+ * the gaps of the schema it is over and adds its own.
+ */
+export const withGaps = (schema: WireSchema, gaps: ReadonlyArray<SchemaGap>): WireSchema => {
+	const listed = listedGaps(schema)
+	return gaps.every((gap) => listed.includes(gap))
+		? schema
+		: {
+				...schema,
+				[gapsKeyword]: schemaGaps.filter((gap) => listed.includes(gap) || gaps.includes(gap))
+			}
+}
 
 /** A string of the spellings `language` holds whole. */
 const spelled = (language: RegexNode): WireSchema => ({
