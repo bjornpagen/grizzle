@@ -4,9 +4,10 @@
  * call changed nothing and the failure was not its own, so sending it again once the fault is gone succeeds.
  *
  * The fixture is a notebook (built here): a context `Session` of one claim `sub`, a mutable relation `Note` of an id,
- * an author and a body, and a role `writer` holding `MyNote`, the notes whose author is the session's `sub`, which it
- * reads (`notes`, and `tagged`, each note with a parameter `tag` of the pattern ^[a-z]{1,8}$), inserts into (`add`) and
- * puts (`edit`); beside it a direct SQL writer holding `Note` whole. It is
+ * an author and a body, a mutable relation `Badge` of an id, an author and a code, its code a candidate key, and a role
+ * `writer` holding `MyNote`, the notes whose author is the session's `sub`, which it reads (`notes`, and `tagged`, each
+ * note with a parameter `tag` of the pattern ^[a-z]{1,8}$) and inserts into (`add`), and `MyBadge`, the session's
+ * badges, which it puts (`move`); beside it a direct SQL writer holding both relations whole. It is
  * installed as generate drafts it, and each case sends one drawn failing call, over HTTP (the handler, a request the
  * case writes) or in process (a Db opened with the case's token):
  *
@@ -20,13 +21,17 @@
  *   decode: `tokenRefused`;
  * - a note whose id a stored note holds: `refused`, by the primary key;
  * - a note whose author is not the session's `sub`: `outsideWorld`;
- * - an edit of a note a direct writer is adding, its INSERT waiting on the writer's uncommitted note at its key until
- *   the writer commits: `transient`, PutTargetConflict, a concurrent commit at the key after the put's deletion.
+ * - a put of a badge a direct writer is adding at its id, of another code, beside a stored badge it moves too: the code
+ *   is a candidate key, so the put moves it, its displacing deletion then its insert half (write/put/choose.ts uniqueSplit or deleteThenInsert),
+ *   its INSERT waiting on the writer's uncommitted badge at its key until the writer commits: `transient`,
+ *   PutTargetConflict, a concurrent commit at the key after the put's deletion. A put that sets a field of a relation
+ *   with no candidate key is the ON CONFLICT DO UPDATE, which waits likewise and then updates the committed row in
+ *   place: it succeeds, the writer's commit then the put, so it provokes no failure.
  *
  * Properties: the call's answer is exactly its one error event and its end (no item before it); the error's kind is
  * the class's; its retry is the classification's (live/events.ts callErrors); and the retry holds operationally: a
- * `never` call sent again meets the same kind, and a `safe` call changed nothing (the stored notes are as before it)
- * and, sent again once its fault is gone, succeeds.
+ * `never` call sent again meets the same kind, and a `safe` call changed nothing (the stored badges are as the writer left
+ * them) and, sent again once its fault is gone, succeeds, the stored badge its own.
  *
  * The oracle is the specification of each failure's meaning, which the drawn fault states, and the database's own
  * state; the scripted classes (transport, unavailable, stale, commitUnknown, failed) are test/unit/live/flights.test.ts's.
@@ -46,6 +51,7 @@ import type { AnyLogin } from "#compiler/public/schema.ts"
 import {
 	classOf,
 	emptyBody,
+	expectBadges,
 	type Feature,
 	Misclassified,
 	notebook,
@@ -58,7 +64,7 @@ import { ordinarySession } from "#test/support/ambient.ts"
 import { installGenerated } from "#test/support/install-migrate.ts"
 import { sourcedDbLayer } from "#test/support/live-layer.ts"
 import { liveSurfaces, wireOf } from "#test/support/live/calls.ts"
-import { commitDirectly, insertRow } from "#test/support/live/direct.ts"
+import { commitDirectly, insertRow, selectRows } from "#test/support/live/direct.ts"
 import { clusterConnection, clusterPool } from "#test/support/pg.ts"
 import { blockedBefore } from "#test/support/substrate/barrier.ts"
 import {
@@ -144,6 +150,17 @@ export const aFailingLiveCallEndsWithItsClasssCallErrorWhoseRetryHoldsWhenTheCal
 							/** The notes member's wire digest, which a call to it names to be read at all. */
 							const wire = wireOf(file, "writer", "notes")
 							const note = (author: number) => ({ id: p.id, author, body: p.body + 1 })
+							/** The badge the direct writer adds, and the call's put of it at its id with another code; and a badge
+							 * stored before the call, which the call's put moves too, so its failure has a write to undo. */
+							const added = { id: p.id, author: p.sub, code: p.body + 100 }
+							const moved = { ...added, code: p.body + 1 }
+							const kept = { id: p.id + 10, author: p.sub, code: p.body + 200 }
+							const keptMoved = { ...kept, code: p.body + 201 }
+							/** Every stored badge, as the direct writer reads the relation whole. */
+							const storedBadges = directWriter.values(
+								selectRows(installed.plan, "Badge", ["id", "author", "code"]),
+								[]
+							)
 							const call = (): Effect.Effect<CallErrorKind | "succeeded"> => {
 								switch (p.fault) {
 									case "a path no program serves":
@@ -258,11 +275,11 @@ export const aFailingLiveCallEndsWithItsClasssCallErrorWhoseRetryHoldsWhenTheCal
 												facts: { insert: { MyNote: [{ ...note(p.sub + 1), id: p.id + 10 }] } }
 											})
 										)
-									case "an edit of a note a direct writer is adding":
+									case "a move of a badge a direct writer is adding":
 										return outcomeKind(
-											(p.overHttp ? surfaces.http : surfaces.inProcess).write("edit", {
+											(p.overHttp ? surfaces.http : surfaces.inProcess).write("move", {
 												params: {},
-												facts: { put: { MyNote: [{ ...note(p.sub), id: p.id + 10 }] } }
+												facts: { put: { MyBadge: [moved, keptMoved] } }
 											})
 										)
 								}
@@ -276,21 +293,17 @@ export const aFailingLiveCallEndsWithItsClasssCallErrorWhoseRetryHoldsWhenTheCal
 												report: `${p.fault} ended as ${kind}, its meaning is ${expected} (retry ${callErrors[expected].retry})`
 											})
 										)
-							if (p.fault === "an edit of a note a direct writer is adding") {
+							/** The move raced against the direct writer's uncommitted badge at its id: the call waits behind the
+							 * writer's transaction, ends once it commits, and leaves the writer's badge as it was. */
+							const raced = Effect.gen(function* () {
+								yield* commitDirectly(directWriter, [insertRow(installed.plan, "Badge", kept)])
 								yield* directWriter.begin
-								yield* directWriter.query(
-									insertRow(installed.plan, "Note", {
-										id: p.id + 10,
-										author: p.sub,
-										body: p.body + 100
-									}),
-									[]
-								)
-								const edit = yield* Effect.forkChild(call())
+								yield* directWriter.query(insertRow(installed.plan, "Badge", added), [])
+								const move = yield* Effect.forkChild(call())
 								yield* Effect.catchTag(
 									blockedBefore(
 										substrate.awaitBlockedBy(directWriter.pid, installed.as(built.app).role),
-										edit
+										move
 									),
 									"EndedUnblocked",
 									(ended) =>
@@ -299,23 +312,41 @@ export const aFailingLiveCallEndsWithItsClasssCallErrorWhoseRetryHoldsWhenTheCal
 										})
 								)
 								yield* directWriter.commit
-								const kind = yield* Fiber.join(edit)
+								const kind = yield* Fiber.join(move)
 								yield* judge(kind)
-								const again = yield* call()
-								if (again !== "succeeded") {
-									return yield* new Misclassified({
-										report: `a safe ${kind} sent again once its fault was gone met ${again}`
-									})
-								}
-								return
-							}
-							const kind = yield* call()
-							yield* judge(kind)
+								yield* expectBadges(
+									storedBadges,
+									[added, kept],
+									`a ${kind} changed nothing: the stored badges are as the writer left them`
+								)
+								return kind
+							})
+							const racing = p.fault === "a move of a badge a direct writer is adding"
+							const kind = racing ? yield* raced : yield* Effect.tap(call(), judge)
+							/** The call sent again, which the retry the classification gives its class says how to judge. */
 							const again = yield* call()
-							if (again !== kind) {
-								return yield* new Misclassified({
-									report: `a ${kind}, retried never, sent again met ${again}`
-								})
+							switch (callErrors[expected].retry) {
+								case "never":
+									if (again !== kind) {
+										return yield* new Misclassified({
+											report: `a ${kind}, retried never, sent again met ${again}`
+										})
+									}
+									return
+								case "safe":
+									if (again !== "succeeded") {
+										return yield* new Misclassified({
+											report: `a ${kind}, retried safe, sent again once its fault was gone met ${again}`
+										})
+									}
+									if (racing) {
+										yield* expectBadges(
+											storedBadges,
+											[moved, keptMoved],
+											`a ${kind} sent again stored its own badges`
+										)
+									}
+									return
 							}
 						}).pipe(withLayer(layerOf))
 					}).pipe(Effect.scoped),
@@ -334,9 +365,25 @@ export const aFailingLiveCallEndsWithItsClasssCallErrorWhoseRetryHoldsWhenTheCal
 				reason:
 					"main at e805090b: claims that do not decode over HTTP, called by the suite's harness with the input of none as an argument to a read that takes no input, which the typed client refuses as `input` before its token is used (live/program.ts calledInput), where the case's one fault is its claims, `tokenRefused`",
 				since: "2026-12-09"
+			},
+			{
+				token: ReplayToken(
+					"test/pg/live/errors.test.ts#aFailingLiveCallEndsWithItsClasssCallErrorWhoseRetryHoldsWhenTheCallIsSentAgainOverCasesDrawnFailures:3ff.9:a.0.0.0.0.0"
+				),
+				reason:
+					"main at adcfdb01 (first bad 26dc2598): the transient fault was an edit of a Note a direct writer is adding, a put that became one ON CONFLICT DO UPDATE, which waits on the writer's uncommitted note, then updates the committed note in place and succeeds (the writer's commit, then the put): no failure to classify. The fault is now a put of a Badge, whose candidate key code splits the put, so its insert half meets the commit as PutTargetConflict, `transient`",
+				since: "2026-12-11"
 			}
 		],
 		kills: [
+			{
+				file: "packages/engine/src/live/events.ts",
+				original:
+					'\ttransient: { retry: "safe", payload: { message: "text", reason: "transientReason" } },\n',
+				replacement:
+					'\ttransient: { retry: "never", payload: { message: "text", reason: "transientReason" } },\n',
+				why: "The classification tells a caller a transient failure is never worth sending again, where the call changed nothing and succeeds once its fault is gone: the property holds the retry the classification gives, so the move sent again meets success where `never` owes the same transient."
+			},
 			{
 				file: "packages/grizzle/src/adapter/live/call-error.ts",
 				original: '\tClaimRefused: "tokenRefused",\n',
@@ -349,7 +396,7 @@ export const aFailingLiveCallEndsWithItsClasssCallErrorWhoseRetryHoldsWhenTheCal
 					'\tinsert.of === "put" ? "change" : insert.relation.inserts === "race" ? "met" : "conflict"\n',
 				replacement:
 					'\tinsert.of === "put" ? "conflict" : insert.relation.inserts === "race" ? "met" : "conflict"\n',
-				why: "A put's insert half reads a fact a concurrent transaction committed at its key after the put's deletion as the key law's conflict witness, so an edit of a note a direct writer is adding ends `refused` where it owes `transient`, PutTargetConflict; the class's assertion fails."
+				why: "A put's insert half reads a fact a concurrent transaction committed at its key after the put's deletion as the key law's conflict witness, so a put of a badge a direct writer is adding, of another code, ends `refused` where it owes `transient`, PutTargetConflict; the class's assertion fails."
 			},
 			{
 				file: "packages/grizzle/src/adapter/reader/stream.ts",

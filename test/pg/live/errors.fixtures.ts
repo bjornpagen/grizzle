@@ -6,7 +6,7 @@ import { Array as Arr, Data, Effect, Option, Stream } from "effect"
 import { memberCalls } from "#adapter/db/handles.ts"
 import { openServed } from "#adapter/db/served.ts"
 import type { ServedLogin } from "#adapter/types/layer.ts"
-import type { CallError, CallErrorKind } from "#compiler/live/index.ts"
+import { type CallError, type CallErrorKind, callErrors } from "#compiler/live/index.ts"
 import { workload } from "#compiler/program/workload/value.ts"
 import { ChangeSet } from "#compiler/public/changeset.ts"
 import { int4 } from "#compiler/public/fields.ts"
@@ -14,8 +14,10 @@ import { param, query, v } from "#compiler/public/query.ts"
 import {
 	type AnyLogin,
 	context,
+	key,
 	login,
 	mutable,
+	on,
 	relation,
 	role,
 	schema,
@@ -35,11 +37,42 @@ export const outcomeKind = <A>(
 	call: Effect.Effect<A, CallError>
 ): Effect.Effect<CallErrorKind | "succeeded"> =>
 	Effect.match(call, {
-		onFailure: (error): CallErrorKind | "succeeded" => error._tag,
+		onFailure: (error): CallErrorKind | "succeeded" => {
+			assert.equal(
+				error.retry,
+				callErrors[error._tag].retry,
+				`a ${error._tag}'s retry is its class's`
+			)
+			return error._tag
+		},
 		onSuccess: (): CallErrorKind | "succeeded" => "succeeded"
 	})
 
 export class Misclassified extends Data.TaggedError("Misclassified")<{ readonly report: string }> {}
+
+/** A badge as the direct writer writes and reads it. */
+export interface BadgeRow {
+	readonly id: number
+	readonly author: number
+	readonly code: number
+}
+
+/**
+ * Holds the stored badges, `stored` (direct.ts selectRows over id, author and code), to `badges`, in order of id: what a
+ * safe call left, and what it stored when sent again.
+ */
+export const expectBadges = <E>(
+	stored: Effect.Effect<ReadonlyArray<ReadonlyArray<unknown>>, E>,
+	badges: ReadonlyArray<BadgeRow>,
+	why: string
+): Effect.Effect<void, E> =>
+	Effect.map(stored, (rows) => {
+		assert.deepEqual<ReadonlyArray<ReadonlyArray<unknown>>>(
+			rows,
+			Arr.map(badges, (b) => [b.id, b.author, b.code]),
+			why
+		)
+	})
 
 /** The pattern `tagged`'s parameter is of. */
 const Tag = str.regex("^[a-z]{1,8}$", "u")
@@ -51,7 +84,14 @@ const untagged = ["", "abcdefghi", "Abc", "a-b", "é", "a b"] as const
 export const notebook = (name: string) => {
 	const Session = context.claims("Session", { sub: int4 })
 	const Note = relation("Note", { id: int4, author: int4, body: int4 }, ["id"])
-	const base = schema(name, [Note], [mutable(Note), unit("Noted", { id: int4 })])
+	/** A badge of an author, keyed by its id, its code a candidate key: a put of a badge whose code differs from its
+	 * occupant's moves the code, so it is split, its displacing deletion then its insert half (write/put/choose.ts). */
+	const Badge = relation("Badge", { id: int4, author: int4, code: int4 }, ["id"])
+	const base = schema(
+		name,
+		[Note, Badge],
+		[mutable(Note), unit("Noted", { id: int4 }), key(on(Badge, "code")), mutable(Badge)]
+	)
 	const mine = query(base).rule((r) => {
 		const { id, author, body } = v(Note, "note")
 		return r
@@ -59,13 +99,20 @@ export const notebook = (name: string) => {
 			.match(Session, { sub: author })
 			.find({ id, author, body })
 	})
+	const myBadges = query(base).rule((r) => {
+		const { id, author, code } = v(Badge, "badge")
+		return r
+			.match(Badge, { id, author, code })
+			.match(Session, { sub: author })
+			.find({ id, author, code })
+	})
 	const writer = role(
 		base,
 		"writer",
-		{ MyNote: mine },
-		{ writes: { MyNote: "write" }, contexts: [Session], scope: {} }
+		{ MyNote: mine, MyBadge: myBadges },
+		{ writes: { MyNote: "write", MyBadge: "write" }, contexts: [Session], scope: {} }
 	)
-	const { MyNote } = writer.relations
+	const { MyNote, MyBadge } = writer.relations
 	const notes = query(writer).rule((r) => {
 		const { id, author, body } = v(MyNote, "mine")
 		return r.match(MyNote, { id, author, body }).find({ id, author, body })
@@ -75,7 +122,7 @@ export const notebook = (name: string) => {
 		return r.match(MyNote, { id, author, body }).find({ id, tag: param("tag", Tag) })
 	})
 	const direct = role(base, "direct", wholeEntriesOf(base), {
-		writes: { Note: "write" },
+		writes: { Note: "write", Badge: "write" },
 		contexts: [],
 		scope: {}
 	})
@@ -90,7 +137,7 @@ export const notebook = (name: string) => {
 					notes,
 					tagged,
 					add: ChangeSet.empty(writer).insert(MyNote, []),
-					edit: ChangeSet.empty(writer).put(MyNote, [])
+					move: ChangeSet.empty(writer).put(MyBadge, [])
 				})
 			]
 		}),
@@ -110,7 +157,7 @@ type Fault =
 	| "claims that do not decode"
 	| "a stored note's id"
 	| "a note of another author"
-	| "an edit of a note a direct writer is adding"
+	| "a move of a badge a direct writer is adding"
 
 /**
  * The faults only an HTTP request carries: its path, method, body and header are the request's own, and a Db of a role
@@ -143,7 +190,7 @@ export const classOf = (fault: Fault): CallErrorKind => {
 			return "refused"
 		case "a note of another author":
 			return "outsideWorld"
-		case "an edit of a note a direct writer is adding":
+		case "a move of a badge a direct writer is adding":
 			return "transient"
 	}
 }
@@ -168,7 +215,7 @@ const faultGen: Gen<Fault> = weighted<Fault>([
 	[1, () => "claims that do not decode"],
 	[2, () => "a stored note's id"],
 	[2, () => "a note of another author"],
-	[2, () => "an edit of a note a direct writer is adding"]
+	[2, () => "a move of a badge a direct writer is adding"]
 ])
 
 export const provokedGen: Gen<Provoked> = (source) => {
@@ -227,5 +274,11 @@ export const rawError = (events: ReadonlyArray<RawEvent>) => {
 		["error", "end"],
 		"a failing call's answer is its one error event and its end"
 	)
-	return errorOf(defined(events[0], "the error event"))
+	const error = errorOf(defined(events[0], "the error event"))
+	assert.equal(
+		error.retry,
+		callErrors[error.kind].retry,
+		`a ${error.kind}'s retry on the wire is its class's`
+	)
+	return error
 }

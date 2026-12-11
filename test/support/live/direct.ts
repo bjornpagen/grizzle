@@ -1,7 +1,7 @@
 import { defined } from "@bjornpagen/testing/assert"
 import { Array as Arr, Effect, Option, Record as Rec, Result } from "effect"
-import type { Expr, Insert, SqlStatement } from "#compiler/sql/ast.ts"
-import { col, eq } from "#compiler/sql/build.ts"
+import type { Expr, Insert, Select, SqlStatement } from "#compiler/sql/ast.ts"
+import { asc, col, eq, provedCore, select, target } from "#compiler/sql/build.ts"
 import { emit, costChosen } from "#compiler/sql/emit.ts"
 import { assignments, ungenerated } from "#compiler/sql/generation.ts"
 import { emptyNameMap } from "#compiler/sql/naming.ts"
@@ -119,6 +119,30 @@ const tableOf = (plan: InstallPlan, relation: string): OracleTable =>
 /** An INSERT of `row` into `relation`'s table, its fields listed in the row's order. */
 export const insertRow = (plan: InstallPlan, relation: string, row: DirectRow): string =>
 	emitted(insertOf(tableOf(plan, relation), row))
+
+/**
+ * A SELECT of every stored row of `relation`, each field of `fields` a column in its order, by its id: what the direct
+ * writer reads to see the relation whole, outside any role's world.
+ */
+export const selectRows = (
+	plan: InstallPlan,
+	relation: string,
+	fields: Arr.NonEmptyReadonlyArray<string>
+): string => {
+	const t = tableOf(plan, relation)
+	const query: Select = {
+		...select(
+			provedCore(
+				"keyed",
+				Arr.map(fields, (f) => target(col("r1", columnOf(t, f)))),
+				[{ kind: "table", table: t.name, alias: "r1" }],
+				[]
+			)
+		),
+		orderBy: [asc(col("r1", columnOf(t, "id")))]
+	}
+	return emitted(query)
+}
 
 /**
  * The statements one write sends: an INSERT, a DELETE by key, and an UPDATE, each a delete's and an update's of an open
