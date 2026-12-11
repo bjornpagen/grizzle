@@ -48,7 +48,6 @@ import type { PatternReads } from "#compiler/scalar/regex/matcher.ts"
 import type { CarrierSpec } from "#compiler/scalar/values/identity.ts"
 import type { DrawnBy } from "#compiler/types/changeset/changeset.ts"
 import type { StatedIn } from "#compiler/write/frontend/compile.ts"
-import type { Proposal } from "#compiler/write/insert/statement.ts"
 
 /**
  * A counted family as binding reads it: its id, its owner and member relations by name, its count by name, the owner's
@@ -190,8 +189,6 @@ export interface Binding {
 	readonly groups: ReadonlyArray<GroupData>
 	/** Each stratum's nested layouts, in the strata's order. */
 	readonly nested: ReadonlyArray<NestedAt>
-	/** Which facts of each member slot the statement that writes them proposes (insert/statement.ts Proposal). */
-	readonly proposals: ReadonlyMap<ParamId, Proposal>
 	/** Each stratum whose fresh owners the host counts, in order. */
 	readonly fresh: ReadonlyArray<FreshStratum>
 	/** Each relation whose stated rows are judged, by name. */

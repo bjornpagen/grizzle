@@ -87,10 +87,10 @@ export type FilledColumn =
  * count, an end or a copy; and every other column of its relation, a drawn or an accumulated field by its field key, a
  * law column by its own, as the write fills it. Its kind is what the host knows of the row the write leaves at its key:
  * - known: the row is as `filled` gives it, a column the host does not hold unfilled;
- * - ifFresh: an owner its action's INSERT inserts, which proposes only owners no stored row holds the key of
- *   (insert/statement.ts Proposal `unstored`), whose key no read of the write looked up: the INSERT writes it as
- *   `filled` gives it where no stored row holds its key, and nothing of it where one does, an exact repeat or the key
- *   law's refusal.
+ * - ifFresh: an owner its action's INSERT inserts whose counts and ends the host fills, which hold only of a fresh
+ *   owner, and whose key no read of the write looked up: the INSERT, which proposes only owners no stored row holds the
+ *   key of (insert/statement.ts Proposal `unstored`), writes it as `filled` gives it where no stored row holds its key,
+ *   and nothing of it where one does, an exact repeat or the key law's refusal.
  */
 export interface JudgedRow {
 	readonly kind: "known" | "ifFresh"

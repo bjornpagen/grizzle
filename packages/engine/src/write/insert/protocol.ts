@@ -34,9 +34,11 @@ import {
 	join,
 	lit,
 	not,
+	notExists,
 	provedCore,
 	provedSelect,
 	select,
+	simpleSelect,
 	target,
 	targetAs,
 	types,
@@ -68,10 +70,8 @@ import {
 	keyFirst,
 	keyOrderedSource,
 	type ModifyingStatement,
-	halfPayload,
-	halfProposal,
 	proposalOf,
-	type PutHalf,
+	type PutPayload,
 	requestedValue,
 	returnedColumn,
 	returnedRows,
@@ -120,8 +120,8 @@ type InsertSpec = {
 			 * after the put's earlier statements, its deletion or a family owner's UPDATE, or after its own snapshot, which
 			 * raises PutTargetConflict; a same-key pair still raises the key law. */
 			readonly of: "put"
-			/** What it proposes and finds stored, by its put's target (statement.ts PutHalf). */
-			readonly half: PutHalf
+			/** What it finds stored at a requested key, by its put's target (statement.ts PutPayload). */
+			readonly half: PutPayload
 	  }
 )
 
@@ -196,13 +196,26 @@ const arbiterAccess = (
 		? atObject(w, relation.name, relation.uniques.arbiter, requested)
 		: atFields(w, relation.name, relation.primary.fields, requested)
 
-/** No stored row of `relation` meets the requested fact at its arbiter (`arbiterAccess`): NOT EXISTS over the probe of
- * `relation` there (probe.ts storedAt). */
-const storedAbsent = (
+/** A stored row of `relation` meets the requested fact at its arbiter (`arbiterAccess`) equal to it at every field of
+ * `repeats`: EXISTS over the probe of `relation` there, the fields checked over the row it reaches (probe.ts
+ * storedAt). */
+const storedRepeat = (
 	w: WriteContext,
 	relation: WrittenRelation,
-	requested: (f: LawField) => Expr
-): Expr => not(storedAt(w, relation.name, arbiterAccess(w, relation, requested), [], "arbiter"))
+	requested: (f: LawField) => Expr,
+	repeats: ReadonlyArray<LawField>
+): Expr =>
+	storedAt(
+		w,
+		relation.name,
+		arbiterAccess(w, relation, requested),
+		repeats.map((f) => ({
+			column: w.names.column(relation.name, f.name),
+			value: requested(f),
+			type: f.type
+		})),
+		"arbiter"
+	)
 
 /**
  * What a verdict row of an arbitrated insert is (see `buildInsert`), by its class, the verdict column's value: a fact
@@ -253,7 +266,9 @@ const payloadOf = (shape: InsertShape): ReadonlyArray<LawField> => {
  *   ),
  *   "r2" AS (
  *     INSERT INTO "work"."task" AS "r3" ("id", "account", "kind")
- *     SELECT "r1"."c1", "r1"."c2", "r1"."c3" FROM "r1" ORDER BY "r1"."c1"
+ *     SELECT "r1"."c1", "r1"."c2", "r1"."c3" FROM "r1"
+ *     WHERE NOT EXISTS (SELECT 1 FROM "work"."task" AS "r9" WHERE "r9"."id" = "r1"."c1"
+ *       AND ("r9"."account", "r9"."kind") = ("r1"."c2", "r1"."c3")) ORDER BY "r1"."c1"
  *     ON CONFLICT ("id") DO SELECT
  *     RETURNING "r3"."id" AS "c4", "r3"."account" AS "c5", "r3"."kind" AS "c6", (old."id" = new."id") IS TRUE AS "c7"
  *   ),
@@ -261,46 +276,53 @@ const payloadOf = (shape: InsertShape): ReadonlyArray<LawField> => {
  *     SELECT "r2"."c4", "r2"."c5", "r2"."c6",
  *            CASE WHEN NOT "r2"."c7" THEN 0 WHEN ("r2"."c5", "r2"."c6") = ("r1"."c2", "r1"."c3") THEN 1 ELSE 2 END
  *     FROM "r2" JOIN "r1" ON "r1"."c1" = "r2"."c4"
+ *     UNION ALL
+ *     SELECT "r9"."id", "r9"."account", "r9"."kind", 1
+ *     FROM "r1" JOIN "work"."task" AS "r9" ON "r9"."id" = "r1"."c1"
+ *     WHERE ("r9"."account", "r9"."kind") = ("r1"."c2", "r1"."c3")
  *   ),
  *   "r6"(...) AS (<the refusals among r5's rows>)
  *   SELECT "r5"."c4"::text AS "c4", ... FROM "r5" WHERE NOT EXISTS (SELECT 1 FROM "r6" WHERE "work"."__refuse"(...))
  *     AND "r5"."c8" = 0
  *
- * RETURNING yields every row the INSERT inserted and every stored row its arbiter met (`payloadOf`), c7
+ * The INSERT proposes every requested fact but its exact repeats, each one a stored row equals at its key and at every
+ * field it states under the statement's snapshot (statement.ts Proposal `unrepeated`, `repeats`), since PostgreSQL
+ * computes a proposed row's generated columns and judges it by every CHECK before its arbiter meets the key: an exact
+ * repeat costs the probe at its key and the comparison with its row, never a generated column or a CHECK, and a request
+ * that differs from its stored row is judged by every CHECK as it would be were none stored. Each stored fact a request
+ * repeats is a verdict row of its own, met, read from the requested facts, `FROM r1 JOIN <relation> s ON s.<key> =
+ * r1.<key>`, so each request probes the key and no insertion scans the relation (`withheld`). RETURNING
+ * yields every row the INSERT inserted and every stored row its arbiter met, one committed after the snapshot, c7
  * false on an inserted row, whose OLD is all NULL, and true on a met one, whose OLD is the stored row. These are the
  * verdict rows, each of one class (`verdictClass`): an inserted fact; a met fact equal to the request at every field it
- * states, an exact repeat; or one that differs there, which `occupantVerdict` judges: an insertion's conflict witness at
- * an occupied key, which raises the key law, witnessed by the key the request states, which each verdict row carries
- * beside the fact (`requestedKey`); a put's insert half's concurrent change. A verdict
+ * states (`payloadOf`), an exact repeat; or one that differs there, which `occupantVerdict` judges: an insertion's
+ * conflict witness at an occupied key, which raises the key law, witnessed by the key the request states, which each
+ * verdict row carries beside the fact (`requestedKey`); a put's insert half's concurrent change. A verdict
  * row that refuses the write is never returned: the statement raises it through the installation's refusal function, so
  * PostgreSQL aborts the transaction. The statement's own rows are the facts it inserted (class `inserted`), which its
  * outcome and counts read, and its Returning reads them as the added side and an insertion's met rows as the met side
  * (`writesMet`), so no reader of its rows takes a fact it met for one it made: the verdict CTE is the one reader of
- * RETURNING. The outermost SELECT casts its columns to text. Into a role's query entry every arbiter key an insert meets
- * has a key probe in the entry's precheck (insert/unique.ts RelationUniques.probes), which the borrow rules read as
- * this arbitration asked first (program/isolation/extract.ts CallReads `nothing`). The precheck refuses, on its key's
- * law, a fact outside the entry at a requested key that its snapshot holds, so the INSERT meets no fact the precheck
- * did not read but one committed after the precheck's snapshot: row security refuses the DO SELECT that reaches it with
- * a 42501, which the adapter reads as the key law's refusal the precheck gives that fact
- * (packages/grizzle/src/adapter/outcomes hiddenOccupantAt). The variant
- * is chosen by relation and member shape alone (`shapeOf`), the payload being every field the facts state beside the
- * key (input.ts inputStated): the caller's, and a nested owner's sequences' counts and ends, which its facts state with
- * the members they nest, so an owner inserted again with another sequence differs:
+ * RETURNING and the withheld rows. The outermost SELECT casts its columns to text. Into a role's query entry every
+ * arbiter key an insert meets has a key probe in the entry's precheck (insert/unique.ts RelationUniques.probes), which
+ * the borrow rules read as this arbitration asked first (program/isolation/extract.ts CallReads `nothing`). The
+ * precheck refuses, on its key's law, a fact outside the entry at a requested key that its snapshot holds, so the
+ * INSERT meets no fact the precheck did not read but one committed after the precheck's snapshot, which no NOT EXISTS
+ * under row security sees either: row security refuses the DO SELECT that reaches it with a 42501, which the adapter
+ * reads as the key law's refusal the precheck gives that fact (packages/grizzle/src/adapter/outcomes
+ * hiddenOccupantAt). The variant is chosen by relation and member shape alone (`shapeOf`), the payload being every
+ * field the facts state beside the key (input.ts inputStated): the caller's, and a nested owner's sequences' counts and
+ * ends, which its facts state with the members they nest, so an owner inserted again with another sequence differs:
  *
- * - Facts with a payload: ON CONFLICT (the key) DO SELECT, as above.
- * - A family owner, and the insert half of a put whose UPDATE wrote every stored occupant it keeps (statement.ts
- *   Proposal `unstored`, InsertSpec `proposes`): the INSERT reads only the requested facts no stored row holds
- *   the key of, `WHERE NOT EXISTS (SELECT 1 FROM <relation> s WHERE s.<key> = r1.<key>)`. A proposed row carries every
- *   count and end its input does not carry at its start, and PostgreSQL judges it by every CHECK before the arbiter
- *   meets its key, so a stored owner proposed again would meet a check over an end at that placeholder. For an
- *   insertion, each stored owner at a requested key is a verdict row of its own, the stored row, classed as DO SELECT
- *   would have returned it: an exact repeat where its payload is the request's, else what `occupantVerdict` judges.
- *   Those rows are read from the requested facts, `FROM r1 JOIN <relation> s ON s.<key> = r1.<key>`, so each request
- *   probes the owner's key and no insertion scans the owner. For a put, the row at a requested key is the one the put's
- *   UPDATE wrote, or, where its stratum's family additions write its payload (statement.ts PutPayload `recount`), the
- *   row as the stratum found it, its own unchanged either way. The arbiter stays for a concurrent commit at the key.
- * - Pure sets, whose facts state their key alone: ON CONFLICT (every key column) DO SELECT, every row it met an exact
- *   repeat.
+ * - Facts with a payload: ON CONFLICT (the key) DO SELECT, as above. A raced relation's (ir/law.ts Inserts `race`)
+ *   withholds its exact repeats the same way, and its DO SELECT returns any other occupant, met whatever it holds.
+ * - A family owner, and a put's insert half, withhold every request a stored row holds the key of (statement.ts
+ *   Proposal `unstored`), each stored row there classed against its request at every field it states (`withheld`): an
+ *   owner proposed again would meet a CHECK over a count or an end its proposal carries at its start. For a put's insert
+ *   half, the row at a requested key is the one the put's UPDATE wrote or its deletion kept, or, where its stratum's
+ *   family additions write its payload (statement.ts PutPayload `recount`), the row as the stratum found it, its own
+ *   unchanged either way.
+ * - Pure sets, whose facts state their key alone: ON CONFLICT (every key column) DO SELECT, every row it met or withheld
+ *   an exact repeat.
  * - Carriers and described members, which nobody normalized on the host, read SELECT DISTINCT over the input and gate
  *   the INSERT with a same-key check in the same statement:
  *
@@ -364,17 +386,13 @@ export const buildInsert = <T extends StatementText>(
 	const guarantees = inputGuarantees(input)
 	const sameKeyCheck = variant === "protocol" && !keyUniqueBy(guarantees.keyUnique)
 	const written = writtenFields(relation)
-	const proposes = spec.of === "insert" ? proposalOf(relation) : halfProposal(spec.half, relation)
+	const proposes = spec.of === "insert" ? proposalOf(relation) : "unstored"
 	const stamps = spec.of === "insert" ? spec.stamps : []
 	const payload = payloadOf(shape)
 	const meets = writesMet(spec.of)
-	/** Whether the INSERT proposes only the requested facts no stored row meets at the arbiter (statement.ts Proposal
-	 * `unstored`), an insertion's and a put's insert half's alike: the half of a put whose UPDATE wrote every stored
-	 * occupant it keeps, a unique split's and a family owner's, or a family owner's whose stratum's family additions write
-	 * its payload (statement.ts PutPayload `recount`), and a range key's, whose deletion left at a fact's key
-	 * only the occupant equal to it, its unchanged (write/delete/exact.ts collidingAtKey), each such stored row a verdict
-	 * row of its own (`withheld`). */
-	const withholds = proposes === "unstored"
+	/** The fields at which a stored row must equal a request for the INSERT to withhold it (statement.ts Proposal): an
+	 * exact repeat's, every field of the payload; none where it withholds every request a stored row holds the key of. */
+	const repeats: ReadonlyArray<LawField> = proposes === "unrepeated" ? payload : []
 	/** The class of a stored fact the insert meets at its arbiter key that differs from the request at a stated field
 	 * (`occupantVerdict`). */
 	const occupant = occupantVerdict(spec)
@@ -524,13 +542,16 @@ export const buildInsert = <T extends StatementText>(
 				? { kind: "none" }
 				: { kind: "verdict", probe, marker: w.cx.supply.column(internal("unique marker")) }
 		const cU = unique.kind === "verdict" ? unique.marker : undefined
-		/** Only the requested facts no stored row meets at the arbiter (`withholds`). */
-		const unstored = withholds ? [storedAbsent(w, relation, inCol)] : []
-		const gates = [
+		/** Only the requested facts no stored row withholds (`repeats`). */
+		const unstored = [not(storedRepeat(w, relation, inCol, repeats))]
+		/** The refusals that gate every row the statement reads of its requests, the INSERT's and the withheld stored
+		 * facts' alike: the same-key pair and the probe's refusal, each of which the statement raises before any verdict
+		 * of those rows; stated afresh at each place that reads them. */
+		const refusals = (): ReadonlyArray<Expr> => [
 			...(r4 === undefined ? [] : [noSharedKey(r4)]),
-			...(unique.kind === "none" ? [] : [unique.probe.gate()]),
-			...unstored
+			...(unique.kind === "none" ? [] : [unique.probe.gate()])
 		]
+		const gates = [...refusals(), ...unstored]
 		/** r1 already holds each value cast into its column's type (`into`), so the INSERT selects it as is. */
 		const source = keyOrderedSource(
 			w,
@@ -544,7 +565,7 @@ export const buildInsert = <T extends StatementText>(
 		)
 		/** How the INSERT meets its occupants: its DO SELECT at a scalar arbiter key selects every one; a range key's
 		 * exclusion constraint no ON CONFLICT DO SELECT arbitrates, so its INSERT proposes no fact a stored row meets
-		 * (`withholds`), and a row the borrow does not hold off, committed after the snapshot, raises 23P01, an unseen
+		 * (statement.ts Proposal `unstored`), and a row the borrow does not hold off, committed after the snapshot, raises 23P01, an unseen
 		 * occupant. */
 		const onConflict: OnConflict =
 			variant === "rangeKey"
@@ -589,18 +610,19 @@ export const buildInsert = <T extends StatementText>(
 		const keyRequested = (valueOf: (f: LawField) => Expr): ReadonlyArray<Target> =>
 			pk.map((f) => targetAs(valueOf(f), requestedKey.of(f)))
 		/** The class of a stored fact met for a request (`verdictClass`), its fields read by `stored`, beyond the classes `first`
-		 * settles: an exact repeat, equal to the request at every field of `payload`, is met, and any other is `differing`
+		 * settles: an exact repeat, equal to the request at every field of `compared`, is met, and any other is `differing`
 		 * (occupantVerdict). */
 		const metClass = (
 			stored: (f: LawField) => Expr,
-			first: ReadonlyArray<{ readonly when: Expr; readonly result: Expr }>
+			first: ReadonlyArray<{ readonly when: Expr; readonly result: Expr }>,
+			compared: ReadonlyArray<LawField>
 		): Expr => {
 			const repeat =
-				isNonEmpty(payload) && differing !== verdictClass.met
+				isNonEmpty(compared) && differing !== verdictClass.met
 					? [
 							{
 								when: factEq(
-									{ fields: payload, typeOf: (f) => f.type, left: stored, right: inCol },
+									{ fields: compared, typeOf: (f) => f.type, left: stored, right: inCol },
 									w.names
 								),
 								result: integer(verdictClass.met)
@@ -612,56 +634,70 @@ export const buildInsert = <T extends StatementText>(
 			return isNonEmpty(whens) ? { kind: "case", whens, else: otherwise } : otherwise
 		}
 		/**
-		 * A placeholder proposal withholds each requested fact stored at its key (statement.ts Proposal `unstored`), so
-		 * its INSERT never meets one: each one stored there is a verdict row of its own, the stored row read by the probe
-		 * at its key (probe.ts probeKey) under the statement's snapshot, classed as DO SELECT would have classed it: an
-		 * insertion's exact repeat or conflict, a put's own unchanged (the row its UPDATE wrote, the occupant its deletion
-		 * kept, the row whose payload its stratum's family additions write after it) or a concurrent change. Each stored row
-		 * is one verdict row: the requests' keys are unique, by the input's proof or, where they are not, by the same-key
-		 * gate, without which the same-key refusal ranks first and the statement raises it whatever these rows are.
+		 * The requests the insert withholds (statement.ts Proposal), so its INSERT never meets their stored rows under the
+		 * statement's snapshot: each a verdict row of its own, gated by the INSERT's refusals (`refusals`), so a statement
+		 * the same-key pair or the probe refuses reads no stored row. Each is one verdict row: the requests' keys are
+		 * unique, by the input's proof or, where they are not, by the same-key gate.
+		 * - `unrepeated`: each exact repeat, met, the request itself, which the stored row equals at every field: its key's,
+		 *   every field it states (`repeats`), and every other it writes, a stamp's or a generation's over them. It is
+		 *   each request the INSERT returned no row for, since its DO SELECT returns one for each row it was proposed, so
+		 *   the probe that withholds it (`storedRepeat`) is the statement's one read of its stored row: an exact repeat
+		 *   costs one probe and one comparison, and the statement reads no stored row its arbitration does not decide.
+		 * - `unstored`: each request a stored row holds the key of, that row read by the probe at its key (probe.ts
+		 *   probeKey) and classed as DO SELECT would have classed it (`metClass`): an exact repeat, met; an insertion's
+		 *   conflict at an owner or a range key; a put's own unchanged (the row its UPDATE wrote, the occupant its deletion
+		 *   kept) or a concurrent change, or, where its stratum's family additions write its payload after it
+		 *   (statement.ts PutPayload `recount`), its own unchanged whatever it holds as its stratum found it.
 		 */
 		const withheld = (cv: string): ReadonlyArray<SetCore> => {
-			if (!withholds) {
-				return []
-			}
-			const owner = probeKey(
-				w,
-				relation.name,
-				arbiterAccess(w, relation, inCol),
-				mapNonEmpty(all, column),
-				"arbiter"
-			)
-			const stored = (f: LawField): Expr => owner.at(column(f))
-			/** The stored row's class: an insertion's, and a put's whose earlier statement settled its payload, as DO SELECT
-			 * would have classed it (`metClass`); a put's whose stratum's family additions write its payload after it
-			 * (statement.ts PutPayload `recount`), its own unchanged, whatever the row holds as its stratum found it. */
-			const storedClass = (): Expr => {
-				switch (spec.of) {
-					case "insert":
-						return metClass(stored, [])
-					case "put":
-						switch (halfPayload(spec.half)) {
-							case "settled":
-								return metClass(stored, [])
-							case "recount":
-								return integer(verdictClass.met)
-						}
+			const marks = [...notPaired, ...zero, ...keyRequested(requested)]
+			switch (proposes) {
+				case "unrepeated":
+					return [
+						provedCore(
+							"keyed",
+							[
+								...outFields.map((f) => targetAs(requested(f), retCol(f))),
+								targetAs(integer(verdictClass.met), cv),
+								...marks
+							],
+							[cteRef(r1)],
+							[
+								...refusals(),
+								notExists(
+									simpleSelect(
+										[target(integer(1))],
+										[cteRef(r2)],
+										pk.map((f) => same(f, inCol(f), col(r2, retCol(f))))
+									)
+								)
+							]
+						)
+					]
+				case "unstored": {
+					const owner = probeKey(
+						w,
+						relation.name,
+						arbiterAccess(w, relation, inCol),
+						mapNonEmpty(all, column),
+						"arbiter"
+					)
+					const stored = (f: LawField): Expr => owner.at(column(f))
+					const compared = spec.of === "put" && spec.half === "recount" ? [] : payload
+					return [
+						provedCore(
+							"keyed",
+							[
+								...outFields.map((f) => targetAs(stored(f), retCol(f))),
+								targetAs(metClass(stored, [], compared), cv),
+								...marks
+							],
+							[cteRef(r1), owner.source],
+							refusals()
+						)
+					]
 				}
 			}
-			return [
-				provedCore(
-					"keyed",
-					[
-						...outFields.map((f) => targetAs(stored(f), retCol(f))),
-						targetAs(storedClass(), cv),
-						...notPaired,
-						...zero,
-						...keyRequested(requested)
-					],
-					[cteRef(r1), owner.source],
-					r4 === undefined ? [] : [noSharedKey(r4)]
-				)
-			]
 		}
 		/** The same-key pair, the requested facts at the one key two of them hold with different payloads (`r4`), its
 		 * class `raised` and its own marker true. */
@@ -704,7 +740,8 @@ export const buildInsert = <T extends StatementText>(
 					targetAs(
 						metClass(
 							(f) => col(r2, retCol(f)),
-							[{ when: not(col(r2, mark)), result: integer(verdictClass.inserted) }]
+							[{ when: not(col(r2, mark)), result: integer(verdictClass.inserted) }],
+							payload
 						),
 						cv
 					),
@@ -835,7 +872,6 @@ export const buildInsert = <T extends StatementText>(
 			relation: relation.name,
 			variant,
 			of: spec.of,
-			proposes,
 			rows: "facts",
 			columns,
 			fields: fieldNames(outFields),

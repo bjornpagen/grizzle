@@ -130,15 +130,15 @@ export const eachChildsWindowsAreTheStretchesOfItsStoredWindowsAndItsCommittedRe
 			},
 			{
 				file: "packages/engine/src/write/insert/protocol.ts",
-				original: "\t\tconst unstored = withholds ? [storedAbsent(w, relation, inCol)] : []\n",
+				original: "\t\tconst unstored = [not(storedRepeat(w, relation, inCol, repeats))]\n",
 				replacement: "\t\tconst unstored: ReadonlyArray<Expr> = []\n",
 				why: "An insertion into a range key, and a put's insert half, propose every requested fact, a stored window among them, while the statement still names the arbiter unseen (InsertResult `unseen`): a mark after a committed mark of its window, or a beacon whose window is the one a committed beacon left, meets the exclusion constraint's 23P01, an UnseenOccupant with no concurrent transaction, where it is an exact repeat, unchanged, and the call fails."
 			},
 			{
 				file: "packages/engine/src/write/insert/protocol.ts",
-				original: '\tconst withholds = proposes === "unstored"\n',
+				original: "\t\tconst unstored = [not(storedRepeat(w, relation, inCol, repeats))]\n",
 				replacement:
-					'\tconst withholds = proposes === "unstored" && (spec.of === "insert" || variant !== "rangeKey")\n',
+					'\t\tconst unstored = spec.of === "put" && variant === "rangeKey" ? [] : [not(storedRepeat(w, relation, inCol, repeats))]\n',
 				why: "A range key's put half proposes every fact, the occupant equal to it that its deletion kept among them: a beacon that waited at the borrow for one at its child whose window its hull equals, such as the kept case's second beacon, meets the exclusion constraint's 23P01 on its own unchanged, and the call fails (qti-pie's same-instant beacons alike)."
 			},
 			{
@@ -186,8 +186,9 @@ export const aBeaconBesideAWindowCommittedAfterItsDeletionStandsOverItsOwnFactAn
 		kills: [
 			{
 				file: "packages/engine/src/write/insert/protocol.ts",
-				original: "\t\t\tif (!withholds) {\n",
-				replacement: '\t\t\tif (spec.of !== "insert" || !withholds) {\n',
+				original: '\t\t\t\tcase "unstored": {\n',
+				replacement:
+					'\t\t\t\tcase "unstored": {\n\t\t\t\t\tif (spec.of === "put") {\n\t\t\t\t\t\treturn []\n\t\t\t\t\t}\n',
 				why: "A put's insert half withholds each fact a stored row overlaps and reads none of them as a verdict row: a beacon beside an overlapping window committed after its deletion writes nothing and succeeds, its window lost, where the overlapping window is a concurrent change."
 			}
 		]

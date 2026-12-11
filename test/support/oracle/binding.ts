@@ -7,7 +7,7 @@
 import { assert, defined, unorderedEqual } from "@bjornpagen/testing/assert"
 import { assertThat, setOf } from "@bjornpagen/testing/matcher"
 import { Array as Arr, Option, Order } from "effect"
-import type { ParamId, StoredRelationName } from "#compiler/core/ids.ts"
+import type { StoredRelationName } from "#compiler/core/ids.ts"
 import { fieldReads } from "#compiler/ir/expr.ts"
 import { type Family, isSequence } from "#compiler/ir/family.ts"
 import { type FillPosition, layoutKey } from "#compiler/ir/fill.ts"
@@ -16,39 +16,7 @@ import type { HeadingColumn } from "#compiler/ir/rel.ts"
 import { type StratumAt, strataAt } from "#compiler/ir/stratum.ts"
 import type { Binding } from "#compiler/runtime/write/binding.ts"
 import { endColumns, rowLayout } from "#compiler/write/family/statements.ts"
-import type {
-	EnumeratedInput,
-	SlotAt,
-	SlotGroup,
-	WriteFrontend
-} from "#compiler/write/frontend/compile.ts"
-import type { Proposal } from "#compiler/write/insert/statement.ts"
-
-/** Which facts of a member slot its statement proposes, by the law model: a slot of a family's member relation, which its
- * family's statements write, every one; any other slot's its stratum's action of it, which must exist, an INSERT into a
- * relation of drawn or accumulated fields proposing only those at no stored key, but for a generated addition, anything
- * else every one. */
-const proposalOf = (frontend: WriteFrontend, at: SlotAt, slot: ParamId): Proposal => {
-	const relation = at.group.relation.name
-	if (Arr.some(frontend.laws.families, (f) => f.member.name === relation)) {
-		return "every"
-	}
-	const stratum = at.group.stratum
-	const action = defined(
-		Arr.findFirst(
-			defined(frontend.ir.strata[stratum], `the stratum of member slot ${slot}`).actions,
-			(a) => a.source.kind !== "described" && a.source.slot === slot
-		).pipe(Option.getOrUndefined),
-		`the action of member slot ${slot}`
-	)
-	return action.op === "insert" &&
-		Arr.some(
-			action.info.relation.heading,
-			(f) => f.writing.kind === "drawn" || f.writing.kind === "accumulated"
-		)
-		? "unstored"
-		: "every"
-}
+import type { EnumeratedInput, SlotGroup, WriteFrontend } from "#compiler/write/frontend/compile.ts"
 
 /** Whether a stratum's family statements run in the call's one flight: its schedule places additions or removals. */
 const inFlight = (frontend: WriteFrontend, stratum: StratumAt): boolean =>
@@ -235,16 +203,8 @@ const freshAgrees = (frontend: WriteFrontend, binding: Binding): void => {
 	}
 }
 
-/** The member slots and their proposals, against the law model's actions. */
+/** The slot groups' members, against the front end's. */
 const membersAgree = (frontend: WriteFrontend, binding: Binding): void => {
-	for (const [slot, at] of frontend.slotsById) {
-		assert.equal(
-			binding.proposals.get(slot),
-			proposalOf(frontend, at, slot),
-			`the proposal of member slot ${slot}`
-		)
-	}
-	assert.equal(binding.proposals.size, frontend.slotsById.size, "a proposal per member slot")
 	assert.deepEqual(
 		Arr.flatMap(binding.groups, (g) => Arr.flatMap(g.inputs, (i) => i.members)),
 		Arr.flatMap(frontend.slots, (g) => Arr.flatMap(g.inputs, (i) => i.members)),

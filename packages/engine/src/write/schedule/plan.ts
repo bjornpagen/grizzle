@@ -64,7 +64,7 @@ import {
 import {
 	factHeading,
 	keyFirst,
-	type PutHalf,
+	type PutPayload,
 	readHeading
 } from "#compiler/write/insert/statement.ts"
 import type { OutsideProbe } from "#compiler/write/insert/unique.ts"
@@ -123,7 +123,7 @@ type WriteOpStep =
 	| { readonly op: "exactDelete"; readonly except: ReadonlyArray<WriteInput> }
 	| { readonly op: "anchoredDelete"; readonly anchor: DeleteAnchor }
 	| { readonly op: "displace"; readonly differing: NonEmptyReadonlyArray<LawField> }
-	| { readonly op: "putInsert"; readonly half: PutHalf }
+	| { readonly op: "putInsert"; readonly half: PutPayload }
 	| { readonly op: "upsert"; readonly inPlace: InPlace; readonly arbiter: KeyArbiter }
 	| { readonly op: "updateFrom"; readonly inPlace: InPlace }
 	| {
@@ -546,10 +546,9 @@ const claimedPrecheckOf = (action: ChosenAction): ReadonlyArray<DraftStep> => {
 }
 
 /**
- * The statements of a put's chosen target. The insert half of a put whose UPDATE ... FROM writes every stored occupant
- * it keeps, a split's and an owner's, proposes only the facts no stored row holds (insert/statement.ts Proposal
- * `unstored`): each other is a row the UPDATE wrote, which a proposal would only meet again at the arbiter. The pair's
- * proposes as its relation's insertion does (proposalOf).
+ * The statements of a put's chosen target. Every insert half proposes only the facts no stored row holds
+ * (insert/statement.ts Proposal `unstored`, PutPayload): each other is the row its earlier statement left, its UPDATE's
+ * or the occupant its deletion kept, which a proposal would only meet again at the arbiter.
  *
  * A form that writes in several statements, the displacing deletion and insert half of a range key or a move, a split, an
  * owner's put that updates in place, is admitted where its facts are checked (`checksOf`): its prechecks first, then its admission, one
@@ -586,11 +585,11 @@ const putOps = (put: Extract<ChosenAction, { readonly op: "put" }>): ReadonlyArr
 	switch (choice.target) {
 		case "deleteThenInsert": {
 			const displace = { op: "displace", differing: choice.differing } as const
-			const insert = { op: "putInsert", half: "pair" } as const
+			const insert = { op: "putInsert", half: "settled" } as const
 			return admitted([displace, insert], [displace, ...precheckOf(put), insert])
 		}
 		case "insertHalf":
-			return [...precheckOf(put), { op: "putInsert", half: "pair" }]
+			return [...precheckOf(put), { op: "putInsert", half: "settled" }]
 		case "onConflictDoUpdate":
 			return [
 				...precheckOf(put),
@@ -601,11 +600,11 @@ const putOps = (put: Extract<ChosenAction, { readonly op: "put" }>): ReadonlyArr
 		case "uniqueSplit": {
 			const displace = { op: "displace", differing: choice.moved } as const
 			const update = { op: "updateFrom", inPlace: choice.inPlace } as const
-			const insert = { op: "putInsert", half: "unstored" } as const
+			const insert = { op: "putInsert", half: "settled" } as const
 			return admitted([displace, update, insert], [displace, ...precheckOf(put), update, insert])
 		}
 		case "ownerPut": {
-			const insert = { op: "putInsert", half: "unstored" } as const
+			const insert = { op: "putInsert", half: "settled" } as const
 			switch (choice.payload.kind) {
 				case "none":
 					return [...precheckOf(put), insert]

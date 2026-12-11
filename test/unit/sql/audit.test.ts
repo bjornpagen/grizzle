@@ -242,8 +242,10 @@ export const everyStatementAGeneratedWriteProgramPlacesPassesBothAuditsPrintsAsI
 			},
 			{
 				file: "packages/engine/src/write/insert/protocol.ts",
-				original: "\t\t\t\t\t\t...outFields.map((f) => targetAs(requested(f), retCol(f))),",
-				replacement: "\t\t\t\t\t\t...outFields.map((f) => target(requested(f))),",
+				original:
+					"\t\t\t\t\t\t...outFields.map((f) => targetAs(requested(f), retCol(f))),\n\t\t\t\t\t\ttargetAs(integer(verdictClass.raised), cv),",
+				replacement:
+					"\t\t\t\t\t\t...outFields.map((f) => target(requested(f))),\n\t\t\t\t\t\ttargetAs(integer(verdictClass.raised), cv),",
 				why: "The same-key pair's arm of an insert's verdict UNION ALL leaves its fact columns unnamed (write/insert/protocol.ts paired); the written statements' search fails."
 			},
 			{

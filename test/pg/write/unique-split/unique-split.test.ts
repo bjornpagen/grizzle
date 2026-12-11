@@ -7,8 +7,8 @@
  * inserts any. A row that keeps its name takes no part in a swap, so it is updated in place: no dead tuple, no new entry
  * in the key's or the name's index, and no deferred reference to it checked again, where the pair deleted and
  * inserted every row (FKJUDGE: 660 buffers of RI checks for one test referenced by 20 deferred keys). The split's insert
- * half proposes only the facts no stored row holds, the moved ones (write/schedule/plan.ts putOps), each other a row its
- * UPDATE wrote, which a proposal would meet again at the arbiter and return (8 Insert rows where 0, census X39).
+ * half proposes only the facts no stored row holds, the moved ones (write/insert/statement.ts PutPayload), each other a
+ * row its UPDATE wrote, which a proposal would meet again at the arbiter and return (8 Insert rows where 0, census X39).
  *
  * The budget: the put's statements, each explained with ANALYZE in its place and rolled back
  * (bench/write/support/writes.ts explainedChange), delete and insert exactly the moved rows and update exactly the
@@ -62,11 +62,9 @@ export const aPutRoutesThroughThePairOnlyTheRowsThatMoveAUniqueValueAndUpdatesEv
 				why: "Every row of a put that may move a name routed through the pair: each test whose name stays deleted and inserted again, a dead tuple and an entry in the key's and the name's index each, and every deferred reference to it checked again."
 			},
 			{
-				file: "packages/engine/src/write/schedule/plan.ts",
-				original:
-					'\t\t\tconst update = { op: "updateFrom", inPlace: choice.inPlace } as const\n\t\t\tconst insert = { op: "putInsert", half: "unstored" } as const\n',
-				replacement:
-					'\t\t\tconst update = { op: "updateFrom", inPlace: choice.inPlace } as const\n\t\t\tconst insert = { op: "putInsert", half: "pair" } as const\n',
+				file: "packages/engine/src/write/insert/protocol.ts",
+				original: "\t\tconst unstored = [not(storedRepeat(w, relation, inCol, repeats))]\n",
+				replacement: "\t\tconst unstored = [lit.bool(true)]\n",
 				why: "The split's insert half proposing every fact put: each row its UPDATE wrote proposed again, met at the arbiter and returned by its DO SELECT, an Insert row and an index probe each where none is due."
 			}
 		]

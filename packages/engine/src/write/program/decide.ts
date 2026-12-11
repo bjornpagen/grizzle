@@ -3,7 +3,7 @@ import { isNonEmpty, mapNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
 import type { PatternSource } from "@bjornpagen/grizzle-text/regex/parse"
 import { domainLaw } from "#compiler/analysis/theory/description.ts"
 import { identifierOf, identity } from "#compiler/core/identity.ts"
-import type { ParamId, StoredRelationName } from "#compiler/core/ids.ts"
+import type { StoredRelationName } from "#compiler/core/ids.ts"
 import { type ExprTable, predicateTable } from "#compiler/ir/expr.ts"
 import { type Family, isSequence } from "#compiler/ir/family.ts"
 import {
@@ -79,7 +79,7 @@ import {
 	type WriteFrontend,
 	type WrittenRelation
 } from "#compiler/write/frontend/compile.ts"
-import { type Proposal, proposalOf, factHeading } from "#compiler/write/insert/statement.ts"
+import { factHeading } from "#compiler/write/insert/statement.ts"
 
 /** Whether a stratum writes its family members' rows, by its additions and removals (write/family/additions.ts,
  * removals.ts), beside a unit delete or with none. */
@@ -87,18 +87,6 @@ const familyWrittenInFlight = (frontend: WriteFrontend, stratum: StratumAt): boo
 	defined(frontend.ir.strata[stratum], "a stratum").family.some(
 		({ node }) => node.kind === "additions" || node.kind === "removals"
 	)
-
-/** Which facts of a slot of `stratum` the statement that writes them proposes: its action's INSERT's, by the relation it
- * inserts (insert/statement.ts proposalOf); every one for any other, a put's, a deletion's, or a family member's, which
- * its family's statements write. */
-const proposalAt = (frontend: WriteFrontend, stratum: StratumAt, slot: ParamId): Proposal => {
-	for (const action of frontend.ir.strata[stratum]?.actions ?? []) {
-		if (action.source.kind !== "described" && action.source.slot === slot) {
-			return action.op === "insert" ? proposalOf(action.info.relation) : "every"
-		}
-	}
-	return "every"
-}
 
 /** The slots of an owner relation in a stratum that carry its counts and ends: a plain insert's or an enumerated
  * put's that starts them (frontend/compile.ts EnumeratedInput "single"), a query entry's among them, and a nested
@@ -829,11 +817,6 @@ export const decideBinding = (frontend: WriteFrontend): Binding => {
 		members,
 		groups: frontend.slots.map(groupData),
 		nested: nestedAts(frontend),
-		proposals: new Map(
-			[...frontend.slotsById].map(
-				([slot, at]) => [slot, proposalAt(frontend, at.group.stratum, slot)] as const
-			)
-		),
 		fresh,
 		judged: judgedRelations(frontend),
 		computed,

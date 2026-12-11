@@ -539,7 +539,6 @@ export const originOf = (
 						relation: first,
 						variant: "protocol",
 						of: "insert",
-						proposes: "every",
 						rows: "facts",
 						columns: [],
 						fields: [],

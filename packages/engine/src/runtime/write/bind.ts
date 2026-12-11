@@ -109,7 +109,6 @@ import {
 } from "#compiler/scalar/values/identity.ts"
 import type { DrawnBy, Witness } from "#compiler/types/changeset/changeset.ts"
 import type { SingleAct, StatedIn } from "#compiler/write/frontend/compile.ts"
-import type { Proposal } from "#compiler/write/insert/statement.ts"
 
 interface BindInputs {
 	/** The facts each member slot of the ChangeSet value supplies (`collectInputs`). */
@@ -468,12 +467,13 @@ const hostRows = (
 	/**
 	 * A row of `relation` the ChangeSet states, as its write fills it (witness.ts JudgedRow): `held` each of its columns as
 	 * `source` gives it, its value, none where the row holds none, `op` how its statement writes it, `keyed` whether they
-	 * hold its whole primary key, and `proposal` which of its facts the statement that writes it proposes
-	 * (insert/statement.ts Proposal), an action's INSERT into a family owner only those no stored row holds the key of. It
-	 * states its caller's fields; every other column is as `source` gives it: a walked row's every column as it holds it,
-	 * a drawn owner's counts and ends as its insert carries them, a stated row's counts and ends, for an insert, at its
-	 * empty families'; and otherwise unfilled. A row whose statement proposes it only where no stored row holds its key
-	 * is `ifFresh`.
+	 * hold its whole primary key. It states its caller's fields; every other column is as `source` gives it: a walked
+	 * row's every column as it holds it, a drawn owner's counts and ends as its insert carries them, a stated row's counts
+	 * and ends, for an insert, at its empty families'; and otherwise unfilled. An inserted owner whose counts and ends
+	 * the host fills, stated or drawn, is `ifFresh`: they hold only where no stored owner holds its key, and a stored one
+	 * there, an exact repeat its INSERT withholds, keeps its own. Every other row is `known`: each column the host fills is
+	 * one its stated fields decide, so a row it finds breaking a CHECK equals no stored row, every one of which the CHECK
+	 * held of, and its INSERT proposed it.
 	 */
 	const judgedRow = (
 		fill: StatedFill,
@@ -482,7 +482,6 @@ const hostRows = (
 		op: "insert" | "put" | "delete",
 		keyed: boolean,
 		source: ColumnsSource,
-		proposal: Proposal,
 		calls: CallFields
 	): JudgedRow => {
 		const judged = judgedOf(relation)
@@ -505,7 +504,7 @@ const hostRows = (
 			return value === undefined ? unfilled : { kind: "filled", value }
 		}
 		return {
-			kind: proposal === "unstored" ? "ifFresh" : "known",
+			kind: op === "insert" && source !== "walk" && judged.owned.size > 0 ? "ifFresh" : "known",
 			stated,
 			drawn: calls.drawn,
 			filled: (column): FilledColumn => {
@@ -554,7 +553,6 @@ const hostRows = (
 						"insert",
 						true,
 						"walk",
-						"every",
 						calls
 					)
 				)
@@ -580,10 +578,6 @@ const hostRows = (
 					? "drawn"
 					: "stated"
 		const { primary } = judgedOf(relation)
-		const proposal = defined(
-			binding.proposals.get(slot.slot),
-			`the proposal of member slot ${slot.slot}`
-		)
 		const calls = computedAt(group.stratum, relation)
 		return facts.map((fact) =>
 			judgedRow(
@@ -593,7 +587,6 @@ const hostRows = (
 				op,
 				primary.every((name) => Object.hasOwn(fact, name) || calls.values.has(name)),
 				source,
-				proposal,
 				calls
 			)
 		)

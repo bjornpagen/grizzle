@@ -70,7 +70,7 @@ import {
 	factHeading,
 	type InsertResult,
 	keyFirst,
-	type PutHalf,
+	type PutPayload,
 	readHeading,
 	type StatementShare,
 	writeContext,
@@ -314,7 +314,7 @@ const realize = (frontend: WriteFrontend, options: ConservativeWriteOptions): Co
 			/** The insert protocol for an insertion, stamping the instants its rows leave out, or a put's insert half,
 			 * which states every one, with what it finds stored at a requested key (write/program/compile.ts). */
 			const insert = (
-				spec: { readonly of: "insert" } | { readonly of: "put"; readonly half: PutHalf }
+				spec: { readonly of: "insert" } | { readonly of: "put"; readonly half: PutPayload }
 			) => {
 				statement(
 					buildInsert(
@@ -382,7 +382,7 @@ const realize = (frontend: WriteFrontend, options: ConservativeWriteOptions): Co
 						}
 						precheck()
 					}
-					insert({ of: "put", half: folded ? "recount" : "pair" })
+					insert({ of: "put", half: folded ? "recount" : "settled" })
 					break
 				}
 			}

@@ -280,8 +280,9 @@ export const anOwnersPutBesideAChangeOfItsCountedFamilyWritesItsRowOnceWithItsFi
 			},
 			{
 				file: "packages/engine/src/write/insert/protocol.ts",
-				original: "\t\t\t\t\t\t\t\treturn integer(verdictClass.met)\n",
-				replacement: "\t\t\t\t\t\t\t\treturn metClass(stored, [])\n",
+				original:
+					'\t\t\t\t\tconst compared = spec.of === "put" && spec.half === "recount" ? [] : payload\n',
+				replacement: "\t\t\t\t\tconst compared = payload\n",
 				why: "A put's insert half classes the stored row whose payload its stratum's family additions write after it by the payload it holds before them, so a put of a new v over a stored row reads it as a concurrent change: `fall`, `rise` and `both` are refused PutTargetConflict, never accepted."
 			}
 		]

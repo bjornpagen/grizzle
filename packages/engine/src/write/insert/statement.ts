@@ -126,9 +126,12 @@ export type InsertVariant = "protocol" | "pureSet" | "rangeKey" | "family"
 export type InsertOf = "insert" | "put"
 
 /**
- * What a put's insert half finds stored at a requested key (write/insert/protocol.ts `withheld`):
+ * What a put's insert half finds stored at a requested key (write/insert/protocol.ts `withheld`), by its put's target
+ * (write/schedule/plan.ts putOps). Every put insert half withholds each request a stored row holds the key of
+ * (`Proposal` `unstored`), its stored row there the one its own earlier statement left or its stratum writes after it:
  * - `settled`: the payload the put's earlier statement left there, its UPDATE's or the occupant its deletion kept equal
- *   to the fact, so a row that differs from the fact at a stated field is a concurrent commit at the key,
+ *   to the fact, or, of a put that sets no field, every occupant at its key equal to it, its every field the key's or
+ *   one its entry fixes; so a row that differs from the fact at a stated field is a concurrent commit at the key,
  *   PutTargetConflict;
  * - `recount`: the row as its stratum found it, whose payload its stratum's family additions write after it with the
  *   counts and ends they recount (write/frontend/schedule.ts FoldedPut), so it is the put's own target whatever it
@@ -137,54 +140,37 @@ export type InsertOf = "insert" | "put"
 export type PutPayload = "settled" | "recount"
 
 /**
- * A put's insert half, by its put's target (write/schedule/plan.ts putOps), each with what it proposes (`Proposal`) and
- * what it finds stored at a requested key (`PutPayload`):
- * - `pair`: the half after a displacing deletion, of a range key or a move, or alone, of a put that sets no field,
- *   proposing as its relation's insertion does (`proposalOf`), its deletion having left at each key only an occupant
- *   equal to its fact, or every occupant at its key equal to it, its every field the key's or one its entry fixes
- *   (`settled`);
- * - `unstored`: the half of a put whose UPDATE ... FROM wrote every stored occupant it keeps, a split's and an owner's,
- *   proposing only the facts no stored row holds, each other a row its UPDATE wrote (`settled`);
- * - `recount`: an owner's whose stratum's family additions write its payload after it, proposing only the facts no
- *   stored row holds (`recount`).
- * No other pairing is a put's: every put that proposes every fact has settled its stored occupants first.
+ * Which requested facts an insert statement withholds from its INSERT, each such stored fact a verdict row of its own,
+ * read by the probe at its key under the statement's snapshot. PostgreSQL computes a proposed row's generated columns
+ * and judges it by every CHECK, a key generation's among them, before any arbiter meets its key (PostgreSQL 19
+ * nodeModifyTable.c ExecInsert: ExecComputeStoredGenerated and ExecConstraints, then the speculative insertion's
+ * ExecCheckIndexConstraints), so a proposed row a stored one repeats pays all of them for nothing. A row committed at a
+ * requested key after the snapshot still meets the arbiter.
+ * - `unrepeated`: each exact repeat, a requested fact a stored row equals at its key and at every field it states. That
+ *   row is a stored one every CHECK held of, so the equality proves of the request all the INSERT would have: an exact
+ *   repeat costs its key's probe and the comparison, no generated column and no CHECK, and is met. Every other request
+ *   is proposed, judged by every CHECK before its arbiter meets a stored row that differs from it, the key law's
+ *   conflict or a raced relation's occupant (ir/law.ts Inserts), so a request no stored row repeats is refused as it
+ *   would be were none stored.
+ * - `unstored`: each request a stored row holds the key of, whatever that row holds, compared with it at every field the
+ *   request states: an insertion's exact repeat or conflict, a put's own unchanged or a concurrent change
+ *   (`PutPayload`). Into a family owner, a proposed owner carries every count and end its input does not carry at its
+ *   start, so a stored owner proposed again would meet a check over an end, such as an invoice's lines summing to its
+ *   amount, at that placeholder. Into a range primary key, whose exclusion constraint no ON CONFLICT DO SELECT
+ *   arbitrates, a stored row whose range overlaps the request's is read under the statement's snapshot, which under a
+ *   unit holds every row of it the write borrows exclusively at the key (analysis/isolation/borrows.ts); a row another
+ *   call commits there after the snapshot, outside every unit, is an unseen occupant (InsertResult `unseen`). A put's
+ *   insert half finds at the key the row its own earlier statement left.
  */
-export type PutHalf = "pair" | "unstored" | "recount"
+export type Proposal = "unrepeated" | "unstored"
 
-/** What a put's insert half `half` proposes into `relation` (`PutHalf`). */
-export const halfProposal = (half: PutHalf, relation: RelationInfo): Proposal =>
-	half === "pair" ? proposalOf(relation) : "unstored"
-
-/** What a put's insert half `half` finds stored at a requested key (`PutHalf`). */
-export const halfPayload = (half: PutHalf): PutPayload =>
-	half === "recount" ? "recount" : "settled"
-
-/**
- * Which requested facts an insert statement proposes to its INSERT:
- * - `every`: each one, the arbiter settling a stored row at its key, an insertion's exact repeat or its conflict, a
- *   put's commit after its deletion;
- * - `unstored`: only those no stored row meets at the arbiter. Into a family owner: a proposed owner carries every count
- *   and end its input does not carry at its start, and PostgreSQL judges a proposed row by every CHECK before any
- *   arbiter meets its key (PostgreSQL 19 nodeModifyTable.c ExecInsert: ExecConstraints, then the speculative insertion), so a
- *   stored owner proposed again would meet a check over an end, such as an invoice's lines summing to its amount, at
- *   that placeholder. A stored owner at a requested key is instead an insertion's exact repeat or its conflict, read
- *   from its row, or the row a put's UPDATE wrote, its families as they are. Into a range primary key, whose exclusion
- *   constraint no ON CONFLICT DO SELECT arbitrates: a stored row whose range overlaps the request's at its scalar
- *   fields is an insertion's exact repeat where it equals the request, else its conflict, read from its row under the
- *   statement's snapshot, which under a unit holds every row of it the write borrows exclusively at the key
- *   (analysis/isolation/borrows.ts); a row another call commits there after the snapshot, outside every unit, is an
- *   unseen occupant (InsertResult `unseen`).
- */
-export type Proposal = "every" | "unstored"
-
-/** Which requested facts an insert, which meets stored facts at its arbiter, proposes (Proposal): only those no stored
- * row meets at the arbiter into a family owner, whose rows carry counts and ends, and into a range primary key; every
- * one into any other relation, whose proposed row is its requested fact. */
+/** What an insertion into `relation` withholds (Proposal): each request a stored row holds the key of in a family owner,
+ * whose rows carry counts and ends, and in a range primary key; each exact repeat in any other relation. */
 export const proposalOf = (relation: RelationInfo): Proposal =>
 	relation.heading.some((f) => f.writing.kind === "drawn" || f.writing.kind === "accumulated") ||
 	relation.primary.kind === "range"
 		? "unstored"
-		: "every"
+		: "unrepeated"
 
 /**
  * What an insert statement's rows carry to the host (InsertResult `rows`):
@@ -202,7 +188,6 @@ export interface InsertResult {
 	readonly relation: StoredRelationName
 	readonly variant: InsertVariant
 	readonly of: InsertOf
-	readonly proposes: Proposal
 	/** What its rows carry to the host (`InsertedRows`). */
 	readonly rows: InsertedRows
 	/** The fact fields its rows return, position by position, where they return facts: its INSERT's returned facts. */

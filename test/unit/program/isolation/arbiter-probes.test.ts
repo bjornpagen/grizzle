@@ -56,8 +56,8 @@ export const anInsertsProbesAtTheWrittenRelationsWholeKeyAreItsArbitration = pro
 		kills: [
 			{
 				file: "packages/engine/src/write/insert/protocol.ts",
-				original: '\t\t\t\tmapNonEmpty(all, column),\n\t\t\t\t"arbiter"\n',
-				replacement: '\t\t\t\tmapNonEmpty(all, column),\n\t\t\t\t"key"\n',
+				original: '\t\t\t\t\t\tmapNonEmpty(all, column),\n\t\t\t\t\t\t"arbiter"\n',
+				replacement: '\t\t\t\t\t\tmapNonEmpty(all, column),\n\t\t\t\t\t\t"key"\n',
 				why: "The generator marks the withheld stored row's read a lookup, as before GREEN4: an owner's insert reads it at the call's own rows outside every unit and faults; the property fails."
 			},
 			{

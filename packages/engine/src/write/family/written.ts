@@ -185,7 +185,6 @@ export const insertedResult = (
 	relation: relation.name,
 	variant: "family",
 	of: "insert",
-	proposes: "every",
 	rows: "facts",
 	columns: factColumns(relation),
 	fields: keyFirst(relation).map((f) => f.name),
