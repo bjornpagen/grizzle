@@ -4,14 +4,16 @@
  * or an exhausted record naming tests the commit holds; a commit touching no such path lands with no trailer. And it
  * lands a commit only from a working tree that is the commit's, holding no edit or untracked file beside it, in a lane's
  * own workspace, never the store checkout its workspaces are linked to, so every run the lane made of its tree judged
- * what lands. A refusal leaves both remotes as they were; a landing moves both to
- * the commit.
+ * what lands; and only where that tree typechecks, by the typecheck land-push runs itself beside lint, dead-code and
+ * format. A refusal leaves both remotes as they were; a landing moves both to the commit.
  *
  * Boxes: the review rule's, every pairing of what the commit touches (a source path, a document) with the trailer it
  * carries (none, an answered review.md, an empty one, one whose call ended length, a combined.md whose continuation
  * ended stop, an exhausted record naming a test the commit holds, one naming a test it does not), the tree the commit's;
  * and the tree rule's, every working tree (the commit's, one with an edit beside it, one with an untracked file, the
- * commit's in the store checkout a lane workspace is linked to) beside a commit the review rule lets through. The real
+ * commit's in the store checkout a lane workspace is linked to) beside a commit the review rule lets through; and the
+ * typecheck rule's, a tree that typechecks and one holding a type error (its stand-in type-error.ts, which the stub
+ * toolchain-turbo fails a typecheck run over). The real
  * script runs in a throwaway repository with two bare remotes, hub and origin, its HOME the case's own, so its research
  * root is too.
  *
@@ -23,7 +25,14 @@ import type { Reached } from "@bjornpagen/testing/features"
 import { type Check, type NeedFailed, property } from "@bjornpagen/testing/property"
 import { Effect, FileSystem, Path, type PlatformError, String as Str } from "effect"
 import { exitedCleanly, runChild } from "#test/support/unit/dev/consumer.ts"
-import { type Landing, lands, reviewed, setupOf, treed } from "#test/unit/dev/land-push.fixtures.ts"
+import {
+	type Landing,
+	lands,
+	reviewed,
+	setupOf,
+	treed,
+	typed
+} from "#test/unit/dev/land-push.fixtures.ts"
 
 /** A git run's environment: the case's home and a fixed identity, no configuration of the machine's. */
 const gitEnv = (home: string) => ({
@@ -65,7 +74,7 @@ const landed: Check<
 				env
 			)
 			const expected = lands(l)
-			const named = `${l.touches} with trailer ${l.trailer}, its tree ${l.tree}`
+			const named = `${l.touches} with trailer ${l.trailer}, its tree ${l.tree}, typing ${l.typing}`
 			assert.equal(
 				landing.exitCode === exitedCleanly,
 				expected,
@@ -158,6 +167,24 @@ export const landPushLandsACommitOnlyFromAWorkingTreeThatIsTheCommits = property
 				'\tif [ "$own" = "$common" ] && [ -n "$(ls -A "$common/worktrees" 2> /dev/null)" ]; then\n',
 			replacement: "\tif false; then\n",
 			why: "land-push lands from the store checkout its lane workspaces are linked to, whose tree no lane's run judged: every gate a lane ran judged its own workspace, never that checkout."
+		}
+	]
+})
+
+/** land-push lands a commit only where its tree typechecks, judged by the typecheck itself, never a provisional one. */
+export const landPushLandsACommitOnlyWhereItsTreeTypechecks = property.exhaust(typed, {
+	box: "a tree that typechecks and one holding a type error, beside a commit touching only a document with no trailer, the working tree the commit's, landed from a throwaway repository with two bare remotes",
+	needs: { checkout: Checkout.dir },
+	situations: ["landed", "refused"] satisfies ReadonlyArray<Reached<"landed" | "refused">>,
+	check: landed,
+	oracle: { kind: "specification", name: `CONTRIBUTING "How changes land"` },
+	kept: [],
+	kills: [
+		{
+			file: "scripts/land-push.sh",
+			original: "run typecheck oxlint dead-code format",
+			replacement: "run oxlint dead-code format",
+			why: "land-push runs no typecheck of the tree it pushes, so a commit whose tree a provisional check passed lands with a type error (2026-12-11: f5278a42's three unused imports)."
 		}
 	]
 })
