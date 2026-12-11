@@ -339,7 +339,8 @@ export const worlds = (name: string) => {
 
 /**
  * The crossing property's schema (test/pg/migrate/crossing.test.ts) under `name`, as this grizzle states it: a closed
- * roster, Item keyed by a text and mutable in its unit, a stored derived relation of it with a check over rounding and
+ * roster, the closed relation Heft over it, Item keyed by a text and mutable in its unit with the CHECK Heavy reading
+ * Heft, a stored derived relation of it with a check over rounding and
  * truncation, and a served query whose filters draft expression indexes over them and whose head takes a remainder;
  * `followedUp`, the same with Note added, the follow-up schema change. crossing.fixtures.ts cutoverText states the
  * same schema as grizzle 95f9bdfb spells it.
@@ -352,11 +353,25 @@ export const crossing = (name: string, stage: "repinned" | "followed up") => {
 		{ id: ItemId, kind: closedId(Kind), weight: numeric, step: numeric },
 		["id"]
 	)
+	const Heft = closed.relation(
+		"Heft",
+		{ kind: closedId(Kind), w: int4 },
+		["kind"],
+		[
+			{ kind: "choice", w: 1 },
+			{ kind: "text", w: 2 }
+		]
+	)
 	const Note = relation("Note", { item: ItemId, text: str.regex("^[a-z]{1,16}$") }, ["item"])
-	const base = schema(name, stage === "followed up" ? [Kind, Item, Note] : [Kind, Item], [
-		unit("Item", { id: ItemId }, "keyed"),
-		mutable(Item)
-	])
+	const base = schema(
+		name,
+		stage === "followed up" ? [Kind, Heft, Item, Note] : [Kind, Heft, Item],
+		[
+			unit("Item", { id: ItemId }, "keyed"),
+			mutable(Item),
+			check("Heavy", Item, (r) => Logic.ge(Heft.at("w", r.kind), 1))
+		]
+	)
 	const weights = query(base).rule((r) => {
 		const { id, weight, step } = v(Item, "item")
 		return r.match(Item, { id, weight, step }).find({ id, weight, step })

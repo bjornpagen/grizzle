@@ -7,7 +7,10 @@
  * same migrations directory, the schema as this grizzle states it (test/support/pg/cli/fixture.ts crossing), then
  * check, migrate and drift, which pass. The installation then holds the catalog a fresh installation of the schema at
  * this grizzle holds, loaded with the same items, and every table's rows are that installation's; a follow-up change
- * of the schema generates and migrates.
+ * of the schema generates and migrates. The cutover's record holds a constant of each form a record before constants'
+ * bodies held by its header alone (an SQL constant, a literal pack and a PL/pgSQL constant, read apart from the
+ * crossing: crossing.fixtures.ts recordedConstantForms), each crossed to a crossed constant, and the record generate
+ * commits holds every constant's body, no crossed constant.
  *
  * Oracle: a fresh installation at this grizzle of the same schema and facts (sameCatalog, and the rows of every table
  * of its schemas read as text).
@@ -17,17 +20,29 @@ import { assert } from "@bjornpagen/testing/assert"
 import { Checkout } from "@bjornpagen/testing/checkout"
 import { element, finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, FileSystem, Option, Order, Record as Rec } from "effect"
+import {
+	Array as Arr,
+	Effect,
+	FileSystem,
+	Option,
+	Order,
+	Record as Rec,
+	String as Str
+} from "effect"
 import { fromEngine } from "#adapter/engine.ts"
 import { crossings } from "#compiler/core/crossing.ts"
 import { identity } from "#compiler/core/identity.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
 import {
 	type CrossingCase,
+	type CrossingFeature,
+	constantForms,
 	crossingCases,
 	cutoverText,
+	holdsCrossedConstant,
 	type ItemFact,
-	itemsOf
+	itemsOf,
+	recordedConstantForms
 } from "#test/pg/migrate/crossing.fixtures.ts"
 import { repoRoot } from "#test/support/files.ts"
 import { generatedDrafting } from "#test/support/install-migrate.ts"
@@ -78,10 +93,10 @@ export const anInstallationDraftedAtTheCutoverHoldingDataIsCarriedByGenerateAndM
 		finite((source): CrossingCase => source.draw(element(crossingCases))),
 		{
 			needs: { caseSubstrate: Substrate.fresh(baseSubstrate), checkout: Checkout.dir },
-			situations: crossingCases,
+			situations: [...crossingCases, ...constantForms],
 			box: "an installation at 95f9bdfb holding no item, and one holding items of both kinds of its roster",
 			check:
-				({ caseSubstrate }, c: Case<CrossingCase>) =>
+				({ caseSubstrate }, c: Case<CrossingFeature>) =>
 				(which) =>
 					Effect.provideServiceEffect(
 						Effect.gen(function* () {
@@ -167,12 +182,31 @@ export const anInstallationDraftedAtTheCutoverHoldingDataIsCarriedByGenerateAndM
 							)
 							yield* ran(old.root, before, "generate", "at the cutover")
 							yield* ran(old.root, before, "migrate", "at the cutover")
+							const committed = `${before}/migrations/${crossed}`
+							const entries = yield* fs.readDirectory(committed)
+							const init = defined(
+								Arr.findFirst(entries, Str.endsWith("_init")).pipe(Option.getOrUndefined),
+								"the cutover's init folder"
+							)
+							const cutoverManifest = yield* fs.readFileString(`${committed}/manifest.json`)
+							const cutoverSetup = yield* fs.readFileString(`${committed}/${init}/01-setup.sql`)
+							for (const form of recordedConstantForms(cutoverManifest, cutoverSetup)) {
+								c.note(form)
+							}
 							const crossedPlan = yield* planOf(crossed)
 							yield* writeAtCutover(crossedPlan)
 
 							const after = yield* configured(crossed, "repinned")
 							yield* fs.copy(`${before}/migrations`, `${after}/migrations`)
-							for (const command of ["generate", "check", "migrate", "drift"]) {
+							yield* ran(repoRoot, after, "generate", "repinned")
+							const repinnedManifest = yield* fs.readFileString(
+								`${after}/migrations/${crossed}/manifest.json`
+							)
+							assert.ok(
+								!holdsCrossedConstant(repinnedManifest),
+								"generate commits every constant's body: its record holds no crossed constant"
+							)
+							for (const command of ["check", "migrate", "drift"]) {
 								yield* ran(repoRoot, after, command, "repinned")
 							}
 
@@ -237,6 +271,19 @@ export const anInstallationDraftedAtTheCutoverHoldingDataIsCarriedByGenerateAndM
 					original: "\t\tstep: capturesAlone",
 					replacement: "\t\tstep: unchanged",
 					why: "A recorded rule capture's trigger crossed naming no twin: the record states a trigger this grizzle never writes, and the migration drafted from it misses the twin captures a fresh installation holds."
+				},
+				{
+					file: "packages/engine/src/deploy/diff/diff.ts",
+					original: '\t\t\t\t? was.kind === "constant" && canonicalEquals(was.create, v.create)',
+					replacement: "\t\t\t\t? false",
+					why: "A crossed constant is never held to its target's signature: generate refuses the crossed record of every installation holding a constant, as a constant whose name does not digest what it installs."
+				},
+				{
+					file: "packages/engine/src/core/crossing.ts",
+					original: '\tnode["kind"] !== "recordedConstant" || Object.hasOwn(node, "source")',
+					replacement:
+						'\tnode["kind"] !== "recordedConstant" || Object.hasOwn(node, "source") || (node["header"] as { returns: { name: string } }).returns.name === "bigint"',
+					why: "A literal pack of the cutover's record is left uncrossed, a recorded constant of no source digest, which this format's record cannot hold."
 				},
 				{
 					file: "packages/engine/src/core/crossing.ts",

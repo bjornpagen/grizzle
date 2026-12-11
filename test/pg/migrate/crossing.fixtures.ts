@@ -3,11 +3,18 @@
  * The same schema as this grizzle states it is test/support/pg/cli/fixture.ts crossing.
  *
  * The schema is qti-pie-shaped and metis-shaped at once where the record's crossings act: a closed roster keyed by a
- * text, a unit over its relation, mutable inside it, a unit-local stored derived relation kept by its rule capture
- * triggers (core/crossing.ts capturesAlone), checks on the derived relation, and a served query whose filters draft
- * expression indexes over round and trunc.
+ * text, a closed relation over it, a unit over its relation, mutable inside it, a CHECK reading the closed relation, a
+ * unit-local stored derived relation kept by its rule capture triggers (core/crossing.ts capturesAlone), checks on the
+ * derived relation, and a served query whose filters draft expression indexes over round and trunc. The cutover installs
+ * a constant of each form a record before constants' bodies held by its header alone (core/crossing.ts
+ * constantsByBody): the roster's SQL constants, the closed relation Heft's literal packs, and the CHECK Heavy's row
+ * function, a PL/pgSQL constant. The draft holds each SQL constant and pack to its target's signature; it drops the row
+ * function, as it drops every PL/pgSQL constant of the cutover: the cutover's only PL/pgSQL constants are row functions
+ * (its physical/ddl/row-functions.ts), and since 3f5f30b4 a row function is named by definitionDigest, never by the
+ * cutover's digest of its definition, so no row function of the cutover's is one of this grizzle's names.
  */
-import { jsonText } from "#compiler/core/trusted.ts"
+import { Array as Arr, Option, Predicate, Record as Rec, String as Str } from "effect"
+import { jsonText, trusted, trustedJson } from "#compiler/core/trusted.ts"
 
 /**
  * The schema module's text under the declared name `name` as grizzle 95f9bdfb spells it (its `rem`, its rounding of
@@ -21,9 +28,14 @@ export const Item = g.relation(
 	{ id: ItemId, kind: g.closedId(Kind), weight: g.numeric, step: g.numeric },
 	["id"]
 )
-const base = g.schema(${jsonText(name)}, [Kind, Item], [
+export const Heft = g.closed.relation("Heft", { kind: g.closedId(Kind), w: g.int4 }, ["kind"], [
+	{ kind: "choice", w: 1 },
+	{ kind: "text", w: 2 }
+])
+const base = g.schema(${jsonText(name)}, [Kind, Heft, Item], [
 	g.unit("Item", { id: ItemId }),
-	g.mutable(Item)
+	g.mutable(Item),
+	g.check("Heavy", Item, (r) => g.Logic.ge(Heft.at("w", r.kind), 1))
 ])
 const weights = g.query(base).rule((r) => {
 	const { id, weight, step } = g.v(Item, "item")
@@ -74,3 +86,61 @@ export const itemsOf: { readonly [C in CrossingCase]: ReadonlyArray<ItemFact> } 
 		{ id: "it_1", kind: "choice", step: "53.51", weight: "139.15" }
 	]
 }
+
+/** The forms of constant a record of the cutover's format holds by its header alone, each crossed to a crossed constant
+ * (core/crossing.ts constantsByBody): an SQL constant, a literal pack and a PL/pgSQL constant. */
+export const constantForms = [
+	"a crossed SQL constant",
+	"a crossed literal pack",
+	"a crossed PL/pgSQL constant"
+] as const
+
+/** What the crossing property reaches: each case, and each form of constant the cutover's record crossed. */
+export type CrossingFeature = CrossingCase | (typeof constantForms)[number]
+
+/** Every node of a committed manifest (`manifest`, its text), depth first: the JSON grizzle wrote, which it trusts. */
+const nodesOf = (manifest: string): ReadonlyArray<{ readonly [x: PropertyKey]: unknown }> => {
+	const walk = (node: unknown): ReadonlyArray<{ readonly [x: PropertyKey]: unknown }> =>
+		Arr.isArray(node)
+			? Arr.flatMap(node, walk)
+			: Predicate.isReadonlyObject(node)
+				? [node, ...Arr.flatMap(Rec.values(node), walk)]
+				: []
+	return walk(trustedJson<unknown>(manifest))
+}
+
+/**
+ * The form of each constant a manifest of the cutover's format (`manifest`, its text) records, by its header alone,
+ * read apart from the crossing: a PL/pgSQL constant by its header's language; a literal pack by its CREATE in the
+ * cutover's drafted setup file (`setup`, its text) standing under the comment of a closed relation's cells or payloads;
+ * every other an SQL constant.
+ */
+export const recordedConstantForms = (
+	manifest: string,
+	setup: string
+): ReadonlyArray<(typeof constantForms)[number]> => {
+	const lines = Str.split(setup, "\n")
+	return Arr.flatMap(nodesOf(manifest), (node) => {
+		if (node["kind"] !== "recordedConstant") {
+			return []
+		}
+		const header = trusted<{
+			readonly language: "sql" | "plpgsql"
+			readonly name: { readonly name: string }
+		}>(node["header"])
+		if (header.language === "plpgsql") {
+			return ["a crossed PL/pgSQL constant"] as const
+		}
+		const above = Option.flatMap(
+			Arr.findFirstIndex(lines, Str.includes(`"${header.name.name}"()`)),
+			(at) => Arr.get(lines, at - 1)
+		)
+		return Option.exists(above, Str.startsWith("-- closed "))
+			? (["a crossed literal pack"] as const)
+			: (["a crossed SQL constant"] as const)
+	})
+}
+
+/** Whether a committed manifest (`manifest`, its text) holds a crossed constant. */
+export const holdsCrossedConstant = (manifest: string): boolean =>
+	Arr.some(nodesOf(manifest), (node) => node["kind"] === "crossedConstant")
