@@ -312,7 +312,7 @@ export type DecoderLogin =
  * own; none for any other statement, or none. */
 const constantSignatureOf = (ddl: ObjectDdl): ConstantSignature | undefined => {
 	const [s] = ddl
-	return s?.kind === "createConstant" || s?.kind === "packConstant"
+	return s?.kind === "createConstant" || s?.kind === "packConstant" || s?.kind === "recordedPack"
 		? constantSignature(s)
 		: s?.kind === "recordedConstant"
 			? constantSignature(s.header)

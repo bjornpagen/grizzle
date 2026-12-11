@@ -2046,8 +2046,8 @@ const withColumns = (
 		case "recordedDeclaredFunction":
 		case "recordedConstant":
 		case "crossedConstant":
+		case "recordedPack":
 		case "createConstant":
-		case "packConstant":
 		case "handOverFunction":
 		case "createRowType":
 		case "revokeConnect":
@@ -2116,7 +2116,6 @@ const withRoles = (s: WholeStatement, roles: ReadonlyMap<string, string>): Whole
 		case "createTransitionTrigger":
 		case "createExtension":
 		case "createConstant":
-		case "packConstant":
 			return s
 	}
 }
@@ -2256,6 +2255,7 @@ const manifestUnderRoles = (
 				s.kind === "recordedFunction" ||
 				s.kind === "recordedDeclaredFunction" ||
 				s.kind === "recordedConstant" ||
+				s.kind === "recordedPack" ||
 				s.kind === "crossedConstant"
 					? s
 					: withRoles(s, roles)

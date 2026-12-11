@@ -4,6 +4,7 @@ import { canonicalEquals } from "#compiler/core/canonical.ts"
 import { compareStrings } from "#compiler/core/order.ts"
 import { sha256Hex } from "#compiler/core/sha256.ts"
 import { wellFormed } from "#compiler/core/text.ts"
+import { cellsOfLiteral, payloadsOfLiteral } from "#compiler/ir/cells.ts"
 import type { InstallationManifest, PhysicalKind, PhysicalObject } from "#compiler/ir/products.ts"
 import type {
 	ConstantLanguage,
@@ -115,6 +116,15 @@ export interface RecordedConstant {
 }
 
 /**
+ * A literal pack as a committed snapshot records it: its statement but the elements its literal spells (sql/ast.ts
+ * PackConstant `elements`), which the compile's readers of its own packs read and no reader of a record does; the drift
+ * check replays it from its literal, reading the elements back from it (replayedStatement).
+ */
+export interface RecordedPack extends Omit<PackConstant, "kind" | "elements"> {
+	readonly kind: "recordedPack"
+}
+
+/**
  * A constant as a snapshot of a format before constants' bodies were recorded holds it, stepped across by a crossing
  * (core/crossing.ts constantsByBody): its signature and what its body reaches as it runs, all that record states of it.
  * Only a crossing writes it, and only `grizzle generate` reads it, drafting from the crossed record, where a constant of
@@ -140,20 +150,26 @@ export type RecordedStatement =
 	| RecordedFunction
 	| RecordedDeclaredFunction
 	| RecordedConstant
+	| RecordedPack
 	| CrossedConstant
 
 /** A statement a committed snapshot records whole: every installed statement but one whose function's body PostgreSQL
  * stores as text, a PL/pgSQL function, a declared function and a PL/pgSQL constant. */
 export type WholeStatement = Exclude<
 	ManifestStatement,
-	PlFunction | CreateDeclaredFunction | PlConstant
+	PlFunction | CreateDeclaredFunction | PlConstant | PackConstant
 >
 
 /**
  * A recorded statement as the drift check replays it (replayedStatement): a whole statement as it is, a function by its
  * header with a stub body, and a PL/pgSQL constant as its stub.
  */
-export type ReplayedStatement = WholeStatement | PlFunction | CreateDeclaredFunction | StubConstant
+export type ReplayedStatement =
+	| WholeStatement
+	| PlFunction
+	| CreateDeclaredFunction
+	| StubConstant
+	| PackConstant
 
 /**
  * An installed object as a committed snapshot records it: its kind, its identity, its statements recorded
@@ -257,15 +273,19 @@ const withBody = (h: FunctionHeader, body: PlBlock): PlFunction => {
 /** A constant's signature (ConstantSignature), a literal pack's its function's, an SQL one of no parameter returning
  * its codes. */
 export const constantSignature = (
-	c: CreateConstant | PackConstant | ConstantHeader
+	c: CreateConstant | PackConstant | RecordedPack | ConstantHeader
 ): ConstantSignature =>
-	"kind" in c && c.kind === "packConstant"
+	"kind" in c && (c.kind === "packConstant" || c.kind === "recordedPack")
 		? { language: "sql", name: c.function, params: [], returns: types.codes }
 		: { language: c.language, name: c.name, params: c.params, returns: c.returns }
 
 /** An installed statement as its snapshot records it (RecordedStatement): a function whose body PostgreSQL stores as
  * text by its header and its source's digest; every other statement whole. */
 const recordedStatement = (s: ManifestStatement): RecordedStatement => {
+	if (s.kind === "packConstant") {
+		const { kind: _kind, elements: _elements, ...pack } = s
+		return { kind: "recordedPack", ...pack }
+	}
 	if (s.kind === "createConstant" && s.language === "plpgsql") {
 		return {
 			kind: "recordedConstant",
@@ -300,6 +320,7 @@ export const wholeStatements = (
 		s.kind === "recordedFunction" ||
 		s.kind === "recordedDeclaredFunction" ||
 		s.kind === "recordedConstant" ||
+		s.kind === "recordedPack" ||
 		s.kind === "crossedConstant"
 			? []
 			: [s]
@@ -341,6 +362,7 @@ const heldOf = (s: RecordedStatement): RecordedStatement | string =>
 	s.kind === "recordedFunction" ||
 	s.kind === "recordedDeclaredFunction" ||
 	s.kind === "recordedConstant" ||
+	s.kind === "recordedPack" ||
 	s.kind === "crossedConstant"
 		? s
 		: printStatement(s)
@@ -443,6 +465,18 @@ export const replayedStatement = (s: RecordedStatement): ReplayedStatement => {
 	if (s.kind === "recordedDeclaredFunction") {
 		return { ...s.header, body: declaredStub(s.header) }
 	}
+	if (s.kind === "recordedPack") {
+		const { kind: _kind, ...pack } = s
+		const elements =
+			pack.layout.kind === "cells"
+				? cellsOfLiteral(pack.text, pack.layout.cells)
+				: payloadsOfLiteral(pack.text, pack.layout.points)
+		return elements.ok
+			? { kind: "packConstant", ...pack, elements: elements.value }
+			: defect(
+					"a recorded pack's literal spells its layout: the compile wrote it so, under the record's seal"
+				)
+	}
 	if (s.kind === "crossedConstant") {
 		return defect(
 			"a committed snapshot holds no crossed constant: generate commits the compile's record, every body in it"
@@ -493,6 +527,9 @@ export const transformRecorded = (
 					namedAlone: h.namedAlone.map((type) => t.type(type))
 				}
 			}
+		}
+		if (s.kind === "recordedPack") {
+			return { ...s, function: t.name(s.function, "function") }
 		}
 		if (s.kind === "crossedConstant") {
 			const { language, name, params, returns } = s.header

@@ -1001,6 +1001,19 @@ const constantsByBody = everyNode((node) =>
 		: { kind: "crossedConstant", header: node["header"], reach: node["reach"] }
 )
 
+/**
+ * Each recorded literal pack, its statement whole, the elements its literal spells among it, is a recorded pack
+ * (deploy/snapshot/recorded.ts RecordedPack): the same statement but its elements, which no reader of a record reads and
+ * the drift check reads back from its literal.
+ */
+const packsByLiteral = everyNode((node) => {
+	if (node["kind"] !== "packConstant") {
+		return node
+	}
+	const { kind: _kind, elements: _elements, ...pack } = node
+	return { kind: "recordedPack", ...pack }
+})
+
 export const metaFormat = "14:63b5fde77202bd8e906d31f65a3b9b12ad4a1e58626a989a6eb3b45091cf6cd5"
 
 export const crossings: NonEmptyReadonlyArray<Crossing> = [
@@ -1459,6 +1472,14 @@ export const crossings: NonEmptyReadonlyArray<Crossing> = [
 		change:
 			"lane F-DELTA gave each sealed unit's founding table a `__judged` column and two functions, its fresh and its marked probe (physical/ddl/seal.ts FoundingProbes), which moved the record's type and no record: a committed founding table is recorded by its CREATE TABLE, which the draft compares with its target's and, changed, drops, creates again and fills from its members as every data step leaves them, each key settled (deploy/diff/plan.ts structure.foundings), so the record is unchanged",
 		step: unchanged
+	},
+	{
+		pin: "ca8d80662785850180efa982f4353dad3059ce28",
+		from: "14:b5ddfa35bbf11a6338523ffd3245a8ae109eee3fc92467a78fefbdbb750974a6",
+		to: "14:3a21c5a7089cdaf377d49fbb507c877f708253f8cf5e2e0a7317fa1ea5e8b525",
+		change:
+			"lane DRIFT-FN recorded a literal pack without the elements its literal spells (deploy/snapshot/recorded.ts RecordedPack), which no reader of a record reads, the drift check reading them back from its literal: each recorded packConstant is a recordedPack of the same statement but its elements",
+		step: packsByLiteral
 	}
 ]
 

@@ -1237,6 +1237,7 @@ const learn = (
 			catalogOf.bodies.set(named(s.header.name), noReach)
 			return []
 		case "packConstant":
+		case "recordedPack":
 			catalogOf.bodies.set(named(s.function), noReach)
 			return []
 		case "createExtension":
@@ -2799,6 +2800,7 @@ const lockStatement = (locks: Locks, s: SqlStatement | RecordedStatement): void 
 			locks.add(endHoldersLocks)
 			return
 		case "packConstant":
+		case "recordedPack":
 			locks.function(s.function, [], [])
 			return
 		case "createConstant":
