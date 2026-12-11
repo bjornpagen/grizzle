@@ -20,7 +20,14 @@ import type { PhysicalKind } from "#compiler/ir/products.ts"
 import { type Installation, installOptions } from "#compiler/physical/install/compile.ts"
 import { compileInstallation } from "#compiler/program/install.ts"
 import { type OwnedLogin, ownLogin } from "#compiler/schema/own.ts"
-import type { SqlStatement } from "#compiler/sql/ast.ts"
+import {
+	type Grantee,
+	type ManifestStatement,
+	type ObjectName,
+	type SqlStatement,
+	stubBody
+} from "#compiler/sql/ast.ts"
+import { identityHooks, type NameSpace, transformStatement } from "#compiler/sql/transform.ts"
 import { succeeded } from "#test/support/assert.ts"
 import type { SchemaDesc } from "#test/support/fixtures/ir/desc.ts"
 import { installationNamesOf } from "#test/support/kernel/naming.ts"
@@ -107,83 +114,60 @@ export const typeChecks = (i: Installation): ReadonlySet<string> => {
 	return checks
 }
 
-/** What the fresh installation requires of one object kind:
- * - after: the kinds every object of which precedes any object of this one, what PostgreSQL needs to exist first; none
- *   for what lives outside the installed schema (the database's defaults, an extension in its own schema, a role);
- * - justified: the reasons an object of the kind needs: any one, a law or a program (an object a law or a program asks
- *   for), or, for a CHECK, a law, a program or its column's own type (typeChecks). */
-interface KindModel {
-	readonly after: ReadonlyArray<PhysicalKind>
-	readonly justified: "any reason" | "a law or a program" | "a law, a program or its column's type"
-}
+/** The reasons an object of a kind needs: any one, a law or a program (an object a law or a program asks for), or, for
+ * a CHECK, a law, a program or its column's own type (typeChecks). Where an object stands is no kind's: it follows what
+ * its statements read (readsAfterTheirCreation). */
+type Justified = "any reason" | "a law or a program" | "a law, a program or its column's type"
 
-const inSchema: KindModel = { after: ["schema"], justified: "any reason" }
-
-const onTable = (justified: KindModel["justified"]): KindModel => ({
-	after: ["schema", "table"],
-	justified
-})
-
-/** Every object kind's model, keyed by the union itself. */
-export const kindModel: { readonly [K in PhysicalKind]: KindModel } = {
-	schema: { after: [], justified: "any reason" },
-	extension: { after: [], justified: "any reason" },
-	constant: { after: ["schema"], justified: "any reason" },
-	domain: { after: ["schema", "constant"], justified: "any reason" },
-	functionOwner: { after: ["schema"], justified: "any reason" },
-	rowType: inSchema,
-	declaredFunction: { after: ["schema", "functionOwner"], justified: "any reason" },
-	table: { after: ["schema", "constant", "domain"], justified: "any reason" },
-	secret: inSchema,
-	replicaIdentity: onTable("any reason"),
-	heapFill: onTable("any reason"),
-	lawColumn: onTable("a law or a program"),
-	primaryKey: onTable("a law or a program"),
-	unique: onTable("a law or a program"),
-	check: onTable("a law, a program or its column's type"),
-	foreignKey: {
-		after: ["schema", "table", "primaryKey", "unique"],
-		justified: "a law or a program"
-	},
-	refusalFunction: inSchema,
-	borrowFunction: inSchema,
-	clockNow: inSchema,
-	clockMoved: inSchema,
-	head: onTable("any reason"),
-	sessions: inSchema,
-	headStamp: { after: ["schema", "table", "head"], justified: "any reason" },
-	snapshotGuard: inSchema,
-	sessionFunction: inSchema,
-	storedTable: onTable("any reason"),
-	uniqueIndex: onTable("a law or a program"),
-	index: onTable("a law or a program"),
-	validation: onTable("any reason"),
-	ruleJudge: inSchema,
-	judgeMarker: { after: ["schema", "ruleJudge"], justified: "any reason" },
-	lawFunction: onTable("a law or a program"),
-	lawTrigger: { after: ["schema", "table", "lawFunction"], justified: "a law or a program" },
-	/** A guard is a PL/pgSQL trigger function of no argument returning trigger, declaring no type of the schema: PostgreSQL
-	 * resolves its body's statements at its call, so its CREATE needs its schema alone, and the TRUNCATE guard stands in
-	 * Setup, before every table (physical/ddl/immutable.ts). */
-	immutableGuard: inSchema,
-	/** A guard's trigger needs its own table and its own guard function, never every one: a table's TRUNCATE trigger
-	 * stands beside its table, a closed relation's row guards in Validate (triggersAfterTheirNeeds). */
-	immutableTrigger: inSchema,
-	founding: onTable("a law or a program"),
-	role: { after: [], justified: "any reason" },
-	decoder: { after: [], justified: "any reason" },
-	publication: { after: ["schema", "table", "replicaIdentity"], justified: "any reason" },
-	membership: { after: ["role"], justified: "any reason" },
-	viewSchema: { after: [], justified: "any reason" },
-	view: { after: ["schema", "table", "viewSchema"], justified: "any reason" },
-	worldFunction: onTable("any reason"),
-	policy: { after: ["schema", "table", "role"], justified: "any reason" },
-	rowSecurity: onTable("any reason"),
-	privileges: {
-		after: ["schema", "table", "role", "decoder", "secret"],
-		justified: "any reason"
-	},
-	ledger: inSchema
+/** What justifies each object kind, keyed by the union itself, so a new kind is a compile error until it is stated. */
+export const justifiedBy: { readonly [K in PhysicalKind]: Justified } = {
+	schema: "any reason",
+	extension: "any reason",
+	constant: "any reason",
+	domain: "any reason",
+	functionOwner: "any reason",
+	rowType: "any reason",
+	declaredFunction: "any reason",
+	table: "any reason",
+	secret: "any reason",
+	replicaIdentity: "any reason",
+	heapFill: "any reason",
+	lawColumn: "a law or a program",
+	primaryKey: "a law or a program",
+	unique: "a law or a program",
+	check: "a law, a program or its column's type",
+	foreignKey: "a law or a program",
+	refusalFunction: "any reason",
+	borrowFunction: "any reason",
+	clockNow: "any reason",
+	clockMoved: "any reason",
+	head: "any reason",
+	sessions: "any reason",
+	headStamp: "any reason",
+	snapshotGuard: "any reason",
+	sessionFunction: "any reason",
+	storedTable: "any reason",
+	uniqueIndex: "a law or a program",
+	index: "a law or a program",
+	validation: "any reason",
+	ruleJudge: "any reason",
+	judgeMarker: "any reason",
+	lawFunction: "a law or a program",
+	lawTrigger: "a law or a program",
+	immutableGuard: "any reason",
+	immutableTrigger: "any reason",
+	founding: "a law or a program",
+	role: "any reason",
+	decoder: "any reason",
+	publication: "any reason",
+	membership: "any reason",
+	viewSchema: "any reason",
+	view: "any reason",
+	worldFunction: "any reason",
+	policy: "any reason",
+	rowSecurity: "any reason",
+	privileges: "any reason",
+	ledger: "any reason"
 }
 
 export type OrderFeature =
@@ -372,59 +356,220 @@ export const namesGen: Gen<Names> = (source) => ({
 	)
 })
 
-/** A name a statement creates or a trigger needs, one key per object: its kind, schema and name, joined by NUL, which no
- * PostgreSQL identifier holds, so no two objects share a key. */
-const objectKey = (kind: "table" | "function", schema: string, name: string): string =>
-	`${kind}\u0000${schema}\u0000${name}`
+/** A name a statement creates or reads, in the namespace PostgreSQL resolves it in: a schema's, a role's, or a schema
+ * object's (sql/transform.ts NameSpace) with its schema. */
+type ResolvedName =
+	| { readonly kind: "schema" | "role"; readonly name: string }
+	| { readonly kind: "object"; readonly namespace: NameSpace; readonly object: ObjectName }
 
-/** The object a trigger's DDL reads, by the name its CREATE states: a table, or the function it executes. */
-const createdName = (statement: SqlStatement): ReadonlyArray<string> =>
-	statement.kind === "createTable"
-		? [objectKey("table", statement.table.schema, statement.table.name)]
-		: statement.kind === "createStoredTable"
-			? [objectKey("table", statement.name.schema, statement.name.name)]
-			: statement.kind === "createFunction" || statement.kind === "createDeclaredFunction"
-				? [objectKey("function", statement.name.schema, statement.name.name)]
-				: []
+const schemaName = (name: string): ResolvedName => ({ kind: "schema", name })
+const roleName = (name: string): ResolvedName => ({ kind: "role", name })
+const objectName = (namespace: NameSpace, object: ObjectName): ResolvedName => ({
+	kind: "object",
+	namespace,
+	object
+})
 
-/** The table a trigger is on and the function it executes, each by the name its CREATE states; none for no trigger. */
-const triggerNeeds = (statement: SqlStatement): ReadonlyArray<string> =>
-	statement.kind === "createImmutableGuardTrigger" ||
-	statement.kind === "createConstraintTrigger" ||
-	statement.kind === "createTransitionTrigger"
-		? [
-				objectKey("table", statement.table.schema, statement.table.name),
-				objectKey("function", statement.function.schema, statement.function.name)
-			]
-		: []
+/** A name's key, one per object: its parts joined by NUL, which no PostgreSQL identifier holds, so no two objects share
+ * a key. */
+const nameKey = (n: ResolvedName): string =>
+	n.kind === "object"
+		? Arr.join([n.namespace, n.object.schema, n.object.name], "\u0000")
+		: Arr.join([n.kind, n.name], "\u0000")
+
+/** A name as a violation shows it. */
+const shownName = (n: ResolvedName): string =>
+	n.kind === "object" ? `${n.namespace} ${n.object.schema}.${n.object.name}` : `${n.kind} ${n.name}`
+
+/** The names `statement` creates, as its CREATE states them: a schema; a table (a judge marker's and the secret's among
+ * them), a stored table or a view as a relation and its row type; a domain or a row type; an index as a relation; a
+ * function, a constant, its stub or its literal pack; a role. Every other statement creates no name another resolves. */
+const createdNames = (statement: ManifestStatement): ReadonlyArray<ResolvedName> => {
+	switch (statement.kind) {
+		case "createSchema":
+			return [schemaName(statement.name)]
+		case "createTable":
+		case "createJudgeMarker":
+		case "createSecret":
+			return [objectName("relation", statement.table), objectName("type", statement.table)]
+		case "createStoredTable":
+		case "createView":
+			return [objectName("relation", statement.name), objectName("type", statement.name)]
+		case "createDomain":
+		case "createRowType":
+			return [objectName("type", statement.name)]
+		case "createIndex":
+			return [objectName("relation", { schema: statement.table.schema, name: statement.name })]
+		case "createConstant":
+		case "stubConstant":
+		case "createFunction":
+		case "createDeclaredFunction":
+			return [objectName("function", statement.name)]
+		case "packConstant":
+			return [objectName("function", statement.function)]
+		case "createRole":
+			return [roleName(statement.name)]
+		case "adoptRole":
+		case "createPolicy":
+		case "handOverFunction":
+		case "revokeConnect":
+		case "createImmutableGuardTrigger":
+		case "createConstraintTrigger":
+		case "createTransitionTrigger":
+		case "createPublication":
+		case "grantRole":
+		case "grant":
+		case "grantColumns":
+		case "revoke":
+		case "alterDefaultPrivileges":
+		case "createExtension":
+		case "comment":
+		case "select":
+		case "alterTable":
+		case "alterRole":
+			return []
+	}
+}
+
+/** The roles `statement` names: a grantee, a member and its role, a policy's role, a function's owner, a role the
+ * installer adopts, a login whose CONNECT is revoked or whose default is set, a commented role. */
+const rolesNamed = (statement: ManifestStatement): ReadonlyArray<string> => {
+	const grantees = (gs: ReadonlyArray<Grantee>): ReadonlyArray<string> =>
+		Arr.flatMap(gs, (g) => (g.kind === "role" ? [g.name] : []))
+	switch (statement.kind) {
+		case "grantRole":
+			return [statement.role, statement.to]
+		case "grant":
+			return grantees(statement.to)
+		case "revoke":
+		case "alterDefaultPrivileges":
+			return grantees(statement.from)
+		case "grantColumns":
+			return [statement.to]
+		case "createPolicy":
+			return [statement.role]
+		case "handOverFunction":
+			return [statement.owner]
+		case "revokeConnect":
+		case "adoptRole":
+			return [statement.role]
+		case "alterRole":
+			return [statement.name]
+		case "comment":
+			return statement.on.kind === "ROLE" ? [statement.on.name] : []
+		case "createSchema":
+		case "createTable":
+		case "createStoredTable":
+		case "createView":
+		case "createDomain":
+		case "createRowType":
+		case "createIndex":
+		case "createConstant":
+		case "stubConstant":
+		case "createFunction":
+		case "createDeclaredFunction":
+		case "createRole":
+		case "packConstant":
+		case "createImmutableGuardTrigger":
+		case "createConstraintTrigger":
+		case "createJudgeMarker":
+		case "createTransitionTrigger":
+		case "createPublication":
+		case "createSecret":
+		case "createExtension":
+		case "select":
+		case "alterTable":
+			return []
+	}
+}
+
+/** `statement` as PostgreSQL resolves it at its CREATE: a PL/pgSQL function by its header and its declarations, whose
+ * types PL/pgSQL's validator resolves as it compiles the body (pl_comp.c plpgsql_compile), its statements parsed and
+ * resolved only as they run; a PL/pgSQL constant, an expression of its parameters, by its header alone. */
+const asResolved = (statement: ManifestStatement): SqlStatement =>
+	statement.kind === "createFunction" && statement.language === "plpgsql"
+		? { ...statement, body: { declare: statement.body.declare, body: stubBody.body } }
+		: statement.kind === "createConstant" && statement.language === "plpgsql"
+			? {
+					kind: "stubConstant",
+					language: statement.language,
+					name: statement.name,
+					params: statement.params,
+					returns: statement.returns
+				}
+			: statement
+
+/** Every name `statement` reads as PostgreSQL resolves it (asResolved): each object, named type and qualified function
+ * it names and the schema of each, and each role it names, but the names it creates; each once, by its key. */
+const readNames = (statement: ManifestStatement): ReadonlyArray<ResolvedName> => {
+	const names = new Map<string, ResolvedName>()
+	const add = (n: ResolvedName): void => {
+		names.set(nameKey(n), n)
+	}
+	const object = (namespace: NameSpace, name: ObjectName): void => {
+		add(objectName(namespace, name))
+		add(schemaName(name.schema))
+	}
+	transformStatement(asResolved(statement), {
+		...identityHooks,
+		objectName: (n, namespace) => {
+			object(namespace, n)
+			return n
+		},
+		typeRef: (t) => {
+			if (t.kind === "named") {
+				object("type", t)
+			}
+			return t
+		},
+		functionRef: (f) => {
+			object("function", f)
+			return f
+		}
+	})
+	for (const role of rolesNamed(statement)) {
+		add(roleName(role))
+	}
+	for (const created of createdNames(statement)) {
+		names.delete(nameKey(created))
+	}
+	return [...names.values()]
+}
 
 /**
- * Every trigger of `objects` after the statement that first creates the table it is on and the one that first creates
- * the function it executes, in the order the installation runs its statements (each object's DDL in turn), read off
- * the DDL, never off the manifest's own edges: what PostgreSQL needs of a CREATE TRIGGER. A trigger whose table or
- * function no statement of the installation creates is a violation too. Each violation as a line.
+ * Every statement of `objects` after the statements that create what it reads, in the order the installation runs its
+ * statements (each object's DDL in turn), read off the DDL, never off the manifest's own edges or any kind's rank:
+ * what PostgreSQL needs of each statement, whichever kinds the reader and the read are (a row function after the domain
+ * its parameter is of, a domain after the constant its CHECK calls, a trigger after its table and its function). A
+ * schema object read in a schema the installation creates that no statement of it creates is a violation too. Each
+ * violation as a line.
  */
-export const triggersAfterTheirNeeds = (
-	objects: ReadonlyArray<{ readonly ident: string; readonly ddl: ReadonlyArray<SqlStatement> }>
+export const readsAfterTheirCreation = (
+	objects: ReadonlyArray<{ readonly ident: string; readonly ddl: ReadonlyArray<ManifestStatement> }>
 ): ReadonlyArray<string> => {
 	const statements = Arr.flatMap(objects, (o) =>
 		Arr.map(o.ddl, (statement) => ({ ident: o.ident, statement }))
 	)
 	const creator = new Map<string, number>()
 	for (const [step, { statement }] of statements.entries()) {
-		for (const name of createdName(statement)) {
-			if (!creator.has(name)) {
-				creator.set(name, step)
+		for (const name of createdNames(statement)) {
+			const key = nameKey(name)
+			if (!creator.has(key)) {
+				creator.set(key, step)
 			}
 		}
 	}
+	const inCreatedSchema = (n: ResolvedName): boolean =>
+		n.kind === "object" && creator.has(nameKey(schemaName(n.object.schema)))
 	return Arr.flatMap(statements, ({ ident, statement }, step) =>
-		Arr.flatMap(triggerNeeds(statement), (need: string) => {
-			const at = creator.get(need)
+		Arr.flatMap(readNames(statement), (read) => {
+			const at = creator.get(nameKey(read))
 			return at === undefined
-				? [`${ident} needs ${need}, which no statement creates`]
+				? inCreatedSchema(read)
+					? [`${ident} reads ${shownName(read)}, which no statement creates`]
+					: []
 				: at >= step
-					? [`${ident} before its ${need}`]
+					? [`${ident} before its ${shownName(read)}`]
 					: []
 		})
 	)

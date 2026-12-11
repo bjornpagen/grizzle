@@ -3,13 +3,13 @@
  * included, with the one login whose full role writes every relation (`oracleLogin`):
  *
  * - **Install order:** the manifest is the install order: phases in order, every edge from an earlier object to a later
- *   one, every trigger after its own table and the function it executes, read off its DDL, and each object kind after
- *   the kinds PostgreSQL needs before it, as the model of object kinds states them (the
- *   namespace before what it holds, types before tables, tables before what refers to or is built on them, a role
- *   before its memberships, its policies and its privileges, a schema of views before its views); every
- *   object needed and justified, and every constraint or index justified by a law or a program, but for the CHECKs
- *   that enforce a range or vector column's own type. The model is total over src's PhysicalKind by the union itself, so
- *   a new kind is a compile error here until its place is stated.
+ *   one, and every statement after the statements that create what it reads, read off its DDL as PostgreSQL resolves
+ *   it, whichever kinds the reader and the read are (a schema, a relation, a type, a function, a role), never by any
+ *   kind's rank: a row function after the domain its parameter is of, a domain after the constant its CHECK calls, a
+ *   trigger after its table and the function it executes, a grant after its role; every object needed and justified,
+ *   and every constraint or index justified by a law or a program, but for the CHECKs that enforce a range or vector
+ *   column's own type. What justifies a kind is total over src's PhysicalKind by the union itself, so a new kind is a
+ *   compile error here until its justification is stated.
  * - **No function, nothing of one:** a schema that declares no function (fn) installs no function owner, declared
  *   function or row type but a delta its laws alone justify, so what it drafts is what it drafted before a level could
  *   declare one.
@@ -24,7 +24,7 @@
  *
  * What the installed catalog holds is PostgreSQL's to judge, in the database suites.
  *
- * Oracles: the model of object kinds (kindModel); the declared order's installation, against the permuted one's; the
+ * Oracles: the statements' own reads and creations, and what justifies each kind (justifiedBy); the declared order's installation, against the permuted one's; the
  * naming door's rule of a declared name and of an identifier, restated, each broken name built by the rule it breaks.
  *
  * Features: a foreign key, a constant, a domain, a law index and a type CHECK; relations and statements reordered; each
@@ -34,7 +34,7 @@
 import { assert, defined } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
 import { shuffled } from "@bjornpagen/testing/gen"
-import { type Case, property } from "@bjornpagen/testing/property"
+import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
 import type { DeployPhase, PhysicalKind } from "#compiler/ir/products.ts"
 import { installOptions } from "#compiler/physical/install/compile.ts"
@@ -49,14 +49,14 @@ import {
 	generatedGen,
 	type IdentifierFault,
 	installed,
-	kindModel,
+	justifiedBy,
 	loginOver,
 	namesGen,
 	type OrderFeature,
 	type Slot,
 	spell,
 	type Spelling,
-	triggersAfterTheirNeeds,
+	readsAfterTheirCreation,
 	typeChecks
 } from "#test/support/unit/physical/install.fixtures.ts"
 
@@ -91,7 +91,6 @@ export const theFreshInstallationIsInInstallOrderEveryObjectNeededAndJustifiedEv
 					)
 				}
 				const creates = (kind: PhysicalKind) => Arr.some(objects, (o) => o.kind === kind)
-				const lastOf = (kind: PhysicalKind) => Arr.map(objects, (o) => o.kind).lastIndexOf(kind)
 				assert.ok(creates("schema"), "the installation creates its namespace")
 				/** A row type a law alone justifies: a delta a rule's judge reads, which no declared function is. */
 				const lawsRowType = (o: (typeof objects)[number]): boolean =>
@@ -107,15 +106,10 @@ export const theFreshInstallationIsInInstallOrderEveryObjectNeededAndJustifiedEv
 					[],
 					"a schema that declares no function installs no function owner, declared function or row type but a law's delta"
 				)
-				for (const [k, o] of objects.entries()) {
-					for (const before of kindModel[o.kind].after) {
-						assert.ok(lastOf(before) < k, `every ${before} before ${o.ident}`)
-					}
-				}
 				assert.deepEqual(
-					triggersAfterTheirNeeds(objects),
+					readsAfterTheirCreation(objects),
 					[],
-					"every trigger after its own table and the function it executes"
+					"every statement after the statements that create what it reads"
 				)
 				if (creates("foreignKey")) {
 					c.note("a foreign key")
@@ -135,7 +129,7 @@ export const theFreshInstallationIsInInstallOrderEveryObjectNeededAndJustifiedEv
 					const lawful = Arr.some(o.reasons, (r) => r.kind === "law" || r.kind === "access")
 					const typeCheck =
 						checks.has(o.ident) && Arr.every(o.reasons, (r) => r.kind === "enforcement")
-					switch (kindModel[o.kind].justified) {
+					switch (justifiedBy[o.kind]) {
 						case "any reason":
 							break
 						case "a law or a program":
@@ -152,9 +146,18 @@ export const theFreshInstallationIsInInstallOrderEveryObjectNeededAndJustifiedEv
 			}),
 		oracle: {
 			kind: "specification",
-			name: "the model of object kinds: what precedes each, and what justifies it"
+			name: "what each statement reads, as PostgreSQL resolves it, and what justifies each kind"
 		},
-		kept: [],
+		kept: [
+			{
+				token: ReplayToken(
+					"test/unit/physical/install.test.ts#theFreshInstallationIsInInstallOrderEveryObjectNeededAndJustifiedEveryEdgeKept:1f.2:1.h.0.1.1.0.0.0.0.0.0.0.0"
+				),
+				reason:
+					"one relation keyed by a text of a language proved in no NFC: its NFC CHECK's row function takes the text's domain, so it installs after that domain, which a rank of every constant before every domain refused (floor stream seed 0x47c39192, case 2, main 8f926915)",
+				since: "2026-12-11"
+			}
+		],
 		kills: [
 			{
 				file: "packages/engine/src/physical/obligations/graph.ts",
@@ -183,6 +186,12 @@ export const theFreshInstallationIsInInstallOrderEveryObjectNeededAndJustifiedEv
 				replacement:
 					'\t\t\tb.add({ ...guardTrigger("truncate", table, fn, reasons), phase: "setup" }, [fnNode])\n',
 				why: "A table's TRUNCATE trigger is created in Setup, before the table it is on, with no edge from it, so only the trigger's DDL tells: CREATE TRIGGER would name a table that does not yet exist."
+			},
+			{
+				file: "packages/engine/src/physical/obligations/graph.ts",
+				original: '\t\t\tdefined(after.get(to), "an object of the graph").add(from)\n',
+				replacement: "\t\t\tvoid from\n",
+				why: "The install order drops the edges an object's statements name (namedEdges), so a ready object takes its place by kind rank alone: an NFC CHECK's row function, a constant, is created before the text domain its parameter is of, which a rank of every constant before every domain accepted."
 			}
 		]
 	})
