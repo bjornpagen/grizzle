@@ -1,0 +1,21 @@
+8b4b73a3bb r-http-client#own-1 NC-HTTP-BODY
+48d16bfc w-frontend-rest#own-1 NC-PLAN-REFUSALS
+4c48eec85b mig-apply#own-1 NC-DATASTEP
+22df5cff83 c-batch#own-1 w-adapter-apply#own-2 NC-SESSION-TXN
+f2bf1dd48d mig-declared#own-1 NC-LEVEL-MOVE
+56f34ccead r-http-client#own-1 follow-up NC-HTTP-BODY
+07715ec98c mig-roles-ddl#own-1 mig-roles-ddl#own-2(places) NC-HEAD-GRANT
+5235846cb0 r-optimize#own-1 NC-CLOSED-KEY
+88e05ba641 w-adapter-apply#own-1 NC-SHARE-READBACK
+271f199c30 w-family-removals#own-1 NC-MEMBER-DELETE
+9e9107d2 oracle-restate (TEST, da8e539d) NC-PLAN-REFUSALS
+869f7f2c w-schedule#own-1 NC-PLAN-REFUSALS
+6a2f8a27 pred-term planted arm (TEST) NC-PLAN-REFUSALS
+79943d0c9e w-ddl-stored#own-1 NC-DATASTEP (follow-ups in progress)
+8cc2f179 w-runtime-fill#own-1 NC-KEYGEN-REFUSAL
+569cc748e2 w-ddl-stored#own-1 follow-ups NC-DATASTEP (OPEN: guard in Validate vs Structure)
+128c581f stale comment (8cc2f179 review) NC-KEYGEN-REFUSAL
+be82bc0890 mig-roles-ddl#own-2 clocks + position pairing + int8 brick NC-HEAD-GRANT
+6dbf09a1bb TRUNCATE guard with its table (ruling) NC-DATASTEP
+023293de mig-roles-ddl#own-3 NC-HEAD-GRANT
+063b10a639 t-text-nfc#own-1 generated-text NFC proof NC-NFC-CHECK

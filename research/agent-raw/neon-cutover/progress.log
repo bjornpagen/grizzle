@@ -17,3 +17,8 @@ b06 done: w-borrow#own-1 refusal (shared-call deadlock) -> queued on NC-SHARE-RE
 b04 done: t-text-nfc#own-1 data (NC-NFC-CHECK, with R3-UTF8-3); other t-text-nfc#own-2 (unicode version host vs PG unchecked)
 b05 done: refusals w-frontend-rest#own-1, w-schedule#own-1 (NC-PLAN-REFUSALS); other w-frontend-1#own-1
 b12 done: r-optimize#own-1 data (NC-CLOSED-KEY). ALL 13 BATCHES DONE.
+MAIN DECIDED: clocks option A (installation __now(), clock-mover role no members, no stamp clock param; drift reports mover members; operations.md) -> NC-HEAD-GRANT
+w-borrow#own-1 REVERSED to DISPROVED by NC-SHARE-READBACK at 271f199c: borrowing writes never drawn in shares (steps.ts sentWhere borrow always -> shares.ts sendsAlone); 278-case concurrent witness, no 40P01
+AFTER PIN (perf, other): 88e05ba6 appending carrier costs shares x carried bytes (re-read per share)
+LESSON: Neon finishes when the brief is minimal (no 50KB CONTRIBUTING/standard prefix) and the subject is a diff part with one Holds/Breaks question: diff-6a2f8a27 a+b both stop, ~$0.9 each
+ROUTED to NC-HEAD-GRANT: clocked.ts stampedFields pairs head.key/child by position (T-TIMEBACK, PIN5)

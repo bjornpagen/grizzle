@@ -28,3 +28,12 @@ Status: exhausted (Neon v2 cut off on thinking, no answer; no v3) | Neon answers
 **Files.** packages/grizzle/src/adapter/apply/run.ts, packages/grizzle/src/adapter/apply/shares.ts, packages/engine/src/write/borrow/statement.ts, packages/engine/src/write/borrow/plan.ts, packages/engine/src/runtime/write/steps.ts, docs/errors-and-concurrency.md
 
 **Witness sketch.** test/pg/isolation (new): unit U(k), relation R in U with a text payload; a ChangeSet inserting R members. Two calls, each with one fact at k=1 and one at k=2, each fact > 1 MiB so each call draws two shares, A ordered [k1,k2], B ordered [k2,k1]; a third session holds the advisory lock id of (U,k2) exclusively until both calls are past share 1 (pg_locks shows A waiting on k2's id and B granted k2? -- simpler: start A and B on two sessions, release the blocker); expect both to commit, red at main: one fails transient Deadlock (40P01). Upgrade variant: a member whose share reads U at k shared (e.g. a containment check under U) and a later share inserts at k.
+
+## Reversal (2026-12-10, fix lane NC-SHARE-READBACK, at main 271f199c)
+
+own-1 is DISPROVED: a write that borrows in flight is never drawn in shares. Its borrow step is always sent
+(runtime/write/steps.ts sentWhere: borrow -> always), so adapter/apply/shares.ts sendsAlone is true and drawShares binds
+the call whole with its one ordered borrow statement. Witness run at main: two concurrent member-insert calls in one unit
+kind, each past half a share, keys in opposite or rotated orders, a third session holding the table in SHARE mode until
+both waited; pg_locks showed one call's single borrow holding both keys' advisory locks while the other waited; 278
+cases, both calls always committed, no 40P01.

@@ -28,21 +28,27 @@ Each slice folder holds verdicts.md and verdicts.json; alert-*.md for data/secur
 
 | Finding | Severity | Title | Fix lane | Landed |
 |---|---|---|---|---|
-| mig-declared#own-1 | data | A stored relation moved to another level of its schema is dropped with its rows and created empty, with no dec | NC-LEVEL-MOVE | pending |
-| mig-apply#own-1 | data | A rerun after a stop within a no-transaction file reruns its person-written statements that committed | NC-DATASTEP | pending |
-| mig-roles-ddl#own-1 | security | A filtered deleter of a place's relation holds table-wide SELECT and DELETE on the place's head table (no row  | NC-HEAD-GRANT | pending |
-| mig-roles-ddl#own-2 | data | A role holding INSERT on a place's (or clock's) relation through a filtered entry may call the head's SECURITY | NC-HEAD-GRANT | pending |
-| mig-roles-ddl#own-3 | refusal | A role whose owner update rewrites a member's copies holds column UPDATE/SELECT on the member (copyGrants) but | NC-HEAD-GRANT | pending |
-| w-frontend-rest#own-1 | refusal | An insert that stamps a clock is refused (stampedApart statements) for any role whose claims bind the relation | NC-PLAN-REFUSALS | pending |
-| w-schedule#own-1 | refusal | A later part's bound rows that read what an earlier single stratum writes crash compile when that stratum's sh | NC-PLAN-REFUSALS | pending |
-| w-borrow#own-1 | refusal | A call drawn in shares takes its unit locks share by share, in the caller's fact order, so two concurrent call | NC-SHARE-READBACK | pending |
-| w-family-removals#own-1 | data | A family member's delete removes the stored row at its key even where the stored row is a different fact | NC-MEMBER-DELETE | pending |
-| w-runtime-fill#own-1 | refusal | An insert computing a field a key generation reads compiles and is refused at every call (factShape) | NC-KEYGEN-REFUSAL | pending |
-| w-adapter-apply#own-1 | data | A call drawn in shares returns a read-back over only its last share's carried delta | NC-SHARE-READBACK | pending |
-| w-ddl-stored#own-1 | data | TRUNCATE of a mutable table bypasses every judged law and stored-relation upkeep over it (a data step can comm | NC-DATASTEP | pending |
-| r-optimize#own-1 | data | R07 drops the key check of a one-fact closed relation fixed by a parameter: a read returns rows at a key the r | NC-CLOSED-KEY | pending |
-| c-batch#own-1 | refusal | An interruption between flights of a call drawn in shares leaves its transaction open on a pooled session; the | NC-SESSION-TXN | pending |
-| t-text-nfc#own-1 | data | No database NFC check: a generated, derived or direct write stores text in no NFC, which grizzle then refuses  | NC-NFC-CHECK | pending |
+| mig-declared#own-1 | data | A stored relation moved to another level of its schema is dropped with its rows and created empty, with no dec | NC-LEVEL-MOVE | f2bf1dd4 |
+| mig-apply#own-1 | data | A rerun after a stop within a no-transaction file reruns its person-written statements that committed | NC-DATASTEP | 4c48eec8 |
+| mig-roles-ddl#own-1 | security | A filtered deleter of a place's relation holds table-wide SELECT and DELETE on the place's head table (no row  | NC-HEAD-GRANT | 07715ec9 |
+| mig-roles-ddl#own-2 | data | A role holding INSERT on a place's (or clock's) relation through a filtered entry may call the head's SECURITY | NC-HEAD-GRANT | 07715ec9 (places), be82bc08 (clocks, int8, pairing) |
+| mig-roles-ddl#own-3 | refusal | A role whose owner update rewrites a member's copies holds column UPDATE/SELECT on the member (copyGrants) but | NC-HEAD-GRANT | 023293de |
+| w-frontend-rest#own-1 | refusal | An insert that stamps a clock is refused (stampedApart statements) for any role whose claims bind the relation | NC-PLAN-REFUSALS | 48d16bfc |
+| w-schedule#own-1 | refusal | A later part's bound rows that read what an earlier single stratum writes crash compile when that stratum's sh | NC-PLAN-REFUSALS | 869f7f2c |
+| w-borrow#own-1 | refusal | A call drawn in shares takes its unit locks share by share, in the caller's fact order, so two concurrent call | NC-SHARE-READBACK | none: DISPROVED at 271f199c by the fix lane (borrowing writes are never drawn in shares; 278-case concurrent witness) |
+| w-family-removals#own-1 | data | A family member's delete removes the stored row at its key even where the stored row is a different fact | NC-MEMBER-DELETE | 271f199c |
+| w-runtime-fill#own-1 | refusal | An insert computing a field a key generation reads compiles and is refused at every call (factShape) | NC-KEYGEN-REFUSAL | 8cc2f179 (+128c581f) |
+| w-adapter-apply#own-1 | data | A call drawn in shares returns a read-back over only its last share's carried delta | NC-SHARE-READBACK | 88e05ba6 |
+| w-ddl-stored#own-1 | data | TRUNCATE of a mutable table bypasses every judged law and stored-relation upkeep over it (a data step can comm | NC-DATASTEP | 79943d0c, 569cc748, 6dbf09a1 |
+| r-optimize#own-1 | data | R07 drops the key check of a one-fact closed relation fixed by a parameter: a read returns rows at a key the r | NC-CLOSED-KEY | 5235846c |
+| c-batch#own-1 | refusal | An interruption between flights of a call drawn in shares leaves its transaction open on a pooled session; the | NC-SESSION-TXN | 22df5cff (with w-adapter-apply#own-2) |
+| t-text-nfc#own-1 | data | No database NFC check: a generated, derived or direct write stores text in no NFC, which grizzle then refuses  | NC-NFC-CHECK | database CHECK 89e9daef (lane R3-UTF8-3); generated-text proof 063b10a6 (NC-NFC-CHECK) |
+
+Also landed from the round: r-http-client#own-1 (security by main's ruling: the HTTP body read only after the token is
+verified, one bound) 8b4b73a3 + 56f34cce; w-adapter-apply#own-2 22df5cff; the writeOracle red the lanes classified TEST
+(first bad da8e539d) 9e9107d2 + 6a2f8a27. Fix lanes reviewed their diffs with Neon before landing; the measured way to get
+a Neon verdict on code is a minimal brief, the deciding source attached, one Holds/Breaks question per slice (e.g. split by
+expression kind): diff-6a2f8a27/, w-runtime-fill/neon-own-1/.
 
 ## PROVED other (recorded)
 
