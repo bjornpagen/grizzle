@@ -68,7 +68,12 @@ import type { ScopeEscape } from "#compiler/sql/scope.ts"
 import { identityHooks, transformExpr, transformStatement } from "#compiler/sql/transform.ts"
 import type { Holes, WildOperator } from "#test/support/kernel/sqlgen.ts"
 import { noHoles } from "#test/support/kernel/sqlgen.ts"
-import { type auditStatementViolations, meetsStoredRow } from "#test/support/oracle/verify/sql.ts"
+import {
+	type auditStatementViolations,
+	holdsSettings,
+	meetsStoredRow,
+	statementShape
+} from "#test/support/oracle/verify/sql.ts"
 import { transformOperand } from "#test/support/sql.ts"
 
 /**
@@ -2378,29 +2383,6 @@ const word = (t: Token | undefined): string | undefined =>
 	t?.kind === "word" ? t.upper : undefined
 const isPunct = (t: Token | undefined, p: string): boolean => t?.kind === "punct" && t.text === p
 
-/**
- * What a statement is, by its first words, as the discipline's exceptions name it: table DDL, whose column
- * definitions may say NOT NULL, and a role's or a function's settings, whose values are bare strings.
- */
-type TextShape = "createTable" | "alterTable" | "settings" | "other"
-
-const textShape = (tokens: ReadonlyArray<Token>): TextShape => {
-	const [a, b, c, d] = [word(tokens[0]), word(tokens[1]), word(tokens[2]), word(tokens[3])]
-	if (a === "CREATE" && (b === "TABLE" || ((b === "TEMPORARY" || b === "TEMP") && c === "TABLE"))) {
-		return "createTable"
-	}
-	if (a === "ALTER" && b === "TABLE") {
-		return "alterTable"
-	}
-	if (a === "ALTER" && b === "ROLE") {
-		return "settings"
-	}
-	if (a === "CREATE" && (b === "FUNCTION" || (b === "OR" && c === "REPLACE" && d === "FUNCTION"))) {
-		return "settings"
-	}
-	return "other"
-}
-
 /** The paren depth after each token. */
 const depthsAfter = (tokens: ReadonlyArray<Token>): ReadonlyArray<number> => {
 	let depth = 0
@@ -2505,7 +2487,7 @@ const textBreakEntries = textBreakTable([
 		rule: "null",
 		variants: (text) => {
 			const tokens = tokensOf(text)
-			const shape = textShape(tokens)
+			const shape = statementShape(tokens)
 			const depths = depthsAfter(tokens)
 			return Arr.flatMap(tokens, (t, i) => {
 				if (
@@ -2527,7 +2509,7 @@ const textBreakEntries = textBreakTable([
 		rule: "null",
 		variants: (text) => {
 			const tokens = tokensOf(text)
-			const shape = textShape(tokens)
+			const shape = statementShape(tokens)
 			if (shape !== "createTable" && shape !== "alterTable") {
 				return []
 			}
@@ -2542,7 +2524,7 @@ const textBreakEntries = textBreakTable([
 	{
 		name: "a SET of a parameter to a bare string outside a role's or a function's settings",
 		rule: "untypedLiteral",
-		variants: appended("SET jit = 'off'", (tokens) => textShape(tokens) !== "settings")
+		variants: appended("SET jit = 'off'", (tokens) => !holdsSettings(statementShape(tokens)))
 	},
 	{
 		name: "RAISE outside PL/pgSQL",
@@ -2554,7 +2536,7 @@ const textBreakEntries = textBreakTable([
 		rule: "untypedLiteral",
 		variants: (text) => {
 			const tokens = tokensOf(text)
-			if (textShape(tokens) !== "settings") {
+			if (!holdsSettings(statementShape(tokens))) {
 				return []
 			}
 			return Arr.flatMap(tokens, (t) => {

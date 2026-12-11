@@ -3143,7 +3143,7 @@ type StatementShape =
 	| "plBody"
 
 /** The shape of a SQL statement a script holds, by its first words (`StatementShape`). */
-const statementShape = (tokens: ReadonlyArray<Token>): Exclude<StatementShape, "plBody"> => {
+export const statementShape = (tokens: ReadonlyArray<Token>): Exclude<StatementShape, "plBody"> => {
 	const w = (i: number): string | undefined => {
 		const t = tokens[i]
 		return t?.kind === "word" ? t.upper : undefined
@@ -3184,6 +3184,10 @@ const statementShape = (tokens: ReadonlyArray<Token>): Exclude<StatementShape, "
 	}
 	return "other"
 }
+
+/** Whether a statement of `shape` states settings, a role's or a function's, whose values are bare strings. */
+export const holdsSettings = (shape: StatementShape): boolean =>
+	shape === "settings" || shape === "function"
 
 /**
  * The prefixes of the string constants grizzle writes, each held to its cast as any string: a bit string's hex digits,
@@ -3567,7 +3571,7 @@ class TextAuditor {
 				const setsParameter =
 					isWord(tokens[i - 3], "SET") ||
 					(isPunct(tokens[i - 3], ".") && isWord(tokens[i - 5], "SET"))
-				if ((shape === "settings" || shape === "function") && assigned && setsParameter) {
+				if (holdsSettings(shape) && assigned && setsParameter) {
 					break
 				}
 				if (

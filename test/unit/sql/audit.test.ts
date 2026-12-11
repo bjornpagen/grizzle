@@ -565,9 +565,25 @@ export const aPrintedStatementBrokenAtOneTokenIsRefusedByTheTextAuditForExactlyT
 					reason:
 						"Payroll's shift, its stored hours a CASE whose ELSE the break drops, printing as a partial generation's guarded term does: the text audit admitted it by its shape alone, where the statement holds two partial generations and the text three guarded terms (rotating 0x9add1c84, case 312)",
 					since: "2026-11-26"
+				},
+				{
+					token: ReplayToken(
+						"test/unit/sql/audit.test.ts#aPrintedStatementBrokenAtOneTokenIsRefusedByTheTextAuditForExactlyTheRuleItBreaks@small-stack:-:3.2.jnz.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0"
+					),
+					reason:
+						"the rule judge's marker, CREATE UNLOGGED TABLE (\"nonce\" pg_catalog.uuid NOT NULL), drafted along shop: the break read a statement's shape by a copy of its own that knew CREATE TABLE and CREATE TEMPORARY TABLE but not CREATE UNLOGGED TABLE, so it planted NOT NULL after the marker's column name as outside a column definition, which the audit, reading the shape as table DDL, admits; the break now reads the audit's one statementShape",
+					since: "2026-12-11"
 				}
 			],
 			kills: [
+				{
+					file: "test/unit/sql/audit/operators.ts",
+					original:
+						'\t\t\tconst shape = statementShape(tokens)\n\t\t\tconst depths = depthsAfter(tokens)\n\t\t\treturn Arr.flatMap(tokens, (t, i) => {\n\t\t\t\tif (\n\t\t\t\t\tt.kind !== "quotedIdent" ||',
+					replacement:
+						'\t\t\tconst shape = word(tokens[1]) === "UNLOGGED" ? "other" : statementShape(tokens)\n\t\t\tconst depths = depthsAfter(tokens)\n\t\t\treturn Arr.flatMap(tokens, (t, i) => {\n\t\t\t\tif (\n\t\t\t\t\tt.kind !== "quotedIdent" ||',
+					why: "The NOT NULL break reads CREATE UNLOGGED TABLE as no table DDL again, as its own copy of the shapes did: it plants NOT NULL after the judge's marker's column name, which the audit admits as a column's, and the kept token fails."
+				},
 				{
 					file: "test/support/oracle/verify/sql.ts",
 					original:
