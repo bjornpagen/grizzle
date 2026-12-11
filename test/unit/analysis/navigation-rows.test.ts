@@ -261,6 +261,18 @@ export const anImportAMemberReadsAtAParameterIsNavigatedFromIt = property.explor
 				replacement:
 					'\t\t\t\t(n, arm) => (arm.one === "unread" ? n : Math.max(n === "unread" ? arm.one : n, arm.one)),',
 				why: "A conjunction counts an import of one rule that splits in turn as no read: the child's attempted items, the wrapped union of sessions joined to Attempt, are no join to navigation, read as written, Attempt no step keyed at the child and the item; it fails the case of the union under a one-rule import."
+			},
+			{
+				file: "packages/engine/src/analysis/theory/navigate.ts",
+				original: "\treturn { one, most, every, filtersJoin }",
+				replacement: "\treturn { one, most: one, every: one, filtersJoin }",
+				why: "A rule's conjunctions read as many relations as the rule itself, none where it splits: the child's attempted items, the wrapped union of sessions joined to Attempt, are no join to navigation, read as written, Attempt no step keyed at the child and the item; it fails the case of the union under a one-rule import."
+			},
+			{
+				file: "packages/engine/src/analysis/theory/navigate.ts",
+				original: "\t\t\tif (!splits(arm) || !someConjunctionJoins(interned.reads(arm))) {",
+				replacement: "\t\t\tif (true || !someConjunctionJoins(interned.reads(arm))) {",
+				why: "A rule that splits is navigated as one conjunction, its unions inlined where navigation keeps them whole: the join of Attempt to the wrapped union of sessions is read as written, Attempt no step keyed at the child and the item; it fails the case of the union under a one-rule import."
 			}
 		]
 	}

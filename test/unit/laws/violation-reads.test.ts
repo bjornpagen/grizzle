@@ -379,20 +379,6 @@ export const aUnitLocalRulesJudgeAndCheckReadEachStepByWhatTheStepsBeforeItBound
 				replacement: "\t\t\t\tquery,\n",
 				why: "The judge reads its queries as written (physical/ddl/rules.ts lowerJudged), a join of every relation a probe reads, which PostgreSQL may plan as a product it filters; it fails the containments' cases by their judged statements' loose joins."
 			},
-
-			{
-				file: "packages/engine/src/analysis/theory/navigate.ts",
-				original: "\treturn { one, most, every, filtersJoin }",
-				replacement: "\treturn { one, most: one, every: one, filtersJoin }",
-				why: "A filter of a rule over an import of several rules is read as written, Two's two rules over ops each a core of the three reads ops joins, derived whole and anti-joined to Known by PostgreSQL's estimates; it fails the containment's case."
-			},
-
-			{
-				file: "packages/engine/src/analysis/theory/navigate.ts",
-				original: "\t\t\tif (!splits(arm) || !someConjunctionJoins(interned.reads(arm))) {",
-				replacement: "\t\t\tif (true || !someConjunctionJoins(interned.reads(arm))) {",
-				why: "A rule over Either, a union of Op's and Item's rows, is read as written beside its negation of Two, which is derived whole and anti-joined to it; it fails the union's case."
-			},
 			{
 				file: "packages/engine/src/analysis/theory/navigate.ts",
 				original: "\t\tconst query = navigateQuery(inside.query, loc, columns, sharing, interned)",
@@ -455,7 +441,6 @@ export const aRulesCheckOverEveryRowStartsAtAReadContainedInAnother = property.e
 				replacement: "\tconst contained = undefined\n",
 				why: "A check starts at the first stored match its arm declares, Item, every item read where Rare's few marks, each beside an item, would do; it fails the case of Item read whole and matched first beside Rare contained in it."
 			},
-
 			{
 				file: "packages/engine/src/analysis/theory/query.ts",
 				original:
@@ -463,7 +448,6 @@ export const aRulesCheckOverEveryRowStartsAtAReadContainedInAnother = property.e
 				replacement: "\t\t\t\t\treturn true\n",
 				why: "A containment anchors a check whatever its fields bind, so Rare at (doc, mark), which the rule reads beside no item at mark, goes before Item; it fails the case of a containment at other fields."
 			},
-
 			{
 				file: "packages/engine/src/analysis/theory/query.ts",
 				original: "\t\treturn !restricts.some(own)\n",
@@ -566,7 +550,6 @@ export const aChainReadsFirstTheLookupTheSchemasKeysAndContainmentsOrderFirst = 
 				replacement: "\t\t\tfalse",
 				why: "Only the contained lookup is ever ordered first by a containment: Element at (doc, parent), keyed at more than Expr's image (doc), is not, and Expr goes first again; it fails the cases that walk down under the containment over every row."
 			},
-
 			{
 				file: "packages/engine/src/analysis/theory/unit.ts",
 				original: "\t\tparts.containments.filter((c) => c.selection.length === 0),",
