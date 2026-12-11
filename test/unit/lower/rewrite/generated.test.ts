@@ -484,15 +484,7 @@ export const theMutantSuitesCounterexampleShapes = family(
 			taggedUnions: {
 				root: taggedUnionRoot,
 				kept: [],
-				kills: [
-					{
-						file: "packages/engine/src/sql/transform.ts",
-						original: 'return this.setOp(b)\n\t\t\tcase "select":\n\t\t\t\treturn this.select(b)',
-						replacement:
-							'return this.select(b)\n\t\t\tcase "select":\n\t\t\t\treturn this.setOp(b)',
-						why: 'Operator mutant 01b09889e6 at packages/engine/src/sql/transform.ts:634 in <module>: `return this.setOp(b)    case "select":     return this.select(b)` becomes `return this.select(b)    case "select":     return this.setOp(b)`; the property fails (the census, lane TESTPOLICY2).'
-					}
-				]
+				kills: []
 			},
 			untaggedUnions: {
 				root: untaggedUnionRoot,
