@@ -235,14 +235,15 @@ export const noStatementPlansAConstantOfATablesChecksOrGenerations = property.ex
 			},
 			{
 				file: "packages/engine/src/physical/ddl/row-functions.ts",
-				original: "\t\tbytes > inlineLiteralMaxBytes\n",
-				replacement: "\t\tbytes > 2 * inlineLiteralMaxBytes\n",
+				original: "\treturn reads.data || reads.literalBytes > inlineLiteralMaxBytes\n",
+				replacement: "\treturn reads.data || reads.literalBytes > 2 * inlineLiteralMaxBytes\n",
 				why: "Literals up to twice the bound stay inline, so a statement writing its table reads back literals whose bytes cost it more than a row's call of the function."
 			},
 			{
 				file: "packages/engine/src/physical/ddl/row-functions.ts",
-				original: "\t\tnodes.some((e) => matchedLanguage(scope, e) !== undefined) ||\n",
-				replacement: "\t\tnodes.some(() => false) ||\n",
+				original:
+					"called.some(scope.readsConstant) || nodes.some((e) => matchedLanguage(scope, e) !== undefined)",
+				replacement: "called.some(scope.readsConstant) || nodes.some(() => false)",
 				why: "A pattern whose spelling's ARE is short stays inline, so a statement writing its table reads it back, and two spellings of one language install different objects."
 			},
 			{

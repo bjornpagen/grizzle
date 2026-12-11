@@ -49,6 +49,14 @@ export type StorableText = WellFormedText & { readonly [storableBrand]: true }
 const firstNfcSensitiveUnit = 0x300
 
 /**
+ * The class of the code points at or past firstNfcSensitiveUnit, spelled in PostgreSQL's ARE as the complement of U+0001
+ * to the code point before it, `[^\x01-\u02ff]`, since no stored text holds NUL: a text no match of it finds is in NFC,
+ * read without normalizing it. A stored text's NFC check matches it before it normalizes (physical/text/storage.ts
+ * NfcTest).
+ */
+export const nfcSensitiveClass = `[^\\x01-\\u${(firstNfcSensitiveUnit - 1).toString(16).padStart(4, "0")}]`
+
+/**
  * The code points every text over which is in NFC, read without normalizing it: those below U+0300
  * (firstNfcSensitiveUnit). Each is NFC_Quick_Check=Yes of combining class 0, so a text has a normalization boundary
  * before each (UAX #15 section 9, ICU's hasBoundaryBefore): the NFC of a text split there is the NFC of its two parts

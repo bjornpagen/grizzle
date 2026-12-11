@@ -163,7 +163,7 @@ const nfcSchemaOf = (name: string) => {
 	return { level, world }
 }
 
-const nfcVersion = (name: string) => {
+export const nfcVersion = (name: string) => {
 	const { level, world } = nfcSchemaOf(name)
 	return { schema: level, logins: [world.server] }
 }

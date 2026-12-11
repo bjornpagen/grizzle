@@ -122,9 +122,9 @@ export const aFreeTextsColumnCarriesTheNfcCheckAnAsciiCodesNonePostgresqlRefuses
 			},
 			{
 				file: "packages/engine/src/physical/text/storage.ts",
-				original: '\t\teq(call("octet_length", [value]), call("char_length", [value])),',
-				replacement: '\t\teq(call("octet_length", [value]), call("octet_length", [value])),',
-				why: "The CHECK's ASCII test holds of every text, so a decomposed title is stored."
+				original: '=>\n\teq(call("octet_length", [value]), call("char_length", [value]))\n',
+				replacement: '=>\n\teq(call("octet_length", [value]), call("octet_length", [value]))\n',
+				why: "The CHECK's ASCII guard holds of every text, so a decomposed title is stored."
 			},
 			{
 				file: "packages/grizzle/src/adapter/witness/classify.ts",

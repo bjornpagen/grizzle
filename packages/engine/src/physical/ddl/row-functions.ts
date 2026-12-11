@@ -32,6 +32,7 @@ import { utf8Length } from "@bjornpagen/grizzle-text/utf8"
  */
 import { type Identity, identity } from "#compiler/core/identity.ts"
 import type { LiteralValue, TypeRef } from "#compiler/core/literal.ts"
+import { isNfcGuard } from "#compiler/physical/text/storage.ts"
 import type {
 	ConstantDefinition,
 	CreateConstant,
@@ -148,12 +149,16 @@ export const byLanguage = (languageOf: RowScope["languageOf"], e: Expr): Expr =>
 }
 
 /**
- * Whether an expression of a table's row is its row function's: it calls an installed constant, it matches a pattern,
- * or its literals hold more bytes together than inlineLiteralMaxBytes. A pattern is data of its language whatever its
- * spelling's length, so an expression matching one is a row function however the installation spells it, and two
- * spellings of one language install the same objects.
+ * What PostgreSQL's planning of an expression of a table's row reads beyond its structure, for every statement that
+ * writes the table (the module header): the bytes its literals hold together, and whether it calls an installed
+ * constant or matches a pattern.
  */
-const hoists = (scope: RowScope, expr: Expr): boolean => {
+interface PlanningReads {
+	readonly literalBytes: number
+	readonly data: boolean
+}
+
+const planningReads = (scope: RowScope, expr: Expr): PlanningReads => {
 	const nodes: Array<Expr> = []
 	const called: Array<QualifiedFunctionRef> = []
 	transformExpr(expr, {
@@ -167,15 +172,25 @@ const hoists = (scope: RowScope, expr: Expr): boolean => {
 			return fn
 		}
 	})
-	const bytes = nodes.reduce(
-		(sum, e) => sum + (e.kind === "literal" ? literalBytes(e.value) : 0),
-		0
-	)
-	return (
-		called.some(scope.readsConstant) ||
-		nodes.some((e) => matchedLanguage(scope, e) !== undefined) ||
-		bytes > inlineLiteralMaxBytes
-	)
+	return {
+		literalBytes: nodes.reduce(
+			(sum, e) => sum + (e.kind === "literal" ? literalBytes(e.value) : 0),
+			0
+		),
+		data:
+			called.some(scope.readsConstant) || nodes.some((e) => matchedLanguage(scope, e) !== undefined)
+	}
+}
+
+/**
+ * Whether an expression of a table's row is its row function's: it calls an installed constant, it matches a pattern,
+ * or its literals hold more bytes together than inlineLiteralMaxBytes. A pattern is data of its language whatever its
+ * spelling's length, so an expression matching one is a row function however the installation spells it, and two
+ * spellings of one language install the same objects.
+ */
+const hoists = (scope: RowScope, expr: Expr): boolean => {
+	const reads = planningReads(scope, expr)
+	return reads.data || reads.literalBytes > inlineLiteralMaxBytes
 }
 
 /** A row function's definition: its parameters, the columns it reads, its result type and its body. */
@@ -206,9 +221,11 @@ const identified = (
 })
 
 /**
- * `expr`, an expression of a table's row returning `returns`, as the CHECK or the generation states it: `expr` itself
- * where it stays inline (`hoists`); else, a conjunction or a disjunction some of whose operands stay inline together,
- * those operands first, in their order, then the call of its row function on the rest (`called`), so a row they decide,
+ * `expr`, an expression of a table's row returning `returns`, as the CHECK or the generation states it: a stored
+ * text's NFC check, an OR led by its ASCII guard (physical/text/storage.ts isNfcGuard), as that guard inline and then
+ * the call of its row function on the rest, so an ASCII or absent text, the common row, calls nothing and no writing
+ * statement plans the rest's literals; `expr` itself where it stays inline (`hoists`); else, a conjunction or a
+ * disjunction some of whose operands stay inline together, those operands first, in their order, then the call of its row function on the rest (`called`), so a row they decide,
  * a row outside a selection's IN-list or one whose first condition already holds, calls no function: PostgreSQL
  * evaluates an AND's and an OR's operands in the order it holds them and stops at the first that decides it
  * (execExprInterp.c EEOP_BOOL_AND_STEP, EEOP_BOOL_OR_STEP); else the call of its row function on the whole expression.
@@ -222,6 +239,12 @@ const rowExpression = (
 	returns: TypeRef,
 	install: (fn: RowFunction) => void
 ): Expr => {
+	if (expr.kind === "or") {
+		const [first, ...rest] = expr.args
+		if (isNonEmpty(rest) && isNfcGuard(first)) {
+			return or([first, called(scope, or(rest), types.boolean, install)])
+		}
+	}
 	if (!hoists(scope, expr)) {
 		return expr
 	}

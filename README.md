@@ -223,8 +223,8 @@ CREATE TABLE "blog"."post" (
   "body" "pg_catalog"."text" COLLATE "pg_catalog"."pg_c_utf8" NOT NULL,
   "status" "blog"."status" NOT NULL,
   CONSTRAINT "__post_pk_dyy23qj6j2" PRIMARY KEY ("org", "slug"),
-  CONSTRAINT "__post_nfc_title_j6zlb2ytqi" CHECK (("pg_catalog"."octet_length"("title") = "pg_catalog"."char_length"("title") OR "pg_catalog"."is_normalized"("title", 'NFC'::"pg_catalog"."text")) IS TRUE),
-  CONSTRAINT "__post_nfc_body_n6osp36yhd" CHECK (("pg_catalog"."octet_length"("body") = "pg_catalog"."char_length"("body") OR "pg_catalog"."is_normalized"("body", 'NFC'::"pg_catalog"."text")) IS TRUE)
+  CONSTRAINT "__post_nfc_title_j6zlb2ytqi" CHECK (("pg_catalog"."octet_length"("title") = "pg_catalog"."char_length"("title") OR "blog"."__row_ozasnpnfl7"("title")) IS TRUE),
+  CONSTRAINT "__post_nfc_body_n6osp36yhd" CHECK (("pg_catalog"."octet_length"("body") = "pg_catalog"."char_length"("body") OR "blog"."__row_ghqdobjeyl"("body")) IS TRUE)
 );
 ```
 
