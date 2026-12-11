@@ -138,10 +138,13 @@ export const anExactFieldIsArithmeticsExactTypeAtNumericsOwnLimitAndHoldsEveryVa
 					)
 					assert.ok(sameHost(codec.convert(value.text), value), `${shown}: the codec's reading`)
 					assert.ok(
-						sameHost(succeeded(parseScalar(wireScalarOf(field.scalar), value.text)), value),
+						sameHost(
+							succeeded(parseScalar(wireScalarOf(field.scalar, "exact"), value.text)),
+							value
+						),
 						`${shown}: the wire's parse at the field's spec`
 					)
-					const spec = wireScalarOf(exactType(carrier, edge))
+					const spec = wireScalarOf(exactType(carrier, edge), "exact")
 					const greatest = (10n ** BigInt(edge) - 1n).toString()
 					const past = (10n ** BigInt(edge)).toString()
 					assert.ok(

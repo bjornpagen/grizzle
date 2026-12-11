@@ -384,10 +384,11 @@ const roleOf = (
 			)
 		)
 		const refusals = refusalsOf(role)
-		const wire = roleWire({ refusals })
+		const schema = role.artifacts.names.schema
+		const wire = roleWire({ refusals }, schema)
 		const members = yield* Result.all(
 			Arr.map(forms, (form) =>
-				toResult(memberWire(form, name, wire)).pipe(
+				toResult(memberWire(form, name, schema, wire)).pipe(
 					Result.map((own): ServedMember => ({ ...form, wire: own })),
 					Result.mapError(refusedProgram(name, form.name))
 				)

@@ -172,7 +172,7 @@ export const numericP0RefusesNaNAtEveryDoor = property.explore(int(1, 1000), {
 			c.note("a cast's proof refuses NaN")
 			assert.equal(castFrom(0), undefined, `${shown}: a cast from numeric(${precision}, 0)`)
 			c.note("a cast's proof admits an integer")
-			assert.ok(!parseScalar(wireScalarOf(type), "NaN").ok, `${shown}: the wire's NaN`)
+			assert.ok(!parseScalar(wireScalarOf(type, "integers"), "NaN").ok, `${shown}: the wire's NaN`)
 			c.note("the wire refuses NaN")
 		}),
 	oracle: { kind: "specification", name: "numeric(p, 0) holds no NaN" },

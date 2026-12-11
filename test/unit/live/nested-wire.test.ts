@@ -45,10 +45,8 @@ export const aNestedInsertsWireProjectsEveryNestingTheWriteCompilerAcceptsAndRou
 		kills: [
 			{
 				file: "packages/engine/src/live/member.ts",
-				original:
-					"\t\t\t\t{ headings: [scalarHeading(nesting.own)], families: familiesOf(nesting.relation) },",
-				replacement:
-					"\t\t\t\t{ headings: [scalarHeading(nesting.top)], families: familiesOf(nesting.relation) },",
+				original: "\t\t\t\t\theadings: [scalarHeading(nesting.own, schema)],",
+				replacement: "\t\t\t\t\theadings: [scalarHeading(nesting.top, schema)],",
 				why: "A nested input's own level is read by the heading at the top, so a tree's roots refuse."
 			},
 			{

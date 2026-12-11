@@ -140,13 +140,20 @@ class LeafSchemas {
 	readonly #carriers = new Map<string, WireSchema>()
 	readonly #leaves = new Map<ServedLeaf, WireSchema>()
 
+	/** The root schema of the document's installation, which its domains' identities name. */
+	readonly #schema: string
+
+	constructor(schema: string) {
+		this.#schema = schema
+	}
+
 	/** A leaf's schema, built once for the document. */
 	readonly of = (leaf: ServedLeaf): WireSchema =>
 		this.#leaves.getOrInsertComputed(leaf, (l) => leafSchema(l, this.#carrierOf))
 
 	/** A type's carrier's schema, built once for its spec. */
 	readonly #carrierOf = (type: ScalarType): WireSchema => {
-		const spec = wireScalarOf(type)
+		const spec = wireScalarOf(type, this.#schema)
 		return this.#carriers.getOrInsertComputed(jsonText(spec), () => scalarSchema(spec))
 	}
 }
@@ -389,7 +396,7 @@ const operationOf = (
 	member: ServedMember,
 	leaves: LeafSchemas
 ): Result.Result<Operation, CompileError> =>
-	Result.map(memberShape(member, role.name), (shape): Operation => {
+	Result.map(memberShape(member, role.name, file.schema), (shape): Operation => {
 		const operationId = `${role.name}.${member.name}`
 		const items = eventsOf(shape, witness, operationId, leaves)
 		const deed = deedOf(shape)
@@ -730,9 +737,9 @@ const openApiDocument = (file: ServedFile): Result.Result<Json, CompileError> =>
 	const operations: Array<Operation> = []
 	const tags: Array<Json> = []
 	const roles: Array<readonly [string, DocumentWire["roles"][string]]> = []
-	const leaves = new LeafSchemas()
+	const leaves = new LeafSchemas(file.schema)
 	for (const role of file.roles) {
-		const witness = witnessSchema(roleWitness(role), leaves.of)
+		const witness = witnessSchema(roleWitness(role, file.schema), leaves.of)
 		const read = Result.each(role.members, (member) =>
 			operationOf(file, role, witness, member, leaves)
 		)

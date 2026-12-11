@@ -29,7 +29,14 @@ import { sha256Hex } from "#compiler/core/sha256.ts"
 import { isIntegerTypmod } from "#compiler/ir/carriers.ts"
 import type { CallerParamDecl } from "#compiler/ir/products.ts"
 import type { Heading } from "#compiler/ir/rel.ts"
-import { baseOf, codeHandles, sameScalarType, type ScalarType } from "#compiler/ir/scalar.ts"
+import {
+	baseOf,
+	codeHandles,
+	type DomainInfo,
+	type PlainType,
+	sameScalarType,
+	type ScalarType
+} from "#compiler/ir/scalar.ts"
 import type { Shape } from "#compiler/live/events.ts"
 import {
 	type MemberShape,
@@ -49,8 +56,16 @@ import {
 	type WireParam,
 	type WireRecord
 } from "#compiler/live/shape.ts"
-import { encodeScalar, type WireJson, type WireScalar } from "#compiler/live/wire.ts"
+import {
+	domainIdentity,
+	encodeScalar,
+	type WireCarrierSpec,
+	type WireDomain,
+	type WireJson,
+	type WireScalar
+} from "#compiler/live/wire.ts"
 import type { InputData } from "#compiler/runtime/write/normalize.ts"
+import { isOwnedName } from "#compiler/scalar/domain.ts"
 import type {
 	ServedChange,
 	ServedRead,
@@ -73,14 +88,34 @@ export interface ServedLeaf {
 }
 
 /**
- * The wire spec of a scalar type: its carrier's, a domain's its base's (ir/scalar.ts baseOf), and an integer
- * numeric's, numeric(p, 0), the exact integer's below 10^p, whose host value is a bigint as its field's is
- * (scalar/values/identity.ts CarrierSpec). A closed id's handles are those its values may be, its subset's where it
- * holds one (CodeType `only`, as the codec's spec reads it, codec/scalar.ts carrierSpecOf), so its schema and its parse
- * admit no handle its admission refuses.
+ * The wire spec of a scalar type of the installation whose root schema is `schema`: a consumer's declared domain's, the
+ * identities of the consumer's domains it is declared through (live/wire.ts WireDomain, domainWire); grizzle's own
+ * natural's and instant's, their base carrier's; a carrier's, its own, and an integer numeric's, numeric(p, 0), the
+ * exact integer's below 10^p, whose host value is a bigint as its field's is (scalar/values/identity.ts CarrierSpec). A
+ * closed id's handles are those its values may be, its subset's where it holds one (CodeType `only`, as the codec's
+ * spec reads it, codec/scalar.ts carrierSpecOf), so its schema and its parse admit no handle its admission refuses.
  */
-export const wireScalarOf = (descriptor: ScalarType): WireScalar => {
-	const type = baseOf(descriptor)
+export const wireScalarOf = (descriptor: ScalarType, schema: string): WireScalar =>
+	descriptor.domain !== undefined && isOwnedName(descriptor.domain.name)
+		? domainWire(descriptor.domain, schema)
+		: carrierWire(baseOf(descriptor), schema)
+
+/**
+ * The wire spec of a consumer's declared domain `domain`: its identity, then those of the consumer's domains it is
+ * over in turn, over the spec of the carrier under them (live/wire.ts WireDomain).
+ */
+const domainWire = (domain: DomainInfo, schema: string): WireDomain => {
+	const identity = domainIdentity(schema, domain.name)
+	const inner = domain.base.domain
+	if (inner !== undefined && isOwnedName(inner.name)) {
+		const over = domainWire(inner, schema)
+		return { carrier: "domain", domains: [identity, ...over.domains], base: over.base }
+	}
+	return { carrier: "domain", domains: [identity], base: carrierWire(baseOf(domain.base), schema) }
+}
+
+/** The wire spec of a type of no domain (wireScalarOf). */
+const carrierWire = (type: PlainType, schema: string): WireCarrierSpec => {
 	switch (type.carrier) {
 		case "int2":
 		case "int4":
@@ -126,7 +161,8 @@ export const wireScalarOf = (descriptor: ScalarType): WireScalar => {
 				width:
 					type.range.width === undefined
 						? { kind: "free" }
-						: { kind: "fixed", units: type.range.width.toString() }
+						: { kind: "fixed", units: type.range.width.toString() },
+				endpoint: wireScalarOf(type.range.endpoint, schema)
 			}
 		case "vector":
 			return { carrier: "vector", dimensions: type.typmod.dims }
@@ -135,14 +171,17 @@ export const wireScalarOf = (descriptor: ScalarType): WireScalar => {
 				carrier: "variant",
 				arms: type.variant.arms.map((arm) => ({
 					handle: arm.handle,
-					fields: arm.fields.map((f) => ({ name: f.name, spec: wireScalarOf(f.type) }))
+					fields: arm.fields.map((f) => ({ name: f.name, spec: wireScalarOf(f.type, schema) }))
 				}))
 			}
 	}
 }
 
-/** A leaf of one scalar type. */
-const leafOf = (type: ScalarType): ServedLeaf => ({ wire: wireScalarOf(type), types: [type] })
+/** A leaf of one scalar type, of the installation whose root schema is `schema`. */
+const leafOf = (type: ScalarType, schema: string): ServedLeaf => ({
+	wire: wireScalarOf(type, schema),
+	types: [type]
+})
 
 /** The wire refusal of a member `member` of role `role`: what its served form holds that the wire cannot spell. */
 const refusedAt = (role: string, member: string, what: string): CompileError =>
@@ -210,10 +249,14 @@ const typedLayout = (tree: ServedTree<ServedPart>, under: Under): TypedLayout =>
 const programLayouts = (roots: ServedRoots<ServedPart>): NonEmptyReadonlyArray<TypedLayout> =>
 	mapNonEmpty(roots, (tree) => typedLayout(tree, { kind: "root" }))
 
-/** What a decoder's walk reads as it binds: the member it binds for, whose refusals it names. */
+/**
+ * What a decoder's walk reads as it binds: the member it binds for, whose refusals it names, and the root schema of its
+ * installation, which its domains' identities name.
+ */
 interface Binding {
 	readonly role: string
 	readonly member: string
+	readonly schema: string
 }
 
 type Bound<A> = Result.Result<A, CompileError>
@@ -232,8 +275,12 @@ const literalJson = (json: WireJson): Json => {
 }
 
 /** A column field of `type`: its scalar, or head literals' values in its scalar's spelling. */
-const columnField = (column: ColumnForm, type: ScalarType): WireField<ServedLeaf> => {
-	const leaf = leafOf(type)
+const columnField = (
+	column: ColumnForm,
+	type: ScalarType,
+	schema: string
+): WireField<ServedLeaf> => {
+	const leaf = leafOf(type, schema)
 	if (column.kind !== "constant") {
 		return { kind: "scalar", scalar: leaf }
 	}
@@ -304,7 +351,7 @@ const fieldsOf = (
 					? Result.err(
 							refusedAt(binding.role, binding.member, `the column ${key} its decoder reads`)
 						)
-					: Result.ok({ name: key, field: columnField(field.column, type) })
+					: Result.ok({ name: key, field: columnField(field.column, type, binding.schema) })
 			})
 		case "merge":
 			return Result.flatMap(fieldsOf(binding, form.first, layout), (first) =>
@@ -421,10 +468,10 @@ const recordOf = (
 	)
 
 /** A heading's columns as scalar fields: a parameter relation's or a fact's, which hold scalars alone. */
-const scalarHeading = (heading: Heading): WireHeading<ServedLeaf> =>
+const scalarHeading = (heading: Heading, schema: string): WireHeading<ServedLeaf> =>
 	heading.map((column) => ({
 		name: column.name,
-		field: { kind: "scalar", scalar: leafOf(column.type) }
+		field: { kind: "scalar", scalar: leafOf(column.type, schema) }
 	}))
 
 /**
@@ -442,13 +489,16 @@ const readShapeOf = (read: ServedRead): Exclude<Shape, "write"> => {
 }
 
 /** A program's declared parameters a call supplies on the wire. */
-const paramsOf = (params: ReadonlyArray<CallerParamDecl>): ReadonlyArray<WireParam<ServedLeaf>> =>
+const paramsOf = (
+	params: ReadonlyArray<CallerParamDecl>,
+	schema: string
+): ReadonlyArray<WireParam<ServedLeaf>> =>
 	params.map((p) => ({
 		name: p.name,
 		param:
 			p.kind === "scalar"
-				? { kind: "scalar", scalar: leafOf(p.type) }
-				: { kind: "relation", heading: scalarHeading(p.heading) }
+				? { kind: "scalar", scalar: leafOf(p.type, schema) }
+				: { kind: "relation", heading: scalarHeading(p.heading, schema) }
 	}))
 
 /**
@@ -513,10 +563,10 @@ const inputOfSlot = (change: ServedChange, slot: string): InputData | undefined 
  * then each sequence its nesting reaches, at its place among them plus one (runtime/write/nesting.ts NestingData): each
  * level with the families its relation owns, a family's count field holding its members, facts of that family's level.
  */
-const factOf = (input: InputData): NonEmptyReadonlyArray<WireLevel<ServedLeaf>> => {
+const factOf = (input: InputData, schema: string): NonEmptyReadonlyArray<WireLevel<ServedLeaf>> => {
 	switch (input.kind) {
 		case "single":
-			return [{ headings: [scalarHeading(input.admitted)], families: [] }]
+			return [{ headings: [scalarHeading(input.admitted, schema)], families: [] }]
 		case "nested": {
 			const nesting = input.nesting
 			const familiesOf = (relation: StoredRelationName): WireLevel<ServedLeaf>["families"] =>
@@ -524,9 +574,12 @@ const factOf = (input: InputData): NonEmptyReadonlyArray<WireLevel<ServedLeaf>> 
 					family.owner === relation ? [{ count: family.count, level: at + 1 }] : []
 				)
 			return [
-				{ headings: [scalarHeading(nesting.own)], families: familiesOf(nesting.relation) },
+				{
+					headings: [scalarHeading(nesting.own, schema)],
+					families: familiesOf(nesting.relation)
+				},
 				...nesting.sequences.map((family): WireLevel<ServedLeaf> => ({
-					headings: [scalarHeading(family.heading)],
+					headings: [scalarHeading(family.heading, schema)],
 					families: familiesOf(family.member)
 				}))
 			]
@@ -544,9 +597,13 @@ const changeInput = (binding: Binding, change: ServedChange): Bound<WireCall<Ser
 					refusedAt(binding.role, binding.member, `the input of the member slot ${member.slot}`)
 				)
 			}
-			return Result.ok({ op: member.op, relation: member.relation, levels: factOf(input) })
+			return Result.ok({
+				op: member.op,
+				relation: member.relation,
+				levels: factOf(input, binding.schema)
+			})
 		}),
-		(facts) => ({ kind: "call", params: paramsOf(change.program.params), facts })
+		(facts) => ({ kind: "call", params: paramsOf(change.program.params, binding.schema), facts })
 	)
 
 /** A change's read-backs' record: one attachment per read-back, delivering every row its program delivers. */
@@ -594,11 +651,11 @@ export type WireRole = Pick<ServedRoleForm, "refusals">
  * The relations a refusal's witness may name for a role (adapter witness/index.ts statedWitness), typed by heading: one
  * for the role, which every program of it reads.
  */
-export const roleWitness = (role: WireRole): RoleWitness<ServedLeaf> =>
+export const roleWitness = (role: WireRole, schema: string): RoleWitness<ServedLeaf> =>
 	[...role.refusals.relations].map(([relation, heading]) => {
 		const entry = role.refusals.entries.get(relation)
 		if (entry === undefined) {
-			return { relation, fields: scalarHeading(heading) }
+			return { relation, fields: scalarHeading(heading, schema) }
 		}
 		const typeOf = new Map<string, ScalarType>(
 			heading.map((column) => [column.name, column.type] as const)
@@ -609,7 +666,7 @@ export const roleWitness = (role: WireRole): RoleWitness<ServedLeaf> =>
 				const type = typeOf.get(field)
 				return type === undefined
 					? []
-					: [{ name: head, field: { kind: "scalar" as const, scalar: leafOf(type) } }]
+					: [{ name: head, field: { kind: "scalar" as const, scalar: leafOf(type, schema) } }]
 			})
 		}
 	})
@@ -621,9 +678,10 @@ export const roleWitness = (role: WireRole): RoleWitness<ServedLeaf> =>
  */
 export const memberShape = (
 	member: ServedMemberForm,
-	role: string
+	role: string,
+	schema: string
 ): Bound<MemberShape<ServedLeaf>> => {
-	const binding: Binding = { role, member: member.name }
+	const binding: Binding = { role, member: member.name, schema }
 	switch (member.kind) {
 		case "read":
 		case "key": {
@@ -632,7 +690,7 @@ export const memberShape = (
 				Result.map(keyOf(binding, record, read.key.fields), (key): MemberShape<ServedLeaf> => ({
 					shape: readShapeOf(read),
 					fields: read.key.fields,
-					input: { kind: "call", params: paramsOf(read.params), facts: [] },
+					input: { kind: "call", params: paramsOf(read.params, schema), facts: [] },
 					record,
 					key
 				}))
@@ -645,7 +703,7 @@ export const memberShape = (
 					Result.map(windowKeyOf(binding, key), (anchor): MemberShape<ServedLeaf> => ({
 						shape: readShapeOf(read),
 						fields: read.key.fields,
-						input: { kind: "window", params: paramsOf(read.params), key: anchor },
+						input: { kind: "window", params: paramsOf(read.params, schema), key: anchor },
 						record,
 						key
 					}))
@@ -698,8 +756,8 @@ export interface RoleWire {
 }
 
 /** A role's wire, its leaves its codecs' scalars (RoleWire). */
-export const roleWire = (role: WireRole): RoleWire => ({
-	witness: mapWitness(roleWitness(role), (leaf) => leaf.wire)
+export const roleWire = (role: WireRole, schema: string): RoleWire => ({
+	witness: mapWitness(roleWitness(role, schema), (leaf) => leaf.wire)
 })
 
 /**
@@ -710,9 +768,10 @@ export const roleWire = (role: WireRole): RoleWire => ({
 export const memberWire = (
 	member: ServedMemberForm,
 	role: string,
+	schema: string,
 	wire: RoleWire
 ): Bound<ServedWire> =>
-	Result.flatMap(memberShape(member, role), (shape) => {
+	Result.flatMap(memberShape(member, role, schema), (shape) => {
 		const own = shapeWire(shape)
 		return Result.map(writeCanonicalJson({ ...own, witness: wire.witness }), (text) => ({
 			digest: wireDigest(sha256Hex(text)),

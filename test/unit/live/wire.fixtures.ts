@@ -35,6 +35,7 @@ import {
 	schemaGaps,
 	type WireFaultKind,
 	type WireJson,
+	type WireCarrierSpec,
 	type WireScalar,
 	type WireSpec,
 	type WireWidth,
@@ -54,6 +55,10 @@ import { succeeded } from "#test/support/assert.ts"
 import { cidrValues, inetValues } from "#test/support/net-values.ts"
 import { type WrittenCarrier, writtenCarriers } from "#test/support/unit/codec/wild.fixtures.ts"
 import { upTo } from "#test/support/up-to.ts"
+
+/** The spec of the carrier a scalar is spelled by, a declared domain's its base's (live/wire.ts WireDomain). */
+const spelledBy = (spec: WireScalar): WireCarrierSpec =>
+	spec.carrier === "domain" ? spec.base : spec
 
 /** An arm field's spec, which every variant the fixture draws holds of an arm carrier (scalar/values/identity.ts ArmFieldSpec). */
 const armFieldSpecOf = (spec: CarrierSpec): ArmFieldSpec =>
@@ -91,7 +96,7 @@ const widthGen: Gen<WireWidth> = oneOf<WireWidth>([
 
 /** A wire spec of `carrier`, its bounds and names drawn. */
 const specOf =
-	(carrier: WrittenCarrier): Gen<WireScalar> =>
+	(carrier: WrittenCarrier): Gen<WireCarrierSpec> =>
 	(source) => {
 		switch (carrier) {
 			case "int2":
@@ -135,9 +140,11 @@ const specOf =
 			case "bits":
 				return { carrier, handles: source.draw(handlesGen) }
 			case "range4":
+				return { carrier, width: source.draw(widthGen), endpoint: { carrier: "int4" } }
 			case "range8":
+				return { carrier, width: source.draw(widthGen), endpoint: { carrier: "int8" } }
 			case "rangeDate":
-				return { carrier, width: source.draw(widthGen) }
+				return { carrier, width: source.draw(widthGen), endpoint: { carrier: "date" } }
 			case "vector":
 				return { carrier, dimensions: source.draw(int(1, 6)) }
 			case "variant":
@@ -221,7 +228,7 @@ const textGen: Gen<string> = map(
 
 /** A value of `spec`'s type, as the server holds one. */
 const valueOf =
-	(spec: WireScalar): Gen<unknown> =>
+	(spec: WireCarrierSpec): Gen<unknown> =>
 	(source) => {
 		switch (spec.carrier) {
 			case "int2":
@@ -311,7 +318,7 @@ const valueOf =
 				const arm = source.draw(element(nonEmpty(spec.arms, "a drawn variant's arms")))
 				const value: Record<string, unknown> = { tag: arm.handle }
 				for (const field of arm.fields) {
-					value[field.name] = source.draw(valueOf(field.spec))
+					value[field.name] = source.draw(valueOf(spelledBy(field.spec)))
 				}
 				return Object.freeze({ ...value, tag: arm.handle })
 			}
@@ -320,7 +327,7 @@ const valueOf =
 
 /** A spec of a drawn carrier and a value of its type. */
 interface WireCase {
-	readonly spec: WireScalar
+	readonly spec: WireCarrierSpec
 	readonly value: unknown
 }
 
@@ -489,7 +496,7 @@ const nearGen =
 	}
 
 /** The host door's spec of a wire spec (scalar/values/identity.ts CarrierSpec), a roster's codes its first codebook's. */
-export const carrierSpecOf = (spec: WireScalar): CarrierSpec => {
+export const carrierSpecOf = (spec: WireCarrierSpec): CarrierSpec => {
 	switch (spec.carrier) {
 		case "int2":
 		case "int4":
@@ -561,7 +568,7 @@ export const carrierSpecOf = (spec: WireScalar): CarrierSpec => {
 							fields: Arr.map(arm.fields, ({ field, ...place }) => ({
 								...place,
 								name: field.name,
-								spec: armFieldSpecOf(carrierSpecOf(field.spec))
+								spec: armFieldSpecOf(carrierSpecOf(spelledBy(field.spec)))
 							}))
 						}
 					])
@@ -609,7 +616,7 @@ const floatCaseGen =
 const numericCaseGen =
 	(numeric: Gen<WireSpec<"numeric">["numeric"]>): Gen<WireCase> =>
 	(source) => {
-		const spec: WireScalar = { carrier: "numeric", numeric: source.draw(numeric) }
+		const spec: WireCarrierSpec = { carrier: "numeric", numeric: source.draw(numeric) }
 		return { spec, value: source.draw(valueOf(spec)) }
 	}
 
@@ -658,9 +665,12 @@ export const caseSpace: Steered<WireCase, Feature> = steeredAt(caseGen, {
 		Number.NEGATIVE_INFINITY
 	]),
 	"a fixed-width range": (source): WireCase => {
-		const spec: WireScalar = {
-			carrier: source.draw(element(["range4", "range8", "rangeDate"] as const)),
-			width: { kind: "fixed", units: String(source.draw(int(1, 40))) }
+		const endpoints = { range4: "int4", range8: "int8", rangeDate: "date" } as const
+		const carrier = source.draw(element(["range4", "range8", "rangeDate"] as const))
+		const spec: WireCarrierSpec = {
+			carrier,
+			width: { kind: "fixed", units: String(source.draw(int(1, 40))) },
+			endpoint: { carrier: endpoints[carrier] }
 		}
 		return { spec, value: source.draw(valueOf(spec)) }
 	},
@@ -696,7 +706,7 @@ interface OffValue {
  * holding, or a variant tagged by, a handle no roster holds; a variant holding a member its arm has not; bytes over a
  * buffer made detached; and, of every carrier, a symbol, which is no host value of any.
  */
-export const offValuesOf = (spec: WireScalar, value: unknown): ReadonlyArray<OffValue> => {
+export const offValuesOf = (spec: WireCarrierSpec, value: unknown): ReadonlyArray<OffValue> => {
 	const other: OffValue = {
 		value: Symbol("off"),
 		fault: "json",

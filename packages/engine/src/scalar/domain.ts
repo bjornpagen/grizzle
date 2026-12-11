@@ -213,10 +213,11 @@ export const domainField = <const Name extends string, B extends { readonly sql:
 }
 
 /**
- * Whether a domain of this name is a consumer's, whose values only its consumer's key makes: any name but natural's
- * and instant's, which no caller's domain takes (domainField).
+ * Whether a domain of this name is a consumer's, whose values only its consumer's key makes and whose identity the wire
+ * names (live/member.ts wireScalarOf): any name but natural's and instant's, which no caller's domain takes
+ * (domainField).
  */
-const isOwnedName = (name: string): boolean => name !== naturalName && name !== instantName
+export const isOwnedName = (name: string): boolean => name !== naturalName && name !== instantName
 
 /**
  * The names of the consumers' domains (isOwnedName) a descriptor holds a value of at any depth: itself where it is

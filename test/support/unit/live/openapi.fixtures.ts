@@ -742,14 +742,14 @@ const distinctSpecs = (file: ServedFile): ReadonlyArray<WireScalar> => {
 	const specs = new Map<string, WireScalar>()
 	const note = (leaf: ServedLeaf): void => {
 		for (const type of leaf.types) {
-			const spec = wireScalarOf(type)
+			const spec = wireScalarOf(type, file.schema)
 			specs.set(jsonText(spec), spec)
 		}
 	}
 	for (const role of file.roles) {
-		mapWitness(roleWitness(role), note)
+		mapWitness(roleWitness(role, file.schema), note)
 		for (const member of role.members) {
-			const shape = memberShape(member, role.name)
+			const shape = memberShape(member, role.name, file.schema)
 			if (shape.ok) {
 				mapShape(shape.value, note)
 			}

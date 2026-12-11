@@ -234,7 +234,8 @@ export const installedOf = (field: ClosedIdField<typeof Mark, Handle>) => {
 				},
 				SourceLoc("T's field mark", [])
 			)
-		)
+		),
+		"subset"
 	)
 	return {
 		described,

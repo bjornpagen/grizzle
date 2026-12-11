@@ -1,4 +1,5 @@
 import { defect } from "@bjornpagen/grizzle-text/base/invariant"
+import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { base64Bytes } from "@bjornpagen/grizzle-text/base64"
 import { RegexBuilder, type RegexNode } from "@bjornpagen/grizzle-text/regex/ir"
@@ -113,6 +114,13 @@ export type SchemaGap = (typeof schemaGaps)[number]
 export const gapsKeyword = "x-grizzle-gaps"
 
 /**
+ * The extension keyword a schema of a consumer's declared domain's values names its domains under, as its wire spec
+ * does (WireDomain): their identities (DomainIdentity), the declared domain's first, then each of the consumer's
+ * domains it is over in turn. A schema of a carrier's values holds none.
+ */
+export const domainsKeyword = "x-grizzle-domains"
+
+/**
  * Why `parse` refused a caller's JSON: no JSON of the spelling's kind; a malformed spelling; a value outside the type's
  * range; a decimal past the type's scale; a number no binary32 is; an unknown handle; a set's member twice; a vector of
  * another dimension count, or whose norm lies outside the cosine domain; a range whose start is not before its end, or
@@ -153,6 +161,12 @@ export type WireWidth =
 	| { readonly kind: "free" }
 	| { readonly kind: "fixed"; readonly units: string }
 
+/**
+ * What a range's spelling reads beside its carrier: its width, and its endpoint's spec, its endpoint carrier's or a
+ * consumer's declared domain's over it (WireDomain), which names the endpoint's domains in its schema.
+ */
+type WireRange = { readonly width: WireWidth; readonly endpoint: WireScalar }
+
 /** What each carrier's spelling reads beside its carrier, as data: the bounds and names its values are spelled by. */
 interface WireExtras {
 	readonly int2: unknown
@@ -172,9 +186,9 @@ interface WireExtras {
 	readonly sha256: unknown
 	readonly code: { readonly handles: ReadonlyArray<string> }
 	readonly bits: { readonly handles: ReadonlyArray<string> }
-	readonly range4: { readonly width: WireWidth }
-	readonly range8: { readonly width: WireWidth }
-	readonly rangeDate: { readonly width: WireWidth }
+	readonly range4: WireRange
+	readonly range8: WireRange
+	readonly rangeDate: WireRange
 	readonly vector: { readonly dimensions: number }
 	readonly tsvector: unknown
 	readonly exactInteger: { readonly digits: number }
@@ -194,8 +208,38 @@ type WireArm = {
  */
 export type WireSpec<C extends Carrier> = { readonly carrier: C } & WireExtras[C]
 
-/** A scalar's wire spec, of any carrier: pure JSON data, which a document carries for its client. */
-export type WireScalar = { readonly [C in Carrier]: WireSpec<C> }[Carrier]
+/** A carrier's wire spec, of any carrier: how its values are spelled, pure JSON data. */
+export type WireCarrierSpec = { readonly [C in Carrier]: WireSpec<C> }[Carrier]
+
+/**
+ * A declared domain's identity on the wire: `<schema>.<name>`, the installation's root PostgreSQL schema (served/forms.ts
+ * ServedFile `schema`) and the domain's declared name, which one domain alone holds in an installation (schema/own.ts
+ * DuplicateIdentity), neither holding a `.` (core/identity.ts admitDeclaredName), so two domains a consumer serves
+ * never share one. Read from the domain's declaration alone (live/member.ts wireScalarOf), never from its base.
+ */
+export type DomainIdentity = `${string}.${string}`
+
+/** The identity of the domain declared as `name` in the installation whose root schema is `schema` (DomainIdentity). */
+export const domainIdentity = (schema: string, name: string): DomainIdentity => `${schema}.${name}`
+
+/**
+ * A value of a consumer's declared domain on the wire: the identities of the domains it is declared through, the
+ * declared domain's first, then each it is over in turn down to the last of the consumer's, and the spec of the
+ * carrier under them, which its values are spelled, parsed and decoded by. grizzle's own natural and instant name
+ * none, their values their base carrier's. Only a schema reads the identities, naming them beside its carrier's
+ * (domainsKeyword).
+ */
+export type WireDomain = {
+	readonly carrier: "domain"
+	readonly domains: NonEmptyReadonlyArray<DomainIdentity>
+	readonly base: WireCarrierSpec
+}
+
+/**
+ * A scalar's wire spec, pure JSON data, which a document carries for its client: its carrier's, or a consumer's
+ * declared domain's over it (WireDomain).
+ */
+export type WireScalar = WireCarrierSpec | WireDomain
 
 /**
  * The host value of each carrier the wire spells: the value a served Db's handle takes and delivers, a bytes value as
@@ -901,7 +945,7 @@ const carrierWire: CarrierWires = {
 				: Result.err("json")
 	},
 	range4: {
-		schema: (spec) => rangeSchema(int4Wire.schema({ carrier: "int4" }), spec.width),
+		schema: (spec) => rangeSchema(scalarSchema(spec.endpoint), spec.width),
 		encode: (value) => rangeJson(value, (endpoint) => endpoint),
 		parse: (json, spec) =>
 			rangeOf(json, (endpoint) => smallIntegerOf(endpoint, int4Min, int4Max), BigInt, spec.width),
@@ -909,7 +953,7 @@ const carrierWire: CarrierWires = {
 		given: hostOf(isRangeOf(isNumber))
 	},
 	range8: {
-		schema: (spec) => rangeSchema(spelled(integers(int8Min, int8Max)), spec.width),
+		schema: (spec) => rangeSchema(scalarSchema(spec.endpoint), spec.width),
 		encode: (value) => rangeJson(value, (endpoint) => endpoint.toString()),
 		parse: (json, spec) =>
 			rangeOf(
@@ -922,7 +966,7 @@ const carrierWire: CarrierWires = {
 		given: hostOf(isRangeOf(isBigint))
 	},
 	rangeDate: {
-		schema: (spec) => rangeSchema(dateWire.schema({ carrier: "date" }), spec.width),
+		schema: (spec) => rangeSchema(scalarSchema(spec.endpoint), spec.width),
 		encode: (value) => rangeJson(value, (endpoint): WireJson => endpoint),
 		parse: (json, spec) => rangeOf(json, dateOf, (value) => BigInt(dayNumber(value)), spec.width),
 		decode: (json) => trustedRange(json, (endpoint) => convertDate(trustedString(endpoint))),
@@ -1003,6 +1047,10 @@ const carrierWire: CarrierWires = {
 	variant: variantWire
 }
 
+/** The spec of the carrier a scalar's values are spelled by, under the domains it is declared through. */
+const carrierOf = (spec: WireScalar): WireCarrierSpec =>
+	spec.carrier === "domain" ? spec.base : spec
+
 /** The row of `spec`'s carrier, typed by it. */
 const rowOf = <C extends Carrier>(spec: WireSpec<C>): CarrierWire<C> => {
 	const own: WireSpec<C> = spec
@@ -1028,7 +1076,7 @@ const givenAt = <C extends Carrier>(
 
 /** A caller's value read as its scalar's host value (`given`), or the fault it is refused as. */
 const givenScalar = (spec: WireScalar, value: unknown): Result.Result<unknown, WireFaultKind> =>
-	givenAt(spec, value)
+	givenAt(carrierOf(spec), value)
 
 /** A caller's JSON parsed to its carrier's host value. */
 const parseAt = <C extends Carrier>(
@@ -1040,14 +1088,21 @@ const parseAt = <C extends Carrier>(
 const decodeAt = <C extends Carrier>(spec: WireSpec<C>, json: WireJson): unknown =>
 	rowOf(spec).decode(json, spec)
 
-/** The JSON Schema of a scalar's spellings. */
-export const scalarSchema = (spec: WireScalar): WireSchema => schemaAt(spec)
+/**
+ * The JSON Schema of a scalar's spellings: its carrier's, naming the domains it is declared through, where it is a
+ * domain's (domainsKeyword).
+ */
+export const scalarSchema = (spec: WireScalar): WireSchema =>
+	spec.carrier === "domain"
+		? { ...schemaAt(spec.base), [domainsKeyword]: spec.domains }
+		: schemaAt(spec)
 
 /**
  * A host value's JSON under its scalar's spelling: a value the server holds, decoded by grizzle from its own rows, of
  * its carrier's host type, which nothing here checks again.
  */
-export const encodeScalar = (spec: WireScalar, value: unknown): WireJson => encodeAt(spec, value)
+export const encodeScalar = (spec: WireScalar, value: unknown): WireJson =>
+	encodeAt(carrierOf(spec), value)
 
 /**
  * A caller's host value's JSON under its scalar's spelling: a value the client's caller gives (live/codec.ts
@@ -1059,14 +1114,17 @@ export const encodeScalar = (spec: WireScalar, value: unknown): WireJson => enco
 export const encodeGiven = (
 	spec: WireScalar,
 	value: unknown
-): Result.Result<WireJson, WireFaultKind> =>
-	Result.map(givenAt(spec, value), (host) => encodeAt(spec, host))
+): Result.Result<WireJson, WireFaultKind> => {
+	const carrier = carrierOf(spec)
+	return Result.map(givenAt(carrier, value), (host) => encodeAt(carrier, host))
+}
 
 /** A caller's JSON parsed to its scalar's host value, exactly (see the module's header). */
 export const parseScalar = (
 	spec: WireScalar,
 	json: unknown
-): Result.Result<unknown, WireFaultKind> => parseAt(spec, json)
+): Result.Result<unknown, WireFaultKind> => parseAt(carrierOf(spec), json)
 
 /** The server's own JSON of a scalar converted back to its host value, trusted. */
-export const decodeScalar = (spec: WireScalar, json: WireJson): unknown => decodeAt(spec, json)
+export const decodeScalar = (spec: WireScalar, json: WireJson): unknown =>
+	decodeAt(carrierOf(spec), json)
