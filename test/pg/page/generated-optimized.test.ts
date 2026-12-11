@@ -106,6 +106,14 @@ export const thePageRuntimeCutsGeneratedOrderedQueriesIntoWindowsThroughTheOptim
 				reason:
 					"page/generated-optimized, seed 0x375167da case 494: an attachment on a real's key over a relation holding its -0 and its 0, one key class under PostgreSQL's equality, whose D kept the parent key -0 where the window delivered the parent 0; the oracle read parent keys as values, so the window's children of 0 were none in D (generated.ts keyValue, attachmentRow)",
 				since: "2026-12-10"
+			},
+			{
+				token: ReplayToken(
+					"test/pg/page/generated-optimized.test.ts#thePageRuntimeCutsGeneratedOrderedQueriesIntoWindowsThroughTheOptimizedArtifact:-:0.1.7.0.1.1.0.0.0.0.0.0.0.2.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.b.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.a.3.6.2.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.8.2.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.1.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0"
+				),
+				reason:
+					"page/generated-optimized, rotating seed 0xcccf3808 case 339: an intersection of a region over a real's key holding its -0, read bare, with a projection of the same relation through its canonical zero, one row of one class of equal rows on each side; the conservative lowering delivered the right's 0 and the optimized artifact the left's -0, as their plans chose, where a set's left delivers its floats' canonical zeros as its right's projection does (oracle/gen/query.ts #mergedArm)",
+				since: "2026-12-11"
 			}
 		],
 		[
@@ -154,6 +162,12 @@ export const thePageRuntimeCutsGeneratedOrderedQueriesIntoWindowsThroughTheOptim
 					"\t\t\t\t\t\tif (caseReads(answer, caseStatements(full.rows.length, sizes)) > readBound) {",
 				replacement: "\t\t\t\t\t\tif (caseStatements(full.rows.length, sizes) > readBound) {",
 				why: "A case is bounded by its window count alone, never the rows each window reads, so the kept cross product's 5,000 windows over 7,776 rows each run and exhaust the property's CPU; the kept case hangs."
+			},
+			{
+				file: "test/support/oracle/gen/query.ts",
+				original: "\t\t\t\tconst left = this.#mergedArm(this.query(s.left))\n",
+				replacement: "\t\t\t\tconst left = this.query(s.left)\n",
+				why: "An intersection's left delivers a stored -0 as it is, while its right's projection delivers 0, so the two lowerings deliver the one class of equal rows each as its plan chooses; the kept case fails."
 			}
 		],
 		budget

@@ -1564,7 +1564,7 @@ class QueryResolver {
 				return this.union(s)
 			case "intersect":
 			case "difference": {
-				const left = this.query(s.left)
+				const left = this.#mergedArm(this.query(s.left))
 				const right = this.conform(this.query(s.right), left.heading, s.picks, [])
 				const kind = s.tag === "intersect" ? "Intersect" : "Difference"
 				return {
@@ -1653,6 +1653,18 @@ class QueryResolver {
 			}),
 			heading: built.heading
 		}
+	}
+
+	/**
+	 * `built` as the left of an intersection or a difference, every float it delivers its canonical zero (check/merge.ts,
+	 * the checker's canonicalArm): each is a set, which takes one row of each class of equal rows it meets, its left's or
+	 * its right's, as its plan chooses, so its left delivers the zeros its right's projection does.
+	 */
+	#mergedArm(built: Built): Built {
+		return this.#zeroedOver(
+			built,
+			new Set(Arr.flatMap(built.heading, (c) => (equalityIsIdentity(c.type) ? [] : [c.name])))
+		)
 	}
 
 	/**
