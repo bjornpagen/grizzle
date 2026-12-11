@@ -21,7 +21,7 @@ export interface FetchUpgradedWebSocket {
 	) => void
 }
 
-/** Whether `value` implements the runtime `FetchUpgradedWebSocket` contract attached to a `101` response. */
+/** Whether `value` implements the runtime `FetchUpgradedWebSocket` shape attached to a `101` response. */
 const isFetchUpgradedWebSocket = (value: unknown): value is FetchUpgradedWebSocket =>
 	typeof value === "object" &&
 	value !== null &&
