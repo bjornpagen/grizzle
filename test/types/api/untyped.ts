@@ -112,7 +112,7 @@ const shapes: { readonly [B in BuilderName]: Shape } = {
 			"Root",
 			jsonText(name),
 			spell(loginRoles),
-			`{ workload: ${spell(loginWorkloads)} }`
+			`{ connections: 1000, sla: { millis: 600_000 }, workload: ${spell(loginWorkloads)} }`
 		]
 	},
 	workload: {
