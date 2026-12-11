@@ -3,6 +3,7 @@ import * as Result from "@bjornpagen/grizzle-text/base/result"
 import type { RegexNode } from "@bjornpagen/grizzle-text/regex/ir"
 import { parsePattern } from "@bjornpagen/grizzle-text/regex/parse"
 import { type CompileError, malformedArtifact } from "#compiler/core/errors.ts"
+import { compareStrings } from "#compiler/core/order.ts"
 import { isList, isPlainRecord } from "#compiler/core/record.ts"
 import { alphabetNfc, type NfcProof } from "#compiler/core/text.ts"
 import { trusted } from "#compiler/core/trusted.ts"
@@ -973,6 +974,88 @@ const afterAsUnnamed = everyNode((node) => {
 	const { after, ...object } = node
 	return { ...object, unnamed: after }
 })
+/** What a recorded COMMENT's target is named by, by its kind (physical/install/comments.ts targetName): the target's
+ * own name, never its relation's, domain's or schema's. */
+const commentNames: Readonly<Record<string, (on: Readonly<Record<string, unknown>>) => unknown>> = {
+	COLUMN: (on) => on["column"],
+	SCHEMA: (on) => on["name"],
+	ROLE: (on) => on["name"],
+	CONSTRAINT: (on) => on["name"],
+	TRIGGER: (on) => on["name"],
+	POLICY: (on) => on["name"],
+	"DOMAIN CONSTRAINT": (on) => on["name"],
+	TABLE: (on) => qualifiedName(on["name"]),
+	VIEW: (on) => qualifiedName(on["name"]),
+	DOMAIN: (on) => qualifiedName(on["name"]),
+	TYPE: (on) => qualifiedName(on["name"]),
+	INDEX: (on) => qualifiedName(on["name"]),
+	FUNCTION: (on) => qualifiedName(on["name"])
+}
+
+/** An object name's own name, read off its record. */
+const qualifiedName = (name: unknown): unknown => (isPlainRecord(name) ? name["name"] : null)
+
+/** What a recorded COMMENT names its target by (commentNames), read off its record; a node no COMMENT target is,
+ * `refused`. */
+const commentIdentifier = (
+	on: unknown,
+	refused: CompileError
+): Result.Result<string, CompileError> => {
+	const kind = isPlainRecord(on) ? on["kind"] : null
+	const own =
+		isPlainRecord(on) && typeof kind === "string" && Object.hasOwn(commentNames, kind)
+			? commentNames[kind]?.(on)
+			: null
+	return typeof own === "string" ? Result.ok(own) : Result.err(refused)
+}
+
+/**
+ * manifest.json's COMMENTs as the displays the record keeps of them (deploy/snapshot/recorded.ts RecordedManifest
+ * `displays`): each comment's target's identifier with its text, in code point order, where the record held every
+ * COMMENT whole; its targets are what the record's statements create (recordedComments). A comment of no target this
+ * grizzle names, or two texts of one identifier, which no compile recorded, is refused; a record of this format, which
+ * holds no comments, is its own crossing.
+ */
+const commentsAsDisplays = (record: CrossedRecord): Result.Result<CrossedRecord, CompileError> => {
+	const recorded = record.manifest["manifest"]
+	if (!isPlainRecord(recorded) || !Object.hasOwn(recorded, "comments")) {
+		return Result.ok(record)
+	}
+	const { comments, ...rest } = recorded
+	const displays = new Map<string, string>()
+	const refused = malformedArtifact(
+		"manifest",
+		["manifest", "comments"],
+		"each COMMENT on a target grizzle names, one text per identifier"
+	)
+	if (!isList(comments)) {
+		return Result.err(refused)
+	}
+	for (const c of comments) {
+		const comment = isPlainRecord(c) && c["kind"] === "comment"
+		const identifier = commentIdentifier(comment ? c["on"] : null, refused)
+		const text = comment ? c["text"] : null
+		if (!identifier.ok || typeof text !== "string") {
+			return Result.err(refused)
+		}
+		const held = displays.get(identifier.value)
+		if (held !== undefined && held !== text) {
+			return Result.err(refused)
+		}
+		displays.set(identifier.value, text)
+	}
+	return Result.ok({
+		...record,
+		manifest: {
+			...record.manifest,
+			manifest: {
+				...rest,
+				displays: Object.fromEntries([...displays].toSorted(([a], [b]) => compareStrings(a, b)))
+			}
+		}
+	})
+}
+
 /**
  * meta.json's format, fixed: the one every installation holding data was drafted at, and this grizzle's, which
  * crossing.test.ts holds core/format-version.ts formatOf `meta` to. An applied folder is held by the digest of its
@@ -1619,6 +1702,14 @@ export const crossings: NonEmptyReadonlyArray<Crossing> = [
 		change:
 			"lane MANIFEST-CENSUS recorded of each object only what it is created after that its recorded statements do not name (deploy/snapshot/recorded.ts RecordedObject `unnamed`), every other edge drawn from them where read (createdAfter), where `after` stated every edge: the step keeps each object's list whole under its new name, which the union reads alike",
 		step: afterAsUnnamed
+	},
+	{
+		pin: "e1e192fbf22e0f93c6fccfaaa2c1d621fada6f2d",
+		from: "14:be9f927411a501c540f559c2e47f479cf320fbb4693d347e8fdb4de3ac0ba4db",
+		to: "14:fbacb89090b266ab4e52885a407471dc82f19e9e8cf66ec71fce721b66367203",
+		change:
+			"lane MANIFEST-CENSUS recorded of the installation's COMMENTs only what its statements do not state, each hashed identifier's display (deploy/snapshot/recorded.ts RecordedManifest `displays`), their targets drawn from the objects' statements where read (recordedComments), where `comments` held every COMMENT whole: the step keeps each comment's text under its target's identifier",
+		step: commentsAsDisplays
 	}
 ]
 

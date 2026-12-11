@@ -14,7 +14,7 @@ import {
 import { firstCodebook } from "#compiler/ir/codes.ts"
 import { completeInstallOptions } from "#compiler/physical/complete.ts"
 import { inlineLiteralMaxBytes } from "#compiler/physical/ddl/row-functions.ts"
-import { hashedNames } from "#compiler/physical/install/comments.ts"
+import { displaysOf } from "#compiler/physical/install/comments.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"
 import { Logic, Xml } from "#compiler/public/compute.ts"
 import { Bit, bit, closedId, domain, natural, int8 } from "#compiler/public/fields.ts"
@@ -295,7 +295,10 @@ const snapshotOf = (fixture: Fixture): Snapshot => {
 	)
 	const names = Arr.dedupe(Arr.map(installation.identities, (i): string => i.identifier))
 	return {
-		standing: hashedNames(installation.manifest.comments),
+		standing: Arr.map([...displaysOf(installation.manifest.comments)], ([identifier, display]) => ({
+			identifier,
+			display
+		})),
 		names: nonEmpty(names, `${fixture}'s identifiers`)
 	}
 }

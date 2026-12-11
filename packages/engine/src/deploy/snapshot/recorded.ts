@@ -7,8 +7,10 @@ import { sha256Hex } from "#compiler/core/sha256.ts"
 import { wellFormed } from "#compiler/core/text.ts"
 import { cellsOfLiteral, payloadsOfLiteral } from "#compiler/ir/cells.ts"
 import type { InstallationManifest, PhysicalKind, PhysicalObject } from "#compiler/ir/products.ts"
+import { commentsFrom, displaysOf } from "#compiler/physical/install/comments.ts"
 import { namedEdges } from "#compiler/physical/obligations/graph.ts"
 import type {
+	Comment,
 	ConstantLanguage,
 	CreateConstant,
 	CreateDeclaredFunction,
@@ -214,15 +216,17 @@ export interface RecordedObject {
 
 /**
  * An installation's manifest as a committed snapshot records it: each object by its kind, its identity, its recorded
- * statements and what it is created after, in install order, and the logins' defaults, the PUBLIC revokes and the
- * comments whole. What the compile's manifest holds besides (each object's reasons, its state and its phase) only the
- * compile reads.
+ * statements and what it is created after, in install order, the logins' defaults and the PUBLIC revokes whole, and of
+ * its COMMENTs only what its statements do not state (`displays`): each hashed identifier a COMMENT names, in code point
+ * order, with the display the COMMENT holds (physical/install/comments.ts displaysOf), whose targets the objects'
+ * statements create (recordedComments). What the compile's manifest holds besides (each object's reasons, its state and
+ * its phase) only the compile reads.
  */
 export interface RecordedManifest {
 	readonly objects: ReadonlyArray<RecordedObject>
 	readonly roleDefaults: InstallationManifest<ManifestStatement>["roleDefaults"]
 	readonly publicRevokes: ReadonlyArray<ManifestStatement>
-	readonly comments: ReadonlyArray<ManifestStatement>
+	readonly displays: Readonly<Record<string, string>>
 }
 
 /** A PL/pgSQL function's header, by the form of what it returns. */
@@ -458,9 +462,27 @@ export const recordedManifest = (m: InstallationManifest<ManifestStatement>): Re
 		})),
 		roleDefaults: m.roleDefaults,
 		publicRevokes: m.publicRevokes,
-		comments: m.comments
+		displays: Object.fromEntries(
+			[...displaysOf(m.comments)].toSorted(([a], [b]) => compareStrings(a, b))
+		)
 	}
 }
+
+/**
+ * The installed COMMENTs a record states (RecordedManifest `displays`), as the compile made
+ * them (physical/install/comments.ts commentsOf): the comment of every object its replayed statements create under an identifier it holds a display
+ * of, in install order, each object once. A crossed constant creates nothing here: only a crossed record holds one, and
+ * the record generate writes after it holds the constant's comment again.
+ */
+export const recordedComments = (
+	m: Pick<RecordedManifest, "objects" | "displays">
+): ReadonlyArray<Comment> =>
+	commentsFrom(
+		m.objects.flatMap((o) =>
+			o.ddl.flatMap((s) => (s.kind === "crossedConstant" ? [] : [replayedStatement(s)]))
+		),
+		new Map(Object.entries(m.displays))
+	)
 
 /**
  * What each recorded object is created after, by its identity, each in code point order: what the record states of it

@@ -1277,11 +1277,25 @@ const pairedConstants = (
 					setup: g.setup.map((st) => transformStatement(st, calls))
 				})),
 				publicRevokes: previous.manifest.publicRevokes.map((st) => transformStatement(st, calls)),
-				comments: previous.manifest.comments.map((st) => transformStatement(st, calls))
+				displays: renamedDisplays(previous.manifest.displays, renamedTo)
 			}
 		}
 	}
 }
+
+/**
+ * A record's displays (snapshot/recorded.ts RecordedManifest `displays`) with each identifier `renamed` renames under its
+ * new name, as PostgreSQL keeps an object's COMMENT across its rename, by its OID.
+ */
+const renamedDisplays = (
+	displays: Readonly<Record<string, string>>,
+	renamed: ReadonlyMap<string, string>
+): Readonly<Record<string, string>> =>
+	Object.fromEntries(
+		Object.entries(displays)
+			.map(([identifier, display]) => [renamed.get(identifier) ?? identifier, display] as const)
+			.toSorted(([a], [b]) => compareStrings(a, b))
+	)
 
 /** A law column the installation plans on a table: its name and its plan. */
 interface PlannedLawColumn {
@@ -2270,7 +2284,7 @@ const manifestUnderRoles = (
 			defaults: mapNonEmpty(g.defaults, (d) => ({ ...d, role: roles.get(d.role) ?? d.role }))
 		})),
 		publicRevokes: renamedIn(manifest.publicRevokes),
-		comments: renamedIn(manifest.comments)
+		displays: renamedDisplays(manifest.displays, roles)
 	}
 }
 

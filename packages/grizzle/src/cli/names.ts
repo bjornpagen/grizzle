@@ -1,6 +1,6 @@
 import { Array as Arr } from "effect"
 import type { CommittedInstallation } from "#cli/committed.ts"
-import { printCommentTarget } from "#compiler/plan/migrate.ts"
+import { printCommentTarget, recordedComments } from "#compiler/plan/migrate.ts"
 
 /**
  * `grizzle names`: the mapping a direct SQL writer reads, from each committed installation's snapshot, offline, the
@@ -12,7 +12,8 @@ import { printCommentTarget } from "#compiler/plan/migrate.ts"
 export const names = (installations: ReadonlyArray<CommittedInstallation>): ReadonlyArray<string> =>
 	Arr.flatMap(installations, ({ installation, committed }) => [
 		`${installation.declared} in PostgreSQL schema ${installation.ident}:`,
-		...Arr.flatMap(committed.snapshot.manifest.comments, (c) =>
-			c.kind === "comment" ? [`  ${printCommentTarget(c.on)}  ${c.text}`] : []
+		...Arr.map(
+			recordedComments(committed.snapshot.manifest),
+			(c) => `  ${printCommentTarget(c.on)}  ${c.text}`
 		)
 	])

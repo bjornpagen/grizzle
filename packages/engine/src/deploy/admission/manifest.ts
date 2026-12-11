@@ -21,7 +21,7 @@ export interface ReplayedObject {
 
 /** The statements that install a snapshot as the drift check replays them, parsed once: `objects`, every object with
  * its replayed statements in install order, and `statements`, the statements its record holds whole in that order
- * (snapshot/recorded.ts WholeStatement), then the PUBLIC revokes, the logins' defaults and the comments.
+ * (snapshot/recorded.ts WholeStatement), then the PUBLIC revokes and the logins' defaults.
  * Admission reads them twice over: the role checks read the grants, memberships, policies and defaults each login and
  * role is installed with, and the drift check replays objects' statements into scratch schemas, where PostgreSQL
  * deparses them beside the installed ones, a function whose body PostgreSQL stores as text by its header, its source
@@ -45,8 +45,7 @@ export const manifestStatements = (snapshot: DeploySnapshot): InstalledStatement
 		statements: [
 			...snapshot.manifest.objects.flatMap((o) => wholeStatements(o.ddl)),
 			...snapshot.manifest.publicRevokes,
-			...roleDefaultStatements(snapshot.manifest.roleDefaults),
-			...snapshot.manifest.comments
+			...roleDefaultStatements(snapshot.manifest.roleDefaults)
 		]
 	}
 }

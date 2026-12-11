@@ -1340,18 +1340,17 @@ const recordedObjectForm = <S>(
 	unnamed: o.unnamed
 })
 
-/** The members a manifest holds besides its objects and its dependencies: the logins' defaults, the PUBLIC revokes and
- * the comments, the compile's and the record's alike. */
+/** The members a manifest holds besides its objects, its dependencies and its comments: the logins' defaults and the
+ * PUBLIC revokes, the compile's and the record's alike. */
 const manifestRest = <S>(
-	m: Pick<RecordedManifest, "roleDefaults" | "publicRevokes" | "comments">,
+	m: Pick<RecordedManifest, "roleDefaults" | "publicRevokes">,
 	units: Units<S>
-): FormRecord<Pick<RecordedManifest, "roleDefaults" | "publicRevokes" | "comments">, S> => ({
+): FormRecord<Pick<RecordedManifest, "roleDefaults" | "publicRevokes">, S> => ({
 	roleDefaults: m.roleDefaults.map((g) => ({
 		setup: g.setup.map(units.statement),
 		defaults: g.defaults.map(units.roleDefault)
 	})),
-	publicRevokes: m.publicRevokes.map(units.statement),
-	comments: m.comments.map(units.statement)
+	publicRevokes: m.publicRevokes.map(units.statement)
 })
 
 /** The compile's manifest as the fingerprint digests it, its edges in the compile's order. */
@@ -1361,17 +1360,19 @@ const manifestForm = <S>(
 ): FormRecord<InstallationManifest<ManifestStatement>, S> => ({
 	objects: m.objects.map((o) => objectForm(o, units)),
 	edges: m.edges.map((e) => ({ from: e.from, to: e.to })),
-	...manifestRest(m, units)
+	...manifestRest(m, units),
+	comments: m.comments.map(units.statement)
 })
 
 /** A manifest as its record holds it and manifest.json writes it: each object in install order with what it is created
- * after (recordedObjectForm), and the rest (manifestRest). */
+ * after (recordedObjectForm), the rest (manifestRest), and each hashed identifier's display. */
 const recordedManifestForm = <S>(
 	m: RecordedManifest,
 	units: Units<S>
 ): FormRecord<RecordedManifest, S> => ({
 	objects: m.objects.map((o) => recordedObjectForm(o, units)),
-	...manifestRest(m, units)
+	...manifestRest(m, units),
+	displays: m.displays
 })
 
 /** An index's rows' JSON form (sql/requests.ts IndexRows): every row, or a partial index's predicate's text. */

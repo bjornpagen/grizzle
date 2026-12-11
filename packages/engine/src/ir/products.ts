@@ -28,7 +28,7 @@ import type { FamilyKey, LawIndexRequest, NormalizedLaw } from "#compiler/ir/law
 import type { Heading, RootedDag, ValidDag } from "#compiler/ir/rel.ts"
 import type { ScalarType } from "#compiler/ir/scalar.ts"
 import type { StratumAt } from "#compiler/ir/stratum.ts"
-import type { EmittedText, ManifestAlterRole, RoleSetting } from "#compiler/sql/ast.ts"
+import type { Comment, EmittedText, ManifestAlterRole, RoleSetting } from "#compiler/sql/ast.ts"
 import type { CarrierName } from "#compiler/sql/naming.ts"
 import type { ReadPlan } from "#compiler/sql/plan.ts"
 import type {
@@ -674,7 +674,7 @@ export interface InstallationManifest<Ddl = unknown> {
 	readonly roleDefaults: ReadonlyArray<RoleDefaults<Ddl>>
 	readonly publicRevokes: ReadonlyArray<Ddl>
 	/** Every installed object's COMMENT, its declared name or identity spelled out (physical/install/comments.ts). */
-	readonly comments: ReadonlyArray<Ddl>
+	readonly comments: ReadonlyArray<Comment>
 }
 
 /**

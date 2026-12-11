@@ -225,6 +225,7 @@
 				"patterns": [
 					"packages/engine/src/physical/ddl/{definer,immutable,ledger,session,startup}.ts",
 					"packages/engine/src/physical/indexes/coverage.ts",
+					"packages/engine/src/physical/install/comments.ts",
 					"packages/engine/src/physical/obligations/graph.ts"
 				]
 			},
@@ -300,7 +301,6 @@
 					"packages/engine/src/physical/ddl/recheck.ts",
 					"packages/engine/src/physical/ddl/tables.ts",
 					"packages/engine/src/physical/indexes/{chains,engine}.ts",
-					"packages/engine/src/physical/install/comments.ts",
 					"packages/engine/src/physical/install/compile.ts",
 					"packages/engine/src/physical/refined/constants.ts",
 					"packages/engine/src/physical/statistics/statistics.ts",

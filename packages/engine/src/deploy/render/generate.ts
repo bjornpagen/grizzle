@@ -67,7 +67,7 @@ import {
 } from "#compiler/deploy/snapshot/types.ts"
 import { lawChecks } from "#compiler/deploy/snapshot/violation.ts"
 import type { ConstraintEntry } from "#compiler/ir/products.ts"
-import { hashedNames } from "#compiler/physical/install/comments.ts"
+import { displaysOf } from "#compiler/physical/install/comments.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"
 import { assertFolderCreatesHeld } from "#compiler/physical/obligations/created.ts"
 
@@ -228,10 +228,11 @@ export const planMigration = (input: DraftInput): Result.Result<PlannedDraft, Co
 		}
 		/** Every hashed name that stands while the migration runs, the previous installation's and the target's, against
 		 * which each temporary it mints is censused. */
-		const temporaries = new TemporaryCensus([
-			...hashedNames(previous.manifest.comments),
-			...hashedNames(state.manifest.comments)
-		])
+		const temporaries = new TemporaryCensus(
+			[...Object.entries(previous.manifest.displays), ...displaysOf(state.manifest.comments)].map(
+				([identifier, display]) => ({ identifier, display })
+			)
+		)
 		/** The declared renames carried out first, every drop checked declared; then the holders whose names the target
 		 * gives objects of another kind set aside. */
 		/** The declared handle renames, checked as the codes were drafted under them (declared.ts handleRenames). */

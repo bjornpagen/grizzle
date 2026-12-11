@@ -109,9 +109,7 @@ export const theNamingDoorInstallsOneSchemaUnderTwoSchemaNamesAlikeAndCommentsEx
 								named.form === "hashed" ? [[named.identifier, named] as const] : []
 							)
 						)
-						for (const comment of Arr.flatMap(i.manifest.comments, (s) =>
-							s.kind === "comment" ? [s] : []
-						)) {
+						for (const comment of i.manifest.comments) {
 							const named = hashed.get(targetName(comment.on))
 							assert.ok(
 								named !== undefined,

@@ -10,7 +10,8 @@
  * - **Box, exhausted:** the shop's versions, the books' versions and the plans' closed relation, whose literal packs
  *   the record holds by their literal alone (RecordedPack).
  * - **Kills:** a recorded pack keeping the elements its literal spells; a record stating again every edge its objects'
- *   statements name (RecordedObject `unnamed`).
+ *   statements name (RecordedObject `unnamed`); a record keying each COMMENT's display by its target whole, which the
+ *   objects' statements state (RecordedManifest `displays`).
  */
 
 import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
@@ -41,13 +42,13 @@ const box: NonEmptyReadonlyArray<{
 	readonly desc: SchemaDesc
 	readonly bound: number
 }> = [
-	{ name: "shop 1", desc: shopV1, bound: 873 },
-	{ name: "shop 2", desc: shopV2, bound: 949 },
-	{ name: "shop 3", desc: shopV3, bound: 972 },
-	{ name: "shop 4", desc: shopV4, bound: 987 },
-	{ name: "books 1", desc: books1, bound: 925 },
-	{ name: "books 2", desc: books2, bound: 919 },
-	{ name: "plans", desc: plainPlans(3n), bound: 953 }
+	{ name: "shop 1", desc: shopV1, bound: 834 },
+	{ name: "shop 2", desc: shopV2, bound: 891 },
+	{ name: "shop 3", desc: shopV3, bound: 915 },
+	{ name: "shop 4", desc: shopV4, bound: 927 },
+	{ name: "books 1", desc: books1, bound: 897 },
+	{ name: "books 2", desc: books2, bound: 889 },
+	{ name: "plans", desc: plainPlans(3n), bound: 919 }
 ]
 
 /** A schema's record holds at most its bound of bytes per installed object. */
@@ -104,6 +105,12 @@ export const aSchemasManifestHoldsAtMostItsBoundOfBytesPerInstalledObject = prop
 					"\t\tif (!defined(named.get(e.to), \"an edge's dependent among its manifest's objects\").has(e.from)) {",
 				replacement: "\t\tif (true) {",
 				why: "The record states every edge its objects' statements name beside the statements, a copy createdAfter draws from them where it is read."
+			},
+			{
+				file: "packages/engine/src/physical/install/comments.ts",
+				original: "[targetName(c.on), c.text] as const",
+				replacement: "[JSON.stringify(c.on), c.text] as const",
+				why: "The record keys each COMMENT's display by its target whole, its kind and its relation's or schema's names, which the objects' statements state: a copy of their names beside each display."
 			}
 		]
 	}

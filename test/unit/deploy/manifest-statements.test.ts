@@ -6,8 +6,8 @@
  *
  * - **Property:** each schema drafted fresh, manifestStatements admits its manifest: its objects are the manifest's, in
  *   install order, each with its recorded statements as the drift check replays them (snapshot/recorded.ts
- *   replayedStatement), and its statements are the ones it records whole (wholeStatements), then the PUBLIC revokes, the logins' defaults and the comments,
- *   each as the manifest records it.
+ *   replayedStatement), and its statements are the ones it records whole (wholeStatements), then the PUBLIC revokes and
+ *   the logins' defaults, each as the manifest records it.
  * - **Oracle:** specification: the manifest's own statements read off the snapshot, compared by canonical text
  *   (core/canonical.ts canonicalTextOf).
  * - **Space:** generated schemas (install.fixtures.ts generatedGen), aimed at runner-advice's schema (schemas.ts
@@ -97,10 +97,9 @@ export const manifestAdmissionAdmitsEveryManifestADraftWritesEachStatementAsItse
 					canonicalTextOf([
 						...Arr.flatMap(manifest.objects, (o) => wholeStatements(o.ddl)),
 						...manifest.publicRevokes,
-						...roleDefaultStatements(manifest.roleDefaults),
-						...manifest.comments
+						...roleDefaultStatements(manifest.roleDefaults)
 					]),
-					"the objects' statements recorded whole, then the PUBLIC revokes, the logins' defaults and the comments"
+					"the objects' statements recorded whole, then the PUBLIC revokes and the logins' defaults"
 				)
 				for (const s of admitted.statements) {
 					c.note("a statement admitted as itself")
@@ -117,9 +116,9 @@ export const manifestAdmissionAdmitsEveryManifestADraftWritesEachStatementAsItse
 		kills: [
 			{
 				file: "packages/engine/src/deploy/admission/manifest.ts",
-				original: "\t\t\t...snapshot.manifest.comments\n",
+				original: "\t\t\t...snapshot.manifest.publicRevokes,\n",
 				replacement: "",
-				why: "The installed comments left out of the statements admission reads, so a role check and a drift replay read an installation without its COMMENTs."
+				why: "The PUBLIC revokes left out of the statements admission reads, so a role check reads every function and schema of the installation as PUBLIC may still reach it."
 			}
 		]
 	})

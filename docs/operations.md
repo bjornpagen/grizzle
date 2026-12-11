@@ -345,7 +345,8 @@ deploy.
   function with the SHA-256 of its source as PostgreSQL stores it (`pg_proc.prosrc`), a constant by its name, which
   digests its content. Their whole text is in the migration file that installed them, never twice in a file of its
   size. Each object lists what it is created after that its statements do not name, `unnamed`, one identity a line,
-  so a dependency is stated once, under the object that has it, and one its statements name is read off them. It
+  so a dependency is stated once, under the object that has it, and one its statements name is read off them. Of the
+  installation's COMMENTs it records each hashed name's display, `displays`, whose targets the statements create. It
   records no object's reasons, state or phase, which only the compile reads, and
   carries its own seal, the digest of both files, so a file edited, corrupted or merged, or one of another snapshot,
   is refused; `check` holds the record to the one the schemas compile to.

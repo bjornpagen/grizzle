@@ -111,6 +111,7 @@ export {
 	openSnapshot
 } from "#compiler/deploy/snapshot/read.ts"
 export { decoderLoginOf } from "#compiler/deploy/snapshot/objects.ts"
+export { recordedComments } from "#compiler/deploy/snapshot/recorded.ts"
 export { servedSnapshot } from "#compiler/deploy/snapshot/served.ts"
 export {
 	levelsRoot,

@@ -106,6 +106,7 @@ import {
 	type RecordedObject,
 	type RecordedStatement,
 	createdAfter,
+	recordedComments,
 	recordedEdges,
 	samePrinted,
 	sameRecord
@@ -4568,14 +4569,9 @@ class Differ {
 			}
 		}
 		const before = new Map(
-			this.input.previous.manifest.comments.flatMap((c) =>
-				c.kind === "comment" ? [[targetKey(c.on), c.text] as const] : []
-			)
+			recordedComments(this.input.previous.manifest).map((c) => [targetKey(c.on), c.text] as const)
 		)
 		for (const c of this.input.target.manifest.comments) {
-			if (c.kind !== "comment") {
-				continue
-			}
 			const key = targetKey(c.on)
 			const slot = touchedIn.get(key)
 			if (slot !== undefined) {

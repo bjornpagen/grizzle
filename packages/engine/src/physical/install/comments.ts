@@ -1,11 +1,6 @@
+import { appendAll } from "@bjornpagen/grizzle-text/base/array"
 import { defect } from "@bjornpagen/grizzle-text/base/invariant"
-import {
-	type Census,
-	type Censused,
-	censused,
-	displayOf,
-	type StandingName
-} from "#compiler/core/identity.ts"
+import { type Census, type Censused, censused, displayOf } from "#compiler/core/identity.ts"
 import {
 	type AlterTableAction,
 	type ColumnDef,
@@ -261,13 +256,11 @@ const targetName = (on: CommentTarget): string => {
 }
 
 /**
- * Every hashed name an installation's COMMENTs record, with the identity each spells out: the installation's
- * `manifest.comments`, which name every object it created under a hashed name and no other (commentsOf).
+ * Each hashed identifier `comments` name, with the display its COMMENT holds (commentsOf): what a record keeps of an
+ * installation's comments, whose targets its statements create (deploy/snapshot/recorded.ts recordedComments).
  */
-export const hashedNames = (comments: ReadonlyArray<SqlStatement>): ReadonlyArray<StandingName> =>
-	comments.flatMap((c) =>
-		c.kind === "comment" ? [{ identifier: targetName(c.on), display: c.text }] : []
-	)
+export const displaysOf = (comments: ReadonlyArray<Comment>): ReadonlyMap<string, string> =>
+	new Map(comments.map((c) => [targetName(c.on), c.text] as const))
 
 /** What a RENAME, a column's or a constraint's names under its new name: none for a statement that renames nothing. */
 const renamedTo = (s: SqlStatement): ReadonlyArray<CommentTarget> => {
@@ -309,6 +302,24 @@ export const touchedTargets = (statements: Iterable<SqlStatement>): ReadonlySet<
 	return out
 }
 
+/** The comment of every object `statements` create, in statement order, each object once, as `comment` says of it: one
+ * comment, or none. */
+const commentsBy = (
+	statements: ReadonlyArray<SqlStatement>,
+	comment: (c: Created) => ReadonlyArray<Comment>
+): ReadonlyArray<Comment> => {
+	const seen = new Set<string>()
+	const out: Array<Comment> = []
+	for (const c of statements.flatMap(created)) {
+		const key = targetKey(c.on)
+		if (!seen.has(key)) {
+			seen.add(key)
+			appendAll(out, comment(c))
+		}
+	}
+	return out
+}
+
 /**
  * The COMMENT of every object `statements` create under a hashed name (core/identity.ts): what its comment holds is its
  * identity's display, the identity spelled out, so a direct SQL writer reads the mapping from the catalog. A readable
@@ -318,19 +329,24 @@ export const touchedTargets = (statements: Iterable<SqlStatement>): ReadonlySet<
 export const commentsOf = (
 	statements: ReadonlyArray<SqlStatement>,
 	census: Census
-): ReadonlyArray<Comment> => {
-	const seen = new Set<string>()
-	const out: Array<Comment> = []
-	for (const c of statements.flatMap(created)) {
-		const key = targetKey(c.on)
-		if (seen.has(key)) {
-			continue
-		}
-		seen.add(key)
+): ReadonlyArray<Comment> =>
+	commentsBy(statements, (c) => {
 		const named = mintedName(census, c.identifier)
-		if (named.form === "hashed") {
-			out.push({ kind: "comment", on: c.on, text: displayOf(named.identity) })
-		}
-	}
-	return out
-}
+		return named.form === "hashed"
+			? [{ kind: "comment", on: c.on, text: displayOf(named.identity) }]
+			: []
+	})
+
+/**
+ * The COMMENT of every object a record's `statements` create under an identifier `displays` holds, its display that
+ * identifier's: commentsOf over a record, whose census is the displays it kept (displaysOf). In statement order, each
+ * object once.
+ */
+export const commentsFrom = (
+	statements: ReadonlyArray<SqlStatement>,
+	displays: ReadonlyMap<string, string>
+): ReadonlyArray<Comment> =>
+	commentsBy(statements, (c) => {
+		const text = displays.get(c.identifier)
+		return text === undefined ? [] : [{ kind: "comment", on: c.on, text }]
+	})

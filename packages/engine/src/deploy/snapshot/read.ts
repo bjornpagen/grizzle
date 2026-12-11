@@ -72,7 +72,7 @@ export const installedState = (prior: PriorSnapshot): InstallationState => {
 				fingerprint: prior.fingerprint,
 				levels: [],
 				theory: { relations: {}, laws: {}, spellings: {}, locks: [] },
-				manifest: { objects: [], roleDefaults: [], publicRevokes: [], comments: [] },
+				manifest: { objects: [], roleDefaults: [], publicRevokes: [], displays: {} },
 				constraintToLaw: { tables: {}, domains: {} },
 				logins: {},
 				workload: {},
