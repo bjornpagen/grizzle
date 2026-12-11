@@ -845,6 +845,10 @@ const levelReachText = (reach: LevelReach, relation: string, below: string): str
  *   facts; `key` is the key to bind.
  * - `QueriedOwnerAppend`: a write at `at` of the owner of `family` from a query, its `op` an insert or a put, which may
  *   insert an owner of `family`, in a ChangeSet that appends `member` to that family.
+ * - `IndexedInPlace`: an index, `index`, of `relation`'s table that reads `columns`, fields a served write updates in
+ *   place, beside `beside`, fields it updates in place that no index reads: every update changing one of `columns`
+ *   rewrites the row on another page with an entry in every index, the fields of `beside` among it, where an update of
+ *   `beside` alone is a heap-only tuple (physical/ddl/fill.ts).
  * - `UnstatedKey`: a put or a delete, `op`, of `relation`, whose `key` holds the fields `unstated`, which grizzle writes
  *   and no fact states (UnstatedKeyOf): its primary key, which names no row then, or a declared key a put's same-key
  *   check compares.
@@ -997,6 +1001,14 @@ export type CompileReason =
 			readonly op: "insert" | "put"
 			readonly family: FamilyName
 			readonly member: string
+	  }
+	| {
+			readonly _tag: "IndexedInPlace"
+			readonly at: SourceLoc
+			readonly relation: string
+			readonly index: string
+			readonly columns: NonEmptyReadonlyArray<string>
+			readonly beside: NonEmptyReadonlyArray<string>
 	  }
 	| {
 			readonly _tag: "MissingDiscriminant"
@@ -1463,6 +1475,14 @@ const foldOverProjectionText = (
 const queriedOwnerAppendText = (op: "insert" | "put", family: FamilyName, member: string): string =>
 	`${op === "put" ? "a put of" : "an insert into"} ${family.owner} from a query, which may insert an owner of the family ${family.owner}.${family.count}, in a ChangeSet that appends ${member} to that family: an inserted owner holds its final count and ends in its own row, which grizzle fills only from the facts a ChangeSet states, so state ${family.owner}'s facts in this ChangeSet from an array, or ${op} ${family.owner} in a ChangeSet that ChangeSet.sequence runs before the one that appends`
 
+const indexedInPlaceText = (
+	relation: string,
+	index: string,
+	columns: NonEmptyReadonlyArray<string>,
+	beside: NonEmptyReadonlyArray<string>
+): string =>
+	`no index of ${relation} over a field a write updates in place beside one an update changes heap-only; the index ${index} reads ${columns.join(", ")}, which a served write updates in place beside ${beside.join(", ")}, which no index reads, so every update changing ${columns.join(", ")} rewrites the whole row with a new entry in every index: state ${columns.join(", ")} in a relation of their own keyed by ${relation}'s key, updated in place there, or ${beside.join(", ")} in one`
+
 /**
  * The write an UnstatedKey refuses and the key it names, by its fields: a delete's primary key, or a put's primary key
  * or a key a `key` statement declares, which only a put's same-key check compares.
@@ -1648,6 +1668,8 @@ export const compileReasonText = (reason: CompileReason): string => {
 			return unstatedKeyText(reason, reason.relation, reason.unstated)
 		case "QueriedOwnerAppend":
 			return queriedOwnerAppendText(reason.op, reason.family, reason.member)
+		case "IndexedInPlace":
+			return indexedInPlaceText(reason.relation, reason.index, reason.columns, reason.beside)
 		case "DuplicateIdentity":
 			return duplicateText(reason.duplicate)
 		case "OutsideRole":

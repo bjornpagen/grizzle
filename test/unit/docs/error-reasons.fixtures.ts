@@ -27,6 +27,7 @@ const compileReasonTags: { readonly [T in CompileReasonTag]: T } = {
 	FoldOverProjection: "FoldOverProjection",
 	UnstatedKey: "UnstatedKey",
 	QueriedOwnerAppend: "QueriedOwnerAppend",
+	IndexedInPlace: "IndexedInPlace",
 	MissingDiscriminant: "MissingDiscriminant",
 	AttachedParentUnbound: "AttachedParentUnbound",
 	AttachedPage: "AttachedPage",

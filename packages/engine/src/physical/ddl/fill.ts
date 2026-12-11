@@ -27,7 +27,11 @@
  * table whose widest row leaves no page room for two of its versions, nor one whose fill would fall below the least
  * PostgreSQL takes (HEAP_MIN_FILLFACTOR): no fill holds the bound there, so none is stated.
  */
+import { isNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
+import { Refusal } from "#compiler/core/canonical.ts"
 import type { InstalledWrite } from "#compiler/core/certificate.ts"
+import { CompileError } from "#compiler/core/errors.ts"
+import { SourceLoc } from "#compiler/core/loc.ts"
 import {
 	blockSize,
 	heapTupleHeaderBytes,
@@ -251,6 +255,51 @@ const writable: Readonly<Record<LawField["writing"]["kind"], boolean>> = {
 	keyGenerated: false
 }
 
+/** An index of a table as the refusal of one over a field updated in place reads it: its name, whether it is a key's,
+ * and the columns its keys read. */
+interface IndexReads {
+	readonly name: string
+	readonly unique: boolean
+	readonly reads: ReadonlyArray<string>
+}
+
+/**
+ * The refusal of an index over a field a served write updates in place beside one an update may change heap-only
+ * (IndexedInPlace), none where no such index stands: `writable`, the columns of the fields a write of `relation` may
+ * write, less each a key's index reads, a value a put moves by re-placing its row (write/put/choose.ts uniqueSplit),
+ * never updating it in place, are the ones updated in place; one no index reads is a heap-only update's, and an index
+ * reading another rewrites the whole row, the heap-only one's fields among it, on each update changing it. A narrow
+ * relation of its own holds such a field apart: its update rewrites the field and its key alone.
+ */
+const refuseIndexedInPlace = (
+	relation: string,
+	writable: ReadonlyArray<string>,
+	indexes: ReadonlyArray<IndexReads>
+): void => {
+	const keyed = new Set(indexes.flatMap((i) => (i.unique ? i.reads : [])))
+	const inPlace = writable.filter((c) => !keyed.has(c))
+	const read = new Set(indexes.flatMap((i) => i.reads))
+	const beside = inPlace.filter((c) => !read.has(c))
+	if (!isNonEmpty(beside)) {
+		return
+	}
+	for (const i of indexes) {
+		const columns = i.unique ? [] : inPlace.filter((c) => i.reads.includes(c))
+		if (isNonEmpty(columns)) {
+			throw new Refusal(
+				CompileError.make({
+					_tag: "IndexedInPlace",
+					at: SourceLoc(`relation ${relation}`, []),
+					relation,
+					index: i.name,
+					columns,
+					beside
+				})
+			)
+		}
+	}
+}
+
 /**
  * The heap fill of every mutable relation's table some served write updates in place (`heapFill`), each fill that is
  * not PostgreSQL's own an object of its own, `ALTER TABLE ... SET (fillfactor = <n>)` after its table: where an update
@@ -279,6 +328,17 @@ export const addHeapFills = (
 		const key = new Set(stored.primary.fields.map((f) => f.name))
 		const fields = stored.fields.filter((f) => !key.has(f.name) && writable[f.writing.kind])
 		const hot = fields.some((f) => !indexed.has(target.column({ kind: "field", field: f.name })))
+		refuseIndexedInPlace(
+			relation,
+			fields.map((f) => target.column({ kind: "field", field: f.name })),
+			indexes
+				.filter((i) => i.relation === relation)
+				.map((i) => ({
+					name: i.index.name,
+					unique: i.unique,
+					reads: i.keys.flatMap((k) => readColumns(k.column).map((c) => target.column(c)))
+				}))
+		)
 		if (!hot) {
 			continue
 		}
