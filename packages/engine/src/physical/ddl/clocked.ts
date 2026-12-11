@@ -153,12 +153,14 @@ const stampedHere = (
 
 /**
  * The head of `clock`'s scope set at the keys `source` gives (columns `c1`, …, the key's), before the guard's test reads
- * it: each key's head locked, a missing one inserted unstamped (stamps.ts `unstamped`), waiting for a transaction that
- * holds it to end; then, at each key no statement of the guard's own transaction set, set to the instant a stamp there
+ * it: each key's head the guard's own transaction has not stamped yet locked, a missing one inserted unstamped (stamps.ts
+ * `unstamped`), waiting for a transaction that holds it to end, a key it stamped already its lock the transaction's to
+ * its end, so it writes nothing of it again; then, at each key no statement of the guard's own transaction set, set to the instant a stamp there
  * returns, the installation's clock `now` (physical/ddl/clock.ts) where the head is unstamped, else the greater of it and
  * one past the head, by the guard's transaction. The test then admits a row at a key only at that instant.
  *
  *   INSERT INTO <head> AS "r4" (…) SELECT DISTINCT "s"."c1", …, <now>, '0'::xid8 FROM <source> AS "s"
+ *     WHERE NOT EXISTS (SELECT FROM <head> AS "r6" WHERE "r6"."<k1>" = "s"."c1" AND … AND "r6"."__stamper" = pg_current_xact_id())
  *     ORDER BY "s"."c1", … ON CONFLICT ("<k1>", …) DO UPDATE SET "__stamper" = "r4"."__stamper" WHERE FALSE;
  *   UPDATE <head> AS "r4" SET "<at>" = CASE WHEN "r4"."__stamper" = '0'::xid8 THEN <now>
  *       ELSE greatest(<now>, "r4"."<at>" + 1) END, "__stamper" = pg_current_xact_id()
@@ -171,7 +173,7 @@ const settled = (
 	now: Expr,
 	source: (alias: string) => FromItem
 ): NonEmptyReadonlyArray<PlStatement> => {
-	const [head, given, keyed] = ["r4", "s", "r5"]
+	const [head, given, keyed, own] = ["r4", "s", "r5", "r6"]
 	const name = b.names.head(headNameOf(clock.head))
 	const keyColumns = mapNonEmpty(clock.head.key, (f) => f.column)
 	const at = headValue(clock.head).column
@@ -204,7 +206,22 @@ const settled = (
 					distinctCore(
 						[...mapNonEmpty(keys, target), target(now), target(unstamped)],
 						[source(given)],
-						[]
+						[
+							not(
+								exists(
+									simpleSelect(
+										[],
+										[table(name.schema, name.name, own)],
+										[
+											...mapNonEmpty(keyColumns, (k, i) =>
+												eq(col(own, k), defined(keys[i], "a key column"))
+											),
+											binary("=", col(own, headStamper), thisTransaction)
+										]
+									)
+								)
+							)
+						]
 					)
 				),
 				orderBy: keys.map(asc)

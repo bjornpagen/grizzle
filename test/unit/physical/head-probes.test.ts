@@ -1,8 +1,10 @@
 /**
  * A clock's guard probes its head through the head's primary key (physical/ddl/clocked.ts): the insert guard's test of
  * each distinct key and instant a statement's rows hold, and the move guard's of a moved row, each reads the head's one
- * row at the key, `__instant` and `__stamper` compared beside it, so its bound is one B-tree probe of the head's primary
- * key a test, at most one row read. The installation's catalog binds the read against the head's table as its stamps
+ * row at the key, `__instant` and `__stamper` compared beside it, and each guard's lock first reads whether its own
+ * transaction stamped the key already, so it locks only a head it has not (a later guard of the call writes nothing of
+ * it); the scope's stamp reads the head once, after its lock. So each read's bound is one B-tree probe of the head's
+ * primary key, at most one row read. The installation's catalog binds the read against the head's table as its stamps
  * create it (physical/ddl/stamps.ts headTables, physical/access/catalog.ts lawCatalogOf), whose primary key index
  * planning holds as an installed index (physical/indexes/engine.ts), so the routine's advice names the read an index
  * scan of the key. A catalog that held no head bound the read as one of a table it did not know, advised no access
@@ -14,7 +16,8 @@
  * a unit whose head they share or each stamped from its own child's head.
  *
  * Oracle: the specification, a guard's bound read off physical/ddl/clocked.ts: each clock's two guards each read its
- * head once, and each read is advised an index scan of the head's primary key.
+ * head twice, its lock's probe and its test's, the scope's stamp once, and each read is advised an index scan of the
+ * head's primary key.
  *
  * Features: the insert guard's probe and the move guard's; a unit's head and a child's; a head keyed by two fields.
  */
@@ -22,7 +25,7 @@ import { assert } from "@bjornpagen/testing/assert"
 import type { Reached as ReachedOf } from "@bjornpagen/testing/features"
 import { finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Effect, String as Str } from "effect"
+import { Array as Arr, Effect, Record as Rec, String as Str } from "effect"
 import {
 	headReadsOf,
 	probesItsKey,
@@ -56,19 +59,34 @@ export const eachClocksGuardsProbeItsHeadThroughTheHeadsPrimaryKey = property.ex
 					c.note("a head of two key fields")
 				}
 				const reads = headReadsOf(shape)
-				assert.equal(
-					reads.length,
-					2 * shape.clocks,
-					"each clock's insert guard and move guard each read its head once"
-				)
-				for (const read of reads) {
-					if (Str.startsWith("__clocked_")(read.routine)) {
+				const by = Arr.groupBy(reads, (read) => read.routine)
+				const routines = Rec.keys(by)
+				const guards = (prefix: string) => Arr.filter(routines, Str.startsWith(prefix))
+				assert.equal(guards("__clocked_").length, shape.clocks, "each clock has one insert guard")
+				assert.equal(guards("__clock_moved_").length, shape.clocks, "each clock has one move guard")
+				for (const routine of routines) {
+					const count = by[routine]?.length ?? 0
+					if (Str.startsWith("__clocked_")(routine)) {
 						c.note("an insert guard's probe")
-					} else if (Str.startsWith("__clock_moved_")(read.routine)) {
+						assert.equal(
+							count,
+							2,
+							`${routine} reads its head twice: its lock's own-stamp probe and its test`
+						)
+					} else if (Str.startsWith("__clock_moved_")(routine)) {
 						c.note("a move guard's probe")
+						assert.equal(
+							count,
+							2,
+							`${routine} reads its head twice: its lock's own-stamp probe and its test`
+						)
+					} else if (Str.startsWith("__stamp_")(routine)) {
+						assert.equal(count, 1, `${routine} reads its head once, the stamp after its lock`)
 					} else {
-						assert.fail(`${read.routine}, which reads a head, is a clock's guard`)
+						assert.fail(`${routine}, which reads a head, is a clock's guard or its scope's stamp`)
 					}
+				}
+				for (const read of reads) {
 					assert.ok(
 						probesItsKey(read),
 						`${read.routine} reads its head ${read.alias} through ${read.key}: ${read.advice}`
@@ -77,7 +95,7 @@ export const eachClocksGuardsProbeItsHeadThroughTheHeadsPrimaryKey = property.ex
 			}),
 		oracle: {
 			kind: "specification",
-			name: "a clock guard's bound (physical/ddl/clocked.ts): one probe of its head's primary key a test"
+			name: "a clock guard's bound (physical/ddl/clocked.ts): one probe of its head's primary key a test and one its lock's, the stamp's one"
 		},
 		box: "one or two relations of one clock each, keyed after a child of an integer, a text or both, under a unit sharing its head or each stamped from its child's",
 		kept: [],
