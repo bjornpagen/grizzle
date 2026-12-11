@@ -205,12 +205,34 @@ export const preludeFrom = (prelude: Prelude, entry: (path: string) => string): 
 })
 
 /**
- * The import statements of a program whose text names `named`, reading its prelude as `at` reaches it: its values,
- * then its types, each a statement only where the program names one.
+ * The names a program's `text` declares at its top level: each name a line opening at its first column declares, as a
+ * const, let, function, class, type or interface, exported or not. A program's own declaration is no read of its
+ * prelude's name, so a program declaring a name its prelude also exports (a local `Text` domain beside the compute
+ * `Text`) imports none, and never holds a declaration its import conflicts with (TS2440).
  */
-const preludeImports = (at: PreludeAt, named: ReadonlySet<string>): ReadonlyArray<string> => {
+const topLevelDeclarations = (text: string): ReadonlySet<string> =>
+	new Set(
+		Arr.flatMap(Arr.fromIterable(Str.matchAll(topLevelDeclaration())(text)), ([, name]) =>
+			name === undefined ? [] : [name]
+		)
+	)
+
+/** A declaration at a line's first column, the name it declares. */
+const topLevelDeclaration = () =>
+	regex(
+		"^(?:export\\s+)?(?:declare\\s+)?(?:const|let|function|class|type|interface)\\s+([A-Za-z_$][A-Za-z0-9_$]*)",
+		"gm"
+	)
+
+/**
+ * The import statements of a program whose `text` it reads, reading its prelude as `at` reaches it: its values, then
+ * its types, each a statement only where the program reads one it does not declare itself.
+ */
+const preludeImports = (at: PreludeAt, text: string): ReadonlyArray<string> => {
+	const read = identifiers(text)
+	const declared = topLevelDeclarations(text)
 	const statement = (kind: "import" | "import type", names: ReadonlyArray<string>) => {
-		const used = Arr.filter(names, (n) => named.has(n))
+		const used = Arr.filter(names, (n) => read.has(n) && !declared.has(n))
 		return Arr.isReadonlyArrayNonEmpty(used)
 			? [`${kind} { ${Arr.join(used, ", ")} } from ${jsonText(at.specifier)}`]
 			: []
@@ -223,7 +245,7 @@ const preludeImports = (at: PreludeAt, named: ReadonlySet<string>): ReadonlyArra
  * the body.
  */
 export const preludeProgram = (header: string, at: PreludeAt, body: string): string =>
-	Arr.join([header, ...preludeImports(at, identifiers(body)), "", body], "\n")
+	Arr.join([header, ...preludeImports(at, body), "", body], "\n")
 
 /**
  * A generated program's module `file`: its `header` line and the imports its parts name through its prelude as `at`
@@ -243,11 +265,9 @@ export const preludeModule = (
 				header,
 				...preludeImports(
 					at,
-					identifiers(
-						Arr.join(
-							Arr.flatMap(parts, (part) => part.lines),
-							"\n"
-						)
+					Arr.join(
+						Arr.flatMap(parts, (part) => part.lines),
+						"\n"
 					)
 				),
 				""
