@@ -257,9 +257,9 @@ export const aReviewedStatementReadAgainstItsDraftIsWrittenAsDraftedExactlyWhenI
 			{
 				file: "packages/engine/src/deploy/render/markers.ts",
 				original:
-					'\tResult.map(digest("statement-tokens", tokens, everyProperty), mintStatementDigest)',
+					'\tResult.map(digest("statement-tokens", tokens.map(encode), everyProperty), mintStatementDigest)',
 				replacement:
-					'\tResult.map(digest("statement-tokens", tokens.slice(1), everyProperty), mintStatementDigest)',
+					'\tResult.map(digest("statement-tokens", tokens.slice(1).map(encode), everyProperty), mintStatementDigest)',
 				why: "A weaker key: a statement's digest leaves its first token out, so a draft edited in its first token, or a one-token draft edited at all, digests as drafted, and meta.json's record holds a file a reviewer changed as written (lane META8)."
 			}
 		]

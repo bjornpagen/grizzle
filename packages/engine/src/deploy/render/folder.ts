@@ -30,6 +30,7 @@ import {
 import {
 	holdsPlaceholder,
 	isWords,
+	recordsDigest,
 	reviewerRecheckMarker,
 	type StatementDigest,
 	type StatementToken,
@@ -76,7 +77,8 @@ export interface MetaLosses {
  *   first token: one that holds a placeholder, which a written statement fills by any value (markers.ts writtenAs), as
  *   generate records it;
  * - `digest`: any other drafted statement by the digest of its tokens (markers.ts statementDigest), which a written
- *   statement's tokens give exactly when it is written as drafted;
+ *   statement's tokens give, under the encoding its folder was drafted under, exactly when it is written as drafted
+ *   (markers.ts recordsDigest);
  * - `loss`: a statement that loses stored data no declaration names, decided by being written in, by its text;
  * - `confirm`: statements kept whole or removed whole, by their texts.
  *
@@ -497,9 +499,8 @@ const stepStatements = (s: ReadStep): ReadonlyArray<RecordedStatement> => {
 }
 
 /** Whether a written statement, by its tokens, is the recorded one: written as its text (writtenAs: a placeholder
- * filled by any value), or, recorded by its digest, of tokens whose digest it is (statementDigest), which for a
- * statement holding no placeholder is writtenAs exactly. Written tokens with no digest, their canonical text past V8's
- * longest string, are no drafted statement's, whose tokens had one. */
+ * filled by any value), or, recorded by its digest, of tokens whose digest it is under an encoding meta.json records
+ * digests under (markers.ts recordsDigest), which for a statement holding no placeholder is writtenAs exactly. */
 const writtenAsRecorded = (
 	recorded: RecordedStatement,
 	written: ReadonlyArray<StatementToken>
@@ -507,10 +508,8 @@ const writtenAsRecorded = (
 	switch (recorded.kind) {
 		case "spelled":
 			return writtenAs(recorded.spelled.tokens, written)
-		case "digest": {
-			const digested = statementDigest(written)
-			return digested.ok && digested.value === recorded.digest
-		}
+		case "digest":
+			return recordsDigest(recorded.digest, written)
 	}
 }
 
@@ -794,7 +793,7 @@ interface MigrationFile {
  * data no declaration names, with what it loses, each by its text, as is each statement holding a placeholder, and
  * every other statement by its tokens' digest (MetaStep). So `grizzle check` reads back that every loss is decided
  * (lossDecisions), and `grizzle migrate` how a file stands as recorded (recordedStanding), comparing statements as
- * PostgreSQL's scanner reads them (`writtenAs`, statementDigest). A custom migration drafts nothing, so it has no
+ * PostgreSQL's scanner reads them (`writtenAs`, recordsDigest). A custom migration drafts nothing, so it has no
  * record: grizzle does not read its hand-written statements. */
 export interface MigrationFolder {
 	readonly name: FolderName

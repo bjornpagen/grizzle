@@ -19,6 +19,7 @@
 	},
 	"ignorePatterns": [
 		"test/support/openapi/oas-3.2-schema-2025-09-17.json",
+		"test/unit/deploy/recorded-digests/**",
 		"pnpm-lock.yaml",
 		"*.md",
 		"test/pg/cli/.ws-*/**",

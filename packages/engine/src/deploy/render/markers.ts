@@ -340,16 +340,97 @@ export type StatementDigest = string & { readonly [statementDigestBrand]: true }
 
 const mintStatementDigest = nominal<string, StatementDigest>()
 
+/** A statement token as a digest meta.json records encodes it (digestEncodings): each kind's record, by every field
+ * sameToken compares it by, a string constant's prefix stated or, where it has none, absent. */
+type RecordedToken =
+	| { readonly kind: "word"; readonly upper: string }
+	| {
+			readonly kind: "quotedIdent" | "number" | "operator" | "punct" | "unread"
+			readonly text: string
+	  }
+	| { readonly kind: "string"; readonly prefix: string; readonly text: string }
+	| { readonly kind: "string"; readonly text: string }
+	| { readonly kind: "dollar"; readonly body: string }
+	| { readonly kind: "param"; readonly index: number }
+
+/** Each token as an encoding states it (RecordedToken), every kind but a string constant as each states it, the
+ * string by `string`. */
+const encoding =
+	(string: (t: Extract<StatementToken, { readonly kind: "string" }>) => RecordedToken) =>
+	(t: StatementToken): RecordedToken => {
+		switch (t.kind) {
+			case "word":
+				return { kind: "word", upper: t.upper }
+			case "quotedIdent":
+			case "number":
+			case "operator":
+			case "punct":
+			case "unread":
+				return { kind: t.kind, text: t.text }
+			case "string":
+				return string(t)
+			case "dollar":
+				return { kind: "dollar", body: t.body }
+			case "param":
+				return { kind: "param", index: t.index }
+		}
+	}
+
+/**
+ * An encoding of a statement's tokens a digest meta.json records is taken over (statementDigest), and the encodings
+ * meta.json's one format has recorded digests under (core/crossing.ts metaFormat), each written out here and never read
+ * off StatementToken's shape, so a change of how grizzle holds a token in memory moves no digest a committed folder
+ * records, which `grizzle check` and `grizzle migrate` hold its files to (recordsDigest) and the ledger holds applied:
+ * - `stated`: every string constant states its prefix, the empty one for an unprefixed string; the encoding generate
+ *   drafts under (grizzle e35e062f on; qti-pie's folders);
+ * - `absent`: an unprefixed string constant states no prefix (grizzle before e35e062f; metis's analytics folders, applied
+ *   on its production).
+ * The two differ exactly over a statement holding an unprefixed string constant, and each is one to one: a canonical
+ * text `stated` gives states every string's prefix and one `absent` gives an unprefixed string's none, so tokens whose
+ * digest under one encoding is another tokens' under the other are those same tokens, SHA-256 colliding aside
+ * (test/unit/deploy/recorded-digests.test.ts holds a folder drafted under each).
+ */
+const digestEncodings = {
+	stated: encoding((t) => ({ kind: "string", prefix: t.prefix, text: t.text })),
+	absent: encoding((t) =>
+		t.prefix === ""
+			? { kind: "string", text: t.text }
+			: { kind: "string", prefix: t.prefix, text: t.text }
+	)
+} as const
+
+/** The digest of `tokens` under `encode` (statementDigest). */
+const digestUnder = (
+	tokens: ReadonlyArray<StatementToken>,
+	encode: (t: StatementToken) => RecordedToken
+): Result.Result<StatementDigest, CompileError> =>
+	Result.map(digest("statement-tokens", tokens.map(encode), everyProperty), mintStatementDigest)
+
 /**
  * The digest of a statement's tokens (statementTokens), as meta.json records a drafted statement that holds no
  * placeholder (render/folder.ts MetaStep): core/fingerprint.ts digest under the domain "statement-tokens", SHA-256 of
- * the frame and the canonical text of every property of the tokens, each token's kind and every field sameToken
- * compares it by. Two token lists have one canonical text exactly when each token of either is the other's (sameToken),
- * so two statements' digests are one exactly when their tokens are, SHA-256 colliding aside: a written statement is a
- * drafted one that holds no placeholder (writtenAs) exactly when its tokens' digest is the drafted one's. Refused, as
- * every digest is, where that canonical text passes V8's longest string, as ResourceBound.
+ * the frame and the canonical text of the tokens as generate's encoding states them (digestEncodings `stated`), each
+ * token's kind and every field sameToken compares it by. Two token lists have one canonical text exactly when each
+ * token of either is the other's (sameToken), so two statements' digests are one exactly when their tokens are,
+ * SHA-256 colliding aside. Refused, as every digest is, where that canonical text passes V8's longest string, as
+ * ResourceBound.
  */
 export const statementDigest = (
 	tokens: ReadonlyArray<StatementToken>
-): Result.Result<StatementDigest, CompileError> =>
-	Result.map(digest("statement-tokens", tokens, everyProperty), mintStatementDigest)
+): Result.Result<StatementDigest, CompileError> => digestUnder(tokens, digestEncodings.stated)
+
+/**
+ * Whether `recorded`, a digest a committed meta.json records of a drafted statement holding no placeholder, is the
+ * digest of the written tokens `tokens` under an encoding meta.json has recorded digests under (digestEncodings): so a
+ * written statement is a drafted one that holds no placeholder (writtenAs) exactly when this holds, whichever grizzle
+ * drafted its folder. Written tokens with no digest, their canonical text past V8's longest string, are no drafted
+ * statement's, whose tokens had one.
+ */
+export const recordsDigest = (
+	recorded: StatementDigest,
+	tokens: ReadonlyArray<StatementToken>
+): boolean =>
+	Object.values(digestEncodings).some((encode) => {
+		const digested = digestUnder(tokens, encode)
+		return digested.ok && digested.value === recorded
+	})
