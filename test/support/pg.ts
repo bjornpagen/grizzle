@@ -579,6 +579,25 @@ const harnessSessionOptions = Arr.join(
 	" "
 )
 
+/** Runs of whitespace in a statement's text, which a traced region's name collapses to one space. */
+const whitespaceRun = regex("\\s+", "g")
+
+/**
+ * The name of the traced region a harness wait on a backend stands in (connectOnce here; substrate/psql.ts sent): what it awaits,
+ * the backend that owes it, and the statements, each with its whitespace collapsed, whole. A case the runner judges hung
+ * is reported with the innermost traced region open then, the newest one any of its fibers opened (runner/case.ts guarded,
+ * @bjornpagen/testing/live spansOpenOver): standing at one of these, it names the backend and the statements awaited.
+ */
+export const awaitedName = (
+	awaits: "the answer of" | "the turn for",
+	backend: string,
+	statements: Arr.NonEmptyReadonlyArray<string>
+): string =>
+	`${awaits} ${backend}: ${Arr.join(
+		Arr.map(statements, (sql) => Str.trim(Str.replace(whitespaceRun, " ")(sql))),
+		"; "
+	)}`
+
 const connectOnce = (
 	cluster: TlsMember,
 	options: SessionOptions,
@@ -675,12 +694,33 @@ const connectOnce = (
 				stream.uncork()
 				return cancelUntil(() => finished)
 			})
+		/**
+		 * A flight as the traced region it stands in while the server owes its answers, named by the backend and its
+		 * statements, so a case the runner judges hung while it waits on this connection is reported with the statement it
+		 * waited on and the backend that owed it (runner/case.ts names the innermost open traced region); its wait for the
+		 * connection's turn stands in a traced region of its own, so a case held behind another fiber's statement says so.
+		 */
+		const named = (statements: Arr.NonEmptyReadonlyArray<PgStatement>) =>
+			Arr.map(statements, (statement) => statement.sql)
+		const answered: Exchange = (statements) =>
+			Effect.withSpan(
+				flight(statements),
+				awaitedName("the answer of", `backend ${processId}`, named(statements))
+			)
 		/** The connection as a pinned scope holds it: its statements take no turn, and pinning it again is itself. */
-		const pinned = exchanging(processId, flight)
+		const pinned = exchanging(processId, answered)
 		return {
-			...exchanging(processId, (statements) => turn.withPermit(flight(statements))),
+			...exchanging(processId, (statements) =>
+				Effect.withSpan(
+					turn.withPermit(answered(statements)),
+					awaitedName("the turn for", `backend ${processId}`, named(statements))
+				)
+			),
 			pin: Effect.as(
-				Effect.acquireRelease(turn.take(1), () => turn.release(1)),
+				Effect.acquireRelease(
+					Effect.withSpan(turn.take(1), `the turn for backend ${processId}: a pinned scope`),
+					() => turn.release(1)
+				),
 				pinned
 			)
 		} satisfies PgConnection

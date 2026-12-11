@@ -148,9 +148,12 @@ const retiredWords = regex("span|contract", "gi")
 /** PostgreSQL's text search configuration `spanish`. */
 const postgresSpellings = regex("\\b[Ss]panish\\b", "g")
 
-/** Effect's tracer API: its span types read off Tracer, `withSpan`, and a traced span's tag. */
+/**
+ * Effect's tracer API: its span types read off Tracer, `withSpan`, and a traced span's tag; and the testing library's
+ * reading of the spans a tracer holds open, `spansOpenOver`, the one a hung case's report names its place by.
+ */
 const tracerSpellings = regex(
-	'\\bTracer\\.(?:AnySpan|ParentSpan|Span)\\b|\\bwithSpan\\b|_tag === "Span"',
+	'\\bTracer\\.(?:AnySpan|ParentSpan|Span)\\b|\\bwithSpan\\b|_tag === "Span"|\\bspansOpenOver\\b',
 	"g"
 )
 

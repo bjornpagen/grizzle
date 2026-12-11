@@ -21,7 +21,7 @@ import { ChildProcess, type ChildProcessSpawner } from "effect/process"
 import { pgPin } from "#test/support/env.ts"
 import { type ClientBackend, ownBackendOf, ownBackendQuery } from "#test/support/kernel/sanitize.ts"
 import { messageOf } from "#test/support/message.ts"
-import { reportedConstraintOf } from "#test/support/pg.ts"
+import { awaitedName, reportedConstraintOf } from "#test/support/pg.ts"
 import {
 	type PgErrorFields,
 	PsqlProcessError,
@@ -877,6 +877,19 @@ export const openPsql = Effect.fnUntraced(function* (
 		)
 
 	/** Queues one statement and waits for its outcome; `canceler` cancels it if its fiber is interrupted. */
+	/**
+	 * The backend a statement's answer is owed by, as a traced region names it (pg.ts awaitedName): its pid once psql has started,
+	 * or psql itself while its startup query runs, before the backend is known.
+	 */
+	const awaiter = (canceler: Canceler): string => {
+		switch (canceler._tag) {
+			case "Backend":
+				return `backend ${canceler.pid} (psql ${label})`
+			case "Signal":
+				return `psql ${label}, starting`
+		}
+	}
+
 	const sent = (
 		sql: string,
 		answer: Answer,
@@ -890,7 +903,7 @@ export const openPsql = Effect.fnUntraced(function* (
 					Effect.onInterrupt(() => abandon(outcome, canceler))
 				)
 			})
-		)
+		).pipe(Effect.withSpan(awaitedName("the answer of", awaiter(canceler), [sql])))
 
 	const complete = (
 		sql: string,
