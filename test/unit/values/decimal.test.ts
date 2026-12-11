@@ -309,12 +309,10 @@ export const decimalIdentityAndOrderOrdersAsCmpNumericsAndEqualityTextAndPartsAg
 		kept: [],
 		kills: [
 			{
-				file: "packages/engine/src/core/canonical.ts",
-				original:
-					'\t\tfor (let top = frames[frames.length - 1]; top !== undefined; top = frames[frames.length - 1]) {\n\t\t\tif (top.kind === "array") {\n\t\t\t\tthis.#item(top)',
-				replacement:
-					'\t\tfor (let top = frames[frames.length - 1]; top !== undefined; top = frames[frames.length - 1]) {\n\t\t\tif (top.kind !== "array") {\n\t\t\t\tthis.#item(top)',
-				why: "Operator mutant 87f78705d1 at packages/engine/src/core/canonical.ts:755 in <module>: `===` becomes `!==`; the property fails (the census, lane TESTPOLICY2)."
+				file: "packages/engine/src/scalar/values/decimal.ts",
+				original: "\treturn mx < my === x.negative ? 1 : -1",
+				replacement: "\treturn mx < my ? 1 : -1",
+				why: "Two finite values of one sign order by their magnitudes alone, so two negatives order backwards; the order property fails."
 			}
 		]
 	})
