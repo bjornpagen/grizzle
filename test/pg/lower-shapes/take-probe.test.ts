@@ -110,8 +110,8 @@ export const aTakeReadsEachParentByOneDescentAndItsKRows = property.explore(prob
 		},
 		{
 			file: "packages/engine/src/lower/shapes/region/index.ts",
-			original: "\t\t\tpending = keySet.keys.flatMap((k) =>\n",
-			replacement: "\t\t\tpending = keySet.keys.slice(keySet.keys.length).flatMap((k) =>\n",
+			original: "\t\treturn keySet.keys.flatMap((k) =>\n",
+			replacement: "\t\treturn keySet.keys.slice(keySet.keys.length).flatMap((k) =>\n",
 			why: "A key set's takes are joined back to no row: a rule's take delivers every row of the parameter beside every parent's best children, not its own parent's."
 		},
 		{

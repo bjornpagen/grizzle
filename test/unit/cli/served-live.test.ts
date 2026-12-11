@@ -129,8 +129,8 @@ export const anInstallationsLivePlanIsExactlyTheUnionOfWhatItsServedReadsRouteBy
 			{
 				file: "packages/engine/src/lower/shapes/region/index.ts",
 				original:
-					"\t\t\t\tconst env = scope(\n\t\t\t\t\twithin,\n\t\t\t\t\tkeys.map((k) => col(alias, k.as))\n\t\t\t\t)\n",
-				replacement: "\t\t\t\tconst env = within\n",
+					"\t\t\t\t\tscope(\n\t\t\t\t\t\twithin,\n\t\t\t\t\t\tkeys.map((k) => col(alias, k.as))\n\t\t\t\t\t),\n",
+				replacement: "\t\t\t\t\twithin,\n",
 				why: "A key set's source read in the region's scope: the kept read's correlation reads the lead's row from the key set's derived table beside it, not LATERAL, which the printer refuses."
 			},
 			{

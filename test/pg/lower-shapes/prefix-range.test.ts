@@ -12,8 +12,10 @@
  * hundred more, each node with its attributes.
  *
  * Oracle: a bound, the read descends the attributes' indexes at most once for each served document, however many
- * nodes each holds, in any pg_class state; and in one region, where the nodes and the attributes are sought, the
- * attributes sought at the package and path the nodes are, never at a key set's column.
+ * nodes each holds, in any pg_class state, under its advice and under none (a database without pg_plan_advice); and in one region, where the nodes and the attributes are sought, the
+ * attributes sought at the package and path the nodes are, never at a key set's column, and read once a served
+ * document with no key set: the served document fixes the whole prefix, so a key set of it holds one key, a CTE, an
+ * Aggregate and a DISTINCT over every attribute read (lower/shapes/region keyedApart, onceSite).
  *
  * Features: the attributes in one region with the nodes, and attached to each node (metis's form); one document and
  * several; each pg_class state.
@@ -52,7 +54,7 @@ export const aKeySetOfEveryKeyAtAPrefixIsReadOnceAPrefixAsARange = property.expl
 			}),
 	oracle: {
 		kind: "universal",
-		name: "bound: the read descends the attributes' indexes at most once for each served document, at a few nodes a document and at a hundred more, in any pg_class state; in one region it seeks the attributes at the package and path it seeks the nodes at"
+		name: "bound: the read descends the attributes' indexes at most once for each served document, at a few nodes a document and at a hundred more, in any pg_class state; in one region it seeks the attributes at the package and path it seeks the nodes at, and holds no key set of them (no Aggregate or Unique); under its advice and under none"
 	},
 	kept: [
 		{
@@ -73,10 +75,16 @@ export const aKeySetOfEveryKeyAtAPrefixIsReadOnceAPrefixAsARange = property.expl
 		},
 		{
 			file: "packages/engine/src/lower/shapes/region/index.ts",
-			original: "\treturn [...held, ...bound.filter((b) => !fixed.has(b.column))]\n",
-			replacement:
-				"\treturn [...held.filter((h) => !bound.some((b) => b.column === h.column)), ...bound]\n",
-			why: "A key set's column wins over the restriction's value: in one region the attributes, read at their key set over the nodes' package and path, are sought at the key set's columns, and no longer at the served document's, where the nodes are sought."
+			original: "\treturn keys.filter((k) => !fixed.has(k))\n",
+			replacement: "\treturn keys\n",
+			why: "A key set keys the columns the restriction fixes: in one region the attributes are read at a key set of the served document's package and path, one key, its rows before it and the key set held as CTEs, an Aggregate and a DISTINCT over every attribute it reads."
+		},
+		{
+			file: "packages/engine/src/lower/shapes/region/index.ts",
+			original:
+				'\t\tholding.ctes.add({ name, materialized: "MATERIALIZED", query: rows.item.query })\n\t\treturn {\n\t\t\t...rows,\n\t\t\titem: definedRefAs(definedCte(name, rows.columns, rows.item.query), rows.alias)\n\t\t}\n',
+			replacement: "\t\tvoid name\n\t\treturn rows\n",
+			why: "A once step's site is a LATERAL derived table, not a CTE: the region's term joining the attributes to each node's start is taken into its fence, so the attributes are sought again for each node, one descent each, past the bound of one a served document."
 		}
 	]
 })

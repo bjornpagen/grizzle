@@ -24,9 +24,9 @@
  * read twice at its keys, of a fold by its keys, of a union one of whose rules negates a scan and of a region of two
  * relations at one key read twice; a match of either union; a match of a query at the statement's value, which drives its left side; and a parent whose rows attach a
  * union's rows at a key of theirs, all of them or the latest, the rows of a join of two unions at it, or the rows of a
- * join of two relations at it, the second read at its key set over a prefix of its key that the parent's key holds at
- * one value, which its read states once and neither its key set nor the region over it again (lower/shapes/region
- * siteEqualities, restrictedParts).
+ * join of two relations at it, the second read at a prefix of its key that the parent's key holds at one value, once
+ * for each parent with no key set, which its read states once and the region over it not again (lower/shapes/region
+ * keyedApart, siteEqualities, restrictedParts).
  *
  * Oracle: specification, the rule: in the optimized lowering, the one a statement serves, no level states a membership
  * or an equality twice, none states one a level under it in its FROM states, none states an equality of two
@@ -743,9 +743,9 @@ export const noLevelStatesAMembershipOrAnEqualityTwiceNorOneALevelUnderItInItsFr
 				},
 				{
 					file: "packages/engine/src/lower/shapes/region/index.ts",
-					original: "\treturn [...held, ...bound.filter((b) => !fixed.has(b.column))]\n",
-					replacement: "\treturn [...held, ...bound]\n",
-					why: "A row site reads a column the restriction holds at one value at the rows before it as well: C, read at its key set at the parent's k1, states its k1 equal to the parent's and to the key set's, a DISTINCT of B's k1 held at the parent's, two operands held at one value, and the property fails."
+					original: "\treturn keys.filter((k) => !fixed.has(k))\n",
+					replacement: "\treturn keys\n",
+					why: "A key set keys a column the restriction holds at one value, and a row site reads it at the rows before it as well: C, read at a key set of the parent's k1 where it is read once, states its k1 equal to the parent's and to the key set's, a DISTINCT of B's k1 held at the parent's, two operands held at one value, and the property fails."
 				},
 				{
 					file: "packages/engine/src/lower/conservative/context.ts",

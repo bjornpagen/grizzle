@@ -86,6 +86,7 @@ import {
 	type Among,
 	type Expr,
 	type FromItem,
+	type FromSource,
 	type OperandBody,
 	type OperandSelect,
 	type Select,
@@ -546,7 +547,7 @@ const regionSelect = (
 									restriction
 								),
 								...chainPlan.rest.flatMap((s) =>
-									s.read === "keyset" ? [[s.occurrence, s.keySet.site] as const] : []
+									s.read === "keyset" || s.read === "once" ? [[s.occurrence, s.site] as const] : []
 								)
 							])
 				)
@@ -696,11 +697,25 @@ const atSites = (
  * where it stands, joined by its terms to what the region reads before it; `keyset`, a source computed apart read at
  * the key set of the rows before it (KeySet): the DISTINCT of the values they bind its columns and its correlation at,
  * a MATERIALIZED CTE of the region's query over the rows before it, themselves its CTE, the source derived LATERAL once
- * per key and joined to those rows free.
+ * per key and joined to those rows free; `once`, a step whose every key a key set would hold the region's restriction
+ * fixes at one value for each evaluation (`keyedApart`), its row site, the source read at the restriction's values
+ * alone, derived once for the evaluation and joined to the rows before it free, with no key set: a key set of such keys
+ * holds one key, a CTE, an Aggregate and a DISTINCT over every row the site reads, its site reading none of its columns.
+ * A `keyset` or a `once` step's rows are its row site's (`site`).
  */
 type StepRead =
 	| { readonly read: "fenced" | "free" }
-	| { readonly read: "keyset"; readonly keySet: KeySet }
+	| ({ readonly read: "keyset"; readonly keySet: KeySet } & HeldSite)
+	| ({ readonly read: "once" } & HeldSite)
+
+/**
+ * What a `keyset` or a `once` step reads (StepRead): its row site, and the CTEs of the region's query (`holding`) the
+ * rows before it are held in as a MATERIALIZED CTE (chainedSelect), beside its key set's CTE or its `once` site's.
+ */
+interface HeldSite {
+	readonly site: RowSite
+	readonly holding: CteTable<RelNode>
+}
 
 /**
  * A region's chain as it is printed (`chainedSelect`): its lead, the chain's first occurrence, where it stands, and the
@@ -727,16 +742,13 @@ type KeyBinding = {
 )
 
 /**
- * The key set a `keyset` step is read at (StepRead), derived once for each key: its CTE's name; each of its keys
- * (KeyBinding) and the CTE's column it is read at, `as`, under which its row site carries a correlated key too; its row
- * site, the source derived LATERAL once per key of the CTE; and the CTEs of the region's query (`holding`) the key set's
- * CTE and the CTE of the rows before it stand among.
+ * The key set a `keyset` step is read at (StepRead), derived once for each key: its CTE's name, among the CTEs of the
+ * region's query (HeldSite `holding`); and each of its keys (KeyBinding) and the CTE's column it is read at, `as`, under
+ * which its row site (HeldSite `site`, the source derived LATERAL once per key of the CTE) carries a correlated key too.
  */
 interface KeySet {
 	readonly name: string
 	readonly keys: NonEmptyReadonlyArray<KeyBinding & { readonly as: string }>
-	readonly site: RowSite
-	readonly holding: CteTable<RelNode>
 }
 
 /**
@@ -957,7 +969,9 @@ const heldChain = (
 	 * once: where its source reads the rows before it at the key alone (`keyScope`); else as it is read where it stands
 	 * (`otherwise`, fenced, read per row at the values the steps before it bind, or a held set read free), a source whose
 	 * correlation reads a row of the region at a column the key holds no class of being that row's own rows, never one
-	 * key's, as is a step whose key set would hold no key.
+	 * key's, as is a step whose key set would hold no key, and one in a sub-link, which holds no WITH. Its keys are those
+	 * of `keys` its row site reads (`keyedApart`): where the restriction fixes every one of them, and its correlation
+	 * reads no row of the region, it is read `once` for each evaluation at the restriction's values, with no key set.
 	 */
 	const atKeySet = (
 		s: ChainStep,
@@ -965,19 +979,32 @@ const heldChain = (
 		keys: ReadonlyArray<FieldName>,
 		otherwise: StepRead
 	): StepRead => {
+		const held = heldOf(region, s.occurrence, restriction)
+		const apart = keyedApart(held, keys)
 		const bindings = keyBindings(
 			region,
 			s.occurrence,
-			keys,
+			apart,
 			before.map((p) => p.occurrence)
 		)
 		const scope = keyScope(region, s.occurrence, bindings)
-		return holding.kind === "inSublink" || scope === undefined || !isNonEmpty(bindings)
-			? otherwise
-			: {
-					read: "keyset",
-					keySet: keySetOf(cx, region, s.occurrence, bindings, scope, restriction, holding.table)
+		if (holding.kind === "inSublink" || scope === undefined) {
+			return otherwise
+		}
+		if (isNonEmpty(bindings)) {
+			return {
+				read: "keyset",
+				holding: holding.table,
+				...keySetOf(cx, s.occurrence, bindings, scope, held)
+			}
+		}
+		return isNonEmpty(keys) && apart.length === 0
+			? {
+					read: "once",
+					holding: holding.table,
+					site: onceSite(cx, s.occurrence, held, scope, holding.table)
 				}
+			: otherwise
 	}
 	const local = regionLocals(region)
 	/**
@@ -1072,54 +1099,43 @@ const heldChain = (
  * source lowered at each key's values (`restrictedAt`), a union's arms and a fold's groups each at the key, derived
  * once for each key, in the scope of its key (`keyScope`): every row of the region its correlation reads is read at k,
  * so the site reads no row before it and stands beside them, never LATERAL to them; each column a bound key binds at
- * its key column, but one the restriction holds at one value, at that value alone (`siteEqualities`). The key set holds
- * each key once, so a source it derives (`readAt`) is read LATERAL again for each of its rows (LowerContext sourceAs),
- * never once a value of what it reads of them, a cache no key could hit.
+ * its key column, but one the restriction holds at one value, at that value alone (`siteEqualities`), which no key of
+ * `bindings` binds (`keyedApart`). The key set holds each key once, so a source it derives (`readAt`) is read LATERAL
+ * again for each of its rows (LowerContext sourceAs), never once a value of what it reads of them, a cache no key could
+ * hit.
  */
 const keySetOf = (
 	cx: LowerContext,
-	region: NodeOf<"MatchRegion">,
 	o: Occurrence,
 	bindings: NonEmptyReadonlyArray<KeyBinding>,
 	scope: (scope: Env, at: ReadonlyArray<Expr>) => Env,
-	restriction: ColumnEqualities,
-	holding: CteTable<RelNode>
-): KeySet => {
-	const classOf = regionVarClasses(region)
+	held: ColumnEqualities
+): { readonly keySet: KeySet; readonly site: RowSite } => {
 	const source = o.source
 	const origin = { kind: "node", node: source.id } as const
-	const held = o.bindings.flatMap((b) =>
-		restriction.flatMap((e) =>
-			region.vars.some((v) => v.name === e.column && classOf(v) === classOf(b.var))
-				? [{ column: b.column, value: e.value }]
-				: []
-		)
-	)
 	const name = cx.relationAlias(origin)
 	const keys = mapNonEmpty(bindings, (k) => ({ ...k, as: cx.supply.column(origin) }))
 	return {
-		name,
-		keys,
-		holding,
+		keySet: { name, keys },
 		site: {
 			after: [],
 			held,
 			read: (_columnsOf, within) => {
 				const alias = cx.relationAlias(origin)
-				const equalities = siteEqualities(
-					held,
-					keys.flatMap((k) =>
-						k.kind === "bound" ? [{ column: k.bound, value: equalTo(col(alias, k.as)) }] : []
+				const rows = sourceAtKey(
+					cx,
+					source,
+					scope(
+						within,
+						keys.map((k) => col(alias, k.as))
+					),
+					siteEqualities(
+						held,
+						keys.flatMap((k) =>
+							k.kind === "bound" ? [{ column: k.bound, value: equalTo(col(alias, k.as)) }] : []
+						)
 					)
 				)
-				const env = scope(
-					within,
-					keys.map((k) => col(alias, k.as))
-				)
-				const rows =
-					source.kind === "Base"
-						? fencedAt(cx, env, source, equalities)
-						: readAt(cx, env, source, equalities, (node, at) => cx.sourceAs(node, at, true))
 				const heading = cx.narrowing.heading(source)
 				const carried = keys.flatMap((k) => (k.kind === "correlated" ? [k] : []))
 				const named = cx.freshColumns(
@@ -1163,9 +1179,102 @@ const keySetOf = (
  * and path, where it sought the nodes (test/pg/lower-shapes/prefix-range.test.ts).
  */
 const siteEqualities = (held: ColumnEqualities, bound: ColumnEqualities): ColumnEqualities => {
-	const fixed = new Set(held.filter((h) => h.value.kind === "equal").map((h) => h.column))
-	return [...held, ...bound.filter((b) => !fixed.has(b.column))]
+	const apart = new Set(
+		keyedApart(
+			held,
+			bound.map((b) => b.column)
+		)
+	)
+	return [...held, ...bound.filter((b) => apart.has(b.column))]
 }
+
+/**
+ * The columns `held` holds at one value for each evaluation of a region (ColumnValue `equal`: a constant, a parameter or
+ * a column of a level enclosing it), which a key set keys none of and a row site reads at that value alone
+ * (`keyedApart`, the one decision both read).
+ */
+const fixedBy = (held: ColumnEqualities): ReadonlySet<FieldName> =>
+	new Set(held.filter((h) => h.value.kind === "equal").map((h) => h.column))
+
+/**
+ * The columns of `keys` read apart from the restriction: those a key set of a step keys (heldChain atKeySet), and those
+ * a row site reads at the rows before it (`siteEqualities`), every one but those `held` fixes (`fixedBy`), which the
+ * site reads at the restriction's value alone: one decision, so a key set never holds a column its site reads at the
+ * restriction's value. A key set over a
+ * fixed column holds one value of it, the DISTINCT over the rows before it a no-op the site never reads: metis's sitting
+ * content in one region read the served document's attributes at a key set of its package and path, both fixed by the
+ * served document, so each served document paid a CTE, an Aggregate and a DISTINCT sorting every attribute it read
+ * (test/pg/lower-shapes/prefix-range.test.ts).
+ */
+const keyedApart = (
+	held: ColumnEqualities,
+	keys: ReadonlyArray<FieldName>
+): ReadonlyArray<FieldName> => {
+	const fixed = fixedBy(held)
+	return keys.filter((k) => !fixed.has(k))
+}
+
+/**
+ * Each entry of a region's `restriction` `o` binds a column of, at that column: the entries its row site reads its source
+ * at (match-region RowSite `held`), each of a variable of the class `o`'s binding is of.
+ */
+const heldOf = (
+	region: NodeOf<"MatchRegion">,
+	o: Occurrence,
+	restriction: ColumnEqualities
+): ColumnEqualities => {
+	const classOf = regionVarClasses(region)
+	return o.bindings.flatMap((b) =>
+		restriction.flatMap((e) =>
+			region.vars.some((v) => v.name === e.column && classOf(v) === classOf(b.var))
+				? [{ column: b.column, value: e.value }]
+				: []
+		)
+	)
+}
+
+/**
+ * `source` read LATERAL at `equalities` in `env`, a derived table: a stored relation fenced at them (`fencedAt`), any
+ * other derived at them (`readAt`); a key set's site at each key, and a `once` step's held as a CTE (`onceSite`).
+ */
+const sourceAtKey = (
+	cx: LowerContext,
+	source: RelNode,
+	env: Env,
+	equalities: ColumnEqualities
+): DerivedInput =>
+	source.kind === "Base"
+		? fencedAt(cx, env, source, equalities)
+		: readAt(cx, env, source, equalities, (node, at) => cx.sourceAs(node, at, true))
+
+/**
+ * The row site of a `once` step `o` (StepRead): its source read at `held` alone, the restriction's values, which fix
+ * every key a key set of it would hold (`keyedApart`), in the region's scope with no row of the region's columns
+ * (`scope`, keyScope over no key), held as a MATERIALIZED CTE of the region's query (`holding`), which PostgreSQL
+ * evaluates once for each evaluation of the region whatever it plans, and read by name, joined to the rows before it by
+ * the region's terms, as a key set's site is, with no key set: each index of the source sought once an evaluation,
+ * where a derived table, LATERAL or not, may be read again for each row before it (a nested loop rescans it), the
+ * term joining it to them taken into its fence or not.
+ */
+const onceSite = (
+	cx: LowerContext,
+	o: Occurrence,
+	held: ColumnEqualities,
+	scope: (scope: Env, at: ReadonlyArray<Expr>) => Env,
+	holding: CteTable<RelNode>
+): RowSite => ({
+	after: [],
+	held,
+	read: (_columnsOf, within) => {
+		const rows = sourceAtKey(cx, o.source, scope(within, []), held)
+		const name = cx.relationAlias({ kind: "node", node: o.source.id })
+		holding.ctes.add({ name, materialized: "MATERIALIZED", query: rows.item.query })
+		return {
+			...rows,
+			item: definedRefAs(definedCte(name, rows.columns, rows.item.query), rows.alias)
+		}
+	}
+})
 
 /**
  * The row sites of a region's chain as its parts read them (match-region RowSites): each of `sites` (share/sites.ts
@@ -1215,23 +1324,37 @@ const siteReads = (
  * A stored relation read at `equalities` in `scope`, LATERAL, a fence PostgreSQL neither pulls up nor reorders
  * (step/index.ts fencedRead): a seek of its key at those values, its rows there alone, which no restriction placed on
  * the relation itself would hold (`restrictedAt` restricts none); again for each row of the key set it is read at
- * (keySetOf), which holds each key once.
+ * (keySetOf), which holds each key once, or once for each evaluation of its region (`onceSite`).
  */
 const fencedAt = (
 	cx: LowerContext,
 	scope: Env,
 	source: NodeOf<"Base">,
 	equalities: ColumnEqualities
-): InputSource => {
+): DerivedInput => {
 	const rows = cx.sourceAs(source, scope, true)
 	const heading = cx.narrowing.heading(source)
 	const kept = equalitiesOver(cx, heading, rows.map, equalities)
-	return cx.wrapAs(
-		headingRead(heading, rows.map, rows.item, kept.conditions, kept.among),
-		heading,
-		{ kind: "node", node: source.id },
-		true
+	return derivedInput(
+		cx.wrapAs(
+			headingRead(heading, rows.map, rows.item, kept.conditions, kept.among),
+			heading,
+			{ kind: "node", node: source.id },
+			true
+		),
+		`a stored relation read at values (Base ${source.id})`
 	)
+}
+
+/** A source read as a derived table (sql/ast.ts FromSource `derived`), its query the one it states. */
+type DerivedInput = InputSource & {
+	readonly item: Extract<FromSource, { readonly kind: "derived" }>
+}
+
+/** `rows`, read as a derived table (DerivedInput): any other item is a defect of the lowering that read `what`. */
+const derivedInput = (rows: InputSource, what: string): DerivedInput => {
+	const item = rows.item
+	return item.kind === "derived" ? { ...rows, item } : defect(`${what} read as a derived table`)
 }
 
 /**
@@ -1247,14 +1370,13 @@ const readAt = (
 	source: RelNode,
 	equalities: ColumnEqualities,
 	lateral: (node: RelNode, scope: Env) => InputSource
-): InputSource => {
+): DerivedInput => {
 	const own = cx.openCtes<RelNode>()
-	const rows = lateral(source, restrictedAt(cx, scope, source, equalities, own))
-	const item = rows.item
-	if (item.kind !== "derived") {
-		defect(`a source read at values (${source.kind} ${source.id}) read as a derived table`)
-	}
-	return { ...rows, item: { ...item, query: withLeading(item.query, heldCtes(own)) } }
+	const rows = derivedInput(
+		lateral(source, restrictedAt(cx, scope, source, equalities, own)),
+		`a source read at values (${source.kind} ${source.id})`
+	)
+	return { ...rows, item: { ...rows.item, query: withLeading(rows.item.query, heldCtes(own)) } }
 }
 
 /**
@@ -1508,13 +1630,13 @@ const chainedSelect = (
 		)
 	}
 	/**
-	 * The rows before a `keyset` step, as the region reads them from then on: each a CTE of the region's query (KeySet
-	 * `holding`), every column of each item before it under a fresh column (`renames`, a column to the CTE's, a column
-	 * read through an earlier CTE moving on with it, so a second key set's rows read the first's columns where the second
-	 * CTE carries them), its terms the WHERE of the rows they bring in; and the step's key set, the DISTINCT of its key
-	 * columns over that CTE, each read at the step before it that binds it (`before`), the step's rows joined back to
-	 * those rows at each correlated key its site carries, which no term of the region's states, as it binds no column at
-	 * one.
+	 * The rows before a `keyset` or a `once` step, as the region reads them from then on: each a CTE of the region's
+	 * query (HeldSite `holding`), every column of each item before it under a fresh column (`renames`, a column to the
+	 * CTE's, a column read through an earlier CTE moving on with it, so a second key set's rows read the first's columns
+	 * where the second CTE carries them), its terms the WHERE of the rows they bring in; and a `keyset` step's key set
+	 * (`keyed`). Held so, the rows before the step and its site, a CTE too (`onceSite`) or derived at each key of the key
+	 * set, are each read once for each evaluation of the region, and joined by the region's terms however PostgreSQL
+	 * joins them: a nested loop rescans a CTE's rows, never its source's index.
 	 */
 	const renames = new TupleMap<readonly [string, string], readonly [string, string]>()
 	/** A column a rename moves read under its new name, every other expression as it stands. */
@@ -1537,9 +1659,69 @@ const chainedSelect = (
 	}> = []
 	let pending: Array<Expr> = []
 	let pendingAmong: Array<Among> = []
+	/**
+	 * The key set of a `keyset` step over the rows before it, held as the CTE `held`, read under `alias` (KeySet): its
+	 * CTE, the DISTINCT of its keys' columns, among `holding`; and the terms joining the step's rows to the rows before it
+	 * at each correlated key its site carries, which no term of the region's states.
+	 */
+	const keyed = (
+		p: ChainedPart & { readonly read: "keyset" },
+		holding: CteTable<RelNode>,
+		held: string,
+		alias: string
+	): Array<Expr> => {
+		const keySet = p.keySet
+		const origin = { kind: "node", node: p.part.occurrence.source.id } as const
+		const keyAlias = cx.relationAlias(origin)
+		/** A column of the rows before the step read through the key set's own alias of their CTE. */
+		const atKey = {
+			...identityHooks,
+			expr: (x: Expr) => (x.kind === "column" && x.table === alias ? { ...x, table: keyAlias } : x)
+		}
+		holding.ctes.add({
+			name: keySet.name,
+			materialized: "MATERIALIZED",
+			query: namedQuery(
+				select(
+					distinctCore(
+						mapNonEmpty(keySet.keys, (k) =>
+							target(
+								transformExpr(
+									rename(
+										columnIn(
+											defined(before.get(k.occurrence), "a key column's step before its key set")
+												.map,
+											k.column
+										)
+									),
+									atKey
+								)
+							)
+						),
+						[cteRefAs(held, keyAlias)],
+						[]
+					)
+				),
+				keySet.keys.map((k) => k.as)
+			)
+		})
+		return keySet.keys.flatMap((k) =>
+			k.kind === "correlated"
+				? [
+						cx.equal(
+							k.type,
+							col(p.part.alias, k.as),
+							columnIn(
+								defined(before.get(k.occurrence), "a key column's step before its key set").map,
+								k.column
+							)
+						)
+					]
+				: []
+		)
+	}
 	for (const [i, p] of placed.entries()) {
-		if (p.read === "keyset") {
-			const keySet = p.keySet
+		if (p.read === "keyset" || p.read === "once") {
 			const origin = { kind: "node", node: p.part.occurrence.source.id } as const
 			const held = cx.relationAlias(origin)
 			const alias = cx.relationAlias(origin)
@@ -1561,7 +1743,7 @@ const chainedSelect = (
 				carried.map((c) => c.as),
 				heldQuery
 			)
-			keySet.holding.ctes.add({
+			p.holding.ctes.add({
 				name: held,
 				materialized: "MATERIALIZED",
 				query: namedQuery(heldQuery, heldCte.columns)
@@ -1578,55 +1760,8 @@ const chainedSelect = (
 			for (const [read, at] of [...onward, ...moved]) {
 				renames.set(read, at)
 			}
-			const keyAlias = cx.relationAlias(origin)
-			/** A column of the rows before the step read through the key set's own alias of their CTE. */
-			const atKey = {
-				...identityHooks,
-				expr: (x: Expr) =>
-					x.kind === "column" && x.table === alias ? { ...x, table: keyAlias } : x
-			}
-			keySet.holding.ctes.add({
-				name: keySet.name,
-				materialized: "MATERIALIZED",
-				query: namedQuery(
-					select(
-						distinctCore(
-							mapNonEmpty(keySet.keys, (k) =>
-								target(
-									transformExpr(
-										rename(
-											columnIn(
-												defined(before.get(k.occurrence), "a key column's step before its key set")
-													.map,
-												k.column
-											)
-										),
-										atKey
-									)
-								)
-							),
-							[cteRefAs(held, keyAlias)],
-							[]
-						)
-					),
-					keySet.keys.map((k) => k.as)
-				)
-			})
 			from = [{ item: definedRefAs(heldCte, alias), alias, columns: heldCte.columns }]
-			pending = keySet.keys.flatMap((k) =>
-				k.kind === "correlated"
-					? [
-							cx.equal(
-								k.type,
-								col(p.part.alias, k.as),
-								columnIn(
-									defined(before.get(k.occurrence), "a key column's step before its key set").map,
-									k.column
-								)
-							)
-						]
-					: []
-			)
+			pending = p.read === "keyset" ? keyed(p, p.holding, held, alias) : []
 			pendingAmong = []
 		}
 		from.push({ item: itemOf(p, i), alias: p.part.alias, columns: p.part.columns })

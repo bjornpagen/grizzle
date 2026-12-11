@@ -16,6 +16,7 @@ import {
 	pgClassStates,
 	servedRead,
 	servedRun,
+	unadvisedRun,
 	standIn,
 	type StateLoad
 } from "#test/support/advice.ts"
@@ -203,6 +204,17 @@ const unsought = (plan: PlanNode, attribute: string, node: string): ReadonlyArra
 	)
 }
 
+/**
+ * The nodes of `plan` that deduplicate: an Aggregate or a Unique, a key set's DISTINCT or its site's. In one region the
+ * served document fixes every column of the attributes' prefix, so a key set of it holds one key and its site reads
+ * none of it: the attributes are read once for each served document at its package and path, with none of these.
+ */
+const keySetNodes = (plan: PlanNode): ReadonlyArray<string> =>
+	Arr.filter(
+		Arr.map([...planNodes(plan)], (n) => n.nodeType),
+		(t) => t === "Aggregate" || t === "Unique"
+	)
+
 /** The case's tables, quoted. */
 const tablesOf = (installed: Installed): Arr.NonEmptyReadonlyArray<string> => {
 	const names = namesOf(installed)
@@ -239,13 +251,14 @@ const stored = (
 /**
  * One case in its one transaction, which the case's end rolls back: the documents stored with their nodes and the
  * nodes' attributes, its tables stood in the case's pg_class state, the read of the sitting's content run under its
- * carried advice once the plan laws hold over it (test/support/advice.ts servedRun); then `more` nodes stored in every
- * document, stood again, and the read run again. Both times the read descends the attributes' indexes at most once for each served document,
+ * carried advice once the plan laws hold over it (test/support/advice.ts servedRun), and again under no advice
+ * (unadvisedRun), as a database without pg_plan_advice runs it; then `more` nodes stored in every document, stood again,
+ * and the read run again. Each time the read descends the attributes' indexes at most once for each served document,
  * however many nodes each holds: the nodes the read holds of a document are every node of it, so the document's
  * attributes are one range of the attributes' key, read once, the nodes joined in, where read at each node's key it
  * descends once for each node. In one region it seeks the attributes at the package and path it seeks the nodes at,
  * the served document's, which its restriction holds (`unsought`), and not at its key set's columns, which hold the
- * same values one key at a time (lower/shapes/region siteEqualities).
+ * same values one key at a time (lower/shapes/region siteEqualities), and holds no key set of them (`keySetNodes`).
  */
 export const runPrefixRange = (
 	installed: Installed,
@@ -274,19 +287,35 @@ export const runPrefixRange = (
 		)
 		const attribute = planned(installed, Attribute)
 		const node = planned(installed, Node)
+		/** The read's plan under its advice, and under none (`unadvisedRun`): its shape alone holds each bound. */
+		const plans = Effect.zipWith(
+			servedRun(session, read, { sitting }),
+			unadvisedRun(session, read, { sitting }),
+			(advised, unadvised) => [
+				["under its advice", advised] as const,
+				["under no advice", unadvised] as const
+			]
+		)
 		const bounded = (nodes: number) =>
-			Effect.map(servedRun(session, read, { sitting }), (plan) => {
-				const made = relationDescents(plan, attribute)
-				assert.ok(
-					made <= c.documents,
-					`${Formatter.format(c)}: the read of the sitting's content beside ${String(nodes)} nodes a document descends the attributes' indexes ${String(made)} times, past its bound ${String(c.documents)} (once a served document)\n${read.statement.sql}`
-				)
-				const strays = c.form === "in one region" ? unsought(plan, attribute, node) : []
-				assert.ok(
-					strays.length === 0,
-					`${Formatter.format(c)}: in one region beside ${String(nodes)} nodes a document, the read seeks the attributes at ${Arr.join(strays, " and ")}, past the served document's package and path its restriction holds and seeks the nodes at\n${read.statement.sql}`
-				)
-			})
+			Effect.map(plans, (runs) =>
+				Arr.forEach(runs, ([under, plan]) => {
+					const made = relationDescents(plan, attribute)
+					assert.ok(
+						made <= c.documents,
+						`${Formatter.format(c)}: the read of the sitting's content beside ${String(nodes)} nodes a document, ${under}, descends the attributes' indexes ${String(made)} times, past its bound ${String(c.documents)} (once a served document)\n${read.statement.sql}`
+					)
+					const sets = c.form === "in one region" ? keySetNodes(plan) : []
+					assert.ok(
+						sets.length === 0,
+						`${Formatter.format(c)}: in one region beside ${String(nodes)} nodes a document, ${under}, the read holds ${Arr.join(sets, ", ")}, a key set of a prefix the served document fixes\n${read.statement.sql}`
+					)
+					const strays = c.form === "in one region" ? unsought(plan, attribute, node) : []
+					assert.ok(
+						strays.length === 0,
+						`${Formatter.format(c)}: in one region beside ${String(nodes)} nodes a document, ${under}, the read seeks the attributes at ${Arr.join(strays, " and ")}, past the served document's package and path its restriction holds and seeks the nodes at\n${read.statement.sql}`
+					)
+				})
+			)
 		yield* bounded(c.nodes)
 		yield* standIn(session, storing(c.nodes + 1, c.more), c.state)
 		yield* bounded(c.nodes + c.more)
