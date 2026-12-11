@@ -765,11 +765,15 @@ type IsOneOf<S, Roles> = true extends (
  * the login, else the refusal. One verdict, never a list of them matched against the workloads, which relates the
  * workloads' array to a mapped copy of itself, the array's methods' generic signatures instantiated over every
  * workload's schema at every level of it: past the checker's depth for records whose attachments nest (types/schema
- * records.ts), each relation of which carries its parent's and its attachments' types.
+ * records.ts), each relation of which carries its parent's and its attachments' types. Workloads holding a member typed
+ * any are `any` as a union, which no base matches, so, as RolesOver's, the verdict on them is MembersTyped's alone
+ * (IsUntyped): the two refusals, intersected, are never, which erases the list itself and names neither.
  */
 export type WorkloadsOver<Base, Roles, W> = [OffLogin<Base, Roles, W>] extends [never]
 	? unknown
-	: Refusal<"a login's workload is over its base, a level of it, or one of its roles">
+	: IsUntyped<W> extends true
+		? unknown
+		: Refusal<"a login's workload is over its base, a level of it, or one of its roles">
 
 /** The workloads of W over neither the base, a level of it, nor a role of the login. */
 type OffLogin<Base, Roles, W> =

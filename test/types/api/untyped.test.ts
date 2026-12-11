@@ -37,6 +37,12 @@ export const untyped = boxAgreement(finite(word(untypedBox)), {
 				"type IsUntyped<R> = symbol extends keyof R ? (0 extends 1 & R ? true : false) : false",
 			replacement: "type IsUntyped<R> = [R] extends [never] ? false : false",
 			why: "A login's roles holding a member typed any are refused by its roles' verdict too (types/schema/world.ts RolesOver), and the two refusals, intersected, name neither: the login whose roles hold any carries no refusal of the member."
+		},
+		{
+			file: "packages/engine/src/types/schema/world.ts",
+			original: "\t: IsUntyped<W> extends true\n",
+			replacement: "\t: false extends true\n",
+			why: "A login's workloads holding a member typed any are refused by its workloads' verdict too (types/schema/world.ts WorkloadsOver), and the two refusals, intersected, are never: the workload list's elements are refused as never and the login carries no refusal of the member."
 		}
 	]
 })
