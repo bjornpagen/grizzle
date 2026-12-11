@@ -701,7 +701,13 @@ relation. Each site takes a borrow, needs none, or is a fault:
 - **A law a trigger holds.** A rule over a query is judged at COMMIT. Of each way a write can break it, every row it
   reads beside the written one is one no role's write can make true, or a row of a unit the write borrows exclusively
   at the key the rule ties to the written row, which every other write of it borrows too, so the judge sees every such
-  write that committed before and none commits until the call ends.
+  write that committed before and none commits until the call ends. A write of a sealed unit's rows, an insert of a
+  base fact or of a relation a law reads through its copy, is its founding there: a way to break the rule that also
+  needs a row of a relation a containment the schema states carries into a relation of the unit at the founded key
+  needs no borrow of the founding: another call's row of it there follows the founding, by an immediate foreign key,
+  which passes only once the founding has committed, at the end of its statement, before its own judge runs, or, for a
+  containment checked at COMMIT, which a judge may precede, by that call's shared borrow of the unit at the key, which
+  every served write of the contained relation takes. A way that needs no such row is held as any other.
 - **A foreign key check.** PostgreSQL's own, by row locks on both sides: the check finds its row and holds it, or
   refuses the call. A check of a unit's row some role updates or deletes is held where the referencing row sits in
   that unit and its key references the unit's key, which the write borrows.

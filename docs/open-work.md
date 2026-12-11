@@ -875,6 +875,34 @@ relative to the repository root; engine paths are under `packages/engine/src/`.
   there. For a clock scope, a place group and both, a theory role and a login calling a `__stamp_*` directly get 42501,
   and no served call observes another key's stamper or another group's greatest place.
 
+### Known soundness holes (a failing case, a fix scheduled)
+
+- **FOUNDING-UPKEEP-JUDGED** (target: on main by Mon 14 Dec 12:00 UTC, lane FOUNDING-LAWS; this item is NOT correct
+  as grizzle stands). The borrow rules never judge the founding's upkeep of a relation stored under a sealed unit:
+  `analysis/isolation/borrows.ts` lawFaults reads statement writes alone, and takeUpkept skips a witness whose other
+  occurrence's unit the stored relation's lineage does not carry. So a law that joins a stored relation of one sealed
+  unit's key to rows of another key, which no containment orders, is served with no borrow and can break unjudged.
+  Founding P and founding Q run at once, each judge blind to the other's uncommitted rows. qti-pie at 5fa6c9af has two:
+  "Every trait stated" (ItemRefTarget at Q naming an item of P, joined to P's stored ItemTrait) and "Variable mapping
+  target" (Q's stored ItemMapping joined to P's stored NamedDeclaration through FreeMappingTarget's negated second
+  rule). QTI-service's load runs in phases with barriers (stimuli, then items, then tests), so it never meets either
+  race. The exposure is live, concurrent publishes of dependent packages, until the fix lands. The fix, one landing:
+  (a) lawFaults judges each relation stored under a sealed unit that a write's holder keeps (RelationFacts `upkept`)
+  as the founding's write of it, with no borrow credited at its row (a LawWrite `founding` beside the statement's own),
+  and foundingBars dismisses it where it holds. Written and green on its witness in
+  the shared store's commit 4501ac8a (unpushed): the witness's stored-read cases with no founding containment are
+  refused, and a kill drops the upkeep's judging. (b) Witness precision: qti-pie's design T states that a
+  foreign item's member is a document of its package (TestMember(itemPackage, document) in Document), so Q founds only
+  after P. That proves (1) by foundingBars. It does not yet prove (2), whose witness (`analysis/theory/query.ts`
+  witnesses) carries P's key only on an ItemMapping occurrence needed absent (the target's negated second rule), never
+  on the present one, so no proof reads the containment there. Design: the occurrences of one relation in a witness
+  that a key of it ties (here ItemMapping's present row and the negated rule's row at the same (package, path, start))
+  share the classes of every field the key determines, so the present row carries itemPackage, and foundingBars on P's
+  founding of NamedDeclaration finds ItemMapping's containment into P through ItemRefTarget's. Witness: qti-pie's two
+  laws reduced, red at main with the containment stated, green after; the dump at qti-pie's PIN5 ref with the
+  containment generates. Without (b), (a) refuses qti-pie's uploader insertWrite at (2) though it is safe once the
+  containment stands, an over-refusal grizzle must not pass on.
+
 ### Open soundness questions (no failing case)
 
 - **STORAGE-TOAST-DRIFT.** The drift check reads a table's storage parameters as one fact, `storage <s>.<t>`

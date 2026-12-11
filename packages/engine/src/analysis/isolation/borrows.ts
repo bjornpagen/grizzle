@@ -3839,7 +3839,10 @@ const lawFaults = (
 							) {
 								continue
 							}
-							if (o.makes === "absent" && !exposed(at, occurrences, mine)) {
+							if (
+								(o.makes === "absent" && !exposed(at, occurrences, mine)) ||
+								(w.op === "insert" && foundingBars(at, law, occurrences, mine))
+							) {
 								continue
 							}
 							const view = witnessAt(at, law, occurrences, mine, w.op, (other) =>
@@ -4295,6 +4298,69 @@ const upkeptPlaces = (
 		places.set(holder, { lock: unitKey(place).lock, fields })
 	}
 	return places
+}
+
+/**
+ * Whether the witness `needs` of `law` holds at no write of its occurrence `mine`, by the founding of the sealed unit U
+ * that occurrence's row sits in: `mine` is a row the write makes present of a relation under U, and another occurrence
+ * `n` the witness needs present is of a relation C that references or contains a relation T under U, each of U's key
+ * fields at T's column paired with a column of C of one class with `mine`'s field holding that key field. Every served
+ * write of a row under U at a key is the transaction that founds U there, which the seal refuses where any row under U at
+ * the key is committed (physical/ddl/seal.ts), so no row of T at the key is committed before the founding commits, and
+ * another call's row of C there follows the founding, in one of two ways. An immediate foreign key of C (facts.ts
+ * Reference `checked`) passes only once the founding has committed, at the end of the statement that writes the row,
+ * before that call's judge runs, so its judge sees the founding's rows. A whole declared containment (facts.ts
+ * WholeContainment) checked at COMMIT alone proves nothing by itself, since the judge, armed by the call's first capture
+ * (physical/ddl/rules.ts), may run before it at a snapshot that misses a founding then committed; it holds where every
+ * served write of C borrows U shared at the key, the upkept arm's borrow (takeUpkept, upkeepRelied, upkeptPlaces), read
+ * here by the same predicates that take it: a call that borrows after the founding waits for its COMMIT, so its judge
+ * sees the founding's rows, and one that borrows before it holds the founding off until it ends, finding no row of T at
+ * the key at its COMMIT, so the containment refuses it. The call's own rows of C at this write are judged by its write of
+ * C in turn (lawFaults judges each written relation's occurrence). One proof for every insert of a row under U a
+ * statement makes, of a base fact and of a relation read as another's copy alike (lawFaults): a sealed unit's relations
+ * are closed, so its founding only inserts.
+ */
+const foundingBars = (
+	at: BorrowInstallation,
+	law: TriggerLaw,
+	needs: ReadonlyArray<Need>,
+	mine: number
+): boolean => {
+	const written = defined(needs[mine], "the written row's occurrence")
+	const place = at.units.get(written.occurrence.relation)
+	if (written.makes !== "present" || place === undefined || !at.sealed.has(place.unit)) {
+		return false
+	}
+	const classOf = new Map(
+		place.fields.map((f) => [f.key, written.occurrence.fields.get(f.field)] as const)
+	)
+	/** Whether pairs `pairs` of occurrence `n`'s relation into `target` hold U's founded key at `mine`'s classes. */
+	const founds = (n: Need, target: string, pairs: ReadonlyArray<ReferencePair>): boolean => {
+		const to = at.units.get(target)
+		return (
+			to?.unit === place.unit &&
+			to.fields.every((f) => {
+				const k = classOf.get(f.key)
+				const pair = pairs.find((p) => p.to === f.field)
+				return k !== undefined && pair !== undefined && n.occurrence.fields.get(pair.from) === k
+			})
+		)
+	}
+	return needs.some((n, i) => {
+		if (i === mine || n.makes !== "present") {
+			return false
+		}
+		const facts = at.relations.get(n.occurrence.relation)
+		return (
+			(facts?.references ?? []).some(
+				(r) => r.checked === "immediate" && founds(n, r.relation, r.pairs)
+			) ||
+			((facts?.containments ?? []).some((c) => founds(n, c.to, c.pairs)) &&
+				at.by(n.occurrence.relation)?.kind === "served" &&
+				upkeepRelied(at, law, needs, mine, i) &&
+				upkeptPlaces(at, written.occurrence, n.occurrence)?.has(n.occurrence.relation) === true)
+		)
+	})
 }
 
 /**
