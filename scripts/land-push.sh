@@ -102,6 +102,15 @@ for remote in "${remotes[@]}"; do
 		fi
 	done
 done
+# What lands is what the lane's working tree holds: every tracked file and submodule as <commit> holds them, and no
+# untracked file .gitignore does not name, so every run the lane made of its tree (scripts/gate.sh among them) judged
+# exactly what lands, never an edit or a file beside it that the commit lacks.
+top=$(git rev-parse --show-toplevel)
+untracked=$(git -C "$top" ls-files --others --exclude-standard)
+if ! git -C "$top" diff --quiet "$sha" -- || [ -n "$untracked" ]; then
+	echo "land-push: the working tree is not $(git rev-parse --short "$sha")'s, so no run of it judged what lands: check out the commit (jj new $(git rev-parse --short "$sha")), then retry" >&2
+	exit 1
+fi
 for remote in "${remotes[@]}"; do
 	git push "$remote" "$sha:refs/heads/main"
 done

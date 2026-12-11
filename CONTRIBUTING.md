@@ -187,11 +187,20 @@ requests and no git hooks: the gate is a script, and the lane runs it, then land
   --frozen-lockfile --offline`. Each line of work has its own, so no one's work in progress shares another's tree. The
   working copy is the change: `jj describe --stdin < <message file>` names it and `jj new` closes it.
 - **The thin gate runs by hand, in the lane**, after `jj git fetch` and `jj rebase -b @ -o main@origin`: `pnpm types`,
-  `pnpm lint`, `pnpm format`, `pnpm dead-code`, and the test files the change touches, `node_modules/.bin/toolchain-test run
-  <paths>`; each heavy command a systemd unit of its own in `grizzle.slice`. The heavy suites, `node_modules/.bin/toolchain-test run test/unit test/types`
-  and `node_modules/.bin/toolchain-test run test/pg test/schedules`, run once, at the end, on trunk.
+  `pnpm lint`, `pnpm format`, `pnpm dead-code`, and the test files the change touches, `scripts/gate.sh <paths>`; each
+  heavy command a systemd unit of its own in `grizzle.slice`. The heavy suites, `scripts/gate.sh test/unit test/types`
+  and `scripts/gate.sh test/pg test/schedules`, run once, at the end, on trunk.
+- **`scripts/gate.sh [paths]` is every run a lane gates with**: `toolchain-test run` of every property (or those of the
+  modules named) on the working tree, which answers each from the verdict cache while its key (its module's closure,
+  the toolchain, its workers' environment) and its pass's trace (every file, link and PostgreSQL its workers read at run
+  time) stand, and runs every other. The workers' environment is in every key, so the script runs it as a unit of
+  `grizzle.slice` in the account manager's environment with one `TMPDIR`, whatever the caller's: every run of it, in
+  any workspace, answers from every earlier one's verdicts, where runs under each lane's own `TMPDIR` share none. The
+  unit stops when the script ends, however it ends.
 - **The lane lands it.** After its gate, from its workspace, `scripts/land-push.sh <commit>` lands the commit, which
-  must carry its message and hold no jj conflict side (`.jjconflict*` paths), on `main`; after it lands, the lane starts
+  must carry its message and hold no jj conflict side (`.jjconflict*` paths), on `main`, only from a working tree that
+  is the commit's (every tracked file and submodule as the commit holds them, no untracked file `.gitignore` does not
+  name), so every run the lane made of its tree judged what lands. After it lands, the lane starts
   again from `jj new main@origin`. A commit that touches a path under `packages/*/src` lands only with a Neon review of
   it: its message carries one or more `Neon-review: <path>` trailers, each path relative to `~/.cache/grizzle/research`,
   and each names either an answered review (a non-empty `review.md` whose directory's `call.log` says `stop`, or a
@@ -234,7 +243,8 @@ requests and no git hooks: the gate is a script, and the lane runs it, then land
 | `scripts/consumer-leg.sh <commit> <consumer>@<rev>\|<consumer>=<checkout>...` | The train's consumer leg (metis's and qti-pie's): each consumer copied fresh by `scripts/consumer-copy.sh` (from its local hub at the commit named, or a car's checkout's store at its HEAD, every submodule archived at its gitlink), the commit's grizzle laid over every grizzle it vendors, installed at its lockfile, and `grizzle generate` run for each config its tree holds as a fresh draft, each consumer a Type=exec unit of 24G in `grizzle.slice`; a verdict a config, exit 1 when any fails. |
 | `scripts/consumer-copy.sh <git-dir> <commit> <dest>` | A commit's tree with every submodule at its gitlink, nested ones included, by `git archive` of the local hub or of a mirror under `~/.cache/grizzle` (made again when missing); each submodule listed in `<dest>/.consumer-gitlinks`. |
 | `scripts/consumer-dump.sh side\|clone\|generate\|diff ...` | qti-pie's generated migrations under grizzle at two revisions, diffed (the byte-identity of a refactor): a side is qti-pie at a sha from its mirror with grizzle's tree at a revision laid over it, its sources restated to that grizzle's public API by the rewriters in `scripts/consumer-dump/`; its header states each command. |
-| `scripts/land-push.sh <commit>` | Lands a gated commit on `main`, hub then origin, fast-forward only, from the lane's workspace; refuses a commit with an empty message or jj conflict sides, or one touching `packages/*/src` without a `Neon-review` trailer naming an answered review or an exhausted record. |
+| `scripts/land-push.sh <commit>` | Lands a gated commit on `main`, hub then origin, fast-forward only, from the lane's workspace; refuses a commit with an empty message or jj conflict sides, one touching `packages/*/src` without a `Neon-review` trailer naming an answered review or an exhausted record, and a working tree other than the commit's. |
+| `scripts/gate.sh [paths]` | Every property (or the named modules') judged on the working tree, `toolchain-test run` as a unit of `grizzle.slice` in one environment, so every lane's runs share one verdict cache; the unit stops when the script ends. |
 | `scripts/replay-set.sh <tokens file> [<tsv>]` | A set of replays: each token `toolchain-test replay`ed as its own process, one after another, its row in a TSV the HEAD and dirty count it ran at, its exit and its log; a token whose tree moved or was dirty is refused, never judged; exit 1 when any failed. |
 | `node_modules/.bin/toolchain-test run packages/cli-generator/test` | The CLI generator's property modules (`packages/cli-generator/test/support/roster.ts`), on the same runner: its grizzle tier (`packages/cli-generator/test/grizzle`) alone reaches the local cluster. Its suites not yet converted to properties run on Vitest, `pnpm --filter @bjornpagen/grizzle-cli-generator test` (its `vitest.config.ts`, which leaves the roster's modules out), until the last is converted and Vitest goes. |
 | `node_modules/.bin/toolchain-test run [paths \| ids]` | Every test module, or the paths and properties named, each property's searches; `toolchain-test kills` over the same paths judges their kills. ||

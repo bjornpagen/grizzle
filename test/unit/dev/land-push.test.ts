@@ -1,23 +1,27 @@
 /**
  * scripts/land-push.sh, the one way a commit lands on main, lands a commit touching packages/*\/src only by the Neon
  * review its `Neon-review` trailer names: an answered review (review.md or combined.md, non-empty, its call ended stop)
- * or an exhausted record naming tests the commit holds; a commit touching no such path lands with no trailer. A refusal
- * leaves both remotes as they were; a landing moves both to the commit.
+ * or an exhausted record naming tests the commit holds; a commit touching no such path lands with no trailer. And it
+ * lands a commit only from a working tree that is the commit's, holding no edit or untracked file beside it, so every
+ * run the lane made of its tree judged what lands. A refusal leaves both remotes as they were; a landing moves both to
+ * the commit.
  *
- * Box: every pairing of what the commit touches (a source path, a document) with the trailer it carries (none, an
- * answered review.md, an empty one, one whose call ended length, a combined.md whose continuation ended stop, an
- * exhausted record naming a test the commit holds, one naming a test it does not). The real script runs in a
- * throwaway repository with two bare remotes, hub and origin, its HOME the case's own, so its research root is too.
+ * Boxes: the review rule's, every pairing of what the commit touches (a source path, a document) with the trailer it
+ * carries (none, an answered review.md, an empty one, one whose call ended length, a combined.md whose continuation
+ * ended stop, an exhausted record naming a test the commit holds, one naming a test it does not), the tree the commit's;
+ * and the tree rule's, every working tree (the commit's, one with an edit beside it, one with an untracked file) beside
+ * a commit the review rule lets through. The real script runs in a throwaway repository with two bare remotes, hub and
+ * origin, its HOME the case's own, so its research root is too.
  *
  * Oracle: the specification, CONTRIBUTING "How changes land".
  */
 import { assert } from "@bjornpagen/testing/assert"
 import { Checkout } from "@bjornpagen/testing/checkout"
 import type { Reached } from "@bjornpagen/testing/features"
-import { type Case, property } from "@bjornpagen/testing/property"
-import { Effect, FileSystem, Path, String as Str } from "effect"
+import { type Check, type NeedFailed, property } from "@bjornpagen/testing/property"
+import { Effect, FileSystem, Path, type PlatformError, String as Str } from "effect"
 import { exitedCleanly, runChild } from "#test/support/unit/dev/consumer.ts"
-import { type Landing, landings, lands, setupOf } from "#test/unit/dev/land-push.fixtures.ts"
+import { type Landing, lands, reviewed, setupOf, treed } from "#test/unit/dev/land-push.fixtures.ts"
 
 /** A git run's environment: the case's home and a fixed identity, no configuration of the machine's. */
 const gitEnv = (home: string) => ({
@@ -30,49 +34,58 @@ const gitEnv = (home: string) => ({
 	GIT_COMMITTER_EMAIL: "lane@example.com"
 })
 
+/**
+ * A case's landing: its repository built (setupOf), land-push run on its commit, and both remotes' main read back, the
+ * commit's where the specification lands it, the first commit's where it refuses it.
+ */
+const landed: Check<
+	Landing,
+	"landed" | "refused",
+	{ checkout: typeof Checkout.dir },
+	NeedFailed | PlatformError.PlatformError
+> = (resources, c) => (l) =>
+	Effect.scoped(
+		Effect.gen(function* () {
+			const checkout = yield* resources.checkout
+			const fs = yield* FileSystem.FileSystem
+			const path = yield* Path.Path
+			const home = yield* fs.makeTempDirectoryScoped({ prefix: "grizzle-land-push-" })
+			const env = gitEnv(home)
+			const setup = yield* runChild("bash", ["-c", setupOf(l)], home, env)
+			assert.equal(setup.exitCode, exitedCleanly, `the setup:\n${setup.stdout}${setup.stderr}`)
+			const work = path.join(home, "work")
+			const head = Str.trim((yield* runChild("git", ["rev-parse", "HEAD"], work, env)).stdout)
+			const first = Str.trim((yield* runChild("git", ["rev-parse", "HEAD~1"], work, env)).stdout)
+			const landing = yield* runChild(
+				"bash",
+				[path.join(checkout, "scripts", "land-push.sh"), head],
+				work,
+				env
+			)
+			const expected = lands(l)
+			const named = `${l.touches} with trailer ${l.trailer}, its tree ${l.tree}`
+			assert.equal(
+				landing.exitCode === exitedCleanly,
+				expected,
+				`${named} ${expected ? "lands" : "is refused"}:\n${landing.stdout}${landing.stderr}`
+			)
+			for (const remote of ["hub.git", "origin.git"]) {
+				const main = Str.trim(
+					(yield* runChild("git", ["rev-parse", "main"], path.join(home, remote), env)).stdout
+				)
+				assert.equal(main, expected ? head : first, `${remote}'s main after ${named}`)
+			}
+			c.note(expected ? "landed" : "refused")
+		})
+	)
+
 /** land-push lands a source commit only by an answered Neon review or an exhausted record naming its tests. */
 export const landPushLandsASourceCommitOnlyByAnAnsweredNeonReviewOrAnExhaustedRecordNamingItsTests =
-	property.exhaust(landings, {
-		box: "what the commit touches, by the trailer it carries, landed from a throwaway repository with two bare remotes",
+	property.exhaust(reviewed, {
+		box: "what the commit touches, by the trailer it carries, the working tree the commit's, landed from a throwaway repository with two bare remotes",
 		needs: { checkout: Checkout.dir },
 		situations: ["landed", "refused"] satisfies ReadonlyArray<Reached<"landed" | "refused">>,
-		check: (resources, c: Case<"landed" | "refused">) => (l: Landing) =>
-			Effect.scoped(
-				Effect.gen(function* () {
-					const checkout = yield* resources.checkout
-					const fs = yield* FileSystem.FileSystem
-					const path = yield* Path.Path
-					const home = yield* fs.makeTempDirectoryScoped({ prefix: "grizzle-land-push-" })
-					const env = gitEnv(home)
-					const setup = yield* runChild("bash", ["-c", setupOf(l)], home, env)
-					assert.equal(setup.exitCode, exitedCleanly, `the setup:\n${setup.stdout}${setup.stderr}`)
-					const work = path.join(home, "work")
-					const head = Str.trim((yield* runChild("git", ["rev-parse", "HEAD"], work, env)).stdout)
-					const first = Str.trim(
-						(yield* runChild("git", ["rev-parse", "HEAD~1"], work, env)).stdout
-					)
-					const landing = yield* runChild(
-						"bash",
-						[path.join(checkout, "scripts", "land-push.sh"), head],
-						work,
-						env
-					)
-					const expected = lands(l)
-					const named = `${l.touches} with trailer ${l.trailer}`
-					assert.equal(
-						landing.exitCode === exitedCleanly,
-						expected,
-						`${named} ${expected ? "lands" : "is refused"}:\n${landing.stdout}${landing.stderr}`
-					)
-					for (const remote of ["hub.git", "origin.git"]) {
-						const main = Str.trim(
-							(yield* runChild("git", ["rev-parse", "main"], path.join(home, remote), env)).stdout
-						)
-						assert.equal(main, expected ? head : first, `${remote}'s main after ${named}`)
-					}
-					c.note(expected ? "landed" : "refused")
-				})
-			),
+		check: landed,
 		oracle: { kind: "specification", name: `CONTRIBUTING "How changes land"` },
 		kept: [],
 		kills: [
@@ -115,3 +128,27 @@ export const landPushLandsASourceCommitOnlyByAnAnsweredNeonReviewOrAnExhaustedRe
 			}
 		]
 	})
+
+/** land-push lands a commit only from a working tree that is the commit's. */
+export const landPushLandsACommitOnlyFromAWorkingTreeThatIsTheCommits = property.exhaust(treed, {
+	box: "the working tree beside a commit the review rule lets through: the commit's, one with an edit, one with an untracked file, landed from a throwaway repository with two bare remotes",
+	needs: { checkout: Checkout.dir },
+	situations: ["landed", "refused"] satisfies ReadonlyArray<Reached<"landed" | "refused">>,
+	check: landed,
+	oracle: { kind: "specification", name: `CONTRIBUTING "How changes land"` },
+	kept: [],
+	kills: [
+		{
+			file: "scripts/land-push.sh",
+			original: 'if ! git -C "$top" diff --quiet "$sha" -- || [ -n "$untracked" ]; then',
+			replacement: 'if [ -n "$untracked" ]; then',
+			why: "A working tree holding an edit of a file the commit holds passes, so the lane's runs judged a tree other than what lands."
+		},
+		{
+			file: "scripts/land-push.sh",
+			original: 'if ! git -C "$top" diff --quiet "$sha" -- || [ -n "$untracked" ]; then',
+			replacement: 'if ! git -C "$top" diff --quiet "$sha" --; then',
+			why: "A working tree holding an untracked file the commit lacks passes, so the lane's runs judged a tree other than what lands."
+		}
+	]
+})

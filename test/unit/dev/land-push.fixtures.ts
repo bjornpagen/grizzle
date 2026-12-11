@@ -21,27 +21,44 @@ const trailers = [
 	"untested"
 ] as const
 
-/** One landing: what the commit touches and the trailer it carries. */
+/**
+ * What the lane's working tree holds beside the commit: nothing (the commit itself); an edit of a file the commit holds,
+ * uncommitted; or a file the commit lacks, untracked.
+ */
+const trees = ["commit", "edited", "untracked"] as const
+
+/** One landing: what the commit touches, the trailer it carries, and what the working tree holds beside it. */
 export interface Landing {
 	readonly touches: (typeof touches)[number]
 	readonly trailer: (typeof trailers)[number]
+	readonly tree: (typeof trees)[number]
 }
 
-/** The box: every pairing of what the commit touches with the trailer it carries. */
-export const landings: FiniteSpace<Landing> = finite((source) => ({
+/** The review rule's box: every pairing of what the commit touches with the trailer it carries, the tree the commit's. */
+export const reviewed: FiniteSpace<Landing> = finite((source) => ({
 	touches: source.draw(element(touches)),
-	trailer: source.draw(element(trailers))
+	trailer: source.draw(element(trailers)),
+	tree: "commit"
+}))
+
+/** The tree rule's box: every working tree, beside a commit touching only a document with no trailer. */
+export const treed: FiniteSpace<Landing> = finite((source) => ({
+	touches: "docs",
+	trailer: "none",
+	tree: source.draw(element(trees))
 }))
 
 /**
- * The specification's verdict (CONTRIBUTING "How changes land"): a commit touching no packages/*\/src path lands; one
- * touching it lands only by an answered review or an exhausted record naming tests it holds.
+ * The specification's verdict (CONTRIBUTING "How changes land"): a commit touching no packages/*\/src path passes the
+ * review rule; one touching it passes only by an answered review or an exhausted record naming tests it holds; and a
+ * commit lands only when it passes that rule and the working tree is the commit's.
  */
 export const lands = (l: Landing): boolean =>
-	l.touches === "docs" ||
-	l.trailer === "review" ||
-	l.trailer === "combined" ||
-	l.trailer === "exhausted"
+	(l.touches === "docs" ||
+		l.trailer === "review" ||
+		l.trailer === "combined" ||
+		l.trailer === "exhausted") &&
+	l.tree === "commit"
 
 /**
  * The trailers the message carries, each a path relative to the research root, and the files of their slice, each
@@ -88,13 +105,21 @@ const slices: Readonly<
 	}
 }
 
+/** The bash that leaves the working tree as `l.tree` says, beside the commit: nothing, an edit, an untracked file. */
+const besides: Readonly<Record<Landing["tree"], ReadonlyArray<string>>> = {
+	commit: [],
+	edited: ["echo edited >> test/unit/held.test.ts"],
+	untracked: ["echo untracked > untracked.txt"]
+}
+
 /** `text` quoted for bash, so the setup writes it byte for byte. */
 const quoted = (text: string): string => `'${Str.replaceAll("'", `'\\''`)(text)}'`
 
 /**
  * The bash that builds `l`'s landing in the current directory, the home of the run: bare hub.git and origin.git, whose
  * main holds a first commit with test/unit/held.test.ts; work, a clone of it on main with the commit under landing on
- * top, its message carrying the trailer; and the slice's files under .cache/grizzle/research.
+ * top, its message carrying the trailer, and what the working tree holds beside it; and the slice's files under
+ * .cache/grizzle/research.
  */
 export const setupOf = (l: Landing): string => {
 	const changed = l.touches === "src" ? "packages/engine/src/changed.ts" : "docs/changed.md"
@@ -116,6 +141,7 @@ export const setupOf = (l: Landing): string => {
 			"git push -q hub main && git push -q origin main",
 			`mkdir -p "$(dirname ${changed})" && echo changed > ${changed}`,
 			`git add -A && git commit -q -m ${quoted(message)}`,
+			...besides[l.tree],
 			"cd ..",
 			...Arr.map(Rec.toEntries(slice.files), ([file, text]) => {
 				const at = `.cache/grizzle/research/${file}`
