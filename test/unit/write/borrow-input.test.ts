@@ -16,10 +16,10 @@
 import { assert } from "@bjornpagen/testing/assert"
 import { finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect } from "effect"
+import { Array as Arr, Effect, Option } from "effect"
 import { variantChanges } from "#compiler/plan/runtime.ts"
 import { compiledServed } from "#test/support/compiled-served.ts"
-import { server } from "#test/unit/write/borrow-input.fixtures.ts"
+import { ordering, server } from "#test/unit/write/borrow-input.fixtures.ts"
 
 /** The column names of each array placeholder of every borrow statement of the served write. */
 const borrowArrays = (): ReadonlyArray<ReadonlyArray<ReadonlyArray<string>>> =>
@@ -45,6 +45,45 @@ const borrowArrays = (): ReadonlyArray<ReadonlyArray<ReadonlyArray<string>>> =>
 		)
 	)
 
+/**
+ * Each stratum's filled rows a borrow statement of `login`'s served writes binds, by its rows' identity: the column names
+ * the borrow binds and those the write's other statements bind, the rows' whole sent layout.
+ */
+const filledColumns = (login: typeof server | typeof ordering) =>
+	Arr.flatMap(compiledServed(login).file.roles, (r) =>
+		Arr.flatMap(r.members, (m) =>
+			m.kind === "change"
+				? Arr.flatMap(variantChanges(m.variants), (change) => {
+						const slots = Arr.flatMap(change.program.statements, (statement) =>
+							statement.kind === "whole"
+								? Arr.flatMap(statement.form.params, (slot) =>
+										slot.kind === "nestedRows"
+											? [
+													{
+														borrow: statement.step.kind === "borrow",
+														rows: `${slot.stratum} ${slot.relation} ${slot.rows.kind === "fresh" ? slot.rows.family : "walked"}`,
+														names: Arr.map(slot.columns, (c) => c.name)
+													}
+												]
+											: []
+									)
+								: []
+						)
+						return Arr.map(
+							Arr.filter(slots, (s) => s.borrow),
+							(b) => ({
+								borrowed: b.names,
+								layout: Arr.findFirst(slots, (s) => !s.borrow && s.rows === b.rows).pipe(
+									Option.map((s) => s.names),
+									Option.getOrElse((): ReadonlyArray<string> => [])
+								)
+							})
+						)
+					})
+				: []
+		)
+	)
+
 /** A borrow statement binds of each input only the unit key's fields its keys read. */
 export const aBorrowStatementBindsOfEachInputOnlyTheUnitKeyFieldsItsKeysRead = property.exhaust(
 	finite((): "the metadata write" => "the metadata write"),
@@ -63,6 +102,15 @@ export const aBorrowStatementBindsOfEachInputOnlyTheUnitKeyFieldsItsKeysRead = p
 						["identifier"],
 						"each array the borrow binds is of Item's key field alone"
 					)
+				}
+				for (const login of [server, ordering]) {
+					for (const { borrowed, layout } of filledColumns(login)) {
+						assert.deepEqual(
+							borrowed,
+							Arr.take(layout, borrowed.length),
+							"a borrow binds a stratum's filled rows as a prefix of their sent layout, which the binder reads by place"
+						)
+					}
 				}
 			}),
 		box: "qti-pie Timeback's metadata write: unit Item bulk by identifier, edits, metadata and family strings",

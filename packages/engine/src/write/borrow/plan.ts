@@ -278,8 +278,24 @@ const keyReader = (
 				case "parameter":
 					return cx.params.relation(input.param, columns)
 				case "filled": {
+					/** A stratum's filled rows are bound by position in their sent layout (runtime/write/bind.ts encodeSlot
+					 * `nestedRows`), so the borrow takes the layout's prefix through the last column its keys read, whose places
+					 * are the layout's: the unit's key fields lead it, so a key of them takes them alone. */
 					const at = bindings.filled(input)
-					return cx.nestedRows(at.stratum, input.relation, at.rows, columns, "the borrow statement")
+					const last = heading.findLastIndex((c) => fields.has(c.name))
+					return cx.nestedRows(
+						at.stratum,
+						input.relation,
+						at.rows,
+						() =>
+							relationColumns(
+								heading.slice(0, last + 1),
+								() => cx.supply.column(origin),
+								(t) => cx.baseTypeRef(t),
+								unchecked
+							),
+						"the borrow statement"
+					)
 				}
 			}
 		})
