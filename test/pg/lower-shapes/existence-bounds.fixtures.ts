@@ -65,22 +65,51 @@ const folded = query(Stored).rule((r) => {
 	return r.match(Crossed, { a, b, x }).find({ a, b, n: r.count() })
 })
 
-/** The pairs asked at which Crossed holds no fact. */
+/** The pairs asked at which Crossed holds no fact: a fold of one stored relation, probed at each pair. */
 const unmatched = query(Stored).rule((r) => {
 	const { a, b } = v(Pair, "pair")
 	return r.match(Pair, { a, b }).where(r.not(folded, { a, b })).find({ a, b })
 })
 
 /**
+ * How many served facts Crossed holds at each pair: a fold by both keys over a region of two stored relations, a right
+ * side that holds a set where it is read at a left row (cte-policy holdsAtRow).
+ */
+const foldedServed = query(Stored).rule((r) => {
+	const { a, b, x } = v(Crossed, "crossed")
+	return r
+		.match(Crossed, { a, b, x })
+		.match(Served, { item: x })
+		.find({ a, b, n: r.count() })
+})
+
+/** The pairs asked at which Crossed holds no served fact: a fold that holds a set, read once at the pairs asked. */
+const unserved = query(Stored).rule((r) => {
+	const { a, b } = v(Pair, "pair")
+	return r.match(Pair, { a, b }).where(r.not(foldedServed, { a, b })).find({ a, b })
+})
+
+/** The forms a fold tested at the pairs asked is read in: per pair, or once at their DISTINCT tuples. */
+const pairsForms = ["probed at each pair", "read once at the pairs asked"] as const
+
+export type PairsForm = (typeof pairsForms)[number]
+
+/** Each fold's read of the pairs it lacks, by the form its right side is read in at the pairs asked. */
+const pairsReads = {
+	"probed at each pair": unmatched,
+	"read once at the pairs asked": unserved
+} satisfies Record<PairsForm, unknown>
+
+/**
  * The schema installed through its first migration as `grizzle generate` drafts and serves it, with its full world's
- * login, whose workload reads a queue's head and the pairs the store lacks: the indexes those reads ask are the
- * installation's.
+ * login, whose workload reads a queue's head and the pairs the store lacks, by each fold: the indexes those reads ask are
+ * the installation's.
  */
 export const existenceBoundsTemplate = fullWorldTemplate({
 	declaredIn: import.meta,
 	name: "existence bounds",
 	fixture: Stored,
-	programs: { head, unmatched },
+	programs: { head, unmatched, unserved },
 	contexts: [],
 	label: "existence_bounds",
 	ambient: ordinarySession
@@ -194,14 +223,16 @@ export const runHead = (clone: RolledBack<Generated>, c: HeadCase, k: Case<HeadF
 	})
 
 /**
- * A case of the pairs: `keys` keys, Crossed holding `each` facts at every pair of two of them, Pair asking each key
- * paired with itself and the first `lacking` keys paired with 0, which Crossed holds no fact at; and the pg_class state
+ * A case of the pairs: `keys` keys, Crossed holding `each` facts at every pair of two of them, each fact's x among the
+ * `each` items served, Pair asking each key paired with itself and the first `lacking` keys paired with 0, which Crossed
+ * holds no fact at; the fold the pairs are tested against, in the form it is read in at them; and the pg_class state
  * every table stands in (test/support/advice.ts PgClassState).
  */
 interface PairsCase {
 	readonly keys: number
 	readonly each: number
 	readonly lacking: number
+	readonly form: PairsForm
 	readonly state: PgClassState
 }
 
@@ -209,32 +240,36 @@ export const pairsGen: Gen<PairsCase> = (s) => ({
 	keys: s.draw(int(20, 60)),
 	each: s.draw(int(1, 4)),
 	lacking: s.draw(int(1, 5)),
+	form: s.draw(element<PairsForm>(pairsForms)),
 	state: s.draw(element<PgClassState>(pgClassStates))
 })
 
 export type PairsFeature =
 	| "one pair the store lacks"
 	| "several pairs the store lacks"
+	| `the fold ${PairsForm}`
 	| `with every table ${PgClassState}`
 
 /**
  * The case's rows stored by ordinary writes (test/support/advice.ts StateLoad), a key its unit: the pairs of keys
- * `from` to `to` with themselves, and with 0 among the first `lacking`; and the facts of Crossed at each of those keys
- * paired with every key.
+ * `from` to `to` with themselves, and with 0 among the first `lacking`; the facts of Crossed at each of those keys
+ * paired with every key; and the items among the first `each`, served.
  */
 const pairsLoad = (session: BenchSession, installed: Installed, c: PairsCase): StateLoad => {
 	const names = namesOf(installed)
 	const pair = names.table(Pair)
 	const crossed = names.table(Crossed)
+	const served = names.table(Served)
 	return {
-		tables: [pair, crossed],
+		tables: [pair, crossed, served],
 		units: c.keys,
 		load: (from, to) =>
 			Effect.forEach(
 				[
 					`INSERT INTO ${pair} SELECT i, i FROM generate_series(${from}, ${to}) AS g(i)`,
 					`INSERT INTO ${pair} SELECT i, 0 FROM generate_series(${from}, ${Math.min(to, c.lacking)}) AS g(i)`,
-					`INSERT INTO ${crossed} SELECT i, j, x FROM generate_series(${from}, ${to}) AS g(i), generate_series(1, ${c.keys}) AS h(j), generate_series(1, ${c.each}) AS e(x)`
+					`INSERT INTO ${crossed} SELECT i, j, x FROM generate_series(${from}, ${to}) AS g(i), generate_series(1, ${c.keys}) AS h(j), generate_series(1, ${c.each}) AS e(x)`,
+					`INSERT INTO ${served} SELECT i FROM generate_series(${from}, ${Math.min(to, c.each)}) AS g(i)`
 				],
 				(sql) => session.values(sql, []),
 				{ discard: true }
@@ -244,11 +279,12 @@ const pairsLoad = (session: BenchSession, installed: Installed, c: PairsCase): S
 
 /**
  * One case of the pairs in its one transaction, which the case's end rolls back: the pairs and the facts stored, every
- * table stood in the case's pg_class state, then the read of the asked pairs Crossed holds no fact at as a served Db of
- * the full world runs it, run under its carried advice once the plan laws hold over it, and read. It answers the
- * host's pairs, those with 0, and its scans of Crossed descend its index once for each pair Pair holds and read at
- * most the facts at those pairs: the fold is read at the left side's pairs, each pair one search, never at the cross
- * product of the values each key column holds, every pair of two keys, which the store holds facts at.
+ * table stood in the case's pg_class state, then the read of the asked pairs the case's fold counts no fact at as a
+ * served Db of the full world runs it, run under its carried advice once the plan laws hold over it, and read. It
+ * answers the host's pairs, those with 0, and its scans of Crossed descend its index once for each pair Pair holds and
+ * read at most the facts at those pairs: the fold is read at the left side's pairs, per pair or once at their DISTINCT
+ * tuples, each pair one search, never at the cross product of the values each key column holds, every pair of two
+ * keys, which the store holds facts at.
  */
 export const runPairs = (clone: RolledBack<Generated>, c: PairsCase, k: Case<PairsFeature>) =>
 	Effect.gen(function* () {
@@ -259,8 +295,8 @@ export const runPairs = (clone: RolledBack<Generated>, c: PairsCase, k: Case<Pai
 		const read = yield* servedRead(
 			installed,
 			fullWorldRole(installed, Stored, []),
-			unmatched,
-			"the pairs the store lacks"
+			pairsReads[c.form],
+			`the pairs the fold ${c.form} lacks`
 		)
 		const plan = yield* servedRun(session, read, {})
 		const rows = yield* connection.queryValues(read.statement.sql, read.params({}))
@@ -279,5 +315,6 @@ export const runPairs = (clone: RolledBack<Generated>, c: PairsCase, k: Case<Pai
 			`${Formatter.format(c)}: the read's scans of Crossed descended its index ${descents} times, at most once for each of the ${pairs} pairs asked, and read ${scanned.rows} rows, at most the ${bound} at them, of the ${c.keys * c.keys * c.each} stored\n${read.statement.sql}\n${outline(plan, 0)}`
 		)
 		k.note(c.lacking === 1 ? "one pair the store lacks" : "several pairs the store lacks")
+		k.note(`the fold ${c.form}`)
 		k.note(`with every table ${c.state}`)
 	})

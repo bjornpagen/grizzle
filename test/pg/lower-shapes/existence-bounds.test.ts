@@ -1,25 +1,27 @@
 /**
  * An existence test reads its right side at its left side's values in one of two forms, each bounded where the other is
  * not (lower/optimize/cte-policy rightAtLeft `at`, lower/conservative/semi-join/exists.ts existenceTest). A right side
- * that holds no set at a left row, one stored relation read by its key, is probed per left row, a subplan PostgreSQL
- * runs for each row the left side's reader reads, so a take of a queue's head stops at it: on den's fan-out, 38 buffers
- * in 0.39 ms, where the left side held whole as a set read every entry of the queue, about 9,000 buffers in 36 ms. A
- * right side that holds a set, a fold, is read once at the left side's keys (atLeftKeys), its key columns' tuple among
- * the DISTINCT tuples the left side holds (context.ts restrictedBy), so an index on them is searched once per tuple,
- * never at the cross product of each column's values: 300 distinct pairs read 300 rows in 905 buffers where each
- * column's own `= ANY` read 90,000 in 1,377.
+ * that holds no set at a left row (cte-policy holdsAtRow), one stored relation read by its key or a fold of one, is
+ * probed per left row, a subplan PostgreSQL runs for each row the left side's reader reads, so a take of a queue's head
+ * stops at it: on den's fan-out, 38 buffers in 0.39 ms, where the left side held whole as a set read every entry of the
+ * queue, about 9,000 buffers in 36 ms; and a fold of one stored relation tested at pairs of keys searches its index once
+ * per pair. A right side that holds a set, a fold over a region of two stored relations, is read once at the left
+ * side's keys (atLeftKeys), its key columns' tuple among the DISTINCT tuples the left side holds (context.ts
+ * restrictedBy), so an index on them is searched once per tuple, never at the cross product of each column's values:
+ * 300 distinct pairs read 300 rows in 905 buffers where each column's own `= ANY` read 90,000 in 1,377.
  *
  * On PostgreSQL 19, every table in each pg_class state (test/support/advice.ts PgClassState), each read as a served Db
  * of the full world runs it, under the advice it carries: three queues of 1,000 to 3,000 entries each, the first zero to
  * twenty of each served, and the head of the second asked; and 20 to 60 keys, a store of one to four facts at every
- * pair of two of them, the pairs asked each key with itself and one to five keys with 0, which the store lacks.
+ * pair of two of them, each fact's item served, the pairs asked each key with itself and one to five keys with 0, which
+ * the store lacks, tested against a fold of the store alone and a fold of the store's served facts.
  *
  * Oracle: the host's rows, and two bounds: the take's scans of the queue read at most its served entries and its head;
  * the pairs' scans of the store descend its index at most once for each pair asked and read at most the facts at them;
  * and the plan laws over each read's flight (test/support/advice.ts servedRun).
  *
- * Features: a head first in its queue and after served entries; one pair the store lacks and several; every table in
- * each pg_class state.
+ * Features: a head first in its queue and after served entries; one pair the store lacks and several; a fold probed at
+ * each pair and one read once at the pairs asked; every table in each pg_class state.
  */
 import type { Reached } from "@bjornpagen/testing/features"
 import { property } from "@bjornpagen/testing/property"
@@ -70,8 +72,8 @@ export const aTakeOfAQueuesHeadProbesItsTestPerEntryAndReadsTheQueueUpToItsHeadA
 	})
 
 /**
- * A fold tested at a left side's pairs of keys is read once at those pairs, its index searched once for each, whatever
- * the store holds at the other pairs of the same keys.
+ * A fold tested at a left side's pairs of keys, probed at each pair or read once at their DISTINCT tuples, searches its
+ * index once for each pair, whatever the store holds at the other pairs of the same keys.
  *
  * Its budget is the runner's: a new property, with no suite before it to carry a count from.
  */
@@ -81,6 +83,8 @@ export const aFoldTestedAtPairsOfKeysIsSearchedOnceForEachPairAndNeverAtTheirCro
 		situations: [
 			"one pair the store lacks",
 			"several pairs the store lacks",
+			"the fold probed at each pair",
+			"the fold read once at the pairs asked",
 			...Arr.map(pgClassStates, (s) => `with every table ${s}` as const)
 		] satisfies ReadonlyArray<Reached<PairsFeature>>,
 		check:

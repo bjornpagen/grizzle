@@ -1,0 +1,3 @@
+State: option (a) in jj change llqnokkmmmwo (on main e4ce2195): pairsGen draws a form, `unmatched` (fold of Crossed, probed per pair) or new `unserved` (fold over Crossed+Served region, holdsAtRow -> read at keys via restrictedBy); Served loaded 1..each; docs restated; `toolchain-test run` green (9 situations).
+Next: `toolchain-test kills test/pg/lower-shapes/existence-bounds.test.ts` (interrupted by pause), confirm the restrictedBy kill now killed and the cte-policy kill still killed; then pnpm types, lint, format, test/unit/dev/old-names.test.ts; describe commit message; rebase onto main@origin; scripts/land-push.sh.
+Held: jj change llqnokkmmmwo (its sha moves with each snapshot; this RESUME-EB.md is snapshotted into it: delete it before describing the final commit).
