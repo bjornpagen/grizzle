@@ -9,6 +9,7 @@ import type { Source } from "@bjornpagen/testing/source"
 import { Array as Arr, Effect, Option } from "effect"
 import { collectInputs } from "#adapter/apply/collect.ts"
 import { bindFrame } from "#adapter/wire/batch.ts"
+import { factRecords } from "#compiler/codec/facts.ts"
 import { scalarCodec } from "#compiler/codec/scalar.ts"
 import type { CodecFault, EncodingFailure } from "#compiler/core/errors.ts"
 import { hasProperties } from "#compiler/core/record.ts"
@@ -98,8 +99,9 @@ const slotFacts = (
 	)
 	return Option.isNone(slot)
 		? []
-		: defined(n.slots.get(slot.value.slot.slot), `the normalized slot ${slot.value.slot.slot}`)
-				.facts
+		: factRecords(
+				defined(n.slots.get(slot.value.slot.slot), `the normalized slot ${slot.value.slot.slot}`)
+			)
 }
 
 const specOf = (relationValue: { readonly name: string }, field: string) => {
@@ -433,7 +435,13 @@ export const normalizes = (
 				OracleChangeSet.empty(),
 				(raw, group) =>
 					Arr.reduce(Arr.flatMap(group.inputs, categorized), raw, (acc, { op, slot }) =>
-						acc[op](group.relation.name, normalization.slots.get(slot.slot)?.facts ?? [])
+						acc[op](
+							group.relation.name,
+							Option.match(Option.fromNullishOr(normalization.slots.get(slot.slot)), {
+								onNone: () => [],
+								onSome: factRecords
+							})
+						)
 					)
 			)
 		)

@@ -49,31 +49,68 @@ export type Encoder = (value: unknown) => Result.Result<ParamText, EncodingFailu
 export type FactRecord = { readonly [field: string]: unknown }
 
 /**
- * An admitted fact (scalar/values/identity.ts) with its identity, factIdentity's over the input's heading: each field's
- * canonical text in field-name order, keyed (core/text.ts TextsId), the key's order the canonical order of facts.
+ * A column of facts: each fact's value of one field, fact `i`'s read `at(i)`: an admitted value (scalar/values/identity.ts
+ * admitValue), a string, a bigint or any other host value the caller stated shared with the caller, never copied, in an
+ * array; or a value the host computed of each fact, held as it is sent (codec/facts.ts DigestColumn).
  */
-export interface IdentifiedFact {
-	readonly identity: TextsId
-	readonly fact: FactRecord
+export interface ValuesColumn {
+	readonly length: number
+	readonly at: (index: number) => unknown
 }
+
+/**
+ * A field of a fact's identity (scalar/values/identity.ts AdmittedFact): its name and its values' canonical text
+ * (canonicalText); two facts' identities are compared field by field in field-name order, each by the code point
+ * order of those texts. A field whose values are put in that order by an order of their own (identity.ts CarrierOrder
+ * `ordered`: values that are their own texts, or integers) is compared by it, spelling no text; any other is compared
+ * by its texts, spelled once each where its facts are admitted (NormalFacts `texts`). One order spells its values one
+ * way, so two fields of one order compare by it.
+ */
+export type IdentityField =
+	| {
+			readonly kind: "ordered"
+			readonly name: string
+			readonly text: (value: unknown) => string
+			readonly order: (a: unknown, b: unknown) => -1 | 0 | 1
+	  }
+	| { readonly kind: "spelled"; readonly name: string; readonly text: (value: unknown) => string }
+
+/**
+ * An identity field of normal facts with its values as the facts were admitted (`values`) and, a `spelled` field, their
+ * canonical texts, each worked out once there (`texts`): what two facts' identities are compared by, whatever a later
+ * fill writes in the facts' own column of the field (NormalFacts `columns`).
+ */
+export type IdentityColumn =
+	| {
+			readonly field: Extract<IdentityField, { readonly kind: "ordered" }>
+			readonly values: ReadonlyArray<unknown>
+	  }
+	| {
+			readonly field: Extract<IdentityField, { readonly kind: "spelled" }>
+			readonly values: ReadonlyArray<unknown>
+			readonly texts: ReadonlyArray<string>
+	  }
 
 declare const normalFactsBrand: unique symbol
 
 /**
- * Facts in normal form over one heading: frozen admitted facts, distinct by fact identity and in identity order. A
- * ChangeSet's facts are normalized once on the host and then encoded for every statement that binds them, and a
- * relation parameter's once per execution and then written in each statement's column order: normalizing them again
- * under the same heading would admit every value again, find no repeat and keep the order, so a holder of normal facts
- * takes them to their arrays (codec/recordset.ts normalArray) and never normalizes them again.
+ * Facts in normal form over one heading, held as columns: `count` facts, each field's values in one column by the
+ * field's name, fact `i` the values at `i` of every column, and no object of any one fact. The facts are distinct by
+ * identity, their `identity` columns' values as admitted (IdentityColumn), and in its order, canonical order; a column
+ * beside them (a key generation the host filled, a count a slot carries at its start or its fill drew) is no part of a
+ * fact's identity, and an identity column keeps the admitted values whatever a fill writes in the facts' own column. A
+ * ChangeSet's facts are normalized once on the host and then encoded for every statement that binds them, each
+ * placeholder handed its column as it is (codec/recordset.ts normalArray), and a relation parameter's once per
+ * execution: normalizing them again would admit every value again, find no repeat and keep the order, so a holder of
+ * normal facts never normalizes them again.
  *
- * Branded: codec/recordset.ts mints it from facts keyed by their identities, a Map, so the facts are a set by
- * construction and their order is the mint's, and no other value stands where normal facts are taken.
+ * Branded: codec/facts.ts mints it, of columns it sorted and deduplicated by identity, so the facts are a set in
+ * canonical order by construction, and no other value stands where normal facts are taken.
  */
 export interface NormalFacts {
-	/** The admitted facts, frozen, in canonical order. */
-	readonly facts: ReadonlyArray<FactRecord>
-	/** The same facts each with its identity. */
-	readonly entries: ReadonlyArray<IdentifiedFact>
+	readonly count: number
+	readonly identity: ReadonlyArray<IdentityColumn>
+	readonly columns: ReadonlyMap<string, ValuesColumn>
 	readonly [normalFactsBrand]: true
 }
 

@@ -14,7 +14,7 @@ import type {
 	ScalarType
 } from "#compiler/plan/common.ts"
 import type {
-	AdmittedRelation,
+	NormalFacts,
 	ParameterNormalizer,
 	RelationColumn,
 	RelationSpec
@@ -37,7 +37,7 @@ type SlotColumns = ReadonlyArray<{ readonly name: string; readonly type: ScalarT
 /** One relation input, normalized. */
 interface RelationInput {
 	readonly decl: CallerParamDecl
-	readonly normalized: AdmittedRelation
+	readonly normalized: NormalFacts
 	/**
 	 * The array at `part` of the input over a statement's `columns`, the columns its placeholders in that statement
 	 * share (codec/recordset.ts normalArray): its column's binary array, or, of no column, the count; each placeholder

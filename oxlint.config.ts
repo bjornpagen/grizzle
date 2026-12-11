@@ -761,7 +761,7 @@ export default defineConfig(
 					{ doors: ["packages/engine/src/runtime/explain.ts"], brands: ["ExplainText"] },
 					{ doors: ["packages/engine/src/core/fingerprint.ts"], brands: ["ConstantDigest"] },
 					{ doors: ["packages/engine/src/sql/definition.ts"], brands: ["DefinitionDigest"] },
-					{ doors: ["packages/engine/src/codec/recordset.ts"], brands: ["NormalFacts"] },
+					{ doors: ["packages/engine/src/codec/facts.ts"], brands: ["NormalFacts"] },
 					{ doors: ["packages/engine/src/ir/desc.ts"], brands: ["AdmittedClosedRelation"] },
 					{
 						doors: ["packages/engine/src/runtime/write/normalize.ts"],

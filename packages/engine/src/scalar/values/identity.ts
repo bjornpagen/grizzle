@@ -719,6 +719,176 @@ export const canonicalText = <C extends Carrier>(
 
 const sign = (n: number): -1 | 0 | 1 => (n < 0 ? -1 : n > 0 ? 1 : 0)
 
+/**
+ * Two admitted values of one carrier in the code point order of their canonical texts (canonicalText): the order of
+ * facts' identities field by field (AdmittedFact), which a column of facts is sorted and deduplicated by
+ * (codec/facts.ts), worked out without spelling either text where a carrier's value is its own text or an integer.
+ */
+export type TextOrder = (a: unknown, b: unknown) => -1 | 0 | 1
+
+/** The powers of ten an integer's decimal text is measured against: up to its sixteenth digit. */
+const tens = Array.from({ length: 16 }, (_, k) => 10 ** k)
+
+/**
+ * The integers whose decimal text `magnitudeOrder` orders by arithmetic alone: every one under 10^15, whose text scaled
+ * to any length of at most fifteen digits stays an exact double.
+ *
+ * @limitKind derived
+ * @owner IEEE 754 binary64, JavaScript's number
+ * @unit an integer's magnitude
+ * @scope magnitudeOrder's operands and every product it forms of one of them and a power of ten
+ * @derivation a product it forms is under 10^15, below 2^53 (about 9.007 x 10^15), so it is an exact double
+ * @from {@link tens}
+ */
+const exactMagnitude = 1e15
+
+/** The decimal digits of an integer from 0 to under 10^15. */
+const digitsOf = (n: number): number => {
+	let digits = 1
+	while (n >= (tens[digits] ?? Number.POSITIVE_INFINITY)) {
+		digits += 1
+	}
+	return digits
+}
+
+/**
+ * Two integers from 0 to under 10^15 in the code point order of their decimal texts: the shorter scaled to the
+ * longer's length, then compared, a text that begins the other first.
+ */
+const magnitudeOrder = (p: number, q: number): -1 | 0 | 1 => {
+	if (p === q) {
+		return 0
+	}
+	const dp = digitsOf(p)
+	const dq = digitsOf(q)
+	if (dp === dq) {
+		return p < q ? -1 : 1
+	}
+	if (dp < dq) {
+		const scaled = p * (tens[dq - dp] ?? 1)
+		return scaled > q ? 1 : -1
+	}
+	const scaled = q * (tens[dp - dq] ?? 1)
+	return p < scaled ? -1 : 1
+}
+
+/**
+ * Two integers in the code point order of their decimal texts (String): a negative's `-` before every digit, two
+ * negatives by their magnitudes' texts after it; an integer past 10^15 by its text itself.
+ */
+const decimalOrder = (a: number, b: number): -1 | 0 | 1 => {
+	if (Math.abs(a) >= exactMagnitude || Math.abs(b) >= exactMagnitude) {
+		return compareCodePoints(String(a), String(b))
+	}
+	if (a < 0) {
+		return b < 0 ? magnitudeOrder(-a, -b) : -1
+	}
+	return b < 0 ? 1 : magnitudeOrder(a, b)
+}
+
+/** A bigint as decimalOrder reads it: its number where that is exact, its text's order otherwise. */
+const bigDecimalOrder = (a: bigint, b: bigint): -1 | 0 | 1 =>
+	a > -1_000_000_000_000_000n &&
+	a < 1_000_000_000_000_000n &&
+	b > -1_000_000_000_000_000n &&
+	b < 1_000_000_000_000_000n
+		? decimalOrder(Number(a), Number(b))
+		: compareCodePoints(String(a), String(b))
+
+/** A value that is its own canonical text (canonicalTexts `(v) => v`), by its code points. */
+const ownTextOrder: TextOrder = (a, b) =>
+	typeof a === "string" && typeof b === "string"
+		? compareCodePoints(a, b)
+		: defect("two values of a carrier whose values are their own texts")
+
+/** A number integer carrier's values by their decimal texts. */
+const numberTextOrder: TextOrder = (a, b) =>
+	typeof a === "number" && typeof b === "number"
+		? decimalOrder(a, b)
+		: defect("two values of a number integer carrier")
+
+/** A bigint integer carrier's values by their decimal texts. */
+const bigintTextOrder: TextOrder = (a, b) =>
+	typeof a === "bigint" && typeof b === "bigint"
+		? bigDecimalOrder(a, b)
+		: defect("two values of a bigint integer carrier")
+
+/**
+ * How a carrier's values are put in their canonical texts' order: by an order of the values themselves that is that
+ * order, where its values are their own texts or integers (`ordered`), so no text is spelled to compare two; or by their
+ * texts, spelled once each (`spelled`). One order is one text: every carrier of one `ordered` order spells its values
+ * alike, so two values of fields of one order compare by it whatever their carriers (codec/facts.ts).
+ */
+export type CarrierOrder =
+	| { readonly kind: "ordered"; readonly order: TextOrder }
+	| { readonly kind: "spelled" }
+
+const ownText: CarrierOrder = { kind: "ordered", order: ownTextOrder }
+const numberText: CarrierOrder = { kind: "ordered", order: numberTextOrder }
+const bigintText: CarrierOrder = { kind: "ordered", order: bigintTextOrder }
+const spelled: CarrierOrder = { kind: "spelled" }
+
+/** Each carrier's CarrierOrder. */
+const carrierOrders: { readonly [C in Carrier]: CarrierOrder } = {
+	int2: numberText,
+	int4: numberText,
+	int8: bigintText,
+	exactInteger: bigintText,
+	uuid: ownText,
+	date: ownText,
+	inet: ownText,
+	cidr: ownText,
+	text: ownText,
+	tsvector: ownText,
+	bool: spelled,
+	numeric: spelled,
+	float4: spelled,
+	float8: spelled,
+	money: spelled,
+	bytes: spelled,
+	sha256: spelled,
+	code: spelled,
+	bits: spelled,
+	range4: spelled,
+	range8: spelled,
+	rangeDate: spelled,
+	vector: spelled,
+	exactMoney: spelled,
+	variant: spelled
+}
+
+/** The CarrierOrder of `spec`'s values. */
+export const carrierOrder = (spec: CarrierSpec): CarrierOrder => carrierOrders[spec.carrier]
+
+/** The TextOrder of `spec`'s values: their own order where it is their texts', their texts' otherwise. */
+const textOrder = (spec: CarrierSpec): TextOrder => {
+	const order = carrierOrder(spec)
+	switch (order.kind) {
+		case "ordered":
+			return order.order
+		case "spelled":
+			return (a, b) =>
+				compareCodePoints(
+					canonicalText(spec, admitted(spec, a)),
+					canonicalText(spec, admitted(spec, b))
+				)
+	}
+}
+
+/**
+ * Two admitted values of `spec`'s carrier by their key texts (keyText): their TextOrder where the carrier's equality is
+ * identity, so two values are one key exactly when the order holds them equal; a float's by its key text, -0 and +0
+ * one.
+ */
+export const keyOrder = (spec: CarrierSpec): TextOrder =>
+	isNonIdentity(spec.carrier)
+		? (a, b) =>
+				compareCodePoints(
+					keyText(spec, canonicalText(spec, admitted(spec, a))),
+					keyText(spec, canonicalText(spec, admitted(spec, b)))
+				)
+		: textOrder(spec)
+
 const compareOrdered = <V extends bigint | string>(x: V, y: V): -1 | 0 | 1 =>
 	x < y ? -1 : x > y ? 1 : 0
 
@@ -1197,11 +1367,33 @@ export interface ReadFact {
  * fields with no per-field closure, tuple or Option beyond the field's own read.
  */
 export const readFact = (plan: HeadingPlan, fact: unknown): Result.Result<ReadFact, FactFault> => {
+	const values: Array<unknown> = []
+	const parts: Array<string> = []
+	const fault = readFactInto(plan, fact, (at, value) => {
+		values.push(value)
+		parts.push(
+			partOf(defined(plan.entries[at], "a read field among the heading's entries").spec, value)
+		)
+	})
+	return fault === undefined ? Result.ok({ values, parts }) : Result.err(fault)
+}
+
+/**
+ * Reads a fact against its heading as `readFact` reads it, each admitted value handed to `put` at its field's place
+ * among the heading's entries, in their order: the fact's refusal, the first fault of the one read, or none. A refused
+ * fact may have handed some of its values over already. What a relation input's columns are read by (codec/facts.ts),
+ * which hold each value where it is read, and no record of the fact.
+ */
+export const readFactInto = (
+	plan: HeadingPlan,
+	fact: unknown,
+	put: (at: number, value: HostValue | Uint8Array) => void
+): FactFault | undefined => {
 	if (fact === null || fact === undefined) {
-		return Result.err({ fault: "nullValue", field: undefined })
+		return { fault: "nullValue", field: undefined }
 	}
 	if (typeof fact !== "object") {
-		return Result.err({ fault: "factShape", field: undefined })
+		return { fault: "factShape", field: undefined }
 	}
 	const keys = hostRead<number, FactFault>(unshapedFact, () =>
 		isPlainRecord(fact)
@@ -1209,26 +1401,20 @@ export const readFact = (plan: HeadingPlan, fact: unknown): Result.Result<ReadFa
 			: Result.err({ fault: "factShape", field: undefined })
 	)
 	if (!keys.ok) {
-		return Result.err(keys.error)
+		return keys.error
 	}
 	if (keys.value !== plan.fields.length) {
-		return Result.err({ fault: "factShape", field: undefined })
+		return { fault: "factShape", field: undefined }
 	}
 	const { entries, names } = plan
-	const values: Array<unknown> = []
-	const parts: Array<string> = []
-	for (const field of entries) {
+	for (const [at, field] of entries.entries()) {
 		const value = readField(field.spec, fact, field.name)
 		if (!value.ok) {
-			return Result.err({ fault: value.error, field: field.name })
+			return { fault: value.error, field: field.name }
 		}
-		values.push(value.value)
-		parts.push(partOf(field.spec, value.value))
+		put(at, value.value)
 	}
-	if (names === "repeated") {
-		return Result.err({ fault: "factShape", field: undefined })
-	}
-	return Result.ok({ values, parts })
+	return names === "repeated" ? { fault: "factShape", field: undefined } : undefined
 }
 
 /**

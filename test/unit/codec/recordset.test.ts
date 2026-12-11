@@ -20,20 +20,17 @@
  */
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { assert, defined } from "@bjornpagen/testing/assert"
-import { callCounting } from "@bjornpagen/testing/calls"
 import type { Reached } from "@bjornpagen/testing/features"
 import { finite } from "@bjornpagen/testing/gen"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option, Order, String as Str } from "effect"
-import { normalFacts, parameterNormalizer, relationNormalizer } from "#compiler/codec/recordset.ts"
+import { factRecords } from "#compiler/codec/facts.ts"
+import { parameterNormalizer, relationNormalizer } from "#compiler/codec/recordset.ts"
 import { scalarCodec } from "#compiler/codec/scalar.ts"
 import { EncodingFailure } from "#compiler/core/errors.ts"
 import { FactTally } from "#compiler/core/text.ts"
-import { TextsMap } from "#compiler/core/text.ts"
-import type { IdentifiedFact } from "#compiler/ir/products.ts"
 import { arraysEncoder, paramArrayTexts } from "#test/support/arrays.ts"
 import { failed, succeeded } from "#test/support/assert.ts"
-import { callCounts } from "#test/support/kernel/calls.ts"
 import { kindCodes, normalizedBy } from "#test/support/unit/codec/support.ts"
 import {
 	encodeNeed,
@@ -266,10 +263,9 @@ export const relationNormalizationEncodesCanonicallyTheSameSetInAnyOrderGivesByt
 		kept: [],
 		kills: [
 			{
-				file: "packages/engine/src/codec/recordset.ts",
-				original:
-					"\tconst entries = inIdentityOrder(Array.from(byIdentity.values()), (e) => e.identity)",
-				replacement: "\tconst entries = Array.from(byIdentity.values())",
+				file: "packages/engine/src/codec/facts.ts",
+				original: "\tplaces.sort((i, j) => order(i, j) || i - j)",
+				replacement: "",
 				why: "A set is encoded in the order given, not its canonical order; the canonical encoding property fails."
 			},
 			{
@@ -300,15 +296,11 @@ export const relationNormalizationWritesEachArrayOfFactsNormalizedOnTheHostAsThe
 				return yield* Effect.sync(() => {
 					c.note(facts.length === 0 ? "an empty set" : "a set of several facts")
 					const normal = succeeded(normalizedBy(normalize, facts))
-					const byIdentity = new TextsMap<IdentifiedFact>()
-					for (const e of normal.entries) {
-						byIdentity.set(e.identity, e)
-					}
-					const marked = normalFacts(byIdentity)
+
 					for (const { encode, write } of statements) {
 						const arrays = succeeded(encode(facts)).arrays
 						assert.deepEqual(
-							Arr.map(arrays, (_, part) => paramArrayTexts(succeeded(write(marked, part)))),
+							Arr.map(arrays, (_, part) => paramArrayTexts(succeeded(write(normal, part)))),
 							Arr.map(arrays, paramArrayTexts)
 						)
 					}
@@ -369,8 +361,8 @@ export const relationNormalizationEncodesCanonicallyWhateverInputSpellingEqualFa
 							Arr.map(first.arrays, paramArrayTexts)
 						)
 						assert.deepEqual(
-							Arr.map(b.facts, (f) => asDecimal(f["n"]).toString()),
-							Arr.map(a.facts, (f) => asDecimal(f["n"]).toString())
+							Arr.map(factRecords(b), (f) => asDecimal(f["n"]).toString()),
+							Arr.map(factRecords(a), (f) => asDecimal(f["n"]).toString())
 						)
 					})
 				}),
@@ -417,7 +409,7 @@ export const theArraysOfEveryFieldTypeCarryEachValuesCanonicalTextWhichArrayInRe
 						const codec = scalarCodec(column.type, kindCodes)
 						assert.deepEqual(
 							paramArrayTexts(defined(arrays[j])),
-							Arr.map(normal.facts, (fact) => codec.text(fact[column.name])),
+							Arr.map(factRecords(normal), (fact) => codec.text(fact[column.name])),
 							`the ${column.name} column`
 						)
 					}
@@ -464,7 +456,10 @@ export const aRelationInputOfFactsPastTheLongestStringIsNormalizedNeverThrowing 
 				const normal = succeeded(normalizedBy(relationNormalizer(notesHeading), facts))
 				assert.equal(normal.count, 2, "each distinct note once")
 				assert.deepEqual(
-					Arr.map(normal.facts, (fact) => fact["b"] === pastTheBound || fact["a"] === pastTheBound),
+					Arr.map(
+						factRecords(normal),
+						(fact) => fact["b"] === pastTheBound || fact["a"] === pastTheBound
+					),
 					[false, true],
 					"the short note first, its first field the long one's prefix"
 				)
@@ -481,49 +476,6 @@ export const aRelationInputOfFactsPastTheLongestStringIsNormalizedNeverThrowing 
 				replacement:
 					"\treturn { fact: Object.freeze(kept), texts, identity: textsId([JSON.stringify(texts)]) }",
 				why: "A fact's identity is its texts' JSON array as one string, as before IDKEY: past the longest string JSON.stringify throws RangeError, out of the write."
-			}
-		]
-	}
-)
-
-/** The calls a fact identity is counted by (core/text.ts textsId). */
-const keySites = Object.freeze({
-	keys: { file: "packages/engine/src/core/text.ts", name: "textsId" }
-})
-
-/**
- * A relation input's normalization keys each fact once and sorts the keys as they are: over sets of up to twenty
- * readings of distinct ids, normalizing them (read, then admitted: kept apart by identity and put in canonical order)
- * calls textsId once for each fact, read off V8's call counts (kernel/calls.ts callCounts), so its sort and its
- * deduplication compare and hash each identity's key as it was made, quoting no text again.
- */
-export const relationNormalizationKeysEachFactOnceAndSortsTheKeysAsTheyAre = property.explore(
-	orderedSets,
-	{
-		needs: { calls: callCounting },
-		budget: { floor: 3, steered: 0 },
-		situations: [],
-		check: () => (set) =>
-			Effect.gen(function* () {
-				const [readings] = set
-				const normalize = relationNormalizer(readingHeading)
-				const [normal, counts] = yield* callCounts(
-					Effect.sync(() => succeeded(normalizedBy(normalize, readings))),
-					keySites
-				)
-				assert.equal(normal.count, readings.length, "readings of distinct ids, each kept")
-				assert.equal(counts.keys, readings.length, "each fact keyed once")
-			}),
-		oracle: { kind: "specification", name: "one key per fact, made once" },
-		kept: [],
-		kills: [
-			{
-				file: "packages/engine/src/codec/recordset.ts",
-				original:
-					"\tconst entries = inIdentityOrder(Array.from(byIdentity.values()), (e) => e.identity)",
-				replacement:
-					"\tconst entries = inIdentityOrder(Array.from(byIdentity.values()), (e) => textsId(e.identity.texts))",
-				why: "The sort keys each fact again, so a set of n facts is keyed 2n times past its n."
 			}
 		]
 	}

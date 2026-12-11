@@ -29,12 +29,19 @@ import {
 import { carrierSpecOf } from "#compiler/codec/scalar.ts"
 import { isCompileError } from "#compiler/core/errors.ts"
 import { FactTally } from "#compiler/core/text.ts"
+import type { NormalFacts } from "#compiler/ir/products.ts"
 import { isValueFault } from "#compiler/scalar/values/fault.ts"
 import { canonicalText, parseValue } from "#compiler/scalar/values/identity.ts"
 import { paramArrayTexts } from "#test/support/arrays.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { carriers, type Feature, forgedCases, pairOf, pairs } from "#test/support/forged.ts"
 import { kindCodes } from "#test/support/unit/codec/support.ts"
+
+/** Each normal fact's identity, its identity fields' canonical texts in order. */
+const identitiesOf = (normal: NormalFacts): ReadonlyArray<ReadonlyArray<string>> =>
+	Array.from({ length: normal.count }, (_, row) =>
+		Arr.map(normal.identity, (c) => c.field.text(c.values[row]))
+	)
 
 /** A forged carrier instance is refused, or admitted as the PostgreSQL value it holds, so one value is one fact whatever its caller writes later. Its budget is its suite's before it was a property (test/unit/values/forged.test.ts at 4ca3036a): 1500 runs and 3000 steered cases. */
 export const aForgedCarrierInstanceIsRefusedOrAdmittedAsThePostgreSQLValueItHoldsSoOneValueIsOneFactWhateverItsCallerWritesLater =
@@ -112,7 +119,7 @@ export const aForgedCarrierInstanceIsRefusedOrAdmittedAsThePostgreSQLValueItHold
 						return
 					}
 					c.note("a buffer written after admission")
-					const identities = Arr.map(normal.entries, (e) => e.identity)
+					const identities = identitiesOf(normal)
 					for (const buffer of buffers) {
 						buffer.fill(7)
 					}
@@ -122,7 +129,7 @@ export const aForgedCarrierInstanceIsRefusedOrAdmittedAsThePostgreSQLValueItHold
 						"the array the facts travel as carries the admitted values"
 					)
 					assert.deepEqual(
-						Arr.map(normal.entries, (e) => e.identity),
+						identitiesOf(normal),
 						identities,
 						"the identities stay the admitted ones"
 					)

@@ -4,6 +4,7 @@
  */
 import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
+import { compareCodePoints } from "@bjornpagen/grizzle-text/text"
 import {
 	arrayElementBytes,
 	arrayHeaderBytes,
@@ -11,18 +12,19 @@ import {
 	type ElementSend,
 	measuredArray
 } from "#compiler/codec/binary.ts"
+import { columnOf, normalFacts } from "#compiler/codec/facts.ts"
 import { encodeFailure, factPlace, slotPlace } from "#compiler/codec/fault.ts"
 import { countParam, type ScalarCodec, scalarCodec, textParam } from "#compiler/codec/scalar.ts"
 import { nominal } from "#compiler/core/brand.ts"
 import type { CodecFault, EncodingFailure, EncodingPlace } from "#compiler/core/errors.ts"
-import { inIdentityOrder, type FactTally, TextsMap, textsId } from "#compiler/core/text.ts"
+import type { FactTally } from "#compiler/core/text.ts"
 import type { BoundParam, ParamText } from "#compiler/core/wire.ts"
 import type { Codebook } from "#compiler/ir/codes.ts"
 import {
-	type FactRecord,
+	type ValuesColumn,
 	type FactsBound,
 	factsBoundAt,
-	type IdentifiedFact,
+	type IdentityField,
 	type KeyedFacts,
 	type LiteralBound,
 	type NormalFacts
@@ -33,13 +35,16 @@ import {
 	type AdmittedFact,
 	admitted,
 	againAt,
+	canonicalText,
 	digestFact,
 	type HeadingField,
 	type HeadingPlan,
 	headingPlan,
 	type ReadFact,
 	readAgain,
-	readFact
+	readFact,
+	readFactInto,
+	carrierOrder
 } from "#compiler/scalar/values/identity.ts"
 
 interface RelationColumn {
@@ -82,21 +87,16 @@ export interface RelationSpec {
 	readonly codes: Codebook
 }
 
-/** An admitted relation input: its normal facts and how many they are. */
-export interface AdmittedRelation extends NormalFacts {
-	readonly count: number
-}
-
 /**
- * A relation input read (scalar/values/identity.ts readFact), none of its bytes read yet, with what its binary arrays
- * take at least (codec/binary.ts): `together`, each bytes column's array over its reads of distinct parts, which are
- * distinct facts, so a statement that carries the whole input carries at least that; `widest`, the arrays of its
- * widest fact alone, which a statement that carries that fact carries at least.
+ * A relation input read (scalar/values/identity.ts readFactInto), as columns, each field's values in the heading's
+ * entries' order at their places, none of its bytes read yet, with what its binary arrays take at least
+ * (codec/binary.ts): `together`, each bytes column's array over its facts of distinct parts, each bytes value's part its
+ * length, which are distinct facts, so a statement that carries the whole input carries at least that.
  */
 export interface ReadRelation {
-	readonly reads: ReadonlyArray<ReadFact>
+	readonly count: number
+	readonly columns: ReadonlyArray<Array<unknown>>
 	readonly together: number
-	readonly widest: number
 }
 
 /**
@@ -135,7 +135,7 @@ export interface RelationNormalizer {
 	readonly admit: (
 		read: ReadRelation,
 		book: DigestBook
-	) => Result.Result<AdmittedRelation, EncodingFailure>
+	) => Result.Result<NormalFacts, EncodingFailure>
 	/**
 	 * One fact read as `read` reads each, its refusal not yet placed in the input (RowRefusal): what a decoded row and a
 	 * nested write's level are read by (program/decode.ts, runtime/write/nesting.ts), which place it where they stand.
@@ -165,7 +165,7 @@ export interface RowRefusal {
 export type ParameterNormalizer = (
 	facts: Iterable<unknown>,
 	stated: FactTally
-) => Result.Result<AdmittedRelation, EncodingFailure | FactsBound>
+) => Result.Result<NormalFacts, EncodingFailure | FactsBound>
 
 interface BuiltColumn {
 	readonly field: string
@@ -181,7 +181,7 @@ interface BuiltColumn {
 type ColumnArray = (
 	input: string,
 	column: string,
-	facts: ReadonlyArray<FactRecord>
+	values: ValuesColumn
 ) => Result.Result<BoundParam, LiteralBound>
 
 /**
@@ -201,13 +201,8 @@ type MemberForm =
  */
 const columnArray =
 	(column: BuiltColumn): ColumnArray =>
-	(input, field, facts) =>
-		measuredArray(
-			column.send,
-			input,
-			field,
-			facts.map((fact) => fact[field])
-		)
+	(input, field, values) =>
+		measuredArray(column.send, input, field, values)
 
 /** A member's column's form: a bytes column's its member's binary array, any other's the array its facts write. */
 const memberForm = (column: BuiltColumn): MemberForm =>
@@ -221,6 +216,8 @@ interface BuiltSpec {
 	readonly heading: ReadonlyArray<HeadingField>
 	/** The heading as admitting a fact reads it, planned once with the spec. */
 	readonly plan: HeadingPlan
+	/** Its facts' identity, the plan's entries, each by its spec's canonical text and its order (identity.ts textOrder). */
+	readonly identity: ReadonlyArray<IdentityField>
 	readonly slot: RelationSlot
 }
 
@@ -230,11 +227,19 @@ const buildSpec = (spec: RelationSpec): BuiltSpec => {
 		return { field: column.field, codec, send: columnSend(column.type, spec.codes) }
 	})
 	const heading = columns.map((c): HeadingField => ({ name: c.field, spec: c.codec.spec }))
+	const plan = headingPlan(heading)
 	return {
 		relation: spec.relation,
 		columns,
 		heading,
-		plan: headingPlan(heading),
+		plan,
+		identity: plan.entries.map((f): IdentityField => {
+			const text = (value: unknown): string => canonicalText(f.spec, admitted(f.spec, value))
+			const order = carrierOrder(f.spec)
+			return order.kind === "ordered"
+				? { kind: "ordered", name: f.name, text, order: order.order }
+				: { kind: "spelled", name: f.name, text }
+		}),
 		slot: spec.slot
 	}
 }
@@ -247,9 +252,6 @@ const placeOf = (spec: BuiltSpec, field: string | undefined): EncodingPlace => {
 	}
 	return slotPlace(field === undefined ? slot.name : `${slot.name}.${field}`)
 }
-
-/** The brand's one claim, which only normalFacts makes. */
-const mintNormal = nominal<Pick<NormalFacts, "facts" | "entries">, NormalFacts>()
 
 /**
  * Relation-valued inputs: the array encoder.
@@ -275,19 +277,8 @@ const mintNormal = nominal<Pick<NormalFacts, "facts" | "entries">, NormalFacts>(
  * A relation parameter given as a Stream is collected on the host before it reaches this codec (the shell's
  * adapter/reader/params.ts), and then normalized exactly like an array. A caller's retry replays the Stream.
  *
- * The one mint of normal facts: the facts of `byIdentity`, each admitted by factIdentity over one heading and frozen,
- * keyed by its fact identity (core/text.ts TextsId), which a TextsMap holds once each, so the facts are distinct by
- * construction, put in the canonical order of their identities here (core/text.ts inIdentityOrder), and frozen.
+ * The one mint of normal facts is codec/facts.ts normalFacts: the facts' columns sorted and deduplicated by identity.
  */
-export const normalFacts = (byIdentity: TextsMap<IdentifiedFact>): NormalFacts => {
-	const entries = inIdentityOrder(Array.from(byIdentity.values()), (e) => e.identity)
-	return mintNormal(
-		Object.freeze({
-			facts: Object.freeze(entries.map((e) => e.fact)),
-			entries: Object.freeze(entries)
-		})
-	)
-}
 
 /**
  * The normalizer of one relation input: admission, the null ban, deduplication, and canonical order. Facts of one
@@ -319,11 +310,6 @@ const normalizerOf = (s: BuiltSpec): RelationNormalizer => {
 	/** A refusal of one fact's read placed in the input. */
 	const place = (refusal: RowRefusal): EncodingFailure =>
 		encodeFailure(refusal.fault, placeOf(s, refusal.field))
-	/** One fact read (readRow), its refusal placed in the input. */
-	const readOneFact = (fact: unknown): Result.Result<ReadFact, EncodingFailure> => {
-		const one = readRow(fact)
-		return one.ok ? one : Result.err(place(one.error))
-	}
 	/** One fact's read made earlier as the write takes it now (identity.ts readAgain), its refusal placed. */
 	const again = (one: ReadFact): Result.Result<ReadFact, EncodingFailure> => {
 		const taken = readAgain(s.plan, one, againFields)
@@ -333,45 +319,81 @@ const normalizerOf = (s: BuiltSpec): RelationNormalizer => {
 	const alone = (one: ReadFact): number =>
 		bytesAt.reduce((sum, at) => sum + arrayHeaderBytes(1) + elements(one, at), 0)
 	/**
-	 * An input's reads measured (ReadRelation): what its binary arrays take together, over its reads of distinct parts,
-	 * and its widest fact's alone. An input of no bytes column takes no binary array.
+	 * An input's columns measured (ReadRelation): what its binary arrays take together, over its facts of distinct parts,
+	 * each bytes value's part its length, found by sorting its facts' places by their parts and counting each run once. An
+	 * input of no bytes column takes no binary array.
 	 */
-	const measured = (reads: ReadonlyArray<ReadFact>): ReadRelation => {
+	const measured = (count: number, read: ReadonlyArray<Array<unknown>>): ReadRelation => {
 		if (bytesAt.length === 0) {
-			return { reads, together: 0, widest: 0 }
+			return { count, columns: read, together: 0 }
 		}
-		const distinct = new TextsMap<ReadFact>()
-		let widest = 0
-		for (const one of reads) {
-			const parts = textsId(one.parts)
-			distinct.getOrInsertComputed(parts, () => one)
-			widest = Math.max(widest, alone(one))
+		const lengthOf = (value: unknown): number => {
+			if (value instanceof AdmittedBytes) {
+				return value.bytes.length
+			}
+			if (!(value instanceof Uint8Array)) {
+				defect("a read fact's bytea field holds the caller's array")
+			}
+			return value.length
 		}
+		const parts = s.plan.entries.map((f, at) => {
+			const column = defined(read[at], "a read column")
+			const field = defined(s.identity[at], "an identity field")
+			return f.spec.carrier === "bytes"
+				? (i: number, j: number) => lengthOf(column[i]) - lengthOf(column[j])
+				: field.kind === "ordered"
+					? (i: number, j: number) => field.order(column[i], column[j])
+					: (i: number, j: number) =>
+							compareCodePoints(field.text(column[i]), field.text(column[j]))
+		})
+		const byParts = (i: number, j: number): number => {
+			for (const part of parts) {
+				const order = part(i, j)
+				if (order !== 0) {
+					return order
+				}
+			}
+			return 0
+		}
+		const places = Uint32Array.from({ length: count }, (_, at) => at)
+		places.sort((i, j) => byParts(i, j) || i - j)
 		let together = 0
 		for (const at of bytesAt) {
-			together += arrayHeaderBytes(distinct.size)
-			for (const one of distinct.values()) {
-				together += elements(one, at)
+			const column = defined(read[at], "a bytes column")
+			let distinct = 0
+			for (let k = 0; k < places.length; k += 1) {
+				const row = defined(places[k], "a sorted place")
+				if (k === 0 || byParts(defined(places[k - 1], "the place before"), row) !== 0) {
+					distinct += 1
+					together += arrayElementBytes(lengthOf(column[row]))
+				}
 			}
+			together += arrayHeaderBytes(distinct)
 		}
-		return { reads, together, widest }
+		return { count, columns: read, together }
 	}
+	/** Empty columns of the heading's entries, one an entry. */
+	const emptyColumns = (): Array<Array<unknown>> => s.plan.entries.map(() => [])
 	const read = (
 		facts: Iterable<unknown>,
 		stated: FactTally
 	): Result.Result<ReadRelation, EncodingFailure | FactsBound> => {
-		const reads: Array<ReadFact> = []
+		const values = emptyColumns()
+		const put = (at: number, value: unknown): void => {
+			defined(values[at], "a read column").push(value)
+		}
+		let count = 0
 		for (const fact of facts) {
 			if (!stated.add(1)) {
 				return Result.err(factsBoundAt(stated.count))
 			}
-			const one = readOneFact(fact)
-			if (!one.ok) {
-				return one
+			const fault = readFactInto(s.plan, fact, put)
+			if (fault !== undefined) {
+				return Result.err(place(fault))
 			}
-			reads.push(one.value)
+			count += 1
 		}
-		return Result.ok(measured(reads))
+		return Result.ok(measured(count, values))
 	}
 	const kept = (
 		reads: ReadonlyArray<ReadFact>,
@@ -380,18 +402,17 @@ const normalizerOf = (s: BuiltSpec): RelationNormalizer => {
 		if (!stated.add(reads.length)) {
 			return Result.err(factsBoundAt(stated.count))
 		}
-		if (againFields.length === 0) {
-			return Result.ok(measured(reads))
-		}
-		const now: Array<ReadFact> = []
+		const values = emptyColumns()
 		for (const one of reads) {
-			const taken = again(one)
+			const taken = againFields.length === 0 ? Result.ok(one) : again(one)
 			if (!taken.ok) {
 				return taken
 			}
-			now.push(taken.value)
+			for (const [at, value] of taken.value.values.entries()) {
+				defined(values[at], "a read column").push(value)
+			}
 		}
-		return Result.ok(measured(now))
+		return Result.ok(measured(reads.length, values))
 	}
 	/** A read fact digested, its bytes values each held in `book` as the one value of its digest. */
 	const digested = (
@@ -407,21 +428,41 @@ const normalizerOf = (s: BuiltSpec): RelationNormalizer => {
 		}
 		return Result.ok(admittedFact)
 	}
+	/**
+	 * An input's columns admitted: each bytes value digested in its column, the caller's array as its admitted value
+	 * (values/bytes.ts AdmittedBytes) held in `book` as the one value of its digest; then the facts normal, sorted and
+	 * deduplicated by identity (codec/facts.ts normalFacts).
+	 */
 	const admit = (
 		relation: ReadRelation,
 		book: DigestBook
-	): Result.Result<AdmittedRelation, EncodingFailure> => {
-		const byIdentity = new TextsMap<IdentifiedFact>()
-		for (const one of relation.reads) {
-			const admittedFact = digested(one, book)
-			if (!admittedFact.ok) {
-				return admittedFact
+	): Result.Result<NormalFacts, EncodingFailure> => {
+		for (let row = 0; row < relation.count; row += 1) {
+			for (const at of bytesAt) {
+				const field = defined(s.plan.entries[at], "a bytea field of the heading").name
+				const column = defined(relation.columns[at], "a bytes column")
+				const value = column[row]
+				if (!(value instanceof AdmittedBytes || value instanceof Uint8Array)) {
+					defect("a read fact's bytea field holds the caller's array")
+				}
+				const bytes = value instanceof AdmittedBytes ? value : new AdmittedBytes(value)
+				if (!book.holds(bytes)) {
+					return Result.err(encodeFailure("byteaCollision", placeOf(s, field)))
+				}
+				column[row] = bytes
 			}
-			const entry = admittedFact.value
-			byIdentity.getOrInsertComputed(entry.identity, () => entry)
 		}
-		const normal = normalFacts(byIdentity)
-		return Result.ok(Object.freeze({ ...normal, count: normal.facts.length }))
+		return Result.ok(
+			normalFacts(
+				relation.count,
+				s.identity,
+				new Map(
+					s.plan.entries.map(
+						(f, at) => [f.name, defined(relation.columns[at], "a read column")] as const
+					)
+				)
+			)
+		)
 	}
 	return {
 		columns: columns.length,
@@ -510,8 +551,8 @@ export const normalArray = (
 	return (normal, part) => {
 		const column = placeholder(part)
 		return column === undefined
-			? Result.ok(countParam(normal.facts.length))
-			: column.form(spec.relation, column.field, normal.facts)
+			? Result.ok(countParam(normal.count))
+			: column.form(spec.relation, column.field, columnOf(normal, column.field))
 	}
 }
 
@@ -527,7 +568,7 @@ export const memberArray = (
 	return (normal, part) => {
 		const column = placeholder(part)
 		if (column === undefined) {
-			return Result.ok(countParam(normal.facts.length))
+			return Result.ok(countParam(normal.count))
 		}
 		return column.form.kind === "binary"
 			? Result.ok(
@@ -536,7 +577,7 @@ export const memberArray = (
 						`the binary array of ${column.field}, a bytes column`
 					)
 				)
-			: column.form.array(spec.relation, column.field, normal.facts)
+			: column.form.array(spec.relation, column.field, columnOf(normal, column.field))
 	}
 }
 

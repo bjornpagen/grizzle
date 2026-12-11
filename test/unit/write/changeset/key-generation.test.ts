@@ -73,8 +73,8 @@ export const normalizationOverAKeyGenerationComparesTheFilledKeyAndKeepsTheMeani
 				},
 				{
 					file: "packages/engine/src/runtime/write/normalize.ts",
-					original: "\tfill.generations.length === 0\n\t\t? Result.ok(stated)",
-					replacement: "\tfill.generations.length >= 0\n\t\t? Result.ok(stated)",
+					original: "\tif (fill.generations.length === 0) {\n\t\treturn Result.ok(stated)",
+					replacement: "\tif (fill.generations.length >= 0) {\n\t\treturn Result.ok(stated)",
 					why: "The host compares keys before it fills them: a stated fact reaches the same-key checks and its slot with no key generation (runtime/write/normalize.ts filledFacts skipped)."
 				}
 			]

@@ -199,9 +199,9 @@ export const aWriteWorksOutEachNestedAndFreshValuesCanonicalTextOnceAtItsAdmissi
 			{
 				file: "packages/engine/src/runtime/write/normalize.ts",
 				original:
-					"\t\t\ttextsId(at.map((c) => keyText(c.spec, textAt(row.values, row.texts, c.at, c.spec))))",
+					"\t\t\t\t\tvalue: (row: NestedRow) => keyText(spec, textAt(row.values, row.texts, at, spec)),",
 				replacement:
-					"\t\t\ttextsId(at.map((c) => keyText(c.spec, textAt(row.values, [], c.at, c.spec))))",
+					"\t\t\t\t\tvalue: (row: NestedRow) => keyText(spec, textAt(row.values, [], at, spec)),",
 				why: "The same-key checks work a nested row's key texts out again from its values, beside the texts its write holds."
 			},
 			{

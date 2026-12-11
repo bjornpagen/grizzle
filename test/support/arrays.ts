@@ -2,17 +2,12 @@ import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { utf8Text } from "@bjornpagen/grizzle-text/decode"
 import { Array as Arr, String as Str } from "effect"
 import { writtenParam } from "#compiler/codec/binary.ts"
-import {
-	type AdmittedRelation,
-	normalArray,
-	parameterNormalizer,
-	type RelationSpec
-} from "#compiler/codec/recordset.ts"
+import { normalArray, parameterNormalizer, type RelationSpec } from "#compiler/codec/recordset.ts"
 import type { EncodingFailure } from "#compiler/core/errors.ts"
 import { FactTally } from "#compiler/core/text.ts"
 import type { BoundParam, Param } from "#compiler/core/wire.ts"
 import { dateOfDayNumber, dayNumber } from "#compiler/ir/date.ts"
-import type { FactsBound, LiteralBound } from "#compiler/ir/products.ts"
+import type { FactsBound, LiteralBound, NormalFacts } from "#compiler/ir/products.ts"
 import type { Execution } from "#compiler/runtime/write/executions.ts"
 import { Money } from "#compiler/scalar/values/money.ts"
 import { convertCidr, convertInet } from "#compiler/scalar/values/net.ts"
@@ -38,7 +33,7 @@ export const arraysEncoder = (
 	const write = normalArray(spec)
 	const parts = Array.from({ length: Math.max(spec.columns.length, 1) }, (_, part) => part)
 	return (facts) =>
-		Result.flatMap(normalize(facts, new FactTally()), (normalized: AdmittedRelation) =>
+		Result.flatMap(normalize(facts, new FactTally()), (normalized: NormalFacts) =>
 			Result.map(
 				Result.each(parts, (part) => write(normalized, part)),
 				(arrays) => ({ arrays: Arr.map(arrays, sentParam), count: normalized.count })

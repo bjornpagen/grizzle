@@ -9,6 +9,7 @@ import type { Source } from "@bjornpagen/testing/source"
 import { Array as Arr, Effect, Formatter, Option } from "effect"
 import { collectInputs } from "#adapter/apply/collect.ts"
 import { bindFrame } from "#adapter/wire/batch.ts"
+import { factRecords } from "#compiler/codec/facts.ts"
 import { scalarCodec } from "#compiler/codec/scalar.ts"
 import type { EncodingFailure } from "#compiler/core/errors.ts"
 import { hasProperties } from "#compiler/core/record.ts"
@@ -393,7 +394,13 @@ export const fillsFirst = (
 				OracleChangeSet.empty(),
 				(raw, group) =>
 					Arr.reduce(Arr.flatMap(group.inputs, slotsOf), raw, (acc, { op, slot }) => {
-						const facts = Arr.map(normalization.slots.get(slot.slot)?.facts ?? [], filledFact)
+						const facts = Arr.map(
+							Option.match(Option.fromNullishOr(normalization.slots.get(slot.slot)), {
+								onNone: () => [],
+								onSome: factRecords
+							}),
+							filledFact
+						)
 						for (const f of facts) {
 							assert.equal(
 								f.m,

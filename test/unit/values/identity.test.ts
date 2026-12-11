@@ -287,8 +287,8 @@ export const factIdentityRefusesFactsThatAreNotExactlyTheHeadingNamingTheFieldWh
 			kills: [
 				{
 					file: "packages/engine/src/scalar/values/identity.ts",
-					original: "\t\t\treturn Result.err({ fault: value.error, field: field.name })",
-					replacement: "\t\t\treturn Result.err({ fault: value.error, field: undefined })",
+					original: "\t\t\treturn { fault: value.error, field: field.name }",
+					replacement: "\t\t\treturn { fault: value.error, field: undefined }",
 					why: "A field's fault names no field; the refusal property fails."
 				}
 			]

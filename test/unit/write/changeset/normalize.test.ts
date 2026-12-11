@@ -68,16 +68,16 @@ export const normalizationAgainstTheAddWinsMeaningRefusesOnlyWhatAddWinsRejectsW
 			kills: [
 				{
 					file: "packages/engine/src/runtime/write/normalize.ts",
-					original:
-						"\t\tfor (const [id] of [...sets.insert, ...sets.put]) {\n\t\t\tsets.delete.delete(id)\n\t\t}\n",
-					replacement: "",
+					original: "\t\t\tdelete: settledSet(sets.delete).map((set) => without(set, additions)),",
+					replacement: "\t\t\tdelete: settledSet(sets.delete),",
 					why: "A stratum's deletions keep the facts its insertions and puts add (runtime/write/normalize.ts normalizeChangeSet, step 3's netting removed)."
 				},
 				{
 					file: "packages/engine/src/runtime/write/normalize.ts",
-					original: "\t\tfor (const [id] of [...sets.insert, ...sets.put]) {",
+					original:
+						"\t\tconst settled: Readonly<Record<keyof GroupSets, ReadonlyArray<NormalFacts>>> = {",
 					replacement:
-						"\t\tconst deletedAtOneKey = sameKey(facts, compareFactIdentities, sets.delete.values())\n\t\tif (deletedAtOneKey !== undefined) {\n\t\t\treturn Result.ok(deletedAtOneKey)\n\t\t}\n\t\tfor (const [id] of [...sets.insert, ...sets.put]) {",
+						"\t\tconst deletes = settledSet(sets.delete)\n\t\tconst deletedAtOneKey = sameKey(facts, factReading(deletes), { put: [], insert: Array.from({ length: deletes.reduce((n, set) => n + set.count, 0) }, (_, at) => at) })\n\t\tif (deletedAtOneKey !== undefined) {\n\t\t\treturn Result.ok({ ...deletedAtOneKey, stratum })\n\t\t}\n\t\tconst settled: Readonly<Record<keyof GroupSets, ReadonlyArray<NormalFacts>>> = {",
 					why: "The engine's same-key check over a stratum's deletes restored, so two deletions at one key are refused by that key."
 				},
 				{

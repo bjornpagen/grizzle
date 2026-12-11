@@ -1,11 +1,7 @@
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { Array as Arr, Option, Record as Rec } from "effect"
 import { type AdmittedQuery, admitQuery } from "#compiler/check/index.ts"
-import {
-	type AdmittedRelation,
-	parameterNormalizer,
-	positionalColumns
-} from "#compiler/codec/recordset.ts"
+import { parameterNormalizer, positionalColumns } from "#compiler/codec/recordset.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
 import {
 	type Identity,
@@ -26,7 +22,7 @@ import {
 	type QueryDesc
 } from "#compiler/ir/desc.ts"
 import type { TemplateContext } from "#compiler/ir/evidence.ts"
-import type { LogicalQuery, ParamDecl, StatementSpec } from "#compiler/ir/products.ts"
+import type { LogicalQuery, NormalFacts, ParamDecl, StatementSpec } from "#compiler/ir/products.ts"
 import type { NodeOf, RelKind, RelNode } from "#compiler/ir/rel.ts"
 import { evidenceCatalog } from "#compiler/laws/model/catalog.ts"
 import { loweringEvidence, SharedAnalyses } from "#compiler/logical/annotate.ts"
@@ -726,9 +722,9 @@ export const paramValues = (
 	params: Readonly<Record<string, unknown>>,
 	declared: TemplateDeclarations
 ): ReadonlyArray<string | Param> => {
-	const normalized = new Map<ParamId, AdmittedRelation>()
+	const normalized = new Map<ParamId, NormalFacts>()
 	/** The relation parameter `param`'s input, normalized the first time a placeholder asks for it. */
-	const relationInput = (param: ParamId): AdmittedRelation => {
+	const relationInput = (param: ParamId): NormalFacts => {
 		const known = normalized.get(param)
 		if (known !== undefined) {
 			return known

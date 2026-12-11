@@ -13,7 +13,7 @@ import { assert } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
 import { element, finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Effect } from "effect"
+import { Array as Arr, Effect } from "effect"
 import {
 	positionalColumns,
 	type ReadRelation,
@@ -78,14 +78,14 @@ export const aCallsFactsAreRefusedAsTheOnePastTheHostsBoundIsReadAndAdmittedUpTo
 					switch (edge) {
 						case "a read whose last fact is the bound's": {
 							const read = normalizer.read(facts, statedAt(hostMapMaxEntries - 2))
-							assert.equal(succeeded(read).reads.length, 2)
+							assert.equal(succeeded(read).count, 2)
 							return
 						}
 						case "a read whose last fact passes the bound":
 							assert.deepEqual(normalizer.read(facts, statedAt(hostMapMaxEntries - 1)), bound)
 							return
 						case "kept reads that pass the bound": {
-							const reads = succeeded(normalizer.read(facts, new FactTally())).reads
+							const reads = Arr.map(facts, (fact) => succeeded(normalizer.readRow(fact)))
 							assert.deepEqual(normalizer.kept(reads, statedAt(hostMapMaxEntries - 1)), bound)
 							return
 						}

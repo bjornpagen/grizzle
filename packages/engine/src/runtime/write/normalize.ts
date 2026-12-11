@@ -1,10 +1,19 @@
 import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
 import { mapNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
+import { compareCodePoints } from "@bjornpagen/grizzle-text/text"
 import { bytesSend, measuredArray } from "#compiler/codec/binary.ts"
+import {
+	besides,
+	columnOf,
+	concatenated,
+	DigestColumn,
+	factOrder,
+	spelledTextsOf,
+	without
+} from "#compiler/codec/facts.ts"
 import { encodeFailure, factPlace, slotPlace } from "#compiler/codec/fault.ts"
 import {
-	normalFacts,
 	positionalColumns,
 	type RelationNormalizer,
 	relationNormalizer
@@ -15,23 +24,16 @@ import type { FamilyName } from "#compiler/core/causes.ts"
 import type { EncodingFailure } from "#compiler/core/errors.ts"
 import type { LawId, ParamId, RoleRelationName, StoredRelationName } from "#compiler/core/ids.ts"
 import { sortInPlace } from "#compiler/core/order.ts"
-import {
-	compareTextLists,
-	compareTextsIds,
-	FactTally,
-	type TextsId,
-	TextsMap,
-	textsId
-} from "#compiler/core/text.ts"
+import { compareTextLists, FactTally } from "#compiler/core/text.ts"
 import type { MeasuredArray } from "#compiler/core/wire.ts"
 import type { Codebook } from "#compiler/ir/codes.ts"
 import { type CalendarDate, dayNumber } from "#compiler/ir/date.ts"
 import type { ExprTable, TypedLiteral } from "#compiler/ir/expr.ts"
 import { fieldColumnKey, type RangeType } from "#compiler/ir/law.ts"
 import {
+	type ValuesColumn,
 	type FactsBound,
 	factsBoundAt,
-	type IdentifiedFact,
 	type KeyedFacts,
 	type KeyNormalized,
 	type LiteralBound,
@@ -80,9 +82,10 @@ import { hostOfLiteral } from "#compiler/scalar/compute/literal.ts"
 import { DigestBook } from "#compiler/scalar/values/bytes.ts"
 import {
 	admitted,
-	admittedText,
+	type CarrierSpec,
+	keyOrder,
 	keyText,
-	type CarrierSpec
+	type TextOrder
 } from "#compiler/scalar/values/identity.ts"
 import type { RangeValue } from "#compiler/scalar/values/range.ts"
 import type { KeyHost } from "#compiler/types/changeset/changeset.ts"
@@ -119,7 +122,10 @@ const keyedFacts = (
 			bytesSend,
 			relation,
 			field.name,
-			normal.facts.map((fact) => admitted({ carrier: "bytes" }, fact[field.name]))
+			((column) =>
+				Array.from({ length: column.length }, (_, row) =>
+					admitted({ carrier: "bytes" }, column.at(row))
+				))(columnOf(normal, field.name))
 		)
 		if (!array.ok) {
 			return array
@@ -130,21 +136,20 @@ const keyedFacts = (
 }
 
 /**
- * A slot's normal facts with each fact replaced by `facts`, their identities kept, as normalization would hold them:
- * the facts of an owner the stratum inserts with its counts and ends its members' appends draw (runtime/write/bind.ts freshOwners).
- * The brand's claim, that no two facts share a key, still holds: bind refills only fields no key of the owner reads,
- * so every key value is the one the same-key checks judged.
+ * A slot's normal facts with `columns` beside their own, each a field no identity of theirs holds, the facts and their
+ * order kept: the facts of an owner the stratum inserts with its counts and ends its members' appends draw
+ * (runtime/write/bind.ts freshOwners). The brand's claim, that no two facts share a key, still holds: bind refills only
+ * fields no key of the owner reads, so every key value is the one the same-key checks judged.
  */
-export const refilledSlot = (slot: NormalizedSlot, facts: (fact: Fact) => Fact): NormalizedSlot => {
-	const refilled = new TextsMap<IdentifiedFact>()
-	for (const e of slot.entries) {
-		refilled.set(e.identity, { identity: e.identity, fact: Object.freeze(facts(e.fact)) })
-	}
-	const normal = normalFacts(refilled)
+export const refilledSlot = (
+	slot: NormalizedSlot,
+	columns: ReadonlyMap<string, ValuesColumn>
+): NormalizedSlot => {
+	const normal = besides(slot, columns)
 	return Object.freeze({
 		...keyNormalized({ ...normal, binary: slot.binary }),
 		slot: slot.slot,
-		count: normal.facts.length
+		count: normal.count
 	})
 }
 
@@ -280,37 +285,66 @@ interface SlotFill {
 }
 
 /**
- * The single input's facts `stated`, member `member`'s, each with its key generations filled (`SlotFill`), its identity
- * the one admission gave it, since a key generation is a function of the fields it reads; or their refusal, as every
- * fill of many rows refuses (fill.ts filledEach): an expression the host cannot evaluate over a fact is an encoding
- * failure at the member slot (fill.ts fillRefusal).
+ * The single input's facts `stated`, member `member`'s, with each key generation's column filled beside them
+ * (`SlotFill`), each fact's value the generation over its fields, its identity the one admission gave it, since a key
+ * generation is a function of the fields it reads; or their refusal, as every fill of many rows refuses (fill.ts
+ * filledEach): an expression the host cannot evaluate over a fact is an encoding failure at the member slot (fill.ts
+ * fillRefusal).
  */
 const filledFacts = (
 	fill: SlotFill,
 	evaluate: HostEvaluator,
 	member: string,
-	stated: ReadonlyArray<IdentifiedFact>
-): Result.Result<ReadonlyArray<IdentifiedFact>, EncodingFailure> =>
-	fill.generations.length === 0
-		? Result.ok(stated)
-		: filledEach(stated, (e) => {
-				const read = (field: string): unknown => e.fact[field]
-				return Result.map(
-					filledEach(fill.generations, ({ field, generation: g }) =>
-						Result.mapError(
-							Result.map(
-								generation(evaluate, fill.stated, g, read),
-								(value) => [field, value] as const
-							),
-							(stop) => fillRefusal(stop, slotPlace(member))
-						)
-					),
-					(values): IdentifiedFact => ({
-						identity: e.identity,
-						fact: Object.freeze({ ...e.fact, ...Object.fromEntries(values) })
-					})
-				)
-			})
+	stated: NormalFacts
+): Result.Result<NormalFacts, EncodingFailure> => {
+	if (fill.generations.length === 0) {
+		return Result.ok(stated)
+	}
+	const generated = fill.generations.map(({ field, generation: g }) => ({
+		field,
+		g,
+		filled: filledColumn(g.type, stated.count)
+	}))
+	for (let row = 0; row < stated.count; row += 1) {
+		const read = (field: string): unknown => stated.columns.get(field)?.at(row)
+		for (const { g, filled } of generated) {
+			const value = generation(evaluate, fill.stated, g, read)
+			if (!value.ok) {
+				return Result.err(fillRefusal(value.error, slotPlace(member)))
+			}
+			filled.set(row, value.value)
+		}
+	}
+	return Result.ok(
+		besides(stated, new Map(generated.map((g) => [g.field, g.filled.column] as const)))
+	)
+}
+
+/**
+ * A column the host fills of `count` facts' values of `type`, as it is sent: a digest's each its 32 bytes in one buffer
+ * (codec/facts.ts DigestColumn), any other's an array of its values.
+ */
+const filledColumn = (
+	type: ScalarType,
+	count: number
+): { readonly column: ValuesColumn; readonly set: (row: number, value: unknown) => void } => {
+	if (type.carrier === "sha256") {
+		const digests = new DigestColumn(count)
+		return {
+			column: digests,
+			set: (row, value) => {
+				digests.set(row, admitted({ carrier: "sha256" }, value))
+			}
+		}
+	}
+	const values = Array.from<unknown>({ length: count })
+	return {
+		column: values,
+		set: (row, value) => {
+			values[row] = value
+		}
+	}
+}
 
 /** The member slots a compiled ChangeSet reads, each once, in the order its slot groups name them: the slots whose
  * facts `MemberFacts` must hold. */
@@ -319,42 +353,119 @@ export const memberSlots = (groups: ReadonlyArray<GroupData>): ReadonlyArray<str
 ]
 
 /**
- * How the same-key checks read one kind of entry: their canonical order, the order they are judged in; the key of an
- * entry's fields, their key texts in the fields' order (identity.ts keyText: a float's -0 and +0 one key, as
- * PostgreSQL's equality holds them) as one identity (core/text.ts textsId), which a TextsMap holds a key's entries by,
- * hashing it once; and an entry's value of a field, which a range's overlap and a refusal's witness read; each reader
- * built once for its fields and read per entry. An admitted fact is read by
- * its fields' names (`factReading`), a nested row at its cells' positions, its texts the ones its write holds
- * (`rowReading`), so no nested row is read through a record of its fields.
+ * How the same-key checks read one kind of entry: their canonical order, the order they are judged in; the order of two
+ * entries' keys at some fields, field by field by their key texts (identity.ts keyOrder: a float's -0 and +0 one key, as
+ * PostgreSQL's equality holds them), two entries one key exactly where it holds them equal; and an entry's value of a
+ * field, which a range's overlap and a refusal's witness read; each reader built once for its fields and read per entry.
+ * A slot's admitted facts are read at their place among the stratum's additions, off their columns (`factReading`), a
+ * nested row at its cells' positions, its texts the ones its write holds (`rowReading`), so no entry is read through a
+ * record of its fields.
  */
 interface EntryReading<E> {
 	readonly order: (a: E, b: E) => number
-	readonly key: (fields: ReadonlyArray<KeySpec>) => (entry: E) => TextsId
+	readonly key: (fields: ReadonlyArray<KeySpec>) => (a: E, b: E) => number
 	readonly value: (field: string) => (entry: E) => unknown
 }
 
-/** An admitted fact's reading (`EntryReading`): in its identities' canonical order, each field read by its name, its
- * key text worked out from its value, which the fact's carriers already admitted (identity.ts keyText). */
-const factReading: EntryReading<IdentifiedFact> = {
-	order: (a, b) => compareTextsIds(a.identity, b.identity),
-	key: (fields) => (entry) =>
-		textsId(fields.map(({ field, spec }) => keyText(spec, admittedText(spec, entry.fact[field])))),
-	value: (field) => (entry) => entry.fact[field]
+/** The order of entries `a` and `b` field by field, each field's by `orders`' order of its value as `values` reads it. */
+const fieldsOrder =
+	<E>(
+		fields: ReadonlyArray<{ readonly value: (entry: E) => unknown; readonly order: TextOrder }>
+	) =>
+	(a: E, b: E): number => {
+		for (const field of fields) {
+			const order = field.order(field.value(a), field.value(b))
+			if (order !== 0) {
+				return order
+			}
+		}
+		return 0
+	}
+
+/**
+ * A stratum's admitted additions of one relation as the checks read them (`EntryReading`), each by its place among them:
+ * `inputs`' facts in their order, a put's before an insert's, each fact's fields read off its input's columns, in their
+ * identities' canonical order (codec/facts.ts factOrder), its key by its values' key texts' order (identity.ts
+ * keyOrder), the key's fields in name order, the order of their identity, so a key whose fields lead it is in order
+ * wherever the facts are.
+ */
+const factReading = (inputs: ReadonlyArray<NormalFacts>): EntryReading<number> => {
+	const starts = inputs.map((_, k) => inputs.slice(0, k).reduce((n, facts) => n + facts.count, 0))
+	/** The input `place` is of: the last whose start it is at or past. */
+	const sideOf = (place: number): number => {
+		let side = inputs.length - 1
+		while (side > 0 && place < defined(starts[side], "an input's start")) {
+			side -= 1
+		}
+		return side
+	}
+	const rowOf = (place: number, side: number): number =>
+		place - defined(starts[side], "an input's start")
+	const orders = inputs.map((a) => inputs.map((b) => factOrder(a, b)))
+	/**
+	 * A key field as the check reads it: a `spelled` identity field by the texts its admission worked out, its key text
+	 * of each (identity.ts keyText), any other by its values in their key order (identity.ts keyOrder).
+	 */
+	const keyField = (field: string, spec: CarrierSpec) => {
+		const texts = inputs.flatMap((input) => {
+			const own = spelledTextsOf(input, field)
+			return own === undefined ? [] : [own]
+		})
+		if (inputs.length === 0 || texts.length < inputs.length) {
+			return { value: value(field), order: keyOrder(spec) }
+		}
+		return {
+			value: (place: number): unknown => {
+				const side = sideOf(place)
+				return keyText(
+					spec,
+					defined(defined(texts[side], "an input's texts")[rowOf(place, side)], "a text")
+				)
+			},
+			order: (x: unknown, y: unknown) => compareCodePoints(String(x), String(y))
+		}
+	}
+	const value = (field: string) => {
+		const columns = inputs.map((input) => input.columns.get(field))
+		return (place: number): unknown => {
+			const side = sideOf(place)
+			return columns[side]?.at(rowOf(place, side))
+		}
+	}
+	return {
+		order: (a, b) => {
+			const x = sideOf(a)
+			const y = sideOf(b)
+			return defined(defined(orders[x], "an input's orders")[y], "an input's order")(
+				rowOf(a, x),
+				rowOf(b, y)
+			)
+		},
+		key: (fields) =>
+			fieldsOrder(
+				fields
+					.toSorted((x, y) => compareCodePoints(x.field, y.field))
+					.map(({ field, spec }) => keyField(field, spec))
+			),
+		value
+	}
 }
 
 /** A nested row's reading (`EntryReading`), a relation's of `columns`: in its identities' canonical order, an admitted
- * fact's, each field read at its column's position among the relation's, its key text of the text its write holds
- * (cells.ts textAt, identity.ts keyText). */
+ * fact's, each field read at its column's position among the relation's, its key by the key texts of the texts its
+ * write holds (cells.ts textAt, identity.ts keyText). */
 const rowReading = (columns: Columns): EntryReading<NestedRow> => ({
 	order: (a, b) => compareTextLists(a.identity, b.identity),
-	key: (fields) => {
-		const at = fields.map(({ field, spec }) => ({
-			at: columns.at(fieldColumnKey({ name: field })),
-			spec
-		}))
-		return (row) =>
-			textsId(at.map((c) => keyText(c.spec, textAt(row.values, row.texts, c.at, c.spec))))
-	},
+	key: (fields) =>
+		fieldsOrder(
+			fields.map(({ field, spec }) => {
+				const at = columns.at(fieldColumnKey({ name: field }))
+				return {
+					value: (row: NestedRow) => keyText(spec, textAt(row.values, row.texts, at, spec)),
+					order: (x: unknown, y: unknown) => compareCodePoints(String(x), String(y))
+				}
+			})
+		),
 	value: (field) => {
 		const at = columns.at(fieldColumnKey({ name: field }))
 		return (row) => row.values[at]
@@ -378,7 +489,7 @@ const admit = (
 	book: DigestBook,
 	transport: Transport,
 	stated: FactTally
-): Result.Result<ReadonlyArray<IdentifiedFact>, EncodingFailure | MessageBound | FactsBound> => {
+): Result.Result<NormalFacts, EncodingFailure | MessageBound | FactsBound> => {
 	const kept = keptReads(facts, normalize.plan)
 	const read = kept === undefined ? normalize.read(facts, stated) : normalize.kept(kept, stated)
 	if (!read.ok) {
@@ -394,18 +505,7 @@ const admit = (
 			limit: transport.messageBytes
 		})
 	}
-	const normalized = normalize.admit(read.value, book)
-	if (!normalized.ok) {
-		return normalized
-	}
-	return Result.ok(normalized.value.entries)
-}
-
-/** Each admitted entry of `entries` into `set`, the first of each identity kept. */
-const collect = (set: TextsMap<IdentifiedFact>, entries: ReadonlyArray<IdentifiedFact>): void => {
-	for (const e of entries) {
-		set.getOrInsertComputed(e.identity, () => e)
-	}
+	return normalize.admit(read.value, book)
 }
 
 /** A key field of a fact, by the name the fact holds it under, and its type: a field the fact states, or a key
@@ -723,8 +823,48 @@ const compared = <E>(compares: KeyCompares, additions: Additions<E>): ReadonlyAr
 	compares === "every" ? [...additions.put, ...additions.insert] : additions[compares]
 
 /**
+ * Each run of `entries` sharing a key under `byKey`, two or more long, as their places in `entries`, ascending: the
+ * places sorted by key, ties by place, and cut where the key changes. None where `entries` stand strictly in key order,
+ * which one scan finds, with no sort.
+ */
+const keyRuns = <E>(
+	entries: ReadonlyArray<E>,
+	byKey: (a: E, b: E) => number
+): ReadonlyArray<Uint32Array> => {
+	const at = (place: number): E => defined(entries[place], "an entry")
+	let ordered = true
+	for (let place = 1; place < entries.length; place += 1) {
+		if (byKey(at(place - 1), at(place)) >= 0) {
+			ordered = false
+			break
+		}
+	}
+	if (ordered) {
+		return []
+	}
+	const places = Uint32Array.from({ length: entries.length }, (_, place) => place)
+	places.sort((i, j) => byKey(at(i), at(j)) || i - j)
+	const runs: Array<Uint32Array> = []
+	let start = 0
+	for (let k = 1; k <= places.length; k += 1) {
+		if (
+			k === places.length ||
+			byKey(at(defined(places[k - 1], "a place")), at(defined(places[k], "a place"))) !== 0
+		) {
+			if (k - start >= 2) {
+				runs.push(places.subarray(start, k))
+			}
+			start = k
+		}
+	}
+	return runs
+}
+
+/**
  * The first of one relation's facts, in canonical order, sharing a declared key's value with an earlier one of another
- * identity under `order`, the keys tried primary key first, each over the additions it compares, `inOrder`'s.
+ * identity under `order`, the keys tried primary key first, each over the additions it compares, `inOrder`'s: of each run
+ * of one key (`keyRuns`), the first entry whose identity differs from the one before it, and of those the first in
+ * `inOrder`'s order, which is canonical order wherever the check names a refusal.
  */
 const keyConflictIn = <E>(
 	facts: CheckedFacts,
@@ -733,15 +873,20 @@ const keyConflictIn = <E>(
 ): KeyConflict | undefined => {
 	for (const key of facts.host.keys) {
 		const { fields } = key
-		const keyOf = reading.key(fields)
-		const seen = new TextsMap<E>()
-		for (const e of inOrder(key.compares)) {
-			const k = keyOf(e)
-			const prior = seen.get(k)
-			if (prior !== undefined && reading.order(prior, e) !== 0) {
-				return conflictOf(facts, reading.value, e, key, fields)
+		const entries = inOrder(key.compares)
+		const at = (place: number): E => defined(entries[place], "an entry")
+		let first: number | undefined
+		for (const run of keyRuns(entries, reading.key(fields))) {
+			const k = run.findIndex(
+				(place, i) => i > 0 && reading.order(at(defined(run[i - 1], "a place")), at(place)) !== 0
+			)
+			const place = run[k]
+			if (place !== undefined && (first === undefined || place < first)) {
+				first = place
 			}
-			seen.set(k, e)
+		}
+		if (first !== undefined) {
+			return conflictOf(facts, reading.value, at(first), key, fields)
 		}
 	}
 	return undefined
@@ -785,16 +930,18 @@ const firstConflict = <E>(
 	}
 	for (const check of facts.host.ranges) {
 		const { range, witness } = check
-		const keyOf = reading.key(check.equal)
 		const rangeValue = reading.value(range.field)
-		const groups = new TextsMap<Array<{ readonly entry: E; readonly range: HostRange }>>()
-		for (const e of inOrder(check.compares)) {
-			const value = admitted(range.spec, rangeValue(e))
-			const k = keyOf(e)
-			const group = groups.getOrInsertComputed(k, () => [])
-			group.push({ entry: e, range: value })
-		}
-		for (const group of groups.values()) {
+		const entries = inOrder(check.compares)
+		/** The entries of one key at the range key's equal fields, by their first in `entries`, each in its order. */
+		const groups = keyRuns(entries, reading.key(check.equal))
+			.toSorted((x, y) => defined(x[0], "a run's first") - defined(y[0], "a run's first"))
+			.map((run) =>
+				Array.from(run, (place) => {
+					const entry = defined(entries[place], "an entry")
+					return { entry, range: admitted(range.spec, rangeValue(entry)) }
+				})
+			)
+		for (const group of groups) {
 			/** In start order, a range overlaps an earlier one of its group exactly when it starts before the latest
 			 * end so far. */
 			const ordered = group.toSorted((x, y) => {
@@ -817,7 +964,7 @@ const firstConflict = <E>(
 
 /** One slot group's admitted facts, by how its inputs write them: a deletion's of rows (`delete`) apart from a unit
  * delete's, whose facts name units (`units`). */
-type GroupSets = Readonly<Record<"insert" | "put" | "delete" | "units", TextsMap<IdentifiedFact>>>
+type GroupSets = Readonly<Record<"insert" | "put" | "delete" | "units", Array<NormalFacts>>>
 
 /** The set a single input's facts join: its operation's, a unit delete's its own (frontend/compile.ts SingleAct). */
 const setOf = (act: SingleAct): keyof GroupSets => {
@@ -907,15 +1054,15 @@ export const normalizeChangeSet = (
 
 /**
  * One member of a single input as its call's admission leaves it (`admittedFacts`), a function of the member's facts
- * alone: its facts as admission read them (`read`), frozen records of admitted values, which a refusal's witness binds
- * again from (`admittedSnapshot`), each bytes value of its `bytes` fields owned there; and as the input holds them,
- * their key generations filled and their starts held (`entries`).
+ * alone: its facts as admission read them (`stated`), the admitted values' columns, which a refusal's witness binds again
+ * from (`admittedSnapshot`), each bytes value of its `bytes` fields owned there; and as the input holds them, their key
+ * generations filled and their starts held beside them (`entries`), sharing every column of `stated`.
  */
 interface AdmittedSingle {
 	readonly member: string
 	readonly bytes: ReadonlyArray<string>
-	readonly read: ReadonlyArray<Fact>
-	readonly entries: ReadonlyArray<IdentifiedFact>
+	readonly stated: NormalFacts
+	readonly entries: NormalFacts
 }
 
 /**
@@ -1011,7 +1158,7 @@ export const admittedFacts = (
 												(filled): AdmittedSingle => ({
 													member: member.name,
 													bytes: bytesFields(member.normalize),
-													read: Object.freeze(read.map((e) => e.fact)),
+													stated: read,
 													entries: startedFacts(input.starts, filled)
 												})
 											)
@@ -1041,14 +1188,16 @@ const bytesFields = (normalize: RelationNormalizer): ReadonlyArray<string> =>
 export type CallSnapshot = () => MemberFacts
 
 /**
- * A single member's admitted records as a snapshot holds them (`singleSnapshot`): each record without its bytes fields
- * (`records`), and every bytes value, record by record and field by field in `bytes`' order, in one buffer of the
- * snapshot's own (`buffer`), value `i` from `ends[i]` to `ends[i + 1]`: a value's bytes and four of its end, and no array
- * object of its own until the witness binds the records again (`singleFacts`).
+ * A single member's admitted facts as a snapshot holds them (`singleSnapshot`): the admission's columns but its bytes
+ * fields' (`columns`), the very columns admission left, which nothing changes, and every bytes value, fact by fact and
+ * field by field in `bytes`' order, in one buffer of the snapshot's own (`buffer`), value `i` from `ends[i]` to
+ * `ends[i + 1]`: a value's bytes and four of its end, and no record or array object of its own until the witness binds
+ * the facts again (`singleFacts`).
  */
 interface SingleSnapshot {
 	readonly member: string
-	readonly records: ReadonlyArray<Fact>
+	readonly count: number
+	readonly columns: ReadonlyMap<string, ValuesColumn>
 	readonly bytes: ReadonlyArray<string>
 	readonly buffer: Uint8Array
 	readonly ends: Uint32Array
@@ -1088,11 +1237,12 @@ export const admittedSnapshot = (admission: AdmittedFacts): CallSnapshot => {
 	}
 }
 
-/** A single member's admitted records as a snapshot holds them (SingleSnapshot). */
+/** A single member's admitted facts as a snapshot holds them (SingleSnapshot). */
 const singleSnapshot = (one: AdmittedSingle): SingleSnapshot => {
-	const values = one.read.flatMap((fact) =>
-		one.bytes.map((field) => admitted({ carrier: "bytes" }, fact[field]).bytes)
-	)
+	const bytesColumns = one.bytes.map((field) => columnOf(one.stated, field))
+	const values = Array.from({ length: one.stated.count }, (_, row) =>
+		bytesColumns.map((column) => admitted({ carrier: "bytes" }, column.at(row)).bytes)
+	).flat()
 	const ends = new Uint32Array(values.length + 1)
 	const buffer = new Uint8Array(values.reduce((n, v) => n + v.length, 0))
 	let at = 0
@@ -1103,23 +1253,23 @@ const singleSnapshot = (one: AdmittedSingle): SingleSnapshot => {
 	}
 	return {
 		member: one.member,
-		records:
-			one.bytes.length === 0
-				? one.read
-				: one.read.map((fact) => recordOf(fact, (field) => !one.bytes.includes(field))),
+		count: one.stated.count,
+		columns: new Map([...one.stated.columns].filter(([field]) => !one.bytes.includes(field))),
 		bytes: one.bytes,
 		buffer,
 		ends
 	}
 }
 
-/** The records of a single member's snapshot, each with views of its bytes values in the snapshot's buffer. */
+/** The facts of a single member's snapshot as records, each with views of its bytes values in the snapshot's buffer. */
 const singleFacts = (one: SingleSnapshot): ReadonlyArray<Fact> =>
 	Object.freeze(
-		one.records.map((record, r) => {
+		Array.from({ length: one.count }, (_, r) => {
 			const fact: Record<string, unknown> = {}
 			Reflect.setPrototypeOf(fact, null)
-			Object.assign(fact, record)
+			for (const [field, column] of one.columns) {
+				fact[field] = column.at(r)
+			}
 			for (const [i, field] of one.bytes.entries()) {
 				const at = r * one.bytes.length + i
 				fact[field] = one.buffer.subarray(
@@ -1130,21 +1280,6 @@ const singleFacts = (one: SingleSnapshot): ReadonlyArray<Fact> =>
 			return Object.freeze(fact)
 		})
 	)
-
-/** A frozen record of no prototype of the fields of `fact` that `keeps` keeps, as admission's records are. */
-const recordOf = (
-	fact: Readonly<Record<string, unknown>>,
-	keeps: (field: string) => boolean
-): Fact => {
-	const record: Record<string, unknown> = {}
-	Reflect.setPrototypeOf(record, null)
-	return Object.freeze(
-		Object.assign(
-			record,
-			Object.fromEntries(Object.entries(fact).filter(([field]) => keeps(field)))
-		)
-	)
-}
 
 /**
  * A nested fact as its reading read it (addition.ts NestedReading): each node a frozen record of no prototype of the
@@ -1181,23 +1316,32 @@ const readFact = (reading: NestedReading<Level>, counts: ReadonlyMap<FamilyName,
 
 /**
  * A single input's filled facts holding each field its slot carries beyond them at its start (frontend/compile.ts
- * EnumeratedInput "single"), each identity its fact's.
+ * EnumeratedInput "single"), beside them, each fact's the start's one value, so each identity its fact's.
  */
 const startedFacts = (
 	starts: ReadonlyArray<{ readonly name: string; readonly value: unknown }>,
-	filled: ReadonlyArray<IdentifiedFact>
-): ReadonlyArray<IdentifiedFact> =>
+	filled: NormalFacts
+): NormalFacts =>
 	starts.length === 0
 		? filled
-		: filled.map((e): IdentifiedFact => ({
-				identity: e.identity,
-				fact: Object.freeze(
-					Object.fromEntries([
-						...Object.entries(e.fact),
-						...starts.map((st) => [st.name, st.value] as const)
-					])
+		: besides(
+				filled,
+				new Map(
+					starts.map(
+						(st) => [st.name, Array.from({ length: filled.count }, () => st.value)] as const
+					)
 				)
-			}))
+			)
+
+/**
+ * The facts of one kind of a slot group's inputs, each member's of each call (GroupSets), as one set: each identity
+ * once, the first fact that states it (codec/facts.ts concatenated). None where no input of the kind is given, so a
+ * kind of no input has no set, and one of an input has its one.
+ */
+const settledSet = (inputs: ReadonlyArray<NormalFacts>): ReadonlyArray<NormalFacts> => {
+	const [first, ...rest] = inputs
+	return first === undefined ? [] : [concatenated([first, ...rest])]
+}
 
 /** The admission of the `at`th input of one kind, `of`, of a call, member `member`'s: the binding's groups name it alike in every call. */
 const admittedAt = <A>(of: ReadonlyArray<ReadonlyArray<A>>, at: number, member: number): A =>
@@ -1252,10 +1396,10 @@ export const settledFacts = (
 	let nestedAt = 0
 	for (const { stratum, facts, inputs: enumerated } of groups) {
 		const sets: GroupSets = {
-			insert: new TextsMap(),
-			put: new TextsMap(),
-			delete: new TextsMap(),
-			units: new TextsMap()
+			insert: [],
+			put: [],
+			delete: [],
+			units: []
 		}
 		const slotOf = new Map<keyof GroupSets, SlotData>()
 		for (const input of enumerated) {
@@ -1279,7 +1423,7 @@ export const settledFacts = (
 						if (!own.ok) {
 							return own
 						}
-						collect(sets.insert, own.value)
+						sets.insert.push(own.value)
 					}
 					nestedAt += 1
 					break
@@ -1289,7 +1433,7 @@ export const settledFacts = (
 					slotOf.set(category, input.slot)
 					for (const m of input.members.keys()) {
 						for (const call of calls) {
-							collect(sets[category], admittedAt(call.singles, singleAt, m).entries)
+							sets[category].push(admittedAt(call.singles, singleAt, m).entries)
 						}
 					}
 					singleAt += 1
@@ -1301,21 +1445,30 @@ export const settledFacts = (
 	}
 	for (const group of admittedGroups) {
 		const { stratum, facts, sets, slotOf } = group
-		for (const [id] of sets.put) {
-			sets.insert.delete(id)
-		}
-		const refused = sameKey(facts, factReading, {
-			put: [...sets.put.values()],
-			insert: [...sets.insert.values()]
+		const put = settledSet(sets.put)
+		const insert = settledSet(sets.insert).map((set) => without(set, put))
+		const additions = [...put, ...insert]
+		const puts = put.reduce((n, set) => n + set.count, 0)
+		const total = additions.reduce((n, set) => n + set.count, 0)
+		const refused = sameKey(facts, factReading(additions), {
+			put: Array.from({ length: puts }, (_, at) => at),
+			insert: Array.from({ length: total - puts }, (_, at) => puts + at)
 		})
 		if (refused !== undefined) {
 			return Result.ok({ ...refused, stratum })
 		}
-		for (const [id] of [...sets.insert, ...sets.put]) {
-			sets.delete.delete(id)
+		const settled: Readonly<Record<keyof GroupSets, ReadonlyArray<NormalFacts>>> = {
+			put,
+			insert,
+			delete: settledSet(sets.delete).map((set) => without(set, additions)),
+			units: settledSet(sets.units)
 		}
 		for (const [category, slot] of slotOf) {
-			normals.push({ slot, relation: facts.stated, normal: normalFacts(sets[category]) })
+			normals.push({
+				slot,
+				relation: facts.stated,
+				normal: defined(settled[category][0], `the facts of the ${category} slot`)
+			})
 		}
 	}
 	/** Each stratum's nested rows by relation, judged as the stratum's additions of that relation (step 3): a row its
@@ -1358,10 +1511,7 @@ export const settledFacts = (
 		if (!keyed.ok) {
 			return keyed
 		}
-		out.set(
-			slot.slot,
-			Object.freeze({ ...keyNormalized(keyed.value), slot, count: normal.facts.length })
-		)
+		out.set(slot.slot, Object.freeze({ ...keyNormalized(keyed.value), slot, count: normal.count }))
 	}
 	return Result.ok({ kind: "normalized", slots: out, nested: rows })
 }

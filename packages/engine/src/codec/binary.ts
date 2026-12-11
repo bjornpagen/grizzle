@@ -971,6 +971,15 @@ interface ArmSend {
 }
 
 /**
+ * The values of one column's array, as an array reads them: its count, and value `i` `at(i)`. An array is one, and so is
+ * a column of facts (ir/products.ts ValuesColumn), whose values the host may hold as they are sent.
+ */
+export interface ArrayValues<V> {
+	readonly length: number
+	readonly at: (index: number) => V | undefined
+}
+
+/**
  * One column's array of `values`, measured and not yet written (core/wire.ts MeasuredArray): its elements' count, their
  * bytes each with its length, and their bytes as array_recv holds them (`heldElementBytes`); or, before a byte of it is
  * allocated, its bound of `column` of `input`, the first it passes of PostgreSQL's three (see the header,
@@ -981,18 +990,19 @@ export const measuredArray = <V>(
 	send: ElementSend<V>,
 	input: string,
 	column: string,
-	values: ReadonlyArray<V>
+	values: ArrayValues<V>
 ): Result.Result<MeasuredArray, LiteralBound> => {
 	const counted = countExcess(values.length)
 	if (counted !== undefined) {
 		return Result.err(literalBound(input, column, counted))
 	}
-	const lengths: Array<number> = []
+	const lengths = new Uint32Array(values.length)
 	let elementBytes = 0
 	let elementHeld = 0
-	for (const value of values) {
+	for (let at = 0; at < values.length; at += 1) {
+		const value = defined(values.at(at), "a column's value")
 		const n = send.bytes(value)
-		lengths.push(n)
+		lengths[at] = n
 		elementBytes += arrayElementBytes(n)
 		elementHeld += heldElementBytes(send.held, value, n)
 	}
@@ -1078,8 +1088,8 @@ const writeOnce = (
 const writtenArray = <V>(
 	send: ElementSend<V>,
 	input: string,
-	values: ReadonlyArray<V>,
-	lengths: ReadonlyArray<number>,
+	values: ArrayValues<V>,
+	lengths: Uint32Array,
 	length: number
 ): Result.Result<ParamBinary, EncodingFailure> => {
 	const out = new BinaryOut(length)
@@ -1090,7 +1100,8 @@ const writtenArray = <V>(
 		out.int32(values.length)
 		out.int32(lowerBound)
 	}
-	for (const [i, value] of values.entries()) {
+	for (let i = 0; i < values.length; i += 1) {
+		const value = defined(values.at(i), "a column's value")
 		out.int32(defined(lengths[i], "each element's length counted"))
 		const refused = send.write(value, out)
 		if (!refused.ok) {

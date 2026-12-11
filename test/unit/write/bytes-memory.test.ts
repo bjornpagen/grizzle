@@ -26,6 +26,7 @@ import { finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
 import { collectInputs } from "#adapter/apply/collect.ts"
+import { factRecords } from "#compiler/codec/facts.ts"
 import { bindWrite } from "#compiler/runtime/write/bind.ts"
 import { normalizeChangeSet } from "#compiler/runtime/write/normalize.ts"
 import { isAdmittedBytes } from "#compiler/scalar/values/bytes.ts"
@@ -122,7 +123,7 @@ export const aWriteOfLargeBytesValuesRefusesAMemberPastTheMessageFromItsLengthsA
 						"the ChangeSet holds its own copy of the caller's array"
 					)
 					for (const slot of normalized.value.slots.values()) {
-						for (const fact of slot.facts) {
+						for (const fact of factRecords(slot)) {
 							for (const field of d.columns === 1 ? ["body"] : ["body", "more"]) {
 								const held = fact[field]
 								assert.ok(

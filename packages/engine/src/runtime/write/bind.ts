@@ -11,8 +11,8 @@ import {
 } from "@bjornpagen/grizzle-text/base/nonempty"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { columnSend } from "#compiler/codec/binary.ts"
+import { factAt, factRecords } from "#compiler/codec/facts.ts"
 import { encodeFailure, slotPlace } from "#compiler/codec/fault.ts"
-import type { AdmittedRelation } from "#compiler/codec/recordset.ts"
 import { carrierSpecOf, paramOfText } from "#compiler/codec/scalar.ts"
 import type { EncodingFailure } from "#compiler/core/errors.ts"
 import type { LawId, ParamId, StoredRelationName } from "#compiler/core/ids.ts"
@@ -29,6 +29,7 @@ import {
 	filledRowsKey,
 	type LiteralBound,
 	type MessageBound,
+	type NormalFacts,
 	type WriteSlot
 } from "#compiler/ir/products.ts"
 import type { ScalarType } from "#compiler/ir/scalar.ts"
@@ -314,7 +315,7 @@ type InsertedKey =
  * normal facts, the rows its statements send, and each counted family's fresh members.
  */
 interface HostRows extends BoundRows {
-	readonly relationInputs: ReadonlyMap<ParamId, AdmittedRelation>
+	readonly relationInputs: ReadonlyMap<ParamId, NormalFacts>
 	readonly factsOf: (slot: ParamId) => NormalizedSlot
 	readonly sentRows: WriteRows
 	readonly freshMembersOf: (stratum: StratumAt, family: FamilyKey) => ReadonlyArray<CellRow>
@@ -417,7 +418,7 @@ const hostRows = (
 	const { binding, prepared, codes } = host
 	/** Each relation parameter's input, normalized once for the application: the one set its count and every statement
 	 * that binds it read. */
-	const relationInputs = new Map<ParamId, AdmittedRelation>()
+	const relationInputs = new Map<ParamId, NormalFacts>()
 	/** Each scalar parameter by its id, which a computed field's term reads (`computedValues`). */
 	const scalars = new Map<ParamId, Extract<AdmittedParam, { readonly kind: "scalar" }>>()
 	const paramValue = (name: string): unknown => inputs.params[name]
@@ -576,7 +577,7 @@ const hostRows = (
 		slot: (group: GroupData, input: InputData, slot: SlotData) => {
 			switch (group.facts.stated.kind) {
 				case "entry":
-					return fill.rows.slot(slot.slot).facts.map((fact): JudgedRow => ({
+					return factRecords(fill.rows.slot(slot.slot)).map((fact): JudgedRow => ({
 						kind: "known",
 						stated: fact,
 						filled: () => unfilled,
@@ -615,7 +616,7 @@ const hostRows = (
 		slot: SlotData
 	): ReadonlyArray<JudgedRow> => {
 		const relation = group.relation
-		const facts = fill.rows.slot(slot.slot).facts
+		const facts = fill.rows.slot(slot.slot)
 		const op = input.kind === "single" ? input.act.op : "insert"
 		const source: ColumnsSource =
 			input.kind === "nested"
@@ -625,13 +626,14 @@ const hostRows = (
 					: "stated"
 		const { primary } = judgedOf(relation)
 		const calls = computedAt(group.stratum, relation)
-		return facts.map((fact) =>
+		const keyed = primary.every((name) => facts.columns.has(name) || calls.values.has(name))
+		return Array.from({ length: facts.count }, (_, row) =>
 			judgedRow(
 				fill,
 				relation,
-				(column) => (Object.hasOwn(fact, column) ? fact[column] : undefined),
+				(column) => facts.columns.get(column)?.at(row),
 				op,
-				primary.every((name) => Object.hasOwn(fact, name) || calls.values.has(name)),
+				keyed,
 				source,
 				calls
 			)
@@ -748,7 +750,7 @@ const hostRows = (
 				const addFacts = (relation: StoredRelationName, slot: ParamId): void => {
 					const columns = prepared.columns(relation)
 					const keyOf = keyReader(relation)
-					for (const fact of sentRows.slot(slot).facts) {
+					for (const fact of factRecords(sentRows.slot(slot))) {
 						const filled = factCells(columns, fact)
 						add(relation, keyOf(filled, []), filled)
 					}
@@ -1235,7 +1237,7 @@ const freshOwners = (
 				const read: ReadonlyArray<CellRow> = [
 					...appended.flatMap((a) =>
 						a.relation === relation
-							? normal.slot(a.slot).facts.map((fact) => ({
+							? factRecords(normal.slot(a.slot)).map((fact) => ({
 									values: factCells(columns, slotFact(a.stated, fact)),
 									texts: []
 								}))
@@ -1331,35 +1333,35 @@ const freshOwners = (
 						const at = drawnAt.get(fieldColumnKey(c))
 						return at === undefined ? [] : [[c.name, at] as const]
 					})
-					const facts = filledEach(current.facts, (fact) => {
+					/** Each carried column's values, fact by fact, as the fill draws them. */
+					const drawnColumns = carried.map(
+						([name, at]) => [name, at, Array.from<unknown>({ length: current.count })] as const
+					)
+					for (let place = 0; place < current.count; place += 1) {
 						const row: CellRow = {
-							values: factCells(ownerColumns, slotFact(stated, fact)),
+							values: factCells(ownerColumns, slotFact(stated, factAt(current, place))),
 							texts: []
 						}
 						const inputs = inputsOf(row)
-						return Result.map(filledRow(row, { kind: "top" }, inputs), (filled) => {
-							if (!puts.has(slot)) {
-								keepMembers(filled, inputs)
-							}
-							const drawn = filled.values
-							return [
-								fact,
-								Object.freeze({
-									...fact,
-									...Object.fromEntries(carried.map(([name, at]) => [name, drawn[at]] as const))
-								})
-							] as const
-						})
-					})
-					return Result.map(facts, (pairs) => {
-						const filledFacts = new Map<Fact, Fact>(pairs)
-						slotsOut.set(
-							slot,
-							refilledSlot(current, (fact) =>
-								defined(filledFacts.get(fact), "an owner fact the fill filled")
-							)
+						const filled = filledRow(row, { kind: "top" }, inputs)
+						if (!filled.ok) {
+							return filled
+						}
+						if (!puts.has(slot)) {
+							keepMembers(filled.value, inputs)
+						}
+						for (const [, at, values] of drawnColumns) {
+							values[place] = filled.value.values[at]
+						}
+					}
+					slotsOut.set(
+						slot,
+						refilledSlot(
+							current,
+							new Map(drawnColumns.map(([name, , values]) => [name, values] as const))
 						)
-					})
+					)
+					return Result.ok(undefined)
 				})
 				if (!inserted.ok || nested.kind === "none") {
 					return inserted

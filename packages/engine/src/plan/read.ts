@@ -7,7 +7,6 @@ export { parentUse } from "#compiler/check/scan.ts"
 export type { Advice } from "#compiler/core/advice.ts"
 export { encodeFailure, factPlace, slotPlace } from "#compiler/codec/fault.ts"
 export {
-	type AdmittedRelation,
 	normalArray,
 	type ParameterNormalizer,
 	parameterNormalizer,
@@ -23,7 +22,7 @@ export {
 	type ScalarCodec,
 	textParam
 } from "#compiler/codec/scalar.ts"
-export type { PageFill, SizeFill } from "#compiler/ir/products.ts"
+export type { NormalFacts, PageFill, SizeFill } from "#compiler/ir/products.ts"
 export type { CompletedOrder, GroupOrders, Heading, NodeOf, TakeBound } from "#compiler/ir/rel.ts"
 export {
 	type ConservativeParamSlot,

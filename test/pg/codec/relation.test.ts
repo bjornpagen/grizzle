@@ -228,10 +228,11 @@ export const relationInputsAgainstPostgreSQLSendsPostgreSQLASetTheEncodersArrays
 				why: "A uuid's identity keeps its case, so the host splits what PostgreSQL groups; both properties fail."
 			},
 			{
-				file: "packages/engine/src/codec/recordset.ts",
-				original: "\t\t\tbyIdentity.getOrInsertComputed(entry.identity, () => entry)",
+				file: "packages/engine/src/codec/facts.ts",
+				original:
+					'\t\tif (at === 0 || order(defined(places[at - 1], "the place before"), place) !== 0) {',
 				replacement:
-					"\t\t\tbyIdentity.set(textsId([...entry.identity.texts, String(byIdentity.size)]), entry)",
+					'\t\tif (at === 0 || order(defined(places[at - 1], "the place before"), place) !== 2) {',
 				why: "The normalizer keeps every fact, so the arrays hold one value twice; the DISTINCT property fails."
 			}
 		]

@@ -88,8 +88,9 @@ export const aWritesEnumeratedMembersLowerToArraysAndAnInputOfAnyCountBindsEvery
 		kills: [
 			{
 				file: "packages/engine/src/codec/recordset.ts",
-				original: "facts.map((fact) => fact[field])",
-				replacement: "facts.slice(0, 65_535).map((fact) => fact[field])",
+				original: "\t\tmeasuredArray(column.send, input, field, values)",
+				replacement:
+					"\t\tmeasuredArray(column.send, input, field, { length: Math.min(values.length, 65_535), at: (i) => values.at(i) })",
 				why: "A member column of more than 65,535 facts carries only its first 65,535, an invented bound; the search fails."
 			}
 		]
