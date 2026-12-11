@@ -268,8 +268,22 @@ configSources() {
 	(cd $Q && grep -rlE --include=*.ts --exclude-dir=node_modules --exclude-dir=vendor '^\s*rolePrefixBytes: ' packages apps 2>/dev/null)
 }
 
+# grizzle 2d5190d6 (UNIT-BORROW): every unit states how its calls borrow it, g.unit(name, heading, "keyed" | "bulk") and
+# g.unit.sealed(name, heading, "keyed" | "bulk"), where qti-pie's checkout writes two arguments, which borrowed by key.
+# restate-unit.mjs (TypeScript 5's parser, qti-pie's own, read only) gives each such call its third: "bulk" for the units
+# qti-pie states bulk at its repin, by declared name (UNIT_BULK), "keyed", today's per-key borrow, for every other. A
+# bulk name the side's qti-pie declares no unit of is reported, informational, but one of UNIT_BULK_REQUIRED fails the
+# restate. Keyed by the tree: at or after UNIT_BORROW.
+UNIT_BORROW=2d5190d6
+UNIT_BULK="TimebackKey CatRegistration"
+UNIT_BULK_REQUIRED="TimebackKey"
+# The qti-pie sources that declare a unit, relative to its root.
+unitSources() {
+	(cd $Q && grep -rlE --include=*.ts --exclude-dir=node_modules --exclude-dir=vendor 'g\.unit(\.sealed)?\(' packages apps 2>/dev/null)
+}
+
 restatedSources() {
-	{ configSources; loginSources; domainSources; numNumericSources; roleSources; optionSources; treeSources; textSources; repeatSources; generatedLawSources; catTotalSources; clockSources; foldSources; logicSources; rangeEndpointSources; echo $SET_FIELD_SOURCE; echo $LISTED_VARIANTS_SOURCE; echo $ROUTING_SOURCE; instantArmSources; } | sed 's|^\./||' | sort -u
+	{ unitSources; configSources; loginSources; domainSources; numNumericSources; roleSources; optionSources; treeSources; textSources; repeatSources; generatedLawSources; catTotalSources; clockSources; foldSources; logicSources; rangeEndpointSources; echo $SET_FIELD_SOURCE; echo $LISTED_VARIANTS_SOURCE; echo $ROUTING_SOURCE; instantArmSources; } | sed 's|^\./||' | sort -u
 }
 
 # newer <key> <sha>: grizzle <sha> holds <key> and the grizzle qti-pie pins (QG) does not.
@@ -511,6 +525,12 @@ restate() {
 			fi
 			echo "restated $path: clocked entry { unit, keys }"
 		done || return 1
+	fi
+	# Each unit's borrow, "keyed" or "bulk", where the grizzle takes it (UNIT_BORROW); else the checkout's own files.
+	if newer $UNIT_BORROW $sha; then
+		ts=$(typescript5) || return 1
+		(cd $C && RESTATE_TS=$ts RESTATE_BULK="$UNIT_BULK" RESTATE_REQUIRED="$UNIT_BULK_REQUIRED" RESTATE_SHA=$(basename $Q) node $H/restate-unit.mjs $(unitSources)) || { echo "RESTATE-FAILED: restate-unit.mjs" >&2; return 1; }
+		echo "restated $(unitSources | wc -l) sources: g.unit(name, heading, \"keyed\" | \"bulk\")"
 	fi
 	# g.Logic.<op>(..), g.param(..) and g.Text's lengths where the grizzle's rules and rows hold none (logicOnly); else the
 	# checkout's own files.
