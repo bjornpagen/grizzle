@@ -192,7 +192,12 @@ requests and no git hooks: the gate is a script, and the lane runs it, then land
   and `node_modules/.bin/toolchain-test run test/pg test/schedules`, run once, at the end, on trunk.
 - **The lane lands it.** After its gate, from its workspace, `scripts/land-push.sh <commit>` lands the commit, which
   must carry its message and hold no jj conflict side (`.jjconflict*` paths), on `main`; after it lands, the lane starts
-  again from `jj new main@origin`. Every script a lane lands or checks with is committed under `scripts/`, never kept
+  again from `jj new main@origin`. A commit that touches a path under `packages/*/src` lands only with a Neon review of
+  it: its message carries one or more `Neon-review: <path>` trailers, each path relative to `~/.cache/grizzle/research`,
+  and each names either an answered review (a non-empty `review.md` whose directory's `call.log` says `stop`, or a
+  non-empty `combined.md` whose last continuation's `call.log` does) or an exhausted record, an `exhausted.md` whose first
+  line is `Status: exhausted` and whose `Covered-by: <path>` lines, one or more, each name a `*.test.ts` the commit
+  holds; a commit touching no such path needs none. Every script a lane lands or checks with is committed under `scripts/`, never kept
   under `~/.cache`, which is blank again whenever the machine stops; the mirrors and copies they make there are caches
   they make again when missing.
 - **The land gate is `pnpm check`**, one systemd unit, which passes only when every check does: every project's
@@ -229,7 +234,7 @@ requests and no git hooks: the gate is a script, and the lane runs it, then land
 | `scripts/consumer-leg.sh <commit> <consumer>@<rev>\|<consumer>=<checkout>...` | The train's consumer leg (metis's and qti-pie's): each consumer copied fresh by `scripts/consumer-copy.sh` (from its local hub at the commit named, or a car's checkout's store at its HEAD, every submodule archived at its gitlink), the commit's grizzle laid over every grizzle it vendors, installed at its lockfile, and `grizzle generate` run for each config its tree holds as a fresh draft, each consumer a Type=exec unit of 24G in `grizzle.slice`; a verdict a config, exit 1 when any fails. |
 | `scripts/consumer-copy.sh <git-dir> <commit> <dest>` | A commit's tree with every submodule at its gitlink, nested ones included, by `git archive` of the local hub or of a mirror under `~/.cache/grizzle` (made again when missing); each submodule listed in `<dest>/.consumer-gitlinks`. |
 | `scripts/consumer-dump.sh side\|clone\|generate\|diff ...` | qti-pie's generated migrations under grizzle at two revisions, diffed (the byte-identity of a refactor): a side is qti-pie at a sha from its mirror with grizzle's tree at a revision laid over it, its sources restated to that grizzle's public API by the rewriters in `scripts/consumer-dump/`; its header states each command. |
-| `scripts/land-push.sh <commit>` | Lands a gated commit on `main`, hub then origin, fast-forward only, from the lane's workspace; refuses a commit with an empty message or jj conflict sides. |
+| `scripts/land-push.sh <commit>` | Lands a gated commit on `main`, hub then origin, fast-forward only, from the lane's workspace; refuses a commit with an empty message or jj conflict sides, or one touching `packages/*/src` without a `Neon-review` trailer naming an answered review or an exhausted record. |
 | `scripts/replay-set.sh <tokens file> [<tsv>]` | A set of replays: each token `toolchain-test replay`ed as its own process, one after another, its row in a TSV the HEAD and dirty count it ran at, its exit and its log; a token whose tree moved or was dirty is refused, never judged; exit 1 when any failed. |
 | `node_modules/.bin/toolchain-test run packages/cli-generator/test` | The CLI generator's property modules (`packages/cli-generator/test/support/roster.ts`), on the same runner: its grizzle tier (`packages/cli-generator/test/grizzle`) alone reaches the local cluster. Its suites not yet converted to properties run on Vitest, `pnpm --filter @bjornpagen/grizzle-cli-generator test` (its `vitest.config.ts`, which leaves the roster's modules out), until the last is converted and Vitest goes. |
 | `node_modules/.bin/toolchain-test run [paths \| ids]` | Every test module, or the paths and properties named, each property's searches; `toolchain-test kills` over the same paths judges their kills. ||

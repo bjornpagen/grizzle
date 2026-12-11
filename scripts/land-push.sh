@@ -18,6 +18,49 @@ remotes=(hub origin)
 # ls-tree, which let 8456487c, 22,197 such paths, through on 2026-12-10), -z keeps git from quoting a path, -t lists
 # the side directories themselves, --full-tree lists the whole tree from any directory, and only a count of exactly 0
 # passes.
+# A commit that touches packages/*/src lands only with a Neon review of it: each `Neon-review: <path>` trailer its
+# message carries (git's trailers; one or more, every one must pass) names, relative to ~/.cache/grizzle/research and
+# without `..`, one of:
+# - an answered review: a non-empty review.md whose directory's call.log (neon-call's `<dir> <finish_reason> <chars>
+#   <usd>`) ends `stop` with chars above 0, or a non-empty combined.md whose directory's last continuation
+#   (cont-<n>, n greatest) has such a call.log;
+# - an exhausted record, a file named exhausted.md (the neon-review skill's status=exhausted: the slice stayed empty
+#   after recovery), whose first line is `Status: exhausted` and which names the tests that cover its question, one
+#   `Covered-by: <path>` line each, at least one, every path a *.test.ts file in the commit's tree.
+# A commit that touches no packages/*/src path (docs, tests, formatting) needs no trailer.
+research="$HOME/.cache/grizzle/research"
+# answered <call.log>: the call it records ended `stop` with an answer.
+answered() {
+	local finish chars
+	[ -f "$1" ] || return 1
+	read -r _ finish chars _ < "$1" || true
+	[ "$finish" = stop ] && [[ "$chars" =~ ^[0-9]+$ ]] && ((chars > 0))
+}
+# reviewed <commit> <path>: the trailer's path is an answered review or an exhausted record, by the shapes above.
+reviewed() {
+	local c=$1 path=$2 file dir last tests
+	[[ "$path" != /* && "/$path/" != */../* ]] || return 1
+	file="$research/$path"
+	dir=$(dirname -- "$file")
+	case "$(basename -- "$file")" in
+	review.md)
+		[ -n "$(tr -d '[:space:]' < "$file" 2> /dev/null)" ] && answered "$dir/call.log"
+		;;
+	combined.md)
+		last=$(find "$dir" -mindepth 1 -maxdepth 1 -type d -name 'cont-*' -printf '%f\n' | sort -V | tail -n 1)
+		[ -n "$(tr -d '[:space:]' < "$file" 2> /dev/null)" ] && [ -n "$last" ] && answered "$dir/$last/call.log"
+		;;
+	exhausted.md)
+		[ -f "$file" ] && [ "$(head -n 1 "$file")" = "Status: exhausted" ] || return 1
+		tests=$(sed -n 's/^Covered-by: *//p' "$file")
+		[ -n "$tests" ] || return 1
+		while IFS= read -r t; do
+			[[ "$t" == *.test.ts ]] && git cat-file -e "$c:$t" 2> /dev/null || return 1
+		done <<< "$tests"
+		;;
+	*) return 1 ;;
+	esac
+}
 for remote in "${remotes[@]}"; do
 	git remote get-url "$remote" > /dev/null
 	# The remote's main read into its tracking ref by an explicit refspec and named by its full ref, so neither a remote's
@@ -40,6 +83,22 @@ for remote in "${remotes[@]}"; do
 		if [ "$n" != 0 ]; then
 			echo "land-push: $(git rev-parse --short "$c") holds jj conflict-side paths (.jjconflict*): resolve it in jj, then retry" >&2
 			exit 1
+		fi
+		changed=$(git diff-tree --root --no-commit-id --name-only -r "$c")
+		touched=$(grep -c -E '^packages/[^/]+/src/' <<< "$changed" || true)
+		if [ "$touched" != 0 ]; then
+			reviews=$(git log -1 --format='%(trailers:key=Neon-review,valueonly)' "$c")
+			if [ -z "$(tr -d '[:space:]' <<< "$reviews")" ]; then
+				echo "land-push: $(git rev-parse --short "$c") touches packages/*/src and carries no Neon-review trailer: review the diff with Neon (the neon-review skill), add \`Neon-review: <path>\` (relative to $research) to its message, then retry" >&2
+				exit 1
+			fi
+			while IFS= read -r r; do
+				[ -n "$r" ] || continue
+				if ! reviewed "$c" "$r"; then
+					echo "land-push: $(git rev-parse --short "$c") names Neon-review: $r, which is neither an answered review (a non-empty review.md or combined.md whose call ended stop) nor an exhausted record (exhausted.md, Status: exhausted, Covered-by: <test> lines naming tests in the commit): recover the slice per the neon-review skill, fix the trailer, then retry" >&2
+					exit 1
+				fi
+			done <<< "$reviews"
 		fi
 	done
 done
