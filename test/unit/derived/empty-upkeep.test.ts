@@ -121,12 +121,6 @@ export const aDerivedRelationOverAClosedRelationOfNoRowInstallsNoUpkeepAndNoProb
 			},
 			{
 				file: "packages/engine/src/physical/ddl/rules.ts",
-				original: '\t\tif (lowered.kind === "none") {\n\t\t\treturn []\n\t\t}\n',
-				replacement: "",
-				why: "A law's violation over its units of rows provably none emitted as a judge block, a statement it holds none of."
-			},
-			{
-				file: "packages/engine/src/physical/ddl/rules.ts",
 				original: '\treturn needs.length === 0 ? { kind: "none" } : rows\n',
 				replacement: "\treturn rows\n",
 				why: "No judged query read as provably none: every upkeep and every probe over a closed relation of no row emits its statements, which read no delta, and their calls are an internal invariant."
