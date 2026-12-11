@@ -1,3 +1,4 @@
+import { defect } from "@bjornpagen/grizzle-text/base/invariant"
 import { appendNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import type { CheckedSchema, FilteredEntry } from "#compiler/analysis/schema.ts"
@@ -43,6 +44,7 @@ import {
 	type NameSupply,
 	type NameSupplyStart
 } from "#compiler/sql/naming.ts"
+import { freeRelations } from "#compiler/sql/scope.ts"
 import type { OutsideProbe } from "#compiler/write/insert/unique.ts"
 import { withinRow } from "#compiler/write/probe.ts"
 
@@ -211,8 +213,33 @@ export const renderFilter = (
 			)
 		)
 	}
+	const taken = takenAliases(parts.delivered.sql.nameMap, read.values())
+	if (taken.length > 0) {
+		defect(
+			`membership ${label}: its lowering names ${taken.map((a) => `"${a}"`).join(", ")}, an alias its row reads, so its names did not start past its composing statement's (Composing)`
+		)
+	}
 	options.composing.compose(parts.delivered.sql.nameMap)
 	return Result.ok(exists(unaliased(parts.delivered.ast)))
+}
+
+/**
+ * The relation names a membership's lowering minted (`names`, its NameMap's relations: every FROM item's alias, a
+ * probe's inner row, a CTE) that the values of its row read freely (`row`, sql/scope.ts freeRelations): none where its
+ * names start past every name its row reads, as a statement that composes it starts them (`composedBy`) or as none does
+ * where its row reads no name a lowering mints (`composedAlone`). One it minted is a name its row reads that a FROM
+ * item of its own may bind in that read's reach, a capture, or out of it, a flatten the printer declines (sql/pull-up.ts);
+ * either way the names did not start past the statement's, which none is the membership's invariant.
+ */
+const takenAliases = (names: NameMap, row: Iterable<Expr>): ReadonlyArray<string> => {
+	const values = [...row]
+	if (values.length === 0) {
+		return []
+	}
+	const read = freeRelations(simpleSelect(values.map(target), [], []))
+	return names.flatMap((entry) =>
+		entry.role === "relation" && read.has(entry.name) ? [entry.name] : []
+	)
 }
 
 /**
