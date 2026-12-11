@@ -19,15 +19,26 @@
  * captured rows (rules.ts judgeSuffixes `captured`), setting its own under its number, so no capture parses and writes
  * again what an earlier one set, n captures of a transaction n^2 rows' text where each appended to one setting. Oracle:
  * specification, every `current_setting` a capture's statements make, none of a captured side's name.
+ *
+ * And the judge's plans that name a setting are the same whatever tables it judges: it names no table's setting by its
+ * tag, its clearing composing each name from a walked tag's value (rules.ts capturesCleared). Oracle: specification,
+ * the suffix of every setting the judge's body names, none a table's.
  */
 import { assert } from "@bjornpagen/testing/assert"
 import type { Reached as ReachedOf } from "@bjornpagen/testing/features"
 import { finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
+import { regex } from "arkregex"
 import { Array as Arr, Effect, Order, String as Str } from "effect"
+import { identifierOf, identity } from "#compiler/core/identity.ts"
 import type { Expr, PlStatement } from "#compiler/sql/ast.ts"
 import { identityHooks, Transform } from "#compiler/sql/transform.ts"
-import { captureFunctionsOf, settingFunctionsOf, settingSuffixOf } from "#test/support/judge.ts"
+import {
+	captureFunctionsOf,
+	isClearedName,
+	settingFunctionsOf,
+	settingSuffixOf
+} from "#test/support/judge.ts"
 import {
 	installedShape,
 	type Reached,
@@ -109,23 +120,34 @@ const foldable = (body: ReadonlyArray<PlStatement>): ReadonlyArray<PlStatement> 
 /**
  * The suffix of the judge's setting `name` names (test/support/judge.ts settingSuffixOf): `<prefix> || '<suffix>'`, or
  * a capture's numbered side, `<prefix> || '<stem>' || <number>::text`, by its stem, every capture's of that side alike.
- * Every name the judge's functions give set_config or current_setting is one, so any other expression fails the
- * property loudly rather than going uncounted.
+ * Every name the judge's functions give set_config or current_setting is one, or, in the judge's own body (`judged`), a
+ * name its clearing composes from a tag's value (test/support/judge.ts isClearedName), which sets back only a setting
+ * another function set and names none of its own, so it is none: any other expression fails the property loudly rather
+ * than going uncounted.
  */
-const suffixOf = (name: Expr | undefined): string => {
+const suffixOf = (name: Expr | undefined, judged: boolean): ReadonlyArray<string> => {
+	if (judged && name !== undefined && isClearedName(name)) {
+		return []
+	}
 	const suffix = name === undefined ? undefined : settingSuffixOf(name)
 	assert.ok(suffix !== undefined, "a judge's setting is named `<prefix> || '<suffix>'`")
-	return suffix
+	return [suffix]
 }
 
 /** The suffix each set_config (`fn` "set_config") or current_setting (`fn` "current_setting") of `e` names, at any depth. */
-const namedIn = (e: Expr, fn: "set_config" | "current_setting"): ReadonlyArray<string> => {
+const namedIn = (
+	e: Expr,
+	fn: "set_config" | "current_setting",
+	judged: boolean
+): ReadonlyArray<string> => {
 	const named: Array<string> = []
 	new Transform({
 		...identityHooks,
 		expr: (x) => {
 			if (x.kind === "call" && x.fn.kind === "builtin" && x.fn.name === fn) {
-				named.push(suffixOf(x.args[0]))
+				for (const suffix of suffixOf(x.args[0], judged)) {
+					named.push(suffix)
+				}
 			}
 			return x
 		}
@@ -144,27 +166,31 @@ const settingsUsed = (
 ): { readonly set: ReadonlySet<string>; readonly read: ReadonlySet<string> } => {
 	const set = new Set<string>()
 	const reads = new Map<string, number>()
-	const walk = new Transform({
-		...identityHooks,
-		expr: (e) => {
-			if (e.kind === "call" && e.fn.kind === "builtin" && e.fn.name === "set_config") {
-				const target = suffixOf(e.args[0])
-				set.add(target)
-				const own = Arr.filter(
-					Arr.flatMap(e.args.slice(1), (arg) => namedIn(arg, "current_setting")),
-					(suffix) => suffix === target
-				).length
-				reads.set(target, (reads.get(target) ?? 0) - own)
+	const judge = identifierOf(identity.ruleJudge())
+	const walk = (judged: boolean) =>
+		new Transform({
+			...identityHooks,
+			expr: (e) => {
+				if (e.kind === "call" && e.fn.kind === "builtin" && e.fn.name === "set_config") {
+					for (const target of suffixOf(e.args[0], judged)) {
+						set.add(target)
+						const own = Arr.filter(
+							Arr.flatMap(e.args.slice(1), (arg) => namedIn(arg, "current_setting", judged)),
+							(suffix) => suffix === target
+						).length
+						reads.set(target, (reads.get(target) ?? 0) - own)
+					}
+				}
+				if (e.kind === "call" && e.fn.kind === "builtin" && e.fn.name === "current_setting") {
+					for (const suffix of suffixOf(e.args[0], judged)) {
+						reads.set(suffix, (reads.get(suffix) ?? 0) + 1)
+					}
+				}
+				return e
 			}
-			if (e.kind === "call" && e.fn.kind === "builtin" && e.fn.name === "current_setting") {
-				const suffix = suffixOf(e.args[0])
-				reads.set(suffix, (reads.get(suffix) ?? 0) + 1)
-			}
-			return e
-		}
-	})
+		})
 	for (const f of functions) {
-		walk.plStatements(f.created.body.body)
+		walk(f.created.name.name === judge).plStatements(f.created.body.body)
 	}
 	return {
 		set,
@@ -322,6 +348,73 @@ export const aCaptureReadsNoRowsAnyCaptureSet = property.exhaust(finite(shapeGen
 			replacement:
 				'\t\t\t\t\t\t\t\tcast(binary("||", settingArray(capturedName(variable(settingVariables.prefix), judgeSuffixes.captured(own.tag, side.side), lit.int(1, types.integer)), deltaArrayType("s", side.delta)), variable(side.delta.name)), types.text)\n',
 			why: "Each capture appends its rows to the side's first capture's text, parsing and writing again every row an earlier capture set: the property fails."
+		}
+	]
+})
+
+/** A suffix of one table's setting (rules.ts judgeSuffixes `count`, `netted`, `captured`): its kind's stem, then its tag. */
+const tableSuffix = regex("^_[cnd]\\d")
+
+/**
+ * The judge names no table's setting by its tag: every set_config and current_setting of its body names one of its own
+ * (its arm, its tags, its lock ids, its run's mark) or a name its clearing composes from a walked tag's value
+ * (rules.ts capturesCleared). Its plans that name a setting are then the same whatever tables it judges and walks, where
+ * a clearing of each walked table by its own names planned some for each (N-PM-3, 243 cached plans more in qti-pie's
+ * warmed session at 6184c708 than before the settings judge, 151 of them the walked tables' clearings).
+ */
+export const theJudgeNamesNoTablesSettingByItsTag = property.exhaust(finite(shapeGen), {
+	needs: {},
+	situations: [
+		"two readers",
+		"three readers",
+		"a netting of olds",
+		"a capture alone"
+	] satisfies ReadonlyArray<ReachedOf<Reached>>,
+	check: (_, c: Case<Reached>) => (shape) =>
+		Effect.sync(() => {
+			c.note(shape.read === 2 ? "two readers" : "three readers")
+			c.note(shape.netted ? "a netting of olds" : "a capture alone")
+			const judge = identifierOf(identity.ruleJudge())
+			const [judged, ...more] = Arr.filter(
+				settingFunctionsOf(installedShape(shape)),
+				(f) => f.created.name.name === judge
+			)
+			assert.ok(judged !== undefined && more.length === 0, "the installation's one judge")
+			const named: Array<string> = []
+			new Transform({
+				...identityHooks,
+				expr: (e) => {
+					if (
+						e.kind === "call" &&
+						e.fn.kind === "builtin" &&
+						(e.fn.name === "set_config" || e.fn.name === "current_setting")
+					) {
+						for (const suffix of suffixOf(e.args[0], true)) {
+							named.push(suffix)
+						}
+					}
+					return e
+				}
+			}).plStatements(judged.created.body.body)
+			assert.deepEqual(
+				Arr.dedupe(Arr.filter(named, (suffix) => tableSuffix.test(suffix))),
+				[],
+				"the judge names no table's setting by its tag"
+			)
+		}),
+	oracle: {
+		kind: "specification",
+		name: "the suffix of every setting the judge's body names: none a table's, by its tag"
+	},
+	box: "T, mutable, its removed side read by two or three readers' containments, its added side by checks of those or by no rule",
+	kept: [],
+	kills: [
+		{
+			file: "packages/engine/src/physical/ddl/rules.ts",
+			original: "\tconst tablesCleared = isNonEmpty(tables) ? capturesCleared(settings) : []\n",
+			replacement:
+				"\tconst tablesCleared = [...(isNonEmpty(tables) ? capturesCleared(settings) : []), ...tables.flatMap((t) => settingsSet([clearedSetting(settingName(settings, judgeSuffixes.count(tagNumber(t))))]))]\n",
+			why: "The judge sets back each table's count by its own name besides the clearing: the property fails on `_c<tag>`."
 		}
 	]
 })

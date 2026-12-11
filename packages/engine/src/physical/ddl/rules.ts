@@ -3399,9 +3399,6 @@ export const addRules = (
 	/** The name of the judged table `t`'s setting of `side`'s netted rows, which its netting sets. */
 	const nettedSetting = (t: JudgedTable, side: ProbeSide): Expr =>
 		settingName(settings, judgeSuffixes.netted(tagNumber(t), side))
-	/** The name of the judged table `t`'s count of captures (`capturedCount`). */
-	const countSetting = (t: JudgedTable): Expr =>
-		settingName(settings, judgeSuffixes.count(tagNumber(t)))
 	/** The side `delta` is of a judged table's (`sideOf`). */
 	const sideOfDelta = (delta: RuleDelta): JudgedSide =>
 		defined(sideOf.get(delta.name), "a part's delta, a judged table's side").s
@@ -4318,45 +4315,13 @@ export const addRules = (
 	 * claiming its own deltas (`partBody`), however many tables the installation judges. It reads no catalog, no table but
 	 * a stored relation's its upkeeps read, and no row of another transaction's.
 	 */
-	/** The judged tables by their tags (`tagOf`). */
-	const byTag = new Map(tables.map((t) => [tagNumber(t), t] as const))
 	/**
-	 * Every setting the judge read set back to the empty text, once phase B is done: for each tag it walked, by a binary
-	 * search over the tags (`dispatched`), each of its table's captures' sides, its count and its netted sides, then its
-	 * arm and, where any capture sets a lock id, the lock ids, so the transaction's next capture arms it again over its own
-	 * rows alone, numbered from 1 again:
-	 *
-	 *   FOR __tag IN SELECT DISTINCT r1.c1 FROM unnest(__tags) AS r1 (c1) LOOP
-	 *     <at its tag> __count := <its count>; FOR __capture IN 1..__count LOOP __set := set_config(<side> ||
-	 *       __capture::text, '', true); ... END LOOP; __set := set_config(<count>, '', true); ...
-	 *   END LOOP;
-	 *   __set := set_config(<armed>, '', true); [__set := set_config(<locks>, '', true);]
+	 * Every setting of a table the judge read set back to the empty text, once phase B is done (`tablesCleared`): two
+	 * statements over the tags it walked, whatever tables the installation judges, then its arm and, where any capture
+	 * sets a lock id, the lock ids, so the transaction's next capture arms it again over its own rows alone, numbered
+	 * from 1 again.
 	 */
-	const clearedAtTag = dispatched(judgeNames.tag, tagType, sortedTags, (tag) => {
-		const t = defined(byTag.get(tag), "the judged table of a tag")
-		const netting = nettings.get(t.relation.name)
-		const nettedDeltas = netting?.delivery.kind === "logged" ? netting.deltas : []
-		return [
-			eachCapture(
-				capturedCount(countSetting(t)),
-				settingsSet(
-					mapNonEmpty(t.captured, (side) =>
-						clearedSetting(
-							capturedName(
-								variable(settingVariables.prefix),
-								judgeSuffixes.captured(tagNumber(t), side.side),
-								variable(settingVariables.capture)
-							)
-						)
-					)
-				)
-			),
-			...settingsSet([
-				clearedSetting(countSetting(t)),
-				...nettedDeltas.map((d) => clearedSetting(nettedSetting(t, sideOfDelta(d).side)))
-			])
-		]
-	})
+	const tablesCleared = isNonEmpty(tables) ? capturesCleared(settings) : []
 	const armedCleared = clearedSetting(settingName(settings, judgeSuffixes.armed))
 	/**
 	 * The judge run's mark (`runDrawn`), drawn at its run's start and set back to the empty text at its end, where a part
@@ -4370,7 +4335,7 @@ export const addRules = (
 			}
 		: { drawn: [], cleared: [] }
 	const settingsCleared: ReadonlyArray<PlStatement> = [
-		...(isNonEmpty(clearedAtTag) ? [eachTag(variable(judgeNames.tags), clearedAtTag)] : []),
+		...tablesCleared,
 		...settingsSet([
 			armedCleared,
 			...runMark.cleared,
@@ -4510,10 +4475,124 @@ const judgeSuffixes = {
 	tags: "_tags",
 	locks: "_locks",
 	run: "_run",
-	count: (tag: number): string => `_c${tag}`,
-	netted: (tag: number, side: ProbeSide): string => `_n${tag}_${side === "added" ? "a" : "r"}`,
-	captured: (tag: number, side: ProbeSide): string => `_d${tag}_${side === "added" ? "a" : "r"}_`
+	count: (tag: number): string => `${tableStems.count}${tag}`,
+	netted: (tag: number, side: ProbeSide): string => `${tableStems.netted}${tag}${sideMarks[side]}`,
+	captured: (tag: number, side: ProbeSide): string =>
+		`${tableStems.captured}${tag}${sideMarks[side]}${capturedEnd}`
 } as const
+
+/**
+ * The parts of a table's settings' names (`judgeSuffixes`), which the judge's clearing composes from a tag's value
+ * (`capturesCleared`) as a capture and a netting compose them from their own table's tag: the stem of each kind, the
+ * mark of each side, and the underscore a capture's number follows.
+ */
+const tableStems = { count: "_c", netted: "_n", captured: "_d" } as const
+const sideMarks: { readonly [S in ProbeSide]: string } = { added: "_a", removed: "_r" }
+const capturedEnd = "_"
+
+/**
+ * The judge's clearing of the settings of every table it walked (`addRules` `tablesCleared`), each name composed from
+ * the tag's value and the prefix off the secret's row (`prefixAt`), so the judge's text and its plans are the same
+ * whatever tables the installation judges: the rows of each of a table's captures, from 1 to its count; then its count
+ * and its netted sides. Only a setting that holds a text is set back, so the judge sets no name no function sets. The
+ * first reads each count and leaves it; the second sets it back; neither reads a setting the other sets, so no row of
+ * either depends on the order PostgreSQL evaluates its rows in:
+ *
+ *   PERFORM set_config(<prefix> || '_d' || r2.c1::text || r4.c1 || '_' || r3.c1::text, '', true) FROM <secret> AS r1,
+ *     (SELECT DISTINCT r5.c1 FROM unnest(__tags) AS r5 (c1)) AS r2,
+ *     LATERAL generate_series(1, coalesce(nullif(current_setting(<prefix> || '_c' || r2.c1::text, true), ''), '0')::integer) AS r3 (c1),
+ *     (VALUES ('_a'), ('_r')) AS r4 (c1)
+ *     WHERE r1.ctid = '(0,1)' AND current_setting(<that name>, true) <> '';
+ *   PERFORM set_config(<prefix> || r3.c1 || r2.c1::text || r3.c2, '', true) FROM <secret> AS r1, (...) AS r2,
+ *     (VALUES ('_c', ''), ('_n', '_a'), ('_n', '_r')) AS r3 (c1, c2)
+ *     WHERE r1.ctid = '(0,1)' AND current_setting(<that name>, true) <> '';
+ */
+const capturesCleared = (settings: JudgeSettings): readonly [PlStatement, PlStatement] => {
+	const prefix = prefixAt("r1")
+	const tag = cast(col("r2", "c1"), types.text)
+	const text = (value: string): Expr => lit.text(value, types.text)
+	const joined = (parts: NonEmptyReadonlyArray<Expr>): Expr =>
+		parts.slice(1).reduce((left, right) => binary("||", left, right), parts[0])
+	const tags = derived(
+		select(
+			distinctCore(
+				[targetAs(col("r5", "c1"), "c1")],
+				[
+					{
+						kind: "function",
+						call: call("unnest", [variable(judgeNames.tags)]),
+						alias: "r5",
+						columns: { kind: "named", names: ["c1"], ordinality: false },
+						lateral: false,
+						rows: "operand"
+					}
+				],
+				[]
+			)
+		),
+		"r2",
+		false
+	)
+	const values = (
+		alias: string,
+		rows: NonEmptyReadonlyArray<ReadonlyArray<string>>,
+		columns: NonEmptyReadonlyArray<string>
+	): FromSource => ({
+		kind: "values",
+		rows: mapNonEmpty(rows, (row) => row.map(text)),
+		alias,
+		columns
+	})
+	/** `set_config(<name>, '', true)` at each row where `name` holds a text. */
+	const cleared = (from: ReadonlyArray<FromSource>, name: Expr): PlStatement => ({
+		kind: "perform",
+		query: core(
+			[{ expr: clearedSetting(name), name: { kind: "derived" } }],
+			[secretRead(settings, "r1"), tags, ...from],
+			[secretRowAt("r1"), ne(call("current_setting", [name, lit.bool(true)]), text(""))]
+		)
+	})
+	return [
+		cleared(
+			[
+				{
+					kind: "function",
+					call: call("generate_series", [
+						lit.int(1, types.integer),
+						capturedCount(joined([prefix, text(tableStems.count), tag]))
+					]),
+					alias: "r3",
+					columns: { kind: "named", names: ["c1"], ordinality: false },
+					lateral: true,
+					rows: "operand"
+				},
+				values("r4", [[sideMarks.added], [sideMarks.removed]], ["c1"])
+			],
+			joined([
+				prefix,
+				text(tableStems.captured),
+				tag,
+				col("r4", "c1"),
+				text(capturedEnd),
+				cast(col("r3", "c1"), types.text)
+			])
+		),
+		cleared(
+			[
+				values(
+					"r3",
+					[
+						[tableStems.count, ""],
+						[tableStems.netted, sideMarks.added],
+						[tableStems.netted, sideMarks.removed]
+					],
+					["c1", "c2"]
+				)
+			],
+			joined([prefix, col("r3", "c1"), tag, col("r3", "c2")])
+		)
+	]
+}
 
 /**
  * The variable of a part's judge run's mark (`partFoundings`): the UUID the judge draws at its run's start and sets in
@@ -4543,14 +4622,10 @@ const runDrawn = (settings: JudgeSettings): PlStatement => ({
  */
 const settingVariables = {
 	prefix: "__prefix",
-	set: "__set",
-	capture: "__capture"
+	set: "__set"
 } as const
 
-/**
- * The declarations of the setting variables (`settingVariables`): the prefix's and the discarded text's; the number of
- * one capture, which the judge's clearing walks, is its loop's own (`eachCapture`).
- */
+/** The declarations of the setting variables (`settingVariables`): the prefix's and the discarded text's. */
 const prefixDeclaration: PlDeclaration = { name: settingVariables.prefix, type: types.text }
 const setDeclaration: PlDeclaration = { name: settingVariables.set, type: types.text }
 
@@ -4773,18 +4848,6 @@ const dispatched = (
 	}
 	return searched(0, values.length)
 }
-
-/**
- * `FOR __capture IN 1..<count> LOOP <body> END LOOP`: `body` at each capture's number, from 1 to its table's count
- * (`capturedCount`), none where it is 0.
- */
-const eachCapture = (count: Expr, body: NonEmptyReadonlyArray<PlStatement>): PlStatement => ({
-	kind: "forRange",
-	variable: settingVariables.capture,
-	from: lit.int(1, types.integer),
-	to: count,
-	body
-})
 
 /** `FOR __tag IN SELECT DISTINCT r1.c1 FROM unnest(<tags>) AS r1 (c1) LOOP <body> END LOOP`: `body` at each tag once. */
 const eachTag = (tags: Expr, body: NonEmptyReadonlyArray<PlStatement>): PlStatement => ({

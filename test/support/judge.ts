@@ -223,6 +223,27 @@ export const settingSuffixOf = (name: Expr): string | undefined => {
 		: undefined
 }
 
+/**
+ * Whether `name` is a name the judge's clearing composes from a walked tag's value (physical/ddl/rules.ts
+ * capturesCleared): a chain of `||` that starts with the prefix its statement computes off the secret's row, never the
+ * prefix variable, holds a column of that statement's rows (the tag's value, a capture's number or a side's mark), and
+ * spells no one suffix (`settingSuffixOf`), as it names a setting of every judged table the same text does. The
+ * clearing sets back only a setting that holds a text, one another function of the judge's set.
+ */
+export const isClearedName = (name: Expr): boolean => {
+	const parts = (e: Expr): ReadonlyArray<Expr> =>
+		e.kind === "binary" && e.op === "||" && !isPrefix(e) ? [...parts(e.left), e.right] : [e]
+	const [first, ...rest] = parts(name)
+	const column = (e: Expr): boolean => e.kind === "column" || (e.kind === "cast" && column(e.expr))
+	return (
+		settingSuffixOf(name) === undefined &&
+		first !== undefined &&
+		first.kind !== "plVar" &&
+		isPrefix(first) &&
+		Arr.some(rest, column)
+	)
+}
+
 export const judgeSettingsOf = (installation: Installation): JudgeSettings => ({
 	prefix: `(SELECT 'grizzle.j' || pg_catalog.encode(pg_catalog.substring(r.${quoteIdent(secretColumn)}, 1, 16), 'hex') FROM ${printObjectName(secretOf(installation))} AS r WHERE r.ctid = '(0,1)')`,
 	secret: printObjectName(secretOf(installation)),

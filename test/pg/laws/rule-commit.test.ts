@@ -80,8 +80,8 @@ export const aJudgedTransactionWritesNoCatalogRowTakesNoPredicateLockOnTheMarker
 			{
 				file: "packages/engine/src/physical/ddl/rules.ts",
 				original:
-					"\t\t\t\t...nettedDeltas.map((d) => clearedSetting(nettedSetting(t, sideOfDelta(d).side)))\n",
-				replacement: "",
+					'\t\t\t\t\t\t[tableStems.count, ""],\n\t\t\t\t\t\t[tableStems.netted, sideMarks.added],\n\t\t\t\t\t\t[tableStems.netted, sideMarks.removed]\n',
+				replacement: '\t\t\t\t\t\t[tableStems.count, ""]\n',
 				why: "The judge leaves each netted setting its nettings set, so they hold their rows past the judge; the property fails."
 			},
 			{

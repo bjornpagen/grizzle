@@ -65,11 +65,11 @@ const planContexts = [
 /** How many of each of `planContexts` the case's warmed session holds, at the commit that stated it. */
 const held: { readonly [N in (typeof planContexts)[number]]: number } = {
 	CachedExpression: 1,
-	CachedPlan: 249,
-	CachedPlanQuery: 249,
-	CachedPlanSource: 249,
-	"PL/pgSQL function": 27,
-	"SPI Plan": 233
+	CachedPlan: 223,
+	CachedPlanQuery: 223,
+	CachedPlanSource: 223,
+	"PL/pgSQL function": 26,
+	"SPI Plan": 207
 }
 
 const widest: Gen<"widest"> = (source) => source.draw(element(["widest"] as const))
@@ -125,6 +125,13 @@ export const aWarmedSessionHoldsNoMoreThanItsBound = property.exhaust(finite(wid
 			original: '\tvalue: "force_generic_plan"\n',
 			replacement: '\tvalue: "auto"\n',
 			why: "A session plans each statement for its first values, a custom plan it frees, where it kept one generic plan: the session holds fewer CachedPlan contexts than `held` states."
+		},
+		{
+			file: "packages/engine/src/physical/ddl/rules.ts",
+			original: "\tconst tablesCleared = isNonEmpty(tables) ? capturesCleared(settings) : []\n",
+			replacement:
+				"\tconst tablesCleared = [...(isNonEmpty(tables) ? capturesCleared(settings) : []), ...tables.flatMap((t) => settingsSet([clearedSetting(settingName(settings, judgeSuffixes.count(tagNumber(t))))]))]\n",
+			why: "The judge sets back each table's count by its own name besides its clearing, a plan for each table it walks: the session holds more plans than `held` states."
 		}
 	]
 })
