@@ -3,9 +3,9 @@
  * manifest.json records grows only where a reader needs it, so a record that copies what another field, the migration
  * files or the snapshot already state fails here, not in a consumer's repository.
  *
- * - **Property:** each schema of the box drafted fresh, its recorded manifest's canonical JSON (core/canonical.ts
- *   canonicalTextOf, the compact text manifest.json writes each statement as) holds at most its bound of UTF-8 bytes per
- *   installed object, the bound the record held when it was last cut, so a field added or a copy recorded fails.
+ * - **Property:** each schema of the box drafted fresh, its manifest.json as grizzle writes it (deploy/snapshot/build.ts
+ *   writeSnapshot, the file a consumer commits, its seal and report among it) holds at most its bound of UTF-8 bytes per
+ *   installed object, the bound the file held when it was last cut, so a field added or a copy recorded fails.
  * - **Oracle:** specification: the measured bytes of each schema's record at the bound's landing.
  * - **Box, exhausted:** the shop's versions, the books' versions and the plans' closed relation, whose literal packs
  *   the record holds by their literal alone (RecordedPack).
@@ -17,7 +17,9 @@ import { assert } from "@bjornpagen/testing/assert"
 import { element, finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
-import { canonicalTextOf } from "#compiler/core/canonical.ts"
+import { writeSnapshot } from "#compiler/deploy/snapshot/build.ts"
+import { succeeded } from "#test/support/assert.ts"
+import { joined } from "#test/support/chunked.ts"
 import { firstCodes } from "#test/support/compile.ts"
 import type { SchemaDesc } from "#test/support/fixtures/ir/desc.ts"
 import { atName } from "#test/support/kernel/naming.ts"
@@ -38,13 +40,13 @@ const box: NonEmptyReadonlyArray<{
 	readonly desc: SchemaDesc
 	readonly bound: number
 }> = [
-	{ name: "shop 1", desc: shopV1, bound: 797 },
-	{ name: "shop 2", desc: shopV2, bound: 878 },
-	{ name: "shop 3", desc: shopV3, bound: 917 },
-	{ name: "shop 4", desc: shopV4, bound: 931 },
-	{ name: "books 1", desc: books1, bound: 849 },
-	{ name: "books 2", desc: books2, bound: 840 },
-	{ name: "plans", desc: plainPlans(3n), bound: 897 }
+	{ name: "shop 1", desc: shopV1, bound: 937 },
+	{ name: "shop 2", desc: shopV2, bound: 1012 },
+	{ name: "shop 3", desc: shopV3, bound: 1039 },
+	{ name: "shop 4", desc: shopV4, bound: 1056 },
+	{ name: "books 1", desc: books1, bound: 982 },
+	{ name: "books 2", desc: books2, bound: 974 },
+	{ name: "plans", desc: plainPlans(3n), bound: 1006 }
 ]
 
 /** A schema's record holds at most its bound of bytes per installed object. */
@@ -74,7 +76,8 @@ export const aSchemasManifestHoldsAtMostItsBoundOfBytesPerInstalledObject = prop
 				)
 				assert.ok(drafted !== undefined, "a draft")
 				const manifest = drafted.snapshot.manifest
-				const bytes = new TextEncoder().encode(canonicalTextOf(manifest)).length
+				const written = succeeded(writeSnapshot(drafted)).manifest
+				const bytes = new TextEncoder().encode(joined(written)).length
 				const perObject = Math.ceil(bytes / manifest.objects.length)
 				assert.ok(
 					perObject <= entry.bound,
