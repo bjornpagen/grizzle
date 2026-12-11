@@ -40,7 +40,7 @@ export const aReadBackOfAPlainInsertsRowsAtTheirKeyBindsTheRequestsKeyWhichTheUn
 			{
 				file: "packages/engine/src/write/insert/protocol.ts",
 				original:
-					"\t\t\t\t\tconst out = (f: LawField): Expr => (keyed(f) ? requested(f) : stored(f))\n",
+					"\t\t\t\t\tconst out = (f: LawField): Expr => (keyed(f) ? request(f) : stored(f))\n",
 				replacement: "\t\t\t\t\tconst out = (f: LawField): Expr => stored(f)\n",
 				why: "A withheld verdict row's key read off the stored row, as at P6 before f93b55a0's fix: the read-back reads TestSession at a column of the statement's own rows, statement 2 binding no child of unit Learner, the BorrowRefused design T's catOpen met."
 			}

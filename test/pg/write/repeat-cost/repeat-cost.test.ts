@@ -62,8 +62,8 @@ export const anInsertionWithholdsItsExactRepeatsFromItsInsertSoARepeatPaysNoGene
 		kills: [
 			{
 				file: "packages/engine/src/write/insert/protocol.ts",
-				original: "\t\tconst unstored = [not(storedRepeat(w, relation, inCol, repeats))]\n",
-				replacement: "\t\tconst unstored = [lit.bool(true)]\n",
+				original: "\t\tconst gates = [...refusals(), ...unstored]\n",
+				replacement: "\t\tconst gates = [...refusals()]\n",
 				why: "Every insertion proposing every fact: each stored fact stated again proposed to its INSERT, its generated columns computed and its CHECKs judged before its arbiter met it."
 			},
 			{

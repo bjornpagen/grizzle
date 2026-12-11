@@ -10,6 +10,7 @@ import type { Stamped } from "#compiler/ir/instant.ts"
 import { fieldNames, type LawField, type RelationInfo } from "#compiler/ir/law.ts"
 import type { Heading } from "#compiler/ir/rel.ts"
 import { namesOrUnit } from "#compiler/runtime/lower/tree.ts"
+import { noReadAfterInsert } from "#compiler/sql/after-insert.ts"
 import type {
 	Cte,
 	Expr,
@@ -218,6 +219,23 @@ const storedRepeat = (
 		})),
 		"arbiter"
 	)
+
+/**
+ * How an insert withholds the requests its INSERT never proposes (statement.ts Proposal), each arm carrying exactly what
+ * its verdicts read: `unrepeated`, its exact repeats, each the request itself, which the INSERT's source probes for and
+ * its verdicts read as every request the INSERT returned no row for; `unstored`, each request a visible stored row holds
+ * the key of, beside that row, in a CTE of its own (`cte`) the INSERT's source reads whole before it inserts, so the
+ * statement reads the relation at its requested keys once and never after its INSERT: each request's value read off
+ * it (`request`), and each field of the stored row (`stored`).
+ */
+type Withholding =
+	| { readonly kind: "unrepeated" }
+	| {
+			readonly kind: "unstored"
+			readonly cte: Cte
+			readonly request: (f: LawField) => Expr
+			readonly stored: (f: LawField) => Expr
+	  }
 
 /**
  * What a verdict row of an arbitrated insert is (see `buildInsert`), by its class, the verdict column's value: a fact
@@ -552,8 +570,67 @@ export const buildInsert = <T extends StatementText>(
 				? { kind: "none" }
 				: { kind: "verdict", probe, marker: w.cx.supply.column(internal("unique marker")) }
 		const cU = unique.kind === "verdict" ? unique.marker : undefined
-		/** Only the requested facts no stored row withholds (`repeats`). */
-		const unstored = [not(storedRepeat(w, relation, inCol, repeats))]
+		/**
+		 * The requests a visible stored row holds the key of, each beside that row, under `unstored` (statement.ts
+		 * Proposal): the statement's one read of the relation at its requested keys, one probe a request, made before its
+		 * INSERT inserts a row, since the INSERT's source reads every row of it (`withholding`) and sorts before it inserts
+		 * (`keyOrderedSource`). Read after the INSERT, a probe would meet in the index every entry the INSERT made, which
+		 * no snapshot of the statement sees: at an index of a key prefix the call's rows share (as a test's references
+		 * share their document), a probe per request walks every row the call inserted, a statement quadratic in its rows.
+		 */
+		const withholding = ((): Withholding => {
+			if (proposes === "unrepeated") {
+				return { kind: "unrepeated" }
+			}
+			const name = w.cx.supply.relation(internal("held requests"))
+			const stored = fieldColumns(all, () => w.cx.supply.column(internal("held stored column")))
+			const owner = probeKey(
+				w,
+				relation.name,
+				arbiterAccess(w, relation, inCol),
+				mapNonEmpty(all, column),
+				"arbiter"
+			)
+			return {
+				kind: "unstored",
+				cte: {
+					name,
+					materialized: "MATERIALIZED",
+					query: provedSelect(
+						"keyed",
+						[
+							...fields.map((f) => targetAs(inCol(f), inputs.of(f))),
+							...all.map((f) => targetAs(owner.at(column(f)), stored.of(f)))
+						],
+						[cteRef(r1), owner.source],
+						[]
+					)
+				},
+				request: (f) => col(name, inputs.of(f)),
+				stored: (f) => col(name, stored.of(f))
+			}
+		})()
+		if (withholding.kind === "unstored") {
+			ctes.push(withholding.cte)
+		}
+		/** Only the requested facts no stored row withholds: under `unrepeated`, none a stored row repeats at `repeats`
+		 * (`storedRepeat`); under `unstored`, none the held requests hold. */
+		const unstored = ((): ReadonlyArray<Expr> => {
+			switch (withholding.kind) {
+				case "unrepeated":
+					return [not(storedRepeat(w, relation, inCol, repeats))]
+				case "unstored":
+					return [
+						notExists(writtenSublink, () =>
+							simpleSelect(
+								[target(integer(1))],
+								[cteRef(withholding.cte.name)],
+								pk.map((f) => same(f, inCol(f), withholding.request(f)))
+							)
+						)
+					]
+			}
+		})()
 		/** The refusals that gate every row the statement reads of its requests, the INSERT's and the withheld stored
 		 * facts' alike: the same-key pair and the probe's refusal, each of which the statement raises before any verdict
 		 * of those rows; stated afresh at each place that reads them. */
@@ -628,6 +705,7 @@ export const buildInsert = <T extends StatementText>(
 		 * (occupantVerdict). */
 		const metClass = (
 			stored: (f: LawField) => Expr,
+			request: (f: LawField) => Expr,
 			first: ReadonlyArray<{ readonly when: Expr; readonly result: Expr }>,
 			compared: ReadonlyArray<LawField>
 		): Expr => {
@@ -636,7 +714,7 @@ export const buildInsert = <T extends StatementText>(
 					? [
 							{
 								when: factEq(
-									{ fields: compared, typeOf: (f) => f.type, left: stored, right: inCol },
+									{ fields: compared, typeOf: (f) => f.type, left: stored, right: request },
 									w.names
 								),
 								result: integer(verdictClass.met)
@@ -664,9 +742,9 @@ export const buildInsert = <T extends StatementText>(
 		 *   (statement.ts PutPayload `recount`), its own unchanged whatever it holds as its stratum found it.
 		 */
 		const withheld = (cv: string): ReadonlyArray<SetCore> => {
-			const marks = [...notPaired, ...zero, ...keyRequested(requested)]
-			switch (proposes) {
-				case "unrepeated":
+			switch (withholding.kind) {
+				case "unrepeated": {
+					const marks = [...notPaired, ...zero, ...keyRequested(requested)]
 					return [
 						provedCore(
 							"keyed",
@@ -688,15 +766,11 @@ export const buildInsert = <T extends StatementText>(
 							]
 						)
 					]
+				}
 				case "unstored": {
-					const owner = probeKey(
-						w,
-						relation.name,
-						arbiterAccess(w, relation, inCol),
-						mapNonEmpty(all, column),
-						"arbiter"
-					)
-					const stored = (f: LawField): Expr => owner.at(column(f))
+					const { stored } = withholding
+					/** The request, read off the held requests (`withholding`), every value the statement computes of it. */
+					const request = requestedValue(w, relation, fields, withholding.request)
 					/** A field the probe's key equates the stored row with its request at, its scalar key's every field or a
 					 * range key's compared ones, read off the request, the value the INSERT proposes there: so every verdict
 					 * row's key is the request's, whichever arm it comes through, and a reader of the verdict rows reads
@@ -704,17 +778,19 @@ export const buildInsert = <T extends StatementText>(
 					 * overlaps the request's without equalling it. */
 					const keyed = (f: LawField): boolean =>
 						arbiter.kind === "range" ? arbiter.equal.includes(f) : pk.includes(f)
-					const out = (f: LawField): Expr => (keyed(f) ? requested(f) : stored(f))
+					const out = (f: LawField): Expr => (keyed(f) ? request(f) : stored(f))
 					const compared = spec.of === "put" && spec.half === "recount" ? [] : payload
 					return [
 						provedCore(
 							"keyed",
 							[
 								...outFields.map((f) => targetAs(out(f), retCol(f))),
-								targetAs(metClass(stored, [], compared), cv),
-								...marks
+								targetAs(metClass(stored, withholding.request, [], compared), cv),
+								...notPaired,
+								...zero,
+								...keyRequested(request)
 							],
-							[cteRef(r1), owner.source],
+							[cteRef(withholding.cte.name)],
 							refusals()
 						)
 					]
@@ -762,6 +838,7 @@ export const buildInsert = <T extends StatementText>(
 					targetAs(
 						metClass(
 							(f) => col(r2, retCol(f)),
+							inCol,
 							[{ when: not(col(r2, mark)), result: integer(verdictClass.inserted) }],
 							payload
 						),
@@ -910,16 +987,18 @@ export const buildInsert = <T extends StatementText>(
 					met: { columns: returned, conditions: [eq(verdict(cV), integer(verdictClass.met))] }
 				}
 			: { cte: rv, kind: "added", added: { columns: returned, conditions: inserted } }
+		const ast: Select = {
+			...returnedRows(
+				"keyed",
+				outFields.map((f) => returnedColumn(verdictAt(f), f.type, retCol(f))),
+				[cteRef(rv)],
+				[...(guarded === undefined ? [] : [guarded.guard()]), ...inserted]
+			),
+			with: { kind: "ctes", recursive: false, ctes }
+		}
+		noReadAfterInsert(ast)
 		return {
-			ast: {
-				...returnedRows(
-					"keyed",
-					outFields.map((f) => returnedColumn(verdictAt(f), f.type, retCol(f))),
-					[cteRef(rv)],
-					[...(guarded === undefined ? [] : [guarded.guard()]), ...inserted]
-				),
-				with: { kind: "ctes", recursive: false, ctes }
-			},
+			ast,
 			role: "member",
 			result,
 			needs: inputNeeds(input),

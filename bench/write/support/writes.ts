@@ -41,6 +41,7 @@ import {
 } from "#bench/harness/outcome.ts"
 import type { TransactionPlan, TransactionStatement } from "#bench/harness/transaction.ts"
 import { type Fixture, GateSetupError, installFixture } from "#bench/query/support/kit.ts"
+import type { Advice } from "#compiler/core/advice.ts"
 import { type CompileError, isCompileError } from "#compiler/core/errors.ts"
 import { isRecord } from "#compiler/core/record.ts"
 import { trusted, trustedJson } from "#compiler/core/trusted.ts"
@@ -48,6 +49,7 @@ import type { WriteOutcome } from "#compiler/live/index.ts"
 import { snapshotGuardName } from "#compiler/physical/ddl/ledger.ts"
 import { type RowDecoder, transactionClock } from "#compiler/plan/common.ts"
 import type { WriteStepResult } from "#compiler/runtime/write/steps.ts"
+import { noAdvice } from "#compiler/sql/advice.ts"
 import type { Insert, SqlStatement, With } from "#compiler/sql/ast.ts"
 import { identityHooks, transformStatement } from "#compiler/sql/transform.ts"
 import type { ParamMap } from "#compiler/types/core/phantom.ts"
@@ -885,14 +887,16 @@ const realized = (
  * applies one (adapter/db/handles.ts) before its outcome is classified as a call's: its host call read as the served
  * change reads it (adapter/served/load.ts ChangeCall), `facts` given only where its ChangeSet holds array members; its
  * inputs fitted on the host (apply/run.ts fitWrite), a same-key pair the host already refuses its InvariantRejected
- * before any SQL; else its one transaction (apply/run.ts runWrite) on a session of the Db's pool.
+ * before any SQL; else its one transaction (apply/run.ts runWrite) on a session of the Db's pool, its plans made
+ * under `advice`, its program's as a served change's are, or none as under an installation whose advice is `absent`.
  * Its failure is the runtime's ApplyError, so a TransientFailure keeps its reason.
  */
 const appliedChange = (
 	ctx: ServedDbContext,
 	change: LoadedChange,
 	facts: CallFacts,
-	params: ParamMap
+	params: ParamMap,
+	advice: Advice
 ): Effect.Effect<WrittenOutcome, ApplyError> =>
 	Effect.gen(function* () {
 		const call = change.call
@@ -901,12 +905,7 @@ const appliedChange = (
 			Effect.mapError(inputApplyError)
 		)
 		const fitted = yield* fitWrite(
-			dbChangeFrame(
-				ctx,
-				change.entry.program.immediate,
-				change.entry.program.advice,
-				transactionFrameClock
-			),
+			dbChangeFrame(ctx, change.entry.program.immediate, advice, transactionFrameClock),
 			change.entry,
 			host,
 			change.reads,
@@ -983,7 +982,7 @@ const observedArtifact = (
 							attempted: attemptedOf(value, failure, labelOf)
 						})
 					}
-					return appliedChange(observed, running, facts, params).pipe(
+					return appliedChange(observed, running, facts, params, running.entry.program.advice).pipe(
 						Effect.map((value): ObservedValue => observedOutcome(value)),
 						applyAnswerOf,
 						Effect.catchTag("TransientFailure", (error) =>
@@ -1096,6 +1095,26 @@ export const explainedChange = (
 	changes: unknown,
 	params: ParamMap
 ): Effect.Effect<ReadonlyArray<Explained>, MalformedPlan, Substrate> =>
+	explainedUnder(opened, changes, params, "program")
+
+/**
+ * The plans of one application of a ChangeSet value as explainedChange makes them, each planned under no plan advice,
+ * as an installation whose advice is `absent` plans them (config PlanAdvice): PostgreSQL choosing every plan by cost.
+ */
+export const explainedUnadvised = (
+	opened: OpenedDb,
+	changes: unknown,
+	params: ParamMap
+): Effect.Effect<ReadonlyArray<Explained>, MalformedPlan, Substrate> =>
+	explainedUnder(opened, changes, params, "none")
+
+/** The plans of explainedChange, made under the program's advice or under none. */
+const explainedUnder = (
+	opened: OpenedDb,
+	changes: unknown,
+	params: ParamMap,
+	advised: "program" | "none"
+): Effect.Effect<ReadonlyArray<Explained>, MalformedPlan, Substrate> =>
 	Effect.gen(function* () {
 		const observed = yield* observedChange(opened, changes, attemptLabel, { kind: "none" })
 		const texts = new Set(
@@ -1128,7 +1147,8 @@ export const explainedChange = (
 				ctx,
 				{ ...variantOf(opened.ctx, loaded.variants), entry: compiled.entry },
 				callFactsOf(parsed),
-				params
+				params,
+				advised === "program" ? compiled.entry.program.advice : noAdvice
 			)
 		}).pipe(Effect.orDie, Effect.exit)
 		const methods = yield* Effect.orDie(indexMethods((yield* Substrate).admin.queryValues))

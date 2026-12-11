@@ -200,6 +200,22 @@ relative to the repository root; engine paths are under `packages/engine/src/`.
 
 ### Slower writes and migrations
 
+- **READ-AFTER-OTHER-INSERT.** An insert statement reads its own relation only before its INSERT (sql/after-insert.ts
+  noReadAfterInsert, an ICE in write/insert/protocol.ts buildInsert), but a statement of several parts that insert into
+  one relation (a parted single statement of two inserts of one relation, as ChangeSet.insertAll's keys, or a family
+  owner's stratum) still probes that relation in a later part after an earlier part's INSERT: each probe meets every
+  entry the earlier INSERT made, dead to the statement's snapshot, where PostgreSQL reaches it through an index of a
+  prefix the rows share (no plan advice, a table counted empty). The bound: each probe of a relation in a statement
+  meets no entry the statement inserted, so a part's reads of a relation stand before every INSERT into it. Witness to
+  write: test/pg/write/held-before-insert's budget over two parts inserting one document's references. Owner:
+  PUBLISH-REGRESS.
+- **NO-ADVICE-KEY-TIE.** With no plan advice (planAdvice `absent`, PlanetScale), a keyed probe planned while its table
+  is empty or of unknown size ties between its key's unique index and any index whose prefix it binds, and PostgreSQL
+  keeps the index made last: qti-pie's createTestPublished at 20,000 references ran its COMMIT judge of the rule
+  `xml_slot fill in xml_slot_reference` through (xml, extractor, start, name) with place a filter, 10,000 rows filtered
+  a probe, 31 s (quadratic in the call's references). Analysed, the same probe takes the primary key. The bound: a
+  keyed probe reaches its key's index whatever the statistics. Owner: F-LOCKCUT (the no-advice plan law).
+
 - **SHARED-DERIVATION.** A derived relation that only its schema's laws read is live where its upkeep would run at
   served writes (analysis/derived/storage.ts, `unserved`): no table, each law over it judged on its definition at the
   keys a write touched. The judge derives it again in the statement of every law over it, so its base tables are read

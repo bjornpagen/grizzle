@@ -65,8 +65,8 @@ export const aPutRoutesThroughThePairOnlyTheRowsThatMoveAUniqueValueAndUpdatesEv
 			},
 			{
 				file: "packages/engine/src/write/insert/protocol.ts",
-				original: "\t\tconst unstored = [not(storedRepeat(w, relation, inCol, repeats))]\n",
-				replacement: "\t\tconst unstored = [lit.bool(true)]\n",
+				original: "\t\tconst gates = [...refusals(), ...unstored]\n",
+				replacement: "\t\tconst gates = [...refusals()]\n",
 				why: "The split's insert half proposing every fact put: each row its UPDATE wrote proposed again, met at the arbiter and returned by its DO SELECT, an Insert row and an index probe each where none is due."
 			}
 		]

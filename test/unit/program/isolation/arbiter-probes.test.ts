@@ -86,9 +86,9 @@ export const anInsertsProbesAtTheWrittenRelationsWholeKeyAreItsArbitration = pro
 		kills: [
 			{
 				file: "packages/engine/src/write/insert/protocol.ts",
-				original: '\t\t\t\t\t\tmapNonEmpty(all, column),\n\t\t\t\t\t\t"arbiter"\n',
-				replacement: '\t\t\t\t\t\tmapNonEmpty(all, column),\n\t\t\t\t\t\t"key"\n',
-				why: "The generator marks the withheld stored row's read a lookup, as before GREEN4: an owner's insert reads it at the call's own rows as a counted or negated read, a group of FoundRow's derived unit, and borrows that unit exclusively in flight at each row's key; the property fails."
+				original: '\t\t\t\tmapNonEmpty(all, column),\n\t\t\t\t"arbiter"\n',
+				replacement: '\t\t\t\tmapNonEmpty(all, column),\n\t\t\t\t"key"\n',
+				why: "The generator marks the held requests' read of the stored row a lookup, as before GREEN4: an owner's insert reads it at the call's own rows as a counted or negated read, a group of FoundRow's derived unit, and borrows that unit exclusively in flight at each row's key; the property fails."
 			},
 			{
 				file: "packages/engine/src/program/isolation/extract.ts",

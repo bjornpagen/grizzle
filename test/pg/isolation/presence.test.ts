@@ -130,15 +130,15 @@ export const eachChildsWindowsAreTheStretchesOfItsStoredWindowsAndItsCommittedRe
 			},
 			{
 				file: "packages/engine/src/write/insert/protocol.ts",
-				original: "\t\tconst unstored = [not(storedRepeat(w, relation, inCol, repeats))]\n",
-				replacement: "\t\tconst unstored: ReadonlyArray<Expr> = []\n",
+				original: "\t\tconst gates = [...refusals(), ...unstored]\n",
+				replacement: "\t\tconst gates = [...refusals()]\n",
 				why: "An insertion into a range key, and a put's insert half, propose every requested fact, a stored window among them, while the statement still names the arbiter unseen (InsertResult `unseen`): a mark after a committed mark of its window, or a beacon whose window is the one a committed beacon left, meets the exclusion constraint's 23P01, an UnseenOccupant with no concurrent transaction, where it is an exact repeat, unchanged, and the call fails."
 			},
 			{
 				file: "packages/engine/src/write/insert/protocol.ts",
-				original: "\t\tconst unstored = [not(storedRepeat(w, relation, inCol, repeats))]\n",
+				original: "\t\tconst gates = [...refusals(), ...unstored]\n",
 				replacement:
-					'\t\tconst unstored = spec.of === "put" && variant === "rangeKey" ? [] : [not(storedRepeat(w, relation, inCol, repeats))]\n',
+					'\t\tconst gates = spec.of === "put" && variant === "rangeKey" ? [...refusals()] : [...refusals(), ...unstored]\n',
 				why: "A range key's put half proposes every fact, the occupant equal to it that its deletion kept among them: a beacon that waited at the borrow for one at its child whose window its hull equals, such as the kept case's second beacon, meets the exclusion constraint's 23P01 on its own unchanged, and the call fails (qti-pie's same-instant beacons alike)."
 			},
 			{
