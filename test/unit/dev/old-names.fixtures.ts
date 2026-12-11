@@ -23,6 +23,14 @@
  * No delivery, cardinality or value of grizzle's means a value that may be absent (AGENTS.md, "No optional"): the
  * attachment delivery that did, an option, is no literal anywhere the scan reads, in any quote, a document's code span
  * among them (optionalDeliveries), so no source, test or document states it again.
+ *
+ * A rule's and a row's builder members are their own values', spelt as grizzle spells them now, in every file the scan
+ * reads, the engine's own docs included (builderCallsOf): inside a rule's callback, `.rule((r) => …)`, its value is
+ * called only by a member a rule holds (ruleMembers, which the typed Rule's keys state, so a member it gains or loses
+ * moves the scan with it), never by `r.eq(…)` or `r.param(…)`, which are `Logic.eq(…)` and `param(…)`; and inside a row
+ * check's or a selection's callback, `check("Name", R, (row) => …)` or `select(R, (row) => …)`, a row holds its fields
+ * alone, so no call is made on it (`row.eq(…)` is `Logic.eq(…)`, `row.charLength(x)` is `Text.charLength(x)`). A
+ * program a test builds as a string is held so before tsgo reads it, at the scan's cost, not the population's.
  */
 import * as g from "@bjornpagen/grizzle"
 import * as gClient from "@bjornpagen/grizzle/client"
@@ -33,6 +41,7 @@ import * as gHttp from "@bjornpagen/grizzle/http"
 import * as gRuntime from "@bjornpagen/grizzle/runtime"
 import { regex } from "arkregex"
 import { Array as Arr, Effect, FileSystem, Path, Record, String as Str } from "effect"
+import type { Rule } from "#compiler/public/query.ts"
 import { directoryEntries, repoRoot } from "#test/support/files.ts"
 
 /** Names no entry exports any more, each spelt nowhere: a word match anywhere in a file is an old spelling. */
@@ -346,6 +355,111 @@ const oldWordsOf = (file: string, text: string): ReadonlyArray<string> => {
 	)
 }
 
+/**
+ * The members a rule's value holds, each by name: a record over the typed Rule's string keys, so the list is exactly
+ * those keys, every one listed and none more.
+ */
+const ruleMembers: ReadonlySet<string> = new Set(
+	Record.keys({
+		match: true,
+		where: true,
+		find: true,
+		interior: true,
+		relation: true,
+		tokens: true,
+		split: true,
+		rest: true,
+		decodedPath: true,
+		resolvedWithin: true,
+		splitLast: true,
+		srcset: true,
+		srcsetTrail: true,
+		series: true,
+		not: true,
+		exists: true,
+		allen: true,
+		pointIn: true,
+		intersection: true,
+		difference: true,
+		pack: true,
+		range: true,
+		count: true,
+		sum: true,
+		mean: true,
+		min: true,
+		max: true
+	} satisfies globalThis.Record<Extract<keyof Rule<unknown>, string>, true>)
+)
+
+/** A callback's one parameter, its name captured, an annotation allowed, up to its arrow. */
+const callbackParameter = "\\(?\\s*([A-Za-z_$][\\w$]*)\\s*(?::[^)=]*)?\\)?\\s*=>"
+
+/**
+ * The builders whose callback is given a rule or a row, each by the opening of its call up to the callback's arrow and
+ * which of the callback parameter's members is its own: a rule's are ruleMembers; a row holds only its fields, so none.
+ */
+const builderCallbacks: ReadonlyArray<readonly [RegExp, string, (member: string) => boolean]> = [
+	[
+		regex.as(`\\.rule\\(\\s*${callbackParameter}`, "g"),
+		"a rule",
+		(member) => ruleMembers.has(member)
+	],
+	[
+		regex.as(
+			`(?<![\\w$.])(?:check\\(\\s*["'][^"']*["']\\s*,[^(),]*|select\\([^(),]*),\\s*${callbackParameter}`,
+			"g"
+		),
+		"a row",
+		() => false
+	]
+]
+
+/**
+ * Where the callback's body that starts at `from` ends: the close of the call it is an argument of, its parentheses
+ * counted outside the quoted strings it holds, each of which ends on its own line.
+ */
+const bodyEnd = (text: string, from: number): number => {
+	let depth = 0
+	let at = from
+	while (at < text.length) {
+		const c = text[at]
+		if (c === '"' || c === "'") {
+			at += 1
+			while (at < text.length && text[at] !== c && text[at] !== "\n") {
+				at += text[at] === "\\" ? 2 : 1
+			}
+		} else {
+			depth += c === "(" ? 1 : c === ")" ? -1 : 0
+			if (depth < 0) {
+				return at
+			}
+		}
+		at += 1
+	}
+	return text.length
+}
+
+/** The calls `text` makes on a rule's or a row's callback parameter of a member that value does not hold, each by its line. */
+const builderCallsOf = (file: string, text: string): ReadonlyArray<string> =>
+	Arr.flatMap(builderCallbacks, ([opening, what, holds]) =>
+		Arr.flatMap(Arr.fromIterable(Str.matchAll(opening)(text)), (callback) => {
+			const name = callback[1] ?? ""
+			const from = (callback.index ?? 0) + callback[0].length
+			const body = Str.slice(from, bodyEnd(text, from))(text)
+			const calls = regex.as(
+				`(?<![\\w$])(?<!(?<!\\.)\\.)${Str.replaceAll("$", "\\$")(name)}\\.([A-Za-z_$][\\w$]*)\\(`,
+				"g"
+			)
+			return Arr.flatMap(Arr.fromIterable(Str.matchAll(calls)(body)), (call) =>
+				holds(call[1] ?? "")
+					? []
+					: [
+							`${file}:${lineAt(text, from + (call.index ?? 0))}: "${call[0]}" calls ${what}'s member it does not hold, an old spelling (Logic, param, Text)`
+						]
+			)
+		})
+	)
+
 /** The files of the repository's root the scan reads: its documents, its configurations and its manifest. */
 const rootFiles = [
 	"README.md",
@@ -413,7 +527,11 @@ export const oldSpellingsOf = (checkout: string, file: string) =>
 		const fs = yield* FileSystem.FileSystem
 		const path = yield* Path.Path
 		const text = yield* fs.readFileString(path.join(checkout, file))
-		const retired = [...retiredWordsOf(file, text), ...optionalDeliveriesOf(file, text)]
+		const retired = [
+			...retiredWordsOf(file, text),
+			...optionalDeliveriesOf(file, text),
+			...builderCallsOf(file, text)
+		]
 		if (isSource(file)) {
 			return [...oldWordsOf(file, text), ...retired]
 		}

@@ -1026,8 +1026,9 @@ export const select = builder(
 
 /**
  * contained(source, target): every tuple of the source side is one of the target side's. A target selected by
- * equalities that fix fields beyond its terms, `on(select(T, (t) => t.and([t.eq(t.kind, "x"), t.eq(t.root, t.id)])),
- * "id")`, meets the source's tuples there.
+ * equalities that fix fields beyond its terms,
+ * `on(select(T, (t) => Logic.and([Logic.eq(t.kind, "x"), Logic.eq(t.root, t.id)])), "id")`, meets the source's tuples
+ * there.
  */
 export const contained = builder(
 	"contained",

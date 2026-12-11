@@ -54,7 +54,7 @@ const memberOf = (i: number, kind: MemberForm["kind"]): string => {
 		case "query":
 			return `query(S).rule((q) => {
 	const stored = v(R${i}, "stored")
-	return q.match(R${i}, stored).where(q.eq(stored.package, q.param("package", Name))).find(stored)
+	return q.match(R${i}, stored).where(Logic.eq(stored.package, param("package", Name))).find(stored)
 })`
 		case "array":
 			return `facts${i}`
@@ -146,7 +146,7 @@ export const Writer = role(E, "writer", wholeEntriesOf(E), { writes: wholeWrites
 ${factsOf(shape)}export const written = ChangeSet.empty(S)
 	.delete(P, query(S).rule((q) => {
 	const stored = v(P, "stored")
-	return q.match(P, stored).where(q.eq(stored.package, q.param("package", Name))).find(stored)
+	return q.match(P, stored).where(Logic.eq(stored.package, param("package", Name))).find(stored)
 }))
 ${membersOf(shape)}
 export const change = ChangeSet.union(written, ChangeSet.empty(E))

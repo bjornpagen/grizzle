@@ -3,7 +3,8 @@
  * member of the pg namespace, no name gone from every entry, no old name read off an entry's namespace or imported from
  * a public module, no contract entry, in a document no code span of an old name and no word of a name's history, in
  * a package's source no old word in a text it shows its user, and nowhere, a path, an identifier, a key, a literal, a
- * comment or a word, a range's or a domain's retired name, the engine's internals included, but where another owner
+ * comment or a word, a range's or a domain's retired name, the engine's internals included, and no call on a rule's
+ * or a row's callback parameter of a member that value does not hold (`r.eq`, `r.param`, `row.eq`), but where another owner
  * spells it (PostgreSQL's, Effect's tracer's, the testing library's, the command-line generator's OpenAPI contract).
  * The documents (README, CONTRIBUTING, SKILL and docs/), the root's configurations, the tests, the benchmarks,
  * the scripts and the packages' sources are read whole, so a program a test builds as a string is held as a module
@@ -74,6 +75,27 @@ export const noFileSpellsGrizzlesApiAsItWasSpeltBefore = property.exhaust(oldNam
 			original: '\t\t\t\t\t\t"export type Expect<T extends true> = T",',
 			replacement: '\t\t\t\t\t\t"export type Expect<T extends true> = T // typeof pg.bigint",',
 			why: "A program a test builds as a string reads the pg namespace, which tsgo then reports as no name: an embedded old spelling the scan must find as it finds one in a module."
+		},
+		{
+			file: "test/types/changeset/budget/members.ts",
+			original:
+				'return q.match(P, stored).where(Logic.eq(stored.package, param("package", Name))).find(stored)',
+			replacement:
+				'return q.match(P, stored).where(q.eq(stored.package, q.param("package", Name))).find(stored)',
+			why: "A program a test builds as a string calls its rule's eq and param, members the rule no longer holds: tsgo refuses it only when the cost gate compiles it, and the scan must refuse it first."
+		},
+		{
+			file: "docs/reads-and-writes.md",
+			original: "(b) => Logic.eq(b.bits, Num.floatBits(b.value))",
+			replacement: "(b) => b.eq(b.bits, Num.floatBits(b.value))",
+			why: "The reference's row check calls a row's eq, which a row no longer holds: a reader learns a spelling grizzle refuses."
+		},
+		{
+			file: "packages/engine/src/schema/api.ts",
+			original:
+				'`on(select(T, (t) => Logic.and([Logic.eq(t.kind, "x"), Logic.eq(t.root, t.id)])), "id")`',
+			replacement: '`on(select(T, (t) => t.and([t.eq(t.kind, "x"), t.eq(t.root, t.id)])), "id")`',
+			why: "The engine's own account of contained shows a selection calling its row's and and eq, which a row no longer holds: the API's doc teaches the old spelling at the call site."
 		}
 	]
 })
