@@ -9,21 +9,32 @@
  * whoever writes the relation: no ChangeSet's write would hold it either.
  *
  * The box: Seen's Visit(no, seq), keyed by no, insert-only and outside every unit, and Note(doc, no, seen), keyed by
- * (doc, no) under the unit Docs at its doc, mutable. Role `member` puts Notes through its query Visited, the Notes whose
- * seen a Visit holds, at Visit's key `no` or at `seq`, no key of it. Visit is inserted by role `admin` through a
- * ChangeSet (`record`), by `admin` with no program, by `zed` and `admin` with none, declared in that order, or by
- * `admin` through `record` and by `zed` with none: 4 × 2 = 8 cases. Where `zed` and `admin` write it directly, the
- * installation's writes are also taken over two logins, `one` holding `zed` and then `two` holding `admin`.
+ * (doc, no) under the unit Docs at its doc, mutable. Role `member` writes Notes through its query Visited, the Notes
+ * whose seen a Visit holds, at Visit's key `no` or at `seq`, no key of it, by two members: `act` puts a Note, and `drop`
+ * deletes the Note at a doc and a no. Visit is inserted by role `admin` through a ChangeSet (`record`), by `admin` with
+ * no program, by `zed` and `admin` with none, declared in that order, or by `admin` through `record` and by `zed` with
+ * none: 4 × 2 = 8 cases. Where `zed` and `admin` write it directly, the installation's writes are also taken over two
+ * logins, `one` holding `zed` and then `two` holding `admin`.
  *
- * Oracle: the specification. The put reads Visit in three statements (visitReads): its precheck, which decides the call
- * as the writes after it do, so its read is judged as theirs; its stash; and its delete. Read at Visit's key, the
- * precheck's and the stash's read bind a whole key of an insert-only fact and need no lock, and the delete's reads
- * Visit's group, which each ChangeSet's insert of Visit borrows exclusively at its no: the put borrows it shared at each
- * no it reads and is held where ChangeSets alone write Visit, no insert there committing between its precheck and its
- * write; otherwise it faults as the direct writers' (admin; admin and zed; zed), its refusal reading "... that role
- * admin writes by direct SQL, which borrows no lock, ...: write Visit in role admin through a ChangeSet, whose writes
- * borrow the group's lock". Read at seq, no read binds a key, and each of the three faults, whoever writes Visit. Over
- * the two logins, Visit is written directly by admin and zed, in that order.
+ * Oracle: the specification. Each member's reads of Visit that decide a write (visitReads), each by its statement and
+ * mode:
+ *
+ * - `act`'s precheck (statement 1) reads the Visit its proposed row has seen, positive, deciding the call as the writes
+ *   after it do. Read at Visit's key it binds a whole key of an insert-only fact and needs no lock. Its one write,
+ *   INSERT ... ON CONFLICT DO UPDATE (write/put/choose.ts), reads Visit only through the role's row policy over the
+ *   row it proposes (WITH CHECK) and over the stored row it meets (PostgreSQL 19 nodeModifyTable.c
+ *   ExecOnConflictUpdate, WCO_RLS_CONFLICT_CHECK), each refusing a row and keeping none from the statement, at the
+ *   snapshot that writes it (program/isolation/extract.ts memberFacts): no fact, no borrow, no fault.
+ * - `drop`'s DELETE (statement 0) finds the Note through the role's view of Visited and through the row policy's USING
+ *   over the stored row, each reading the Visit the stored Note has seen, positive, and the view's key counting it:
+ *   reads of Visit's group, which each ChangeSet's insert of Visit borrows exclusively at its no. The delete borrows
+ *   it shared at each no it reads and is held where ChangeSets alone write Visit; otherwise each read faults as the
+ *   direct writers' (admin; admin and zed; zed), its refusal reading "... that role admin writes by direct SQL, which
+ *   borrows no lock, ...: write Visit in role admin through a ChangeSet, whose writes borrow the group's lock".
+ *
+ * Read at seq, no read binds a key: `act`'s precheck faults as a group by seq no lock serves, and `drop`'s reads as
+ * rows of no one group and a count of rows no lock holds absent, whoever writes Visit. Over the two logins, Visit is
+ * written directly by admin and zed, in that order.
  */
 
 import { isNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
@@ -65,7 +76,7 @@ const caseGen: Gen<Case> = (s) => ({
 const Visit = relation("Visit", { no: int4, seq: int4 }, ["no"])
 const Note = relation("Note", { doc: int4, no: int4, seen: int4 }, ["doc", "no"])
 
-/** The schema and roles of a case: `member`'s put of the Notes a Visit has seen, and Visit's writers. */
+/** The schema and roles of a case: `member`'s put and delete of the Notes a Visit has seen, and Visit's writers. */
 const worldOf = (c: Case) => {
 	const Seen = schema("Seen", [Visit, Note], [unit("Docs", { doc: int4 }), mutable(Note)])
 	const visited = query(Seen).rule((r) => {
@@ -92,7 +103,10 @@ const worldOf = (c: Case) => {
 	)
 	const zed = role(Seen, "zed", { Visit }, { writes: { Visit: "insert" }, contexts: [], scope: {} })
 	const put = workload(member, {
-		act: ChangeSet.empty(member).put(member.relations.Visited, note)
+		act: ChangeSet.empty(member).put(member.relations.Visited, note),
+		drop: ChangeSet.empty(member).deleteWhere({
+			Visited: { doc: param("doc", int4), no: param("no", int4) }
+		})
 	})
 	const record = workload(admin, {
 		record: ChangeSet.empty(admin).insert(
@@ -103,7 +117,7 @@ const worldOf = (c: Case) => {
 	return { Seen, member, admin, zed, put, record }
 }
 
-/** The login of a case: `member`'s put beside Visit's writers as drawn. */
+/** The login of a case: `member`'s put and delete beside Visit's writers as drawn. */
 const loginOf = (c: Case) => {
 	const { Seen, member, admin, zed, put, record } = worldOf(c)
 	switch (c.writers) {
@@ -138,19 +152,21 @@ const directWriters = (
 }
 
 /**
- * The put's reads of Visit, each by its statement and mode: its precheck's (1), the Visit the proposed row has seen,
- * positive, as the writes it lets run read it; its stash's (2), the proposed rows' Visit, positive; and its delete's
- * (3), the stored Note's Visit, positive. Read at no, each is either a whole key of an insert-only fact (`fact`) or a
- * read of Visit's group (`group`), held by the group's lock where ChangeSets alone write Visit and the direct writers'
- * fault otherwise; read at seq, each is the fault `atSeq`, a read of no one group.
+ * Each member's reads of Visit that decide its writes, by the member, its statement and mode (the module's doc): `act`'s
+ * precheck's (1), the Visit the proposed row has seen, positive; `drop`'s DELETE's (0), the Visit the stored Note has
+ * seen, positive, and the view's key's count of it. Read at no, each is either a whole key of an insert-only fact
+ * (`fact`) or a read of Visit's group (`group`), held by the group's lock where ChangeSets alone write Visit and the
+ * direct writers' fault otherwise; read at seq, each is the fault `atSeq`, a read of no one group.
  */
 const visitReads: ReadonlyArray<{
+	readonly member: "act" | "drop"
 	readonly statement: number
 	readonly mode: ReadMode
 	readonly atNo: "fact" | "group"
 	readonly atSeq: BorrowFault
 }> = [
 	{
+		member: "act",
 		statement: 1,
 		mode: "positive",
 		atNo: "fact",
@@ -162,33 +178,30 @@ const visitReads: ReadonlyArray<{
 		}
 	},
 	{
-		statement: 2,
-		mode: "positive",
-		atNo: "fact",
-		atSeq: {
-			statement: 2,
-			relation: "Visit",
-			kind: "borrow",
-			detail: "its group by seq is neither a family's counted members nor a whole declared key"
-		}
-	},
-	{
-		statement: 3,
+		member: "drop",
+		statement: 0,
 		mode: "positive",
 		atNo: "group",
 		atSeq: {
-			statement: 3,
+			statement: 0,
 			relation: "Visit",
 			kind: "borrow",
 			detail: "it reads rows of no one group"
 		}
+	},
+	{
+		member: "drop",
+		statement: 0,
+		mode: "counted",
+		atNo: "group",
+		atSeq: { statement: 0, relation: "Visit", kind: "absence", mode: "counted" }
 	}
 ]
 
 /** A read of a group whose roles write it by direct SQL is their fault, and its refusal names them and the fix. */
 export const aReadOfAGroupThatRolesWriteByDirectSqlFaultsAsTheirsAndItsRefusalNamesThemAndTheFix =
 	property.exhaust(finite(caseGen), {
-		box: "Seen's Visit(no, seq), insert-only outside every unit, and Note under unit Docs, mutable; member puts the Notes a Visit at no or at seq has seen; Visit written through a ChangeSet, by one direct role, by two declared out of order, or by both a ChangeSet and a direct role",
+		box: "Seen's Visit(no, seq), insert-only outside every unit, and Note under unit Docs, mutable; member puts and deletes the Notes a Visit at no or at seq has seen; Visit written through a ChangeSet, by one direct role, by two declared out of order, or by both a ChangeSet and a direct role",
 		needs: {},
 		situations: [
 			"Visit written through a ChangeSet",
@@ -211,57 +224,65 @@ export const aReadOfAGroupThatRolesWriteByDirectSqlFaultsAsTheirsAndItsRefusalNa
 								: "Visit written through a ChangeSet and by a direct role"
 				)
 				k.note(c.read === "at no" ? "Visit read at its key" : "Visit read at no key")
-				const members = compiledMembers(changeLogin(loginOf(c)))
-				const puts = Arr.filter(members, (m) => m.role === "member")
-				const faults: ReadonlyArray<BorrowFault> = Arr.flatMap(
-					puts,
-					(m) => m.entry.compiled.locks.faults
+				const members = Arr.filter(
+					compiledMembers(changeLogin(loginOf(c))),
+					(m) => m.role === "member"
+				)
+				assert.deepEqual(
+					Arr.map(members, (m) => m.member),
+					["act", "drop"],
+					`Visit written ${c.writers}, read ${c.read}: member's compiled members`
 				)
 				const writers = directWriters(c)
 				const roles = writers.roles
-				const grouped = Arr.filter(visitReads, (r) => r.atNo === "group")
-				const expected: ReadonlyArray<BorrowFault> =
-					c.read === "at seq"
-						? Arr.map(visitReads, (r) => r.atSeq)
-						: isNonEmpty(roles)
-							? Arr.map(grouped, (r): BorrowFault => ({
-									statement: r.statement,
-									relation: "Visit",
-									kind: "direct",
-									mode: r.mode,
-									roles
-								}))
-							: []
-				assert.deepEqual(
-					faults,
-					expected,
-					`Visit written ${c.writers}, read ${c.read}: the put's faults`
-				)
-				const text = isNonEmpty(faults)
-					? borrowRefused(
-							[
-								{
-									member: {
-										login: "seen",
-										role: "member",
-										member: { kind: "workload", name: "act" }
-									},
-									faults
-								}
-							],
-							"direct-writers"
-						).message
-					: ""
 				const direct = c.read === "at no" && writers.named !== ""
-				for (const r of grouped) {
+				const texts = Arr.map(members, (m) => {
+					const reads = Arr.filter(visitReads, (r) => r.member === m.member)
+					const grouped = Arr.filter(reads, (r) => r.atNo === "group")
+					const faults = m.entry.compiled.locks.faults
+					const expected: ReadonlyArray<BorrowFault> =
+						c.read === "at seq"
+							? Arr.map(reads, (r) => r.atSeq)
+							: isNonEmpty(roles)
+								? Arr.map(grouped, (r): BorrowFault => ({
+										statement: r.statement,
+										relation: "Visit",
+										kind: "direct",
+										mode: r.mode,
+										roles
+									}))
+								: []
 					assert.deepEqual(
-						Str.includes(
-							`statement ${r.statement + 1}, Visit: a ${r.mode} read of rows at a group, outside every unit, that ${writers.named} ${writers.write} by direct SQL, which borrows no lock, so another call's write of the group can change what the read found: write Visit in ${writers.named} through a ChangeSet, whose writes borrow the group's lock`
-						)(text),
-						direct,
-						`Visit written ${c.writers}, read ${c.read}: the refusal names Visit's direct writers and the fix at statement ${r.statement + 1} exactly where they are its fault (${text})`
+						faults,
+						expected,
+						`Visit written ${c.writers}, read ${c.read}: ${m.member}'s faults`
 					)
-				}
+					const text = isNonEmpty(faults)
+						? borrowRefused(
+								[
+									{
+										member: {
+											login: "seen",
+											role: "member",
+											member: { kind: "workload", name: m.member }
+										},
+										faults
+									}
+								],
+								"direct-writers"
+							).message
+						: ""
+					for (const r of grouped) {
+						assert.deepEqual(
+							Str.includes(
+								`statement ${r.statement + 1}, Visit: a ${r.mode} read of rows at a group, outside every unit, that ${writers.named} ${writers.write} by direct SQL, which borrows no lock, so another call's write of the group can change what the read found: write Visit in ${writers.named} through a ChangeSet, whose writes borrow the group's lock`
+							)(text),
+							direct,
+							`Visit written ${c.writers}, read ${c.read}: ${m.member}'s refusal names Visit's direct writers and the fix at statement ${r.statement + 1} exactly where they are its fault (${text})`
+						)
+					}
+					return text
+				})
 				if (c.writers === "two direct") {
 					k.note("Visit written by two direct roles of two logins, out of order")
 					const { Seen, admin, zed } = worldOf(c)
@@ -281,14 +302,14 @@ export const aReadOfAGroupThatRolesWriteByDirectSqlFaultsAsTheirsAndItsRefusalNa
 					)
 				}
 				assert.deepEqual(
-					Str.includes("by direct SQL")(text),
+					Arr.some(texts, Str.includes("by direct SQL")),
 					direct,
 					`Visit written ${c.writers}, read ${c.read}: no refusal blames direct SQL but a read of a group it writes`
 				)
 			}),
 		oracle: {
 			kind: "specification",
-			name: "a read outside every unit at a group, a precheck's as any other, is held where ChangeSets alone write its rows, and is otherwise the fault of the roles that write them by direct SQL, its refusal naming them and the fix; a read of no group is no direct writer's fault"
+			name: "a read outside every unit at a group that decides a write, a precheck's or a DELETE's through the row policy's USING, is held where ChangeSets alone write its rows, and is otherwise the fault of the roles that write them by direct SQL, its refusal naming them and the fix; a read of no group is no direct writer's fault"
 		},
 		kept: [],
 		kills: [
