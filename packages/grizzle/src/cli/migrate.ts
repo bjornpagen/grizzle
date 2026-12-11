@@ -8,7 +8,7 @@ import {
 	type EnsuredDatabase
 } from "#adapter/migrate/database.ts"
 import type {
-	AnalyzeReason,
+	VacuumAnalyzeReason,
 	ApplyReason,
 	CopyReason,
 	DriftReason,
@@ -21,7 +21,7 @@ import type {
 } from "#adapter/migrate/errors.ts"
 import { type CommittedTarget, committedInput } from "#adapter/migrate/input.ts"
 import type { MigrationConnection } from "#adapter/migrate/session.ts"
-import { type AnalyzeReport, analyzeTargets } from "#adapter/migrate/statistics.ts"
+import { type VacuumAnalyzeReport, vacuumAnalyzeTargets } from "#adapter/migrate/statistics.ts"
 import {
 	installationRoles,
 	type UninstallReport,
@@ -42,7 +42,7 @@ import { type CliError, CommittedFilesRefused, cliError, SchemaChoiceRefused } f
 import { checkFiles, targetOf } from "#cli/files-check.ts"
 import { names } from "#cli/names.ts"
 import {
-	AnalyzeStopped,
+	VacuumAnalyzeStopped,
 	type CommandRefused,
 	DriftStopped,
 	exitCodes,
@@ -86,7 +86,7 @@ const taken: {
 } = {
 	migrate: unabandoned,
 	drift: unabandoned,
-	analyze: unabandoned,
+	"vacuum-analyze": unabandoned,
 	roles: Result.succeed,
 	uninstall: Result.succeed
 }
@@ -236,22 +236,24 @@ export const drift = Effect.fn("drift")(function* (
 })
 
 /**
- * `grizzle analyze` over `deployment`'s installation `schema`: every table of its levels ANALYZEd, one
- * statement and one lock at a time, then those it counted empty stated of unknown size (adapter/migrate/statistics.ts
- * analyzeTargets), as the migration identity, which owns them. A load runs it once a phase's rows have committed:
- * ANALYZE counts only committed rows, and heals the count a VACUUM during the load left (docs/operations.md). It reads
- * the committed files and parses none, takes no apply lock and writes no row.
+ * `grizzle vacuum-analyze` over `deployment`'s installation `schema`: every table of its levels vacuumed and analyzed,
+ * an immutable relation's frozen, one statement and one lock at a time, each then stated of unknown size where it was
+ * counted empty, and the database's frozen horizon stated once after them (adapter/migrate/statistics.ts
+ * vacuumAnalyzeTargets), as the migration identity, which owns them. A load runs it once a phase's rows have committed:
+ * its immutable rows are frozen once, there, so the anti-wraparound vacuums the writes after it bring read each such
+ * table's visibility map and nothing else, and ANALYZE counts only committed rows, healing the count a VACUUM during the
+ * load left (docs/operations.md). It reads the committed files and parses none, takes no apply lock and writes no row.
  */
-export const analyze = Effect.fn("analyze")(function* (
+export const vacuumAnalyze = Effect.fn("vacuumAnalyze")(function* (
 	deployment: Deployment,
 	schema: string
 ): Effect.fn.Return<
-	ReadonlyArray<AnalyzeReport>,
-	DeploymentError<AnalyzeReason>,
+	ReadonlyArray<VacuumAnalyzeReport>,
+	DeploymentError<VacuumAnalyzeReason>,
 	FileSystem.FileSystem | Path.Path
 > {
-	const { connection, installations } = yield* opened(deployment, "analyze", schema)
-	return yield* analyzeTargets({ connection, targets: Arr.map(installations, targetOf) })
+	const { connection, installations } = yield* opened(deployment, "vacuum-analyze", schema)
+	return yield* vacuumAnalyzeTargets({ connection, targets: Arr.map(installations, targetOf) })
 })
 
 /**
@@ -386,18 +388,18 @@ export const deployCommand = Effect.fn("deployCommand")(function* (
 			)
 			return ran(exitCodes.ok, renderApply(Arr.flatten(applied)), [])
 		}
-		case "analyze": {
-			const analyzed = yield* Effect.forEach(schemas, (schema) =>
-				Effect.catchTag(analyze(config, schema), "MigrateError", (error) =>
-					refused(new AnalyzeStopped({ error }))
+		case "vacuum-analyze": {
+			const vacuumed = yield* Effect.forEach(schemas, (schema) =>
+				Effect.catchTag(vacuumAnalyze(config, schema), "MigrateError", (error) =>
+					refused(new VacuumAnalyzeStopped({ error }))
 				)
 			)
 			return ran(
 				exitCodes.ok,
 				Arr.map(
-					Arr.flatten(analyzed),
-					(a) =>
-						`grizzle analyze: ${a.schema} analyzed ${a.analyzed.length} table${a.analyzed.length === 1 ? "" : "s"}`
+					Arr.flatten(vacuumed),
+					(v) =>
+						`grizzle vacuum-analyze: ${v.schema} vacuumed and analyzed ${v.vacuumed.length} table${v.vacuumed.length === 1 ? "" : "s"}`
 				),
 				[]
 			)

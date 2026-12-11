@@ -143,6 +143,7 @@ import {
 	type DatabaseSource,
 	type DoBlock,
 	type DoStatement,
+	type TableRows,
 	databaseAccessCopied,
 	databaseLock,
 	captureSwapBlock,
@@ -2391,7 +2392,8 @@ const catalogScopes = {
 	copySignIns: "own",
 	signIn: "databaseWide",
 	listen: "own",
-	analyze: "own"
+	vacuum: "own",
+	databaseStats: "own"
 } as const satisfies { readonly [K in CatalogStatement["kind"]]: "own" | "databaseWide" }
 
 /** A catalog statement that is one command of its own (catalogScopes `own`), which emit.ts emitCatalog prints whole. */
@@ -3863,9 +3865,19 @@ const writeCatalogStatement = (out: Lines, statement: OneCommandCatalogStatement
 			return writeDo(out, signInBlock(statement.steps, statement.rdsIam))
 		case "listen":
 			return out.line(`LISTEN ${quoteIdent(statement.channel)}`)
-		case "analyze":
-			return out.line(`ANALYZE ${printObjectName(statement.table)}`)
+		case "vacuum":
+			return out.line(
+				`VACUUM (${vacuumOptions[statement.rows]}) ${printObjectName(statement.table)}`
+			)
+		case "databaseStats":
+			return out.line("VACUUM (ONLY_DATABASE_STATS)")
 	}
+}
+
+/** A table's VACUUM options by what its rows are (sql/catalog.ts Vacuum): an immutable table's frozen as it is vacuumed. */
+const vacuumOptions: { readonly [R in TableRows]: string } = {
+	immutable: "FREEZE, ANALYZE, SKIP_DATABASE_STATS",
+	mutable: "ANALYZE, SKIP_DATABASE_STATS"
 }
 
 const catalogTextLoc = SourceLoc("catalog statement text", [])

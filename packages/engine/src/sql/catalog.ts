@@ -668,13 +668,31 @@ export const signInBlock = (steps: ReadonlyArray<SignInStep>, rdsIam: boolean): 
 })
 
 /**
- * ANALYZE of one table, `table`, sent alone outside a transaction block, so PostgreSQL commits its statistics and ends
- * its SHARE UPDATE EXCLUSIVE lock as it ends (adapter/migrate/statistics.ts analyzeTargets): one table's lock at a time,
- * which no write conflicts with.
+ * What a table's rows are to VACUUM (Vacuum): `immutable`, an immutable relation's, whose rows no write updates or
+ * deletes once committed, so freezing them as they are vacuumed is the one freeze they ever need; `mutable`, every
+ * other table's, whose rows a later write may update or delete, left to freeze as autovacuum finds them.
  */
-export interface Analyze {
-	readonly kind: "analyze"
+export type TableRows = "immutable" | "mutable"
+
+/**
+ * VACUUM (ANALYZE, SKIP_DATABASE_STATS) of one table, `table`, with FREEZE where its rows are immutable, sent alone
+ * outside a transaction block (VACUUM refuses one, vacuum.c ExecVacuum), so PostgreSQL commits it and ends its SHARE
+ * UPDATE EXCLUSIVE lock as it ends (adapter/migrate/statistics.ts vacuumAnalyzeTargets): one table's lock at a time,
+ * which no write conflicts with. SKIP_DATABASE_STATS leaves pg_database.datfrozenxid to the run's one DatabaseStats,
+ * since each VACUUM command otherwise scans the whole of pg_class again (vacuum.c vac_update_datfrozenxid).
+ */
+export interface Vacuum {
+	readonly kind: "vacuum"
 	readonly table: ObjectName
+	readonly rows: TableRows
+}
+
+/**
+ * VACUUM (ONLY_DATABASE_STATS): pg_database.datfrozenxid stated from every table's relfrozenxid, and pg_xact truncated
+ * where it may be (vacuum.c vac_update_datfrozenxid), once after a run of Vacuums that skipped it.
+ */
+export interface DatabaseStats {
+	readonly kind: "databaseStats"
 }
 
 /** Every statement of the catalog language: what sql/emit.ts emitCatalog emits. */
@@ -686,7 +704,8 @@ export type CatalogStatement =
 	| DatabaseStatement
 	| SignInStatement
 	| Listen
-	| Analyze
+	| Vacuum
+	| DatabaseStats
 
 /** A pg_catalog type, not an array. */
 export const catalogType = (name: CatalogTypeName): CatalogCast => ({ name, array: false })

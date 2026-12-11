@@ -96,7 +96,9 @@ export const probedBin = (checkout: string, argv: ReadonlyArray<string>) =>
  * the configuration's connection, which throws, once its command's module is loaded.
  */
 export const deployLineGen: Gen<ReadonlyArray<string>> = (source) => [
-	source.draw(element(["names", "migrate", "drift", "analyze", "roles", "uninstall"] as const)),
+	source.draw(
+		element(["names", "migrate", "drift", "vacuum-analyze", "roles", "uninstall"] as const)
+	),
 	"grizzle.config.ts"
 ]
 

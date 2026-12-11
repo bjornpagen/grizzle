@@ -14,7 +14,7 @@ import { migrateFix } from "#cli/refusals.ts"
 import {
 	type CliReport,
 	type CommandRefused,
-	type AnalyzeStopped,
+	type VacuumAnalyzeStopped,
 	type DriftStopped,
 	type DiedReport,
 	exitCodes,
@@ -94,7 +94,7 @@ const reasonLines = (e: MigrateError): ReadonlyArray<string> => {
 		case "DriftUnchecked":
 		case "ProofsUnrecorded":
 		case "SizesUnstated":
-		case "AnalyzeFailed":
+		case "VacuumAnalyzeFailed":
 		case "NamespaceUnread":
 		case "UninstallRefused":
 		case "DatabaseUnread":
@@ -123,11 +123,11 @@ const driftLines: { readonly [O in DriftStopped["outcome"]]: string } = {
 	noVerdict: "Nothing was applied; the drift check reached no verdict."
 }
 
-/** The outcome line of each outcome a refused `grizzle analyze` can leave. */
-const analyzeLines: { readonly [O in AnalyzeStopped["outcome"]]: string } = {
-	nothingAnalyzed: "Nothing was analyzed; the database is unchanged.",
-	partlyAnalyzed:
-		"No row was written; each table analyzed before the refusal, if any, stays analyzed, and a rerun analyzes every one again."
+/** The outcome line of each outcome a refused `grizzle vacuum-analyze` can leave. */
+const vacuumAnalyzeLines: { readonly [O in VacuumAnalyzeStopped["outcome"]]: string } = {
+	nothingVacuumed: "Nothing was vacuumed; the database is unchanged.",
+	partlyVacuumed:
+		"No row was written; each table vacuumed before the refusal, if any, stays vacuumed and analyzed, and a rerun vacuums every one again."
 }
 
 /** The outcome line of each outcome a refused `grizzle roles` can leave. */
@@ -148,8 +148,8 @@ const renderRefused = (e: CommandRefused): ReadonlyArray<string> => {
 			return renderMigrate(stop)
 		case "DriftStopped":
 			return renderDrift(stop)
-		case "AnalyzeStopped":
-			return renderAnalyze(stop)
+		case "VacuumAnalyzeStopped":
+			return renderVacuumAnalyze(stop)
 		case "RolesStopped":
 			return renderRoles(stop)
 		case "UninstallStopped":
@@ -165,9 +165,9 @@ const renderMigrate = (stop: MigrateStopped): ReadonlyArray<string> =>
 const renderDrift = (stop: DriftStopped): ReadonlyArray<string> =>
 	renderMigrateError("drift", stop.error, driftLines[stop.outcome])
 
-/** A refused `grizzle analyze`'s report. */
-const renderAnalyze = (stop: AnalyzeStopped): ReadonlyArray<string> =>
-	renderMigrateError("analyze", stop.error, analyzeLines[stop.outcome])
+/** A refused `grizzle vacuum-analyze`'s report. */
+const renderVacuumAnalyze = (stop: VacuumAnalyzeStopped): ReadonlyArray<string> =>
+	renderMigrateError("vacuum-analyze", stop.error, vacuumAnalyzeLines[stop.outcome])
 
 /** A refused `grizzle roles`'s report. */
 const renderRoles = (stop: RolesStopped): ReadonlyArray<string> =>

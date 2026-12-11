@@ -223,7 +223,7 @@ export const commandNames = [
 	"check",
 	"migrate",
 	"drift",
-	"analyze",
+	"vacuum-analyze",
 	"names",
 	"roles",
 	"uninstall"
@@ -269,7 +269,7 @@ export const commandFlags: { readonly [C in CommandName]: Flags } = {
 	check: { switches: ["phases"], valued: [], repeated: [] },
 	migrate: deployFlags,
 	drift: deployFlags,
-	analyze: deployFlags,
+	"vacuum-analyze": deployFlags,
 	names: deployFlags,
 	roles: deployFlags,
 	uninstall: deployFlags

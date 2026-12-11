@@ -12,8 +12,8 @@
  * it, holding 40,000 rows, and Unused, holding none: stood counted empty (test/support/advice.ts countedAt), the generic
  * plan of the keyed read takes the second key's index and filters; after migrate runs again over the same directory,
  * applying nothing, it probes the primary key and filters nothing, and the table is counted -1; analyzed by hand
- * instead, migrate keeps the count ANALYZE measured; and after `grizzle analyze` (adapter/migrate/statistics.ts
- * analyzeTargets) over the table counted empty, it is counted its 40,000 rows and the read probes the key. Unused stays
+ * instead, migrate keeps the count ANALYZE measured; and after `grizzle vacuum-analyze` (adapter/migrate/statistics.ts
+ * vacuumAnalyzeTargets) over the table counted empty, it is counted its 40,000 rows and the read probes the key. Unused stays
  * -1 throughout, never counted 0, and no table or index of the installation, its ledger's keys among them, is left
  * counted 0 (an index records no dependency on its namespace, so a read by the namespace's members alone missed them).
  *
@@ -51,7 +51,7 @@ export const aKeyedReadProbesItsKeyAfterMigrateWhateverAVacuumDuringALoadCounted
 			kind: "postgresql",
 			name: "PostgreSQL 19's generic plan of the keyed read with no plan advice, and pg_class's count of each table"
 		},
-		box: "Answer keyed by (sitting, item), a second key (item, n) made after it, 40,000 rows, counted empty or analyzed, then migrated again or analyzed by grizzle analyze; Unused, no row",
+		box: "Answer keyed by (sitting, item), a second key (item, n) made after it, 40,000 rows, counted empty or analyzed, then migrated again or vacuumed and analyzed by grizzle vacuum-analyze; Unused, no row",
 		kept: [],
 		kills: [
 			{
@@ -68,19 +68,16 @@ export const aKeyedReadProbesItsKeyAfterMigrateWhateverAVacuumDuringALoadCounted
 				why: "Migrate leaves a table counted empty as the VACUUM counted it: the keyed read ties every index path at a row and keeps the second key's index, made last, filtering the item's 2,000 sittings."
 			},
 			{
-				file: "packages/grizzle/src/adapter/migrate/statistics.ts",
-				original:
-					'\t\t\t\t{\n\t\t\t\t\tstage: analyzeStage,\n\t\t\t\t\tstatement: oneShotStatement(emitCatalog({ kind: "analyze", table }), [])\n\t\t\t\t},\n',
-				replacement: "",
-				why: "grizzle analyze ANALYZEs no table: Answer stays as the VACUUM counted it, stated unknown by its restatement, never its 40,000 rows."
+				file: "packages/engine/src/sql/print.ts",
+				original: '\timmutable: "FREEZE, ANALYZE, SKIP_DATABASE_STATS",\n',
+				replacement: '\timmutable: "FREEZE, SKIP_DATABASE_STATS",\n',
+				why: "grizzle vacuum-analyze ANALYZEs no immutable table: its aggressive VACUUM counts Answer's rows, but none of its columns has a statistic."
 			},
 			{
 				file: "packages/grizzle/src/adapter/migrate/statistics.ts",
-				original:
-					"{ stage: analyzeStage, statement: oneShotStatement(restatedOf.sql, [textParam(oid)]) }",
-				replacement:
-					'{ stage: analyzeStage, statement: oneShotStatement(emitCatalog({ kind: "analyze", table }), []) }',
-				why: "grizzle analyze leaves Unused as its ANALYZE counted it, 0 over no row, where it stood of unknown size."
+				original: "\t\t\t\toneShotStatement(restatedOf.sql, [textParam(oid)])\n",
+				replacement: '\t\t\t\toneShotStatement(emitCatalog({ kind: "vacuum", table, rows }), [])\n',
+				why: "grizzle vacuum-analyze leaves Unused as its ANALYZE counted it, 0 over no row, where it stood of unknown size."
 			}
 		]
 	})

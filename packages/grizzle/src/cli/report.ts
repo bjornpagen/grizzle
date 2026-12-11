@@ -1,7 +1,7 @@
 import { Data, Effect } from "effect"
 import type {
 	ApplyReason,
-	AnalyzeReason,
+	VacuumAnalyzeReason,
 	DriftReason,
 	MigrateError,
 	RolesReason,
@@ -85,17 +85,18 @@ const migrateOutcome: { readonly [S in StageOf<ApplyReason>]: MigrateOutcome } =
 }
 
 /**
- * What the database holds after a refused `grizzle analyze`, which writes no row: no table analyzed, where it never
- * connected (`nothingAnalyzed`), or the tables before the step it stopped at analyzed, none where it stopped reading
- * them (`partlyAnalyzed`).
+ * What the database holds after a refused `grizzle vacuum-analyze`, which writes no row: no table vacuumed, where it
+ * never connected (`nothingVacuumed`), or the tables before the step it stopped at vacuumed and analyzed, none where it
+ * stopped reading them (`partlyVacuumed`).
  */
-type AnalyzeOutcome = "nothingAnalyzed" | "partlyAnalyzed"
+type VacuumAnalyzeOutcome = "nothingVacuumed" | "partlyVacuumed"
 
-/** The outcome of each stage a reason of `grizzle analyze` stops at. */
-const analyzeOutcome: { readonly [S in StageOf<AnalyzeReason>]: AnalyzeOutcome } = {
-	connect: "nothingAnalyzed",
-	analyze: "partlyAnalyzed"
-}
+/** The outcome of each stage a reason of `grizzle vacuum-analyze` stops at. */
+const vacuumAnalyzeOutcome: { readonly [S in StageOf<VacuumAnalyzeReason>]: VacuumAnalyzeOutcome } =
+	{
+		connect: "nothingVacuumed",
+		vacuumAnalyze: "partlyVacuumed"
+	}
 
 /** The outcome of each stage a reason of `grizzle drift` stops at. */
 const driftOutcome: { readonly [S in StageOf<DriftReason>]: DriftOutcome } = {
@@ -152,17 +153,17 @@ export class DriftStopped extends Data.TaggedError("DriftStopped")<{
 	}
 }
 
-/** `grizzle analyze` stopped, for one of the reasons it can raise. */
-export class AnalyzeStopped extends Data.TaggedError("AnalyzeStopped")<{
-	readonly error: MigrateError<AnalyzeReason>
+/** `grizzle vacuum-analyze` stopped, for one of the reasons it can raise. */
+export class VacuumAnalyzeStopped extends Data.TaggedError("VacuumAnalyzeStopped")<{
+	readonly error: MigrateError<VacuumAnalyzeReason>
 }> {
 	/** What the database holds now, by the stage it stopped at. */
-	get outcome(): AnalyzeOutcome {
-		return analyzeOutcome[this.error.stage]
+	get outcome(): VacuumAnalyzeOutcome {
+		return vacuumAnalyzeOutcome[this.error.stage]
 	}
 
 	override get message(): string {
-		return `grizzle analyze: ${this.error.message}`
+		return `grizzle vacuum-analyze: ${this.error.message}`
 	}
 }
 
@@ -198,7 +199,7 @@ export class UninstallStopped extends Data.TaggedError("UninstallStopped")<{
 export type CommandStop =
 	| MigrateStopped
 	| DriftStopped
-	| AnalyzeStopped
+	| VacuumAnalyzeStopped
 	| RolesStopped
 	| UninstallStopped
 

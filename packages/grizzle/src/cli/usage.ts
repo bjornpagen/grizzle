@@ -31,8 +31,9 @@ export const helpText = `Usage:
       apply pending migrations, then check the database against the snapshot as drift does
   grizzle drift <config> [--schema <schema>]
       does the database match the snapshot? (applies nothing; migrate ends with this check)
-  grizzle analyze <config> [--schema <schema>]
-      ANALYZE every table of the installation, once a load's rows have committed
+  grizzle vacuum-analyze <config> [--schema <schema>]
+      VACUUM and ANALYZE every table of the installation, freezing its immutable relations' rows, once a load's
+      rows have committed
   grizzle names <config> [--schema <schema>]
       each hashed object's PostgreSQL name and what it is
   grizzle roles <config> [--schema <schema>]
@@ -41,8 +42,8 @@ export const helpText = `Usage:
       drop one installation's schemas, with every row they hold, and its roles
 
 <config> is the configuration file, whose default export is defineConfig({ ... }): an absolute path, or
-one relative to the directory grizzle runs in. migrate, drift, analyze, roles and uninstall connect with
-the configuration's connection only. migrate, drift, analyze, names, roles and uninstall read the
+one relative to the directory grizzle runs in. migrate, drift, vacuum-analyze, roles and uninstall connect
+with the configuration's connection only. migrate, drift, vacuum-analyze, names, roles and uninstall read the
 installations the migrations directory commits, and take --schema alone: one committed installation (its
 declared name or PostgreSQL schema), accepted only when the directory commits several, and required there
 by uninstall.

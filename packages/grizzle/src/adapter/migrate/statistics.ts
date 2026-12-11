@@ -1,13 +1,13 @@
 /**
  * The sizes PostgreSQL plans an installation's tables by, as `grizzle migrate` leaves them at its end and `grizzle
- * analyze` measures them: a table or index counted empty while it holds pages is stated of unknown size
- * (sizesUnknown), and `analyze` ANALYZEs every table of the installation, each stated the same where its ANALYZE
- * counted it 0 (analyzeTargets).
+ * vacuum-analyze` measures them: a table or index counted empty while it holds pages is stated of unknown size
+ * (sizesUnknown), and `vacuumAnalyze` vacuums and analyzes every table of the installation, an immutable relation's
+ * frozen, each stated the same where its ANALYZE counted it 0 (vacuumAnalyzeTargets).
  */
-import { Array as Arr, Effect, type Scope } from "effect"
+import { Array as Arr, Effect, Record as Rec, Result, type Scope } from "effect"
 import {
-	AnalyzeFailed,
-	type AnalyzeReason,
+	VacuumAnalyzeFailed,
+	type VacuumAnalyzeReason,
 	type MigrateError,
 	SizesUnstated,
 	stopped
@@ -15,16 +15,14 @@ import {
 import { type MigrationTarget, targetSchema } from "#adapter/migrate/input.ts"
 import {
 	apartRows,
-	decidingFailure,
 	type MigrationConnection,
 	type MigrationSession,
-	type MigrationStage,
 	openMigrationSession
 } from "#adapter/migrate/session.ts"
 import { oneShotStatement, sentAnswer } from "#adapter/wire/batch.ts"
 import type { CatalogQuery } from "#adapter/wire/statement.ts"
 import type { ObjectName } from "#compiler/plan/common.ts"
-import { C, emitCatalog, textArrayParam, textParam } from "#compiler/plan/migrate.ts"
+import { C, emitCatalog, levelSchemaOf, textArrayParam, textParam } from "#compiler/plan/migrate.ts"
 import type { SnapshotLevel } from "#compiler/plan/serve.ts"
 
 /**
@@ -179,15 +177,15 @@ export const sizesUnknown = (
 			Effect.mapError((failure) => stopped(new SizesUnstated({ schema, failure })))
 		)
 
-/** A table an analyze ANALYZEs: its oid, as text, and its name. */
-interface AnalyzedTable {
+/** A table a vacuum-analyze runs over, as the catalog states it: its oid, as text, and its name. */
+interface CatalogTable {
 	readonly oid: string
 	readonly table: ObjectName
 }
 
-/** The tables of the levels' schemas $1 (scopeRelations), each by its oid and its name: the tables an analyze
- * ANALYZEs. */
-const tablesOf: CatalogQuery<AnalyzedTable> = (() => {
+/** The tables of the levels' schemas $1 (scopeRelations), each by its oid and its name: the tables a vacuum-analyze
+ * vacuums. */
+const tablesOf: CatalogQuery<CatalogTable> = (() => {
 	const t = C.fromCte("scope_table", "t")
 	const c = C.from("pg_class", "c")
 	const n = C.from("pg_namespace", "n")
@@ -216,32 +214,54 @@ const tablesOf: CatalogQuery<AnalyzedTable> = (() => {
 	}
 })()
 
-/** Analyze's restatement of one table, the oid $1, and its indexes: every one restated (restated `every`), run in the
- * table's ANALYZE's transaction, under the lock ANALYZE took, so no other VACUUM or ANALYZE of it commits between them. */
+/** Vacuum-analyze's restatement of one table, the oid $1, and its indexes: every one restated (restated `every`), run
+ * right after the table's VACUUM, which counted it. */
 const restatedOf = restated("table", "every")
 
-/** What `grizzle analyze` did to one installation: its PostgreSQL schema and every table it analyzed. */
-export interface AnalyzeReport {
+/** What `grizzle vacuum-analyze` did to one installation: its PostgreSQL schema and every table it vacuumed. */
+export interface VacuumAnalyzeReport {
 	readonly schema: string
 	/** Every table of its levels, grizzle's own ledger's among them. */
-	readonly analyzed: ReadonlyArray<ObjectName>
+	readonly vacuumed: ReadonlyArray<ObjectName>
 }
 
-/** The statement stage of an analyze's transaction (MigrationStage `analyze`). */
-const analyzeStage: MigrationStage = { kind: "analyze" }
+/** A table's key among its schema's: its schema and its name, joined by the one character no identifier grizzle
+ * installs holds. */
+const tableKey = (table: ObjectName): string => `${table.schema}\u0000${table.name}`
 
 /**
- * The tables of `target`'s levels analyzed (tablesOf), each in a transaction of its own: its ANALYZE, then its
- * restatement (restatedOf), which states it and its indexes of unknown size where the ANALYZE counted them 0, a table
- * of no row or of none committed. Each commits its statistics and ends its SHARE UPDATE EXCLUSIVE lock before the next,
- * which no write conflicts with, and no table is left counted 0 where the analyze stops. ANALYZE samples the table's
- * blocks at random and counts only committed rows, whatever count it replaces, so it heals the count a VACUUM during a
- * load left (docs/operations.md). A failed step is AnalyzeFailed, every table before it analyzed.
+ * The tables of `snapshot` whose rows are immutable (sql/catalog.ts TableRows): each immutable relation's table, in
+ * its level's schema (levelSchemaOf), as the snapshot that installed it declares it. Every other table, a mutable
+ * relation's, a derived relation's, a head's, a judge's or the ledger's, is mutable.
  */
-const analyzeTarget = Effect.fn("analyzeTarget")(function* (
+const immutableTables = (snapshot: MigrationTarget["snapshot"]): ReadonlySet<string> =>
+	new Set(
+		Arr.flatMap(Rec.values(snapshot.theory.relations), (r) =>
+			r.kind === "relation" && !r.mutable
+				? [tableKey({ schema: levelSchemaOf(snapshot, r), name: r.ident })]
+				: []
+		)
+	)
+
+/**
+ * The tables of `target`'s levels (tablesOf) each vacuumed and analyzed, then restated (restatedOf), and the database's
+ * frozen horizon stated once after them (DatabaseStats).
+ *
+ * Each table's VACUUM (sql/catalog.ts Vacuum) runs alone outside a transaction block, as VACUUM must, FREEZE where its
+ * rows are immutable: a load's rows of an immutable relation are frozen once, as the load ends, so the anti-wraparound
+ * vacuums the writes after it bring read the table's visibility map and nothing else; a mutable relation's rows, which
+ * a later write may replace, are left to freeze as autovacuum finds them. Its ANALYZE counts the committed rows and
+ * heals the count a VACUUM during a load left (docs/operations.md). Its restatement, sent in the same flight right after
+ * it, states the table and its indexes of unknown size where the ANALYZE counted them 0, a table of no row or of none
+ * committed, and checks MAINTAIN on the table (stat_utils.c RangeVarCallbackForStats), so a role that may not vacuum it
+ * is refused (42501) where its VACUUM only warned and skipped it, having changed nothing. Each statement commits and
+ * ends its SHARE UPDATE EXCLUSIVE lock before the next, which no write conflicts with. A failed step is
+ * VacuumAnalyzeFailed, every table before it vacuumed.
+ */
+const vacuumAnalyzeTarget = Effect.fn("vacuumAnalyzeTarget")(function* (
 	session: MigrationSession,
 	target: MigrationTarget
-): Effect.fn.Return<AnalyzeReport, MigrateError<AnalyzeReason>> {
+): Effect.fn.Return<VacuumAnalyzeReport, MigrateError<VacuumAnalyzeReason>> {
 	const schema = targetSchema(target)
 	const tables = yield* session
 		.apart([
@@ -252,41 +272,52 @@ const analyzeTarget = Effect.fn("analyzeTarget")(function* (
 		.pipe(
 			Effect.flatMap((answers) => Effect.fromResult(apartRows(tablesOf, sentAnswer(answers, 0)))),
 			Effect.mapError((failure) =>
-				stopped(new AnalyzeFailed({ schema, step: { kind: "tables", failure } }))
+				stopped(new VacuumAnalyzeFailed({ schema, step: { kind: "tables", failure } }))
 			)
 		)
+	const immutable = immutableTables(target.snapshot)
 	for (const { oid, table } of tables) {
+		const rows: C.TableRows = immutable.has(tableKey(table)) ? "immutable" : "mutable"
 		yield* session
-			.transaction([
-				{
-					stage: analyzeStage,
-					statement: oneShotStatement(emitCatalog({ kind: "analyze", table }), [])
-				},
-				{ stage: analyzeStage, statement: oneShotStatement(restatedOf.sql, [textParam(oid)]) }
+			.apart([
+				oneShotStatement(emitCatalog({ kind: "vacuum", table, rows }), []),
+				oneShotStatement(restatedOf.sql, [textParam(oid)])
 			])
 			.pipe(
-				Effect.mapError((failure) =>
-					stopped(
-						new AnalyzeFailed({
-							schema,
-							step: { kind: "table", table, failure: decidingFailure(failure) }
-						})
+				Effect.flatMap((answers) =>
+					Effect.fromResult(
+						sentAnswer(answers, 0).pipe(
+							Result.flatMap(() => apartRows(restatedOf, sentAnswer(answers, 1)))
+						)
 					)
+				),
+				Effect.mapError((failure) =>
+					stopped(new VacuumAnalyzeFailed({ schema, step: { kind: "table", table, failure } }))
 				)
 			)
 	}
-	return { schema, analyzed: Arr.map(tables, (t) => t.table) }
+	yield* session.apart([oneShotStatement(emitCatalog({ kind: "databaseStats" }), [])]).pipe(
+		Effect.flatMap((answers) => Effect.fromResult(sentAnswer(answers, 0))),
+		Effect.mapError((failure) =>
+			stopped(new VacuumAnalyzeFailed({ schema, step: { kind: "database", failure } }))
+		)
+	)
+	return { schema, vacuumed: Arr.map(tables, (t) => t.table) }
 })
 
 /**
- * `grizzle analyze`: connects as the migration identity, which owns every table (MAINTAIN), and analyzes each target's
- * installation (analyzeTarget), in order. It takes no apply lock and writes no row: ANALYZE's lock is its own, one
- * table's at a time.
+ * `grizzle vacuum-analyze`: connects as the migration identity, which owns every table (MAINTAIN), and vacuums and
+ * analyzes each target's installation (vacuumAnalyzeTarget), in order. It takes no apply lock and writes no row: each
+ * VACUUM's lock is its own, one table's at a time.
  */
-export const analyzeTargets = Effect.fn("analyzeTargets")(function* (input: {
+export const vacuumAnalyzeTargets = Effect.fn("vacuumAnalyzeTargets")(function* (input: {
 	readonly connection: MigrationConnection
 	readonly targets: ReadonlyArray<MigrationTarget>
-}): Effect.fn.Return<ReadonlyArray<AnalyzeReport>, MigrateError<AnalyzeReason>, Scope.Scope> {
+}): Effect.fn.Return<
+	ReadonlyArray<VacuumAnalyzeReport>,
+	MigrateError<VacuumAnalyzeReason>,
+	Scope.Scope
+> {
 	const session = yield* openMigrationSession(input.connection)
-	return yield* Effect.forEach(input.targets, (target) => analyzeTarget(session, target))
+	return yield* Effect.forEach(input.targets, (target) => vacuumAnalyzeTarget(session, target))
 }, Effect.scoped)

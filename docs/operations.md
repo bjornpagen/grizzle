@@ -209,8 +209,9 @@ grizzle migrate <config> [--schema <schema>]
     apply pending migrations, then check the database against the snapshot as drift does
 grizzle drift <config> [--schema <schema>]
     does the database match the snapshot? (applies nothing; migrate ends with this check)
-grizzle analyze <config> [--schema <schema>]
-    ANALYZE every table of the installation, once a load's rows have committed
+grizzle vacuum-analyze <config> [--schema <schema>]
+    VACUUM and ANALYZE every table of the installation, freezing its immutable relations' rows, once a load's rows
+    have committed
 grizzle names <config> [--schema <schema>]
     each hashed object's PostgreSQL name and what it is
 grizzle roles <config> [--schema <schema>]
@@ -219,13 +220,13 @@ grizzle uninstall <config> [--schema <schema>]
     drop one installation's schemas, with every row they hold, and its roles
 ```
 
-`migrate`, `drift`, `analyze`, `names`, `roles` and `uninstall` take the installations the migrations directory commits, and
+`migrate`, `drift`, `vacuum-analyze`, `names`, `roles` and `uninstall` take the installations the migrations directory commits, and
 `--schema` alone, which chooses one of them by its declared name or its PostgreSQL schema, as `generate`'s chooses a
 configured schema: it is accepted only when the directory commits several, and `uninstall`, which drops one
 installation, needs it there, refusing to choose for you (`SchemaChoiceRefused`, a usage error).
 
 A program deploys without spawning the command line: `@bjornpagen/grizzle/deploy` holds `migrate`, `drift`,
-`analyze`, `roles` and `uninstall` as Effects over a `Deployment`, the configuration's `migrations` (absolute),
+`vacuumAnalyze`, `roles` and `uninstall` as Effects over a `Deployment`, the configuration's `migrations` (absolute),
 `rolePrefixBytes`, `planAdvice` and `connection`, and the one committed installation it acts on, named by its declared
 name or its PostgreSQL schema
 (`SchemaChoiceRefused` where the directory commits none of that name); the command line resolves `--schema` and calls
@@ -639,13 +640,20 @@ conflicts with. A load still meets the hazard between migrations, so a load ANAL
 batches have committed, at the end of each phase and after its first batches: ANALYZE samples blocks at random, counts
 only committed rows, and never reads the count it replaces, so it heals what a VACUUM left; autovacuum's own ANALYZE heals
 it too, but only once its threshold and naptime pass, and never after fewer than 50 changes. ANALYZE a table only once
-rows have committed in it: over an empty one it counts 0 again. `grizzle analyze` (and `analyze` of
-`@bjornpagen/grizzle/deploy`, the same Effect) does it as the migration identity, which owns every table: it ANALYZEs
-each table of the installation, each in a transaction of its own with the statement that states it and its indexes of
-unknown size where the ANALYZE counted them 0 (a table of no committed row), so one SHARE UPDATE EXCLUSIVE lock is held
-at a time and no table is left counted 0 where it stops (stage `analyze`, `AnalyzeFailed`). It refuses a table the
-connecting role may not analyze (42501), where ANALYZE alone would warn and skip it. It takes no apply lock and writes no
-row; run it from a load once each phase's batches have committed.
+rows have committed in it: over an empty one it counts 0 again. `grizzle vacuum-analyze` (and `vacuumAnalyze` of
+`@bjornpagen/grizzle/deploy`, the same Effect) does it as the migration identity, which owns every table: it runs
+`VACUUM (ANALYZE)` on each table of the installation, alone, as VACUUM must run, then the statement that states it and
+its indexes of unknown size where the ANALYZE counted them 0 (a table of no committed row), so one SHARE UPDATE
+EXCLUSIVE lock is held at a time and no table is left counted 0 where it stops (stage `vacuumAnalyze`,
+`VacuumAnalyzeFailed`); and once after every table, `VACUUM (ONLY_DATABASE_STATS)`, since each table's VACUUM skips
+restating the database's frozen horizon, which reads the whole of pg_class. An immutable relation's table is vacuumed
+with FREEZE: PostgreSQL 19 sets a full page of inserted rows all-visible on its first read without freezing them, and a
+plain VACUUM then skips the page, so without FREEZE every such page waits for an anti-wraparound vacuum to read and
+dirty it again, at the write rate's cadence (every 200M transaction ids, under an hour at 50,000 writes a second); its
+rows never change, so they are frozen once, as the load ends, and every anti-wraparound vacuum after reads the table's
+visibility map alone. A mutable relation's rows, which a later write may replace, are not frozen. It refuses a table
+the connecting role may not vacuum (42501), where VACUUM alone would warn and skip it. It takes no apply lock and writes
+no row; run it from a load once each phase's batches have committed.
 
 Build each `DbLayer` once per process, in module scope. Building it reads the login's served file once and rebuilds what
 runs each of its programs: the parameters' codecs, the rows' readers, the refusal classifier and the prologue, under

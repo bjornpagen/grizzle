@@ -1,16 +1,15 @@
 /**
  * @bjornpagen/grizzle/deploy, read as gDeploy: the commands over an application's committed migrations as Effects, for
- * a program that deploys without spawning the command line: migrate, drift, analyze, roles and uninstall, each over a
+ * a program that deploys without spawning the command line: migrate, drift, vacuumAnalyze, roles and uninstall, each over a
  * Deployment (its configuration's migrations directory, absolute, its rolePrefixBytes and its connection Effect) and the
  * one committed installation it acts on, named by its declared name or its PostgreSQL schema. `grizzle migrate`,
- * `drift`, `analyze`, `roles` and `uninstall` run these over their configuration's deployment and render what they
+ * `drift`, `vacuum-analyze`, `roles` and `uninstall` run these over their configuration's deployment and render what they
  * return, so a program and the command line run one code path and are refused alike: CliError before the apply runner
  * (its `reason` a tagged class, CommittedFilesRefused holding the committed files' findings), MigrateError in it, typed
  * by the reasons its command can raise (its `stage` saying where it stopped, and so what the database holds). It loads
  * what those commands load and no more: no schema, no compiler.
  */
 export {
-	analyze,
 	copyDatabase,
 	type Deployment,
 	type DeploymentError,
@@ -20,21 +19,22 @@ export {
 	ensureDatabase,
 	migrate,
 	roles,
-	uninstall
+	uninstall,
+	vacuumAnalyze
 } from "#cli/migrate.ts"
 export type { DroppedDatabase, EnsuredDatabase } from "#adapter/migrate/database.ts"
 export type { SchemaApplyReport } from "#adapter/migrate/apply.ts"
-export type { AnalyzeReport } from "#adapter/migrate/statistics.ts"
+export type { VacuumAnalyzeReport } from "#adapter/migrate/statistics.ts"
 export {
-	AnalyzeFailed,
-	type AnalyzeReason,
 	type DatabaseLocale,
 	DatabaseRefused,
 	DatabaseUnfit,
 	DatabaseUnread,
 	MigrateError,
 	OrphansRefused,
-	OrphansUnadopted
+	OrphansUnadopted,
+	VacuumAnalyzeFailed,
+	type VacuumAnalyzeReason
 } from "#adapter/migrate/errors.ts"
 export type { UninstallReport } from "#adapter/migrate/uninstall.ts"
 export { CliError, CommittedFilesRefused, SchemaChoiceRefused } from "#cli/errors.ts"

@@ -1,6 +1,6 @@
 /**
  * A connecting command's refusal holds only a reason its command can raise (test/types/api/command-refusals.ts): each
- * command's stop (cli/report.ts MigrateStopped, DriftStopped, AnalyzeStopped, RolesStopped, UninstallStopped) over a
+ * command's stop (cli/report.ts MigrateStopped, DriftStopped, VacuumAnalyzeStopped, RolesStopped, UninstallStopped) over a
  * MigrateError of each reason alone compiles exactly where the command raises it, so no report pairs a command with an
  * outcome it cannot leave, a refused `grizzle roles` with "nothing was dropped" among them. Each command and reason is a cell of the box;
  * a batch's cells are one program. Oracle: the commands that raise each reason, as their code does.
