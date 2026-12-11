@@ -41,6 +41,18 @@ export const handle = boxAgreement(finite(word(handleBox)), {
 			original: "\t\t\t\tChangeExplain<In, A, Ps, Key> &",
 			replacement: "\t\t\t\tReadExplain<In, A, Ps, Key> &",
 			why: "A ChangeSet's handle explains as a read's, its one statement's plan and an explainAnalyze, though it sends several statements and runs none under EXPLAIN ANALYZE; each ChangeSet kind's explains fail."
+		},
+		{
+			file: "packages/engine/src/types/changeset/changeset.ts",
+			original: '\t| (true extends U ? { readonly kind: "missing" } : never)',
+			replacement: '\t| { readonly kind: "missing" }',
+			why: "Every refusal holds the missing arm, an insert-only write's among them, so a caller reading its laws must handle a case its write never meets; insertsMissNothing fails."
+		},
+		{
+			file: "packages/engine/src/types/changeset/changeset.ts",
+			original: '\t\ttrue\n\t>,\n\tArrays | ArrayAdded<"update"',
+			replacement: '\t\tLast["updates"]\n\t>,\n\tArrays | ArrayAdded<"update"',
+			why: "An update leaves its stratum not updating, so its write's refusal drops the missing arm it can meet at run time; updatesMissKeys fails."
 		}
 	]
 })

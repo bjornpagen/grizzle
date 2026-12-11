@@ -869,8 +869,9 @@ without a value.
   so an identical put is no change. A window extended to a later end is a put of the whole new window, which displaces
   the window it grows from ([A window a put extends](#a-window-a-put-extends)).
 - **`update`** is a put of rows whose every key the relation holds before the update's stratum writes, and refuses the
-  call where a row names a key the relation holds no row at, `invariant-rejected` with `refused` of kind `missing` and
-  that key as its witness, nothing written. Where no row can move a unique value it is one `UPDATE ... FROM` that
+  call where a row names a key the relation holds no row at, its error `refused` with `refused` of kind `missing` and
+  that key as its witness, nothing written. Only a ChangeSet that updates meets it: the error type of a member whose
+  ChangeSet holds no update has no `missing` arm, so its laws are read with no case left over. Where no row can move a unique value it is one `UPDATE ... FROM` that
   refuses such a row itself, as many statements as a put; an owner's update, one whose rows may move a unique value, one
   of a relation keyed by a range and one that sets no field check every key in a statement of their own at the
   stratum's start first, since their first statement displaces rows or inserts. So an update adds no key and makes no row of `entered(R)` ([Laws over

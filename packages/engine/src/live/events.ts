@@ -299,9 +299,9 @@ export type EventPayload = { readonly [member: string]: EventSlot }
  * (core/identity.ts ParamPlace). Every reason is a `{ _tag }` record, its arm's members beside its tag. No CallError
  * holds an event's slot, a row, a key or another CallError.
  */
-export interface ErrorSlotValues<N extends string = string> {
+export interface ErrorSlotValues<N extends string = string, U extends boolean = boolean> {
 	readonly text: string
-	readonly refused: BrokenLaws<N>
+	readonly refused: BrokenLaws<N, U>
 	readonly witness: Witness
 	readonly transientReason: TransientReason
 	readonly credentialReason: CredentialReason
@@ -387,8 +387,12 @@ export type EventPayloadOf<P extends EventPayload, Row, Outcome, Failure> = {
 }
 
 /** The members of a CallError's payload, each typed by its slot, a refusal's own laws named by one of N. */
-export type ErrorPayloadOf<P extends ErrorPayload, N extends string = string> = {
-	readonly [M in keyof P]: ErrorSlotValues<N>[P[M]]
+export type ErrorPayloadOf<
+	P extends ErrorPayload,
+	N extends string = string,
+	U extends boolean = boolean
+> = {
+	readonly [M in keyof P]: ErrorSlotValues<N, U>[P[M]]
 }
 
 /**
@@ -396,18 +400,30 @@ export type ErrorPayloadOf<P extends ErrorPayload, N extends string = string> = 
  * retry the classification gives it, and its payload: a refusal's own laws' declared entries each named by one of N, the
  * names the Db's levels declare (types/schema LawNameOf), any text where its type states none.
  */
-export type CallErrorOf<K extends CallErrorKind, N extends string = string> = {
+export type CallErrorOf<
+	K extends CallErrorKind,
+	N extends string = string,
+	U extends boolean = boolean
+> = {
 	readonly _tag: K
 	readonly retry: (typeof callErrors)[K]["retry"]
-} & ErrorPayloadOf<(typeof callErrors)[K]["payload"], N>
+} & ErrorPayloadOf<(typeof callErrors)[K]["payload"], N, U>
 
 /** The errors of the kinds K, each of its own kind (CallErrorOf), a refusal's own laws named by one of N. */
-export type CallErrorIn<K extends CallErrorKind, N extends string = string> = {
-	readonly [k in K]: CallErrorOf<k, N>
+export type CallErrorIn<
+	K extends CallErrorKind,
+	N extends string = string,
+	U extends boolean = boolean
+> = {
+	readonly [k in K]: CallErrorOf<k, N, U>
 }[K]
 
 /** Every failure a call ends with (callErrors), a refusal's own laws named by one of N. */
-export type CallError<N extends string = string> = CallErrorIn<CallErrorKind, N>
+export type CallError<N extends string = string, U extends boolean = boolean> = CallErrorIn<
+	CallErrorKind,
+	N,
+	U
+>
 
 /**
  * The member a runtime value's arm is told by, Effect's `_tag`, on the wire and in the wire's JSON Schema alike: a
@@ -476,10 +492,11 @@ export type FailureSource = keyof typeof failures
 export type FailureKind<S extends FailureSource> = (typeof failures)[S][number]
 
 /** The CallErrors the sources S read their failures as, a refusal's own laws named by one of N. */
-export type FailureOf<S extends FailureSource, N extends string = string> = CallErrorIn<
-	FailureKind<S>,
-	N
->
+export type FailureOf<
+	S extends FailureSource,
+	N extends string = string,
+	U extends boolean = boolean
+> = CallErrorIn<FailureKind<S>, N, U>
 
 /**
  * What a member's answer is, each with the sources of the failures its calls meet (failures): a live read's, its run's
@@ -495,10 +512,11 @@ export const answers = {
 export type AnswerKind = keyof typeof answers
 
 /** The CallErrors a member's calls of the answers A end with, a refusal's own laws named by one of N. */
-export type AnswerFailure<A extends AnswerKind, N extends string = string> = FailureOf<
-	(typeof answers)[A][number],
-	N
->
+export type AnswerFailure<
+	A extends AnswerKind,
+	N extends string = string,
+	U extends boolean = boolean
+> = FailureOf<(typeof answers)[A][number], N, U>
 
 /** The sources every call over HTTP meets before its member runs, beside its answer's: its door, then its Db's opening. */
 export const servedSources = [
@@ -563,10 +581,11 @@ export interface ShapeAnswers {
 }
 
 /** The CallErrors an answer of shape S ends with: its answers' (AnswerFailure), a refusal's own laws named by one of N. */
-export type ShapeFailure<S extends Shape, N extends string = string> = AnswerFailure<
-	ShapeAnswers[S],
-	N
->
+export type ShapeFailure<
+	S extends Shape,
+	N extends string = string,
+	U extends boolean = boolean
+> = AnswerFailure<ShapeAnswers[S], N, U>
 
 /**
  * The event `name` of shape S over Row and Outcome: its name as `_tag`, and its payload's members, an error of the
@@ -577,10 +596,11 @@ type EventNamed<
 	Name extends keyof (typeof events)[S],
 	Row,
 	Outcome,
-	N extends string
+	N extends string,
+	U extends boolean
 > = {
 	readonly _tag: Name
-} & EventPayloadOf<DescribedPayload<S, Name>, Row, Outcome, ShapeFailure<S, N>>
+} & EventPayloadOf<DescribedPayload<S, Name>, Row, Outcome, ShapeFailure<S, N, U>>
 
 type DescribedPayload<
 	S extends Shape,
@@ -591,8 +611,14 @@ type DescribedPayload<
  * Every event of an answer of shape S, over its rows Row and a write's Outcome, its error's refusal's own laws named by
  * one of N.
  */
-export type EventOfShape<S extends Shape, Row, Outcome, N extends string = string> = {
-	readonly [Name in keyof (typeof events)[S]]: EventNamed<S, Name, Row, Outcome, N>
+export type EventOfShape<
+	S extends Shape,
+	Row,
+	Outcome,
+	N extends string = string,
+	U extends boolean = boolean
+> = {
+	readonly [Name in keyof (typeof events)[S]]: EventNamed<S, Name, Row, Outcome, N, U>
 }[keyof (typeof events)[S]]
 
 /** The roles of the events a call's value is made of: its items, and the event that makes the value whole. */
@@ -609,7 +635,7 @@ type ValueEventName<S extends Shape> = {
 
 /** The events of an answer of shape S its value is made of (ValueRole), over its rows Row and a write's Outcome. */
 export type ValueEventOfShape<S extends Shape, Row, Outcome> = {
-	readonly [Name in ValueEventName<S>]: EventNamed<S, Name, Row, Outcome, string>
+	readonly [Name in ValueEventName<S>]: EventNamed<S, Name, Row, Outcome, string, boolean>
 }[ValueEventName<S>]
 
 /** A read's events its value is made of: its reset, upserts, removes and ready. */

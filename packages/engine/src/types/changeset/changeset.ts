@@ -1078,7 +1078,8 @@ type ChangeSetInsert = <
 		Last["needs"] | FixedOwnerNamed<S, NameOf<R> | NestedWrites<S, R>>,
 		EditsWith<Last, S, R>,
 		Last["puts"],
-		Last["doomed"]
+		Last["doomed"],
+		Last["updates"]
 	>,
 	Arrays | ArrayAdded<"insert", R, M, S, Done>
 >
@@ -1149,7 +1150,8 @@ type ChangeSetInsertAll = <
 		Last["needs"] | InsertedNeeds<S, Rows>,
 		InsertedEdits<Last, S, Rows>,
 		Last["puts"],
-		Last["doomed"]
+		Last["doomed"],
+		Last["updates"]
 	>,
 	Arrays | InsertedArrays<S, Rows, Done, never>
 >
@@ -1185,7 +1187,8 @@ type ChangeSetInsertAllComputed = <
 		Last["needs"] | InsertedNeeds<S, Rows>,
 		InsertedEdits<Last, S, Rows>,
 		Last["puts"],
-		Last["doomed"]
+		Last["doomed"],
+		Last["updates"]
 	>,
 	Arrays | InsertedArrays<S, Rows, Done, keyof C>
 >
@@ -1274,7 +1277,8 @@ type ChangeSetPutAllComputed = <
 		Last["needs"],
 		PutEdits<Last, S, Rows>,
 		Last["puts"] | PutWrites<S, Rows>,
-		Last["doomed"]
+		Last["doomed"],
+		Last["updates"]
 	>,
 	Arrays | PutArrays<S, Rows, Done, keyof C>
 >
@@ -1311,7 +1315,8 @@ type ChangeSetDelete = <
 		Last["needs"],
 		EditsWith<Last, S, R>,
 		Last["puts"],
-		Last["doomed"] | DoomedBy<S, R>
+		Last["doomed"] | DoomedBy<S, R>,
+		Last["updates"]
 	>,
 	Arrays | ArrayAdded<"delete", R, M, S, Done>
 >
@@ -1342,7 +1347,8 @@ type ChangeSetDeleteWhere = <
 		Last["needs"],
 		Last["edits"],
 		Last["puts"],
-		Last["doomed"] | SelectedDoomed<S, Sel>
+		Last["doomed"] | SelectedDoomed<S, Sel>,
+		Last["updates"]
 	>,
 	Arrays
 >
@@ -1481,7 +1487,8 @@ type ChangeSetPut = <
 		Last["needs"],
 		EditsWith<Last, S, R>,
 		Last["puts"] | NameOf<R>,
-		Last["doomed"]
+		Last["doomed"],
+		Last["updates"]
 	>,
 	Arrays | ArrayAdded<"put", R, M, S, Done>
 >
@@ -1518,7 +1525,8 @@ type ChangeSetUpdate = <
 		Last["needs"],
 		EditsWith<Last, S, R>,
 		Last["puts"] | NameOf<R>,
-		Last["doomed"]
+		Last["doomed"],
+		true
 	>,
 	Arrays | ArrayAdded<"update", R, M, S, Done>
 >
@@ -1804,28 +1812,31 @@ export type FactsCheck<F, A> = {
  * (`needs`); whether it writes a member of an ordered or a counted family, an edit the engine plans from one read
  * before the ChangeSet's writes, so in one stratum alone (`edits`); the relations it puts (`puts`); and the relations
  * its deletes remove whole, each tree's or family owner's deleted with every relation nested under it (`doomed`,
- * DoomedBy), none of which it puts. Each is a type argument, so a builder's call states the stratum it makes from the
- * one before in constant depth, however long its chain.
+ * DoomedBy), none of which it puts; and whether it updates a relation (`updates`, ChangeSet.update), the one write a
+ * missing key refuses (BrokenLaws `missing`). Each is a type argument, so a builder's call states the stratum it makes
+ * from the one before in constant depth, however long its chain.
  */
 export interface Stratum<
 	out Inserts extends string = string,
 	out Needs extends string = string,
 	out Edits extends boolean = boolean,
 	out Puts extends string = string,
-	out Doomed extends string = string
+	out Doomed extends string = string,
+	out Updates extends boolean = boolean
 > {
 	readonly inserts: Inserts
 	readonly needs: Needs
 	readonly edits: Edits
 	readonly puts: Puts
 	readonly doomed: Doomed
+	readonly updates: Updates
 }
 
 /** A ChangeSet's strata before its last in order: a tuple where they are known, which every builder keeps. */
 export type Strata = ReadonlyArray<Stratum>
 
 /** The stratum an empty ChangeSet holds, and a stratum no member has written. */
-export type Unwritten = Stratum<never, never, false, never, never>
+export type Unwritten = Stratum<never, never, false, never, never, false>
 
 /**
  * Whether a stratum edits a family's members once a write of R is added to it: a stratum not known to edit or not stays
@@ -1849,7 +1860,8 @@ type Aligned<A extends Strata, B extends Strata> = A extends readonly [
 					Ah["needs"] | Bh["needs"],
 					Ah["edits"] extends true ? true : Bh["edits"],
 					Ah["puts"] | Bh["puts"],
-					Ah["doomed"] | Bh["doomed"]
+					Ah["doomed"] | Bh["doomed"],
+					Ah["updates"] | Bh["updates"]
 				>,
 				...Aligned<At, Bt>
 			]
@@ -2065,6 +2077,27 @@ export interface DeltaSource<R extends Headed<Carriers>>
 /** The writes and the read-backs of a ChangeSet: Reads is its reads decoder's records. */
 export type WritesOf<C> = C extends Phantom<{ readonly writes: infer W }> ? W : never
 export type ReadsOf<C> = C extends { readonly reads: RowDecoder<infer R> } ? R : never
+
+/**
+ * Whether a ChangeSet P updates a relation (ChangeSet.update) in any of its strata, read off its phantom: `false` where
+ * no stratum updates, `boolean` where one does or its strata are not known (P or its phantom never, or no stratum
+ * read), each member of a union P read apart, so a refusal of P holds the `missing` arm (BrokenLaws U) exactly where P
+ * may update.
+ */
+export type UpdatesOf<P> = [P] extends [never]
+	? boolean
+	: P extends unknown
+		? StrataUpdates<PhantomOf<P>>
+		: never
+
+/** Whether a ChangeSet's phantom Ph holds an updating stratum: `boolean` wherever its strata cannot be read. */
+type StrataUpdates<Ph> = [Ph] extends [never]
+	? boolean
+	: Ph extends { readonly strata: infer T extends Strata }
+		? [T[number]] extends [never]
+			? boolean
+			: T[number]["updates"]
+		: boolean
 
 /**
  * The stored relations a ChangeSet P writes, read off its phantom by key: each name it writes (types/changeset WritesOf),
@@ -2341,8 +2374,10 @@ export type DrawnBy = "clock" | "place" | "call"
  *   table the refused statement writes where the statement writes the stated rows alone, and otherwise `unreported`.
  * - `missing`: an update's fact names a key its relation holds no row at before the update's stratum writes
  *   (ChangeSet.update), no law at all: the outcome's witness is that fact's key, `{ kind: "key", relation, values }`.
+ *   Only a ChangeSet that updates meets it: U is whether the write's ChangeSet updates (UpdatesOf), and a refusal of
+ *   one that updates nothing holds no `missing` arm.
  */
-export type BrokenLaws<N extends string = string> =
+export type BrokenLaws<N extends string = string, U extends boolean = boolean> =
 	| {
 			readonly kind: "every" | "first"
 			readonly laws: readonly [RefusedLaw<OwnLaw<N>>, ...Array<RefusedLaw<OwnLaw<N>>>]
@@ -2367,7 +2402,7 @@ export type BrokenLaws<N extends string = string> =
 			readonly own: "none" | "unjudged"
 			readonly above: readonly [AboveRefusedLaw, ...Array<AboveRefusedLaw>]
 	  }
-	| { readonly kind: "missing" }
+	| (true extends U ? { readonly kind: "missing" } : never)
 
 /**
  * A law of a schema with its identity: the law as the schema states it (`law`) and its identity (`id`), a theory law's

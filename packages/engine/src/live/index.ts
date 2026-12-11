@@ -80,6 +80,7 @@ export type {
 	ServedParams,
 	ServedRow,
 	ServedShape,
+	ServedUpdates,
 	ServedValue,
 	ShapeOf,
 	StateOf,

@@ -19,6 +19,6 @@ export type {
 export { ChangeSet } from "#compiler/public/changeset.ts"
 export { int4, int8, uuid } from "#compiler/public/fields.ts"
 export { param, query, v } from "#compiler/public/query.ts"
-export { relation, role, schema, wholeEntriesOf } from "#compiler/public/schema.ts"
+export { mutable, relation, role, schema, unit, wholeEntriesOf } from "#compiler/public/schema.ts"
 export { answered, paged, workload } from "#compiler/public/workload.ts"
 export { Id } from "#test/support/ids.ts"

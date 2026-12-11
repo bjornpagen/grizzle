@@ -4946,11 +4946,11 @@ const lookupLines = (c: AgreementCase, i: number): ReadonlyArray<string> =>
 /**
  * The error channel of a read's once through each role's Db: the CallErrors of a read's run (FailureOf "read"), whose
  * refusals name the laws of the role's base, the full role's Agree and the reporter's Rollup, by their declared names
- * (LawNameOf).
+ * (LawNameOf), and are never `missing`, which only an update meets.
  */
 const callErrorOf: { readonly [Db in QuerySpec["db"]]: string } = {
-	Reader: 'FailureOf<"read", LawNameOf<typeof Agree>>',
-	Reporter: 'FailureOf<"read", LawNameOf<typeof Rollup>>'
+	Reader: 'FailureOf<"read", LawNameOf<typeof Agree>, false>',
+	Reporter: 'FailureOf<"read", LawNameOf<typeof Rollup>, false>'
 }
 
 /**

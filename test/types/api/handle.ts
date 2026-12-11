@@ -302,6 +302,16 @@ const handleHeader: ReadonlyArray<string> = [
 	'export type entryAt = Expect<Equals<ReturnType<KeyedList<RowOf<typeof query0>>["at"]>, EntryAt<RowOf<typeof query0>>>>',
 	'export type ends = Expect<Equals<KeyedList<RowOf<typeof query0>>["ends"], Ends<RowOf<typeof query0>>>>',
 	"export declare const atExtension: Db<typeof extension, typeof served.programs>",
+	"/** A refusal holds the missing arm exactly where its ChangeSet updates: an insert's never, so its laws are read with no case left over; an update's always. */",
+	'export type RefusedKind<H extends { readonly once: (...input: never) => unknown }> = Effect.Error<ReturnType<H["once"]>> extends infer E ? (E extends { readonly _tag: "refused"; readonly refused: { readonly kind: infer K } } ? K : never) : never',
+	'export type insertsMissNothing = Expect<Equals<"missing" extends RefusedKind<typeof atLevel.workload.change0> ? true : false, false>>',
+	'export const lawsOf = (e: Effect.Error<ReturnType<typeof atLevel.workload.change0.once>>) => (e._tag === "refused" && e.refused.kind !== "above" ? e.refused.laws : [])',
+	'export const Latest = relation("Latest", { child: int8, tick: int8 }, ["child"])',
+	'export const Kept = schema("Kept", [Latest], [unit("Child", { child: int8 }, "keyed"), mutable(Latest)])',
+	"export const updates = ChangeSet.empty(Kept).update(Latest, [])",
+	"export const insertsKept = ChangeSet.empty(Kept).insert(Latest, [])",
+	'export type updatesMissKeys = Expect<Equals<"missing" extends RefusedKind<MemberHandle<typeof updates>> ? true : false, true>>',
+	'export type insertsKeptMissNothing = Expect<Equals<"missing" extends RefusedKind<MemberHandle<typeof insertsKept>> ? true : false, false>>',
 	...Arr.map(
 		kinds,
 		(kind) =>

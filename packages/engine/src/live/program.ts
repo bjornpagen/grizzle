@@ -15,7 +15,8 @@ import type {
 	ArraysOf,
 	FactsCheck,
 	FactsRow,
-	StoredWritesOf
+	StoredWritesOf,
+	UpdatesOf
 } from "#compiler/types/changeset/changeset.ts"
 import type {
 	BaseOf,
@@ -301,6 +302,20 @@ export type ServedOutcome<X> =
 				: WriteOutcome<RecordsByKey<X>, StoredWritesOf<ProgramByKey<X>>>
 			: OutcomeOf<X>
 		: never
+
+/**
+ * Whether a served program X may meet an update's missing key (types/changeset UpdatesOf): a write's, by its
+ * ChangeSet's strata, by its keys as ServedOutcome reads them, `boolean` where they are not known; a read's never,
+ * since only a ChangeSet that updates is refused `missing`.
+ */
+export type ServedUpdates<X> =
+	"write" extends ServedShape<X>
+		? ByKeys<X> extends true
+			? string extends keyof X
+				? boolean
+				: UpdatesOf<ProgramByKey<X>>
+			: UpdatesOf<ProgramOf<X>>
+		: false
 
 /** ArraysTakenBy by the program's keys: a query's and an ordered query's none, as ArraysOf reads them. */
 export type ServedArrays<X> =

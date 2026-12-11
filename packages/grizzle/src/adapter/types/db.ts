@@ -16,6 +16,7 @@ import type {
 	ServedParams,
 	ServedRow,
 	ServedShape,
+	ServedUpdates,
 	ServedValue,
 	ShapeFailure
 } from "#compiler/live/index.ts"
@@ -161,7 +162,8 @@ export type MemberHandle<X, N extends string = string> = MemberCalls<X, N> &
  * them, whose shape is an answered one (live/events.ts answeredList), and its explains, a read's or a change's by its
  * shape. Each takes an input I inferred apart from X and checked after as X's input exactly (live/program.ts
  * InputCheckOf), or no argument where it takes none (CallArgs): its params, its facts and a paged member's window,
- * each refused where the runtime refuses it.
+ * each refused where the runtime refuses it. A refusal holds the `missing` arm only where X's ChangeSet updates
+ * (live/program.ts ServedUpdates).
  */
 export type MemberCalls<X, N extends string = string> = CallsOf<
 	ServedShape<X>,
@@ -170,50 +172,55 @@ export type MemberCalls<X, N extends string = string> = CallsOf<
 	ServedParams<X>,
 	KeyRead<X>,
 	ServedValue<X>,
-	EventOfShape<ServedShape<X>, ServedRow<X>, ServedOutcome<X>, N>,
-	N
+	EventOfShape<ServedShape<X>, ServedRow<X>, ServedOutcome<X>, N, ServedUpdates<X>>,
+	N,
+	ServedUpdates<X>
 >
 
 /**
  * MemberCalls over the parts of X its calls read, each read once X is known (live/program.ts ServedShape, ServedInput,
  * ServedArrays, ServedParams, KeyRead, ServedValue, and its events): its shape Sh, its input In, its array members A,
- * its parameters Ps, whether it reads by a key, its value V and its events Ev. A call of a member of an interface over X
+ * its parameters Ps, whether it reads by a key, its value V, its events Ev and whether its refusals may be `missing`
+ * (U). A call of a member of an interface over X
  * maps X to the program through the call's own mapper, which instantiates the program whole, its schema with it, so
  * the calls are over X's parts alone; and the shape is a parameter of its own, since a tuple of an alias over X,
  * `[ShapeOf<X>] extends [...]`, is a reference the checker resolves later, holding X. The shape tells every call
  * apart, once: an answered read's once and a read's explains; a write's once, watch and a change's explains; a read's
  * once, watch and explains.
  */
-type CallsOf<Sh, In, A, Ps, Key extends boolean, V, Ev, N extends string> = [Sh] extends [
-	"answeredList"
-]
-	? OnceCall<Sh, In, A, Ps, Key, V, N> & ReadExplain<In, A, Ps, Key>
+type CallsOf<Sh, In, A, Ps, Key extends boolean, V, Ev, N extends string, U extends boolean> = [
+	Sh
+] extends ["answeredList"]
+	? OnceCall<Sh, In, A, Ps, Key, V, N, U> & ReadExplain<In, A, Ps, Key>
 	: [Sh] extends ["write"]
-		? OnceCall<Sh, In, A, Ps, Key, V, N> &
+		? OnceCall<Sh, In, A, Ps, Key, V, N, U> &
 				WatchCall<In, A, Ps, Key, Ev, CallDeadline> &
 				ChangeExplain<In, A, Ps, Key> &
-				ChangeFit<In, A, Ps, Key, V, N>
-		: OnceCall<Sh, In, A, Ps, Key, V, N> &
+				ChangeFit<In, A, Ps, Key, V, N, U>
+		: OnceCall<Sh, In, A, Ps, Key, V, N, U> &
 				WatchCall<In, A, Ps, Key, Ev, ReadSla> &
 				ReadExplain<In, A, Ps, Key>
 
 /**
  * The CallErrors a served member's once of shape Sh ends with, a refusal's own laws named by one of N: a read's, live or
  * answered, its run's alone (FailureOf "read"), since a once registers no subscription and so meets no source's loss
- * and no token's expiry; a write's, its run's (ShapeFailure "write").
+ * and no token's expiry; a write's, its run's (ShapeFailure "write"); its refusals `missing` only where U, its
+ * ChangeSet updating (live/program.ts ServedUpdates).
  */
-export type OnceFailure<Sh, N extends string = string> = Sh extends "write"
-	? ShapeFailure<"write", N>
-	: FailureOf<"read", N>
+export type OnceFailure<
+	Sh,
+	N extends string = string,
+	U extends boolean = boolean
+> = Sh extends "write" ? ShapeFailure<"write", N, U> : FailureOf<"read", N, U>
 
 /**
  * A served member's once: its events taken to ready, folded, the value V or the CallError that ended them
  * (OnceFailure), a refusal's own laws named by one of N, bound by the deadline of the call it runs in (CallDeadline).
  */
-interface OnceCall<Sh, In, A, Ps, Key extends boolean, V, N extends string> {
+interface OnceCall<Sh, In, A, Ps, Key extends boolean, V, N extends string, U extends boolean> {
 	once<const I>(
 		...input: CallArgs<I, In, InputCheckOf<I, In, A, Ps, Key>>
-	): Effect.Effect<V, OnceFailure<Sh, N>, CallDeadline>
+	): Effect.Effect<V, OnceFailure<Sh, N, U>, CallDeadline>
 }
 
 /**
@@ -294,13 +301,15 @@ export interface ChangeExplain<In, A, Ps, Key extends boolean> extends MeasureOf
  *   borrows and the declared bulk units it borrows, by which a loader sizes its calls so none escalates a bulk unit
  *   (`bulkKeys` in `@bjornpagen/grizzle/locks`).
  */
-export interface ChangeFit<In, A, Ps, Key extends boolean, V, N extends string> {
+export interface ChangeFit<In, A, Ps, Key extends boolean, V, N extends string, U extends boolean> {
 	readonly locks: CallLocks
 	fit<const I>(
 		...input: CallArgs<I, In, InputCheckOf<I, In, A, Ps, Key>>
-	): Effect.Effect<FittedCallOf<V>, CallError<N>>
-	run(fitted: FittedCallOf<V>): Effect.Effect<V, CallError<N>, CallDeadline>
-	pack(given: PackOf<In>): Stream.Stream<PackedCall<V>, CallError<N> | UnitRefused | UnitsConflict>
+	): Effect.Effect<FittedCallOf<V>, CallError<N, U>>
+	run(fitted: FittedCallOf<V>): Effect.Effect<V, CallError<N, U>, CallDeadline>
+	pack(
+		given: PackOf<In>
+	): Stream.Stream<PackedCall<V>, CallError<N, U> | UnitRefused | UnitsConflict>
 }
 
 /** A call pack gives: the units it holds, `first` to `last` of the loader's, in order, and the call fitted. */
