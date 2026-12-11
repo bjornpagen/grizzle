@@ -106,7 +106,6 @@ import { appendAll, maxOf, sameMembers } from "@bjornpagen/grizzle-text/base/arr
 import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
 import {
 	appendNonEmpty,
-	flatMapNonEmpty,
 	isNonEmpty,
 	mapNonEmpty,
 	type NonEmptyReadonlyArray,
@@ -129,7 +128,6 @@ import {
 	type Reference,
 	type ReferencePair,
 	type RelationFacts,
-	equalValues,
 	type StoredField,
 	storedFields,
 	type UnionBinding,
@@ -171,6 +169,7 @@ import type {
 	JoinedField,
 	KeyField,
 	KeySite,
+	KeyMissing,
 	KeySource,
 	KeyTuples,
 	KeyValue,
@@ -707,8 +706,22 @@ export const sweepKeyFault = (sweep: SealedSweep): BorrowFault => ({
 	relation: sweep.relation,
 	unit: sweep.unit,
 	missing: sweep.missing,
-	binds: sweep.binds
+	binds: sweep.binds,
+	why: unbound
 })
+
+/** A key the fields a read binds determine in no row (KeyMissing `unbound`). */
+const unbound: KeyMissing = { kind: "unbound" }
+
+/** What the first of `keys` that binds none binds and why (KeyBinding `missing`); none bound where none misses. */
+const missingOf = (
+	keys: ReadonlyArray<KeyBinding>
+): { readonly binds: ReadonlyArray<string>; readonly why: KeyMissing } => {
+	const missed = keys.find((key) => key.kind === "missing")
+	return missed?.kind === "missing"
+		? { binds: missed.binds, why: missed.why }
+		: { binds: [], why: unbound }
+}
 
 /**
  * A unit key as a read binds it: a place the call holds whole keys of the unit (KeySite), or the fields it leaves
@@ -721,6 +734,7 @@ type KeyBinding =
 			readonly kind: "missing"
 			readonly fields: NonEmptyReadonlyArray<string>
 			readonly binds: ReadonlyArray<string>
+			readonly why: KeyMissing
 	  }
 
 /** A unit key as one choice of a read's bindings binds it (keyAt): its sites, or the fields it leaves. */
@@ -1685,7 +1699,7 @@ const keyFrom = (
 	const determined = determinedSites(at, reach, site, place, from)
 	return determined.kind === "site"
 		? determined
-		: { kind: "missing", fields: key.fields, binds: determined.binds }
+		: { kind: "missing", fields: key.fields, binds: determined.binds, why: determined.why }
 }
 
 /** The unit key a read binds at its place through its bindings alone, every choice of a UNION's arm (keyOf, keyAt). */
@@ -1710,27 +1724,29 @@ const choicesKey = (
 /** A UNION's rows' text (facts.ts UnionRows): two bindings at one UNION's rows share it, every row one arm's. */
 const rowsText = (rows: UnionRows): string => JSON.stringify([rows.uses, rows.union])
 
-/** The arm each UNION's rows a choice has taken take (by rowsText): every binding at those rows holds that arm's. */
+/** The arm each UNION's rows a condition takes (by rowsText): every binding at those rows holds that arm's. */
 type Picked = ReadonlyMap<string, number>
 
-/** The rows of every UNION a binding holds, at any depth: itself and its arms', a generation's inputs', a class's
- * members'. */
-const unionRowsIn = (by: FieldBinding["by"], into: Set<string>): void => {
+/**
+ * Each UNION a binding holds, at any depth, in its order (itself, then its arms', a generation's inputs', a class's
+ * members'), into `into`: every place a UNION's rows are bound at.
+ */
+const unionsIn = (by: FieldBinding["by"], into: Array<UnionBinding>): void => {
 	switch (by.kind) {
 		case "union":
-			into.add(rowsText(by.rows))
+			into.push(by)
 			for (const arm of by.arms) {
-				unionRowsIn(arm, into)
+				unionsIn(arm, into)
 			}
 			return
 		case "computed":
 			for (const i of by.inputs) {
-				unionRowsIn(i.by, into)
+				unionsIn(i.by, into)
 			}
 			return
 		case "class":
 			for (const m of by.members) {
-				unionRowsIn(m, into)
+				unionsIn(m, into)
 			}
 			return
 		case "param":
@@ -1746,86 +1762,90 @@ const unionRowsIn = (by: FieldBinding["by"], into: Set<string>): void => {
 }
 
 /**
- * The first UNION a binding holds whose rows `picked` has taken no arm of and `pick` admits: itself, in an arm of
- * another UNION (the arm `picked` takes of it, every arm where it takes none), as a generated field's input or as a
- * member of a class; none where it holds none.
+ * The values a binding holds at every choice of an arm of each UNION it holds that a condition (`picked`) leaves open,
+ * each once by its text, and whether some such choice holds none (`absent`), taken arm by arm and member by member,
+ * never choice by choice: a UNION holds what each arm does, none where an arm may; a class holds what each member does,
+ * every member being equal to it in every row, none only where every member may hold none; a generation holds its
+ * generation over each input's values, none where an input may hold none. Each value is one the binding holds in some
+ * row, so a key at it is sound; an absence is claimed wherever one may occur, so a key the fields held at every choice
+ * determine is held at every row. The values are taken only when asked (a determined key's fields), since a
+ * generation's are the product of its inputs'.
  */
-const openUnion = (
+interface Held<V> {
+	readonly absent: boolean
+	readonly values: () => ReadonlyArray<V>
+}
+
+/** The value a binding with no UNION holds, by the reader `exact` (keyValue, or heldValue for a generation's input). */
+type Exact<V> = (by: FieldBinding["by"]) => V | undefined
+
+/** Held values from `values`, each once by `text`, taken when asked and then kept. */
+const heldOnce = <V>(
+	absent: boolean,
+	values: () => ReadonlyArray<V>,
+	text: (v: V) => string
+): Held<V> => {
+	let taken: ReadonlyArray<V> | undefined
+	return {
+		absent,
+		values: () => {
+			if (taken === undefined) {
+				const once = new Map<string, V>()
+				for (const v of values()) {
+					once.getOrInsert(text(v), v)
+				}
+				taken = [...once.values()]
+			}
+			return taken
+		}
+	}
+}
+
+/**
+ * What `by` holds under `picked` (Held): a binding that holds no UNION, the one value `exact` reads of it, as today's
+ * one choice holds; a UNION `picked` takes an arm of, that arm's; one it leaves open, each arm's; a class holding a
+ * UNION, each member's; a generation holding one, its generation over its inputs' held values (heldValue).
+ */
+const heldUnder = <V>(
 	by: FieldBinding["by"],
 	picked: Picked,
-	pick: (rows: string) => boolean
-): UnionBinding | undefined => {
-	switch (by.kind) {
-		case "union": {
-			const rows = rowsText(by.rows)
-			const arm = picked.get(rows)
-			if (arm !== undefined) {
-				const taken = by.arms[arm]
-				return taken === undefined ? undefined : openUnion(taken, picked, pick)
-			}
-			return pick(rows)
-				? by
-				: by.arms.map((each) => openUnion(each, picked, pick)).find((u) => u !== undefined)
-		}
-		case "computed":
-			return by.inputs.map((i) => openUnion(i.by, picked, pick)).find((u) => u !== undefined)
-		case "class":
-			return by.members.map((m) => openUnion(m, picked, pick)).find((u) => u !== undefined)
-		case "param":
-		case "context":
-		case "input":
-		case "constant":
-		case "own":
-		case "proposed":
-		case "stored":
-		case "placed":
-			return undefined
+	exact: Exact<V>,
+	text: (v: V) => string,
+	holdsUnion: (by: FieldBinding["by"]) => boolean,
+	generation: (
+		by: Extract<FieldBinding["by"], { readonly kind: "computed" }>,
+		picked: Picked
+	) => Held<V>
+): Held<V> => {
+	if (!holdsUnion(by)) {
+		const one = exact(by)
+		return { absent: one === undefined, values: () => (one === undefined ? [] : [one]) }
 	}
-}
-
-/**
- * Each choice of an arm of every UNION `bys` hold that `pick` admits, beyond `from`, once each, in arm order: the first
- * open UNION (openUnion) at each of its arms, then the next under that choice, so a UNION in an arm no choice takes is
- * never chosen; `from` itself where none is open.
- */
-const pickings = (
-	bys: ReadonlyArray<FieldBinding["by"]>,
-	from: Picked,
-	pick: (rows: string) => boolean
-): NonEmptyReadonlyArray<Picked> => {
-	const union = bys.map((by) => openUnion(by, from, pick)).find((u) => u !== undefined)
-	if (union === undefined) {
-		return [from]
-	}
-	const rows = rowsText(union.rows)
-	return flatMapNonEmpty(union.arms, (_, arm) =>
-		pickings(bys, new Map([...from, [rows, arm]]), pick)
-	)
-}
-
-/**
- * `by` at the arms `picked` takes, all at once: each UNION it holds at rows `picked` has taken an arm of, at the top, in
- * an arm of another UNION, as a generated field's input or as a member of a class, that arm's binding, so no binding
- * holds one arm of a UNION beside another arm of it; a class what its members so resolved are together (equalValues),
- * over every member's arm, so the value is one whatever order the UNIONs were chosen in.
- */
-const resolvedAt = (by: FieldBinding["by"], picked: Picked): FieldBinding["by"] => {
+	const at = (each: FieldBinding["by"]): Held<V> =>
+		heldUnder(each, picked, exact, text, holdsUnion, generation)
 	switch (by.kind) {
 		case "union": {
 			const arm = picked.get(rowsText(by.rows))
-			return arm === undefined
-				? { ...by, arms: mapArms(by.arms, (each) => resolvedAt(each, picked)) }
-				: resolvedAt(
-						defined(by.arms[arm], "an arm of a UNION its every binding at its rows holds"),
-						picked
-					)
+			if (arm !== undefined) {
+				return at(defined(by.arms[arm], "an arm of a UNION its every binding at its rows holds"))
+			}
+			const arms = by.arms.map(at)
+			return heldOnce(
+				arms.some((h) => h.absent),
+				() => arms.flatMap((h) => h.values()),
+				text
+			)
+		}
+		case "class": {
+			const members = by.members.map(at)
+			return heldOnce(
+				members.every((h) => h.absent),
+				() => members.flatMap((h) => h.values()),
+				text
+			)
 		}
 		case "computed":
-			return { ...by, inputs: by.inputs.map((i) => ({ ...i, by: resolvedAt(i.by, picked) })) }
-		case "class": {
-			const members = mapArms(by.members, (m) => resolvedAt(m, picked))
-			return equalValues(members) ?? members[0]
-		}
+			return generation(by, picked)
 		case "param":
 		case "context":
 		case "input":
@@ -1834,64 +1854,8 @@ const resolvedAt = (by: FieldBinding["by"], picked: Picked): FieldBinding["by"] 
 		case "proposed":
 		case "stored":
 		case "placed":
-			return by
+			return defect("a binding holding a UNION is a UNION, a class or a generation")
 	}
-}
-
-/** What one field a read binds holds at every choice of the UNIONs its binding holds alone (fieldValues): each distinct
- * value the call holds it at (keyValue), by its text, in choice order, and whether some choice holds none. */
-interface FieldValues {
-	readonly field: string
-	readonly values: ReadonlyArray<KeyValue>
-	readonly absent: boolean
-}
-
-/** A field's values at every choice of the UNIONs its binding holds (FieldValues), each choice's keyValue. */
-const fieldValues = (
-	at: BorrowInstallation,
-	reach: Reach,
-	site: SiteRead,
-	bound: FieldBinding,
-	shared: Picked
-): FieldValues => {
-	const values = new Map<string, KeyValue>()
-	let absent = false
-	for (const own of pickings([bound.by], shared, () => true)) {
-		const value = keyValue(at, reach, site.reads, resolvedAt(bound.by, own), apartFrom(site.read))
-		if (value === undefined) {
-			absent = true
-		} else {
-			values.set(keyValueText(value), value)
-		}
-	}
-	return { field: bound.field, values: [...values.values()], absent }
-}
-
-/**
- * Each set of fields a choice holds values at (heldPatterns), in field order: a field with values and a choice that
- * holds none in it and out of it, one with values alone in it, one with none out of it.
- */
-const heldPatterns = (
-	fields: ReadonlyArray<FieldValues>
-): NonEmptyReadonlyArray<ReadonlyArray<HeldField>> =>
-	fields.reduce<NonEmptyReadonlyArray<ReadonlyArray<HeldField>>>(
-		(patterns, f) => {
-			const { values } = f
-			if (!isNonEmpty(values)) {
-				return patterns
-			}
-			const held: HeldField = { field: f.field, values }
-			return flatMapNonEmpty(patterns, (p): NonEmptyReadonlyArray<ReadonlyArray<HeldField>> =>
-				f.absent ? [[...p, held], p] : [[...p, held]]
-			)
-		},
-		[[]]
-	)
-
-/** A field a set of fields held (heldPatterns) holds, with its values. */
-interface HeldField {
-	readonly field: string
-	readonly values: NonEmptyReadonlyArray<KeyValue>
 }
 
 /**
@@ -1906,26 +1870,34 @@ interface DeterminedKey {
 }
 
 /** The sites a read's rows lie at where its bindings bind its unit's key through none (determinedSites), or the
- * fields of a choice no chain determines a key from (`missing`). */
+ * fields it binds at every choice, which determine no key (`missing`). */
 type DeterminedSites =
 	| { readonly kind: "site"; readonly sites: NonEmptyReadonlyArray<KeySite> }
-	| { readonly kind: "missing"; readonly binds: ReadonlyArray<string> }
+	| { readonly kind: "missing"; readonly binds: ReadonlyArray<string>; readonly why: KeyMissing }
 
 /**
- * The unit key a read's rows hold where its bindings bind none at `place` (keyFrom): at every choice of an arm of each
- * UNION its fields' bindings hold, the key the fields that choice binds to values the call holds determine
- * (determinedKey, `learned` at the values the choice holds), each row the read finds lying at one choice's values;
- * missing where some choice determines none. A UNION whose rows two fields' bindings hold is chosen for them together
- * (pickings over the shared rows), so no row holds one arm's binding in one field beside another arm's in the other; a
- * UNION one field's binding alone holds is chosen within that field (fieldValues), its choices independent of every
- * other field's, so the values a choice holds are each field's values together, and the read's keys their product at
- * each set of fields held (heldPatterns), each one key of the output. Each binding is resolved at a choice's arms all
- * at once (resolvedAt), so a class's value is one whatever order its UNIONs were chosen in. The work is the shared
- * choices times the sum over fields of each field's own (the products of the arms of the shared UNIONs, and of each
- * field's own), and determinedKey once a set of fields held; it is never the product over every field's UNIONs
- * together, arms to the power of the fields, which held a read of R1 under a tree beside three counted families of one
- * owner at 104,053 choices, a compile that never ended (test/unit/analysis/isolation/determined-sites holds the growth
- * to k² in the families).
+ * The unit key a read's rows hold where its bindings bind none at `place` (keyFrom), keyed by a condition on the arms
+ * of the UNIONs its bindings share, never by a choice of every UNION: a condition's fields held at every choice it
+ * leaves open (Held, each field arm by arm and member by member) determine a key (determinedKey), which every row the
+ * condition holds lies at, at its fields' values, so the read takes that key at the product of those values. The
+ * conditions are a tree: none first; else, rooted at each UNION whose rows two places of the read's bindings hold (a
+ * row is one arm's at both, so only such a UNION ties two fields' values together), in its order, each arm, and under
+ * an arm whose held fields determine no key, each arm of the first such UNION within that arm's own binding, so every
+ * row lies under exactly one leaf; the read is keyed by the first tree whose every leaf determines a key, and missing,
+ * at the fields held at every choice, where none does. determinedKey is monotone in the fields held (a superset
+ * determines a key wherever a set does), so a leaf's held fields, a subset of every row's under it, decide for all of
+ * them.
+ *
+ * The bound: a tree splits a UNION only within the arm it was split under, so its nodes are at most the UNIONs' places
+ * times their arms, and the trees at most the shared UNIONs; each node reads each binding once (heldUnder, each binding
+ * without a UNION read once by keyValue and kept) and runs determinedKey once a set of fields (kept): work in the
+ * read's shared UNIONs times their places and arms times its bindings' size, never a product over the fields or the
+ * UNIONs. Exactness has no such bound: whether some choice of every UNION's arm leaves the held fields without a key
+ * is NP-hard (3-SAT: a UNION per variable, a field held at each of its arms, a key through a containment per clause
+ * whose columns the clause's negated literals' fields feed), so a read that keys only through two UNIONs chosen
+ * together, neither within the other's arm, is refused, naming both (core/certificate.ts KeyMissing `correlated`; a
+ * refusal is `unbound` only where some row's held fields determine no key), and a key at a member or an arm's value the exact choice would
+ * not take is taken beside it (a lock no row needs, never a row unlocked).
  */
 const determinedSites = (
 	at: BorrowInstallation,
@@ -1934,63 +1906,263 @@ const determinedSites = (
 	place: KeyPlace,
 	from: "itself" | "contained"
 ): DeterminedSites => {
-	const seen = new Set<string>()
-	const shared = new Set<string>()
+	const places: Array<UnionBinding> = []
 	for (const b of site.read.bound) {
-		const rows = new Set<string>()
-		unionRowsIn(b.by, rows)
-		for (const r of rows) {
-			if (seen.has(r)) {
-				shared.add(r)
-			}
-			seen.add(r)
+		unionsIn(b.by, places)
+	}
+	const counts = new Map<string, number>()
+	for (const u of places) {
+		counts.set(rowsText(u.rows), (counts.get(rowsText(u.rows)) ?? 0) + 1)
+	}
+	const shared = new Map<string, UnionBinding>()
+	for (const u of places) {
+		if ((counts.get(rowsText(u.rows)) ?? 0) > 1) {
+			shared.getOrInsert(rowsText(u.rows), u)
 		}
+	}
+	const unionsOf = new Map<FieldBinding["by"], boolean>()
+	const holdsUnion = (by: FieldBinding["by"]): boolean =>
+		unionsOf.getOrInsertComputed(by, () => {
+			const inside: Array<UnionBinding> = []
+			unionsIn(by, inside)
+			return isNonEmpty(inside)
+		})
+	const keyed = new Map<FieldBinding["by"], KeyValue | undefined>()
+	const exactKey: Exact<KeyValue> = (by) =>
+		keyed.getOrInsertComputed(by, () => keyValue(at, reach, site.reads, by, apartFrom(site.read)))
+	const sourceText = (v: KeySource | GeneratedKey): string => keyValueText(v)
+	const generation = (
+		by: Extract<FieldBinding["by"], { readonly kind: "computed" }>,
+		picked: Picked
+	): Held<GeneratedKey> => {
+		const inputs = by.inputs.map((i) => ({
+			field: i.field,
+			held: heldUnder(i.by, picked, heldValue, sourceText, holdsUnion, generation)
+		}))
+		return heldOnce(
+			inputs.some((i) => i.held.absent),
+			() =>
+				inputs
+					.reduce<ReadonlyArray<ReadonlyArray<GeneratedInput>>>(
+						(partial, i) =>
+							partial.flatMap((tuple) =>
+								i.held.values().map((value) => [...tuple, { field: i.field, value }])
+							),
+						[[]]
+					)
+					.flatMap((tuple): ReadonlyArray<GeneratedKey> => {
+						const [first, ...rest] = tuple
+						return first === undefined
+							? []
+							: [
+									{
+										kind: "generated",
+										relation: by.relation,
+										field: by.field,
+										inputs: [first, ...rest]
+									}
+								]
+					}),
+			keyValueText
+		)
 	}
 	const keys = new Map<string, DeterminedKey | undefined>()
-	const sites = new Map<string, KeySite>()
-	const bys = site.read.bound.map((b) => b.by)
-	for (const joint of pickings(bys, new Map(), (rows) => shared.has(rows))) {
-		const fields = site.read.bound.map((b) => fieldValues(at, reach, site, b, joint))
-		for (const held of heldPatterns(fields)) {
-			const names = held.map((f) => f.field)
-			const key = keys.getOrInsertComputed(JSON.stringify(names), () =>
-				determinedKey(at, site.read.relation, names, place, from)
-			)
-			if (key === undefined) {
-				return { kind: "missing", binds: names.toSorted(compareStrings) }
-			}
-			const tuples = key.fields.reduce<NonEmptyReadonlyArray<ReadonlyArray<KeyField>>>(
-				(partial, k) =>
-					flatMapNonEmpty(partial, (tuple) =>
-						mapNonEmpty(
-							defined(
-								held.find((f) => f.field === k.field)?.values,
-								"a determined key's field among the fields held"
-							),
-							(source) => [...tuple, { field: k.column, source }]
-						)
-					),
-				[[]]
-			)
-			for (const tuple of tuples) {
-				if (!isNonEmpty(tuple)) {
-					continue
+	const heldFieldsAt = (picked: Picked) =>
+		site.read.bound.flatMap((b) => {
+			const held = heldUnder<KeyValue>(b.by, picked, exactKey, keyValueText, holdsUnion, generation)
+			return held.absent ? [] : [{ field: b.field, held }]
+		})
+	const leaf = (picked: Picked): ReadonlyArray<KeySite> | undefined => {
+		const held = heldFieldsAt(picked)
+		const names = held.map((f) => f.field)
+		const key = keys.getOrInsertComputed(JSON.stringify(names), () =>
+			determinedKey(at, site.read.relation, names, place, from)
+		)
+		if (key === undefined) {
+			return undefined
+		}
+		const tuples = key.fields.reduce<ReadonlyArray<ReadonlyArray<KeyField>>>(
+			(partial, k) => {
+				const values = defined(
+					held.find((f) => f.field === k.field),
+					"a determined key's field among the fields held"
+				).held.values()
+				return partial.flatMap((tuple) =>
+					values.map((source) => [...tuple, { field: k.column, source }])
+				)
+			},
+			[[]]
+		)
+		return tuples.flatMap((tuple): ReadonlyArray<KeySite> =>
+			isNonEmpty(tuple)
+				? [{ kind: "learned", relation: key.relation, keys: [tuple], columns: key.columns }]
+				: []
+		)
+	}
+	/** The first shared UNION within the arm `picked` takes of the UNION at `last`, at any of that UNION's places. */
+	const within = (picked: Picked, last: string): UnionBinding | undefined => {
+		const arm = picked.get(last)
+		const inArm = (by: FieldBinding["by"], inside: boolean): UnionBinding | undefined => {
+			switch (by.kind) {
+				case "union": {
+					const rows = rowsText(by.rows)
+					if (inside && rows !== last && shared.has(rows) && !picked.has(rows)) {
+						return by
+					}
+					const taken = picked.get(rows)
+					return taken === undefined
+						? inside
+							? by.arms.map((each) => inArm(each, true)).find((u) => u !== undefined)
+							: by.arms.map((each) => inArm(each, false)).find((u) => u !== undefined)
+						: inArm(
+								defined(by.arms[taken], "an arm of a UNION its every binding at its rows holds"),
+								inside || rows === last
+							)
 				}
-				const one: KeySite = {
-					kind: "learned",
-					relation: key.relation,
-					keys: [tuple],
-					columns: key.columns
-				}
-				sites.set(siteText(one), one)
+				case "computed":
+					return by.inputs.map((i) => inArm(i.by, inside)).find((u) => u !== undefined)
+				case "class":
+					return by.members.map((m) => inArm(m, inside)).find((u) => u !== undefined)
+				case "param":
+				case "context":
+				case "input":
+				case "constant":
+				case "own":
+				case "proposed":
+				case "stored":
+				case "placed":
+					return undefined
 			}
 		}
+		return arm === undefined
+			? undefined
+			: site.read.bound.map((b) => inArm(b.by, false)).find((u) => u !== undefined)
 	}
-	const [first, ...rest] = sites.values()
-	return first === undefined
-		? defect("a read's determined sites hold one at every choice")
-		: { kind: "site", sites: [first, ...rest] }
+	/**
+	 * The first shared UNION a failed leaf leaves open that its rows can reach (through the arms it takes): one beside
+	 * the tree's, which only a choice of both together could key; none where every UNION it reaches is chosen or the
+	 * read's alone, so the leaf's held fields are a row's own and its key is missing in that row.
+	 */
+	const outside = (picked: Picked): UnionBinding | undefined => {
+		const open = (by: FieldBinding["by"]): UnionBinding | undefined => {
+			switch (by.kind) {
+				case "union": {
+					const rows = rowsText(by.rows)
+					const taken = picked.get(rows)
+					if (taken !== undefined) {
+						return open(
+							defined(by.arms[taken], "an arm of a UNION its every binding at its rows holds")
+						)
+					}
+					return shared.has(rows) ? by : by.arms.map(open).find((u) => u !== undefined)
+				}
+				case "computed":
+					return by.inputs.map((i) => open(i.by)).find((u) => u !== undefined)
+				case "class":
+					return by.members.map(open).find((u) => u !== undefined)
+				case "param":
+				case "context":
+				case "input":
+				case "constant":
+				case "own":
+				case "proposed":
+				case "stored":
+				case "placed":
+					return undefined
+			}
+		}
+		return site.read.bound.map((b) => open(b.by)).find((u) => u !== undefined)
+	}
+	/** The fields whose bindings hold `union`'s rows, in field order. */
+	const fieldsHolding = (union: UnionBinding): NonEmptyReadonlyArray<string> => {
+		const rows = rowsText(union.rows)
+		const holding = site.read.bound.flatMap((b) => {
+			const inside: Array<UnionBinding> = []
+			unionsIn(b.by, inside)
+			return inside.some((u) => rowsText(u.rows) === rows) ? [b.field] : []
+		})
+		const [one, ...more] = holding
+		return one === undefined
+			? defect("a shared UNION is held by a field's binding")
+			: [one, ...more]
+	}
+	const tree = (union: UnionBinding, picked: Picked): TreeKeyed => {
+		const rows = rowsText(union.rows)
+		const each: Array<KeySite> = []
+		for (const [arm] of union.arms.entries()) {
+			const under = new Map([...picked, [rows, arm]])
+			const keyedHere = leaf(under)
+			if (keyedHere !== undefined) {
+				appendAll(each, keyedHere)
+				continue
+			}
+			const next = within(under, rows)
+			const below: TreeKeyed =
+				next === undefined ? { kind: "failed", at: under } : tree(next, under)
+			if (below.kind === "failed") {
+				return below
+			}
+			appendAll(each, below.sites)
+		}
+		return { kind: "keyed", sites: each }
+	}
+	const sitesOf = (all: ReadonlyArray<KeySite>): DeterminedSites => {
+		const once = new Map<string, KeySite>()
+		for (const one of all) {
+			once.getOrInsert(siteText(one), one)
+		}
+		const [first, ...rest] = once.values()
+		return first === undefined
+			? defect("a determined key holds a site at its fields' values")
+			: { kind: "site", sites: [first, ...rest] }
+	}
+	const none = leaf(new Map())
+	if (none !== undefined) {
+		return sitesOf(none)
+	}
+	const binds = heldFieldsAt(new Map())
+		.map((f) => f.field)
+		.toSorted(compareStrings)
+	const [root, ...roots] = shared.values()
+	if (root === undefined) {
+		return { kind: "missing", binds, why: unbound }
+	}
+	const first = tree(root, new Map())
+	if (first.kind === "keyed") {
+		return sitesOf(first.sites)
+	}
+	for (const other of roots) {
+		const rooted = tree(other, new Map())
+		if (rooted.kind === "keyed") {
+			return sitesOf(rooted.sites)
+		}
+	}
+	const beside = outside(first.at)
+	const possible = site.read.bound.flatMap((b) =>
+		isNonEmpty(
+			heldUnder<KeyValue>(b.by, first.at, exactKey, keyValueText, holdsUnion, generation).values()
+		)
+			? [b.field]
+			: []
+	)
+	const anyKey = keys.getOrInsertComputed(JSON.stringify(possible), () =>
+		determinedKey(at, site.read.relation, possible, place, from)
+	)
+	return {
+		kind: "missing",
+		binds,
+		why:
+			beside === undefined || anyKey === undefined
+				? unbound
+				: { kind: "correlated", unions: [fieldsHolding(root), fieldsHolding(beside)] }
+	}
 }
+
+/** A condition tree's outcome (determinedSites): the sites of its every leaf, or the first leaf whose held fields
+ * determine no key and within whose last arm no shared UNION lies (`failed`). */
+type TreeKeyed =
+	| { readonly kind: "keyed"; readonly sites: ReadonlyArray<KeySite> }
+	| { readonly kind: "failed"; readonly at: Picked }
 
 /**
  * The unit key a read's rows hold where its bindings bind none, as the fields it binds to values the call holds
@@ -2981,7 +3153,7 @@ export const memberBorrows = (member: MemberFacts, at: BorrowInstallation): Memb
 						relation: w.relation,
 						unit: grouped.lock.kind === "unit" ? grouped.lock.unit : grouped.lock.relation,
 						missing: made?.kind === "missing" ? made.fields : heldBy(grouped),
-						binds: keys.find((key) => key.kind === "missing")?.binds ?? []
+						...missingOf(keys)
 					})
 				}
 			}
@@ -2996,10 +3168,11 @@ export const memberBorrows = (member: MemberFacts, at: BorrowInstallation): Memb
 							relation: w.relation,
 							unit: owner.unit,
 							missing: heldBy(owner),
-							binds:
-								writtenKeys(statement, w.relation, w.keyedBy)
-									.map((p) => keyOf(at, reach, siteOf(member, p), unitKey(owner)))
-									.find((key) => key.kind === "missing")?.binds ?? []
+							...missingOf(
+								writtenKeys(statement, w.relation, w.keyedBy).map((p) =>
+									keyOf(at, reach, siteOf(member, p), unitKey(owner))
+								)
+							)
 						})
 					}
 					for (const site of sites) {
@@ -3042,7 +3215,8 @@ export const memberBorrows = (member: MemberFacts, at: BorrowInstallation): Memb
 					relation: w.relation,
 					unit: place.unit,
 					missing: first?.kind === "missing" ? first.fields : heldBy(place),
-					binds: first?.kind === "missing" ? first.binds : []
+					binds: first?.kind === "missing" ? first.binds : [],
+					why: first?.kind === "missing" ? first.why : unbound
 				})
 				continue
 			}
@@ -3168,7 +3342,8 @@ export const memberBorrows = (member: MemberFacts, at: BorrowInstallation): Memb
 							relation: p.read.relation,
 							unit: owner.unit,
 							missing: mapNonEmpty(owner.fields, (f) => f.key),
-							binds: []
+							binds: [],
+							why: unbound
 						})
 						continue
 					}
@@ -3209,7 +3384,7 @@ export const memberBorrows = (member: MemberFacts, at: BorrowInstallation): Memb
 			} else if (p.seal.kind !== "held") {
 				const site = { statement: p.statement, relation: p.read.relation, unit: place.unit }
 				if (!at.sealed.has(place.unit) || at.foundedDirectly.has(place.unit)) {
-					fault({ ...site, kind: "key", missing: key.fields, binds: key.binds })
+					fault({ ...site, kind: "key", missing: key.fields, binds: key.binds, why: key.why })
 				} else if (
 					!sweeps.some((x) => x.statement === site.statement && x.relation === site.relation)
 				) {

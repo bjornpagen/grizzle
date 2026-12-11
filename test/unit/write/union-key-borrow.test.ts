@@ -1,6 +1,6 @@
 /**
  * A read whose key fields are bound to a UNION's columns is keyed at each choice of the UNION's arms, through the
- * declared key each arm's values determine (analysis/isolation/borrows.ts keyFrom, armBindings): two inserts into R in
+ * declared key each arm's values determine (analysis/isolation/borrows.ts keyAt, determinedSites): two inserts into R in
  * one stratum, each copying a row at a parameter, compile to one INSERT over the UNION ALL of their rows, and its check
  * of R's key (b, c) reads R at the UNION's (b, c). Each insert alone keys that read by a learned lookup of R at its
  * row's (b, c); together, keyValue holds no one value for a UNION of two, so the read bound nothing and the change was
@@ -56,14 +56,6 @@ export const aStratumsInsertsIntoOneRelationAreKeyedAtEachInsertsRow = property.
 			name: "the change compiles with every site proved, as each of its inserts alone does"
 		},
 		kept: [],
-		kills: [
-			{
-				file: "packages/engine/src/analysis/isolation/borrows.ts",
-				original:
-					"\tconst union = bys.map((by) => openUnion(by, from, pick)).find((u) => u !== undefined)\n",
-				replacement: "\tconst union = undefined as UnionBinding | undefined\n",
-				why: "A read's bindings are taken whole, a UNION's column holding no one value, as before: the check of R's key over two inserts' rows binds nothing, and the change is refused."
-			}
-		]
+		kills: []
 	}
 )
