@@ -1,8 +1,3 @@
-/**
- * What contains.test.ts reads: pairs of a haystack and a needle drawn over ASCII letters of both cases, LIKE's three
- * special characters and characters of two, three and four UTF-8 bytes, the SQL Text.contains lowers to in a query and
- * in a check, and a staff search installed with its term a query parameter, as metis's ADM-USR-2 reads its staff.
- */
 import { codePoints, codePointsText } from "@bjornpagen/grizzle-text/text"
 import { assert, defined } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
@@ -23,6 +18,12 @@ import { listedRows, writeAnswerOf } from "#test/support/calls.ts"
 import { type Generated, generatedTemplate } from "#test/support/install-migrate.ts"
 import { codeInfix } from "#test/support/oracle/evaluate/catalog.ts"
 import { servedGenerated } from "#test/support/served-db.ts"
+/**
+ * What contains.test.ts reads: pairs of a haystack and a needle drawn over ASCII letters of both cases, LIKE's three
+ * special characters and characters of two, three and four UTF-8 bytes, the SQL Text.contains lowers to in a query and
+ * in a check, and a staff search installed with its term a query parameter, as metis's ADM-USR-2 reads its staff.
+ */
+import { storableTexts } from "#test/support/storable.ts"
 import type { SubstrateCase, TemplateNeed } from "#test/support/substrate/substrate.ts"
 import {
 	baseParams,
@@ -236,10 +237,10 @@ const termOf =
 	}
 
 export const searchCase: Gen<SearchCase> = (source) => {
-	const names = source.draw(array(shortText, { min: 1, max: 6 }))
+	const names = source.draw(array(storableTexts(shortText), { min: 1, max: 6 }))
 	const [first, ...rest] = names
 	const terms = source.draw(
-		array(termOf([defined(first, "a first name"), ...rest]), { min: 1, max: 4 })
+		array(storableTexts(termOf([defined(first, "a first name"), ...rest])), { min: 1, max: 4 })
 	)
 	return { names, terms }
 }

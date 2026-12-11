@@ -103,8 +103,18 @@ const closedHeading = (closed: ClosedRelation, patterns: CompilePatterns): Close
 		payload,
 		holdsEvery: (candidates) =>
 			holdsEvery(closed.rows.length, (at) => closed.host.rows.has(at), candidates),
-		values: (field) => payloadHandles(closed, field)
+		values: (field) => payloadHandles(closed, field),
+		texts: (field) => payloadTexts(closed, field)
 	}
+}
+
+/** The texts `closed`'s rows hold in its payload field `field`, one a row; none where the field holds no text. */
+const payloadTexts = (closed: ClosedRelation, field: string): ReadonlyArray<string> => {
+	const position = closed.heading.findIndex((c) => c.name === field)
+	return closed.rows.flatMap((row) => {
+		const cell = row[position]
+		return cell?.kind === "text" ? [cell.value] : []
+	})
 }
 
 /** The handles `closed`'s rows hold in its closed-id payload field `field`, each once; none for any other field. */

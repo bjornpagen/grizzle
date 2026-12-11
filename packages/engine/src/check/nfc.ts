@@ -1,4 +1,5 @@
 import { defect } from "@bjornpagen/grizzle-text/base/invariant"
+import { isNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
 import { boundaryAfter, boundaryBefore } from "@bjornpagen/grizzle-text/nfc"
 import {
 	type CharSet,
@@ -27,6 +28,7 @@ import { matchFlags } from "#compiler/ir/pattern.ts"
 import { baseOf, checksNfc, type ScalarType, textOf, textPatterns } from "#compiler/ir/scalar.ts"
 import { nativeOp, type NativeFn } from "#compiler/scalar/compute/registry.ts"
 import { spelling } from "#compiler/scalar/compute/spelling.ts"
+import type { ClosedRelations } from "#compiler/scalar/compute/typing.ts"
 import type { PatternAutomata } from "#compiler/scalar/regex/patterns.ts"
 
 /**
@@ -171,15 +173,27 @@ const loweredSet = (set: CharSet): CharSet =>
 const asciiCapitals: CharSet = charSet([[0x41, 0x5a]])
 const asciiSmall: CharSet = charSet([[0x61, 0x7a]])
 
-/** The code points resolveReference may add to its operands' own: the delimiters of a reference, all ASCII. */
-const ascii: CharSet = charSet([[0x01, 0x7f]])
+/**
+ * A reference's delimiters (RFC 3986 section 3): `/`, `?`, `#` and `:`. Text.resolveReference (grizzle-text uri.ts
+ * resolution) cuts its base and its reference only just before or just after one of them (components at `#`, `?`, the
+ * scheme's `:`, an authority's `//` and its path's `/`; dot segments and merged paths at `/`), decodes nothing, and joins
+ * the pieces only at one of them, so where each is a code point a text has a normalization boundary before and after,
+ * its target of texts in NFC is in NFC.
+ */
+const referenceDelimiters: CharSet = charSet([
+	[0x23, 0x23],
+	[0x2f, 0x2f],
+	[0x3a, 0x3a],
+	[0x3f, 0x3f]
+])
 
 /**
  * The shape of a native operation's text value over its operands' shapes (`args`), each operation's NFC rule beside
  * its own: a concatenation is in NFC where it joins at a boundary, the right operand's first code point of
  * boundaryBefore or the left's last of boundaryAfter; a whiteSpace collapse removes and replaces only code points of boundaryAfter, so
  * a text in NFC stays in it; a translation that swaps code points of boundaryAfter alone keeps one in it; a cut before
- * (from) a code point of boundaryBefore cuts at a boundary, and a trim of code points of boundaryAfter trims at one;
+ * (from) a code point of boundaryBefore cuts at a boundary, a trim of code points of boundaryAfter trims at one, and a
+ * reference's resolution cuts and joins only at its delimiters (referenceDelimiters);
  * every other text operation is proved only where its value's code points all lie in boundaryBefore, a lowercase where
  * its operand's lie below U+0300, whose image it computes.
  */
@@ -284,13 +298,13 @@ const operationShape = (
 				over(args, verdict(within(arg(1).alphabet, boundaryAfter), spelling.trim))
 			)
 		case "resolveReference": {
-			const alphabet = union([x.alphabet, arg(1).alphabet, ascii])
+			const alphabet = union([x.alphabet, arg(1).alphabet, referenceDelimiters])
 			return shaped(
 				alphabet,
 				alphabet,
 				alphabet,
 				true,
-				over(args, verdict(false, spelling.resolveReference))
+				over(args, verdict(within(referenceDelimiters, boundaryAfter), spelling.resolveReference))
 			)
 		}
 		case "least":
@@ -443,6 +457,24 @@ const storedVerdict = (
 	}
 }
 
+/** What a generation's shapes read beside its term: the compile's patterns, its closed relations, and its values. */
+interface ShapeReads {
+	readonly patterns: PatternAutomata
+	readonly closed: ClosedRelations
+	readonly values: ExprValues
+}
+
+/**
+ * The texts a closed relation's rows hold in its payload field, which C.at reads one of: none where the generation may
+ * apply no closed relation.
+ */
+const closedTexts = (
+	closed: ClosedRelations,
+	relation: string,
+	field: string
+): ReadonlyArray<string> =>
+	closed.kind === "schema" ? (closed.heading(relation)?.texts(field) ?? []) : []
+
 /**
  * The shape of the language of a Text.matches pattern operand's every value (ExprSpecOver `match`'s PatternTable): a
  * value matches one of them, so the union of each pattern's own, its alphabet and edges as its anchors read them.
@@ -500,16 +532,17 @@ const matchedShapes = (
 
 /**
  * The shape of each text term of a generation (TextShape), each node's computed once over its operands' (a term is a
- * DAG): a stored, written or closed value by its type (typeShape), a variant's field by its type and the verdict of
+ * DAG): a stored or written value by its type (typeShape), a closed relation's payload read (C.at) by the texts its
+ * rows hold there, any of which it may read (closedTexts), a variant's field by its type and the verdict of
  * the variant it reads (storedVerdict), a literal by its value, a cond's and a case
  * analysis's by their arms, a coercion by its operand, a native operation by its rule (operationShape), and a declared
  * function's value, which PostgreSQL alone computes, unproved.
  */
 const textShapes = (
-	patterns: PatternAutomata,
-	values: ExprValues,
+	reads: ShapeReads,
 	guarded: ReadonlyMap<ExprValue, TextShape>
 ): ((e: ScalarExpr) => TextShape) => {
+	const { patterns, values } = reads
 	const shapes = new Map<ExprId, TextShape>()
 	const of = (e: ScalarExpr): TextShape => {
 		const known = shapes.get(e.id) ?? guarded.get(values.of(e))
@@ -525,8 +558,11 @@ const textShapes = (
 			case "column":
 			case "value":
 			case "param":
-			case "closedAt":
 				return typeShape(e.type, patterns)
+			case "closedAt": {
+				const texts = closedTexts(reads.closed, e.relation, e.field)
+				return isNonEmpty(texts) ? joined(texts.map(literalShape)) : typeShape(e.type, patterns)
+			}
 			case "variant": {
 				const { alphabet, first, last, empty } = typeShape(e.type, patterns)
 				return shaped(alphabet, first, last, empty, storedVerdict(e.args[0].type, e.args[0], of))
@@ -538,7 +574,7 @@ const textShapes = (
 				const onTrue =
 					matched.size === 0
 						? of(e.args[1])
-						: textShapes(patterns, values, new Map([...guarded, ...matched]))(e.args[1])
+						: textShapes(reads, new Map([...guarded, ...matched]))(e.args[1])
 				return joined([onTrue, of(e.args[2])])
 			}
 			case "cases": {
@@ -579,8 +615,13 @@ const textShapes = (
 export const generatedNfcRule = (
 	declared: ScalarType,
 	term: ScalarExpr,
-	patterns: PatternAutomata
+	patterns: PatternAutomata,
+	closed: ClosedRelations
 ): GeneratedRule | undefined => {
-	const nfc = storedVerdict(declared, term, textShapes(patterns, new ExprValues(), new Map()))
+	const nfc = storedVerdict(
+		declared,
+		term,
+		textShapes({ patterns, closed, values: new ExprValues() }, new Map())
+	)
 	return nfc.kind === "proved" ? undefined : { kind: "notNfc", operation: nfc.operation }
 }

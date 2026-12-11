@@ -13,12 +13,21 @@ import {
 	replaced,
 	trimmedOf
 } from "@bjornpagen/grizzle-text/text"
-import { array, codePoint, element, type Gen, map, weighted } from "@bjornpagen/testing/gen"
+import { resolveReference } from "@bjornpagen/grizzle-text/uri"
+import {
+	array,
+	codePoint,
+	constant,
+	element,
+	type Gen,
+	map,
+	weighted
+} from "@bjornpagen/testing/gen"
 import { Array as Arr, Option, String as Str } from "effect"
 import type { CompileError } from "#compiler/core/errors.ts"
 import { type Installation, installOptions } from "#compiler/physical/install/compile.ts"
 import { Text } from "#compiler/public/compute.ts"
-import { generated, variant } from "#compiler/public/fields.ts"
+import { closedId, generated, variant } from "#compiler/public/fields.ts"
 import { closed, relation, schema } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
 import { computeCore as C } from "#compiler/scalar/compute/builders.ts"
@@ -56,7 +65,9 @@ const cutLiterals = ["-", " ", "x"] as const
 export type Term =
 	| { readonly kind: "field"; readonly field: FieldName }
 	| { readonly kind: "literal"; readonly value: Literal }
+	| { readonly kind: "pick" }
 	| { readonly kind: "concat"; readonly left: Term; readonly right: Term }
+	| { readonly kind: "resolve"; readonly left: Term; readonly right: Term }
 	| {
 			readonly kind: "collapse" | "replaceWhitespace" | "lowerAscii" | "lower"
 			readonly of: Term
@@ -70,7 +81,8 @@ export type Term =
 const field: Gen<Term> = map(element(fieldNames), (f): Term => ({ kind: "field", field: f }))
 const leaf: Gen<Term> = weighted<Term>([
 	[3, field],
-	[1, map(element(literals), (value): Term => ({ kind: "literal", value }))]
+	[1, map(element(literals), (value): Term => ({ kind: "literal", value }))],
+	[1, (): Term => ({ kind: "pick" })]
 ])
 
 /**
@@ -85,7 +97,12 @@ const termOf = (depth: number, root: Gen<Term>): Gen<Term> =>
 				[
 					4,
 					(source) => ({
-						kind: "concat",
+						kind: source.draw(
+							weighted<"concat" | "resolve">([
+								[3, constant("concat")],
+								[1, constant("resolve")]
+							])
+						),
 						left: termOf(depth - 1, field)(source),
 						right: termOf(depth - 1, leaf)(source)
 					})
@@ -114,7 +131,8 @@ type Row = Readonly<Record<FieldName, string>>
 
 /**
  * The code points a free text is drawn over: ASCII capitals and small letters, Latin-1's letters, the combining marks of
- * U+0300-U+036F, Hangul's conjoining jamo and syllables, white space and punctuation.
+ * U+0300-U+036F, Hangul's conjoining jamo and syllables, white space and punctuation, and a reference's delimiters and
+ * dot segments, which a resolution cuts and joins at.
  */
 const scalar: Gen<string> = weighted([
 	[2, codePoint(0x41, 0x5a)],
@@ -125,7 +143,8 @@ const scalar: Gen<string> = weighted([
 	[1, codePoint(0x11_61, 0x11_75)],
 	[1, codePoint(0x11_a8, 0x11_c2)],
 	[1, codePoint(0xac_00, 0xd7_a3)],
-	[1, element([" ", "\t", "-", "<", "="])]
+	[1, element([" ", "\t", "-", "<", "="])],
+	[2, element(["/", ".", "..", ":", "?", "#"])]
 ])
 
 /** A text of up to five of `item`, joined. */
@@ -159,6 +178,18 @@ export const nfcCaseGen: Gen<NfcCase> = (source) => ({
 	term: termOf(3, field)(source),
 	rows: array(rowGen, { min: 32, max: 32 })(source)
 })
+
+/**
+ * The roster Picked's rows are keyed by, and Picked, a closed relation whose one row holds `ab` in a field of any text,
+ * which a term reads by C.at (`pick`): its text's shape is its rows', never its field's type.
+ */
+const Kinds = closed.ordered("Kinds", ["k0"])
+const Picked = closed.relation(
+	"Picked",
+	{ kind: closedId(Kinds), t: fieldTypes.free },
+	["kind"],
+	[{ kind: "k0", t: "ab" }]
+)
 
 /**
  * The roster and the variant a term's text passes through (`viaVariant`): Boxed's arm `text` holds a free text, its arm
@@ -226,6 +257,8 @@ export const installedCase = (term: Term): Result.Result<Installation, CompileEr
 		schema(
 			"GeneratedNfc",
 			[
+				Kinds,
+				Picked,
 				generatedRelation(
 					"Generated",
 					{ node: Id, ...fieldTypes },
@@ -247,8 +280,12 @@ const built = (term: Term, row: Readonly<Record<FieldName, unknown>>): unknown =
 			return row[term.field]
 		case "literal":
 			return term.value
+		case "pick":
+			return Picked.at("t", "k0")
 		case "concat":
 			return C.concat(built(term.left, row), built(term.right, row))
+		case "resolve":
+			return C.resolveReference(built(term.left, row), built(term.right, row))
 		case "collapse":
 			return C.collapse(built(term.of, row))
 		case "replaceWhitespace":
@@ -273,8 +310,12 @@ export const valueOf = (term: Term, row: Row): string => {
 			return row[term.field]
 		case "literal":
 			return term.value
+		case "pick":
+			return "ab"
 		case "concat":
 			return valueOf(term.left, row) + valueOf(term.right, row)
+		case "resolve":
+			return resolveReference(valueOf(term.left, row), valueOf(term.right, row))
 		case "collapse":
 			return collapsed(valueOf(term.of, row))
 		case "replaceWhitespace":
@@ -369,6 +410,8 @@ export const shapeOfTerm = (term: Term): Shape => {
 			const c = literalClass[term.value]
 			return shapeOf(c, c, c, false, undefined)
 		}
+		case "pick":
+			return shapeOf("low", "low", "low", false, undefined)
 		case "concat": {
 			const x = shapeOfTerm(term.left)
 			const y = shapeOfTerm(term.right)
@@ -383,6 +426,12 @@ export const shapeOfTerm = (term: Term): Shape => {
 					y.first !== "any" || x.last === "inert" ? undefined : "Text.concat"
 				])
 			)
+		}
+		case "resolve": {
+			const x = shapeOfTerm(term.left)
+			const y = shapeOfTerm(term.right)
+			const alphabet = widest([x.alphabet, y.alphabet])
+			return shapeOf(alphabet, alphabet, alphabet, true, firstUnproved([x.unproved, y.unproved]))
 		}
 		case "collapse": {
 			const x = shapeOfTerm(term.of)

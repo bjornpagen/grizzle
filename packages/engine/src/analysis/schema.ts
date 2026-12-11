@@ -2319,7 +2319,7 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 		if (stable !== undefined) {
 			return generatedRefused(r, field, stable)
 		}
-		const notNfc = generatedNfcRule(declared, term.expr, patterns)
+		const notNfc = generatedNfcRule(declared, term.expr, patterns, row.closed)
 		if (notNfc !== undefined) {
 			return generatedRefused(r, field, notNfc)
 		}

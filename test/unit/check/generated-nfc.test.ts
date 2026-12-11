@@ -54,9 +54,12 @@ const joins = (
 	switch (term.kind) {
 		case "field":
 		case "literal":
+		case "pick":
 			return false
 		case "concat":
 			return test(term) || joins(term.left, test) || joins(term.right, test)
+		case "resolve":
+			return joins(term.left, test) || joins(term.right, test)
 		case "collapse":
 		case "replaceWhitespace":
 		case "lowerAscii":
@@ -163,6 +166,20 @@ export const aGeneratedTextIsAdmittedExactlyWhereItsNfcIsProvedAndEveryValueOfAn
 				original: "\t\t\t\tover(args, verdict(false, spelling.lowerAscii))",
 				replacement: "\t\t\t\tx.nfc",
 				why: "ASCII's case fold is taken to keep a text in NFC, so W and U+030A folded to w and U+030A, whose NFC is U+1E98, is admitted."
+			},
+			{
+				file: "packages/engine/src/check/nfc.ts",
+				original:
+					"over(args, verdict(within(referenceDelimiters, boundaryAfter), spelling.resolveReference))",
+				replacement: "over(args, verdict(false, spelling.resolveReference))",
+				why: "A reference's resolution of any texts is refused, though it cuts and joins only at its delimiters and keeps them in NFC."
+			},
+			{
+				file: "packages/engine/src/check/nfc.ts",
+				original:
+					"\t\t\t\treturn isNonEmpty(texts) ? joined(texts.map(literalShape)) : typeShape(e.type, patterns)",
+				replacement: "\t\t\t\treturn typeShape(e.type, patterns)",
+				why: "A closed text C.at reads is shaped by its field's type, any text, never by the rows it holds, so a join after Picked's ab is refused."
 			},
 			{
 				file: "packages/text/src/regex/source.ts",

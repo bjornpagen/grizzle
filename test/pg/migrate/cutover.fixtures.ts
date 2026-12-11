@@ -341,7 +341,10 @@ const uuidOf = (r: number, serial: number): string =>
 /**
  * A compound key's text of a fact: its prefix alone for an odd serial; for an even serial, exactly `width` UTF-8 bytes,
  * the prefix then four-byte characters of a Park-Miller sequence seeded by the fact, which no compression shortens,
- * then ASCII to the width.
+ * then ASCII to the width. The characters are CJK Unified Ideographs Extension B's (U+20000-U+2A6DF), each a stable
+ * starter that composes with nothing, so the text is in NFC, as every text grizzle stores is (a NUL-free four-byte
+ * character drawn from all of planes 1-15 may be a combining mark or a compatibility ideograph, which no NFC text
+ * holds).
  */
 const textOf = (tag: "a" | "b" | "i", r: number, serial: number, width: number): string => {
 	const prefix = `${tag}${r}.${serial}.`
@@ -353,7 +356,7 @@ const textOf = (tag: "a" | "b" | "i", r: number, serial: number, width: number):
 	const wide = Math.floor((width - prefix.length) / 4)
 	const chars = Arr.map(indices(wide), () => {
 		state = (state * 48_271) % 2_147_483_647
-		return String.fromCodePoint(0x1_00_00 + (state % 0xf_00_00))
+		return String.fromCodePoint(0x2_00_00 + (state % 0xa6_e0))
 	})
 	return `${prefix}${Arr.join(chars, "")}${pipe("z", Str.repeat(width - prefix.length - wide * 4))}`
 }

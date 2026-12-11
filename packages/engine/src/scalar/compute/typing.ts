@@ -392,6 +392,8 @@ export interface ClosedHeading {
 	readonly payload: ReadonlyArray<ClosedPayloadField>
 	readonly holdsEvery: (candidates: NonEmptyReadonlyArray<ReadonlySet<string>>) => boolean
 	readonly values: (field: string) => ReadonlySet<string> | undefined
+	/** The texts the relation's rows hold in the text payload field `field`, one a row; none for any other field. */
+	readonly texts: (field: string) => ReadonlyArray<string>
 }
 
 /**
