@@ -120,7 +120,8 @@ import {
 	flightMaxBytes,
 	messageMaxBytes,
 	nominal,
-	type ReplicationCommand
+	type ReplicationCommand,
+	sqlstates
 } from "#compiler/plan/runtime.ts"
 
 import type {
@@ -601,15 +602,62 @@ const connectRefusalOf = (
 	return known === undefined ? new DriverRefused({ said }) : known()
 }
 
-/** The end of a failed connection attempt: a defect of the password Effect is the operation's; any other its class. */
-export const attemptFailed = (
+/**
+ * The routine of PostgreSQL 19's source that refuses a session's startup past its role's connection limit, 53300
+ * too_many_connections with the message `too many connections for role "<role>"` (src/backend/utils/init/miscinit.c
+ * InitializeSessionUserId): no other 53300 is raised there, the server's every slot taken (src/backend/storage/lmgr/
+ * proc.c InitProcess), its last slots reserved (postinit.c InitPostgres) or a database's limit (postinit.c
+ * CheckMyDatabase).
+ */
+const roleLimitRoutine = "InitializeSessionUserId"
+
+/**
+ * What a failed connection attempt of a pool comes to: `roleFull`, its startup refused because the login's role held
+ * as many sessions as its CONNECTION LIMIT admits as the backend counted them, its own among them (InitializeSessionUserId
+ * sets the backend's role before it counts, so two starting together may each count the other), with nothing of a
+ * caller's sent: a refusal another moment may not meet, which the pool asks again for (wire/pool.ts); or `refused`, any
+ * other, as attemptFailed fails it.
+ */
+export type FailedAttempt =
+	| { readonly _tag: "roleFull"; readonly refusal: StartupRefused }
+	| { readonly _tag: "refused"; readonly failure: Effect.Effect<never, ConnectRefusal> }
+
+/**
+ * A pool's failed connection attempt read once (FailedAttempt): a defect of the password Effect is the operation's;
+ * any other refusal is read by its class (connectRefusalOf), once, and a startup the server refused for the role's
+ * connection limit is roleFull.
+ */
+export const attemptFailure = (
 	spec: SessionSpec,
 	handshakes: Handshakes,
 	error: unknown
-): Effect.Effect<never, ConnectRefusal> =>
-	error instanceof PasswordDefect
-		? Effect.die(error.defect)
-		: Effect.fail(connectRefusalOf(spec, handshakes, error))
+): FailedAttempt => {
+	if (error instanceof PasswordDefect) {
+		return { _tag: "refused", failure: Effect.die(error.defect) }
+	}
+	const refusal = connectRefusalOf(spec, handshakes, error)
+	return refusal._tag === "StartupRefused" &&
+		refusal.error.sqlstate === sqlstates.tooManyConnections &&
+		refusal.error.routine._tag === "Said" &&
+		refusal.error.routine.text === roleLimitRoutine
+		? { _tag: "roleFull", refusal }
+		: { _tag: "refused", failure: Effect.fail(refusal) }
+}
+
+/** The end of a lone session's failed connection attempt (connectSession), as a pool's reads it (attemptFailure). */
+const attemptFailed = (
+	spec: SessionSpec,
+	handshakes: Handshakes,
+	error: unknown
+): Effect.Effect<never, ConnectRefusal> => {
+	const failure = attemptFailure(spec, handshakes, error)
+	switch (failure._tag) {
+		case "roleFull":
+			return Effect.fail(failure.refusal)
+		case "refused":
+			return failure.failure
+	}
+}
 
 /**
  * The services a client's password Effect runs under, each a Runner: `current`, else its pool's or its caller's (`own`). A pool's are

@@ -304,13 +304,17 @@ const sqlstateOracle: ReadonlyMap<string, Expected> = new Map(sqlstateTable)
 const authorizationClass = "28"
 
 /**
- * The oracle's table of refusals one SQLSTATE stands for beside others, each by the routine of PostgreSQL 19's source
- * that raises it: 53300 raised in InitializeSessionUserId (src/backend/utils/init/miscinit.c) is a role's connection
- * limit, `too many connections for role`, where every other 53300 is the server's.
+ * The routines of PostgreSQL 19's source that raise 53300 too_many_connections: a role's connection limit
+ * (InitializeSessionUserId, src/backend/utils/init/miscinit.c), the server's every slot (InitProcess), its reserved
+ * slots (InitPostgres) and a database's limit (CheckMyDatabase). A call reads every one alike, by its SQLSTATE: a pool
+ * never fails a call for its login's own limit, which it waits past (wire/pool.ts Cooling).
  */
-const routineTable: Arr.NonEmptyReadonlyArray<readonly [string, string, Expected]> = [
-	["53300", "InitializeSessionUserId", unavailable("loginConnectionLimit")]
-]
+const tooManyRoutines = [
+	"InitializeSessionUserId",
+	"InitProcess",
+	"InitPostgres",
+	"CheckMyDatabase"
+] as const
 
 /** The SQLSTATE of a server's report and the routine it names, undefined where it names none. */
 interface Report {
@@ -318,20 +322,12 @@ interface Report {
 	readonly routine: string | undefined
 }
 
-/** What the server's refusal with `report` reads as: by its SQLSTATE and routine (routineTable), else its SQLSTATE
- * alone (sqlstateOracle). */
+/** What the server's refusal with `report` reads as: by its SQLSTATE alone (sqlstateOracle), whatever its routine. */
 const expectedOfReport = (report: Report): Expected =>
-	Option.getOrElse(
-		Arr.findFirst(
-			routineTable,
-			([code, routine]) => code === report.sqlstate && routine === report.routine
-		).pipe(Option.map(([, , expected]) => expected)),
-		() =>
-			sqlstateOracle.get(report.sqlstate) ??
-			(Str.startsWith(authorizationClass)(report.sqlstate)
-				? credential("loginRefused")
-				: { kind: "failed" })
-	)
+	sqlstateOracle.get(report.sqlstate) ??
+	(Str.startsWith(authorizationClass)(report.sqlstate)
+		? credential("loginRefused")
+		: { kind: "failed" })
 
 /**
  * The oracle's table of socket codes, written from docs/errors-and-concurrency.md "Errors and outcomes": each code a
@@ -441,11 +437,11 @@ const sqlstateGen: Gen<string> = weighted<string>([
 	[1, string(sqlstateCharacter, { min: 5, max: 5 })]
 ])
 
-/** Routines PostgreSQL 19 raises a refusal in: the role limit's, and others that raise 53300 or any code. */
+/** Routines PostgreSQL 19 raises a refusal in: each that raises 53300 (tooManyRoutines), and one that raises any code. */
 const routineGen: Gen<string | undefined> = weighted<string | undefined>([
 	[2, constant(undefined)],
-	[2, element(Arr.map(routineTable, ([, routine]) => routine))],
-	[1, element(["InitProcess", "InitPostgres", "CheckMyDatabase", "exec_simple_query"])]
+	[2, element(tooManyRoutines)],
+	[1, constant("exec_simple_query")]
 ])
 
 /** A report: a drawn SQLSTATE (sqlstateGen), a role limit's among them, and a drawn routine. */
@@ -453,7 +449,7 @@ const reportGen: Gen<Report> = (source) => ({
 	sqlstate: source.draw(
 		weighted<string>([
 			[5, sqlstateGen],
-			[1, element(Arr.map(routineTable, ([code]) => code))]
+			[1, constant("53300")]
 		])
 	),
 	routine: source.draw(routineGen)
@@ -735,7 +731,14 @@ export type ConnectFeature =
 	| UnavailableCause
 	| "failed"
 	| "a driver's refusal"
+	| "a read's server refusal that may pass"
 	| Path
+
+/** Whether `failure` on `path` is a read's statement the server refused with a refusal that may pass. */
+export const readsRetrySafeRefusal = (failure: Failure, path: Path): boolean =>
+	path === "a read" &&
+	failure.kind === "statement refused" &&
+	expectedOf(failure).kind === "unavailable"
 
 /** The reason an expected error names, as a feature. */
 export const reachedOf = (expected: Expected): ConnectFeature =>
@@ -762,10 +765,7 @@ const rosterFailures: Arr.NonEmptyReadonlyArray<Failure> = [
 		],
 		(sqlstate): Failure => ({ kind: "startup", report: { sqlstate, routine: undefined } })
 	),
-	...Arr.map(routineTable, ([sqlstate, routine]): Failure => ({
-		kind: "startup",
-		report: { sqlstate, routine }
-	})),
+	{ kind: "startup", report: { sqlstate: "53300", routine: "InitializeSessionUserId" } },
 	...Arr.map([...Arr.map(socketTable, ([code]) => code), "EBADF"], (code): Failure => ({
 		kind: "socket",
 		code
@@ -797,9 +797,16 @@ const metAt = (feature: ConnectFeature): Gen<Drawn> => {
 			path: path.value
 		})
 	}
-	return feature === "a driver's refusal"
-		? metOf(constant({ kind: "driver refused" }))
-		: metOf(rosterWhere(feature, (f) => reachedOf(expectedOf(f)) === feature))
+	if (feature === "a driver's refusal") {
+		return metOf(constant({ kind: "driver refused" }))
+	}
+	if (feature === "a read's server refusal that may pass") {
+		return (source) => ({
+			failure: source.draw(rosterWhere(feature, (f) => readsRetrySafeRefusal(f, "a read"))),
+			path: "a read"
+		})
+	}
+	return metOf(rosterWhere(feature, (f) => reachedOf(expectedOf(f)) === feature))
 }
 
 /** The drawn cases (failureGen), aimed at each situation (metAt). */
@@ -815,8 +822,8 @@ export const metGen = aimed(metOf(failureGen), {
 	timedOut: metAt("timedOut"),
 	connectionClosed: metAt("connectionClosed"),
 	serverDown: metAt("serverDown"),
-	loginConnectionLimit: metAt("loginConnectionLimit"),
 	tooManyConnections: metAt("tooManyConnections"),
+	"a read's server refusal that may pass": metAt("a read's server refusal that may pass"),
 	providerUnavailable: metAt("providerUnavailable"),
 	layerReleased: metAt("layerReleased"),
 	sessionLost: metAt("sessionLost"),

@@ -69,11 +69,16 @@ deployment can open are a sum its tests can state before it deploys.
   `pg_roles.rolconnlimit`: a limit changed by hand is drift, `role <login> connection limit`, the snapshot's count
   against the installed one, which the next migration of a changed declaration, or `ALTER ROLE … CONNECTION LIMIT`
   back to the snapshot's, puts right.
-- **Refused past it.** The session past a login's limit is refused at its startup with 53300, `too many connections
-  for role`, which a call reports as `unavailable` with the cause `loginConnectionLimit`; the server's own limit
-  reached is `tooManyConnections` ([Errors](errors-and-concurrency.md)). PostgreSQL counts a login's sessions as a
-  new one starts, so two starting together may each be refused one short of the limit; a superuser's sessions are
-  never counted.
+- **Waited for past it.** The server refuses a session past a login's limit at its startup with 53300, `too many
+  connections for role`, with nothing of a call's sent. PostgreSQL counts a login's sessions as a new one starts, its
+  own among them, so two starting together may each be refused one short of the limit, and a session ended a moment
+  ago is counted until its backend exits; a superuser's sessions are never counted. So no call fails for it: the pool
+  asks again after a wait drawn at random up to the refused attempt's own latency times 2^(k−1) at the k-th refusal in
+  a row, each wait's most one latency past the sum of every earlier one's, so a call learns of a freed session within
+  about the time it had already waited, and two refused together draw apart. The call waits until a session of the
+  login frees, as long as you let it: grizzle states no deadline of its own, and your `Effect.timeout` on the call
+  ends the wait. The server's own limit reached is `unavailable`, `tooManyConnections`
+  ([Errors](errors-and-concurrency.md)).
 - **Budgeted.** `g.loginConnections(logins)` is the sum of the logins' limits, a pure function of the logins your
   installations list, so a test of yours holds the server's budget:
 
@@ -772,12 +777,12 @@ Amazon RDS for PostgreSQL, and 7,200 + 9 × 75 = 7,875 s under PostgreSQL's own,
 no cap on its instances, so no instance count divides the login's `connections` there: a closing pool holds one
 session per instance, the instance's concurrent calls taking it in turn, and the login's `connections` is the most
 instances, live or suspended within that window, it serves at once; past them the login's own CONNECTION LIMIT, which
-the server holds across every instance, refuses the next instance's session
+the server holds across every instance, holds the next instance's call until a session frees
 ([Login connection limits](#login-connection-limits)). Keep every login's `connections` (`g.loginConnections(logins)`),
 beside the migration's sessions and every other service's, within the server's `max_connections` (on RDS,
-`LEAST({DBInstanceClassMemory/9531392}, 5000)` by default). Past the login's limit, the server refuses the next session of that login, which the call that asked for it
-reports as `unavailable` with the cause `loginConnectionLimit`; past the server's, any next session, `unavailable`
-with the cause `tooManyConnections`. A session silent past that window, or past the
+`LEAST({DBInstanceClassMemory/9531392}, 5000)` by default). Past the login's limit, the call that asked for a session waits until one of the login's frees
+([Login connection limits](#login-connection-limits)); past the server's, any next session is `unavailable` with the
+cause `tooManyConnections`. A session silent past that window, or past the
 server's `idle_session_timeout` where it is set and shorter, may have been ended by its server while its instance was
 suspended, unheard, so the pool probes it before a call runs anything on it, one round trip that reads the window
 again: a dead one is closed and another opened in its place, and the call answers as on a live session. Each session

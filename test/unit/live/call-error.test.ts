@@ -94,6 +94,7 @@ import {
 	metGen,
 	paramName,
 	reachedOf,
+	readsRetrySafeRefusal,
 	refusalMet,
 	passing,
 	rolledBack,
@@ -381,6 +382,9 @@ export const aSessionNeverHadReadsAsTheOracleTablesKindAndReasonByItsSQLSTATEOrI
 					if (failure.kind === "driver refused") {
 						notes.note("a driver's refusal")
 					}
+					if (readsRetrySafeRefusal(failure, path)) {
+						notes.note("a read's server refusal that may pass")
+					}
 				}),
 		oracle: {
 			kind: "specification",
@@ -399,8 +403,7 @@ export const aSessionNeverHadReadsAsTheOracleTablesKindAndReasonByItsSQLSTATEOrI
 			},
 			{
 				file: "packages/grizzle/src/adapter/live/call-error.ts",
-				original:
-					'\t{ sqlstate: sqlstates.connectionFailure, routine: { _tag: "any" }, cause: "serverDown" },\n',
+				original: '\t{ sqlstate: sqlstates.connectionFailure, cause: "serverDown" },\n',
 				replacement: "",
 				why: "08006, PlanetScale's proxy's answer during a failover, reads as `failed`, never retried, where the failover passes; the session-never-had property fails."
 			},
@@ -437,18 +440,6 @@ export const aSessionNeverHadReadsAsTheOracleTablesKindAndReasonByItsSQLSTATEOrI
 				replacement:
 					"\t\t\tif (isServerReport(reason)) {\n\t\t\t\treturn messageErrors.failed(error.message)\n",
 				why: "A read reads every refusal the server reported as failed, as readReading did, so its 57P01 is never retried where a startup's is; the session-never-had property fails."
-			},
-			{
-				file: "packages/grizzle/src/adapter/live/call-error.ts",
-				original: '\t\troutine: { _tag: "raisedIn", routine: roleLimitRoutine },',
-				replacement: '\t\troutine: { _tag: "any" },',
-				why: "Every 53300 reads as the login's own connection limit, the server's every slot taken among them; the session-never-had property fails."
-			},
-			{
-				file: "packages/grizzle/src/adapter/live/call-error.ts",
-				original: '\t\tcause: "loginConnectionLimit"',
-				replacement: '\t\tcause: "tooManyConnections"',
-				why: "A role's connection limit reads as the server's every slot taken; the session-never-had property fails."
 			}
 		]
 	})

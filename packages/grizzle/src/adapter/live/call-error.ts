@@ -405,39 +405,21 @@ const credentialRefused = (
 	callError("credentialRefused", { message, reason: { _tag: cause } })
 
 /**
- * The routine of PostgreSQL 19's source that refuses a session past its role's connection limit, 53300
- * too_many_connections with the message `too many connections for role "<role>"` (src/backend/utils/init/miscinit.c
- * InitializeSessionUserId): no other 53300 is raised there, the server's every slot taken (src/backend/storage/lmgr/
- * proc.c InitProcess), its last slots reserved (postinit.c InitPostgres) or a database's limit (postinit.c
- * CheckMyDatabase).
- */
-const roleLimitRoutine = "InitializeSessionUserId"
-
-/**
- * The server's refusals of a connection that name a cause, each by its SQLSTATE and the routine that raised it, any
- * where it names its cause alone, with it, the first that matches a report reading it: shut down by its administrator,
- * after a crash, or accepting no connection now, a router's connection to it failing among them (08006, PlanetScale's
- * "no primary available" during a failover), `serverDown`; the login's own connection limit reached (its CONNECTION
- * LIMIT, core/connections.ts ConnectionLimit), `loginConnectionLimit`; every other slot taken, the server's, its
- * reserved ones' or a database's, `tooManyConnections`.
+ * The server's refusals of a connection that name a cause, each by its SQLSTATE: shut down by its administrator, after a
+ * crash, or accepting no connection now, a router's connection to it failing among them (08006, PlanetScale's "no
+ * primary available" during a failover), `serverDown`; every connection slot taken, the server's, its reserved ones' or
+ * a database's, `tooManyConnections`. A login's own CONNECTION LIMIT reached at a pooled session's startup never reaches
+ * a call: its pool asks again until a session of the login frees (wire/pool.ts, wire/session.ts attemptFailure).
  */
 const serverCauses: ReadonlyArray<{
 	readonly sqlstate: Sqlstate
-	readonly routine:
-		| { readonly _tag: "any" }
-		| { readonly _tag: "raisedIn"; readonly routine: string }
 	readonly cause: UnavailableCause
 }> = [
-	{ sqlstate: sqlstates.adminShutdown, routine: { _tag: "any" }, cause: "serverDown" },
-	{ sqlstate: sqlstates.crashShutdown, routine: { _tag: "any" }, cause: "serverDown" },
-	{ sqlstate: sqlstates.cannotConnectNow, routine: { _tag: "any" }, cause: "serverDown" },
-	{ sqlstate: sqlstates.connectionFailure, routine: { _tag: "any" }, cause: "serverDown" },
-	{
-		sqlstate: sqlstates.tooManyConnections,
-		routine: { _tag: "raisedIn", routine: roleLimitRoutine },
-		cause: "loginConnectionLimit"
-	},
-	{ sqlstate: sqlstates.tooManyConnections, routine: { _tag: "any" }, cause: "tooManyConnections" }
+	{ sqlstate: sqlstates.adminShutdown, cause: "serverDown" },
+	{ sqlstate: sqlstates.crashShutdown, cause: "serverDown" },
+	{ sqlstate: sqlstates.cannotConnectNow, cause: "serverDown" },
+	{ sqlstate: sqlstates.connectionFailure, cause: "serverDown" },
+	{ sqlstate: sqlstates.tooManyConnections, cause: "tooManyConnections" }
 ]
 
 /**
@@ -457,13 +439,7 @@ const serverCallError = (report: ServerError, message: string): CallErrorIn<Conn
 		)
 	}
 	return Option.match(
-		Arr.findFirst(
-			serverCauses,
-			(c) =>
-				c.sqlstate === sqlstate &&
-				(c.routine._tag === "any" ||
-					(report.routine._tag === "Said" && report.routine.text === c.routine.routine))
-		),
+		Arr.findFirst(serverCauses, (c) => c.sqlstate === sqlstate),
 		{
 			onNone: () => messageErrors.failed(message),
 			onSome: (named) => unavailable(named.cause, message)

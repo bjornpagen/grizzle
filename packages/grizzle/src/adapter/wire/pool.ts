@@ -21,7 +21,11 @@
  * (cutAttempt), and a client that arrives for it is closed, never kept idle (no lease took it, so none read its reap
  * window, and a closing pool would keep it idle for good, holding a session of the login's limit), and its permit comes
  * back with it. A lease of an ended pool is refused with LayerReleased, before pg is
- * asked for a client. A session that is not open (wire/session.ts SessionState) is released with an error, so pg's
+ * asked for a client. A startup the server refused because the login's role held all the sessions its CONNECTION LIMIT
+ * admits (53300 raised in InitializeSessionUserId), with nothing of the caller's sent, fails no lease: its ask keeps
+ * its permit, waits a while drawn from that attempt's own latency (coolingWait), and asks again, as long as its lease
+ * waits; PostgreSQL counts a starting backend before it checks the limit, and a backend until it has exited, so such a
+ * refusal may meet a moment's count, and another process's sessions free as theirs end. A session that is not open (wire/session.ts SessionState) is released with an error, so pg's
  * Pool closes it instead of keeping it, and is counted out of the pool before its permit admits another lease: one
  * retired or ended, and one whose last ReadyForQuery reported a transaction, whatever ended its lease (an interruption
  * or a defect between two flights of a transaction among them), whose transaction the server rolls back as the
@@ -55,7 +59,18 @@
  * is a probe nothing needed, after the wall clock jumps forward, and a freeze no clock of the process counted goes
  * unseen, as it would by any clock of the process.
  */
-import { Array as Arr, Cause, Clock, Deferred, Effect, Exit, Option, Result } from "effect"
+import {
+	Array as Arr,
+	Cause,
+	Clock,
+	Deferred,
+	Duration,
+	Effect,
+	Exit,
+	Option,
+	Random,
+	Result
+} from "effect"
 import type { Scope } from "effect"
 import { AdviceUnloaded } from "#adapter/errors/execution.ts"
 import {
@@ -84,7 +99,7 @@ import {
 import { type ReapWindow, reapWindowRow } from "#adapter/wire/reap.ts"
 import {
 	type AttemptServices,
-	attemptFailed,
+	attemptFailure,
 	closedAll,
 	destroyWire,
 	type Handshakes,
@@ -225,12 +240,25 @@ type Settled =
 
 /**
  * Where one lease's ask for a client stands, and so who holds its permit: queued for a permit, holding none; connecting,
- * its permit given to pg's Pool, which was asked for a client and has not answered; or settled.
+ * its permit given to pg's Pool, which was asked for a client and has not answered; cooling, holding its permit while it
+ * waits to ask again after its startup was refused for the login's role being full (Cooling); or settled.
  */
 type AskState =
 	| { readonly _tag: "queued" }
 	| { readonly _tag: "connecting"; readonly attempt: Attempt }
+	| Cooling
 	| Settled
+
+/**
+ * An ask whose `refusals` attempts in a row were refused at their startup for the login's role being full
+ * (wire/session.ts FailedAttempt `roleFull`), holding its permit while it waits to ask again (coolingWait); `wake`
+ * ends the wait at once, the pool's end or the lease's withdrawal.
+ */
+interface Cooling {
+	readonly _tag: "cooling"
+	readonly refusals: number
+	readonly wake: Deferred.Deferred<void>
+}
 
 /**
  * One lease's ask for a client. It moves only in plain synchronous code, never across a fiber's steps: the lease waits
@@ -271,10 +299,13 @@ const withdrawn = (permits: Permits, ask: Ask): Permits =>
 type AttemptWaiter = { readonly _tag: "waiting"; readonly ask: Ask } | { readonly _tag: "nobody" }
 
 /**
- * One request to pg's Pool for a client, made for an ask holding a permit, and its wire (AttemptWire).
+ * One request to pg's Pool for a client, made for an ask holding a permit: the moment it was made, on the pool's
+ * monotonic clock, the refusals in a row of its ask's attempts before it (Cooling), and its wire (AttemptWire).
  */
 interface Attempt {
 	waiter: AttemptWaiter
+	readonly started: bigint
+	readonly refusals: number
 	wire: AttemptWire
 }
 
@@ -325,11 +356,14 @@ interface AttemptOwner {
 	readonly permitBack: () => void
 	readonly handOver: (ask: Ask, client: PgPoolClient) => void
 	readonly settle: (ask: Ask, settled: Settled) => void
+	/** The ask whose attempt was refused for the login's role being full, cooled with its permit (Cooling). */
+	readonly cool: (ask: Ask, attempt: Attempt) => void
 }
 
 /**
- * pg's callback for one attempt. For the ask waiting for it, the client is held for the lease with its permit, or the
- * failure is the ask's and the permit goes back. When nobody waits, the lease having left or the pool having ended, the
+ * pg's callback for one attempt. For the ask waiting for it, the client is held for the lease with its permit; a startup
+ * refused for the login's role being full cools the ask with its permit, to ask again (Cooling); any other failure is
+ * the ask's and the permit goes back. When nobody waits, the lease having left or the pool having ended, the
  * client goes back to pg's Pool closed, no lease having taken it, and the permit with it: the pool's end leaves no attempt waiting (makePool), so an
  * answer for a waiting ask always comes before it. pg keeps the callback for the client's life (the connection's
  * `connect` listener holds pg's own callback, which holds this), so it is made here, apart from any lease, and drops
@@ -351,12 +385,39 @@ const answerAttempt =
 			owner.handOver(waiter.ask, client)
 			return
 		}
-		owner.settle(waiter.ask, {
-			_tag: "refused",
-			failure: attemptFailed(spec, handshakes, error)
-		})
-		owner.permitBack()
+		const failure = attemptFailure(spec, handshakes, error)
+		switch (failure._tag) {
+			case "roleFull":
+				owner.cool(waiter.ask, attempt)
+				return
+			case "refused":
+				owner.settle(waiter.ask, { _tag: "refused", failure: failure.failure })
+				owner.permitBack()
+				return
+		}
 	}
+
+/**
+ * How long an ask cools after its `refusals`-th attempt in a row was refused at its startup for the login's role being
+ * full, `elapsed` the refused attempt's own latency: a wait drawn at random from zero up to `elapsed` times
+ * 2^(refusals − 1). PostgreSQL counts a starting backend before it checks the role's limit (miscinit.c
+ * InitializeSessionUserId), so asks refused together, of this pool or another process's, met the same count: drawn
+ * apart, they ask again apart. Each most is one latency past the sum of every earlier most, so a slot that frees is
+ * asked for within about the time the ask had already waited, and no wait outlasts its lease: the lease's own
+ * interruption ends it (wire/pool.ts withdraw), as it ends every wait of a lease.
+ *
+ * @limitKind derived
+ * @owner the session pool (wire/pool.ts makePool, an ask's cooling)
+ * @unit milliseconds
+ * @scope one wait of one ask between two of its connection attempts
+ * @derivation binary exponential backoff with full jitter over the refused attempt's own latency: the latency is the
+ *   time one startup took to meet the count, the doubling is a factor that scales it, the draw is Effect's Random
+ * @from the refused attempt's latency on the pool's monotonic clock (Attempt `started`)
+ */
+const coolingWait = (elapsed: bigint, refusals: number): Effect.Effect<Duration.Duration> =>
+	Effect.map(Random.next, (drawn) =>
+		Duration.millis((Number(elapsed) / nanosPerMillisecond) * drawn * 2 ** (refusals - 1))
+	)
 
 /**
  * A pool's bounds, as its layer derives them from its login's `connections` and its DbConfig's pool (pool/served.ts
@@ -400,8 +461,8 @@ interface PoolConfig {
 
 /**
  * A pool's permits as they stand at one moment, one permit for each session up to its most (boundOf): each free; held by
- * an ask that is no lease yet (`attempting`: an attempt pg's Pool has not answered, a left lease's among them, or a
- * client pg handed over that its lease has not taken yet); or held by a session handed to a lease and not yet released
+ * an ask that is no lease yet (`attempting`: an attempt pg's Pool has not answered, a left lease's among them, a
+ * client pg handed over that its lease has not taken yet, or an ask cooling before it asks again); or held by a session handed to a lease and not yet released
  * (`leased`; a connection still being established is none). So free + attempting + leased is the pool's `max` at every
  * moment, and a permit that none of them holds is lost. `waiting` counts the leases queued for a permit, which wait only
  * while none is free.
@@ -461,6 +522,7 @@ export const makePool = (config: PoolConfig): Effect.Effect<SessionPool, never, 
 			controls: config.session
 		}
 		const own = yield* ownServices()
+		const clock = yield* Clock.Clock
 		const attemptServices: AttemptServices = { current: own.runPromise, own: own.runPromise }
 		/**
 		 * The attempt whose request to pg's Pool is being made, none between requests: pg's Pool constructs a client
@@ -530,6 +592,8 @@ export const makePool = (config: PoolConfig): Effect.Effect<SessionPool, never, 
 		 * for an idle client when it ends, and answers none of them.
 		 */
 		const unsettled = new Set<Ask>()
+		/** The asks cooling, each holding its permit until it asks again (Cooling). */
+		const cooling = new Set<Ask>()
 
 		/**
 		 * Whether the pool's end has begun, read when asked: the end runs on another fiber, so a lease reads it afresh at
@@ -550,12 +614,17 @@ export const makePool = (config: PoolConfig): Effect.Effect<SessionPool, never, 
 		 * pool is a released layer: the ask is refused with LayerReleased, read in the same turn as `connect`, so no end
 		 * can come between, and the permit is the caller's again, as it is when pg's Pool throws.
 		 */
-		const attemptFor = (ask: Ask, owner: AttemptOwner): boolean => {
+		const attemptFor = (ask: Ask, owner: AttemptOwner, refusals: number): boolean => {
 			if (ending()) {
 				settle(ask, layerReleased())
 				return false
 			}
-			const attempt: Attempt = { waiter: { _tag: "waiting", ask }, wire: pooledWire }
+			const attempt: Attempt = {
+				waiter: { _tag: "waiting", ask },
+				started: clock.monotonicTimeNanosUnsafe(),
+				refusals,
+				wire: pooledWire
+			}
 			ask.state = { _tag: "connecting", attempt }
 			pending.add(attempt)
 			attemptServices.current = ask.services
@@ -587,15 +656,54 @@ export const makePool = (config: PoolConfig): Effect.Effect<SessionPool, never, 
 				settle(ask, { _tag: "connected", client })
 			},
 			settle,
+			cool: (ask, attempt) => {
+				const state: Cooling = {
+					_tag: "cooling",
+					refusals: attempt.refusals + 1,
+					wake: Deferred.makeUnsafe<void>()
+				}
+				ask.state = state
+				cooling.add(ask)
+				const elapsed = clock.monotonicTimeNanosUnsafe() - attempt.started
+				void own
+					.runPromise(
+						Effect.raceFirst(
+							coolingWait(elapsed, state.refusals).pipe(Effect.flatMap(Effect.sleep)),
+							Deferred.await(state.wake)
+						)
+					)
+					.then(
+						() => {
+							cooled(ask, state)
+						},
+						() => {
+							cooled(ask, state)
+						}
+					)
+			},
 			permitBack: () => {
 				while (permits._tag === "waiting") {
 					const [first, ...rest] = permits.queue
 					permits = waitingFor(rest)
-					if (attemptFor(first, owner)) {
+					if (attemptFor(first, owner, 0)) {
 						return
 					}
 				}
 				permits = { _tag: "free", count: permits._tag === "free" ? permits.count + 1 : 1 }
+			}
+		}
+
+		/**
+		 * The end of `ask`'s cooling turn `state`: it asks pg's Pool again, with its permit, unless the turn was ended
+		 * first, its lease withdrawn or the pool ended, which took the ask out of the unsettled.
+		 */
+		const cooled = (ask: Ask, state: Cooling): void => {
+			cooling.delete(ask)
+			if (ask.state !== state || !unsettled.has(ask)) {
+				return
+			}
+			if (!attemptFor(ask, owner, state.refusals)) {
+				owner.permitBack()
 			}
 		}
 
@@ -615,7 +723,7 @@ export const makePool = (config: PoolConfig): Effect.Effect<SessionPool, never, 
 				return made
 			}
 			permits = permits.count === 1 ? exhausted : { _tag: "free", count: permits.count - 1 }
-			if (!attemptFor(made, owner)) {
+			if (!attemptFor(made, owner, 0)) {
 				owner.permitBack()
 			}
 			return made
@@ -623,8 +731,8 @@ export const makePool = (config: PoolConfig): Effect.Effect<SessionPool, never, 
 
 		/**
 		 * An interrupted lease's ask, withdrawn in one step: from the queue; from pg's Pool, whose later answer goes back
-		 * with its permit, its connection cut; or, when pg answered with a client the lease never took, that client back
-		 * to pg's Pool closed and then its permit. A refused ask's permit is back already.
+		 * with its permit, its connection cut; from its cooling, its wait ended and its permit back; or, when pg answered
+		 * with a client the lease never took, that client back to pg's Pool closed and then its permit. A refused ask's permit is back already.
 		 */
 		const withdraw = (ask: Ask): void => {
 			const state = ask.state
@@ -637,6 +745,12 @@ export const makePool = (config: PoolConfig): Effect.Effect<SessionPool, never, 
 					unsettled.delete(ask)
 					state.attempt.waiter = nobody
 					cutAttempt(state.attempt)
+					return
+				case "cooling":
+					unsettled.delete(ask)
+					cooling.delete(ask)
+					Deferred.doneUnsafe(state.wake, Exit.void)
+					owner.permitBack()
 					return
 				case "connected":
 					handed.delete(ask)
@@ -654,7 +768,8 @@ export const makePool = (config: PoolConfig): Effect.Effect<SessionPool, never, 
 		 * its session; every ask still unsettled refused with LayerReleased, the queue emptied with them; then the wait
 		 * for every other session's close (closedAll), though the release runs uninterruptibly, so an interruption,
 		 * the release's own or the one whose scope it closes, destroys every connection still open. A connecting ask's
-		 * attempt answers nobody after: pg's later answer, if any comes, goes back to the ended pool with its permit.
+		 * attempt answers nobody after: pg's later answer, if any comes, goes back to the ended pool with its permit; a
+		 * cooling ask's wait is ended and its permit is back at once.
 		 */
 		const end = (): Effect.Effect<void> => {
 			native.end(terminated)
@@ -673,8 +788,19 @@ export const makePool = (config: PoolConfig): Effect.Effect<SessionPool, never, 
 			permits = permits._tag === "waiting" ? exhausted : permits
 			for (const ask of unsettled) {
 				const state = ask.state
-				if (state._tag === "connecting") {
-					state.attempt.waiter = nobody
+				switch (state._tag) {
+					case "connecting":
+						state.attempt.waiter = nobody
+						break
+					case "cooling":
+						cooling.delete(ask)
+						Deferred.doneUnsafe(state.wake, Exit.void)
+						owner.permitBack()
+						break
+					case "queued":
+					case "connected":
+					case "refused":
+						break
 				}
 				settle(ask, layerReleased())
 			}
@@ -814,7 +940,7 @@ export const makePool = (config: PoolConfig): Effect.Effect<SessionPool, never, 
 			size: Effect.sync(() => native.totalCount),
 			state: Effect.sync((): PoolState => ({
 				free: permits._tag === "free" ? permits.count : 0,
-				attempting: pending.size + handed.size,
+				attempting: pending.size + handed.size + cooling.size,
 				leased: leased.size,
 				waiting: permits._tag === "waiting" ? permits.queue.length : 0
 			}))

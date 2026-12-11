@@ -239,7 +239,7 @@ export interface KeptPool {
  * `connections` by: each instance's pool holds at most one session, which its concurrent calls take in turn, so the
  * login's `connections` serves as many instances, live or frozen within the reap window, as it admits sessions. Past
  * that the login's CONNECTION LIMIT, which the server holds across every instance, is the deployment's one bound, and
- * the next instance's first session is refused (unavailable, loginConnectionLimit).
+ * the next instance's first session waits until one of the login's frees (wire/pool.ts).
  */
 export interface ClosingPool {
 	readonly kind: "closing"
