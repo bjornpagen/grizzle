@@ -105,6 +105,12 @@ export const theSQLASTTraversalsKeepAnUnchangedStatementAndRebuildExactlyTheChan
 					"const kept = <L extends ReadonlyArray<unknown>>(list: L, out: L): L =>\n\tout.every((a, i) => a === list[i]) ? list : out",
 				replacement: "const kept = <L extends ReadonlyArray<unknown>>(_list: L, out: L): L => out",
 				why: "Every mapped list is rebuilt, changed or not; the identity law fails."
+			},
+			{
+				file: "packages/engine/src/sql/transform.ts",
+				original: '\t\t\tcase "setOp":\n\t\t\t\treturn this.setOp(b)\n',
+				replacement: '\t\t\tcase "setOp":\n\t\t\t\treturn b\n',
+				why: "A query body that is a set operation is left as it is: a rewrite of a leaf inside one of its arms never comes back, and the rebuilt statement keeps the old leaf."
 			}
 		]
 	})
