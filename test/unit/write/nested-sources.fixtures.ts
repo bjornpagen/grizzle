@@ -28,6 +28,7 @@ import { noAdvice } from "#compiler/sql/advice.ts"
 import { changeSetOver as ChangeSet } from "#compiler/write/changeset/value.ts"
 import { compileWrite } from "#compiler/write/program/compile.ts"
 import { flightOf, servableWrite } from "#compiler/write/program/served.ts"
+import { sentExecution } from "#test/support/arrays.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { writeOver, testArtifacts, testCompile } from "#test/support/compile.ts"
 import { Id } from "#test/support/ids.ts"
@@ -242,10 +243,10 @@ export const property = (sketch: Sketch, c: Case<Feature>) =>
 			for (const source of sent) {
 				sources.add(source)
 			}
-			const got = execution()
+			const got = sentExecution(execution())
 			assert.deepEqual(
 				got,
-				alone(statement),
+				sentExecution(alone(statement)),
 				`statement ${statement.index} sends what it sends as its flight's only statement`
 			)
 			if (sent.length === 0) {

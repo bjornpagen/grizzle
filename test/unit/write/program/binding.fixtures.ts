@@ -14,6 +14,7 @@ import { changeSetOver as ChangeSet, type ChangeSetValue } from "#compiler/write
 import { type CompiledWrite, compileWrite } from "#compiler/write/program/compile.ts"
 import { evaluationOf, hostFillOf } from "#compiler/write/program/decide.ts"
 import { flightOf, servableWrite } from "#compiler/write/program/served.ts"
+import { sentExecution } from "#test/support/arrays.ts"
 import { writeOver, testArtifacts, testCompile } from "#test/support/compile.ts"
 import {
 	buildFill,
@@ -104,7 +105,7 @@ const sent = (flight: FlightWrite, bound: ReturnType<typeof bindWrite>): unknown
 		if (b === undefined) {
 			return []
 		}
-		const executed = b.execution()
+		const executed = sentExecution(b.execution())
 		return executed.ok ? [executed.value] : { refused: executed.error }
 	})
 }
