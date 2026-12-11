@@ -77,7 +77,7 @@ export const aTakeRankedPerParentKeyReadsItsInputAtThatKeyAlone = property.explo
 			file: "packages/engine/src/lower/optimize/cte-policy/index.ts",
 			original:
 				"\t\t\treturn keyPrefixLength(\n\t\t\t\tnode.input,\n\t\t\t\tcolumns.filter((c) => inPartition(node, c))\n\t\t\t)\n",
-			replacement: "\t\t\treturn 0\n",
+			replacement: "\t\t\treturn noPrefix\n",
 			why: "No take is bound by its partition: the attachment reads it beside its parents, its input derived at the sitting's keys and read beside each session, a CTE no index reads, the stage's every attempt once for each session."
 		},
 		{
