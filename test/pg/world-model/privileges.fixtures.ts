@@ -11,6 +11,7 @@ import {
 	docsInstall,
 	docsOneShareInstall
 } from "#test/support/worlds/model/bases/docs.ts"
+import { roomsInstall } from "#test/support/worlds/model/bases/rooms.ts"
 import type { InstallSpec, WorldFeature } from "#test/support/worlds/model/types.ts"
 
 /**
@@ -35,3 +36,30 @@ export const tamperMigratedRequired: Situations<WorldFeature> = knownNonEmpty(
 	Arr.map(perturbationKinds, (kind): WorldFeature => `migration-over:${kind}`),
 	"the perturbation kinds of the catalog"
 )
+
+/**
+ * The installations of the property over facts outside a role's world: the rooms worlds, whose booker writes its own
+ * bookings and events (`by` filled from its subject) and whose keeper writes the openings of rooms of at least two
+ * seats (a filter reading Room), each meeting rows outside its entry it cannot see; and the documents base's editor
+ * worlds, whose editor writes the tenant's documents, the organizations on a plan of at least one and its own notes, a
+ * row outside each visible through a whole entry beside it or hidden from it.
+ */
+export const outsideInstalls: Gen<InstallSpec> = element([roomsInstall, docsEditorInstall])
+
+/**
+ * What the property over facts outside a role's world must reach: each write form a plain relation takes (an
+ * insertion, an exact deletion, a put's targets held to an entry, a read-back), each meeting a stored fact the writing
+ * role's entry does not hold, hidden from it or visible through another entry, by the form grizzle planned the write in
+ * (model/session/forms.ts writeFormsOf, which the executor holds to the compiled plan).
+ */
+export const outsideRequired: Situations<WorldFeature> = [
+	"form:insert:hidden",
+	"form:insert:outside-visible",
+	"form:exactDelete:hidden",
+	"form:updateThenInsert:hidden",
+	"form:updateThenInsert:outside-visible",
+	"form:deleteThenInsert:hidden",
+	"form:insertHalf:hidden",
+	"form:readBack:hidden",
+	"form:readBack:outside-visible"
+]

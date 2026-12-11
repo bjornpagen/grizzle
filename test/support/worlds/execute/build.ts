@@ -13,6 +13,7 @@ import {
 	context,
 	key,
 	on,
+	race,
 	type RowScalars,
 	schema,
 	select,
@@ -462,6 +463,13 @@ export const buildBase = (
 			(r) => found(relations, r.name, "relation")
 		)
 		const mutables = yield* attempt("the open relations", () => opened(open))
+		const races = yield* Effect.forEach(
+			Arr.filter(spec.relations, (r) => r.mutability === "raced"),
+			(r) =>
+				Effect.flatMap(found(relations, r.name, "relation"), (relation) =>
+					attempt(`race(${r.name})`, () => race(relation))
+				)
+		)
 		const laws = yield* Effect.forEach(spec.laws, (law) => lawOf(space, law))
 		const contexts: Record<string, AnyContext> = {}
 		for (const c of spec.contexts) {
@@ -469,7 +477,7 @@ export const buildBase = (
 		}
 		const declared: Record<string, AnyRelation | AnyClosed> = { ...rosters, ...relations }
 		const base: AnySchema = yield* attempt(`schema ${name}`, () =>
-			schema(name, Rec.values(declared), [...mutables, ...laws])
+			schema(name, Rec.values(declared), [...mutables, ...races, ...laws])
 		)
 		return { base, relations, closed: rosters, contexts, laws }
 	})

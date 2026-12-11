@@ -18,6 +18,7 @@ import { withinTamper } from "#test/support/worlds/generate/offered.ts"
 import { factKey } from "#test/support/worlds/model/host.ts"
 import { invariantsOf } from "#test/support/worlds/model/invariants.ts"
 import { begunSession } from "#test/support/worlds/model/session/direct.ts"
+import { type WriteForm, writeFormsOf } from "#test/support/worlds/model/session/forms.ts"
 import { loginGone, sessionAt, withSession } from "#test/support/worlds/model/session/state.ts"
 import {
 	expectedProbe,
@@ -83,6 +84,11 @@ type Divergence =
 	  }
 	| { readonly _tag: "artifacts" }
 	| {
+			readonly _tag: "forms"
+			readonly predicted: ReadonlyArray<WriteForm>
+			readonly planned: ReadonlyArray<WriteForm>
+	  }
+	| {
 			readonly _tag: "probe"
 			readonly session: number
 			readonly expected: Probe
@@ -108,6 +114,8 @@ const divergenceText = (d: Divergence): string => {
 			return `the ${d.field} carries ${d.token}, a value hidden from the acting session`
 		case "artifacts":
 			return "the optimized and the conservative artifact of one read answered differently, or delivered a row twice"
+		case "forms":
+			return `grizzle planned the write as ${Arr.join(d.planned, ", ")}, where the model's restatement of its choices (model/session/forms.ts writeFormsOf) gives ${Arr.join(d.predicted, ", ")}`
 		case "probe":
 			return `session ${d.session} probes ${Formatter.format(d.observed)}, but the model claims ${Formatter.format(d.expected)}`
 		case "invariant":
@@ -533,6 +541,10 @@ const unallowed = (
 		}
 	})
 
+/** Whether two lists of forms hold the same forms, each list a set. */
+const sameForms = (a: ReadonlyArray<WriteForm>, b: ReadonlyArray<WriteForm>): boolean =>
+	Arr.every(a, (f) => b.includes(f)) && Arr.every(b, (f) => a.includes(f))
+
 /**
  * Performs one action on the real world and returns the model's branch nature chose: the model allows the action's
  * branches; the real system performs it, judged for leaks against the tokens hidden from whoever acts; a defect (a
@@ -550,12 +562,21 @@ export const judged = (
 	Effect.gen(function* () {
 		const where: Where = { _tag: "step", index, action: Formatter.format(action) }
 		const branches = step(state, action)
-		const { observation: observed, because } = yield* world.performed(
+		const { observation: observed, because, forms } = yield* world.performed(
 			action,
 			hiddenFor(state, action)
 		)
 		if (isDefect(observed)) {
 			return yield* new ModelMismatch({ where, divergence: defectDivergence(observed) })
+		}
+		if (forms.kind === "planned") {
+			const predicted = writeFormsOf(state, action)
+			if (!sameForms(predicted, forms.forms)) {
+				return yield* new ModelMismatch({
+					where,
+					divergence: { _tag: "forms", predicted, planned: forms.forms }
+				})
+			}
 		}
 		const taken = branchTaken(world, branches, observed)
 		if (Option.isNone(taken)) {

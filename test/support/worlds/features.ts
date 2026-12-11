@@ -18,6 +18,7 @@ import { compileRefused, readBackClasses } from "#test/support/worlds/model/sess
 import { handSetFaults, onConflictSets } from "#test/support/worlds/model/session/direct.ts"
 import { committedEntry, entryKeyed, semanticKey } from "#test/support/worlds/model/session/keys.ts"
 import { reorderedRoster } from "#test/support/worlds/model/session/migrate.ts"
+import { writeFormsOf } from "#test/support/worlds/model/session/forms.ts"
 import {
 	dbSessionAt,
 	boundContexts,
@@ -2087,6 +2088,7 @@ export const featuresOf = (
 			...writesOf(state, action, actor, observation),
 			...claimRefusalsOf(state, action, observation),
 			...claimUnreadOf(state, action, observation),
+			...formsOf(state, action, membership, observation),
 			...(action.kind === "migrate"
 				? [`migration:${migrationKindOf(state, action.to)}:${observation.kind}` as const]
 				: []),
@@ -2097,6 +2099,32 @@ export const featuresOf = (
 					)
 				: [])
 		])
+}
+
+/**
+ * The forms an apply's write took that met the stored facts its membership reads (model/session/forms.ts
+ * writeFormsOf, which the executor holds to the plan grizzle compiled), each with the apply's membership: an outcome its
+ * statements reached, applied or refused by one of them; none before its SQL ran, refused when it compiled or on the
+ * host.
+ */
+const formsOf = (
+	state: ModelState,
+	action: Action,
+	membership: Membership,
+	observation: ActionOutcome
+): ReadonlyArray<WorldFeature> => {
+	switch (observation.kind) {
+		case "applied":
+		case "invariant-rejected":
+		case "law-refused":
+		case "outside-world":
+			return Arr.map(
+				writeFormsOf(state, action),
+				(form): WorldFeature => `form:${form}:${membership}`
+			)
+		default:
+			return []
+	}
 }
 
 /**

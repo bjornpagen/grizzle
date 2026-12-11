@@ -10,6 +10,7 @@ import type { AmbientFeature } from "#test/support/ambient.ts"
 import type { IdentifierFeature } from "#test/support/kernel/dict.ts"
 import type { HostFact, HostSchema, HostState, HostValue } from "#test/support/laws/model.ts"
 import { drawnReads } from "#test/support/worlds/generate/reads.ts"
+import type { WriteForm } from "#test/support/worlds/model/session/forms.ts"
 import type { Written } from "#test/support/worlds/model/session/writes.ts"
 
 /**
@@ -50,12 +51,17 @@ export interface FieldSpec {
 	readonly domain: FieldDomain
 }
 
-/** An ordinary relation of the base. Immutable relations add and delete facts; mutable ones also replace in place. */
+/**
+ * An ordinary relation of the base, by how its rows change: `immutable`, closed, its facts inserted and never changed,
+ * an insertion at a key another row holds an exact repeat or that key's refusal; `raced`, closed and declared
+ * race(R) (docs/errors-and-concurrency.md "Races"), an insertion at a key another row holds meeting that row whatever it
+ * holds, which stays; or `mutable`, open in its unit, whose rows are also replaced in place and deleted.
+ */
 export interface RelationSpec {
 	readonly name: string
 	readonly fields: Arr.NonEmptyReadonlyArray<FieldSpec>
 	readonly key: Arr.NonEmptyReadonlyArray<string>
-	readonly mutability: "immutable" | "mutable"
+	readonly mutability: "immutable" | "raced" | "mutable"
 }
 
 /**
@@ -1259,6 +1265,7 @@ export type WorldFeature =
 	| `law:${LawFamily}:${LawPath}:${Witness["kind"]}`
 	| `write:${WriteShape}:${RelationSpec["mutability"]}:${"entry" | "whole"}:${EntryOp["kind"]}`
 	| `strata:${"one" | "union" | "sequence" | "refused-order"}`
+	| `form:${WriteForm}:${Membership}`
 	| AdditionFeature
 	| `migration:${MigrationKind}:${ActionOutcome["kind"]}`
 	| `migration-over:${CatalogPerturbation["kind"]}`

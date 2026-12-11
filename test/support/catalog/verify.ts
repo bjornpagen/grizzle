@@ -26,7 +26,8 @@ import type {
 export type InstalledFunction =
 	| {
 			/** A world's function, a writable entry's filter function, key probe or unique probe, of the one world role
-			 * whose entry it serves (identity.filter, keyProbe, uniqueProbe), which alone executes it. */
+			 * whose entry it serves (identity.filter, keyProbe, uniqueProbe): only the writer executes it, as a flight
+			 * of the role's writes runs its statements as the writer (physical/ddl/writer.ts), and the role reads none. */
 			readonly kind: "world"
 			readonly role: string
 	  }
@@ -933,7 +934,7 @@ const publicationProblems = (j: Judging): ReadonlyArray<ErasureProblem> => {
 
 /**
  * A SECURITY DEFINER function grizzle installs, owned by the owner, its search_path fixed: a world's function is STABLE
- * and executable by one role; every other is VOLATILE, and is the refusal function, a retirable
+ * and executable by the writer alone; every other is VOLATILE, and is the refusal function, a retirable
  * unit's hold or retirement, the borrow function or a head's stamp function (EXECUTE to world roles alone), the
  * snapshot guard and the session seal (EXECUTE to every login and no role), the claims entry and reader (EXECUTE to every
  * login and world role), or a law function (EXECUTE to no one); the rule judge's prefix is STABLE, EXECUTE to no
@@ -1017,7 +1018,7 @@ const functionProblems = (j: Judging, f: Fn): ReadonlyArray<ErasureProblem> => {
 					required: "STABLE"
 				}),
 				...grantProblems(j, held, allowed.function, allowed.none),
-				...unless(executors.size === 1 && executors.has(expected.role), {
+				...unless(executors.size === 1 && executors.has(j.expect.writer), {
 					kind: "worldFunctionExecutors",
 					function: f.name,
 					role: expected.role,

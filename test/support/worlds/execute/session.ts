@@ -25,6 +25,7 @@ import { bounded } from "#test/support/deadline.ts"
 import { Id } from "#test/support/ids.ts"
 import { argumentsOf } from "#test/support/list.ts"
 import { answeredPrograms, applicationOf } from "#test/support/served-db.ts"
+import { noForms, type PlannedForms, plannedForms } from "#test/support/worlds/execute/forms.ts"
 import {
 	artifactsAgree,
 	type Delivery,
@@ -77,14 +78,22 @@ export interface Seen {
 	readonly found: ReadonlyArray<Found>
 	/** What a report tells of the error behind the observation (leak.ts errorStory), none for an outcome no error carried. */
 	readonly told: ReadonlyArray<string>
+	/** The forms grizzle planned the action's write in (forms.ts PlannedForms), none but an apply's that compiled. */
+	readonly forms: PlannedForms
 }
 
-export const seen = (observation: Observation): Seen => ({ observation, found: [], told: [] })
+export const seen = (observation: Observation): Seen => ({
+	observation,
+	found: [],
+	told: [],
+	forms: noForms
+})
 
 export const refusedWith = (observation: Observation, error: unknown): Seen => ({
 	observation,
 	found: errorTexts(error),
-	told: errorStory(error)
+	told: errorStory(error),
+	forms: noForms
 })
 
 /**
@@ -938,21 +947,22 @@ export const applySession = (
 		if (Result.isFailure(served)) {
 			return servedRefused(served.failure)
 		}
+		const forms = yield* plannedForms(session.value, changes)
 		const outcome = yield* applicationOf(
 			session.ctx,
 			served.success
 		)({ params: {}, facts }).pipe(applyAnswerOf, Effect.result)
 		if (Result.isFailure(outcome)) {
 			const failed = yield* applyFailed(outcome.failure)
-			return refusedWith(failed, outcome.failure)
+			return { ...refusedWith(failed, outcome.failure), forms }
 		}
 		const answer = outcome.success
 		if (answer._tag !== "accepted" && answer._tag !== "unchanged") {
 			const appliedAnswer = yield* applied(answer, session.refusals)
-			return seen(appliedAnswer)
+			return { ...seen(appliedAnswer), forms }
 		}
 		const readBacks = yield* Effect.forEach(planned, (p) => readBackOf(p, answer.reads))
-		return seen({ kind: "applied", outcome: answer._tag, reads: readBacks })
+		return { ...seen({ kind: "applied", outcome: answer._tag, reads: readBacks }), forms }
 	}).pipe(bounded)
 
 /**
