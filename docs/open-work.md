@@ -269,6 +269,18 @@ relative to the repository root; engine paths are under `packages/engine/src/`.
   c3-readback, c3-bound #2); and entryReads resolves a name no entry holds against the caller's base where baseSpelled
   reads the role's own base (#3). Fix: one walk of a program's reads through its role (readThrough) that yields both the
   relations and the closed imports a statement reads, the views' among them. Lane F-UPKEEP-2.
+- **HISTORY-CLOSED-SNAPSHOT.** An attempt costs O(history): ClosedSnapshot, each snapshot of a member beside the
+  member's attempt, reads the package's members by reference and only its law reads it, so it is stored as a relation
+  read by reference, and the attempt that closes an item gains a row for every snapshot of it. Red case:
+  test/pg/history/graded.test.ts, case `answer` (the history invariant, test/support/history-invariant.ts): at 2,047
+  grown saves the attempt inserts about 2,040 rows into ClosedSnapshot's table where a fresh learner's inserts 2, and
+  its upkeep reads the item's every snapshot (idx_tup_read). qti-pie at grizzle b3efd10a: answer 114 -> 721 WAL
+  records a call at 300 saves. Owner: lane F-UPKEEP-2 (the `reference` law-only stored class deleted: such a relation
+  goes live, its law judged through the sealed-reference theorem).
+- **HISTORY-PART-SNAPSHOT.** A part's end costs O(history), the same way: PartSnapshot, each snapshot of a part's member
+  beside the part's end, stored by reference, gains a row for every snapshot of the part at the end. Red case:
+  test/pg/history/graded.test.ts, case `submit`. qti-pie at grizzle b3efd10a: submit 1,496 -> 2,711 WAL records a call
+  at 300 saves. Owner: lane F-UPKEEP-2, the same fix.
 - **UPKEEP-ONE-MERGE.** A checked delta form's upkeep is two calls (its lost facts' union checked against every arm it
   meets, then its gains) and a changed fact is a DELETE beside an INSERT; the bound is one keyed delta per written row.
   Neon (F-UPKEEP-neon/lost-query/split-b): a hidden per-arm provenance column (bit i: arm i derives the fact) so a lost
@@ -1029,6 +1041,25 @@ relative to the repository root; engine paths are under `packages/engine/src/`.
   copies that feed its own hops. Witness: a flow that reaches a relation before another relation whose copy into it
   feeds a copy it carries on, R0 copying into R2 before R1 and R1 into R2 a column R2 copies into R3. Plan: apply the
   mutation, fuzz the fill-order properties for a failing case, keep its token.
+
+### History-invariant gaps
+
+- **HISTORY-LAW-GAPS.** The history invariant (test/support/history-invariant.ts) compares a call's statements, its
+  tuples written, scanned and read through indexes, its logical heap WAL and its index blocks past its descents' levels,
+  and reads but never compares what a page's state decides: HOT, heap fetches, heap blocks and B-tree, prune and
+  full-page-image records. These miss work that grows with the unit's history (Neon research/f-history/design r1a, r1b,
+  each found by reading the source, none measured yet):
+  (a) a sequential scan over dead versions of the unit, since seq_tup_read counts live tuples alone;
+  (b) a HOT chain of the unit's earlier puts walked by an index fetch;
+  (c) index entries an index scan visits and discards within one leaf page: a non-required index condition, and
+  LP_DEAD entries;
+  (d) a lossy bitmap heap page;
+  (e) GIN entries a row accumulates from the unit's history;
+  (f) row locks on an unlogged table.
+  Their index or heap pages are compared once they cross a page, through the derived index blocks. Heap blocks are not
+  compared, because a whole-unit read's rows and the visibility map's bits sit where history put them. Neither drawn
+  box grows dead history: the grow writes inserts alone, so (a) and (b) need a grow of puts and deletes and a heap
+  measure that history placement cannot move. Owner: lane F-HISTORY.
 
 ### Unclassified reds
 
