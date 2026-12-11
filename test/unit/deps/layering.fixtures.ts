@@ -5,6 +5,7 @@
  * restrictions, as the root's oxlint lints every file of the tree.
  */
 
+import { assert } from "@bjornpagen/testing/assert"
 import { element, finite } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect, FileSystem, Option, String as Str } from "effect"
 import { trustedJson } from "#compiler/core/trusted.ts"
@@ -91,7 +92,9 @@ const probeOf = (layering: LayeringCase, index: number): string =>
  * its place, linted at once by toolchain-oxlint, the root lint's oxlint at the task's share, under the root lint's
  * AST-only twin (oxlint.ast.config.ts, the commit gate's: every restriction and no type-aware rule, so no program is
  * built for a handful of files), with --no-ignore since .gitignore names the directories, and the directories removed.
- * The report is oxlint's own JSON, which the case trusts as it trusts the tool.
+ * The report is oxlint's own JSON, which the case trusts as it trusts the tool, read only when the lint answered (exit 0
+ * for no diagnostics, 1 for some) and wrote one: any other status, or output holding no report, is the wrapper's own
+ * failure, which fails the case with what it wrote to stderr, never read as an empty report.
  */
 export const refusalsIn = (checkout: string, cases: ReadonlyArray<LayeringCase>) =>
 	Effect.gen(function* () {
@@ -118,9 +121,12 @@ export const refusalsIn = (checkout: string, cases: ReadonlyArray<LayeringCase>)
 						],
 						{ cwd: checkout, env: {} }
 					)
-					const report = trustedJson<LintReport>(
-						Str.slice(Option.getOrElse(Str.indexOf("{")(ran.stdout), () => 0))(ran.stdout)
+					const reportStart = Str.indexOf("{")(ran.stdout)
+					assert.ok(
+						(ran.status === 0 || ran.status === 1) && Option.isSome(reportStart),
+						`toolchain-oxlint exited ${ran.status} with no report:\n${ran.stderr}`
 					)
+					const report = trustedJson<LintReport>(Str.slice(reportStart.value)(ran.stdout))
 					return Arr.map(cases, (layering, index) => ({
 						layering,
 						refused: Arr.some(
