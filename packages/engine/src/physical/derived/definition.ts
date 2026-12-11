@@ -231,7 +231,7 @@ const readAsDerived = (
 	const alias = supply.relation(origin)
 	const generated = Array.from({ length: width }, () => supply.column(origin))
 	return Result.ok({
-		from: derived(namedQuery({ ...query, body: unaliased(query.body) }, generated), alias, false),
+		from: derived(namedQuery({ ...query, body: unaliased(query.body) }, generated), alias),
 		read: (position) => col(alias, defined(generated[position], "an output per heading column")),
 		nameMap: [...nameMap, ...supply.map()]
 	})

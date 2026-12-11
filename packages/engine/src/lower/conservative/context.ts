@@ -1,5 +1,5 @@
 import { postorder } from "@bjornpagen/grizzle-text/base/graph"
-import { defined } from "@bjornpagen/grizzle-text/base/invariant"
+import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
 import {
 	isNonEmpty,
 	mapNonEmpty,
@@ -88,12 +88,17 @@ import {
 	type Expr,
 	type FromItem,
 	type FromSource,
+	type LateralReads,
+	type DerivedTable,
 	type Lateral,
+	type LateralHolds,
+	levelWiths,
+	type WithClause,
 	type OperandSelect,
 	type Select,
 	type SelectCore,
 	type SetCore,
-	type SublinkScope,
+	type CorrelatedScope,
 	type Target,
 	transactionInstant,
 	ctesBefore,
@@ -102,6 +107,8 @@ import {
 import type { SeekMint } from "#compiler/sql/bind.ts"
 import {
 	amongInside as amongOf,
+	type BuiltLateral,
+	correlatedQuery,
 	baseCheck,
 	col,
 	columnDefinition,
@@ -111,6 +118,7 @@ import {
 	type DefinedCte,
 	definedCte,
 	derived,
+	lateralDerived,
 	distinctCore,
 	keyedRead,
 	lit,
@@ -119,6 +127,7 @@ import {
 	positionalValue,
 	provedSelect,
 	readsSet,
+	rewrittenLateral,
 	sameTypeRef,
 	select,
 	setBodyOf,
@@ -949,18 +958,20 @@ export const carriedName = (set: number, column: number): string =>
 
 /**
  * How a lowering builds a call's evaluation's query (call/index.ts evaluationQuery, or the query of the read that
- * evaluates the call itself) in the scope `env` it is built in: with the CTEs its arguments' shared nodes stand in
- * leading its WITH, each body lowered in that scope (cte-policy holderOf, lower/shapes ShapeState withHeldCtes), or as
- * it is (`evaluatedAsItStands`) in a lowering whose plan holds none there.
+ * evaluates the call itself) in the context `cx` and the scope `env` it is built in: with the CTEs its arguments' shared
+ * nodes stand in leading its WITH, each body lowered in that scope (cte-policy holderOf, lower/shapes ShapeState
+ * withHeldCtes, LowerContext leadRowCtes), or as it is (`evaluatedAsItStands`) in a lowering
+ * whose plan holds none there.
  */
 export type EvaluationHolding = <Q extends OperandSelect>(
 	call: NodeOf<"Call">,
+	cx: LowerContext,
 	env: Env,
 	build: () => Q
 ) => Q
 
 /** The holding of a lowering that holds no CTE in an evaluation's query: each query as it is built. */
-export const evaluatedAsItStands: EvaluationHolding = (_call, _env, build) => build()
+export const evaluatedAsItStands: EvaluationHolding = (_call, _cx, _env, build) => build()
 
 /**
  * One kind's plug-in: its node to the query of its heading, a set (Select) or, realized plain where its consumer makes
@@ -1041,20 +1052,22 @@ export const freshCtes = <K>(): CteTable<K> => ({ defined: new Map(), ctes: new 
 
 /**
  * Where a query being lowered may hold what it reads more than once, as LowerContext openCtes gives it: `query`, a WITH
- * of the query itself, `table`, at a scope inside no sub-link; or `inSublink`, none, the query standing inside a sub-link
- * (an EXISTS, an ARRAY or a scalar sub-query of the statement, or anywhere in a membership, whose statement is its
- * caller's EXISTS), where a WITH stops PostgreSQL pulling the sub-link up (src/backend/optimizer/plan/subselect.c
- * convert_EXISTS_sublink_to_join refuses a cteList) and is derived again at each outer row it reads
- * (src/backend/executor/nodeSubplan.c ExecScanSubPlan, nodeCtescan.c ExecReScanCteScan), so each read is lowered where
- * it stands, at its own values. Every query-local holding a shape places (a region's key sets and the nodes its walks
+ * of the query itself, `table`, at a scope inside no correlated scope; or `correlated`, none, the query standing inside
+ * one: a sub-link (an EXISTS, an ARRAY or a scalar sub-query of the statement, or anywhere in a membership, whose
+ * statement is its caller's EXISTS), where a WITH stops PostgreSQL pulling the sub-link up
+ * (src/backend/optimizer/plan/subselect.c convert_EXISTS_sublink_to_join refuses a cteList) and is derived again at each
+ * outer row it reads (src/backend/executor/nodeSubplan.c ExecScanSubPlan, nodeCtescan.c ExecReScanCteScan), or a
+ * LATERAL derived table, which a WITH keeps PostgreSQL from pulling up (src/backend/optimizer/prep/prepjointree.c
+ * is_simple_subquery refuses a cteList), rescanned at each row before it (nodeSubqueryscan.c ExecReScanSubqueryScan),
+ * its CTEs that read that row derived again; so each read is lowered where it stands, at its own values. Every query-local holding a shape places (a region's key sets and the nodes its walks
  * reach twice, a row site's, an existence test's sets at its left side's keys) is opened here, so none is expressible
- * inside a sub-link (test/support/oracle/verify/sublinks.ts).
+ * inside a sub-link (test/support/oracle/verify/correlated.ts).
  */
 export type CteHolding<K> =
 	| { readonly kind: "query"; readonly table: CteTable<K> }
-	| { readonly kind: "inSublink" }
+	| { readonly kind: "correlated" }
 
-/** The WITH entries a holding opened (CteHolding), in definition order: none inside a sub-link. */
+/** The WITH entries a holding opened (CteHolding), in definition order: none inside a correlated scope. */
 export const heldCtes = <K>(holding: CteHolding<K>): ReadonlySet<Cte> =>
 	holding.kind === "query" ? holding.table.ctes : new Set()
 
@@ -1181,6 +1194,18 @@ const hostsNone: EvaluationLookup = () => undefined
  */
 interface Scope {
 	readonly sublinkDepth: number
+	/**
+	 * The innermost correlated scope (sql/ast.ts CorrelatedScope) the query stands in (Within): none, at its statement's
+	 * root; a LATERAL derived table; or a sub-link, a membership's statement among them, its caller's EXISTS
+	 * (`rootSublinkDepth`). It opens a key set's holding only at its statement's root (openCtes).
+	 */
+	readonly within: Within
+	/**
+	 * The CTEs its level's holdings of nodes restricted to the outer row led (LowerContext leadRowCtes, heldRecursion):
+	 * one set at its statement's root and one inside each correlated scope, so a CTE a context outside a LATERAL derived
+	 * table led, through a closure over it, is no CTE of the LATERAL's own (`#holds`).
+	 */
+	readonly rowCtes: Set<Cte>
 	/** The feedback relation of each Recursive being lowered, by its label, the name its SelfRef holds. */
 	readonly feedback: ReadonlyMap<NodeId, Feedback>
 	readonly dispatch: NodeDispatch
@@ -1316,6 +1341,25 @@ const rootSublinkDepth = (subject: ConservativeOptions["subject"]): number => {
 	}
 }
 
+/**
+ * The scope a source is lowered in (LowerContext sourceAtRow) and the holding of the nodes restricted to its row it
+ * opened there (openRowCtes), whose CTEs lead its query once lowered.
+ */
+export interface Placed {
+	readonly env: Env
+	readonly holding: CteHolding<RelNode>
+}
+
+/** A source lowered in `env` as it stands, holding nothing. */
+const placedAt = (env: Env) => (): Placed => ({ env, holding: { kind: "correlated" } })
+
+/** The innermost correlated scope a query is lowered in (Scope `within`): none, a LATERAL derived table, or a sub-link. */
+type Within = "statement" | "lateral" | "sublink"
+
+/** The correlated scope a subject's statement stands in where its caller places it (`rootSublinkDepth`). */
+const rootWithin = (subject: ConservativeOptions["subject"]): Within =>
+	rootSublinkDepth(subject) > 0 ? "sublink" : "statement"
+
 /** Where a lowering's first statement starts naming: a read-back's start and a membership's, every other statement's
  * r1 and c1. */
 const firstStart = (options: ConservativeOptions): NameSupplyStart =>
@@ -1324,14 +1368,14 @@ const firstStart = (options: ConservativeOptions): NameSupplyStart =>
 		: freshNames
 
 /**
- * A lowering's scope inside a sub-link (sql/ast.ts SublinkScope), which LowerContext inSublink alone returns: every
- * sub-link a lowering builds takes its query through one, so no query lowered outside the sub-link, whose WITH would be
- * derived again at each row the sub-link is read at, stands in one.
+ * A lowering's scope inside a correlated scope (sql/ast.ts CorrelatedScope), a sub-link or a LATERAL derived table,
+ * which LowerContext inSublink and inLateral alone return: every one a lowering builds takes its query through one, so no
+ * query lowered outside it, whose WITH would be derived again at each outer row it reads, stands in one.
  */
-export type SublinkContext = LowerContext & SublinkScope
+export type CorrelatedContext = LowerContext & CorrelatedScope
 
-/** LowerContext inSublink's mint of its SublinkContext. */
-const inSublinkScope = nominal<LowerContext, SublinkContext>()
+/** LowerContext inSublink's and inLateral's mint of its CorrelatedContext. */
+const inCorrelatedScope = nominal<LowerContext, CorrelatedContext>()
 
 /**
  * The state one conservative lowering threads through its per-kind plug-ins.
@@ -1391,6 +1435,8 @@ export class LowerContext {
 		}
 		this.#scope = {
 			sublinkDepth: rootSublinkDepth(options.subject),
+			within: rootWithin(options.subject),
+			rowCtes: new Set(),
 			feedback: new Map(),
 			dispatch,
 			sharing: "unframed",
@@ -1436,21 +1482,112 @@ export class LowerContext {
 		return this.#scope.sublinkDepth
 	}
 
-	/** Where the query being lowered holds what it reads more than once (CteHolding): its own WITH inside no sub-link. */
+	/**
+	 * Where the query being lowered holds what it reads more than once at keys (CteHolding): a region's key sets and the
+	 * nodes its walks reach twice, a row site's, an existence test's sets at its left side's keys, its own WITH at its
+	 * statement's root alone. Inside a correlated scope a set at keys the outer row does not fix would be derived again
+	 * at each outer row, so none opens there: one that reaches a LATERAL derived table anyway, through a closure over a
+	 * context outside it, is refused as the LATERAL's query is built (holds).
+	 */
 	openCtes<K>(): CteHolding<K> {
-		return this.#scope.sublinkDepth === 0
+		return this.#scope.within === "statement"
 			? { kind: "query", table: freshCtes() }
-			: { kind: "inSublink" }
+			: { kind: "correlated" }
 	}
 
 	/**
-	 * The scope inside a sub-link (EXISTS, a scalar sub-query, an ARRAY) of the query being lowered (SublinkContext): the
-	 * one context a sub-link builder (sql/build.ts exists, notExists, subquery, arrayInside, amongInside) builds its query in, whose
-	 * query opens no WITH of its own (openCtes).
+	 * Where the query being lowered holds nodes restricted to the outer row it reads at several reads (CteHolding): a row
+	 * site's (lower/shapes/region readAt) and a restriction walk's (lower/shapes/semi-join atRowWalk), each node at the
+	 * values the rows before it bind, its own WITH, its CTEs leading the query through leadRowCtes, as a call's
+	 * evaluation's held fold (lower/shapes ShapeState withHeldCtes, cte-policy holderOf rule 3b) and a conservative
+	 * share frame (lower/conservative/dispatch.ts framed) lead theirs: each node derived once for each outer row, as one
+	 * read of it there would be, and read by every read of it there (sql/ast.ts LateralHolds `outerRow`). None inside a
+	 * sub-link, at any depth, where each read is lowered where it stands (test/support/oracle/verify/correlated.ts).
 	 */
-	inSublink(): SublinkContext {
-		return inSublinkScope(
-			this.#within({ ...this.#scope, sublinkDepth: this.#scope.sublinkDepth + 1 })
+	openRowCtes(): CteHolding<RelNode> {
+		return this.#scope.sublinkDepth === 0
+			? { kind: "query", table: freshCtes() }
+			: { kind: "correlated" }
+	}
+
+	/**
+	 * A recursion's WITH RECURSIVE of `cte` alone, its seed and its term at the values in scope, a holding of the outer
+	 * row's nodes where it stands inside a LATERAL derived table (`#holds`): derived once for each outer row it reads.
+	 */
+	heldRecursion(cte: Cte): WithClause {
+		this.#scope.rowCtes.add(cte)
+		return { kind: "ctes", recursive: true, ctes: [cte] }
+	}
+
+	/** `query` with the CTEs of a holding of nodes restricted to the outer row (openRowCtes) leading its WITH. */
+	leadRowCtes<Q extends { readonly with: With }>(query: Q, ctes: Iterable<Cte>): Q {
+		const leading = [...ctes]
+		for (const cte of leading) {
+			this.#scope.rowCtes.add(cte)
+		}
+		return withLeading(query, leading)
+	}
+
+	/**
+	 * The query of a LATERAL derived table `child` builds in the scope inside it (inLateral, sql/build.ts correlatedQuery),
+	 * so it opens no key set's holding (openCtes), and what it holds of the outer row (`#holds`): the one way a lowering
+	 * builds a LATERAL derived table's query (LowerContext wrapLateral, sourceLateral, sourcePerValue).
+	 */
+	lateralQuery(child: (inside: CorrelatedContext) => OperandSelect): BuiltLateral {
+		const inside = this.inLateral()
+		const query = correlatedQuery(inside, child)
+		return { query, holds: inside.#holds(query) }
+	}
+
+	/**
+	 * What `query`, built in this scope, a LATERAL derived table's, holds of the outer row (sql/ast.ts LateralHolds):
+	 * `outerRow` where a WITH at its level (its own, a CTE body's, a set arm's or a derived table's that is not LATERAL,
+	 * never a correlated scope's inside it, which records its own) holds a CTE, each one a holding of nodes restricted to
+	 * the outer row led (leadRowCtes) or a recursion's (heldRecursion), and `nothing` where none does. Any other CTE
+	 * there is a set at keys the outer row does not fix, which no LATERAL holds: an internal compiler error.
+	 */
+	#holds(query: OperandSelect): LateralHolds {
+		const withs = levelWiths(query)
+		for (const w of withs) {
+			for (const cte of w.ctes) {
+				if (!this.#scope.rowCtes.has(cte)) {
+					defect(
+						`a CTE ${cte.name} in a LATERAL derived table that no holding of the outer row's nodes led: a set at keys the outer row does not fix, derived again at each outer row`
+					)
+				}
+			}
+		}
+		return withs.length > 0 ? "outerRow" : "nothing"
+	}
+
+	/**
+	 * The scope inside a sub-link (EXISTS, a scalar sub-query, an ARRAY) of the query being lowered (CorrelatedContext):
+	 * the one context a sub-link builder (sql/build.ts exists, notExists, subquery, arrayInside, amongInside) builds its
+	 * query in, whose query opens no WITH of its own (openCtes).
+	 */
+	inSublink(): CorrelatedContext {
+		return this.#entered(this.#scope.sublinkDepth + 1, "sublink")
+	}
+
+	/**
+	 * The scope inside a LATERAL derived table of the query being lowered (CorrelatedContext): the one context the
+	 * LATERAL builder (sql/build.ts correlatedQuery; wrapLateral, sourceLateral) builds its query in, whose query opens no
+	 * WITH of its own (openCtes). A subquery in FROM is no sub-link, so a recursion's feedback scan may stand in it
+	 * (`sublinkDepth`).
+	 */
+	inLateral(): CorrelatedContext {
+		return this.#entered(this.#scope.sublinkDepth, "lateral")
+	}
+
+	/** The scope inside a correlated scope of kind `within` entered from this one, at `sublinkDepth`. */
+	#entered(sublinkDepth: number, within: Within): CorrelatedContext {
+		return inCorrelatedScope(
+			this.#within({
+				...this.#scope,
+				sublinkDepth,
+				within,
+				rowCtes: new Set()
+			})
 		)
 	}
 
@@ -1479,6 +1616,8 @@ export class LowerContext {
 	atStatementRoot(dispatch: NodeDispatch): LowerContext {
 		return this.#within({
 			sublinkDepth: rootSublinkDepth(this.options.subject),
+			within: rootWithin(this.options.subject),
+			rowCtes: new Set(),
 			feedback: new Map(),
 			dispatch,
 			sharing: "unframed",
@@ -1552,7 +1691,7 @@ export class LowerContext {
 	 * (EvaluationHolding).
 	 */
 	evaluationOf<Q extends OperandSelect>(call: NodeOf<"Call">, env: Env, build: () => Q): Q {
-		return this.#scope.holding(call, env, build)
+		return this.#scope.holding(call, this, env, build)
 	}
 
 	/** The templates the lowering's keys and digests read (`templatesOf`). */
@@ -1856,33 +1995,51 @@ export class LowerContext {
 
 	/** A lowered query read as a derived table with a fresh alias and column list. `heading` names its outputs. */
 	wrap(query: OperandSelect, heading: Heading, origin: NameOrigin): InputSource {
-		return this.wrapAs(query, heading, origin, false)
-	}
-
-	/** wrap, a LATERAL derived table as `lateral` states (sql/ast.ts Lateral). */
-	wrapAs(
-		query: OperandSelect,
-		heading: Heading,
-		origin: NameOrigin,
-		lateral: Lateral
-	): InputSource {
-		return this.#wrapNamed(query, outputNames(heading), origin, lateral)
+		return this.#wrapNamed(outputNames(heading), origin, (columns, alias) =>
+			derived(namedQuery(query, columns), alias)
+		)
 	}
 
 	/**
-	 * A query read as a derived table whose columns are `names`, each under a fresh column, LATERAL as `lateral` states.
+	 * wrap, a LATERAL derived table as `lateral` states (sql/ast.ts LateralReads), its query one built in the scope inside
+	 * it (sql/build.ts correlatedQuery over inLateral), so it opens no WITH there.
 	 */
-	#wrapNamed(
-		query: OperandSelect,
+	wrapLateral(
+		query: BuiltLateral,
+		heading: Heading,
+		origin: NameOrigin,
+		lateral: LateralReads
+	): InputSource {
+		return this.#wrapLateral(query, outputNames(heading), origin, lateral)
+	}
+
+	/** A query built inside a LATERAL derived table, read as one whose columns are `names` (`#wrapNamed`). */
+	#wrapLateral(
+		query: BuiltLateral,
 		names: ReadonlyArray<string>,
 		origin: NameOrigin,
-		lateral: Lateral
+		lateral: LateralReads
+	): InputSource {
+		return this.#wrapNamed(names, origin, (columns, alias) =>
+			lateralDerived(
+				rewrittenLateral(query, (q) => namedQuery(q, columns)),
+				alias,
+				lateral
+			)
+		)
+	}
+
+	/** A derived table `item` makes of its columns and alias, whose columns are `names`, each under a fresh column. */
+	#wrapNamed(
+		names: ReadonlyArray<string>,
+		origin: NameOrigin,
+		item: (columns: ReadonlyArray<string>, alias: string) => DerivedTable
 	): InputSource {
 		const named = this.freshColumns(names, origin)
 		const columns = named.map((n) => n.column)
 		const alias = this.supply.relation(origin)
 		return {
-			item: derived(namedQuery(query, columns), alias, lateral),
+			item: item(columns, alias),
 			alias,
 			columns,
 			map: namedMap(alias, named)
@@ -1891,7 +2048,7 @@ export class LowerContext {
 
 	/** A node lowered and read as a derived table. */
 	source(node: RelNode, env: Env): InputSource {
-		return this.sourceAs(node, env, false)
+		return this.#sourceOf(node, placedAt(env), false, (query) => query)
 	}
 
 	/**
@@ -1902,43 +2059,76 @@ export class LowerContext {
 	 * after a whole read only at their keys; else derived once and joined as a set.
 	 */
 	apart(node: RelNode, env: Env): InputSource {
-		return this.#sourceOf(node, env, false, (q) => fenced(q, "barrier"))
+		return this.#sourceOf(node, placedAt(env), false, (q) => fenced(q, "barrier"))
 	}
 
 	/**
-	 * source, a LATERAL derived table when `lateral`, derived again for each row before it, so a reader whose rows
-	 * before it repeat no value it reads derives it once a value (an attachment's child, beside its parent keys' set,
-	 * deliver.ts parentKeysSource); a node whose rows carry columns beside its heading (Carrying) read with them, each
-	 * in its map under its carried name, where the scope reads the node whole: a restriction stands on the node as it is
-	 * lowered (`lower`), which its carried rows would not keep.
+	 * source, a LATERAL derived table, derived again for each row before it, lowered in the scope inside it (inLateral),
+	 * so a reader whose rows before it repeat no value it reads derives it once a value (an attachment's child, beside
+	 * its parent keys' set, deliver.ts parentKeysSource); a node whose rows carry columns beside its heading (Carrying)
+	 * read with them, each in its map under its carried name, where the scope reads the node whole: a restriction stands
+	 * on the node as it is lowered (`lower`), which its carried rows would not keep.
 	 */
-	sourceAs(node: RelNode, env: Env, lateral: boolean): InputSource {
-		return this.#sourceOf(node, env, lateral, (query) => query)
+	sourceLateral(node: RelNode, env: Env): InputSource {
+		return this.#sourceOf(node, placedAt(env), true, (query) => query)
 	}
 
-	/** sourceAs, LATERAL as `#lateralOf` reads it: a rule's read at the values of the rows `before` it. */
+	/** sourceLateral, LATERAL as `#lateralOf` reads it: a rule's read at the values of the rows `before` it. */
 	sourcePerValue(node: RelNode, env: Env, before: RowsBefore): InputSource {
-		return this.#sourceOf(node, env, this.#lateralOf(node, before), (query) => query)
+		return this.#sourceOf(node, placedAt(env), this.#lateralOf(node, before), (query) => query)
 	}
 
-	/** sourceAs, its query, the node's lowering or its carried rows, read through `stated`. */
+	/**
+	 * sourceLateral (`before` none) or sourcePerValue, its node read in the scope `placed` makes of the context inside
+	 * the LATERAL (inside), a row site's at the values of the rows before it, holding there the nodes under it it reads
+	 * twice at them (`placed` holding, opened by openRowCtes), which lead its query (leadRowCtes): each a node
+	 * restricted to the outer row, derived once for each row before it.
+	 */
+	sourceAtRow(
+		node: RelNode,
+		before: RowsBefore | "each",
+		placed: (inside: LowerContext) => Placed
+	): InputSource {
+		return this.#sourceOf(
+			node,
+			placed,
+			before === "each" ? true : this.#lateralOf(node, before),
+			(query) => query
+		)
+	}
+
+	/**
+	 * A node's derived table, LATERAL as `lateral` states, its query, the node's lowering or its carried rows, read
+	 * through `stated`, built in the scope inside it where it is LATERAL, in the scope `placed` makes of the context it
+	 * is lowered in, the CTEs its holding defined leading its query.
+	 */
 	#sourceOf(
 		node: RelNode,
-		env: Env,
+		placed: (cx: LowerContext) => Placed,
 		lateral: Lateral,
 		stated: (query: OperandSelect) => OperandSelect
 	): InputSource {
 		const origin = { kind: "node", node: node.id } as const
-		const carried = env.restricted.has(node) ? undefined : this.#scope.carrying(node, this, env)
-		const heading = this.narrowing.heading(node)
-		return carried === undefined
-			? this.wrapAs(stated(this.lower(node, env)), heading, origin, lateral)
-			: this.#wrapNamed(
-					stated(carried.query),
-					[...outputNames(heading), ...carried.carried],
-					origin,
-					lateral
-				)
+		const heading = outputNames(this.narrowing.heading(node))
+		let names = heading
+		/** The node's query lowered in `cx`, its carried rows where it carries columns, which name its columns. */
+		const read = (cx: LowerContext): OperandSelect => {
+			const { env, holding } = placed(cx)
+			const carried = env.restricted.has(node) ? undefined : cx.#scope.carrying(node, cx, env)
+			if (carried === undefined) {
+				const query = stated(cx.lower(node, env))
+				return cx.leadRowCtes(query, heldCtes(holding))
+			}
+			names = [...heading, ...carried.carried]
+			return stated(carried.query)
+		}
+		if (lateral === false) {
+			const query = read(this)
+			return this.#wrapNamed(names, origin, (columns, alias) =>
+				derived(namedQuery(query, columns), alias)
+			)
+		}
+		return this.#wrapLateral(this.lateralQuery(read), names, origin, lateral)
 	}
 
 	/**

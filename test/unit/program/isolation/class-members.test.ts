@@ -61,8 +61,7 @@ const unionOf = (alias: string, column: string, first: Expr, rel: "r" | "s", on:
 				core([targetAs(col(rel, "c_a"), column)], [table("app", rel, rel)], [on])
 			])
 		),
-		alias,
-		false
+		alias
 	)
 
 /** Box 1's statement, s's equality first where `sFirst`. */

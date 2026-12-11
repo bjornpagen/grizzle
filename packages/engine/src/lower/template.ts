@@ -183,8 +183,7 @@ export const executableQueryFrom = (
 						query,
 						outputs.map((o) => o.derived)
 					),
-					alias,
-					false
+					alias
 				)
 			],
 			[]

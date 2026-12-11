@@ -40,8 +40,8 @@ import {
 } from "#compiler/sql/ast.ts"
 import { boundArraysOf, functionColumnNames, isSetQuery, presentItems } from "#compiler/sql/ast.ts"
 import {
-	amongInside,
 	amongArray,
+	amongInside,
 	and,
 	asc,
 	cUtf8Collation,
@@ -54,6 +54,7 @@ import {
 	operandSelect,
 	param,
 	provedCore,
+	rewrittenDerived,
 	rewrittenInside,
 	rowCount,
 	select,
@@ -68,7 +69,7 @@ import { printType, spellingOf } from "#compiler/sql/print.ts"
 import { pulledUpStatement } from "#compiler/sql/pull-up.ts"
 import type { ScopeEscape } from "#compiler/sql/scope.ts"
 import { identityHooks, transformExpr, transformStatement } from "#compiler/sql/transform.ts"
-import { writtenSublink } from "#compiler/sql/written.ts"
+import { writtenCorrelated } from "#compiler/sql/written.ts"
 import type { Holes, WildOperator } from "#test/support/kernel/sqlgen.ts"
 import { noHoles } from "#test/support/kernel/sqlgen.ts"
 import {
@@ -77,7 +78,7 @@ import {
 	meetsStoredRow,
 	statementShape
 } from "#test/support/oracle/verify/sql.ts"
-import { transformOperand } from "#test/support/sql.ts"
+import { derivedAs, transformOperand } from "#test/support/sql.ts"
 
 /**
  * The Wild operators of the structural audit (test/support/oracle/verify/sql.ts), and its faithful rewrites.
@@ -801,13 +802,10 @@ const requiredBreakTable = breakTable([
 						return []
 					}
 					const inner = item.query.body
-					const derived = {
-						...item,
-						query: {
-							...item.query,
-							body: { ...inner, targets: appendNonEmpty(inner.targets, unnamedTarget) }
-						}
-					}
+					const derived = rewrittenDerived(item, (query) => ({
+						...query,
+						body: { ...inner, targets: appendNonEmpty(inner.targets, unnamedTarget) }
+					}))
 					return [
 						{ ...q, body: { ...body, from: Arr.map(body.from, (f) => (f === item ? derived : f)) } }
 					]
@@ -853,7 +851,7 @@ const requiredBreakTable = breakTable([
 					...c,
 					among: [
 						...c.among,
-						amongInside(writtenSublink, () => ({
+						amongInside(writtenCorrelated, () => ({
 							columns: [
 								{
 									expr: lit.int(1, types.integer),
@@ -905,7 +903,7 @@ const requiredBreakTable = breakTable([
 						),
 						(alias) => {
 							const targets: NonEmptyReadonlyArray<Target> = [targetAs(first.expr, alias), ...rest]
-							const renamed = { ...item, query: { ...item.query, body: { ...inner, targets } } }
+							const renamed = rewrittenDerived(item, (q) => ({ ...q, body: { ...inner, targets } }))
 							return transformOperand(
 								{
 									...q,
@@ -1189,7 +1187,7 @@ const requiredBreakTable = breakTable([
 					provedCore("oneRow", [targetAs(lit.int(1, types.integer), "c1")], [], [])
 				)
 				const out = firstExpr(s, (e) =>
-					e.kind === "binary" ? and([e, exists(writtenSublink, () => one)]) : undefined
+					e.kind === "binary" ? and([e, exists(writtenCorrelated, () => one)]) : undefined
 				)
 				return out === undefined ? [] : [out]
 			}
@@ -1224,16 +1222,13 @@ const requiredBreakTable = breakTable([
 						}
 						const { alias: name } = t.name
 						/** EXCLUDED's column of the output's own name, unaliased: PostgreSQL names it by that column. */
-						const derived = {
-							...item,
-							query: {
-								...item.query,
-								body: {
-									...inner,
-									targets: replaceNonEmpty(targets, i, target({ kind: "excluded", column: name }))
-								}
+						const derived = rewrittenDerived(item, (query) => ({
+							...query,
+							body: {
+								...inner,
+								targets: replaceNonEmpty(targets, i, target({ kind: "excluded", column: name }))
 							}
-						}
+						}))
 						return [
 							{
 								...q,
@@ -1477,7 +1472,7 @@ const requiredBreakTable = breakTable([
 					return []
 				}
 				const table = tableOf(item.query)
-				return table === undefined ? [] : [{ ...item, query: withDelete(item.query, table) }]
+				return table === undefined ? [] : [rewrittenDerived(item, (q) => withDelete(q, table))]
 			},
 			expr: (e) => {
 				if (e.kind !== "exists" && e.kind !== "subquery") {
@@ -2094,11 +2089,11 @@ const laterReferences = (c: SelectCore): ReadonlyArray<SelectCore> => {
 			return []
 		}
 		const body = item.query.body
-		const rewritten: FromItem = {
-			...item,
-			lateral: true,
-			query: { ...item.query, body: { ...body, where: reading(body.where, reference) } }
-		}
+		const rewritten: FromItem = derivedAs(
+			{ ...item.query, body: { ...body, where: reading(body.where, reference) } },
+			item.alias,
+			true
+		)
 		return [{ ...c, from: from.with(j, rewritten) }]
 	})
 }
@@ -2188,11 +2183,11 @@ const siblingReferences = (c: SelectCore, lateral: boolean): ReadonlyArray<Selec
 		}
 		const body = item.query.body
 		const where = reading(body.where, reference)
-		const rewritten: FromItem = {
-			...item,
-			lateral,
-			query: { ...item.query, body: { ...body, where } }
-		}
+		const rewritten: FromItem = derivedAs(
+			{ ...item.query, body: { ...body, where } },
+			item.alias,
+			lateral
+		)
 		return [{ ...c, from: from.with(j, rewritten) }]
 	})
 }
@@ -2253,7 +2248,7 @@ const isConstant = (e: Expr): boolean =>
  */
 const ordersByTerm = (q: OperandSelect): boolean => {
 	const printed = pulledUpStatement(
-		select(distinctCore([target(lit.bool(true))], [], [exists(writtenSublink, () => q)]))
+		select(distinctCore([target(lit.bool(true))], [], [exists(writtenCorrelated, () => q)]))
 	)
 	if (printed.kind !== "select" || printed.body.kind !== "core") {
 		return false

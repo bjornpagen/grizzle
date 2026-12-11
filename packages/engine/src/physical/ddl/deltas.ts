@@ -57,6 +57,7 @@ import {
 	derived,
 	desc,
 	eq,
+	groupArray,
 	gt,
 	isIn,
 	lit,
@@ -64,18 +65,18 @@ import {
 	namedType,
 	notExists,
 	provedCore,
+	rewrittenDerived,
 	rowsArray,
 	select,
 	simpleSelect,
 	targetAs,
 	types,
-	windowOf,
-	groupArray
+	windowOf
 } from "#compiler/sql/build.ts"
 import { printExpr } from "#compiler/sql/print.ts"
 import { identityHooks, Transform } from "#compiler/sql/transform.ts"
 import { installedTypes } from "#compiler/sql/type-schemas.ts"
-import { writtenSublink } from "#compiler/sql/written.ts"
+import { writtenCorrelated } from "#compiler/sql/written.ts"
 
 /**
  * The stem of the name of a delta of each side (identity.ruleDelta): the side of what a transaction adds is `news` and
@@ -423,7 +424,7 @@ export const captured = (
 ): PlStatement => {
 	const [rows, ...other] = read
 	const unchanged = other.map((o) =>
-		notExists(writtenSublink, () =>
+		notExists(writtenCorrelated, () =>
 			simpleSelect(
 				[],
 				[{ kind: "transition", table: o, alias: "r2" }],
@@ -563,7 +564,7 @@ const nettedFrom = (
 		delta,
 		delta.name,
 		mapNonEmpty(delta.row, (_, at) => col("r2", `c${at + 1}`)),
-		[derived(counts, "r2", false)],
+		[derived(counts, "r2")],
 		[
 			added
 				? gt(col("r2", sum), lit.int(0, types.bigint))
@@ -1210,10 +1211,11 @@ const heldRead = (source: FromSource, selections: DeltaSelections): HeldRead | u
 			read.table === p.source.alias
 				? projected[selectColumns(p.source.query).indexOf(read.column)]
 				: undefined,
-		from: (variable) => ({
-			...p.source,
-			query: { ...p.source.query, body: { ...p.core, from: [below.from(variable)] } }
-		})
+		from: (variable) =>
+			rewrittenDerived(p.source, (q) => ({
+				...q,
+				body: { ...p.core, from: [below.from(variable)] }
+			}))
 	}
 }
 

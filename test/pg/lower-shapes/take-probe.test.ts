@@ -103,9 +103,8 @@ export const aTakeReadsEachParentByOneDescentAndItsKRows = property.explore(prob
 		},
 		{
 			file: "packages/engine/src/lower/shapes/region/index.ts",
-			original: ": readAt(cx, env, source, equalities, (node, at) => cx.sourceAs(node, at, true))",
-			replacement:
-				': readAt(cx, env, source, equalities, (node, at) => cx.sourcePerValue(node, at, "repeating"))',
+			original: ': readAt(cx, env, source, equalities, "each")',
+			replacement: ': readAt(cx, env, source, equalities, "repeating")',
 			why: "A key set's take is read LATERAL once a value of its key, though the key set holds each once: a Memoize between the keys and their takes."
 		},
 		{
@@ -153,9 +152,9 @@ export const anAttachmentsTakeIsReadOnceAParentKeyUnderNoMemoize = property.expl
 	kills: [
 		{
 			file: "packages/engine/src/lower/conservative/context.ts",
-			original: "\t\treturn this.#sourceOf(node, env, lateral, (query) => query)\n",
+			original: "\t\treturn this.#sourceOf(node, placedAt(env), true, (query) => query)\n",
 			replacement:
-				'\t\treturn this.#sourceOf(node, env, this.#lateralOf(node, lateral ? "repeating" : "none"), (query) => query)\n',
+				'\t\treturn this.#sourceOf(node, placedAt(env), this.#lateralOf(node, "repeating"), (query) => query)\n',
 			why: "An attachment's child beside its parent keys is read LATERAL at their values as a rule's read at rows that may repeat a value is, once a value (perValue): PostgreSQL memoizes the fold's take, a Memoize between the keys and their takes, though each key is a fold's head, read once."
 		}
 	]

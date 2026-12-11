@@ -160,7 +160,7 @@ export const perEvaluation = differentialProperty(
 			{
 				file: "packages/engine/src/lower/conservative/context.ts",
 				original:
-					'\t\treturn this.#scope.sublinkDepth === 0\n\t\t\t? { kind: "query", table: freshCtes() }\n\t\t\t: { kind: "inSublink" }\n',
+					'\t\treturn this.#scope.within === "statement"\n\t\t\t? { kind: "query", table: freshCtes() }\n\t\t\t: { kind: "correlated" }\n',
 				replacement: '\t\treturn { kind: "query", table: freshCtes() }\n',
 				why: "A query inside a sub-link opens a WITH of its own (context.ts openCtes), so a region inside one reads a step at a key set: the kept correlated EXISTS holds the key set's WITH, which PostgreSQL derives again at each row the sub-link reads, refused by the sub-link audit."
 			},

@@ -21,6 +21,7 @@ import {
 	targetAs,
 	types
 } from "#compiler/sql/build.ts"
+import { derivedAs } from "#test/support/sql.ts"
 
 /** The three equalities a case's WHERE states, each by its name. */
 type Equality = "t.c_a = o.x" | "o.x = $1" | "t.c_id = d.v"
@@ -103,12 +104,8 @@ const carrierQuery = (carrier: Carrier): OperandSelect => {
 				core(
 					[targetAs(col("e", "v"), "v")],
 					[
-						derived(
-							operandSelect(core([targetAs(param(2, types.integer), "y")], [], [])),
-							"q",
-							false
-						),
-						derived(read, "e", true)
+						derived(operandSelect(core([targetAs(param(2, types.integer), "y")], [], [])), "q"),
+						derivedAs(read, "e", true)
 					],
 					[]
 				)
@@ -177,7 +174,7 @@ export const statementOf = (c: Case): Select => {
 				[
 					{ kind: "table", table: objectName("app", "w"), alias: "t" },
 					valuesSource,
-					derived(carrierQuery(c.carrier), "d", false)
+					derived(carrierQuery(c.carrier), "d")
 				],
 				first === undefined ? [] : [and([first, ...rest])]
 			)

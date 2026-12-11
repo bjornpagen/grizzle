@@ -23,7 +23,7 @@ import {
 	holdsInside,
 	type LowerContext,
 	noRestriction,
-	type SublinkContext,
+	type CorrelatedContext,
 	withLeading
 } from "#compiler/lower/conservative/context.ts"
 
@@ -70,9 +70,9 @@ import type {
 import {
 	arrayInside,
 	col,
+	countStar,
 	cteRefAs,
 	derived,
-	countStar,
 	distinctCore,
 	gt,
 	keyedSet,
@@ -144,7 +144,7 @@ const attachedSet = (
  * <child column> = <parent column> ..., an attachment's set (`attachedSet`).
  */
 const childRows = (
-	cx: SublinkContext,
+	cx: CorrelatedContext,
 	attach: NodeOf<"Attach">,
 	spine: ReadonlyArray<RelNode>,
 	parentMap: ColumnMap,
@@ -378,7 +378,7 @@ const keyedRows = (
 	/** Whether the child is a fold by every column the Attach correlates, which holds them below its aggregate. */
 	const foldHolds = child.kind === "Group" && holdsInside(child, restriction)
 	if (foldHolds) {
-		return withLeading(cx.lower(child, within), ctes)
+		return cx.leadRowCtes(cx.lower(child, within), ctes)
 	}
 	const source = cx.source(child, within)
 	/**
@@ -391,7 +391,7 @@ const keyedRows = (
 		source.map,
 		correlated.flatMap((c) => (held.includes(c.entry) ? [] : [c.equality]))
 	)
-	return withLeading(headingRead(child.heading, source.map, source.item, where, []), ctes)
+	return cx.leadRowCtes(headingRead(child.heading, source.map, source.item, where, []), ctes)
 }
 
 /**
@@ -575,8 +575,10 @@ export const pipelinedAttachment = (
 			case "perKey": {
 				const prefix = attachmentPrefix(attach, (n) => cx.computedAt(n)) ?? []
 				if (!isNonEmpty(prefix)) {
-					const source = cx.wrapAs(
-						keyedRows(cx, attach, env, parentMap, attach.correlation),
+					const source = cx.wrapLateral(
+						cx.lateralQuery((inside) =>
+							keyedRows(inside, attach, env, parentMap, attach.correlation)
+						),
 						child.heading,
 						origin,
 						true
@@ -609,21 +611,22 @@ export const pipelinedAttachment = (
 						),
 						columns
 					),
-					alias,
-					false
+					alias
 				)
 				const prefixMap: ColumnMap = new Map(
 					prefix.map(
 						(c, i) => [c.parent, col(alias, defined(columns[i], "a prefix column"))] as const
 					)
 				)
-				const source = cx.wrapAs(
-					keyedRows(
-						cx,
-						attach,
-						envOf(spine.map((n) => [n.id, prefixMap] as const)),
-						prefixMap,
-						prefix
+				const source = cx.wrapLateral(
+					cx.lateralQuery((inside) =>
+						keyedRows(
+							inside,
+							attach,
+							envOf(spine.map((n) => [n.id, prefixMap] as const)),
+							prefixMap,
+							prefix
+						)
 					),
 					child.heading,
 					origin,
@@ -665,7 +668,7 @@ export const pipelinedAttachment = (
 				}
 			}
 			case "take": {
-				const source = cx.sourceAs(child, env, true)
+				const source = cx.sourceLateral(child, env)
 				return {
 					from: [parent.item, source.item],
 					child: source.map,

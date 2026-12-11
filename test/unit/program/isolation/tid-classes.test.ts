@@ -42,7 +42,7 @@ import {
 	targetAs,
 	types
 } from "#compiler/sql/build.ts"
-import { writtenSublink } from "#compiler/sql/written.ts"
+import { writtenCorrelated } from "#compiler/sql/written.ts"
 import { NAMES } from "#test/unit/program/isolation/extract.fixtures.ts"
 
 type First = "W at c_id = $1" | "W at c_id = $1 and c_a = $2" | "W at every row" | "R at c_id = $1"
@@ -108,7 +108,7 @@ const statementOf = (c: Case): Delete => {
 			: {
 					kind: "equalsAny",
 					expr: col("d", "ctid"),
-					array: arrayInside(writtenSublink, () =>
+					array: arrayInside(writtenCorrelated, () =>
 						select(distinctCore([targetAs(col("y", "t"), "t")], [cteRefAs("v", "y")], []))
 					),
 					schema: undefined

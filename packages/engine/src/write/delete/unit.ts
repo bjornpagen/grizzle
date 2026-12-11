@@ -95,10 +95,12 @@ import {
 	call,
 	col,
 	core,
+	correlatedQuery,
 	cte,
 	cteRefAs,
 	derived,
 	eq,
+	lateralDerived,
 	le,
 	lit,
 	not,
@@ -115,7 +117,7 @@ import {
 	windowOf
 } from "#compiler/sql/build.ts"
 import { internal, namedBody, namedQuery } from "#compiler/sql/naming.ts"
-import { writtenSublink } from "#compiler/sql/written.ts"
+import { writtenCorrelated } from "#compiler/sql/written.ts"
 import { fieldColumns } from "#compiler/write/defined.ts"
 import { nestedRowsCte } from "#compiler/write/family/additions.ts"
 import {
@@ -439,7 +441,7 @@ export const unitSql = (
 					held: { cte: read.shape.name, alias: n },
 					hops: [],
 					where: [
-						notExists(writtenSublink, () =>
+						notExists(writtenCorrelated, () =>
 							reachedRows(w, atAdded(relation, read, n, m), sameAsAdded(relation, read, n, m))
 						)
 					],
@@ -501,7 +503,7 @@ export const unitSql = (
 				provedCore(
 					"keyed",
 					[...keys.map((c) => target(col(o, c))), target(col(o, tid))],
-					[derived(inner, o, false)],
+					[derived(inner, o)],
 					[not(col(o, at))]
 				)
 			)
@@ -617,7 +619,7 @@ export const unitSql = (
 						reach
 					)
 				],
-				[derived(locally, n, false)],
+				[derived(locally, n)],
 				[]
 			)
 		)
@@ -629,7 +631,7 @@ export const unitSql = (
 				provedCore(
 					"keyed",
 					[...keys.map((c) => target(col(o, c))), target(col(o, tid))],
-					[derived(reached, o, false)],
+					[derived(reached, o)],
 					[le(col(o, reach), col(o, start))]
 				)
 			)
@@ -787,7 +789,7 @@ export const unitSql = (
 					}
 				],
 				[
-					notExists(writtenSublink, () =>
+					notExists(writtenCorrelated, () =>
 						simpleSelect(
 							[target(lit.int(1, types.integer))],
 							[cteRefAs(kept.name, k)],
@@ -925,11 +927,18 @@ export const unitSql = (
 					steps: [
 						{
 							kind: "on",
-							source: derived(
-								namedQuery(
-									operandSelect(operandUnionAll([defined(r0, "a reach across two rules"), ...rs])),
-									[f, t]
-								),
+							source: lateralDerived(
+								{
+									query: correlatedQuery(writtenCorrelated, () =>
+										namedQuery(
+											operandSelect(
+												operandUnionAll([defined(r0, "a reach across two rules"), ...rs])
+											),
+											[f, t]
+										)
+									),
+									holds: "nothing"
+								},
 								s,
 								true
 							),
@@ -952,7 +961,7 @@ export const unitSql = (
 		/** No entry of rule `tag` is broken at the tid of the row under alias `at`. */
 		const unbrokenAt = (tag: number, at: string): Expr => {
 			const y = w.cx.supply.relation(internal(`broken kept ${relation.name}`))
-			return notExists(writtenSublink, () =>
+			return notExists(writtenCorrelated, () =>
 				simpleSelect(
 					[target(lit.int(1, types.integer))],
 					[cteRefAs(broken, y)],

@@ -248,7 +248,7 @@ export const deliveredRows = (
 			[
 				{
 					kind: "joins",
-					first: derived(namedQuery(numbered, [...values, ord]), d, false),
+					first: derived(namedQuery(numbered, [...values, ord]), d),
 					steps: [{ kind: "cross", source: series }]
 				}
 			],

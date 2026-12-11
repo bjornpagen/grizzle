@@ -105,8 +105,7 @@ const filling = (d: Drawn): Cte => ({
 					? cteRefAs("q", "s")
 					: derived(
 							operandSelect(core([targetAs(col("x", "c"), "c")], [cteRefAs("q", "x")], [])),
-							"s",
-							false
+							"s"
 						)
 			],
 			[]

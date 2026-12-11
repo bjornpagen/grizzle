@@ -226,11 +226,7 @@ const lowerOrderedSetAggregateNative: NodeLowerer<"OrderedSetAggregate"> = (node
 		const named = cx.freshColumns(names, origin)
 		const presentColumn = cx.supply.column(origin)
 		const alias = cx.relationAlias(origin)
-		from = derived(
-			namedQuery(carried, [...named.map((n) => n.column), presentColumn]),
-			alias,
-			false
-		)
+		from = derived(namedQuery(carried, [...named.map((n) => n.column), presentColumn]), alias)
 		map = namedMap(alias, named)
 		present = col(alias, presentColumn)
 	} else {

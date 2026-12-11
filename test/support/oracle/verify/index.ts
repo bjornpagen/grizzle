@@ -11,6 +11,7 @@ import { declaredBody, type SqlStatement } from "#compiler/sql/ast.ts"
 import { printStatement } from "#compiler/sql/print.ts"
 import type { OracleTemplate } from "#test/support/conservative.ts"
 import { artifactProblems, channelProblems } from "#test/support/oracle/verify/channels.ts"
+import { correlatedViolations } from "#test/support/oracle/verify/correlated.ts"
 import { verifyMultiplicity } from "#test/support/oracle/verify/multiplicity.ts"
 import { problemText, type VerificationProblem } from "#test/support/oracle/verify/problems.ts"
 import {
@@ -18,7 +19,6 @@ import {
 	auditTextViolations,
 	guardedTermsOf
 } from "#test/support/oracle/verify/sql.ts"
-import { sublinkViolations } from "#test/support/oracle/verify/sublinks.ts"
 
 /** What a lowering is checked against: the conservative artifact of the same template, or none for a read-back. */
 type Alignment =
@@ -89,7 +89,7 @@ export const loweringViolations = (lowering: LoweringUnderCheck): ReadonlyArray<
  *   compiled for, every certificate rebuilt and compared whole (multiplicity.ts);
  * - the sent statement's channels and structural audit, in the optimized artifact and in the conservative artifact as
  *   one statement of parts (channels.ts, sql.ts), its sub-links' plan check among them, no correlated one holding a
- *   WITH in a query that reads the row it is correlated with (sublinks.ts);
+ *   WITH in a query that reads the row it is correlated with, nor any LATERAL derived table (correlated.ts);
  * - the two artifacts decode to the same public result (channels.ts artifactProblems), unless the optimized one is a
  *   read-back, whose conservative artifact is realized with its write and compared by the write oracle.
  *
@@ -128,7 +128,7 @@ const auditedText = (s: SqlStatement): string =>
 
 /**
  * Asserts every statement passes the structural audit, the statement audit on its AST and the text audit on its
- * printed text (sql.ts), and passes its sub-links' plan check (sublinks.ts). `label` names the statements in a
+ * printed text (sql.ts), and passes its correlated scopes' plan check (correlated.ts). `label` names the statements in a
  * failure.
  */
 export const checkedStatements = (statements: ReadonlyArray<SqlStatement>, label: string): void => {
@@ -137,7 +137,7 @@ export const checkedStatements = (statements: ReadonlyArray<SqlStatement>, label
 			[...auditStatementViolations(s), ...auditTextViolations(auditedText(s), guardedTermsOf(s))],
 			(v) => `${label} ${i}: ${v.rule} at ${v.where}: ${v.detail}`
 		),
-		...Arr.map(sublinkViolations(s), (d) => `${label} ${i}: statementPlan: ${d}`)
+		...Arr.map(correlatedViolations(s), (d) => `${label} ${i}: statementPlan: ${d}`)
 	])
 	assert.deepEqual(violations, [], `every ${label} passes the structural audit`)
 }

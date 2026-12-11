@@ -3813,13 +3813,7 @@ export class Walk<Top extends Arrival> {
 		const columns = renamed === undefined ? definition.columns : [...renamed.keys()]
 		const query = simpleSelect(
 			columns.map((c) => targetAs(col(viewRow, renamed?.get(c) ?? c), c)),
-			[
-				derived(
-					namedQuery(this.#statement.fresh(definition.query), definition.columns),
-					viewRow,
-					false
-				)
-			],
+			[derived(namedQuery(this.#statement.fresh(definition.query), definition.columns), viewRow)],
 			[]
 		)
 		const source: DerivedSource = { kind: "derived", query, alias: found.alias, lateral: false }

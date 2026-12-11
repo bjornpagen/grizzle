@@ -132,7 +132,7 @@ export const aKeyedReadSqlBuildTsKeyedReadClaimsItsKeyExactlyOverASourceThatStat
 						assert.equal(isSetBody(body), statesSet(source), source)
 						const outer = distinctCore(
 							[targetAs(read("r5"), "c1")],
-							[derived(operandSelect(body), "r5", false)],
+							[derived(operandSelect(body), "r5")],
 							[]
 						)
 						const violations = rowsViolations(statementOf(outer, s.cte))
@@ -190,11 +190,7 @@ export const theRowsAuditOracleVerifyRowsTsRefusesABoundThatCountsRepeatedRowsLI
 					Effect.sync(() => {
 						const query = operandSelect(body === "set" ? distinctRead("r3") : plainRead("r3"))
 						const statement = select(
-							distinctCore(
-								[targetAs(read("r2"), "c1")],
-								[derived(bounded(query, bound), "r2", false)],
-								[]
-							)
+							distinctCore([targetAs(read("r2"), "c1")], [derived(bounded(query, bound), "r2")], [])
 						)
 						const counted = body === "operand" && (bound === "LIMIT 2" || bound === "OFFSET 1")
 						assert.equal(rowsViolations(statement).length > 0, counted, `${body} ${bound}`)

@@ -50,7 +50,7 @@ import {
 	rowCount
 } from "#compiler/sql/build.ts"
 import { internal, namedBody, namedQuery } from "#compiler/sql/naming.ts"
-import { writtenSublink } from "#compiler/sql/written.ts"
+import { writtenCorrelated } from "#compiler/sql/written.ts"
 import { type FieldColumns, fieldColumns } from "#compiler/write/defined.ts"
 import {
 	requestedValue,
@@ -452,8 +452,7 @@ const requestedFacts = (
 								),
 								distinctColumns.columns
 							),
-							distinct,
-							false
+							distinct
 						),
 						at: (f) => col(distinct, distinctColumns.of(f))
 					}
@@ -503,8 +502,7 @@ const requestedFacts = (
 				),
 				layerColumns.columns
 			),
-			alias,
-			false
+			alias
 		)
 		at = (f) => col(alias, layerColumns.of(f))
 		known = here
@@ -628,8 +626,7 @@ const pairedFacts = (
 			),
 			distinctColumns.columns
 		),
-		distinct,
-		false
+		distinct
 	)
 	const unique = factsAt(distinct, distinctColumns)
 	if (check.kind !== "range") {
@@ -653,8 +650,7 @@ const pairedFacts = (
 						),
 						[...countedColumns.columns, facts]
 					),
-					counted,
-					false
+					counted
 				)
 			],
 			where: gt(col(counted, facts), lit.int(1, types.bigint)),
@@ -716,8 +712,7 @@ const pairedFacts = (
 										),
 										[...reachedColumns.columns, reach]
 									),
-									reached,
-									false
+									reached
 								)
 							],
 							[]
@@ -725,8 +720,7 @@ const pairedFacts = (
 					),
 					[...neighbouredColumns.columns, before, after]
 				),
-				neighboured,
-				false
+				neighboured
 			)
 		],
 		where: or([
@@ -959,7 +953,7 @@ export const buildProbe = (w: WriteContext, spec: ProbeSpec): ProbeSql | undefin
 		refusal,
 		refusalValue: (f) => col(refusal, refused.of(f)),
 		object: col(refusal, objectCol),
-		gate: () => notExists(writtenSublink, () => simpleSelect(one, [cteRef(refusal)], [])),
+		gate: () => notExists(writtenCorrelated, () => simpleSelect(one, [cteRef(refusal)], [])),
 		arms: (object, value) => probeArms(objects, spec.refusing, object, value)
 	}
 }

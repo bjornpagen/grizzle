@@ -106,8 +106,9 @@ import { keysInOrder } from "#compiler/sql/requests.ts"
 import { type AccessIndexRequest, keyTermText } from "#compiler/sql/requests.ts"
 import { exprParams, holdsPlaceholder, identityHooks, Transform } from "#compiler/sql/transform.ts"
 import { installedTypes, vectorTypes } from "#compiler/sql/type-schemas.ts"
-import { writtenSublink } from "#compiler/sql/written.ts"
+import { writtenCorrelated } from "#compiler/sql/written.ts"
 import { has, shapeOf } from "#test/support/kernel/shape.ts"
+import { derivedAs } from "#test/support/sql.ts"
 import { sourcesOf } from "#test/unit/sql/bind-among.fixtures.ts"
 
 /** What a case of the property reaches: each way a read of T is bound, or is not. */
@@ -807,7 +808,7 @@ export const statementOf = (c: BindCase): Select => {
 				keyedSet(
 					[target(col("s", "w"))],
 					[sRead],
-					[exists(writtenSublink, () => probe)],
+					[exists(writtenCorrelated, () => probe)],
 					"a read of S beside T"
 				)
 			)
@@ -827,7 +828,7 @@ export const statementOf = (c: BindCase): Select => {
 					[]
 				)
 			)
-			const w: FromSource = derived(ranked, "w", false)
+			const w: FromSource = derived(ranked, "w")
 			return select(
 				keyedSet(
 					[target(col("w", "n"))],
@@ -860,12 +861,12 @@ export const statementOf = (c: BindCase): Select => {
 						[
 							c.place.pinned
 								? and([
-										notExists(writtenSublink, () => test),
+										notExists(writtenCorrelated, () => test),
 										eq(col("s", "k"), lit.int(7, types.integer))
 									])
 								: c.place.not
-									? notExists(writtenSublink, () => test)
-									: exists(writtenSublink, () => test)
+									? notExists(writtenCorrelated, () => test)
+									: exists(writtenCorrelated, () => test)
 						],
 						"a read of S its rows' test reads"
 					)
@@ -907,7 +908,7 @@ export const statementOf = (c: BindCase): Select => {
 			return select(
 				keyedSet(
 					[target(col("d", "b"))],
-					[sRead, derived(inner, "d", true)],
+					[sRead, derivedAs(inner, "d", true)],
 					[eq(col("d", "a"), col("s", "k"))],
 					"a read of S beside T's fenced rows"
 				)
@@ -927,7 +928,7 @@ export const statementOf = (c: BindCase): Select => {
 			return select(
 				keyedSet(
 					[target(col("d", "b"))],
-					[sRead, derived(inner, "d", true)],
+					[sRead, derivedAs(inner, "d", true)],
 					[
 						c.place.reader === "key"
 							? and([
@@ -991,29 +992,23 @@ export const statementOf = (c: BindCase): Select => {
 			const roots = setOperation("UNION", [
 				keyedRead(
 					[target(col("f", "a"))],
-					[derived(fence(keyedRead([target(col("t", "a"))], [tRead], fixed)), "f", false)],
+					[derived(fence(keyedRead([target(col("t", "a"))], [tRead], fixed)), "f")],
 					[]
 				),
 				keyedRead(
 					[targetAs(col("g", "k"), "a")],
-					[
-						derived(
-							fence(keyedRead([target(col("p", "k"))], [table("app", "s", "p")], [])),
-							"g",
-							false
-						)
-					],
+					[derived(fence(keyedRead([target(col("p", "k"))], [table("app", "s", "p")], [])), "g")],
 					[]
 				)
 			])
 			const reach = setOperation("UNION", [
 				keyedRead([targetAs(col("o", "k"), "a")], [table("app", "s", "o")], []),
-				keyedRead([target(col("n", "a"))], [derived(select(roots), "n", false)], [])
+				keyedRead([target(col("n", "a"))], [derived(select(roots), "n")], [])
 			])
 			const test = operandSelect(
 				core(
 					[target(lit.int(1, types.integer))],
-					[derived(select(reach), "u", false)],
+					[derived(select(reach), "u")],
 					[eq(col("u", "a"), col("s", "k"))]
 				)
 			)
@@ -1021,7 +1016,7 @@ export const statementOf = (c: BindCase): Select => {
 				keyedSet(
 					[target(col("s", "w"))],
 					[sRead],
-					[exists(writtenSublink, () => test)],
+					[exists(writtenCorrelated, () => test)],
 					"a read of S its reach tests"
 				)
 			)
@@ -1047,7 +1042,7 @@ export const statementOf = (c: BindCase): Select => {
 			return select(
 				keyedSet(
 					[target(col("u", "b"))],
-					[derived(select(tagged), "u", false)],
+					[derived(select(tagged), "u")],
 					[eq(col("u", "g"), tag(1))],
 					"a read of T's arm tagged 1"
 				)
@@ -1064,13 +1059,7 @@ export const statementOf = (c: BindCase): Select => {
 				: select(
 						keyedSet(
 							[target(col("u", "b"))],
-							[
-								derived(
-									c.place.at === "derived" ? select(united) : select(select(united)),
-									"u",
-									false
-								)
-							],
+							[derived(c.place.at === "derived" ? select(united) : select(select(united)), "u")],
 							[],
 							"a read of T's and S's union"
 						)
@@ -1100,7 +1089,7 @@ export const statementOf = (c: BindCase): Select => {
 			const joined = select(
 				keyedSet(
 					[target(col("g", "n"))],
-					[sRead, derived(counted, "g", false)],
+					[sRead, derived(counted, "g")],
 					[eq(col("g", "b"), col("s", "k"))],
 					"a read of S joined to groups by b"
 				)
@@ -1167,7 +1156,7 @@ export const groupJoinStatement = (by: GroupColumn, order: ReadonlyArray<GroupJo
 	return select(
 		keyedSet(
 			[target(col("g", "n"))],
-			[table("app", "s", "s"), derived(groups, "g", false)],
+			[table("app", "s", "s"), derived(groups, "g")],
 			Arr.map(order, (j) =>
 				j === "grouped" ? eq(col("g", by), col("s", "k")) : eq(col("g", "f"), col("s", "w"))
 			),
@@ -1451,7 +1440,7 @@ export const printedTwiceOf = (c: TwiceCase): Select => {
 				keyedSet(
 					[target(col("s", "w"))],
 					[sRead()],
-					[exists(writtenSublink, () => place()), not(exists(writtenSublink, () => place()))],
+					[exists(writtenCorrelated, () => place()), not(exists(writtenCorrelated, () => place()))],
 					"S beside T and beside none"
 				)
 			)
@@ -1461,13 +1450,13 @@ export const printedTwiceOf = (c: TwiceCase): Select => {
 					keyedSet(
 						[target(col("s", "w"))],
 						[sRead()],
-						[exists(writtenSublink, () => place())],
+						[exists(writtenCorrelated, () => place())],
 						"S beside T"
 					),
 					keyedSet(
 						[target(col("s", "w"))],
 						[sRead()],
-						[not(exists(writtenSublink, () => place()))],
+						[not(exists(writtenCorrelated, () => place()))],
 						"S beside none"
 					)
 				])
@@ -1479,7 +1468,7 @@ export const printedTwiceOf = (c: TwiceCase): Select => {
 						[
 							target(col("s", "w")),
 							targetAs(
-								exists(writtenSublink, () => place()),
+								exists(writtenCorrelated, () => place()),
 								"beside"
 							)
 						],
@@ -1488,7 +1477,7 @@ export const printedTwiceOf = (c: TwiceCase): Select => {
 						"S, whether beside T"
 					)
 				),
-				orderBy: [asc(exists(writtenSublink, () => place()))]
+				orderBy: [asc(exists(writtenCorrelated, () => place()))]
 			}
 	}
 }
@@ -2405,7 +2394,7 @@ export const fixedStatement = (c: FixedCase): FixedLevel => {
 				statement: select(
 					keyedSet(
 						[target(b), target(col("d", "w"))],
-						[table("app", "t", "t"), derived(fenced, "d", false)],
+						[table("app", "t", "t"), derived(fenced, "d")],
 						conjuncts,
 						"a level of T beside the w of S's rows at $1 beside T's, d's w equal to T's e"
 					)
@@ -2442,7 +2431,7 @@ export const fixedStatement = (c: FixedCase): FixedLevel => {
 				case "a sublinked condition":
 					return level(
 						[at(types.integer)],
-						exists(writtenSublink, () =>
+						exists(writtenCorrelated, () =>
 							operandSelect(
 								keyedRead(
 									[target(one)],
@@ -2720,8 +2709,7 @@ export const taggedUnionStatement = (tag: 0 | 1): Select => {
 							arm(1, "t1", eq(col("t1", "b"), param(1, types.integer)))
 						])
 					),
-					"d",
-					false
+					"d"
 				)
 			],
 			[eq(col("d", "tag"), lit.int(tag, types.integer))],
@@ -2762,7 +2750,7 @@ export const foldedTrueStatement = (at: FoldedTrueAt, reads: boolean): Select =>
 			return select(
 				keyedSet(
 					[target(col("d", "a"))],
-					[derived(select(setOperation("UNION", [arm(0, "t0"), arm(1, "t1")])), "d", false)],
+					[derived(select(setOperation("UNION", [arm(0, "t0"), arm(1, "t1")])), "d")],
 					[or([isIn(col("d", "tag"), [zero, one]), eq(col("d", "a"), read)])],
 					"a reader of a tagged union at a conjunct every arm folds true"
 				)
@@ -2785,7 +2773,7 @@ export const emptyUnionStatement = (): Select => {
 	return select(
 		keyedSet(
 			[target(col("d", "a"))],
-			[derived(select(setOperation("UNION", [arm("t0"), arm("t1")])), "d", false)],
+			[derived(select(setOperation("UNION", [arm("t0"), arm("t1")])), "d")],
 			[],
 			"a reader of a union every arm of which is empty"
 		)
@@ -2870,7 +2858,7 @@ export const falseOverDerivedStatement = (fenced: boolean): Select => {
 			[targetAs(col("t1", "a"), "a")],
 			[table("app", "t", "t1")],
 			[
-				notExists(writtenSublink, () =>
+				notExists(writtenCorrelated, () =>
 					operandSelect(
 						core(
 							[target(lit.int(1, types.integer))],
@@ -2887,7 +2875,7 @@ export const falseOverDerivedStatement = (fenced: boolean): Select => {
 		provedCore(
 			"oneRow",
 			[targetAs(countStar(), "n")],
-			[derived(fenced ? { ...inner, fence: "barrier" } : inner, "d", false)],
+			[derived(fenced ? { ...inner, fence: "barrier" } : inner, "d")],
 			[lit.bool(false)]
 		)
 	)
@@ -2915,8 +2903,7 @@ export const fencedTagsStatement = (): Select => {
 						),
 						fence: "barrier"
 					},
-					alias,
-					false
+					alias
 				)
 			],
 			[
@@ -2931,9 +2918,7 @@ export const fencedTagsStatement = (): Select => {
 	return select(
 		keyedSet(
 			[target(col("d", "a"))],
-			[
-				derived(select(setOperation("UNION", [arm(0, "w0", "t0"), arm(1, "w1", "t1")])), "d", false)
-			],
+			[derived(select(setOperation("UNION", [arm(0, "w0", "t0"), arm(1, "w1", "t1")])), "d")],
 			[],
 			"a reader of a union of fenced tagged reads"
 		)
@@ -3053,8 +3038,8 @@ export const ownEqualityStatement = (place: OwnEquality): Select => {
 		listed: [isIn(col("t", "b"), [col("t", "f"), col("t", "f")]), ab],
 		probed: [atS, eq(col("t", "a"), col("t", "f"))],
 		bound: [atS, ab],
-		existing: [ab, exists(writtenSublink, () => sAtB)],
-		excluded: [ab, notExists(writtenSublink, () => sAtB)]
+		existing: [ab, exists(writtenCorrelated, () => sAtB)],
+		excluded: [ab, notExists(writtenCorrelated, () => sAtB)]
 	}
 	return select(
 		keyedSet(
@@ -3143,7 +3128,7 @@ const orArmAt: Readonly<Record<OrArm, (at: number) => Expr>> = {
 	existing: (at) =>
 		and([
 			eq(col("t", "b"), param(at, types.integer)),
-			exists(writtenSublink, () =>
+			exists(writtenCorrelated, () =>
 				operandSelect(
 					keyedRead(
 						[target(lit.int(1, types.integer))],
@@ -3167,7 +3152,7 @@ const orArmAt: Readonly<Record<OrArm, (at: number) => Expr>> = {
 	arrayed: () => ({
 		kind: "equalsAny",
 		expr: col("t", "b"),
-		array: arrayInside(writtenSublink, () =>
+		array: arrayInside(writtenCorrelated, () =>
 			select(keyedSet([target(col("s", "k"))], [table("app", "s", "s")], [], "S's keys"))
 		),
 		schema: undefined
@@ -3334,7 +3319,7 @@ const walkConditions: Readonly<Record<WalkFilter, Expr | undefined>> = {
 	none: undefined,
 	held: binary(">", walkColumn("e"), walkColumn("a")),
 	unheld: binary("<>", walkColumn("e"), walkAt(1)),
-	exists: exists(writtenSublink, () =>
+	exists: exists(writtenCorrelated, () =>
 		operandSelect(
 			core(
 				[target(lit.int(1, types.integer))],
@@ -3648,8 +3633,7 @@ export const castChainStatement = (
 							...operandSelect(keyedRead([targetAs(param(1, eOther), "v")], [], [])),
 							fence: "barrier"
 						},
-						"p",
-						false
+						"p"
 					)
 				]
 			: []
@@ -3682,7 +3666,7 @@ export const castChainStatement = (
 	return select(
 		keyedSet(
 			[target(col("d", "a"))],
-			[...delivering, derived(inner, "d", false)],
+			[...delivering, derived(inner, "d")],
 			[eq(col("d", "x"), compared)],
 			"a level of T's fenced rows at a cast of e"
 		)
@@ -3825,7 +3809,7 @@ export const throughOutputStatement = (value: ThroughOutput): Select => {
 	return select(
 		keyedSet(
 			[target(col("l", "a"))],
-			[derived(groups, "d", false), derived(rows, "l", true)],
+			[derived(groups, "d"), derivedAs(rows, "l", true)],
 			[
 				eq(
 					col("l", "b"),
@@ -3875,7 +3859,7 @@ export const vectorJoinStatement = (join: VectorJoin): Select => {
 		return select(
 			keyedSet(
 				[target(col("g", "n"))],
-				[table("app", "t", "x"), derived(groups, "g", false)],
+				[table("app", "t", "x"), derived(groups, "g")],
 				[vectorEq(col("g", "v"), col("x", "v"))],
 				"a read of T's rows joined to T's groups by v"
 			)
@@ -3901,7 +3885,7 @@ export const vectorJoinStatement = (join: VectorJoin): Select => {
 			...select(
 				keyedSet(
 					[target(col("g", "n"))],
-					[table("app", "t", "x"), derived(groups, "g", false)],
+					[table("app", "t", "x"), derived(groups, "g")],
 					[vectorEq(col("g", "v"), col("x", "v"))],
 					"a read of T's rows joined to the groups of a CTE of T's v by v"
 				)
@@ -3977,7 +3961,7 @@ export const pairStatement = (join: PairJoin): Select => {
 	return select(
 		keyedSet(
 			[target(col("g", "ua"))],
-			[table("app", "s", "s"), derived(pair, "g", false)],
+			[table("app", "s", "s"), derived(pair, "g")],
 			[eq(col("g", "a"), col("s", "k"))],
 			"a read of S joined to two reads of T"
 		)
@@ -4006,7 +3990,7 @@ export const afterOneRowStatement = (driver: DriverRead): Select => {
 	return select(
 		keyedSet(
 			[target(col("g", "n"))],
-			[table("app", "s", "s"), derived(groups, "g", false)],
+			[table("app", "s", "s"), derived(groups, "g")],
 			[
 				and(
 					driver === "seek"
@@ -4216,7 +4200,7 @@ export const sublinkCteStatement = (aliased: boolean): Select => {
 					binary(
 						">",
 						col("t", "e"),
-						subquery(writtenSublink, () =>
+						subquery(writtenCorrelated, () =>
 							operandSelect(
 								core(
 									[target(col(reader, "k"))],
@@ -4309,7 +4293,7 @@ export const joinedGroupsStatement = (inOn: boolean): Select => {
 			[col("s", "k")]
 		)
 	)
-	const groups = derived(counted, "g", false)
+	const groups = derived(counted, "g")
 	const t = table("app", "t", "t")
 	const on = eq(col("g", "k"), col("t", "b"))
 	return select(
@@ -4354,7 +4338,7 @@ export const excludedUnionStatement = (): Select => {
 	return select(
 		keyedSet(
 			[target(col("d", "x"))],
-			[table("app", "u", "u"), derived(union, "d", false)],
+			[table("app", "u", "u"), derived(union, "d")],
 			[eq(col("d", "h"), lit.int(3, types.integer))],
 			"U beside a union no arm of which its conjunct admits"
 		)
@@ -4388,12 +4372,7 @@ export const foldedTakeStatement = (shape: FoldedTake): Select => {
 	const count = shape === "ordered" ? param(2, types.bigint) : lit.int(1, types.bigint)
 	return {
 		...select(
-			keyedSet(
-				[target(col("d", "a"))],
-				[derived(projection, "d", false)],
-				[],
-				"a take of a projection"
-			)
+			keyedSet([target(col("d", "a"))], [derived(projection, "d")], [], "a take of a projection")
 		),
 		orderBy,
 		limit: shape === "unordered" ? rowCount(count) : orderedLimit("take seek", orderBy, count)

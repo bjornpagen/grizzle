@@ -475,8 +475,7 @@ export const groupRead = (
 				...boundColumns.map((b) => b.column),
 				presentColumn
 			]),
-			alias,
-			false
+			alias
 		),
 		bound: namedMap(alias, boundColumns),
 		keys: noKeys,

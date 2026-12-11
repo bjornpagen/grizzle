@@ -540,7 +540,7 @@ export const scanOf = (lowering: ScanLowering, spec: ScanSpec): Scan => {
 					...selectColumns(below).map((n) => targetAs(col(at, n), n)),
 					...ready.map(({ expr, name: n }) => targetAs(expr, n))
 				],
-				[derived(below, at, false)],
+				[derived(below, at)],
 				[]
 			)
 		)
@@ -554,7 +554,7 @@ export const scanOf = (lowering: ScanLowering, spec: ScanSpec): Scan => {
 		provedCore(
 			"keyed",
 			[slot, first, count, ...through, ...columns.values()].map((n) => targetAs(col(top, n), n)),
-			[derived(below, top, false)],
+			[derived(below, top)],
 			[]
 		)
 	)

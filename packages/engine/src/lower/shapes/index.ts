@@ -446,8 +446,16 @@ export interface ShapeLog {
 	 * no shared node's CTE stands in.
 	 */
 	heldCtes(holder: NodeId): HeldCtes | undefined
-	/** `lower`'s query of `holder`, lowered in the scope `env`, with the CTEs it holds leading its WITH (ShapeState). */
-	withHeldCtes<Q extends OperandSelect>(holder: NodeId, env: Env, lower: () => Q): Q
+	/**
+	 * `lower`'s query of `holder`, lowered in the scope `env`, with the CTEs it holds leading its WITH (ShapeState), a
+	 * holding of the outer row's nodes (LowerContext leadRowCtes).
+	 */
+	withHeldCtes<Q extends OperandSelect>(
+		holder: NodeId,
+		cx: LowerContext,
+		env: Env,
+		lower: () => Q
+	): Q
 	/** The key sets the statement computes its nodes at (share/keyed.ts StatementKeys). */
 	readonly keys: StatementKeys
 	/**
@@ -579,9 +587,9 @@ export class ShapeState implements ShapeLog {
 	 * A call's evaluation's query with the CTEs its evaluation holds leading its WITH (cte-policy CtePlan `evaluations`),
 	 * or as it is where it holds none.
 	 */
-	readonly evaluationHolding: EvaluationHolding = (call, env, build) => {
+	readonly evaluationHolding: EvaluationHolding = (call, cx, env, build) => {
 		const holder = this.cte.evaluations[call.id]
-		return holder === undefined ? build() : this.withHeldCtes(holder, env, build)
+		return holder === undefined ? build() : this.withHeldCtes(holder, cx, env, build)
 	}
 
 	/**
@@ -589,7 +597,12 @@ export class ShapeState implements ShapeLog {
 	 * `sharedCorrelated`) leading its WITH, each defined at its first read inside it: a fresh table for the holder while
 	 * it is lowered, so a holder lowered again, in another statement or another mode, defines its CTEs again.
 	 */
-	withHeldCtes<Q extends OperandSelect>(holder: NodeId, env: Env, lower: () => Q): Q {
+	withHeldCtes<Q extends OperandSelect>(
+		holder: NodeId,
+		cx: LowerContext,
+		env: Env,
+		lower: () => Q
+	): Q {
 		if (!this.#holding.has(holder) || this.#held.has(holder)) {
 			return lower()
 		}
@@ -597,7 +610,7 @@ export class ShapeState implements ShapeLog {
 		this.#held.set(holder, { table, env })
 		const query = lower()
 		this.#held.delete(holder)
-		return withLeading(query, table.ctes)
+		return cx.leadRowCtes(query, table.ctes)
 	}
 }
 
@@ -820,7 +833,7 @@ export const optimizedDispatch = (facts: ShapeFacts, state: ShapeLog): Dispatchi
 		const region = holdingRegion(node, cx)
 		return region === undefined
 			? plugIn(node, cx, env)
-			: state.withHeldCtes(region.id, env, () => plugIn(node, cx, env))
+			: state.withHeldCtes(region.id, cx, env, () => plugIn(node, cx, env))
 	}
 	const placed: NodeDispatch = (node, cx: LowerContext, env) => {
 		/**
@@ -859,7 +872,7 @@ export const optimizedDispatch = (facts: ShapeFacts, state: ShapeLog): Dispatchi
 								plugIn(node, at, restrictedEnv(within, inside))
 							)
 				return cteAtFirstUse(cx, node, state.log, decision.copies, placement.materialized, () =>
-					region === undefined ? body() : state.withHeldCtes(region.id, emptyEnv, body)
+					region === undefined ? body() : state.withHeldCtes(region.id, statement, emptyEnv, body)
 				)
 			}
 			case "held": {
@@ -1598,7 +1611,7 @@ export class OptimizedDelivery<
 			...select(
 				keyedSet(
 					columns.map((c) => target(col(alias, c))),
-					[derived(namedQuery(held.rows(), columns), alias, false)],
+					[derived(namedQuery(held.rows(), columns), alias)],
 					[],
 					"an attachment's held rows"
 				)

@@ -50,6 +50,7 @@ import {
 	types,
 	rowCount
 } from "#compiler/sql/build.ts"
+import { derivedAs } from "#test/support/sql.ts"
 import { NAMES } from "#test/unit/program/isolation/extract.fixtures.ts"
 
 interface Case {
@@ -76,15 +77,13 @@ const statementOf = (c: Case): Select => {
 									),
 									fence: "barrier"
 								},
-								"d",
-								false
+								"d"
 							)
 						],
 						[]
 					)
 				),
-				"e",
-				false
+				"e"
 			)
 		: table("app", "r", "r")
 	const outer = c.distinct ? col("e", "v") : col("r", "c_a")
@@ -108,7 +107,7 @@ const statementOf = (c: Case): Select => {
 			"keyed",
 			core(
 				[targetAs(lit.int(1, types.integer), "one")],
-				[driver, derived(reader, "l", true)],
+				[driver, derivedAs(reader, "l", true)],
 				c.distinct ? [] : [keyed]
 			)
 		)
@@ -213,7 +212,7 @@ const HOPS: ReadonlyArray<Hop> = [
 		name: "l.x through a LATERAL",
 		from: (driver) => [
 			driver,
-			derived(operandSelect(core([targetAs(col("g", "v"), "x")], [], [])), "l", true)
+			derivedAs(operandSelect(core([targetAs(col("g", "v"), "x")], [], [])), "l", true)
 		],
 		x: col("l", "x")
 	}
@@ -239,8 +238,7 @@ const carryingOf = (c: Carrying): Select =>
 					table("app", "w", "w"),
 					derived(
 						operandSelect(core([targetAs(c.hop.x, "x")], c.hop.from(c.driver.source), [])),
-						"d",
-						false
+						"d"
 					)
 				],
 				[eq(col("w", "c_a"), col("d", "x"))]

@@ -457,8 +457,7 @@ export const checkedAttachment = (
 							query,
 							columns.map((c) => c.inner)
 						),
-						inner,
-						false
+						inner
 					)
 				],
 				[]
@@ -888,7 +887,7 @@ export class ConservativeDelivery<Own extends PageParamSlot = never> extends Del
 		}))
 		const parentMap = new Map<string, Expr>(parentExprs.map((p) => [p.name, p.expr]))
 		const env: Env = envOf(spine.nodes.map((n) => [n.id, parentMap] as const))
-		const source = cx.sourceAs(attach.child, env, true)
+		const source = cx.sourceLateral(attach.child, env)
 		const where = correlationEqualities(cx, attach, child.heading, source.map, parentMap)
 
 		const from = [parent.item, source.item]

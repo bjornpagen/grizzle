@@ -117,7 +117,7 @@ import {
 	types
 } from "#compiler/sql/build.ts"
 import { internal, namedQuery, type NameSupply } from "#compiler/sql/naming.ts"
-import { writtenSublink } from "#compiler/sql/written.ts"
+import { writtenCorrelated } from "#compiler/sql/written.ts"
 import {
 	borrowFunctionName,
 	escalatingBorrowFunctionName
@@ -259,8 +259,7 @@ const takenLocks = (
 			[
 				derived(
 					namedQuery(operandSelect(operandUnionAll(mapNonEmpty(arms, arm))), [id, exclusive, rank]),
-					each,
-					false
+					each
 				)
 			],
 			[]
@@ -285,8 +284,7 @@ const takenLocks = (
 					? [id, exclusive, rank]
 					: [id, exclusive, rank, grouping.column]
 			),
-			locks,
-			false
+			locks
 		),
 		ids: ordered(id, types.bigint),
 		exclusive: ordered(exclusive, types.boolean)
@@ -324,7 +322,7 @@ export const bulkLocks = (prefixes: NonEmptyReadonlyArray<Expr>): Expr => {
 	const [first, second, ...rest] = mapNonEmpty(prefixes, (p) =>
 		distinctCore([target(kindOfId(p))], [], [])
 	)
-	return arrayInside(writtenSublink, () =>
+	return arrayInside(writtenCorrelated, () =>
 		select(second === undefined ? first : setOperation("UNION", [first, second, ...rest]))
 	)
 }
@@ -523,7 +521,7 @@ export const buildGuard = (
 			)
 			return {
 				rank: refusalRank.change,
-				from: derived(operandSelect(setOp("EXCEPT", [site, held])), at, false),
+				from: derived(operandSelect(setOp("EXCEPT", [site, held])), at),
 				when: [],
 				refusal: { kind: "lookupMoved", relation: a.relation }
 			}

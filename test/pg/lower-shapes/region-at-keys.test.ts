@@ -56,8 +56,8 @@ export const aRegionOfStoredRelationsReadAtAKeySetSeeksEachRelationAtTheKey = pr
 			{
 				file: "packages/engine/src/lower/shapes/share/keyed.ts",
 				original:
-					"\t\t\t\t\trestrictsInside(node)\n\t\t\t\t\t\t? new Map([[node, equalities], ...placed.restricted])\n\t\t\t\t\t\t: placed.restricted\n",
-				replacement: "\t\t\t\t\tnew Map()\n",
+					"\t\t\t\t\t\trestrictsInside(node)\n\t\t\t\t\t\t\t? new Map([[node, equalities], ...placed.restricted])\n\t\t\t\t\t\t\t: placed.restricted\n",
+				replacement: "\t\t\t\t\t\tnew Map()\n",
 				why: "The node read at a key set is lowered whole and filtered at the key outside, as before: the region's chain from its root reads Ranged whole, fenced, at each key, every Ranged row, past the bound."
 			}
 		]

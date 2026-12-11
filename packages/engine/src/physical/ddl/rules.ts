@@ -206,7 +206,7 @@ import { printObjectName } from "#compiler/sql/print.ts"
 import { type AccessIndexRequest, type IndexKey, keyTermText } from "#compiler/sql/requests.ts"
 import { identityHooks, Transform } from "#compiler/sql/transform.ts"
 import { installedTypes } from "#compiler/sql/type-schemas.ts"
-import { writtenSublink } from "#compiler/sql/written.ts"
+import { writtenCorrelated } from "#compiler/sql/written.ts"
 import { transactionLocks } from "#compiler/write/borrow/function.ts"
 import { classOfId, lockId, lockKey } from "#compiler/write/borrow/lock.ts"
 import { borrowQuery, bulkLocks, type LockTerms } from "#compiler/write/borrow/statement.ts"
@@ -1536,7 +1536,7 @@ export const addRules = (
 									body: [
 										guarded === undefined
 											? judged
-											: whenExists(writtenSublink, () => guarded.statement, [judged])
+											: whenExists(writtenCorrelated, () => guarded.statement, [judged])
 									]
 								}
 							},
@@ -1796,11 +1796,11 @@ export const addRules = (
 							expr: col(rowsAlias, `c${i + 1}`),
 							name: { kind: "derived" }
 						})),
-						[derived(namedQuery(rows, columnsAt(heading.length)), rowsAlias, false)],
+						[derived(namedQuery(rows, columnsAt(heading.length)), rowsAlias)],
 						units === "fresh"
 							? []
 							: [
-									notExists(writtenSublink, () =>
+									notExists(writtenCorrelated, () =>
 										simpleSelect(
 											[{ expr: lit.int(1, types.integer), name: { kind: "derived" } }],
 											[held],
@@ -1850,7 +1850,7 @@ export const addRules = (
 				with: { kind: "none" },
 				table,
 				alias: "r1",
-				using: [derived(namedQuery(headed(tids, selections), columnsAt(1)), ids, false)],
+				using: [derived(namedQuery(headed(tids, selections), columnsAt(1)), ids)],
 				where: [eq(col("r1", "ctid"), col(ids, "c1"))],
 				returning: []
 			}
@@ -1934,8 +1934,7 @@ export const addRules = (
 					[
 						derived(
 							namedQuery(shifted(units.statement, 1), columnsAt(units.heading.length)),
-							regionAlias,
-							false
+							regionAlias
 						),
 						{ kind: "table", table, alias: seekAlias }
 					],
@@ -1943,14 +1942,13 @@ export const addRules = (
 						...mapNonEmpty(u.stored.fields, (field, j) =>
 							eq(col(seekAlias, columnOf(field)), col(regionAlias, `c${j + 1}`))
 						),
-						notExists(writtenSublink, () =>
+						notExists(writtenCorrelated, () =>
 							simpleSelect(
 								[],
 								[
 									derived(
 										namedQuery(shifted(rows.statement, unitNames + 2), columnsAt(heading.length)),
-										foundAlias,
-										false
+										foundAlias
 									)
 								],
 								[
@@ -2007,11 +2005,7 @@ export const addRules = (
 				distinctCore(
 					[{ expr: col(rowAlias, "ctid"), name: { kind: "derived" } }],
 					[
-						derived(
-							namedQuery(shifted(lost.statement, 1), columnsAt(fact.length)),
-							lostAlias,
-							false
-						),
+						derived(namedQuery(shifted(lost.statement, 1), columnsAt(fact.length)), lostAlias),
 						{ kind: "table", table, alias: rowAlias }
 					],
 					[
@@ -2188,11 +2182,7 @@ export const addRules = (
 							targetAs(sign === "+" ? n : { kind: "negate", expr: n }, changeColumn)
 						],
 						[
-							derived(
-								namedQuery(shifted(compiled.statement, by), columnsAt(heading.length)),
-								alias,
-								false
-							)
+							derived(namedQuery(shifted(compiled.statement, by), columnsAt(heading.length)), alias)
 						],
 						[]
 					)
@@ -2241,14 +2231,14 @@ export const addRules = (
 								...groupColumns.map((c, i) => targetAs(c, `c${i + 1}`)),
 								targetAs(cast(sum, types.bigint), changeColumn)
 							],
-							[derived(namedQuery(unioned, columnsAt(width)), unionAlias, false)],
+							[derived(namedQuery(unioned, columnsAt(width)), unionAlias)],
 							[]
 						),
 						groupColumns
 					),
 					having: [binary("<>", sum, lit.int(0, types.bigint))]
 				})
-				const changeItem = derived(namedQuery(change, columnsAt(width)), changeAlias, false)
+				const changeItem = derived(namedQuery(change, columnsAt(width)), changeAlias)
 				const changed = col(changeAlias, changeColumn)
 				/** S's row at each group of the change read under `alias`. */
 				const atGroups = (alias: string): NonEmptyReadonlyArray<Expr> =>
@@ -2273,9 +2263,7 @@ export const addRules = (
 						with: { kind: "none" },
 						table,
 						alias: "r1",
-						using: [
-							derived(namedQuery(headed(change, selections), columnsAt(width)), changeAlias, false)
-						],
+						using: [derived(namedQuery(headed(change, selections), columnsAt(width)), changeAlias)],
 						where: atGroups("r1"),
 						returning: [
 							targetAs(
@@ -2371,8 +2359,7 @@ export const addRules = (
 							[
 								derived(
 									namedQuery(shifted(groupsLeft.statement, 1), columnsAt(heading.length)),
-									leftAlias,
-									false
+									leftAlias
 								),
 								{ kind: "table", table, alias: heldAlias }
 							],
@@ -2767,7 +2754,7 @@ export const addRules = (
 		/** That the row of news `selection` holds, the one its event wrote, stands at COMMIT with its image: one seek of
 		 * the table's primary key. */
 		const standing = (selection: DeltaSelection): Expr =>
-			exists(writtenSublink, () =>
+			exists(writtenCorrelated, () =>
 				simpleSelect(
 					[],
 					[
@@ -4039,7 +4026,7 @@ export const addRules = (
 							name: { kind: "derived" }
 						}
 					],
-					[derived(namedQuery(taken, columns), alias, false)],
+					[derived(namedQuery(taken, columns), alias)],
 					[]
 				)
 			}
@@ -4271,8 +4258,7 @@ const capturesCleared = (settings: JudgeSettings): readonly [PlStatement, PlStat
 				[]
 			)
 		),
-		"r2",
-		false
+		"r2"
 	)
 	const values = (
 		alias: string,
@@ -4930,7 +4916,7 @@ const logged = (
 										name: { kind: "derived" }
 									}
 								],
-								[derived(namedQuery(lockIdsOf(own.locks.of), ["c1"]), "r2", false)],
+								[derived(namedQuery(lockIdsOf(own.locks.of), ["c1"]), "r2")],
 								[]
 							),
 							into: [captureNames.locks]

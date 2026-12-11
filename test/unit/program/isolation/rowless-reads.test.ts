@@ -47,7 +47,7 @@ import {
 	types,
 	withOf
 } from "#compiler/sql/build.ts"
-import { writtenSublink } from "#compiler/sql/written.ts"
+import { writtenCorrelated } from "#compiler/sql/written.ts"
 import { NAMES } from "#test/unit/program/isolation/extract.fixtures.ts"
 
 /** What `e` yields: no row by a false WHERE, no row by an inner join with such a CTE, one row of a count over no row,
@@ -146,8 +146,7 @@ const statementOf = (c: Case) => {
 									core([targetAs(col("e2", "x"), "v")], [cteRefAs("e", "e2")], [])
 								])
 							),
-							"u",
-							false
+							"u"
 						)
 					],
 					[eq(col("w", "c_a"), col("u", "v"))]
@@ -165,7 +164,7 @@ const statementOf = (c: Case) => {
 											{
 												kind: "coalesce",
 												args: [
-													subquery(writtenSublink, () =>
+													subquery(writtenCorrelated, () =>
 														operandSelect(
 															core([targetAs(col("e3", "x"), "x")], [cteRefAs("e", "e3")], [])
 														)
@@ -180,8 +179,7 @@ const statementOf = (c: Case) => {
 									[]
 								)
 							),
-							"d",
-							false
+							"d"
 						)
 					],
 					[eq(col("w", "c_a"), col("d", "v"))]

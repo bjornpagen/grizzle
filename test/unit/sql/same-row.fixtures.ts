@@ -39,7 +39,7 @@ import {
 	types
 } from "#compiler/sql/build.ts"
 import type { Identical, Keyed } from "#compiler/sql/same-row.ts"
-import { writtenSublink } from "#compiler/sql/written.ts"
+import { writtenCorrelated } from "#compiler/sql/written.ts"
 
 /** Each shape of a test (the module header), and what it states. */
 export const shapes = [
@@ -104,8 +104,7 @@ export const keyed: Keyed = (_table, columns) => Arr.every(["id", "k", "at"], (c
 const listOf = (): FromItem =>
 	derived(
 		{ ...operandSelect(core([targetAs(param(2, types.text), "p")], [], [])), fence: "barrier" },
-		"c",
-		false
+		"c"
 	)
 
 /** A match of `alias`'s `x` against the list's pattern (`listed`). */
@@ -163,7 +162,7 @@ const testQuery = (shape: Shape): OperandSelect => {
 	const leaf = leafOf(shape, [conditionOn(shape, "a")])
 	switch (shape) {
 		case "wrapped":
-			return operandSelect(core([target(one)], [derived(operandSelect(leaf), "d", false)], []))
+			return operandSelect(core([target(one)], [derived(operandSelect(leaf), "d")], []))
 		case "unionArm":
 			return operandSelect(
 				operandUnionAll([
@@ -177,7 +176,7 @@ const testQuery = (shape: Shape): OperandSelect => {
 			)
 		case "counted":
 			return operandSelect(
-				core([target(countStar())], [derived(operandSelect(leaf), "d", false)], [])
+				core([target(countStar())], [derived(operandSelect(leaf), "d")], [])
 			)
 		case "limited":
 			return { ...operandSelect(leaf), limit: { kind: "count", count: one } }
@@ -220,14 +219,14 @@ const testOf = (shape: Shape): Expr => {
 				]
 			)
 		)
-		return exists(writtenSublink, () =>
-			operandSelect(leafOf(shape, [notExists(writtenSublink, () => inner)]))
+		return exists(writtenCorrelated, () =>
+			operandSelect(leafOf(shape, [notExists(writtenCorrelated, () => inner)]))
 		)
 	}
 	const test =
 		shape === "negated"
-			? notExists(writtenSublink, () => testQuery(shape))
-			: exists(writtenSublink, () => testQuery(shape))
+			? notExists(writtenCorrelated, () => testQuery(shape))
+			: exists(writtenCorrelated, () => testQuery(shape))
 	return shape === "orArm"
 		? { kind: "or", args: [test, eq(col("o", "id"), lit.int(7, types.integer))] }
 		: test
@@ -254,7 +253,7 @@ export const statementOf = (shape: Shape): SqlStatement =>
 				with: { kind: "none" },
 				table: { schema, name: "u" },
 				alias: "w",
-				using: [derived(levelOf("direct"), "l", false)],
+				using: [derived(levelOf("direct"), "l")],
 				where: [eq(col("w", "id"), col("l", "id"))],
 				returning: []
 			}
@@ -272,7 +271,7 @@ export const foldedByHand = (shape: Shape): Select => {
 			case "orArm":
 				return { kind: "or", args: [truth, eq(col("o", "id"), lit.int(7, types.integer))] }
 			case "unionArm":
-				return exists(writtenSublink, () =>
+				return exists(writtenCorrelated, () =>
 					operandSelect(
 						operandUnionAll([
 							core([targetAs(col("o", "id"), "id")], [], [holds]),
@@ -287,11 +286,11 @@ export const foldedByHand = (shape: Shape): Select => {
 			case "nested":
 				return not(truth)
 			case "placeheld":
-				return exists(writtenSublink, () =>
+				return exists(writtenCorrelated, () =>
 					operandSelect(core([targetAs(held, "id")], [], [holds]))
 				)
 			case "listed":
-				return exists(writtenSublink, () =>
+				return exists(writtenCorrelated, () =>
 					operandSelect(core([targetAs(col("o", "id"), "id")], [listOf()], [matchOn("o"), holds]))
 				)
 			case "direct":

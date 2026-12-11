@@ -10,7 +10,7 @@
  * each left row (an EXISTS whose query holds a WITH is a subplan PostgreSQL rescans per left row, each CTE of it that
  * reads the row derived again at each, src/backend/executor/nodeSubplan.c ExecScanSubPlan; a query it reads twice a
  * probe holds so, a WITH inside the test the plan check every lowering is held to refuses,
- * test/support/oracle/verify/sublinks.ts), is held at the left side's keys (exists.ts atLeftKeys), three reads of sets,
+ * test/support/oracle/verify/correlated.ts), is held at the left side's keys (exists.ts atLeftKeys), three reads of sets,
  * none correlated with a row: the left side held once, a MATERIALIZED CTE; the right side held once at the DISTINCT
  * values the left side's rows hold of its join columns, taken together (sql/ast.ts Among), `SELECT DISTINCT … FROM <the
  * left side's CTE>`; and the test a NOT EXISTS reading the right side's CTE alone under the join's pairs, no WITH of
@@ -35,7 +35,10 @@
  * occurrence after one its fence waits for (match-region/index.ts atFixedValues, fenceWaits); a region, a fold's keys
  * and a union's arms over the test carry the values on to it (context.ts heldInside), each column once, each read of a
  * node on the way at its own values; and a test a region reads twice is held at no value one of its reads fixes, one
- * CTE both reads read, which a value of one read would hold at that read's rows alone.
+ * CTE both reads read, which a value of one read would hold at that read's rows alone. A test read LATERAL to a row
+ * (of a relation matched before or after it, a correlation, a region over it) is held at no keys: a LATERAL derived
+ * table holds no set at keys its outer row does not fix, which PostgreSQL would derive again at each of its rows
+ * (lower/conservative/context.ts openCtes), so the test is probed per left row there.
  *
  * The box, exhausted: a negation of a query over one relation, over a join of two, over a query it reads twice at the
  * keys, over a query it binds at its left row over a relation read twice, over a fold by the negation's keys, over a
@@ -60,14 +63,14 @@
  * PERF-COMMIT submit at 100x: the call's previous attempts, 20 rows, which a step per left row folded again for each of
  * 1,650,480 processed attempts, 11.3 s), and the closed relation's rows, which no index reads at any values. The left
  * side's CTE of a test held at its left side's keys holds, as conditions of its own WHERE, each column its reader
- * fixes, once: a parameter the occurrence that reads it fixes, through a region, a fold's keys or a union's arm over
- * it, and the row of a relation matched before or after it or a correlation binds, the CTE read LATERAL to it; nothing
- * where a region reads it twice. The optimized run holds each read of a region over the test read at two parameters at
- * its own parameter, and, under a fold at a parameter over a region that reads the test twice, the test's second read
- * at the first's row alone, its first whole.
+ * fixes, once: a parameter the occurrence that reads it fixes, through a fold's keys or a union's arm over it; nothing
+ * where a region reads it twice; and a test read LATERAL to a row is held in no CTE. The optimized run holds each read
+ * of a region over the test read at two parameters at its own parameter, and, under a fold at a parameter over a
+ * region that reads the test twice, no left side at a value of one read.
  *
  * Features: a right side probed per left row; a right side held at the left side's keys; a right side left in NOT
- * EXISTS; a left side held at a parameter; a left side held at an outer row; a left side read whole; a left side held
+ * EXISTS; a left side held at a parameter; a test probed per left row inside the LATERAL that reads it; a left side
+ * read whole; a left side held
  * at each read's own parameter; a left side read twice held at no value of one read.
  */
 
@@ -95,7 +98,7 @@ import { amongRows } from "#compiler/sql/build.ts"
 import { identityHooks, Transform } from "#compiler/sql/transform.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { compileTemplate, testCompile } from "#test/support/compile.ts"
-import { sublinkViolations } from "#test/support/oracle/verify/sublinks.ts"
+import { correlatedViolations } from "#test/support/oracle/verify/correlated.ts"
 import { sentQueries, sentSources } from "#test/support/sent.ts"
 
 const A = relation("A", { k1: int4, k2: int4, v: natural }, ["k1", "k2"])
@@ -419,7 +422,7 @@ export const anExistenceTestProbesARightSideThatHoldsNoSetPerLeftRowAndHoldsOneT
 					const template = succeeded(compileTemplate(negated(shape), undefined, testCompile))
 					for (const run of [template.runs.optimized, template.runs.conservative]) {
 						assert.deepEqual(
-							sublinkViolations(run.statement.sql.bound),
+							correlatedViolations(run.statement.sql.bound),
 							[],
 							`${shape}: no correlated sub-link holds a WITH where it reads the left row\n${run.statement.spec.sql}`
 						)
@@ -463,7 +466,7 @@ export const anExistenceTestProbesARightSideThatHoldsNoSetPerLeftRowAndHoldsOneT
 					file: "packages/engine/src/lower/optimize/cte-policy/index.ts",
 					original: '\treturn { at: holdsAtRow(node.right) ? "keys" : "row", pairs: on }\n',
 					replacement: '\treturn { at: "row", pairs: on }\n',
-					why: "A right side that holds a set is probed per left row too: the query read twice is held as a WITH inside the NOT EXISTS at the left row, a test PostgreSQL rescans at each left row deriving it again for each, which the plan check every lowering is held to refuses (test/support/oracle/verify/sublinks.ts); the join of two stored relations is probed per left row, and the property fails."
+					why: "A right side that holds a set is probed per left row too: the query read twice is held as a WITH inside the NOT EXISTS at the left row, a test PostgreSQL rescans at each left row deriving it again for each, which the plan check every lowering is held to refuses (test/support/oracle/verify/correlated.ts); the join of two stored relations is probed per left row, and the property fails."
 				},
 				{
 					file: "packages/engine/src/lower/optimize/cte-policy/index.ts",
@@ -581,7 +584,7 @@ type HeldShape =
 
 type HeldFeature =
 	| "a left side held at a parameter"
-	| "a left side held at an outer row"
+	| "a test probed per left row inside the LATERAL that reads it"
 	| "a left side read whole"
 
 /** A query that reads the test (`unjoined`) as the shape reads it. */
@@ -701,7 +704,12 @@ const leftSidesHeldAt = (statement: SqlStatement): ReadonlyArray<HeldAt> => {
 	})
 }
 
-/** How the rule holds the shape's left side: at each value its reader fixes, each column once; whole read twice. */
+/**
+ * How the rule holds the shape's left side: at each value its reader fixes, each column once; whole read twice; and in
+ * no CTE where the reader reads the test LATERAL to a row (a relation matched before or after it, a correlation, a
+ * region over it), whose scope holds no set at keys the row does not fix (lower/conservative/context.ts openCtes): the
+ * test is probed per left row there.
+ */
 const heldOf = (shape: HeldShape): ReadonlyArray<HeldAt> => {
 	switch (shape) {
 		case "at a parameter":
@@ -710,30 +718,36 @@ const heldOf = (shape: HeldShape): ReadonlyArray<HeldAt> => {
 			return ["a parameter"]
 		case "at the row of a relation matched before it":
 		case "at the row of a relation matched after it":
-			return ["an outer row", "an outer row"]
 		case "through a region over it at a parameter":
-			return ["a parameter", "an outer row"]
 		case "at a correlation to a relation's row":
-			return ["an outer row"]
 		case "through a region that reads it twice at a parameter":
 			return []
 	}
 }
 
-/** The features a left side held so exercises. */
-const heldFeaturesOf = (held: ReadonlyArray<HeldAt>): ReadonlyArray<HeldFeature> =>
-	Arr.isReadonlyArrayNonEmpty(held)
-		? [
-				...(held.includes("a parameter") ? ["a left side held at a parameter" as const] : []),
-				...(held.includes("an outer row") ? ["a left side held at an outer row" as const] : [])
-			]
-		: ["a left side read whole"]
+/** The feature the shape exercises. */
+const heldFeatureOf = (shape: HeldShape): HeldFeature => {
+	switch (shape) {
+		case "at a parameter":
+		case "through a fold over it at a parameter":
+		case "through a union over it at a parameter":
+			return "a left side held at a parameter"
+		case "at the row of a relation matched before it":
+		case "at the row of a relation matched after it":
+		case "through a region over it at a parameter":
+		case "at a correlation to a relation's row":
+			return "a test probed per left row inside the LATERAL that reads it"
+		case "through a region that reads it twice at a parameter":
+			return "a left side read whole"
+	}
+}
 
 /**
  * A test held at its left side's keys holds its left side's CTE at the values the level that reads it fixes its columns
  * at, each a condition of the CTE's own WHERE, a fence no condition over the test's rows crosses: a constant of the
- * occurrence that reads it, the row of a relation matched before or after it, carried through a region, a fold's keys
- * and a union's arms over it, each column once; and reads it whole where a region reads it twice.
+ * occurrence that reads it, carried through a fold's keys and a union's arms over it, each column once; and reads it
+ * whole where a region reads it twice. Read LATERAL to a row (a relation matched before or after it, a correlation, a
+ * region over it), it is probed per left row there, held in no CTE.
  */
 export const aTestHeldAtItsLeftSidesKeysHoldsItsLeftSideAtTheValuesItsReaderFixes =
 	property.exhaust(
@@ -755,7 +769,7 @@ export const aTestHeldAtItsLeftSidesKeysHoldsItsLeftSideAtTheValuesItsReaderFixe
 			needs: {},
 			situations: [
 				"a left side held at a parameter",
-				"a left side held at an outer row",
+				"a test probed per left row inside the LATERAL that reads it",
 				"a left side read whole"
 			],
 			check: (_, k: Case<HeldFeature>) => (shape) =>
@@ -763,7 +777,7 @@ export const aTestHeldAtItsLeftSidesKeysHoldsItsLeftSideAtTheValuesItsReaderFixe
 					const template = succeeded(compileTemplate(heldReader(shape), undefined, testCompile))
 					for (const run of [template.runs.optimized, template.runs.conservative]) {
 						assert.deepEqual(
-							sublinkViolations(run.statement.sql.bound),
+							correlatedViolations(run.statement.sql.bound),
 							[],
 							`${shape}: no correlated sub-link holds a WITH where it reads the left row\n${run.statement.spec.sql}`
 						)
@@ -775,13 +789,11 @@ export const aTestHeldAtItsLeftSidesKeysHoldsItsLeftSideAtTheValuesItsReaderFixe
 						multisetOf(held),
 						`${shape}: the left side's CTE holds ${Arr.join(held, ", ") || "nothing"}\n${statement.spec.sql}`
 					)
-					for (const feature of heldFeaturesOf(held)) {
-						k.note(feature)
-					}
+					k.note(heldFeatureOf(shape))
 				}),
 			oracle: {
 				kind: "specification",
-				name: "the left side's CTE of a test held at its left side's keys holds, as conditions of its own WHERE, each column its reader fixes, once: a parameter the occurrence that reads it fixes, through a region over it, a fold's keys or a union's arm, and the row of a relation matched before or after it or a correlation binds, the CTE read LATERAL to it; nothing where a region reads it twice"
+				name: "the left side's CTE of a test held at its left side's keys holds, as conditions of its own WHERE, each column its reader fixes, once: a parameter the occurrence that reads it fixes, through a fold's keys or a union's arm; nothing where a region reads it twice; and a test read LATERAL to a row, of a relation matched before or after it, a correlation or a region over it, is held in no CTE"
 			},
 			box: "a negation's rows read at a parameter, at the row of a relation matched before it and after it, through a region over it, a fold over it and a union over it at a parameter, through a region that reads it twice at a parameter, and at a correlation to a relation's row",
 			kept: [],
@@ -919,11 +931,11 @@ const carriedOf = (
 	switch (shape) {
 		case "through a region read at two parameters":
 			return {
-				conservative: ["an outer row", "an outer row"],
+				conservative: ["another condition", "another condition"],
 				optimized: ["a parameter", "a parameter"]
 			}
 		case "through a fold over a region that reads it twice at a parameter":
-			return { conservative: [], optimized: ["an outer row"] }
+			return { conservative: [], optimized: [] }
 	}
 }
 
@@ -941,8 +953,8 @@ const carriedFeatureOf = (shape: CarriedShape): CarriedFeature => {
  * A restriction carried to a test held at its left side's keys holds each read of a node on its way at that read's own
  * values, and a test a region reads twice at no value one of its reads fixes: the optimized run reads a region over the
  * test read at two parameters at each, each read's test's left side at its own, and a fold at a parameter over a region
- * that reads the test twice holds the second read at the first's row alone; the conservative run holds each region
- * once, the statement's CTE, as it stands.
+ * that reads the test twice holds no left side at a value of one read; the conservative run holds each region once,
+ * the statement's CTE, as it stands, its test probed per left row inside the LATERAL that reads it.
  */
 export const aRestrictionCarriedToATestHoldsEachReadAtItsOwnValuesAndATestReadTwiceAtNoValueOfOneRead =
 	property.exhaust(
@@ -970,7 +982,7 @@ export const aRestrictionCarriedToATestHoldsEachReadAtItsOwnValuesAndATestReadTw
 					] as const) {
 						const sql = run.statement.spec.sql
 						assert.deepEqual(
-							sublinkViolations(run.statement.sql.bound),
+							correlatedViolations(run.statement.sql.bound),
 							[],
 							`${shape}, ${name}: no correlated sub-link holds a WITH where it reads the left row\n${sql}`
 						)
@@ -984,7 +996,7 @@ export const aRestrictionCarriedToATestHoldsEachReadAtItsOwnValuesAndATestReadTw
 				}),
 			oracle: {
 				kind: "specification",
-				name: "the optimized run holds the left side of each read of a region over a test read at two parameters at that read's own parameter, and the left side of a test a region reads twice, under a fold at a parameter, at no value one read fixes, its second read at the first's row alone; the conservative run holds each region once, its test's left side at the row of C it waits for or whole"
+				name: "the optimized run holds the left side of each read of a region over a test read at two parameters at that read's own parameter, and the left side of a test a region reads twice, under a fold at a parameter, at no value one read fixes, holding none at a value of one read; the conservative run holds each region once, its test probed per left row inside the LATERAL that reads it, or its left side whole"
 			},
 			box: "a negation whose right side reads a query twice, read through a region over it at two parameters and through a fold at a parameter over a region that reads it twice",
 			kept: [],

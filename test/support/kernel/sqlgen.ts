@@ -80,7 +80,8 @@ import {
 	transformStatement,
 	visitSelect
 } from "#compiler/sql/transform.ts"
-import { writtenSublink } from "#compiler/sql/written.ts"
+import { writtenCorrelated } from "#compiler/sql/written.ts"
+import { derivedAs } from "#test/support/sql.ts"
 
 /**
  * The variants of the nodes of each kind a walk replaces: every node of a kind is a site, and each of its variants a
@@ -874,7 +875,7 @@ const formOf = (d: Draw, env: Env, type: SqlColumnType, depth: number): Expr => 
 			}
 		}
 		case "exists":
-			return exists(writtenSublink, () => nestedQuery(d, nested, undefined).select)
+			return exists(writtenCorrelated, () => nestedQuery(d, nested, undefined).select)
 		case "arithmetic":
 			return binary(d.from(["+", "-", "*"] as const), sub(type), sub(type))
 		case "negate":
@@ -896,7 +897,7 @@ const formOf = (d: Draw, env: Env, type: SqlColumnType, depth: number): Expr => 
 			return sources === undefined ? leaf(d, env, type) : cast(sub(d.from(sources)), typeRefs[type])
 		}
 		case "scalar subquery":
-			return subquery(writtenSublink, () => countQuery(d, nested))
+			return subquery(writtenCorrelated, () => countQuery(d, nested))
 		case "concat":
 			return binary("||", sub("text"), sub("text"))
 		case "collate":
@@ -962,7 +963,7 @@ const derivedEntry = (d: Draw, env: Env, outer: ReadonlyArray<Rel>, lateral: boo
 	const q = nestedQuery(d, { visible: outer, ctes: env.ctes, depth: env.depth + 1 }, undefined)
 	const alias = d.relation()
 	const columns = generatedColumns(q.types)
-	const item = derived(q.select, alias, lateral)
+	const item = derivedAs(q.select, alias, lateral)
 	return { items: [item], rels: [{ alias, columns }] }
 }
 
@@ -1042,7 +1043,7 @@ const unitQuery = (d: Draw, env: Env): Select =>
 const unitDerivedEntry = (d: Draw, env: Env, outer: ReadonlyArray<Rel>): Entry => {
 	const q = unitQuery(d, { visible: outer, ctes: env.ctes, depth: env.depth + 1 })
 	const alias = d.relation()
-	return { items: [derived(q, alias, false)], rels: [{ alias, columns: [] }] }
+	return { items: [derived(q, alias)], rels: [{ alias, columns: [] }] }
 }
 
 /**

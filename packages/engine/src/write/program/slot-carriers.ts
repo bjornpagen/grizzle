@@ -395,8 +395,7 @@ const restaged = (p: OwnPlaced, staged: ReadonlyMap<ParamId, StagedSlot>): OwnPl
 				),
 				columns.map((c) => c.definition.name)
 			),
-			source.alias,
-			false
+			source.alias
 		)
 	}
 	const read = rewritten(p, renumberedForm(renumbered, carried))

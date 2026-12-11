@@ -23,8 +23,8 @@ import {
 } from "#compiler/ir/rel.ts"
 import type { ScalarType } from "#compiler/ir/scalar.ts"
 import {
-	type CarriedRead,
 	carriedName,
+	type CarriedRead,
 	type ColumnEqualities,
 	columnIn,
 	type ColumnMap,
@@ -41,6 +41,7 @@ import {
 	heldEnv,
 	type InputSource,
 	type LowerContext,
+	type NamedColumn,
 	namedMap,
 	outputNames,
 	restrictedEnv,
@@ -103,9 +104,10 @@ import {
 	derived,
 	keyedRead,
 	keyedSet,
+	lateralDerived,
 	operandSelect,
-	provedCore,
 	operandUnionAll,
+	provedCore,
 	rowsArray,
 	select,
 	setOperation,
@@ -248,7 +250,7 @@ export const pushedInto = (
 	return {
 		restricted: new Map(reaches.map((r) => [r.node, r.equalities] as const)),
 		held:
-			holding.kind === "inSublink"
+			holding.kind === "correlated"
 				? new Map()
 				: new Map(
 						heldOnce(root, reaches)
@@ -404,33 +406,31 @@ export class KeyedLowering {
 				column: n.name,
 				value: equalTo(col(keyRows.alias, n.column))
 			}))
-			const placed = pushedInto(cx, node, equalities, "once", cx.openCtes())
-			const rows = cx.wrap(
-				inner(
-					cx,
-					restrictsInside(node)
-						? new Map([[node, equalities], ...placed.restricted])
-						: placed.restricted
-				),
-				heading,
-				origin
-			)
-			const atKey = cx.wrapAs(
-				fencedRead(
+			const query = cx.lateralQuery((inside) => {
+				const placed = pushedInto(inside, node, equalities, "once", inside.openCtes())
+				const rows = inside.wrap(
+					inner(
+						inside,
+						restrictsInside(node)
+							? new Map([[node, equalities], ...placed.restricted])
+							: placed.restricted
+					),
+					heading,
+					origin
+				)
+				return fencedRead(
 					headingTargetsOf(heading, rows.map),
 					rows.item,
 					equalitiesTo(
-						cx,
+						inside,
 						heading,
 						rows.map,
 						keyRows.named.map((n) => ({ column: n.name, value: col(keyRows.alias, n.column) }))
 					),
 					[]
-				),
-				heading,
-				origin,
-				true
-			)
+				)
+			})
+			const atKey = cx.wrapLateral(query, heading, origin, true)
 			return select(factSetCore(headingFacts(heading, atKey.map), [keyRows.item, atKey.item], []))
 		})
 	}
@@ -457,9 +457,12 @@ export class KeyedLowering {
 				column: n.name,
 				value: equalTo(col(keyRows.alias, n.column))
 			}))
-			const placed = pushedInto(cx, node, equalities, "once", cx.openCtes())
-			const within = heldEnv(restrictedEnv(env, placed.restricted), placed.held)
-			const rows = cx.wrapAs(this.#keyed(node, cx, within, equalities), heading, origin, true)
+			const query = cx.lateralQuery((inside) => {
+				const placed = pushedInto(inside, node, equalities, "once", inside.openCtes())
+				const within = heldEnv(restrictedEnv(env, placed.restricted), placed.held)
+				return this.#keyed(node, inside, within, equalities)
+			})
+			const rows = cx.wrapLateral(query, heading, origin, true)
 			return select(factSetCore(headingFacts(heading, rows.map), [keyRows.item, rows.item], []))
 		})
 	}
@@ -583,35 +586,36 @@ export class KeyedLowering {
 				.getOrInsertComputed(o.read.node, () => new Map())
 				.set(o.read.column, columnIn(rows.map, o.driver))
 		}
-		const query = cx.lower(node, envOf(outer))
 		const heading = cx.narrowing.heading(node)
-		const distinct = isSetQuery(query)
-			? query
-			: ((): OperandSelect => {
-					const repeated = cx.wrap(query, heading, origin)
-					return select(factSetCore(headingFacts(heading, repeated.map), [repeated.item], []))
-				})()
-		const copy = cx.wrap(distinct, heading, origin)
-		const alias = cx.relationAlias(origin)
-		const columns = heading.map(() => cx.supply.column(origin))
-		const aggregates = heading.map((c) =>
-			target(
-				rowsArray(
-					columnIn(copy.map, c.name),
-					defined(
-						arrayOf(cx.baseTypeRef(c.type)),
-						"a base type's array: a set's is its roster's domain's"
-					),
-					{ kind: "unordered" }
+		let alias = ""
+		let columns: ReadonlyArray<string> = []
+		const query = cx.lateralQuery((inside) => {
+			const lowered = inside.lower(node, envOf(outer))
+			const distinct = isSetQuery(lowered)
+				? lowered
+				: ((): OperandSelect => {
+						const repeated = inside.wrap(lowered, heading, origin)
+						return select(factSetCore(headingFacts(heading, repeated.map), [repeated.item], []))
+					})()
+			const copy = inside.wrap(distinct, heading, origin)
+			alias = inside.relationAlias(origin)
+			columns = heading.map(() => inside.supply.column(origin))
+			const aggregates = heading.map((c) =>
+				target(
+					rowsArray(
+						columnIn(copy.map, c.name),
+						defined(
+							arrayOf(inside.baseTypeRef(c.type)),
+							"a base type's array: a set's is its roster's domain's"
+						),
+						{ kind: "unordered" }
+					)
 				)
 			)
-		)
+			return namedQuery(select(provedCore("oneRow", aggregates, [copy.item], [])), columns)
+		})
 		return {
-			item: derived(
-				namedQuery(select(provedCore("oneRow", aggregates, [copy.item], [])), columns),
-				alias,
-				true
-			),
+			item: lateralDerived(query, alias, true),
 			targets: columns.map((c) => target(col(alias, c)))
 		}
 	}
@@ -725,11 +729,7 @@ export class KeyedLowering {
 		})
 		const alias = cx.relationAlias(origin)
 		const unionColumns = mapNonEmpty(columns, () => cx.supply.column(origin))
-		const union = derived(
-			namedQuery(operandSelect(operandUnionAll(arms)), unionColumns),
-			alias,
-			false
-		)
+		const union = derived(namedQuery(operandSelect(operandUnionAll(arms)), unionColumns), alias)
 		return keySetCore(
 			unproved,
 			mapNonEmpty(unionColumns, (c) => target(col(alias, c))),
@@ -910,28 +910,27 @@ export class KeyedLowering {
 				bindAll(atom, (name) => columnIn(r.map, name), type, inside)
 				continue
 			}
-			const r = cx.source(node, emptyEnv)
 			const origin = { kind: "node", node: node.id } as const
-			const alias = cx.relationAlias(origin)
 			const heading = cx.narrowing.heading(node)
 			const names = outputNames(heading)
-			const named = cx.freshColumns(names, origin)
-			const kept = equalitiesOver(cx, heading, r.map, at)
-			from.push(
-				derived(
-					namedQuery(
-						fencedRead(
-							mapNonEmpty(names, (c) => target(columnIn(r.map, c))),
-							r.item,
-							kept.conditions,
-							kept.among
-						),
-						named.map((n) => n.column)
+			let alias = ""
+			let named: ReadonlyArray<NamedColumn> = []
+			const query = cx.lateralQuery((atRow) => {
+				const r = atRow.source(node, emptyEnv)
+				alias = atRow.relationAlias(origin)
+				named = atRow.freshColumns(names, origin)
+				const kept = equalitiesOver(atRow, heading, r.map, at)
+				return namedQuery(
+					fencedRead(
+						mapNonEmpty(names, (c) => target(columnIn(r.map, c))),
+						r.item,
+						kept.conditions,
+						kept.among
 					),
-					alias,
-					true
+					named.map((n) => n.column)
 				)
-			)
+			})
+			from.push(lateralDerived(query, alias, true))
 			const read = namedMap(alias, named)
 			bindAll(atom, (name) => columnIn(read, name), type, inside)
 		}

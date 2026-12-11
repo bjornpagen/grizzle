@@ -22,7 +22,6 @@ import {
 	col,
 	core,
 	countStar,
-	derived,
 	eq,
 	lit,
 	operandSelect,
@@ -33,11 +32,12 @@ import {
 	targetAs,
 	types
 } from "#compiler/sql/build.ts"
+import { derivedAs } from "#test/support/sql.ts"
 import { NAMES } from "#test/unit/program/isolation/extract.fixtures.ts"
 
 /** The statement of one case: the lateral inner-joined or LEFT-joined, its target a column or count(*). */
 const statementOf = (inner: boolean, aggregate: boolean) => {
-	const lateral = derived(
+	const lateral = derivedAs(
 		operandSelect(
 			core(
 				[targetAs(aggregate ? countStar() : col("r", "c_a"), "x")],

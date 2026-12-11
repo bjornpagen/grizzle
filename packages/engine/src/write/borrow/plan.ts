@@ -318,7 +318,7 @@ const keyReader = (
 				const values = mapNonEmpty(key, (f) => arm.value(f.source))
 				return core(values.map(target), arm.from, arm.where)
 			})
-			from.push(derived(namedQuery(operandSelect(operandUnionAll(arms)), names), alias, false))
+			from.push(derived(namedQuery(operandSelect(operandUnionAll(arms)), names), alias))
 			return mapNonEmpty(names, (n) => col(alias, n))
 		}
 		const keySet = (all: KeyTuples): NonEmptyReadonlyArray<Expr> => {
@@ -329,7 +329,7 @@ const keyReader = (
 				const values = mapNonEmpty(key, (f) => arm.value(f.source))
 				return distinctCore(mapNonEmpty(values, target), arm.from, arm.where)
 			})
-			from.push(derived(namedQuery(operandSelect(setOp("UNION", arms)), names), alias, false))
+			from.push(derived(namedQuery(operandSelect(setOp("UNION", arms)), names), alias))
 			return mapNonEmpty(names, (n) => col(alias, n))
 		}
 		const value = (source: KeyValue): Expr => {

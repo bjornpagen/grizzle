@@ -178,7 +178,7 @@ import {
 } from "#compiler/sql/build.ts"
 import { assignments, ungenerated } from "#compiler/sql/generation.ts"
 import { namedQuery } from "#compiler/sql/naming.ts"
-import { writtenSublink } from "#compiler/sql/written.ts"
+import { writtenCorrelated } from "#compiler/sql/written.ts"
 import { headValue, stampOutput, stampParams } from "#compiler/write/insert/stamp.ts"
 
 /** A head's stamp function as a grant names it and orders after it: its object, and its name with its parameters'
@@ -369,8 +369,7 @@ export const headFill = (
 						[
 							derived(
 								namedQuery(operandSelect(operandUnionAll(mapNonEmpty(sources, arm))), named),
-								read,
-								false
+								read
 							)
 						],
 						[]
@@ -545,7 +544,7 @@ const stampFunction = (
 				 * GROUP BY), and an ungrouped aggregate yields NULL over an empty group, so a GROUP BY read the group
 				 * whole, every place of it a stamp. */
 				const place = col(stored, head.field.column)
-				const greatest = subquery(writtenSublink, (): OperandSelect => ({
+				const greatest = subquery(writtenCorrelated, (): OperandSelect => ({
 					...operandSelect(
 						core(
 							[target(place)],

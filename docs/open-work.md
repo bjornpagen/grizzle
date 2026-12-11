@@ -1114,6 +1114,14 @@ relative to the repository root; engine paths are under `packages/engine/src/`.
   unable to run a statement, by construction: the login role holds no privilege on any Db table (only its entry and
   the ledger's fence), so a statement after a refused BEGIN fails 42501, and the deploy's role check holds it.
 
+- **CORRELATED-SPREAD.** A correlated scope's query is typed as built inside it (sql/ast.ts CorrelatedQuery, a
+  BuiltInside intersection), and an object spread of one keeps that type: `{ ...query, with: ctes }` over a sub-link's
+  or a LATERAL derived table's query would type-check while adding a WITH the scope's builder never opened. No code
+  spreads a WITH into one; the structural audit (test/support/oracle/verify/correlated.ts, run on every statement a
+  test lowers) refuses any CTE in a correlated scope that reads the outer row. Fix: hold a correlated scope's query in
+  an opaque box its readers open, so a rewrite passes through rewrittenInside alone. A closure over the outer
+  LowerContext is no type error either: a key set's CTE it lands in a LATERAL derived table is refused as an internal
+  compiler error as the LATERAL's query is built (LowerContext holds), and one in a sub-link by the same audit.
 - **STORAGE-TOAST-DRIFT.** The drift check reads a table's storage parameters as one fact, `storage <s>.<t>`
   (pg_class.reloptions of the table, adapter/admission/drift.ts), never its TOAST table's: an immutable relation's
   `toast.autovacuum_freeze_min_age = 0` (physical/ddl/fill.ts frozenAtFirstVacuum) reset outside a migration goes unseen,
@@ -1338,6 +1346,18 @@ relative to the repository root; engine paths are under `packages/engine/src/`.
   over containments into closed targets, which plan no reverse index since ReverseProbe, and a containment into a target
   a write changes is judged by its probes unless a pred term or a coverage keeps its foreign key. Witness: the property
   over a pred term's containment into a mutable target, its referencing columns drawn as before.
+- **LATERAL-KEYS-KILLS.** Two kills of `test/unit/lower/conservative/existence-at-keys.test.ts` survive since a
+  LATERAL derived table holds no set at keys its outer row does not fix (lower/conservative/context.ts openCtes): a
+  test a region reads LATERAL to a row is probed per left row there, held in no CTE, so the property's observation (the
+  left side's CTE's conditions) no longer sees `match-region/index.ts` atFixedValues' two restatements ("A region
+  restates at a column ...", "A region drops the values ..."), which now reach the probe's left read as its kept
+  conditions. Witness: the probe's left read observed for a duplicated or dropped equality (stated-once's rule).
+  Likewise four kills of `test/unit/laws/violation-reads.test.ts`'s unit-local
+  property (`rules.ts` lowerJudged's navigation, and navigate.ts' filtersJoin, union split and conjunction split): a
+  query read as written inside a unit's LATERAL held its key sets there (`SELECT DISTINCT` over a CTE, joined by
+  estimates), the loose joins the property counts, and now reads each step per row, so the count no longer tells the
+  written form from the navigated one. Witness: the judged statement's reads compared by what each step binds, not by
+  loose joins.
 - **BYTES-HALF-KILL.** `scalar/regex/inclusion.ts` bytesHalf's measure of the inner language's longest member within its
   bound (bytesWithin) has no witness in `test/unit/compute/transformed-guard.test.ts`'s byte cast property: comparing
   the operand's bound in its place survives, since a text's type now carries the longest member within its bound

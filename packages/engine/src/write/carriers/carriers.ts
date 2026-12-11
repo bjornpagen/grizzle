@@ -285,7 +285,7 @@ export const carrierStash = (
 	source: OperandSelect,
 	names: StashNames
 ): Select => {
-	const from = derived(namedQuery(source, names.columns), names.alias, false)
+	const from = derived(namedQuery(source, names.columns), names.alias)
 	const stated = (setting: string, value: Expr): Target =>
 		target(
 			call("set_config", [lit.text(setting, types.text), cast(value, types.text), lit.bool(true)])
@@ -353,7 +353,7 @@ export interface RidingNames {
  * among them.
  */
 export const ridingStash = (stash: Select, names: RidingNames): Select => ({
-	...provedSelect("keyed", [], [derived(namedQuery(stash, names.stashed), names.stash, false)], []),
+	...provedSelect("keyed", [], [derived(namedQuery(stash, names.stashed), names.stash)], []),
 	offset: rowCount(lit.int(1, types.bigint))
 })
 
@@ -466,7 +466,7 @@ const factDifference = (w: WriteContext, left: FactsRead, right: FactsRead): Sel
 		provedCore(
 			"keyed",
 			columns.map((c) => target(col(alias, c))),
-			[derived(namedQuery(difference, [...columns, ...signs]), alias, false)],
+			[derived(namedQuery(difference, [...columns, ...signs]), alias)],
 			[]
 		)
 	)
@@ -551,7 +551,7 @@ export const stashesOf = <F extends { readonly carrier: WriteCarrier }>(
 			const alias = supply.relation(origin)
 			/** Its targets, one per carrier column, or the count of a carrier of no column (`carrierStash`). */
 			const columns = Array.from({ length: stashedWidth(f.carrier) }, () => supply.column(origin))
-			return derived(namedQuery(query, columns), alias, false)
+			return derived(namedQuery(query, columns), alias)
 		}),
 		[]
 	)

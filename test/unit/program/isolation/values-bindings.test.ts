@@ -67,7 +67,7 @@ import {
 	targetAs,
 	types
 } from "#compiler/sql/build.ts"
-import { writtenSublink } from "#compiler/sql/written.ts"
+import { writtenCorrelated } from "#compiler/sql/written.ts"
 import { changeLogin, compiledMembers } from "#test/support/change-login.ts"
 import { NAMES } from "#test/unit/program/isolation/extract.fixtures.ts"
 
@@ -104,7 +104,7 @@ const statementOf = (c: Case): Select => {
 		)
 	)
 	return select(
-		proved("keyed", core([ONE], [table("app", "s", "q")], [exists(writtenSublink, () => inner)]))
+		proved("keyed", core([ONE], [table("app", "s", "q")], [exists(writtenCorrelated, () => inner)]))
 	)
 }
 

@@ -40,7 +40,7 @@ import {
 	rowCount,
 	withOf
 } from "#compiler/sql/build.ts"
-import { writtenSublink } from "#compiler/sql/written.ts"
+import { writtenCorrelated } from "#compiler/sql/written.ts"
 
 /** A table's column c1 under `alias`. */
 export const read = (alias: string): Expr => col(alias, "c1")
@@ -74,12 +74,12 @@ export const sourceOf = (
 			return { from: table("w", "t", "r2"), cte: undefined }
 		case "set derived":
 			return {
-				from: derived(select(distinctRead("r3")), "r2", false),
+				from: derived(select(distinctRead("r3")), "r2"),
 				cte: undefined
 			}
 		case "operand derived":
 			return {
-				from: derived(operandSelect(plainRead("r3")), "r2", false),
+				from: derived(operandSelect(plainRead("r3")), "r2"),
 				cte: undefined
 			}
 		case "set cte":
@@ -130,7 +130,7 @@ export const readerOf = (r: Reader, from: FromSource): SetCore => {
 				"oneRow",
 				[
 					targetAs(
-						exists(writtenSublink, () =>
+						exists(writtenCorrelated, () =>
 							operandSelect(core([target(lit.int(1, types.integer))], [from], []))
 						),
 						"c1"
@@ -287,9 +287,9 @@ export const keyedSourceOf = (
 		case "table":
 			return { from: table("w", "t", "r2"), cte: undefined }
 		case "set derived":
-			return { from: derived(setQuery, "r2", false), cte: undefined }
+			return { from: derived(setQuery, "r2"), cte: undefined }
 		case "operand derived":
-			return { from: derived(operandQuery, "r2", false), cte: undefined }
+			return { from: derived(operandQuery, "r2"), cte: undefined }
 		case "set cte by name":
 			return { from: cteRefAs("r4", "r2"), cte: cte("r4", setQuery) }
 		case "operand cte by name":

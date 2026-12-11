@@ -78,7 +78,7 @@ const inserting = (c: Case): Insert => {
 			"keyed",
 			core(
 				[targetAs(col("u", "v"), "c_id")],
-				[c.cte ? cteRefAs("k", "u") : derived(unionOfArms(c.column), "u", false)],
+				[c.cte ? cteRefAs("k", "u") : derived(unionOfArms(c.column), "u")],
 				[]
 			)
 		)

@@ -19,13 +19,28 @@ import {
 import type {
 	AlterTable,
 	ColumnDef,
+	DerivedTable,
 	EmittedText,
 	Expr,
 	FromSource,
+	Lateral,
 	ObjectName,
 	OperandSelect
 } from "#compiler/sql/ast.ts"
-import { binary, call, cast, col, eq, lit, ne, tableCol, types } from "#compiler/sql/build.ts"
+import {
+	binary,
+	call,
+	cast,
+	col,
+	correlatedQuery,
+	derived,
+	eq,
+	lateralDerived,
+	lit,
+	ne,
+	tableCol,
+	types
+} from "#compiler/sql/build.ts"
 import {
 	applied,
 	cellOfKey,
@@ -37,8 +52,22 @@ import {
 import { carrierName, type CarrierName } from "#compiler/sql/naming.ts"
 import { printExpr, printObjectName, printStatement, printType } from "#compiler/sql/print.ts"
 import { type AstHooks, Transform } from "#compiler/sql/transform.ts"
+import { writtenCorrelated } from "#compiler/sql/written.ts"
 import { hexOfText } from "#test/support/closed/bit-text.ts"
 import { oracleLiteral, oracleCells, oraclePayloads } from "#test/support/closed/codes.ts"
+
+/**
+ * A derived table a test writes by hand, LATERAL as `lateral` states (sql/ast.ts Lateral): a LATERAL one's query built
+ * in the scope of a statement grizzle writes by hand (sql/written.ts writtenCorrelated), as a correlated scope's must be.
+ */
+export const derivedAs = (query: OperandSelect, alias: string, lateral: Lateral): DerivedTable =>
+	lateral === false
+		? derived(query, alias)
+		: lateralDerived(
+				{ query: correlatedQuery(writtenCorrelated, () => query), holds: "nothing" },
+				alias,
+				lateral
+			)
 
 /** A query that may stand only as an operand, rebuilt by `hooks` (sql/transform.ts). */
 export const transformOperand = (s: OperandSelect, hooks: AstHooks): OperandSelect =>

@@ -12,7 +12,7 @@ import {
 	headingTargets,
 	type InputSource,
 	type LowerContext,
-	type SublinkContext
+	type CorrelatedContext
 } from "#compiler/lower/conservative/context.ts"
 
 import { completedOrderItems, orderItemsIn } from "#compiler/lower/conservative/take/order.ts"
@@ -305,24 +305,26 @@ export const drivenRows = (cx: LowerContext, spec: DrivenRowsSpec): Select => {
 	/** The window's offset, which each part reads past from the order's first row and the merge skips. */
 	const skipped = (): Offset =>
 		start.kind === "offset" ? rowCount(start.offset.value()) : unskipped
-	const part = pagedRows(cx, {
-		rel: (within) => spec.driver(within, spec.values.map),
-		arms: [],
-		heading: spec.driverHeading,
-		origin: spec.origin,
-		start: start.kind === "offset" ? edgeStart : start,
-		bounds: spec.bounds,
-		direction: spec.direction,
-		order: (map) => spec.order(map, spec.driverHeading),
-		limit: () => {
-			const size = spec.limit()
-			const offset = skipped()
-			return offset.kind === "none" ? size : binary("+", offset.count, size)
-		}
-	})
+	const part = cx.lateralQuery((inside) =>
+		pagedRows(inside, {
+			rel: (within) => spec.driver(within, spec.values.map),
+			arms: [],
+			heading: spec.driverHeading,
+			origin: spec.origin,
+			start: start.kind === "offset" ? edgeStart : start,
+			bounds: spec.bounds,
+			direction: spec.direction,
+			order: (map) => spec.order(map, spec.driverHeading),
+			limit: () => {
+				const size = spec.limit()
+				const offset = skipped()
+				return offset.kind === "none" ? size : binary("+", offset.count, size)
+			}
+		})
+	)
 	const limit = spec.limit()
 	const offset = skipped()
-	const w = cx.wrapAs(part, spec.driverHeading, spec.origin, true)
+	const w = cx.wrapLateral(part, spec.driverHeading, spec.origin, true)
 	const parts = spec.order(w.map, spec.driverHeading)
 	const merged: Select = {
 		...select(
@@ -364,7 +366,7 @@ interface PagedGroup {
  * positionedGroupRows), lowered by `inside`, the scope inside the sub-link that reads them.
  */
 const groupsByComparators = (
-	inside: SublinkContext,
+	inside: CorrelatedContext,
 	spec: Pick<RetainedGroupSpec, "groups" | "origin" | "comparators">
 ): { readonly heading: Heading; readonly all: InputSource } => {
 	const union = unionAll(

@@ -45,7 +45,7 @@ import {
 	types
 } from "#compiler/sql/build.ts"
 import { assignments, ungenerated } from "#compiler/sql/generation.ts"
-import { writtenSublink } from "#compiler/sql/written.ts"
+import { writtenCorrelated } from "#compiler/sql/written.ts"
 import { NAMES } from "#test/unit/program/isolation/extract.fixtures.ts"
 
 type Value = "keyed" | "another column" | "an aggregate" | "uncorrelated"
@@ -72,7 +72,7 @@ const arm = (alias: "r" | "s", column: boolean, slot: number) =>
 const valueOf = (v: Value): Expr => {
 	const keyedAt = eq(col("t", "c_b"), col("s2", "c_a"))
 	const at = eq(col("s2", "c_a"), param(4, types.integer))
-	const found: Expr = subquery(writtenSublink, () =>
+	const found: Expr = subquery(writtenCorrelated, () =>
 		operandSelect(
 			core(
 				[targetAs(v === "an aggregate" ? countStar() : col("s2", "c_b"), "x")],
@@ -93,8 +93,7 @@ const updating = (c: Case): Update => ({
 	from: [
 		derived(
 			operandSelect(setOp("UNION", [arm("r", c.leftColumn, 1), arm("s", c.rightColumn, 2)])),
-			"u",
-			false
+			"u"
 		)
 	],
 	where: [eq(col("t", "c_id"), col("u", "v"))],

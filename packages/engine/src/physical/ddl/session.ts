@@ -96,7 +96,7 @@ import {
 } from "#compiler/sql/build.ts"
 import { assignments, ungenerated } from "#compiler/sql/generation.ts"
 import { claimsSettingName } from "#compiler/sql/print.ts"
-import { writtenSublink } from "#compiler/sql/written.ts"
+import { writtenCorrelated } from "#compiler/sql/written.ts"
 
 /** The session seal's name (identity.sessionSeal). */
 export const sessionSealName: string = identifierOf(identity.sessionSeal())
@@ -252,7 +252,7 @@ const refuseWhen = (condition: Expr, raise: PlStatement): PlStatement => ({
  * whatever its sessions loaded and plans by none of it.
  */
 const adviceLoaded = (alias: string): Expr =>
-	exists(writtenSublink, () =>
+	exists(writtenCorrelated, () =>
 		simpleSelect(
 			[target(lit.int(1n, types.integer))],
 			[
@@ -394,7 +394,7 @@ export const sessionSealDdl = (
 				{
 					kind: "assign",
 					target: startedVariable,
-					value: subquery(writtenSublink, () =>
+					value: subquery(writtenCorrelated, () =>
 						simpleSelect(
 							[target(microsOf(col("r1", backendStart)))],
 							[
@@ -487,7 +487,7 @@ export const claimsEntryDdl = (schema: string): readonly [PlFunction, Revoke] =>
 					refuseWhen(
 						not(
 							firstNonNull([
-								subquery(writtenSublink, () =>
+								subquery(writtenCorrelated, () =>
 									simpleSelect([target(eq(col("r1", secretColumn), key))], [row.from], [row.at])
 								),
 								lit.bool(false)
@@ -541,7 +541,7 @@ export const claimsReaderDdl = (schema: string): readonly [PlFunction, Revoke] =
 				body: [
 					{
 						kind: "return",
-						value: subquery(writtenSublink, () =>
+						value: subquery(writtenCorrelated, () =>
 							simpleSelect(
 								[
 									target({

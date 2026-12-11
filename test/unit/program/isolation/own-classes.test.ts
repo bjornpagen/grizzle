@@ -40,8 +40,7 @@ import { NAMES } from "#test/unit/program/isolation/extract.fixtures.ts"
 const statementOf = (stored: boolean, storedFirst: boolean) => {
 	const own = derived(
 		operandSelect(core([targetAs(countStar(), "x")], [table("app", "s", "s")], [])),
-		"d",
-		false
+		"d"
 	)
 	const from: ReadonlyArray<FromItem> = stored
 		? [table("app", "w", "w"), own, table("app", "r", "r")]

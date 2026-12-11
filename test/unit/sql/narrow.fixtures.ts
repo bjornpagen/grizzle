@@ -152,7 +152,7 @@ const readerTargets = (shape: NarrowShape): ReadonlyArray<Target> => {
 /** The statement of a shape: its reader over the listed relation, under the alias d. */
 export const narrowStatementOf = (shape: NarrowShape): Select => {
 	const source: FromSource =
-		shape.holder === "cte" ? cteRefAs("q", "d") : derived(listedOf(shape), "d", false)
+		shape.holder === "cte" ? cteRefAs("q", "d") : derived(listedOf(shape), "d")
 	const reader = select(provedCore("certified", readerTargets(shape), [source], []))
 	return shape.holder === "cte"
 		? {

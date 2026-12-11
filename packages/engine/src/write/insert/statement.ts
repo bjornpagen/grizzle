@@ -115,7 +115,7 @@ export const keyOrderedSource = (
 			provedCore(
 				"keyed",
 				columns.map((c) => target(col(name, c))),
-				[derived(namedQuery({ ...rows, orderBy: key }, columns), name, false)],
+				[derived(namedQuery({ ...rows, orderBy: key }, columns), name)],
 				[]
 			)
 		)

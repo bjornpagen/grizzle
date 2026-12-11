@@ -209,7 +209,7 @@ const refillOf = (create: CreateStoredTable, key: ReadonlyArray<string>): Merge 
 		with: { kind: "none" },
 		table: create.name,
 		alias: target,
-		using: derived(definition, source, false),
+		using: derived(definition, source),
 		on: and(mapNonEmpty(keyed, (c) => eq(col(target, c), from(c)))),
 		whens: [
 			{

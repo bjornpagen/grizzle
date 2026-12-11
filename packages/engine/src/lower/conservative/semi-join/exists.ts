@@ -23,7 +23,7 @@ import {
 	extendEnv,
 	headingTargets,
 	type LowerContext,
-	type SublinkContext,
+	type CorrelatedContext,
 	namedAtFirstUse,
 	namedMap,
 	nodeLabel,
@@ -56,6 +56,7 @@ import {
 	type DefinedCte,
 	definedRefAs,
 	derived,
+	lateralDerived,
 	distinctCore,
 	eq,
 	exists,
@@ -193,7 +194,7 @@ export const existenceTest = (
 			)
 		const right = inside.source(node.right, placed.env)
 		const heading = inside.narrowing.heading(node.right)
-		return withLeading(
+		return inside.leadRowCtes(
 			simpleSelect(
 				one,
 				[
@@ -328,14 +329,16 @@ const patternMajor = (
 			const [drives, read] = driver === "right" ? [r, l] : [l, r]
 			const apart = cx.relationAlias(origin)
 			const numbered = cx.supply.column(origin)
-			const met = derived(
-				fencedRead(
+			const met = lateralDerived(
+				cx.lateralQuery(() =>
+					fencedRead(
 					driver === "right"
 						? [targetAs(numberOf(l.alias), numbered)]
 						: [target(lit.int(1, types.integer))],
 					read.item,
 					condition,
 					[]
+				)
 				),
 				apart,
 				true
@@ -615,7 +618,7 @@ const heldAt = (
 		rows.map,
 		restriction.filter((e) => !placed.held.includes(e))
 	)
-	return withLeading(
+	return cx.leadRowCtes(
 		operandSelect(
 			withAmong(
 				keyedRead(withCarried(heading, rows.map, carried), [rows.item], kept.conditions),
@@ -687,7 +690,7 @@ const sortedRead = (
 		name,
 		column: defined(cte.columns[at], "a column of a held CTE for each of its heading's")
 	}))
-	return { item: derived(query, alias, false), alias, map: namedMap(alias, named) }
+	return { item: derived(query, alias), alias, map: namedMap(alias, named) }
 }
 
 /**
@@ -715,9 +718,9 @@ interface LeftKeys {
  * read of the tuple, read apart by the one printer of a step (lower/conservative/step fencedRead). The test then meets
  * the right side's CTE at the left row's values of the columns it read (atLeftKeys `own`) and under its condition. Its
  * rows at a left row are those at the tuple of the row's values, a function of the values alone: a relation is a set,
- * its rows DISTINCT, so two rows of equal values are one. Each WITH the right side holds at the tuple stands inside the
- * LATERAL subquery of the right side's CTE, derived once for each tuple, never once for each left row and never inside
- * the test's sub-link, which reads two CTEs alone.
+ * its rows DISTINCT, so two rows of equal values are one. The right side at the tuple is lowered in the scope inside
+ * its LATERAL subquery (LowerContext wrapLateral), which opens no WITH: each node it reads is read where it stands, at
+ * the tuple's values, and the test's sub-link reads two CTEs alone.
  */
 const perKey = (
 	cx: LowerContext,
@@ -739,32 +742,29 @@ const perKey = (
 				[]
 			)
 		),
-		keysAlias,
-		false
+		keysAlias
 	)
 	const at = namedMap(keysAlias, named)
 	const restriction: ColumnEqualities = pairs.map((p) => ({
 		column: p.right,
 		value: equalTo(columnIn(at, p.left))
 	}))
-	const placed = place(cx, node.right, extendEnv(env, [[node.left.id, at]]), restriction)
-	const right = cx.source(node.right, placed.env)
 	const heading = cx.narrowing.heading(node.right)
-	const kept = equalitiesOver(
-		cx,
-		heading,
-		right.map,
-		restriction.filter((e) => !placed.held.includes(e))
-	)
-	const read = cx.wrapAs(
-		withLeading(
+	const query = cx.lateralQuery((inside) => {
+		const placed = place(inside, node.right, extendEnv(env, [[node.left.id, at]]), restriction)
+		const right = inside.source(node.right, placed.env)
+		const kept = equalitiesOver(
+			inside,
+			heading,
+			right.map,
+			restriction.filter((e) => !placed.held.includes(e))
+		)
+		return inside.leadRowCtes(
 			headingRead(heading, right.map, right.item, kept.conditions, kept.among),
 			placed.ctes
-		),
-		heading,
-		origin,
-		true
-	)
+		)
+	})
+	const read = cx.wrapLateral(query, heading, origin, true)
 	return operandSelect(
 		keyedRead(
 			[...headingTargets(heading, read.map), ...named.map((n) => target(columnIn(at, n.name)))],
@@ -849,12 +849,12 @@ const splitOf = (node: NodeOf<"SemiJoin">): Split | undefined => {
 
 /**
  * The query of a semi- or anti-join's right side inside its EXISTS, lowered by `inside`, the scope inside it
- * (SublinkContext), under the conditions `condition` gives over the right side's columns `right`, but the pairs the
+ * (CorrelatedContext), under the conditions `condition` gives over the right side's columns `right`, but the pairs the
  * right side holds itself (`held`).
  */
 export type Witness = (
-	inside: SublinkContext,
-	condition: (inside: SublinkContext, right: ColumnMap, held: HeldPair) => ReadonlyArray<Expr>
+	inside: CorrelatedContext,
+	condition: (inside: CorrelatedContext, right: ColumnMap, held: HeldPair) => ReadonlyArray<Expr>
 ) => OperandSelect
 
 /**
@@ -888,7 +888,7 @@ export const existenceOf = (
 ): Expr => {
 	const over =
 		(parts: ReadonlyArray<ScalarExpr>) =>
-		(inside: SublinkContext): OperandSelect =>
+		(inside: CorrelatedContext): OperandSelect =>
 			witness(inside, (within, right, held) =>
 				conditionAt(within, env, node, left, right, parts, held)
 			)

@@ -67,9 +67,9 @@ export const anAttachmentWhoseChildIsProvedUniqueAtEachParentPlansNoDeduplicatio
 			{
 				file: "packages/engine/src/lower/shapes/attach/index.ts",
 				original:
-					"\treturn withLeading(headingRead(child.heading, source.map, source.item, where, []), ctes)\n",
+					"\treturn cx.leadRowCtes(headingRead(child.heading, source.map, source.item, where, []), ctes)\n",
 				replacement:
-					"\treturn withLeading(\n\t\tselect(factSetCore(headingFacts(child.heading, source.map), [source.item], where)),\n\t\tctes\n\t)\n",
+					"\treturn cx.leadRowCtes(\n\t\tselect(factSetCore(headingFacts(child.heading, source.map), [source.item], where)),\n\t\tctes\n\t)\n",
 				why: "The child read at each parent key is a SELECT DISTINCT again, as before attachedSet: a sort and Unique run for each parent key, though Child's key proves its rows unique there."
 			},
 			{
@@ -107,9 +107,9 @@ export const anAttachmentWhoseChildMayRepeatDeduplicatesOnceNeverForEachParentKe
 			{
 				file: "packages/engine/src/lower/shapes/attach/index.ts",
 				original:
-					"\treturn withLeading(headingRead(child.heading, source.map, source.item, where, []), ctes)\n",
+					"\treturn cx.leadRowCtes(headingRead(child.heading, source.map, source.item, where, []), ctes)\n",
 				replacement:
-					"\treturn withLeading(\n\t\tselect(factSetCore(headingFacts(child.heading, source.map), [source.item], where)),\n\t\tctes\n\t)\n",
+					"\treturn cx.leadRowCtes(\n\t\tselect(factSetCore(headingFacts(child.heading, source.map), [source.item], where)),\n\t\tctes\n\t)\n",
 				why: "The child read at each parent key is a SELECT DISTINCT again: its values deduplicated by a node run for each parent key, the part's own deduplication over every parent's rows beside it."
 			},
 			{

@@ -84,7 +84,7 @@ import {
 	factHeading
 } from "#compiler/write/insert/statement.ts"
 
-import { writtenSublink } from "#compiler/sql/written.ts"
+import { writtenCorrelated } from "#compiler/sql/written.ts"
 import {
 	arbiterPairs,
 	buildProbe,
@@ -638,7 +638,7 @@ export const buildInsert = <T extends StatementText>(
 					return [not(storedRepeat(w, relation, inCol, repeats))]
 				case "unstored":
 					return [
-						notExists(writtenSublink, () =>
+						notExists(writtenCorrelated, () =>
 							simpleSelect(
 								[target(integer(1))],
 								[cteRef(withholding.cte.name)],
@@ -775,7 +775,7 @@ export const buildInsert = <T extends StatementText>(
 							[cteRef(r1)],
 							[
 								...refusals(),
-								notExists(writtenSublink, () =>
+								notExists(writtenCorrelated, () =>
 									simpleSelect(
 										[target(integer(1))],
 										[cteRef(r2)],

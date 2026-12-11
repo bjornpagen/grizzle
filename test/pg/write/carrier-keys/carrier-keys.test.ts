@@ -102,7 +102,7 @@ export const aWriteStatementReachesEveryStoredRelationItJoinsToANeverAnalyzedCar
 			{
 				file: "packages/engine/src/write/probe.ts",
 				original:
-					'\treturn {\n\t\tkind: "among",\n\t\tamong: amongInside(writtenSublink, () => ({\n\t\t\tcolumns: [{ expr: stored, key: value(h), schema }] as const,\n\t\t\tfrom: [cteRefAs(held, h)],\n\t\t\twhere: []\n\t\t}))\n\t}\n',
+					'\treturn {\n\t\tkind: "among",\n\t\tamong: amongInside(writtenCorrelated, () => ({\n\t\t\tcolumns: [{ expr: stored, key: value(h), schema }] as const,\n\t\t\tfrom: [cteRefAs(held, h)],\n\t\t\twhere: []\n\t\t}))\n\t}\n',
 				replacement: "\treturn lit.bool(true)\n",
 				why: "A write statement joins a stored relation to the carrier's rows by its key alone (write/probe.ts amongHeld): PostgreSQL plans the never-analyzed carrier at ten pages of rows and scans the relation whole."
 			}
@@ -191,9 +191,9 @@ export const aGuardParsesTheLocksItsBorrowStatementRecordedOnceNeverAtEachKeyItR
 			{
 				file: "packages/engine/src/write/borrow/statement.ts",
 				original:
-					'\t\t\t\tfrom: derived(operandSelect(setOp("EXCEPT", [site, held])), at, false),\n\t\t\t\twhen: [],\n',
+					'\t\t\t\tfrom: derived(operandSelect(setOp("EXCEPT", [site, held])), at),\n\t\t\t\twhen: [],\n',
 				replacement:
-					'\t\t\t\tfrom: derived(operandSelect(site), at, false),\n\t\t\t\twhen: [{ kind: "not", expr: { kind: "equalsAny", expr: col(at, id), array: cast(call("current_setting", [lit.text(borrowedSettings.ids, types.text)]), arrayType(types.bigint)), schema: undefined } }],\n',
+					'\t\t\t\tfrom: derived(operandSelect(site), at),\n\t\t\t\twhen: [{ kind: "not", expr: { kind: "equalsAny", expr: col(at, id), array: cast(call("current_setting", [lit.text(borrowedSettings.ids, types.text)]), arrayType(types.bigint)), schema: undefined } }],\n',
 				why: "A guard tests each key it reads again against the recorded locks, `NOT (id = ANY (current_setting('grizzle.__borrowed')::bigint[]))` (write/borrow/statement.ts buildGuard): its filter parses the setting again at each key."
 			}
 		]

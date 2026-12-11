@@ -170,8 +170,7 @@ export const unionOf = (b: Bounds): Select => {
 							read("r1", eq(col("r1", "k"), lit.int(2, types.integer)))
 						])
 					),
-					"d",
-					false
+					"d"
 				)
 			],
 			[],

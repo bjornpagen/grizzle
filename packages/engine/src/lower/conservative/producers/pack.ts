@@ -80,7 +80,7 @@ export const packQuery = (
 				...carried.map((e) => target(e)),
 				target(call("range_agg", [col(memberAlias, memberRangeColumn)]))
 			],
-			[derived(namedQuery(members, memberColumns), memberAlias, false)],
+			[derived(namedQuery(members, memberColumns), memberAlias)],
 			[]
 		),
 		rows: ungrouped ? "oneRow" : "grouped",
@@ -108,7 +108,7 @@ export const packQuery = (
 			groupCarriedColumns.map((c) => target(col(groupAlias, c))),
 			target(col(componentAlias, component))
 		),
-		[derived(namedQuery(grouped, groupColumns), groupAlias, false), components],
+		[derived(namedQuery(grouped, groupColumns), groupAlias), components],
 		[]
 	)
 }

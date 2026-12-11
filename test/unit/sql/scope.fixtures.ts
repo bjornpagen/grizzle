@@ -13,7 +13,6 @@ import {
 	col,
 	core,
 	cteRefAs,
-	derived,
 	distinctCore,
 	eq,
 	exists,
@@ -24,8 +23,9 @@ import {
 	targetAs
 } from "#compiler/sql/build.ts"
 import { scopeEscapes } from "#compiler/sql/scope.ts"
-import { writtenSublink } from "#compiler/sql/written.ts"
+import { writtenCorrelated } from "#compiler/sql/written.ts"
 import { type ChildWork, countedInChild } from "#test/support/kernel/child-counts.ts"
+import { derivedAs } from "#test/support/sql.ts"
 
 /** A dimension a statement grows along, each item of it one more reference across the scopes it opens. */
 export type Dimension = "nesting" | "width" | "chain" | "ctes"
@@ -49,11 +49,11 @@ const nesting = (n: number): Select => {
 			core(
 				[],
 				[read(`r${i}`)],
-				[i < n + 1 ? and([here, exists(writtenSublink, () => level(i + 1))]) : here]
+				[i < n + 1 ? and([here, exists(writtenCorrelated, () => level(i + 1))]) : here]
 			)
 		)
 	}
-	return over([read("r1")], [exists(writtenSublink, () => level(2))])
+	return over([read("r1")], [exists(writtenCorrelated, () => level(2))])
 }
 
 /** `n` LATERAL derived tables after r1, each reading r1. */
@@ -62,7 +62,7 @@ const width = (n: number): Select =>
 		[
 			read("r1"),
 			...Array.from({ length: n }, (_, i) =>
-				derived(operandSelect(core([targetAs(outer, "c1")], [], [])), `r${i + 2}`, true)
+				derivedAs(operandSelect(core([targetAs(outer, "c1")], [], [])), `r${i + 2}`, true)
 			)
 		],
 		[]

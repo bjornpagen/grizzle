@@ -111,9 +111,7 @@ const unionOf = (c: Case): CteBody => {
 	return c.shape === "the arms"
 		? arms
 		: select(
-				grouped(core([targetAs(col("y", "t"), "t")], [derived(arms, "y", false)], []), [
-					col("y", "t")
-				])
+				grouped(core([targetAs(col("y", "t"), "t")], [derived(arms, "y")], []), [col("y", "t")])
 			)
 }
 

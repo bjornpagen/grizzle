@@ -96,7 +96,7 @@ import {
 	withOf
 } from "#compiler/sql/build.ts"
 import { namedQuery } from "#compiler/sql/naming.ts"
-import { writtenSublink } from "#compiler/sql/written.ts"
+import { writtenCorrelated } from "#compiler/sql/written.ts"
 import { kindOfId } from "#compiler/write/borrow/lock.ts"
 
 export const borrowFunctionName: string = identifierOf(identity.borrow())
@@ -376,8 +376,7 @@ const takenQuery = (): Select => {
 				[
 					derived(
 						namedQuery(operandSelect(operandUnionAll([keys, kindLocks])), [id, mode, place]),
-						walked,
-						false
+						walked
 					)
 				],
 				[]
@@ -515,7 +514,7 @@ export const escalatingBorrowFunctionDdl = (schema: string): readonly [CreateFun
 									binary(
 										"||",
 										sharedSoFar,
-										arrayInside(writtenSublink, () => sharedTaken)
+										arrayInside(writtenCorrelated, () => sharedTaken)
 									)
 								)
 							)

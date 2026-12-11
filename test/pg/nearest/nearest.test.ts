@@ -176,7 +176,7 @@ export const aSearchWhoseQueryVectorIsAStoredItemsByItsKeyAnswersWhatReadingTheI
 			{
 				file: "packages/engine/src/lower/shapes/vector/index.ts",
 				original:
-					"\t\t\treturn { value: col(alias, vector.column), anchor: derived(vector.read, alias, false) }\n",
+					"\t\t\treturn { value: col(alias, vector.column), anchor: derived(vector.read, alias) }\n",
 				replacement:
 					'\t\t\treturn { value: { kind: "subquery", query: vector.read }, anchor: undefined }\n',
 				why: "A keyed search reads its query vector as a subquery in its order and in its delivered distance: one read printed twice, which its binding refuses, where the anchors' row read once before the stream gave both its value and an absent item's stream no row to run for."

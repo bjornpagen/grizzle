@@ -50,7 +50,7 @@ import {
 	targetAs,
 	types
 } from "#compiler/sql/build.ts"
-import { writtenSublink } from "#compiler/sql/written.ts"
+import { writtenCorrelated } from "#compiler/sql/written.ts"
 import { NAMES } from "#test/unit/program/isolation/extract.fixtures.ts"
 
 type Via = "policy" | "function" | "view"
@@ -100,7 +100,7 @@ const bodyQuery = (c: Case, key: Expr | undefined): OperandSelect => {
 	return operandSelect(
 		core(
 			[targetAs(col("s", "c_b"), "b")],
-			[derived(inner, "d", false), table("app", "s", "s")],
+			[derived(inner, "d"), table("app", "s", "s")],
 			[eq(col("s", "c_id"), col("d", "v"))]
 		)
 	)
@@ -108,8 +108,8 @@ const bodyQuery = (c: Case, key: Expr | undefined): OperandSelect => {
 
 /** The names, each body the one node every call of theirs gives. */
 const namesOf = (c: Case): ExtractNames => {
-	const policy = exists(writtenSublink, () => bodyQuery(c, col(policyRow, "c_b")))
-	const body = exists(writtenSublink, () => bodyQuery(c, col(argumentsRow, argumentColumn(0))))
+	const policy = exists(writtenCorrelated, () => bodyQuery(c, col(policyRow, "c_b")))
+	const body = exists(writtenCorrelated, () => bodyQuery(c, col(argumentsRow, argumentColumn(0))))
 	const definition = { query: bodyQuery(c, undefined), columns: ["b"] }
 	return {
 		...NAMES,

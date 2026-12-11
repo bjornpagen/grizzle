@@ -33,6 +33,7 @@ import { bodyPositionNames, type SelectBody, type Target } from "#compiler/sql/a
 import { builtinType } from "#compiler/sql/build.ts"
 import { type Lexed, lex } from "#compiler/sql/lexer.ts"
 import { printType } from "#compiler/sql/print.ts"
+import { correlatedViolations } from "#test/support/oracle/verify/correlated.ts"
 import { problem, type VerificationProblem } from "#test/support/oracle/verify/problems.ts"
 import { rowsViolations } from "#test/support/oracle/verify/rows.ts"
 import {
@@ -41,7 +42,6 @@ import {
 	guardedTermsOf,
 	type StatementAudit
 } from "#test/support/oracle/verify/sql.ts"
-import { sublinkViolations } from "#test/support/oracle/verify/sublinks.ts"
 
 /** The array of a column's type, as an input array's placeholder is cast; bit(n) has no array TypeRef, so none. */
 const arrayOf = (type: TypeRef): TypeRef | undefined =>
@@ -91,7 +91,7 @@ const statementSql = (
 	for (const v of rowsViolations(s.ast)) {
 		out.push(problem("statementRows", where, v))
 	}
-	for (const v of sublinkViolations(s.ast)) {
+	for (const v of correlatedViolations(s.ast)) {
 		out.push(problem("statementPlan", where, v))
 	}
 	if (s.sql.source !== s.ast) {

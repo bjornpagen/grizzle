@@ -28,6 +28,7 @@ import {
 	amongCondition,
 	amongRows,
 	and,
+	rewrittenDerived,
 	rewrittenInside,
 	setQueryOf,
 	withArms
@@ -209,7 +210,7 @@ class Rewriter {
 			case "derived": {
 				const inner = this.select(f.query, ctx)
 				const visited = this.visitor.derived(inner, this.origins.get(f.alias), ctx)
-				return visited === f.query ? f : { ...f, query: visited }
+				return visited === f.query ? f : rewrittenDerived(f, () => visited)
 			}
 			case "cte":
 			case "enclosing":

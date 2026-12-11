@@ -199,7 +199,7 @@ export const seededAttachment = (
 	 * that parent's key.
 	 */
 	const env: Env = envOf(spine.map((n) => [n.id, parentMap] as const))
-	const base = terms.sourceAs(rec.base, env, true)
+	const base = terms.sourceLateral(rec.base, env)
 	/** Every equation of the Attach, so a parent key equated with two origin columns restricts both. */
 	const restrict = mapNonEmpty(decision.origin, (c) =>
 		cx.equal(columnType(rec.heading, c.child), columnIn(base.map, c.child), parent.column(c.parent))
@@ -231,20 +231,14 @@ export const seededAttachment = (
 	/** Each parent key column read as the origin column the decision delivers it from. */
 	const originMap: ColumnMap = new Map(decision.keys.map((k) => [k.parent.name, originOf(k)]))
 	const scanned = provedCore("keyed", targets, [cteRefAs(cte, scan)], [])
-	const recursion: With = {
-		kind: "ctes",
-		recursive: true,
-		ctes: [
-			{
-				name: cte,
-				query: namedQuery(
-					body,
-					columns.map((c) => c.column)
-				),
-				materialized: "planner"
-			}
-		]
-	}
+	const recursion: With = cx.heldRecursion({
+		name: cte,
+		query: namedQuery(
+			body,
+			columns.map((c) => c.column)
+		),
+		materialized: "planner"
+	})
 	return {
 		query: {
 			...select(scanned),

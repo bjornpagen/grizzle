@@ -48,7 +48,8 @@ import {
 	types
 } from "#compiler/sql/build.ts"
 import { withAmong } from "#compiler/sql/identity.ts"
-import { writtenSublink } from "#compiler/sql/written.ts"
+import { writtenCorrelated } from "#compiler/sql/written.ts"
+import { derivedAs } from "#test/support/sql.ts"
 
 /** What a FROM item of a drawn reader is (the module header). */
 const itemKinds = [
@@ -186,8 +187,7 @@ const roundsInner = (i: number): FromItem =>
 		operandSelect(
 			core(named([target(xPlusOne(i)), target(col(innerOf(i), "y"))]), [tableOf(i, innerOf(i))], [])
 		),
-		nestedOf(i),
-		false
+		nestedOf(i)
 	)
 
 /** Item `i`'s sub-query of `kind` over its table (the module header), as the case builds it. */
@@ -201,13 +201,7 @@ const queryOf = (kind: ItemKind, i: number): OperandSelect => {
 			return operandSelect(
 				core(
 					named([target(col(n, "c0")), target(col(n, "c1"))]),
-					[
-						derived(
-							operandSelect(core(targets, from, where === undefined ? [] : [where])),
-							n,
-							false
-						)
-					],
+					[derived(operandSelect(core(targets, from, where === undefined ? [] : [where])), n)],
 					[]
 				)
 			)
@@ -223,13 +217,7 @@ const queryOf = (kind: ItemKind, i: number): OperandSelect => {
 			return operandSelect(
 				distinctCore(
 					[target(col(n, "c0")), target(col(n, "c1"))],
-					[
-						derived(
-							operandSelect(core(targets, from, where === undefined ? [] : [where])),
-							n,
-							false
-						)
-					],
+					[derived(operandSelect(core(targets, from, where === undefined ? [] : [where])), n)],
 					[]
 				)
 			)
@@ -266,7 +254,7 @@ const queryOf = (kind: ItemKind, i: number): OperandSelect => {
 const itemOf = (kind: ItemKind, i: number): FromItem =>
 	kind === "table"
 		? tableOf(i, aliasOf(i))
-		: derived(queryOf(kind, i), aliasOf(i), kind === "lateral")
+		: derivedAs(queryOf(kind, i), aliasOf(i), kind === "lateral")
 
 /**
  * The reader's reference to column `k` of item `i`: a table's x or y, a sub-query's c0 or c1, and an aggregated item's
@@ -338,8 +326,7 @@ const flatOf = (shape: ReaderShape, printing: Printing, kind: ItemKind, i: numbe
 								[]
 							)
 						),
-						aliasOf(i),
-						false
+						aliasOf(i)
 					)
 				],
 				wheres: [],
@@ -416,7 +403,7 @@ const statementOf = (shape: ReaderShape, reader: Select): Select => {
 		provedCore(
 			"certified",
 			Arr.map(names, (n) => targetAs(col("w", n), n)),
-			[table("s", "O", "o"), derived(reader, "w", true)],
+			[table("s", "O", "o"), derivedAs(reader, "w", true)],
 			[]
 		)
 	)
@@ -558,7 +545,7 @@ export type TwiceShape = (typeof twiceShapes)[number]
  * AS "<alias>"`.
  */
 const amongKeys = (expr: Expr, alias: string): Among =>
-	amongInside(writtenSublink, () => ({
+	amongInside(writtenCorrelated, () => ({
 		columns: [{ expr, key: col(alias, "k"), schema: undefined }] as const,
 		from: [cteRefAs("l", alias)],
 		where: []
@@ -574,7 +561,7 @@ const twiceCondition = (shape: TwiceShape, column: Expr): ReadonlyArray<Expr> =>
 			return [eq(column, one)]
 		case "a sub-link a flatten brings in":
 			return [
-				exists(writtenSublink, () =>
+				exists(writtenCorrelated, () =>
 					operandSelect(core([], [table("s", "u", "w")], [eq(col("w", "k"), column)]))
 				)
 			]
@@ -622,8 +609,7 @@ export const twiceStatementOf = (shape: TwiceShape): Select => {
 										keyed(col("t", "k"), "l1")
 									)
 								),
-								"p",
-								false
+								"p"
 							)
 						],
 						twiceCondition(shape, col("p", "k"))

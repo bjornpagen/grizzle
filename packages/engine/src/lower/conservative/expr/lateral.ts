@@ -2,6 +2,7 @@ import { mapNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-tex
 import {
 	type Among,
 	type CoreProjection,
+	type CorrelatedQuery,
 	type Expr,
 	type FromSource,
 	type OperandSelect,
@@ -11,7 +12,7 @@ import {
 	type SelectCore,
 	type Target
 } from "#compiler/sql/ast.ts"
-import { col, derived } from "#compiler/sql/build.ts"
+import { col, lateralDerived, rewrittenInside } from "#compiler/sql/build.ts"
 import { namedQuery, type NameOrigin, type NameSupply } from "#compiler/sql/naming.ts"
 import { isOperandBinding } from "#compiler/sql/operands.ts"
 import { identityHooks, transformExpr, transformSelect } from "#compiler/sql/transform.ts"
@@ -78,7 +79,7 @@ class CoreBinder {
 	 * The column a binding's query is read from: its LATERAL item's, the item added the first time the core names the
 	 * binding, by its original query (Originals).
 	 */
-	#column(query: OperandSelect): Expr {
+	#column(query: CorrelatedQuery<OperandSelect>): Expr {
 		const original = this.#originals.get(query) ?? query
 		const seen = this.#bound.get(original)
 		if (seen !== undefined) {
@@ -86,7 +87,13 @@ class CoreBinder {
 		}
 		const alias = this.#supply.relation(bindingOrigin)
 		const column = this.#supply.column(bindingOrigin)
-		this.laterals.push(derived(namedQuery(query, [column]), alias, true))
+		this.laterals.push(
+			lateralDerived(
+				{ query: rewrittenInside(query, (q) => namedQuery(q, [column])), holds: "nothing" },
+				alias,
+				true
+			)
+		)
 		const read = col(alias, column)
 		this.#bound.set(original, read)
 		return read
@@ -116,7 +123,7 @@ class CoreBinder {
 	}
 
 	/** The column of a binding a GROUP BY item names (`key`): bound for every row, and a key of the row's group. */
-	#key(query: OperandSelect): Expr {
+	#key(query: CorrelatedQuery<OperandSelect>): Expr {
 		const read = this.#column(query)
 		this.#keys.add(this.#originals.get(query) ?? query)
 		return read

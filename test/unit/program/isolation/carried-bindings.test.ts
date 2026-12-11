@@ -81,8 +81,7 @@ const filling = (column: boolean) =>
 								[eq(col("r", "c_id"), param(1, types.integer))]
 							)
 						),
-						"s",
-						false
+						"s"
 					)
 				],
 				[]

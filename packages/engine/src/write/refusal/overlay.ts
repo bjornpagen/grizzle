@@ -69,10 +69,12 @@ import {
 	core,
 	countStar,
 	cte,
+	correlatedQuery,
 	cteRefAs,
 	derived,
 	eq,
 	grouped,
+	lateralDerived,
 	lit,
 	not,
 	notExists,
@@ -95,7 +97,7 @@ import {
 	transformSelect,
 	transformStatement
 } from "#compiler/sql/transform.ts"
-import { writtenSublink } from "#compiler/sql/written.ts"
+import { writtenCorrelated } from "#compiler/sql/written.ts"
 import { refusalFunctionName } from "#compiler/write/refusal.ts"
 import type { PassCatalog, PassColumn, PassTable } from "#compiler/write/refusal/tables.ts"
 
@@ -145,6 +147,18 @@ const unionOf = (arms: NonEmptyReadonlyArray<OperandSelect>): OperandSelect => {
 /** The alias the pass reads a met or a replaced row under, and a request under. */
 const metAlias = "__met"
 const requestAlias = "__request"
+
+/**
+ * A LATERAL derived table the pass writes by hand, read again for each row before it: its query built in the scope inside
+ * a hand-written correlated scope (sql/written.ts writtenCorrelated), a read of a table's state or a probe of it, which
+ * opens no WITH and so holds nothing of the outer row (sql/ast.ts LateralHolds).
+ */
+const writtenLateral = (query: OperandSelect, alias: string): FromSource =>
+	lateralDerived(
+		{ query: correlatedQuery(writtenCorrelated, () => query), holds: "nothing" },
+		alias,
+		true
+	)
 
 /** `expr` of no value of its own type, NULL: NULLIF of it and itself. */
 const nothingLike = (expr: Expr): Expr => ({ kind: "nullif", expr, absent: expr })
@@ -287,8 +301,7 @@ class Overlay {
 		const stored = "__stored"
 		return derived(
 			simpleSelect(columnsOf(t, stored), [{ kind: "table", table: t.name, alias: stored }], []),
-			alias,
-			false
+			alias
 		)
 	}
 
@@ -306,13 +319,13 @@ class Overlay {
 					const view = catalog.view(key)
 					return view === undefined
 						? undefined
-						: derived(transform.setQuery(view), source.alias, false)
+						: derived(transform.setQuery(view), source.alias)
 				}
 				case "view": {
 					const view = catalog.view(nameKey(source.view))
 					return view === undefined
 						? undefined
-						: derived(transform.setQuery(view), source.alias, false)
+						: derived(transform.setQuery(view), source.alias)
 				}
 				case "probe": {
 					const key = nameKey(source.table)
@@ -360,7 +373,7 @@ class Overlay {
 						}
 					}
 					const probed: OperandSelect = { ...operandSelect(body), ...tail() }
-					return derived(probed, source.alias, true)
+					return writtenLateral(probed, source.alias)
 				}
 				case "cte":
 					return top.has(source.name)
@@ -432,7 +445,7 @@ class Overlay {
 			for (const { name, at } of filled) {
 				this.#carriers.set(
 					name,
-					subquery(writtenSublink, () =>
+					subquery(writtenCorrelated, () =>
 						simpleSelect([targetAs(col(fill, `v${String(at)}`), "v")], [cteRefAs(fill, fill)], [])
 					)
 				)
@@ -524,7 +537,7 @@ class Overlay {
 				removed === undefined
 					? []
 					: [
-							notExists(writtenSublink, () =>
+							notExists(writtenCorrelated, () =>
 								simpleSelect(
 									[targetAs(lit.int(1, types.integer), "one")],
 									[cteRefAs(removed, "__removed")],
@@ -580,7 +593,7 @@ class Overlay {
 		)
 		const requests: FromSource = isValuesTarget(i)
 			? { kind: "values", rows: i.source.rows, alias: requestAlias, columns: i.columns }
-			: derived(i.source.query, requestAlias, false)
+			: derived(i.source.query, requestAlias)
 		const outputs = isValuesTarget(i) ? i.columns : selectColumns(i.source.query)
 		const stated = new Map(
 			i.columns.map((c, at) => [c, col(requestAlias, defined(outputs[at], "an INSERT's column"))])
@@ -617,15 +630,14 @@ class Overlay {
 					? equalAt(metAlias, t.primary, valueOf)
 					: equalAt(metAlias, [...stated.keys()], valueOf)
 		const met = (): FromSource =>
-			derived(
+			writtenLateral(
 				{
 					...simpleSelect(columnsOf(t, metAlias), [this.stateAs(key, metAlias)], meets),
 					limit: rowCount(lit.int(1, types.bigint))
 				},
-				metAlias,
-				true
+				metAlias
 			)
-		const unmet = notExists(writtenSublink, () =>
+		const unmet = notExists(writtenCorrelated, () =>
 			simpleSelect(
 				[targetAs(lit.int(1, types.integer), "one")],
 				[this.stateAs(key, metAlias)],
@@ -737,18 +749,13 @@ class Overlay {
 		const set = new Map(action.set.map((a) => [a.column, over.expr(a.value)]))
 		const values = rowValues(t, (c) => set.get(c.name) ?? col(metAlias, c.name))
 		const valueOf = (c: string): Expr => defined(values.get(c), `the value of ${c}`)
-		const source = derived(
-			{
-				...simpleSelect(
-					columnsOf(t, metAlias),
-					[this.stateAs(key, metAlias)],
-					equalAt(metAlias, conflict.columns, (c) =>
-						defined(requested.get(c), `the arbiter's ${c}`)
-					)
-				)
-			},
-			metAlias,
-			true
+		const source = writtenLateral(
+			simpleSelect(
+				columnsOf(t, metAlias),
+				[this.stateAs(key, metAlias)],
+				equalAt(metAlias, conflict.columns, (c) => defined(requested.get(c), `the arbiter's ${c}`))
+			),
+			metAlias
 		)
 		return {
 			source,
@@ -842,7 +849,7 @@ class Overlay {
 						when.match === "MATCHED"
 							? [m.on, ...holds]
 							: [
-									notExists(writtenSublink, () =>
+									notExists(writtenCorrelated, () =>
 										simpleSelect([targetAs(lit.int(1, types.integer), "one")], [m.using], [m.on])
 									),
 									...holds
@@ -923,7 +930,7 @@ class Overlay {
 					}
 					const from: ReadonlyArray<FromItem> = [m.using]
 					const where = [
-						notExists(writtenSublink, () =>
+						notExists(writtenCorrelated, () =>
 							simpleSelect([targetAs(lit.int(1, types.integer), "one")], [target], [m.on])
 						),
 						...holds
@@ -1025,7 +1032,7 @@ const dropArm = (query: OperandSelect, targets: ReadonlyArray<Target>): OperandS
 			const name = targetColumnName(t) ?? defect(`RETURNING target ${String(at)} is named`)
 			return targetAs(col(arms, name), name)
 		}),
-		[derived(query, arms, false)],
+		[derived(query, arms)],
 		[]
 	)
 }

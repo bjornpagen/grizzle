@@ -151,8 +151,8 @@ export const theWorldsModelsCompileRulesCompileAWriteExactlyWhereTheModelAdmitsI
 			{
 				file: "packages/engine/src/program/isolation/extract.ts",
 				original:
-					"\t\t\t\t\tnamedQuery(this.#statement.fresh(definition.query), definition.columns),\n",
-				replacement: "\t\t\t\t\tthis.#statement.fresh(definition.query),\n",
+					"\t\t\t[derived(namedQuery(this.#statement.fresh(definition.query), definition.columns), viewRow)],\n",
+				replacement: "\t\t\t[derived(this.#statement.fresh(definition.query), viewRow)],\n",
 				why: "A read of a query entry's view reads its definition by the names its targets carry, not by the view's columns in order (program/isolation/extract.ts #defined), so a view of a closed id, whose decoded name names no column, is an ICE when its write's isolation facts are extracted."
 			},
 			{

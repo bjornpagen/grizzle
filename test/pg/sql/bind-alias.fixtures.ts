@@ -23,7 +23,7 @@ import {
 	target,
 	types
 } from "#compiler/sql/build.ts"
-import { writtenSublink } from "#compiler/sql/written.ts"
+import { writtenCorrelated } from "#compiler/sql/written.ts"
 
 /** The schema the two tables stand in. */
 export const aliasSchema = "bind_alias"
@@ -135,7 +135,7 @@ const read = (table: AliasTable, alias: string): FromSource => ({
  * <alias>.k = d.k AND <correlation>)`, its inner read bound by the driving row's key.
  */
 const innerExists = (c: AliasCase, correlation: (driver: string) => ReadonlyArray<Expr>): Expr =>
-	exists(writtenSublink, () =>
+	exists(writtenCorrelated, () =>
 		simpleSelect(
 			[],
 			[read(c.driver, "d"), read(c.inner.table, c.inner.alias)],
@@ -176,7 +176,7 @@ export const aliasStatement = (c: AliasCase): Select => {
 					[read(c.driver, "d0")],
 					[
 						ge(
-							subquery(writtenSublink, (): OperandSelect =>
+							subquery(writtenCorrelated, (): OperandSelect =>
 								simpleSelect(
 									[target(countStar())],
 									[read(c.outer.table, o)],

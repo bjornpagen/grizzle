@@ -38,7 +38,7 @@ import {
 	types
 } from "#compiler/sql/build.ts"
 import { internal } from "#compiler/sql/naming.ts"
-import { writtenSublink } from "#compiler/sql/written.ts"
+import { writtenCorrelated } from "#compiler/sql/written.ts"
 import type { WriteContext } from "#compiler/write/insert/statement.ts"
 
 /** A driven read: its FROM source, and each column it delivers read by its installed name under the source's alias. */
@@ -249,7 +249,7 @@ const checked = (
 	at: (column: string) => Expr,
 	equal: ReadonlyArray<Equal>
 ): Expr =>
-	exists(writtenSublink, () =>
+	exists(writtenCorrelated, () =>
 		simpleSelect(
 			[target(lit.int(1, types.integer))],
 			[source],
@@ -370,7 +370,7 @@ export const amongHeld = (
 	const h = w.cx.supply.relation(internal("held key"))
 	return {
 		kind: "among",
-		among: amongInside(writtenSublink, () => ({
+		among: amongInside(writtenCorrelated, () => ({
 			columns: [{ expr: stored, key: value(h), schema }] as const,
 			from: [cteRefAs(held, h)],
 			where: []

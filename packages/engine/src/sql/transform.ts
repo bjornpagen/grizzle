@@ -99,7 +99,7 @@ import {
 	presentItems,
 	boundArraysOf
 } from "#compiler/sql/ast.ts"
-import { arrayOf, rewrittenInside, types } from "#compiler/sql/build.ts"
+import { arrayOf, rewrittenDerived, rewrittenInside, types } from "#compiler/sql/build.ts"
 import { type Assignments, mapValues } from "#compiler/sql/generation.ts"
 
 /**
@@ -602,7 +602,7 @@ export class Transform {
 				return item
 			case "derived": {
 				const query = this.select(item.query)
-				return query === item.query ? item : { ...item, query }
+				return query === item.query ? item : rewrittenDerived(item, () => query)
 			}
 			case "function": {
 				const call = this.plainCall(item.call)

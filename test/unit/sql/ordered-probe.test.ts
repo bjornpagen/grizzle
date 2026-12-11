@@ -17,7 +17,7 @@ import { type Case, property } from "@bjornpagen/testing/property"
 import { Effect, Formatter, Option } from "effect"
 import { binary, col, lit, table, types } from "#compiler/sql/build.ts"
 import { orderedProbe } from "#compiler/sql/ordered-probe.ts"
-import { writtenSublink } from "#compiler/sql/written.ts"
+import { writtenCorrelated } from "#compiler/sql/written.ts"
 import {
 	nearestPast,
 	type ProbeFeature,
@@ -40,7 +40,7 @@ export const anOrderedProbeReadsExactlyTheValueNearestItsBoundPastItsCutOrNone =
 		] satisfies ReadonlyArray<Reached<ProbeFeature>>,
 		check: (_, c: Case<ProbeFeature>) => (pc) =>
 			Effect.sync(() => {
-				const probe = orderedProbe(writtenSublink, () => ({
+				const probe = orderedProbe(writtenCorrelated, () => ({
 					from: table("s", "t", "p"),
 					prefix: [binary("=", col("p", "k"), lit.int(1, types.integer))],
 					order: col("p", "v"),

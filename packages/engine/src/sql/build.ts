@@ -41,7 +41,9 @@ import type {
 	FunctionName,
 	FunctionRef,
 	IndexKey,
-	Lateral,
+	LateralReads,
+	LateralHolds,
+	DerivedTable,
 	ManifestAlterTable,
 	ObjectName,
 	OctetExtent,
@@ -65,8 +67,8 @@ import type {
 	SetOperation,
 	SourceRows,
 	BuiltInside,
-	SublinkQuery,
-	SublinkScope,
+	CorrelatedQuery,
+	CorrelatedScope,
 	Target,
 	ValuePlaceholder,
 	WindowSpec
@@ -547,7 +549,7 @@ const heldInside = <T extends object>(held: T): BuiltInside<T> => {
 
 /**
  * What the sub-link that holds `of` holds, rewritten by `rewrite` (a transform's, a binding's): built in the scope its
- * builder took (SublinkScope), as `of` was, so the rewrite is the query of that sub-link too.
+ * builder took (CorrelatedScope), as `of` was, so the rewrite is the query of that sub-link too.
  */
 export const rewrittenInside = <T extends object>(
 	of: BuiltInside<T>,
@@ -555,10 +557,10 @@ export const rewrittenInside = <T extends object>(
 ): BuiltInside<T> => heldInside(rewrite(of))
 
 /**
- * EXISTS (<query>): whether the query `child` builds in the scope inside the sub-link (`inside`, SublinkScope) holds a
+ * EXISTS (<query>): whether the query `child` builds in the scope inside the sub-link (`inside`, CorrelatedScope) holds a
  * row. Every sub-link builder takes its query so, never a query built outside it.
  */
-export const exists = <S extends SublinkScope>(
+export const exists = <S extends CorrelatedScope>(
 	inside: S,
 	child: (inside: S) => OperandSelect
 ): Expr => ({ kind: "exists", query: heldInside(child(inside)), not: false })
@@ -569,13 +571,13 @@ export const firstNonNull = (args: NonEmptyReadonlyArray<Expr>): Expr => ({
 	args
 })
 /** NOT EXISTS (<query>), its query built inside the sub-link as `exists`'s is. */
-export const notExists = <S extends SublinkScope>(
+export const notExists = <S extends CorrelatedScope>(
 	inside: S,
 	child: (inside: S) => OperandSelect
 ): Expr => ({ kind: "exists", query: heldInside(child(inside)), not: true })
 
 /** (<query>): the one value of the query of one row and one column `child` builds inside the sub-link (`exists`). */
-export const subquery = <S extends SublinkScope>(
+export const subquery = <S extends CorrelatedScope>(
 	inside: S,
 	child: (inside: S) => OperandSelect
 ): Expr => ({ kind: "subquery", query: heldInside(child(inside)) })
@@ -584,13 +586,13 @@ export const subquery = <S extends SublinkScope>(
  * A membership (sql/ast.ts Among) of the columns and rows `body` builds inside the sub-link it is printed as
  * (`amongCondition`), as `exists` builds its query.
  */
-export const amongInside = <S extends SublinkScope, B extends AmongBody>(
+export const amongInside = <S extends CorrelatedScope, B extends AmongBody>(
 	inside: S,
 	body: (inside: S) => B
 ): BuiltInside<B> => heldInside(body(inside))
 
 /** ARRAY(<query>): the values of the set of rows of one column `child` builds inside the sub-link (`exists`). */
-export const arrayInside = <S extends SublinkScope>(
+export const arrayInside = <S extends CorrelatedScope>(
 	inside: S,
 	child: (inside: S) => Select
 ): Expr => ({
@@ -955,19 +957,64 @@ export const cteRefAs = (name: string, alias: string): FromSource => ({
 })
 
 /**
- * A derived table, (SELECT ...) AS "alias"(columns), LATERAL or not (sql/ast.ts Lateral): its columns are `query`'s
- * output names (sql/ast.ts selectColumns; sql/naming.ts namedQuery), stated there alone.
+ * A derived table that reads no item before it, (SELECT ...) AS "alias"(columns): its columns are `query`'s output
+ * names (sql/ast.ts selectColumns; sql/naming.ts namedQuery), stated there alone.
  */
-export const derived = (query: OperandSelect, alias: string, lateral: Lateral): FromSource => ({
+export const derived = (query: OperandSelect, alias: string): DerivedTable => ({
 	kind: "derived",
 	query,
 	alias,
-	lateral
+	lateral: false
 })
+
+/** A LATERAL derived table's query built inside it (`correlatedQuery`), and what it holds of the outer row. */
+export interface BuiltLateral {
+	readonly query: CorrelatedQuery<OperandSelect>
+	readonly holds: LateralHolds
+}
+
+/**
+ * The query `child` builds in the scope inside a correlated scope (`inside`, CorrelatedScope), the query of a LATERAL
+ * derived table (`lateralDerived`), as a sub-link's is (`exists`): never a query built outside it. A lowering's is
+ * LowerContext lateralQuery's, which records what it holds of the outer row (BuiltLateral `holds`).
+ */
+export const correlatedQuery = <S extends CorrelatedScope>(
+	inside: S,
+	child: (inside: S) => OperandSelect
+): CorrelatedQuery<OperandSelect> => heldInside(child(inside))
+
+/** `built` with its query rewritten by `rewrite`, in the scope that built it (`rewrittenInside`), holding what it held. */
+export const rewrittenLateral = (
+	built: BuiltLateral,
+	rewrite: (query: OperandSelect) => OperandSelect
+): BuiltLateral => ({ query: rewrittenInside(built.query, rewrite), holds: built.holds })
+
+/**
+ * A LATERAL derived table, LATERAL (SELECT ...) AS "alias"(columns), read again for each row before it or once a value
+ * of what it reads (`lateral`, sql/ast.ts LateralReads), a correlated scope: its query is one built inside it
+ * (`correlatedQuery`), its columns that query's output names, as `derived`'s.
+ */
+export const lateralDerived = (
+	built: BuiltLateral,
+	alias: string,
+	lateral: LateralReads
+): DerivedTable => ({ kind: "derived", query: built.query, alias, lateral, holds: built.holds })
+
+/**
+ * `source` with its query rewritten by `rewrite` (a widening of its targets, a binding's): a LATERAL one's built in the
+ * scope its builder took, as its query was (`rewrittenInside`), so the rewrite stands in that scope too.
+ */
+export const rewrittenDerived = (
+	source: DerivedTable,
+	rewrite: (query: OperandSelect) => OperandSelect
+): DerivedTable =>
+	source.lateral === false
+		? { ...source, query: rewrite(source.query) }
+		: { ...source, query: rewrittenInside(source.query, rewrite) }
 
 /** The unit relation's one row under `alias`: `(SELECT) AS alias`, one row of no column, which VALUES cannot spell. */
 export const unitRow = (alias: string): FromSource =>
-	derived(select(provedCore("oneRow", [], [], [])), alias, false)
+	derived(select(provedCore("oneRow", [], [], [])), alias)
 
 /** `first JOIN source ON on`: a join chain of one step. */
 export const join = (first: FromSource, source: FromSource, on: Expr): FromItem => ({
@@ -1106,7 +1153,8 @@ export const amongArray = (among: Among): Expr =>
  * A membership's rows (`amongRows`) as the query of the sub-link it is printed as: built inside it, as the membership
  * was (sql/ast.ts Among, `amongInside`).
  */
-export const amongRowsInside = (among: Among): SublinkQuery<Select> => heldInside(amongRows(among))
+export const amongRowsInside = (among: Among): CorrelatedQuery<Select> =>
+	heldInside(amongRows(among))
 
 /**
  * A membership of one column (sql/ast.ts AmongOne) where `among` is one, its columns its one; none for one of several,
@@ -1571,7 +1619,7 @@ export const whenFound = (
  * learners', where `whenFound`, which PostgreSQL plans and runs for every row, read every one of them (qti-pie's
  * takeSitting under LEDGER-VALUECELL: member_place read by its package, about 11.6k pages warm at 1x and 15.6k at 10x).
  */
-export const whenExists = <S extends SublinkScope>(
+export const whenExists = <S extends CorrelatedScope>(
 	inside: S,
 	query: (inside: S) => OperandSelect,
 	body: NonEmptyReadonlyArray<PlStatement>

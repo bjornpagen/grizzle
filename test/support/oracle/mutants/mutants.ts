@@ -24,12 +24,13 @@ import {
 	exists,
 	lit,
 	operandSelect,
+	rewrittenDerived,
 	target,
 	types,
 	withArms
 } from "#compiler/sql/build.ts"
 import { withAmong } from "#compiler/sql/identity.ts"
-import { writtenSublink } from "#compiler/sql/written.ts"
+import { writtenCorrelated } from "#compiler/sql/written.ts"
 import { opMeaning } from "#test/support/oracle/gen/ops.ts"
 import {
 	aliasOrigins,
@@ -200,7 +201,7 @@ const plainTerm = (term: SetOperand): SetOperand | undefined => {
 	if (query === undefined) {
 		return undefined
 	}
-	return { ...term, from: [{ ...item, query }, ...term.from.slice(1)] }
+	return { ...term, from: [rewrittenDerived(item, () => query), ...term.from.slice(1)] }
 }
 
 const recursiveVisitor = (
@@ -376,7 +377,7 @@ const witnessVisitor = (analysis: KeyAnalysis): StatementVisitor => {
 						from: others,
 						where: Arr.append(
 							kept,
-							exists(writtenSublink, () => probe)
+							exists(writtenCorrelated, () => probe)
 						),
 						among: Arr.filter(core.among, (m) => !amongReads(m, witness.alias))
 					}

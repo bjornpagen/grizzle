@@ -893,8 +893,7 @@ const streamed = (spec: {
 				arm("s", spec.source, spec.sourceKey, true, (c) => c.value, spec.sourceWhere)
 			])
 		),
-		"u",
-		false
+		"u"
 	)
 	const sourcesFirst: WindowSpec = {
 		partitionBy: spec.targetKey.map((_, i) => col("u", streamKeyName(i))),
@@ -916,8 +915,7 @@ const streamed = (spec: {
 				[]
 			)
 		),
-		"w",
-		false
+		"w"
 	)
 	return provedCore(
 		"keyed",
@@ -1095,8 +1093,7 @@ const treeDerivation = (
 		)
 	const roles = derived(
 		select(unionAll("disjoint", [arm(owner, 0n, []), arm(parent, 1n, [not(isRoot)])])),
-		"e",
-		false
+		"e"
 	)
 	const passed = [...carried, rootName, "__child", "__self"]
 	const met = derived(
@@ -1121,8 +1118,7 @@ const treeDerivation = (
 				[]
 			)
 		),
-		"w",
-		false
+		"w"
 	)
 	const siblings = [...parent.map((p) => col("w", p)), col("w", rootName)]
 	const ranked = cte(
@@ -1320,7 +1316,7 @@ const parentDerivation = (
 						"__level"
 					)
 				],
-				[derived(select(unionAll("disjoint", [bound(start, 1n), bound(end, -1n)])), "e", false)],
+				[derived(select(unionAll("disjoint", [bound(start, 1n), bound(end, -1n)])), "e")],
 				[]
 			)
 		)
@@ -1364,8 +1360,7 @@ const parentDerivation = (
 								role(binary("+", col("l", "__level"), int(1n)), 1n)
 							])
 						),
-						"d",
-						false
+						"d"
 					)
 				],
 				[]
@@ -2371,8 +2366,7 @@ const passes = (
 								`the backfill writes ${table.name}.${column}, a column it draws`
 							)
 					}),
-					"b",
-					false
+					"b"
 				)
 			],
 			where: [eq(col("t", rowColumn), col("b", rowColumn))],

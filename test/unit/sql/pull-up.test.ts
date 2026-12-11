@@ -57,7 +57,7 @@ import { printStatement } from "#compiler/sql/print.ts"
 import { assertPulledUp, pulledUpStatement } from "#compiler/sql/pull-up.ts"
 import { assertScoped } from "#compiler/sql/scope.ts"
 import { identityHooks, transformStatement } from "#compiler/sql/transform.ts"
-import { writtenSublink } from "#compiler/sql/written.ts"
+import { writtenCorrelated } from "#compiler/sql/written.ts"
 import {
 	flattenedByHand,
 	holdsFlattenable,
@@ -246,11 +246,7 @@ const copiesReaderOf = (shape: CopiesShape): SetCore => {
 	const reference = (as: string): FromSource => (byName ? cteRef("c") : cteRefAs("c", as))
 	const via = (as: string): string => (byName ? "c" : as)
 	const readerOf = (as: string, alias: string): FromSource =>
-		derived(
-			operandSelect(core([targetAs(col(via(as), "a"), "a")], [reference(as)], [])),
-			alias,
-			false
-		)
+		derived(operandSelect(core([targetAs(col(via(as), "a"), "a")], [reference(as)], [])), alias)
 	switch (shape.place) {
 		case "joined":
 			return distinctCore(
@@ -263,7 +259,7 @@ const copiesReaderOf = (shape: CopiesShape): SetCore => {
 				[targetAs(col("p", "a"), "pa")],
 				[readerOf("c1", "p")],
 				[
-					notExists(writtenSublink, () =>
+					notExists(writtenCorrelated, () =>
 						operandSelect(core([], [readerOf("c2", "q")], [eq(col("q", "a"), col("p", "a"))]))
 					)
 				]
@@ -273,7 +269,7 @@ const copiesReaderOf = (shape: CopiesShape): SetCore => {
 				[targetAs(col(via("c1"), "a"), "pa")],
 				[reference("c1")],
 				[
-					notExists(writtenSublink, () =>
+					notExists(writtenCorrelated, () =>
 						operandSelect(
 							core(
 								[],
@@ -283,8 +279,7 @@ const copiesReaderOf = (shape: CopiesShape): SetCore => {
 										operandSelect(
 											core([targetAs(col(via("c1"), "a"), "a")], [table("s", "u", "w")], [])
 										),
-										"q",
-										false
+										"q"
 									)
 								],
 								[eq(col("q", "a"), col(via("c2"), "a"))]

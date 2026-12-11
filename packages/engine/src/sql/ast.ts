@@ -558,30 +558,43 @@ export type CompositeItem = Expr | AbsentAttribute
 export const presentItems = (items: ReadonlyArray<CompositeItem>): ReadonlyArray<Expr> =>
 	items.filter((item): item is Expr => item.kind !== "absent")
 
-declare const insideSublink: unique symbol
+declare const insideCorrelated: unique symbol
 
 /**
- * The scope inside a sub-link (Expr `exists`, `subquery`, `array`), in which its query is built: the one argument every
- * sub-link builder (sql/build.ts exists, notExists, subquery, arrayInside) builds its query through. A lowering's is the context
- * LowerContext inSublink returns (lower/conservative/context.ts SublinkContext), whose query holds no WITH of its own,
- * since PostgreSQL derives a WITH inside a correlated sub-link again at every row it is read at; a statement grizzle
- * writes by hand, which lowers no node, has its own (sql/written.ts writtenSublink). No other value is one.
+ * The scope inside a correlated scope, a query PostgreSQL may read again for every row of a query around it: a
+ * sub-link (Expr `exists`, `subquery`, `array`) or a LATERAL derived table (FromSource `derived`, `lateral` not false).
+ * Its query is built in it: the one argument every sub-link builder (sql/build.ts exists, notExists, subquery,
+ * arrayInside, amongInside) and the LATERAL builder (sql/build.ts correlatedQuery) builds its query through. A lowering's
+ * is the context LowerContext inSublink or inLateral returns (lower/conservative/context.ts CorrelatedContext), whose
+ * query holds no WITH of its own, since PostgreSQL derives a WITH inside a correlated scope again at every outer row
+ * whose values it reads; a statement grizzle writes by hand, which lowers no node, has its own (sql/written.ts
+ * writtenCorrelated). No other value is one.
  */
-export interface SublinkScope {
-	readonly [insideSublink]: "inSublink"
+export interface CorrelatedScope {
+	readonly [insideCorrelated]: "correlated"
 }
+
+/**
+ * What a LATERAL derived table's query holds in a WITH (DerivedTable `holds`): `nothing`, no CTE that reads the rows
+ * before it; or `outerRow`, CTEs of nodes the lowering proved restricted to the outer row's values, each derived once
+ * for each row before it, as one read of it there would be, and read by every read of it in that row's evaluation (a
+ * call's evaluation's held fold, cte-policy holderOf rule 3b; a conservative share frame, lower/conservative/dispatch.ts
+ * framed), never a set at keys the outer row does not fix, which no LATERAL holds (LowerContext openCtes).
+ */
+export type LateralHolds = "nothing" | "outerRow"
 
 declare const builtInside: unique symbol
 
 /**
- * What a sub-link holds, built in the scope inside it (SublinkScope) by a sub-link builder (sql/build.ts exists,
- * notExists, subquery, arrayInside, amongInside), or a rewrite of one (sql/build.ts rewrittenInside). Nothing else is one, so a
- * sub-link holds nothing its builder did not take through that scope.
+ * What a correlated scope holds, built in it (CorrelatedScope) by a sub-link builder (sql/build.ts exists, notExists,
+ * subquery, arrayInside, amongInside) or the LATERAL builder (sql/build.ts correlatedQuery), or a rewrite of one
+ * (sql/build.ts rewrittenInside). Nothing else is one, so a correlated scope holds nothing its builder did not take
+ * through that scope.
  */
 export type BuiltInside<T extends object> = T & { readonly [builtInside]: true }
 
-/** A query a sub-link holds (Expr `exists`, `subquery`, `array`), built inside it (BuiltInside). */
-export type SublinkQuery<Q extends OperandSelect> = BuiltInside<Q>
+/** A query a correlated scope holds (Expr `exists`, `subquery`, `array`; a LATERAL derived table), built inside it. */
+export type CorrelatedQuery<Q extends OperandSelect> = BuiltInside<Q>
 
 /**
  * An expression. A `clock` is a reading of the database's clock, as `of` says (ClockOf): the instant `instant`
@@ -660,9 +673,13 @@ export type Expr =
 			readonly kind: "among"
 			readonly among: AmongOne
 	  }
-	| { readonly kind: "exists"; readonly query: SublinkQuery<OperandSelect>; readonly not: boolean }
-	| { readonly kind: "subquery"; readonly query: SublinkQuery<OperandSelect> }
-	| { readonly kind: "array"; readonly query: SublinkQuery<Select> }
+	| {
+			readonly kind: "exists"
+			readonly query: CorrelatedQuery<OperandSelect>
+			readonly not: boolean
+	  }
+	| { readonly kind: "subquery"; readonly query: CorrelatedQuery<OperandSelect> }
+	| { readonly kind: "array"; readonly query: CorrelatedQuery<Select> }
 	| {
 			/**
 			 * Two rows compared place by place, `(l1, l2) op (r1, r2)`, each pair the two items at one place, each row
@@ -1086,6 +1103,32 @@ export type LevelAccess =
  */
 export type Lateral = boolean | "perValue"
 
+/** A Lateral that reads the items before it: again for each row (`true`) or once a value (`perValue`). */
+export type LateralReads = Exclude<Lateral, false>
+
+/**
+ * A derived table. Its query's rows may repeat only under a core that is an operand or deduplicates (OperandCore). Its
+ * output names are the table's columns (selectColumns), each target its own, a set operation's its left arm's: the one
+ * place they are stated, which the printer lists after the alias. One that reads no item before it (`lateral` false)
+ * holds any query; a LATERAL one, a correlated scope, holds only a query built inside it (CorrelatedQuery), so no query
+ * built outside it, whose WITH PostgreSQL would derive again at every row before it, stands in one, and records what
+ * that query holds of the outer row (`holds`, LateralHolds), which the structural audit reads.
+ */
+export type DerivedTable =
+	| {
+			readonly kind: "derived"
+			readonly query: OperandSelect
+			readonly alias: string
+			readonly lateral: false
+	  }
+	| {
+			readonly kind: "derived"
+			readonly query: CorrelatedQuery<OperandSelect>
+			readonly alias: string
+			readonly lateral: LateralReads
+			readonly holds: LateralHolds
+	  }
+
 /** The name a CTE's read states it under: an alias (`as`), printed `AS alias`, or its CTE's own name (`own`). */
 export type CteAlias = { readonly kind: "as"; readonly alias: string } | { readonly kind: "own" }
 
@@ -1169,17 +1212,7 @@ export type FromSource =
 			readonly alias: string
 	  }
 	| { readonly kind: "enclosing"; readonly name: string; readonly alias: string }
-	| {
-			readonly kind: "derived"
-			/**
-			 * A query whose rows may repeat only under a core that is an operand or deduplicates (OperandCore). Its
-			 * output names are the table's columns (selectColumns), each target its own, a set operation's
-			 * its left arm's: the one place they are stated, which the printer lists after the alias.
-			 */
-			readonly query: OperandSelect
-			readonly alias: string
-			readonly lateral: Lateral
-	  }
+	| DerivedTable
 	| {
 			/**
 			 * A function's rows, its columns as the call names or defines them (FunctionColumns): a set (`set`) where its
@@ -1726,6 +1759,54 @@ export interface Cte {
 	/** As it is spelled, MATERIALIZED or NOT MATERIALIZED, or `planner`, unspelled, the choice PostgreSQL's planner makes. */
 	readonly materialized: "MATERIALIZED" | "NOT MATERIALIZED" | "planner"
 	readonly query: CteBody
+}
+
+/**
+ * The WITH clauses of `query`'s level (lower/conservative/context.ts LowerContext lateralQuery): its own, each query CTE body's, each set arm's, and each
+ * derived table's that is not LATERAL, at any depth; never one inside a LATERAL derived table or a sub-link of it, a
+ * correlated scope of its own.
+ */
+export const levelWiths = (query: OperandSelect): ReadonlyArray<WithClause> => {
+	const out: Array<WithClause> = []
+	const level = (q: OperandSelect): void => {
+		if (q.with.kind === "ctes") {
+			out.push(q.with)
+			for (const c of q.with.ctes) {
+				if (c.query.kind === "select") {
+					level(c.query)
+				}
+			}
+		}
+		body(q.body)
+	}
+	const body = (b: OperandBody): void => {
+		switch (b.kind) {
+			case "core":
+				for (const item of b.from) {
+					for (const s of item.kind === "joins"
+						? [item.first, ...item.steps.map((st): FromSource => st.source)]
+						: [item]) {
+						if (s.kind === "derived" && s.lateral === false) {
+							level(s.query)
+						}
+					}
+				}
+				return
+			case "select":
+				level(b)
+				return
+			case "setOp":
+				for (const arm of b.arms) {
+					if (arm.kind === "core") {
+						body(arm)
+					} else {
+						level(arm)
+					}
+				}
+		}
+	}
+	level(query)
+	return out
 }
 
 /** A statement's WITH: none, or its CTEs (WithClause). */

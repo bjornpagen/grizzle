@@ -53,7 +53,7 @@ import {
 	types
 } from "#compiler/sql/build.ts"
 import { withAmong } from "#compiler/sql/identity.ts"
-import { writtenSublink } from "#compiler/sql/written.ts"
+import { writtenCorrelated } from "#compiler/sql/written.ts"
 import { NAMES } from "#test/unit/program/isolation/extract.fixtures.ts"
 
 /**
@@ -127,7 +127,7 @@ const statementOf = (c: Case, joined: boolean): Select => {
 	const body = joined
 		? distinctCore(
 				target,
-				[table("app", "w", "w"), derived(values, "j", false)],
+				[table("app", "w", "w"), derived(values, "j")],
 				Arr.map(keyed, ([column, at]) => eq(col("w", column), col("j", at)))
 			)
 		: c.form === "an array"
@@ -138,7 +138,7 @@ const statementOf = (c: Case, joined: boolean): Select => {
 						{
 							kind: "equalsAny",
 							expr: col("w", "c_a"),
-							array: arrayInside(writtenSublink, () => values),
+							array: arrayInside(writtenCorrelated, () => values),
 							schema: undefined
 						}
 					]
@@ -148,17 +148,17 @@ const statementOf = (c: Case, joined: boolean): Select => {
 						target,
 						[table("app", "w", "w")],
 						[
-							exists(writtenSublink, () =>
+							exists(writtenCorrelated, () =>
 								simpleSelect(
 									[targetAs(lit.int(1, types.integer), "one")],
-									[derived(values, "j", false)],
+									[derived(values, "j")],
 									Arr.map(keyed, ([column, at]) => eq(col("j", at), col("w", column)))
 								)
 							)
 						]
 					)
 				: withAmong(distinctCore(target, [table("app", "w", "w")], []), [
-						amongInside(writtenSublink, () => ({
+						amongInside(writtenCorrelated, () => ({
 							columns: Arr.map(keyed, ([column, at]) => ({
 								expr: col("w", column),
 								key: value(at),

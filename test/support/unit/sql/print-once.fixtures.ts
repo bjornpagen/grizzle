@@ -156,7 +156,7 @@ export const printedByHand = (shape: StatementShape): Select =>
 	built(
 		shape,
 		(i, alias, query) =>
-			inPlace(shape, i) ? derived(query(i), alias, false) : cteRefAs(nameOf(i), alias),
+			inPlace(shape, i) ? derived(query(i), alias) : cteRefAs(nameOf(i), alias),
 		(i) => !inPlace(shape, i)
 	)
 

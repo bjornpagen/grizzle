@@ -10,7 +10,7 @@ import {
 	target
 } from "#compiler/sql/build.ts"
 import { namedQuery } from "#compiler/sql/naming.ts"
-import { writtenSublink } from "#compiler/sql/written.ts"
+import { writtenCorrelated } from "#compiler/sql/written.ts"
 
 /**
  * The alias of the derived row that binds an operation's operands, in the reserved __ namespace no lowering mints: the
@@ -44,8 +44,7 @@ const operandStage = (
 			},
 			mapNonEmpty(operands, (_, i) => operandName(i))
 		),
-		operandsAlias,
-		false
+		operandsAlias
 	)
 
 /**
@@ -68,7 +67,7 @@ export const boundOver = <F extends Expr | undefined>(
 	const body = form(mapNonEmpty(top.operands, (_, i) => operand(i)))
 	return body === undefined
 		? body
-		: subquery(writtenSublink, () =>
+		: subquery(writtenCorrelated, () =>
 				operandSelect(provedCore("oneRow", [target(body)], [top.row], []))
 			)
 }

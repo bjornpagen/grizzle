@@ -2007,7 +2007,7 @@ const leftLeads = (node: ExistenceTest): boolean => {
  * A right side that holds a set at the row and reads a row of a query around the test, none of its left side's
  * (`setAround`), is read at the keys whatever else holds: read as a set where it stands, its WITH stood in an EXISTS
  * correlated with that row, which the plan check every lowering is held to refuses
- * (test/support/oracle/verify/sublinks.ts), a subplan PostgreSQL runs again for each left row deriving each CTE that
+ * (test/support/oracle/verify/correlated.ts), a subplan PostgreSQL runs again for each left row deriving each CTE that
  * reads the outer row again at each (nodeSubplan.c ExecScanSubPlan). At the keys it is derived once where the test
  * stands, each relation the keys restrict read at them and the rest once whole: the judge of a containment into a
  * recursion (rule-whole.test.ts) read its walk at the unit's document inside the NOT EXISTS of each expression of that

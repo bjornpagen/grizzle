@@ -85,7 +85,7 @@ import {
 } from "#compiler/sql/build.ts"
 import { assignments, ungenerated } from "#compiler/sql/generation.ts"
 import { printExpr } from "#compiler/sql/print.ts"
-import { writtenSublink } from "#compiler/sql/written.ts"
+import { writtenCorrelated } from "#compiler/sql/written.ts"
 import { type FlatRowSource } from "#test/support/expanded.ts"
 
 /** The relations the drawn statements name: three stored ones, and X, whose table no relation names. */
@@ -1577,7 +1577,7 @@ const stackedOf = (
 	return operandSelect(
 		core(
 			Arr.map(COLUMNS, (c) => targetAs(col(middle, ROTATED[c]), c)),
-			[derived(projectionOf(rel, `${alias}t`, "plain"), middle, false)],
+			[derived(projectionOf(rel, `${alias}t`, "plain"), middle)],
 			first === undefined ? [] : [and([first, ...rest])]
 		)
 	)
@@ -1613,15 +1613,15 @@ const fromSource = (
 					return { kind: "table", table: TABLES[p.rel], alias: p.alias }
 				case "plain":
 				case "limited":
-					return derived(projectionOf(p.rel, `${p.alias}t`, p.form), p.alias, false)
+					return derived(projectionOf(p.rel, `${p.alias}t`, p.form), p.alias)
 				case "stacked":
-					return derived(stackedOf(p.rel, p.alias, p.inner), p.alias, false)
+					return derived(stackedOf(p.rel, p.alias, p.inner), p.alias)
 			}
 		case "cte":
 		case "returning":
 			return cteRefAs(p.name, p.alias)
 		case "derived":
-			return derived(buildOperand(p.query, `${p.alias}q`, scope, env), p.alias, false)
+			return derived(buildOperand(p.query, `${p.alias}q`, scope, env), p.alias)
 		case "plain":
 			switch (p.own) {
 				case "arrays":
@@ -1742,7 +1742,7 @@ const filterExpr = (
 ): Expr => {
 	switch (f.kind) {
 		case "exists":
-			return (f.not ? notExists : exists)(writtenSublink, () =>
+			return (f.not ? notExists : exists)(writtenCorrelated, () =>
 				buildOperand(f.query, `${path}q`, scope, env)
 			)
 		case "not":
@@ -1862,21 +1862,21 @@ const buildCore = (
 			case "subquery":
 				return [
 					targetAs(
-						subquery(writtenSublink, () => buildOperand(p.query, `${path}p`, within, env)),
+						subquery(writtenCorrelated, () => buildOperand(p.query, `${path}p`, within, env)),
 						"q"
 					)
 				]
 			case "array":
 				return [
 					targetAs(
-						arrayQuery(writtenSublink, () => buildSelect(p.query, `${path}p`, within, env)),
+						arrayQuery(writtenCorrelated, () => buildSelect(p.query, `${path}p`, within, env)),
 						"q"
 					)
 				]
 			case "exists":
 				return [
 					targetAs(
-						exists(writtenSublink, () => buildOperand(p.query, `${path}p`, within, env)),
+						exists(writtenCorrelated, () => buildOperand(p.query, `${path}p`, within, env)),
 						"q"
 					)
 				]
@@ -2065,7 +2065,7 @@ const buildDml = (
 				with: outer,
 				table: TABLES[d.rel],
 				alias: "t",
-				using: derived(buildOperand(d.using, `${path}m`, [], env), `${path}m`, false),
+				using: derived(buildOperand(d.using, `${path}m`, [], env), `${path}m`),
 				on: eq(col("t", "c_id"), col(`${path}m`, OWN_COLUMN)),
 				whens: Arr.map(d.whens, mergeWhen),
 				returning: [],

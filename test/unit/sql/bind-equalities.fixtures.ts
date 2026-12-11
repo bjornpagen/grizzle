@@ -40,7 +40,7 @@ import {
 import { printExpr } from "#compiler/sql/print.ts"
 import { digestedTypes } from "#compiler/sql/type-schemas.ts"
 import { columnTypes } from "#compiler/sql/uncast.ts"
-import { writtenSublink } from "#compiler/sql/written.ts"
+import { writtenCorrelated } from "#compiler/sql/written.ts"
 import { catalog, mMoney, sBits } from "#test/unit/sql/bind.fixtures.ts"
 
 /** The forms an emitter may write of a conjunct over T's a and b and two values, each built by conjunctOf. */
@@ -206,7 +206,7 @@ const conjunctOver = (alias: string, form: EqualityForm, x: Expr, y: Expr): Expr
 		case "an equality of e cast to its domain's base with a sub-select of a value":
 			return eq(
 				cast(col(alias, "e"), types.integer),
-				subquery(writtenSublink, () => operandSelect(core([target(x)], [], [])))
+				subquery(writtenCorrelated, () => operandSelect(core([target(x)], [], [])))
 			)
 	}
 }

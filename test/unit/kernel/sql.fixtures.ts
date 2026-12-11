@@ -61,7 +61,7 @@ import {
 import { assignments, ungenerated } from "#compiler/sql/generation.ts"
 import { printStatement } from "#compiler/sql/print.ts"
 import { identityHooks, transformStatement } from "#compiler/sql/transform.ts"
-import { writtenSublink } from "#compiler/sql/written.ts"
+import { writtenCorrelated } from "#compiler/sql/written.ts"
 import { featureCount, type ShapeFeature, shapeOf } from "#test/support/kernel/shape.ts"
 import {
 	noHoles,
@@ -79,6 +79,7 @@ import {
 	auditTextViolations,
 	guardedTermsOf
 } from "#test/support/oracle/verify/sql.ts"
+import { derivedAs } from "#test/support/sql.ts"
 
 const catalog: SqlCatalog = [
 	{
@@ -603,7 +604,7 @@ const builtStatements: { readonly [S in StatementSituation]: SqlStatement } = {
 		provedCore(
 			"certified",
 			[targetAs(at("r2", "c1"), "c1")],
-			[derived(select(tagLabels("r1")), "r2", false)],
+			[derived(select(tagLabels("r1")), "r2")],
 			[]
 		)
 	),
@@ -618,7 +619,7 @@ const builtStatements: { readonly [S in StatementSituation]: SqlStatement } = {
 			[targetAs(at("r1", "label"), "c1")],
 			[
 				kernelTable("tag", "r1"),
-				derived(
+				derivedAs(
 					select(
 						provedCore(
 							"certified",
@@ -701,7 +702,7 @@ const builtStatements: { readonly [S in StatementSituation]: SqlStatement } = {
 	intersect: setOf("INTERSECT"),
 	except: setOf("EXCEPT"),
 	exists: deleteTag(
-		exists(writtenSublink, () =>
+		exists(writtenCorrelated, () =>
 			select(
 				provedCore(
 					"certified",
@@ -714,7 +715,7 @@ const builtStatements: { readonly [S in StatementSituation]: SqlStatement } = {
 		[]
 	),
 	"scalar subquery": labelsBeside(
-		subquery(writtenSublink, () =>
+		subquery(writtenCorrelated, () =>
 			select(
 				provedCore("oneRow", [targetAs(countStar(), "c1")], [kernelTable("line item", "r2")], [])
 			)
@@ -784,7 +785,7 @@ const builtStatements: { readonly [S in StatementSituation]: SqlStatement } = {
 		...call("lead", [at("r1", "label"), lit.int(1, types.integer), at("r1", "label")]),
 		over: windowOf([], [])
 	}),
-	"derived of no column": deleteTag(undefined, [derived(unitQuery, "r2", false)]),
+	"derived of no column": deleteTag(undefined, [derived(unitQuery, "r2")]),
 	"function of no column": deleteTag(undefined, [
 		{
 			kind: "function",

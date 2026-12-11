@@ -391,8 +391,7 @@ const tagged = <K extends Keyset>(
 			[
 				derived(
 					namedQuery(operandSelect(operandUnionAll(mapNonEmpty(keysets, arm))), [...key, tag]),
-					u,
-					false
+					u
 				)
 			],
 			[]
@@ -802,8 +801,7 @@ export const mergedSources = (
 											...(replaced.kind === "none" ? [] : [replaced.value])
 										]
 									),
-									d,
-									false
+									d
 								)
 							],
 							[]

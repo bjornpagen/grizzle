@@ -89,7 +89,7 @@ import {
 	target,
 	types
 } from "#compiler/sql/build.ts"
-import { writtenSublink } from "#compiler/sql/written.ts"
+import { writtenCorrelated } from "#compiler/sql/written.ts"
 
 const countsFunctionName: string = identifierOf(identity.borrowCounts())
 
@@ -156,7 +156,7 @@ const walkedTables = (): Select => {
 				"keyed",
 				[
 					target(
-						subquery(writtenSublink, () =>
+						subquery(writtenCorrelated, () =>
 							operandSelect(
 								core(
 									[target(cast(col(n, "nspname"), types.text))],
@@ -182,7 +182,7 @@ const walkedTables = (): Select => {
 const zeroRead: PlStatement = {
 	kind: "assign",
 	target: variables.zero,
-	value: subquery(writtenSublink, () =>
+	value: subquery(writtenCorrelated, () =>
 		operandSelect(
 			core(
 				[target(eq(col("c", "reltuples"), lit.int(0, types.real)))],
@@ -206,7 +206,7 @@ const emptyRead = (tables: ReadonlyArray<ObjectName>): PlStatement => ({
 				kind: "case",
 				whens: mapNonEmpty(tables, (t) => ({
 					when: eq(v(variables.oid), cast({ kind: "regclass", relation: t }, types.bigint)),
-					result: notExists(writtenSublink, () =>
+					result: notExists(writtenCorrelated, () =>
 						operandSelect(core([], [table(t.schema, t.name, "t")], []))
 					)
 				})),
@@ -234,7 +234,7 @@ const zeroPartials = (): Select => {
 				[table("pg_catalog", "pg_class", i)],
 				[
 					eq(col(i, "reltuples"), lit.int(0, types.real)),
-					exists(writtenSublink, () =>
+					exists(writtenCorrelated, () =>
 						operandSelect(
 							core(
 								[],
@@ -284,7 +284,7 @@ const performed = (called: Expr): PlStatement => ({
 /** The function of `schema` called over the walk's table alone: `ARRAY(SELECT held_oid)`. */
 const calledAgain = (schema: string): Expr =>
 	qualifiedCall({ kind: "qualified", schema, name: countsFunctionName, volatility: "VOLATILE" }, [
-		arrayInside(writtenSublink, () =>
+		arrayInside(writtenCorrelated, () =>
 			select(provedCore("oneRow", [target(v(variables.oid))], [], []))
 		)
 	])
@@ -387,7 +387,7 @@ export const countsCall = (schema: string, tables: NonEmptyReadonlyArray<ObjectN
 	const [first, second, ...rest] = mapNonEmpty(tables, (t) =>
 		distinctCore([target(cast({ kind: "regclass", relation: t }, types.bigint))], [], [])
 	)
-	const array = arrayInside(writtenSublink, () =>
+	const array = arrayInside(writtenCorrelated, () =>
 		select(second === undefined ? first : setOperation("UNION", [first, second, ...rest]))
 	)
 	return select(

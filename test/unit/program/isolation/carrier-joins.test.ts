@@ -43,7 +43,7 @@ import {
 } from "#compiler/sql/build.ts"
 import { carrierReading, carrierSetting } from "#compiler/sql/carriers.ts"
 import { carrierName } from "#compiler/sql/naming.ts"
-import { writtenSublink } from "#compiler/sql/written.ts"
+import { writtenCorrelated } from "#compiler/sql/written.ts"
 import { NAMES } from "#test/unit/program/isolation/extract.fixtures.ts"
 
 const CARRIER = carrierName(0)
@@ -78,8 +78,7 @@ const filling = select(
 							[eq(col("r", "c_id"), param(1, types.integer))]
 						)
 					),
-					"s",
-					false
+					"s"
 				)
 			],
 			[]
@@ -112,7 +111,7 @@ const inserting = (through: boolean): Insert => ({
 							[targetAs(param(2, types.bigint), "c_id")],
 							[],
 							[
-								notExists(writtenSublink, () =>
+								notExists(writtenCorrelated, () =>
 									operandSelect(
 										core(
 											[targetAs(lit.int(1, types.integer), "one")],

@@ -118,7 +118,7 @@ import {
 } from "#compiler/sql/build.ts"
 import { assignments, ungenerated } from "#compiler/sql/generation.ts"
 import { namedQuery } from "#compiler/sql/naming.ts"
-import { writtenSublink } from "#compiler/sql/written.ts"
+import { writtenCorrelated } from "#compiler/sql/written.ts"
 import { headValue } from "#compiler/write/insert/stamp.ts"
 
 /** The constraint every clock guard's refusal of an insert reports, its trigger's name on its table. */
@@ -286,14 +286,14 @@ const guarded = (
 				[
 					target(
 						or([
-							exists(writtenSublink, () =>
+							exists(writtenCorrelated, () =>
 								simpleSelect(
 									[],
 									[cteRef(grouping)],
 									[binary("<>", col(grouping, lo), col(grouping, hi))]
 								)
 							),
-							exists(writtenSublink, () =>
+							exists(writtenCorrelated, () =>
 								simpleSelect(
 									[],
 									[cteRef(upserted), cteRef(grouping)],
@@ -347,8 +347,7 @@ const givenRows = (
 			operandSelect(distinctCore(mapNonEmpty(targets, target), from, [])),
 			mapNonEmpty(stampedFields(clock), (_, i) => `c${i + 1}`)
 		),
-		alias,
-		false
+		alias
 	)
 
 /** The insert guard of one clock (see the header): the head set from the statement's distinct keys and instants and

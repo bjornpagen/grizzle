@@ -108,7 +108,7 @@ const statementOf = (form: Form) =>
 			"keyed",
 			core(
 				[targetAs(one(1n), "y")],
-				[derived(queryOf(form), "d", false)],
+				[derived(queryOf(form), "d")],
 				[eq(col("d", "x"), param(1, types.integer))]
 			)
 		)

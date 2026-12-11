@@ -14,7 +14,6 @@ import {
 	col,
 	definedCte,
 	definedRefAs,
-	derived,
 	eq,
 	keyedSet,
 	param,
@@ -24,6 +23,7 @@ import {
 	targetAs,
 	types
 } from "#compiler/sql/build.ts"
+import { derivedAs } from "#test/support/sql.ts"
 
 /** What a case of the property reaches. */
 export type TreeFeature =
@@ -165,7 +165,7 @@ export const treeStatement = (c: TreeCase): Select => {
 	const entry = (e: TreeEntry, at: number): FromSource =>
 		e.kind === "scan"
 			? definedRefAs(cte, entryAlias(at))
-			: derived(
+			: derivedAs(
 					{
 						...select(
 							keyedSet(

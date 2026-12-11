@@ -68,9 +68,9 @@ import {
 	definedCte,
 	type DefinedCte,
 	definedRefAs,
-	derived,
 	eq,
 	keyedSet,
+	lateralDerived,
 	lit,
 	or,
 	qualifiedCall,
@@ -404,18 +404,22 @@ export const parentEvaluations = (
 			}
 			defect(`the parent's column ${name} in the environment of a read of its evaluation`)
 		}
-		const from = definedRefAs(evaluation, at)
-		const query = select(
-			keyedSet(
-				evaluation.attributes.map((c) => target(col(at, c))),
-				[from],
-				evaluation.keys.map((k) => cx.equal(k.type, col(at, k.column), valueAt(k.name))),
-				"a call's one row at its parent's values"
+		const query = cx.lateralQuery((inside) =>
+			namedQuery(
+				select(
+					keyedSet(
+						evaluation.attributes.map((c) => target(col(at, c))),
+						[definedRefAs(evaluation, at)],
+						evaluation.keys.map((k) => inside.equal(k.type, col(at, k.column), valueAt(k.name))),
+						"a call's one row at its parent's values"
+					)
+				),
+				columns
 			)
 		)
 		const alias = cx.relationAlias(origin)
 		return {
-			from: [derived(namedQuery(query, columns), alias, true)],
+			from: [lateralDerived(query, alias, true)],
 			attributes: mapNonEmpty([first, ...rest], (c) => col(alias, c))
 		}
 	}
@@ -460,7 +464,14 @@ const definedParentEvaluation = (
 				...demand.map((c) => target(columnIn(keyMap, c.name))),
 				...evaluated.map((c) => target(col(at, c)))
 			],
-			[keys.item, derived(namedQuery(evaluationQuery(read, cx, env), evaluated), at, true)],
+			[
+				keys.item,
+				lateralDerived(
+					cx.lateralQuery((inside) => namedQuery(evaluationQuery(read, inside, env), evaluated)),
+					at,
+					true
+				)
+			],
 			[],
 			"a call's one row at each of its parents' keys"
 		)

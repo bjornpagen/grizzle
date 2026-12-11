@@ -221,13 +221,13 @@ export const foldCase = (sketch: FoldSketch, twin: boolean): FoldCase => {
 		const below = width
 		top = core(
 			targetsOf(level)((at) => col(alias, `c${(at % below) + 1}`)),
-			[derived(namedQuery(operandSelect(top), columnsOf(below)), alias, false)],
+			[derived(namedQuery(operandSelect(top), columnsOf(below)), alias)],
 			guard(twin)
 		)
 		width = level.terms.length
 	}
 	const q = `r${sketch.levels.length}`
-	const read = derived(namedQuery(operandSelect(top), columnsOf(width)), q, false)
+	const read = derived(namedQuery(operandSelect(top), columnsOf(width)), q)
 	const picked = Arr.map(sketch.picks, (p) => `c${(p % width) + 1}`)
 	const once = nonEmpty(Arr.dedupe(picked), "the picks, each once")
 	const reading = (columns: Arr.NonEmptyReadonlyArray<string>): SetCore =>

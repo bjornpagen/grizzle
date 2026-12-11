@@ -18,7 +18,6 @@ import { readConditions, selectColumns } from "#compiler/sql/ast.ts"
 import {
 	amongInside,
 	col,
-	derived,
 	keyedRead,
 	keyedSet,
 	operandSelect,
@@ -29,7 +28,8 @@ import {
 } from "#compiler/sql/build.ts"
 import { withAmong } from "#compiler/sql/identity.ts"
 import { identityHooks, probedKeyAt, transformStatement } from "#compiler/sql/transform.ts"
-import { writtenSublink } from "#compiler/sql/written.ts"
+import { writtenCorrelated } from "#compiler/sql/written.ts"
+import { derivedAs } from "#test/support/sql.ts"
 
 /** How many columns a level's membership reads. */
 type Arity = 2 | 3
@@ -57,7 +57,7 @@ interface RowsOf {
 
 /** `(<alias>.<column>, ...) among <rows>`, each column compared with its key. */
 const amongOf = (alias: string, columns: Arr.NonEmptyReadonlyArray<string>, rows: RowsOf): Among =>
-	amongInside(writtenSublink, () => ({
+	amongInside(writtenCorrelated, () => ({
 		columns: Arr.map(Arr.zip(columns, rows.keys), ([c, k]) => ({
 			expr: col(alias, c),
 			key: col(rows.alias, k),
@@ -99,7 +99,7 @@ export const amongStatementOf = (c: AmongCase): Select => {
 					target(col("d", "b")),
 					target(col("d", "f"))
 				],
-				[table("app", "s", "s1"), derived(step, "d", true)],
+				[table("app", "s", "s1"), derivedAs(step, "d", true)],
 				[],
 				"a read of S beside its step's rows of T"
 			),

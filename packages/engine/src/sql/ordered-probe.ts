@@ -1,5 +1,11 @@
 import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
-import type { Expr, FromItem, OperandSelect, OrderItem, SublinkScope } from "#compiler/sql/ast.ts"
+import type {
+	Expr,
+	FromItem,
+	OperandSelect,
+	OrderItem,
+	CorrelatedScope
+} from "#compiler/sql/ast.ts"
 import {
 	asc,
 	binary,
@@ -45,8 +51,8 @@ const walks: { readonly [C in ProbeCut]: (order: Expr) => OrderItem } = {
 	">=": asc
 }
 
-/** The probe's scalar subquery, the probe (`OrderedProbe`) `build` makes in the scope inside it (sql/ast.ts SublinkScope). */
-export const orderedProbe = <S extends SublinkScope>(
+/** The probe's scalar subquery, the probe (`OrderedProbe`) `build` makes in the scope inside it (sql/ast.ts CorrelatedScope). */
+export const orderedProbe = <S extends CorrelatedScope>(
 	inside: S,
 	build: (inside: S) => OrderedProbe
 ): Expr =>

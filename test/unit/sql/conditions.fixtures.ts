@@ -172,7 +172,7 @@ export const queryOf = (c: CoreShape, mark: (e: Expr, items: number) => Expr): S
 	const sourceOf = (s: SourceShape, alias: string): FromSource =>
 		s.kind === "table"
 			? table("s", "t", alias)
-			: derived(namedQuery(operandSelect(core([one], ...partsOf(s.core))), ["c1"]), alias, false)
+			: derived(namedQuery(operandSelect(core([one], ...partsOf(s.core))), ["c1"]), alias)
 	const partsOf = (shape: CoreShape): readonly [ReadonlyArray<FromItem>, ReadonlyArray<Expr>] => {
 		const items = shape.from.length
 		const from = Arr.map(shape.from, (item, i): FromItem => {

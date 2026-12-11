@@ -57,16 +57,18 @@ import {
 	cast,
 	col,
 	derived,
+	lateralDerived,
 	lit,
 	provedCore,
 	provedSelect,
+	rewrittenDerived,
+	rowCount,
 	select,
 	simpleSelect,
 	target,
 	targetAs,
 	types,
-	unitTargets,
-	rowCount
+	unitTargets
 } from "#compiler/sql/build.ts"
 import type { NameOrigin } from "#compiler/sql/naming.ts"
 
@@ -232,15 +234,18 @@ const fenceOf = (
 		name: targetColumnName(t) ?? defect("a plain scan's output, a column of its table, named"),
 		fresh: cx.supply.column(origin)
 	}))
-	const ordered = streamOf({ ...body, targets: outputs.map((o) => targetAs(o.expr, o.fresh)) })
+	/** The stream LATERAL to the anchors' row, built in the scope inside it: a scan of one relation, holding no WITH. */
+	const ordered = cx.lateralQuery(() =>
+		streamOf({ ...body, targets: outputs.map((o) => targetAs(o.expr, o.fresh)) })
+	)
 	const stream = cx.relationAlias(origin)
 	const fence = provedSelect(
 		"keyed",
 		outputs.map((o) => targetAs(col(stream, o.fresh), o.name)),
-		[anchor, derived(ordered, stream, true)],
+		[anchor, lateralDerived(ordered, stream, true)],
 		[]
 	)
-	return { fence, ordered, distance }
+	return { fence, ordered: ordered.query, distance }
 }
 
 /**
@@ -258,7 +263,7 @@ const anchoredVector = (
 			return { value: vector.vector, anchor: undefined }
 		case "keyed": {
 			const alias = cx.relationAlias(origin)
-			return { value: col(alias, vector.column), anchor: derived(vector.read, alias, false) }
+			return { value: col(alias, vector.column), anchor: derived(vector.read, alias) }
 		}
 	}
 }
@@ -325,7 +330,7 @@ const carried = (
 			return undefined
 		}
 		return {
-			source: derived(inner.query, source.alias, source.lateral),
+			source: rewrittenDerived(source, () => inner.query),
 			value: col(source.alias, inner.column)
 		}
 	}
@@ -512,7 +517,7 @@ export const approximateLowerer =
 		const distanceColumn = widened.column
 		const input: InputSource = {
 			...region,
-			item: derived(widened.query, region.item.alias, region.item.lateral),
+			item: rewrittenDerived(region.item, () => widened.query),
 			columns: [...region.columns, distanceColumn]
 		}
 		const scope = extendEnv(env, [[projection.input.id, input.map]])

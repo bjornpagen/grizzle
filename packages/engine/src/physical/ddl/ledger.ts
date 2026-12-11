@@ -45,7 +45,7 @@ import {
 	types
 } from "#compiler/sql/build.ts"
 import { installedTypes } from "#compiler/sql/type-schemas.ts"
-import { writtenSublink } from "#compiler/sql/written.ts"
+import { writtenCorrelated } from "#compiler/sql/written.ts"
 
 /** The migrations ledger's table of its folders, which the naming door names (identity.ledger). */
 export const ledgerTableName: string = identifierOf(identity.ledger())
@@ -300,7 +300,7 @@ const verdictName = "verdict"
 export const headAdmits = (schema: string, fingerprint: Expr): Expr => {
 	const head = "r1"
 	return firstNonNull([
-		subquery(writtenSublink, () =>
+		subquery(writtenCorrelated, () =>
 			simpleSelect(
 				[target(and([col(head, "complete"), eq(col(head, "target"), digestOfHex(fingerprint))]))],
 				[table(schema, ledgerHeadTableName, head)],
@@ -319,7 +319,7 @@ export const headAdmits = (schema: string, fingerprint: Expr): Expr => {
  */
 export const snapshotRefusal = (schema: string, fingerprint: Expr): Expr => {
 	const guard = "r3"
-	return subquery(writtenSublink, () =>
+	return subquery(writtenCorrelated, () =>
 		simpleSelect(
 			[target(lit.bool(false))],
 			[
@@ -427,7 +427,7 @@ export const snapshotGuardDdl = (schema: string): readonly [PlFunction, Revoke] 
 	/** Whether the ledger's run holds the Db's target (runDdl), probed at its key: a statement of its own, which the
 	 * guard plans and runs only where the head does not admit the Db, so a call at the latest target plans no read of the
 	 * run. */
-	const inRun: Expr = exists(writtenSublink, () =>
+	const inRun: Expr = exists(writtenCorrelated, () =>
 		simpleSelect(
 			[target(lit.bool(true))],
 			[table(schema, ledgerRunTableName, run)],
@@ -435,7 +435,7 @@ export const snapshotGuardDdl = (schema: string): readonly [PlFunction, Revoke] 
 		)
 	)
 	const read: Expr = firstNonNull([
-		subquery(writtenSublink, () =>
+		subquery(writtenCorrelated, () =>
 			simpleSelect(
 				[
 					target({

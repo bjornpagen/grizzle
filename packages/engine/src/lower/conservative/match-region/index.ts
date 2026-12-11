@@ -52,7 +52,16 @@ import {
 import { lowerExpr } from "#compiler/lower/conservative/expr/index.ts"
 import { columnType } from "#compiler/runtime/lower/columns.ts"
 import type { Expr, FromSource, Target } from "#compiler/sql/ast.ts"
-import { col, derived, select, target, targetAs, unitTargets } from "#compiler/sql/build.ts"
+import {
+	col,
+	lateralDerived,
+	rewrittenDerived,
+	rewrittenLateral,
+	select,
+	target,
+	targetAs,
+	unitTargets
+} from "#compiler/sql/build.ts"
 import { namedQuery } from "#compiler/sql/naming.ts"
 
 type Region = NodeOf<"MatchRegion">
@@ -167,7 +176,7 @@ const withLawColumns = (
 		scan.distinct === false
 			? { ...scan, targets: [...scan.targets, ...lawTargets] }
 			: { ...scan, targets: extendNonEmpty(scan.targets, lawTargets) }
-	const widened = derived({ ...item.query, body }, item.alias, item.lateral)
+	const widened = rewrittenDerived(item, (q) => ({ ...q, body }))
 	return {
 		source: {
 			...source,
@@ -953,7 +962,7 @@ const placeEvaluation = (
 	items: Array<FromSource>
 ): NonEmptyReadonlyArray<Expr> => {
 	const origin = { kind: "node", node: read.id } as const
-	const query = evaluationQuery(read, cx, env)
+	const query = cx.lateralQuery((inside) => evaluationQuery(read, inside, env))
 	const alias = cx.relationAlias(origin)
 	const [first, ...rest] = Array.from({ length: evaluationWidth(read) }, () =>
 		cx.supply.column(origin)
@@ -961,7 +970,13 @@ const placeEvaluation = (
 	if (first === undefined) {
 		defect("a call's row, of at least one field")
 	}
-	items.push(derived(namedQuery(query, [first, ...rest]), alias, true))
+	items.push(
+		lateralDerived(
+			rewrittenLateral(query, (q) => namedQuery(q, [first, ...rest])),
+			alias,
+			true
+		)
+	)
 	return mapNonEmpty([first, ...rest], (c) => col(alias, c))
 }
 

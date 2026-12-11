@@ -203,20 +203,14 @@ const lowerRecursive: NodeLowerer<"Recursive"> = (node, cx, env) => {
 	const map = namedMap(alias, named)
 	return {
 		...provedSelect("keyed", headingTargets(node.heading, map), [cteRefAs(cte, alias)], []),
-		with: {
-			kind: "ctes",
-			recursive: true,
-			ctes: [
-				{
-					name: cte,
-					query: namedQuery(
-						body,
-						named.map((n) => n.column)
-					),
-					materialized: "planner"
-				}
-			]
-		}
+		with: cx.heldRecursion({
+			name: cte,
+			query: namedQuery(
+				body,
+				named.map((n) => n.column)
+			),
+			materialized: "planner"
+		})
 	}
 }
 

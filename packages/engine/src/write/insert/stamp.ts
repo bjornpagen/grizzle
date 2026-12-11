@@ -202,12 +202,11 @@ export const headStampsCte = (
 							operandSelect(
 								core(
 									aggregated.map((a) => targetAs(a.value, a.column)),
-									[derived(namedQuery(children, names.child), distinct, false)],
+									[derived(namedQuery(children, names.child), distinct)],
 									[]
 								)
 							),
-							arrays,
-							false
+							arrays
 						),
 						{
 							kind: "function",

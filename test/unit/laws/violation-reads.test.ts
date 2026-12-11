@@ -172,11 +172,9 @@ export const aRulesCheckOverEveryRowReadsEachStoredTableNeverAViewInOneChainOfLo
 				why: "A rule's check is its violation query lowered by the oracle baseline again, each definition a query of its own joined to the level that reads it by PostgreSQL's estimates, as follow-up 4's binding-fit checks were; it fails the first box by its loose joins."
 			},
 			{
-				file: "packages/engine/src/lower/shapes/region/index.ts",
-				original:
-					"\t\t\t\t\t\t: readAt(cx, env, source, equalities, (node, at) => cx.sourceAs(node, at, true))\n",
-				replacement:
-					"\t\t\t\t\t\t: readAt(cx, env, source, equalities, (node, at) => cx.sourceAs(node, at, false))\n",
+				file: "packages/engine/src/lower/conservative/context.ts",
+				original: '\t\t\tbefore === "each" ? true : this.#lateralOf(node, before),\n',
+				replacement: '\t\t\tbefore === "each" ? false : this.#lateralOf(node, before),\n',
 				why: "A key set reads its step uncorrelated beside the distinct keys of the rows before it (lower/shapes/region keySetOf), a stored table joined to them by PostgreSQL's estimates, never a lookup at each key; the nested case's key set fails the first box by its loose joins."
 			}
 		]

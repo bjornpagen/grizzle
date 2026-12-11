@@ -74,19 +74,13 @@ const recursiveForm = (rec: NodeOf<"Recursive">, cx: LowerContext, env: Env): Se
 	const step = stateTerm(cx.withFeedback(rec, cte.name, cte.columns), rec, rec.step, env)
 	return {
 		...select(readState(cx, rec, cte)),
-		with: {
-			kind: "ctes",
-			recursive: true,
-			ctes: [
-				{
-					name: cte.name,
-					query: namedQuery(
-						select({ kind: "setOp", op: "UNION", arms: [base, step] }),
-						cte.columns.map((c) => c.column)
-					),
-					materialized: "planner"
-				}
-			]
-		}
+		with: cx.heldRecursion({
+			name: cte.name,
+			query: namedQuery(
+				select({ kind: "setOp", op: "UNION", arms: [base, step] }),
+				cte.columns.map((c) => c.column)
+			),
+			materialized: "planner"
+		})
 	}
 }

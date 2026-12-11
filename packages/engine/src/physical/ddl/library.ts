@@ -50,6 +50,7 @@ import {
 	cast,
 	col,
 	core,
+	correlatedQuery,
 	countStar,
 	cte,
 	cteRef,
@@ -62,6 +63,7 @@ import {
 	groupArray,
 	gt,
 	isIn,
+	lateralDerived,
 	le,
 	lit,
 	lt,
@@ -83,7 +85,7 @@ import {
 import { definitionDigest } from "#compiler/sql/definition.ts"
 import { freshNames, NameSupply } from "#compiler/sql/naming.ts"
 import { inertVisitor, visitExpr } from "#compiler/sql/transform.ts"
-import { writtenSublink } from "#compiler/sql/written.ts"
+import { writtenCorrelated } from "#compiler/sql/written.ts"
 
 /** A library function's body: its parameters, read by position in it, its result type and its expression. */
 interface LibraryBody {
@@ -173,20 +175,25 @@ const tableOf = (
 	columns: Columns,
 	sources: ReadonlyArray<FromItem>,
 	lateral: boolean
-): Table => ({
-	source: derived(
-		operandSelect(
-			core(
-				columns.map(([name, value]) => targetAs(value, relation.column(name))),
-				sources,
-				[]
-			)
-		),
-		relation.alias,
-		lateral
-	),
-	read: relation.read
-})
+): Table => {
+	const query = operandSelect(
+		core(
+			columns.map(([name, value]) => targetAs(value, relation.column(name))),
+			sources,
+			[]
+		)
+	)
+	return {
+		source: lateral
+			? lateralDerived(
+					{ query: correlatedQuery(writtenCorrelated, () => query), holds: "nothing" },
+					relation.alias,
+					true
+				)
+			: derived(query, relation.alias),
+		read: relation.read
+	}
+}
 
 /** A derived table of `what` over `sources` (`tableOf`), its names minted by `names`. */
 const table = (
@@ -596,7 +603,7 @@ const resolveReferenceDefinition = (): LibraryBody => {
 	return {
 		params: resolutionParams,
 		returns: types.text,
-		body: subquery(writtenSublink, () =>
+		body: subquery(writtenCorrelated, () =>
 			operandSelect(
 				core([targetAs(target, names.column(internal("resolved reference")))], sources, [])
 			)
@@ -614,7 +621,7 @@ const resolveReferenceDefinition = (): LibraryBody => {
 const resolvedWithinDefinition = (): LibraryBody => {
 	const names = new NameSupply(freshNames)
 	const { sources, target, climbed } = resolution(names)
-	const within: Expr = arrayInside(writtenSublink, () =>
+	const within: Expr = arrayInside(writtenCorrelated, () =>
 		select(
 			provedCore(
 				"oneRow",
@@ -627,7 +634,7 @@ const resolvedWithinDefinition = (): LibraryBody => {
 	return {
 		params: resolutionParams,
 		returns: defined(arrayOf(types.text), "a text array type"),
-		body: subquery(writtenSublink, () =>
+		body: subquery(writtenCorrelated, () =>
 			operandSelect(
 				core([targetAs(within, names.column(internal("targets within the base")))], sources, [])
 			)
@@ -670,7 +677,7 @@ const cutDefinition = (fn: "cutBefore" | "cutFrom"): LibraryBody => {
 			{ name: "chars", type: types.text }
 		],
 		returns: types.text,
-		body: subquery(writtenSublink, () =>
+		body: subquery(writtenCorrelated, () =>
 			operandSelect(core([targetAs(cut, names.column(internal("cut")))], [series], []))
 		)
 	}
@@ -915,8 +922,7 @@ const decodedPathDefinition = (): LibraryBody => {
 			),
 			groupBy: [d("one")]
 		}),
-		wholeNames.alias,
-		false
+		wholeNames.alias
 	)
 	const segment = relationOf(names, "written segments", ["g"])
 	const segments: FromSource = {
@@ -943,7 +949,7 @@ const decodedPathDefinition = (): LibraryBody => {
 		)
 	])
 	const w = wholeNames.read
-	const decodedArray: Expr = arrayInside(writtenSublink, () =>
+	const decodedArray: Expr = arrayInside(writtenCorrelated, () =>
 		select(
 			provedCore(
 				"oneRow",
@@ -951,7 +957,7 @@ const decodedPathDefinition = (): LibraryBody => {
 				[whole],
 				[
 					w("ok"),
-					notExists(writtenSublink, () =>
+					notExists(writtenCorrelated, () =>
 						operandSelect(
 							core(
 								[targetAs(integer(1), names.column(internal("written dot segment")))],
@@ -967,7 +973,7 @@ const decodedPathDefinition = (): LibraryBody => {
 	return {
 		params: [{ name: "path", type: types.text }],
 		returns: defined(arrayOf(types.text), "a text array type"),
-		body: subquery(writtenSublink, () =>
+		body: subquery(writtenCorrelated, () =>
 			select(
 				provedCore(
 					"oneRow",
@@ -1590,7 +1596,7 @@ const xsdPatternDefinition = (): LibraryBody => {
 	return {
 		params: [{ name: "pattern", type: types.text }],
 		returns: types.boolean,
-		body: subquery(writtenSublink, () => last)
+		body: subquery(writtenCorrelated, () => last)
 	}
 }
 

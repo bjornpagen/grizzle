@@ -16,7 +16,7 @@ import { Array as Arr, Effect } from "effect"
 import type { Among, SqlStatement } from "#compiler/sql/ast.ts"
 import { amongInside as amongOf, col, exprText } from "#compiler/sql/build.ts"
 import { amongIdentity } from "#compiler/sql/identity.ts"
-import { writtenSublink } from "#compiler/sql/written.ts"
+import { writtenCorrelated } from "#compiler/sql/written.ts"
 import { statementGen } from "#test/support/kernel/sqlgen.ts"
 import { sqlCatalog } from "#test/unit/sql/audit/catalog.ts"
 import { expressions, reversed } from "#test/unit/sql/identity.fixtures.ts"
@@ -53,7 +53,7 @@ export const anExpressionsTextAndAMembershipsIdentityAreTheirStructuresWhichever
 				) {
 					const targets = s.body.targets
 					const body = s.body
-					const among: Among = amongOf(writtenSublink, () => ({
+					const among: Among = amongOf(writtenCorrelated, () => ({
 						columns: Arr.map(targets, (t) => ({
 							expr: col("m", "k"),
 							key: t.expr,

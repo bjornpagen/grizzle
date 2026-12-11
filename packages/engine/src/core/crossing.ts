@@ -259,6 +259,55 @@ const literalZero = (e: unknown): boolean =>
 	e["value"]["value"] === 0n
 
 /**
+ * Whether a recorded query's level holds a WITH (LowerContext holds, as recorded): its own, or a set arm's, a nested
+ * body's or a derived table's that is not LATERAL, at any depth; never a LATERAL derived table's or a sub-link's.
+ */
+const levelHoldsWith = (query: unknown): boolean => {
+	if (!isPlainRecord(query)) {
+		return false
+	}
+	switch (query["kind"]) {
+		case "select": {
+			const w = query["with"]
+			return (isPlainRecord(w) && w["kind"] === "ctes") || levelHoldsWith(query["body"])
+		}
+		case "core": {
+			const from = query["from"]
+			return isList(from) && from.some(levelHoldsWith)
+		}
+		case "setOp": {
+			const arms = query["arms"]
+			return isList(arms) && arms.some(levelHoldsWith)
+		}
+		case "joins": {
+			const steps = query["steps"]
+			return (
+				levelHoldsWith(query["first"]) ||
+				(isList(steps) && steps.some((st) => isPlainRecord(st) && levelHoldsWith(st["source"])))
+			)
+		}
+		case "derived":
+			return query["lateral"] === false && levelHoldsWith(query["query"])
+		default:
+			return false
+	}
+}
+
+/**
+ * Each LATERAL derived table records what its query holds of the outer row (sql/ast.ts DerivedTable `holds`):
+ * `outerRow` where its level holds a WITH, which a recorded lowering placed there as a holding of the outer row's
+ * nodes, else `nothing`.
+ */
+const lateralHolds = everyNode((node) =>
+	node["kind"] === "derived" &&
+	Object.hasOwn(node, "lateral") &&
+	node["lateral"] !== false &&
+	!Object.hasOwn(node, "holds")
+		? { ...node, holds: levelHoldsWith(node["query"]) ? "outerRow" : "nothing" }
+		: node
+)
+
+/**
  * Each query whose OFFSET is the literal 0 is fenced by a barrier, its OFFSET none: before sql/ast.ts Fence, a literal
  * OFFSET 0 was the one spelling of a fence, which every reader took for none (sql/bind.ts fenceOnly, the isolation
  * extract's keepsEveryRow), and the barrier prints it as it printed.
@@ -1871,6 +1920,14 @@ export const crossings: NonEmptyReadonlyArray<Crossing> = [
 		change:
 			"lane TRGM-INDEX gave a CREATE EXTENSION its version (sql/ast.ts ExtensionVersion, pg_trgm's pinned at 1.6), a GIN match's access its columns, an OR of a call pattern's matches over several (LevelAccess `search` `columns`), and a workload's access the use pattern match: each recorded CREATE EXTENSION its control file's default, as it was created, and each recorded search its one column, by extensionsVersioned; no committed record holds a pattern match",
 		step: extensionsVersioned
+	},
+	{
+		pin: "a535d5b79251bb3ea0cb8999d1eec3712868daac",
+		from: "14:ee8aa84e323df65c47b2aace3fe2133728f43204043340217b0d6cdfb7828f23",
+		to: "14:0000000000000000000000000000000000000000000000000000000000000000",
+		change:
+			"lane LATERAL-CTE branded the query a LATERAL derived table holds (sql/ast.ts DerivedTable, CorrelatedQuery, a phantom member) and recorded on it what that query holds of the outer row (`holds`: outerRow, a holding of the outer row's nodes, or nothing): the step gives each recorded LATERAL derived table `outerRow` where its level holds a WITH, else `nothing`",
+		step: lateralHolds
 	}
 ]
 

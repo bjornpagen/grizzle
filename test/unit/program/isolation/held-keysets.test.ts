@@ -114,7 +114,7 @@ const keptOf = (c: Case): Cte => {
 			...grouped(
 				core(
 					[targetAs(col("u", "key"), "key")],
-					[derived(namedQuery(operandSelect(operandUnionAll(arms)), ["key", "tag"]), "u", false)],
+					[derived(namedQuery(operandSelect(operandUnionAll(arms)), ["key", "tag"]), "u")],
 					[]
 				),
 				[col("u", "key")]

@@ -32,7 +32,7 @@ import {
 	visitSelect
 } from "#compiler/sql/transform.ts"
 import { installedTypes } from "#compiler/sql/type-schemas.ts"
-import { writtenSublink } from "#compiler/sql/written.ts"
+import { writtenCorrelated } from "#compiler/sql/written.ts"
 
 /** Whether an expression is a leaf: a literal, a column or a parameter. */
 const isLeaf = (e: Expr): boolean =>
@@ -261,7 +261,7 @@ export const firstPlaceholders: readonly [FirstPlaceholder, ...Array<FirstPlaceh
 	},
 	{
 		place: "a WHERE after a relation input's count",
-		expr: exists(writtenSublink, () =>
+		expr: exists(writtenCorrelated, () =>
 			operandSelect(
 				core(
 					[],
@@ -273,11 +273,11 @@ export const firstPlaceholders: readonly [FirstPlaceholder, ...Array<FirstPlaceh
 	},
 	{
 		place: "a derived table after it",
-		expr: exists(writtenSublink, () =>
+		expr: exists(writtenCorrelated, () =>
 			operandSelect(
 				core(
 					[target(param(1, types.integer))],
-					[derived(unreadable(operandSelect(core([target(col("t", "c"))], [], []))), "d", false)],
+					[derived(unreadable(operandSelect(core([target(col("t", "c"))], [], []))), "d")],
 					[]
 				)
 			)
@@ -285,7 +285,7 @@ export const firstPlaceholders: readonly [FirstPlaceholder, ...Array<FirstPlaceh
 	},
 	{
 		place: "a set operation's arm after it",
-		expr: exists(writtenSublink, () =>
+		expr: exists(writtenCorrelated, () =>
 			operandSelect(
 				setOperation("UNION", [
 					core([target(param(1, types.integer))], [], []),

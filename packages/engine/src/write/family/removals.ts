@@ -116,7 +116,7 @@ import {
 } from "#compiler/sql/build.ts"
 import { assignments } from "#compiler/sql/generation.ts"
 import { internal, namedQuery } from "#compiler/sql/naming.ts"
-import { writtenSublink } from "#compiler/sql/written.ts"
+import { writtenCorrelated } from "#compiler/sql/written.ts"
 import { isDeletedFact } from "#compiler/write/delete/exact.ts"
 import {
 	type CopyInto,
@@ -475,8 +475,7 @@ const overlaid = <R>(
 							),
 							[...values.values(), tag]
 						),
-						u,
-						false
+						u
 					)
 				],
 				[]
@@ -1322,7 +1321,7 @@ const deferringFacts = (
 			(f) => col(x, columnAt(d.facts, fieldColumnKey(f)))
 		)
 		const compared = d.as === "inserts" ? d.slot.heading : groupFields
-		const stored = notExists(writtenSublink, () =>
+		const stored = notExists(writtenCorrelated, () =>
 			simpleSelect(
 				[target(one)],
 				[tableAs(w, memberName, y)],
@@ -1707,7 +1706,7 @@ const redraw = (
 	const notRemoved = (m: string, g: string): ReadonlyArray<Expr> =>
 		read.removed.map((removed) => {
 			const x = w.cx.supply.relation(internal("not removed"))
-			return notExists(writtenSublink, () =>
+			return notExists(writtenCorrelated, () =>
 				simpleSelect(
 					[target(one)],
 					[cteRefAs(removed.name, x)],
@@ -2107,7 +2106,7 @@ const barrierOf = (w: WriteContext, ctes: Array<Cte>, deletions: ReadonlyArray<s
 	const name = w.cx.supply.relation(internal("deletions finished"))
 	const column = w.cx.supply.column(internal("deletions"))
 	const [first, ...rest] = deletions.map((d): Expr =>
-		subquery(writtenSublink, () => simpleSelect([target(countStar())], [cteRef(d)], []))
+		subquery(writtenCorrelated, () => simpleSelect([target(countStar())], [cteRef(d)], []))
 	)
 	const total =
 		first === undefined ? lit.int(0, types.bigint) : rest.reduce((a, b) => binary("+", a, b), first)
@@ -2215,7 +2214,7 @@ const writtenOf = (
 										)
 									])
 						],
-						[derived(namedQuery(operandSelect(operandUnionAll(arms)), [...values, tag]), d, false)],
+						[derived(namedQuery(operandSelect(operandUnionAll(arms)), [...values, tag]), d)],
 						[]
 					),
 					member.layout.key.map((_, i) => valueAt(i))
@@ -3518,7 +3517,7 @@ const mergedWrite = (
 				rank: refusalRank.change,
 				when: [
 					and([
-						notExists(writtenSublink, () =>
+						notExists(writtenCorrelated, () =>
 							simpleSelect(
 								[target(one)],
 								[cteRefAs(update, u)],
@@ -3531,7 +3530,7 @@ const mergedWrite = (
 								]
 							)
 						),
-						notExists(writtenSublink, () =>
+						notExists(writtenCorrelated, () =>
 							simpleSelect(
 								[target(one)],
 								[cteRefAs(rows.name, r)],

@@ -22,8 +22,7 @@ import {
 	type InputSource,
 	type LowerContext,
 	noRestriction,
-	restrictedEnv,
-	withLeading
+	restrictedEnv
 } from "#compiler/lower/conservative/context.ts"
 import { keySetCore, type RowKeys } from "#compiler/lower/conservative/keys.ts"
 import type { AtLeft } from "#compiler/lower/conservative/semi-join/exists.ts"
@@ -69,8 +68,7 @@ export const drivenSemiJoin = (
 				[]
 			)
 		),
-		keysAlias,
-		false
+		keysAlias
 	)
 	const read = readPerDrivingRow(
 		cx,
@@ -141,24 +139,22 @@ export const readPerDrivingRow = (
 	restriction: ColumnEqualities,
 	origin: NameOrigin
 ): InputSource => {
-	const placed = atRowWalk(cx, node, env, restriction)
-	const source = cx.source(node, placed.env)
 	const heading = cx.narrowing.heading(node)
-	const kept = equalitiesOver(
-		cx,
-		heading,
-		source.map,
-		restriction.filter((e) => !placed.held.includes(e))
-	)
-	return cx.wrapAs(
-		withLeading(
+	const query = cx.lateralQuery((inside) => {
+		const placed = atRowWalk(inside, node, env, restriction)
+		const source = inside.source(node, placed.env)
+		const kept = equalitiesOver(
+			inside,
+			heading,
+			source.map,
+			restriction.filter((e) => !placed.held.includes(e))
+		)
+		return inside.leadRowCtes(
 			headingRead(heading, source.map, source.item, kept.conditions, kept.among),
 			placed.ctes
-		),
-		heading,
-		origin,
-		true
-	)
+		)
+	})
+	return cx.wrapLateral(query, heading, origin, true)
 }
 
 /**
@@ -171,8 +167,8 @@ export const readPerDrivingRow = (
  * driver row, and an existence test's right side at its left side's values (semi-join/exists.ts AtLeft), are read
  * so.
  */
-export const atRowWalk: AtLeft = (cx, node, env, restriction) => {
-	const holding = cx.openCtes<RelNode>()
+export const atRowWalk: AtLeft = (cx: LowerContext, node, env, restriction) => {
+	const holding = cx.openRowCtes()
 	const placed = pushedInto(cx, node, restriction, "held", holding)
 	const within = heldEnv(
 		restrictedEnv(

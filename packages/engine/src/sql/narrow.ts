@@ -24,6 +24,7 @@ import {
 	targetColumnName,
 	type WithClause
 } from "#compiler/sql/ast.ts"
+import { rewrittenDerived } from "#compiler/sql/build.ts"
 import { blockReads, type ReadOwner, statementReads } from "#compiler/sql/scope.ts"
 import {
 	aggregatesAll,
@@ -286,7 +287,7 @@ const narrowHooks = (reads: Reads): AstHooks => ({
 	fromSource: (source, original) => {
 		if (source.kind === "derived" && original.kind === "derived") {
 			const query = narrowedListed(source.query, reads.get(original) ?? none)
-			return query === source.query ? source : { ...source, query }
+			return query === source.query ? source : rewrittenDerived(source, () => query)
 		}
 		if (source.kind === "probe" && original.kind === "probe") {
 			return narrowedProbe(source, reads.get(original) ?? none)

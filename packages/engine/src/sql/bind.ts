@@ -92,10 +92,12 @@ import {
 	clauseFree,
 	closedSearchPath,
 	type ContextClaims,
+	type CorrelatedScope,
 	type CreateFunction,
 	type Cte,
 	type CteBody,
 	type Delete,
+	type DerivedTable,
 	type DrivenColumn,
 	type Expr,
 	type Fence,
@@ -162,12 +164,14 @@ import {
 	call,
 	col,
 	core,
+	correlatedQuery,
 	derived,
 	distinctConjuncts,
 	distinctCore,
 	eq,
 	exprText,
 	keyedRead,
+	lateralDerived,
 	lit,
 	nestedConjuncts,
 	noNegativeZero,
@@ -176,6 +180,7 @@ import {
 	operandUnionAll,
 	or,
 	qualifiedCall,
+	rewrittenDerived,
 	rewrittenInside,
 	sameTypeRef,
 	select,
@@ -267,7 +272,7 @@ import {
 	type Uncast,
 	uncastComparisons
 } from "#compiler/sql/uncast.ts"
-import { writtenSublink } from "#compiler/sql/written.ts"
+import { writtenCorrelated } from "#compiler/sql/written.ts"
 
 /** What a B-tree holds of a column the binding classifies: many values, or few (a roster's codes, a boolean), whose share
  * of the rows no index bounds, a filter beside a binding; a range's is its own kind (BindColumn `range`). */
@@ -1545,7 +1550,7 @@ class HeldTargetCount extends ColumnCount {
 			this.#hold({ table: source.alias, column, expr: t.expr })
 			return false
 		})
-		super.source({ ...source, query: { ...query, body: { ...body, targets: kept } } })
+		super.source(rewrittenDerived(source, () => ({ ...query, body: { ...body, targets: kept } })))
 		return source
 	}
 }
@@ -2895,7 +2900,7 @@ const gatedBinding = (
 		}
 		case "any": {
 			const [element] = itemsOf(b, elements)
-			const value = arrayInside(writtenSublink, () =>
+			const value = arrayInside(writtenCorrelated, () =>
 				select(
 					distinctCore(
 						[target(element)],
@@ -3904,7 +3909,7 @@ const amongEntries = (
 		const alias = amongAlias(bound)
 		minted.set(alias, bound)
 		const names = a.columns.map((_, i) => `c${i + 1}`)
-		items.push({ join: "item", source: derived(namedQuery(amongRows(a), names), alias, false) })
+		items.push({ join: "item", source: derived(namedQuery(amongRows(a), names), alias) })
 		for (const [i, column] of a.columns.entries()) {
 			where.push({
 				kind: "binary",
@@ -5095,8 +5100,18 @@ const wrapper = (q: OperandSelect, named: boolean, fence: Fence): OperandSelect 
 			: targetAs(col(wrapperAlias, n), output)
 	})
 	const apart = fenceStated(inner, fence) ? inner : { ...inner, fence }
-	return operandSelect(keyedRead(targets, [derived(apart, wrapperAlias, false)], []))
+	return operandSelect(keyedRead(targets, [derived(apart, wrapperAlias)], []))
 }
+
+/**
+ * The scope inside a derived table the binding makes LATERAL: a query the lowering built outside every correlated
+ * scope (Binder derivedEntry), read at the items before it only through the conjuncts the binding pushed into it
+ * (`pushedInto`), each into a level of no WITH (`pushedThrough`), or a split read's seeks (Binder splitRead), a UNION
+ * ALL of plain reads each holding its driven range: no CTE of either reads the outer row, so PostgreSQL derives each
+ * once (nodeCtescan.c ExecReScanCteScan derives again only a CTE whose parameters changed), and each holds nothing of
+ * the outer row (sql/ast.ts LateralHolds `nothing`).
+ */
+const pushedCorrelated: CorrelatedScope = nominal<object, CorrelatedScope>()(Object.freeze({}))
 
 /**
  * Whether a derived table's query takes a conjunct of its reader pushed into it (allpaths.c subquery_push_qual's
@@ -5799,10 +5814,7 @@ const entryBeneathEmpty = (e: Entry): Entry =>
 	e.source.kind === "derived"
 		? {
 				...e,
-				source: {
-					...e.source,
-					query: { ...e.source.query, body: beneathEmpty(e.source.query.body) }
-				}
+				source: rewrittenDerived(e.source, (q) => ({ ...q, body: beneathEmpty(q.body) }))
 			}
 		: e
 
@@ -8370,12 +8382,14 @@ class Binder {
 							limit: accessed(taking.tag, taking.limit)
 						}
 			}
-			const seeks: Extract<FromSource, { readonly kind: "derived" }> = {
-				kind: "derived",
-				query: operandSelect(operandUnionAll(mapNonEmpty(split.seeks, seek))),
-				alias: written,
-				lateral: split.seeks.some((s) => s.some(drives))
-			}
+			const seeksQuery = operandSelect(operandUnionAll(mapNonEmpty(split.seeks, seek)))
+			const seeks: DerivedTable = split.seeks.some((s) => s.some(drives))
+				? lateralDerived(
+						{ query: correlatedQuery(pushedCorrelated, () => seeksQuery), holds: "nothing" },
+						written,
+						true
+					)
+				: derived(seeksQuery, written)
 			const on = allOf(ons)
 			return this.derivedEntry(
 				entry.join === "on" || entry.join === "left"
@@ -8694,7 +8708,7 @@ class Binder {
 				orderBy: walkOrder.map((c) => asc(col(written, c))),
 				limit: accessed(
 					{ kind: "ordered", use: "take seek" },
-					subquery(writtenSublink, () =>
+					subquery(writtenCorrelated, () =>
 						operandSelect(core([target(lit.int(int8Max, types.bigint))], [], []))
 					)
 				)
@@ -9391,7 +9405,7 @@ class Binder {
 			),
 			orderBy: mapNonEmpty(walked.order, (c) => asc(col(inner, c))),
 			limit: rowCount(
-				subquery(writtenSublink, () =>
+				subquery(writtenCorrelated, () =>
 					operandSelect(core([target(lit.int(int8Max, types.bigint))], [], []))
 				)
 			)
@@ -9404,12 +9418,13 @@ class Binder {
 			appended: []
 		})
 		return {
-			source: {
-				kind: "derived",
-				query: walk,
-				alias,
-				lateral: walked.key.some((b) => [...freeQualifiersOf(b.value)].some((q) => !enclosing(q)))
-			},
+			source: walked.key.some((b) => [...freeQualifiersOf(b.value)].some((q) => !enclosing(q)))
+				? lateralDerived(
+						{ query: correlatedQuery(pushedCorrelated, () => walk), holds: "nothing" },
+						alias,
+						true
+					)
+				: derived(walk, alias),
 			step,
 			item: { alias, scan: { kind: "rows" } },
 			method: "nestedLoop",
@@ -9912,7 +9927,16 @@ class Binder {
 					items: []
 				}
 		return {
-			source: { kind: "derived", query: bound.query, alias, lateral: reading },
+			source:
+				reading === false
+					? derived(bound.query, alias)
+					: lateralDerived(
+							source.lateral === false
+								? { query: correlatedQuery(pushedCorrelated, () => bound.query), holds: "nothing" }
+								: { query: rewrittenInside(source.query, () => bound.query), holds: source.holds },
+							alias,
+							reading
+						),
 			step,
 			item: { alias, scan: { kind: "rows" } },
 			method: reading === "perValue" ? reading : reading ? "nestedLoop" : "set",
@@ -10424,7 +10448,7 @@ class Binder {
 					}
 				}
 				const probe = operandSelect(
-					core([target(lit.int(1, types.integer))], [derived(s.query, s.alias, false)], [])
+					core([target(lit.int(1, types.integer))], [derived(s.query, s.alias)], [])
 				)
 				const bound = this.#planned(
 					queryParallelism(s.query),

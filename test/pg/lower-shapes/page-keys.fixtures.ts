@@ -54,7 +54,7 @@ import {
 	targetAs
 } from "#compiler/sql/build.ts"
 import { printObjectName, printStatement } from "#compiler/sql/print.ts"
-import { writtenSublink } from "#compiler/sql/written.ts"
+import { writtenCorrelated } from "#compiler/sql/written.ts"
 import {
 	advisedExplain,
 	apart,
@@ -1336,10 +1336,10 @@ const storedDifference = (create: CreateStoredTable): ReadonlyArray<string> => {
 		alias: "t",
 		using: [],
 		where: [
-			exists(writtenSublink, () =>
+			exists(writtenCorrelated, () =>
 				simpleSelect(
 					[],
-					[derivedTable(select(setOperation("EXCEPT", [held("s"), create.query])), "x", false)],
+					[derivedTable(select(setOperation("EXCEPT", [held("s"), create.query])), "x")],
 					mapNonEmpty(create.columns, (c) => eq(col("x", c.name), col("t", c.name)))
 				)
 			)

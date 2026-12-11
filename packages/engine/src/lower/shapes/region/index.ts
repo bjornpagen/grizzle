@@ -25,11 +25,10 @@ import { baseOf, type Carrier, equalityIsIdentity, type ScalarType } from "#comp
 import {
 	type AmongRows,
 	type ColumnEqualities,
-	type ColumnValue,
 	columnIn,
+	type ColumnValue,
 	type CteHolding,
 	type CteTable,
-	type InputSource,
 	type Env,
 	equalitiesOver,
 	equalTo,
@@ -40,6 +39,7 @@ import {
 	heldEnv,
 	heldUnder,
 	holdsInside,
+	type InputSource,
 	keptOf,
 	type LowerContext,
 	namedMap,
@@ -48,6 +48,7 @@ import {
 	restrictedBy,
 	type RestrictedColumn,
 	restrictedEnv,
+	type RowsBefore,
 	withLeading
 } from "#compiler/lower/conservative/context.ts"
 import { lowerExpr } from "#compiler/lower/conservative/expr/index.ts"
@@ -94,6 +95,7 @@ import {
 } from "#compiler/sql/ast.ts"
 import {
 	amongColumnsMapped,
+	type BuiltLateral,
 	col,
 	core,
 	cteRefAs,
@@ -102,9 +104,11 @@ import {
 	derived,
 	distinctCore,
 	keyedRead,
+	lateralDerived,
 	lit,
 	nestedConjuncts,
 	operandSelect,
+	rewrittenLateral,
 	select,
 	target,
 	targetAs
@@ -972,7 +976,7 @@ const heldChain = (
 			before.map((p) => p.occurrence)
 		)
 		const scope = keyScope(region, s.occurrence, bindings)
-		return holding.kind === "inSublink" || scope === undefined || !isNonEmpty(bindings)
+		return holding.kind === "correlated" || scope === undefined || !isNonEmpty(bindings)
 			? otherwise
 			: {
 					read: "keyset",
@@ -1119,7 +1123,7 @@ const keySetOf = (
 				const rows =
 					source.kind === "Base"
 						? fencedAt(cx, env, source, equalities)
-						: readAt(cx, env, source, equalities, (node, at) => cx.sourceAs(node, at, true))
+						: readAt(cx, env, source, equalities, "each")
 				const heading = cx.narrowing.heading(source)
 				const carried = keys.flatMap((k) => (k.kind === "correlated" ? [k] : []))
 				const named = cx.freshColumns(
@@ -1139,7 +1143,7 @@ const keySetOf = (
 					)
 				)
 				return {
-					item: derived(namedQuery(query, columns), at, false),
+					item: derived(namedQuery(query, columns), at),
 					alias: at,
 					columns,
 					map: namedMap(at, named)
@@ -1204,7 +1208,7 @@ const siteReads = (
 								value: equalTo(columnIn(columnsAt(c.occurrence), c.at))
 							}))
 						),
-						(node, at) => cx.sourcePerValue(node, at, "repeating")
+						"repeating"
 					)
 			}
 			return [o, read] as const
@@ -1223,39 +1227,34 @@ const fencedAt = (
 	source: NodeOf<"Base">,
 	equalities: ColumnEqualities
 ): InputSource => {
-	const rows = cx.sourceAs(source, scope, true)
 	const heading = cx.narrowing.heading(source)
-	const kept = equalitiesOver(cx, heading, rows.map, equalities)
-	return cx.wrapAs(
-		headingRead(heading, rows.map, rows.item, kept.conditions, kept.among),
-		heading,
-		{ kind: "node", node: source.id },
-		true
-	)
+	const query = cx.lateralQuery((inside) => {
+		const rows = inside.sourceLateral(source, scope)
+		const kept = equalitiesOver(inside, heading, rows.map, equalities)
+		return headingRead(heading, rows.map, rows.item, kept.conditions, kept.among)
+	})
+	return cx.wrapLateral(query, heading, { kind: "node", node: source.id }, true)
 }
 
 /**
- * `source` read at `equalities` in `scope`, LATERAL as `lateral` reads it (`restrictedAt`): again for each row of a key
- * set (keySetOf), which holds each key once, and at the rows before a fenced site as LowerContext sourcePerValue reads
- * rows that may repeat a value (siteReads), once a value of what it reads of them where its evaluation may read a row
- * it does not deliver; each node under it read at several reads held once in its own query's WITH, where the values it
- * reads of the rows before it are in scope, never in the region's.
+ * `source` read at `equalities` in `scope`, LATERAL as `before` reads it (`restrictedAt`, LowerContext sourceAtRow):
+ * again for each row of a key set (keySetOf), which holds each key once, and at the rows before a fenced site as
+ * LowerContext sourcePerValue reads rows that may repeat a value (siteReads), once a value of what it reads of them
+ * where its evaluation may read a row it does not deliver; each node under it read at several reads held once in its
+ * own query's WITH (openRowCtes), a node at the values it reads of the rows before it, derived once for each of them,
+ * never in the region's.
  */
 const readAt = (
 	cx: LowerContext,
 	scope: Env,
 	source: RelNode,
 	equalities: ColumnEqualities,
-	lateral: (node: RelNode, scope: Env) => InputSource
-): InputSource => {
-	const own = cx.openCtes<RelNode>()
-	const rows = lateral(source, restrictedAt(cx, scope, source, equalities, own))
-	const item = rows.item
-	if (item.kind !== "derived") {
-		defect(`a source read at values (${source.kind} ${source.id}) read as a derived table`)
-	}
-	return { ...rows, item: { ...item, query: withLeading(item.query, heldCtes(own)) } }
-}
+	before: RowsBefore | "each"
+): InputSource =>
+	cx.sourceAtRow(source, before, (inside: LowerContext) => {
+		const holding = inside.openRowCtes()
+		return { env: restrictedAt(inside, scope, source, equalities, holding), holding }
+	})
 
 /**
  * `env` with `source` read at `equalities`: held at them where its lowering places a restriction inside it
@@ -1451,6 +1450,20 @@ const chainedSelect = (
 			return p.part.item
 		}
 		const { item, alias, columns } = p.part
+		if (item.kind !== "derived") {
+			defect("a fenced step's read, a derived table its site built (siteReads, keySetOf)")
+		}
+		/**
+		 * The step's query, made LATERAL here: a row site's is built inside its LATERAL already (readAt); a key set's site
+		 * (keySetOf) is its rows at the key set's CTE, read LATERAL to it inside (readAt), its own level a read of the CTE
+		 * beside them that opens no WITH, so it stands in the step's LATERAL as it was built.
+		 */
+		const built: BuiltLateral =
+			item.lateral !== false
+				? { query: item.query, holds: item.holds }
+				: item.query.with.kind === "none"
+					? cx.lateralQuery(() => item.query)
+					: defect("a key set's site read holding a WITH of its own (keySetOf)")
 		const inside = termsAt[i] ?? []
 		const among = amongAt[i] ?? []
 		const terms = [...inside, ...among.flatMap((a) => a.columns.map((c) => c.expr))]
@@ -1460,48 +1473,46 @@ const chainedSelect = (
 		 * before it at values the chain knows no type of, so none a hash class is known to serve.
 		 */
 		const lateral =
-			item.kind === "derived" &&
 			item.lateral === "perValue" &&
 			terms.every((e) => [...exprReads(e, region)].every((a) => a === alias))
 				? "perValue"
 				: true
-		if (item.kind === "derived") {
-			const query = item.query
-			/** A step read in place (readInPlace): its terms in its own WHERE, OFFSET 0 on it, no second column list. */
-			const inPlace = readInPlace(query, alias, terms)
-			if (inPlace !== undefined) {
-				const body = inPlace.core
-				return derived(
-					{
-						...query,
-						body: withAmong(
-							{
-								...body,
-								where: [
-									...nestedConjuncts(body.where),
-									...inside.map((e) => transformExpr(e, inPlace.hooks))
-								]
-							},
-							among.map((a) => amongColumnsMapped(a, (e) => transformExpr(e, inPlace.hooks)))
-						),
-						fence: "barrier"
-					},
-					alias,
-					lateral
-				)
-			}
+		/** A step read in place (readInPlace): its terms in its own WHERE, OFFSET 0 on it, no second column list. */
+		const inPlace = readInPlace(built.query, alias, terms)
+		if (inPlace !== undefined) {
+			const body = inPlace.core
+			return lateralDerived(
+				rewrittenLateral(built, (query) => ({
+					...query,
+					body: withAmong(
+						{
+							...body,
+							where: [
+								...nestedConjuncts(body.where),
+								...inside.map((e) => transformExpr(e, inPlace.hooks))
+							]
+						},
+						among.map((a) => amongColumnsMapped(a, (e) => transformExpr(e, inPlace.hooks)))
+					),
+					fence: "barrier"
+				})),
+				alias,
+				lateral
+			)
 		}
 		const inner = cx.relationAlias({ kind: "node", node: p.part.occurrence.source.id })
 		const atInner = {
 			...identityHooks,
 			expr: (e: Expr) => (e.kind === "column" && e.table === alias ? { ...e, table: inner } : e)
 		}
-		return derived(
-			fencedRead(
-				columns.map((c) => target(col(inner, c))),
-				sourceAs(item, inner),
-				inside.map((e) => transformExpr(e, atInner)),
-				among.map((a) => amongColumnsMapped(a, (e) => transformExpr(e, atInner)))
+		return lateralDerived(
+			rewrittenLateral(built, () =>
+				fencedRead(
+					columns.map((c) => target(col(inner, c))),
+					sourceAs(item, inner),
+					inside.map((e) => transformExpr(e, atInner)),
+					among.map((a) => amongColumnsMapped(a, (e) => transformExpr(e, atInner)))
+				)
 			),
 			alias,
 			lateral

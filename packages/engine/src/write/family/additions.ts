@@ -152,7 +152,7 @@ import {
 	windowOf
 } from "#compiler/sql/build.ts"
 import { internal, namedBody, namedQuery } from "#compiler/sql/naming.ts"
-import { writtenSublink } from "#compiler/sql/written.ts"
+import { writtenCorrelated } from "#compiler/sql/written.ts"
 import { fieldColumns } from "#compiler/write/defined.ts"
 import { updateWithCopies } from "#compiler/write/family/copies.ts"
 import { one, written } from "#compiler/write/family/keyset.ts"
@@ -1007,7 +1007,7 @@ const appendedOf = (
 					const value = last.at(column)
 					return written(
 						w,
-						subquery(writtenSublink, () =>
+						subquery(writtenCorrelated, () =>
 							simpleSelect(
 								[
 									target(
@@ -1325,13 +1325,7 @@ const stampedSources = (
 		const children = select(
 			distinctCore(
 				mapNonEmpty(names.child, (c) => target(col(u, c))),
-				[
-					derived(
-						namedQuery(operandSelect(operandUnionAll([first, ...rest])), names.child),
-						u,
-						false
-					)
-				],
+				[derived(namedQuery(operandSelect(operandUnionAll([first, ...rest])), names.child), u)],
 				[]
 			)
 		)
@@ -1800,7 +1794,7 @@ const appendScan = (
 			kind: "greatest",
 			args: [
 				lit.int(0, bigint),
-				subquery(writtenSublink, () =>
+				subquery(writtenCorrelated, () =>
 					simpleSelect([target(binary("+", last.at(index), lit.int(1, bigint)))], [last.source], [])
 				)
 			]
@@ -2145,7 +2139,7 @@ const ownerLeft = (
 			[at],
 			"key"
 		)
-		return subquery(writtenSublink, () =>
+		return subquery(writtenCorrelated, () =>
 			simpleSelect([target(cast(ownerRow.at(at), w.cx.baseTypeRef(type)))], [ownerRow.source], [])
 		)
 	}
@@ -2157,7 +2151,7 @@ const ownerLeft = (
 		const base = w.cx.baseTypeRef(f.type)
 		const fact = (facts: Shaped): Expr => {
 			const p = w.cx.supply.relation(internal("folded put row"))
-			return subquery(writtenSublink, () =>
+			return subquery(writtenCorrelated, () =>
 				simpleSelect(
 					[target(cast(col(p, columnAt(facts, fieldColumnKey(f))), base))],
 					[cteRefAs(facts.name, p)],
@@ -2377,8 +2371,7 @@ const wholeRows = (
 						...u.columns.values(),
 						...u.owner.values()
 					]),
-					u.alias,
-					false
+					u.alias
 				)
 			],
 			[]
@@ -2890,7 +2883,7 @@ const joinedArms = (
 		/** The members an earlier family's arm refuses, left to it. */
 		const earlier = closed.slice(0, k).map((e) => {
 			const b = w.cx.supply.relation(internal("earlier joined member"))
-			return notExists(writtenSublink, () =>
+			return notExists(writtenCorrelated, () =>
 				simpleSelect(
 					[target(lit.int(1, types.integer))],
 					[cteRefAs(e.scan.name, b)],
@@ -3076,7 +3069,7 @@ const appendLasts = (
 			const appended = (putKey: ReadonlyArray<Expr>) =>
 				scans.map((scan) => {
 					const sc = w.cx.supply.relation(internal("appended to"))
-					return notExists(writtenSublink, () =>
+					return notExists(writtenCorrelated, () =>
 						simpleSelect(
 							[target(one)],
 							[cteRefAs(scan.name, sc)],
@@ -3123,7 +3116,7 @@ const appendLasts = (
 						[cteRefAs(facts.name, p)],
 						[
 							not(
-								exists(writtenSublink, () =>
+								exists(writtenCorrelated, () =>
 									simpleSelect([target(one)], [lastOf(putKey).source], [])
 								)
 							),

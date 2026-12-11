@@ -16,8 +16,7 @@ import {
 	type Lowerers,
 	type NodeLowerer,
 	type Frames,
-	type ShareFrame,
-	withLeading
+	type ShareFrame
 } from "#compiler/lower/conservative/context.ts"
 import { deltaLowering } from "#compiler/lower/conservative/delta/index.ts"
 import { differenceLowering } from "#compiler/lower/conservative/difference/index.ts"
@@ -190,7 +189,8 @@ const sharedOf = (cx: LowerContext, root: RelNode, outer: Frames): ReadonlySet<R
 /**
  * The query of `node` in a frame of its own inside `outer`, its shared nodes' CTEs leading its WITH. A frame inside
  * another is opened only where it shares a node, so a node lowered inside one with nothing to share is its plug-in's
- * query.
+ * query. Its CTEs, each a node restricted to the outer row the frame's root reads, lead its query as a holding of the
+ * outer row's nodes (LowerContext leadRowCtes).
  */
 const framed = (node: RelNode, cx: LowerContext, env: Env, outer: Frames): OperandSelect => {
 	const shared = sharedOf(cx, node, outer)
@@ -199,13 +199,13 @@ const framed = (node: RelNode, cx: LowerContext, env: Env, outer: Frames): Opera
 	}
 	const frame: ShareFrame = { outer, shared, cx, env, table: freshCtes() }
 	const query = plugIn(node, cx.withSharing(frame), env)
-	return withLeading(query, frame.table.ctes)
+	return cx.leadRowCtes(query, frame.table.ctes)
 }
 
 /**
  * The query of `node` inside `frame`, unless a frame shares it: a node that reads outer values opens a frame of its
- * own, where a node it lowers more than once that reads only those values is shared, so the row they come from binds
- * its CTE once per row; any other node is its plug-in's query.
+ * own where its query may hold a WITH (`framed`), where a node it lowers more than once that reads only those values is
+ * shared, so the row they come from binds its CTE once per row; any other node is its plug-in's query.
  */
 const owned = (node: RelNode, cx: LowerContext, env: Env, frame: ShareFrame): OperandSelect =>
 	cx.scopeOf(node).outer.size > 0 ? framed(node, cx, env, frame) : plugIn(node, cx, env)

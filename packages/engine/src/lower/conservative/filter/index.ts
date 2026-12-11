@@ -36,6 +36,7 @@ import {
 	columnDefinition,
 	definedRefAs,
 	derived,
+	lateralDerived,
 	distinctCore,
 	eq,
 	keyedRead,
@@ -211,8 +212,7 @@ const heldRead = (
 					),
 					values
 				),
-				valuesAlias,
-				false
+				valuesAlias
 			)
 			const at = restrictedEnv(
 				env,
@@ -232,11 +232,12 @@ const heldRead = (
 					]
 				])
 			)
-			const heldRows = cx.wrap(cx.lower(held.source, at), heldHeading, origin)
 			const aggregatesAlias = cx.relationAlias(origin)
 			const aggregates = cx.supply.columns(heldHeading.map(() => origin))
-			const carried = derived(
-				namedQuery(
+			/** The held rows at each value, lowered in the scope inside the LATERAL that reads them per value. */
+			const carriedQuery = cx.lateralQuery((inside) => {
+				const heldRows = inside.wrap(inside.lower(held.source, at), heldHeading, origin)
+				return namedQuery(
 					select(
 						provedCore(
 							"oneRow",
@@ -250,10 +251,9 @@ const heldRead = (
 						)
 					),
 					aggregates
-				),
-				aggregatesAlias,
-				true
-			)
+				)
+			})
+			const carried = lateralDerived(carriedQuery, aggregatesAlias, true)
 			return operandSelect(
 				keyedRead(
 					[
@@ -287,8 +287,9 @@ const heldRead = (
 	}))
 	const rowsAlias = cx.relationAlias(origin)
 	const rowsColumns = cx.supply.columns(heldHeading.map(() => origin))
-	const heldRows = derived(
-		namedQuery(
+	const heldRows = lateralDerived(
+		cx.lateralQuery(() =>
+			namedQuery(
 			operandSelect(
 				keyedRead(
 					unnested.map((u) => target(col(unnestAlias, u.definition.name))),
@@ -297,14 +298,16 @@ const heldRead = (
 				)
 			),
 			rowsColumns
+		)
 		),
 		rowsAlias,
 		true
 	)
 	const matchedAlias = cx.relationAlias(origin)
 	const matchedColumns = cx.supply.columns(heldHeading.map(() => origin))
-	const matched = derived(
-		namedQuery(
+	const matched = lateralDerived(
+		cx.lateralQuery(() =>
+			namedQuery(
 			{
 				...operandSelect(
 					keyedRead(
@@ -316,6 +319,7 @@ const heldRead = (
 				fence: "barrier"
 			},
 			matchedColumns
+		)
 		),
 		matchedAlias,
 		true
