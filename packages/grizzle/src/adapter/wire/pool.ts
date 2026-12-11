@@ -17,8 +17,10 @@
  * an ask only for the turn it takes to hand an idle client over. The lease waits, interruptibly and with no deadline
  * of its own, only for its ask to settle: the caller's own timeout bounds it. A permit and a client move between the
  * ask, pg's callback and the lease only in plain synchronous code, so no interruption at any step can drop one. A
- * wait that is interrupted leaves nothing behind: a client that arrives for a lease abandoned while pg connected it
- * goes back to the pool, and its permit with it. A lease of an ended pool is refused with LayerReleased, before pg is
+ * wait that is interrupted leaves nothing behind: a connection still being opened for a lease that left is cut
+ * (cutAttempt), and a client that arrives for it is closed, never kept idle (no lease took it, so none read its reap
+ * window, and a closing pool would keep it idle for good, holding a session of the login's limit), and its permit comes
+ * back with it. A lease of an ended pool is refused with LayerReleased, before pg is
  * asked for a client. A session that is not open (wire/session.ts SessionState) is released with an error, so pg's
  * Pool closes it instead of keeping it, and is counted out of the pool before its permit admits another lease: one
  * retired or ended, and one whose last ReadyForQuery reported a transaction, whatever ended its lease (an interruption
@@ -262,9 +264,40 @@ const withdrawn = (permits: Permits, ask: Ask): Permits =>
 /** Who pg's answer to one request for a client is for: the ask waiting for it, or nobody once that lease left. */
 type AttemptWaiter = { readonly _tag: "waiting"; readonly ask: Ask } | { readonly _tag: "nobody" }
 
-/** One request to pg's Pool for a client, made for an ask holding a permit. */
+/**
+ * One request to pg's Pool for a client, made for an ask holding a permit, and its wire (AttemptWire).
+ */
 interface Attempt {
 	waiter: AttemptWaiter
+	wire: AttemptWire
+}
+
+/**
+ * What an attempt connects over: `pooled`, nothing of its own, pg's Pool handing it an idle client or one another
+ * attempt opened; or `opening`, the client pg's Pool constructed for it and the socket that client opened, which the
+ * attempt cuts when nobody waits for it any more (cutAttempt), so its permit comes back with pg's answer however long
+ * the server would take to give one.
+ */
+type AttemptWire =
+	| { readonly _tag: "pooled" }
+	| { readonly _tag: "opening"; readonly client: PgClient; readonly socket: PgSocket }
+
+const pooledWire: AttemptWire = { _tag: "pooled" }
+
+/**
+ * Cuts the connection `attempt` is opening, its waiter gone: its socket destroyed, so pg's Pool answers the attempt
+ * with the connection's failure at once, and its permit comes back (answerAttempt, nobody waiting), where a server that
+ * accepted and never answers would otherwise hold it for good.
+ */
+const cutAttempt = (attempt: Attempt): void => {
+	const wire = attempt.wire
+	switch (wire._tag) {
+		case "pooled":
+			return
+		case "opening":
+			destroyWire(wire.client, wire.socket)
+			return
+	}
 }
 
 const nobody: AttemptWaiter = { _tag: "nobody" }
@@ -291,7 +324,7 @@ interface AttemptOwner {
 /**
  * pg's callback for one attempt. For the ask waiting for it, the client is held for the lease with its permit, or the
  * failure is the ask's and the permit goes back. When nobody waits, the lease having left or the pool having ended, the
- * client goes back to pg's Pool and the permit with it: the pool's end leaves no attempt waiting (makePool), so an
+ * client goes back to pg's Pool closed, no lease having taken it, and the permit with it: the pool's end leaves no attempt waiting (makePool), so an
  * answer for a waiting ask always comes before it. pg keeps the callback for the client's life (the connection's
  * `connect` listener holds pg's own callback, which holds this), so it is made here, apart from any lease, and drops
  * the ask once it has answered: a connected client keeps no lease's context.
@@ -304,7 +337,7 @@ const answerAttempt =
 		const waiter = attempt.waiter
 		attempt.waiter = nobody
 		if (waiter._tag === "nobody") {
-			client?.release(false)
+			client?.release(true)
 			owner.permitBack()
 			return
 		}
@@ -397,6 +430,12 @@ export const makePool = (config: PoolConfig): Effect.Effect<SessionPool, never, 
 		const own = yield* ownServices()
 		const attemptServices: AttemptServices = { current: own.runPromise, own: own.runPromise }
 		/**
+		 * The attempt whose request to pg's Pool is being made, none between requests: pg's Pool constructs a client
+		 * only inside `connect` (its permits leave it room or an idle client, so it never queues one for later), so the
+		 * client it constructs, and the socket that client opens, are that attempt's (AttemptWire).
+		 */
+		let opening: Option.Option<Attempt> = Option.none()
+		/**
 		 * The session of each client pg's Pool connected, made when its client is ready, before anyone holds the
 		 * client, and kept beside it; a client with none had no BackendKeyData, and an ended session goes with its
 		 * client. `wires` holds every client constructed, with the socket the transport opened for it, until it ends: what the
@@ -414,6 +453,9 @@ export const makePool = (config: PoolConfig): Effect.Effect<SessionPool, never, 
 			Client: sessionClient(spec, attemptServices, handshakes, {
 				opened: (client, socket) => {
 					wires.set(client, socket)
+					for (const attempt of Option.toArray(opening)) {
+						attempt.wire = { _tag: "opening", client, socket }
+					}
 					client.once("end", () => {
 						wires.delete(client)
 					})
@@ -480,13 +522,15 @@ export const makePool = (config: PoolConfig): Effect.Effect<SessionPool, never, 
 				settle(ask, layerReleased())
 				return false
 			}
-			const attempt: Attempt = { waiter: { _tag: "waiting", ask } }
+			const attempt: Attempt = { waiter: { _tag: "waiting", ask }, wire: pooledWire }
 			ask.state = { _tag: "connecting", attempt }
 			pending.add(attempt)
 			attemptServices.current = ask.services
+			opening = Option.some(attempt)
 			const started = Result.try(() => {
 				native.connect(answerAttempt(spec, handshakes, attempt, owner))
 			})
+			opening = Option.none()
 			attemptServices.current = own.runPromise
 			if (Result.isSuccess(started)) {
 				return true
@@ -546,8 +590,8 @@ export const makePool = (config: PoolConfig): Effect.Effect<SessionPool, never, 
 
 		/**
 		 * An interrupted lease's ask, withdrawn in one step: from the queue; from pg's Pool, whose later answer goes back
-		 * with its permit; or, when pg answered with a client the lease never took, that client back to pg's Pool and
-		 * then its permit. A refused ask's permit is back already.
+		 * with its permit, its connection cut; or, when pg answered with a client the lease never took, that client back
+		 * to pg's Pool closed and then its permit. A refused ask's permit is back already.
 		 */
 		const withdraw = (ask: Ask): void => {
 			const state = ask.state
@@ -559,10 +603,11 @@ export const makePool = (config: PoolConfig): Effect.Effect<SessionPool, never, 
 				case "connecting":
 					unsettled.delete(ask)
 					state.attempt.waiter = nobody
+					cutAttempt(state.attempt)
 					return
 				case "connected":
 					handed.delete(ask)
-					state.client.release(false)
+					state.client.release(true)
 					owner.permitBack()
 					return
 				case "refused":

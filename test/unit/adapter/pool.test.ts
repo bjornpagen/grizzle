@@ -394,8 +394,8 @@ export const theSessionPoolKeepsExactlyTheOpenConnectionsAndRecoversFromEveryInt
 		kills: [
 			{
 				file: "packages/grizzle/src/adapter/wire/pool.ts",
-				original: "\t\t\tclient?.release(false)\n\t\t\towner.permitBack()",
-				replacement: "\t\t\tclient?.release(false)",
+				original: "\t\t\tclient?.release(true)\n\t\t\towner.permitBack()",
+				replacement: "\t\t\tclient?.release(true)",
 				why: "A lease abandoned while pg connects it never gives its permit back."
 			},
 			{
