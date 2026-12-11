@@ -14,12 +14,13 @@
  *
  * The box, exhausted: a tenant's documents and its clerks' notes on them, Note under unit Docs by its document; the
  * member role holds Note whole beside the query entry MyNote of its clerk's notes it writes, MyNote alone, or the
- * query entry itself named Note, and inserts, puts or deletes at a key a note through the entry, a put or a delete
- * looking the note up at its key to learn the document it is on, whose Docs it locks, as a put may move the note off
- * it; notes seen at visits, Visit an insert-only fact in no unit, the member holding Note whole beside the query entry
- * Visited of the notes whose visit is present or Visited alone, and putting a note through it, which looks the
- * occupant it displaces up at its key to learn the visit its payload field `seen` names, whose rows it locks (lane
- * G-PUT, main's ruling (2)); a role holding and writing whole Item, under unit Holder by its id with a key over a
+ * query entry itself named Note, and inserts, puts or deletes at a key a note through the entry, a delete looking the
+ * note up at its key to learn the document its row policy reads Doc at, whose Docs it locks; a put, one INSERT ... ON
+ * CONFLICT DO UPDATE whose arbitration meets the note at its key, looks nothing up, the policy over that row a refusal;
+ * notes seen at visits, Visit an insert-only fact in no unit, the member holding Note whole beside the query entry
+ * Visited of the notes whose visit is present or Visited alone, and putting a note through it, an INSERT ... ON
+ * CONFLICT DO UPDATE whose policy over the occupant it meets, reading the visit its payload field `seen` names,
+ * refuses it and looks nothing up (lane G-PUT, main's ruling (2); write/put/statement.ts); a role holding and writing whole Item, under unit Holder by its id with a key over a
  * selection, whose insert's probe binds the selection key's law column and looks nothing up; items under unit Holder
  * by their holder, each on a crew contained in Team, the member inserting an item through the query entry MyItem of
  * every item where its crew holds fewer than two, holding Item whole beside it or MyItem alone: the count borrows Team
@@ -34,19 +35,20 @@
  * OutsideRole).
  *
  * Property, per case: the write compiles, its borrow statements naming each relation they read by the names the
- * specification gives: none for an insert of a note or of Item, which looks nothing up, nor for a document's put or
- * delete, its sealed read of Share borrowing nothing and its own exclusive borrow of Docs at the key it binds naming
- * no relation; the role's whole view of Note (`note` in Notes's or Seen's schema of whole views, as the naming door mints it) for a
- * put or a delete under the whole holding, and of Item (`item` in Crews's) for a crew's insert under it; or the write is refused under the narrowed and
- * named holdings, OutsideRole of role member, a lookup of Note at (no), of the seen note at (doc, no) or of Item at
- * (h, id), its message naming the remedy, the relation held whole in role member. Oracle: specification, a lookup
- * reads every row of its relation or is refused, a written relation is never looked up at its probe's key, and a read
- * sealed whatever lock the call holds is looked up for no borrow. Kills: a query entry's names read as a whole one's,
- * the refusal dropped, the remedy dropped from the refusal, a written relation looked up at its probe's key, a proven
- * read borrowed, and a proven read's unit key asked for.
+ * specification gives: none for an insert or a put of a note, under every holding, or an insert of Item, which look
+ * nothing up, nor for a document's put or delete, its sealed read of Share borrowing nothing and its own exclusive
+ * borrow of Docs at the key it binds naming no relation; the role's whole view of Note (`note` in Notes's schema of
+ * whole views, as the naming door mints it) for a delete under the whole holding, and of Item (`item` in Crews's) for a
+ * crew's insert under it; or the write is refused under the narrowed and named holdings, OutsideRole of role member, a
+ * lookup of Note at (no) or of Item at (h, id), its message naming the remedy, the relation held whole in role member.
+ * Oracle: specification, a lookup reads every row of its relation or is refused, a written relation is never looked up
+ * at its probe's key, a read sealed whatever lock the call holds is looked up for no borrow, and the policy over the row
+ * an ON CONFLICT meets keys nothing. Kills: a query entry's names read as a whole one's, the refusal dropped, the
+ * remedy dropped from the refusal, a written relation looked up at its probe's key, a proven read borrowed, and a
+ * proven read's unit key asked for.
  *
- * Features: each holding and write; a put that learns its occupant's visit; a crew's insert past its probe; a
- * document's put and delete past a sealed read; a lookup by the whole view, refused.
+ * Features: each holding and write; a put of a note seen at a visit; a crew's insert past its probe; a document's put
+ * and delete past a sealed read; a lookup by the whole view, refused.
  */
 
 import { assert } from "@bjornpagen/testing/assert"
@@ -68,7 +70,7 @@ type Feature =
 	| "an insert of Item"
 	| `holds Item ${Extract<LookupCase, { readonly world: "crews" }>["holding"]}`
 	| "a crew's insert past its probe"
-	| "a put that learns its occupant's visit"
+	| "a put of a note seen at a visit"
 	| `a document's ${Extract<LookupCase, { readonly world: "shares" }>["write"]} past a sealed read`
 	| "a lookup by the whole view"
 	| "a lookup refused"
@@ -140,7 +142,7 @@ const wholeView = (schema: string, name: string): ObjectName => ({
 
 /** What the specification gives a case (the module's property). */
 const expectedOf = (c: LookupCase): Outcome => {
-	if (c.world === "items" || c.world === "shares") {
+	if (c.world === "items" || c.world === "shares" || c.world === "seen") {
 		return { kind: "compiled", named: [] }
 	}
 	if (c.world === "crews") {
@@ -156,20 +158,7 @@ const expectedOf = (c: LookupCase): Outcome => {
 					remedied: true
 				}
 	}
-	if (c.world === "seen") {
-		return c.holding === "whole"
-			? {
-					kind: "compiled",
-					named: [wholeView("Seen", "note"), wholeView("Seen", "note")]
-				}
-			: {
-					kind: "refused",
-					role: "member",
-					access: { kind: "lookup", relation: "Note", key: ["doc", "no"] },
-					remedied: true
-				}
-	}
-	if (c.write === "insert") {
+	if (c.write !== "delete") {
 		return { kind: "compiled", named: [] }
 	}
 	return c.holding === "whole"
@@ -201,7 +190,7 @@ export const aBorrowLooksUpOnlyARelationItsRoleReadsEveryRowOf = property.exhaus
 			"holds Item whole",
 			"holds Item narrowed",
 			"a crew's insert past its probe",
-			"a put that learns its occupant's visit",
+			"a put of a note seen at a visit",
 			"a document's put past a sealed read",
 			"a document's delete past a sealed read",
 			"a lookup by the whole view",
@@ -216,7 +205,7 @@ export const aBorrowLooksUpOnlyARelationItsRoleReadsEveryRowOf = property.exhaus
 						break
 					case "seen":
 						k.note(`holds Note ${c.holding}`)
-						k.note("a put that learns its occupant's visit")
+						k.note("a put of a note seen at a visit")
 						break
 					case "items":
 						k.note("an insert of Item")
@@ -236,10 +225,10 @@ export const aBorrowLooksUpOnlyARelationItsRoleReadsEveryRowOf = property.exhaus
 					k.note("a lookup by the whole view")
 				}
 			}),
-		box: "notes on a tenant's documents under Docs, the member holding Note whole, narrowed away or named by its query entry, inserting, putting or deleting a note; a put of a note through a query entry of the notes whose visit, named by a payload field, is present, Note held whole beside it or narrowed away; an insert of Item, held and written whole, whose probe binds a selection key's law column; an insert of a crew's item through a query entry of every item, counting the crew's items, Item held whole beside it or narrowed away; and a put or a delete of a document through a query entry of the documents no share names, Share a relation no role writes under Docs, Doc held through the entry alone",
+		box: "notes on a tenant's documents under Docs, the member holding Note whole, narrowed away or named by its query entry, inserting, putting or deleting a note, the put's arbitration under the entry's row policy; a put of a note through a query entry of the notes whose visit, named by a payload field, is present, Note held whole beside it or narrowed away; an insert of Item, held and written whole, whose probe binds a selection key's law column; an insert of a crew's item through a query entry of every item, counting the crew's items, Item held whole beside it or narrowed away; and a put or a delete of a document through a query entry of the documents no share names, Share a relation no role writes under Docs, Doc held through the entry alone",
 		oracle: {
 			kind: "specification",
-			name: "a borrow's lookup reads every row of its relation, by the role's whole view, or the write is refused beyond its role (core/certificate.ts KeySite, core/errors.ts RoleAccess lookup); a written relation is never looked up at its probe's key (analysis/isolation/borrows.ts memberBorrows looksUpWritten); a read sealed whatever lock the call holds takes no borrow and is looked up for none (analysis/isolation/seals.ts ReadSeal)"
+			name: "a borrow's lookup reads every row of its relation, by the role's whole view, or the write is refused beyond its role (core/certificate.ts KeySite, core/errors.ts RoleAccess lookup); a written relation is never looked up at its probe's key (analysis/isolation/borrows.ts memberBorrows looksUpWritten); a read sealed whatever lock the call holds takes no borrow and is looked up for none (analysis/isolation/seals.ts ReadSeal); the role's row policy over the row an ON CONFLICT meets refuses it and keys nothing (program/isolation/extract.ts memberFacts)"
 		},
 		kept: [],
 		kills: [
@@ -248,14 +237,14 @@ export const aBorrowLooksUpOnlyARelationItsRoleReadsEveryRowOf = property.exhaus
 				original:
 					'\t\t\t\t(Object.hasOwn(role.relations, relation) && role.relations[relation]?.kind === "whole") ||\n',
 				replacement: "\t\t\t\tObject.hasOwn(role.relations, relation) ||\n",
-				why: "A query entry's names read as a whole holding's: the put and the delete under the named holding look Note up in the entry's view, which holds the clerk's own notes alone, where both are refused."
+				why: "A query entry's names read as a whole holding's: the delete under the named holding looks Note up in the entry's view, which holds the clerk's own notes alone, where it is refused."
 			},
 			{
 				file: "packages/engine/src/write/program/compile.ts",
 				original:
 					'\t\t\treturn whole ? { kind: "member" } : { kind: "outside", role: role.name, at: role.loc }\n',
 				replacement: '\t\t\treturn { kind: "member" }\n',
-				why: "The refusal dropped: a lookup the role cannot make reads the relation by the member's names, the query entry's view under the named holding and none under the narrowed ones, an internal compiler error, where the puts, the deletes and the crew's insert are refused."
+				why: "The refusal dropped: a lookup the role cannot make reads the relation by the member's names, the query entry's view under the named holding and none under the narrowed ones, an internal compiler error, where the deletes and the crew's insert are refused."
 			},
 			{
 				file: "packages/engine/src/core/errors.ts",
