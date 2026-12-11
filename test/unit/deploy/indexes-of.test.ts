@@ -27,7 +27,8 @@ import { type Case as CaseOf, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
 import { readSnapshot } from "#adapter/boundary/snapshot.ts"
 import { type SnapshotIndexKey, indexesOf } from "#adapter/public/compile.ts"
-import { artifactFormat, formatKey, recordShapes } from "#compiler/core/format.ts"
+import { artifactFormat, recordShapes } from "#compiler/core/format-version.ts"
+import { formatKey } from "#compiler/core/format.ts"
 import {
 	derivedOf,
 	finishSnapshot,

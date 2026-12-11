@@ -378,7 +378,7 @@ export interface FileForm<T> {
 
 /**
  * snapshot.json as `grizzle generate` writes it (build.ts runtimeForm), its canonical tags revived: the format it is
- * written under (core/format.ts formatOf), the members an application reads (ServedSnapshot) and the snapshot's
+ * written under (core/format-version.ts formatOf), the members an application reads (ServedSnapshot) and the snapshot's
  * fingerprint, every level, the constraint-to-law map, the live plan, each roster's codes (`rosters`), which
  * manifest.json's theory records without, by the roster's declared name, and the installation's derived runtime facts
  * (`derived`).
@@ -420,10 +420,10 @@ export interface ManifestJson extends Pick<DeploySnapshot, "logins" | "workload"
 /**
  * A committed snapshot's two files as they lie on disk (SnapshotJson, ManifestJson), the partition of a snapshot's
  * members between them and every member's form: what the seal digests (read.ts snapshotSeal), every member of both but
- * the seal, each in the file that holds it, and the type whose shape core/format.ts recordShapes states for the files.
- * So a member moved, renamed or added, in either file or in what either records (the derived facts, the report, an
- * object's dependencies), is a change of their format, and a file written before it is refused by its format, never read
- * as holding it.
+ * the seal, each in the file that holds it, and the type whose shape core/format-version.ts recordShapes states for the
+ * files. So a member moved, renamed or added, in either file or in what either records (the derived facts, the report,
+ * an object's dependencies), is a change of their format, and a file written before it is refused by its format, never
+ * read as holding it.
  */
 export interface SnapshotLayout {
 	readonly snapshot: SnapshotJson

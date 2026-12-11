@@ -16,7 +16,8 @@ import {
 } from "#compiler/core/canonical.ts"
 import { type CompileError, malformedArtifact, unsupported } from "#compiler/core/errors.ts"
 import type { RosterDigest } from "#compiler/core/fingerprint.ts"
-import { formatKey, formatOf } from "#compiler/core/format.ts"
+import { formatOf } from "#compiler/core/format-version.ts"
+import { formatKey } from "#compiler/core/format.ts"
 import { formattedValue } from "#compiler/core/formatted.ts"
 import type { HeldName } from "#compiler/core/identity.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
@@ -759,17 +760,17 @@ const revivedOf = <A, E>(result: Result.Result<A, E>, within: Path, text: string
  * once (fileRosters), then its table, each entry over those before it, then its members, each walked only along the
  * paths it lists to revived values, every other value the JSON value's own. A value whose frame or revived forms are
  * none the writer writes is refused as MalformedArtifact, never read in part: one that is no record, records another
- * format than this grizzle's or none (core/format.ts formatOf), holds no table (`shared`, a list) or no rosters'
- * codes, or a form on a path to a revived value that ServedReader refuses. The members' forms beside them are the file's own, trusted.
+ * format than this grizzle's or none (core/format-version.ts formatOf), holds no table (`shared`, a list) or no
+ * rosters' codes, or a form on a path to a revived value that ServedReader refuses. The members' forms beside them are the file's own, trusted.
  *
  * The trust is sound because a served file is grizzle's own artifact: `grizzle generate` writes it from the compile,
  * and `grizzle check` holds it byte for byte equal to the compile of the committed snapshot, under the format key this
- * grizzle writes and reads (core/format.ts formatOf), so a file of this grizzle's format holds the members its writer
- * wrote, of the forms ServedFile states. Outside input enters at the frame this decodes, never past it: the record, its
- * format, its table of shared shapes, its rosters' codes and the reviver's tags on every path to a revived value, each
- * refused here where an edited, truncated or foreign file breaks it. The format key is the proof the rest needs: a file
- * of another format, or of none, is refused before any member is read, and the module that loads the file types it
- * `unknown` (the served module's loader declaration), so no program takes a member's type from the file.
+ * grizzle writes and reads (core/format-version.ts formatOf), so a file of this grizzle's format holds the members its
+ * writer wrote, of the forms ServedFile states. Outside input enters at the frame this decodes, never past it: the
+ * record, its format, its table of shared shapes, its rosters' codes and the reviver's tags on every path to a revived
+ * value, each refused here where an edited, truncated or foreign file breaks it. The format key is the proof the rest
+ * needs: a file of another format, or of none, is refused before any member is read, and the module that loads the file
+ * types it `unknown` (the served module's loader declaration), so no program takes a member's type from the file.
  */
 export const servedFile = (json: unknown): Result.Result<ServedFile, CompileError> => {
 	const formatted = formattedValue("served", json)

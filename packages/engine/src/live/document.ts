@@ -2,7 +2,7 @@
  * A served program's route over HTTP, and the wire a login's OpenAPI document carries for a client: the one spelling of
  * the route's path, which the HTTP handler routes by, the document names its operation by and the client posts to, and
  * the one type of the document's wire, which its writer (packages/openapi openapi.ts) writes and its reader
- * (packages/openapi document.ts) reads back, its shape the document's format (core/format.ts formatOf).
+ * (packages/openapi document.ts) reads back, its shape the document's format (core/format-version.ts formatOf).
  *
  * Runtime-free and browser-safe: types and one path printer.
  */

@@ -2832,7 +2832,7 @@ export type RoleSetting = TextSetting | SlaSetting | { readonly parameter: "sear
 /**
  * A setting an owner's session alone starts under, which no snapshot's record holds: row security off
  * (physical/ddl/startup.ts ownerStartupOptions). It stays out of RoleSetting, which the record's role statements are of,
- * so stating it changes no record's shape (core/format.ts recordShapes).
+ * so stating it changes no record's shape (core/format-version.ts recordShapes).
  */
 export interface OwnerSetting {
 	readonly parameter: "row_security"

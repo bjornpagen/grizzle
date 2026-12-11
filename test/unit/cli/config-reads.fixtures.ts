@@ -19,7 +19,7 @@ import {
 } from "effect"
 import { configAt } from "#cli/main.ts"
 import type { CliReport } from "#cli/report.ts"
-import { formatOf } from "#compiler/core/format.ts"
+import { formatOf } from "#compiler/core/format-version.ts"
 import { cliLoading, configName, workspace } from "#test/support/pg/cli/support.ts"
 
 /** How every file `grizzle generate` wrote is left before the next generate: garbled, of another format, or removed. */
@@ -154,7 +154,7 @@ export const generatedTree = (project: string) =>
 /** A format no grizzle writes, which a file of another grizzle's format records. */
 const anotherFormat = `8:${Str.repeat(64)("0")}`
 
-/** A file's text with every format this grizzle records (core/format.ts formatOf) replaced by another. */
+/** A file's text with every format this grizzle records (core/format-version.ts formatOf) replaced by another. */
 const ofAnotherFormat = (text: string): string =>
 	Str.replaceAll(
 		formatOf.served,

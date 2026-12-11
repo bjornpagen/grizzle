@@ -40,8 +40,8 @@ export {
 } from "#adapter/deadline.ts"
 
 /**
- * grizzle's artifact format (engine core/format.ts artifactFormat), the identity of every file generate writes and the
- * codec texts a served file's programs read: a reader folding it into a fingerprint of what it read (den's
+ * grizzle's artifact format (engine core/format-version.ts artifactFormat), the identity of every file generate writes
+ * and the codec texts a served file's programs read: a reader folding it into a fingerprint of what it read (den's
  * RequestedWith) changes that fingerprint with every repin that changes the format, with no file regenerated.
  */
 export { artifactFormat } from "#compiler/plan/runtime.ts"

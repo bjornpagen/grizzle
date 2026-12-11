@@ -12,7 +12,8 @@ export {
 	writeCanonicalJson
 } from "#compiler/core/canonical.ts"
 export type { CompileError } from "#compiler/core/errors.ts"
-export { formatKey, formatOf } from "#compiler/core/format.ts"
+export { formatKey } from "#compiler/core/format.ts"
+export { formatOf } from "#compiler/core/format-version.ts"
 export { compareStrings } from "#compiler/core/order.ts"
 export { isList } from "#compiler/core/record.ts"
 export { sha256Base32 } from "#compiler/core/sha256.ts"

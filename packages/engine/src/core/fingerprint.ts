@@ -17,7 +17,7 @@ import {
 	writeOwned
 } from "#compiler/core/canonical.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
-import { formatOf } from "#compiler/core/format.ts"
+import type { FormattedFile } from "#compiler/core/format.ts"
 import { SchemaFingerprint } from "#compiler/core/ids.ts"
 import { messageChunk, Sha256Messages } from "#compiler/core/sha256.ts"
 import { wellFormed } from "#compiler/core/text.ts"
@@ -266,22 +266,33 @@ const writeFrameLine = (out: Utf8Writer, line: WellFormedText): void => {
 	out.text(newline)
 }
 
-/** The domain line of a committed snapshot's seal at the format `format`, a snapshot.json's recorded format: the
- * "snapshot-seal" domain's where it is this grizzle's (core/format.ts formatOf `snapshot`). */
-const snapshotSealLine = (format: string): WellFormedText => wellFormed(`manifest-${format}`)
+/**
+ * The domain line of each formatted file's seal at the format `format` its file records: a committed snapshot's
+ * (deploy/snapshot/read.ts snapshotSeal) and a meta.json's (deploy/render/folder.ts metaSeal), so a seal holds only
+ * over a file written under the format it names, the file's shape among it (core/format-version.ts formatOf). The
+ * format is its reader's, never this module's: a seal is the one digest a format change moves.
+ */
+const sealLines: { readonly [F in SealedFile]: (format: string) => WellFormedText } = {
+	snapshot: (format: string): WellFormedText => wellFormed(`manifest-${format}`),
+	meta: (format: string): WellFormedText => wellFormed(`meta-${format}`)
+}
+
+/** A formatted file that is sealed (sealLines): a committed snapshot and a migration folder's meta.json. */
+export type SealedFile = Extract<FormattedFile, "snapshot" | "meta">
 
 /**
- * The seal of a committed snapshot's files at the format `format` (deploy/snapshot/read.ts snapshotSeal), the one
- * digest of it: under the "snapshot-seal" domain where `format` is this grizzle's, and under the seal domain of a format
- * a crossing reads (core/crossing.ts Crossing `from`) where a committed snapshot of that format is crossed
- * (deploy/snapshot/read.ts crossSnapshot).
+ * The seal of `value`, the contents of a `file`: its canonical text's digest under that file's seal domain at its
+ * format in `formats` (sealLines), read by the file's own name, so no seal is framed by another file's format. A
+ * committed snapshot's two files are sealed at the format snapshot.json records (deploy/snapshot/read.ts pairSealAt),
+ * a meta.json's meta at this grizzle's (deploy/render/folder.ts metaSeal, core/format-version.ts formatOf).
  */
-export const snapshotSealAt = (
-	format: string,
+export const sealAt = <F extends SealedFile>(
+	file: F,
+	formats: { readonly [K in F]: string },
 	value: unknown,
 	options: EncodeOptions
 ): Result.Result<string, CompileError> => {
-	const message = framedBy(snapshotSealLine(format))
+	const message = framedBy(sealLines[file](formats[file]))
 	return Result.map(writeCanonical(message.out, value, options), () => message.hex())
 }
 
@@ -297,7 +308,8 @@ export const framedDigest = (domain: DigestDomain, text: WellFormedText): string
  * Every domain grizzle digests under, a closed roster of one-line names (digestDomains), so no digest is framed by a
  * text no one wrote down and none checks its domain as it digests. A constant's domain digests the content its function
  * is named by (ConstantDomain); `read-back-lowering`, what decides a read-back's lowering, the key its program is kept
- * under (write/readback/lower.ts readBackKey); a seal's (SealDomain) is its file's format.
+ * under (write/readback/lower.ts readBackKey). A seal's domain is no member: it is its file's and the format the file
+ * records (sealLines).
  */
 export type DigestDomain =
 	| "empty-snapshot"
@@ -324,14 +336,6 @@ export type DigestDomain =
 	| "read-back"
 	| "evaluation"
 	| ConstantDomain
-	| SealDomain
-
-/**
- * The domains of a formatted file's seal: a committed snapshot's (deploy/snapshot/read.ts snapshotSeal) and a meta.json's
- * (deploy/render/folder.ts metaSeal), each its file's format (core/format.ts formatOf), so a seal holds only over a file
- * written under this grizzle's shape.
- */
-export type SealDomain = "snapshot-seal" | "meta-seal"
 
 /**
  * The domains of an installed constant's content, data of no SQL definition: a closed relation's or side's string of
@@ -391,9 +395,7 @@ export const digestDomains: { readonly [D in DigestDomain]: WellFormedText } = {
 	evaluation: wellFormed("evaluation"),
 	"closed-constant": wellFormed("closed-constant"),
 	"roster-names": wellFormed("roster-names"),
-	"roster-live": wellFormed("roster-live"),
-	"snapshot-seal": snapshotSealLine(formatOf.snapshot),
-	"meta-seal": wellFormed(`meta-${formatOf.meta}`)
+	"roster-live": wellFormed("roster-live")
 }
 
 declare const rosterDigestBrand: unique symbol

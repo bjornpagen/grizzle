@@ -1,8 +1,8 @@
 /**
- * The shape each file grizzle reads back is stated by (core/format.ts recordShapes) is the shape of the type this
- * grizzle writes it from: a committed snapshot's two files as they lie (deploy/snapshot/types.ts SnapshotLayout), each
- * file's members, its record's and the derived runtime facts snapshot.json records beside it, a meta.json's meta (deploy/render/folder.ts
- * MigrationMeta), and a served file (served/forms.ts ServedFile), each
+ * The shape each file grizzle reads back is stated by (core/format-version.ts recordShapes) is the shape of the type
+ * this grizzle writes it from: a committed snapshot's two files as they lie (deploy/snapshot/types.ts SnapshotLayout),
+ * each file's members, its record's and the derived runtime facts snapshot.json records beside it, a meta.json's meta
+ * (deploy/render/folder.ts MigrationMeta), and a served file (served/forms.ts ServedFile), each
  * resolved by the TypeScript compiler's checker and minimized (test/support/record-shape.ts recordShapesOf). So a change
  * of what a file holds fails this test until the constant states the new shape in the same change, and every file of
  * the old shape is refused by its format.
@@ -14,7 +14,8 @@ import { type Reached } from "@bjornpagen/testing/features"
 import { element, finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
-import { type FormattedFile, formattedFiles, recordShapes } from "#compiler/core/format.ts"
+import { recordShapes } from "#compiler/core/format-version.ts"
+import { type FormattedFile, formattedFiles } from "#compiler/core/format.ts"
 import { engineShapes } from "#test/support/record-shape.ts"
 
 /** The shape each file's format states is the shape of the type this grizzle writes it from. */
@@ -32,7 +33,7 @@ export const theShapeEachFilesFormatStatesIsTheShapeOfTheTypeThisGrizzleWritesIt
 						assert.equal(
 							read[file],
 							recordShapes[file],
-							`core/format.ts recordShapes.${file} is the digest of the ${file} file's type as this grizzle declares it: a change of what the file holds states its new shape there`
+							`core/format-version.ts recordShapes.${file} is the digest of the ${file} file's type as this grizzle declares it: a change of what the file holds states its new shape there`
 						)
 					}),
 			oracle: {
@@ -43,7 +44,7 @@ export const theShapeEachFilesFormatStatesIsTheShapeOfTheTypeThisGrizzleWritesIt
 			kept: [],
 			kills: [
 				{
-					file: "packages/engine/src/core/format.ts",
+					file: "packages/engine/src/core/format-version.ts",
 					original: '\tsnapshot: "',
 					replacement: '\tsnapshot: "0',
 					why: "A record's shape changed without the constant stating it: the shape the format states is not the one the checker resolves. The kill states another shape, since the mutation runner rewrites a module as it loads and the checker reads the record's types from disk, where a mutated type never reaches it. It prefixes the stated digest rather than quoting it, so it stands at the constant whatever shape the constant states, which every change of the record moves."

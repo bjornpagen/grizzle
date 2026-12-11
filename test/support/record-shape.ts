@@ -1,7 +1,7 @@
 /**
- * The shape of each file grizzle reads back, as core/format.ts recordShapes states it: the SHA-256 digest of the
- * structure of the type the file holds (a committed snapshot's, deploy/snapshot/types.ts SnapshotLayout, its two files
- * as they lie, each member in the file that holds it; a meta.json's, the meta it seals,
+ * The shape of each file grizzle reads back, as core/format-version.ts recordShapes states it: the SHA-256 digest of
+ * the structure of the type the file holds (a committed snapshot's, deploy/snapshot/types.ts SnapshotLayout, its two
+ * files as they lie, each member in the file that holds it; a meta.json's, the meta it seals,
  * deploy/render/folder.ts MigrationMeta; a served file's, served/forms.ts ServedFile), resolved by the TypeScript
  * compiler's checker (typescript/sync) over the engine's project.
  *

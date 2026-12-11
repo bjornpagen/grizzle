@@ -4,12 +4,12 @@ import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, String as Str } from "effect"
 import { readDraftedFrom, readSnapshot } from "#adapter/boundary/snapshot.ts"
 import { check } from "#cli/check.ts"
-import { formatOf } from "#compiler/core/format.ts"
+import { formatOf } from "#compiler/core/format-version.ts"
 /**
  * A committed snapshot's two files as `grizzle check`, `grizzle generate` and `grizzle names` read them: a
- * snapshot.json of another format than this grizzle's (core/format.ts formatOf, the format's number and the record's
- * shape), one that records none, the format before this grizzle's or the one after it (holding a canonical tag no
- * reviver of this grizzle's reads among them), or the number alone, as a draft
+ * snapshot.json of another format than this grizzle's (core/format-version.ts formatOf, the format's number and the
+ * record's shape), one that records none, the format before this grizzle's or the one after it (holding a canonical tag
+ * no reviver of this grizzle's reads among them), or the number alone, as a draft
  * of d76a61066 records it, is check's snapshotFormat finding alone, carrying the format it records and this grizzle's,
  * its fix the installation drafted afresh, and generate and names refuse it at the stage format, writing nothing
  * (cli/committed.ts SnapshotFormat, the one refusal every command reads); a manifest.json sealed under a domain that
@@ -320,9 +320,9 @@ export const aSnapshotOfAnotherFormatIsItsOwnFindingASealNamingNoFormatOrAHandEd
 			},
 			{
 				file: "packages/engine/src/deploy/snapshot/read.ts",
-				original: "\tsnapshotSealAt(format, { snapshot, manifest }, everyProperty)",
+				original: '\tsealAt("snapshot", formats, { snapshot, manifest }, everyProperty)',
 				replacement:
-					"\tsnapshotSealAt(format, Object.assign({}, snapshot, manifest), everyProperty)",
+					'\tsealAt("snapshot", formats, Object.assign({}, snapshot, manifest), everyProperty)',
 				why: "The seal over both files merged into one record, as it was before neon-r2 bnd-artifacts#1: a member manifest.json holds under a name snapshot.json holds, or one moved from snapshot.json into manifest.json, leaves the seal standing, so the edited pair reads as the snapshot."
 			},
 			{
@@ -339,15 +339,14 @@ export const aSnapshotOfAnotherFormatIsItsOwnFindingASealNamingNoFormatOrAHandEd
 			},
 			{
 				file: "packages/engine/src/core/fingerprint.ts",
-				original: `const snapshotSealLine = (format: string): WellFormedText => wellFormed(\`manifest-\${format}\`)`,
-				replacement:
-					'const snapshotSealLine = (_format: string): WellFormedText => wellFormed("manifest")',
+				original: `\tsnapshot: (format: string): WellFormedText => wellFormed(\`manifest-\${format}\`)`,
+				replacement: `\tsnapshot: (_format: string): WellFormedText => wellFormed("manifest")`,
 				why: "The seal is digested under a domain that names no format, so a manifest.json sealed so reads as this format's record."
 			},
 			{
 				file: "packages/engine/src/core/fingerprint.ts",
-				original: `const snapshotSealLine = (format: string): WellFormedText => wellFormed(\`manifest-\${format}\`)`,
-				replacement: `const snapshotSealLine = (format: string): WellFormedText => wellFormed(\`manifest-\${format.slice(0, format.indexOf(":"))}\`)`,
+				original: `\tsnapshot: (format: string): WellFormedText => wellFormed(\`manifest-\${format}\`)`,
+				replacement: `\tsnapshot: (format: string): WellFormedText => wellFormed(\`manifest-\${format.slice(0, format.indexOf(":"))}\`)`,
 				why: "The seal ignoring the record's shape, its domain this format's number alone: d76a61066's record relabelled with this grizzle's format seals under this format's number, so check trusts it as this format's record."
 			},
 			{

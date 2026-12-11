@@ -11,9 +11,9 @@
  * - One operation per program: its paths are exactly `/<login>/<role>/<program>` of each member of each role, each with
  *   one POST, its operationId `<role>.<program>` and its tags the role alone, its `grizzle-wire` header the one value of
  *   its wire's digest; and the document's root `x-grizzle-wire`, as the client reads it (packages/openapi/src/document.ts
- *   documentWire), records this grizzle's format (core/format.ts formatOf) and names the login, and holds every role by
- *   its name, one serving no program among them, with its served witness, whether its calls send the bearer token
- *   (exactly where it reads a context of a token's claims), and each of its programs' served wire.
+ *   documentWire), records this grizzle's format (core/format-version.ts formatOf) and names the login, and holds every
+ *   role by its name, one serving no program among them, with its served witness, whether its calls send the bearer
+ *   token (exactly where it reads a context of a token's claims), and each of its programs' served wire.
  * - Each shape once: no Schema Object stands at two places in the document (every position JSON Schema 2020-12 reads a
  *   schema at, from each component, each request body, each event stream's item schema and each parameter's schema)
  *   unless its canonical text is no longer than the reference to the component of its digest

@@ -9,10 +9,10 @@ import { trusted } from "#compiler/core/trusted.ts"
 
 /**
  * The crossings of a committed snapshot from a format an installation holding data was drafted at to the next one,
- * oldest first, the last stepping to this grizzle's own (core/format.ts formatOf `snapshot`, which `to` of the last
- * states, the unit test crossing.test.ts holding the roster whole). A change of what snapshot.json or manifest.json
- * holds is a change of their shape (recordShapes `snapshot`), so it adds, in the same change, the crossing from the
- * format it leaves: the one step that reads that format again, run once, by `grizzle generate` alone
+ * oldest first, the last stepping to this grizzle's own (core/format-version.ts formatOf `snapshot`, which `to` of the
+ * last states, the unit test crossing.test.ts holding the roster whole). A change of what snapshot.json or
+ * manifest.json holds is a change of their shape (recordShapes `snapshot`), so it adds, in the same change, the
+ * crossing from the format it leaves: the one step that reads that format again, run once, by `grizzle generate` alone
  * (deploy/snapshot/read.ts crossSnapshot), and never by any reader of this format. So an installation drafted at an
  * older format is carried, never purged: generate steps its committed record to this format, keeping its stored
  * fingerprint, which the ledger names as the database's snapshot, and drafts from it the ordinary migration to what the
@@ -26,7 +26,7 @@ import { trusted } from "#compiler/core/trusted.ts"
 export interface Crossing {
 	/** The grizzle commit that first wrote `from`: the pin an installation at that format was drafted at. */
 	readonly pin: string
-	/** The format a committed snapshot.json of that pin records (core/format.ts formatOf `snapshot` there). */
+	/** The format a committed snapshot.json of that pin records (core/format-version.ts formatOf `snapshot` there). */
 	readonly from: string
 	/** The format the step's record is of: the next crossing's `from`, or this grizzle's. */
 	readonly to: string
@@ -949,10 +949,10 @@ const accessPathsDropped = (record: CrossedRecord): Result.Result<CrossedRecord,
 
 /**
  * meta.json's format, fixed: the one every installation holding data was drafted at, and this grizzle's, which
- * crossing.test.ts holds core/format.ts formatOf `meta` to. An applied folder is held by the digest of its meta.json's
- * text, which the ledger records and `grizzle check` and migrate compare every folder's with, so no crossing can write
- * one again, and no command reads two formats: a migration's new facts are derived at migrate time from the snapshot
- * and the folder's own files, never added to meta.json.
+ * crossing.test.ts holds core/format-version.ts formatOf `meta` to. An applied folder is held by the digest of its
+ * meta.json's text, which the ledger records and `grizzle check` and migrate compare every folder's with, so no
+ * crossing can write one again, and no command reads two formats: a migration's new facts are derived at migrate time
+ * from the snapshot and the folder's own files, never added to meta.json.
  */
 /**
  * The clock's reading, recorded as the PL/pgSQL definer it was (kind clockNow, `__now`), stated as the SQL invoker it

@@ -10,8 +10,9 @@ import {
 	crossingFrom
 } from "#compiler/core/crossing.ts"
 import { malformedArtifact, type CompileError } from "#compiler/core/errors.ts"
-import { ownedDigest, snapshotSealAt } from "#compiler/core/fingerprint.ts"
-import { formatKey, formatOf } from "#compiler/core/format.ts"
+import { ownedDigest, sealAt } from "#compiler/core/fingerprint.ts"
+import { formatOf } from "#compiler/core/format-version.ts"
+import { formatKey } from "#compiler/core/format.ts"
 import {
 	SchemaFingerprint as toSchemaFingerprint,
 	type SchemaFingerprint
@@ -85,25 +86,26 @@ export const installedState = (prior: PriorSnapshot): InstallationState => {
  * The seal of a committed snapshot's two files as they lie on disk, `{ snapshot, manifest }`, each file's JSON value
  * whole under its name, manifest.json's seal aside (SnapshotLayout), so no member of either file
  * stands outside it and none moved from one to the other leaves it standing; the digest of every property of it, in
- * the domain of the snapshot's seal, its format, its files' shape among it (core/fingerprint.ts digestDomains,
- * core/format.ts formatOf), over the value JSON gave: so a seal holds only over files written under this grizzle's
- * shape, and a pair relabelled with this format is refused as a hand edit is. manifest.json carries it, since no reader
- * can digest its fingerprint again from a record, which holds a PL/pgSQL function's and a constant's body by its digest;
- * it is total over any value, so a read pair is checked by it before anything reads it as a snapshot (openSnapshot),
- * and a file edited, corrupted or merged, or one of another snapshot than the other, is refused.
+ * the domain of the snapshot's seal, its format, its files' shape among it (core/fingerprint.ts sealAt,
+ * core/format-version.ts formatOf), over the value JSON gave: so a seal holds only over files written under this
+ * grizzle's shape, and a pair relabelled with this format is refused as a hand edit is. manifest.json carries it, since
+ * no reader can digest its fingerprint again from a record, which holds a PL/pgSQL function's and a constant's body by
+ * its digest; it is total over any value, so a read pair is checked by it before anything reads it as a snapshot
+ * (openSnapshot), and a file edited, corrupted or merged, or one of another snapshot than the other, is refused.
  */
 export const snapshotSeal = (
 	snapshot: unknown,
 	manifest: unknown
-): Result.Result<string, CompileError> => sealAt(formatOf.snapshot, snapshot, manifest)
+): Result.Result<string, CompileError> => pairSealAt(formatOf, snapshot, manifest)
 
-/** The seal of a committed snapshot's two files at the format `format` they record (snapshotSeal; crossSnapshot). */
-const sealAt = (
-	format: string,
+/** The seal of a committed snapshot's two files at the format they record, `formats.snapshot` (snapshotSeal;
+ * crossSnapshot). */
+const pairSealAt = (
+	formats: Readonly<{ snapshot: string }>,
 	snapshot: unknown,
 	manifest: unknown
 ): Result.Result<string, CompileError> =>
-	snapshotSealAt(format, { snapshot, manifest }, everyProperty)
+	sealAt("snapshot", formats, { snapshot, manifest }, everyProperty)
 
 /**
  * A JSON form's list or record written with tabs, `head` before its first line and `tail` after its last: one item or
@@ -175,9 +177,9 @@ const unsealed = (): CompileError =>
  * the other leaves it standing. Only a pair whose seal holds is trusted, as the files `grizzle generate` wrote
  * (SnapshotLayout), and joined (`joined`); a pair whose seal does not (either file hand-edited, corrupted or merged, or
  * one from another snapshot than the other) is refused before anything reads it as a snapshot. The seal is digested
- * under this grizzle's format, whose shape is the files' (core/format.ts recordShapes), so a pair that seals holds
- * exactly the members, and the forms, this grizzle writes. The empty snapshot is no file: a schema without them starts
- * from emptySnapshot.
+ * under this grizzle's format, whose shape is the files' (core/format-version.ts recordShapes), so a pair that seals
+ * holds exactly the members, and the forms, this grizzle writes. The empty snapshot is no file: a schema without them
+ * starts from emptySnapshot.
  */
 export const openSnapshot = (
 	files: SnapshotFiles
@@ -249,7 +251,7 @@ export type DraftedFrom =
  * A committed snapshot's files as `grizzle generate` reads them (DraftedFrom), the one reader of a format before this
  * grizzle's: snapshot.json's format member read first; this grizzle's opens as every command opens it
  * (openSnapshot); one a crossing reads has both files parsed and revived, the seal manifest.json carries checked under
- * that format's seal domain over both as read (snapshotSealAt), so a pair edited since its grizzle wrote it is refused
+ * that format's seal domain over both as read (pairSealAt), so a pair edited since its grizzle wrote it is refused
  * as at its own format, then its record (CrossedRecord) stepped through every crossing from it to this grizzle's
  * format (core/crossing.ts crossed), and laid out as installed (installedOf). Its fingerprint is the one it records,
  * which the ledger names as the database's snapshot, so the migration drafted from it starts where the database is.
@@ -275,7 +277,7 @@ export const crossSnapshot = (files: SnapshotFiles): Result.Result<DraftedFrom, 
 					return Result.err(unsealed())
 				}
 				const { seal, ...manifest } = migration
-				return Result.flatMap(sealAt(from, runtime, manifest), (computed) => {
+				return Result.flatMap(pairSealAt({ snapshot: from }, runtime, manifest), (computed) => {
 					if (computed !== seal) {
 						return Result.err(unsealed())
 					}

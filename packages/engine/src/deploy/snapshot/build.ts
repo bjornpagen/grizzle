@@ -26,7 +26,8 @@ import {
 	unsupportedMigration
 } from "#compiler/core/errors.ts"
 import { digest } from "#compiler/core/fingerprint.ts"
-import { formatKey, formatOf } from "#compiler/core/format.ts"
+import { formatOf } from "#compiler/core/format-version.ts"
+import { formatKey } from "#compiler/core/format.ts"
 import { declaredAlike, identifierOf, identity, type HeldName } from "#compiler/core/identity.ts"
 import type { Identifier, LawId, SchemaFingerprint } from "#compiler/core/ids.ts"
 import {

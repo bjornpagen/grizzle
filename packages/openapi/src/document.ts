@@ -1,8 +1,8 @@
 /**
  * A login's wire as its OpenAPI document carries it (openapi.ts), read back for a client: under the document's root
- * `x-grizzle-wire`, the format it was written in (core/format.ts formatOf), the login's name, each role's wire by name
- * (live/document.ts DocumentRoleWire), and the table of the nodes the wire shares, `shared`, each written once and
- * referenced everywhere else as a JSON Reference into it, `{"$ref": "#/x-grizzle-wire/shared/<index>"}`
+ * `x-grizzle-wire`, the format it was written in (core/format-version.ts formatOf), the login's name, each role's wire
+ * by name (live/document.ts DocumentRoleWire), and the table of the nodes the wire shares, `shared`, each written once
+ * and referenced everywhere else as a JSON Reference into it, `{"$ref": "#/x-grizzle-wire/shared/<index>"}`
  * (core/share.ts). No wire record holds a `$ref` of its own, so a record of that one member is a reference.
  *
  * Runtime-free and browser-safe: a client reads the document once, at its boundary (documentWire), as the served

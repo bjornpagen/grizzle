@@ -9,7 +9,7 @@
  * - Its format: a document whose root wire records this grizzle's format opens; one recording any other value, or none,
  *   is refused as DocumentOfAnotherFormat with what it records, and one whose wire holds no table of shared nodes, or a
  *   reference to no entry before it, as DocumentMalformed, before any member is trusted. Oracle: the format this grizzle
- *   writes (core/format.ts formatOf), compared with what the drawn document records.
+ *   writes (core/format-version.ts formatOf), compared with what the drawn document records.
  * - Its roles and tokens: the client holds every role of the document, one its login's workloads serve no program of
  *   among them, and each call sends the options' bearer token exactly where its role declares a context of a token's
  *   claims: a role reading none is sent no token, so a token it never reads is never handed to its programs (and never
@@ -30,7 +30,7 @@ import { Array as Arr, Effect, Option, Record as Rec, Redacted, Result } from "e
 import { HttpClient } from "effect/http"
 import { ClientDocumentRefused, clientCalls, clientOf } from "#client/client.ts"
 import { handlerClient } from "#client/handler.ts"
-import { formatOf } from "#compiler/core/format.ts"
+import { formatOf } from "#compiler/core/format-version.ts"
 import { isList, isPlainRecord } from "#compiler/core/record.ts"
 import { jsonText } from "#compiler/core/trusted.ts"
 import type { CallError } from "#compiler/live/events.ts"
@@ -204,7 +204,7 @@ export const aDocumentOpensExactlyWhenItsWireRecordsThisGrizzlesFormatAndEveryOt
 			}),
 		oracle: {
 			kind: "specification",
-			name: "the format this grizzle writes (core/format.ts formatOf), against what the drawn document records"
+			name: "the format this grizzle writes (core/format-version.ts formatOf), against what the drawn document records"
 		},
 		kept: [],
 		kills: [

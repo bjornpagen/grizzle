@@ -633,9 +633,9 @@ export class OwnedByAnother extends Data.TaggedError("OwnedByAnother")<{
 /**
  * What a folder's meta.json is to the schema it is read under, when it is no meta of that schema's, as the one judge of
  * it says (input.ts ownMeta), which `grizzle check`, generate's chain and migrate's input all apply: it records another
- * format than this grizzle's, or none (`metaFormat`, core/format.ts formatOf), it does not read as a meta.json grizzle
- * wrote (`unreadableMeta`), or it is the meta of another schema, its declared root `found.schemaName` in the PostgreSQL
- * schema `found.schema` (`foreignMeta`).
+ * format than this grizzle's, or none (`metaFormat`, core/format-version.ts formatOf), it does not read as a meta.json
+ * grizzle wrote (`unreadableMeta`), or it is the meta of another schema, its declared root `found.schemaName` in the
+ * PostgreSQL schema `found.schema` (`foreignMeta`).
  */
 export type MetaFault =
 	| { readonly kind: "metaFormat"; readonly recorded: RecordedFormat; readonly expected: string }

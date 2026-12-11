@@ -68,11 +68,8 @@ import type {
 } from "#compiler/core/certificate.ts"
 import {
 	type FormattedFile,
-	formatKey,
-	formatOf,
 	formatRefusal,
 	type RecordedFormat,
-	recordedFormat,
 	recordedFormatText
 } from "#compiler/core/format.ts"
 import type { DeclaredName } from "#compiler/core/identity.ts"
@@ -1886,19 +1883,6 @@ export const unsupportedBy = (at: SourceLoc, capability: UnsupportedCapability):
 /** What grizzle reads back, `artifact`, malformed at the path `at`: `what` is the rule it breaks. */
 export const malformedArtifact = (artifact: Artifact, at: Path, what: string): CompileError =>
 	new CompileError({ _tag: "MalformedArtifact", artifact, at, what })
-
-/**
- * A file grizzle reads back, `file`, refused for the format its format member records, `value` as read (undefined
- * where it records none): ArtifactFormat at that member.
- */
-export const formatRefused = (file: FormattedFile, value: unknown): CompileError =>
-	new CompileError({
-		_tag: "ArtifactFormat",
-		artifact: file,
-		at: [formatKey],
-		recorded: recordedFormat(value),
-		expected: formatOf[file]
-	})
 
 /** A capability the compiler does not have, refused at `at`. */
 /** A change a migration's draft does not make, refused at `at` (UnsupportedOperation, DraftRefusal). */

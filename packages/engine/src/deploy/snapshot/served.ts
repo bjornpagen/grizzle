@@ -160,9 +160,9 @@ const servedDerived = (recorded: unknown): Result.Result<SnapshotDerived, Compil
 
 /**
  * A snapshot.json decoded once, whatever level is served over it: refused unless it records this grizzle's format
- * (core/format.ts artifactFormat), then trusted as the snapshot `grizzle generate` wrote, whose content is verified
- * where it is drafted, checked and migrated from (readSnapshot): its recorded fingerprint; every level's schema; its
- * constraint-to-law map and its rosters' codes, revived; and the installation's derived
+ * (core/format-version.ts artifactFormat), then trusted as the snapshot `grizzle generate` wrote, whose content is
+ * verified where it is drafted, checked and migrated from (readSnapshot): its recorded fingerprint; every level's
+ * schema; its constraint-to-law map and its rosters' codes, revived; and the installation's derived
  * runtime facts (SnapshotDerived), each closed relation's constants as readers address them, the foreign key graph's
  * cycles and the installed tables and their indexes. Each level's laws stay as recorded, revived only for a level
  * served below it (servedAt). Every member it reads is revived (`revived`), none read as its JSON form: a closed

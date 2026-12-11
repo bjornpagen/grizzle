@@ -49,7 +49,7 @@ import type { LiveGap } from "#compiler/plan/serve.ts"
  * - `snapshot`: a schema's committed snapshot.json is not the generator's (edited, or of another schema), or it and the
  *   schema's folders disagree, so neither a draft nor an apply could continue the chain;
  * - `format`: a schema's committed snapshot.json, or a folder's meta.json, records another format than this grizzle's,
- *   or none (core/format.ts formatOf), which no grizzle converts: the installation is purged and drafted afresh;
+ *   or none (core/format-version.ts formatOf), which no grizzle converts: the installation is purged and drafted afresh;
  * - `codes`: a roster declares its handles out of the order of the codes the committed snapshot records for them, so
  *   no draft could keep every stored code's meaning;
  * - `generate`: the compiler refused the schema, its logins' workloads or the draft, or a login's served workload.

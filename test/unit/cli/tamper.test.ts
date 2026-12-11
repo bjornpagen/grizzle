@@ -155,8 +155,8 @@ export const aCommittedMigrationsDirectoryTamperedWithGeneratedGenerateRefusesBy
 			},
 			{
 				file: "packages/engine/src/core/fingerprint.ts",
-				original: `\t"meta-seal": wellFormed(\`meta-\${formatOf.meta}\`)`,
-				replacement: '\t"meta-seal": wellFormed("meta")',
+				original: `\tmeta: (format: string): WellFormedText => wellFormed(\`meta-\${format}\`)`,
+				replacement: '\tmeta: (_format: string): WellFormedText => wellFormed("meta")',
 				why: "The seal is digested under a domain that names no format, as the format before sealed it: that meta.json relabelled with this grizzle's format reads as this format's meta, and generate drafts from it."
 			},
 			{

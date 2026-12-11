@@ -11,8 +11,9 @@ import {
 	resourceBound,
 	unsupportedMigration
 } from "#compiler/core/errors.ts"
-import { digest } from "#compiler/core/fingerprint.ts"
-import { formatKey, formatOf } from "#compiler/core/format.ts"
+import { sealAt } from "#compiler/core/fingerprint.ts"
+import { formatOf } from "#compiler/core/format-version.ts"
+import { formatKey } from "#compiler/core/format.ts"
 import type { Formatted } from "#compiler/core/formatted.ts"
 import type { SchemaFingerprint } from "#compiler/core/ids.ts"
 import { int4Max } from "#compiler/core/integers.ts"
@@ -944,14 +945,14 @@ const fileOrdinal = (name: string): number | undefined => {
 
 /**
  * The seal of a meta.json: the digest of every property of its meta, in the domain `meta-` and its format, the meta's
- * shape among it (core/format.ts formatOf), over the value JSON gave: so a seal holds only over a meta written under
- * this grizzle's shape, and one relabelled with this format is refused as a hand edit is. It is total over any value,
- * so a read meta.json is checked by it before anything reads its meta (decodeMeta).
+ * shape among it (core/format-version.ts formatOf), over the value JSON gave: so a seal holds only over a meta written
+ * under this grizzle's shape, and one relabelled with this format is refused as a hand edit is. It is total over any
+ * value, so a read meta.json is checked by it before anything reads its meta (decodeMeta).
  */
 const metaSeal = (meta: unknown): Result.Result<string, CompileError> =>
-	digest("meta-seal", meta, everyProperty)
+	sealAt("meta", formatOf, meta, everyProperty)
 
-/** The text of meta.json: `{ format, meta, seal }`, its format (core/format.ts formatOf) and the meta sealed under it
+/** The text of meta.json: `{ format, meta, seal }`, its format (core/format-version.ts formatOf) and the meta sealed under it
  * (metaSeal), so a meta.json of another format is refused before its seal is read, and one edited or corrupted outside
  * grizzle before its meta is. */
 export const writeMeta = (meta: MigrationMeta): Result.Result<TextChunks, CompileError> =>
