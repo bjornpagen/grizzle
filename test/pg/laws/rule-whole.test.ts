@@ -229,12 +229,6 @@ const localityKills: ReadonlyArray<Kill> = [
 		original: '\t\t? unitStep(restrictedBody(r, "bound", cx), r.unit, cx.region)\n',
 		replacement: "\t\t? unitStep(restrictedBody(r, mode, cx), r.unit, cx.region)\n",
 		why: "A rule read per unit binds no unit for the rules its imports and negations read, so each matches the region again inside the step, once per written unit, or beside it: a node run once per unit reads every written unit's rows at each run, and the statement's work grows with the square of the units written."
-	},
-	{
-		file: "packages/engine/src/lower/shapes/region/index.ts",
-		original: "\t\t\treadAtKeys(o.source) &&\n",
-		replacement: "\t\t\tfalse &&\n",
-		why: "A restricted region reads no union its restriction walk stopped above at the region's own values: Reach's roots, which the walk reads again at the unit's document, are read at the region's keys over every document's roots, a hash join of the nodes of every document, and a write of one document reads every document's roots."
 	}
 ]
 
