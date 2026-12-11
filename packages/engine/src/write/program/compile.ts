@@ -255,7 +255,7 @@ import {
 	lowerRidingReadBack,
 	type ReadBackProgram
 } from "#compiler/write/readback/lower.ts"
-import { type DueSet, dueSet, judgedAtCommit } from "#compiler/write/schedule/due.ts"
+import { type DueSet, dueSet, rowLocal } from "#compiler/write/schedule/due.ts"
 import {
 	type ActionCheck,
 	boundCarriers,
@@ -2444,7 +2444,7 @@ const compileAt = (write: PreparedWrite, locks: LockPlan): CompiledWrite => {
 		frontend,
 		choices: chosen.choices,
 		plan,
-		due: dueSet(options.laws, plan, judgedAtCommit),
+		due: dueSet(options.laws, plan, rowLocal),
 		artifact: optimized,
 		placements: families,
 		params: callerParams(frontend.params),

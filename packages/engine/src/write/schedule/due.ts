@@ -6,10 +6,10 @@ import {
 	type Touches,
 	touchedOn
 } from "#compiler/analysis/theory/query.ts"
-import type { TransitionDesc } from "#compiler/ir/desc.ts"
+import type { TransitionDesc, TransitionKind } from "#compiler/ir/desc.ts"
 import type { LawModel, RuleTrigger } from "#compiler/laws/model/model.ts"
 import type { OwnedTransitionLaw } from "#compiler/schema/own.ts"
-import type { ChosenTargets } from "#compiler/write/put/choose.ts"
+import type { ChosenTargets, PutChoice } from "#compiler/write/put/choose.ts"
 import type { PlanStep, WritePlan } from "#compiler/write/schedule/plan.ts"
 import {
 	type Effect,
@@ -81,6 +81,63 @@ const judged: Deciding = { kind: "judged" }
 
 /** No statement decides a law: every due part is judged at COMMIT. */
 export const judgedAtCommit: Decide = () => judged
+
+/**
+ * The transitions of its relation whose rows a put's one statement returns, each row with its old fact and its new
+ * (write/put/statement.ts): an ON CONFLICT DO UPDATE's, an entry where its key held no row and a step where it held one
+ * its fact differs from; an UPDATE ... FROM's, a step. Every other choice's rows are a deletion's and an insertion's, or
+ * a family statement's, no one statement returning a key's old fact and its new.
+ */
+const returnedBy = (choice: PutChoice): ReadonlyArray<TransitionKind> => {
+	switch (choice.target) {
+		case "onConflictDoUpdate":
+			return ["entered", "step"]
+		case "updateFrom":
+			return ["step"]
+		case "deleteThenInsert":
+		case "insertHalf":
+		case "uniqueSplit":
+		case "ownerPut":
+			return []
+	}
+}
+
+/**
+ * The subject of a law over transitions one row of which breaks it by itself, so a statement that returns every row of
+ * that transition the call makes decides it row by row: an empty's, any row, and a check's, a row its predicate does
+ * not hold of. A key's violation is two rows, and a containment's reads its target: neither is one row's.
+ */
+const rowLocalSubject = (law: OwnedTransitionLaw): ReadonlyArray<TransitionDesc> => {
+	switch (law.kind) {
+		case "empty":
+		case "check":
+			return [law.source]
+		case "key":
+		case "contained":
+			return []
+	}
+}
+
+/**
+ * The statement that decides a law over transitions row by row: where the law is row-local (`rowLocalSubject`) and the
+ * write that makes it due is a put whose one statement returns every row of its subject's transition the put makes,
+ * with its old fact and its new (`returnedBy`), that statement; every other part judged at COMMIT. `dueSet` asks it only
+ * where that put is the flight's one write of the subject's relation, so the statement's rows are the call's net change
+ * of it.
+ */
+export const rowLocal: Decide = (rule, by, statements) => {
+	if (rule.rule.kind !== "transition" || by.kind !== "action" || by.action.op !== "put") {
+		return judged
+	}
+	const returned = returnedBy(by.action.choice)
+	if (!rowLocalSubject(rule.rule.law).some((t) => returned.includes(t.kind))) {
+		return judged
+	}
+	const [statement, ...others] = statements
+	return others.length === 0
+		? { kind: "decided", statement }
+		: defect("an ON CONFLICT DO UPDATE or an UPDATE ... FROM lowers to one statement of its plan")
+}
 
 /** What a stored derived relation's upkeep does to its rows where a write changes what it reads: any change. */
 const upkeepChange: Effect = { entered: "reaches", step: { kind: "every" }, exited: "reaches" }

@@ -7,9 +7,11 @@
  * The box: Sitting (child | n), counting its Marks (child, at), and Sign (child, at | last, late), all mutable in the unit
  * Learner; three containments in Mark of derived relations, SignAt (Sign's child and at beside Sitting's child) and
  * SignLast (Sign's child where the late its last generates holds, beside it, held in Sitting), each stored and kept by its upkeep, and Counted (Sitting's child and n),
- * live; Mark's family axis into Sitting (Owner); a sign never turning late or back over its steps (Steady) and a Mark entering
- * only past place 0 (Placed). Each write of the transition-reach box's, under no decider and under one that
- * decides every part it is asked of by the write's first statement. The oracle is the rule restated over the box
+ * live; Mark's family axis into Sitting (Owner); a sign never turning late or back over its steps (Steady), a sign
+ * entering never late (Fresh), at most one sign entering a child (Once) and a Mark entering only past place 0 (Placed).
+ * Each write of the transition-reach box's, under no decider, under one that decides every part it is asked of by the
+ * write's first statement, and under the compile's (write/schedule/due.ts rowLocal), which decides a law one row of its
+ * transition breaks, Steady and Fresh, by a put whose one statement returns that transition's rows. The oracle is the rule restated over the box
  * (due-set.fixtures.ts expectedOf): an update of Sign changes last alone, so SignAt, which reads Sign at its key, is not
  * due; an insert of Mark recounts Sitting's n, so Counted is due and SignAt is not.
  *
@@ -23,7 +25,13 @@ import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option, Order } from "effect"
 import type { RuleTrigger } from "#compiler/laws/model/model.ts"
 import { prepareWrite } from "#compiler/write/program/compile.ts"
-import { type Decide, type DuePart, dueSet, judgedAtCommit } from "#compiler/write/schedule/due.ts"
+import {
+	type Decide,
+	type DuePart,
+	dueSet,
+	judgedAtCommit,
+	rowLocal
+} from "#compiler/write/schedule/due.ts"
 import type { FlightWrite } from "#compiler/write/transition/reach.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { testArtifacts, testCompile, writeOver } from "#test/support/compile.ts"
@@ -47,9 +55,20 @@ import {
 const nameOf = (rule: RuleTrigger): RuleName => {
 	const names: ReadonlyArray<string> = Arr.map(rule.tables, (t) => t.relation.name)
 	if (rule.rule.kind === "transition") {
-		return rule.rule.law.kind === "check" && rule.rule.law.source.kind === "step"
-			? "Steady"
-			: "Placed"
+		const law = rule.rule.law
+		switch (law.kind) {
+			case "check":
+				return law.source.kind === "step"
+					? "Steady"
+					: law.source.relation === "Sign"
+						? "Fresh"
+						: "Placed"
+			case "key":
+				return "Once"
+			case "empty":
+			case "contained":
+				throw new Error(`a law of the box over ${law.kind}`)
+		}
 	}
 	return Arr.contains(names, "SignAt")
 		? "SignAt"
@@ -60,19 +79,23 @@ const nameOf = (rule: RuleTrigger): RuleName => {
 				: "Counted"
 }
 
-/** Every case's decider: none decides, or the first statement of the write asked of decides. */
+/** Every case's decider: none decides, the first statement of the write asked of decides, or the compile's. */
 const deciderOf = (decision: Decision): Decide => {
 	switch (decision) {
 		case "never":
 			return judgedAtCommit
 		case "first":
 			return (_, __, statements) => ({ kind: "decided", statement: statements[0] })
+		case "rowLocal":
+			return rowLocal
 	}
 }
 
 /** A situation: a part's disposition; SignAt and SignLast, which read stored relations the judge's upkeep changes at
  * COMMIT, are never decided. */
-type Situation = `${RuleName} ${Expected["kind"]}`
+type Situation =
+	| `${RuleName} ${Expected["kind"]}`
+	| `compiled ${"Steady" | "Fresh" | "Once"} ${"decided" | "judged"}`
 
 /** A flight's due set gives each rule part none, decided by one statement, or judged at COMMIT, as the box's rule says. */
 export const aFlightsDueSetLeavesDecidesOrJudgesEachRulePartAsItsWritesChangeWhatThePartReads =
@@ -82,6 +105,11 @@ export const aFlightsDueSetLeavesDecidesOrJudgesEachRulePartAsItsWritesChangeWha
 			`${r} none`,
 			`${r} judged`,
 			...(r === "SignAt" || r === "SignLast" ? [] : [`${r} decided` as const])
+		]).concat([
+			"compiled Steady decided",
+			"compiled Fresh decided",
+			"compiled Fresh judged",
+			"compiled Once judged"
 		]) satisfies ReadonlyArray<Reached<Situation>>,
 		check: (_, k: Case<Situation>) => (c) =>
 			Effect.sync(() => {
@@ -93,7 +121,7 @@ export const aFlightsDueSetLeavesDecidesOrJudgesEachRulePartAsItsWritesChangeWha
 				)
 				const compiled = succeeded(prepared.compile(options.locks), "the compiled write")
 				const due =
-					c.decision === "never"
+					c.decision === "rowLocal"
 						? compiled.due
 						: dueSet(options.laws, compiled.plan, deciderOf(c.decision))
 				const writerOf = (w: FlightWrite): Writer =>
@@ -127,14 +155,34 @@ export const aFlightsDueSetLeavesDecidesOrJudgesEachRulePartAsItsWritesChangeWha
 					)
 				}
 				k.note(`${c.rule} ${disposition.kind}`)
+				if (
+					c.decision === "rowLocal" &&
+					(c.rule === "Steady" || c.rule === "Fresh" || c.rule === "Once") &&
+					disposition.kind !== "none"
+				) {
+					k.note(`compiled ${c.rule} ${disposition.kind}`)
+				}
 			}),
 		oracle: {
 			kind: "specification",
 			name: "a rule part is due where a write changes a row it reads, on the side and at the fields it reads it, a law over a transition where a write may make a row of it; decided by a statement where its one writer is the flight's one writer of what it reads; judged at COMMIT otherwise"
 		},
-		box: "an insert, a put and an update of Sign (child, at | last, late), kept, late generated from last; a put, an update and a delete of Sitting (child | n); an insert, a put, an update and a delete of Mark (child, at), Sitting's counted member; containments in Mark of two stored relations read at Sign's key and at Sign's last and of a live one at Sitting's n, Mark's axis into Sitting, a check over Sign's steps and one over Mark's entries; no decider, or one deciding by the first statement",
+		box: "an insert, a put and an update of Sign (child, at | last, late), kept, late generated from last; a put, an update and a delete of Sitting (child | n); an insert, a put, an update and a delete of Mark (child, at), Sitting's counted member; containments in Mark of two stored relations read at Sign's key and at Sign's last and of a live one at Sitting's n, Mark's axis into Sitting, a check over Sign's steps, a check and a key over Sign's entries and a check over Mark's entries; no decider, one deciding by the first statement, or the compile's, deciding a law one row breaks by a put whose one statement returns its transition's rows",
 		kept: [],
 		kills: [
+			{
+				file: "packages/engine/src/write/schedule/due.ts",
+				original: '\t\t\treturn ["entered", "step"]\n',
+				replacement: '\t\t\treturn ["step"]\n',
+				why: "An ON CONFLICT DO UPDATE returns no entry: a put of Sign leaves Fresh, a check over the signs it enters, judged at COMMIT, though the put's one statement returns every row it inserts."
+			},
+			{
+				file: "packages/engine/src/write/schedule/due.ts",
+				original: '\t\tcase "key":\n\t\tcase "contained":\n\t\t\treturn []\n',
+				replacement:
+					'\t\tcase "key":\n\t\t\treturn [law.side.source]\n\t\tcase "contained":\n\t\t\treturn []\n',
+				why: "A key over a transition decided row by row: a put of Sign has Once, at most one sign entering a child, decided by its statement, whose rows one at a time never show two entries of one child."
+			},
 			{
 				file: "packages/engine/src/write/schedule/due.ts",
 				original: "\t\t\treturn step.fields.some((f) => columns.includes(f))\n",

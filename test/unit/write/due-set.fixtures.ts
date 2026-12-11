@@ -15,6 +15,7 @@ import {
 	entered,
 	exited,
 	fin,
+	key,
 	mutable,
 	on,
 	relation,
@@ -42,8 +43,8 @@ const Sign = relation.generated(
 const Mark = relation("Mark", { child: Child, at: natural }, ["child", "at"])
 
 /** Sitting (child | n), counting its Marks (child, at), and Sign (child, at | last), all mutable in the unit Learner;
- * a sign never turning late or back over its steps (Steady), beside Sign kept, which a step law needs, and a Mark
- * entering only past place 0 (Placed). */
+ * a sign never turning late or back over its steps (Steady), beside Sign kept, which a step law needs, a sign entering
+ * never late (Fresh), at most one sign entering a child (Once), and a Mark entering only past place 0 (Placed). */
 const Base = schema(
 	"Due",
 	[Sitting, Sign, Mark],
@@ -55,6 +56,8 @@ const Base = schema(
 		mutable(Mark),
 		check("Steady", step(Sign), (s) => Logic.eq(s.new_late, s.old_late)),
 		empty("SignsKept", exited(Sign)),
+		check("Fresh", entered(Sign), (s) => Logic.not(s.late)),
+		key(on(entered(Sign), "child")),
 		check("Placed", entered(Mark), (m) => Logic.ge(m.at, 1n))
 	]
 )
@@ -111,14 +114,24 @@ const writes = [
 type Write = (typeof writes)[number]
 
 /** The box's rule parts: the three containments, by their derived relation, Mark's family axis into Sitting (Owner),
- * and the two laws over transitions; the box's laws of Sign and Mark kept are no rule part, no write of the box
+ * and the four laws over transitions; the box's laws of Sign and Mark kept are no rule part, no write of the box
  * judging one at COMMIT. */
-export const rules = ["SignAt", "SignLast", "Counted", "Owner", "Steady", "Placed"] as const
+export const rules = [
+	"SignAt",
+	"SignLast",
+	"Counted",
+	"Owner",
+	"Steady",
+	"Fresh",
+	"Once",
+	"Placed"
+] as const
 export type RuleName = (typeof rules)[number]
 
-/** How the case's flight is asked whether a statement decides a part: never, or by the first statement of the write
- * that makes it due wherever it is asked. */
-const decisions = ["never", "first"] as const
+/** How the case's flight is asked whether a statement decides a part: never, by the first statement of the write
+ * that makes it due wherever it is asked, or as its compile asks (write/schedule/due.ts rowLocal): a law over
+ * transitions one row breaks by itself, by a put whose one statement returns that transition's rows. */
+const decisions = ["never", "first", "rowLocal"] as const
 export type Decision = (typeof decisions)[number]
 
 interface DueCase {
@@ -258,6 +271,8 @@ type RuleRead =
 			readonly kind: "transition"
 			readonly relation: Relation
 			readonly transition: "entered" | "step"
+			/** Whether one row of the transition breaks it by itself (`row`), a check's, or only two (`rows`), a key's. */
+			readonly broken: "row" | "rows"
 	  }
 
 const markRemoved: Read = {
@@ -306,9 +321,13 @@ const ruleRead = (rule: RuleName): RuleRead => {
 				]
 			}
 		case "Steady":
-			return { kind: "transition", relation: "Sign", transition: "step" }
+			return { kind: "transition", relation: "Sign", transition: "step", broken: "row" }
+		case "Fresh":
+			return { kind: "transition", relation: "Sign", transition: "entered", broken: "row" }
+		case "Once":
+			return { kind: "transition", relation: "Sign", transition: "entered", broken: "rows" }
 		case "Placed":
-			return { kind: "transition", relation: "Mark", transition: "entered" }
+			return { kind: "transition", relation: "Mark", transition: "entered", broken: "row" }
 	}
 }
 
@@ -361,6 +380,45 @@ const transitionWriters = (
 	)
 }
 
+/** The transitions of Sign whose rows a write's one statement returns, each with its old fact and its new: a put of
+ * Sign's, an ON CONFLICT DO UPDATE, its entries and its steps; an update's, an UPDATE ... FROM, its steps; no other
+ * write of the box returns a key's old fact and its new from one statement. */
+const returnedBy = (write: Write): ReadonlyArray<"entered" | "step"> => {
+	switch (write) {
+		case "put Sign":
+			return ["entered", "step"]
+		case "update Sign":
+			return ["step"]
+		case "insert Sign":
+		case "put Sitting":
+		case "update Sitting":
+		case "delete Sitting":
+		case "insert Mark":
+		case "put Mark":
+		case "update Mark":
+		case "delete Mark":
+			return []
+	}
+}
+
+/** Whether the case's decision decides a part whose one writer is its flight's one writer of what it reads: the first
+ * statement always; the compile's where the part is a law over transitions one row breaks and the write's one
+ * statement returns that transition's rows. */
+const decides = (c: DueCase, read: RuleRead): boolean => {
+	switch (c.decision) {
+		case "never":
+			return false
+		case "first":
+			return true
+		case "rowLocal":
+			return (
+				read.kind === "transition" &&
+				read.broken === "row" &&
+				Arr.contains(returnedBy(c.write), read.transition)
+			)
+	}
+}
+
 /**
  * The rule, restated: a state rule part is due by every writer whose change meets a read of it; a law over a transition
  * by every writer that may make a row of it; a due part is decided by its writer's statement where that writer is the
@@ -384,7 +442,7 @@ export const expectedOf = (c: DueCase): Expected => {
 	}
 	const writes = writersOf(read, changes)
 	const writers = Arr.dedupe(Arr.map(writes, (w) => w.writer))
-	return c.decision === "first" &&
+	return decides(c, read) &&
 		writers.length === 1 &&
 		by.length === 1 &&
 		Arr.every(writes, (w) => w.by === "statement")

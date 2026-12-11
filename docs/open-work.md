@@ -240,15 +240,22 @@ relative to the repository root; engine paths are under `packages/engine/src/`.
   buildUpdateFrom `missing` `refused`) and the put half go. Owner: F-TRANSITION.
 - **TRANSITION-ROW-LOCAL.** Every law over entered(R) or step(R) is judged at COMMIT: the rule judge captures R's rows
   whole on both sides at every write of R and judges the law over the call's netted delta (analysis/theory/query.ts
-  TransitionRule), though a law a put's own statement decides could be refused there, over the statement's RETURNING
-  old/new (write/put/statement.ts, an outer verdict over the data-modifying CTE, never a guard in its WHERE). Unblocked:
-  F-A1's per-flight due set has landed (write/schedule/due.ts dueSet, held on each CompiledWrite as `due`), its
-  `decided` disposition asked of a `Decide` only where the write that makes the part due is the flight's one write of
-  every relation the part reads, by its own statements, so the statement's rows are the call's net change of them; every
-  compile passes `judgedAtCommit` today. The arm supplies the Decide that names the statement (an ON CONFLICT DO UPDATE
-  or UPDATE ... FROM returning old/new; under F-PUT-2's plain INSERT, write/insert/statement.ts Arbitration `plain`, a
-  unit relation's insert returns no OLD), and the judge stops capturing R and judging a part the due set says a
-  statement decided (F-A1 step 4). Owner: F-TRANSITION.
+  TransitionRule). The compile names the statement that decides a row-local one (write/schedule/due.ts `rowLocal`, the
+  Decide every compile passes): an empty or a check over entered(R) or step(R), one row of which breaks it by itself,
+  is `decided` by a put whose one statement returns every row of that transition with its old fact and its new, an ON
+  CONFLICT DO UPDATE (entries and steps) or an UPDATE ... FROM (steps), where that put is the flight's one write of R
+  (Neon research/TRANSITION-ROW-LOCAL/d1/split-b, Holds). Left: that statement's verdict arm, which refuses the part
+  there, and the judge's skip of it, which lands with F-A1's step 4 (the flight function's end judge runs only the
+  `judged` parts of CompiledWrite.due over its locals, the one trusted path: today a login sends DML under its own role
+  and cannot read the judge's secret settings, so no flight can tell the installed judge what it decided). Until step 4
+  nothing reads `due`, and the arm lands in or right after it, so no law is checked twice or left unjudged. The arm's
+  shape: the rule's own violation (TransitionRule `judged`) lowered inside the put statement with R's delta sides read
+  off its RETURNING (the put's Returning `added`, and `removed` where held, as a riding read-back reads them), a
+  refusal arm from it raising what the judge raises (23514 for a check or an empty, under the rule's trigger identity),
+  so a caller sees one refusal whichever path decides it. Read that way, a key over R's transitions alone (its two rows
+  both the statement's) is decided as soundly; widening `rowLocal` to it waits on the arm. Under F-PUT-2's plain
+  INSERT (write/insert/statement.ts Arbitration `plain`) a unit relation's insert returns no OLD, and is judged.
+  Owner: F-TRANSITION (lane TRANSITION-ROW-LOCAL), with F-A1.
 - **XID-BUDGET.** No test holds a write call's transaction ids: today every student write call takes exactly one and a
   read none (measured on qti-pie's result composition, research/agent-raw/f-xid VERDICTS.md), but a call that changes
   nothing still takes one, through the rule judge's bookkeeping (F-A1 step 4, F-JUDGE). Once that bookkeeping is gone: a
