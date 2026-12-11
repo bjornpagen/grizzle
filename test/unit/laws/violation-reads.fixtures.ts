@@ -29,6 +29,7 @@ import {
 import { inertVisitor, visitSelect } from "#compiler/sql/transform.ts"
 import type { Relation } from "#compiler/types/schema/relation.ts"
 import type { AnySchema } from "#compiler/types/schema/schema.ts"
+import { tableOfSource } from "#test/support/sql.ts"
 
 const A = relation("A", { id: int4, k: int4, a: int4 }, ["id"])
 
@@ -141,11 +142,12 @@ const sourcesOf = (core: SelectCore): ReadonlyArray<FromSource> =>
 		item.kind === "joins" ? [item.first, ...Arr.map(item.steps, (s) => s.source)] : [item]
 	)
 
-/** The tables a core's FROM names. */
+/** The tables a core's FROM reads, unbound or bound (test/support/sql.ts tableOfSource). */
 const coreReads = (core: SelectCore): ReadonlyArray<string> =>
-	Arr.flatMap(sourcesOf(core), (source) =>
-		source.kind === "table" ? [tableKey(source.table)] : []
-	)
+	Arr.flatMap(sourcesOf(core), (source) => {
+		const table = tableOfSource(source)
+		return table === undefined ? [] : [tableKey(table)]
+	})
 
 /** Every core of a body: itself, a set operation's arms, a parenthesized query's body. */
 const bodyCores = (body: OperandBody): ReadonlyArray<SelectCore> => {
@@ -452,6 +454,49 @@ export const unboundSteps = (query: OperandSelect, stored: ReadonlySet<string>):
 			!Arr.some(Arr.fromIterable(columnTables(step)), (t) => !aliasesOf(step).has(t))
 	).length
 
+/**
+ * The columns a step seeks its stored table by: the bound read its first core starts at (sql/ast.ts LevelAccess
+ * `seek`); none for a step that starts at any other source or reads its table whole.
+ */
+const stepSeek = (query: OperandSelect): ReadonlyArray<string> =>
+	Arr.flatMap(bodyCores(query.body).slice(0, 1), (core) =>
+		Arr.flatMap(sourcesOf(core).slice(0, 1), (first) =>
+			first.kind === "read" && first.access.kind === "seek"
+				? Arr.map(first.access.bound, (b) => b.column)
+				: []
+		)
+	)
+
+/**
+ * The steps of a query, wherever they stand, that read a stored table at the unit alone (its `doc`) after a source of
+ * their core that reads a stored table: every row of the document read again for each row of that source, the
+ * document's rows squared, as a count's import read as declared does: Item's parent, then every op of the document
+ * beside each, where its navigation reads Item at the parent's children, then Op at each child's key.
+ */
+export const unitRangeSteps = (query: OperandSelect, stored: ReadonlySet<string>): number =>
+	Arr.flatMap(
+		Arr.flatMap(queriesOf(query), (q) => bodyCores(q.body)),
+		(core: SelectCore) => {
+			const sources = sourcesOf(core)
+			return Arr.filter(
+				sources,
+				(source, i) =>
+					source.kind === "derived" &&
+					boundByRowsBefore(source) &&
+					Arr.some(sources.slice(0, i), (before) => {
+						const table = tableOfSource(before)
+						return (
+							(table !== undefined && stored.has(tableKey(table))) ||
+							(before.kind === "derived" &&
+								Arr.some(tableReads(before.query), (t) => stored.has(t)))
+						)
+					}) &&
+					Arr.some(tableReads(source.query), (t) => stored.has(t)) &&
+					Arr.join(stepSeek(source.query), ",") === "doc"
+			)
+		}
+	).length
+
 /** Whether `query` holds a core that groups its rows (GROUP BY), at any depth: an aggregate. */
 const aggregates = (query: OperandSelect): boolean =>
 	Arr.some(queriesOf(query), (q) => Arr.some(bodyCores(q.body), (core) => core.groupBy.length > 0))
@@ -509,7 +554,9 @@ export type Feature =
  * in no declared unit, so every rule over them is judged by its probes from the rows a write adds and checked over
  * every row; Known, each op beside its item's kind and its parent's, a join of three reads of the two; and over it, a
  * key of its document, kind and base, or a check of its base, a rule over the join itself; or Counted, the count of
- * that join's facts per document and kind, an aggregate whose import is the join, under a check of its count.
+ * that join's facts per document and kind, an aggregate whose body is the join, under a check of its count; or the same
+ * count over an import of the join that declares its matches from the parent item, then the op, then the op's item, so
+ * read as declared each parent stands beside every op of its document.
  */
 const Op = relation("Op", { doc: int4, at: int4, base: int4 }, ["doc", "at"])
 
@@ -519,6 +566,7 @@ const unitLaws = [
 	"key",
 	"check",
 	"count",
+	"count of an import",
 	"contained",
 	"union contained",
 	"contained once"
@@ -534,6 +582,7 @@ export type UnitFeature =
 	| "a key over a join"
 	| "a check over a join"
 	| "a check over a count of a join"
+	| "a check over a count of an imported join"
 	| "a join contained in a union of joins"
 	| "a union contained in a union of joins"
 	| "a join contained in a join read once"
@@ -548,6 +597,8 @@ export const unitFeatureOf = (c: UnitCase): UnitFeature => {
 			return "a check over a join"
 		case "count":
 			return "a check over a count of a join"
+		case "count of an import":
+			return "a check over a count of an imported join"
 		case "contained":
 			return "a join contained in a union of joins"
 		case "union contained":
@@ -595,6 +646,33 @@ export const unitSchemaOf = (c: UnitCase): AnySchema => {
 						.match(Item, { doc, at, kind, parent })
 						.match(Item, { doc, at: parent, kind: parentKind })
 						.find({ doc, kind, n: r.count() })
+				})
+			)
+			return schema.extend(
+				[Base],
+				"UnitBox_1",
+				[Counted],
+				[check("Few", Counted, (k) => Logic.lt(k.n, 100n))]
+			)
+		}
+		case "count of an import": {
+			const known = query(Base).rule((r) => {
+				const { doc, at, base } = v(Op, "o")
+				const { kind, parent } = v(Item, "i")
+				const { kind: parentKind } = v(Item, "p")
+				return r
+					.match(Item, { doc, at: parent, kind: parentKind })
+					.match(Op, { doc, at, base })
+					.match(Item, { doc, at, kind, parent })
+					.find({ doc, at, base, kind, parentKind })
+			})
+			const Counted = derived(
+				"Counted",
+				query(Base).rule((r) => {
+					const { doc, at, base, kind, parentKind } = v(known, "k")
+					return r
+						.match(known, { doc, at, base, kind, parentKind })
+						.find({ doc, base, kind, parentKind, n: r.count() })
 				})
 			)
 			return schema.extend(
@@ -933,14 +1011,16 @@ const imageWalks = ["child", "parent"] as const
 /**
  * What the image box's schema states of Expr into Element: nothing; Expr at (doc, at) contained in Element at its key,
  * over every row; the same over the rows of a selection of Expr alone; Expr at (doc, inst), fields the rule binds to no
- * variable of Element's; or Expr at (doc) alone, over every row, a containment that leaves Expr's place apart, so two
- * of its rows a lookup reads may stand beside one row of Element.
+ * variable of Element's; Expr at its place (doc, at) contained in Element at (doc, parent), which the rule binds to other
+ * variables, the expression's place and the reference's, walking down; or Expr at (doc) alone, over every row, a containment that leaves Expr's
+ * place apart, so two of its rows a lookup reads may stand beside one row of Element.
  */
 const imageContainments = [
 	"none",
 	"every row",
 	"a selection",
 	"other fields",
+	"other fields at its place",
 	"its document alone"
 ] as const
 
@@ -968,6 +1048,7 @@ export type ImageFeature =
 	| "the item's expressions first, more columns keyed, with no containment"
 	| "the item's expressions first, more columns keyed, beside a containment over a selection"
 	| "the item's expressions first, more columns keyed, beside a containment at other fields"
+	| "the item's expressions first, more columns keyed, beside a containment at its place into other fields"
 	| "the item's expressions first, more columns keyed, beside a containment whose image leaves a key field apart"
 
 /** The situation a case of the image box reaches by its schema alone. */
@@ -984,6 +1065,8 @@ export const imageFeatureOf = (c: ImageCase): ImageFeature => {
 			return "the item's expressions first, more columns keyed, beside a containment over a selection"
 		case "other fields":
 			return "the item's expressions first, more columns keyed, beside a containment at other fields"
+		case "other fields at its place":
+			return "the item's expressions first, more columns keyed, beside a containment at its place into other fields"
 		case "its document alone":
 			return "the item's expressions first, more columns keyed, beside a containment whose image leaves a key field apart"
 		case "every row":
@@ -1028,6 +1111,8 @@ export const imageSchemaOf = (c: ImageCase): AnySchema => {
 				]
 			case "other fields":
 				return [contained(on(Expr, "doc", "inst"), on(Element, "doc", "at"))]
+			case "other fields at its place":
+				return [contained(on(Expr, "doc", "at"), on(Element, "doc", "parent"))]
 			case "its document alone":
 				return [contained(on(Expr, "doc"), on(Element, "doc"))]
 		}

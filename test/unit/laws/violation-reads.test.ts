@@ -79,6 +79,7 @@ import {
 	type UnitFeature,
 	unboundSteps,
 	uniquelyIndexedBy,
+	unitRangeSteps,
 	unitCaseGen,
 	unitFeatureOf,
 	unitSchemaOf,
@@ -289,7 +290,9 @@ export const aLawsFullViolationQueryRunsEachRulesCheckInValidateAfterEveryPrimar
  * bound, an aggregate's import and a negated union as much as a rule's own matches: a check of Counted's count of the
  * join of Op and two reads of Item per document and kind, an aggregate whose import is that join, walks Op, then Item at
  * the op's (doc, at), then Item at the item's (doc, parent), each a lookup of its full key, as a key of Known's
- * document, kind and base and a check over the join do; and Known's selection contained in Two's at kind 1, a derived relation of two rules over ops, a query
+ * document, kind and base and a check over the join do, and a count over an import of the join declared from the parent
+ * item reads the parent's children before their ops, never every op of the document beside each parent (navigate.ts
+ * navigatedRule, an aggregate's import navigated inside it); and Known's selection contained in Two's at kind 1, a derived relation of two rules over ops, a query
  * of the same join, the first fixing kind at 1, negates each rule as a chain of lookups from the (doc, at) it is
  * filtered at, as does Either, one rule over either, a query of Op's and Item's rows, contained in it, a rule over
  * a union, at any depth of one-rule imports, read as its conjunctions; and Known's selection contained in One's at
@@ -309,6 +312,7 @@ export const aUnitLocalRulesJudgeAndCheckReadEachStepByWhatTheStepsBeforeItBound
 			"a key over a join",
 			"a check over a join",
 			"a check over a count of a join",
+			"a check over a count of an imported join",
 			"a join contained in a union of joins",
 			"a union contained in a union of joins",
 			"a join contained in a join read once",
@@ -353,6 +357,11 @@ export const aUnitLocalRulesJudgeAndCheckReadEachStepByWhatTheStepsBeforeItBound
 						0,
 						"no aggregate of a judged statement is computed again for each row of a source beside it, its import read at its region row's unit alone"
 					)
+					assert.equal(
+						unitRangeSteps(statement.query, stored),
+						0,
+						"no step of a judged statement reads its table at the unit alone beside each row of a stored read before it"
+					)
 					k.note("a judged statement")
 				}
 			}),
@@ -360,7 +369,7 @@ export const aUnitLocalRulesJudgeAndCheckReadEachStepByWhatTheStepsBeforeItBound
 			kind: "specification",
 			name: "the shape of a chain of steps (analysis/theory/navigate.ts): every source after a core's first a LATERAL lookup by what the steps before it bound"
 		},
-		box: "a key of Known(doc, kind, base), a check of its base, a check of Counted, its count per document and kind, or a selection of it or Either, one rule over a query of two over Op and Item, contained in Two's at kind 1, of two rules over ops = Op ⋈ Item ⋈ Item, the first fixing kind at 1, or a selection of Known contained in One's at kind 1, ops read once at kind 1, Known = Op ⋈ Item ⋈ Item, Op and Item immutable and keyed by their document first, so the rule is unit-local",
+		box: "a key of Known(doc, kind, base), a check of its base, a check of Counted, its count per document and kind, of the join or of an import of it declared from the parent, or a selection of it or Either, one rule over a query of two over Op and Item, contained in Two's at kind 1, of two rules over ops = Op ⋈ Item ⋈ Item, the first fixing kind at 1, or a selection of Known contained in One's at kind 1, ops read once at kind 1, Known = Op ⋈ Item ⋈ Item, Op and Item immutable and keyed by their document first, so the rule is unit-local",
 		kept: [],
 		kills: [
 			{
@@ -383,6 +392,12 @@ export const aUnitLocalRulesJudgeAndCheckReadEachStepByWhatTheStepsBeforeItBound
 				original: "\t\t\tif (!splits(arm) || !someConjunctionJoins(interned.reads(arm))) {",
 				replacement: "\t\t\tif (true || !someConjunctionJoins(interned.reads(arm))) {",
 				why: "A rule over Either, a union of Op's and Item's rows, is read as written beside its negation of Two, which is derived whole and anti-joined to it; it fails the union's case."
+			},
+			{
+				file: "packages/engine/src/analysis/theory/navigate.ts",
+				original: "\t\tconst query = navigateQuery(inside.query, loc, columns, sharing, interned)",
+				replacement: "\t\tconst query = inside.query",
+				why: "An aggregate's import is read as declared, its parent item, then every op of the document beside each, then the op's item, the document's rows squared where navigation reads the parent's children and then each child's op at its key; it fails the case of a count of an imported join by its judged statements' steps at the unit alone."
 			}
 		]
 	})
@@ -490,6 +505,7 @@ export const aChainReadsFirstTheLookupTheSchemasKeysAndContainmentsOrderFirst = 
 			"the item's expressions first, more columns keyed, with no containment",
 			"the item's expressions first, more columns keyed, beside a containment over a selection",
 			"the item's expressions first, more columns keyed, beside a containment at other fields",
+			"the item's expressions first, more columns keyed, beside a containment at its place into other fields",
 			"the item's expressions first, more columns keyed, beside a containment whose image leaves a key field apart"
 		] satisfies ReadonlyArray<Reached<ImageFeature>>,
 		check: (_, k: CaseOf<ImageFeature>) => (c) =>
@@ -521,7 +537,7 @@ export const aChainReadsFirstTheLookupTheSchemasKeysAndContainmentsOrderFirst = 
 			kind: "specification",
 			name: "the keys and containments the schema states: a lookup bound at its relation's key first; else, under a containment over every row at the variables both reads bind whose source's key is among its bound columns and the containment's fields, the lookup keyed at more columns than the other's image; else the one keyed at more columns"
 		},
-		box: "Placed = Ref at kind 1 ⋈ Expr of its placement ⋈ Element linking them, down to the reference's child or up to its parent at its own place, Expr and Element matched in either order after Ref, Expr contained in Element at (doc, at) over every row, over a selection, at (doc, inst), at (doc) alone, or not",
+		box: "Placed = Ref at kind 1 ⋈ Expr of its placement ⋈ Element linking them, down to the reference's child or up to its parent at its own place, Expr and Element matched in either order after Ref, Expr contained in Element at (doc, at) over every row, over a selection, at (doc, inst), at (doc, at) into (doc, parent), at (doc) alone, or not",
 		kept: [],
 		kills: [
 			{
@@ -556,6 +572,12 @@ export const aChainReadsFirstTheLookupTheSchemasKeysAndContainmentsOrderFirst = 
 				original: "\t\tparts.containments.filter((c) => c.selection.length === 0),",
 				replacement: "\t\tparts.containments,",
 				why: "A containment over a selection images a lookup as if each row outside the selection were beside a row of its target: Element goes before Expr where Expr, keyed at more columns, goes first; it fails the case of a containment over a selection."
+			},
+			{
+				file: "packages/engine/src/analysis/theory/navigate.ts",
+				original: '\t\t\t\t\treturn x?.kind === "var" && y?.kind === "var" && x.var === y.var',
+				replacement: "\t\t\t\t\treturn true",
+				why: "A containment orders a chain whatever variables the rule binds its fields to: Expr at (doc, at) in Element at (doc, parent), whose at the rule binds to the expression's place and parent to the reference's, puts Element, keyed at more than Expr's image (doc), before Expr, keyed at more columns; it fails the case of a containment at its place into other fields, walking down."
 			}
 		]
 	}

@@ -466,11 +466,17 @@ export const navigationsOf = (
  * navigation reads the member apart, navigatedRule): the child a parameter bound at the definition's child directly, or a
  * variable the member's rule equates with the parameter.
  */
-type AtParameter = "bound to the parameter" | "equated with the parameter"
+export type AtParameter =
+	| "bound to the parameter"
+	| "equated with the parameter"
+	| "equated with the parameter through another variable"
+	| "bound to the parameter, its sessions a union under a one-rule import"
 
 export const atParameterGen: Gen<AtParameter> = element<AtParameter>([
 	"bound to the parameter",
-	"equated with the parameter"
+	"equated with the parameter",
+	"equated with the parameter through another variable",
+	"bound to the parameter, its sessions a union under a one-rule import"
 ])
 
 /**
@@ -508,12 +514,70 @@ const attemptedByEquated = query(Settle).rule((r) => {
 		.find({ child, stage: item })
 })
 
+/** The child's attempted items read at the sitting's child, which the rule equates with the parameter. */
+const attemptedByChained = query(Settle).rule((r) => {
+	const sittings = r.relation("sittings", sittingHeading)
+	const { child: sitter, stage } = v(sittings, "sitting")
+	const { child, item } = v(attemptedAtOne, "a")
+	return r
+		.match(sittings, { child: sitter, stage })
+		.match(attemptedAtOne, { child, item })
+		.where(Logic.eq(child, sitter), Logic.eq(sitter, param("child", int4)))
+		.find({ child, stage: item })
+})
+
+/** A child's item sessions at stage 1 or at stage 2: a union of two rules. */
+const sessionsAtOneOrTwo = query(Settle)
+	.rule((r) => {
+		const { child, item } = v(ItemSession, "session")
+		return r.match(ItemSession, { child, stage: 1, item }).find({ child, item })
+	})
+	.rule((r) => {
+		const { child, item } = v(ItemSession, "session")
+		return r.match(ItemSession, { child, stage: 2, item }).find({ child, item })
+	})
+
+/** The union of sessions read through a one-rule import of it, so a rule matching this splits one level down. */
+const wrappedSessions = query(Settle).rule((r) => {
+	const { child, item } = v(sessionsAtOneOrTwo, "sessions")
+	return r.match(sessionsAtOneOrTwo, { child, item }).find({ child, item })
+})
+
+/**
+ * The items a child attempted at stage 1 or 2: the wrapped union joined to Attempt, a definition each conjunction of
+ * which joins, the union two levels below its reader (navigate.ts ruleReads `most`).
+ */
+const attemptedThroughUnion = query(Settle).rule((r) => {
+	const { child, item } = v(wrappedSessions, "sessions")
+	const { n } = v(Attempt, "attempt")
+	return r
+		.match(wrappedSessions, { child, item })
+		.match(Attempt, { child, item, n })
+		.find({ child, item })
+})
+
+/** The child's attempted items through the union, read at the parameter. */
+const attemptedByUnion = query(Settle).rule((r) => {
+	const sittings = r.relation("sittings", sittingHeading)
+	const { stage } = v(sittings, "sitting")
+	const { item } = v(attemptedThroughUnion, "a")
+	return r
+		.match(sittings, { child: param("child", int4), stage })
+		.match(attemptedThroughUnion, { child: param("child", int4), item })
+		.find({ child: param("child", int4), stage: item })
+})
+
+/** The reading of each way a member binds the import at the parameter. */
+const readings = {
+	"bound to the parameter": attemptedByParameter,
+	"equated with the parameter": attemptedByEquated,
+	"equated with the parameter through another variable": attemptedByChained,
+	"bound to the parameter, its sessions a union under a one-rule import": attemptedByUnion
+} as const satisfies Record<AtParameter, unknown>
+
 /** A member reading the child's attempted items at stage 1 as `how` says, as the write's frontend reads it. */
 export const atParameterOf = (how: AtParameter): InferredQuery => {
-	const desc =
-		how === "bound to the parameter"
-			? descOf(ChangeSet.empty(Settle).insert(Final, attemptedByParameter))
-			: descOf(ChangeSet.empty(Settle).insert(Final, attemptedByEquated))
+	const desc = descOf(ChangeSet.empty(Settle).insert(Final, readings[how]))
 	const written = desc.strata[0]?.members[0]?.member
 	if (written?.kind !== "query") {
 		throw new Error("the member a reading writes is one query member")

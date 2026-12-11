@@ -291,14 +291,18 @@ const installedAs = (desk: {
 	)
 }
 
-/** A derived relation reading `fixed`, whose head fixes `scope` at 0n, beside Node by `id`, checked by a check of its own. */
+/**
+ * A derived relation reading `scoped`, a union one rule of which fixes `scope` at 0n, beside Node by `id`, checked by a
+ * check of its own: its check over every row inlines the union, whose literal navigation types at the union's heading
+ * (physical/ddl/context.ts InstallBuilder.columns).
+ */
 const readerOf = <const Name extends string>(name: RelationName<Name>) =>
 	derived(
 		name,
 		query(Base).rule((r) => {
-			const { id, scope } = v(fixed, "fixed")
+			const { id, scope } = v(scoped, "scoped")
 			const { start } = v(Node, "node")
-			return r.match(fixed, { id, scope }).match(Node, { id, start }).find({ id, start, scope })
+			return r.match(scoped, { id, scope }).match(Node, { id, start }).find({ id, start, scope })
 		})
 	)
 
@@ -307,9 +311,8 @@ const Read1 = readerOf("Read1")
 const Read2 = readerOf("Read2")
 
 /**
- * An installation of one or of three derived relations, each reading `fixed` and checked, so a writer of Item and Node
- * probes each reader's check, and navigation inlines `fixed` in each and types its head literal at `fixed`'s heading:
- * compiled, or the refusal it meets.
+ * An installation of one or of three derived relations, each reading `scoped` and checked, so each reader's check over
+ * every row inlines `scoped` and types its head literal at `scoped`'s heading: compiled, or the refusal it meets.
  */
 export const installedReaders = (
 	readers: "one reader" | "three readers"

@@ -29,6 +29,7 @@ import { finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter } from "effect"
 import {
+	type AtParameter,
 	answerOf,
 	calledOf,
 	type Feature,
@@ -179,10 +180,13 @@ export const aDefinitionTheCallsRowsBindIsNavigatedOnceForEachSetOfColumnsTheyBi
 	})
 
 /**
- * An import a member reads at a parameter, bound to it or at a variable the member's rule equates with it, is navigated
- * from it (navigate.ts navigatedRule boundInside, fixedTerms): the child's attempted items at stage 1, a join whose one
- * literal binds ItemSession, start at the child's item sessions, never at every child's of stage 1, keyed by nothing,
- * which navigated from no value they did; and the member derives what it derives as written.
+ * An import a member reads at a parameter, bound to it or at a variable the member's rule equates with it, directly or
+ * through another variable, is navigated from it (navigate.ts navigatedRule boundInside, fixedTerms): the child's
+ * attempted items at stage 1, a join whose one literal binds ItemSession, start at the child's item sessions, never at
+ * every child's of stage 1, keyed by nothing, which navigated from no value they did; each a chain, Attempt a step
+ * keyed at the child and the item, as is the join of Attempt to a union of sessions read through a one-rule import, a
+ * definition every conjunction of which joins (navigate.ts ruleReads `most`); and the member derives what it derives
+ * as written.
  *
  * Its budget is the runner's: a new property, with no suite before it to carry a count from.
  */
@@ -190,11 +194,14 @@ export const anImportAMemberReadsAtAParameterIsNavigatedFromIt = property.explor
 	(s) => ({ how: s.draw(atParameterGen), c: s.draw(rowsCaseGen) }),
 	{
 		needs: {},
-		situations: ["bound to the parameter", "equated with the parameter"] satisfies ReadonlyArray<
-			Reached<"bound to the parameter" | "equated with the parameter">
-		>,
+		situations: [
+			"bound to the parameter",
+			"equated with the parameter",
+			"equated with the parameter through another variable",
+			"bound to the parameter, its sessions a union under a one-rule import"
+		] satisfies ReadonlyArray<Reached<AtParameter>>,
 		check:
-			(_, k: Case<"bound to the parameter" | "equated with the parameter">) =>
+			(_, k: Case<AtParameter>) =>
 			({ how, c }) =>
 				Effect.sync(() => {
 					const member = atParameterOf(how)
@@ -204,6 +211,14 @@ export const anImportAMemberReadsAtAParameterIsNavigatedFromIt = property.explor
 						Arr.filter(reads, (r) => r.keyed.length === 0),
 						[],
 						`${how}: the steps read ${Formatter.format(reads)}\nno step reads a relation whole`
+					)
+					assert.ok(
+						Arr.some(
+							reads,
+							(r) =>
+								r.relation === "Attempt" && r.keyed.includes("child") && r.keyed.includes("item")
+						),
+						`${how}: the steps read ${Formatter.format(reads)}\nthe import's join a chain, Attempt a step keyed at the child and the item`
 					)
 					assert.deepEqual(
 						answerOf(c, navigated),
@@ -231,6 +246,21 @@ export const anImportAMemberReadsAtAParameterIsNavigatedFromIt = property.explor
 				replacement:
 					'\treturn (term) => (term.kind === "var" ? undefined : isFixed(term) ? term : undefined)',
 				why: "A variable the member's rule equates with the parameter is no fixed term, so the import is read at the variable outside it and its chain starts at every item session of stage 1, keyed by nothing."
+			},
+			{
+				file: "packages/engine/src/analysis/theory/navigate.ts",
+				original: "\tconst fixed = equatedWith(rule.where, isFixed)\n",
+				replacement:
+					'\tconst fixed = equatedWith(\n\t\trule.where.filter((w) => w.kind !== "compare" || w.left.kind !== "var" || w.right.kind !== "var"),\n\t\tisFixed\n\t)\n',
+				why: "fixedTerms takes the direct equalities alone, no chain between variables: the import's child, equal to the sitting's child and through it to the parameter, is no fixed term, so the import is read apart from the parameter and its chain starts at every item session of stage 1, keyed by nothing."
+			},
+			{
+				file: "packages/engine/src/analysis/theory/navigate.ts",
+				original:
+					'\t\t\t\t(n, arm) => (arm.most === "unread" ? n : Math.max(n === "unread" ? arm.most : n, arm.most)),',
+				replacement:
+					'\t\t\t\t(n, arm) => (arm.one === "unread" ? n : Math.max(n === "unread" ? arm.one : n, arm.one)),',
+				why: "A conjunction counts an import of one rule that splits in turn as no read: the child's attempted items, the wrapped union of sessions joined to Attempt, are no join to navigation, read as written, Attempt no step keyed at the child and the item; it fails the case of the union under a one-rule import."
 			}
 		]
 	}

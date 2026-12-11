@@ -45,14 +45,6 @@ export const aStoredRelationsUpkeepReadsAnImportItInlinesAtTheUnitWrittenAlone =
 		},
 		box: "a written document of 64, 128 and 256 nodes beside forty stored, with no statistics and analyzed",
 		kept: [],
-		kills: [
-			{
-				file: "packages/engine/src/analysis/theory/navigate.ts",
-				original: "\tconst fixed = equatedWith(rule.where, isFixed)\n",
-				replacement:
-					'\tconst fixed = equatedWith(\n\t\trule.where.filter((w) => w.kind !== "compare" || w.left.kind !== "var" || w.right.kind !== "var"),\n\t\tisFixed\n\t)\n',
-				why: "fixedTerms takes the direct equalities alone, no chain between variables: Placed, bound at Read's package, equal to the unit's only through Read's head, is read apart from the unit, every stored package's nodes of kinds 1 and 2, and the statement touches past its bound."
-			}
-		]
+		kills: []
 	}
 )

@@ -97,8 +97,9 @@ const headingChecks = {
  * its violation as one live query (analysis/theory/query.ts liveReading), and a stored relation's upkeep over its units
  * reads a walked copy's heading at the definition it was walked from (analysis/theory/unit.ts UnitForm `definitionOf`),
  * so every statement the
- * judge navigates reads the one import's, and three checked derived relations reading `fixed`, each with its own judge
- * statements that inline it and type its head literal at its heading, check its heading as often as one does.
+ * judge navigates reads the one import's, and three checked derived relations reading `scoped`, a union one rule of
+ * which fixes `scope` at 0n, each with its own check over every row that inlines it and types its head literal at its
+ * heading, check its heading as often as one does.
  */
 export const anImportsHeadingIsCheckedOncePerInstallationHoweverManyProbesNavigateIt =
 	property.exhaust(
@@ -139,8 +140,8 @@ export const anImportsHeadingIsCheckedOncePerInstallationHoweverManyProbesNaviga
 					original:
 						'\t\tthis.columns = queryColumns(input.checked, SourceLoc("the installation", []))\n',
 					replacement:
-						'\t\tthis.columns = { desc: (query) => queryColumns(input.checked, SourceLoc("the installation", [])).desc(query), field: (relation, column) => queryColumns(input.checked, SourceLoc("the installation", [])).field(relation, column) }\n',
-					why: "Each statement navigation reads gets a QueryColumns of its own, so the import's heading is checked again for every probe that inlines it: three readers check it more often than one."
+						'\t\tthis.columns = { desc: (query) => queryColumns(input.checked, SourceLoc("the installation", [])).desc(query), type: (query, column) => queryColumns(input.checked, SourceLoc("the installation", [])).type(query, column), field: (relation, column) => queryColumns(input.checked, SourceLoc("the installation", [])).field(relation, column) }\n',
+					why: "Each statement navigation reads gets a QueryColumns of its own, so the import's heading is checked again for every check that inlines it: three readers check it more often than one."
 				},
 				{
 					file: "packages/engine/src/analysis/theory/query.ts",
