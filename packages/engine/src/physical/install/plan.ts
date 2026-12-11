@@ -10,7 +10,7 @@ import * as Result from "@bjornpagen/grizzle-text/base/result"
 import type { CheckedSchema, RealityReading, RealityWorld } from "#compiler/analysis/schema.ts"
 import { domainLaw, lawDescription } from "#compiler/analysis/theory/description.ts"
 import { domainLawIdentity } from "#compiler/analysis/theory/theory.ts"
-import { catchRefusal, metFirst, settled, unwrap } from "#compiler/core/canonical.ts"
+import { catchRefusal, settled, unwrap } from "#compiler/core/canonical.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
 import {
 	type DeclaredName,
@@ -306,13 +306,15 @@ const declaredTextDomains = (model: LawModel): TextDomainNames => {
 /**
  * The basis of the installations of a law model's owned schema under `codes`, over the model `model`: installBasis's
  * over the model it compiles, and a built schema's artifacts' over the one model its schema value holds
- * (program/schema.ts builtLawModel).
+ * (program/schema.ts builtLawModel). A basis is a compile's end for its schema: every unrepresentable key its model met
+ * is refused here, all at once (core/canonical.ts settled), so no basis, and no artifacts, installation or plan over one,
+ * holds a key no index entry can hold, whichever door reads it.
  */
 export const basisOf = (
 	model: LawModel,
 	codes: Codebook
 ): Result.Result<InstallBasis, CompileError> =>
-	metFirst(
+	settled(
 		model.unrepresentable,
 		catchRefusal((): InstallBasis => {
 			const { owned } = model

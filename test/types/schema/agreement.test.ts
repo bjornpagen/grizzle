@@ -77,9 +77,23 @@ export const schemas = agreement(
 				reason:
 					"a containment of Counts(owner) in Account(owner), Account in the declared unit over its id: NOSETTINGS refuses a probed law over an aggregate whose groups range the units (UnsupportedLawFamily), which no type tracks, and the generator drew it as admitted (floor 0x70a719f7, case 1, behind case 0); now the declared class aggregateAcrossUnits; restated unsteered once every requirement had an aim of its own",
 				since: "2026-11-27"
+			},
+			{
+				token: ReplayToken(
+					"test/types/schema/agreement.test.ts#schemas:fffffffffffffffffffffffffffffffffffffffffffffffffffffffffff.6:1.0.0.0.0.0.0.0.0.1.0.1.0.0.1.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.2.0.0.0.0.0.0.0.0.0.0.0.2.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.1.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.1.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.1.1.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.1.0.1.0.0.0.0.0.0.4.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0"
+				),
+				reason:
+					'a relation whose primary key lists a set, relation("Probe", { …, set: Fi.bit(Kind) }, ["set"]), planted as setPrimaryKey: the types refuse it (KeyFieldOf) and ownership meets it as UnrepresentableKey (a set\'s bit string can reach 4,104 bytes), but since 010977a9 the test\'s artifacts were planned over installBasis, whose basisOf carried the key to its readers unrefused (metFirst), so the engine admitted it, TypesDisagreed at its relation line (floor 0x70a719f7, case 6, at main 3483e9ab)',
+				since: "2026-12-11"
 			}
 		],
 		kills: [
+			{
+				file: "packages/engine/src/physical/install/plan.ts",
+				original: "\tsettled(\n\t\tmodel.unrepresentable,\n\t\tcatchRefusal((): InstallBasis => {",
+				replacement: "\tsettled(\n\t\t[],\n\t\tcatchRefusal((): InstallBasis => {",
+				why: "A basis refuses none of the unrepresentable keys its model met and carries them to its readers (physical/install/plan.ts basisOf), so artifacts planned over installBasis admit a relation keyed by a set: the kept setPrimaryKey case fails."
+			},
 			{
 				file: "test/support/agreement/schemas.ts",
 				original:

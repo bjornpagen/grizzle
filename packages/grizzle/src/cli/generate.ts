@@ -81,7 +81,6 @@ import {
 	rostersOf,
 	sameLevel,
 	transactionClock,
-	unrepresentableKeys,
 	type RealityArtifacts,
 	type QueryDesc,
 	type SchemaArtifacts,
@@ -736,15 +735,8 @@ export const installationUnder = Effect.fn("installationUnder")(function* (
 		fromEngine(phased(phases, { name: "basis", of: [] }, () => installBasis(owned, codes, reach))),
 		refusedAt("schema")
 	)
-	/** The unrepresentable keys the schema's compile met so far, which a refusal of its logins' workloads, met after
-	 * them, gives way to (engine core/canonical.ts metFirst). */
-	const unrepresentable = basis.model.unrepresentable
 	const planned = Arr.isReadonlyArrayNonEmpty(logins)
-		? yield* Effect.catch(plannedLogins(schema, basis, served, codes, phases), (refused) =>
-				Arr.isReadonlyArrayNonEmpty(unrepresentable)
-					? Effect.fail(refusedAt("schema")(unrepresentableKeys(unrepresentable)))
-					: Effect.fail(refused)
-			)
+		? yield* plannedLogins(schema, basis, served, codes, phases)
 		: undefined
 	const options = completeInstallOptions(
 		owned,

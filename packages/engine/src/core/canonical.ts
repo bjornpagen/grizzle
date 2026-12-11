@@ -310,7 +310,7 @@ export const unwrap = <A>(result: Result.Result<A, CompileError>): A => {
  * refusal naming those keys in its place: the compile met them first. A refusal of keys already names every key met
  * before it, its ledger having started from them (KeyLedger), so it stands as it is.
  */
-export const metFirst = <A>(
+const metFirst = <A>(
 	met: ReadonlyArray<KeyRefusal>,
 	result: Result.Result<A, CompileError>
 ): Result.Result<A, CompileError> =>
