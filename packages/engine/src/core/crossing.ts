@@ -858,6 +858,52 @@ const tokenLocated = (record: CrossedRecord): Result.Result<CrossedRecord, Compi
 			)
 }
 
+/** An object identity of the kind heapFill, `heapFill:<schema>.<table>` (physical/obligations/graph.ts qualifiedIdent),
+ * as the kind tableStorage names it; any other text as it stands. */
+const storageIdent = (text: unknown): unknown =>
+	typeof text === "string" && text.startsWith("heapFill:")
+		? `tableStorage:${text.slice("heapFill:".length)}`
+		: text
+
+/**
+ * Each recorded heap fill as the table's storage object (physical/ddl/fill.ts). A recorded object (snapshot/recorded.ts
+ * RecordedObject) of the kind heapFill is one of the kind tableStorage, its identity renamed so, and every object's
+ * `after` names it so; its one ALTER TABLE's action, SET (fillfactor = <n>) of the format it leaves, `{ kind: fillfactor,
+ * fillfactor: { kind: set, percent: <n> } }`, is the storage action setting that one parameter. A record holds no other
+ * form of that action, its object's statement being its one SET: any other is refused. A node of any other shape, this
+ * format's among them, is kept as it stands.
+ */
+const fillAsStorage = (record: CrossedRecord): Result.Result<CrossedRecord, CompileError> => {
+	const refused: Array<unknown> = []
+	const stepped = everyNode((node) => {
+		const fill = node["fillfactor"]
+		if (node["kind"] === "fillfactor" && Object.hasOwn(node, "fillfactor")) {
+			if (!isPlainRecord(fill) || fill["kind"] !== "set" || typeof fill["percent"] !== "number") {
+				refused.push(fill)
+				return node
+			}
+			return {
+				kind: "storage",
+				change: { kind: "set", parameters: [{ kind: "fillfactor", percent: fill["percent"] }] }
+			}
+		}
+		const after = node["after"]
+		const named = isList(after) ? { ...node, after: after.map(storageIdent) } : node
+		return named["kind"] === "heapFill"
+			? { ...named, kind: "tableStorage", ident: storageIdent(named["ident"]) }
+			: named
+	})(record)
+	return refused.length === 0
+		? stepped
+		: Result.err(
+				malformedArtifact(
+					"manifest",
+					["objects", "ddl", "actions", "fillfactor"],
+					"a heap fill's one action, SET (fillfactor = <n>)"
+				)
+			)
+}
+
 /**
  * Each recorded context source reads its claims verified (sql/ast.ts ContextClaims): before it, a context source held
  * its claims reader beside its refusal, and every one a committed record holds is an installed object's, a view's or
@@ -1314,6 +1360,14 @@ export const crossings: NonEmptyReadonlyArray<Crossing> = [
 		change:
 			"lane F-BUDGETS recorded what a session's first run of each body compiles and plans (physical/planned/graph.ts PlannedBody: a PL/pgSQL body's expressions, another's statements) on each function and trigger of the planned queries, and each trigger's unit, which a call's first plans read (program/planned.ts coldPlans), which moved the record's type and no record: the planned queries are the snapshot's derived facts (SnapshotDerived `planned`), which generate writes again from its compile and no crossing restates",
 		step: unchanged
+	},
+	{
+		pin: "b929db0557e8e3ba5966fd879536816f22188b9e",
+		from: "14:48d6f4970e245918c4013d25bd6fa87aa1b3d0c8879a5638bd0ac24542cd5d07",
+		to: "14:90304ea1fe1097a062488657e5dee8bb6ac967e11fb8d49cc55f622330ee4abb",
+		change:
+			"lane F-XID made a table's derived storage parameters one object, tableStorage (physical/ddl/fill.ts), where heapFill held a fill alone: an immutable relation's table holds autovacuum_freeze_min_age = 0, its TOAST table's too where its row holds a varlena, and a mutable one's its fill, ALTER TABLE ... SET (<parameters>) (sql/ast.ts AlterTableAction storage, where fillfactor stood); the step renames each recorded heap fill so, and the draft from it sets every immutable relation's parameters as an ordinary change",
+		step: fillAsStorage
 	}
 ]
 

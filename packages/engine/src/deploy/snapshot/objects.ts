@@ -1,3 +1,4 @@
+import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import { Refusal } from "#compiler/core/canonical.ts"
 import { malformedArtifact } from "#compiler/core/errors.ts"
 import { admittedIdentifier } from "#compiler/core/identity.ts"
@@ -41,6 +42,7 @@ import {
 	type InlinedFunction,
 	type SqlFunction,
 	type SqlStatement,
+	type StorageParameter,
 	type TableConstraint,
 	tableConstraints,
 	nameKey,
@@ -159,10 +161,10 @@ export type Installed<O extends AnyObject = ManifestObject> =
 			readonly table: ObjectName
 	  }
 	| {
-			readonly kind: "heapFill"
+			readonly kind: "tableStorage"
 			readonly object: O
 			readonly table: ObjectName
-			readonly fillfactor: number
+			readonly parameters: NonEmptyReadonlyArray<StorageParameter>
 	  }
 	| {
 			/** A secret table (sql/ast.ts CreateSecret), the live source's or the rule judge's: its CREATE TABLE ... AS and
@@ -464,14 +466,14 @@ export const installed = <O extends AnyObject>(o: O): Installed<O> => {
 				? { kind: o.kind, object: o, table: s.table }
 				: malformed("exactly one ALTER TABLE ... REPLICA IDENTITY FULL")
 		}
-		case "heapFill": {
+		case "tableStorage": {
 			const [action, ...more] = s?.kind === "alterTable" && o.ddl.length === 1 ? s.actions : []
 			return s?.kind === "alterTable" &&
-				action?.kind === "fillfactor" &&
-				action.fillfactor.kind === "set" &&
+				action?.kind === "storage" &&
+				action.change.kind === "set" &&
 				more.length === 0
-				? { kind: o.kind, object: o, table: s.table, fillfactor: action.fillfactor.percent }
-				: malformed("exactly one ALTER TABLE ... SET (fillfactor = <n>)")
+				? { kind: o.kind, object: o, table: s.table, parameters: action.change.parameters }
+				: malformed("exactly one ALTER TABLE ... SET (<storage parameters>)")
 		}
 		case "secret":
 			return s?.kind === "createSecret" && o.ddl.slice(1).every((r) => r.kind === "revoke")
@@ -629,7 +631,7 @@ export const objectTable = (o: AnyObject): ObjectName | undefined => {
 		case "lawColumn":
 		case "rowSecurity":
 		case "replicaIdentity":
-		case "heapFill":
+		case "tableStorage":
 			return v.table
 		case "policy":
 		case "secret":
@@ -785,7 +787,7 @@ export const builtOver = <O extends AnyObject>(
 		case "policy":
 		case "rowSecurity":
 		case "replicaIdentity":
-		case "heapFill":
+		case "tableStorage":
 		case "secret":
 		case "publication":
 		case "decoder":
@@ -900,7 +902,7 @@ const objectParts = <O extends AnyObject>(
 		case "policy":
 		case "rowSecurity":
 		case "replicaIdentity":
-		case "heapFill":
+		case "tableStorage":
 		case "secret":
 		case "publication":
 		case "decoder":

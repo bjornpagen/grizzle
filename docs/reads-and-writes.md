@@ -790,6 +790,19 @@ relation's table, a table whose every updated field an index reads, and one whos
 of one to share a page keep PostgreSQL's own fill, 100. The fill is the installation's, derived again by every
 `grizzle generate` and set or reset by the migration it drafts.
 
+### An immutable relation's rows are frozen by the first vacuum that reads them
+
+A relation not declared mutable is never updated, deleted or row-locked once its rows commit, so the freeze age
+PostgreSQL waits out before freezing a row, 50 million transaction ids, waits for a change that never comes. Its table,
+and its TOAST table where its row holds a text, bytes or another value of no fixed width, are installed with
+`autovacuum_freeze_min_age = 0` (`ALTER TABLE ... SET (autovacuum_freeze_min_age = 0,
+toast.autovacuum_freeze_min_age = 0)`), so the first autovacuum that reads a page freezes it. Without it, a full page's
+first read sets it all-visible without freezing it, every vacuum but an aggressive one skips or leaves it, and the
+anti-wraparound vacuum that a write rate of tens of thousands a second brings within the hour reads and dirties each such
+page again. The parameter is the installation's, derived again by every `grizzle generate` and set or reset by the
+migration it drafts, as a fill is; a table is installed with one or the other, or neither. `grizzle vacuum-analyze` freezes
+a load's immutable rows as the load ends.
+
 ### A relation's rows are a set
 
 Identical rows are one row. Two rows one stratum adds to one relation that share a

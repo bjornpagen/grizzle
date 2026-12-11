@@ -1,6 +1,8 @@
 /**
- * Each table's heap fill, its fillfactor, derived from what the installation states of it, never from a workload's
- * rates (Bjorn's adopted rule, 2026-12-11: "heap fillfactor derived by construction").
+ * Each table's storage parameters, derived from what the installation states of it, never from a workload's rates
+ * (Bjorn's adopted rule, 2026-12-11: "heap fillfactor derived by construction"): a mutable relation's heap fill, its
+ * fillfactor, and an immutable relation's freeze age at its first vacuum (frozenAtFirstVacuum); one object a table,
+ * tableStorage (addTableStorage), since a table is one of the two or neither.
  *
  * PostgreSQL 19.0 updates a row in place, a heap-only tuple with no new index entry, only where its new version fits
  * the page the old one is on (heapam.c heap_update: the new tuple stays on its buffer when its MAXALIGNed length is at
@@ -27,6 +29,7 @@
  * table whose widest row leaves no page room for two of its versions, nor one whose fill would fall below the least
  * PostgreSQL takes (HEAP_MIN_FILLFACTOR): no fill holds the bound there, so none is stated.
  */
+import { isNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import type { InstalledWrite } from "#compiler/core/certificate.ts"
 import {
 	blockSize,
@@ -48,6 +51,7 @@ import {
 	isFixedWidth,
 	maxAlign
 } from "#compiler/schema/representability.ts"
+import type { StorageParameter } from "#compiler/sql/ast.ts"
 
 /**
  * The most line pointers a heap page holds, MaxHeapTuplesPerPage: as many as tuples of a bare header fit its page.
@@ -251,58 +255,119 @@ const writable: Readonly<Record<LawField["writing"]["kind"], boolean>> = {
 	keyGenerated: false
 }
 
+/** A table's row as fill.ts reads it: its columns in their order, its fields as declared, then its law columns, each
+ * law column NULL where its guard leaves it. */
+const rowOf = (
+	fields: ReadonlyArray<readonly [unknown, { readonly desc: FieldDesc }]>,
+	declared: number
+) =>
+	fields.map(([, field], at): RowColumn => ({
+		datum: rowDatum(field.desc),
+		nullable: at >= declared
+	}))
+
+/** Whether a row holds a varlena, a column of no fixed width, which a TOAST table of its table may hold out of line. */
+const holdsVarlena = (columns: ReadonlyArray<RowColumn>): boolean =>
+	columns.some((c) => c.datum.kind === "unbounded" || !isFixedWidth(c.datum.bound))
+
 /**
- * The heap fill of every mutable relation's table some served write updates in place (`heapFill`), each fill that is
- * not PostgreSQL's own an object of its own, `ALTER TABLE ... SET (fillfactor = <n>)` after its table: where an update
- * may change no column an index reads, a field it may write that no index of `indexes` reads. A closed relation's is
- * never updated in place, its rows written once. Its row is the table's columns in their order: its fields as declared, then its law columns, each law column
- * NULL where its guard leaves it.
+ * The storage parameters of an immutable relation's table: its rows, which no write updates, deletes or locks once
+ * committed, are frozen by the first vacuum that finds them visible to every snapshot, on the table and, where its row
+ * holds a varlena, on its TOAST table, which PostgreSQL vacuums apart (vacuum.c vac_update_datfrozenxid counts it).
+ * At PostgreSQL's own freeze age, 50M transaction ids, a page whose rows a read already set all-visible (heapam.c
+ * heap_insert sets the page's prune hint, pruneheap.c heap_page_prune_opt sets the visibility map on a read-only
+ * access) is skipped by every vacuum but an aggressive one, which then reads and dirties it a second time; at 0
+ * (vacuum.c vacuum_get_cutoffs: FreezeLimit = OldestXmin), any vacuum that reads it freezes it, the one freeze its
+ * rows ever need. A freeze age delays freezing only for a row a later write may change, which none of these is.
  */
-export const addHeapFills = (
+const frozenAtFirstVacuum = (
+	row: ReadonlyArray<RowColumn>
+): NonEmptyReadonlyArray<StorageParameter> =>
+	holdsVarlena(row)
+		? [
+				{ kind: "freezeAtFirstVacuum", of: "heap" },
+				{ kind: "freezeAtFirstVacuum", of: "toast" }
+			]
+		: [{ kind: "freezeAtFirstVacuum", of: "heap" }]
+
+/**
+ * The storage parameters of a mutable relation's table (`heapFill`): a fill that keeps room on each page for one new
+ * version of every row it holds, where some served write updates the table in place and an update may change no
+ * column an index reads, a field it may write that no index of `indexes` reads; none otherwise, PostgreSQL's own fill.
+ */
+const filled = (
+	writes: ReadonlyArray<InstalledWrite>,
+	indexes: ReadonlyArray<PlannedIndex>,
+	relation: string,
+	stored: Extract<
+		InstallBuilder["model"]["theory"]["relations"][string],
+		{ readonly kind: "relation" }
+	>,
+	target: Extract<ReturnType<InstallBuilder["target"]>, { readonly kind: "built" }>,
+	row: ReadonlyArray<RowColumn>
+): ReadonlyArray<StorageParameter> => {
+	if (!updatedInPlace(writes, relation)) {
+		return []
+	}
+	const indexed = new Set(
+		indexes
+			.filter((i) => i.relation === relation)
+			.flatMap((i) => i.keys.flatMap((k) => readColumns(k.column).map((c) => target.column(c))))
+	)
+	const key = new Set(stored.primary.fields.map((f) => f.name))
+	const fields = stored.fields.filter((f) => !key.has(f.name) && writable[f.writing.kind])
+	const hot = fields.some((f) => !indexed.has(target.column({ kind: "field", field: f.name })))
+	if (!hot) {
+		return []
+	}
+	const fill = heapFill(row)
+	return fill.kind === "packed" ? [] : [{ kind: "fillfactor", percent: fill.fillfactor }]
+}
+
+/**
+ * Every stored relation's table's storage parameters (sql/ast.ts StorageParameter), each table's that states one an
+ * object of its own, `ALTER TABLE ... SET (...)` after its table: an immutable relation's frozen at its first vacuum
+ * (frozenAtFirstVacuum), a mutable one's fill (filled). A table is one or the other or neither, so one object states
+ * all of its parameters, and drift reads its options as that object's one fact.
+ */
+export const addTableStorage = (
 	b: InstallBuilder,
 	writes: ReadonlyArray<InstalledWrite>,
 	indexes: ReadonlyArray<PlannedIndex>
 ): void => {
 	for (const [relation, stored] of Object.entries(b.model.theory.relations)) {
-		if (stored.kind !== "relation" || !stored.mutable || !updatedInPlace(writes, relation)) {
+		if (stored.kind !== "relation") {
 			continue
 		}
 		const target = b.target(relation)
 		if (target.kind !== "built") {
 			continue
 		}
-		const indexed = new Set(
-			indexes
-				.filter((i) => i.relation === relation)
-				.flatMap((i) => i.keys.flatMap((k) => readColumns(k.column).map((c) => target.column(c))))
-		)
-		const key = new Set(stored.primary.fields.map((f) => f.name))
-		const fields = stored.fields.filter((f) => !key.has(f.name) && writable[f.writing.kind])
-		const hot = fields.some((f) => !indexed.has(target.column({ kind: "field", field: f.name })))
-		if (!hot) {
-			continue
-		}
-		const fill = heapFill(
-			target.fields.map(([, field], at) => ({
-				datum: rowDatum(field.desc),
-				nullable: at >= stored.fields.length
-			}))
-		)
-		if (fill.kind === "packed") {
+		const row = rowOf(target.fields, stored.fields.length)
+		const parameters = stored.mutable
+			? filled(writes, indexes, relation, stored, target, row)
+			: frozenAtFirstVacuum(row)
+		if (!isNonEmpty(parameters)) {
 			continue
 		}
 		b.add(
 			{
-				kind: "heapFill",
-				ident: b.qualifiedOf("heapFill", relation, b.names.relationNamed(relation)),
+				kind: "tableStorage",
+				ident: b.qualifiedOf("tableStorage", relation, b.names.relationNamed(relation)),
 				ddl: [
 					{
 						kind: "alterTable",
 						table: b.names.relation(relation),
-						actions: [{ kind: "fillfactor", fillfactor: { kind: "set", percent: fill.fillfactor } }]
+						actions: [{ kind: "storage", change: { kind: "set", parameters } }]
 					}
 				],
-				reasons: [enforcement(`the in-place updates of relation ${relation}`)],
+				reasons: [
+					enforcement(
+						stored.mutable
+							? `the in-place updates of relation ${relation}`
+							: `the immutable rows of relation ${relation}`
+					)
+				],
 				phase: "structure"
 			},
 			[b.table(relation)]

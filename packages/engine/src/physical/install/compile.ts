@@ -54,7 +54,7 @@ import {
 	type ParamDomainUse,
 	type TextDomain
 } from "#compiler/physical/ddl/domains.ts"
-import { addHeapFills } from "#compiler/physical/ddl/fill.ts"
+import { addTableStorage } from "#compiler/physical/ddl/fill.ts"
 import { addFunctions } from "#compiler/physical/ddl/functions.ts"
 import { addImmutableGuards, addTruncateGuards } from "#compiler/physical/ddl/immutable.ts"
 import { addLibrary } from "#compiler/physical/ddl/library.ts"
@@ -644,7 +644,7 @@ export const installationOfPlan = (
 		} = phased(phases, { name: "indexes", of: [] }, () =>
 			unwrap(planIndexes(b, keyIndexes, requests))
 		)
-		addHeapFills(b, borrows.writes, indexes)
+		addTableStorage(b, borrows.writes, indexes)
 		/**
 		 * Each routine with its plan resolved, each read with the columns it reads, a judge's by the law's request its
 		 * requester asked it as (`routineAsks`), and its advice printed of it (sql/advice.ts printAdvice); one that reads

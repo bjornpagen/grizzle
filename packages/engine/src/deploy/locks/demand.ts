@@ -1087,7 +1087,7 @@ const addAlterationAction = (
 		case "enableRowSecurity":
 		case "disableRowSecurity":
 		case "replicaIdentity":
-		case "fillfactor":
+		case "storage":
 		case "setExpression":
 			return []
 	}
@@ -2017,7 +2017,7 @@ class Locks {
 	}
 
 	/**
-	 * A table whose storage options an ALTER TABLE sets or resets (sql/ast.ts AlterTableAction `fillfactor`): its TOAST
+	 * A table whose storage options an ALTER TABLE sets or resets (sql/ast.ts AlterTableAction `storage`): its TOAST
 	 * table where it may hold one, which tablecmds.c ATExecSetRelOptions opens under the statement's lock to set the same
 	 * options on it ("repeat the whole exercise for the toast table"), its TOAST index untouched.
 	 */
@@ -2457,7 +2457,7 @@ const alterationLocks = (locks: Locks, table: ObjectName, a: AlterTableAction): 
 		case "disableRowSecurity":
 		case "replicaIdentity":
 			return "keeps"
-		case "fillfactor":
+		case "storage":
 			locks.relOptions(table)
 			return "keeps"
 		case "dropColumn":

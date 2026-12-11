@@ -313,7 +313,7 @@ export const withNames = (previous: InstallationState, names: Renamed): Installa
 			case "index":
 			case "rowSecurity":
 			case "replicaIdentity":
-			case "heapFill": {
+			case "tableStorage": {
 				const to = relations.get(nameKey({ schema: parsed.schema, name: parsed.name }))
 				return to === undefined ? id : qualifiedIdent(parsed.kind, parsed.schema, to)
 			}

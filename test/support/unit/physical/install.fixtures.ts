@@ -131,7 +131,7 @@ export const justifiedBy: { readonly [K in PhysicalKind]: Justified } = {
 	table: "any reason",
 	secret: "any reason",
 	replicaIdentity: "any reason",
-	heapFill: "any reason",
+	tableStorage: "any reason",
 	lawColumn: "a law or a program",
 	primaryKey: "a law or a program",
 	unique: "a law or a program",

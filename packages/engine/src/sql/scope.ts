@@ -1507,7 +1507,7 @@ class ScopeWalk {
 								case "enableRowSecurity":
 								case "disableRowSecurity":
 								case "replicaIdentity":
-								case "fillfactor":
+								case "storage":
 									return
 							}
 						})

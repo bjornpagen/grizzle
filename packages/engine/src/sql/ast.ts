@@ -2023,6 +2023,48 @@ export interface CreateTable {
 	readonly secondary: ReadonlyArray<InlineConstraint>
 }
 
+/**
+ * A storage parameter of a table, as physical/ddl/fill.ts derives it from what the installation states of the table:
+ * `fillfactor`, the room an insert leaves free on each page for its rows' new versions (fill.ts heapFill); or
+ * `freezeAtFirstVacuum`, autovacuum_freeze_min_age = 0 on the table (`heap`) or on its TOAST table (`toast`), so the
+ * first vacuum that finds a page's rows visible to every snapshot freezes them, the rows of an immutable relation,
+ * which no write updates, deletes or locks once committed (vacuum.c vacuum_get_cutoffs: FreezeLimit = OldestXmin).
+ */
+export type StorageParameter =
+	| { readonly kind: "fillfactor"; readonly percent: number }
+	| { readonly kind: "freezeAtFirstVacuum"; readonly of: "heap" | "toast" }
+
+/** Which storage parameter a RESET names: a parameter without its value (StorageParameter). */
+export type StorageKey =
+	| { readonly kind: "fillfactor" }
+	| { readonly kind: "freezeAtFirstVacuum"; readonly of: "heap" | "toast" }
+
+/** A parameter's key, its value left out (StorageKey). */
+export const storageKeyOf = (p: StorageParameter): StorageKey => {
+	switch (p.kind) {
+		case "fillfactor":
+			return { kind: "fillfactor" }
+		case "freezeAtFirstVacuum":
+			return p
+	}
+}
+
+/** A storage parameter's name as ALTER TABLE takes it, a TOAST table's prefixed `toast.`: the one identity of a key. */
+export const storageKeyName = (k: StorageKey): string => {
+	switch (k.kind) {
+		case "fillfactor":
+			return "fillfactor"
+		case "freezeAtFirstVacuum":
+			return storageOfName[k.of]
+	}
+}
+
+/** autovacuum_freeze_min_age's name on the table and on its TOAST table. */
+const storageOfName: { readonly [O in "heap" | "toast"]: string } = {
+	heap: "autovacuum_freeze_min_age",
+	toast: "toast.autovacuum_freeze_min_age"
+}
+
 /** Every constraint a table declares inline, its primary key first. */
 export const tableConstraints = (t: CreateTable): NonEmptyReadonlyArray<TableConstraint> => [
 	t.primaryKey,
@@ -2108,14 +2150,14 @@ export type AlterTableAction =
 	  }
 	| {
 			/**
-			 * SET (fillfactor = <n>) or RESET (fillfactor): the room an insert leaves free on each page of the table for the
-			 * new versions of the rows it holds, or PostgreSQL's own, a page packed full (physical/ddl/fill.ts). It changes
-			 * no stored page: an insert after it reads it.
+			 * SET (<parameter> = <value>, ...) or RESET (<parameter>, ...) of the table's storage parameters, each one
+			 * physical/ddl/fill.ts derives (StorageParameter). It changes no stored page: an insert or a vacuum after it
+			 * reads it.
 			 */
-			readonly kind: "fillfactor"
-			readonly fillfactor:
-				| { readonly kind: "set"; readonly percent: number }
-				| { readonly kind: "reset" }
+			readonly kind: "storage"
+			readonly change:
+				| { readonly kind: "set"; readonly parameters: NonEmptyReadonlyArray<StorageParameter> }
+				| { readonly kind: "reset"; readonly keys: NonEmptyReadonlyArray<StorageKey> }
 	  }
 	| {
 			/**
@@ -2150,7 +2192,7 @@ export const addedColumn = (a: AlterTableAction): ColumnDef | undefined => {
 		case "enableRowSecurity":
 		case "disableRowSecurity":
 		case "replicaIdentity":
-		case "fillfactor":
+		case "storage":
 		case "setExpression":
 			return undefined
 	}
@@ -3453,7 +3495,7 @@ export type ManifestAlterTableAction = Extract<
 			| "setNotNull"
 			| "enableRowSecurity"
 			| "replicaIdentity"
-			| "fillfactor"
+			| "storage"
 	}
 >
 

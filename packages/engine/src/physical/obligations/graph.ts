@@ -54,7 +54,7 @@ export type QualifiedKind =
 	| "function"
 	| "rowSecurity"
 	| "replicaIdentity"
-	| "heapFill"
+	| "tableStorage"
 type InnerKind = "column" | "constraint" | "trigger" | "policy"
 
 export type GraphIdent =
@@ -99,7 +99,7 @@ const qualifiedKinds: ReadonlyArray<QualifiedKind> = [
 	"function",
 	"rowSecurity",
 	"replicaIdentity",
-	"heapFill"
+	"tableStorage"
 ]
 const innerKinds: ReadonlyArray<InnerKind> = ["column", "constraint", "trigger", "policy"]
 
@@ -146,7 +146,7 @@ const namedIn: Readonly<Record<QualifiedKind, ReadonlyArray<NameSpace>>> = {
 	function: ["function"],
 	rowSecurity: [],
 	replicaIdentity: [],
-	heapFill: []
+	tableStorage: []
 }
 
 /** A schema object's name in the namespace a statement names it in. */
@@ -175,7 +175,7 @@ export const nameKeysOf = (ident: string): ReadonlyArray<string> => {
 		case "function":
 		case "rowSecurity":
 		case "replicaIdentity":
-		case "heapFill":
+		case "tableStorage":
 			return namedIn[parsed.kind].map((namespace) => nameKey(namespace, parsed.schema, parsed.name))
 		case "extension":
 		case "role":
@@ -334,7 +334,7 @@ export const identText = (ident: NodeIdent): string => {
 		case "function":
 		case "rowSecurity":
 		case "replicaIdentity":
-		case "heapFill":
+		case "tableStorage":
 			return qualifiedIdent(ident.kind, identifierOf(ident.schema), identifierOf(ident.name))
 		case "column":
 		case "constraint":
@@ -391,7 +391,7 @@ const keyOf = (ident: NodeIdent): ObjectKey => {
 		case "function":
 		case "rowSecurity":
 		case "replicaIdentity":
-		case "heapFill":
+		case "tableStorage":
 			return { kind: ident.kind, names: [ordered(ident.schema), ordered(ident.name)] }
 		case "column":
 		case "constraint":

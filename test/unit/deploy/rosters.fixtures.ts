@@ -365,7 +365,8 @@ const generatedColumn = identifierOf(identity.column(parsedName("g")))
  * One drafted statement as the model speaks of it, a word of a closed vocabulary over the names it names: a function
  * created, its PUBLIC revoke or its drop; a domain created or dropped; a domain's CHECK dropped, added NOT VALID or
  * validated; the set column converted to a domain by its cast to bit(n); a column added at its placeholder; T's
- * immutability guard's trigger disabled or enabled, and its function replaced; a law's migration check; or any other
+ * immutability guard's trigger disabled or enabled, and its function replaced; T's storage parameters set; a law's
+ * migration check; or any other
  * statement by its kind, which the model never predicts.
  */
 const observedOf = (draft: Draft): ReadonlyArray<string> => {
@@ -416,11 +417,16 @@ const domainWord = (s: Extract<SqlStatement, { readonly kind: "alterDomain" }>):
 	}
 }
 
-/** A table action as the model speaks of it: a set column's conversion by its cast to bit(n), or another. */
+/** A table action as the model speaks of it: a set column's conversion by its cast to bit(n), its storage parameters
+ * set (physical/ddl/fill.ts: T, immutable, freezes at its first vacuum, its TOAST table too once the set gives its row
+ * a varlena), or another. */
 const tableWord = (s: Extract<SqlStatement, { readonly kind: "alterTable" }>): string => {
 	const [action, ...rest] = s.actions
 	if (rest.length === 0 && action.kind === "setExpression") {
 		return `set expression ${s.table.name}.${action.column}`
+	}
+	if (rest.length === 0 && action.kind === "storage") {
+		return `storage ${s.table.name}`
 	}
 	if (rest.length > 0 || action.kind !== "alterColumnType" || action.type.kind !== "named") {
 		return `other alterTable`
@@ -583,6 +589,7 @@ const predicted = (
 				["setup", `create domain ${now.bits}`],
 				["structure", `placeholder column ${table}.${setColumn}`],
 				["structure", `unguard ${table}`],
+				["structure.settle", `storage ${table}`],
 				["structure.immediate", "other setConstraintsImmediate"],
 				["structure.constraints", `reguard ${table}`],
 				["validate", `replace guard ${table}`]

@@ -844,9 +844,10 @@ const relationsOf = (relationArms: NonEmptyReadonlyArray<C.PinnedArm>): C.Catalo
  * migrated table, whose retyped column was added last, and a fresh one.
  *
  * A relation's replica identity, its row security and a table's storage options are facts of their own, `replica
- * identity <s>.<t>` of a table's or materialized view's, `row security <s>.<t>` and `heap fill <s>.<t>` of a table's,
- * never parts of the relation's: an object of the manifest sets each (`replicaIdentity:`, `rowSecurity:`, `heapFill:`,
- * the fillfactor physical/ddl/fill.ts derives), the table's other facts are its own, and so every fact is one object's.
+ * identity <s>.<t>` of a table's or materialized view's, `row security <s>.<t>` and `storage <s>.<t>` of a table's,
+ * never parts of the relation's: an object of the manifest sets each (`replicaIdentity:`, `rowSecurity:`,
+ * `tableStorage:`, the storage parameters physical/ddl/fill.ts derives), the table's other facts are its own, and so
+ * every fact is one object's.
  *
  * Every object is read by index probes keyed by the schema's oid and the objects' own (relationsOf,
  * sql/catalog.ts namespaceMemberCte), so a description reads blocks in proportion to its schema's objects, never to the
@@ -1135,8 +1136,8 @@ const descriptionRead = (): { readonly select: C.CatalogSelect; readonly advice:
 		C.pinned(
 			C.catalogCore(
 				[
-					keyOf("heap fill", [c.col("relname")]),
-					identOf("heapFill", [c.col("relname")]),
+					keyOf("storage", [c.col("relname")]),
+					identOf("tableStorage", [c.col("relname")]),
 					containerIdent(c),
 					labelled("options ", C.coalesce([C.asText(c.col("reloptions")), C.text("none")]))
 				],
@@ -2177,7 +2178,7 @@ const describedKind: { readonly [K in GraphIdent["kind"]]: boolean } = {
 	function: true,
 	rowSecurity: true,
 	replicaIdentity: true,
-	heapFill: true,
+	tableStorage: true,
 	column: true,
 	constraint: true,
 	trigger: true,

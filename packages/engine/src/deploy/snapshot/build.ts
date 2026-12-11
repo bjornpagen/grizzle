@@ -721,7 +721,7 @@ const keyIndexOf = (
 		case "policy":
 		case "rowSecurity":
 		case "replicaIdentity":
-		case "heapFill":
+		case "tableStorage":
 		case "secret":
 		case "publication":
 		case "decoder":

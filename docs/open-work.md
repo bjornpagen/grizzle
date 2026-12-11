@@ -666,6 +666,10 @@ relative to the repository root; engine paths are under `packages/engine/src/`.
 
 ### Open soundness questions (no failing case)
 
+- **STORAGE-TOAST-DRIFT.** The drift check reads a table's storage parameters as one fact, `storage <s>.<t>`
+  (pg_class.reloptions of the table, adapter/admission/drift.ts), never its TOAST table's: an immutable relation's
+  `toast.autovacuum_freeze_min_age = 0` (physical/ddl/fill.ts frozenAtFirstVacuum) reset outside a migration goes unseen,
+  and only that TOAST table's freezing slows. Fix: describe a table's TOAST options in the same fact.
 - **CLAIM-UNDEFINED-ABSENT.** The host claims decoder (`adapter/db/claims.ts` nestedClaim, expiryOf) reads a
   payload's own property whose value is `undefined` as absent: `{ act: undefined }` gives the claim object `act` no
   fact, and `{ exp: undefined }` a Db that never expires, where a present field of a claim object holding `undefined`

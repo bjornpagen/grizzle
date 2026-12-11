@@ -548,7 +548,7 @@ export const physicalKinds = [
 	"table",
 	"secret",
 	"replicaIdentity",
-	"heapFill",
+	"tableStorage",
 	"lawColumn",
 	"primaryKey",
 	"unique",

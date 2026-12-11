@@ -119,7 +119,10 @@ import {
 	type Update,
 	type Using,
 	type WindowSpec,
-	type With
+	type With,
+	type StorageParameter,
+	storageKeyName,
+	storageKeyOf
 } from "#compiler/sql/ast.ts"
 import {
 	amongCondition,
@@ -2222,6 +2225,29 @@ export const placeholderToken = "__GRIZZLE_PLACEHOLDER__"
 const printColumnDef = (column: ColumnDef): string =>
 	column.generated.kind === "partial" ? columnHead(column) : `${columnHead(column)} NOT NULL`
 
+/** A storage parameter's value (sql/ast.ts StorageParameter): a fill's percent, a first vacuum's freeze age, 0. */
+const storageParameterValue = (p: StorageParameter): string => {
+	switch (p.kind) {
+		case "fillfactor":
+			return String(p.percent)
+		case "freezeAtFirstVacuum":
+			return "0"
+	}
+}
+
+/** A change of a table's storage parameters (sql/ast.ts AlterTableAction `storage`): SET each with its value, RESET each
+ * by its name. */
+const storageChangeText = (
+	change: Extract<AlterTableAction, { readonly kind: "storage" }>["change"]
+): string => {
+	switch (change.kind) {
+		case "set":
+			return `SET (${change.parameters.map((p) => `${storageKeyName(storageKeyOf(p))} = ${storageParameterValue(p)}`).join(", ")})`
+		case "reset":
+			return `RESET (${change.keys.map(storageKeyName).join(", ")})`
+	}
+}
+
 /** An ALTER COLUMN ... TYPE's USING: its conversion, or the placeholder a reviewer replaces. */
 const printUsing = (using: Using): string => {
 	switch (using.kind) {
@@ -2296,10 +2322,8 @@ const printAlterTableAction = (action: AlterTableAction): string => {
 			return "DISABLE ROW LEVEL SECURITY"
 		case "replicaIdentity":
 			return action.identity === "full" ? "REPLICA IDENTITY FULL" : "REPLICA IDENTITY DEFAULT"
-		case "fillfactor":
-			return action.fillfactor.kind === "set"
-				? `SET (fillfactor = ${String(action.fillfactor.percent)})`
-				: "RESET (fillfactor)"
+		case "storage":
+			return storageChangeText(action.change)
 		case "setExpression":
 			return `ALTER COLUMN ${quoteIdent(action.column)} SET EXPRESSION AS (${printStoredGeneration(action.generation)})`
 	}

@@ -179,6 +179,8 @@ import {
 	type Revoke,
 	type RoleAttributes,
 	type SqlStatement,
+	storageKeyName,
+	storageKeyOf,
 	type StoredGeneration,
 	type TableConstraint,
 	transactionInstant,
@@ -353,7 +355,7 @@ const dropOrder: { readonly [K in Dropped]: number } = {
 	uniqueIndex: 5,
 	rowSecurity: 5,
 	replicaIdentity: 5,
-	heapFill: 5,
+	tableStorage: 5,
 	role: 6,
 	decoder: 6,
 	publication: 6,
@@ -434,6 +436,38 @@ interface Drop {
 const byDropOrder = mapInput(compareNumbers, (d: { readonly rank: number }) => d.rank)
 
 const tableIdent = (name: ObjectName): string => qualifiedIdent("table", name.schema, name.name)
+
+/**
+ * The slot a table's storage object is set in by a migration: structure.settle, once its columns settle, after every
+ * ADD COLUMN and fill of the migration. PostgreSQL makes a TOAST table with a table's first varlena column and drops a
+ * toast.* parameter set on a table that has none, so a SET before the ADD COLUMN that makes it would leave the new TOAST
+ * table at its defaults.
+ */
+const storageSlot = "structure.settle"
+
+/**
+ * What a table's changed storage object (physical/ddl/fill.ts) resets before its new SET: the parameters the object it
+ * replaces, `was`, set that the new one, `now`, drops, so a table whose fill became a freeze age, or whose row lost its
+ * last varlena, holds no parameter its object no longer states; none where it keeps every one, each set again. The
+ * table is the new object's, whatever this migration renamed it from.
+ */
+const storageDropped = (
+	was: Installed<RecordedObject>,
+	now: Extract<Installed, { readonly kind: "tableStorage" }>
+): ReadonlyArray<SqlStatement> => {
+	if (was.kind !== "tableStorage") {
+		return defect(`the object before ${now.object.ident}, of its identity, is a table's storage`)
+	}
+	const kept = new Set(now.parameters.map((p) => storageKeyName(storageKeyOf(p))))
+	const dropped = was.parameters.map(storageKeyOf).filter((k) => !kept.has(storageKeyName(k)))
+	return isNonEmpty(dropped)
+		? [
+				alterationStatement(now.table, [
+					{ kind: "storage", change: { kind: "reset", keys: dropped } }
+				])
+			]
+		: []
+}
 
 /** A stamped field a migration may add to stored rows: a clock, or a place (ir/instant.ts). */
 type StampedField = Clock | PlaceHead
@@ -2529,9 +2563,14 @@ class Differ {
 					this.sql(this.storedNext(v.table) ? "structure.views" : "structure", o.ddl)
 				}
 				return
-			case "heapFill":
-				if (before === "anew" || !sameRecord(before, o)) {
-					this.sql(this.storedNext(v.table) ? "structure.views" : "structure", o.ddl)
+			case "tableStorage":
+				if (before === "anew") {
+					this.sql(this.storedNext(v.table) ? "structure.views" : storageSlot, o.ddl)
+				} else if (!sameRecord(before, o)) {
+					this.sql(this.storedNext(v.table) ? "structure.views" : storageSlot, [
+						...storageDropped(installed(before), v),
+						...o.ddl
+					])
 				}
 				return
 			case "publication":
@@ -4224,11 +4263,16 @@ class Differ {
 					actionOf(alterationStatement(v.table, [{ kind: "replicaIdentity", identity: "default" }]))
 				)
 				return
-			case "heapFill":
+			case "tableStorage":
 				drop(
 					v.kind,
 					actionOf(
-						alterationStatement(v.table, [{ kind: "fillfactor", fillfactor: { kind: "reset" } }])
+						alterationStatement(v.table, [
+							{
+								kind: "storage",
+								change: { kind: "reset", keys: mapNonEmpty(v.parameters, storageKeyOf) }
+							}
+						])
 					)
 				)
 				return
@@ -5351,7 +5395,7 @@ const grantObjectsOf = (v: Installed<AnyObject>): ReadonlyArray<GrantObject> => 
 		case "policy":
 		case "rowSecurity":
 		case "replicaIdentity":
-		case "heapFill":
+		case "tableStorage":
 		case "secret":
 		case "publication":
 		case "decoder":

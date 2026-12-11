@@ -41,9 +41,9 @@ export const aTableUpdatedInPlaceKeepsRoomOnEachPageForOneNewVersionOfEveryRowSo
 		kills: [
 			{
 				file: "packages/engine/src/physical/ddl/fill.ts",
-				original: '\t\tif (fill.kind === "packed") {\n\t\t\tcontinue\n\t\t}\n',
-				replacement:
-					'\t\tif (fill.kind === "packed" || fill.kind === "reserved") {\n\t\t\tcontinue\n\t\t}\n',
+				original:
+					'\treturn fill.kind === "packed" ? [] : [{ kind: "fillfactor", percent: fill.fillfactor }]\n',
+				replacement: "\treturn []\n",
 				why: "No table states its fill: every page is packed full by its inserts, and the first update past a page's free space moves its row to another page, a new entry in every index."
 			}
 		]

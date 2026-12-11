@@ -53,7 +53,7 @@ const alteredIn = (
 		case "dropConstraint":
 		case "dropDefault":
 		case "enableRowSecurity":
-		case "fillfactor":
+		case "storage":
 		case "replicaIdentity":
 		case "setExpression":
 		case "setNotNull":
@@ -174,7 +174,7 @@ const relationsOf = (ident: string): ReadonlyArray<string> => {
 		case "function":
 		case "rowSecurity":
 		case "replicaIdentity":
-		case "heapFill":
+		case "tableStorage":
 		case "other":
 			return []
 	}

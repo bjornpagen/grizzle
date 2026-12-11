@@ -47,7 +47,7 @@ export const printedNames = (
 				case "statistics":
 				case "rowSecurity":
 				case "replicaIdentity":
-				case "heapFill":
+				case "tableStorage":
 				case "extension":
 				case "role":
 				case "membership":

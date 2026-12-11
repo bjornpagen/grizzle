@@ -2404,7 +2404,7 @@ class StatementAuditor {
 								case "enableRowSecurity":
 								case "disableRowSecurity":
 								case "replicaIdentity":
-								case "fillfactor":
+								case "storage":
 									return
 							}
 						})
@@ -3899,7 +3899,7 @@ export const guardedTermsOf = (statement: SqlStatement): number => {
 					case "enableRowSecurity":
 					case "disableRowSecurity":
 					case "replicaIdentity":
-					case "fillfactor":
+					case "storage":
 						return n
 				}
 			})
