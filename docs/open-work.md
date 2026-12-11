@@ -720,6 +720,41 @@ relative to the repository root; engine paths are under `packages/engine/src/`.
 
 ### Refusals that say less than they could
 
+- **CANON-REFUSAL (pieces 2 and 3).** A refused write names the law PostgreSQL or a guard met first, so the same bad
+  facts stated as host rows and as a query name different laws (qti-pie T-LEDGER: a put of `PresenceLatest(n 9)` with
+  no window 9 names "Latest window" alone as host rows and "Clock on screen" alone through relation parameters; both
+  hold, `~/.cache/qti-pie/T-LEDGER-BORROW/work/canon-refusal-case.md`). Settled (research/agent-raw/f-put-2-canon,
+  research/agent-raw/canon-refusal/design): a refusal names every law the would-be final state breaks, in law identity
+  order, the state the write applied as bag overlays at base types with no law enforced. Piece 1 is landed:
+  `write/refusal/overlay.ts` overlayPass, the flight's own statements as one SELECT-only query whose final states are
+  the write's (test/pg/write/refusal-overlay). Left:
+  (2) the law compiler over `OverlayPass.states`, one delta-scoped `EXISTS` per law, by law detail
+  (analysis/theory/laws.ts LawDetail), each branch its law identity: key, projectedKey and storedKey as A-vs-A
+  duplicates plus a probe of A into the stored table minus the removed rows (partial columns filtered NOT NULL first);
+  range keys by overlap with `a1 <> a2` on a row number; check and domain (patterns included) over A alone, partial
+  operations guarded `CASE WHEN`; containment both sides per law over its own pairs, never a merged FK's columns
+  (child side A against the target's final state, parent side the removed keys no added row restores against the
+  child's final state); PERIOD containments by `range_agg`; rules through F-JUDGE's judge statements with their delta
+  sources bound to the overlay's A and D (physical/ddl/rules.ts `lowerJudged`/`judgedStatement` take the DeltaRelation;
+  F-JUDGE asked for the diff before it lands); stored derived relations' A and D from the judge's upkeep (phase A) over
+  the overlays, which no flight statement writes (laws/model/model.ts changedBy); family, tree and fold laws from
+  their families. Each table's net added and removed rows: keep cumulative CTEs in Overlay #advance (added surviving
+  later removals; every removal), the final state `(T anti-join removed) UNION ALL added`, so no law scans T. The
+  witness is per law (main's ruling, 2026-12-11): the least stated row of the call's own facts its violation reaches,
+  `stated`, or `none` (a cascade, a removal, a stored row); `unreported`/`unreproduced` witnesses and BrokenLaws'
+  every/first/some/above go; a pass that finds no law is an outcome of its own (`unreproduced`). Witness: every law
+  kind breaks alone and together, host rows and query-backed forms naming the same set. (3) the adapter: on a class-23
+  or grizzle 23000 refusal (not 40Z01/40P01, 42Z01, a parameter domain), and on a same-key pair the host finds before
+  any SQL, ROLLBACK, then the pass in a READ ONLY READ COMMITTED transaction after the unit's borrow, its slots bound
+  once each (write/program/flight-function.ts Inputs); replaces adapter/witness/classify.ts's every/first/some/above
+  and runtime/write/witness.ts hostJudgement, and the deferred key's diagnosis flight (apply/run.ts unmatchedWitness).
+  In F-A1's world the pass is a sibling `<flight>_diagnose(__in)`, VOLATILE (a STABLE function reads the caller's
+  pre-borrow snapshot), SECURITY DEFINER as the writer, its input the flight's composite with each domain at its base
+  (record_in coerces domains at the call), the flight's search_path, plan_cache_mode and advice in its proconfig, the
+  `__generations` fence taken, added beside createFlight in physical/ddl/flights.ts after A1-INSTALL lands (F-A1
+  agreed). Main: piece 3 and the function push only after QTI's Sunday switch. End witness: qti-pie's case, both
+  forms naming both laws; qti-pie was told the API change (pantry's refusal-origin.ts and cli/errors.ts map witness
+  kinds `stated`/`none`).
 - **OPERAND-ORDER.** A comparison's builder refuses every JavaScript boolean among its operands when it builds the
   call (`scalar/compute/builders.ts` `comparison` and `between`, `booleanLiteral` before `call.operand`) and types the
   operands only at `finishPredicate`, where TypeScript checks a call's arguments in order and reports the first it

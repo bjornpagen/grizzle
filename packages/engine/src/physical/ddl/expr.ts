@@ -1,4 +1,5 @@
 import { defect } from "@bjornpagen/grizzle-text/base/invariant"
+import { mapNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
 import { refuse } from "#compiler/core/canonical.ts"
 import { bitInputText } from "#compiler/core/hex.ts"
 import { ExprId } from "#compiler/core/ids.ts"
@@ -13,7 +14,7 @@ import {
 	type TypedLiteral,
 	withArgs
 } from "#compiler/ir/expr.ts"
-import type { LawField, TheoryTable } from "#compiler/ir/law.ts"
+import type { GeneratedColumnValue, LawField, NativeOf, TheoryTable } from "#compiler/ir/law.ts"
 import { fieldColumnType, type PhysicalNames } from "#compiler/ir/physical.ts"
 import { baseOf, type ScalarType, rangeOf } from "#compiler/ir/scalar.ts"
 import {
@@ -34,8 +35,9 @@ import {
 import { literalOfHost } from "#compiler/scalar/compute/literal.ts"
 import { nativeOp, overloadOf } from "#compiler/scalar/compute/registry.ts"
 import { plainType } from "#compiler/scalar/native.ts"
-import type { Expr, ColumnGeneration } from "#compiler/sql/ast.ts"
+import type { Expr, ColumnGeneration, StoredGeneration } from "#compiler/sql/ast.ts"
 import { and, lit, tableCol } from "#compiler/sql/build.ts"
+import { identityHooks, transformExpr } from "#compiler/sql/transform.ts"
 
 /**
  * The text an element of an array literal of `type` spells `literal` with, the text its base type's input function
@@ -521,5 +523,58 @@ export const fieldGeneration = (
 		case "place":
 		case "keyGenerated":
 			return { kind: "plain" }
+	}
+}
+
+/**
+ * A row expression of `relation` lowered as `lowerRow` lowers it, with each generated field it reads replaced by that
+ * field's own generation, which reads the row's written fields alone: what a generated column reads, since PostgreSQL
+ * refuses a generation expression that reads another generated column (42P17, "cannot use generated column in column
+ * generation expression"). The stored field holds the same value on every row, so the column computes what the law
+ * reads.
+ */
+const lowerWrittenRow = (
+	b: Pick<InstallBuilder, "names" | "lawColumnsOf">,
+	relation: TheoryTable,
+	expr: ScalarExpr,
+	label: string
+): Expr =>
+	transformExpr(lowerRow(b, relation, expr, label), {
+		...identityHooks,
+		expr: (e) => {
+			const field =
+				e.kind === "column" && e.table === undefined
+					? relation.fields.find((f) => f.column === e.column)
+					: undefined
+			return field?.writing.kind === "generated"
+				? lowerRow(
+						b,
+						relation,
+						field.writing.expr,
+						`generated field ${relation.name}.${field.name}`
+					)
+				: e
+		}
+	})
+
+/** A generated column a law adds, before its table holds it: its STORED generation, a total one's term alone, NOT
+ * NULL, and a guarded one's `CASE WHEN <every guard conjunct> THEN <term> END`, null where the guard fails, every
+ * expression lowered over the row's written fields (`lowerWrittenRow`). */
+export const lawColumnGeneration = (
+	b: Pick<InstallBuilder, "names" | "lawColumnsOf">,
+	o: NativeOf<"LawColumn">,
+	value: GeneratedColumnValue,
+	label: string
+): StoredGeneration => {
+	const expr = lowerWrittenRow(b, o.relation, value.term, label)
+	switch (value.kind) {
+		case "total":
+			return { kind: "stored", expr }
+		case "guarded":
+			return {
+				kind: "partial",
+				when: and(mapNonEmpty(value.guard, (g) => lowerWrittenRow(b, o.relation, g, label))),
+				expr
+			}
 	}
 }

@@ -45,6 +45,7 @@ import type { Advice } from "#compiler/core/advice.ts"
 import { type CompileError, isCompileError } from "#compiler/core/errors.ts"
 import { isRecord } from "#compiler/core/record.ts"
 import { trusted, trustedJson } from "#compiler/core/trusted.ts"
+import type { Param } from "#compiler/core/wire.ts"
 import type { WriteOutcome } from "#compiler/live/index.ts"
 import { snapshotGuardName } from "#compiler/physical/ddl/ledger.ts"
 import { type RowDecoder, transactionClock } from "#compiler/plan/common.ts"
@@ -383,12 +384,15 @@ export interface ObservedStatement {
 	readonly sql: string
 	readonly label: StatementLabel
 	readonly ast: SqlStatement
+	/** The statement as its program holds it. */
+	readonly artifact: ArtifactStatement
 }
 
 const observedStatement = (statement: ArtifactStatement, position: number): ObservedStatement => ({
 	sql: statement.spec.sql,
 	label: statementLabel(statement, position),
-	ast: statement.ast
+	ast: statement.ast,
+	artifact: statement
 })
 
 /** The write labels of `relation` among `statements`, in position order: each write statement's, and each part of a
@@ -572,6 +576,21 @@ export type BeforeCommit =
 			readonly kind: "probe"
 			readonly run: (session: ProbeSession) => Effect.Effect<void, ProbeFailure>
 	  }
+	| {
+			/**
+			 * What runs before each flight that opens a transaction, the state it finds the one its first statement will:
+			 * `sent`, each statement the flight carries, its frame's and the program's, in order, with the values it binds.
+			 * It cannot fail: what it finds is its own to record.
+			 */
+			readonly kind: "beforeFlight"
+			readonly run: (sent: ReadonlyArray<SentProgramStatement>) => Effect.Effect<void>
+	  }
+
+/** A statement of the program a flight carries (BeforeCommit `beforeFlight`): its text and the values it binds. */
+export interface SentProgramStatement {
+	readonly sql: string
+	readonly params: ReadonlyArray<Param>
+}
 
 /** The text a query of `session`'s pipeline sends: a control's, a served statement's named text, or a one-shot's own. */
 const textOf = (session: Session, query: WireQuery): string => {
@@ -696,6 +715,29 @@ const observedSession = <S extends Session>(
 	/** Whether the flight before carried a statement of the program: the attempt's statements, whose COMMIT follows alone. */
 	let programSent = false
 	const send: Session["send"] = (pipeline, onAnswer, onEnd, onCut) => {
+		if (beforeCommit.kind === "beforeFlight") {
+			const sent = Arr.flatMap(pipeline, (query): ReadonlyArray<SentProgramStatement> =>
+				query._tag !== "control"
+					? [
+							{
+								sql: query._tag === "prepared" ? query.text.sql : query.sql,
+								params: query.params
+							}
+						]
+					: []
+			)
+			if (
+				!Arr.some(pipeline, (query) => query._tag === "control" && query.control.kind === "begin")
+			) {
+				return session.send(pipeline, onAnswer, onEnd, onCut)
+			}
+			Effect.runFork(
+				beforeCommit
+					.run(sent)
+					.pipe(Effect.ensuring(Effect.sync(() => session.send(pipeline, onAnswer, onEnd, onCut))))
+			)
+			return
+		}
 		const [commit] = pipeline
 		const commitsAlone =
 			pipeline.length === 1 &&

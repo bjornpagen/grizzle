@@ -98,7 +98,7 @@ export const aLawColumnOverAGeneratedFieldReadsTheRowsWrittenFieldsAloneNeverAGe
 		kept: [],
 		kills: [
 			{
-				file: "packages/engine/src/physical/ddl/tables.ts",
+				file: "packages/engine/src/physical/ddl/expr.ts",
 				original: "\tconst expr = lowerWrittenRow(b, o.relation, value.term, label)",
 				replacement: "\tconst expr = lowerRow(b, o.relation, value.term, label)",
 				why: "A law column's generation term reads a generated field's column where it should read that field's own generation."

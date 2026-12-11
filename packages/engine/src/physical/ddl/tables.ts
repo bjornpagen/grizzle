@@ -11,10 +11,8 @@ import type { ConstraintName, IdentityKind, LawId } from "#compiler/core/ids.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import { compareStrings } from "#compiler/core/order.ts"
 import { codecOf } from "#compiler/ir/codes.ts"
-import type { ScalarExpr } from "#compiler/ir/expr.ts"
 import {
 	fieldColumn,
-	type GeneratedColumnValue,
 	type KeyColumnSet,
 	type KeyOrder,
 	type KeyTuple,
@@ -32,7 +30,7 @@ import type { NamedPrimaryKey } from "#compiler/laws/model/model.ts"
 import { addColumnChecks, columnChecks } from "#compiler/physical/ddl/column-checks.ts"
 import { closedMembership, planSides } from "#compiler/physical/ddl/constants.ts"
 import type { InstallBuilder, TargetField } from "#compiler/physical/ddl/context.ts"
-import { fieldGeneration, lowerRow } from "#compiler/physical/ddl/expr.ts"
+import { fieldGeneration, lawColumnGeneration, lowerRow } from "#compiler/physical/ddl/expr.ts"
 import { enforcement, lawReasons, type Node } from "#compiler/physical/obligations/graph.ts"
 import { isVectorType, vectorProvider } from "#compiler/physical/vector/storage.ts"
 import {
@@ -52,12 +50,11 @@ import type {
 	KeyColumn,
 	PrimaryKey,
 	TableConstraint,
-	StoredGeneration,
 	ManifestStatement,
 	ManifestAlterTable
 } from "#compiler/sql/ast.ts"
 import { and, columnKey, tableCol } from "#compiler/sql/build.ts"
-import { identityHooks, ownColumns, transformExpr } from "#compiler/sql/transform.ts"
+import { ownColumns } from "#compiler/sql/transform.ts"
 
 /** A stored relation's table before it is added: its columns, one per field of its theory relation in declared order,
  * its primary key, and the objects it is created after: the schema, each
@@ -756,59 +753,6 @@ const lawColumnsRead = (
 ): ReadonlyArray<string> => {
 	const lawColumns = b.lawColumnsOf(relation.name)
 	return ownColumns(predicate).filter((column) => lawColumns.has(column))
-}
-
-/**
- * A row expression of `relation` lowered as `lowerRow` lowers it, with each generated field it reads replaced by that
- * field's own generation, which reads the row's written fields alone: what a generated column reads, since PostgreSQL
- * refuses a generation expression that reads another generated column (42P17, "cannot use generated column in column
- * generation expression"). The stored field holds the same value on every row, so the column computes what the law
- * reads.
- */
-const lowerWrittenRow = (
-	b: InstallBuilder,
-	relation: TheoryTable,
-	expr: ScalarExpr,
-	label: string
-): Expr =>
-	transformExpr(lowerRow(b, relation, expr, label), {
-		...identityHooks,
-		expr: (e) => {
-			const field =
-				e.kind === "column" && e.table === undefined
-					? relation.fields.find((f) => f.column === e.column)
-					: undefined
-			return field?.writing.kind === "generated"
-				? lowerRow(
-						b,
-						relation,
-						field.writing.expr,
-						`generated field ${relation.name}.${field.name}`
-					)
-				: e
-		}
-	})
-
-/** A generated column a law adds, before its table holds it: its STORED generation, a total one's term alone, NOT
- * NULL, and a guarded one's `CASE WHEN <every guard conjunct> THEN <term> END`, null where the guard fails, every
- * expression lowered over the row's written fields (`lowerWrittenRow`). */
-const lawColumnGeneration = (
-	b: InstallBuilder,
-	o: NativeOf<"LawColumn">,
-	value: GeneratedColumnValue,
-	label: string
-): StoredGeneration => {
-	const expr = lowerWrittenRow(b, o.relation, value.term, label)
-	switch (value.kind) {
-		case "total":
-			return { kind: "stored", expr }
-		case "guarded":
-			return {
-				kind: "partial",
-				when: and(mapNonEmpty(value.guard, (g) => lowerWrittenRow(b, o.relation, g, label))),
-				expr
-			}
-	}
 }
 
 /**

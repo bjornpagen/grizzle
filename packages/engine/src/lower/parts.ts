@@ -29,7 +29,12 @@ import {
 	windowOf
 } from "#compiler/sql/build.ts"
 import type { NameSupply } from "#compiler/sql/naming.ts"
-import { identityHooks, placeholderReadings, transformSelect } from "#compiler/sql/transform.ts"
+import {
+	type AstHooks,
+	identityHooks,
+	placeholderReadings,
+	transformSelect
+} from "#compiler/sql/transform.ts"
 
 /**
  * One part of a statement whose rows are several relations' rows, each behind its tag, as the host reads it: `rows`,
@@ -150,7 +155,7 @@ export const taggedParts = (
 }
 
 /** A placeholder renumbered by `number`: its number $n is `number(n)`. */
-type Renumbering = (n: number) => number
+export type Renumbering = (n: number) => number
 
 /** `slot` renumbered by `number` (Renumbering). */
 const renumberedSlot = <P extends ValuePlaceholder>(slot: P, number: Renumbering): P => ({
@@ -182,18 +187,19 @@ const renumberedArrays = (source: ArraysSource, number: Renumbering): ArraysSour
 }
 
 /**
- * `query` with each placeholder renumbered by `number`, a value's `$n` and a relation input's array or count alike:
- * the one renumbering of a lowered query's placeholders (shiftedPart, ownNumbered).
+ * The hooks that renumber each placeholder by `number`, a value's `$n` and a relation input's array or count alike: the
+ * one renumbering of placeholders (shiftedPart, ownNumbered, and the refusal pass, write/refusal/overlay.ts).
  */
+export const renumberingHooks = (number: Renumbering): AstHooks => ({
+	...identityHooks,
+	replaceSource: (item) =>
+		item.kind === "arrays" ? { ...item, source: renumberedArrays(item.source, number) } : undefined,
+	expr: (e) => (e.kind === "param" ? { ...e, slot: renumberedSlot(e.slot, number) } : e)
+})
+
+/** `query` with each placeholder renumbered by `number` (renumberingHooks). */
 const renumbered = (query: Select, number: Renumbering): Select =>
-	transformSelect(query, {
-		...identityHooks,
-		replaceSource: (item) =>
-			item.kind === "arrays"
-				? { ...item, source: renumberedArrays(item.source, number) }
-				: undefined,
-		expr: (e) => (e.kind === "param" ? { ...e, slot: renumberedSlot(e.slot, number) } : e)
-	})
+	transformSelect(query, renumberingHooks(number))
 
 /**
  * A part's query and slots with each placeholder $n renumbered $n + offset: a part's placeholders number from $1, and
