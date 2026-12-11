@@ -7,6 +7,7 @@ import type { Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter } from "effect"
 import { type PlanNode, planNodes } from "#bench/harness/explain.ts"
 import type { BenchSession } from "#bench/harness/session.ts"
+import { Logic } from "#compiler/public/compute.ts"
 import { int4, int8, range } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { relation, schema } from "#compiler/public/schema.ts"
@@ -26,11 +27,11 @@ import { fullWorldTemplate } from "#test/support/installed.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
 import type { RolledBack } from "#test/support/substrate/substrate.ts"
 
-/** Points by their key, each at an int4. */
-const Point = relation("Point", { k: int8, at: int4 }, ["k"])
+/** Points by their key, each at an int4 in a zone. */
+const Point = relation("Point", { k: int8, at: int4, zone: int4 }, ["k"])
 
-/** Stays by their key, each a half-open int4 range. */
-const Stay = relation("Stay", { k: int8, during: range(int4) }, ["k"])
+/** Stays by their key, each a half-open int4 range in a zone. Every point and stay is of zone 0. */
+const Stay = relation("Stay", { k: int8, during: range(int4), zone: int4 }, ["k"])
 
 const Stored = schema("PointInRange", [Point, Stay], [])
 
@@ -59,7 +60,43 @@ const pointFirst = query(Stored).rule((r) => {
 		.find({ stay: s.k, point: p.k })
 })
 
-const programs = { stayFirst, pointFirst } as const
+/**
+ * The points as a derived table, a union of two rules over them, the nonnegative and the negative, which every reader
+ * reads through its own fence, never flattened into its level.
+ */
+const pointRows = query(Stored)
+	.rule((r) => {
+		const p = v(Point, "point")
+		return r
+			.match(Point, { k: p.k, at: p.at, zone: p.zone })
+			.where(Logic.ge(p.at, 0))
+			.find({ k: p.k, at: p.at, zone: p.zone })
+	})
+	.rule((r) => {
+		const p = v(Point, "point")
+		return r
+			.match(Point, { k: p.k, at: p.at, zone: p.zone })
+			.where(Logic.lt(p.at, 0))
+			.find({ k: p.k, at: p.at, zone: p.zone })
+	})
+
+/**
+ * The same pairs, the stay matched first and the points read through their derived table, joined by the containment
+ * and by an equality of their zones, which a hash class serves: the derived table, the later read, is the one an earlier
+ * item drives, the containment pushed into it beside the zone, never a set join that filters the containment after
+ * joining.
+ */
+const stayThenDerived = query(Stored).rule((r) => {
+	const s = v(Stay, "stay")
+	const p = v(pointRows, "point")
+	return r
+		.match(Stay, { k: s.k, during: s.during, zone: s.zone })
+		.match(pointRows, { k: p.k, at: p.at, zone: s.zone })
+		.where(r.pointIn(p.at, s.during))
+		.find({ stay: s.k, point: p.k })
+})
+
+const programs = { stayFirst, pointFirst, stayThenDerived } as const
 
 /**
  * The schema installed through its first migration as `grizzle generate` drafts and serves it, reading both programs.
@@ -88,7 +125,7 @@ interface Stayed {
 export const stayedGen: Gen<Stayed> = (s) => ({
 	rows: s.draw(int(400, 1000)),
 	width: s.draw(int(1, 10)),
-	program: s.draw(element<keyof typeof programs>(["stayFirst", "pointFirst"])),
+	program: s.draw(element<keyof typeof programs>(["stayFirst", "pointFirst", "stayThenDerived"])),
 	state: s.draw(element<PgClassState>(pgClassStates))
 })
 
@@ -96,6 +133,14 @@ export type PointInRangeFeature =
 	| `with every table ${PgClassState}`
 	| "the stay matched first"
 	| "the point matched first"
+	| "the stay matched first, the points derived"
+
+/** The feature each program reaches. */
+const programFeature = {
+	stayFirst: "the stay matched first",
+	pointFirst: "the point matched first",
+	stayThenDerived: "the stay matched first, the points derived"
+} as const satisfies Record<keyof typeof programs, PointInRangeFeature>
 
 /** The points and stays stored by ordinary writes, a row of each its unit. */
 const loaded = (session: BenchSession, installed: Installed, c: Stayed): StateLoad => {
@@ -109,11 +154,11 @@ const loaded = (session: BenchSession, installed: Installed, c: Stayed): StateLo
 			Effect.asVoid(
 				Effect.all([
 					session.values(
-						`INSERT INTO ${points} SELECT i, i FROM generate_series(${from}, ${to}) AS g(i)`,
+						`INSERT INTO ${points} SELECT i, i, 0 FROM generate_series(${from}, ${to}) AS g(i)`,
 						[]
 					),
 					session.values(
-						`INSERT INTO ${stays} SELECT i, int4range(i * 10, i * 10 + ${c.width}) FROM generate_series(${from}, ${to}) AS g(i)`,
+						`INSERT INTO ${stays} SELECT i, int4range(i * 10, i * 10 + ${c.width}), 0 FROM generate_series(${from}, ${to}) AS g(i)`,
 						[]
 					)
 				])
@@ -184,5 +229,5 @@ export const runStayed = (clone: RolledBack<Generated>, c: Stayed, k: Case<Point
 			`${Formatter.format(c)}: the read touched ${work} rows over its ${nodes} plan nodes, at most ${bound}, ${c.rows} rows and their pairs for each node\n${read.statement.sql}`
 		)
 		k.note(`with every table ${c.state}`)
-		k.note(c.program === "stayFirst" ? "the stay matched first" : "the point matched first")
+		k.note(programFeature[c.program])
 	})

@@ -253,7 +253,10 @@ A range relation joining two reads is read through an index of the later read, a
 range)` with the point a field of the later read reads it by its B-tree at `point >= lower(range) AND point <
 upper(range)`, which is the containment itself, every range being nonempty, bounded and half-open; with the range a
 field of the later read, it, like any `r.allen` relation of that range, reads it by a GiST index on the range at the
-earlier read's value. Neither read is scanned whole for each row of the other.
+earlier read's value. Neither read is scanned whole for each row of the other. A later read through a query, a union of
+rules among them, is read the same way, the relation pushed into the query and served there by its
+stored read's index, beside any equality that also joins it, never joined by a hash at the equality and filtered by
+the relation after.
 
 ### No outer joins
 

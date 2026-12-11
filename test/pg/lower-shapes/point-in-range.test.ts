@@ -37,6 +37,7 @@ export const theStaysAndThePointsTheyHoldAreReadByAProbeOfTheLaterReadForEachRow
 		situations: [
 			"the stay matched first",
 			"the point matched first",
+			"the stay matched first, the points derived",
 			...Arr.map(pgClassStates, (s) => `with every table ${s}` as const)
 		] satisfies ReadonlyArray<PointInRangeFeature>,
 		check:
@@ -64,6 +65,14 @@ export const theStaysAndThePointsTheyHoldAreReadByAProbeOfTheLaterReadForEachRow
 				reason:
 					"400 points and stays of width 1, the point matched first, every table never vacuumed: the stay's read was whole and PostgreSQL's Nested Loop filtered `r2.during @> r1.at` after joining, a binding no index condition held (the plan laws' Law 2), red at main 33443a16",
 				since: "2026-12-11"
+			},
+			{
+				token: ReplayToken(
+					"test/pg/lower-shapes/point-in-range.test.ts#theStaysAndThePointsTheyHoldAreReadByAProbeOfTheLaterReadForEachRowOfTheEarlier:ae.3:0.0.2.0"
+				),
+				reason:
+					"400 points and stays of width 1, the stay matched first and the points read through a derived union joined to it by their zones too, every table never vacuumed: the derived table was joined as a set by a hash at the zones and PostgreSQL's Hash Join filtered `r2.during @> r3.c28` after joining, a binding of a stored read no index condition holds (the plan laws' Law 2), red at main ee0c61ed",
+				since: "2026-12-11"
 			}
 		],
 		kills: [
@@ -79,6 +88,13 @@ export const theStaysAndThePointsTheyHoldAreReadByAProbeOfTheLaterReadForEachRow
 					"\t\t\ttable === undefined ? undefined : drivenAllen(table, written, stated.flat(), before, drives)\n",
 				replacement: "\t\t\tundefined\n",
 				why: "A stay's containment of an earlier point makes no probe: the stay's read is whole and PostgreSQL's Nested Loop filters the containment after joining, the square of the rows."
+			},
+			{
+				file: "packages/engine/src/sql/bind.ts",
+				original:
+					'\t\t\t\t\t\t\tdriving === "sought" || !joining.every(this.#hashes) ? "many" : "key"\n',
+				replacement: '\t\t\t\t\t\t\tdriving === "sought" ? "many" : "key"\n',
+				why: "A derived table joined to an earlier item by a containment beside an equality a hash class serves is derived once and joined as a set by a hash at the equality, which leaves the containment a filter after joining, every pair of the zone read."
 			}
 		]
 	})

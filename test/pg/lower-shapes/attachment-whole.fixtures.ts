@@ -84,7 +84,7 @@ const peerRead = query(Board)
  * `done`, a column of a code's type held as a constant, which holds Lane's key and Shelf's wholly, one row each
  * whatever their columns' types (lower/optimize/cte-policy KeyHold `whole`), so the policy reads the child for each
  * task at the key (attachmentRead `perKey`), a probe of each at `done`. A union of the two reads, which the binding
- * reads per row only as the lowering writes it (sql/bind.ts derivedEntry: #reaches proves the rows of a level of stored
+ * reads per row only as the lowering writes it (sql/bind.ts derivedEntry: #reach proves the rows of a level of stored
  * reads, never of a set operation), so KeyHold alone reads it per key or whole, where a read of Lane alone derived
  * whole the binding reads per task at Lane's key by that rule. Lane and Shelf derived whole and hashed cost no more:
  * their key's two values hold each to two rows, so either reads O(P) for P tasks, and the plan's shape alone tells them

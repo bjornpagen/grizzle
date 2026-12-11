@@ -30,7 +30,7 @@
  * table (sql/bind.ts derivedEntry): derived once and hashed, or read per parent where the rows before it bound the work
  * (EntryRows): after one row at once, after rows an index search reached where every stored read of its level reaches
  * its rows through its own indexes, after a whole read only where the conjuncts joining it bind a whole key of each
- * (#reaches). A level of its own around it, as the fence first read every whole child (main 17471421), hid its reads
+ * (#reach). A level of its own around it, as the fence first read every whole child (main 17471421), hid its reads
  * from that rule, and changed no plan of the README's reads or qti-pie's: a child whose correlation binds every
  * relation it reads on a key prefix the policy reads per key itself (attachmentRead `perKey`), and the rule reads per
  * parent a child the policy derives whole only where the policy misses such a binding, as under the second property's
@@ -191,7 +191,7 @@ export const anAttachmentHoldingAKeyOfCodesWhollyIsProbedAtItsKeyAndJoinedByNoHa
 				file: "packages/engine/src/lower/optimize/cte-policy/index.ts",
 				original: "\treturn length === -1\n",
 				replacement: "\treturn length === -1 && key.some((f) => held.bound.has(f))\n",
-				why: "A key held wholly at its parent's codes is a prefix of constants again (KeyHold `none`): each task's caps, a union of Lane's and Shelf's at `done`, each keyed by `done` alone, is derived whole and joined to the tasks by a hash, which the binding reads per task at no key, a union no level of stored reads (sql/bind.ts #reaches), and Law 2 reads as no binding lost and no cost law refuses, where the policy probes each at its key."
+				why: "A key held wholly at its parent's codes is a prefix of constants again (KeyHold `none`): each task's caps, a union of Lane's and Shelf's at `done`, each keyed by `done` alone, is derived whole and joined to the tasks by a hash, which the binding reads per task at no key, a union no level of stored reads (sql/bind.ts #reach), and Law 2 reads as no binding lost and no cost law refuses, where the policy probes each at its key."
 			}
 		]
 	})

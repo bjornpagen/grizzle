@@ -1916,6 +1916,14 @@ const reachOf = (table: BindTable, bound: ReadonlyArray<string>): Reach =>
 			? "many"
 			: "few"
 
+/** The lesser of two reaches (Reach): `few` below `many` below `key`. */
+const leastReach = (a: Reach, b: Reach): Reach =>
+	a === "few" || b === "few" ? "few" : a === "many" || b === "many" ? "many" : "key"
+
+/** Whether `reach` reaches at least `at` (Reach): `key` reaches `many`, never the reverse. */
+const reachesAt = (reach: Reach, at: Exclude<Reach, "few">): boolean =>
+	reach === "key" || (reach === "many" && at === "many")
+
 /** The request of a read of `table` at `bound`, its installed columns, each a key it binds by equality. */
 const requestOf = (
 	table: BindTable,
@@ -8561,25 +8569,47 @@ class Binder {
 	}
 
 	/**
-	 * Whether a derived table's query, its reader's conjuncts pushed in (`pushedInto`), reaches each row it is read at
-	 * through its own keys and indexes, `at`: every item of its level a stored read reached by one index search at
-	 * values that read only what its level fixes (a parameter, a literal, a reader's column) or the items already proven
-	 * so, as a chain's step is read at its parent's row (`itemReach`: its `=` bindings' reach, reachOf, or an Allen
-	 * relation a GiST index serves); and at `key`, one of them at a whole unique key, the anchor the reader's row binds.
-	 * An item of any other kind (a derived table, a CTE's scan, a function's rows), or a stored read its bindings reach
-	 * only at a roster's code or a boolean, proves nothing. Read per row of its reader, the query reads at each row only
-	 * the rows it pairs with it, through one search per item: at `key` from that row's one anchor row, at `many` from
-	 * rows an index search reached before it.
+	 * What a derived table's query, its reader's conjuncts pushed in (`pushedInto`), reaches of its rows at each row it is
+	 * read at through its own keys and indexes (Reach), by declared facts alone: a core's, where every item of its level is
+	 * a stored read reached by one index search at values that read only what its level fixes (a parameter, a literal, a
+	 * reader's column) or the items already proven so, as a chain's step is read at its parent's row (`itemReach`: its `=`
+	 * bindings' reach, reachOf, or an Allen relation or a containment a GiST or a B-tree index serves), or a derived table
+	 * whose own query reaches its rows so (`#reach` of it, the conjuncts its reader pushed in among its own): `key` where
+	 * one of them is reached at a whole unique key, the anchor the reader's row binds, else `many`; a UNION's or a UNION
+	 * ALL's, the least of its arms', each reading its rows apart; a parenthesized query's, its body's. An item of any other
+	 * kind (a CTE's scan, a function's rows), a stored read its bindings reach only at a roster's code or a boolean, or an
+	 * INTERSECT or an EXCEPT, whose rows any arm's rows may remove, proves nothing (`few`). Read per row of its reader, the
+	 * query reads at each row only the rows it pairs with it, through one search per item: at `key` from that row's one
+	 * anchor row, at `many` from rows an index search reached before it.
 	 */
-	#reaches(q: OperandSelect, at: Exclude<Reach, "few">): boolean {
-		const body = q.body
-		if (body.kind !== "core") {
-			return false
+	#reach(body: OperandBody): Reach {
+		switch (body.kind) {
+			case "select":
+				return this.#reach(body.body)
+			case "setOp":
+				return body.op === "UNION" || body.op === "UNION ALL"
+					? body.arms.map((arm): Reach => this.#reach(arm)).reduce(leastReach)
+					: "few"
+			case "core":
+				return this.#coreReach(body)
 		}
+	}
+
+	/** What a core reaches of its rows at each row its reader reads it at (`#reach`). */
+	#coreReach(body: SelectCore): Reach {
 		const entries = entriesOf(body.from)
 		const items = writtenAliases(entries)
 		const conditions = [...conjunctsOf(body.where), ...entries.flatMap(onConjuncts)]
-		const reached = new Map<string, Reach>()
+		/**
+		 * The items reached, first the query's derived tables, each reaching its rows as its own query does, whatever the
+		 * rows before it.
+		 */
+		const reached = new Map<string, Reach>(
+			entries.flatMap(({ source }) => {
+				const reach = source.kind === "derived" ? this.#reach(source.query) : "few"
+				return source.kind === "derived" && reach !== "few" ? [[source.alias, reach] as const] : []
+			})
+		)
 		const fixed = fixedBy((a) => !items.has(a) || reached.has(a))
 		/** How one index search reaches a stored read of the query at fixed values (Reach). */
 		const itemReach = (alias: string, table: BindTable): Reach => {
@@ -8619,11 +8649,12 @@ class Binder {
 				}
 			}
 		}
-		return (
-			[...items].every((a) => reached.has(a)) &&
-			entries.every((e) => writtenOf(e.source) !== undefined) &&
-			(at === "many" || [...reached.values()].includes("key"))
-		)
+		return [...items].every((a) => reached.has(a)) &&
+			entries.every((e) => writtenOf(e.source) !== undefined)
+			? [...reached.values()].includes("key")
+				? "key"
+				: "many"
+			: "few"
 	}
 
 	/**
@@ -8635,10 +8666,15 @@ class Binder {
 	 * table is LATERAL, read per row before it, where the lowering wrote it so or where conjuncts that also read earlier
 	 * items of its level push in and the rows before it bound the work (EntryRows, the least bound of the entries before
 	 * it): after entries of one row at most, at once; after entries an index search reached (`sought`), where its query
-	 * reaches each row through its own indexes (`#reaches` at `many`), so the work per row is the rows it pairs, never
-	 * the rows it holds; after any entry read whole, where its query reaches one row per row at its keys (`#reaches` at
-	 * `key`); or where a hash class serves none of the conjuncts (`#hashes`), which no set join could pair, so its one
-	 * read per row is at them, never its whole rows read again for each; and then every conjunct reading
+	 * reaches each row through its own indexes (`#reach` at `many`), so the work per row is the rows it pairs, never
+	 * the rows it holds; after any entry read whole, where its query reaches one row per row at its keys (`#reach` at
+	 * `key`), or through its own indexes (`#reach` at `many`) where a hash class does not serve every one of the
+	 * conjuncts (`#hashes`), since a set join pairs its sides by a hash at its equalities alone and filters every other
+	 * conjunct after joining, a binding no index condition holds (Law 2): a containment of a column of its query in an
+	 * earlier item's range beside an equality a hash class serves is pushed into its stored read, a probe of that read's
+	 * B-tree at the range it is (`containedBounds`), as a stored read's own containment is; or where a hash class serves
+	 * none of the conjuncts (`#hashes`), which no set join could pair, so its one read per row is at them, never its
+	 * whole rows read again for each; and then every conjunct reading
 	 * earlier items is pushed in too: the table's decision, made once over every conjunct before any moves, so no
 	 * conjunct's place among them decides whether it is pushed; one the lowering wrote to be read once a
 	 * value of what it reads (sql/ast.ts Lateral) stays so while it reads only that (`reading`). Otherwise each stays the
@@ -8697,7 +8733,10 @@ class Binder {
 				? source.lateral
 				: joining.length > 0 &&
 					(driving === "one" ||
-						this.#reaches(perRow.query, driving === "sought" ? "many" : "key") ||
+						reachesAt(
+							this.#reach(perRow.query),
+							driving === "sought" || !joining.every(this.#hashes) ? "many" : "key"
+						) ||
 						!joining.some(this.#hashes))
 		const { query, pushed } = lateral === false ? pushing(() => false) : perRow
 		for (const pool of pools) {

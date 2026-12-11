@@ -683,8 +683,8 @@ export const pipelinedAttachment = (
 						 * the hash's inner read once (`#method`), so the join is O(N + P) whatever PostgreSQL estimates, where read per
 						 * key it read every key's rows of an unkeyed range again for each; or the child read per parent where the
 						 * parent rows bound the work (EntryRows): one row each, rows an index search reached where every stored read of
-						 * the child's level reaches its rows through its own indexes (`#reaches` at `many`), or rows read whole where
-						 * the correlation binds a whole key of each (`#reaches` at `key`), one row a key. Unfenced, a child as simple
+						 * the child's level reaches its rows through its own indexes (`#reach` at `many`), or rows read whole where
+						 * the correlation binds a whole key of each (`#reach` at `key`), one row a key. Unfenced, a child as simple
 						 * as a region's chain was pulled up into the parent keys' level, its stored reads joined to each key there:
 						 * OnPs read whole, then again by its key at each row, was probed at every parent key on a column of three
 						 * values, 4,444 rows for each of 13,333 keys (fuzz-c7b1-hang, 2026-12-08). Read through a level of its own, the

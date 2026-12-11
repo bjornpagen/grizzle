@@ -1828,7 +1828,7 @@ export class LowerContext {
 	 * source, read apart: its query fenced where PostgreSQL would pull it up (sql/pull-up.ts fenced), so no printing
 	 * flattens it into the level that reads it, and that level's binding alone decides how it joins it (sql/bind.ts
 	 * derivedEntry): per row where the rows before it bound the work (EntryRows), after one row at once, after rows an
-	 * index search reached where every stored read of its level reaches its rows through its own indexes (`#reaches`),
+	 * index search reached where every stored read of its level reaches its rows through its own indexes (`#reach`),
 	 * after a whole read only at their keys; else derived once and joined as a set.
 	 */
 	apart(node: RelNode, env: Env): InputSource {

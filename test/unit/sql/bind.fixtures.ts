@@ -3834,12 +3834,18 @@ export const throughOutputStatement = (value: ThroughOutput): Select => {
  * Where a join pairs two items at a column no hash class serves: T's rows joined to T's groups by v, its vector,
  * through pgvector's `=` (`groups`), no key of T holding v; two scans of a MATERIALIZED CTE of T's v at that `=`
  * (`scans`); or two scans of a MATERIALIZED CTE of T's m, its money domain, at the builtin `=` (`money`), which
- * PostgreSQL marks mergeable and never hashable (pg_operator `oprcanhash` false), read at the aliases the binding mints.
+ * PostgreSQL marks mergeable and never hashable (pg_operator `oprcanhash` false), read at the aliases the binding mints;
+ * or T's rows joined by v to the groups of a MATERIALIZED CTE of T's v (`cteGroups`), whose scan no index reaches.
  */
-export type VectorJoin = "groups" | "scans" | "money"
+export type VectorJoin = "groups" | "scans" | "money" | "cteGroups"
 
 /** Each join at a column no hash class serves. */
-export const vectorJoins: Arr.NonEmptyReadonlyArray<VectorJoin> = ["groups", "scans", "money"]
+export const vectorJoins: Arr.NonEmptyReadonlyArray<VectorJoin> = [
+	"groups",
+	"scans",
+	"money",
+	"cteGroups"
+]
 
 /** pgvector's `=` of `left` and `right`. */
 const vectorEq = (left: Expr, right: Expr): Expr => ({
@@ -3867,6 +3873,38 @@ export const vectorJoinStatement = (join: VectorJoin): Select => {
 				"a read of T's rows joined to T's groups by v"
 			)
 		)
+	}
+	if (join === "cteGroups") {
+		const vectors = operandSelect(
+			keyedSet(
+				[target(col("t", "a")), target(col("t", "v"))],
+				[table("app", "t", "t")],
+				[],
+				"T's v by its key"
+			)
+		)
+		const scan = definedCte("t_vectors", ["a", "v"], vectors)
+		const groups: OperandSelect = operandSelect(
+			grouped(
+				core([target(col("c", "v")), targetAs(countStar(), "n")], [definedRefAs(scan, "c")], []),
+				[col("c", "v")]
+			)
+		)
+		return {
+			...select(
+				keyedSet(
+					[target(col("g", "n"))],
+					[table("app", "t", "x"), derived(groups, "g", false)],
+					[vectorEq(col("g", "v"), col("x", "v"))],
+					"a read of T's rows joined to the groups of a CTE of T's v by v"
+				)
+			),
+			with: {
+				kind: "ctes",
+				recursive: false,
+				ctes: [{ name: "t_vectors", materialized: "MATERIALIZED", query: vectors }]
+			}
+		}
 	}
 	const column = join === "money" ? "m" : "v"
 	const scanned = operandSelect(
