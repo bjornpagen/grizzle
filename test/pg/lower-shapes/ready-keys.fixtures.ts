@@ -872,7 +872,9 @@ const reads = [
 /**
  * The indexes the workload's access builds over each storage's stored relations, each its table and its columns as the
  * index engine groups the requests: the paths its reads' chains seek by that no declared key's prefix and no index the
- * laws build serves, no more. Live, a learner's assignments of a test by a seek no key leads with, and each status arm's
+ * laws build serves, no more. Live, a learner's assignments of a test by a seek no key leads with, binding both by
+ * equality, so its index holds them in the heading's order (physical/indexes/engine.ts withinBlock), where it shared
+ * the reverse index (test, child) a reference into a closed target planned before laws/model/plan.ts ReverseProbe; and each status arm's
  * events at a sitting's number and kind. Stored, none over assignment: the open read's assignment binds the test only
  * its own condition reads, so it is an existence test at the sitting's key with that condition over it
  * (lower/optimize/existence/index.ts shapedExistence, R02's own condition since 54dc197958), and the stored statuses
@@ -884,7 +886,7 @@ const reads = [
  */
 const accessIndexes: Readonly<Record<Storage, ReadonlyArray<string>>> = {
 	stored: ["attempt(round)"],
-	live: ["assignment(test, child)", "attempt(round)", "sitting_event(number, kind)"]
+	live: ["assignment(child, test)", "attempt(round)", "sitting_event(number, kind)"]
 }
 
 /**

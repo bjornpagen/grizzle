@@ -361,15 +361,47 @@ const judgedUnique = (
 	return { kind: "Unique", relation, columns }
 }
 
-/** The UNIQUE of a declared scalar candidate key over `fields`, whose entry ownership judged (schema/own.ts ownKey). */
+/**
+ * The UNIQUE of a declared scalar candidate key over `fields`, whose entry ownership judged (schema/own.ts ownKey), its
+ * index led by the key's fields its relation's primary key does not hold (`keyedApart`): a UNIQUE's rows are one set
+ * whatever its columns' order, and so led, no probe of the primary key binds the index's leading column.
+ */
 const ownedUnique = (
 	relation: RelationInfo,
 	fields: NonEmptyReadonlyArray<LawField>
 ): NativePlan => ({
 	kind: "Unique",
 	relation,
-	columns: mapNonEmpty(fields, fieldColumn)
+	columns: mapNonEmpty(keyedApart(relation, fields), fieldColumn)
 })
+
+/**
+ * A candidate key's fields in the order its index holds them: first those its relation's primary key does not hold, in
+ * declared order, then those it does, in declared order. A probe of the primary key binds every field of it by
+ * equality, and PostgreSQL 19, with no plan advice pinning the probe's plan, costs an index whose leading run that probe
+ * binds as a range of a row or so wherever the table is of unknown size or empty: btcostestimate's estimate of the
+ * rows a non-unique match of a prefix finds clamps to 1, the primary key's unique match of every column is 1
+ * (numIndexTuples = 1.0), the two paths tie within compare_path_costs_fuzzily's fuzz, and add_path keeps the index
+ * made last, which reads every row its prefix holds and filters the rest (PUBLISH-REGRESS: Timeback's judge of
+ * xml_slot fill in xml_slot_reference took the key (xml, extractor, start, name) over its primary key (xml, extractor,
+ * place), 10,000 rows filtered a probe, 4.2M buffers at 20,000 references). Led by a field the probe does not bind, the
+ * index serves the probe only by skipping its unbound leading columns, which btcostestimate costs at every index tuple
+ * where the column holds no statistic and at a descent a distinct value where it does, never below the primary key's
+ * one row (research/f-lockcut/law2 a1-order). A key every field of which the primary key holds keeps its declared order.
+ */
+const keyedApart = (
+	relation: RelationInfo,
+	fields: NonEmptyReadonlyArray<LawField>
+): NonEmptyReadonlyArray<LawField> => {
+	const primary = new Set(relation.primary.fields.map((f) => f.name))
+	const apart = fields.filter((f) => !primary.has(f.name))
+	return isNonEmpty(apart)
+		? extendNonEmpty(
+				apart,
+				fields.filter((f) => primary.has(f.name))
+			)
+		: fields
+}
 
 /** A planned column as an index entry holds it: a field NOT NULL, and a drawn law column, which the host writes on every
  * row (physical/ddl/tables.ts); a generated law column possibly NULL, outside its selection. */

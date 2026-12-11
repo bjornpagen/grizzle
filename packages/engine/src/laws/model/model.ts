@@ -1404,7 +1404,7 @@ class Specializer {
 		 * key is immediate where any plan of it is (`replanned`), set again in its place. Each ordinary relation's primary
 		 * key is seen first, with its own law, so a plan of a UNIQUE over its set extends it, and key laws are read before
 		 * every other law, so a declared key's plan precedes every reference's plan of its KeyColumnSet: a key keeps the
-		 * order its first plan gives it, a declared key its declared order. */
+		 * order its first plan gives it, a declared key the order its plan gives it (plan.ts keyedApart). */
 		const byKey = new TupleMap<NativeIdentity, Merged>()
 		for (const pk of this.theory.primaryKeys) {
 			if (this.ordinary.has(pk.relation.name)) {
@@ -2193,7 +2193,8 @@ const isKeyLaw = (law: TheoryLaw): boolean =>
 
 /**
  * Each UNIQUE as the law model installs it, read over the placed plans in the order they are merged (key laws first):
- * a column set a key law plans keeps the order its first plan gives it, a declared key its declared order; any other,
+ * a column set a key law plans keeps the order its first plan gives it, a declared key the order its plan gives it
+ * (plan.ts keyedApart: its fields the primary key does not hold first); any other,
  * which only references land on, takes of the orders its plans name the one that leads the most of its relation's
  * reverse probes (plan.ts uniqueOrder), the first plan's at a tie, so a probe a UNIQUE can lead takes no B-tree of its
  * own, as the reference choice counts it (plan.ts takingShared). A UNIQUE over a primary key's set merges into the

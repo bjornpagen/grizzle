@@ -9,6 +9,25 @@ relative to the repository root; engine paths are under `packages/engine/src/`.
 
 ### Slower plans and larger SQL
 
+- **COUNTED-EMPTY-KEY-TIE.** With no plan advice (planAdvice absent), a probe of a relation's primary key planned
+  while its table is counted empty (pg_class relpages above 0 and reltuples 0, as a VACUUM that meets a load still
+  open counts it, its indexes alike) takes a declared key's index over the primary key's and filters, whether that
+  index leads with the primary key's fields or, since laws/model/plan.ts keyedApart, with a field the probe does not
+  bind: the key's index costs no row there. Witness: test/pg/migrate/key-order.fixtures.ts with Reference holding its
+  20,000 rows counted empty (test/support/advice.ts countedAt) is red at both orders. A session planning after such a
+  VACUUM, before migrate or grizzle vacuum-analyze restates the count (adapter/migrate/statistics.ts), meets it; the
+  load's own session planned before it. The fix is the no-advice plan law's (lane F-LOCKCUT): a count no VACUUM during
+  a load leaves at 0, or a probe no other index can serve.
+- **NO-ADVICE-INDEX-LAW.** laws/model/plan.ts keyedApart orders a declared scalar candidate key's UNIQUE apart from its
+  relation's primary key alone; the law it is one case of is open (lane F-LOCKCUT, research/f-lockcut/law2 jt-review):
+  a UNIQUE another law plans (projectedKey, storedKey, a reference's target, plan.ts judgedUnique and model.ts
+  uniqueOrders) and an access or reverse index may still lead with fields a primary key's probe binds; a key led by a
+  field an earlier candidate key leads with ties that key's probe; a read whose prefix mixed the primary key's fields
+  with the key's (or an order on the key's) loses the key's index and plans another, possibly led by the primary key's
+  fields (none in qti-pie's TIMEBACK-PERF timeback, whose indexes and reasons are unchanged); and a leading column
+  analyzed at one distinct value prices a skip scan at a descent, within the fuzz of the key's probe. The law: no index
+  but the one a probe's request chose leads with columns that probe binds, refused at compile otherwise.
+
 - **CHAIN-CROSS-APART.** lower/optimize/cte-policy keyedRegionChain can still nest two fan-out reads each bound only by
   the read's own values, then probe what relates them: a region reading a package's files (one unit's rows, rank
   `unit`) and a text's slots in no unit (a key's prefix, rank `prefix`), each at a head row's value, with each slot's
