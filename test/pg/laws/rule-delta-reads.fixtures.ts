@@ -96,8 +96,26 @@ const paired = derived(
 	})
 )
 
-/** Selection with Paired a level up. */
-const Paired = schema.extend([Selection], "delta_selection_2", [paired], [])
+/** Kind2's and Kind3's facts as they are, a reader of each besides its check, so a table serves each, as the fixture
+ * reads them after COMMIT (analysis/derived/storage.ts DerivedReaders), live themselves as copies of them; Kind1 has
+ * Paired. */
+const seen2 = derived(
+	"Kind2Seen",
+	query(Selection).rule((r) => {
+		const { doc, b } = v(two, "k")
+		return r.match(two, { doc, b }).find({ doc, b })
+	})
+)
+const seen3 = derived(
+	"Kind3Seen",
+	query(Selection).rule((r) => {
+		const { doc, b } = v(three, "k")
+		return r.match(three, { doc, b }).find({ doc, b })
+	})
+)
+
+/** Selection with Paired, and Kind2's and Kind3's readers, a level up. */
+const Paired = schema.extend([Selection], "delta_selection_2", [paired, seen2, seen3], [])
 
 /** Selection installed through its first migration, with no login, which rule-log.fixtures.ts writes through. */
 export const selectionTemplate = migratedTemplate({

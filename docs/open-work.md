@@ -199,6 +199,13 @@ relative to the repository root; engine paths are under `packages/engine/src/`.
   candidate re-checks no untouched arm, and one MERGE per stored relation over the write's keys (update in place,
   delete at no arm, insert); also meet the candidates against the stored table before the negations (a phantom
   candidate is checked today). Lane F-UPKEEP.
+- **LOST-GATED-WITNESS.** Since cdbe4784 a checked form's lost facts are checked once over the union of their
+  candidates (analysis/theory/query.ts lostQuery), so the check of a group of several candidates is an outer rule over
+  the union, which navigation reads over steps; test/pg/derived/upkeep-flat's kill of `read.where.some(gatedInside)` in
+  analysis/theory/navigate.ts (Unended's check at the fact probing End at each session) now survives: only a group of
+  one candidate, checked in place, still reaches `gatedInside` from an upkeep. Fix: a witness with one gated candidate,
+  or check every group as its union (one representation, Neon lost-query b5) and delete `gatedInside` if nothing else
+  reaches it (test/unit/analysis/navigation.test.ts and test/pg/laws/rule-aggregate.test.ts quote the same line).
 - **UPKEEP-ZERO-ROW-LOCKS.** An upkeep call that runs (its deltas hold a row) and changes nothing still opens, and so
   locks, its stored table and every index of it (H-6, relations locked per write; qti-pie SCHEMA-AUDIT G4).
 - **PAGE-KEYS-LIVE-CASE.** test/pg/lower-shapes/page-keys keeps SittingStatusOne and DashboardEntry stored through copy

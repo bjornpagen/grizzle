@@ -30,7 +30,7 @@ import { relationFacts } from "#compiler/program/isolation/input.ts"
 import { Logic, Num, Type } from "#compiler/public/compute.ts"
 import { domain, int4, int8, natural } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
-import { check, contained, derived, on, relation, schema, unit } from "#compiler/public/schema.ts"
+import { contained, derived, on, relation, schema, unit } from "#compiler/public/schema.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { testArtifacts, testCompile } from "#test/support/compile.ts"
 
@@ -86,12 +86,7 @@ const schemaOf = (c: Case) => {
 				})
 		})
 	)
-	return schema.extend(
-		[base],
-		"derived_keys_1",
-		[S],
-		[check("Placed", S, (s) => Logic.ge(s.child, 0))]
-	)
+	return schema.extend([base], "derived_keys_1", [S], [])
 }
 
 /** S's minimal keys, each with its fields sorted. */
