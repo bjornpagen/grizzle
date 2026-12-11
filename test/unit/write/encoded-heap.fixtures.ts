@@ -70,11 +70,10 @@ export const factsOf = (c: HeapCase) => ({
 })
 
 /**
- * What the child reports: the heap live once every garbage is collected with the call's facts made and nothing bound,
- * then with the call's inputs readied for its flight and held, and the UTF-8 bytes of every parameter its flight sends.
+ * What the child reports: the bytes the call's inputs readied for its flight retain, every node of V8's heap reachable
+ * only through them, and the UTF-8 bytes of every parameter its flight sends.
  */
 export type HeapReport = {
-	readonly before: number
-	readonly ready: number
+	readonly held: number
 	readonly encoded: number
 }
