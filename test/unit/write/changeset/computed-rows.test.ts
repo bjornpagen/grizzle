@@ -102,6 +102,14 @@ export const anInsertsComputedRowsAndTheirRecordAreOneMemberApartFromEveryOtherR
 						'\tm.kind !== "array" ? m.identity : m.rows.kind === "whole" ? "" : m.rows.identity\n',
 					replacement: '\tm.kind !== "array" ? m.identity : ""\n',
 					why: "Arrays of one op and relation are one member whatever their rows, so whole rows beside computed ones, and two records' rows, share one member, one slot and one record."
+				},
+				{
+					file: "packages/engine/src/write/frontend/compile.ts",
+					original:
+						'\t\t\t\t\t`${computedMember(op)} beside ${op === "insert" ? "an" : "a"} ${op} of',
+					replacement:
+						"\t\t\t\t\t`a ${op} of ${relation.name} of rows a record computes fields of, beside rows of it stating every field in its stratum: so sequence them` + `${op} of",
+					why: "The refusal of whole rows beside computed rows in one stratum names neither member, as before: the caller cannot tell which two calls to sequence."
 				}
 			]
 		}
