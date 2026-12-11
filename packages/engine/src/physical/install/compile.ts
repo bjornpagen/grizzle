@@ -45,6 +45,7 @@ import {
 	type InstallSettings,
 	type KeyedTable
 } from "#compiler/physical/ddl/context.ts"
+import { addCounts } from "#compiler/physical/ddl/counts.ts"
 import {
 	addDomains,
 	addOutsideDomains,
@@ -566,6 +567,7 @@ export const installationOfPlan = (
 		 * stand on. */
 		const rules = phased(phases, { name: "judge", of: [] }, () => addRules(b))
 		addTruncateGuards(b)
+		addCounts(b)
 		const recheck = addDataStepRecheck(b, rules.checks)
 		const paramDomains = addParamDomains(b, plan.paramDomains)
 

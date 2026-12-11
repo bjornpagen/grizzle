@@ -677,11 +677,23 @@ made last, a filter over every row that index's prefix holds: a keyed read of a 
 in 143 ms where the key's probe takes 0.05 ms. Of unknown size, the planner sizes the table by its pages as they stand
 and its rows' width, as it does one never vacuumed, and the key wins; a size an ANALYZE or a VACUUM measured, anything
 but 0, is kept. The statement takes each relation's SHARE UPDATE EXCLUSIVE lock, as ANALYZE does, which no write
-conflicts with. A load still meets the hazard between migrations, so a load ANALYZEs the tables it wrote once its
-batches have committed, at the end of each phase and after its first batches: ANALYZE samples blocks at random, counts
-only committed rows, and never reads the count it replaces, so it heals what a VACUUM left; autovacuum's own ANALYZE heals
-it too, but only once its threshold and naptime pass, and never after fewer than 50 changes. ANALYZE a table only once
-rows have committed in it: over an empty one it counts 0 again. `grizzle vacuum-analyze` (and `vacuumAnalyze` of
+conflicts with. Under `planAdvice` `"absent"`, a loader's call (a change member's `pack`, each call it gives run by
+`run`) holds the counts of the tables its write writes: right after its prologue it calls the installation's
+`__borrow_counts` (SECURITY DEFINER, the migration identity's), which reads, for each of those tables, whether pg_class
+holds no committed row and then whether pg_class counts it 0. A table that holds committed rows and is counted other
+than 0 is passed over; a VACUUM or an ANALYZE may still count it 0 during the call where it extrapolates a density near
+0 over the pages it skips or samples, or meets a plain write's open insert, and the next loader's call states it of
+unknown size again. Otherwise the first call to take the table's count hold (an advisory lock of its transaction keyed by the
+table) states the table and each partial index of it counted 0 of unknown size, which takes the table's SHARE UPDATE
+EXCLUSIVE lock to the end of the call; a call that finds the hold taken waits for its holder's end and reads the table
+again. So no VACUUM or ANALYZE counts a table while a loader's call holds the only rows in it (autovacuum skips the
+locked table; an operator's waits), no statement of the call, nor any read after it commits, is planned at a count of 0,
+and loaders starting into a fresh installation's empty tables wait for one call's end per table, once: the first to
+commit rows into it. A plain write holds no count: a VACUUM that meets its open insert into an empty table counts it 0
+until the next loader's call, `grizzle migrate` or `grizzle vacuum-analyze` restates it, or autovacuum's ANALYZE counts
+it after 50 committed changes and its naptime, so its own statements plan over its own rows, and reads over them, at
+that count meanwhile. Under `"pinned"` every statement is planned under its advice, so none of this is installed or run.
+An ANALYZE of a table counts only committed rows, and over an empty one it counts 0 again. `grizzle vacuum-analyze` (and `vacuumAnalyze` of
 `@bjornpagen/grizzle/deploy`, the same Effect) does it as the migration identity, which owns every table: it runs
 `VACUUM (ANALYZE)` on each table of the installation, alone, as VACUUM must run, then the statement that states it and
 its indexes of unknown size where the ANALYZE counted them 0 (a table of no committed row), so one SHARE UPDATE
@@ -694,7 +706,7 @@ dirty it again, at the write rate's cadence (every 200M transaction ids, under a
 rows never change, so they are frozen once, as the load ends, and every anti-wraparound vacuum after reads the table's
 visibility map alone. A mutable relation's rows, which a later write may replace, are not frozen. It refuses a table
 the connecting role may not vacuum (42501), where VACUUM alone would warn and skip it. It takes no apply lock and writes
-no row; run it from a load once each phase's batches have committed.
+no row.
 
 A bulk load's concurrent writers leave its B-trees about half full: writers over disjoint ascending key ranges insert
 into the middle of each index, and PostgreSQL splits a page that is not the rightmost 50/50 (nbtsplitloc.c), so the

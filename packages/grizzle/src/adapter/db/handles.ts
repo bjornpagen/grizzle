@@ -29,6 +29,7 @@ import {
 import {
 	dbCallDeadline,
 	dbChangeFrame,
+	dbLoaderFrame,
 	type DbClock,
 	dbReadSla,
 	type ServedDbContext
@@ -703,8 +704,9 @@ const changeFrame = (ctx: ServedDbContext, change: LoadedChange, host: HostCall)
 /**
  * How a change member's pack binds (apply/pack.ts Packer), every unit's facts under `params`: a unit read as a call of its
  * facts (changeInput), its parameters read, its facts admitted once and its write settled alone and measured, with the
- * rest of its flight; a run of one unit fitted of its measured write; a run of several settled as one call of their
- * admissions and fitted.
+ * rest of its flight in a loader's frame (context.ts dbLoaderFrame), which holds the counts of the tables it writes
+ * first; a run of one unit fitted of its measured write; a run of several settled as one call of their admissions and
+ * fitted.
  */
 const changePacker = (ctx: ServedDbContext, change: LoadedChange, params: unknown): Packer => ({
 	unit: (unit) =>
@@ -725,7 +727,7 @@ const changePacker = (ctx: ServedDbContext, change: LoadedChange, params: unknow
 			if (alone.kind === "rejected") {
 				return alone
 			}
-			const frame = changeFrame(ctx, change, host)
+			const frame = dbLoaderFrame(changeFrame(ctx, change, host), change.entry.program.counts)
 			const rest = yield* restOfFlight(frame, change.reads, read, ctx.wire)
 			return {
 				kind: "unit",

@@ -947,6 +947,11 @@ export class InstallBuilder {
 		)
 	}
 
+	/** Every stored relation's table added so far, by its relation's name, in code point order of the names. */
+	storedTables(): ReadonlyArray<readonly [string, Node<"structure">]> {
+		return [...this.#tables].toSorted(([a], [b]) => compareStrings(a, b))
+	}
+
 	/** The table of the stored relation `relation`. A name the owned schema holds no stored relation of is refused as
 	 * MalformedDescription (ir/physical.ts missing). */
 	table(relation: string): Node<"structure"> {

@@ -1763,6 +1763,14 @@ export const crossings: NonEmptyReadonlyArray<Crossing> = [
 		change:
 			"lane F-LOCKCUT-IDX recorded, of each reach of the planned queries, what its statements keep locked of each relation they scan or name an ON CONFLICT arbiter of, cold and warm (physical/planned/graph.ts PlannedReach `locks`, PlannedLock), and of each trigger's foreign key end the same (PlannedTrigger `locks`), which a call's counts of the relations it locks read (program/planned.ts lockedRelations), which moved the record's type and no record: the planned queries are the snapshot's derived facts (SnapshotDerived `planned`), which generate writes again from its compile and no crossing restates",
 		step: unchanged
+	},
+	{
+		pin: "f5278a4219acdd6db1972bba9e7c128068f0783a",
+		from: "14:0a348f07a4c64718e0e47105338217fb03685adc96ee47a16eb6b370f09b0668",
+		to: "14:728cbc6d83dda8525e280f99174f7a0d1284610f8326926e546f3eca0d256efc",
+		change:
+			"lane NO-ADVICE-LAW added the count-holding function a loader's call runs first under no plan advice (write/borrow/counts.ts, identity borrowCounts), whose body calls pg_try_advisory_xact_lock, pg_advisory_lock_shared, pg_advisory_unlock_shared and pg_restore_relation_stats (sql/ast.ts builtin functions): members the record's type widened, which every recorded statement holds as it stands, and the migration that reaches the format, under `absent`, creates the function and grants every role EXECUTE on it",
+		step: unchanged
 	}
 ]
 

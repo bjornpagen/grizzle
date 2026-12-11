@@ -275,6 +275,20 @@ export type Immediate =
 export const nothingImmediate: Immediate = { kind: "none" }
 
 /**
+ * What a Db transaction runs right after its prologue: nothing, or a loader's call's hold of the counts of the tables
+ * its write writes (`held`, engine runtime/write/flight.ts WriteCounts), its text named where generate served it, run as
+ * the Db's role before any of the call's statements is planned, so none of them, and no read after the call commits,
+ * is planned while PostgreSQL counts a table it writes as empty (engine write/borrow/counts.ts). A refusal of it is the
+ * prologue's (PrologueRefused): nothing of the call ran.
+ */
+export type FrameCounts =
+	| { readonly kind: "none" }
+	| { readonly kind: "held"; readonly statement: PreparedStatement }
+
+/** A transaction that holds no count: every read's, and every write's but a loader's. */
+export const noCounts: FrameCounts = { kind: "none" }
+
+/**
  * The instant a Db transaction states for the installation's clock (engine physical/ddl/clock.ts), which its prologue
  * sets for the transaction: none, every read's and every write of a Db over the transaction's clock; or a moved Db's
  * call's stated instant, microseconds since PostgreSQL's epoch (engine core/clock.ts statedInstant), which the clock
@@ -305,6 +319,7 @@ const clockText = (clock: FrameClock): string => {
  */
 export type Frame = Transaction & {
 	readonly prologue: Prologue
+	readonly counts: FrameCounts
 	readonly immediate: Immediate
 	readonly advice: Advice
 	readonly clock: FrameClock
@@ -526,14 +541,15 @@ export const enterOf = (secret: SessionSecret, frame: Frame): PreparedStatement 
 const asDb = (
 	secret: SessionSecret,
 	frame: Frame
-): Principal<FenceStep, PrologueRefused | StaleSnapshot> => ({
+): Principal<DbStep, PrologueRefused | StaleSnapshot> => ({
 	prologue: [
 		{ statement: frame.prologue.fence, step: "lock" },
-		{ statement: enterOf(secret, frame), step: "guard" }
+		{ statement: enterOf(secret, frame), step: "guard" },
+		...countsStep(frame.counts)
 	],
 	immediate: frame.immediate,
 	refused: (step, failure) =>
-		fenceReason(step, failure).pipe(
+		(step === "counts" ? Option.none() : fenceReason(step, failure)).pipe(
 			Option.map(
 				(reason): PrologueRefused | StaleSnapshot =>
 					new StaleSnapshot({ reason, snapshot: frame.prologue.snapshot, error: failure })
@@ -541,6 +557,21 @@ const asDb = (
 			Option.getOrElse(() => new PrologueRefused({ failure }))
 		)
 })
+
+/** A step of a Db transaction's prologue: the fence's two (FenceStep), then a loader's call's hold of its counts. */
+type DbStep = FenceStep | "counts"
+
+/** The prologue step a frame's counts make (FrameCounts): none, or its hold. */
+const countsStep = (
+	counts: FrameCounts
+): ReadonlyArray<{ readonly statement: BatchStatement; readonly step: DbStep }> => {
+	switch (counts.kind) {
+		case "none":
+			return []
+		case "held":
+			return [{ statement: counts.statement, step: "counts" }]
+	}
+}
 
 /**
  * What of its transaction a flight carries: all of it, from BEGIN to its end (`whole`), a transaction's that commits
@@ -1734,6 +1765,7 @@ export const readFrame = (prologue: Prologue, advice: Advice): ReadFrame => ({
 	access: "readOnly",
 	end: "COMMIT",
 	prologue,
+	counts: noCounts,
 	immediate: nothingImmediate,
 	advice,
 	clock: transactionFrameClock
@@ -1749,6 +1781,7 @@ export const writeFrame = (prologue: Prologue, immediate: Immediate, advice: Adv
 	snapshot: "statement",
 	end: "COMMIT",
 	prologue,
+	counts: noCounts,
 	immediate,
 	advice,
 	clock: transactionFrameClock

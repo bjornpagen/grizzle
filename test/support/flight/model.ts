@@ -10,6 +10,7 @@ import {
 	type FlightFailure,
 	type Frame,
 	enterOf,
+	noCounts,
 	nothingImmediate,
 	transactionFrameClock,
 	oneShotStatement,
@@ -119,6 +120,7 @@ const frameOf = (name: FrameName, prologue: Prologue): Frame => {
 				snapshot: "statement",
 				end: "ROLLBACK",
 				prologue,
+				counts: noCounts,
 				immediate: nothingImmediate,
 				advice: noAdvice,
 				clock: transactionFrameClock

@@ -73,6 +73,16 @@ export type WriteImmediate =
 export const noImmediate: WriteImmediate = Object.freeze({ kind: "none" })
 
 /**
+ * What a loader's call of a write runs first, after its prologue (write/borrow/counts.ts): nothing under plan advice
+ * (`advised`), where every statement is planned under the advice its compiler proved whatever PostgreSQL counts; else
+ * the call of the count-holding function over every table the write writes (`held`), named as a served statement is,
+ * and the entries of the lock table its holds take, one advisory lock a table, which a call's reserve counts.
+ */
+export type WriteCounts =
+	| { readonly kind: "advised" }
+	| { readonly kind: "held"; readonly text: Prepared<EmittedText>; readonly holds: number }
+
+/**
  * A setting a statement of a write's flight sets, local to its transaction, for a later statement of it to read: its
  * name, and `none`, the text it holds where that statement records nothing: a carrier's column's the empty array's text
  * and a carrier of no column's count 0, as a fill of no row sets them (write/carriers/carriers.ts carrierSettings), and
@@ -114,6 +124,8 @@ export interface ServedWrite {
 	readonly params: ReadonlyArray<CallerParamDecl>
 	readonly binding: Binding
 	readonly immediate: WriteImmediate
+	/** What a loader's call runs first (WriteCounts). */
+	readonly counts: WriteCounts
 	readonly ranks: ReadonlyArray<LockRank>
 	/**
 	 * The entries of the server's lock table one call's transaction holds beside its borrows (program/planned.ts
@@ -213,6 +225,8 @@ export interface FlightWrite {
 	readonly locks: CallLocks
 	readonly binding: Binding
 	readonly immediate: WriteImmediate
+	/** What a loader's call runs first (ServedWrite `counts`). */
+	readonly counts: WriteCounts
 	readonly prepared: PreparedBinding
 	readonly codes: Codebook
 	readonly statements: ReadonlyArray<FlightStatement>
@@ -286,6 +300,7 @@ export const loadWrite = (
 		}),
 		binding: served.binding,
 		immediate: served.immediate,
+		counts: served.counts,
 		prepared: prepareBinding(served.binding, served.params, codes, closed, patterns),
 		codes,
 		statements: Object.freeze(served.statements.map(loadedStatement)),

@@ -52,12 +52,14 @@ export const aMemberOfSeveralFamiliesIsLaidOutAndNamedTheSameWhateverOrderTheLaw
 				const own = projectWrite(
 					servableWrite(compiledInOrder(drawn.shape, stated)),
 					noAdvice,
-					transactionLocks
+					transactionLocks,
+					"advised"
 				)
 				const ordered = projectWrite(
 					servableWrite(compiledInOrder(drawn.shape, drawn.order)),
 					noAdvice,
-					transactionLocks
+					transactionLocks,
+					"advised"
 				)
 				const order = Formatter.format(Arr.map(drawn.order, (f) => `${f.id.owner}.${f.id.count}`))
 				assert.deepEqual(

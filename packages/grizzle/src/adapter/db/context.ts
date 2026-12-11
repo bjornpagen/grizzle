@@ -12,7 +12,9 @@ import {
 import type { Subscriptions } from "#adapter/live/subscriptions.ts"
 import {
 	type Frame,
+	type FrameCounts,
 	type FrameClock,
+	noCounts,
 	nothingImmediate,
 	type Prologue,
 	preparedStatement,
@@ -21,7 +23,7 @@ import {
 } from "#adapter/wire/batch.ts"
 import type { SessionPool } from "#adapter/wire/pool.ts"
 import type { InstallationWitness } from "#adapter/witness/index.ts"
-import type { WriteImmediate } from "#compiler/plan/change.ts"
+import type { WriteCounts, WriteImmediate } from "#compiler/plan/change.ts"
 import type { Advice } from "#compiler/plan/runtime.ts"
 
 /**
@@ -126,3 +128,23 @@ export const dbChangeFrame = (
 	),
 	clock
 })
+
+/**
+ * The frame of a loader's call of a change: its change's (dbChangeFrame), holding the counts its write states (engine
+ * runtime/write/flight.ts WriteCounts) right after its prologue, so no statement of the call is planned while a table it
+ * writes is counted empty.
+ */
+export const dbLoaderFrame = (change: Frame, counts: WriteCounts): Frame => ({
+	...change,
+	counts: frameCounts(counts)
+})
+
+/** The prologue step a write's counts make (wire/batch.ts FrameCounts). */
+const frameCounts = (counts: WriteCounts): FrameCounts => {
+	switch (counts.kind) {
+		case "advised":
+			return noCounts
+		case "held":
+			return { kind: "held", statement: preparedStatement(counts.text, []) }
+	}
+}

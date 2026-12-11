@@ -10,14 +10,16 @@ relative to the repository root; engine paths are under `packages/engine/src/`.
 ### Slower plans and larger SQL
 
 - **COUNTED-EMPTY-KEY-TIE.** With no plan advice (planAdvice absent), a probe of a relation's primary key planned
-  while its table is counted empty (pg_class relpages above 0 and reltuples 0, as a VACUUM that meets a load still
-  open counts it, its indexes alike) takes a declared key's index over the primary key's and filters, whether that
-  index leads with the primary key's fields or, since laws/model/plan.ts keyedApart, with a field the probe does not
-  bind: the key's index costs no row there. Witness: test/pg/migrate/key-order.fixtures.ts with Reference holding its
-  20,000 rows counted empty (test/support/advice.ts countedAt) is red at both orders. A session planning after such a
-  VACUUM, before migrate or grizzle vacuum-analyze restates the count (adapter/migrate/statistics.ts), meets it; the
-  load's own session planned before it. The fix is the no-advice plan law's (lane F-LOCKCUT): a count no VACUUM during
-  a load leaves at 0, or a probe no other index can serve.
+  while its table is counted empty (pg_class relpages above 0 and reltuples 0) ties every index holding a column the
+  probe binds (each costs a row) and takes the one made last; no index or statement shape a table owner can choose
+  separates them (research/f-lockcut/law2 l2-physical). A loader's call holds its tables' counts
+  (write/borrow/counts.ts, test/pg/migrate/key-order.test.ts), so no load leaves a table counted 0; a plain write
+  does not, and a VACUUM that meets a plain write's open insert into an empty table leaves it counted 0 until the next
+  loader's call, migrate, vacuum-analyze or autovacuum's ANALYZE (50 committed changes and its naptime): its own
+  statements and the reads meanwhile plan at that count. A table a loader's call passes over (committed rows, counted
+  other than 0) may still be counted 0 during the call by a VACUUM or ANALYZE that extrapolates a density near 0 over
+  the pages it skips or samples, or races a plain write (research/f-lockcut/law2 r1b-barrier split-d); the next
+  loader's call states it unknown again.
 - **NO-ADVICE-INDEX-LAW.** laws/model/plan.ts keyedApart orders a declared scalar candidate key's UNIQUE apart from its
   relation's primary key alone; the law it is one case of is open (lane F-LOCKCUT, research/f-lockcut/law2 jt-review):
   a UNIQUE another law plans (projectedKey, storedKey, a reference's target, plan.ts judgedUnique and model.ts
@@ -25,8 +27,12 @@ relative to the repository root; engine paths are under `packages/engine/src/`.
   field an earlier candidate key leads with ties that key's probe; a read whose prefix mixed the primary key's fields
   with the key's (or an order on the key's) loses the key's index and plans another, possibly led by the primary key's
   fields (none in qti-pie's TIMEBACK-PERF timeback, whose indexes and reasons are unchanged); and a leading column
-  analyzed at one distinct value prices a skip scan at a descent, within the fuzz of the key's probe. The law: no index
-  but the one a probe's request chose leads with columns that probe binds, refused at compile otherwise.
+  analyzed at one distinct value prices a skip scan at a descent, within the fuzz of the key's probe. Of unknown size
+  (reltuples -1, as migrate and the count holds leave a table), an index whose leading run holds two columns a probe
+  binds estimates 0.005 squared of its 10-page minimum's rows, below one row, and ties the probe's own index; one
+  column ties where the table's rows are wide (a char(400) row, measured): PostgreSQL 19's default selectivity, not the
+  data, decides. The law: no index but the one a probe's request chose leads with columns that probe binds, refused at
+  compile otherwise; a relation keyed tenant first (every key led by its package or org) meets it at every index.
 
 - **CHAIN-DRIVER-FACT.** lower/optimize/cte-policy extendedChain reads no fan-out beside one it reaches only through a
   later step, so a region of a package's files (one unit's rows) and a text's slots in no unit, each at a head row's

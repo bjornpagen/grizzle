@@ -127,7 +127,7 @@ export const maxIdentifierBytes = namedatalen - 1
  *   `<schema>__<name>` (a role's schema and policies take its role's), or a name grizzle fixes (`check` for a domain's
  *   CHECK, the per-schema singletons `__ledger` with its key and check, its files `__ledger_files` with their key,
  *   check and foreign key, its head `__ledger_head` with its key, check and foreign key,
- *   `__refuse`, `__borrow`, `__borrow_escalating`, `__now`, `__now_moved` and
+ *   `__refuse`, `__borrow`, `__borrow_escalating`, `__borrow_counts`, `__now`, `__now_moved` and
  *   `__snapshot_guard`). The declaration rules make each one-to-one in its
  *   namespace: declared names are compared by their conversions (`DeclaredNamespace`, every namespace of declared
  *   names: the schema's relations, rosters and domains, each relation's or view's columns, each table's row checks,
@@ -2567,6 +2567,19 @@ export const identity = Object.freeze({
 			["borrow", "escalating"],
 			"the escalating borrow function",
 			readable("__borrow_escalating")
+		),
+	/**
+	 * The function a loader's call holds the counts of the tables it writes by under no plan advice, so no VACUUM or
+	 * ANALYZE counts one while the call's rows are its only ones, and none is planned at a count of 0
+	 * (write/borrow/counts.ts).
+	 */
+	borrowCounts: (): Identity<"borrowCounts"> =>
+		mint(
+			"borrowCounts",
+			[],
+			["borrow", "counts"],
+			"the count-holding function",
+			readable("__borrow_counts")
 		),
 	/**
 	 * The one reading of the database's clock every stamp and every clock's guard reads, moved only for a session whose

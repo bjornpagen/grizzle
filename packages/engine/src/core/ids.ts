@@ -154,6 +154,7 @@ export type IdentityKind =
 	| "refusal"
 	| "borrow"
 	| "borrowEscalating"
+	| "borrowCounts"
 	| "snapshotGuard"
 	| "sessionSeal"
 	| "claimsEntry"

@@ -31,7 +31,7 @@ import { identifierOf } from "#compiler/core/identity.ts"
 import type { ColumnIdent, ParamId } from "#compiler/core/ids.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import { compareStrings } from "#compiler/core/order.ts"
-import { prepared } from "#compiler/core/prepared.ts"
+import { type Prepared, prepared } from "#compiler/core/prepared.ts"
 import { type Certificate, localCertificate } from "#compiler/ir/certificate.ts"
 import type { ClockBinding, ClockSource } from "#compiler/ir/clock.ts"
 import { type Codebook, noHistory } from "#compiler/ir/codes.ts"
@@ -98,7 +98,7 @@ import {
 } from "#compiler/lower/shapes/share/statements.ts"
 import { keyedUnion } from "#compiler/lower/shapes/union/index.ts"
 import { sentHeading, sentSpec, specifiedProgram } from "#compiler/lower/template.ts"
-import type { Cte, Select, StatementText, UnprintedSql } from "#compiler/sql/ast.ts"
+import type { Cte, EmittedText, Select, StatementText, UnprintedSql } from "#compiler/sql/ast.ts"
 import {
 	AdviceScope,
 	freshNames as startNames,
@@ -140,6 +140,7 @@ import { sentLayout } from "#compiler/runtime/write/nesting.ts"
 import type { BorrowStep, FamilyWriteStep, WriteStep } from "#compiler/runtime/write/steps.ts"
 import type { ReadCatalog } from "#compiler/sql/bind.ts"
 import { costChosen, type Emitting, emitText, unprintedText } from "#compiler/sql/emit.ts"
+import { countsCall } from "#compiler/write/borrow/counts.ts"
 import {
 	borrowStatements,
 	type FilledAt,
@@ -356,6 +357,9 @@ export interface CompiledWrite extends ProgramArtifacts<WriteParamSlot> {
 	readonly bulk: ReadonlyArray<string>
 	/** What its flight sends last, before COMMIT (runtime/write/flight.ts WriteImmediate, `immediateOf`). */
 	readonly immediate: WriteImmediate
+	/** What a loader's call of it runs first where its installation holds counts (runtime/write/flight.ts WriteCounts,
+	 * `heldCountsOf`). */
+	readonly counts: HeldCounts
 	readonly frontend: WriteFrontend
 	readonly choices: ReadonlyArray<PutChoice>
 	readonly plan: WritePlan
@@ -1361,6 +1365,33 @@ const immediateOf = (frontend: WriteFrontend, names: WriteNames): WriteImmediate
 			})
 		: noImmediate
 }
+
+/**
+ * The call of the count-holding function over every table a write writes (write/borrow/counts.ts countsCall), each
+ * relation of its flight's statements' writes by its table's name, and the advisory locks its holds take, one a table:
+ * what a loader's call runs first where its installation's PlanAdvice holds counts (runtime/write/flight.ts
+ * WriteCounts).
+ */
+export interface HeldCounts {
+	readonly text: Prepared<EmittedText>
+	readonly holds: number
+}
+
+/** The HeldCounts of a write whose flight writes the relations `written`, by their tables under `names`. */
+const heldCountsOf = (written: NonEmptyReadonlyArray<string>, names: WriteNames): HeldCounts =>
+	Object.freeze({
+		text: prepared(
+			emitText(
+				countsCall(
+					names.schema,
+					mapNonEmpty(written, (relation) => names.relation(relation))
+				),
+				emptyNameMap,
+				costChosen
+			)
+		),
+		holds: written.length
+	})
 
 /**
  * The host-filled rows `input` is (core/certificate.ts InputKey `filled`) in the IR's own terms, as the lock plan reads their
@@ -2463,6 +2494,12 @@ const compileAt = (write: PreparedWrite, locks: LockPlan): CompiledWrite => {
 			)
 		].toSorted(compareStrings),
 		immediate: immediateOf(frontend, options.names),
+		counts: heldCountsOf(
+			isNonEmpty(proof.written)
+				? proof.written
+				: defect("a write's flight writes a relation: its statements are its writes"),
+			options.names
+		),
 		kind: "write",
 		context: "transaction",
 		optimized: optimized.statements.map((s) => s.spec),

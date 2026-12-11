@@ -4,10 +4,12 @@ import { assert } from "@bjornpagen/testing/assert"
 import { Array as Arr, Effect, Option, Result } from "effect"
 import { int4 } from "#compiler/public/fields.ts"
 import { key, on, relation, schema } from "#compiler/public/schema.ts"
-import { printObjectName } from "#compiler/sql/print.ts"
-import { advisedPlanOf, type LawNode } from "#test/support/advice.ts"
+import { printObjectName, printStatement } from "#compiler/sql/print.ts"
+import { countsCall, countsFunctionDdl } from "#compiler/write/borrow/counts.ts"
+import { advisedPlanOf, countedAt, type LawNode } from "#test/support/advice.ts"
 import { installFirst } from "#test/support/pg/closed/codes.fixtures.ts"
 import { lawPlanOf } from "#test/support/planner.ts"
+import { ownerSession, Substrate } from "#test/support/substrate/substrate.ts"
 
 /**
  * A slot's reference, keyed by its document, its extractor and its place, as Timeback's xml_slot_reference is; and a
@@ -23,12 +25,21 @@ const Reference = relation(
 /** The references each analyzed case stores: every one of one document's extractor, as one test's refs share it. */
 const references = 20_000
 
-/** How a case's table stands when its probe is planned: empty and of unknown size, as a first load plans it, or
- * analyzed over every reference sharing one (xml, extractor). Counted empty, as a VACUUM that meets a load still open
- * counts it, the probe takes the key's index whatever its order (docs/open-work.md COUNTED-EMPTY-KEY-TIE). */
-export const standings = ["empty, of unknown size", "analyzed, one (xml, extractor)"] as const
+/**
+ * How a case's table stands when its probe is planned: empty and of unknown size, as a first load plans it; analyzed
+ * over every reference sharing one (xml, extractor); counted empty over them, as a VACUUM that met a load still open
+ * counted it, then held by a loader's call (write/borrow/counts.ts), which states it of unknown size; or loaded by a
+ * call holding its counts, while an ANALYZE that skips a table it cannot lock, as autovacuum's does, runs beside the
+ * open load, which counts none of its rows where the call holds nothing. Counted empty and unheld, every index path of
+ * the probe costs a row and the key's index, made later, wins, whatever its order.
+ */
+export const standings = [
+	"empty, of unknown size",
+	"analyzed, one (xml, extractor)",
+	"counted empty, its counts held",
+	"loaded holding its counts, analyzed beside the load"
+] as const
 export type Standing = (typeof standings)[number]
-
 /** Every node of `node`'s plan, itself first. */
 const nodesOf = (node: LawNode): ReadonlyArray<LawNode> => [
 	node,
@@ -53,15 +64,38 @@ export const probedByItsKey = (standing: Standing) =>
 				logins: []
 			}
 		}))
-		const table = printObjectName(m.names.relation("Reference"))
-		if (standing !== "empty, of unknown size") {
-			yield* m.owner.query(
-				`INSERT INTO ${table} (xml, extractor, place, start, name) SELECT 1, 1, p, p, p FROM pg_catalog.generate_series(1, ${references}) AS p`,
-				[]
-			)
-		}
-		if (standing === "analyzed, one (xml, extractor)") {
-			yield* m.owner.query(`ANALYZE ${table}`, [])
+		const reference = m.names.relation("Reference")
+		const table = printObjectName(reference)
+		const load = `INSERT INTO ${table} (xml, extractor, place, start, name) SELECT 1, 1, p, p, p FROM pg_catalog.generate_series(1, ${references}) AS p`
+		const held = printStatement(countsCall(reference.schema, [reference]))
+		const installCounts = Effect.forEach(
+			countsFunctionDdl(reference.schema, [reference]),
+			(ddl) => m.owner.query(printStatement(ddl), []),
+			{ discard: true }
+		)
+		switch (standing) {
+			case "empty, of unknown size":
+				break
+			case "analyzed, one (xml, extractor)":
+				yield* m.owner.query(load, [])
+				yield* m.owner.query(`ANALYZE ${table}`, [])
+				break
+			case "counted empty, its counts held":
+				yield* m.owner.query(load, [])
+				yield* m.owner.query(countedAt(table, 0), [])
+				yield* installCounts
+				yield* m.owner.query(held, [])
+				break
+			case "loaded holding its counts, analyzed beside the load": {
+				yield* installCounts
+				const loader = yield* (yield* Substrate).session({ ...ownerSession(), label: "loader" })
+				yield* loader.begin
+				yield* loader.query(held, [])
+				yield* loader.query(load, [])
+				yield* m.owner.query(`ANALYZE (SKIP_LOCKED) ${table}`, [])
+				yield* loader.commit
+				break
+			}
 		}
 		const primary = yield* m.owner.values(
 			"SELECT i.relname::pg_catalog.text FROM pg_catalog.pg_constraint AS k JOIN pg_catalog.pg_class AS i ON i.oid = k.conindid WHERE k.conrelid = $1::pg_catalog.regclass AND k.contype = 'p'",

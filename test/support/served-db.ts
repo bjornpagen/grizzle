@@ -171,7 +171,12 @@ const conservativeVariants = (
 					kind: "change",
 					change: {
 						...variants.change,
-						program: projectWrite(conservative.entry.compiled, noAdvice, transactionLocks),
+						program: projectWrite(
+							conservative.entry.compiled,
+							noAdvice,
+							transactionLocks,
+							"advised"
+						),
 						readBacks: conservative.entry.compiled.readBacks
 					}
 				}))

@@ -32,6 +32,7 @@ import {
 	type ServedStatement,
 	type ServedWrite,
 	type ServedWriteForm,
+	type WriteCounts,
 	type WriteImmediate
 } from "#compiler/runtime/write/flight.ts"
 import { borrowedSettings } from "#compiler/runtime/write/steps.ts"
@@ -47,11 +48,12 @@ import { emptyNameMap } from "#compiler/sql/naming.ts"
 import { joinPlans, type ReadPlan } from "#compiler/sql/plan.ts"
 import { type Reach, ReachOf } from "#compiler/sql/reach.ts"
 import type { AccessIndexRequest } from "#compiler/sql/requests.ts"
+import type { CountsHeld } from "#compiler/write/borrow/counts.ts"
 import { transactionLocks } from "#compiler/write/borrow/function.ts"
 import { carrierSettings } from "#compiler/write/carriers/carriers.ts"
 import type { WriteFrontend } from "#compiler/write/frontend/compile.ts"
 import type { ArtifactStatement, WriteArtifact } from "#compiler/write/program/artifact.ts"
-import type { CompiledWrite, LockProof } from "#compiler/write/program/compile.ts"
+import type { CompiledWrite, HeldCounts, LockProof } from "#compiler/write/program/compile.ts"
 import { decideBinding } from "#compiler/write/program/decide.ts"
 import { type FlightBody, flightBody } from "#compiler/write/program/flight-function.ts"
 import { partedOf } from "#compiler/write/program/single.ts"
@@ -160,6 +162,8 @@ export interface ServableWrite {
 	readonly ranks: ReadonlyArray<LockRank>
 	readonly bulk: ReadonlyArray<string>
 	readonly immediate: WriteImmediate
+	/** What a loader's call of it runs first where its installation holds counts (write/program/compile.ts HeldCounts). */
+	readonly counts: HeldCounts
 	readonly statements: ReadonlyArray<ServedStatement>
 	readonly readBacks: ReadonlyArray<ServedReadBack>
 	/** The statement setting what its flight's statements set for later ones to its text over nothing
@@ -250,6 +254,7 @@ export const servableWrite = (compiled: CompiledWrite): ServableWrite => {
 		ranks: compiled.ranks,
 		bulk: compiled.bulk,
 		immediate: compiled.immediate,
+		counts: compiled.counts,
 		statements: Object.freeze(artifact.statements.flatMap(servedStatements)),
 		readBacks: Object.freeze(servedReadBacks(artifact.readBacks)),
 		nothingRecorded,
@@ -276,14 +281,17 @@ export const servableWrite = (compiled: CompiledWrite): ServableWrite => {
 export const projectWrite = (
 	compiled: ServableWrite,
 	advice: Advice,
-	reserve: number
-): ServedWrite =>
-	Object.freeze({
+	reserve: number,
+	held: CountsHeld
+): ServedWrite => {
+	const counts = servedCounts(compiled.counts, held)
+	return Object.freeze({
 		params: compiled.params,
 		binding: compiled.binding,
 		immediate: compiled.immediate,
+		counts,
 		ranks: compiled.ranks,
-		reserve,
+		reserve: reserve + countHolds(counts),
 		bulk: compiled.bulk,
 		statements: compiled.statements,
 		sends:
@@ -302,6 +310,31 @@ export const projectWrite = (
 		),
 		advice
 	})
+}
+
+/** What a loader's call of a write runs first (runtime/write/flight.ts WriteCounts): its held counts where its
+ * installation holds them (write/borrow/counts.ts countsUnder), else nothing. */
+const servedCounts = (counts: HeldCounts, held: CountsHeld): WriteCounts => {
+	switch (held) {
+		case "advised":
+			return advisedCounts
+		case "held":
+			return Object.freeze({ kind: "held", text: counts.text, holds: counts.holds })
+	}
+}
+
+/** A write under plan advice, whose loader's call runs nothing first. */
+const advisedCounts: WriteCounts = Object.freeze({ kind: "advised" })
+
+/** The entries of the lock table a call's count holds take beside its relations' (WriteCounts `holds`). */
+const countHolds = (counts: WriteCounts): number => {
+	switch (counts.kind) {
+		case "advised":
+			return 0
+		case "held":
+			return counts.holds
+	}
+}
 
 /**
  * What a write of `compiled` is planned under (runtime/write/flight.ts ServedWrite `advice`): the plan of every
@@ -317,10 +350,10 @@ export const writeAdvice = (
 /** A write compiled in process as an application runs it: projected at the level it was compiled for, planned under
  * `advice` (`writeAdvice`), and loaded, as a served one is; a write compiled outside the served set, whose borrows no
  * certification bounds, its reserve the server's own locks of a transaction alone (write/borrow/function.ts
- * transactionLocks). */
+ * transactionLocks), and no loader's member, so no loader's call runs anything first (`advised`). */
 export const flightOf = (compiled: ServableWrite, codes: Codebook, advice: Advice): FlightWrite =>
 	loadWrite(
-		projectWrite(compiled, advice, transactionLocks),
+		projectWrite(compiled, advice, transactionLocks, "advised"),
 		codes,
 		compiled.frontend.schema.closedTable(),
 		compiled.frontend.schema.patterns

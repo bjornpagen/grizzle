@@ -12,6 +12,7 @@ import {
 	asReadFailure,
 	type BatchOutcome,
 	type BatchStatement,
+	noCounts,
 	nothingImmediate,
 	transactionFrameClock,
 	oneShotStatement,
@@ -260,6 +261,7 @@ const measured = Effect.fn("measured")(function* (
 			{
 				...measureFrame,
 				prologue: ctx.prologue,
+				counts: noCounts,
 				immediate: nothingImmediate,
 				advice,
 				clock: transactionFrameClock

@@ -122,8 +122,10 @@ export {
 	type FlightWrite,
 	loadWrite,
 	type ServedWrite,
+	type WriteCounts,
 	type WriteImmediate
 } from "#compiler/runtime/write/flight.ts"
+export { countsUnder } from "#compiler/write/borrow/counts.ts"
 export { type ArrayMember, memberFactsOf } from "#compiler/runtime/write/members.ts"
 export {
 	flightOf,

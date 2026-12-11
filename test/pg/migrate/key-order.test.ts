@@ -8,9 +8,10 @@
  * compare_path_costs_fuzzily's fuzz, and add_path keeps the later.
  *
  * Property, over key-order.fixtures.ts's Reference: the generic plan of the primary key's probe reads the primary key's
- * index and filters nothing, the table empty and of unknown size, as a first load plans it, and analyzed over 20,000
- * references sharing one (xml, extractor). Counted empty, as a VACUUM during a load counts it, the probe still takes
- * the key's index (docs/open-work.md COUNTED-EMPTY-KEY-TIE).
+ * index and filters nothing, the table empty and of unknown size, as a first load plans it; analyzed over 20,000
+ * references sharing one (xml, extractor); counted empty over them, as a VACUUM during a load counts it, then held by a
+ * loader's call (write/borrow/counts.ts), which states it of unknown size; and loaded by a call holding its counts,
+ * while an ANALYZE that skips a table it cannot lock, as autovacuum's does, runs beside the open load.
  *
  * Oracle: PostgreSQL 19's own generic plan of the probe (EXPLAIN (GENERIC_PLAN)). Features: each standing.
  */
@@ -47,7 +48,7 @@ export const aProbeOfThePrimaryKeyReadsItsIndexBesideAKeySharingItsLeadingFields
 			kind: "postgresql",
 			name: "PostgreSQL 19's generic plan of the primary key's probe with no plan advice"
 		},
-		box: "Reference keyed by (xml, extractor, place) beside a key (xml, extractor, start, name) made after it, empty and of unknown size, or analyzed over 20,000 references of one (xml, extractor)",
+		box: "Reference keyed by (xml, extractor, place) beside a key (xml, extractor, start, name) made after it, empty and of unknown size, analyzed over 20,000 references of one (xml, extractor), counted empty over them and then held, or loaded by a call holding its counts beside an ANALYZE that skips locked tables",
 		kept: [],
 		kills: [
 			{
@@ -55,6 +56,12 @@ export const aProbeOfThePrimaryKeyReadsItsIndexBesideAKeySharingItsLeadingFields
 				original: "\tcolumns: mapNonEmpty(keyedApart(relation, fields), fieldColumn)\n",
 				replacement: "\tcolumns: mapNonEmpty(fields, fieldColumn)\n",
 				why: "A declared key's index in its declared order, as before: (xml, extractor, start, name) shares the primary key's first two fields, and planned over the empty table the probe takes it, the index made later, and filters (PUBLISH-REGRESS's tie)."
+			},
+			{
+				file: "packages/engine/src/write/borrow/counts.ts",
+				original: "\t\t\t\t\t\t\t\t\tstatedUnknown(v(variables.name)),\n",
+				replacement: "",
+				why: "A call that takes a table's count hold but neither locks the table nor states it of unknown size: counted empty, the table stays so and the probe takes the key's index, a row's cost like the primary key's (COUNTED-EMPTY-KEY-TIE); loaded, the ANALYZE beside the open load counts none of its rows and leaves it counted empty."
 			}
 		]
 	}

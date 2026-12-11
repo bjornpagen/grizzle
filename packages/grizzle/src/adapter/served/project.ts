@@ -9,11 +9,13 @@ import { type LawsAbove, lawsAbove } from "#adapter/witness/keylaw.ts"
 import {
 	closedNamed,
 	type ClosedRows,
+	countsUnder,
 	guardedRelations,
 	projectWrite,
 	type ReadCalled,
 	type ServableVariants,
 	type ServableWrite,
+	type ServedWrite,
 	variantsEntries,
 	variantsTraverse,
 	writeAdvice
@@ -52,6 +54,7 @@ import {
 	writeReserve
 } from "#compiler/plan/migration.ts"
 import {
+	type Advice,
 	pageKey,
 	type QueryTemplate,
 	readAdvice,
@@ -169,7 +172,7 @@ const readOf = (
 const variantsOf = (
 	variants: ServableVariants<InstalledSource>,
 	resolve: IndexResolver,
-	reserveOf: (compiled: ServableWrite) => number
+	projected: (compiled: ServableWrite, advice: Advice) => ServedWrite
 ): Result.Result<ServedVariants, UnservedMember | CompileError> =>
 	toResult(
 		variantsTraverse(variants, ({ entry, decoder }) => {
@@ -181,7 +184,7 @@ const variantsOf = (
 					)
 					const advice = yield* toResult(writeAdvice(compiled, resolve))
 					const change: ServedChange = {
-						program: projectWrite(compiled, advice, reserveOf(compiled)),
+						program: projected(compiled, advice),
 						readBacks: compiled.readBacks,
 						decoder: decoder.form,
 						bound: entry.change.values,
@@ -204,7 +207,7 @@ const memberOf = (
 	footprints: ProgramFootprints,
 	names: SchemaArtifacts["names"],
 	resolve: IndexResolver,
-	reserveOf: (compiled: ServableWrite) => number
+	projected: (compiled: ServableWrite, advice: Advice) => ServedWrite
 ): Result.Result<ServedMemberForm, UnservedMember | CompileError> => {
 	const { name } = member
 	const liveOf = (called: ReadCalled): ServedReadLive => {
@@ -251,7 +254,7 @@ const memberOf = (
 			})
 		case "change":
 			return Result.map(
-				variantsOf(member.variants, resolve, reserveOf),
+				variantsOf(member.variants, resolve, projected),
 				(variants): ServedMemberForm => ({
 					name,
 					kind: "change",
@@ -392,12 +395,17 @@ const roleOf = (
 			prologue: plannedEntry(schema, snapshot.planAdvice),
 			fence: fenceQuery(schema)
 		}
-		const reserveOf = (compiled: ServableWrite): number =>
-			writeReserve(snapshot.derived.planned, session, compiled)
+		const projected = (compiled: ServableWrite, advice: Advice): ServedWrite =>
+			projectWrite(
+				compiled,
+				advice,
+				writeReserve(snapshot.derived.planned, session, compiled),
+				countsUnder[snapshot.planAdvice]
+			)
 		const forms = yield* Result.all(
 			Arr.map(role.workload, (member) =>
 				Result.mapError(
-					memberOf(member, footprints, role.artifacts.names, role.resolve, reserveOf),
+					memberOf(member, footprints, role.artifacts.names, role.resolve, projected),
 					refusedProgram(name, member.name)
 				)
 			)

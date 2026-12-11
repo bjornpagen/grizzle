@@ -13,6 +13,7 @@ import {
 	asReadFailure,
 	type BatchOutcome,
 	type BatchStatement,
+	noCounts,
 	nothingImmediate,
 	transactionFrameClock,
 	keptRows,
@@ -176,6 +177,7 @@ const plansOf = Effect.fn("plansOf")(function* <R>(
 		{
 			...frame,
 			prologue: ctx.prologue,
+			counts: noCounts,
 			immediate: nothingImmediate,
 			advice,
 			clock: transactionFrameClock

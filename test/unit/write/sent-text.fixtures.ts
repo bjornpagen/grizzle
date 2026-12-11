@@ -86,7 +86,7 @@ const compiledOf = (w: Written) => {
 	const servable = servableWrite(compiled)
 	return {
 		compiled,
-		served: projectWrite(servable, noAdvice, transactionLocks),
+		served: projectWrite(servable, noAdvice, transactionLocks, "advised"),
 		flight: flightOf(servable, compiled.frontend.codes, noAdvice)
 	}
 }
