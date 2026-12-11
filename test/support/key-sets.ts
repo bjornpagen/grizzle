@@ -26,7 +26,16 @@ import {
 	type StatementRoots,
 	type StatementTree
 } from "#compiler/runtime/lower/tree.ts"
-import type { FromItem, OperandSelect, SelectCore, WithClause } from "#compiler/sql/ast.ts"
+import {
+	type Expr,
+	type FromItem,
+	type OperandSelect,
+	type SelectCore,
+	sourceQualifier,
+	type WithClause
+} from "#compiler/sql/ast.ts"
+import { core, operandSelect, target } from "#compiler/sql/build.ts"
+import { inertVisitor, visitSelect } from "#compiler/sql/transform.ts"
 import { canonicalCell } from "#test/support/oracle/compare.ts"
 import type { RawRow } from "#test/support/oracle/install/capture.ts"
 
@@ -75,16 +84,43 @@ const derivedCore = (item: FromItem | undefined, what: string): SelectCore => {
 
 /**
  * The core of an attachment part's key set, from the query `query` its part delivers under the WITH clauses `outer`:
- * the first FROM item of its attachment core (see the header, keySetAt). A first FROM item that reads a CTE is the seeded
- * recursion's; one that reads a derived table of a CTE's rows is the held rows', whose query is the attachment's; any
- * other is the key set itself.
+ * the FROM item of its attachment core that its first column, the parent key's first, reads (keyItem), wherever the
+ * lowering places it among the core's other FROM items (a child derived whole or read at a prefix's values stands
+ * first, shapes/attach pipelinedAttachment). A key item that reads a CTE is the seeded recursion's; one that reads a
+ * derived table of a CTE's rows is the held rows', whose query is the attachment's; any other is the key set itself.
  */
 const keySetCore = (query: OperandSelect, outer: ReadonlyArray<WithClause>): SelectCore => {
 	const scope = query.with.kind === "none" ? outer : [...outer, query.with]
-	return keySetAt(coreOf(query)?.from[0], scope)
+	const core = coreOf(query)
+	return keySetAt(core === undefined ? undefined : keyItem(core), scope)
 }
 
-/** The key set an attachment core's first FROM item reads (keySetCore). */
+/** The relations an expression reads through its column references, at any depth. */
+const relationsRead = (e: Expr): ReadonlySet<string> => {
+	const out = new Set<string>()
+	visitSelect(operandSelect(core([target(e)], [], [])), {
+		...inertVisitor,
+		expr: (x) => {
+			if (x.kind === "column" && x.table !== undefined) {
+				out.add(x.table)
+			}
+		}
+	})
+	return out
+}
+
+/**
+ * The FROM item of an attachment core its first target reads: the parent key's first column, which every attachment
+ * core delivers first, read from its key set (pipelinedAttachment's targets, the seeded recursion's scan).
+ */
+const keyItem = (core: SelectCore): FromItem | undefined => {
+	const read = relationsRead(core.targets[0].expr)
+	return Option.getOrUndefined(
+		Arr.findFirst(core.from, (item) => item.kind !== "joins" && read.has(sourceQualifier(item)))
+	)
+}
+
+/** The key set an attachment core's key item reads (keySetCore). */
 const keySetAt = (first: FromItem | undefined, scope: ReadonlyArray<WithClause>): SelectCore => {
 	if (first?.kind === "cte") {
 		const recursion = definedIn(first.name, scope).body
@@ -96,7 +132,7 @@ const keySetAt = (first: FromItem | undefined, scope: ReadonlyArray<WithClause>)
 	if (read?.kind === "cte") {
 		return keySetCore(definedIn(read.name, scope), scope)
 	}
-	return derivedCore(first, "an attachment core's first FROM item")
+	return derivedCore(first, "an attachment core's key item")
 }
 
 /** The query a program's part `part` delivers, as lowered. */
