@@ -3351,12 +3351,19 @@ const writeCommand = (out: Lines, statement: SqlStatement): void => {
 			)
 			return selectBlock(out, statement.query)
 		case "createPolicy": {
-			out.line(
-				`CREATE POLICY ${quoteIdent(statement.name)} ON ${printObjectName(statement.table)} AS PERMISSIVE FOR ALL TO ${printRole(statement.role)}`
-			)
-			const clauses = out.nested()
-			clauses.line(`USING (${exprText(statement.filter)})`)
-			return clauses.line(`WITH CHECK (${exprText(statement.filter)})`)
+			const head = `CREATE POLICY ${quoteIdent(statement.name)} ON ${printObjectName(statement.table)} AS PERMISSIVE`
+			const admits = statement.admits
+			switch (admits.kind) {
+				case "writes": {
+					out.line(`${head} FOR ALL TO ${printRole(statement.role)}`)
+					const clauses = out.nested()
+					clauses.line(`USING (${exprText(admits.filter)})`)
+					return clauses.line(`WITH CHECK (${exprText(admits.filter)})`)
+				}
+				case "reads":
+					out.line(`${head} FOR SELECT TO ${printRole(statement.role)}`)
+					return out.nested().line("USING (true)")
+			}
 		}
 		case "dropPolicy":
 			return out.line(

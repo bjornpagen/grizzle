@@ -10,7 +10,7 @@ import { check, contained, login, on, select } from "#compiler/public/schema.ts"
 import { closedBuilder, relationBuilder } from "#compiler/schema/relation.ts"
 import { schemaBuilder as schema } from "#compiler/schema/schema.ts"
 import { roleBuilder as role } from "#compiler/schema/world.ts"
-import type { Expr, SqlStatement } from "#compiler/sql/ast.ts"
+import { type Expr, policyFilters, type SqlStatement } from "#compiler/sql/ast.ts"
 import {
 	type AstHooks,
 	identityHooks,
@@ -542,7 +542,7 @@ export const reachableConstants = (
 		(s) => s.kind === "createView" && read.has([s.name.schema, s.name.name])
 	)
 	const predicates: ReadonlyArray<Expr> = Arr.flatMap(i.statements, (s) =>
-		s.kind === "createPolicy" && s.role === installed.role ? [s.filter] : []
+		s.kind === "createPolicy" && s.role === installed.role ? policyFilters(s.admits) : []
 	)
 	for (const d of usedDomains(i, w, r)) {
 		domain(d)

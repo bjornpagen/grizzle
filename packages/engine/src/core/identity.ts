@@ -235,13 +235,6 @@ export const maxRolePrefixBytes: number =
 		digestSeparator.length +
 		digestChars)
 
-/**
- * The word that leads a canonical relation's whole view's parts (identity.canonicalWholeView), so its two texts are
- * never one declared relation's whole view's one text (identity.wholeView) nor a derived one's text and list
- * (identity.derivedWholeView): the three constructors of one kind hold parts of three shapes.
- */
-const storedWord = "stored"
-
 /** One part of an identity: a text, a list of parts, or a nested identity. */
 export type Part = string | ReadonlyArray<Part> | Identity<IdentityKind>
 
@@ -1722,18 +1715,6 @@ export const identity = Object.freeze({
 	 */
 	view: (digest: string): Identity<"view"> =>
 		mint("view", [digest], ["stored"], `stored canonical relation ${digest}`, hashed),
-	/**
-	 * The whole view of an anonymous canonical relation's stored table (analysis/derived/canonical.ts), which every role
-	 * that sees each relation of its definition whole reads it through: named by its form's digest, as its table is.
-	 */
-	canonicalWholeView: (digest: string): Identity<"wholeView"> =>
-		mint(
-			"wholeView",
-			[storedWord, digest],
-			["stored"],
-			`whole view of stored canonical relation ${digest}`,
-			hashed
-		),
 	/** A field's column, in whatever table or view holds it: its name alone, so renaming a relation renames no column. */
 	column: (field: DeclaredName): Identity<"column"> =>
 		readableAs("column", field, `field ${field}`),
@@ -2268,6 +2249,16 @@ export const identity = Object.freeze({
 			role.segments,
 			`policy of ${role.display} on ${relation}`,
 			readable(role.identifier)
+		),
+	/** A role's read policy on a table it holds whole (physical/ddl/roles.ts Reader), beside its writable entry's policy
+	 * there (`policy`), whose name is the role's: hashed over the role and the relation. */
+	readPolicy: (role: Fitted<"role">, relation: string): Identity<"policy"> =>
+		mint(
+			"policy",
+			[role, relation, "read"],
+			[...role.segments, "read"],
+			`read policy of ${role.display} on ${relation}`,
+			hashed
 		),
 	/** The migrations ledger, its folders. */
 	ledger: (): Identity<"ledger"> =>

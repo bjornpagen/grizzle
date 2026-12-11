@@ -27,7 +27,7 @@ import {
 import { str } from "#compiler/public/text.ts"
 import { installationsOf, ownLogin, rostersOf } from "#compiler/schema/own.ts"
 import { loginDescOf } from "#compiler/schema/world.ts"
-import type { Expr } from "#compiler/sql/ast.ts"
+import { type Expr, policyFilters } from "#compiler/sql/ast.ts"
 import { fixtureInstallation } from "#test/support/compile.ts"
 import { owning } from "#test/support/policy.ts"
 
@@ -203,5 +203,5 @@ export const installationOf = (shape: Shape): Result.Result<Installation, Compil
 /** The predicates of the installation's policies on `table`. */
 export const policiesOn = (i: Installation, table: string): ReadonlyArray<Expr> =>
 	Arr.flatMap(i.statements, (s) =>
-		s.kind === "createPolicy" && s.table.name === table ? [s.filter] : []
+		s.kind === "createPolicy" && s.table.name === table ? policyFilters(s.admits) : []
 	)

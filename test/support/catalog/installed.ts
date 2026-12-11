@@ -419,11 +419,36 @@ export const installedScope = (
 				const view = installation.names.wholeView(relation)
 				return `${view.schema}.${view.name}`
 			}
-			/** Each whole view it reads: a whole entry's over a stored relation, each stored derived relation's it reads
-			 * in full (schema/own.ts OwnedRole `wholeDerived`), and each stored canonical relation's its base names
-			 * nowhere, an anonymous one's or a level's above its base, whose definition reads only relations it sees whole
-			 * (schema/own.ts roleSeesWhole), named by its form (physical/ddl/roles.ts anonymousTables). */
+			/** Each stored table it reads whole by its table, with the columns it is granted SELECT on: each stored derived
+			 * relation's it reads in full (schema/own.ts OwnedRole `wholeDerived`) and each stored canonical relation's its
+			 * base names nowhere, an anonymous one's or a level's above its base, whose definition reads only relations it
+			 * sees whole (schema/own.ts roleSeesWhole, physical/ddl/roles.ts anonymousTables), each its heading's columns,
+			 * no other (physical/ddl/roles.ts wholeGrants). */
 			const seesWhole = roleSeesWhole(r)
+			const storedRead = (
+				relation: string,
+				heading: ReadonlyArray<{ readonly name: string }>
+			): readonly [string, string, ReadonlySet<string>] => [
+				installation.names.relation(relation).name,
+				installedRole.role,
+				new Set(Arr.map(heading, (c) => installation.names.column(relation, c.name)))
+			]
+			const storedReads = [
+				...Arr.flatMap(r.wholeDerived, (relation) => {
+					const holding = installation.checked.holding(relation)
+					return holding?.kind === "stored" ? [storedRead(relation, holding.analysis.heading)] : []
+				}),
+				...Arr.flatMap([...installation.checked.canonical.values()], (c) =>
+					c.holding.kind === "stored" &&
+					!Rec.has(r.base.relations, c.subject.name) &&
+					Arr.every(c.subject.reads, seesWhole)
+						? [storedRead(c.subject.name, c.holding.analysis.heading)]
+						: []
+				)
+			]
+			/** Each whole view it is granted, Direct SQL's read of a relation it holds whole: a whole entry's over a stored
+			 * relation and each stored derived relation's it reads in full; an anonymous canonical table it reads has none,
+			 * its statements reading the table itself. */
 			const wholeViews = [
 				...Arr.flatMap(Rec.values(r.relations), (e) =>
 					e.kind === "whole" && installation.owned.relations[e.name]?.kind === "relation"
@@ -432,24 +457,14 @@ export const installedScope = (
 				),
 				...Arr.flatMap(r.wholeDerived, (relation) =>
 					installation.checked.holding(relation)?.kind === "stored" ? [wholeView(relation)] : []
-				),
-				...Arr.flatMap([...installation.checked.canonical.values()], (c) => {
-					if (
-						c.holding.kind !== "stored" ||
-						Rec.has(r.base.relations, c.subject.name) ||
-						!Arr.every(c.subject.reads, seesWhole)
-					) {
-						return []
-					}
-					const view = installation.names.canonicalWholeView(c.subject.name)
-					return [`${identifierOf(view.schema)}.${identifierOf(view.name)}`]
-				})
+				)
 			]
 			return {
 				scope: { role: installedRole.role, heldTypes: [...closedTypes, ...installedRole.coerces] },
 				barrierViews,
 				queryWorld: barrierViews.length > 0 ? [installedRole.role] : [],
-				wholeViews: Arr.map(wholeViews, (view) => [view, installedRole.role] as const)
+				wholeViews: Arr.map(wholeViews, (view) => [view, installedRole.role] as const),
+				storedReads
 			}
 		})
 	)
@@ -479,7 +494,16 @@ export const installedScope = (
 					mutable: mutable.has(table),
 					successors: new Set(Arr.map(successors.get(table) ?? [], ([, column]) => column))
 				})),
-				...tablesOf("storedTable", storedTableOf, () => ({ kind: "stored" })),
+				...tablesOf("storedTable", storedTableOf, (table) => ({
+					kind: "stored",
+					readers: new Map(
+						Arr.flatMap(scoped, (s) =>
+							Arr.flatMap(s.storedReads, ([t, role, columns]) =>
+								t === table ? [[role, columns] as const] : []
+							)
+						)
+					)
+				})),
 				...tablesOf(
 					"ledger",
 					tableOf,

@@ -1696,8 +1696,8 @@ hold its rows, or `unserved`, no served program reaching it and no law needing i
 
 A stored relation's table serves a read exactly where its rows are its definition's there:
 - **A query** that matches it reads the table, a range of its key, never its definition.
-- **A role** reads it through its whole view where the role holds every relation its definition reads whole, and through
-  its definition over the role's own entries otherwise, so a role sees the same rows whether or not it is stored. No role
+- **A role** reads its table where the role holds every relation its definition reads whole, by column SELECT on its
+  declared columns, and through its definition over the role's own entries otherwise, so a role sees the same rows whether or not it is stored. No role
   writes it.
 - **A ChangeSet** that writes a relation its definition reads reads its definition, whose table the ChangeSet's own
   COMMIT replaces.
@@ -2201,11 +2201,11 @@ or into a target no write changes); a lower side read by a pred or a range term,
   names, so a second `Titled` over `Item` at any level is `IdentifierCollision`. The migration that installs `Ledger`, or
   adds the check to it, adds it and validates every stored row, refusing the migration over one that breaks it, and the
   one that removes it drops it; an installation of `Qti` without `Ledger` holds no trace of it.
-- **Read-only is the worlds model.** `Learner` holds `Qti`'s tables whole and writes only its own sittings: it reads `Qti`
-  through the whole views of its tables, one view of each table in `Qti`'s schema of whole views, `__qti_` and a digest
-  (`wholeSchemaNameOf(Qti)`), owned by the migration role, which every role holding the table whole reads, and holds no
-  privilege on a `Qti` table. Since it holds every `Qti` table whole, every query over `Qti` runs on it, through those
-  views. Its query entry `MySitting` is a view of its own, in its own schema, `ledger__learner`.
+- **Read-only is the worlds model.** `Learner` holds `Qti`'s tables whole and writes only its own sittings: its
+  statements read `Qti`'s tables themselves, by column SELECT on their declared columns and no other privilege on a
+  `Qti` table, and Direct SQL reads them through their whole views, one view of each table in `Qti`'s schema of whole
+  views, `__qti_` and a digest (`wholeSchemaNameOf(Qti)`), owned by the migration role, which every role holding the
+  table whole reads. Since it holds every `Qti` table whole, every query over `Qti` runs on it. Its query entry `MySitting` is a view of its own, in its own schema, `ledger__learner`.
 - **Every level is served.** `DbLayer.make` takes the served file of a login over any level of the installation: a
   process of `Qti` alone, such as `AuthorApp`'s, loads only what its programs over `Qti` read, and nothing above it. When a write of it breaks a law a level above states, such as deleting an `Item` a
   `Sitting` holds or inserting one `Titled` refuses, the error is `refused` with `refused.kind` `above`

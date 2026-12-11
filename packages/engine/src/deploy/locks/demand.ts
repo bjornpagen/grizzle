@@ -37,7 +37,8 @@ import {
 	type OperandSelect,
 	type SqlStatement,
 	type TableConstraint,
-	tableConstraints
+	tableConstraints,
+	policyFilters
 } from "#compiler/sql/ast.ts"
 import { domainPredicate } from "#compiler/sql/build.ts"
 import type { Assignments } from "#compiler/sql/generation.ts"
@@ -2714,7 +2715,7 @@ const lockStatement = (locks: Locks, s: SqlStatement | RecordedStatement): void 
 		}
 		case "createPolicy":
 			locks.add([relation(s.table), target("role", s.role), ...toastedCatalog("pg_policy")])
-			locks.names(exprNames([s.filter]), "stored")
+			locks.names(exprNames(policyFilters(s.admits)), "stored")
 			return
 		case "dropPolicy":
 			locks.add([relation(s.table), ...deletedDatum("pg_policy")])

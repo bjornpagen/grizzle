@@ -496,8 +496,8 @@ export const security = (
 	const policies: Array<{ readonly table: string; readonly role: string; readonly filter: Expr }> =
 		[]
 	for (const s of i.statements) {
-		if (s.kind === "createPolicy") {
-			policies.push({ table: s.table.name, role: s.role, filter: s.filter })
+		if (s.kind === "createPolicy" && s.admits.kind === "writes") {
+			policies.push({ table: s.table.name, role: s.role, filter: s.admits.filter })
 		}
 		if (s.kind === "alterTable" && Arr.some(s.actions, (a) => a.kind === "enableRowSecurity")) {
 			secured.add(s.table.name)

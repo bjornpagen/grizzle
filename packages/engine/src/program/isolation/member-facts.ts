@@ -18,7 +18,6 @@ import { roleWriteRows } from "#compiler/analysis/schema.ts"
 import { catchRefusal, unwrap } from "#compiler/core/canonical.ts"
 import { inputField, type InputKey } from "#compiler/core/certificate.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
-import { identifierOf } from "#compiler/core/identity.ts"
 import { headNameOf, headsOf } from "#compiler/ir/instant.ts"
 import { evidenceCatalog } from "#compiler/laws/model/catalog.ts"
 import type {
@@ -31,7 +30,6 @@ import type {
 import { fieldGeneration } from "#compiler/physical/ddl/expr.ts"
 import { libraryRef, tablelessLibrary } from "#compiler/physical/ddl/library.ts"
 import {
-	anonymousTables,
 	entryMembership,
 	entryProbes,
 	holdMembership,
@@ -169,13 +167,10 @@ const inputFill = (
  * artifacts give the installation's objects:
  *
  * - a stored relation's table and a stored derived relation's table are that relation, a table the role reads
- *   under a row policy of its own among them, a stored canonical relation of an import no declaration names
- *   (analysis/derived/canonical.ts) among them;
- * - each whole view the role is named (physical/ddl/names.ts NamedRole `views`, the one value its statements' view
- *   names are read off, worldNames) is the relation it names: a whole entry's, and each stored derived relation's the
- *   role reads in full though it holds no entry of it (schema/own.ts OwnedRole `wholeDerived`), in its level's schema
- *   of whole views, `__<level>_<digest>`; and the whole view of each canonical relation its base names nowhere that it reads
- *   (physical/ddl/roles.ts anonymousTables) is that relation; a view of a query entry is its definition (roleWorld);
+ *   under a row policy of its own among them, a table it holds whole among them (its statements read the table itself,
+ *   physical/ddl/names.ts worldNames), a stored canonical relation of an import no declaration names
+ *   (analysis/derived/canonical.ts, physical/ddl/roles.ts anonymousTables) among them; a view of a query entry is its
+ *   definition (roleWorld);
  * - a place's head table is the relation the place numbers: each of its rows is one group's head, its columns the
  *   group's columns of that relation (write/insert/stamp.ts), so a statement's write of it, a delete's place release,
  *   writes that relation's rows' derived fact at those keys, under the unit their rows sit under;
@@ -208,20 +203,6 @@ export const extractNames = (
 		return read
 	}
 	const { calls, policies, definitions } = read.value
-	/** The role's whole views, each the relation it names: installed objects all, so none is named as a table is. */
-	const viewed = new TupleMap<Qualified, string>()
-	if (world.kind === "role") {
-		const names = artifacts.names
-		for (const view of world.named.views.values()) {
-			if (view.kind === "whole" && installed.tabled.has(view.relation)) {
-				viewed.set([identifierOf(view.schema), identifierOf(view.name)], view.relation)
-			}
-		}
-		for (const { name } of anonymousTables(world.checked)) {
-			const view = names.canonicalWholeView(name)
-			viewed.set([identifierOf(view.schema), identifierOf(view.name)], view.relation)
-		}
-	}
 	const { relations, columns, noTable, generations, lawColumns } = installed
 	/** What each function a statement may call reads beside an opaque read: the installation's that read no table, and
 	 * the role's world functions. */
@@ -233,8 +214,7 @@ export const extractNames = (
 		called.set(fn, reads)
 	}
 	return Result.ok({
-		relationOf: (table) =>
-			relations.get([table.schema, table.name]) ?? viewed.get([table.schema, table.name]),
+		relationOf: (table) => relations.get([table.schema, table.name]),
 		columnOf: (relation, column) => columns.get([relation, column]),
 		callOf: (fn) => called.get([fn.schema, fn.name]) ?? readsAny,
 		policyOf: (table) => policies.get([table.schema, table.name]),
@@ -285,7 +265,12 @@ const installedNames = (artifacts: SchemaArtifacts): InstalledNames => {
 		...Object.values(artifacts.owned.relations).flatMap((r) =>
 			r.kind === "relation" ? [r.name] : []
 		),
-		...artifacts.checked.derived.map((a) => a.name)
+		...artifacts.checked.derived.map((a) => a.name),
+		...[...artifacts.checked.canonical.values()].flatMap((c) =>
+			c.holding.kind === "stored" && !Object.hasOwn(artifacts.owned.relations, c.subject.name)
+				? [c.subject.name]
+				: []
+		)
 	])
 	const relations = new TupleMap<Qualified, string>()
 	for (const name of tabled) {

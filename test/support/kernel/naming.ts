@@ -78,7 +78,7 @@ import {
 	textDomainIdentity
 } from "#compiler/physical/ddl/domains.ts"
 import { libraryRef } from "#compiler/physical/ddl/library.ts"
-import { namedRole, roleReadNames, worldNames } from "#compiler/physical/ddl/names.ts"
+import { directView, namedRole, roleReadNames, worldNames } from "#compiler/physical/ddl/names.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"
 import { parseSchemaInput } from "#compiler/program/input.ts"
 import {
@@ -1264,7 +1264,7 @@ export const roleNamesOf = (installed: Installed, role: AnyRole): RoleNames => {
 	const world = worldNames(named.value, installed.installation.names)
 	const read = roleReadNames(installed.installation.names, world, owned)
 	return {
-		view: (relation) => qualified(read.relation(relation)),
+		view: (relation) => qualified(directView(named.value, installed.installation.names)(relation)),
 		column: (relation, field) => quoteIdent(read.column(relation, field)),
 		filterFunction: (entry) => qualified(world.filterFunction(entry, [])),
 		keyProbe: (entry, key) => qualified(world.keyProbe(entry, key, []))

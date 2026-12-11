@@ -126,8 +126,8 @@ export interface ExpectedTrigger {
  * authored relation's (`mutable`, the only kind a non-owner role may UPDATE whole; `successors`, each family's
  * successor column ‹s› on it as a member, a family of a mutable owner but a tree: the one column of an immutable
  * relation a non-owner role may UPDATE, which its family statements set on the member an append follows,
- * physical/ddl/roles.ts seamHolds); a stored derived relation's, which only the rule judge's upkeep writes and its
- * views read as their owner; a table of the migrations ledger, its folders' or its files' (`part`), each of which the
+ * physical/ddl/roles.ts seamHolds); a stored derived relation's, which only the rule judge's upkeep writes, its whole
+ * view reads as its owner and a role holding it whole reads by column SELECT; a table of the migrations ledger, its folders' or its files' (`part`), each of which the
  * live source publishes, its folders' the one every login reads, or its head, which every login reads and nothing
  * publishes (LedgerPart); another of grizzle's bookkeeping tables (deploy/ledger/ledger.ts bookkeepingTables), the
  * rule judge's secret among them (physical/ddl/rules.ts); a head's (physical/ddl/stamps.ts), written by its stamp
@@ -149,7 +149,12 @@ export type InstalledTable =
 			readonly mutable: boolean
 			readonly successors: ReadonlySet<string>
 	  }
-	| { readonly kind: "stored" }
+	| {
+			readonly kind: "stored"
+			/** Each role that reads it whole, by the columns it holds SELECT on: exactly its heading's
+			 * (physical/ddl/roles.ts wholeGrants). */
+			readonly readers: ReadonlyMap<string, ReadonlySet<string>>
+	  }
 	| { readonly kind: "ledger"; readonly part: LedgerPart }
 	| { readonly kind: "bookkeeping" }
 	| { readonly kind: "head" }
@@ -263,6 +268,13 @@ export type ErasureProblem =
 	  }
 	| {
 			readonly kind: "roleHolds"
+			readonly object: CatalogObject
+			readonly role: string
+			readonly privilege: string
+	  }
+	| {
+			/** A role that reads a stored table whole lacks SELECT on a column of its heading (InstalledTable `readers`). */
+			readonly kind: "roleLacks"
 			readonly object: CatalogObject
 			readonly role: string
 			readonly privilege: string
@@ -599,15 +611,16 @@ const tableOf = (j: Judging, t: Table): Option.Option<InstalledTable> =>
 /**
  * What a world role may hold on a table, and on a column of it, by what the table is (InstalledTable), the one reading
  * of a world's grants on a relation: a table's privileges on an authored relation's; nothing on any other, a head's
- * among them, which only grizzle's own functions, its migrations or the
- * judge write and only the owner, its views, the logins (the ledger) or the decoder (the secret) read.
+ * among them, which only grizzle's own functions, its migrations or the judge write and only the owner, its views, the
+ * logins (the ledger) or the decoder (the secret) read, but a stored table's column SELECT its readers hold
+ * (`storedReaderHolds`).
  */
 const worldPrivileges = (table: InstalledTable): WorldPrivileges => {
 	switch (table.kind) {
 		case "authored":
 			return { table: allowed.table, column: allowed.column }
-		case "head":
 		case "stored":
+		case "head":
 		case "ledger":
 		case "bookkeeping":
 		case "founding":
@@ -644,6 +657,35 @@ const ledgerPublished = (part: LedgerPart): boolean => {
 /** Whether every login reads `table` (loginsReadLedger): a table of the ledger's alone. */
 const loginsRead = (table: InstalledTable): boolean =>
 	table.kind === "ledger" && loginsReadLedger(table.part)
+
+/** Whether a column grant on a stored table is one a role reading it whole holds: SELECT on a column of its heading
+ * (InstalledTable `readers`, physical/ddl/roles.ts wholeGrants). */
+const storedReaderHolds = (table: InstalledTable, g: HeldGrant): boolean =>
+	table.kind === "stored" &&
+	g.privilege === "SELECT" &&
+	g.object.kind === "column" &&
+	(table.readers.get(g.grantee)?.has(g.object.column) ?? false)
+
+/** Each column of its heading a role reading a stored table whole lacks SELECT on (InstalledTable `readers`). */
+const storedReaderLacks = (t: Table, table: InstalledTable): ReadonlyArray<ErasureProblem> =>
+	table.kind !== "stored"
+		? []
+		: Arr.flatMap([...table.readers], ([role, columns]) =>
+				Arr.flatMap([...columns], (column) =>
+					unless(
+						Arr.some(
+							t.columnGrants,
+							(g) => g.grantee === role && g.column === column && g.privilege === "SELECT"
+						),
+						{
+							kind: "roleLacks",
+							object: { kind: "column", relation: t.name, column },
+							role,
+							privilege: "SELECT"
+						}
+					)
+				)
+			)
 
 /** Whether the live source publishes `table` among the installation's: an authored table, a stored derived relation's,
  * or a table of the ledger it publishes (ledgerPublished). */
@@ -745,7 +787,13 @@ const installedTableProblems = (
 		),
 		...unless(!t.forceRowSecurity, { kind: "rowSecurityForced", table: t.name }),
 		...grantProblems(j, own, world.table, loginPrivileges(table)),
-		...grantProblems(j, columns, world.column, allowed.none),
+		...grantProblems(
+			j,
+			Arr.filter(columns, (g) => !storedReaderHolds(table, g)),
+			world.column,
+			allowed.none
+		),
+		...storedReaderLacks(t, table),
 		...(loginsRead(table) ? loginLacks(j, relation, t.grants, "SELECT") : []),
 		...unless(table.kind !== "liveSecret" || Arr.some(held, (g) => decoderReads(j, table, g)), {
 			kind: "decoderLacks",
@@ -1400,31 +1448,42 @@ const guardMissing = (j: Judging): ReadonlyArray<ErasureProblem> =>
 	)
 
 /**
- * Every policy is on a table with row security, where it is not inert, and is a permissive FOR ALL policy of the one
- * world role it is named after, whose USING and WITH CHECK are one predicate.
+ * Every policy is on a table with row security, where it is not inert, and is permissive, of one world role: a writable
+ * entry's FOR ALL policy, named after its role, whose USING and WITH CHECK are one predicate; or a whole read's FOR
+ * SELECT policy, named apart from its role, whose USING is true and which checks no write (physical/ddl/roles.ts
+ * Reader).
  */
-const policyProblems = (j: Judging, p: Policy): ReadonlyArray<ErasureProblem> => [
-	...unless(j.expect.rowSecure.has(p.table), {
-		kind: "inertPolicy",
-		policy: p.name,
-		table: p.table
-	}),
-	...unless(p.command === "*" && p.permissive, {
-		kind: "policyCommand",
-		policy: p.name,
-		table: p.table
-	}),
-	...unless(p.roles.length === 1 && p.roles[0] === p.name && j.worldRoles.has(p.name), {
-		kind: "policyRoles",
-		policy: p.name,
-		table: p.table,
-		roles: p.roles
-	}),
-	...unless(
-		Option.exists(p.using, (u) => Option.exists(p.check, (c) => c === u)),
-		{ kind: "policyPredicates", policy: p.name, table: p.table }
-	)
-]
+const policyProblems = (j: Judging, p: Policy): ReadonlyArray<ErasureProblem> => {
+	const reads = p.command === "r"
+	return [
+		...unless(j.expect.rowSecure.has(p.table), {
+			kind: "inertPolicy",
+			policy: p.name,
+			table: p.table
+		}),
+		...unless((p.command === "*" || reads) && p.permissive, {
+			kind: "policyCommand",
+			policy: p.name,
+			table: p.table
+		}),
+		...unless(
+			p.roles.length === 1 &&
+				Arr.every(p.roles, (r) => j.worldRoles.has(r) && (reads ? r !== p.name : r === p.name)),
+			{
+				kind: "policyRoles",
+				policy: p.name,
+				table: p.table,
+				roles: p.roles
+			}
+		),
+		...unless(
+			reads
+				? Option.contains(p.using, "true") && Option.isNone(p.check)
+				: Option.exists(p.using, (u) => Option.exists(p.check, (c) => c === u)),
+			{ kind: "policyPredicates", policy: p.name, table: p.table }
+		)
+	]
+}
 
 /** A membership of a login in its world's role, seen from either side: SET ROLE to it, nothing inherited through it. */
 const exact = (m: CatalogMembership) => !m.inherit && m.set && !m.admin
@@ -1812,8 +1871,9 @@ const defaultAclProblems = (j: Judging): ReadonlyArray<ErasureProblem> => [
  *   (ir/physical.ts sessionTypeRef);
  * - row security is enabled exactly on the tables some world's entry narrows, never forced, and only those tables carry
  *   policies: one per world role that writes the table, a permissive FOR ALL policy named after that role, whose USING
- *   and WITH CHECK are one predicate, `true` for a role whose entry holds every row; a table every world writes whole
- *   has neither, its grants alone deciding its writes;
+ *   and WITH CHECK are one predicate, `true` for a role whose entry holds every row, and one per world role that holds
+ *   the table whole and writes no row of it whole, a permissive FOR SELECT policy USING true; a table every world writes
+ *   whole has neither, its grants alone deciding its reads and writes;
  * - every world `<schema>__<role>` is the schema of a role holding a query entry, owned by the owner, that holds only
  *   its query entries' views, each owned by the owner and of the one option security_barrier, and grants USAGE on itself and SELECT on
  *   its views to its own role alone; a schema of a role holding none stands nowhere;

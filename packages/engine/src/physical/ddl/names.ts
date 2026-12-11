@@ -95,18 +95,9 @@ export interface InstallNames extends PhysicalNames {
 	/** The identity a relation's table, roster domain or stored table is named by. */
 	readonly relationNamed: (relation: string) => Identity<"table" | "rosterDomain" | "view">
 	/**
-	 * The whole view of an anonymous canonical relation's stored table (analysis/derived/canonical.ts), which no role
-	 * names: named by its form's digest (core/identity.ts canonicalWholeView) in the schema of whole views of the level
-	 * its table installs in, which every role that reads it (analysis/schema.ts CheckedSchema serves) reads it through,
-	 * as a whole entry's relation is read (RoleViewName `whole`).
-	 */
-	readonly canonicalWholeView: (
-		relation: string
-	) => Extract<RoleViewName, { readonly kind: "whole" }>
-	/**
-	 * The whole view of a stored relation, as every role holding it whole reads it (RoleViewName `whole`): a declared
-	 * relation's in its level's schema of whole views (`wholeViewName`, nameRole's own), an anonymous canonical relation's
-	 * by its form (`canonicalWholeView`).
+	 * The whole view of a declared stored relation, Direct SQL's read of it where a role holds it whole (RoleViewName
+	 * `whole`): in its level's schema of whole views (`wholeViewName`, nameRole's own). No statement grizzle compiles
+	 * reads one.
 	 */
 	readonly wholeView: (relation: string) => ObjectName
 	/**
@@ -361,7 +352,8 @@ const viewColumn = (field: string): Identity<"column"> => {
 	return identity.column(parsed.value)
 }
 
-/** The installed names of one role: its theory role, each relation's view (NamedRole views), each writable entry's
+/** The installed names of one role: its theory role, what it reads each relation through (`view`: a query entry's
+ * view, NamedRole views, and every other relation's table, which its statements read itself), each writable entry's
  * filter function and each of its probes, by their argument types: a filter function's T's fields the membership reads,
  * a probe's its parameters (write/insert/unique.ts probeParams), each at its base type. A probe is named by its identity
  * (`probe`, write/insert/unique.ts probeIdentity), the one the installation creates it by; a key probe is also named by
@@ -412,12 +404,14 @@ export const worldNames = (named: NamedRole, names: InstallNames): WorldNames =>
 	return {
 		role: identifierOf(theory),
 		view: (relation) => {
-			const view =
-				named.views.get(relation) ??
-				(Object.hasOwn(role.base.relations, relation)
-					? missing(`physical: no view of relation ${relation} in role ${role.name}`)
-					: names.canonicalWholeView(relation))
-			return { schema: identifierOf(view.schema), name: identifierOf(view.name) }
+			const view = named.views.get(relation)
+			if (view?.kind === "query") {
+				return { schema: identifierOf(view.schema), name: identifierOf(view.name) }
+			}
+			if (view === undefined && Object.hasOwn(role.base.relations, relation)) {
+				missing(`physical: no view of relation ${relation} in role ${role.name}`)
+			}
+			return names.relation(relation)
 		},
 		filterFunction: (entry, args) => ({
 			schema,
@@ -455,16 +449,28 @@ export const sentNames = <N extends PhysicalNames>(names: N): SentNames<N> => ({
 	claims: enteredClaims
 })
 
-/** What a role reads its relations through: every relation of it is its view (`world`, the role's names, worldNames), a
- * whole entry's, and a stored derived relation's it reads in full (schema/own.ts OwnedRole `wholeDerived`), its
- * relation's whole view, whose columns are its table's (or its stored table's), and a query
- * entry's its own in the role's schema, whose columns are its definition's head fields, each a field's column; an
- * anonymous canonical relation's table the role reads (analysis/schema.ts CheckedSchema serves, schema/own.ts
- * roleSeesWhole) its whole view (InstallNames canonicalWholeView, worldNames); domains, constants and the vector
- * extension stay the base's. A view
- * holds its heading's columns and no law column (physical/ddl/roles.ts wholeView, worldView), so it holds no selection
- * key a read could probe. Each member is stated here, none carried from the installation's names, so none of what a
- * table holds is read off a view. A role's statements are a Db's, so they read its contexts as entered (sentNames). */
+/**
+ * What Direct SQL reads a role's relation `relation` through (docs/access.md): a relation it holds whole, its whole view
+ * (InstallNames `wholeView`), which adds each closed id's decoded name; a query entry's, its own view. A role's
+ * statements read the first's table itself (worldNames `view`).
+ */
+export const directView =
+	(named: NamedRole, names: InstallNames) =>
+	(relation: string): ObjectName => {
+		const view = named.views.get(relation)
+		return view?.kind === "query"
+			? { schema: identifierOf(view.schema), name: identifierOf(view.name) }
+			: names.wholeView(relation)
+	}
+
+/** What a role reads its relations through (`world`, the role's names, worldNames): a whole entry's relation, a stored
+ * derived relation's it reads in full (schema/own.ts OwnedRole `wholeDerived`) and an anonymous canonical relation's
+ * table it reads (analysis/schema.ts CheckedSchema serves, schema/own.ts roleSeesWhole), each its table itself, whose
+ * columns its heading's are, the role holding SELECT on exactly those (physical/ddl/roles.ts addRole holdWhole); and a
+ * query entry's its own view in the role's schema, whose columns are its definition's head fields, each a field's
+ * column; domains, constants and the vector extension stay the base's. The role reads no law column, which it holds no
+ * privilege on, so it holds no selection key a read could probe. Each member is stated here, none carried from the
+ * installation's names. A role's statements are a Db's, so they read its contexts as entered (sentNames). */
 export const roleReadNames = (
 	names: InstallNames,
 	world: WorldNames,
@@ -747,17 +753,6 @@ export const installNames = (input: NamesInput): InstallNames => {
 	const constantsOf = (roster: HeldName): RosterConstants =>
 		constants.get(roster) ?? missing(`physical: no codes for roster ${roster}`)
 	const library: ReadonlySet<LibraryFn> = new Set(input.library)
-	const canonicalWholeView = (
-		relation: string
-	): Extract<RoleViewName, { readonly kind: "whole" }> => {
-		const level = levelOf(relation)
-		return {
-			kind: "whole",
-			schema: identity.wholeSchema(identifierOf(level)),
-			name: identity.canonicalWholeView(input.canonical(relation).digest),
-			relation
-		}
-	}
 	const names: InstallNames = {
 		installation,
 		schema,
@@ -862,13 +857,12 @@ export const installNames = (input: NamesInput): InstallNames => {
 			return r.keys[0].constraint
 		},
 		relationNamed: (relation) => installedOf(owned, input.canonical, relation).named,
-		canonicalWholeView,
 		wholeView: (relation) => {
-			const declared = owned.relations[relation]
-			const view =
-				declared === undefined
-					? canonicalWholeView(relation)
-					: wholeViewName(levelSchemas, owned, declared)
+			const view = wholeViewName(
+				levelSchemas,
+				owned,
+				owned.relations[relation] ?? missing(`physical: no declared relation ${relation}`)
+			)
 			return { schema: identifierOf(view.schema), name: identifierOf(view.name) }
 		}
 	}

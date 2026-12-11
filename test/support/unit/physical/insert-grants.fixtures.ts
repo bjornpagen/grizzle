@@ -549,14 +549,15 @@ export const writesCopies = (
  * its write list UPDATE and DELETE, and UPDATE where it sets the member's successors (`setsSuccessors`); on the owner of
  * a family whose member it writes and which it does not write whole by its write list, SELECT, and UPDATE where the
  * owner is mutable and it writes the member in full: a closed member by its insert list, the one way it is written, an
- * open one by its write list.
+ * open one by its write list; and on Open, which every role reads whole, SELECT, its statements reading the table itself
+ * (physical/ddl/roles.ts wholeGrants).
  */
 export const rulePrivileges = (
 	d: InsertDeclared,
 	mutability: Mutability,
 	t: Written | "Open"
 ): ReadonlyArray<TablePrivilege> => {
-	const out = new Set<TablePrivilege>()
+	const out = new Set<TablePrivilege>(t === "Open" ? ["SELECT"] : [])
 	const { writes, modes } = d.role
 	if (t !== "Open" && writes[t] !== "none") {
 		out.add("SELECT")

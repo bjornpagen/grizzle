@@ -153,7 +153,7 @@ export const aWindowReadsItsDriversTakeAndEachRowAtItsKey = property.explore(pag
 				"test/pg/lower-shapes/page-keys.test.ts#aWindowReadsItsDriversTakeAndEachRowAtItsKey:1fc000000000.2c:0.0.0.0.0.0.0.0.0.0"
 			),
 			reason:
-				"den's queue window after a row, of one row, beside 6 learners and then 66, every table never vacuumed: the page's five variant statements share one advice scope, each read the queue's whole view at its top level, its table planned under the view body's alias v9 in each, and INDEX_ONLY_SCAN(v9 …__queue_ix_kind_available_step…) and NO_GATHER(v9) matched in all five (Laws 2 and 3, REDS5's replay on d22d7b27); a top level reads a whole view one before it planned apart, under a level of the scope's own (sql/naming.ts Scope `topViews`)",
+				"den's queue window after a row, of one row, beside 6 learners and then 66, every table never vacuumed: the page's five variant statements share one advice scope, each read the queue's whole view at its top level, its table planned under the view body's alias v9 in each, and INDEX_ONLY_SCAN(v9 …__queue_ix_kind_available_step…) and NO_GATHER(v9) matched in all five (Laws 2 and 3, REDS5's replay on d22d7b27); each now reads the queue's table itself, under an alias of its own",
 			since: "2026-11-29"
 		},
 		{
@@ -193,13 +193,6 @@ export const aWindowReadsItsDriversTakeAndEachRowAtItsKey = property.explore(pag
 			original: "\t\t(bounds(m.filter) ? m.rowsRemovedByFilter : 0) +\n",
 			replacement: "\t\tm.rowsRemovedByFilter +\n",
 			why: "A condition of the rows' own is counted past the seek's range: the tab by an email at the user's own grade, whose seek's scan of the entries tests the email's users in its filter, an existence test, is judged to read the other users' entries within its range past it."
-		},
-		{
-			file: "packages/engine/src/sql/bind.ts",
-			original:
-				'\t\tconst viewed = name?.kind === "top" ? this.#scope.topViews : new Set<Alias>()\n',
-			replacement: "\t\tconst viewed = new Set<Alias>()\n",
-			why: "Whole views' aliases claimed per statement: each of the queue window's five statements plans the queue's table at its top level under v9, the one target its scope's advice names five times (Law 3)."
 		},
 		{
 			file: "packages/engine/src/lower/optimize/pipeline.ts",

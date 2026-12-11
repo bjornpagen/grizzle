@@ -49,7 +49,7 @@ import { mapNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
 import { assert, defined } from "@bjornpagen/testing/assert"
 import { aimed } from "@bjornpagen/testing/gen"
 import { assertThat, isEmpty, setOf } from "@bjornpagen/testing/matcher"
-import { type Case, property } from "@bjornpagen/testing/property"
+import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option, Record as Rec } from "effect"
 import { roleNameOf } from "#adapter/served/served.ts"
 import { identifierOf, identity } from "#compiler/core/identity.ts"
@@ -246,8 +246,22 @@ export const worlds = property.explore(aimed(historyGen, aims), {
 		kind: "postgresql",
 		name: "the catalog: each login's and role's OID across the versions, the runner's drift check, Db.open's admission, the installed-catalog checker, and each role's table privileges"
 	},
-	kept: [],
+	kept: [
+		{
+			token: ReplayToken("test/pg/migrate/worlds.test.ts#worlds:3fe.7:0.0.0.0.0"),
+			reason:
+				"Doc's words retyped from integer to bigint under the desk login, whose editor and tally hold Doc whole and read its table by column SELECT on its declared columns (lane F-LOCKCUT, VIEW-INLINE): the migration sets words aside and fills it again, a column PostgreSQL adds holding no privilege, and the column grants, the same before and after, were granted again nowhere, so the drift check found editor's and tally's SELECT of doc.words missing",
+			since: "2026-12-11"
+		}
+	],
 	kills: [
+		{
+			file: "packages/engine/src/deploy/diff/diff.ts",
+			original:
+				"\t\t\tc.columns.some((column) => recreated.has(addedColumnKey(c.table, column)))\n",
+			replacement: "\t\t\tfalse\n",
+			why: "A column grant naming a column the migration adds again is granted again only where its value changes: a field set aside and filled again under its name holds no privilege, so a role's SELECT of it is missing after the migration (the drift check refuses it; the kept case's red)."
+		},
 		{
 			file: "packages/engine/src/physical/ddl/roles.ts",
 			original:

@@ -13,9 +13,7 @@
  * that S's EXISTS equates at a with S's key, at a drawn set of literal equalities of a, b, f, v and
  * d: the bound statement reads T once, and the plan's item of the alias it reads T by is what the specification says
  * (bind.fixtures.ts `specified`), its scan, whether a probe's, and its bound columns; every alias the plan names is the
- * scope's, once; a read through T's whole view is planned under the alias its body names T by (sql/naming.ts
- * wholeViewAlias), which PostgreSQL plans T under once it flattens the view, bound as T's, and a second read of the view
- * at its level is a level of its own, T planned there under that alias; and groups of T joined to S at b, read at a
+ * scope's, once; and groups of T joined to S at b, read at a
  * fixed key a of T, are read per row of S at a and b, and joined so with no key of T fixed, whether they group T itself
  * or a CTE of T's rows, are derived once, no LATERAL, their join's condition left
  * their level's and the level joining them by a hash, never derived again for each row of S (read-once's CTE scan run
@@ -27,8 +25,7 @@
  * enclosing level's column; a seek beneath a window at its partition, and a whole read beneath it at no partition; an
  * extension's equality bound; a column no B-tree holds left a filter; a derived table joined to an earlier item by a
  * hash; a derived table over a stored read that no key of it binds, joined to an earlier item by a hash, and one read
- * per earlier row at its stored read's key; a whole view's read named by its body's alias;
- * a whole view read twice at one level, the second a level of its own; a reader's conjunct moved through every arm of a
+ * per earlier row at its stored read's key; a reader's conjunct moved through every arm of a
  * fenced UNION nested in another's arm, binding the read there; a reader's conjunct over a column its derived table
  * fixes, placed where the value is, and over one it holds at two values, S's key and a literal, stated in its rows as
  * written (sql/bind.ts equalityFixes); a probe of a group in its order and of its last row, each an ordered seek of its
@@ -41,7 +38,6 @@ import { assertThat, multisetOf, setOf } from "@bjornpagen/testing/matcher"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { regex } from "arkregex"
 import { Array as Arr, Effect, Formatter, Option, Record as Rec, String as Str } from "effect"
-import { nameKey } from "#compiler/sql/ast.ts"
 import { bindBlock, bindSelect, bindStatement, keyedReads } from "#compiler/sql/bind.ts"
 import { col, keyedSet, select, table, target } from "#compiler/sql/build.ts"
 import { AdviceScope } from "#compiler/sql/naming.ts"
@@ -50,14 +46,6 @@ import { printStatement } from "#compiler/sql/print.ts"
 import { keysInOrder } from "#compiler/sql/requests.ts"
 import { keyTermText } from "#compiler/sql/requests.ts"
 import { scopeEscapes } from "#compiler/sql/scope.ts"
-import { codebookOfStates } from "#test/support/closed/generate.ts"
-import { owning } from "#test/support/policy.ts"
-import {
-	installationOf,
-	schemaOf,
-	states,
-	worldGen
-} from "#test/support/unit/physical/constants.fixtures.ts"
 import {
 	armedCondition,
 	armedStatement,
@@ -178,7 +166,6 @@ import {
 	tReadsOf,
 	trueOrReading,
 	type TwicePlace,
-	tViewAlias,
 	twiceCaseGen,
 	viewedLevels,
 	type WalkCase,
@@ -339,44 +326,6 @@ export const everyReadIsBoundAsItsLevelFixesItWhereItStandsUnderTheScopesOneAlia
 							? "a world view's read whose qual its barrier keeps out"
 							: "a world view's read planned under its body's aliases, the reader's qual pushed past its barrier"
 					)
-					return
-				}
-				if (drawn.place.kind === "viewed") {
-					const { top, named } = viewedLevels(bound.plan)
-					const [first, ...rest] = top
-					const spec = specified(drawn)
-					assert.deepEqual(
-						first === undefined
-							? undefined
-							: {
-									alias: first.alias,
-									scan:
-										first.scan.kind === "index"
-											? { kind: "index", probe: false, bound: [...first.scan.bound] }
-											: { kind: first.scan.kind === "seq" ? "whole" : first.scan.kind }
-								},
-						{
-							alias: tViewAlias,
-							scan:
-								spec.kind === "index"
-									? { kind: "index", probe: false, bound: [...spec.bound] }
-									: { kind: spec.kind }
-						},
-						"T's read through its whole view is planned under its body's alias, bound as T's"
-					)
-					c.note("a whole view's read named by its body's alias")
-					if (spec.kind === "whole" && Arr.contains(drawn.fixed, "f")) {
-						c.note("a whole read of few values alone")
-					}
-					if (drawn.place.reads === 2) {
-						assert.ok(
-							rest.length === 1 &&
-								Arr.every(rest, (i) => i.alias !== tViewAlias && i.scan.kind === "rows") &&
-								Arr.some(named, (aliases) => aliases[0] === tViewAlias && aliases.length === 1),
-							"the second read of T's whole view at its level is a level of its own, T planned there under its body's alias"
-						)
-						c.note("a whole view read twice at one level, the second a level of its own")
-					}
 					return
 				}
 				const [read, ...others] = tReadsOf(bound.statement)
@@ -744,19 +693,6 @@ export const everyReadIsBoundAsItsLevelFixesItWhereItStandsUnderTheScopesOneAlia
 				original: "\t\t\t\tconst inner = this.#alias(source.inner)\n",
 				replacement: "\t\t\t\tconst inner = source.inner\n",
 				why: "A context source's claims row keeps the name its lowering wrote, `m` in every statement, which no scope minted: two contexts' rows in one scope share it, and the advice names neither (ready-keys' Law 1)."
-			},
-			{
-				file: "packages/engine/src/sql/bind.ts",
-				original:
-					"\t\t\titem: { alias: stored === undefined ? alias : itemAlias(stored, alias), scan: bound.scan },\n",
-				replacement: "\t\t\titem: { alias, scan: bound.scan },\n",
-				why: "A read through a whole view planned under the reference's alias, which PostgreSQL names no relation by once it flattens the view: the advice's scan of it matches nothing, and the table is planned by cost (LAWS' Law 1 on cross-step's served read: no scan atom for any of its four view reads)."
-			},
-			{
-				file: "packages/engine/src/sql/bind.ts",
-				original: '\t\tif (stored?.kind !== "view" || !viewed.has(stored.view.alias)) {\n',
-				replacement: "\t\tif (true) {\n",
-				why: "A whole view read twice at one level is read there twice: PostgreSQL plans its table under one alias twice, an occurrence it numbers, and the advice names both reads by one target."
 			},
 			{
 				file: "packages/engine/src/sql/bind.ts",
@@ -1188,54 +1124,6 @@ export const aDerivedTableIsReadPerRowWhereTheEntriesBeforeItBoundItsWork = prop
 				original: 'this.#reaches(perRow.query, driving === "sought" ? "many" : "key")',
 				replacement: 'this.#reaches(perRow.query, "key")',
 				why: "A derived table after sought rows is derived whole: T's groups by b are read entire for the rows of S at w, where each row's k binds them (the crosswalk's 2,400 rows of Supports for 162)."
-			}
-		]
-	}
-)
-
-/**
- * Every whole view an installation creates names its table, in its body, by the alias the binding's catalog reads it
- * under (physical/ddl/roles.ts wholeView, sql/naming.ts wholeViewAlias, sql/bind.ts BindView `whole`): the
- * one name PostgreSQL plans the table under once it flattens the view into the level that reads it, so the advice a
- * read of the view carries names the relation PostgreSQL plans. Over the constants world's installations
- * (test/support/unit/physical/constants.fixtures.ts): a login whose full role, reader and tagger hold Item and Tags whole.
- *
- * Its budget is the runner's: a new property, with no suite before it to carry a count from.
- */
-export const everyWholeViewNamesItsTableByTheAliasTheBindingReadsItUnder = property.explore(
-	worldGen,
-	{
-		needs: {},
-		situations: ["a whole view read through its body's alias"],
-		check: (_, c: Case<"a whole view read through its body's alias">) => (w) =>
-			Effect.sync(() => {
-				const i = installationOf(owning(schemaOf(w)), codebookOfStates(states(w)))
-				for (const view of i.statements) {
-					if (view.kind !== "createView" || view.barrier) {
-						continue
-					}
-					const body = view.query.body
-					const from = body.kind === "core" ? body.from : []
-					const read = i.catalog.view(nameKey(view.name))
-					assert.deepEqual(
-						Arr.map(from, (item) => (item.kind === "table" ? item.alias : item.kind)),
-						[read?.kind === "whole" ? read.alias : "no whole view the catalog reads"],
-						`the whole view ${view.name.name} names its table by the alias the binding reads it under`
-					)
-					c.note("a whole view read through its body's alias")
-				}
-			}),
-		oracle: {
-			kind: "second-implementation",
-			name: "the binding's catalog of the installation, which reads each whole view's table under its alias"
-		},
-		kept: [],
-		kills: [
-			{
-				file: "packages/engine/src/physical/ddl/roles.ts",
-				original: "\t\t\t\t[table(source.schema, source.name, alias)],\n",
-				replacement: '\t\t\t\t[table(source.schema, source.name, "r1")],\n',
-				why: "A whole view's body names its table by a scope's `r1`, which PostgreSQL plans the table under once it flattens the view: every read of the view carries advice naming the view's alias, which matches no relation (LAWS' Law 1 on cross-step's served read)."
 			}
 		]
 	}
@@ -3324,9 +3212,8 @@ export const aLevelReadWhereFalsePlansNoReadBeneathIt = property.exhaust(finite(
 	kills: [
 		{
 			file: "packages/engine/src/sql/bind.ts",
-			original:
-				"\t\t\tconst entry = this.#apart(empty ? entryBeneathEmpty(logical) : logical, viewed)\n",
-			replacement: "\t\t\tconst entry = this.#apart(logical, viewed)\n",
+			original: "\t\t\tconst entry = empty ? entryBeneathEmpty(logical) : logical\n",
+			replacement: "\t\t\tconst entry = logical\n",
 			why: "A fenced derived table beneath a false level keeps its reads: T's read and its NOT EXISTS of S are advised, r2 and r4, though PostgreSQL excludes the false level's lone entry before it plans its subquery."
 		},
 		{

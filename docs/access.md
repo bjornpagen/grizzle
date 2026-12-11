@@ -432,10 +432,13 @@ claims gives that judgment's answer: 42501 for a write, no rows for a read, fals
   `ServerError`. The transaction's entered claims hold the decoded claims, one member per context that has a row,
   `{"<Context>":{"<field>":"<text>"}}`, each holding exactly its context's fields as JSON strings. They never hold the
   token, and they end with the transaction.
-- **PostgreSQL enforces every role.** A role holds no privilege on a table it does not write, and reads through views: a
-  table it holds whole through the table's one whole view, in its schema's schema of whole views, which PostgreSQL lets
-  exactly the roles holding the table whole read, by its own grants, and each query entry through a view of its own, in
-  its own schema. A table some role writes through a query entry that leaves rows out is under row-level security, with
+- **PostgreSQL enforces every role.** A role holds no privilege on a table it neither writes nor holds whole. Its
+  statements read a table it holds whole by the table itself, the role holding SELECT on exactly the table's declared
+  columns, every row and column it holds and no column grizzle adds beside them, so a call locks the table and no view
+  (PostgreSQL locks each view a statement names at every run of its plan); Direct SQL reads it through the table's one
+  whole view, in its schema's schema of whole views, which PostgreSQL lets exactly the roles holding the table whole
+  read, by its own grants, and which adds each closed id's decoded name. It reads each query entry through a view of its
+  own, in its own schema. A table some role writes through a query entry that leaves rows out is under row-level security, with
   a policy for each role that writes it: the entry's filter, or true for a role that writes every row. A table every
   writer writes whole has no row-level security and no policy, since each policy would be true: the grants alone decide
   its writes. A query entry's view is a security-barrier view; a whole-table entry hides
@@ -465,8 +468,10 @@ claims gives that judgment's answer: 42501 for a write, no rows for a read, fals
   a type's USAGE only where a statement creates an object of it, and a role creates none: a write's carriers travel in
   its transaction's settings, every column its value's base type, a set's bit(n) of its roster's width, and a value
   reaches its table through the column's domain, which judges it there.
-- SELECT on the whole view of each table it holds whole and on each of its query entries' views, and on no other view
-  and no stored derived table. USAGE on a schema only resolves its names: every view's own grants decide who reads it.
+- SELECT on the whole view of each table it holds whole and on each of its query entries' views, and on no other view;
+  and column SELECT on the declared columns of each table it holds whole, a stored derived relation's and a stored
+  canonical relation's its programs read among them, beyond what its writes hold of it. USAGE on a schema only resolves
+  its names: every view's own grants decide who reads it.
 - On a table it writes through a whole entry by `"insert"`: SELECT and INSERT. By `"write"`, which writes only a
   mutable table: SELECT, INSERT, UPDATE and DELETE.
 - On a table it writes through a query entry: column SELECT on every column and column INSERT on every column but a

@@ -196,9 +196,10 @@ export const rolesThatWriteEachRelationUnderItsListTheDeclarationItsGrantsAndThe
 							)
 						}
 					}
-					assert.ok(
-						Arr.every([...granted.keys()], (k) => k !== "Open"),
-						`${d.name} holds no table privilege on what it only reads`
+					assert.deepEqual(
+						sortedPrivileges(granted.get("Open") ?? []),
+						["SELECT"],
+						`${d.name} holds SELECT alone on what it only reads, which it reads whole`
 					)
 				}
 				const differing = new Set(
@@ -351,7 +352,7 @@ export const rolesThatWriteEachRelationUnderItsListTheDeclarationItsGrantsAndThe
 		kills: [
 			{
 				file: "packages/engine/src/physical/ddl/roles.ts",
-				original: "\t\t\t...copyGrants(b.model, baseGrants(b.model, written, holds))\n",
+				original: "\t\t\t...copyGrants(b.model, baseGrants(b.model, written, holds, wholeHeld))\n",
 				replacement: "",
 				why: "A role's GRANTs leave out the copies its owner updates write (physical/ddl/roles.ts addRole, copyGrants), which its RoleGrants hold: a keeper writing a mutable Store under its write list holds no UPDATE of Item's region copy as installed, though grantedPrivileges says it does."
 			},

@@ -74,9 +74,6 @@ export interface WriteNames extends PhysicalNames {
 	 * stamps it calls. */
 	readonly stamp: (head: HeadName) => ObjectName
 	readonly primaryKey: (relation: string) => ConstraintName
-	/** The whole view of a stored relation (physical/ddl/names.ts InstallNames `wholeView`), which the binding reads a
-	 * role's read of it through (physical/access/catalog.ts servedCatalog). */
-	readonly wholeView: (relation: string) => ObjectName
 	/** The level each relation is installed in (physical/ddl/names.ts InstallNames `levelOf`), which holds the row type of
 	 * a hash index over a stored derived relation's byte strings that the binding casts a row equality to. */
 	readonly levelOf: (relation: string) => Identity<"schema">

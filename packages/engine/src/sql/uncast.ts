@@ -281,19 +281,8 @@ export const uncastComparisons = (
 		if (source.kind !== "table" && source.kind !== "read") {
 			return undefined
 		}
-		const key = nameKey(source.table)
-		const table = catalog.table(key)
-		if (table !== undefined) {
-			return (column) => columnTypes(table, column)
-		}
-		const view = catalog.view(key)
-		if (view?.kind !== "whole") {
-			return undefined
-		}
-		return (column) => {
-			const installed = view.columns.get(column)
-			return installed === undefined ? undefined : columnTypes(view.table, installed)
-		}
+		const table = catalog.table(nameKey(source.table))
+		return table === undefined ? undefined : (column) => columnTypes(table, column)
 	}
 	walk({
 		...identityHooks,

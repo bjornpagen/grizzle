@@ -1,19 +1,19 @@
 /**
  * An anonymous stored canonical relation's table (analysis/derived/canonical.ts), which no role names, is read by
  * exactly the roles that see whole every relation its definition reads (schema/own.ts roleSeesWhole, analysis/schema.ts
- * CheckedSchema serves): its rows are then a function of rows the role sees, so the installation gives the table a
- * whole view, named by its form (names.ts InstallNames canonicalWholeView), owned by the owner and granted SELECT to
- * such a role, whose programs read the table through it in the join's place (physical/ddl/roles.ts addWholeViews,
- * addRole); a role that sees a relation the definition reads narrowed, or not at all, is granted nothing on it, and no
- * role holds anything on the table itself (the installed-catalog checker, test/support/catalog/verify.ts).
+ * CheckedSchema serves): its rows are then a function of rows the role sees, so the installation grants such a role
+ * SELECT on exactly the table's heading columns, which its programs read in the join's place, the table itself and no
+ * view, so a call locks no view (physical/ddl/roles.ts heldWhole, wholeGrants); a role that sees a relation the
+ * definition reads narrowed, or not at all, is granted nothing on it (the installed-catalog checker,
+ * test/support/catalog/verify.ts).
  *
  * The box is canonical-grants.fixtures.ts: a Document-local join of a place with its note, imported by a live relation
  * at each link's target, across documents, so the join is stored and anonymous; a full role holding every relation
  * whole, whose program reads the live relation, and a partial role holding the places and the links alone. Each case
  * installs the schema as `grizzle generate` drafts it, loads its places, notes and links, and reads the catalog's
- * privileges on the join's whole view and the full role's program's rows.
+ * privileges on the join's table and the full role's program's rows.
  *
- * The oracle is PostgreSQL's: has_table_privilege of each role on the whole view, and the program's rows against the
+ * The oracle is PostgreSQL's: has_any_column_privilege of each role on the join's table, and the program's rows against the
  * rule restated, a read PostgreSQL would refuse with 42501 were the grant missing. The box, exhausted: three places of
  * two documents, a link to each, and a note at each of a drawn set of them, none to all three.
  *
@@ -25,7 +25,7 @@ import type { Reached } from "@bjornpagen/testing/features"
 import { finite } from "@bjornpagen/testing/gen"
 import { assertThat, multisetOf, sizeIs } from "@bjornpagen/testing/matcher"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Formatter, Record as Rec, Result } from "effect"
+import { Array as Arr, Effect, Formatter, Order, Record as Rec, Result } from "effect"
 import { memberCalls } from "#adapter/db/handles.ts"
 import { identifierOf, identity } from "#compiler/core/identity.ts"
 import { isRecord } from "#compiler/core/record.ts"
@@ -46,9 +46,19 @@ import { ownerSession, Substrate, baseSubstrate } from "#test/support/substrate/
 
 type GrantsFeature = "no note at a linked place" | "notes at some linked places"
 
-/** Whether `role` holds SELECT on the view named `view`, by the catalog. */
-const privilegeQuery = `SELECT pg_catalog.has_table_privilege($1::text, c.oid, 'SELECT')
-FROM pg_catalog.pg_class AS c WHERE c.relname = $2::text AND c.relkind = 'v'`
+/** Whether `role` holds SELECT on the table named `table`, and the columns of it it holds SELECT on, by the catalog. */
+const privilegeQuery = `SELECT pg_catalog.has_table_privilege($1::text, c.oid, 'SELECT'),
+pg_catalog.array_to_string(ARRAY(SELECT a.attname::text FROM pg_catalog.pg_attribute AS a
+WHERE a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped
+AND pg_catalog.has_column_privilege($1::text, c.oid, a.attnum, 'SELECT') ORDER BY a.attname COLLATE "C"), ',')
+FROM pg_catalog.pg_class AS c WHERE c.relname = $2::text AND c.relkind = 'r'`
+
+/** How many views read the table named `table`, by the catalog's dependencies of their rules. */
+const viewQuery = `SELECT count(DISTINCT v.oid)::int FROM pg_catalog.pg_class AS c
+JOIN pg_catalog.pg_depend AS d ON d.refclassid = 'pg_catalog.pg_class'::regclass AND d.refobjid = c.oid
+JOIN pg_catalog.pg_rewrite AS w ON d.classid = 'pg_catalog.pg_rewrite'::regclass AND w.oid = d.objid
+JOIN pg_catalog.pg_class AS v ON v.oid = w.ev_class AND v.relkind = 'v'
+WHERE c.relname = $1::text AND c.relkind = 'r'`
 
 /** An anonymous canonical table is granted to the roles seeing its reads whole, read by their programs, and to no other. */
 export const anAnonymousCanonicalTableIsGrantedExactlyToTheRolesThatSeeEveryRelationItReadsWhole =
@@ -87,33 +97,45 @@ export const anAnonymousCanonicalTableIsGrantedExactlyToTheRolesThatSeeEveryRela
 							!Rec.has(installed.installation.owned.relations, join.subject.name),
 							"the join is anonymous: no derived relation names it"
 						)
-						const view = identifierOf(identity.canonicalWholeView(join.digest))
+						const table = identifierOf(identity.view(join.digest))
 						const taken = yield* Substrate
 						const owner = yield* taken.session({
 							...ownerSession(),
 							label: "owner canonical_grants"
 						})
 						const granted = (role: string) =>
-							Effect.map(owner.values(privilegeQuery, [role, view]), (rows) => {
+							Effect.map(owner.values(privilegeQuery, [role, table]), (rows) => {
 								assertThat(
 									rows,
 									sizeIs(1),
-									`the installation holds the join's whole view ${view}, once`
+									`the installation holds the join's table ${table}, once`
 								)
-								return rows[0]?.[0]
+								return { table: rows[0]?.[0], columns: rows[0]?.[1] }
 							})
+						const heading = Arr.join(
+							Arr.sort(
+								Arr.map(
+									join.holding.kind === "stored" ? join.holding.analysis.heading : [],
+									(col) => installed.installation.names.column(join.subject.name, col.name)
+								),
+								Order.String
+							),
+							","
+						)
 						const full = yield* granted(installed.role(built.full))
 						const partial = yield* granted(installed.role(built.partial))
-						assert.equal(
+						assert.deepEqual(
 							full,
-							true,
-							"the full role, which sees the places and the notes whole, holds SELECT on the join's whole view"
+							{ table: false, columns: heading },
+							"the full role, which sees the places and the notes whole, holds SELECT on exactly the join's heading columns, never the table's"
 						)
-						assert.equal(
+						assert.deepEqual(
 							partial,
-							false,
-							"the partial role, which sees no note, holds nothing on the join's whole view"
+							{ table: false, columns: "" },
+							"the partial role, which sees no note, holds nothing on the join's table"
 						)
+						const views = yield* owner.values(viewQuery, [table])
+						assert.deepEqual(views, [[0]], "no view reads the join's table: it has no whole view")
 						yield* loadMigrated(installed, factsOf(c))
 						yield* withServedDb(
 							installed,
@@ -164,9 +186,17 @@ export const anAnonymousCanonicalTableIsGrantedExactlyToTheRolesThatSeeEveryRela
 			},
 			{
 				file: "packages/engine/src/physical/ddl/roles.ts",
-				original: "\tconst anonymous = anonymousTables(checked)\n",
-				replacement: "\tconst anonymous = anonymousTables(checked).slice(0, 0)\n",
-				why: "No role is granted the whole view of the anonymous table its programs read, so the full role's read of the live relation is refused with 42501 as its executor starts."
+				original: "\t...anonymousTables(checked).map((t) => t.name)\n",
+				replacement: "\t...anonymousTables(checked).slice(0, 0).map((t) => t.name)\n",
+				why: "No role is granted SELECT on the anonymous table its programs read, so the full role's read of the live relation is refused with 42501 as its executor starts."
+			},
+			{
+				file: "packages/engine/src/physical/ddl/roles.ts",
+				original:
+					'\t\t\t\t\tr.fields.map((f) => f.column).filter((c) => !holdsColumn(held, relation, "SELECT", c))\n',
+				replacement:
+					'\t\t\t\t\tr.fields.map((f) => f.column).filter((c) => !holdsColumn(held, relation, "SELECT", c)).slice(1)\n',
+				why: "A role holding the join whole is granted SELECT on all but one of its heading's columns: its scope is narrower than the whole view it replaced, which the catalog's column privileges show."
 			}
 		]
 	})

@@ -26,12 +26,18 @@ import { installedState, emptySnapshot } from "#compiler/deploy/snapshot/read.ts
 import type { DeploySnapshot, PriorSnapshot } from "#compiler/deploy/snapshot/types.ts"
 import { draftCodebook, noRenames, reorderRefusal } from "#compiler/ir/codes.ts"
 import { immutableTriggerName, truncateTriggerName } from "#compiler/physical/ddl/immutable.ts"
-import { namedRole, worldNames } from "#compiler/physical/ddl/names.ts"
+import { directView, namedRole, worldNames } from "#compiler/physical/ddl/names.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"
 import type { AnyLogin, AnySchema } from "#compiler/public/schema.ts"
 import { type Owned, type OwnedRole, own, rostersOf } from "#compiler/schema/own.ts"
 import { schemaDescOf } from "#compiler/schema/schema.ts"
-import type { CreatePolicy, CreateView, ObjectName, RoleSetting } from "#compiler/sql/ast.ts"
+import {
+	type CreatePolicy,
+	type CreateView,
+	type ObjectName,
+	policyFilters,
+	type RoleSetting
+} from "#compiler/sql/ast.ts"
 import { and, col, derived, lit, provedSelect, target } from "#compiler/sql/build.ts"
 import { namedQuery } from "#compiler/sql/naming.ts"
 import { printExpr, storedSettingValue } from "#compiler/sql/print.ts"
@@ -641,9 +647,10 @@ const viewOf = (
 		const owned = yield* catalog.owned(role)
 		const names = catalog.installation.names
 		const view = yield* Effect.sync(() =>
-			worldNames(succeeded(namedRole(owned, names.levelSchemas), `role ${role} named`), names).view(
-				entry
-			)
+			directView(
+				succeeded(namedRole(owned, names.levelSchemas), `role ${role} named`),
+				names
+			)(entry)
 		)
 		return Arr.findFirst(
 			catalog.installation.statements,
@@ -829,7 +836,13 @@ const perturbationStatements = (
 						filledStatements(
 							[
 								{ kind: "dropPolicy", name: policy.name, table: policy.table },
-								{ ...policy, filter: and([policy.filter, lit.bool(true)]) }
+								{
+									...policy,
+									admits: {
+										kind: "writes",
+										filter: and([lit.bool(true), ...policyFilters(policy.admits)])
+									}
+								}
 							],
 							catalog.database
 						)

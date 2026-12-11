@@ -42,7 +42,7 @@ import { trusted } from "#compiler/core/trusted.ts"
 import type { FolderOrdinal } from "#compiler/deploy/ledger/ordinal.ts"
 import { codebookOf, writeRuntimeSnapshot } from "#compiler/deploy/snapshot/build.ts"
 import type { DeploySnapshot } from "#compiler/deploy/snapshot/types.ts"
-import { namedRole, roleReadNames, worldNames } from "#compiler/physical/ddl/names.ts"
+import { directView, namedRole, roleReadNames, worldNames } from "#compiler/physical/ddl/names.ts"
 import { sessionSealName } from "#compiler/physical/ddl/session.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"
 import { login as loginBuilder } from "#compiler/program/workload/login.ts"
@@ -1214,18 +1214,16 @@ const worldOver = (
 						if (spec === undefined) {
 							return yield* missing(`role ${role}`)
 						}
+						const named = succeeded(
+							namedRole(ownedRole, v.installation.names.levelSchemas),
+							`role ${role} named`
+						)
 						const read = roleReadNames(
 							v.installation.names,
-							worldNames(
-								succeeded(
-									namedRole(ownedRole, v.installation.names.levelSchemas),
-									`role ${role} named`
-								),
-								v.installation.names
-							),
+							worldNames(named, v.installation.names),
 							ownedRole
 						)
-						const view = read.relation(relation)
+						const view = directView(named, v.installation.names)(relation)
 						const fields = Option.getOrElse(entryFields(v.spec.base, spec, relation), () => [])
 						return {
 							schema: view.schema,

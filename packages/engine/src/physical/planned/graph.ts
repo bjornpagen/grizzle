@@ -59,7 +59,8 @@ import {
 	type SqlStatement,
 	type TableConstraint,
 	tableConstraints,
-	type Update
+	type Update,
+	policyFilters
 } from "#compiler/sql/ast.ts"
 import { domainPredicate } from "#compiler/sql/build.ts"
 import { printedFunction } from "#compiler/sql/print-once.ts"
@@ -1266,7 +1267,9 @@ class Indexed {
 				this.read(s.name).setQuery(s.query)
 				return
 			case "createPolicy":
-				this.read(s.table).expr(s.filter)
+				for (const filter of policyFilters(s.admits)) {
+					this.read(s.table).expr(filter)
+				}
 				return
 			case "createTransitionTrigger":
 				this.triggers.push({

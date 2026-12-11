@@ -254,7 +254,7 @@ export const readBinding = (
 				kind: "served",
 				scope: new AdviceScope(),
 				catalog: artifacts.catalog,
-				grants: roleGrants(artifacts.laws, artifacts.world.checked.world),
+				grants: roleGrants(artifacts.laws, artifacts.world.checked),
 				admits: readAdmitted
 			}
 		: { kind: "advised", scope: new AdviceScope(), catalog: artifacts.catalog }

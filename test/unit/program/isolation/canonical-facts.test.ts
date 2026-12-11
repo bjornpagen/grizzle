@@ -68,9 +68,10 @@ export const aRoleWhoseWritesKeepOrReadAStoredCanonicalRelationIsProvedOverItsFa
 			},
 			{
 				file: "packages/engine/src/program/isolation/member-facts.ts",
-				original: "\t\tfor (const { name } of anonymousTables(world.checked)) {\n",
-				replacement: "\t\tfor (const { name } of anonymousTables(world.checked).slice(0, 0)) {\n",
-				why: "The extractor names no canonical relation's whole view: the link's read-back of Linked, which reads the join through the view the role is granted, fails `facts` by the view's unresolved name; the property fails."
+				original:
+					'\t\t\tc.holding.kind === "stored" && !Object.hasOwn(artifacts.owned.relations, c.subject.name)\n',
+				replacement: "\t\t\tfalse\n",
+				why: "The extractor names no anonymous canonical relation's table: the link's read-back of Linked, which reads the join's table, fails `facts` by the table's unresolved name; the property fails."
 			}
 		]
 	})

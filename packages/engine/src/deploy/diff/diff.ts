@@ -873,6 +873,10 @@ interface CreatedTable {
 	readonly inline: Array<InlineSubcommand>
 }
 
+/** The key of the column `column` of the table `table` (Differ addedColumns). */
+const addedColumnKey = (table: ObjectName, column: string): string =>
+	`${nameKey(table)}\u0000${column}`
+
 /** A table's fill of its set-aside fields (SetAside) in structure.fill, as the visits draft it: its first field, which
  * places it among the fills, and the rest in the order the visits set them aside; and the table's one Structure
  * alteration, which adds each set-aside column (Differ setAside). */
@@ -4430,8 +4434,13 @@ class Differ {
 		const kept = (g: Grantee): boolean => g.kind === "PUBLIC" || roles.has(g.name)
 		const columnsBefore = columnsOf(before)
 		const columnsAfter = columnsOf(after)
+		const recreated = this.addedColumns()
+		/** A column grant the migration grants again whatever its value: on a table Structure takes its privileges from,
+		 * or naming a column Structure adds, a field set aside and filled again among them, which PostgreSQL adds holding
+		 * no privilege (pg_attribute.attacl) whatever its name held before. */
 		const regranted = (c: GrantColumns): boolean =>
-			reset.has(objectKey({ kind: "TABLE", name: c.table }))
+			reset.has(objectKey({ kind: "TABLE", name: c.table })) ||
+			c.columns.some((column) => recreated.has(addedColumnKey(c.table, column)))
 		const changedColumns = new Set(
 			[...new Set([...columnsBefore.keys(), ...columnsAfter.keys()])].filter((key) => {
 				const was = columnsBefore.get(key)
@@ -4492,6 +4501,22 @@ class Differ {
 				}
 			}
 		}
+	}
+
+	/** Each column Structure adds to a table it keeps (`addedColumnKey`): every column an alteration adds, a set-aside
+	 * field's column, which its fill writes and which takes the field's name, among them. */
+	addedColumns(): ReadonlySet<string> {
+		return new Set([
+			...[...this.fills.values()].flatMap((f) =>
+				[f.first, ...f.rest].map((x) => addedColumnKey(f.table, x.column.name))
+			),
+			...[...this.alterations.structure.values()].flatMap((a) =>
+				[a.first, ...a.rest].flatMap((x) => {
+					const column = addedColumn(x)
+					return column === undefined ? [] : [addedColumnKey(a.table, column.name)]
+				})
+			)
+		])
 	}
 
 	/** The keys of the objects whose privileges Structure takes away before Publish grants (privileges.ts objectKey): each

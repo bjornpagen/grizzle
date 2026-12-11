@@ -37,8 +37,8 @@ const countedEntries: ReadonlyArray<
 	readonly [string, { readonly plans: number; readonly compiles: number }]
 > = [
 	["auth gate signIn", { plans: 20, compiles: 6 }],
-	["billing cashier invoice", { plans: 11, compiles: 2 }],
-	["billing cashier pay", { plans: 15, compiles: 4 }],
+	["billing cashier invoice", { plans: 10, compiles: 2 }],
+	["billing cashier pay", { plans: 14, compiles: 4 }],
 	["books bookkeeper record", { plans: 14, compiles: 5 }],
 	["drive drive_reader folderSizes", { plans: 10, compiles: 2 }],
 	["metering meter charge", { plans: 39, compiles: 9 }],

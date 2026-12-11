@@ -1112,12 +1112,15 @@ export const directBranches = (
 		)
 	}
 	/**
-	 * A read of a base table: only one the role writes, every fact through a whole entry and its members through a query
-	 * entry, as row security filters; a raising predicate the reader adds runs only on those, row security's qual first.
+	 * A read of a base table: one the role holds whole, every fact, its column SELECT on the table's declared columns and,
+	 * under row security, its read policy admitting every row (physical/ddl/roles.ts wholeGrants, Reader), no claim read;
+	 * else only one the role writes, every fact through a whole entry and its members through a query entry, as row
+	 * security filters; a raising predicate the reader adds runs only on those, row security's qual first.
 	 */
 	const tableRead = (relation: string, filter: ViewFilter): Arr.NonEmptyReadonlyArray<Branch> => {
 		const at = write(relation)
-		if (at === undefined) {
+		const whole = holdsWhole(state.install, role, relation)
+		if (at === undefined && !whole) {
 			return [refused("42501")]
 		}
 		const spec = relationSpecOf(base, relation)
@@ -1127,12 +1130,14 @@ export const directBranches = (
 			return [refused("other")]
 		}
 		const all = factsIn(session.view, relation)
-		const rows = Arr.filter(all, (f) => member(at.policy, f))
+		const rows = whole || at === undefined ? all : Arr.filter(all, (f) => member(at.policy, f))
 		const answer: Branch =
 			filter.kind === "raise-on" && Arr.some(rows, (r) => sameValue(r[filter.field], filter.value))
 				? refused("other")
 				: { observation: { kind: "rows", rows }, next: state }
-		return underClaims(policyJudgment(at.policy), all.length > 0, () => [answer])
+		return whole || at === undefined
+			? [answer]
+			: underClaims(policyJudgment(at.policy), all.length > 0, () => [answer])
 	}
 	/**
 	 * A call's body once it executes, as it reads the claims: a filter function judges its arguments as its entry's policy

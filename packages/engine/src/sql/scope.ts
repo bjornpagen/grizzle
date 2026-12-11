@@ -1567,9 +1567,12 @@ class ScopeWalk {
 				const frame = new Frame()
 				this.#bind(frame, statement.table.name, undefined, "table", undefined)
 				frame.reachFrom(0)
-				this.#at("filter", () => {
-					this.#expr(statement.filter, query)
-				})
+				if (statement.admits.kind === "writes") {
+					const filter = statement.admits.filter
+					this.#at("filter", () => {
+						this.#expr(filter, query)
+					})
+				}
 				this.#close(frame)
 				return
 			}

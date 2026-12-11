@@ -1009,6 +1009,19 @@ const constantsByBody = everyNode((node) =>
 )
 
 /**
+ * Each recorded CREATE POLICY, a writable entry's before a policy stated what it admits (sql/ast.ts PolicyAdmits), admits
+ * writes under its filter: `{ kind: "writes", filter }` where it held `filter`, as the installation holds it; a whole
+ * read's FOR SELECT policy (physical/ddl/roles.ts Reader) the migration generate drafts from the crossed record creates.
+ */
+const policyAdmits = everyNode((node) => {
+	if (node["kind"] !== "createPolicy" || !Object.hasOwn(node, "filter")) {
+		return node
+	}
+	const { filter, ...rest } = node
+	return { ...rest, admits: { kind: "writes", filter } }
+})
+
+/**
  * Each recorded literal pack, its statement whole, the elements its literal spells among it, is a recorded pack
  * (deploy/snapshot/recorded.ts RecordedPack): the same statement but its elements, which no reader of a record reads and
  * the drift check reads back from its literal.
@@ -1527,6 +1540,14 @@ export const crossings: NonEmptyReadonlyArray<Crossing> = [
 		change:
 			"lane F-UPKEEP-2 stored a derived relation only where a program the installation serves reaches it (analysis/derived/storage.ts, schema/reach.ts ServedReach): snapshot.json's derived facts record the canonical forms the installation stores, decided over every login's served reads (deploy/snapshot/types.ts CompileFacts `storedForms`), which a compile of one login reads back, and manifest.json's live derived relations name `unserved` where they named `lawsAlone` (LiveDerived), which moved the record's type and no record: both are the compile's, which generate writes again and no crossing restates",
 		step: unchanged
+	},
+	{
+		pin: "010977a9e9f4811db651ac17f8aa69a2ce183345",
+		from: "14:b18e7ae647cec8c833427eb1c4d8022c82d96c2fdd5b18495d0b826c0422bd52",
+		to: "14:4b91e4f7212b98f7150d00a11ed4dabcb048306931c42993b766910bf729e059",
+		change:
+			"lane F-LOCKCUT (VIEW-INLINE) made a policy state what it admits (sql/ast.ts PolicyAdmits): a writable entry's FOR ALL policy `{ kind: writes, filter }`, or a whole read's FOR SELECT policy `{ kind: reads }` (physical/ddl/roles.ts Reader); each recorded CREATE POLICY, a writable entry's, admits writes under the filter it held, and the migration generate drafts from the crossed record creates each reader's policy, grants each role holding a relation whole SELECT on its declared columns and drops each anonymous canonical relation's whole view",
+		step: policyAdmits
 	}
 ]
 

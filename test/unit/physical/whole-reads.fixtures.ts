@@ -1,5 +1,5 @@
 /**
- * The box of test/unit/physical/whole-view-alias.test.ts: a chain of four levels installed at its top, Root's content
+ * The box of test/unit/physical/whole-reads.test.ts: a chain of four levels installed at its top, Root's content
  * (Node and Attribute in the sealed unit Package, the shapes of test/unit/derived/served-imports.fixtures.ts), First's
  * Visit, Second's Seen and Top's Note; a login over Root, First or Second, a level below the configured schema, whose
  * one role holds every relation of its level whole; and a closed derivation over the content, each package's test
@@ -105,7 +105,7 @@ const roots = query(root).rule((r) => {
 /** The derivation as a served program's closed import (schema/reach.ts servedImportsOf). */
 const imported: QueryDesc = succeeded(queryInput(roots), "the derivation's Description").desc
 
-const loc = SourceLoc("whole view alias test world", [])
+const loc = SourceLoc("whole reads test world", [])
 
 const descOf = (value: AnySchema) => defined(schemaDescOf(value), "a built schema's Description")
 

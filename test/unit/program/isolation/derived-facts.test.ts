@@ -93,10 +93,10 @@ export const aRoleReadingAStoredDerivedRelationThroughItsWholeViewIsProvedOverIt
 		kills: [
 			{
 				file: "packages/engine/src/program/isolation/member-facts.ts",
-				original: "\t\tfor (const view of world.named.views.values()) {\n",
+				original: "\t\t...artifacts.checked.derived.map((a) => a.name),\n",
 				replacement:
-					'\t\tfor (const view of [...world.named.views.values()].filter((v) => v.relation !== "Rows")) {\n',
-				why: "The extractor resolves no whole view of a relation the role holds no entry of, as before: the read of Rows reads `__<level>`.rows, a table the installation states no fact of, and the member faults `facts`, as qti-pie's result_runner was refused by 54; the property fails."
+					'\t\t...artifacts.checked.derived.filter((a) => a.name !== "Rows").map((a) => a.name),\n',
+				why: "The extractor resolves no table of a stored derived relation the role holds no entry of: the read of Rows reads its table, a table the installation states no fact of, and the member faults `facts`, as qti-pie's result_runner was refused by 54 when it read Rows through a whole view the extractor resolved nowhere; the property fails."
 			},
 			{
 				file: "packages/engine/src/program/isolation/member-facts.ts",

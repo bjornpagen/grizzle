@@ -2492,17 +2492,28 @@ export interface CreateView {
 }
 
 /**
- * CREATE POLICY <name> ON <table> AS PERMISSIVE FOR ALL TO <role> USING (<filter>) WITH CHECK (<filter>): the one
- * policy of a role's writable entry over its table, the same predicate on the rows a statement reads and on the rows
- * it writes.
+ * CREATE POLICY <name> ON <table> AS PERMISSIVE ... TO <role>: what a role's policy on a table admits (`admits`):
+ * - `writes`: a role's writable entry's, `FOR ALL ... USING (<filter>) WITH CHECK (<filter>)`, the same predicate on the
+ *   rows a statement reads and on the rows it writes;
+ * - `reads`: a role's whole read of the table, `FOR SELECT ... USING (true)`, every row to its reads and nothing to a
+ *   write, beside a narrowed writable entry's policy of the role on it, whose writes stay its own.
  */
 export interface CreatePolicy {
 	readonly kind: "createPolicy"
 	readonly name: string
 	readonly table: ObjectName
 	readonly role: string
-	readonly filter: Expr
+	readonly admits: PolicyAdmits
 }
+
+/** What a policy admits (CreatePolicy `admits`). */
+export type PolicyAdmits =
+	| { readonly kind: "writes"; readonly filter: Expr }
+	| { readonly kind: "reads" }
+
+/** The predicates a policy states over its table's row (PolicyAdmits): a writable entry's filter; none for a read's. */
+export const policyFilters = (admits: PolicyAdmits): ReadonlyArray<Expr> =>
+	admits.kind === "writes" ? [admits.filter] : []
 
 export interface DropPolicy {
 	readonly kind: "dropPolicy"

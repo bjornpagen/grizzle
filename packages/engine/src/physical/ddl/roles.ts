@@ -113,8 +113,10 @@ import type {
 	Expr,
 	FunctionName,
 	Grant,
+	GrantColumns,
 	Grantee,
 	ObjectName,
+	PolicyAdmits,
 	Privilege,
 	RoleSetting,
 	Select,
@@ -380,13 +382,12 @@ const roleRelation =
 interface ViewPlan {
 	readonly create: Extract<SqlStatement, { readonly kind: "createView" }>
 	readonly reads: ReadonlyArray<Node<"setup" | "structure">>
-	readonly heading: ReadonlyArray<HeadingColumn>
+	readonly heading: NonEmptyReadonlyArray<HeadingColumn>
 }
 
-/** The view of a whole entry: every column of its table, in heading order, each closed id with
- * its decoded column after it, its table named by the alias its relation's whole view's body names it by
- * (sql/naming.ts wholeViewAlias), under which PostgreSQL plans the table in the level that reads the view
- * once it flattens it, and the binding names its read (sql/bind.ts BindView `whole`). */
+/** The whole view of a whole entry, Direct SQL's read of it: every column of its table, in heading order, each closed
+ * id with its decoded column after it, its table named by an alias of its own (sql/naming.ts wholeViewAlias); no
+ * statement grizzle compiles reads it (addWholeViews). */
 const wholeView = (
 	b: InstallBuilder,
 	name: ObjectName,
@@ -486,18 +487,17 @@ const wholeViewOf = (b: InstallBuilder, name: ObjectName, r: ViewedWhole): ViewP
 interface WholeViewObject {
 	readonly create: Extract<SqlStatement, { readonly kind: "createView" }>
 	readonly node: Node<"publish">
-	readonly heading: ReadonlyArray<HeadingColumn>
+	readonly heading: NonEmptyReadonlyArray<HeadingColumn>
 	readonly schema: { readonly name: string; readonly node: Node<"publish"> }
 }
 
 /**
- * The whole views of the installation, by their relations' declared names: one per stored relation or stored derived
- * relation some role of `roles` holds whole, named as that role's names name it (names.ts RoleViewName `whole`), the
- * relation's name in its level's schema of whole views, and one per anonymous canonical relation some role reads
- * (`anonymousTables`), named by its form (names.ts InstallNames canonicalWholeView), created once with that schema,
- * owned by the owner. A whole view
- * is its relation's alone, the same view whichever role holds it: every role holding the relation is granted SELECT on
- * it (addRole), and no other.
+ * The whole views of the installation, Direct SQL's read of a relation a role holds whole (docs/access.md), by their
+ * relations' declared names: one per stored relation or stored derived relation some role of `roles` holds whole,
+ * named as that role's names name it (names.ts RoleViewName `whole`), the relation's name in its level's schema of whole
+ * views, created once with that schema, owned by the owner. No statement grizzle compiles reads one: a role's
+ * statements read the table itself (addRole holdWhole). A whole view is its relation's alone, the same view whichever
+ * role holds it: every role holding the relation is granted SELECT on it (addRole), and no other.
  */
 const addWholeViews = (
 	b: InstallBuilder,
@@ -521,14 +521,6 @@ const addWholeViews = (
 				return missing(`physical: the whole entry ${r.entry.name} is named no whole view`)
 			}
 			held.set(r.entry.name, { view, plan: (name) => wholeViewOf(b, name, r) })
-		}
-		for (const t of anonymousTables(checked)) {
-			if (!held.has(t.name)) {
-				held.set(t.name, {
-					view: b.names.canonicalWholeView(t.name),
-					plan: (name) => wholeView(b, name, t.name, t.heading, b.readObjects(t.name))
-				})
-			}
 		}
 	}
 	const schemas = new Map<string, WholeViewObject["schema"]>()
@@ -811,6 +803,38 @@ type TableGrant =
 			readonly columns: NonEmptyReadonlyArray<string>
 	  }
 
+/**
+ * `statements` with each column grant of one grantee, privilege and table one statement, the first of them, holding
+ * every column the later ones name: a migration reads a column grant as one unit of its grantee, privilege and table,
+ * its columns its value (deploy/diff/diff.ts grants), so a role's entry, family, whole-read and copy grants of one
+ * privilege on one table print as the one grant PostgreSQL holds of them. Every other statement stands as it is.
+ */
+const unitedColumnGrants = (
+	statements: ReadonlyArray<SqlStatement>
+): ReadonlyArray<SqlStatement> => {
+	const keyOf = (g: GrantColumns): string => `${g.to}\u0000${g.privilege}\u0000${nameKey(g.table)}`
+	const united = new Map<string, NonEmptyReadonlyArray<string>>()
+	for (const s of statements) {
+		if (s.kind === "grantColumns") {
+			united.set(
+				keyOf(s),
+				s.columns.reduce<NonEmptyReadonlyArray<string>>(
+					(columns, c) => (columns.includes(c) ? columns : extendNonEmpty(columns, [c])),
+					united.get(keyOf(s)) ?? [s.columns[0]]
+				)
+			)
+		}
+	}
+	const printed = new Set<string>()
+	return statements.flatMap((s): ReadonlyArray<SqlStatement> => {
+		if (s.kind !== "grantColumns" || printed.has(keyOf(s))) {
+			return s.kind === "grantColumns" ? [] : [s]
+		}
+		printed.add(keyOf(s))
+		return [{ ...s, columns: defined(united.get(keyOf(s)), `the columns of ${keyOf(s)}`) }]
+	})
+}
+
 /** The statement of a TableGrant to the role `to`, its relation by its installed table. */
 const grantStatement =
 	(b: InstallBuilder, to: string) =>
@@ -995,6 +1019,13 @@ interface Writer {
 }
 
 /**
+ * A role's read of a table it holds whole and holds no writer of every row on (addRole): under row security its
+ * statements read every row of it, as its whole view showed them (addRowSecurity, `FOR SELECT ... USING (true)`), while
+ * a narrowed writer of the role on it keeps its writes to its membership.
+ */
+type Reader = Pick<Writer, "relation" | "role" | "roleObject">
+
+/**
  * The writers of every other table a role's grants let it write (roleTableGrants, the one list its GRANTs print), each a
  * writer of every row: a member whose copies of an owner the role updates its update rewrites (copyGrants), or one
  * whose successors its family statements set, columns its family's laws hold to their owner and their siblings, so no
@@ -1031,6 +1062,7 @@ interface RoleOutcome {
 	readonly installed: InstalledRole
 	readonly vector: boolean
 	readonly writers: ReadonlyArray<Writer>
+	readonly readers: ReadonlyArray<Reader>
 	readonly schemas: ReadonlyArray<string>
 	readonly views: ReadonlyArray<ObjectName>
 }
@@ -1357,16 +1389,58 @@ const copyGrants = (
 }
 
 /**
- * The grants a role's entries (`entryGrants`, each its write plan's, `writePlan`) and families (`familyGrants`) state,
- * which its copy grants close over (`copyGrants`).
+ * The SELECT a role holds on the table of each relation it holds whole, `whole` (`heldWhole`), beyond what its entries
+ * and families hold of it (`written`, `holds`; a whole writer's table SELECT holds every column): exactly the
+ * relation's fields' columns, every row and column its whole view shows and no law column grizzle adds beside them, so
+ * its statements read the table itself (physical/ddl/names.ts worldNames) and a call locks no view (PostgreSQL 19 locks
+ * a view's range-table entry at every run of a cached plan, plancache.c AcquireExecutorLocks).
+ */
+const wholeGrants = (
+	model: LawModel,
+	written: ReadonlyArray<RoleWrite>,
+	holds: ReadonlyArray<OwnerHold>,
+	whole: ReadonlyArray<string>
+): ReadonlyArray<TableGrant> => {
+	const held = foldGrants([
+		...written.flatMap((w) => entryGrants(model.natives, w)),
+		...familyGrants(model, written, holds)
+	])
+	return whole.flatMap((relation) => {
+		const r = defined(model.theory.relations[relation], `the relation ${relation}, held whole`)
+		return r.kind === "closed"
+			? missing(`physical: the closed relation ${relation} has no table a role holds whole`)
+			: columnsGrant(
+					relation,
+					"SELECT",
+					r.fields.map((f) => f.column).filter((c) => !holdsColumn(held, relation, "SELECT", c))
+				)
+	})
+}
+
+/**
+ * The relations a role holds whole that it reads by their tables (`wholeGrants`): each whole entry's stored or stored
+ * derived relation, and each anonymous canonical table it reads (`anonymousTables`), in that order.
+ */
+const heldWhole = (checked: CheckedSchema<RoleWorld>): ReadonlyArray<string> => [
+	...checked.entries
+		.map(roleRelation(checked))
+		.flatMap((r) => (r.kind === "stored" || r.kind === "derived" ? [r.entry.name] : [])),
+	...anonymousTables(checked).map((t) => t.name)
+]
+
+/**
+ * The grants a role's entries (`entryGrants`, each its write plan's, `writePlan`), families (`familyGrants`) and whole
+ * reads (`wholeGrants`) state, which its copy grants close over (`copyGrants`).
  */
 const baseGrants = (
 	model: LawModel,
 	written: ReadonlyArray<RoleWrite>,
-	holds: ReadonlyArray<OwnerHold>
+	holds: ReadonlyArray<OwnerHold>,
+	whole: ReadonlyArray<string>
 ): ReadonlyArray<TableGrant> => [
 	...written.flatMap((w) => entryGrants(model.natives, w)),
-	...familyGrants(model, written, holds)
+	...familyGrants(model, written, holds),
+	...wholeGrants(model, written, holds, whole)
 ]
 
 /**
@@ -1377,30 +1451,35 @@ const baseGrants = (
 const roleTableGrants = (
 	model: LawModel,
 	written: ReadonlyArray<RoleWrite>,
-	holds: ReadonlyArray<OwnerHold>
+	holds: ReadonlyArray<OwnerHold>,
+	whole: ReadonlyArray<string>
 ): ReadonlyArray<TableGrant> => {
-	const base = baseGrants(model, written, holds)
+	const base = baseGrants(model, written, holds, whole)
 	return [...base, ...copyGrants(model, base)]
 }
 
-/** The RoleGrants of a role's world over `model` (see RoleGrants), each column by its installed identifier: every grant
- * its installation states on its base's tables (`roleTableGrants`), folded. */
-export const roleGrants = (model: LawModel, world: RoleWorld): RoleGrants => {
-	const written = [...world.writes.values()]
-	return foldGrants(roleTableGrants(model, written, ownerHolds(model, written)))
+/** The RoleGrants of a role over `model` (see RoleGrants), each column by its installed identifier: every grant its
+ * installation states on its base's tables (`roleTableGrants`), folded. */
+export const roleGrants = (model: LawModel, checked: CheckedSchema<RoleWorld>): RoleGrants => {
+	const written = [...checked.world.writes.values()]
+	return foldGrants(roleTableGrants(model, written, ownerHolds(model, written), heldWhole(checked)))
 }
 
 /** The installed identifier of a native column: a field's column, a law column's own. */
 const nativeIdent = (c: NativeColumn): string => (c.kind === "field" ? c.field.column : c.column)
 
 /**
- * Whether a role holds UPDATE on a column of a relation, as its grants hold it (`roleGrants`): what an UPDATE the role
- * runs may assign, its anchor among them (laws/model/generation.ts).
+ * Whether a role holds UPDATE on a column of a relation, as its grants hold it (`roleTableGrants`): what an UPDATE the
+ * role runs may assign, its anchor among them (laws/model/generation.ts). Its whole reads grant SELECT alone
+ * (`wholeGrants`), so its writes and families decide it.
  */
 export const roleUpdates = (
 	model: LawModel,
 	world: RoleWorld
-): ((relation: string, column: string) => boolean) => updatesOf(roleGrants(model, world))
+): ((relation: string, column: string) => boolean) => {
+	const written = [...world.writes.values()]
+	return updatesOf(foldGrants(roleTableGrants(model, written, ownerHolds(model, written), [])))
+}
 
 /**
  * The table privileges a role holds on each relation of its base, by the relation's name (`roleGrants`), a column
@@ -1410,8 +1489,7 @@ export const roleUpdates = (
 export const grantedPrivileges = (
 	model: LawModel,
 	checked: CheckedSchema<RoleWorld>
-): ReadonlyMap<string, ReadonlySet<TablePrivilege>> =>
-	privilegesOf(roleGrants(model, checked.world))
+): ReadonlyMap<string, ReadonlySet<TablePrivilege>> => privilegesOf(roleGrants(model, checked))
 
 /** The table privileges `grants` hold on each relation, a column privilege counting as its table's (`grantedPrivileges`). */
 const privilegesOf = (grants: RoleGrants): ReadonlyMap<string, ReadonlySet<TablePrivilege>> =>
@@ -1425,7 +1503,7 @@ const privilegesOf = (grants: RoleGrants): ReadonlyMap<string, ReadonlySet<Table
  * statement of the role reads its table wherever its form stands (ir/derived.ts servedDag). A role that sees a relation
  * one reads narrowed reads none of its table.
  */
-export const anonymousTables = (
+const anonymousTables = (
 	checked: CheckedSchema<RoleWorld>
 ): ReadonlyArray<{
 	readonly name: string
@@ -1669,11 +1747,18 @@ const addRole = (
 	const viewStatements: Array<SqlStatement> = []
 	const viewSchemas = new Map<string, Node<"publish">>()
 	const queries: Array<Extract<RoleRelation, { readonly kind: "world" }>> = []
-	/** The whole view of the relation `name` read: its heading's domains used, the view read and created before the
-	 * role's grants, with its schema. */
+	/** The relation `name` the role holds whole, `heading` its columns, its statements reading its table itself by the
+	 * SELECT its grants hold of it (`wholeGrants`): its heading's domains used, its table created before the role's
+	 * grants. */
+	const holdWhole = (name: string, heading: NonEmptyReadonlyArray<HeadingColumn>): void => {
+		columnDomains(b, heading, use)
+		appendAll(after, b.readObjects(name))
+	}
+	/** The whole view of the relation `name`, Direct SQL's read of it (docs/access.md), granted SELECT, created before the
+	 * role's grants, with its schema; the role's statements read the table (holdWhole). */
 	const readWhole = (name: string): void => {
 		const view = defined(whole.get(name), `the whole view of ${name}`)
-		columnDomains(b, view.heading, use)
+		holdWhole(name, view.heading)
 		read.push(view.create.name)
 		viewStatements.push(view.create)
 		viewSchemas.set(view.schema.name, view.schema.node)
@@ -1693,11 +1778,11 @@ const addRole = (
 				break
 		}
 	}
-	/** Each anonymous canonical table the role reads (`anonymousTables`), through its whole view (addWholeViews, names.ts
-	 * InstallNames canonicalWholeView), granted SELECT on it, with USAGE on its schema. */
+	/** Each anonymous canonical table the role reads (`anonymousTables`), which no Direct SQL names, so it has no view:
+	 * held whole, its table read by its statements alone. */
 	const anonymous = anonymousTables(checked)
-	for (const { name } of anonymous) {
-		readWhole(name)
+	for (const { name, heading } of anonymous) {
+		holdWhole(name, heading)
 	}
 	/** Its own schema, of its query entries' views, which it holds exactly when it holds a query entry. */
 	const ownSchema: Array<string> = []
@@ -1777,11 +1862,13 @@ const addRole = (
 		})
 	}
 	const holds = ownerHolds(b.model, written)
+	const wholeHeld = heldWhole(checked)
 	appendAll(
 		grants,
 		[
 			...familyGrants(b.model, written, holds),
-			...copyGrants(b.model, baseGrants(b.model, written, holds))
+			...wholeGrants(b.model, written, holds, wholeHeld),
+			...copyGrants(b.model, baseGrants(b.model, written, holds, wholeHeld))
 		].map(grantStatement(b, theory))
 	)
 	for (const hold of holds) {
@@ -1815,10 +1902,17 @@ const addRole = (
 		role.name,
 		{ role: named, roleObject },
 		writers,
-		roleTableGrants(b.model, written, holds)
+		roleTableGrants(b.model, written, holds, wholeHeld)
 	)) {
 		writers.push(writer)
 	}
+	/** Each table it holds whole and holds no writer of every row on, which it reads every row of under row security
+	 * (Reader, addRowSecurity): a writer of every row's policy already admits them. */
+	const readers: ReadonlyArray<Reader> = wholeHeld.flatMap((relation) =>
+		writers.some((w) => w.relation === relation && w.membership.kind === "every")
+			? []
+			: [{ relation, role: named, roleObject }]
+	)
 	after.push(b.refusal, b.session.entry, b.session.reader)
 
 	const privileges: Array<ManifestStatement> = [
@@ -1836,7 +1930,7 @@ const addRole = (
 	if (isNonEmpty(read)) {
 		privileges.push(grant(["SELECT"], { kind: "TABLE", names: read }))
 	}
-	appendAll(privileges, grants)
+	appendAll(privileges, unitedColumnGrants(grants))
 	privileges.push(grant(["EXECUTE"], { kind: "FUNCTION", names: [refusalFunction(b.schema)] }))
 	privileges.push(
 		grant(["EXECUTE"], {
@@ -1890,6 +1984,7 @@ const addRole = (
 		},
 		vector: use.vector,
 		writers,
+		readers,
 		schemas: ownSchema,
 		views: ownViews
 	}
@@ -1907,6 +2002,7 @@ const addLogin = (
 	readonly installed: InstalledLogin
 	readonly vector: boolean
 	readonly writers: RoleOutcome["writers"]
+	readonly readers: RoleOutcome["readers"]
 	readonly schemas: ReadonlyArray<string>
 	readonly views: ReadonlyArray<ObjectName>
 } => {
@@ -1988,6 +2084,7 @@ const addLogin = (
 		},
 		vector: outcomes.some((o) => o.vector),
 		writers: outcomes.flatMap((o) => o.writers),
+		readers: outcomes.flatMap((o) => o.readers),
 		schemas: outcomes.flatMap((o) => o.schemas),
 		views: outcomes.flatMap((o) => o.views)
 	}
@@ -2003,39 +2100,70 @@ const predicateOf = (membership: Membership): Expr => {
 	}
 }
 
-/** A writer's policy on the table it writes, named for its role and the table: `FOR ALL TO <role> USING (m) WITH CHECK
- * (m)`, m its predicate, after the table, the role and the filter function the predicate calls. */
-const addPolicy = (b: InstallBuilder, w: Writer): Node<"publish"> => {
-	const named = identity.policy(w.role, w.relation)
-	const ddl: SqlStatement = {
-		kind: "createPolicy",
-		name: b.name(named),
-		table: b.names.relation(w.relation),
-		role: identifierOf(w.role),
-		filter: predicateOf(w.membership)
-	}
-	return b.add(
+/** A policy of a role on a table, `named`, admitting `admits` (CreatePolicy), the enforcement of `what`, after the
+ * table, the role and the filter function its predicate calls. */
+const addPolicyOf = (
+	b: InstallBuilder,
+	holder: Reader,
+	named: Identity<"policy">,
+	admits: PolicyAdmits,
+	what: string
+): Node<"publish"> =>
+	b.add(
 		{
 			kind: "policy",
 			ident: {
 				kind: "policy",
-				schema: b.names.levelOf(w.relation),
-				relation: b.names.relationNamed(w.relation),
+				schema: b.names.levelOf(holder.relation),
+				relation: b.names.relationNamed(holder.relation),
 				name: named
 			},
-			ddl: [ddl],
-			reasons: [enforcement(`the writable entry ${w.entry}`)],
+			ddl: [
+				{
+					kind: "createPolicy",
+					name: b.name(named),
+					table: b.names.relation(holder.relation),
+					role: identifierOf(holder.role),
+					admits
+				}
+			],
+			reasons: [enforcement(what)],
 			phase: "publish"
 		},
-		[b.table(w.relation), w.roleObject]
+		[b.table(holder.relation), holder.roleObject]
 	)
-}
 
-/** Row security on each table some writer narrows, after every writer's policy on it, and on no other table. Under row
- * security a role with no policy on a table reads and writes none of its rows, so every writer of such a table holds
- * its policy, TRUE for one that holds every row. A table no writer narrows has neither row security nor a policy: each
- * policy would be TRUE, which admits exactly what the role's grants admit, so the grants alone decide its writes. */
-const addRowSecurity = (b: InstallBuilder, writers: ReadonlyArray<Writer>): void => {
+/** A writer's policy on the table it writes, named for its role and the table: `FOR ALL TO <role> USING (m) WITH CHECK
+ * (m)`, m its predicate. */
+const addPolicy = (b: InstallBuilder, w: Writer): Node<"publish"> =>
+	addPolicyOf(
+		b,
+		w,
+		identity.policy(w.role, w.relation),
+		{ kind: "writes", filter: predicateOf(w.membership) },
+		`the writable entry ${w.entry}`
+	)
+
+/** A reader's policy on the table it holds whole (Reader): `FOR SELECT TO <role> USING (true)`, every row, no write. */
+const addReadPolicy = (b: InstallBuilder, r: Reader): Node<"publish"> =>
+	addPolicyOf(
+		b,
+		r,
+		identity.readPolicy(r.role, r.relation),
+		{ kind: "reads" },
+		`the whole read of ${r.relation}`
+	)
+
+/** Row security on each table some writer narrows, after every writer's and reader's policy on it, and on no other
+ * table. Under row security a role with no policy on a table reads and writes none of its rows, so every writer of such
+ * a table holds its policy, TRUE for one that holds every row, and every reader of it its read of every row (Reader). A
+ * table no writer narrows has neither row security nor a policy: each policy would be TRUE, which admits exactly what
+ * the role's grants admit, so the grants alone decide its reads and writes. */
+const addRowSecurity = (
+	b: InstallBuilder,
+	writers: ReadonlyArray<Writer>,
+	readers: ReadonlyArray<Reader>
+): void => {
 	const byTable = [...Map.groupBy(writers, (w) => w.relation)].toSorted(([x], [y]) =>
 		compareStrings(x, y)
 	)
@@ -2043,7 +2171,10 @@ const addRowSecurity = (b: InstallBuilder, writers: ReadonlyArray<Writer>): void
 		if (on.every((w) => w.membership.kind === "every")) {
 			continue
 		}
-		const policies = on.map((w) => addPolicy(b, w))
+		const policies = [
+			...on.map((w) => addPolicy(b, w)),
+			...readers.filter((r) => r.relation === relation).map((r) => addReadPolicy(b, r))
+		]
 		b.add(
 			{
 				kind: "rowSecurity",
@@ -2210,6 +2341,7 @@ export const addWorlds = (
 	const schemas = [...new Set([...whole.values()].map((v) => v.schema.name))]
 	const views = [...whole.values()].map((v) => v.create.name)
 	const writers: Array<Writer> = []
+	const readers: Array<Reader> = []
 	for (const login of logins) {
 		/** The functions a role calls, each once, by its object: the stamp function of each head of a relation its
 		 * grants let it insert into (grantedPrivileges), which every insert of the relation that stamps the head calls,
@@ -2250,6 +2382,7 @@ export const addWorlds = (
 		appendAll(schemas, added.schemas)
 		appendAll(views, added.views)
 		appendAll(writers, added.writers)
+		appendAll(readers, added.readers)
 		const settings = (list: ReadonlyArray<RoleSetting>): ReadonlyArray<LoginDefault> =>
 			list.map((setting) => ({ role: added.installed.role, setting }))
 		appendAll(loginDefaults, settings([...roleDefaultSettings, ...slaSettings(login.login.sla)]))
@@ -2257,7 +2390,7 @@ export const addWorlds = (
 			appendAll(searchDefaults, settings(searchPolicySettings))
 		}
 	}
-	addRowSecurity(b, writers)
+	addRowSecurity(b, writers, readers)
 	return {
 		roleDefaults: [
 			...(isNonEmpty(loginDefaults) ? [{ setup: [], defaults: loginDefaults }] : []),

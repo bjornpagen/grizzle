@@ -13,7 +13,6 @@ import type {
 import type { BindTable, ReadCatalog } from "#compiler/sql/bind.ts"
 import { col, lit, provedSelect, target, types } from "#compiler/sql/build.ts"
 import { assignments, ungenerated } from "#compiler/sql/generation.ts"
-import { wholeViewAlias } from "#compiler/sql/naming.ts"
 
 /** T's table, its relation T of the fields a and b, and V, a view of the role's over it. */
 const table: ObjectName = { schema: "s", name: "t" }
@@ -28,13 +27,10 @@ const bound: BindTable = {
 	namedFamilies: new Map()
 }
 
-/** The catalog a served statement is bound over: T a table, V a view (ReadCatalog). */
+/** The catalog a served statement is bound over: T a table, V a view PostgreSQL plans apart (ReadCatalog). */
 export const catalog: ReadCatalog = {
-	table: (key) => (key === "s\u0000t" || key === "s\u0000v" ? bound : undefined),
-	view: (key) =>
-		key === "s\u0000v"
-			? { kind: "whole", table: bound, alias: wholeViewAlias(table), columns: new Map() }
-			: undefined,
+	table: (key) => (key === "s\u0000t" ? bound : undefined),
+	view: (key) => (key === "s\u0000v" ? { kind: "apart" } : undefined),
 	fired: () => undefined,
 	domainContains: () => false,
 	installed: new Set(["s"]),

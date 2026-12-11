@@ -90,7 +90,6 @@ import {
 	windowOf,
 	rowCount
 } from "#compiler/sql/build.ts"
-import { wholeViewAlias } from "#compiler/sql/naming.ts"
 import type {
 	JoinedMember,
 	JoinMember,
@@ -122,8 +121,6 @@ export type BindFeature =
 	| "a derived table joined to an earlier item by a hash"
 	| "a derived table over a stored read that no key of it binds, joined to an earlier item by a hash"
 	| "a derived table read per earlier row at its stored read's key"
-	| "a whole view's read named by its body's alias"
-	| "a whole view read twice at one level, the second a level of its own"
 	| "a context source's row named by the scope, its level's one item"
 	| "a world view's read planned under its body's aliases, the reader's qual pushed past its barrier"
 	| "a world view's read whose qual its barrier keeps out"
@@ -161,8 +158,6 @@ export const bindFeatures = [
 	"a derived table joined to an earlier item by a hash",
 	"a derived table over a stored read that no key of it binds, joined to an earlier item by a hash",
 	"a derived table read per earlier row at its stored read's key",
-	"a whole view's read named by its body's alias",
-	"a whole view read twice at one level, the second a level of its own",
 	"a context source's row named by the scope, its level's one item",
 	"a world view's read planned under its body's aliases, the reader's qual pushed past its barrier",
 	"a world view's read whose qual its barrier keeps out",
@@ -443,17 +438,6 @@ const uTable: BindTable = {
 	namedFamilies: new Map()
 }
 
-/** The alias T's whole view's body names T by, which PostgreSQL plans T under where it flattens the view. */
-export const tViewAlias = wholeViewAlias({ schema: "app", name: "t" })
-
-/** T's whole view, `app.t_whole`, every column of T as itself (sql/bind.ts BindView `whole`). */
-const tWhole: BindView = {
-	kind: "whole",
-	table: tTable,
-	alias: tViewAlias,
-	columns: new Map(Arr.map(["a", "b", "f", "v", "d"], (c) => [c, c] as const))
-}
-
 /**
  * X(a, c1, k, s) keyed by k: a, c1 and k integers of many values each, one of them a field named as a derived table's
  * generated column, `c1`; s a search document, which a GIN index serves.
@@ -535,19 +519,17 @@ const worldOf = (name: string, leaky: ReadonlyArray<string>): BindView => ({
 })
 
 /**
- * The catalog of T and S, of the schema `app`, T's whole view `app.t_whole`, its world views `app.t_world` and
- * `app.t_leaky`, and no trigger function.
+ * The catalog of T and S, of the schema `app`, T's world views `app.t_world` and `app.t_leaky`, and no trigger
+ * function.
  */
 export const catalog: ReadCatalog = {
 	table: tablesOnly.table,
 	view: (key) =>
-		key === nameKey({ schema: "app", name: "t_whole" })
-			? tWhole
-			: key === nameKey({ schema: "app", name: "t_world" })
-				? worldOf("t_world", [])
-				: key === nameKey({ schema: "app", name: "t_leaky" })
-					? worldOf("t_leaky", ["wa"])
-					: undefined,
+		key === nameKey({ schema: "app", name: "t_world" })
+			? worldOf("t_world", [])
+			: key === nameKey({ schema: "app", name: "t_leaky" })
+				? worldOf("t_leaky", ["wa"])
+				: undefined,
 	fired: () => undefined,
 	domainContains: tablesOnly.domainContains,
 	installed: tablesOnly.installed,
@@ -573,8 +555,7 @@ type FixedColumn = "a" | "b" | "f" | "v" | "d"
 
 /**
  * Where a case reads T: its level's own top, its first literal equality stated twice; after S, joined to it at b; beneath S's EXISTS at a; through a window;
- * inside groups by b, a derived table S is joined to at b, over T itself or over a MATERIALIZED CTE of T's rows; or
- * through T's whole view at its level's top, once, or twice, the second read whole beside the first; or none, a
+ * inside groups by b, a derived table S is joined to at b, over T itself or over a MATERIALIZED CTE of T's rows; or none, a
  * session's context read instead, its claims document's row written `m`; or in the first arm of a UNION ALL with S's, the statement's own or a derived
  * table its top reads; or in a MATERIALIZED CTE beside a read of S an EXISTS or a NOT EXISTS of its WHERE tests at b
  * against S's key, over that CTE or over a VALUES list (`exists`); or in a LATERAL derived table fenced by OFFSET 0
@@ -593,7 +574,6 @@ type Place =
 	| { readonly kind: "sublink" }
 	| { readonly kind: "window"; readonly at: "a" | "b" }
 	| { readonly kind: "joined"; readonly over: "stored" | "cte" }
-	| { readonly kind: "viewed"; readonly reads: 1 | 2 }
 	| { readonly kind: "context" }
 	| { readonly kind: "world"; readonly leaky: boolean }
 	| { readonly kind: "union"; readonly at: "top" | "derived" | "parenthesized" }
@@ -633,8 +613,6 @@ const places: Arr.NonEmptyReadonlyArray<Place> = [
 	{ kind: "window", at: "b" },
 	{ kind: "joined", over: "stored" },
 	{ kind: "joined", over: "cte" },
-	{ kind: "viewed", reads: 1 },
-	{ kind: "viewed", reads: 2 },
 	{ kind: "context" },
 	{ kind: "world", leaky: false },
 	{ kind: "world", leaky: true },
@@ -1089,17 +1067,6 @@ export const statementOf = (c: BindCase): Select => {
 					"a read of T's world view"
 				)
 			)
-		case "viewed": {
-			const viewRead = table("app", "t_whole", "t")
-			return select(
-				keyedSet(
-					[target(col("t", "b"))],
-					c.place.reads === 1 ? [viewRead] : [viewRead, table("app", "t_whole", "u")],
-					fixed,
-					"a read of T through its whole view"
-				)
-			)
-		}
 		case "joined": {
 			const grouping = c.place.over === "stored" ? "t" : "c"
 			const counted: OperandSelect = operandSelect(
@@ -1310,10 +1277,6 @@ export const specified = (c: BindCase): SpecifiedRead => {
 			return { kind: "whole" }
 		case "world":
 			return c.place.leaky ? { kind: "whole" } : { kind: "index", probe: false, bound: ["a"] }
-		case "viewed": {
-			const many = Arr.some(held, (f) => f !== "f")
-			return many ? { kind: "index", probe: false, bound: sorted(held) } : { kind: "whole" }
-		}
 		case "joined": {
 			if (c.place.over === "stored" && Arr.contains(held, "a")) {
 				return { kind: "index", probe: false, bound: sorted(["b", ...held]) }
@@ -1346,8 +1309,8 @@ export const specified = (c: BindCase): SpecifiedRead => {
 }
 
 /**
- * How the plan of a read through T's whole view names it: the top level's items, by alias, and the items of every level
- * the scope named, each level's aliases in order.
+ * How the plan of a read through one of T's world views names it: the top level's items, by alias, and the items of
+ * every level the scope named, each level's aliases in order.
  */
 export const viewedLevels = (
 	plan: ReadPlan<AccessIndexRequest>

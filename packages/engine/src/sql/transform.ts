@@ -1628,8 +1628,17 @@ export class Transform {
 			}
 			case "createPolicy": {
 				const table = this.name(s.table, "relation")
-				const filter = this.expr(s.filter)
-				return table === s.table && filter === s.filter ? s : { ...s, table, filter }
+				const admits = s.admits
+				switch (admits.kind) {
+					case "writes": {
+						const filter = this.expr(admits.filter)
+						return table === s.table && filter === admits.filter
+							? s
+							: { ...s, table, admits: { kind: "writes", filter } }
+					}
+					case "reads":
+						return table === s.table ? s : { ...s, table }
+				}
 			}
 			case "dropPolicy":
 			case "grantColumns": {

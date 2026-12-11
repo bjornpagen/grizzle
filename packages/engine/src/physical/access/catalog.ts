@@ -21,7 +21,6 @@
  */
 import { defect } from "@bjornpagen/grizzle-text/base/invariant"
 import { guarantees } from "#compiler/check/refinement/index.ts"
-import { catchCompileError } from "#compiler/core/canonical.ts"
 import { identifierOf, identity } from "#compiler/core/identity.ts"
 import type { TypeName, TypeRef } from "#compiler/core/literal.ts"
 import { relationKeys } from "#compiler/ir/law.ts"
@@ -80,7 +79,6 @@ import type {
 	WorldBinding
 } from "#compiler/sql/bind.ts"
 import { namedType, types as pgTypes } from "#compiler/sql/build.ts"
-import { wholeViewAlias } from "#compiler/sql/naming.ts"
 import {
 	holdsEquality,
 	type IndexColumn,
@@ -191,10 +189,10 @@ const apartView: BindView = { kind: "apart" }
  * level each relation is installed in, which holds the row type of a hash index over its byte strings, and each head's
  * table's (physical/ddl/stamps.ts headTables); and the types its columns are declared by (`fieldTypes`, `lawTypes`).
  */
-type CatalogNames = PhysicalNames & Pick<InstallNames, "wholeView" | "levelOf" | "head">
+type CatalogNames = PhysicalNames & Pick<InstallNames, "levelOf" | "head" | "levels">
 
 /**
- * The stored tables, head tables and whole views of a law model under its installed names, each by its name's key
+ * The stored tables and head tables of a law model under its installed names, each by its name's key
  * (`lawCatalogOf`): what every catalog over the model reads (`catalogOver`), beside the world views of the role it
  * binds for, which no relation of the model holds, so one walk of the model's relations serves every role's catalog,
  * where each served compile walked them again (metis's suite installation at grizzle eb2ad38d: 1,878 tables, walked
@@ -202,7 +200,10 @@ type CatalogNames = PhysicalNames & Pick<InstallNames, "wholeView" | "levelOf" |
  */
 export interface LawCatalog {
 	readonly tables: ReadonlyMap<NameKey, BindTable>
-	readonly views: ReadonlyMap<NameKey, BindView>
+	/** The schemas of whole views of its levels (core/identity.ts wholeSchema), each Direct SQL's read of the relations
+	 * a role holds whole, which no statement grizzle compiles names: a name in one is no view a statement reads
+	 * (`servedCatalog`), so naming one is an internal compiler error of the binding. */
+	readonly wholeSchemas: ReadonlySet<string>
 	/**
 	 * The type of each domain a stored field is declared by, by the domain's key (`domainKey`): each installed, where an
 	 * ancestor along a field type's chain may be a refinement no column declares and the installation installs no domain
@@ -262,9 +263,8 @@ const lawTypes = (names: PhysicalNames, type: ScalarType): ColumnPgTypes => {
  * The stored tables of the law model `model` under the installed names `names` (see the header), each by its name's
  * key, beside `bookkeeping`'s and every head's table (`headTable`, physical/ddl/stamps.ts headTables): an ordinary
  * relation's and a stored derived relation's, each column by its installed name, each key of no range by its installed
- * columns; and each one's whole view (InstallNames `wholeView`), its table read under the alias its body names it by
- * (sql/naming.ts wholeViewAlias), each of its columns the table's column it reads, a closed id's decoded column its
- * code's (physical/access/world-views.ts viewColumns).
+ * columns. A relation a role holds whole is read as its table (physical/ddl/names.ts worldNames), so no whole view is
+ * the catalog's.
  */
 const lawCatalogOf = (
 	model: LawModel,
@@ -273,7 +273,6 @@ const lawCatalogOf = (
 	keyed: ReadonlyArray<KeyedTable>
 ): LawCatalog => {
 	const tables = new Map<NameKey, BindTable>(bookkeeping)
-	const views = new Map<NameKey, BindView>()
 	const domains = new Map<string, ScalarType>()
 	const bases = new Map<string, TypeRef>([
 		...Array.from(names.codes.rosters).flatMap(
@@ -327,15 +326,6 @@ const lawCatalogOf = (
 					] as const
 			)
 		])
-		const viewed = new Map<string, string>()
-		for (const f of r.fields) {
-			const installed = names.column(relation, f.name)
-			viewed.set(installed, installed)
-			if (baseOf(f.type).carrier !== "code") {
-				continue
-			}
-			viewed.set(identifierOf(identity.decodedColumn(f.name)), installed)
-		}
 		const keys = relationKeys(r).flatMap((k) =>
 			k.kind === "scalar" ? [k.fields.map((f) => names.column(relation, f.name))] : []
 		)
@@ -410,17 +400,6 @@ const lawCatalogOf = (
 			namedFamilies
 		}
 		tables.set(nameKey(source), table)
-		/** A relation whose whole view's name does not fit has none: a role that holds it whole is refused where it is
-		 * named (physical/ddl/names.ts namedRole), so no statement reads one. */
-		const whole = catchCompileError(() => names.wholeView(relation))
-		if (whole.ok) {
-			views.set(nameKey(whole.value), {
-				kind: "whole",
-				table,
-				alias: wholeViewAlias(source),
-				columns: viewed
-			})
-		}
 	}
 	for (const head of headTables(model.theory.instants, names)) {
 		tables.set(nameKey(head.table), headTable(names, head, installation))
@@ -430,7 +409,9 @@ const lawCatalogOf = (
 	}
 	return {
 		tables,
-		views,
+		wholeSchemas: new Set(
+			names.levels.map((level) => identifierOf(identity.wholeSchema(identifierOf(level))))
+		),
 		domains,
 		patterns: model.checked.patterns,
 		installed: names.installed,
@@ -439,8 +420,8 @@ const lawCatalogOf = (
 }
 
 /**
- * The catalog of `law` (LawCatalog) with `worlds`, a role's world views (BindView `world`), beside its whole views, and
- * which other names are views PostgreSQL plans apart, `apart`: a name is a whole view's before a world view's. A domain
+ * The catalog of `law` (LawCatalog) with `worlds`, a role's world views (BindView `world`), and which other names are
+ * views PostgreSQL plans apart, `apart`. A domain
  * holds every value of another (ReadCatalog `domainContains`) where it is the other or an ancestor along its chain
  * (ir/scalar.ts subsumes), or where both are text refinements and the other's language within its bound lies inside its
  * own and within its bound (check/refinement/index.ts guarantees), which its CHECK, the bound's test and the pattern's
@@ -458,8 +439,7 @@ const catalogOver = (
 	)
 	return {
 		table: (key) => law.tables.get(key),
-		view: (key) =>
-			law.views.get(key) ?? world.get(key) ?? (apart(key, law.tables) ? apartView : undefined),
+		view: (key) => world.get(key) ?? (apart(key, law.tables) ? apartView : undefined),
 		fired,
 		domainContains: (sup, sub) => {
 			const [up, down] = [domainKey(sup), domainKey(sub)]
@@ -642,15 +622,15 @@ const triggerFunctions = (
 }
 
 /**
- * The catalog of the installation `b` builds (see the header), every other view its statements create one PostgreSQL
- * plans apart, as a world view is, and each trigger function's table's columns, each its type, by the function every trigger the statements create on a table
+ * The catalog of the installation `b` builds (see the header), every barrier view its statements create one PostgreSQL
+ * plans apart, a world view and each instance of one (a whole view no statement of it reads), and each trigger function's table's columns, each its type, by the function every trigger the statements create on a table
  * calls, the rule judge's marker's nonce among them, and the ledger's head its snapshot guard reads (`ledgerHead`), beside the law model's tables and heads
  * (`lawCatalogOf`).
  */
 export const installCatalog = (b: InstallBuilder): ReadCatalog => {
 	const statements = b.graph.statements()
 	const views = new Set(
-		statements.flatMap((s) => (s.kind === "createView" ? [nameKey(s.name)] : []))
+		statements.flatMap((s) => (s.kind === "createView" && s.barrier ? [nameKey(s.name)] : []))
 	)
 	const columns = new Map(
 		statements.flatMap((s) =>
@@ -688,7 +668,7 @@ export const installCatalog = (b: InstallBuilder): ReadCatalog => {
 /** The schemas a name grizzle reads may live in that hold no view: the session's own and the catalog's. */
 const noViews: ReadonlySet<string> = new Set(["pg_temp", "pg_catalog"])
 
-/** The stored tables, head tables and whole views of the law model `model` under its installed names `names`
+/** The stored tables and head tables of the law model `model` under its installed names `names`
  * (LawCatalog), what a served compile's catalog reads (`servedCatalog`): walked once for each artifacts' law model
  * (program/schema.ts baseArtifacts). */
 export const lawCatalog = (model: LawModel, names: CatalogNames): LawCatalog =>
@@ -702,9 +682,10 @@ export interface ServedCatalog extends ReadCatalog {
 
 /**
  * The catalog of the installation a served program compiles against (see the header), before it exists, its law
- * model's tables and whole views `law` (`lawCatalog`), the world views of the role it compiles for `worlds`, none for
- * reality's (physical/access/world-views.ts roleWorldViews): every other name the program reads that is no stored table
- * and no whole view, outside the session's and the catalog's schemas, a view PostgreSQL plans apart.
+ * model's tables `law` (`lawCatalog`), the world views of the role it compiles for `worlds`, none for reality's
+ * (physical/access/world-views.ts roleWorldViews): every other name the program reads that is no stored table, outside
+ * the session's and the catalog's schemas and the schemas of whole views (LawCatalog `wholeSchemas`), a view PostgreSQL
+ * plans apart; a whole view's name is none, an internal compiler error where a statement reads it.
  */
 export const servedCatalog = (
 	law: LawCatalog,
@@ -715,7 +696,7 @@ export const servedCatalog = (
 		worlds,
 		(key, tables) => {
 			const schema = key.slice(0, key.indexOf("\u0000"))
-			return !tables.has(key) && !noViews.has(schema)
+			return !tables.has(key) && !noViews.has(schema) && !law.wholeSchemas.has(schema)
 		},
 		() => undefined
 	),

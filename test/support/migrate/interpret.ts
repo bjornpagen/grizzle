@@ -28,7 +28,8 @@ import {
 	type TableConstraint,
 	tableConstraints,
 	type Update,
-	type WithClause
+	type WithClause,
+	policyFilters
 } from "#compiler/sql/ast.ts"
 import { presentItems } from "#compiler/sql/ast.ts"
 import {
@@ -4043,10 +4044,11 @@ class Model {
 				if (this.#dependents.has(key)) {
 					refuse("42710", `the ${key} already exists`)
 				}
-				const named = columnsOf(s.filter)
+				const filters = policyFilters(s.admits)
+				const named = Arr.flatMap(filters, columnsOf)
 				this.#dependents.set(key, {
 					columns: [],
-					calls: callsOf([s.filter], this.#schema),
+					calls: callsOf(filters, this.#schema),
 					reads: new Map([
 						[
 							s.table.name,

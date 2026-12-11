@@ -212,11 +212,12 @@ export const installationOf = (p: Point): Installation => {
 	)
 }
 
-/** A policy as the rule judges it: its table, its role, and whether its predicate admits every row. */
+/** A policy as the rule judges it: its table, its role, and whether it admits every row to writes, narrows them, or
+ * admits every row to reads alone (a whole read's, which no role of the box holds on a table it does not write). */
 interface PolicyView {
 	readonly table: Table
 	readonly role: RoleName
-	readonly holds: "every row" | "narrowed"
+	readonly holds: "every row" | "narrowed" | "every row read"
 }
 
 /** TRUE, the predicate of a policy that narrows nothing. */
@@ -248,7 +249,12 @@ export const observed = (
 			policies.push({
 				table: defined(tableOf.get(s.table.name), "a policy on a written table"),
 				role: defined(roleOf.get(s.role), "a policy of a declared role"),
-				holds: admitsEveryRow(s.filter) ? "every row" : "narrowed",
+				holds:
+					s.admits.kind === "reads"
+						? "every row read"
+						: admitsEveryRow(s.admits.filter)
+							? "every row"
+							: "narrowed",
 				at
 			})
 		} else if (

@@ -16,7 +16,7 @@ export const writeWorldOf = (world: ArtifactsWorld, laws: LawModel): WriteWorld 
 	if (world.kind !== "role") {
 		return { kind: "reality" }
 	}
-	const grants = roleGrants(laws, world.checked.world)
+	const grants = roleGrants(laws, world.checked)
 	return {
 		kind: "role",
 		names: world.names,

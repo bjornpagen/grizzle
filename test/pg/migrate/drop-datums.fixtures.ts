@@ -205,7 +205,7 @@ export const createsOf = (kind: DropKind, schema: string): ReadonlyArray<WholeSt
 					name: "t_long",
 					table: n.table,
 					role: policyRole,
-					filter: apart(col("t", "c"))
+					admits: { kind: "writes", filter: apart(col("t", "c")) }
 				}
 			]
 	}

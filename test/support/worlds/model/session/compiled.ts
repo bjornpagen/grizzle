@@ -18,6 +18,7 @@ import { emptySnapshot } from "#compiler/deploy/snapshot/read.ts"
 import { recordedDdl, sameRecord, samePrinted } from "#compiler/deploy/snapshot/recorded.ts"
 import type { DeploySnapshot } from "#compiler/deploy/snapshot/types.ts"
 import {
+	directView,
 	type NamedRole,
 	namedRole,
 	type WorldNames,
@@ -123,8 +124,10 @@ const creates = (compiled: Compiled, named: NamedRole, locus: WorldLocus) => {
 	const names = worldNames(named, compiled.installation.names)
 	return (s: SqlStatement): boolean => {
 		switch (locus.kind) {
-			case "view":
-				return s.kind === "createView" && sameName(s.name, names.view(locus.relation))
+			case "view": {
+				const view = directView(named, compiled.installation.names)(locus.relation)
+				return s.kind === "createView" && sameName(s.name, view)
+			}
 			case "instance": {
 				const name = instanceName(named, locus.entry, locus.k)
 				return s.kind === "createView" && name !== undefined && sameName(s.name, name)

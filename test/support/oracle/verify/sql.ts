@@ -56,7 +56,8 @@ import {
 	type Target,
 	type Update,
 	functionColumnNames,
-	clauseFree
+	clauseFree,
+	policyFilters
 } from "#compiler/sql/ast.ts"
 import { presentItems } from "#compiler/sql/ast.ts"
 import { amongCondition, amongRows, domainPredicate, types } from "#compiler/sql/build.ts"
@@ -71,11 +72,10 @@ import { placeholderToken, printType, storedSettingValue } from "#compiler/sql/p
 const generatedRelationName = regex("^(?:r(?:0|[1-9][0-9]*)|v(?:0|[1-9][0-9]*)n(?:0|[1-9][0-9]*))$")
 
 /**
- * The form of the alias a whole view's body names its table by (sql/naming.ts wholeViewAlias), which PostgreSQL plans
- * the table under once it flattens the view: an installed identifier in upper case, at least one letter among its
- * underscores and digits, every installed one being lower case, so no generated alias and no installed name. Which
- * table it names is no rule of one statement's: a login's read names it by its catalog
- * (test/unit/physical/whole-view-alias.test.ts).
+ * The form of the alias a whole view's body names its table by (sql/naming.ts wholeViewAlias), Direct SQL's read of a
+ * relation a role holds whole: an installed identifier in upper case, at least one letter among its underscores and
+ * digits, every installed one being lower case, so no generated alias and no installed name. No statement grizzle
+ * compiles reads a whole view (test/unit/physical/whole-reads.test.ts).
  */
 const upperIdentifier = regex("^(?:_[0-9_]*)?[A-Z][A-Z0-9_]*$")
 
@@ -2568,9 +2568,11 @@ class StatementAuditor {
 				 * which may hold subqueries.
 				 */
 				const filter = queryContext(false, plainScope)
-				this.at("filter", () => {
-					this.expr(statement.filter, filter)
-				})
+				for (const predicate of policyFilters(statement.admits)) {
+					this.at("filter", () => {
+						this.expr(predicate, filter)
+					})
+				}
 				return
 			}
 			case "dropPolicy":
