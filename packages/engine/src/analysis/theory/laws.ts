@@ -1493,7 +1493,7 @@ export class Normalizer {
 				selection,
 				heading,
 				source: { kind: "query", query: transitionRows(t.kind, r, loc), bind: {} },
-				origin: undefined
+				origin: { kind: "transition" }
 			}
 		}
 		/** Every row of the transition `t`, each field of its heading a term: a check's and an empty's side. */
@@ -1547,7 +1547,7 @@ export class Normalizer {
 								to: {
 									...declared,
 									source: this.env.live.relation(declared.relation),
-									origin: declared.relation
+									origin: { kind: "relation", relation: declared.relation }
 								}
 							}
 						}

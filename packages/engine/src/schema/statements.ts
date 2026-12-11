@@ -514,13 +514,13 @@ type RowOf =
 
 /**
  * A transition's heading as its laws read it (ir/desc.ts transitionFields): each field's descriptor, its declaration's value and
- * its roster, its relation's field's.
+ * the roster of each field its relation's field has one of, a field of none holding no entry.
  */
 interface TransitionHeading {
 	readonly name: string
 	readonly fields: Readonly<Record<string, FieldDesc>>
 	readonly descriptors: Readonly<Record<string, unknown>>
-	readonly rosters: Readonly<Record<string, RosterHandles | undefined>>
+	readonly rosters: Readonly<Record<string, RosterHandles>>
 }
 
 /** The heading of the transition `t` (TransitionHeading), its relation an ordinary relation (transitionBuilder). */
@@ -539,7 +539,12 @@ const transitionHeadingOf = (
 		fields: over(rel.fields),
 		descriptors: over(rel.descriptors),
 		rosters: over(
-			Object.fromEntries(Object.keys(rel.fields).map((f) => [f, fieldRoster(rel, f)] as const))
+			Object.fromEntries(
+				Object.keys(rel.fields).flatMap((f) => {
+					const roster = fieldRoster(rel, f)
+					return roster === undefined ? [] : [[f, roster] as const]
+				})
+			)
 		)
 	}
 }
@@ -741,23 +746,21 @@ const requireTermsIn = (
 	}
 }
 
-/** The selection a selection value states: its predicate's conjuncts, every fact where it is no selection. */
-const selectionStated = (predicate: ExprDesc | undefined): SelectionDesc =>
-	predicate === undefined
-		? everyFact
-		: Object.freeze({ conjuncts: Object.freeze(conjunctsOf(predicate)) })
+/** The selection a selection value states: its predicate's conjuncts. */
+const selectionStated = (predicate: ExprDesc): SelectionDesc =>
+	Object.freeze({ conjuncts: Object.freeze(conjunctsOf(predicate)) })
 
 /** A law side over a transition or a selection of one, projected onto terms, in order (TransitionSideDesc). */
 const admitTransitionOn = (
 	transition: { readonly value: AnyTransition; readonly desc: TransitionDesc },
-	predicate: ExprDesc | undefined,
+	selection: SelectionDesc,
 	terms: unknown
 ): TransitionSideDesc => {
 	const heading = transitionHeadingOf(transition, "on transition")
 	const label = `on ${heading.name}`
 	const list = requireTerms(terms, label)
 	requireTermsIn(heading.name, heading.fields, list, label)
-	const side = orThrow(sideOver(transition.desc.relation, list, selectionStated(predicate)))
+	const side = orThrow(sideOver(transition.desc.relation, list, selection))
 	return Object.freeze({ source: transition.desc, terms: side.terms, selection: side.selection })
 }
 
@@ -770,7 +773,13 @@ const admitOn = (source: unknown, terms: unknown): SideDesc => {
 	if (rel.kind !== "derived") {
 		requireTermsIn(rel.name, rel.fields, list, label)
 	}
-	return orThrow(sideOver(rel.name, list, selectionStated(selected?.desc.predicate)))
+	return orThrow(
+		sideOver(
+			rel.name,
+			list,
+			selected === undefined ? everyFact : selectionStated(selected.desc.predicate)
+		)
+	)
 }
 
 /**
@@ -788,7 +797,7 @@ export const onBuilder = <R, const T extends ReadonlyArray<AnyTerm>>(
 		return ownValue({
 			kind: "transitionSide",
 			value,
-			desc: admitTransitionOn(transition, undefined, terms)
+			desc: admitTransitionOn(transition, everyFact, terms)
 		})
 	}
 	const selected = ownedEntry(source, "transitionSelection")
@@ -798,7 +807,7 @@ export const onBuilder = <R, const T extends ReadonlyArray<AnyTerm>>(
 			value,
 			desc: admitTransitionOn(
 				transitionOf(selected.value.relation, "on selection"),
-				selected.desc.predicate,
+				selectionStated(selected.desc.predicate),
 				terms
 			)
 		})

@@ -1459,7 +1459,7 @@ export const storedSideArm = (
 	prefix: string,
 	loc: SourceLoc
 ): SideArm => {
-	const r = sideReading(relation, terms, selection, [], prefix, loc)
+	const r = sideReading({ kind: "relation", relation }, terms, selection, [], prefix, loc)
 	return {
 		vars: r.vars,
 		matches: [{ kind: "stored", relation, bindings: r.bindings, loc }],
@@ -1482,8 +1482,16 @@ interface SideReading {
 	readonly terms: NonEmptyReadonlyArray<InferredExpr>
 }
 
+/**
+ * What names a side's variables after a relation (`sideReading`): a stored relation, whose fields each variable is the
+ * origin of, or a transition's rows (TransitionRule), which name none.
+ */
+export type SideOrigin =
+	| { readonly kind: "relation"; readonly relation: string }
+	| { readonly kind: "transition" }
+
 const sideReading = (
-	relation: string | undefined,
+	origin: SideOrigin,
 	terms: NonEmptyReadonlyArray<ProbedTerm>,
 	selection: SelectionDesc,
 	also: ReadonlyArray<string>,
@@ -1501,7 +1509,7 @@ const sideReading = (
 	return {
 		vars: fields.map((f) => ({
 			id: id(f),
-			origin: relation === undefined ? undefined : { relation, field: f },
+			origin: origin.kind === "relation" ? { relation: origin.relation, field: f } : undefined,
 			loc
 		})),
 		bindings: Object.fromEntries(fields.map((f) => [f, varRef(id(f))] as const)),
@@ -2323,7 +2331,10 @@ export const violationQuery = (
 ): InferredQuery =>
 	violationOver(
 		rule,
-		(side) => ({ source: live.relation(side.relation), origin: side.relation }),
+		(side) => ({
+			source: live.relation(side.relation),
+			origin: { kind: "relation", relation: side.relation }
+		}),
 		loc
 	)
 
@@ -2331,12 +2342,12 @@ export const violationQuery = (
 export type ViolationSide = Pick<LawSide, "terms" | "selection" | "heading">
 
 /**
- * Where a side of a violation reads its rows (`violationOver`): its source, and the relation its variables are named
- * after, none for a source that is no relation (a transition, TransitionRule).
+ * Where a side of a violation reads its rows (`violationOver`): its source, and what its variables are named after
+ * (SideOrigin).
  */
 export interface SideSource {
 	readonly source: InferredSource
-	readonly origin: string | undefined
+	readonly origin: SideOrigin
 }
 
 /** The violation query of a rule (`violationQuery`), each side read from the source `read` gives it. */
@@ -4063,22 +4074,23 @@ const anchorAt = (arm: SideArm, stored: (relation: string) => boolean): number =
 
 /**
  * The relations a probed rule's check over every row starts from (`everyRowProbe`): each breaking arm's anchor's, the
- * relation every fact of the arm reads a row of; none where an arm anchors on no stored relation, read as it stands.
- * Where none of them holds a row, no arm holds a fact, and the check finds none.
+ * relation every fact of the arm reads a row of, as `anchors` reads them; `standing` where an arm anchors on no stored
+ * relation, read as it stands. Where none of them holds a row, no arm holds a fact, and the check finds none.
  */
-export const everyRowStarts = (
+export const everyRowStarts = <S>(
 	rule: ProbedRule,
-	stored: (relation: string) => boolean
-): NonEmptyReadonlyArray<string> | undefined => {
+	stored: (relation: string) => boolean,
+	anchors: (relations: NonEmptyReadonlyArray<string>) => S
+): S | { readonly kind: "standing" } => {
 	const starts: Array<string> = []
 	for (const arm of breakingArms(rule)) {
 		const anchor = arm.matches[anchorAt(arm, stored)]
 		if (anchor?.kind !== "stored") {
-			return undefined
+			return { kind: "standing" }
 		}
 		starts.push(anchor.relation)
 	}
-	return isNonEmpty(starts) ? starts : undefined
+	return isNonEmpty(starts) ? anchors(starts) : { kind: "standing" }
 }
 
 /**

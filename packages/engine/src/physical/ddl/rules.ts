@@ -2434,44 +2434,6 @@ export const addRules = (
 		const r = rule.rule
 		const label = `rule ${rule.law.named.display} over every row`
 		const stored = (name: string): boolean => readTable(rule, name) !== undefined
-		/** What the check reads (`everyRowCheck`): a whole rule's violation, a transition rule's over the transaction
-		 * that installs it, which changes no row, so every delta its violation reads is empty and it finds none, and a
-		 * probed rule's probes over every row; and the tables it starts from. */
-		const over = ((): {
-			readonly query: InferredQuery
-			readonly deltas: (name: string, side: DeltaSide) => DeltaRelation | undefined
-			readonly starts: NonEmptyReadonlyArray<string> | undefined
-		} => {
-			switch (r.kind) {
-				case "whole":
-					return {
-						query: r.everyRow,
-						deltas: everyRow(rule),
-						starts: mapNonEmpty(r.unit.holders, (h) => h.relation)
-					}
-				case "transition":
-					return {
-						query: r.judged,
-						deltas: noTransition,
-						starts: r.relations
-					}
-				case "contained":
-				case "key":
-				case "check":
-					return {
-						query: everyRowProbe(r, stored, rule.law.loc),
-						deltas: everyRow(rule),
-						starts: everyRowStarts(r, stored)
-					}
-			}
-		})()
-		const query = once((): OperandSelect =>
-			headed(
-				lowerJudged(b, catalog, over.query, b.columns, label, rule.law.loc, over.deltas, "every")
-					.rows.statement,
-				new DeltaSelections(b, [])
-			)
-		)
 		/** The installed tables of `relations`, each an ordinary relation's; none where one is a stored derived relation,
 		 * whose table its fill writes. */
 		const tablesOf = (relations: NonEmptyReadonlyArray<string>): EveryRowStarts =>
@@ -2484,8 +2446,46 @@ export const addRules = (
 						})
 					}
 				: { kind: "standing" }
+		/** What the check reads (`everyRowCheck`): a whole rule's violation, a transition rule's over the transaction
+		 * that installs it, which changes no row, so every delta its violation reads is empty and it finds none, and a
+		 * probed rule's probes over every row; and the tables it starts from. */
+		const over = ((): {
+			readonly query: InferredQuery
+			readonly deltas: (name: string, side: DeltaSide) => DeltaRelation | undefined
+			readonly starts: EveryRowStarts
+		} => {
+			switch (r.kind) {
+				case "whole":
+					return {
+						query: r.everyRow,
+						deltas: everyRow(rule),
+						starts: tablesOf(mapNonEmpty(r.unit.holders, (h) => h.relation))
+					}
+				case "transition":
+					return {
+						query: r.judged,
+						deltas: noTransition,
+						starts: tablesOf(r.relations)
+					}
+				case "contained":
+				case "key":
+				case "check":
+					return {
+						query: everyRowProbe(r, stored, rule.law.loc),
+						deltas: everyRow(rule),
+						starts: everyRowStarts(r, stored, tablesOf)
+					}
+			}
+		})()
+		const query = once((): OperandSelect =>
+			headed(
+				lowerJudged(b, catalog, over.query, b.columns, label, rule.law.loc, over.deltas, "every")
+					.rows.statement,
+				new DeltaSelections(b, [])
+			)
+		)
 		return {
-			starts: over.starts === undefined ? { kind: "standing" } : tablesOf(over.starts),
+			starts: over.starts,
 			query
 		}
 	}
