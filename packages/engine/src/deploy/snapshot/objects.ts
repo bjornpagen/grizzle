@@ -39,6 +39,7 @@ import {
 	type InlineConstraint,
 	type ObjectName,
 	type PrimaryKey,
+	type InlinedFunction,
 	type SqlFunction,
 	type SqlStatement,
 	type TableConstraint,
@@ -131,7 +132,7 @@ export type Installed<O extends AnyObject = ManifestObject> =
 			readonly kind:
 				| "refusalFunction"
 				| "borrowFunction"
-				| "clockNow"
+				| "clockMoved"
 				| "snapshotGuard"
 				| "sessionFunction"
 				| "ruleJudge"
@@ -145,6 +146,7 @@ export type Installed<O extends AnyObject = ManifestObject> =
 			readonly object: O
 			readonly create: SqlFunction
 	  }
+	| { readonly kind: "clockNow"; readonly object: O; readonly create: InlinedFunction }
 	| { readonly kind: "role"; readonly object: O; readonly create: CreateRole }
 	| { readonly kind: "membership"; readonly object: O; readonly grant: GrantRole }
 	| { readonly kind: "privileges"; readonly object: O; readonly grantee: string }
@@ -412,7 +414,7 @@ export const installed = <O extends AnyObject>(o: O): Installed<O> => {
 				: malformed("a table's immutability guard trigger installed by its CREATE TRIGGER")
 		case "refusalFunction":
 		case "borrowFunction":
-		case "clockNow":
+		case "clockMoved":
 		case "snapshotGuard":
 		case "sessionFunction":
 		case "ruleJudge":
@@ -424,9 +426,13 @@ export const installed = <O extends AnyObject>(o: O): Installed<O> => {
 				: { kind: o.kind, object: o, create: header }
 		}
 		case "worldFunction":
-			return s?.kind === "createFunction" && s.language === "sql"
+			return s?.kind === "createFunction" && s.language === "sql" && s.security === "DEFINER"
 				? { kind: o.kind, object: o, create: s }
-				: malformed("a CREATE FUNCTION ... LANGUAGE sql")
+				: malformed("a CREATE FUNCTION ... LANGUAGE sql SECURITY DEFINER")
+		case "clockNow":
+			return s?.kind === "createFunction" && s.security === "INVOKER"
+				? { kind: o.kind, object: o, create: s }
+				: malformed("a CREATE FUNCTION ... LANGUAGE sql SECURITY INVOKER")
 		case "role": {
 			const create = adoptedRole(o)
 			return create !== undefined && o.ddl.length === 2
@@ -644,6 +650,7 @@ export const objectTable = (o: AnyObject): ObjectName | undefined => {
 		case "refusalFunction":
 		case "borrowFunction":
 		case "clockNow":
+		case "clockMoved":
 		case "headStamp":
 		case "snapshotGuard":
 		case "sessionFunction":
@@ -773,6 +780,7 @@ export const builtOver = <O extends AnyObject>(
 		case "refusalFunction":
 		case "borrowFunction":
 		case "clockNow":
+		case "clockMoved":
 		case "snapshotGuard":
 		case "sessionFunction":
 		case "ruleJudge":
@@ -889,6 +897,7 @@ const objectParts = <O extends AnyObject>(
 		case "refusalFunction":
 		case "borrowFunction":
 		case "clockNow":
+		case "clockMoved":
 		case "snapshotGuard":
 		case "sessionFunction":
 		case "ruleJudge":

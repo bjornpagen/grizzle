@@ -1467,8 +1467,11 @@ export class Transform {
 					: { ...s, name, params, body }
 			}
 			case "sql": {
-				const params = mapList(s.params, (p) => this.functionParam(p))
 				const body = this.expr(s.body)
+				if (s.security === "INVOKER") {
+					return name === s.name && body === s.body ? s : { ...s, name, body }
+				}
+				const params = mapList(s.params, (p) => this.functionParam(p))
 				return name === s.name && params === s.params && body === s.body
 					? s
 					: { ...s, name, params, body }

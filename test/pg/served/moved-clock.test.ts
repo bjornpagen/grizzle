@@ -158,8 +158,7 @@ export const aDbOverAMovedClockReadsEveryReadingAndStampOfACallAsExactlyTheInsta
 			},
 			{
 				file: "packages/engine/src/physical/ddl/clock.ts",
-				original:
-					'\t\t\t\t\t\t\tcondition: and([mover, binary("<>", setting(true), lit.text("", types.text))]),\n',
+				original: "\t\t\t\t\t\t\tcondition: and([mover, movedStated]),\n",
 				replacement: "\t\t\t\t\t\t\tcondition: lit.bool(false),\n",
 				why: "An insert's stamp reads the transaction's instant: a mark taken at a stated instant is stamped at the database's own instant, not at the instant its call states, which its lease's until and read-back read."
 			}

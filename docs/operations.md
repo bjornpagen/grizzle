@@ -686,7 +686,10 @@ checks (below). `grizzle migrate`, which runs the drift check after every apply,
   copy of an installed database (`copyDatabase`) is given its template's grants on the database, which PostgreSQL's
   `CREATE DATABASE` does not copy. No login holds `EXECUTE` on the installation's clock, `<schema>.__now()`, which moves
   for a login that does ([Instants](reads-and-writes.md#instants)): a test's setup grants it to its moved Db's login, and
-  a production database where a login holds it is drift. The login is LOGIN NOINHERIT and the
+  a production database where a login holds it is drift. `__now` is an SQL function PostgreSQL inlines into every
+  stamp and guard, so an unmoved reading costs `transaction_timestamp()`'s; it calls `<schema>.__now_moved()`, the
+  definer that checks the login's `EXECUTE` on `__now`, only where a transaction sets `grizzle.clock`. No role or
+  login holds `EXECUTE` on `__now_moved`. The login is LOGIN NOINHERIT and the
   role NOLOGIN, neither with
   SUPERUSER, CREATEDB, CREATEROLE, REPLICATION or BYPASSRLS. A role's members are its login and the migration role; any
   other membership of the login that confers something is drift. Row-level security is enabled, not forced, on every

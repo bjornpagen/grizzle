@@ -700,6 +700,7 @@ const keyIndexOf = (
 		case "refusalFunction":
 		case "borrowFunction":
 		case "clockNow":
+		case "clockMoved":
 		case "head":
 		case "headStamp":
 		case "founding":

@@ -127,7 +127,11 @@ export const probeReadsOf = (shape: Shape): ReadonlyArray<ProbeRead> => {
 	const owned = owning(schemaOf(shape))
 	const installation = succeeded(compileInstallation(owned, installOptions(owned, "pinned")))
 	return Arr.flatMap(installation.statements, (s) => {
-		if (s.kind !== "createFunction" || !Str.startsWith("__probe_")(s.name.name)) {
+		if (
+			s.kind !== "createFunction" ||
+			s.security !== "DEFINER" ||
+			!Str.startsWith("__probe_")(s.name.name)
+		) {
 			return []
 		}
 		const text = printStatement(s)

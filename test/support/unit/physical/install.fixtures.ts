@@ -148,6 +148,7 @@ export const kindModel: { readonly [K in PhysicalKind]: KindModel } = {
 	refusalFunction: inSchema,
 	borrowFunction: inSchema,
 	clockNow: inSchema,
+	clockMoved: inSchema,
 	head: onTable("any reason"),
 	sessions: inSchema,
 	headStamp: { after: ["schema", "table", "head"], justified: "any reason" },

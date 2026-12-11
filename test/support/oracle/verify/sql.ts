@@ -46,6 +46,7 @@ import {
 	readConditions,
 	selectNames,
 	type SelectCore,
+	type InlinedFunction,
 	type SqlFunction,
 	type SqlStatement,
 	type ColumnGeneration,
@@ -1959,7 +1960,7 @@ class StatementAuditor {
 	 * An SQL function's body is one expression that names its arguments by position alone: every parameter of the body
 	 * is an argument, and every argument is typed. Its parameters are its own, not the installing statement's.
 	 */
-	sqlFunction(fn: SqlFunction): void {
+	sqlFunction(fn: SqlFunction | InlinedFunction): void {
 		this.at("params", () => {
 			for (const [i, p] of fn.params.entries()) {
 				this.at(i, () => {

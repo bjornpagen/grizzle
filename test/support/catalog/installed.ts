@@ -497,7 +497,8 @@ export const installedScope = (
 			functions: new Map<string, InstalledFunction>([
 				...functionsOf("refusalFunction", { kind: "refusal" }),
 				...functionsOf("borrowFunction", { kind: "borrow" }),
-				...functionsOf("clockNow", { kind: "clock" }),
+				...functionsOf("clockNow", { kind: "clockReading" }),
+				...functionsOf("clockMoved", { kind: "clock" }),
 				...functionsOf("ruleJudge", { kind: "rule" }),
 				...functionsOf("lawFunction", { kind: "rule" }),
 				...functionsOf("immutableGuard", { kind: "immutableGuard" }),

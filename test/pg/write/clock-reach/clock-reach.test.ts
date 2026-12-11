@@ -4,7 +4,9 @@
  * scope takes no clock, and only writes no head, so a role that holds EXECUTE on it, `student`, writing Visit through a
  * filtered query entry, calling it directly at another learner's key, sets nothing that learner's next lawful insert
  * reads; and the installation's clock moves for a session whose login holds EXECUTE on it alone, so the instant a
- * non-mover sets for its transaction is ignored.
+ * non-mover sets for its transaction is ignored. The clock's reading `__now` is an SQL invoker PostgreSQL inlines, so a
+ * stamp's or a guard's reading of an unmoved clock costs its expression, never a call: the budget of a reading, what
+ * transaction_timestamp() costs beside one setting's lookup.
  *
  * Schema (clock-reach.fixtures.ts): Visit(learner, at instant, kind) keyed (learner, at), its clock's scope the unit
  * Learner; `student` inserts Visit where kind = 1, `filer` inserts any visit. The box, exhausted: student's login holds
@@ -15,7 +17,7 @@
  *
  * Properties, per case: a later statement of student's transaction stamps its own learner 5 at the instant its first
  * row there took; the stamp function takes the key arrays alone, a call that states a clock refused (42883), int8's
- * greatest instant among them; a clock moved to the instant whose reading is int8's greatest is refused (22008) for a
+ * greatest instant among them; the plan of a statement reading the clock calls no `__now`; a clock moved to the instant whose reading is int8's greatest is refused (22008) for a
  * mover and ignored for any other session, so no head reaches a value whose successor overflows;
  * student's call answers the moved instant where its login may move the clock and it moved it, else an instant of the
  * database's clock, at or before the moment it committed; learner 2's head is as filer's visit left it, its instant and
@@ -34,7 +36,7 @@ import { assert } from "@bjornpagen/testing/assert"
 import type { Reached as ReachedOf } from "@bjornpagen/testing/features"
 import { element, finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Result } from "effect"
+import { Array as Arr, Effect, Result, String as Str } from "effect"
 import { Db } from "#adapter/public/db.ts"
 import { movedClockSetting, postgresEpochMicros } from "#compiler/core/clock.ts"
 import { identifierOf, identity } from "#compiler/core/identity.ts"
@@ -119,6 +121,18 @@ export const aFilteredWriterNeitherReachesAnotherKeysClockNorStatesItsInstant = 
 										[]
 									)
 									.pipe(Effect.map((rows) => Arr.map(rows, (r) => Arr.map(r, String))))
+								const inlined = yield* owner.values(
+									`EXPLAIN (VERBOSE, COSTS OFF) SELECT ${quoteIdent(names.schema)}.${quoteIdent(identifierOf(identity.clockNow()))}()`,
+									[]
+								)
+								const plan = Arr.join(
+									Arr.map(inlined, (r) => String(r[0])),
+									"; "
+								)
+								assert.ok(
+									!Str.includes(`${identifierOf(identity.clockNow())}()`)(plan),
+									`the clock's reading is inlined into the statement that reads it, no call of it planned: ${plan}`
+								)
 								yield* file
 								const before = yield* headRow
 								assert.equal(before.length, 1, "filer's visit set learner 2's head")
@@ -240,11 +254,15 @@ export const aFilteredWriterNeitherReachesAnotherKeysClockNorStatesItsInstant = 
 			},
 			{
 				file: "packages/engine/src/physical/ddl/clock.ts",
-				original:
-					'\t\t\t\t\t\t\tcondition: and([mover, binary("<>", setting(true), lit.text("", types.text))]),\n',
-				replacement:
-					'\t\t\t\t\t\t\tcondition: binary("<>", setting(true), lit.text("", types.text)),\n',
+				original: "\t\t\t\t\t\t\tcondition: and([mover, movedStated]),\n",
+				replacement: "\t\t\t\t\t\t\tcondition: movedStated,\n",
 				why: "The clock moves for any session that sets it: student, no mover, stamps at the year it states, and so would every production login."
+			},
+			{
+				file: "packages/engine/src/sql/print.ts",
+				original: `\t\t\t\`LANGUAGE \${fn.language} \${fn.volatility}\${parallelClause(fn.parallel)} SECURITY INVOKER\`\n`,
+				replacement: `\t\t\t\`LANGUAGE \${fn.language} \${fn.volatility}\${parallelClause(fn.parallel)} SECURITY DEFINER\`\n`,
+				why: "The clock's reading a definer, which PostgreSQL never inlines: every stamp and guard calls it, a definer's call and its search_path's setting per reading, about a microsecond each."
 			}
 		]
 	}

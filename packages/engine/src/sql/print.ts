@@ -2796,6 +2796,12 @@ const createFunctionBlock = (out: Lines, fn: CreateFunction): void => {
 	out.line(
 		`CREATE OR REPLACE FUNCTION ${printObjectName(fn.name)}(${fn.params.map((p) => `${quoteIdent(p.name)} ${printType(p.type)}`).join(", ")}) RETURNS ${printReturns(fn.returns)}`
 	)
+	if (fn.security === "INVOKER") {
+		out.line(
+			`LANGUAGE ${fn.language} ${fn.volatility}${parallelClause(fn.parallel)} SECURITY INVOKER`
+		)
+		return out.line(`RETURN ${exprText(fn.body)}`)
+	}
 	out.line(
 		`LANGUAGE ${fn.language} ${fn.volatility}${parallelClause(fn.parallel)}${rowsClause(fn.returns)} SECURITY ${fn.security} SET search_path = ${printedSearchPath}${adviceClause(fn.advice)}`
 	)

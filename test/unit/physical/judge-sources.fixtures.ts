@@ -458,7 +458,9 @@ const referencesOf = (statement: OperandSelect): ReadonlySet<string> => {
 const advicesIn = (installation: Installation): ReadonlyMap<string, string> =>
 	new Map(
 		Arr.flatMap(installation.statements, (s): ReadonlyArray<readonly [string, string]> =>
-			s.kind === "createFunction" ? [[s.name.name, pinnedAdvice(s.advice)]] : []
+			s.kind === "createFunction" && s.security === "DEFINER"
+				? [[s.name.name, pinnedAdvice(s.advice)]]
+				: []
 		)
 	)
 

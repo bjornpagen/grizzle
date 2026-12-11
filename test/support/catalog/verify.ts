@@ -42,9 +42,14 @@ export type InstalledFunction =
 	| { readonly kind: "refusal" }
 	| { readonly kind: "borrow" }
 	| {
-			/** The installation's clock (physical/ddl/clock.ts), a definer no role and no login holds EXECUTE on: a login
-			 * that held it would move the clock. */
+			/** The installation's moved clock (physical/ddl/clock.ts `__now_moved`), a definer no role and no login holds
+			 * EXECUTE on. */
 			readonly kind: "clock"
+	  }
+	| {
+			/** The installation's clock's reading (physical/ddl/clock.ts `__now`), an invoker with no SET clause, which
+			 * PostgreSQL inlines, no role and no login holding EXECUTE on it: a login that held it would move the clock. */
+			readonly kind: "clockReading"
 	  }
 	| { readonly kind: "snapshotGuard" }
 	| { readonly kind: "sessionSeal" }
@@ -268,6 +273,7 @@ export type ErasureProblem =
 	| { readonly kind: "domainNotNull"; readonly domain: string }
 	| { readonly kind: "notSecurityDefiner"; readonly function: string }
 	| { readonly kind: "searchPathUnfixed"; readonly function: string }
+	| { readonly kind: "notInlinable"; readonly function: string }
 	| {
 			readonly kind: "volatility"
 			readonly function: string
@@ -829,6 +835,20 @@ const functionProblems = (j: Judging, f: Fn): ReadonlyArray<ErasureProblem> => {
 		]
 	}
 	switch (expected.kind) {
+		case "clockReading":
+			return [
+				...unless(f.owner === j.owner, { kind: "misowned", object, owner: f.owner }),
+				...unless(!f.securityDefiner && f.config.length === 0, {
+					kind: "notInlinable",
+					function: f.name
+				}),
+				...unless(f.volatility === "v", {
+					kind: "volatility",
+					function: f.name,
+					required: "VOLATILE"
+				}),
+				...grantProblems(j, held, allowed.none, allowed.none)
+			]
 		case "declared":
 			return [
 				...unless(Option.contains(j.expect.functionOwner, f.owner), {

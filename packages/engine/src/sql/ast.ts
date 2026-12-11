@@ -2934,8 +2934,8 @@ export interface FunctionParam {
 }
 
 /**
- * A function grizzle installs, by language, each under closedSearchPath (`SET search_path = pg_catalog, pg_temp`), so
- * no caller's path reaches its body:
+ * A function grizzle installs, by language, each but the clock's reading under closedSearchPath (`SET search_path =
+ * pg_catalog, pg_temp`), so no caller's path reaches its body:
  *
  * - PL/pgSQL: CREATE OR REPLACE FUNCTION <schema>.<name>(<params>) RETURNS trigger | boolean | void | SETOF <type>
  *   LANGUAGE plpgsql VOLATILE [PARALLEL SAFE] SECURITY DEFINER SET search_path = pg_catalog, pg_temp: the law
@@ -2949,6 +2949,11 @@ export interface FunctionParam {
  *   (physical/ddl/roles.ts). Its body names its arguments by position (`$n`), never by name, so no argument can be read
  *   as a column of a relation the body reads. PostgreSQL parses this body under the creating session's path, not the
  *   function's, so only its absolute names make it mean one thing.
+ * - The clock's reading (physical/ddl/clock.ts): CREATE OR REPLACE FUNCTION <schema>.__now() RETURNS bigint LANGUAGE
+ *   sql VOLATILE SECURITY INVOKER RETURN <expr>, with no SET clause, which PostgreSQL inlines into every statement that
+ *   calls it (it inlines no definer and no function with a SET clause, clauses.c inline_function), so a stamp's and a
+ *   guard's reading of the clock costs its expression, never a call. Its body names every function, operator and
+ *   type by its schema, so no search_path, the caller's or the function's, chooses what it means.
  *
  * `parallel` is the function's parallel safety: SAFE prints PARALLEL SAFE; RESTRICTED prints PARALLEL RESTRICTED;
  * UNSAFE, PostgreSQL's own default, prints no clause. The refusal function is SAFE and the claims reader, which reads
@@ -2995,6 +3000,17 @@ export type CreateFunction =
 			readonly body: Expr
 			readonly advice: RoutineAdvice
 	  }
+	| {
+			readonly kind: "createFunction"
+			readonly language: "sql"
+			readonly name: ObjectName
+			readonly volatility: "VOLATILE"
+			readonly parallel: "UNSAFE"
+			readonly security: "INVOKER"
+			readonly returns: "bigint"
+			readonly params: readonly []
+			readonly body: Expr
+	  }
 
 /**
  * RETURNS SETOF <type>: a set-returning function's rows, each one value of `type`, which its RETURN QUERY appends, and
@@ -3009,7 +3025,11 @@ export interface SetOf {
 
 /** A PL/pgSQL function, and an SQL one. */
 export type PlFunction = Extract<CreateFunction, { readonly language: "plpgsql" }>
-export type SqlFunction = Extract<CreateFunction, { readonly language: "sql" }>
+export type SqlFunction = Extract<
+	CreateFunction,
+	{ readonly language: "sql"; readonly security: "DEFINER" }
+>
+export type InlinedFunction = Extract<CreateFunction, { readonly security: "INVOKER" }>
 
 /**
  * The body a PL/pgSQL function is read with where its own never runs: one RAISE, which PL/pgSQL accepts in a function of

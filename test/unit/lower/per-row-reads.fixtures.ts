@@ -90,7 +90,11 @@ export const judgeOf = (written: Written): { readonly text: string; readonly adv
 		"the judges' installation compiles"
 	)
 	const judges = Arr.flatMap(installation.statements, (s) => {
-		if (s.kind !== "createFunction" || !Str.startsWith("__judge_j_in_v_")(s.name.name)) {
+		if (
+			s.kind !== "createFunction" ||
+			s.security !== "DEFINER" ||
+			!Str.startsWith("__judge_j_in_v_")(s.name.name)
+		) {
 			return []
 		}
 		const text = printStatement(s)

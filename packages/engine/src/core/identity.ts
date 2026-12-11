@@ -127,7 +127,7 @@ export const maxIdentifierBytes = namedatalen - 1
  *   `<schema>__<name>` (a role's schema and policies take its role's), or a name grizzle fixes (`check` for a domain's
  *   CHECK, the per-schema singletons `__ledger` with its key and check, its files `__ledger_files` with their key,
  *   check and foreign key, its head `__ledger_head` with its key, check and foreign key,
- *   `__refuse`, `__borrow`, `__now` and
+ *   `__refuse`, `__borrow`, `__now`, `__now_moved` and
  *   `__snapshot_guard`). The declaration rules make each one-to-one in its
  *   namespace: declared names are compared by their conversions (`DeclaredNamespace`, every namespace of declared
  *   names: the schema's relations, rosters and domains, each relation's or view's columns, each table's row checks,
@@ -2517,6 +2517,9 @@ export const identity = Object.freeze({
 	 */
 	clockNow: (): Identity<"clockNow"> =>
 		mint("clockNow", [], ["now"], "the clock", readable("__now")),
+	/** The clock's reading where a session states a moved clock, which honours it for a mover alone (physical/ddl/clock.ts). */
+	clockMoved: (): Identity<"clockMoved"> =>
+		mint("clockMoved", [], ["now", "moved"], "the moved clock", readable("__now_moved")),
 	snapshotGuard: (): Identity<"snapshotGuard"> =>
 		mint(
 			"snapshotGuard",

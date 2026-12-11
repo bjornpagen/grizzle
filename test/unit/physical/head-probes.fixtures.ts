@@ -142,7 +142,7 @@ export const headReadsOf = (shape: Shape): ReadonlyArray<HeadRead> => {
 	const { statements } = succeeded(compileInstallation(owned, installOptions(owned, "pinned")))
 	const heads = headsIn(statements)
 	return Arr.flatMap(statements, (s) => {
-		if (s.kind !== "createFunction") {
+		if (s.kind !== "createFunction" || s.security !== "DEFINER") {
 			return []
 		}
 		const reads: Array<HeadRead> = []

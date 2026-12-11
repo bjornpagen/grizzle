@@ -816,6 +816,48 @@ const tokenLocated = (record: CrossedRecord): Result.Result<CrossedRecord, Compi
  * one again, and no command reads two formats: a migration's new facts are derived at migrate time from the snapshot
  * and the folder's own files, never added to meta.json.
  */
+/**
+ * The clock's reading, recorded as the PL/pgSQL definer it was (kind clockNow, `__now`), stated as the SQL invoker it
+ * is (physical/ddl/clock.ts) whose body reads the transaction's instant alone, which no compile installs: the migration
+ * generate drafts from the crossed record replaces `__now` in place with the compile's, the moved clock's function
+ * created before it, which the record holds none of.
+ */
+const clockInlined = everyNode((node) => {
+	const ddl = node["ddl"]
+	if (node["kind"] !== "clockNow" || !isList(ddl)) {
+		return node
+	}
+	const [recorded, ...rest] = ddl
+	const header = isPlainRecord(recorded) ? recorded["header"] : undefined
+	if (!isPlainRecord(header)) {
+		return node
+	}
+	const bigint = { kind: "builtin", name: "bigint", array: false }
+	return {
+		...node,
+		ddl: [
+			{
+				kind: "createFunction",
+				language: "sql",
+				name: header["name"],
+				params: [],
+				returns: "bigint",
+				volatility: "VOLATILE",
+				parallel: "UNSAFE",
+				security: "INVOKER",
+				body: {
+					kind: "clock",
+					of: { kind: "stamp" },
+					instant: { kind: "transaction" },
+					unit: "micros",
+					type: bigint
+				}
+			},
+			...rest
+		]
+	}
+})
+
 export const metaFormat = "14:63b5fde77202bd8e906d31f65a3b9b12ad4a1e58626a989a6eb3b45091cf6cd5"
 
 export const crossings: NonEmptyReadonlyArray<Crossing> = [
@@ -1162,6 +1204,14 @@ export const crossings: NonEmptyReadonlyArray<Crossing> = [
 		change:
 			"lane R2-SHELL-WIRE (neon-r3 docs-access#7) made a token context's location a variant (ir/desc.ts ClaimLocation): its source holds `at`, { kind: topLevel } or { kind: claimObject, claim }, where it held `claim` or none",
 		step: tokenLocated
+	},
+	{
+		pin: "415370075ea72d222f4652a1bf3fc19c98d9f46b",
+		from: "14:43d966be8b999889c7d7035eea04086ce19847374da7e5db30ca4ef9545428b3",
+		to: "14:bbe0a324e2bad889760c1040b98613b0975b097eb876f5e5837b6131f23b9084",
+		change:
+			"lane NC-HEAD-GRANT (__now perf) made the clock's reading an SQL invoker PostgreSQL inlines (sql/ast.ts InlinedFunction) and added the moved clock's function, an object of kind clockMoved (physical/ddl/clock.ts): each recorded clockNow, a PL/pgSQL header, is stated as an invoker reading the transaction's instant alone, which no compile installs, so the migration that reaches the format replaces `__now` in place, the moved clock's function created before it",
+		step: clockInlined
 	}
 ]
 

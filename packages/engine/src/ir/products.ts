@@ -556,6 +556,7 @@ export const physicalKinds = [
 	"refusalFunction",
 	"borrowFunction",
 	"clockNow",
+	"clockMoved",
 	"head",
 	"sessions",
 	"headStamp",

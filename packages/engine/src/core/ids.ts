@@ -165,6 +165,7 @@ export type IdentityKind =
 	| "rowType"
 	| "functionOwner"
 	| "clockNow"
+	| "clockMoved"
 
 declare const identifierBrand: unique symbol
 /**
