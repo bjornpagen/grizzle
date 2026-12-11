@@ -107,11 +107,9 @@ const takenNow: Effect.Effect<Taken> = Effect.map(
 	([monotonic, wall]) => ({ monotonic, wall })
 )
 
-/** The milliseconds since `taken`, the larger of the two clocks' readings. */
-const silentFor = (taken: Taken): Effect.Effect<number> =>
-	Effect.map(takenNow, (now) =>
-		Math.max(Number(now.monotonic - taken.monotonic) / nanosPerMillisecond, now.wall - taken.wall)
-	)
+/** The milliseconds from `taken` to `now`, the larger of the two clocks' readings. */
+const silentBetween = (taken: Taken, now: Taken): number =>
+	Math.max(Number(now.monotonic - taken.monotonic) / nanosPerMillisecond, now.wall - taken.wall)
 
 /** A session's reap window, read from its server, its seal's secret (firstRead), and the moment a lease last took it. */
 interface Reaping extends Opened {
@@ -458,6 +456,12 @@ export const makePool = (config: PoolConfig): Effect.Effect<SessionPool, never, 
 		 */
 		const unsettled = new Set<Ask>()
 
+		/**
+		 * Whether the pool's end has begun, read when asked: the end runs on another fiber, so a lease reads it afresh at
+		 * each decision, never once for the whole lease.
+		 */
+		const ending = (): boolean => native.ending
+
 		/** Settles `ask`: what it came to, for its lease to take. */
 		const settle = (ask: Ask, settled: Settled): void => {
 			unsettled.delete(ask)
@@ -472,7 +476,7 @@ export const makePool = (config: PoolConfig): Effect.Effect<SessionPool, never, 
 		 * can come between, and the permit is the caller's again, as it is when pg's Pool throws.
 		 */
 		const attemptFor = (ask: Ask, owner: AttemptOwner): boolean => {
-			if (native.ending) {
+			if (ending()) {
 				settle(ask, layerReleased())
 				return false
 			}
@@ -630,8 +634,13 @@ export const makePool = (config: PoolConfig): Effect.Effect<SessionPool, never, 
 		 * One client as a session for the scope. A pooled client whose session is not open, its connection ended while it
 		 * sat idle, is closed before anything runs on it and another leased in its place, while `replacements` remain:
 		 * this is pool hygiene, never a retry, at most `bounds.max` times, so no flight is ever sent twice, and a
-		 * connection attempt that fails is the acquisition's failure. A lease of a pool already ending is refused at once,
-		 * before it asks for a permit.
+		 * connection attempt that fails is the acquisition's failure. Once none remain, a session not open is refused with
+		 * ConnectionClosed, the lease deciding by the session's state alone: a session leased before is refused as one never
+		 * leased is, and no caller holds a closed session. A lease of a pool already ending is refused with LayerReleased:
+		 * at once, before it asks for a permit, or when the end closed the session it was handed. A probe the server
+		 * answered with an error on a session still open is a defect, its failure kept. The moment the lease took the
+		 * session is read before its probe, so from the decision on its session's state until its client is counted leased
+		 * nothing yields to another fiber, the pool's end among them.
 		 *
 		 * Only the wait for the ask to settle is interruptible, and it carries nothing and has no deadline: an interrupted
 		 * lease withdraws its ask in one step, without interruption, so a client that arrived for it goes back with its
@@ -642,7 +651,7 @@ export const makePool = (config: PoolConfig): Effect.Effect<SessionPool, never, 
 		): Effect.Effect<SealedSession, LeaseRefusal, Scope.Scope> =>
 			Effect.uninterruptibleMask((restore) =>
 				Effect.gen(function* () {
-					if (native.ending) {
+					if (ending()) {
 						return yield* new LayerReleased()
 					}
 					const context = yield* Effect.context()
@@ -662,52 +671,60 @@ export const makePool = (config: PoolConfig): Effect.Effect<SessionPool, never, 
 						yield* untaken(asked, client)
 						return yield* new NoCancelKey()
 					}
+					const taken = yield* takenNow
 					const known = reaping.get(session)
-					const due = known === undefined || (yield* silentFor(known.taken)) >= known.window
-					if (due && session.state() === "open") {
-						const read = yield* Effect.exit(
-							restore(
-								known === undefined
-									? firstRead(session, config.seal)
-									: Effect.map(readWindow(session), (window) =>
-											Option.map(window, (w): Opened => ({ window: w, secret: known.secret }))
-										)
-							)
-						)
-						if (Exit.isSuccess(read) && Option.isSome(read.value)) {
-							reaping.set(session, { ...read.value.value, taken: yield* takenNow })
-							if (bounds.kind === "closing") {
-								native.options.idleTimeoutMillis = read.value.value.window
-							}
-						} else if (Exit.isFailure(read) && Exit.hasInterrupts(read)) {
-							yield* untaken(asked, client)
-							return yield* Effect.interrupt
-						} else if (Exit.isFailure(read) && unadvised(read.cause)) {
-							yield* untaken(asked, client)
-							return yield* new AdviceUnloaded()
-						} else if (session.state() === "open") {
-							yield* untaken(asked, client)
-							return yield* Effect.sync(() =>
-								defect(
-									"a pooled session's server answered the read of its reap window with no window, or its seal with no secret"
+					const due = known === undefined || silentBetween(known.taken, taken) >= known.window
+					const read =
+						!due || session.state() !== "open"
+							? Exit.succeed(Option.fromUndefinedOr(known))
+							: yield* Effect.exit(
+									restore(
+										known === undefined
+											? firstRead(session, config.seal)
+											: Effect.map(readWindow(session), (window) =>
+													Option.map(window, (w): Opened => ({ window: w, secret: known.secret }))
+												)
+									)
 								)
-							)
+					if (Exit.isFailure(read) && Exit.hasInterrupts(read)) {
+						yield* untaken(asked, client)
+						return yield* Effect.interrupt
+					}
+					if (Exit.isFailure(read) && unadvised(read.cause)) {
+						yield* untaken(asked, client)
+						return yield* new AdviceUnloaded()
+					}
+					if (session.state() !== "open") {
+						yield* untaken(asked, client)
+						if (ending()) {
+							return yield* new LayerReleased()
 						}
-					}
-					if (session.state() !== "open" && replacements > 0) {
-						yield* untaken(asked, client)
-						return yield* restore(leaseWith(replacements - 1))
-					}
-					const reaped = reaping.get(session)
-					if (reaped === undefined) {
-						yield* untaken(asked, client)
+						if (replacements > 0) {
+							return yield* restore(leaseWith(replacements - 1))
+						}
 						return yield* new ConnectionClosed()
 					}
-					reaping.set(session, { ...reaped, taken: yield* takenNow })
+					if (Exit.isFailure(read)) {
+						yield* untaken(asked, client)
+						return yield* read.cause.pipe(Cause.squash, Effect.die)
+					}
+					const opened = read.value
+					if (Option.isNone(opened)) {
+						yield* untaken(asked, client)
+						return yield* Effect.sync(() =>
+							defect(
+								"a pooled session's server answered the read of its reap window with no window, or its seal with no secret"
+							)
+						)
+					}
+					if (due && bounds.kind === "closing") {
+						native.options.idleTimeoutMillis = opened.value.window
+					}
+					reaping.set(session, { ...opened.value, taken })
 					handed.delete(asked)
 					leased.add(client)
 					yield* Effect.addFinalizer(() => release(client, session))
-					return { ...session, secret: reaped.secret }
+					return { ...session, secret: opened.value.secret }
 				})
 			)
 

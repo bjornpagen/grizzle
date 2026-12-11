@@ -37,6 +37,7 @@
 import * as gRuntime from "@bjornpagen/grizzle/runtime"
 import { assert } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
+import { element, finite } from "@bjornpagen/testing/gen"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Exit, Fiber, Formatter, Scheduler, Scope } from "effect"
 import pgDriver from "pg"
@@ -53,6 +54,7 @@ import {
 	type Held,
 	leaseCount,
 	type PoolFeature,
+	reapWindowAnswerOf,
 	sequenceSpace,
 	settle,
 	situations,
@@ -410,3 +412,107 @@ export const theSessionPoolKeepsExactlyTheOpenConnectionsAndRecoversFromEveryInt
 			}
 		]
 	})
+
+type ClosedFeature = "a session leased before refused" | "a session never leased refused"
+
+/** The reap window, in milliseconds, of the server a closed session's lease meets: its idle_session_timeout. */
+const closedWindowMs = 20
+
+/**
+ * A lease that finds its session closed once its pool's replacements are spent is refused with ConnectionClosed, whether
+ * or not that session was leased before, so no caller holds a closed session and sends a flight on it (wire/pool.ts
+ * makePool, leaseWith).
+ *
+ * Each case: a pool of one over a server whose reap window is 20 ms, its session leased once and left idle past the
+ * window; then the server hangs up on reads, and a lease probes that session, finds it closed and spends its one
+ * replacement. Leased before: the server hangs up on probes alone, and a second lease, queued behind the first, takes
+ * the permit the closed session gave back, opens a new session and holds it past the window, so the first lease's
+ * replacement takes that session, leased before, probes it and finds it closed. Never leased: the server hangs up on
+ * every read, so the replacement is a new session whose first read finds it closed.
+ *
+ * Oracle: the lease's own answer, the typed failure ConnectionClosed.
+ */
+export const aLeaseThatFindsItsSessionClosedWithNoReplacementLeftIsRefusedWithConnectionClosedLeasedBeforeOrNot =
+	property.exhaust(
+		finite((source) => source.draw(element(["leased before", "never leased"] as const))),
+		{
+			needs: {},
+			situations: [
+				"a session leased before refused",
+				"a session never leased refused"
+			] satisfies ReadonlyArray<Reached<ClosedFeature>>,
+			check: (_, c: Case<ClosedFeature>) => (shape) =>
+				Effect.gen(function* () {
+					const server = new FakeServer()
+					server.window = reapWindowAnswerOf(["7200", "75", "9", String(closedWindowMs)])
+					const poolScope = yield* Scope.make()
+					const pool = yield* Scope.provide(
+						makePool({
+							connection: parsedConnection(
+								{
+									driver: pgDriver,
+									transport: {
+										...server.transport,
+										credential: { kind: "password", password: noPassword }
+									},
+									database: "fake",
+									roleSpace: { kind: "stems" }
+								},
+								"fake"
+							),
+							session: servedSession,
+							bounds: { kind: "kept", max: 1 },
+							seal: scriptedSeal
+						}),
+						poolScope
+					)
+					const pastWindow = wallClock(closedWindowMs * 2)
+					yield* Effect.scoped(pool.lease)
+					yield* pastWindow
+					server.reads = shape === "leased before" ? "probes hung up" : "all hung up"
+					const leasing = yield* Effect.forkChild(Effect.scoped(pool.lease), {
+						startImmediately: true
+					})
+					if (shape === "leased before") {
+						const queued = yield* Effect.forkChild(
+							pool.lease.pipe(Effect.andThen(pastWindow), Effect.scoped),
+							{ startImmediately: true }
+						)
+						const held = yield* Fiber.await(queued)
+						assert.ok(
+							Exit.isSuccess(held),
+							"the queued lease opened a new session and held it past its window"
+						)
+					}
+					const leased = yield* Fiber.await(leasing)
+					const failure = typedFailureOf(leased)
+					assert.equal(
+						failure._tag,
+						"ConnectionClosed",
+						"a lease whose session is closed, its replacements spent, is refused"
+					)
+					c.note(
+						shape === "leased before"
+							? "a session leased before refused"
+							: "a session never leased refused"
+					)
+					yield* Scope.close(poolScope, Exit.void)
+				}),
+			oracle: {
+				kind: "specification",
+				name: "the lease's typed failure, ConnectionClosed"
+			},
+			box: "a pool of one whose session, leased before or never leased, is found closed after its one replacement",
+			kept: [],
+			kills: [
+				{
+					file: "packages/grizzle/src/adapter/wire/pool.ts",
+					original:
+						'\t\t\t\t\tif (session.state() !== "open") {\n\t\t\t\t\t\tyield* untaken(asked, client)\n\t\t\t\t\t\tif (ending()) {\n',
+					replacement:
+						'\t\t\t\t\tif (session.state() !== "open" && (replacements > 0 || reaping.get(session) === undefined)) {\n\t\t\t\t\t\tyield* untaken(asked, client)\n\t\t\t\t\t\tif (ending()) {\n',
+					why: "The lease decides by whether its session was leased before: a closed session leased before, its replacements spent, is not refused, and its lease goes on with a session no server holds."
+				}
+			]
+		}
+	)

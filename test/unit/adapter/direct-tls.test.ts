@@ -714,7 +714,7 @@ export const aClosingPoolIsAttachedAndClosesItsIdleSessionsAtItsServersReapWindo
 			kills: [
 				{
 					file: "packages/grizzle/src/adapter/wire/pool.ts",
-					original: "\t\t\t\t\t\t\t\tnative.options.idleTimeoutMillis = read.value.value.window\n",
+					original: "\t\t\t\t\t\tnative.options.idleTimeoutMillis = opened.value.window\n",
 					replacement: "",
 					why: "A closing pool never closes its idle session: pg is never told the server's window."
 				},

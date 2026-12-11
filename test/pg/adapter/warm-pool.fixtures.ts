@@ -285,7 +285,7 @@ const reapWindowMs = (1 + 1 * 1) * 1000
 
 /**
  * A clock whose readings stand where the case moves them (`advance`), its sleeps the live clock's: the pool reads a
- * session's silence off its two readings (wire/pool.ts silentFor), so the case states the silence the pool judges and
+ * session's silence off its two readings (wire/pool.ts silentBetween), so the case states the silence the pool judges and
  * no verdict waits on the machine's time. Where the case waited the reap window out on the live clock, the warm call's
  * "at once" held only while the machine kept the two calls inside the window.
  */

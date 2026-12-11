@@ -330,9 +330,9 @@ export const aDbTransactionVerifiesItsClaimsOnceAndEachStatementReadsThemOnceHow
 			{
 				file: "packages/grizzle/src/adapter/wire/pool.ts",
 				original:
-					'\t\t\t\t\tconst due = known === undefined || (yield* silentFor(known.taken)) >= known.window\n\t\t\t\t\tif (due && session.state() === "open") {\n\t\t\t\t\t\tconst read = yield* Effect.exit(\n\t\t\t\t\t\t\trestore(\n\t\t\t\t\t\t\t\tknown === undefined\n',
+					'\t\t\t\t\tconst due = known === undefined || silentBetween(known.taken, taken) >= known.window\n\t\t\t\t\tconst read =\n\t\t\t\t\t\t!due || session.state() !== "open"\n\t\t\t\t\t\t\t? Exit.succeed(Option.fromUndefinedOr(known))\n\t\t\t\t\t\t\t: yield* Effect.exit(\n\t\t\t\t\t\t\t\t\trestore(\n\t\t\t\t\t\t\t\t\t\tknown === undefined\n',
 				replacement:
-					'\t\t\t\t\tconst due = true\n\t\t\t\t\tif (due && session.state() === "open") {\n\t\t\t\t\t\tconst read = yield* Effect.exit(\n\t\t\t\t\t\t\trestore(\n\t\t\t\t\t\t\t\ttrue\n',
+					'\t\t\t\t\tconst due = true\n\t\t\t\t\tconst read =\n\t\t\t\t\t\t!due || session.state() !== "open"\n\t\t\t\t\t\t\t? Exit.succeed(Option.fromUndefinedOr(known))\n\t\t\t\t\t\t\t: yield* Effect.exit(\n\t\t\t\t\t\t\t\t\trestore(\n\t\t\t\t\t\t\t\t\t\ttrue\n',
 				why: "A pool seals its session at every lease, not once: the session's second seal is refused (55Z05), so the read after Db.open's admission fails."
 			}
 		]

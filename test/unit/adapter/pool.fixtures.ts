@@ -345,6 +345,17 @@ const sealAnswer = rowAnswerOf([scriptedSecret])
  */
 export const syncAnswer = (window: Buffer, n: number): Buffer => (n === 2 ? sealAnswer : window)
 
+/**
+ * Which reads a fake server hangs up on instead of answering, as a server ends a session whose client heard nothing: none;
+ * a lease's probe of a session it read before, every Sync past a connection's second (syncAnswer); or every read, a
+ * session's first lease's among them.
+ */
+type Reads = "answered" | "probes hung up" | "all hung up"
+
+/** Whether a fake server whose reads are `reads` hangs up on a connection's `n`th Sync, from 1. */
+const hangsUpAt = (reads: Reads, n: number): boolean =>
+	reads === "all hung up" || (reads === "probes hung up" && n > 2)
+
 /** The Sync message's type, S, which ends each statement pg sends on the extended protocol. */
 const sync = 0x53
 
@@ -365,8 +376,9 @@ interface FakeConnection {
  * A PostgreSQL server in memory under trust authentication, behind grizzle's public transport: each connection
  * answers the SSLRequest and terminates verify-full TLS (test/support/memory-tls.ts), then reads its startup packet,
  * then typed messages, and closes on Terminate or when pg ends its side. The server answers each startup as `next` says
- * (which then goes back to ready), holds every answer while `holding`, counts the connections it was opened for and
- * those pg ended with a Terminate, and wakes whoever waits on the open connections at each close.
+ * (which then goes back to ready) and each read as `window` and `reads` say, holds every answer while `holding`, counts
+ * the connections it was opened for and those pg ended with a Terminate, and wakes whoever waits on the open
+ * connections at each close.
  */
 export class FakeServer {
 	/** The connections not yet closed, from the socket pg opened for each. */
@@ -378,6 +390,10 @@ export class FakeServer {
 	readonly #holding = new Set<() => void>()
 	holding = false
 	next: Startup = "ready"
+	/** What the server answers the read of a session's reap window with (reapWindowAnswerOf). */
+	window: Buffer = reapWindowAnswer
+	/** Which reads the server hangs up on instead of answering. */
+	reads: Reads = "answered"
 	opened = 0
 	/**
 	 * The connections pg ended with a Terminate. Before the pool ends, only a lease refusing a connection that sent no
@@ -462,7 +478,11 @@ export class FakeServer {
 					return
 				} else if (type === sync && secure.writable) {
 					syncs += 1
-					secure.write(syncAnswer(reapWindowAnswer, syncs))
+					if (hangsUpAt(this.reads, syncs)) {
+						connection.hangUp()
+					} else {
+						secure.write(syncAnswer(this.window, syncs))
+					}
 				}
 			}
 		}

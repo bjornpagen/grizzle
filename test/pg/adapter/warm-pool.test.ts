@@ -129,14 +129,14 @@ export const aPooledSessionItsServerEndedHeardOrUnheardIsReplacedBeforeACallsFir
 			{
 				file: "packages/grizzle/src/adapter/wire/pool.ts",
 				original:
-					"\t\t\t\t\tconst due = known === undefined || (yield* silentFor(known.taken)) >= known.window\n",
+					"\t\t\t\t\tconst due = known === undefined || silentBetween(known.taken, taken) >= known.window\n",
 				replacement: "\t\t\t\t\tconst due = known === undefined\n",
 				why: "No session is probed after its first lease: the call after its server ended it unheard goes out on the dead session, its COMMIT with it, and answers commitUnknown, a read transport."
 			},
 			{
 				file: "packages/grizzle/src/adapter/wire/pool.ts",
 				original:
-					"\t\t\t\t\tconst due = known === undefined || (yield* silentFor(known.taken)) >= known.window\n",
+					"\t\t\t\t\tconst due = known === undefined || silentBetween(known.taken, taken) >= known.window\n",
 				replacement: "\t\t\t\t\tconst due = true\n",
 				why: "Every lease probes its session: the warm call sends the window's read again, a round trip a warm call never pays."
 			}
