@@ -128,8 +128,7 @@ const slotFill = (slot: WriteParamSlot): SlotFill => {
 }
 
 /**
- * The fill of one array of a stratum's host-filled rows (ir/products.ts FilledRows), the walk's nested rows or a fresh
- * fill's members: that column of the rows as an input of the call's (core/certificate.ts InputKey `filled`), one value per row,
+ * The fill of one array of a stratum's nested rows, the rows its walk fills: that column of the rows as an input of the call's (core/certificate.ts InputKey `filled`), one value per row,
  * which a borrow keys by its arrays as a relation parameter's; none for their count.
  */
 const nestedFill = (slot: NestedRowsParamSlot): SlotFill => {
@@ -141,7 +140,7 @@ const nestedFill = (slot: NestedRowsParamSlot): SlotFill => {
 		defect("a nested rows' array of a column their layout holds")
 	}
 	return inputField(
-		{ kind: "filled", stratum: slot.stratum, relation: slot.relation, rows: slot.rows },
+		{ kind: "filled", stratum: slot.stratum, relation: slot.relation },
 		column.name
 	)
 }

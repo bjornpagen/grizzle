@@ -61,24 +61,16 @@ export type BorrowAt = "flight" | "judge"
 /**
  * An input of the call whose rows a key reads (KeySource `input`), as itself: a declared relation parameter, by its
  * declared id (`parameter`); a member slot, by its reserved slot id (ir/slots.ts reservedSlot), the rows the call
- * states of the stored relation `relation` (`member`); or a stratum's host-filled rows of the stored relation
- * `relation` (ir/products.ts FilledRows), the walk's nested rows or a fresh fill's members (`filled`), its stratum by its
- * position and a family by its key, the IR's own values (ir/stratum.ts StratumAt, ir/law.ts FamilyKey) read here as
- * the number and the text they are, core reading no type of the IR. A member's and a filled input's rows are rows of
+ * states of the stored relation `relation` (`member`); or a stratum's nested rows of the stored relation `relation`,
+ * the rows its nested writes' walk fills (`filled`), its stratum by its position, the IR's own value (ir/stratum.ts
+ * StratumAt) read here as the number it is, core reading no type of the IR. A member's and a filled input's rows are rows of
  * `relation` itself, their fields that relation's; a parameter's are no stored relation's. Its identity is
  * ir/products.ts inputId, read one way, never decoded.
  */
 export type InputKey =
 	| { readonly kind: "parameter"; readonly param: ParamId }
 	| { readonly kind: "member"; readonly slot: ParamId; readonly relation: string }
-	| {
-			readonly kind: "filled"
-			readonly stratum: number
-			readonly relation: StoredRelationName
-			readonly rows:
-				| { readonly kind: "walked" }
-				| { readonly kind: "fresh"; readonly family: string }
-	  }
+	| { readonly kind: "filled"; readonly stratum: number; readonly relation: StoredRelationName }
 
 /**
  * One field of a unit key as a call holds it before its first snapshot, by a binding alone: a declared scalar

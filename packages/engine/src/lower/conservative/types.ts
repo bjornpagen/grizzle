@@ -6,7 +6,7 @@ import type { TypeRef } from "#compiler/core/literal.ts"
 import type { DagTemplates } from "#compiler/ir/dag-digest.ts"
 import { type Narrowing, unnarrowed } from "#compiler/ir/narrowing.ts"
 import type { PhysicalNames } from "#compiler/ir/physical.ts"
-import type { FilledRows, LogicalQuery, PageFill, ParamDecl } from "#compiler/ir/products.ts"
+import type { LogicalQuery, PageFill, ParamDecl } from "#compiler/ir/products.ts"
 import type {
 	DeltaSide,
 	GroupOrders,
@@ -333,16 +333,14 @@ export interface MemberParamSlot extends ValuePlaceholder {
 }
 
 /**
- * One placeholder of a stratum's host-filled rows of `relation` (ir/products.ts FilledRows), one array of the rows over
- * `columns`, their layout's columns, key first: the walk's nested rows' sent layout (nesting.ts sentLayout), or a fresh
- * fill's members' fresh layout (write/program/decide.ts freshLayoutOf). Its rows are an input of the call's
+ * One placeholder of a stratum's nested rows of `relation`, the rows its walk fills, one array of the rows over
+ * `columns`, their sent layout's columns, key first (nesting.ts sentLayout). Its rows are an input of the call's
  * (core/certificate.ts InputKey `filled`), whose every column binds a read one value per row.
  */
 export interface NestedRowsParamSlot extends ValuePlaceholder {
 	readonly kind: "nestedRows"
 	readonly stratum: StratumAt
 	readonly relation: StoredRelationName
-	readonly rows: FilledRows
 	readonly columns: ReadonlyArray<RelationColumn>
 	readonly part: ArrayPart
 }

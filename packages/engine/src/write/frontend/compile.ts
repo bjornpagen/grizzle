@@ -24,7 +24,6 @@ import { clockParams, sourcedParams } from "#compiler/check/clock.ts"
 import { CheckSession, checkMember, checkReadBack, checkRelation } from "#compiler/check/index.ts"
 import type { MemberColumn, MemberRelation } from "#compiler/check/schema.ts"
 import { catchRefusal, Refusal, refuse, unwrap } from "#compiler/core/canonical.ts"
-import type { FilledLater } from "#compiler/core/causes.ts"
 import { CompileError, ruleRefused, type UnstatedKeyOf } from "#compiler/core/errors.ts"
 import type { IdentityDigest } from "#compiler/core/fingerprint.ts"
 import { EntryName, type LawId, ParamId, type StoredRelationName } from "#compiler/core/ids.ts"
@@ -62,7 +61,7 @@ import {
 	type FactsOp,
 	type WriteOp
 } from "#compiler/ir/desc.ts"
-import { fieldReads, sameExprValue } from "#compiler/ir/expr.ts"
+import { fieldReads } from "#compiler/ir/expr.ts"
 import {
 	type Family,
 	insertedBy,
@@ -74,9 +73,7 @@ import { familyDrawn, layoutKey } from "#compiler/ir/fill.ts"
 import {
 	type Computed,
 	headStamped,
-	type Stamp,
 	type Stamped,
-	sameStamp,
 	stampText
 } from "#compiler/ir/instant.ts"
 import {
@@ -145,8 +142,7 @@ import type { UnitDelete, UnitMatch, UnitBelow, UnitTree } from "#compiler/write
 import {
 	type NestedLayout,
 	type Nesting,
-	nestingOf,
-	statementFilled
+	nestingOf
 } from "#compiler/write/family/nesting.ts"
 import { endColumns, memberFamilies } from "#compiler/write/family/statements.ts"
 import {
@@ -174,6 +170,7 @@ import {
 	familyNodeRelations,
 	type FamilyRemovals,
 	type FoldedPut,
+	type PutInsert,
 	type GeneratedColumn,
 	generating,
 	type CopySource,
@@ -329,13 +326,6 @@ const heldColumns = (stated: StatedIn, heading: Heading): ReadonlyArray<ColumnKe
 /** What a slot of facts that nest no member states beside their key and caller's fields: nothing. */
 const noneWalked: ReadonlySet<ColumnKey> = new Set()
 
-/** A column of a sent row a stamp fills, which a fresh fill leaves to the statement that writes the row (FilledLater). */
-const stampedLater: FilledLater = Object.freeze({ kind: "stamped" })
-
-/** A column of a sent row its query entry fixes to a claim, which a fresh fill leaves to the statement that writes the
- * row, reading it from the claims (FilledLater). */
-const claimedLater: FilledLater = Object.freeze({ kind: "claimed" })
-
 /** A slot of a stratum's edit of one member relation, by the operation its facts take, with the fields its facts leave
  * out that its family statement fills (ir/instant.ts Stamped): a stamped nesting's root's, and an insert's computed
  * fields and every instant and place its rows leave out (write/frontend/instants.ts stampsOf); none for any other
@@ -391,21 +381,6 @@ interface SentSource {
 interface RowsOf {
 	readonly sent: ReadonlyArray<SentSource>
 	readonly appended: ReadonlyArray<SentSource>
-}
-
-/**
- * A stratum's fresh fill as the host leaves it to its statements (frontend/compile.ts freshFillOf, runtime/write/bind.ts
- * freshOwners): the columns of each relation's rows it leaves to the statement that writes them, by relation, their
- * stamps', those their query entry fixes to a claim and the generated fields over them, and each counted family
- * member's key and group fields a stamp fills, the call's one value of each, which its additions statement fills the
- * host's members with (write/family/additions.ts FreshGroups `drawn`).
- */
-export interface FreshFill {
-	readonly left: ReadonlyMap<StoredRelationName, ReadonlySet<ColumnKey>>
-	readonly stamps: ReadonlyMap<StoredRelationName, ReadonlyArray<Stamped>>
-	/** The counted families the host draws no group of, by key: their family statements draw every group of theirs from
-	 * rows the database computes (`strataScanned`). */
-	readonly scanned: ReadonlySet<FamilyKey>
 }
 
 /** A source of an owner's rows as a family statement reads an owner copy from it (schedule.ts HeldSource), with the
@@ -901,8 +876,9 @@ export interface WriteFrontend extends WriteQueries {
 	/** Each stratum's edits of a family's member relation: its slots of inserted, put and deleted rows, which no action
 	 * of its own writes, its family statements writing them (write/family/additions.ts, removals.ts). */
 	readonly edits: ReadonlyArray<StratumEdit>
-	/** Each stratum's fresh fill as the host leaves it to its statements (`FreshFill`), by stratum. */
-	readonly fresh: ReadonlyMap<StratumAt, FreshFill>
+	/** Each stratum's counted families whose groups its family statements draw, by key: every one whose members it
+	 * appends (`strataScanned`), by stratum. */
+	readonly counted: ReadonlyMap<StratumAt, ReadonlySet<FamilyKey>>
 	/** Each stratum's refills (write/frontend/refill.ts), by its position among the occupied strata, as `edits` holds it. */
 	readonly refills: ReadonlyArray<{ readonly stratum: StratumAt; readonly refill: StratumRefill }>
 	/** The relations whose deltas the read-backs name, in code point order. */
@@ -1849,50 +1825,6 @@ const compile = (
 			})
 		)
 	}
-	/**
-	 * A write of `relation`, `member` of the `s`-th stratum, refused where it writes an owner of a family that stratum's
-	 * family statements draw (`strataScanned`) other than as they insert it: a folded owner is inserted whole, at the top
-	 * level, owning no sequence, whose members its nesting writes by a statement of its own; and a put of it or an insert
-	 * nesting it writes it by a statement of its own, before those members exist.
-	 */
-	const refuseUnfolded = (
-		member: FactsMemberDesc,
-		relation: RelationInfo,
-		s: number,
-		loc: SourceLoc
-	): void => {
-		const owned = families.find((f) => f.owner.name === relation.name && scannedIn(s, f))
-		if (owned !== undefined && member.op === "put" && enumeratedMember(member.member)) {
-			refuse(
-				"UnsupportedOperation",
-				loc,
-				`a put of ${relation.name} beside a query's appends to its family ${owned.id.owner}.${owned.id.count}: a put writes its owner by a statement of its own, before the family statement draws its members from the query's rows, so insert ${relation.name}, or put it in a ChangeSet that ChangeSet.sequence runs first`
-			)
-		}
-		if (owned !== undefined && member.op === "insert" && nests(relation.name)) {
-			refuse(
-				"UnsupportedOperation",
-				loc,
-				`an insert into ${relation.name}, which owns a sequence, beside a query's appends to its family ${owned.id.owner}.${owned.id.count}: its sequences' members are written nested under it by a statement of its own, so write the family's members in a ChangeSet that ChangeSet.sequence runs after`
-			)
-		}
-		const nestedOwner =
-			member.op === "insert"
-				? [...addedBy(member)].find(
-						(name) =>
-							name !== relation.name &&
-							foldsOwner(s, name) &&
-							!baseWritten(checked, member.relation).includes(name)
-					)
-				: undefined
-		if (nestedOwner !== undefined) {
-			refuse(
-				"UnsupportedOperation",
-				loc,
-				`an insert into ${relation.name}, which nests ${nestedOwner}, beside a query's appends to a counted family of ${nestedOwner}: a nested row is written by its nesting's statement, before the family statement draws its members from the query's rows, so write the family's members in a ChangeSet that ChangeSet.sequence runs after`
-			)
-		}
-	}
 	/** What the role's write of `name` by `entry`, the name it writes the relation by, is held to: the claims where its
 	 * world restricts the relation (analysis/schema.ts RoleWorld `claims`), nothing elsewhere. */
 	const claimsOf = (world: RoleWorld, name: string, entry: EntryName): ClaimsCheck => {
@@ -2157,20 +2089,18 @@ const compile = (
 	 * row. A folded owner is inserted at the top level, whole, owning no sequence (`refuseUnfolded`).
 	 */
 	const strataScanned = strataInserting.map(({ members, inserted }) => {
-		const queried = (name: StoredRelationName): boolean =>
-			members.some(
-				(m) =>
-					m.op === "insert" &&
-					!enumeratedMember(m.member) &&
-					baseWritten(checked, m.relation).includes(name)
-			)
 		const added = new Set(members.flatMap((m) => [...addedBy(m)]))
+		/** The owners the stratum puts, no family's members, whose facts at no stored key its family statements insert. */
+		const put = new Set(
+			members
+				.filter((m) => m.op === "put")
+				.flatMap((m) => baseWritten(checked, m.relation))
+				.filter((name) => !managed(name))
+		)
 		const counted = families.filter((f) => !isSequence(f))
 		const folded: ReadonlySet<string> = new Set(
 			counted.flatMap((f) =>
-				added.has(f.member.name) &&
-				inserted.has(f.owner.name) &&
-				(queried(f.member.name) || queried(f.owner.name))
+				added.has(f.member.name) && (inserted.has(f.owner.name) || put.has(f.owner.name))
 					? [f.owner.name]
 					: []
 			)
@@ -2179,8 +2109,7 @@ const compile = (
 			folded,
 			scanned: new Set(
 				counted.flatMap((f) =>
-					folded.has(f.owner.name) ||
-					(added.has(f.member.name) && (queried(f.member.name) || queried(f.owner.name)))
+					folded.has(f.owner.name) || added.has(f.member.name)
 						? [familyKey(f.id)]
 						: []
 				)
@@ -2311,7 +2240,6 @@ const compile = (
 					`an insert into ${relation.name} by a query through the query entry ${entry.entry.entry}: its family statement inserts a query's rows of ${relation.name} whole, so insert ${relation.name} whole`
 				)
 			}
-			refuseUnfolded(member, relation, s, loc)
 			if (edited && member.op !== "insert" && entry.kind !== "whole") {
 				refuse(
 					"UnsupportedOperation",
@@ -3051,12 +2979,12 @@ const compile = (
 								}
 								if (nesting.root.kind === "plain") {
 									const stamps = nesting.stamps.get(relation.name)
-									if (stamps !== undefined) {
+									if (stamps !== undefined || foldsOwner(s, relation.name)) {
 										edits.push(
 											Object.freeze({
 												stratum,
 												relation: relation.name,
-												write: { op: "insert", slot: slot.slot, stamps }
+												write: { op: "insert", slot: slot.slot, stamps: stamps ?? [] }
 											})
 										)
 										precheckMember(stratum, relation, { kind: "slot", input: slot.input }, claims)
@@ -3451,8 +3379,7 @@ const compile = (
 	 * leave out that a stamp fills, which the statement that writes them takes: a family edit's slot its edit's, an
 	 * action's slot its action's (ActionInfo `stamps`), a nested insert's own slot and the nested rows their nesting's;
 	 * and a slot's through a query entry those it fixes to a claim (SlotGroup `claimed`), which the statement takes too.
-	 * The one reading of what each source of a stratum's rows holds: an owner copy's (`ownerReadingOf`) and a fresh
-	 * fill's (`freshFillOf`).
+	 * The one reading of what each source of a stratum's rows holds, an owner copy's (`ownerReadingOf`).
 	 */
 	const rowsOf = (stratum: StratumAt, relation: StoredRelationName): RowsOf => {
 		const edited = new Map(
@@ -3524,154 +3451,6 @@ const compile = (
 	}
 
 	/**
-	 * A stratum's fresh fill as the host leaves it to its statements (`FreshFill`): the host draws each fresh group of a
-	 * counted family the stratum appends members to (runtime/write/bind.ts freshOwners) from the rows it sends of its
-	 * owners and its members (`rowsOf`), which hold no stamped field. A member's key or group field is held by every
-	 * source of its rows, or stamped by every one with one value of the call, the same term of its parameters (ir/instant.ts
-	 * Stamp `call`, ir/expr.ts sameExprValue), which every row of the call holds, or with one head's stamp
-	 * at a child its key holds (ir/instant.ts sameStamp), its own clock's, which every row of the call agreeing at the
-	 * child holds, so the host's rows of a call are keyed by the rest (write/family/nesting.ts keyedOf), and the statement
-	 * fills it, the host's members with the member's own stamps (FreshFill `stamps`). A group field is held on both sides, which the host matches a member to its
-	 * owner by, or stamped on both by one value, a unit the call's rows share, which it matches by no longer, never
-	 * fixed to a claim by the query entry its owner is written through, which no row the host holds; and every column
-	 * the host draws reads no stamped or claimed one, the columns it leaves to the statement being the stamps', the
-	 * claims' and the generated fields over them (nesting.ts statementFilled). Refused where the host could not draw a
-	 * group (UnsupportedOperation, UnfillableField).
-	 */
-	const freshFillOf = (stratum: StratumAt): FreshFill => {
-		const reached = families.filter(
-			(f) =>
-				!isSequence(f) &&
-				!scannedIn(placeOf(stratum), f) &&
-				isNonEmpty(rowsOf(stratum, f.member.name).appended)
-		)
-		/** The expression of the call's value a call stamp fills its field with. */
-		const valueOf = (stamp: Extract<Stamp, { readonly kind: "call" }>) =>
-			defined(
-				stamp.computed.fields.find((f) => f.field.name === stamp.from),
-				`the computed field ${stamp.from}`
-			).expr
-		/** Whether two stamps fill their fields with one value of the call: one record's field, or one term. */
-		const oneValue = (a: Stamped, b: Stamped): boolean =>
-			a.stamp.kind === "call" &&
-			b.stamp.kind === "call" &&
-			((a.stamp.computed === b.stamp.computed && a.stamp.from === b.stamp.from) ||
-				sameExprValue(valueOf(a.stamp), valueOf(b.stamp)))
-		/** Whether every row of the call that agrees at the rest of `relation`'s key carries one stamp of `a`: a call's
-		 * value, or a head's at a child the key holds. */
-		const keyedBeside = (relation: RelationInfo, a: Stamped): boolean =>
-			a.stamp.kind === "call" ||
-			a.stamp.child.every((c) => relation.primary.fields.some((k) => k.name === c.name))
-		/** Whether two of a relation's sources fill a field by one stamp: one value of the call, or one head's stamp. */
-		const oneStamp = (a: Stamped, b: Stamped): boolean =>
-			a.stamp.kind === "call" || b.stamp.kind === "call"
-				? oneValue(a, b)
-				: sameStamp(a.stamp, b.stamp)
-		/** The stamp every one of `sources` of `relation`'s rows fills `field` with (`oneStamp`, `keyedBeside`), none where
-		 * every one holds it; refused where one leaves it to a claim, some hold it and others stamp it, or they stamp it
-		 * apart. */
-		const agreed = (
-			sources: ReadonlyArray<SentSource>,
-			relation: RelationInfo,
-			field: string
-		): Stamped | undefined => {
-			if (sources.some((r) => r.claimed.some((c) => c.name === field))) {
-				return refuse(
-					"UnsupportedOperation",
-					at,
-					`the rows of ${relation.name} that stratum ${stratum} inserts beside a counted family's members through a query entry that fixes ${field} to a claim: the host draws each fresh group from rows that hold its group's fields, so state ${field} in the entry's head, or insert ${relation.name} whole`
-				)
-			}
-			const [first, ...rest] = sources.map((r) => r.stamps.find((st) => st.field.name === field))
-			if (first === undefined && rest.every((st) => st === undefined)) {
-				return undefined
-			}
-			if (
-				first !== undefined &&
-				keyedBeside(relation, first) &&
-				rest.every((st) => st !== undefined && oneStamp(first, st))
-			) {
-				return first
-			}
-			return refuse(
-				"UnsupportedOperation",
-				at,
-				`the rows of ${relation.name} that stratum ${stratum} inserts beside a counted family's members, some of which state ${field} while others leave it to a stamp or stamp it apart: the host draws each fresh group from rows that hold or share it, so state ${field} in every insert of ${relation.name}, or compute it in each by one term of the call's parameters`
-			)
-		}
-		const stamps = new Map<StoredRelationName, Array<Stamped>>()
-		for (const f of reached) {
-			const members = rowsOf(stratum, f.member.name).appended
-			const owners = rowsOf(stratum, f.owner.name).sent
-			const memberStamps = stamps.getOrInsertComputed(f.member.name, () => [])
-			const fields = [
-				...new Set([...f.member.primary.fields, ...f.group.map((g) => g.member)].map((x) => x.name))
-			]
-			for (const field of fields) {
-				const st = agreed(members, f.member, field)
-				if (st !== undefined && !memberStamps.some((m) => m.field.name === field)) {
-					memberStamps.push(st)
-				}
-			}
-			if (!isNonEmpty(owners)) {
-				continue
-			}
-			for (const g of f.group) {
-				const member = agreed(members, f.member, g.member.name)
-				const owner = agreed(owners, f.owner, g.owner.name)
-				if (
-					(member === undefined) !== (owner === undefined) ||
-					(member !== undefined && owner !== undefined && !oneValue(member, owner))
-				) {
-					refuse(
-						"UnsupportedOperation",
-						at,
-						`a fresh group of ${f.owner.name}.${f.count.name} in stratum ${stratum}, whose member field ${f.member.name}.${g.member.name} and owner field ${f.owner.name}.${g.owner.name} are not one value of the call: the host draws a group whose owner the stratum inserts by matching its members to it, so state both fields, or compute both by one term of the call's parameters`
-					)
-				}
-			}
-		}
-		const owners = [...new Set(reached.map((f) => f.owner))]
-		const walked = [
-			...owners.flatMap((owner) => {
-				const laid = stratumLayouts(nestedWrites, stratum).get(owner.name)
-				const rows = rowsOf(stratum, owner.name).sent
-				/** Its slots' rows stand at the top, but a sequence member's, which stands only where its owner nests it. */
-				const top =
-					rows.some((r) => r.source.kind === "slot") &&
-					!families.some((g) => isSequence(g) && g.member.name === owner.name)
-				return [
-					...(top ? [{ relation: owner, position: { kind: "top" } as const }] : []),
-					...(laid === undefined ? [] : [{ relation: owner, position: laid.layout.position }])
-				]
-			}),
-			...reached.map((f) => ({
-				relation: f.member,
-				position: { kind: "member", family: f } as const
-			}))
-		]
-		const filled = unwrap(
-			statementFilled(
-				laws.theory.fill,
-				walked,
-				(relation) =>
-					new Map<ColumnKey, FilledLater>(
-						rowsOf(stratum, relation).sent.flatMap((r) => [
-							...r.stamps.map((st) => [fieldColumnKey(st.field), stampedLater] as const),
-							...r.claimed.map((c) => [fieldColumnKey(c), claimedLater] as const)
-						])
-					),
-				at
-			)
-		)
-		return {
-			left: new Map([...filled].filter(([, keys]) => keys.size > 0)),
-			stamps,
-			scanned: strataScanned[placeOf(stratum)]?.scanned ?? new Set()
-		}
-	}
-
-	/**
 	 * A stratum's family work as one removals statement and one additions statement of each member relation
 	 * (write/family/removals.ts, write/family/additions.ts), drawing its refills (frontend/refill.ts StratumRefill): a
 	 * member's removals where an edit puts or deletes it or a refill draws a family of it again, its additions where one
@@ -3696,7 +3475,30 @@ const compile = (
 		const slotted = by(["insert", "put"])
 		/** The stratum's inserts its family statements write from queries (`describedEdits`). */
 		const queried = describedEdits.filter((e) => e.stratum === stratum)
-		const adding = [...new Set([...slotted, ...queried.map((e) => e.relation.name), ...nested])]
+		/**
+		 * The puts by a slot of an owner its family statements fold (`strataScanned` `folded`), whose facts at no stored key
+		 * the additions statement appending its counted families' members inserts, with the counts and ends its scans draw
+		 * (schedule.ts PutInsert): the put's own statements write its stored rows alone (write/put/choose.ts PutInserts).
+		 */
+		const putInserting = placedByStratum.flatMap((p) =>
+			p.stratum === stratum
+				? p.built.flatMap(({ action, info }): ReadonlyArray<PutInsert> =>
+						action.op === "put" &&
+						info.reads.kind === "slot" &&
+						foldsOwner(placeOf(stratum), action.relation)
+							? [Object.freeze({ relation: action.relation, slot: info.reads.slot.slot })]
+							: []
+					)
+				: []
+		)
+		const adding = [
+			...new Set([
+				...slotted,
+				...queried.map((e) => e.relation.name),
+				...nested,
+				...putInserting.map((p) => p.relation)
+			])
+		]
 		/** Each refilled member's starts, any mix of: the puts of plain relations, whose facts its removals statement
 		 * reads; the edit of the one relation the stratum puts or deletes whose removals statement the member rides in
 		 * (refill.ts refuses a member two edits reach, `edits`); and the appends to the member itself, whose additions
@@ -4114,6 +3916,7 @@ const compile = (
 					),
 					owners: paying(owners, puts),
 					puts,
+					putInserts: putInserting.filter((p) => members.includes(p.relation)),
 					described: queried.flatMap((e): ReadonlyArray<DescribedEdit> =>
 						members.includes(e.relation.name)
 							? [
@@ -4612,7 +4415,12 @@ const compile = (
 		),
 		nested: Object.freeze(nestedWrites),
 		edits: stratumEdits,
-		fresh: new Map(placedByStratum.map(({ stratum }) => [stratum, freshFillOf(stratum)] as const)),
+		counted: new Map(
+			placedByStratum.map(
+				({ stratum }) =>
+					[stratum, strataScanned[placeOf(stratum)]?.scanned ?? new Set<FamilyKey>()] as const
+			)
+		),
 		refills: Object.freeze(stratumRefills),
 		deltas: Object.freeze(namedDeltas),
 		references: Object.freeze(references),

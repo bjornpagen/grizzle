@@ -30,7 +30,7 @@ import {
 	type PhysicalNames,
 	qualifiedType
 } from "#compiler/ir/physical.ts"
-import { type FilledRows, filledRowsKey, type ScalarParamDecl } from "#compiler/ir/products.ts"
+import { filledRowsKey, type ScalarParamDecl } from "#compiler/ir/products.ts"
 import {
 	edgesOf,
 	exprsOf,
@@ -768,10 +768,9 @@ export class WriteParams extends StatementParams<
 	nestedRows(
 		stratum: StratumAt,
 		relation: StoredRelationName,
-		rows: FilledRows,
 		allocate: () => NestedPrefix
 	): NonEmptyReadonlyArray<NestedRowsParamSlot> {
-		const key = filledRowsKey(stratum, relation, rows)
+		const key = filledRowsKey(stratum, relation)
 		const known = this.#nested.get(key)
 		if (known !== undefined) {
 			return known
@@ -784,7 +783,6 @@ export class WriteParams extends StatementParams<
 			number,
 			stratum,
 			relation,
-			rows,
 			columns,
 			part
 		}))
@@ -1595,14 +1593,13 @@ export class LowerContext {
 	nestedRows(
 		stratum: StratumAt,
 		relation: StoredRelationName,
-		rows: FilledRows,
 		allocate: () => NestedPrefix,
 		at: string
 	): NonEmptyReadonlyArray<NestedRowsParamSlot> {
 		const statement = this.#shared.statement
 		switch (statement.kind) {
 			case "write":
-				return statement.params.nestedRows(stratum, relation, rows, allocate)
+				return statement.params.nestedRows(stratum, relation, allocate)
 			case "query":
 				return refuseGap(at, { kind: "nestedRows", relation, stratum })
 		}

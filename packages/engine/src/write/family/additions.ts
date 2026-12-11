@@ -96,12 +96,10 @@ import {
 	fieldColumnKey,
 	fieldColumn
 } from "#compiler/ir/law.ts"
-import { type FilledRows, walkedRows } from "#compiler/ir/products.ts"
 import type { ScalarType } from "#compiler/ir/scalar.ts"
 import type { StratumAt } from "#compiler/ir/stratum.ts"
 import { arraysSource, relationColumns, unchecked } from "#compiler/lower/conservative/context.ts"
 import { lowerLiteral } from "#compiler/lower/conservative/expr/index.ts"
-import type { LaidLayout } from "#compiler/runtime/write/nesting.ts"
 import { drawnNarrowing } from "#compiler/scalar/natural.ts"
 import type {
 	Assignment,
@@ -330,26 +328,6 @@ export type OwnerRows =
 	| DescribedRows
 
 /**
- * How a family's fresh groups reach its additions statement. A group is fresh where the stratum inserts its owner and
- * stores none of its members: the call holds it whole, so the host's fresh fill draws it, its owner and its members
- * (runtime/write/bind.ts freshOwners), and the statement inserts its members as drawn, where the family's scan draws
- * every group holding a stored member, each group by one engine of one rule (ir/fill.ts FillColumn).
- * - `none`: a sequence, whose members the nested walk draws and its own statement sends;
- * - `drawn`: a counted family, its fresh groups' members in their fresh layout (write/program/decide.ts freshLayoutOf),
- *   the stratum's (ir/products.ts FilledRows `fresh`), and the stamps of the key and group fields that layout leaves
- *   out, the call's one value of each, which the statement fills the host's members with as it fills its own rows
- *   (write/frontend/compile.ts FreshFill `stamps`, `stampedSources`).
- */
-export type FreshGroups =
-	| { readonly kind: "none" }
-	| {
-			readonly kind: "drawn"
-			readonly stratum: StratumAt
-			readonly layout: LaidLayout
-			readonly stamps: ReadonlyArray<Stamped>
-	  }
-
-/**
  * What a conflict at a member relation's primary key is refused as: its own key's law (`own`); or, a sequence member
  * keyed by its owner's key and its drawn index alone (`owner`), its owner's primary key's law with the owner's key, read
  * from the member's group fields. Every owner a ChangeSet inserts is fresh and its members stand at slots 0 … n − 1
@@ -434,7 +412,6 @@ export interface AppendedMember {
 		readonly family: Family
 		readonly drawn: ReadonlyArray<FillColumn>
 		readonly start: GroupStart
-		readonly fresh: FreshGroups
 	}>
 	/** The counted families it owns, in the law model's order, whose counts and ends its rows hold (`ownedColumns`). */
 	readonly owns: ReadonlyArray<Family>
@@ -565,7 +542,7 @@ export const additionsSql = (
 	}
 	/** Every source's rows as the statement reads them, each source this statement stamps with its stamps beside them
 	 * (`stampedSources`). */
-	const { slots, nested, described, stamped } = stampedSources(w, ctes, members, stated, sent)
+	const { slots, nested, described } = stampedSources(w, ctes, members, stated, sent)
 	/** Each of a member's families that draws the appended rows of one of its sources (`draws`). */
 	const drawing = (member: AppendedMember) =>
 		member.families.filter((f) => member.sources.some((source) => draws(f.family, source)))
@@ -646,7 +623,7 @@ export const additionsSql = (
 		const ordered = member.families.toSorted(
 			(a, b) => Number(!isSequence(a.family)) - Number(!isSequence(b.family))
 		)
-		for (const { family, drawn: columns, start, fresh } of ordered) {
+		for (const { family, drawn: columns, start } of ordered) {
 			const read = sources.filter((x) => draws(family, x.source))
 			const [first, ...rest] = read
 			if (first === undefined) {
@@ -677,9 +654,7 @@ export const additionsSql = (
 								p.relation.name === family.owner.name && p.fields.some((f) => f.name === field.name)
 						)
 						.map((p) => p.facts),
-				stamped,
-				start,
-				fresh
+				start
 			)
 			scanned.push({ family, scan })
 			switch (start.kind) {
@@ -1116,8 +1091,7 @@ const sentOf = (source: NestedRows): NestedSent => {
 	}
 }
 
-/** Rows this statement stamps: its rows as sent, stated or drawn on the host, and the fields they leave out, each
- * stamped. */
+/** Rows this statement stamps: its rows as sent or stated, and the fields they leave out, each stamped. */
 interface Stamping {
 	readonly rows: Shaped
 	readonly stamps: NonEmptyReadonlyArray<Stamped>
@@ -1130,13 +1104,11 @@ interface StampingSource extends Stamping {
 }
 
 /** The readers of an additions statement's rows as it holds them (`stampedSources`): its slots' facts, the stratum's
- * nested rows, the queries' rows it inserts, and any rows it stamps besides, a counted family's fresh members the host
- * drew (`hostDrawnOf`). */
+ * nested rows and the queries' rows it inserts, each with its stamps where this statement stamps them. */
 interface StampedReaders {
 	readonly slots: SlotReader
 	readonly nested: NestedReader
 	readonly described: DescribedReader
-	readonly stamped: (x: Stamping) => Shaped
 }
 
 /** A reader of the queries' rows a family statement inserts (`DescribedRows`), each source's CTE pushed once
@@ -1414,8 +1386,7 @@ const stampedSources = (
 	return {
 		slots: (relation, slot) => bySlot.get(slot.slot) ?? stated(relation, slot),
 		nested: (relation, source) => byRelation.get(relation.name) ?? sent(relation, source),
-		described: (relation, source) => describedView.get(source) ?? queried(relation, source),
-		stamped: viewOf
+		described: (relation, source) => describedView.get(source) ?? queried(relation, source)
 	}
 }
 
@@ -1425,36 +1396,19 @@ interface NestedSent {
 	readonly layout: RowLayout
 }
 
-/** A stratum's nested rows of `relation` as a CTE: each column of their sent layout, read from their arrays and cast into
- * its column's type as a write stores it, by key (`filledRowsCte`). */
+/** A stratum's nested rows of `relation` as a CTE: each column of their sent layout, key first, read from their arrays and
+ * cast into its column's type as a write stores it, by key. */
 export const nestedRowsCte = (
 	w: WriteContext,
 	ctes: Array<Cte>,
 	relation: RelationInfo,
 	source: NestedSent
-): Shaped =>
-	filledRowsCte(w, ctes, relation, source.stratum, walkedRows, [
-		...source.layout.key,
-		...source.layout.columns
-	])
-
-/**
- * A stratum's host-filled rows of `relation` (ir/products.ts FilledRows) as a CTE: each of `columns`, their layout's key
- * first, read from their arrays and cast into its column's type as a write stores it, by key.
- */
-const filledRowsCte = (
-	w: WriteContext,
-	ctes: Array<Cte>,
-	relation: RelationInfo,
-	stratum: StratumAt,
-	filled: FilledRows,
-	columns: ReadonlyArray<{ readonly key: ColumnKey; readonly type: ScalarType }>
 ): Shaped => {
-	const origin = internal(filled.kind === "walked" ? "nested rows" : "fresh members")
+	const columns = [...source.layout.key, ...source.layout.columns]
+	const origin = internal("nested rows")
 	const placeholders = w.cx.nestedRows(
-		stratum,
+		source.stratum,
 		relation.name,
-		filled,
 		() => ({
 			layout: relationColumns(
 				columns.map((c) => ({ name: grizzleFieldName(c.key), type: c.type })),
@@ -1464,7 +1418,7 @@ const filledRowsCte = (
 			),
 			through: columns.length
 		}),
-		`a family write of ${relation.name}'s ${filled.kind === "walked" ? "nested rows" : "fresh members"}`
+		`a family write of ${relation.name}'s nested rows`
 	)
 	const raw = w.cx.supply.relation(origin)
 	const arrayColumn = new Map<string, string>(
@@ -1472,7 +1426,7 @@ const filledRowsCte = (
 	)
 	const rows = shapedCte(
 		w,
-		filled.kind === "walked" ? "nested row" : "fresh member",
+		"nested row",
 		columns.map((c) => c.key)
 	)
 	ctes.push(
@@ -1620,9 +1574,7 @@ const appendScan = (
 	copySource: (column: ColumnKey) => CopySource,
 	ownerShapes: () => ReadonlyArray<Shaped>,
 	payload: (field: LawField) => ReadonlyArray<Shaped>,
-	stamped: StampedReaders["stamped"],
-	start: GroupStart,
-	fresh: FreshGroups
+	start: GroupStart
 ): Scanned => {
 	const bigint = types.bigint
 	const name = member.relation.name
@@ -1763,32 +1715,9 @@ const appendScan = (
 		)
 	}
 	const g0 = w.cx.supply.relation(internal("appended group row"))
-	/**
-	 * Where the groups are read from (`GroupRead`): a sequence's appended rows, every group the scan's; a counted family's
-	 * appended rows' group keys ranked beside the host's members' (`HostDrawn`), each with whether the host drew its group,
-	 * which every group CTE carries beside its kept count (`drawn`).
-	 */
-	const groupRead: GroupRead =
-		fresh.kind === "drawn"
-			? {
-					kind: "ranked",
-					host: hostDrawnOf(w, ctes, member, family, fresh, appended, stamped),
-					drawn: {
-						fallen: w.cx.supply.column(internal("fallback drawn")),
-						side: w.cx.supply.column(internal("group owner side drawn")),
-						ranked: w.cx.supply.column(internal("group owners drawn")),
-						groups: w.cx.supply.column(internal("group drawn"))
-					}
-				}
-			: { kind: "appended" }
-	const g0Keys: ReadonlyArray<Expr> =
-		groupRead.kind === "ranked"
-			? groupRead.host.keys.group.map((c) => col(g0, c))
-			: memberGroup(g0, appended)
-	/** The columns each group CTE holds the host's drawing of its groups in, beside their kept counts: one set where the
-	 * host draws (`groupRead` ranked), none where it does not. */
-	const drawnLane: ReadonlyArray<DrawnColumns> =
-		groupRead.kind === "ranked" ? [groupRead.drawn] : []
+	const g0Keys = mapNonEmpty(family.group, (g) =>
+		col(g0, columnAt(appended, fieldColumnKey(g.member)))
+	)
 	/** A group's kept count, its stored last member's slot plus one, read by the probe of its last member at `keys`, 0 where
 	 * it holds none. */
 	const storedKept = (keys: ReadonlyArray<Expr>): Expr => {
@@ -1808,8 +1737,8 @@ const appendScan = (
 	}
 	/** The kept count of the group at `keys`, its stored one (`storedKept`). */
 	const keptAt = (keys: ReadonlyArray<Expr>): Expr => cast(storedKept(keys), bigint)
-	/** Each appended group once, with its kept count, the host's drawing of it where the host draws (`groupRead`), and each
-	 * owner column's fallback (`ownerFallback`): the groups themselves where no copy is held. */
+	/** Each appended group once, with its kept count and what it holds of its owner as the statement leaves it
+	 * (`GroupOwnerRead` left): the groups themselves where no read is held. */
 	const fallen: PerGroup & { readonly kept: string } = isNonEmpty(heldOwners)
 		? {
 				name: w.cx.supply.relation(internal("appended group fallback")),
@@ -1822,14 +1751,6 @@ const appendScan = (
 				)
 			}
 		: { ...groups, columns: groups.owner }
-	/** The column fallen holds the host's drawing of each group in: the groups' own where it is the groups (no copy held),
-	 * else the one the held sides read it from. */
-	const fallenDrawn = drawnLane.map((d) => (isNonEmpty(heldOwners) ? d.fallen : d.groups))
-	/** Fallen's drawing of each group, read off its ranked key (`hostDrew`), where the host draws. */
-	const fallenDrawnTargets =
-		groupRead.kind === "ranked"
-			? fallenDrawn.map((c) => targetAs(hostDrew(groupRead.host, g0), c))
-			: []
 	ctes.push(
 		cte(
 			fallen.name,
@@ -1838,20 +1759,10 @@ const appendScan = (
 					[
 						...mapNonEmpty(fallen.group, (c, i) => targetAs(defined(g0Keys[i], "a group key"), c)),
 						targetAs(keptAt(g0Keys), fallen.kept),
-						...fallenDrawnTargets,
-						...[...groupReads].map(([k, read]) =>
-							targetAs(
-								read.left(mapNonEmpty(family.group, (_, i) => defined(g0Keys[i], "a group key"))),
-								columnAt(fallen, k)
-							)
-						)
+						...[...groupReads].map(([k, read]) => targetAs(read.left(g0Keys), columnAt(fallen, k)))
 					],
-					[
-						groupRead.kind === "ranked"
-							? cteRefAs(groupRead.host.keys.name, g0)
-							: cteRefAs(appended.name, g0)
-					],
-					groupRead.kind === "ranked" ? [appendedSide(groupRead.host, g0)] : []
+					[cteRefAs(appended.name, g0)],
+					[]
 				)
 			)
 		)
@@ -1880,21 +1791,18 @@ const appendScan = (
 			)
 		}
 		/**
-		 * A side's columns: its key, its tag, its kept count, the host's drawing of its group where the host draws, `drawn`
-		 * (a held owner row's false, as its kept count is 0, which no group reads: a group reads its fallen row's), and its
-		 * owner columns.
+		 * A side's columns: its key, its tag, its kept count (a held owner row's 0, which no group reads: a group reads its
+		 * fallen row's), and its owner columns.
 		 */
 		const sideTargets = (
 			key: NonEmptyReadonlyArray<Expr>,
 			tag: number,
 			kept: Expr,
-			drawn: (d: DrawnColumns) => Expr,
 			value: (k: ColumnKey) => Expr
 		) => [
 			...mapNonEmpty(sides.group, (c, i) => targetAs(defined(key[i], "a side key"), c)),
 			targetAs(lit.int(tag, types.integer), sides.tag),
 			targetAs(kept, sides.kept),
-			...drawnLane.map((d) => targetAs(drawn(d), d.side)),
 			...[...sides.columns].map(([k, c]) => targetAs(value(k), c))
 		]
 		const fallenRow = w.cx.supply.relation(internal("fallen group"))
@@ -1911,7 +1819,6 @@ const appendScan = (
 									mapNonEmpty(copies.group, (c) => col(h, c)),
 									i,
 									lit.int(0, bigint),
-									() => lit.bool(false),
 									(k) => {
 										const column = copies.columns.get(k)
 										return column === undefined
@@ -1931,7 +1838,6 @@ const appendScan = (
 								mapNonEmpty(fallen.group, (c) => col(fallenRow, c)),
 								sources.length,
 								col(fallenRow, fallen.kept),
-								(d) => col(fallenRow, d.fallen),
 								(k) => col(fallenRow, columnAt(fallen, k))
 							),
 							[cteRefAs(fallen.name, fallenRow)],
@@ -1966,7 +1872,6 @@ const appendScan = (
 							),
 							targetAs(col(s, sides.tag), rankedTag),
 							targetAs(col(s, sides.kept), rankedKept),
-							...drawnLane.map((d) => targetAs(col(s, d.side), d.ranked)),
 							...[...rankedColumns].map(([k, c]) => {
 								const side = col(s, defined(sides.columns.get(k), "a side column"))
 								return targetAs(
@@ -1998,7 +1903,6 @@ const appendScan = (
 								targetAs(col(r, defined(rankedGroup[i], "a ranked key")), c)
 							),
 							targetAs(col(r, rankedKept), groups.kept),
-							...drawnLane.map((d) => targetAs(col(r, d.ranked), d.groups)),
 							...[...groups.owner].map(([k, c]) =>
 								targetAs(col(r, defined(rankedColumns.get(k), "a ranked column")), c)
 							)
@@ -2010,13 +1914,6 @@ const appendScan = (
 			)
 		)
 	}
-	/** Whether the group read as `g` is one the scan draws: every group but a fresh one, which the host drew whole. */
-	const scanDraws = (g: string): ReadonlyArray<Expr> =>
-		groupRead.kind === "ranked"
-			? [not(isFresh(col(g, groupRead.drawn.groups), col(g, groups.kept)))]
-			: []
-	/** The appended rows at their slots, each with its group's first drawn slot, its new count and its owner's columns,
-	 * drawn from each group's kept count: its seed the stored member before it. */
 	const countKey = fieldColumnKey(family.count)
 	/** The owner column `k` of a row of the group read as `g`, whose new count is `count`: a settled one drawn at that
 	 * count, the count itself or its generation over the owner's other fields as the group holds them (`settledReads`);
@@ -2046,7 +1943,16 @@ const appendScan = (
 					owner: ownerReads,
 					columns: [...appended.columns.keys()],
 					rows: (rows) =>
-						wholeRows(w, ctes, member, family, appended, groups, scanDraws, ownerAt, rows)
+						wholeRows(
+							w,
+							ctes,
+							member,
+							family,
+							appended,
+							groups,
+							ownerAt,
+							rows
+						)
 				})
 			: drawnScan(w, ctes, {
 					family,
@@ -2095,17 +2001,12 @@ const appendScan = (
 										sameGroupExprs(w.names, family, aGroup, g2, groups.group)
 									)
 								],
-								scanDraws(g2)
+								[]
 							)
 						)
 					}
 				})
-	switch (groupRead.kind) {
-		case "appended":
-			return scanned
-		case "ranked":
-			return withHostDrawn(w, ctes, family, groupRead.host, drawnColumns, scanned, keptAt)
-	}
+	return scanned
 }
 
 /** The owner of a family's group as a family additions statement leaves it (`ownerLeft`), each read of its base type. */
@@ -2211,7 +2112,7 @@ type OwnerAt = (held: Read, count: Expr, k: ColumnKey) => Expr
 
 /**
  * The rows of a family's draw where its appends draw its groups whole (ir/fill.ts GroupStart `whole`), as `rows` shapes
- * them. In each group the scan draws (`scanDraws`), its stored members at their own slots, read by the probe of the
+ * them. In each group, its stored members at their own slots, read by the probe of the
  * group's members in slot order, then its appended rows at the slots from its kept count on, in key order, as the kept
  * start places them; every row with each column of the member's the appended rows hold, its group's first drawn slot 0
  * and its new count, every member of the group in one window over both, a counted family's stored members being its
@@ -2225,7 +2126,6 @@ const wholeRows = (
 	family: Family,
 	appended: Shaped,
 	groups: AppendedGroups,
-	scanDraws: (g: string) => ReadonlyArray<Expr>,
 	ownerAt: OwnerAt,
 	rows: ScanRows
 ): Select => {
@@ -2259,7 +2159,7 @@ const wholeRows = (
 						)
 					],
 					[cteRefAs(groups.name, g0)],
-					scanDraws(g0)
+					[]
 				)
 			)
 		)
@@ -2474,204 +2374,6 @@ const redrawnUpdate = (
 		relation: name,
 		result: updatedResult(relation, fields)
 	}
-}
-
-/**
- * Whether a group the host's drawing `drawn` says of is fresh (`FreshGroups`): the host drew it, its owner one the stratum
- * inserts, and it holds no stored member, its kept count 0, so the call holds it whole. The scan draws every other
- * group, an exact repeat's of a stored owner with stored members among them, past its stored members.
- */
-const isFresh = (drawn: Expr, kept: Expr): Expr => and([drawn, eq(kept, lit.int(0, types.bigint))])
-
-/** The tag of the host's side among the ranked keys of a family's groups (`HostDrawn`), before the appended rows'. */
-const hostTag = 0
-
-/** The tag of the appended rows' side among the ranked keys of a family's groups (`HostDrawn`). */
-const appendedTag = 1
-
-/** The columns of each group CTE of a family's scan that hold the host's drawing of the group (`GroupRead` ranked). */
-interface DrawnColumns {
-	/** Fallen's, where a copy is held: what the held sides read. */
-	readonly fallen: string
-	readonly side: string
-	readonly ranked: string
-	/** The groups', which the appended rows read. */
-	readonly groups: string
-}
-
-/**
- * Where a family's scan reads its groups from (`appendScan`): a sequence's appended rows, each group the scan's
- * (`appended`); or a counted family's appended rows' group keys ranked beside the host's members' (`ranked`), each group
- * with whether the host drew it, which every group CTE carries in its `drawn` column.
- */
-type GroupRead =
-	| { readonly kind: "appended" }
-	| { readonly kind: "ranked"; readonly host: HostDrawn; readonly drawn: DrawnColumns }
-
-/**
- * The host's side of a counted family's fresh groups (`FreshGroups` drawn): the members the stratum's fresh fill drew
- * (ir/products.ts FilledRows `fresh`, in its fresh layout), and the groups of the appended rows ranked beside the host's,
- * each group's key once on each side it holds, tagged with its side, the host's first (`hostTag`), one UNION ALL, with
- * first_value over each key's partition in tag order: the host's tag exactly where the host drew the group. No join
- * pairs an appended row or a group with a member, so the statement reads each row once, whatever plan PostgreSQL picks.
- */
-interface HostDrawn {
-	readonly members: Shaped
-	readonly keys: {
-		readonly name: string
-		readonly group: NonEmptyReadonlyArray<string>
-		readonly tag: string
-		readonly first: string
-	}
-}
-
-/** The host's side of a counted family's fresh groups (`HostDrawn`) over the member's `appended` rows. */
-const hostDrawnOf = (
-	w: WriteContext,
-	ctes: Array<Cte>,
-	member: AppendedMember,
-	family: Family,
-	fresh: Extract<FreshGroups, { readonly kind: "drawn" }>,
-	appended: Shaped,
-	stamped: StampedReaders["stamped"]
-): HostDrawn => {
-	const drawn = filledRowsCte(
-		w,
-		ctes,
-		member.relation,
-		fresh.stratum,
-		{ kind: "fresh", family: familyKey(family.id) },
-		layoutColumns(fresh.layout)
-	)
-	/** The host's members with the key and group fields their fresh layout leaves out, the call's one value of each,
-	 * stamped as the statement stamps its own rows (FreshGroups `drawn`). */
-	const [first, ...rest] = fresh.stamps
-	const members = first === undefined ? drawn : stamped({ rows: drawn, stamps: [first, ...rest] })
-	const sides = {
-		name: w.cx.supply.relation(internal("drawn group sides")),
-		group: mapNonEmpty(family.group, () => w.cx.supply.column(internal("drawn group side key"))),
-		tag: w.cx.supply.column(internal("drawn group side tag"))
-	}
-	/** Each group key of `shape`'s rows once, read as `alias`, tagged `tag`. */
-	const side = (shape: Shaped, tag: number): SetArm => {
-		const alias = w.cx.supply.relation(internal("drawn group side row"))
-		return distinctCore(
-			[
-				...mapNonEmpty(family.group, (g, i) =>
-					targetAs(
-						col(alias, columnAt(shape, fieldColumnKey(g.member))),
-						defined(sides.group[i], "a side key")
-					)
-				),
-				targetAs(lit.int(tag, types.integer), sides.tag)
-			],
-			[cteRefAs(shape.name, alias)],
-			[]
-		)
-	}
-	ctes.push(
-		cte(
-			sides.name,
-			select(unionAll("disjoint", [side(members, hostTag), side(appended, appendedTag)]))
-		)
-	)
-	const keys = {
-		name: w.cx.supply.relation(internal("drawn group keys")),
-		group: mapNonEmpty(family.group, () => w.cx.supply.column(internal("drawn group key"))),
-		tag: w.cx.supply.column(internal("drawn group key tag")),
-		first: w.cx.supply.column(internal("drawn group key first tag"))
-	}
-	const s = w.cx.supply.relation(internal("drawn group side"))
-	const sideKey = sides.group.map((c) => col(s, c))
-	ctes.push(
-		cte(
-			keys.name,
-			select(
-				provedCore(
-					"keyed",
-					[
-						...mapNonEmpty(keys.group, (c, i) =>
-							targetAs(col(s, defined(sides.group[i], "a side key")), c)
-						),
-						targetAs(col(s, sides.tag), keys.tag),
-						targetAs(
-							{
-								...call("first_value", [col(s, sides.tag)]),
-								over: windowOf(sideKey, [asc(col(s, sides.tag))])
-							},
-							keys.first
-						)
-					],
-					[cteRefAs(sides.name, s)],
-					[]
-				)
-			)
-		)
-	)
-	return { members, keys }
-}
-
-/** Whether the host drew the group of a ranked key read as `alias` (`HostDrawn`): its partition's first tag the host's. */
-const hostDrew = (host: HostDrawn, alias: string): Expr =>
-	eq(col(alias, host.keys.first), lit.int(hostTag, types.integer))
-
-/** Whether a ranked key read as `alias` is an appended row's group (`HostDrawn`), not the host's. */
-const appendedSide = (host: HostDrawn, alias: string): Expr =>
-	eq(col(alias, host.keys.tag), lit.int(appendedTag, types.integer))
-
-/**
- * A counted family's scanned rows and its fresh groups' members as the host drew them, as one CTE of the scan's shape
- * (`FreshGroups`): the scan's rows, every group but the fresh ones, and the host's members of each fresh group
- * (`isFresh`, the host's drawing of each true), each its group, the slot and count the host drew it at from slot 0, and
- * every column of the scan's the host's members hold: the member's key, its group's fields and every column the family
- * draws. Each fresh group's kept count is read at the member's own group key (`keptAt`), the probe the groups read, so a
- * group is the scan's or the host's whole, and its members are the appended rows of it: a group holding no stored member
- * holds no stored repeat of one, which the appended rows leave out.
- */
-const withHostDrawn = (
-	w: WriteContext,
-	ctes: Array<Cte>,
-	family: Family,
-	host: HostDrawn,
-	drawnColumns: ReadonlyArray<FillColumn>,
-	scanned: Scanned,
-	keptAt: (keys: ReadonlyArray<Expr>) => Expr
-): Scanned => {
-	const bigint = types.bigint
-	const { members } = host
-	const drawnType = new Map(drawnColumns.map((c) => [columnKey(c.column), c.type] as const))
-	const union: Scanned = {
-		...scanned,
-		name: w.cx.supply.relation(internal("drawn family scan")),
-		columns: new Map([...scanned.columns].filter(([k]) => members.columns.has(k)))
-	}
-	const sc = w.cx.supply.relation(internal("scanned row"))
-	const h = w.cx.supply.relation(internal("host drawn member"))
-	const hostAt = (key: ColumnKey): Expr => col(h, columnAt(members, key))
-	/** A column the family draws as the host drew it, cast to its type's base as the scan casts it. */
-	const drawnAt = (key: ColumnKey): Expr =>
-		cast(hostAt(key), w.cx.baseTypeRef(defined(drawnType.get(key), "a drawn column's type")))
-	const hostGroup = family.group.map((g) => hostAt(fieldColumnKey(g.member)))
-	const columns = [union.slot, union.first, union.count, ...union.columns.values()]
-	const fromScan = provedCore(
-		"keyed",
-		columns.map((c) => targetAs(col(sc, c), c)),
-		[cteRefAs(scanned.name, sc)],
-		[]
-	)
-	const fromHost = provedCore(
-		"keyed",
-		[
-			targetAs(cast(drawnAt(columnKey(family.shape.index)), bigint), union.slot),
-			targetAs(lit.int(0, bigint), union.first),
-			targetAs(countOver(hostGroup), union.count),
-			...[...union.columns].map(([k, c]) => targetAs(drawnType.has(k) ? drawnAt(k) : hostAt(k), c))
-		],
-		[cteRefAs(members.name, h)],
-		[isFresh(lit.bool(true), keptAt(hostGroup))]
-	)
-	ctes.push(cte(union.name, select(unionAll("disjoint", [fromScan, fromHost]))))
-	return union
 }
 
 /** Every column of a member's row layout, key first (statements.ts rowLayout): what its insert writes. */

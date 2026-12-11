@@ -12,7 +12,6 @@ import {
 	type FillOrder,
 	type FillPosition,
 	type FillRule,
-	familyDrawn,
 	foldBefores,
 	foldStep,
 	groupWritten,
@@ -37,14 +36,11 @@ import type {
 	Binding,
 	ComputedFields,
 	CountedFamily,
-	FreshOwner,
-	FreshStratum,
+	CountingStratum,
 	JudgedRelation,
 	ArrayMemberAt,
 	NestedAt,
-	NestedOwner,
-	OwnedColumn,
-	OwnerSlot
+	OwnedColumn
 } from "#compiler/runtime/write/binding.ts"
 import type {
 	Evaluation,
@@ -55,7 +51,6 @@ import type {
 	FillRuleData,
 	HostFill
 } from "#compiler/runtime/write/fill.ts"
-import type { LaidColumn, LaidLayout } from "#compiler/runtime/write/nesting.ts"
 import type { GroupData, InputData, SlotData } from "#compiler/runtime/write/normalize.ts"
 import {
 	type CheckTest,
@@ -88,104 +83,28 @@ const familyWrittenInFlight = (frontend: WriteFrontend, stratum: StratumAt): boo
 		({ node }) => node.kind === "additions" || node.kind === "removals"
 	)
 
-/** The slots of an owner relation in a stratum that carry its counts and ends: a plain insert's or an enumerated
- * put's that starts them (frontend/compile.ts EnumeratedInput "single"), a query entry's among them, and a nested
- * insert's, each with the words its group's facts are stated in and the counts and ends it carries, its input's family
- * part, in the owner's own words. */
-const ownerSlots = (
-	frontend: WriteFrontend,
-	stratum: StratumAt,
-	relation: StoredRelationName
-): ReadonlyArray<OwnerSlot> =>
-	frontend.slots
-		.filter((g) => g.stratum === stratum && g.relation.name === relation)
-		.flatMap((g) =>
-			g.inputs.flatMap((input) =>
-				(input.kind === "single" && input.act.op !== "delete" && input.starts.length > 0) ||
-				input.kind === "nested"
-					? [{ slot: input.slot.slot, stated: g.facts.stated, family: input.slot.input.family }]
-					: []
-			)
-		)
-
-/** Where the nested writes of `stratum` stand the rows of `relation`: where the one nesting that fills them lays them
- * out (frontend/compile.ts stratumLayouts), none where none does. */
-const nestedOwner = (
-	frontend: WriteFrontend,
-	stratum: StratumAt,
-	relation: StoredRelationName
-): NestedOwner => {
-	const at = stratumLayouts(frontend.nested, stratum).get(relation)
-	return at === undefined
-		? { kind: "none" }
-		: { kind: "at", position: fillAtOf(at.layout.position) }
-}
-
 /**
- * Each stratum written in the call's flight (`familyWrittenInFlight`), as its fresh owners are counted (binding.ts
- * FreshStratum): its edits' insert and put slots, every counted family whose member relation those slots or the
- * stratum's nested writes reach, and each of their owners, with the slots that insert it and where its nested rows
- * stand.
+ * Each stratum written in the call's flight (`familyWrittenInFlight`) as its family statements count owners
+ * (binding.ts CountingStratum): the columns each counted family whose members it appends draws on its owner's rows, its
+ * count, its ends and each generated field over one (ir/fill.ts groupWritten), by the owner's name.
  */
-const freshStrata = (frontend: WriteFrontend): ReadonlyArray<FreshStratum> => {
-	const families = frontend.laws.families
-	return strataAt(frontend.ir.strata).flatMap(([stratum]): ReadonlyArray<FreshStratum> => {
+const countingStrata = (frontend: WriteFrontend): ReadonlyArray<CountingStratum> =>
+	strataAt(frontend.ir.strata).flatMap(([stratum]): ReadonlyArray<CountingStratum> => {
 		if (!familyWrittenInFlight(frontend, stratum)) {
 			return []
 		}
-		const appended = frontend.edits.flatMap((e) =>
-			e.stratum === stratum
-				? e.slots.flatMap((s) =>
-						s.as === "deletes"
-							? []
-							: [
-									{
-										relation: e.relation.name,
-										slot: s.slot,
-										stated: defined(frontend.slotsById.get(s.slot), `the member slot ${s.slot}`)
-											.group.facts.stated
-									}
-								]
-					)
-				: []
-		)
-		const nestedRelations = new Set(
-			frontend.nested.flatMap((n) => (n.stratum === stratum ? [...n.nesting.layouts.keys()] : []))
-		)
-		const fill = defined(frontend.fresh.get(stratum), `the fresh fill of stratum ${stratum}`)
-		const reached = families.filter(
-			(f) =>
-				!isSequence(f) &&
-				!fill.scanned.has(familyKey(f.id)) &&
-				(appended.some((a) => a.relation === f.member.name) || nestedRelations.has(f.member.name))
-		)
-		const owners = new Map<StoredRelationName, FreshOwner>()
-		for (const { owner } of reached) {
-			if (owners.has(owner.name)) {
-				continue
+		const scanned = frontend.counted.get(stratum) ?? new Set()
+		const columns = new Map<StoredRelationName, Set<ColumnKey>>()
+		for (const f of frontend.laws.families) {
+			if (scanned.has(familyKey(f.id))) {
+				const of = columns.getOrInsertComputed(f.owner.name, () => new Set())
+				for (const key of groupWritten(frontend.laws.theory.fill, f)) {
+					of.add(key)
+				}
 			}
-			owners.set(owner.name, {
-				inserting: families.some((f) => isSequence(f) && f.member.name === owner.name)
-					? []
-					: ownerSlots(frontend, stratum, owner.name),
-				nested: nestedOwner(frontend, stratum, owner.name)
-			})
 		}
-		const left = fill.left
-		return [
-			{
-				stratum,
-				appended,
-				counted: reached.map((f) => countedFamily(frontend.laws.theory.fill, f)),
-				fresh: new Map(
-					reached.map((f) => [familyKey(f.id), freshLayoutOf(frontend, f, stratum)] as const)
-				),
-				owners,
-				left: new Map([...left].map(([relation, pending]) => [relation, { pending }] as const))
-			}
-		]
+		return [{ stratum, columns }]
 	})
-}
 
 /** Each column of `relation` a counted family it owns draws, its count or an end, the first family that draws it in
  * the law model's order, and its count before its ends. */
@@ -259,61 +178,6 @@ const countedFamily = (fill: FillOrder, family: Family): CountedFamily => ({
 	}))
 })
 
-/**
- * The fresh layout of a counted family's members in `stratum` (ir/products.ts FilledRows `fresh`): each member's primary
- * key, then its group's fields its key leaves out, the owner's key it names, then every column the family draws on it
- * (`familyDrawn`), as the host draws a fresh group whole (runtime/write/bind.ts freshOwners) and the family's additions
- * statement reads the members it drew (write/family/additions.ts HostDrawn), the one layout both build their arrays by;
- * but the fields of its key and group a stamp fills, the call's one value of each, which no row the host holds holds
- * and the statement fills (write/frontend/compile.ts FreshFill `stamps`). A member's key and its group are its caller's,
- * never a column the family draws. It reads the front end's fresh fills and laws alone, the checked front end's and the
- * restated one's (write/schedule/plan.ts RestatedFrontend) alike.
- */
-export const freshLayoutOf = (
-	frontend: Pick<WriteFrontend, "fresh" | "laws">,
-	family: Family,
-	stratum: StratumAt
-): LaidLayout => {
-	const member = family.member
-	const stamped = new Set(
-		(
-			defined(frontend.fresh.get(stratum), `the fresh fill of stratum ${stratum}`).stamps.get(
-				member.name
-			) ?? []
-		).map((st) => st.field.name)
-	)
-	const keyNames = new Set(member.primary.fields.map((f) => f.name))
-	const fieldColumn = (name: string, type: LaidColumn["type"]): LaidColumn => ({
-		key: fieldColumnKey({ name }),
-		type,
-		column: { kind: "field", field: { name } }
-	})
-	const [first, ...rest] = member.primary.fields.filter((f) => !stamped.has(f.name))
-	if (first === undefined) {
-		defect(`the key of ${member.name} beyond its stamps, which its fresh members are sent by`)
-	}
-	return Object.freeze({
-		relation: member.name,
-		key: mapNonEmpty([first, ...rest], (f) => fieldColumn(f.name, f.type)),
-		columns: [
-			...family.group.flatMap((g) =>
-				keyNames.has(g.member.name) || stamped.has(g.member.name)
-					? []
-					: [fieldColumn(g.member.name, g.member.type)]
-			),
-			...familyDrawn(frontend.laws.theory.fill, member.name, family).map((c): LaidColumn =>
-				c.column.kind === "field"
-					? fieldColumn(c.column.field.name, c.type)
-					: {
-							key: columnKey(c.column),
-							type: c.type,
-							column: { kind: "law", column: c.column.column }
-						}
-			)
-		]
-	})
-}
-
 /** A relation as a fill's data holds it (runtime/write/fill.ts FillRelation). */
 const fillRelation = (relation: TheoryTable): FillRelation => ({
 	name: relation.name,
@@ -382,26 +246,14 @@ const columnData = (c: FillColumn): FillColumnData => ({
 		c.stage.kind === "after" ? { kind: "after", family: c.stage.family.id } : { kind: c.stage.kind }
 })
 
-/** The position of a row the ChangeSet writes as no family's member. */
-const topAt: FillAt = Object.freeze({ kind: "top" })
-
-/** Where a write's walks and fresh fills start their rows: each nested write's start, and each fresh owner where its
- * slots insert it and where the stratum's nested writes stand it. */
+/** Where a write's walks start their rows: each nested write's start. */
 const fillStarts = (
-	frontend: WriteFrontend,
-	fresh: ReadonlyArray<FreshStratum>
-): ReadonlyArray<{ readonly relation: StoredRelationName; readonly position: FillAt }> => [
-	...frontend.nested.map((n) => ({
+	frontend: WriteFrontend
+): ReadonlyArray<{ readonly relation: StoredRelationName; readonly position: FillAt }> =>
+	frontend.nested.map((n) => ({
 		relation: n.nesting.relation.name,
 		position: fillAtOf(n.nesting.start)
-	})),
-	...fresh.flatMap((s) =>
-		[...s.owners].flatMap(([relation, owner]) => [
-			...(owner.inserting.length > 0 ? [{ relation, position: topAt }] : []),
-			...(owner.nested.kind === "at" ? [{ relation, position: owner.nested.position }] : [])
-		])
-	)
-]
+	}))
 
 /**
  * The slice of the schema's fill order a write's fills meet (runtime/write/fill.ts HostFill): each layout from `starts`, then the
@@ -820,15 +672,14 @@ const witnessData = (frontend: WriteFrontend): WitnessData => {
  * its fills read.
  */
 export const decideBinding = (frontend: WriteFrontend): Binding => {
-	const fresh = freshStrata(frontend)
 	const members = membersAt(frontend)
-	const fill = hostFillOf(frontend.laws.theory.fill, fillStarts(frontend, fresh))
+	const fill = hostFillOf(frontend.laws.theory.fill, fillStarts(frontend))
 	const computed = computedFieldsOf(frontend)
 	return Object.freeze({
 		members,
 		groups: frontend.slots.map(groupData),
 		nested: nestedAts(frontend),
-		fresh,
+		counting: countingStrata(frontend),
 		judged: judgedRelations(frontend),
 		computed,
 		fill,

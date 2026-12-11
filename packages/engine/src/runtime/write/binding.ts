@@ -13,12 +13,11 @@ import {
 } from "#compiler/codec/recordset.ts"
 import { carrierSpecOf, paramEncoder } from "#compiler/codec/scalar.ts"
 import type { FamilyName } from "#compiler/core/causes.ts"
-import type { ParamId, StoredRelationName } from "#compiler/core/ids.ts"
+import type { StoredRelationName } from "#compiler/core/ids.ts"
 import type { Codebook } from "#compiler/ir/codes.ts"
 import type { MemberDesc } from "#compiler/ir/desc.ts"
 import type { ExprTable, TypedLiteral } from "#compiler/ir/expr.ts"
-import type { FillAt } from "#compiler/ir/fill.ts"
-import type { ColumnKey, FamilyKey } from "#compiler/ir/law.ts"
+import type { ColumnKey } from "#compiler/ir/law.ts"
 import type { CallerParamDecl, Encoder } from "#compiler/ir/products.ts"
 import type { ClosedTable, HeadingColumn } from "#compiler/ir/rel.ts"
 import type { ScalarType } from "#compiler/ir/scalar.ts"
@@ -34,8 +33,7 @@ import {
 	filler,
 	type HostEvaluator,
 	hostEvaluator,
-	type HostFill,
-	type StatementFills
+	type HostFill
 } from "#compiler/runtime/write/fill.ts"
 import type { LaidLayout, NestedLayoutData } from "#compiler/runtime/write/nesting.ts"
 import { type BindGroup, bindGroup, type GroupData } from "#compiler/runtime/write/normalize.ts"
@@ -47,7 +45,6 @@ import {
 import type { PatternReads } from "#compiler/scalar/regex/matcher.ts"
 import type { CarrierSpec } from "#compiler/scalar/values/identity.ts"
 import type { DrawnBy } from "#compiler/types/changeset/changeset.ts"
-import type { StatedIn } from "#compiler/write/frontend/compile.ts"
 
 /**
  * A counted family as binding reads it: its id, its owner and member relations by name, its count by name, the owner's
@@ -95,55 +92,13 @@ export interface JudgedRelation {
 }
 
 /**
- * Where a stratum's nested writes stand an owner's rows: at their position in the walk, whose counts and ends its fill
- * draws there, or nowhere, when no nested write of the stratum fills the owner.
+ * The columns a stratum's family statements draw on the rows of each relation it writes, by relation: the counts and
+ * ends of each counted family whose members it appends, which its scans draw (write/family/additions.ts), so no row
+ * the host holds holds them and a judged row leaves them unfilled (runtime/write/bind.ts judgedRow).
  */
-export type NestedOwner =
-	| { readonly kind: "none" }
-	| { readonly kind: "at"; readonly position: FillAt }
-
-/** A slot whose facts insert an owner: the words they are stated in (write/frontend/compile.ts StatedIn), which the
- * host reads them into rows of the owner by, a query entry's head its fields under the fields they write; and the
- * counts and ends they carry beside what they state, in the owner's own words whatever words state the rest (insert/
- * input.ts RelationInput `family`), which the host draws and writes back into them, so no field a fact states, by
- * whatever name, is ever taken for a column the fill draws. */
-export interface OwnerSlot {
-	readonly slot: ParamId
-	readonly stated: StatedIn
-	readonly family: ReadonlyArray<HeadingColumn>
-}
-
-/** An owner a stratum's appends may count: the slots whose facts insert it, and where the stratum's nested writes
- * stand its rows. A sequence's member is only ever inserted nested, so it inserts from no slot. */
-export interface FreshOwner {
-	readonly inserting: ReadonlyArray<OwnerSlot>
-	readonly nested: NestedOwner
-}
-
-/**
- * A stratum with family statements, as its fresh groups are drawn on the host (runtime/write/bind.ts freshOwners): the
- * member slots its edits append from, each with its relation and the words its facts are stated in; every counted family whose member relation its appends
- * or nested writes reach, in the law model's order, of which an application counts those its members name, with the
- * fresh layout its fresh groups' members are sent in; and each owner of those families, by name.
- */
-export interface FreshStratum {
+export interface CountingStratum {
 	readonly stratum: StratumAt
-	readonly appended: ReadonlyArray<{
-		readonly relation: StoredRelationName
-		readonly slot: ParamId
-		/** The words its facts are stated in (write/frontend/compile.ts StatedIn), which the host reads them into rows of
-		 * the member by, as an owner slot's (OwnerSlot `stated`). */
-		readonly stated: StatedIn
-	}>
-	readonly counted: ReadonlyArray<CountedFamily>
-	/** Each counted family's fresh layout (write/program/decide.ts freshLayoutOf), by the family's key: its fresh groups'
-	 * members, the stratum's fresh fills draw, as its additions statement reads them. */
-	readonly fresh: ReadonlyMap<FamilyKey, LaidLayout>
-	readonly owners: ReadonlyMap<StoredRelationName, FreshOwner>
-	/** The columns of each relation's rows its fresh fills leave to the statement that writes them, their stamps' and
-	 * every generated field over one (write/frontend/compile.ts FreshFill `left`): no row the host holds holds one, and a
-	 * group field among them is the call's one value on both sides of its family, which no host match reads. */
-	readonly left: StatementFills
+	readonly columns: ReadonlyMap<StoredRelationName, ReadonlySet<ColumnKey>>
 }
 
 /**
@@ -192,8 +147,8 @@ export interface Binding {
 	readonly groups: ReadonlyArray<GroupData>
 	/** Each stratum's nested layouts, in the strata's order. */
 	readonly nested: ReadonlyArray<NestedAt>
-	/** Each stratum whose fresh owners the host counts, in order. */
-	readonly fresh: ReadonlyArray<FreshStratum>
+	/** Each stratum whose family statements count owners (CountingStratum), in order. */
+	readonly counting: ReadonlyArray<CountingStratum>
 	/** Each relation whose stated rows are judged, by name. */
 	readonly judged: ReadonlyMap<StoredRelationName, JudgedRelation>
 	/** Each stratum's computed fields of each relation it inserts computing some (ComputedFields). */

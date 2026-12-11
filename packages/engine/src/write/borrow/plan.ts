@@ -76,7 +76,7 @@ import { SourceLoc } from "#compiler/core/loc.ts"
 import { compareStrings } from "#compiler/core/order.ts"
 import type { Codebook } from "#compiler/ir/codes.ts"
 import type { RelationInfo } from "#compiler/ir/law.ts"
-import { type FilledRows, inputId, type ScalarParamDecl } from "#compiler/ir/products.ts"
+import { inputId, type ScalarParamDecl } from "#compiler/ir/products.ts"
 import type { Heading, HeadingColumn } from "#compiler/ir/rel.ts"
 import type { ScalarType } from "#compiler/ir/scalar.ts"
 import type { StratumAt } from "#compiler/ir/stratum.ts"
@@ -237,12 +237,11 @@ type LookupOf = (site: LookupSite, key: () => NonEmptyReadonlyArray<Expr>) => Lo
 export type FilledInput = Extract<InputKey, { readonly kind: "filled" }>
 
 /**
- * A filled input in the IR's own terms (KeyBindings `filled`): its stratum (ir/stratum.ts StratumAt), its rows
- * (ir/products.ts FilledRows) and the heading of the layout the call sends them in.
+ * A filled input in the IR's own terms (KeyBindings `filled`): its stratum (ir/stratum.ts StratumAt) and the heading of
+ * the sent layout the call sends its nested rows in.
  */
 export interface FilledAt {
 	readonly stratum: StratumAt
-	readonly rows: FilledRows
 	readonly heading: Heading
 }
 
@@ -284,7 +283,6 @@ const keyReader = (
 					return cx.nestedRows(
 						at.stratum,
 						input.relation,
-						at.rows,
 						() => ({
 							layout: relationColumns(
 								heading,

@@ -89,7 +89,6 @@ const servedWriteSlot = (slot: WriteParamSlot): ServedSlot<WriteParamSlot> => {
 				number: slot.number,
 				stratum: slot.stratum,
 				relation: slot.relation,
-				rows: slot.rows,
 				part: slot.part,
 				columns: Object.freeze(slot.columns.map(slotColumn))
 			})

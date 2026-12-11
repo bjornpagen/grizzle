@@ -40,7 +40,7 @@ import type { ChangeSetDesc } from "#compiler/ir/desc.ts"
 import type { EvidenceCatalog } from "#compiler/ir/evidence.ts"
 import { isSequence, isTreeOf } from "#compiler/ir/family.ts"
 import { groupStartOf, familyDrawn } from "#compiler/ir/fill.ts"
-import { type ColumnKey, fieldColumnKey, familyKey, type RelationInfo } from "#compiler/ir/law.ts"
+import { fieldColumnKey, familyKey, type RelationInfo } from "#compiler/ir/law.ts"
 import { unnarrowed } from "#compiler/ir/narrowing.ts"
 import { type PhysicalNames, sessionTypeRef } from "#compiler/ir/physical.ts"
 import {
@@ -48,8 +48,7 @@ import {
 	type ClockParamDecl,
 	callerParams,
 	clockedParams,
-	type ProgramArtifacts,
-	walkedRows
+	type ProgramArtifacts
 } from "#compiler/ir/products.ts"
 import {
 	type DeltaSide,
@@ -216,7 +215,7 @@ import {
 	writeStatementSpec
 } from "#compiler/write/program/artifact.ts"
 import { countedFlight } from "#compiler/write/program/counted.ts"
-import { decideBinding, freshLayoutOf } from "#compiler/write/program/decide.ts"
+import { decideBinding } from "#compiler/write/program/decide.ts"
 import { insertOnly } from "#compiler/write/program/insert-only.ts"
 import {
 	freshNames,
@@ -753,6 +752,22 @@ const familyProgram = (
 						sourced.set(edit.relation.name, [{ kind: "slots", slots }])
 					}
 				}
+				/** Each owner put whose facts at no stored key the statement inserts (FamilyAdditions `putInserts`), its slot
+				 * read as a put's, which appends the facts no stored row holds at its key. */
+				for (const p of node.appends === "rows" ? node.putInserts : []) {
+					const source: RowSource = {
+						kind: "slots",
+						slots: [
+							{ as: "puts", slot: filledSlot(memberSlotOf(frontend, p.slot), filled), stamps: [] }
+						]
+					}
+					const known = sourced.get(p.relation)
+					if (known === undefined) {
+						sourced.set(p.relation, [source])
+					} else {
+						known.push(source)
+					}
+				}
 				for (const [name, rows] of queried) {
 					const known = sourced.get(name)
 					const [first, ...rest] = rows
@@ -790,23 +805,7 @@ const familyProgram = (
 								families: familiesOf(relation).map((f) => ({
 									family: f.family,
 									drawn: f.drawn,
-									start: f.start,
-									fresh:
-										isSequence(f.family) ||
-										defined(frontend.fresh.get(s), `the fresh fill of stratum ${s}`).scanned.has(
-											familyKey(f.family.id)
-										)
-											? ({ kind: "none" } as const)
-											: ({
-													kind: "drawn",
-													stratum: s,
-													layout: freshLayoutOf(frontend, f.family, s),
-													stamps:
-														defined(
-															frontend.fresh.get(s),
-															`the fresh fill of stratum ${s}`
-														).stamps.get(relation.name) ?? []
-												} as const)
+									start: f.start
 								})),
 								owns: all.filter((f) => f.owner.name === name && !isSequence(f)),
 								key: memberKeyOf(
@@ -1337,47 +1336,26 @@ const immediateOf = (frontend: WriteFrontend, names: WriteNames): WriteImmediate
 }
 
 /**
- * The host-filled rows `input` is (core/certificate.ts InputKey `filled`) in the IR's own terms, as the lock plan reads their
+ * The nested rows `input` is (core/certificate.ts InputKey `filled`) in the IR's own terms, as the lock plan reads their
  * arrays: a stratum's nested rows of a relation, in the sent layout of the one nesting that lays it out
- * (frontend/compile.ts stratumLayouts, nesting.ts sentLayout), or a counted family's fresh members, in its fresh layout
- * (decide.ts freshLayoutOf), each the columns the call sends them in, its stratum the IR's own (ir/stratum.ts StratumAt)
- * of that position.
+ * (frontend/compile.ts stratumLayouts, nesting.ts sentLayout), the columns the call sends them in, its stratum the IR's
+ * own (ir/stratum.ts StratumAt) of that position.
  */
 const filledAt = (frontend: RestatedFrontend, input: FilledInput): FilledAt => {
-	const columnsOf = (layout: {
-		readonly key: NonEmptyReadonlyArray<{ readonly key: ColumnKey; readonly type: ScalarType }>
-		readonly columns: ReadonlyArray<{ readonly key: ColumnKey; readonly type: ScalarType }>
-	}) => layoutColumns(layout).map((c) => ({ name: grizzleFieldName(c.key), type: c.type }))
-	const rows = input.rows
-	switch (rows.kind) {
-		case "walked": {
-			const stratum = defined(
-				frontend.nested.find((n) => n.stratum === input.stratum),
-				`a nested write of stratum ${input.stratum}`
-			).stratum
-			const at = defined(
-				stratumLayouts(frontend.nested, stratum).get(input.relation),
-				`the layout of ${input.relation}'s nested rows in their stratum`
-			)
-			return { stratum, rows: walkedRows, heading: columnsOf(sentLayout(at.layout)) }
-		}
-		case "fresh": {
-			const family = defined(
-				frontend.laws.families.find((f) => familyKey(f.id) === rows.family),
-				`the family ${rows.family} whose fresh members ${input.relation} holds`
-			)
-			const stratum = defined(
-				[...frontend.fresh.keys()].find((at) => at === input.stratum),
-				`the fresh fill of stratum ${input.stratum}`
-			)
-			return isSequence(family)
-				? defect(`fresh members of the sequence ${rows.family}, which fills none`)
-				: {
-						stratum,
-						rows: { kind: "fresh", family: familyKey(family.id) },
-						heading: columnsOf(freshLayoutOf(frontend, family, stratum))
-					}
-		}
+	const stratum = defined(
+		frontend.nested.find((n) => n.stratum === input.stratum),
+		`a nested write of stratum ${input.stratum}`
+	).stratum
+	const at = defined(
+		stratumLayouts(frontend.nested, stratum).get(input.relation),
+		`the layout of ${input.relation}'s nested rows in their stratum`
+	)
+	return {
+		stratum,
+		heading: layoutColumns(sentLayout(at.layout)).map((c) => ({
+			name: grizzleFieldName(c.key),
+			type: c.type
+		}))
 	}
 }
 

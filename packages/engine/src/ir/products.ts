@@ -2,8 +2,6 @@ import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonemp
 import type * as Result from "@bjornpagen/grizzle-text/base/result"
 import type { InputKey } from "#compiler/core/certificate.ts"
 
-/** The rows of a filled input as core states them (core/certificate.ts InputKey `filled`), which FilledRows is. */
-type InputFilledRows = Extract<InputKey, { readonly kind: "filled" }>["rows"]
 import type { ClockUnit } from "#compiler/core/clock.ts"
 import type { EncodingFailure } from "#compiler/core/errors.ts"
 import { grizzleFieldName } from "#compiler/core/field-name.ts"
@@ -24,7 +22,7 @@ import type { Certificate } from "#compiler/ir/certificate.ts"
 import type { Int8Type } from "#compiler/ir/clock.ts"
 import type { SchemaDesc } from "#compiler/ir/desc.ts"
 import type { TemplateContext } from "#compiler/ir/evidence.ts"
-import type { FamilyKey, LawIndexRequest, NormalizedLaw } from "#compiler/ir/law.ts"
+import type { LawIndexRequest, NormalizedLaw } from "#compiler/ir/law.ts"
 import type { Heading, RootedDag, ValidDag } from "#compiler/ir/rel.ts"
 import type { ScalarType } from "#compiler/ir/scalar.ts"
 import type { StratumAt } from "#compiler/ir/stratum.ts"
@@ -331,35 +329,12 @@ export interface OffsetFill {
 export type PageFill = SizeFill | BoundaryFill | OffsetFill
 
 /**
- * Which of a stratum's rows of a relation the host fills a placeholder carries, each set in its own layout:
- * - `walked`: the rows its nested writes' walk fills, in their sent layout (write/family/nesting.ts sentLayout);
- * - `fresh`: the members of the fresh groups of one counted family, `family` its key (ir/law.ts familyKey), as the
- *   stratum's fresh fill draws them (runtime/write/bind.ts freshOwners): each member's key and every column the family
- *   draws on it, in its fresh layout (write/program/decide.ts freshLayoutOf). A group is fresh where the stratum
- *   inserts its owner and stores none of its members, so the host holds it whole.
+ * The key of a stratum's rows of a relation its nested writes' walk fills, which a statement's placeholders of them send
+ * in their sent layout (write/family/nesting.ts sentLayout; lower/conservative/context.ts, runtime/write/bind.ts
+ * sources): its stratum and its relation, as one identity (core/text.ts textsId).
  */
-export type FilledRows =
-	| { readonly kind: "walked" }
-	| { readonly kind: "fresh"; readonly family: FamilyKey }
-
-/** The rows a stratum's nested writes' walk fills (`FilledRows` walked). */
-export const walkedRows: FilledRows = Object.freeze({ kind: "walked" })
-
-/**
- * The key of a stratum's set of filled rows of a relation (`FilledRows`), which a statement's placeholders of them send
- * (lower/conservative/context.ts, runtime/write/bind.ts sources): its stratum, its relation and which rows it holds,
- * as one identity (core/text.ts textsId).
- */
-export const filledRowsKey = (
-	stratum: number,
-	relation: StoredRelationName,
-	rows: InputFilledRows
-): TextsId =>
-	textsId(
-		rows.kind === "walked"
-			? [String(stratum), relation, "walked"]
-			: [String(stratum), relation, "fresh", rows.family]
-	)
+export const filledRowsKey = (stratum: number, relation: StoredRelationName): TextsId =>
+	textsId([String(stratum), relation])
 
 /**
  * The identity of an input of the call whose rows a key reads (core/certificate.ts InputKey), one id per input, by
@@ -376,7 +351,7 @@ export const inputId = (input: InputKey): ParamId => {
 			return input.slot
 		case "filled":
 			return ParamId(
-				`rows:${filledRowsKey(input.stratum, input.relation, input.rows)
+				`rows:${filledRowsKey(input.stratum, input.relation)
 					.texts.map((text) => `${text.length}:${text}`)
 					.join("")}`
 			)
@@ -406,12 +381,11 @@ export type ParamSlot =
 			readonly encode: MemberEncoder
 	  }
 	| {
-			/** A column of a stratum's host-filled rows of `relation` (`FilledRows`), in their layout, which the binding
-			 * encodes as a family statement's rows. */
+			/** A column of a stratum's nested rows of `relation`, the rows its walk fills, in their sent layout, which the
+			 * binding encodes as a family statement's rows (`filledRowsKey`). */
 			readonly kind: "nestedRows"
 			readonly stratum: StratumAt
 			readonly relation: StoredRelationName
-			readonly rows: FilledRows
 			readonly part: number
 	  }
 	| { readonly kind: "admission"; readonly admits: DeclaredSlot }
