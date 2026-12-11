@@ -175,6 +175,16 @@ relative to the repository root; engine paths are under `packages/engine/src/`.
 
 ### Slower writes and migrations
 
+- **SHARED-DERIVATION.** A derived relation that only its schema's laws read is live where its upkeep would run at
+  served writes (analysis/derived/storage.ts, `unserved`): no table, each law over it judged on its definition at the
+  keys a write touched. The judge derives it again in the statement of every law over it, so its base tables are read
+  once for each law: Timeback's ChangeStep (DocumentChange joined to its predecessor) is live, and each of its 6 checks
+  re-derives it, 2 reads of document_change a law, 12 for the 6; qti-pie's itemsMetadataWrite went from 12 to 29
+  document_change descents a key. The bound: one derivation of each live relation a judge run at the written keys,
+  shared by every law over it, its reads independent of the number of laws. Witness, a ratchet that passes today:
+  test/unit/physical/live-laws.test.ts holds the judge's reads of Change for 1, 3 and 6 checks over Step (Change joined
+  to the change before it) at 2, 6 and 12; the fix lowers every count to the one law's, 2, and restates them there.
+  Owner: F-DELTA with F-PROBE-SHARE.
 - **UPDATE-OWNER-HALF.** An update of a family's owner (`ownerPut`) sends its held check as a statement of its own and
   then its insert protocol's put half, which inserts nothing once the held check passed; where its payload is updated
   in place, the check could fold into that UPDATE ... FROM as an update's `updateFrom` does (write/put/statement.ts
