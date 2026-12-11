@@ -7066,11 +7066,19 @@ class Binder {
 		 * beneath it (`entryBeneathEmpty`), empty itself, so no read beneath an empty level is advised.
 		 */
 		const marked = !(this.#scope instanceof ViewScope) && statesFalse(c.where)
+		/**
+		 * Whether PostgreSQL forms no join of the level: its WHERE states false, or it is planned apart and its conditions
+		 * prove it empty (`emptyArm`), an inner join of a derived table proven empty among them, which PostgreSQL plans as
+		 * a dummy relation whose every join is dummy too (joinrels.c populate_joinrel_with_paths, `is_dummy_rel` of
+		 * either side of an inner join), no join path made, so no join order or method of it is advised (`#level`), its
+		 * entries read as they are where one of them is planned elsewhere (`plannedBeneath`).
+		 */
+		const proved =
+			marked ||
+			(name !== undefined && !(this.#scope instanceof ViewScope) && emptyArm(c, "binding"))
 		const empty =
 			marked ||
-			(name !== undefined &&
-				!(this.#scope instanceof ViewScope) &&
-				emptyArm(c, "binding") &&
+			(proved &&
 				entriesOf(c.from).every((e) => plannedBeneath(e.source)) &&
 				!c.targets.some((t) => sublinked(t.expr)))
 		const where: Array<Expr> = empty ? [] : [...conjunctsOf(c.where)]
@@ -7124,7 +7132,7 @@ class Binder {
 			groupBy: rename.exprs(c.groupBy),
 			having: rename.exprs(c.having)
 		} as const
-		if (!empty) {
+		if (!proved) {
 			this.#level(name, bound, frame.where, antis)
 		}
 		const items = bound.map((b) => b.item)
