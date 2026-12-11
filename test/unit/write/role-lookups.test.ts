@@ -14,18 +14,22 @@
  *
  * The box, exhausted: a tenant's documents and its clerks' notes on them, Note under unit Docs by its document; the
  * member role holds Note whole beside the query entry MyNote of its clerk's notes it writes, MyNote alone, or the
- * query entry itself named Note, and inserts, puts or deletes at a key a note through the entry, a delete looking the
- * note up at its key to learn the document its row policy reads Doc at, whose Docs it locks; a put, one INSERT ... ON
- * CONFLICT DO UPDATE whose arbitration meets the note at its key, looks nothing up, the policy over that row a refusal;
+ * query entry itself named Note, and inserts, puts or deletes at a key a note through the entry: a delete looking the
+ * note up at its key to learn the document its row policy reads Doc at, whose Docs it locks; an insert, a plain INSERT
+ * under unit Nos (write/insert/statement.ts Arbitration `plain`) withholding each request a visible note holds the key
+ * of, the NOT EXISTS over the note at its key read under the row policy, which reads Doc at that note's document, so
+ * the insert looks the note up at its key too (lanes F-REPEAT f494bdee, F-PUT-2 f93b55a0; the cost and the owner-run
+ * gate that would remove it are docs/open-work.md GATE-POLICY-LOOKUP); a put, one INSERT ... ON CONFLICT DO UPDATE
+ * whose arbitration meets the note at its key, looks nothing up, the policy over that row a refusal;
  * notes seen at visits, Visit an insert-only fact in no unit, the member holding Note whole beside the query entry
  * Visited of the notes whose visit is present or Visited alone, and putting a note through it, an INSERT ... ON
  * CONFLICT DO UPDATE whose policy over the occupant it meets, reading the visit its payload field `seen` names,
  * refuses it and looks nothing up (lane G-PUT, main's ruling (2); write/put/statement.ts); a role holding and writing whole Item, under unit Holder by its id with a key over a
  * selection, whose insert's probe binds the selection key's law column and looks nothing up; items under unit Holder
  * by their holder, each on a crew contained in Team, the member inserting an item through the query entry MyItem of
- * every item where its crew holds fewer than two, holding Item whole beside it or MyItem alone: the count borrows Team
- * at the crew of each row the insert writes, the row it makes and the occupant its arbitration meets at the item's
- * key (h, id), which a lookup of Item there learns, never the row its probe at the selection key meets; and documents
+ * every item where its crew holds fewer than two, holding Item whole beside it or MyItem alone: a plain INSERT under
+ * unit Holder, whose withheld rows read each field the probe equates off the request (f93b55a0), so the count borrows
+ * Team at the crew of the row it makes alone and looks nothing up, under either holding; and documents
  * under Docs by their id, the member holding Doc through the query entry MyDocs alone of the documents no share names
  * at their `org`, Share under Docs a relation no role writes, and putting or deleting a document at a key through it,
  * whose read of Share binds Share's unit key to a field of the document the write finds, which the role cannot look
@@ -35,12 +39,12 @@
  * OutsideRole).
  *
  * Property, per case: the write compiles, its borrow statements naming each relation they read by the names the
- * specification gives: none for an insert or a put of a note, under every holding, or an insert of Item, which look
- * nothing up, nor for a document's put or delete, its sealed read of Share borrowing nothing and its own exclusive
- * borrow of Docs at the key it binds naming no relation; the role's whole view of Note (`note` in Notes's schema of
- * whole views, as the naming door mints it) for a delete under the whole holding, and of Item (`item` in Crews's) for a
- * crew's insert under it; or the write is refused under the narrowed and named holdings, OutsideRole of role member, a
- * lookup of Note at (no) or of Item at (h, id), its message naming the remedy, the relation held whole in role member.
+ * specification gives: none for a put of a note, under every holding, an insert of Item or a crew's insert, under
+ * either holding, which look nothing up, nor for a document's put or delete, its sealed read of Share borrowing nothing
+ * and its own exclusive borrow of Docs at the key it binds naming no relation; the role's whole view of Note (`note` in
+ * Notes's schema of whole views, as the naming door mints it) for an insert or a delete of a note under the whole
+ * holding; or the write is refused under the narrowed and named holdings, OutsideRole of role member, a lookup of Note
+ * at (no), its message naming the remedy, the relation held whole in role member.
  * Oracle: specification, a lookup reads every row of its relation or is refused, a written relation is never looked up
  * at its probe's key, a read sealed whatever lock the call holds is looked up for no borrow, and the policy over the row
  * an ON CONFLICT meets keys nothing. Kills: a query entry's names read as a whole one's, the refusal dropped, the
@@ -142,23 +146,10 @@ const wholeView = (schema: string, name: string): ObjectName => ({
 
 /** What the specification gives a case (the module's property). */
 const expectedOf = (c: LookupCase): Outcome => {
-	if (c.world === "items" || c.world === "shares" || c.world === "seen") {
+	if (c.world === "items" || c.world === "shares" || c.world === "seen" || c.world === "crews") {
 		return { kind: "compiled", named: [] }
 	}
-	if (c.world === "crews") {
-		return c.holding === "whole"
-			? {
-					kind: "compiled",
-					named: [wholeView("Crews", "item"), wholeView("Crews", "item")]
-				}
-			: {
-					kind: "refused",
-					role: "member",
-					access: { kind: "lookup", relation: "Item", key: ["h", "id"] },
-					remedied: true
-				}
-	}
-	if (c.write !== "delete") {
+	if (c.write === "put") {
 		return { kind: "compiled", named: [] }
 	}
 	return c.holding === "whole"
@@ -243,7 +234,7 @@ export const aBorrowLooksUpOnlyARelationItsRoleReadsEveryRowOf = property.exhaus
 				file: "packages/engine/src/write/program/compile.ts",
 				original: '\t\t\treturn whole ? { kind: "member" } : outside\n',
 				replacement: '\t\t\treturn { kind: "member" }\n',
-				why: "The refusal dropped: a lookup the role cannot make reads the relation by the member's names, the query entry's view under the named holding and none under the narrowed ones, an internal compiler error, where the deletes and the crew's insert are refused."
+				why: "The refusal dropped: a lookup the role cannot make reads the relation by the member's names, the query entry's view under the named holding and none under the narrowed ones, an internal compiler error, where the inserts and the deletes of a note are refused."
 			},
 			{
 				file: "packages/engine/src/core/errors.ts",
@@ -255,7 +246,7 @@ export const aBorrowLooksUpOnlyARelationItsRoleReadsEveryRowOf = property.exhaus
 				file: "packages/engine/src/analysis/isolation/borrows.ts",
 				original: '\tconst looksUpWritten = (p: PlacedRead): boolean => p.mode !== "probe"\n',
 				replacement: "\tconst looksUpWritten = (_p: PlacedRead): boolean => true\n",
-				why: "A written relation looked up at its probe's key: the insert of Item and the crew's insert look Item up at the selection key their probe binds, its law column among the lookup's columns, which no name the role reads Item by holds, an internal compiler error under each whole holding and a refusal at that key, law column and all, under the narrowed one, where the insert of Item looks nothing up and the crew's looks Item up at (h, id) alone."
+				why: "A written relation looked up at its probe's key: the insert of Item and the crew's insert look Item up at the selection key their probe binds, its law column among the lookup's columns, which no name the role reads Item by holds, an internal compiler error under each whole holding and a refusal at that key, law column and all, under the narrowed one, where the insert of Item and the crew's look nothing up."
 			},
 			{
 				file: "packages/engine/src/analysis/isolation/borrows.ts",

@@ -26,8 +26,9 @@
  * of several writes, Note's pair and Shelf's owner's put, is then admitted once, before every write of it, and every
  * write of it reads the carrier its admission fills. Tag's put, one insert, is admitted nowhere, its precheck before it
  * as before. Over the visit, no borrow fault of any, the gate's among them, and no lock of Visit but its rows lock,
- * shared, for Shelf's insert and Note's, which read the visit's absence beneath their NOT EXISTS of the row their policy
- * holds, each proposing only the facts no stored row holds (write/insert/statement.ts proposalOf): the
+ * shared, for each put's insert, Tag's among them, which reads the visit's absence beneath its NOT EXISTS of the row its
+ * policy holds, proposing only the facts no visible stored row holds (write/insert/statement.ts proposalOf, since
+ * f494bdee for Tag's; the cost is docs/open-work.md GATE-POLICY-LOOKUP): the
  * precheck's membership is its refusal arm's condition, so each read of the visit reaches it positive, an immutable
  * fact at its whole key. Over the flags, every put is refused its read of Flag at its precheck, `key`, no statement
  * before it refused, and a put of several writes at its admission too.
@@ -151,8 +152,8 @@ export const aPutOfSeveralWritesThroughAQueryEntryIsAdmittedOnceAndEachOfItsWrit
 					assert.deepEqual(faults, [], `${at}: the put's borrow faults`)
 					assert.deepEqual(
 						Arr.filter(borrows, (b) => Str.startsWith("rows Visit|")(b)),
-						admitted(c.form) ? ["rows Visit|shared"] : [],
-						`${at}: the put's locks of Visit, its rows lock for the insert of a put of several writes alone, the owner's and the range key's, which proposes only the facts no stored row holds and so reads the visit's absence beneath its NOT EXISTS of the stored row its policy holds; each other read of it, its precheck's among them, an immutable fact at its whole key`
+						["rows Visit|shared"],
+						`${at}: the put's locks of Visit, its rows lock for its insert, whatever its form, which proposes only the facts no visible stored row holds (f494bdee) and so reads the visit's absence beneath its NOT EXISTS of the stored row its policy holds; each other read of it, its precheck's among them, an immutable fact at its whole key`
 					)
 				} else {
 					const precheck = kinds.indexOf("check")

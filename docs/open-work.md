@@ -435,6 +435,26 @@ relative to the repository root; engine paths are under `packages/engine/src/`.
 
 ### Lawful writes refused
 
+- **GATE-POLICY-LOOKUP.** An insert through a query entry withholds each request a visible stored row holds the key of
+  (`write/insert/protocol.ts` buildInsert, the NOT EXISTS over the target at the request's key, since f494bdee; a plain
+  INSERT under a unit since f93b55a0), and that probe reads the target under the role's row policy, so the policy's
+  reads over the stored row are borrow sites (`program/isolation/extract.ts` Walk #policed): where the entry's rule
+  reads another relation at a field of the row (MyNote's Doc at the note's `doc`), the borrow looks the target up at the
+  request's key to learn it, a lookup, a shared lock of that relation's unit at the stored row's value and a
+  LookupMoved recheck; where the role holds the target only through the entry, the insert is refused at compile,
+  OutsideRole (test/unit/write/role-lookups.test.ts, the note inserts under MyNote alone or named); and a pure set's
+  put takes Visit's rows lock (test/unit/write/put-admission.test.ts, Tag's put). The cost is accepted (lane
+  BORROW-SHARE, main's ruling (B)): reading the gate's policy as a refusal is sound only where an ON CONFLICT DO SELECT
+  meets the hidden row at the same key (42501, the key law), not under a plain INSERT, whose 23505 is an
+  UnseenOccupant, a transient where every serial order refuses by the key law (Neon s6, BREAKS); and an owner-run gate
+  granted to the entry's roles is a payload oracle on rows the policy hides (Neon s2-callable, BREAKS). The design that
+  would remove the cost, for a later design round: an owner-run gate gated on the entry's filter over its own
+  arguments, `CASE WHEN <filter>(args) THEN EXISTS (<the stored row at the key equal at every field>) ELSE false END`,
+  SECURITY DEFINER with its search_path set on the function, which reads the other relation at the request's own
+  fields alone and so reveals nothing a hidden row holds, since a row equal to an in-entry request is in the entry.
+  Raw Neon answers: ~/.cache/grizzle/research/BORROW-SHARE (s2-callable, s5a-hidden-repeat, s5b-doc-race,
+  s6-unique-probe, SUMMARY.md).
+
 - **NARROWED-COPY-WRITER.** A role that writes a family's member through a filtered entry of its own and updates the
   member's owner, whose update rewrites the member's copies of it (`physical/ddl/roles.ts` copyGrants), holds one policy
   on the member, its entry's (tableWriters keeps an entry's writer alone), so the copy write misses the members the
