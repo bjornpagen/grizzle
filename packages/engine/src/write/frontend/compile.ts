@@ -70,7 +70,7 @@ import {
 	isTreeOf,
 	type TreeShape
 } from "#compiler/ir/family.ts"
-import { familyDrawn, layoutKey, settledCopies } from "#compiler/ir/fill.ts"
+import { familyDrawn, layoutKey } from "#compiler/ir/fill.ts"
 import {
 	type Computed,
 	headStamped,
@@ -1874,22 +1874,6 @@ const compile = (
 				"UnsupportedOperation",
 				loc,
 				`an insert into ${relation.name}, which owns a sequence, beside a query's appends to its family ${owned.id.owner}.${owned.id.count}: its sequences' members are written nested under it by a statement of its own, so write the family's members in a ChangeSet that ChangeSet.sequence runs after`
-			)
-		}
-		const settled =
-			member.op === "insert" && foldsOwner(s, relation.name)
-				? families.find(
-						(f) =>
-							f.owner.name === relation.name &&
-							scannedIn(s, f) &&
-							isNonEmpty(settledCopies(laws.theory.fill.layouts, f))
-					)
-				: undefined
-		if (settled !== undefined) {
-			refuse(
-				"UnsupportedOperation",
-				loc,
-				`an insert into ${relation.name} beside a query's appends to its family ${settled.id.owner}.${settled.id.count}, whose members copy a column of ${relation.name} that family's count settles: its family statement draws such a copy from the stored owner, which it inserts in the same statement, so state ${relation.name} and its family's members as arrays`
 			)
 		}
 		const nestedOwner =
@@ -3905,7 +3889,12 @@ const compile = (
 				case "described":
 					return "drawn"
 				case "sources": {
-					const need = [...f.group.map((g) => fieldColumnKey(g.owner)), ...heldBy(to)]
+					/** The group's fields and the fields that hold `to`, but the family's count, which its scan draws: a settled
+					 * copy is drawn at the group's new count over the owner's other fields (ir/fill.ts GroupStart). */
+					const need = [
+						...f.group.map((g) => fieldColumnKey(g.owner)),
+						...heldBy(to).filter((k) => k !== fieldColumnKey(f.count))
+					]
 					return reading.sources.every((s) => need.every((k) => s.holds.includes(k)))
 						? "held"
 						: "drawn"

@@ -124,9 +124,9 @@ export const theFillOrderOnTheClusterAnAdmittedSchemaWhoseGeneratedFieldsReadFie
 		kills: [
 			{
 				file: "packages/engine/src/ir/fill.ts",
-				original: '\tif (!family.owner.mutable) {\n\t\treturn { kind: "kept" }\n\t}\n',
+				original: '\treturn isNonEmpty(settled) ? { kind: "whole", settled } : { kind: "kept" }\n',
 				replacement:
-					'\tif (isSequence(family) || !family.owner.mutable) {\n\t\treturn { kind: "kept" }\n\t}\n',
+					'\treturn isNonEmpty(settled) && !isSequence(family) ? { kind: "whole", settled } : { kind: "kept" }\n',
 				why: "A sequence's groups are drawn from their kept counts whatever its members copy: an append to an ordered family whose members copy the owner's g over its count copies the stored g, the count before the append, so the containment of the copy in the owner (R3(world, o0, c1) in R2(world, id, g)) refuses the follow-up of the kept `:-:0.0.0.1…`."
 			},
 			{
@@ -140,12 +140,6 @@ export const theFillOrderOnTheClusterAnAdmittedSchemaWhoseGeneratedFieldsReadFie
 				original: "\t\t\t\t\t\tmemberRedraws.push({ family, scan, columns: redrawing })",
 				replacement: "\t\t\t\t\t\tredrawn.push(redrawnUpdate(w, ctes, member, redrawing, scan))",
 				why: "A merging append's redraw of the stored members its family draws whole, written by its own update in place beside the merged write that sets the member relation's seams: two updates of one relation in one statement, which PostgreSQL leaves one of unapplied, so the compile refuses the statement."
-			},
-			{
-				file: "packages/engine/src/write/family/additions.ts",
-				original: "\t\tconst puts = payload(f)\n",
-				replacement: "\t\tconst puts: ReadonlyArray<Shaped> = []\n",
-				why: "A settled copy's generation over the stored owner's other fields: the follow-up of the kept `:-:7.0.0.0…`, a put of R0's v beside an append to its ordered family whose members copy g, the greater of v and the count, copies g over the stored v, not the put's payload the additions statement writes over the owner, and the containment of the copy in the owner (R3(world, o0, c1) in R0(world, id, g)) refuses it at COMMIT."
 			},
 			{
 				file: "packages/engine/src/write/program/compile.ts",

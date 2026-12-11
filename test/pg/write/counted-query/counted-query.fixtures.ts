@@ -18,6 +18,7 @@ interface NumberedCase {
 
 export type NumberedFeature =
 	| `owner ${Owner["source"]} ${Owner["mutability"]}`
+	| "tags copying their set's count"
 	| "a change with no tags"
 	| "a change with several tags"
 	| "a key changed twice"
@@ -27,6 +28,7 @@ export const numberedFeatures: Arr.NonEmptyReadonlyArray<NumberedFeature> = [
 	"owner query mutable",
 	"owner array closed",
 	"owner array mutable",
+	"tags copying their set's count",
 	"a change with no tags",
 	"a change with several tags",
 	"a key changed twice"
@@ -56,6 +58,7 @@ export const numbered = (
 
 export const featuresOf = (c: NumberedCase): ReadonlyArray<NumberedFeature> => [
 	`owner ${c.owner.source} ${c.owner.mutability}`,
+	...(c.owner.copies === "count" ? (["tags copying their set's count"] as const) : []),
 	...(Arr.some(c.calls, (call) => call.tags.length === 0)
 		? (["a change with no tags"] as const)
 		: []),

@@ -280,6 +280,12 @@ export const anOwnersPutBesideAChangeOfItsCountedFamilyWritesItsRowOnceWithItsFi
 				why: "A drawn copy of the owner's generated field reads the stored owner, the payload of the put the additions statement folds unwritten: `copy`'s item copies g 2, the greater of the stored v 0 and the two marks, where the owner the statement leaves holds g 5, and the containment of the copy in the owner (CopyItem(owner, c) in Copy(owner, g)) refuses the call at COMMIT."
 			},
 			{
+				file: "packages/engine/src/write/family/additions.ts",
+				original: "\t\tconst puts = payload(f)\n",
+				replacement: "\t\tconst puts: ReadonlyArray<Shaped> = []\n",
+				why: "A drawn copy reads each owner field the folded put's payload writes from the stored owner: `copy`'s item copies g over the stored v 0, not the put's v 5, and the containment of the copy in the owner (CopyItem(owner, c) in Copy(owner, g)) refuses the call at COMMIT."
+			},
+			{
 				file: "packages/engine/src/write/insert/protocol.ts",
 				original:
 					'\t\t\t\t\tconst compared = spec.of === "put" && spec.half === "recount" ? [] : payload\n',

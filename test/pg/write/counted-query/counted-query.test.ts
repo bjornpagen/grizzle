@@ -3,8 +3,9 @@
  * statement from the rows the query produces (grizzle-findings row 74, qti-pie Timeback's numbered change): a key's
  * next change numbered from its stored one inside the statement, its tag set `Tags` and each `Tag` keyed by that number,
  * the tags a relation parameter of the call. The owner is written by the numbering query or from an array of the
- * call's facts, closed, its family fixed when it is inserted, or mutable; every relation sits in the unit over its
- * key, which the call borrows at the key it names.
+ * call's facts, closed, its family fixed when it is inserted, or mutable; its tags copy its count or not, a settled copy
+ * the statement draws at the count it inserts the set with (ir/fill.ts GroupStart); every relation sits in the unit over
+ * its key, which the call borrows at the key it names.
  *
  * Each case seeds each key's first change, number 0, then runs its calls in order, each accepted, and reads every
  * table back. Oracle: specification, a model of the numbered write (counted-query.fixtures.ts numbered): each call
@@ -28,7 +29,7 @@ import {
 import { ordinarySession } from "#test/support/ambient.ts"
 import { writeAnswerOf, writeOnce } from "#test/support/calls.ts"
 import { bounded } from "#test/support/deadline.ts"
-import { Change, numberedOf, Tag, Tags } from "#test/support/families/numbered.ts"
+import { Change, CopyingTag, numberedOf, Tag, Tags } from "#test/support/families/numbered.ts"
 import { installFullWorld } from "#test/support/installed.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
 import { oneFlight } from "#test/support/one-flight.ts"
@@ -115,6 +116,23 @@ export const aCountedMemberInsertedByAQueryIsStoredWithItsOwnersCountDrawnFromIt
 						const members = yield* read(
 							`SELECT ${names.column(Tag, "k")}, ${names.column(Tag, "seq")}, ${names.column(Tag, "tag")} FROM ${names.table(Tag)}`
 						)
+						if (c.owner.copies === "count") {
+							const copies = yield* read(
+								`SELECT ${names.column(CopyingTag, "k")}, ${names.column(CopyingTag, "seq")}, ${names.column(CopyingTag, "tag")}, ${names.column(CopyingTag, "of")} FROM ${names.table(CopyingTag)}`
+							)
+							assertThat(
+								copies,
+								multisetOf(
+									Arr.flatMap(calls, (x) =>
+										Arr.map(
+											x.tags,
+											(tag) => `${x.k} ${String(x.seq)} ${tag} ${String(x.tags.length)}`
+										)
+									)
+								),
+								"each tag copies its set's count, drawn at the count the statement inserts the set with"
+							)
+						}
 						assertThat(
 							changes,
 							multisetOf(["a 0", "b 0", ...Arr.map(calls, (x) => `${x.k} ${String(x.seq)}`)]),
@@ -144,6 +162,12 @@ export const aCountedMemberInsertedByAQueryIsStoredWithItsOwnersCountDrawnFromIt
 		},
 		kept: [],
 		kills: [
+			{
+				file: "packages/engine/src/ir/fill.ts",
+				original: '\t\treturn { kind: "closed", settled }',
+				replacement: '\t\treturn { kind: "closed", settled: [] }',
+				why: "A closed tag set's tags copy its count from its row as a copy reads any owner column, before the family statement inserts it: the compile refuses, or a tag copies no count its set holds."
+			},
 			{
 				file: "packages/engine/src/write/family/additions.ts",
 				original: "\t\t\tfirstNonNull([col(l, column), col(a, columnAt(d.appended, key))])",

@@ -77,7 +77,7 @@ import { identifierOf } from "#compiler/core/identity.ts"
 import type { LawId, StoredRelationName } from "#compiler/core/ids.ts"
 import { typedEq } from "#compiler/ir/compare.ts"
 import { baseLiteral, type Family, isSequence } from "#compiler/ir/family.ts"
-import type { GroupStart, FillColumn } from "#compiler/ir/fill.ts"
+import { type GroupStart, type FillColumn, settledOf } from "#compiler/ir/fill.ts"
 import {
 	type Computed,
 	type Head,
@@ -692,19 +692,19 @@ export const additionsSql = (
 					}
 					break
 				}
+				case "closed":
+					break
 				case "kept":
-					if (family.owner.mutable) {
-						memberSeams.push({
-							family,
-							groups: {
-								name: scan.name,
-								group: scanGroup(family, scan),
-								first: scan.first,
-								count: scan.count
-							},
-							where: (g) => eq(col(g, scan.slot), col(g, scan.first))
-						})
-					}
+					memberSeams.push({
+						family,
+						groups: {
+							name: scan.name,
+							group: scanGroup(family, scan),
+							first: scan.first,
+							count: scan.count
+						},
+						where: (g) => eq(col(g, scan.slot), col(g, scan.first))
+					})
 					break
 			}
 			for (const x of read) {
@@ -1535,6 +1535,32 @@ const unionOf = (
 }
 
 /**
+ * What a family's group holds of its owner, an owner column a copy reads or a field a settled column's generation
+ * reads (`appendScan`): the owner column and its type; whether the owner's rows the stratum inserts hold it, which the
+ * group reads first (schedule.ts CopySource `held`); the owner's as the statement leaves it at a group's key, which it
+ * reads where none of them holds it (`ownerLeft`); and a value a held source of the owner's rows that does not hold it
+ * stands in with at its own key, which no group reads.
+ */
+interface GroupOwnerRead {
+	readonly to: NativeColumn
+	readonly type: ScalarType
+	readonly held: boolean
+	readonly left: (keys: NonEmptyReadonlyArray<Expr>) => Expr
+	readonly standIn: (keys: NonEmptyReadonlyArray<Expr>) => Expr
+}
+
+/** The owner fields the generations of `family`'s settled columns `settled` read, but the family's count, whose new
+ * value a group's rows hold: what a group holds of its owner beside its copies to draw them (`GroupOwnerRead`). */
+const settledInputs = (family: Family, settled: OwnerReads): ReadonlyArray<LawField> => [
+	...new Map(
+		[...settled.values()]
+			.flatMap((read) => (read.to.kind === "field" ? withGenerationInputs([read.to.field]) : []))
+			.filter((f) => f.writing.kind !== "generated" && f.name !== family.count.name)
+			.map((f) => [fieldColumnKey(f), f] as const)
+	).values()
+]
+
+/**
  * The scan of `family` over a member relation's `appended` rows (see the header): the groups they join with their
  * kept counts, their seeds, the appended rows at their slots with their owners' columns, and the scan itself, each a
  * CTE pushed onto `ctes`. Where the family's appends draw its groups whole (`start`, ir/fill.ts GroupStart), each
@@ -1608,17 +1634,69 @@ const appendScan = (
 	/** The member's group columns bound to `keys`, a group's values in order. */
 	const groupAt = (keys: ReadonlyArray<Expr>) =>
 		mapNonEmpty(family.group, (g, i) => bound(w, name, g.member, defined(keys[i], "a group key")))
+	/** The base of an owner copy, an accumulated column's start or a fold's identity, as a literal of its type. */
+	const baseOf = (read: { readonly from: NativeColumn; readonly type: LawField["type"] }): Expr =>
+		lowerLiteral(
+			w.names,
+			defined(
+				baseLiteral(family, read.from),
+				`the base of ${name}'s owner copy ${columnKey(read.from)}, an accumulated column`
+			),
+			read.type
+		)
 	const ownerReads = ownerReadsOf(drawnColumns)
-	/** The owner reads each group holds: every one but, where the family's appends draw its groups whole, each a settled
-	 * copy reads, which the rows draw at the group's new count (`wholeRows`). */
-	const groupReads: OwnerReads =
-		start.kind === "whole"
-			? new Map([...ownerReads].filter(([k]) => !start.settled.includes(k)))
-			: ownerReads
-	/** The owner reads whose copies are `held` (schedule.ts CopySource), which the owner's rows the stratum inserts hold. */
-	const heldReads = [...groupReads].filter(
-		([, read]) => copySource(columnKey(read.from)) === "held"
+	const settled = settledOf(start)
+	/** The owner columns the settled copies read (GroupStart `settled`), which the rows draw at the group's new count. */
+	const settledReads: OwnerReads = new Map(
+		settled.map(
+			(k) => [k, defined(ownerReads.get(k), `the owner column ${k} a settled copy reads`)] as const
+		)
 	)
+	/**
+	 * What each group holds of its owner, by the owner column's key: each owner column a copy reads but a settled one,
+	 * and each owner field a settled column's generation reads but the family's count, whose new value the rows hold
+	 * (`settledInputs`). A settled copy is held (schedule.ts CopySource) where the owner's rows the stratum inserts hold
+	 * those fields, so its inputs are read where it is; any other is the owner's as the statement leaves it.
+	 */
+	const groupReads: ReadonlyMap<ColumnKey, GroupOwnerRead> = new Map<ColumnKey, GroupOwnerRead>([
+		...settledInputs(family, settledReads).map((f) => {
+			const left = (keys: NonEmptyReadonlyArray<Expr>): Expr =>
+				ownerLeft(w, family, payload, keys).field(f)
+			return [
+				fieldColumnKey(f),
+				{
+					to: fieldColumn(f),
+					type: f.type,
+					held: [...settledReads.values()].every(
+						(read) => copySource(columnKey(read.from)) === "held"
+					),
+					left,
+					standIn: left
+				}
+			] as const
+		}),
+		...[...ownerReads]
+			.filter(([k]) => !settledReads.has(k))
+			.map(
+				([k, read]) =>
+					[
+						k,
+						{
+							to: read.to,
+							type: read.type,
+							held: copySource(columnKey(read.from)) === "held",
+							left: (keys: NonEmptyReadonlyArray<Expr>) =>
+								firstNonNull([
+									ownerLeft(w, family, payload, keys).column(read.to, read.type),
+									baseOf(read)
+								]),
+							standIn: () => baseOf(read)
+						}
+					] as const
+			)
+	])
+	/** The group reads the owner's rows the stratum inserts hold (`GroupOwnerRead` held). */
+	const heldReads = [...groupReads].filter(([, read]) => read.held)
 	/**
 	 * The owner's rows among those the stratum inserts, which the statement's parameters hold, one CTE per source
 	 * (`ownerShapes`): each row at the owner's key, the family's group order, with every owner column a `held` copy reads,
@@ -1711,35 +1789,6 @@ const appendScan = (
 	 * host draws (`groupRead` ranked), none where it does not. */
 	const drawnLane: ReadonlyArray<DrawnColumns> =
 		groupRead.kind === "ranked" ? [groupRead.drawn] : []
-	/** The base of an owner copy, an accumulated column's start or a fold's identity, as a literal of its type. */
-	const baseOf = (read: { readonly from: NativeColumn; readonly type: LawField["type"] }): Expr =>
-		lowerLiteral(
-			w.names,
-			defined(
-				baseLiteral(family, read.from),
-				`the base of ${name}'s owner copy ${columnKey(read.from)}, an accumulated column`
-			),
-			read.type
-		)
-	/**
-	 * A group's copy of an owner column where no owner row the stratum inserts holds it: the owner's at the group's key as
-	 * the statement leaves it (`ownerLeft`); else, where no owner is stored, the copy's base. Read as COALESCE, since an
-	 * owner's column is never NULL (rule 0).
-	 */
-	const ownerFallback = (read: {
-		readonly to: NativeColumn
-		readonly from: NativeColumn
-		readonly type: LawField["type"]
-	}): Expr =>
-		firstNonNull([
-			ownerLeft(
-				w,
-				family,
-				payload,
-				mapNonEmpty(family.group, (_, i) => defined(g0Keys[i], "a group key"))
-			).column(read.to, read.type),
-			baseOf(read)
-		])
 	/** A group's kept count, its stored last member's slot plus one, read by the probe of its last member at `keys`, 0 where
 	 * it holds none. */
 	const storedKept = (keys: ReadonlyArray<Expr>): Expr => {
@@ -1791,7 +1840,10 @@ const appendScan = (
 						targetAs(keptAt(g0Keys), fallen.kept),
 						...fallenDrawnTargets,
 						...[...groupReads].map(([k, read]) =>
-							targetAs(ownerFallback(read), columnAt(fallen, k))
+							targetAs(
+								read.left(mapNonEmpty(family.group, (_, i) => defined(g0Keys[i], "a group key"))),
+								columnAt(fallen, k)
+							)
 						)
 					],
 					[
@@ -1863,7 +1915,9 @@ const appendScan = (
 									(k) => {
 										const column = copies.columns.get(k)
 										return column === undefined
-											? baseOf(defined(groupReads.get(k), "an owner read"))
+											? defined(groupReads.get(k), "an owner read").standIn(
+													mapNonEmpty(copies.group, (c) => col(h, c))
+												)
 											: col(h, column)
 									}
 								),
@@ -1963,6 +2017,25 @@ const appendScan = (
 			: []
 	/** The appended rows at their slots, each with its group's first drawn slot, its new count and its owner's columns,
 	 * drawn from each group's kept count: its seed the stored member before it. */
+	const countKey = fieldColumnKey(family.count)
+	/** The owner column `k` of a row of the group read as `g`, whose new count is `count`: a settled one drawn at that
+	 * count, the count itself or its generation over the owner's other fields as the group holds them (`settledReads`);
+	 * every other the group's (`groups`). */
+	const ownerAt: OwnerAt = (held, count, k) => {
+		const settledRead = settledReads.get(k)
+		if (settledRead === undefined) {
+			return defined(held(k), "a group owner column")
+		}
+		const atRow: Read = (key) => (key === countKey ? count : held(key))
+		return cast(scannedValue(w, owner, atRow, settledRead.to), w.cx.baseTypeRef(settledRead.type))
+	}
+	/** A group's columns as the row read as `g` holds them, by the groups' own names (`groups`). */
+	const heldAt =
+		(g: string): Read =>
+		(key) => {
+			const c = groups.owner.get(key)
+			return c === undefined ? undefined : col(g, c)
+		}
 	const scanned =
 		start.kind === "whole"
 			? drawnScan(w, ctes, {
@@ -1973,19 +2046,7 @@ const appendScan = (
 					owner: ownerReads,
 					columns: [...appended.columns.keys()],
 					rows: (rows) =>
-						wholeRows(
-							w,
-							ctes,
-							member,
-							family,
-							appended,
-							groups,
-							scanDraws,
-							ownerReads,
-							start.settled,
-							payload,
-							rows
-						)
+						wholeRows(w, ctes, member, family, appended, groups, scanDraws, ownerAt, rows)
 				})
 			: drawnScan(w, ctes, {
 					family,
@@ -2005,6 +2066,12 @@ const appendScan = (
 							col(a, columnAt(appended, fieldColumnKey(f)))
 						)
 						const kept = col(g2, groups.kept)
+						const count = drawnCount(
+							w,
+							family,
+							aGroup,
+							cast(binary("+", kept, countOver(aGroup)), bigint)
+						)
 						return select(
 							provedCore(
 								"keyed",
@@ -2017,19 +2084,9 @@ const appendScan = (
 										rows.slot
 									),
 									targetAs(kept, rows.first),
-									targetAs(
-										drawnCount(
-											w,
-											family,
-											aGroup,
-											cast(binary("+", kept, countOver(aGroup)), bigint)
-										),
-										rows.count
-									),
+									targetAs(count, rows.count),
 									...[...appended.columns].map(([k, c]) => targetAs(col(a, c), columnAt(rows, k))),
-									...[...rows.owner].map(([k, c]) =>
-										targetAs(col(g2, defined(groups.owner.get(k), "a group owner column")), c)
-									)
+									...[...rows.owner].map(([k, c]) => targetAs(ownerAt(heldAt(g2), count, k), c))
 								],
 								[
 									join(
@@ -2148,15 +2205,18 @@ interface AppendedGroups {
 	readonly owner: ReadonlyMap<ColumnKey, string>
 }
 
+/** A row's owner column `k`, as a group's row holds its owner's (`held`) at its group's new count `count`: a settled
+ * one drawn at the count, every other the group's (`appendScan`). */
+type OwnerAt = (held: Read, count: Expr, k: ColumnKey) => Expr
+
 /**
  * The rows of a family's draw where its appends draw its groups whole (ir/fill.ts GroupStart `whole`), as `rows` shapes
  * them. In each group the scan draws (`scanDraws`), its stored members at their own slots, read by the probe of the
  * group's members in slot order, then its appended rows at the slots from its kept count on, in key order, as the kept
  * start places them; every row with each column of the member's the appended rows hold, its group's first drawn slot 0
  * and its new count, every member of the group in one window over both, a counted family's stored members being its
- * slots 0 … kept − 1. Its owner's columns: each a settled copy reads (`settled`) at the group's new count, as the
- * family's own fill writes it, the count itself or its generation over the owner's other fields as the statement leaves
- * them (`ownerLeft`), read once per group; every other as the groups hold it.
+ * slots 0 … kept − 1. Its owner's columns as `ownerAt` draws them at the group's new count from what the group holds
+ * of its owner, read once per group.
  */
 const wholeRows = (
 	w: WriteContext,
@@ -2166,30 +2226,12 @@ const wholeRows = (
 	appended: Shaped,
 	groups: AppendedGroups,
 	scanDraws: (g: string) => ReadonlyArray<Expr>,
-	ownerReads: OwnerReads,
-	settled: NonEmptyReadonlyArray<ColumnKey>,
-	payload: (field: LawField) => ReadonlyArray<Shaped>,
+	ownerAt: OwnerAt,
 	rows: ScanRows
 ): Select => {
 	const bigint = types.bigint
 	const name = member.relation.name
-	const owner = family.owner
 	const index = installed(w, name, family.shape.index)
-	const countKey = fieldColumnKey(family.count)
-	const settledReads = new Map(
-		settled.map(
-			(k) => [k, defined(ownerReads.get(k), `the owner column ${k} a settled copy reads`)] as const
-		)
-	)
-	/** The owner fields the settled columns' generations read, but the family's count, whose new value the rows hold. */
-	const inputs = [
-		...new Map(
-			[...settledReads.values()]
-				.flatMap((read) => (read.to.kind === "field" ? withGenerationInputs([read.to.field]) : []))
-				.filter((f) => f.writing.kind !== "generated" && f.name !== family.count.name)
-				.map((f) => [fieldColumnKey(f), f] as const)
-		).values()
-	]
 	const whole = {
 		name: w.cx.supply.relation(internal("whole group")),
 		group: mapNonEmpty(family.group, () => w.cx.supply.column(internal("whole group key"))),
@@ -2198,21 +2240,9 @@ const wholeRows = (
 			[...groups.owner.keys()].map(
 				(k) => [k, w.cx.supply.column(internal("whole group owner column"))] as const
 			)
-		),
-		inputs: new Map(
-			inputs.map(
-				(f) => [fieldColumnKey(f), w.cx.supply.column(internal("whole group owner field"))] as const
-			)
 		)
 	}
 	const g0 = w.cx.supply.relation(internal("whole group row"))
-	/** The owner of the group read as `g0` as the statement leaves it. */
-	const left = ownerLeft(
-		w,
-		family,
-		payload,
-		mapNonEmpty(groups.group, (c) => col(g0, c))
-	)
 	ctes.push(
 		cte(
 			whole.name,
@@ -2226,12 +2256,6 @@ const wholeRows = (
 						targetAs(col(g0, groups.kept), whole.kept),
 						...[...whole.owner].map(([k, c]) =>
 							targetAs(col(g0, defined(groups.owner.get(k), "a group owner column")), c)
-						),
-						...inputs.map((f) =>
-							targetAs(
-								left.field(f),
-								defined(whole.inputs.get(fieldColumnKey(f)), "an owner field column")
-							)
 						)
 					],
 					[cteRefAs(groups.name, g0)],
@@ -2252,18 +2276,11 @@ const wholeRows = (
 			[...whole.owner.keys()].map(
 				(k) => [k, w.cx.supply.column(internal("whole member owner column"))] as const
 			)
-		),
-		inputs: new Map(
-			[...whole.inputs.keys()].map(
-				(k) => [k, w.cx.supply.column(internal("whole member owner field"))] as const
-			)
 		)
 	}
-	/** A group's columns beside a row of it read as `g`: its owner's columns and the settled columns' owner fields. */
-	const groupTargets = (g: string): ReadonlyArray<Target> => [
-		...[...whole.owner.values()].map((c) => target(col(g, c))),
-		...[...whole.inputs.values()].map((c) => target(col(g, c)))
-	]
+	/** A group's columns beside a row of it read as `g`: what it holds of its owner. */
+	const groupTargets = (g: string): ReadonlyArray<Target> =>
+		[...whole.owner.values()].map((c) => target(col(g, c)))
 	const g1 = w.cx.supply.relation(internal("whole stored group"))
 	const read = [...new Set([index, ...keys.map((k) => installed(w, name, columnOf(k)))])]
 	const stored = probeGroup(
@@ -2336,11 +2353,9 @@ const wholeRows = (
 	)
 	/** The group's new count: its stored members and its appended rows, within its count's carrier (drawnCount). */
 	const count = (): Expr => drawnCount(w, family, uGroup, cast(countOver(uGroup), bigint))
-	const atRow: Read = (key) => {
-		if (key === countKey) {
-			return count()
-		}
-		const c = u.inputs.get(key)
+	/** What the union's row holds of its group's owner. */
+	const held: Read = (key) => {
+		const c = u.owner.get(key)
 		return c === undefined ? undefined : col(u.alias, c)
 	}
 	return select(
@@ -2353,26 +2368,14 @@ const wholeRows = (
 				...keys.map((k) =>
 					targetAs(col(u.alias, defined(u.columns.get(k), "a member column")), columnAt(rows, k))
 				),
-				...[...rows.owner].map(([k, c]) => {
-					const settledRead = settledReads.get(k)
-					return targetAs(
-						settledRead === undefined
-							? col(u.alias, defined(u.owner.get(k), "an owner column"))
-							: cast(
-									scannedValue(w, owner, atRow, settledRead.to),
-									w.cx.baseTypeRef(settledRead.type)
-								),
-						c
-					)
-				})
+				...[...rows.owner].map(([k, c]) => targetAs(ownerAt(held, count(), k), c))
 			],
 			[
 				derived(
 					namedQuery(operandSelect(operandUnionAll([storedArm, appendedArm])), [
 						u.slot,
 						...u.columns.values(),
-						...u.owner.values(),
-						...u.inputs.values()
+						...u.owner.values()
 					]),
 					u.alias,
 					false

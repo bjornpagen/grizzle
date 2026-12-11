@@ -196,10 +196,8 @@ relative to the repository root; engine paths are under `packages/engine/src/`.
   FreshGroups `drawn`, FilledRows `fresh` and the slots' carried counts are deleted. Its pieces, each refused today
   with `UnsupportedOperation` where a query states the family's rows: an owner put beside the appends (its insert half
   folded, its stored half recounted), an owner that nests a sequence or is nested under another insert (folded from
-  its nested rows), an insert by a query through a query entry (the entry's fill over the query's rows), and a folded
-  owner whose members copy a column its count settles (ir/fill.ts settledCopies: the scan draws the settled column
-  over the new count and the owner's other fields from the statement's own owner rows, a GroupStart of its own beside
-  `kept` and `whole`). On the cluster, test/pg/write/counted-query runs one shape (an owner and its members by
+  its nested rows), and an insert by a query through a query entry (the entry's fill over the query's rows). On the
+  cluster, test/pg/write/counted-query runs one shape (an owner and its members by
   queries, closed or mutable, in a unit); a differential of fill schemas written by queries (test/pg/write/fresh-groups'
   instances) is refused by the borrow certification, `direct` faults at the family statement's group reads, where the
   call's stated rows are founded (analysis/isolation/borrows.ts foundedGroups) and a query's are not: a read binding

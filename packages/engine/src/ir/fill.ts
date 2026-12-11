@@ -226,19 +226,29 @@ export const familyDrawn = (
 /**
  * Where a family's edits draw its groups that hold stored members, its appends (write/family/additions.ts) and its
  * removals (write/family/removals.ts) alike, a fact of the family's fill:
- * - `kept`: an append from each group's kept count on, past its stored members, which keep every column but the
- *   successor ‹s› of the last of them, which the appended member after it becomes (write/family/written.ts seamUpdate);
- *   a removal from each group's least changed slot;
- * - `whole`: from slot 0, each stored member drawn again and updated in place. The family has a settled copy: a copy
- *   along its own owner axis of an owner column every edit of a group changes on every member at once, its count, a
- *   last copy or a generated field over one, a sequence's as a counted family's. Such a group is drawn as the host's
- *   fill draws a fresh one: its count, then each such owner column at it (`settled`, by the owner column's key), then
- *   every member's copies and the family's values over them, so the edit's own statement writes every copy the change
- *   of the count reaches, and no other write of the statement updates those rows (write/family/copies.ts).
+ * - `kept`: a mutable owner's family with no settled copy: an append from each group's kept count on, past its stored
+ *   members, which keep every column but the successor ‹s› of the last of them, which the appended member after it
+ *   becomes (write/family/written.ts seamUpdate); a removal from each group's least changed slot;
+ * - `closed`: an immutable owner's family, fixed when its owner is inserted: an append from each group's kept count
+ *   on, which a group the stratum's owner insert makes holds none of, an append to a stored group's members being
+ *   refused (write/family/additions.ts joinedArms), and no edit removes from it; each settled copy (`whole`) drawn at the
+ *   group's new count, the count first, then each settled owner column at it, over the owner's other fields as the
+ *   statement inserts it;
+ * - `whole`: a mutable owner's family with a settled copy: from slot 0, each stored member drawn again and updated in
+ *   place. A settled copy is a copy along the family's own owner axis of an owner column every edit of a group changes
+ *   on every member at once, its count, a last copy or a generated field over one, a sequence's as a counted family's.
+ *   Such a group is drawn whole: its count, then each such owner column at it (`settled`, by the owner column's key),
+ *   then every member's copies and the family's values over them, so the edit's own statement writes every copy the
+ *   change of the count reaches, and no other write of the statement updates those rows (write/family/copies.ts).
  */
 export type GroupStart =
 	| { readonly kind: "kept" }
+	| { readonly kind: "closed"; readonly settled: ReadonlyArray<ColumnKey> }
 	| { readonly kind: "whole"; readonly settled: NonEmptyReadonlyArray<ColumnKey> }
+
+/** The owner columns `start`'s groups draw at their new counts (GroupStart `settled`), none for a `kept` start. */
+export const settledOf = (start: GroupStart): ReadonlyArray<ColumnKey> =>
+	start.kind === "kept" ? [] : start.settled
 
 /** The family a rule draws a column for, none for a rule of no family's. */
 const ruleFamily = (rule: FillRule): Family | undefined => {
@@ -307,8 +317,8 @@ export const groupWritten = (
 
 /**
  * Where each of `families`' edits draw its groups (`GroupStart`), by family key, from its member's layout among
- * `layouts`: an immutable owner's from their kept counts, its family fixed when its owner is inserted; a mutable
- * owner's whole where it has a settled copy, a sequence's as a counted family's, else from their kept counts. The fill
+ * `layouts`: an immutable owner's closed, its family fixed when its owner is inserted; a mutable owner's whole where it
+ * has a settled copy, a sequence's as a counted family's, else from their kept counts. The fill
  * analysis decides it once (analysis/theory/fill.ts fillOrder); every edit reads it (`groupStartOf`).
  */
 export const groupStarts = (
@@ -319,10 +329,10 @@ export const groupStarts = (
 
 /** Where the edits of `family`, of its member's layout among `layouts`, draw its groups (`groupStarts`). */
 const startOf = (layouts: FillOrder["layouts"], family: Family): GroupStart => {
-	if (!family.owner.mutable) {
-		return { kind: "kept" }
-	}
 	const settled = settledCopies(layouts, family)
+	if (!family.owner.mutable) {
+		return { kind: "closed", settled }
+	}
 	return isNonEmpty(settled) ? { kind: "whole", settled } : { kind: "kept" }
 }
 
@@ -331,10 +341,7 @@ const startOf = (layouts: FillOrder["layouts"], family: Family): GroupStart => {
  * along the family's own owner axis carries that every edit of one of its groups writes (`groupWritten`), its count, a
  * last copy or a generated field over one, which a member draws at its group's new count (GroupStart `whole`).
  */
-export const settledCopies = (
-	layouts: FillOrder["layouts"],
-	family: Family
-): ReadonlyArray<ColumnKey> => {
+const settledCopies = (layouts: FillOrder["layouts"], family: Family): ReadonlyArray<ColumnKey> => {
 	const own = drawsFor(family)
 	const written = groupWritten({ layouts }, family)
 	const relation = family.member.name
