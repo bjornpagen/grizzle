@@ -49,11 +49,19 @@ export const aFirstCallPlansNoMoreThanItsMembersFirstPlans = property.exhaust(fi
 							return assert.fail(
 								`${call.program} reaches the declared functions ${Arr.join(cold.functions, ", ")}`
 							)
-						case "counted":
+						case "counted": {
 							assert.ok(
 								call.first.outcome === "refused" || call.first.planned.plans <= cold.plans,
 								`${call.program}, a session's first call, planned ${String(call.first.planned.plans)} times past its first plans ${String(cold.plans)}: ${Arr.join(call.first.planned.texts, "; ")}`
 							)
+							const ran = call.first.realizedCold
+							assert.ok(ran.kind === "counted", `${call.program}'s first call is counted as it ran`)
+							assert.equal(
+								call.first.planned.plans,
+								ran.plans,
+								`${call.program}, a session's first call that ${call.first.outcome === "succeeds" ? "succeeds" : "is refused"}, planned ${String(call.first.planned.plans)} times where its first plans as it ran are ${String(ran.plans)}: ${Arr.join(call.first.planned.texts, "; ")}`
+							)
+						}
 					}
 				}
 			}).pipe(
@@ -87,15 +95,27 @@ export const aFirstCallPlansNoMoreThanItsMembersFirstPlans = property.exhaust(fi
 		},
 		{
 			file: "packages/engine/src/physical/planned/graph.ts",
-			original: '\t\t\t\tbody: { kind: "plpgsql", expressions: walked.sites.length }\n',
-			replacement: '\t\t\t\tbody: { kind: "plpgsql", expressions: 0 }\n',
-			why: "A PL/pgSQL function's expressions go uncounted, each of which its first run plans: a write whose rule judge runs plans past its first plans."
+			original: '\t\t\tsteps.push({ kind: "run", identities, sites: run.sites, reach: run.reach })\n',
+			replacement: '\t\t\tsteps.push({ kind: "run", identities, sites: [], reach: run.reach })\n',
+			why: "A PL/pgSQL body's statements plan no expression, each of which its first run plans: a write whose rule judge runs plans past its first plans as it ran."
 		},
 		{
 			file: "packages/engine/src/program/planned.ts",
-			original: `\t\t\tthis.bodies.set(\`trigger \${trigger.unit}\`, trigger.body)\n`,
+			original: '\t\t\t\tthis.keyed(trigger.reach, "owner", trigger.fires === "deferred", guards, unit)\n',
 			replacement: "",
-			why: "A trigger the call fires is neither compiled nor planned: a write of a captured table plans past its first plans."
+			why: "A trigger the call fires is neither compiled nor planned: a write of a captured table plans past its first plans as it ran."
+		},
+		{
+			file: "packages/engine/src/program/planned.ts",
+			original: "\t\t\t\tthis.stopped = true\n\t\t\t\treturn\n",
+			replacement: "\t\t\t\treturn\n",
+			why: "A write a constraint of its relation refuses stops no walk: the refused insert's judge is walked on past its upkeep's refused INSERT, its later statements and the clearing of its tags counted, which PostgreSQL never planned (the kept case's refused insertAll)."
+		},
+		{
+			file: "packages/engine/src/program/planned.ts",
+			original: '\tconst stop: Stop = counted.kind === "bound" ? { kind: "none" } : counted.stop\n',
+			replacement: '\tconst stop: Stop = { kind: "none" }\n',
+			why: "A refused call's walk stops at no refusal: its RAISE's arm is never entered, so its options' plans go uncounted, and every statement past it is counted as though the call succeeded."
 		}
 	]
 })

@@ -206,9 +206,15 @@ export {
 	type PlannedSession,
 	plannedQueries,
 	type RealizedEntries,
+	type RealizedPlans,
+	type RealizedRefusal,
+	type RealizedWrite,
+	realizedColdPlans,
+	realizedPlans,
 	realizedQueries,
 	readCall,
 	servedPins,
+	type SessionCall,
 	writeCall,
 	writeReserve
 } from "#compiler/program/planned.ts"

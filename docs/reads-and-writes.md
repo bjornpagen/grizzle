@@ -562,7 +562,8 @@ runs outside the executor and makes no call), a trigger's for the event that fir
 rule judge's captures, its parts, the upkeeps of stored relations and the closures they make), a row
 function's, the queries of each foreign key's NO ACTION check of a referenced row the call
 removes or re-keys, and a PERIOD key's check of a row it writes (a plain key's probes its index and plans none),  and,
-a refused call's, one RAISE's options that hold a sub-query, since the first RAISE a call meets ends it. Two queries PostgreSQL jumbles into one query id are counted once where their identities say so: a literal's value
+a refused call's, the queries of one refusal's arm, its RAISE's options that hold a sub-query among them, since the first
+RAISE a call meets ends it. Two queries PostgreSQL jumbles into one query id are counted once where their identities say so: a literal's value
 is no part of one, a relation read by its alias alone is none of its name. It is an upper bound: it counts every branch
 a call may take, a refusal's and a judge's TRUNCATE of a delta past the pages its emptying keeps; a call sends each
 statement once, one form of a single statement among them. A member whose call reaches a declared function, whose body
@@ -619,8 +620,8 @@ its own statements send, every expression of each PL/pgSQL body the call runs, a
 alike, and every statement of each body PostgreSQL plans without compiling, an SQL function's and a foreign key's
 check; `compiles` counts the PL/pgSQL bodies it runs, a trigger function once for each trigger that runs it. Each is
 planned or compiled once a session: grizzle's sessions plan generically, always, so a later call plans nothing. It is
-the most a first call plans, every branch of every body counted but a RAISE's options, which only a refused call
-plans; BEGIN, COMMIT, LOCK and SET CONSTRAINTS plan nothing. A ChangeSet member's are the most of each its variants
+the most a first call that succeeds plans, every branch of every body counted but a refusal's arm, its RAISE's options
+among them, which only a refused call plans; BEGIN, COMMIT, LOCK and SET CONSTRAINTS plan nothing. A ChangeSet member's are the most of each its variants
 make. A member whose call reaches a declared function, whose body grizzle never reads, has none
 (`{ kind: "declared", functions }`).
 

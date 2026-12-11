@@ -8,7 +8,7 @@ import {
 } from "@bjornpagen/grizzle-text/base/nonempty"
 import { defined } from "@bjornpagen/testing/assert"
 import { array, boolean, element, type Gen, int, subarray } from "@bjornpagen/testing/gen"
-import { Array as Arr, Number as Num, Order } from "effect"
+import { Array as Arr, Number as Num, Option, Order } from "effect"
 import { definerTrigger } from "#compiler/physical/ddl/definer.ts"
 import { noAdvice } from "#compiler/sql/advice.ts"
 import type { Expr, ObjectName, PlFunction, PlStatement, SqlStatement } from "#compiler/sql/ast.ts"
@@ -329,19 +329,41 @@ const sum = (counts: ReadonlyArray<number>): number => Num.sumAll(counts)
 /** The pieces of a statement: a PERFORM's query, a RAISE's options'. */
 const stmtPieces = (s: Stmt): number => (s.kind === "perform" ? 1 : s.options.length)
 
-/** The pieces of a body: its statements', and its IF's, each condition of a call one, a test of TG_OP, a simple
- * expression, none. */
+/** The statements of a list up to its first RAISE, that RAISE among them: a RAISE ends its list, so the graph outlines
+ * nothing past it. */
+const upToRaise = (list: ReadonlyArray<Stmt>): ReadonlyArray<Stmt> =>
+	Option.match(
+		Arr.findFirstIndex(list, (s) => s.kind === "raise"),
+		{ onNone: () => list, onSome: (at) => list.slice(0, at + 1) }
+	)
+
+/** Whether a list holds a RAISE, which ends it. */
+const raisesIn = (list: ReadonlyArray<Stmt>): boolean => Arr.some(list, (s) => s.kind === "raise")
+
+/** The pieces of a body the graph outlines: its statements' up to a RAISE, and its IF's where no RAISE before it ends
+ * the body, each condition of a call one, a test of TG_OP, a simple expression, none. */
 const piecesOf = (b: Block): number =>
-	sum(Arr.map(b.before, stmtPieces)) +
-	sum(Arr.map(b.after, stmtPieces)) +
-	(b.branching === undefined
-		? 0
-		: sum(
-				Arr.map(
-					b.branching.branches,
-					(branch) => (branch.condition.kind === "call" ? 1 : 0) + piecesOf(branch.body)
-				)
-			) + piecesOf(b.branching.else))
+	raisesIn(b.before)
+		? sum(Arr.map(upToRaise(b.before), stmtPieces))
+		: sum(Arr.map(b.before, stmtPieces)) +
+			sum(Arr.map(upToRaise(b.after), stmtPieces)) +
+			(b.branching === undefined
+				? 0
+				: sum(
+						Arr.map(
+							b.branching.branches,
+							(branch) => (branch.condition.kind === "call" ? 1 : 0) + piecesOf(branch.body)
+						)
+					) + piecesOf(b.branching.else))
+
+/** Whether a body reaches a RAISE whatever it meets (graph.ts refuses): a RAISE of its own, or an IF every branch and the
+ * ELSE of which does. */
+const refusesBlock = (b: Block): boolean =>
+	raisesIn(b.before) ||
+	(b.branching !== undefined &&
+		Arr.every(b.branching.branches, (branch) => refusesBlock(branch.body)) &&
+		refusesBlock(b.branching.else)) ||
+	raisesIn(b.after)
 
 /** Whether a body states anything a walk could meet. */
 const stated = (b: Block): boolean =>
@@ -377,18 +399,18 @@ const walkOf = (
 		calls.add(printObjectName(calledName(c.fn)))
 		return `${kind} f${String(c.fn)}(${c.row ? "NEW.c" : ""})${c.row ? ` on ${table ?? "no relation"}` : ""}`
 	}
+	/** Where the walk adds the queries it meets: its own, or a refusing branch's, each of which is a RAISE's slot. */
+	let into = queries
 	const statement = (s: Stmt, place: string): void => {
 		switch (s.kind) {
 			case "perform":
-				queries.add(meet(place, "perform", s.call))
+				into.add(meet(place, "perform", s.call))
 				return
 			case "raise":
 				if (s.options.length > 0) {
 					reached.add("a RAISE met")
 				}
-				raises.push(
-					new Set(Arr.map(s.options, (o, i) => meet(`${place} option ${String(i)}`, "expr", o)))
-				)
+				Arr.forEach(s.options, (o, i) => into.add(meet(`${place} option ${String(i)}`, "expr", o)))
 				return
 		}
 	}
@@ -397,7 +419,7 @@ const walkOf = (
 			case "tgOp":
 				return event === undefined ? undefined : condition.event === event
 			case "call":
-				queries.add(meet(place, "expr", condition.call))
+				into.add(meet(place, "expr", condition.call))
 				if (event !== undefined) {
 					reached.add("an undecided branch of a trigger's walk")
 				}
@@ -412,7 +434,7 @@ const walkOf = (
 				reached.add("a branch an event decides against")
 			}
 			if (holds !== false) {
-				walk(branch.body, `${at} body`, depth + 1)
+				arm(branch.body, `${at} body`, depth + 1)
 			}
 			if (holds === true) {
 				if (i < b.branches.length - 1 || stated(b.else)) {
@@ -421,11 +443,26 @@ const walkOf = (
 				return
 			}
 		}
-		walk(b.else, `${place} else`, depth + 1)
+		arm(b.else, `${place} else`, depth + 1)
+	}
+	/** A branch's body: a RAISE's slot of its own where it refuses (refusesBlock), its every query in it, else walked. */
+	const arm = (b: Block, place: string, depth: number): void => {
+		if (!refusesBlock(b) || into !== queries) {
+			return walk(b, place, depth)
+		}
+		const outer = into
+		const slot = new Set<string>()
+		into = slot
+		walk(b, place, depth)
+		into = outer
+		raises.push(slot)
 	}
 	const walk = (b: Block, place: string, depth: number): void => {
-		for (const [i, s] of b.before.entries()) {
+		for (const [i, s] of upToRaise(b.before).entries()) {
 			statement(s, `${place} before ${String(i)}`)
+		}
+		if (raisesIn(b.before)) {
+			return
 		}
 		if (b.branching !== undefined) {
 			if (depth > 0) {
@@ -433,7 +470,7 @@ const walkOf = (
 			}
 			branching(b.branching, `${place} if`, depth)
 		}
-		for (const [i, s] of b.after.entries()) {
+		for (const [i, s] of upToRaise(b.after).entries()) {
 			statement(s, `${place} after ${String(i)}`)
 		}
 	}
@@ -456,7 +493,24 @@ export const modelOf = (sketch: Sketch): Modeled => {
 		const name = printObjectName(tableName(t))
 		return {
 			name,
-			walks: Arr.flatMap(attachments, (a, k) => {
+			/** Its walks in the order PostgreSQL fires its triggers, by their names (attachedOf), a trigger's events in
+			 * their order. */
+			walks: Arr.map(
+				Arr.sort(
+					Arr.flatMap(attachments, (a, k) =>
+						Arr.map(a.events, (event) => ({
+							a,
+							k,
+							event,
+							trigger:
+								a.form === "capture"
+									? `capture_${String(t)}_${String(k)}_${event}`
+									: `constraint_${String(t)}_${String(k)}`
+						}))
+					),
+					Order.mapInput(Order.String, (w: { readonly trigger: string }) => w.trigger)
+				),
+				({ a, k, event }) => {
 				const block = defined(sketch.triggers[k], "the attachment's trigger function")
 				if (a.events.length > 0) {
 					reached.add(a.form === "capture" ? "a capture" : "a constraint trigger")
@@ -464,19 +518,18 @@ export const modelOf = (sketch: Sketch): Modeled => {
 				if (a.events.length > 1) {
 					reached.add("one function fired by several events on one table")
 				}
-				return Arr.map(a.events, (event) =>
-					walkOf(
-						`${name} trig${String(k)} ${event}`,
-						`trig${String(k)}`,
-						block,
-						event,
-						name,
-						a.form === "capture" ? "immediate" : "deferred",
-						met,
-						reached
-					)
+				return walkOf(
+					`${name} trig${String(k)} ${event}`,
+					`trig${String(k)}`,
+					block,
+					event,
+					name,
+					a.form === "capture" ? "immediate" : "deferred",
+					met,
+					reached
 				)
-			})
+			}
+			)
 		}
 	})
 	const routine =

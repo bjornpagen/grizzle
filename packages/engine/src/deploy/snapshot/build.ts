@@ -125,6 +125,8 @@ import {
 	type PlannedLock,
 	type PlannedReach,
 	pinsOf,
+	type PlannedStep,
+	type RunStep,
 	plannedGraph
 } from "#compiler/physical/planned/graph.ts"
 import {
@@ -1641,23 +1643,55 @@ const keyTermForm = (c: KeyTerm): SnapshotForm => {
 	}
 }
 
-/** The JSON form of a planned reach (physical/planned/graph.ts PlannedReach), its members in their fixed order. */
+/** The JSON form of a planned reach (physical/planned/graph.ts PlannedReach): its steps in order (`stepForm`). */
 const reachForm = (r: PlannedReach): FormRecord<PlannedReach, never> => ({
-	queries: r.queries,
-	raises: r.raises,
-	calls: r.calls,
-	reads: r.reads,
-	types: r.types,
-	writes: r.writes.map((w) => ({
+	steps: r.steps.map(stepForm)
+})
+
+/** The JSON form of a statement's step (RunStep), its members in their fixed order. */
+const runForm = (step: RunStep): SnapshotForm => ({
+	kind: step.kind,
+	queries: step.queries,
+	sites: step.sites,
+	reads: step.reads,
+	types: step.types,
+	calls: step.calls,
+	writes: step.writes.map((w) => ({
 		relation: w.relation,
 		event:
 			w.event.kind === "update"
 				? { kind: w.event.kind, columns: w.event.columns }
 				: { kind: w.event.kind }
 	})),
-	locks: r.locks.map(lockForm),
-	guarded: r.guarded.map((g) => ({ when: holdsForm(g.when), reach: g.reach }))
+	locks: step.locks.map(lockForm)
 })
+
+/** The JSON form of a planned reach's step (PlannedStep), its members in their fixed order. */
+const stepForm = (step: PlannedStep): SnapshotForm => {
+	switch (step.kind) {
+		case "run":
+			return runForm(step)
+		case "loop":
+			return { kind: step.kind, head: runForm(step.head), body: step.body }
+		case "guarded":
+			return { kind: step.kind, when: holdsForm(step.when), reach: step.reach }
+		case "refusal":
+			return {
+				kind: step.kind,
+				refusal: {
+					reach: step.refusal.reach,
+					raises: step.refusal.raises.map((r) => ({
+						function: r.function,
+						message: r.message,
+						constraint:
+							r.constraint.kind === "named"
+								? { kind: r.constraint.kind, name: r.constraint.name }
+								: { kind: r.constraint.kind }
+					}))
+				}
+			}
+	}
+}
 
 /** The JSON form of the indexes a lock keeps (physical/planned/graph.ts IndexDemand), its members in their fixed order. */
 const demandForm = (d: IndexDemand): SnapshotForm => {
@@ -1695,6 +1729,8 @@ const holdsForm = (h: PlannedHolds): SnapshotForm => {
 			return { kind: h.kind, of: h.of.map(holdsForm) }
 		case "not":
 			return { kind: h.kind, of: holdsForm(h.of) }
+		case "data":
+			return { kind: h.kind, body: h.body }
 	}
 }
 
@@ -1707,7 +1743,8 @@ const holdsForm = (h: PlannedHolds): SnapshotForm => {
 const bodyForm = (b: PlannedBody): PlannedBody => {
 	switch (b.kind) {
 		case "plpgsql":
-			return { kind: b.kind, expressions: b.expressions }
+		case "refusal":
+			return { kind: b.kind }
 		case "planned":
 			return { kind: b.kind, plans: b.plans }
 	}

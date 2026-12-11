@@ -2,6 +2,7 @@ import { Buffer } from "node:buffer"
 import { connect as netConnect } from "node:net"
 import { type TLSSocket, connect as tlsConnect } from "node:tls"
 import { appendAll } from "@bjornpagen/grizzle-text/base/array"
+import { defined } from "@bjornpagen/grizzle-text/base/invariant"
 import {
 	Array as Arr,
 	Deferred,
@@ -83,13 +84,15 @@ export interface FrontendMessage {
 
 /**
  * One backend message: its type byte, the transaction status of a ReadyForQuery, the SQLSTATE of an ErrorResponse, and
- * what a NoticeResponse or an ErrorResponse said, every field's value (saidOf) (each "" for every other type).
+ * what a NoticeResponse or an ErrorResponse said, every field's value (saidOf) (each "" for every other type), and each
+ * field by its code (fieldsOf), none of every other type.
  */
 interface BackendMessage {
 	readonly type: string
 	readonly status: string
 	readonly sqlstate: string
 	readonly said: string
+	readonly fields: ReadonlyMap<string, string>
 }
 
 /**
@@ -285,6 +288,23 @@ const statementText = (type: string, body: Buffer): string => {
  * What a NoticeResponse or an ErrorResponse said (BackendMessage said): every field's value, its message, detail,
  * context and the statement it quotes among them, joined by newlines; "" for every other type.
  */
+/** Each field of a NoticeResponse or an ErrorResponse by its code (protocol-message-formats, ErrorResponse): its
+ * severity's `S`, its SQLSTATE's `C`, its message's `M`, its context's `W`, its schema's `s`, its table's `t`, its
+ * constraint's `n`, and so on; none of every other message. */
+const fieldsOf = (type: string, body: Buffer): ReadonlyMap<string, string> => {
+	const fields = new Map<string, string>()
+	if (type !== "N" && type !== "E") {
+		return fields
+	}
+	let offset = 0
+	while (offset < body.length && body[offset] !== 0) {
+		const value = cString(body, offset + 1)
+		fields.set(String.fromCharCode(defined(body[offset], "a field's code")), value)
+		offset += Buffer.byteLength(value) + 2
+	}
+	return fields
+}
+
 const saidOf = (type: string, body: Buffer): string => {
 	if (type !== "N" && type !== "E") {
 		return ""
@@ -1174,7 +1194,8 @@ const tapThrough = (cluster: BudgetedCluster, router: Router): Tap => {
 						type,
 						status: type === "Z" ? cString(body, 0) : "",
 						sqlstate: type === "E" ? errorCode(body) : "",
-						said: saidOf(type, body)
+						said: saidOf(type, body),
+						fields: fieldsOf(type, body)
 					}
 				})
 				judge()

@@ -146,7 +146,7 @@ export const noMemberLocksMoreRelationsThanItsBound = property.exhaust(budgetMem
 		{
 			file: "packages/engine/src/program/planned.ts",
 			original:
-				"\t\t\tfor (const locked of trigger.locks) {\n\t\t\t\tthis.met(locked, false)\n\t\t\t}\n",
+				"\t\tfor (const locked of trigger.locks) {\n\t\t\tthis.met(locked, false)\n\t\t}\n",
 			replacement: "",
 			why: "The other end of a foreign key a call's write fires goes uncounted, the referenced table and key index its check probes (ri_triggers.c ri_FastPathCheck): a member that inserts a referencing row of a table it reads nothing of counts fewer than it locks."
 		},

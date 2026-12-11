@@ -13,17 +13,15 @@
  * of a 128 GiB primary's memory a connection takes at the 50k tier's connections (research/n-pm/slas.md H-4); qti-pie's
  * result login held 201 to 227 MiB (N-PM-LOAD section 9), 179 MiB of it plans.
  *
- * The bound is a ratchet over what grizzle's statements and bodies decide, the contexts of the session's plans and
- * compiled bodies (`planContexts`): each name holds exactly the contexts `held` states, one a statement prepared, a
- * body compiled or an expression planned, so a landing that adds one fails here, and one that removes some states its
- * new count in the same commit; one whose new plan the session needs states its count too, its commit naming the plan
- * and why no form plans fewer. A bound derived from the members' first plans (program/planned.ts coldPlans) counts
- * every expression a body holds, so it would grow with a statement drawn and never read, which this count refuses
- * (test/unit/physical/judge-settings.test.ts holds that every setting the judge sets is read). Counts, never bytes: a
- * context's bytes move between runs of one case by tens of bytes (the installation's generated name in each body's text
- * and plan, a catalog cache an autovacuum invalidates rebuilt at another size), so the bytes of every context count
- * toward the target, read whole each run, and the text each plan holds is test/types/examples/served-bytes.test.ts's to
- * hold. The probe's own body and its statement are among the contexts, the same at every run.
+ * Each name of `planContexts` holds exactly the contexts the session's calls as they ran derive (`derived`): what the
+ * planned graph's realized walk of each call, in order on one session, leaves it holding (engine program/planned.ts
+ * realizedPlans: each PL/pgSQL body compiled, each expression of each planned, each SQL function's and foreign key's
+ * statements), a refused call's to the refusal its ErrorResponse names, and each statement its session prepared. So a
+ * landing that makes a session plan or compile more moves the derivation and the measure together, and one whose walk
+ * misses a plan, or counts one PostgreSQL never makes, fails here. Counts, never bytes: a context's bytes move between
+ * runs of one case by tens of bytes (the installation's generated name in each body's text and plan, a catalog cache an
+ * autovacuum invalidates rebuilt at another size), so the bytes of every context count toward the target, read whole
+ * each run, and the text each plan holds is test/types/examples/served-bytes.test.ts's to hold.
  *
  * Box: one case, warm-memory.fixtures.ts widestPlan, every call of its login's workload (callsOf) on one session.
  *
@@ -32,7 +30,8 @@
 import { assert } from "@bjornpagen/testing/assert"
 import { element, finite, type Gen } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Formatter, Record as Rec } from "effect"
+import { Array as Arr, Effect, Formatter, Number as Num, Record as Rec } from "effect"
+import type { RealizedPlans } from "#compiler/plan/migration.ts"
 import { warmedMemory, widestPlan } from "#test/pg/plan-bounds/warm-memory.fixtures.ts"
 import { Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
 
@@ -62,14 +61,32 @@ const planContexts = [
 	"SPI Plan"
 ] as const
 
-/** How many of each of `planContexts` the case's warmed session holds, at the commit that stated it. */
-const held: { readonly [N in (typeof planContexts)[number]]: number } = {
-	CachedExpression: 1,
-	CachedPlan: 249,
-	CachedPlanQuery: 249,
-	CachedPlanSource: 249,
-	"PL/pgSQL function": 27,
-	"SPI Plan": 233
+/**
+ * How many of each of `planContexts` a warmed session holds, derived from what its calls ran (`realized`, engine
+ * program/planned.ts realizedPlans) and the statements its session prepared (`prepared`): a PL/pgSQL function context
+ * for each body it compiled (pl_comp.c plpgsql_compile); an SPI Plan for each expression of each it planned
+ * (pl_exec.c exec_prepare_plan, SPI_keepplan) and each query of a foreign key's check it ran (ri_triggers.c
+ * ri_PlanCheck, SPI_keepplan); a CachedPlanSource, its CachedPlanQuery and its CachedPlan, generic under
+ * plan_cache_mode force_generic_plan, for each of those, each statement of an SQL function it ran (functions.c
+ * init_sql_fcache, SaveCachedPlan) and each statement it prepared (postgres.c exec_parse_message); and the one cast
+ * expression its writes' PL/pgSQL casts make.
+ */
+const derived = (
+	realized: Extract<RealizedPlans, { readonly kind: "counted" }>,
+	prepared: number
+): { readonly [N in (typeof planContexts)[number]]: number } => {
+	const sum = (values: Iterable<number>): number => Num.sumAll(values)
+	const sites = sum(Arr.map([...realized.sites.values()], (s) => s.size))
+	const keys = sum(realized.keyPlans.values())
+	const cached = sites + keys + sum(realized.functionPlans.values()) + prepared
+	return {
+		CachedExpression: 1,
+		CachedPlan: cached,
+		CachedPlanQuery: cached,
+		CachedPlanSource: cached,
+		"PL/pgSQL function": realized.compiled.size,
+		"SPI Plan": sites + keys
+	}
 }
 
 const widest: Gen<"widest"> = (source) => source.draw(element(["widest"] as const))
@@ -82,13 +99,11 @@ export const aWarmedSessionHoldsNoMoreThanItsBound = property.exhaust(finite(wid
 		({ substrate }) =>
 		() =>
 			Effect.gen(function* () {
-				const contexts = yield* warmedMemory(widestPlan)
+				const warmed = yield* warmedMemory(widestPlan)
+				const contexts = warmed.held
 				const total = Arr.reduce(contexts, 0, (n, c) => n + c.total)
 				const measured = Rec.fromEntries(
-					Arr.map(planContexts, (name) => {
-						const named = Arr.filter(contexts, (c) => c.name === name)
-						return [name, Arr.reduce(named, 0, (n, c) => n + c.contexts)] as const
-					})
+					Arr.map(planContexts, (name) => [name, Arr.filter(warmed.plans, (c) => c.name === name).length] as const)
 				)
 				const shares = Arr.join(
 					Arr.map(
@@ -97,14 +112,19 @@ export const aWarmedSessionHoldsNoMoreThanItsBound = property.exhaust(finite(wid
 					),
 					"; "
 				)
+				const realized = warmed.realized
+				if (realized.kind !== "counted") {
+					return assert.fail(`the session's calls are no count's: ${Formatter.format(realized)}`)
+				}
+				const expected = derived(realized, warmed.prepared.size)
 				assert.ok(
 					total <= target,
 					`a warmed session holds ${String(total)} bytes, past the target of ${String(target)}: ${shares}`
 				)
 				assert.deepEqual(
 					measured,
-					held,
-					`a warmed session holds ${Formatter.format(measured)} plan contexts where \`held\` states ${Formatter.format(held)}: a count moves only with a plan the session needs, named in its commit, and \`held\` with it: ${shares}`
+					expected,
+					`a warmed session holds ${Formatter.format(measured)} plan contexts where its calls as they ran derive ${Formatter.format(expected)}: ${shares}`
 				)
 			}).pipe(
 				Effect.scoped,
@@ -124,7 +144,19 @@ export const aWarmedSessionHoldsNoMoreThanItsBound = property.exhaust(finite(wid
 			file: "packages/engine/src/physical/ddl/startup.ts",
 			original: '\tvalue: "force_generic_plan"\n',
 			replacement: '\tvalue: "auto"\n',
-			why: "A session plans each statement for its first values, a custom plan it frees, where it kept one generic plan: the session holds fewer CachedPlan contexts than `held` states."
+			why: "A session plans each statement for its first values, a custom plan it frees, where it kept one generic plan: the session holds fewer CachedPlan contexts than its calls derive."
+		},
+		{
+			file: "packages/engine/src/physical/planned/graph.ts",
+			original: '\t\tif (run.end.kind === "raises") {\n\t\t\tsteps.push({\n',
+			replacement: '\t\tif (run.end.kind === "continues") {\n\t\t\tsteps.push({\n',
+			why: "A RAISE's options plan nothing: the refused delete's probe of olds plans its four options as it raises, an SPI Plan each that outlives the call's ROLLBACK, which the derivation leaves out."
+		},
+		{
+			file: "packages/engine/src/program/planned.ts",
+			original: '\t\t\tif (trigger.fires === "deferred") {\n',
+			replacement: '\t\t\tif (trigger.fires === "immediate") {\n',
+			why: "Deferred triggers fire at their write and immediate ones wait for COMMIT: the refused delete's row probe of olds refuses before its statement's capture runs, so the derivation leaves out the capture's body, which PostgreSQL compiled and planned."
 		}
 	]
 })

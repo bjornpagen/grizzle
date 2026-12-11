@@ -70,40 +70,81 @@ import { type PlanScan, type ReadPlan, scannedItems } from "#compiler/sql/plan.t
 import { printedFunction } from "#compiler/sql/print-once.ts"
 import { printObjectName } from "#compiler/sql/print.ts"
 import { holdsSubquery } from "#compiler/sql/pull-up.ts"
-import { joinedReach, type Reach, ReachOf, type WriteEvent } from "#compiler/sql/reach.ts"
+import { type Reach, ReachOf, type WriteEvent } from "#compiler/sql/reach.ts"
 import { generationColumns, identityHooks, Transform } from "#compiler/sql/transform.ts"
 
 /** A trigger event's kind: what fires a trigger, a referential action among them. */
 export type PlannedEventKind = WriteEvent["kind"]
 
 /**
- * What a piece of the installation reaches as it runs, as the graph records it: the queries it plans itself, by their
- * numbers in the graph's order of identities (see the header), its RAISEs' apart; and the functions it calls, the
- * relations it reads, the types it casts to and the writes it makes, each by its printed name (sql/reach.ts).
+ * What a piece of the installation reaches as it runs, as the graph records it: its steps in the order it runs them
+ * (PlannedStep), so a walk of a call that a refusal ended stops where the refusal stopped it (program/planned.ts).
  */
 export interface PlannedReach {
+	readonly steps: ReadonlyArray<PlannedStep>
+}
+
+/**
+ * One step of a reach, in its order (PlannedReach): a statement (`run`), the queries it plans itself, by their numbers
+ * in the graph's order of identities (see the header), the expressions of its PL/pgSQL body it plans as it runs (its
+ * `sites`, each by its number in the body; none of a reach no PL/pgSQL body runs: a relation's, a domain's, an SQL
+ * function's, a foreign key's), the relations it reads and the types it casts to, then the functions it calls and the
+ * writes it makes, in order, each by its printed name (sql/reach.ts), where a refusal of what they run may stop the
+ * walk, before its own queries end, so a refused call's statement in progress counts no execution (pg_stat_statements.c
+ * pgss_ExecutorEnd); a loop over a query's rows (`loop`), its query's statement (`head`) running until its body, run
+ * for each row, ends; what it reaches only where a test of the rule judge's deltas may hold (`guarded`, `when`): the
+ * body of a branch of an IF whose every condition is such a test (`holdsOf`), the way a trigger's IF on TG_OP is
+ * decided by its event, which a call's walk takes or leaves by the deltas its writes may fill (program/planned.ts); or
+ * a refusal it may run (`refusal`, PlannedRaise).
+ */
+export type PlannedStep =
+	| RunStep
+	| { readonly kind: "loop"; readonly head: RunStep; readonly body: PlannedReachKey }
+	| { readonly kind: "guarded"; readonly when: PlannedHolds; readonly reach: PlannedReachKey }
+	| { readonly kind: "refusal"; readonly refusal: PlannedRaise }
+
+/** A statement's step (PlannedStep `run`). */
+export interface RunStep {
+	readonly kind: "run"
 	readonly queries: ReadonlyArray<number>
-	/**
-	 * The queries of each RAISE it may run, its options' expressions, by RAISE: PL/pgSQL plans them only as the RAISE runs,
-	 * and the first RAISE a call runs ends it (no body grizzle installs catches one), so a call plans one RAISE's at most.
-	 */
-	readonly raises: ReadonlyArray<ReadonlyArray<number>>
-	readonly calls: ReadonlyArray<string>
+	readonly sites: ReadonlyArray<number>
 	readonly reads: ReadonlyArray<string>
 	readonly types: ReadonlyArray<string>
+	readonly calls: ReadonlyArray<string>
 	readonly writes: ReadonlyArray<PlannedWrite>
 	/**
-	 * What its own statements keep locked of each relation they scan or arbitrate an INSERT on, beside the relation
+	 * What its statement keeps locked of each relation they scan or arbitrate an INSERT on, beside the relation
 	 * itself (PlannedLock, `reachLocks`), by relation in code point order: what a call's count of the relations it locks
 	 * reads (program/planned.ts lockedRelations).
 	 */
 	readonly locks: ReadonlyArray<PlannedLock>
-	/**
-	 * What it reaches only where a test of the rule judge's deltas may hold (`when`): the body of a branch of an IF
-	 * whose every condition is such a test (`holdsOf`), the way a trigger's IF on TG_OP is decided by its event, which
-	 * a call's walk takes or leaves by the deltas its writes may fill (program/planned.ts).
-	 */
-	readonly guarded: ReadonlyArray<{ readonly when: PlannedHolds; readonly reach: PlannedReachKey }>
+}
+
+/**
+ * A refusal a reach may run: the arm of an IF that reaches a RAISE whatever it meets, walked as a reach of its own
+ * (`reach`), the RAISE's options a run of it, every one of which PL/pgSQL plans as it evaluates it, a literal's among
+ * them (REL_19_0 pl_exec.c exec_stmt_raise, exec_eval_expr of each option); and the RAISEs it may end in, by what a
+ * refusal reports of each (RaiseIdentity). A call that succeeds runs none: no body grizzle installs catches a RAISE, so
+ * the first a call runs ends it, and a refused call runs the one its refusal names (program/planned.ts).
+ */
+export interface PlannedRaise {
+	readonly reach: PlannedReachKey
+	readonly raises: NonEmptyReadonlyArray<RaiseIdentity>
+}
+
+/**
+ * A RAISE as a refusal reports it (PostgreSQL's ErrorResponse): the function whose body holds it, by its printed name,
+ * the innermost PL/pgSQL frame of the report's context (pl_exec.c plpgsql_exec_error_callback); its message, the report's
+ * (exec_stmt_raise, a literal grizzle's RAISEs never format); and its CONSTRAINT option: a literal the report's
+ * constraint field names (`named`), none (`unnamed`), or one its function is given (`given`), the refusal function's.
+ */
+export interface RaiseIdentity {
+	readonly function: string
+	readonly message: string
+	readonly constraint:
+		| { readonly kind: "named"; readonly name: string }
+		| { readonly kind: "unnamed" }
+		| { readonly kind: "given" }
 }
 
 /**
@@ -162,6 +203,7 @@ export type PlannedHolds =
 	| { readonly kind: "written"; readonly table: string }
 	| { readonly kind: "and" | "or"; readonly of: ReadonlyArray<PlannedHolds> }
 	| { readonly kind: "not"; readonly of: PlannedHolds }
+	| { readonly kind: "data"; readonly body: string }
 
 /**
  * The indexes of a relation a transaction keeps locked to its end, as one way of meeting the relation keeps them:
@@ -340,13 +382,17 @@ export type PlannedFunction =
 
 /**
  * What a session's first run of a body makes PostgreSQL compile and plan (program/planned.ts coldPlans): a PL/pgSQL
- * body's, compiled once a session (pl_comp.c plpgsql_compile, cached by funccache.c per function, a trigger function's
- * per trigger), each of its `expressions` planned as it first evaluates it (pl_exec.c exec_prepare_plan), a query's and
- * a simple expression's alike, every branch's counted; or a body PostgreSQL plans without compiling (`planned`): an SQL
- * function's statement (functions.c), a foreign key's queries (ri_triggers.c, cached by constraint), its `plans`.
+ * body's (`plpgsql`), compiled once a session (pl_comp.c plpgsql_compile, cached by funccache.c per function, a trigger function's
+ * per trigger), each expression of it planned as a run first evaluates it (pl_exec.c exec_prepare_plan), a query's and
+ * a simple expression's alike, which the reaches its runs walk name (PlannedReach `sites`); a PL/pgSQL function's that
+ * refuses whatever it meets (`refusal`, `refuses`), the refusal function a write statement calls where its check fails
+ * (write/refusal.ts), which a call runs only as the refusal that ends it, compiling it and planning its every expression
+ * then; or a body PostgreSQL plans without compiling (`planned`): an SQL function's statement (functions.c), a foreign key's queries (ri_triggers.c,
+ * cached by constraint), its `plans`.
  */
 export type PlannedBody =
-	| { readonly kind: "plpgsql"; readonly expressions: number }
+	| { readonly kind: "plpgsql" }
+	| { readonly kind: "refusal" }
 	| { readonly kind: "planned"; readonly plans: number }
 
 /**
@@ -387,7 +433,9 @@ export interface PlannedTrigger {
 	 * ri_triggers.c caches by it whatever event fires them.
 	 */
 	readonly unit: string
-	readonly body: PlannedBody
+	/** No trigger's body is a refusal function's: a trigger runs whatever its event, so its body is PL/pgSQL or a foreign
+	 * key's (PlannedBody). */
+	readonly body: Exclude<PlannedBody, { readonly kind: "refusal" }>
 }
 
 /**
@@ -655,25 +703,35 @@ const decided = (condition: Expr, runner: Runner): boolean | undefined => {
 	return undefined
 }
 
-/** A body's or a constant's walk: the identities of the queries it plans and what they reach, and what it reaches
- * only where a test of the judge's deltas may hold (PlannedReach `guarded`). */
+/** A body's or a constant's walk: its steps in the order it runs them (PlannedReach), its queries' identities not yet
+ * numbered. */
 interface Walked {
-	readonly identities: ReadonlyArray<string>
-	/** Each RAISE's options' identities, by RAISE (PlannedReach `raises`). */
-	readonly raises: ReadonlyArray<ReadonlyArray<string>>
-	readonly reach: Reach
-	readonly guarded: ReadonlyArray<{ readonly when: PlannedHolds; readonly walked: Walked }>
-	/** Every expression of its body it may plan, a guarded branch's among them, by its number in the body (Run `sites`). */
-	readonly sites: ReadonlyArray<number>
+	readonly steps: ReadonlyArray<WalkedStep>
 }
 
-/** A walk of nothing guarded and no PL/pgSQL expression: `identities` and `reach` alone. */
+/** A step walked (PlannedStep): a run's queries by their identities, a guarded branch's walk, a refusal's arm's. */
+type WalkedStep =
+	| {
+			readonly kind: "run"
+			readonly identities: ReadonlyArray<string>
+			readonly sites: ReadonlyArray<number>
+			readonly reach: Reach
+	  }
+	| { readonly kind: "guarded"; readonly when: PlannedHolds; readonly walked: Walked }
+	| {
+			readonly kind: "loop"
+			readonly head: Extract<WalkedStep, { readonly kind: "run" }>
+			readonly walked: Walked
+	  }
+	| {
+			readonly kind: "refusal"
+			readonly walked: Walked
+			readonly raises: NonEmptyReadonlyArray<RaiseIdentity>
+	  }
+
+/** A walk of one run of no PL/pgSQL expression: `identities` and `reach` alone. */
 const unguarded = (identities: ReadonlyArray<string>, reach: Reach): Walked => ({
-	identities,
-	raises: [],
-	reach,
-	guarded: [],
-	sites: []
+	steps: [{ kind: "run", identities, sites: [], reach }]
 })
 
 /** One query's identity: its parts' canonical text's digest. */
@@ -714,14 +772,27 @@ class BodyQuery {
 	}
 }
 
-/** A run of a body's statements no IF parts: the queries they plan, their RAISEs' by RAISE, and what they reach. */
+/**
+ * A run of a body's statements no IF parts: the queries they plan, the RAISE that ends it where one does, and what they
+ * reach. A run holds at most one statement that calls or writes, its last (PlannedStep `run`).
+ */
 interface Run {
 	readonly kind: "run"
 	readonly queries: ReadonlyArray<BodyQuery>
-	readonly raises: ReadonlyArray<ReadonlyArray<BodyQuery>>
+	/** How it ends: on to what follows it, or in a RAISE (RunRaise), past which nothing of its list runs. */
+	readonly end: { readonly kind: "continues" } | ({ readonly kind: "raises" } & RunRaise)
 	readonly reach: Reach
 	/** The expressions it plans, by their numbers in their body (`outlineOf` siteOf), a RAISE's options apart. */
 	readonly sites: ReadonlyArray<number>
+}
+
+/** A RAISE a run ends in (Run `raise`): its options' queries, every option's site, what they reach, and what a refusal
+ * reports of it (RaiseIdentity). */
+interface RunRaise {
+	readonly queries: ReadonlyArray<BodyQuery>
+	readonly sites: ReadonlyArray<number>
+	readonly reach: Reach
+	readonly identity: RaiseIdentity
 }
 
 /** An IF of a body: each branch's condition, the run of its condition's query (conditionRun) and its body; its ELSE. */
@@ -861,7 +932,19 @@ const holdsOf = (
  * A PL/pgSQL body as its walks meet it (`outlineOf`): its runs and its IFs in its order, so the walk of each event a
  * trigger of it fires for chooses the runs it meets (`walkOutline`), every query of them canonical already.
  */
-type Outline = ReadonlyArray<Run | Branching | DeltasBranching>
+type Outline = ReadonlyArray<Run | Branching | DeltasBranching | Loop>
+
+/**
+ * A loop over a query's rows (a FOR over a query): the run of its query (`head`), whose execution runs until its last
+ * row has run its body, so pg_stat_statements counts it only as the loop ends (pg_stat_statements.c pgss_ExecutorEnd);
+ * and its body's outline, run for each row, none or more; a judge's loop over its walked tags, each tag's body a
+ * branch guarded by its tag's walk (`dispatchedAt`).
+ */
+interface Loop {
+	readonly kind: "loop"
+	readonly head: Run
+	readonly body: Outline
+}
 
 /** The tag a judge's loop over the walked tags runs a body at (`dispatchedAt`), or "undispatched" outside such a loop. */
 type Dispatch = bigint | "undispatched"
@@ -974,16 +1057,22 @@ const outlineOf = (
 			? tag < condition.right.value.value
 			: undefined
 	const outline = (list: ReadonlyArray<PlStatement>, dispatchTag: Dispatch): Outline => {
-		const steps: Array<Run | Branching | DeltasBranching> = []
+		const steps: Array<Run | Branching | DeltasBranching | Loop> = []
 		let queries: Array<BodyQuery> = []
-		let raises: Array<ReadonlyArray<BodyQuery>> = []
 		let reach = new ReachOf()
 		let sites: Array<number> = []
-		/** The run of the statements met since the last IF, ended. */
+		/** The RAISE the list met, past which none of its statements runs, and so none is outlined. */
+		let raised: Run["end"] = { kind: "continues" }
+		/** Whether the run that ends in `raised` is pushed, past which the list holds no run. */
+		let closed = false
+		/** The run of the statements met since the last IF or the last statement, ended. */
 		const ended = (): void => {
-			steps.push({ kind: "run", queries, raises, reach: reach.reach(), sites })
+			if (closed) {
+				return
+			}
+			steps.push({ kind: "run", queries, end: raised, reach: reach.reach(), sites })
+			closed = raised.kind === "raises"
 			queries = []
-			raises = []
 			reach = new ReachOf()
 			sites = []
 		}
@@ -1005,9 +1094,14 @@ const outlineOf = (
 		const ownQuery = (kind: string, own: Own, piece: Piece): void => {
 			queries.push(bodyQuery(kind, piece, own))
 		}
+		/** Each statement of `each` in turn, each its own run, so a run's call or write is its last (Run). */
 		const statements = (each: ReadonlyArray<PlStatement>): void => {
 			for (const s of each) {
+				if (raised.kind === "raises") {
+					return
+				}
 				statement(s)
+				ended()
 			}
 		}
 		const statement = (s: PlStatement): void => {
@@ -1031,7 +1125,7 @@ const outlineOf = (
 							queries: executed(branch.condition)
 								? [bodyQuery("expr", (t) => t.expr(branch.condition), { kind: "read" })]
 								: [],
-							raises: [],
+							end: { kind: "continues" } as const,
 							reach: new ReachOf().expr(branch.condition).reach(),
 							sites: [siteOf(branch.condition)]
 						},
@@ -1066,32 +1160,40 @@ const outlineOf = (
 					reach.expr(s.value)
 					return
 				case "forQuery": {
+					ended()
 					query("select", (t) => t.setQuery(s.query))
 					plans(s)
 					reach.setQuery(s.query)
-					if (within.kind !== "other" || s.variables[0] !== within.variable) {
-						return statements(s.body)
-					}
-					ended()
-					for (const [tag, holds] of within.walked) {
-						steps.push({
-							kind: "deltas",
-							branches: [
-								{
-									holds,
-									conditionRun: {
-										kind: "run",
-										queries: [],
-										raises: [],
-										reach: new ReachOf().reach(),
-										sites: []
-									},
-									body: outline(s.body, tag)
-								}
-							],
-							else: []
-						})
-					}
+					const head: Run = { kind: "run", queries, end: { kind: "continues" }, reach: reach.reach(), sites }
+					queries = []
+					reach = new ReachOf()
+					sites = []
+					steps.push({
+						kind: "loop",
+						head,
+						body:
+							within.kind !== "other" || s.variables[0] !== within.variable
+								? outline(s.body, dispatchTag)
+								: [...within.walked].map(
+										([tag, holds]): DeltasBranching => ({
+											kind: "deltas",
+											branches: [
+												{
+													holds,
+													conditionRun: {
+														kind: "run",
+														queries: [],
+														end: { kind: "continues" },
+														reach: new ReachOf().reach(),
+														sites: []
+													},
+													body: outline(s.body, tag)
+												}
+											],
+											else: []
+										})
+									)
+					})
 					return
 				}
 				case "forRange":
@@ -1121,11 +1223,32 @@ const outlineOf = (
 				case "setConstraints":
 					plans(s)
 					return
-				case "whenFound":
+				case "whenFound": {
+					/** PERFORM <probe>; IF FOUND THEN <body> END IF (sql/print.ts): the probe and the test of FOUND, each an
+					 * expression PL/pgSQL plans, the body run where the probe found a row. */
 					query("found probe", (t) => t.select(s.query))
 					plans(s)
 					reach.query(s.query)
-					return statements(s.body)
+					ended()
+					steps.push({
+						kind: "if",
+						branches: [
+							{
+								condition: { kind: "plVar", name: "found" },
+								conditionRun: {
+									kind: "run",
+									queries: [],
+									end: { kind: "continues" },
+									reach: new ReachOf().reach(),
+									sites: [siteOf(s.body)]
+								},
+								body: outline(s.body, dispatchTag)
+							}
+						],
+						else: []
+					})
+					return
+				}
 				case "wholeReads":
 					return statements(s.body)
 				case "case": {
@@ -1151,18 +1274,34 @@ const outlineOf = (
 					}
 					return
 				}
-				case "raise":
-					raises.push(
-						s.using.flatMap((option) =>
+				case "raise": {
+					const options = new ReachOf()
+					for (const option of s.using) {
+						options.expr(option.value)
+					}
+					const constraint = s.using.find((o) => o.option === "CONSTRAINT")?.value
+					raised = {
+						kind: "raises",
+						queries: s.using.flatMap((option) =>
 							executed(option.value)
 								? [bodyQuery("expr", (t) => t.expr(option.value), { kind: "read" })]
 								: []
-						)
-					)
-					for (const option of s.using) {
-						reach.expr(option.value)
+						),
+						sites: s.using.map(siteOf),
+						reach: options.reach(),
+						identity: {
+							function: printObjectName(fn.name),
+							message: s.message,
+							constraint:
+								constraint === undefined
+									? { kind: "unnamed" }
+									: constraint.kind === "literal" && constraint.value.kind === "text"
+										? { kind: "named", name: constraint.value.value }
+										: { kind: "given" }
+						}
 					}
 					return
+				}
 				case "into": {
 					const into = s.statement
 					plans(s)
@@ -1185,18 +1324,103 @@ const outlineOf = (
 }
 
 /**
- * The walk of an outlined body as a trigger fired by `event` on `table` runs it, or as a call runs it where `event` is
- * none (see the header): every run it meets, an IF's branches tested in turn, the body of each the event does not
- * decide against, until one the event decides holds, and its ELSE where none does.
+ * Whether an outline, entered, reaches a RAISE whatever it meets: a run of it ends in one, or an IF of it every branch
+ * and the ELSE of which does. A call that succeeds never enters such an outline (PlannedRaise).
  */
-const walkOutline = (outline: Outline, runner: Runner): Walked => {
-	const met: Array<Run> = []
-	const guarded: Array<{ readonly when: PlannedHolds; readonly walked: Walked }> = []
-	const walk = (steps: Outline): void => {
-		for (const step of steps) {
+const refuses = (outline: Outline): boolean =>
+	outline.some((step) => {
+		switch (step.kind) {
+			case "run":
+				return step.end.kind === "raises"
+			case "if":
+			case "deltas":
+				return step.branches.every((b) => refuses(b.body)) && refuses(step.else)
+			case "loop":
+				return false
+		}
+	})
+
+/** Every RAISE an outline may end in, by what a refusal reports of it (RaiseIdentity), in its order. */
+const raisesOf = (outline: Outline): ReadonlyArray<RaiseIdentity> =>
+	outline.flatMap((step) => {
+		switch (step.kind) {
+			case "run":
+				return step.end.kind === "raises" ? [step.end.identity] : []
+			case "if":
+			case "deltas":
+				return [...step.branches.flatMap((b) => raisesOf(b.body)), ...raisesOf(step.else)]
+			case "loop":
+				return raisesOf(step.body)
+		}
+	})
+
+/** Whether a run walks to nothing: no query, no site and no reach, a statement's that plans none. */
+const emptyRun = (identities: ReadonlyArray<string>, sites: ReadonlyArray<number>, reach: Reach): boolean =>
+	identities.length === 0 &&
+	sites.length === 0 &&
+	reach.calls.size === 0 &&
+	reach.relations.size === 0 &&
+	reach.types.size === 0 &&
+	reach.writes.length === 0 &&
+	reach.scans.length === 0 &&
+	reach.arbiters.size === 0
+
+/**
+ * The walk of an outlined body as a trigger fired by `event` on `table` runs it, or as a call runs it where `event` is
+ * none (see the header), its steps in the body's order (Walked): every run it meets, a RAISE's options a run after the
+ * run the RAISE ends; an IF's branches tested in turn, the body of each the event does not decide against, until one
+ * the event decides holds, and its ELSE where none does; a branch only the data decides guarded as the data's
+ * (PlannedHolds `data`); each branch that refuses (`refuses`) a refusal of its own, entered by no call that succeeds.
+ */
+const walkOutline = (outline: Outline, runner: Runner, dataBody: string): Walked => {
+	const steps: Array<WalkedStep> = []
+	/** A run met: its own step, and its RAISE's options', where it ends in one. */
+	const ran = (run: Run): void => {
+		const identities = run.queries.map((q) => q.identity(runner))
+		if (!emptyRun(identities, run.sites, run.reach)) {
+			steps.push({ kind: "run", identities, sites: run.sites, reach: run.reach })
+		}
+		if (run.end.kind === "raises") {
+			steps.push({
+				kind: "run",
+				identities: run.end.queries.map((q) => q.identity(runner)),
+				sites: run.end.sites,
+				reach: run.end.reach
+			})
+		}
+	}
+	/**
+	 * An ELSIF's condition, tested only where every condition before it failed: run where nothing guards it (`when`
+	 * none), the first branch's or one after conditions the runner decided false, else guarded by those conditions'
+	 * failing, their deltas' negation or the data's (PlannedHolds `data`).
+	 */
+	const tested = (conditionRun: Run, when: PlannedHolds | undefined): void => {
+		if (when === undefined) {
+			return ran(conditionRun)
+		}
+		const identities = conditionRun.queries.map((q) => q.identity(runner))
+		if (!emptyRun(identities, conditionRun.sites, conditionRun.reach)) {
+			steps.push({
+				kind: "guarded",
+				when,
+				walked: { steps: [{ kind: "run", identities, sites: conditionRun.sites, reach: conditionRun.reach }] }
+			})
+		}
+	}
+	/** A branch the walk may enter: a refusal where it refuses, else walked as `enter` walks it. */
+	const branch = (body: Outline, enter: (body: Outline) => void): void => {
+		const [raise, ...more] = raisesOf(body)
+		if (raise !== undefined && refuses(body)) {
+			steps.push({ kind: "refusal", walked: walkOutline(body, runner, dataBody), raises: [raise, ...more] })
+			return
+		}
+		enter(body)
+	}
+	const walk = (outline: Outline): void => {
+		for (const step of outline) {
 			switch (step.kind) {
 				case "run":
-					met.push(step)
+					ran(step)
 					break
 				case "if":
 					branching(step)
@@ -1204,55 +1428,86 @@ const walkOutline = (outline: Outline, runner: Runner): Walked => {
 				case "deltas":
 					decidedByDeltas(step)
 					break
+				case "loop":
+					steps.push({
+						kind: "loop",
+						head: {
+							kind: "run",
+							identities: step.head.queries.map((q) => q.identity(runner)),
+							sites: step.head.sites,
+							reach: step.head.reach
+						},
+						walked: walkOutline(step.body, runner, dataBody)
+					})
+					break
 			}
 		}
 	}
 	/**
 	 * An IF whose every condition tests the judge's deltas (`holdsOf`): each branch's body guarded by its condition and
 	 * the negation of every condition before it, the ELSE by the negation of them all, so a call takes the bodies whose
-	 * guard its writes may make hold (PlannedReach `guarded`).
+	 * guard its writes may make hold (PlannedStep `guarded`); a branch that refuses a refusal of the IF's walk.
 	 */
 	const decidedByDeltas = (step: DeltasBranching): void => {
 		const negated: Array<PlannedHolds> = []
-		for (const branch of step.branches) {
-			met.push(branch.conditionRun)
-			guarded.push({
-				when: { kind: "and", of: [...negated, branch.holds] },
-				walked: walkOutline(branch.body, runner)
+		for (const b of step.branches) {
+			tested(b.conditionRun, negated.length === 0 ? undefined : { kind: "and", of: [...negated] })
+			const when: PlannedHolds = { kind: "and", of: [...negated, b.holds] }
+			branch(b.body, (body) => {
+				steps.push({ kind: "guarded", when, walked: walkOutline(body, runner, dataBody) })
 			})
-			negated.push({ kind: "not", of: branch.holds })
+			negated.push({ kind: "not", of: b.holds })
 		}
-		guarded.push({
-			when: { kind: "and", of: negated },
-			walked: walkOutline(step.else, runner)
+		const otherwise: PlannedHolds = { kind: "and", of: negated }
+		branch(step.else, (body) => {
+			steps.push({ kind: "guarded", when: otherwise, walked: walkOutline(body, runner, dataBody) })
 		})
 	}
+	/**
+	 * An IF the runner decides branch by branch (`decided`): each branch it may take walked, until one it takes; the
+	 * ELSE where it takes none. A branch it cannot decide is the data's (PlannedHolds `data`), guarded so a bound's walk
+	 * takes it and a walk of a call as it ran meets it undecided, never as though it ran.
+	 */
 	const branching = (step: Branching): void => {
-		for (const branch of step.branches) {
-			met.push(branch.conditionRun)
-			const holds = decided(branch.condition, runner)
+		/** A branch only the data decides, guarded as the data's where it reaches anything: an empty one, an IF's ELSE of
+		 * no statement, is the same taken or not. */
+		const undecided = (body: Outline): void => {
+			const walked = walkOutline(body, runner, dataBody)
+			if (walked.steps.length > 0) {
+				steps.push({ kind: "guarded", when: { kind: "data", body: dataBody }, walked })
+			}
+		}
+		let open = false
+		for (const b of step.branches) {
+			tested(b.conditionRun, open ? { kind: "data", body: dataBody } : undefined)
+			const holds = decided(b.condition, runner)
+			open = open || holds === undefined
 			if (holds !== false) {
-				walk(branch.body)
+				branch(b.body, open ? undecided : walk)
 			}
 			if (holds === true) {
 				return
 			}
 		}
-		walk(step.else)
+		branch(step.else, open ? undecided : walk)
 	}
 	walk(outline)
-	return {
-		identities: met.flatMap((run) => run.queries.map((q) => q.identity(runner))),
-		raises: met.flatMap((run) =>
-			run.raises.map((options) => options.map((q) => q.identity(runner)))
-		),
-		reach: joinedReach(met.map((run) => run.reach)),
-		guarded,
-		sites: [
-			...new Set([...met.flatMap((run) => run.sites), ...guarded.flatMap((g) => g.walked.sites)])
-		].toSorted((a, b) => a - b)
-	}
+	return { steps }
 }
+
+/** Every identity a walk names, its guarded branches' and its refusals' among them. */
+const identitiesOf = (walked: Walked): ReadonlyArray<string> =>
+	walked.steps.flatMap((step) => {
+		switch (step.kind) {
+			case "run":
+				return step.identities
+			case "loop":
+				return [...step.head.identities, ...identitiesOf(step.walked)]
+			case "guarded":
+			case "refusal":
+				return identitiesOf(step.walked)
+		}
+	})
 
 /**
  * A PL/pgSQL constant's walk: the RETURN of its body, one query under its parameters (sql/ast.ts ConstantLanguage
@@ -1268,30 +1523,31 @@ const walkConstant = (c: CreateConstant): Walked => {
 		(variable) => variable
 	)
 	return {
-		identities: [
-			identityOf(["plpgsql", "expr", ["frame", [false, c.params.map((p) => p.type), []]], value])
-		],
-		raises: [],
-		reach,
-		guarded: [],
-		sites: [0]
+		steps: [
+			{
+				kind: "run",
+				identities: [
+					identityOf(["plpgsql", "expr", ["frame", [false, c.params.map((p) => p.type), []]], value])
+				],
+				sites: [0],
+				reach
+			}
+		]
 	}
 }
 
 /** A constant's walk and its body (walkConstant, constantBody). */
 const constant = (c: CreateConstant): { readonly walked: Walked; readonly body: PlannedBody } => {
 	const walked = walkConstant(c)
-	return { walked, body: constantBody(c, walked) }
+	return { walked, body: constantBody(c) }
 }
 
 /**
  * What a constant's first run compiles and plans (PlannedBody): a PL/pgSQL constant's body, its RETURN one expression
  * where it is no parameter alone (walkConstant); an SQL constant's statement.
  */
-const constantBody = (c: CreateConstant, walked: Walked): PlannedBody =>
-	c.language === "sql"
-		? { kind: "planned", plans: 1 }
-		: { kind: "plpgsql", expressions: walked.sites.length }
+const constantBody = (c: CreateConstant): PlannedBody =>
+	c.language === "sql" ? { kind: "planned", plans: 1 } : { kind: "plpgsql" }
 
 /** A table as the graph reads it: its columns, its CHECKs, the foreign keys it holds, and its keys' indexes, each by
  * its name and its columns (`keys`), a PRIMARY KEY's and each UNIQUE's. */
@@ -1341,7 +1597,7 @@ interface WalkedTrigger {
 	readonly locks: ReadonlyArray<PlannedLock>
 	readonly probes: boolean
 	readonly unit: string
-	readonly body: PlannedBody
+	readonly body: PlannedTrigger["body"]
 	/** The pins of its function's plan (ScanPins), by which its reach's scans keep their indexes. */
 	readonly pins: ScanPins
 }
@@ -1653,7 +1909,7 @@ const referenceTriggers = (
 				locks: checkLocks,
 				probes: !temporal,
 				unit,
-				body: { kind: "planned", plans: check.identities.length },
+				body: { kind: "planned", plans: identitiesOf(check).length },
 				pins: noPins
 			}
 		},
@@ -1668,7 +1924,7 @@ const referenceTriggers = (
 				locks: checkLocks,
 				probes: !temporal,
 				unit,
-				body: { kind: "planned", plans: check.identities.length },
+				body: { kind: "planned", plans: identitiesOf(check).length },
 				pins: noPins
 			}
 		},
@@ -1683,7 +1939,7 @@ const referenceTriggers = (
 				locks: noActionLocks,
 				probes: false,
 				unit,
-				body: { kind: "planned", plans: noAction.identities.length },
+				body: { kind: "planned", plans: identitiesOf(noAction).length },
 				pins: noPins
 			}
 		},
@@ -1698,7 +1954,7 @@ const referenceTriggers = (
 				locks: noActionLocks,
 				probes: false,
 				unit,
-				body: { kind: "planned", plans: noAction.identities.length },
+				body: { kind: "planned", plans: identitiesOf(noAction).length },
 				pins: noPins
 			}
 		}
@@ -1763,12 +2019,12 @@ export const plannedGraph = (
 		)
 		outlines.set(name, outline)
 		if (fn.returns !== "trigger") {
-			const walked = walkOutline(outline, { kind: "call" })
+			const walked = walkOutline(outline, { kind: "call" }, name)
 			functions.set(name, {
 				kind: "definer",
 				walked,
 				pins: routinePins(name),
-				body: { kind: "plpgsql", expressions: walked.sites.length }
+				body: refuses(outline) ? { kind: "refusal" } : { kind: "plpgsql" }
 			})
 		}
 	}
@@ -1802,13 +2058,15 @@ export const plannedGraph = (
 		const walks = shape.events.map(({ event, columns }) => ({
 			event,
 			columns,
-			walked: walkOutline(outline, { kind: "trigger", event, table: shape.table, fires })
+			walked: walkOutline(
+				outline,
+				{ kind: "trigger", event, table: shape.table, fires },
+				`${shape.table} ${quoteIdent(shape.name)}`
+			)
 		}))
-		/** One compile of the function for the trigger, whatever event fires it: every expression any event's walk plans. */
-		const body: PlannedBody = {
-			kind: "plpgsql",
-			expressions: new Set(walks.flatMap((w) => w.walked.sites)).size
-		}
+		/** One compile of the function for the trigger, whatever event fires it, each event's walk planning its own sites
+		 * (PlannedReach `sites`) under the trigger's unit. */
+		const body: PlannedTrigger["body"] = { kind: "plpgsql" }
 		for (const { event, columns, walked } of walks) {
 			attach(shape.table, {
 				event,
@@ -1868,34 +2126,45 @@ export const plannedGraph = (
 		}
 		domainReach.set(name, r.reach())
 	}
-	const identities = (walked: Walked): ReadonlyArray<string> => [
-		...walked.identities,
-		...walked.raises.flat(),
-		...walked.guarded.flatMap((g) => identities(g.walked))
-	]
 	const numbered = numbering([
-		...[...functions.values()].flatMap((f) => identities(f.walked)),
-		...[...triggers.values()].flatMap((list) => list.flatMap((t) => identities(t.walked)))
+		...[...functions.values()].flatMap((f) => identitiesOf(f.walked)),
+		...[...triggers.values()].flatMap((list) => list.flatMap((t) => identitiesOf(t.walked)))
 	])
 	const numbers = (list: ReadonlyArray<string>): ReadonlyArray<number> =>
 		[...new Set(list.map(numbered))].toSorted((a, b) => a - b)
 	const reaches = new Map<PlannedReachKey, PlannedReach>()
 	const keys: Array<ContentKey> = []
+	/** A run walked as the graph holds it (PlannedStep `run`). */
+	const runOf = (run: Extract<WalkedStep, { readonly kind: "run" }>, pins: ScanPins): RunStep => ({
+		kind: "run",
+		queries: numbers(run.identities),
+		sites: [...new Set(run.sites)].toSorted((a, b) => a - b),
+		reads: [...run.reach.relations].toSorted(compareStrings),
+		types: [...run.reach.types].toSorted(compareStrings),
+		calls: [...run.reach.calls].toSorted(compareStrings),
+		writes: uniqueWrites(run.reach.writes),
+		locks: reachLocks(run.reach, pins)
+	})
+	/** The steps of `walked` as the graph holds them (PlannedStep), one a statement, in order, its scans pinned by `pins`. */
+	const stepsOf = (walked: Walked, pins: ScanPins): ReadonlyArray<PlannedStep> =>
+		walked.steps.map((step): PlannedStep => {
+			switch (step.kind) {
+				case "run":
+					return runOf(step, pins)
+				case "loop":
+					return { kind: "loop", head: runOf(step.head, pins), body: planned(step.walked, pins) }
+				case "guarded":
+					return { kind: "guarded", when: step.when, reach: planned(step.walked, pins) }
+				case "refusal":
+					return { kind: "refusal", refusal: { reach: planned(step.walked, pins), raises: step.raises } }
+			}
+		})
 	/**
 	 * What `walked` reaches, its scans pinned by `pins`, its routine's plan's, stored once in the table of reaches, by its
 	 * key, its key held in the census.
 	 */
 	const planned = (walked: Walked, pins: ScanPins): PlannedReachKey => {
-		const reach: PlannedReach = {
-			queries: numbers(walked.identities),
-			raises: walked.raises.map(numbers),
-			calls: [...walked.reach.calls].toSorted(compareStrings),
-			reads: [...walked.reach.relations].toSorted(compareStrings),
-			types: [...walked.reach.types].toSorted(compareStrings),
-			writes: uniqueWrites(walked.reach.writes),
-			locks: reachLocks(walked.reach, pins),
-			guarded: walked.guarded.map((g) => ({ when: g.when, reach: planned(g.walked, pins) }))
-		}
+		const reach: PlannedReach = { steps: stepsOf(walked, pins) }
 		const canonical = canonicalTextOf(["planned-reach", reach])
 		const key = reachKey(canonical)
 		if (!reaches.has(key)) {
@@ -1933,7 +2202,7 @@ export const plannedGraph = (
 					{
 						read: reached((indexed.reads.get(name) ?? new ReachOf()).reach()),
 						row: reached(rows.get(name) ?? new ReachOf().reach()),
-						triggers: (triggers.get(name) ?? []).map((t): PlannedTrigger => ({
+						triggers: (triggers.get(name) ?? []).toSorted(firingOrder).map((t): PlannedTrigger => ({
 							event: t.event,
 							columns: t.columns,
 							fires: t.fires,
@@ -1962,6 +2231,22 @@ export const plannedGraph = (
 		domains: domainsOf
 	}
 }
+
+/**
+ * The order PostgreSQL fires a relation's triggers of one event in, by their names' bytes (trigger.c
+ * RelationBuildTriggers reads them by pg_trigger_tgrel_tgname_index): a foreign key's first, its triggers named
+ * RI_ConstraintTrigger_*, below every name grizzle gives, each of whose starts with "__"; then grizzle's, by name, its
+ * unit holding its table and its name (WalkedTrigger `unit`). Two foreign keys' order among themselves, by their OIDs, is
+ * no walk's: neither plans past what the other's check decides.
+ */
+const firingOrder = (a: WalkedTrigger, b: WalkedTrigger): number =>
+	a.body.kind === b.body.kind
+		? compareStrings(a.unit, b.unit)
+		: a.body.kind === "planned"
+			? -1
+			: b.body.kind === "planned"
+				? 1
+				: compareStrings(a.unit, b.unit)
 
 /** Every identity's number in the order of identities: the graph's numbering of the queries it names. */
 const numbering = (identities: ReadonlyArray<string>): ((identity: string) => number) => {

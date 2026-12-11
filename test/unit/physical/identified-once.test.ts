@@ -31,7 +31,12 @@ import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
 import { installedLocks } from "#compiler/deploy/locks/demand.ts"
 import { judgeNames, plannedCapture } from "#compiler/physical/ddl/rules.ts"
-import { noPins, type PlannedReachKey, plannedGraph } from "#compiler/physical/planned/graph.ts"
+import {
+	noPins,
+	type PlannedReachKey,
+	type PlannedStep,
+	plannedGraph
+} from "#compiler/physical/planned/graph.ts"
 import { printObjectName } from "#compiler/sql/print.ts"
 import { callCounts } from "#test/support/kernel/calls.ts"
 import type { CountedFunction } from "#test/support/kernel/coverage.ts"
@@ -106,15 +111,65 @@ export const thePlannedGraphOutlinesEachBodyOnceAndIdentifiesEachQueryOncePerRel
 					sites
 				)
 				const slots: Array<readonly [number, string]> = []
+				/** The steps of the reach of `key` (PlannedReach). */
+				const stepsOf = (key: PlannedReachKey): ReadonlyArray<PlannedStep> =>
+					defined(graph.reaches[key], `the reach ${key}`).steps
+				/** Every query the reach of `key` may run, its guarded branches' and its refusals' among them. */
+				const queriesIn = (key: PlannedReachKey): ReadonlyArray<number> =>
+					Arr.flatMap(stepsOf(key), (step) => {
+						switch (step.kind) {
+							case "run":
+								return step.queries
+							case "loop":
+								return [...step.head.queries, ...queriesIn(step.body)]
+							case "guarded":
+								return queriesIn(step.reach)
+							case "refusal":
+								return queriesIn(step.refusal.reach)
+						}
+					})
+				/** Every function the reach of `key` may call, its guarded branches' and its refusals' among them. */
+				const callsIn = (key: PlannedReachKey): ReadonlyArray<string> =>
+					Arr.flatMap(stepsOf(key), (step) => {
+						switch (step.kind) {
+							case "run":
+								return step.calls
+							case "loop":
+								return [...step.head.calls, ...callsIn(step.body)]
+							case "guarded":
+								return callsIn(step.reach)
+							case "refusal":
+								return callsIn(step.refusal.reach)
+						}
+					})
+				/** The queries the reach of `key` runs, its guarded branches' among them, and each refusal's apart. */
+				const slotsIn = (
+					key: PlannedReachKey
+				): { readonly queries: ReadonlyArray<number>; readonly raises: ReadonlyArray<ReadonlyArray<number>> } => {
+					const parts = Arr.map(stepsOf(key), (step) => {
+						switch (step.kind) {
+							case "run":
+								return { queries: step.queries, raises: [] }
+							case "loop": {
+								const body = slotsIn(step.body)
+								return { queries: [...step.head.queries, ...body.queries], raises: body.raises }
+							}
+							case "guarded":
+								return slotsIn(step.reach)
+							case "refusal":
+								return { queries: [], raises: [[...new Set(queriesIn(step.refusal.reach))]] }
+						}
+					})
+					return {
+						queries: [...new Set(Arr.flatMap(parts, (p) => p.queries))],
+						raises: Arr.flatMap(parts, (p) => p.raises)
+					}
+				}
 				const walked = (key: PlannedReachKey, walk: Walk): void => {
-					const reach = defined(graph.reaches[key], `the reach of ${walk.id}`)
-					assertThat(reach.calls, setOf(walk.calls), `the functions ${walk.id} calls`)
-					assert.equal(reach.raises.length, walk.raises.length, `the RAISEs ${walk.id} may run`)
-					for (const slot of slotsOf({
-						id: walk.id,
-						queries: reach.queries,
-						raises: reach.raises
-					})) {
+					const { queries, raises } = slotsIn(key)
+					assertThat([...new Set(callsIn(key))], setOf(walk.calls), `the functions ${walk.id} calls`)
+					assert.equal(raises.length, walk.raises.length, `the RAISEs ${walk.id} may run`)
+					for (const slot of slotsOf({ id: walk.id, queries: [...new Set(queries)], raises })) {
 						slots.push(slot)
 					}
 				}
@@ -157,9 +212,9 @@ export const thePlannedGraphOutlinesEachBodyOnceAndIdentifiesEachQueryOncePerRel
 			{
 				file: "packages/engine/src/physical/planned/graph.ts",
 				original:
-					'\t\t\twalked: walkOutline(outline, { kind: "trigger", event, table: shape.table, fires })\n',
+					"\t\t\twalked: walkOutline(\n\t\t\t\toutline,\n",
 				replacement:
-					'\t\t\twalked: walkOutline(outlineOf(defined(indexed.plFunctions.get(printObjectName(shape.function)), "the trigger\'s function")), { kind: "trigger", event, table: shape.table, fires })\n',
+					'\t\t\twalked: walkOutline(\n\t\t\t\toutlineOf(defined(indexed.plFunctions.get(printObjectName(shape.function)), "the trigger\'s function"), deltaTypes, { kind: "other", variable: judge.dispatchVariable, walked: walkedTags }),\n',
 				why: "Each event a trigger fires for outlines its body again, every piece made canonical and identified again, as each event's walk of the body did."
 			},
 			{
@@ -198,8 +253,8 @@ export const thePlannedGraphOutlinesEachBodyOnceAndIdentifiesEachQueryOncePerRel
 			{
 				file: "packages/engine/src/physical/planned/graph.ts",
 				original:
-					"\t\t\tmet.push(branch.conditionRun)\n\t\t\tconst holds = decided(branch.condition, runner)\n",
-				replacement: "\t\t\tconst holds = decided(branch.condition, runner)\n",
+					"\t\t\tran(b.conditionRun)\n\t\t\tconst holds = decided(b.condition, runner)\n",
+				replacement: "\t\t\tconst holds = decided(b.condition, runner)\n",
 				why: "A walk plans no branch's condition, which PL/pgSQL plans at each test of it."
 			}
 		]

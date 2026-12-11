@@ -4,27 +4,33 @@
  */
 import { defined } from "@bjornpagen/testing/assert"
 import { Array as Arr, Effect, type Scope } from "effect"
-import { memberCalls } from "#adapter/db/handles.ts"
+import { memberCalls, variantOf } from "#adapter/db/handles.ts"
+import { realizedPlansOf } from "#adapter/public/compile.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
+import { quoteIdent } from "#compiler/core/text.ts"
+import type { RealizedPlans } from "#compiler/plan/migration.ts"
+import { servedFile } from "#compiler/plan/serve.ts"
+import { noImmediate } from "#compiler/runtime/write/flight.ts"
 import {
 	builtPlan,
 	callsOf,
-	insertOf,
+	flushable,
+	flushed,
 	joinName,
-	lawful,
-	type PlanCall,
-	type PlannedFeature,
-	type PlanSketch
+	type PlanSketch,
+	realizationOf,
+	tableTuples
 } from "#test/pg/plan-bounds/planned-queries.fixtures.ts"
 import { ordinarySession } from "#test/support/ambient.ts"
 import { isRefusal, readOnce, writeOnce } from "#test/support/calls.ts"
-import { bounded } from "#test/support/deadline.ts"
+import { bounded, leaseOf } from "#test/support/deadline.ts"
 import { installGenerated } from "#test/support/install-migrate.ts"
 import type { SqlError } from "#test/support/pg.ts"
-import { defaultPool, poolFor } from "#test/support/pg/adapter/support.ts"
+import { defaultPool, poolFor, rowsOn } from "#test/support/pg/adapter/support.ts"
 import { member, openServedDb } from "#test/support/served-db.ts"
-import { superuserClient } from "#test/support/substrate/shared.ts"
+import { snapshotValue } from "#test/support/snapshot-json.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
+import { makeTap } from "#test/support/wire-tap.ts"
 
 /**
  * The case the warmed session's memory is held at (warm-memory.test.ts): three members, each mutable, the second and
@@ -44,11 +50,31 @@ export const widestPlan: PlanSketch = {
 }
 
 /** What a backend holds that outlives its transactions, by context name: how many contexts, their bytes held and used. */
-interface HeldMemory {
+export interface HeldMemory {
 	readonly name: string
 	readonly contexts: number
 	readonly total: number
 	readonly used: number
+}
+
+/** A context that holds a plan or a compiled body (warm-memory.test.ts `planContexts`), by its name and its identifier:
+ * a CachedPlanSource's query text, a PL/pgSQL function's signature (plancache.c, pl_comp.c MemoryContextSetIdentifier). */
+export interface PlanContext {
+	readonly name: string
+	readonly ident: string
+}
+
+/**
+ * The memory a warmed session holds (`warmedMemory`): every context it keeps, by name (HeldMemory); each context that
+ * holds a plan or a compiled body (PlanContext), its own read's left out; what the realized walk of its calls leaves it
+ * holding (RealizedPlans); and the statements its session prepared, by name, each a Parse of a name, which PostgreSQL
+ * keeps planned for the session's life (postgres.c exec_parse_message, SaveCachedPlan).
+ */
+export interface WarmedMemory {
+	readonly held: ReadonlyArray<HeldMemory>
+	readonly plans: ReadonlyArray<PlanContext>
+	readonly realized: RealizedPlans
+	readonly prepared: ReadonlySet<string>
 }
 
 /**
@@ -63,17 +89,32 @@ const passingContexts = [
 	"ErrorContext"
 ] as const
 
+/** The contexts of a backend it keeps between its transactions (`passingContexts`): its own read of them. */
+const keptContexts = `WITH m AS MATERIALIZED (SELECT * FROM pg_catalog.pg_backend_memory_contexts) SELECT m.name, m.ident, m.total_bytes, m.used_bytes FROM m WHERE NOT (m.path && ARRAY(SELECT p.path[p.level] FROM m AS p WHERE p.name = ANY (ARRAY[${Arr.join(
+	Arr.map(passingContexts, (n) => `'${n}'`),
+	", "
+)}]::text[])))`
+
+/** The probe: the kept contexts by name, and each plan context's name and identifier, one row each. */
+const probe = `SELECT 'held', k.name, count(*)::text, sum(k.total_bytes)::text, sum(k.used_bytes)::text FROM (${keptContexts}) AS k GROUP BY k.name UNION ALL SELECT 'plan', k.name, coalesce(k.ident, ''), '', '' FROM (${keptContexts}) AS k WHERE k.name = ANY (ARRAY['CachedExpression', 'CachedPlan', 'CachedPlanQuery', 'CachedPlanSource', 'PL/pgSQL function', 'SPI Plan']::text[])`
+
 /**
  * The memory one session of case `s`'s login holds once each of its calls (callsOf) ran on it once (SLA H-4): installed
- * as generate drafts and serves it, a Db's pool of one kept session running every call in order, then an insert of
- * every member at a document of its own, the probe's call, whose statement-level trigger on the first member's table,
- * installed for the probe alone, reads the backend's own contexts (pg_backend_memory_contexts, one scan) and keeps,
- * by name, every one outside the subtrees `passingContexts` roots: the plans, the compiled PL/pgSQL bodies and the
- * catalog caches the session keeps for its life, the probe's own body and plan among them, the same at every case.
+ * as generate drafts and serves it, a Db's pool of one kept session running every call in order, each call's
+ * realization read as it ran (planned-queries.fixtures.ts realizationOf: its writes off its tables' tuple counts before
+ * and after it, the session's statistics flushed, its texts and its refusal off its session's messages) and the
+ * statements it prepared; then the session's own read of its contexts (`probe`, pg_backend_memory_contexts, the login
+ * made a member of pg_read_all_stats to read it), sent alone as PostgreSQL's unnamed statement: every context outside
+ * the subtrees `passingContexts` roots, the plans, the compiled PL/pgSQL bodies and the catalog caches the session
+ * keeps for its life, by name, and each plan context's identifier. The probe's own statement stands among them as the
+ * session's unnamed statement, which PostgreSQL keeps planned until the next replaces it (postgres.c
+ * exec_parse_message): its CachedPlanSource and CachedPlan, each identified by its text, which `plans` leaves out by
+ * that text. And what the calls leave the session holding as the login's realized plans count it (realizedPlansOf),
+ * under the snapshot its installation reached.
  */
 export const warmedMemory = (
 	s: PlanSketch
-): Effect.Effect<ReadonlyArray<HeldMemory>, CompileError | SqlError, Substrate | Scope.Scope> =>
+): Effect.Effect<WarmedMemory, CompileError | SqlError, Substrate | Scope.Scope> =>
 	Effect.gen(function* () {
 		const generated = yield* installGenerated(
 			(name) => {
@@ -86,63 +127,86 @@ export const warmedMemory = (
 		const b = builtPlan(s, installed.declared)
 		const login = b.world.server
 		const substrate = yield* Substrate
-		const owner = yield* superuserClient(substrate.cluster, substrate.database, "warm memory probe")
+		const credentials = installed.as(login)
+		yield* substrate.admin.query(
+			`GRANT pg_read_all_stats TO ${quoteIdent(credentials.role)} WITH INHERIT TRUE`,
+			[]
+		)
+		yield* flushable(substrate.admin, credentials.role)
+		const realizing = defined(
+			(yield* Effect.orDie(
+				realizedPlansOf(login, snapshotValue(installed.snapshot, installed.installation), login.workload)
+			)).get("app"),
+			"the realized plans of the full world's role"
+		)
+		const file = servedFile(generated.served.get(login.name))
+		if (!file.ok) {
+			return yield* Effect.die(file.error)
+		}
+		const enterName = file.value.prologue.enter.name
 		const schemas = [...installed.installation.names.installed]
-		const [first] = yield* owner.query(
-			"SELECT pg_catalog.format('%I.%I', n.nspname, c.relname) FROM pg_catalog.pg_class AS c JOIN pg_catalog.pg_namespace AS n ON n.oid = c.relnamespace WHERE c.relkind = 'r' AND c.relname = 'm_0' AND n.nspname = ANY (pg_catalog.string_to_array($1::text, ','))",
-			[Arr.join(schemas, ",")]
-		)
-		const table = defined(first?.[0] ?? undefined, "the first member's table, m_0")
-		yield* owner.query(
-			"CREATE TABLE public.warm_memory (name text, contexts int8, total int8, used int8)",
-			[]
-		)
-		yield* owner.query(
-			`CREATE FUNCTION public.warm_memory_probe() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog AS $$ BEGIN INSERT INTO public.warm_memory SELECT c.name, count(*), sum(c.total_bytes), sum(c.used_bytes) FROM (WITH m AS MATERIALIZED (SELECT * FROM pg_catalog.pg_backend_memory_contexts) SELECT m.name, m.total_bytes, m.used_bytes FROM m WHERE NOT (m.path && ARRAY(SELECT p.path[p.level] FROM m AS p WHERE p.name = ANY (ARRAY[${Arr.join(
-				Arr.map(passingContexts, (n) => `'${n}'`),
-				", "
-			)}])))) AS c GROUP BY c.name; RETURN NULL; END $$`,
-			[]
-		)
-		yield* owner.query(
-			`CREATE TRIGGER warm_memory_probe AFTER INSERT ON ${table} FOR EACH STATEMENT EXECUTE FUNCTION public.warm_memory_probe()`,
-			[]
-		)
 		const db = yield* Effect.orDie(openServedDb(installed, login.roles.app, {}))
 		const loaded = yield* Effect.orDie(db.load(b.programs))
-		const pool = yield* poolFor(installed.as(login), {
+		const tap = makeTap(substrate.cluster)
+		const pool = yield* poolFor(credentials, {
 			...defaultPool,
 			seal: db.ctx.pool.seal,
+			transport: { kind: "given", transport: tap.transport },
 			pool: { kind: "kept", max: 1 }
 		})
 		const stored = installed.installation.checked.holding(joinName)?.kind === "stored"
-		const run = (call: PlanCall<PlannedFeature>) => {
-			const calls = memberCalls({ ...db.ctx, pool }, member(loaded, call.program))
-			return call.kind === "read"
-				? readOnce(calls)(call.input).pipe(Effect.orDie, Effect.asVoid)
-				: writeOnce(calls)(call.input).pipe(
-						Effect.asVoid,
-						Effect.catchIf(isRefusal, () => Effect.void),
-						Effect.orDie
-					)
-		}
-		const calls = callsOf(s, stored)
-		yield* Effect.forEach(calls, run, { discard: true })
-		yield* owner.query("TRUNCATE public.warm_memory", [])
-		yield* run({
-			program: "insertAll",
-			kind: "write",
-			input: insertOf(s, 3n, lawful),
-			reaches: []
-		})
-		const held = yield* owner.query(
-			'SELECT name, contexts::text, total::text, used::text FROM public.warm_memory ORDER BY name COLLATE "C"',
-			[]
+		const calls = yield* Effect.forEach(callsOf(s, stored), (call) =>
+			Effect.gen(function* () {
+				const loadedMember = member(loaded, call.program)
+				const calls = memberCalls({ ...db.ctx, pool }, loadedMember)
+				const immediate =
+					loadedMember.kind === "change"
+						? variantOf(db.ctx, loadedMember.variants).entry.program.immediate
+						: noImmediate
+				const before = yield* tableTuples(substrate.admin, schemas)
+				const mark = tap.mark()
+				const outcome = yield* call.kind === "read"
+					? readOnce(calls)(call.input).pipe(Effect.orDie, Effect.as("succeeds" as const))
+					: writeOnce(calls)(call.input).pipe(
+							Effect.as("succeeds" as const),
+							Effect.catchIf(isRefusal, () => Effect.succeed("refused" as const)),
+							Effect.orDie
+						)
+				const window = tap.since(mark)
+				yield* flushed(pool)
+				const after = yield* tableTuples(substrate.admin, schemas)
+				return {
+					run: {
+						member: call.program,
+						claims: db.ctx.claims,
+						realization: realizationOf(outcome, before, after, window, enterName, immediate)
+					},
+					prepared: Arr.flatMap(window.frontend, (m) => (m.type === "P" && m.name !== "" ? [m.name] : []))
+				}
+			})
 		)
-		return Arr.map(held, ([name, contexts, total, used]) => ({
-			name: String(name),
-			contexts: Number(contexts),
-			total: Number(total),
-			used: Number(used)
-		}))
+		const rows = yield* leaseOf(pool).pipe(
+			Effect.flatMap((session) => rowsOn(session, probe, [])),
+			Effect.scoped,
+			Effect.orDie
+		)
+		return {
+			held: Arr.flatMap(rows, ([kind, name, contexts, total, used]) =>
+				kind === "held"
+					? [
+							{
+								name: String(name),
+								contexts: Number(contexts),
+								total: Number(total),
+								used: Number(used)
+							}
+						]
+					: []
+			),
+			plans: Arr.flatMap(rows, ([kind, name, ident]) =>
+				kind === "plan" && String(ident) !== probe ? [{ name: String(name), ident: String(ident) }] : []
+			),
+			realized: realizing(Arr.map(calls, (c) => c.run)),
+			prepared: new Set(Arr.flatMap(calls, (c) => c.prepared))
+		}
 	}).pipe(bounded)

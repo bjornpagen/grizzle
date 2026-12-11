@@ -18,7 +18,11 @@ import {
 	type PlannedLogin,
 	plannedLogin,
 	type RealizedLogin,
-	realizedLogin
+	realizedLogin,
+	type RealizedColdLogin,
+	type RealizedPlansLogin,
+	realizedColdLogin,
+	realizedPlansLogin
 } from "#adapter/served/planned.ts"
 import { served } from "#adapter/served/served.ts"
 import type { ServedClock, ServedLogin } from "#adapter/types/layer.ts"
@@ -46,7 +50,10 @@ export type {
 	LockedLogin,
 	PlannedLogin,
 	PlannedQueries,
+	MemberCallRun,
+	RealizedColdLogin,
 	RealizedLogin,
+	RealizedPlansLogin,
 	RealizedQueries
 } from "#adapter/served/planned.ts"
 export type { PhysicalReason as IndexReason } from "#compiler/plan/common.ts"
@@ -128,6 +135,16 @@ export interface ServedCompiler<L extends AnyLogin> {
 	readonly realizedQueriesOf: (
 		workloads: ReadonlyArray<AnyWorkload>
 	) => Effect.Effect<RealizedLogin, ServedRefusal>
+	/** What a session's calls of each role leave its backend holding of the bodies and plans grizzle compiles
+	 * (adapter/served/planned.ts realizedPlansLogin), which a test holds a warmed session's plan contexts equal to. */
+	readonly realizedPlansOf: (
+		workloads: ReadonlyArray<AnyWorkload>
+	) => Effect.Effect<RealizedPlansLogin, ServedRefusal>
+	/** What a session's first call of each member made PostgreSQL compile and plan as it ran
+	 * (adapter/served/planned.ts realizedColdLogin), which a test holds a first call's plans equal to. */
+	readonly realizedColdPlansOf: (
+		workloads: ReadonlyArray<AnyWorkload>
+	) => Effect.Effect<RealizedColdLogin, ServedRefusal>
 	/** Every way a call of each program runs, with the statements it sends (`StatementsLogin`). */
 	readonly statementsOf: (
 		workloads: ReadonlyArray<AnyWorkload>
@@ -219,6 +236,10 @@ export const servedCompiler = <L extends AnyLogin>(
 			Effect.map(compiled("coldPlansOf", workloads, transactionClock), coldLogin),
 		realizedQueriesOf: (workloads) =>
 			Effect.map(compiled("realizedQueriesOf", workloads, transactionClock), realizedLogin),
+		realizedPlansOf: (workloads) =>
+			Effect.map(compiled("realizedPlansOf", workloads, transactionClock), realizedPlansLogin),
+		realizedColdPlansOf: (workloads) =>
+			Effect.map(compiled("realizedColdPlansOf", workloads, transactionClock), realizedColdLogin),
 		statementsOf: (workloads) =>
 			compiled("statementsOf", workloads, transactionClock).pipe(
 				Effect.flatMap(projectedFile),
@@ -336,6 +357,35 @@ export const realizedQueriesOf = (
 	workloads: ReadonlyArray<AnyWorkload>
 ): Effect.Effect<RealizedLogin, ServedRefusal> =>
 	servedCompiler(login, snapshot).realizedQueriesOf(workloads)
+
+/**
+ * realizedPlansOf(login, snapshot, workloads): what calls made in order on one session of each role of `login` with
+ * `workloads` in place of its own leave the session's backend holding of the bodies and plans grizzle compiles
+ * (adapter/served/planned.ts RealizedPlansLogin), under `snapshot`: given each call's member, its Db's claims and its
+ * realization (engine program/planned.ts PlannedRealization), each PL/pgSQL body the calls compile, each expression of
+ * each they plan, and each body planned without compiling, once a session (engine program/planned.ts RealizedPlans).
+ * It compiles the login under the snapshot as compileServed does, and is refused where compileServed is.
+ */
+export const realizedPlansOf = (
+	login: AnyLogin,
+	snapshot: unknown,
+	workloads: ReadonlyArray<AnyWorkload>
+): Effect.Effect<RealizedPlansLogin, ServedRefusal> =>
+	servedCompiler(login, snapshot).realizedPlansOf(workloads)
+
+/**
+ * realizedColdPlansOf(login, snapshot, workloads): what a session's first call of each member of each role of `login`
+ * with `workloads` in place of its own made PostgreSQL compile and plan as it ran (adapter/served/planned.ts
+ * RealizedColdLogin), under `snapshot`: given the claims of its Db and its realization (engine program/planned.ts
+ * PlannedRealization). It compiles the login under the snapshot as compileServed does, and is refused where
+ * compileServed is.
+ */
+export const realizedColdPlansOf = (
+	login: AnyLogin,
+	snapshot: unknown,
+	workloads: ReadonlyArray<AnyWorkload>
+): Effect.Effect<RealizedColdLogin, ServedRefusal> =>
+	servedCompiler(login, snapshot).realizedColdPlansOf(workloads)
 
 /**
  * statementsOf(login, snapshot, workloads): every way a call of each program of `login` with `workloads` in place of

@@ -19,6 +19,7 @@ import {
 	coldPlansOf,
 	plannedQueriesOf,
 	type PlannedQueries,
+	realizedColdPlansOf,
 	realizedQueriesOf,
 	statementsOf
 } from "#adapter/public/compile.ts"
@@ -26,7 +27,13 @@ import type { LoadedMember } from "#adapter/served/load.ts"
 import type { Json } from "#compiler/core/canonical.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
-import type { ColdPlans, PlannedRealization, RealizedEntries } from "#compiler/plan/migration.ts"
+import { Sqlstate } from "#compiler/core/sqlstate.ts"
+import type {
+	ColdPlans,
+	PlannedRealization,
+	RealizedEntries,
+	RealizedRefusal
+} from "#compiler/plan/migration.ts"
 import { servedFile } from "#compiler/plan/serve.ts"
 import { Logic } from "#compiler/public/compute.ts"
 import { generated, int8 } from "#compiler/public/fields.ts"
@@ -60,16 +67,17 @@ import type { Statement } from "#compiler/types/schema/statements.ts"
 import { changeSetOver as ChangeSet } from "#compiler/write/changeset/value.ts"
 import { ordinarySession } from "#test/support/ambient.ts"
 import { isRefusal, readOnce, writeOnce } from "#test/support/calls.ts"
-import { bounded } from "#test/support/deadline.ts"
+import { bounded, leaseOf } from "#test/support/deadline.ts"
 import { pgCluster } from "#test/support/env.ts"
 import { installGenerated } from "#test/support/install-migrate.ts"
 import type { PgConnection, SqlError } from "#test/support/pg.ts"
-import { defaultPool, poolFor } from "#test/support/pg/adapter/support.ts"
+import type { SessionPool } from "#adapter/wire/pool.ts"
+import { defaultPool, poolFor, rowsOn } from "#test/support/pg/adapter/support.ts"
 import { member, openServedDb } from "#test/support/served-db.ts"
 import { snapshotValue } from "#test/support/snapshot-json.ts"
 import { superuserClient } from "#test/support/substrate/shared.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
-import { type FrontendMessage, makeTap } from "#test/support/wire-tap.ts"
+import { type FrontendMessage, makeTap, type WireWindow } from "#test/support/wire-tap.ts"
 import { fullWorld } from "#test/support/worlds.ts"
 
 /** A member of the unit: whether it is mutable, and whether it is a child of the first member at `(doc, k0)`. */
@@ -418,56 +426,136 @@ interface RoleStatement {
 interface Call extends Entries {
 	readonly outcome: PlannedOutcome
 	readonly realized: RealizedEntries
+	/** What it compiled and planned as it ran, as a session's first call (realizedColdPlansOf). */
+	readonly realizedCold: ColdPlans
 	readonly asRole: ReadonlyArray<RoleStatement>
 	readonly planned: PlannedWork
 }
 
 /**
- * Each table of `schemas` that has a primary key as a call's writes are read off it (`writesOf`): its printed name, as
- * the planned graph names a write's relation, and each row's key and xmin, the transaction that wrote its version.
+ * How many tuples each table of `schemas` has had inserted, updated and deleted, by its printed name, as the
+ * cumulative statistics count them (pg_stat_all_tables n_tup_ins, n_tup_upd, n_tup_del): a refused transaction's
+ * among them (pgstat_relation.c AtEOXact_PgStat_Relations counts attempted actions whatever the outcome), each read
+ * once its backend flushed them (`flushed`).
  */
-const tableRows = (
+export const tableTuples = (
 	admin: PgConnection,
 	schemas: ReadonlyArray<string>
-): Effect.Effect<ReadonlyMap<string, ReadonlyMap<string, string>>, SqlError> =>
-	Effect.gen(function* () {
-		const tables = yield* admin.queryValues(
-			"SELECT n.nspname::text, c.relname::text, (SELECT pg_catalog.string_agg(pg_catalog.quote_ident(a.attname), ', ' ORDER BY k.o) FROM pg_catalog.pg_index AS i CROSS JOIN LATERAL pg_catalog.unnest(i.indkey) WITH ORDINALITY AS k(attnum, o) JOIN pg_catalog.pg_attribute AS a ON a.attrelid = i.indrelid AND a.attnum = k.attnum WHERE i.indrelid = c.oid AND i.indisprimary) FROM pg_catalog.pg_class AS c JOIN pg_catalog.pg_namespace AS n ON n.oid = c.relnamespace WHERE c.relkind = 'r' AND n.nspname = ANY ($1::text[])",
+): Effect.Effect<ReadonlyMap<string, TupleCounts>, SqlError> =>
+	Effect.map(
+		admin.queryValues(
+			"SELECT s.schemaname::text, s.relname::text, s.n_tup_ins::text, s.n_tup_upd::text, s.n_tup_del::text FROM pg_catalog.pg_stat_all_tables AS s WHERE s.schemaname = ANY ($1::text[])",
 			[schemas]
-		)
-		const keyed = Arr.flatMap(tables, ([schema, name, key]) =>
-			typeof key === "string" ? [[`"${String(schema)}"."${String(name)}"`, key] as const] : []
-		)
-		const out = new Map<string, Map<string, string>>()
-		for (const [table, key] of keyed) {
-			const rows = yield* admin.queryValues(
-				`SELECT ROW(${key})::text, xmin::text FROM ${table}`,
-				[]
+		),
+		(rows) =>
+			new Map(
+				Arr.map(
+					rows,
+					([schema, table, ins, upd, del]) =>
+						[
+							`${quoteIdent(String(schema))}.${quoteIdent(String(table))}`,
+							{ insert: Number(ins), update: Number(upd), delete: Number(del) }
+						] as const
+				)
 			)
-			out.set(table, new Map(Arr.map(rows, ([k, x]) => [String(k), String(x)] as const)))
-		}
-		return out
+	)
+
+/** A table's counts of tuples inserted, updated and deleted (`tableTuples`). */
+export interface TupleCounts {
+	readonly insert: number
+	readonly update: number
+	readonly delete: number
+}
+
+/**
+ * The events a call wrote rows at (PlannedRealization `writes`), its statements' and the bodies' behind them, from its
+ * tables' tuple counts before and after it (`tableTuples`): each event whose count rose.
+ */
+export const writesOf = (
+	before: ReadonlyMap<string, TupleCounts>,
+	after: ReadonlyMap<string, TupleCounts>
+): PlannedRealization["writes"] =>
+	Arr.flatMap([...after], ([relation, counts]) => {
+		const was = before.get(relation) ?? { insert: 0, update: 0, delete: 0 }
+		return Arr.map(
+			Arr.filter(["insert", "update", "delete"] as const, (event) => counts[event] > was[event]),
+			(event) => ({ relation, event })
+		)
 	})
 
-/** The writes a call that succeeded made (PlannedRealization `writes`), from its tables' rows before and after it
- * (`tableRows`): a key it added an insert, one it removed a delete, one whose version it replaced an update. */
-const writesOf = (
-	before: ReadonlyMap<string, ReadonlyMap<string, string>>,
-	after: ReadonlyMap<string, ReadonlyMap<string, string>>
-): Extract<PlannedRealization, { readonly outcome: "succeeds" }>["writes"] =>
-	Arr.flatMap([...after], ([relation, rows]) => {
-		const was = before.get(relation) ?? new Map<string, string>()
-		const keys = [...rows.keys()]
-		return [
-			...(Arr.some(keys, (k) => !was.has(k)) ? [{ relation, event: "insert" as const }] : []),
-			...(Arr.some([...was.keys()], (k) => !rows.has(k))
-				? [{ relation, event: "delete" as const }]
-				: []),
-			...(Arr.some(keys, (k) => was.has(k) && was.get(k) !== rows.get(k))
-				? [{ relation, event: "update" as const }]
-				: [])
-		]
-	})
+/**
+ * That the backend of `pool`'s one kept session has flushed its counts of the statistics `tableTuples` reads: its own
+ * statement that forces its next report (pgstat.c pg_stat_force_next_flush), which the backend makes as that statement
+ * ends, before it reports ready for the next (postgres.c, the idle branch's pgstat_report_stat). The pool's login runs
+ * it, granted its EXECUTE (`flushable`).
+ */
+export const flushed = (pool: SessionPool): Effect.Effect<void> =>
+	leaseOf(pool).pipe(
+		Effect.flatMap((session) => rowsOn(session, "SELECT pg_catalog.pg_stat_force_next_flush()", [])),
+		Effect.scoped,
+		Effect.orDie,
+		Effect.asVoid
+	)
+
+/** That `role` may force its backend's report of statistics (`flushed`), which PostgreSQL grants none but a superuser. */
+export const flushable = (admin: PgConnection, role: string): Effect.Effect<void, SqlError> =>
+	Effect.asVoid(
+		admin.query(
+			`GRANT EXECUTE ON FUNCTION pg_catalog.pg_stat_force_next_flush() TO ${quoteIdent(role)}`,
+			[]
+		)
+	)
+
+/**
+ * A write's call as it ran (PlannedRealization), of its `outcome`: the events it wrote rows at, from its tables' tuple
+ * counts before and after it (`writesOf`), the texts its own statements sent (`ownTexts`) in its window of its session
+ * (`window`), and a refused call's refusal (`refusalOf`).
+ */
+export const realizationOf = (
+	outcome: "succeeds" | "refused",
+	before: ReadonlyMap<string, TupleCounts>,
+	after: ReadonlyMap<string, TupleCounts>,
+	window: WireWindow,
+	enter: string,
+	immediate: WriteImmediate
+): PlannedRealization => {
+	const writes = writesOf(before, after)
+	const texts = ownTexts(window.frontend, enter, immediate)
+	return outcome === "succeeds"
+		? { outcome, writes, texts }
+		: { outcome, writes, texts, refusal: refusalOf(window) }
+}
+
+/**
+ * What refused a call (RealizedRefusal), read off the first ErrorResponse its window's backend sent (`window`): a RAISE
+ * of a body grizzle installs where its context's innermost frame, its first line, is a PL/pgSQL function at a RAISE
+ * (pl_exec.c plpgsql_exec_error_callback), by that function, its message and its constraint field; else the constraint
+ * its fields name, of the relation they name.
+ */
+export const refusalOf = (window: WireWindow): RealizedRefusal => {
+	const error = defined(
+		Arr.findFirst(window.backend, (m) => m.type === "E").pipe(Option.getOrUndefined),
+		"a refused call's ErrorResponse"
+	)
+	const field = (code: string): string | undefined => error.fields.get(code)
+	const [innermost] = Str.split(field("W") ?? "", "\n")
+	const raised = /^PL\/pgSQL function ([^.(]+)\.([^(]+)\(.*\) line \d+ at RAISE$/u.exec(innermost ?? "")
+	const constraint = field("n")
+	if (raised !== null) {
+		return {
+			kind: "raise",
+			function: `${quoteIdent(defined(raised[1], "a frame's schema"))}.${quoteIdent(defined(raised[2], "a frame's function"))}`,
+			message: defined(field("M"), "a RAISE's message"),
+			constraint: constraint === undefined ? { kind: "unnamed" } : { kind: "named", name: constraint }
+		}
+	}
+	return {
+		kind: "constraint",
+		sqlstate: defined(Sqlstate.parse(error.sqlstate), "a refusal's SQLSTATE"),
+		relation: `${quoteIdent(defined(field("s"), "a refusal's schema"))}.${quoteIdent(defined(field("t"), "a refusal's table"))}`,
+		constraint: defined(constraint, "a refusal's constraint")
+	}
+}
 
 /** One member measured: a session's first call's entries and a later call's on the same session (`warm`), and its
  * bound. */
@@ -543,7 +631,7 @@ const explainedId = (
  * (`enter`), the last transaction's, but its SET CONSTRAINTS IMMEDIATE (`immediate`), a step of its frame. A session's
  * first lease's reap window read and seal, and a stand-up's transaction, come before it.
  */
-const ownTexts = (
+export const ownTexts = (
 	frontend: ReadonlyArray<FrontendMessage>,
 	enter: string,
 	immediate: WriteImmediate
@@ -699,6 +787,16 @@ export const measuredWorld = <F extends string>(
 			)).get("app"),
 			"the realized counts of the full world's role"
 		)
+		const realizedColds = defined(
+			(yield* Effect.orDie(
+				realizedColdPlansOf(
+					login,
+					snapshotValue(installed.snapshot, installed.installation),
+					login.workload
+				)
+			)).get("app"),
+			"the realized first plans of the full world's role"
+		)
 		const statements = defined(
 			(yield* Effect.orDie(
 				statementsOf(
@@ -720,6 +818,7 @@ export const measuredWorld = <F extends string>(
 		const enterName = file.value.prologue.enter.name
 		const schemas = [...installed.installation.names.installed]
 		const loginRole = installed.as(login).role
+		yield* flushable(substrate.admin, loginRole)
 		const db = yield* Effect.orDie(openServedDb(installed, login.roles.app, w.payload))
 		const loaded = yield* Effect.orDie(db.load(b.programs))
 		const out: Array<Measured> = []
@@ -746,7 +845,7 @@ export const measuredWorld = <F extends string>(
 					/** The call's entries, the database's reset before it, and its count as it ran. */
 					const once = (of: "first" | "warm") =>
 						Effect.gen(function* () {
-							const before = yield* tableRows(substrate.admin, schemas)
+							const before = yield* tableTuples(substrate.admin, schemas)
 							yield* statistics.query("SELECT public.pg_stat_statements_reset(0, $1::oid, 0)", [
 								dbid
 							])
@@ -774,12 +873,15 @@ export const measuredWorld = <F extends string>(
 								"SELECT s.queryid::text, s.query FROM public.pg_stat_statements AS s JOIN pg_catalog.pg_roles AS r ON r.oid = s.userid WHERE s.dbid = $1::oid AND s.calls > 0 AND s.toplevel AND r.rolname <> $2::text AND r.rolname <> $3::text",
 								[dbid, pgCluster.owner, loginRole]
 							)
-							const after = yield* tableRows(substrate.admin, schemas)
+							const window = tap.since(mark)
+							yield* flushed(pool)
+							const after = yield* tableTuples(substrate.admin, schemas)
 							const measured = entriesOf(rows, loginRole)
 							/**
 							 * A write's count as it ran, of the variant this Db runs by its claims, given its writes and
 							 * the texts its own statements sent (ownTexts); a read's is its bound.
 							 */
+							const realization = realizationOf(outcome, before, after, window, enterName, immediate)
 							const realized: RealizedEntries =
 								call.kind === "read"
 									? bound.kind === "bounded"
@@ -788,16 +890,7 @@ export const measuredWorld = <F extends string>(
 									: defined(
 											realizing.get(call.program),
 											`the realized count of ${call.program}`
-										)(db.ctx.claims)(
-											of,
-											outcome === "refused"
-												? { outcome }
-												: {
-														outcome,
-														writes: writesOf(before, after),
-														texts: ownTexts(tap.since(mark).frontend, enterName, immediate)
-													}
-										)
+										)(db.ctx.claims)(of, realization)
 							return {
 								outcome,
 								...measured,
@@ -810,7 +903,13 @@ export const measuredWorld = <F extends string>(
 									queryId: String(queryId),
 									query: String(query)
 								})),
-								realized
+								realized,
+								realizedCold: defined(
+									realizedColds.get(call.program),
+									`the realized first plans of ${call.program}`
+								)(db.ctx.claims)(
+									call.kind === "read" ? { outcome: "succeeds", writes: [], texts: 1 } : realization
+								)
 							}
 						})
 					return [yield* once("first"), yield* once("warm")] as const

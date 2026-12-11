@@ -35,6 +35,9 @@ import {
 	plannedEntry,
 	plannedQueries,
 	type RealizedEntries,
+	type RealizedPlans,
+	realizedColdPlans,
+	realizedPlans,
 	realizedQueries,
 	readCall,
 	sealQuery,
@@ -309,6 +312,61 @@ export type RealizedLogin = ReadonlyMap<
 >
 
 /**
+ * One call of a session as it ran (`realizedPlansLogin`): its member, by its name in its role's workload, the claims of
+ * the Db that made it, by which a change member runs one of its variants (adapter db/handles.ts variantOf), and its
+ * realization (PlannedRealization), a read's that it succeeded.
+ */
+export interface MemberCallRun {
+	readonly member: string
+	readonly claims: ReadonlySet<string>
+	readonly realization: PlannedRealization
+}
+
+/**
+ * Each role of a login, by its name, with what the calls it is given, made in order on one session of it, leave the
+ * session's backend holding of the bodies and plans grizzle compiles (engine program/planned.ts RealizedPlans).
+ */
+export type RealizedPlansLogin = ReadonlyMap<
+	string,
+	(calls: ReadonlyArray<MemberCallRun>) => RealizedPlans
+>
+
+/**
+ * What a session's calls of each role of `compiled` leave its backend holding (RealizedPlansLogin), by role (`rolesOf`):
+ * each read member's call and each change member's, of the variant its claims select (`realizedLogin`), walked in order
+ * (engine program/planned.ts realizedPlans).
+ */
+export const realizedPlansLogin = (compiled: SnapshotCompiled): RealizedPlansLogin => {
+	const graph = compiled.snapshot.derived.planned
+	return new Map(
+		Arr.map(rolesOf(compiled), (role) => {
+			const members = new Map(role.members)
+			return [
+				role.name,
+				(calls: ReadonlyArray<MemberCallRun>): RealizedPlans =>
+					realizedPlans(
+						graph,
+						role.session,
+						Arr.map(calls, (run) => {
+							const member = defined(members.get(run.member), `the member ${run.member} of ${role.name}`)
+							return {
+								call:
+									member.kind === "read"
+										? member.call
+										: role.writeCall(
+												variantOn(member.variants, (context) => run.claims.has(context)).entry
+													.compiled
+											),
+								realization: run.realization
+							}
+						})
+					)
+			] as const
+		})
+	)
+}
+
+/**
  * The realized count of each change member of `compiled` (RealizedLogin), by role and member (`rolesOf`): what a call
  * of it counts as it ran, which a test holds its measured entries equal to.
  */
@@ -338,6 +396,50 @@ export const realizedLogin = (compiled: SnapshotCompiled): RealizedLogin => {
 								] as const
 							]
 						: []
+				)
+			)
+		])
+	)
+}
+
+/**
+ * Each role of a login, by its name, each member of its workload by its name with what a session's first call of it
+ * made PostgreSQL compile and plan as it ran (engine program/planned.ts realizedColdPlans), of the variant a Db whose
+ * claims hold a fact of each context of `claims` runs, given its realization (PlannedRealization), a read's that it
+ * succeeded.
+ */
+export type RealizedColdLogin = ReadonlyMap<
+	string,
+	ReadonlyMap<string, (claims: ReadonlySet<string>) => (realization: PlannedRealization) => ColdPlans>
+>
+
+/** What a session's first call of each member of `compiled` compiled and planned as it ran (RealizedColdLogin), by
+ * role and member (`rolesOf`). */
+export const realizedColdLogin = (compiled: SnapshotCompiled): RealizedColdLogin => {
+	const graph = compiled.snapshot.derived.planned
+	return new Map(
+		Arr.map(rolesOf(compiled), (role) => [
+			role.name,
+			new Map(
+				Arr.map(
+					role.members,
+					([name, member]) =>
+						[
+							name,
+							(claims: ReadonlySet<string>) =>
+								(realization: PlannedRealization): ColdPlans =>
+									realizedColdPlans(
+										graph,
+										role.session,
+										member.kind === "read"
+											? member.call
+											: role.writeCall(
+													variantOn(member.variants, (context) => claims.has(context)).entry
+														.compiled
+												),
+										realization
+									)
+						] as const
 				)
 			)
 		])

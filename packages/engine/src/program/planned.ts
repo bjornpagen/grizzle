@@ -33,21 +33,27 @@ import { defined } from "@bjornpagen/grizzle-text/base/invariant"
 import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import type { PlanAdvice } from "#compiler/core/advice.ts"
 import { compareStrings } from "#compiler/core/order.ts"
+import type { Sqlstate } from "#compiler/core/sqlstate.ts"
+import { sqlstates } from "#compiler/core/sqlstate.ts"
+import { quoteIdent } from "#compiler/core/text.ts"
 import {
 	type IndexDemand,
 	joinDemand,
 	joinLock,
 	noIndexes,
 	noPins,
-	type PlannedBody,
 	type PlannedGraph,
 	type PlannedHolds,
 	type PlannedLock,
+	type PlannedRaise,
 	type PlannedReach,
 	type PlannedReachKey,
+	type PlannedStep,
 	type PlannedTrigger,
 	pinsOf,
+	type RaiseIdentity,
 	reachLocks,
+	type RunStep,
 	type ScanPins
 } from "#compiler/physical/planned/graph.ts"
 import type { LockTable, SqlStatement } from "#compiler/sql/ast.ts"
@@ -242,7 +248,7 @@ export const writeReserve = (
 	write: ServableWrite
 ): number => {
 	const met = [
-		...walkedOf(graph, session, writeCall(write, noPins), "first", "every").relations
+		...walkedOf(graph, session, writeCall(write, noPins), "first", bound).relations
 	].map(([relation, m]) => ({
 		m,
 		planned: defined(graph.relations[relation], `${relation}, a relation the installation holds`)
@@ -300,16 +306,21 @@ const fires = (trigger: PlannedTrigger, event: WriteEvent): boolean => {
 	)
 }
 
-/** A reach of a Db's own statements, as the graph's walk reads one, their scans pinned by `pins` (ScanPins). */
+/** A reach of a Db's own statements, as the graph's walk reads one: one run, which plans no PL/pgSQL site, its scans
+ * pinned by `pins` (ScanPins). */
 const plannedOf = (r: Reach, pins: ScanPins): PlannedReach => ({
-	queries: [],
-	raises: [],
-	calls: [...r.calls],
-	reads: [...r.relations],
-	types: [...r.types],
-	writes: r.writes,
-	locks: reachLocks(r, pins),
-	guarded: []
+	steps: [
+		{
+			kind: "run",
+			queries: [],
+			sites: [],
+			reads: [...r.relations],
+			types: [...r.types],
+			calls: [...r.calls],
+			writes: r.writes,
+			locks: reachLocks(r, pins)
+		}
+	]
 })
 
 /**
@@ -348,6 +359,55 @@ interface Met {
 	readonly written: boolean
 }
 
+/**
+ * The events a walk decides the judge's tests of its deltas by (Walk `may`), each by `eventKey`: a bound's, every
+ * event of every table (`every`), then those a walk before filled (`filled`), each of which may have written rows, so a
+ * test of one may hold; or a call's as it ran (`realized`), the events its realization says wrote rows, its own and
+ * those of every body behind it, each of which did, and no other, so a test of them holds or does not.
+ */
+type Holding =
+	| { readonly kind: "every" }
+	| { readonly kind: "filled"; readonly events: ReadonlySet<string> }
+	| { readonly kind: "realized"; readonly events: ReadonlySet<string> }
+
+/**
+ * The body a reach's sites are planned in (PlannedReach `sites`), as PostgreSQL compiles and caches it: a PL/pgSQL
+ * function's, by its printed name, or a trigger's, by its unit (PlannedTrigger `unit`), each keyed apart (`unitKey`); or
+ * none, a reach of no PL/pgSQL body, which plans no site.
+ */
+type Unit =
+	| { readonly kind: "function"; readonly name: string }
+	| { readonly kind: "trigger"; readonly unit: string }
+	| { readonly kind: "none" }
+
+/** A unit's key among a walk's (Walk `sites`, `compiled`). */
+const unitKey = (unit: Exclude<Unit, { readonly kind: "none" }>): string =>
+	unit.kind === "function" ? `function ${unit.name}` : `trigger ${unit.unit}`
+
+const noUnit: Unit = { kind: "none" }
+
+/**
+ * Where a walk stops (Walk `stop`): nowhere, a bound's walk and that of a call that succeeded, which run every step; or
+ * at the refusal a refused call's realization names (RealizedRefusal), which ends the call: the walk runs the steps
+ * before it in the order PostgreSQL runs them (PlannedReach), the refusal's own, and nothing after it.
+ */
+type Stop = { readonly kind: "none" } | { readonly kind: "at"; readonly refusal: RealizedRefusal }
+
+/** Whether the refusal `stop` names is a RAISE `raise` reports (RaiseIdentity). */
+const raisedBy = (refusal: RealizedRefusal, raise: RaiseIdentity): boolean => {
+	if (refusal.kind !== "raise" || refusal.function !== raise.function || refusal.message !== raise.message) {
+		return false
+	}
+	switch (raise.constraint.kind) {
+		case "named":
+			return refusal.constraint.kind === "named" && refusal.constraint.name === raise.constraint.name
+		case "unnamed":
+			return refusal.constraint.kind === "unnamed"
+		case "given":
+			return true
+	}
+}
+
 class Walk {
 	readonly entries: {
 		readonly [U in PlannedUser]: { readonly top: Set<number>; readonly nested: Set<number> }
@@ -356,7 +416,8 @@ class Walk {
 		role: { top: new Set(), nested: new Set() },
 		owner: { top: new Set(), nested: new Set() }
 	}
-	/** Each RAISE reached, by the user and level it runs at: one of them at most runs in a call. */
+	/** Each refusal a bound's walk reached, its queries by the user and level it runs at: one of them at most runs in a
+	 * call. A walk that stops (Stop) enters the one that refused instead, and records none. */
 	readonly raises: {
 		readonly [U in PlannedUser]: {
 			readonly top: Array<ReadonlyArray<number>>
@@ -386,28 +447,50 @@ class Walk {
 	 */
 	readonly relations = new Map<string, Met>()
 	/**
-	 * Each body the walk runs, by what PostgreSQL compiles or caches it by (its unit): a function's name, a trigger's
-	 * (PlannedTrigger `unit`), with what its first run compiles and plans (PlannedBody, `coldPlans`).
+	 * Each body a test of whose data the walk met (PlannedHolds `data`), by its name: a walk of a call as it ran meets
+	 * it undecided, and walks its branch as a bound's walk does, so its count is no call's as it ran (`realizedPlans`).
 	 */
-	readonly bodies = new Map<string, PlannedBody>()
+	readonly undecided = new Set<string>()
+	/** Each PL/pgSQL body the walk runs, by its unit (`unitKey`): each PostgreSQL compiles once a session. */
+	readonly compiled = new Set<string>()
+	/** Each site the walk's runs of each PL/pgSQL body plan (PlannedStep `sites`), by the body's unit (`unitKey`). */
+	readonly sites = new Map<string, Set<number>>()
+	/**
+	 * Each body the walk runs that PostgreSQL plans without compiling (PlannedBody `planned`), with its plans: an SQL
+	 * function's, by its name, each of whose statements functions.c keeps as a saved plan of its own (init_sql_fcache,
+	 * SaveCachedPlan), no SPI plan (`functionPlans`); and a foreign key's, by its constraint (PlannedTrigger `unit`),
+	 * each of whose queries ri_triggers.c prepares and keeps through SPI (ri_PlanCheck, SPI_keepplan; `keyPlans`).
+	 */
+	readonly functionPlans = new Map<string, number>()
+	readonly keyPlans = new Map<string, number>()
+	/** Whether the walk reached the refusal its Stop names, past which it walks nothing. */
+	stopped = false
+	/**
+	 * Whether the refusal it stopped at is a deferred foreign key's at COMMIT, whose refused write the shell diagnoses
+	 * with a flight of its own (adapter apply/run.ts unmatchedWitness, `refusedFrame`); every other refusal it answers
+	 * as the flight's own failure.
+	 */
+	diagnosed = false
 	readonly #graph: PlannedGraph
-	/** The events that may have written rows as the walk decides the judge's tests (`may`): every one, or those a walk
-	 * before filled. */
-	readonly #holding: ReadonlySet<string> | "every side"
+	/** The events that wrote rows as the walk decides the judge's tests (`may`, Holding). */
+	readonly #holding: Holding
 	/** The captures' firings the call may make as the walk decides their tests (`may`): those of a walk before, or none
 	 * known, every place among them possible. */
 	readonly #firings: number | "any"
+	readonly #stop: Stop
 	/** Each reach walked, by its key or, for a call's own statements', itself, with each user and level it ran at. */
 	readonly #walked = new Map<PlannedReach | PlannedReachKey, Set<string>>()
+	/**
+	 * The firings of deferred triggers the walk's writes queued, in the order they were queued, which COMMIT fires in
+	 * that order (`commit`; trigger.c afterTriggerInvokeEvents), a firing's own queued after every one before it.
+	 */
+	readonly #deferred: Array<() => void> = []
 
-	constructor(
-		graph: PlannedGraph,
-		holding: ReadonlySet<string> | "every side",
-		firings: number | "any"
-	) {
+	constructor(graph: PlannedGraph, holding: Holding, firings: number | "any", stop: Stop) {
 		this.#graph = graph
 		this.#holding = holding
 		this.#firings = firings
+		this.#stop = stop
 	}
 
 	/**
@@ -422,12 +505,20 @@ class Walk {
 		return at.includes(true) ? true : at.every((h) => h === false) ? false : undefined
 	}
 
-	/** Whether a write the walk holds of `table` at one of `events` may have written rows (`may`): false where none did. */
+	/**
+	 * Whether a write the walk holds of `table` at one of `events` wrote rows (`may`, Holding): false where none did; true
+	 * where the call as it ran did; undefined where a bound's walk holds one that may have.
+	 */
 	#wrote(table: string, events: ReadonlyArray<WriteEvent["kind"]>): boolean | undefined {
 		const holding = this.#holding
-		return holding === "every side" || events.some((e) => holding.has(eventKey(table, e)))
-			? undefined
-			: false
+		switch (holding.kind) {
+			case "every":
+				return undefined
+			case "filled":
+				return events.some((e) => holding.events.has(eventKey(table, e))) ? undefined : false
+			case "realized":
+				return events.some((e) => holding.events.has(eventKey(table, e)))
+		}
 	}
 
 	/** Whether `when` may hold at the `firing`th firing of a capture (`may`). */
@@ -451,6 +542,11 @@ class Walk {
 				const of = this.#mayAt(when.of, firing)
 				return of === undefined ? undefined : !of
 			}
+			case "data":
+				if (this.#holding.kind === "realized") {
+					this.undecided.add(when.body)
+				}
+				return undefined
 			case "and": {
 				const of = when.of.map((h) => this.#mayAt(h, firing))
 				return of.includes(false) ? false : of.every((h) => h === true) ? true : undefined
@@ -462,29 +558,34 @@ class Walk {
 		}
 	}
 
-	/** The reach of `key` in the graph's table of reaches (PlannedGraph `reaches`), walked as `reach` walks it. */
-	keyed(key: PlannedReachKey, user: PlannedUser, top: boolean, guards: Guards): void {
-		this.reach(
-			defined(this.#graph.reaches[key], `the planned reach ${key} the graph's table holds`),
-			user,
-			top,
-			key,
-			guards
-		)
+	/** The reach of `key` in the graph's table of reaches (PlannedGraph `reaches`). */
+	#reachOf(key: PlannedReachKey): PlannedReach {
+		return defined(this.#graph.reaches[key], `the planned reach ${key} the graph's table holds`)
+	}
+
+	/** The reach of `key` in the graph's table of reaches, walked as `reach` walks it. */
+	keyed(key: PlannedReachKey, user: PlannedUser, top: boolean, guards: Guards, unit: Unit): void {
+		this.reach(this.#reachOf(key), user, top, key, guards, unit)
 	}
 
 	/**
-	 * `reach`, its own queries run as `user` at the top level where `top`, everything they reach below it, once for each
-	 * user and level, by `by`, its key in the graph, or itself; its guarded branches as `guards` decides them (Guards).
+	 * `reach`, its steps in order (PlannedReach), its own queries run as `user` at the top level where `top`, everything
+	 * they reach below it, once for each user and level, by `by`, its key in the graph, or itself; its guarded branches as
+	 * `guards` decides them (Guards); its sites planned in the body `unit`, each unit's apart, since two bodies may reach
+	 * one reach of the graph; until the walk stops (`stopped`).
 	 */
 	reach(
 		reach: PlannedReach,
 		user: PlannedUser,
 		top: boolean,
 		by: PlannedReach | PlannedReachKey,
-		guards: Guards
+		guards: Guards,
+		unit: Unit
 	): void {
-		const at = `${user} ${String(top)} ${String(guards)}`
+		if (this.stopped) {
+			return
+		}
+		const at = `${unit.kind === "none" ? "" : unitKey(unit)} ${user} ${String(top)} ${String(guards)}`
 		const walked = this.#walked.get(by) ?? new Set<string>()
 		if (walked.has(at)) {
 			return
@@ -492,41 +593,153 @@ class Walk {
 		walked.add(at)
 		this.#walked.set(by, walked)
 		const level = top ? "top" : "nested"
-		const entries = this.entries[user][level]
-		for (const query of reach.queries) {
-			entries.add(query)
+		for (const step of reach.steps) {
+			if (this.stopped) {
+				return
+			}
+			switch (step.kind) {
+				case "run":
+					this.#run(step, user, level, unit)
+					break
+				case "loop":
+					this.#loop(step, user, top, guards, unit)
+					break
+				case "guarded": {
+					if (guards === "none") {
+						break
+					}
+					const may =
+						typeof guards === "number" ? this.#mayAt(step.when, guards) : this.may(step.when)
+					if (may !== false) {
+						this.keyed(step.reach, user, top, guards, unit)
+					}
+					break
+				}
+				case "refusal":
+					this.#refusal(step.refusal, user, top, unit)
+					break
+			}
 		}
-		for (const raise of reach.raises) {
-			this.raises[user][level].push(raise)
+	}
+
+	/**
+	 * A statement (PlannedStep `run`): its sites, its reads and casts, then its calls and writes in order, then its
+	 * queries, which pg_stat_statements counts as their execution ends (pgss_ExecutorEnd), none where a refusal stopped
+	 * the walk inside it.
+	 */
+	#run(step: RunStep, user: PlannedUser, level: "top" | "nested", unit: Unit): void {
+		this.#began(step, user, unit)
+		if (!this.stopped) {
+			this.#ended(step, user, level)
 		}
-		for (const name of reach.calls) {
-			this.call(name, user)
-		}
-		for (const lock of reach.locks) {
+	}
+
+	/** A statement begun (`#run`): its sites planned, its locks and reads and casts met, its calls and writes run. */
+	#began(step: RunStep, user: PlannedUser, unit: Unit): void {
+		this.#planned(unit, step.sites)
+		for (const lock of step.locks) {
 			this.met(lock, false)
 		}
-		for (const name of reach.reads) {
+		for (const name of step.reads) {
 			const relation = this.#graph.relations[name]
 			if (relation !== undefined) {
-				this.keyed(relation.read, user, false, "all")
+				this.keyed(relation.read, user, false, "all", noUnit)
 			}
 		}
-		for (const name of reach.types) {
+		for (const name of step.types) {
 			const domain = this.#graph.domains[name]
 			if (domain !== undefined) {
-				this.keyed(domain, user, false, "all")
+				this.keyed(domain, user, false, "all", noUnit)
 			}
 		}
-		for (const write of reach.writes) {
-			this.write(write.relation, write.event, user, true)
-		}
-		for (const branch of guards === "none" ? [] : reach.guarded) {
-			const may =
-				typeof guards === "number" ? this.#mayAt(branch.when, guards) : this.may(branch.when)
-			if (may !== false) {
-				this.keyed(branch.reach, user, top, guards)
+		for (const name of step.calls) {
+			this.call(name, user)
+			if (this.stopped) {
+				return
 			}
 		}
+		this.writes(
+			step.writes.map((w) => ({ relation: w.relation, event: w.event, rows: true })),
+			user
+		)
+	}
+
+	/** A statement ended (`#run`): its queries' executions counted. */
+	#ended(step: RunStep, user: PlannedUser, level: "top" | "nested"): void {
+		const entries = this.entries[user][level]
+		for (const query of step.queries) {
+			entries.add(query)
+		}
+	}
+
+	/** A loop (PlannedStep `loop`): its query begun, its body walked, its query ended where no refusal stopped the walk
+	 * inside the body. */
+	#loop(
+		step: Extract<PlannedStep, { readonly kind: "loop" }>,
+		user: PlannedUser,
+		top: boolean,
+		guards: Guards,
+		unit: Unit
+	): void {
+		this.#began(step.head, user, unit)
+		if (this.stopped) {
+			return
+		}
+		this.keyed(step.body, user, top, guards, unit)
+		if (!this.stopped) {
+			this.#ended(step.head, user, top ? "top" : "nested")
+		}
+	}
+
+	/**
+	 * A refusal a reach may run (PlannedRaise): a bound's walk records its queries apart (`raises`), since a call runs one
+	 * at most; a walk of a call that succeeded never enters it; a refused call's enters the one its refusal names, in the
+	 * body `unit`, and stops there.
+	 */
+	#refusal(refusal: PlannedRaise, user: PlannedUser, top: boolean, unit: Unit): void {
+		const stop = this.#stop
+		if (stop.kind === "at") {
+			if (refusal.raises.some((raise) => raisedBy(stop.refusal, raise))) {
+				this.keyed(refusal.reach, user, top, "all", unit)
+				this.stopped = true
+			}
+			return
+		}
+		if (this.#holding.kind !== "realized") {
+			this.raises[user][top ? "top" : "nested"].push([...new Set(this.#queriesOf(refusal.reach))])
+		}
+	}
+
+	/** Every query the reach of `key` may run, its guarded branches' and its refusals' among them. */
+	#queriesOf(key: PlannedReachKey): ReadonlyArray<number> {
+		return this.#reachOf(key).steps.flatMap((step) => {
+			switch (step.kind) {
+				case "run":
+					return step.queries
+				case "loop":
+					return [...step.head.queries, ...this.#queriesOf(step.body)]
+				case "guarded":
+					return this.#queriesOf(step.reach)
+				case "refusal":
+					return this.#queriesOf(step.refusal.reach)
+			}
+		})
+	}
+
+	/** `sites` planned in the body `unit` (`sites`): none but a PL/pgSQL body's has a site. */
+	#planned(unit: Unit, sites: ReadonlyArray<number>): void {
+		if (sites.length === 0) {
+			return
+		}
+		if (unit.kind === "none") {
+			throw new Error(`a reach no PL/pgSQL body runs plans the sites ${sites.join(", ")}`)
+		}
+		const key = unitKey(unit)
+		const planned = this.sites.get(key) ?? new Set<number>()
+		for (const site of sites) {
+			planned.add(site)
+		}
+		this.sites.set(key, planned)
 	}
 
 	/**
@@ -536,8 +749,8 @@ class Walk {
 	 * that succeeds none; the relations it reads none of the hot path's (`relations`).
 	 */
 	refusal(reach: PlannedReach, user: PlannedUser): void {
-		const refused = new Walk(this.#graph, this.#holding, this.#firings)
-		refused.reach(reach, user, false, reach, "all")
+		const refused = new Walk(this.#graph, this.#holding, this.#firings, { kind: "none" })
+		refused.reach(reach, user, false, reach, "all", noUnit)
 		for (const u of plannedUsers) {
 			for (const level of ["top", "nested"] as const) {
 				const queries = [...refused.entries[u][level]]
@@ -567,11 +780,41 @@ class Walk {
 				this.declared.add(name)
 				return
 			case "definer":
-				this.bodies.set(`function ${name}`, fn.body)
-				return this.keyed(fn.reach, "owner", false, "all")
-			case "invoker":
-				this.bodies.set(`function ${name}`, fn.body)
-				return this.keyed(fn.reach, caller, false, "all")
+			case "invoker": {
+				const user = fn.kind === "definer" ? "owner" : caller
+				const body = fn.body
+				switch (body.kind) {
+					case "refusal":
+						return this.#refusalBody(name, fn.reach, user)
+					case "plpgsql":
+						this.compiled.add(unitKey({ kind: "function", name }))
+						return this.keyed(fn.reach, user, false, "all", { kind: "function", name })
+					case "planned":
+						this.functionPlans.set(name, body.plans)
+						return this.keyed(fn.reach, user, false, "all", noUnit)
+				}
+			}
+		}
+	}
+
+	/**
+	 * A call of the refusal function `name` (PlannedBody `refusal`) by a statement run as `user`, which runs only as the
+	 * refusal that ends a call: a bound's walk records its queries apart (`raises`); a refused call's compiles it and
+	 * walks it where its refusal is the function's own RAISE, and stops; a call that succeeded never runs it.
+	 */
+	#refusalBody(name: string, key: PlannedReachKey, user: PlannedUser): void {
+		const stop = this.#stop
+		if (stop.kind === "at") {
+			if (stop.refusal.kind === "raise" && stop.refusal.function === name) {
+				const unit: Unit = { kind: "function", name }
+				this.compiled.add(unitKey(unit))
+				this.keyed(key, user, false, "all", unit)
+				this.stopped = true
+			}
+			return
+		}
+		if (this.#holding.kind !== "realized") {
+			this.raises[user].nested.push([...new Set(this.#queriesOf(key))])
 		}
 	}
 
@@ -587,10 +830,51 @@ class Walk {
 		)
 	}
 
-	/** A write of `relation` at `event` by `writer`: its rows' checks as the writer, its triggers as the owner. The write
-	 * keeps none of the relation's indexes itself: an INSERT releases those it opens, and how an UPDATE, a DELETE, a MERGE
-	 * or an INSERT's arbiter meets the relation its statement's own locks state (PlannedReach `locks`). */
-	write(relation: string, event: WriteEvent, writer: PlannedUser, rows: boolean): void {
+	/**
+	 * One statement's writes by `writer`, each of `relation` at `event`, having written rows where `rows`, in order: each
+	 * write's rows' checks as the writer, where a refusal of a constraint of the relation stops the walk; its row-level
+	 * triggers' deferred firings queued for COMMIT (`commit`) as its rows are written; then, at the statement's end, every
+	 * immediate firing of its writes, its writes' row-level ones in their order before any statement-level capture, as
+	 * PostgreSQL queues a statement's row events before its statement events and moves its deferred events to the
+	 * transaction's list before it fires its immediate ones (trigger.c AfterTriggerSaveEvent, AfterTriggerEndQuery,
+	 * afterTriggerMarkEvents), so a capture's arming of the judge queues it after them.
+	 */
+	writes(
+		writes: ReadonlyArray<{ readonly relation: string; readonly event: WriteEvent; readonly rows: boolean }>,
+		writer: PlannedUser
+	): void {
+		const immediate = { rows: new Array<() => void>(), statement: new Array<() => void>() }
+		for (const { relation, event, rows } of writes) {
+			this.#written(relation, event, writer, rows, immediate)
+			if (this.stopped) {
+				return
+			}
+		}
+		for (const firing of [...immediate.rows, ...immediate.statement]) {
+			firing()
+			if (this.stopped) {
+				return
+			}
+		}
+	}
+
+	/**
+	 * A write of `relation` at `event` by `writer` (`writes`): its rows' checks, its deferred firings queued, its
+	 * immediate ones added to `immediate`, its row-level ones before its statement-level captures (PlannedRelation
+	 * `triggers`, in their order of firing). The write keeps none of the relation's indexes itself: an INSERT releases
+	 * those it opens, and how an UPDATE, a DELETE, a MERGE or an INSERT's arbiter meets the relation its statement's own
+	 * locks state (RunStep `locks`).
+	 */
+	#written(
+		relation: string,
+		event: WriteEvent,
+		writer: PlannedUser,
+		rows: boolean,
+		immediate: { readonly rows: Array<() => void>; readonly statement: Array<() => void> }
+	): void {
+		if (this.stopped) {
+			return
+		}
 		this.met({ relation, cold: noIndexes, warm: noIndexes }, true)
 		if (rows) {
 			this.filled.add(eventKey(relation, event.kind))
@@ -600,47 +884,126 @@ class Walk {
 			return
 		}
 		if (rows && (event.kind === "insert" || event.kind === "update")) {
-			this.keyed(planned.row, writer, false, "all")
+			this.keyed(planned.row, writer, false, "all", noUnit)
+			const stop = this.#stop
+			if (
+				stop.kind === "at" &&
+				stop.refusal.kind === "constraint" &&
+				stop.refusal.sqlstate !== sqlstates.foreignKeyViolation &&
+				stop.refusal.relation === relation
+			) {
+				this.stopped = true
+				return
+			}
 		}
-		for (const trigger of planned.triggers) {
-			if (!fires(trigger, event) || !(rows || trigger.capture)) {
-				continue
+		for (const trigger of planned.triggers.filter((t) => fires(t, event) && (rows || t.capture))) {
+			const firing = (): void => this.#fire(trigger, rows)
+			if (trigger.fires === "deferred") {
+				this.#deferred.push(firing)
+			} else {
+				immediate[trigger.capture ? "statement" : "rows"].push(firing)
 			}
-			/** A capture's firing of rows is the next of the transaction's, its place deciding its log chaining. */
-			const guards: Guards = !trigger.capture ? "all" : rows ? (this.firings += 1) : "none"
-			for (const locked of trigger.locks) {
-				this.met(locked, false)
+		}
+	}
+
+	/** One firing of `trigger` (PlannedTrigger) by a write that wrote rows where `rows`, as the owner, at the top level
+	 * where it is deferred to COMMIT. */
+	#fire(trigger: PlannedTrigger, rows: boolean): void {
+		if (this.stopped) {
+			return
+		}
+		/** A capture's firing of rows is the next of the transaction's, its place deciding its log chaining. */
+		const guards: Guards = !trigger.capture ? "all" : rows ? (this.firings += 1) : "none"
+		for (const locked of trigger.locks) {
+			this.met(locked, false)
+		}
+		if (trigger.probes) {
+			this.probes.add(trigger.unit)
+		}
+		const unit: Unit = { kind: "trigger", unit: trigger.unit }
+		switch (trigger.body.kind) {
+			case "plpgsql":
+				this.compiled.add(unitKey(unit))
+				this.keyed(trigger.reach, "owner", trigger.fires === "deferred", guards, unit)
+				return
+			case "planned": {
+				this.keyPlans.set(trigger.unit, trigger.body.plans)
+				this.keyed(trigger.reach, "owner", trigger.fires === "deferred", guards, noUnit)
+				const stop = this.#stop
+				if (
+					stop.kind === "at" &&
+					stop.refusal.kind === "constraint" &&
+					stop.refusal.sqlstate === sqlstates.foreignKeyViolation &&
+					trigger.unit === `${stop.refusal.relation} ${quoteIdent(stop.refusal.constraint)}`
+				) {
+					this.stopped = true
+					this.diagnosed = trigger.fires === "deferred"
+				}
+				return
 			}
-			if (trigger.probes) {
-				this.probes.add(trigger.unit)
-			}
-			this.bodies.set(`trigger ${trigger.unit}`, trigger.body)
-			this.keyed(trigger.reach, "owner", trigger.fires === "deferred", guards)
+		}
+	}
+
+	/** COMMIT: every deferred firing queued (`write`), in order, each one's own queued firings after the rest, until the
+	 * walk stops. */
+	commit(): void {
+		for (let at = 0; at < this.#deferred.length && !this.stopped; at++) {
+			defined(this.#deferred[at], "a queued firing")()
 		}
 	}
 }
 
 /**
- * A call of a write as it ran (`realizedQueries`), by its outcome: one that succeeds, with each event its own
- * statements wrote rows of a table at (`writes`), by the table's printed name as a write names it (PlannedWrite
- * `relation`), its statements' every other write having written no row, so a statement-level trigger of it fires all
- * the same (a rule capture, PlannedTrigger `capture`), every row-level one and every row check none, and the texts its
- * own statements sent (`texts`), each prepared statement's once, the forms its facts selected (`partedTexts`); or one
- * refused, whose rows its rollback leaves no trace of, every write of its statements counted as one that may have
- * written rows and every text its statements can send. What the graph's guards decide, every entry below the top
- * level and every one as the owner, is counted of the realization alone, and its top-level entries as the role are its
- * frame's (`frameEntries`), its own texts' and those the walk reaches there.
+ * A call of a write as it ran (`realizedQueries`, `realizedPlans`), by its outcome: each event its statements and the
+ * bodies behind them wrote rows of a table at (`writes`), by the table's printed name as a write names it (PlannedWrite
+ * `relation`), a refused call's among them, which PostgreSQL counts whether its transaction commits or not
+ * (pgstat_relation.c AtEOXact_PgStat_Relations), its every other write having written no row, so a statement-level
+ * trigger of it fires all the same (a rule capture, PlannedTrigger `capture`), every row-level one and every row check
+ * none; the texts its own statements sent (`texts`), each prepared statement's once, the forms its facts selected
+ * (`partedTexts`); and a refused call's refusal (RealizedRefusal), where its walk stops. What the graph's guards decide,
+ * every entry below the top level and every one as the owner, is counted of the realization alone, and its top-level
+ * entries as the role are its frame's (`frameEntries`), its own texts' and those the walk reaches there.
  */
 export type PlannedRealization =
 	| {
 			readonly outcome: "succeeds"
-			readonly writes: ReadonlyArray<{
-				readonly relation: string
-				readonly event: "insert" | "update" | "delete"
-			}>
+			readonly writes: ReadonlyArray<RealizedWrite>
 			readonly texts: number
 	  }
-	| { readonly outcome: "refused" }
+	| {
+			readonly outcome: "refused"
+			readonly writes: ReadonlyArray<RealizedWrite>
+			readonly texts: number
+			readonly refusal: RealizedRefusal
+	  }
+
+/** An event a call wrote rows of a table at (PlannedRealization `writes`). */
+export interface RealizedWrite {
+	readonly relation: string
+	readonly event: "insert" | "update" | "delete"
+}
+
+/**
+ * What refused a call, as PostgreSQL's ErrorResponse reports it, which a walk stops at (program/planned.ts Stop): a RAISE
+ * of a body grizzle installs (`raise`; physical/planned/graph.ts RaiseIdentity), the function of the report context's
+ * innermost PL/pgSQL frame, which was at a RAISE, its message and its constraint field; or a constraint PostgreSQL
+ * checks itself (`constraint`), its SQLSTATE, the printed name of the relation the report names, and the constraint's
+ * name: a CHECK, a NOT NULL, a key's or an exclusion's of a write of the relation, or a foreign key's (23503) of the
+ * referencing relation, which its referential action raises (ri_triggers.c ri_ReportViolation).
+ */
+export type RealizedRefusal =
+	| {
+			readonly kind: "raise"
+			readonly function: string
+			readonly message: string
+			readonly constraint: { readonly kind: "named"; readonly name: string } | { readonly kind: "unnamed" }
+	  }
+	| {
+			readonly kind: "constraint"
+			readonly sqlstate: Sqlstate
+			readonly relation: string
+			readonly constraint: string
+	  }
 
 /** The entries of one call as it ran (`realizedQueries`): its count, of its outcome; or the declared functions it
  * reaches (PlannedQueries `declared`), whose bodies' queries grizzle cannot count. */
@@ -659,10 +1022,25 @@ export interface PlannedSession {
 }
 
 /**
- * Which of a call's own writes wrote rows as a walk counts them: every one (`every`), as the bound counts a call, and a
- * refused call as it ran; or those of a call that succeeded, each by its event and its table (`eventKey`).
+ * How a walk counts a call: as the bound counts it (`bound`), every write of its own having written rows; or as it ran
+ * (`realized`), its realization's writes having written rows and no other (PlannedRealization `writes`), and a refused
+ * call stopped at its refusal (Stop).
  */
-type Wrote = "every" | ReadonlySet<string>
+type Counted =
+	| { readonly kind: "bound" }
+	| { readonly kind: "realized"; readonly writes: ReadonlySet<string>; readonly stop: Stop }
+
+const bound: Counted = { kind: "bound" }
+
+/** A realization's count (Counted `realized`): its writes, each by `eventKey`, and its refusal's Stop. */
+const realizedCount = (realization: PlannedRealization): Counted => ({
+	kind: "realized",
+	writes: new Set(realization.writes.map((w) => eventKey(w.relation, w.event))),
+	stop:
+		realization.outcome === "refused"
+			? { kind: "at", refusal: realization.refusal }
+			: { kind: "none" }
+})
 
 /** A call walked (`walkOf`): its walk, or the declared functions it reaches (PlannedQueries `declared`). */
 type Walked =
@@ -671,27 +1049,26 @@ type Walked =
 
 /**
  * The walk of `call` as the session's call `of` makes it (see the header) under the installation's planned queries
- * `graph`, whose Db's own statements are `session`, its own writes having written rows as `wrote` says: the seal's
- * queries, walked from its statement as the login, which sends it, on a session's first call alone; the prologue's
- * and the call's on every call, the seal and the claims' entry each a definer's, the owner's; each declared function
- * it reaches among them (Walk `declared`), whose body the walk never enters.
+ * `graph`, whose Db's own statements are `session`, counted as `counted` says (Counted): the seal's queries, walked from
+ * its statement as the login, which sends it, on a session's first call alone; the prologue's and the call's on every
+ * call, the seal and the claims' entry each a definer's, the owner's, the call's writes' immediate triggers at their
+ * statements, then its COMMIT's deferred ones in their order (Walk `commit`); each declared function it reaches among
+ * them (Walk `declared`), whose body the walk never enters.
  */
 const walkedOf = (
 	graph: PlannedGraph,
 	session: PlannedSession,
 	call: PlannedCall,
 	of: CallOf,
-	wrote: Wrote
+	counted: Counted
 ): Walk => {
-	/** The walk of the call under the sides `holding` may hold rows (Walk `may`). */
-	const walkUnder = (
-		holding: ReadonlySet<string> | "every side",
-		firings: number | "any"
-	): Walk => {
-		const w = new Walk(graph, holding, firings)
+	const stop: Stop = counted.kind === "bound" ? { kind: "none" } : counted.stop
+	/** The walk of the call under the sides `holding` holds rows (Walk `may`). */
+	const walkUnder = (holding: Holding, firings: number | "any"): Walk => {
+		const w = new Walk(graph, holding, firings, stop)
 		if (of === "first") {
 			const sealReach = plannedOf(new ReachOf().statement(session.seal).reach(), noPins)
-			w.reach(sealReach, "login", false, sealReach, "all")
+			w.reach(sealReach, "login", false, sealReach, "all", noUnit)
 		}
 		for (const table of session.fence.tables) {
 			w.met({ relation: printObjectName(table), cold: noIndexes, warm: noIndexes }, false)
@@ -700,29 +1077,38 @@ const walkedOf = (
 			new ReachOf().statement(session.prologue.admitted).reach(),
 			noPins
 		)
-		w.reach(prologueReach, "role", false, prologueReach, "all")
-		w.refusal(plannedOf(new ReachOf().statement(session.prologue.refusal).reach(), noPins), "role")
-		/** The call's own statements: each write of them wrote rows where `wrote` says so. */
-		const callReach: PlannedReach = { ...plannedOf(call.reach, call.pins), writes: [] }
-		w.reach(callReach, "role", false, callReach, "all")
-		for (const write of call.reach.writes) {
-			w.write(
-				write.relation,
-				write.event,
-				"role",
-				wrote === "every" || wrote.has(eventKey(write.relation, write.event.kind))
-			)
+		w.reach(prologueReach, "role", false, prologueReach, "all", noUnit)
+		if (counted.kind === "bound") {
+			w.refusal(plannedOf(new ReachOf().statement(session.prologue.refusal).reach(), noPins), "role")
 		}
+		/** The call's own statements: each write of them wrote rows where `counted` says so. */
+		const callReach = plannedOf({ ...call.reach, writes: [] }, call.pins)
+		w.reach(callReach, "role", false, callReach, "all", noUnit)
+		w.writes(
+			call.reach.writes.map((write) => ({
+				relation: write.relation,
+				event: write.event,
+				rows: counted.kind === "bound" || counted.writes.has(eventKey(write.relation, write.event.kind))
+			})),
+			"role"
+		)
+		w.commit()
 		return w
 	}
 	/**
-	 * The walk under the sides its own writes fill, its fixed point from every side: each walk under the sides the walk
-	 * before filled fills a subset of them, since a guard that may not hold under fewer sides reaches no write it did not
-	 * reach under more, so the sides shrink to the call's own, the judge's upkeeps' writes closed over among them.
+	 * A bound's walk under the sides its own writes fill, its fixed point from every side: each walk under the sides the
+	 * walk before filled fills a subset of them, since a guard that may not hold under fewer sides reaches no write it did
+	 * not reach under more, so the sides shrink to the call's own, the judge's upkeeps' writes closed over among them. A
+	 * realized walk's sides are its realization's from the first (Holding `realized`), its fixed point over the captures'
+	 * firings alone.
 	 */
-	let walk = walkUnder("every side", "any")
+	const under = (filled: ReadonlySet<string>): Holding =>
+		counted.kind === "bound"
+			? { kind: "filled", events: filled }
+			: { kind: "realized", events: counted.writes }
+	let walk = walkUnder(counted.kind === "bound" ? { kind: "every" } : under(new Set()), "any")
 	for (;;) {
-		const next = walkUnder(walk.filled, walk.firings)
+		const next = walkUnder(under(walk.filled), walk.firings)
 		if (next.filled.size === walk.filled.size && next.firings === walk.firings) {
 			walk = next
 			break
@@ -741,9 +1127,9 @@ const walkOf = (
 	session: PlannedSession,
 	call: PlannedCall,
 	of: CallOf,
-	wrote: Wrote
+	counted: Counted
 ): Walked => {
-	const walk = walkedOf(graph, session, call, of, wrote)
+	const walk = walkedOf(graph, session, call, of, counted)
 	const [first, ...rest] = [...walk.declared].toSorted(compareStrings)
 	return first === undefined
 		? { kind: "walked", walk }
@@ -799,11 +1185,11 @@ export const plannedQueries = (
 	session: PlannedSession,
 	call: PlannedCall
 ): PlannedQueries => {
-	const first = walkOf(graph, session, call, "first", "every")
+	const first = walkOf(graph, session, call, "first", bound)
 	if (first.kind === "declared") {
 		return first
 	}
-	const warm = walkOf(graph, session, call, "warm", "every")
+	const warm = walkOf(graph, session, call, "warm", bound)
 	if (warm.kind === "declared") {
 		return warm
 	}
@@ -825,13 +1211,11 @@ export const plannedQueries = (
  * so the count is exact where the graph decides every branch the call met. `plannedQueries` is its greatest over every
  * realization, the budget. A read writes nothing and sends its one text, so its count as it ran is its bound.
  *
- * Three data-path decisions the realization does not carry, each counted at its greatest: a refused call's, which ends
- * at the RAISE that refuses it, whatever its statements would have reached or sent past it, the refused path no hot
- * path takes, its budget `plannedQueries`'s; a body's test of a query's own answer, a row probe's `IF FOUND` past its
- * violation query, which re-checks a candidate violation only where that query found one, the statement's own answer
- * that a realization would only restate; and a context source's read of the claims document, an InitPlan PostgreSQL
- * evaluates when a row first reaches it (sql/print.ts contextClaims), so its claims reader runs only where the
- * statement's rows reach the context, the rows' own decision.
+ * A refused call's walk stops at its refusal (RealizedRefusal), as PostgreSQL's run of it did, its frame's refused
+ * statements counted with it (`frameEntries`). Two data-path decisions the realization does not carry, each counted at
+ * its greatest: a body's test of the data no realization holds (PlannedHolds `data`); and a context source's read of
+ * the claims document, an InitPlan PostgreSQL evaluates when a row first reaches it (sql/print.ts contextClaims), so
+ * its claims reader runs only where the statement's rows reach the context, the rows' own decision.
  */
 export const realizedQueries = (
 	graph: PlannedGraph,
@@ -840,27 +1224,112 @@ export const realizedQueries = (
 	of: CallOf,
 	realization: PlannedRealization
 ): RealizedEntries => {
-	const walked = walkOf(
-		graph,
-		session,
-		call,
-		of,
-		realization.outcome === "succeeds"
-			? new Set(realization.writes.map((w) => eventKey(w.relation, w.event)))
-			: "every"
-	)
-	return walked.kind === "declared"
-		? walked
-		: {
-				kind: "counted",
-				entries: entriesOf(
-					walked.walk,
-					call,
-					of,
-					realization.outcome,
-					realization.outcome === "succeeds" ? realization.texts : call.texts
-				)
+	const walked = walkOf(graph, session, call, of, realizedCount(realization))
+	if (walked.kind === "declared") {
+		return walked
+	}
+	stoppedAt(walked.walk, realization)
+	return {
+		kind: "counted",
+		entries: entriesOf(
+			walked.walk,
+			call,
+			of,
+			walked.walk.diagnosed ? "refused" : "succeeds",
+			realization.texts
+		)
+	}
+}
+
+/** That a refused call's walk stopped at its refusal (Walk `stopped`): one that named no step of it is a refusal the
+ * graph does not hold, a defect of the graph. */
+const stoppedAt = (walk: Walk, realization: PlannedRealization): void => {
+	if (realization.outcome === "refused" && !walk.stopped) {
+		throw new Error(
+			`the refusal ${JSON.stringify(realization.refusal)} names no step of its call's walk: the planned graph holds no such refusal`
+		)
+	}
+}
+
+/** One call of a session as it ran (`realizedPlans`): its call, and its realization (PlannedRealization). */
+export interface SessionCall {
+	readonly call: PlannedCall
+	readonly realization: PlannedRealization
+}
+
+/**
+ * What a session's calls leave its backend holding of the bodies and plans grizzle compiles (`realizedPlans`): each
+ * PL/pgSQL body compiled, by its unit, function or trigger (`compiled`); each expression of each planned (`sites`), by
+ * its body's unit and its number in the body; each SQL function run, by its name, with its statements' plans
+ * (`functionPlans`, Walk); and each foreign key's check run, by its constraint, with its queries' plans (`keyPlans`).
+ * Or the declared functions a call reaches (PlannedQueries `declared`), whose bodies grizzle cannot count; or the
+ * bodies whose tests of the data a call met (PlannedHolds `data`), which no realization decides.
+ */
+export type RealizedPlans =
+	| {
+			readonly kind: "counted"
+			readonly compiled: ReadonlySet<string>
+			readonly sites: ReadonlyMap<string, ReadonlySet<number>>
+			readonly functionPlans: ReadonlyMap<string, number>
+			readonly keyPlans: ReadonlyMap<string, number>
+	  }
+	| Extract<PlannedQueries, { readonly kind: "declared" }>
+	| { readonly kind: "undecided"; readonly bodies: NonEmptyReadonlyArray<string> }
+
+/**
+ * What the calls `calls`, made in order on one session of the Db whose own statements are `session`, leave its backend
+ * holding (RealizedPlans), under the installation's planned queries `graph`: the union of what each call's walk runs,
+ * the first a session's first call (`walkedOf` of the session's first), every later one's warm, each walked under the
+ * writes it made (PlannedRealization `writes`, Walk `may`), since a body's tests of its deltas hold only of its own
+ * transaction's; a refused call's to its refusal (Stop), the refusal's own sites among them, its options' too, planned
+ * as the RAISE runs, which persist past the call's ROLLBACK as every plan of the session does (spi.c SPI_keepplan). PostgreSQL compiles each PL/pgSQL body once a session and
+ * plans each of its expressions once (plan_cache_mode force_generic_plan), however many calls run it.
+ */
+export const realizedPlans = (
+	graph: PlannedGraph,
+	session: PlannedSession,
+	calls: ReadonlyArray<SessionCall>
+): RealizedPlans => {
+	const compiled = new Set<string>()
+	const sites = new Map<string, Set<number>>()
+	const functionPlans = new Map<string, number>()
+	const keyPlans = new Map<string, number>()
+	const declared = new Set<string>()
+	const undecided = new Set<string>()
+	calls.forEach(({ call, realization }, at) => {
+		const walk = walkedOf(graph, session, call, at === 0 ? "first" : "warm", realizedCount(realization))
+		stoppedAt(walk, realization)
+		for (const name of walk.declared) {
+			declared.add(name)
+		}
+		for (const body of walk.undecided) {
+			undecided.add(body)
+		}
+		for (const unit of walk.compiled) {
+			compiled.add(unit)
+		}
+		for (const [unit, of] of walk.sites) {
+			const held = sites.get(unit) ?? new Set<number>()
+			for (const site of of) {
+				held.add(site)
 			}
+			sites.set(unit, held)
+		}
+		for (const [name, plans] of walk.functionPlans) {
+			functionPlans.set(name, plans)
+		}
+		for (const [unit, plans] of walk.keyPlans) {
+			keyPlans.set(unit, plans)
+		}
+	})
+	const [first, ...rest] = [...declared].toSorted(compareStrings)
+	if (first !== undefined) {
+		return { kind: "declared", functions: [first, ...rest] }
+	}
+	const [body, ...more] = [...undecided].toSorted(compareStrings)
+	return body === undefined
+		? { kind: "counted", compiled, sites, functionPlans, keyPlans }
+		: { kind: "undecided", bodies: [body, ...more] }
 }
 
 /**
@@ -963,7 +1432,7 @@ export const lockedRelations = (
 	session: PlannedSession,
 	call: PlannedCall
 ): LockedRelations => {
-	const walk = walkedOf(graph, session, call, "warm", "every")
+	const walk = walkedOf(graph, session, call, "warm", bound)
 	return lockedOf(compiledLocks(graph, walk), [...walk.declared])
 }
 
@@ -1036,16 +1505,6 @@ export type ColdPlans =
 	| { readonly kind: "counted"; readonly plans: number; readonly compiles: number }
 	| Extract<PlannedQueries, { readonly kind: "declared" }>
 
-/** What a body's first run plans: a PL/pgSQL body's every expression, another's every statement (PlannedBody). */
-const bodyPlans = (body: PlannedBody): number => {
-	switch (body.kind) {
-		case "plpgsql":
-			return body.expressions
-		case "planned":
-			return body.plans
-	}
-}
-
 /**
  * What a session's first call of `call` makes PostgreSQL compile and plan under the installation's planned queries
  * `graph`, whose Db's own statements are `session` (docs/reads-and-writes.md "A call's first plans are counted"): the
@@ -1064,19 +1523,43 @@ export const coldPlans = (
 	session: PlannedSession,
 	call: PlannedCall
 ): ColdPlans => {
-	const walked = walkOf(graph, session, call, "first", "every")
+	const walked = walkOf(graph, session, call, "first", bound)
+	return walked.kind === "declared" ? walked : firstPlansOf(walked.walk, call.texts)
+}
+
+/**
+ * What a session's first call of `call` made PostgreSQL compile and plan as it ran (`realization`; ColdPlans): what
+ * `coldPlans` counts of it, under the writes it made and the texts it sent, a refused call's to its refusal (Stop), so
+ * the count is its first call's where the graph decides every branch the call met; `coldPlans` is its greatest.
+ */
+export const realizedColdPlans = (
+	graph: PlannedGraph,
+	session: PlannedSession,
+	call: PlannedCall,
+	realization: PlannedRealization
+): ColdPlans => {
+	const walked = walkOf(graph, session, call, "first", realizedCount(realization))
 	if (walked.kind === "declared") {
 		return walked
 	}
-	const bodies = [...walked.walk.bodies.values()]
-	const frame =
-		queriesOf(loginFrame) +
-		queriesOf(sessionFrame) +
-		queriesOf(preparedLoginFrame) +
-		queriesOf(roleFrame)
-	return {
-		kind: "counted",
-		plans: frame + call.texts + bodies.reduce((sum, body) => sum + bodyPlans(body), 0),
-		compiles: bodies.filter((body) => body.kind === "plpgsql").length
-	}
+	stoppedAt(walked.walk, realization)
+	return firstPlansOf(walked.walk, realization.texts)
 }
+
+/** A first call's plans and compiles (ColdPlans) as `walk` runs it, its own statements sending `texts` texts. */
+const firstPlansOf = (walk: Walk, texts: number): ColdPlans => ({
+	kind: "counted",
+	plans: firstFrameQueries + texts + bodiesPlanned(walk),
+	compiles: walk.compiled.size
+})
+
+/** The queries a session's first call's frame plans (FrameStatement `query`): the reap window's read, the seal and the
+ * prologue's run. */
+const firstFrameQueries =
+	queriesOf(loginFrame) + queriesOf(sessionFrame) + queriesOf(preparedLoginFrame) + queriesOf(roleFrame)
+
+/** What the bodies `walk` runs plan: every site each PL/pgSQL body's runs plan, once each (Walk `sites`), and each
+ * other body's plans (Walk `functionPlans`, `keyPlans`). */
+const bodiesPlanned = (walk: Walk): number =>
+	[...walk.sites.values()].reduce((sum, sites) => sum + sites.size, 0) +
+	[...walk.functionPlans.values(), ...walk.keyPlans.values()].reduce((sum, plans) => sum + plans, 0)
