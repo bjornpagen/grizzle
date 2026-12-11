@@ -73,6 +73,14 @@ export const rules = programProperty({
 			reason:
 				"the hunt for normalize.ts's kill (TEST_SEED=101 with conflictOf naming the stated relation, at d339dead5 with RUN-DECISIONS; the floor stream seed 0x2e96c4dd, case 21, shrunk in 2926 candidates): one step, an apply through the query entry MyBooking over Booking, two of whose facts meet at a key of Booking, which grizzle's host normalization refuses as a key conflict on Booking's table before any SQL is sent (write/normalize.ts conflictOf); through an entry the facts are stated in MyBooking and keyed in Booking, which a whole entry's write never tells apart",
 			since: "2026-12-08"
+		},
+		{
+			token: ReplayToken(
+				"test/pg/world-model/rules.test.ts#rules:-:1.o.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.3.0.0.0.0.1.0.0.1.0.0.0.1.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0"
+			),
+			reason:
+				"Rooms installed: installation statement 98 held a MATERIALIZED CTE in a query that reads r2, the row of a correlated EXISTS around it, which the structural audit refuses (the full suite's red at 8f926915, rotating 0x656e3b84, case 1172; first bad e382cdb7). A membership's statement stands in its caller's EXISTS and a query inside a sub-link opens no WITH of its own (context.ts rootSublinkDepth, CteHolding)",
+			since: "2026-12-11"
 		}
 	],
 	kills: [

@@ -972,6 +972,25 @@ export interface CteTable<K> {
 export const freshCtes = <K>(): CteTable<K> => ({ defined: new Map(), ctes: new Set() })
 
 /**
+ * Where a query being lowered may hold what it reads more than once, as LowerContext openCtes gives it: `query`, a WITH
+ * of the query itself, `table`, at a scope inside no sub-link; or `inSublink`, none, the query standing inside a sub-link
+ * (an EXISTS, an ARRAY or a scalar sub-query of the statement, or anywhere in a membership, whose statement is its
+ * caller's EXISTS), where a WITH stops PostgreSQL pulling the sub-link up (src/backend/optimizer/plan/subselect.c
+ * convert_EXISTS_sublink_to_join refuses a cteList) and is derived again at each outer row it reads
+ * (src/backend/executor/nodeSubplan.c ExecScanSubPlan, nodeCtescan.c ExecReScanCteScan), so each read is lowered where
+ * it stands, at its own values. Every query-local holding a shape places (a region's key sets and the nodes its walks
+ * reach twice, a row site's, an existence test's sets at its left side's keys) is opened here, so none is expressible
+ * inside a sub-link (test/support/oracle/verify/sublinks.ts).
+ */
+export type CteHolding<K> =
+	| { readonly kind: "query"; readonly table: CteTable<K> }
+	| { readonly kind: "inSublink" }
+
+/** The WITH entries a holding opened (CteHolding), in definition order: none inside a sub-link. */
+export const heldCtes = <K>(holding: CteHolding<K>): ReadonlySet<Cte> =>
+	holding.kind === "query" ? holding.table.ctes : new Set()
+
+/**
  * The CTE `table` holds for `node` at `key`, defined at its first use: `body()`, its query, lowered once, its name and
  * columns `cx`'s, one per output name of `node`'s heading and then one per name `carried` holds, the columns its rows
  * carry beside the heading (semi-join/exists.ts perKey), `materialized` as given, entered last among `table`'s WITH
@@ -1068,7 +1087,8 @@ export type EvaluationLookup = (
 const hostsNone: EvaluationLookup = () => undefined
 
 /**
- * What the query being lowered is nested in: how many subquery expressions (EXISTS) enclose it, the feedback relations
+ * What the query being lowered is nested in: how many subquery expressions (EXISTS) enclose it, a membership's own
+ * statement one already (rootSublinkDepth), the feedback relations
  * of the recursions being lowered around it, the dispatch its nodes lower through, and the hosts of the evaluations its
  * field reads read. A scope is extended for a subtree, never changed and restored: PostgreSQL refuses a recursive
  * reference inside a subquery expression of its own recursive term (42P19), so a feedback scan lowered deeper than its
@@ -1193,6 +1213,24 @@ const templatesOf = (subject: ConservativeOptions["subject"]): DagTemplates => {
 	}
 }
 
+/**
+ * The sub-links a subject's statement stands in where its caller places it: a membership's one, its caller's EXISTS
+ * (write/entry/render.ts renderFilter), correlated with the row it is asked of in a policy, a precheck and a key probe;
+ * every other subject's none, a statement of its own.
+ */
+const rootSublinkDepth = (subject: ConservativeOptions["subject"]): number => {
+	switch (subject.kind) {
+		case "membership":
+			return 1
+		case "query":
+		case "write":
+		case "ruleRegion":
+		case "violationProbe":
+		case "readBack":
+			return 0
+	}
+}
+
 /** Where a lowering's first statement starts naming: a read-back's start and a membership's, every other statement's
  * r1 and c1. */
 const firstStart = (options: ConservativeOptions): NameSupplyStart =>
@@ -1257,7 +1295,7 @@ export class LowerContext {
 			indexVisits: 0
 		}
 		this.#scope = {
-			sublinkDepth: 0,
+			sublinkDepth: rootSublinkDepth(options.subject),
 			feedback: new Map(),
 			dispatch,
 			sharing: "unframed",
@@ -1303,6 +1341,13 @@ export class LowerContext {
 		return this.#scope.sublinkDepth
 	}
 
+	/** Where the query being lowered holds what it reads more than once (CteHolding): its own WITH inside no sub-link. */
+	openCtes<K>(): CteHolding<K> {
+		return this.#scope.sublinkDepth === 0
+			? { kind: "query", table: freshCtes() }
+			: { kind: "inSublink" }
+	}
+
 	/** The scope of a subquery expression (EXISTS) of the query being lowered. */
 	inSublink(): LowerContext {
 		return this.#within({ ...this.#scope, sublinkDepth: this.#scope.sublinkDepth + 1 })
@@ -1332,7 +1377,7 @@ export class LowerContext {
 	 */
 	atStatementRoot(dispatch: NodeDispatch): LowerContext {
 		return this.#within({
-			sublinkDepth: 0,
+			sublinkDepth: rootSublinkDepth(this.options.subject),
 			feedback: new Map(),
 			dispatch,
 			sharing: "unframed",

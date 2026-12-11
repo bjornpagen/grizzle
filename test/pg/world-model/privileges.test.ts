@@ -86,9 +86,23 @@ export const privilegesTamperMigrated = programProperty({
 			reason:
 				"the login web made SUPERUSER by hand, then grizzle drift with nothing pending: the executor ran it as grizzle migrate's runner (applyOnSession), whose survey refuses a login its identity may not alter at stage credentials, where grizzle drift (driftChecked) runs no file, signs no login in and reports the role attribute as drift, as the model wants (PRIV-TAMPER, R3-UTF8-2's red at 77873a8d; first bad 715632a7; execute/catalog.ts drift)",
 			since: "2026-12-10"
+		},
+		{
+			token: ReplayToken(
+				"test/pg/world-model/privileges.test.ts#privilegesTamperMigrated:24df664.f:0.1.g.2.1.2.2.1.1.3.3.2.1.2.3.3.2.2.0.3.2.1.3.1.3.3.2.2.0.0.2.h8u.0.1659.1281.3.0.3.0.1r.0.a.0.3.0.f.0.1.f.5.4.1.3.0.0.1.1.0.0.1.2.5l.0.3.1.0.3.2.2.0.1.0.1.1.1.0.3.1.8.6.0.1.8.0.8.1.0.3.0.1.1.1.1.1.g6c.1ef5.3.0.4.0.6m.0.3.6.1.0.0.0.0.1.1.0.0.2.0.13.1.a.0.0.1.1.0.0.0.1.0.a.2.0.1.2.2.0.1.1.0.1.0.0.3.1.7.3s.0.1.2.3.1.0.4.1.0.0.1.1.4mz.1.0.0.0.1.0.0.1.4.8.0.1.0.ll.2.2f.0.0.0.0.0.1.0.0.2.4.0.4.0.0.0.0.0.0.0.0.0.0.0.0.0.2.1.5.0.1.1.ood1cd.1.1qq4kz2.1.1f39hf.1.1tmvayk.1.10wckz.1.zfn1e7.1.19euqvp.1.1t658h1.1.8ojggd.1.1p92lan.1.h5217u.1.14yuwje.1.y8q96j.1.1fnrwds.1.nqonjn.1.9rcu5z.1.1jdlqd6.1.phv85p.1.9te6ox.1.1boty0r.1.f3nbr1.1.1fciopw.1.1fm9viz.1.1e48osw.1.1i213ej.1.q0t4vt.1.1jyhal4.1.17ihcp.1.7f6x6x.1.t5ld98.1.sgak6d.1.9yqy49.1.1kd3qc8.1.z5ysbv.1.rs03yb.1.1e8sr0m.1.1p3vong.1.5s918w.1.15w37a7.1.88kue6.1.sgyetd.1.1g7gw67.1.1oe46tv.1.rz139g.1.dwaxt9.1.gfuhxx.1.1iay6jy.1.8gmy45.1.y1r8yb.1.2hqhse.1.foa3ez.1.1rjt9ps.1.1wswptd.1.1do6lxy.1.1pl90ed.1.8fgaod.1.1lpe8a8.1.uvbris.1.1dig4cz.1.lclw37.1.dxc6sg.1.1vy5vuh.1.16j0djx.1.1w7txng.1.1xprjzy.1.jg6r5f.1.1qtjd0k.1.1tjvaid.1.n5yfgn.1.lopc9w.1.1rmskd1.1.n338g0.1.6a2f9z.1.1fcgk7o.1.5kwojj.1.mxfb06.1.juih6w.1.1s79ma4.1.jjv0rx.1.1xb33z1.1.1fv54c9.1.11eroeq.1.s0u715.1.1ep1bkw.1.12qzxyu.1.1pt69km.1.chwsw.1.1hr0k6q.1.1jy4zwe.1.ymbc5m.1.1oat2yb.1.hb2pxj.1.1088qgo.1.1ivdn8b.1.1aijpx8.1.12e0zaf.1.jvit01.1.1rstys7.1.1gju5xu.1.1b3tnkh.1.1ucqugh.1.2ygpf3.1.1yjuiet.1.1yorq2y.1.yvd91m.1.1ebfo9g.1.1org0ai.1.mdnhi.1.1ae40r.1.qjt9y8.1.rj3sxq.1.11xn2fy.1.1i238w6.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0"
+			),
+			reason:
+				"a writable query entry's membership over HTTPRoute and Doc under a Tenant claim, installed as gamma's key probes: the restriction walk held the membership row's VALUES, read twice in the region that reads HTTPRoute at the row's doc, as a MATERIALIZED CTE of that region's query, inside the probe's NOT EXISTS correlated with the probed row, which the structural audit refuses, a CTE derived again for every row the sub-link is read at (F-LOCKCUT's red at 8f926915, first bad e382cdb7). A membership's statement stands in its caller's EXISTS (context.ts rootSublinkDepth), and a query inside a sub-link opens no WITH of its own (context.ts CteHolding)",
+			since: "2026-12-11"
 		}
 	],
 	kills: [
+		{
+			file: "packages/engine/src/lower/conservative/context.ts",
+			original: '\t\tcase "membership":\n\t\t\treturn 1\n',
+			replacement: '\t\tcase "membership":\n\t\t\treturn 0\n',
+			why: "A membership's statement is lowered as a statement of its own, inside no sub-link (context.ts rootSublinkDepth), so its queries open a WITH where its caller's EXISTS reads them, and gamma's key probe holds the membership row's VALUES in a MATERIALIZED CTE inside its NOT EXISTS correlated with the probed row, which the structural audit refuses"
+		},
 		{
 			file: "test/support/worlds/execute/catalog.ts",
 			original:

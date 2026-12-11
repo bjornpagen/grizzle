@@ -15,12 +15,12 @@ import {
 	type ColumnEqualities,
 	columnIn,
 	type ColumnMap,
+	type CteTable,
 	definedAtFirstUse,
 	type Env,
 	equalitiesOver,
 	equalTo,
 	extendEnv,
-	freshCtes,
 	headingTargets,
 	type LowerContext,
 	namedMap,
@@ -110,8 +110,9 @@ export const existenceTest = (
 		})
 	}
 	const at = feedback || readsWhole(cx.options.subject) ? undefined : rightAtLeft(node)
-	if (at?.at === "keys") {
-		return atLeftKeys(cx, env, node, at.pairs, place)
+	const holding = cx.openCtes<"left" | "right">()
+	if (at?.at === "keys" && holding.kind === "query") {
+		return atLeftKeys(cx, env, node, at.pairs, place, holding.table)
 	}
 	const left = cx.source(node.left, env)
 	/** The right side sees the left's columns too: it may be correlated with them through outer references. */
@@ -156,8 +157,9 @@ export const existenceTest = (
 			pair: p,
 			entry: { column: p.right, value: equalTo(columnIn(left.map, p.left)) }
 		}))
+		const inside = cx.inSublink()
 		const placed = place(
-			cx,
+			inside,
 			node.right,
 			rightEnv,
 			entries.map((e) => e.entry)
@@ -167,7 +169,6 @@ export const existenceTest = (
 			entries.some(
 				(e) => e.pair.left === p.left && e.pair.right === p.right && placed.held.includes(e.entry)
 			)
-		const inside = cx.inSublink()
 		const right = inside.source(node.right, placed.env)
 		const heading = cx.narrowing.heading(node.right)
 		return withLeading(
@@ -272,14 +273,14 @@ const atLeftKeys = (
 	env: Env,
 	node: ExistenceTest,
 	pairs: NonEmptyReadonlyArray<ColumnPair>,
-	place: AtLeft
+	place: AtLeft,
+	table: CteTable<"left" | "right">
 ): Select => {
 	const leftHeading = cx.narrowing.heading(node.left)
 	const placed = env.restricted.get(node) ?? noRestriction
 	const leftRows = isNonEmpty(placed)
 		? heldAt(cx, env, node.left, placed, place)
 		: wholeRead(cx, env, node.left)
-	const table = freshCtes<"left" | "right">()
 	const leftCte = definedAtFirstUse(
 		cx,
 		node.left,

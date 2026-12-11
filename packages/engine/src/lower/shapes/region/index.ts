@@ -27,6 +27,7 @@ import {
 	type ColumnEqualities,
 	type ColumnValue,
 	columnIn,
+	type CteHolding,
 	type CteTable,
 	type InputSource,
 	type Env,
@@ -34,8 +35,8 @@ import {
 	equalTo,
 	extendEnv,
 	factSetCore,
-	freshCtes,
 	headingFacts,
+	heldCtes,
 	heldEnv,
 	heldUnder,
 	holdsInside,
@@ -482,8 +483,8 @@ export const regionLowerer =
 	(facts: ShapeFacts, once: (node: RelNode) => boolean): NodeLowerer<"MatchRegion"> =>
 	(node, cx, env) => {
 		const sites = correlatedSites(node)
-		const holding = freshCtes<RelNode>()
-		return withLeading(regionSelect(facts, once, node, cx, env, sites, holding), holding.ctes)
+		const holding = cx.openCtes<RelNode>()
+		return withLeading(regionSelect(facts, once, node, cx, env, sites, holding), heldCtes(holding))
 	}
 
 /**
@@ -498,7 +499,7 @@ const regionSelect = (
 	cx: LowerContext,
 	env: Env,
 	sites: ReadonlyArray<CorrelatedSite>,
-	holding: CteTable<RelNode>
+	holding: CteHolding<RelNode>
 ): Select => {
 	/** The restriction the region holds (context.ts restrictsInside), read where `restrictedParts` places it. */
 	const restriction = env.restricted.get(node) ?? noRestriction
@@ -628,7 +629,7 @@ const heldSources = (
 	node: NodeOf<"MatchRegion">,
 	env: Env,
 	restriction: ColumnEqualities,
-	holding: CteTable<RelNode>
+	holding: CteHolding<RelNode>
 ): Env => {
 	if (!isNonEmpty(restriction)) {
 		return env
@@ -661,7 +662,7 @@ const atSites = (
 	cx: LowerContext,
 	env: Env,
 	sites: ReadonlyArray<CorrelatedSite>,
-	held: CteTable<RelNode>
+	held: CteHolding<RelNode>
 ): Env => {
 	const placed = sites.map((site) => {
 		const equalities = site.restriction.map((r) => ({
@@ -898,7 +899,7 @@ const heldChain = (
 	steps: ReadonlyArray<ChainStep>,
 	fixed: ReadonlyArray<string>,
 	sites: ReadonlyArray<ChainSite>,
-	holding: CteTable<RelNode>
+	holding: CteHolding<RelNode>
 ): HeldChain | undefined => {
 	const [lead, ...rest] = steps
 	if (lead === undefined || steps.length < region.occurrences.length) {
@@ -971,11 +972,11 @@ const heldChain = (
 			before.map((p) => p.occurrence)
 		)
 		const scope = keyScope(region, s.occurrence, bindings)
-		return scope === undefined || !isNonEmpty(bindings)
+		return holding.kind === "inSublink" || scope === undefined || !isNonEmpty(bindings)
 			? otherwise
 			: {
 					read: "keyset",
-					keySet: keySetOf(cx, region, s.occurrence, bindings, scope, restriction, holding)
+					keySet: keySetOf(cx, region, s.occurrence, bindings, scope, restriction, holding.table)
 				}
 	}
 	const local = regionLocals(region)
@@ -1013,9 +1014,7 @@ const heldChain = (
 	 * it stands, derived there, never a set held once, `heldOnce`): at its key set where its evaluation may read a row it
 	 * does not deliver (ir/delivered.ts deliversEveryRowRead) and those rows may repeat its key (`repeats`), so each
 	 * key's rows are read once, d evaluations and a DISTINCT over the n rows before it where again for each row would
-	 * read n; else `read`, and so in a region lowered inside a sub-link (LowerContext sublinkDepth), where the key set's
-	 * WITH would stop PostgreSQL pulling the sub-link up and be derived again at each row it reads
-	 * (src/backend/optimizer/plan/subselect.c convert_EXISTS_sublink_to_join refuses a cteList).
+	 * read n; else `read`, and so in a region lowered inside a sub-link, which holds no WITH (`atKeySet`).
 	 */
 	const atRowsBefore = (
 		s: ChainStep,
@@ -1023,10 +1022,7 @@ const heldChain = (
 		keys: ReadonlyArray<FieldName>,
 		read: StepRead
 	): StepRead =>
-		cx.sublinkDepth === 0 &&
-		!heldOnce(s) &&
-		!deliversEveryRowRead(s.occurrence.source) &&
-		repeats(s, before)
+		!heldOnce(s) && !deliversEveryRowRead(s.occurrence.source) && repeats(s, before)
 			? atKeySet(s, before, keys, read)
 			: read
 	const readOf = (s: ChainStep, before: ReadonlyArray<ChainStep>): StepRead => {
@@ -1252,13 +1248,13 @@ const readAt = (
 	equalities: ColumnEqualities,
 	lateral: (node: RelNode, scope: Env) => InputSource
 ): InputSource => {
-	const own = freshCtes<RelNode>()
+	const own = cx.openCtes<RelNode>()
 	const rows = lateral(source, restrictedAt(cx, scope, source, equalities, own))
 	const item = rows.item
 	if (item.kind !== "derived") {
 		defect(`a source read at values (${source.kind} ${source.id}) read as a derived table`)
 	}
-	return { ...rows, item: { ...item, query: withLeading(item.query, own.ctes) } }
+	return { ...rows, item: { ...item, query: withLeading(item.query, heldCtes(own)) } }
 }
 
 /**
@@ -1271,7 +1267,7 @@ const restrictedAt = (
 	env: Env,
 	source: RelNode,
 	equalities: ColumnEqualities,
-	holding: CteTable<RelNode>
+	holding: CteHolding<RelNode>
 ): Env => {
 	const walked = pushedInto(cx, source, equalities, "held", holding)
 	return heldEnv(

@@ -28,6 +28,7 @@ import {
 	type ColumnEqualities,
 	columnIn,
 	type ColumnMap,
+	type CteHolding,
 	type CteTable,
 	emptyEnv,
 	type Env,
@@ -36,7 +37,6 @@ import {
 	equalitiesTo,
 	equalTo,
 	factSetCore,
-	freshCtes,
 	headingFacts,
 	heldEnv,
 	type InputSource,
@@ -231,25 +231,30 @@ export interface WalkPlacement {
 
 /**
  * The restriction `restrictionWalk` places under `root` (WalkPlacement) where `cx` lowers it, a node held under the root
- * held in `table`: the walk stops at each node `cx`'s statement evaluates once (LowerContext readsEvaluation), which is
- * read from its evaluation at the values, never held or derived again under the root.
+ * held in `holding`'s table where the root's query opened one (context.ts CteHolding), and lowered at each read where it
+ * stands inside a sub-link, its restriction its own there: the walk stops at each node `cx`'s statement evaluates once
+ * (LowerContext readsEvaluation), which is read from its evaluation at the values, never held or derived again under
+ * the root.
  */
 export const pushedInto = (
 	cx: LowerContext,
 	root: RelNode,
 	restriction: ColumnEqualities,
 	reach: WalkReach,
-	table: CteTable<RelNode>
+	holding: CteHolding<RelNode>
 ): WalkPlacement => {
 	const evaluated = (node: RelNode): boolean => cx.readsEvaluation(node)
 	const reaches = restrictionWalk(root, restriction, reach, evaluated)
 	return {
 		restricted: new Map(reaches.map((r) => [r.node, r.equalities] as const)),
-		held: new Map(
-			heldOnce(root, reaches)
-				.filter((r) => !evaluated(r.node))
-				.map((r) => [r.node, table] as const)
-		)
+		held:
+			holding.kind === "inSublink"
+				? new Map()
+				: new Map(
+						heldOnce(root, reaches)
+							.filter((r) => !evaluated(r.node))
+							.map((r) => [r.node, holding.table] as const)
+					)
 	}
 }
 
@@ -399,7 +404,7 @@ export class KeyedLowering {
 				column: n.name,
 				value: equalTo(col(keyRows.alias, n.column))
 			}))
-			const placed = pushedInto(cx, node, equalities, "once", freshCtes())
+			const placed = pushedInto(cx, node, equalities, "once", cx.openCtes())
 			const rows = cx.wrap(
 				inner(
 					cx,
@@ -452,7 +457,7 @@ export class KeyedLowering {
 				column: n.name,
 				value: equalTo(col(keyRows.alias, n.column))
 			}))
-			const placed = pushedInto(cx, node, equalities, "once", freshCtes())
+			const placed = pushedInto(cx, node, equalities, "once", cx.openCtes())
 			const within = heldEnv(restrictedEnv(env, placed.restricted), placed.held)
 			const rows = cx.wrapAs(this.#keyed(node, cx, within, equalities), heading, origin, true)
 			return select(factSetCore(headingFacts(heading, rows.map), [keyRows.item, rows.item], []))

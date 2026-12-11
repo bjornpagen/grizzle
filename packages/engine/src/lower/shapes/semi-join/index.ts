@@ -14,8 +14,8 @@ import {
 	type Env,
 	equalitiesOver,
 	equalTo,
-	freshCtes,
 	headingTargets,
+	heldCtes,
 	heldEnv,
 	heldUnder,
 	holdsInside,
@@ -172,7 +172,7 @@ export const readPerDrivingRow = (
  * so.
  */
 export const atRowWalk: AtLeft = (cx, node, env, restriction) => {
-	const holding = freshCtes<RelNode>()
+	const holding = cx.openCtes<RelNode>()
 	const placed = pushedInto(cx, node, restriction, "held", holding)
 	const within = heldEnv(
 		restrictedEnv(
@@ -184,5 +184,5 @@ export const atRowWalk: AtLeft = (cx, node, env, restriction) => {
 		),
 		placed.held
 	)
-	return { env: within, held: heldUnder(within, node, restriction), ctes: holding.ctes }
+	return { env: within, held: heldUnder(within, node, restriction), ctes: heldCtes(holding) }
 }

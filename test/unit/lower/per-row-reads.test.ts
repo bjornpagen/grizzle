@@ -129,8 +129,9 @@ export const aReadIsCachedExactlyWhereItMayReadARowItDoesNotDeliverAtRowsThatRep
 		kills: [
 			{
 				file: "packages/engine/src/lower/shapes/region/index.ts",
-				original: "\t\t!deliversEveryRowRead(s.occurrence.source) &&\n\t\trepeats(s, before)\n",
-				replacement: "\t\t!deliversEveryRowRead(s.occurrence.source)\n",
+				original:
+					"\t\t!heldOnce(s) && !deliversEveryRowRead(s.occurrence.source) && repeats(s, before)\n",
+				replacement: "\t\t!heldOnce(s) && !deliversEveryRowRead(s.occurrence.source)\n",
 				why: "A chain's step is read at its key set at rows holding each key once: the filter's read beside F at f, at k, each k once, reads F's rows into a CTE and their DISTINCT for nothing."
 			},
 			{
