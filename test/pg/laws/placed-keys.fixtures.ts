@@ -7,7 +7,7 @@ import { Array as Arr, Effect, Formatter, Option } from "effect"
 import { quoteIdent } from "#compiler/core/text.ts"
 import {
 	baselineRuleChecks,
-	definedRuleChecks,
+	definedChecks,
 	lawChecks
 } from "#compiler/deploy/snapshot/violation.ts"
 import { Logic } from "#compiler/public/compute.ts"
@@ -367,7 +367,7 @@ const written = (installed: Installed, drawn: PlacedCase): ReadonlyArray<string>
 /**
  * One case in its one transaction, which the case's end rolls back: the drawn state written through the captures, then
  * judged. The containment's violation query lowered by the oracle baseline, every derived relation it reads read
- * through its definition (deploy/snapshot/violation.ts definedRuleChecks), finds the state broken or not, the state the
+ * through its definition (deploy/snapshot/violation.ts definedChecks), finds the state broken or not, the state the
  * judge judges once its upkeep made each stored relation's table current, and the judge (SET CONSTRAINTS ALL IMMEDIATE)
  * must refuse exactly then, under an integrity SQLSTATE. The rule's check over every row, the one the migration that
  * installs it runs over tables its fill made current, reads each stored relation's table as the last COMMIT left it,
@@ -385,7 +385,10 @@ export const runPlaced = (
 			yield* connection.query(sql, [])
 		}
 		const installation = installed.installation
-		const [defined, ...moreDefined] = definedRuleChecks(installation)
+		const [defined, ...moreDefined] = definedChecks(
+			installation,
+			Arr.map(installation.laws.rules, (r) => r.law.id)
+		)
 		const [baseline, ...more] = baselineRuleChecks(installation)
 		assert.ok(
 			defined !== undefined &&

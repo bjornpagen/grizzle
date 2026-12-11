@@ -15,7 +15,7 @@ import type { Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Data, Effect, Formatter, Option, Record as Rec } from "effect"
 import { type PlanNode, planNodes, rowsRead } from "#bench/harness/explain.ts"
 import type { LawId } from "#compiler/core/ids.ts"
-import { definedRuleChecks, lawChecks } from "#compiler/deploy/snapshot/violation.ts"
+import { definedChecks, lawChecks } from "#compiler/deploy/snapshot/violation.ts"
 import { lawsOfConstraint } from "#compiler/ir/products.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"
 import { Logic } from "#compiler/public/compute.ts"
@@ -215,7 +215,8 @@ const expressedKinds = [1, 2] as const satisfies ReadonlyArray<Kind>
  * - The immutable judge's are closed and in no unit, so each rule is judged by its probes of the rows a write touches,
  *   a removal again a data step.
  * - The probed judge's are mutable, Node in the unit of its document and Expr and Tag, keyed by their start first
- *   (`startedKey`), in the unit of their start, so no rule is unit-local, and each is judged by its probes.
+ *   (`startedKey`), in the unit of their start, so no rule over Expr or Tag is unit-local, each judged by its probes,
+ *   while Fanout's and Leafed's checks, over Node alone, are their stored relations' native constraints.
  *
  * Reached reads a recursion, which no probe reads, so the sealed judge alone states it: a rule over a recursion compiles
  * only where every relation it reads sits in one sealed unit (analysis/theory/query.ts).
@@ -1331,13 +1332,24 @@ const ruleNameOf = (installation: Installation, law: LawId): RuleName | undefine
 	}
 }
 
-/** The rules `installation` states, whichever strategy discharges each. */
-const statedRules = (installation: Installation): ReadonlySet<RuleName> =>
-	new Set(
+/**
+ * The laws `installation` states a rule by, each with its rule's name, whichever strategy discharges it: the rule
+ * judge's, a stored relation's native constraint (Fanout and Leafed's checks over their stored relations, in the probed
+ * judge too, where Node alone sits in the unit of its document) or a containment's probes.
+ */
+const statedLaws = (installation: Installation): ReadonlyMap<LawId, RuleName> =>
+	new Map(
 		Arr.flatMap(installation.laws.theory.laws, (l) =>
-			Option.toArray(Option.fromUndefinedOr(ruleNameOf(installation, l.id)))
+			Option.fromUndefinedOr(ruleNameOf(installation, l.id)).pipe(
+				Option.map((rule) => [l.id, rule] as const),
+				Option.toArray
+			)
 		)
 	)
+
+/** The rules `installation` states, whichever strategy discharges each. */
+const statedRules = (installation: Installation): ReadonlySet<RuleName> =>
+	new Set(statedLaws(installation).values())
 
 /** The law of the rule or containment `rule` that `installation`'s judge holds, whichever strategy discharges it. */
 export const lawNamed = (installation: Installation, rule: RuleName): LawId =>
@@ -1381,8 +1393,9 @@ interface Side {
 
 /**
  * The rules every check of `sides`' laws finds broken in the state each side's session holds, one state on every side:
- * each law's violation query over every row, every derived relation it reads read through its definition, lowered by
- * the oracle baseline (deploy/snapshot/violation.ts definedRuleChecks), the state the judge judges whatever a stored
+ * the violation query over every row of each law that states a rule (`statedLaws`), whichever strategy discharges it, a
+ * stored relation's native check among them, every derived relation it reads read through its definition, lowered by
+ * the oracle baseline (deploy/snapshot/violation.ts definedChecks), the state the judge judges whatever a stored
  * relation's table holds before its upkeep runs. Where a side's derived relations are all live, each rule's check over
  * every row, the judge of the transaction that writes every row, which the migration that adds the rule runs
  * (violation.ts lawChecks), must find a row exactly when its whole check does; the sealed judge's checks over every row
@@ -1395,10 +1408,11 @@ const brokenIn = (sides: ReadonlyArray<Side>, where: string) =>
 		for (const { installed, session, judge } of sides) {
 			const installation = installed.installation
 			const found = new Set<LawId>()
-			for (const lawCheck of definedRuleChecks(installation)) {
+			const stated = statedLaws(installation)
+			for (const lawCheck of definedChecks(installation, [...stated.keys()])) {
 				const rows = yield* session.values(`SELECT EXISTS (${printStatement(lawCheck.query)})`, [])
 				if (rows[0]?.[0] === true) {
-					broken.add(defined(ruleNameOf(installation, lawCheck.law), `the rule of ${lawCheck.law}`))
+					broken.add(defined(stated.get(lawCheck.law), `the rule of ${lawCheck.law}`))
 					found.add(lawCheck.law)
 				}
 			}

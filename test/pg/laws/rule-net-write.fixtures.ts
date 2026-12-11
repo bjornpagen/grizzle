@@ -9,7 +9,7 @@ import type { LawId } from "#compiler/core/ids.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
 import {
 	baselineRuleChecks,
-	definedRuleChecks,
+	definedChecks,
 	lawChecks
 } from "#compiler/deploy/snapshot/violation.ts"
 import { lawsOfConstraint } from "#compiler/ir/products.ts"
@@ -654,7 +654,7 @@ const refusedLaws = (
  * Judges the state `session`'s transaction leaves against every rule's whole check, then runs the judge (SET
  * CONSTRAINTS ALL IMMEDIATE): it must refuse exactly when a whole check finds the state broken, under 23503 naming a
  * rule it finds broken. Answers whether it refused. The whole check the judge is held to reads every derived relation
- * through its definition (deploy/snapshot/violation.ts definedRuleChecks), the state the judge judges once its upkeep
+ * through its definition (deploy/snapshot/violation.ts definedChecks), the state the judge judges once its upkeep
  * made Media's table its definition's rows (Media is stored, its unit A's whole key, wider than its package); each
  * rule's check over every row reads Media's table as the last COMMIT left it, as the migration that adds the rule runs
  * it over tables its fill made current, so it is held to its violation query read as installed (baselineRuleChecks),
@@ -669,7 +669,10 @@ const judged = (installed: Installed, session: RawSession, where: string) =>
 				(found) => found[0]?.[0] === true
 			)
 		const broken = new Set<LawId>()
-		for (const check of definedRuleChecks(installation)) {
+		for (const check of definedChecks(
+			installation,
+			Arr.map(installation.laws.rules, (r) => r.law.id)
+		)) {
 			if (yield* foundBy(check.query)) {
 				broken.add(check.law)
 			}

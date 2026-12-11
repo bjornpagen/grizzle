@@ -22,7 +22,7 @@
  * runs the judge (SET CONSTRAINTS ALL IMMEDIATE).
  *
  * Oracle: the containment's violation query lowered by the oracle baseline over the state, every derived relation it
- * reads read through its definition (deploy/snapshot/violation.ts definedRuleChecks): the judge refuses exactly when it
+ * reads read through its definition (deploy/snapshot/violation.ts definedChecks): the judge refuses exactly when it
  * finds a row, under an integrity SQLSTATE; and the rule's check over every row finds a row exactly when the violation
  * query as installed (baselineRuleChecks) does, each reading a stored relation's table, the canonical relation of a
  * closed import of Typed's definition among them, as the last COMMIT left it.

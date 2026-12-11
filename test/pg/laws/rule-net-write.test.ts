@@ -13,7 +13,7 @@
  *   the rows the transaction logged netted as the judge nets them, which no statement that reads it deduplicates, holds
  *   no row twice; and every
  *   rule's whole check, its violation query lowered by the oracle baseline with every derived relation read through
- *   its definition (deploy/snapshot/violation.ts definedRuleChecks), judges the state first: the judge refuses exactly
+ *   its definition (deploy/snapshot/violation.ts definedChecks), judges the state first: the judge refuses exactly
  *   when one finds the state broken, under 23503 naming a rule it finds broken, and the transaction commits otherwise;
  *   and each rule's check over every row, the judge of the transaction that writes every row, which the migration that
  *   adds the rule runs (lawChecks), finds a row exactly when its whole check read as installed does

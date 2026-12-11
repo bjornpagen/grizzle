@@ -271,29 +271,30 @@ export const baselineRuleChecks = (installation: Installation): ReadonlyArray<Mi
 	return installation.laws.rules.map((r) => checkOf(installation, violations, stated, r.law.id))
 }
 
-/** A rule's violation query over every row as its definitions state it (`definedRuleChecks`). */
+/** A law's violation query over every row as its definitions state it (`definedChecks`). */
 export interface DefinedCheck {
 	readonly law: LawId
 	readonly query: Select
 }
 
 /**
- * Each rule over a query's violation query over every row, every derived relation it reads, at any depth, read through
+ * The violation query over every row of each law of `laws`, every derived relation it reads, at any depth, read through
  * its definition (analysis/schema.ts CheckedSchema expanded, ir/derived.ts servedDag), lowered by the oracle baseline:
- * the state the judge judges, which its upkeep makes every stored relation's table hold before any rule reads it
+ * the state the judge judges, which its upkeep makes every stored relation's table hold before any law reads it
  * (physical/ddl/rules.ts, phase A), read at any point of a transaction, where baselineRuleChecks reads a stored
- * relation's table as the last COMMIT left it. The judge's suites hold its verdicts to these, and the migration's check
- * over every row (lawChecks), which reads the tables, to baselineRuleChecks; the two agree wherever no stored relation a
- * rule reads has a holder the transaction wrote.
+ * relation's table as the last COMMIT left it. A law of any discharge has one, a rule over a query the judge holds and
+ * a check its stored relation's native constraint holds alike, so an oracle that reads the laws a schema states reads
+ * each by its meaning, whichever strategy holds it. The judge's suites hold its verdicts to these, and the migration's
+ * check over every row (lawChecks), which reads the tables, to baselineRuleChecks; the two agree wherever no stored
+ * relation a rule reads has a holder the transaction wrote.
  */
-export const definedRuleChecks = (installation: Installation): ReadonlyArray<DefinedCheck> => {
+export const definedChecks = (
+	installation: Installation,
+	laws: ReadonlyArray<LawId>
+): ReadonlyArray<DefinedCheck> => {
 	const violations = violationsOf(installation)
-	return installation.laws.rules.map((r): DefinedCheck => ({
-		law: r.law.id,
-		query: violationQuery(
-			installation,
-			r.law.id,
-			meaningOf(installation, violationOf(violations, r.law.id))
-		)
+	return laws.map((law): DefinedCheck => ({
+		law,
+		query: violationQuery(installation, law, meaningOf(installation, violationOf(violations, law)))
 	}))
 }

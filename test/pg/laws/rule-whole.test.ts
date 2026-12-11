@@ -125,6 +125,14 @@ export const aRuleOverASealedUnitIsJudgedWholeOverTheUnitsATransactionFoundedAsI
 				reason:
 					"A data step that removes a document whole, under the recursion over its roots: red at lane F-DELTA's e1910595, where the sealed judge read Reach's rows of the removed nodes after the bracket's re-check; green once the sealed upkeeps keep Reach by the unit form at every later run",
 				since: "2026-12-10"
+			},
+			{
+				token: ReplayToken(
+					"test/pg/laws/rule-whole.test.ts#aRuleOverASealedUnitIsJudgedWholeOverTheUnitsATransactionFoundedAsItsChecksAndItsProbedTwinJudgeIt:ffffff.4:1.0.0"
+				),
+				reason:
+					"A data step that removes a root's two children, leaving a node of kind 2 its own only child: the sealed judge rightly refused under Fanout's native check over its stored relation, but the checks read only the rules the rule judge holds, and Fanout's and Leafed's checks are native constraints in both judges, so they found nothing broken and called the refusal a disagreement (lane F-B-FANOUT at 5b9d35f5); now they read every law that states a rule, whichever strategy holds it (violation.ts definedChecks)",
+				since: "2026-12-11"
 			}
 		],
 		kills: [
