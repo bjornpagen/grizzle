@@ -211,5 +211,5 @@ export {
 	type SentStep,
 	servedStatements
 } from "#compiler/program/statements.ts"
-export { enterQuery, fenceQuery, sealQuery } from "#compiler/deploy/ledger/ledger.ts"
+export { enterQuery, fenceQuery, plannedEntry, sealQuery } from "#compiler/deploy/ledger/ledger.ts"
 export type { PlannedGraph } from "#compiler/physical/planned/graph.ts"

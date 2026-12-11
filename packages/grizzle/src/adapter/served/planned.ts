@@ -19,9 +19,8 @@ import {
 	variantsEntries
 } from "#compiler/plan/change.ts"
 import {
-	enterQuery,
-	fenceQuery,
 	type CallOf,
+	fenceQuery,
 	type LockedRelations,
 	lockedRelations,
 	type PlannedCall,
@@ -29,6 +28,7 @@ import {
 	type PlannedQueries,
 	type PlannedRealization,
 	type PlannedSession,
+	plannedEntry,
 	plannedQueries,
 	type RealizedEntries,
 	realizedQueries,
@@ -132,7 +132,7 @@ const rolesOf = (compiled: SnapshotCompiled): ReadonlyArray<RoleCalls> => {
 			name: role.schema.desc.name,
 			session: {
 				seal: sealQuery(schema),
-				prologue: enterQuery(schema, compiled.snapshot.planAdvice),
+				prologue: plannedEntry(schema, compiled.snapshot.planAdvice),
 				fence: fenceQuery(schema)
 			},
 			members: Arr.map(role.workload, (form) => [form.name, memberCall(form)] as const)

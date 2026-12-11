@@ -46,16 +46,14 @@ export const anAdmittedDbTransactionEntersNoRoutineOfTheSnapshotGuardAndAStaleOn
 		kills: [
 			{
 				file: "packages/engine/src/physical/ddl/ledger.ts",
-				original:
-					"\t\twhens: [{ when: headAdmits(schema, fingerprint), result: lit.bool(true) }],\n",
-				replacement: "\t\twhens: [{ when: lit.bool(false), result: lit.bool(true) }],\n",
+				original: "\twhens: [{ when: headAdmits(schema, fingerprint), result: lit.bool(true) }],\n",
+				replacement: "\twhens: [{ when: lit.bool(false), result: lit.bool(true) }],\n",
 				why: "Every Db transaction's entry calls the guard again, as before the head was read in the entry: an admitted read or write enters the guard once, and the property fails at its count."
 			},
 			{
 				file: "packages/engine/src/physical/ddl/ledger.ts",
-				original:
-					"\t\twhens: [{ when: headAdmits(schema, fingerprint), result: lit.bool(true) }],\n",
-				replacement: "\t\twhens: [{ when: lit.bool(true), result: lit.bool(true) }],\n",
+				original: "\twhens: [{ when: headAdmits(schema, fingerprint), result: lit.bool(true) }],\n",
+				replacement: "\twhens: [{ when: lit.bool(true), result: lit.bool(true) }],\n",
 				why: "The entry admits every Db whatever the head says: a read or write at another snapshot runs against a catalog it was not admitted at, where the property expects StaleSnapshot."
 			}
 		]

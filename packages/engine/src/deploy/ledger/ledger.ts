@@ -30,6 +30,7 @@ import { revokedFromPublic } from "#compiler/physical/ddl/definer.ts"
 import {
 	digestType,
 	fileNameType,
+	headAdmits,
 	type LedgerHeadColumn,
 	ledgerFilesTableName,
 	ledgerHeadColumns,
@@ -39,7 +40,8 @@ import {
 	ledgerPublishedTables,
 	ledgerTableName,
 	proofsTableName,
-	snapshotAdmission
+	snapshotAdmission,
+	snapshotRefusal
 } from "#compiler/physical/ddl/ledger.ts"
 import { claimsEntryName, sessionSealName } from "#compiler/physical/ddl/session.ts"
 import { namedIdent, qualifiedIdent } from "#compiler/physical/obligations/graph.ts"
@@ -1022,12 +1024,16 @@ const enteredAdvice: { readonly [M in PlanAdvice]: ReadonlyArray<Target> } = {
  * each of them, a prepared statement's cached for the session included, is made under it in whichever transaction
  * PostgreSQL makes it.
  */
-export const enterQuery = (schema: string, planAdvice: PlanAdvice): Select => {
+const enterOf = (
+	schema: string,
+	planAdvice: PlanAdvice,
+	admission: (fingerprint: Expr) => Expr
+): Select => {
 	const entered = enterParameters[planAdvice]
 	return provedSelect(
 		"oneRow",
 		[
-			targetAs(snapshotAdmission(schema, param(entered.number("snapshot"), types.text)), "c1"),
+			targetAs(admission(param(entered.number("snapshot"), types.text)), "c1"),
 			targetAs(
 				sessionCall(schema, claimsEntryName, [
 					param(entered.number("secret"), types.uuid),
@@ -1043,6 +1049,36 @@ export const enterQuery = (schema: string, planAdvice: PlanAdvice): Select => {
 		[]
 	)
 }
+
+/** A Db transaction's prologue statement over the ledger of `schema` under `planAdvice` (enterOf), admitting the
+ * transaction by the head's read, or refusing it by the guard (physical/ddl/ledger.ts snapshotAdmission). */
+export const enterQuery = (schema: string, planAdvice: PlanAdvice): Select =>
+	enterOf(schema, planAdvice, (fingerprint) => snapshotAdmission(schema, fingerprint))
+
+/**
+ * The prologue's entry as the planned bound walks it (program/planned.ts PlannedSession `prologue`), the statement an
+ * admitted transaction runs apart from the refusal only a refused one runs: `admitted`, the entry whose admission is
+ * the head's read alone (enterOf, headAdmits), which reaches exactly the routines and relations an admitted
+ * transaction's entry runs, the guard none of them; and `refusal`, the guard's call (snapshotRefusal), whose queries
+ * a refused call runs before the guard's RAISE ends it.
+ */
+export const plannedEntry = (
+	schema: string,
+	planAdvice: PlanAdvice
+): { readonly admitted: Select; readonly refusal: Select } => ({
+	admitted: enterOf(schema, planAdvice, (fingerprint) => headAdmits(schema, fingerprint)),
+	refusal: provedSelect(
+		"oneRow",
+		[
+			targetAs(
+				snapshotRefusal(schema, param(enterParameters[planAdvice].number("snapshot"), types.text)),
+				"c1"
+			)
+		],
+		[],
+		[]
+	)
+})
 
 /**
  * The prologue statement of a Db transaction over the ledger of `schema` (enterQuery), emitted, under the PlanAdvice

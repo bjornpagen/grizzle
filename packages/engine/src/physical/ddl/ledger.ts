@@ -197,7 +197,7 @@ const verdictName = "verdict"
  *
  *   coalesce((SELECT h.complete AND h.target = decode(<fingerprint>, 'hex') FROM <ledger head> AS h), false)
  */
-const headAdmits = (schema: string, fingerprint: Expr): Expr => {
+export const headAdmits = (schema: string, fingerprint: Expr): Expr => {
 	const head = "r1"
 	return firstNonNull([
 		{
@@ -213,45 +213,54 @@ const headAdmits = (schema: string, fingerprint: Expr): Expr => {
 }
 
 /**
+ * The refusal of a Db at `fingerprint` the head does not admit (headAdmits): the guard's call, from a scalar sub-query
+ * that answers no row it returns, since the guard refuses wherever the rule fails, and says why:
+ *
+ *   (SELECT false FROM "<schema>".__require_snapshot(<fingerprint>) AS r3(c1))
+ */
+export const snapshotRefusal = (schema: string, fingerprint: Expr): Expr => {
+	const guard = "r3"
+	return {
+		kind: "subquery",
+		query: simpleSelect(
+			[target(lit.bool(false))],
+			[
+				{
+					kind: "function",
+					call: qualifiedCall(
+						{ kind: "qualified", schema, name: snapshotGuardName, volatility: "VOLATILE" },
+						[fingerprint]
+					),
+					alias: guard,
+					columns: { kind: "named", names: ["c1"], ordinality: false },
+					lateral: false,
+					rows: "operand"
+				}
+			],
+			[]
+		)
+	}
+}
+
+/**
  * A Db transaction's admission at `fingerprint` (deploy/ledger/ledger.ts enterQuery), its entry's first target: true
- * where the head admits it (headAdmits), read as the login in the entry's own statement, else the guard's refusal, the
- * guard called from a scalar sub-query that answers no row it returns, since the guard refuses wherever the rule fails:
+ * where the head admits it (headAdmits), read as the login in the entry's own statement, else its refusal
+ * (snapshotRefusal):
  *
  *   CASE WHEN <admitted> THEN true ELSE (SELECT false FROM "<schema>".__require_snapshot(<fingerprint>) AS r3(c1)) END
  *
  * A CASE evaluates its ELSE only where no WHEN held (PostgreSQL 19 documentation, "Expression Evaluation Rules"), the
  * sub-query is an InitPlan PostgreSQL runs only where its value is read, and the guard is VOLATILE, so no plan folds
  * its call: a Db's every admitted transaction reads the head's one row in its entry and calls no routine, and only a
- * refused one enters the guard, as its owner, which says why. The backend's libraries are the seal's to check, once a
- * session (physical/ddl/session.ts libraryRefusals).
+ * refused one enters the guard, as its owner, which says why; the planned bound counts the guard's queries of a refused
+ * call alone (deploy/ledger/ledger.ts plannedEntry). The backend's libraries are the seal's to check, once a session
+ * (physical/ddl/session.ts libraryRefusals).
  */
-export const snapshotAdmission = (schema: string, fingerprint: Expr): Expr => {
-	const guard = "r3"
-	return {
-		kind: "case",
-		whens: [{ when: headAdmits(schema, fingerprint), result: lit.bool(true) }],
-		else: {
-			kind: "subquery",
-			query: simpleSelect(
-				[target(lit.bool(false))],
-				[
-					{
-						kind: "function",
-						call: qualifiedCall(
-							{ kind: "qualified", schema, name: snapshotGuardName, volatility: "VOLATILE" },
-							[fingerprint]
-						),
-						alias: guard,
-						columns: { kind: "named", names: ["c1"], ordinality: false },
-						lateral: false,
-						rows: "operand"
-					}
-				],
-				[]
-			)
-		}
-	}
-}
+export const snapshotAdmission = (schema: string, fingerprint: Expr): Expr => ({
+	kind: "case",
+	whens: [{ when: headAdmits(schema, fingerprint), result: lit.bool(true) }],
+	else: snapshotRefusal(schema, fingerprint)
+})
 
 /**
  * The snapshot guard's DDL: its CREATE FUNCTION, then the REVOKE EXECUTE ... FROM PUBLIC that follows it at once, as the

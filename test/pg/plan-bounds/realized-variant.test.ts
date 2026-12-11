@@ -21,7 +21,7 @@ import { assert } from "@bjornpagen/testing/assert"
  */
 import type { Reached } from "@bjornpagen/testing/features"
 import { boolean, finite } from "@bjornpagen/testing/gen"
-import { type Case, property } from "@bjornpagen/testing/property"
+import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Number as Num } from "effect"
 import { measuredWorld } from "#test/pg/plan-bounds/planned-queries.fixtures.ts"
 import {
@@ -81,7 +81,16 @@ export const aChangeMembersCountAsItRanIsTheVariantItsDbRuns = property.exhaust(
 		name: "pg_stat_statements, track all and track_planning on, every entry of the case's database one call on a brand-new backend made after its reset, by user and level"
 	},
 	show: Formatter.format,
-	kept: [],
+	kept: [
+		{
+			token: ReplayToken(
+				"test/pg/plan-bounds/realized-variant.test.ts#aChangeMembersCountAsItRanIsTheVariantItsDbRuns:-:1"
+			),
+			reason:
+				"a change member's first call made 5 entries as the owner at the nested level where its count as it ran was 7: the walk counted the snapshot guard's queries, which the entry runs only to refuse (deploy/ledger/ledger.ts plannedEntry; main bf35958b)",
+			since: "2026-12-11"
+		}
+	],
 	kills: [
 		{
 			file: "packages/engine/src/sql/transform.ts",

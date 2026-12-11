@@ -27,7 +27,7 @@ import { assert } from "@bjornpagen/testing/assert"
  */
 import type { Reached } from "@bjornpagen/testing/features"
 import { finite } from "@bjornpagen/testing/gen"
-import { type Case, property } from "@bjornpagen/testing/property"
+import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Number as Num } from "effect"
 import {
 	measured,
@@ -125,8 +125,25 @@ export const aCallMakesNoMoreStatementEntriesThanItsPlannedBound = property.exha
 			name: "pg_stat_statements, track all and track_planning on, every entry of the case's database one call on a brand-new backend made after its reset, by user and level"
 		},
 		show: Formatter.format,
-		kept: [],
+		kept: [
+			{
+				token: ReplayToken(
+					"test/pg/plan-bounds/planned-queries.test.ts#aCallMakesNoMoreStatementEntriesThanItsPlannedBound:-:0.0.0"
+				),
+				reason:
+					"a read's first call that succeeds made 12 entries where its count as it ran was 13: the walk counted the snapshot guard's verdict query, which the entry runs only to refuse (deploy/ledger/ledger.ts plannedEntry; main 52a502be through d75e0a0d)",
+				since: "2026-12-11"
+			}
+		],
 		kills: [
+			{
+				file: "packages/engine/src/program/planned.ts",
+				original:
+					'\t\tw.refusal(plannedOf(new ReachOf().statement(session.prologue.refusal).reach()), "role")\n',
+				replacement:
+					'\t\tconst refusalReach = plannedOf(new ReachOf().statement(session.prologue.refusal).reach())\n\t\tw.reach(refusalReach, "role", false, refusalReach, "all")\n',
+				why: "The guard's call, which the entry runs only to refuse, is walked as reached by every call: a read's first call that succeeds is counted one entry more than it made (the kept case)."
+			},
 			{
 				file: "packages/engine/src/physical/planned/graph.ts",
 				original: '\t\t\town.kind === "frame" || reads.field\n',

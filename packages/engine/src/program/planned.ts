@@ -411,6 +411,33 @@ class Walk {
 		}
 	}
 
+	/**
+	 * `reach`, run as `user` below the top level only where a call is refused, as a RAISE is (`raises`): walked apart,
+	 * its queries joined to each RAISE it reaches, each a run that ends there, or alone where it reaches none, by the
+	 * user and level each runs at, so a refused call counts the most new ones one of them adds (entriesOf) and a call
+	 * that succeeds none; the relations it reads none of the hot path's (`relations`).
+	 */
+	refusal(reach: PlannedReach, user: PlannedUser): void {
+		const refused = new Walk(this.#graph, this.#holding, this.#firings)
+		refused.reach(reach, user, false, reach, "all")
+		for (const u of plannedUsers) {
+			for (const level of ["top", "nested"] as const) {
+				const queries = [...refused.entries[u][level]]
+				const ends = refused.raises[u][level]
+				const runs = ends.length === 0 ? [queries] : ends.map((raise) => [...queries, ...raise])
+				for (const run of runs) {
+					const distinct = [...new Set(run)]
+					if (distinct.length > 0) {
+						this.raises[u][level].push(distinct)
+					}
+				}
+			}
+		}
+		for (const name of refused.declared) {
+			this.declared.add(name)
+		}
+	}
+
 	/** A call of the function `name` by `caller`: none where the installation installs no such function, a builtin's. */
 	call(name: string, caller: PlannedUser): void {
 		const fn = this.#graph.functions[name]
@@ -491,11 +518,12 @@ export type RealizedEntries =
 	| Extract<PlannedQueries, { readonly kind: "declared" }>
 
 /** A Db's own statements over its session, as the bound walks them: its session's seal (deploy/ledger/ledger.ts
- * sealQuery), sent once at the session's first lease, its transactions' prologue (enterQuery), and the fence each
- * transaction takes before it (fenceQuery), a LOCK, which plans no query and locks its tables alone. */
+ * sealQuery), sent once at the session's first lease, its transactions' prologue as an admitted transaction runs it
+ * and the refusal only a refused one runs (plannedEntry), and the fence each transaction takes before it (fenceQuery),
+ * a LOCK, which plans no query and locks its tables alone. */
 export interface PlannedSession {
 	readonly seal: SqlStatement
-	readonly prologue: SqlStatement
+	readonly prologue: { readonly admitted: SqlStatement; readonly refusal: SqlStatement }
 	readonly fence: LockTable
 }
 
@@ -534,8 +562,9 @@ const walkOf = (
 			const sealReach = plannedOf(new ReachOf().statement(session.seal).reach())
 			w.reach(sealReach, "login", false, sealReach, "all")
 		}
-		const prologueReach = plannedOf(new ReachOf().statement(session.prologue).reach())
+		const prologueReach = plannedOf(new ReachOf().statement(session.prologue.admitted).reach())
 		w.reach(prologueReach, "role", false, prologueReach, "all")
+		w.refusal(plannedOf(new ReachOf().statement(session.prologue.refusal).reach()), "role")
 		/** The call's own statements: each write of them wrote rows where `wrote` says so. */
 		const callReach: PlannedReach = { ...plannedOf(call.reach), writes: [] }
 		w.reach(callReach, "role", false, callReach, "all")
