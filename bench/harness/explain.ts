@@ -1039,6 +1039,16 @@ export const descentsOf = (n: PlanNode): number =>
 			? Arr.reduce(n.children, 0, (sum, child) => sum + descentsOf(child))
 			: 0
 
+/**
+ * The descents a whole plan made into indexes: each index-descending node's own (descentsOf), each counted once. A sum
+ * of descentsOf over every node counts each bitmap index scan twice, once itself and once in the bitmap that reads it.
+ */
+export const planDescents = (plan: PlanNode): number =>
+	Iterator.from(planNodes(plan)).reduce(
+		(sum, n) => sum + (indexDescending.has(n.nodeType) ? descentsOf(n) : 0),
+		0
+	)
+
 /** Rows the plan read from stored relations. */
 export const rowsRead = (plan: PlanNode): number => scanned(planNodes(plan).filter(storedScan))
 

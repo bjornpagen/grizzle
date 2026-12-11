@@ -4,7 +4,7 @@ import { assert } from "@bjornpagen/testing/assert"
 import { element, type Gen, int } from "@bjornpagen/testing/gen"
 import type { Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Record as Rec } from "effect"
-import { descentsOf, planNodes } from "#bench/harness/explain.ts"
+import { planDescents } from "#bench/harness/explain.ts"
 import { Logic } from "#compiler/public/compute.ts"
 import { bool, int4 } from "#compiler/public/fields.ts"
 import { param, query, type TermOf, v } from "#compiler/public/query.ts"
@@ -17,6 +17,7 @@ import {
 	servedRead,
 	servedRun,
 	standIn,
+	unadvisedRun,
 	type StateLoad
 } from "#test/support/advice.ts"
 import { ordinarySession } from "#test/support/ambient.ts"
@@ -239,13 +240,21 @@ const slotDescents = (holding: Holding, c: SlotCase): number =>
 	holding === "in their text's unit" ? 2 + 2 * c.media : 2 + 2 * c.media + c.unread
 
 /**
+ * The advice a read runs under: `carried`, its flight's, once the plan laws hold over it; `absent`, none, as an
+ * installation whose planAdvice is "absent" runs it, its order fixed by its statement's shape alone (each chain step
+ * after the lead a fenced LATERAL bound by the steps before it).
+ */
+type Advice = "carried" | "absent"
+
+/**
  * One case in its one transaction, which the case's end rolls back: document 1 and `beside` more stored, the tables
  * stood in the case's pg_class state, and the read of document 1 run under its carried advice once the plan laws hold
  * over it (test/support/advice.ts servedRun): its slots are document 1's, and its plan's index descents
- * (bench/harness/explain.ts descentsOf) are no more than slotDescents.
+ * (bench/harness/explain.ts planDescents) are no more than slotDescents.
  */
 export const runSlots = (
 	holding: Holding,
+	advice: Advice,
 	installed: Installed,
 	connection: CaseConnection,
 	c: SlotCase,
@@ -269,8 +278,11 @@ export const runSlots = (
 			worlds[holding].reads[c.order],
 			"the reply"
 		)
-		const plan = yield* servedRun(session, read, { doc: 1 })
-		const descents = planNodes(plan).reduce((sum, n) => sum + descentsOf(n), 0)
+		const plan =
+			advice === "carried"
+				? yield* servedRun(session, read, { doc: 1 })
+				: yield* unadvisedRun(session, read, { doc: 1 })
+		const descents = planDescents(plan)
 		assert.ok(
 			descents <= slotDescents(holding, c),
 			`${Formatter.format(c)}: the reply's plan made ${String(descents)} index descents at ${String(c.media)} slots, past ${String(slotDescents(holding, c))}\n${read.statement.sql}\n${read.scope.advice}`

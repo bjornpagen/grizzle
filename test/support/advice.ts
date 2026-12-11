@@ -1696,6 +1696,21 @@ export const servedRun = (
 	advisedRun(session, read.scope, read.scope.statements[0].sql, read.params(params))
 
 /**
+ * The statement `read` sends run at `params` with no advice in force, as an installation whose planAdvice is "absent"
+ * (one with no pg_plan_advice, PlanetScale's) runs it, in the transaction `session` holds open: the plan its shape alone
+ * fixes, a fenced step's order among it.
+ */
+export const unadvisedRun = (
+	session: HeldTransaction,
+	read: ServedRead,
+	params: Readonly<Record<string, unknown>>
+): Effect.Effect<PlanNode, SqlError | MalformedPlan> =>
+	Effect.andThen(
+		holdAdvice(session, ""),
+		advisedExplain(session, read.scope.statements[0].sql, read.params(params))
+	)
+
+/**
  * The role of `fixture`'s full world over `installed` (test/support/worlds.ts fullWorld), declaring `contexts`, those
  * the template that installed it declared: `fixture` rebuilt under the installation's declared name, as a full-world
  * template installs it (test/support/installed.ts fullVersion), and its login's one role, which every program of the

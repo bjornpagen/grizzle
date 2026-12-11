@@ -15,7 +15,7 @@
  * pg_class state (test/support/advice.ts PgClassState); the read run under its carried advice once the plan laws hold
  * over it.
  *
- * Oracle: its plan's index descents (bench/harness/explain.ts descentsOf, PostgreSQL's Index Searches) are at most
+ * Oracle: its plan's index descents (bench/harness/explain.ts planDescents, PostgreSQL's Index Searches) are at most
  * 2 + 2 × media, the document's key, the text's slots and one probe of each slot's target and of its file: linear in
  * the slots, whatever files of the package no slot names.
  *
@@ -62,7 +62,7 @@ export const aDocumentsMediaSlotsAreReadFromItsTextThroughEachSlotsTargetToItsFi
 			(drawn) =>
 				Effect.gen(function* () {
 					const { connection, value } = yield* stored
-					yield* runSlots("in their text's unit", value.installed, connection, drawn, c)
+					yield* runSlots("in their text's unit", "carried", value.installed, connection, drawn, c)
 				}),
 		oracle: {
 			kind: "universal",
@@ -104,7 +104,7 @@ export const aDocumentsMediaSlotsInNoUnitAreEachReadOnceBesideTheFileTheirTarget
 			(drawn) =>
 				Effect.gen(function* () {
 					const { connection, value } = yield* stored
-					yield* runSlots("in no unit", value.installed, connection, drawn, c)
+					yield* runSlots("in no unit", "carried", value.installed, connection, drawn, c)
 				}),
 		oracle: {
 			kind: "universal",
@@ -129,3 +129,37 @@ export const aDocumentsMediaSlotsInNoUnitAreEachReadOnceBesideTheFileTheirTarget
 			}
 		]
 	})
+
+/**
+ * The same read with no advice in force, as an installation whose planAdvice is "absent" (PlanetScale's) runs it: each
+ * chain step after the lead is a fenced LATERAL bound only by the steps before it, so the order the chain's reach
+ * derives holds by the statement's shape alone, in every pg_class state, its tables counted empty and analyzed among
+ * them.
+ */
+export const aDocumentsMediaSlotsInNoUnitAreEachReadOnceWithNoAdviceInForce = property.explore(
+	slotGen,
+	{
+		needs: { stored: Substrate.rolledBack(slotChainTemplate("in no unit")) },
+		situations,
+		check:
+			({ stored }, c) =>
+			(drawn) =>
+				Effect.gen(function* () {
+					const { connection, value } = yield* stored
+					yield* runSlots("in no unit", "absent", value.installed, connection, drawn, c)
+				}),
+		oracle: {
+			kind: "universal",
+			name: "linear descents with no advice: the read's index descents are at most 2 + its files + its slots, in any pg_class state"
+		},
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/lower/optimize/cte-policy/index.ts",
+				original: '\t\t\t\t: ordered.filter((c) => c.bound.rank === "key" || reaches(s, c.o))\n',
+				replacement: "\t\t\t\t: ordered\n",
+				why: "After the package's files every candidate is admitted: the slots are read beside each file in a fenced step, whatever advice is in force, and each target probed per pair."
+			}
+		]
+	}
+)
