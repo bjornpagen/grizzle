@@ -160,7 +160,7 @@ export const expectedWitnesses = (
 		case "contained":
 			return Arr.map(plan.arms, (arm) => ({
 				rows: arm.matches,
-				present: [...Arr.flatMap(plan.target, negatedOf), ...twiceOf(arm)],
+				present: [...twiceOf(arm), ...Arr.flatMap(plan.target, negatedOf)],
 				absent: [
 					...negatedOf(arm),
 					...Arr.flatMap(plan.target, (t) => [...t.matches, ...twiceOf(t)])

@@ -5573,8 +5573,11 @@ export interface Witness {
  * (`reads`), each its match binds, to a variable or to any other term, and each column a whole rule reads of it, so a
  * write that changes none of them changes nothing the witness reads of the row. Two fields of a witness's occurrences
  * that share a class hold one value in every violation through it: one variable of one arm, or two its matches tie
- * together, a definition's head to the term its match binds there, a negation's arm's head to the term it negates at, a
- * key's two facts at its terms, and a containment's source to its target at theirs. A field bound to any other term,
+ * together, a chosen rule's head to the term its match binds there and a key's two facts at its terms; and a variable
+ * of an arm read with every other arm of its definition (a negation's, a containment's target's, an aggregate's body's)
+ * takes the class of the first term it is tied to, its rows counting only where its arm delivers the fact, where that
+ * term holds its value, and joins no two classes of the scope reading it, and one no tie reaches takes none (Link). A
+ * field bound to any other term,
  * every field of an aggregate's read and of a whole rule's occurrences, has no class: none is stated equal to any other.
  */
 export interface WitnessOccurrence {
@@ -5595,31 +5598,68 @@ const unclassed = (read: RelationRead): WitnessOccurrence => ({
 const scopedVar = (scope: number, term: InferredExpr): string | undefined =>
 	term.kind === "var" ? `${scope} ${term.var}` : undefined
 
-/** Two scoped variables a witness holds one value at. */
-type Link = readonly [string, string]
+/**
+ * A scoped variable of a reading scope and one of an instance of an arm it reads. In a chosen rule's instance (an
+ * alternative's, Alternative `equal`) and between a key's two arms the two hold one value in every violation through
+ * the witness, and the link equates them. In an instance read with every other arm of its definition (a negation's, a
+ * containment's target's, an aggregate's body's, a definition's inside them, ScopedReads `ties`) the instance's rows
+ * matter to a violation only where its arm delivers the fact, so the link carries the outer variable's class into the
+ * instance and never the other way: an arm whose head states two fields with one variable equates nothing outside it
+ * (WitnessBuilder `built`). Such an instance's variable no tie reaches is quantified inside what reads it (no value of it
+ * delivers the negated fact), so it holds no one value in a violation and takes no class (Scopes `read`).
+ */
+type Link = readonly [outer: string, inner: string]
 
 /** The fresh scopes one rule's witnesses are built in: every instance of an arm its own. */
 class Scopes {
 	#next = 0
+	readonly #read = new Set<number>()
 	fresh(): number {
 		return this.#next++
 	}
+	/** A fresh scope of an instance read with every other arm of its definition (Link): its variables no tie carries a
+	 * class into are quantified inside what reads it, so they hold no one value in a violation and take no class. */
+	read(): number {
+		const scope = this.fresh()
+		this.#read.add(scope)
+		return scope
+	}
+	/** Whether the scoped variable `v` (scopedVar) is of a read instance's scope. */
+	readVar(v: string): boolean {
+		return this.#read.has(Number(v.slice(0, v.indexOf(" "))))
+	}
 }
 
-/**
- * The links a match of a definition, or a negation, makes between the terms it binds in the scope `outer` and the head
- * an arm of what it matches delivers there, in the arm's scope `inner`: each heading field both state as a variable.
- */
-const headLinks = (
-	outer: number,
+/** A term of a reading arm and the term of a read arm it states one value with. */
+type Tie = readonly [outer: InferredExpr, inner: InferredExpr]
+
+/** The ties a match of a definition, or a negation, makes: each term it binds with the term the read arm's head
+ * delivers at the same heading field. */
+const headTies = (
 	bindings: InferredBindings,
-	inner: number,
 	head: Readonly<Record<string, InferredExpr>>
-): ReadonlyArray<Link> =>
-	Object.entries(bindings).flatMap(([field, term]): ReadonlyArray<Link> => {
-		const from = scopedVar(outer, term)
+): ReadonlyArray<Tie> =>
+	Object.entries(bindings).flatMap(([field, term]): ReadonlyArray<Tie> => {
 		const at = head[field]
-		const to = at === undefined ? undefined : scopedVar(inner, at)
+		return at === undefined ? [] : [[term, at]]
+	})
+
+/** The ties of two arms' terms at each place: a containment's source and target arm, a key's two arms. */
+const termTies = (
+	from: ReadonlyArray<InferredExpr>,
+	to: ReadonlyArray<InferredExpr>
+): ReadonlyArray<Tie> =>
+	from.flatMap((term, i): ReadonlyArray<Tie> => {
+		const at = to[i]
+		return at === undefined ? [] : [[term, at]]
+	})
+
+/** The links ties make between the scope `outer` and an arm's instance in the scope `inner`: each tie both of whose
+ * terms are variables. */
+const tiedLinks = (outer: number, inner: number, ties: ReadonlyArray<Tie>): ReadonlyArray<Link> =>
+	ties.flatMap(([a, b]): ReadonlyArray<Link> => {
+		const from = scopedVar(outer, a)
+		const to = scopedVar(inner, b)
 		return from === undefined || to === undefined ? [] : [[from, to]]
 	})
 
@@ -5629,22 +5669,50 @@ interface ScopedMatch {
 	readonly scope: number
 }
 
-/** A negation an alternative states, with the scope its bindings' terms are in. */
+/**
+ * What an alternative reads negated, with the scope its terms are in: each arm of what it negates with the ties its
+ * instance is read at, every arm read, no choice made among them. A negation in an arm is one (`negatedArms`), and so is
+ * a containment's target beside its source's arm, each target arm tied to the source's terms at each place
+ * (`targetNegation`): a violation is a source fact no target arm delivers, the target negated at the source's terms.
+ */
 interface ScopedNegation {
-	readonly negation: Negation
+	readonly arms: NonEmptyReadonlyArray<TiedArm>
 	readonly scope: number
 }
+
+/** An arm a negation reads, and the ties of its instance to the negating scope. */
+interface TiedArm {
+	readonly arm: LiveArm
+	readonly ties: ReadonlyArray<Tie>
+}
+
+/** A negation of an arm, read in `scope`: each arm of what it negates tied at its head to the negated terms. */
+const negatedArms = (negation: Negation, scope: number): ScopedNegation => ({
+	scope,
+	arms: mapNonEmpty(negation.arms, (arm) => ({ arm, ties: headTies(negation.bindings, arm.head) }))
+})
+
+/** A containment's target as a negation beside a source arm whose terms `terms` are in `scope` (ScopedNegation): each
+ * target arm tied to the source's terms at its own. */
+const targetNegation = (
+	terms: ReadonlyArray<InferredExpr>,
+	to: NonEmptyReadonlyArray<SideArm>,
+	scope: number
+): ScopedNegation => ({
+	scope,
+	arms: mapNonEmpty(to, (arm) => ({ arm, ties: termTies(terms, arm.terms) }))
+})
 
 /**
  * An arm with each definition it matches (DefinedMatch) read through one of the definition's arms, at any depth: one
  * choice of a rule at every match of a definition, the facts of the arm being those of some choice. Its matches are
  * the arm's own and the chosen arms', in the arm's order, each with its scope, and its negations the arm's own, then the
- * chosen arms'; `links` ties each definition's match to the head of the arm chosen for it.
+ * chosen arms'; `equal` equates each definition's match with the head of the arm chosen for it.
  */
 interface Alternative {
 	readonly matches: ReadonlyArray<ScopedMatch>
 	readonly negated: ReadonlyArray<ScopedNegation>
-	readonly links: ReadonlyArray<Link>
+	readonly equal: ReadonlyArray<Link>
 }
 
 /**
@@ -5668,23 +5736,34 @@ const alternativesOf = (
 							return mapNonEmpty(alternativesOf(a, inner, scopes), (c) => ({
 								matches: [...p.matches, ...c.matches],
 								negated: [...p.negated, ...c.negated],
-								links: [...p.links, ...headLinks(scope, m.bindings, inner, a.head), ...c.links]
+								equal: [
+									...p.equal,
+									...tiedLinks(scope, inner, headTies(m.bindings, a.head)),
+									...c.equal
+								]
 							}))
 						})
 					)
 				: mapNonEmpty(partials, (p) => ({ ...p, matches: [...p.matches, { match: m, scope }] })),
-		[{ matches: [], negated: arm.negated.map((negation) => ({ negation, scope })), links: [] }]
+		[
+			{
+				matches: [],
+				negated: arm.negated.map((negation) => negatedArms(negation, scope)),
+				equal: []
+			}
+		]
 	)
 
-/** The matches some reads read, each with its scope, and the links that tie their scopes to the reading arm's. */
+/** The matches some reads read, each with its scope, and the ties of their scopes to the reading arm's, outermost
+ * first. */
 interface ScopedReads {
 	readonly matches: ReadonlyArray<ScopedMatch>
-	readonly links: ReadonlyArray<Link>
+	readonly ties: ReadonlyArray<Link>
 }
 
 const joinedReads = (reads: ReadonlyArray<ScopedReads>): ScopedReads => ({
 	matches: reads.flatMap((r) => r.matches),
-	links: reads.flatMap((r) => r.links)
+	ties: reads.flatMap((r) => r.ties)
 })
 
 /**
@@ -5703,39 +5782,36 @@ const scopedReadsAt = (
 			if (m.kind === "defined") {
 				return joinedReads(
 					m.arms.map((a) => {
-						const inner = scopes.fresh()
+						const inner = scopes.read()
 						const read = scopedReadsAt(a, inner, polarity, scopes)
 						return {
 							...read,
-							links: [...headLinks(scope, m.bindings, inner, a.head), ...read.links]
+							ties: [...tiedLinks(scope, inner, headTies(m.bindings, a.head)), ...read.ties]
 						}
 					})
 				)
 			}
-			return polarity === "positive" ? { matches: [{ match: m, scope }], links: [] } : noReads
+			return polarity === "positive" ? { matches: [{ match: m, scope }], ties: [] } : noReads
 		}),
-		...arm.negated.map((negation) => negationReads({ negation, scope }, polarity, scopes))
+		...arm.negated.map((negation) => negationReads(negatedArms(negation, scope), polarity, scopes))
 	])
 
-const noReads: ScopedReads = Object.freeze({ matches: [], links: [] })
+const noReads: ScopedReads = Object.freeze({ matches: [], ties: [] })
 
 /** What a negation's arms read at the polarity it turns `polarity` into, each in a fresh scope tied to its terms. */
 const negationReads = (n: ScopedNegation, polarity: Polarity, scopes: Scopes): ScopedReads =>
 	joinedReads(
-		n.negation.arms.map((a) => {
-			const inner = scopes.fresh()
-			const read = scopedReadsAt(a, inner, flipped(polarity), scopes)
-			return {
-				...read,
-				links: [...headLinks(n.scope, n.negation.bindings, inner, a.head), ...read.links]
-			}
+		n.arms.map(({ arm, ties }) => {
+			const inner = scopes.read()
+			const read = scopedReadsAt(arm, inner, flipped(polarity), scopes)
+			return { ...read, ties: [...tiedLinks(n.scope, inner, ties), ...read.ties] }
 		})
 	)
 
 /** What an alternative reads at `polarity`, at any depth: its matches positively, and its negations'. */
 const alternativeReads = (alt: Alternative, polarity: Polarity, scopes: Scopes): ScopedReads =>
 	joinedReads([
-		polarity === "positive" ? { matches: alt.matches, links: [] } : noReads,
+		polarity === "positive" ? { matches: alt.matches, ties: [] } : noReads,
 		...alt.negated.map((n) => negationReads(n, polarity, scopes))
 	])
 
@@ -5744,11 +5820,13 @@ const alternativeNegated = (alt: Alternative, polarity: Polarity, scopes: Scopes
 	joinedReads(alt.negated.map((n) => negationReads(n, polarity, scopes)))
 
 /**
- * One witness being built: the links its alternatives and its law make, and each occurrence by its relation and each
- * field's scoped variable, which `built` resolves into classes, one per set of variables the links tie together.
+ * One witness being built: the links its alternatives and its law equate (`equate`) and the ones that tie an instance
+ * read with every arm of its definition to the scope reading it (`tie`, outermost first), and each occurrence by its
+ * relation and each field's scoped variable, which `built` resolves into classes.
  */
 class WitnessBuilder {
-	readonly #links: Array<Link> = []
+	readonly #equal: Array<Link> = []
+	readonly #ties: Array<Link> = []
 	readonly #scopes: Scopes
 	constructor(scopes: Scopes) {
 		this.#scopes = scopes
@@ -5756,24 +5834,19 @@ class WitnessBuilder {
 	get scopes(): Scopes {
 		return this.#scopes
 	}
-	link(links: ReadonlyArray<Link>): void {
-		appendAll(this.#links, links)
+	equate(links: ReadonlyArray<Link>): void {
+		appendAll(this.#equal, links)
 	}
-	/** Each term of `from`, in its scope, tied to the one at its place in `to`, in its own. */
-	terms(
-		from: { readonly scope: number; readonly terms: ReadonlyArray<InferredExpr> },
-		to: { readonly scope: number; readonly terms: ReadonlyArray<InferredExpr> }
-	): void {
-		from.terms.forEach((term, i) => {
-			const a = scopedVar(from.scope, term)
-			const at = to.terms[i]
-			const b = at === undefined ? undefined : scopedVar(to.scope, at)
-			if (a !== undefined && b !== undefined) {
-				this.#links.push([a, b])
-			}
-		})
+	tie(links: ReadonlyArray<Link>): void {
+		appendAll(this.#ties, links)
 	}
-	/** The witness of its occurrences, each stored match's fields resolved into the classes its links make. */
+	/**
+	 * The witness of its occurrences, each stored match's fields resolved into classes: the links it equates join their
+	 * variables' classes; then each tie, outermost first, puts its inner variable in its outer variable's class while the
+	 * inner one is alone in its own, so an instance's variable takes the class of the first term it is tied to and no
+	 * instance joins two classes of the scope that reads it. Its rows count where it delivers the negated or matched
+	 * fact, and there every term it is tied to holds its variable's value.
+	 */
 	built(parts: {
 		readonly rows: NonEmptyReadonlyArray<PendingOccurrence>
 		readonly present: ReadonlyArray<PendingOccurrence>
@@ -5792,7 +5865,7 @@ class WitnessBuilder {
 			}
 			return root
 		}
-		for (const [a, b] of this.#links) {
+		for (const [a, b] of this.#equal) {
 			const [ra, rb] = [find(a), find(b)]
 			if (ra === rb) {
 				continue
@@ -5801,15 +5874,25 @@ class WitnessBuilder {
 			parent.set(small, large)
 			size.set(large, (size.get(large) ?? 1) + (size.get(small) ?? 1))
 		}
+		for (const [outer, inner] of this.#ties) {
+			const root = find(outer)
+			if (parent.has(inner) || size.has(inner) || root === inner) {
+				continue
+			}
+			parent.set(inner, root)
+			size.set(root, (size.get(root) ?? 1) + 1)
+		}
 		const classes = new Map<string, number>()
 		const resolve = (o: PendingOccurrence): WitnessOccurrence => ({
 			relation: o.relation,
 			reads: o.reads,
 			fields: new Map(
-				o.fields.map(([field, v]) => [
-					field,
-					classes.getOrInsertComputed(find(v), () => classes.size)
-				])
+				o.fields.flatMap(([field, v]) => {
+					const root = find(v)
+					return this.#scopes.readVar(root)
+						? []
+						: [[field, classes.getOrInsertComputed(root, () => classes.size)] as const]
+				})
 			)
 		})
 		return {
@@ -5852,8 +5935,8 @@ const groupedOccurrences = (
 		match.kind !== "grouped"
 			? []
 			: match.groups.body.flatMap((arm) => {
-					const inner = b.scopes.fresh()
-					b.link(headLinks(scope, match.bindings, inner, arm.head))
+					const inner = b.scopes.read()
+					b.tie(tiedLinks(scope, inner, headTies(match.bindings, arm.head)))
 					const reads = joinedReads([
 						scopedReadsAt(arm, inner, "positive", b.scopes),
 						scopedReadsAt(arm, inner, "negative", b.scopes)
@@ -5889,7 +5972,7 @@ const readOccurrences = (
 	b: WitnessBuilder,
 	reads: ScopedReads
 ): ReadonlyArray<PendingOccurrence> => {
-	b.link(reads.links)
+	b.tie(reads.ties)
 	return reads.matches.flatMap(({ match, scope }) =>
 		match.kind === "stored" ? [storedOccurrence(match, scope)] : []
 	)
@@ -5905,7 +5988,7 @@ const groupedAt = (b: WitnessBuilder, alt: Alternative): ReadonlyArray<PendingOc
 		alternativeReads(alt, "positive", b.scopes),
 		alternativeReads(alt, "negative", b.scopes)
 	])
-	b.link(reads.links)
+	b.tie(reads.ties)
 	return groupedOccurrences(b, reads.matches)
 }
 
@@ -5931,10 +6014,39 @@ const armsAt = (
 	})
 
 /**
- * The witnesses of a rule (Witness): one per alternative (`alternativesOf`) of an arm of a check's side and of a
- * containment's source, each beside every alternative of the target, its terms tied to the source's, and one per pair
- * of alternatives of a key's side, each with itself and with every one after it, each instance in scopes of its own and
- * the two tied at the key's terms. A whole rule's one witness is its every read, unclassed.
+ * The witnesses of a breaking side's arms, one per alternative (`armsAt`), each with the negations `beside` adds to its
+ * arm's own: its matches its rows, what it reads negatively at any depth absent, what it reads positively under a
+ * negation present, and the occurrences of the aggregates it reads at any depth both (`groupedAt`).
+ */
+const breakingWitnesses = (
+	arms: NonEmptyReadonlyArray<SideArm>,
+	beside: (at: ArmAt) => ReadonlyArray<ScopedNegation>,
+	scopes: Scopes
+): NonEmptyReadonlyArray<Witness> =>
+	mapNonEmpty(armsAt(arms, scopes), (at) => {
+		const alt: Alternative = { ...at.alt, negated: [...at.alt.negated, ...beside(at)] }
+		const b = new WitnessBuilder(scopes)
+		b.equate(alt.equal)
+		return b.built({
+			rows: matched(b, alt.matches),
+			present: [
+				...readOccurrences(b, alternativeNegated(alt, "positive", scopes)),
+				...groupedAt(b, alt)
+			],
+			absent: [
+				...readOccurrences(b, alternativeReads(alt, "negative", scopes)),
+				...groupedAt(b, alt)
+			]
+		})
+	})
+
+/**
+ * The witnesses of a rule (Witness): one per alternative (`alternativesOf`) of an arm of a check's side, and of a
+ * containment's source, beside which the target is a negation at the source's terms (`targetNegation`), read as every
+ * negation is, each target arm once, no choice made among the arms of any union it reads; and one per pair of
+ * alternatives of a key's side, each with itself and with every one after it, each instance in scopes of its own and
+ * the two tied at the key's terms. A whole rule's one witness is its every read, unclassed. The work is each witness's
+ * own size: its alternative's matches, and every arm its negations and its target read, unfolded once.
  */
 export const witnesses = (rule: QueryRule): NonEmptyReadonlyArray<Witness> => {
 	const scopes = new Scopes()
@@ -5964,51 +6076,13 @@ export const witnesses = (rule: QueryRule): NonEmptyReadonlyArray<Witness> => {
 			]
 		}
 		case "check":
-			return mapNonEmpty(armsAt(rule.side.arms, scopes), ({ alt }) => {
-				const b = new WitnessBuilder(scopes)
-				b.link(alt.links)
-				return b.built({
-					rows: matched(b, alt.matches),
-					present: [
-						...readOccurrences(b, alternativeNegated(alt, "positive", scopes)),
-						...groupedAt(b, alt)
-					],
-					absent: [
-						...readOccurrences(b, alternativeReads(alt, "negative", scopes)),
-						...groupedAt(b, alt)
-					]
-				})
-			})
+			return breakingWitnesses(rule.side.arms, () => [], scopes)
 		case "contained":
-			return mapNonEmpty(armsAt(rule.from.arms, scopes), (from) => {
-				const b = new WitnessBuilder(scopes)
-				b.link(from.alt.links)
-				const target = armsAt(rule.to.arms, scopes).map((t) => {
-					b.link(t.alt.links)
-					b.terms(from, t)
-					return {
-						present: readOccurrences(b, alternativeReads(t.alt, "negative", scopes)),
-						absent: readOccurrences(b, alternativeReads(t.alt, "positive", scopes)),
-						grouped: groupedAt(b, t.alt)
-					}
-				})
-				const grouped = target.flatMap((t) => t.grouped)
-				return b.built({
-					rows: matched(b, from.alt.matches),
-					present: [
-						...target.flatMap((t) => t.present),
-						...grouped,
-						...readOccurrences(b, alternativeNegated(from.alt, "positive", scopes)),
-						...groupedAt(b, from.alt)
-					],
-					absent: [
-						...readOccurrences(b, alternativeReads(from.alt, "negative", scopes)),
-						...groupedAt(b, from.alt),
-						...target.flatMap((t) => t.absent),
-						...grouped
-					]
-				})
-			})
+			return breakingWitnesses(
+				rule.from.arms,
+				(from) => [targetNegation(from.terms, rule.to.arms, from.scope)],
+				scopes
+			)
 		case "key": {
 			return flatMapNonEmpty(armsAt(rule.side.arms, scopes), (first, i) => {
 				const [head, ...tail] = armsAt(rule.side.arms, scopes).slice(i)
@@ -6017,9 +6091,9 @@ export const witnesses = (rule: QueryRule): NonEmptyReadonlyArray<Witness> => {
 				}
 				return mapNonEmpty([head, ...tail], (other) => {
 					const b = new WitnessBuilder(scopes)
-					b.link(first.alt.links)
-					b.link(other.alt.links)
-					b.terms(first, other)
+					b.equate(first.alt.equal)
+					b.equate(other.alt.equal)
+					b.equate(tiedLinks(first.scope, other.scope, termTies(first.terms, other.terms)))
 					return b.built({
 						rows: extendNonEmpty(matched(b, first.alt.matches), matched(b, other.alt.matches)),
 						present: [

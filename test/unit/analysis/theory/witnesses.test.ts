@@ -13,7 +13,8 @@
  * - Witnesses: a check has one per breaking arm, its rows the arm's matches, every occurrence, its absences its negated
  *   arms' matches, its presences the matches under two negations; a containment one per source arm, its rows the arm's
  *   matches, its absences the arm's negated matches then every target arm's matches and its matches under two
- *   negations, its presences every target arm's negated matches then the arm's matches under two negations; a key one
+ *   negations, its presences the arm's matches under two negations then every target arm's negated matches, the target
+ *   one more negation of the arm; a key one
  *   per pair of breaking arms, an arm with itself and with every later arm, its rows both arms' matches, its absences
  *   both arms' negated matches, its presences both arms' matches under two negations. Each list is a multiset in the
  *   plan's order, so an occurrence counted once for two fails. Every occurrence reads each field its match binds, to a
