@@ -86,6 +86,12 @@ export const anUpkeepReadsAClosedImportAtTheUnitsItsWriteWrote = property.explor
 			original: '\t\t\tyield* bare.query("ROLLBACK TO SAVEPOINT the_founding", [])\n',
 			replacement: "",
 			why: "Forward's founded upkeep explained after Structure's in one savepoint: the judge statements Structure's explanation ran stand, Forward's INSERT among them, so Forward's is explained a second time over the same deltas, which the judge never runs, and its stored rows stand before it."
+		},
+		{
+			file: "packages/engine/src/physical/ddl/rules.ts",
+			original: '\t\t\tadditions: insertingRows(unitRows(form), "fresh")\n',
+			replacement: '\t\t\tadditions: insertingRows(unitRows(form), "held")\n',
+			why: "A founded upkeep's INSERT withholds each row by a probe of the stored relation's key, which at a fresh unit no stored row stands at finds nothing: Structure's upkeep reads 2 rows by 3 index descents, past twice the founded package's names."
 		}
 	]
 })
