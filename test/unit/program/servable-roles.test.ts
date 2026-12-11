@@ -59,6 +59,7 @@ const fieldsOf = (o: object): ReadonlyArray<string> => Rec.keys(o)
 const servableFields = fieldsOf({
 	binding: true,
 	clocked: true,
+	flight: true,
 	frontend: true,
 	immediate: true,
 	locks: true,

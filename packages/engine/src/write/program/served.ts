@@ -52,6 +52,7 @@ import type { WriteFrontend } from "#compiler/write/frontend/compile.ts"
 import type { ArtifactStatement, WriteArtifact } from "#compiler/write/program/artifact.ts"
 import type { CompiledWrite, LockProof } from "#compiler/write/program/compile.ts"
 import { decideBinding } from "#compiler/write/program/decide.ts"
+import { type FlightBody, flightBody } from "#compiler/write/program/flight-function.ts"
 import { partedOf } from "#compiler/write/program/single.ts"
 
 /** A relation input's column as its encoder reads it: its name and type. */
@@ -179,6 +180,8 @@ export interface ServableWrite {
 	 * queries one call plans follows into the installation (program/planned.ts).
 	 */
 	readonly reach: Reach
+	/** Its flight as one function's body (write/program/flight-function.ts): its statements in order, read-backs' aside. */
+	readonly flight: FlightBody
 }
 
 /**
@@ -234,6 +237,7 @@ const nothingRecordedOf = (settings: ReadonlyArray<FlightSetting>): NothingRecor
 export const servableWrite = (compiled: CompiledWrite): ServableWrite => {
 	const { artifact } = compiled
 	const statementAsts = artifact.statements.map((s) => s.ast)
+	const nothingRecorded = Object.freeze(nothingRecordedOf(flightSettings(artifact)))
 	const reach = new ReachOf()
 	for (const ast of statementAsts) {
 		reach.statement(ast)
@@ -244,7 +248,7 @@ export const servableWrite = (compiled: CompiledWrite): ServableWrite => {
 		immediate: compiled.immediate,
 		statements: Object.freeze(artifact.statements.flatMap(servedStatements)),
 		readBacks: Object.freeze(servedReadBacks(artifact.readBacks)),
-		nothingRecorded: Object.freeze(nothingRecordedOf(flightSettings(artifact))),
+		nothingRecorded,
 		params: compiled.params,
 		clocked: compiled.clocked,
 		binding: compiled.binding,
@@ -254,7 +258,8 @@ export const servableWrite = (compiled: CompiledWrite): ServableWrite => {
 			codes: compiled.frontend.codes
 		}),
 		plan: joinPlans(artifact.statements.map((s) => s.spec.plan)),
-		reach: reach.reach()
+		reach: reach.reach(),
+		flight: flightBody(artifact.statements, nothingRecorded)
 	})
 }
 

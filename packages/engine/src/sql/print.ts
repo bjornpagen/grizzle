@@ -58,6 +58,7 @@ import {
 	type WithClause,
 	type Delete,
 	deltaTextSettings,
+	type Dml,
 	type DomainConstraint,
 	type DrivenColumn,
 	type Expr,
@@ -1921,6 +1922,14 @@ export const printCut = (
 	ctes: cutAt(ctes.map((cte) => markedText((out) => cteBlock(out, cte, "", ""))).join(",\n")),
 	arms: arms.map((core) => cutAt(markedText((out) => coreClauses(out, core, "SELECT", "named"))))
 })
+
+/**
+ * A statement's text cut at its placeholders (CutPrint), in the order it prints them: what a flight function's body
+ * spells each placeholder of as a reference to its own input (write/program/flight-function.ts), where a text sent alone
+ * spells it `$n::type`.
+ */
+export const printStatementCut = (statement: Dml): CutPrint =>
+	cutAt(markedText((out) => writeCommand(out, printedOnce(statement))))
 
 /** The text `write` writes, its placeholders marked (`placeholder`), refused as sqlText's is. */
 const markedText = (write: (out: Lines) => void): string =>
