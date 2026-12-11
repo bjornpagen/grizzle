@@ -74,16 +74,7 @@ export const fieldKinds: Arr.NonEmptyReadonlyArray<DrawnKind> = [
 export type FieldKind = DrawnKind | "tick"
 
 /** A kind a key may hold: one of keyKinds. */
-export type KeyKind =
-	| "int4"
-	| "int8"
-	| "fixed"
-	| "bool"
-	| "text"
-	| "uuid"
-	| "handle"
-	| "float8"
-	| "vector"
+type KeyKind = "int4" | "int8" | "fixed" | "bool" | "text" | "uuid" | "handle" | "float8" | "vector"
 
 /**
  * The kinds a key may hold: every kind whose values a key constraint, the codec and the reference identify alike, each

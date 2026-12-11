@@ -17,7 +17,6 @@
  */
 
 import * as Result from "@bjornpagen/grizzle-text/base/result"
-import type { TextBounds } from "@bjornpagen/grizzle-text/regex/dfa"
 import { assert, defined } from "@bjornpagen/testing/assert"
 import { constant, type Gen, steeredAtList, type Steered } from "@bjornpagen/testing/gen"
 import {
@@ -38,23 +37,16 @@ import type { CompileError, CompileReasonTag } from "#compiler/core/errors.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import type { Refused } from "#compiler/core/refusals.ts"
 import { jsonText, trustedJson } from "#compiler/core/trusted.ts"
-import { descText, type QueryDesc, type QueryStageDesc, type RuleDesc } from "#compiler/ir/desc.ts"
+import {
+	descText,
+	descToJson,
+	type QueryDesc,
+	type QueryStageDesc,
+	type RuleDesc
+} from "#compiler/ir/desc.ts"
 import { toQueryDescription } from "#compiler/ir/describe.ts"
 import type { LogicalQuery } from "#compiler/ir/products.ts"
-import {
-	languageOctets,
-	languageOfText,
-	numericTypmodOf,
-	type PatternCheck,
-	type RegexCheck,
-	rosterOf,
-	sameScalarType,
-	type ScalarType,
-	type TextLanguage,
-	textOf,
-	textPatterns,
-	vectorTypmodOf
-} from "#compiler/ir/scalar.ts"
+import { sameScalarType } from "#compiler/ir/scalar.ts"
 import { queryInput } from "#compiler/program/input.ts"
 import { queryValueDesc } from "#compiler/query/build/query.ts"
 import { AnalyzedPatterns } from "#compiler/text/refinement.ts"
@@ -62,11 +54,12 @@ import { refusalLoc } from "#test/support/assert.ts"
 import type { FixtureSchema } from "#test/support/compile.ts"
 import { normalizeDag } from "#test/support/dag.ts"
 import { fromQueryDescription, queryFromDesc } from "#test/support/describe.ts"
+import { idDesc as testIdDesc } from "#test/support/ids.ts"
 import { buildRoot, buildSchema } from "#test/support/oracle/public/build.ts"
 import {
 	type ProgramCase,
-	type KeyKind,
 	keyKinds,
+	type ProgramField,
 	type ProgramRead,
 	type Stored
 } from "#test/support/oracle/public/program.ts"
@@ -80,9 +73,6 @@ import {
 	type ProgramSketch
 } from "#test/unit/check/programs.fixtures.ts"
 
-/** The Description of the test Id domain (test/support/ids.ts), the type every uuid field of the live schemas is. */
-const idDesc: JsonRecord = { kind: "domain", name: "Id", base: { kind: "uuid" }, facts: [] }
-
 type QueryRead = Extract<ProgramRead, { readonly kind: "query" }>
 
 const ok = <A>(r: Result.Result<A, CompileError>, what: string): A => {
@@ -91,6 +81,10 @@ const ok = <A>(r: Result.Result<A, CompileError>, what: string): A => {
 	}
 	return r.value
 }
+
+/** The Description of the test Id domain (test/support/ids.ts), the type every uuid field of the live schemas is, in the
+ * engine's own JSON form (ir/desc.ts descToJson). */
+const idDesc: Json = ok(descToJson(testIdDesc), "the Id domain's descriptor")
 
 /**
  * A description from anywhere as test/support/describe.ts queryFromDescription reads it: its shapes
@@ -117,36 +111,6 @@ const normalized = (q: LogicalQuery) => ({
 })
 
 type JsonRecord = { readonly [key: string]: Json }
-
-const boundsJson = (bounds: TextBounds): JsonRecord => ({
-	length: bounds.length,
-	bytes: bounds.bytes
-})
-
-/** A pattern's check as its Description's JSON form spells it. */
-const patternCheckJson = (check: PatternCheck): JsonRecord =>
-	check.kind === "finite"
-		? { kind: "finite", members: check.members, bounds: boundsJson(check.bounds) }
-		: check.bounds === undefined
-			? { kind: "regex", ares: check.ares }
-			: { kind: "regex", ares: check.ares, bounds: boundsJson(check.bounds) }
-
-/** A refinement's check as its Description's JSON form spells it: a pattern's, or a byte bound's beside one or alone. */
-const checkJson = (check: RegexCheck): JsonRecord => {
-	if (check.kind !== "octets") {
-		return patternCheckJson(check)
-	}
-	const bounds = boundsJson(check.bounds)
-	return check.check === undefined
-		? { kind: "octets", octets: check.octets, bounds }
-		: { kind: "octets", octets: check.octets, check: patternCheckJson(check.check), bounds }
-}
-
-/** A text descriptor's analyzed language as its Description's JSON form spells it. */
-const languageJson = (language: TextLanguage): JsonRecord =>
-	language.kind === "every"
-		? { kind: "every" }
-		: { kind: "refined", key: language.key, check: checkJson(language.check) }
 
 /** A position in a JSON tree: the keys and indices that lead to it from the root. */
 type Path = ReadonlyArray<string | number>
@@ -406,6 +370,42 @@ const ownParams = (stage: JsonRecord): ReadonlyArray<Site> =>
 		(v, key) => v["kind"] !== "query" || key !== "query"
 	)
 
+/** A stored relation's field with its declared descriptor, as its owned schema holds it (schema/own.ts OwnedField
+ * desc), in the engine's own JSON form (ir/desc.ts descToJson): what a parameter of the field's type is declared as. */
+interface DescribedField extends ProgramField {
+	readonly desc: Json
+}
+
+/** A stored relation whose fields carry their declared descriptors (DescribedField). */
+interface DescribedStored extends Stored {
+	readonly fields: Arr.NonEmptyReadonlyArray<DescribedField>
+}
+
+/** `stored`, each relation's fields described as the owned schema of `schema` declares them (DescribedField). */
+const describedStored = (
+	stored: ReadonlyArray<Stored>,
+	schema: FixtureSchema
+): ReadonlyArray<DescribedStored> => {
+	const owned = checking(schema).owned
+	return Arr.map(stored, (r) => {
+		const relation = defined(owned.relations[r.name], `the owned schema holds ${r.name}`)
+		if (relation.kind === "derived") {
+			throw new Error(`the owned schema stores ${r.name}`)
+		}
+		const fields = relation.fields
+		return {
+			...r,
+			fields: Arr.map(r.fields, (f) => ({
+				...f,
+				desc: ok(
+					descToJson(defined(fields[f.name], `${r.name} owns ${f.name}`).desc),
+					`${r.name}.${f.name}'s descriptor`
+				)
+			}))
+		}
+	})
+}
+
 /**
  * The live artifact: a query read's description, the relation its member check writes into, and the schema's stored
  * relations, whose field kinds a corruption reads.
@@ -414,7 +414,7 @@ interface Live {
 	readonly description: Json
 	readonly read: QueryRead
 	readonly relation: Stored
-	readonly stored: ReadonlyArray<Stored>
+	readonly stored: ReadonlyArray<DescribedStored>
 	/** The schema value the read is built over, whose checked form types a member's head literals. */
 	readonly schema: FixtureSchema
 }
@@ -499,14 +499,17 @@ export type Feature = CorruptedFeature<RuleName> | Rewritten
  * Both read the schema's stored relations, whose field kinds a planted edit chooses by.
  */
 interface Edit {
-	readonly sites: (query: Json | undefined, stored: ReadonlyArray<Stored>) => ReadonlyArray<Site>
-	readonly edit: (site: JsonRecord, stored: ReadonlyArray<Stored>) => JsonRecord
+	readonly sites: (
+		query: Json | undefined,
+		stored: ReadonlyArray<DescribedStored>
+	) => ReadonlyArray<Site>
+	readonly edit: (site: JsonRecord, stored: ReadonlyArray<DescribedStored>) => JsonRecord
 }
 
 /** A description rewritten at each site of an edit, in site order. */
 const rewrittenAt = (
 	description: Json,
-	stored: ReadonlyArray<Stored>,
+	stored: ReadonlyArray<DescribedStored>,
 	at: Edit
 ): ReadonlyArray<Json> => {
 	const sites = at.sites(description, stored)
@@ -556,15 +559,14 @@ const appendAt = (record: JsonRecord, key: string, items: ReadonlyArray<Json>): 
 const withMatches = (rule: JsonRecord, matches: ReadonlyArray<JsonRecord>): JsonRecord =>
 	appendAt(rule, "matches", matches)
 
-/** A variable a match binds to a field of a key kind: the variable, the field's kind and its type. */
+/** A variable a match binds to a field of a key kind: the variable, and its field's descriptor (DescribedField). */
 interface KeyVar {
 	readonly variable: string
-	readonly kind: KeyKind
-	readonly type: ScalarType
+	readonly desc: Json
 }
 
 /** The variables a match of a stored relation binds to fields of a key kind, in its bindings' order. */
-const keyVarsOf = (match: Json, stored: ReadonlyArray<Stored>): ReadonlyArray<KeyVar> => {
+const keyVarsOf = (match: Json, stored: ReadonlyArray<DescribedStored>): ReadonlyArray<KeyVar> => {
 	const source = isRecord(match) ? match["source"] : undefined
 	const bindings = isRecord(match) ? match["bindings"] : undefined
 	if (!isRecord(source) || source["kind"] !== "relation" || !isRecord(bindings)) {
@@ -580,7 +582,7 @@ const keyVarsOf = (match: Json, stored: ReadonlyArray<Stored>): ReadonlyArray<Ke
 			typeof term["var"] === "string" &&
 			Option.isSome(field) &&
 			Option.isSome(kind)
-			? [{ variable: term["var"], kind: kind.value, type: field.value.type }]
+			? [{ variable: term["var"], desc: field.value.desc }]
 			: []
 	})
 }
@@ -589,62 +591,25 @@ const keyVarsOf = (match: Json, stored: ReadonlyArray<Stored>): ReadonlyArray<Ke
  * A variable a rule binds to a field of a key kind (program.ts keyKinds), which equality compares with a parameter of
  * the field's type, from its matches of stored relations; undefined where it binds none.
  */
-const comparableVar = (rule: JsonRecord, stored: ReadonlyArray<Stored>): KeyVar | undefined => {
+const comparableVar = (
+	rule: JsonRecord,
+	stored: ReadonlyArray<DescribedStored>
+): KeyVar | undefined => {
 	const matches = rule["matches"]
 	return isJsonArray(matches) ? Arr.flatMap(matches, (m) => keyVarsOf(m, stored))[0] : undefined
-}
-
-/** The field descriptor, as a Description spells it, of a field of a key kind: a compared parameter's declared type. */
-const keyFieldDesc = (key: KeyVar): JsonRecord => {
-	switch (key.kind) {
-		case "int4":
-			return { kind: "pg", type: "int4" }
-		case "int8":
-			return { kind: "pg", type: "int8" }
-		case "bool":
-			return { kind: "pg", type: "bool" }
-		case "float8":
-			return { kind: "pg", type: "float8" }
-		case "uuid":
-			return idDesc
-		case "fixed": {
-			const typmod = defined(numericTypmodOf(key.type), "a fixed field's typmod")
-			return { kind: "numeric", precision: typmod.precision, scale: typmod.scale }
-		}
-		case "text": {
-			const text = defined(textOf(key.type), "a text field's refinement")
-			const analyzed = languageOfText(text)
-			const language = languageJson(analyzed)
-			const bytes = languageOctets(analyzed)
-			const patterns = Arr.map(textPatterns(text), (p) => ({
-				source: p.source,
-				flags: p.flags
-			}))
-			return bytes === undefined
-				? { kind: "text", patterns, language }
-				: { kind: "text", patterns, bytes, language }
-		}
-		case "handle":
-			return { kind: "closedId", roster: defined(rosterOf(key.type), "a handle's roster").closed }
-		case "vector":
-			return {
-				kind: "vector",
-				dimensions: defined(vectorTypmodOf(key.type), "a vector field's dimensions").dims
-			}
-	}
 }
 
 /** A parameter compared with `key`'s variable, declared at the field's type. */
 const keyParam = (key: KeyVar, name: string): JsonRecord => ({
 	kind: "param",
 	name,
-	type: keyFieldDesc(key)
+	type: key.desc
 })
 
 /** The arms of the root's own rules stage that bind a variable a comparison with a parameter can read. */
 const comparableRootArms = (
 	q: Json | undefined,
-	stored: ReadonlyArray<Stored>
+	stored: ReadonlyArray<DescribedStored>
 ): ReadonlyArray<Site> => {
 	const stage = rootStage(q)
 	return stage?.record["kind"] === "rules"
@@ -659,7 +624,7 @@ const comparableRootArms = (
  */
 const withComparison = (
 	rule: JsonRecord,
-	stored: ReadonlyArray<Stored>,
+	stored: ReadonlyArray<DescribedStored>,
 	name: string
 ): JsonRecord => {
 	const key = defined(
@@ -1252,7 +1217,7 @@ const admitted = (
 const admitsRewrites = (
 	description: Json,
 	schema: FixtureSchema,
-	stored: ReadonlyArray<Stored>,
+	stored: ReadonlyArray<DescribedStored>,
 	note: Case<Feature>["note"]
 ): void => {
 	for (const rewrite of rewrites) {
@@ -1299,7 +1264,7 @@ const liveOf = (
 			description,
 			read,
 			relation: c.schema.relations[0],
-			stored: c.schema.relations,
+			stored: describedStored(c.schema.relations, built.schema),
 			schema: built.schema
 		},
 		desc: input.desc
@@ -1310,11 +1275,7 @@ const liveOf = (
  * One query read: the live description round-trips to the same IR, and a corrupted one is refused with its rule's reason.
  * Whether the read is live or broken, and at which rule and site, is its case's, given the read's live artifact.
  */
-const roundTrip = (
-	c: ProgramCase,
-	{ live, desc, corrupted }: HeldRead,
-	note: Case<Feature>["note"]
-): void => {
+const roundTrip = ({ live, desc, corrupted }: HeldRead, note: Case<Feature>["note"]): void => {
 	const { description, relation, schema } = live
 	const first = ok(checkQuery(checking(schema), desc, checkOptions("query")), "check")
 	note(corruptedFeature(corrupted))
@@ -1338,7 +1299,7 @@ const roundTrip = (
 			),
 			sitesRead(normalized(first))
 		)
-		admitsRewrites(description, schema, c.schema.relations, note)
+		admitsRewrites(description, schema, live.stored, note)
 		return
 	}
 	const label = `${corrupted.kind} ${corrupted.rule} at ${corrupted.at}`
@@ -1515,7 +1476,7 @@ export const caseSpace: Steered<CaseSource, Feature> = steeredAtList(
  */
 export const roundTrips = (source: CaseSource, note: Case<Feature>["note"]): void => {
 	for (const read of source.reads) {
-		roundTrip(source.program, read, note)
+		roundTrip(read, note)
 	}
 	const aim = source.held
 	if (aim.kind === "broken" && !Arr.some(source.reads, (read) => read.corrupted.kind !== "live")) {
