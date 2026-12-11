@@ -4,7 +4,8 @@
  * charged to them as it runs: a pattern whose nested or ambiguous counts would make a lazily determinized matcher spend
  * time and memory exponential in its nesting is refused where it is made, with the bound it passes and what its
  * construction spent; an admitted one reads a text of one MiB in code points, 1,048,576, the most a 1 MiB UTF-8 answer
- * holds, within 250 ms of user-mode CPU, the cold submit budget, whatever its states.
+ * holds, in one pass of one table cell a code point, whatever its states, which bench/whole times against the cold
+ * submit budget of 250 ms (`pnpm bench whole`).
  *
  * A flat count costs the automaton a register, never a subset for each count: QTI's word minimums of 1,000, 5,000 and
  * 50,000 words, as qti-pie's plate writes them (words.ts wordPatternOf, plain and rich) and as an uncapped `{least-1,}`
@@ -19,9 +20,15 @@
  * before any bound (N-NUMBERS, 2026-12-10): 4,000 classes `[^c]` each one code point (16 KB), whose alphabet's partition
  * took 2.0 s; `(a?){0,2}` nested 100 deep (702 code points), whose initial closure exhausted the heap; and
  * `([a-z]{0,255}){8}` beside a class of 10,000 scattered code points, which took 10.1 s and 870 MB. Each is refused
- * within 2 s of user-mode CPU, its construction's own bounded cost.
+ * with exactly what its making spent (test/support/text/whole-cases.ts wholeCases `spent`): the states the last construction
+ * built and the work of both constructions, which one meter charges (whole.ts Meter), counts no load moves, so a stage
+ * run uncharged spends otherwise and fails here. What a refusal and a read cost in time is bench/whole's to measure,
+ * never a run of this test's: user-mode CPU grows with what contends for the caches, about 3.6 times at the shared
+ * host's load (the testing library's cpu.ts), and a timed refusal failed under it: `(a?){0,2}` nested 100 deep, refused
+ * past the work only after 1.5 s alone, its configurations' pruning uncharged (whole.ts #pruned) and each construction
+ * charged to a meter of its own.
  *
- * And over the real patterns (whole-matcher.fixtures.ts realPatterns), every one is admitted and its membership is the
+ * And over the real patterns (test/support/text/whole-cases.ts realPatterns), every one is admitted and its membership is the
  * lazy matcher's over texts drawn of its own code points.
  *
  * Oracle: the specification (the bounds and the budget), and the lazy matcher (match.ts Matcher) of the same automaton,
@@ -40,7 +47,7 @@ import { element, finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, String as Str } from "effect"
 import { succeeded } from "#test/support/assert.ts"
-import { realPatterns } from "#test/unit/text/whole-matcher.fixtures.ts"
+import { realPatterns, wholeCases } from "#test/support/text/whole-cases.ts"
 
 type WholeFeature =
 	| "refused past the visits"
@@ -52,211 +59,13 @@ type WholeFeature =
 /** What a real pattern's texts reach. */
 type RealFeature = Extract<WholeFeature, "a text the pattern holds" | "a text it does not hold">
 
-/** The cold submit budget a text's membership is held to, in user-mode CPU microseconds. */
-const budgetMicros = 250_000
-
-/** The user-mode CPU a refusal may take, the bounded construction it stops: about twice the slowest measured. */
-const refusalMicros = 2_000_000
-
-/** One MiB in code points: the most a 1 MiB UTF-8 answer holds, one byte for each ASCII code point. */
-const mebibyte = 1_048_576
-
 /** The code points the lazy matcher is checked against an admitted pattern over, from the text's start. */
 const agreed = 65_536
-
-/** A pattern its whole automaton passes a bound of, and the bound. */
-interface Refused {
-	readonly kind: "refused"
-	readonly label: string
-	readonly xsd: string
-	readonly limit: "maxStates" | "maxWork"
-}
-
-/** An admitted pattern, a text, whether the pattern holds it, and whether its count is past the states. */
-interface Admitted {
-	readonly kind: "admitted"
-	readonly label: string
-	readonly xsd: string
-	readonly text: string
-	readonly held: boolean
-	readonly flat: boolean
-}
-
-/** XML Schema's space, as plate's word minimum reads it (qti-pie plate/src/words.ts SPACE and INVISIBLE). */
-const space = String.raw`\t-\r\p{Z}`
-const invisible = "\u{200B}-\u{200D}\u{FEFF}"
-
-/** A word minimum of `least` words, as plate writes it of a plain answer or a rich one (words.ts wordPatternOf). */
-const wordMinimum = (least: number, text: "plain" | "rich"): string => {
-	const more = `{${least - 1},}`
-	return text === "plain"
-		? `[${space}\u{FEFF}]*[^${space}\u{FEFF}]+([${space}\u{FEFF}]+[^${space}\u{FEFF}]+)${more}[${space}\u{FEFF}]*`
-		: `[${space}${invisible}]*[^${space}${invisible}][^${space}]*([${space}][${space}${invisible}]*[^${space}${invisible}][^${space}]*)${more}[${space}${invisible}]*`
-}
-
-/** One MiB of words, 524,288 of them. */
-const words = `${Str.repeat(mebibyte / 2 - 1)("w ")}ww`
-
-/** `n` classes each of every code point but one, scattered among the CJK ideographs. */
-const negatedClasses = (n: number): string =>
-	Arr.join(
-		Array.from(
-			{ length: n },
-			(_, i) => `[^${String.fromCodePoint(0x4e00 + ((i * 7919) % 20_000))}]`
-		),
-		""
-	)
-
-const nestedOptional = (depth: number): string =>
-	Arr.reduce(Array.from({ length: depth - 1 }), "a?", (inner) => `(${inner}){0,2}`)
-
-const scattered = Arr.join(
-	Arr.makeBy(10_000, (i) => String.fromCodePoint(0x4e00 + ((i * 7919) % 20_000))),
-	""
-)
-
-const cases: Arr.NonEmptyReadonlyArray<Refused | Admitted> = [
-	{
-		kind: "refused",
-		label: "((\\S+\\s+){1,50}){1,50}",
-		xsd: String.raw`((\S+\s+){1,50}){1,50}`,
-		limit: "maxWork"
-	},
-	{
-		kind: "refused",
-		label: "((a|aa){1,100}){1,100}",
-		xsd: "((a|aa){1,100}){1,100}",
-		limit: "maxWork"
-	},
-	{
-		kind: "refused",
-		label: "((a{1,100}){1,100}){1,100}",
-		xsd: "((a{1,100}){1,100}){1,100}",
-		limit: "maxWork"
-	},
-	{ kind: "refused", label: "(a|b)*a(a|b){10}", xsd: "(a|b)*a(a|b){10}", limit: "maxStates" },
-	{ kind: "refused", label: "4,000 negated classes", xsd: negatedClasses(4000), limit: "maxWork" },
-	{
-		kind: "refused",
-		label: "(a?){0,2} nested 100 deep",
-		xsd: nestedOptional(100),
-		limit: "maxWork"
-	},
-	{
-		kind: "refused",
-		label: "([a-z]{0,255}){8} beside 10,000 scattered code points",
-		xsd: `([a-z]{0,255}){8}[${scattered}]`,
-		limit: "maxStates"
-	},
-	{
-		kind: "admitted",
-		label: "the word minimum of 50",
-		xsd: String.raw`(\S+\s+){49}\S+(\s+\S+)*`,
-		text: words,
-		held: true,
-		flat: false
-	},
-	{
-		kind: "admitted",
-		label: "the word minimum of 50, one word",
-		xsd: String.raw`(\S+\s+){49}\S+(\s+\S+)*`,
-		text: Str.repeat(mebibyte)("w"),
-		held: false,
-		flat: false
-	},
-	{
-		kind: "admitted",
-		label: "plate's rich word minimum of 1,000",
-		xsd: wordMinimum(1000, "rich"),
-		text: words,
-		held: true,
-		flat: true
-	},
-	{
-		kind: "admitted",
-		label: "plate's plain word minimum of 1,000",
-		xsd: wordMinimum(1000, "plain"),
-		text: words,
-		held: true,
-		flat: false
-	},
-	{
-		kind: "admitted",
-		label: "plate's rich word minimum of 5,000",
-		xsd: wordMinimum(5000, "rich"),
-		text: words,
-		held: true,
-		flat: true
-	},
-	{
-		kind: "admitted",
-		label: "plate's plain word minimum of 50,000",
-		xsd: wordMinimum(50_000, "plain"),
-		text: words,
-		held: true,
-		flat: true
-	},
-	{
-		kind: "admitted",
-		label: "an uncapped word minimum of 5,000 over 4,999 words",
-		xsd: String.raw`\s*\S+(\s+\S+){4999,}\s*`,
-		text: `${Str.repeat(4998)("w ")}w`,
-		held: false,
-		flat: true
-	},
-	{
-		kind: "admitted",
-		label: "an uncapped word minimum of 5,000",
-		xsd: String.raw`\s*\S+(\s+\S+){4999,}\s*`,
-		text: words,
-		held: true,
-		flat: true
-	},
-	{
-		kind: "admitted",
-		label: ".{0,2047}, at its cap",
-		xsd: ".{0,2047}",
-		text: Str.repeat(2047)("a"),
-		held: true,
-		flat: true
-	},
-	{
-		kind: "admitted",
-		label: ".{0,2047}, past it",
-		xsd: ".{0,2047}",
-		text: Str.repeat(2048)("a"),
-		held: false,
-		flat: true
-	},
-	{
-		kind: "admitted",
-		label: "[\\s\\S]{0,5000} over one MiB",
-		xsd: String.raw`[\s\S]{0,5000}`,
-		text: Str.repeat(mebibyte)("a"),
-		held: false,
-		flat: true
-	},
-	{
-		kind: "admitted",
-		label: "(a|b)*a(a|b){9}",
-		xsd: "(a|b)*a(a|b){9}",
-		text: Str.repeat(mebibyte / 2)("ab"),
-		held: true,
-		flat: false
-	}
-]
-
-/** The user-mode CPU microseconds `run` takes, and its value. */
-const userMicros = <A>(run: () => A): readonly [A, number] => {
-	const before = process.cpuUsage()
-	const value = run()
-	return [value, process.cpuUsage(before).user]
-}
 
 /** A pattern's whole automaton is refused past the text analysis's bounds with its measure, and an admitted one, a flat count's at a handful of states, reads one MiB within the cold submit budget, agreeing with the lazy matcher. */
 export const aPatternsWholeAutomatonIsRefusedPastTheTextAnalysissBoundsWithItsMeasureAndAnAdmittedOneAFlatCountsAtAHandfulOfStatesReadsOneMibWithinTheColdSubmitBudgetAgreeingWithTheLazyMatcher =
 	property.exhaust(
-		finite((source) => source.draw(element(cases))),
+		finite((source) => source.draw(element(wholeCases))),
 		{
 			needs: {},
 			situations: [
@@ -269,7 +78,7 @@ export const aPatternsWholeAutomatonIsRefusedPastTheTextAnalysissBoundsWithItsMe
 			check: (_, k: Case<WholeFeature>) => (c) =>
 				Effect.sync(() => {
 					const nfa = buildNfa(succeeded(xsdPattern(c.xsd), c.label))
-					const [made, micros] = userMicros(() => WholeMatcher.of(nfa))
+					const made = WholeMatcher.of(nfa)
 					switch (c.kind) {
 						case "refused": {
 							assert.ok(!made.ok, `${c.label}: refused`)
@@ -282,9 +91,10 @@ export const aPatternsWholeAutomatonIsRefusedPastTheTextAnalysissBoundsWithItsMe
 											spent.work <= regexDfaLimits.maxWork,
 								`${c.label}: its measure, ${spent.states} states and ${spent.work} visits, at the ${limit} it passes and within the other`
 							)
-							assert.ok(
-								micros <= refusalMicros,
-								`${c.label}: refused in ${micros} µs of user-mode CPU, past ${refusalMicros} µs`
+							assert.deepEqual(
+								spent,
+								c.spent,
+								`${c.label}: refused at its stage, after the states and the work spent before it`
 							)
 							k.note(limit === "maxWork" ? "refused past the visits" : "refused past the states")
 							return
@@ -299,12 +109,8 @@ export const aPatternsWholeAutomatonIsRefusedPastTheTextAnalysissBoundsWithItsMe
 								)
 								k.note("a flat count past the states")
 							}
-							const [held, matched] = userMicros(() => matcher.matches(c.text))
+							const held = matcher.matches(c.text)
 							assert.equal(held, c.held, `${c.label}: membership over ${c.text.length} code points`)
-							assert.ok(
-								matched <= budgetMicros,
-								`${c.label}: ${matched} µs of user-mode CPU over ${c.text.length} code points, past the ${budgetMicros} µs budget`
-							)
 							const prefix = Str.slice(0, agreed)(c.text)
 							assert.equal(
 								matcher.matches(prefix),
@@ -324,21 +130,61 @@ export const aPatternsWholeAutomatonIsRefusedPastTheTextAnalysissBoundsWithItsMe
 			kills: [
 				{
 					file: "packages/text/src/regex/whole.ts",
-					original: '\t\treturn concrete.ok ? concrete : WholeMatcher.#attempt(nfa, "counted")\n',
-					replacement: "\t\treturn concrete\n",
+					original: '\t\tif (Result.isErr(concrete) && concrete.error.limit === "maxStates") {\n',
+					replacement: "\t\tif (false) {\n",
 					why: "No counted construction: a word minimum of 1,000 words is a subset for each count, past the states, and refused."
 				},
 				{
 					file: "packages/text/src/regex/whole.ts",
-					original: '\t\tconst concrete = WholeMatcher.#attempt(nfa, "concrete")\n',
-					replacement: '\t\tconst concrete = WholeMatcher.#attempt(nfa, "counted")\n',
+					original: '\t\tconst concrete = WholeMatcher.#attempt(nfa, "concrete", meter)\n',
+					replacement: '\t\tconst concrete = WholeMatcher.#attempt(nfa, "counted", meter)\n',
 					why: "No concrete construction: `(a|b)*a(a|b){9}`, whose counted subsets each class its register past the states, is refused."
 				},
 				{
 					file: "packages/text/src/regex/whole.ts",
 					original: "\t\tthis.charge(partitionWork(sets, domain))\n",
 					replacement: "",
-					why: "The alphabet's partition charged nothing: 4,000 negated classes are cut, quadratic in them, before any bound stops the construction, past the refusal's CPU."
+					why: "The alphabet's partition charged nothing: 4,000 negated classes are cut, quadratic in them, and the construction is stopped at a later stage, past states it never builds charged."
+				},
+				{
+					file: "packages/text/src/regex/whole.ts",
+					original: '\t\t\treturn WholeMatcher.#attempt(nfa, "counted", meter)\n',
+					replacement: '\t\t\treturn WholeMatcher.#attempt(nfa, "counted", { work: 0 })\n',
+					why: "Each construction charged to a meter of its own: the counted one spends past what the concrete one left, and a refusal spends past the bound."
+				},
+				{
+					file: "packages/text/src/regex/whole.ts",
+					original: '\t\tif (Result.isErr(concrete) && concrete.error.limit === "maxStates") {\n',
+					replacement: "\t\tif (Result.isErr(concrete)) {\n",
+					why: "The counted construction begun after the concrete one was refused past the work: it reads the NFA again and charges its partition again before the bound stops it, and the refusal reports none of the concrete one's states."
+				},
+				{
+					file: "packages/text/src/regex/whole.ts",
+					original:
+						"\t\t\t\t\t(1 + ranges.length) * ranges.reduce((n, [first, last]) => n * (last - first + 1), 1)\n",
+					replacement: "\t\t\t\t\t0\n",
+					why: "Each transition's target nodes found or made uncharged, every class its registers may reach: a construction spends past its charge on the nodes it finds again."
+				},
+				{
+					file: "packages/text/src/regex/whole.ts",
+					original:
+						'\t\t\t\t\tn + 1 + edges.reduce((m, e) => m + 1 + (e.kind === "set" ? e.set.length : 0), 0),\n',
+					replacement: "\t\t\t\t\tn,\n",
+					why: "The NFA's edges read uncharged, each set serialized by its ranges before the partition's charge."
+				},
+				{
+					file: "packages/text/src/regex/whole.ts",
+					original:
+						"\t\t\t\tthis.charge(1 + terms.length + e.counts.length)\n\t\t\t\tconst moved = this.#follow(terms, e.counts, registers)\n\t\t\t\tif (moved !== undefined) {\n\t\t\t\t\tvisit(",
+					replacement:
+						"\t\t\t\tconst moved = this.#follow(terms, e.counts, registers)\n\t\t\t\tif (moved !== undefined) {\n\t\t\t\t\tvisit(",
+					why: "The edges a closure follows uncharged, each a copy of its counters and a key of them: a pattern of many edges a visit spends past its charge."
+				},
+				{
+					file: "packages/text/src/regex/whole.ts",
+					original: "\t\tthis.charge(\n\t\t\tconfigs.reduce((n, c) => {\n",
+					replacement: "\t\tthis.charge(\n\t\t\t0 * configs.reduce((n, c) => {\n",
+					why: "The pruning uncharged: `(a?){0,2}` nested 100 deep keys each of its configurations once for each of its hundred counters, every counter in each key, for 1.5 s before the bound stops it."
 				},
 				{
 					file: "packages/text/src/regex/whole.ts",

@@ -25,20 +25,22 @@ const usage = (reason: string): Effect.Effect<never, UsageError> =>
 
 /**
  * The benchmarks with an entry point of their own: the cold starts, a bytes value's delivery at each chunk length, a
- * release-sized insertAll call, and, with no database, the subset construction and a large schema's build and compile.
+ * release-sized insertAll call, and, with no database, the subset construction, the whole matcher and a large schema's
+ * build and compile.
  */
-type Suite = "cold" | "dfa" | "compile" | "bytes" | "bulk"
+type Suite = "cold" | "dfa" | "whole" | "compile" | "bytes" | "bulk"
 
 const suiteEntries: Readonly<Record<Suite, string>> = {
 	cold: `${repoRoot}/bench/cold/main.ts`,
 	dfa: `${repoRoot}/bench/dfa/main.ts`,
+	whole: `${repoRoot}/bench/whole/main.ts`,
 	compile: `${repoRoot}/bench/compile/main.ts`,
 	bytes: `${repoRoot}/bench/bytes/main.ts`,
 	bulk: `${repoRoot}/bench/bulk/main.ts`
 }
 
 const suiteOf = (command: string | undefined): Option.Option<Suite> =>
-	Arr.findFirst(["cold", "dfa", "compile", "bytes", "bulk"] as const, (s) => s === command)
+	Arr.findFirst(["cold", "dfa", "whole", "compile", "bytes", "bulk"] as const, (s) => s === command)
 
 type Listed = "gates" | "list" | "all"
 

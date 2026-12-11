@@ -43,7 +43,10 @@ import { cell, entry } from "#text/regex/table.ts"
  * counted before any is cut), every configuration a closure visits as it visits it and one for each of its counters,
  * each set edge's target the atoms its set holds, each subset's dense table of its registers' classes, each transition's source subset
  * for each atom it is read on, and each node's row of the table (its atoms); and against maxStates, each node. So the
- * matcher's memory and the time to make or refuse it are bounded by the limits whatever the pattern.
+ * matcher's memory and the time to make or refuse it are bounded by the limits whatever the pattern: both constructions
+ * are charged to one meter (Meter), so a pattern the concrete one refuses past the work is refused so, with what it
+ * spent, the counted one never begun; the NFA's edges are charged before they are read, each set by its ranges, and
+ * each transition's target nodes, every class its registers may reach, before they are found or made.
  */
 
 /**
@@ -100,6 +103,15 @@ interface Cell {
  */
 type Counting = "concrete" | "counted"
 
+/**
+ * The work a matcher's making has charged (`work`), across every construction it attempts (WholeMatcher.of), so the
+ * making costs at most maxWork whatever attempts it makes: a construction refused past the bound leaves none for the
+ * next.
+ */
+interface Meter {
+	work: number
+}
+
 /** The construction stopped past a bound: the bound and what it spent. */
 class Passed extends Error {
 	readonly bounded: DfaBounded
@@ -135,7 +147,7 @@ class Construction {
 	readonly #edgeSets: ReadonlyArray<ReadonlyArray<number>>
 	/** Each state's chain of repetitions, outermost first (nfa.ts scopesOf). */
 	readonly #chains: ReadonlyArray<ReadonlyArray<number>>
-	work = 0
+	readonly #meter: Meter
 	readonly #configs: Array<Config> = []
 	readonly #configNumbers = new Map<string, number>()
 	readonly abstracts: Array<Abstract> = []
@@ -152,12 +164,20 @@ class Construction {
 	#mark = new Int32Array(64)
 	#stamp = 0
 
-	constructor(nfa: Nfa, limits: DfaLimits, counting: Counting) {
+	constructor(nfa: Nfa, limits: DfaLimits, counting: Counting, meter: Meter) {
 		this.nfa = nfa
 		this.limits = limits
 		this.counting = counting
+		this.#meter = meter
 		const sets: Array<CharSet> = []
 		const positions = new Map<string, number>()
+		this.charge(
+			nfa.edges.reduce(
+				(n, edges) =>
+					n + 1 + edges.reduce((m, e) => m + 1 + (e.kind === "set" ? e.set.length : 0), 0),
+				0
+			)
+		)
 		this.#edgeSets = nfa.edges.map((edges) =>
 			edges.map((e) => {
 				if (e.kind !== "set") {
@@ -179,14 +199,19 @@ class Construction {
 		this.start = this.#number({ state: nfa.start, terms: [] })
 	}
 
-	/** Charges `visits` to the construction's work, throwing Passed past maxWork. */
+	/** The work the matcher's making has charged so far, every attempt's (Meter). */
+	get work(): number {
+		return this.#meter.work
+	}
+
+	/** Charges `visits` to the making's work, throwing Passed past maxWork. */
 	charge(visits: number): void {
-		this.work += visits
-		if (this.work > this.limits.maxWork) {
+		this.#meter.work += visits
+		if (this.#meter.work > this.limits.maxWork) {
 			throw new Passed({
 				kind: "bounded",
 				limit: "maxWork",
-				spent: { states: this.nodes.length, work: this.work }
+				spent: { states: this.nodes.length, work: this.#meter.work }
 			})
 		}
 	}
@@ -214,17 +239,18 @@ class Construction {
 
 	/**
 	 * The counters an edge's operations leave of `terms`, as nfa.ts follow moves them, or none where a guard fails:
-	 * each guard reads a relative term's iterations by its register's value in `registers`.
+	 * each guard reads a relative term's iterations by its register's value in `registers`. One copy of the counters, the
+	 * operations applied to it in place: what following an edge costs is its counters and its operations once, its charge.
 	 */
 	#follow(
 		terms: ReadonlyArray<Term>,
 		counts: ReadonlyArray<CountOp>,
 		registers: ReadonlyMap<number, number>
 	): ReadonlyArray<Term> | undefined {
-		let values = terms
+		const values = [...terms]
 		for (const op of counts) {
 			if (op.kind === "enter") {
-				values = values.concat({ rel: false, n: 0, flag: 0 })
+				values.push({ rel: false, n: 0, flag: 0 })
 				continue
 			}
 			const repeat = entry(this.nfa.repeats, op.repeat)
@@ -238,25 +264,25 @@ class Construction {
 					}
 					break
 				case "consumed":
-					values = values.with(at, { rel: term.rel, n: term.n, flag: 1 })
+					values[at] = { rel: term.rel, n: term.n, flag: 1 }
 					break
 				case "counted":
 					if (repeat.consuming && term.flag === 0) {
 						return undefined
 					}
-					values = values.with(at, { rel: term.rel, n: term.n + 1, flag: 0 })
+					values[at] = { rel: term.rel, n: term.n + 1, flag: 0 }
 					break
 				case "loop":
 					if (iterations !== repeat.copies) {
 						return undefined
 					}
-					values = values.with(at, { rel: term.rel, n: term.n - 1, flag: 0 })
+					values[at] = { rel: term.rel, n: term.n - 1, flag: 0 }
 					break
 				case "leave":
 					if (iterations < repeat.least) {
 						return undefined
 					}
-					values = values.slice(0, -1)
+					values.pop()
 					break
 			}
 		}
@@ -265,7 +291,9 @@ class Construction {
 
 	/**
 	 * The configurations reachable from `seeds` over ε edges and the assertions that hold at the position, each once,
-	 * each charged as it is visited.
+	 * each charged as it is visited, and each edge it follows charged before it is followed, its counters copied and the
+	 * configuration it reaches numbered by them (#follow, #number): what a visit costs grows with the edges it leaves by
+	 * and the counters it carries.
 	 */
 	closure(
 		seeds: ReadonlyArray<number>,
@@ -296,11 +324,13 @@ class Construction {
 			this.charge(1 + terms.length)
 			out.push(c)
 			for (const e of entry(this.nfa.edges, state)) {
-				if (follows(e, atStart, atEnd)) {
-					const moved = this.#follow(terms, e.counts, registers)
-					if (moved !== undefined) {
-						visit(this.#number({ state: e.to, terms: moved }))
-					}
+				if (!follows(e, atStart, atEnd)) {
+					continue
+				}
+				this.charge(1 + terms.length + e.counts.length)
+				const moved = this.#follow(terms, e.counts, registers)
+				if (moved !== undefined) {
+					visit(this.#number({ state: e.to, terms: moved }))
 				}
 			}
 		}
@@ -311,8 +341,15 @@ class Construction {
 	 * `configs` without each configuration another of them holds every future of: one alike but for a counter of a
 	 * repetition that counts consuming iterations whose iterations are fewer under the same flag and kind (subset.ts
 	 * Configurations pruned). A relative and an absolute counter are not compared, since their order is the register's.
+	 * Charged before it runs: each configuration keyed once for each of its counters, every counter in each key.
 	 */
 	#pruned(configs: ReadonlyArray<number>): ReadonlyArray<number> {
+		this.charge(
+			configs.reduce((n, c) => {
+				const width = 1 + this.config(c).terms.length
+				return n + width * width
+			}, 0)
+		)
 		const keys = configs.map((c) => {
 			const { state, terms } = this.config(c)
 			const out: Array<readonly [string, number]> = []
@@ -487,16 +524,19 @@ class Construction {
 		for (const c of configs) {
 			const { state, terms } = this.config(c)
 			for (const [i, e] of entry(this.nfa.edges, state).entries()) {
-				if (e.kind === "set") {
-					const moved = this.#follow(terms, e.counts, registers)
-					if (moved !== undefined) {
-						const to = this.#number({ state: e.to, terms: moved })
-						const atoms = entry(this.alphabet.setAtoms, entry(entry(this.#edgeSets, state), i))
-						this.charge(atoms.length + moved.length)
-						for (const atom of atoms) {
-							entry(perAtom, atom).push(to)
-						}
-					}
+				if (e.kind !== "set") {
+					continue
+				}
+				this.charge(1 + terms.length + e.counts.length)
+				const moved = this.#follow(terms, e.counts, registers)
+				if (moved === undefined) {
+					continue
+				}
+				const atoms = entry(this.alphabet.setAtoms, entry(entry(this.#edgeSets, state), i))
+				this.charge(atoms.length)
+				const to = this.#number({ state: e.to, terms: moved })
+				for (const atom of atoms) {
+					entry(perAtom, atom).push(to)
 				}
 			}
 		}
@@ -679,20 +719,28 @@ export class WholeMatcher {
 	 * there: the one way a WholeMatcher is made.
 	 */
 	static of(nfa: Nfa): Result.Result<WholeMatcher, DfaBounded> {
-		const concrete = WholeMatcher.#attempt(nfa, "concrete")
-		return concrete.ok ? concrete : WholeMatcher.#attempt(nfa, "counted")
+		const meter: Meter = { work: 0 }
+		const concrete = WholeMatcher.#attempt(nfa, "concrete", meter)
+		if (Result.isErr(concrete) && concrete.error.limit === "maxStates") {
+			return WholeMatcher.#attempt(nfa, "counted", meter)
+		}
+		return concrete
 	}
 
-	/** The construction under one way of counting, or the bound it passed with what it spent. */
-	static #attempt(nfa: Nfa, counting: Counting): Result.Result<WholeMatcher, DfaBounded> {
+	/** The construction under one way of counting, charged to `meter`, or the bound it passed with what it spent. */
+	static #attempt(
+		nfa: Nfa,
+		counting: Counting,
+		meter: Meter
+	): Result.Result<WholeMatcher, DfaBounded> {
 		return Result.mapError(
-			Result.catchSignal(Passed, () => WholeMatcher.#build(nfa, counting)),
+			Result.catchSignal(Passed, () => WholeMatcher.#build(nfa, counting, meter)),
 			(passed) => passed.bounded
 		)
 	}
 
-	static #build(nfa: Nfa, counting: Counting): WholeMatcher {
-		const built = new Construction(nfa, regexDfaLimits, counting)
+	static #build(nfa: Nfa, counting: Counting, meter: Meter): WholeMatcher {
+		const built = new Construction(nfa, regexDfaLimits, counting, meter)
 		const none: ReadonlyMap<number, number> = new Map()
 		const queue: Array<number> = []
 		const start = built.start
@@ -731,6 +779,9 @@ export class WholeMatcher {
 					built.table[id * atoms + atom] = c
 				}
 				const ranges = reachedClasses(abstract, classes, to, moves)
+				built.charge(
+					(1 + ranges.length) * ranges.reduce((n, [first, last]) => n * (last - first + 1), 1)
+				)
 				const walk = (i: number, chosen: Array<number>): void => {
 					if (i === ranges.length) {
 						built.node(to, [...chosen], queue)

@@ -11,7 +11,12 @@
  * - `([a-z]{0,255}){8}` beside a class of 10,000 scattered code points: 2,042 states over 20,000 segments, whose
  *   canonical form took 10.1 s and 870 MB of an admitted pattern.
  *
- * Each is refused past maxWork within 1 s of user-mode CPU.
+ * Each is refused past maxWork at its own stage, which the states it had built when the bound stopped it name, a count
+ * no load moves: the partition before any state, the rows at the 347th state, the canonical form after the
+ * construction's 2,043 states. A stage run uncharged is refused at another stage, or at the bound on states, or
+ * admitted. What the bounded work costs in time is bench/dfa's to measure (`pnpm bench dfa`), never a run of this test's:
+ * user-mode CPU grows with what contends for the caches, about 3.6 times at the shared host's load (the testing
+ * library's cpu.ts), and a timed refusal failed under it.
  *
  * Oracle: the specification (the bound and what each stage costs).
  */
@@ -29,30 +34,38 @@ import { succeeded } from "#test/support/assert.ts"
 
 type ChargeFeature = "the partition" | "the rows" | "the canonical form"
 
-/** The user-mode CPU a refusal may take. */
-const refusalMicros = 1_000_000
-
 /** The `i`th of 20,000 CJK ideographs, scattered. */
 const ideograph = (i: number): string => String.fromCodePoint(0x4e00 + ((i * 7919) % 20_000))
 
-const cases: Arr.NonEmptyReadonlyArray<{ readonly stage: ChargeFeature; readonly xsd: string }> = [
+/**
+ * Each pattern, the stage its charge passes the bound at, and the states the construction had built there: none before
+ * the partition, the rows' at the state whose row passes it, every state before the canonical form.
+ */
+const cases: Arr.NonEmptyReadonlyArray<{
+	readonly stage: ChargeFeature
+	readonly xsd: string
+	readonly states: number
+}> = [
 	{
 		stage: "the partition",
 		xsd: Arr.join(
 			Arr.makeBy(4000, (i) => `[^${ideograph(i)}]`),
 			""
-		)
+		),
+		states: 0
 	},
 	{
 		stage: "the rows",
 		xsd: Arr.join(
 			Arr.makeBy(3000, (i) => `${ideograph(2 * i)}${ideograph(2 * i + 1)}`),
 			"|"
-		)
+		),
+		states: 347
 	},
 	{
 		stage: "the canonical form",
-		xsd: `([a-z]{0,255}){8}[${Arr.join(Arr.makeBy(10_000, ideograph), "")}]`
+		xsd: `([a-z]{0,255}){8}[${Arr.join(Arr.makeBy(10_000, ideograph), "")}]`,
+		states: 2043
 	}
 ]
 
@@ -68,17 +81,16 @@ export const everyStageOfAPatternsMinimalDfaIsChargedToTheBoundOnWorkBeforeItRun
 			check: (_, k: Case<ChargeFeature>) => (c) =>
 				Effect.sync(() => {
 					const nfa = buildNfa(succeeded(xsdPattern(c.xsd), c.stage))
-					const before = process.cpuUsage()
 					const outcome = minimalDfa(nfa, regexDfaLimits)
-					const micros = process.cpuUsage(before).user
 					assert.equal(outcome.kind, "bounded", `${c.stage}: refused`)
 					assert.ok(
 						outcome.kind === "bounded" && outcome.limit === "maxWork",
 						`${c.stage}: past the work`
 					)
-					assert.ok(
-						micros <= refusalMicros,
-						`${c.stage}: refused in ${micros} µs of user-mode CPU, past ${refusalMicros}`
+					assert.equal(
+						outcome.spent.states,
+						c.states,
+						`${c.stage}: refused at its stage, after the states built before it`
 					)
 					k.note(c.stage)
 				}),
@@ -93,7 +105,7 @@ export const everyStageOfAPatternsMinimalDfaIsChargedToTheBoundOnWorkBeforeItRun
 					file: "packages/text/src/regex/dfa.ts",
 					original: "\tconst cut = alphabetWork(nfa)\n",
 					replacement: "\tconst cut = 0\n",
-					why: "The partition uncharged: 4,000 negated classes are cut, quadratic in them, before the bound stops the construction, past the refusal's CPU."
+					why: "The partition uncharged: 4,000 negated classes are cut, quadratic in them, and the bound stops the construction at a later stage, past states it never builds charged."
 				},
 				{
 					file: "packages/text/src/regex/dfa.ts",
@@ -106,7 +118,7 @@ export const everyStageOfAPatternsMinimalDfaIsChargedToTheBoundOnWorkBeforeItRun
 					original:
 						"\t\t\tconst spent = { states, work: work + canonicalWork(construction.dfa) }\n",
 					replacement: "\t\t\tconst spent = { states, work }\n",
-					why: "The canonical form uncharged: `([a-z]{0,255}){8}` beside 10,000 scattered code points is admitted after its walk of every segment for every state, past the refusal's CPU."
+					why: "The canonical form uncharged: `([a-z]{0,255}){8}` beside 10,000 scattered code points is admitted after its walk of every segment for every state."
 				}
 			]
 		}
