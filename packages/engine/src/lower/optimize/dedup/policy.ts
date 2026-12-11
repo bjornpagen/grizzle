@@ -62,17 +62,27 @@ export const elisionKinds: ReadonlyArray<RelKind> = [
 ]
 
 /**
- * The node that carries a duplicate elimination owed on `node`: `node` itself, or, through every node that delivers
- * another node's rows unchanged (rel.ts deliveredInput: an attachment, a law query, an ordered result), the node whose
- * rows it delivers. A delivering node has no fragment of its own, since its lowering lowers that node, so no emission
- * can carry a DISTINCT realized on one: placement never realizes one `distinct`, and the test kernel's verification
- * (test/support/oracle/verify) fails a plan that does. Each node holds the one it delivers, built before it, so the
- * walk ends.
+ * The input a node passes some of its rows on from, each row as that input holds it and as often, past a test of each
+ * row that costs a probe of another relation: the left of a semi-join or an anti-join (rel.ts keptRowsOf), whose
+ * heading, keys and multiplicity are its left's (analysis/physical/rules.ts). A duplicate elimination owed on such a
+ * node is owed on its left as exactly: its rows are some of its left's, so its left made distinct makes them distinct,
+ * and each distinct row is probed once where every repeat was probed again. A filter's test reads its own row alone,
+ * a probe of nothing, so an elimination owed on it stays where it is owed.
+ */
+const probedLeft = (node: RelNode): RelNode | undefined =>
+	node.kind === "SemiJoin" || node.kind === "AntiJoin" ? node.left : undefined
+
+/**
+ * The node that carries a duplicate elimination owed on `node`: through every node that delivers another node's rows
+ * unchanged (rel.ts deliveredInput: an attachment, a law query, an ordered result), the node whose rows it delivers, and
+ * through every semi-join and anti-join, its left (`probedLeft`), so each distinct row meets the probe once: a
+ * containment's probe of a statement's delta, 4,000 rows at one key, descends its target once
+ * (test/pg/laws/distinct-probes). A delivering node has no fragment of its own, since its lowering lowers that node, so
+ * no emission can carry a DISTINCT realized on one: placement never realizes one `distinct`, and the test kernel's
+ * verification (test/support/oracle/verify) fails a plan that does. Each node holds the one it delivers and its left,
+ * built before it, so the walk ends.
  */
 export const placementTarget = (node: RelNode): RelNode => {
-	let at = node
-	for (let next = deliveredInput(at); next !== undefined; next = deliveredInput(at)) {
-		at = next
-	}
-	return at
+	const below = deliveredInput(node) ?? probedLeft(node)
+	return below === undefined ? node : placementTarget(below)
 }
