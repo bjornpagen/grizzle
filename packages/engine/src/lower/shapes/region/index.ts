@@ -561,12 +561,13 @@ const regionSelect = (
 		chained === undefined ? lowered.occurrences : chained.map((c) => c.part)
 	)
 	if (chained !== undefined) {
+		const targets = parts.targetsIn(chained.map((c) => c.part.alias))
 		return chainedSelect(cx, parts, chained, (from, where, among, rename) =>
 			select(
 				withAmong(
 					cx.setOf(
 						node,
-						mapNonEmpty(parts.targets, (t) => ({ ...t, expr: rename(t.expr) })),
+						mapNonEmpty(targets, (t) => ({ ...t, expr: rename(t.expr) })),
 						from,
 						where
 					),

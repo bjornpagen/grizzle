@@ -35,7 +35,7 @@ import type {
 	ViewRead
 } from "#compiler/ir/keys.ts"
 import type { NeededInput } from "#compiler/ir/needs.ts"
-import type { ScalarType } from "#compiler/ir/scalar.ts"
+import { type ScalarType, sameScalarType } from "#compiler/ir/scalar.ts"
 
 export const relKinds = [
 	"Base",
@@ -1723,6 +1723,42 @@ export const regionVarClasses = (region: {
 		}
 	}
 	return (v) => find(v.id)
+}
+
+/**
+ * The type `source` stores its column `name` at in an installed table: an ordinary relation's Base, its table created
+ * at its field's column type (ir/physical.ts fieldColumnType); undefined for a derived relation's stored table, whose
+ * column a statement reads at the type its definition's query delivered, a world's context source, whose column is
+ * its claim's cast, and every node a statement computes.
+ */
+export const storedColumnType = (source: RelNode, name: FieldName): ScalarType | undefined =>
+	source.kind === "Base" && source.relationKind === "relation"
+		? source.heading.find((c) => c.name === name)?.type
+		: undefined
+
+/**
+ * The type every value of variable `v`'s class (regionVarClasses) is stored at in `node`: the type of the
+ * stored columns its bindings read, where every one is an installed table's (storedColumnType), all of one type, and
+ * no member of the class takes a correlation's value; undefined otherwise. Any binding of such a class spells the
+ * class's value at one PostgreSQL type (ir/physical.ts fieldColumnType), so a reader may read whichever binding it
+ * reads first (lower/conservative/match-region RegionParts targetsIn, lower/shapes/semi-join drivenSemiJoin) with no cast the other did not need.
+ */
+export const storedClassType = (
+	node: NodeOf<"MatchRegion">,
+	v: VarDecl
+): ScalarType | undefined => {
+	const classOf = regionVarClasses(node)
+	const at = classOf(v)
+	if (node.correlated.some((c) => classOf(c.var) === at)) {
+		return undefined
+	}
+	const types = node.occurrences.flatMap((o) =>
+		o.bindings.flatMap((b) => (classOf(b.var) === at ? [storedColumnType(o.source, b.column)] : []))
+	)
+	const [first, ...rest] = types
+	return first !== undefined && rest.every((t) => t !== undefined && sameScalarType(t, first))
+		? first
+		: undefined
 }
 
 /**

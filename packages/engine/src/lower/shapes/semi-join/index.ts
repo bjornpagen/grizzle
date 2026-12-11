@@ -1,5 +1,13 @@
 import { mapNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
-import type { ColumnPair, NodeOf, RelNode } from "#compiler/ir/rel.ts"
+import type { FieldName } from "#compiler/core/field-name.ts"
+import {
+	type ColumnPair,
+	type NodeOf,
+	type RelNode,
+	storedClassType,
+	storedColumnType
+} from "#compiler/ir/rel.ts"
+import { equalityIsIdentity, type ScalarType, sameScalarType } from "#compiler/ir/scalar.ts"
 import {
 	type ColumnEqualities,
 	columnIn,
@@ -71,7 +79,52 @@ export const drivenSemiJoin = (
 		pairs.map((p) => ({ column: p.left, value: equalTo(col(keysAlias, p.column)) })),
 		origin
 	)
-	return select(cx.setOf(node, headingTargets(node.heading, read.map), [keySet, read.item], []))
+	const driving = new Map(
+		pairs.flatMap((p) =>
+			spelledByDriver(node, p) ? [[p.left, col(keysAlias, p.column)] as const] : []
+		)
+	)
+	return select(
+		cx.setOf(
+			node,
+			headingTargets(node.heading, new Map([...read.map, ...driving])),
+			[keySet, read.item],
+			[]
+		)
+	)
+}
+
+/**
+ * Whether a column of a driven semi-join's left side is spelled by the right-side key it is paired with (`pair`): where
+ * each side holds its column as a stored column of one type (storedType) whose equality is identity (ir/scalar.ts
+ * equalityIsIdentity), the two hold one value of one PostgreSQL type in every row the semi-join delivers, so every
+ * reader of the column, the ORDER BY of the order it is delivered in among them, reads the key set's, the outer side,
+ * whose index scan PostgreSQL orders the rows by, never the fenced LATERAL's copy, whose equality PostgreSQL cannot see
+ * through the OFFSET and so sorts by again. A float's, whose equal values differ in their zero's sign, keeps the left
+ * side's own, and so does a column either side computes or stores at another type, which a reader would cast.
+ */
+const spelledByDriver = (node: NodeOf<"SemiJoin">, pair: ColumnPair): boolean => {
+	const left = storedType(node.left, pair.left)
+	const right = storedType(node.right, pair.right)
+	return (
+		left !== undefined &&
+		right !== undefined &&
+		equalityIsIdentity(left) &&
+		sameScalarType(left, right)
+	)
+}
+
+/**
+ * The type a side of a semi-join holds its column `name` at as a stored column: an installed table's own
+ * (ir/rel.ts storedColumnType), or a region's whose every binding of the column's class is one (storedClassType);
+ * undefined for any other node.
+ */
+const storedType = (node: RelNode, name: FieldName): ScalarType | undefined => {
+	if (node.kind !== "MatchRegion") {
+		return storedColumnType(node, name)
+	}
+	const v = node.vars.find((x) => x.name === name)
+	return v === undefined ? undefined : storedClassType(node, v)
 }
 
 /**

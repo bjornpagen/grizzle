@@ -17,9 +17,10 @@ import {
 	type Occurrence,
 	regionLocals,
 	regionVarClasses,
+	storedClassType,
 	type VarDecl
 } from "#compiler/ir/rel.ts"
-import { sameScalarType } from "#compiler/ir/scalar.ts"
+import { equalityIsIdentity, sameScalarType } from "#compiler/ir/scalar.ts"
 import { equalityOperands } from "#compiler/logical/props.ts"
 import {
 	evaluationQuery,
@@ -411,6 +412,18 @@ interface RegionParts {
 		aliases: ReadonlyArray<string>,
 		fixed: ReadonlySet<VarDecl>
 	) => ReadonlyArray<Expr>
+	/**
+	 * The region's targets as a lowering reads its occurrences in the order `aliases` names them: each column of its
+	 * heading spelled by the first binding of its variable's class in that order where every binding of the class is a
+	 * stored column of one type whose equality is identity (storedClassType, ir/scalar.ts equalityIsIdentity), else its
+	 * value (`targets`). conditionsIn equates every binding of the class with that first one, so in every row the region
+	 * delivers the two are one value of one PostgreSQL type, and every reader of the column, the ORDER BY of the order
+	 * it is delivered in among them, reads the step
+	 * PostgreSQL reads first, whose index scan orders its rows, never a later step's copy behind a fence (an OFFSET 0
+	 * LATERAL), whose equality PostgreSQL cannot see and so sorts by again. A float's, whose equal values differ in
+	 * their zero's sign, keeps its value.
+	 */
+	readonly targetsIn: (aliases: ReadonlyArray<string>) => NonEmptyReadonlyArray<Target>
 	/**
 	 * Each variable no binding and no equality gives a value, at the value of its correlation, an expression of what
 	 * encloses the region: with the bindings, the values a variable's class takes, which a restriction of the class
@@ -876,6 +889,26 @@ export const regionParts = (
 		return { column, value: e }
 	})
 	const targets = isNonEmpty(columns) ? mapNonEmpty(columns, (c) => target(c.value)) : unitTargets
+	const targetsIn = (aliases: ReadonlyArray<string>): NonEmptyReadonlyArray<Target> => {
+		if (!isNonEmpty(columns)) {
+			return unitTargets
+		}
+		const rank = new Map(aliases.map((alias, i) => [alias, i] as const))
+		const ordered = placedBindings
+			.toSorted(
+				(a, b) => (rank.get(a.alias) ?? aliases.length) - (rank.get(b.alias) ?? aliases.length)
+			)
+			.flatMap((p) => p.bindings)
+		return mapNonEmpty(columns, (c) => {
+			const v = varOf.get(c.column.name)
+			const stored = v === undefined ? undefined : storedClassType(node, v)
+			const first =
+				v === undefined || stored === undefined || !equalityIsIdentity(stored)
+					? undefined
+					: ordered.find((b) => classOf(b.v) === classOf(v))
+			return target(first?.e ?? c.value)
+		})
+	}
 	return {
 		targets,
 		columns,
@@ -887,6 +920,7 @@ export const regionParts = (
 			noneFixed
 		),
 		conditionsIn,
+		targetsIn,
 		correlationValued
 	}
 }
