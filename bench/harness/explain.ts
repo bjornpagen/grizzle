@@ -148,6 +148,10 @@ interface NodeKeys {
 	 */
 	readonly scanDirection: Option.Option<ScanDirection>
 	readonly sortKey: Option.Option<ReadonlyArray<string>>
+	/** The most a node that stores its rows held of them, in kB, a CTE Scan's tuplestore, a Materialize's or a
+	 * WindowAgg's (PostgreSQL 19 explain.c show_storage_info, `Maximum Storage`), in memory or spilled to disk; none
+	 * on every other node. */
+	readonly storedKb: Option.Option<number>
 	/**
 	 * Whether the node is parallel-aware: one scan the processes of the Gather above it share, the leader's and each
 	 * worker's, whose loops are theirs, every one of them a part of one run of the Gather.
@@ -528,6 +532,7 @@ const nodeKeys = (o: Json): NodeKeys => ({
 		)
 	),
 	sortKey: optStrings(o, "Sort Key"),
+	storedKb: optNum(o, "Maximum Storage"),
 	parallelAware: o["Parallel Aware"] === true
 })
 

@@ -217,6 +217,19 @@ relative to the repository root; engine paths are under `packages/engine/src/`.
   last); the sound rule is one of data flow, every read of a relation in a statement drained by the source of each
   INSERT into it before that INSERT inserts (as the held requests are), which needs a design round before code. The
   bound: each read of a relation in a statement meets no entry the statement inserted. Owner: PUBLISH-REGRESS.
+- **WRITE-SPILL.** qti-pie's 68,998-reference publish spills ~235 MB to temp files in its one write statement, every
+  cost linear in its rows: the tuplestores of its 69k-row CTEs (each INSERT's RETURNING and each MATERIALIZED verdict,
+  narrowed already to the columns a reader reads, sql/narrow.ts), each INSERT source's ORDER BY the key (an external
+  merge sort a relation) and the verdict's join of RETURNING with the requests (a hash in two batches a relation).
+  Held by test/pg/write/held-before-insert's ratchet, 291.8 bytes a row in tuplestores. Two constructions remain:
+  (c) under a plain INSERT every returned row is one it inserted, so the verdict could read RETURNING alone (measured
+  275.2 bytes a row), but the borrow analysis then loses the request's lineage of the verdict's key
+  (test/unit/write/withheld-key refuses BorrowRefused, statement 2, TestSession|key): program/isolation/extract.ts
+  returnedColumns binds a DELETE's and an UPDATE's RETURNING to the row their read found and none of an INSERT's, where
+  a plain INSERT's RETURNING column holds what its source's target at that column wrote, the binding it should carry;
+  (b) the ORDER BY's purpose, one new-key lock order, is moot between served writers under the unit's exclusive borrow
+  but not against a writer outside every borrow (a loader), so it stays until that is decided (a Neon slice stayed
+  empty). Owner: PUBLISH-REGRESS.
 - **NO-ADVICE-KEY-TIE.** With no plan advice (planAdvice `absent`, PlanetScale), a keyed probe planned while its table
   is empty or of unknown size ties between its key's unique index and any index whose prefix it binds, and PostgreSQL
   keeps the index made last: qti-pie's createTestPublished at 20,000 references ran its COMMIT judge of the rule

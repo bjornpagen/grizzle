@@ -11,7 +11,8 @@
  * The budget, per case: over Ref, keyed by its document and place under the unit of its document, with a second key of
  * the document and the start made after it, stood counted empty, an insert of four times the references of a new
  * document reads and writes at most 5/4 the pages a row the smaller insert does, both explained under no plan advice
- * (bench/write/support/writes.ts explainedUnadvised); pages counted, never a clock.
+ * (bench/write/support/writes.ts explainedUnadvised), and stores at most `storedBytesPerRow` bytes a row in its
+ * statements' tuplestores (EXPLAIN's Maximum Storage of each CTE once); pages and bytes counted, never a clock.
  */
 import type { Reached } from "@bjornpagen/testing/features"
 import { finite } from "@bjornpagen/testing/gen"
@@ -40,7 +41,7 @@ export const anInsertsPagesARowDoNotGrowWithTheRowsItInsertsSinceItReadsItsRelat
 				),
 		oracle: {
 			kind: "universal",
-			name: "a counted budget: an insert of four times the rows reads and writes at most 5/4 the pages a row, under no plan advice over a table counted empty"
+			name: "a counted budget: an insert of four times the rows reads and writes at most 5/4 the pages a row, under no plan advice over a table counted empty, and stores at most its measured bytes a row in tuplestores"
 		},
 		box: "inserts of 200 and 800, or 400 and 1,600, references of one document under its unit, Ref counted empty",
 		kept: [],

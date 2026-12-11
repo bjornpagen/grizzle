@@ -4,7 +4,7 @@ import { indices } from "@bjornpagen/grizzle-text/base/array"
 import { assert } from "@bjornpagen/testing/assert"
 import { element, type Gen } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect, Option, String as Str } from "effect"
-import { pagesOf, planNodes } from "#bench/harness/explain.ts"
+import { type PlanNode, pagesOf, planNodes } from "#bench/harness/explain.ts"
 import {
 	attemptLabel,
 	explainedUnadvised,
@@ -32,6 +32,12 @@ const build = (name: string) =>
 
 type Schema = ReturnType<typeof build>
 
+/** The bytes a row an insert of Ref's references stores in its statements' tuplestores: its requests, its held
+ * requests, its INSERT's RETURNING and its verdicts, each a CTE PostgreSQL stores as it reads it, past work_mem on disk
+ * (qti-pie's 69k-reference publish spilled ~235 MB so): measured at 291.8 bytes a row of 800, a ratchet that only
+ * falls. */
+const storedBytesPerRow = 292
+
 /** The documents of one reference each stored beside the case's, so Ref fills pages a scan of it reads whole. */
 const storedDocuments = 20_000
 
@@ -54,6 +60,22 @@ const refsOf = (S: Schema, doc: bigint, rows: number) =>
 		Arr.map(indices(rows), (i) => ({ doc, place: BigInt(i), start: BigInt(i), v: 0n }))
 	)
 
+/** The kB a plan's statement stores of its rows: each CTE's tuplestore at its most, once however many scans read it,
+ * and each other storing node's (a Materialize's, a WindowAgg's). */
+const storedOf = (plan: PlanNode): number => {
+	const byCte = new Map<string, number>()
+	let other = 0
+	for (const n of planNodes(plan)) {
+		const kb = Option.getOrElse(n.storedKb, () => 0)
+		if (Option.isSome(n.cte)) {
+			byCte.set(n.cte.value, Math.max(byCte.get(n.cte.value) ?? 0, kb))
+		} else {
+			other += kb
+		}
+	}
+	return Arr.reduce([...byCte.values()], other, (a, b) => a + b)
+}
+
 /** A ChangeSet applied, accepted. */
 const accepted = (db: OpenedDb, changes: unknown, what: string) =>
 	Effect.gen(function* () {
@@ -72,6 +94,7 @@ const accepted = (db: OpenedDb, changes: unknown, what: string) =>
 const insertPages = (db: OpenedDb, S: Schema, rows: number) =>
 	Effect.map(explainedUnadvised(db, refsOf(S, 1n, rows), {}), (explained) => ({
 		pages: Arr.reduce(explained, 0, (sum, e) => sum + pagesOf(e.plan)),
+		stored: Arr.reduce(explained, 0, (sum, e) => sum + storedOf(e.plan)),
 		indexes: Arr.flatMap(explained, (e) =>
 			Arr.flatMap([...planNodes(e.plan)], (n) => Option.toArray(n.index))
 		)
@@ -125,6 +148,10 @@ export const runHeld = (c: HeldCase, noteReached: (f: HeldFeature) => void) =>
 			assert.ok(
 				larger.pages <= smaller.pages * 5,
 				`an insert of ${4 * c.rows} references reads and writes ${larger.pages} pages, ${larger.pages / (4 * c.rows)} a row, at most 5/4 the ${smaller.pages / c.rows} a row of an insert of ${c.rows} (${smaller.pages} pages)`
+			)
+			assert.ok(
+				larger.stored * 1024 <= storedBytesPerRow * 4 * c.rows,
+				`an insert of ${4 * c.rows} references stores ${larger.stored} kB of its rows in its statements' tuplestores, ${(larger.stored * 1024) / (4 * c.rows)} bytes a row, at most ${storedBytesPerRow}`
 			)
 			noteReached("a document's references inserted at two sizes")
 		})
