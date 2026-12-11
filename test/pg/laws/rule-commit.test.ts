@@ -10,8 +10,9 @@
  * planned every judge and trigger again (METIS-PERFBAR under churn: a start's reads from about 2,000 pages to 12,659, an
  * attempt's judge from 27 to 2,071).
  *
- * Over each unit shape's whole judge and its probed twin of rule-whole.fixtures.ts, a fresh session writes two
- * documents whole and drops one, one transaction each, then writes one again and rolls it back. The whole judge's drop
+ * Over each unit shape's sealed judge and its probed twin of rule-whole.fixtures.ts, a fresh session writes two
+ * documents whole and drops one, one transaction each, then writes a third, which no transaction founded, and rolls it
+ * back. The sealed judge's drop
  * is a data step, its relations closed, whose removals its captures set, counted, and its bracket's judge nets away
  * before its re-check judges it (rule-whole.fixtures.ts bracketOf). Once the judge has run, at SET CONSTRAINTS ALL
  * IMMEDIATE, the marker holds no row and the judge's settings no value, the transaction holds no predicate lock on the
@@ -46,9 +47,9 @@ export const aJudgedTransactionWritesNoCatalogRowTakesNoPredicateLockOnTheMarker
 		box: "each judge, over each shape, each document dropped",
 		needs: Substrate.oneOf(judgeTemplates, Substrate.fresh),
 		situations: [
-			"a whole judge's marker",
+			"a sealed judge's marker",
 			"a probed judge's marker",
-			"a whole judge's data step, its removals netted away"
+			"a sealed judge's data step, its removals netted away"
 		],
 		check: (judges, c) => (k) =>
 			Effect.gen(function* () {

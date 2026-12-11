@@ -158,7 +158,7 @@ const traitsOf = (holding: Holding) => {
 const units = { k: int8 } as const
 
 /** The case's ChangeSet and the schema it is over: the call founds its units' documents, then resolves their refs. */
-const changeOf = (drawn: Drawn) => {
+export const changeOf = (drawn: Drawn) => {
 	const D = derived("D", traitsOf(drawn.holding))
 	const Views = schema.extend([Base], "relation_parameter_keys_views", [D], [])
 	/** The documents the call founds, one at `p` in each of its units. */

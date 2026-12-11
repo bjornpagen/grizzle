@@ -11,9 +11,18 @@ import type { Installation } from "#compiler/physical/install/compile.ts"
 import { Logic } from "#compiler/public/compute.ts"
 import { bool, int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
-import { check, contained, derived, key, on, relation, schema } from "#compiler/public/schema.ts"
+import {
+	check,
+	contained,
+	derived,
+	key,
+	on,
+	relation,
+	schema,
+	unit
+} from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
-import { readsOf, rerunsOf } from "#test/pg/laws/rule-whole.fixtures.ts"
+import { judgeReadsOf, judgeRerunsOf } from "#test/pg/laws/rule-whole.fixtures.ts"
 import { ordinarySession } from "#test/support/ambient.ts"
 import { fixtureInstallation } from "#test/support/compile.ts"
 import {
@@ -32,11 +41,13 @@ import type { SubstrateTemplate } from "#test/support/substrate/substrate.ts"
 /**
  * edullm's pantry in small: each element's attributes, keyed by the element, an IDREFS one `listed`, its `lexical` a
  * whitespace-separated list of IDREF tokens, and each document's targets, the ids its tokens may name. Idref is the
- * listed attributes' tokens (r.tokens), a derived relation no table stores, and three rules read it: every token names
- * a target of its document ("Idref target", pantry's law of that name), no token of an attribute twice ("Distinct
- * tokens", the key HTML's `headers` cells hold), and a list of three tokens at most ("Short list", QTI's tolerance of one
- * or two values). Every relation is immutable and keyed by its document first, so each rule is unit-local, judged whole
- * over the documents a transaction wrote.
+ * listed attributes' tokens (r.tokens), and three laws read it: every token names a target of its document ("Idref
+ * target", pantry's law of that name), no token of an attribute twice ("Distinct tokens", the key HTML's `headers`
+ * cells hold), and a list of three tokens at most ("Short list", QTI's tolerance of one or two values). A rule over a
+ * text's tokens compiles only in a sealed unit, so every relation sits in the document, which one transaction writes
+ * whole, as pantry's package is: Idref is stored, its upkeep splitting the lists of the documents a transaction founded,
+ * Distinct tokens and Short list are its table's own UNIQUE and CHECK, and Idref target, which reads Idref and Target,
+ * is judged whole over the documents a transaction founded.
  */
 const Short = str.bytes(64)
 
@@ -51,7 +62,12 @@ const Target = relation("Target", { package: Short, path: Short, id: Short }, [
 	"id"
 ])
 
-const Base = schema("rule_tokens", [Attribute, Target], [])
+/** Each document's attributes and targets, sealed in the document, which one transaction writes whole. */
+const Base = schema(
+	"rule_tokens",
+	[Attribute, Target],
+	[unit.sealed("Document", { package: Short, path: Short }, "keyed")]
+)
 
 /** The tokens of each listed attribute, at their places: a document's IDREF tokens. */
 const Idref = derived(
@@ -262,7 +278,10 @@ const listFeatures = (written: Written): ReadonlyArray<TokensFeature> => {
 /** A disagreement between the judge and the specification, naming the case. */
 class Disagreed extends Data.TaggedError("Disagreed")<{ readonly message: string }> {}
 
-/** Every law a refusal's constraint serves, through the installation's constraint map: none for another table's. */
+/**
+ * Every law a refusal's constraint serves, through the installation's constraint map: Attribute's, Target's or Idref's
+ * stored table's, none for another table's.
+ */
 const refusedLaws = (
 	installation: Installation,
 	fields: { readonly table: Option.Option<string>; readonly constraint: string | undefined }
@@ -272,7 +291,7 @@ const refusedLaws = (
 	}
 	const table = fields.table.value
 	const owner = Arr.findFirst(
-		["Attribute", "Target"],
+		["Attribute", "Target", "Idref"],
 		(r) => installation.names.relation(r).name === table
 	)
 	return Option.isNone(owner)
@@ -284,20 +303,29 @@ const refusedLaws = (
 			) ?? [])
 }
 
-/** The rule law `law` of the installation states, by its name: Idref target its containment, and the key and check. */
+/**
+ * The rule law `law` of the installation states, by its name: Idref target its containment, judged whole over the
+ * documents a transaction founded, Distinct tokens Idref's stored table's UNIQUE, and Short list its CHECK.
+ */
 const ruleNameOf = (installation: Installation, law: LawId): RuleName => {
 	const detail = defined(
 		Arr.findFirst(installation.laws.theory.laws, (l) => l.id === law).pipe(Option.getOrUndefined),
 		`the law ${law}`
 	).detail
-	assert.ok(detail.kind === "rule", `the law ${law} is a rule over a query`)
-	assert.ok(detail.rule.kind === "whole", `the law ${law} is judged whole, unit-local`)
-	const stated = detail.rule.law
-	return stated.kind === "contained"
-		? "Idref target"
-		: stated.kind === "key"
-			? "Distinct tokens"
-			: "Short list"
+	switch (detail.kind) {
+		case "rule":
+			assert.ok(
+				detail.rule.kind === "whole" && detail.rule.law.kind === "contained",
+				`the law ${law} is a containment judged whole over the sealed document`
+			)
+			return "Idref target"
+		case "storedKey":
+			return "Distinct tokens"
+		case "check":
+			return "Short list"
+		default:
+			return assert.fail(`the law ${law} is one of the rules over Idref, not a ${detail.kind}`)
+	}
 }
 
 /** A text as an SQL literal: each quote doubled. */
@@ -425,16 +453,21 @@ export const localityTemplates = {
 	more: localityTemplate(localitySizes.more)
 } as const
 
+/** The judge's run, after every measurement of its statements, which reads and deletes the deltas' rows. */
+const judgeNow = "SET CONSTRAINTS ALL IMMEDIATE"
+
 /**
  * One locality case over two clones, each in one transaction the case's end rolls back: on `stored`'s, beside its
- * template's committed lawful documents (localityTemplates), ANALYZE where the case draws it, and one document written
- * whole through the captures; each whole rule's statement is explained over the deltas that hold its rows
- * (test/support/judge.ts judgeRun), before the judge, which runs at the case's end; then the same on `more`'s,
- * beside twice as many documents: each reads fewer rows than the documents beside the written one, both times, the
- * written document's tokens alone, never a token of another document. Then, on `more`'s, `written` documents are
- * written whole, and four times as many: every node a statement runs more than once reads fewer rows a run than the
- * documents written, one written unit's rows a run, so the judge's work grows with the units written, never with their
- * square. That is the work a publish's judge does for these rules: the tokens of the documents it writes, once each.
+ * template's committed lawful documents (localityTemplates), ANALYZE where the case draws it, and one document founded
+ * whole through the captures; every statement of the judge, Idref's upkeep, which splits the founded documents' lists,
+ * and Idref target's whole statement, is explained over the deltas that hold its rows (test/support/judge.ts judgeRun),
+ * then the judge runs; then the same on `more`'s, beside twice as many documents: each reads fewer rows than the
+ * documents beside the written one, both times, the written document's attributes and tokens alone, never a token of
+ * another document. Then, on `more`'s, `written` documents are founded whole, and four times as many, each batch
+ * explained over the deltas that hold it and the judge run after, since it deletes every row of a delta it reads and its
+ * upkeep's writes stand: every node a statement runs more than once reads fewer rows a run than the documents written,
+ * one written unit's rows a run, so the judge's work grows with the units written, never with their square. That is the
+ * work a publish's judge does for these laws: the tokens of the documents it writes, once each.
  */
 export const runTokensLocality = (
 	stored: { readonly installed: Installed; readonly connection: PgConnection },
@@ -443,9 +476,13 @@ export const runTokensLocality = (
 	c: Case<TokensLocalityFeature>
 ) =>
 	Effect.gen(function* () {
-		/** The judge's reads over document 0 written whole on one clone. */
+		/** The judge's reads over document 0 founded whole on one clone, the judge run after. */
 		const measured = (installed: Installed, connection: PgConnection) =>
 			Effect.gen(function* () {
+				assert.ok(
+					Arr.some(installed.installation.laws.rules, (r) => r.rule.kind === "whole"),
+					"the judge holds a whole rule's statement"
+				)
 				const names = namesOf(installed)
 				for (const sql of [
 					...(locality.statistics === "analyzed"
@@ -456,15 +493,15 @@ export const runTokensLocality = (
 				]) {
 					yield* connection.query(sql, [])
 				}
-				return yield* readsOf(installed, connection)
+				const reads = yield* judgeReadsOf(installed, connection)
+				yield* connection.query(judgeNow, [])
+				return reads
 			})
 		const first = yield* measured(stored.installed, stored.connection)
-		assert.ok(first.length > 0, "the judge holds a whole rule's statement")
-		yield* stored.connection.query("SET CONSTRAINTS ALL IMMEDIATE", [])
 		const again = yield* measured(more.installed, more.connection)
 		assert.ok(
 			Arr.every([...first, ...again], (rows) => rows < localitySizes.stored),
-			`${Formatter.format(locality)}: each whole rule's statement reads the written document's tokens alone, fewer rows than the ${localitySizes.stored} documents beside it, ${Formatter.format(first)} and then ${Formatter.format(again)} beside ${localitySizes.more}`
+			`${Formatter.format(locality)}: each statement of the judge reads the written document's attributes and tokens alone, fewer rows than the ${localitySizes.stored} documents beside it, ${Formatter.format(first)} and then ${Formatter.format(again)} beside ${localitySizes.more}`
 		)
 		const { installed, connection } = more
 		for (const [low, high] of [
@@ -474,13 +511,13 @@ export const runTokensLocality = (
 			for (const sql of ["SET CONSTRAINTS ALL DEFERRED", ...documentsSql(installed, low, high)]) {
 				yield* connection.query(sql, [])
 			}
-			const documents = 1 - low
-			const reruns = yield* rerunsOf(installed, connection)
+			const documents = high - low + 1
+			const reruns = yield* judgeRerunsOf(installed, connection)
+			yield* connection.query(judgeNow, [])
 			assert.ok(
 				Arr.every(reruns, (r) => r === undefined || r.rows < documents),
-				`${Formatter.format(locality)}: each node a whole rule's statement runs more than once reads one written document a run, fewer rows than the ${documents} documents written: ${Formatter.format(reruns)}`
+				`${Formatter.format(locality)}: each node a statement of the judge runs more than once reads one written document a run, fewer rows than the ${documents} documents written: ${Formatter.format(reruns)}`
 			)
 		}
-		yield* connection.query("SET CONSTRAINTS ALL IMMEDIATE", [])
 		c.note(locality.statistics === "none" ? "measured with no statistics" : "measured analyzed")
 	})

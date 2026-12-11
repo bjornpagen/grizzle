@@ -246,11 +246,10 @@ export type RulePart =
 	| { readonly kind: "law" }
 	| { readonly kind: "axis"; readonly axis: "holding" | "owner" | "predecessor" | "last" }
 
-/** What a block of the rule judge runs its rule's statement over (identity.ruleJudgeBlock): a probe's one side of one
- * table, or a whole rule's units. */
-export type JudgeRegion =
-	| { readonly kind: "probe"; readonly relation: string; readonly side: "added" | "removed" }
-	| { readonly kind: "units" }
+/** What a block of the rule judge runs its rule's statements over (identity.ruleJudgeBlock): a probed rule's rows
+ * written, each side of each table it reads, or a whole rule's units. A rule is judged one way, so its block is named by
+ * the rule and the selections it takes alone. */
+export type JudgeRegion = { readonly kind: "probes" } | { readonly kind: "units" }
 
 /**
  * A rule's part as one part of its names' identities, a list: empty for the whole law, the axis for an axis. One list,
@@ -2841,12 +2840,10 @@ export const identity = Object.freeze({
 	): Identity<"ruleJudgeBlock"> =>
 		mint(
 			"ruleJudgeBlock",
-			region.kind === "probe"
-				? [rule, conversionOf(region.relation), region.side, ...selections]
-				: [rule, ...selections],
+			[rule, ...selections],
 			["judge", ...law.segments],
-			region.kind === "probe"
-				? `the rule judge's block of rule ${law.display} over the rows ${region.side === "added" ? "a write adds to" : "a write removes from"} ${region.relation}`
+			region.kind === "probes"
+				? `the rule judge's block of rule ${law.display} over the rows a write adds to or removes from its relations`
 				: `the rule judge's block of rule ${law.display} over its units`,
 			hashed
 		),

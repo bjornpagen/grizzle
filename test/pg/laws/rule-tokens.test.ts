@@ -1,20 +1,22 @@
 /**
  * A text's tokens, r.tokens (ir/rel.ts CallFunctionOver `tokens`, lower/conservative/call), a source a derived relation's
- * definition matches, and the rules over that relation, judged whole: a unit-local rule over a relation of tokens of
- * stored rows reads those rows' tokens alone (analysis/theory/unit.ts, a token split a source of no unit of its own). On
- * PostgreSQL 19, over pantry in small (rule-tokens.fixtures.ts): each document's attributes, an IDREFS one listed,
- * its tokens the derived relation Idref, and each document's targets; every token a target of its document (Idref
- * target), no token of an attribute twice (Distinct tokens), and three tokens at most (Short list).
+ * definition matches, and the laws over that relation: a rule that reads a text split compiles only in a sealed unit,
+ * so on PostgreSQL 19, over pantry in small (rule-tokens.fixtures.ts), every relation sits in the document, which one
+ * transaction writes whole: each document's attributes, an IDREFS one listed, its tokens the derived relation Idref,
+ * stored, its upkeep splitting the lists of the documents a transaction founded, and each document's targets; every
+ * token a target of its document (Idref target, judged whole over the founded documents), no token of an attribute twice
+ * (Distinct tokens, Idref's table's UNIQUE), and three tokens at most (Short list, its CHECK).
  *
  * - **equivalence**: one transaction writes one document or two, each whole, its lists drawn of a few tokens between
  *   runs of one to three XML whitespace characters, with whitespace or none at either end, or of whitespace alone. The
- *   judge refuses exactly where a document breaks a rule as XML reads its lists, a specification: each maximal run of
- *   no whitespace a token, in order (XML Schema Part 2 §3.3.10 and §4.3.6), naming a rule some document breaks.
- * - **locality**: thousands of documents stored, analyzed or not, beside one a transaction writes whole: each whole
- *   rule's statement reads the written document's tokens alone, the same when as many documents again are stored; and
- *   with tens of documents written, then four times as many, each node it runs once per unit reads that unit alone. A
- *   publish's judge of these rules reads the tokens of the documents it writes, once each, which is the work a native
- *   foreign key of a stored token does: its probe of each token's target.
+ *   judge refuses exactly where a document breaks a law as XML reads its lists, a specification: each maximal run of
+ *   no whitespace a token, in order (XML Schema Part 2 §3.3.10 and §4.3.6), naming a law some document breaks.
+ * - **locality**: thousands of documents stored, analyzed or not, beside one a transaction founds whole: each statement
+ *   of the judge, Idref's upkeep and Idref target's whole statement, reads the founded document's attributes and tokens
+ *   alone, the same when as many documents again are stored; and with tens of documents founded, then four times as
+ *   many, each node it runs once per unit reads that unit alone. A publish's judge of these laws reads the tokens of the
+ *   documents it writes, once each, which is the work a native foreign key of a stored token does: its probe of each
+ *   token's target.
  */
 import { finite } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
@@ -98,9 +100,9 @@ export const aRuleOverATextsTokensIsJudgedAsXMLReadsTheListItsTokensSplitAtEachR
 	})
 
 /**
- * Each whole statement of the rules over a relation of tokens reads the tokens of the documents a transaction wrote
- * alone, however many documents stand beside them, with statistics or none, and its work grows with the documents
- * written, not with their square.
+ * Each statement of the judge of the laws over a relation of tokens, its upkeep and its whole rule's, reads the tokens
+ * of the documents a transaction founded alone, however many documents stand beside them, with statistics or none, and
+ * its work grows with the documents founded, not with their square.
  */
 export const aWholeRuleOverATextsTokensReadsTheTokensOfTheUnitsATransactionWroteAlone =
 	property.exhaust(finite(tokensLocalityGen), {
@@ -128,7 +130,7 @@ export const aWholeRuleOverATextsTokensReadsTheTokensOfTheUnitsATransactionWrote
 				}),
 		oracle: {
 			kind: "universal",
-			name: "bound: a whole rule's statement over a relation of tokens reads fewer rows than the documents stored beside the written one, however many stand beside it, and each node it runs more than once reads fewer rows a run than the documents written"
+			name: "bound: each statement of the judge of the laws over a relation of tokens, Idref's upkeep and Idref target's whole statement, reads fewer rows than the documents stored beside the founded one, however many stand beside it, and each node it runs more than once reads fewer rows a run than the documents founded"
 		},
 		kept: [],
 		kills: [

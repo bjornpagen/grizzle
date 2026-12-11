@@ -11,7 +11,7 @@
  *
  * The box, explored: stored relations Snap(child, n, at), Item(child, n, stage), Sess(child, stage), Visit(child, stage,
  * k, at) and Susp(child, stage, k, at), each immutable and keyed by its child first, so the containment is unit-local,
- * judged whole; SnapStage, the derived join of Snap, Item and Sess, contained at every column in InSession, the union
+ * judged by its probes, its check over every row navigating its violation query; SnapStage, the derived join of Snap, Item and Sess, contained at every column in InSession, the union
  * of a nonempty subset of three rules over that join and Visit, each reading it as an import: a visit begun by the
  * snapshot, one begun by it and suspended after it (a match of Susp), and one begun after it; compiled at its own
  * level or from a level extending it; states of two children's snapshots, items, sessions, visits and suspensions over

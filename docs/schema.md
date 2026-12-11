@@ -868,8 +868,11 @@ definition too.
   query of such rules or a derived relation whose query is one, which may negate in turn, so a rule can read "the rows
   of R with no S", "the rows of R that no join of S and U names" and "the sittings no ending and no standing
   invalidation names", an invalidation standing where no reinstatement names it. A negation of a union negates each of
-  its rules. An aggregate (`r.count()`, `r.min(x)` and the others) is read by a unit-local rule, below, and by a rule
-  its probes judge where the law reads it inside one unit: its terms hold the unit fields of every relation the
+  its rules. An existence a head marks as a value, `flag: r.exists(Q, …)`, is read as two rules, one matching Q at its
+  bindings with the flag true and one negating Q there with the flag false, exactly one of which holds of every row the
+  rule's body reads, so a probe reads a flag as it reads any match and negation, a write of Q moving each fact at the
+  bindings from one truth to the other. An aggregate (`r.count()`, `r.min(x)` and the others) is read by a rule judged
+  whole over a sealed unit, below, and by a rule its probes judge where the law reads it inside one unit: its terms hold the unit fields of every relation the
   aggregate's body matches, so a probe folds again only groups whose rows one unit holds. Any other is refused
   (`UnsupportedLawFamily`), naming the relation whose unit is left free and the remedy: where the groups cross units, as
   a count of every learner's attempts at an item does, group within a unit, adding the unit's fields to the grouping;
@@ -879,17 +882,17 @@ definition too.
   that aggregates nothing at terms that leave its unit free, a chain of keyed reads from its terms. A recursion and a
   text's tokens, pieces, rest, decoded path, target within a base, split at its last separator and srcset (`r.tokens`,
   `r.split`, `r.rest`, `r.decodedPath`, `r.resolvedWithin`, `r.splitLast`, `r.srcset`, `r.srcsetTrail`,
-  [Text](reads-and-writes.md#text)) are read by a unit-local
-  rule, below, and refused in any other: a split as `UnsupportedLawFamily` naming what the query does, and a rule over
-  a recursion as `Refused`, naming the unit-locality it lacks. `orderBy(...).take(k)`, `attach` or an
+  [Text](reads-and-writes.md#text)) are read by a rule
+  judged whole over a sealed unit, below, and refused in any other: a split as `UnsupportedLawFamily` naming what the
+  query does, and a rule over a recursion as `Refused`, naming the sealed unit it lacks. `orderBy(...).take(k)`, `attach` or an
   approximate search, in the query or in a query it negates, are refused the same way (`Refused` over a derived
   relation, its refusal the type error's words), and a type error where the query does it itself. A family and a fold
   read tables only. Every value a rule reads is immutable: a stable function's call (`Fn.call`,
   [Calling a function](#calling-a-function)) or a conversion that reads a setting of its session, as int4's to money
   reads `lc_monetary`, can turn the rule's verdict with nothing written, which no judge sees, so a rule whose violation
   reads one is refused (`UnsupportedOperation`, naming the rule), judged whole or by its probes alike.
-- **A probe reads each relation with the polarity of the negations above it.** A rule that is not unit-local is judged
-  from the rows a transaction wrote (below): a row a relation gains under no negation, or under two, can add facts of
+- **A probe reads each relation with the polarity of the negations above it.** A rule not judged whole is judged from
+  the rows a transaction wrote (below): a row a relation gains under no negation, or under two, can add facts of
   the side that reads it, and a row it loses under one negation can, and the judge probes exactly those, a target's the
   other way round. `key(on(Active, "student", "form"))`, `Active` the sittings no ending and no standing invalidation
   names, is so judged from each sitting a transaction adds, each ending or invalidation it deletes and each
@@ -907,48 +910,53 @@ definition too.
   bound asks nothing of it: an open interval is the absence of its end, never a range unbounded above, and every range
   stays bounded and non-empty. The judge holds each bound at COMMIT, whether the transaction writes a visit, a start or
   an end, and the host judges a row of either as PostgreSQL does (`rowEvaluator`).
-- **Unit-local rules are judged whole.** A rule is unit-local when every stored relation its query reads is immutable,
-  or every one sits in one declared unit whose key leads its own (`unit(...)`: every write of their rows, a mutable
-  relation's updates and deletes among them, borrows that unit, and an update of a column the rule reads is captured
-  as any write is), no field it reads one grizzle rewrites in place (a member's copy of a mutable owner's column), and
-  leads its primary key with the same fields, its unit key, and its query joins within one unit: every match of a
-  stored relation, in every rule of its violation query at any depth, binds those fields to the same variables, every
-  negation is correlated at them, and every aggregate's groups hold them. A content package's relations keyed
-  `(package, path, …)` are one such family of units, each document a unit. Every fact of such a rule's violation lies
-  within one unit, so a write changes the rule's verdict only within the units it writes, and the judge reads the
-  rule's violation query, the one the migration that adds the rule runs, over the units the transaction wrote alone:
-  once, set-based, whatever rows of them it wrote, never a probe per row. The outermost rule of the query that binds a
-  unit, from a table it matches or a query that delivers one, reads it once per written unit, as a LATERAL subquery at
-  that unit's key, and every rule it reads through a query it joins or negates reads that same unit's rows, so the
-  unit is bound once: every read is an index range at the unit, an aggregate groups that unit's rows alone, a negation
-  reads the written units' rows whether PostgreSQL probes it or hashes it, the work grows with the units written and
-  never with their square, and no estimate PostgreSQL makes, with statistics or none, widens a read past the written
-  units. Within the unit, a rule that joins, or negates a query that joins, is read as a chain of lookups, as a probe
-  is: each relation it reads, a derived relation's definition included, by the columns the unit and the reads before
-  it bound. A dependency's negation of a derived join of its node and the resource its ref names reads that node and
-  that resource by key at the dependency's row, never the two joined at `(package, path)` alone and filtered after,
-  which PostgreSQL, estimating every read at one row on tables no ANALYZE has run on, nests once for each dependency.
-  A definition that joins and that the rule reads more than once, counting the reads of the definitions that read it,
-  is read whole instead, once per unit: a `MATERIALIZED` CTE inside the unit's LATERAL subquery, read at the unit's
-  key, every read of it a join of its rows. A chain of definitions each reading the one below it twice is then one
-  CTE a level, where a chain of lookups at every read doubled the statement, its planning and its reads at every
-  level: edullm's assembled-catalog rules were one statement of 3798 SELECTs reading one table 1186 times, whose
-  planning at a session's first COMMIT took 12.4 GB.
-  The unit is as narrow as the rule's joins allow: a rule over one relation's rows by their whole key is judged a row
-  at a time. Whether a rule is unit-local is decided when the schema compiles,
-  from its query; any other rule is judged by its probes, below. Its outcome and its law are the same either way.
+- **A rule over one sealed unit is judged whole; every other rule by its probes.** A rule is unit-local when every
+  stored relation its query reads is immutable, or every one sits in one declared unit whose key leads its own
+  (`unit(...)`: every write of their rows, a mutable relation's updates and deletes among them, borrows that unit, and
+  an update of a column the rule reads is captured as any write is), no field it reads one grizzle rewrites in place
+  (a member's copy of a mutable owner's column), and leads its primary key with the same fields, its unit key, and its
+  query joins within one unit: every match of a stored relation, in every rule of its violation query at any depth,
+  binds those fields to the same variables, every negation is correlated at them, and every aggregate's groups hold
+  them. Every fact of such a rule's violation lies within one unit, so a write changes the rule's verdict only within
+  the units it writes, and the unit's borrow holds every row a probe of it reads beside a written one
+  ([READ COMMITTED writes](errors-and-concurrency.md#read-committed-writes)). The judge reads its violation query, the
+  one the migration that adds the rule runs, over the units a transaction wrote, whole, only where every relation it
+  reads sits in one sealed unit (`unit.sealed(...)`): every row there is inserted by the one transaction that founds the
+  unit, as a content package's publish founds its package, so the units a transaction writes are units it founds and
+  the read is of the rows it wrote. Every other rule, unit-local or not, is judged by its probes from the rows written,
+  below, so no judge reads a unit that grows across transactions whole: a learner's save is judged at the snapshot it
+  adds, never over every snapshot the learner saved before. A whole rule is read once, set-based, never a probe per
+  row. The outermost rule of the query that binds a unit, from a table it matches or a query that delivers one, reads
+  it once per written unit, as a LATERAL subquery at that unit's key, and every rule it reads through a query it joins
+  or negates reads that same unit's rows, so the unit is bound once: every read is an index range at the unit, an
+  aggregate groups that unit's rows alone, a negation reads the written units' rows whether PostgreSQL probes it or
+  hashes it, the work grows with the units written and never with their square, and no estimate PostgreSQL makes,
+  with statistics or none, widens a read past the written units. Within the unit, a rule that joins, or negates a
+  query that joins, is read as a chain of lookups, as a probe is: each relation it reads, a derived relation's
+  definition included, by the columns the unit and the reads before it bound. A dependency's negation of a derived
+  join of its node and the resource its ref names reads that node and that resource by key at the dependency's row,
+  never the two joined at `(package, path)` alone and filtered after, which PostgreSQL, estimating every read at one
+  row on tables no ANALYZE has run on, nests once for each dependency. A definition that joins and that the rule reads
+  more than once, counting the reads of the definitions that read it, is read whole instead, once per unit: a
+  `MATERIALIZED` CTE inside the unit's LATERAL subquery, read at the unit's key, every read of it a join of its rows. A
+  chain of definitions each reading the one below it twice is then one CTE a level, where a chain of lookups at every
+  read doubled the statement, its planning and its reads at every level: edullm's assembled-catalog rules were one
+  statement of 3798 SELECTs reading one table 1186 times, whose planning at a session's first COMMIT took 12.4 GB.
+  The unit is as narrow as the rule's joins allow. Whether a rule is judged whole is decided when the schema compiles,
+  from its query and its units; its outcome and its law are the same either way.
 - **A recursion is unit-local** when its row carries the unit: every base rule delivers it from a stored relation's
   leading key fields, and every recursive rule binds self's unit fields and those of every relation it matches to
   the same variables and delivers them at the same fields, a derived relation it matches read through its definition.
   Every state is then derived from a seed by steps that keep its unit, so the states of one unit are the fixed point
-  of the seeds at that unit, and the judge reads the recursion once per written unit, its base and each of its steps
-  at that unit's key. A recursion that follows a link into another unit, as a lineage of versions across packages
-  does, is no unit's, and a rule over it is refused: no probe reads a recursion.
-- **The cost of a unit-local rule** is a read of each unit the transaction wrote, whole, once per rule. A write of
-  whole units, as a content package's publish is, reads the rows it wrote once more for each rule. A write of a sliver
-  of a large unit, one row into a package of thousands, still reads the whole unit for each rule that reads that row's
-  relation: a relation written row by row into large units is better declared in a unit of a longer key than the one
-  its rules join within, where no borrow of one of its units covers a rule's unit, so its rules are probed.
+  of the seeds at that unit, and a whole rule reads the recursion once per written unit, its base and each of its steps
+  at that unit's key. No probe reads a recursion, so a rule over one is refused unless every relation it reads sits in
+  one sealed unit: a recursion that follows a link into another unit, as a lineage of versions across packages does,
+  and one over a unit that grows across transactions, whose rule the refusal names with its fix, a sealed unit where
+  one transaction founds its rows.
+- **The cost of a rule** is the rows its transaction wrote, never the units they lie in. A whole rule reads each unit a
+  transaction founded once more, rows the transaction wrote. A probed rule reads, for each row written, the facts that
+  row touches, by key: a learner's save at the snapshot it adds and its visits, the same rows beside four snapshots of
+  the learner as beside a thousand (test/pg/laws/rule-unit-slope).
 - **A containment into an open relation is its own row trigger's.** Its target's rows are deleted and changed in
   place, so a foreign key would run PostgreSQL's planned RESTRICT check, which no advice reaches ([Rules](#rules)).
   Wherever its sides lie, in one unit or across units, selected or not, into a key or a target no key holds apart, a
@@ -971,7 +979,8 @@ definition too.
   column, no UNIQUE, no index and no foreign key. Over immutable tables, at COMMIT each row the transaction added to its
   source, and each source row at the fields of a row it took from its target, probes the target at those fields, a
   lookup of its index whatever the unit's size; from a declared unit's mutable source, whose rows change in place, into
-  a closed target, it reads every row of each unit the transaction wrote, as a whole rule does; either way a broken one is refused with
+  a closed target, each source row the transaction added or changed probes the target alike, under the unit's borrow;
+  either way a broken one is refused with
   23503 naming the containment. It is the same law, with the same identity and the same evidence; it holds at COMMIT
   rather than at each statement. A query's rewrite reads a containment's evidence from the law itself, whatever
   discharges it, in the context its discharge holds it in: at every statement for an immediate foreign key, in a
@@ -1029,8 +1038,8 @@ definition too.
   for up to 750 ms in a fresh session, all of it for rows no pause could stand beside; the rule holds none of them, and
   its probe of the pause a later write adds judges it.
 - **What PostgreSQL gets.** A rule that reads only tables is a constraint, as above. A rule that reads a query is
-  judged once per transaction, over the rows it wrote: a unit-local rule over the units of those rows, any other over
-  the rows themselves. On each table the query reads, an AFTER statement trigger for each write that can break it
+  judged once per transaction, over the rows it wrote: a rule over one sealed unit over the units of those rows, which
+  the transaction founded, any other over the rows themselves. On each table the query reads, an AFTER statement trigger for each write that can break it
   appends the statement's rows to a transaction-local setting of the table's: for a containment, a write that adds rows
   to its source or takes rows from its target, and so also a delete from a table its source negates and an insert into
   one its target negates. A setting writes no row, no catalog entry and no WAL, no two transactions meet on one, and
@@ -1044,7 +1053,7 @@ definition too.
   past that statement, and its INSERT queues a deferred constraint trigger, `DEFERRABLE INITIALLY DEFERRED`, whose
   function, the judge, runs at COMMIT: each rule's violation query, compiled by grizzle's own query compiler, read once
   over every row the transaction wrote, a chain of index lookups from the set of bindings those rows give it, each
-  binding read once however many rows give it, or, for a unit-local rule, over the set of the units those rows hold.
+  binding read once however many rows give it, or, for a whole rule, over the set of the units those rows hold.
   It raises 23503 for a containment, 23505 for a key and 23514 for a check, naming the rule. A transaction that resets
   its settings between a write and its COMMIT (`RESET ALL`, `DISCARD`) is refused at COMMIT, 55000, never judged over
   less than it wrote. A transaction runs only the rules over the relations it wrote: the judge reads which tables the
@@ -1064,7 +1073,7 @@ definition too.
   A function that writes or reads the text of a row holding a float, a date, an interval or money also pins the
   settings that text reads, so it names one value whatever the writing session set.
 - **Plans.** Each lookup of a judged statement's chain, a probe's after the rows the transaction wrote and a
-  unit-local rule's within its unit, is a read of one table at the columns the steps before it bound, so no estimate
+  whole rule's within its unit, is a read of one table at the columns the steps before it bound, so no estimate
   turns a join the judge reads into a product it filters after.
 - **Outcomes.** A write's `once` fails with `refused` naming the rule, its witness `unreported`: the row that breaks
   it may be one the transaction never wrote.
@@ -1610,7 +1619,7 @@ Where its rows live is grizzle's to decide, never yours. grizzle stores it, its 
 to its definition at every COMMIT by every writer (grizzle's programs, direct SQL and a migration's data steps alike)
 wherever the writers of one unit at once write READ COMMITTED, as every served write does,
 exactly where it can keep it at a written unit by reading only rows that unit's borrow covers. That is where its
-definition is unit-local, as a rule judged whole is ([Rules over queries](#rules-over-queries)):
+definition is unit-local, as a rule's is ([Rules over queries](#rules-over-queries)):
 - every relation it reads leads its primary key with the unit's fields and sits in one declared unit
   ([Units](#units)) whose key leads them, so every write of its rows, a mutable relation's updates and deletes among
   them, holds that unit, and grizzle writes the stored rows under the same borrow;
@@ -1660,7 +1669,8 @@ key runs the unit form, which also removes the rows the earlier run derived and 
 Its upkeep costs what a write's delta bounds, never its whole unit: its declared unit is sealed and its one founding
 write the upkeep's, which the judge calls only where some rule of the definition meets, of each relation of the unit it
 matches, a row the founding wrote that the rule's conditions on it admit, since the founding wrote every row the unit
-holds; or it counts one relation's rows at its unit, its groups a key it provably has (`r.match(PullTest,
+holds (a judge run after another in the founding transaction, once SET CONSTRAINTS ALL IMMEDIATE holds, removes and
+inserts again the rows at each key an earlier run read, which each run marks in the unit's founding table); or it counts one relation's rows at its unit, its groups a key it provably has (`r.match(PullTest,
 { store, source, test }).find({ store, source, n: r.count() })`; its match may bind constants and its rule state
 conditions that read no other relation, each read at the rows a write wrote, and its head may fix a group to a
 literal), beside at most a rule of zero at each group another relation holds and the counted one holds no

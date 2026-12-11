@@ -7,15 +7,15 @@ import {
 	element,
 	type Gen,
 	int,
-	weighted,
-	steeredAt
+	steeredAt,
+	type Weighted,
+	weighted
 } from "@bjornpagen/testing/gen"
 import type { Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Data, Effect, Formatter, Option, Record as Rec } from "effect"
 import { type PlanNode, planNodes, rowsRead } from "#bench/harness/explain.ts"
-import { identifierOf } from "#compiler/core/identity.ts"
 import type { LawId } from "#compiler/core/ids.ts"
-import { baselineRuleChecks, lawChecks } from "#compiler/deploy/snapshot/violation.ts"
+import { definedRuleChecks, lawChecks } from "#compiler/deploy/snapshot/violation.ts"
 import { lawsOfConstraint } from "#compiler/ir/products.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"
 import { Logic } from "#compiler/public/compute.ts"
@@ -45,9 +45,9 @@ import {
 } from "#test/support/install-migrate.ts"
 import {
 	foundQueryOf,
-	judgedStatementsOf,
+	type JudgeStatement,
 	judgeRun,
-	type RuleStatement
+	judgeStatementsOf
 } from "#test/support/judge.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
 import { noDeclarations } from "#test/support/migrate/kit.ts"
@@ -163,22 +163,26 @@ const tagOf = (shape: UnitShape, key: PlacedKey) =>
 	)
 
 /**
- * Each shape's three stored relations of each judge, which its writes name: the whole judge's Expr and Tag keyed as
- * Node is, the probed judge's by their start first (`startedKey`); one name and one heading each, so one write writes
- * either judge's.
+ * Each shape's three stored relations of each judge, which its writes name: the sealed and the immutable judge's Expr
+ * and Tag keyed as Node is, the probed judge's by their start first (`startedKey`); one name and one heading each, so
+ * one write writes any judge's.
  */
-const relationsOf = Rec.map(shapes, (shape) => ({
-	whole: {
+const relationsOf = Rec.map(shapes, (shape) => {
+	const placedRelations = {
 		Node: nodeOf(shape),
 		Expr: exprOf(shape, placedKey(shape[0])),
 		Tag: tagOf(shape, placedKey(shape[0]))
-	},
-	probed: {
-		Node: nodeOf(shape),
-		Expr: exprOf(shape, startedKey(shape[0])),
-		Tag: tagOf(shape, startedKey(shape[0]))
 	}
-}))
+	return {
+		sealed: placedRelations,
+		immutable: placedRelations,
+		probed: {
+			Node: nodeOf(shape),
+			Expr: exprOf(shape, startedKey(shape[0])),
+			Tag: tagOf(shape, startedKey(shape[0]))
+		}
+	}
+})
 
 /**
  * The place every row of document `doc` holds, as an INSERT's values spell it: its doc, sub and part, its sub and part
@@ -186,21 +190,35 @@ const relationsOf = Rec.map(shapes, (shape) => ({
  */
 const placed = (doc: number): string => `${doc}, ${doc + 1000000}, ${doc + 2000000}`
 
-/** The judges of each shape: whole, its relations immutable, and probed, its relations mutable and keyed apart. */
-export type Judge = "whole" | "probed"
+/**
+ * The judges of each shape: sealed, its relations in the sealed unit of their document, so a rule over them all is
+ * judged whole; immutable, its relations closed and in no unit; and probed, its relations mutable and keyed apart. The
+ * immutable and the probed judge judge every rule by its probes.
+ */
+export type Judge = "sealed" | "immutable" | "probed"
 
 /** The kinds of node Expressed's selection holds, each an expression: a node of any other kind stands outside it. */
 const expressedKinds = [1, 2] as const satisfies ReadonlyArray<Kind>
 
 /**
  * The schema the properties judge of shape `shape`, by its rules over queries and its containments between selected
- * sides, every one unit-local in the whole judge: each relation keyed by its document's place first, every rule joining
- * within one document. The probed judge's Node, Expr and Tag are mutable, Node in the unit of its document and Expr and
- * Tag, keyed by their start first (`startedKey`), in the unit of their start, so no rule is unit-local and each is
- * probed, and each containment is native, its foreign key deferred since the two close a cycle (laws/model/model.ts
- * FkCycles); the whole judge's immutable, so each rule over a query is judged whole over the documents a transaction
- * wrote, the unit, and the aggregate's rule beside them, which no probe reads, and each containment, unit-local, by
- * its probes, key by key (laws/model/plan.ts containmentDischarge), its region facts proving the whole rules' reads.
+ * sides, each relation keyed by its document's place first in the sealed and the immutable judge, every rule joining
+ * within one document.
+ *
+ * - The sealed judge's Node, Expr and Tag sit in the sealed unit of their document (`unit.sealed`): every row of a
+ *   document is inserted by the one transaction that founds it (physical/ddl/seal.ts), every relation under it closed,
+ *   so a removal is a migration's data step. Each derived relation a law reads is stored, founded with its document
+ *   (analysis/derived/storage.ts), and each law over one stored relation alone is its table's native constraint; a rule
+ *   that reads more than one, Rooted and Reached, is judged whole over the documents a transaction founded
+ *   (analysis/theory/unit.ts wholeRule), every row of which it wrote; and each containment between the stored relations
+ *   by its probes.
+ * - The immutable judge's are closed and in no unit, so each rule is judged by its probes of the rows a write touches,
+ *   a removal again a data step.
+ * - The probed judge's are mutable, Node in the unit of its document and Expr and Tag, keyed by their start first
+ *   (`startedKey`), in the unit of their start, so no rule is unit-local, and each is judged by its probes.
+ *
+ * Reached reads a recursion, which no probe reads, so the sealed judge alone states it: a rule over a recursion compiles
+ * only where every relation it reads sits in one sealed unit (analysis/theory/query.ts).
  *
  * - Expressed: a node of kind 1 or 2 is an expression: a containment from a side selected by a list of kinds, which
  *   a node's insert breaks and an expression's delete does.
@@ -209,9 +227,8 @@ const expressedKinds = [1, 2] as const satisfies ReadonlyArray<Kind>
  * - Rooted: every expression's parent is an expression: a containment of a join into a table, which a node's insert
  *   breaks and an expression's delete does.
  * - Kinded: a node of kind 1 that is an expression is of type 1: a check over a join of a node matched at kind 1 and
- *   its expression, Expressed's selection holding every node the match reads, so its region reads the expressions a
- *   transaction wrote only where they replace one it removed (analysis/theory/unit.ts proofsOf), which an expression's
- *   insert breaks and its node's does.
+ *   its expression, Expressed's selection holding every node the match reads, which an expression's insert breaks and
+ *   its node's does.
  * - One type: the expressions below one parent share one type: a key over a projection of the join.
  * - Fanout: a node has at most three children, and one of kind 2 at least two, a root its own child among them: a
  *   check over a count of each node's children, zero by a second rule for a node with none, which a node's insert and
@@ -224,22 +241,19 @@ const expressedKinds = [1, 2] as const satisfies ReadonlyArray<Kind>
  *   query that negates in turn, which a child's insert under the leaf and the leaf's delete both break.
  * - Tagged: every tag stands at a node of a kind the cases write: a containment of every row of a relation into a
  *   selection of a keyed one, which the rule judge holds, where one into the keyed relation's every row would be its
- *   foreign key (laws/model/plan.ts containmentDischarge), and which proves Marks's node as one into every row does,
- *   a row in a selection of Node being a row of Node (analysis/theory/unit.ts regionFactsOf), which a tag's
- *   insert breaks and its node's delete does.
+ *   foreign key (laws/model/plan.ts containmentDischarge), and which proves Marks's node as one into every row does, a
+ *   row in a selection of Node being a row of Node (analysis/theory/unit.ts regionFactsOf), which a tag's insert breaks
+ *   and its node's delete does.
  * - Marked: a tag of mark 1 stands at a node of kind 0: a check over a join of Tag and Node, Tag contained in Node at
- *   Node's key, so its region reads the nodes a transaction wrote only where they replace a node it removed
- *   (analysis/theory/unit.ts proofsOf), which a tag's insert breaks and its node's replacement by one of another kind
- *   does. Typed and Parents join Expr and Node as Marks joins Tag and Node, but no containment holds every Expr in
- *   Node, nor every Node in Expr, and their matches of Node read every kind, which Expressed's selection does not
- *   imply, so theirs reads every node and every expression written.
+ *   Node's key, so the sealed judge's upkeep of Marks reads the documents a transaction founded only where it wrote a
+ *   tag (analysis/theory/unit.ts proofsOf), which a tag's insert breaks and its node's replacement by one of another
+ *   kind does.
  */
 const judgeSchema = (judge: Judge, shape: ShapeKey) => {
 	const [width, order] = shapes[shape]
-	const name = `${judge === "whole" ? "Whole" : "Probed"}Judge${width}${order === "key" ? "Keyed" : "Reversed"}`
+	const name = `${judgeNames[judge]}Judge${width}${order === "key" ? "Keyed" : "Reversed"}`
 	const { Node, Expr, Tag } = relationsOf[shape][judge]
 	const ordered = inOrder(order)
-	const probed = judge === "probed"
 	const Base = schema(
 		name,
 		[Node, Expr, Tag],
@@ -280,15 +294,7 @@ const judgeSchema = (judge: Judge, shape: ShapeKey) => {
 					"start"
 				)
 			),
-			...(probed
-				? [
-						mutable(Node),
-						mutable(Expr),
-						mutable(Tag),
-						unit("Document", { doc: int4 }, "keyed"),
-						unit("Started", { start: int4 }, "keyed")
-					]
-				: [])
+			...placementOf(judge, shape)
 		]
 	)
 	const Typed = derived(
@@ -338,15 +344,6 @@ const judgeSchema = (judge: Judge, shape: ShapeKey) => {
 				.find({ ...at, start, mark, kind })
 		})
 	)
-	const spj = [
-		contained(on(Typed, "doc", "sub", "part", "parent"), on(Expr, "doc", "sub", "part", "start")),
-		check("Kinded", KindOne, (k) => Logic.eq(k.type, 1)),
-		key(on(Parents, "doc", "sub", "part", "parent")),
-		check("Marked", Marks, (m) => Logic.or([Logic.ne(m.mark, 1), Logic.eq(m.kind, 0)]))
-	] as const
-	if (probed) {
-		return schema.extend([Base], `${name}_1`, [Typed, Parents, KindOne, Marks], spj)
-	}
 	const Fanout = derived(
 		"Fanout",
 		query(Base)
@@ -368,12 +365,49 @@ const judgeSchema = (judge: Judge, shape: ShapeKey) => {
 					.find({ ...at, node: start, kind, children: 0n })
 			})
 	)
+	const LeafChild = derived(
+		"LeafChild",
+		query(Base).rule((r) => {
+			const { doc, sub, part, start, parent } = v(Node, "c")
+			const at = ordered({ doc, sub, part })
+			return r
+				.match(Node, { ...at, start, parent })
+				.where(Logic.and([Logic.ne(start, parent), r.not(Node, { ...at, parent: start })]))
+				.find({ ...at, parent })
+		})
+	)
+	const Leaves = schema.extend([Base], `${name}_0`, [LeafChild], [])
+	const Barren = derived(
+		"Barren",
+		query(Leaves).rule((r) => {
+			const { doc, sub, part, start, kind } = v(Node, "p")
+			const at = ordered({ doc, sub, part })
+			return r
+				.match(Node, { ...at, start, kind })
+				.where(r.not(LeafChild, { ...at, parent: start }))
+				.find({ ...at, start, kind })
+		})
+	)
+	const probed = [
+		contained(on(Typed, "doc", "sub", "part", "parent"), on(Expr, "doc", "sub", "part", "start")),
+		check("Kinded", KindOne, (k) => Logic.eq(k.type, 1)),
+		key(on(Parents, "doc", "sub", "part", "parent")),
+		check("Marked", Marks, (m) => Logic.or([Logic.ne(m.mark, 1), Logic.eq(m.kind, 0)])),
+		check("Fanout", Fanout, (f) =>
+			Logic.and([
+				Logic.le(f.children, 3n),
+				Logic.or([Logic.ne(f.kind, 2), Logic.ge(f.children, 2n)])
+			])
+		),
+		check("Leafed", Barren, (b) => Logic.ne(b.kind, 2))
+	] as const
+	const derivations = [Typed, Parents, KindOne, Fanout, Barren, Marks] as const
+	if (judge !== "sealed") {
+		return schema.extend([Leaves], `${name}_1`, derivations, probed)
+	}
 	/**
 	 * The roots, each a node its own parent, as a union of those of kind 2 and the rest: read by the walk's seed, inside
-	 * Reached's recursion, and again by Reach beside the walk, each read keeping it at the unit: the judge's statement
-	 * inlines the union at each read, each correlated to the unit, so PostgreSQL seeks each arm by the unit's key. The two
-	 * reads are no one node, so the key sets (lower/shapes/share/keys.ts) share none of it in this judge's statements
-	 * (rule-whole.test.ts, the commute property).
+	 * Reached's recursion, and again by Reach beside the walk, each read keeping it at the unit.
 	 */
 	const roots = query(Base)
 		.rule((r) => {
@@ -426,45 +460,41 @@ const judgeSchema = (judge: Judge, shape: ShapeKey) => {
 				return r.match(roots, { ...at, node }).find({ ...at, node })
 			})
 	)
-	const LeafChild = derived(
-		"LeafChild",
-		query(Base).rule((r) => {
-			const { doc, sub, part, start, parent } = v(Node, "c")
-			const at = ordered({ doc, sub, part })
-			return r
-				.match(Node, { ...at, start, parent })
-				.where(Logic.and([Logic.ne(start, parent), r.not(Node, { ...at, parent: start })]))
-				.find({ ...at, parent })
-		})
-	)
-	const Leaves = schema.extend([Base], `${name}_0`, [LeafChild], [])
-	const Barren = derived(
-		"Barren",
-		query(Leaves).rule((r) => {
-			const { doc, sub, part, start, kind } = v(Node, "p")
-			const at = ordered({ doc, sub, part })
-			return r
-				.match(Node, { ...at, start, kind })
-				.where(r.not(LeafChild, { ...at, parent: start }))
-				.find({ ...at, start, kind })
-		})
-	)
 	return schema.extend(
 		[Leaves],
 		`${name}_1`,
-		[Typed, Parents, KindOne, Fanout, Reach, Barren, Marks],
+		[...derivations, Reach],
 		[
-			...spj,
-			check("Fanout", Fanout, (f) =>
-				Logic.and([
-					Logic.le(f.children, 3n),
-					Logic.or([Logic.ne(f.kind, 2), Logic.ge(f.children, 2n)])
-				])
-			),
-			contained(on(Expr, "doc", "sub", "part", "start"), on(Reach, "doc", "sub", "part", "node")),
-			check("Leafed", Barren, (b) => Logic.ne(b.kind, 2))
+			...probed,
+			contained(on(Expr, "doc", "sub", "part", "start"), on(Reach, "doc", "sub", "part", "node"))
 		]
 	)
+}
+
+/** Each judge's schema name's stem. */
+const judgeNames = {
+	sealed: "Sealed",
+	immutable: "Immutable",
+	probed: "Probed"
+} as const satisfies { readonly [J in Judge]: string }
+
+/** Where each judge's relations of shape `shape` sit: its schema's statements beside the containments. */
+const placementOf = (judge: Judge, shape: ShapeKey) => {
+	const { Node, Expr, Tag } = relationsOf[shape].probed
+	switch (judge) {
+		case "sealed":
+			return [unit.sealed("Document", { doc: int4 }, "keyed")]
+		case "immutable":
+			return []
+		case "probed":
+			return [
+				mutable(Node),
+				mutable(Expr),
+				mutable(Tag),
+				unit("Document", { doc: int4 }, "keyed"),
+				unit("Started", { start: int4 }, "keyed")
+			]
+	}
 }
 
 /** The judge `judge` of shape `shape`, installed through its first migration with no login. */
@@ -503,27 +533,27 @@ const storedDocuments = (
 const storedSizes = { stored: 2500, more: 5000 } as const
 
 /**
- * The whole judge of `shape` installed, and `documents` lawful documents, 10 to documents + 9, committed through the
- * captures once per member, judged at their COMMIT (stored.ts storedSeed): the template a locality or a commute case of
- * that shape writes beside.
+ * The sealed judge of `shape` installed, and `documents` lawful documents, 10 to documents + 9, committed through the
+ * captures once per member, judged at their COMMIT (stored.ts storedSeed), each founded by that transaction: the
+ * template a locality or a commute case of that shape writes beside.
  */
 const storedTemplate = (shape: ShapeKey, documents: number): SubstrateTemplate<Installed> => {
 	const [width, order] = shapes[shape]
 	return seededTemplate({
 		declaredIn: import.meta,
-		name: `whole judge ${shape} stored ${documents}`,
-		schema: judgeSchema("whole", shape),
+		name: `sealed judge ${shape} stored ${documents}`,
+		schema: judgeSchema("sealed", shape),
 		options: {
 			ambient: ordinarySession,
 			compile: fixtureInstallation,
 			extensions: [],
-			label: `whole_judge_${width}_${order}`
+			label: `sealed_judge_${width}_${order}`
 		},
 		seed: storedSeed((installed) => storedDocuments(tablesOf(installed, shape), 10, documents + 9))
 	})
 }
 
-/** Each shape's whole judge with its stored documents, and with twice as many. */
+/** Each shape's sealed judge with its stored documents, and with twice as many. */
 export const storedTemplates = (
 	shape: ShapeKey
 ): {
@@ -534,7 +564,7 @@ export const storedTemplates = (
 	more: storedTemplate(shape, storedSizes.more)
 })
 
-/** Every shape's whole judge with its stored documents, of which a commute case takes its shape's (Substrate.oneOf). */
+/** Every shape's sealed judge with its stored documents, of which a commute case takes its shape's (Substrate.oneOf). */
 export const commuteTemplates: Readonly<Record<ShapeKey, SubstrateTemplate<Installed>>> = {
 	"1 key": storedTemplate("1 key", storedSizes.stored),
 	"2 key": storedTemplate("2 key", storedSizes.stored),
@@ -547,11 +577,16 @@ export const commuteTemplates: Readonly<Record<ShapeKey, SubstrateTemplate<Insta
 export const judgeTemplates: Readonly<
 	Record<`${Judge} ${ShapeKey}`, SubstrateTemplate<Installed>>
 > = {
-	"whole 1 key": judgeTemplate("whole", "1 key"),
-	"whole 2 key": judgeTemplate("whole", "2 key"),
-	"whole 2 reversed": judgeTemplate("whole", "2 reversed"),
-	"whole 3 key": judgeTemplate("whole", "3 key"),
-	"whole 3 reversed": judgeTemplate("whole", "3 reversed"),
+	"sealed 1 key": judgeTemplate("sealed", "1 key"),
+	"sealed 2 key": judgeTemplate("sealed", "2 key"),
+	"sealed 2 reversed": judgeTemplate("sealed", "2 reversed"),
+	"sealed 3 key": judgeTemplate("sealed", "3 key"),
+	"sealed 3 reversed": judgeTemplate("sealed", "3 reversed"),
+	"immutable 1 key": judgeTemplate("immutable", "1 key"),
+	"immutable 2 key": judgeTemplate("immutable", "2 key"),
+	"immutable 2 reversed": judgeTemplate("immutable", "2 reversed"),
+	"immutable 3 key": judgeTemplate("immutable", "3 key"),
+	"immutable 3 reversed": judgeTemplate("immutable", "3 reversed"),
 	"probed 1 key": judgeTemplate("probed", "1 key"),
 	"probed 2 key": judgeTemplate("probed", "2 key"),
 	"probed 2 reversed": judgeTemplate("probed", "2 reversed"),
@@ -568,25 +603,26 @@ interface Tables {
 
 export const tablesOf = (installed: Installed, shape: ShapeKey): Tables => {
 	const names = namesOf(installed)
-	const { Node, Expr, Tag } = relationsOf[shape].whole
+	const { Node, Expr, Tag } = relationsOf[shape].sealed
 	return { node: names.table(Node), expr: names.table(Expr), tag: names.table(Tag) }
 }
 
 /**
- * What a transaction of `ops` runs around its writes on `judge`'s installation `installed`: on the whole judge, whose
- * relations are closed, one that removes a row (`removes`) is a migration's data step, inside the one bracket a
- * migration's runner sends (data-step.ts dataStepOf), `before` after its BEGIN and `after`, the judge and the re-check,
- * which judge it, after its last write; none for any other, and none on the probed judge, whose relations are mutable,
- * so a removal there is a served write, judged as any other is.
+ * What a transaction of `ops` runs around its writes on `judge`'s installation `installed`: on the sealed and the
+ * immutable judge, whose relations are closed, one that removes a row (`removes`) is a migration's data step, inside the
+ * one bracket a migration's runner sends (data-step.ts dataStepOf), `before` after its BEGIN and `after`, the judge and
+ * the re-check, which judge it, after its last write; none for any other, and none on the probed judge, whose relations
+ * are mutable, so a removal there is a served write, judged as any other is.
  */
 export const bracketOf = (judge: Judge, installed: Installed, ops: ReadonlyArray<Op>) =>
-	judge === "whole" && Arr.some(ops, (op) => removes[op.kind])
+	judge !== "probed" && Arr.some(ops, (op) => removes[op.kind])
 		? Option.some(dataStepOf(installed.installation))
 		: Option.none()
 
 class Disagreed extends Data.TaggedError("Disagreed")<{ readonly message: string }> {}
 
-const docs = [1, 2] as const
+/** The documents a schedule writes: the first two the judges probed elsewhere, all three the sealed judge's. */
+const docs = [1, 2, 3] as const
 type Doc = (typeof docs)[number]
 const starts = [0, 1, 2, 3] as const
 type Start = (typeof starts)[number]
@@ -597,7 +633,7 @@ type Type = (typeof types)[number]
 const marks = [0, 1] as const
 type Mark = (typeof marks)[number]
 
-/** One write of a transaction over two documents, each a unit, by direct SQL. */
+/** One write of a transaction over the documents, each a unit, by direct SQL. */
 export type Op =
 	| {
 			readonly kind: "node"
@@ -623,7 +659,8 @@ export type Op =
 
 /**
  * Whether each write removes a row, a removal's or a replacement's, which a closed relation loses only in a data step:
- * on the whole judge a transaction that removes one runs its writes inside a data step's bracket (`bracketOf`).
+ * on the sealed and the immutable judge a transaction that removes one runs its writes inside a data step's bracket
+ * (`bracketOf`).
  */
 const removes: { readonly [K in Op["kind"]]: boolean } = {
 	node: false,
@@ -638,21 +675,39 @@ const removes: { readonly [K in Op["kind"]]: boolean } = {
 	judge: false
 }
 
-/** A case of the equivalence: the shape of its judges, and its transactions, each its writes in order. */
+/**
+ * Whether each write inserts a row, which on the sealed judge founds its document, or is refused where another
+ * transaction founded it (physical/ddl/seal.ts): a sealed schedule inserts at a document no earlier transaction of it
+ * wrote at (`sealedSpace`).
+ */
+const inserts: { readonly [K in Op["kind"]]: boolean } = {
+	node: true,
+	expr: true,
+	tag: true,
+	unnode: false,
+	unexpr: false,
+	untag: false,
+	renode: true,
+	unit: true,
+	drop: false,
+	judge: false
+}
+
+/** A case of an equivalence: the shape of its judges, and its transactions, each its writes in order. */
 interface Schedule {
 	readonly shape: ShapeKey
 	readonly transactions: ReadonlyArray<ReadonlyArray<Op>>
 }
 
-const docGen = element(docs)
 const startGen = element(starts)
 
-const opGen: Gen<Op> = weighted<Op>([
+/** The writes that insert, each at a document `at` draws. */
+const insertsAt = (at: Gen<Doc>): Arr.NonEmptyReadonlyArray<Weighted<Op>> => [
 	[
 		5,
 		(s) => ({
 			kind: "node",
-			doc: s.draw(docGen),
+			doc: s.draw(at),
 			start: s.draw(startGen),
 			parent: s.draw(startGen),
 			nodeKind: s.draw(element(kinds))
@@ -662,46 +717,45 @@ const opGen: Gen<Op> = weighted<Op>([
 		4,
 		(s) => ({
 			kind: "expr",
-			doc: s.draw(docGen),
+			doc: s.draw(at),
 			start: s.draw(startGen),
 			type: s.draw(element(types))
 		})
 	],
 	[
 		3,
-		(s) => ({
-			kind: s.draw(element(["unnode", "unexpr"] as const)),
-			doc: s.draw(docGen),
-			start: s.draw(startGen)
-		})
+		(s) => ({ kind: "tag", doc: s.draw(at), start: s.draw(startGen), mark: s.draw(element(marks)) })
 	],
-	[
-		3,
-		(s) => ({
-			kind: "tag",
-			doc: s.draw(docGen),
-			start: s.draw(startGen),
-			mark: s.draw(element(marks))
-		})
-	],
-	[1, (s) => ({ kind: "untag", doc: s.draw(docGen), start: s.draw(startGen) })],
 	[
 		2,
 		(s) => ({
 			kind: "renode",
-			doc: s.draw(docGen),
+			doc: s.draw(at),
 			start: s.draw(startGen),
 			parent: s.draw(startGen),
 			nodeKind: s.draw(element(kinds))
 		})
 	],
-	[2, (s) => ({ kind: "unit", doc: s.draw(docGen), type: s.draw(element(types)) })],
-	[1, (s) => ({ kind: "drop", doc: s.draw(docGen) })],
+	[2, (s) => ({ kind: "unit", doc: s.draw(at), type: s.draw(element(types)) })]
+]
+
+/** The writes that remove, each at a document `at` draws, and the judge. */
+const removalsAt = (at: Gen<Doc>): Arr.NonEmptyReadonlyArray<Weighted<Op>> => [
+	[
+		3,
+		(s) => ({
+			kind: s.draw(element(["unnode", "unexpr"] as const)),
+			doc: s.draw(at),
+			start: s.draw(startGen)
+		})
+	],
+	[1, (s) => ({ kind: "untag", doc: s.draw(at), start: s.draw(startGen) })],
+	[1, (s) => ({ kind: "drop", doc: s.draw(at) })],
 	[1, () => ({ kind: "judge" })]
-])
+]
 
 /**
- * A transaction as it runs: one that removes a row (`removes`) is the whole judge's data step, which its bracket's
+ * A transaction as it runs: one that removes a row (`removes`) is the closed judge's data step, which its bracket's
  * checks judge at its end alone (`bracketOf`), as a migration's runner judges a custom data step, so it runs no judge
  * of its own; any other as drawn.
  */
@@ -713,23 +767,53 @@ const shaped =
 	(transactions: Gen<Schedule["transactions"]>): Gen<Schedule> =>
 	(s) => ({ shape: s.draw(shapeGen), transactions: Arr.map(s.draw(transactions), asRun) })
 
-const scheduleGen: Gen<Schedule> = shaped(
-	array(array(opGen, { min: 1, max: 6 }), { min: 1, max: 4 })
+/** The two documents the judges probed elsewhere write, each written and rewritten across transactions. */
+const twoDocs = element([1, 2] as const)
+
+/** Up to four transactions of up to six single-row writes each over two documents, any write at either. */
+const probedSchedule: Gen<Schedule> = shaped(
+	array(array(weighted([...insertsAt(twoDocs), ...removalsAt(twoDocs)]), { min: 1, max: 6 }), {
+		min: 1,
+		max: 4
+	})
 )
 
-/** The situations the equivalence must reach. */
-type WholeFeature =
+/**
+ * Up to four transactions of up to six writes each over three documents, each sealed: a transaction inserts only at a
+ * document no earlier transaction of the schedule inserted at, which it founds, beside any removal at any document, so
+ * the seal refuses no write (physical/ddl/seal.ts) and a document is written whole by the transaction that founds it,
+ * row by row or at once, then only lost, a row or all of it, in a data step.
+ */
+const sealedTransactions: Gen<Schedule["transactions"]> = (s) =>
+	Arr.reduce(
+		Array.from({ length: s.draw(int(1, 4)) }),
+		{ written: new Set<Doc>(), transactions: Arr.empty<ReadonlyArray<Op>>() },
+		({ written, transactions }) => {
+			const fresh = Arr.filter(docs, (d) => !written.has(d))
+			const ops = s.draw(
+				array(
+					weighted(
+						Arr.isReadonlyArrayNonEmpty(fresh)
+							? Arr.prependAll(removalsAt(element(docs)), insertsAt(element(fresh)))
+							: removalsAt(element(docs))
+					),
+					{ min: 1, max: 6 }
+				)
+			)
+			return {
+				written: new Set([
+					...written,
+					...Arr.flatMap(ops, (op) => (op.kind !== "judge" && inserts[op.kind] ? [op.doc] : []))
+				]),
+				transactions: [...transactions, ops]
+			}
+		}
+	).transactions
+
+/** The situations either equivalence must reach, each its own list's. */
+export type EquivalenceFeature =
 	| "committed"
-	| "refused by Rooted"
-	| "refused by Kinded"
-	| "refused by One type"
-	| "refused by Fanout"
-	| "refused by Reached"
-	| "refused by Leafed"
-	| "refused by Expressed"
-	| "refused by Parented"
-	| "refused by Tagged"
-	| "refused by Marked"
+	| `refused by ${RuleName}`
 	| "a node replaced under its tag"
 	| "an expression written at a node that stood before"
 	| "Rooted refusing an expression written at a node outside Expressed's selection that stood before"
@@ -738,6 +822,8 @@ type WholeFeature =
 	| "an expression removed under its member"
 	| "two units written in one transaction"
 	| "the judge run inside a transaction that writes on"
+	| "a unit founded and written on after the judge ran"
+	| "a data step that founds a unit"
 	| ShapeFeature
 
 /** The situation a case of each shape reaches. */
@@ -756,13 +842,13 @@ const shapeFeatures: { readonly [K in ShapeKey]: ShapeFeature } = {
 	"3 reversed": "a key of three place fields, declared reversed"
 }
 
-export const wholeFeatures: Arr.NonEmptyReadonlyArray<WholeFeature> = [
+/** The situations the equivalence of the immutable and the probed judge must reach: every rule but Reached refused. */
+export const probedFeatures: Arr.NonEmptyReadonlyArray<EquivalenceFeature> = [
 	"committed",
 	"refused by Rooted",
 	"refused by Kinded",
 	"refused by One type",
 	"refused by Fanout",
-	"refused by Reached",
 	"refused by Leafed",
 	"refused by Expressed",
 	"refused by Parented",
@@ -779,6 +865,30 @@ export const wholeFeatures: Arr.NonEmptyReadonlyArray<WholeFeature> = [
 	...Rec.values(shapeFeatures)
 ]
 
+/** The situations the equivalence of the sealed and the probed judge must reach: every rule refused, Reached among them. */
+export const sealedFeatures: Arr.NonEmptyReadonlyArray<EquivalenceFeature> = [
+	"committed",
+	"refused by Rooted",
+	"refused by Kinded",
+	"refused by One type",
+	"refused by Fanout",
+	"refused by Reached",
+	"refused by Leafed",
+	"refused by Expressed",
+	"refused by Parented",
+	"refused by Tagged",
+	"refused by Marked",
+	"an expression written at a node that stood before",
+	"Rooted refusing an expression written at a node outside Expressed's selection that stood before",
+	"a whole unit inserted",
+	"a unit dropped whole",
+	"an expression removed under its member",
+	"two units written in one transaction",
+	"a unit founded and written on after the judge ran",
+	"a data step that founds a unit",
+	...Rec.values(shapeFeatures)
+]
+
 /**
  * A document written whole (`statementsOf` unit): a root of kind 2, its own parent, and its two children, each an
  * expression, the root's and the second child's of `type` and the first's, of kind 1, of type 1. It keeps every rule
@@ -790,11 +900,10 @@ const lawful = (doc: Doc, type: Type): ReadonlyArray<Op> => [{ kind: "unit", doc
  * An expression written at a node that stood before, outside Expressed's selection: a document written whole and a
  * node of kind 0 below its second child, also of kind 0; then the child's expression removed, which no rule refuses;
  * then the expression of the node below it, whose parent is no expression's now, which Rooted refuses. Expressed's
- * containment proves nothing of the node, which its selection does not hold, so the whole judge reads the expression
- * written where no expression stood (analysis/theory/unit.ts proofsOf).
+ * containment proves nothing of the node, which its selection does not hold.
  */
 const writtenAtStanding: Gen<Schedule> = shaped((s) => {
-	const doc = s.draw(docGen)
+	const doc = s.draw(twoDocs)
 	return [
 		[...lawful(doc, 1), { kind: "node", doc, start: 3, parent: 2, nodeKind: 0 }],
 		[{ kind: "unexpr", doc, start: 2 }],
@@ -802,10 +911,10 @@ const writtenAtStanding: Gen<Schedule> = shaped((s) => {
 	]
 })
 
-/** The aims: a case constructed to reach each rare situation, its document drawn. */
-const aims = {
+/** The aims of the equivalence of the immutable and the probed judge: a case constructed to reach each rare situation. */
+const probedAims = {
 	"refused by One type": shaped((s) => {
-		const doc = s.draw(docGen)
+		const doc = s.draw(twoDocs)
 		return [
 			s.draw(boolean)
 				? lawful(doc, 0)
@@ -817,7 +926,7 @@ const aims = {
 		]
 	}),
 	"refused by Fanout": shaped((s) => {
-		const doc = s.draw(docGen)
+		const doc = s.draw(twoDocs)
 		const changed: ReadonlyArray<Op> = s.draw(boolean)
 			? [{ kind: "node", doc, start: 3, parent: 0, nodeKind: 0 }]
 			: [
@@ -828,24 +937,8 @@ const aims = {
 				]
 		return [lawful(doc, 1), changed]
 	}),
-	"refused by Reached": shaped((s) => {
-		const doc = s.draw(docGen)
-		const changed: ReadonlyArray<Op> = s.draw(boolean)
-			? [
-					{ kind: "unexpr", doc, start: 0 },
-					{ kind: "unnode", doc, start: 0 }
-				]
-			: [
-					{ kind: "node", doc, start: 3, parent: 3, nodeKind: 0 },
-					{ kind: "unnode", doc, start: 3 },
-					{ kind: "node", doc, start: 3, parent: 2, nodeKind: 0 },
-					{ kind: "unnode", doc, start: 2 },
-					{ kind: "expr", doc, start: 3, type: 1 }
-				]
-		return [lawful(doc, 1), changed]
-	}),
 	"refused by Leafed": shaped((s) => {
-		const doc = s.draw(docGen)
+		const doc = s.draw(twoDocs)
 		const changed: ReadonlyArray<Op> = s.draw(boolean)
 			? [
 					{ kind: "unexpr", doc, start: 2 },
@@ -860,7 +953,7 @@ const aims = {
 		return [lawful(doc, 1), changed]
 	}),
 	"refused by Kinded": shaped((s) => {
-		const doc = s.draw(docGen)
+		const doc = s.draw(twoDocs)
 		return [
 			[
 				...lawful(doc, 0),
@@ -870,7 +963,7 @@ const aims = {
 		]
 	}),
 	"refused by Rooted": shaped((s) => {
-		const doc = s.draw(docGen)
+		const doc = s.draw(twoDocs)
 		return [
 			lawful(doc, 1),
 			[
@@ -881,11 +974,11 @@ const aims = {
 		]
 	}),
 	"refused by Expressed": shaped((s) => {
-		const doc = s.draw(docGen)
+		const doc = s.draw(twoDocs)
 		return [lawful(doc, 1), [{ kind: "unexpr", doc, start: 1 }]]
 	}),
 	"refused by Parented": shaped((s) => {
-		const doc = s.draw(docGen)
+		const doc = s.draw(twoDocs)
 		return [
 			lawful(doc, 1),
 			[
@@ -895,7 +988,7 @@ const aims = {
 		]
 	}),
 	"refused by Tagged": shaped((s) => {
-		const doc = s.draw(docGen)
+		const doc = s.draw(twoDocs)
 		return [
 			lawful(doc, 1),
 			[
@@ -907,11 +1000,11 @@ const aims = {
 		]
 	}),
 	"refused by Marked": shaped((s) => {
-		const doc = s.draw(docGen)
+		const doc = s.draw(twoDocs)
 		return [lawful(doc, 1), [{ kind: "tag", doc, start: 1, mark: 1 }]]
 	}),
 	"a node replaced under its tag": shaped((s) => {
-		const doc = s.draw(docGen)
+		const doc = s.draw(twoDocs)
 		return [
 			[...lawful(doc, 1), { kind: "tag", doc, start: 2, mark: 1 }],
 			[{ kind: "renode", doc, start: 2, parent: 0, nodeKind: s.draw(element(kinds)) }]
@@ -921,15 +1014,15 @@ const aims = {
 	"Rooted refusing an expression written at a node outside Expressed's selection that stood before":
 		writtenAtStanding,
 	"an expression removed under its member": shaped((s) => {
-		const doc = s.draw(docGen)
+		const doc = s.draw(twoDocs)
 		return [lawful(doc, 1), [{ kind: "unexpr", doc, start: 0 }]]
 	}),
 	"two units written in one transaction": shaped((s) => [
 		[...lawful(1, 1), ...lawful(2, s.draw(element(types)))],
-		[{ kind: "drop", doc: s.draw(docGen) }]
+		[{ kind: "drop", doc: s.draw(twoDocs) }]
 	]),
 	"the judge run inside a transaction that writes on": shaped((s) => {
-		const doc = s.draw(docGen)
+		const doc = s.draw(twoDocs)
 		return [
 			[
 				...lawful(doc, 1),
@@ -944,9 +1037,179 @@ const aims = {
 			]
 		]
 	})
-} as const satisfies { readonly [S in WholeFeature]?: Gen<Schedule> }
+} as const satisfies { readonly [S in EquivalenceFeature]?: Gen<Schedule> }
 
-export const wholeSpace = steeredAt(scheduleGen, aims)
+/** The space of the equivalence of the immutable and the probed judge: single-row writes, aimed at the rare situations. */
+export const probedSpace = steeredAt(probedSchedule, probedAims)
+
+/**
+ * An expression written at a node that stood before, in a sealed document: a root of kind 0 and a child of kind 0,
+ * outside Expressed's selection, founded, then the judge run, which reads them, and then the child's expression, in the
+ * founding transaction, whose parent is no expression's, which Rooted refuses. Expressed's containment proves nothing of
+ * the node, which its selection does not hold, so Typed's upkeep reads the expression written where no expression
+ * stood (analysis/theory/unit.ts proofsOf), and Rooted, whole, the Typed row it adds.
+ */
+const foundedBeforeTheJudge: Gen<Schedule> = shaped((s) => {
+	const doc = s.draw(element(docs))
+	return [
+		[
+			{ kind: "node", doc, start: 0, parent: 0, nodeKind: 0 },
+			{ kind: "node", doc, start: 1, parent: 0, nodeKind: 0 },
+			{ kind: "judge" },
+			{ kind: "expr", doc, start: 1, type: s.draw(element(types)) }
+		]
+	]
+})
+
+/**
+ * The aims of the equivalence of the sealed and the probed judge, each a sealed schedule (`sealedTransactions`): a
+ * document founded whole and broken by the writes beside it in its founding transaction, a data step among them where it
+ * removes a row, or founded whole and then broken by a data step's removals alone: Reached's by a removal of the
+ * document's root alone, which no other rule refuses, so only the re-check's refill of Reach and its check of Reached
+ * over every row refuse it.
+ */
+const sealedAims = {
+	"refused by One type": shaped((s) => {
+		const doc = s.draw(element(docs))
+		return [
+			s.draw(boolean)
+				? lawful(doc, 0)
+				: [
+						...lawful(doc, 1),
+						{ kind: "unexpr", doc, start: 2 },
+						{ kind: "expr", doc, start: 2, type: 0 }
+					]
+		]
+	}),
+	"refused by Fanout": shaped((s) => {
+		const doc = s.draw(element(docs))
+		return s.draw(boolean)
+			? [[...lawful(doc, 1), { kind: "node", doc, start: 3, parent: 0, nodeKind: 0 }]]
+			: [
+					lawful(doc, 1),
+					[
+						{ kind: "unexpr", doc, start: 1 },
+						{ kind: "unexpr", doc, start: 2 },
+						{ kind: "unnode", doc, start: 1 },
+						{ kind: "unnode", doc, start: 2 }
+					]
+				]
+	}),
+	"refused by Reached": shaped((s) => {
+		const doc = s.draw(element(docs))
+		return s.draw(boolean)
+			? [
+					lawful(doc, 1),
+					s.draw(boolean)
+						? [{ kind: "unnode", doc, start: 0 }]
+						: [
+								{ kind: "unexpr", doc, start: 0 },
+								{ kind: "unnode", doc, start: 0 }
+							]
+				]
+			: [
+					[
+						{ kind: "node", doc, start: 0, parent: 1, nodeKind: 0 },
+						{ kind: "node", doc, start: 1, parent: 0, nodeKind: 0 },
+						{ kind: "expr", doc, start: 0, type: 1 },
+						{ kind: "expr", doc, start: 1, type: 1 }
+					]
+				]
+	}),
+	"refused by Leafed": shaped((s) => {
+		const doc = s.draw(element(docs))
+		return [
+			[
+				...lawful(doc, 1),
+				{ kind: "unexpr", doc, start: 2 },
+				{ kind: "unnode", doc, start: 2 },
+				{ kind: "node", doc, start: 3, parent: 1, nodeKind: 0 }
+			]
+		]
+	}),
+	"refused by Kinded": shaped((s) => {
+		const doc = s.draw(element(docs))
+		return [
+			[
+				...lawful(doc, 0),
+				{ kind: "unexpr", doc, start: 1 },
+				{ kind: "expr", doc, start: 1, type: 0 }
+			]
+		]
+	}),
+	"refused by Rooted": shaped((s) => {
+		const doc = s.draw(element(docs))
+		return [
+			[
+				...lawful(doc, 1),
+				{ kind: "unexpr", doc, start: 2 },
+				{ kind: "node", doc, start: 3, parent: 2, nodeKind: 0 },
+				{ kind: "expr", doc, start: 3, type: 1 }
+			]
+		]
+	}),
+	"refused by Expressed": shaped((s) => {
+		const doc = s.draw(element(docs))
+		return [lawful(doc, 1), [{ kind: "unexpr", doc, start: 1 }]]
+	}),
+	"refused by Parented": shaped((s) => {
+		const doc = s.draw(element(docs))
+		return [
+			[
+				...lawful(doc, 1),
+				{ kind: "node", doc, start: 3, parent: 1, nodeKind: 0 },
+				{ kind: "expr", doc, start: 3, type: 0 }
+			]
+		]
+	}),
+	"refused by Tagged": shaped((s) => {
+		const doc = s.draw(element(docs))
+		return s.draw(boolean)
+			? [[...lawful(doc, 1), { kind: "tag", doc, start: 3, mark: 0 }]]
+			: [
+					[...lawful(doc, 1), { kind: "tag", doc, start: 2, mark: 0 }],
+					[{ kind: "unnode", doc, start: 2 }]
+				]
+	}),
+	"refused by Marked": shaped((s) => {
+		const doc = s.draw(element(docs))
+		return [[...lawful(doc, 1), { kind: "tag", doc, start: 1, mark: 1 }]]
+	}),
+	"an expression removed under its member": shaped((s) => {
+		const doc = s.draw(element(docs))
+		return [lawful(doc, 1), [{ kind: "unexpr", doc, start: 0 }]]
+	}),
+	"two units written in one transaction": shaped((s) => [
+		[...lawful(1, 1), ...lawful(2, s.draw(element(types)))],
+		[{ kind: "drop", doc: s.draw(element([1, 2] as const)) }]
+	]),
+	"a unit founded and written on after the judge ran": shaped((s) => {
+		const doc = s.draw(element(docs))
+		return [
+			[
+				...lawful(doc, 1),
+				{ kind: "judge" },
+				{
+					kind: "node",
+					doc,
+					start: 3,
+					parent: s.draw(startGen),
+					nodeKind: s.draw(element(kinds))
+				}
+			]
+		]
+	}),
+	"a data step that founds a unit": shaped((s) => [
+		lawful(1, 1),
+		[{ kind: "drop", doc: 1 }, ...lawful(2, s.draw(element(types)))]
+	]),
+	"an expression written at a node that stood before": foundedBeforeTheJudge,
+	"Rooted refusing an expression written at a node outside Expressed's selection that stood before":
+		foundedBeforeTheJudge
+} as const satisfies { readonly [S in EquivalenceFeature]?: Gen<Schedule> }
+
+/** The space of the equivalence of the sealed and the probed judge: sealed schedules, aimed at the rare situations. */
+export const sealedSpace = steeredAt(shaped(sealedTransactions), sealedAims)
 
 /** The statements of one write, on an installation's tables. */
 export const statementsOf = (
@@ -991,28 +1254,6 @@ export const statementsOf = (
 	}
 }
 
-/** Every law a refusal's constraint serves, through the installation's constraint map: none for another table's. */
-const refusedLaws = (
-	installation: Installation,
-	fields: { readonly table: Option.Option<string>; readonly constraint: string | undefined }
-): ReadonlyArray<LawId> => {
-	if (Option.isNone(fields.table) || fields.constraint === undefined) {
-		return []
-	}
-	const table = fields.table.value
-	const owner = Arr.findFirst(
-		["Node", "Expr", "Tag"],
-		(r) => installation.names.relation(r).name === table
-	)
-	return Option.isNone(owner)
-		? []
-		: (lawsOfConstraint(
-				installation.constraintToLaw,
-				{ kind: "table", name: installation.names.relation(owner.value).name },
-				fields.constraint
-			) ?? [])
-}
-
 /** The rules and containments the schemas state, by the names their features read. */
 type RuleName =
 	| "Rooted"
@@ -1026,24 +1267,12 @@ type RuleName =
 	| "Tagged"
 	| "Marked"
 
-/** The rules the whole schema alone states, which no probe reads: an aggregate's, a recursion's and a nested negation's. */
-const wholeOnly: ReadonlyArray<RuleName> = ["Fanout", "Reached", "Leafed"]
-
-/** The containments between the stored relations, each probed in the whole judge and its twin's native foreign key. */
-const containments: ReadonlyArray<RuleName> = ["Expressed", "Parented", "Tagged"]
-
-/** The situation a refusal by each rule reaches. */
-const refusedBy: { readonly [R in RuleName]: WholeFeature } = {
-	Rooted: "refused by Rooted",
-	Kinded: "refused by Kinded",
-	"One type": "refused by One type",
-	Fanout: "refused by Fanout",
-	Reached: "refused by Reached",
-	Leafed: "refused by Leafed",
-	Expressed: "refused by Expressed",
-	Parented: "refused by Parented",
-	Tagged: "refused by Tagged",
-	Marked: "refused by Marked"
+/** The rule each row check over a derived relation states, by its name. */
+const checkNamed: Readonly<Record<string, RuleName>> = {
+	Kinded: "Kinded",
+	Fanout: "Fanout",
+	Leafed: "Leafed",
+	Marked: "Marked"
 }
 
 /**
@@ -1062,36 +1291,55 @@ const nameOfLaw = (
 		case "key":
 			return "One type"
 		case "check":
-			return law.name === "Fanout"
-				? "Fanout"
-				: law.name === "Leafed"
-					? "Leafed"
-					: law.name === "Marked"
-						? "Marked"
-						: "Kinded"
+			return defined(checkNamed[law.name], `the rule of the check ${law.name}`)
 	}
 }
 
-/** The rule or containment law `law` of an installation states, by its name, whichever strategy discharges it. */
-const ruleNameOf = (installation: Installation, law: LawId): RuleName => {
+/**
+ * The rule or containment law `law` of an installation states, by its name, whichever strategy discharges it, the
+ * judge's, a stored table's native constraint or a containment's probes; none for a law of no rule the schemas state, a
+ * relation's key, a domain's or the seal's.
+ */
+const ruleNameOf = (installation: Installation, law: LawId): RuleName | undefined => {
 	const detail = defined(
 		Arr.findFirst(installation.laws.theory.laws, (l) => l.id === law).pipe(Option.getOrUndefined),
 		`the law ${law}`
 	).detail
-	if (detail.kind === "containment") {
-		return detail.from.relation === "Node"
-			? "Expressed"
-			: detail.from.relation === "Tag"
-				? "Tagged"
-				: "Parented"
+	switch (detail.kind) {
+		case "containment":
+			return detail.from.relation === "Node"
+				? "Expressed"
+				: detail.from.relation === "Tag"
+					? "Tagged"
+					: "Parented"
+		case "rule": {
+			const rule = detail.rule
+			assert.ok(rule.kind !== "transition", `the law ${law} is no transition's`)
+			return nameOfLaw(rule.kind === "whole" ? rule.law : rule)
+		}
+		case "check":
+			return checkNamed[detail.name]
+		case "storedKey":
+			return "One type"
+		case "key":
+		case "projectedKey":
+		case "domain":
+		case "family":
+		case "tree":
+		case "fold":
+			return undefined
 	}
-	assert.ok(detail.kind === "rule", `the law ${law} is a rule or a containment`)
-	const rule = detail.rule
-	assert.ok(rule.kind !== "transition", `the law ${law} is no transition's`)
-	return nameOfLaw(rule.kind === "whole" ? rule.law : rule)
 }
 
-/** The law of the rule or containment `rule` that `installation` states, whichever strategy discharges it. */
+/** The rules `installation` states, whichever strategy discharges each. */
+const statedRules = (installation: Installation): ReadonlySet<RuleName> =>
+	new Set(
+		Arr.flatMap(installation.laws.theory.laws, (l) =>
+			Option.toArray(Option.fromUndefinedOr(ruleNameOf(installation, l.id)))
+		)
+	)
+
+/** The law of the rule or containment `rule` that `installation`'s judge holds, whichever strategy discharges it. */
 export const lawNamed = (installation: Installation, rule: RuleName): LawId =>
 	defined(
 		Arr.findFirst(installation.laws.rules, (r) => ruleNameOf(installation, r.law.id) === rule).pipe(
@@ -1100,67 +1348,112 @@ export const lawNamed = (installation: Installation, rule: RuleName): LawId =>
 		`the law of ${rule} among ${installation.names.schema}'s rules`
 	).law.id
 
-/** What one installation's judge made of a state: the laws its whole checks find broken, and the law it refused by. */
-interface Verdict {
-	readonly broken: ReadonlySet<RuleName>
-	readonly refused: RuleName | undefined
+/**
+ * Every law a refusal's constraint serves, through the installation's constraint map: the table it names is a stored
+ * relation's, an ordinary one's or a stored derived one's; none where it names none.
+ */
+const refusedLaws = (
+	installation: Installation,
+	fields: { readonly table: Option.Option<string>; readonly constraint: string | undefined }
+): ReadonlyArray<LawId> => {
+	const constraint = fields.constraint
+	const owner = Option.flatMap(fields.table, (table) =>
+		Arr.findFirst(
+			Rec.keys(installation.laws.theory.relations),
+			(r) => installation.names.relation(r).name === table
+		)
+	)
+	return Option.isNone(owner) || constraint === undefined
+		? []
+		: (lawsOfConstraint(
+				installation.constraintToLaw,
+				{ kind: "table", name: installation.names.relation(owner.value).name },
+				constraint
+			) ?? [])
+}
+
+/** One judge of an equivalence: its kind, its installation, and the owner session it writes on. */
+interface Side {
+	readonly judge: Judge
+	readonly installed: Installed
+	readonly session: RawSession
 }
 
 /**
- * Judges the state `session`'s transaction leaves against every check of the laws its judge holds, the violation
- * queries a migration runs over every row, and `held`, the laws found broken in the same state that it holds natively,
- * then runs `judge`, what judges that state: at a served transaction's judge op or end, SET CONSTRAINTS ALL IMMEDIATE,
- * the judge and every deferred foreign key; at a data step's end, its bracket's checks (`bracketOf`), the judge and
- * then the re-check, which checks every rule over a closed relation over every row, the judge reading none of the rows
- * a data step removes of one. It must refuse exactly when a check finds the state broken, naming a law it finds broken:
- * the judge under that law's SQLSTATE, the re-check under 23000 and the law's identity (data-step.ts refusedByRecheck).
+ * The rules every check of `sides`' laws finds broken in the state each side's session holds, one state on every side:
+ * each law's violation query over every row, every derived relation it reads read through its definition, lowered by
+ * the oracle baseline (deploy/snapshot/violation.ts definedRuleChecks), the state the judge judges whatever a stored
+ * relation's table holds before its upkeep runs. Where a side's derived relations are all live, each rule's check over
+ * every row, the judge of the transaction that writes every row, which the migration that adds the rule runs
+ * (violation.ts lawChecks), must find a row exactly when its whole check does; the sealed judge's checks over every row
+ * read its stored tables, which only its upkeep makes the definitions' rows, so it is held to that where nothing is
+ * pending, by the immutable judge's equivalence.
+ */
+const brokenIn = (sides: ReadonlyArray<Side>, where: string) =>
+	Effect.gen(function* () {
+		const broken = new Set<RuleName>()
+		for (const { installed, session, judge } of sides) {
+			const installation = installed.installation
+			const found = new Set<LawId>()
+			for (const lawCheck of definedRuleChecks(installation)) {
+				const rows = yield* session.values(`SELECT EXISTS (${printStatement(lawCheck.query)})`, [])
+				if (rows[0]?.[0] === true) {
+					broken.add(defined(ruleNameOf(installation, lawCheck.law), `the rule of ${lawCheck.law}`))
+					found.add(lawCheck.law)
+				}
+			}
+			if (judge === "sealed") {
+				continue
+			}
+			for (const check of lawChecks(installation).rules) {
+				const rows = yield* session.values(foundQueryOf(check.check.query()), [])
+				if ((rows[0]?.[0] === true) !== found.has(check.law)) {
+					return yield* new Disagreed({
+						message: `${installation.names.schema}: the check over every row of ${check.law} finds ${rows[0]?.[0] === true ? "a row" : "none"} where its whole check finds ${found.has(check.law) ? "the rule broken" : "nothing"}, ${where}`
+					})
+				}
+			}
+		}
+		return broken
+	})
+
+/**
+ * Runs `judge` on `side`, what judges the state its session's transaction leaves: at a served transaction's judge op or
+ * end, SET CONSTRAINTS ALL IMMEDIATE, the judge, every deferred constraint and every stored table's native ones as the
+ * judge's upkeep writes it; at a data step's end, its bracket's checks (`bracketOf`), the judge and then the re-check,
+ * which makes every stored relation its definition's rows again and checks every rule over a closed relation over every
+ * row, the judge reading none of the rows a data step removes of one. It must refuse exactly when `broken`, the rules
+ * the checks find broken that the side states, holds one, naming one of them: the judge or a native constraint under
+ * the law's SQLSTATE, the re-check under 23000 and the law's identity (data-step.ts refusedByRecheck).
  */
 const judged = (
-	installed: Installed,
-	session: RawSession,
+	side: Side,
 	where: string,
-	held: ReadonlySet<RuleName>,
+	broken: ReadonlySet<RuleName>,
 	judge: ReadonlyArray<string>
 ) =>
 	Effect.gen(function* () {
-		const installation = installed.installation
-		const broken = new Set<RuleName>(held)
-		const found = new Set<LawId>()
-		for (const lawCheck of baselineRuleChecks(installation)) {
-			const rows = yield* session.values(`SELECT EXISTS (${printStatement(lawCheck.query)})`, [])
-			if (rows[0]?.[0] === true) {
-				broken.add(ruleNameOf(installation, lawCheck.law))
-				found.add(lawCheck.law)
-			}
-		}
-		for (const check of lawChecks(installation).rules) {
-			const rows = yield* session.values(foundQueryOf(check.check.query()), [])
-			if ((rows[0]?.[0] === true) !== found.has(check.law)) {
-				return yield* new Disagreed({
-					message: `${installation.names.schema}: the check over every row of ${check.law} finds ${rows[0]?.[0] === true ? "a row" : "none"} where its whole check finds ${found.has(check.law) ? "the rule broken" : "nothing"}, ${where}`
-				})
-			}
-		}
-		const refused = yield* firstRefusalOf(judge, (sql) => session.query(sql, []))
+		const installation = side.installed.installation
+		const refused = yield* firstRefusalOf(judge, (sql) => side.session.query(sql, []))
 		if (Option.isNone(refused)) {
 			if (broken.size > 0) {
 				return yield* new Disagreed({
-					message: `${installation.names.schema}: the judge accepted a state its whole checks find breaking ${Formatter.format([...broken])}, ${where}`
+					message: `the ${side.judge} judge ${installation.names.schema} accepted a state its whole checks find breaking ${Formatter.format([...broken])}, ${where}`
 				})
 			}
-			return { broken, refused: undefined } satisfies Verdict
+			return undefined
 		}
-		/** The law the re-check refused under, none where the judge or a foreign key refused. */
+		/** The law the re-check refused under, none where the judge or a native constraint refused. */
 		const rechecked = Arr.filter(
-			Arr.map(installation.laws.rules, (r) => r.law.id),
+			Arr.map(installation.laws.theory.laws, (l) => l.id),
 			(law) => refusedByRecheck(refused.value, law)
 		)
 		const rule = Arr.findFirst(
-			Arr.map(
+			Arr.flatMap(
 				Arr.isReadonlyArrayNonEmpty(rechecked)
 					? rechecked
 					: refusedLaws(installation, refused.value),
-				(law) => ruleNameOf(installation, law)
+				(law) => Option.toArray(Option.fromUndefinedOr(ruleNameOf(installation, law)))
 			),
 			(r) => broken.has(r)
 		).pipe(Option.getOrUndefined)
@@ -1170,10 +1463,10 @@ const judged = (
 				!["23503", "23505", "23514"].includes(refused.value.code))
 		) {
 			return yield* new Disagreed({
-				message: `${installation.names.schema}: the judge refused under ${refused.value.code} ${refused.value.constraint ?? "naming no constraint"} where the whole checks find ${Formatter.format([...broken])}, ${where}`
+				message: `the ${side.judge} judge ${installation.names.schema} refused under ${refused.value.code} ${refused.value.constraint ?? "naming no constraint"} where the whole checks find ${Formatter.format([...broken])}, ${where}`
 			})
 		}
-		return { broken, refused: rule } satisfies Verdict
+		return rule
 	})
 
 /** Whether `table` holds a row at the document and start `at`, as `session` sees it. */
@@ -1206,48 +1499,61 @@ const unitsOf = (ops: ReadonlyArray<Op>): ReadonlySet<Doc> =>
 	new Set(Arr.flatMap(ops, (op) => (op.kind === "judge" ? [] : [op.doc])))
 
 /**
- * One case of the equivalence on a clone of each installation: each transaction's writes in order on an owner session
- * of each at SERIALIZABLE, the whole judge's and the probed judge's in lockstep. At each judge op and at the
- * transaction's end, each installation's judge is held to its whole checks (`judged`), and the whole judge refuses
- * exactly where the probed judge does, wherever the aggregate's rule, which only the whole schema states, holds. A
- * transaction that removes a row is the whole judge's data step, inside its bracket (`bracketOf`), judged at its end by
- * the bracket's checks, the re-check refusing what the judge, which reads none of a closed relation's removed rows, does
- * not; on the probed judge, whose relations are mutable, it is a served write. A refusal of either rolls both back, so
- * the two hold one state throughout.
+ * One case of an equivalence on a clone of each judge's installation, `closed` the sealed or the immutable judge's and
+ * `probed` its probed twin's of the case's shape: each transaction's writes in order on an owner session of each at
+ * SERIALIZABLE, in lockstep. At each judge op and at the transaction's end, both judges are held to every check of
+ * their laws (`brokenIn`, `judged`), each refusing exactly when a rule it states is broken, and they refuse alike
+ * wherever no rule only one states is broken: Reached, which the sealed judge alone states. A transaction that removes a
+ * row is the closed judge's data step, inside its bracket (`bracketOf`), judged at its end by the bracket's checks, the
+ * re-check refusing what the judge, which reads none of a closed relation's removed rows, does not; on the probed
+ * judge, whose relations are mutable, it is a served write. A refusal of either rolls both back, so the two hold one
+ * state throughout.
  */
 export const runEquivalence = (
-	whole: { readonly installed: Installed; readonly session: RawSession },
-	probed: { readonly installed: Installed; readonly session: RawSession },
+	closed: Side,
+	probed: Side,
 	schedule: Schedule,
-	c: Case<WholeFeature>
+	c: Case<EquivalenceFeature>
 ) =>
 	Effect.gen(function* () {
-		assert.ok(
-			Arr.every(whole.installed.installation.laws.rules, (r) =>
-				r.law.detail.kind === "containment" ? r.rule.kind === "contained" : r.rule.kind === "whole"
-			) && Arr.every(probed.installed.installation.laws.rules, (r) => r.rule.kind !== "whole"),
-			"the whole judge judges every rule over a query whole and every containment by its probes, and the probed judge none whole"
+		const wholeRules = (side: Side): ReadonlyArray<string> =>
+			Arr.flatMap(side.installed.installation.laws.rules, (r) =>
+				r.rule.kind === "whole"
+					? [ruleNameOf(side.installed.installation, r.law.id) ?? r.law.id]
+					: []
+			)
+		assert.deepEqual(
+			[wholeRules(closed), wholeRules(probed)],
+			[closed.judge === "sealed" ? ["Rooted", "Reached"] : [], []],
+			"the sealed judge judges the rules that read more than one of its relations whole, and no other judge any rule"
 		)
-		const sides = [
-			{ ...whole, judge: "whole", tables: tablesOf(whole.installed, schedule.shape) },
-			{ ...probed, judge: "probed", tables: tablesOf(probed.installed, schedule.shape) }
+		const sides = [closed, probed] as const
+		/** The rules each side states, and the rules only one of them states. */
+		const [closedRules, probedRules] = [
+			statedRules(closed.installed.installation),
+			statedRules(probed.installed.installation)
 		] as const
-		const wholeTables = tablesOf(whole.installed, schedule.shape)
+		const stated = [closedRules, probedRules] as const
+		const apart = new Set(
+			Arr.filter(
+				[...closedRules, ...probedRules],
+				(r) => !(closedRules.has(r) && probedRules.has(r))
+			)
+		)
+		const tables = Arr.map(sides, (side) => tablesOf(side.installed, schedule.shape))
+		const closedTables = tables[0]
 		c.note(shapeFeatures[schedule.shape])
 		for (const [at, ops] of schedule.transactions.entries()) {
 			const where = `transaction ${at} of ${Formatter.format(schedule)}`
-			/** Each judge's bracket of the transaction, the whole judge's where it is a data step (`bracketOf`). */
-			const brackets = {
-				whole: bracketOf("whole", whole.installed, ops),
-				probed: bracketOf("probed", probed.installed, ops)
-			} as const satisfies Record<Judge, unknown>
+			/** Each judge's bracket of the transaction, the closed judge's where it is a data step (`bracketOf`). */
+			const brackets = Arr.map(sides, (side) => bracketOf(side.judge, side.installed, ops))
 			assert.ok(
-				Option.isNone(brackets.whole) || !Arr.some(ops, (op) => op.kind === "judge"),
+				Option.isNone(brackets[0]) || !Arr.some(ops, (op) => op.kind === "judge"),
 				`a data step runs no judge of its own, its bracket's checks judging it at its end (asRun), ${where}`
 			)
-			for (const side of sides) {
+			for (const [i, side] of sides.entries()) {
 				yield* side.session.begin
-				for (const sql of Option.match(brackets[side.judge], {
+				for (const sql of Option.match(brackets[i] ?? Option.none(), {
 					onNone: () => [],
 					onSome: (b) => b.before
 				})) {
@@ -1257,38 +1563,35 @@ export const runEquivalence = (
 			if (unitsOf(ops).size > 1) {
 				c.note("two units written in one transaction")
 			}
+			if (Option.isSome(brackets[0]) && Arr.some(ops, (op) => inserts[op.kind])) {
+				c.note("a data step that founds a unit")
+			}
 			/**
-			 * Both judges at this point: the whole judge refuses exactly where the probed one does, wherever the rules
-			 * only the whole schema states hold, the probed one's containments, its native foreign keys, judged by the
-			 * whole one's checks of the same state.
+			 * Both judges at this point: each refuses exactly where the checks find a rule it states broken, and the two
+			 * refuse alike wherever no rule only one of them states is broken.
 			 */
-			const both = (judging: (judge: Judge) => ReadonlyArray<string>) =>
+			const both = (judging: (side: number) => ReadonlyArray<string>) =>
 				Effect.gen(function* () {
-					const w = yield* judged(
-						whole.installed,
-						whole.session,
-						where,
-						new Set(),
-						judging("whole")
-					)
-					const p = yield* judged(
-						probed.installed,
-						probed.session,
-						where,
-						new Set(Arr.filter(containments, (r) => w.broken.has(r))),
-						judging("probed")
+					const broken = yield* brokenIn(sides, where)
+					const [first, second] = yield* Effect.forEach(sides, (side, i) =>
+						judged(
+							side,
+							where,
+							new Set(Arr.filter([...broken], (r) => stated[i]?.has(r) === true)),
+							judging(i)
+						)
 					)
 					if (
-						!Arr.some(wholeOnly, (rule) => w.broken.has(rule)) &&
-						(w.refused === undefined) !== (p.refused === undefined)
+						!Arr.some([...broken], (r) => apart.has(r)) &&
+						(first === undefined) !== (second === undefined)
 					) {
 						return yield* new Disagreed({
-							message: `the whole judge ${w.refused === undefined ? "accepted" : `refused by ${w.refused}`} where the probed judge ${p.refused === undefined ? "accepted" : `refused by ${p.refused}`}, ${where}`
+							message: `the ${closed.judge} judge ${first === undefined ? "accepted" : `refused by ${first}`} where the probed judge ${second === undefined ? "accepted" : `refused by ${second}`}, ${where}`
 						})
 					}
-					return w.refused
+					return first
 				})
-			/** What judges a served write's state: SET CONSTRAINTS ALL IMMEDIATE, the judge and the deferred foreign keys. */
+			/** What judges a served write's state: SET CONSTRAINTS ALL IMMEDIATE, the judge and the deferred constraints. */
 			const served = (): ReadonlyArray<string> => ["SET CONSTRAINTS ALL IMMEDIATE"]
 			let ended = false
 			let judgedOnce = false
@@ -1296,14 +1599,14 @@ export const runEquivalence = (
 			let outsideSelection = false
 			/** The refusal of the transaction by `rule`, noted with what the transaction wrote. */
 			const noteRefused = (rule: RuleName): void => {
-				c.note(refusedBy[rule])
+				c.note(`refused by ${rule}`)
 				if (rule === "Rooted" && outsideSelection) {
 					c.note(
 						"Rooted refusing an expression written at a node outside Expressed's selection that stood before"
 					)
 				}
 			}
-			/** The nodes this transaction wrote, each by its document and start. */
+			/** The nodes this transaction wrote since it began or the judge last ran, each by its document and start. */
 			const nodesWritten = new Set<string>()
 			for (const op of ops) {
 				if (op.kind === "judge") {
@@ -1320,17 +1623,18 @@ export const runEquivalence = (
 						yield* side.session.query("SET CONSTRAINTS ALL DEFERRED", [])
 					}
 					judgedOnce = true
+					nodesWritten.clear()
 					continue
 				}
-				if (op.kind === "renode" && (yield* standing(whole.session, wholeTables.tag, op))) {
+				if (op.kind === "renode" && (yield* standing(closed.session, closedTables.tag, op))) {
 					c.note("a node replaced under its tag")
 				}
 				if (
 					op.kind === "expr" &&
 					!nodesWritten.has(`${op.doc}:${op.start}`) &&
-					!(yield* standing(whole.session, wholeTables.expr, op))
+					!(yield* standing(closed.session, closedTables.expr, op))
 				) {
-					const kind = yield* kindAt(whole.session, wholeTables.node, op)
+					const kind = yield* kindAt(closed.session, closedTables.node, op)
 					if (Option.isSome(kind)) {
 						c.note("an expression written at a node that stood before")
 						outsideSelection ||= !Arr.contains<number>(expressedKinds, kind.value)
@@ -1344,8 +1648,8 @@ export const runEquivalence = (
 						nodesWritten.add(`${op.doc}:${start}`)
 					}
 				}
-				for (const side of sides) {
-					for (const sql of statementsOf(side.tables, op)) {
+				for (const [i, side] of sides.entries()) {
+					for (const sql of statementsOf(defined(tables[i], "a side's tables"), op)) {
 						yield* side.session.query(sql, [])
 					}
 				}
@@ -1360,14 +1664,20 @@ export const runEquivalence = (
 				}
 				if (judgedOnce) {
 					c.note("the judge run inside a transaction that writes on")
+					if (closed.judge === "sealed" && inserts[op.kind]) {
+						c.note("a unit founded and written on after the judge ran")
+					}
 				}
 			}
 			if (ended) {
 				continue
 			}
 			/** The transaction's end: a data step's bracket's checks judge it, where it is one; else as at a judge op. */
-			const refused = yield* both((judge) =>
-				Option.match(brackets[judge], { onNone: served, onSome: (b) => [...b.checks, ...b.after] })
+			const refused = yield* both((i) =>
+				Option.match(brackets[i] ?? Option.none(), {
+					onNone: served,
+					onSome: (b) => [...b.checks, ...b.after]
+				})
 			)
 			if (refused === undefined) {
 				for (const side of sides) {
@@ -1382,16 +1692,6 @@ export const runEquivalence = (
 			}
 		}
 	})
-
-/** The statements the judge's parts test a whole rule by: each whole rule's statement. */
-const wholeStatementsOf = (installation: Installation): ReadonlyArray<RuleStatement> => {
-	const whole = new Set<string>(
-		Arr.flatMap(installation.laws.rules, (rule) =>
-			rule.rule.kind === "whole" ? [identifierOf(rule.named)] : []
-		)
-	)
-	return Arr.filter(judgedStatementsOf(installation), (s) => whole.has(s.rule))
-}
 
 /**
  * A case of the locality: its judge's shape, the documents stored beside the written one, then as many again, and the
@@ -1420,20 +1720,31 @@ export const localityGen =
 
 type LocalityFeature = "measured with no statistics" | "measured analyzed"
 
-/** Each whole rule's statement's plan and its guard's, as the judge runs them (EXPLAIN ANALYZE), on `connection`; not the claims of the producers that feed them. */
-const plansOf = (installed: Installed, connection: PgConnection) =>
+/**
+ * The plans of `statements`, each the judge's, and their guards', as the judge runs them (EXPLAIN ANALYZE), on
+ * `connection`; not the claims of the producers that feed them.
+ */
+const plansOf = (
+	installed: Installed,
+	connection: PgConnection,
+	statements: (installation: Installation) => ReadonlyArray<JudgeStatement>
+) =>
 	Effect.map(
 		judgeRun(
 			(sql, params) => connection.queryValues(sql, params),
 			installed.installation,
-			wholeStatementsOf(installed.installation)
+			statements(installed.installation)
 		),
 		Arr.flatMap((judged) => (judged.statement.kind === "producer" ? [] : [judged.plan]))
 	)
 
-/** The rows each whole rule's statement reads of the stored tables, as EXPLAIN ANALYZE counts them, on `connection`. */
-export const readsOf = (installed: Installed, connection: PgConnection) =>
-	Effect.map(plansOf(installed, connection), Arr.map(rowsRead))
+/**
+ * The rows each statement of the judge reads of the stored tables, as EXPLAIN ANALYZE counts them, on `connection`:
+ * each stored relation's upkeep, each whole rule's and each probe's (judge.ts judgeStatementsOf). Its upkeeps write as
+ * the judge's would, so a measurement after it reads over a write of its own once the judge has run.
+ */
+export const judgeReadsOf = (installed: Installed, connection: PgConnection) =>
+	Effect.map(plansOf(installed, connection, judgeStatementsOf), Arr.map(rowsRead))
 
 /** A plan node that runs more than once, with the rows it handles a run: its output and what its filters removed. */
 interface Rerun {
@@ -1456,9 +1767,9 @@ const heaviestRerun = (plan: PlanNode): Rerun | undefined =>
 			undefined
 		)
 
-/** Each whole rule's statement's heaviest rerun node (`heaviestRerun`), on `connection`. */
-export const rerunsOf = (installed: Installed, connection: PgConnection) =>
-	Effect.map(plansOf(installed, connection), Arr.map(heaviestRerun))
+/** Each statement of the judge's heaviest rerun node (`heaviestRerun`, `judgeReadsOf`), on `connection`. */
+export const judgeRerunsOf = (installed: Installed, connection: PgConnection) =>
+	Effect.map(plansOf(installed, connection, judgeStatementsOf), Arr.map(heaviestRerun))
 
 /** The statements writing lawful documents `from` to `to` through the captures, as a publish writes them whole, their
  * rows standing in the deltas until the judge reads them. */
@@ -1472,19 +1783,19 @@ const writtenWhole = ({ node, expr }: Tables, from: number, to: number): Readonl
 const judgeNow = "SET CONSTRAINTS ALL IMMEDIATE"
 
 /**
- * One locality case over two clones, each in one transaction the case's end rolls back: on `stored`'s, beside its
- * template's committed lawful documents (storedTemplates), ANALYZE where the case draws it, and one document written
- * whole, which the captures hold; every whole rule's statement is explained over the deltas that hold its rows
- * (test/support/judge.ts judgeRun); then the same on `more`'s, beside twice as many. Each must read fewer rows than
- * there are documents beside the written one, each three rows of each table, both times: the written document's rows,
- * three of each table, read once per unit of the region or once per fact a negation reads them at, whichever plan
- * PostgreSQL chooses, and never a row of another document, a read of which reads past the written unit's key range into
- * all of them.
+ * One locality case over two clones of the sealed judge, each in one transaction the case's end rolls back: on
+ * `stored`'s, beside its template's committed lawful documents (storedTemplates), ANALYZE where the case draws it, and
+ * one document founded whole, which the captures hold; every statement of the judge, each stored relation's upkeep and
+ * each rule's, whole or probed, is explained over the deltas that hold its rows (test/support/judge.ts judgeRun); then
+ * the same on `more`'s, beside twice as many. Each must read fewer rows than there are documents beside the written
+ * one, each three rows of each table, both times: the written document's rows, three of each table, read once per unit
+ * of the region or once per fact a negation reads them at, whichever plan PostgreSQL chooses, and never a row of
+ * another document, a read of which reads past the written unit's key range into all of them.
  *
- * Then, on `more`'s, `written` more documents are written whole, and three times as many again, each statement
- * explained both times over the deltas that hold every document written so far, and the judge runs at the case's end,
- * after every measurement, since it deletes every row of a delta it reads: every node of its plan that runs more than
- * once must handle fewer rows a run than there are documents written. A node runs more than once inside a step, once
+ * Then, on `more`'s, after the judge has run over the first, `written` more documents are founded whole, and three
+ * times as many again, each batch explained over the deltas that hold it and the judge run after, since it deletes every
+ * row of a delta it reads and its upkeeps' writes stand: every node of each statement's plan that runs more than once
+ * must handle fewer rows a run than there are documents in the batch. A node runs more than once inside a step, once
  * per written unit, and reads that unit's rows alone, a few of each table, whatever the units written; one that reads
  * the region again inside a step, or a second copy of it that an anti join loops over, handles every written unit at
  * every run, so the statement's work grows with the square of the units written.
@@ -1496,9 +1807,13 @@ export const runLocality = (
 	c: Case<LocalityFeature>
 ) =>
 	Effect.gen(function* () {
-		/** The judge's reads over document 0 written whole on one clone. */
+		/** The judge's reads over document 0 founded whole on one clone, the judge run after. */
 		const measured = (installed: Installed, connection: PgConnection) =>
 			Effect.gen(function* () {
+				assert.ok(
+					Arr.some(installed.installation.laws.rules, (r) => r.rule.kind === "whole"),
+					"the judge holds a whole rule's statement"
+				)
 				const tables = tablesOf(installed, locality.shape)
 				const written = 0
 				for (const sql of [
@@ -1510,16 +1825,16 @@ export const runLocality = (
 				]) {
 					yield* connection.query(sql, [])
 				}
-				return yield* readsOf(installed, connection)
+				const reads = yield* judgeReadsOf(installed, connection)
+				yield* connection.query(judgeNow, [])
+				return reads
 			})
 		const first = yield* measured(stored.installed, stored.connection)
-		assert.ok(first.length > 0, "the judge holds a whole rule's statement")
-		yield* stored.connection.query(judgeNow, [])
 		const again = yield* measured(more.installed, more.connection)
 		const beside = storedSizes.stored
 		assert.ok(
 			Arr.every([...first, ...again], (rows) => rows < beside),
-			`${Formatter.format(locality)}: each whole rule's statement reads the written document's rows alone, fewer than the ${beside} documents beside it, ${Formatter.format(first)} and then ${Formatter.format(again)} beside ${storedSizes.more}`
+			`${Formatter.format(locality)}: each statement of the judge reads the written document's rows alone, fewer than the ${beside} documents beside it, ${Formatter.format(first)} and then ${Formatter.format(again)} beside ${storedSizes.more}`
 		)
 		const { installed, connection } = more
 		const tables = tablesOf(installed, locality.shape)
@@ -1530,14 +1845,14 @@ export const runLocality = (
 			for (const sql of writtenWhole(tables, from, to)) {
 				yield* connection.query(sql, [])
 			}
-			const documents = 1 - from
-			const reruns = yield* rerunsOf(installed, connection)
+			const documents = to - from + 1
+			const reruns = yield* judgeRerunsOf(installed, connection)
+			yield* connection.query(judgeNow, [])
 			assert.ok(
 				Arr.every(reruns, (r) => r === undefined || r.rows < documents),
-				`${Formatter.format(locality)}: each node a whole rule's statement runs more than once reads one written unit a run, fewer rows than the ${documents} documents written: ${Formatter.format(reruns)}`
+				`${Formatter.format(locality)}: each node a statement of the judge runs more than once reads one written unit a run, fewer rows than the ${documents} documents written: ${Formatter.format(reruns)}`
 			)
 		}
-		yield* connection.query(judgeNow, [])
 		c.note(locality.statistics === "none" ? "measured with no statistics" : "measured analyzed")
 	})
 
@@ -1566,7 +1881,7 @@ const wholeLocksOn = (session: RawSession, { node, expr }: Tables) =>
 	)
 
 /**
- * One case of two units written at once, on a fresh clone of its shape's whole judge: `stored` lawful documents loaded
+ * One case of two units written at once, on a fresh clone of its shape's sealed judge: `stored` lawful documents loaded
  * and committed with the captures off, then two transactions at SERIALIZABLE on two sessions, each writing one document
  * whole, the first left of every stored one in key order and the second right of them, and each running its judge,
  * both open before either commits. Neither's judge may hold a SIRead lock on all of a relation the other writes, Node,
@@ -1631,13 +1946,13 @@ export const narrowedGen: Gen<Narrowed> = (s) => ({
 })
 
 /**
- * One case of the narrowed region in its one transaction, which the case's end rolls back: `documents` lawful documents
- * written whole through the captures, as a publish writes them, the first `tagged` of them tagged at their start 2, a
- * node of kind 0 at mark 1, every whole rule's statement explained over the deltas that hold them, and then the judge. Each scan of Tag runs at most
- * once per tag written: Marks joins Tag and Node at Node's key, Tag contained in Node there, so its region holds the
- * tags' units and no node's, every node written fresh (analysis/theory/unit.ts proofsOf), and Tagged's region holds
- * the tags' units and the nodes removed, none; where the region held every node written, Marks would read Tag once per
- * node, three a document.
+ * One case of the narrowed region in its one transaction, which the case's end rolls back, on the sealed judge:
+ * `documents` lawful documents founded whole through the captures, as a publish writes them, the first `tagged` of them
+ * tagged at their start 2, a node of kind 0 at mark 1, every statement of the judge explained over the deltas that hold
+ * them, and then the judge. Each scan of Tag runs at most once per tag written: Marks joins Tag and Node at Node's key,
+ * Tag contained in Node there, so the region its upkeep reads at holds the tags' units and no node's, every node
+ * founded fresh (analysis/theory/unit.ts proofsOf); where the region held every node written, Marks's upkeep would read
+ * Tag once per document written.
  */
 export const runNarrowed = (
 	installed: Installed,
@@ -1654,7 +1969,7 @@ export const runNarrowed = (
 			yield* connection.query(sql, [])
 		}
 		const tag = installed.installation.names.relation("Tag").name
-		const plans = yield* plansOf(installed, connection)
+		const plans = yield* plansOf(installed, connection, judgeStatementsOf)
 		yield* connection.query(judgeNow, [])
 		const loops = Arr.flatMap(plans, (plan) =>
 			Iterator.from(planNodes(plan))
@@ -1662,7 +1977,7 @@ export const runNarrowed = (
 				.map((n) => n.actualLoops)
 				.toArray()
 		)
-		assert.ok(loops.length > 0, "a whole rule's statement reads Tag")
+		assert.ok(loops.length > 0, "a statement of the judge reads Tag")
 		assert.ok(
 			Arr.every(loops, (n) => n <= narrowed.tagged),
 			`${Formatter.format(narrowed)}: each scan of Tag runs at most once per tag written, ${narrowed.tagged}, beside the ${3 * narrowed.documents} nodes written: ${Formatter.format(loops)}`

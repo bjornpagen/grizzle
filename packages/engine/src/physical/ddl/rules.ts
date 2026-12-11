@@ -32,12 +32,12 @@ import {
 } from "#compiler/analysis/theory/query.ts"
 import {
 	allOf,
-	noNeed,
 	type FoundedForm,
 	type FoundingNeeds,
 	type Need,
 	type Needed,
 	needOver,
+	noNeed,
 	type StoredUpkeep,
 	type UnitForm
 } from "#compiler/analysis/theory/unit.ts"
@@ -419,8 +419,8 @@ const compileProbe = (
  * InstallBuilder `texts`), which its routine's binding reads as a range of that key where the suffix is fixed beside
  * the row (sql/bind.ts), and a B-tree on the key serves. Navigation reads the
  * heading of each union it splits in `columns`: the installation's (InstallBuilder `columns`), at the definition a
- * walked copy of it was walked from where the query is a whole rule's violation over its units (WholeRule
- * `definitionOf`).
+ * walked copy of it was walked from where the query is an upkeep's definition over its units (analysis/theory/unit.ts
+ * UnitForm `definitionOf`).
  */
 const lowerJudged = (
 	b: InstallBuilder,
@@ -1022,7 +1022,8 @@ interface JudgePart {
 
 /**
  * The judge's parts: the classes of its blocks under reading a delta in common, each with every delta its blocks read,
- * so no block of one part reads a delta of another, and a transaction that writes no delta of a part runs none of it. A
+ * so no block of one part reads a delta of another, a rule's one block (`probedBlock`) and every delta its arms read in
+ * one part, and a transaction that writes no delta of a part runs none of it. A
  * learner's relations and a content package's are parts apart, joined by no rule's region, so a session that writes a
  * learner's rows compiles and runs the learner's part alone. In the order of each part's first block.
  */
@@ -1400,7 +1401,7 @@ export const addRules = (
 		}
 	})
 	/** The selections of the deltas the row probes read (`rowProbe`), each a variable of the trigger function that reads it. */
-	const rowSelections = new DeltaSelections(b, rowSides)
+	const rowSelections = new DeltaSelections(b, rowSides, b.names.installed)
 	const sideDelta = (t: JudgedTable, side: ProbeSide): RuleDelta | undefined =>
 		t.sides.find((s) => s.side === side)?.delta
 	const requesters = new Map<NameKey, Requester>()
@@ -1413,7 +1414,8 @@ export const addRules = (
 		b,
 		tables.flatMap((t) =>
 			t.sides.map((s) => ({ relation: t.relation, side: s.side, delta: s.delta }))
-		)
+		),
+		b.names.installed
 	)
 	/** The delta of `t`'s side `side` as a Delta node reads it (deltas.ts deltaRelation); none of the facts a write met. */
 	const sessionDelta = (t: JudgedTable, side: DeltaSide): DeltaRelation | undefined => {
@@ -1448,6 +1450,13 @@ export const addRules = (
 			body: asked.body
 		}
 	}
+	/**
+	 * `needs` over the selections a call takes, `params`: a leaf of one it does not take needs nothing, a weaker need.
+	 */
+	const takenNeeds = (needs: CallNeeds, params: NonEmptyReadonlyArray<DeltaSelection>): CallNeeds =>
+		needOver(needs, (s): CallNeeds =>
+			params.some((p) => p.variable === s.variable) ? { kind: "holds", of: s } : noNeed
+		)
 	/** The name of `rule`'s block over `region` (identity.ruleJudgeBlock), its trigger as the installation names its law
 	 * (installedTrigger), taking the selections `taken`. */
 	const judgeBlock =
@@ -1456,29 +1465,22 @@ export const addRules = (
 			taken: ReadonlyArray<Identity<"ruleDeltaSelection" | "ruleDelta">>
 		): Identity<"ruleJudgeBlock"> =>
 			identity.ruleJudgeBlock(installedTrigger(b.model, rule), rule.law.named, region, taken)
-	/**
-	 * `needs` over the selections a call takes, `params`: a leaf of one it does not take needs nothing, a weaker need.
-	 */
-	const takenNeeds = (needs: CallNeeds, params: NonEmptyReadonlyArray<DeltaSelection>): CallNeeds =>
-		needOver(needs, (s): CallNeeds =>
-			params.some((p) => p.variable === s.variable) ? { kind: "holds", of: s } : noNeed
-		)
 	const keysOf = primaryKeysOf(b.model)
 	const fieldsOf = modelFieldsOf(b.model)
 	/**
-	 * The judge's blocks of a probed rule over one table it reads: one per side of the table its touches name, each
-	 * probe of it (analysis/theory/query.ts probe), read over that side's delta, inside its guard where it has one
-	 * (probeGuard): the guard runs first, an existence read to its first row (sql/build.ts whenExists), one seek of its
-	 * relation at each of the delta's units however many of that relation's rows stand there, and the probe, which
-	 * PL/pgSQL plans when it first runs it, only where the guard finds a row, a write whose units hold no row of the
-	 * relation every row of the probe reads planning and running none of it (a first publish of a package: the
-	 * learner-side rules over the content, 31.5 of the catalog part's 43.2 MB and 21 s of its 30 s planning).
+	 * A probed rule's arms over one table it reads: one per side of the table its touches name, each probe of it
+	 * (analysis/theory/query.ts probe), read over that side's delta, inside its guard where it has one (probeGuard): the
+	 * guard runs first, an existence read to its first row (sql/build.ts whenExists), one seek of its relation at each of
+	 * the delta's units however many of that relation's rows stand there, and the probe, which PL/pgSQL plans when it
+	 * first runs it, only where the guard finds a row, a write whose units hold no row of the relation every row of the
+	 * probe reads planning and running none of it (a first publish of a package: the learner-side rules over the
+	 * content, 31.5 of the catalog part's 43.2 MB and 21 s of its 30 s planning).
 	 */
-	const probedBlocks = (
+	const probedArms = (
 		rule: RuleTrigger,
 		probed: ProbedRule,
 		rt: RuleTable
-	): ReadonlyArray<Judged> => {
+	): ReadonlyArray<{ readonly delta: RuleDelta; readonly statement: PlStatement }> => {
 		const relation = rt.relation
 		const t = defined(
 			tableOf(relation.name),
@@ -1487,7 +1489,9 @@ export const addRules = (
 		const deltas = (name: string, side: DeltaSide): DeltaRelation | undefined =>
 			name === relation.name ? sessionDelta(t, side) : undefined
 		const raise = raiseOf(b, rule, relation)
-		const sideBlock = (side: ProbeSide): ReadonlyArray<Judged> => {
+		const arm = (
+			side: ProbeSide
+		): ReadonlyArray<{ readonly delta: RuleDelta; readonly statement: PlStatement }> => {
 			if (touchedOn(rt.touches, side) === undefined) {
 				return []
 			}
@@ -1508,33 +1512,69 @@ export const addRules = (
 			const judged = whenFound(compiled.statement, [raise])
 			return [
 				{
-					reasons: lawReasonOf(rule),
-					relations: [...rule.law.reads],
-					order: identifierOf(rule.named),
-					writes: [],
-					calls: [
-						callOf(
-							judgeBlock(rule, { kind: "probe", relation: relation.name, side }),
-							[delta],
-							{
-								by: ruleRequester(rule),
-								body: {
-									declare: [],
-									body: [
-										guarded === undefined
-											? judged
-											: whenExists(writtenSublink, () => guarded.statement, [judged])
-									]
-								}
-							},
-							`the block of rule ${rule.law.named.display} on ${relation.name}`,
-							{ kind: "any" }
-						)
-					]
+					delta,
+					statement:
+						guarded === undefined
+							? judged
+							: whenExists(writtenSublink, () => guarded.statement, [judged])
 				}
 			]
 		}
-		return [...sideBlock("added"), ...sideBlock("removed")]
+		return [...arm("added"), ...arm("removed")]
+	}
+	/**
+	 * The judge's one block of a probed rule: each of its arms over every table it reads (`probedArms`), each run where a
+	 * selection its statements take holds a row, an IF of PL/pgSQL's simple expressions, so a call runs, plans and
+	 * caches the arms the transaction wrote alone; called once a transaction, in the part that holds the rule's every
+	 * arm (`partsOf`), where one of them holds a row. One function and one call a rule, as its whole judgement had: a
+	 * block a side, beacon's put of PartClock and presence called 74 block functions 53,098 times where the whole
+	 * rules' 47 were called 32,189 times, each call a function entry, and its CPU in concurrent pairs 10 to 20% above
+	 * (research/agent-raw/f-delta r9-onecall, Neon's decision).
+	 */
+	const probedBlock = (rule: RuleTrigger, probed: ProbedRule): ReadonlyArray<Judged> => {
+		const arms = rule.tables.flatMap((rt) => probedArms(rule, probed, rt))
+		const [first, ...rest] = arms
+		if (first === undefined) {
+			return []
+		}
+		const gated = mapNonEmpty([first, ...rest], (a): PlStatement => {
+			const [taken, ...more] = selections.readBy([a.statement])
+			return {
+				kind: "if",
+				branches: [
+					{
+						condition: anyHolds(
+							mapNonEmpty(
+								[
+									defined(taken, `a selection the arm of rule ${rule.law.named.display} reads`),
+									...more
+								],
+								(p) => p.variable
+							)
+						),
+						body: [a.statement]
+					}
+				],
+				else: []
+			}
+		})
+		return [
+			{
+				reasons: lawReasonOf(rule),
+				relations: [...rule.law.reads],
+				order: identifierOf(rule.named),
+				writes: [],
+				calls: [
+					callOf(
+						judgeBlock(rule, { kind: "probes" }),
+						mapNonEmpty([first, ...rest], (a) => a.delta),
+						{ by: ruleRequester(rule), body: { declare: [], body: gated } },
+						`the block of rule ${rule.law.named.display}`,
+						{ kind: "any" }
+					)
+				]
+			}
+		]
 	}
 	/**
 	 * The judge's one block of a rule whose violation `query` it reads whole over its region (`unitBlock`,
@@ -1621,7 +1661,7 @@ export const addRules = (
 		return regionBlock(
 			rule,
 			unit.judged,
-			definedAt(b.columns, unit.definitionOf),
+			b.columns,
 			`rule ${rule.law.named.display} over the units a transaction wrote`,
 			holder.relation
 		)
@@ -1814,8 +1854,8 @@ export const addRules = (
 		 * scan, nested in the ids' read (sql/bind.ts Binder `written`), as its advice holds it, so its plan is the ids'
 		 * rows each fetched, whatever PostgreSQL estimates of how many there are: never a Hash Join over a Seq Scan of S,
 		 * nor `r1.ctid = ANY (ARRAY(<tids>))` as a Seq Scan of S filtered by an array whose length it guesses, all 1,370
-		 * rows of Forward's table read beside 1,370 packages at a founding write whose bound was 12, before a founded
-		 * upkeep removed nothing (`foundedBody`; test/pg/derived/upkeep-bound holds the removal's bound).
+		 * rows of Forward's table read beside 1,370 packages at a founding write whose bound was 12
+		 * (test/pg/derived/upkeep-bound holds the removal's bound).
 		 *
 		 * What bounds it: the ids are those of S's rows at the write's units (or at the facts it withdraws), each found by
 		 * a probe of S's key at a row of the delta (the binding's), so the DELETE fetches each such row and no other,
@@ -1833,16 +1873,15 @@ export const addRules = (
 				returning: []
 			}
 		})
-		/** A unit form's and a founded form's requester: their reads stand in the stored relation's unit, each request
-		 * led by its unit's key (`unitLead`). */
+		/** A unit form's requester: its reads stand in the stored relation's unit, each request led by its unit's key
+		 * (`unitLead`). */
 		const unitRequester: Requester = {
 			justification,
 			unit: u.stored.unit,
 			references: u.stored.references,
 			display
 		}
-		/** The definition's rows at the units a write wrote (UnitForm and FoundedForm `judged`), lowered as every judged
-		 * read is. */
+		/** The definition's rows at the units a write wrote (UnitForm `judged`), lowered as every judged read is. */
 		const unitRows = (form: UnitForm | FoundedForm): Compiled =>
 			loweredJudged(
 				b,
@@ -2014,7 +2053,7 @@ export const addRules = (
 		 * of no statement, each of its statements over rows provably none (Compiled `empty`), does nothing at every write:
 		 * it is no call.
 		 */
-		const neededCall = (
+		const partCall = (
 			part: UpkeepPart,
 			statements: PartStatements,
 			runs: CallRuns
@@ -2047,9 +2086,6 @@ export const addRules = (
 				)
 			]
 		}
-		/** The call of the upkeep's `part` over `statements`, run where a selection it takes holds a row (`neededCall`). */
-		const partCall = (part: UpkeepPart, statements: PartStatements): ReadonlyArray<JudgedCall> =>
-			neededCall(part, statements, { kind: "any" })
 		/**
 		 * A delta form's calls, the gain's alone where its loss is closed (ClosedLoss): the facts a write withdraws, read from the sides it removed (and a negated holder's it
 		 * added), then the facts it gains, read from the sides it added (and a negated holder's it removed), each run where
@@ -2073,20 +2109,25 @@ export const addRules = (
 			const lost = ((loss): ReadonlyArray<JudgedCall> => {
 				switch (loss.kind) {
 					case "checked":
-						return partCall("lost", checkedBody(loss))
+						return partCall("lost", checkedBody(loss), { kind: "any" })
 					case "unit":
-						return partCall("lost", unitBody(loss))
+						return partCall("lost", unitBody(loss), { kind: "any" })
 					case "closed":
 						return []
 				}
 			})(form.lost)
 			return [
 				...lost,
-				...partCall("gained", {
-					by: deltaRequester,
-					removals: [],
-					additions: gained.kind === "none" ? [] : [inserting(gained.statement, headingOf(gained))]
-				})
+				...partCall(
+					"gained",
+					{
+						by: deltaRequester,
+						removals: [],
+						additions:
+							gained.kind === "none" ? [] : [inserting(gained.statement, headingOf(gained))]
+					},
+					{ kind: "any" }
+				)
 			]
 		}
 		/**
@@ -2361,27 +2402,31 @@ export const addRules = (
 				)
 			}
 			const zeros = form.zeros === "nonzero" ? form.zeros : lowered(form.zeros)
-			return partCall("units", {
-				by: deltaRequester,
-				removals: [...applied.map((a) => a.taken), ...left.map(emptied)],
-				additions: [
-					...applied.flatMap((a) => [a.restored, a.inserted]),
-					...(zeros === "nonzero" ? [] : insertingRows(zeros))
-				]
-			})
+			return partCall(
+				"units",
+				{
+					by: deltaRequester,
+					removals: [...applied.map((a) => a.taken), ...left.map(emptied)],
+					additions: [
+						...applied.flatMap((a) => [a.restored, a.inserted]),
+						...(zeros === "nonzero" ? [] : insertingRows(zeros))
+					]
+				},
+				{ kind: "any" }
+			)
 		}
 		const calls = ((form): ReadonlyArray<JudgedCall> => {
 			switch (form.kind) {
 				case "unit":
-					return partCall("units", unitBody(form))
+					return partCall("units", unitBody(form), { kind: "any" })
 				case "founded":
 					return [
-						...neededCall("founded", foundedBody(form), {
+						...partCall("founded", foundedBody(form), {
 							kind: "fresh",
 							sealed: { unit: form.unit, keyed: form.keyed },
 							needs: foundedNeeds(form.needs)
 						}),
-						...neededCall("units", unitBody(form), {
+						...partCall("units", unitBody(form), {
 							kind: "settled",
 							sealed: { unit: form.unit, keyed: form.keyed }
 						})
@@ -2489,9 +2534,9 @@ export const addRules = (
 				case "key":
 				case "check":
 					return {
-						query: everyRowProbe(r, stored, rule.law.loc),
+						query: everyRowProbe(r, stored, proofs, rule.law.loc),
 						deltas: everyRow(rule),
-						starts: everyRowStarts(r, stored, tablesOf)
+						starts: everyRowStarts(r, stored, proofs, tablesOf)
 					}
 			}
 		})()
@@ -2499,7 +2544,7 @@ export const addRules = (
 			headed(
 				lowerJudged(b, catalog, over.query, b.columns, label, rule.law.loc, over.deltas, "every")
 					.rows.statement,
-				new DeltaSelections(b, [])
+				new DeltaSelections(b, [], b.names.installed)
 			)
 		)
 		return {
@@ -2515,7 +2560,7 @@ export const addRules = (
 			case "contained":
 			case "key":
 			case "check":
-				return rule.tables.flatMap((rt) => probedBlocks(rule, r, rt))
+				return probedBlock(rule, r)
 			case "whole":
 				return unitBlock(rule, r)
 			case "transition":
@@ -3478,7 +3523,7 @@ export const addRules = (
 	 * each key column's values appended to an array of its own, then the unit's founding probes over them
 	 * (physical/ddl/seal.ts FoundingProbes):
 	 *
-	 *   __run := current_setting(<prefix> || '_run', true)::uuid;
+	 *   __run := nullif(current_setting(<prefix> || '_run', true), '')::uuid;
 	 *   __keys<i>_<j> := '{}'; ...
 	 *   SELECT coalesce(array_agg(r1.<k1>), '{}'), ... FROM unnest(<delta>) AS r1 (...) INTO __took<i>_1, ...;
 	 *   __keys<i>_1 := __keys<i>_1 || __took<i>_1; ...
@@ -3510,7 +3555,14 @@ export const addRules = (
 						kind: "assign",
 						target: runVariable,
 						value: cast(
-							call("current_setting", [settingName(settings, judgeSuffixes.run), lit.bool(true)]),
+							{
+								kind: "nullif",
+								expr: call("current_setting", [
+									settingName(settings, judgeSuffixes.run),
+									lit.bool(true)
+								]),
+								absent: lit.text("", types.text)
+							},
 							types.uuid
 						)
 					}
@@ -4050,8 +4102,8 @@ export const addRules = (
 	const byTag = new Map(tables.map((t) => [tagNumber(t), t] as const))
 	/**
 	 * Every setting the judge read set back to the empty text, once phase B is done: for each tag it walked, by a binary
-	 * search over the tags (`dispatched`), its table's sides and netted sides, then its arm and, where any capture sets a
-	 * lock id, the lock ids, so the transaction's next capture arms it again over its own rows alone, at the end of that
+	 * search over the tags (`dispatched`), its table's sides and netted sides, then its arm, its run's mark and, where any
+	 * capture sets a lock id, the lock ids, so the transaction's next capture arms it again over its own rows alone, at the end of that
 	 * statement once SET CONSTRAINTS ALL IMMEDIATE holds:
 	 *
 	 *   FOR __tag IN SELECT DISTINCT r1.c1 FROM unnest(__tags) AS r1 (c1) LOOP

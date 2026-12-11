@@ -234,9 +234,9 @@ export const upkeepOf = (u: UpkeepInput): StoredUpkeep => {
 	}
 	switch (c.kind) {
 		case "founded":
-			return storedUpkeep(u.name, u.typed, u.facts, u.loc, "founded")
+			return storedUpkeep(u.name, u.typed, u.facts, u.loc, "sealed")
 		case "other":
-			return storedUpkeep(u.name, u.typed, u.facts, u.loc, "unit")
+			return storedUpkeep(u.name, u.typed, u.facts, u.loc, "open")
 		case "checked": {
 			const gained = gainedQuery(u, c.arms, bothSides)
 			const [first, ...rest] = c.lost.rules

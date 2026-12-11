@@ -27,6 +27,7 @@ import {
 	liveReading,
 	type QueryRule,
 	type RelationReading,
+	type RuleHeld,
 	type RuleLaw,
 	type RuleSide,
 	storedSideArm,
@@ -34,7 +35,7 @@ import {
 	violationQuery
 } from "#compiler/analysis/theory/query.ts"
 import { type RefillDeferral, refillDeferral } from "#compiler/analysis/theory/refill.ts"
-import { type RegionFacts, wholeRule } from "#compiler/analysis/theory/unit.ts"
+import { type RegionFacts, ruleHeld, ruleUnit, wholeRule } from "#compiler/analysis/theory/unit.ts"
 import {
 	type KeyLedger,
 	ownedText,
@@ -1084,6 +1085,9 @@ const unchangingNative: ContainmentDischarge = Object.freeze({
 	target: "unchanging"
 })
 
+/** What holds a rule no declared unit holds (analysis/theory/query.ts RuleHeld): none. */
+const unheld: RuleHeld = Object.freeze({ kind: "none" })
+
 /** A containment the probes cannot yet read into a target a write changes (`Unjudged`): its foreign key. */
 const unjudgedNative = (unjudged: Unjudged): ContainmentDischarge => ({
 	kind: "native",
@@ -1230,13 +1234,16 @@ const targetChanges = (to: ResolvedSide): boolean => to.rel.kind === "relation" 
  *   refuse it;
  * - any other containment of field terms, one with a selected side or into a target no key holds apart, is the rule
  *   judge's where its violation query is unit-local, both sides joined within one unit, and every relation it reads
- *   immutable or all of them in one declared unit (unit.ts wholeRule, whose admission it is), its law columns, their
+ *   immutable or all of them in one declared unit (unit.ts ruleUnit, whose admission it is), its law columns, their
  *   UNIQUE and their index gone with its key, and native where it is not, which `#reference` refuses into a target no
- *   key holds: no UNIQUE the law model may add holds it apart. Over immutable relations the judge reads it by its
- *   probes, key by key. Read whole, every source row of each unit written was read and the target joined beside it at
- *   the unit's key alone, the rest of its fields a filter of the pairs: LC-WRITERS' outline within its standard's
- *   children, 280,000 rows of one unit, compared with every one of 280,000 at each COMMIT (23 minutes). Over a mutable
- *   source it is read whole (unit.ts wholeRule), under its unit's exclusive borrow (test/pg/laws/rule-open-unit).
+ *   key holds: no UNIQUE the law model may add holds it apart. The judge reads it by its probes, key by key, held by
+ *   the declared unit its relations sit in (unit.ts ruleHeld), under whose exclusive borrow a mutable source's rows are
+ *   probed (test/pg/laws/rule-open-unit); only over a mutable source in one sealed unit, every row of which the
+ *   transaction founding it wrote, is it read whole (unit.ts wholeRule). Read whole over a unit that grows across
+ *   transactions, every source row of each unit written was read and the target joined beside it at the unit's key
+ *   alone: LC-WRITERS' outline within its standard's children, 280,000 rows of one unit, compared with every one of
+ *   280,000 at each COMMIT (23 minutes); a learner's every response snapshot at each save (qti-pie's TestSnapshot,
+ *   linear in the learner's saves).
  */
 const containmentDischarge = (
 	law: TheoryLaw,
@@ -1261,26 +1268,26 @@ const containmentDischarge = (
 	if ((isPlain(d) && keyHolds(projected, d.to)) || !alike) {
 		return unchangingNative
 	}
-	const whole = wholeRule(
-		stated,
-		violationQuery(stated, liveReading(storedSides, importsNone), law.loc),
-		relations,
-		facts,
-		law.loc
-	)
-	if (whole === undefined) {
+	const violation = violationQuery(stated, liveReading(storedSides, importsNone), law.loc)
+	const unit = ruleUnit(violation, relations, facts)
+	if (unit === undefined) {
 		return unchangingNative
 	}
-	return mutableSide(d.from)
-		? { kind: "judged", rule: whole, holder: "judge" }
-		: { kind: "judged", rule: probedRuleOf(law, d), holder: "judge" }
+	const whole = mutableSide(d.from)
+		? wholeRule(stated, violation, unit, relations, facts, law.loc)
+		: undefined
+	return { kind: "judged", rule: whole ?? probedRuleOf(law, d, ruleHeld(unit)), holder: "judge" }
 }
 
-/** The rule the probes of the containment `d`, a law of `law`, judge it by: its sides as the probes read them. */
-const probedRuleOf = (law: TheoryLaw, d: ContainmentDetail): QueryRule => ({
+/**
+ * The rule the probes of the containment `d`, a law of `law`, judge it by: its sides as the probes read them, held by
+ * `held`, the declared unit its unit analysis finds.
+ */
+const probedRuleOf = (law: TheoryLaw, d: ContainmentDetail, held: RuleHeld): QueryRule => ({
 	kind: "contained",
 	from: probedSideOf(lawSideOf(d.from), "from.", law.loc),
-	to: probedSideOf(lawSideOf(d.to), "to.", law.loc)
+	to: probedSideOf(lawSideOf(d.to), "to.", law.loc),
+	held
 })
 
 /**
@@ -1302,7 +1309,7 @@ const targetDischarge = (
 		? unjudgedNative("coverage")
 		: [...d.from.terms, ...d.to.terms].some((t) => t.kind === "pred")
 			? unjudgedNative("pred")
-			: { kind: "judged", rule: probedRuleOf(law, d), holder: "rows" }
+			: { kind: "judged", rule: probedRuleOf(law, d, unheld), holder: "rows" }
 }
 
 /**

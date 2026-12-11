@@ -18,14 +18,20 @@ import { judgeSettingsOf, markerOf, settingsHeld } from "#test/support/judge.ts"
 import { refusalOf } from "#test/support/substrate.ts"
 import type { RawSession } from "#test/support/substrate/session.ts"
 
-const judges = ["whole", "probed"] as const satisfies ReadonlyArray<Judge>
+const judges = ["sealed", "probed"] as const satisfies ReadonlyArray<Judge>
 const docs = [1, 2] as const
+
+/**
+ * The document the case's last transaction writes and rolls back: one no transaction founded, since a sealed unit's
+ * rows are inserted only by the transaction that founds it, and one dropped was founded by an earlier transaction.
+ */
+const unfounded = 3
 
 /**
  * A case: the judge and the unit shape it runs on, and its session's transactions, each a write of one document: both
  * documents written whole and lawful (rule-whole.fixtures.ts statementsOf `unit` at type 1, which keeps every rule; at
  * type 0 One type refuses it), the first the session's first transaction, then one of them dropped: on the probed judge
- * a served write; on the whole judge a data step, its relations closed (rule-whole.fixtures.ts bracketOf), whose
+ * a served write; on the sealed judge a data step, its relations closed (rule-whole.fixtures.ts bracketOf), whose
  * removals each capture sets on its side of news, each counted, which the judge its bracket runs nets away.
  */
 interface Commits {
@@ -41,9 +47,9 @@ export const commitsGen: Gen<Commits> = (s) => ({
 })
 
 type CommitFeature =
-	| "a whole judge's marker"
+	| "a sealed judge's marker"
 	| "a probed judge's marker"
-	| "a whole judge's data step, its removals netted away"
+	| "a sealed judge's data step, its removals netted away"
 
 class Judged extends Data.TaggedError("Judged")<{ readonly message: string }> {}
 
@@ -99,10 +105,10 @@ const closed = (session: RawSession, marker: string, prefix: string) =>
 	)
 
 /**
- * Writes the case's documents whole, one transaction each, in one fresh session, then drops one, then writes one again
- * in a transaction it rolls back, and reads what each leaves of the judge's marker and settings. The marker and the
+ * Writes the case's documents whole, one transaction each, in one fresh session, then drops one, then writes a
+ * document no transaction founded (`unfounded`) in a transaction it rolls back, and reads what each leaves of the judge's marker and settings. The marker and the
  * prefix are their owner's alone, the judge's definer's. A served write's captures set its rows and arm the judge once:
- * the marker's row in and out, its nonce held. The whole judge's drop is a data step, inside its bracket, whose
+ * the marker's row in and out, its nonce held. The sealed judge's drop is a data step, inside its bracket, whose
  * captures set each removed row on its side of news, counted, and whose bracket's SET CONSTRAINTS ALL IMMEDIATE runs
  * the judge, which nets them away, before its re-check judges the step whole. Once the judge has run, at SET
  * CONSTRAINTS ALL IMMEDIATE, the marker holds no row and every setting of the judge's is empty; the transaction holds no
@@ -120,7 +126,7 @@ export const runCommits = (
 		const tables = tablesOf(installed, k.shape)
 		const marker = markerOf(installed.installation)
 		const settings = judgeSettingsOf(installed.installation)
-		c.note(k.judge === "whole" ? "a whole judge's marker" : "a probed judge's marker")
+		c.note(k.judge === "sealed" ? "a sealed judge's marker" : "a probed judge's marker")
 		const owned = yield* closed(session, marker, settings.prefix)
 		if (owned.grantees > 0 || !owned.definers || owned.callers > 0) {
 			return yield* new Judged({
@@ -161,7 +167,7 @@ export const runCommits = (
 				for (const sql of [...bracket.value.checks, ...bracket.value.after]) {
 					yield* session.query(sql, [])
 				}
-				c.note("a whole judge's data step, its removals netted away")
+				c.note("a sealed judge's data step, its removals netted away")
 			} else {
 				yield* session.query("SET CONSTRAINTS ALL IMMEDIATE", [])
 				const judged = yield* predicateLocks(session, marker)
@@ -182,7 +188,7 @@ export const runCommits = (
 			yield* empty(`after the COMMIT, ${where}`)
 		}
 		yield* session.begin
-		for (const sql of statementsOf(tables, { kind: "unit", doc: k.dropped, type: 1 })) {
+		for (const sql of statementsOf(tables, { kind: "unit", doc: unfounded, type: 1 })) {
 			yield* session.query(sql, [])
 		}
 		const rows = yield* markerRows(session, marker)
@@ -191,11 +197,11 @@ export const runCommits = (
 		const tagged = Arr.filter(held, (h) => h.suffix === "_tags")
 		if (rows > 0 || armed.length !== 1 || tagged.length !== 1) {
 			return yield* new Judged({
-				message: `the transaction's arm leaves ${rows} rows of the marker and its settings hold ${Formatter.format(held)}, a unit of document ${k.dropped} in ${Formatter.format(k)}`
+				message: `the transaction's arm leaves ${rows} rows of the marker and its settings hold ${Formatter.format(held)}, a unit of document ${unfounded} in ${Formatter.format(k)}`
 			})
 		}
 		yield* session.rollback
-		yield* empty(`after a rolled-back unit of document ${k.dropped} in ${Formatter.format(k)}`)
+		yield* empty(`after a rolled-back unit of document ${unfounded} in ${Formatter.format(k)}`)
 	})
 
 /** Where a case's RESET ALL stands among its write's statements: before its last, or after it, before its COMMIT. */

@@ -18,6 +18,7 @@ import {
 	select
 } from "#compiler/public/schema.ts"
 import {
+	ctesOfWith,
 	type FromSource,
 	type ObjectName,
 	type OperandBody,
@@ -505,15 +506,23 @@ export type Feature =
 
 /**
  * The unit-local box: Op(doc, at, base) and Item(doc, at, kind, parent), immutable and keyed by their document first,
- * so every rule over them is whole, judged and checked per document; Known, each op beside its item's kind and its
- * parent's, a join of three reads of the two; and over it, a key of its document, kind and base, a count of Known's
- * facts per key, an aggregate whose import is that join, or a check of its base, a rule over the join itself.
+ * in no declared unit, so every rule over them is judged by its probes from the rows a write adds and checked over
+ * every row; Known, each op beside its item's kind and its parent's, a join of three reads of the two; and over it, a
+ * key of its document, kind and base, or a check of its base, a rule over the join itself; or Counted, the count of
+ * that join's facts per document and kind, an aggregate whose import is the join, under a check of its count.
  */
 const Op = relation("Op", { doc: int4, at: int4, base: int4 }, ["doc", "at"])
 
 const Item = relation("Item", { doc: int4, at: int4, kind: int4, parent: int4 }, ["doc", "at"])
 
-const unitLaws = ["key", "check", "contained", "union contained", "contained once"] as const
+const unitLaws = [
+	"key",
+	"check",
+	"count",
+	"contained",
+	"union contained",
+	"contained once"
+] as const
 
 interface UnitCase {
 	readonly law: (typeof unitLaws)[number]
@@ -522,8 +531,9 @@ interface UnitCase {
 export const unitCaseGen: Gen<UnitCase> = (s) => ({ law: s.draw(element(unitLaws)) })
 
 export type UnitFeature =
-	| "a key's count over a join"
+	| "a key over a join"
 	| "a check over a join"
+	| "a check over a count of a join"
 	| "a join contained in a union of joins"
 	| "a union contained in a union of joins"
 	| "a join contained in a join read once"
@@ -533,9 +543,11 @@ export type UnitFeature =
 export const unitFeatureOf = (c: UnitCase): UnitFeature => {
 	switch (c.law) {
 		case "key":
-			return "a key's count over a join"
+			return "a key over a join"
 		case "check":
 			return "a check over a join"
+		case "count":
+			return "a check over a count of a join"
 		case "contained":
 			return "a join contained in a union of joins"
 		case "union contained":
@@ -571,6 +583,27 @@ export const unitSchemaOf = (c: UnitCase): AnySchema => {
 				[Known],
 				[check("C", Known, (k) => Logic.ne(k.base, 9))]
 			)
+		case "count": {
+			const Counted = derived(
+				"Counted",
+				query(Base).rule((r) => {
+					const { doc, at, base } = v(Op, "o")
+					const { kind, parent } = v(Item, "i")
+					const { kind: parentKind } = v(Item, "p")
+					return r
+						.match(Op, { doc, at, base })
+						.match(Item, { doc, at, kind, parent })
+						.match(Item, { doc, at: parent, kind: parentKind })
+						.find({ doc, kind, n: r.count() })
+				})
+			)
+			return schema.extend(
+				[Base],
+				"UnitBox_1",
+				[Counted],
+				[check("Few", Counted, (k) => Logic.lt(k.n, 100n))]
+			)
+		}
 		case "contained":
 		case "union contained":
 		case "contained once": {
@@ -830,29 +863,42 @@ export const firstRead = (query: OperandSelect): string | undefined => {
 }
 
 /**
- * The tables a query's chain reads, in its order: the first table of each source of the first core that reads more
- * than one source, a lone derived table read through to its own first core, and a step's derived table its own first
- * (`firstRead`).
+ * The tables a query's chain reads, in its order, each where the chain first reads it: the first core's sources in
+ * order, a table its own, a derived table's chain read through, and a CTE's read through where a source reads it by
+ * name, as a probed rule's check reads its region's CTE before the lookups it binds (analysis/theory/query.ts
+ * everyRowProbe).
  */
-export const chainReads = (query: OperandSelect): ReadonlyArray<string> => {
+export const chainReads = (query: OperandSelect): ReadonlyArray<string> =>
+	Arr.dedupe(readsInOrder(query, new Map()))
+
+/** The tables `query`'s first core reads, in its sources' order, each derived table and CTE it reads read through. */
+const readsInOrder = (
+	query: OperandSelect,
+	outer: ReadonlyMap<string, OperandSelect>
+): ReadonlyArray<string> => {
+	const ctes = new Map(outer)
+	for (const cte of ctesOfWith(query.with)) {
+		if (cte.query.kind === "select") {
+			ctes.set(cte.name, cte.query)
+		}
+	}
 	const core = bodyCores(query.body)[0]
-	if (core === undefined) {
-		return []
-	}
-	const sources = sourcesOf(core)
-	const [only] = sources
-	if (sources.length === 1 && only?.kind === "derived") {
-		return chainReads(only.query)
-	}
-	return Arr.flatMap(sources, (source) => {
-		const read =
-			source.kind === "table"
-				? tableKey(source.table)
-				: source.kind === "derived"
-					? firstRead(source.query)
-					: undefined
-		return read === undefined ? [] : [read]
-	})
+	return core === undefined
+		? []
+		: Arr.flatMap(sourcesOf(core), (source): ReadonlyArray<string> => {
+				switch (source.kind) {
+					case "table":
+						return [tableKey(source.table)]
+					case "derived":
+						return readsInOrder(source.query, ctes)
+					case "cte": {
+						const read = ctes.get(source.name)
+						return read === undefined ? [] : readsInOrder(read, ctes)
+					}
+					default:
+						return []
+				}
+			})
 }
 
 /**

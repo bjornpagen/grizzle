@@ -1,21 +1,21 @@
 import type { Reached } from "@bjornpagen/testing/features"
 /**
- * A row a containment's source loses opens no fact through a target that reads the source at its key
- * (analysis/theory/unit.ts withdrawnAlone): a whole rule's region reads no row a write removes at a negative occurrence
- * of a relation B whose root requires a row of B at the same key, positively, since the fact the removed row would open
- * needs a row of B at that key after the write, which the write must have given B, a row the region reads where B gains
- * it. Such as metis's Assignment ⊆ AssignmentStatus, whose status of a sitting with no event reads Assignment at the
- * containment's fields (METIS-PERFBAR): every write touching a sitting read the assignments it deleted for nothing.
+ * The rows a containment's source and its target's relations lose, judged by the probes of a rule over an open unit
+ * (analysis/theory/query.ts ProbedRule): a containment whose target reads a relation is probed from the rows it loses,
+ * and one whose target never reads its source from no row the source loses, since such a row opens no fact through it.
+ * Such as metis's Assignment ⊆ AssignmentStatus, whose status of a sitting with no event reads Assignment at the
+ * containment's fields (METIS-PERFBAR).
  *
  * On PostgreSQL 19, over Withdrawn (rule-withdrawn.fixtures.ts): mutable assignments and their sittings' events, in the
- * unit of the child, and two containments of the assignments the judge holds whole: into Status, which reads Assignment
- * at its key, and into Started, which reads Event and no row of Assignment, each target read live (Noted, an aggregate).
+ * unit of the child, an open unit, and two containments of the assignments the judge probes: into Status, which reads
+ * Assignment at its key, and into Started, which reads Event and no row of Assignment, each target read live (Noted, an
+ * aggregate).
  *
  * - **withdrawn**: a schedule of direct SQL transactions at SERIALIZABLE, each judged at its end against each rule's
- *   whole check (its violation query over every fact, lowered by the oracle baseline, which reads no delta), the oracle
- *   of the elision: the judge refuses exactly the states a rule breaks, naming one it breaks, and commits the others.
- *   And no capture writes the rows Assignment loses, while one writes the rows Event loses, which Started reads
- *   (rule-withdrawn.fixtures.ts `coverage`). Each situation is required, a constructed case aiming at each.
+ *   whole check (its violation query over every fact, lowered by the oracle baseline, which reads no delta): the judge
+ *   refuses exactly the states a rule breaks, naming one it breaks, and commits the others. And Assignment ⊆ Started is
+ *   probed from the rows Event loses and from no row Assignment loses (rule-withdrawn.fixtures.ts `coverage`). Each
+ *   situation is required, a constructed case aiming at each.
  */
 import { property } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
@@ -32,8 +32,11 @@ import {
 } from "#test/pg/laws/rule-withdrawn.fixtures.ts"
 import { ownerSession, Substrate } from "#test/support/substrate/substrate.ts"
 
-/** The judge reads no row a containment's source loses where its target reads the source at its key, and breaks no verdict. */
-export const aRowAContainmentsSourceLosesIsReadByNoJudgeWhereItsTargetReadsTheSourceAtItsKey =
+/**
+ * The probes of each rule read the rows the relations its target reads lose, never those of a source its target reads at
+ * a key of it, and the judge breaks no verdict.
+ */
+export const theProbesOfARuleOverAnOpenUnitJudgeTheRowsItsTargetsRelationsLoseAsItsWholeCheckDoes =
 	property.explore(withdrawnSpace, {
 		needs: { withdrawn: Substrate.fresh(withdrawnTemplate) },
 		situations: withdrawnFeatures,
@@ -48,16 +51,17 @@ export const aRowAContainmentsSourceLosesIsReadByNoJudgeWhereItsTargetReadsTheSo
 				}).pipe(Effect.scoped),
 		oracle: {
 			kind: "postgresql",
-			name: "each rule's whole check, its violation query lowered by the oracle baseline, read on the state: the judge refuses exactly the states one finds broken, naming a law it finds broken; and no capture of the rows Assignment loses, one of the rows Event loses"
+			name: "each rule's whole check, its violation query lowered by the oracle baseline, read on the state: the judge refuses exactly the states one finds broken, naming a law it finds broken; and Assignment ⊆ Started probed from the rows Event loses, from none Assignment loses"
 		},
 		kept: [],
 		kills: [
 			{
-				file: "packages/engine/src/analysis/theory/unit.ts",
+				file: "packages/engine/src/analysis/theory/query.ts",
 				original:
-					'\t\t\tif (side === "removed" ? closed || withdrawn.has(place) : proofs.has(place)) {',
-				replacement: '\t\t\tif (side === "removed" ? closed : proofs.has(place)) {',
-				why: "The judge reads the rows a containment's source loses again: Assignment ⊆ Status captures every assignment a write deletes and reads its unit, though no fact opens there (METIS-PERFBAR's olds_assignment)."
+					'\tif (proofs.kind === "none") {\n\t\treturn false\n\t}\n\t/** The fields of `relation` a source arm\'s terms are',
+				replacement:
+					'\tif (proofs.kind === "none" || relation.length > 0) {\n\t\treturn false\n\t}\n\t/** The fields of `relation` a source arm\'s terms are',
+				why: "A containment whose target reads its source at the containment's fields, a key of it, is probed from the rows its source loses again: Assignment ⊆ Status reads every assignment a write deletes against the target, though no fact can break there (METIS-PERFBAR's olds_assignment, qti-pie's beacon's PartClock)."
 			}
 		]
 	})
@@ -86,13 +90,6 @@ export const aRowARootMatchesAlongOneRuleOfAUnionIsReadWhereItsRelationLosesIt =
 		},
 		box: "every pair of subsets of sitting (1, 1)'s assignment, extra and start: the rows a first transaction writes, then the rows a second leaves",
 		kept: [],
-		kills: [
-			{
-				file: "packages/engine/src/analysis/theory/unit.ts",
-				original: '\t\t: { kind: "along", taken: [...required.taken, { choice, alternative }] }\n',
-				replacement: "\t\t: required\n",
-				why: "A root's occurrence along one rule of a union is required by every derivation, as before: Unassigned's match of Assignment through Claim proves its negation of Assignment withdrawn alone, so the judge never reads the assignment a write deletes beside its extra, and accepts a claim with no assignment and no start."
-			}
-		]
+		kills: []
 	}
 )

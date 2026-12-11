@@ -43,30 +43,34 @@ const relationT = defined(
 
 /** The selections of the one delta a statement reads, T's added side; a selection's name is its identity's text. */
 const selections = (): DeltaSelections =>
-	new DeltaSelections({ languageOf: () => undefined, name: () => "__selection" }, [
-		{
-			relation: relationT,
-			side: "added",
-			delta: {
-				ident: identity.ruleDelta(
-					identity.schema(parsedSchemaName("headed_unmoved")),
-					"T",
-					"news",
-					"k v"
-				),
-				name: deltaName,
-				order: "T\u0000news",
-				columns: [
-					{ name: "k", type: types.integer, collation: "default" },
-					{ name: "v", type: types.integer, collation: "default" }
-				],
-				row: [
-					{ name: "k", type: types.integer, collation: "default" },
-					{ name: "v", type: types.integer, collation: "default" }
-				]
+	new DeltaSelections(
+		{ languageOf: () => undefined, name: () => "__selection" },
+		[
+			{
+				relation: relationT,
+				side: "added",
+				delta: {
+					ident: identity.ruleDelta(
+						identity.schema(parsedSchemaName("headed_unmoved")),
+						"T",
+						"news",
+						"k v"
+					),
+					name: deltaName,
+					order: "T\u0000news",
+					columns: [
+						{ name: "k", type: types.integer, collation: "default" },
+						{ name: "v", type: types.integer, collation: "default" }
+					],
+					row: [
+						{ name: "k", type: types.integer, collation: "default" },
+						{ name: "v", type: types.integer, collation: "default" }
+					]
+				}
 			}
-		}
-	])
+		],
+		new Set()
+	)
 
 /**
  * A WHERE of conjuncts over S alone, `r2`, none of which reads the delta `r1`: a conjunct, an OR, or a nested AND, the

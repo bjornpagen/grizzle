@@ -43,7 +43,7 @@
  * refusal among several broken checks.
  */
 import type { Reached } from "@bjornpagen/testing/features"
-import { type Case, property } from "@bjornpagen/testing/property"
+import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
 import {
 	caseGen,
@@ -70,7 +70,16 @@ export const theHostEvaluatesARowAsPostgreSQLDoesItsDomainsRefusalItsGeneratedVa
 			kind: "second-implementation",
 			name: "PostgreSQL's domains, stored generated column, CHECKs, rule triggers and WHERE over the same rows"
 		},
-		kept: [],
+		kept: [
+			{
+				token: ReplayToken(
+					"test/pg/laws/row-evaluator.test.ts#theHostEvaluatesARowAsPostgreSQLDoesItsDomainsRefusalItsGeneratedValueEachChecksVerdictAndItsSelection:-:0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.4.1.0.0.0.0.0.1.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.2.0.1.6.0.1.0.0.0.0.0.0.0.0.0.0.0"
+				),
+				reason:
+					"a rule probed over a selection of its source's gains by a flag set's bits (`flags = X'00'` cast to the flag-bits domain) installs its block under a name that holds the installation's schema: the selection's identity reads the conjunct's text, the domain qualified by the schema (physical/ddl/deltas.ts DeltaSelections select), so the migration's catalog and its fresh install's name the block and its selection apart",
+				since: "2026-12-11"
+			}
+		],
 		kills: [
 			{
 				file: "packages/engine/src/runtime/write/witness.ts",

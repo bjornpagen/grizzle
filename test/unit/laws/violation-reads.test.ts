@@ -286,10 +286,10 @@ export const aLawsFullViolationQueryRunsEachRulesCheckInValidateAfterEveryPrimar
 
 /**
  * A unit-local rule's judge and its check over every row read each stored table by the columns the steps before it
- * bound, an aggregate's import and a negated union as much as a rule's own matches: a key of Known's document, kind and
- * base, whose violation counts Known's facts per key, an aggregate over the join of Op and two reads of Item, walks Op,
- * then Item at the op's (doc, at), then Item at the item's (doc, parent), each a lookup of its full key, as a check over
- * the join does; and Known's selection contained in Two's at kind 1, a derived relation of two rules over ops, a query
+ * bound, an aggregate's import and a negated union as much as a rule's own matches: a check of Counted's count of the
+ * join of Op and two reads of Item per document and kind, an aggregate whose import is that join, walks Op, then Item at
+ * the op's (doc, at), then Item at the item's (doc, parent), each a lookup of its full key, as a key of Known's
+ * document, kind and base and a check over the join do; and Known's selection contained in Two's at kind 1, a derived relation of two rules over ops, a query
  * of the same join, the first fixing kind at 1, negates each rule as a chain of lookups from the (doc, at) it is
  * filtered at, as does Either, one rule over either, a query of Op's and Item's rows, contained in it, a rule over
  * a union, at any depth of one-rule imports, read as its conjunctions; and Known's selection contained in One's at
@@ -297,7 +297,7 @@ export const aLawsFullViolationQueryRunsEachRulesCheckInValidateAfterEveryPrimar
  * defines One's kind. Never is a relation read whole for
  * the document and joined to the others by PostgreSQL's estimates, which follow-up 4's known_operand_base_key, reading
  * Expression twice inside its count, and expression_node_in_unknown_operand_base, negating UnknownOperandBase's two
- * rules over the operands' join, were. And the key's count is computed at its judged region row's document alone
+ * rules over the operands' join, were. And the count is computed at its judged region row's document alone
  * (analysis/theory/navigate.ts boundInside, the match's bindings held inside the aggregate's import), never again for
  * every document the transaction wrote at each row of the region, which only then keeps the row's own: a judge of U
  * documents computed U² counts, every step of each still a lookup by what the steps before it bound.
@@ -306,8 +306,9 @@ export const aUnitLocalRulesJudgeAndCheckReadEachStepByWhatTheStepsBeforeItBound
 	property.exhaust(finite(unitCaseGen), {
 		needs: {},
 		situations: [
-			"a key's count over a join",
+			"a key over a join",
 			"a check over a join",
+			"a check over a count of a join",
 			"a join contained in a union of joins",
 			"a union contained in a union of joins",
 			"a join contained in a join read once",
@@ -359,7 +360,7 @@ export const aUnitLocalRulesJudgeAndCheckReadEachStepByWhatTheStepsBeforeItBound
 			kind: "specification",
 			name: "the shape of a chain of steps (analysis/theory/navigate.ts): every source after a core's first a LATERAL lookup by what the steps before it bound"
 		},
-		box: "a key of Known(doc, kind, base), a check of its base, or a selection of it or Either, one rule over a query of two over Op and Item, contained in Two's at kind 1, of two rules over ops = Op ⋈ Item ⋈ Item, the first fixing kind at 1, or a selection of Known contained in One's at kind 1, ops read once at kind 1, Known = Op ⋈ Item ⋈ Item, Op and Item immutable and keyed by their document first, so the rule is unit-local",
+		box: "a key of Known(doc, kind, base), a check of its base, a check of Counted, its count per document and kind, or a selection of it or Either, one rule over a query of two over Op and Item, contained in Two's at kind 1, of two rules over ops = Op ⋈ Item ⋈ Item, the first fixing kind at 1, or a selection of Known contained in One's at kind 1, ops read once at kind 1, Known = Op ⋈ Item ⋈ Item, Op and Item immutable and keyed by their document first, so the rule is unit-local",
 		kept: [],
 		kills: [
 			{
@@ -369,52 +370,34 @@ export const aUnitLocalRulesJudgeAndCheckReadEachStepByWhatTheStepsBeforeItBound
 				replacement: "\t\t\t\tquery,\n",
 				why: "The judge reads its queries as written (physical/ddl/rules.ts lowerJudged), a join of every relation a probe reads, which PostgreSQL may plan as a product it filters; it fails the containments' cases by their judged statements' loose joins."
 			},
-			{
-				file: "packages/engine/src/analysis/theory/navigate.ts",
-				original: "\t\tconst query = navigateQuery(inside.query, loc, columns, sharing, interned)",
-				replacement: "\t\tconst query = inside.query",
-				why: "An aggregate's import is read as written, Known's join of Op and Item a core of three sources, which PostgreSQL joins by its estimates; it fails the key's case."
-			},
+
 			{
 				file: "packages/engine/src/analysis/theory/navigate.ts",
 				original: "\treturn { one, most, every, filtersJoin }",
 				replacement: "\treturn { one, most: one, every: one, filtersJoin }",
 				why: "A filter of a rule over an import of several rules is read as written, Two's two rules over ops each a core of the three reads ops joins, derived whole and anti-joined to Known by PostgreSQL's estimates; it fails the containment's case."
 			},
-			{
-				file: "packages/engine/src/analysis/theory/navigate.ts",
-				original: '\t\t\tif (v.kind !== "var" || isBare(term) || readsOf(term).has(v.var)) {',
-				replacement: '\t\t\tif (v.kind !== "var" || readsOf(term).has(v.var)) {',
-				why: "A bare literal defines a variable: navigation replaces the selection's kind by the 1 its `kind = 1` states, so One's own `kind = 1`, over ops inlined at its one read, reads 1 = 1, two bare literals the checker refuses, and the schema does not compile, as qti's \"Item ref target\" over select(ItemRefTarget, type = item) did not; it fails the case of a containment in One. Two's first rule reads ops twice, so navigation holds ops whole and Two's kind is that read's own, which no literal defines."
-			},
+
 			{
 				file: "packages/engine/src/analysis/theory/navigate.ts",
 				original: "\t\t\tif (!splits(arm) || !someConjunctionJoins(interned.reads(arm))) {",
 				replacement: "\t\t\tif (true || !someConjunctionJoins(interned.reads(arm))) {",
 				why: "A rule over Either, a union of Op's and Item's rows, is read as written beside its negation of Two, which is derived whole and anti-joined to it; it fails the union's case."
-			},
-			{
-				file: "packages/engine/src/analysis/theory/navigate.ts",
-				original:
-					'\t\t\t\t(n, arm) => (arm.most === "unread" ? n : Math.max(n === "unread" ? arm.most : n, arm.most)),',
-				replacement:
-					'\t\t\t\t(n, arm) => (arm.one === "unread" ? n : Math.max(n === "unread" ? arm.one : n, arm.one)),',
-				why: "Conjunctions split an import of several rules matched directly alone, so Either, one rule over the query either of two, is no union to them, and its rule is read as written beside its negation of Two; it fails the union's case."
 			}
 		]
 	})
 
 /**
- * A rule's check over every row starts its chain at a read contained in another that reads every row of its relation:
- * Marked, Item joined to Rare at (doc, at), reads Rare first where the schema states Rare's rows contained in Item's at
- * its key, over every row, and the rule reads every item, each rare mark beside an item the chain reads, whichever its
- * rule matches first; and the first declared where it states none, one over a selection of Rare alone, which says
- * nothing of the rows outside it, or one at fields of Rare the rule binds to no variable of Item's, or where the rule
- * reads Item at a literal or beside a condition of its own, which may leave fewer items than marks: qti's `q` elements
- * are few, every node's first child many. With no statistics PostgreSQL plans each step of the chain as it stands, so a
- * chain that starts at the first declared of two reads alike reads every item where the few rare marks would do, as
- * follow-up 4's checks over a field's typed value beside its node read every node (field_value_text_check, 7.8 ms
- * drafted, 1,459 ms navigated, VALIDCOST's job 8).
+ * A rule's check over every row starts its chain at a read contained in another that reads every row of its relation
+ * (analysis/theory/query.ts everyRowProbe, its arm's anchor `anchorAt`): Marked, Item joined to Rare at (doc, at), reads
+ * Rare first where the schema states Rare's rows contained in Item's at its key, over every row, and the rule reads every
+ * item, each rare mark beside an item the chain reads, whichever its rule matches first; and the first declared where it
+ * states none, one over a selection of Rare alone, which says nothing of the rows outside it, or one at fields of Rare
+ * the rule binds to no variable of Item's, or where the rule reads Item at a literal or beside a condition of its own,
+ * which may leave fewer items than marks: qti's `q` elements are few, every node's first child many. With no statistics
+ * PostgreSQL plans each step of the chain as it stands, so a chain that starts at the first declared of two reads alike
+ * reads every item where the few rare marks would do, as follow-up 4's checks over a field's typed value beside its node
+ * read every node (field_value_text_check, 7.8 ms drafted, 1,459 ms navigated, VALIDCOST's job 8).
  */
 export const aRulesCheckOverEveryRowStartsAtAReadContainedInAnother = property.exhaust(
 	finite(orderCaseGen),
@@ -451,43 +434,32 @@ export const aRulesCheckOverEveryRowStartsAtAReadContainedInAnother = property.e
 		kept: [],
 		kills: [
 			{
-				file: "packages/engine/src/analysis/theory/navigate.ts",
+				file: "packages/engine/src/analysis/theory/query.ts",
 				original:
-					"\t\t\t\t\t(!this.#interned.narrower(held, at) &&\n\t\t\t\t\t\tthis.#interned.within(r, current) &&\n\t\t\t\t\t\treadsAll(current, values, seeks))",
-				replacement: "\t\t\t\t\tfalse",
-				why: "A chain starts at the first declared of two reads alike, Item, every item read where Rare's few marks, each beside an item, would do; it fails the case of Item read whole and matched first beside Rare contained in it."
+					"\tconst contained = readsEvery(n)\n\t\t? storedAt.find(([m, i]) => i !== at && containedIn(m, n))\n\t\t: undefined\n",
+				replacement: "\tconst contained = undefined\n",
+				why: "A check starts at the first stored match its arm declares, Item, every item read where Rare's few marks, each beside an item, would do; it fails the case of Item read whole and matched first beside Rare contained in it."
 			},
+
 			{
-				file: "packages/engine/src/analysis/theory/unit.ts",
-				original: "\t\tparts.containments.filter((c) => c.selection.length === 0),",
-				replacement: "\t\tparts.containments,",
-				why: "A containment over a selection orders a chain over every row of its source, as if each row outside the selection were beside a row of the target; it fails the case of a selection of Rare contained in Item."
-			},
-			{
-				file: "packages/engine/src/analysis/theory/navigate.ts",
-				original: '\t\t\t\t\treturn x?.kind === "var" && y?.kind === "var" && x.var === y.var',
-				replacement: "\t\t\t\t\treturn true",
-				why: "A containment orders a chain whatever its fields bind, so Rare at (doc, mark), which the rule reads beside no item at mark, goes before Item; it fails the case of a containment at other fields."
-			},
-			{
-				file: "packages/engine/src/analysis/theory/navigate.ts",
+				file: "packages/engine/src/analysis/theory/query.ts",
 				original:
-					"\t\t\t\t\t\tthis.#interned.within(r, current) &&\n\t\t\t\t\t\treadsAll(current, values, seeks))",
-				replacement: "\t\t\t\t\t\tthis.#interned.within(r, current))",
-				why: "A read contained in another goes first however the rule restricts the other, so Rare goes before Item read at a parent literal, as qti's every first child went before its few `q` elements (quotation_end's third rule); it fails the cases of Item read at a literal or beside a condition."
+					"\t\t\t\t\treturn a !== undefined && b !== undefined && sameTerm(a, b, (id) => id)\n",
+				replacement: "\t\t\t\t\treturn true\n",
+				why: "A containment anchors a check whatever its fields bind, so Rare at (doc, mark), which the rule reads beside no item at mark, goes before Item; it fails the case of a containment at other fields."
 			},
+
 			{
-				file: "packages/engine/src/analysis/theory/navigate.ts",
-				original: '\t\t\t\t\te.kind !== "var" ||\n',
-				replacement: "",
-				why: "A literal binding counts as a variable of the read's own, so Item read at a parent literal reads every row of it, and Rare goes first; it fails the case of Item read at a literal."
-			},
-			{
-				file: "packages/engine/src/analysis/theory/navigate.ts",
-				original:
-					"\t\t\treturn pending.every((c) => ![...readsOf(c)].every((id) => own.has(id) || known.has(id)))",
-				replacement: "\t\t\treturn true",
+				file: "packages/engine/src/analysis/theory/query.ts",
+				original: "\t\treturn !restricts.some(own)\n",
+				replacement: "\t\treturn true\n",
 				why: "A condition of the read's own variables restricts nothing, so Item beside a condition of its kind reads every row of it, and Rare goes first; it fails the case of Item beside a condition."
+			},
+			{
+				file: "packages/engine/src/analysis/theory/query.ts",
+				original: "\t\tif (held.size !== bound.length) {\n\t\t\treturn false\n\t\t}\n",
+				replacement: "",
+				why: "A literal binding counts as no binding, so Item read at a parent literal reads every row of it, and Rare goes first, as qti's every first child went before its few `q` elements (quotation_end's third rule); it fails the case of Item read at a literal."
 			}
 		]
 	}
@@ -577,6 +549,13 @@ export const aChainReadsFirstTheLookupTheSchemasKeysAndContainmentsOrderFirst = 
 				original: "\t\t\tthis.#imagesOf(b, a).some((image) => holdsMore(a.keyed, image))",
 				replacement: "\t\t\tfalse",
 				why: "Only the contained lookup is ever ordered first by a containment: Element at (doc, parent), keyed at more than Expr's image (doc), is not, and Expr goes first again; it fails the cases that walk down under the containment over every row."
+			},
+
+			{
+				file: "packages/engine/src/analysis/theory/unit.ts",
+				original: "\t\tparts.containments.filter((c) => c.selection.length === 0),",
+				replacement: "\t\tparts.containments,",
+				why: "A containment over a selection images a lookup as if each row outside the selection were beside a row of its target: Element goes before Expr where Expr, keyed at more columns, goes first; it fails the case of a containment over a selection."
 			}
 		]
 	}

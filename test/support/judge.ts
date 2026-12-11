@@ -538,26 +538,45 @@ const existsGuarded = (
 }
 
 /**
- * The test a block of the judge's, `routine`, runs (physical/ddl/rules.ts probedBlocks, unitBlock): its one statement,
- * a whenFound of its rule's query that raises under the rule (`Found`), alone or under its guard's IF EXISTS (sql/build.ts
- * whenExists, analysis/theory/query.ts probeGuard), which runs it only where the guard's query holds a row. A block of
- * any other shape is refused.
+ * The tests a block of the judge's, `routine`, runs (physical/ddl/rules.ts probedBlock, unitBlock), each a whenFound of
+ * its rule's query that raises under the rule (`Found`), alone or under its guard's IF EXISTS (sql/build.ts whenExists,
+ * analysis/theory/query.ts probeGuard), which runs it only where the guard's query holds a row: a whole rule's block its
+ * one test; a probed rule's block one arm a side of a table it reads, each an IF of whether a selection it takes holds a
+ * row (`arm`) over its one test. A block of any other shape is refused.
  */
-const blockTestOf = (
+const blockTestsOf = (
 	routine: JudgeFunction
-): { readonly test: Found; readonly guard: Option.Option<OperandSelect> } => {
-	const only = alone(routine.created.body.body)
-	const found = raisingFound(only)
-	if (found !== undefined) {
-		return { test: found, guard: Option.none() }
+): ReadonlyArray<{
+	readonly test: Found
+	readonly guard: Option.Option<OperandSelect>
+	readonly arm: Option.Option<Expr>
+}> => {
+	const testOf = (only: PlStatement | undefined, arm: Option.Option<Expr>) => {
+		const found = raisingFound(only)
+		if (found !== undefined) {
+			return { test: found, guard: Option.none(), arm }
+		}
+		const guarded = existsGuarded(only)
+		const test = guarded === undefined ? undefined : raisingFound(alone(guarded.body))
+		return guarded !== undefined && test !== undefined
+			? { test, guard: Option.some(guarded.query), arm }
+			: assert.fail(
+					`${routine.created.name.name}, a block of the judge's, runs its rule's tests, each alone or under its guard's IF EXISTS`
+				)
 	}
-	const guarded = existsGuarded(only)
-	const test = guarded === undefined ? undefined : raisingFound(alone(guarded.body))
-	return guarded !== undefined && test !== undefined
-		? { test, guard: Option.some(guarded.query) }
-		: assert.fail(
-				`${routine.created.name.name}, a block of the judge's, runs one rule's test, alone or under its guard's IF EXISTS`
-			)
+	const body = routine.created.body.body
+	const only = alone(body)
+	if (raisingFound(only) !== undefined || existsGuarded(only) !== undefined) {
+		return [testOf(only, Option.none())]
+	}
+	return Arr.map(body, (s) => {
+		const [branch, ...more] = s.kind === "if" && s.else.length === 0 ? s.branches : []
+		return branch !== undefined && more.length === 0
+			? testOf(alone(branch.body), Option.some(branch.condition))
+			: assert.fail(
+					`${routine.created.name.name}, a probed rule's block, runs each arm under an IF of its selections`
+				)
+	})
 }
 
 /**
@@ -822,7 +841,7 @@ export const foundQueryOf = (query: OperandSelect): string =>
 	printPlannedQuery({ kind: "expr", expr: exists(writtenSublink, () => query) })
 
 /**
- * A test of a rule the judge runs in its block, `routine` (`blockTestOf`): `query`, the rule's query, which it reads
+ * A test of a rule the judge runs in its block, `routine` (`blockTestsOf`): `query`, the rule's query, which it reads
  * whole, raising under `rule` where it returns a row; its guard, where one stands over it (`GuardStatement`); and the
  * tables it reads.
  */
@@ -834,6 +853,9 @@ export interface RuleStatement {
 	readonly alias: string
 	readonly deltas: ReadonlySet<string>
 	readonly stored: ReadonlySet<string>
+	/** The IF its block runs it under, a probed rule's arm's, of whether a selection it takes holds a row; none for a
+	 * whole rule's one test. */
+	readonly arm: Option.Option<Expr>
 	readonly guard: Option.Option<GuardStatement>
 }
 
@@ -887,18 +909,18 @@ export type JudgeRunStatement = JudgeStatement | GuardStatement | ProducerStatem
  */
 export const judgedStatementsOf = (installation: Installation): ReadonlyArray<RuleStatement> => {
 	const rowTypes = deltaRowTypesOf(installation)
-	return Arr.map(
+	return Arr.flatMap(
 		functionsNamedBy(installation, (i) => i.kind === "ruleJudgeBlock"),
-		(routine): RuleStatement => {
-			const { test, guard } = blockTestOf(routine)
+		(routine): ReadonlyArray<RuleStatement> => {
 			const read = (query: OperandSelect) => tablesReadBy((t) => t.select(query), rowTypes, routine)
-			return {
+			return Arr.map(blockTestsOf(routine), ({ test, guard, arm }): RuleStatement => ({
 				kind: "rule",
 				routine,
 				rule: test.rule,
 				query: test.query,
 				alias: test.alias,
 				...read(test.query),
+				arm,
 				guard: Option.map(guard, (query): GuardStatement => ({
 					kind: "guard",
 					routine,
@@ -906,7 +928,7 @@ export const judgedStatementsOf = (installation: Installation): ReadonlyArray<Ru
 					query,
 					...read(query)
 				}))
-			}
+			}))
 		}
 	)
 }
@@ -1799,17 +1821,48 @@ export const boundQuery = (
 		return { sql: bound.sql, params: bound.params }
 	})
 
+/** Whether `held`, an argument of a judge's block as text, holds a row: an array other than the empty one. */
+const holdsARow = (held: string): boolean => held !== "{}"
+
 /**
- * Whether the judge runs the block of `statement` over the transaction's settings as they hold now: its part's own
- * condition on the call (`calledNow`, physical/ddl/rules.ts partBody). Read before anything runs the judge, SET
- * CONSTRAINTS ALL IMMEDIATE or COMMIT, which empties the judge's settings.
+ * Whether `statement` reads a row over the transaction's settings as they hold now: an argument of its block its query
+ * reads, its selection of a delta, holds one, each its value as its part passes it (`logValues`). Over selections that
+ * hold none a statement reads nothing (README, Rules over queries), so the judge runs exactly these: read from the
+ * producers' values alone, never from the conditions its parts and blocks test, so a property holding the judge to it
+ * judges those conditions. Read before anything runs the judge, SET CONSTRAINTS ALL IMMEDIATE or COMMIT, which empties
+ * the judge's settings.
  */
-export const runsNow = (
+export const readsARowNow = (
 	values: Values,
 	installation: Installation,
 	statement: JudgeStatement
 ): Effect.Effect<boolean, SqlError> =>
-	calledNow(values, installation, logValues(values, installation), statement)
+	Effect.gen(function* () {
+		const routine = statement.routine
+		const params = new Set(Arr.map(routine.created.params, (p) => p.name))
+		const planned = plannedOf(statement).planned
+		const read = Arr.filter(
+			readVariables((t) => walkedBy(planned, t), routine),
+			(v) => params.has(v.name)
+		)
+		const held = yield* logValues(values, installation).valuesOf(Arr.map(read, (v) => v.name))
+		return Arr.some(held, holdsARow)
+	})
+
+/**
+ * Whether an argument of the judge's block `routine` holds a row over the transaction's settings as they hold now, each
+ * its value as its part passes it (`logValues`): where the judge calls a rule's block, and nowhere else
+ * (physical/ddl/rules.ts callRuns `any`). Read before anything runs the judge.
+ */
+export const blockTakesARowNow = (
+	values: Values,
+	installation: Installation,
+	routine: JudgeFunction
+): Effect.Effect<boolean, SqlError> =>
+	Effect.map(
+		logValues(values, installation).valuesOf(Arr.map(routine.created.params, (p) => p.name)),
+		Arr.some(holdsARow)
+	)
 
 /**
  * The values `by`, a statement of the judge's block `routine`, sets its variables `variables` to where the transaction's
@@ -1883,6 +1936,14 @@ export const judgeRun = <S extends JudgeStatement>(
 			const held = yield* log.valuesOf(names)
 			const known = new Map([...Arr.zip(names, held), ...(set.get(block) ?? [])])
 			yield* values(routineAdviceHeld(routine.created.name), [])
+			const arm = statement.kind === "rule" ? statement.arm : Option.none()
+			if (Option.isSome(arm)) {
+				const tested = boundPlan({ kind: "expr", expr: arm.value }, routine, known)
+				const [answer] = yield* values(tested.sql, tested.params)
+				if (answer?.[0] !== true) {
+					continue
+				}
+			}
 			const guard = statement.kind === "rule" ? statement.guard : Option.none()
 			if (Option.isSome(guard)) {
 				const tested = boundPlan(plannedOf(guard.value).planned, routine, known)

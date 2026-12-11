@@ -24,8 +24,10 @@ import {
 	capturedDeltaOf,
 	filledBy,
 	judgeStatementsOf,
+	blockTakesARowNow,
+	type JudgeFunction,
 	nettedValue,
-	runsNow
+	readsARowNow
 } from "#test/support/judge.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
 import {
@@ -81,12 +83,12 @@ const Base = schema(
 )
 
 /**
- * Three whole rules, each a rule over a query of one unit's relations, a negation of the containing relation under the
- * contained one's selected rows, which the judge reads whole over its unit's deltas (README, Rules over queries): a
- * package's parts and its sheets lie in its documents (Filed and Sheeted), reading Part's and Sheet's sides of news and
- * Doc's of olds, so the three deltas are one part of the judge, and a write of parts runs the parts' rule alone and
- * stands up Doc's olds, never Sheet's news; a learner's answers lie in their visits (Visited), reading Answer's news
- * and Visit's olds. Each is stated over a query, which the judge holds, where a containment into a relation a write
+ * Three rules, each a rule over a query of one unit's relations, a negation of the containing relation under the
+ * contained one's selected rows, each unit open, so the judge reads each by its probes over the sides that can break it
+ * (README, Rules over queries): a package's parts and its sheets lie in its documents (Filed and Sheeted), probed from
+ * Part's and Sheet's sides of news and Doc's of olds, so the three deltas are one part of the judge, and a write of
+ * parts runs the parts' probe alone, never Sheet's; a learner's answers lie in their visits (Visited), probed from
+ * Answer's news and Visit's olds. Each is stated over a query, which the judge holds, where a containment into a relation a write
  * changes is held by its own row triggers (laws/model/plan.ts changingTargetDischarge) and never enters the judge.
  */
 const Unfiled = derived(
@@ -121,18 +123,12 @@ const Unvisited = derived(
 )
 
 /**
- * The documents that have a part: stored (analysis/derived/storage.ts), a join of relations read positively whose Part
- * no key reaches from its head, so its upkeep is a monotone delta form (analysis/theory/upkeep.ts): the facts a write
- * gains, read from Doc's and Part's sides of news, in one call, and the documents the rows it removed touch,
- * re-derived from their sides of olds, a DELETE that seeks Documented's table at each and an INSERT, in another before
- * it (physical/ddl/rules.ts upkeepBlock), each run where a delta of its own holds a row, so an inserted document runs the
- * gain alone, which reads Part beside it, since whether the document has a part decides whether it is documented, and
- * never Documented's table. It writes its table, whose capture writes its side of olds, which the rule over Note reads.
+ * The documents that have a part, a join of Doc and Part read live: a law over it outside a sealed unit is probed, so
+ * the installation stores none of it, and the containment over Note reads it where its probes run.
  *
  * No write of the box changes it: every document a write inserts or deletes, 300 + t or 100 + t, has no part, and
  * every part a write inserts or deletes lies under document 1, which keeps part 1, which no write removes (`seeded`,
- * `statementOf`), so Documented holds document 1 alone throughout; its upkeep's DELETE and INSERTs change no row, its
- * capture writes no delta, and no statement over its deltas runs.
+ * `statementOf`), so Documented holds document 1 alone throughout.
  */
 const Documented = derived(
 	"Documented",
@@ -146,8 +142,8 @@ const Documented = derived(
 )
 
 /**
- * A probed rule beside them: a learner notes only documented documents, reading Note's side of news and Documented's
- * of olds, each probed over its delta alone, Documented's table read where Note's side runs it.
+ * A probed rule beside them: a learner notes only documented documents, reading Note's side of news and Doc's and
+ * Part's of olds, each probed over its delta alone, Doc's and Part's tables read where it runs.
  */
 const Dispatch = schema.extend(
 	[Base],
@@ -200,9 +196,7 @@ type Op = (typeof ops)[number]
 export const writesGen: Gen<Writes<Op>> = writesOver(ops)
 
 export type DispatchFeature =
-	| "a statement over two deltas run by a write of one of them alone"
 	| "a statement run by a side of olds alone"
-	| "a delta a statement that ran read, whose transaction wrote no row of it"
 	| "a delta an earlier transaction wrote, holding no row in a later one"
 	| "a transaction whose writes run no statement"
 
@@ -277,19 +271,44 @@ const writtenSet = (installed: Installed, session: RawSession, deltas: ReadonlyA
 	})
 
 /**
- * One case on a fresh clone, in one session, each transaction in turn: its writes, its written set and the statements
- * the judge runs read over its log, the judge run by SET CONSTRAINTS ALL IMMEDIATE, then the stored tables the session
- * holds ACCESS SHARE on read, and COMMIT. The judge runs each of its statements (test/support/judge.ts
- * judgeStatementsOf), a stored relation's upkeep's and a rule's alike, exactly where an argument of its block holds a
- * row (support/judge.ts runsNow), which a delta the transaction wrote holds (README, Rules over queries: a rule is judged
- * over the rows a transaction wrote, and over deltas that hold none its region is empty; physical/ddl/rules.ts
- * addRules: an upkeep runs where a delta of a holder it reads holds one): the stored tables the transaction holds ACCESS
- * SHARE on are exactly those the statements that run read, since nothing else of the transaction reads a stored table,
- * each of those statements one over a delta the transaction wrote.
+ * The calls of each of `blocks`, the judge's, PostgreSQL has counted in `session` and not yet reported
+ * (pg_stat_xact_user_functions, under track_functions): what a session counted before its transaction's last report
+ * among them, which it makes when idle, so the calls a statement makes are the change it makes to these, never their
+ * values.
+ */
+const blockCalls = (session: RawSession, blocks: ReadonlyArray<JudgeFunction>) =>
+	Effect.map(
+		session.values(
+			"SELECT f.funcname::pg_catalog.text, f.calls::pg_catalog.text FROM pg_catalog.pg_stat_xact_user_functions AS f",
+			[]
+		),
+		(rows) => {
+			const names = new Set(Arr.map(blocks, (b) => b.created.name.name))
+			return new Map(
+				Arr.filter(
+					Arr.map(rows, ([name, calls]) => [String(name), String(calls)] as const),
+					([name]) => names.has(name)
+				)
+			)
+		}
+	)
+
+/**
+ * One case on a fresh clone, in one session that counts its functions' calls (track_functions, set by each
+ * transaction), each transaction in turn: its writes, its written set and the statements the judge runs read over its
+ * log, the judge run by SET CONSTRAINTS ALL IMMEDIATE, then the stored tables the session holds ACCESS SHARE on and the
+ * judge's blocks it called read, and COMMIT. Over selections that hold no row a statement reads nothing (README, Rules
+ * over queries), so the judge calls a rule's block exactly where an argument of it holds a row (support/judge.ts
+ * blockTakesARowNow), and runs each of its statements (test/support/judge.ts judgeStatementsOf), a probe of a rule's
+ * one arm a side of a table it reads, exactly where a selection it reads holds one (support/judge.ts readsARowNow),
+ * each read from the rows the transaction's captures logged alone, never from the conditions the judge tests: the
+ * blocks the judge calls (the calls pg_stat_xact_user_functions counts it making, `blockCalls`) are exactly those, and the stored tables it holds ACCESS
+ * SHARE on exactly those the statements that run read, since PostgreSQL locks each table a statement reads when it
+ * plans it and nothing else of the transaction reads a stored table, never an arm of a called block over a side the
+ * transaction wrote no row of.
  *
- * The written set is read before the judge runs, so it names no delta an upkeep's writes fill inside it, and a
- * statement over such a delta runs beyond those the set names: none does here, since no write of the box changes
- * Documented (`Dispatch`), and were one to, the ACCESS SHARE it takes on Note's table would refuse the case.
+ * The written set is read before the judge runs, so it would name no delta an upkeep's writes fill inside it: none
+ * does here, since the installation stores no derived relation (`Documented`).
  */
 export const runWrites = (
 	installed: Installed,
@@ -304,9 +323,15 @@ export const runWrites = (
 		}
 		const statements = judgeStatementsOf(installed.installation)
 		assert.ok(statements.length > 0, "the judge holds a statement of each rule")
+		/** The judge's blocks, each once. */
+		const blocks = [
+			...new Map(
+				Arr.map(statements, (s) => [s.routine.created.name.name, s.routine] as const)
+			).values()
+		]
 		/** Every delta a statement of the judge reads or fills. */
 		const deltas = Arr.dedupe(Arr.flatMap(statements, (s) => [...s.deltas, ...filledBy(s)]))
-		/** Every stored table: each relation's, and each a statement of the judge reads, Documented's among them. */
+		/** Every stored table: each relation's, and each a statement of the judge reads. */
 		const stored = Arr.dedupe([
 			...Arr.map(tables, (t) => namesOf(installed).table(t)),
 			...Arr.flatMap(statements, (s) => [...s.stored])
@@ -314,7 +339,7 @@ export const runWrites = (
 		const values = (sql: string, params: ReadonlyArray<unknown>) => session.values(sql, params)
 		/** The sides of olds among them: every relation's whose capture logs the rows it loses (judge.ts capturedDeltaOf). */
 		const olds = new Set(
-			Arr.flatMap([...tables, Documented], (r) =>
+			Arr.flatMap(tables, (r) =>
 				capturedDeltaOf(installed.installation, r.name, "removed").pipe(
 					Option.toArray,
 					Arr.map((d) => d.name)
@@ -326,15 +351,29 @@ export const runWrites = (
 		for (const [t, writes] of drawn.transactions.entries()) {
 			const where = `transaction ${t} of ${Formatter.format(drawn)}`
 			yield* session.begin
+			yield* session.query("SET LOCAL track_functions = 'pl'", [])
 			for (const op of writes) {
 				yield* session.query(statementOf(installed, op, t), [])
 			}
 			const written = yield* writtenSet(installed, session, deltas)
 			const ran = yield* Effect.filter(statements, (s) =>
-				runsNow(values, installed.installation, s)
+				readsARowNow(values, installed.installation, s)
 			)
+			const called = yield* Effect.filter(blocks, (b) =>
+				blockTakesARowNow(values, installed.installation, b)
+			)
+			const before = yield* blockCalls(session, blocks)
 			yield* session.query("SET CONSTRAINTS ALL IMMEDIATE", [])
 			const held = yield* accessShareHeld(session, stored)
+			const after = yield* blockCalls(session, blocks)
+			const calledNames = new Set(Arr.map(called, (b) => b.created.name.name))
+			const blocksCalled = new Set(
+				Arr.filter([...after.keys()], (name) => after.get(name) !== before.get(name))
+			)
+			assert.ok(
+				sameSet(blocksCalled, calledNames),
+				`${where}: the judge calls exactly the blocks an argument of which holds a row, ${listed(calledNames)}, not ${listed(blocksCalled)}`
+			)
 			const expectedLocked = new Set(Arr.flatMap(ran, (s) => [...s.stored]))
 			assert.ok(
 				sameSet(held, expectedLocked),
@@ -342,16 +381,9 @@ export const runWrites = (
 			)
 			for (const s of ran) {
 				const by = Arr.filter([...s.deltas], (d) => written.has(d))
-				if (s.deltas.size >= 2 && by.length === 1) {
-					c.note("a statement over two deltas run by a write of one of them alone")
-				}
 				if (by.length > 0 && Arr.every(by, (d) => olds.has(d))) {
 					c.note("a statement run by a side of olds alone")
 				}
-			}
-			const read = new Set(Arr.flatMap(ran, (s) => [...s.deltas]))
-			if (Arr.some([...read], (d) => !written.has(d))) {
-				c.note("a delta a statement that ran read, whose transaction wrote no row of it")
 			}
 			if (Arr.some([...wroteBefore], (d) => !written.has(d))) {
 				c.note("a delta an earlier transaction wrote, holding no row in a later one")

@@ -1,7 +1,7 @@
 /**
  * What the property of nested-recursion.test.ts reads: the schemas of the box, a walk over a document's nodes whose seed
- * or step reads another walk, under a containment judged whole at the document, and the channels each recursion of the
- * judged query reads.
+ * or step reads another walk, each stored over the sealed document it walks and read at the units a founding write
+ * wrote (analysis/theory/unit.ts FoundedForm), and the channels each recursion of those reads reads.
  */
 
 import { element, type Gen } from "@bjornpagen/testing/gen"
@@ -18,12 +18,12 @@ import {
 import type { SchemaArtifacts } from "#compiler/program/schema.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { query, type SelfSource, v } from "#compiler/public/query.ts"
-import { contained, derived, on, relation, schema } from "#compiler/public/schema.ts"
+import { contained, derived, on, relation, schema, unit } from "#compiler/public/schema.ts"
 
 /** A document's nodes, each with its parent's place, its roots its own parents; and a document's claim of a node. */
 const Node = relation("Node", { doc: int4, start: int4, parent: int4 }, ["doc", "start"])
 const Claim = relation("Claim", { doc: int4, start: int4 }, ["doc", "start"])
-const base = schema("NestedRecursion", [Node, Claim], [])
+const base = schema("NestedRecursion", [Node, Claim], [unit.sealed("Doc", { doc: int4 }, "keyed")])
 
 const row = { doc: int4, node: int4 } as const
 
@@ -147,19 +147,23 @@ const recursionsOf = (
 }
 
 /**
- * Each recursion of the containment's judged query, in the order the query reads them, with the channels it reads
- * (ir/desc.ts queryParamNames): what the judge reads per unit of the region.
+ * Each recursion of every founded upkeep's read (analysis/theory/unit.ts FoundedForm `judged`), each stored relation's
+ * definition read at the units a founding write wrote, in the order the theory keeps them, with the channels each reads
+ * (ir/desc.ts queryParamNames): what each upkeep reads per unit of the region. The inner walk, read in the outer one's
+ * seed, is stored apart (its canonical relation), so each walk is one founded read's recursion.
  */
 export const channelsRead = (
 	artifacts: SchemaArtifacts
 ): ReadonlyArray<ReadonlyArray<string>> | `other ${string}` => {
-	const [rule, ...more] = Arr.flatMap(artifacts.laws.theory.laws, (law) =>
-		law.detail.kind === "rule" && law.detail.rule.kind === "whole" ? [law.detail.rule] : []
+	const founded = Arr.flatMap(artifacts.laws.theory.upkeeps, (u) =>
+		u.form.kind === "founded" ? [u.form.judged] : []
 	)
-	if (rule === undefined || more.length > 0) {
-		return "other not one whole rule"
+	if (founded.length !== artifacts.laws.theory.upkeeps.length) {
+		return "other an upkeep of another form"
 	}
-	return Arr.map(recursionsOf(rule.judged), (st) =>
-		Arr.sort([...queryParamNames({ ...rule.judged, stage: st })], Order.String)
+	return Arr.flatMap(founded, (judged) =>
+		Arr.map(recursionsOf(judged), (st) =>
+			Arr.sort([...queryParamNames({ ...judged, stage: st })], Order.String)
+		)
 	)
 }

@@ -1,9 +1,11 @@
 /**
  * The copy plan's work is linear in its statement (lower/shapes/share/copies.ts): over a check on a budget beside a
  * union nested `depth` unions deep, each read at the values of the arm that reads it, so each judge statement holds
- * `depth` sub-queries nested, each correlated to the region around it and no two of one shape, the calls the
- * installation's compile makes in the copy plan's module and in the forms' module (ir/dag-digest.ts) increment no more
- * from 4h to 6h deep than from 2h to 4h (test/support/growth.ts incrementsDoNotGrow, exact). A plan that wrote the
+ * at most `depth` sub-queries nested, each correlated to the region around it and no two of one shape, the calls the
+ * installation's compile makes in the copy plan's module and in the forms' module (ir/dag-digest.ts), over the judge
+ * statements it compiles, one probe from each relation the check reads (analysis/theory/unit.ts wholeRule: the schema
+ * declares no sealed unit), increment no more from 4h to 6h deep than from 2h to 4h (test/support/growth.ts
+ * incrementsDoNotGrow, exact). A plan that wrote the
  * positional form of every candidate wrote each nested sub-query's whole reach again for each one enclosing it, the sum
  * of their reaches, which grows with the square of the depth; and a form that wrote the relations each node and its
  * inputs read (ir/dag-digest.ts ownMeta) named every relation below it at each node, the square again, once a
@@ -39,15 +41,15 @@ export const theCopyPlansWorkIsLinearInItsStatementWritingNoFormOfACandidateWhos
 		check: (_, c: Case<Reached>) => (half) =>
 			Effect.gen(function* () {
 				c.note(half === 1 ? "depths 2, 4 and 6" : "depths 4, 8 and 12")
-				const calls = new Map<number, number>()
+				const perStatement = new Map<number, number>()
 				for (const depth of [2 * half, 4 * half, 6 * half]) {
-					const made = yield* callsAt(depth)
-					calls.set(depth, made)
+					const { calls, statements } = yield* callsAt(depth)
+					perStatement.set(depth, calls / statements)
 				}
 				incrementsDoNotGrow(
-					(depth) => defined(calls.get(depth), `the calls at depth ${depth}`),
+					(depth) => defined(perStatement.get(depth), `the calls a statement at depth ${depth}`),
 					half,
-					`the calls in ${counted.copies} and ${counted.digests} of a judge over unions nested`
+					`the calls a judge statement over unions nested makes in ${counted.copies} and ${counted.digests}`
 				)
 			}),
 		oracle: {

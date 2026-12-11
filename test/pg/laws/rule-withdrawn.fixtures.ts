@@ -13,6 +13,7 @@ import {
 } from "@bjornpagen/testing/gen"
 import type { Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Data, Effect, Formatter, Option } from "effect"
+import { identifierOf } from "#compiler/core/identity.ts"
 import type { LawId } from "#compiler/core/ids.ts"
 import { baselineRuleChecks } from "#compiler/deploy/snapshot/violation.ts"
 import { lawsOfConstraint } from "#compiler/ir/products.ts"
@@ -24,7 +25,7 @@ import { printStatement } from "#compiler/sql/print.ts"
 import { ordinarySession } from "#test/support/ambient.ts"
 import { fixtureInstallation } from "#test/support/compile.ts"
 import { type Installed, migratedTemplate, noPlaceholders } from "#test/support/install-migrate.ts"
-import { capturedDeltaOf } from "#test/support/judge.ts"
+import { capturedDeltaOf, judgedStatementsOf } from "#test/support/judge.ts"
 import { lawNamesOf, namesOf } from "#test/support/kernel/naming.ts"
 import { noDeclarations } from "#test/support/migrate/kit.ts"
 import { refusalOf } from "#test/support/substrate.ts"
@@ -43,11 +44,10 @@ import type { RawSession } from "#test/support/substrate/session.ts"
  *   kind, and 2 for a note;
  * - Started, each sitting whose event is a start, or that holds a note.
  *
- * Two rules the judge holds whole, each a containment of the assignments: Assignment ⊆ Status, whose target reads its
- * source at the containment's fields, which hold Assignment's key, so a row Assignment loses opens no fact through the
- * target (analysis/theory/unit.ts withdrawnAlone); and Assignment ⊆ Started, which a start's removal or its kind's
- * change breaks, its target reading Event at the containment's fields, Event's key, with no row of Event the root
- * requires.
+ * Two rules, each a containment of the assignments, judged by their probes, since Sitting is no sealed unit, its
+ * members mutable: Assignment ⊆ Status, whose target reads its source at the containment's fields, which hold
+ * Assignment's key; and Assignment ⊆ Started, which a start's removal or its kind's change breaks, its target reading
+ * Event at the containment's fields, Event's key, with no row of Event the root requires.
  */
 const Assignment = relation("Assignment", { child: int4, number: int4 }, ["child", "number"])
 const Event = relation("Event", { child: int4, number: int4, kind: int4 }, ["child", "number"])
@@ -303,10 +303,11 @@ const judged = (
 	})
 
 /**
- * Holds the judge's regions and captures to what can break each rule: Status and Started read live, so each rule reads
- * their holders itself; Assignment ⊆ Status's region reads no row Assignment loses, a row it loses opening no fact
- * through a target that reads it at its key (analysis/theory/unit.ts withdrawnAlone), so no capture writes them; and
- * Assignment ⊆ Started's reads the rows Event loses, whose removal breaks it.
+ * Holds the judge's probes to what can break each rule: Status and Started read live, so each rule reads their holders
+ * itself; each rule is judged by its probes, since Sitting is no sealed unit, its members mutable (analysis/theory/unit.ts
+ * wholeRule); Assignment ⊆ Started is probed from the rows Event loses, whose removal breaks it, its target reading
+ * Event at the containment's fields; and from no row Assignment loses, which its target never reads, so a row the
+ * source loses opens no fact through it.
  */
 export const coverage = (installed: Installed) => {
 	const installation: Installation = installed.installation
@@ -318,29 +319,39 @@ export const coverage = (installed: Installed) => {
 		)
 	}
 	const laws = lawNamesOf(Withdrawn)
-	const sidesOf = (target: keyof typeof into) => {
+	/** The deltas the probes of the rule into `target` read, each probe's statement's. */
+	const probedFrom = (target: keyof typeof into): ReadonlySet<string> => {
 		const law = laws.lawOf(into[target])
 		const rule = defined(
 			Arr.findFirst(installation.laws.rules, (r) => r.law.id === law).pipe(Option.getOrUndefined),
 			`the rule into ${target}`
 		)
-		return rule.rule.kind === "whole"
-			? rule.rule.sides
-			: assert.fail(`the rule into ${target} is judged whole: its relations sit in one unit`)
+		assert.ok(
+			rule.rule.kind !== "whole",
+			`the rule into ${target} is judged by its probes: Sitting is no sealed unit, its members mutable`
+		)
+		const named = identifierOf(rule.named)
+		const probes = Arr.filter(judgedStatementsOf(installation), (st) => st.rule === named)
+		return new Set(Arr.flatMap(probes, (st) => [...st.deltas]))
 	}
-	const reads = (target: keyof typeof into, relation: string, side: "added" | "removed") =>
-		Arr.some(sidesOf(target), (s) => s.relation === relation && s.side === side)
+	/** The delta of the rows `relation` loses, which its capture logs. */
+	const lost = (relation: "Assignment" | "Event"): string =>
+		defined(
+			capturedDeltaOf(installation, relation, "removed").pipe(Option.getOrUndefined),
+			`the capture of the rows ${relation} loses`
+		).name
+	const started = probedFrom("Started")
 	assert.ok(
-		!reads("Status", "Assignment", "removed"),
-		"Assignment ⊆ Status reads no row Assignment loses: its target reads Assignment at its key"
+		started.has(lost("Event")),
+		"Assignment ⊆ Started is probed from the rows Event loses: its target reads Event at its fields"
 	)
 	assert.ok(
-		reads("Started", "Event", "removed"),
-		"Assignment ⊆ Started reads the rows Event loses: its root requires no row of Event"
+		!started.has(lost("Assignment")),
+		"Assignment ⊆ Started is probed from no row Assignment loses: its target reads no row of Assignment"
 	)
 	assert.ok(
-		Option.isNone(capturedDeltaOf(installation, "Assignment", "removed")),
-		"no capture writes Assignment's removed rows"
+		!probedFrom("Status").has(lost("Assignment")),
+		"Assignment ⊆ Status is probed from no row Assignment loses: its target reads Assignment at the containment's fields, its key, so a fact a removal withdraws stands only where a row the write added stands (analysis/theory/query.ts withdrawnAtSourceKey)"
 	)
 }
 
@@ -456,9 +467,9 @@ export const runSchedule = (
  * The schema of the union case: Withdrawn's relations and Extra, a sitting's other claim, mutable in the unit of the
  * sitting; Claim, each sitting's assignment, extra or note, a union of three rules read live (it reads NotedOf, an
  * aggregate, as Noted is read); Unassigned, each claim of a sitting with no assignment, a match of Claim beside a
- * negation of Assignment at its key; and Unassigned ⊆ Event, the one rule. Its root matches Assignment only along
- * Claim's first rule, so a fact it derives through Extra needs no row of Assignment: a row Assignment loses opens one,
- * and the judge reads it (analysis/theory/unit.ts withdrawnAlone, Required `along`).
+ * negation of Assignment at its key; and Unassigned ⊆ Event, the one rule, judged by its probes. Its root matches
+ * Assignment only along Claim's first rule, so a fact it derives through Extra needs no row of Assignment: a row
+ * Assignment loses opens one, and the judge reads it.
  */
 const Extra = relation("Extra", { child: int4, number: int4 }, ["child", "number"])
 

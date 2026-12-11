@@ -241,9 +241,11 @@ export type RuleLaw<S> =
 
 /**
  * A rule at least one of whose sides reads a derived relation, judged at COMMIT by the rule judge (physical/ddl/rules.ts)
- * by the one strategy its kind states, chosen when the schema compiles (analysis/theory/unit.ts): a unit-local rule
- * whole, its violation read once over each unit a transaction wrote (`WholeRule`); any other by its probes of the facts
- * each row a transaction wrote touches (`ProbedRule`).
+ * by the one strategy its kind states, chosen when the schema compiles (analysis/theory/unit.ts): a rule every relation
+ * of whose violation sits in one sealed declared unit whole, its violation read once over each unit a transaction
+ * founded, whose rows are all that transaction's own (`WholeRule`); any other by its probes of the facts each row a
+ * transaction wrote touches (`ProbedRule`), so what a judge reads follows the rows written, never a unit that grows
+ * across transactions.
  */
 export type QueryRule = ProbedRule | WholeRule | TransitionRule
 
@@ -339,6 +341,15 @@ export const transitionRows = (
 	}
 }
 
+/**
+ * The declared unit that holds a rule's occurrences at a write's key, which the borrow rules read
+ * (analysis/isolation/facts.ts LawHolding): `unit`, where the rule is unit-local (analysis/theory/unit.ts ruleUnit) and
+ * every relation it reads sits in that one declared unit, whose key leads the rule's unit, so every occurrence of a
+ * witness through a written row is a row of that unit at the written row's key, which the write borrows exclusively;
+ * `none` otherwise. Decided by the unit analysis alone, whichever strategy judges the rule.
+ */
+export type RuleHeld = { readonly kind: "unit"; readonly unit: string } | { readonly kind: "none" }
+
 /** The law a rule over a query states, whichever strategy judges it: its identity is the law's alone. */
 export const lawOfRule = (rule: ProbedRule | WholeRule): RuleLaw<LawSide> => {
 	switch (rule.kind) {
@@ -352,16 +363,20 @@ export const lawOfRule = (rule: ProbedRule | WholeRule): RuleLaw<LawSide> => {
 }
 
 /**
- * A rule that is not unit-local, which the judge's probes judge, each reading the facts that break it about the rows a
- * write touched (`probe`), its sides read as their arms.
+ * A rule the judge's probes judge, each reading the facts that break it about the rows a write touched (`probe`), its
+ * sides read as their arms, and the declared unit that holds its occurrences (`held`): every rule but one over sealed
+ * units alone (WholeRule), unit-local or not.
  */
-export type ProbedRule = RuleLaw<RuleSide>
+export type ProbedRule = RuleLaw<RuleSide> & { readonly held: RuleHeld }
 
 /**
- * A unit-local rule (analysis/theory/unit.ts), whatever its query reads: every relation it reads immutable, or all of
- * them in one declared unit, and leading its key with one unit key, which every rule of its violation query joins on,
- * so every fact of its violation lies within one unit. The judge reads its violation query, the one the migration that
- * adds it runs, over the units a transaction wrote (`judged`), once whatever rows of them it wrote, never row by row.
+ * A unit-local rule (analysis/theory/unit.ts) every relation of whose violation sits in one sealed declared unit
+ * (analysis/theory/frozen.ts foundedAt), leading its key with that unit's key, which every rule of its violation query
+ * joins on, so every fact of its violation lies within one unit, whose rows are all inserted by the one transaction
+ * that founds it and changed by none after. The judge reads its violation query, the one the migration that adds it
+ * runs, over the units a transaction wrote (`judged`), once, never row by row: the units it reads are the ones the
+ * transaction founded, every row of which it wrote, so the read is bounded by the rows written. A unit that grows
+ * across transactions holds no whole rule: its rules are probed (ProbedRule).
  */
 export interface WholeRule {
 	readonly kind: "whole"
@@ -370,21 +385,13 @@ export interface WholeRule {
 	readonly reads: NonEmptyReadonlyArray<RelationRead>
 	readonly unit: Unit
 	/**
-	 * The declared unit every relation it reads sits in, whose key leads its unit (unit.ts membershipOf), decided once
-	 * where the rule is: `unit`, so every occurrence of a witness through a written row is a row of that unit at the
-	 * written row's key, which the borrow rules read (analysis/isolation/facts.ts LawHolding); `none` where a relation it
-	 * reads sits in no declared unit, two sit in two, or the declared unit is wider than its own.
+	 * The sealed declared unit every relation it reads sits in, whose key leads its unit (unit.ts membershipOf), decided
+	 * once where the rule is: every occurrence of a witness through a written row is a row of that unit at the written
+	 * row's key, which the borrow rules read (analysis/isolation/facts.ts LawHolding).
 	 */
-	readonly declared: { readonly kind: "unit"; readonly unit: string } | { readonly kind: "none" }
+	readonly sealed: { readonly kind: "unit"; readonly unit: string }
 	/** The violation query restricted to the units a transaction wrote (unit.ts restrictToUnits): what the judge runs. */
 	readonly judged: InferredQuery
-	/**
-	 * The query of the violation each query `judged` reads was walked from, itself where the walk copied none: a copy
-	 * reads the unit's channels its import binds (unit.ts passedChannels), which only that import types, so a union's
-	 * heading is its definition's, checked where no channel is (analysis/theory/navigate.ts boundInside), never the
-	 * copy's, checked alone.
-	 */
-	readonly definitionOf: (query: InferredQuery) => InferredQuery
 	/**
 	 * Each side of a holder its region reads (unit.ts regionOf), with the columns its occurrences there bind: what the
 	 * judge captures of the holder's writes, so a side no occurrence's rule reads, a closed holder's rows removed or the
@@ -615,6 +622,43 @@ const folds = (head: InferredRule["head"]): boolean =>
 const groupFields = (head: InferredRule["head"]): Readonly<Record<string, InferredHead>> =>
 	Object.fromEntries(Object.entries(head).filter(([, h]) => h.kind !== "aggregate"))
 
+/**
+ * A rule whose head holds a relational existence as a value, `flag: r.exists(S, bindings)`, read as the rules of its two
+ * truths (`#rule`): one matching S at the bindings, its flag true, and one negating S there, its flag false. For every
+ * binding of the rule's body exactly one holds, so the two derive the rule's facts exactly, a set: a match of S that
+ * binds S's other fields to variables no head term reads derives each fact once whatever S holds beside it. So a probe
+ * reads the flag as it reads any match and negation, a write of S moving each fact at the bindings from one truth to
+ * the other, where a rule that held the existence as a value could only be read over its unit whole. Each existence
+ * head term splits in turn; an existence inside a larger head term, or one a filter reads below a disjunction or a
+ * scalar expression, stays a foreign read (`foreignReads`).
+ */
+const existenceRules = (rule: InferredRule): ReadonlyArray<InferredRule> => {
+	const found = Object.entries(rule.head).find(([, term]) => term.kind === "exists")
+	if (found === undefined) {
+		return [rule]
+	}
+	const [field, term] = found
+	if (term.kind !== "exists") {
+		return defect("an existence head term")
+	}
+	const truth = (value: boolean): InferredRule["head"] => ({
+		...rule.head,
+		[field]: { kind: "literal", value }
+	})
+	return [
+		...existenceRules({
+			...rule,
+			matches: [...rule.matches, { source: term.source, bindings: term.bindings, loc: rule.loc }],
+			head: truth(true)
+		}),
+		...existenceRules({
+			...rule,
+			where: [...rule.where, { kind: "absent", source: term.source, bindings: term.bindings }],
+			head: truth(false)
+		})
+	]
+}
+
 /** Flattens definitions, each inlined definition's variables under a fresh prefix of its own. */
 class Flattener {
 	readonly env: LiveEnv
@@ -677,7 +721,7 @@ class Flattener {
 				return this.#stage(relation, stage.input, columns)
 			case "recursive":
 				return this.#refuseKind(
-					"a rule reads a recursion only where it is unit-local: every relation it reads immutable or all of them in one declared unit, every match of it within one unit, and every step carrying the unit from self into its head"
+					"a rule reads a recursion only where every relation it reads sits in one sealed declared unit, every match of it within one unit and every step carrying the unit from self into its head, so the founding write that writes the unit reads it whole: declare the unit sealed (unit.sealed) where one transaction founds its rows"
 				)
 			case "attach":
 				return this.#refuseKind(
@@ -710,7 +754,7 @@ class Flattener {
 		}
 		return folds(rule.head)
 			? [this.#groupedArm(relation, rule, groupFields(rule.head), columns)]
-			: this.#conjunctive(relation, rule, columns)
+			: existenceRules(rule).flatMap((r) => this.#conjunctive(relation, r, columns))
 	}
 
 	/**
@@ -4066,11 +4110,84 @@ const lostRows = (
 	)
 
 /**
- * The place of an arm's anchor in the check over every row (`everyRowProbe`): its first match of a stored relation, -1
- * where it matches none, an arm read as it stands.
+ * The place of an arm's anchor in the check over every row (`everyRowProbe`), -1 where it matches no stored relation:
+ * its first match of a stored relation, read as it stands, unless the arm reads that match whole (`readsEvery`) and a
+ * containment over every row (CoverFacts `between`) places another of its stored matches in it at the variables both
+ * bind; then that contained match, each of whose rows meets a row of the first, so the check reads the
+ * contained relation's rows and seeks the first's at them, never the first's every row beside the few it holds (a rare
+ * mark beside an item, Rare in Item at their key). A first match the arm restricts, at a literal or by a condition of
+ * its own, stays the anchor: it may hold fewer rows than the contained match.
  */
-const anchorAt = (arm: SideArm, stored: (relation: string) => boolean): number =>
-	arm.matches.findIndex((m) => m.kind === "stored" && stored(m.relation))
+const anchorAt = (arm: SideArm, stored: (relation: string) => boolean, proofs: Proofs): number => {
+	const storedAt = arm.matches.flatMap((m, i): ReadonlyArray<readonly [StoredMatch, number]> =>
+		m.kind === "stored" && stored(m.relation) ? [[m, i]] : []
+	)
+	/** The variables `m` binds its fields to. */
+	const varsBound = (m: StoredMatch): ReadonlySet<string> =>
+		new Set(Object.values(m.bindings).flatMap((b) => (b.kind === "var" ? [b.var] : [])))
+	/** Whether a containment over every row of `m`'s relation places each row `m` reads in a row `n` reads: its pairs
+	 * bind the same terms in both, and cover every variable both bind, so no variable `n` shares with `m` stays free. */
+	const containedIn = (m: StoredMatch, n: StoredMatch): boolean => {
+		const shared = [...varsBound(m)].filter((v) => varsBound(n).has(v))
+		return (
+			proofs.kind === "facts" &&
+			proofs.facts.between(m.relation, n.relation).some(
+				(c) =>
+					c.pairs.length > 0 &&
+					c.pairs.every((p) => {
+						const a = m.bindings[p.from]
+						const b = n.bindings[p.to]
+						return a !== undefined && b !== undefined && sameTerm(a, b, (id) => id)
+					}) &&
+					shared.every((v) =>
+						c.pairs.some((p) => {
+							const b = n.bindings[p.to]
+							return b?.kind === "var" && b.var === v
+						})
+					)
+			)
+		)
+	}
+	/** Whether the arm reads every row of `n`: each field it binds a variable of its own, none twice, and no condition
+	 * or negation of the arm restricts `n`'s rows alone, reading its variables and none another match binds (a
+	 * negation's own variables among them), so a row of the contained match meets one row of `n` the arm reads. A
+	 * condition over `n`'s variables and another match's restricts their pairs, which the chain from the contained
+	 * match reads one a row. */
+	const readsEvery = (n: StoredMatch): boolean => {
+		const bound = Object.values(n.bindings)
+		const held = varsBound(n)
+		if (held.size !== bound.length) {
+			return false
+		}
+		const elsewhere = new Set(storedAt.flatMap(([m]) => (m === n ? [] : [...varsBound(m)])))
+		const own = (read: ReadonlySet<string>): boolean =>
+			[...read].some((v) => held.has(v)) && [...read].every((v) => held.has(v) || !elsewhere.has(v))
+		const restricts = [
+			...arm.where.map((w) => {
+				const read = new Set<string>()
+				varsOf(w, read)
+				return read
+			}),
+			...arm.negated.map((g) => {
+				const read = new Set<string>()
+				for (const b of Object.values(g.bindings)) {
+					varsOf(b, read)
+				}
+				return read
+			})
+		]
+		return !restricts.some(own)
+	}
+	const first = storedAt[0]
+	if (first === undefined) {
+		return -1
+	}
+	const [n, at] = first
+	const contained = readsEvery(n)
+		? storedAt.find(([m, i]) => i !== at && containedIn(m, n))
+		: undefined
+	return (contained ?? first)[1]
+}
 
 /**
  * The relations a probed rule's check over every row starts from (`everyRowProbe`): each breaking arm's anchor's, the
@@ -4080,11 +4197,12 @@ const anchorAt = (arm: SideArm, stored: (relation: string) => boolean): number =
 export const everyRowStarts = <S>(
 	rule: ProbedRule,
 	stored: (relation: string) => boolean,
+	proofs: Proofs,
 	anchors: (relations: NonEmptyReadonlyArray<string>) => S
 ): S | { readonly kind: "standing" } => {
 	const starts: Array<string> = []
 	for (const arm of breakingArms(rule)) {
-		const anchor = arm.matches[anchorAt(arm, stored)]
+		const anchor = arm.matches[anchorAt(arm, stored, proofs)]
 		if (anchor?.kind !== "stored") {
 			return { kind: "standing" }
 		}
@@ -4107,12 +4225,13 @@ export const everyRowStarts = <S>(
 export const everyRowProbe = (
 	rule: ProbedRule,
 	stored: (relation: string) => boolean,
+	proofs: Proofs,
 	loc: SourceLoc
 ): InferredQuery =>
 	probeOf(
 		rule,
 		mapNonEmpty(breakingArms(rule), (arm): ProbeRow => {
-			const at = anchorAt(arm, stored)
+			const at = anchorAt(arm, stored, proofs)
 			const anchor = arm.matches[at]
 			if (anchor?.kind !== "stored") {
 				return rowOf(rule, "everyRow", arm, loc)
@@ -4133,6 +4252,74 @@ export const everyRowProbe = (
 	)
 
 /**
+ * Whether a write's removal of rows of `relation` withdraws, from a containment's target, only facts no source row holds
+ * after the write but one the write itself added (`rowsOf`): the containment's source is `relation` alone, each arm one
+ * match of it whose terms are its fields `F`, which hold a key of it (Proofs `keys`); and every target arm reads
+ * `relation` only by matches of its own, positive, each binding `F` to the arm's terms, place by place, never inside a
+ * definition, a group or a negation. A fact the removal of a row r withdraws then stands at r's values of `F`, a key of
+ * `relation`: the one row of it there after the write is one the write added, which the probe of the rows it adds reads
+ * against the target as it stands at COMMIT, so no row of the removed side breaks the rule, and its lost rows are none.
+ * metis's Assignment ⊆ AssignmentStatus and qti-pie's PartClock ⊆ ClockReach, each target reading its source at the
+ * containment's fields, a key of the source: a beacon's put of PartClock probed ClockReach from the row it replaced,
+ * which no fact could break.
+ */
+const withdrawnAtSourceKey = (
+	rule: Extract<ProbedRule, { readonly kind: "contained" }>,
+	relation: string,
+	proofs: Proofs
+): boolean => {
+	if (proofs.kind === "none") {
+		return false
+	}
+	/** The fields of `relation` a source arm's terms are, place by place, none where a term is no field of its match. */
+	const fieldsOf = (arm: SideArm): ReadonlyArray<string> | undefined => {
+		const [m, ...more] = arm.matches
+		if (m?.kind !== "stored" || m.relation !== relation || more.length > 0) {
+			return undefined
+		}
+		const fields = arm.terms.map((t) =>
+			Object.keys(m.bindings).find((f) => {
+				const b = m.bindings[f]
+				return b !== undefined && sameTerm(b, t, (id) => id)
+			})
+		)
+		return fields.every((f) => f !== undefined)
+			? fields.flatMap((f) => (f === undefined ? [] : [f]))
+			: undefined
+	}
+	const [first, ...rest] = rule.from.arms.map(fieldsOf)
+	if (
+		first === undefined ||
+		rest.some((f) => f === undefined || f.join("\u0000") !== first.join("\u0000"))
+	) {
+		return false
+	}
+	const held = new Set(first)
+	const keys = proofs.facts.keys.get(relation) ?? []
+	if (!keys.some((key) => key.every((f) => held.has(f)))) {
+		return false
+	}
+	return rule.to.arms.every((arm) => {
+		const direct = arm.matches.filter(
+			(m): m is StoredMatch => m.kind === "stored" && m.relation === relation
+		)
+		const reads = everyRead(arm)
+			.flatMap(storedOf)
+			.filter((m) => m.relation === relation)
+		return (
+			reads.length === direct.length &&
+			direct.every((m) =>
+				first.every((f, i) => {
+					const b = m.bindings[f]
+					const t = arm.terms[i]
+					return b !== undefined && t !== undefined && sameTerm(b, t, (id) => id)
+				})
+			)
+		)
+	})
+}
+
+/**
  * The rows of `rule` a transaction's write of `relation` on `side` may break it at, each over its region: the facts of
  * its breaking side the write may add (`gainedRows`) and, of a containment, the target tuples it may withdraw
  * (`lostRows`). On the side of what a transaction adds (delta.added, the images the relation holds at COMMIT that it did
@@ -4150,7 +4337,11 @@ const rowsOf = (
 ): ReadonlyArray<ProbeRow> => {
 	const memo = new MovedMemo(relation, proofs)
 	const gained = gainedRows(rule, relation, side, memo, loc)
-	const lost = rule.kind === "contained" ? lostRows(rule, relation, side, memo, loc) : []
+	const lost =
+		rule.kind === "contained" &&
+		!(side === "removed" && withdrawnAtSourceKey(rule, relation, proofs))
+			? lostRows(rule, relation, side, memo, loc)
+			: []
 	return side === "added" ? [...gained, ...lost] : [...lost, ...gained]
 }
 

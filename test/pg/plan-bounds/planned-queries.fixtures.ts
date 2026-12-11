@@ -131,8 +131,9 @@ const publishRows = 69
 
 /**
  * A publish (publish-budget.test.ts): two to four members, every one past the first a child of it, each of one to
- * `publishWidest` value fields, the insert of every member writing one to `publishRows` facts of each, its join stored
- * or live and checked, so a call meets the judge's parts, its captures on each member and the join's upkeep.
+ * `publishWidest` value fields, the insert of every member writing one to `publishRows` facts of each, its join checked,
+ * so a call meets the judge's parts and its captures on each member: the check over an unsealed Doc is probed, so the
+ * join is read live.
  */
 export const publishGen: Gen<PlanSketch> = (source) => {
 	const rest = source.draw(

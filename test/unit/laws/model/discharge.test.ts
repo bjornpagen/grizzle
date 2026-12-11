@@ -255,8 +255,8 @@ export const aContainmentIsJudgedIntoAMutableTargetOrWhereItIsUnitLocalAndSelect
 		kills: [
 			{
 				file: "packages/engine/src/analysis/theory/unit.ts",
-				original: '\t\tif (all.some((r) => r.mutable) && membership.kind === "outside") {\n',
-				replacement: "\t\tif (all.some((r) => r.mutable)) {\n",
+				original: '\t\treturn all.some((r) => r.mutable) && membership.kind === "outside"\n',
+				replacement: "\t\treturn all.some((r) => r.mutable)\n",
 				why: "A containment over a mutable relation is native, as before, its declared unit unread: the selected containment with B mutable inside the group's unit is native, its law columns, UNIQUE and index restored; its discharge fails."
 			},
 			{
@@ -453,8 +453,8 @@ export const aMigrationChecksAContainmentsRowsOnlyWhereNoPreviousInstallationHel
 		kills: [
 			{
 				file: "packages/engine/src/analysis/theory/unit.ts",
-				original: '\t\tif (all.some((r) => r.mutable) && membership.kind === "outside") {\n',
-				replacement: '\t\tif (false && membership.kind === "outside") {\n',
+				original: '\t\treturn all.some((r) => r.mutable) && membership.kind === "outside"\n',
+				replacement: '\t\treturn false && membership.kind === "outside"\n',
 				why: "A containment over mutable relations of two units is judged, its borrows unread: the native version is judged, so a containment added native is checked over every row as one added judged is; absent then native fails."
 			},
 			{
