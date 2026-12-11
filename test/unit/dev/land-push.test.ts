@@ -5,7 +5,10 @@
  * lands a commit only from a working tree that is the commit's, holding no edit or untracked file beside it, in a lane's
  * own workspace, never the store checkout its workspaces are linked to, so every run the lane made of its tree judged
  * what lands; and only where that tree typechecks, by the typecheck land-push runs itself beside lint, dead-code and
- * format. A refusal leaves both remotes as they were; a landing moves both to the commit.
+ * format. A refusal leaves both remotes as they were; a landing moves both to the commit. A push that loses the race to
+ * another lane's landing lands anyway: land-push rebases the commit onto the main that moved, judges the rebased tree
+ * again and pushes it, or, where the rebase conflicts, stops, naming the conflicting files, the working tree the
+ * commit's again.
  *
  * Boxes: the review rule's, every pairing of what the commit touches (a source path, a document) with the trailer it
  * carries (none, an answered review.md, an empty one, one whose call ended length, a combined.md whose continuation
@@ -13,7 +16,9 @@
  * and the tree rule's, every working tree (the commit's, one with an edit beside it, one with an untracked file, the
  * commit's in the store checkout a lane workspace is linked to) beside a commit the review rule lets through; and the
  * typecheck rule's, a tree that typechecks and one holding a type error (its stand-in type-error.ts, which the stub
- * toolchain-turbo fails a typecheck run over). The real
+ * toolchain-turbo fails a typecheck run over); and the race's, no race, one lost to another lane's commit touching
+ * another file, which the stub toolchain-turbo pushes to both remotes during land-push's checks, and one lost to a
+ * commit adding the commit's own file. The real
  * script runs in a throwaway repository with two bare remotes, hub and origin, its HOME the case's own, so its research
  * root is too.
  *
@@ -23,11 +28,20 @@ import { assert } from "@bjornpagen/testing/assert"
 import { Checkout } from "@bjornpagen/testing/checkout"
 import type { Reached } from "@bjornpagen/testing/features"
 import { type Check, type NeedFailed, property } from "@bjornpagen/testing/property"
-import { Effect, FileSystem, Path, type PlatformError, String as Str } from "effect"
+import {
+	Array as Arr,
+	Effect,
+	FileSystem,
+	Option,
+	Path,
+	type PlatformError,
+	String as Str
+} from "effect"
 import { exitedCleanly, runChild } from "#test/support/unit/dev/consumer.ts"
 import {
 	type Landing,
 	lands,
+	raced,
 	reviewed,
 	setupOf,
 	treed,
@@ -46,8 +60,11 @@ const gitEnv = (home: string) => ({
 })
 
 /**
- * A case's landing: its repository built (setupOf), land-push run on its commit, and both remotes' main read back, the
- * commit's where the specification lands it, the first commit's where it refuses it.
+ * A case's landing: its repository built (setupOf), land-push run on its commit, and both remotes' main read back. Where
+ * the specification lands it, main is the commit, or, where another lane's commit landed during the checks, the commit
+ * rebased onto that one, holding both changes; the last tree the stub judged is main's, so no unchecked tree was pushed.
+ * Where it refuses it, main is the first commit, or the racer's where one landed, and a conflicting rebase names the
+ * conflicting file and leaves the working tree the commit's, no rebase in progress.
  */
 const landed: Check<
 	Landing,
@@ -65,8 +82,12 @@ const landed: Check<
 			const setup = yield* runChild("bash", ["-c", setupOf(l)], home, env)
 			assert.equal(setup.exitCode, exitedCleanly, `the setup:\n${setup.stdout}${setup.stderr}`)
 			const work = path.join(home, "work")
-			const head = Str.trim((yield* runChild("git", ["rev-parse", "HEAD"], work, env)).stdout)
-			const first = Str.trim((yield* runChild("git", ["rev-parse", "HEAD~1"], work, env)).stdout)
+			const git = (cwd: string, args: ReadonlyArray<string>) =>
+				Effect.map(runChild("git", args, cwd, env), (r) => Str.trim(r.stdout))
+			const head = yield* git(work, ["rev-parse", "HEAD"])
+			const first = yield* git(work, ["rev-parse", "HEAD~1"])
+			const racer =
+				l.race === "none" ? first : yield* git(path.join(home, "racer"), ["rev-parse", "HEAD"])
 			const landing = yield* runChild(
 				"bash",
 				[path.join(checkout, "scripts", "land-push.sh"), head],
@@ -74,17 +95,53 @@ const landed: Check<
 				env
 			)
 			const expected = lands(l)
-			const named = `${l.touches} with trailer ${l.trailer}, its tree ${l.tree}, typing ${l.typing}`
+			const named = `${l.touches} with trailer ${l.trailer}, its tree ${l.tree}, typing ${l.typing}, race ${l.race}`
 			assert.equal(
 				landing.exitCode === exitedCleanly,
 				expected,
 				`${named} ${expected ? "lands" : "is refused"}:\n${landing.stdout}${landing.stderr}`
 			)
-			for (const remote of ["hub.git", "origin.git"]) {
-				const main = Str.trim(
-					(yield* runChild("git", ["rev-parse", "main"], path.join(home, remote), env)).stdout
+			const hub = yield* git(path.join(home, "hub.git"), ["rev-parse", "main"])
+			const origin = yield* git(path.join(home, "origin.git"), ["rev-parse", "main"])
+			assert.equal(origin, hub, `origin.git's main is hub.git's after ${named}`)
+			if (expected) {
+				if (l.race === "none") {
+					assert.equal(hub, head, `main is the commit after ${named}`)
+				} else {
+					const parent = yield* git(work, ["rev-parse", `${hub}~1`])
+					assert.equal(parent, racer, `main is rebased onto the racer after ${named}`)
+					const landedChanges = yield* git(work, ["diff", "--name-only", racer, hub])
+					const commitChanges = yield* git(work, ["diff", "--name-only", first, head])
+					assert.equal(
+						landedChanges,
+						commitChanges,
+						`main changes over the racer what the commit changed after ${named}`
+					)
+				}
+				const log = yield* fs.readFileString(path.join(home, "checked"))
+				const checked = Arr.filter(Str.split(log, "\n"), Str.isNonEmpty)
+				assert.equal(
+					Arr.last(checked).pipe(Option.getOrElse(() => "")),
+					hub,
+					`the last tree judged is main's after ${named}`
 				)
-				assert.equal(main, expected ? head : first, `${remote}'s main after ${named}`)
+			} else {
+				assert.equal(hub, l.race === "none" ? first : racer, `main after ${named}`)
+			}
+			if (l.race === "conflict") {
+				const changed = l.touches === "src" ? "packages/engine/src/changed.ts" : "docs/changed.md"
+				assert.ok(
+					Str.includes(`  ${changed}\n`)(landing.stderr),
+					`the refusal names ${changed}:\n${landing.stderr}`
+				)
+				const status = yield* runChild("git", ["diff", "--quiet", head, "--"], work, env)
+				assert.equal(
+					status.exitCode,
+					exitedCleanly,
+					`the working tree is the commit's after ${named}`
+				)
+				const rebasing = yield* fs.exists(path.join(work, ".git", "rebase-merge"))
+				assert.equal(rebasing, false, `no rebase is in progress after ${named}`)
 			}
 			c.note(expected ? "landed" : "refused")
 		})
@@ -188,3 +245,32 @@ export const landPushLandsACommitOnlyWhereItsTreeTypechecks = property.exhaust(t
 		}
 	]
 })
+
+/**
+ * land-push lands a commit whose push lost the race to another lane's landing: it rebases the commit onto the main that
+ * moved, judges the rebased tree again and pushes that; a rebase that conflicts stops it, naming the conflicting file,
+ * the working tree the commit's again.
+ */
+export const landPushRebasesACommitThatLostTheRaceToMainAndJudgesItAgainOrHandsBackAConflict =
+	property.exhaust(raced, {
+		box: "no race, a race lost to a commit touching another file, and one lost to a commit adding the commit's own file, beside a commit touching only a document with no trailer, the working tree the commit's, landed from a throwaway repository with two bare remotes",
+		needs: { checkout: Checkout.dir },
+		situations: ["landed", "refused"] satisfies ReadonlyArray<Reached<"landed" | "refused">>,
+		check: landed,
+		oracle: { kind: "specification", name: `CONTRIBUTING "How changes land"` },
+		kept: [],
+		kills: [
+			{
+				file: "scripts/land-push.sh",
+				original: "\t\trebased\n",
+				replacement: "\t\t:\n",
+				why: "land-push does not rebase a commit whose push lost the race, so main moving during its checks refuses the commit and the lane retries by hand."
+			},
+			{
+				file: "scripts/land-push.sh",
+				original: '\t\t\techo "  $p" >&2\n',
+				replacement: "\t\t\t:\n",
+				why: "A conflicting rebase hands the change back without naming the conflicting files."
+			}
+		]
+	})

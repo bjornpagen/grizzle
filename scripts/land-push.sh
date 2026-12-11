@@ -4,6 +4,11 @@
 # moved sideways, which dropped four landed commits on 2026-12-10). Run it from the lane's own workspace, whose
 # scripts/ holds it: it reads and pushes the repository of the current directory, never the store checkout its
 # workspaces are linked to (scripts/tree.sh laneTree).
+# Main moves faster than one round of checks, so a landing that loses the race lands anyway: when main has moved past
+# the commit's base, land-push rebases the lane's commits onto it in the lane's working tree, checks the rebased tree
+# whole again, and pushes that, round after round until a push lands. A rebase that conflicts stops it: the working tree
+# is left at the lane's commit as it was, the conflicting files are named, and it exits 1. Only a tree every check judged
+# is ever pushed.
 set -euo pipefail
 (($# == 1)) || {
 	echo "usage: scripts/land-push.sh <commit>" >&2
@@ -14,7 +19,8 @@ set -euo pipefail
 laneTree land-push.sh
 sha=$(git rev-parse --verify "$1^{commit}")
 remotes=(hub origin)
-# Every remote is fetched and every check passes before any push, so a refusal leaves both remotes as they were.
+# Each round, every remote is fetched and every check passes before any push, so a refusal leaves both remotes as they
+# were.
 # A jj-conflicted commit materializes in git as a tree of .jjconflict-* side directories; never land one, nor any
 # commit between a remote's main and <commit> (2026-12-10: 2d3a3fb7 landed with 18,977 such files). Each listing and
 # count is a plain assignment, never a condition or a loop's word list, so under set -e a failing git aborts the landing
@@ -65,65 +71,158 @@ reviewed() {
 	*) return 1 ;;
 	esac
 }
-for remote in "${remotes[@]}"; do
-	git remote get-url "$remote" > /dev/null
-	# The remote's main read into its tracking ref by an explicit refspec and named by its full ref, so neither a remote's
-	# fetch configuration nor a local branch or tag named <remote>/main can stand in for it.
-	git fetch -q "$remote" "+refs/heads/main:refs/remotes/$remote/main"
-	base=$(git rev-parse --verify "refs/remotes/$remote/main^{commit}")
-	if ! git merge-base --is-ancestor "$base" "$sha"; then
-		echo "land-push: $remote/main ($(git rev-parse --short "$base")) is not an ancestor of $(git rev-parse --short "$sha"): fetch, rebase onto it, gate, retry" >&2
-		exit 1
-	fi
-	commits=$(git rev-list "$base..$sha")
-	for c in $commits; do
-		message=$(git log -1 --format=%B "$c")
-		if [ -z "$(tr -d '[:space:]' <<< "$message")" ]; then
-			echo "land-push: $(git rev-parse --short "$c") has an empty message: describe it (jj describe), then retry" >&2
+# fetched: every remote's main read into its tracking ref by an explicit refspec and named by its full ref, so neither a
+# remote's fetch configuration nor a local branch or tag named <remote>/main can stand in for it; and `tip`, the newest
+# of them, which every other descends to. Remotes whose mains have diverged are refused: no rebase serves both.
+fetched() {
+	local remote base
+	tip=
+	for remote in "${remotes[@]}"; do
+		git remote get-url "$remote" > /dev/null
+		git fetch -q "$remote" "+refs/heads/main:refs/remotes/$remote/main"
+		base=$(git rev-parse --verify "refs/remotes/$remote/main^{commit}")
+		if [ -z "$tip" ] || git merge-base --is-ancestor "$tip" "$base"; then
+			tip=$base
+		elif ! git merge-base --is-ancestor "$base" "$tip"; then
+			echo "land-push: ${remotes[*]} hold mains that have diverged (at $(git rev-parse --short "$tip") and $(git rev-parse --short "$base")): no rebase lands on both; tell main" >&2
 			exit 1
-		fi
-		listing=$(git ls-tree --full-tree -r -t -z --name-only "$c" | tr '\0' '\n')
-		n=$(grep -c -E '(^|/)\.jjconflict' <<< "$listing" || true)
-		if [ "$n" != 0 ]; then
-			echo "land-push: $(git rev-parse --short "$c") holds jj conflict-side paths (.jjconflict*): resolve it in jj, then retry" >&2
-			exit 1
-		fi
-		changed=$(git diff-tree --root --no-commit-id --name-only -r "$c")
-		touched=$(grep -c -E '^packages/[^/]+/src/' <<< "$changed" || true)
-		if [ "$touched" != 0 ]; then
-			reviews=$(git log -1 --format='%(trailers:key=Neon-review,valueonly)' "$c")
-			if [ -z "$(tr -d '[:space:]' <<< "$reviews")" ]; then
-				echo "land-push: $(git rev-parse --short "$c") touches packages/*/src and carries no Neon-review trailer: review the diff with Neon (the neon-review skill), add \`Neon-review: <path>\` (relative to $research) to its message, then retry" >&2
-				exit 1
-			fi
-			while IFS= read -r r; do
-				[ -n "$r" ] || continue
-				if ! reviewed "$c" "$r"; then
-					echo "land-push: $(git rev-parse --short "$c") names Neon-review: $r, which is neither an answered review (a non-empty review.md or combined.md whose call ended stop) nor an exhausted record (exhausted.md, Status: exhausted, Covered-by: <test> lines naming tests in the commit): recover the slice per the neon-review skill, fix the trailer, then retry" >&2
-					exit 1
-				fi
-			done <<< "$reviews"
 		fi
 	done
-done
-# What lands is what the lane's working tree holds: every tracked file and submodule as <commit> holds them, and no
+}
+# owned: the lane's working tree is the commit's: every tracked file and submodule as <commit> holds them, and no
 # untracked file .gitignore does not name, so every run the lane made of its tree (scripts/gate.sh among them) judged
-# exactly what lands, never an edit or a file beside it that the commit lacks.
-untracked=$(git -C "$top" ls-files --others --exclude-standard)
-if ! git -C "$top" diff --quiet "$sha" -- || [ -n "$untracked" ]; then
-	echo "land-push: the working tree is not $(git rev-parse --short "$sha")'s, so no run of it judged what lands: check out the commit (jj new $(git rev-parse --short "$sha")), then retry" >&2
-	exit 1
-fi
-# Every package's typecheck, every package's lint, the dead-code scan and the format check judge the tree that lands, so
-# no lane lands a lint red by running one package's lint alone (2026-12-11: ca8d8066 landed an engine no-shadow red that
-# root oxlint does not see), nor a type error past a provisional check (2026-12-11: f5278a42 landed three unused imports
-# the types daemon's /check passed). Turbo's shared cache answers at once for a tree any run already judged.
-if ! "$top/node_modules/.bin/toolchain-turbo" run typecheck oxlint dead-code format --filter='./packages/*' --filter=// \
-	--continue=dependencies-successful --output-logs=errors-only; then
-	echo "land-push: typecheck, lint, dead-code or format fails on $(git rev-parse --short "$sha"): fix it, then retry" >&2
-	exit 1
-fi
-for remote in "${remotes[@]}"; do
-	git push "$remote" "$sha:refs/heads/main"
+# exactly what lands, never an edit or a file beside it that the commit lacks. It holds before a rebase moves the tree,
+# so the rebase carries nothing of the lane's beside the commit, and after, so the checks judge the rebased commit.
+owned() {
+	local untracked
+	untracked=$(git -C "$top" ls-files --others --exclude-standard)
+	if ! git -C "$top" diff --quiet "$sha" -- || [ -n "$untracked" ]; then
+		echo "land-push: the working tree is not $(git rev-parse --short "$sha")'s, so no run of it judged what lands: check out the commit (jj new $(git rev-parse --short "$sha")), then retry" >&2
+		exit 1
+	fi
+}
+# rebased: the lane's commits (tip..sha) replayed onto tip in the working tree, `sha` the result, its submodules and
+# dependencies installed as it holds them when main moved them. A conflict aborts the rebase, which leaves the working
+# tree at the lane's commit as it was, and hands the change back to the lane, naming the conflicting files.
+rebased() {
+	local old=$sha conflicts paths p
+	owned
+	git -C "$top" checkout -q --detach "$sha"
+	if ! git -C "$top" rebase -q "$tip" >&2; then
+		conflicts=$(git -C "$top" diff --name-only --diff-filter=U)
+		git -C "$top" rebase --abort
+		echo "land-push: main moved to $(git rev-parse --short "$tip"), and rebasing $(git rev-parse --short "$old") onto it conflicts in:" >&2
+		while IFS= read -r p; do
+			echo "  $p" >&2
+		done <<< "$conflicts"
+		echo "land-push: the working tree is $(git rev-parse --short "$old")'s again: resolve it in jj (jj git fetch; jj rebase -b @ -o main@origin), gate, then retry" >&2
+		exit 1
+	fi
+	sha=$(git -C "$top" rev-parse HEAD)
+	echo "land-push: main moved to $(git rev-parse --short "$tip"): rebased $(git rev-parse --short "$old") onto it as $(git rev-parse --short "$sha"), judging it again" >&2
+	paths=$(git config -f "$top/.gitmodules" --get-regexp '\.path$' 2> /dev/null | cut -d ' ' -f 2 || true)
+	# shellcheck disable=SC2086 # paths: each submodule path, one word each
+	if ! git diff --quiet "$old" "$sha" -- pnpm-lock.yaml $paths; then
+		for p in $paths; do
+			if [ "$(git -C "$top/$p" rev-parse --show-toplevel)" != "$top/$p" ]; then
+				echo "land-push: $p's git directory is another tree's, so updating it would move that tree: give it its own (git submodule absorbgitdirs), then retry" >&2
+				exit 1
+			fi
+		done
+		git -C "$top" submodule update -q --init --recursive
+		(cd "$top" && pnpm install --frozen-lockfile --offline)
+	fi
+}
+# judged: every commit between each remote's main and sha carries its message, holds no jj conflict side and, touching
+# packages/*/src, names its Neon review; the working tree is the commit's; and every package's typecheck, every
+# package's lint, the dead-code scan and the format check pass on it. Every remote's main is an ancestor of sha, so the
+# push is a fast-forward of what was judged.
+judged() {
+	local remote base commits c message listing n changed touched reviews r
+	for remote in "${remotes[@]}"; do
+		base=$(git rev-parse --verify "refs/remotes/$remote/main^{commit}")
+		if ! git merge-base --is-ancestor "$base" "$sha"; then
+			echo "land-push: $remote/main ($(git rev-parse --short "$base")) is not an ancestor of $(git rev-parse --short "$sha"): fetch, rebase onto it, gate, retry" >&2
+			exit 1
+		fi
+		commits=$(git rev-list "$base..$sha")
+		for c in $commits; do
+			message=$(git log -1 --format=%B "$c")
+			if [ -z "$(tr -d '[:space:]' <<< "$message")" ]; then
+				echo "land-push: $(git rev-parse --short "$c") has an empty message: describe it (jj describe), then retry" >&2
+				exit 1
+			fi
+			listing=$(git ls-tree --full-tree -r -t -z --name-only "$c" | tr '\0' '\n')
+			n=$(grep -c -E '(^|/)\.jjconflict' <<< "$listing" || true)
+			if [ "$n" != 0 ]; then
+				echo "land-push: $(git rev-parse --short "$c") holds jj conflict-side paths (.jjconflict*): resolve it in jj, then retry" >&2
+				exit 1
+			fi
+			changed=$(git diff-tree --root --no-commit-id --name-only -r "$c")
+			touched=$(grep -c -E '^packages/[^/]+/src/' <<< "$changed" || true)
+			if [ "$touched" != 0 ]; then
+				reviews=$(git log -1 --format='%(trailers:key=Neon-review,valueonly)' "$c")
+				if [ -z "$(tr -d '[:space:]' <<< "$reviews")" ]; then
+					echo "land-push: $(git rev-parse --short "$c") touches packages/*/src and carries no Neon-review trailer: review the diff with Neon (the neon-review skill), add \`Neon-review: <path>\` (relative to $research) to its message, then retry" >&2
+					exit 1
+				fi
+				while IFS= read -r r; do
+					[ -n "$r" ] || continue
+					if ! reviewed "$c" "$r"; then
+						echo "land-push: $(git rev-parse --short "$c") names Neon-review: $r, which is neither an answered review (a non-empty review.md or combined.md whose call ended stop) nor an exhausted record (exhausted.md, Status: exhausted, Covered-by: <test> lines naming tests in the commit): recover the slice per the neon-review skill, fix the trailer, then retry" >&2
+						exit 1
+					fi
+				done <<< "$reviews"
+			fi
+		done
+	done
+	owned
+	# Every package's typecheck, every package's lint, the dead-code scan and the format check judge the tree that lands,
+	# so no lane lands a lint red by running one package's lint alone (2026-12-11: ca8d8066 landed an engine no-shadow red
+	# that root oxlint does not see), nor a type error past a provisional check (2026-12-11: f5278a42 landed three unused
+	# imports the types daemon's /check passed). Turbo's shared cache answers at once for a tree any run already judged,
+	# and a rebased tree's checks rerun only what main's commits changed.
+	if ! "$top/node_modules/.bin/toolchain-turbo" run typecheck oxlint dead-code format --filter='./packages/*' --filter=// \
+		--continue=dependencies-successful --output-logs=errors-only; then
+		echo "land-push: typecheck, lint, dead-code or format fails on $(git rev-parse --short "$sha"): fix it, then retry" >&2
+		exit 1
+	fi
+}
+# pushed: sha pushed to every remote's main in order, fast-forward only, `landed` set to 1. A push refused because that
+# remote's main moved meanwhile (another lane landed between the checks and the push) sets it to 0, for another round;
+# any other failure leaves the remote's main an ancestor of sha and exits. It is never called as a condition, so set -e
+# holds in it.
+pushed() {
+	local remote base
+	landed=0
+	for remote in "${remotes[@]}"; do
+		if ! git push "$remote" "$sha:refs/heads/main"; then
+			git fetch -q "$remote" "+refs/heads/main:refs/remotes/$remote/main"
+			base=$(git rev-parse --verify "refs/remotes/$remote/main^{commit}")
+			if git merge-base --is-ancestor "$base" "$sha"; then
+				echo "land-push: pushing $(git rev-parse --short "$sha") to $remote failed, and not because its main moved: retry" >&2
+				exit 1
+			fi
+			echo "land-push: $remote's main moved to $(git rev-parse --short "$base") during the checks: rebasing onto it" >&2
+			return
+		fi
+	done
+	landed=1
+}
+landing=$sha
+while :; do
+	fetched
+	if ! git merge-base --is-ancestor "$tip" "$sha"; then
+		rebased
+	fi
+	judged
+	pushed
+	if [ "$landed" = 1 ]; then
+		break
+	fi
 done
-echo "land-push: main is $(git rev-parse --short "$sha") on ${remotes[*]}"
+if [ "$sha" = "$landing" ]; then
+	echo "land-push: main is $(git rev-parse --short "$sha") on ${remotes[*]}"
+else
+	echo "land-push: main is $(git rev-parse --short "$sha") on ${remotes[*]}, $(git rev-parse --short "$landing") rebased onto the main that moved: start again from jj new main@origin"
+fi

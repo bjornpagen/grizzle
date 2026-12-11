@@ -218,8 +218,11 @@ requests and no git hooks: the gate is a script, and the lane runs it, then land
   import trace of a change finds, runs in the task over that file, so no change lands past it.
 - **The push is fast-forward only** (`scripts/land-push.sh`, plain `git push`, never `jj git push`, which force-pushes a
   bookmark that moved sideways): the gated commit goes to the hub's `main` (`~/.local/var/hub/grizzle.git`), then the
-  same commit to origin's, never with `--force`, so the two never hold a commit the other lacks. A push `main` has
-  moved past is refused, and the change is fetched, rebased, gated and landed again.
+  same commit to origin's, never with `--force`, so the two never hold a commit the other lacks. When `main` moves
+  during its checks, so the push is refused, land-push fetches it, rebases the lane's commits onto it in the lane's
+  working tree, runs its checks again on the rebased tree and pushes that, round after round until a push lands; only
+  a tree its checks judged is ever pushed. A rebase that conflicts stops it: the working tree is the lane's commit's
+  again, the conflicting files are named, and the lane resolves them in jj, gates and lands again.
 - There is no changelog. The commit message is the record: one plain sentence that says what is now true, and a short
   body.
 
