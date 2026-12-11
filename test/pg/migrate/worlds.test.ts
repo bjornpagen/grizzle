@@ -300,6 +300,12 @@ export const worlds = property.explore(aimed(historyGen, aims), {
 			original: "\t\tviewSchemas.set(view.schema.name, view.schema.node)",
 			replacement: "\t\tafter.push(view.schema.node)",
 			why: "A role holds SELECT on its whole views and no USAGE on their schema of whole views, so PostgreSQL refuses every read of them (42501), which the installed-catalog checker refuses as a missing USAGE."
+		},
+		{
+			file: "packages/engine/src/sql/print.ts",
+			original: `SECURITY \${fn.security} SET search_path = \${printedSearchPath}\${fn.language`,
+			replacement: `SECURITY \${fn.security}\${fn.language`,
+			why: "A SECURITY DEFINER function grizzle installs, a writable entry's filter and key probes among them, pins no search_path, so its body's runtime lookups (a PL/pgSQL body's bare operators, functions, relations and types) follow its caller's path, which a session sets as it likes: the installed-catalog checker refuses each such definer as searchPathUnfixed (neon finding of lane BORROW-SHARE, lane DEFINER-PATH)."
 		}
 	]
 })
