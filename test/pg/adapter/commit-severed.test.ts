@@ -214,8 +214,8 @@ export const aRoutersLostLinkAfterCOMMITLeftIsACommitOfUnknownFateAndIts08006AtS
 			{
 				file: "packages/grizzle/src/adapter/wire/batch.ts",
 				original:
-					'\tanswer._tag !== "refused" ||\n\tsqlstateClass(answer.error.sqlstate) === sqlstateClass(sqlstates.connectionException)\n',
-				replacement: '\tanswer._tag !== "refused"\n',
+					'\t\tcase "refused":\n\t\t\treturn sqlstateClass(answer.error.sqlstate) === sqlstateClass(sqlstates.connectionException)\n',
+				replacement: '\t\tcase "refused":\n\t\t\treturn false\n',
 				why: "A router's 08006 at ERROR reads as the server's refusal of BEGIN, nothing committed, though the server had committed."
 			}
 		]

@@ -118,9 +118,13 @@ import * as Result from "effect/Result"
 import type * as Scope from "effect/Scope"
 import type { Runner } from "#adapter/services.ts"
 import {
+	type CopyRows,
+	defect,
+	defined,
 	flightMaxBytes,
 	messageMaxBytes,
 	nominal,
+	noCopyRows,
 	type ReplicationCommand,
 	sqlstates
 } from "#compiler/plan/runtime.ts"
@@ -161,8 +165,10 @@ import type {
 	PgClient,
 	PgClientConfig,
 	PgDriver,
+	PgQuery,
 	PgQueryConfig,
 	PgSocket,
+	PgSubmitConnection,
 	PgClientSettings,
 	PgWireMode,
 	StartupUser
@@ -170,6 +176,7 @@ import type {
 import type { RoleSecret } from "#adapter/types/layer.ts"
 import type {
 	BatchOutcome,
+	CopyStatement,
 	OneShotStatement,
 	PreparedStatement,
 	RowIntake,
@@ -177,7 +184,13 @@ import type {
 } from "#adapter/wire/batch.ts"
 import { type ServerAnswer, serverFailure } from "#adapter/wire/failure.ts"
 import { WebSocketStream } from "#adapter/wire/websocket.ts"
-import type { EmittedText, OutputRows, TransactionSnapshot } from "#compiler/plan/common.ts"
+import type { Stage } from "#compiler/plan/change.ts"
+import type {
+	EmittedText,
+	EncodingFailure,
+	OutputRows,
+	TransactionSnapshot
+} from "#compiler/plan/common.ts"
 import type { ServedSession } from "#compiler/plan/serve.ts"
 
 /**
@@ -283,13 +296,18 @@ export const controlText = (controls: ControlTexts, control: TxControl): Emitted
 }
 
 /**
- * One query of a pipeline: a statement, on the extended protocol with its own Sync, served under its name or one-shot
- * as the unnamed statement (batch.ts BatchStatement), or a transaction control, a simple Query message.
+ * One query of a pipeline: a statement, on the extended protocol with its own Sync, served under its name, one-shot as
+ * the unnamed statement, or a COPY into a stage, its data streamed after its Execute (batch.ts BatchStatement); or a
+ * transaction control, a simple Query message.
  */
 export type WireQuery =
 	| PreparedStatement
 	| OneShotStatement
+	| CopyStatement
 	| { readonly _tag: "control"; readonly control: TxControl }
+
+/** A query of a pipeline written whole in the write it is submitted in: every one but a COPY (copyQueryClass). */
+type WrittenQuery = Exclude<WireQuery, CopyStatement>
 
 /**
  * What the server answered one query: its result; a result whose rows grizzle's SQL cannot deliver (a NULL cell, or a
@@ -302,6 +320,7 @@ export type Answer =
 	| { readonly _tag: "unreadable"; readonly command: string }
 	| ServerAnswer
 	| { readonly _tag: "failed" }
+	| { readonly _tag: "encoding"; readonly failure: EncodingFailure }
 
 interface BackendKey {
 	readonly processId: number
@@ -1154,7 +1173,7 @@ const noRows: OutputRows = outputRows([])
  * The configuration of one query of a pipeline, in array row mode: a served statement under its name, a one-shot
  * statement as the unnamed statement on the extended protocol, a control as a simple Query.
  */
-const queryConfig = (query: WireQuery, controls: ControlTexts): PgQueryConfig => {
+const queryConfig = (query: WrittenQuery, controls: ControlTexts): PgQueryConfig => {
 	switch (query._tag) {
 		case "control":
 			return controlQuery(controlText(controls, query.control))
@@ -1175,14 +1194,14 @@ const queryConfig = (query: WireQuery, controls: ControlTexts): PgQueryConfig =>
 const submit = (
 	client: PgClient,
 	spec: SessionSpec,
-	query: WireQuery,
+	query: WrittenQuery,
 	answer: (answer: Answer) => void
 ): void => {
 	submitConfig(
 		client,
 		spec,
 		queryConfig(query, spec.controls),
-		query._tag === "prepared" ? query.intake : { kind: "kept" },
+		query._tag === "prepared" ? query.intake : keptRows,
 		answer
 	)
 }
@@ -1199,7 +1218,17 @@ const submitConfig = (
 	intake: RowIntake,
 	answer: (answer: Answer) => void
 ): void => {
-	const pg = new spec.driver.Query(config)
+	submitQuery(client, spec, new spec.driver.Query(config), intake, answer)
+}
+
+/** Submits `pg`, a query of pg's own class, its rows going to `intake` and its one answer to `answer` (submitConfig). */
+const submitQuery = (
+	client: PgClient,
+	spec: SessionSpec,
+	pg: PgQuery,
+	intake: RowIntake,
+	answer: (answer: Answer) => void
+): void => {
 	const kept: Array<OutputRow> = []
 	let readable = true
 	pg.on("row", (row) => {
@@ -1241,6 +1270,197 @@ const submitConfig = (
 	pg.on("error", failed)
 	client.query(pg)
 }
+
+/**
+ * The CopyData head: its type byte `d` and its Int32 length, itself and the bytes after it, and the whole CopyDone and
+ * Sync after the data (PostgreSQL's protocol, Message Formats).
+ *
+ * @formatConstant a frontend message's type byte and Int32 length word, and the type bytes of CopyData, CopyDone, CopyFail
+ */
+const copyMessage = { head: 5, data: 0x64, done: 0x63, fail: 0x66 } as const
+
+/** A frontend message of no body: its type byte, then its length word, 4. */
+const bodiless = (type: number): Uint8Array => Uint8Array.of(type, 0, 0, 0, 4)
+
+/** CopyDone, which ends a COPY's data. */
+const copyDone = bodiless(copyMessage.done)
+
+/**
+ * CopyFail, the COPY refused by grizzle before its data ended: its message, one PostgreSQL logs as the COPY's error
+ * (copyfromparse.c CopyGetData: "COPY from stdin failed: %s").
+ */
+const copyFail = (() => {
+	const said = new TextEncoder().encode("grizzle stopped the copy")
+	const out = new Uint8Array(copyMessage.head + said.length + 1)
+	const view = new DataView(out.buffer)
+	view.setUint8(0, copyMessage.fail)
+	view.setInt32(1, out.length - 1)
+	out.set(said, copyMessage.head)
+	return out
+})()
+
+/** The head of a CopyData carrying `bytes` bytes. */
+const copyDataHead = (bytes: number): Uint8Array => {
+	const out = new Uint8Array(copyMessage.head)
+	const view = new DataView(out.buffer)
+	view.setUint8(0, copyMessage.data)
+	view.setInt32(1, copyMessage.head - 1 + bytes)
+	return out
+}
+
+/**
+ * How a COPY of a pipeline was written, as its writer reports it to its flight: `synced`, its Sync is written, after
+ * its CopyDone or its CopyFail, so the flight's writer submits the query after it; the COPY's answer is the server's,
+ * but where grizzle's own stream refused a value (`refused`), which answers in the server's refusal's place.
+ */
+interface CopyWriter {
+	readonly synced: () => void
+	readonly refused: (failure: EncodingFailure) => void
+}
+
+/**
+ * The class of a pipeline's COPY into a stage over `driver`'s own Query, so a pipelined client takes it (pg 8.23
+ * lib/client.js refuses any other Submittable in pipeline mode): its submit writes the COPY's Parse, Bind and Execute as
+ * the unnamed statement, with no Describe, then pumps its rows' stream (CopyRows `open`) as CopyData of at most the
+ * socket's high-water mark each, the most it buffers before it asks a writer to wait, writing a frame only while the
+ * socket takes more and waiting for its `drain` otherwise, then CopyDone and Sync. The data may follow Execute before
+ * the server's CopyInResponse: the server reads it as the COPY's once it begins (copyfromparse.c ReceiveCopyBegin, then
+ * CopyGetData), and so nothing waits for the response, whose handler writes nothing (pg's own sends CopyFail). Its
+ * answer is pg's, read as any query's (submitQuery): COPY's command tag at its ReadyForQuery, or its ErrorResponse, at
+ * which it stops pumping and writes Sync at once, since the server discards every CopyData until a Sync after an error
+ * (postgres.c ignores 'd', 'c' and 'f' then). Each pump step writes whole messages, so a Sync or a CopyFail written
+ * between two steps never splits one. A value its stream refuses, a bytes value its caller changed since admission, ends
+ * the COPY with CopyFail and Sync, as does the session's retirement while it pumps (`stopCopy`): a CancelRequest alone
+ * does not end a backend reading a COPY's data (copyfromparse.c CopyGetData holds cancel interrupts), only CopyFail or
+ * the connection's end does. A connection that ends while the pump waits for a drain that never comes ends the COPY as
+ * it ends every query pg sent: pg fails each (client.js _errorAllQueries), the COPY's failure among them, which ends it
+ * as a refusal does, its Sync unwritten, and the flight writes on, each query after it failed by pg unsent.
+ */
+const copyQueryClass = (driver: PgDriver) =>
+	class CopyQuery extends driver.Query {
+		readonly #text: EmittedText
+		readonly #rows: CopyRows
+		readonly #writer: CopyWriter
+		#state: CopyState = unsentCopy
+
+		constructor(text: EmittedText, rows: CopyRows, writer: CopyWriter) {
+			super({ text, values: [], rowMode: "array", queryMode: "extended" })
+			this.#text = text
+			this.#rows = rows
+			this.#writer = writer
+			this.on("error", () => {
+				this.#end([])
+			})
+		}
+
+		override submit = (connection: PgSubmitConnection): void => {
+			connection.parse({ text: this.#text, name: "", types: [] }, true)
+			connection.bind({ portal: "", statement: "", values: [] }, true)
+			connection.execute({ portal: "" }, true)
+			const socket = connection.stream
+			this.#state = { kind: "pumping", socket }
+			const frame = socket.writableHighWaterMark
+			const stream = this.#rows.open()
+			const pump = (): void => {
+				while (this.#state.kind === "pumping") {
+					const piece = stream.next(frame)
+					if (!piece.ok) {
+						this.#writer.refused(piece.error)
+						this.#end([copyFail])
+						return
+					}
+					socket.write(copyDataHead(piece.value.bytes.length))
+					const more = socket.write(piece.value.bytes)
+					if (piece.value.last) {
+						this.#end([copyDone])
+						return
+					}
+					if (!more) {
+						socket.once("drain", pump)
+						return
+					}
+				}
+			}
+			pump()
+		}
+
+		/** The server asks for the data, which the submit already writes: nothing more is written (pg's own writes CopyFail). */
+		readonly handleCopyInResponse = unread
+
+		/**
+		 * Ends the COPY with CopyFail and Sync where it pumps (`end`); a pump waiting for the socket then finds it ended and
+		 * writes nothing.
+		 */
+		readonly stopCopy = (): void => {
+			if (this.#state.kind === "pumping") {
+				this.#end([copyFail])
+			}
+		}
+
+		/**
+		 * Ends the COPY once: where it pumps, `before`, its CopyDone or CopyFail, or none after an ErrorResponse, then Sync,
+		 * unless its socket is gone; where pg never submitted it, nothing is written. Its writer hears it either way.
+		 */
+		#end(before: ReadonlyArray<Uint8Array>): void {
+			const state = this.#state
+			this.#state = syncedCopy
+			switch (state.kind) {
+				case "synced":
+					return
+				case "unsent":
+					break
+				case "pumping":
+					if (!state.socket.destroyed) {
+						for (const message of before) {
+							state.socket.write(message)
+						}
+						state.socket.write(sync)
+					}
+					break
+			}
+			this.#writer.synced()
+		}
+	}
+
+/**
+ * Where a COPY of a pipeline stands (copyQueryClass): not submitted, pg having refused it or not reached it; pumping its
+ * data to `socket`; or its Sync written, or its connection gone, so nothing more of it is written.
+ */
+type CopyState =
+	| { readonly kind: "unsent" }
+	| { readonly kind: "pumping"; readonly socket: PgSubmitConnection["stream"] }
+	| { readonly kind: "synced" }
+
+const unsentCopy: CopyState = { kind: "unsent" }
+
+const syncedCopy: CopyState = { kind: "synced" }
+
+/** Sync, which ends an extended query's messages, a COPY's after its CopyDone or CopyFail. */
+const sync = bodiless(0x53)
+
+/**
+ * What a session writes ahead of a flight, answered to none of its queries (makeSession `ahead`): a zero-row COPY that
+ * empties a stage a flight that did not commit filled, or the text that makes a stage.
+ */
+type SessionStep =
+	| { readonly _tag: "empty"; readonly stage: Stage }
+	| { readonly _tag: "make"; readonly create: EmittedText }
+
+/** The intake of a query whose outcome holds its rows: every query's but a served statement's that takes them. */
+export const keptRows: RowIntake = { kind: "kept" }
+
+/** What no one reads: a session step's answer, whose outcome decides nothing, or a message a Submittable leaves alone. */
+const unread = (): void => undefined
+
+/**
+ * Whether `answer` is a COMMIT's that committed: its command tag COMMIT, which PostgreSQL gives no COMMIT of an aborted
+ * transaction (it answers ROLLBACK), so every stage the transaction filled is empty again (ON COMMIT DELETE ROWS).
+ */
+const committed = (query: WrittenQuery, answer: Answer): boolean =>
+	query._tag === "control" &&
+	query.control.kind === "end" &&
+	answer._tag === "result" &&
+	answer.outcome.command === "COMMIT"
 
 /**
  * The last chunk of every flight's corked write, a new empty one, whose callback reports how the write ended: Node calls
@@ -1298,6 +1518,49 @@ const makeSession = (
 		Effect.interruptible,
 		Effect.onInterrupt(() => Effect.sync(destroy))
 	)
+	const CopyQuery = copyQueryClass(spec.driver)
+	/** The stages the session made, by their texts (Stage `create`): each made once, outside any transaction. */
+	const made = new Set<EmittedText>()
+	/**
+	 * The stages the session copied into since its last COMMIT that committed, by their texts: a COMMIT empties each
+	 * (ON COMMIT DELETE ROWS), any other end leaves their rows, which the session's next flight empties first.
+	 */
+	const filled = new Map<EmittedText, Stage>()
+	/** The COPY whose data is being written, if any: retiring the session stops it (copyQueryClass). */
+	let pumping: { readonly stopCopy: () => void } | undefined
+	/**
+	 * What the session writes ahead of a flight, each answered to none of the flight's: a zero-row COPY into each stage
+	 * a flight that did not commit filled, in autocommit, whose commit empties every stage of the session in place
+	 * (PreCommit_on_commit_actions truncates each ON COMMIT DELETE ROWS table its transaction reached, no new relfilenode);
+	 * then the text that makes each stage the flight copies into and the session did not make, outside any transaction,
+	 * once. Both only while no transaction is open, so a flight that opens one is the first to reach a new stage: a copy
+	 * into a stage not made, in a flight that starts inside a transaction, is a defect.
+	 */
+	const ahead = (pipeline: ReadonlyArray<WireQuery>): ReadonlyArray<SessionStep> => {
+		const steps: Array<SessionStep> = []
+		if (idle) {
+			for (const stage of filled.values()) {
+				steps.push({ _tag: "empty", stage })
+			}
+			filled.clear()
+		}
+		const making = new Set<EmittedText>()
+		for (const query of pipeline) {
+			if (query._tag !== "copy") {
+				continue
+			}
+			const create = query.step.stage.create
+			if (made.has(create) || making.has(create)) {
+				continue
+			}
+			if (!idle) {
+				defect("a COPY into a stage its session has not made, in a flight inside a transaction")
+			}
+			making.add(create)
+			steps.push({ _tag: "make", create })
+		}
+		return steps
+	}
 	const send: Session["send"] = (pipeline, onAnswer, onEnd, onCut) => {
 		const connection = client.connection
 		let answered = 0
@@ -1314,30 +1577,128 @@ const makeSession = (
 			drained = true
 			settle()
 		}
-		client.on("drain", drain)
-		client.on("end", drain)
-		connection.stream.cork()
-		const written = Result.try(() => {
-			let next = 0
-			for (const query of pipeline) {
-				const index = next
-				next += 1
-				submit(client, spec, query, (answer) => {
-					onAnswer(index, answer)
-					answered += 1
-					settle()
-				})
-			}
-			connection.stream.write(flightEnd(), (error) => {
-				if (Predicate.isError(error) && !connection.stream.destroyed) {
-					onCut()
+		/** The refusals of the stages this flight makes, by their texts: a COPY into one answers its refusal. */
+		const unmade = new Map<EmittedText, Answer>()
+		const steps = ahead(pipeline)
+		const answerAt = (index: number, answer: Answer): void => {
+			onAnswer(index, answer)
+			answered += 1
+			settle()
+		}
+		/**
+		 * Submits a COPY (copyQueryClass), and reports whether its Sync is written already, its data having fit the
+		 * socket; else `resume` is called once it is.
+		 */
+		const copying = (
+			text: EmittedText,
+			rows: CopyRows,
+			answer: (answer: Answer) => void,
+			resume: () => void
+		): boolean => {
+			let refusal: EncodingFailure | undefined
+			const writing = { synced: false, waited: false }
+			const query = new CopyQuery(text, rows, {
+				synced: () => {
+					pumping = undefined
+					writing.synced = true
+					if (writing.waited) {
+						resume()
+					}
+				},
+				refused: (failure) => {
+					refusal = failure
 				}
 			})
-		})
-		connection.stream.uncork()
-		if (Result.isFailure(written)) {
-			throw written.failure
+			pumping = query
+			submitQuery(client, spec, query, keptRows, (heard) => {
+				answer(refusal === undefined ? heard : { _tag: "encoding", failure: refusal })
+			})
+			writing.waited = !writing.synced
+			return writing.synced
 		}
+		/**
+		 * Writes what is at `position` of the flight, the session's steps (`ahead`) then the pipeline's queries, and
+		 * reports whether the next may follow in the same write: false for a COPY whose data waits for the socket, the
+		 * flight then written on from the position after it once that COPY's Sync is written.
+		 */
+		const writeAt = (position: number): boolean => {
+			const step = steps[position]
+			if (step !== undefined) {
+				switch (step._tag) {
+					case "empty":
+						return copying(step.stage.copy, noCopyRows, unread, () => {
+							writeFrom(position + 1)
+						})
+					case "make":
+						submitConfig(client, spec, controlQuery(step.create), keptRows, (answer) => {
+							if (answer._tag === "result") {
+								made.add(step.create)
+							} else {
+								unmade.set(step.create, answer)
+							}
+						})
+						return true
+				}
+			}
+			const index = position - steps.length
+			const query = defined(pipeline[index], "a flight's query at its position")
+			switch (query._tag) {
+				case "control":
+				case "prepared":
+				case "oneShot":
+					submit(client, spec, query, (answer) => {
+						if (committed(query, answer)) {
+							filled.clear()
+						}
+						answerAt(index, answer)
+					})
+					return true
+				case "copy": {
+					const stage = query.step.stage
+					filled.set(stage.create, stage)
+					return copying(
+						stage.copy,
+						query.step.rows,
+						(answer) => {
+							answerAt(
+								index,
+								answer._tag === "refused" ? (unmade.get(stage.create) ?? answer) : answer
+							)
+						},
+						() => {
+							writeFrom(position + 1)
+						}
+					)
+				}
+			}
+		}
+		/**
+		 * Writes the flight from `from` in one corked write, up to the first COPY whose data waits for the socket
+		 * (writeAt); the flight's last write ends with flightEnd.
+		 */
+		const writeFrom = (from: number): void => {
+			connection.stream.cork()
+			const written = Result.try(() => {
+				const total = steps.length + pipeline.length
+				for (let position = from; position < total; position++) {
+					if (!writeAt(position)) {
+						return
+					}
+				}
+				connection.stream.write(flightEnd(), (error) => {
+					if (Predicate.isError(error) && !connection.stream.destroyed) {
+						onCut()
+					}
+				})
+			})
+			connection.stream.uncork()
+			if (Result.isFailure(written)) {
+				throw written.failure
+			}
+		}
+		client.on("drain", drain)
+		client.on("end", drain)
+		writeFrom(0)
 	}
 	return {
 		role: spec.role,
@@ -1348,6 +1709,7 @@ const makeSession = (
 		state,
 		retire: () => {
 			move("retire")
+			pumping?.stopCopy()
 		},
 		destroy,
 		closed,
@@ -1852,6 +2214,7 @@ const replicationFailure = (
 				ended: { by: "server", error: answer.error }
 			})
 		case "failed":
+		case "encoding":
 			return unexplained(client)
 	}
 }
@@ -1888,7 +2251,7 @@ const completed = (
 	text: EmittedText | ReplicationCommand
 ): Effect.Effect<Extract<Answer, { readonly _tag: "result" | "unreadable" }>, ReplicationFailure> =>
 	Effect.callback((resume) => {
-		submitConfig(client, spec, controlQuery(text), { kind: "kept" }, (answer) => {
+		submitConfig(client, spec, controlQuery(text), keptRows, (answer) => {
 			switch (answer._tag) {
 				case "result":
 				case "unreadable":
@@ -1897,6 +2260,7 @@ const completed = (
 				case "refused":
 				case "terminated":
 				case "failed":
+				case "encoding":
 					resume(Effect.fail(replicationFailure(client, answer)))
 			}
 		})
@@ -1953,7 +2317,6 @@ const replicationOf = (
 			const finished = (): void => {
 				resume(Effect.fail(new ReplicationEnded()))
 			}
-			const ignored = (): void => undefined
 			client.query({
 				submit: (connection) => {
 					connection.query(start)
@@ -1977,11 +2340,11 @@ const replicationOf = (
 					)
 				},
 				handleReadyForQuery: finished,
-				handleRowDescription: ignored,
-				handleDataRow: ignored,
-				handleCommandComplete: ignored,
-				handleEmptyQuery: ignored,
-				handlePortalSuspended: ignored,
+				handleRowDescription: unread,
+				handleDataRow: unread,
+				handleCommandComplete: unread,
+				handleEmptyQuery: unread,
+				handlePortalSuspended: unread,
 				handleCopyInResponse: finished
 			})
 		}),
@@ -2064,7 +2427,6 @@ const copiedIn = (
 	write: (connection: unknown) => void
 ): Effect.Effect<void, ReplicationFailure> =>
 	Effect.callback<void, ReplicationFailure>((resume) => {
-		const ignored = (): void => undefined
 		client.query({
 			submit: (connection) => {
 				connection.query(text)
@@ -2083,12 +2445,12 @@ const copiedIn = (
 			handleReadyForQuery: () => {
 				resume(Effect.void)
 			},
-			handleRowDescription: ignored,
-			handleDataRow: ignored,
-			handleCommandComplete: ignored,
-			handleEmptyQuery: ignored,
-			handlePortalSuspended: ignored,
-			handleCopyData: ignored
+			handleRowDescription: unread,
+			handleDataRow: unread,
+			handleCommandComplete: unread,
+			handleEmptyQuery: unread,
+			handlePortalSuspended: unread,
+			handleCopyData: unread
 		})
 	})
 

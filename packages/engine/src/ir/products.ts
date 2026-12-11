@@ -141,6 +141,19 @@ export type ArrayExcess =
 	| { readonly kind: "memory"; readonly bytes: number; readonly limit: number }
 
 /**
+ * A relation input of more rows than its COPY stage numbers, refused before any of its bytes is written, which the shell
+ * raises as InputTooLarge: a stage numbers its rows by its ordinal column, an int4 as generate_subscripts delivers the
+ * Bind form's (codec/binary.ts copyRows), so `count` rows past `limit` (core/integers.ts int4Max) have no ordinal.
+ * `input` names the member.
+ */
+export interface StageBound {
+	readonly _tag: "StageBound"
+	readonly input: string
+	readonly count: number
+	readonly limit: number
+}
+
+/**
  * A relation input no statement can carry, refused before any of its bytes is read: the statement that carries it, its
  * write's whole input or, for a nested write, one row of it, would send a Bind message of at least `bytes` with its
  * placeholders (codec/recordset.ts ReadRelation), past the longest message PostgreSQL reads, `limit` bytes

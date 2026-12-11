@@ -6,6 +6,7 @@ import {
 	type Alongside,
 	type BatchOutcome,
 	type BatchStatement,
+	type FramedStatement,
 	type FenceStep,
 	type FlightFailure,
 	type Frame,
@@ -320,7 +321,7 @@ const plannedOf = (call: Call): ReadonlyArray<Planned> =>
  */
 export interface CallStatements {
 	readonly statements: ReadonlyMap<Planned, BatchStatement>
-	readonly planned: ReadonlyMap<BatchStatement, Planned>
+	readonly planned: ReadonlyMap<FramedStatement, Planned>
 }
 
 /** The statements `call` sends, its planned statements' SQL `sqlOf`'s (CallStatements). */
@@ -349,7 +350,7 @@ type QueryRole =
  */
 export const prologueStepOf = (
 	prologue: Prologue,
-	query: BatchStatement
+	query: FramedStatement
 ): Extract<FenceStep, "lock" | "guard"> | undefined =>
 	query === prologue.fence
 		? "lock"
@@ -609,7 +610,9 @@ export const framedOf =
 			case "prologue":
 				return {
 					kind: "prologue",
-					params: textsOfParams(query._tag === "control" ? [] : query.params)
+					params: textsOfParams(
+						query._tag === "control" || query._tag === "copy" ? [] : query.params
+					)
 				}
 			case undefined:
 				throw new Error("the flight sends a query its call does not")
@@ -636,6 +639,7 @@ export type Failure =
 	| { readonly tag: "UnreadableAnswer"; readonly index: number; readonly fate: TransactionFate }
 	| { readonly tag: "InputTooLarge"; readonly statement: number; readonly bytes: number }
 	| { readonly tag: "StatementTooLarge"; readonly bytes: number }
+	| { readonly tag: "EncodingFailure" }
 
 type AloneResult =
 	| { readonly kind: "rows"; readonly rows: Rows }
@@ -694,6 +698,8 @@ const failureData = (failure: FlightFailure | ConnectionLost | DriverFailure): F
 			return { tag: "StatementTooLarge", bytes: failure.bytes }
 		case "FlightTimedOut":
 			return { tag: "FlightTimedOut" }
+		case "EncodingFailure":
+			return { tag: "EncodingFailure" }
 	}
 }
 
@@ -805,6 +811,7 @@ const judgeAlone = (answer: Answer): Judged => {
 		case "terminated":
 			return fails({ tag: "ConnectionLost", sqlstate: answer.error.sqlstate }, true)
 		case "failed":
+		case "encoding":
 			return fails({ tag: "ConnectionLost", sqlstate: null }, true)
 	}
 }
@@ -818,6 +825,7 @@ const fateOf = (begin: Answer, statements: ReadonlyArray<Answer>, end: Answer): 
 	switch (begin._tag) {
 		case "refused":
 		case "terminated":
+		case "encoding":
 			return "noTransaction"
 		case "failed":
 			return "unknown"
@@ -829,6 +837,7 @@ const fateOf = (begin: Answer, statements: ReadonlyArray<Answer>, end: Answer): 
 		switch (answer._tag) {
 			case "refused":
 			case "terminated":
+			case "encoding":
 				return "aborted"
 			case "failed":
 				return "unknown"
@@ -843,6 +852,7 @@ const fateOf = (begin: Answer, statements: ReadonlyArray<Answer>, end: Answer): 
 		case "unreadable":
 			return end.command === "COMMIT" ? "committed" : "rolledBack"
 		case "refused":
+		case "encoding":
 			return "rolledBack"
 		case "terminated":
 		case "failed":
@@ -906,6 +916,7 @@ const judgeTransaction = (
 	if (
 		commits &&
 		Option.isSome(deciding) &&
+		deciding.value._tag !== "encoding" &&
 		(deciding.value._tag !== "refused" || Str.startsWith("08")(deciding.value.error.sqlstate))
 	) {
 		return failure({ tag: "CommitLost" }, true)
@@ -920,6 +931,8 @@ const judgeTransaction = (
 			return lostQuery(begin.error.sqlstate)
 		case "failed":
 			return lost()
+		case "encoding":
+			return failure({ tag: "EncodingFailure" }, false)
 	}
 	for (const { step, answer } of prologue) {
 		switch (answer._tag) {
@@ -940,6 +953,8 @@ const judgeTransaction = (
 				return lostQuery(answer.error.sqlstate)
 			case "failed":
 				return lost()
+			case "encoding":
+				return failure({ tag: "EncodingFailure" }, false)
 		}
 	}
 	const rows: Array<Rows> = []
@@ -959,6 +974,8 @@ const judgeTransaction = (
 				return lostQuery(answer.error.sqlstate)
 			case "failed":
 				return lost()
+			case "encoding":
+				return failure({ tag: "EncodingFailure" }, false)
 		}
 	}
 	/** Nothing decided: the statements' rows, or the first unreadable statement with what the transaction did. */
@@ -986,6 +1003,8 @@ const judgeTransaction = (
 			return commits ? failure({ tag: "CommitLost" }, true) : lostQuery(end.error.sqlstate)
 		case "failed":
 			return lost()
+		case "encoding":
+			return failure({ tag: "EncodingFailure" }, false)
 	}
 }
 
@@ -1159,6 +1178,7 @@ export const expected = (
 						true
 					)
 				case "failed":
+				case "encoding":
 					return fails({ tag: "ConnectionLost", sqlstate: null }, true)
 			}
 		}

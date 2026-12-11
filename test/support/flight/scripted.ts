@@ -2,7 +2,7 @@ import { appendAll } from "@bjornpagen/grizzle-text/base/array"
 import { Array as Arr, Effect } from "effect"
 import { Pool } from "pg"
 import type { ServerError } from "#adapter/errors/failures.ts"
-import type { BatchOutcome, BatchStatement } from "#adapter/wire/batch.ts"
+import { type BatchOutcome, type FramedStatement, parsedText } from "#adapter/wire/batch.ts"
 import type { SessionPool } from "#adapter/wire/pool.ts"
 import {
 	type Answer,
@@ -49,13 +49,12 @@ export const refusedAnswer = (sqlstate: string): StatementAnswer => ({
 	error: serverError({ ...nothingReported, sqlstate })
 })
 
-/** The SQL text a statement of a flight sends: a served statement's named text, or a one-shot statement's own. */
-export const sentSql = (query: BatchStatement): string =>
-	query._tag === "prepared" ? query.text.sql : query.sql
+/** The SQL text a statement of a flight sends (wire/batch.ts parsedText). */
+export const sentSql = parsedText
 
 interface Script {
 	/** The answer of a statement that runs. */
-	readonly statement: (query: BatchStatement) => StatementAnswer
+	readonly statement: (query: FramedStatement) => StatementAnswer
 	/** A refusal of BEGIN, which the server gives only for an isolation it cannot give, or none. */
 	readonly begin: () => ServerError | undefined
 	/**
@@ -115,7 +114,7 @@ export interface ScriptedSession extends SealedSession {
 	/** Every flight sent, in order. */
 	readonly flights: () => ReadonlyArray<SentFlight>
 	/** Every statement a committed transaction ran, or that committed alone, in commit order. */
-	readonly committed: () => ReadonlyArray<BatchStatement>
+	readonly committed: () => ReadonlyArray<FramedStatement>
 	/** The CancelRequests sent. */
 	readonly cancels: () => number
 	/** The server holds a transaction open. */
@@ -237,7 +236,7 @@ interface Running {
 export const scriptedSession = (script: Script, options: ScriptedOptions): ScriptedSession => {
 	const delivery = options.delivery
 	const flights: Array<SentFlight> = []
-	const committed: Array<BatchStatement> = []
+	const committed: Array<FramedStatement> = []
 	/**
 	 * Where the session stands as its client sees it (session.ts SessionStanding), moved only as sessionTransitions says:
 	 * ended once the client read the connection's end, or destroyed it.
@@ -257,7 +256,7 @@ export const scriptedSession = (script: Script, options: ScriptedOptions): Scrip
 	let tx: "idle" | "open" | "aborted" = "idle"
 	let doomed = false
 	/** The statements the open transaction ran. */
-	let pending: Array<BatchStatement> = []
+	let pending: Array<FramedStatement> = []
 	let running: Running | undefined
 	const statementAnswer = script.statement
 
@@ -268,7 +267,7 @@ export const scriptedSession = (script: Script, options: ScriptedOptions): Scrip
 		pending = []
 	}
 
-	const ran = (query: BatchStatement): void => {
+	const ran = (query: FramedStatement): void => {
 		if (tx === "open") {
 			pending.push(query)
 		} else {
@@ -321,7 +320,7 @@ export const scriptedSession = (script: Script, options: ScriptedOptions): Scrip
 			: { _tag: "answer", answer: refusal(refusedRollback) }
 	}
 
-	const statement = (query: BatchStatement): Made => {
+	const statement = (query: FramedStatement): Made => {
 		const answer = statementAnswer(query)
 		if (tx === "aborted") {
 			return answer._tag === "lose"

@@ -20,7 +20,7 @@ import { boundReads, type CompiledEntry, compiledWrite } from "#adapter/served/f
 import type { LoadedChange } from "#adapter/served/load.ts"
 import { builtLogin, ownLoginOver } from "#adapter/served/login.ts"
 import type { RoleContext } from "#adapter/served/role.ts"
-import { oneShotStatement, transactionFrameClock } from "#adapter/wire/batch.ts"
+import { oneShotStatement, parsedText, transactionFrameClock } from "#adapter/wire/batch.ts"
 import { leaseRefused, type SessionPool } from "#adapter/wire/pool.ts"
 import { type Answer, controlText, type WireQuery, type Session } from "#adapter/wire/session.ts"
 import { type Summary, summarize } from "#bench/cold/stats.ts"
@@ -592,17 +592,9 @@ export interface SentProgramStatement {
 	readonly params: ReadonlyArray<Param>
 }
 
-/** The text a query of `session`'s pipeline sends: a control's, a served statement's named text, or a one-shot's own. */
-const textOf = (session: Session, query: WireQuery): string => {
-	switch (query._tag) {
-		case "control":
-			return controlText(session.controls, query.control)
-		case "prepared":
-			return query.text.sql
-		case "oneShot":
-			return query.sql
-	}
-}
+/** The text a query of `session`'s pipeline sends: a control's, else its statement's (wire/batch.ts parsedText). */
+const textOf = (session: Session, query: WireQuery): string =>
+	query._tag === "control" ? controlText(session.controls, query.control) : parsedText(query)
 
 /**
  * One statement inside the session's open transaction, as a probe sends it: a pipeline of that one unnamed statement,
@@ -662,7 +654,7 @@ const attributor = (
 				? { kind: "label", label: { kind: "commit" } }
 				: { kind: "unattributed" }
 		}
-		const found = bySql.get(query._tag === "prepared" ? query.text.sql : query.sql)
+		const found = bySql.get(parsedText(query))
 		if (found === undefined) {
 			return { kind: "unattributed" }
 		}
@@ -717,13 +709,8 @@ const observedSession = <S extends Session>(
 	const send: Session["send"] = (pipeline, onAnswer, onEnd, onCut) => {
 		if (beforeCommit.kind === "beforeFlight") {
 			const sent = Arr.flatMap(pipeline, (query): ReadonlyArray<SentProgramStatement> =>
-				query._tag !== "control"
-					? [
-							{
-								sql: query._tag === "prepared" ? query.text.sql : query.sql,
-								params: query.params
-							}
-						]
+				query._tag === "prepared" || query._tag === "oneShot"
+					? [{ sql: parsedText(query), params: query.params }]
 					: []
 			)
 			if (
@@ -1063,9 +1050,7 @@ const explainingSession = <S extends Session>(
 		send: (pipeline, onAnswer, onEnd, onCut) => {
 			const explains = Arr.some(
 				pipeline,
-				(query) =>
-					query._tag !== "control" &&
-					texts.has(query._tag === "prepared" ? query.text.sql : query.sql)
+				(query) => query._tag !== "control" && texts.has(parsedText(query))
 			)
 			const rollsBack = explains || explainedBefore
 			explainedBefore = explains
@@ -1078,8 +1063,8 @@ const explainingSession = <S extends Session>(
 						? { _tag: "control", control: { kind: "end", end: "ROLLBACK" } }
 						: query
 				}
-				const sql = query._tag === "prepared" ? query.text.sql : query.sql
-				return texts.has(sql)
+				const sql = parsedText(query)
+				return query._tag !== "copy" && texts.has(sql)
 					? oneShotStatement(
 							testSql(
 								explainStatementWith(sql, {
@@ -1100,7 +1085,7 @@ const explainingSession = <S extends Session>(
 						answer._tag === "result" &&
 						query !== undefined &&
 						query._tag !== "control" &&
-						texts.has(query._tag === "prepared" ? query.text.sql : query.sql)
+						texts.has(parsedText(query))
 					) {
 						for (const row of answer.outcome.rows) {
 							for (const cell of row) {

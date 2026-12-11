@@ -6,7 +6,7 @@ import type { ServedDbContext } from "#adapter/db/context.ts"
 import { type ServedCalls } from "#adapter/db/handles.ts"
 import type { ChangeSource } from "#adapter/live/source.ts"
 import { loadServed } from "#adapter/served/load.ts"
-import type { BatchStatement } from "#adapter/wire/batch.ts"
+import type { FramedStatement } from "#adapter/wire/batch.ts"
 import { type CallError, type CallErrorKind } from "#compiler/live/index.ts"
 import { workload } from "#compiler/program/workload/value.ts"
 import { closedId, int4 } from "#compiler/public/fields.ts"
@@ -138,7 +138,7 @@ export const retryOf = (kind: CallErrorKind): "safe" | "never" => {
 export const sessionOf = (c: Case, ctx: Pick<ServedDbContext, "prologue">) => {
 	const fault = c.fault
 	/** The prologue's two statements, by the statements they are (prologueStepOf). */
-	const answer = (query: BatchStatement): StatementAnswer => {
+	const answer = (query: FramedStatement): StatementAnswer => {
 		const step = prologueStepOf(ctx.prologue, query)
 		if (step !== undefined) {
 			return fault.kind === "fence refused by a migration" && step === "lock"

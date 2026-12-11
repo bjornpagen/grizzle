@@ -510,6 +510,7 @@ const sessionFailure = (
 		| UnreadableAnswer
 		| InputTooLarge
 		| StatementTooLarge
+		| EncodingFailure
 ): ApplyError => {
 	switch (failure._tag) {
 		case "ConnectionLost":
@@ -521,6 +522,7 @@ const sessionFailure = (
 		case "UnreadableAnswer":
 		case "InputTooLarge":
 		case "StatementTooLarge":
+		case "EncodingFailure":
 			return new ExecutionFailure({ reason: failure })
 	}
 }
@@ -552,7 +554,8 @@ const flightFailure = (
 		case "UnreadableAnswer":
 		case "InputTooLarge":
 		case "StatementTooLarge":
-			return failure.pipe(sessionFailure, Effect.fail)
+		case "EncodingFailure":
+			return Effect.fail(sessionFailure(failure))
 		case "PrologueRefused":
 			return Effect.fail(new ExecutionFailure({ reason: failure.failure }))
 		case "StaleSnapshot":
@@ -627,7 +630,7 @@ const unmatchedKeyOf = (unmatched: Unmatched, outcomes: ReadonlyArray<BatchOutco
  * a session without pg_plan_advice fails the call as the write's own flight would (`diagnosedRefusal`).
  */
 const diagnosisFailure = (failure: FlightFailure): Effect.Effect<Witness, ApplyError> =>
-	failure.pipe(diagnosedRefusal, Effect.as(unreproduced))
+	Effect.as(diagnosedRefusal(failure), unreproduced)
 
 /**
  * The statement's refusal a diagnosis flight's failure is (unmatchedWitness, hiddenOccupant): a statement's, as the
@@ -652,7 +655,8 @@ const diagnosedRefusal = (
 		case "UnreadableAnswer":
 		case "InputTooLarge":
 		case "StatementTooLarge":
-			return failure.pipe(sessionFailure, Effect.fail)
+		case "EncodingFailure":
+			return Effect.fail(sessionFailure(failure))
 		case "CommitRefused":
 		case "CommitLost":
 			return Effect.sync(() =>
@@ -1031,18 +1035,15 @@ export const runWrite = <R>(
 								Effect.flatMap((again) =>
 									Result.isSuccess(again)
 										? Effect.succeed(unrefused)
-										: again.failure.pipe(
-												diagnosedRefusal,
-												Effect.map((refused): Diagnosis =>
-													refused === undefined
-														? unrefused
-														: {
-																kind: "refused",
-																failure: refused.failure,
-																origin: statementOrigin(sent, refused.index),
-																context
-															}
-												)
+										: Effect.map(diagnosedRefusal(again.failure), (refused): Diagnosis =>
+												refused === undefined
+													? unrefused
+													: {
+															kind: "refused",
+															failure: refused.failure,
+															origin: statementOrigin(sent, refused.index),
+															context
+														}
 											)
 								)
 							),

@@ -16,14 +16,13 @@ import {
 	noCounts,
 	nothingImmediate,
 	transactionFrameClock,
-	keptRows,
 	oneShotStatement,
 	type PreparedStatement,
 	runFramed,
 	type Transaction
 } from "#adapter/wire/batch.ts"
 import { leaseRefused } from "#adapter/wire/pool.ts"
-import type { Session } from "#adapter/wire/session.ts"
+import { keptRows, type Session } from "#adapter/wire/session.ts"
 import type { FlightWrite } from "#compiler/plan/change.ts"
 import type { OutputRows } from "#compiler/plan/common.ts"
 import {

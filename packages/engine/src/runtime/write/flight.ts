@@ -9,6 +9,7 @@
  * in process as much as a served one, so what the file holds is exactly what an application reads.
  */
 import { mapNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
+import type { CopyRows } from "#compiler/codec/binary.ts"
 import type { Advice } from "#compiler/core/advice.ts"
 import { type Prepared, prepared } from "#compiler/core/prepared.ts"
 import type { Codebook } from "#compiler/ir/codes.ts"
@@ -68,6 +69,23 @@ export type ServedStatement =
 export type WriteImmediate =
 	| { readonly kind: "none" }
 	| { readonly kind: "set"; readonly text: Prepared<EmittedText> }
+
+/**
+ * A session's COPY stage of a write's relation input, as compiled: `create`, the text that makes it, run by a session as
+ * one simple Query outside any transaction, as its login, once per session (the shell's wire/session.ts keys the stages
+ * a session made by this text); and `copy`, its `COPY ... FROM STDIN (FORMAT binary)`, run as the unnamed statement,
+ * which a flight sends to fill it and a session sends with no row to empty it after a flight that did not commit.
+ */
+export interface Stage {
+	readonly create: EmittedText
+	readonly copy: EmittedText
+}
+
+/** One COPY of a flight: its stage, and the rows it streams into it (codec/binary.ts copyRows). */
+export interface StageStep {
+	readonly stage: Stage
+	readonly rows: CopyRows
+}
 
 /** A write that defers no foreign key check. */
 export const noImmediate: WriteImmediate = Object.freeze({ kind: "none" })

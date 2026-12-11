@@ -122,6 +122,8 @@ export {
 	type FlightWrite,
 	loadWrite,
 	type ServedWrite,
+	type Stage,
+	type StageStep,
 	type WriteCounts,
 	type WriteImmediate
 } from "#compiler/runtime/write/flight.ts"

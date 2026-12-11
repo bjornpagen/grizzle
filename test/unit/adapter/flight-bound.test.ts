@@ -233,8 +233,8 @@ export const aFlightWhoseConnectionIsResetIsALostConnectionWhenItsWriteFailedBef
 			{
 				file: "packages/grizzle/src/adapter/wire/session.ts",
 				original:
-					"\t\t\tconnection.stream.write(flightEnd(), (error) => {\n\t\t\t\tif (Predicate.isError(error) && !connection.stream.destroyed) {\n\t\t\t\t\tonCut()\n\t\t\t\t}\n\t\t\t})",
-				replacement: "\t\t\tconnection.stream.write(flightEnd())",
+					"\t\t\t\tconnection.stream.write(flightEnd(), (error) => {\n\t\t\t\t\tif (Predicate.isError(error) && !connection.stream.destroyed) {\n\t\t\t\t\t\tonCut()\n\t\t\t\t\t}\n\t\t\t\t})",
+				replacement: "\t\t\t\tconnection.stream.write(flightEnd())",
 				why: "A write that fails before its last byte is not seen as the cut it is (the flight's last chunk's callback is dropped), so the call reads as CommitLost; the broken connection's property fails."
 			}
 		]

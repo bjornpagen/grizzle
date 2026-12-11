@@ -13,6 +13,9 @@ export {
 	arrayBytes,
 	arrayExcess,
 	arrayHeaderBytes,
+	type CopyRows,
+	copyRows,
+	noCopyRows,
 	writtenParam
 } from "#compiler/codec/binary.ts"
 export {

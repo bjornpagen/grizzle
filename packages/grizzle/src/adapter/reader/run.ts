@@ -21,11 +21,11 @@ import {
 import {
 	type BatchOutcome,
 	type StatementFlight,
-	keptRows,
 	type PreparedStatement,
 	type RowIntake,
 	sentAnswer
 } from "#adapter/wire/batch.ts"
+import { keptRows } from "#adapter/wire/session.ts"
 import type {
 	Carrier,
 	Cell,

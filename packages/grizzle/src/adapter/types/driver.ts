@@ -67,6 +67,13 @@ export interface PgQuery extends Submittable {
 }
 
 /**
+ * The connection pg hands a Submittable's `submit`, whose protocol writers a pipeline's COPY uses (wire/session.ts
+ * copyQueryClass): Parse, Bind and Execute as pg 8.23 serializes them, and its stream, the socket its CopyData, CopyDone,
+ * CopyFail and Sync are written to.
+ */
+export type PgSubmitConnection = Parameters<Submittable["submit"]>[0]
+
+/**
  * What Node's TLS upgrades: the `socket` of `tls.connect`, which pg 8.23 hands every session's socket to
  * (lib/connection.js upgradeToSSL), as wire/session.ts hands a CancelRequest's, and which pg's own client configuration
  * takes its `stream` as.

@@ -57,6 +57,7 @@ import {
 	type Answer,
 	type ControlTexts,
 	controlText,
+	keptRows,
 	type TxControl,
 	type WireQuery,
 	type SealedSession,
@@ -64,9 +65,10 @@ import {
 	type SessionSecret,
 	sessionSecret
 } from "#adapter/wire/session.ts"
-import type { BindFrame } from "#compiler/plan/change.ts"
+import type { BindFrame, StageStep } from "#compiler/plan/change.ts"
 import type {
 	EmittedText,
+	EncodingFailure,
 	OutputRows,
 	Param,
 	ParamText,
@@ -93,6 +95,12 @@ export type SentText = WriteText | ExplainText | MigrationText
 export type BatchStatement = PreparedStatement | OneShotStatement
 
 /**
+ * A statement of a transaction's flight: one of its BatchStatements, or, in a Db write's, a COPY into a stage
+ * (CopyStatement), which no statement alone and no flight of the login's own carries.
+ */
+export type FramedStatement = BatchStatement | CopyStatement
+
+/**
  * A served statement: its text runs as its named prepared statement (core/prepared.ts), which pg parses on the
  * session's first use of its name and binds on every use after, so PostgreSQL parses and plans it once per session.
  * Its text is named where generate serves it, so nothing names it per call. Its rows go to its intake as they arrive
@@ -114,9 +122,6 @@ export type RowIntake =
 	| { readonly kind: "kept" }
 	| { readonly kind: "taken"; readonly take: (row: OutputRows[number]) => void }
 
-/** The intake of a statement whose rows its outcome holds. */
-export const keptRows: RowIntake = { kind: "kept" }
-
 /** The intake of a statement each of whose rows `take` takes as it arrives. */
 export const takenRows = (take: (row: OutputRows[number]) => void): RowIntake => ({
 	kind: "taken",
@@ -133,6 +138,21 @@ export interface OneShotStatement {
 	readonly sql: SentText
 	readonly params: ReadonlyArray<Param>
 }
+
+/**
+ * A COPY of a write's flight into its session's stage (engine runtime/write/flight.ts StageStep): its `COPY ... FROM
+ * STDIN (FORMAT binary)` run as the unnamed statement, its rows streamed as CopyData after its Execute (wire/session.ts
+ * copyQueryClass), never in one write, so a stage's rows are bound by no message and no flight write. It runs where the
+ * flight places it, after BEGIN and the prologue and before the statements that read its stage, and answers COPY's
+ * command tag and no row. The session makes its stage before the flight's BEGIN where it has not (wire/session.ts).
+ */
+export interface CopyStatement {
+	readonly _tag: "copy"
+	readonly step: StageStep
+}
+
+/** The COPY of `step` (CopyStatement). */
+export const copyStatement = (step: StageStep): CopyStatement => ({ _tag: "copy", step })
 
 /** The served statement of `text` over `params`, its rows kept for its outcome. */
 export const preparedStatement = (
@@ -334,7 +354,7 @@ export type ReadFrame = Extract<Frame, { readonly access: "readOnly" }>
  */
 export type FramedStatements<F extends Frame> = F extends ReadFrame
 	? readonly [BatchStatement]
-	: ReadonlyArray<BatchStatement>
+	: ReadonlyArray<FramedStatement>
 
 /** The prologue was refused at the pipeline positions right after BEGIN, for no reason of the fence's: nothing ran. */
 class PrologueRefused extends Data.TaggedError("PrologueRefused")<{
@@ -352,6 +372,7 @@ export type FlightFailure =
 	| InputTooLarge
 	| StatementTooLarge
 	| FlightTimedOut
+	| EncodingFailure
 
 /** The prologue's steps: the ledger's lock NOWAIT and the guard's call. */
 export type FenceStep = "lock" | "guard"
@@ -397,6 +418,7 @@ export const asReadFailure = (failure: FlightFailure): ReadError => {
 		case "UnreadableAnswer":
 		case "InputTooLarge":
 		case "StatementTooLarge":
+		case "EncodingFailure":
 			return new ReadFailure({ reason: failure })
 	}
 }
@@ -424,6 +446,7 @@ const timedOutFlight = (failure: FlightFailure): FlightFailure => {
 		case "InputTooLarge":
 		case "StatementTooLarge":
 		case "FlightTimedOut":
+		case "EncodingFailure":
 			return failure
 	}
 }
@@ -503,12 +526,18 @@ interface Principal<P, F> {
 	readonly prologue: ReadonlyArray<{ readonly statement: BatchStatement; readonly step: P }>
 	readonly refused: (step: P, failure: ServerError) => F
 	readonly immediate: Immediate
+	/**
+	 * How the flight fails when a COPY's rows refused a value on the host while they streamed (wire/session.ts
+	 * copyQueryClass): a Db's write, the one flight that carries a COPY (CopyStatement), with that EncodingFailure.
+	 */
+	readonly streamed: (failure: EncodingFailure) => F
 }
 
 const asLogin: Principal<never, never> = {
 	prologue: [],
 	refused: Function.absurd,
-	immediate: nothingImmediate
+	immediate: nothingImmediate,
+	streamed: () => defect("a COPY in a flight of the login's own")
 }
 
 /**
@@ -541,13 +570,14 @@ export const enterOf = (secret: SessionSecret, frame: Frame): PreparedStatement 
 const asDb = (
 	secret: SessionSecret,
 	frame: Frame
-): Principal<DbStep, PrologueRefused | StaleSnapshot> => ({
+): Principal<DbStep, PrologueRefused | StaleSnapshot | EncodingFailure> => ({
 	prologue: [
 		{ statement: frame.prologue.fence, step: "lock" },
 		{ statement: enterOf(secret, frame), step: "guard" },
 		...countsStep(frame.counts)
 	],
 	immediate: frame.immediate,
+	streamed: Function.identity,
 	refused: (step, failure) =>
 		(step === "counts" ? Option.none() : fenceReason(step, failure)).pipe(
 			Option.map(
@@ -601,6 +631,7 @@ interface Plan<P, F> {
 	readonly statements: number
 	readonly steps: ReadonlyArray<Position<P>>
 	readonly refused: Principal<P, F>["refused"]
+	readonly streamed: Principal<P, F>["streamed"]
 	readonly transaction: Transaction
 	readonly carried: Carried
 }
@@ -608,7 +639,7 @@ interface Plan<P, F> {
 const planOf = <P, F>(
 	alone: ReadonlyArray<BatchStatement>,
 	principal: Principal<P, F>,
-	statements: ReadonlyArray<BatchStatement>,
+	statements: ReadonlyArray<FramedStatement>,
 	transaction: Transaction,
 	carried: Carried
 ): Plan<P, F> => {
@@ -645,6 +676,7 @@ const planOf = <P, F>(
 		statements: statements.length,
 		steps,
 		refused: principal.refused,
+		streamed: principal.streamed,
 		transaction,
 		carried
 	}
@@ -711,9 +743,18 @@ const statementFailure = (session: Session, index: number, answer: Unanswered): 
  * answers for queries it forwarded and the server may have run, so where in the flight such an answer lands says
  * nothing of whether COMMIT ran. Only a refusal of another class is the server's own word on its query.
  */
-const connectionGone = (answer: Unanswered): boolean =>
-	answer._tag !== "refused" ||
-	sqlstateClass(answer.error.sqlstate) === sqlstateClass(sqlstates.connectionException)
+const connectionGone = (answer: Unanswered): boolean => {
+	switch (answer._tag) {
+		case "refused":
+			return sqlstateClass(answer.error.sqlstate) === sqlstateClass(sqlstates.connectionException)
+		case "encoding":
+			return false
+		case "terminated":
+		case "failed":
+		case "unanswered":
+			return true
+	}
+}
 
 /**
  * The flight's failure, from the first query of its transaction the server answered neither with a result nor with an
@@ -737,6 +778,9 @@ const failureAt = <P, F>(
 	if (commits && !cut && connectionGone(answer)) {
 		session.retire()
 		return new CommitLost({ why: "lost" })
+	}
+	if (answer._tag === "encoding") {
+		return plan.streamed(answer.failure)
 	}
 	switch (position.kind) {
 		case "begin":
@@ -786,6 +830,7 @@ const transactionFate = <P, F>(
 				continue
 			case "refused":
 			case "terminated":
+			case "encoding":
 				return index === plan.alone && begins(plan.carried) ? "noTransaction" : "aborted"
 			case "failed":
 			case "unanswered":
@@ -799,6 +844,7 @@ const transactionFate = <P, F>(
 		case "unreadable":
 			return end.command === "COMMIT" ? "committed" : "rolledBack"
 		case "refused":
+		case "encoding":
 			return "rolledBack"
 		case "terminated":
 		case "failed":
@@ -1160,6 +1206,7 @@ const apartAnswer = (
 		case "terminated":
 		case "failed":
 		case "unanswered":
+		case "encoding":
 			return Result.fail(lost(session, answer))
 	}
 }
@@ -1271,7 +1318,7 @@ const sendPlan = <P, F>(
 	session: Session,
 	alone: ReadonlyArray<BatchStatement>,
 	principal: Principal<P, F>,
-	statements: ReadonlyArray<BatchStatement>,
+	statements: ReadonlyArray<FramedStatement>,
 	transaction: Transaction,
 	carried: Carried
 ): Effect.Effect<
@@ -1320,7 +1367,7 @@ const endAlone = (session: Session, transaction: Transaction): Effect.Effect<voi
 const runEntered = <P, F>(
 	session: Session,
 	principal: Principal<P, F>,
-	statements: ReadonlyArray<BatchStatement>,
+	statements: ReadonlyArray<FramedStatement>,
 	transaction: Uncommitting
 ): Effect.Effect<
 	ReadonlyArray<BatchOutcome>,
@@ -1453,7 +1500,7 @@ export const runTransaction = (
 const runAs = <P, F extends Tagged>(
 	session: Session,
 	principal: Principal<P, F>,
-	statements: ReadonlyArray<BatchStatement>,
+	statements: ReadonlyArray<FramedStatement>,
 	transaction: Transaction
 ): Effect.Effect<
 	ReadonlyArray<BatchOutcome>,
@@ -1582,6 +1629,7 @@ const nextOf = <P, F extends Tagged, A, E>(
 			case "terminated":
 			case "failed":
 			case "unanswered":
+			case "encoding":
 				return lost(session, answer).pipe(Effect.fail, decided<A, E, F>)
 		}
 	}
@@ -1631,7 +1679,7 @@ const runOpened = <P, F extends Tagged, A, E>(
 	session: Session,
 	alone: ReadonlyArray<BatchStatement>,
 	principal: Principal<P, F>,
-	first: ReadonlyArray<BatchStatement>,
+	first: ReadonlyArray<FramedStatement>,
 	then: (
 		alone: ReadonlyArray<ApartAnswer>,
 		first: ReadonlyArray<BatchOutcome>
@@ -1740,7 +1788,7 @@ const commitAlone = (): Result.Result<SecondFlight<undefined>> =>
 const runCommitting = <P, F extends Tagged>(
 	session: Session,
 	principal: Principal<P, F>,
-	statements: ReadonlyArray<BatchStatement>,
+	statements: ReadonlyArray<FramedStatement>,
 	transaction: Committing
 ): Effect.Effect<
 	ReadonlyArray<BatchOutcome>,
@@ -1842,8 +1890,12 @@ export const bindFrame: BindFrame = {
  * The bytes of the name `statement` runs under, as its Parse and Bind carry it: a served statement's, ASCII, and none
  * for PostgreSQL's unnamed statement.
  */
-const nameBytes = (statement: BatchStatement): number =>
+const nameBytes = (statement: FramedStatement): number =>
 	statement._tag === "prepared" ? statement.text.name.length : 0
+
+/** A statement's parameters in its Bind: a COPY binds none. */
+const paramsOf = (statement: FramedStatement): ReadonlyArray<Param> =>
+	statement._tag === "copy" ? [] : statement.params
 
 /**
  * The length the Bind message of one execution of `statement` declares, its Int32 length word included and its type
@@ -1851,9 +1903,9 @@ const nameBytes = (statement: BatchStatement): number =>
  * name of the statement it binds (nameBytes), and each parameter's fields of fixed size (bindParamFields) and bytes: a
  * text's UTF-8 bytes, a binary value's own.
  */
-export const bindLength = (statement: BatchStatement): number => {
+export const bindLength = (statement: FramedStatement): number => {
 	let length = bindFixedBytes + nameBytes(statement)
-	for (const param of statement.params) {
+	for (const param of paramsOf(statement)) {
 		length += bindParamFixedBytes + paramBytes(param)
 	}
 	return length
@@ -1927,15 +1979,23 @@ const portalBytes =
 	(messageHead + messageFields.end + messageFields.rowLimit) +
 	messageHead
 
-/** The text a statement's Parse carries. */
-const parsedText = (statement: BatchStatement): string =>
-	statement._tag === "prepared" ? statement.text.sql : statement.sql
+/** The text a statement's Parse carries: a served statement's, a one-shot's own, a COPY's its stage's. */
+export const parsedText = (statement: FramedStatement): string => {
+	switch (statement._tag) {
+		case "prepared":
+			return statement.text.sql
+		case "oneShot":
+			return statement.sql
+		case "copy":
+			return statement.step.stage.copy
+	}
+}
 
 /**
  * The length the Parse of `statement`, with no parameter types, declares: its length word, the name it runs under
  * (nameBytes) and its text each ended by a NUL, and its count of parameter types, its type byte not.
  */
-const parseLength = (statement: BatchStatement): number =>
+const parseLength = (statement: FramedStatement): number =>
 	messageFields.length +
 	nameBytes(statement) +
 	messageFields.end +
@@ -1949,8 +2009,21 @@ const executedBytes = (bind: number): number => messageFields.type + bind + port
 /** A statement's Parse of `parse` bytes, as its length word counts it, with its type byte. */
 const parsedBytes = (parse: number): number => messageFields.type + parse
 
-/** A statement's Bind, then its Describe, Execute and Sync. */
-const executionBytes = (statement: BatchStatement): number => executedBytes(bindLength(statement))
+/**
+ * What pg writes after a COPY's Bind (wire/session.ts copyQueryClass): its Execute of every row, then, after its data,
+ * which no write of the flight's holds, its CopyDone and Sync; no Describe.
+ */
+const copyTailBytes =
+	messageHead + messageFields.end + messageFields.rowLimit + messageHead + messageHead
+
+/**
+ * A statement's Bind, then its Describe, Execute and Sync; a COPY's Bind, Execute, CopyDone and Sync, its data streamed
+ * in writes of its own (CopyStatement).
+ */
+const executionBytes = (statement: FramedStatement): number =>
+	statement._tag === "copy"
+		? messageFields.type + bindLength(statement) + copyTailBytes
+		: executedBytes(bindLength(statement))
 
 /**
  * The bytes of a flight as pg writes it in its one corked write (session.ts send), or its refusal: every query of
@@ -2040,7 +2113,7 @@ export interface FlightFit {
  */
 export const framedFit = (
 	frame: Frame,
-	statements: ReadonlyArray<BatchStatement>,
+	statements: ReadonlyArray<FramedStatement>,
 	limits: WireLimits,
 	controls: ControlTexts
 ): Result.Result<FlightFit, InputTooLarge | StatementTooLarge> => {
@@ -2070,7 +2143,7 @@ export const framedFit = (
  * refused here, before anything is sent. The prologue's statements and the controls carry no parameter of the caller's.
  */
 export const bindOverrun = (
-	statements: ReadonlyArray<BatchStatement>,
+	statements: ReadonlyArray<FramedStatement>,
 	limit: number
 ): InputTooLarge | undefined => {
 	let statement = 0
@@ -2134,7 +2207,7 @@ export const sentAnswer = <A>(answers: ReadonlyArray<A>, index: number): A => {
  * as.
  */
 export interface Flight<A, E> {
-	readonly statements: ReadonlyArray<BatchStatement>
+	readonly statements: ReadonlyArray<FramedStatement>
 	readonly read: (outcomes: ReadonlyArray<BatchOutcome>) => Effect.Effect<A, E>
 }
 
@@ -2151,7 +2224,7 @@ export interface StatementFlight<A, E> extends Flight<A, E> {
 export const joinFlights = <A>(
 	parts: ReadonlyArray<Flight<A, UnreadableAnswer>>
 ): Flight<ReadonlyArray<A>, UnreadableAnswer> => {
-	const statements: Array<BatchStatement> = []
+	const statements: Array<FramedStatement> = []
 	const ranges: Array<{ readonly part: Flight<A, UnreadableAnswer>; readonly from: number }> = []
 	for (const part of parts) {
 		ranges.push({ part, from: statements.length })

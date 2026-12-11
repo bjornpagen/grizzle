@@ -29,6 +29,7 @@ import { encodeFailure, slotPlace } from "#compiler/codec/fault.ts"
 import { carrierSpecOf } from "#compiler/codec/scalar.ts"
 import { nominal } from "#compiler/core/brand.ts"
 import type { CodecFault, EncodingFailure } from "#compiler/core/errors.ts"
+import { int4Max } from "#compiler/core/integers.ts"
 import { sha256Hex } from "#compiler/core/sha256.ts"
 import { wellFormed } from "#compiler/core/text.ts"
 import {
@@ -44,7 +45,7 @@ import {
 import { int8Exact } from "#compiler/ir/carriers.ts"
 import { type Codebook, codeOf, variantLayout } from "#compiler/ir/codes.ts"
 import { type CalendarDate, dayNumber } from "#compiler/ir/date.ts"
-import type { ArrayExcess, LiteralBound } from "#compiler/ir/products.ts"
+import type { ArrayExcess, LiteralBound, StageBound } from "#compiler/ir/products.ts"
 import {
 	baseOf,
 	type Carrier,
@@ -1129,3 +1130,177 @@ export const binaryArray = <V>(
 /** A bound placeholder's value as its flight sends it: a text as it is, a measured array written (MeasuredArray `write`). */
 export const writtenParam = (param: BoundParam): Result.Result<Param, EncodingFailure> =>
 	typeof param === "string" ? Result.ok(param) : param.write()
+
+/**
+ * The signature of PostgreSQL's binary COPY format, `PGCOPY\n\377\r\n\0` (src/backend/commands/copyfromparse.c
+ * BinarySignature, read by ReceiveCopyBinaryHeader).
+ *
+ * @formatConstant binary COPY's 11-byte signature
+ */
+const copySignature = Uint8Array.of(
+	0x50,
+	0x47,
+	0x43,
+	0x4f,
+	0x50,
+	0x59,
+	0x0a,
+	0xff,
+	0x0d,
+	0x0a,
+	0x00
+)
+
+/** A binary COPY stream's header: its signature, its Int32 flags (0) and its Int32 header extension length (0). */
+const copyHeaderBytes = copySignature.length + int32Bytes + int32Bytes
+
+/**
+ * The Int16 field count that ends a binary COPY stream in place of a row's (copyfromparse.c CopyFromBinaryOneRow).
+ *
+ * @formatConstant binary COPY's file trailer
+ */
+const copyTrailer = -1
+
+/** One column of the rows a binary COPY carries: its element's binary format and its values, one per row. */
+export interface CopyColumn {
+	readonly send: ElementSend<unknown>
+	readonly values: ArrayValues<unknown>
+}
+
+/** A piece of a binary COPY stream, in order, and whether it is the stream's last. */
+export interface CopyChunk {
+	readonly bytes: Uint8Array
+	readonly last: boolean
+}
+
+/**
+ * One reading of a binary COPY stream (CopyRows `open`): each `next` reads its following piece of at most `frame` bytes,
+ * a row longer than `frame` read in pieces of its own, until the piece that is `last`; a bytes value its caller changed
+ * since admission is refused as it is reached.
+ */
+export interface CopyStream {
+	readonly next: (frame: number) => Result.Result<CopyChunk, EncodingFailure>
+}
+
+/**
+ * The rows of one stage as a binary COPY carries them (copyRows): their count, and `open`, a new reading of their stream
+ * from its first byte, so a flight sent again reads them again.
+ */
+export interface CopyRows {
+	readonly count: number
+	readonly open: () => CopyStream
+}
+
+/**
+ * The binary COPY stream (copyfromparse.c CopyReadBinaryData) of `count` rows of `input`, or, before any byte of it is
+ * written, its StageBound where `count` passes the int4 its ordinal is: each row its place among them, from 1, as an
+ * int4, the type generate_subscripts gives the ordinal the Bind form reads, then each column's value at that place in
+ * its element's binary format, the same bytes its array's element holds (`writtenArray`). The stream's bytes do not
+ * depend on how it is cut: a COPY reads them as one stream, whatever its CopyData messages' bounds (copyfromparse.c
+ * CopyGetData). A bytes value its caller changed since admission is refused as byteaChanged at `input`.
+ */
+export const copyRows = (
+	input: string,
+	count: number,
+	columns: ReadonlyArray<CopyColumn>
+): Result.Result<CopyRows, StageBound> =>
+	count > int4Max
+		? Result.err({ _tag: "StageBound", input, count, limit: int4Max })
+		: Result.ok({ count, open: () => copyStream(input, count, columns) })
+
+/** A stage's rows of none: its stream the header and the trailer, which a COPY of any stage reads as no row. */
+export const noCopyRows: CopyRows = { count: 0, open: () => copyStream("", 0, []) }
+
+/** One reading of copyRows's stream (CopyStream), from its header on. */
+const copyStream = (
+	input: string,
+	count: number,
+	columns: ReadonlyArray<CopyColumn>
+): CopyStream => {
+	const fields = 1 + columns.length
+	/** Each column's element length at the row being measured, so a row's lengths are counted once. */
+	const lengths = new Int32Array(columns.length)
+	let row = 0
+	let started = false
+	let ended = false
+	/** A row longer than a frame, written whole, and how much of it has been read. */
+	let long: { readonly bytes: Uint8Array; at: number } | undefined
+	const rowBytes = (place: number): number => {
+		let n = int16Bytes + int32Bytes + int32Bytes
+		for (let c = 0; c < columns.length; c += 1) {
+			const column = defined(columns[c], "a stage's column")
+			const length = column.send.bytes(defined(column.values.at(place), "a column's value"))
+			lengths[c] = length
+			n += int32Bytes + length
+		}
+		return n
+	}
+	/** Writes the row at `place`, its lengths the ones rowBytes just counted. */
+	const writeRow = (place: number, out: BinaryOut): Result.Result<void, EncodingFailure> => {
+		out.int16(fields)
+		out.int32(int32Bytes)
+		out.int32(place + 1)
+		for (let c = 0; c < columns.length; c += 1) {
+			const column = defined(columns[c], "a stage's column")
+			out.int32(defined(lengths[c], "each element's length counted"))
+			const refused = column.send.write(defined(column.values.at(place), "a column's value"), out)
+			if (!refused.ok) {
+				return Result.err(encodeFailure(refused.error, slotPlace(input)))
+			}
+		}
+		return Result.ok(undefined)
+	}
+	const fromLong = (held: { readonly bytes: Uint8Array; at: number }, frame: number): CopyChunk => {
+		const bytes = held.bytes.subarray(held.at, held.at + frame)
+		held.at += bytes.length
+		if (held.at === held.bytes.length) {
+			long = undefined
+		}
+		return { bytes, last: false }
+	}
+	return {
+		next: (frame) => {
+			if (ended) {
+				return defect("a binary COPY stream read past its last piece")
+			}
+			if (long !== undefined) {
+				return Result.ok(fromLong(long, frame))
+			}
+			const out = new BinaryOut(Math.max(frame, copyHeaderBytes + int16Bytes))
+			if (!started) {
+				out.raw(copySignature)
+				out.int32(0)
+				out.int32(0)
+				started = true
+			}
+			while (row < count) {
+				const n = rowBytes(row)
+				if (out.at + n <= out.bytes.length) {
+					const wrote = writeRow(row, out)
+					if (!wrote.ok) {
+						return wrote
+					}
+					row += 1
+					continue
+				}
+				if (out.at > 0) {
+					return Result.ok({ bytes: out.bytes.subarray(0, out.at), last: false })
+				}
+				const whole = new BinaryOut(n)
+				const wrote = writeRow(row, whole)
+				if (!wrote.ok) {
+					return wrote
+				}
+				row += 1
+				long = { bytes: whole.bytes, at: 0 }
+				return Result.ok(fromLong(long, frame))
+			}
+			if (out.at + int16Bytes > out.bytes.length) {
+				return Result.ok({ bytes: out.bytes.subarray(0, out.at), last: false })
+			}
+			out.int16(copyTrailer)
+			ended = true
+			return Result.ok({ bytes: out.bytes.subarray(0, out.at), last: true })
+		}
+	}
+}
