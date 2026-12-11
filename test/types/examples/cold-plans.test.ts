@@ -43,7 +43,7 @@ const countedEntries: ReadonlyArray<
 	["billing cashier pay", { plans: 16, compiles: 4 }],
 	["books bookkeeper record", { plans: 16, compiles: 5 }],
 	["drive drive_reader folderSizes", { plans: 10, compiles: 2 }],
-	["metering meter charge", { plans: 41, compiles: 9 }],
+	["metering meter charge", { plans: 40, compiles: 9 }],
 	["rooms front_desk book", { plans: 11, compiles: 3 }],
 	["school registrar myCourses", { plans: 10, compiles: 2 }],
 	["shop clerk cancel", { plans: 11, compiles: 4 }],

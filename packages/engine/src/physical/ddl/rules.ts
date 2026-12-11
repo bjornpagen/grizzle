@@ -172,6 +172,7 @@ import {
 	derived,
 	distinctCore,
 	eq,
+	countStar,
 	exists,
 	firstNonNull,
 	ge,
@@ -193,6 +194,7 @@ import {
 	select,
 	setOperation,
 	simpleSelect,
+	subquery,
 	targetAs,
 	types,
 	whenExists,
@@ -2744,18 +2746,53 @@ export const addRules = (
 				simpleSelect(
 					[],
 					[
-						{ kind: "table", table: installed, alias: "r1" },
+						{ kind: "table", table: installed, alias: "standing" },
 						{
 							kind: "function",
 							call: call("unnest", [{ kind: "plVar", name: selection.variable }]),
-							alias: "r2",
+							alias: "written",
 							columns: { kind: "named", names: [], ordinality: false },
 							lateral: false,
 							rows: "operand"
 						}
 					],
-					mapNonEmpty(imageOf("added"), (c) => eq(col("r1", c), col("r2", c)))
+					mapNonEmpty(imageOf("added"), (c) => eq(col("standing", c), col("written", c)))
 				)
+			)
+		/**
+		 * The violation a block of news refuses: a row of `candidates`, the probe's, while a written row of its news still
+		 * stands (`stands`), one query, `SELECT WHERE CASE WHEN (SELECT count(*) FROM (<candidates>)) > 0 THEN <stands>
+		 * ELSE false END`. PostgreSQL plans it whole as the block first runs it, its candidates planned for all their rows
+		 * as the PERFORM of them alone was (subselect.c make_subplan, an expression sub-link's tuple fraction 0), and runs
+		 * the test of `stands`, an InitPlan the CASE alone reads, only where a candidate stands (nodeSubplan.c
+		 * ExecSetParamPlan, run as its parameter is first read): so the block plans the same expressions whatever its rows
+		 * hold, a probe and its test of FOUND, and a write that breaks no rule runs no test of what stands.
+		 */
+		const violation = (candidates: OperandSelect, stands: Expr): OperandSelect =>
+			simpleSelect(
+				[],
+				[],
+				[
+					{
+						kind: "case",
+						whens: [
+							{
+								when: gt(
+									subquery(writtenSublink, () =>
+										simpleSelect(
+											[{ expr: countStar(), name: { kind: "derived" } }],
+											[{ kind: "derived", query: candidates, alias: "candidates", lateral: false }],
+											[]
+										)
+									),
+									lit.int(0, types.bigint)
+								),
+								result: stands
+							}
+						],
+						else: lit.bool(false)
+					}
+				]
 			)
 		/** Each rule's block of each side it reads (identity.rowProbeBlock): its function, and the selections it takes. */
 		const blocks = held.flatMap(({ rule, probed, rt }) =>
@@ -2781,23 +2818,13 @@ export const addRules = (
 				const params: NonEmptyReadonlyArray<DeltaSelection> = [p0, ...ps]
 				const ofNews = params.find((p) => p.side === "added")
 				const body: PlStatement = whenFound(
-					compiled.statement,
 					side === "added"
-						? [
-								{
-									kind: "if",
-									branches: [
-										{
-											condition: standing(
-												defined(ofNews, "a block of news takes a selection of news")
-											),
-											body: [raise]
-										}
-									],
-									else: []
-								}
-							]
-						: [raise]
+						? violation(
+								compiled.statement,
+								standing(defined(ofNews, "a block of news takes a selection of news"))
+							)
+						: compiled.statement,
+					[raise]
 				)
 				const named = identity.rowProbeBlock(
 					installedTrigger(b.model, rule),

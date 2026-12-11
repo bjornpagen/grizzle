@@ -80,20 +80,14 @@ export const aCallMakesNoMoreStatementEntriesThanItsPlannedBound = property.exha
 							 * read's its window's; a write's count of the writes it made and the texts its own statements
 							 * sent (realizedQueriesOf), its frame's and what the graph reaches counted by grizzle: its count
 							 * is exactly its entries, total and at every user and level, so the graph decides every branch
-							 * the call met, for every call that succeeds but a session's
-							 * first insert of a member a rule over a query reads as a child, whose row probe re-checks a
-							 * candidate violation only where its violation query found one (`IF FOUND THEN IF EXISTS`), the
-							 * query's own answer, which no realization carries. A refused call stops at its RAISE, its
-							 * budget the bound's. Each of those is held to its count as it ran as an upper bound.
+							 * the call met, for every call that succeeds, a row probe's among them, whose test of a news row
+							 * still standing is part of its one query (physical/ddl/rules.ts violation). A refused call stops
+							 * at its RAISE, its budget the bound's, held to its count as it ran as an upper bound.
 							 */
 							const realized = made.realized
 							assert.ok(realized.kind === "counted", `${call.program} is counted as it ran`)
 							const exact = realized.entries
-							const rechecks =
-								call.program === "insertAll" &&
-								which === "a session's first call" &&
-								Arr.some(s.members, (m) => m.child)
-							const exactly = made.outcome === "succeeds" && !rechecks
+							const exactly = made.outcome === "succeeds"
 							assert.ok(
 								exactly ? total === exact.queries : total <= exact.queries,
 								`${call.program}, ${form}, made ${String(total)} entries where its count as it ran is ${String(exact.queries)}: ${texts}`
@@ -141,9 +135,25 @@ export const aCallMakesNoMoreStatementEntriesThanItsPlannedBound = property.exha
 				reason:
 					"insertAll's first call that succeeds made 30 entries where its count as it ran was 32, 6 as the owner at the top level where 8 were counted: the walk took the rule judge's nested-firing branch (`IF pg_trigger_depth() > 1`, its marker's INSERT and DELETE, 383dcc40), which a judge a call's COMMIT fires never runs",
 				since: "2026-12-11"
+			},
+			{
+				token: ReplayToken(
+					"test/pg/plan-bounds/planned-queries.test.ts#aCallMakesNoMoreStatementEntriesThanItsPlannedBound:-:1.1.0.1.0"
+				),
+				reason:
+					"insertAll's first call that succeeds, a child member a rule over a query reads, made 16 entries where its count as it ran was 17: the row probe's recheck (`IF FOUND THEN IF EXISTS`) ran only where its candidates query found a row, the data's answer, which no realization carries; the recheck is now part of the probe's one query (physical/ddl/rules.ts violation)",
+				since: "2026-12-11"
 			}
 		],
 		kills: [
+			{
+				file: "packages/engine/src/physical/ddl/rules.ts",
+				original:
+					'\t\t\t\t\t\t? violation(\n\t\t\t\t\t\t\t\tcompiled.statement,\n\t\t\t\t\t\t\t\tstanding(defined(ofNews, "a block of news takes a selection of news"))\n\t\t\t\t\t\t\t)\n\t\t\t\t\t\t: compiled.statement,\n\t\t\t\t\t[raise]\n',
+				replacement:
+					'\t\t\t\t\t\t? compiled.statement\n\t\t\t\t\t\t: compiled.statement,\n\t\t\t\t\tside === "added"\n\t\t\t\t\t\t? [{ kind: "if", branches: [{ condition: standing(defined(ofNews, "a block of news takes a selection of news")), body: [raise] }], else: [] }]\n\t\t\t\t\t\t: [raise]\n',
+				why: "The row probe's recheck stands apart again, an IF run only where its candidates query found a row: a session's first insert of a child member, which finds none, makes one entry fewer than its count as it ran (the kept case 1.1.0.1.0)."
+			},
 			{
 				file: "packages/engine/src/physical/planned/graph.ts",
 				original: '\t\trunner.fires === "deferred" &&\n',
