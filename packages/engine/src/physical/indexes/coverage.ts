@@ -190,6 +190,7 @@ const lawStated = (keys: LawIndexKeys): StatedKeys => {
 	const equalities = keys.fixed.flat().map((): EntryRole => "equality")
 	switch (keys.kind) {
 		case "equality":
+		case "led":
 			return { blocks: mapNonEmpty(keys.fixed, block), roles: equalities }
 		case "ranged":
 			return {
@@ -645,8 +646,41 @@ const btreeAccessPlacements = (
 /** A request's placements, its keys those it states over `columns`, read once from its access method, role and use: a
  * row equality binds the row of its columns, a GiST request binds every column, an HNSW request asks the nearest
  * vectors, a law's B-tree probe looks its fixed columns up by equality and ranges the rest within them, and a workload
- * B-tree request needs what its use does. */
+ * B-tree request needs what its use does; a led probe is served besides by any index one of its keys leads
+ * (`ledPlacements`). */
 const placementsOf = (
+	request: IndexRequest,
+	keys: Keys,
+	blocks: NonEmptyReadonlyArray<Block>,
+	roles: ReadonlyArray<EntryRole>,
+	columns: Columns,
+	label: string
+): Placements => {
+	const placements = methodPlacements(request, keys, blocks, roles, columns, label)
+	return request.role === "lawMaintenance" && request.keys.kind === "led"
+		? { own: placements.own, others: [...placements.others, ...ledPlacements(keys, columns)] }
+		: placements
+}
+
+/**
+ * The placements of an index one key of a led probe leads (ir/law.ts LawIndexKeys `led`): a B-tree's or a hash index's
+ * whose first key it is, or a GiST index's where it holds one of many values (`gistLed`), so the probe's scan reads the
+ * rows of its value of that key and PostgreSQL rechecks its other keys on them. A range leads none: its probe binds it
+ * by equality, which a GiST index led by it serves only as its own placement does.
+ */
+const ledPlacements = (keys: Keys, columns: Columns): ReadonlyArray<IndexPlacement> =>
+	keys.flatMap((k): ReadonlyArray<IndexPlacement> =>
+		columns.holds(k.column) === "range"
+			? []
+			: [
+					{ kind: "blocks", method: "btree", blocks: [[k]], directed: "undirected" },
+					{ kind: "blocks", method: "hash", blocks: [[k]], directed: "undirected" },
+					...gistLed([[k]], columns)
+				]
+	)
+
+/** A request's placements by its access method, role and use (`placementsOf`), before a led probe's. */
+const methodPlacements = (
 	request: IndexRequest,
 	keys: Keys,
 	blocks: NonEmptyReadonlyArray<Block>,

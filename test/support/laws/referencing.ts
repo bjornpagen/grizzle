@@ -1,6 +1,6 @@
 /**
- * Every foreign key an installation drafts into a target a write changes is served on its referencing side, read off
- * the drafted DDL alone: some
+ * Every foreign key an installation drafts is served on its referencing side, read off the drafted DDL alone. Into a
+ * target a write changes, some
  * index of its relation leads with exactly the referencing columns that pair with a key of its target, in any order,
  * or is a unique one all of whose columns are among its referencing columns. A key of the target is a unique B-tree of
  * the target whose columns are all referenced; the referenced columns themselves, which PostgreSQL requires a unique
@@ -25,8 +25,10 @@
  * expectedOf).
  *
  * A foreign key into a closed target, a table its immutability guard fires on the rows of (physical/ddl/immutable.ts),
- * needs none: no write deletes or re-keys a row of it, so its RI trigger never probes the referencing side, and the law
- * model plans no index there (laws/model/plan.ts ReverseProbe).
+ * needs some index of its relation one of its referencing columns leads: no write deletes or re-keys a row of it, so
+ * its RI trigger probes the referencing side only at a migration's statement under a lifted guard, once per row it
+ * deletes, which an index scan of one referencing value's rows serves and a Seq Scan of the whole relation does not
+ * (laws/model/plan.ts ReverseProbe, ir/law.ts LawIndexKeys `led`).
  */
 import { assert } from "@bjornpagen/testing/assert"
 import { Array as Arr } from "effect"
@@ -218,6 +220,11 @@ const keyedRuns = (
 	]
 }
 
+/** Whether one of `columns` leads `index`: a probe into a closed target, which reads the rows of its value (the
+ * header). */
+const ledByOne = (index: DraftedIndex, columns: ReadonlyArray<string>): boolean =>
+	index.method !== "hnsw" && Arr.some(Arr.take(index.columns, 1), (c) => Arr.contains(columns, c))
+
 /** Whether `index` serves the probe of `r` (the header). */
 const serves = (
 	index: DraftedIndex,
@@ -228,18 +235,18 @@ const serves = (
 	(index.unique && index.method === "btree" && within(index.columns, r.columns))
 
 /**
- * Every foreign key the statements draft into a target a write changes that no index of its relation serves (the header), each as `<name> on
+ * Every foreign key the statements draft that no index of its relation serves (the header), each as `<name> on
  * <table> (<columns>)`: none where the property holds.
  */
 const unservedReferences = (statements: ReadonlyArray<SqlStatement>): ReadonlyArray<string> => {
 	const { indexes, references, constants, guarded, closed } = drafted(statements)
 	return Arr.flatMap(references, (stated) => {
-		if (closed.has(stated.target)) {
-			return []
-		}
 		const r = variable(stated, constants)
-		const runs = keyedRuns(r, indexes.get(r.target) ?? [], guarded)
-		return Arr.some(indexes.get(r.table) ?? [], (index) => serves(index, r, runs))
+		const servedBy = closed.has(stated.target)
+			? (index: DraftedIndex) => ledByOne(index, r.columns)
+			: (index: DraftedIndex) =>
+					serves(index, r, keyedRuns(r, indexes.get(r.target) ?? [], guarded))
+		return Arr.some(indexes.get(r.table) ?? [], servedBy)
 			? []
 			: [`${r.name} on ${r.table} (${Arr.join(r.columns, ", ")})`]
 	})
@@ -250,5 +257,5 @@ export const assertReferencesServed = (statements: ReadonlyArray<SqlStatement>):
 	assert.deepEqual(
 		unservedReferences(statements),
 		[],
-		"every foreign key's referencing columns into a target a write changes that pair with a key of its target lead an index of its relation, or hold a unique one's"
+		"every foreign key's referencing columns into a target a write changes that pair with a key of its target lead an index of its relation, or hold a unique one's; into a closed target, one of them leads an index of its relation"
 	)

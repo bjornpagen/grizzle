@@ -33,7 +33,7 @@ import {
 	mapInput,
 	opposite
 } from "#compiler/core/order.ts"
-import { fewestSharingGroups } from "#compiler/ir/chains.ts"
+import { fewestLeads, fewestSharingGroups } from "#compiler/ir/chains.ts"
 import { isByteaDesc } from "#compiler/ir/desc.ts"
 import { type LawIndexRequest, reverseColumns } from "#compiler/ir/law.ts"
 import {
@@ -296,7 +296,7 @@ export const reverseRequests = (b: InstallBuilder): ReadonlyArray<AskedIndexRequ
 			request: {
 				relation: n.relation.name,
 				keys: {
-					kind: "equality",
+					kind: n.target === "changing" ? "equality" : "led",
 					fixed: [
 						mapNonEmpty(columns, (column) => ({
 							column,
@@ -1025,28 +1025,66 @@ const planOver = (
 				hold(created)
 				return created
 			}
-			const chained = relationPlan.flatMap((entry) => {
-				const c = chainedOf(entry)
-				return c === undefined ? [] : [c]
-			})
-			for (const [at, entry] of relationPlan.entries()) {
-				if (chainedOf(entry) !== undefined || land(entry)) {
-					continue
+			/** Lands each of `entries` or creates its index: every request no chain cover plans in order, each drafted
+			 * reading ahead among `entries` alone, then the chained requests no planned index serves, together. */
+			const planEach = (entries: ReadonlyArray<Planned>): void => {
+				const chained = entries.flatMap((entry) => {
+					const c = chainedOf(entry)
+					return c === undefined ? [] : [c]
+				})
+				for (const [at, entry] of entries.entries()) {
+					if (chainedOf(entry) !== undefined || land(entry)) {
+						continue
+					}
+					const own = candidatesOf.get(entry.request.relation) ?? []
+					create(entry, draftFor(entry, ahead(at, entries, own)), plannedRoles(entry))
+					invariant(land(entry), `the index created for the ${entry.label} serves it`)
 				}
-				const own = candidatesOf.get(entry.request.relation) ?? []
-				create(entry, draftFor(entry, ahead(at, relationPlan, own)), plannedRoles(entry))
-				invariant(land(entry), `the index created for the ${entry.label} serves it`)
+				const unserved = chained.filter(({ entry }) => !land(entry))
+				for (const chain of chainsOf(unserved)) {
+					const host = create(chain.members[0], chain.draft, chain.roleOf)
+					for (const entry of chain.members) {
+						invariant(
+							host === undefined ? land(entry) : landOn(host, entry),
+							`the index of the chain of the ${entry.label} serves it`
+						)
+					}
+				}
 			}
-			const unserved = chained.filter(({ entry }) => !land(entry))
-			for (const chain of chainsOf(unserved)) {
-				const host = create(chain.members[0], chain.draft, chain.roleOf)
-				for (const entry of chain.members) {
-					invariant(
-						host === undefined ? land(entry) : landOn(host, entry),
-						`the index of the chain of the ${entry.label} serves it`
+			/**
+			 * Lands each led probe of `entries` (ir/law.ts LawIndexKeys `led`) on an index one of its keys leads, once
+			 * every other request of its relation has its index: the B-tree probes no index serves take one index for
+			 * each of the fewest keys that meet them all (ir/chains.ts fewestLeads), led by it, as the law model counts
+			 * them (laws/model/plan.ts takingShared), each drafted as the first probe holding that key and the probes
+			 * it meets landing on it; then any other, a PERIOD reference's GiST probe or a hash probe, as `planEach`
+			 * plans it, where no B-tree created here serves it.
+			 */
+			const planLed = (entries: ReadonlyArray<Planned>): void => {
+				const planned = (entry: Planned): boolean =>
+					(candidatesOf.get(entry.request.relation) ?? []).some((c) => serves(c.index, entry))
+				const chained = entries.flatMap((entry) => {
+					const c = chainedOf(entry)
+					return c === undefined || planned(entry) ? [] : [c]
+				})
+				for (const lead of fewestLeads(keyIdentity)(chained.map((c) => c.blocks[0]))) {
+					const meeting = chained.filter(
+						(c) => c.blocks[0].some((k) => sameKey(k, lead)) && !planned(c.entry)
 					)
+					const [first] = meeting
+					if (first !== undefined) {
+						create(
+							first.entry,
+							{ method: "btree", blocks: first.blocks, leaders: [lead], orders: [] },
+							plannedRoles(first.entry)
+						)
+					}
 				}
+				planEach(entries)
 			}
+			const led = (entry: Planned): boolean =>
+				entry.request.role === "lawMaintenance" && entry.request.keys.kind === "led"
+			planEach(relationPlan.filter((entry) => !led(entry)))
+			planLed(relationPlan.filter(led))
 		}
 		/** The reference a plan names `index` by (physical/indexes/ref.ts): its schema-qualified name, its method, the
 		 * installed columns it stores as themselves in key order, a suffix key storing none and a hash index, which holds

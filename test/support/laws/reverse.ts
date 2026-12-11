@@ -134,7 +134,7 @@ type Expected =
  * The rule restated: the longest leading run of the bounded columns, in order, whose entry fits, its columns NULL-able
  * when the source is a selection; else a hash index on the first column whose type a hash index takes, any but a set.
  */
-const expectedOf = (c: ReverseCase): Expected => {
+export const expectedOf = (c: ReverseCase): Expected => {
 	const bounded = Arr.flatMap(c.types, (t, i) => {
 		const datum = datumOf(t)
 		return datum === undefined ? [] : [{ i, datum }]
@@ -246,7 +246,7 @@ export const reverseCaseGen: Gen<ReverseCase> = weighted<ReverseCase>([
 ])
 
 /** A case's referencing columns' names, by position. */
-const columnNames = (c: ReverseCase): Arr.NonEmptyReadonlyArray<string> =>
+export const columnNames = (c: ReverseCase): Arr.NonEmptyReadonlyArray<string> =>
 	Arr.map(c.types, (_, i) => `c${i}`)
 
 /** The positions of a case's columns of a type with no bound. */

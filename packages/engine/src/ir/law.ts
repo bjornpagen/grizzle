@@ -847,10 +847,15 @@ export type LawKeyBlock = NonEmptyReadonlyArray<LawEqualityKey>
  * The keys of a law's index request, in order: the blocks its probe binds by equality (`fixed`), then each key it
  * ranges within the rows they find, a range's column or a suffix key, a block of its own after them (`ranged`): its
  * index reads the range within the rows the equalities find, which no index it leads does. An equality probe binds at
- * least one block and ranges nothing; a ranged probe ranges at least one key past any blocks it binds.
+ * least one block and ranges nothing; a ranged probe ranges at least one key past any blocks it binds. A led probe
+ * (`led`) binds one block by equality and is served by any index one of its keys leads, as well as by an equality
+ * probe's: a foreign key's reverse probe into a target no write changes (laws/model/plan.ts ReverseProbe), which
+ * PostgreSQL runs only at a migration's statement under a lifted guard, an index scan of the rows of one referencing
+ * value where a seq scan of the whole relation would read every row once per deleted target row.
  */
 export type LawIndexKeys =
 	| { readonly kind: "equality"; readonly fixed: NonEmptyReadonlyArray<LawKeyBlock> }
+	| { readonly kind: "led"; readonly fixed: readonly [LawKeyBlock] }
 	| {
 			readonly kind: "ranged"
 			readonly fixed: ReadonlyArray<LawKeyBlock>
@@ -1079,7 +1084,15 @@ type NativeBody =
 			/** The index over a foreign key's referencing columns, which its reverse probe reads (ReverseIndexOn). */
 			readonly kind: "ReverseIndex"
 			readonly relation: RelationInfo
+			/** Whether a write changes the foreign key's target (laws/model/plan.ts ReverseProbe): into one that does, its
+			 * probe's own index or one serving it as such; into one none does, any index one of its columns leads
+			 * (LawIndexKeys `led`). */
+			readonly target: ReverseTarget
 	  } & ReverseIndexOn)
+
+/** Whether a write changes a foreign key's target, which its reverse probe runs at a delete or re-key of (plan.ts
+ * ReverseProbe). */
+export type ReverseTarget = "changing" | "unchanging"
 
 /**
  * The index a reverse probe reads by its method: a B-tree over a leading run of the referencing columns whose entry is

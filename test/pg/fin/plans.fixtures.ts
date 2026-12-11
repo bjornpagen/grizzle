@@ -26,6 +26,7 @@ import { completeInstallOptions } from "#compiler/physical/complete.ts"
 import { drawn as drawnField, int4, natural } from "#compiler/public/fields.ts"
 import { fin, on, ordered, relation, schema } from "#compiler/public/schema.ts"
 import { installationsOf, rostersOf } from "#compiler/schema/own.ts"
+import { keyTermText } from "#compiler/sql/requests.ts"
 import { nodeBatchParams, nodeBatchSql, RELATIONS, Trees } from "#test/pg/fin/tree.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { fixtureInstallation } from "#test/support/compile.ts"
@@ -235,8 +236,9 @@ export const plansFamily = seededFamilyTemplate(import.meta, "ordered", "plans f
 
 /**
  * An ordered family over a closed owner: its holding reference is a foreign key of the member's group into the owner's
- * key, which no write deletes or re-keys, so PostgreSQL checks it only at a member's write and the law model plans no
- * reverse index for it.
+ * key, which no write deletes or re-keys, so PostgreSQL probes the members by it only at a migration's statement under a
+ * lifted guard, and the law model plans its reverse index into an unchanging target, served by any index the group
+ * leads (laws/model/plan.ts ReverseProbe): the family key (g, at).
  */
 const closedOwner = relation("Owner", { id: int4, n: drawnField(natural) }, ["id"])
 const closedMember = relation("Member", { member: int4, g: int4, at: drawnField(natural) }, [
@@ -248,8 +250,14 @@ const closedFamily = schema(
 	[ordered(on(closedMember, "g", "at"), fin(closedOwner, "n"))]
 )
 
-/** The column lists of the reverse indexes the law model plans on the closed family's member, each by its columns' names. */
-export const closedMemberReverseIndexes: ReadonlyArray<ReadonlyArray<string>> = (() => {
+/**
+ * What the closed family's installation holds on its member: each reverse index the law model plans there, its target
+ * and its columns' names, and the indexes the installation creates there beyond its keys, each by its columns' names.
+ */
+export const closedMemberIndexes: {
+	readonly reverse: ReadonlyArray<string>
+	readonly created: ReadonlyArray<ReadonlyArray<string>>
+} = (() => {
 	const owned = succeeded(ownedInput(closedFamily), "the closed family's schema")
 	const installation = succeeded(
 		fixtureInstallation(
@@ -265,9 +273,23 @@ export const closedMemberReverseIndexes: ReadonlyArray<ReadonlyArray<string>> = 
 		),
 		"the closed family compiles"
 	)
-	return Arr.flatMap(installation.laws.natives, (n) =>
-		n.object.kind === "ReverseIndex" && n.object.relation.name === "Member"
-			? [Arr.map(reverseColumns(n.object), (c) => (c.kind === "field" ? c.field.name : c.column))]
-			: []
-	)
+	return {
+		reverse: Arr.flatMap(installation.laws.natives, (n) =>
+			n.object.kind === "ReverseIndex" && n.object.relation.name === "Member"
+				? [
+						`${n.object.target} (${Arr.join(
+							Arr.map(reverseColumns(n.object), (c) =>
+								c.kind === "field" ? c.field.name : c.column
+							),
+							", "
+						)})`
+					]
+				: []
+		),
+		created: Arr.flatMap(installation.indexes, (x) =>
+			x.relation === "Member" && x.index.kind === "created"
+				? [Arr.map(x.keys, (key) => keyTermText(key.column))]
+				: []
+		)
+	}
 })()

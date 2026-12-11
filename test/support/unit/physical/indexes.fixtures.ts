@@ -988,7 +988,9 @@ export const restated = (r: IndexRequest): IndexRequest => {
 			keys:
 				r.keys.kind === "equality"
 					? { kind: "equality", fixed: Arr.map(r.keys.fixed, reversed) }
-					: { ...r.keys, fixed: Arr.map(r.keys.fixed, reversed) }
+					: r.keys.kind === "led"
+						? { kind: "led", fixed: [reversed(r.keys.fixed[0])] }
+						: { ...r.keys, fixed: Arr.map(r.keys.fixed, reversed) }
 		}
 	}
 	return { ...r, keys: { equality: Arr.reverse(r.keys.equality), ordered: r.keys.ordered } }

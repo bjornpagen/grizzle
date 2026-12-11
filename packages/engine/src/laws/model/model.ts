@@ -286,19 +286,37 @@ type Merged =
 	  }
 
 /**
- * A merged object as a later plan of it, `object`, leaves it: a foreign key immediate where that plan's is, else as it
- * was. Its identity holds no deferral (`nativeIdentity`), so a stated containment the schema-wide rule holds immediate
- * and a lowered rule's part deferred to COMMIT over its columns are one constraint, and an immediate one refuses every
- * state a deferred one over its columns does, earlier, so it holds both laws; its law list is the entry's own.
+ * A merged object as a later plan of it, `object`, leaves it: a foreign key immediate where that plan's is, and a
+ * reverse index into a changing target where that plan's is, else as it was. Its identity holds no deferral and no
+ * target (`nativeIdentity`), so a stated containment the schema-wide rule holds immediate and a lowered rule's part
+ * deferred to COMMIT over its columns are one constraint, and an immediate one refuses every state a deferred one over
+ * its columns does, earlier, so it holds both laws; and one index over a reverse probe's columns serves the probes of
+ * every foreign key over them, which a changing target's needs as its own (plan.ts ReverseProbe). Its law list is the
+ * entry's own.
  */
-const replanned = (entry: Merged, object: TableNative): Merged =>
-	entry.kind === "native" &&
-	entry.object.kind === "ForeignKey" &&
-	entry.object.deferrable &&
-	object.kind === "ForeignKey" &&
-	!object.deferrable
-		? { ...entry, object: { ...entry.object, deferrable: false } }
-		: entry
+const replanned = (entry: Merged, object: TableNative): Merged => {
+	if (entry.kind !== "native") {
+		return entry
+	}
+	const known = entry.object
+	if (
+		known.kind === "ForeignKey" &&
+		known.deferrable &&
+		object.kind === "ForeignKey" &&
+		!object.deferrable
+	) {
+		return { ...entry, object: { ...known, deferrable: false } }
+	}
+	if (
+		known.kind === "ReverseIndex" &&
+		known.target === "unchanging" &&
+		object.kind === "ReverseIndex" &&
+		object.target === "changing"
+	) {
+		return { ...entry, object: { ...known, target: "changing" } }
+	}
+	return entry
+}
 
 /** A primary key's planned object as the model holds it, discharging `lawIds`, each column a field. */
 const primaryNative = (
@@ -1381,12 +1399,12 @@ class Specializer {
 			}
 		}
 		/** A held native as placed, and a foreign key's reverse index beside it where its relation is an ordinary one
-		 * (`#held`) and a write changes its target (plan.ts ReverseProbe). */
+		 * (`#held`), served by its target (plan.ts ReverseProbe). */
 		const placedOf = (n: NativePlan, plan: LawPlan): ReadonlyArray<PlacedNative> => {
 			const own = place(n, plan)
 			return (n.kind === "ForeignKey" || n.kind === "PeriodForeignKey") &&
 				this.ordinary.has(n.relation.name)
-				? [own, ...reverseIndexOf(n)]
+				? [own, reverseIndexOf(n)]
 				: [own]
 		}
 		const placed = plans.map((plan) => ({
@@ -1933,6 +1951,7 @@ class Specializer {
 						return {
 							kind: "ReverseIndex",
 							relation: n.relation,
+							target: n.target,
 							method: n.method,
 							columns: mapNonEmpty(n.columns, (c) => this.#column(c)),
 							lawIds
@@ -1941,6 +1960,7 @@ class Specializer {
 						return {
 							kind: "ReverseIndex",
 							relation: n.relation,
+							target: n.target,
 							method: n.method,
 							scalars: n.scalars.map((c) => this.#column(c)),
 							range: this.#column(n.range),
@@ -1950,6 +1970,7 @@ class Specializer {
 						return {
 							kind: "ReverseIndex",
 							relation: n.relation,
+							target: n.target,
 							method: n.method,
 							columns: [this.#column(n.columns[0])],
 							lawIds
@@ -2196,7 +2217,7 @@ const isKeyLaw = (law: TheoryLaw): boolean =>
  * a column set a key law plans keeps the order its first plan gives it, a declared key the order its plan gives it
  * (plan.ts keyedApart: its fields the primary key does not hold first); any other,
  * which only references land on, takes of the orders its plans name the one that leads the most of its relation's
- * reverse probes (plan.ts uniqueOrder), the first plan's at a tie, so a probe a UNIQUE can lead takes no B-tree of its
+ * reverse probes, a led probe's by any one of its columns (plan.ts uniqueOrder), the first plan's at a tie, so a probe a UNIQUE can lead takes no B-tree of its
  * own, as the reference choice counts it (plan.ts takingShared). A UNIQUE over a primary key's set merges into the
  * primary key, seeded first, whatever its order. A column set is its KeyColumnSet over the columns as `resolve` names
  * them (ir/law.ts keyTuple), the one identity of a key the law model merges objects by (`nativeIdentity`), and two
@@ -2221,8 +2242,10 @@ const uniqueOrders = (
 			readonly orders: Array<NonEmptyReadonlyArray<PlannedColumn>>
 		}
 	>()
-	/** Each relation's B-tree reverse probes, each column set once. */
+	/** Each relation's B-tree reverse probes, into targets a write changes and into targets none changes (`led`), each
+	 * column set once. */
 	const probes = new Map<string, TupleMap<KeyTuple, NonEmptyReadonlyArray<PlannedColumn>>>()
+	const led = new Map<string, TupleMap<KeyTuple, NonEmptyReadonlyArray<PlannedColumn>>>()
 	for (const { plan, natives } of placed) {
 		for (const n of natives) {
 			if (n.kind === "Unique") {
@@ -2239,7 +2262,8 @@ const uniqueOrders = (
 				}
 			}
 			if (n.kind === "ReverseIndex" && n.method === "btree") {
-				probes
+				const into = n.target === "changing" ? probes : led
+				into
 					.getOrInsertComputed(
 						n.relation.name,
 						() => new TupleMap<KeyTuple, NonEmptyReadonlyArray<PlannedColumn>>()
@@ -2255,7 +2279,14 @@ const uniqueOrders = (
 	for (const [at, set] of sets) {
 		const [first, ...rest] = set.orders
 		if (first !== undefined && !set.keyed) {
-			chosen.set(at, choose([first, ...rest], [...(probes.get(set.relation)?.values() ?? [])]))
+			chosen.set(
+				at,
+				choose(
+					[first, ...rest],
+					[...(probes.get(set.relation)?.values() ?? [])],
+					[...(led.get(set.relation)?.values() ?? [])]
+				)
+			)
 		}
 	}
 	return (unique) => {

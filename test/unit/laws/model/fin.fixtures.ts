@@ -407,10 +407,17 @@ const checkCopies = (model: LawModel, s: Shape): void => {
 	}
 }
 
-/** Each axis's reverse index for a shape, as a set: none, every family of the box over an owner and a member no write
- * changes, so no write deletes or re-keys a row any axis references, and no reference reads its source (laws/model/
- * plan.ts ReverseProbe). */
-const expectedReverse = (_: Shape) => ({ Member: [], Owner: [] })
+/** Each axis's reverse index for a shape, as a set: the owner axis's (g…) on the member, over its referencing columns
+ * that pair with the owner's key, the predecessor's the member's own family key (g…, i), its i paired with the
+ * target's successor, so one row, and the last axis's (k…, ‹pn›) on the owner; never over a copy an axis carries,
+ * which every row referencing one target row holds alike. */
+const expectedReverse = (s: Shape) => ({
+	Member: sortText([
+		setText(group(s)),
+		setText([...group(s), s.order === "ordered" ? "at" : "‹index›"])
+	]),
+	Owner: [setText([...keys(s), "‹generated n›"])]
+})
 
 export const checkShape = (s: Shape): void => {
 	const desc = schemaOf(s)
@@ -432,12 +439,12 @@ export const checkShape = (s: Shape): void => {
 	assert.deepEqual(
 		reverseSets(model, "Member"),
 		reverse.Member,
-		"no axis on the member carries a reverse index"
+		"each axis on the member carries its reverse index"
 	)
 	assert.deepEqual(
 		reverseSets(model, "Owner"),
 		reverse.Owner,
-		"the last axis carries no reverse index"
+		"the last axis carries its reverse index"
 	)
 	checkBound(model, s)
 	checkPreds(model, s)

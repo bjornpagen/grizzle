@@ -59,7 +59,12 @@ import type {
 import type { ColumnIdent, LawId } from "#compiler/core/ids.ts"
 import type { SourceLoc } from "#compiler/core/loc.ts"
 import { type CellSide, holdsEvery, sideOf } from "#compiler/ir/cells.ts"
-import { fewestProbeIndexes, servesReverseProbe } from "#compiler/ir/chains.ts"
+import {
+	fewestLeads,
+	fewestProbeIndexes,
+	leadsLedProbe,
+	servesReverseProbe
+} from "#compiler/ir/chains.ts"
 import {
 	type CompareOp,
 	descText,
@@ -96,6 +101,7 @@ import {
 	type RangeField,
 	type RangeKeySpec,
 	rangeKeySet,
+	type ReverseTarget,
 	type StoredDerivedRelation,
 	type TheoryRelation,
 	fieldColumn,
@@ -660,7 +666,7 @@ export type NativePlan =
 			 * containment that rides it), any other foreign key the one law that plans it.
 			 */
 			readonly laws: NonEmptyReadonlyArray<LawId>
-			/** The index its reverse probe reads on its referencing side, where a write changes its target (`Reversed`). */
+			/** Its reverse probe on its referencing side and the index planned for it (`Reversed`). */
 			readonly reverse: ReverseProbe
 	  }
 	| { readonly kind: "LawColumn"; readonly column: LawColumnPlan }
@@ -675,8 +681,7 @@ export type NativePlan =
 			readonly target: RelationInfo
 			readonly pairs: NonEmptyReadonlyArray<NativePair<PlannedColumn, PlannedColumn>>
 			readonly range: NativePair<PlannedRangeColumn, PlannedRangeColumn>
-			/** The GiST index its reverse probe reads on its referencing side, where a write changes its target
-			 * (`Reversed`). */
+			/** Its reverse probe on its referencing side and the GiST index planned for it (`Reversed`). */
 			readonly reverse: ReverseProbe
 	  }
 
@@ -686,46 +691,51 @@ export type NativePlan =
  * still references it, `SELECT 1 FROM ONLY <relation> x WHERE $1 = <column> AND ... FOR KEY SHARE OF x`, once per
  * referenced row; with no index the referencing columns lead, each probe reads every row a shorter prefix selects, the
  * whole relation or a family's every member, so a statement deleting n rows reads n times as many. The law model
- * installs the index wherever a write changes the target and the referencing relation is an ordinary one
- * (`reverseIndexOf`); the index engine serves the probe by it (physical/indexes/engine.ts reverseRequests): by an index
- * whose leading columns are the referencing ones, or by a unique one all of whose columns are among them, or else
- * creates the index.
+ * installs the index wherever the referencing relation is an ordinary one (`reverseIndexOf`); the index engine serves
+ * the probe by it (physical/indexes/engine.ts reverseRequests): by an index whose leading columns are the referencing
+ * ones, or by a unique one all of whose columns are among them, or, into a target no write changes, by any index one
+ * referencing column leads (`ReverseProbe`), or else creates the index.
  */
 export type Reversed = Extract<NativePlan, { readonly kind: "ForeignKey" | "PeriodForeignKey" }>
 
 /**
  * A foreign key's reverse probe, decided by its target (law.ts RelationInfo `mutable`, the premise `targetChanges`
- * decides a containment's discharge by): into a target a write changes, the index its probe reads on its referencing
- * side; into one no write changes, none, since no write deletes or re-keys a row of it (a closed relation's facts are
- * inserted, never changed or deleted), so its RI trigger never probes the referencing side at a write, and PostgreSQL
+ * decides a containment's discharge by), and the index it is planned over on its referencing side. Into a target a
+ * write changes, the index its probe reads at that write. Into one no write changes (a closed relation's facts are
+ * inserted, never changed or deleted), its RI trigger never probes the referencing side at a write, and PostgreSQL
  * checks the key only at a source row's insert or update, by its direct probe of the referenced key's index
- * (ri_FastPathCheck). An index drafted there served no write and was one more index a key read of the referencing
- * relation could be planned by where no advice pins its plan (qti-pie's xml_slot, whose reverse index over (slots,
- * extractor, xml) a read of its primary key's (xml, extractor) range was skip-scanned through). A migration's statement
- * under a lifted guard (physical/ddl/immutable.ts GuardLift), a data step's, a custom migration's or a Structure's,
- * that deletes or re-keys an unchanging target's rows meets the RI query planned over the referencing relation's own
- * indexes, once, at that migration.
+ * (ri_FastPathCheck); a migration's statement under a lifted guard (physical/ddl/immutable.ts GuardLift), a data
+ * step's, a custom migration's or a Structure's, that deletes or re-keys its rows meets the probe once per row it
+ * deletes. That probe is served by any index of the referencing relation one of its columns leads (ir/law.ts
+ * LawIndexKeys `led`), an index scan of one referencing value's rows, and is given its own index only where none is,
+ * so no index a write never reads stands beside a key one of its columns leads (qti-pie's row 73: Child keyed
+ * (k, place), referencing Parent at (k, n), keeps its primary key alone, where an index over (n, k) was one a key read
+ * of Child could be skip-scanned through with no advice pinning its plan), and no such statement reads the whole
+ * referencing relation once per deleted row.
  */
-export type ReverseProbe =
-	| { readonly target: "unchanging" }
-	| { readonly target: "changing"; readonly index: PlannedReverse }
+export type ReverseProbe = { readonly target: ReverseTarget; readonly index: PlannedReverse }
 
-/** The reverse probe of a foreign key into `target`, its index planned by `plan` only where a write changes it. */
-const reverseProbe = (target: RelationInfo, plan: () => PlannedReverse): ReverseProbe =>
-	target.mutable ? { target: "changing", index: plan() } : { target: "unchanging" }
+/** The reverse probe of a foreign key into `target` over `index`. */
+const reverseProbe = (target: RelationInfo, index: PlannedReverse): ReverseProbe => ({
+	target: target.mutable ? "changing" : "unchanging",
+	index
+})
 
 /** A foreign key's reverse index as the native the law model installs on its referencing relation (`reverseIndexOf`). */
 export type ReverseIndexPlan = {
 	readonly kind: "ReverseIndex"
 	readonly relation: RelationInfo
+	readonly target: ReverseTarget
 } & PlannedReverse
 
-/** The reverse index a foreign key carries into a target a write changes, as the native the law model installs on its
- * referencing relation: none into one no write changes (`ReverseProbe`). */
-export const reverseIndexOf = (fk: Reversed): ReadonlyArray<ReverseIndexPlan> =>
-	fk.reverse.target === "changing"
-		? [{ kind: "ReverseIndex", relation: fk.relation, ...fk.reverse.index }]
-		: []
+/** The reverse index a foreign key carries, as the native the law model installs on its referencing relation, which
+ * the index engine serves by its target (`ReverseProbe`). */
+export const reverseIndexOf = (fk: Reversed): ReverseIndexPlan => ({
+	kind: "ReverseIndex",
+	relation: fk.relation,
+	target: fk.reverse.target,
+	...fk.reverse.index
+})
 
 /**
  * The index of a reverse probe as planned (ir/law.ts ReverseIndexOn): a B-tree's over a run of its columns, or a GiST's
@@ -1666,17 +1676,19 @@ const sameConstant = (a: ConstantColumn, b: ConstantColumn): boolean =>
 /**
  * What a relation holds whatever reference each fixed target takes (`#reference`): the column sets its keys and the
  * references into its targets keyed by their terms hold unique, the columns each reverse probe's B-tree reads
- * (`btreeRun`), a reference's into a target a write changes alone (ReverseProbe), and the law columns some side lowers to, a key's, a containment's source's, or a target's keyed by its
- * terms.
+ * (`btreeRun`), a reference's into a target a write changes (`probes`) apart from one's into a target none changes
+ * (`led`, ReverseProbe: served by any index one of its columns leads), and the law columns some side lowers to, a
+ * key's, a containment's source's, or a target's keyed by its terms.
  */
 interface Planned {
 	readonly uniques: ReadonlyArray<NonEmptyReadonlyArray<SideColumn>>
 	readonly probes: ReadonlyArray<NonEmptyReadonlyArray<SideColumn>>
+	readonly led: ReadonlyArray<NonEmptyReadonlyArray<SideColumn>>
 	readonly columns: ReadonlyArray<SideColumn>
 }
 
 /** A relation that plans nothing a reference's UNIQUE could reuse. */
-const plansNothing: Planned = { uniques: [], probes: [], columns: [] }
+const plansNothing: Planned = { uniques: [], probes: [], led: [], columns: [] }
 
 /**
  * Whether a UNIQUE over `index`, in its order, serves a reverse probe over `probe`, as the index engine places a law's
@@ -1688,10 +1700,18 @@ const servesProbe = (
 	probe: NonEmptyReadonlyArray<SideColumn>
 ): boolean => servesReverseProbe(sameSideColumn)({ keys: index, unique: true }, probe)
 
+/** Whether a UNIQUE over `index`, in its order, serves a reverse probe into a target no write changes over `probe`, as
+ * the index engine places a led probe (ir/chains.ts leadsLedProbe): one of the probe's columns leads it. */
+const leadsLed = (
+	index: NonEmptyReadonlyArray<SideColumn>,
+	probe: NonEmptyReadonlyArray<SideColumn>
+): boolean => leadsLedProbe(sameSideColumn)(index, probe)
+
 /**
  * The order a UNIQUE over one column set is installed in, of the orders `orders` the plans landing on that set name, in
- * their order: the first that serves the most of its relation's distinct reverse probes `probes` (servesReverseProbe), the
- * first plan's where none serves more. A UNIQUE holds its rows apart in any order of its columns and a foreign key
+ * their order: the first that serves the most of its relation's distinct reverse probes, `probes` into targets a write
+ * changes (servesReverseProbe) and `led` into targets none changes (leadsLedProbe), the first plan's where none serves
+ * more. A UNIQUE holds its rows apart in any order of its columns and a foreign key
  * references its column set in any order, so the order is the law model's to choose, and the one that leads a probe
  * saves the B-tree the probe would take of its own: two fixed targets over (a, b) and (b, a) under one selection land
  * on one UNIQUE, which a probe out of that selection over (a) reads only in the order (a, b). The law model installs
@@ -1702,11 +1722,14 @@ export const uniqueOrder =
 	<C>(same: (a: C, b: C) => boolean) =>
 	(
 		orders: NonEmptyReadonlyArray<NonEmptyReadonlyArray<C>>,
-		probes: ReadonlyArray<NonEmptyReadonlyArray<C>>
+		probes: ReadonlyArray<NonEmptyReadonlyArray<C>>,
+		led: ReadonlyArray<NonEmptyReadonlyArray<C>>
 	): NonEmptyReadonlyArray<C> => {
 		const serves = servesReverseProbe(same)
+		const leads = leadsLedProbe(same)
 		const served = (order: NonEmptyReadonlyArray<C>): number =>
-			probes.filter((probe) => serves({ keys: order, unique: true }, probe)).length
+			probes.filter((probe) => serves({ keys: order, unique: true }, probe)).length +
+			led.filter((probe) => leads(order, probe)).length
 		const [first, ...rest] = orders
 		return rest.reduce((best, order) => (served(order) > served(best) ? order : best), first)
 	}
@@ -1728,6 +1751,12 @@ const sideColumnKey = (c: SideColumn): string =>
  * a probe over a subset of a wider probe's columns leading that probe's index.
  */
 const probeIndexes = fewestProbeIndexes(sideColumnKey)
+
+/**
+ * The B-trees the index engine creates for led probes no index serves, each led by one of the fewest columns that meet
+ * them all (ir/chains.ts fewestLeads), as it plans them (physical/indexes/engine.ts `planLed`).
+ */
+const ledIndexes = fewestLeads(sideColumnKey)
 
 /** The items of `items` with no earlier one `same` holds of, in their order. */
 const distinct = <A>(items: ReadonlyArray<A>, same: (a: A, b: A) => boolean): ReadonlyArray<A> =>
@@ -1800,6 +1829,8 @@ const takingShared = (
 ): ReadonlyArray<NonEmptyReadonlyArray<SideColumn>> => {
 	const every = distinct(planned.probes, sameColumns)
 	const probes = every.filter((probe) => !planned.uniques.some((u) => servesProbe(u, probe)))
+	const everyLed = distinct(planned.led, sameColumns)
+	const led = everyLed.filter((probe) => !planned.uniques.some((u) => leadsLed(u, probe)))
 	const ordered = uniqueOrder(sameSideColumn)
 	const landing = (orders: NonEmptyReadonlyArray<NonEmptyReadonlyArray<SideColumn>>): Landing => ({
 		columns: orders[0],
@@ -1851,12 +1882,14 @@ const takingShared = (
 							.filter((m) => m !== l && sameColumns(m.columns, l.columns))
 							.flatMap((m) => m.orders)
 					],
-					every
+					every,
+					everyLed
 				)
 			)
 		return (
 			installed.length +
 			probeIndexes(probes.filter((probe) => !installed.some((u) => servesProbe(u, probe)))) +
+			ledIndexes(led.filter((probe) => !installed.some((u) => leadsLed(u, probe)))).length +
 			distinct(
 				landed.flatMap((l) => l.fresh),
 				sameSideColumn
@@ -2154,12 +2187,13 @@ export const referenceChoice = (
 		{
 			uniques: Array<NonEmptyReadonlyArray<SideColumn>>
 			probes: Array<NonEmptyReadonlyArray<SideColumn>>
+			led: Array<NonEmptyReadonlyArray<SideColumn>>
 			columns: Array<SideColumn>
 		}
 	>()
 	const at = (relation: string) => {
 		const known = planned.get(relation)
-		const held = known ?? { uniques: [], probes: [], columns: [] }
+		const held = known ?? { uniques: [], probes: [], led: [], columns: [] }
 		if (known === undefined) {
 			planned.set(relation, held)
 		}
@@ -2197,9 +2231,11 @@ export const referenceChoice = (
 		).entries()) {
 			const source = sideColumns(part.from)
 			appendAll(at(part.from.relation).columns, source)
-			const run = targetChanges(part.to) ? btreeRun(source) : undefined
+			const run = btreeRun(source)
 			if (run !== undefined) {
-				at(part.from.relation).probes.push(run)
+				const held = at(part.from.relation)
+				const into = targetChanges(part.to) ? held.probes : held.led
+				into.push(run)
 			}
 			const own = sideColumns(part.to)
 			const shared = fixedTargetOf(
@@ -3096,7 +3132,8 @@ export class Recognizer {
 				pairs: pairColumns(reference.columns, reference.targetColumns, containment),
 				deferral,
 				laws: [part.law],
-				reverse: reverseProbe(toRel, () =>
+				reverse: reverseProbe(
+					toRel,
 					plannedReverse(
 						this.keys,
 						sourceColumns,
@@ -3242,7 +3279,8 @@ export class Recognizer {
 				target: toRel,
 				pairs: scalars,
 				range,
-				reverse: reverseProbe(toRel, () =>
+				reverse: reverseProbe(
+					toRel,
 					plannedPeriodReverse(
 						this.keys,
 						mapNonEmpty(scalars, (p) => p.source),
@@ -3811,7 +3849,8 @@ class FamilyPlanner {
 				pairs: pairColumns(group, holding, `the holding reference of ${familyText(this.#shape())}`),
 				deferral: "deferred",
 				laws: [this.#law.id],
-				reverse: reverseProbe(this.#owner, () =>
+				reverse: reverseProbe(
+					this.#owner,
 					plannedReverse(
 						this.#keys,
 						keyed,
@@ -4165,7 +4204,8 @@ class FamilyPlanner {
 				),
 				deferral,
 				laws: [own, ...laws],
-				reverse: reverseProbe(target.relation, () =>
+				reverse: reverseProbe(
+					target.relation,
 					plannedReverse(
 						this.#keys,
 						source.keyed,
