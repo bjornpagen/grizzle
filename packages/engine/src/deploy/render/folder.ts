@@ -703,8 +703,8 @@ export const recordedStanding = (
 	const keeps = recorded.steps.map(kept)
 	const drafted = recorded.steps.flatMap((s, i) => (keeps[i] === true ? stepStatements(s) : []))
 	let next = 0
-	/** Whether the walk stands at the draft's data-step slot: past its SET CONSTRAINTS ALL IMMEDIATE, before its
-	 * reviewer re-check, if it drafts one. */
+	/** Whether the walk stands at the draft's data-step slot: past its SET CONSTRAINTS ALL IMMEDIATE, before the first
+	 * statement of its reviewer re-check, if it drafts one. */
 	let atSlot = false
 	const origins = read.map((r): StatementOrigin => {
 		const d = drafted[next]

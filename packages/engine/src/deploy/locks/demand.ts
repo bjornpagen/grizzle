@@ -3111,10 +3111,12 @@ const draftSteps = (d: Draft): ReadonlyArray<LockedStep> => {
 		case "violation":
 			return [{ kind: "check", query: d.query }]
 		case "reviewerRecheck":
-			return [
-				...d.recheck.refills.map((f) => statementStep(f.statement)),
-				...d.recheck.checks.map((c): LockedStep => ({ kind: "check", query: c.query }))
-			]
+			switch (d.part.kind) {
+				case "refill":
+					return [statementStep(d.part.refill.statement)]
+				case "checks":
+					return d.part.checks.map((c): LockedStep => ({ kind: "check", query: c.query }))
+			}
 		case "zones":
 			return []
 		case "loss":

@@ -153,6 +153,11 @@ const namedIn: Readonly<Record<QualifiedKind, ReadonlyArray<NameSpace>>> = {
 const nameKey = (namespace: NameSpace, schema: string, name: string): string =>
 	`${namespace}\u0000${schema}\u0000${name}`
 
+/** The name a statement reads or writes the rows of the table or view `name` by, in the relation namespace alone: never
+ * its row type's, which names no row of it. */
+export const relationKeyOf = (name: ObjectName): string =>
+	nameKey("relation", name.schema, name.name)
+
 /** A schema's name as a statement names it, the schema of a name it qualifies, apart from every object's (nameKey). */
 const schemaKey = (schema: string): string => `schema\u0000${schema}`
 

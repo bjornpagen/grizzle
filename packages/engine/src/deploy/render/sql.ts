@@ -30,7 +30,7 @@ import {
 	placeholderMarker,
 	reviewerRecheckMarker
 } from "#compiler/deploy/render/markers.ts"
-import { recheckBlock } from "#compiler/physical/ddl/recheck.ts"
+import { partRecheck, type RecheckPart, recheckBlock } from "#compiler/physical/ddl/recheck.ts"
 import type {
 	AlterTableAction,
 	ColumnDef,
@@ -235,6 +235,16 @@ const zoneCheck = (zones: NonEmptyReadonlyArray<string>): PlBlock => {
 	}
 }
 
+/** What a part of the reviewer re-check makes again (RecheckPart), as its marker's line says. */
+const rechecked = (part: RecheckPart): string => {
+	switch (part.kind) {
+		case "refill":
+			return `${printObjectName(part.refill.statement.table)} made its definition's rows again`
+		case "checks":
+			return "every rule over a closed relation checked"
+	}
+}
+
 /** The statements an action drafts, in order, as the file spells them: every action drafts one at least. */
 const spellAction = (
 	action: Exclude<BoundDraft, { readonly kind: "loss" | "confirm" }>
@@ -263,9 +273,9 @@ const spellAction = (
 			return [
 				{
 					above: [
-						`${reviewerRecheckMarker}: every rule over a closed relation checked and every stored relation over one made again, which grizzle migrate runs only where a statement of your own stands in this file.`
+						`${reviewerRecheckMarker}: ${rechecked(action.part)}, which grizzle migrate runs only where a statement of your own stands in this file.`
 					],
-					write: (out) => writeDoBlock(out, recheckBlock(action.recheck))
+					write: (out) => writeDoBlock(out, recheckBlock(partRecheck(action.part)))
 				}
 			]
 		case "zones":

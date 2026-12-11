@@ -26,7 +26,11 @@ import { defect } from "@bjornpagen/grizzle-text/base/invariant"
  * is read a bounded number of times per occurrence of a law over it: a definition once per stored relation, a rule's
  * check as the migration that adds the rule runs it.
  */
-import { isNonEmpty, mapNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
+import {
+	isNonEmpty,
+	mapNonEmpty,
+	type NonEmptyReadonlyArray
+} from "@bjornpagen/grizzle-text/base/nonempty"
 import { isClosedRelation } from "#compiler/analysis/theory/query.ts"
 import type { StoredUpkeep } from "#compiler/analysis/theory/unit.ts"
 import { identifierOf, identity } from "#compiler/core/identity.ts"
@@ -89,6 +93,25 @@ export interface Refill {
 export interface DataStepRecheck {
 	readonly refills: ReadonlyArray<Refill>
 	readonly checks: ReadonlyArray<LawCheck>
+}
+
+/**
+ * A part of the re-check a draft holds for a reviewer's data step (deploy/diff/plan.ts Action `reviewerRecheck`): one
+ * stored table's refill, placed among structure.stored's steps by what it reads, or every rule's check over every row,
+ * after them; each one statement the reviewer re-check marker opens.
+ */
+export type RecheckPart =
+	| { readonly kind: "refill"; readonly refill: Refill }
+	| { readonly kind: "checks"; readonly checks: NonEmptyReadonlyArray<LawCheck> }
+
+/** The re-check `part` runs (RecheckPart), as a DataStepRecheck of it alone. */
+export const partRecheck = (part: RecheckPart): DataStepRecheck => {
+	switch (part.kind) {
+		case "refill":
+			return { refills: [part.refill], checks: [] }
+		case "checks":
+			return { refills: [], checks: part.checks }
+	}
 }
 
 /** An installation's re-check of a data step (`addDataStepRecheck`): its DataStepRecheck, or "none" where no rule and no

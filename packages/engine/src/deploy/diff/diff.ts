@@ -154,6 +154,7 @@ import {
 	parseIdent,
 	qualifiedIdent,
 	queryNames,
+	relationKeyOf,
 	statementNames
 } from "#compiler/physical/obligations/graph.ts"
 import { rostersOf, type SealedUnit } from "#compiler/schema/own.ts"
@@ -681,10 +682,12 @@ const namedBy = (d: Draft): ReadonlyArray<string> => {
 		case "violation":
 			return queryNames(d.query)
 		case "reviewerRecheck":
-			return [
-				...d.recheck.refills.flatMap((f) => statementNames(f.statement)),
-				...d.recheck.checks.flatMap((c) => queryNames(c.query))
-			]
+			switch (d.part.kind) {
+				case "refill":
+					return statementNames(d.part.refill.statement)
+				case "checks":
+					return d.part.checks.flatMap((c) => queryNames(c.query))
+			}
 		case "fill":
 			return [
 				...nameKeysOf(qualifiedIdent("table", d.table.schema, d.table.name)),
@@ -768,28 +771,49 @@ const namedOrder = (steps: ReadonlyArray<Step>, held: ReadonlySet<string>): Read
 	return order
 }
 
-/** A step of structure.stored (Differ `stored`): a stored table's fill, a refill the steps grizzle drafts owe, or the
- * reviewer re-check, with the tables whose rows it writes: the fill's or refill's table, the re-check's every refill's. */
+/** A step of structure.stored (Differ `stored`): the one write of a stored table's rows the pass makes, its fill where
+ * the migration creates the table, else the refill its data steps owe, drafted or the reviewer's (Differ.recheck). */
 interface StoredStep {
 	readonly draft: Action
-	readonly writes: ReadonlyArray<ObjectName>
+	readonly table: ObjectName
 }
 
 /**
- * structure.stored's steps in run order: each after every other step that writes rows of a table it reads (namedBy),
- * so every fill and refill reads each table it reads as the whole pass leaves it, and the reviewer re-check refills and
- * checks over the rows the pass leaves of every table it reads; a step reading a table it writes itself waits for no
- * other writer of it, which writes it alike (a refill the drafted steps owe, and the re-check's of the same table). Each
- * step placed once, every writer it waits for first, in the order drafted, the rest in the order drafted: one order, by
- * construction. A step that waits, through writers, for itself, a fill reading what the re-check refills read by the
- * re-check's own checks, is an internal compiler error.
+ * structure.stored's steps in run order: each after the step that writes the rows of each table its definition reads
+ * (namedBy, by the name its rows are read by, graph.ts relationKeyOf, never its row type's), directly or through a kept stored table's definition (`kept`, Differ.keptViews), which no step of the pass writes the
+ * rows of but the judge keeps at the end of each statement that writes a table it reads, so every fill and refill reads
+ * each table as the whole pass leaves it. Each table is written by one step (Differ `stored`, by table key), and a step
+ * reads the tables its own definition reads, so the steps wait for one another as the stored relations' definitions
+ * read one another, which is no cycle: each step placed once, every writer it waits for first, the rest in the order
+ * drafted, one order by construction. A cycle among them is an internal compiler error.
  */
-const storedOrder = (steps: ReadonlyArray<StoredStep>): ReadonlyArray<Action> => {
-	const writers = new Map<string, Array<StoredStep>>()
-	for (const step of steps) {
-		for (const name of step.writes.flatMap((t) => nameKeysOf(tableIdent(t)))) {
-			writers.set(name, [...(writers.get(name) ?? []), step])
+const storedOrder = (
+	steps: ReadonlyMap<NameKey, StoredStep>,
+	kept: ReadonlyArray<KeptView>
+): ReadonlyArray<Action> => {
+	const writers = new Map(
+		[...steps.values()].map((step) => [relationKeyOf(step.table), step] as const)
+	)
+	/** What each kept stored table's definition reads, by the name its rows are read by. */
+	const through = new Map(
+		kept.map((k) => [relationKeyOf(k.create.name), queryNames(k.create.query)] as const)
+	)
+	/** The names `step` reads, directly or through the kept stored tables it reads, each once. */
+	const readsOf = (step: StoredStep): ReadonlySet<string> => {
+		const seen = new Set<string>()
+		const visit = (name: string): void => {
+			if (seen.has(name)) {
+				return
+			}
+			seen.add(name)
+			for (const next of through.get(name) ?? []) {
+				visit(next)
+			}
 		}
+		for (const name of namedBy(step.draft)) {
+			visit(name)
+		}
+		return seen
 	}
 	const placed = new Set<StoredStep>()
 	const placing = new Set<StoredStep>()
@@ -802,18 +826,16 @@ const storedOrder = (steps: ReadonlyArray<StoredStep>): ReadonlyArray<Action> =>
 			defect("structure.stored's fills wait for one another in a cycle")
 		}
 		placing.add(step)
-		const own = new Set(step.writes.flatMap((t) => nameKeysOf(tableIdent(t))))
-		for (const name of namedBy(step.draft)) {
-			if (!own.has(name)) {
-				for (const writer of writers.get(name) ?? []) {
-					place(writer)
-				}
+		for (const name of readsOf(step)) {
+			const writer = writers.get(name)
+			if (writer !== undefined && writer !== step) {
+				place(writer)
 			}
 		}
 		placed.add(step)
 		order.push(step.draft)
 	}
-	for (const step of steps) {
+	for (const step of steps.values()) {
 		place(step)
 	}
 	return order
@@ -1100,9 +1122,10 @@ class Differ {
 	/** Each table's fill of its set-aside fields, by table key, in the order the visits set their first fields aside
 	 * (setAside), the order drafted() places them in. */
 	readonly fills = new Map<NameKey, TableFill>()
-	/** structure.stored's steps as drafted (StoredStep): each stored table's fill (`view`), then the refills and the
-	 * reviewer re-check of Structure's data steps (`recheck`), which storedOrder places in run order. */
-	readonly stored: Array<StoredStep> = []
+	/** structure.stored's steps as drafted (StoredStep), by the key of the table each writes, one each: each stored
+	 * table's fill (`view`), then the refill Structure's data steps owe each other stored table over a closed relation,
+	 * drafted or the reviewer's (`recheck`), which storedOrder places in run order. */
+	readonly stored = new Map<NameKey, StoredStep>()
 	/** Each target table's generation as a fill's UPDATE meets it (laws/model/generation.ts). */
 	readonly generationOf: (table: ObjectName) => TableGeneration
 	readonly prev: ReadonlyMap<string, RecordedObject>
@@ -1782,7 +1805,7 @@ class Differ {
 				rechecked.add(law)
 			}
 		}
-		for (const d of storedOrder(this.stored)) {
+		for (const d of storedOrder(this.stored, this.keptViews())) {
 			this.push("structure.stored", d)
 		}
 		this.ruleChecks(checks.rules, rechecked, written)
@@ -3433,24 +3456,27 @@ class Differ {
 
 	/**
 	 * The re-check Structure's data steps owe the judge (physical/ddl/recheck.ts), where it holds one, after every data
-	 * step and before the guards stand again (`unguard`): its refills and the reviewer re-check among structure.stored's
-	 * fills (`stored`, storedOrder), each after every fill and refill of a table it reads and before every fill that reads
-	 * a table it refills, a new stored table's upkeep standing only from Validate; its laws' checks in structure.recheck,
-	 * after every stored table is filled and every head and founding table made, by their identities (`ruleChecks` checks
-	 * none of them again).
+	 * step and before the guards stand again (`unguard`): its refills among structure.stored's fills (`stored`,
+	 * storedOrder), one write of each stored table, so each kept stored table over a closed relation is refilled once,
+	 * by the drafted steps or the reviewer re-check, and one the migration creates only filled, each after every fill
+	 * and refill of a table it reads and before every fill that reads one it refills, a new stored table's upkeep
+	 * standing only from Validate; its laws' checks in structure.recheck, after every stored table is filled and every
+	 * head and founding table made, by their identities (`ruleChecks` checks none of them again).
 	 * The bracket lets a data step delete or rewrite a closed relation's rows, which the judge compiles as no served
 	 * write does, so the re-check runs exactly where a step can break a law the judge so reads:
 	 *
 	 * - the steps grizzle drafts, whose writes are columns it knows (`stepWrites`): each rule whose check reads one of
 	 *   them (RuleCheck `reads`), and each stored table whose definition reads one (Refill `reads`) that this migration
-	 *   does not create or create again, whose fill reads the rows the steps and the refills it waits for leave; none
-	 *   where they meet no law's reads;
+	 *   does not create or create again, whose refill reads the rows the steps and the fills and refills it waits for
+	 *   leave; none where they meet no law's reads;
 	 * - a step a reviewer writes at the data steps' place (`structure.immediate`), whose writes no reading of the draft
-	 *   decides: the reviewer re-check after them (Action `reviewerRecheck`), each stored table over a closed relation
-	 *   made its definition's rows by one MERGE and each rule over a closed relation checked over every row, the re-check
-	 *   a custom migration's file runs after its statements (adapter/migrate/apply.ts guardBracket), which `grizzle
-	 *   migrate` runs exactly where a reviewer's statement stands in the file (render/folder.ts RecordedStanding
-	 *   `advised`) and skips where the file is as drafted.
+	 *   decides: the reviewer re-check after them (Action `reviewerRecheck`), its parts (RecheckPart) each kept stored
+	 *   table over a closed relation the drafted steps do not refill made its definition's rows by one MERGE, a step
+	 *   among structure.stored's, and each rule over a closed relation checked over every row, in structure.recheck: the
+	 *   re-check a custom migration's file runs after its statements (adapter/migrate/apply.ts guardBracket) but the
+	 *   stored tables the migration creates, whose fills read the rows the steps leave, which `grizzle migrate` runs
+	 *   exactly where a reviewer's statement stands in the file (render/folder.ts RecordedStanding `advised`) and skips
+	 *   where the file is as drafted.
 	 *
 	 * Each check raises under its law, so a step that breaks one is refused in Structure's own transaction, before it
 	 * commits. SET CONSTRAINTS ALL IMMEDIATE (checkedAtOnce) holds since before the first data step, so the judge has
@@ -3468,20 +3494,24 @@ class Differ {
 		const meets = (reads: Iterable<StoredColumnKey>): boolean =>
 			[...reads].some((c) => writes.has(c))
 		const reads = new Map(checks.map((c) => [c.law, c.reads] as const))
-		const refills = r.refills.filter(
-			(f) =>
-				meets(f.reads) &&
-				this.prev.has(f.object) &&
-				!this.recreatedViews.has(nameKey(f.statement.table))
-		)
 		const laws = r.checks.filter((c) => meets(reads.get(c.law) ?? []))
-		for (const f of refills) {
-			this.stored.push({ draft: actionOf(f.statement), writes: [f.statement.table] })
+		for (const f of r.refills) {
+			const table = nameKey(f.statement.table)
+			if (!this.stored.has(table)) {
+				this.stored.set(table, {
+					draft: meets(f.reads)
+						? actionOf(f.statement)
+						: { kind: "reviewerRecheck", part: { kind: "refill", refill: f } },
+					table: f.statement.table
+				})
+			}
 		}
-		this.stored.push({
-			draft: { kind: "reviewerRecheck", recheck: r },
-			writes: r.refills.map((f) => f.statement.table)
-		})
+		if (isNonEmpty(r.checks)) {
+			this.push("structure.recheck", {
+				kind: "reviewerRecheck",
+				part: { kind: "checks", checks: r.checks }
+			})
+		}
 		for (const c of laws) {
 			this.push("structure.recheck", { kind: "violation", law: c.law, query: c.query })
 		}
@@ -4009,7 +4039,10 @@ class Differ {
 		}
 		this.tablesCreated.set(nameKey(v.create.name), "structure.views")
 		this.sql("structure.views", v.object.ddl)
-		this.stored.push({ draft: actionOf(fillStatement(v.create)), writes: [v.create.name] })
+		this.stored.set(nameKey(v.create.name), {
+			draft: actionOf(fillStatement(v.create)),
+			table: v.create.name
+		})
 	}
 
 	index(v: Installed & { readonly kind: "index" | "uniqueIndex" }, before: Prior): void {

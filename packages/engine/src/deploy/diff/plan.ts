@@ -8,7 +8,7 @@ import type { Named } from "#compiler/core/errors.ts"
 import type { DeclaredName } from "#compiler/core/identity.ts"
 import type { LawId } from "#compiler/core/ids.ts"
 import type { DeployPhase } from "#compiler/ir/products.ts"
-import type { DataStepRecheck } from "#compiler/physical/ddl/recheck.ts"
+import type { RecheckPart } from "#compiler/physical/ddl/recheck.ts"
 import type {
 	AlterTable,
 	AlterTableAction,
@@ -134,9 +134,10 @@ export const noDeclarations: Declarations = Object.freeze({ renames: [], drops: 
  *   each sealed unit's founding table it creates or changes (structure.foundings; physical/ddl/seal.ts), a changed one
  *   dropped first, created and filled from its members as every data step leaves them;
  *   then, when Structure holds a data step, the re-check it owes the judge (physical/ddl/recheck.ts, diff.ts recheck),
- *   its refills and the reviewer re-check among structure.stored's fills, the checks of the rules the drafted steps
- *   meet in structure.recheck: after a step a reviewer writes, the reviewer re-check, each stored table over a closed
- *   relation made its definition's rows by one MERGE and each rule over a closed relation checked over every row;
+ *   its refills, the drafted steps' and the reviewer re-check's, among structure.stored's fills, one write of each
+ *   stored table, and the checks of the rules the drafted steps meet and the reviewer re-check's in structure.recheck:
+ *   after a step a reviewer writes, the reviewer re-check, each stored table over a closed relation the migration keeps
+ *   made its definition's rows by one MERGE and each rule over a closed relation checked over every row;
  *   after the steps grizzle drafts alone, only the rules and stored tables that read a column they write; so a data
  *   step that deletes or rewrites a closed relation's rows against a rule is refused in its own transaction, naming
  *   the law;
@@ -410,9 +411,10 @@ export const alterationStatements = (
  *   when it has a row;
  * - `zones`: a zone roster's handles (closed.zones), each read as a time zone by the server, so a handle its tzdata
  *   lacks refuses the migration before anything changes (render/sql.ts zoneCheck);
- * - `reviewerRecheck`: the installation's whole re-check of a data step (physical/ddl/recheck.ts DataStepRecheck), one
- *   DO block under the reviewer re-check marker (render/markers.ts reviewerRecheckMarker), which `grizzle migrate` runs
- *   only where a reviewer's statement stands in its file (diff.ts recheck);
+ * - `reviewerRecheck`: a part of the installation's re-check of a data step (physical/ddl/recheck.ts RecheckPart), a
+ *   stored table's refill in structure.stored or every rule's check in structure.recheck, one DO block under the
+ *   reviewer re-check marker (render/markers.ts reviewerRecheckMarker), which `grizzle migrate` runs only where a
+ *   reviewer's statement stands in its file (diff.ts recheck);
  */
 export type Action =
 	| { readonly kind: "statement"; readonly statement: Exclude<SqlStatement, AlterTable> }
@@ -428,7 +430,7 @@ export type Action =
 			readonly anchor: GenerationAnchor | "unanchored"
 	  }
 	| { readonly kind: "violation"; readonly law: LawId; readonly query: OperandSelect }
-	| { readonly kind: "reviewerRecheck"; readonly recheck: DataStepRecheck }
+	| { readonly kind: "reviewerRecheck"; readonly part: RecheckPart }
 	| {
 			readonly kind: "zones"
 			readonly roster: string

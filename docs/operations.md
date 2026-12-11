@@ -737,9 +737,11 @@ immutable relation is checked over every row, wherever a step you write can move
 fill, a placeholder's column and the backfill, write columns it knows, so after them only the rules whose checks read
 one of those columns are checked, and only the stored relations that read one and stand from before the migration
 refilled; a rule re-checked there is checked in Validate no more. A draft's Structure that holds any data step also
-holds, after them, its reviewer re-check: one DO block under a `-- grizzle: reviewer re-check` line, every such rule
-checked and every such stored relation refilled, which `grizzle migrate` runs exactly where a statement of yours stands
-in the file beside the drafted ones, and skips where the file is as drafted. Write your step after the file's
+holds, after them, its reviewer re-check, DO blocks each under a `-- grizzle: reviewer re-check` line: one refilling each
+such stored relation the migration keeps and its own steps do not refill, among the fills of the stored relations it
+creates, each after every refill or fill of a table its definition reads, and one checking every such rule after them,
+which `grizzle migrate` runs exactly where a statement of yours stands in the file beside the drafted ones, and skips
+where the file is as drafted. Write your step after the file's
 `SET CONSTRAINTS ALL IMMEDIATE`, beside every drafted statement: a Structure file holding that place whose drafted
 statements no longer all stand, one deleted, rewritten or moved, the reviewer re-check among them, is refused before
 its folder runs. A custom migration's file re-checks everything after its statements. A data step that deletes or rewrites immutable rows against a rule is

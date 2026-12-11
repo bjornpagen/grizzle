@@ -17,7 +17,10 @@
  * - a step that deletes a family, or raises a cap, applies, and Toys holds exactly its definition's rows after it: the
  *   family's toys gone, the raised cap on its toy's row; and where the draft creates Stacked, a stored relation over
  *   Toys alone, Stacked holds exactly its definition's rows too, its fill reading Toys as the re-check's refill leaves it
- *   (deploy/diff/diff.ts storedOrder);
+ *   (deploy/diff/diff.ts storedOrder); where it creates Paired over Stacked and Parent, which the re-check owes a
+ *   refill, each holds exactly its definition's rows, Paired filled once, after Stacked, whether the reviewer writes a
+ *   step or the draft stands as drafted; and where it creates Raised over Lifted, a stored relation over Toys the judge
+ *   keeps, Raised holds exactly its definition's rows, filled after the refill of Toys;
  * - the steps a draft's Structure drafts re-check exactly the rules over a column they write, each checked in Validate
  *   no more, and refill exactly the stored relations over one: Mark's v filled with the reviewer's 0 breaks Marked's
  *   rule, refused in Structure;
@@ -69,7 +72,7 @@ export const aDataStepThatBreaksARuleOverClosedRowsIsRefusedNamingItAndOneThatBr
 						assert.ok(outcome.applied, `the step applies: ${Arr.join(outcome.refused, ", ")}`)
 						assert.ok(
 							outcome.equal,
-							"Toys, and Stacked where the draft creates it, hold exactly their definitions' rows after the step"
+							"Toys, Lifted, and Stacked, Paired and Raised where the draft creates them, hold exactly their definitions' rows after the step"
 						)
 						return
 					}
@@ -95,16 +98,27 @@ export const aDataStepThatBreaksARuleOverClosedRowsIsRefusedNamingItAndOneThatBr
 		kills: [
 			{
 				file: "packages/engine/src/deploy/diff/diff.ts",
-				original:
-					'\t\tthis.stored.push({\n\t\t\tdraft: { kind: "reviewerRecheck", recheck: r },\n\t\t\twrites: r.refills.map((f) => f.statement.table)\n\t\t})\n',
-				replacement: "",
+				original: "\t\tif (isNonEmpty(r.checks)) {\n",
+				replacement: "\t\tif (false) {\n",
 				why: "A draft holds no reviewer re-check: a reviewer's step deleting parent 1's last child at a fill's or a placeholder's data step applies, Childless holding parent 1."
 			},
 			{
 				file: "packages/engine/src/deploy/diff/diff.ts",
-				original: "\t\t\t\t\tplace(writer)\n",
-				replacement: "\t\t\t\t\tvoid writer\n",
+				original: "\t\t\t\tplace(writer)\n",
+				replacement: "\t\t\t\tvoid writer\n",
 				why: "structure.stored's steps run as drafted: Stacked, created over Toys, is filled before the reviewer re-check refills Toys under the raised cap, so it keeps Toys' stale cap."
+			},
+			{
+				file: "packages/engine/src/deploy/diff/diff.ts",
+				original: "\t\t\t\tvisit(next)\n",
+				replacement: "\t\t\t\tvoid next\n",
+				why: "A step waits for no write a kept stored table's definition reads: Raised, created over Lifted, is filled before the reviewer re-check refills Toys under the raised cap, which the judge then keeps Lifted by, so Raised keeps Toys' stale cap."
+			},
+			{
+				file: "packages/engine/src/deploy/diff/diff.ts",
+				original: "\t\t\tif (!this.stored.has(table)) {\n",
+				replacement: "\t\t\tif (true) {\n",
+				why: "A stored table the migration creates is refilled by the reviewer re-check in place of its fill: a draft creating Paired, as drafted, skips the re-check, and Paired stands empty."
 			},
 			{
 				file: "packages/engine/src/deploy/diff/diff.ts",

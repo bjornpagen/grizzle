@@ -155,7 +155,7 @@ export const aChangeOfAViewsMeaningCreatesExactlyThatViewAgainAndPopulatesIt = p
 			{
 				file: "packages/engine/src/deploy/diff/diff.ts",
 				original:
-					"\t\tthis.stored.push({ draft: actionOf(fillStatement(v.create)), writes: [v.create.name] })\n",
+					"\t\tthis.stored.set(nameKey(v.create.name), {\n\t\t\tdraft: actionOf(fillStatement(v.create)),\n\t\t\ttable: v.create.name\n\t\t})\n",
 				replacement: "",
 				why: "A stored table the migration creates is left empty, so no read of it holds its definition's rows."
 			},

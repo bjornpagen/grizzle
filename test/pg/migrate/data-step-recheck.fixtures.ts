@@ -45,7 +45,7 @@ import { ownerSession, Substrate } from "#test/support/substrate/substrate.ts"
 export type Step = (typeof steps)[number]
 
 /** A version's change from the first (`versionOf`). */
-type Change = "first" | "grown" | "stacked" | "noted" | "memo" | "widened"
+type Change = "first" | "grown" | "stacked" | "paired" | "raised" | "noted" | "memo" | "widened"
 
 /**
  * A family's rows, every relation closed: Parent, keyed by its family g and p beside a cap, in the unit of g; Toy, a
@@ -118,7 +118,12 @@ const familyOf = (name: string) => {
  * tier, whose value a placeholder asks (`grown`), opens Note, `mutable(Note)`, which writes no row (`noted`), widens
  * Note's memo to bigint, a fill no rule reads (`memo`), or widens Mark's v to bigint, a fill Marked's rule reads
  * (`widened`, `markedOf`); or, beside the tier, adds Stacked, each toy of Toys at a cap of at least 1, a stored relation
- * over Toys alone, which the migration creates and fills (`stacked`).
+ * over Toys alone, which the migration creates and fills (`stacked`); or, beside Stacked, Paired, each toy of Stacked
+ * beside its parent's cap, a stored relation over Stacked and Parent, closed, so the data step's re-check owes it a
+ * refill (`paired`); or, beside the tier, Raised, each toy of Lifted at a cap of at least 2, a stored relation over
+ * Lifted alone (`raised`). Lifted,
+ * each toy of Toys, is stored over Toys alone in every version (`liftedOf`): no step of a migration writes its rows, the
+ * judge keeping them as each refill of Toys ends, so Raised's fill reads it as the refill of Toys leaves it.
  */
 const notedOf = (
 	name: string,
@@ -126,7 +131,20 @@ const notedOf = (
 	change: Exclude<Change, "widened">
 ): Version => {
 	const Mark = relation("Mark", { m: int4, g: int4, v: int4 }, ["m"])
-	const Marking = schema.extend([family.Top], `${name}_mark`, [Mark], [])
+	const Stacked = derived(
+		"Stacked",
+		query(family.Top).rule((r) => {
+			const { g, p, t, cap } = v(family.Toys, "toy")
+			return r.match(family.Toys, { g, p, t, cap }).where(Logic.ge(cap, 1)).find({ g, p, t, cap })
+		})
+	)
+	const Lifted = liftedOf(family)
+	const Marking = schema.extend(
+		[family.Top],
+		`${name}_mark`,
+		change === "stacked" || change === "paired" ? [Mark, Lifted, Stacked] : [Mark, Lifted],
+		[]
+	)
 	const Marked = derived(
 		"Marked",
 		query(Marking).rule((r) => {
@@ -134,15 +152,28 @@ const notedOf = (
 			return r.match(Mark, { m, g, v: mark }).match(family.Parent, { g, p: m }).find({ m, mark })
 		})
 	)
-	const Stacked = derived(
-		"Stacked",
+	/** Paired, over Stacked, which Marking holds in the version that adds it (`paired`). */
+	const paired = () =>
+		derived(
+			"Paired",
+			query(Marking).rule((r) => {
+				const { g, p, t, cap } = v(Stacked, "stacked")
+				const { cap: held } = v(family.Parent, "parent")
+				return r
+					.match(Stacked, { g, p, t, cap })
+					.match(family.Parent, { g, p, cap: held })
+					.find({ g, p, t, cap: held })
+			})
+		)
+	const Raised = derived(
+		"Raised",
 		query(Marking).rule((r) => {
-			const { g, p, t, cap } = v(family.Toys, "toy")
-			return r.match(family.Toys, { g, p, t, cap }).where(Logic.ge(cap, 1)).find({ g, p, t, cap })
+			const { g, p, t, cap } = v(Lifted, "lifted")
+			return r.match(Lifted, { g, p, t, cap }).where(Logic.ge(cap, 2)).find({ g, p, t, cap })
 		})
 	)
 	const Note: AnyRelation =
-		change === "grown" || change === "stacked"
+		change === "grown" || change === "stacked" || change === "paired" || change === "raised"
 			? relation("Note", { n: int4, memo: int4, tier: int4 }, ["n"])
 			: change === "memo"
 				? relation("Note", { n: int4, memo: int8 }, ["n"])
@@ -150,7 +181,7 @@ const notedOf = (
 	const Marks = schema.extend(
 		[Marking],
 		`${name}_marks`,
-		change === "stacked" ? [Marked, Stacked] : [Marked],
+		change === "paired" ? [Marked, paired()] : change === "raised" ? [Marked, Raised] : [Marked],
 		[check("Marked_low", Marked, (d) => Logic.ge(d.mark, 1))]
 	)
 	return {
@@ -164,10 +195,20 @@ const notedOf = (
 	}
 }
 
+/** Lifted, each toy of Toys numbered at least 0, every toy a case writes, stored over Toys alone (`notedOf`). */
+const liftedOf = (family: ReturnType<typeof familyOf>) =>
+	derived(
+		"Lifted",
+		query(family.Top).rule((r) => {
+			const { g, p, t, cap } = v(family.Toys, "toy")
+			return r.match(family.Toys, { g, p, t, cap }).where(Logic.ge(t, 0)).find({ g, p, t, cap })
+		})
+	)
+
 /** The level of notes and marks (`notedOf`) with Mark's v widened to bigint, which the version's fill sets. */
 const markedOf = (name: string, family: ReturnType<typeof familyOf>): Version => {
 	const Mark = relation("Mark", { m: int4, g: int4, v: int8 }, ["m"])
-	const Marking = schema.extend([family.Top], `${name}_mark`, [Mark], [])
+	const Marking = schema.extend([family.Top], `${name}_mark`, [Mark, liftedOf(family)], [])
 	const Marked = derived(
 		"Marked",
 		query(Marking).rule((r) => {
@@ -244,9 +285,46 @@ const draftedOf: Readonly<
 > = {
 	grown: { slot: true, refills: false, checks: [] },
 	stacked: { slot: true, refills: false, checks: [] },
+	paired: { slot: true, refills: false, checks: [] },
+	raised: { slot: true, refills: false, checks: [] },
 	noted: { slot: false, refills: false, checks: [] },
 	memo: { slot: true, refills: false, checks: [] },
 	widened: { slot: true, refills: false, checks: ["Marked_low"] }
+}
+
+/** The stored relations over Toys a version adds to the first's (`notedOf`), each created and filled by the migration. */
+const createdBy: Readonly<
+	Record<Exclude<Change, "first">, ReadonlyArray<"Stacked" | "Paired" | "Raised">>
+> = {
+	grown: [],
+	stacked: ["Stacked"],
+	paired: ["Stacked", "Paired"],
+	raised: ["Raised"],
+	noted: [],
+	memo: [],
+	widened: []
+}
+
+/** The stored relations over Toys a case's migration creates (`createdBy`), none where it is a custom step's. */
+const createdByStep: Rec.ReadonlyRecord<Step, ReadonlyArray<"Stacked" | "Paired" | "Raised">> = {
+	"a custom step deletes a parent's last child": [],
+	"a custom step deletes a family": [],
+	"a custom step lowers a cap under a child": [],
+	"a custom step raises a cap": [],
+	"a draft's step deletes a parent's last child": createdBy.grown,
+	"a draft's step raises a cap": createdBy.grown,
+	"a draft's step raises a cap beneath a stored relation it creates": createdBy.stacked,
+	"a draft's step raises a cap beneath stored relations it creates over one another":
+		createdBy.paired,
+	"a draft creating stored relations over one another, as drafted": createdBy.paired,
+	"a draft's step raises a cap beneath a stored relation it creates over one the judge keeps":
+		createdBy.raised,
+	"a fill's draft's step deletes a parent's last child": createdBy.memo,
+	"a fill's draft's step raises a cap": createdBy.memo,
+	"a draft with no data step": createdBy.noted,
+	"a draft's generated fill of a column no rule reads": createdBy.memo,
+	"a draft's generated fill of a column a rule reads": createdBy.widened,
+	"a fill's draft whose reviewer re-check is deleted": createdBy.memo
 }
 
 /** The laws a refusal's constraint names: a rule's check names its law itself, a table's constraint through the map. */
@@ -316,6 +394,10 @@ export const recheckCase = (step: Step) =>
 			m.installation.checked.holding("Toys")?.kind === "stored",
 			"Toys is stored: its definition reads the unit of g alone, at a parent"
 		)
+		assert.ok(
+			m.installation.checked.holding("Lifted")?.kind === "stored",
+			"Lifted is stored: its definition reads Toys alone"
+		)
 		yield* m.owner.begin
 		for (const statement of familyRows(table, column)) {
 			yield* m.owner.query(statement, [])
@@ -352,10 +434,10 @@ export const recheckCase = (step: Step) =>
 						{ kind: "values", value: () => "'0'" }
 					)
 				)
-				if (change === "stacked") {
+				for (const created of createdBy[change]) {
 					assert.ok(
-						next.plan.installation.checked.holding("Stacked")?.kind === "stored",
-						"Stacked is stored: its definition reads Toys alone"
+						next.plan.installation.checked.holding(created)?.kind === "stored",
+						`${created} is stored`
 					)
 				}
 				const expected = draftedOf[change]
@@ -468,6 +550,12 @@ export const recheckCase = (step: Step) =>
 					return draftWith("grown", { kind: "written", statements: [capped(9)] })
 				case "a draft's step raises a cap beneath a stored relation it creates":
 					return draftWith("stacked", { kind: "written", statements: [capped(9)] })
+				case "a draft's step raises a cap beneath stored relations it creates over one another":
+					return draftWith("paired", { kind: "written", statements: [capped(9)] })
+				case "a draft creating stored relations over one another, as drafted":
+					return draftWith("paired", noReviewerStep)
+				case "a draft's step raises a cap beneath a stored relation it creates over one the judge keeps":
+					return draftWith("raised", { kind: "written", statements: [capped(9)] })
 				case "a fill's draft's step deletes a parent's last child":
 					return draftWith("memo", { kind: "written", statements: [lonely] })
 				case "a fill's draft's step raises a cap":
@@ -504,23 +592,32 @@ export const recheckCase = (step: Step) =>
 			[]
 		)
 		const apart = defined(counted[0], "one count")[0]
-		/** The count of Stacked's rows apart from its definition's over Toys' definition, read where the migration created
-		 * it, whose names only its own installation holds. */
-		const stackedApartQuery = () => {
-			const own = (f: string) => quoteIdent(names.column("Stacked", f))
-			const stacked = `SELECT ${own("g")}, ${own("p")}, ${own("t")}, ${own("cap")} FROM ${printObjectName(names.relation("Stacked"))}`
-			const stackedDefinition = `SELECT * FROM (${definition}) AS d WHERE d.${column("Parent", "cap")} >= 1`
-			return `SELECT count(*) FROM ((${stacked} EXCEPT ${stackedDefinition}) UNION ALL (${stackedDefinition} EXCEPT ${stacked})) AS d`
-		}
-		const stackedCounted =
-			step === "a draft's step raises a cap beneath a stored relation it creates" &&
+		/** Each stored relation over Toys the migrated installation holds, Lifted and those the migration creates
+		 * (`createdBy`), by its definition's rows over Toys' definition, read where the migration applied, under the
+		 * names its own installation holds. */
+		const overToys = {
+			Lifted: `SELECT * FROM (${definition}) AS d WHERE d.${column("Toy", "t")} >= 0`,
+			Stacked: `SELECT * FROM (${definition}) AS d WHERE d.${column("Parent", "cap")} >= 1`,
+			Paired: `SELECT * FROM (${definition}) AS d WHERE d.${column("Parent", "cap")} >= 1`,
+			Raised: `SELECT * FROM (${definition}) AS d WHERE d.${column("Parent", "cap")} >= 2`
+		} as const
+		const storedApart = (relation: keyof typeof overToys) =>
+			Effect.gen(function* () {
+				const own = (f: string) => quoteIdent(names.column(relation, f))
+				const stored = `SELECT ${own("g")}, ${own("p")}, ${own("t")}, ${own("cap")} FROM ${printObjectName(names.relation(relation))}`
+				const rows = yield* m.owner.values(
+					`SELECT count(*) FROM ((${stored} EXCEPT ${overToys[relation]}) UNION ALL (${overToys[relation]} EXCEPT ${stored})) AS d`,
+					[]
+				)
+				return Number(defined(rows[0], "one count")[0])
+			})
+		const storedCounted =
 			outcome._tag === "Success"
-				? yield* m.owner.values(stackedApartQuery(), [])
-				: [[0]]
-		const stackedApart = Number(defined(stackedCounted[0], "one count")[0])
+				? yield* Effect.forEach(["Lifted", ...createdByStep[step]] as const, storedApart)
+				: []
 		return {
 			refused,
-			equal: Number(apart) === 0 && stackedApart === 0,
+			equal: Number(apart) === 0 && Arr.every(storedCounted, (n) => n === 0),
 			applied: outcome._tag === "Success"
 		}
 	})
@@ -538,6 +635,10 @@ export const brokenBy: Rec.ReadonlyRecord<Step, string | undefined> = {
 	"a draft's step deletes a parent's last child": "Childless_none",
 	"a draft's step raises a cap": undefined,
 	"a draft's step raises a cap beneath a stored relation it creates": undefined,
+	"a draft's step raises a cap beneath stored relations it creates over one another": undefined,
+	"a draft creating stored relations over one another, as drafted": undefined,
+	"a draft's step raises a cap beneath a stored relation it creates over one the judge keeps":
+		undefined,
 	"a fill's draft's step deletes a parent's last child": "Childless_none",
 	"a fill's draft's step raises a cap": undefined,
 	"a draft with no data step": undefined,

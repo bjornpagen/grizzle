@@ -140,8 +140,9 @@ const placeholderLines = (text: TextView): ReadonlySet<number> => {
  *   as a column reference, refused in DEFAULT), preceded by a `-- grizzle: placeholder` line that says what to supply.
  * - A confirm: a `-- grizzle: confirm` line before drafted statements the reviewer keeps whole or removes whole, such
  *   as a holder renamed aside.
- * - A reviewer re-check: a `-- grizzle: reviewer re-check` line above the DO block a drafted Structure file re-checks
- *   every rule and stored relation over a closed relation by after its data steps, which `grizzle migrate` runs only
+ * - A reviewer re-check: a `-- grizzle: reviewer re-check` line above each DO block a drafted Structure file re-checks
+ *   its rules and stored relations over a closed relation by after its data steps (deploy/diff/plan.ts Action
+ *   `reviewerRecheck`), a kept stored relation's refill or every rule's check, which `grizzle migrate` runs only
  *   where a reviewer's statement stands in the file (render/folder.ts isReviewerRecheck, RecordedStanding). No
  *   decision: the reviewer leaves it in place.
  * - A loss: a `-- grizzle: data loss` line above a commented statement that loses stored data, which the reviewer
