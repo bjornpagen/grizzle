@@ -139,6 +139,9 @@ export const formingCaseGen: Gen<FormingCase> = (s) => ({
 	strings: s.draw(element([1, 10] as const))
 })
 
+/** The facts a call of a case states: each item's metadata and each of its strings. */
+export const factsOf = (c: FormingCase): number => c.keys * (1 + c.strings)
+
 /** Item `k`'s identifier. */
 const identifierOf = (k: number): string => `item-${Str.padStart(8, "0")(String(k))}`
 
@@ -174,9 +177,11 @@ export const callOf = (c: FormingCase) => {
 
 /**
  * What the child reports: the bytes the call's forming holds at its widest, its admission and its measured write
- * together, every node of V8's heap reachable only through them; and the bytes of every parameter its flight sends.
+ * together, every node of V8's heap reachable only through them, and how many nodes they are; and the bytes of every
+ * parameter its flight sends.
  */
 export type FormingReport = {
 	readonly held: number
+	readonly objects: number
 	readonly encoded: number
 }

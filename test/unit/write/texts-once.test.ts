@@ -3,8 +3,8 @@
  * admission (codec/recordset.ts RelationNormalizer admitOne), whose texts its walk carries by position to the rows it
  * fills, each nested row reading its key, cells and identity off them (runtime/write/nesting.ts nestedRowOf), the
  * same-key checks reading a nested row's key texts off them at its columns' positions (runtime/write/normalize.ts
- * rowReading), and a fresh owner's refill and its cells reading its walked row's texts again (runtime/write/bind.ts
- * freshOwners), never working one out again from the value.
+ * rowReading), never working one out again from the value. A fresh owner's refill reads its key by its values, its
+ * group's run among its family's members (runtime/write/fresh.ts FamilyGroups), so it reads none of its texts.
  *
  * The schema: Doc(id) with an ordered family of Node(doc, at, kind), each Node the owner of a counted family of
  * Attr(doc, at, name, kind), its count `attrs`, `kind` a closed id of an ordered roster and Node's (doc, kind) a key
@@ -209,12 +209,6 @@ export const aWriteWorksOutEachNestedAndFreshValuesCanonicalTextOnceAtItsAdmissi
 				original: "\t\ttexts: node.texts.slice(),\n",
 				replacement: "\t\ttexts: [],\n",
 				why: "The walk drops its node's texts, so every row it fills works its caller's values' texts out again."
-			},
-			{
-				file: "packages/engine/src/runtime/write/bind.ts",
-				original: "\t\t\t\tconst texts = textsWithout(row.texts, drawnPositions)\n",
-				replacement: "\t\t\t\tconst texts: Texts = []\n",
-				why: "A fresh owner's refill drops its walked row's texts, so each owner a member names works its cells' texts out again."
 			}
 		]
 	})

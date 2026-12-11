@@ -8,8 +8,7 @@ import { type ElementSend, measuredArray } from "#compiler/codec/binary.ts"
 import type { StoredRelationName } from "#compiler/core/ids.ts"
 import type { Prepared } from "#compiler/core/prepared.ts"
 import type { BoundParam } from "#compiler/core/wire.ts"
-import type { LiteralBound } from "#compiler/ir/products.ts"
-import type { Cells } from "#compiler/runtime/write/cells.ts"
+import type { LiteralBound, ValuesColumn } from "#compiler/ir/products.ts"
 import type { WriteText } from "#compiler/runtime/write/parted.ts"
 
 /**
@@ -29,14 +28,15 @@ export interface Execution {
 }
 
 /**
- * A stratum's nested rows of one relation as their placeholders carry them: their sent layout's columns' elements in
- * the array binary format (codec/binary.ts columnSend), and each row's cells in the same order, its key's first
- * (runtime/write/nesting.ts cellsReader).
+ * A stratum's host-filled rows of one relation as their placeholders carry them: their sent layout's columns' elements in
+ * the array binary format (codec/binary.ts columnSend), and each column's values row by row in the same order, its
+ * key's first: a walk's nested rows' cells read through the rows, a fresh family's members' columns as its fill kept
+ * them (runtime/write/fresh.ts FreshMembers).
  */
 export interface NestedCells {
 	readonly relation: StoredRelationName
 	readonly sends: ReadonlyArray<ElementSend<unknown>>
-	readonly rows: ReadonlyArray<Cells>
+	readonly columns: ReadonlyArray<ValuesColumn>
 }
 
 /**
@@ -52,7 +52,7 @@ const nestedColumn = (
 		send,
 		cells.relation,
 		`column ${part + 1}`,
-		cells.rows.map((row) => defined(row[part], "a nested row holds each column of its sent layout"))
+		defined(cells.columns[part], "a column of the sent layout")
 	)
 
 /**

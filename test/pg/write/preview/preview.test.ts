@@ -101,9 +101,10 @@ export const thePreviewsRowsAreTheRowsTheSameInsertAllStoresFreshAndMigratedAndI
 			},
 			{
 				file: "packages/engine/src/runtime/write/bind.ts",
-				original: "\t\t\t\t\treturn { family: g.key, group, members: g.groups?.get(group) ?? [] }",
+				original:
+					"\t\t\t\t\tgrouped.map((g) => ({ ...g, run: g.groups.of((at) => row.values[at]) }))",
 				replacement:
-					"\t\t\t\t\treturn { family: g.key, group, members: [...(g.groups?.values() ?? [])][0] ?? [] }",
+					"\t\t\t\t\tgrouped.map((g) => ({ ...g, run: ((r) => ({ lo: 0, hi: r.hi - r.lo }))(g.groups.of((at) => row.values[at])) }))",
 				why: "The host draws every owner's family from the first group's members, so a counted member's owner copies, its tone and lum, and its owner's count and folds come from the wrong owner; the preview gives them and the store refuses the write."
 			},
 			{

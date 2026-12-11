@@ -151,10 +151,8 @@ export const aMembersCopyOfItsOwnersFieldReadsTheOwnersRowsAsItsFamilyStatementH
 			},
 			{
 				file: "packages/engine/src/runtime/write/bind.ts",
-				original:
-					'\t\t\t\tconst groupOf = groupReader(ctx, hostGroup(f), "member", ctx.columns(f.member))\n',
-				replacement:
-					'\t\t\t\tconst groupOf = groupReader(ctx, f, "member", ctx.columns(f.member))\n',
+				original: "\t\t\t\t\t.filter((g) => !leftOf(f.member).has(fieldColumnKey(g.member)))\n",
+				replacement: "\t\t\t\t\t.filter(() => true)\n",
 				why: "The host matches the call's members to their fresh owners by every group field, pkg among them, which the members' insert computes and no row the host holds holds, so the bind dies reading it (PANTRY-WRITERS' shape past generate, `a value at position 3 of a row a reader reads`)."
 			},
 			{

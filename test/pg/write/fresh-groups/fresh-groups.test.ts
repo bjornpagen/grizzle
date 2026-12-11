@@ -302,9 +302,10 @@ export const aFreshCountedGroupDrawnByTheHostIsStoredAsTheFamilysScanDrawsItAndA
 		kept: [],
 		kills: [
 			{
-				file: "packages/engine/src/runtime/write/bind.ts",
-				original: "\t\t\t\t\tgroups.set(group, list.toSorted(order))",
-				replacement: "\t\t\t\t\tgroups.set(group, list)",
+				file: "packages/engine/src/runtime/write/fresh.ts",
+				original:
+					"\tconst by = (i: number, j: number): number => byGroup(i, j) || byKey(i, j) || i - j",
+				replacement: "\tconst by = (i: number, j: number): number => byGroup(i, j) || i - j",
 				why: "The host walks a fresh group's members in the order the call states them, not by their key, so its slots and planes are not the scan's; the differential fails where members come out of their key order."
 			},
 			{
@@ -316,9 +317,10 @@ export const aFreshCountedGroupDrawnByTheHostIsStoredAsTheFamilysScanDrawsItAndA
 			},
 			{
 				file: "packages/engine/src/runtime/write/bind.ts",
-				original: "\t\t\t\t\treturn { family: g.key, group, members: g.groups?.get(group) ?? [] }",
+				original:
+					"\t\t\t\t\tgrouped.map((g) => ({ ...g, run: g.groups.of((at) => row.values[at]) }))",
 				replacement:
-					"\t\t\t\t\treturn { family: g.key, group, members: [...(g.groups?.values() ?? [])][0] ?? [] }",
+					"\t\t\t\t\tgrouped.map((g) => ({ ...g, run: ((r) => ({ lo: 0, hi: r.hi - r.lo }))(g.groups.of((at) => row.values[at])) }))",
 				why: "The host draws every owner's family from the first group's members, so a member's owner copies and its owner's count come from the wrong owner; the differential fails over two owners."
 			},
 			{

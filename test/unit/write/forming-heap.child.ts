@@ -63,8 +63,10 @@ const formedCall = (c: FormingCase) => {
 
 const live = formedCall(trustedJson<FormingCase>(process.argv[2] ?? ""))
 const heap = await Effect.runPromise(snapshot)
+const held = retainedBy(heap, Formed.name)
 const report: FormingReport = {
-	held: retainedBy(heap, Formed.name),
+	held: held.bytes,
+	objects: held.nodes,
 	encoded: Num.sumAll(
 		Arr.flatMap(live.formed.measured.statements, (statement) =>
 			Arr.map(statement.execution.params, (param) =>

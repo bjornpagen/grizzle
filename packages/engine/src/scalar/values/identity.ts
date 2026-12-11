@@ -861,7 +861,7 @@ const carrierOrders: { readonly [C in Carrier]: CarrierOrder } = {
 export const carrierOrder = (spec: CarrierSpec): CarrierOrder => carrierOrders[spec.carrier]
 
 /** The TextOrder of `spec`'s values: their own order where it is their texts', their texts' otherwise. */
-const textOrder = (spec: CarrierSpec): TextOrder => {
+export const textOrder = (spec: CarrierSpec): TextOrder => {
 	const order = carrierOrder(spec)
 	switch (order.kind) {
 		case "ordered":

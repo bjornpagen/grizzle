@@ -31,16 +31,19 @@ import type {
 	IdentityField,
 	NormalFacts
 } from "#compiler/ir/products.ts"
+import type { Carrier, ScalarType } from "#compiler/ir/scalar.ts"
+import { admitted } from "#compiler/scalar/values/identity.ts"
 
 /**
  * SHA-256 digests the host computed, one of each fact (a key generation's, runtime/write/normalize.ts filledFacts), each
  * its 32 bytes at its fact's place in one buffer of the column's own, as the column's array sends them: no object of
  * any one digest but a view a reader reads it through.
  */
-export class DigestColumn implements ValuesColumn {
+class DigestColumn implements ValuesColumn {
 	readonly bytes: Uint8Array
-	constructor(count: number) {
-		this.bytes = new Uint8Array(count * sha256Octets)
+	/** The digests in `bytes`, 32 of its bytes each. */
+	constructor(bytes: Uint8Array) {
+		this.bytes = bytes
 	}
 	get length(): number {
 		return this.bytes.length / sha256Octets
@@ -56,6 +59,92 @@ export class DigestColumn implements ValuesColumn {
 		}
 		this.bytes.set(digest, index * sha256Octets)
 	}
+}
+
+/** A column the host fills place by place, as its values come: each value set at its place, then read as a column of its
+ * first `count`. */
+export interface WrittenColumn {
+	readonly set: (place: number, value: unknown) => void
+	readonly column: (count: number) => ValuesColumn
+}
+
+/**
+ * A written column of `size` places for values of `type`, held as its array sends them: a SHA-256 digest's each its 32
+ * bytes in one buffer (`DigestColumn`), an int8's (a natural's among them) in one buffer of 64-bit integers, any other's
+ * in an array of its values. The one way the host holds a column it fills: a key generation's (runtime/write/normalize.ts
+ * filledFacts), a fresh member's drawn column and a fresh owner's (runtime/write/fresh.ts, bind.ts freshOwners).
+ */
+export const writtenColumn = (type: ScalarType, size: number): WrittenColumn => {
+	const written: (size: number) => WrittenColumn = writtenColumns[type.carrier]
+	return written(size)
+}
+
+/** A written column of a SHA-256 digest's values, each its 32 bytes in one buffer (`DigestColumn`). */
+const writtenDigests = (size: number): WrittenColumn => {
+	const digests = new DigestColumn(new Uint8Array(size * sha256Octets))
+	return {
+		set: (place, value) => {
+			digests.set(place, admitted({ carrier: "sha256" }, value))
+		},
+		column: (count) => new DigestColumn(digests.bytes.subarray(0, count * sha256Octets))
+	}
+}
+
+/** A written column of an int8's values (a natural's among them) in one buffer of 64-bit integers. */
+const writtenIntegers = (size: number): WrittenColumn => {
+	const values = new BigInt64Array(size)
+	return {
+		set: (place, value) => {
+			if (typeof value !== "bigint") {
+				defect("an int8 value the host filled")
+			}
+			values[place] = value
+		},
+		column: (count) => values.subarray(0, count)
+	}
+}
+
+/** A written column of values held as they are, in an array. */
+const writtenValues = (): WrittenColumn => {
+	const values: Array<unknown> = []
+	return {
+		set: (place, value) => {
+			values[place] = value
+		},
+		column: (count) => {
+			values.length = count
+			return values
+		}
+	}
+}
+
+/** Each carrier's written column (`writtenColumn`): a digest's and an int8's packed, every other's an array. */
+const writtenColumns: { readonly [C in Carrier]: (size: number) => WrittenColumn } = {
+	sha256: writtenDigests,
+	int8: writtenIntegers,
+	int2: writtenValues,
+	int4: writtenValues,
+	numeric: writtenValues,
+	float4: writtenValues,
+	float8: writtenValues,
+	money: writtenValues,
+	bool: writtenValues,
+	uuid: writtenValues,
+	date: writtenValues,
+	inet: writtenValues,
+	cidr: writtenValues,
+	text: writtenValues,
+	bytes: writtenValues,
+	code: writtenValues,
+	bits: writtenValues,
+	range4: writtenValues,
+	range8: writtenValues,
+	rangeDate: writtenValues,
+	vector: writtenValues,
+	tsvector: writtenValues,
+	exactInteger: writtenValues,
+	exactMoney: writtenValues,
+	variant: writtenValues
 }
 
 /** The brand's one claim, which only this module makes. */

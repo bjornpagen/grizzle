@@ -173,7 +173,7 @@ export const aBindFillsANestedOwnerAgainOnlyWhereItsStratumAppendsAMemberToOneOf
 		kills: [
 			{
 				file: "packages/engine/src/runtime/write/bind.ts",
-				original: "\t\t\t\t\treturn inputs.every((i) => i.members.length === 0)",
+				original: "\t\t\t\t\treturn inputs.every((i) => i.run.hi === i.run.lo)",
 				replacement: "\t\t\t\t\treturn inputs.length < 0",
 				why: "Every nested owner is filled again, its counted families empty or not, one fill of each of its columns for each row of the nesting."
 			},

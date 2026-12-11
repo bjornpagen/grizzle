@@ -7,10 +7,10 @@ import {
 	besides,
 	columnOf,
 	concatenated,
-	DigestColumn,
 	factOrder,
 	spelledTextsOf,
-	without
+	without,
+	writtenColumn
 } from "#compiler/codec/facts.ts"
 import { encodeFailure, factPlace, slotPlace } from "#compiler/codec/fault.ts"
 import {
@@ -303,7 +303,7 @@ const filledFacts = (
 	const generated = fill.generations.map(({ field, generation: g }) => ({
 		field,
 		g,
-		filled: filledColumn(g.type, stated.count)
+		filled: writtenColumn(g.type, stated.count)
 	}))
 	for (let row = 0; row < stated.count; row += 1) {
 		const read = (field: string): unknown => stated.columns.get(field)?.at(row)
@@ -316,34 +316,11 @@ const filledFacts = (
 		}
 	}
 	return Result.ok(
-		besides(stated, new Map(generated.map((g) => [g.field, g.filled.column] as const)))
+		besides(
+			stated,
+			new Map(generated.map((g) => [g.field, g.filled.column(stated.count)] as const))
+		)
 	)
-}
-
-/**
- * A column the host fills of `count` facts' values of `type`, as it is sent: a digest's each its 32 bytes in one buffer
- * (codec/facts.ts DigestColumn), any other's an array of its values.
- */
-const filledColumn = (
-	type: ScalarType,
-	count: number
-): { readonly column: ValuesColumn; readonly set: (row: number, value: unknown) => void } => {
-	if (type.carrier === "sha256") {
-		const digests = new DigestColumn(count)
-		return {
-			column: digests,
-			set: (row, value) => {
-				digests.set(row, admitted({ carrier: "sha256" }, value))
-			}
-		}
-	}
-	const values = Array.from<unknown>({ length: count })
-	return {
-		column: values,
-		set: (row, value) => {
-			values[row] = value
-		}
-	}
 }
 
 /** The member slots a compiled ChangeSet reads, each once, in the order its slot groups name them: the slots whose

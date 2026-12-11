@@ -26,6 +26,12 @@ interface HeapSnapshot {
 	readonly strings: ReadonlyArray<string>
 }
 
+/** What one object retains (`retainedBy`): the bytes of the nodes only it holds, and how many they are. */
+interface Retained {
+	readonly bytes: number
+	readonly nodes: number
+}
+
 /** The snapshot the process's heap is now. */
 export const snapshot = Effect.map(
 	Effect.promise(() => Array.fromAsync(getHeapSnapshot(), String)),
@@ -33,10 +39,11 @@ export const snapshot = Effect.map(
 )
 
 /**
- * The bytes the one node named `name` retains in `heap`: the self sizes of the nodes the root reaches by strong
+ * What the one node named `name` retains in `heap` (`Retained`): the nodes the root reaches by strong edges only
+ * through it, their self sizes summed and their count; the bytes, the self sizes of the nodes the root reaches by strong
  * edges, less those it reaches with that node removed.
  */
-export const retainedBy = (heap: HeapSnapshot, name: string): number => {
+export const retainedBy = (heap: HeapSnapshot, name: string): Retained => {
 	const { meta } = heap.snapshot
 	const nodeWidth = meta.node_fields.length
 	const edgeWidth = meta.edge_fields.length
@@ -83,10 +90,9 @@ export const retainedBy = (heap: HeapSnapshot, name: string): number => {
 	}
 	const all = reached(-1)
 	const others = reached(removed)
-	return Num.sumAll(
-		Arr.map(
-			Arr.filter(indices(count), (n) => all[n] === 1 && others[n] === 0),
-			(n) => heap.nodes[n * nodeWidth + selfSize] ?? 0
-		)
-	)
+	const only = Arr.filter(indices(count), (n) => all[n] === 1 && others[n] === 0)
+	return {
+		bytes: Num.sumAll(Arr.map(only, (n) => heap.nodes[n * nodeWidth + selfSize] ?? 0)),
+		nodes: only.length
+	}
 }

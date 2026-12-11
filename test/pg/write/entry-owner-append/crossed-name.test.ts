@@ -223,9 +223,9 @@ export const anOwnerInsertedThroughAnEntryFieldNamedAsAnotherFieldOfItsTargetIsS
 			{
 				file: "packages/engine/src/runtime/write/bind.ts",
 				original:
-					"\t\t\t\t\tconst drawnColumns = carried.map(\n\t\t\t\t\t\t([name, at]) => [name, at, Array.from<unknown>({ length: current.count })] as const\n\t\t\t\t\t)\n",
+					"\t\t\t\t\tconst drawnColumns = carried.map(\n\t\t\t\t\t\t([name, at, type]) => [name, at, writtenColumn(type, current.count)] as const\n\t\t\t\t\t)\n",
 				replacement:
-					"\t\t\t\t\tconst drawnColumns = [...current.columns.keys()].flatMap((name) => { const at = drawnAt.get(fieldColumnKey({ name })); return at === undefined ? [] : [[name, at, Array.from<unknown>({ length: current.count })] as const] })\n",
+					'\t\t\t\t\tconst drawnColumns = [...current.columns.keys()].flatMap((name) => { const at = drawnAt.get(fieldColumnKey({ name })); return at === undefined ? [] : [[name, at, writtenColumn({ carrier: "text" }, current.count)] as const] })\n',
 				why: "The fill writes back each field of a fact by its name, as it did before: Tallied's `many`, binding Holder's `by`, meets Holder's generated `many`, and `by` is stored as the count."
 			}
 		]

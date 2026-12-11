@@ -11,7 +11,7 @@ import {
 } from "@bjornpagen/grizzle-text/base/nonempty"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { columnSend } from "#compiler/codec/binary.ts"
-import { factAt, factRecords } from "#compiler/codec/facts.ts"
+import { factAt, factRecords, writtenColumn } from "#compiler/codec/facts.ts"
 import { encodeFailure, slotPlace } from "#compiler/codec/fault.ts"
 import { carrierSpecOf, paramOfText } from "#compiler/codec/scalar.ts"
 import type { EncodingFailure } from "#compiler/core/errors.ts"
@@ -30,6 +30,7 @@ import {
 	type LiteralBound,
 	type MessageBound,
 	type NormalFacts,
+	type ValuesColumn,
 	type WriteSlot
 } from "#compiler/ir/products.ts"
 import type { ScalarType } from "#compiler/ir/scalar.ts"
@@ -70,7 +71,19 @@ import {
 	type HostNode
 } from "#compiler/runtime/write/fill.ts"
 import type { FlightForm, FlightStatement, FlightWrite } from "#compiler/runtime/write/flight.ts"
-import { type FillContext, type Grouped, groupReader } from "#compiler/runtime/write/keys.ts"
+import {
+	factsSegment,
+	familyGroups,
+	type FreshMembers,
+	freshKeeper,
+	type GroupField,
+	layoutPositions,
+	type MemberTable,
+	memberTable,
+	noFreshMembers,
+	rowsSegment
+} from "#compiler/runtime/write/fresh.ts"
+import type { FillContext } from "#compiler/runtime/write/keys.ts"
 import {
 	type LaidColumn,
 	type LaidLayout,
@@ -109,10 +122,10 @@ import { hostOfLiteral } from "#compiler/scalar/compute/literal.ts"
 import {
 	admitted,
 	admitValue,
-	compareValues,
 	evaluatedValue,
 	heldRead,
-	type HostValue
+	type HostValue,
+	textOrder
 } from "#compiler/scalar/values/identity.ts"
 import type { DrawnBy, KeyHost, Witness } from "#compiler/types/changeset/changeset.ts"
 import type { SingleAct, StatedIn } from "#compiler/write/frontend/compile.ts"
@@ -318,7 +331,7 @@ interface HostRows extends BoundRows {
 	readonly relationInputs: ReadonlyMap<ParamId, NormalFacts>
 	readonly factsOf: (slot: ParamId) => NormalizedSlot
 	readonly sentRows: WriteRows
-	readonly freshMembersOf: (stratum: StratumAt, family: FamilyKey) => ReadonlyArray<CellRow>
+	readonly freshMembersOf: (stratum: StratumAt, family: FamilyKey) => FreshMembers
 }
 
 /**
@@ -671,8 +684,13 @@ const hostRows = (
 	const fresh = freshlyCounted.value.slots
 	/** A counted family's fresh groups' members at a stratum, as its fresh fill drew them (`freshOwners`): none where the
 	 * stratum inserts no owner of the family's appended members. */
-	const freshMembersOf = (stratum: StratumAt, family: FamilyKey): ReadonlyArray<CellRow> =>
-		freshlyCounted.value.members.get(stratum)?.get(family) ?? []
+	const freshMembersOf = (stratum: StratumAt, family: FamilyKey): FreshMembers =>
+		freshlyCounted.value.members.get(stratum)?.get(family) ??
+		noFreshMembers(
+			((layout) => layout.key.length + layout.columns.length)(
+				freshLayoutAt(binding, stratum, family)
+			)
+		)
 	/**
 	 * The write's rows as its statements send them, which its stated rows are judged at: a member slot's facts, an owner
 	 * slot's with the counts and ends its fresh fill drew, any other's normal facts; and a stratum's nested rows of a
@@ -794,8 +812,10 @@ const hostRows = (
 						)
 						const keyOf = keyReader(f.member)
 						const drawn = new TextsMap<Cells>()
-						for (const member of freshMembersOf(stratum, familyKey(f.id))) {
-							drawn.set(keyOf(member.values, member.texts), member.values)
+						const members = freshMembersOf(stratum, familyKey(f.id))
+						for (let member = 0; member < members.count; member += 1) {
+							const cells = members.cells(member)
+							drawn.set(keyOf(cells, members.texts(member)), cells)
 						}
 						for (const [key, row] of keyed.get(f.member) ?? []) {
 							const member = drawn.get(key)
@@ -872,7 +892,7 @@ export const admittedCall = (
  * (`hostRows`): the form each statement sends, its placeholder values and its executions.
  */
 const boundStatements = (flight: FlightWrite, inputs: CallInputs, host: HostRows): BoundWrite => {
-	const { binding, prepared, codes } = flight
+	const { binding, codes } = flight
 	const { relationInputs, factsOf, sentRows, freshMembersOf } = host
 	/** Whether an input a statement's rows need holds a fact: a relation parameter by its normalized input's count, a
 	 * member slot by its normal facts'. */
@@ -951,11 +971,10 @@ const boundStatements = (flight: FlightWrite, inputs: CallInputs, host: HostRows
 				return nestedCellsOf(nestedRows, stratum, relation)
 			case "fresh": {
 				const layout = freshLayoutAt(binding, stratum, rows.family)
-				const cellsOf = cellsReader(codes, prepared.columns(relation), layout)
 				return {
 					relation,
 					sends: [...layout.key, ...layout.columns].map((c) => columnSend(c.type, codes)),
-					rows: freshMembersOf(stratum, rows.family).map((m) => cellsOf(m.values))
+					columns: freshMembersOf(stratum, rows.family).columns
 				}
 			}
 		}
@@ -968,10 +987,14 @@ const boundStatements = (flight: FlightWrite, inputs: CallInputs, host: HostRows
 		relation: StoredRelationName
 	): NestedCells => {
 		const layout = sentLayout(nestedAt(binding, stratum, relation))
+		const rows = nestedRows(stratum, relation)
 		return {
 			relation,
 			sends: [...layout.key, ...layout.columns].map((c) => columnSend(c.type, codes)),
-			rows: nestedRows(stratum, relation).map((row) => row.cells)
+			columns: [...layout.key, ...layout.columns].map((_, part): ValuesColumn => ({
+				length: rows.length,
+				at: (row) => defined(rows[row], "a nested row").cells[part]
+			}))
 		}
 	}
 	/**
@@ -1131,7 +1154,7 @@ type FreshFill = Result.Result<unknown, EncodingFailure>
 interface FreshCounts {
 	readonly slots: ReadonlyMap<ParamId, NormalizedSlot>
 	readonly nested: ReadonlyMap<StratumAt, ReadonlyMap<StoredRelationName, ReadonlyArray<NestedRow>>>
-	readonly members: ReadonlyMap<StratumAt, ReadonlyMap<FamilyKey, ReadonlyArray<CellRow>>>
+	readonly members: ReadonlyMap<StratumAt, ReadonlyMap<FamilyKey, FreshMembers>>
 }
 
 /**
@@ -1169,7 +1192,7 @@ const freshOwners = (
 ): Result.Result<FreshCounts, EncodingFailure> => {
 	const slotsOut = new Map<ParamId, NormalizedSlot>()
 	const nestedOut = new Map<StratumAt, Map<StoredRelationName, ReadonlyArray<NestedRow>>>()
-	const membersOut = new Map<StratumAt, ReadonlyMap<FamilyKey, ReadonlyArray<CellRow>>>()
+	const membersOut = new Map<StratumAt, ReadonlyMap<FamilyKey, FreshMembers>>()
 	const strata = filledEach(
 		fresh,
 		({ stratum: s, appended, counted: reached, fresh: layouts, owners, left }): FreshFill => {
@@ -1178,150 +1201,119 @@ const freshOwners = (
 				left.get(relation)?.pending ?? new Set()
 			/** A counted family's group as the host matches a member to its owner by: every pair but those the call's one
 			 * value fills on both sides, which every row of the call holds alike and none the host holds (FreshStratum
-			 * `left`). */
-			const hostGroup = (f: CountedFamily): Grouped => ({
-				group: f.group.filter((g) => !leftOf(f.member).has(fieldColumnKey(g.member)))
-			})
+			 * `left`), each pair at its positions on both sides, by its values' text order. */
+			const groupOf = (f: CountedFamily): ReadonlyArray<GroupField> => {
+				const member = ctx.columns(f.member)
+				const owner = ctx.columns(f.owner)
+				return f.group
+					.filter((g) => !leftOf(f.member).has(fieldColumnKey(g.member)))
+					.map((g) => ({
+						member: member.at(fieldColumnKey(g.member)),
+						owner: owner.at(fieldColumnKey(g.owner)),
+						order: textOrder(carrierSpecOf(g.member.type, ctx.codes))
+					}))
+			}
 			/** A counted family's fresh layout, which the binding decided for every family the stratum reaches. */
 			const layoutOf = (f: CountedFamily): LaidLayout =>
 				defined(layouts.get(familyKey(f.id)), `the fresh layout of ${f.owner}.${f.count}`)
-			/** Two members' cells in their family's key order, field by field in its carrier's order, each key column's position
-			 * and spec worked out once per family. */
-			const keyOrder = (f: CountedFamily) => {
-				const columns = ctx.columns(f.member)
-				const key = layoutOf(f).key.map((c) => ({
-					at: columns.at(c.key),
-					spec: carrierSpecOf(c.type, ctx.codes)
-				}))
-				return (a: CellRow, b: CellRow): number => {
-					for (const c of key) {
-						const order = compareValues(
-							c.spec,
-							admitted(c.spec, a.values[c.at]),
-							admitted(c.spec, b.values[c.at])
-						)
-						if (order !== 0) {
-							return order
-						}
-					}
-					return 0
-				}
-			}
-			/** The members of each group the fill drew, by the family's key and the group, each group once however many of the
-			 * stratum's owner rows name it. */
-			const drawnMembers = new Map<FamilyKey, TextsMap<ReadonlyArray<CellRow>>>()
-			/** Each member of a filled owner's families, as its fill's cells and their texts: its input's, which the fill
-			 * starts each member's row from, and every column the fill drew on it. */
-			const keepMembers = (
-				filled: FilledNode,
-				inputs: ReadonlyArray<{ readonly family: FamilyKey; readonly group: TextsId }>
-			): void => {
-				for (const [place, g] of filled.families.entries()) {
-					const input = defined(inputs[place], "the members a filled family was given")
-					const groups = drawnMembers.getOrInsertComputed(
-						input.family,
-						() => new TextsMap<ReadonlyArray<CellRow>>()
-					)
-					groups.set(input.group, g.members)
-				}
-			}
-			/** A relation's appended members' cells and their texts, its slots' facts', then its nested rows', each relation's
+			/** A relation's appended members (fresh.ts MemberTable), its slots' facts', then its nested rows', each relation's
 			 * read once. */
-			const appendedMembers = new Map<StoredRelationName, ReadonlyArray<CellRow>>()
-			const membersOf = (relation: StoredRelationName): ReadonlyArray<CellRow> => {
-				const known = appendedMembers.get(relation)
-				if (known !== undefined) {
-					return known
-				}
-				const columns = ctx.columns(relation)
-				const read: ReadonlyArray<CellRow> = [
-					...appended.flatMap((a) =>
-						a.relation === relation
-							? factRecords(normal.slot(a.slot)).map((fact) => ({
-									values: factCells(columns, slotFact(a.stated, fact)),
-									texts: []
-								}))
-							: []
-					),
-					...normal.nested(s, relation)
-				]
-				appendedMembers.set(relation, read)
-				return read
-			}
-			const counted = reached.filter((f) => membersOf(f.member).length > 0)
-			/** Each counted family's appended members' cells, by the group they name. */
-			const byGroup = new Map(
+			const tables = new Map<StoredRelationName, MemberTable>()
+			const tableOf = (relation: StoredRelationName): MemberTable =>
+				tables.getOrInsertComputed(relation, () => {
+					const columns = ctx.columns(relation)
+					return memberTable([
+						...appended.flatMap((a) =>
+							a.relation === relation ? [factsSegment(a.stated, columns, normal.slot(a.slot))] : []
+						),
+						rowsSegment(normal.nested(s, relation))
+					])
+				})
+			const counted = reached.filter((f) => tableOf(f.member).count > 0)
+			/** Each counted family's appended members by the group they name, in its key order (fresh.ts FamilyGroups),
+			 * and the members its fresh groups' fills drew, kept as the family's statement sends them. */
+			const families = new Map(
 				counted.map((f) => {
-					const groupOf = groupReader(ctx, hostGroup(f), "member", ctx.columns(f.member))
-					const groups = new TextsMap<Array<CellRow>>()
-					for (const member of membersOf(f.member)) {
-						const group = groupOf(member.values, member.texts)
-						const list = groups.getOrInsertComputed(group, () => [])
-						list.push(member)
-					}
-					const order = keyOrder(f)
-					for (const [group, list] of groups) {
-						groups.set(group, list.toSorted(order))
-					}
-					return [familyKey(f.id), groups] as const
+					const table = tableOf(f.member)
+					const columns = ctx.columns(f.member)
+					const layout = layoutOf(f)
+					const groups = familyGroups(
+						table,
+						groupOf(f),
+						layout.key.map((c) => ({
+							at: columns.at(c.key),
+							spec: carrierSpecOf(c.type, ctx.codes)
+						}))
+					)
+					const kept = freshKeeper(
+						table,
+						groups.order,
+						layoutPositions(columns, layout),
+						[...layout.key, ...layout.columns].map((c) => c.type)
+					)
+					return [familyKey(f.id), { family: f, table, groups, kept }] as const
 				})
 			)
 			const ownersFilled = filledEach(new Set(counted.map((f) => f.owner)), (owner): FreshFill => {
-				const families = counted.filter((f) => f.owner === owner)
 				const ownerColumns = ctx.columns(owner)
+				const own = counted.filter((f) => f.owner === owner)
 				/** Each column the fill draws on the owner (CountedFamily `drawn`: its families' counts and ends and each
 				 * generated field over one), by key, at its position among the owner's columns: an earlier fill of the row drew
 				 * none of them over these members, so the fill draws each of them again. */
 				const drawnAt = new Map(
-					families.flatMap((f) => f.drawn).map((key) => [key, ownerColumns.at(key)] as const)
+					own.flatMap((f) => f.drawn).map((key) => [key, ownerColumns.at(key)] as const)
 				)
 				const drawnPositions: ReadonlySet<number> = new Set(drawnAt.values())
-				/** Each family's group readers and appended groups, worked out once per owner relation. */
-				const grouped = families.map((f) => ({
-					family: f,
-					key: familyKey(f.id),
-					groupOf: groupReader(ctx, hostGroup(f), "owner", ownerColumns),
-					groups: byGroup.get(familyKey(f.id))
-				}))
-				/** The members each family appends to the owner `row`, by the owner's group in it. */
+				const grouped = own.map((f) =>
+					defined(families.get(familyKey(f.id)), "a counted family's groups")
+				)
+				/** The members each family appends to the owner `row`: the run of its group's members in its key order. */
 				const inputsOf = (row: CellRow) =>
-					grouped.map((g) => {
-						const group = g.groupOf(row.values, row.texts)
-						return { family: g.key, group, members: g.groups?.get(group) ?? [] }
-					})
+					grouped.map((g) => ({ ...g, run: g.groups.of((at) => row.values[at]) }))
 				/** An owner's cells with its counts and ends drawn from `inputs`, its appended members, where it stands, or the
-				 * fill's refusal: the fill starts from its cells and their texts but those it draws. */
-				const filledOf = (row: CellRow, position: FillAt, inputs: ReturnType<typeof inputsOf>) => {
+				 * fill's refusal: the fill starts from its cells and their texts but those it draws, and each member from its
+				 * cells in its family's table, made for this fill and kept by none. */
+				const filledRow = (row: CellRow, position: FillAt, inputs: ReturnType<typeof inputsOf>) => {
 					const values = row.values.slice()
 					for (const at of drawnAt.values()) {
 						values[at] = undefined
 					}
-					const texts = textsWithout(row.texts, drawnPositions)
-					const filled = fill(
-						{
-							relation: owner,
-							values,
-							texts,
-							families: grouped.map((g, i) => ({
-								family: g.family.id,
-								members: defined(inputs[i], "a family's members").members.map((m): HostNode => ({
-									relation: g.family.member,
-									values: m.values,
-									texts: m.texts,
-									families: []
+					return Result.mapError(
+						fill(
+							{
+								relation: owner,
+								values,
+								texts: textsWithout(row.texts, drawnPositions),
+								families: inputs.map((g) => ({
+									family: g.family.id,
+									members: Array.from({ length: g.run.hi - g.run.lo }, (_, k): HostNode => {
+										const member = defined(g.groups.order[g.run.lo + k], "a member's row")
+										return {
+											relation: g.family.member,
+											values: g.table.cells(member),
+											texts: g.table.texts(member),
+											families: []
+										}
+									})
 								}))
-							}))
-						},
-						position,
-						left
+							},
+							position,
+							left
+						),
+						(stop) => fillRefusal(stop, slotPlace(owner))
 					)
-					return filled
 				}
-				/** An owner's row filled (`filledOf`), or the fill's refusal at the owner's slot. */
-				const filledRow = (row: CellRow, position: FillAt, inputs: ReturnType<typeof inputsOf>) =>
-					Result.mapError(filledOf(row, position, inputs), (stop) =>
-						fillRefusal(stop, slotPlace(owner))
-					)
+				/** The members the fill of an owner drew, each family's group kept as the fill drew it. */
+				const keepMembers = (filled: FilledNode, inputs: ReturnType<typeof inputsOf>): void => {
+					for (const [place, g] of filled.families.entries()) {
+						const input = defined(inputs[place], "the members a filled family was given")
+						input.kept.keep(
+							input.run.lo,
+							input.run.hi,
+							(k) => defined(g.members[k], "a member the fill drew").values
+						)
+					}
+				}
 				const { inserting, nested } = defined(owners.get(owner), `the fresh owner ${owner}`)
 				const inserted = filledEach(inserting, ({ slot, stated, family }) => {
 					const current = normal.slot(slot)
@@ -1331,11 +1323,11 @@ const freshOwners = (
 					 * state it at. */
 					const carried = family.flatMap((c) => {
 						const at = drawnAt.get(fieldColumnKey(c))
-						return at === undefined ? [] : [[c.name, at] as const]
+						return at === undefined ? [] : [[c.name, at, c.type] as const]
 					})
-					/** Each carried column's values, fact by fact, as the fill draws them. */
+					/** Each carried column's values, fact by fact, as the fill draws them (codec/facts.ts writtenColumn). */
 					const drawnColumns = carried.map(
-						([name, at]) => [name, at, Array.from<unknown>({ length: current.count })] as const
+						([name, at, type]) => [name, at, writtenColumn(type, current.count)] as const
 					)
 					for (let place = 0; place < current.count; place += 1) {
 						const row: CellRow = {
@@ -1351,14 +1343,18 @@ const freshOwners = (
 							keepMembers(filled.value, inputs)
 						}
 						for (const [, at, values] of drawnColumns) {
-							values[place] = filled.value.values[at]
+							values.set(place, filled.value.values[at])
 						}
 					}
 					slotsOut.set(
 						slot,
 						refilledSlot(
 							current,
-							new Map(drawnColumns.map(([name, , values]) => [name, values] as const))
+							new Map(
+								drawnColumns.map(
+									([name, , values]) => [name, values.column(current.count)] as const
+								)
+							)
 						)
 					)
 					return Result.ok(undefined)
@@ -1369,7 +1365,7 @@ const freshOwners = (
 				const ownerCells = cellsOf(s, owner)
 				const nestedFilled = filledEach(normal.nested(s, owner), (row) => {
 					const inputs = inputsOf(row)
-					return inputs.every((i) => i.members.length === 0)
+					return inputs.every((i) => i.run.hi === i.run.lo)
 						? Result.ok(row)
 						: Result.map(filledRow(row, nested.position, inputs), (filled) => {
 								keepMembers(filled, inputs)
@@ -1388,11 +1384,7 @@ const freshOwners = (
 			return Result.map(ownersFilled, () => {
 				membersOut.set(
 					s,
-					new Map(
-						[...drawnMembers].map(
-							([family, groups]) => [family, [...groups.values()].flat()] as const
-						)
-					)
+					new Map(Array.from(families, ([key, g]) => [key, g.kept.done()] as const))
 				)
 			})
 		}

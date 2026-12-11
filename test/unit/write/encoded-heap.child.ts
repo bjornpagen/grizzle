@@ -64,7 +64,7 @@ const readiedCall = (c: HeapCase) => {
 const live = readiedCall(trustedJson<HeapCase>(process.argv[2] ?? ""))
 const heap = await Effect.runPromise(snapshot)
 const report: HeapReport = {
-	held: retainedBy(heap, Readied.name),
+	held: retainedBy(heap, Readied.name).bytes,
 	encoded: Num.sumAll(
 		Arr.flatMap(live.readied.inputs.written.statements, (statement) =>
 			Arr.map(statement.params, (param) =>

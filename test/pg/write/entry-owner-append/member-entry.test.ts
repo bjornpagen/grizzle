@@ -281,8 +281,10 @@ export const aFamilysMembersInsertedThroughAClaimsEntryAreWrittenBesideTheirOwne
 			},
 			{
 				file: "packages/engine/src/runtime/write/bind.ts",
-				original: "\t\t\t\t\t\t\t\t\tvalues: factCells(columns, slotFact(a.stated, fact)),\n",
-				replacement: "\t\t\t\t\t\t\t\t\tvalues: factCells(columns, fact),\n",
+				original:
+					"\t\t\t\t\t\t\ta.relation === relation ? [factsSegment(a.stated, columns, normal.slot(a.slot))] : []",
+				replacement:
+					'\t\t\t\t\t\t\ta.relation === relation ? [factsSegment({ kind: "relation" }, columns, normal.slot(a.slot))] : []',
 				why: "The host reads a member slot's facts through MyMember by Member's field names, not the entry's: MyMember's `owner`, binding `o`, is read as no field, so the host draws no group of the fresh owner and the call dies on a row a reader reads."
 			},
 			{
