@@ -233,7 +233,8 @@ const unkeyed: ReadonlyArray<BorrowFault> = [
 		relation: "Session",
 		unit: "Learner",
 		missing: ["child"],
-		binds: ["stage"]
+		binds: ["stage"],
+		why: { kind: "unbound" }
 	}
 ]
 

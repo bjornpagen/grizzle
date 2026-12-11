@@ -207,7 +207,7 @@ export const aPutOfSeveralWritesThroughAQueryEntryIsAdmittedOnceAndEachOfItsWrit
 			{
 				file: "packages/engine/src/analysis/isolation/borrows.ts",
 				original:
-					'\t\t\t\t\tfault({ ...site, kind: "key", missing: key.fields, binds: key.binds })\n',
+					'\t\t\t\t\tfault({ ...site, kind: "key", missing: key.fields, binds: key.binds, why: key.why })\n',
 				replacement: "\t\t\t\t\tvoid site\n",
 				why: "A read of a unit's rows at no key the call borrows the unit at, held by nothing, passes unrefused: the admission's membership over the flags, whose row another call may update or delete between the precheck that found it and the admission, which could then drop a fact its precheck passed, the put writing nothing of it and refusing nothing."
 			}

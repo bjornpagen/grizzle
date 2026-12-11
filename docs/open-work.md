@@ -561,16 +561,17 @@ relative to the repository root; engine paths are under `packages/engine/src/`.
   edge sets give the same schedule and the same refusal text.
 - **LAW-MODEL-COMPILE-COST.** qti-pie asks that compiling the law model and building its Qti schema value cost less.
   No profile at main names where the time goes yet.
-- **DETERMINED-SITES-SHAPES.** `analysis/isolation/borrows.ts` `determinedSites` chooses the UNIONs two fields share
-  together and each field's own within it, so a read's work is the shared choices times the sum of each field's own;
-  three shapes still enumerate a product, each a compile that grows exponentially, none drawn by a test or held by a
-  consumer: a class of many UNIONs one field alone holds at distinct rows (its own choices are their arms' product), many
-  UNIONs each shared by two fields (the shared choices are their product), and fields held at some choices and not
-  others (`heldPatterns` doubles on each). Fix: a field's value over a class's own UNIONs as the least of each member's
-  values (equalValues' order) taken member by member, the shared UNIONs split into the components the fields they bind
-  join and only those a determined key's fields reach, and the held sets ranked by the key each determines, then
-  `test/unit/analysis/isolation/determined-sites.test.ts` drawing each shape with its growth bound.
-
+- **DETERMINED-SITES-CORRELATED.** `analysis/isolation/borrows.ts` `determinedSites` keys a read through the sites its
+  bound fields determine with work polynomial in its UNIONs and bindings: each binding read arm by arm and member by
+  member (`heldUnder`), and the conditions a tree whose every split lies within the arm of the one before, at most
+  (S + 1) × (P × A + 1) conditions each reading N binding nodes (S the shared UNIONs, P the places of UNIONs, A their
+  most arms, N the bindings' nodes; test/unit/analysis/isolation/determined-shapes holds it). Exact keying is NP-hard:
+  whether some choice of every UNION's arm leaves the held fields without a determined key encodes 3-SAT (a UNION per
+  variable, a field held at each of its arms, a key through a containment per clause whose columns the clause's negated
+  literals' fields feed). So a read keyed only by two UNIONs' arms chosen together, neither within the other's arm, is
+  refused with `KeyMissing` `correlated` naming both, and a key at a class member's or an arm's value no row needs may
+  be taken beside the ones they do (a lock more, never a row unlocked; determined-sound holds it against the exact
+  choice). No consumer holds such a read; one that does states a key it binds directly.
 ### Coarser locks
 
 - **KEYED-SET-PRECISION.** A put moving a member of two counted families of one owner borrows the owner's unit

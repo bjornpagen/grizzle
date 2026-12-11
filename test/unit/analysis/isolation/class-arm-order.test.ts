@@ -1,10 +1,8 @@
 /**
- * A field whose class holds two UNIONs' columns holds, at each choice of their arms, the least binding the call holds
- * by itself among both chosen arms (facts.ts equalValues), whichever UNION was chosen first (analysis/isolation/borrows.ts
- * resolvedAt): a choice is resolved at every arm at once, so a class never settles on the first held arm it met while
- * another member's arm, chosen after, holds a lesser one. A read keyed through the sites its bound fields determine
- * (determinedSites) is so keyed at each choice's least value, never at a value of the first UNION split that a lesser
- * one stands beside in the same rows.
+ * A field whose class holds two UNIONs' columns holds every value either member holds, each member being equal to it in
+ * every row, whichever member comes first (analysis/isolation/borrows.ts heldUnder): a read keyed through the sites its
+ * bound fields determine (determinedSites) is keyed at each member's value, the same sites in either member order, so a
+ * row at both members' parameter arms lies at a site whichever parameter is the lesser.
  *
  * The box: R(u, f, g) under the unit U at u, insert-only, keyed (g) and then (f); one statement reads R binding f to a
  * class of two UNIONs' columns, `own`'s (its own rows, arms `:x` and an own column) and `shared`'s (arms `:y` and an
@@ -12,10 +10,10 @@
  * f and g alike. Two axes: the class's member order (`own` first, or `shared` first) and which of `:x` and `:y` is the
  * lesser parameter: 4 cases.
  *
- * Oracle: the specification. The rows at `shared`'s second arm hold g at `:c`, keyed (g); those at its first hold g at
- * no value the call holds, and f at the least of `:x` and `:y` where `own` is at its first arm, else at `:y`, keyed (f).
- * So U is borrowed shared at R's learned sites g = :c, f = :y and, where `:x` is the lesser, f = :x; never f = :x where
- * `:y` is the lesser, which a class settled at `own`'s first arm before `shared` was chosen held.
+ * Oracle: the specification. Under `shared`'s second arm g holds `:c`, keyed (g); under its first g holds no value
+ * the call holds, and f holds `:y` there whatever `own` takes, so f is held at every such row, keyed (f) at each value
+ * either member holds, `:x` and `:y`. So U is borrowed shared at R's learned sites g = :c, f = :x and f = :y in all
+ * four cases.
  *
  * Features: the member orders, the lesser parameter either way.
  */
@@ -144,7 +142,7 @@ const sitesOf = (borrows: ReadonlyArray<Borrow>): ReadonlyArray<string> =>
 			: []
 	)
 
-export const aClassOfTwoUnionsColumnsHoldsItsLeastBindingAtEveryChoiceWhicheverUnionIsChosenFirst =
+export const aClassOfTwoUnionsColumnsIsKeyedAtEachMembersValueWhicheverMemberComesFirst =
 	property.exhaust(finite(caseGen), {
 		box: "R(u, f, g) under U at u, insert-only, keyed (g) then (f); one read binding f to a class of own's column (:x or an own column) and shared's (:y or an own column), and g to shared's other column (an own column or :c); own or shared first in the class, :x or :y the lesser",
 		needs: {},
@@ -155,25 +153,24 @@ export const aClassOfTwoUnionsColumnsHoldsItsLeastBindingAtEveryChoiceWhicheverU
 				const label = `${c.ownFirst ? "own" : "shared"} first, :${x} and :${y}`
 				const proof = memberBorrows(memberOf(c), installation)
 				assert.deepEqual(proof.faults, [], `${label}: no fault`)
-				const expected = ["g=:c", `f=:${y}`, ...(c.xLesser ? [`f=:${x}`] : [])]
+				const expected = ["g=:c", `f=:${x}`, `f=:${y}`]
 				assertThat(
 					sitesOf(proof.borrows),
 					setOf(expected),
-					`${label}: U at R's learned sites, f at each choice's least value`
+					`${label}: U at R's learned sites, f at each member's value`
 				)
 			}),
 		oracle: {
 			kind: "specification",
-			name: "g = :c at shared's second arm; at its first, f at the least of :x and :y where own is at its first arm, else :y"
+			name: "g = :c under shared's second arm; f at :x and :y, each member's value, under its first"
 		},
 		kept: [],
 		kills: [
 			{
 				file: "packages/engine/src/analysis/isolation/borrows.ts",
-				original: "\t\t\tconst members = mapArms(by.members, (m) => resolvedAt(m, picked))\n",
-				replacement:
-					'\t\t\tconst members = mapArms(by.members, (m) => resolvedAt(m, picked))\n\t\t\tconst first = members.find((m) => m.kind === "param")\n\t\t\tif (first !== undefined) {\n\t\t\t\treturn first\n\t\t\t}\n',
-				why: "A class settles at the first member's held arm, as a class split UNION by UNION did when its first UNION's arm held a parameter: where own is first and :y the lesser, the rows at both first arms are keyed f = :x, a site the least value never takes, and the property fails."
+				original: "\t\t\tconst members = by.members.map(at)\n",
+				replacement: "\t\t\tconst members = by.members.slice(0, 1).map(at)\n",
+				why: "A class read at its first member alone: with shared first f holds :y alone and the site f = :x is never taken; with own first f may hold no value under shared's first arm and the read is refused."
 			}
 		]
 	})

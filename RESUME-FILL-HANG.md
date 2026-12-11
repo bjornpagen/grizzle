@@ -1,0 +1,3 @@
+State: DETERMINED-SITES-SHAPES change is jj change kwllvvly (held sha 621f78fa, on main e4ce2195, unpushed); full commit message ~/.cache/grizzle/FILL-HANG-tmp/msg2.txt; green on 97c6b808 (pnpm check 26/26, isolation tests), qti-pie byte-identical; main-approved to land.
+Next: rebased on e4ce2195, `pnpm types` failed to load 4 test/types/examples files with an ICE ("a write's flight writes a relation: its statements …"); check whether bare main e4ce2195 has it (workspace ~/.cache/grizzle/FILL-HANG-main, run pnpm types), fix if mine, then ~/.cache/grizzle/FILL-HANG-tmp/landloop.sh. Then report the pending pg/schedules importer verdicts (rerun them).
+Held: kwllvvly/621f78fa (not pushed). Other workspaces: FILL-HANG (old WIP sprvqvpq), FILL-HANG-base, FILL-HANG-main.
