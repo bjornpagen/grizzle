@@ -28,6 +28,7 @@ import {
 } from "#compiler/scalar/values/identity.ts"
 import { Money } from "#compiler/scalar/values/money.ts"
 import { scalarOf } from "#test/support/fixtures/ir/scalar.ts"
+import { anyTexts } from "#test/support/storable.ts"
 import { decimalGen } from "#test/support/unit/values/support.ts"
 
 /**
@@ -193,7 +194,7 @@ const plainColumns: Arr.NonEmptyReadonlyArray<Column> = [
 		type: wildcardText,
 		sql: "text",
 		values: oneOf<unknown>([
-			string(codePoint(0x20, 0x10ffff), { min: 0, max: 8 }),
+			anyTexts(string(codePoint(0x20, 0x10ffff), { min: 0, max: 8 })),
 			element<unknown>(["a\u0000b", "\ud800", "é", ""])
 		])
 	},

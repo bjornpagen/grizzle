@@ -23,7 +23,7 @@ import { servedGenerated } from "#test/support/served-db.ts"
  * special characters and characters of two, three and four UTF-8 bytes, the SQL Text.contains lowers to in a query and
  * in a check, and a staff search installed with its term a query parameter, as metis's ADM-USR-2 reads its staff.
  */
-import { storableTexts } from "#test/support/storable.ts"
+import { anyTexts, storableTexts } from "#test/support/storable.ts"
 import type { SubstrateCase, TemplateNeed } from "#test/support/substrate/substrate.ts"
 import {
 	baseParams,
@@ -106,8 +106,8 @@ interface Pair {
 }
 
 const pair: Gen<Pair> = (source) => {
-	const haystack = source.draw(shortText)
-	return { haystack, needle: source.draw(needleOf(haystack)) }
+	const haystack = source.draw(anyTexts(shortText))
+	return { haystack, needle: source.draw(anyTexts(needleOf(haystack))) }
 }
 
 /** A batch of pairs one round trip reads. */

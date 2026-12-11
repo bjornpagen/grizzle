@@ -42,7 +42,7 @@ import { type Generated, generatedTemplate } from "#test/support/install-migrate
 import { namesOf } from "#test/support/kernel/naming.ts"
 import { refusedLaws } from "#test/support/refused.ts"
 import { servedGenerated } from "#test/support/served-db.ts"
-import { storableTexts } from "#test/support/storable.ts"
+import { anyTexts, storableTexts } from "#test/support/storable.ts"
 import type { SubstrateCase, TemplateNeed } from "#test/support/substrate/substrate.ts"
 import {
 	baseParams,
@@ -110,14 +110,14 @@ const longText: Gen<string> = (source) => {
 
 /** A batch of texts one round trip folds: short ones, with at most one long one among them. */
 export const textBatch: Gen<ReadonlyArray<string>> = (source) => {
-	const short = source.draw(array(shortText, { min: 1, max: 32 }))
+	const short = source.draw(array(anyTexts(shortText), { min: 1, max: 32 }))
 	return source.draw(
 		weighted([
 			[3, () => false],
 			[1, () => true]
 		])
 	)
-		? [...short, source.draw(longText)]
+		? [...short, source.draw(anyTexts(longText))]
 		: short
 }
 

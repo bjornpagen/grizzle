@@ -12,6 +12,7 @@ import {
 	weighted
 } from "@bjornpagen/testing/gen"
 import { Array as Arr } from "effect"
+import { anyTexts } from "#test/support/storable.ts"
 
 /**
  * One user-perceived character: none, a scalar of any plane but NUL and the surrogates, or a letter with a combining
@@ -35,6 +36,6 @@ const scalar = oneOf([
 	codePoint(0x1_00_00, 0x10_ff_ff)
 ])
 
-export const text = map(array(scalar, { min: 0, max: 5 }), Arr.join(""))
+export const text = anyTexts(map(array(scalar, { min: 0, max: 5 }), Arr.join("")))
 
 export const source = "jsonb_to_recordset($1::text::jsonb) AS c(ord int4, v text)"
