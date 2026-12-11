@@ -546,7 +546,7 @@ export const installationOfPlan = (
 		const declared = addFunctions(b)
 		const { keyIndexes, tables } = addTables(b)
 		const clock = addClock(b)
-		const stamps = addStamps(b, clock)
+		addStamps(b, clock)
 		addClockGuards(b, clock)
 		addImmutableGuards(b)
 		addSeals(b)
@@ -572,7 +572,6 @@ export const installationOfPlan = (
 		const live = liveOf(options.extensions)
 		const worlds = addWorlds(
 			b,
-			stamps,
 			{ tables, domains: [...domains, ...paramDomains] },
 			plan.logins,
 			statedOnce(

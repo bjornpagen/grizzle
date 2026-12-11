@@ -162,9 +162,7 @@ const installationOf = (c: Case) =>
 		storedOf(c),
 		c.unit === "sealed" ? new Set(["Learner"]) : new Set(),
 		new Set(),
-		new Map([
-			["Key", { kind: "served", inserts: true, updates: false, deletes: [], grouped: [] }] as const
-		]),
+		new Map([["Key", { inserts: true, updates: false, deletes: [], grouped: [] }] as const]),
 		new Map()
 	)
 

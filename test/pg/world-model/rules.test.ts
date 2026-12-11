@@ -117,14 +117,6 @@ export const rules = programProperty({
 			replacement:
 				"\tconst displaces = spec === undefined || Arr.some(spec.fields, (f) => !Arr.contains(spec.key, f.name))\n",
 			why: "The model's put sides as they stood before RULES-RANGE-PUT-SIDES, a pure set's put an addition alone: Opening, keyed by (room, hours) WITHOUT OVERLAPS, is a pure set, so a stratum that deletes one of its facts and puts it has one maker of each side, the model wants the ChangeSet accepted, and grizzle refuses it at compile (ReadBackCrossesStatements): both of RULES-RANGE-PUT-SIDES's kept cases fail ModelMismatch."
-		},
-		{
-			file: "test/support/worlds/model/session/direct.ts",
-			original:
-				"\t\tunderClaims(policyJudgment(policy), atKeys(relation, keys).length > 0, then)\n",
-			replacement:
-				"\t\tunderClaims(policyJudgment(policy), factsIn(session.view, relation).length > 0, then)\n",
-			why: "A keyed write judged as though every plan scanned its table, a row at none of its keys among the rows it judges, the rule merge-delete held before MERGE-DELETE-JUDGES: the kept MERGE of Event at a key no row holds, beside another Event row, is a ModelMismatch, ok observed where the model allows only the claims' 22P02."
 		}
 	]
 })

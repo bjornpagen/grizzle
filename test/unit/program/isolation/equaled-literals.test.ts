@@ -166,7 +166,6 @@ export const aWholeDeletionStatesEachLiteralByItsCanonicalText = property.exhaus
 						{
 							relation: "Item",
 							by: {
-								kind: "served",
 								inserts: false,
 								updates: false,
 								deletes: [{ kind: "whole", fields: fieldsOf(literal), with: [] }],

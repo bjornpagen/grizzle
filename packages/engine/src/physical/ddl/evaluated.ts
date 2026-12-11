@@ -9,7 +9,13 @@
  * domain's base chain among them, and its CHECKs do.
  */
 import { appendAll } from "@bjornpagen/grizzle-text/base/array"
-import { type Expr, type NameKey, nameKey, type ObjectName, type SqlStatement } from "#compiler/sql/ast.ts"
+import {
+	type Expr,
+	type NameKey,
+	nameKey,
+	type ObjectName,
+	type SqlStatement
+} from "#compiler/sql/ast.ts"
 import {
 	type AstHooks,
 	identityHooks,
@@ -18,8 +24,9 @@ import {
 } from "#compiler/sql/transform.ts"
 
 /**
- * An installation's constants and domains as the walk reads them: the statements of the constant or the domain it
- * creates under a name, none where it creates none, a builtin's or another schema's.
+ * An installation's constants and types as the walk reads them: the statements of the constant, whose body runs as its
+ * invoker, or of the domain or row type it creates under a name, none where it creates none, a builtin's or another
+ * schema's.
  */
 export interface EvaluationIndex {
 	readonly constant: (name: ObjectName) => ReadonlyArray<SqlStatement> | undefined
@@ -34,12 +41,21 @@ export interface EvaluationStart {
 	readonly domains: ReadonlyArray<ObjectName>
 }
 
-/** The constants evaluating `start` runs (see the header), by their names' keys, each once. */
-export const evaluatedConstants = (
-	index: EvaluationIndex,
-	start: EvaluationStart
-): ReadonlySet<NameKey> => {
+/**
+ * What evaluating `start` runs (see the header), by names' keys, each once: the constants whose bodies it runs as the
+ * invoker (`constants`), and every function it calls, a constant's body's calls and a type's CHECKs' among them
+ * (`called`), each of which PostgreSQL checks EXECUTE on against the invoker, a SECURITY DEFINER callee's too, whose
+ * body runs as its owner and is walked no further.
+ */
+export interface Evaluation {
+	readonly constants: ReadonlySet<NameKey>
+	readonly called: ReadonlyMap<NameKey, ObjectName>
+}
+
+/** What evaluating `start` runs (Evaluation). */
+export const evaluated = (index: EvaluationIndex, start: EvaluationStart): Evaluation => {
 	const constants = new Set<NameKey>()
+	const called = new Map<NameKey, ObjectName>()
 	const domains = new Set<NameKey>()
 	const pending: Array<SqlStatement> = [...start.statements]
 	const reach = (
@@ -61,6 +77,7 @@ export const evaluatedConstants = (
 	const hooks: AstHooks = {
 		...identityHooks,
 		functionRef: (fn) => {
+			called.set(nameKey(fn), { schema: fn.schema, name: fn.name })
 			reach(constants, index.constant, fn)
 			return fn
 		},
@@ -72,6 +89,7 @@ export const evaluatedConstants = (
 		}
 	}
 	for (const name of start.constants) {
+		called.set(nameKey(name), name)
 		reach(constants, index.constant, name)
 	}
 	for (const name of start.domains) {
@@ -83,5 +101,5 @@ export const evaluatedConstants = (
 	for (let statement = pending.pop(); statement !== undefined; statement = pending.pop()) {
 		transformStatement(statement, hooks)
 	}
-	return constants
+	return { constants, called }
 }

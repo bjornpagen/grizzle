@@ -1,23 +1,19 @@
 /**
  * A body the names give, read at two places of one statement, is read apart at each (program/isolation/extract.ts
- * Statement.fresh): a row policy's predicate at each read of its table (Walk #policed), a world function's body at each
- * call (Walk #inlined), a view's definition at each read of the view (Walk #defined), as PostgreSQL's rewriter copies
- * each into every place it reads it. Each walk's reads bind its own row, its own argument and one another. Before, the
+ * Statement.fresh): a world function's body at each call (Walk #inlined) and a view's definition at each read of the view
+ * (Walk #defined), as PostgreSQL's rewriter copies each into every place it reads it. Each walk's reads bind its own row, its own argument and one another. Before, the
  * walk kept the place of the first read of each node (Walk `places`), and each query's columns the bindings its first
  * walk carried (Statement #carried), so a read of the second walk bound at a column of the body's own source bound the
- * first walk's read: education's teacher write read Enrollment, at the Assignment a second walk of its policy found, as
- * the row of the first walk's Assignment (census B5).
+ * first walk's read (census B5).
  *
  * The box: a body reading R and S at R's a, directly (`FROM app.r AS r, app.s AS s WHERE s.c_id = r.c_a`) or through a
  * derived table of R's a (`FROM (SELECT r.c_a AS v FROM app.r AS r OFFSET 0) AS d, app.s AS s WHERE s.c_id = d.v`), the
- * one node however often the names give it: W's policy, R at r.c_id = the row's b, read by `SELECT 1 FROM app.w AS w1,
- * app.w AS w2 WHERE w1.c_id = $1 AND w2.c_id = $2`; app.f's body, R at r.c_id = its argument, called by
+ * one node however often the names give it: app.f's body, R at r.c_id = its argument, called by
  * `SELECT app.f($1), app.f($2)`; or app.v's definition, R at no key, read by `SELECT 1 FROM app.v AS v1, app.v AS v2`:
- * 6 cases.
+ * 4 cases.
  *
  * Oracle: a model: the k-th walk's reads are the statement's k-th R and k-th S; its S binds id to its own R's a
- * (ReadBinding `stored`), and its R binds id to its own W's b under the policy, and to its own call's argument, $k, in
- * the function.
+ * (ReadBinding `stored`), and its R binds id to its own call's argument, $k, in the function.
  */
 
 import { assert } from "@bjornpagen/testing/assert"
@@ -29,8 +25,7 @@ import {
 	argumentColumn,
 	argumentsRow,
 	type ExtractNames,
-	memberFacts,
-	policyRow
+	memberFacts
 } from "#compiler/program/isolation/extract.ts"
 import type { Expr, OperandSelect, QualifiedFunctionRef, Select } from "#compiler/sql/ast.ts"
 import {
@@ -53,17 +48,17 @@ import {
 import { writtenSublink } from "#compiler/sql/written.ts"
 import { NAMES } from "#test/unit/program/isolation/extract.fixtures.ts"
 
-type Via = "policy" | "function" | "view"
+type Via = "function" | "view"
 
 interface Case {
-	/** What gives the body: W's policy, app.f, or app.v's definition. */
+	/** What gives the body: app.f, or app.v's definition. */
 	readonly via: Via
 	/** Whether S reads R's a through a derived table, else from R's own source. */
 	readonly derived: boolean
 }
 
 const caseGen: Gen<Case> = (s) => ({
-	via: s.draw(element(["policy", "function", "view"] as const)),
+	via: s.draw(element(["function", "view"] as const)),
 	derived: s.draw(boolean)
 })
 
@@ -108,13 +103,10 @@ const bodyQuery = (c: Case, key: Expr | undefined): OperandSelect => {
 
 /** The names, each body the one node every call of theirs gives. */
 const namesOf = (c: Case): ExtractNames => {
-	const policy = exists(writtenSublink, () => bodyQuery(c, col(policyRow, "c_b")))
 	const body = exists(writtenSublink, () => bodyQuery(c, col(argumentsRow, argumentColumn(0))))
 	const definition = { query: bodyQuery(c, undefined), columns: ["b"] }
 	return {
 		...NAMES,
-		policyOf: (t) =>
-			c.via === "policy" && t.schema === "app" && t.name === "w" ? policy : undefined,
 		callOf: (fn) =>
 			c.via === "function" && fn.schema === F.schema && fn.name === F.name
 				? { kind: "inlined", body }
@@ -128,20 +120,6 @@ const ONE = targetAs(lit.int(1, types.integer), "one")
 
 const statementOf = (c: Case): Select => {
 	switch (c.via) {
-		case "policy":
-			return select(
-				proved(
-					"keyed",
-					core(
-						[ONE],
-						[table("app", "w", "w1"), table("app", "w", "w2")],
-						[
-							eq(col("w1", "c_id"), param(1, types.integer)),
-							eq(col("w2", "c_id"), param(2, types.integer))
-						]
-					)
-				)
-			)
 		case "function":
 			return select(
 				proved(
@@ -175,7 +153,7 @@ const storedAt = (read: number | undefined, field: string): ReadBinding | undefi
 	read === undefined ? undefined : { kind: "stored", at: { uses: [], read, field } }
 
 export const aBodyReadAtTwoPlacesBindsEachWalksOwnReads = property.exhaust(finite(caseGen), {
-	box: "R and S at R's a, directly or through a derived table, as W's policy read at two reads of W, app.f's body at two calls, or app.v's definition at two reads of the view",
+	box: "R and S at R's a, directly or through a derived table, as app.f's body at two calls or app.v's definition at two reads of the view",
 	needs: {},
 	situations: [],
 	check: () => (c: Case) =>
@@ -188,7 +166,6 @@ export const aBodyReadAtTwoPlacesBindsEachWalksOwnReads = property.exhaust(finit
 			const reads = facts.statements[0].reads
 			const rs = placesOf(reads, "R")
 			const ss = placesOf(reads, "S")
-			const ws = placesOf(reads, "W")
 			assert.equal(rs.length, 2, `${label}: each walk reads R`)
 			assert.equal(ss.length, 2, `${label}: each walk reads S`)
 			for (const k of [0, 1]) {
@@ -200,13 +177,6 @@ export const aBodyReadAtTwoPlacesBindsEachWalksOwnReads = property.exhaust(finit
 					`${label}: walk ${k}'s S is bound at id to walk ${k}'s R's a`
 				)
 				const own = r === undefined ? undefined : reads[r]
-				if (c.via === "policy") {
-					assert.deepEqual(
-						boundAt(own, "id"),
-						storedAt(ws[k], "b"),
-						`${label}: walk ${k}'s R is bound at id to its own W's b`
-					)
-				}
 				if (c.via === "function") {
 					assert.deepEqual(
 						boundAt(own, "id"),
@@ -218,7 +188,7 @@ export const aBodyReadAtTwoPlacesBindsEachWalksOwnReads = property.exhaust(finit
 		}),
 	oracle: {
 		kind: "second-implementation",
-		name: "a model: the k-th walk's S is bound to the k-th R's a, its R to its own W's b or its own call's argument"
+		name: "a model: the k-th walk's S is bound to the k-th R's a, its R to its own call's argument"
 	},
 	kept: [],
 	kills: [
@@ -234,12 +204,6 @@ export const aBodyReadAtTwoPlacesBindsEachWalksOwnReads = property.exhaust(finit
 			original: "\t\treturn structuredClone(body)\n",
 			replacement: "\t\treturn body\n",
 			why: "Every walk reads the one node, as before B5: the second walk's S binds the first walk's R; the property fails in every case."
-		},
-		{
-			file: "packages/engine/src/program/isolation/extract.ts",
-			original: "\t\t\tthis.#statement.fresh(policy),\n",
-			replacement: "\t\t\tpolicy,\n",
-			why: "Each read of W walks the one predicate: the second walk's S binds the first walk's R; the policy's cases fail."
 		},
 		{
 			file: "packages/engine/src/program/isolation/extract.ts",

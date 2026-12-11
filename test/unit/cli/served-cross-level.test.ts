@@ -464,12 +464,6 @@ export const everyLoginsWritesAreCertifiedAgainstEveryLawOverTheRelationsTheyWri
 				why: "Every write a served relation's recorded writes lack refused, whether or not a proof reads it: an insert of Aside, which no law reads, is refused from the snapshot alone, though the installation with it added is, to every proof, the installation generate proved."
 			},
 			{
-				file: "packages/engine/src/analysis/isolation/borrows.ts",
-				original: '\tif (by.kind === "direct") {\n\t\treturn []\n',
-				replacement: '\tif (by.kind === "direct") {\n\t\treturn writes\n',
-				why: "A relation a role writes by direct SQL held to no write: a ChangeSet of a direct writer compiled from the snapshot alone is refused, though every proof read its relation as written by any write at all."
-			},
-			{
 				file: "packages/engine/src/program/isolation/borrows.ts",
 				original:
 					'\t\t\t: { relation: writtenBy(write), deletion: write.kind === "whole" ? "whole" : "rows" }\n',

@@ -127,16 +127,12 @@ export const caseGen: Gen<Case> = (source) => {
 }
 
 /**
- * Whether the borrow rules refuse the case's draft: the writer inserts Ban or Bar while a write inserts the other, a member
- * of the writer's or the direct writer, so the law's witness of the two at one code is a row no borrow holds.
+ * Whether the borrow rules refuse the case's draft: the writer inserts Ban and Bar, so the law's witness of the two at
+ * one code is a row no borrow holds. The direct role writes nothing: its login serves no ChangeSet.
  */
 export const barred = (c: Case): boolean => {
 	const inserted = new Set(Arr.map(c.inserts, (w) => w.name))
-	const written = new Set([
-		...inserted,
-		...(c.direct.kind === "none" ? [] : Arr.map(c.direct.writes, (w) => w.name))
-	])
-	return (inserted.has("Ban") && written.has("Bar")) || (inserted.has("Bar") && written.has("Ban"))
+	return inserted.has("Ban") && inserted.has("Bar")
 }
 
 export type Feature =

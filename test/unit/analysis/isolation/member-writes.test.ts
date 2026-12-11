@@ -234,11 +234,10 @@ export const aFamilyMemberOutsideEveryUnitIsWrittenUnderItsOwnersUnitAtItsGroup 
 					grouped: ReadonlyArray<GroupedReference>
 				): ReadonlyMap<string, WrittenBy> =>
 					new Map<string, WrittenBy>([
-						["Owner", { kind: "served", inserts: false, updates: true, deletes: [], grouped: [] }],
+						["Owner", { inserts: false, updates: true, deletes: [], grouped: [] }],
 						[
 							"Member",
 							{
-								kind: "served",
 								inserts: m === "an append",
 								updates: m !== "an append",
 								deletes: [],

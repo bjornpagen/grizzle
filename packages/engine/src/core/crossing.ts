@@ -1739,6 +1739,14 @@ export const crossings: NonEmptyReadonlyArray<Crossing> = [
 		change:
 			"lane MEDIA-DESCENT added the conflict action DO SELECT FOR NO KEY UPDATE (sql/ast.ts ConflictAction doSelectForNoKeyUpdate), by which a clock's stamp locks and reads its head in one probe, its guard setting it by one arbitrated upsert: a member the record's type widened, which every recorded statement holds as it stands, and the migration that reaches the format replaces each stamp and guard, their definitions changed",
 		step: unchanged
+	},
+	{
+		pin: "8cd6147fc28979ae7d82664bfcc6eef3b871f2ff",
+		from: "14:863d47e543f2048983e64ab0cca07d2a8c2cf4e02e1837d188605b9e3dffa98b",
+		to: "14:SHAPE-TBD",
+		change:
+			"lane A1-ACCESS: no role writes a table but through its ChangeSets' flights, so the installation's writes record no direct writer (core/certificate.ts WrittenBy is a served write's alone, its `direct` arm gone), and no role holds row security or a policy: the writes are a derived fact, which generate writes again from its compile, and each recorded policy and row security the draft from the record drops as an ordinary change, so the record steps as it stands",
+		step: unchanged
 	}
 ]
 

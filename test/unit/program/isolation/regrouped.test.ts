@@ -76,7 +76,6 @@ const writesOf = (c: Case): ReadonlyArray<InstalledWrite> =>
 		relation,
 		privileges: ["INSERT"],
 		by: {
-			kind: "served",
 			inserts: true,
 			updates: false,
 			deletes: [],
@@ -185,10 +184,7 @@ export const theGroupPrePassRecompilesExactlyTheMembersItsGroupsNameAndOnlyWhere
 					assert.fail("the fake compile never refuses")
 				}
 				const seat = Arr.findFirst(result.value.writes, (w) => w.relation === "Seat")
-				const grouped =
-					seat._tag === "Some" && seat.value.by.kind === "served"
-						? seat.value.by.grouped.length
-						: -1
+				const grouped = seat._tag === "Some" ? seat.value.by.grouped.length : -1
 				assert.deepEqual(
 					grouped,
 					reads || c.recorded ? 1 : 0,
@@ -230,8 +226,8 @@ export const theGroupPrePassRecompilesExactlyTheMembersItsGroupsNameAndOnlyWhere
 			{
 				file: "packages/engine/src/program/isolation/borrows.ts",
 				original:
-					'\t\t\t\tw.by.kind === "served" && w.by.grouped.length > (before.get(w.relation) ?? 0)\n',
-				replacement: '\t\t\t\tw.by.kind === "served" && w.by.grouped.length > 0\n',
+					"\t\t\t\tw.by.grouped.length > (before.get(w.relation) ?? 0) ? [w.relation] : []\n",
+				replacement: "\t\t\t\tw.by.grouped.length > 0 ? [w.relation] : []\n",
 				why: "A served compile from a snapshot whose writes are grouped already compiles every reader of the group twice, though no group is new to them."
 			},
 			{

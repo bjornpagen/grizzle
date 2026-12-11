@@ -26,7 +26,7 @@ import type { KeySet } from "#compiler/ir/rel.ts"
 import { baseOf, type ScalarType } from "#compiler/ir/scalar.ts"
 import type { LawModel, NamedNative } from "#compiler/laws/model/model.ts"
 import { revokedFromPublic } from "#compiler/physical/ddl/definer.ts"
-import { evaluatedConstants } from "#compiler/physical/ddl/evaluated.ts"
+import { evaluated } from "#compiler/physical/ddl/evaluated.ts"
 import { digestDomainDdl, snapshotGuardDdl } from "#compiler/physical/ddl/ledger.ts"
 import type { InstallNames } from "#compiler/physical/ddl/names.ts"
 import {
@@ -826,7 +826,7 @@ export class InstallBuilder {
 	): ReadonlyArray<{ readonly name: FunctionName; readonly node: Node<"setup"> }> {
 		const constantNamed = (name: ObjectName): string | undefined =>
 			name.schema === this.schema && this.#constants.has(name.name) ? name.name : undefined
-		const reached = evaluatedConstants(
+		const reached = evaluated(
 			{
 				constant: (name) => {
 					const identifier = constantNamed(name)
@@ -850,7 +850,7 @@ export class InstallBuilder {
 		)
 		return [...this.#constants]
 			.flatMap(([identifier, known]) =>
-				reached.has(nameKey({ schema: this.schema, name: identifier })) ? [known] : []
+				reached.constants.has(nameKey({ schema: this.schema, name: identifier })) ? [known] : []
 			)
 			.toSorted((a, b) => compareIdentities(a.named, b.named))
 			.map((known) => ({

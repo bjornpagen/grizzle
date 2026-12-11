@@ -57,7 +57,7 @@ import type {
 import { composite, lit, target, types } from "#compiler/sql/build.ts"
 import { type CutPrint, printStatementCut } from "#compiler/sql/print.ts"
 import { type Reach, ReachOf } from "#compiler/sql/reach.ts"
-import { inertVisitor, visitDml, visitSelect } from "#compiler/sql/transform.ts"
+import { identityHooks, Transform } from "#compiler/sql/transform.ts"
 import type { ArtifactStatement } from "#compiler/write/program/artifact.ts"
 import { partedOf } from "#compiler/write/program/single.ts"
 
@@ -72,15 +72,15 @@ export interface FlightInput {
 }
 
 /**
- * What a flight function reaches as PostgreSQL runs it (sql/reach.ts Reach), each side by the role it runs as: its
- * statements (`statements`), the statements the body runs, every one whose needs ever hold, which run as the writer and
- * which the writer's grants are folded over (physical/ddl/writer.ts); and its input (`input`), the type of each
- * attribute of its argument, which a call casts its values into as the caller, before the function runs, so the caller
- * holds EXECUTE on each such domain's CHECKs (physical/ddl/roles.ts).
+ * What a served write reaches as PostgreSQL runs it (sql/reach.ts Reach), by the role each part runs as: the writer's
+ * (`writer`), the statements its flight function's body runs, every one whose needs ever hold, which the writer's grants
+ * are folded over (physical/ddl/writer.ts); and the caller's (`caller`), the type of each attribute of the function's
+ * argument, which a call casts its values into before the function runs, and each read-back's statement, which its own
+ * program runs (physical/ddl/roles.ts, the role's grants).
  */
 export interface FlightReach {
-	readonly statements: Reach
-	readonly input: Pick<Reach, "types">
+	readonly writer: Reach
+	readonly caller: Reach
 }
 
 /** A line of a flight function's body a statement starts at, and the statement's index among the flight's statements. */
@@ -109,8 +109,12 @@ export interface FlightBody {
  */
 class Inputs {
 	readonly #bySlot = new Map<string, FlightInput>()
-	/** The type of every attribute, as a reach names it: what a call casts its values into. */
-	readonly #types = new ReachOf()
+	/** What the caller reaches (FlightReach `caller`), the type of every attribute among it. */
+	readonly #caller: ReachOf
+
+	constructor(caller: ReachOf) {
+		this.#caller = caller
+	}
 
 	/** The attribute of `slot`, a new one of `type`, `ref` as the AST holds it, where no statement read it before. */
 	of(slot: WriteParamSlot, type: string, ref: TypeRef): FlightInput {
@@ -121,13 +125,8 @@ class Inputs {
 		}
 		const input = Object.freeze({ attribute: `s${String(this.#bySlot.size + 1)}`, type, slot })
 		this.#bySlot.set(key, input)
-		this.#types.type(ref)
+		this.#caller.type(ref)
 		return input
-	}
-
-	/** The types of its attributes (FlightReach `input`). */
-	get types(): Pick<Reach, "types"> {
-		return { types: this.#types.reach().types }
 	}
 
 	get all(): ReadonlyArray<FlightInput> {
@@ -144,19 +143,43 @@ const inputRead = (input: FlightInput, type: string): string =>
 const spelledAgain = (cut: CutPrint): string =>
 	cut.placeholders.reduce((out, p) => `${out}$${String(p.number)}::${p.type}${p.after}`, cut.head)
 
-/** The type of each placeholder of `statement`, by its number, as the AST holds it. */
+/**
+ * The type each placeholder of `statement` is cast to, by its number, as the AST holds it: a value's, and a relation
+ * input's array's, its element's domain where a refinement checks it, else its column's, or the bigint of its count
+ * (sql/print.ts printArrays).
+ */
 const placeholderTypes = (statement: Dml): ReadonlyMap<number, TypeRef> => {
 	const out = new Map<number, TypeRef>()
-	const expr = (e: Expr): void => {
-		if (e.kind === "param") {
-			out.set(e.slot.number, e.type)
+	new Transform({
+		...identityHooks,
+		expr: (e: Expr) => {
+			if (e.kind === "param") {
+				out.set(e.slot.number, e.type)
+			}
+			return e
+		},
+		fromSource: (source) => {
+			if (source.kind === "arrays") {
+				switch (source.source.kind) {
+					case "columns":
+						for (const c of source.source.columns) {
+							out.set(
+								c.array.number,
+								c.check.kind === "domain" ? c.check.domain : c.definition.type
+							)
+						}
+						break
+					case "count":
+						out.set(source.source.count.number, types.bigint)
+						break
+					case "carried":
+					case "setting":
+						break
+				}
+			}
+			return source
 		}
-	}
-	if (statement.kind === "select") {
-		visitSelect(statement, { ...inertVisitor, expr })
-	} else {
-		visitDml(statement, { ...inertVisitor, expr })
-	}
+	}).dml(statement)
 	return out
 }
 
@@ -439,10 +462,12 @@ export const flightBody = (
 	statements: ReadonlyArray<ArtifactStatement>,
 	settings: NothingRecorded
 ): FlightBody => {
-	const inputs = new Inputs()
+	const caller = new ReachOf()
+	const inputs = new Inputs(caller)
 	const placed: Array<Placed> = []
 	for (const statement of statements) {
 		if (statement.kind === "whole" && statement.step.kind === "readBack") {
+			caller.statement(statement.bound)
 			continue
 		}
 		const index = placed.length
@@ -474,12 +499,12 @@ export const flightBody = (
 		out.push(performed(settings.text))
 	}
 	const lines: Array<FlightLine> = []
-	const reach = new ReachOf()
+	const writer = new ReachOf()
 	for (const p of placed) {
 		if (p.needs.length === 0) {
 			continue
 		}
-		reach.dml(p.bound)
+		writer.dml(p.bound)
 		const condition = needsCondition(p.needs, all)
 		if (condition !== undefined) {
 			out.push(`IF ${condition} THEN`)
@@ -497,6 +522,6 @@ export const flightBody = (
 		text: out.text,
 		lines: Object.freeze(lines),
 		returning: Object.freeze(placed.filter((p) => p.rows).map((p) => p.index)),
-		reach: Object.freeze({ statements: reach.reach(), input: inputs.types })
+		reach: Object.freeze({ writer: writer.reach(), caller: caller.reach() })
 	})
 }

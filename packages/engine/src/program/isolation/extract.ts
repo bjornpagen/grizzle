@@ -114,10 +114,6 @@ const factName = (c: TableColumn): string => (c.kind === "field" ? c.field : c.c
  *   installedOf, the model's column natives); none for any other column, the row's identity (`ctid`) among them, or a
  *   column of a table the installation states no relation of;
  * - `callOf`: what a statement's call of a schema function reads (CallReads);
- * - `policyOf`: the predicate of the role's row policy on a table its own entry narrows, a writable entry's target or a
- *   family's owner its member writes reach, over the table's row (policyRow): its USING, which holds every read of the
- *   table a statement of the role makes directly to the rows it admits; none for any other table, and none where the
- *   role's policy admits every row. Its WITH CHECK only refuses, which no fact of a read states;
  * - `definitionOf`: the definition of the role's view of a query entry, whose reads are its owner's (physical/ddl/roles.ts
  *   worldView), with the view's columns, one per column of its definition; none for any other table.
  */
@@ -125,7 +121,6 @@ export interface ExtractNames {
 	readonly relationOf: (table: ObjectName) => string | undefined
 	readonly columnOf: (relation: string, column: string) => TableColumn | undefined
 	readonly callOf: (fn: QualifiedFunctionRef) => CallReads
-	readonly policyOf: (table: ObjectName) => Expr | undefined
 	readonly definitionOf: (view: ObjectName) => Definition | undefined
 	/** Each stored generated column of a relation's table, by the relation's name (Generation); none of another. */
 	readonly generatedOf: (relation: string) => ReadonlyArray<Generation>
@@ -140,7 +135,7 @@ export interface ExtractNames {
  * What a statement's call of a schema function reads, as the borrow rules read it (ExtractNames `callOf`):
  *
  * - `inlined`: a writable entry's filter function, read as its body over its arguments (argumentsRow) as the function's
- *   owner, which no row policy holds (Walk #inlined);
+ *   owner (Walk #inlined);
  * - `nothing`: no row a borrow holds. A function that reads no relation's table: a refusal, a constant, a vector. And a
  *   writable entry's key or unique probe (write/insert/unique.ts OutsideProbe), whose one caller, the entry's precheck,
  *   stands before its addition's insert (write/schedule/plan.ts checksOf): that insert arbitrates the probe's object,
@@ -182,12 +177,6 @@ export interface Definition {
 	readonly query: OperandSelect
 	readonly columns: ReadonlyArray<string>
 }
-
-/**
- * The alias a row policy's predicate reads its table's row by (ExtractNames `policyOf`), which a walk names a stored row
- * of no binding: the row a read finds, whatever the policy reads of it. No statement names a source with a `?`.
- */
-export const policyRow = "?row"
 
 /**
  * The alias a world function's body reads its arguments by (CallReads `inlined`), its n-th argument at the column
@@ -591,10 +580,9 @@ interface WalkProbe<Core extends SiteCore> {
 }
 
 /**
- * Whose privileges a read runs under: the role's, which its row policies hold to the rows they admit (ExtractNames
- * `policyOf`), in its statements; or the owner's, which no policy holds, in a query entry's view's definition, a world
- * function's body and a policy's predicate, each the installation's owner's (physical/ddl/roles.ts: a view, a SECURITY
- * DEFINER function), which owns every table and bypasses its row security.
+ * Where a read stands: in its statement (`role`), every row of what it reads; or in an object the installation's owner
+ * runs (`owner`), a query entry's view's definition or a world function's body (physical/ddl/roles.ts: a view, a
+ * SECURITY DEFINER function), whose reads arbitrate nothing of the statement's own writes.
  */
 type Reader = "role" | "owner"
 
@@ -620,7 +608,7 @@ interface Alternative {
 
 /**
  * What opened a disjunction (Walk `disjunctions`): an OR's operands, a UNION's arms or a LEFT JOIN's (Walk #unjoined),
- * `branch`; the filters of a negated core's rows, `universal`, opened by that core, or by a policy's or a probe's
+ * `branch`; the filters of a negated core's rows, `universal`, opened by that core, or by a probe's
  * condition in a negated place no such core opened, which hold of every row where the core has no filter; and the
  * filters of the negated core at the top of a query CTE's walk, `site`, each an arm of the closure of the site that
  * reads it, so standing among what the site's rows are joined with alone (statementFacts joinedOf).
@@ -631,7 +619,7 @@ type Opened = "branch" | "universal" | "site"
  * Where an expression or a source stands: the polarity its reads reach the statement with, whether a count or an
  * aggregate stands over them, whose probe it is a source of the core of (Probing), which every FROM source of a probed
  * core carries, a derived table's own FROM sources too, whose rows are the core's, none outside every probe, a view's
- * definition and a policy's predicate among them, whether an expression is a
+ * definition among them, whether an expression is a
  * condition of its core (WHERE, ON or HAVING, through AND, OR, NOT and IS TRUE), the names and CTEs it sees, whose
  * privileges its reads run under (Reader), the probes of its body it stands beneath, and the innermost core of its body
  * it stands in, its body's arrival (`Top`) outside every core. And where it stands among what the rows of the sinks its
@@ -1689,9 +1677,9 @@ const plainCore = (q: OperandSelect): SelectCore | undefined => {
  * table's source is so the column of a row that source's read finds (bindingsOf), and one they equate with an own
  * source's column what that column carries (ownBinding): `WHERE EXISTS (SELECT 1 FROM adjoins AS a WHERE a.next = 3
  * AND a.room = r.id)` holds r's id the room of an Adjoins row whose next is 3, which the test's read found, as `FROM
- * adjoins AS a, room AS r WHERE ...` does, and a row policy's filter function, which holds its relation's rows to its
- * argument by such a test of a VALUES row of it (write/entry/render.ts renderFilter), binds a read it makes at the
- * column so equated to the argument, the policed row's field. Nothing for any other query.
+ * adjoins AS a, room AS r WHERE ...` does, and a writable entry's filter function, which holds its relation's rows to
+ * its argument by such a test of a VALUES row of it (write/entry/render.ts renderFilter), binds a read it makes at the
+ * column so equated to the argument, the filtered row's field. Nothing for any other query.
  */
 const foundStated = (q: OperandSelect, ctes: Ctes, scope: Scope, statement: Statement): Stated => {
 	const core = plainCore(q)
@@ -3249,7 +3237,6 @@ export class Walk<Top extends Arrival> {
 					columns: undefined
 				}
 				this.found.push(target)
-				this.#policed(target)
 			}
 			for (const e of on) {
 				this.expr(e, { ...here, condition: true })
@@ -3684,8 +3671,7 @@ export class Walk<Top extends Arrival> {
 
 	/**
 	 * A table read found, as the row sources it is: a read of the role's view of a query entry is its definition's reads
-	 * (#defined); any other its place among the reads, which its source's name (Stored) keeps, read under the role's row
-	 * policy on its table where it has one (#policed).
+	 * (#defined); any other its place among the reads, which its source's name (Stored) keeps.
 	 */
 	#table(found: TableFound<Top>): ReadonlyArray<CoreSource> {
 		const table = found.table
@@ -3699,37 +3685,7 @@ export class Walk<Top extends Arrival> {
 		if (named?.kind === "stored") {
 			this.places.getOrInsert(named.at, place)
 		}
-		this.#policed(found)
 		return [{ kind: "read", read: place }]
-	}
-
-	/**
-	 * Where the role reads a table under a row policy of its own (ExtractNames `policyOf`), the policy's predicate walked
-	 * as a condition of where the read stands, over the row the read finds (policyRow), named as the read's own source, so a
-	 * column of it binds a read of the predicate to that row (ReadBinding `stored`): PostgreSQL
-	 * adds it to the read's scan, so a row the policy hides is no row of the read, and every read of its predicate reaches
-	 * the statement as a condition there does. A query entry's view, a world function and a predicate read as their
-	 * owner, under no policy (Reader). Each read the policy holds walks a predicate of its own (Statement.fresh), whose
-	 * reads bind its own row and one another, never another read's.
-	 */
-	#policed(found: TableFound<Top>): void {
-		const table = found.table
-		const policy =
-			found.context.reader === "owner" ? undefined : this.#statement.names.policyOf(table)
-		if (policy === undefined) {
-			return
-		}
-		const row = found.context.scope.get(found.alias)
-		if (row?.kind !== "stored") {
-			defect("a policed read is of a stored table's source, which its scope names")
-		}
-		this.expr(
-			this.#statement.fresh(policy),
-			ownedAt(
-				{ ...this.#filtered(found.context), probe: undefined, condition: true },
-				new Map([[policyRow, row]])
-			)
-		)
 	}
 
 	/**
@@ -4051,12 +4007,12 @@ export class Statement {
 	}
 
 	/**
-	 * A body the names give (ExtractNames `policyOf`, `callOf`, `definitionOf`) as a walk reads it where it stands: the
-	 * node itself the first time the statement reads it, a copy of its own every later time, as PostgreSQL's rewriter
-	 * copies a policy's predicate, an inlined function's body and a view's definition into each place it reads them. Each
+	 * A body the names give (ExtractNames `callOf`, `definitionOf`) as a walk reads it where it stands: the node itself
+	 * the first time the statement reads it, a copy of its own every later time, as PostgreSQL's rewriter copies an
+	 * inlined function's body and a view's definition into each place it reads them. Each
 	 * place is so a read of its own: a column of a stored table's source in it binds the read its own walk found (Walk
 	 * `places`), and its queries carry the bindings of its own scope (#carried), never those of another place's walk of
-	 * the one node, as a policed table read twice, or a function called twice, would otherwise bind its second walk's
+	 * the one node, as a view read twice, or a function called twice, would otherwise bind its second walk's
 	 * reads to its first's.
 	 */
 	fresh<Read extends Expr | OperandSelect>(body: Read): Read {
@@ -5942,12 +5898,10 @@ const probeAt = <Core extends SiteCore>(
  *   positive and feeds it too, as a universal's read of a membership does, `NOT EXISTS (SELECT FROM <input> y WHERE NOT
  *   member(y))` (write/entry/precheck.ts buildEntryAdmission): where it finds nothing for a row of the input, the
  *   universal is false and the write makes nothing.
- * - What the role's installation runs where a statement reaches it is read where it stands, as its owner (Reader), whose
- *   reads no row policy holds: a read of the role's view of a query entry as the view's definition under the read's
- *   conditions (ExtractNames `definitionOf`), a call of a filter function as its body at its arguments (`callOf`), and a
- *   read of a table the role's own row policy narrows under the policy's predicate as a condition of the read, its USING
- *   (`policyOf`). A policy's WITH CHECK, and its USING over the row an INSERT's ON CONFLICT or RETURNING meets, refuse a
- *   row and keep none from the statement, so no fact states them.
+ * - What the role's installation runs where a statement reaches it is read where it stands, as its owner (Reader): a
+ *   read of the role's view of a query entry as the view's definition under the read's conditions (ExtractNames
+ *   `definitionOf`), and a call of a filter function as its body at its arguments (`callOf`). No table holds row security,
+ *   so every read of a table reads every row its conditions admit.
  */
 export const memberFacts = (
 	name: string,

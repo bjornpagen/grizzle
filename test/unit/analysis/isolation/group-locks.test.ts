@@ -112,7 +112,6 @@ const installationOf = (c: Case) =>
 					[
 						r,
 						{
-							kind: "served",
 							inserts: true,
 							updates: false,
 							deletes: [],

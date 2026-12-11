@@ -1132,13 +1132,10 @@ class CompactLine {
 /** How the installation's calls write a relation (WrittenBy) as the snapshot records it, every field equality a plain
  * record. */
 const writtenByForm = (by: WrittenBy): FormOf<never> => {
-	if (by.kind === "direct") {
-		return { kind: by.kind, roles: by.roles }
-	}
 	const fields = (fs: ReadonlyArray<EqualedField>): FormOf<never> =>
 		fs.map((f) => ({ field: f.field, value: f.value }))
 	return {
-		kind: by.kind,
+		kind: "served",
 		inserts: by.inserts,
 		updates: by.updates,
 		deletes: by.deletes.map((d): FormOf<never> =>

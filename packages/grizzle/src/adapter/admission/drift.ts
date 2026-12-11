@@ -16,7 +16,6 @@ import {
 	membersQuery,
 	type PrivilegeDifference,
 	policiesQuery,
-	policyDifferences,
 	privilegesParams,
 	privilegesAdvice,
 	privilegesQuery,
@@ -2459,10 +2458,10 @@ export const driftCheck = (
 							out.push(fact)
 						}
 					}
-					for (const d of policyDifferences(yield* read.policies.rows(first), r)) {
+					for (const policy of yield* read.policies.rows(first)) {
 						out.push({
-							kind: d.kind,
-							fact: { kind: "policy", role: r.role, policy: d.policy.name, table: d.policy.table }
+							kind: "unexpected",
+							fact: { kind: "policy", role: r.role, policy: policy.name, table: policy.table }
 						})
 					}
 				}

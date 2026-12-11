@@ -9,11 +9,9 @@
  *
  * The box: Lesson(package, entry) under unit Package, sealed or not; Listed(catalog, entry) under unit Catalog. The
  * lister reads Lesson at entry = :entry alone and puts Listed at catalog = :catalog. Lesson is founded by a publisher
- * member inserting it at :package that reads Lesson alone or Listed too, or by a role of no change member writing it by
- * direct SQL: 6 cases.
+ * member inserting it at :package that reads Lesson alone or Listed too: 4 cases.
  *
- * Oracle: the specification: with Package unsealed, or founded by direct SQL, whose reads no fact states, the lister is
- * refused `key` at Package, missing package; with a publisher reading Listed, refused `sweep` at Package naming the
+ * Oracle: the specification: with Package unsealed, the lister is refused `key` at Package, missing package; with a publisher reading Listed, refused `sweep` at Package naming the
  * publisher and Listed; else the installation is proved, the lister borrowing Catalog alone.
  */
 
@@ -36,8 +34,8 @@ import { refusedMembers } from "#compiler/program/isolation/certification.ts"
 interface Case {
 	/** Whether Package is sealed. */
 	readonly sealed: boolean
-	/** Who founds Package: a publisher member reading Lesson alone, one reading Listed too, or direct SQL. */
-	readonly founder: "quiet" | "reading" | "direct"
+	/** Who founds Package: a publisher member reading Lesson alone, or one reading Listed too. */
+	readonly founder: "quiet" | "reading"
 }
 
 /** A case's member's name: every member of a case is a workload's. */
@@ -46,7 +44,7 @@ const workloadName = (member: MemberName): string =>
 
 const caseGen: Gen<Case> = (s) => ({
 	sealed: s.draw(boolean),
-	founder: s.draw(element(["quiet", "reading", "direct"]))
+	founder: s.draw(element(["quiet", "reading"]))
 })
 
 const facts = (keys: ReadonlyArray<ReadonlyArray<string>>): RelationFacts => ({
@@ -69,7 +67,6 @@ type UnitPlace =
 const WRITABLE: ReadonlySet<TablePrivilege> = new Set(["SELECT", "INSERT", "UPDATE", "DELETE"])
 
 const served: WrittenBy = {
-	kind: "served",
 	inserts: true,
 	updates: false,
 	deletes: [],
@@ -96,8 +93,8 @@ const installationOf = (c: Case) =>
 		new Set(c.sealed ? ["Package"] : []),
 		new Set(),
 		new Map<string, WrittenBy>([
-			["Lesson", c.founder === "direct" ? { kind: "direct", roles: ["founder"] } : served],
-			["Listed", { kind: "served", inserts: true, updates: true, deletes: [], grouped: [] }]
+			["Lesson", served],
+			["Listed", { inserts: true, updates: true, deletes: [], grouped: [] }]
 		]),
 		new Map()
 	)
@@ -194,18 +191,10 @@ const refusalOf = (c: Case): ReadonlyArray<string> | undefined => {
 			at: { login: "app", role: "lister", member: { kind: "workload", name: "list" } },
 			facts: proofOf(lister, at)
 		},
-		...(c.founder === "direct"
-			? []
-			: [
-					{
-						at: {
-							login: "app",
-							role: "publisher",
-							member: { kind: "workload" as const, name: "publish" }
-						},
-						facts: proofOf(publisherOf(c.founder === "reading"), at)
-					}
-				])
+		{
+			at: { login: "app", role: "publisher", member: { kind: "workload", name: "publish" } },
+			facts: proofOf(publisherOf(c.founder === "reading"), at)
+		}
 	]
 	const refused = refusedMembers(members)
 	return Arr.isReadonlyArrayNonEmpty(refused)
@@ -224,14 +213,14 @@ const refusalOf = (c: Case): ReadonlyArray<string> | undefined => {
 export const aReadOfSealedUnitsAtNoKeyIsAdmittedWhereNoFounderReadsWhatItWrites = property.exhaust(
 	finite(caseGen),
 	{
-		box: "Lesson under Package (sealed or not), Listed under Catalog; the lister reads Lesson at :entry and puts Listed; Package founded by a publisher reading Lesson alone, Listed too, or by direct SQL",
+		box: "Lesson under Package (sealed or not), Listed under Catalog; the lister reads Lesson at :entry and puts Listed; Package founded by a publisher reading Lesson alone or Listed too",
 		needs: {},
 		situations: [],
 		check: () => (c: Case) =>
 			Effect.sync(() => {
 				assert.deepEqual(
 					refusalOf(c),
-					!c.sealed || c.founder === "direct"
+					!c.sealed
 						? ["list: key Lesson at Package, missing package"]
 						: c.founder === "reading"
 							? ["list: sweep Lesson at Package, publish reads Listed"]
@@ -241,7 +230,7 @@ export const aReadOfSealedUnitsAtNoKeyIsAdmittedWhereNoFounderReadsWhatItWrites 
 			}),
 		oracle: {
 			kind: "specification",
-			name: "a read of sealed units at no key is admitted unless a member founding the unit reads what the reader writes, or a role founds it by direct SQL"
+			name: "a read of sealed units at no key is admitted unless a member founding the unit reads what the reader writes"
 		},
 		kept: [],
 		kills: [
@@ -254,16 +243,9 @@ export const aReadOfSealedUnitsAtNoKeyIsAdmittedWhereNoFounderReadsWhatItWrites 
 			},
 			{
 				file: "packages/engine/src/analysis/isolation/borrows.ts",
-				original:
-					"\t\t\t\tif (!at.sealed.has(place.unit) || at.foundedDirectly.has(place.unit)) {\n",
+				original: "\t\t\t\tif (!at.sealed.has(place.unit)) {\n",
 				replacement: "\t\t\t\tif (true) {\n",
 				why: "A read of a sealed unit at no key is a key fault as any unit's is: the lister is refused at Package though its publisher reads nothing it writes; the property fails."
-			},
-			{
-				file: "packages/engine/src/analysis/isolation/borrows.ts",
-				original: '\t\t\tby.get(relation)?.kind !== "served"\n',
-				replacement: "\t\t\tfalse\n",
-				why: "A unit a role founds by direct SQL is judged by its members' founders alone, who are none: the lister is proved though no fact says what the direct founding reads; the property fails."
 			},
 			{
 				file: "packages/engine/src/analysis/isolation/borrows.ts",

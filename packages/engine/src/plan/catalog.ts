@@ -7,7 +7,7 @@ export {
 	type DefaultGrant,
 	type DefaultPrivilegesExpectation,
 	defaultPrivilegesExpectations,
-	type ExpectedPolicy,
+	type NamedPolicy,
 	type ExpectedPrivilege,
 	installedExpectation,
 	judgedSchemas,

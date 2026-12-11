@@ -128,7 +128,7 @@ import { clockNow, type InstalledClock } from "#compiler/physical/ddl/clock.ts"
 import type { KeyedTable, InstallBuilder } from "#compiler/physical/ddl/context.ts"
 import { revokedFromPublic, thisTransaction } from "#compiler/physical/ddl/definer.ts"
 import { headIdentities, type InstallNames } from "#compiler/physical/ddl/names.ts"
-import { enforcement, type Node } from "#compiler/physical/obligations/graph.ts"
+import { enforcement } from "#compiler/physical/obligations/graph.ts"
 import { noAdvice } from "#compiler/sql/advice.ts"
 import type {
 	BuiltinTypeRef,
@@ -137,7 +137,6 @@ import type {
 	CreateTable,
 	Expr,
 	FromItem,
-	FunctionName,
 	FunctionParam,
 	Insert,
 	ObjectName,
@@ -180,13 +179,6 @@ import { assignments, ungenerated } from "#compiler/sql/generation.ts"
 import { namedQuery } from "#compiler/sql/naming.ts"
 import { writtenSublink } from "#compiler/sql/written.ts"
 import { headValue, stampOutput, stampParams } from "#compiler/write/insert/stamp.ts"
-
-/** A head's stamp function as a grant names it and orders after it: its object, and its name with its parameters'
- * types. */
-export interface StampFunction {
-	readonly node: Node<"structure">
-	readonly name: FunctionName
-}
 
 /** A function's argument as its body reads it, by name. */
 const argument = (p: FunctionParam): Expr => ({ kind: "plVar", name: p.name })
@@ -620,15 +612,11 @@ const stampFunction = (
  * Every head's table and stamp function, each an object of its own, as every catalog object is (physical/obligations/created.ts):
  * the table after the tables of the relations it is filled from (headSources), in Structure, and the function after the
  * table, whose rows it returns, so PostgreSQL drops the function before the table; a migration creates, replaces and
- * drops them together, the table filled from its relations as it is created (deploy/diff/diff.ts). Each stamp function
- * by every relation its head stamps, a clock's of its scope or its place's, for the grants of the roles that insert into
- * it.
+ * drops them together, the table filled from its relations as it is created (deploy/diff/diff.ts). No role holds
+ * EXECUTE on a stamp function: the flights that insert into a relation its head stamps call it as the writer
+ * (physical/ddl/writer.ts).
  */
-export const addStamps = (
-	b: InstallBuilder,
-	clock: InstalledClock
-): ReadonlyMap<string, ReadonlyArray<StampFunction>> => {
-	const out = new Map<string, Array<StampFunction>>()
+export const addStamps = (b: InstallBuilder, clock: InstalledClock): void => {
 	const instants = b.model.theory.instants
 	const heads = headsOf(instants)
 	if (heads.some((h) => h.kind === "clock")) {
@@ -668,7 +656,7 @@ export const addStamps = (
 			[level, ...relations.map((r) => b.table(r))]
 		)
 		b.addKeyed({ ...stored, object: headNode, keyName: key })
-		const node = b.add(
+		b.add(
 			{
 				kind: "headStamp",
 				ident: ident("function", named.stamp),
@@ -678,9 +666,5 @@ export const addStamps = (
 			},
 			[level, headNode, ...(clock.kind === "clock" ? [clock.node] : [])]
 		)
-		for (const relation of relations) {
-			out.getOrInsertComputed(relation, () => []).push({ node, name: functionNameOf(fn) })
-		}
 	}
-	return out
 }

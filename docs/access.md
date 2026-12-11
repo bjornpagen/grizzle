@@ -72,7 +72,7 @@ Roles:
 
 **Installed names come from the values.** `roleNameOf(Web, connection.roleSpace)` is a login's PostgreSQL role in the
 installation `connection` names: the one its pool logs in as, a password is set on and `rds_iam` is granted to.
-`roleNameOf(MemberBlog, connection.roleSpace)` is a role's, which a direct SQL writer's `SET ROLE` names. Each is the login's or
+`roleNameOf(MemberBlog, connection.roleSpace)` is a role's, which a direct SQL reader's `SET ROLE` names. Each is the login's or
 role's stem, the name `grizzle generate` commits, under the connection's role space: `{ kind: "stems" }` for an
 installation alone on its cluster, or `{ kind: "prefixed", prefix }`, its prefix one `rolePrefixOf` admits, which the
 layer and the command line refuse otherwise. `schemaNameOf(Blog)` is a schema's PostgreSQL schema, `wholeSchemaNameOf(Blog)` the schema
@@ -236,35 +236,29 @@ reason.
   `UnsupportedOperation` when the ChangeSet compiles. grizzle draws a fresh owner's counts from the rows the call
   states, and those hold no claim: such an insert through an entry that fixes to a claim a column its family groups
   its members by is `UnsupportedOperation`, and one whose members copy such a column `UnfillableField` (`claimed`). A
-  role writing an owner through an entry whose filter narrows it, and members of its families whose filters admit
-  other owners, members written whole among them, is `UnsupportedOperation` when it installs where the owner is open,
-  or its members hold an accumulated copy of a column of it: one policy holds the role on the owner, and its member
-  writes read the owner's rows under it. Any other closed owner is held to its entry's filter alone, its family fixed
-  when it is inserted, so a member naming a stored owner the filter hides is `refused` as one naming an owner it shows
-  is. The entry's filter may read no field its family draws (a count, an end, an index, a tree's start), and no key of
+  closed owner's family is fixed when it is inserted, so a member naming a stored owner the entry's filter hides is
+  `refused` as one naming an owner it shows is. The entry's filter may read no field its family draws (a count, an end, an index, a tree's start), and no key of
   the table may hold one, else the role is `RoleRefused` (`writeUnwritable`) with `why` `filterReadsFamily` or
   `keyHoldsFamily`, naming the field. A tree's table is keyed by its root fields and its drawn start, so no query entry
   writes it. Such an entry is put-only: a delete of an owner removes its rows whole with every row nested under them
-  ([Families](schema.md#families)), which a role does only through a whole entry of the owner, so the role holds no
-  DELETE on the owner's table, and a delete through the entry is `UnsupportedOperation` when the ChangeSet compiles.
+  ([Families](schema.md#families)), which a role does only through a whole entry of the owner, so a delete through
+  the entry is `UnsupportedOperation` when the ChangeSet compiles.
 - **An entry over a counted family's member inserts the member as an insert of the table does**, from an array, beside
   its owner or into a stored one: grizzle draws the family's counts from the rows the call states, and its family
   statement writes each member as the entry's fill gives it, its fixed columns the constants' and the claims', after
-  the entry's precheck, under its row policy. So metis's `MyVersionFramework`, its filter fixing `by` to the session's
-  subject and gated on its power, inserts a version's frameworks: a session outside it is `outsideWorld`, and a
-  direct writer's row of another subject's is refused by the policy with 42501. A put or a delete of a member through
-  an entry is `UnsupportedOperation` when the ChangeSet compiles: it is the family's edit of stored rows, written whole.
+  the entry's precheck. So metis's `MyVersionFramework`, its filter fixing `by` to the session's subject and gated on
+  its power, inserts a version's frameworks: a session outside it is `outsideWorld`. A put or a delete of a member
+  through an entry is `UnsupportedOperation` when the ChangeSet compiles: it is the family's edit of stored rows,
+  written whole.
 - **A collision with a row outside the entry**, by a put or an insert, on a key over the table or over a side of it,
   is `refused` on that rule. The witness is the key you submitted, in the entry's fields, never the other
   row. An error PostgreSQL still raises there is a typed failure, never an outcome.
 - **A role writes some arms of a variant** through an entry whose filter holds the variant's tag to them,
-  `.where(Logic.in(Provenance.tag(madeBy), ["history"]))` over every field of the table: the entry's row policy refuses
-  every other arm, a served write's `outsideWorld` and a direct writer's INSERT 42501, and a whole entry of the table
-  beside it reads every row. Name the arms the role may write, never the ones it may not: an arm the roster gains
+  `.where(Logic.in(Provenance.tag(madeBy), ["history"]))` over every field of the table: a write of any other arm
+  through it is `outsideWorld`, and a whole entry of the table beside it reads every row. Name the arms the role may write, never the ones it may not: an arm the roster gains
   later is then outside the entry until the role names it.
 - **A column the query binds directly to a claim**, like `author`, holds the claim's value in every row and is never
-  updatable: the role holds no UPDATE on it, so a direct writer's `SET author = author` is refused with 42501. A
-  column tied to a claim only through a join stays updatable.
+  updatable: no put through the entry changes it. A column tied to a claim only through a join stays updatable.
 - **One stratum may not write a query entry and a table its filter reads**: it is refused when the ChangeSet compiles.
   `ChangeSet.sequence` orders them.
 - **A ChangeSet that writes a row outside the entry and breaks a rule** reports one of the two; which is not promised.
@@ -284,49 +278,44 @@ Every parameter and field of a declared domain, `domain(key, name, base, ...)`, 
 
 ## Direct SQL access
 
-psql, scripts and other services may write grizzle's tables directly, under the same rules and roles as the app. Log in
-as a login's role, `roleNameOf(login, connection.roleSpace)`, seal the session once, before anything else runs on it
+psql, scripts and other services read grizzle's tables directly, under the same roles as the app, and write nothing:
+every write goes through a ChangeSet's flight, one function a `Db` calls (below). Log in as a login's role,
+`roleNameOf(login, connection.roleSpace)`, seal the session once, before anything else runs on it
 (`SELECT <schema>.__seal_session()`, which returns the session's secret, once), `SET ROLE` to one of its roles,
 `roleNameOf(role, connection.roleSpace)`, enter the claims in each transaction for a role that declares contexts
 (`SELECT <schema>.__enter_claims('<secret>', '{"Session":{"sub":"user_123"}}')`, `<schema>` the installation's,
-`schemaNameOf` of its root level), and write, READ COMMITTED or at any level the session states
-([Direct SQL](errors-and-concurrency.md#read-committed-writes)). Send the secret as a bound parameter, never inside a
-query text another statement of the session could read back from pg_stat_activity ([The claims](#the-claims)). The
-schema's tables are in `schemaNameOf(schema)`; a role reads a table it holds whole through the table's whole view, under
-the table's name in `wholeSchemaNameOf(schema)` of the schema that declares it, which every role holding it whole reads,
-and its query entries' views in `roleSchemaNameOf(role)`'s schema.
-A readable name spells what it is, and `constraintNamesOf(schema)` gives a check's from its rule
-([Errors and outcomes](errors-and-concurrency.md#errors-and-outcomes)); `grizzle names` lists each hashed one with its COMMENT, which says what
-it is, read offline from the committed snapshot. PostgreSQL answers:
+`schemaNameOf` of its root level), and read. Send the secret as a bound parameter, never inside a query text another
+statement of the session could read back from pg_stat_activity ([The claims](#the-claims)). The schema's tables are in
+`schemaNameOf(schema)`; a role reads a table it holds whole through the table's whole view, under the table's name in
+`wholeSchemaNameOf(schema)` of the schema that declares it, which every role holding it whole reads, and its query
+entries' views in `roleSchemaNameOf(role)`'s schema. A readable name spells what it is, and `constraintNamesOf(schema)`
+gives a check's from its rule ([Errors and outcomes](errors-and-concurrency.md#errors-and-outcomes)); `grizzle names`
+lists each hashed one with its COMMENT, which says what it is, read offline from the committed snapshot.
+
+A write is a flight: one `SECURITY DEFINER` function per login, role and ChangeSet, which runs every statement the
+ChangeSet compiled to in one call, as the installation's writer role. The writer is NOLOGIN, owns no table, and holds
+exactly the privileges its flights' statements take (below); no login and no role holds a privilege that writes a
+table, so a role's flights are the only writes it can make, each one the ChangeSet that was compiled and certified.
+PostgreSQL answers a direct session:
 
 | SQLSTATE            | When                                                                                                                                                         |
 | ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| 42501               | a table outside the role; a row its filter refuses; an UPDATE of a closed table, or a DELETE of one through a role, or an UPDATE through a query entry of a column outside it, in a key or fixed by a claim |
-| 42501               | an UPDATE or a DELETE of a table the role writes only through an entry it writes by `"insert"`, beyond the columns its families' upkeep updates (below) |
-| 42501               | `SET ROLE` to another login's role or the owner; `SET SESSION AUTHORIZATION` to anyone but the login; a call of another role's filter or probe function |
+| 42501               | an INSERT, UPDATE, DELETE or TRUNCATE of any table, as a login or as any of its roles; a SELECT of a table, or of a column, outside the role's entries; a call of a probe, a filter function, a head's stamp function, the borrow, or another role's flight |
+| 42501               | `SET ROLE` to another login's role, the writer or the owner; `SET SESSION AUTHORIZATION` to anyone but the login                                              |
 | 22023               | `SET ROLE` or `SET SESSION AUTHORIZATION` to a role that does not exist                                                                                      |
-| 23502               | a NULL in a column, such as one an INSERT leaves out that is not generated (every column a writer supplies is NOT NULL, a family's hidden ones included), reported by its table and column alone; grizzle's own writes raise none, as it writes no NULL and every generated field's term has a value at every row, so one it meets is a defect of grizzle's |
-| 22P02, 22003, 23514 | claims PostgreSQL cannot read, or none entered in the transaction, or a document no tag of the session's secret vouches for, where a statement reads them ([The claims](#the-claims))                            |
-| 28Z01               | an entry of claims under a key that is not the session's secret, or in a session no seal sealed ([The claims](#the-claims)) |
+| 22P02, 22003, 23514 | claims PostgreSQL cannot read, or none entered in the transaction, or a document no tag of the session's secret vouches for, where a statement reads them ([The claims](#the-claims)) |
+| 28Z01               | an entry of claims under a key that is not the session's secret, or in a session no seal sealed ([The claims](#the-claims))                                 |
 | 55Z05               | a seal of a session sealed already ([The claims](#the-claims))                                                                                              |
-| 25Z01               | a transaction that writes a holder of a stored table at REPEATABLE READ or SERIALIZABLE, at its judge, at COMMIT or at a `SET CONSTRAINTS ALL IMMEDIATE` sent after the write; it stores nothing ([Derived tables](schema.md#derived-tables)) |
-| 23514               | a row check, a family's CHECK or a rule over a closed relation, each named by its rule; a value its domain or pattern refuses, or a code or set its roster's domain refuses, as the statement casts it, before row-level security and the row's constraints |
-| 23514               | a clock stated at an instant its transaction did not stamp at its scope's key: an INSERT at the statement's end (`__clocked`), an UPDATE that moves one at COMMIT (`__clock_moved`); stamp first, `SELECT * FROM <schema>.<stamp>(ARRAY[<key>])`, which `grizzle names` lists, and state the `__instant` it returns ([Instants](reads-and-writes.md#instants)) |
-| 23505               | at the statement: a duplicate key, over a table or over a side of one, an exact repeat included; or a key a concurrent transaction committed after this one's snapshot, which is retryable |
-| 23P01               | at the statement: an overlap under a no-overlap key; or a range a concurrent transaction committed after this one's snapshot, which is retryable               |
-| 23503               | a foreign key, a containment into a closed relation, between sides included: at COMMIT when deferred (below), at the statement otherwise                     |
-| 23503, 23505, 23514 | at COMMIT, or at a `SET CONSTRAINTS ALL IMMEDIATE` sent after the write, never at the write's own statement, a standing one's included: a rule over a query, a containment into an open relation or another grizzle probes, a key or a check, named by the rule ([Rules over queries](schema.md#rules-over-queries)) |
-| 40P01               | a deadlock: run the transaction again                                                                                                                        |
-| 55000               | at COMMIT, a transaction that reset its settings (`RESET ALL`, `DISCARD`) after a write of a table a rule over a query reads: the rule judge refuses it rather than judge it over less than it wrote; write again in a transaction that resets nothing |
 
 ### Deferred foreign keys
 
-a family's key as its proof needs (a counted family's predecessor key, every last-slot
-key); a family's key a refill writes around (the owner key of every family whose
-members a refill can rewrite or whose owner a put or a delete can re-place, and the predecessor key of an ordered
-family or tree and a tree's owner key a refill rewrites); any key on a cycle of the foreign keys that order a write's
-statements, a family's owner key among them, as a containment from an owner into its members closes one; and any
-other whose target has a field that is not one of the columns it references.
+A foreign key between relations is checked at its statement, NOT DEFERRABLE, but where the compile defers it, `DEFERRABLE
+INITIALLY DEFERRED`, checked at COMMIT: a family's key as its proof needs (a counted family's predecessor key, every
+last-slot key); a family's key a refill writes around (the owner key of every family whose members a refill can rewrite
+or whose owner a put or a delete can re-place, and the predecessor key of an ordered family or tree and a tree's owner
+key a refill rewrites); any key on a cycle of the foreign keys that order a write's statements, a family's owner key
+among them, as a containment from an owner into its members closes one; and any other whose target has a field that is
+not one of the columns it references.
 
 ### The claims
 
@@ -359,7 +348,7 @@ So no SQL of a sealed session states its claims: a document it sets, by `set_con
 `DO` block's `SET LOCAL` or in a statement's own CTE, carries no tag of the secret's; a tag it keeps from the entered
 claims vouches for no other document; claims it keeps from one transaction carry that transaction's start and are no
 claims in the next; an entry without the secret and a second seal are refused. Whoever seals a session, a pool or a
-direct writer, is who states its claims; a direct writer that runs SQL it does not trust on a session seals it first
+direct reader, is who states its claims; a direct reader that runs SQL it does not trust on a session seals it first
 and keeps the secret out of that SQL's reach.
 
 The claims are readable exactly when they have the shape a `Db` enters: a JSON object with no key repeated
@@ -371,18 +360,8 @@ is 22P02 with DETAIL `c["<Context>"]`; a member of a context the statement does 
 is then cast to its field's type, a closed id's claim being its handle's code: one its type refuses (not a uuid, an
 integer or a boolean) is 22P02, an integer out of range 22003, and a value its domain, pattern or roster refuses
 23514. No DETAIL carries a claim's value. A plan that drops the row through a join or condition before reading the
-claims gives that judgment's answer: 42501 for a write, no rows for a read, false from a function.
+claims gives that judgment's answer: no rows for a read, false from a function.
 
-- **COMMIT** of a transaction a refusal aborted rolls it back, without an error.
-- **A family's values** are the writer's to fill, as grizzle fills them: each member's hidden index, its copy of its
-  owner's count and each fold's running values, and the owner's count and ends, under their installed names
-  (`grizzle names` lists the hashed ones).
-  PostgreSQL refuses every value that breaks the family, with 23505, 23514 or 23503.
-- **A float's `-0` is a value, a vector component's a spelling.** A writer may store `-0` in a float field, and grizzle
-  reads it back as `-0`, a value of its own: equal to `0` under `=`, `DISTINCT` and PostgreSQL's equality, so a key
-  over the field holds `-0` and `0` as one key (23505), and apart from it as a fact's identity. A vector component's
-  `-0` is a spelling of `0`: grizzle reads it as `0`, no query result depends on the spelling stored, and `[-0,1]` and
-  `[0,1]` in a vector key field collide (23505).
 - **A login without `SET ROLE`** holds only USAGE on its schema, SELECT on the ledger and its head, and EXECUTE on
   the snapshot guard, the lock and the check that every `Db` transaction takes, and on the session's seal, claims entry and claims
   reader ([The claims](#the-claims)).
@@ -392,11 +371,19 @@ claims gives that judgment's answer: 42501 for a write, no rows for a read, fals
 
 - **The login is the boundary.** Whoever holds a login's password can seal a session of its own and open any of its
   roles there with any claims: a claim is what `verify` returned, and PostgreSQL cannot check a token's signature. A
-  session someone else sealed is not theirs to restate: its claims are its sealer's ([The claims](#the-claims)). The web login can be any user of the web
-  app, but it never reaches `PostViews`, which only another login's role writes. Give each trust domain its own login.
+  session someone else sealed is not theirs to restate: its claims are its sealer's ([The claims](#the-claims)). The web
+  login can be any user of the web app, but it never reaches `PostViews`, which only another login's role writes. Give
+  each trust domain its own login.
+- **A role writes only through its flights.** No login and no role holds INSERT, UPDATE, DELETE or TRUNCATE on any
+  table, at table or column level, and no table holds row-level security or a policy. A role's writes are its
+  ChangeSets' flights: each a `SECURITY DEFINER` function the writer role owns, which the role may call and no other
+  role may, running the statements the ChangeSet compiled to, every refusal of its entries' filters, its world's scope
+  and its rules among them, so a flight's compiled checks are the role's write security. The writer is NOLOGIN, owns no
+  table and holds exactly what its flights' statements take (below), so it can neither truncate a table, nor add a
+  trigger, a rule or a foreign key, nor grant anything.
 - **A role's scope is its programs' meaning.** Every read a role's programs make of a member of a unit its claims bind
   reads the claimed keys' rows alone, and every write of one refuses a fact outside them, in the compiled statements
-  themselves ([The scope of a role](#the-scope-of-a-role)). No view or policy of its own holds it: a raw SQL session as the role
+  themselves ([The scope of a role](#the-scope-of-a-role)). No view of its own holds it: a raw SQL session as the role
   reads what its entries give it, every row of a table it holds whole, whatever claims it holds. Only a query entry's
   view, a security-barrier view over the claims, holds raw SQL to them, so a session another sealed, which holds its
   claims and no password, reads its whole tables in full all the same.
@@ -415,35 +402,30 @@ claims gives that judgment's answer: 42501 for a write, no rows for a read, fals
   every session of its login reads in `pg_stat_activity`, and after `RESET ROLE` it takes any role of its login by
   `SET ROLE`, each granted to the login `WITH SET TRUE`, with that role's every privilege. So SQL you do not trust, an
   agent's tool among it, runs under a login of its own, never one an application's pool shares: its worst is all its
-  login's roles may do, reading every statement text of its login's sessions and ending them.
+  login's roles may read and call, reading every statement text of its login's sessions and ending them.
 - **The login is the boundary of what claims enforce.** A claim a statement a `Db` sends reads, from the settings its
   prologue entered, shapes that statement alone: its sender is the session's sealer, who could send any other SQL of
   the login, so a setting SQL of the session states gains nothing SQL of the login lacks. Everything the database itself
-  enforces on claims, row security, a query entry's view, a filter, a probe, a rule's judge and a law, is an object the
+  enforces on claims, a query entry's view, a filter, a probe, a flight, a rule's judge and a law, is an object the
   installation creates, and reads them through `__claims()`, verified under the session's secret, never from those
   settings ([The claims](#the-claims)).
 - **Claims are verified once, then decoded.** `verify` decides the token. grizzle decodes the value it returns, never
   the token's JSON text (so a key the token repeats is `verify`'s to refuse), through the contexts' fields, and reads
   its top-level `exp` as the `Db`'s expiry for every role, refusing any `exp` that is no finite number of seconds as
-  `ExpiryRefused` at stage `token`. A present
-  claim object missing a field or holding a value its field's encoder refuses (a text holding NUL or a lone surrogate,
-  or in no NFC, among them) is refused at stage `token`, on the host. A claim's pattern or domain is PostgreSQL's to judge, by the
-  field's domain, where a statement reads the claim: a claim it refuses fails that call with the server's
-  `ServerError`. The transaction's entered claims hold the decoded claims, one member per context that has a row,
-  `{"<Context>":{"<field>":"<text>"}}`, each holding exactly its context's fields as JSON strings. They never hold the
-  token, and they end with the transaction.
-- **PostgreSQL enforces every role.** A role holds no privilege on a table it neither writes nor holds whole. Its
-  statements read a table it holds whole by the table itself, the role holding SELECT on exactly the table's declared
-  columns, every row and column it holds and no column grizzle adds beside them, so a call locks the table and no view
-  (PostgreSQL locks each view a statement names at every run of its plan); Direct SQL reads it through the table's one
-  whole view, in its schema's schema of whole views, which PostgreSQL lets exactly the roles holding the table whole
-  read, by its own grants, and which adds each closed id's decoded name. It reads each query entry through a view of its
-  own, in its own schema. A table some role writes through a query entry that leaves rows out is under row-level security, with
-  a policy for each role that writes it: the entry's filter, or true for a role that writes every row. A table every
-  writer writes whole has no row-level security and no policy, since each policy would be true: the grants alone decide
-  its writes. A query entry's view is a security-barrier view; a whole-table entry hides
-  nothing, so its view is plain and PostgreSQL plans through it onto the table's indexes. On a table under row-level security, constraint messages
-  omit row and key detail.
+  `ExpiryRefused` at stage `token`. A present claim object missing a field or holding a value its field's encoder
+  refuses (a text holding NUL or a lone surrogate, or in no NFC, among them) is refused at stage `token`, on the host. A
+  claim's pattern or domain is PostgreSQL's to judge, by the field's domain, where a statement reads the claim: a claim
+  it refuses fails that call with the server's `ServerError`. The transaction's entered claims hold the decoded claims,
+  one member per context that has a row, `{"<Context>":{"<field>":"<text>"}}`, each holding exactly its context's
+  fields as JSON strings. They never hold the token, and they end with the transaction.
+- **PostgreSQL enforces every role's reads.** A role holds no privilege that writes a table, and none on a table it
+  does not hold whole. Its statements read a table it holds whole by the table itself, the role holding SELECT on
+  exactly the table's declared columns, every row and column it holds and no column grizzle adds beside them, so a call
+  locks the table and no view (PostgreSQL locks each view a statement names at every run of its plan); Direct SQL reads
+  it through the table's one whole view, in its schema's schema of whole views, which PostgreSQL lets exactly the roles
+  holding the table whole read, by its own grants, and which adds each closed id's decoded name. It reads each query
+  entry through a view of its own, in its own schema. A query entry's view is a security-barrier view; a whole-table
+  entry hides nothing, so its view is plain and PostgreSQL plans through it onto the table's indexes.
 - **The rule judge's settings are its own.** A transaction holds the rows it wrote of each table a rule over a query
   reads in transaction-local settings ([Rules over queries](schema.md#rules-over-queries)), each named under a prefix
   drawn from the installation's secret, a table only the judge's definer reads, through a function no other role may
@@ -456,57 +438,52 @@ claims gives that judgment's answer: 42501 for a write, no rows for a read, fals
   limit that counts rows outside your view, tells you such rows exist; a collision at a key tells you a row exists at
   the key you submitted (one overlapping the range you submitted, for a no-overlap key), never any of its other columns.
 - **Not offered.** A write-only role (an insert reads its rows back), a browser connecting straight to PostgreSQL (which
-  cannot verify an RS256 token), and a role in two logins.
-- **The owner bypasses every role.** The migration role owns the tables and bypasses row-level security. It is for
-  migrations, never for the app.
+  cannot verify an RS256 token), a role in two logins, and a write by direct SQL.
+- **The owner bypasses every role.** The migration role owns the tables. It is for migrations, never for the app.
 
 <details>
 <summary>Exactly what a role holds</summary>
 
 - USAGE on the schema, the schema of whole views of each table it holds whole, its own schema where it holds a query
-  entry, and the vector extension's schema when a column it reads or writes is a vector; on no domain. PostgreSQL checks
-  a type's USAGE only where a statement creates an object of it, and a role creates none: a write's carriers travel in
-  its transaction's settings, every column its value's base type, a set's bit(n) of its roster's width, and a value
-  reaches its table through the column's domain, which judges it there.
+  entry, and the vector extension's schema when a column it reads, or a value one of its flights takes, is a vector; on
+  no domain. PostgreSQL checks a type's USAGE only where a statement creates an object of it, and a role creates none.
 - SELECT on the whole view of each table it holds whole and on each of its query entries' views, and on no other view;
   and column SELECT on the declared columns of each table it holds whole, a stored derived relation's and a stored
-  canonical relation's its programs read among them, beyond what its writes hold of it. USAGE on a schema only resolves
+  canonical relation's its programs read among them, and on no other table or column. USAGE on a schema only resolves
   its names: every view's own grants decide who reads it.
-- On a table it writes through a whole entry by `"insert"`: SELECT and INSERT. By `"write"`, which writes only a
-  mutable table: SELECT, INSERT, UPDATE and DELETE.
-- On a table it writes through a query entry: column SELECT on every column and column INSERT on every column but a
-  generated one, each with the hidden columns grizzle draws for it, which a member's family statement reads at its
-  group's last member; by `"write"`, column UPDATE on each of the entry's
-  columns outside every key that its table's family does not draw, no claim fixes directly and PostgreSQL does not
-  generate, and DELETE but on a family's owner, which an entry writes put-only; by `"insert"`, neither. Never
-  table-level SELECT, INSERT or UPDATE.
-- On the owner of a family whose member it writes, where it writes the owner through no entry: column SELECT on what
-  grizzle reads of the owner to fill the family (its key, its count and ends, and the fields its members copy). Where
-  the owner is mutable and the role writes the member in full (a closed member by `"insert"`, an open one by
-  `"write"`), column UPDATE on that family's count and ends, the owner's whole entry written by `"insert"` among the
-  ways it writes it. Nothing else of the owner unless it writes the owner by `"write"`.
-- On a member it writes of a mutable owner's family, but a tree's, that it recounts (it writes the member in full, or
-  the owner whole by `"write"`): column UPDATE on the member's successor, which an append to a group sets on the one
-  stored member it follows, unless it holds UPDATE on the member whole.
-- Where an owner it updates copies a column into its family's members: column SELECT on the owner's group key and
-  copied columns and on the members' group and copies, and column UPDATE on the members' copies, which its update writes
-  in the same statement.
-- EXECUTE on:
-  - one key probe (a function that looks a key up across the whole table) per key of such a table, and one unique
-    probe per key over a selected side or a `pred` term whose collisions no other probe finds, for each writable query
-    entry;
-  - the entry's filter function, exactly when its filter reads a table besides the written row;
-  - the refusal function, whatever it writes, which only raises, in the caller's own statement: a write's refusals,
-    a context's unreadable claims and a read-back's check of the bare children and options it delivers call it, and
-    any role serves a read-back, one that writes nothing among them;
-  - every constant a statement it runs evaluates, since PostgreSQL checks EXECUTE as the invoker: each constant reached
-    through constants' bodies and through the CHECKs of every domain a value is written or cast into (a roster's names
-    constant, a set's live constant), from every type its served statements name and every function they call, read
-    off the statements themselves (a claim decoded into its field's type, a parameter, a carrier's column and a cast
-    among them, whatever its relations hold), from the domains of its columns, from every CHECK, generated field,
-    default and index of a table it writes, a cast into a domain inside them included, and from its policies and its
-    views; and the closed constants its queries read.
+- EXECUTE on its own flights, each a function the writer owns, and on no other role's.
+- EXECUTE on the refusal function, which only raises, in the caller's own statement: a context's unreadable claims and
+  a read-back's check of the bare children and options it delivers call it, and any role serves a read-back.
+- EXECUTE on every constant it evaluates, since PostgreSQL checks EXECUTE as the invoker: each constant reached through
+  constants' bodies and through the CHECKs of every domain a value is cast into (a roster's names constant, a set's
+  live constant), from every type its served reads name and every function they call, read off the statements
+  themselves, from every type a call of one of its flights casts its input into, from the domains of the columns it
+  reads, and from its views; and the closed constants its queries read.
+- EXECUTE on each declared function its served programs reach.
 - EXECUTE on the claims entry and the claims reader ([The claims](#the-claims)), never on the seal.
-- Nothing else: no TRUNCATE, no sequence, and no other role's view or function.
+- Nothing else: no INSERT, UPDATE, DELETE or TRUNCATE on any table, at any level; no probe, filter function, head's
+  stamp function or borrow, which its flights call as the writer; no sequence; and no other role's view or function.
+
+</details>
+
+<details>
+<summary>Exactly what the writer holds</summary>
+
+The writer's privileges are one fold over the statements every flight of the installation runs (physical/ddl/writer.ts
+writerGrants), which `grizzle generate` writes as `flights/writer-grants.sql` and `grizzle migrate` reconciles; the
+snapshot holds none of them.
+
+- SELECT on each table a flight statement reads, each it writes among them: a WHERE, a RETURNING, an ON CONFLICT and a
+  row's tuple id each read the target.
+- INSERT, UPDATE and DELETE on each table, by the writes its flights make of it: an insert, an ON CONFLICT DO UPDATE's
+  update, a data-modifying CTE's write each by its own.
+- EXECUTE on each function of the installation a flight statement calls (each probe and filter function, the refusal
+  function, the borrow, each head's stamp function, the claims reader, each declared function), and on every constant
+  evaluating them runs: the CHECKs of each domain a statement casts into, and the CHECKs, defaults, generated columns,
+  index expressions and column domains of each table a flight inserts into or updates, since PostgreSQL runs every one
+  of them as the writer.
+- USAGE on the schema of each of these tables, functions and types, an extension's among them.
+- Never TRUNCATE, TRIGGER, REFERENCES or MAINTAIN, never WITH GRANT OPTION, no ownership and no membership in any role.
+  A trigger function, a foreign key's check and the rule judge run as their owner, so none of them is the writer's.
 
 </details>

@@ -4,7 +4,7 @@ import type {
 	ClusterRole,
 	DefaultGrant,
 	DefaultPrivilegesExpectation,
-	ExpectedPolicy,
+	NamedPolicy,
 	ExpectedPrivilege,
 	PrivilegeFamily,
 	RoleExpectation
@@ -22,7 +22,7 @@ import {
 /**
  * The settings, privileges, attributes, memberships, members and policies statements the drift check runs for every login
  * and role the snapshot creates, and their comparison with what the target snapshot installs
- * (compiler/deploy/admission/roles.ts).
+ * (compiler/deploy/admission/roles.ts): every policy naming one is unexpected, since no installation creates one.
  *
  * Every statement is a catalog read, a catalog-read AST the engine prints (sql/catalog.ts), whose cells are never NULL.
  * The privileges statement takes the expected
@@ -1021,7 +1021,7 @@ const policies = C.from("pg_policy", "p")
 /** The policies naming the role $1 on the tables of the installation's level schemas $2 (text[]), each by its table and
  * name: the schemas' tables read by their namespaces (sql/catalog.ts namespaceMemberCte), each one's policies by its
  * oid. */
-export const policiesQuery: CatalogQuery<ExpectedPolicy> = {
+export const policiesQuery: CatalogQuery<NamedPolicy> = {
 	sql: emitCatalog(
 		C.withCtes(
 			[C.namespaceMemberCte(C.namespacesNamed(C.arrayParam(2, "text")))],
@@ -1034,42 +1034,6 @@ export const policiesQuery: CatalogQuery<ExpectedPolicy> = {
 	),
 	what: "a policy's table and name",
 	row: ([table, name]) => (table === undefined || name === undefined ? undefined : { table, name })
-}
-
-/** A policy naming the role that the snapshot installs and the database lacks, or holds and the snapshot does not. */
-export interface PolicyDifference {
-	readonly kind: "missing" | "unexpected"
-	readonly policy: ExpectedPolicy
-}
-
-const samePolicy = (a: ExpectedPolicy, b: ExpectedPolicy): boolean =>
-	a.table === b.table && a.name === b.name
-
-export const policyDifferences = (
-	held: ReadonlyArray<ExpectedPolicy>,
-	expectation: RoleExpectation<ClusterRole>
-): ReadonlyArray<PolicyDifference> => {
-	const expected = policiesOf(expectation)
-	return [
-		...Arr.map(
-			Arr.filter(expected, (p) => !Arr.some(held, (h) => samePolicy(h, p))),
-			(policy): PolicyDifference => ({ kind: "missing", policy })
-		),
-		...Arr.map(
-			Arr.filter(held, (h) => !Arr.some(expected, (p) => samePolicy(h, p))),
-			(policy): PolicyDifference => ({ kind: "unexpected", policy })
-		)
-	]
-}
-
-/** The policies naming a role as the snapshot installs it: a theory role's, and a login's none. */
-const policiesOf = (expectation: RoleExpectation<ClusterRole>): ReadonlyArray<ExpectedPolicy> => {
-	switch (expectation.kind) {
-		case "login":
-			return []
-		case "theoryRole":
-			return expectation.policies
-	}
 }
 
 /** pg_default_acl's letter of each kind of object a default privilege applies to. */

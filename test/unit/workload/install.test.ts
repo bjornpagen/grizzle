@@ -47,7 +47,6 @@ import {
 	servingWith,
 	storageOf,
 	type SubFeature,
-	writesDirectly,
 	subWorkloadGen,
 	wholeIdents
 } from "#test/support/unit/workload/install.fixtures.ts"
@@ -67,7 +66,6 @@ export const theWorkedExamplesWorkloadInTheInstallationHoldsExactlyTheObjectsALa
 			"a key or law object a kept program asks for too",
 			"an index a kept program asks for alone",
 			"a law's own index, where the whole workload's is wider for a dropped program",
-			"a sub-workload of queries alone, whose role writes by direct SQL",
 			"the empty workload"
 		] satisfies ReadonlyArray<Reached<SubFeature>>,
 		check: (_, c: Case<SubFeature>) => (kept) =>
@@ -94,9 +92,6 @@ export const theWorkedExamplesWorkloadInTheInstallationHoldsExactlyTheObjectsALa
 				 * and indexes give (storageOf), whatever the whole workload's or the laws alone's give theirs.
 				 */
 				const expectedStorage = storageOf(sub, kept)
-				if (writesDirectly(kept) && kept.length > 0) {
-					c.note("a sub-workload of queries alone, whose role writes by direct SQL")
-				}
 				unorderedEqual(
 					Arr.map(Arr.filter(sub.manifest.objects, isStorage), (o) => ({
 						ident: o.ident,

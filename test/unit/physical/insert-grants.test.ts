@@ -14,15 +14,17 @@
  *   is put-only (schema/entry.ts EntryDeletes), and UPDATE on a member of a mutable owner's family it writes in full,
  *   whose successor ‹s› its appends set; on the owner of a family whose member it writes, and which it does
  *   not write whole, SELECT, and UPDATE on a mutable owner whose member its write list names. No UPDATE or DELETE stands
- *   on a relation under the insert list but a recount's of an owner and a successor's of a member. grantedPrivileges, what the borrow rules read, is exactly the installed set.
+ *   on a relation under the insert list but a recount's of an owner and a successor's of a member. These are the role's
+ *   writes' authority (grantedPrivileges, what the borrow rules read and every statement of its flights is bound under);
+ *   the installation grants the role none of them, its flights running as the writer.
  * - **A role's grants are its own:** the installation with every role stated as its control, each open relation it
  *   writes under its write list and each closed one under its insert list, holds the same objects in the same order
  *   with the same DDL, the same edges, revokes, defaults and comments, save each role's own privileges object, where
  *   its lists differ from its control's, and the edges that name it.
  * - **A program beyond its grants is refused when it compiles:** the ChangeSet compiled for the role is the control's
  *   compilation wherever the control is refused, and wherever no statement of the control's program updates or
- *   deletes from a table the rule grants the role no UPDATE or DELETE on, and updates no column the installation grants
- *   the role no UPDATE of (a put of an owner under the insert list, whose recount holds UPDATE of its drawn columns
+ *   deletes from a table the rule grants the role no UPDATE or DELETE on, and updates no column its grants hold no
+ *   UPDATE of (a put of an owner under the insert list, whose recount holds UPDATE of its drawn columns
  *   alone); otherwise it is `OutsideRole` at the role,
  *   naming such a table's relation and operation. An admitted program is the control's, statement for statement, save
  *   each UPDATE's anchor (sql/generation.ts), a column it assigns its own value, chosen among the columns its updater
@@ -43,8 +45,8 @@ import { isNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
 import { assert, defined } from "@bjornpagen/testing/assert"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Option } from "effect"
-import type { TablePrivilege } from "#compiler/core/privilege.ts"
-import { grantedPrivileges } from "#compiler/physical/ddl/roles.ts"
+import { holdsColumn, type RoleGrants, type TablePrivilege } from "#compiler/core/privilege.ts"
+import { grantedPrivileges, roleGrants } from "#compiler/physical/ddl/roles.ts"
 import { ownRole } from "#compiler/schema/own.ts"
 import { roleDescOf } from "#compiler/schema/world.ts"
 import {
@@ -57,7 +59,6 @@ import {
 	entriesOf,
 	features,
 	holds,
-	holdsColumnOf,
 	type InsertFeature,
 	isOwner,
 	type MemberCase,
@@ -152,18 +153,16 @@ export const rolesThatWriteEachRelationUnderItsListTheDeclarationItsGrantsAndThe
 					const { writes, modes } = d.role
 					for (const t of [...written, "Open"] as const) {
 						const table = i.names.relation(t)
-						const installed: ReadonlyArray<TablePrivilege> = Arr.filter(tablePrivileges, (p) =>
-							holds(i.statements, theory, table, p)
-						)
 						assert.deepEqual(
-							installed,
+							Arr.filter(tablePrivileges, (p) => holds(i.statements, theory, table, p)),
+							[],
+							`${d.name} is granted no privilege on ${t}: its writes are its flights, which run as the writer`
+						)
+						const held: ReadonlyArray<TablePrivilege> = sortedPrivileges(granted.get(t) ?? [])
+						assert.deepEqual(
+							held,
 							rulePrivileges(d, w.mutability, t),
-							`${d.name}'s privileges on ${t} are the rule's`
-						)
-						assert.deepEqual(
-							sortedPrivileges(granted.get(t) ?? []),
-							installed,
-							`grantedPrivileges of ${d.name} on ${t} is what is installed`
+							`${d.name}'s privileges on ${t}, its writes' authority (grantedPrivileges), are the rule's`
 						)
 						if (t === "Open") {
 							continue
@@ -175,7 +174,7 @@ export const rolesThatWriteEachRelationUnderItsListTheDeclarationItsGrantsAndThe
 								writesCopies(d, w.mutability, t)
 							assert.ok(
 								Arr.every(
-									installed,
+									held,
 									(p) => p === "SELECT" || p === "INSERT" || (recounts && p === "UPDATE")
 								),
 								`${d.name} holds no DELETE on ${t}, which its insert list names, and no UPDATE but a recount's, a successor's or a copy's`
@@ -190,7 +189,7 @@ export const rolesThatWriteEachRelationUnderItsListTheDeclarationItsGrantsAndThe
 							(writes[t] !== "whole" || modes[t] === "insert")
 						) {
 							c.note(
-								Arr.some(installed, (p) => p === "UPDATE")
+								Arr.some(held, (p) => p === "UPDATE")
 									? "an owner's recount granted"
 									: "an inserting role holding a family owner's columns"
 							)
@@ -252,14 +251,26 @@ export const rolesThatWriteEachRelationUnderItsListTheDeclarationItsGrantsAndThe
 				}
 				const relationOf = (table: string): Option.Option<(typeof written)[number]> =>
 					Arr.findFirst(written, (t) => i.names.relation(t).name === table)
+				/** The grants the role's writes are held to (roleGrants), its writes' authority. */
+				const authorityOf = (name: string): RoleGrants =>
+					roleGrants(
+						i.laws,
+						defined(
+							Option.getOrUndefined(
+								Arr.findFirst(
+									Arr.flatMap(i.logins, (l) => l.roles),
+									(r) => r.checked.world.role.name === name
+								)
+							),
+							`the checked role ${name}`
+						).checked
+					)
 				/** Whether `m` of `t` lies within the role's grants: its operation the rule's on the table, and an UPDATE's
-				 * every column one the installation grants the role UPDATE of, at the table or by a column grant. */
+				 * every column one its grants hold UPDATE of, at the table or by a column grant (roleGrants). */
 				const within = (t: (typeof written)[number], m: Modification): boolean =>
 					Arr.some(rulePrivileges(d, w.mutability, t), (p) => p === m.operation) &&
 					(m.operation === "DELETE" ||
-						Arr.every(m.columns, (column) =>
-							holdsColumnOf(i.statements, roleIn(i, d.name), i.names.relation(t), "UPDATE", column)
-						))
+						Arr.every(m.columns, (column) => holdsColumn(authorityOf(d.name), t, "UPDATE", column)))
 				/** The control's statements, each UPDATE's anchor taken out: the role's compilation chooses its own among the
 				 * columns its updater may assign (sql/generation.ts), so the control's anchor is no column the role sets. */
 				const beyond = Arr.flatMap(
@@ -352,9 +363,9 @@ export const rolesThatWriteEachRelationUnderItsListTheDeclarationItsGrantsAndThe
 		kills: [
 			{
 				file: "packages/engine/src/physical/ddl/roles.ts",
-				original: "\t\t\t...copyGrants(b.model, baseGrants(b.model, written, holds, wholeHeld))\n",
-				replacement: "",
-				why: "A role's GRANTs leave out the copies its owner updates write (physical/ddl/roles.ts addRole, copyGrants), which its RoleGrants hold: a keeper writing a mutable Store under its write list holds no UPDATE of Item's region copy as installed, though grantedPrivileges says it does."
+				original: "\treturn [...base, ...copyGrants(model, base)]\n",
+				replacement: "\treturn base\n",
+				why: "A role's grants leave out the copies its owner updates write (physical/ddl/roles.ts roleTableGrants, copyGrants): a keeper writing a mutable Store under its write list holds no UPDATE of Item's region copy, so its put of Store, whose statement writes the copy, is refused OutsideRole though its write list names Store."
 			},
 			{
 				file: "packages/engine/src/write/program/insert-only.ts",

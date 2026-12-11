@@ -97,7 +97,7 @@ type Written = Owner | Member | "Ticket"
 /** The relations a world declares open or closed: the owners and the counted member. */
 type Drawn = Owner | "Item"
 
-export type Mutability = { readonly [D in Drawn]: boolean }
+type Mutability = { readonly [D in Drawn]: boolean }
 
 /** The world's schema: Items counted under Stores, summed into their stock and copying their region, Slots ordered
  * under Shelves, each owner and Item mutable, inside the unit of its id, when `mutability` says so, and Ticket mutable
@@ -176,7 +176,7 @@ export const roleNames = ["clerk", "keeper"] as const
 type RoleName = (typeof roleNames)[number]
 
 /** One role of a case: how it writes each relation, and under which list. */
-export interface RoleCase {
+interface RoleCase {
 	readonly writes: Writes
 	readonly modes: Modes
 }
@@ -217,7 +217,7 @@ const modesGen: Gen<Modes> = (source) => ({
 	Ticket: source.draw(modeGen)
 })
 
-export const roleCaseGen: Gen<RoleCase> = (source) => ({
+const roleCaseGen: Gen<RoleCase> = (source) => ({
 	writes: source.draw(writesGen),
 	modes: source.draw(modesGen)
 })
@@ -237,7 +237,7 @@ const memberGen: Gen<MemberCase> = (source) => ({
  * Whether each owner and Item is open: Item open wherever Store is, since a closed Item's copy of a mutable Store's
  * region would change on a closed row, a schema refused as UnsupportedLawFamily (laws/model/plan.ts #ownerCopies).
  */
-export const mutabilityGen: Gen<Mutability> = (source) => {
+const mutabilityGen: Gen<Mutability> = (source) => {
 	const store = source.draw(boolean)
 	const item = source.draw(boolean)
 	return { Store: store, Item: store || item, Shelf: source.draw(boolean) }
@@ -491,31 +491,6 @@ export const holds = (
 				s.table.name === table.name &&
 				s.to === role &&
 				s.privilege === privilege)
-	)
-
-/** Whether the installation's statements grant `role` `privilege` of `column` of `table`: at the table, or by a column
- * grant naming the column, which PostgreSQL holds an UPDATE of the column to. */
-export const holdsColumnOf = (
-	statements: ReadonlyArray<SqlStatement>,
-	role: string,
-	table: { readonly schema: string; readonly name: string },
-	privilege: TablePrivilege,
-	column: string
-): boolean =>
-	Arr.some(
-		statements,
-		(s) =>
-			(s.kind === "grant" &&
-				s.on.kind === "TABLE" &&
-				Arr.some(s.on.names, (n) => n.schema === table.schema && n.name === table.name) &&
-				Arr.some(s.to, (g) => g.kind === "role" && g.name === role) &&
-				Arr.some(s.privileges, (p) => p === privilege || p === "ALL")) ||
-			(s.kind === "grantColumns" &&
-				s.table.schema === table.schema &&
-				s.table.name === table.name &&
-				s.to === role &&
-				s.privilege === privilege &&
-				Arr.some(s.columns, (c) => c === column))
 	)
 
 /** The table privileges, in the order a GRANT names them. */

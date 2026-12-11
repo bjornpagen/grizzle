@@ -693,9 +693,8 @@ relation. Each site takes a borrow, needs none, or is a fault:
   statement reads, so a call that finds nothing writes nothing, and a write after a statement that read one is joined
   with a row its call wrote, which a row it holds under a unit or a series is not, since that row may have been
   committed before the call. Any other read of rows another call can write, and any read of the absence or a count of
-  a relation a role inserts outside every unit, series and group, is a fault; where such a read binds a group of a relation that roles
-  write by direct SQL, which borrows no lock where a ChangeSet's write of the group would, the fault is those roles',
-  `direct`. A stored derived relation is one every role only inserts into exactly where its upkeep only
+  a relation a role inserts outside every unit, series and group, is a fault. A role writes only through its
+  ChangeSets, so a relation no ChangeSet writes is written by no call, and no read of it is a fault. A stored derived relation is one every role only inserts into exactly where its upkeep only
   inserts: its unit sealed, or its definition monotone, negating and folding nothing a write can change, over closed
   relations, so no served write withdraws a fact of it ([Derived tables](schema.md#derived-tables)).
 - **A law a trigger holds.** A rule over a query is judged at COMMIT. Of each way a write can break it, every row it
@@ -725,7 +724,6 @@ name, and each of its faults by the statement it sits in, by its place among the
 | `update`, `delete` | an update or a delete of a relation outside every unit, whose rows no lock holds                              | declare the unit the relation's key leads with, which `mutable` needs, and bind its key |
 | `key`              | a read or write of a unit's rows that binds no key of it, the unit's fields it leaves unbound                | bind them to the call's parameters, input or context, or, where it binds other fields, declare that those determine them: a key over those fields of an insert-only relation that holds them, the relation itself or one a chain of its declared containments reaches |
 | `borrow`           | a read of rows another call can write, outside every unit, series and group, at no whole key of an immutable fact | read it inside a unit the call borrows, or at a whole declared key of an insert-only relation |
-| `direct`           | a read of rows at a group, outside every unit, that the roles it names write by direct SQL, which borrows no lock | write the relation in those roles through a ChangeSet, whose writes borrow the group's lock |
 | `absence`          | a negated or counted read of a relation a role inserts, outside every unit, series and group                 | read it inside a unit the call borrows, or arbitrate a whole declared key               |
 | `gate`             | a write not joined with an immutable fact its statement reads (`unjoined`), one after a statement that read such a fact, joined with no row its call wrote (`unowned`), or one before the statement that first reads it (`early`) | join the write with the fact in one statement                                           |
 | `law`              | a rule a trigger holds reads a row another call can make true unseen, joined to the written row at the fields it names, a group no single row both reference holds | declare a unit holding both relations at those fields; where it names none, hold it in the unit that holds the rule's rows, or key it to the written row |
@@ -750,8 +748,7 @@ committed ones is proved against the same writes, and is a `ServedRefusal` at th
 `UnrecordedWrite`, naming the login, each relation and each write of it (an insert, an update, a deletion), where one
 of its writes would change what any of those proofs read of how another call writes the relation: a law a trigger
 holds reads a row of it another call could then make true or remove unseen. A write no proof reads, of a relation no
-such law reads or already written so by a served ChangeSet, compiles; a relation a role writes by direct SQL takes any
-write. List the ChangeSet in the login's workload and run `grizzle generate`.
+such law reads or already written so by a served ChangeSet, compiles. List the ChangeSet in the login's workload and run `grizzle generate`.
 
 **compileServed refuses a read the live source does not serve.** A watch of a read whose table the installation's
 publication leaves out, or whose routing column its live source does not route by, would miss its changes, and a watch
@@ -769,49 +766,11 @@ types a value by a refinement or a domain, or calls a function, that the committ
 pattern, the parameter or the function, never a `type ... does not exist` from PostgreSQL. Serve the program from a
 workload of the login and run `grizzle generate`, which drafts the migration that installs them.
 
-**Direct SQL.** A direct writer, psql included, writes READ COMMITTED, or at whatever level its session states:
-nothing refuses it for its level. It writes as a role, so it meets the role's grants and every law of the table, each
-a constraint PostgreSQL checks or a rule its judge holds at COMMIT, but it takes no unit borrow, so nothing orders it
-against a served call beyond the locks PostgreSQL itself takes. A constraint PostgreSQL checks, a key, a CHECK, a
-domain or a foreign key into a closed relation, holds against it as against every writer. So a row it commits at a key
-a served insertion through a query entry proposes, after the entry's check read that key and found it free, is a row
-the insertion meets that its role cannot see, which row security refuses with 42501; grizzle then sends the write
-again in a transaction that ends in ROLLBACK, whose check reads that row, and the call is refused on the key's law, the
-refusal the two writes run one after the other give, as though the row had been there first. Where the second flight
-meets no such row, the call fails with the 42501.
-
-**A rule its judge holds at COMMIT need not hold between it and a served call.** Each judge reads at its own
-transaction's snapshot, and a served call's borrows hold no unit against a writer that takes none, so a direct writer
-and a served call that each keep a rule can break it together, both committing, wherever the judge takes no borrow of
-its own; a stored relation's upkeep takes one, and runs only at READ COMMITTED: a direct transaction that writes a
-holder of a stored relation at REPEATABLE READ or SERIALIZABLE is refused by its judge, SQLSTATE `25Z01`, and stores
-nothing ([Derived tables](schema.md#derived-tables)). A containment into an open
-relation is such a rule, held by its own row trigger's probes, which borrow nothing
-([Rules over queries](schema.md#rules-over-queries)): a direct delete of a document beside a served insertion of a
-note on it can commit with the note standing, at READ COMMITTED where both judges read before either commits, and at
-REPEATABLE READ or SERIALIZABLE wherever the call commits between the direct transaction's snapshot, which its first
-query takes, the claims' entry among them, and its commit. SERIALIZABLE orders it against no served call, since
-PostgreSQL's serializable checks see only SERIALIZABLE transactions and every served write runs READ COMMITTED. No
-borrow is offered to a direct writer: a borrow orders only the READ COMMITTED statements after it, each reading at a
-snapshot taken as it starts, once the borrow's locks are held, where REPEATABLE READ and SERIALIZABLE read at the
-snapshot their first query took, before them. A writer that must be ordered against served calls is a served call, a
-ChangeSet of a login's workload.
-
-**A direct writer and a served call can deadlock at a row both write.** Where a direct transaction writes rows a stored
-relation's upkeep reads, its judge borrows their unit ([Derived tables](schema.md#derived-tables)) where it runs, at
-COMMIT or at a `SET CONSTRAINTS ALL IMMEDIATE` sent after its writes: after the rows the transaction wrote,
-which a concurrent write at one of their keys waits on until the transaction ends. A served call borrows before it
-writes. So a served call that borrows the unit and then writes at a key the direct transaction wrote waits on that
-transaction, whose judge waits on the call's borrow, and PostgreSQL refuses one of them with 40P01. The call's refusal
-is `transient`, `Deadlock`, and changes nothing, and the call run again meets the row the direct transaction
-committed; the direct transaction's refusal rolls it back. This is by design, and no earlier borrow is offered: the
-judge run at a checkpoint already borrows after the statement's rows, and closes the same cycle. Only a
-borrow before each row would precede them, and it would hold the unit from the transaction's first write of it until
-the transaction ends, across every round trip of its session, so a psql transaction left open would stall every
-served write of the unit; it would take the transaction's units in the order it writes them, not the order of their
-ids, and so could deadlock with a served call that borrows two of them; and it would cost every write of the unit's
-relations a row trigger, a served write's included, which holds the borrow already. A writer that must never so meet
-a served call is a served call.
+**Direct SQL writes nothing.** No login and no role holds a privilege that writes a table: a direct session, psql
+included, reads through its role's views and is refused 42501 on every INSERT, UPDATE, DELETE and TRUNCATE
+([Direct SQL access](access.md#direct-sql-access)). Every write is a flight, one function per ChangeSet that runs its
+statements under the borrows generate proved, so every writer is ordered against every other by the same proofs. A
+writer that must change rows is a ChangeSet of a login's workload.
 
 **Referencing content another role writes.** A ChangeSet that inserts rows referencing content another role maintains
 (an author edits questions, a learner's answer names a question) reads that content in its foreign key checks. Content

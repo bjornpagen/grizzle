@@ -65,12 +65,13 @@ import type { LockProof } from "#compiler/write/program/compile.ts"
 
 /**
  * What every role of every login an installation serves may write, by relation, in code point order: the privileges
- * that write (INSERT, UPDATE, DELETE) any role holds on it, as its grant plan holds them over its checked world
- * (physical/ddl/roles.ts grantedPrivileges), and how its calls write it (core/certificate.ts WrittenBy): `direct` where
- * a role none of whose programs is a ChangeSet holds such a privilege, naming each such role in code point order, else
- * every write of it the ChangeSets of the logins' workloads state (ServedWrites). Every relation a served ChangeSet
- * writes is recorded, a privilege held on it or none (a family write its upkeep makes), so each ChangeSet a runtime
- * compile reads through the same ServedWrites (recordedChanges) finds every write of it held. What the borrow rules read of the
+ * that write (INSERT, UPDATE, DELETE) any role that runs a ChangeSet may exercise on it, as its grants hold them over its
+ * checked world (physical/ddl/roles.ts grantedPrivileges), and how its calls write it (core/certificate.ts WrittenBy):
+ * every write of it the ChangeSets of the logins' workloads state (ServedWrites). A role none of whose programs is a
+ * ChangeSet writes nothing: no role holds a privilege that writes a table, and a role writes only through its
+ * ChangeSets' flights, which run as the writer (physical/ddl/writer.ts). Every relation a served ChangeSet writes is
+ * recorded, a privilege held on it or none (a family write its upkeep makes), so each ChangeSet a runtime compile reads
+ * through the same ServedWrites (recordedChanges) finds every write of it held. What the borrow rules read of the
  * logins (installedBorrows), which the snapshot records (deploy/snapshot/types.ts SnapshotDerived `borrows`), so a
  * served compile from the snapshot alone, of one login, proves its members over every login's writes as generate did.
  * A role whose world does not check is the CompileError its check refuses with.
@@ -80,8 +81,6 @@ export const installationWrites = <S extends ParamSource>(
 	logins: ReadonlyArray<ChangeLoginInput<S>>
 ): Result.Result<ReadonlyArray<InstalledWrite>, CompileError> => {
 	const writes = new Map<string, Set<TablePrivilege>>()
-	/** Each relation's writers by direct SQL: the roles none of whose programs is a ChangeSet, by name. */
-	const direct = new Map<string, Set<string>>()
 	const served = new ServedWrites(artifacts.laws.families, rangeKeyed(artifacts.laws))
 	for (const login of logins) {
 		for (const role of login.named.roles) {
@@ -92,6 +91,9 @@ export const installationWrites = <S extends ParamSource>(
 			const parsed = login.roles.find((r) => r.desc.name === RoleName(role.owned.name))
 			const running = parsed === undefined ? [] : programsOn(parsed, login.workload)
 			const changes = running.flatMap((p) => (p.kind === "changeSet" ? [p.desc.changeSet] : []))
+			if (!isNonEmpty(changes)) {
+				continue
+			}
 			for (const change of changes) {
 				served.member(change, roleTargets(role.owned))
 			}
@@ -100,9 +102,6 @@ export const installationWrites = <S extends ParamSource>(
 				for (const p of held) {
 					if (p !== "SELECT") {
 						at.add(p)
-						if (changes.length === 0) {
-							direct.getOrInsertComputed(relation, () => new Set<string>()).add(role.owned.name)
-						}
 					}
 				}
 			}
@@ -115,11 +114,10 @@ export const installationWrites = <S extends ParamSource>(
 	return Result.ok(
 		[...recorded].toSorted(compareStrings).map((relation): InstalledWrite => {
 			const held = writes.get(relation)
-			const roles = [...(direct.get(relation) ?? [])].toSorted(compareStrings)
 			return {
 				relation,
 				privileges: writePrivileges.filter((p) => held?.has(p) === true),
-				by: isNonEmpty(roles) ? { kind: "direct", roles } : served.of(relation)
+				by: served.of(relation)
 			}
 		})
 	)
@@ -298,10 +296,9 @@ export class ServedWrites {
 		)
 	}
 
-	/** How the served ChangeSets write `relation` (WrittenBy `served`), at no group a member reads yet (groupedWrites). */
-	of(relation: string): ServedBy {
+	/** How the served ChangeSets write `relation` (WrittenBy), at no group a member reads yet (groupedWrites). */
+	of(relation: string): WrittenBy {
 		return {
-			kind: "served",
 			inserts: this.#inserts.has(relation),
 			updates: this.#updates.has(relation),
 			deletes: this.#deletes.get(relation) ?? [],
@@ -310,11 +307,8 @@ export class ServedWrites {
 	}
 }
 
-/** A relation's writes by served ChangeSets alone (WrittenBy `served`). */
-type ServedBy = Extract<WrittenBy, { readonly kind: "served" }>
-
 /** The writes `by` states of its relation (RelationWrite), inserts, updates, then each deletion in its order. */
-const relationWritesOf = (by: ServedBy): ReadonlyArray<RelationWrite> => [
+const relationWritesOf = (by: WrittenBy): ReadonlyArray<RelationWrite> => [
 	...(by.inserts ? [{ kind: "insert" } as const] : []),
 	...(by.updates ? [{ kind: "update" } as const] : []),
 	...by.deletes.map((deletion): RelationWrite => ({ kind: "delete", deletion }))
@@ -387,8 +381,7 @@ export const recordedChanges = (
 /**
  * `writes` with each served relation's groups the members read (core/certificate.ts WrittenBy `grouped`): those it
  * groups already and every group of `groups`, the members' reads' that nothing else holds (analysis/isolation/borrows.ts MemberBorrows `groups`), at
- * the relation whose rows it reads, each once, in their texts' order. A relation a role with no change member writes
- * keeps `direct`: its writes take no borrow, so no read of its groups is held.
+ * the relation whose rows it reads, each once, in their texts' order.
  */
 const groupedWrites = (
 	writes: ReadonlyArray<InstalledWrite>,
@@ -399,9 +392,6 @@ const groupedWrites = (
 		byChild.getOrInsertComputed(g.child, () => []).push(g)
 	}
 	return writes.map((w): InstalledWrite => {
-		if (w.by.kind !== "served") {
-			return w
-		}
 		const text = (g: GroupedReference): string =>
 			`${g.fields.join(",")} -> ${g.relation}(${g.columns.join(",")})`
 		const at = new Map([
@@ -456,14 +446,10 @@ export const regroupedChanges = <
 			writes,
 			entries.flatMap((e) => e.compiled.locks.groups)
 		)
-		const before = new Map(
-			writes.map((w) => [w.relation, w.by.kind === "served" ? w.by.grouped.length : 0] as const)
-		)
+		const before = new Map(writes.map((w) => [w.relation, w.by.grouped.length] as const))
 		const grouped = new Set(
 			regrouped.flatMap((w) =>
-				w.by.kind === "served" && w.by.grouped.length > (before.get(w.relation) ?? 0)
-					? [w.relation]
-					: []
+				w.by.grouped.length > (before.get(w.relation) ?? 0) ? [w.relation] : []
 			)
 		)
 		if (grouped.size === 0) {

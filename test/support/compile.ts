@@ -496,9 +496,9 @@ export const writeOver = (artifacts: SchemaArtifacts): CompileWriteOptions => ({
 
 /**
  * The lock plan a test's write compiles under over `artifacts` (write/program/compile.ts LockPlan): the borrow facts of
- * an installation every stored relation of which some role may insert, update and delete by direct SQL
- * (core/certificate.ts WrittenBy `direct`), the most any installation's roles may write, so a write proves every borrow
- * any installation of its schema would make it take (locksOver).
+ * an installation every stored relation of which some served write inserts, updates and deletes rows of
+ * (core/certificate.ts WrittenBy), the most any installation's roles may write, so a write proves every borrow any
+ * installation of its schema would make it take (locksOver).
  */
 export const writeLocks = (artifacts: SchemaArtifacts): LockPlan =>
 	locksOver(
@@ -509,7 +509,12 @@ export const writeLocks = (artifacts: SchemaArtifacts): LockPlan =>
 						{
 							relation: r.name,
 							privileges: writePrivileges,
-							by: { kind: "direct" as const, roles: ["(a test's writer)"] as const }
+							by: {
+								inserts: true,
+								updates: true,
+								deletes: [{ kind: "rows" as const }],
+								grouped: []
+							}
 						}
 					]
 				: []

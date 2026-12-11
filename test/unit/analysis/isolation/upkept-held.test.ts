@@ -188,11 +188,12 @@ const stored = (c: Case): boolean =>
 /** The relation whose rows hold Total's: Extra where Total is stored, else Total itself. */
 const holderOf = (c: Case): "Extra" | "Total" => (stored(c) ? "Extra" : "Total")
 
-const served = (
-	inserts: boolean,
-	updates: boolean,
-	deletes: Extract<WrittenBy, { readonly kind: "served" }>["deletes"]
-): WrittenBy => ({ kind: "served", inserts, updates, deletes, grouped: [] })
+const served = (inserts: boolean, updates: boolean, deletes: WrittenBy["deletes"]): WrittenBy => ({
+	inserts,
+	updates,
+	deletes,
+	grouped: []
+})
 
 /** Total's lineage: Extra holding its item at Extra's item or other, or at no field; none where Total is not stored. */
 const lineageOf = (c: Case): ReadonlyMap<string, Lineage> => {
@@ -516,14 +517,14 @@ export const aLawsRowItsHoldersServedWritesUpkeepIsHeldAtAUnitsWriteWhereEveryHo
 			},
 			{
 				file: "packages/engine/src/analysis/isolation/borrows.ts",
-				original: '(at.by(o.relation)?.kind !== "served"',
+				original: "(at.by(o.relation) === undefined",
 				replacement: "(true",
 				why: "A served relation read as no holder of its own: a Total every call writes served, each borrowing Item shared at its row, is not upkept, so a write of Mode that binds Item faults on it."
 			},
 			{
 				file: "packages/engine/src/analysis/isolation/borrows.ts",
 				original:
-					'\t...(at.lineage.has(relation) || at.by(relation)?.kind !== "served" ? [] : [relation])\n',
+					"\t...(at.lineage.has(relation) || at.by(relation) === undefined ? [] : [relation])\n",
 				replacement: "",
 				why: "A served relation's own writes upheld by nothing: a served write of Total that makes the row a Mode's law needs, under Mode's updates where the law reads Mode's item alone (which expose nothing the reference-style borrow sees), borrows no Item, though the write of Mode holds Total by that borrow."
 			},
@@ -574,8 +575,7 @@ export const aLawsRowItsHoldersServedWritesUpkeepIsHeldAtAUnitsWriteWhereEveryHo
 			},
 			{
 				file: "packages/engine/src/analysis/isolation/borrows.ts",
-				original:
-					'![...lineage.keys()].every((h) => !at.made.has(h) || at.by(h)?.kind === "served")',
+				original: "![...lineage.keys()].every((h) => !at.made.has(h) || at.by(h) !== undefined)",
 				replacement: "false",
 				why: "A stored relation upkept through a holder some call writes by direct SQL: that write borrows nothing, yet the write of Mode holds Total as though every holder's write borrowed Item."
 			},

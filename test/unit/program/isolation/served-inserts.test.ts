@@ -130,7 +130,7 @@ export const anOwnersInsertRecordsAnInsertOfItsFamilysMembersExactlyWhereTheFami
 				assert.deepEqual(
 					Arr.map(
 						Arr.filter(writes, (w) => w.relation === "Member"),
-						(w) => (w.by.kind === "served" ? w.by.inserts : "direct")
+						(w) => w.by.inserts
 					),
 					[family === "ordered"],
 					`Member ${family} by Owner: the record inserts Member exactly where Owner's insert nests it`

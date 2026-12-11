@@ -94,7 +94,7 @@ export const driftAcrossMigrations = property.explore(
 			{
 				file: "packages/grizzle/src/adapter/admission/drift.ts",
 				original:
-					'\t\t\t\t\t\t\tfact: { kind: "policy", role: r.role, policy: d.policy.name, table: d.policy.table }\n',
+					'\t\t\t\t\t\t\tfact: { kind: "policy", role: r.role, policy: policy.name, table: policy.table }\n',
 				replacement: '\t\t\t\t\t\t\tfact: { kind: "role", role: r.role }\n',
 				why: "A policy naming a role is reported as the role itself, so the report no longer says which policy on which table acts for it."
 			},

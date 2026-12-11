@@ -393,11 +393,12 @@ export const client = Result.getOrThrow(
   types browser/fetch calls from the login's type and `openapi/<login>.json`; and `packages/cli-generator` turns any
   login's OpenAPI 3.2 document into a standalone Effect CLI (`<app> <role> <program> [--follow]`). ([docs/reads-and-writes.md "Reading"](docs/reads-and-writes.md#reading),
   [docs/access.md "CLIs for logins"](docs/access.md#clis-for-logins))
-- **Access control and direct SQL parity.** `g.role` exposes whole tables or security-barrier query views, binds
-  `g.context.claims` and `g.context.claim` token claims and server-only `g.context.attested` facts, and optionally
-  scopes every unit-member read and write through `scope`. Tables with partial write entries get PostgreSQL row-level security; `g.login` defines the PostgreSQL
-  trust boundary and connection pool. Direct SQL sessions (`psql`, scripts, other services) meet the exact same roles and
-  laws. ([docs/access.md "Security model"](docs/access.md#security-model))
+- **Access control: compiled writes, read-only direct SQL.** `g.role` exposes whole tables or security-barrier query
+  views, binds `g.context.claims` and `g.context.claim` token claims and server-only `g.context.attested` facts, and
+  optionally scopes every unit-member read and write through `scope`. Every write is a flight, one function per
+  ChangeSet that runs as the installation's writer role, and no login or role holds a privilege that writes a table;
+  `g.login` defines the PostgreSQL trust boundary and connection pool. Direct SQL sessions (`psql`, scripts, other
+  services) read through the same roles and views, and write nothing. ([docs/access.md "Security model"](docs/access.md#security-model))
 
 ## Cookbook
 

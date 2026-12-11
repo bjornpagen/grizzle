@@ -51,10 +51,7 @@
  *   group of each member row its statement appends or owner the call inserts, reads what the owner's founding call
  *   wrote whole, in any mode (foundedGroups). A negated read, a count, at a whole key too, or an arbitration of no
  *   whole key, of a relation a role inserts reads an absence no lock holds: a count joins no write, so the gate judges
- *   none (immutableFact); and any other read of rows another call can write reads them without a borrow. Where such a
- *   read binds a group of its rows (groupOf), whose lock every served write of them would borrow, but roles write them
- *   by direct SQL (WrittenBy `direct`), which borrows nothing, it is those roles' fault (BorrowFault `direct`): their
- *   writes run through a ChangeSet would hold it.
+ *   none (immutableFact); and any other read of rows another call can write reads them without a borrow.
  * - A series. A member that writes a relation a series is declared over borrows the series' one lock exclusively in
  *   flight, at no key, before its first statement (docs/schema.md "Units", its series), and every read it makes of the
  *   relation, positive, negated or counted, at any key or none, is held: no other call writes the relation while it
@@ -261,12 +258,11 @@ const writtenPlaces = (at: BorrowInstallation, relation: string): ReadonlyArray<
  * `grouped`): for each such foreign key, the referenced row's place (parentPlace), its declared unit's or, where it sits
  * in none, its derived unit's (BorrowLock `rows`), as the key carries it to `relation`'s fields. Every served write of the relation's rows borrows it exclusively at the group its rows hold (memberBorrows),
  * so a read of the group under it shared, a check of the referenced row, and a law's row of that unit at that key are
- * each held by it. A relation a role with no change member writes has none: its writes take no borrow, so no read of
- * its groups is held by one.
+ * each held by it. A relation no served write writes has none.
  */
 const groupPlaces = (at: BorrowInstallation, relation: string): ReadonlyArray<KeyPlace> => {
 	const by = at.by(relation)
-	return by?.kind === "served"
+	return by !== undefined
 		? by.grouped.flatMap((g): ReadonlyArray<KeyPlace> => {
 				const place = parentPlace(
 					at,
@@ -479,21 +475,14 @@ export interface BorrowInstallation {
 	 */
 	readonly sealed: ReadonlySet<string>
 	/**
-	 * The sealed units a role founds by direct SQL: a relation under one, no stored relation its founding's upkeep writes,
-	 * that a role writes as `by` says, by direct SQL (WrittenBy `direct`, as for one `by` names none of), so no member's
-	 * facts say what its founding reads.
-	 */
-	readonly foundedDirectly: ReadonlySet<string>
-	/**
 	 * The relations a series is declared over (docs/schema.md "Units", its series), by name: every ChangeSet that writes
 	 * one holds the series' one lock exclusively from before its first statement, so each read of it there is exact.
 	 */
 	readonly series: ReadonlySet<string>
 	/**
-	 * How the installation's calls write each relation (core/certificate.ts WrittenBy), by name: `direct` for one a role
-	 * with no change member writes, naming those roles; none for a stored relation, which the judge's upkeep writes, or
-	 * for one it names no fact of, each judged as one written by direct SQL. What a law's occurrence is judged by where
-	 * no borrow holds it (lawFaults' exposed).
+	 * How the installation's calls write each relation (core/certificate.ts WrittenBy), by name: none for a stored
+	 * relation, which the judge's upkeep writes, or for one it names no fact of, each judged as written by any write.
+	 * What a law's occurrence is judged by where no borrow holds it (lawFaults' exposed).
 	 */
 	readonly by: (relation: string) => WrittenBy | undefined
 	/**
@@ -567,16 +556,6 @@ export const borrowInstallation = (
 			}
 		}
 	}
-	const foundedDirectly = new Set(
-		[...units].flatMap(([relation, place]) =>
-			sealed.has(place.unit) &&
-			!stored.has(relation) &&
-			made.has(relation) &&
-			by.get(relation)?.kind !== "served"
-				? [place.unit]
-				: []
-		)
-	)
 	return {
 		relations,
 		generated: new Map(
@@ -589,7 +568,6 @@ export const borrowInstallation = (
 		made,
 		changed,
 		sealed,
-		foundedDirectly,
 		series,
 		by: (relation) => (stored.has(relation) ? undefined : by.get(relation)),
 		lineage
@@ -1161,7 +1139,7 @@ const factSeal = (
  * The law held at that row's commit, its check finding T's row at the key before it, so the snapshot that holds F's row
  * holds T's there, the one row at the key, which never changes. One containment's pairs, since two containments each
  * fix a row of T, not one row holding both; and the field the containment carries a binding to, not another of T's.
- * Or, where T sits in a sealed unit, insert-only, that no role founds by direct SQL, the read binds each field of T
+ * Or, where T sits in a sealed unit, insert-only, the read binds each field of T
  * holding the unit's key to a column of F's row that proves the unit founded there (foundedKey): F's row committed only
  * after the unit's founding there did, and the founding inserted every row of the unit there in its one transaction,
  * which no later write changes or adds to, so the snapshot that holds F's row holds every row of T there, and so does
@@ -1230,8 +1208,7 @@ const containedSeal = (
  * The fields of `relation` that hold the key of the sealed unit it sits in, where a committed row of `found` proves the
  * unit founded at the values a read binds them to (containedSeal): `carried` binds each of them to the column of that
  * row that holds, in some way the row proves a founding (foundings), the unit's key field it holds. None where
- * `relation` sits in no sealed unit, a role founds its unit by direct SQL, whose foundings no borrow serializes, so two
- * may each insert rows there, or a role updates or deletes `relation`, whose rows there may then change.
+ * `relation` sits in no sealed unit, or a role updates or deletes `relation`, whose rows there may then change.
  */
 const foundedKey = (
 	at: BorrowInstallation,
@@ -1242,7 +1219,6 @@ const foundedKey = (
 	const place = at.units.get(relation)
 	return place !== undefined &&
 		at.sealed.has(place.unit) &&
-		!at.foundedDirectly.has(place.unit) &&
 		!at.changed.has(relation) &&
 		foundings(at, found, place.unit).some((columns) =>
 			place.fields.every((f) =>
@@ -1260,9 +1236,8 @@ const foundedKey = (
  * site keys it by (its `columns`, in the key's order). The call's borrow statement reads each such row at its first
  * snapshot, before any statement of its writes, so the row is another call's, committed, and the unit's founding
  * there committed before it, every row of the unit there at once, none of which changes after: the founding is no
- * call's to race, and every snapshot of the call holds the unit's rows there whole. None for a unit some role founds
- * by direct SQL, whose foundings no borrow serializes, or a relation of which some role updates or deletes, whose rows
- * there may change under a writer's exclusive borrow, nor for a key the call holds by its own values, a parameter's,
+ * call's to race, and every snapshot of the call holds the unit's rows there whole. None for a relation of which some
+ * role updates or deletes, whose rows there may change under a writer's exclusive borrow, nor for a key the call holds by its own values, a parameter's,
  * an input's or a context's, whose founding may yet commit while the call runs (the publisher's borrow of the package
  * an item it references sits in).
  */
@@ -1270,7 +1245,6 @@ const foundedAt = (at: BorrowInstallation, lock: BorrowLock, site: KeySite): boo
 	if (
 		lock.kind !== "unit" ||
 		!at.sealed.has(lock.unit) ||
-		at.foundedDirectly.has(lock.unit) ||
 		[...at.units].some(
 			([relation, place]) => place.unit === lock.unit && at.changed.has(relation)
 		) ||
@@ -3208,7 +3182,7 @@ export const memberBorrows = (member: MemberFacts, at: BorrowInstallation): Memb
 				}
 			} else if (p.seal.kind !== "held") {
 				const site = { statement: p.statement, relation: p.read.relation, unit: place.unit }
-				if (!at.sealed.has(place.unit) || at.foundedDirectly.has(place.unit)) {
+				if (!at.sealed.has(place.unit)) {
 					fault({ ...site, kind: "key", missing: key.fields, binds: key.binds })
 				} else if (
 					!sweeps.some((x) => x.statement === site.statement && x.relation === site.relation)
@@ -3252,18 +3226,14 @@ export const memberBorrows = (member: MemberFacts, at: BorrowInstallation): Memb
 				detail: "a role updates or deletes it outside every unit"
 			})
 		} else if (!foundedGroups(member, p, at)) {
-			const by = at.by(p.read.relation)
 			fault(
-				by?.kind === "direct" && groupOf(at, reach, siteOf(member, p)) !== undefined
-					? { ...site, kind: "direct", mode: p.mode, roles: by.roles }
-					: p.mode === "negated" || p.mode === "counted" || arbitrating(p.mode)
-						? { ...site, kind: "absence", mode: p.mode }
-						: {
-								...site,
-								kind: "borrow",
-								detail:
-									p.seal.kind === "unsealed" ? p.seal.detail : `it reads the relation ${p.mode}`
-							}
+				p.mode === "negated" || p.mode === "counted" || arbitrating(p.mode)
+					? { ...site, kind: "absence", mode: p.mode }
+					: {
+							...site,
+							kind: "borrow",
+							detail: p.seal.kind === "unsealed" ? p.seal.detail : `it reads the relation ${p.mode}`
+						}
 			)
 		}
 	}
@@ -4000,7 +3970,7 @@ const ownRows = (
 
 /**
  * Whether a write the borrows do not hold may make occurrence `i` of a witness true with the rest of it (the net view
- * delta of each writer of its relation, WrittenBy): any `direct` write; an update where the occurrence reads a field
+ * delta of each writer of its relation, WrittenBy): any write of a relation `by` names no write of; an update where the occurrence reads a field
  * outside its relation's primary key (RelationFacts `primary`), which may move a row there (updateMoves), where one that
  * reads only fields of the key reads nothing a served update changes, so the update makes its row neither present nor
  * absent; for a row it needs absent, a deletion but a covered one: a whole deletion whose call deletes, as wholly, a
@@ -4014,7 +3984,7 @@ const ownRows = (
 const exposed = (at: BorrowInstallation, needs: ReadonlyArray<Need>, i: number): boolean => {
 	const n = defined(needs[i], "an occurrence of the witness")
 	const by = at.by(n.occurrence.relation)
-	if (by === undefined || by.kind === "direct") {
+	if (by === undefined) {
 		return true
 	}
 	const primary = at.relations.get(n.occurrence.relation)?.primary ?? []
@@ -4073,8 +4043,8 @@ const covered = (
  * Each of `writes`, writes of `relation` some call makes, that the installation `at`'s writes of it (BorrowInstallation
  * `by`) do not already hold: the ones whose addition to them changes whether a write the borrows do not hold may make
  * an occurrence of `relation` in some witness of a law a trigger holds true with the rest of it (`exposed`), the one
- * verdict any proof reads of how calls write a relation but whether they write it served. A relation written by direct
- * SQL holds every write, as every proof read it; one `at` holds no write of, none. So each write it holds is one every
+ * verdict any proof reads of how calls write a relation but whether they write it served; and every write of a kind no
+ * proof over `at` read possible (`held`). One `at` holds no write of holds none. So each write it holds is one every
  * member proved over `at` was proved against: `at` with it added is, to every proof, `at`.
  */
 export const unheldWrites = (
@@ -4086,9 +4056,6 @@ export const unheldWrites = (
 	if (by === undefined) {
 		return writes
 	}
-	if (by.kind === "direct") {
-		return []
-	}
 	const witnesses = [...at.relations.values()].flatMap((facts) =>
 		facts.triggerLaws.flatMap((law) =>
 			law.witnesses
@@ -4096,7 +4063,21 @@ export const unheldWrites = (
 				.filter((needs) => needs.some((n) => n.occurrence.relation === relation))
 		)
 	)
+	/**
+	 * Whether every proof over `at` already read a write of `w`'s kind possible: a served write of the relation makes
+	 * one (`by`), or the writes the installation's roles may make do, what it makes of the relation among them and, for
+	 * a write that removes or moves a row, the relation among those they change. A role that ran no ChangeSet when the
+	 * installation was certified writes nothing it records (program/isolation/borrows.ts installationWrites), so its
+	 * first write of a relation is held by neither.
+	 */
+	const held = (w: RelationWrite): boolean =>
+		(w.kind === "insert" ? by.inserts : w.kind === "update" ? by.updates : by.deletes.length > 0) ||
+		(madeBy(w.kind).every((m) => at.made.get(relation)?.has(m) === true) &&
+			(w.kind === "insert" || at.changed.has(relation)))
 	return writes.filter((w) => {
+		if (!held(w)) {
+			return true
+		}
 		const added: WrittenBy = {
 			...by,
 			inserts: by.inserts || w.kind === "insert",
@@ -4204,11 +4185,10 @@ const witnessAt = (
  * The holders of occurrence `o`'s relation, each with the field of it that holds each of `o`'s fields (Lineage): a
  * stored relation's (BorrowInstallation `lineage`); or, of a relation every call writes served, which no stored one is
  * (BorrowInstallation `by`), the relation itself, each field held by itself, as its own served writes make its rows.
- * None of a relation a call writes by direct SQL.
  */
 const lineageAt = (at: BorrowInstallation, o: WitnessOccurrence): Lineage | undefined =>
 	at.lineage.get(o.relation) ??
-	(at.by(o.relation)?.kind !== "served"
+	(at.by(o.relation) === undefined
 		? undefined
 		: new Map([[o.relation, new Map([...o.fields.keys()].map((f) => [f, f] as const))]]))
 
@@ -4218,7 +4198,7 @@ const lineageAt = (at: BorrowInstallation, o: WitnessOccurrence): Lineage | unde
  */
 const upheldBy = (at: BorrowInstallation, relation: string): ReadonlyArray<string> => [
 	...[...at.lineage].flatMap(([stored, lineage]) => (lineage.has(relation) ? [stored] : [])),
-	...(at.lineage.has(relation) || at.by(relation)?.kind !== "served" ? [] : [relation])
+	...(at.lineage.has(relation) || at.by(relation) === undefined ? [] : [relation])
 ]
 
 /**
@@ -4253,7 +4233,7 @@ const upkeepRelied = (
  * exclusively at its key (MemberBorrows writeSites): for each holder, by name, the unit's place as the holder's fields
  * hold it, each key field at the holder's field that holds, in every derivation of `o`'s rows, the field of `o` of one
  * class with `written`'s field there. None where `written`'s relation sits in no declared unit, where `o`'s relation has
- * no lineage, where a call writes a holder by direct SQL, none of whose writes the borrow rules see, or where a key
+ * no lineage, where a holder is written but by no served write the borrow rules see, or where a key
  * field is of no class with a field of `o` every holder holds. A row of `o` the witness reads there, at `written`'s key,
  * then changes only by a served write of a holder at a row whose fields hold that key, which borrows the unit shared
  * there: while the write of `written` holds it, no other call changes that row, and the judge's read at COMMIT sees
@@ -4270,7 +4250,7 @@ const upkeptPlaces = (
 		place === undefined ||
 		lineage === undefined ||
 		lineage.size === 0 ||
-		![...lineage.keys()].every((h) => !at.made.has(h) || at.by(h)?.kind === "served")
+		![...lineage.keys()].every((h) => !at.made.has(h) || at.by(h) !== undefined)
 	) {
 		return undefined
 	}

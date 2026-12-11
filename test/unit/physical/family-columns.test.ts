@@ -16,9 +16,8 @@
  * - every installed statement keeps the emission discipline (oracle/verify checkedStatements), a decoding query entry's
  *   view included;
  * - every law column, drawn or generated, is its own object of one `ALTER TABLE ... ADD COLUMN` after its table, a drawn
- *   one a plain column with no generation, so NOT NULL like every column, and every role that writes its table through
- *   column grants holds INSERT on it (D13, D14); a generated field is GENERATED ALWAYS AS (e) STORED and holds no
- *   INSERT grant; a table holds INSERT column grants exactly where a query entry writes its relation;
+ *   one a plain column with no generation, so NOT NULL like every column (D13, D14); a generated field is GENERATED
+ *   ALWAYS AS (e) STORED; no table holds a column grant, no role writing a table but through its flights;
  * - every foreign key is installed ON UPDATE CASCADE exactly where its native cascades (a family's owner axis), and
  *   DEFERRABLE INITIALLY DEFERRED exactly where its native defers; a PERIOD foreign key takes its native's deferral and
  *   never an action.
@@ -53,9 +52,7 @@ export const aFamilysColumnsAndReferencesKeepTheEmissionDisciplineAndDrawnLawCol
 		budget: { floor: 15, steered: 200 },
 		situations: [
 			"a drawn law column",
-			"a drawn law column a query entry writes",
 			"a generated field",
-			"a generated field a query entry writes",
 			"a deferred foreign key",
 			"a decoding view",
 			"a relation written whole",

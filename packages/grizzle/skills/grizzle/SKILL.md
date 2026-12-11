@@ -161,8 +161,8 @@ export default g.defineConfig({
   calls commit at every level, and calls of different users never wait on each other. A clock of a relation under a
   unit stamps from the unit's one head instead, keyed by its heading, so every clock of one unit at one key is
   commit-ordered with every other: an end stamped after a learner's snapshots is above each of them. No writer states a
-  clock otherwise: a direct SQL writer, the owner and a migration's data step call the scope's stamp function first and
-  state the instant it returns, or the insert is refused (23514, `__clocked`). An instant a
+  clock otherwise: the owner and a migration's data step call the scope's stamp function first and state the instant it
+  returns, or the insert is refused (23514, `__clocked`). An instant a
   containment carries into another relation's instant is a reference, stamped beside an insert of its clock or stated
   from a stored instant (docs/reads-and-writes.md "Instants"). A read delivers an instant as an `Instant`, a bigint only a read mints;
   `instant.stored` is a field of instant's type its caller writes as it read it, the database drawing nothing, so a
@@ -412,7 +412,7 @@ breaking change may briefly break older application instances that are still run
   which is added again right after the conversion in the same transaction, so it holds throughout. A domain is
   named by its whole definition, so a domain's changed predicate, like a changed pattern, is another domain: each
   field it types is converted to it by its cast, which refuses a stored value the new definition doesn't admit (23514).
-  Every world object an existing role relies on (a view, a policy, a filter function, a
+  Every world object an existing role relies on (a view, a filter function, a
   key or unique probe) that changes, or that reads anything the migration changes or drops (a relation, a column, a
   type, a stored derived relation's table, a function), is dropped at the start of this transaction and created again, with its
   grants, at its end, so no committed state lacks it.
@@ -777,12 +777,13 @@ them, most often DROP ROLE with 2BP01 while a role holds a privilege or an objec
 that database; nothing was dropped. A refusal
 the server raised carries its SQLSTATE, the constraint it names, and PostgreSQL's message, DETAIL and HINT as given.
 
-A direct SQL writer, psql included, meets these refusals of its own, among the others docs/access.md "Direct SQL access" lists:
+A direct SQL session, psql included, reads and writes nothing else; it meets these refusals of its own, among the
+others docs/access.md "Direct SQL access" lists:
 
 | Refusal | Fix |
 | --- | --- |
-| 42501: permission denied, or a new row violating a row-security policy | SET ROLE to a role whose world holds the relation and the row |
-| 40P01: a deadlock | run the transaction again |
+| 42501: permission denied on an INSERT, UPDATE, DELETE or TRUNCATE | write through a ChangeSet of a login's workload: no role writes a table but by its flights |
+| 42501: permission denied on a read | SET ROLE to a role whose world holds the relation, and read its view |
 
 The command line's own refusals name their stage and what they found, then the fix of what they found, one line
 beneath. A fault `grizzle check` reports too (a schema's directory, its snapshot or its chain) is told the finding's own
@@ -822,8 +823,7 @@ fix above, by both commands; a compiler's refusal of a schema, a login or a draf
   so plan migrations as downtime.
 - Every transaction grizzle opens names its level, none SERIALIZABLE: a write READ COMMITTED, a read READ COMMITTED
   READ ONLY, the drift check REPEATABLE READ. grizzle sets no database default, so psql starts at the server's
-  default, and nothing refuses a direct SQL writer for its level: it meets its role's grants and the table's laws, and
-  takes no unit borrow. Have tools that only read state say READ ONLY.
+  default; a direct session reads, and writes nothing. Have tools that only read state say READ ONLY.
 - Size the server's lock table, `max_locks_per_transaction × (max_connections + autovacuum_worker_slots +
   max_worker_processes + max_wal_senders + 2 + max_prepared_transactions)` objects (a server-start setting), above the
   largest lock demand `grizzle generate` prints, plus what every other session locks while a migration runs. `migrate`
@@ -893,10 +893,9 @@ fix above, by both commands; a compiler's refusal of a schema, a login or a draf
   statement reads it. `grizzle migrate` judges the database after every apply and when
   nothing is pending, and refuses drift: the login's and the role's settings and privileges exactly the snapshot's,
   the login LOGIN NOINHERIT and the role NOLOGIN with no SUPERUSER, CREATEDB, CREATEROLE, REPLICATION or BYPASSRLS, a
-  role's members its login and the migration identity PostgreSQL makes a member of each role it creates, row security
-  enabled and not forced on every table the role writes through a query entry that leaves rows out, view definitions
-  and policies. A table no role writes that way has no row security and no policy: each policy would be true, and the
-  grants alone decide its writes. `grizzle drift` runs that same check alone and applies nothing (a folder not yet
+  role's members its login and the migration identity PostgreSQL makes a member of each role it creates, no table under
+  row security and no policy, and view definitions. No role holds a privilege that writes a table: every write is a
+  flight, run as the installation's writer. `grizzle drift` runs that same check alone and applies nothing (a folder not yet
   applied is a mismatch of its own), so it can watch a production database from CI or a schedule; it connects as the
   migration identity, since the check replays the snapshot into a scratch schema in a transaction it rolls back.
 - Open a `Db` per request or handler: `Db.open` sends nothing, so this costs no round trip.
@@ -1155,7 +1154,6 @@ fix above, by both commands; a compiler's refusal of a schema, a login or a draf
   - `update`, `delete`: an update or delete of a relation outside every unit, whose rows no lock holds, so only an insert writes it: declare the unit the relation's primary key leads with, declare the relation mutable in it, and bind the unit's key to the call's parameters, input or context
   - `key`: a read or write of a unit's rows that binds no key of it: bind the unit's fields to the call's parameters, input or context, or, where it binds other fields, declare that those determine them: a key over them of an insert-only relation that holds the unit's fields
   - `borrow`: a read of rows another call can write, outside every unit: read it inside a unit the call borrows, or at a whole declared key of an insert-only relation
-  - `direct`: a read of rows at a group, outside every unit, that the roles it names write by direct SQL, which borrows no lock: write the relation in those roles through a ChangeSet, whose writes borrow the group's lock
   - `absence`: a negated or counted read of a relation a role inserts, outside every unit: read it inside a unit the call borrows, or arbitrate a whole declared key
   - `gate`: a write not joined with an immutable fact its statement reads, one after a statement that read such a fact joined with no row its call wrote (a row it holds under a unit or a series is none: it may have been committed before the call), or one before the statement that first reads the fact: join the write with the fact in one statement
   - `law`: a rule a trigger holds reads a row another call can make true unseen: declare a unit holding both relations at the fields it names; where it names none, hold it in the unit that holds the rule's rows, or key it to the written row
@@ -1190,13 +1188,13 @@ fix above, by both commands; a compiler's refusal of a schema, a login or a draf
   naming the field: filter the owner by the fields its caller writes. A tree's table is keyed by its root fields and
   its drawn start, so no query entry writes it. A family's members are written from an array or a `Stream`, never from
   a query or through a query entry.
-- A direct SQL writer logs in as a login's role, seals the session once, first (`SELECT <schema>.__seal_session()`,
+- A direct SQL reader logs in as a login's role, seals the session once, first (`SELECT <schema>.__seal_session()`,
   which returns its secret), runs `SET ROLE` to `roleNameOf(role, connection.roleSpace)` for one of its roles, reads the role's
   views in `roleSchemaNameOf(role)`'s schema, and, for a role that declares contexts, enters the claims in each transaction:
   `SELECT <schema>.__enter_claims('<secret>', '{"Session":{"sub":"user_123"}}')`. No SQL of a sealed session states
   its claims, so a tool that runs SQL it does not trust seals the session and enters its claims itself; a login holder
   can still seal a session of its own and enter any claims there: the login is the boundary, so give each trust domain
-  its own. A writer states every field of every row it inserts:
+  its own. It writes nothing: every INSERT, UPDATE, DELETE and TRUNCATE is 42501, and a write is a ChangeSet's flight.
   grizzle mints no ids, and no column has a default that draws one.
 - Every installed object is named from what it is. Declared names are snake_case: the schema, tables, derived
   relations, rosters, domains, columns, row checks and a role's views keep their converted names, a domain's CHECK
@@ -1249,9 +1247,7 @@ fix above, by both commands; a compiler's refusal of a schema, a login or a draf
   relations of a role, two logins or roles of a schema, a domain a context names beside a relation, roster or
   domain of the schema), a name may not start with `_`, a conversion (a login's or role's with its schema's) must
   fit 63 bytes, and a schema's must not start with `pg_`. Everything else is `__<readable part>_<digest>` and carries
-  a COMMENT saying what it is: `grizzle names` prints that mapping from the committed snapshot. Write direct SQL
-  against those names. A direct writer of a family's member fills its hidden columns as grizzle does (its index, its
-  copy of the owner's count, each fold's running values) and the owner's count and ends; PostgreSQL refuses every
-  value that breaks the family.
+  a COMMENT saying what it is: `grizzle names` prints that mapping from the committed snapshot. Read direct SQL
+  against those names.
 - This file is `packages/grizzle/skills/grizzle/SKILL.md` in grizzle's repository, which you take as a git submodule:
   copy it to where your agent reads skills, and again after upgrading grizzle.

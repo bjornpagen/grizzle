@@ -171,12 +171,5 @@ export const aRoleWritesOnlyTheVariantArmsItsWritableEntryNamesAndEveryWriterIsH
 		},
 		box: "one assignment of each arm of Provenance, inserted through HistoryAssignment by the load's served write and by a direct writer acting as its role",
 		kept: [],
-		kills: [
-			{
-				file: "packages/engine/src/physical/ddl/roles.ts",
-				original: "\t\t\treturn narrowedFilter(membership.disjuncts)\n",
-				replacement: "\t\t\treturn lit.bool(true)\n",
-				why: "A filtered entry's row policy admits every row: a direct writer acting as the load stores a staff author, the arm its entry leaves out."
-			}
-		]
+		kills: []
 	})

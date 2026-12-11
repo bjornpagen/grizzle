@@ -175,13 +175,17 @@ const schemaOf = (c: Case) => {
 	}
 }
 
-/** What the installation's roles write: every relation inserted, Form updated too where the case updates it. */
+/** What the installation's roles write through their ChangeSets: every relation inserted, Form updated too where the
+ * case updates it. */
 const writesOf = (c: Case): ReadonlyArray<InstalledWrite> =>
-	Arr.map(["Assignment", "Form", "Withdrawn", "Note", "Session"], (relation) => ({
-		relation,
-		privileges: relation === "Form" && c.updated ? ["INSERT", "UPDATE"] : ["INSERT"],
-		by: { kind: "direct", roles: ["writer"] }
-	}))
+	Arr.map(["Assignment", "Form", "Withdrawn", "Note", "Session"], (relation) => {
+		const updates = relation === "Form" && c.updated
+		return {
+			relation,
+			privileges: updates ? ["INSERT", "UPDATE"] : ["INSERT"],
+			by: { inserts: true, updates, deletes: [], grouped: [] }
+		}
+	})
 
 /** The member: one statement reading Session at `stage = :stage` alone, stashing what it read. */
 const member: MemberFacts = {

@@ -6,7 +6,7 @@ import {
 	roleInSpace,
 	type RoleSpace
 } from "#compiler/core/identity.ts"
-import { compareStrings, mapInput, thenBy } from "#compiler/core/order.ts"
+import { compareStrings } from "#compiler/core/order.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
 import type { DecoderLogin } from "#compiler/deploy/snapshot/objects.ts"
 import type { ManifestStatement } from "#compiler/sql/ast.ts"
@@ -92,8 +92,9 @@ export type ExpectedPrivilege =
 			readonly privilege: PrivilegeOf<"column">
 	  }
 
-/** A policy naming a role: its table's name in the installed schema and its own. */
-export interface ExpectedPolicy {
+/** A policy naming a role, as the drift check finds one: its table's name in the installed schema and its own. No
+ * installation creates a policy, so every one the check finds naming an installation's role is drift. */
+export interface NamedPolicy {
 	readonly table: string
 	readonly name: string
 }
@@ -125,9 +126,10 @@ export interface ExpectedPolicy {
  * - Members: the roles granted this one: a theory role's exactly its login, WITH INHERIT FALSE, SET TRUE and no ADMIN;
  *   a login's none. A member beyond them is tolerated only WITH INHERIT FALSE, SET FALSE and no ADMIN, so nothing acts
  *   through the role but its login.
- * - Policies: the policies naming the role, on the installed schema's tables, exactly, by table and name.
- * The policies' predicates, the tables' row security and the views' definitions are the drift check's, which compares
- * them as PostgreSQL deparses them. */
+ * - Policies: none names the role: no table holds row security (physical/ddl/roles.ts addWorlds), and every policy
+ *   naming the role on the installed schema's tables is drift (NamedPolicy).
+ * The tables' row security and the views' definitions are the drift check's, which compares them as PostgreSQL deparses
+ * them. */
 export type RoleExpectation<R extends string> = LoginExpectation<R> | TheoryRoleExpectation<R>
 
 /**
@@ -164,16 +166,11 @@ export interface LoginExpectation<R extends string> extends JudgedRole<R> {
 	readonly memberships: ReadonlyArray<R>
 }
 
-/**
- * A theory role: NOLOGIN, with no defaults of its own and granted no role; granted to its login, and named by its
- * policies.
- */
+/** A theory role: NOLOGIN, with no defaults of its own and granted no role; granted to its login. */
 export interface TheoryRoleExpectation<R extends string> extends JudgedRole<R> {
 	readonly kind: "theoryRole"
 	/** The roles granted it, sorted: its login. */
 	readonly members: ReadonlyArray<R>
-	/** The policies naming it, sorted by table and name. */
-	readonly policies: ReadonlyArray<ExpectedPolicy>
 }
 
 const familyOf = (on: GrantObjects): ObjectFamily => {
@@ -318,8 +315,8 @@ const privilegesOf = (
 }
 
 /** The expectation of `role` in the installed schema `schema`, from the manifest's statements in order: a grant to the
- * role adds its privileges, a revoke from it removes them, a membership granted to it is one of its memberships, a
- * policy naming it one of its policies, and a stored default of the role one of its settings. The manifest grants
+ * role adds its privileges, a revoke from it removes them, a membership granted to it is one of its memberships, and
+ * a stored default of the role one of its settings. The manifest grants
  * PUBLIC nothing, so no grant to PUBLIC adds to a role's. `role` is the manifest's CREATE ROLE of it, which says whether
  * it is a login or a theory role (manifestRoles). The replication right is the decoder login's, `decoder`, the name the
  * snapshot's decoder object gives it (deploy/snapshot/objects.ts decoderLoginOf), "none" where it installs no live
@@ -367,9 +364,6 @@ export const roleExpectation = (
 			].toSorted(compareStrings)
 		}
 	}
-	const namingPolicies = statements.flatMap((s) =>
-		s.kind === "createPolicy" && s.role === name ? [s] : []
-	)
 	return {
 		kind: "theoryRole",
 		...judged,
@@ -377,15 +371,7 @@ export const roleExpectation = (
 			...new Set(
 				statements.flatMap((s) => (s.kind === "grantRole" && s.role === name ? [s.to] : []))
 			)
-		].toSorted(compareStrings),
-		policies: namingPolicies
-			.map((p) => ({ table: p.table.name, name: p.name }))
-			.toSorted(
-				thenBy(
-					mapInput(compareStrings, (p: ExpectedPolicy) => p.table),
-					mapInput(compareStrings, (p: ExpectedPolicy) => p.name)
-				)
-			)
+		].toSorted(compareStrings)
 	}
 }
 

@@ -1,9 +1,10 @@
 /**
  * No caller reaches a clock's head beyond the rows its entry admits, nor states the instant a stamp takes
  * (physical/ddl/stamps.ts, physical/ddl/clocked.ts, physical/ddl/clock.ts), on PostgreSQL 19: the stamp function of a
- * scope takes no clock, and only writes no head, so a role that holds EXECUTE on it, `student`, writing Visit through a
- * filtered query entry, calling it directly at another learner's key, sets nothing that learner's next lawful insert
- * reads; and the installation's clock moves for a session whose login holds EXECUTE on it alone, so the instant a
+ * scope takes no clock, and only writes no head. No role holds EXECUTE on it: `student`, writing Visit through a
+ * filtered query entry, is refused a direct call (42501), its flights calling it as the writer; and a caller that
+ * holds EXECUTE on it (the test harness's grant to student), calling it directly at another learner's key, sets
+ * nothing that learner's next lawful insert reads; and the installation's clock moves for a session whose login holds EXECUTE on it alone, so the instant a
  * non-mover sets for its transaction is ignored. The clock's reading `__now` is an SQL invoker PostgreSQL inlines, so a
  * stamp's or a guard's reading of an unmoved clock costs its expression, never a call: the budget of a reading, what
  * transaction_timestamp() costs beside one setting's lookup.
@@ -47,6 +48,7 @@ import { visitsAt, visitsTemplate } from "#test/pg/write/clock-reach/clock-reach
 import { writeAnswerOf } from "#test/support/calls.ts"
 import { bounded } from "#test/support/deadline.ts"
 import { servedFixture } from "#test/support/served-db.ts"
+import { pgErrorFields } from "#test/support/substrate/errors.ts"
 import {
 	claimsOfNoFact,
 	ownerSession,
@@ -147,6 +149,18 @@ export const aFilteredWriterNeitherReachesAnotherKeysClockNorStatesItsInstant = 
 									)
 								}
 								const student = yield* s.session(worldSession(world, claimsOfNoFact))
+								const refused = yield* Effect.result(
+									student.values(`SELECT * FROM ${stampFn}(ARRAY[2])`, [])
+								)
+								assert.equal(
+									Result.isFailure(refused) ? pgErrorFields(refused.failure)?.code : undefined,
+									"42501",
+									"student's direct call of Learner's stamp is refused: its flights call it as the writer"
+								)
+								yield* owner.query(
+									`GRANT EXECUTE ON FUNCTION ${stampFn} TO ${quoteIdent(world.role)}`,
+									[]
+								)
 								const far = h + year
 								const clockArgument = yield* Effect.result(
 									student.values(`SELECT * FROM ${stampFn}(ARRAY[2], ${int8Max}::bigint)`, [])

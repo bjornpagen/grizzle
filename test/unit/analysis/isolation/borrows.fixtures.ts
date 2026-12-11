@@ -304,6 +304,7 @@ export type BorrowFeature =
 	| "a held positive read"
 	| "a held absence read"
 	| "a unit read at no key"
+	| "a sealed unit read at no key, swept"
 	| "a change outside every unit"
 	| "an insert into a relation a role changes"
 	| "a read of a relation no role writes"
@@ -547,7 +548,9 @@ export const expectedOf = (d: Drawn): Expected => {
 					feature: r.mode === "positive" ? "a held positive read" : "a held absence read"
 				}
 			}
-			return { kind: "fault", fault: "key", feature: "a unit read at no key" }
+			return d.sealed
+				? { kind: "free", feature: "a sealed unit read at no key, swept" }
+				: { kind: "fault", fault: "key", feature: "a unit read at no key" }
 		}
 		if (!written(r.rel)) {
 			return { kind: "free", feature: "a read of a relation no role writes" }

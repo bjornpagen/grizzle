@@ -234,14 +234,10 @@ const heapFill = (columns: ReadonlyArray<RowColumn>): HeapFill => {
 /**
  * Whether a served write may update a column of `relation` in place: a served write of it that updates a row (core/
  * certificate.ts WrittenBy `updates`, a put of it or of an owner of a family it is the member of, or a write of a member
- * of a family it owns), or a role's direct UPDATE of it.
+ * of a family it owns).
  */
 const updatedInPlace = (writes: ReadonlyArray<InstalledWrite>, relation: string): boolean =>
-	writes.some(
-		(w) =>
-			w.relation === relation &&
-			(w.by.kind === "served" ? w.by.updates : w.privileges.includes("UPDATE"))
-	)
+	writes.some((w) => w.relation === relation && w.by.updates)
 
 /** Whether a field of a stored relation's row is one an update may write: its caller's payload, or a value grizzle draws,
  * accumulates or places for a family; never a key field, a value PostgreSQL generates, or an instant its insert stamps. */

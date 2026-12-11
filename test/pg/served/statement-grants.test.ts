@@ -61,13 +61,6 @@ export const aRolePlansEveryStatementItsServedFileMaySendEachFunctionItReachesEx
 				original: "\t\t\t\t\tconst judged = this.#typeRef(c.judged)\n",
 				replacement: "\t\t\t\t\tconst judged = c.judged\n",
 				why: "A walk of a statement skips the type a context source judges each claim by, so a statement's reach names no domain its claims decoding coerces into: identity's read is granted nothing of SessionRole's domain, and PostgreSQL refuses it, permission denied for function __session_role_live_..."
-			},
-			{
-				file: "packages/engine/src/physical/ddl/roles.ts",
-				original: "\t\treached,\n\t\tstatements: [...written",
-				replacement:
-					"\t\treached: { calls: new Set(), types: new Set() },\n\t\tstatements: [...written",
-				why: "A role is granted EXECUTE on the constants its relations' domains, its writes and its views reach alone, as before: identity's read decodes the Session claim into SessionRole's domain, whose CHECK calls the roster's live-codes constant, which only staff is granted, so PostgreSQL refuses identity's read, permission denied for function __session_role_live_..., metis's sign_in failure."
 			}
 		]
 	})

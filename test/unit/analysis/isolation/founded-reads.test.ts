@@ -15,13 +15,12 @@
  * row it finds at the session's package and path (`delivered`), :package (`param`), or the session's package where an
  * earlier statement inserted the session (`own`), or the package both the session and a Bookmark(child, stage, package)
  * it finds hold, the Bookmark contained only in its session, so the key site may key Part by a row that proves no
- * founding while the session's does (`joined`, metis's unbookmark). Axes: Package sealed or not; Delivered and Part
- * founded by a served member or by direct SQL; Session's containment in Delivered (none, at package and path, or
- * crossed: package into Delivered's path); whether a role updates Part; the key's source; and the read's mode:
- * 2 x 2 x 3 x 2 x 5 x 2 = 240.
+ * founding while the session's does (`joined`, metis's unbookmark). Axes: Package sealed or not, Delivered and Part
+ * founded by a served member; Session's containment in Delivered (none, at package and path, or crossed: package into
+ * Delivered's path); whether a role updates Part; the key's source; and the read's mode: 2 x 3 x 2 x 5 x 2 = 120.
  *
  * Oracle: the specification restated as a model (`foundedModel`): the call borrows no Package exactly where Package is
- * sealed, founded by served members, Part insert-only, the session's containment carries package into Delivered's
+ * sealed, Part insert-only, the session's containment carries package into Delivered's
  * package, and the key comes from the session, the Delivered row it finds, or a session an earlier statement inserted,
  * whose key the borrow statement looks up in the committed session the insert meets (borrows.ts foundedAt);
  * everywhere else it borrows Package shared at the key, as it did before: a read at a key the call's parameters bind
@@ -49,7 +48,6 @@ import { storedClass } from "#test/support/stored-class.ts"
 
 interface Case {
 	readonly sealed: boolean
-	readonly founder: "served" | "direct"
 	readonly containment: "none" | "Delivered" | "crossed"
 	readonly updated: boolean
 	readonly source: "session" | "delivered" | "param" | "own" | "joined"
@@ -59,7 +57,6 @@ interface Case {
 type Feature =
 	| "sealed"
 	| "unsealed"
-	| `founded ${Case["founder"]}`
 	| `contained ${Case["containment"]}`
 	| "Part updated"
 	| `key from ${Case["source"]}`
@@ -69,7 +66,6 @@ type Feature =
 
 const caseGen: Gen<Case> = (s) => ({
 	sealed: s.draw(boolean),
-	founder: s.draw(element(["served", "direct"] as const)),
 	containment: s.draw(element(["none", "Delivered", "crossed"] as const)),
 	updated: s.draw(boolean),
 	source: s.draw(element(["session", "delivered", "param", "own", "joined"] as const)),
@@ -126,7 +122,6 @@ const containmentOf = (c: Case): RelationFacts["containments"] => {
 const INSERTS: ReadonlySet<TablePrivilege> = new Set(["SELECT", "INSERT"])
 
 const served: WrittenBy = {
-	kind: "served",
 	inserts: true,
 	updates: false,
 	deletes: [],
@@ -135,10 +130,8 @@ const served: WrittenBy = {
 
 const packageField = [{ key: "package", field: "package" }] as const
 
-const installationOf = (c: Case) => {
-	const content: WrittenBy =
-		c.founder === "direct" ? { kind: "direct", roles: ["publisher"] } : served
-	return borrowInstallation(
+const installationOf = (c: Case) =>
+	borrowInstallation(
 		new Map([
 			["Session", relationFacts([["child", "stage"]], containmentOf(c))],
 			[
@@ -180,12 +173,11 @@ const installationOf = (c: Case) => {
 		new Map<string, WrittenBy>([
 			["Session", served],
 			["Bookmark", served],
-			["Delivered", content],
-			["Part", content]
+			["Delivered", served],
+			["Part", served]
 		]),
 		new Map()
 	)
-}
 
 const param = (field: string): FieldBinding => ({ field, by: { kind: "param", name: field } })
 
@@ -284,11 +276,7 @@ const memberOf = (c: Case): MemberFacts => ({
 
 /** Whether the model proves every read of Package founded, so the call borrows no Package. */
 const foundedModel = (c: Case): boolean =>
-	c.sealed &&
-	c.founder === "served" &&
-	!c.updated &&
-	c.containment === "Delivered" &&
-	c.source !== "param"
+	c.sealed && !c.updated && c.containment === "Delivered" && c.source !== "param"
 
 const packageBorrows = (c: Case): ReadonlyArray<Borrow> =>
 	Arr.filter(
@@ -300,13 +288,11 @@ const packageBorrows = (c: Case): ReadonlyArray<Borrow> =>
 export const aReadOfASealedUnitAtAKeyACommittedRowProvesFoundedTakesNoBorrow = property.exhaust(
 	finite(caseGen),
 	{
-		box: "metis's beacon over qti-pie's Package: Session(child, stage, package, path) under Learner, contained in Delivered(package, path) or crossed or not; Delivered and Part(package, path, part) under Package, sealed or not, founded served or by direct SQL, Part updated or not; Part read positively or negated at the session's path and the package of the session, of the Delivered row it finds, :package, or of a session an earlier statement inserted",
+		box: "metis's beacon over qti-pie's Package: Session(child, stage, package, path) under Learner, contained in Delivered(package, path) or crossed or not; Delivered and Part(package, path, part) under Package, sealed or not, founded served, Part updated or not; Part read positively or negated at the session's path and the package of the session, of the Delivered row it finds, :package, or of a session an earlier statement inserted",
 		needs: {},
 		situations: [
 			"sealed",
 			"unsealed",
-			"founded served",
-			"founded direct",
 			"contained none",
 			"contained Delivered",
 			"contained crossed",
@@ -324,7 +310,6 @@ export const aReadOfASealedUnitAtAKeyACommittedRowProvesFoundedTakesNoBorrow = p
 		check: (_, k: PropertyCase<Feature>) => (c: Case) =>
 			Effect.sync(() => {
 				k.note(c.sealed ? "sealed" : "unsealed")
-				k.note(`founded ${c.founder}`)
 				k.note(`contained ${c.containment}`)
 				if (c.updated) {
 					k.note("Part updated")
@@ -341,7 +326,7 @@ export const aReadOfASealedUnitAtAKeyACommittedRowProvesFoundedTakesNoBorrow = p
 			}),
 		oracle: {
 			kind: "specification",
-			name: "the rule restated as a model (foundedModel): no Package borrow exactly where Package is sealed, founded served, Part insert-only, the session contained in Delivered at package, and the key from the session, the Delivered row it finds or the session an earlier statement inserted; else Package borrowed shared"
+			name: "the rule restated as a model (foundedModel): no Package borrow exactly where Package is sealed, Part insert-only, the session contained in Delivered at package, and the key from the session, the Delivered row it finds or the session an earlier statement inserted; else Package borrowed shared"
 		},
 		kept: [],
 		kills: [
@@ -362,12 +347,6 @@ export const aReadOfASealedUnitAtAKeyACommittedRowProvesFoundedTakesNoBorrow = p
 				original: "\t\t!at.sealed.has(lock.unit) ||\n",
 				replacement: "",
 				why: "An unsealed unit read as founded whole: another call may insert a row of Package at the package while the call reads it, and the unsealed cases take no borrow."
-			},
-			{
-				file: "packages/engine/src/analysis/isolation/borrows.ts",
-				original: "\t\tat.foundedDirectly.has(lock.unit) ||\n",
-				replacement: "",
-				why: "A unit founded by direct SQL read as founded once: no borrow serializes its foundings, so a second may add rows at the package, and the direct cases take no borrow."
 			},
 			{
 				file: "packages/engine/src/analysis/isolation/borrows.ts",

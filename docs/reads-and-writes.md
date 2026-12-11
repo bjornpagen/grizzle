@@ -139,10 +139,10 @@ PostgreSQL's scalar operators, functions and casts are typed builders of terms, 
 
 - **`Text.matches(x, pattern)`** is PostgreSQL's `~`: whether `x` holds a match of a pattern in `str.regex`'s grammar under the flags `"u"`, anchored by `^` and `$`. The pattern is a `Text.pattern(source)`, whose source is type-checked as `str.regex` checks its own and admitted once, where it is written, inside PostgreSQL's regex compile space as a `str.regex` pattern is ([Limits](limits.md#limits)); make it once, as a module constant, and match on it anywhere. A pattern is its language: every law, check and derived relation over it is identified by the language its source spells and never by the spelling, so a source rewritten to spell the same language identifies nothing anew, and one of another language does. `float8Text`, `numericText` and `lexicalForm(T)` are grizzle's own patterns, and `.source` is a pattern's text. Or the pattern is a text term whose every value the schema holds: a closed relation's `str.pattern` field, as in `Text.matches(lexical, ValueDomain.at("pattern", domain))`, or a `Logic.cond` of such terms. A `str.pattern` field holds patterns: each value is admitted once, where the schema compiles, and the relation's constants carry each one's translation into PostgreSQL's ARE beside it, so the match reads the translation by the field's key and translates nothing as it runs. Only a closed relation's own field is a `str.pattern`, and a match reads no other text payload as a pattern. A string is no pattern, and a field, a parameter or a computed text can be any pattern, and is refused as one. A match is also a guard: with `const digits = Text.pattern("^[0-9]+$")`, `Logic.when(Text.matches(code, digits), (code) => …, otherwise)` hands its branch the subject as text of its own patterns and the match's together, as `str.and` joins them, so nested matches prove a cast into a conjunction; over a pattern term it is a conditional. In a query, PostgreSQL's regex engine reads at most 268,435,454 bytes of `x` and a read never fails, so `x`'s bytes are proved within them by its type or by a byte guard whose branch the match stands in, `Logic.when(Num.within(Text.octetLength(x), 0, 4096), () => Text.matches(x, digits), false)`: the when is a CASE, so the match is read only where the guard holds, and its answer past the bound is the program's own, here `false`.
 - **`Text.startsWith(a, b)` and `Text.endsWith(a, b)`** test a prefix and a suffix, by characters. A rule's probe that
-  holds the suffix fixed, a policy's row it was written over, reads the texts that end with it by a seek: the
+  holds the suffix fixed, the row it was written over, reads the texts that end with it by a seek: the
   installation holds a B-tree on the text's suffix key, `chr(1) || reverse(text)`, and the probe tests the key's range
   in the suffix test's place, `key >= chr(1) || reverse(b)` and below the least text above every key with that prefix,
-  which is exactly the suffix test on every text, so a policy write reads the references it reaches and locks no whole
+  which is exactly the suffix test on every text, so a write reads the references it reaches and locks no whole
   table. Each write of the text keeps that B-tree, one entry more per row.
 - **`Text.contains(haystack, needle)`** tests whether `haystack` holds `needle`'s characters together, PostgreSQL's
   `strpos(haystack, needle) > 0`. It reads no pattern, so every character of the needle is itself: a parameter's `%`,
@@ -1214,13 +1214,13 @@ export const signIn = g.ChangeSet.empty(Auth)
   writes already take turns.
 - **No writer states a clock out of order, nor at a key or an instant of its choosing.** The head records the
   transaction that stamped each key last, and only the guard every relation of a clock holds writes it, from the rows
-  the inserting role's policy admitted: each row a statement inserts, and each row an UPDATE moves to another instant or
+  a statement writes: each row a statement inserts, and each row an UPDATE moves to another instant or
   key, must hold its transaction's instant of the clock at its scope's key, the head the guard sets there, `greatest(c,
   h + 1)` at the transaction's first row, `c` the installation's clock, else the statement is refused with 23514 under
   `__clocked` (an insert, at the statement's end) or `__clock_moved` (a move, at COMMIT). The stamp function only
   locks a key's head and returns that instant: it takes no clock, and a call of it at a key no row of its caller's
-  lands on sets nothing another transaction reads. A served write meets the guard by construction; a direct writer, the
-  owner and a migration's data step alike, calls the scope's stamp function first and states the instant it returns,
+  lands on sets nothing another transaction reads. A served write meets the guard by construction; the owner and a migration's
+  data step alike call the scope's stamp function first and state the instant it returns,
   one instant a key a transaction, so a history of several instants at a key is written one transaction an instant, in
   order. The stamp probes the head once a key, locking and reading it in one statement (ON CONFLICT DO SELECT FOR NO KEY
   UPDATE), and the insert guard once for each distinct key of its statement's rows, one upsert that locks and sets it

@@ -27,9 +27,9 @@
  *   grizzle sends begins READ COMMITTED, a read READ ONLY, or REPEATABLE READ for the drift check's one snapshot
  *   (sql/ast.ts TransactionSnapshot, which spells no other level).
  * - What the borrow rules read of the logins: the installation's and the snapshot's borrows are one value, its writes
- *   exactly the writing privileges (INSERT, UPDATE, DELETE) some role of some login holds on each relation, the grants
- *   restated (physical/ddl/roles.ts grantedPrivileges), so a compile of one login from the snapshot alone proves over
- *   every login's writes, the direct writer's among them.
+ *   exactly the writing privileges (INSERT, UPDATE, DELETE) some role that runs a ChangeSet holds on each relation, the
+ *   grants restated (physical/ddl/roles.ts grantedPrivileges), so a compile of one login from the snapshot alone proves
+ *   over every login's writes; a role whose login serves no ChangeSet writes nothing, the direct role among them.
  * - The snapshot: each login compiled from the runtime snapshot alone (adapter/served/compile.ts snapshotServedEntry),
  *   as an application's test compiles it, is generate's served file byte for byte, its borrows and ranks among it.
  * - A role the installation does not install: a login no configuration lists, of a role none lists, and a configured
@@ -232,8 +232,14 @@ export const everyServedWriteRunsReadCommittedWithTheBorrowsItsProofNamesAndNoth
 					"the snapshot records the installation's borrows"
 				)
 				const held = new Map<string, Set<string>>()
+				/** The roles that run a ChangeSet: the writer, where it inserts anything; never the direct role, whose login
+				 * serves nothing. */
+				const runs = (name: string): boolean => name === "writer" && c.inserts.length > 0
 				for (const l of installation.logins) {
 					for (const r of l.roles) {
+						if (!runs(r.checked.world.role.name)) {
+							continue
+						}
 						for (const [relation, privileges] of grantedPrivileges(installation.laws, r.checked)) {
 							for (const p of privileges) {
 								if (p !== "SELECT") {
@@ -258,7 +264,7 @@ export const everyServedWriteRunsReadCommittedWithTheBorrowsItsProofNamesAndNoth
 							privileges: Arr.filter(writePrivileges, (p) => ps.has(p))
 						})
 					),
-					"the installation's writes are every role's writing privileges, by relation"
+					"the installation's writes are the writing privileges of every role that runs a ChangeSet, by relation"
 				)
 				const servedLogins = new Map(
 					Arr.map(

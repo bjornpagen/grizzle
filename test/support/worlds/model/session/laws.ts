@@ -69,23 +69,6 @@ export interface Refusal {
 	readonly meeting: LawMeeting
 }
 
-/**
- * The laws a statement's result breaks that PostgreSQL meets at the statement, in the order it meets them as the row
- * enters: a row CHECK, then a unique index or exclusion constraint, then, at the end of the statement, an immediate
- * foreign key. Several broken objects of one stage may report in either order, so each is one of the refusals allowed.
- */
-export const statementRefusals = (host: HostSchema, after: HostState): ReadonlyArray<Refusal> => {
-	const broken = brokenAt(host, after, "statement")
-	const stage = (states: ReadonlyArray<SqlState>): ReadonlyArray<Refusal> =>
-		Arr.filter(broken, (b) => states.includes(b.meeting.sqlstate))
-	const checks = stage(["23514"])
-	if (checks.length > 0) {
-		return checks
-	}
-	const uniques = stage(["23505", "23P01"])
-	return uniques.length > 0 ? uniques : stage(["23503"])
-}
-
 /** The laws COMMIT may fail on: a deferred foreign key, whichever fires first. */
 export const commitRefusals = (host: HostSchema, view: HostState): ReadonlyArray<Refusal> =>
 	brokenAt(host, view, "commit")

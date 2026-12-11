@@ -241,9 +241,7 @@ const foreignKeysOf = (
 
 export type FamilyFeature =
 	| "a drawn law column"
-	| "a drawn law column a query entry writes"
 	| "a generated field"
-	| "a generated field a query entry writes"
 	| "a deferred foreign key"
 	| "a decoding view"
 	| "a relation written whole"
@@ -302,19 +300,11 @@ export const property = (r: Resolved, k: Case<FamilyFeature>) =>
 			k.note("a relation written whole")
 		}
 		const natives = i.laws.natives
-		const columnGrants = Arr.filter(
-			i.statements,
-			(s): s is Extract<SqlStatement, { readonly kind: "grantColumns" }> =>
-				s.kind === "grantColumns" && s.privilege === "INSERT"
+		assert.deepEqual(
+			Arr.filter(i.statements, (s) => s.kind === "grantColumns"),
+			[],
+			"no table holds a column grant: no role writes a table but through its flights, which run as the writer"
 		)
-		for (const relationName of [...Arr.map(r.relations, (x) => x.name), "Item"]) {
-			const table = tableOf(i, relationName)
-			assert.equal(
-				Arr.some(columnGrants, (g) => g.table.name === table.table.name),
-				Arr.contains(r.entries, relationName),
-				`${relationName}'s table holds INSERT column grants exactly where a query entry writes it`
-			)
-		}
 		const drawnColumns = Arr.flatMap(natives, (n) =>
 			n.object.kind === "LawColumn" && n.object.value.kind === "drawn" ? [n.object] : []
 		)
@@ -345,13 +335,6 @@ export const property = (r: Resolved, k: Case<FamilyFeature>) =>
 				`${o.column}'s object is its ALTER TABLE ... ADD COLUMN`
 			)
 			assert.equal(added.column.generated.kind, "plain", `${o.column} is no generated column`)
-			const grants = Arr.filter(columnGrants, (g) => g.table.name === table.table.name)
-			if (grants.length > 0) {
-				k.note("a drawn law column a query entry writes")
-			}
-			for (const g of grants) {
-				assert.ok(Arr.contains(g.columns, o.column), `${g.to} may insert ${o.column}`)
-			}
 		}
 		for (const [index, spec] of r.c.spec.relations.entries()) {
 			if (spec.generated.kind === "none") {
@@ -371,10 +354,6 @@ export const property = (r: Resolved, k: Case<FamilyFeature>) =>
 				"stored",
 				"a generated field is GENERATED ALWAYS AS (e) STORED"
 			)
-			for (const grant of Arr.filter(columnGrants, (x) => x.table.name === table.table.name)) {
-				k.note("a generated field a query entry writes")
-				assert.ok(!Arr.contains(grant.columns, g.name), "no role inserts a generated field")
-			}
 		}
 		const installed = foreignKeysOf(i)
 		for (const n of natives) {

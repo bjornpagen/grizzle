@@ -1,17 +1,19 @@
 /**
  * The writer's grants: the closed set of privileges the installation's writer role holds, the one role a flight function
  * runs as (write/program/flight-function.ts), derived by one fold over the statements every served write's flight runs
- * (FlightReach `statements`), and nothing else:
+ * (FlightReach `writer`), and nothing else:
  *
  * - SELECT on each relation a flight statement names, every write target among them, since a WHERE, a RETURNING, an ON
  *   CONFLICT and a tuple id read all read the target, and PostgreSQL checks SELECT on a relation any of them reads;
  * - INSERT, UPDATE and DELETE on each relation a flight statement writes, each by the event it fires there, a
  *   data-modifying CTE's and an ON CONFLICT DO UPDATE's among them;
  * - EXECUTE on each installation function a flight statement calls (a probe, a filter function, the refusal function,
- *   the borrow, a head's stamp function, the claims reader, a declared function, a constant), and on each constant
- *   evaluating them runs (physical/ddl/evaluated.ts): the CHECKs of each domain a statement casts into, and the CHECKs,
+ *   the borrow, a head's stamp function, the claims reader, a declared function, a constant), and on each function
+ *   evaluating them calls (physical/ddl/evaluated.ts): through each constant's body, which runs as its invoker; the
+ *   CHECKs of each domain or row type a statement casts into; the query of each view it reads; and the CHECKs,
  *   defaults, generated columns and index expressions of each relation it inserts into or updates, with each domain
- *   their columns are typed by, since PostgreSQL runs every one of them as the writer;
+ *   their columns are typed by. PostgreSQL checks EXECUTE on every one of them against the writer, a SECURITY DEFINER
+ *   callee's too, whose body then runs as its owner;
  * - USAGE on the schema of each relation, function and type it names, an extension's among them.
  *
  * Never TRUNCATE, TRIGGER, REFERENCES or MAINTAIN, and never WITH GRANT OPTION: no fold states one. A trigger function,
@@ -25,7 +27,7 @@
 import { defect } from "@bjornpagen/grizzle-text/base/invariant"
 import { compareStrings } from "#compiler/core/order.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
-import { type EvaluationIndex, evaluatedConstants } from "#compiler/physical/ddl/evaluated.ts"
+import { type EvaluationIndex, evaluated } from "#compiler/physical/ddl/evaluated.ts"
 import {
 	type FunctionName,
 	type FunctionParam,
@@ -73,8 +75,12 @@ const privilegeOrder: Readonly<Record<WriterTablePrivilege, number>> = {
 interface Created {
 	readonly relations: ReadonlyMap<string, ObjectName>
 	readonly functions: ReadonlyMap<string, FunctionName>
+	readonly functionsByKey: ReadonlyMap<NameKey, FunctionName>
 	readonly constants: ReadonlyMap<NameKey, ReadonlyArray<SqlStatement>>
-	readonly domains: ReadonlyMap<NameKey, ReadonlyArray<SqlStatement>>
+	/** Each domain and row type it creates, by its name's key: what casting a value into it evaluates. */
+	readonly typeStatements: ReadonlyMap<NameKey, ReadonlyArray<SqlStatement>>
+	/** Each view it creates, by its printed name: what a statement reading it evaluates. */
+	readonly views: ReadonlyMap<string, SqlStatement>
 	/** Each type it creates, a domain or a row type, by its printed name. */
 	readonly types: ReadonlyMap<string, ObjectName>
 	/** Each relation's statements a write of it evaluates: its CREATE TABLE, its ALTER TABLEs and its indexes. */
@@ -87,13 +93,25 @@ interface Created {
 const createdBy = (statements: ReadonlyArray<SqlStatement>): Created => {
 	const relations = new Map<string, ObjectName>()
 	const functions = new Map<string, FunctionName>()
+	const functionsByKey = new Map<NameKey, FunctionName>()
 	const constants = new Map<NameKey, Array<SqlStatement>>()
-	const domains = new Map<NameKey, Array<SqlStatement>>()
+	const typeStatements = new Map<NameKey, Array<SqlStatement>>()
+	const views = new Map<string, SqlStatement>()
 	const types = new Map<string, ObjectName>()
 	const evaluatedOn = new Map<NameKey, Array<SqlStatement>>()
 	const extensions = new Set<string>()
+	/** A function, named once: grizzle names each function it installs by its content, so no two share a name. */
 	const fn = (name: ObjectName, params: ReadonlyArray<FunctionParam>): void => {
-		functions.set(printObjectName(name), { ...name, args: params.map((p) => p.type) })
+		const named: FunctionName = { ...name, args: params.map((p) => p.type) }
+		if (functionsByKey.has(nameKey(name))) {
+			defect(`the installation creates two functions named ${printObjectName(name)}`)
+		}
+		functions.set(printObjectName(name), named)
+		functionsByKey.set(nameKey(name), named)
+	}
+	const typed = (name: ObjectName, statement: SqlStatement): void => {
+		typeStatements.getOrInsertComputed(nameKey(name), () => []).push(statement)
+		types.set(printObjectName(name), name)
 	}
 	const on = (table: ObjectName, statement: SqlStatement): void => {
 		evaluatedOn.getOrInsertComputed(nameKey(table), () => []).push(statement)
@@ -109,8 +127,11 @@ const createdBy = (statements: ReadonlyArray<SqlStatement>): Created => {
 				on(s.table, s)
 				break
 			case "createStoredTable":
+				relations.set(printObjectName(s.name), s.name)
+				break
 			case "createView":
 				relations.set(printObjectName(s.name), s.name)
+				views.set(printObjectName(s.name), s)
 				break
 			case "createFunction":
 			case "createDeclaredFunction":
@@ -121,20 +142,74 @@ const createdBy = (statements: ReadonlyArray<SqlStatement>): Created => {
 				constants.getOrInsertComputed(nameKey(s.name), () => []).push(s)
 				break
 			case "createDomain":
-				domains.getOrInsertComputed(nameKey(s.name), () => []).push(s)
-				types.set(printObjectName(s.name), s.name)
-				break
 			case "createRowType":
-				types.set(printObjectName(s.name), s.name)
+				typed(s.name, s)
 				break
 			case "createExtension":
 				extensions.add(s.schema)
 				break
-			default:
+			case "adoptRole":
+			case "alterDefaultPrivileges":
+			case "alterDomain":
+			case "alterRole":
+			case "alterRowType":
+			case "begin":
+			case "comment":
+			case "commit":
+			case "createConstraintTrigger":
+			case "createImmutableGuardTrigger":
+			case "createJudgeMarker":
+			case "createPolicy":
+			case "createPublication":
+			case "createRole":
+			case "createSchema":
+			case "createSecret":
+			case "createTransitionTrigger":
+			case "delete":
+			case "drop":
+			case "dropFunction":
+			case "dropIndex":
+			case "dropPolicy":
+			case "dropPublication":
+			case "dropTrigger":
+			case "endHolders":
+			case "fillStored":
+			case "grant":
+			case "grantColumns":
+			case "grantRole":
+			case "guardBracket":
+			case "handOverFunction":
+			case "insert":
+			case "lockTable":
+			case "merge":
+			case "packConstant":
+			case "rename":
+			case "renameColumn":
+			case "renameConstraint":
+			case "replaceConstant":
+			case "revoke":
+			case "revokeConnect":
+			case "revokeRole":
+			case "rollback":
+			case "select":
+			case "setConstraintsImmediate":
+			case "stubConstant":
+			case "swapCaptures":
+			case "update":
 				break
 		}
 	}
-	return { relations, functions, constants, domains, types, evaluatedOn, extensions }
+	return {
+		relations,
+		functions,
+		functionsByKey,
+		constants,
+		typeStatements,
+		views,
+		types,
+		evaluatedOn,
+		extensions
+	}
 }
 
 /**
@@ -147,9 +222,12 @@ export const writerGrants = (
 	statements: ReadonlyArray<SqlStatement>
 ): ReadonlyArray<WriterGrant> => {
 	const created = createdBy(statements)
-	const reach: Reach = joinedReach(flights.map((f) => f.statements))
+	const reach: Reach = joinedReach(flights.map((f) => f.writer))
 	const schemas = new Set<string>()
-	const tables = new Map<string, { readonly table: ObjectName; readonly held: Set<WriterTablePrivilege> }>()
+	const tables = new Map<
+		string,
+		{ readonly table: ObjectName; readonly held: Set<WriterTablePrivilege> }
+	>()
 	const relation = (printed: string): ObjectName =>
 		created.relations.get(printed) ??
 		defect(`a flight statement names ${printed}, which the installation creates no relation of`)
@@ -174,13 +252,15 @@ export const writerGrants = (
 		}
 		const schema =
 			extensionOf(printed) ??
-			defect(`a flight statement calls ${printed}, which neither the installation nor an extension creates`)
+			defect(
+				`a flight statement calls ${printed}, which neither the installation nor an extension creates`
+			)
 		schemas.add(schema)
 		return []
 	})
 	const index: EvaluationIndex = {
 		constant: (name) => created.constants.get(nameKey(name)),
-		domain: (name) => created.domains.get(nameKey(name))
+		domain: (name) => created.typeStatements.get(nameKey(name))
 	}
 	const writtenTables = [
 		...new Set(
@@ -193,16 +273,29 @@ export const writerGrants = (
 		const type = created.types.get(printed)
 		return type === undefined ? [] : [type]
 	})
-	const evaluated = evaluatedConstants(index, {
-		statements: writtenTables.flatMap((t) => created.evaluatedOn.get(nameKey(t)) ?? []),
+	const ran = evaluated(index, {
+		statements: [
+			...writtenTables.flatMap((t) => created.evaluatedOn.get(nameKey(t)) ?? []),
+			...[...reach.relations].flatMap((printed) => {
+				const view = created.views.get(printed)
+				return view === undefined ? [] : [view]
+			})
+		],
 		predicates: [],
 		constants: called,
 		domains: reachedTypes
 	})
 	const functions = new Map<string, FunctionName>(called.map((f) => [printObjectName(f), f]))
-	for (const known of created.functions.values()) {
-		if (evaluated.has(nameKey(known))) {
+	for (const [key, name] of ran.called) {
+		const known = created.functionsByKey.get(key)
+		if (known !== undefined) {
 			functions.set(printObjectName(known), known)
+		} else if (created.extensions.has(name.schema)) {
+			schemas.add(name.schema)
+		} else if (name.schema !== "pg_catalog") {
+			defect(
+				`evaluating a flight's statements calls ${printObjectName(name)}, which neither the installation nor an extension creates`
+			)
 		}
 	}
 	for (const f of functions.values()) {

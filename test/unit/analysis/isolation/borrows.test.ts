@@ -106,6 +106,7 @@ export const aMembersBorrowsAndFaultsAreExactlyTheBorrowRulesOverItsFactsAndTheI
 				"a held positive read",
 				"a held absence read",
 				"a unit read at no key",
+				"a sealed unit read at no key, swept",
 				"a change outside every unit",
 				"an insert into a relation a role changes",
 				"a read of a relation no role writes",
@@ -311,9 +312,8 @@ export const aMembersBorrowsAndFaultsAreExactlyTheBorrowRulesOverItsFactsAndTheI
 				},
 				{
 					file: "packages/engine/src/analysis/isolation/borrows.ts",
-					original:
-						'\t\t\t\t\t: p.mode === "negated" || p.mode === "counted" || arbitrating(p.mode)\n',
-					replacement: "\t\t\t\t\t: false\n",
+					original: '\t\t\t\tp.mode === "negated" || p.mode === "counted" || arbitrating(p.mode)\n',
+					replacement: "\t\t\t\tfalse\n",
 					why: "An absence outside every unit read as unborrowed and so the same fault, never the absence the help names; and a negated read of a whole key of an inserted relation read as an immutable fact."
 				},
 				{

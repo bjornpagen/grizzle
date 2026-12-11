@@ -29,15 +29,7 @@ import type {
 } from "#compiler/lower/conservative/types.ts"
 import { fieldGeneration } from "#compiler/physical/ddl/expr.ts"
 import { libraryRef, tablelessLibrary } from "#compiler/physical/ddl/library.ts"
-import {
-	entryMembership,
-	entryProbes,
-	holdMembership,
-	type Membership,
-	type MembershipContext,
-	narrowedOver,
-	ownerHolds
-} from "#compiler/physical/ddl/roles.ts"
+import { entryProbes } from "#compiler/physical/ddl/roles.ts"
 import {
 	argumentColumn,
 	argumentsRow,
@@ -47,7 +39,6 @@ import {
 	type Generation,
 	type TableColumn,
 	memberFacts,
-	policyRow,
 	type SlotFill
 } from "#compiler/program/isolation/extract.ts"
 import { generatedColumns } from "#compiler/program/isolation/input.ts"
@@ -166,11 +157,10 @@ const inputFill = (
  * How the extractor reads a role's statements back (program/isolation/extract.ts ExtractNames), from the names its
  * artifacts give the installation's objects:
  *
- * - a stored relation's table and a stored derived relation's table are that relation, a table the role reads
- *   under a row policy of its own among them, a table it holds whole among them (its statements read the table itself,
- *   physical/ddl/names.ts worldNames), a stored canonical relation of an import no declaration names
- *   (analysis/derived/canonical.ts, physical/ddl/roles.ts anonymousTables) among them; a view of a query entry is its
- *   definition (roleWorld);
+ * - a stored relation's table and a stored derived relation's table are that relation, a table it holds whole among
+ *   them (its statements read the table itself, physical/ddl/names.ts worldNames), a stored canonical relation of an
+ *   import no declaration names (analysis/derived/canonical.ts, physical/ddl/roles.ts anonymousTables) among them; a
+ *   view of a query entry is its definition (roleWorld);
  * - a place's head table is the relation the place numbers: each of its rows is one group's head, its columns the
  *   group's columns of that relation (write/insert/stamp.ts), so a statement's write of it, a delete's place release,
  *   writes that relation's rows' derived fact at those keys, under the unit their rows sit under;
@@ -185,7 +175,6 @@ const inputFill = (
  *   function writes and reads only its head's table, which no relation names, and returns each child's stamp, a value
  *   its call takes as it takes the clock's (physical/ddl/stamps.ts); a world function is what roleWorld reads it as;
  *   any other function may read any (extract.ts CallReads);
- * - the role's row policies are its own (roleWorld);
  * - the objects an ON CONFLICT with no target arbitrates on a relation's table are its primary key's, each UNIQUE's and
  *   each range key's natives, each by the columns of its fields.
  *
@@ -202,7 +191,7 @@ export const extractNames = (
 	if (!read.ok) {
 		return read
 	}
-	const { calls, policies, definitions } = read.value
+	const { calls, definitions } = read.value
 	const { relations, columns, noTable, generations, lawColumns } = installed
 	/** What each function a statement may call reads beside an opaque read: the installation's that read no table, and
 	 * the role's world functions. */
@@ -217,7 +206,6 @@ export const extractNames = (
 		relationOf: (table) => relations.get([table.schema, table.name]),
 		columnOf: (relation, column) => columns.get([relation, column]),
 		callOf: (fn) => called.get([fn.schema, fn.name]) ?? readsAny,
-		policyOf: (table) => policies.get([table.schema, table.name]),
 		definitionOf: (view) => definitions.get([view.schema, view.name]),
 		generatedOf: (relation) => generations.get(relation) ?? [],
 		generatedLawColumnsOf: (relation) => lawColumns.get(relation) ?? []
@@ -366,20 +354,17 @@ const readsNothing: CallReads = { kind: "nothing" }
 const readsAny: CallReads = { kind: "opaque" }
 
 /**
- * What a role's statements read beyond their text (ExtractNames `callOf`, `policyOf`, `definitionOf`), each object by
- * its schema and its name: what each world function's call reads, each row policy's predicate and each query entry's
- * view's definition.
+ * What a role's statements read beyond their text (ExtractNames `callOf`, `definitionOf`), each object by its schema
+ * and its name: what each world function's call reads and each query entry's view's definition.
  */
 interface RoleWorldReads {
 	readonly calls: ReadonlyTupleMap<Qualified, CallReads>
-	readonly policies: ReadonlyTupleMap<Qualified, Expr>
 	readonly definitions: ReadonlyTupleMap<Qualified, Definition>
 }
 
-/** Reality's: no role, so no world function, row policy or role view. */
+/** Reality's: no role, so no world function or role view. */
 const noWorld: RoleWorldReads = {
 	calls: new TupleMap(),
-	policies: new TupleMap(),
 	definitions: new TupleMap()
 }
 
@@ -392,9 +377,6 @@ const noWorld: RoleWorldReads = {
  *   another relation, read as its body, the entry's membership (write/entry/render.ts renderMembership), over its
  *   arguments (extract.ts argumentsRow) in its parameters' order; and each key and unique probe (physical/ddl/roles.ts
  *   entryProbes), read as nothing, the arbitration its addition's insert makes (extract.ts CallReads `nothing`);
- * - each table the role's row policy narrows, its own writable entry's target (physical/ddl/roles.ts entryMembership)
- *   and the owner of each family whose member it writes through no entry of the owner (holdMembership), with the
- *   policy's predicate over its row (extract.ts policyRow);
  * - each query entry's view, by its name in the role's schema, with its definition before the binding pass and its
  *   columns, the role's world view (physical/access/world-views.ts roleWorldViews, ArtifactsWorld `views`), the one
  *   derivation of it, whose binding the installation creates the view from: the view's every row is its definition's,
@@ -406,30 +388,13 @@ const roleWorld = (
 ): RoleWorldReads => {
 	const names = artifacts.names
 	const model = artifacts.laws
-	const role = world.named.owned
-	const cx: MembershipContext = {
+	const cx = {
 		checked: world.checked.world.base,
 		catalog: evidenceCatalog(artifacts)
 	}
 	const argument = (position: number): Expr => col(argumentsRow, argumentColumn(position))
 	const calls = new TupleMap<Qualified, CallReads>()
-	const policies = new TupleMap<Qualified, Expr>()
-	const policed = (relation: string, membership: Membership): void => {
-		if (membership.kind === "narrowed") {
-			const table = names.relation(relation)
-			policies.set(
-				[table.schema, table.name],
-				narrowedOver(membership.disjuncts, (f) => col(policyRow, names.column(relation, f.name)))
-			)
-		}
-	}
-	const written = [...world.checked.world.writes.values()]
-	const writers = new Map<string, { readonly entry: string; readonly membership: Membership }>()
-	for (const w of written) {
-		const relation = w.target.name
-		const membership = entryMembership(names, cx, world.named.theory, w)
-		writers.set(relation, { entry: `${role.name}.${w.name}`, membership })
-		policed(relation, membership)
+	for (const w of world.checked.world.writes.values()) {
 		const rows = roleWriteRows(w)
 		if (rows.kind === "every") {
 			continue
@@ -455,16 +420,6 @@ const roleWorld = (
 			calls.set([fn.schema, fn.name], readsNothing)
 		}
 	}
-	for (const hold of ownerHolds(model, written)) {
-		if (!writers.has(hold.owner.name)) {
-			policed(
-				hold.owner.name,
-				holdMembership(names, role, hold, (member) =>
-					defined(writers.get(member), `the writer of ${member}, a member ${role.name} writes`)
-				)
-			)
-		}
-	}
 	const definitions = new TupleMap<Qualified, Definition>()
 	for (const view of world.views) {
 		const viewName = world.names.view(view.entry)
@@ -473,7 +428,7 @@ const roleWorld = (
 			columns: view.binding.columns
 		})
 	}
-	return { calls, policies, definitions }
+	return { calls, definitions }
 }
 
 /**

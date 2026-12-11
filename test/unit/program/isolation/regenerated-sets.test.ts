@@ -124,7 +124,6 @@ const W_NAMES: ExtractNames = {
 		return field === undefined ? undefined : { kind: "field", field }
 	},
 	callOf: () => ({ kind: "nothing" }),
-	policyOf: () => undefined,
 	definitionOf: () => undefined,
 	generatedOf: (relation) => (relation === "W" ? GENERATIONS : []),
 	generatedLawColumnsOf: () => []

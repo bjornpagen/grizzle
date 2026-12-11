@@ -139,8 +139,9 @@ export const anInstalledFixturesRoleWritesExactlyTheRelationsItsProgramsWrite = 
 				)
 				const writes = installation.borrows.writes
 				const granted = Arr.map(writes, (w) => w.relation)
-				const written = Arr.filter(writes, (w) =>
-					w.by.kind === "served" ? w.by.inserts || w.by.updates || w.by.deletes.length > 0 : false
+				const written = Arr.filter(
+					writes,
+					(w) => w.by.inserts || w.by.updates || w.by.deletes.length > 0
 				)
 				assert.deepEqual(
 					granted,

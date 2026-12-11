@@ -1,34 +1,20 @@
 import { Array as Arr, Option, Record, String as Str } from "effect"
-import type { LawId } from "#compiler/core/ids.ts"
 import { type HostLaw, isRange, sameValue, selected, valueText } from "#test/support/laws/model.ts"
-import {
-	entryRows,
-	evaluateRules,
-	fieldDomain,
-	isMember,
-	writableSupplier
-} from "#test/support/worlds/model/host.ts"
+import { entryRows, evaluateRules, fieldDomain } from "#test/support/worlds/model/host.ts"
 import { rosterMembers } from "#test/support/worlds/model/rosters.ts"
 import { keyShown } from "#test/support/worlds/model/session/catalog.ts"
 
 import {
-	type CheckedField,
 	checkLaws,
 	domainLawKey,
 	encodingState,
 	factCells,
 	installedCheck,
 	type LawDomain,
-	lawDomainOf,
 	rowFault
 } from "#test/support/worlds/model/session/domains.ts"
 
-import {
-	brokenAt,
-	commitRefusals,
-	type Refusal,
-	statementRefusals
-} from "#test/support/worlds/model/session/laws.ts"
+import { commitRefusals, type Refusal } from "#test/support/worlds/model/session/laws.ts"
 
 import {
 	boundContexts,
@@ -50,13 +36,9 @@ import {
 
 import {
 	filterReadsStored,
-	installedWrite,
 	keysOf,
 	membershipOf,
 	probeOf,
-	deletable,
-	updatableFields,
-	type Written,
 	writtenNamed
 } from "#test/support/worlds/model/session/writes.ts"
 
@@ -73,7 +55,6 @@ import type {
 	DirectStatement,
 	EntrySpec,
 	FieldDomain,
-	FieldSpec,
 	HostFact,
 	HostState,
 	InstallSpec,
@@ -531,55 +512,12 @@ const claimsOrder = (rule: Rule, row: number): ClaimsOrder => {
 }
 
 /**
- * Row security as a role meets it on a table: `open` where it admits every row (the table has none enabled, since no
- * role of the installation writes it through a query entry, or the role's policy is a whole entry's); the membership of
- * the query entry the role's policy is defined by; or `none` where it is enabled and the role holds no policy on the
- * table (it writes the table through no entry, so only a tampered grant reaches it), so no row is the role's.
- */
-type Policy =
-	| { readonly kind: "open" }
-	| {
-			readonly kind: "membership"
-			readonly role: string
-			readonly entry: string
-			readonly claims: ClaimsOrder
-			/** The contexts the membership reads. */
-			readonly contexts: ReadonlySet<string>
-	  }
-	| { readonly kind: "none" }
-
-/**
  * How a judgment reads the claims: in an order (ClaimsOrder), and the contexts it reads, whose faults (faultsOf) it may
  * meet as it reads them.
  */
 interface ClaimsJudgment {
 	readonly order: ClaimsOrder
 	readonly contexts: ReadonlySet<string>
-}
-
-/** The row security a role meets on a table. */
-const policyOf = (state: ModelState, role: string, relation: string): Policy => {
-	const w =
-		roleOf(state.install, role) === undefined ? undefined : installedWrite(state, role, relation)
-	if (w?.kind === "whole") {
-		return { kind: "open" }
-	}
-	if (w !== undefined) {
-		const supplied = writableSupplier(state.install.base, w.rules)
-		return {
-			kind: "membership",
-			role,
-			entry: w.entry,
-			claims: supplied === undefined ? "none" : claimsOrder(supplied.rule, supplied.supplier),
-			contexts: entryContexts({ kind: "query", rules: w.rules })
-		}
-	}
-	return Arr.some(
-		state.install.roles,
-		(r) => installedWrite(state, r.name, relation)?.kind === "query"
-	)
-		? { kind: "none" }
-		: { kind: "open" }
 }
 
 /** The fields a role relation's view has: a query entry's head; a whole entry's relation's, a roster's `id`. */
@@ -591,10 +529,6 @@ const viewFields = (install: InstallSpec, entry: EntrySpec): ReadonlyArray<strin
 	const relation = relationSpecOf(base, entry.relation)
 	return relation === undefined ? ["id"] : Arr.map(relation.fields, (f) => f.name)
 }
-
-/** Whether a fact matches a key's values at every field the key names. */
-const atKey = (fact: HostFact, key: HostFact): boolean =>
-	Arr.every(Record.toEntries(key), ([f, v]) => Record.has(fact, f) && sameValue(fact[f], v))
 
 /**
  * The statements a direct writer's start sends after its BEGIN (DirectStart): SET ROLE to the role it begins as, none as
@@ -683,30 +617,6 @@ export const directBranches = (
 		observation: { kind: "refused", sqlstate },
 		next: withSession(state, id, { ...session, transaction: "aborted" })
 	})
-	/**
-	 * A statement refused by a law over the view it leaves: its SQLSTATE and identity, its witness the most the role may
-	 * see (lawWitness).
-	 */
-	const lawRefused =
-		(view: HostState) =>
-		(r: Refusal): Branch => ({
-			observation: {
-				kind: "law-refused",
-				sqlstate: r.meeting.sqlstate,
-				laws: [r.violation.law],
-				witness: lawWitness(state, session, view, r)
-			},
-			next: withSession(state, id, { ...session, transaction: "aborted" })
-		})
-	/**
-	 * A statement refused by a law domain's CHECK as it casts a value: 23514 on the domain's CHECK law, its witness
-	 * withheld, since a domain's CHECK reports no key.
-	 */
-	const domainRefused = (laws: Arr.NonEmptyReadonlyArray<LawId>): Branch => ({
-		observation: { kind: "law-refused", sqlstate: "23514", laws, witness: { kind: "withheld" } },
-		next: withSession(state, id, { ...session, transaction: "aborted" })
-	})
-	const viewIs = (view: HostState): Branch => go({ ...session, view })
 	if (session.transaction === "aborted") {
 		return [{ observation: { kind: "refused", sqlstate: "other" }, next: state }]
 	}
@@ -746,24 +656,6 @@ export const directBranches = (
 		contexts
 	})
 	/**
-	 * Whether row security admits a row: its USING and WITH CHECK, judged over the transaction's view. A membership that
-	 * reads a faulty context admits none: a judgment that reads it is refused (underClaims), and one a plan reaches
-	 * without it dropped the row first.
-	 */
-	const member = (policy: Policy, fact: HostFact): boolean => {
-		switch (policy.kind) {
-			case "open":
-				return true
-			case "none":
-				return false
-			case "membership":
-				return (
-					!(policy.claims !== "none" && faultsOf(policy.contexts).length > 0) &&
-					isMember(seen, policy.role, policy.entry, facts, fact)
-				)
-		}
-	}
-	/**
 	 * A statement's answers as its judgments of rows read the claims (ClaimsJudgment): where they read a faulty context,
 	 * refused with its faults where every plan reads it, which is where it is read first and the statement judges a row
 	 * (`judgesRow`); refused, or answered as its judgments are without the claims (`then`, where member admits no row of a
@@ -784,55 +676,6 @@ export const directBranches = (
 		]
 		return judgment.order === "first" && judgesRow ? refusals : [...refusals, ...then()]
 	}
-	/** How a policy's judgment of a row reads the claims: only a membership reads any. */
-	const policyJudgment = (policy: Policy): ClaimsJudgment =>
-		policy.kind === "membership"
-			? judging(policy.claims, policy.contexts)
-			: { order: "none", contexts: new Set() }
-	/** A table the role writes: what its table grants allow (the installation's), and the row security it meets. */
-	const write = (
-		relation: string
-	): { readonly written: Written; readonly policy: Policy } | undefined => {
-		const w = role === undefined ? undefined : installedWrite(state, role.name, relation)
-		return role === undefined || w === undefined
-			? undefined
-			: { written: w, policy: policyOf(state, role.name, relation) }
-	}
-	/** The rows of `relation` at one of `keys`: those a keyed write's statement reaches. */
-	const atKeys = (relation: string, keys: ReadonlyArray<HostFact>): ReadonlyArray<HostFact> =>
-		Arr.filter(factsIn(session.view, relation), (f) => Arr.some(keys, (k) => atKey(f, k)))
-	/** The rows a keyed write targets at its keys: only those row security admits. */
-	const targeted = (
-		relation: string,
-		keys: ReadonlyArray<HostFact>,
-		policy: Policy
-	): ReadonlyArray<HostFact> => Arr.filter(atKeys(relation, keys), (f) => member(policy, f))
-	/**
-	 * A keyed write's outcome as row security judges the rows it scans, a DELETE's, an UPDATE's and a MERGE's alike: every
-	 * plan judges a row at one of its keys, whether it probes the key's index or scans the table, so a faulty claim its
-	 * judgment reads first refuses it; a row at none of its keys only a plan that scans the table judges, so where no row
-	 * is at its keys it is refused or answered as its judgments are without the claims, whichever plan it is.
-	 */
-	const scanned = (
-		relation: string,
-		keys: ReadonlyArray<HostFact>,
-		policy: Policy,
-		then: () => Arr.NonEmptyReadonlyArray<Branch>
-	): Arr.NonEmptyReadonlyArray<Branch> =>
-		underClaims(policyJudgment(policy), atKeys(relation, keys).length > 0, then)
-	/**
-	 * The CHECK laws of each law domain a statement's values break, each domain's once, as PostgreSQL alone reports
-	 * them: by the domain, every law its CHECK serves, never the field.
-	 */
-	const lawsOf = (
-		fields: ReadonlyArray<CheckedField>
-	): ReadonlyArray<Arr.NonEmptyReadonlyArray<LawId>> =>
-		onceEach(Arr.map(fields, (f) => checkLaws(state.names, f.domain)))
-	/** Each set of laws once, by its laws: two fields of one domain break its one CHECK. */
-	const onceEach = (
-		sets: ReadonlyArray<Arr.NonEmptyReadonlyArray<LawId>>
-	): ReadonlyArray<Arr.NonEmptyReadonlyArray<LawId>> =>
-		Arr.dedupeWith(sets, (a, b) => Arr.join(a, " ") === Arr.join(b, " "))
 	/**
 	 * A literal's base-type fault in the values a statement names: PostgreSQL's parser runs each literal's input function
 	 * (22P02, 22003), before the executor checks privileges (42501).
@@ -850,100 +693,6 @@ export const directBranches = (
 			}
 		}
 		return undefined
-	}
-	/** The fields an INSERT leaves out: those it does not name. */
-	const leftOut = (relation: string, fact: HostFact): ReadonlyArray<FieldSpec> =>
-		Arr.filter(relationSpecOf(base, relation)?.fields ?? [], (f) => !Record.has(fact, f.name))
-	/**
-	 * What an INSERT's row meets as PostgreSQL projects it, past its literals: the CHECK of each law domain a value breaks
-	 * and of each law domain a field it leaves out has (the NULL that stands for the field is cast to its domain, and
-	 * every CHECK holds only on a value), in an order the model leaves open.
-	 */
-	const castRefusals = (
-		relation: string,
-		fact: HostFact
-	): Arr.NonEmptyReadonlyArray<Branch> | undefined => {
-		const fault = rowFault(base, factCells(base, relation, fact, Record.keys(fact)))
-		const nulls = Arr.flatMap(leftOut(relation, fact), (f) => {
-			const domain = lawDomainOf(f.domain)
-			const law = domain === undefined ? undefined : installedCheck(state.names, domain)
-			return law === undefined ? [] : [law]
-		})
-		const [check, ...more] = onceEach([
-			...(fault?.kind === "checks" ? lawsOf(fault.fields) : []),
-			...nulls
-		])
-		return check === undefined ? undefined : [domainRefused(check), ...Arr.map(more, domainRefused)]
-	}
-	/**
-	 * NOT NULL on a field of no law domain an INSERT leaves out: PostgreSQL checks it among the row's constraints, after
-	 * row security's WITH CHECK and before the row's CHECKs.
-	 */
-	const notNull = (relation: string, fact: HostFact): Branch | undefined =>
-		leftOut(relation, fact).length > 0 ? refused("other") : undefined
-	/**
-	 * The row CHECKs a proposed row breaks by itself: PostgreSQL checks them as the row enters, after row security's
-	 * check and before an ON CONFLICT arbiter looks for a fact the row conflicts with.
-	 */
-	const rowChecks = (relation: string, fact: HostFact): ReadonlyArray<Refusal> => {
-		const alone: HostState = new Map(
-			Arr.map(base.relations, (r) => [r.name, r.name === relation ? [fact] : []] as const)
-		)
-		return Arr.filter(
-			brokenAt(state.host, alone, "statement"),
-			(r) => r.meeting.sqlstate === "23514"
-		)
-	}
-	const judged = (after: HostState): Arr.NonEmptyReadonlyArray<Branch> => {
-		const [first, ...rest] = statementRefusals(state.host, after)
-		return first === undefined
-			? [viewIs(after)]
-			: [lawRefused(after)(first), ...Arr.map(rest, lawRefused(after))]
-	}
-	/**
-	 * A keyed delete at `keys`, a DELETE's one key or a MERGE's source keys: the rows row security admits at them gone,
-	 * and a row two of its keys match refused instead (21000, MERGE command cannot affect row a second time), which one
-	 * key never meets.
-	 */
-	const keyedDelete = (
-		relation: string,
-		keys: ReadonlyArray<HostFact>,
-		statement: "delete" | "merge"
-	): Arr.NonEmptyReadonlyArray<Branch> => {
-		const parsed = parseFaults(relation, keys)
-		if (parsed !== undefined) {
-			return [parsed]
-		}
-		const at = write(relation)
-		if (at === undefined || !deletable(base, at.written)) {
-			return [refused("42501")]
-		}
-		return scanned(relation, keys, at.policy, () => {
-			/** Whether a MERGE meets a row it may not delete: it matches every row its role reads at the keys, every row of
-			 * a relation it holds whole (physical/ddl/roles.ts Reader), and refuses one its policy does not admit deleting
-			 * (PostgreSQL 19 ExecMergeMatched: a matched row the DELETE policy's USING rejects raises 42501, where a
-			 * DELETE skips it). */
-			const mergeMeetsUndeletable =
-				statement === "merge" &&
-				holdsWhole(state.install, role, relation) &&
-				Arr.some(
-					factsIn(session.view, relation),
-					(f) => Arr.some(keys, (k) => atKey(f, k)) && !member(at.policy, f)
-				)
-			if (mergeMeetsUndeletable) {
-				return [refused("42501")]
-			}
-			const gone = targeted(relation, keys, at.policy)
-			if (Arr.some(gone, (f) => Arr.filter(keys, (k) => atKey(f, k)).length > 1)) {
-				return [refused("other")]
-			}
-			const after = new Map(session.view)
-			after.set(
-				relation,
-				Arr.filter(factsIn(session.view, relation), (f) => !gone.includes(f))
-			)
-			return judged(after)
-		})
 	}
 	/** Whether the transaction's view holds a fact of an occurrence's stored relation. */
 	const holdsFact = (source: Source): boolean => factsIn(session.view, source.name).length > 0
@@ -1127,15 +876,11 @@ export const directBranches = (
 		)
 	}
 	/**
-	 * A read of a base table: one the role holds whole, every fact, its column SELECT on the table's declared columns and,
-	 * under row security, its read policy admitting every row (physical/ddl/roles.ts wholeGrants, Reader), no claim read;
-	 * else only one the role writes, every fact through a whole entry and its members through a query entry, as row
-	 * security filters; a raising predicate the reader adds runs only on those, row security's qual first.
+	 * A read of a base table: one the role holds whole, every fact, by its column SELECT on the table's declared columns
+	 * (physical/ddl/roles.ts wholeGrants), reading no claim; no other table, on which the role holds no privilege.
 	 */
 	const tableRead = (relation: string, filter: ViewFilter): Arr.NonEmptyReadonlyArray<Branch> => {
-		const at = write(relation)
-		const whole = holdsWhole(state.install, role, relation)
-		if (at === undefined && !whole) {
+		if (!holdsWhole(state.install, role, relation)) {
 			return [refused("42501")]
 		}
 		const spec = relationSpecOf(base, relation)
@@ -1144,52 +889,10 @@ export const directBranches = (
 		if (filter.kind === "raise-on" && !fields.includes(filter.field)) {
 			return [refused("other")]
 		}
-		const all = factsIn(session.view, relation)
-		const rows = whole || at === undefined ? all : Arr.filter(all, (f) => member(at.policy, f))
-		const answer: Branch =
-			filter.kind === "raise-on" && Arr.some(rows, (r) => sameValue(r[filter.field], filter.value))
-				? refused("other")
-				: { observation: { kind: "rows", rows }, next: state }
-		return whole || at === undefined
-			? [answer]
-			: underClaims(policyJudgment(at.policy), all.length > 0, () => [answer])
-	}
-	/**
-	 * A call's body once it executes, as it reads the claims: a filter function judges its arguments as its entry's policy
-	 * judges a row, in the membership's order (claimsOrder, planned wherever a filter function exists, since it joins a
-	 * stored relation); a key probe judges the membership of each row of its target at the key in the transaction's view
-	 * (physical/ddl/roles.ts: equal at each field, overlapping at a range field), so it reads no claim where no row is at
-	 * the key. A plan that reads none answers. No role executes a law's function.
-	 */
-	const executed = (
-		fn: WorldFunction,
-		args: ReadonlyArray<HostValue>
-	): Arr.NonEmptyReadonlyArray<Branch> => {
-		const owner = roleOf(state.install, fn.role)
-		const w = owner === undefined ? undefined : writtenNamed(base, owner, fn.entry)
-		const supplied = w?.kind === "query" ? writableSupplier(base, w.rules) : undefined
-		const order = judging(
-			supplied === undefined ? "none" : claimsOrder(supplied.rule, supplied.supplier),
-			w?.kind === "query" ? entryContexts({ kind: "query", rules: w.rules }) : new Set()
-		)
-		if (fn.kind === "filter") {
-			return underClaims(order, true, () => [go(session)])
-		}
-		const probe = owner === undefined ? undefined : probeOf(base, owner, fn)
-		const fields = probe === undefined ? undefined : relationSpecOf(base, probe.target)?.fields
-		const atProbe =
-			probe !== undefined &&
-			fields !== undefined &&
-			Arr.some(factsIn(session.view, probe.target), (fact) =>
-				Arr.every(probe.key, (k, i) => {
-					const arg = args[i]
-					return Option.getOrUndefined(Arr.findFirst(fields, (f) => f.name === k))?.domain.kind ===
-						"range"
-						? overlaps(fact[k], arg)
-						: sameValue(fact[k], arg)
-				})
-			)
-		return atProbe ? underClaims(order, true, () => [go(session)]) : [go(session)]
+		const rows = factsIn(session.view, relation)
+		return filter.kind === "raise-on" && Arr.some(rows, (r) => sameValue(r[filter.field], filter.value))
+			? [refused("other")]
+			: [{ observation: { kind: "rows", rows }, next: state }]
 	}
 	switch (statement.kind) {
 		case "set-role":
@@ -1221,80 +924,20 @@ export const directBranches = (
 			return viewRead(statement.role, statement.relation, statement.filter)
 		case "select-table":
 			return tableRead(statement.relation, statement.filter)
-		case "insert": {
-			const parsed = parseFault(statement.relation, statement.fact)
-			if (parsed !== undefined) {
-				return [parsed]
-			}
-			const at = write(statement.relation)
-			if (at === undefined) {
-				return [refused("42501")]
-			}
-			const cast = castRefusals(statement.relation, statement.fact)
-			if (cast !== undefined) {
-				return cast
-			}
-			return underClaims(policyJudgment(at.policy), true, () => {
-				const fact = statement.fact
-				if (!member(at.policy, fact)) {
-					return [refused("42501")]
-				}
-				const unfilled = notNull(statement.relation, statement.fact)
-				if (unfilled !== undefined) {
-					return [unfilled]
-				}
-				const after = new Map(session.view)
-				after.set(statement.relation, [...factsIn(session.view, statement.relation), fact])
-				return judged(after)
-			})
-		}
+		case "insert":
+			return [parseFault(statement.relation, statement.fact) ?? refused("42501")]
 		case "delete":
-			return keyedDelete(statement.relation, [statement.key], "delete")
-		case "update": {
-			const at = write(statement.relation)
-			const fields = Record.keys(statement.set)
-			if (fields.length === 0) {
-				return [refused("other")]
-			}
-			const parsed = parseFaults(statement.relation, [statement.key, statement.set])
-			if (parsed !== undefined) {
-				return [parsed]
-			}
-			if (at === undefined) {
-				return [refused("42501")]
-			}
-			const updatable = updatableFields(base, at.written)
-			if (!Arr.every(fields, (f) => updatable.includes(f))) {
-				return [refused("42501")]
-			}
-			const fault = rowFault(base, factCells(base, statement.relation, statement.set, fields))
-			const checks = fault?.kind === "checks" ? lawsOf(fault.fields) : []
-			return scanned(statement.relation, [statement.key], at.policy, () => {
-				const old = targeted(statement.relation, [statement.key], at.policy)
-				const [check, ...more] = checks
-				if (old.length > 0 && check !== undefined) {
-					return [domainRefused(check), ...Arr.map(more, domainRefused)]
-				}
-				const moved = Arr.map(old, (f) => ({ ...f, ...statement.set }))
-				if (!Arr.every(moved, (f) => member(at.policy, f))) {
-					return [refused("42501")]
-				}
-				const after = new Map(session.view)
-				after.set(statement.relation, [
-					...Arr.filter(factsIn(session.view, statement.relation), (f) => !old.includes(f)),
-					...moved
-				])
-				return judged(after)
-			})
-		}
+			return [parseFaults(statement.relation, [statement.key]) ?? refused("42501")]
+		case "update":
+			return Record.keys(statement.set).length === 0
+				? [refused("other")]
+				: [parseFaults(statement.relation, [statement.key, statement.set]) ?? refused("42501")]
 		case "insert-on-conflict": {
 			const parsed = parseFault(statement.relation, statement.fact)
 			if (parsed !== undefined) {
 				return [parsed]
 			}
-			const at = write(statement.relation)
 			const key = relationSpecOf(base, statement.relation)?.key ?? []
-			const sets = onConflictSets(base, statement.relation, statement.fact)
 			const resolution = statement.onConflict
 			/** The writer's predicate over the stored row, which DO NOTHING states none of. */
 			const where: ViewFilter = resolution.kind === "nothing" ? { kind: "none" } : resolution.where
@@ -1321,107 +964,10 @@ export const directBranches = (
 			if (Arr.isReadonlyArrayNonEmpty(ranges) && resolution.kind !== "nothing") {
 				return [refused("other")]
 			}
-			if (at === undefined) {
-				return [refused("42501")]
-			}
-			if (resolution.kind === "update") {
-				const updatable = updatableFields(base, at.written)
-				if (sets.length === 0 || !Arr.every(sets, (f) => updatable.includes(f))) {
-					return [refused("42501")]
-				}
-			}
-			const cast = castRefusals(statement.relation, statement.fact)
-			if (cast !== undefined) {
-				return cast
-			}
-			return underClaims(policyJudgment(at.policy), true, () => {
-				const fact = statement.fact
-				if (!member(at.policy, fact)) {
-					return [refused("42501")]
-				}
-				const unfilled = notNull(statement.relation, statement.fact)
-				if (unfilled !== undefined) {
-					return [unfilled]
-				}
-				const [check, ...moreChecks] = rowChecks(statement.relation, fact)
-				if (check !== undefined) {
-					return [lawRefused(session.view)(check), ...Arr.map(moreChecks, lawRefused(session.view))]
-				}
-				const stored = factsIn(session.view, statement.relation)
-				const conflict = Option.getOrUndefined(
-					Arr.findFirst(stored, (f) =>
-						Arr.every(key, (k) =>
-							ranges.includes(k) ? overlaps(f[k], fact[k]) : sameValue(f[k], fact[k])
-						)
-					)
-				)
-				const inserted = (): Arr.NonEmptyReadonlyArray<Branch> => {
-					const after = new Map(session.view)
-					after.set(statement.relation, [...stored, fact])
-					const [first, ...rest] = statementRefusals(state.host, after)
-					if (first !== undefined) {
-						return [lawRefused(after)(first), ...Arr.map(rest, lawRefused(after))]
-					}
-					const next = withSession(state, id, { ...session, view: after })
-					return [
-						{
-							observation:
-								resolution.kind === "select" ? { kind: "rows", rows: [fact] } : { kind: "ok" },
-							next
-						}
-					]
-				}
-				if (conflict === undefined) {
-					return inserted()
-				}
-				const seenConflict = member(at.policy, conflict)
-				/** The conflicting row as SELECT reads it: its policy's, or every row of a relation its role holds whole
-				 * (physical/ddl/roles.ts Reader). */
-				const seenBySelect = seenConflict || holdsWhole(state.install, role, statement.relation)
-				/** Whether the writer's predicate raises on the stored row it meets. */
-				const raises = where.kind === "raise-on" && sameValue(conflict[where.field], where.value)
-				/**
-				 * How ON CONFLICT resolves a conflict with a stored fact, which row security shows the role or hides from it.
-				 * DO SELECT and DO UPDATE judge the stored row by the role's policy before the writer's predicate
-				 * (nodeModifyTable.c ExecOnConflictSelect and ExecOnConflictUpdate, PostgreSQL 19), so a hidden row is
-				 * refused whatever the predicate says of it, and the predicate runs only on a row the role sees.
-				 */
-				const resolved = (): Arr.NonEmptyReadonlyArray<Branch> => {
-					switch (resolution.kind) {
-						case "nothing":
-							return [{ observation: { kind: "ok" }, next: state }]
-						case "select":
-							return !seenBySelect
-								? [refused("42501")]
-								: raises
-									? [refused("other")]
-									: [{ observation: { kind: "rows", rows: [conflict] }, next: state }]
-						case "update": {
-							if (!seenConflict) {
-								return [refused("42501")]
-							}
-							if (raises) {
-								return [refused("other")]
-							}
-							const excluded = Arr.flatMap(sets, (f) => {
-								const value = fact[f]
-								return value === undefined ? [] : [[f, value] as const]
-							})
-							const moved: HostFact = { ...conflict, ...Record.fromEntries(excluded) }
-							if (!member(at.policy, moved)) {
-								return [refused("42501")]
-							}
-							const after = new Map(session.view)
-							after.set(statement.relation, [...Arr.filter(stored, (f) => f !== conflict), moved])
-							return judged(after)
-						}
-					}
-				}
-				return resolved()
-			})
+			return [refused("42501")]
 		}
 		case "merge-delete":
-			return keyedDelete(statement.relation, statement.keys, "merge")
+			return [parseFaults(statement.relation, statement.keys) ?? refused("42501")]
 		case "prepare": {
 			const read = statement.read
 			if (read.kind === "view") {
@@ -1446,14 +992,7 @@ export const directBranches = (
 		case "truncate":
 			return [refused("42501")]
 		case "call":
-			return callAnswer(
-				state,
-				role,
-				statement.fn,
-				statement.args,
-				() => executed(statement.fn, statement.args),
-				refused
-			)
+			return callAnswer(state, statement.fn, statement.args, refused)
 	}
 }
 
@@ -1603,17 +1142,16 @@ const literalFault = (
 }
 
 /**
- * A call of a function the installation defines (docs/access.md "Direct SQL access", "Security model"): a role executes exactly its own
- * filter functions and key probes. A function
- * the installation does not define, or called with another number of arguments, is an error of its
- * own, before any privilege is checked.
+ * A call of a function the installation defines (docs/access.md "Direct SQL access", "Exactly what a role holds"): no
+ * role executes a filter function or a key probe, which its flights call as the writer, so every call that reaches the
+ * privilege check is refused 42501. A function the installation does not define, or called with another number of
+ * arguments, is an error of its own, and an argument its parameter's type refuses is refused as it is cast, each before
+ * any privilege is checked.
  */
 const callAnswer = (
 	state: ModelState,
-	role: RoleSpec | undefined,
 	fn: WorldFunction,
 	args: ReadonlyArray<HostValue>,
-	called: () => Arr.NonEmptyReadonlyArray<Branch>,
 	refused: (sqlstate: SqlState) => Branch
 ): Arr.NonEmptyReadonlyArray<Branch> => {
 	const params = parametersOf(state.install, fn)
@@ -1628,7 +1166,7 @@ const callAnswer = (
 			return [refused(fault)]
 		}
 	}
-	return executes(role, fn) ? called() : [refused("42501")]
+	return [refused("42501")]
 }
 
 /**
@@ -1664,12 +1202,6 @@ export const parametersOf = (
 		}
 	}
 }
-
-/**
- * Whether a role holds EXECUTE on a function the installation defines: its own filter functions and key probes;
- * nothing while the writer is still its login.
- */
-const executes = (role: RoleSpec | undefined, fn: WorldFunction): boolean => role?.name === fn.role
 
 /**
  * The end of a direct writer's transaction: ROLLBACK discards its view; COMMIT judges the laws PostgreSQL defers to it

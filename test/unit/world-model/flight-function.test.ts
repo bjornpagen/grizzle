@@ -5,8 +5,10 @@
  * the line map names the line its statement starts at.
  *
  * Laws, no PostgreSQL: no statement of the body keeps a placeholder of its own (`$n::type`), so every value a statement
- * reads is an attribute of the input the host fills; every attribute of the input is read by some statement; and the line map names, for each statement in order, a line that
- * starts that statement, never a line of the body's own frame (BEGIN, an IF, an END IF, RETURN).
+ * reads is an attribute of the input the host fills; every attribute of the input is read by some statement; the line map names, for each statement in order, a line that
+ * starts that statement, never a line of the body's own frame (BEGIN, an IF, an END IF, RETURN); and the writer's
+ * grants over the drafted installation (physical/ddl/writer.ts writerGrants) hold SELECT on every relation the
+ * flight's statements name and each write they make, and no INSERT, UPDATE or DELETE but a write of the flight's.
  *
  * The oracle is the laws themselves: what the function must hold for a call of it to run the statements the compile
  * proved.
@@ -15,8 +17,10 @@ import { assert, defined } from "@bjornpagen/testing/assert"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { regex } from "arkregex"
 import { Array as Arr, Effect, Record as Rec, Result, String as Str } from "effect"
+import { writerGrants } from "#compiler/physical/ddl/writer.ts"
+import { printObjectName } from "#compiler/sql/print.ts"
 import { servableWrite } from "#compiler/write/program/served.ts"
-import { draftedWrites } from "#test/support/worlds/execute/catalog.ts"
+import { draftedInstallation, draftedWrites } from "#test/support/worlds/execute/catalog.ts"
 import { offlineServed, parsedChange } from "#test/support/worlds/execute/offline.ts"
 import { plannedWrite } from "#test/support/worlds/execute/session.ts"
 import { additionsOf } from "#test/support/worlds/features.ts"
@@ -63,6 +67,40 @@ const flightLaws =
 			c.note("compiled")
 			c.noteAll(additionsOf(state, action))
 			const body = servableWrite(compiled.value).flight
+			const installation = yield* Effect.orDie(draftedInstallation(built, install.base.name))
+			const grants = writerGrants([body.reach], installation.statements)
+			const held = (relation: string, privilege: string): boolean =>
+				Arr.some(
+					grants,
+					(g) =>
+						g.kind === "table" && g.privilege === privilege && printObjectName(g.table) === relation
+				)
+			for (const relation of body.reach.writer.relations) {
+				assert.ok(
+					held(relation, "SELECT"),
+					`the writer holds SELECT on ${relation}, which the flight names`
+				)
+			}
+			for (const w of body.reach.writer.writes) {
+				const privilege = Str.toUpperCase(w.event.kind)
+				assert.ok(
+					held(w.relation, privilege),
+					`the writer holds ${privilege} on ${w.relation}, which the flight writes`
+				)
+			}
+			for (const g of grants) {
+				if (g.kind === "table" && g.privilege !== "SELECT") {
+					assert.ok(
+						Arr.some(
+							body.reach.writer.writes,
+							(w) =>
+								w.relation === printObjectName(g.table) &&
+								Str.toUpperCase(w.event.kind) === g.privilege
+						),
+						`the writer's ${g.privilege} on ${printObjectName(g.table)} is a write of the flight's`
+					)
+				}
+			}
 			const lines = Str.split(body.text, "\n")
 			assert.ok(
 				!ownPlaceholder.test(body.text),
@@ -114,6 +152,12 @@ export const aServedWritesFlightPrintsAsOneFunctionBodyReadingOnlyItsInputItsLin
 				replacement:
 					"\t\t\ttext: ((cut: CutPrint, ..._rest: ReadonlyArray<unknown>) => spelledAgain(cut))(\n",
 				why: "A statement whose placeholders stay `$n::type` reads the function's own arguments by number, not the input its slots fill: the body keeps a placeholder."
+			},
+			{
+				file: "packages/engine/src/physical/ddl/writer.ts",
+				original: "\tfor (const written of reach.writes) {\n",
+				replacement: "\tfor (const written of reach.writes.slice(1)) {\n",
+				why: "A writer missing the first write of a flight's: the flight's INSERT is refused 42501 as the writer."
 			},
 			{
 				file: "packages/engine/src/write/program/flight-function.ts",

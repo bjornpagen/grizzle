@@ -144,27 +144,14 @@ export const isStorage = (o: Installation["manifest"]["objects"][number]): boole
 	o.kind === "tableStorage"
 
 /**
- * Whether the sub-workload `kept`'s role writes by direct SQL: a role that serves no ChangeSet writes whatever its
- * privileges permit, as the empty workload's does, and one that serves a ChangeSet writes only what its ChangeSets
- * state (program/isolation/borrows.ts installationWrites).
- */
-export const writesDirectly = (kept: ReadonlyArray<(typeof named)[number]>): boolean =>
-	!Arr.some(kept, ([, program]) => isChangeSetValue(program))
-
-/**
- * The relations the sub-workload `kept` updates in place: every relation the login's role may UPDATE where it writes
- * by direct SQL (writesDirectly), else those each kept ChangeSet updates, as its installation alone records them.
+ * The relations the sub-workload `kept` updates in place: those each kept ChangeSet updates, as its installation alone
+ * records them; a role writes nothing but through its ChangeSets' flights.
  */
 const updatedInPlace = (kept: ReadonlyArray<(typeof named)[number]>): ReadonlySet<string> => {
 	const changes = Arr.filter(kept, ([, program]) => isChangeSetValue(program))
-	const writes = !writesDirectly(kept)
-		? Arr.flatMap(changes, ([name]) =>
-				Arr.filter(
-					defined(alone.get(name), name).writes,
-					(w) => w.by.kind === "served" && w.by.updates
-				)
-			)
-		: Arr.filter(lawsAlone.borrows.writes, (w) => w.privileges.includes("UPDATE"))
+	const writes = Arr.flatMap(changes, ([name]) =>
+		Arr.filter(defined(alone.get(name), name).writes, (w) => w.by.updates)
+	)
 	return new Set(Arr.map(writes, (w) => w.relation))
 }
 
@@ -231,7 +218,6 @@ export type SubFeature =
 	| "a key or law object a kept program asks for too"
 	| "an index a kept program asks for alone"
 	| "a law's own index, where the whole workload's is wider for a dropped program"
-	| "a sub-workload of queries alone, whose role writes by direct SQL"
 	| "the empty workload"
 
 /** Board's programs, which a workload over Board draws from. */

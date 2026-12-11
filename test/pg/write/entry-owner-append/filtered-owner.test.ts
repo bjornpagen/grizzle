@@ -223,12 +223,6 @@ export const aClosedOwnerWrittenThroughAClaimsEntryBesideItsMembersWholeIsInstal
 		kept: [],
 		kills: [
 			{
-				file: "packages/engine/src/physical/ddl/roles.ts",
-				original: "\t\t} else if (readsOwnerRows(hold) && !covers(own.membership, membership)) {\n",
-				replacement: "\t\t} else if (!covers(own.membership, membership)) {\n",
-				why: "A closed owner's entry held to cover its members' filters as an open owner's is: the role writing Owner through MyOwner and Member whole is refused at its installation, metis's blueprint level among them."
-			},
-			{
 				file: "packages/engine/src/write/frontend/compile.ts",
 				original:
 					"\t\t\t\t\t\t\t...r.claimed.map((c) => [fieldColumnKey(c), claimedLater] as const)\n",

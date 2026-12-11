@@ -126,7 +126,7 @@ export interface Cell {
 }
 
 /** A field whose value its law domain's CHECK refuses, with that domain. */
-export interface CheckedField {
+interface CheckedField {
 	readonly field: string
 	readonly domain: LawDomain
 }
@@ -171,7 +171,7 @@ export const factCells = (
 	)
 
 /** Whether a field's domain is a law domain: a domain or a refined text. */
-export const lawDomainOf = (domain: FieldDomain): LawDomain | undefined =>
+const lawDomainOf = (domain: FieldDomain): LawDomain | undefined =>
 	domain.kind === "domain" || domain.kind === "text" ? domain : undefined
 
 /** The law domains of a base's relation fields, each once. */

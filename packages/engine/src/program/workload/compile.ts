@@ -1171,10 +1171,10 @@ const variantWrites = (variants: ServableVariants): ReadonlyArray<ServableWrite>
 	variantsEntries(variants).map((entry) => entry.compiled)
 
 /**
- * Every role of `served` and `reads` with what every statement its served programs may send reaches (RoleReach): each
- * ChangeSet's in every form its certificates serve it (ServableWrite `reach`, its carriers' fills, read-backs and
- * admission among them), and each read's on the role (reads.ts readReachOf), in login then role order, a role sending
- * no statement none.
+ * Every role of `served` and `reads` with what it reaches as the role (RoleReach): each ChangeSet's caller side in every
+ * form its certificates serve it (write/program/flight-function.ts FlightReach `caller`: its flight's input types and
+ * its read-backs' statements), and each read's on the role (reads.ts readReachOf), in login then role order, a role
+ * sending no statement none. What its flights' statements reach is the writer's (physical/ddl/writer.ts).
  */
 const servedReaches = (
 	served: ReadonlyMap<LoginName, ReadonlyMap<RoleName, ServableRole>>,
@@ -1189,7 +1189,7 @@ const servedReaches = (
 				const reaches = [
 					...[...(changes.get(role)?.members.values() ?? [])]
 						.flatMap(variantWrites)
-						.map((w) => w.reach),
+						.map((w) => w.flight.reach.caller),
 					...[...(read.get(role)?.values() ?? [])].map(readReachOf)
 				]
 				return reaches.length > 0 ? [{ login, role, reach: joinedReach(reaches) }] : []
@@ -1215,7 +1215,7 @@ const definitionsOf =
 	}
 
 /**
- * The roles of `logins`, each with every declared function the programs of the login's workloads that run on it reach,
+ * The roles of `logins`, each with every declared function the reads of the login's workloads that run on it reach,
  * by its name, in login, role and function order: each a program's Description calls, and each the definition of a
  * relation it reads calls, at any depth through the relations each definition reads (ir/desc.ts callsThrough,
  * `definitionsOf`). PostgreSQL checks EXECUTE against the role that runs a statement on every function the statement
@@ -1230,7 +1230,7 @@ const servedCalls = (logins: ReadonlyArray<WorkloadLogin>): ReadonlyArray<RoleCa
 	for (const login of logins) {
 		for (const role of login.roles) {
 			const functions = callsThrough(
-				programsOn(role, login.workload).map((p) => p.desc),
+				programsOn(role, login.workload).flatMap((p) => (p.kind === "changeSet" ? [] : [p.desc])),
 				definitionsOf(loginRole(role, login.named.owned))
 			)
 			for (const fn of [...functions].toSorted(compareStrings)) {

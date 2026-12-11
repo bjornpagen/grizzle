@@ -153,7 +153,6 @@ export const NAMES: ExtractNames = {
 		relation === "W" || relation === "R" || relation === "S" ? NAMED.get(column) : undefined,
 	callOf: (fn) =>
 		fn.schema === "app" && fn.name === NO_TABLE ? { kind: "nothing" } : { kind: "opaque" },
-	policyOf: () => undefined,
 	definitionOf: () => undefined,
 	generatedOf: () => [],
 	generatedLawColumnsOf: () => []

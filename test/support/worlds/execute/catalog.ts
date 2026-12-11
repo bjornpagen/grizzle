@@ -1165,12 +1165,16 @@ export const draftedWrites = (
 	built: Built,
 	schema: string
 ): Effect.Effect<ReadonlyArray<InstalledWrite>, RealizeRefused> =>
+	Effect.map(draftedInstallation(built, schema), (installation) => installation.borrows.writes)
+
+/** The installation `built` drafts under the schema name `schema`, from nothing (draftedWrites). */
+export const draftedInstallation = (built: Built, schema: string) =>
 	Effect.map(
 		plannedVersion(built.base, built.drafting, schema, firstSnapshot(schema), {
 			step: 0,
 			declarations: noDeclarations
 		}),
-		({ plan }) => plan.installation.borrows.writes
+		({ plan }) => plan.installation
 	)
 
 /** A file with a line a person added by hand, after it was written. */

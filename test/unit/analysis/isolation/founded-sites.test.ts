@@ -9,11 +9,11 @@
  *
  * The box: Sitting(child, number, package) under Learner, keyed (child, number), contained in Member's package, crossed
  * (its child into Member's package) or not; Member(package) under Package, as DeliveredTest is a package's delivered
- * test, sealed or not, founded by a served publisher or by direct SQL, updated by a role or not; Session(child, package) under Learner, referencing
+ * test, sealed or not, founded by a served publisher, updated by a role or not; Session(child, package) under Learner, referencing
  * Member, so its own judge holds the Member it reads (borrows.ts witnessAt's implied), under the law that no Session is
  * where a Member at its package is. `start` inserts a Session at :child and the package of the Sitting it finds at
  * :child and :number (`sitting`), or at the package its input states (`input`), as the publisher borrows the package an
- * item it references sits in: 2 x 2 x 3 x 2 x 2 = 48 cases.
+ * item it references sits in: 2 x 3 x 2 x 2 = 24 cases.
  *
  * Oracle: the specification restated as a model (`foundedModel`): start borrows no Package exactly where Package is
  * sealed, founded by a served publisher, no role updates Member, Sitting is contained in Member at its package, and the session's package is
@@ -45,7 +45,6 @@ import { wild } from "#test/support/kernel/naming.ts"
 
 interface Case {
 	readonly sealed: boolean
-	readonly founder: "served" | "direct"
 	readonly containment: "none" | "Member" | "crossed"
 	readonly source: "sitting" | "input"
 	readonly updated: boolean
@@ -54,7 +53,6 @@ interface Case {
 type Feature =
 	| "sealed"
 	| "unsealed"
-	| `founded ${Case["founder"]}`
 	| `contained ${Case["containment"]}`
 	| `package from ${Case["source"]}`
 	| "Member updated"
@@ -63,7 +61,6 @@ type Feature =
 
 const caseGen: Gen<Case> = (s) => ({
 	sealed: s.draw(boolean),
-	founder: s.draw(element(["served", "direct"] as const)),
 	containment: s.draw(element(["none", "Member", "crossed"] as const)),
 	source: s.draw(element(["sitting", "input"] as const)),
 	updated: s.draw(boolean)
@@ -133,7 +130,6 @@ const containmentOf = (c: Case): RelationFacts["containments"] =>
 			]
 
 const served: WrittenBy = {
-	kind: "served",
 	inserts: true,
 	updates: false,
 	deletes: [],
@@ -186,7 +182,7 @@ const installationOf = (c: Case) =>
 		new Map<string, WrittenBy>([
 			["Sitting", served],
 			["Session", served],
-			...(c.founder === "served" ? [["Member", served] as const] : [])
+			["Member", served]
 		]),
 		new Map()
 	)
@@ -252,7 +248,6 @@ const startOf = (c: Case): MemberFacts => ({
 /** Whether the model proves the session's package founded by the Sitting row start finds. */
 const foundedModel = (c: Case): boolean =>
 	c.sealed &&
-	c.founder === "served" &&
 	!c.updated &&
 	c.containment === "Member" &&
 	c.source === "sitting"
@@ -261,13 +256,11 @@ const foundedModel = (c: Case): boolean =>
 export const aSealedUnitIsBorrowedAtNoKeyACommittedRowTheCallFindsProvesFounded = property.exhaust(
 	finite(caseGen),
 	{
-		box: "metis's start over qti-pie's Package: Sitting(child, number, package) under Learner, contained in Member's package, crossed or not; Member(package) under Package, sealed or not, founded served or by direct SQL, updated or not; Session(child, package) under Learner referencing Member, under the law that no Session is where a Member at its package is; start inserts a Session at the package of the Sitting it finds, or at the package its input states",
+		box: "metis's start over qti-pie's Package: Sitting(child, number, package) under Learner, contained in Member's package, crossed or not; Member(package) under Package, sealed or not, founded served, updated or not; Session(child, package) under Learner referencing Member, under the law that no Session is where a Member at its package is; start inserts a Session at the package of the Sitting it finds, or at the package its input states",
 		needs: {},
 		situations: [
 			"sealed",
 			"unsealed",
-			"founded served",
-			"founded direct",
 			"contained none",
 			"contained Member",
 			"contained crossed",
@@ -280,7 +273,6 @@ export const aSealedUnitIsBorrowedAtNoKeyACommittedRowTheCallFindsProvesFounded 
 		check: (_, k: PropertyCase<Feature>) => (c: Case) =>
 			Effect.sync(() => {
 				k.note(c.sealed ? "sealed" : "unsealed")
-				k.note(`founded ${c.founder}`)
 				k.note(`contained ${c.containment}`)
 				k.note(`package from ${c.source}`)
 				if (c.updated) {
@@ -322,12 +314,6 @@ export const aSealedUnitIsBorrowedAtNoKeyACommittedRowTheCallFindsProvesFounded 
 				original: "\t\t!at.sealed.has(lock.unit) ||\n",
 				replacement: "",
 				why: "An unsealed unit read as founded once: another call may add a Member at the package while start runs, and the unsealed cases take no borrow."
-			},
-			{
-				file: "packages/engine/src/analysis/isolation/borrows.ts",
-				original: "\t\tat.foundedDirectly.has(lock.unit) ||\n",
-				replacement: "",
-				why: "A unit founded by direct SQL read as founded once: no borrow serializes its foundings, and the direct cases take no borrow."
 			},
 			{
 				file: "packages/engine/src/analysis/isolation/borrows.ts",
