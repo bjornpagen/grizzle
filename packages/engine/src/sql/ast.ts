@@ -2899,6 +2899,19 @@ export type PlStatement =
 	  }
 	| {
 			/**
+			 * FOR <variable> IN <from> .. <to> LOOP <body> END LOOP: the integer loop, which declares `variable` itself, an
+			 * integer of the loop's own, and runs `body` at each integer from `from` to `to` in ascending order, none where
+			 * `from` exceeds `to` (PostgreSQL 19 documentation, "FOR (Integer Variant)"), each bound evaluated once, as an
+			 * expression, before the first iteration: no query, cursor or sort of its own.
+			 */
+			readonly kind: "forRange"
+			readonly variable: string
+			readonly from: Expr
+			readonly to: Expr
+			readonly body: NonEmptyReadonlyArray<PlStatement>
+	  }
+	| {
+			/**
 			 * A PERFORM of one core, the SELECT whose leading keyword PERFORM replaces: no WITH and no tail, which no
 			 * PERFORM grizzle states holds.
 			 */

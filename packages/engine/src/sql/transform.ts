@@ -1354,6 +1354,12 @@ export class Transform {
 				const body = this.plStatements(s.body)
 				return query === s.query && body === s.body ? s : { ...s, query, body }
 			}
+			case "forRange": {
+				const from = this.expr(s.from)
+				const to = this.expr(s.to)
+				const body = mapNonEmptyKept(s.body, (b) => this.plStatement(b))
+				return from === s.from && to === s.to && body === s.body ? s : { ...s, from, to, body }
+			}
 			case "perform": {
 				const query = this.core(s.query)
 				return query === s.query ? s : { ...s, query }

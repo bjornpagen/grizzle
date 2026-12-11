@@ -80,6 +80,13 @@ const foldable = (body: ReadonlyArray<PlStatement>): ReadonlyArray<PlStatement> 
 				]
 			case "forQuery":
 				return [...(readsPrefix((t) => t.select(s.query)) ? [s] : []), ...foldable(s.body)]
+			case "forRange":
+				return [
+					...(Arr.some([s.from, s.to], (e) => holdsQuery(e) && readsPrefix((t) => t.expr(e)))
+						? [s]
+						: []),
+					...foldable(s.body)
+				]
 			case "case":
 			case "whenFound":
 			case "wholeReads":

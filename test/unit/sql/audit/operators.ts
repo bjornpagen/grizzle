@@ -498,6 +498,7 @@ const bodiesOf = (s: PlStatement): ReadonlyArray<PlBody> => {
 			return [
 				{ body: s.body, rebuild: (at, statement) => ({ ...s, body: s.body.with(at, statement) }) }
 			]
+		case "forRange":
 		case "whenFound":
 		case "wholeReads":
 			return [

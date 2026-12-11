@@ -3,11 +3,13 @@
  * functions every lock a call borrows is taken by, its flight's and its judge's, each called with every lock id a borrow
  * names once, with whether it is borrowed exclusive, ordered by its kind's rank, then its id (write/borrow/statement.ts),
  * which a caller hands its ids in so a function that walks them in that order takes them in it, an order PL/pgSQL's FOR
- * over a query with ORDER BY states (PostgreSQL 19 documentation, "Looping Through Query Results"), whatever the planner
- * does with the statement that calls it.
+ * over a query with ORDER BY states (PostgreSQL 19 documentation, "Looping Through Query Results"), and its integer FOR
+ * over their subscripts ("FOR (Integer Variant)"), the plain one's walk, whatever the planner does with the statement
+ * that calls it.
  *
  * `<schema>.__borrow(ids bigint[], exclusive boolean[]) RETURNS void`, the plain one, takes each id's lock in its mode:
- * what a call of no escalating kind (core/certificate.ts LockOrder `escalable`) runs, every key of its kinds counted.
+ * what a call of no escalating kind (core/certificate.ts LockOrder `escalable`) runs, every key of its kinds counted. Its
+ * body is simple expressions alone (`borrowFunctionDdl`), so a call runs no statement through the executor.
  *
  * `<schema>.__borrow_escalating(ids bigint[], exclusive boolean[], reserve bigint) RETURNS void`, what a call of an escalating kind runs
  * (statement.ts borrowCall), takes, in that order:
@@ -539,8 +541,11 @@ export const escalatingBorrowFunctionDdl = (
 	}
 ]
 
-/** The subscript the plain function's walk is at. */
+/** The subscript the plain function's walk is at, its integer FOR's own variable. */
 const at = "at"
+
+/** What each lock of the plain function evaluates to, void, as text: the target of the assignment that takes it (`lockAt`). */
+const taken = "taken"
 
 /** One of the arrays at the walk's subscript. */
 const atWalk = (array: FunctionParam): Expr => ({
@@ -550,32 +555,39 @@ const atWalk = (array: FunctionParam): Expr => ({
 })
 
 /**
- * PERFORM CASE WHEN exclusive[at] THEN pg_advisory_xact_lock(ids[at]) ELSE pg_advisory_xact_lock_shared(ids[at]) END:
- * the id's lock in its mode, one query whatever the mode, so every call of the function runs each query of its body,
- * the one statement a call's planned bound counts of it (program/planned.ts), where an IF on the mode ran one of two
- * PERFORMs and the bound counted both.
+ * taken := (CASE WHEN exclusive[at] THEN pg_advisory_xact_lock(ids[at]) ELSE pg_advisory_xact_lock_shared(ids[at])
+ * END)::text: the id's lock in its mode, one simple expression whatever the mode, which PL/pgSQL evaluates outside the
+ * executor (REL_19_0 src/pl/plpgsql/src/pl_exec.c exec_eval_simple_expr), so it runs no statement, where a PERFORM ran
+ * the executor per id, and an IF on the mode would test a second expression. Its value is void's text, which nothing
+ * reads: PL/pgSQL declares no variable of a pseudo-type.
  */
 const lockAt = (): PlStatement => ({
-	kind: "perform",
-	query: core(
-		[
-			target({
-				kind: "case",
-				whens: [
-					{
-						when: atWalk(exclusiveParam),
-						result: call("pg_advisory_xact_lock", [atWalk(idsParam)])
-					}
-				],
-				else: call("pg_advisory_xact_lock_shared", [atWalk(idsParam)])
-			})
-		],
-		[],
-		[]
+	kind: "assign",
+	target: taken,
+	value: cast(
+		{
+			kind: "case",
+			whens: [
+				{
+					when: atWalk(exclusiveParam),
+					result: call("pg_advisory_xact_lock", [atWalk(idsParam)])
+				}
+			],
+			else: call("pg_advisory_xact_lock_shared", [atWalk(idsParam)])
+		},
+		types.text
 	)
 })
 
-/** The plain borrow function's DDL: its CREATE FUNCTION, then the REVOKE EXECUTE ... FROM PUBLIC that follows it at once. */
+/**
+ * The plain borrow function's DDL: its CREATE FUNCTION, then the REVOKE EXECUTE ... FROM PUBLIC that follows it at
+ * once. It walks its arrays by PL/pgSQL's integer FOR from 1 to the ids' cardinality, which runs its body at each
+ * integer of its range in ascending order and at none of an empty one (PostgreSQL 19 documentation, "FOR (Integer
+ * Variant)"), the order of the arrays array_agg builds from subscript 1; with the lock's assignment (`lockAt`), its
+ * body is simple expressions alone and runs no statement through the executor, where a FOR over generate_subscripts
+ * opened a cursor and sorted on every call. Its range ends at cardinality, 0 for the empty arrays a borrow that finds
+ * no key hands it (write/borrow/statement.ts rowsArray), never at array_upper, NULL there, a bound PL/pgSQL refuses.
+ */
 export const borrowFunctionDdl = (schema: string): readonly [CreateFunction, Revoke] => [
 	{
 		kind: "createFunction",
@@ -589,33 +601,13 @@ export const borrowFunctionDdl = (schema: string): readonly [CreateFunction, Rev
 		parallel: "UNSAFE",
 		security: "DEFINER",
 		body: {
-			declare: [{ name: at, type: types.integer }],
+			declare: [{ name: taken, type: types.text }],
 			body: [
 				{
-					kind: "forQuery",
-					variables: [at],
-					query: {
-						...select(
-							distinctCore(
-								[target(col("r1", "c1"))],
-								[
-									{
-										kind: "function",
-										call: call("generate_subscripts", [
-											v(idsParam.name),
-											lit.int(1, types.integer)
-										]),
-										alias: "r1",
-										columns: { kind: "named", names: ["c1"], ordinality: false },
-										lateral: false,
-										rows: "operand"
-									}
-								],
-								[]
-							)
-						),
-						orderBy: [asc(col("r1", "c1"))]
-					},
+					kind: "forRange",
+					variable: at,
+					from: lit.int(1, types.integer),
+					to: call("cardinality", [v(idsParam.name)]),
 					body: [lockAt()]
 				}
 			]

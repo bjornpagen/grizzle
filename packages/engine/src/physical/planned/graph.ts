@@ -910,6 +910,14 @@ const outlineOf = (
 					}
 					return
 				}
+				case "forRange":
+					for (const bound of [s.from, s.to]) {
+						if (executed(bound)) {
+							query("expr", (t) => t.expr(bound))
+						}
+						reach.expr(bound)
+					}
+					return statements(s.body)
 				case "perform":
 					query("perform", (t) => t.core(s.query))
 					plans(s)

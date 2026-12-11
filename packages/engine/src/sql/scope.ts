@@ -1355,6 +1355,19 @@ class ScopeWalk {
 			case "wholeReads":
 				this.#plStatements(statement.body, "body")
 				return
+			case "forRange": {
+				this.#at("from", () => {
+					this.#expr(statement.from, query)
+				})
+				this.#at("to", () => {
+					this.#expr(statement.to, query)
+				})
+				const outer = this.#variables
+				this.#variables = outer === undefined ? undefined : new Set([...outer, statement.variable])
+				this.#plStatements(statement.body, "body")
+				this.#variables = outer
+				return
+			}
 			case "modify":
 				this.#at("statement", () => {
 					this.#cteBody(statement.statement)

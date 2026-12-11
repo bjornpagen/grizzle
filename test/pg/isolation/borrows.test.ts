@@ -161,15 +161,9 @@ export const aCallTakesItsLocksOrderedByRankThenIdEachOnceAtTheStrongestModeItBo
 			},
 			{
 				file: "packages/engine/src/write/borrow/function.ts",
-				original: '\t\t\t\t\t\tresult: call("pg_advisory_xact_lock", [atWalk(idsParam)])',
-				replacement: '\t\t\t\t\t\tresult: call("pg_advisory_xact_lock_shared", [atWalk(idsParam)])',
+				original: '\t\t\t\t\tresult: call("pg_advisory_xact_lock", [atWalk(idsParam)])',
+				replacement: '\t\t\t\t\tresult: call("pg_advisory_xact_lock_shared", [atWalk(idsParam)])',
 				why: "The borrow function takes an exclusive borrow's lock shared: two calls that borrow one unit exclusively hold it at once."
-			},
-			{
-				file: "packages/engine/src/write/borrow/function.ts",
-				original: '\t\t\t\t\t\torderBy: [asc(col("r1", "c1"))]',
-				replacement: '\t\t\t\t\t\torderBy: [{ expr: col("r1", "c1"), direction: "DESC" }]',
-				why: "The borrow function walks its locks from the last subscript to the first, against the order the statement hands them in."
 			}
 		]
 	})

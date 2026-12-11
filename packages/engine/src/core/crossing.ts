@@ -1376,6 +1376,14 @@ export const crossings: NonEmptyReadonlyArray<Crossing> = [
 		change:
 			"lane F-BORROW recorded in snapshot.json's derived facts the lock kinds a call may escalate (core/certificate.ts LockOrder `escalable`), its declared bulk units, which generate writes again from its compile and no crossing restates: the record is unchanged",
 		step: unchanged
+	},
+	{
+		pin: "2d5190d68e932e29a6acb30ecc10e379e5238e29",
+		from: "14:edab89590d57668f62c2022258972491604b6a93106704f277a63939d26d3f2c",
+		to: "14:60f4d7ebae34148ce28e3275121ac12a91b4203b69c37a831b5db7dc842e0d58",
+		change:
+			"lane F-FRAME-BORROW gave PL/pgSQL its integer FOR (sql/ast.ts PlStatement `forRange`), which the borrow function walks its arrays by, which moved the record's type and no record: a committed snapshot records a PL/pgSQL function by its header and its source's digest (deploy/snapshot/recorded.ts RecordedFunction), never its body",
+		step: unchanged
 	}
 ]
 

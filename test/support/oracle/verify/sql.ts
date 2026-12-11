@@ -2073,6 +2073,18 @@ class StatementAuditor {
 					this.plStatements(statement.body)
 				})
 				return
+			case "forRange":
+				this.plVar(statement.variable, ctx)
+				this.at("from", () => {
+					this.expr(statement.from, ctx)
+				})
+				this.at("to", () => {
+					this.expr(statement.to, ctx)
+				})
+				this.at("body", () => {
+					this.plStatements(statement.body)
+				})
+				return
 			case "perform":
 				this.at("query", () => {
 					embeddedSelect({

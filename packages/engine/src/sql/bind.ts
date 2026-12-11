@@ -9026,6 +9026,15 @@ class Binder {
 			}
 			case "assign":
 				return { ...s, value: plain(s.value) }
+			case "forRange": {
+				const [b0, ...bs] = s.body
+				return {
+					...s,
+					from: plain(s.from),
+					to: plain(s.to),
+					body: [this.pl(b0), ...bs.map((x) => this.pl(x))]
+				}
+			}
 			case "forQuery": {
 				const query = s.query
 				return {
@@ -9376,6 +9385,11 @@ export const plannedOf = (
 					break
 				case "forQuery":
 					query(s.query)
+					walk(s.body)
+					break
+				case "forRange":
+					expr(s.from)
+					expr(s.to)
 					walk(s.body)
 					break
 				case "perform": {
