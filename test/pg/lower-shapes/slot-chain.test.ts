@@ -55,14 +55,14 @@ const situations = [
 /** A document's media slots are read from its text through each slot's target to its file: descents linear in slots. */
 export const aDocumentsMediaSlotsAreReadFromItsTextThroughEachSlotsTargetToItsFile =
 	property.explore(slotGen, {
-		needs: { stored: Substrate.rolledBack(slotChainTemplate) },
+		needs: { stored: Substrate.rolledBack(slotChainTemplate("in their text's unit")) },
 		situations,
 		check:
 			({ stored }, c) =>
 			(drawn) =>
 				Effect.gen(function* () {
 					const { connection, value } = yield* stored
-					yield* runSlots(value.installed, connection, drawn, c)
+					yield* runSlots("in their text's unit", value.installed, connection, drawn, c)
 				}),
 		oracle: {
 			kind: "universal",
@@ -85,6 +85,47 @@ export const aDocumentsMediaSlotsAreReadFromItsTextThroughEachSlotsTargetToItsFi
 					"\tbase.unit.length > 0 && base.unit.every((f) => held.bound.has(f) || held.constant.has(f))\n",
 				replacement: "\tbase.unit.length > 0 && base.unit.every((f) => held.bound.has(f))\n",
 				why: "A unit keyed by a code beside a value is never held where the code is held at the head row's value: the text's slots rank a key's prefix below the package's files, which lead, and each slot is read again beside each file."
+			}
+		]
+	})
+
+/**
+ * A document's media slots that lie in no unit are each read once, beside no file but the one their target names: the
+ * package's files, one unit's rows, lead the slots, a key's prefix, and each next step reaches the rows before it, the
+ * targets a file's path binds and the slot each target's place binds, so no slot is read beside every file and no target
+ * probed per pair (cte-policy extendedChain's reach).
+ */
+export const aDocumentsMediaSlotsInNoUnitAreEachReadOnceBesideTheFileTheirTargetNames =
+	property.explore(slotGen, {
+		needs: { stored: Substrate.rolledBack(slotChainTemplate("in no unit")) },
+		situations,
+		check:
+			({ stored }, c) =>
+			(drawn) =>
+				Effect.gen(function* () {
+					const { connection, value } = yield* stored
+					yield* runSlots("in no unit", value.installed, connection, drawn, c)
+				}),
+		oracle: {
+			kind: "universal",
+			name: "linear descents: the read's index descents are at most 2 + its files + its slots, in any pg_class state"
+		},
+		kept: [
+			{
+				token: ReplayToken(
+					"test/pg/lower-shapes/slot-chain.test.ts#aDocumentsMediaSlotsInNoUnitAreEachReadOnceBesideTheFileTheirTargetNames:3fff.0:0.0.0.0.0"
+				),
+				reason:
+					"two slots in no unit naming two files: the chain led with the package's files, read the text's slots beside each file and probed each target per pair, 8 descents against 6 (red at main 26452216, lane CHAIN-CROSS-APART)",
+				since: "2026-12-11"
+			}
+		],
+		kills: [
+			{
+				file: "packages/engine/src/lower/optimize/cte-policy/index.ts",
+				original: '\t\t\t\t: ordered.filter((c) => c.bound.rank === "key" || reaches(s, c.o))\n',
+				replacement: "\t\t\t\t: ordered\n",
+				why: "After the package's files every candidate is admitted: the slots, a longer prefix than the targets, are read beside each file and each target probed per pair."
 			}
 		]
 	})

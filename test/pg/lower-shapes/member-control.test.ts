@@ -88,8 +88,8 @@ export const aRewriteKeepsTheRestrictionReachingEveryOccurrencesReadSoADerivatio
 			{
 				file: "packages/engine/src/lower/optimize/cte-policy/index.ts",
 				original:
-					"\t\tif (\n\t\t\tsource.meta.logicalKeys.some((k) => heldKey(k.choices, (c) => keyed.has(c)) !== undefined)\n\t\t) {\n",
-				replacement: "\t\tif (false) {\n",
+					"\t\t\tif (\n\t\t\t\tsource.meta.logicalKeys.some((k) => heldKey(k.choices, (c) => keyed.has(c)) !== undefined)\n\t\t\t) {\n",
+				replacement: "\t\t\tif (false) {\n",
 				why: "A fold read at its every grouping column ranks by the prefix of its input: the stated attempts of every scope of the test, read at its package and path, lead the member's nearest stated scope, which is derived again for each of them."
 			}
 		]

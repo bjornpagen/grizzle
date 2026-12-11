@@ -86,7 +86,7 @@ export const aRegionsChainStepsEachAfterWhatItReadsItsLeadAmongThem = property.e
 			},
 			{
 				file: "packages/engine/src/lower/optimize/cte-policy/index.ts",
-				original: "\t\t\tif (!readsChained(region, o, bound, chained)) {",
+				original: "\t\t\tif (!readsChained(region, o, at.bound, chained)) {",
 				replacement: "\t\t\tif (chained.length < 0) {",
 				why: "A step is chosen whatever it reads of the region, so the take is bound before R0 where it ranks ahead; the search fails."
 			}

@@ -568,10 +568,10 @@ const leads = (a: Bound, b: Bound): boolean =>
 
 /**
  * A region's occurrences in the order a read of it at `columns`, each fixed where it is evaluated, chains them: each
- * step the occurrence that leads (Bound, `leads`) among those bound on a declared-key prefix, a stored relation by
- * boundPrefix, each set closed under the dependencies its containments give it, any other source by keyPrefixBound,
- * ties broken by placement, the canonical order of the region's occurrences, never by an estimate; undefined where an
- * occurrence is never bound on one.
+ * step the occurrence that leads (Bound, `leads`) among those bound on a declared-key prefix that reach the rows before
+ * it (extendedChain), a stored relation by boundPrefix, each set closed under the dependencies its containments give
+ * it, any other source by keyPrefixBound, ties broken by placement, the canonical order of the region's occurrences,
+ * never by an estimate; undefined where an occurrence is never bound on one, or never reached.
  *
  * The proof the order stands on, the declared facts alone: a step of rank `key` reads one row, of rank `unit` one unit's
  * rows, whatever the store holds beside them, each a bound in pages its rank states; a step of rank `prefix` reads a
@@ -620,7 +620,7 @@ export const chainSteps = (
 		region,
 		occurrences,
 		new Set(columns.flatMap((c) => region.vars.filter((v) => v.name === c).map((v) => classOf(v)))),
-		[]
+		undefined
 	)
 }
 
@@ -665,14 +665,12 @@ export const rootChain = (
 	const steps = extendedChain(
 		region,
 		occurrences.filter((o) => o !== lead),
-		new Set([...held, ...lead.bindings.map((b) => classOf(b.var))]),
-		[
-			{
-				occurrence: lead,
-				at: [],
-				bound: { rank: "whole", length: noPrefix, derived: lead.source.kind !== "Base" }
-			}
-		]
+		held,
+		{
+			occurrence: lead,
+			at: [],
+			bound: { rank: "whole", length: noPrefix, derived: lead.source.kind !== "Base" }
+		}
 	)
 	return steps.length === occurrences.length && steps.slice(1).every((s) => s.bound.rank === "key")
 		? steps
@@ -701,180 +699,303 @@ const readsChained = (
 }
 
 /**
- * The chain `chain` extended over `occurrences`, those it has not read, each next one the occurrence that leads (Bound,
- * `leads`) among those bound on a declared-key prefix by the classes `bound` holds and every class a step before it
- * binds (chainSteps), as far as one is.
+ * The chain over `occurrences`, those `lead` (rootChain's root, or none) leaves, read at the classes `outside` holds
+ * bound from the start (chainSteps' columns, rootChain's correlation), each next one the occurrence that leads (Bound,
+ * `leads`) among those bound on a declared-key prefix that the rows before it reach (Reach), as far as one is.
+ *
+ * The rows before a step are a product of what each step read: a step of rank `key` read at no row a fan-out bound
+ * (`fixed`: the outside classes and those such a step binds) reads at most one row, a constant of the read; every other
+ * step fans out (`joined`, the classes it binds). A step after a fan-out is read once for each row before it, so a
+ * fan-out read at the outside values alone, beside an earlier one that no equality relates it to, reads every pair of
+ * the two, which a later probe equating them then narrows: qti-pie's Timeback reply read a package's files, then a
+ * text's slots beside each file, then each slot's target per pair, (files) × (slots) descents where from the slots each
+ * target and each file is a key. So after the first fan-out, a step is a key or reaches the fan-outs placed before it
+ * (`reaches`: it binds a class one of them bound, or its correlation reads one of them), and each placed row is then
+ * a row of the join of fan-outs the region's equalities connect, one of them per constant: never more than the largest
+ * such join's rows. A fan-out that reaches none of them starts the chain again (a new driver) only once no pending
+ * occurrence its component holds (`apart`: one the classes outside `fixed` relate to a placed fan-out, directly or
+ * through others) is left, a product of rows no equality relates, which the region's own rows are. Where pending
+ * occurrences of the placed fan-outs' component are bound but none reaches them, the driver chosen was wrong: the search
+ * returns to the last driver it chose and tries the next in `leads` order (qti-pie's slots in no unit: the package's
+ * files, a unit's rows, lead, and the slots' targets, which a file's path binds, reach them, so each slot is read once,
+ * never beside each file); where every driver leaves one apart, the chain ends before the first driver, and the rest
+ * is read as the region's other reads are. No rank decides it: the ranks bound a step's rows, the reach bounds the
+ * rows it is read beside.
  */
 const extendedChain = (
 	region: NodeOf<"MatchRegion">,
 	occurrences: ReadonlyArray<Occurrence>,
-	bound: Set<VarId>,
-	chain: Array<ChainStep>
+	outside: ReadonlySet<VarId>,
+	lead: ChainStep | undefined
 ): ReadonlyArray<ChainStep> => {
 	const classOf = regionVarClasses(region)
-	const pending = [...occurrences]
 	const none: Bound = { rank: "prefix", length: noPrefix, derived: false }
-	/**
-	 * Whether no equality joins `o` to anything the region reads beside it (Rank `cross`): no variable it binds is one
-	 * class with a variable another occurrence binds, a column the read restricts or a value the region fixes.
-	 */
-	const equatesNone = (o: Occurrence): boolean =>
-		o.bindings.every(
-			(b) =>
-				!bound.has(classOf(b.var)) &&
-				region.occurrences.every(
-					(q) => q === o || q.bindings.every((c) => classOf(c.var) !== classOf(b.var))
-				)
-		)
-	/**
-	 * How `o` is bound now (Bound): a stored relation on the longest declared key it holds (boundPrefix), each column of
-	 * a code's type a constant, ranked by how much of a key it holds (KeyHold: wholly, `key`) or the unit key its held
-	 * fields, bound or constant, determine (ir/unit-bound.ts coversUnit); any other source where its bound columns prove it, a take's partition among them, the columns its
-	 * correlations hold at what the steps before it bind (take/partition.ts, readsChained), each evaluation ranking its
-	 * input's rows at them alone, on the shortest prefix they bind of the stored relations it reads (keyPrefixLength),
-	 * ranked `unit` where they hold every stored relation it reads at one unit's rows (unitBound): a rule's take of three
-	 * rows bound at a relation parameter's rows (take-probe's `bound`), which binds none of its columns, was bound by
-	 * nothing and its region read as its parts place it, the take LATERAL once a value of each row's parent under a
-	 * Memoize, where bound at the parent its partition holds it is a step read at the key set of the parents
-	 * (lower/shapes/region keySetOf); a held set whose own values bind a declared key of every stored relation each of
-	 * its arms leads with (`leadOf` `key`), ranked `key`, a row of each arm, so it leads a stored relation the values
-	 * bind at its unit alone and is read first: edullm's AttemptValueAt, an attempt's values instant, two rules each at
-	 * the attempt's key by the call's values, leads the values recorded at its instant, each then a seek of (learner,
-	 * instant), where read after them every value of the learner was read at the learner alone; any other source whose
-	 * seek or partition holds one of its keys by a column of each of its classes (MetaSpec logicalKeys, ir/keys.ts
-	 * heldKey, a fold's grouping columns among them), ranked `key`, at most one row of it at each binding, so it leads a
-	 * stored relation a prefix binds, after which it was derived again for each row of the prefix at the same key:
-	 * qti-pie's member controls read the nearest stated scope of a member, a fold at the member's place, after the stated
-	 * attempts of every scope of its test, and derived it once for each, 350 rows for one session beside a test of 42
-	 * members, where read first it is one group and the attempts stated at its scope one seek; and below every such, a
-	 * held set (`heldSet`: rows the statement's values restrict, or a closed relation's constant rows) or a row function
-	 * of values, which reads no store and is evaluated per row of what it follows. Only a source that reads nothing of
-	 * the region the chain has not bound is bound at all (readsChained): it is evaluated per row of the steps that bind
-	 * what it reads, never before them.
-	 */
-	const boundOf = (
-		o: Occurrence
-	): { readonly at: ReadonlyArray<FieldName>; readonly bound: Bound } => {
-		const source = o.source
-		const code = (column: FieldName): boolean => {
-			const type = columnTypeOf(source, column)
-			return type !== undefined && codeTyped(type)
-		}
-		const held = [
-			...o.bindings.flatMap((b) => (bound.has(classOf(b.var)) ? [b.column] : [])),
-			...o.constants.flatMap((c) => (heldFixed(region, c.expr) ? [c.column] : []))
-		]
-		const at = held.filter((c) => !code(c))
-		const constants = [
-			...held.filter(code),
-			...o.constants.flatMap((c) => (heldFixed(region, c.expr) ? [] : [c.column]))
-		]
-		const constant = new Set(constants)
-		const seek = [...new Set([...at, ...constants])]
-		if (source.kind === "Base" && seek.length === 0 && equatesNone(o)) {
-			return { at: seek, bound: { rank: "cross", length: noPrefix, derived: false } }
-		}
-		if (source.kind === "Base") {
-			const closed = closedUnder(source, new Set(at), constant)
-			const key = keyCovered(source, closed)
-			const unit = coversUnit(source, closed)
-			return {
-				at: seek,
-				bound: {
-					rank: key ? "key" : unit ? "unit" : "prefix",
-					length: prefixOf(boundPrefix(source, closed)),
-					derived: false
-				}
-			}
-		}
-		if (passedIn(source)) {
-			return { at: seek, bound: { rank: "held", length: prefixOf(1), derived: false } }
-		}
+	/** How each occurrence is bound once the classes `bound` holds are bound (`boundOf`). */
+	const boundIn = (bound: ReadonlySet<VarId>) => {
 		/**
-		 * The columns each evaluation of the source holds at what the steps before it bind: its seek's, and a take's
-		 * partition (take/partition.ts), the columns its correlations hold; a prefix's proof reads them but a code's.
+		 * Whether no equality joins `o` to anything the region reads beside it (Rank `cross`): no variable it binds is one
+		 * class with a variable another occurrence binds, a column the read restricts or a value the region fixes.
 		 */
-		const partition = source.kind === "Take" ? source.correlation.map((c) => c.column) : []
-		const fixed = [...new Set([...at, ...partition.filter((c) => !code(c))])]
-		const keyed = new Set([...seek, ...partition])
-		if (heldSet(source) && leadOf(source) === "key") {
-			return {
-				at: seek,
-				bound: { rank: "key", length: atLeastOne(keyPrefixLength(source, fixed)), derived: false }
+		const equatesNone = (o: Occurrence): boolean =>
+			o.bindings.every(
+				(b) =>
+					!bound.has(classOf(b.var)) &&
+					region.occurrences.every(
+						(q) => q === o || q.bindings.every((c) => classOf(c.var) !== classOf(b.var))
+					)
+			)
+		/**
+		 * How `o` is bound now (Bound): a stored relation on the longest declared key it holds (boundPrefix), each column of
+		 * a code's type a constant, ranked by how much of a key it holds (KeyHold: wholly, `key`) or the unit key its held
+		 * fields, bound or constant, determine (ir/unit-bound.ts coversUnit); any other source where its bound columns prove it, a take's partition among them, the columns its
+		 * correlations hold at what the steps before it bind (take/partition.ts, readsChained), each evaluation ranking its
+		 * input's rows at them alone, on the shortest prefix they bind of the stored relations it reads (keyPrefixLength),
+		 * ranked `unit` where they hold every stored relation it reads at one unit's rows (unitBound): a rule's take of three
+		 * rows bound at a relation parameter's rows (take-probe's `bound`), which binds none of its columns, was bound by
+		 * nothing and its region read as its parts place it, the take LATERAL once a value of each row's parent under a
+		 * Memoize, where bound at the parent its partition holds it is a step read at the key set of the parents
+		 * (lower/shapes/region keySetOf); a held set whose own values bind a declared key of every stored relation each of
+		 * its arms leads with (`leadOf` `key`), ranked `key`, a row of each arm, so it leads a stored relation the values
+		 * bind at its unit alone and is read first: edullm's AttemptValueAt, an attempt's values instant, two rules each at
+		 * the attempt's key by the call's values, leads the values recorded at its instant, each then a seek of (learner,
+		 * instant), where read after them every value of the learner was read at the learner alone; any other source whose
+		 * seek or partition holds one of its keys by a column of each of its classes (MetaSpec logicalKeys, ir/keys.ts
+		 * heldKey, a fold's grouping columns among them), ranked `key`, at most one row of it at each binding, so it leads a
+		 * stored relation a prefix binds, after which it was derived again for each row of the prefix at the same key:
+		 * qti-pie's member controls read the nearest stated scope of a member, a fold at the member's place, after the stated
+		 * attempts of every scope of its test, and derived it once for each, 350 rows for one session beside a test of 42
+		 * members, where read first it is one group and the attempts stated at its scope one seek; and below every such, a
+		 * held set (`heldSet`: rows the statement's values restrict, or a closed relation's constant rows) or a row function
+		 * of values, which reads no store and is evaluated per row of what it follows. Only a source that reads nothing of
+		 * the region the chain has not bound is bound at all (readsChained): it is evaluated per row of the steps that bind
+		 * what it reads, never before them.
+		 */
+		const boundOf = (
+			o: Occurrence
+		): { readonly at: ReadonlyArray<FieldName>; readonly bound: Bound } => {
+			const source = o.source
+			const code = (column: FieldName): boolean => {
+				const type = columnTypeOf(source, column)
+				return type !== undefined && codeTyped(type)
 			}
-		}
-		if (
-			source.meta.logicalKeys.some((k) => heldKey(k.choices, (c) => keyed.has(c)) !== undefined)
-		) {
-			return {
-				at: seek,
-				bound: {
-					rank: "key",
-					length: atLeastOne(keyPrefixLength(source, fixed)),
-					derived: !heldSet(source)
+			const held = [
+				...o.bindings.flatMap((b) => (bound.has(classOf(b.var)) ? [b.column] : [])),
+				...o.constants.flatMap((c) => (heldFixed(region, c.expr) ? [c.column] : []))
+			]
+			const at = held.filter((c) => !code(c))
+			const constants = [
+				...held.filter(code),
+				...o.constants.flatMap((c) => (heldFixed(region, c.expr) ? [] : [c.column]))
+			]
+			const constant = new Set(constants)
+			const seek = [...new Set([...at, ...constants])]
+			if (source.kind === "Base" && seek.length === 0 && equatesNone(o)) {
+				return { at: seek, bound: { rank: "cross", length: noPrefix, derived: false } }
+			}
+			if (source.kind === "Base") {
+				const closed = closedUnder(source, new Set(at), constant)
+				const key = keyCovered(source, closed)
+				const unit = coversUnit(source, closed)
+				return {
+					at: seek,
+					bound: {
+						rank: key ? "key" : unit ? "unit" : "prefix",
+						length: prefixOf(boundPrefix(source, closed)),
+						derived: false
+					}
 				}
 			}
-		}
-		const length = keyPrefixLength(source, fixed)
-		if (length.kind !== "none") {
-			return {
-				at: seek,
-				bound: {
-					rank: unitBound(source, fixed) ? "unit" : "prefix",
-					length,
-					derived: !heldSet(source)
+			if (passedIn(source)) {
+				return { at: seek, bound: { rank: "held", length: prefixOf(1), derived: false } }
+			}
+			/**
+			 * The columns each evaluation of the source holds at what the steps before it bind: its seek's, and a take's
+			 * partition (take/partition.ts), the columns its correlations hold; a prefix's proof reads them but a code's.
+			 */
+			const partition = source.kind === "Take" ? source.correlation.map((c) => c.column) : []
+			const fixed = [...new Set([...at, ...partition.filter((c) => !code(c))])]
+			const keyed = new Set([...seek, ...partition])
+			if (heldSet(source) && leadOf(source) === "key") {
+				return {
+					at: seek,
+					bound: { rank: "key", length: atLeastOne(keyPrefixLength(source, fixed)), derived: false }
 				}
 			}
+			if (
+				source.meta.logicalKeys.some((k) => heldKey(k.choices, (c) => keyed.has(c)) !== undefined)
+			) {
+				return {
+					at: seek,
+					bound: {
+						rank: "key",
+						length: atLeastOne(keyPrefixLength(source, fixed)),
+						derived: !heldSet(source)
+					}
+				}
+			}
+			const length = keyPrefixLength(source, fixed)
+			if (length.kind !== "none") {
+				return {
+					at: seek,
+					bound: {
+						rank: unitBound(source, fixed) ? "unit" : "prefix",
+						length,
+						derived: !heldSet(source)
+					}
+				}
+			}
+			return {
+				at: seek,
+				bound:
+					heldSet(source) ||
+					(source.kind === "Call" && callArgs(source.function).every((a) => a.kind === "value"))
+						? { rank: "prefix", length: startPrefix, derived: false }
+						: none
+			}
 		}
-		return {
-			at: seek,
-			bound:
-				heldSet(source) ||
-				(source.kind === "Call" && callArgs(source.function).every((a) => a.kind === "value"))
-					? { rank: "prefix", length: startPrefix, derived: false }
-					: none
-		}
+		return boundOf
+	}
+	/** The classes `o` reads of the region's variables: those it binds and those its correlation reads. */
+	const classesOf = (o: Occurrence): ReadonlyArray<VarId> => [
+		...o.bindings.map((b) => classOf(b.var)),
+		...outerOf(o.source).flatMap((c) =>
+			c.node === region.id
+				? region.vars.filter((v) => v.name === c.column).map((v) => classOf(v))
+				: []
+		)
+	]
+	/** Whether `o`'s correlation reads `q`'s source, a column of a row of `q`. */
+	const correlatedTo = (o: Occurrence, q: Occurrence): boolean =>
+		outerOf(o.source).some((c) => c.node === q.source.id)
+	const all = [...(lead === undefined ? [] : [lead.occurrence]), ...occurrences]
+	/**
+	 * The chain as the search stands: its steps; the classes bound (`bound`), those that are constants of the read
+	 * (`fixed`, the outside classes and every class a step of rank `key` bound at them), and the fan-outs placed
+	 * (`fanned`); the occurrences pending, and each one's bound as the chain stands (`bounds`), which a step forgets only
+	 * where it bound a class the occurrence binds.
+	 */
+	interface Search {
+		readonly steps: ReadonlyArray<ChainStep>
+		readonly bound: ReadonlySet<VarId>
+		readonly fixed: ReadonlySet<VarId>
+		readonly fanned: ReadonlyArray<Occurrence>
+		readonly pending: ReadonlyArray<Occurrence>
+		readonly bounds: ReadonlyMap<
+			Occurrence,
+			{ readonly at: ReadonlyArray<FieldName>; readonly bound: Bound }
+		>
 	}
 	/**
-	 * Each pending occurrence's bound as the chain stands (`boundOf`): it reads the chain only through the classes of
-	 * the variables the occurrence binds that `bound` holds, so a step forgets it only where it bound one of them, and
-	 * the search asks boundOf at most once per occurrence and once more per class it binds, where it asked it of every
-	 * pending occurrence at every step.
+	 * How the search for a chain ended: `whole`, every occurrence placed; `unbound`, the rest bound on no declared-key
+	 * prefix; `apart`, a pending occurrence of the placed fan-outs' component bound but reaching none of them, so the
+	 * driver chosen last cannot be completed without reading a fan-out beside rows no equality relates it to.
 	 */
-	const bounds = new Map<Occurrence, ReturnType<typeof boundOf>>()
-	while (pending.length > 0) {
-		let best:
-			| { readonly place: number; readonly at: ReadonlyArray<FieldName>; readonly bound: Bound }
-			| undefined
-		const chained = chain.map((s) => s.occurrence)
-		for (const [place, o] of pending.entries()) {
-			if (!readsChained(region, o, bound, chained)) {
-				continue
-			}
-			const b = bounds.getOrInsertComputed(o, boundOf)
-			if (
-				(b.bound.length.kind !== "none" || (b.bound.rank === "cross" && chain.length > 0)) &&
-				(best === undefined || leads(b.bound, best.bound))
-			) {
-				best = { place, ...b }
-			}
-		}
-		const [next] = best === undefined ? [] : pending.splice(best.place, 1)
-		if (best === undefined || next === undefined) {
-			return chain
-		}
-		chain.push({ occurrence: next, at: best.at, bound: best.bound })
-		const added = new Set(next.bindings.map((b) => classOf(b.var)).filter((c) => !bound.has(c)))
-		for (const c of added) {
-			bound.add(c)
-		}
-		for (const o of pending) {
-			if (o.bindings.some((b) => added.has(classOf(b.var)))) {
+	type Grown = {
+		readonly end: "whole" | "unbound" | "apart"
+		readonly steps: ReadonlyArray<ChainStep>
+	}
+	/** `s` with `next` placed at `b`, a constant of the read where it is a key that reaches no fan-out. */
+	const placed = (
+		s: Search,
+		next: Occurrence,
+		b: { readonly at: ReadonlyArray<FieldName>; readonly bound: Bound },
+		constant: boolean
+	): Search => {
+		const added = new Set(classesOf(next).filter((c) => !s.bound.has(c)))
+		const bounds = new Map(s.bounds)
+		for (const o of s.pending) {
+			if (o !== next && classesOf(o).some((c) => added.has(c))) {
 				bounds.delete(o)
 			}
 		}
+		bounds.delete(next)
+		return {
+			steps: [...s.steps, { occurrence: next, at: b.at, bound: b.bound }],
+			bound: new Set([...s.bound, ...added]),
+			fixed: constant ? new Set([...s.fixed, ...added]) : s.fixed,
+			fanned: constant ? s.fanned : [...s.fanned, next],
+			pending: s.pending.filter((o) => o !== next),
+			bounds
+		}
 	}
-	return chain
+	/** Whether `o` reaches a placed fan-out: it binds a class one bound that is no constant, or reads its rows. */
+	const reaches = (s: Search, o: Occurrence): boolean =>
+		classesOf(o).some((c) => !s.fixed.has(c) && s.fanned.some((f) => classesOf(f).includes(c))) ||
+		s.fanned.some((f) => correlatedTo(o, f) || correlatedTo(f, o))
+	/**
+	 * Whether `o` is one component with a placed fan-out: related to one through occurrences of the chain, each two
+	 * sharing a class no constant holds or one reading the other's rows.
+	 */
+	const apart = (s: Search, o: Occurrence): boolean => {
+		const linked = (p: Occurrence, q: Occurrence): boolean =>
+			classesOf(p).some((c) => !s.fixed.has(c) && classesOf(q).includes(c)) ||
+			correlatedTo(p, q) ||
+			correlatedTo(q, p)
+		const seen = new Set<Occurrence>([o])
+		const queue = [o]
+		for (let p = queue.shift(); p !== undefined; p = queue.shift()) {
+			if (s.fanned.includes(p)) {
+				return true
+			}
+			for (const q of all) {
+				if (!seen.has(q) && linked(p, q)) {
+					seen.add(q)
+					queue.push(q)
+				}
+			}
+		}
+		return false
+	}
+	const grow = (at: Search): Grown => {
+		if (at.pending.length === 0) {
+			return { end: "whole", steps: at.steps }
+		}
+		const bounds = new Map(at.bounds)
+		const boundOf = boundIn(at.bound)
+		const chained = at.steps.map((p) => p.occurrence)
+		const candidates = at.pending.flatMap((o) => {
+			if (!readsChained(region, o, at.bound, chained)) {
+				return []
+			}
+			const b = bounds.getOrInsertComputed(o, boundOf)
+			return b.bound.length.kind !== "none" || (b.bound.rank === "cross" && at.steps.length > 0)
+				? [{ o, ...b }]
+				: []
+		})
+		const s: Search = { ...at, bounds }
+		if (candidates.length === 0) {
+			return { end: "unbound", steps: s.steps }
+		}
+		const ordered = candidates.toSorted((a, b) =>
+			leads(a.bound, b.bound) ? -1 : leads(b.bound, a.bound) ? 1 : 0
+		)
+		const [first] =
+			s.fanned.length === 0
+				? ordered
+				: ordered.filter((c) => c.bound.rank === "key" || reaches(s, c.o))
+		if (first !== undefined && (s.fanned.length > 0 || first.bound.rank === "key")) {
+			return grow(placed(s, first.o, first, first.bound.rank === "key" && !reaches(s, first.o)))
+		}
+		if (s.fanned.length > 0 && s.pending.some((o) => apart(s, o))) {
+			return { end: "apart", steps: s.steps }
+		}
+		for (const driver of ordered) {
+			const grown = grow(placed(s, driver.o, driver, false))
+			if (grown.end !== "apart") {
+				return grown
+			}
+		}
+		return { end: "apart", steps: s.steps }
+	}
+	const bound = new Set([...outside, ...(lead === undefined ? [] : classesOf(lead.occurrence))])
+	return grow({
+		steps: lead === undefined ? [] : [lead],
+		bound,
+		fixed: outside,
+		fanned: lead === undefined ? [] : [lead.occurrence],
+		pending: occurrences,
+		bounds: new Map()
+	}).steps
 }
 
 /**

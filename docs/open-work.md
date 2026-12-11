@@ -28,24 +28,19 @@ relative to the repository root; engine paths are under `packages/engine/src/`.
   analyzed at one distinct value prices a skip scan at a descent, within the fuzz of the key's probe. The law: no index
   but the one a probe's request chose leads with columns that probe binds, refused at compile otherwise.
 
-- **CHAIN-CROSS-APART.** lower/optimize/cte-policy keyedRegionChain can still nest two fan-out reads each bound only by
-  the read's own values, then probe what relates them: a region reading a package's files (one unit's rows, rank
-  `unit`) and a text's slots in no unit (a key's prefix, rank `prefix`), each at a head row's value, with each slot's
-  target joining them, starts at the files, then reads every slot beside each file (placement breaks the tie with the
-  target), then probes the target per pair: (files) × (slots) descents where from the slots each target and each file
-  is a key. qti-pie's Timeback met it (replyOf, replyAt, testItemsOf: 6,561 descents at 81 media) only because its
-  slots' unit counted no code held at a value (fixed: a single read's unit is held by bound or constant fields); a
-  schema whose slots are in no unit, or in a unit of a key no longer than the files', still meets it. Three rules were
-  tried and refused, each with a counter-region (Neon, research/REPLY-PLAN/design): preferring a candidate after which
-  no pending stored read is left apart from the key steps it reaches (a1: X(p, u) in unit U(p), C(k, u, v) key (k, u,
-  v), Y(k, v) key (k, v), at p and k: the rule starts at C, a prefix of N rows, where X then C then Y reads 3 rows,
-  since the closure over key steps alone misses that X narrows C); starting at a root of the rest (a2: X(a, z) key (a,
-  z), C(a, y, z) key (a, y), at a: the root C reads its n rows where X then C reads 1 + m); and, between two candidates
-  that bound alike, the one joined to the chain before one apart from it (qti-pie's ledger: a learner's part ends of a
-  stage, apart, narrow the test's members, joined, which read first are every member probed for its part end). No
-  rule over the ranks alone decides it; the candidates are a declared fact that bounds a prefix's rows (a text's slots
-  are its own, never the store's), or the region's reader stating the bound its rows meet. Witness to build first:
-  test/pg/lower-shapes/slot-chain.fixtures.ts with its slots in no unit, red at main.
+- **CHAIN-DRIVER-FACT.** lower/optimize/cte-policy extendedChain reads no fan-out beside one it reaches only through a
+  later step, so a region of a package's files (one unit's rows) and a text's slots in no unit, each at a head row's
+  value, the targets joining them, reads the files, then each file's targets, then each target's slot: 2 + files +
+  slots descents (test/pg/lower-shapes/slot-chain.test.ts, slots in no unit), linear, where from the slots it is
+  2 + 2 × slots. Which fan-out leads is the ranks' call, and no declared fact says the slots are fewer than the files:
+  a text's slots are its own, never the store's, which only a declared bound on a prefix's rows, or the reader stating
+  the bound its rows meet, can state.
+- **COMPONENT-PRODUCT.** extendedChain starts another component's driver once the first component is read, so its
+  rows are read again for each row of the first, and a later step of it that narrows them narrows them only after
+  the product: K(o, c) key (o), X(o, x) key (o, x), Y(o, y) key (o, y), Z(y, c) key (y, c), at o, reads K, X, then Y
+  beside each X row, then Z: |X| × |Y| descents where the region's rows are |X| × |Y ⋈ Z|. Bounded by the product of
+  the components' largest connected joins (test/unit/lower/chain-reach.test.ts's oracle), never by the region's rows;
+  reading each component once and crossing their rows needs a shape the chain does not have.
 
 - **SELECTIVE-ELEMENT-NO-FACT.** test/pg/lower-shapes/read-once.test.ts's kept case of nine items
   (`7f.0:0.0.0.0.0.0.0.0.0`) is red at main. Its terms region (seven elements of Node) is read per term at three

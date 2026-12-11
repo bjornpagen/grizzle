@@ -63,8 +63,8 @@ export const aStepNoEqualityJoinsContinuesAChainReadAtAKey = property.explore(cr
 		{
 			file: "packages/engine/src/lower/optimize/cte-policy/index.ts",
 			original:
-				'\t\t\t\t(b.bound.length.kind !== "none" || (b.bound.rank === "cross" && chain.length > 0)) &&\n',
-			replacement: '\t\t\t\tb.bound.length.kind !== "none" &&\n',
+				'\t\t\treturn b.bound.length.kind !== "none" || (b.bound.rank === "cross" && at.steps.length > 0)\n',
+			replacement: '\t\t\treturn b.bound.length.kind !== "none"\n',
 			why: "A step no equality joins stalls the chain, as before: the files attachment is co-grouped, Served derived for every package's documents, and the read grows with the packages beside the learner's."
 		}
 	]
