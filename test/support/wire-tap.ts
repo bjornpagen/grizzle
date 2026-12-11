@@ -26,7 +26,7 @@ import {
 	tlsMaterial,
 	unreachableConnection
 } from "#test/support/memory-tls.ts"
-import { loginSignIn, migratingConnection } from "#test/support/pg.ts"
+import { loginSignIn, migratingConnection, type NoticeFields } from "#test/support/pg.ts"
 import type { BudgetedCluster } from "#test/support/substrate/budget.ts"
 import { upTo } from "#test/support/up-to.ts"
 
@@ -82,13 +82,15 @@ export interface FrontendMessage {
 }
 
 /**
- * One backend message: its type byte, the transaction status of a ReadyForQuery, the SQLSTATE of an ErrorResponse, and
- * what a NoticeResponse or an ErrorResponse said, every field's value (saidOf) (each "" for every other type).
+ * One backend message: its type byte, the transaction status of a ReadyForQuery, the SQLSTATE of an ErrorResponse, the
+ * fields of a NoticeResponse or an ErrorResponse by their codes (fieldsOf), and what it said, every field's value
+ * joined by newlines (each "" and no fields for every other type).
  */
 interface BackendMessage {
 	readonly type: string
 	readonly status: string
 	readonly sqlstate: string
+	readonly fields: NoticeFields
 	readonly said: string
 }
 
@@ -282,21 +284,21 @@ const statementText = (type: string, body: Buffer): string => {
 }
 
 /**
- * What a NoticeResponse or an ErrorResponse said (BackendMessage said): every field's value, its message, detail,
- * context and the statement it quotes among them, joined by newlines; "" for every other type.
+ * The fields of a NoticeResponse or an ErrorResponse (BackendMessage fields), each by its code: its message, detail,
+ * context and the statement it quotes among them; none for every other type.
  */
-const saidOf = (type: string, body: Buffer): string => {
+const fieldsOf = (type: string, body: Buffer): NoticeFields => {
+	const fields = new Map<string, string>()
 	if (type !== "N" && type !== "E") {
-		return ""
+		return fields
 	}
-	const values: Array<string> = []
 	let offset = 0
 	while (offset < body.length && body[offset] !== 0) {
 		const value = cString(body, offset + 1)
-		values.push(value)
+		fields.set(String.fromCharCode(body[offset] ?? 0), value)
 		offset += Buffer.byteLength(value) + 2
 	}
-	return Arr.join(values, "\n")
+	return fields
 }
 
 /** The simple Query texts of a window, in order: the BEGIN, COMMIT and ROLLBACK a flight frames its statements with. */
@@ -1168,13 +1170,15 @@ const tapThrough = (cluster: BudgetedCluster, router: Router): Tap => {
 				})
 			})
 			const backend = framer(false, (type, body) => {
+				const fields = fieldsOf(type, body)
 				log?.push({
 					side: "backend",
 					message: {
 						type,
 						status: type === "Z" ? cString(body, 0) : "",
 						sqlstate: type === "E" ? errorCode(body) : "",
-						said: saidOf(type, body)
+						fields,
+						said: Arr.join([...fields.values()], "\n")
 					}
 				})
 				judge()

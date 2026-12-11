@@ -20,8 +20,10 @@
  *   of its occurrence's scan, never in that scan's filter but one an `=` binds at no value (sql/plan.ts IndexSearch
  *   `loose`), a float's, whose -0 = 0 reaches its rows of either sign, which a condition of the filter may read; and no
  *   column it binds is in a condition a join pairs its sides by: advice pins an index and a join, never which clauses
- *   become index conditions, so the statement's shape (a probe) must carry the binding, and no join's filter equates a
- *   stored read's column with another's but a key lookup's (IndexSearch `keyed`), whose one row at most it re-checks;
+ *   become index conditions, so the statement's shape (a probe) must carry the binding, and no join's filter holds a
+ *   conjunct an index of the stored read on its inner side could probe, by the operator's OID in PostgreSQL's own plan
+ *   tree and the operator families of the read's indexes, but a key lookup's (IndexSearch `keyed`), whose one row at
+ *   most it re-checks;
  *   an item the plan derives whole and hashes, an attachment's child no declared-key prefix binds, is paired with its
  *   parents by a hash by design, O(N + P), whatever columns of its reads or of its parents' reads the hash's condition
  *   names (LawScope `derived`). A bound column the index does not store is a residual filter on what the stored ones
@@ -47,7 +49,8 @@
  * atom, and (pg_overexplain, which every test session preloads and which hooks EXPLAIN alone) each scan's range table
  * entry, its target. No law reads a cached plan, which PostgreSQL prints no generated advice for (pg_plan_advice.c
  * keeps an advice string for a fresh plan EXPLAIN asked PLAN_ADVICE of), so a plan printed without it is malformed.
- * No planner setting is set.
+ * Beside it, the planner prints the PlannedStmt the EXPLAIN printed from (test/support/planner.ts, debug_print_plan),
+ * whose join filters Law 2 reads by their operators' OIDs (test/support/plan-tree.ts). No planner setting is set.
  *
  * The tables a law reads stand in a pg_class state (`PgClassState`), each as production leaves one: never vacuumed;
  * counted empty, pg_class holding its pages and no row, as a VACUUM another session runs while its load is open counts
@@ -118,8 +121,15 @@ import { routineAdviceHeld } from "#test/support/advice-held.ts"
 import { paramTexts } from "#test/support/compile.ts"
 import type { Installed } from "#test/support/install-migrate.ts"
 import { renamed } from "#test/support/installed.ts"
-import type { SqlError } from "#test/support/pg.ts"
-import { lawPlanOf } from "#test/support/planner.ts"
+import type { NoticeFields, RawAnswer, SqlError } from "#test/support/pg.ts"
+import {
+	type ConjunctForm,
+	type JoinConjunct,
+	joinConjunctsOf,
+	MalformedPlanTree,
+	plannedStmtsOf
+} from "#test/support/plan-tree.ts"
+import { explainedInto, lawPlanOf, plannerClauses } from "#test/support/planner.ts"
 import { type RoleSetupError, servedRoleContext } from "#test/support/served-role.ts"
 import { beginReadCommitted } from "#test/support/substrate/session.ts"
 import type { CaseConnection } from "#test/support/substrate/substrate.ts"
@@ -848,9 +858,10 @@ const unindexedIn = (condition: string): ReadonlyArray<ColumnRef> =>
  * One node of a plan as the laws read it: its type, the alias EXPLAIN displays for the relation occurrence it scans and
  * the occurrence's target (none where it scans none: see `targetsOf`), the index it reads, whether the planner disabled it (`Disabled: true`, a path advice forbade that nothing
  * could replace), and its conditions' columns: its index condition's (a TID scan's TID condition among them), its
- * filter's, and a join's, the Join Filter, Hash Cond and Merge Cond it pairs its sides by, with each comparison its Join
- * Filter states between two relations' columns and each its Hash Cond or Merge Cond pairs its sides by (`comparisonsIn`,
- * an equality, a range's or an array's operator, through any cast); and whether it scans a stored relation. A Bitmap Heap Scan's Recheck Cond repeats
+ * filter's, and a join's, the Join Filter, Hash Cond and Merge Cond it pairs its sides by, with each comparison its Hash
+ * Cond or Merge Cond pairs its sides by (`comparisonsIn`, an equality, a range's or an array's operator, through any
+ * cast); and whether it scans a stored relation. A Join Filter's conjuncts are read from PostgreSQL's own plan tree
+ * instead (PlannedScopeStatement `filtered`), by their operators' OIDs. A Bitmap Heap Scan's Recheck Cond repeats
  * its Bitmap Index Scan's index condition, and is no filter.
  */
 export interface LawNode {
@@ -866,8 +877,6 @@ export interface LawNode {
 	 * among them: no binding, but a check at each row. */
 	readonly unindexed: ReadonlyArray<ColumnRef>
 	readonly joined: ReadonlyArray<ColumnRef>
-	/** Each comparison its Join Filter states between two relations' columns (`comparisonsIn`). */
-	readonly filtering: ReadonlyArray<Comparison>
 	/** Each comparison its Hash Cond or Merge Cond states between two relations' columns, a set join's pairing of its
 	 * outer and inner side. */
 	readonly paired: ReadonlyArray<Comparison>
@@ -898,11 +907,15 @@ const parentRelationships = [
 
 type ParentRelationship = (typeof parentRelationships)[number]
 
-/** A statement's plan under the advice in force: its nodes, PostgreSQL's advice for it, and its feedback on the supplied. */
+/**
+ * A statement's plan under the advice in force: its nodes, PostgreSQL's advice for it, its feedback on the supplied,
+ * and each range table entry's target by its index (`targetsOf`).
+ */
 export interface AdvisedPlan {
 	readonly root: LawNode
 	readonly generated: ReadonlyArray<Atom>
 	readonly supplied: Option.Option<ReadonlyArray<Supplied>>
+	readonly targets: ReadonlyMap<number, string>
 }
 
 type Json = Readonly<Record<string, unknown>>
@@ -958,7 +971,6 @@ const lawNodeOf = (targets: ReadonlyMap<number, string>, o: Json): LawNode => ({
 		onSome: unindexedIn
 	}),
 	joined: columnsAt(o, ["Join Filter", "Hash Cond", "Merge Cond"]),
-	filtering: Option.match(textAt(o, "Join Filter"), { onNone: () => [], onSome: comparisonsIn }),
 	paired: Arr.flatMap(["Hash Cond", "Merge Cond"], (k) =>
 		Option.match(textAt(o, k), { onNone: () => [], onSome: comparisonsIn })
 	),
@@ -1068,12 +1080,12 @@ export const advisedPlanOf = (cell: unknown): Result.Result<AdvisedPlan, Malform
 			atomsOf,
 			Result.getOrElse((e) => malformed(e.message))
 		)
+		const targets = targetsOf(top, generated)
 		return {
-			root: isJson(plan)
-				? lawNodeOf(targetsOf(top, generated), plan)
-				: malformed("an EXPLAIN cell with no Plan"),
+			root: isJson(plan) ? lawNodeOf(targets, plan) : malformed("an EXPLAIN cell with no Plan"),
 			generated,
-			supplied: Option.map(textAt(top, "Supplied Plan Advice"), suppliedOf)
+			supplied: Option.map(textAt(top, "Supplied Plan Advice"), suppliedOf),
+			targets
 		}
 	})
 
@@ -1658,13 +1670,21 @@ declare const heldBrand: unique symbol
  * connection, in its case's transaction (`caseTransaction`), or a session around a transaction it opens for a body
  * (`heldTransaction`).
  */
-export type HeldTransaction = BenchSession & { readonly [heldBrand]: true }
+export type HeldTransaction = LawSession & { readonly [heldBrand]: true }
 
-const held = nominal<BenchSession, HeldTransaction>()
+/**
+ * A session the laws plan on: its statements' rows, and its statements' whole answers, the notices PostgreSQL sent
+ * while it ran each among them, where a planner's plans are (test/support/planner.ts).
+ */
+export type LawSession = BenchSession & {
+	readonly answer: (sql: string, params: ReadonlyArray<unknown>) => Effect.Effect<RawAnswer, SqlError>
+}
+
+const held = nominal<LawSession, HeldTransaction>()
 
 /** A rolled-back case's connection, which holds the case's transaction open until the case ends (CaseConnection). */
 export const caseTransaction = (connection: CaseConnection): HeldTransaction =>
-	held({ values: connection.queryValues })
+	held({ values: connection.queryValues, answer: connection.answer })
 
 /**
  * `body` on `session` in a transaction it opens first and rolls back after, whatever `body` answers, so a law run leaves
@@ -1674,7 +1694,7 @@ export const caseTransaction = (connection: CaseConnection): HeldTransaction =>
  * isolation level.
  */
 export const heldTransaction = <A, E, R>(
-	session: BenchSession,
+	session: LawSession,
 	body: (held: HeldTransaction) => Effect.Effect<A, E, R>
 ): Effect.Effect<A, E | SqlError, R> =>
 	Effect.acquireUseRelease(
@@ -1722,10 +1742,28 @@ export const fullWorldRole = (
 	contexts: ReadonlyArray<AnyContext>
 ): AnyLoginRole => fullWorld(renamed(fixture, installed.declared), {}, contexts).server.roles.app
 
-/** One statement of a scope and its plan under the advice in force. */
-interface PlannedScopeStatement {
+/**
+ * A conjunct of a join's filter that PostgreSQL's cases could make an index qual of a stored read on the join's inner
+ * side (plan-tree.ts JoinConjunct), judged by the catalog (`probesOf`): the join as EXPLAIN names it, the read's target
+ * and column, its operator's name, and the indexes of the read's relation whose operator family at that column holds
+ * it under the strategy a probe would take (none where no index method could probe it, a lawful filter).
+ */
+export interface FilteredConjunct {
+	readonly join: string
+	readonly target: string
+	readonly column: string
+	readonly operator: string
+	readonly probes: ReadonlyArray<string>
+}
+
+/**
+ * One statement of a scope, its plan under the advice in force, and each conjunct its joins filter that could bind a
+ * stored read (FilteredConjunct), read from the PlannedStmt PostgreSQL planned it as.
+ */
+export interface PlannedScopeStatement {
 	readonly statement: ScopeStatement
 	readonly plan: AdvisedPlan
+	readonly filtered: ReadonlyArray<FilteredConjunct>
 }
 
 /**
@@ -1888,9 +1926,13 @@ const planIdentity = (scope: LawScope, planned: PlannedScope): ReadonlyArray<str
  * with no negator (an Allen relation's rechecked atom, `NOT (range_40 -|- c)` beside the index condition `range_40 <<
  * c`), or an operator with no commutator at the row's right (another, `c &> range_40` beside the index condition
  * `range_40 <@ c`), and none it binds is in a condition a join of that statement pairs its sides by; and no join's
- * filter compares a column of a stored read with another's (`comparisonsIn`: an equality, a range's `<@` or an array's
- * `= ANY`, through any cast), a binding the statement's shape lost to a plain join, which the binder makes a probe, unless the read is a key lookup's (BoundRead `keyed`), its table's key held whole at one
- * value, whose one row at most the filter re-checks where a probe of it would descend for each row before it; nor, in a
+ * filter holds a conjunct an index of the stored read on its inner side could probe (PlannedScopeStatement `filtered`,
+ * read from PostgreSQL's own PlannedStmt and judged by its operator's OID against the operator families of the read's
+ * indexes, `probesOf`), a binding the statement's shape lost to a plain join, which the binder makes a probe, unless
+ * the read is a key lookup's (BoundRead `keyed`), its table's key held whole at one value, whose one row at most the
+ * filter re-checks where a probe of it would descend for each row before it; a conjunct no index method of the read's
+ * indexes could probe (an operator in none of their families, an ANY under one that searches no array, a column of no
+ * index) is a filter no binding could replace, and lawful; nor, in a
  * keyed scope (LawScope `reading`), does a hash or merge join pair a column of a stored read on its inner side with a
  * column of its outer side, a binding lost to a set join (sql/bind.ts: a stored table an earlier item binds is never a
  * keyed binding's set join's inner, whether the equality is a Join Filter, a Hash Cond or a Merge Cond). A join that
@@ -1952,22 +1994,16 @@ const binding = (scope: LawScope, planned: PlannedScope): ReadonlyArray<string> 
 		)
 	}
 	const keyed = new Set(Arr.flatMap(scope.reads, (r) => (r.keyed ? [r.target] : [])))
+	const filtered = Arr.flatMap(planned.statements, (p) =>
+		Arr.flatMap(p.filtered, (c) =>
+			Arr.isReadonlyArrayNonEmpty(c.probes) && !keyed.has(c.target)
+				? [
+						`${scope.label}: its ${c.join} filters ${c.target}.${c.column} by ${c.operator} after joining, a binding of a stored read no index condition holds, which ${Arr.join(c.probes, ", ")} could probe`
+					]
+				: []
+		)
+	)
 	const lost = Arr.flatMap(statements, (nodes) => {
-		/** The aliases of the statement's stored reads, each but a key lookup's (BoundRead `keyed`), one row at most. */
-		const storedAliases = new Set(
-			Arr.flatMap(nodes, (n) =>
-				n.stored && !Option.exists(n.target, (t) => keyed.has(t)) ? Option.toArray(n.alias) : []
-			)
-		)
-		const filtered = Arr.flatMap(nodes, (n) =>
-			Arr.flatMap(n.filtering, ({ left: a, operator, right: b }) =>
-				storedAliases.has(a.alias) || storedAliases.has(b.alias)
-					? [
-							`${scope.label}: its ${nodeText(n)} filters ${a.alias}.${a.column} ${operator} ${b.alias}.${b.column} after joining, a binding of a stored read no index condition holds`
-						]
-					: []
-			)
-		)
 		const setJoined = Arr.flatMap(nodes, (n) => {
 			if (scope.reading === "whole") {
 				return []
@@ -1987,9 +2023,10 @@ const binding = (scope: LawScope, planned: PlannedScope): ReadonlyArray<string> 
 					: []
 			)
 		})
-		return [...filtered, ...setJoined]
+		return setJoined
 	})
 	return [
+		...filtered,
 		...lost,
 		...Arr.flatMap(scope.reads, (read) => {
 			const scans = Arr.flatMap(statements, (nodes) =>
@@ -2090,11 +2127,125 @@ export const lawsOver = (scope: LawScope, planned: PlannedScope): ReadonlyArray<
 export const adviceInForce =
 	"SELECT COALESCE(pg_catalog.current_setting('pg_plan_advice.advice', true), '')"
 
-/** A statement's plan for the laws, through the substrate database's planner function (test/support/planner.ts). */
-const lawPlan = (session: BenchSession, sql: string) =>
-	Effect.flatMap(session.values(lawPlanOf, [sql]), (rows) =>
-		Effect.fromResult(advisedPlanOf(rows[0]?.[0]))
+/**
+ * The PlannedStmts the planner printed among `notices` (plan-tree.ts plannedStmtsOf), `count` of them: one for each
+ * statement it planned, or the reader's failure.
+ */
+const plannedStmts = (
+	notices: ReadonlyArray<NoticeFields>,
+	count: number
+): Effect.Effect<ReadonlyArray<string>, MalformedAdvice> =>
+	treeRead(() => plannedStmtsOf(notices)).pipe(
+		Effect.filterOrFail(
+			(texts) => texts.length === count,
+			(texts) =>
+				new MalformedAdvice({
+					message: `the planner printed ${texts.length} plans of ${count} statements`
+				})
+		)
 	)
+
+/** A read of a PlannedStmt's text, its MalformedPlanTree a MalformedAdvice; any other throw is a defect. */
+const treeRead = <A>(read: () => A): Effect.Effect<A, MalformedAdvice> =>
+	Effect.try({
+		try: read,
+		catch: (error) => {
+			if (error instanceof MalformedPlanTree) {
+				return new MalformedAdvice({ message: error.message })
+			}
+			throw error
+		}
+	})
+
+/**
+ * The catalog's judgement of each of `conjuncts` (JoinConjunct), in order, on `session`: its operator's name, and the
+ * indexes of its relation whose operator family at its column holds it as a probe would, by exact OIDs. At a key column
+ * of an index (pg_index indkey, past none of its INCLUDE columns), the operator its form probes by, itself or, the
+ * column at its right, its commutator (pg_operator oprcom), is a search member of the column's operator family
+ * (pg_amop amoppurpose 's'), an ANY's at an index column that searches arrays (pg_index_column_has_property `search_array`, amsearcharray); or it is a `<>`
+ * whose negator is the equality (strategy 3) of a B-tree family that holds `<` and `>` (strategies 1 and 5) for the
+ * same types, which the binder probes as two ranges (sql/bind.ts drivenSplit).
+ */
+const probesOf = (
+	session: BenchSession,
+	conjuncts: ReadonlyArray<JoinConjunct>
+): Effect.Effect<ReadonlyArray<{ readonly operator: string; readonly probes: ReadonlyArray<string> }>, SqlError> =>
+	Arr.isReadonlyArrayNonEmpty(conjuncts)
+		? Effect.map(
+				session.values(probesQuery, [
+					textArrayLiteral(Arr.map(conjuncts, (_, at) => String(at))),
+					textArrayLiteral(Arr.map(conjuncts, (c) => c.relid)),
+					textArrayLiteral(Arr.map(conjuncts, (c) => String(c.attnum))),
+					textArrayLiteral(Arr.map(conjuncts, (c) => c.operator)),
+					textArrayLiteral(Arr.map(conjuncts, (c): ConjunctForm => c.form))
+				]),
+				(rows) =>
+					Arr.map(conjuncts, (_, at) => {
+						const [, operator, probes] = defined(rows[at], `the catalog's judgement of conjunct ${at}`)
+						return {
+							operator: String(operator),
+							probes: trustedJson<ReadonlyArray<string>>(String(probes))
+						}
+					})
+			)
+		: Effect.succeed([])
+
+/** The query `probesOf` sends: one row a conjunct, in order, its operator's name and its probes' names as JSON. */
+const probesQuery =
+	"SELECT c.n, (SELECT o.oprname::text FROM pg_catalog.pg_operator AS o WHERE o.oid = c.opno), " +
+	"pg_catalog.array_to_json(ARRAY(SELECT DISTINCT ic.relname::text FROM pg_catalog.pg_index AS i " +
+	"JOIN pg_catalog.pg_class AS ic ON ic.oid = i.indexrelid " +
+	"CROSS JOIN LATERAL ROWS FROM (pg_catalog.unnest(i.indkey::int2[]), pg_catalog.unnest(i.indclass::oid[])) WITH ORDINALITY AS k(attnum, opclass, at) " +
+	"JOIN pg_catalog.pg_opclass AS oc ON oc.oid = k.opclass " +
+	"CROSS JOIN LATERAL (SELECT CASE c.form WHEN 'right' THEN (SELECT o.oprcom FROM pg_catalog.pg_operator AS o WHERE o.oid = c.opno) ELSE c.opno END AS probe) AS p " +
+	"WHERE i.indrelid = c.relid AND k.attnum = c.attnum AND k.at <= i.indnkeyatts AND (" +
+	"(EXISTS (SELECT FROM pg_catalog.pg_amop AS a WHERE a.amopfamily = oc.opcfamily AND a.amoppurpose = 's' AND a.amopopr = p.probe) " +
+	"AND (c.form <> 'array' OR pg_catalog.pg_index_column_has_property(i.indexrelid, k.at::int4, 'search_array'))) " +
+	"OR (c.form <> 'array' AND oc.opcmethod = (SELECT am.oid FROM pg_catalog.pg_am AS am WHERE am.amname = 'btree') " +
+	"AND EXISTS (SELECT FROM pg_catalog.pg_operator AS ne JOIN pg_catalog.pg_amop AS eq ON eq.amopopr = ne.oprnegate " +
+	"AND eq.amopfamily = oc.opcfamily AND eq.amoppurpose = 's' AND eq.amopstrategy = 3 WHERE ne.oid = p.probe " +
+	"AND EXISTS (SELECT FROM pg_catalog.pg_amop AS lt WHERE lt.amopfamily = eq.amopfamily AND lt.amoplefttype = eq.amoplefttype AND lt.amoprighttype = eq.amoprighttype AND lt.amopstrategy = 1) " +
+	"AND EXISTS (SELECT FROM pg_catalog.pg_amop AS gt WHERE gt.amopfamily = eq.amopfamily AND gt.amoplefttype = eq.amoplefttype AND gt.amoprighttype = eq.amoprighttype AND gt.amopstrategy = 5)))) " +
+	"ORDER BY 1)) " +
+	"FROM ROWS FROM (pg_catalog.unnest($1::int4[]), pg_catalog.unnest($2::oid[]), pg_catalog.unnest($3::int2[]), pg_catalog.unnest($4::oid[]), pg_catalog.unnest($5::text[])) AS c(n, relid, attnum, opno, form) ORDER BY c.n"
+
+/**
+ * The conjuncts the joins of a statement's PlannedStmt `text` filter that could bind a stored read (FilteredConjunct),
+ * each judged by the catalog on `session`, its read by `plan`'s targets (AdvisedPlan `targets`).
+ */
+export const filteredOf = (
+	session: BenchSession,
+	plan: AdvisedPlan,
+	text: string
+): Effect.Effect<ReadonlyArray<FilteredConjunct>, SqlError | MalformedAdvice> =>
+	Effect.gen(function* () {
+		const conjuncts = yield* treeRead(() => joinConjunctsOf(text))
+		const judged = yield* probesOf(session, conjuncts)
+		return yield* Effect.forEach(conjuncts, (c, at) => {
+			const target = plan.targets.get(c.rti)
+			const { operator, probes } = defined(judged[at], `the judgement of conjunct ${at}`)
+			return target === undefined
+				? Effect.fail(
+						new MalformedAdvice({ message: `a join filter of range table entry ${c.rti}, which the range table lacks` })
+					)
+				: Effect.succeed({ join: c.join, target, column: c.column, operator, probes })
+		})
+	})
+
+/**
+ * A statement planned for the laws, through the substrate database's planner function (test/support/planner.ts): its
+ * plan as EXPLAIN printed it and the conjuncts its joins filter, from the PlannedStmt it printed as a notice.
+ */
+const lawPlan = (
+	session: LawSession,
+	statement: ScopeStatement
+): Effect.Effect<PlannedScopeStatement, SqlError | MalformedAdvice> =>
+	Effect.gen(function* () {
+		const answer = yield* session.answer(lawPlanOf, [statement.sql])
+		const plan = yield* Effect.fromResult(advisedPlanOf(answer.rows[0]?.[0]))
+		const [text] = yield* plannedStmts(answer.notices, 1)
+		return { statement, plan, filtered: yield* filteredOf(session, plan, defined(text, "the plan")) }
+	})
 
 /** The advice in force for the rest of the transaction `session` holds open: `advice`, or none where it is empty. */
 const holdAdvice = (session: HeldTransaction, advice: string) =>
@@ -2130,9 +2281,7 @@ export const plannedScope = (
 		const statements =
 			vehicle.kind === "routine" && vehicle.fires.kind === "capture"
 				? yield* capturedPlans(session, vehicle.fires.table, scope.statements)
-				: yield* Effect.forEach(scope.statements, (statement) =>
-						Effect.map(lawPlan(session, statement.sql), (plan) => ({ statement, plan }))
-					)
+				: yield* Effect.forEach(scope.statements, (statement) => lawPlan(session, statement))
 		return { inForce, statements }
 	})
 
@@ -2141,13 +2290,14 @@ export const plannedScope = (
  * its queries read (RoutineFiring `capture`), in the transaction `session` holds open, under the advice in force there:
  * a trigger of the harness's own on `table`, AFTER UPDATE with the capture's REFERENCING (`news` the rows after, `olds`
  * before), fired once by an UPDATE of no row (a statement trigger fires for a statement that writes none), each query's
- * EXPLAIN (GENERIC_PLAN, COSTS OFF, PLAN_ADVICE, VERBOSE, RANGE_TABLE, FORMAT JSON) EXECUTEd in its body, where
+ * EXPLAIN (GENERIC_PLAN, COSTS OFF, PLAN_ADVICE, VERBOSE, RANGE_TABLE, FORMAT JSON) EXECUTEd in its body as the
+ * planner function plans one, its PlannedStmt printed and marked (planner.ts explainedInto, under its SET clauses), where
  * PL/pgSQL holds the transition tables for every query it runs, as the capture's own queries read them; then dropped.
  * The capture itself stays as installed and fires too, on rows of none: the harness plans its queries beside it, since
  * EXPLAIN inside its own body is no statement grizzle installs, and outside a trigger no transition table exists to read.
  */
 const capturedPlans = (
-	session: BenchSession,
+	session: LawSession,
 	table: ObjectName,
 	statements: Arr.NonEmptyReadonlyArray<ScopeStatement>
 ): Effect.Effect<Arr.NonEmptyReadonlyArray<PlannedScopeStatement>, SqlError | MalformedAdvice> =>
@@ -2168,9 +2318,9 @@ const capturedPlans = (
 			{ discard: true }
 		)
 		yield* session.values(
-			"CREATE OR REPLACE FUNCTION pg_temp.gz_laws_capture() RETURNS trigger LANGUAGE plpgsql AS $$ " +
+			`CREATE OR REPLACE FUNCTION pg_temp.gz_laws_capture() RETURNS trigger LANGUAGE plpgsql ${plannerClauses} AS $$ ` +
 				"DECLARE r record; p json; BEGIN FOR r IN SELECT n, statement FROM pg_temp.gz_laws_captured ORDER BY n LOOP " +
-				"EXECUTE 'EXPLAIN (GENERIC_PLAN, COSTS OFF, PLAN_ADVICE, VERBOSE, RANGE_TABLE, FORMAT JSON) ' || r.statement INTO p; " +
+				`${explainedInto("r.statement", "p")} ` +
 				"UPDATE pg_temp.gz_laws_captured SET plan = p WHERE n = r.n; END LOOP; RETURN NULL; END $$",
 			[]
 		)
@@ -2183,17 +2333,19 @@ const capturedPlans = (
 			[quoted]
 		)
 		const updated = String(defined(column?.[0], `a column of ${quoted} to update`))
-		yield* session.values(`UPDATE ${quoted} SET ${updated} = ${updated} WHERE false`, [])
+		const fired = yield* session.answer(`UPDATE ${quoted} SET ${updated} = ${updated} WHERE false`, [])
+		const texts = yield* plannedStmts(fired.notices, statements.length)
 		yield* session.values(`DROP TRIGGER gz_laws_capture ON ${quoted}`, [])
 		const rows = yield* session.values(
 			"SELECT plan::text FROM pg_temp.gz_laws_captured ORDER BY n",
 			[]
 		)
 		return yield* Effect.forEach(statements, (statement, at) =>
-			advisedPlanOf(rows[at]?.[0]).pipe(
-				Effect.fromResult,
-				Effect.map((plan) => ({ statement, plan }))
-			)
+			Effect.gen(function* () {
+				const plan = yield* Effect.fromResult(advisedPlanOf(rows[at]?.[0]))
+				const filtered = yield* filteredOf(session, plan, defined(texts[at], `the plan of ${statement.label}`))
+				return { statement, plan, filtered }
+			})
 		)
 	})
 

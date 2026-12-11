@@ -90,6 +90,7 @@ import {
 	heldTransaction,
 	type HeldTransaction,
 	inState,
+	type LawSession,
 	lawsOver,
 	type MalformedAdvice,
 	type PgClassState,
@@ -990,7 +991,7 @@ export const inEveryState = <E>(
 			yield* Effect.scoped(
 				Effect.gen(function* () {
 					const pinned = yield* substrate.admin.pin
-					const session: BenchSession = { values: pinned.queryValues }
+					const session: LawSession = { values: pinned.queryValues, answer: pinned.answer }
 					const loading = load(session)
 					yield* Effect.forEach(loading.tables, (t) => pinned.query(`VACUUM ${t}`, []), {
 						discard: true

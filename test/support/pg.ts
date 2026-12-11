@@ -139,12 +139,23 @@ export interface PgStatement {
 	readonly params: ReadonlyArray<unknown>
 }
 
-/** What PostgreSQL answered one statement of an exchange: its command tag, row count, columns, and rows positional. */
+/**
+ * A NoticeResponse's fields as PostgreSQL sent them, by the protocol's field code (`M` its message, `D` its detail, `S`
+ * its severity, `C` its SQLSTATE): a field it did not send has no entry.
+ */
+export type NoticeFields = ReadonlyMap<string, string>
+
+/**
+ * What PostgreSQL answered one statement of an exchange: its command tag, row count, columns, rows positional, and each
+ * NoticeResponse it sent while it ran the statement, in order (a plan law's planner reads its plans from them,
+ * test/support/plan-tree.ts).
+ */
 export interface RawAnswer {
 	readonly command: string
 	readonly rowCount: number
 	readonly rows: ReadonlyArray<ReadonlyArray<unknown>>
 	readonly fields: ReadonlyArray<{ readonly name: string; readonly dataTypeId: number }>
+	readonly notices: ReadonlyArray<NoticeFields>
 }
 
 /**
@@ -497,13 +508,31 @@ const queryOf = (statement: PgStatement) => ({
 	rowMode: "array" as const
 })
 
-/** pg's answer to a statement sent positional: its rows, each an array. */
-const answerOf = (result: Answered): RawAnswer => ({
+/** pg's answer to a statement sent positional: its rows, each an array, and the notices it was sent while it ran. */
+const answerOf = (result: Answered, notices: ReadonlyArray<NoticeFields>): RawAnswer => ({
 	command: result.command,
 	rowCount: result.rowCount ?? 0,
 	rows: Arr.filter(result.rows, (row): row is Array<unknown> => Arr.isArray(row)),
-	fields: Arr.map(result.fields, (f) => ({ name: f.name, dataTypeId: f.dataTypeID }))
+	fields: Arr.map(result.fields, (f) => ({ name: f.name, dataTypeId: f.dataTypeID })),
+	notices
 })
+
+/** The fields of a notice as pg parsed it (pg-protocol NoticeMessage), by their protocol codes: each it was sent. */
+const noticeFieldsOf = (notice: unknown): NoticeFields =>
+	new Map(
+		Arr.flatMap(
+			[
+				["S", "severity"],
+				["C", "code"],
+				["M", "message"],
+				["D", "detail"]
+			] as const,
+			([code, key]) => {
+				const value: unknown = Reflect.get(Object(notice), key)
+				return typeof value === "string" ? [[code, value] as const] : []
+			}
+		)
+	)
 
 /** An answer's rows as records by column name, a later column of a name taking the place of an earlier one. */
 const recordsOf = (answer: RawAnswer): RawQueryResult => ({
@@ -637,6 +666,15 @@ const connectOnce = (
 				ended = Option.some(error)
 			}
 		})
+		/**
+		 * The notices sent since the last statement's answer: pg reads the server's messages in order and hands each on
+		 * as it reads it, a statement's NoticeResponses before the ReadyForQuery that answers it, so the notices an answer
+		 * takes are exactly those its statement was sent.
+		 */
+		const noticed: Array<NoticeFields> = []
+		client.on("notice", (notice: unknown) => {
+			noticed.push(noticeFieldsOf(notice))
+		})
 		yield* Effect.acquireRelease(
 			Effect.callback<void, SqlError>((resume) => {
 				client.connect((error: unknown) => {
@@ -680,9 +718,10 @@ const connectOnce = (
 				stream.cork()
 				for (const [index, statement] of statements.entries()) {
 					client.query(queryOf(statement), (error: unknown, result: Answered) => {
+						const notices = noticed.splice(0)
 						const answer =
 							error === null || error === undefined
-								? Result.succeed(answerOf(result))
+								? Result.succeed(answerOf(result, notices))
 								: Result.fail(failureOf(error))
 						if (index < last) {
 							earlier.push(answer)

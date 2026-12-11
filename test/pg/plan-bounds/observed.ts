@@ -52,6 +52,7 @@ import {
 	type AdvisedPlan,
 	adviceInForce,
 	advisedPlanOf,
+	filteredOf,
 	type LawScope,
 	type MalformedAdvice,
 	type PlannedScope,
@@ -65,6 +66,7 @@ import { bounded, framedNow, leaseOf } from "#test/support/deadline.ts"
 import { type Installed, installGenerated } from "#test/support/install-migrate.ts"
 import type { SqlError } from "#test/support/pg.ts"
 import { defaultPool, poolFor } from "#test/support/pg/adapter/support.ts"
+import { plannedStmtsOf } from "#test/support/plan-tree.ts"
 import { lawPlanOf } from "#test/support/planner.ts"
 import { member, openServedDb } from "#test/support/served-db.ts"
 import type { RoleSetupError } from "#test/support/served-role.ts"
@@ -333,6 +335,7 @@ const observed = (
 								j.nothingRecorded.kind === "set"
 									? [oneShotStatement(j.nothingRecorded.text, [])]
 									: []
+							const mark = tap.mark()
 							const outcomes = yield* Effect.orDie(
 								framedNow(
 									session,
@@ -350,8 +353,19 @@ const observed = (
 								)
 							)
 							const [held, ...plans] = Arr.drop(outcomes, emptied.length)
+							const texts = plannedStmtsOf(
+								Arr.flatMap(tap.since(mark).backend, (m) => (m.type === "N" ? [m.fields] : []))
+							)
 							const statements = yield* Effect.forEach(j.scope.statements, (statement, at) =>
-								Effect.map(planIn(plans[at]), (plan) => ({ statement, plan }))
+								Effect.gen(function* () {
+									const plan = yield* planIn(plans[at])
+									const filtered = yield* filteredOf(
+										{ values: substrate.admin.queryValues },
+										plan,
+										defined(texts[at], `the PlannedStmt of ${statement.label}`)
+									)
+									return { statement, plan, filtered }
+								})
 							)
 							return {
 								program: j.program,

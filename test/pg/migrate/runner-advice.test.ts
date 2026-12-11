@@ -124,7 +124,7 @@ export const aMigrationFilesTransactionRunsUnderTheAdviceItsRecordHolds = proper
 						const planned = (scope: LawScope) =>
 							s.admin.pin.pipe(
 								Effect.flatMap((pinned) =>
-									heldTransaction({ values: pinned.queryValues }, (session) =>
+									heldTransaction({ values: pinned.queryValues, answer: pinned.answer }, (session) =>
 										plannedScope(session, scope)
 									)
 								),

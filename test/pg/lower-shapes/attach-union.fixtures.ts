@@ -203,7 +203,7 @@ const measured = (installed: Installed, connection: PgConnection, p: number) =>
 			documents,
 			`the read of package ${p}'s files`
 		)
-		return yield* heldTransaction({ values: connection.queryValues }, (held) =>
+		return yield* heldTransaction({ values: connection.queryValues, answer: connection.answer }, (held) =>
 			Effect.gen(function* () {
 				const plan = yield* servedRun(held, read, { pkg: p })
 				const rows = yield* held.values(read.statement.sql, read.params({ pkg: p }))

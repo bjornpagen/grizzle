@@ -478,7 +478,7 @@ export const shapeCase = (sketch: ShapeSketch, note: (feature: PlanShapeFeature)
 		}
 		const problems = yield* substrate.admin.pin.pipe(
 			Effect.flatMap((pinned) =>
-				heldTransaction({ values: pinned.queryValues }, (session) =>
+				heldTransaction({ values: pinned.queryValues, answer: pinned.answer }, (session) =>
 					Effect.gen(function* () {
 						for (const [at, r] of sketch.relations.entries()) {
 							yield* standIn(session, loadOf(session, loadedOf(installation, sketch, at)), r.state)
