@@ -3,6 +3,7 @@ import { type Gen, int, subarray } from "@bjornpagen/testing/gen"
 import { Array as Arr, Context, Effect, Option, Order, pipe, String as Str } from "effect"
 import type { ServedDbContext } from "#adapter/db/context.ts"
 import { oneShotStatement } from "#adapter/wire/batch.ts"
+import type { SessionPool } from "#adapter/wire/pool.ts"
 import type { Session } from "#adapter/wire/session.ts"
 import type { TypedLiteral } from "#compiler/ir/expr.ts"
 import type { ScalarType } from "#compiler/ir/scalar.ts"
@@ -11,7 +12,6 @@ import type { EmittedText } from "#compiler/sql/ast.ts"
 import { lit, provedSelect, qualifiedCall, target, types } from "#compiler/sql/build.ts"
 import { emit, costChosen } from "#compiler/sql/emit.ts"
 import { emptyNameMap } from "#compiler/sql/naming.ts"
-import { leaseOf } from "#test/support/deadline.ts"
 import { canonicallySpelled, type SpelledValue } from "#test/support/oracle/gen/domain.ts"
 import type { GenFacts, StoredRow } from "#test/support/oracle/gen/facts.ts"
 import type { GenRelation, GenSchema } from "#test/support/oracle/gen/schema.ts"
@@ -319,7 +319,7 @@ const plannerSelect = (p: Perturbation): EmittedText => {
  * BEGIN of every flight that opens a transaction, unnamed, and its answer is the caller's to ignore. Every write opens
  * its transaction so (packages/grizzle/src/adapter/wire/batch.ts writeFrame).
  */
-const plannedSession = (session: Session, statement: EmittedText): Session => ({
+const plannedSession = <S extends Session>(session: S, statement: EmittedText): S => ({
 	...session,
 	send: (pipeline, onAnswer, onEnd, onCut) => {
 		const [begin, ...rest] = pipeline
@@ -349,15 +349,15 @@ const plannedSession = (session: Session, statement: EmittedText): Session => ({
 export const perturbedContext = <C extends Pick<ServedDbContext, "pool">>(
 	ctx: C,
 	p: Perturbation
-): C =>
-	p.settings.length === 0
-		? ctx
-		: {
-				...ctx,
-				pool: {
-					...ctx.pool,
-					lease: Effect.map(leaseOf(ctx.pool), (session) =>
-						plannedSession(session, plannerSelect(p))
-					)
-				}
-			}
+): C => (p.settings.length === 0 ? ctx : { ...ctx, pool: plannedPool(ctx.pool, p) })
+
+/**
+ * A pool whose every lease is the pool's own, by the caller's deadline, its session's transactions setting the
+ * perturbation's planner settings first (plannedSession). Typed as the pool it stands for, so a lease of another shape
+ * than SessionPool's does not compile.
+ */
+const plannedPool = (pool: SessionPool, p: Perturbation): SessionPool => ({
+	...pool,
+	lease: (deadline) =>
+		Effect.map(pool.lease(deadline), (session) => plannedSession(session, plannerSelect(p)))
+})
