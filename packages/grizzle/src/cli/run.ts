@@ -58,7 +58,7 @@ const reasonLines = (e: MigrateError): ReadonlyArray<string> => {
 		case "LocksUnread":
 		case "StackTooShallow":
 		case "BlockSizeMismatched":
-		case "AdviceUnloaded":
+		case "MigratorAdviceUnloaded":
 		case "MigratorPreloads":
 		case "LockTableShort":
 		case "RoleUnread":

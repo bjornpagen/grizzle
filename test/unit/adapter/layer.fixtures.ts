@@ -28,7 +28,7 @@ import {
 	String as Str
 } from "effect"
 import pgDriver from "pg"
-import { OpenError } from "#adapter/errors/execution.ts"
+import { LayerError } from "#adapter/errors/execution.ts"
 import { ClaimRefused, type SettingRule, type TokenMismatch } from "#adapter/errors/failures.ts"
 import type {
 	DbConfigShape,
@@ -68,7 +68,7 @@ import {
  * the bearer token; a credential the block only inherits, which is none of its own; a transport
  * no verify-full connection can use; a login no served(...) built, a copy of a built one and one whose file is no
  * served file among them; a verify that is no function; no verify for a login
- * one of whose roles reads a context; a verify for a login none of whose roles does), fails the layer with OpenError{stage: "config"} whose DbConfigRefused names the
+ * one of whose roles reads a context; a verify for a login none of whose roles does), fails the layer with LayerError{stage: "config"} whose DbConfigRefused names the
  * faulty setting by its path (SettingFault), the rule an unknown key, a host that is a path, a socket directory and a
  * password beside a socket break, and never quotes the password. The migration connection's role-specific
  * faults are test/unit/cli/connection.test.ts's: one parser reads both blocks.
@@ -967,8 +967,8 @@ export const configSpace = aimed(configCaseGen, {
 
 /** A layer, whatever it provides, built in a scope of its own and closed: its exit. */
 export const built = (
-	layer: Layer.Layer<never, OpenError>
-): Effect.Effect<Exit.Exit<unknown, OpenError>> =>
+	layer: Layer.Layer<never, LayerError>
+): Effect.Effect<Exit.Exit<unknown, LayerError>> =>
 	layer.pipe(Layer.build, Effect.scoped, Effect.exit)
 
 /**

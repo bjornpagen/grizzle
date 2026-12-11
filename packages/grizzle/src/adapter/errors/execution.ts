@@ -39,38 +39,85 @@ import { canonicalRefusal } from "#adapter/witness/classify.ts"
 import type { Retry } from "#compiler/live/index.ts"
 import type { BrokenLaws, ConcurrentChange, Witness } from "#compiler/plan/change.ts"
 import type { CompileError, EncodingFailure } from "#compiler/plan/common.ts"
-import { SchemaFingerprint, sqlstates } from "#compiler/plan/runtime.ts"
+import { type SchemaFingerprint, sqlstates } from "#compiler/plan/runtime.ts"
 
 /**
- * The execution errors: exactly what the public API's error channels name, each a Data.TaggedError carried in
- * Effect's error channel, whose classified case is its `reason`, one of failures.ts's classes, so Effect.catchReason,
- * catchReasons and unwrapReason reach it. What follows from a reason (an error's stage) is a getter, never a stored
- * field, and each error's `message` renders a sentence from its reason.
+ * The execution errors, each a Data.TaggedError carried in Effect's error channel, whose classified case is its
+ * `reason`, one of failures.ts's classes, so Effect.catchReason, catchReasons and unwrapReason reach it. What follows
+ * from a reason (an error's stage) is a getter, never a stored field, and each error's `message` renders a sentence from
+ * its reason.
  *
- * Db.open and DbLayer.make fail with OpenError; a read with ReadError (ReadFailure, StaleSnapshot or AdviceUnloaded); a
- * write with ApplyError (TransientFailure, TransportFailure, ExecutionFailure, CommitUnknown, StaleSnapshot,
- * AdviceUnloaded, or its refusal, InvariantRejected or OutsideWorld), a committed write answering its WriteOutcome;
- * compile with the engine's CompileError. The host's refusals of a call before any SQL (its input, CallInputRefused; a
- * codec's, the engine's EncodingFailure; parameters past a bound of their transport, InputTooLarge; the compiler's,
- * CompileError) are a reason of the call's one failure class alike, a read's ReadFailure and a write's
- * ExecutionFailure, so a reader of either meets them one level down. A defect stays a defect. A served member's call reads each as its one CallError (live/call-error.ts).
- * Every failure the server raised carries the server's own report (failures.ts ServerError): its SQLSTATE, message,
- * DETAIL and HINT as given.
+ * Public, with their reasons (adapter/public/errors.ts): DbLayer.make and LiveSource.layer fail with LayerError, at
+ * startup; Db.open with OpenError; compile with the engine's CompileError. Internal: a read's run fails with ReadError
+ * (ReadFailure, StaleSnapshot or AdviceUnloaded), a write's with ApplyError (TransientFailure, TransportFailure,
+ * ExecutionFailure, CommitUnknown, StaleSnapshot, AdviceUnloaded, or its refusal, InvariantRejected or OutsideWorld), a
+ * committed write answering its WriteOutcome, and a served member's call reads each as its CallError
+ * (live/call-error.ts), of exactly the kinds its shape's call meets (live/events.ts FailureOf, ShapeFailure). The host's
+ * refusals of a call before any SQL (its input, CallInputRefused; a codec's, the engine's EncodingFailure; parameters
+ * past a bound of their transport, InputTooLarge; the compiler's, CompileError) are a reason of the call's one failure
+ * class alike, a read's ReadFailure and a write's ExecutionFailure, so a reader of either meets them one level down. A
+ * defect stays a defect. Every failure the server raised carries the server's own report (failures.ts ServerError): its
+ * SQLSTATE, message, DETAIL and HINT as given.
  */
 
 /**
- * Why opening a Db or building a DbLayer failed, on the host, before anything is sent: a DbConfig no connection can
- * use, an environment that sets a connection option grizzle cannot override, or a served file of another login; a role no provided layer serves; a
- * token that is no token68, a token verify refused or threw, a verifier unavailable now, a verified payload that is no object, claims that do not decode through the role's contexts, or an `exp` that is no
- * NumericDate; attested facts that do not decode through the role's attested contexts; a schema, login, snapshot or
- * option value that does not compile or parse (CompileError), a login whose role name the naming door refuses
- * included.
+ * Why building a DbLayer or a LiveSource's layer failed, at startup, before anything is sent: a DbConfig no connection
+ * can use (DbConfigRefused), an environment that sets a connection option grizzle cannot override
+ * (ConnectionEnvironmentRefused), a served file of another login than the one it was served as (ServedLoginRefused), a
+ * login that serves a watched read where no LiveSource.layer of its installation is provided (LiveSourceMissing), or a
+ * served file whose forms its own compile would not bind or whose role name the naming door refuses (CompileError).
  */
-export type OpenReason =
+export type LayerReason =
 	| DbConfigRefused
 	| ConnectionEnvironmentRefused
 	| ServedLoginRefused
 	| LiveSourceMissing
+	| CompileError
+
+/**
+ * Where building a layer failed: `config`, a DbConfig, the environment's connection options, the served file's login
+ * or its live source refused; or `schema`, a served file that does not compile.
+ */
+export type LayerStage = "config" | "schema"
+
+const layerStage = (reason: LayerReason): LayerStage => {
+	switch (reason._tag) {
+		case "DbConfigRefused":
+		case "ConnectionEnvironmentRefused":
+		case "ServedLoginRefused":
+		case "LiveSourceMissing":
+			return "config"
+		case "CompileError":
+			return "schema"
+	}
+}
+
+/**
+ * Building a DbLayer or a LiveSource's layer failed for `reason`, at the stage that reason fails at. Every reason is the
+ * configuration's or the served file's, which the same build meets again: the application's startup fails, and no call
+ * ever meets it.
+ */
+export class LayerError extends Data.TaggedError("LayerError")<{
+	readonly reason: LayerReason
+}> {
+	get stage(): LayerStage {
+		return layerStage(this.reason)
+	}
+
+	override get message(): string {
+		return `building the database's layer failed at stage ${this.stage}: ${this.reason.message}`
+	}
+}
+
+/**
+ * Why opening a Db failed, on the host, before anything is sent: a role no provided layer serves (RoleOutsideLayers);
+ * a token that is no token68, a token where the role reads none or none where it reads one (TokenUnmatched), a token
+ * verify refused or threw, a verifier unavailable now, a verified payload that is no
+ * object, claims that do not decode through the role's contexts, or an `exp` that is no NumericDate; attested facts
+ * that do not decode through the role's attested contexts; or a value handed Db.open that is no served role or whose
+ * options do not parse (CompileError).
+ */
+export type OpenReason =
 	| RoleOutsideLayers
 	| TokenMalformed
 	| TokenUnmatched
@@ -83,20 +130,14 @@ export type OpenReason =
 	| CompileError
 
 /**
- * Where opening a Db or building a DbLayer failed: `config`, a DbConfig or the environment's connection options
- * refused, or a served file of another login than the one it was served as; `role`, a role no provided layer's login holds or a login with no role name; `token`, a token that is no
- * token68, one verify refused or could not judge now, or one whose claims or `exp` do not decode; or `schema`, a value that does not compile or parse,
- * attested facts that do not decode among them.
+ * Where opening a Db failed: `role`, a role no provided layer's login holds; `token`, a token that is no token68, one
+ * verify refused or could not judge now, or one whose claims or `exp` do not decode; or `schema`, a value handed
+ * Db.open that does not parse, or attested facts that do not decode.
  */
-export type OpenStage = "config" | "role" | "token" | "schema"
+export type OpenStage = "role" | "token" | "schema"
 
 const openStage = (reason: OpenReason): OpenStage => {
 	switch (reason._tag) {
-		case "DbConfigRefused":
-		case "ConnectionEnvironmentRefused":
-		case "ServedLoginRefused":
-		case "LiveSourceMissing":
-			return "config"
 		case "RoleOutsideLayers":
 			return "role"
 		case "TokenMalformed":
@@ -118,10 +159,20 @@ const openStage = (reason: OpenReason): OpenStage => {
  * (VerifierUnavailable), so nothing was judged and the same open may pass once its verifier answers; `never` for every
  * other reason, which the same open meets again.
  */
-const openRetry = (reason: OpenReason): Retry =>
-	reason._tag === "VerifierUnavailable" ? "safe" : "never"
+const openRetry: { readonly [T in OpenReason["_tag"]]: Retry } = {
+	RoleOutsideLayers: "never",
+	TokenMalformed: "never",
+	TokenUnmatched: "never",
+	TokenRefused: "never",
+	VerifierUnavailable: "safe",
+	PayloadRefused: "never",
+	ClaimRefused: "never",
+	ExpiryRefused: "never",
+	AttestationRefused: "never",
+	CompileError: "never"
+}
 
-/** Opening a Db or building a DbLayer failed for `reason`, at the stage that reason fails at. */
+/** Opening a Db failed for `reason`, at the stage that reason fails at. */
 export class OpenError extends Data.TaggedError("OpenError")<{
 	readonly reason: OpenReason
 }> {
@@ -131,7 +182,7 @@ export class OpenError extends Data.TaggedError("OpenError")<{
 
 	/** Whether opening again may pass (openRetry). */
 	get retry(): Retry {
-		return openRetry(this.reason)
+		return openRetry[this.reason._tag]
 	}
 
 	override get message(): string {
@@ -239,8 +290,8 @@ export class ReadFailure extends Data.TaggedError("ReadFailure")<{ readonly reas
 
 /**
  * The database refused this attempt for a reason outside the call's inputs, and the attempt changed nothing: a
- * concurrent transaction's work met it. This is what retryable means, and the only call error it applies to: the same
- * call with the same inputs may succeed if it runs again. grizzle makes one attempt per call and never retries; a caller
+ * concurrent transaction's work met it. This is what retryable means for a write's run, and the only error of one it
+ * applies to (an open's is OpenError's `retry`): the same call with the same inputs may succeed if it runs again. grizzle makes one attempt per call and never retries; a caller
  * that wants another attempt runs the call again (Effect.retry
  * with its own Schedule, while the error is a TransientFailure). `reason` says what grizzle read the refusal as, R
  * the reasons the call can meet, and `error` is the
@@ -276,8 +327,8 @@ export const transientReason = (reason: ConcurrentChange): LookupMoved | PutTarg
 /**
  * The database does not hold the snapshot this Db was admitted at, so the call ran nothing: the fence every transaction
  * of a Db takes first refused it, for `reason`. `snapshot` is the fingerprint the Db was opened with, its snapshot.json's
- * `fingerprint`, which the constructor admits, and `error` the server's report: the lock's 55P03, or the guard's 55Z02
- * or 55Z01. Not retryable: the same call on the same Db meets it again until the migration completes, and after it a Db
+ * `fingerprint` as its frame holds it, and `error` the server's report: the lock's 55P03, or the guard's 55Z02 or
+ * 55Z01. Not retryable: the same call on the same Db meets it again until the migration completes, and after it a Db
  * of the snapshot the database then holds runs the call.
  */
 export class StaleSnapshot extends Data.TaggedError("StaleSnapshot")<{
@@ -285,18 +336,6 @@ export class StaleSnapshot extends Data.TaggedError("StaleSnapshot")<{
 	readonly snapshot: SchemaFingerprint
 	readonly error: ServerError
 }> {
-	constructor(refused: {
-		readonly reason: StaleReason
-		readonly snapshot: string
-		readonly error: ServerError
-	}) {
-		super({
-			reason: refused.reason,
-			snapshot: SchemaFingerprint(refused.snapshot),
-			error: refused.error
-		})
-	}
-
 	override get message(): string {
 		return `the database does not hold the snapshot ${this.snapshot} the Db was opened with: ${this.reason.message}`
 	}
@@ -306,12 +345,15 @@ export class StaleSnapshot extends Data.TaggedError("StaleSnapshot")<{
  * The session does not load pg_plan_advice, the planner module that holds every statement grizzle sends to the plan its
  * compile proved, so the call ran nothing: the seal every pooled session runs once, at its first lease, refused it
  * (55Z04, engine physical/ddl/session.ts libraryRefusals; wire/pool.ts sealRefused), since without the library
- * PostgreSQL plans, and replans, every statement by its own costs alone, the advice it carries silently ignored. `grizzle migrate` refuses such a database too. Not
+ * PostgreSQL plans, and replans, every statement by its own costs alone, the advice it carries silently ignored.
+ * `grizzle migrate` refuses such a database too, by its own survey (migrate/errors.ts MigratorAdviceUnloaded). Not
  * retryable: every call meets it again until a superuser loads the library for the database
  * (`ALTER DATABASE ... SET session_preload_libraries = 'pg_plan_advice'`, which each new session reads) or the server
- * (`shared_preload_libraries = 'pg_plan_advice'`, a restart).
+ * (`shared_preload_libraries = 'pg_plan_advice'`, a restart). `error` is the guard's report.
  */
-export class AdviceUnloaded extends Data.TaggedError("AdviceUnloaded") {
+export class AdviceUnloaded extends Data.TaggedError("AdviceUnloaded")<{
+	readonly error: ServerError
+}> {
 	override get message(): string {
 		return "the session does not load pg_plan_advice: a superuser loads it for the database (ALTER DATABASE ... SET session_preload_libraries = 'pg_plan_advice') or the server (shared_preload_libraries = 'pg_plan_advice')"
 	}

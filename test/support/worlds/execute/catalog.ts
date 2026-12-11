@@ -182,7 +182,7 @@ export const failedFolder = (error: MigrateError): Option.Option<string> => {
 		case "LocksUnread":
 		case "StackTooShallow":
 		case "BlockSizeMismatched":
-		case "AdviceUnloaded":
+		case "MigratorAdviceUnloaded":
 		case "MigratorPreloads":
 		case "LockTableShort":
 		case "RoleUnread":

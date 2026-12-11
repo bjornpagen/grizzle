@@ -6,7 +6,7 @@ import { type Swarm, swarmChoice } from "@bjornpagen/testing/swarm"
 import { Array as Arr, Effect, Option, Record as Rec, type Scope } from "effect"
 import type { ServedDbContext } from "#adapter/db/context.ts"
 import type { WrittenOutcome } from "#adapter/db/handles.ts"
-import { type ApplyError, OpenError } from "#adapter/errors/execution.ts"
+import { type ApplyError, LayerError, OpenError } from "#adapter/errors/execution.ts"
 import type { ServedRefusal } from "#adapter/public/compile.ts"
 import type { LoadedMember } from "#adapter/served/load.ts"
 import type { CompileError, CompileReason } from "#compiler/core/errors.ts"
@@ -190,13 +190,13 @@ export const lawsTemplate = (spec: {
 export const openWriter = <S extends AnySchema>(opened: {
 	readonly installed: Installed
 	readonly schema: S
-}): Effect.Effect<Opened<S>, OpenError, Scope.Scope> => {
+}): Effect.Effect<Opened<S>, LayerError | OpenError, Scope.Scope> => {
 	const writers = familyWriters(opened.schema)
 	const server: AnyLogin = writers.server
-	const opening: Effect.Effect<ServedDb, ServedRefusal | OpenError, Scope.Scope> = Effect.flatMap(
-		servedFixtureServing(opened.installed, server, []),
-		(fixture) => openServedDbOf(fixture, opened.installed, writers.server.roles.app, {})
-	)
+	const opening: Effect.Effect<ServedDb, ServedRefusal | LayerError | OpenError, Scope.Scope> =
+		Effect.flatMap(servedFixtureServing(opened.installed, server, []), (fixture) =>
+			openServedDbOf(fixture, opened.installed, writers.server.roles.app, {})
+		)
 	return opening.pipe(
 		Effect.catchIf(
 			(failure) => "place" in failure,
@@ -362,7 +362,7 @@ export const servedWrite = <S extends AnySchema>(
 		return held === undefined
 			? opened.served.load({ step: step.changes }).pipe(
 					Effect.catchIf(
-						(failure) => failure instanceof OpenError,
+						(failure) => failure instanceof LayerError,
 						(failure) => Effect.die(failure)
 					),
 					Effect.map((served) => {

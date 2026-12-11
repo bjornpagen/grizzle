@@ -1,6 +1,6 @@
 import { defined } from "@bjornpagen/testing/assert"
 import { Array as Arr, Effect, type Layer, Result, type Scope } from "effect"
-import type { OpenError } from "#adapter/errors/execution.ts"
+import type { LayerError, OpenError } from "#adapter/errors/execution.ts"
 import { served } from "#adapter/served/served.ts"
 import type { DbLayerOf, ServedLogin } from "#adapter/types/layer.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
@@ -42,7 +42,7 @@ export interface LiveInstallation {
 	readonly writer: RawSession
 	readonly tap: Tap
 	/** The login's DbLayer, every session through `tap`. */
-	readonly layer: Layer.Layer<DbLayerOf<AnyLogin, "transaction">, OpenError>
+	readonly layer: Layer.Layer<DbLayerOf<AnyLogin, "transaction">, LayerError | OpenError>
 }
 
 /** The login every live world serves (test/support/worlds.ts fullWorld). */

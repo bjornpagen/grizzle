@@ -1,5 +1,5 @@
 import { Array as Arr, Effect, Record as Rec, type Scope } from "effect"
-import type { OpenError } from "#adapter/errors/execution.ts"
+import type { OpenError, LayerError } from "#adapter/errors/execution.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
 import { identity } from "#compiler/core/identity.ts"
 import { closedId, range, bool, int4 } from "#compiler/public/fields.ts"
@@ -121,7 +121,7 @@ export interface Family<P> {
 	readonly connect: (
 		p: P,
 		installed: Installed
-	) => Effect.Effect<LawSession, OpenError, Substrate | Scope.Scope>
+	) => Effect.Effect<LawSession, LayerError | OpenError, Substrate | Scope.Scope>
 }
 
 /**

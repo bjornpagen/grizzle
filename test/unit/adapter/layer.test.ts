@@ -4,7 +4,7 @@ import { type Reached } from "@bjornpagen/testing/features"
 import { assertThat, eq } from "@bjornpagen/testing/matcher"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Cause, Effect, Exit, Option } from "effect"
-import { OpenError, type OpenReason } from "#adapter/errors/execution.ts"
+import { LayerError, type LayerReason, OpenError } from "#adapter/errors/execution.ts"
 import {
 	ClaimRefused,
 	PayloadRefused,
@@ -93,7 +93,10 @@ export const dbLayerMakeBuildsEveryValidConfigAndRefusesEveryFaultInjectedIntoOn
 					const exit = yield* built(DbLayer.make(injected))
 					assert.ok(Exit.isFailure(exit), `the fault at ${names} builds a layer`)
 					const error = Cause.squash(exit.cause)
-					assert.ok(error instanceof OpenError, `the fault at ${names} fails with ${String(error)}`)
+					assert.ok(
+						error instanceof LayerError,
+						`the fault at ${names} fails with ${String(error)}`
+					)
 					assert.equal(error.stage, "config")
 					assert.ok(
 						error.reason instanceof DbConfigRefused,
@@ -225,11 +228,11 @@ export const dbLayerMakeRefusesAtStageConfigExactlyTheProcessEnvironmentsThatSet
 					}
 					assert.ok(Exit.isFailure(exit), "PGREPLICATION builds a layer")
 					const error = Cause.squash(exit.cause)
-					assert.ok(error instanceof OpenError, `the environment fails with ${String(error)}`)
+					assert.ok(error instanceof LayerError, `the environment fails with ${String(error)}`)
 					assert.equal(error.stage, "config")
 					assertThat(
 						error.reason,
-						eq<OpenReason>(new ConnectionEnvironmentRefused({ variable: "PGREPLICATION" })),
+						eq<LayerReason>(new ConnectionEnvironmentRefused({ variable: "PGREPLICATION" })),
 						"the environment's refusal names PGREPLICATION and carries no value"
 					)
 					k.note("refused PGREPLICATION set")
@@ -444,8 +447,8 @@ export const dbLayerMakeJudgesATokenAtStageTokenBeforeAnyConnectionNoToken68ATok
 			},
 			{
 				file: "packages/grizzle/src/adapter/errors/execution.ts",
-				original: '\treason._tag === "VerifierUnavailable" ? "safe" : "never"',
-				replacement: '\t"never"',
+				original: '\tVerifierUnavailable: "safe",',
+				replacement: '\tVerifierUnavailable: "never",',
 				why: "Db.open's OpenError of an unavailable verifier says never to retry, as a refused token's does."
 			},
 			{

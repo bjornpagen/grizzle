@@ -51,6 +51,7 @@ import {
 	type ConnectRefused,
 	type DriftCheckReason,
 	type DriftReason,
+	MigratorAdviceUnloaded,
 	MigratorPreloads,
 	OrphansUnadopted,
 	OwnedByAnother,
@@ -80,7 +81,6 @@ import {
 
 import { ownSettingsQuery, type StoredSetting } from "#adapter/admission/roles.ts"
 import { toResult } from "#adapter/engine.ts"
-import { AdviceUnloaded } from "#adapter/errors/execution.ts"
 import { lockedStep, lockHeld, type TriedLock } from "#adapter/migrate/apply-lock.ts"
 import {
 	adviceSet,
@@ -193,7 +193,7 @@ import type { DeploySnapshot, LedgerState, LedgerStatements } from "#compiler/pl
  *    ledger and its proofs, each statement apart. Where a schema's snapshot records its planAdvice `pinned`
  *    (requiredAdvice, libraryRefusal), the session must have loaded the library, by the modules its backend loaded, and its
  *    role must store no session_preload_libraries of its own, so that every login's session, which takes the
- *    database's and the server's, loads it too (AdviceUnloaded, MigratorPreloads): a statement the server plans without
+ *    database's and the server's, loads it too (MigratorAdviceUnloaded, MigratorPreloads): a statement the server plans without
  *    it ignores the advice grizzle carries, and a function's advice is parsed as its CREATE FUNCTION runs only where the
  *    library is loaded. Where it is `absent`, neither is required, and no file's transaction sets advice (`advised`). Its answers are judged for each schema in the order given:
  *    - Identity. Migrations run as the migration identity, which owns the schema: the role that connects, whatever its
@@ -617,7 +617,7 @@ const requiredAdvice = (checked: ReadonlyArray<Checked>): PlanAdvice =>
 /**
  * The survey's refusal of the migration session by the libraries it loads, under the PlanAdvice it holds it to
  * (requiredAdvice), from whether its backend loaded pg_plan_advice and its role's own stored
- * settings: under `pinned`, a session that did not load the library (AdviceUnloaded), then a role that stores its own
+ * settings: under `pinned`, a session that did not load the library (MigratorAdviceUnloaded), then a role that stores its own
  * session_preload_libraries (MigratorPreloads), none where the session speaks for every login's, a login's own
  * settings being the snapshot's (admission/roles.ts), none of them this, so its sessions load what the database's
  * setting and the server's load, as this one does where its role stores none; under `absent`, none, the database
@@ -627,12 +627,12 @@ const libraryRefusal: {
 	readonly [M in PlanAdvice]: (
 		adviceLoaded: boolean,
 		own: ReadonlyArray<StoredSetting>
-	) => Option.Option<AdviceUnloaded | MigratorPreloads>
+	) => Option.Option<MigratorAdviceUnloaded | MigratorPreloads>
 } = {
 	pinned: (adviceLoaded, own) => {
 		const preloads = Arr.filter(own, (setting) => setting.parameter === sessionPreloads)
 		return !adviceLoaded
-			? Option.some(new AdviceUnloaded())
+			? Option.some(new MigratorAdviceUnloaded())
 			: Arr.isReadonlyArrayNonEmpty(preloads)
 				? Option.some(new MigratorPreloads({ settings: preloads }))
 				: Option.none()

@@ -1,6 +1,6 @@
 import { Effect, Layer, type Redacted, Ref, Scope } from "effect"
 import { CredentialRefused } from "#adapter/errors/credential.ts"
-import type { OpenError } from "#adapter/errors/execution.ts"
+import type { LayerError } from "#adapter/errors/execution.ts"
 import { DbLayer, LiveSource } from "#adapter/public/layer.ts"
 import type {
 	RoleSecret,
@@ -32,7 +32,7 @@ import type { SubstrateShape } from "#test/support/substrate/substrate.ts"
  */
 export type SourcedLayer<L, C extends ServedClock> = Layer.Layer<
 	DbLayerOf<L, C>,
-	OpenError,
+	LayerError,
 	Exclude<LiveOf<L>, LiveSourceService<LoginBase<L>>>
 >
 

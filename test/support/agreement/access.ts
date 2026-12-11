@@ -87,7 +87,7 @@ import {
  *   role's DbLayer and its error OpenError;
  * - DbLayer.make, over a drawn transport (TLS holding its password credential, or the server's Unix socket alone),
  *   without verify typechecks exactly when no role of the login declares a context, and with verify exactly when one
- *   does, its layer providing exactly the DbLayer of each of the login's roles, failing with OpenError;
+ *   does, its layer providing exactly the DbLayer of each of the login's roles, failing with LayerError;
  * - a program over a role matching a drawn context, a member of a workload over the role as a query or as a ChangeSet's
  *   read-back, typechecks exactly when the engine compiles it for the role, and so does one whose rule a branch chose,
  *   the rule matching the context or one matching none, which reads the context whichever branch ran;
@@ -1305,7 +1305,7 @@ const blockOf = (c: AccessCase, i: number): ReadonlyArray<string> => {
 					"// @ts-expect-error -- refused: no role of the login declares a token's context, so its layer takes no verify"
 				]),
 		`export const n${i} = DbLayer.make({ ${connectionSource[spec.transport]}, login: S${i}, verify })`,
-		`export type y${i} = Expect<Equals<typeof ${Arr.some(verdict.reads, (x) => x) ? "n" : "m"}${i}, Layer.Layer<${services}, OpenError>>>`,
+		`export type y${i} = Expect<Equals<typeof ${Arr.some(verdict.reads, (x) => x) ? "n" : "m"}${i}, Layer.Layer<${services}, LayerError>>>`,
 		...(verdict.opener ? [] : [openerDirective(spec.opener)]),
 		`export const w${i} = Db.open(${openerSource(spec, i)}, ${verdict.reads[0] ? '{ token: "token" }' : "{}"})`,
 		...(verdict.options ? [] : [optionDirective(spec.options)]),

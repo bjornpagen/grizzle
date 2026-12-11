@@ -824,6 +824,15 @@ relative to the repository root; engine paths are under `packages/engine/src/`.
   (`adapter/apply/run.ts:252` boundWrite's `{ kind: "rejected" }`, through encodedInputs `:444`) until hostRejection
   (`:1084`) makes it an InvariantRejected. Fix: boundWrite fails with InvariantRejected itself, deleting HostInputs'
   rejected arm and hostRejection.
+- **LAYER-REASON-SUBSETS.** LayerError is one class over LayerReason for both layers, so LiveSource.layer's error
+  admits LiveSourceMissing (`adapter/live/layer.ts` liveSourceOf, met only by DbLayer.make, which requires the source)
+  and CompileError, which its build (`adapter/pool/live.ts` liveSourceLayer) never makes. Found by a Neon review of
+  R3-FAILURES's LayerError split. Fix: LayerError parameterized by its reasons, as TransientFailure is, each layer
+  typed by the subset it builds.
+- **OPEN-STAGE-SCHEMA.** OpenStage `schema` holds AttestationRefused, a caller's attested facts refused as they
+  decode, and CompileError, a value handed Db.open that is no served role (`adapter/pool/served.ts` noToken), though
+  Db.open compiles nothing; the second reuses the compiler's error for a boundary input. Found by the same review.
+  Fix: an open-input refusal of its own, and stages that name what Db.open does (its input, its token, its facts).
 
 - **CLOSED-PATTERN-ADMITTED.** A closed relation's str.pattern values are admitted where the relation is checked
   (`check/closed.ts` payloadPatterns), but its rows keep each as a text literal (`analysis/schema.ts` #cells), so the

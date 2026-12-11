@@ -18,7 +18,7 @@ import {
 	Result
 } from "effect"
 import type { OnceCalls, WrittenOutcome } from "#adapter/db/handles.ts"
-import { OpenError } from "#adapter/errors/execution.ts"
+import { LayerError } from "#adapter/errors/execution.ts"
 import type { ServedRefusal } from "#adapter/public/compile.ts"
 import { predicateTable, type ScalarExpr } from "#compiler/ir/expr.ts"
 import { lawColumnGuard } from "#compiler/ir/law.ts"
@@ -545,7 +545,7 @@ const appliedFacts = (change: OnceCalls, facts: unknown) => {
  * included), or its rows or the read's failure.
  */
 type Head =
-	| { readonly kind: "refused"; readonly refusal: ServedRefusal | OpenError }
+	| { readonly kind: "refused"; readonly refusal: ServedRefusal | LayerError }
 	| { readonly kind: "read"; readonly rows: Result.Result<ReadonlyArray<unknown>, CallError> }
 
 const verdict = (

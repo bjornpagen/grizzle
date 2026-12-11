@@ -6,7 +6,7 @@ import { boolean, element, type Gen, int, constant } from "@bjornpagen/testing/g
 import type { Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Record as Rec, type Scope } from "effect"
 import { openServed } from "#adapter/db/served.ts"
-import type { OpenError } from "#adapter/errors/execution.ts"
+import type { OpenError, LayerError } from "#adapter/errors/execution.ts"
 import type { CompileError, TransientTag } from "#compiler/core/errors.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
 import type { WriteOutcome } from "#compiler/live/index.ts"
@@ -319,7 +319,13 @@ export const runRaces = (
 	c: Case<BookingFeature>
 ): Effect.Effect<
 	void,
-	CompileError | SqlError | TransactionRolledBack | OpenError | PsqlProcessError | SerialRaceFailed,
+	| CompileError
+	| SqlError
+	| TransactionRolledBack
+	| LayerError
+	| OpenError
+	| PsqlProcessError
+	| SerialRaceFailed,
 	Substrate | Scope.Scope
 > =>
 	Effect.gen(function* () {
@@ -585,7 +591,13 @@ export const runSeatRaces = (
 	c: Case<SeatFeature>
 ): Effect.Effect<
 	void,
-	CompileError | SqlError | TransactionRolledBack | OpenError | PsqlProcessError | SerialRaceFailed,
+	| CompileError
+	| SqlError
+	| TransactionRolledBack
+	| LayerError
+	| OpenError
+	| PsqlProcessError
+	| SerialRaceFailed,
 	Substrate | Scope.Scope
 > =>
 	Effect.gen(function* () {

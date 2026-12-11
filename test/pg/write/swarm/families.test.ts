@@ -9,7 +9,7 @@ import { recorded, steeredAtList } from "@bjornpagen/testing/gen"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Option, Result } from "effect"
 import { memberCalls } from "#adapter/db/handles.ts"
-import { OpenError } from "#adapter/errors/execution.ts"
+import { LayerError } from "#adapter/errors/execution.ts"
 import { isCompileError } from "#compiler/core/errors.ts"
 import { type LawId } from "#compiler/core/ids.ts"
 import { namedLaws } from "#compiler/runtime/law-entry.ts"
@@ -89,7 +89,7 @@ export const theFamilyWriterUnderASwarmEveryLawfulChangeSetStoresTheReferencesRo
 										return assert.fail(`${stated}, compiled`)
 									}
 									const refused = fromQuery.failure
-									if (refused instanceof OpenError) {
+									if (refused instanceof LayerError) {
 										return assert.fail(`${stated}, failed with ${refused._tag}: ${refused.message}`)
 									}
 									const error = refused.error
@@ -111,7 +111,7 @@ export const theFamilyWriterUnderASwarmEveryLawfulChangeSetStoresTheReferencesRo
 								const loaded = yield* Effect.result(db.load({ step: changes }))
 								if (Result.isFailure(loaded)) {
 									const refused = loaded.failure
-									if (refused instanceof OpenError) {
+									if (refused instanceof LayerError) {
 										return assert.fail(`${label} failed with ${refused._tag}: ${refused.message}`)
 									}
 									const error = refused.error

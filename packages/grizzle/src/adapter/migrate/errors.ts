@@ -2,7 +2,6 @@ import { isAsciiDigits } from "@bjornpagen/grizzle-text/text"
 import { Array as Arr, Data, Formatter, Option, type Redacted, String as Str } from "effect"
 import type { DriftMismatch } from "#adapter/admission/drift.ts"
 import type { StoredSetting } from "#adapter/admission/roles.ts"
-import type { AdviceUnloaded } from "#adapter/errors/execution.ts"
 import type {
 	BeginRefused,
 	CatalogRowRefused,
@@ -462,6 +461,19 @@ export class BlockSizeMismatched extends Data.TaggedError("BlockSizeMismatched")
 }> {
 	override get message(): string {
 		return `the server's block_size is ${this.observed} bytes, where every bound grizzle holds a key and a row to was derived from ${String(this.required)}, PostgreSQL's default`
+	}
+}
+
+/**
+ * The migration's session does not load pg_plan_advice, as its survey reads the library list of the database's and the
+ * server's preloads (session_preload_libraries, shared_preload_libraries): a login's session, which loads what this one
+ * does (its own settings stating none), would plan every statement grizzle sends by its own costs, the advice it
+ * carries ignored, and every call of it would be refused by the snapshot guard (execution.ts AdviceUnloaded). Nothing
+ * ran: a superuser loads the library for the database or the server.
+ */
+export class MigratorAdviceUnloaded extends Data.TaggedError("MigratorAdviceUnloaded") {
+	override get message(): string {
+		return "the migration's session does not load pg_plan_advice: a superuser loads it for the database (ALTER DATABASE ... SET session_preload_libraries = 'pg_plan_advice') or the server (shared_preload_libraries = 'pg_plan_advice')"
 	}
 }
 
@@ -1528,7 +1540,7 @@ export type ApplyReason =
 	| SurveyFailed
 	| StackTooShallow
 	| BlockSizeMismatched
-	| AdviceUnloaded
+	| MigratorAdviceUnloaded
 	| MigratorPreloads
 	| LockTableShort
 	| RoleUnread
@@ -1594,7 +1606,7 @@ const stageOf = {
 	SurveyFailed: "owner",
 	StackTooShallow: "stack",
 	BlockSizeMismatched: "blocks",
-	AdviceUnloaded: "advice",
+	MigratorAdviceUnloaded: "advice",
 	MigratorPreloads: "advice",
 	LockTableShort: "locks",
 	RoleUnread: "owner",
@@ -1746,7 +1758,7 @@ const fixOf = (reason: MigrateReason): MigrateFix => {
 			return "stack"
 		case "BlockSizeMismatched":
 			return "blocks"
-		case "AdviceUnloaded":
+		case "MigratorAdviceUnloaded":
 		case "MigratorPreloads":
 			return "advice"
 		case "WalLevelMinimal":
@@ -1862,7 +1874,7 @@ export class MigrateError<R extends MigrateReason = MigrateReason> extends Data.
 			case "LocksUnread":
 			case "StackTooShallow":
 			case "BlockSizeMismatched":
-			case "AdviceUnloaded":
+			case "MigratorAdviceUnloaded":
 			case "MigratorPreloads":
 			case "RoleUnread":
 			case "NamespaceUnread":
@@ -1950,7 +1962,7 @@ export class MigrateError<R extends MigrateReason = MigrateReason> extends Data.
 			case "LocksUnread":
 			case "StackTooShallow":
 			case "BlockSizeMismatched":
-			case "AdviceUnloaded":
+			case "MigratorAdviceUnloaded":
 			case "MigratorPreloads":
 			case "RoleUnread":
 			case "OwnerUnread":
@@ -2031,7 +2043,7 @@ export class MigrateError<R extends MigrateReason = MigrateReason> extends Data.
 			}
 			case "StackTooShallow":
 			case "BlockSizeMismatched":
-			case "AdviceUnloaded":
+			case "MigratorAdviceUnloaded":
 			case "MigratorPreloads":
 			case "LockTableShort":
 			case "OwnedByAnother":

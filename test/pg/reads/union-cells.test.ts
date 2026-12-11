@@ -4,7 +4,7 @@ import { set } from "@bjornpagen/testing/oracle"
 import { type Case as CaseOf, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Option, Record as Rec, Result } from "effect"
 import { memberCalls } from "#adapter/db/handles.ts"
-import { OpenError } from "#adapter/errors/execution.ts"
+import { LayerError } from "#adapter/errors/execution.ts"
 import { isCompileError } from "#compiler/core/errors.ts"
 import { codeOf } from "#compiler/ir/codes.ts"
 import { queryOver } from "#compiler/query/build/query.ts"
@@ -94,7 +94,7 @@ export const unionCellsDecodesAUnionsRowsToExactlyTheRecordsItsArmsDecodeToEachR
 											"a literal against the numeric field is compiled"
 										)
 										assert.ok(
-											!(refused.failure instanceof OpenError),
+											!(refused.failure instanceof LayerError),
 											Formatter.format(refused.failure)
 										)
 										const error = refused.failure.error

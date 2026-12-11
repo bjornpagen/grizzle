@@ -1,4 +1,4 @@
-import { defined } from "@bjornpagen/testing/assert"
+import { assert, defined } from "@bjornpagen/testing/assert"
 import { element, type Gen } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect, Predicate, Result } from "effect"
 import { applyOnSession } from "#adapter/migrate/apply.ts"
@@ -11,6 +11,7 @@ import {
 } from "#adapter/wire/batch.ts"
 import { sealRefused } from "#adapter/wire/pool.ts"
 import { identifierOf, identity } from "#compiler/core/identity.ts"
+import { sqlstates } from "#compiler/core/sqlstate.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
 import { noAdvice } from "#compiler/sql/advice.ts"
 import { firstCodes } from "#test/support/compile.ts"
@@ -62,10 +63,11 @@ export const adviceCases: Gen<AdviceCase> = (source) => ({
 })
 
 /**
- * What a case ends in: what it ran, ran whole; or refused before anything ran, by the seal's or the survey's
- * AdviceUnloaded or the survey's MigratorPreloads. A run reads any other refusal by its tag, which no case expects.
+ * What a case ends in: what it ran, ran whole; or refused before anything ran, by the seal's AdviceUnloaded, the
+ * survey's MigratorAdviceUnloaded or its MigratorPreloads. A run reads any other refusal by its tag, which no case
+ * expects.
  */
-type AdviceOutcome = "ran" | "AdviceUnloaded" | "MigratorPreloads"
+type AdviceOutcome = "ran" | "AdviceUnloaded" | "MigratorAdviceUnloaded" | "MigratorPreloads"
 
 /**
  * The specification: a session that did not load pg_plan_advice runs nothing, whatever its settings say; a session
@@ -78,7 +80,7 @@ export const expectedOf = (x: AdviceCase): AdviceOutcome => {
 			return "ran"
 		case "unloaded":
 		case "spoofed":
-			return "AdviceUnloaded"
+			return x.path === "migrate" ? "MigratorAdviceUnloaded" : "AdviceUnloaded"
 		case "ownSetting":
 			return x.path === "migrate" ? "MigratorPreloads" : "ran"
 	}
@@ -192,8 +194,15 @@ export const runCase = (x: AdviceCase) =>
 					Effect.catchTag("ServerError", (failure) => failure.pipe(sealRefused, Effect.fail)),
 					Effect.result
 				)
-				if (Result.isFailure(sealing) && sealing.failure._tag !== "AdviceUnloaded") {
-					return yield* Effect.die(sealing.failure)
+				if (Result.isFailure(sealing)) {
+					if (sealing.failure._tag !== "AdviceUnloaded") {
+						return yield* Effect.die(sealing.failure)
+					}
+					assert.equal(
+						sealing.failure.error.sqlstate,
+						sqlstates.grizzleAdviceUnloaded,
+						"the seal's refusal keeps its report"
+					)
 				}
 				const outcome: string = Result.isFailure(sealing)
 					? sealing.failure._tag

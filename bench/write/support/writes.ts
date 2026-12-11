@@ -13,7 +13,12 @@ import { fitWrite, hostRejection, inputApplyError, runWrite } from "#adapter/app
 import { dbChangeFrame, type ServedDbContext } from "#adapter/db/context.ts"
 import { variantOf, type WrittenOutcome } from "#adapter/db/handles.ts"
 import { fromEngine, toResult } from "#adapter/engine.ts"
-import { type ApplyError, OpenError, TransportFailure } from "#adapter/errors/execution.ts"
+import {
+	type ApplyError,
+	type LayerError,
+	OpenError,
+	TransportFailure
+} from "#adapter/errors/execution.ts"
 import type { ServedRefusal } from "#adapter/public/compile.ts"
 import { snapshotCompiled } from "#adapter/served/compile.ts"
 import { boundReads, type CompiledEntry, compiledWrite } from "#adapter/served/forms.ts"
@@ -204,7 +209,7 @@ const servedRoleOf = (
 	})
 
 /** Whether a refusal of opening a served Db is the compile's of the login's own served file, a defect of the setup. */
-const isServedRefusal = (error: ServedRefusal | OpenError): error is ServedRefusal =>
+const isServedRefusal = (error: ServedRefusal | LayerError | OpenError): error is ServedRefusal =>
 	!(error instanceof OpenError)
 
 /**
@@ -218,7 +223,7 @@ const isServedRefusal = (error: ServedRefusal | OpenError): error is ServedRefus
 export const openDb = Effect.fn("openDb")(function* <F>(
 	fixture: Fixture<F>,
 	role: AnyLoginRole
-): Effect.fn.Return<OpenedDb, OpenError, Scope.Scope> {
+): Effect.fn.Return<OpenedDb, LayerError | OpenError, Scope.Scope> {
 	const db = yield* Effect.catchIf(
 		openServedDb(fixture.installed, role, {}),
 		isServedRefusal,
@@ -235,7 +240,7 @@ export const openDb = Effect.fn("openDb")(function* <F>(
 export const openFull = <F>(
 	fixture: Fixture<F>,
 	value: Parameters<typeof fullWorld>[0]
-): Effect.Effect<OpenedDb, OpenError, Scope.Scope> =>
+): Effect.Effect<OpenedDb, LayerError | OpenError, Scope.Scope> =>
 	openDb(fixture, writingWorld(value, {}, [], fixture.writes).server.roles.app)
 
 /**

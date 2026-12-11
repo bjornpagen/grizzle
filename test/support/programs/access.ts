@@ -29,7 +29,7 @@ export { Db } from "#adapter/public/db.ts"
 export { DbLayer } from "#adapter/public/layer.ts"
 export { served } from "#adapter/served/served.ts"
 export type { WriteListOf } from "#index.ts"
-export type { OpenError } from "#adapter/public/errors.ts"
+export type { LayerError, OpenError } from "#adapter/public/errors.ts"
 export {
 	Account,
 	AccountNames,

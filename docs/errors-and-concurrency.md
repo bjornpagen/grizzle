@@ -330,7 +330,8 @@ the laws judge. A code is a storage detail of one installation: a preview binds 
 gives handles alone, so its rows are the same whatever codes an installation holds
 (test/pg/write/preview/preview.test.ts holds them to a fresh installation's and to one migrated past a dropped handle).
 
-**Errors**: `DbLayer.make` and `Db.open` fail with `OpenError` in the Effect's error channel; every call of a member
+**Errors**: `DbLayer.make` and `LiveSource.layer` fail with `LayerError`, at startup, and `Db.open` with `OpenError`, in
+the Effect's error channel; every call of a member
 fails with its `CallError`, by its `_tag`:
 
 | `_tag`          | `retry` | What happened                                                                                                   |
@@ -350,10 +351,10 @@ fails with its `CallError`, by its `_tag`:
 | `failed`        | `never` | the server refused a statement, or answered rows grizzle cannot read                                            |
 | `route`         | `never` | over HTTP, no served member at the path                                                                         |
 
-- **`OpenError`**'s `reason` is what happened, a tagged value, so `Effect.catchReason`, `catchReasons` and
+- **`LayerError`** and **`OpenError`**: each one's `reason` is what happened, a tagged value, so `Effect.catchReason`, `catchReasons` and
   `unwrapReason` reach it; `stage` follows from the reason, and `message` is a sentence naming it. Every error and
   reason class is exported as a value, the class grizzle builds it with, so a test of your code builds the exact value
-  an open fails with, never a cast. Your `password` or `bearer` Effect fails with `CredentialRefused` where its provider refuses the role a credential, or
+  a layer or an open fails with, never a cast. Your `password` or `bearer` Effect fails with `CredentialRefused` where its provider refuses the role a credential, or
   `CredentialUnavailable` where its provider could not answer now, and your `verify` with
   `TokenRefused` where its verifier refuses the token, or `VerifierUnavailable` where none could judge it now (the
   verifier's service down or unreachable): `OpenError`'s `retry` is `safe` for that one reason and `never` for every
@@ -460,14 +461,20 @@ fails with its `CallError`, by its `_tag`:
 <details>
 <summary>Every error reason</summary>
 
-**`OpenError`**, by stage:
+**`LayerError`**, by stage, each a refusal of the configuration or the served file that the same build meets again:
 
 | Stage        | Reason                                                                                                                                                                                                                                                                                                              |
 | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `config`     | `DbConfigRefused`; `ConnectionEnvironmentRefused`, a process environment that sets `PGREPLICATION`; `ServedLoginRefused`, a `DbLayer` handed the served file of another login; `LiveSourceMissing`, a `DbLayer` of a login that serves a read where no `LiveSource.layer` of its installation is provided                                                                                                                                                                                                                |
+| `schema`     | `CompileError`, a served file whose forms its own compile would not bind, or whose role name the naming door refuses                                                                                                                                                                                              |
+
+**`OpenError`**, by stage:
+
+| Stage        | Reason                                                                                                                                                                                                                                                                                                              |
+| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `role`       | `RoleOutsideLayers`                                                                                                                                                                                                                                                                                                 |
 | `token`      | `TokenMalformed`, a token that is no token68 (a JWT is one), refused before `verify` runs; `TokenUnmatched`, a token where the role declares no token's context or none where it declares one, refused before `verify` runs; `TokenRefused`, `verify`'s refusal or throw (the throw is its `cause`); `VerifierUnavailable`, `verify` unable to judge the token now, the one reason whose `retry` is `safe`; `PayloadRefused`, a verified payload that is no object, whatever contexts the role reads; `ClaimRefused`, a payload that does not decode through the role's contexts; `ExpiryRefused`, an `exp` that is no number of seconds since the epoch whose milliseconds are finite |
-| `schema`     | `CompileError`; `AttestationRefused`, attested facts that are not one fact of each of the role's attested contexts, each decoding through its context |
+| `schema`     | `CompileError`, a value handed `Db.open` that is no served role or whose options do not parse; `AttestationRefused`, attested facts that are not one fact of each of the role's attested contexts, each decoding through its context |
 
 `Db.open` contacts nothing, so a connection that can't be had is the first call's failure, never the open's.
 

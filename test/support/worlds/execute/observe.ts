@@ -1,6 +1,6 @@
 import { Array as Arr, Effect, Record as Rec } from "effect"
 import type { WrittenOutcome } from "#adapter/db/handles.ts"
-import type { ApplyError, OpenError, ReadError } from "#adapter/errors/execution.ts"
+import type { ApplyError, LayerError, OpenError, ReadError } from "#adapter/errors/execution.ts"
 import type { StaleReason } from "#adapter/errors/failures.ts"
 import type { LawId, RelationIdent } from "#compiler/core/ids.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"
@@ -86,9 +86,12 @@ const openStageOf = (error: OpenError): ModelOpenStage | undefined => {
 	return isOpenStage(error.stage) ? error.stage : undefined
 }
 
-/** A refused Db.open at the stage grizzle reports; any other stage is a defect. */
-export const openRefused = (error: OpenError, verifyCalls: 0 | 1): Effect.Effect<Observation> => {
-	const stage = openStageOf(error)
+/** A refused Db.open at the stage grizzle reports; any other stage, and a layer's refusal, is a defect. */
+export const openRefused = (
+	error: LayerError | OpenError,
+	verifyCalls: 0 | 1
+): Effect.Effect<Observation> => {
+	const stage = error._tag === "OpenError" ? openStageOf(error) : undefined
 	return stage === undefined
 		? defect(`an open refused at ${error.stage} by ${error.reason._tag}`, error)
 		: Effect.succeed({ kind: "open-refused", stage, verifyCalls })

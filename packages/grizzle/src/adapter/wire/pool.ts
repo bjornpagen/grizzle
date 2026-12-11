@@ -196,7 +196,9 @@ interface Opened {
  * no session of the server can lease, and any other refusal the server's.
  */
 export const sealRefused = (failure: ServerError): AdviceUnloaded | ServerError =>
-	failure.sqlstate === sqlstates.grizzleAdviceUnloaded ? new AdviceUnloaded() : failure
+	failure.sqlstate === sqlstates.grizzleAdviceUnloaded
+		? new AdviceUnloaded({ error: failure })
+		: failure
 
 /**
  * A session's first lease's read: its reap window and its seal (engine physical/ddl/session.ts), in one flight, before

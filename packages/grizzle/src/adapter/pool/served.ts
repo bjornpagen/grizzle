@@ -16,7 +16,7 @@ import {
 } from "#adapter/connection/config.ts"
 import { startupVariableSet } from "#adapter/connection/environment.ts"
 import { readHost } from "#adapter/engine.ts"
-import { OpenError } from "#adapter/errors/execution.ts"
+import { LayerError, OpenError } from "#adapter/errors/execution.ts"
 import {
 	ConnectionEnvironmentRefused,
 	DbConfigRefused,
@@ -257,21 +257,21 @@ interface ParsedDbConfig extends ParsedConnection {
 	readonly verify: VerifySetting
 }
 
-/** A layer config's refusal of `fault`: OpenError{stage: "config"}. */
-export const refusedConfig = (fault: SettingFault): OpenError =>
-	new OpenError({ reason: new DbConfigRefused(fault) })
+/** A layer config's refusal of `fault`: LayerError{stage: "config"}. */
+export const refusedConfig = (fault: SettingFault): LayerError =>
+	new LayerError({ reason: new DbConfigRefused(fault) })
 
 /**
  * A layer's config, a DbConfig or a LiveSource config, parsed once where it is given: its connection, the block at
  * `where` with its own `extras` (connection/config.ts parseConnection), then its own settings, `own`; a refusal is
- * OpenError{stage: "config"}.
+ * LayerError{stage: "config"}.
  */
 export const parsedConfig = <E, O>(
 	block: DbConnection,
 	where: SettingPath,
 	extras: BlockSettings<E>,
 	own: () => Result.Result<O, SettingFault>
-): Result.Result<ParsedConnection & E & O, OpenError> =>
+): Result.Result<ParsedConnection & E & O, LayerError> =>
 	parseConnection(block, where, extras).pipe(
 		Result.flatMap((parsed) => Result.map(own(), (settings) => ({ ...parsed, ...settings }))),
 		Result.mapError(refusedConfig)
@@ -283,9 +283,9 @@ export const parsedConfig = <E, O>(
  * in (loginEnvironment), then `layerOf` the parsed config.
  */
 export const configLayer = <P, A, E, R>(
-	read: Result.Result<P, OpenError>,
+	read: Result.Result<P, LayerError>,
 	layerOf: (parsed: P) => Layer.Layer<A, E, R>
-): Layer.Layer<A, OpenError | E, R> =>
+): Layer.Layer<A, LayerError | E, R> =>
 	Layer.unwrap(
 		Effect.gen(function* () {
 			const parsed = yield* Effect.fromResult(read)
@@ -387,10 +387,10 @@ const sessionRoles = (
 				: Result.succeed(roles)
 	)
 
-/** The DbConfig given to DbLayer.make, parsed once (parsedConfig); a refusal is OpenError{stage: "config"}. */
+/** The DbConfig given to DbLayer.make, parsed once (parsedConfig); a refusal is LayerError{stage: "config"}. */
 export const parseServedConfig = <L extends AnyLogin>(
 	config: DbConfigShape<L>
-): Result.Result<ParsedDbConfig, OpenError> =>
+): Result.Result<ParsedDbConfig, LayerError> =>
 	parsedConfig(config, dbConfig, servedLoginSettings, () => ownSettings(config))
 
 /**
@@ -427,7 +427,7 @@ const sessionBounds = (
  */
 const makeServedSessions = Effect.fn("makeServedSessions")(function* <L>(
 	config: ParsedDbConfig
-): Effect.fn.Return<ServedSessions, OpenError, Scope.Scope | LiveOf<L>> {
+): Effect.fn.Return<ServedSessions, LayerError, Scope.Scope | LiveOf<L>> {
 	const login = yield* Effect.fromResult(
 		loadServed(config.login.file, config.login.name, config.roles)
 	)
@@ -459,7 +459,7 @@ const makeServedSessions = Effect.fn("makeServedSessions")(function* <L>(
  */
 const liveSubscriptions = <L>(
 	login: LoadedLogin
-): Effect.Effect<Subscriptions, OpenError, LiveOf<L> | Scope.Scope> => {
+): Effect.Effect<Subscriptions, LayerError, LiveOf<L> | Scope.Scope> => {
 	switch (login.live.kind) {
 		case "none":
 			return Effect.succeed(unsourced)
@@ -470,14 +470,14 @@ const liveSubscriptions = <L>(
 
 /**
  * The process environment the layer's sessions would start in, read where pg reads it, which sets no startup variable
- * that reaches a login's session (connection/environment.ts): one it sets is OpenError{stage: "config"}.
+ * that reaches a login's session (connection/environment.ts): one it sets is LayerError{stage: "config"}.
  */
-const loginEnvironment: Effect.Effect<void, OpenError> = Effect.flatMap(
+const loginEnvironment: Effect.Effect<void, LayerError> = Effect.flatMap(
 	Effect.sync(() => startupVariableSet()),
 	Option.match({
 		onNone: () => Effect.void,
 		onSome: (variable) =>
-			Effect.fail(new OpenError({ reason: new ConnectionEnvironmentRefused({ variable }) }))
+			Effect.fail(new LayerError({ reason: new ConnectionEnvironmentRefused({ variable }) }))
 	})
 )
 
@@ -485,12 +485,12 @@ const loginEnvironment: Effect.Effect<void, OpenError> = Effect.flatMap(
  * The DbLayer of a DbConfig: the config parsed once, where DbLayer.make is given it, so a layer built again never reads
  * the caller's config again; then, each time the layer is built, its refusal, the process environment its sessions
  * would start in (loginEnvironment), then the service built in the layer's scope, stored under its login's key. Either
- * refusal is OpenError{stage: "config"}. The key is the file's base, the login's name, which loading holds to the
+ * refusal is LayerError{stage: "config"}. The key is the file's base, the login's name, which loading holds to the
  * file's, and the clock its served login was built for (served/served.ts ServedLoginRead).
  */
 export const servedLayer = <const L extends AnyLogin, const C extends ServedClock>(
 	config: DbConfigShape<L> & { readonly login: ServedLogin<L, C> }
-): Layer.Layer<DbLayerOf<L, C>, OpenError, LiveOf<L>> =>
+): Layer.Layer<DbLayerOf<L, C>, LayerError, LiveOf<L>> =>
 	configLayer(parseServedConfig(config), (parsed) =>
 		Layer.effect(
 			sessionsKey<DbLayerOf<L, C>>(parsed.login.base, parsed.login.name, parsed.login.clock),

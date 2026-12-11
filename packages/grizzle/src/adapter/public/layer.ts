@@ -1,5 +1,5 @@
 import type * as Layer from "effect/Layer"
-import type { OpenError } from "#adapter/errors/execution.ts"
+import type { LayerError } from "#adapter/errors/execution.ts"
 import { liveSourceLayer } from "#adapter/pool/live.ts"
 import { servedLayer } from "#adapter/pool/served.ts"
 import type {
@@ -30,7 +30,7 @@ import type { AnyLogin } from "#compiler/plan/common.ts"
  * credentials, the pool's bounds, and the verify that turns a Db's token into its claims. grizzle states no number of
  * its own: every bound is the caller's, and none it does not name exists (no retry, no connect, statement or
  * acquisition deadline, no idle timeout). The config is parsed once, where it is given: one no connection can use fails
- * the layer with OpenError{stage: "config"}, as does an environment that sets a connection option grizzle cannot
+ * the layer with LayerError{stage: "config"}, as does an environment that sets a connection option grizzle cannot
  * override (connection/environment.ts) and a served file of another login than its name. Build the layer once per
  * process, on the process's one runtime, never per request: building it reads the served file once and rebuilds what
  * runs its programs, compiling nothing, and creates the login's session pool, which lives as long as the layer, serves
@@ -105,7 +105,7 @@ export type {
 export const DbLayer: DbLayerConstructor = {
 	make: <const L extends AnyLogin, const C extends ServedClock>(
 		config: DbConfig<L> & { readonly login: ServedLogin<L, C> }
-	): Layer.Layer<DbLayerOf<L, C>, OpenError, LiveOf<L>> => servedLayer(config)
+	): Layer.Layer<DbLayerOf<L, C>, LayerError, LiveOf<L>> => servedLayer(config)
 }
 
 /**
@@ -119,5 +119,5 @@ export const DbLayer: DbLayerConstructor = {
 export const LiveSource: LiveSourceConstructor = {
 	layer: <const L extends AnyLogin>(
 		config: LiveSourceConfigShape<L>
-	): Layer.Layer<LiveSourceService<LoginBase<L>>, OpenError> => liveSourceLayer(config)
+	): Layer.Layer<LiveSourceService<LoginBase<L>>, LayerError> => liveSourceLayer(config)
 }

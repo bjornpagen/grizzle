@@ -160,7 +160,8 @@ export const theWriteOraclesJudgementPassesAFaithfulRealizationAndRefusesEveryPl
 								new ExecutionFailure({
 									reason: new ParamRejected({
 										param: { kind: "scalar", name: param },
-										patterns: [{ source: "^.{0,3}$", flags: "su" }]
+										patterns: [{ source: "^.{0,3}$", flags: "su" }],
+										error: serverError({ ...nothingReported, sqlstate: sqlstates.checkViolation })
 									})
 								}).pipe(Result.fail, verdict),
 								[]

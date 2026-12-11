@@ -34,7 +34,7 @@ import {
 	type Scope,
 	String as Str
 } from "effect"
-import type { OpenError } from "#adapter/public/errors.ts"
+import type { LayerError, OpenError } from "#adapter/public/errors.ts"
 import type { DbOf } from "#adapter/types/db.ts"
 import type { TransientTag } from "#compiler/core/errors.ts"
 import type { LawId } from "#compiler/core/ids.ts"
@@ -615,7 +615,7 @@ const openApp = (
 	name: GrizzleSession
 ): Effect.Effect<
 	{ readonly db: RacesDb; readonly actor: GrizzleActor },
-	OpenError,
+	LayerError | OpenError,
 	Substrate | Scope.Scope
 > =>
 	i.rig.servedWriter(
@@ -628,7 +628,11 @@ const openApp = (
 const connect = (
 	i: RaceInstall,
 	placed: ReadonlyArray<Placed>
-): Effect.Effect<Connected, OpenError | SqlError | PsqlProcessError, Substrate | Scope.Scope> =>
+): Effect.Effect<
+	Connected,
+	LayerError | OpenError | SqlError | PsqlProcessError,
+	Substrate | Scope.Scope
+> =>
 	Effect.gen(function* () {
 		const s = yield* Substrate
 		const dbs: Partial<Record<GrizzleSession, RacesDb>> = {}

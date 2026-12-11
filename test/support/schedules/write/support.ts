@@ -3,7 +3,7 @@ import { boolean, element, type Gen, int } from "@bjornpagen/testing/gen"
 import { Array as Arr, type Context, Effect, Option, Record as Rec, type Scope } from "effect"
 import { openServed } from "#adapter/db/served.ts"
 import { fromEngine } from "#adapter/engine.ts"
-import type { OpenError } from "#adapter/errors/execution.ts"
+import type { LayerError } from "#adapter/errors/execution.ts"
 import { type ServedRefusal, servedEntryOf, snapshotCompiled } from "#adapter/served/compile.ts"
 import { type LoadedChange, type LoadedMember, loadServed } from "#adapter/served/load.ts"
 import { builtLogin, ownLoginOver } from "#adapter/served/login.ts"
@@ -353,7 +353,7 @@ export const servedChanges = (
 	o: Opened,
 	role: ServerWriter,
 	programs: Readonly<Record<string, ChangeSetValue>>
-): Effect.Effect<ServedChanges, ServedRefusal | CompileError | OpenError> =>
+): Effect.Effect<ServedChanges, ServedRefusal | CompileError | LayerError> =>
 	Effect.gen(function* () {
 		const built = defined(builtLogin(o.rig.worlds.server), "the login server, built by login(...)")
 		const base = yield* fromEngine(built.base.content.owned())
@@ -401,7 +401,7 @@ export const servedChanges = (
 export const committedChanges = (
 	o: Opened,
 	role: ServerWriter
-): Effect.Effect<ReadonlyMap<string, RoleChange>, OpenError> =>
+): Effect.Effect<ReadonlyMap<string, RoleChange>, LayerError> =>
 	loadServed(o.rig.served.file, o.rig.served.name, { kind: "stems" }).pipe(
 		Effect.fromResult,
 		Effect.map((loaded) => {

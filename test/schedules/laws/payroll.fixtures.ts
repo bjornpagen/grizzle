@@ -6,7 +6,7 @@ import { constant, element, type Gen, int, weighted } from "@bjornpagen/testing/
 import type { Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Layer, type Scope } from "effect"
 import { openServed } from "#adapter/db/served.ts"
-import type { OpenError } from "#adapter/errors/execution.ts"
+import type { OpenError, LayerError } from "#adapter/errors/execution.ts"
 import type { ServedRefusal } from "#adapter/public/compile.ts"
 import type { CompileError, TransientTag } from "#compiler/core/errors.ts"
 import type { WriteOutcome } from "#compiler/live/index.ts"
@@ -155,6 +155,7 @@ export const runRace = (
 	| CompileError
 	| SqlError
 	| TransactionRolledBack
+	| LayerError
 	| OpenError
 	| PsqlProcessError
 	| SerialRaceFailed

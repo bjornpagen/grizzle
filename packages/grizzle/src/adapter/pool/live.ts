@@ -7,7 +7,7 @@ import {
 	type SettingPath
 } from "#adapter/connection/config.ts"
 import { readHost } from "#adapter/engine.ts"
-import { OpenError } from "#adapter/errors/execution.ts"
+import { LayerError } from "#adapter/errors/execution.ts"
 import type { SettingFault } from "#adapter/errors/failures.ts"
 import { liveSourceKey } from "#adapter/live/layer.ts"
 import { fanoutSource } from "#adapter/live/listen.ts"
@@ -69,10 +69,10 @@ const liveLogin = <L extends AnyLogin>(
 		}))
 	)
 
-/** A LiveSource config, parsed once (pool/served.ts parsedConfig); a refusal is OpenError{stage: "config"}. */
+/** A LiveSource config, parsed once (pool/served.ts parsedConfig); a refusal is LayerError{stage: "config"}. */
 const parseLiveConfig = <L extends AnyLogin>(
 	config: LiveSourceConfigShape<L>
-): Result.Result<ParsedLive, OpenError> =>
+): Result.Result<ParsedLive, LayerError> =>
 	parsedConfig(config, liveConfig, liveSourceSettings, () => liveLogin(config))
 
 /**
@@ -85,7 +85,7 @@ const parseLiveConfig = <L extends AnyLogin>(
  */
 const makeLiveSource = (
 	parsed: ParsedLive
-): Effect.Effect<LiveRegistry, OpenError, Scope.Scope> => {
+): Effect.Effect<LiveRegistry, LayerError, Scope.Scope> => {
 	const source = parsed.source
 	switch (source.kind) {
 		case "none":
@@ -120,7 +120,7 @@ const makeLiveSource = (
  */
 export const liveSourceLayer = <const L extends AnyLogin>(
 	config: LiveSourceConfigShape<L>
-): Layer.Layer<LiveSourceService<LoginBase<L>>, OpenError> =>
+): Layer.Layer<LiveSourceService<LoginBase<L>>, LayerError> =>
 	configLayer(parseLiveConfig(config), (parsed) =>
 		Layer.effect(
 			liveSourceKey<LiveSourceService<LoginBase<L>>>(parsed.base),

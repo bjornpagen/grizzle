@@ -6,7 +6,7 @@ import type { Need } from "@bjornpagen/testing/property"
 import { type Swarm, swarm, swarmChoice } from "@bjornpagen/testing/swarm"
 import { Array as Arr, Effect, Formatter, Option, Record as Rec, type Scope } from "effect"
 import { memberCalls, type OnceCalls, type WrittenOutcome } from "#adapter/db/handles.ts"
-import type { OpenError } from "#adapter/errors/execution.ts"
+import type { OpenError, LayerError } from "#adapter/errors/execution.ts"
 import type { ServedRefusal } from "#adapter/public/compile.ts"
 import type { LoadedMember } from "#adapter/served/load.ts"
 import type { MonoidName } from "#compiler/core/writings.ts"
@@ -659,7 +659,7 @@ interface EndsCompiles {
 	readonly db: (
 		done: Installed,
 		role: AnyLoginRole
-	) => Effect.Effect<ServedDb, ServedRefusal | OpenError, Scope.Scope>
+	) => Effect.Effect<ServedDb, ServedRefusal | LayerError | OpenError, Scope.Scope>
 	readonly write: (
 		db: ServedDb,
 		done: Installed,
@@ -667,7 +667,7 @@ interface EndsCompiles {
 		slots: ReadonlyArray<ServedSlot>
 	) => Effect.Effect<
 		{ readonly calls: OnceCalls; readonly facts: CallFacts },
-		ServedRefusal | OpenError
+		ServedRefusal | LayerError | OpenError
 	>
 }
 

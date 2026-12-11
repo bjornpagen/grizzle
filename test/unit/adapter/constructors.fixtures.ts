@@ -24,6 +24,7 @@ import * as Failures from "#adapter/errors/failures.ts"
 import { literalBound, messageBound } from "#adapter/errors/failures.ts"
 import { type FenceStep } from "#adapter/wire/batch.ts"
 import { serverFailure } from "#adapter/wire/failure.ts"
+import { SchemaFingerprint } from "#compiler/core/ids.ts"
 import type { ConcurrentChange, WrittenCounts } from "#compiler/plan/change.ts"
 import { type LiteralBound, type MessageBound } from "#compiler/plan/common.ts"
 import { writtenCounts } from "#compiler/plan/runtime.ts"
@@ -61,7 +62,7 @@ import { fieldText } from "#test/support/server-fields.ts"
  */
 
 /** The errors a caller meets as classes: Db.open's and DbLayer.make's, and the compile's. */
-type PublicChannel = gRuntime.OpenError | CompileError
+type PublicChannel = gRuntime.LayerError | gRuntime.OpenError | CompileError
 
 /** The errors the adapter classifies, the public ones and those a call's CallError reads (live/call-error.ts). */
 type Channel = PublicChannel | Execution.ReadError | Execution.ApplyError
@@ -118,6 +119,7 @@ const constructors: {
 	InputTooLarge: Failures.InputTooLarge,
 	InvariantRejected: Execution.InvariantRejected,
 	LawRejected: Failures.LawRejected,
+	LayerError: gRuntime.LayerError,
 	LayerReleased: Failures.LayerReleased,
 	AcquireTimedOut: Failures.AcquireTimedOut,
 	FlightTimedOut: Failures.FlightTimedOut,
@@ -245,7 +247,7 @@ const reportOf = (code: Gen<string>): Gen<Report> =>
 export type Reads = Readonly<Record<string, ReadonlyArray<number>>>
 
 type Case =
-	| { readonly kind: "report"; readonly report: Report; readonly snapshot: string }
+	| { readonly kind: "report"; readonly report: Report; readonly snapshot: SchemaFingerprint }
 	| { readonly kind: "transient"; readonly reason: ConcurrentChange }
 	| { readonly kind: "bound"; readonly bound: MessageBound | LiteralBound }
 	| {
@@ -460,7 +462,7 @@ const reportCaseOf = (code: Gen<string>): Gen<Case> =>
 				string(characterOf(Str.split("0123456789abcdef", "")), { min: 1, max: 8 })
 			)
 		}),
-		(c): Case => ({ kind: "report", report: c.report, snapshot: c.snapshot })
+		(c): Case => ({ kind: "report", report: c.report, snapshot: SchemaFingerprint(c.snapshot) })
 	)
 
 const caseGen: Gen<Case> = oneOf<Case>([

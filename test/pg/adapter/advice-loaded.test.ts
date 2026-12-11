@@ -5,7 +5,7 @@
  * at its first lease before anything else, refuses a backend that did not load it (55Z04, physical/ddl/session.ts
  * libraryRefusals), so a read or a write on such a session fails with AdviceUnloaded before any statement of it runs,
  * and no Db transaction reads the backend's libraries again; `grizzle migrate`
- * refuses such a session in its survey before anything runs, with AdviceUnloaded, and refuses one whose migration role
+ * refuses such a session in its survey before anything runs, with MigratorAdviceUnloaded, and refuses one whose migration role
  * stores its own session_preload_libraries, which leaves the logins' sessions unknown, with MigratorPreloads. The
  * library is read by the modules the backend loaded, never by a setting: a database that sets
  * pg_plan_advice.feedback_warnings with no library loaded reads the placeholder back, and is refused.
@@ -51,7 +51,7 @@ export const aSessionWithoutPlanAdviceRunsNothing = property.exhaust(finite(advi
 			),
 	oracle: {
 		kind: "specification",
-		name: "a read, a write or a first migration on a session that did not load pg_plan_advice, its settings spoofing it or not, refused before anything ran (AdviceUnloaded), a migration whose role stores its own session_preload_libraries refused so (MigratorPreloads), and every other case run whole, as the schema and the rows it left show"
+		name: "a read, a write or a first migration on a session that did not load pg_plan_advice, its settings spoofing it or not, refused before anything ran (AdviceUnloaded, a migration MigratorAdviceUnloaded), a migration whose role stores its own session_preload_libraries refused so (MigratorPreloads), and every other case run whole, as the schema and the rows it left show"
 	},
 	kept: [],
 	kills: [
@@ -63,9 +63,8 @@ export const aSessionWithoutPlanAdviceRunsNothing = property.exhaust(finite(advi
 		},
 		{
 			file: "packages/grizzle/src/adapter/wire/pool.ts",
-			original:
-				"\tfailure.sqlstate === sqlstates.grizzleAdviceUnloaded ? new AdviceUnloaded() : failure\n",
-			replacement: "\tfailure.sqlstate === sqlstates.grizzleAdviceUnloaded ? failure : failure\n",
+			original: "\t\t? new AdviceUnloaded({ error: failure })\n",
+			replacement: "\t\t? failure\n",
 			why: "A seal's refusal of a session without pg_plan_advice reaches the caller as the server's error, not AdviceUnloaded: the read and write on such a session end in a defect where the property expects AdviceUnloaded."
 		},
 		{

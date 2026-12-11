@@ -26,7 +26,7 @@ import {
 	Scope,
 	String as Str
 } from "effect"
-import { OpenError } from "#adapter/errors/execution.ts"
+import { OpenError, type LayerError } from "#adapter/errors/execution.ts"
 import type { MigrateError } from "#adapter/migrate/errors.ts"
 import { statementsFor } from "#adapter/migrate/ledger.ts"
 import { Db } from "#adapter/public/db.ts"
@@ -755,7 +755,9 @@ const runOpen = (r: Workspace, model: Model) =>
 		const servedV1 = yield* servedAt(schemaDir(r), v1.server)
 		/** Opened as the reader of that schema value, through its login's served file generate wrote, and read. */
 		/** The read, its layer given the installation's live source, whose decoder is issued in the read's own scope. */
-		const readIn = (decoderOf: RoleSecret): Effect.Effect<unknown, OpenError | CallError> =>
+		const readIn = (
+			decoderOf: RoleSecret
+		): Effect.Effect<unknown, LayerError | OpenError | CallError> =>
 			generated.version === 2
 				? withLayer(
 						Db.open(servedV2.roles.reader, {}).pipe(
@@ -775,7 +777,7 @@ const runOpen = (r: Workspace, model: Model) =>
 						),
 						servedSourcedLayer(decoderOf, servedConfigOf(connection, servedV1))
 					).pipe(bounded)
-		const read: Effect.Effect<unknown, OpenError | CallError> = Effect.scope.pipe(
+		const read: Effect.Effect<unknown, LayerError | OpenError | CallError> = Effect.scope.pipe(
 			Effect.flatMap((scope) => decodersIn(substrate, scope)),
 			Effect.flatMap(readIn),
 			Effect.scoped

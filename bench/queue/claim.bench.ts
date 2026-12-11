@@ -12,7 +12,7 @@ import {
 	type Scope,
 	String as Str
 } from "effect"
-import type { ApplyError, OpenError } from "#adapter/errors/execution.ts"
+import type { ApplyError, OpenError, LayerError } from "#adapter/errors/execution.ts"
 import { summarize, type Summary } from "#bench/cold/stats.ts"
 import { type EstimatedNode, parsePlanTree, planNodes } from "#bench/harness/explain.ts"
 import {
@@ -617,7 +617,7 @@ export default defineGate({
 			 * settlement compiled on it, and the claim program's statements, which every holder's program holds alike.
 			 */
 			const holdersOf = (
-				open: () => Effect.Effect<OpenedDb, OpenError, Substrate | Scope.Scope>,
+				open: () => Effect.Effect<OpenedDb, LayerError | OpenError, Substrate | Scope.Scope>,
 				claim: unknown,
 				settlement: unknown
 			) =>

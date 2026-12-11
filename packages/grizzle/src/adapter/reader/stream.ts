@@ -128,12 +128,18 @@ const readFailureOf =
 			case "param":
 				return Effect.fail(
 					new ReadFailure({
-						reason: new ParamRejected({ param: refusal.param, patterns: refusal.patterns })
+						reason: new ParamRejected({
+							param: refusal.param,
+							patterns: refusal.patterns,
+							error: error.reason
+						})
 					})
 				)
 			case "laws":
 				return Effect.fail(
-					new ReadFailure({ reason: new LawRejected({ refused: refusal.refused }) })
+					new ReadFailure({
+						reason: new LawRejected({ refused: refusal.refused, error: error.reason })
+					})
 				)
 		}
 	}

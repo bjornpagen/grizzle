@@ -1,6 +1,6 @@
 import { regex } from "arkregex"
 import { Array as Arr, Effect, Record as Rec, type Scope, String as Str } from "effect"
-import type { OpenError } from "#adapter/errors/execution.ts"
+import type { OpenError, LayerError } from "#adapter/errors/execution.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
 import type { LawId } from "#compiler/core/ids.ts"
 import type { AnySchema } from "#compiler/public/schema.ts"
@@ -121,7 +121,7 @@ export interface HistoryFamily<P> {
 	/** Opens the grizzle writers on an installation: the case's resources. */
 	readonly connect: (
 		install: HistoryInstall<P>
-	) => Effect.Effect<HistoryEnv, OpenError | SqlError, Substrate | Scope.Scope>
+	) => Effect.Effect<HistoryEnv, LayerError | OpenError | SqlError, Substrate | Scope.Scope>
 }
 
 /**
@@ -215,7 +215,7 @@ const historyEnv = <P>(
 	i: HistoryInstall<P>,
 	schema: AnySchema,
 	relations: Readonly<Record<string, unknown>>
-): Effect.Effect<HistoryEnv, OpenError, Substrate | Scope.Scope> =>
+): Effect.Effect<HistoryEnv, LayerError | OpenError, Substrate | Scope.Scope> =>
 	Effect.gen(function* () {
 		const first = yield* openWriter({ installed: i.installed, schema })
 		const g = yield* grizzleActor("g", first.ctx.pool)

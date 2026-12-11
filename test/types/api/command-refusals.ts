@@ -59,7 +59,7 @@ const raisedBy: { readonly [T in MigrateReason["_tag"]]: ReadonlyArray<Command> 
 	SurveyFailed: applies,
 	StackTooShallow: applies,
 	BlockSizeMismatched: applies,
-	AdviceUnloaded: applies,
+	MigratorAdviceUnloaded: applies,
 	MigratorPreloads: applies,
 	LockTableShort: applies,
 	RoleUnread: applies,

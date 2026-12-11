@@ -1,5 +1,5 @@
 import { Context, Effect } from "effect"
-import { OpenError } from "#adapter/errors/execution.ts"
+import { LayerError } from "#adapter/errors/execution.ts"
 import { LiveSourceMissing } from "#adapter/errors/failures.ts"
 import type { LiveRegistry } from "#adapter/live/subscriptions.ts"
 
@@ -20,11 +20,11 @@ export const liveSourceKey = <I>(base: string): Context.Service<I, LiveRegistry>
  * serves a read requires it (types/layer.ts LiveOf), so only a JavaScript caller that leaves it out meets
  * LiveSourceMissing, at stage config.
  */
-export const liveSourceOf = <I>(base: string): Effect.Effect<LiveRegistry, OpenError, I> =>
+export const liveSourceOf = <I>(base: string): Effect.Effect<LiveRegistry, LayerError, I> =>
 	Effect.flatMap(Effect.context<I>(), (context) =>
 		context.pipe(
 			Context.getOption(liveSourceKey<I>(base)),
 			Effect.fromOption,
-			Effect.mapError(() => new OpenError({ reason: new LiveSourceMissing({ base }) }))
+			Effect.mapError(() => new LayerError({ reason: new LiveSourceMissing({ base }) }))
 		)
 	)

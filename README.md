@@ -1308,7 +1308,7 @@ submodule consumer), and every `sql` block is verified against `grizzle generate
 - [docs/schema.md](docs/schema.md) — types, natural keys, rules, families, units, derived tables, records, functions, levels, and fragments.
 - [docs/reads-and-writes.md](docs/reads-and-writes.md) — queries, search (vector, full-text, hybrid), live watching, paging, clock bindings, writes, instants, and places.
 - [docs/access.md](docs/access.md) — roles, contexts, attestations, scopes, security model, direct SQL, and login CLIs.
-- [docs/errors-and-concurrency.md](docs/errors-and-concurrency.md) — `CallError`, `OpenError`, witnesses, `READ COMMITTED` borrow proofs, and `race`.
+- [docs/errors-and-concurrency.md](docs/errors-and-concurrency.md) — `CallError`, `LayerError`, `OpenError`, witnesses, `READ COMMITTED` borrow proofs, and `race`.
 - [docs/operations.md](docs/operations.md) — server requirements, `pg_plan_advice`, migrations, transports, deployment, and PostgreSQL known issues.
 - [docs/limits.md](docs/limits.md) — scope, value/regex bounds, keys and index planning, and wire limits.
 - [docs/open-work.md](docs/open-work.md) — known engine limitations and open engineering items.

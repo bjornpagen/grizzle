@@ -6,7 +6,7 @@ import type { BoundReads, HostCall } from "#adapter/apply/run.ts"
 import { faultAt } from "#adapter/connection/config.ts"
 import { contextOver, type TypedContext } from "#adapter/db/claims.ts"
 import { toEngine, toResult } from "#adapter/engine.ts"
-import { OpenError } from "#adapter/errors/execution.ts"
+import { LayerError } from "#adapter/errors/execution.ts"
 import {
 	type CallInputRefused,
 	DbConfigRefused,
@@ -413,19 +413,19 @@ const loadRole = (
 	})
 
 /** A refusal of the served file at stage config. */
-const refusedFile = (reason: ServedLoginRefused): OpenError => new OpenError({ reason })
+const refusedFile = (reason: ServedLoginRefused): LayerError => new LayerError({ reason })
 
 /**
  * The PostgreSQL role the installation of role space `roles`, its DbConfig's (connection/config.ts ParsedConnection
  * `roles`), installs for the stem a served file names, or the DbConfig's refusal at its role prefix, which takes the
  * role past PostgreSQL's identifier limit (core/identity.ts roleInSpace).
  */
-const installedRole = (roles: RoleSpace, stem: string): Result.Result<string, OpenError> => {
+const installedRole = (roles: RoleSpace, stem: string): Result.Result<string, LayerError> => {
 	const role = roleInSpace(roles, stem)
 	return role.ok
 		? Result.succeed(role.value)
 		: Result.fail(
-				new OpenError({
+				new LayerError({
 					reason: new DbConfigRefused(
 						faultAt(["DbConfig", "roleSpace"], "prefix", {
 							kind: "installedRole",
@@ -489,7 +489,7 @@ export const loadServed = (
 	file: ServedFile,
 	name: string,
 	roles: RoleSpace
-): Result.Result<LoadedLogin, OpenError> =>
+): Result.Result<LoadedLogin, LayerError> =>
 	Result.gen(function* () {
 		if (file.login !== name) {
 			return yield* new ServedLoginRefused({ login: name, file: file.login }).pipe(
@@ -501,7 +501,7 @@ export const loadServed = (
 		const loadedRoles = yield* rolesOf(
 			file,
 			(stem) => installedRole(roles, stem),
-			(refused) => new OpenError({ reason: refused.error })
+			(refused) => new LayerError({ reason: refused.error })
 		)
 		return {
 			login: file.login,

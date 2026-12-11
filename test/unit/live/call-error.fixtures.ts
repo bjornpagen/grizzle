@@ -118,7 +118,11 @@ export const refusalMet = (
 	refusal: StatementRefusal
 ): { readonly read: ReadError; readonly write: ApplyError } => {
 	if (refusal.kind === "pattern") {
-		const rejected = new ParamRejected({ param: refusal.param, patterns: refusedPatterns })
+		const rejected = new ParamRejected({
+			param: refusal.param,
+			patterns: refusedPatterns,
+			error: serverError({ ...nothingReported, sqlstate: sqlstates.checkViolation })
+		})
 		return {
 			read: new ReadFailure({ reason: rejected }),
 			write: new ExecutionFailure({ reason: rejected })

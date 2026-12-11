@@ -382,7 +382,11 @@ export const classifyServerError = (failure: ServerError, context: ClassifyConte
 			return {
 				kind: "failed",
 				error: new ExecutionFailure({
-					reason: new ParamRejected({ param: violation.param, patterns: violation.patterns })
+					reason: new ParamRejected({
+						param: violation.param,
+						patterns: violation.patterns,
+						error: failure
+					})
 				})
 			}
 		case "textNotNfc":

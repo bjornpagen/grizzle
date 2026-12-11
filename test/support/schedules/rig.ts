@@ -1,6 +1,6 @@
 import { Array as Arr, type Context, Effect, Layer, type Scope } from "effect"
 import type { ServedDbContext } from "#adapter/db/context.ts"
-import type { OpenError } from "#adapter/errors/execution.ts"
+import type { OpenError, LayerError } from "#adapter/errors/execution.ts"
 import type { Db } from "#adapter/public/db.ts"
 import type { DbLayerOf, ServedLogin } from "#adapter/types/layer.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
@@ -84,9 +84,12 @@ export interface Rig<W extends RigWorlds> {
 		name: string,
 		open: (
 			context: Context.Context<DbLayerOf<W["server"], "transaction">>
-		) => Effect.Effect<{ readonly db: Db<R, P>; readonly ctx: ServedDbContext }, OpenError>,
+		) => Effect.Effect<
+			{ readonly db: Db<R, P>; readonly ctx: ServedDbContext },
+			LayerError | OpenError
+		>,
 		first: (db: Db<R, P>) => Effect.Effect<unknown, E>
-	) => Effect.Effect<ServedWriter<R, P>, OpenError, Substrate | Scope.Scope>
+	) => Effect.Effect<ServedWriter<R, P>, LayerError | OpenError, Substrate | Scope.Scope>
 }
 
 /**

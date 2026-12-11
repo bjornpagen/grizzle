@@ -173,14 +173,11 @@ const doorReading = {
 /**
  * Why opening a Db failed: a token that is no token68, one verify refused, or claims or an `exp` that do not decode
  * are `tokenRefused`; a verifier that could not judge the token now is `unavailable`, its reason `verifierUnavailable`,
- * retried safely, never read as a refused token; a role no layer serves is no route; the rest is the server's own
- * configuration, the server's attested facts that do not decode among it.
+ * retried safely, never read as a refused token; a role no layer serves is no route; the rest is the server's own:
+ * attested facts that do not decode, or a value handed Db.open that does not parse. A layer's refusal (LayerError) is
+ * the server's startup's, which no call meets.
  */
 const openReading = {
-	DbConfigRefused: "failed",
-	ConnectionEnvironmentRefused: "failed",
-	ServedLoginRefused: "failed",
-	LiveSourceMissing: "failed",
 	RoleOutsideLayers: "route",
 	TokenMalformed: "tokenRefused",
 	TokenUnmatched: "tokenRefused",

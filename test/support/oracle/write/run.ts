@@ -3,7 +3,7 @@ import { TupleMap } from "@bjornpagen/grizzle-text/base/tuple-map"
 import { Array as Arr, Effect, Record as Rec, Result, type Scope } from "effect"
 import type { ServedDbContext } from "#adapter/db/context.ts"
 import type { WrittenOutcome } from "#adapter/db/handles.ts"
-import type { ApplyError, OpenError } from "#adapter/errors/execution.ts"
+import type { ApplyError, LayerError, OpenError } from "#adapter/errors/execution.ts"
 import type { ServedRefusal } from "#adapter/public/compile.ts"
 import { type CompiledEntry, type CompiledProgram, compiledWrite } from "#adapter/served/forms.ts"
 import type { RoleContext } from "#adapter/served/role.ts"
@@ -140,7 +140,7 @@ export interface WriteTarget extends WriteInstallation {
 type OracleContext = ServedDbContext & RoleContext
 
 /** How opening the writer's Db on an installation fails (withTarget). */
-type TargetError = OpenError | ServedRefusal | CompileError | RoleSetupError
+type TargetError = LayerError | OpenError | ServedRefusal | CompileError | RoleSetupError
 
 /**
  * What `grizzle generate` answers a workload holding `changes` alone, over `schema` as the run's installation builds it

@@ -1,6 +1,6 @@
 import { defined } from "@bjornpagen/testing/assert"
 import { Array as Arr, Effect, Option, Record as Rec, type Scope } from "effect"
-import type { OpenError } from "#adapter/errors/execution.ts"
+import type { OpenError, LayerError } from "#adapter/errors/execution.ts"
 import { identity } from "#compiler/core/identity.ts"
 import type { LawId } from "#compiler/core/ids.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
@@ -587,7 +587,7 @@ const encodingOf = (r: Rel, field: string): Encoding => r.encodings[field] ?? "p
 const boxSession = (
 	p: BoxParams,
 	installed: Installed
-): Effect.Effect<LawSession, OpenError, Substrate | Scope.Scope> =>
+): Effect.Effect<LawSession, LayerError | OpenError, Substrate | Scope.Scope> =>
 	Effect.gen(function* () {
 		const s = yield* Substrate
 		const value = boxSchema(p, installed.declared)

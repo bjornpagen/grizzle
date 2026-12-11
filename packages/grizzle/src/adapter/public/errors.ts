@@ -3,7 +3,14 @@ export {
 	CredentialUnavailable,
 	type CredentialFailure
 } from "#adapter/errors/credential.ts"
-export { OpenError, type OpenReason, type OpenStage } from "#adapter/errors/execution.ts"
+export {
+	LayerError,
+	type LayerReason,
+	type LayerStage,
+	OpenError,
+	type OpenReason,
+	type OpenStage
+} from "#adapter/errors/execution.ts"
 
 export {
 	type AttestationFault,

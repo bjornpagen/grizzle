@@ -1,7 +1,7 @@
 import type { Effect, Layer, Redacted, Result } from "effect"
 import type { Token } from "#adapter/db/token.ts"
 import type { CredentialFailure } from "#adapter/errors/credential.ts"
-import type { OpenError } from "#adapter/errors/execution.ts"
+import type { LayerError } from "#adapter/errors/execution.ts"
 import type { TokenRefused, VerifierUnavailable } from "#adapter/errors/failures.ts"
 import type { AttachedPool, PgDriver, PgSocket, PgWebSocket } from "#adapter/types/driver.ts"
 import type { ShapeOf } from "#compiler/live/index.ts"
@@ -477,7 +477,7 @@ export type LiveSourceConfigShape<L> = DbConnection & {
 
 /**
  * LiveSource.layer; packages/grizzle/src/adapter/pool/live.ts implements it. Its config is parsed where it is given,
- * as DbLayer.make's is: one no connection can use fails the layer with OpenError{stage: "config"}. Building the layer
+ * as DbLayer.make's is: one no connection can use fails the layer with LayerError{stage: "config"}. Building the layer
  * connects nothing: the installation's fan-out and this process's candidacy for its leader start at the first watch of
  * any layer it serves, and end with its scope. Over a login that serves no read it holds no source and reads no
  * credential, so generic code may provide it to every layer it builds.
@@ -485,7 +485,7 @@ export type LiveSourceConfigShape<L> = DbConnection & {
 export interface LiveSourceConstructor {
 	layer<const L extends AnyLogin>(
 		config: LiveSourceConfigShape<NoInfer<L>> & { readonly login: ServedLogin<L, ServedClock> }
-	): Layer.Layer<LiveSourceService<LoginBase<L>>, OpenError>
+	): Layer.Layer<LiveSourceService<LoginBase<L>>, LayerError>
 }
 
 /**
@@ -493,7 +493,7 @@ export interface LiveSourceConstructor {
  * no connection can use (a driver that is no driver, an empty host or one that is a path, a socket directory that is no
  * absolute path, a port outside 1 to 65535, an empty CA bundle, no servername, a setting of the other transport's, a
  * credential of a kind no network connection signs in with, a pool bound outside its range) fails the layer with
- * OpenError{stage: "config"}, as does a served file of another login than the name its served module was given.
+ * LayerError{stage: "config"}, as does a served file of another login than the name its served module was given.
  * Building the layer reads the served file once and rebuilds what runs each of its programs (codecs, readers,
  * decoders, the refusal classifier and the prologue); it compiles nothing and evaluates no schema. L is read off the
  * served login alone, and the rest of the config is checked against it (NoInfer), so a setting left out or mistyped is
@@ -503,7 +503,7 @@ export interface LiveSourceConstructor {
 export interface DbLayerConstructor {
 	make<const L extends AnyLogin, const C extends ServedClock>(
 		config: DbConfigShape<NoInfer<L>> & { readonly login: ServedLogin<L, C> }
-	): Layer.Layer<DbLayerOf<L, C>, OpenError, LiveOf<L>>
+	): Layer.Layer<DbLayerOf<L, C>, LayerError, LiveOf<L>>
 }
 
 /**

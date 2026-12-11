@@ -20,7 +20,7 @@ import {
 import type { ServedDbContext } from "#adapter/db/context.ts"
 import { openServed } from "#adapter/db/served.ts"
 import { fromEngine } from "#adapter/engine.ts"
-import { OpenError } from "#adapter/errors/execution.ts"
+import { type LayerError, OpenError } from "#adapter/errors/execution.ts"
 import { applyOnSession } from "#adapter/migrate/apply.ts"
 import type { FolderTexts } from "#adapter/migrate/input.ts"
 import type { ServedRefusal } from "#adapter/public/compile.ts"
@@ -332,7 +332,11 @@ interface OpenTarget {
 	readonly reached: LoginRole<BuiltRole, readonly []>
 	readonly holder: BuiltLogin
 	readonly held: Option.Option<Held>
-	readonly opening: Effect.Effect<Opening, OpenError | ServedRefusal | UnservableRole, Scope.Scope>
+	readonly opening: Effect.Effect<
+		Opening,
+		LayerError | OpenError | ServedRefusal | UnservableRole,
+		Scope.Scope
+	>
 }
 
 /** An open's served role, the snapshot its file was compiled under, and the layers it is opened under. */
@@ -1042,7 +1046,7 @@ const worldOver = (
 			target: OpenTarget,
 			exit: Exit.Exit<
 				{ readonly ctx: ServedDbContext; readonly snapshot: unknown },
-				OpenError | ServedRefusal | UnservableRole
+				LayerError | OpenError | ServedRefusal | UnservableRole
 			>,
 			verifyCalls: 0 | 1
 		): Effect.Effect<Seen> =>
@@ -1994,7 +1998,7 @@ const isOpening = (
 	value: unknown
 ): value is Effect.Effect<
 	{ readonly ctx: ServedDbContext },
-	OpenError,
+	LayerError | OpenError,
 	DbLayerService<BuiltRole, "transaction">
 > => Effect.isEffect(value)
 

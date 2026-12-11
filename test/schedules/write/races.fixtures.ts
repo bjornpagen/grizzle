@@ -38,7 +38,7 @@ import {
 	String as Str
 } from "effect"
 import { memberCalls, type WrittenOutcome } from "#adapter/db/handles.ts"
-import type { OpenError } from "#adapter/errors/execution.ts"
+import type { OpenError, LayerError } from "#adapter/errors/execution.ts"
 import type { ServedRefusal } from "#adapter/served/compile.ts"
 import type { CompileError, TransientTag } from "#compiler/core/errors.ts"
 import type { LawId } from "#compiler/core/ids.ts"
@@ -914,7 +914,7 @@ const putTargetsOf = (change: RoleChange): ReadonlyArray<RaceFeature> =>
 	})
 
 /** Why a race's ChangeSets do not serve: a compile's refusal at its place, or the refusal of loading what it served. */
-const refusalText = (refused: ServedRefusal | CompileError | OpenError): string =>
+const refusalText = (refused: ServedRefusal | CompileError | LayerError | OpenError): string =>
 	"place" in refused
 		? `${Formatter.format(refused.place)}: ${Formatter.format(refused.error)}`
 		: refused.message
@@ -1005,7 +1005,7 @@ export const situations: Arr.NonEmptyReadonlyArray<RaceFeature> = [
  */
 class RaceUnserved extends Data.TaggedError("RaceUnserved")<{
 	readonly race: string
-	readonly refused: ServedRefusal | CompileError | OpenError
+	readonly refused: ServedRefusal | CompileError | LayerError | OpenError
 }> {
 	override get message(): string {
 		return `${this.race}\nthe race's ChangeSets do not serve: ${refusalText(this.refused)}`
@@ -1094,7 +1094,13 @@ const stateOfRows = (rows: TextRows): State => {
 
 const succeeded: StepOutcome = { _tag: "Ok", rows: [], rowCount: 0 }
 
-type RaceError = CompileError | OpenError | SqlError | TransactionRolledBack | PsqlProcessError
+type RaceError =
+	| CompileError
+	| LayerError
+	| OpenError
+	| SqlError
+	| TransactionRolledBack
+	| PsqlProcessError
 
 /**
  * How an exploration of a race ends other than passing, each as it happened: a run the model refused (RunRefused), a
@@ -1848,7 +1854,7 @@ export const runInserters = (
 const overlap = (a: Range, b: Range): boolean => a.start < b.end && b.start < a.end
 
 /** The served file's own `inserter` change: what every writer of the role runs. */
-const committedInserter = (o: Opened): Effect.Effect<RoleChange, OpenError> =>
+const committedInserter = (o: Opened): Effect.Effect<RoleChange, LayerError | OpenError> =>
 	Effect.map(committedChanges(o, "inserter"), (changes) =>
 		defined(changes.get("addBadges"), "the served change addBadges")
 	)
@@ -2242,7 +2248,7 @@ export const runClaimers = (
 	})
 
 /** The role `claimer`'s served change. */
-const committedClaimer = (o: Opened): Effect.Effect<RoleChange, OpenError> =>
+const committedClaimer = (o: Opened): Effect.Effect<RoleChange, LayerError | OpenError> =>
 	Effect.map(committedChanges(o, "claimer"), (changes) =>
 		defined(changes.get("claimSeat"), "the served change claimSeat")
 	)

@@ -698,7 +698,7 @@ runs each of its programs: the parameters' codecs, the rows' readers, the refusa
 the codes of the rosters the file holds. It compiles nothing and evaluates no schema, so it costs tens of milliseconds
 however large the schema. grizzle trusts its own file: `grizzle check` refuses a served file that is not its login's
 compile under the committed snapshot, a stale one or one edited by hand, and every transaction guards the database
-with the file's fingerprint. `DbLayer.make` fails with an `OpenError` at stage `config` for a file of another login
+with the file's fingerprint. `DbLayer.make` fails with a `LayerError` at stage `config` for a file of another login
 than the name `served` was given.
 
 Open a `Db` per request or handler. `Db.open` contacts nothing: it finds the role's login layer, turns the token into

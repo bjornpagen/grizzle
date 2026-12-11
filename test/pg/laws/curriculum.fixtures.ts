@@ -13,7 +13,7 @@ import {
 	type Scope,
 	String as Str
 } from "effect"
-import type { OpenError } from "#adapter/errors/execution.ts"
+import type { LayerError, OpenError } from "#adapter/errors/execution.ts"
 import { Db } from "#adapter/public/db.ts"
 import { identifierOf, identity } from "#compiler/core/identity.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
@@ -1177,6 +1177,7 @@ type CurriculumError =
 	| SqlError
 	| TransactionRolledBack
 	| NeedFailed
+	| LayerError
 	| OpenError
 
 /** A membership as a row reads it back: its package, kind and slug. */

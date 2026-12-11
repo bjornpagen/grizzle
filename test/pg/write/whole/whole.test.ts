@@ -3,7 +3,7 @@ import { type Real, refused, runProgram, took } from "@bjornpagen/testing/comman
 import type { Reached } from "@bjornpagen/testing/features"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Option, Record as Rec, Result } from "effect"
-import { OpenError } from "#adapter/errors/execution.ts"
+import { LayerError } from "#adapter/errors/execution.ts"
 import { isCompileError } from "#compiler/core/errors.ts"
 import type { LawId } from "#compiler/core/ids.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
@@ -145,7 +145,7 @@ export const deletingAGroupWholeAndReplacingItOnPostgreSQL19EveryChangeSetStores
 										const loaded = yield* Effect.result(db.load({ step: changes }))
 										if (Result.isFailure(loaded)) {
 											const refusal = loaded.failure
-											if (refusal instanceof OpenError) {
+											if (refusal instanceof LayerError) {
 												return yield* Effect.die(refusal)
 											}
 											const error = refusal.error

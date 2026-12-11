@@ -32,7 +32,7 @@ import {
 /**
  * The reasons of grizzle's errors, and the wire's own classification of a flight's failure.
  *
- * Every error the public API's channels name (execution.ts) carries what happened as its `reason`: one of the classes
+ * Every error of execution.ts carries what happened as its `reason`: one of the classes
  * here, each a Data.TaggedError, so Effect.catchReason, catchReasons and unwrapReason reach it, and each rendering
  * its own `message`. A reason states only what happened, as data: whatever follows from it (an error's stage) is a
  * getter, never a stored field. `cause` is only a foreign value wrapped: what a credential Effect
@@ -40,10 +40,11 @@ import {
  * where it happens: a connection attempt where pg reports it (wire/session.ts), a statement's answer where its flight
  * drains (wire/batch.ts), a catalog read where its rows are parsed (wire/statement.ts).
  *
- * Each class is its value's one constructor, the adapter's and the public barrel's alike, so an application's test
- * builds the exact value grizzle fails with. A constructor that reads a name the server or the installation gave (a
- * ServerError's report, a reason's constraint, a StaleSnapshot's fingerprint) admits it as the installed name it is,
- * so no caller holds a brand to build one.
+ * Each class is its value's one constructor. The reasons of LayerError and OpenError are public (adapter/public/errors.ts),
+ * so an application's test builds the exact value a layer or an open fails with; every other class is the adapter's own,
+ * which a call meets only as its CallError (live/call-error.ts). ServerError's constructor reads the ErrorResponse the
+ * wire parsed (wire/failure.ts serverFailure) and admits each name the server gave as the installed name it is; every
+ * other class takes its facts as the adapter already holds them.
  */
 
 /**
@@ -987,30 +988,35 @@ export class InputRejected extends Data.TaggedError("InputRejected")<{
 /**
  * PostgreSQL refused a read by laws of the schema: a value a refinement's domain refuses as a statement casts it, a
  * parameter's value outside its domain as PostgreSQL binds it among them, which nothing on the host checks.
- * `refused` names the laws the domain discharges as a write's outcome names them, each refused by the domain:
- * `every` where it discharges one, `some` where several, at least one of which the value breaks.
+ * `refused` names the laws the domain discharges as a write's refusal names them, each refused by the domain:
+ * `every` where it discharges one, `some` where several, at least one of which the value breaks; `error` is the
+ * server's report of the refusal.
  */
-export class LawRejected extends Data.TaggedError("LawRejected")<{ readonly refused: BrokenLaws }> {
+export class LawRejected extends Data.TaggedError("LawRejected")<{
+	readonly refused: BrokenLaws
+	readonly error: ServerError
+}> {
 	override get message(): string {
-		return `PostgreSQL refused a value by ${this.refused.kind} of ${namedLaws(this.refused).length} laws`
+		return `PostgreSQL refused a value by ${this.refused.kind} of ${namedLaws(this.refused).length} laws, with ${reportText(this.error)}`
 	}
 }
 
 /**
  * PostgreSQL refused a parameter's value outside its declared pattern as it bound it, by the parameter's own pattern
  * domain: `param`, where, a scalar parameter or a field of a relation parameter's facts (ParamPlace), and `patterns`,
- * the pattern as the parameter's type spells it. Nothing on the host checks a pattern, so a call is refused here, one
- * round trip in, whatever the rest of its input holds.
+ * the pattern as the parameter's type spells it; `error` is the server's report of the refusal. Nothing on the host
+ * checks a pattern, so a call is refused here, one round trip in, whatever the rest of its input holds.
  */
 export class ParamRejected extends Data.TaggedError("ParamRejected")<{
 	readonly param: ParamPlace
 	readonly patterns: Extract<Law, { readonly kind: "pattern" }>["patterns"]
+	readonly error: ServerError
 }> {
 	override get message(): string {
 		return `the value of parameter ${paramPlaceText(this.param)} is outside its pattern ${Arr.join(
 			Arr.map(this.patterns, (p) => `/${p.source}/${p.flags}`),
 			" & "
-		)}`
+		)}, with ${reportText(this.error)}`
 	}
 }
 

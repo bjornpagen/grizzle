@@ -11,7 +11,7 @@ import {
 import { openServed } from "#adapter/db/served.ts"
 import type { CallDeadline } from "#adapter/deadline.ts"
 import { fromEngine, toResult } from "#adapter/engine.ts"
-import type { ApplyError, OpenError } from "#adapter/errors/execution.ts"
+import type { ApplyError, LayerError, OpenError } from "#adapter/errors/execution.ts"
 import { compileServed, compileServedMoved, type ServedRefusal } from "#adapter/public/compile.ts"
 import { compiledWrite } from "#adapter/served/forms.ts"
 import { type LoadedMember, loadServed } from "#adapter/served/load.ts"
@@ -348,18 +348,18 @@ export interface ServedDb {
 	readonly ctx: ServedDbContext
 	readonly load: (
 		programs: Readonly<Record<string, unknown>>
-	) => Effect.Effect<ReadonlyMap<string, LoadedMember>, ServedRefusal | OpenError>
+	) => Effect.Effect<ReadonlyMap<string, LoadedMember>, ServedRefusal | LayerError>
 	/** `load`'s members, beside the installed tables the login's file names them by, which its explains read. */
 	readonly loadWithTables: (programs: Readonly<Record<string, unknown>>) => Effect.Effect<
 		{
 			readonly members: ReadonlyMap<string, LoadedMember>
 			readonly tables: ServedTables
 		},
-		ServedRefusal | OpenError
+		ServedRefusal | LayerError
 	>
 	readonly serve: (
 		programs: Readonly<Record<string, unknown>>
-	) => Effect.Effect<ReadonlyMap<string, OnceCalls>, ServedRefusal | OpenError>
+	) => Effect.Effect<ReadonlyMap<string, OnceCalls>, ServedRefusal | LayerError>
 }
 
 /** The operations `load` and `serve` give over one served Db's context (ServedDb). */
@@ -392,7 +392,7 @@ export const openServedDb = (
 	installed: Installed,
 	role: AnyLoginRole,
 	payload: Json
-): Effect.Effect<ServedDb, ServedRefusal | OpenError, Scope.Scope> =>
+): Effect.Effect<ServedDb, ServedRefusal | LayerError | OpenError, Scope.Scope> =>
 	Effect.flatMap(servedFixture(installed, role.login), (fixture) =>
 		openServedDbOf(fixture, installed, role, payload)
 	)
@@ -406,7 +406,7 @@ export const openServedDbOf = (
 	installed: Installed,
 	role: AnyLoginRole,
 	payload: Json
-): Effect.Effect<ServedDb, OpenError, Scope.Scope> =>
+): Effect.Effect<ServedDb, LayerError | OpenError, Scope.Scope> =>
 	Effect.gen(function* () {
 		const context = yield* Layer.build(fixture.layer)
 		const { ctx } = yield* Effect.provideContext(
@@ -431,7 +431,7 @@ export const withServedDb = <A, E, R>(
 	role: AnyLoginRole,
 	payload: Json,
 	body: (db: ServedDb) => Effect.Effect<A, E, R>
-): Effect.Effect<A, E | ServedRefusal | OpenError, R | Scope.Scope> =>
+): Effect.Effect<A, E | ServedRefusal | LayerError | OpenError, R | Scope.Scope> =>
 	Effect.gen(function* () {
 		const fixture = yield* servedFixture(installed, role.login)
 		return yield* Effect.gen(function* () {
