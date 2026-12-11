@@ -14,6 +14,7 @@ import type { DbOf } from "#adapter/types/db.ts"
 import { openMoved } from "#adapter/db/moved.ts"
 import { openDb } from "#adapter/db/served.ts"
 import type { DbConstructor } from "#adapter/types/db.ts"
+import type { BrokenLaws } from "#compiler/plan/common.ts"
 
 export type {
 	AttestedOptions,
@@ -30,7 +31,18 @@ export const Db: DbConstructor = { open: openDb, openMoved }
  * RequestedWith) changes that fingerprint with every repin that changes the format, with no file regenerated.
  */
 export { artifactFormat } from "#compiler/plan/runtime.ts"
-export { Cidr, Inet, Sha256, Uuid, Vector } from "#compiler/plan/runtime.ts"
+export {
+	type CalendarDate,
+	Cidr,
+	Inet,
+	mintOf,
+	Money,
+	Numeric,
+	Sha256,
+	Uuid,
+	Vector
+} from "#compiler/plan/runtime.ts"
+export type { BrokenLaws }
 export type Db<R, P> = DbOf<R, P>
 
 export type {

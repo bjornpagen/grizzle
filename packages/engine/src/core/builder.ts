@@ -1,5 +1,7 @@
+import { hostMintOf } from "#compiler/core/brand.ts"
 import { malformedDescription } from "#compiler/core/errors.ts"
 import { captureLoc } from "#compiler/core/loc.ts"
+import type { MintOfConstructor } from "#compiler/types/fields/constructors.ts"
 
 /** The least of a union of counts, counted up from 0. */
 type Least<
@@ -113,3 +115,10 @@ export const builderOfStatedArity = <F extends Callable>(
 	_why: string,
 	implementation: F
 ): F => made(path, arity, implementation)
+
+/**
+ * mintOf(key): the mint of the host types under a key of its caller's module (core/brand.ts hostMintOf), the one
+ * unchecked conversion a consumer makes into a domain's host type. Defined here (in dsl-core, shared by both the
+ * authoring DSL and the runtime entry) so runtime Workers can mint domain values without loading schema builders.
+ */
+export const mintOf: MintOfConstructor = builder("mintOf", [1, 1], hostMintOf)

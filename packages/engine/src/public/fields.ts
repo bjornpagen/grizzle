@@ -1,5 +1,5 @@
 import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
-import { hostMintOf, type Marked } from "#compiler/core/brand.ts"
+import type { Marked } from "#compiler/core/brand.ts"
 import { builder, builderOfStatedArity } from "#compiler/core/builder.ts"
 import type { Columned } from "#compiler/core/decoder.ts"
 import { armRows } from "#compiler/query/build/call.ts"
@@ -66,7 +66,6 @@ import type {
 	VariantConstructor,
 	DrawnConstructor,
 	GeneratedConstructor,
-	MintOfConstructor,
 	NotInstantBase,
 	KeyApart,
 	OneDomainName,
@@ -353,11 +352,7 @@ export const domain: DomainConstructor = builderOfStatedArity<typeof domainOf>(
 	domainOf
 )
 
-/**
- * mintOf(key): the mint of the host types under a key of its caller's module (core/brand.ts hostMintOf), the one
- * unchecked conversion a consumer makes into a domain's host type.
- */
-export const mintOf: MintOfConstructor = builder("mintOf", [1, 1], hostMintOf)
+export { mintOf } from "#compiler/core/builder.ts"
 
 /**
  * range(endpoint): PostgreSQL's range over the endpoint the admission core admitted, int4range, int8range or daterange,

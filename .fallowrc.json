@@ -1107,7 +1107,7 @@
 			{
 				"from": "dsl-core",
 				"allow": ["browser-core", "grizzle-text"],
-				"allowTypeOnly": ["core"]
+				"allowTypeOnly": ["core", "types"]
 			},
 			{
 				"from": "sql-printer",

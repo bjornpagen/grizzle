@@ -22,6 +22,7 @@ export {
 	textParam
 } from "#compiler/codec/scalar.ts"
 export { nominal } from "#compiler/core/brand.ts"
+export { mintOf } from "#compiler/core/builder.ts"
 export { canonicalEquals } from "#compiler/core/canonical.ts"
 export { outputTextOf, rowCell, rowText } from "#compiler/core/decoder.ts"
 export { CompileError, malformedDescription } from "#compiler/core/errors.ts"
@@ -108,6 +109,9 @@ export {
 	slotCommand
 } from "#compiler/live/replication.ts"
 export { sealNonceBytes } from "#compiler/core/seal.ts"
+export type { CalendarDate } from "#compiler/ir/date.ts"
+export { Numeric } from "#compiler/scalar/values/decimal.ts"
+export { Money } from "#compiler/scalar/values/money.ts"
 export { Cidr, Inet } from "#compiler/scalar/values/net.ts"
 export {
 	deallocated,
