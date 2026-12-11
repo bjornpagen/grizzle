@@ -28,14 +28,14 @@ export const insertAllComputed = boxAgreement(finite(word(insertAllComputedBox))
 		{
 			file: "packages/engine/src/types/changeset/changeset.ts",
 			original:
-				"\t\t\t\t: [ComputedRefusals<C, R>] extends [never]\n\t\t\t\t\t? MemberCheck<M, ComputedRow<AdditionIn<S, R>, keyof C>, R>\n\t\t\t\t\t: ComputedRefusals<C, R>\n",
-			replacement: "\t\t\t\t: MemberCheck<M, ComputedRow<AdditionIn<S, R>, keyof C>, R>\n",
+				'\t\t\t\t: [ComputedRefusals<C, R>] extends [never]\n\t\t\t\t\t? MemberCheck<M, RowOfOp<"insert", S, R, keyof C>, R>\n\t\t\t\t\t: ComputedRefusals<C, R>\n',
+			replacement: '\t\t\t\t: MemberCheck<M, RowOfOp<"insert", S, R, keyof C>, R>\n',
 			why: "Each relation the record names is no longer held to the computed record: a relation lacking the field, a field no relation holds and one of another type are admitted, which the engine refuses; the program fails."
 		},
 		{
 			file: "packages/engine/src/types/changeset/changeset.ts",
-			original: "\t\t\t\t\t? MemberCheck<M, ComputedRow<AdditionIn<S, R>, keyof C>, R>\n",
-			replacement: "\t\t\t\t\t? MemberCheck<M, AdditionIn<S, R>, R>\n",
+			original: '\t\t\t\t\t? MemberCheck<M, RowOfOp<"insert", S, R, keyof C>, R>\n',
+			replacement: '\t\t\t\t\t? MemberCheck<M, RowOfOp<"insert", S, R, never>, R>\n',
 			why: "The rows insertAllComputed takes are insertAll's, every computed field stated: the rows leaving the field out are refused, which the engine admits; the program fails."
 		}
 	]

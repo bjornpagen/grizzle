@@ -555,9 +555,9 @@ type InsertOf<S, R, M, Done extends Strata, Last extends Stratum, C> = [R] exten
 	: InsertChecks<S, R, Done, Last> extends infer Checked
 		? unknown extends Checked
 			? [C] extends [never]
-				? MemberCheck<M, AdditionIn<S, R>, R>
+				? MemberCheck<M, RowOfOp<"insert", S, R, never>, R>
 				: [ComputedRefusals<C, R>] extends [never]
-					? MemberCheck<M, ComputedRow<AdditionIn<S, R>, keyof C>, R>
+					? MemberCheck<M, RowOfOp<"insert", S, R, keyof C>, R>
 					: ComputedRefusals<C, R>
 			: Checked
 		: never
@@ -1221,7 +1221,7 @@ type PutOf<S, R, M, Done extends Strata, Last extends Stratum, C> = [R] extends 
 	: PutChecks<S, R, Done, Last> extends infer Checked
 		? unknown extends Checked
 			? [ComputedRefusals<C, R>] extends [never]
-				? MemberCheck<M, ComputedRow<Addition<R>, keyof C>, R>
+				? MemberCheck<M, RowOfOp<"put", S, R, keyof C>, R>
 				: ComputedRefusals<C, R>
 			: Checked
 		: never
@@ -1691,13 +1691,15 @@ type RecordOf<S, A> =
 			: never
 		: never
 
-/** The facts Op takes for R over its level L: an insert's addition, less the fields Computed its insert computes
- * (ComputedRow), a delete's row, a put's or an update's written fact. */
-type RowOfOp<Op, L, R, Computed> = Op extends "insert"
-	? ComputedRow<AdditionIn<L, R>, Computed>
-	: Op extends "delete"
-		? DeletedRow<L, R>
-		: Addition<R>
+/**
+ * The facts Op takes for R over its level L, the one definition of a member's rows, which its builder's argument is
+ * checked against (InsertOf, PutOf) and a call's facts for it are typed by (RecordOf): an insert's addition or a put's
+ * or an update's written fact, each less the fields Computed its call computes (ComputedRow, insertAllComputed and
+ * putAllComputed), and a delete's row.
+ */
+type RowOfOp<Op, L, R, Computed> = Op extends "delete"
+	? DeletedRow<L, R>
+	: ComputedRow<Op extends "insert" ? AdditionIn<L, R> : Addition<R>, Computed>
 
 /** The name of a spelled relation: the name it is spelled by, or the name of the relation spelled as itself. */
 type NameOfSpelled<Spelled> = Spelled extends string ? Spelled : NameOf<Spelled>

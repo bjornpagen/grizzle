@@ -1,5 +1,6 @@
 import { defined } from "@bjornpagen/testing/assert"
 import { Array as Arr, Effect, String as Str } from "effect"
+import type { Refused } from "#compiler/core/refusals.ts"
 import { preludeAt, preludeFrom, preludeModule } from "#test/support/prelude.ts"
 import { batchOwned, caseOwned, type Entry, type Program } from "#test/support/types/batch/batch.ts"
 
@@ -12,13 +13,15 @@ import { batchOwned, caseOwned, type Entry, type Program } from "#test/support/t
  * statement is a cell of the box.
  */
 
-/** A cell: what it binds, its statement, and the rule's verdict, admitted or refused by the types. */
+/** A cell: what it binds, its statement, and the rule's verdict: admitted, refused by the types, or refused by a
+ * refusal the types name. */
 interface ComputedParamsCase {
 	readonly what: string
 	readonly statement: string
 	readonly verdict:
 		| { readonly kind: "admitted" }
 		| { readonly kind: "refused"; readonly why: string }
+		| { readonly kind: "refusal"; readonly refusal: Refused }
 }
 
 const admitted = { kind: "admitted" } as const
@@ -43,6 +46,24 @@ const boxCases: ReadonlyArray<ComputedParamsCase> = [
 			kind: "refused",
 			why: "a record of no rows is no member, so p is no parameter of the ChangeSet"
 		}
+	},
+	{
+		what: "a served insertAllComputed's call, its rows leaving x out",
+		statement:
+			"(db: DbOf<typeof Writer, typeof served.programs>) => db.workload.inserting.once({ params: { p: 2n }, facts: { insert: { T: [{ k: 1n }] } } })",
+		verdict: admitted
+	},
+	{
+		what: "a served putAllComputed's call, its rows leaving x out",
+		statement:
+			"(db: DbOf<typeof Writer, typeof served.programs>) => db.workload.putting.once({ params: { p: 2n }, facts: { put: { T: [{ k: 1n }] } } })",
+		verdict: admitted
+	},
+	{
+		what: "a served putAllComputed's call, its rows stating x",
+		statement:
+			"(db: DbOf<typeof Writer, typeof served.programs>) => db.workload.putting.once({ params: { p: 2n }, facts: { put: { T: [{ k: 1n, x: 3n }] } } })",
+		verdict: { kind: "refusal", refusal: "a member fact is not a fact of the relation" }
 	}
 ]
 
@@ -54,8 +75,16 @@ export const computedParamsBoxItems: Arr.NonEmptyReadonlyArray<ComputedParamsCas
 ]
 
 /** A cell's directive, where the rule refuses it. */
-const directiveOf = (c: ComputedParamsCase): ReadonlyArray<string> =>
-	c.verdict.kind === "admitted" ? [] : [`// @ts-expect-error -- refused: ${c.verdict.why}`]
+const directiveOf = (c: ComputedParamsCase): ReadonlyArray<string> => {
+	switch (c.verdict.kind) {
+		case "admitted":
+			return []
+		case "refused":
+			return [`// @ts-expect-error -- refused: ${c.verdict.why}`]
+		case "refusal":
+			return [`// @ts-expect-error -- refusal: ${c.verdict.refusal}`]
+	}
+}
 
 const caseBlock = (c: ComputedParamsCase, index: number): ReadonlyArray<string> => [
 	`// ${c.what}`,
@@ -67,9 +96,12 @@ const caseBlock = (c: ComputedParamsCase, index: number): ReadonlyArray<string> 
 /** The program's prelude (test/support/programs/computed-params.ts). */
 const prelude = await Effect.runPromise(preludeAt("test/support/programs/computed-params.ts"))
 
-/** T(k, x), keyed by k. */
+/** T(k, x), keyed by k, mutable in the unit of its k, so a put may write it; a role that writes it and a workload that
+ * inserts and puts it with x computed from p, its rows the call's. */
 const computedParamsHeader = `export const T = relation("T", { k: int8, x: int8 }, ["k"])
-export const S = schema("S", [T], [])
+export const S = schema("S", [T], [unit("K", { k: int8 }, "keyed"), mutable(T)])
+export const Writer = role(S, "writer", { T }, { writes: { T: "write" }, contexts: [], scope: {} })
+export const served = workload(Writer, { inserting: ChangeSet.empty(S).insertAllComputed({ T: [] }, { x: param("p", int8) }), putting: ChangeSet.empty(S).putAllComputed({ T: [] }, { x: param("p", int8) }) })
 `
 
 /** The program over a batch's cells, its imports read through its prelude as `entry` reaches it. */
