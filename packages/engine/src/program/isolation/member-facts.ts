@@ -180,8 +180,10 @@ const inputFill = (
  *   writes that relation's rows' derived fact at those keys, under the unit their rows sit under;
  * - a column of a stored relation's table is its field, and none of a law column;
  * - the refusal function, the borrow function, which takes the advisory locks its keys name and reads no table
- *   (write/borrow/function.ts), each closed relation's constant functions, each library function whose definition reads no
- *   table (physical/ddl/library.ts tablelessLibrary, a text's digest among them), each declared function and each head's
+ *   (write/borrow/function.ts), each of the installation's constants (physical/ddl/names.ts InstallNames `constants`: a
+ *   closed relation's, and a roster's names constant, which a role view's decoded column reads, and its live-codes
+ *   constant, so a statement reads one wherever it stands, through a query entry's view among them), each library function whose
+ *   definition reads no table (physical/ddl/library.ts tablelessLibrary, a text's digest among them), each declared function and each head's
  *   stamp function read no table: a declared function runs as the installation's function owner, which holds no
  *   privilege on any table or view, so a read of one fails its call with 42501 (physical/ddl/functions.ts); a stamp
  *   function writes and reads only its head's table, which no relation names, and returns each child's stamp, a value
@@ -308,11 +310,10 @@ const installedNames = (artifacts: SchemaArtifacts): InstalledNames => {
 			for (const field of Object.values(r.fields)) {
 				columns.set([name, names.column(name, field.name)], { kind: "field", field: field.name })
 			}
-		} else if (r.kind === "closedRelation") {
-			for (const fn of names.closed(name).functions) {
-				noTable.add([fn.schema, fn.name])
-			}
 		}
+	}
+	for (const fn of names.constants) {
+		noTable.add([fn.schema, fn.name])
 	}
 	/** What a generated field's expression is lowered over: no law column, since it reads the row's written fields
 	 * alone, PostgreSQL refusing a generation that reads a generated column (42P17), a law column among them. */

@@ -120,6 +120,16 @@ export interface InstallNames extends PhysicalNames {
 	 * minted once per roster as the names are built, so no reader of a roster's constants digests its handles again.
 	 */
 	readonly rosterConstants: (roster: HeldName) => RosterConstants
+	/**
+	 * The installation's constants a statement can call: each an IMMUTABLE SQL function of no argument whose value is a
+	 * closed fact and which reads no table, every one the names hand a reader, read from the very maps that name them:
+	 * each closed relation's (`closed`, its ClosedConstant `functions`) and each of each roster's RosterConstants
+	 * (`rosterConstants`, `rosterNames`). A call of one reads no row a borrow holds wherever it stands, in a statement's
+	 * own text, a role view's decoded column or a query entry's view (program/isolation/member-facts.ts installedNames). A closed containment's side constants and a table's row functions are no reader's: only the
+	 * table CHECK or generation the installation creates them for calls them (physical/ddl/constants.ts
+	 * closedMembership, physical/ddl/context.ts addConstant).
+	 */
+	readonly constants: ReadonlyArray<ObjectName>
 }
 
 /**
@@ -805,6 +815,12 @@ export const installNames = (input: NamesInput): InstallNames => {
 		rosterNamed,
 		bitsNamed,
 		rosterConstants: constantsOf,
+		constants: [
+			...[...input.closed.values()].flatMap((c) => c.functions),
+			...[...constants.values()].flatMap((c) =>
+				Object.values(c).map((id) => ({ schema, name: identifierOf(id) }))
+			)
+		],
 		head: (head) => {
 			const named = headIdentities(head)
 			return { schema: headSchema(named.level), name: identifierOf(named.table) }

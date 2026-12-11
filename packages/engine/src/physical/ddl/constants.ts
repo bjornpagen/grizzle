@@ -1184,8 +1184,12 @@ interface SetupObject {
 	readonly node: Node<"setup">
 }
 
-/** The identities of a roster's constants (rosterConstants): its names constant and its live-codes constant. */
-export interface RosterConstants {
+/**
+ * The identities of a roster's constants (rosterConstants): its names constant and its live-codes constant. A type, not
+ * an interface, so each reader that lists them all (physical/ddl/names.ts InstallNames `constants`) reads its values
+ * typed, and a constant added here is listed there with no edit.
+ */
+export type RosterConstants = {
 	readonly names: Identity<"rosterConstant">
 	readonly live: Identity<"rosterLive">
 }
@@ -1207,7 +1211,7 @@ export const rosterConstants = (codec: RosterCodec): RosterConstants => ({
 	)
 })
 
-/** A roster's names constant's function, the one its domain's CHECK and a role view's decoded column read. */
+/** A roster's names constant's function, which a role view's decoded column reads. */
 export const namesConstant = (b: InstallBuilder, roster: HeldName): ObjectName => ({
 	schema: b.schema,
 	name: identifierOf(b.names.rosterConstants(roster).names)
