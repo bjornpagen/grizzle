@@ -63,8 +63,9 @@ export const aFoundingWritesJudgeCallsExactlyTheUpkeepsWhoseRulesItsWrittenRowsM
 		kills: [
 			{
 				file: "packages/engine/src/physical/ddl/rules.ts",
-				original: "\t\t: needHolds(judged.needs)\n",
-				replacement: "\t\t: anyHolds(mapNonEmpty(judged.params, (p) => p.variable))\n",
+				original:
+					'\t\t\t\tjudged.runs.needs.kind === "always" ? any : needHolds(judged.runs.needs)\n',
+				replacement: "\t\t\t\tany\n",
 				why: "A founded upkeep is called wherever a selection it takes holds a row: a part written alone calls ItemPart's upkeep, which finds no item, and writes its table, as qti-pie's publish called 93 upkeeps that wrote nothing."
 			},
 			{

@@ -1451,6 +1451,14 @@ export const crossings: NonEmptyReadonlyArray<Crossing> = [
 		change:
 			"lane INDEX-BYTES recorded the columns an index holds no NULL entry of (physical/indexes/coverage.ts KeyedIndex `skipsNull`), a key's over law columns NULL outside a selection that no foreign key references, which serves only a request binding each by equality, which moved the record's type and no record: the index set is the snapshot's derived facts (SnapshotDerived `indexSet`), which generate writes again from its compile and no crossing restates",
 		step: unchanged
+	},
+	{
+		pin: "f26a5568f8aa15bfd43b5a47848fa3d0719d529d",
+		from: "14:e9f4d49095bca7186c7f08b1f6a41b04bdcff5bd592d6b13bd6a2996d2988fdf",
+		to: "14:b5ddfa35bbf11a6338523ffd3245a8ae109eee3fc92467a78fefbdbb750974a6",
+		change:
+			"lane F-DELTA gave each sealed unit's founding table a `__judged` column and two functions, its fresh and its marked probe (physical/ddl/seal.ts FoundingProbes), which moved the record's type and no record: a committed founding table is recorded by its CREATE TABLE, which the draft compares with its target's and, changed, drops, creates again and fills from its members as every data step leaves them, each key settled (deploy/diff/plan.ts structure.foundings), so the record is unchanged",
+		step: unchanged
 	}
 ]
 

@@ -1643,6 +1643,11 @@ migration's data step, the one writer that removes or updates a sealed row, is f
 makes the relation its definition's rows again by one MERGE of its table, so no capture writes a sealed row's removal.
 A read of sealed content at a key no such row reaches is live (`reference`).
 
+A founding transaction may be judged more than once, at the end of a statement after `SET CONSTRAINTS ALL IMMEDIATE`
+and again at COMMIT. Each row of a sealed unit's founding table records the run of its founding transaction that
+first read its key, so the founded form, its definition's insert alone, runs only in that run, and a later run at the
+key runs the unit form, which also removes the rows the earlier run derived and the later writes withdraw.
+
 Its upkeep costs what a write's delta bounds, never its whole unit: its declared unit is sealed and its one founding
 write the upkeep's, which the judge calls only where some rule of the definition meets, of each relation of the unit it
 matches, a row the founding wrote that the rule's conditions on it admit, since the founding wrote every row the unit

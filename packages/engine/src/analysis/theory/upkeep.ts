@@ -5,9 +5,12 @@
  *
  * - `founded`: its declared unit sealed (analysis/theory/frozen.ts foundedAt), so the one transaction that founds a key
  *   writes every row of every holder there and no other write changes them: its upkeep is the founded form
- *   (analysis/theory/unit.ts FoundedForm), the definition read at the units the founding write wrote and inserted, each
- *   fact derived once, the optimum for a write whose delta is its unit, and nothing removed, since no stored row stands
- *   at a unit before the transaction that founds it;
+ *   (analysis/theory/unit.ts FoundedForm), the definition read at the units a run touched and inserted, each fact
+ *   derived once, the optimum for a write whose delta is its unit, nothing removed and run only where the run's deltas
+ *   meet what its rules need, where every one of those units is fresh, founded by the run's transaction and read by no
+ *   earlier run of it (physical/ddl/seal.ts FoundingProbes); else, a run after an earlier one in the transaction (SET
+ *   CONSTRAINTS ALL IMMEDIATE) or a data step's, the unit form over the same units, its rows replacing the stored
+ *   rows there; and no other transaction's write withdraws a row of it;
  * - `checked`: every arm a join of relations, each negation of one relation, and each rule's every match reached from
  *   its head by a key, so a fact's every derivation is read at the fact by one probe of each relation's key (the rule's
  *   closure from its head, analysis/theory/unit.ts ruleClosures). Its upkeep is its delta program, both ways: the facts

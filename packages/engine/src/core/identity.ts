@@ -1439,15 +1439,17 @@ export type IndexMethod = "btree" | "gist" | "hnsw" | "hash" | "gin"
 /**
  * The parts of a stored relation's upkeep, each a function of the judge of its own (identity.storedUpkeep, physical/ddl
  * rules.ts upkeepBlock), run where a delta its statements read holds a row, in this order: a unit form's rows at the
- * units a transaction wrote made its definition's rows there (`units`); a delta form's removal of the facts a write
- * withdraws (`lost`), then its insert of the facts it gains (`gained`).
+ * units a transaction wrote made its definition's rows there (`units`); a founded form's rows at fresh units inserted
+ * (`founded`, analysis/theory/unit.ts FoundedForm); a delta form's removal of the facts a write withdraws (`lost`), then
+ * its insert of the facts it gains (`gained`).
  */
-export const upkeepParts = ["units", "lost", "gained"] as const
+export const upkeepParts = ["units", "founded", "lost", "gained"] as const
 export type UpkeepPart = (typeof upkeepParts)[number]
 
 /** How an upkeep part's block's identity tells it after its relation. */
 const upkeepPartDisplay: Readonly<Record<UpkeepPart, string>> = {
 	units: "",
+	founded: ": the facts of the units a transaction founded",
 	lost: ": the facts a write withdraws",
 	gained: ": the facts a write gains"
 }
@@ -2489,6 +2491,42 @@ export const identity = Object.freeze({
 	/** Every founding table's column of the transaction that founded each key, by its 64-bit id (xid8). */
 	founder: (): Identity<"founder"> =>
 		mint("founder", [], ["founder"], "the founding transaction", readable("__founder")),
+	/**
+	 * Every founding table's column of the judge run of its founding transaction that read each key's founded rows
+	 * (physical/ddl/seal.ts), a UUID: none yet, a run's, or a migration's fill's.
+	 */
+	foundingJudged: (): Identity<"foundingJudged"> =>
+		mint(
+			"foundingJudged",
+			[],
+			["judged"],
+			"the judge run that read the founding",
+			readable("__judged")
+		),
+	/**
+	 * The test of the sealed unit `unit`'s keys a judge run touched, whether each is fresh: founded by the run's
+	 * transaction and read by no earlier run of it (physical/ddl/seal.ts foundingProbes).
+	 */
+	foundingFresh: (unit: string): Identity<"foundingFresh"> =>
+		mint(
+			"foundingFresh",
+			[unit],
+			[...nameSegments(unit), "founding", "fresh"],
+			`fresh founding of unit ${unit}`,
+			hashed
+		),
+	/**
+	 * The mark of the sealed unit `unit`'s keys a judge run touched, each its transaction founded, as read by the run
+	 * (physical/ddl/seal.ts foundingProbes).
+	 */
+	foundingMarked: (unit: string): Identity<"foundingMarked"> =>
+		mint(
+			"foundingMarked",
+			[unit],
+			[...nameSegments(unit), "founding", "judged"],
+			`judged founding of unit ${unit}`,
+			hashed
+		),
 	/**
 	 * The live change source of the installation whose root level's PostgreSQL schema is `root`: one name for its
 	 * publication, which PostgreSQL scopes to the database, and for its decoder login, cluster wide under the

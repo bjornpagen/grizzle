@@ -313,6 +313,7 @@ export const builtinFunctions = {
 	pg_get_userbyid: { reach: "row", volatility: "STABLE" },
 	pg_my_temp_schema: { reach: "row", volatility: "STABLE" },
 	gen_random_uuid: { reach: "row", volatility: "VOLATILE" },
+	pg_trigger_depth: { reach: "row", volatility: "STABLE" },
 	uuid_send: { reach: "row", volatility: "IMMUTABLE" },
 	pg_backend_pid: { reach: "row", volatility: "STABLE" },
 	pg_stat_get_activity: { reach: "set", volatility: "STABLE" },

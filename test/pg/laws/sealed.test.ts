@@ -145,8 +145,10 @@ export const aSealGuardsWorkAtAStatementIsItsDeltasWhateverItsFoundingTableHolds
 		kills: [
 			{
 				file: "packages/engine/src/physical/ddl/seal.ts",
-				original: "\t\t\t[cteRefAs(foundedRows, returned)],\n",
-				replacement: "\t\t\t[table(into.schema, into.name, returned)],\n",
+				original:
+					'\t\t\t[cteRefAs(foundedRows, returned)],\n\t\t\t[binary("<>", col(returned, foundedFounder), thisTransaction)]\n',
+				replacement:
+					'\t\t\t[table(into.schema, into.name, returned)],\n\t\t\t[binary("<>", col(returned, foundedFounder), thisTransaction)]\n',
 				why: "The guard reads its founders from the founding table itself, every key it holds, where the founding's returned rows hold the statement's keys alone: a read of a table the binding's catalog lacks, an internal compiler error at generate, as main's read of it whole at every statement, O(N), was not."
 			}
 		]

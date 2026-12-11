@@ -114,6 +114,7 @@ import {
 	noEventRow,
 	selectionsMade
 } from "#compiler/physical/ddl/deltas.ts"
+import { arrayTypeOf, foundingProbesOf } from "#compiler/physical/ddl/seal.ts"
 import { unaliased } from "#compiler/physical/derived/definition.ts"
 import { enforcement, type Node } from "#compiler/physical/obligations/graph.ts"
 import {
@@ -177,6 +178,7 @@ import {
 	lit,
 	lt,
 	ne,
+	not,
 	notExists,
 	objectName,
 	operandSelect,
@@ -704,14 +706,32 @@ interface JudgedCall extends Asked {
 	readonly named: Identity<"ruleJudgeBlock" | "storedUpkeep">
 	readonly reads: NonEmptyReadonlyArray<RuleDelta>
 	readonly params: NonEmptyReadonlyArray<DeltaSelection>
-	readonly needs: CallNeeds
+	readonly runs: CallRuns
 }
 
 /**
- * What a call's statements need of the transaction's deltas to find a row, beyond a row of a selection it takes
- * (`partBody`), each leaf a selection the call takes holding a row: nothing more (`always`), or, a founded form's
- * (analysis/theory/unit.ts FoundingNeeds), its need over those selections. Over selections that meet neither its
- * statements find no row.
+ * Where a part runs a call (`partBody`), beside a row of a selection it takes: `any`, there alone; a sealed unit's
+ * upkeep's founded form (analysis/theory/unit.ts FoundedForm), `fresh`, where every key of its unit `unit` the part's
+ * deltas touch is fresh (physical/ddl/seal.ts FoundingProbes) and its needs hold of the selections it takes, each
+ * leaf a selection holding a row; its unit form, `settled`, where one of those keys is not.
+ */
+type CallRuns =
+	| { readonly kind: "any" }
+	| { readonly kind: "fresh"; readonly sealed: SealedKeys; readonly needs: CallNeeds }
+	| { readonly kind: "settled"; readonly sealed: SealedKeys }
+
+/**
+ * A sealed unit a founded form keeps (analysis/theory/unit.ts FoundedForm): its name, and each holder's fields that
+ * hold its key, by the holder's name (FoundedForm `keyed`).
+ */
+interface SealedKeys {
+	readonly unit: string
+	readonly keyed: ReadonlyMap<string, NonEmptyReadonlyArray<string>>
+}
+
+/**
+ * What a founded form's call needs of the run's deltas (analysis/theory/unit.ts FoundingNeeds), each leaf a selection
+ * the call takes holding a row: nothing more than a row of one of them (`always`), or its need over them.
  */
 type CallNeeds = Need<DeltaSelection>
 
@@ -966,14 +986,24 @@ const needHolds = (need: Needed<DeltaSelection>): Expr => {
 }
 
 /**
- * Where a part runs a call (`partBody`), one expression, so a session plans one condition a call: where it needs nothing
- * more, a selection it takes holds a row; else its need holds, each leaf a selection the call takes (`takenNeeds`), so a
- * selection it takes holds a row there too.
+ * Where a part runs a call (`partBody`, CallRuns), one expression, so a session plans one condition a call: a selection
+ * it takes holds a row, and, for a sealed unit's upkeep, its unit's keys fresh, `freshOf` the part's variable of that,
+ * and its needs hold, or not fresh.
  */
-const callRuns = (judged: JudgedCall): Expr =>
-	judged.needs.kind === "always"
-		? anyHolds(mapNonEmpty(judged.params, (p) => p.variable))
-		: needHolds(judged.needs)
+const callRuns = (judged: JudgedCall, freshOf: (unit: string) => Expr): Expr => {
+	const any = anyHolds(mapNonEmpty(judged.params, (p) => p.variable))
+	switch (judged.runs.kind) {
+		case "any":
+			return any
+		case "fresh":
+			return and([
+				freshOf(judged.runs.sealed.unit),
+				judged.runs.needs.kind === "always" ? any : needHolds(judged.runs.needs)
+			])
+		case "settled":
+			return and([not(freshOf(judged.runs.sealed.unit)), any])
+	}
+}
 
 /**
  * A part of the judge (`partsOf`): its pass, `upkeep`, the stored relations' upkeep blocks of one stratum (phase A), or
@@ -1067,7 +1097,8 @@ const partBody = (
 	schema: string,
 	part: JudgePart,
 	claims: PlBlock,
-	functionOf: (call: JudgedCall) => ObjectName
+	functionOf: (call: JudgedCall) => ObjectName,
+	founding: PartFoundings
 ): PlBlock => {
 	const [first, ...rest] = part.blocks.flatMap((j) => j.calls)
 	const calls: NonEmptyReadonlyArray<JudgedCall> = [defined(first, "a part's first call"), ...rest]
@@ -1076,6 +1107,29 @@ const partBody = (
 	].toSorted((x, y) => compareStrings(x.order, y.order))
 	const own = made.filter((selection) => isNonEmpty(selection.conditions))
 	const making = selectionsMade(schema, own)
+	const keyedOf = new Map<string, Map<string, NonEmptyReadonlyArray<string>>>()
+	for (const c of calls) {
+		if (c.runs.kind !== "any") {
+			const keyed = keyedOf.getOrInsertComputed(c.runs.sealed.unit, () => new Map())
+			for (const [holder, fields] of c.runs.sealed.keyed) {
+				keyed.set(holder, fields)
+			}
+		}
+	}
+	const sealed = [...keyedOf]
+		.toSorted(([x], [y]) => compareStrings(x, y))
+		.map(([unit, keyed], i) => ({
+			unit,
+			fresh: `__fresh${i + 1}`,
+			...founding.of(unit, i + 1, keyed)
+		}))
+	const freshOf = (unit: string): Expr =>
+		variable(
+			defined(
+				sealed.find((u) => u.unit === unit),
+				`the part's sealed unit ${unit}`
+			).fresh
+		)
 	return {
 		declare: [
 			...claims.declare,
@@ -1083,26 +1137,60 @@ const partBody = (
 				name: selection.variable,
 				type: deltaArrayType(schema, selection.delta)
 			})),
-			...making.declare
+			...making.declare,
+			...(isNonEmpty(sealed) ? founding.run.declare : []),
+			...sealed.flatMap((u) => [{ name: u.fresh, type: types.boolean }, ...u.declare])
 		],
 		body: concatNonEmpty(
-			[...claims.body, ...making.body],
-			mapNonEmpty(calls, (blockCall): PlStatement => ({
-				kind: "if",
-				branches: [
-					{
-						condition: callRuns(blockCall),
-						body: [
-							performed(
-								functionOf(blockCall),
-								blockCall.params.map((p): Expr => ({ kind: "plVar", name: p.variable }))
-							)
-						]
-					}
-				],
-				else: []
-			}))
+			[
+				...claims.body,
+				...making.body,
+				...(isNonEmpty(sealed) ? founding.run.body : []),
+				...sealed.flatMap((u) => [
+					...u.keys,
+					{ kind: "assign" as const, target: u.fresh, value: u.freshTest }
+				])
+			],
+			extendNonEmpty(
+				mapNonEmpty(calls, (blockCall): PlStatement => ({
+					kind: "if",
+					branches: [
+						{
+							condition: callRuns(blockCall, freshOf),
+							body: [
+								performed(
+									functionOf(blockCall),
+									blockCall.params.map((p): Expr => ({ kind: "plVar", name: p.variable }))
+								)
+							]
+						}
+					],
+					else: []
+				})),
+				sealed.map((u) => u.marked)
+			)
 		)
+	}
+}
+
+/**
+ * What a part needs to run its sealed units' founded forms (`partBody`, CallRuns): the read of its judge run's mark
+ * into a variable (`run`), and, for each sealed unit its calls keep, numbered from 1 in the part (`of`), its keys the
+ * part's deltas touch, each key column's values in an array of its own, gathered by `keys`, the test of whether every
+ * one is fresh, `freshTest`, and their mark, `marked`, which the part runs after its calls (physical/ddl/seal.ts
+ * FoundingProbes).
+ */
+interface PartFoundings {
+	readonly run: PlBlock
+	readonly of: (
+		unit: string,
+		at: number,
+		keyed: ReadonlyMap<string, NonEmptyReadonlyArray<string>>
+	) => {
+		readonly declare: ReadonlyArray<PlDeclaration>
+		readonly keys: ReadonlyArray<PlStatement>
+		readonly freshTest: Expr
+		readonly marked: PlStatement
 	}
 }
 
@@ -1329,7 +1417,7 @@ export const addRules = (
 		reads: NonEmptyReadonlyArray<RuleDelta>,
 		asked: Asked,
 		what: string,
-		needs: CallNeeds
+		runs: CallRuns
 	): JudgedCall => {
 		const [first, ...rest] = selections.readBy(asked.body.body)
 		if (first === undefined) {
@@ -1340,7 +1428,7 @@ export const addRules = (
 			named: named(params.map((p) => p.ident)),
 			reads,
 			params,
-			needs: takenNeeds(needs, params),
+			runs: runs.kind === "fresh" ? { ...runs, needs: takenNeeds(runs.needs, params) } : runs,
 			by: asked.by,
 			body: asked.body
 		}
@@ -1421,7 +1509,7 @@ export const addRules = (
 								}
 							},
 							`the block of rule ${rule.law.named.display} on ${relation.name}`,
-							noNeed
+							{ kind: "any" }
 						)
 					]
 				}
@@ -1490,7 +1578,7 @@ export const addRules = (
 							}
 						},
 						`the block of ${label}`,
-						noNeed
+						{ kind: "any" }
 					)
 				]
 			}
@@ -1562,8 +1650,9 @@ export const addRules = (
 	 *   bound, which no primary key range serves. The loop's query is headed whole (deltas.ts headed), so its region and the
 	 *   region its definition reads read one selection of each delta, and the INSERT reads the region once, in its
 	 *   definition.
-	 * - A founded form (analysis/theory/unit.ts FoundedForm) is a unit form's INSERT alone: its units are founded by the
-	 *   transaction that writes them, and no stored row stands at a unit before it, so a removal there finds none.
+	 * - A founded form (analysis/theory/unit.ts FoundedForm) is two calls: the unit form's INSERT alone, `founded`, run
+	 *   where every key of its sealed unit the part's deltas touch is fresh and the run's deltas meet its needs, no stored
+	 *   row standing at a fresh unit; and the unit form, `units`, run where one is not (CallRuns, `partFoundings`).
 	 * - A delta form first removes the facts the transaction withdraws, then inserts the facts it gains
 	 *   (analysis/theory/query.ts gainedFacts), each read from the rows it wrote outward, a step of a lookup by the
 	 *   columns the steps before it bound, its requests a probe's, led by no unit:
@@ -1705,11 +1794,6 @@ export const addRules = (
 				"units"
 			)
 		/**
-		 * A founded form's one statement (analysis/theory/unit.ts FoundedForm): the definition's rows at the units the
-		 * founding write wrote, inserted, and nothing removed, since no stored row stands at a unit before the
-		 * transaction that founds it.
-		 */
-		/**
 		 * A founded form's needs (analysis/theory/unit.ts FoundingNeeds) as the selections its call reads (CallNeeds): each
 		 * required occurrence's region rule read as the region reads it, the one selection of its holder's added side it
 		 * reads; one lowered to no row needing nothing, a weaker need.
@@ -1731,12 +1815,16 @@ export const addRules = (
 					? noNeed
 					: allOf(selections.readIn(read.statement).map((of) => ({ kind: "holds", of })))
 			})
+		/**
+		 * A founded form's statement at fresh units (analysis/theory/unit.ts FoundedForm): the definition's rows at the
+		 * units the run touched, inserted, nothing removed, since no stored row stands at a fresh unit.
+		 */
 		const foundedBody = (form: FoundedForm): PartStatements => ({
 			by: unitRequester,
 			removals: [],
 			additions: insertingRows(unitRows(form))
 		})
-		const unitBody = (form: UnitForm): PartStatements => {
+		const unitBody = (form: UnitForm | FoundedForm): PartStatements => {
 			const units = loweredJudged(b, catalog, form.region, b.columns, label, u.loc, deltas, "units")
 			const rows = unitRows(form)
 			if (units.kind === "none" || rows.kind === "none") {
@@ -1861,14 +1949,14 @@ export const addRules = (
 		/**
 		 * The call of the upkeep's `part` (identity.storedUpkeep) over `statements`, its removals, then its additions
 		 * (PartStatements), each in its order, its reads the deltas of the selections they read (`callOf`): run where its
-		 * needs are met (CallNeeds), so a write that meets none of them runs, compiles and plans none of the part. A part
+		 * part's condition on it holds (CallRuns), so a write that meets none of them runs, compiles and plans none of the part. A part
 		 * of no statement, each of its statements over rows provably none (Compiled `empty`), does nothing at every write:
 		 * it is no call.
 		 */
 		const neededCall = (
 			part: UpkeepPart,
 			statements: PartStatements,
-			needs: CallNeeds
+			runs: CallRuns
 		): ReadonlyArray<JudgedCall> => {
 			const removed = statements.removals.map(removing)
 			const body = [
@@ -1894,13 +1982,13 @@ export const addRules = (
 					[defined(first, `${what}, at least one statement over a delta`), ...rest],
 					asked,
 					what,
-					needs
+					runs
 				)
 			]
 		}
 		/** The call of the upkeep's `part` over `statements`, run where a selection it takes holds a row (`neededCall`). */
 		const partCall = (part: UpkeepPart, statements: PartStatements): ReadonlyArray<JudgedCall> =>
-			neededCall(part, statements, noNeed)
+			neededCall(part, statements, { kind: "any" })
 		/**
 		 * A delta form's calls, the gain's alone where its loss is closed (ClosedLoss): the facts a write withdraws, read from the sides it removed (and a negated holder's it
 		 * added), then the facts it gains, read from the sides it added (and a negated holder's it removed), each run where
@@ -2226,7 +2314,17 @@ export const addRules = (
 				case "unit":
 					return partCall("units", unitBody(form))
 				case "founded":
-					return neededCall("units", foundedBody(form), foundedNeeds(form.needs))
+					return [
+						...neededCall("founded", foundedBody(form), {
+							kind: "fresh",
+							sealed: { unit: form.unit, keyed: form.keyed },
+							needs: foundedNeeds(form.needs)
+						}),
+						...neededCall("units", unitBody(form), {
+							kind: "settled",
+							sealed: { unit: form.unit, keyed: form.keyed }
+						})
+					]
 				case "counted":
 					return countedCalls(form)
 				case "delta":
@@ -3312,6 +3410,158 @@ export const addRules = (
 			body: [defined(c0, "a part's first claim"), ...cs]
 		}
 	}
+	/**
+	 * What a part needs to run its sealed units' founded forms (PartFoundings): its judge run's mark, read from the
+	 * run's setting (`judgeSuffixes.run`) after the prefix, which its claims read where they read a netted setting; and,
+	 * for each sealed unit, the keys of the unit each of the part's deltas of a member of the unit holds, every row's,
+	 * each key column's values appended to an array of its own, then the unit's founding probes over them
+	 * (physical/ddl/seal.ts FoundingProbes):
+	 *
+	 *   __run := current_setting(<prefix> || '_run', true)::uuid;
+	 *   __keys<i>_<j> := '{}'; ...
+	 *   SELECT coalesce(array_agg(r1.<k1>), '{}'), ... FROM unnest(<delta>) AS r1 (...) INTO __took<i>_1, ...;
+	 *   __keys<i>_1 := __keys<i>_1 || __took<i>_1; ...
+	 *   __fresh<i> := <fresh of U>(__keys<i>_1, ..., __run);
+	 *   ... the part's calls ...
+	 *   PERFORM <marked of U>(__keys<i>_1, ..., __run);
+	 *
+	 * Every row of a delta of a member, its conditions none, so the keys hold every key any upkeep of the unit in the
+	 * part reads at, and more: a key marked that no upkeep read is kept by the unit form at a later run, never by the
+	 * founded form over deltas a run before it cleared.
+	 *
+	 * A run is fresh only below trigger depth 2, where the judge, a trigger, runs at depth 1 outside every statement, at COMMIT or at a SET
+	 * CONSTRAINTS ALL IMMEDIATE, after every capture of every statement before it: once SET CONSTRAINTS ALL IMMEDIATE
+	 * holds, the judge runs inside a capture's INSERT of its marker (depth 2, trigger.c AfterTriggerEndQuery firing the
+	 * marker's own immediate event), before the same statement's later triggers, the captures of the other tables its
+	 * CTEs wrote among them, so its deltas need not hold every row the transaction wrote at a key, which the founded
+	 * form's needs read: such a run keeps every key by the unit form, and marks them.
+	 */
+	const partFoundings = (part: JudgePart, claims: PlBlock): PartFoundings => {
+		const prefixed = claims.declare.some((d) => d.name === settingVariables.prefix)
+		return {
+			run: {
+				declare: [
+					...(prefixed ? [] : [prefixDeclaration]),
+					{ name: runVariable, type: types.uuid }
+				],
+				body: concatNonEmpty(prefixed ? [] : [prefixRead(settings)], [
+					{
+						kind: "assign",
+						target: runVariable,
+						value: cast(
+							call("current_setting", [settingName(settings, judgeSuffixes.run), lit.bool(true)]),
+							types.uuid
+						)
+					}
+				])
+			},
+			of: (unit, at, keyed) => {
+				const probes = foundingProbesOf(b, unit)
+				const keys = mapNonEmpty(probes.keys, (type, j) => ({
+					name: `__keys${at}_${j + 1}`,
+					type: arrayTypeOf(type)
+				}))
+				const took = mapNonEmpty(probes.keys, (type, j) => ({
+					name: `__took${at}_${j + 1}`,
+					type: arrayTypeOf(type)
+				}))
+				const sources = part.deltas.flatMap((d) => {
+					const relation = tableOfDelta(d).relation
+					const fields = keyed.get(relation.name)
+					return fields === undefined
+						? []
+						: [
+								{
+									d,
+									columns: mapNonEmpty(
+										fields,
+										(field) =>
+											defined(
+												relation.heading.find((f) => f.name === field),
+												`the field ${relation.name}.${field}`
+											).column
+									)
+								}
+							]
+				})
+				const args = [...keys.map((k) => variable(k.name)), variable(runVariable)]
+				return {
+					declare: [...keys, ...took],
+					keys: [
+						...keys.map((k): PlStatement => ({
+							kind: "assign",
+							target: k.name,
+							value: lit.text("{}", k.type)
+						})),
+						...sources.flatMap(({ d, columns }): ReadonlyArray<PlStatement> => [
+							{
+								kind: "into",
+								statement: select(
+									provedCore(
+										"oneRow",
+										mapNonEmpty(columns, (c, j) =>
+											targetAs(
+												rowsArray(
+													col(
+														"r1",
+														`c${defined(
+															d.row.flatMap((r, at) => (r.name === c ? [at + 1] : []))[0],
+															`the column ${c} of the delta ${d.name}'s row`
+														)}`
+													),
+													defined(took[j], "a key's array").type,
+													{ kind: "unordered" }
+												),
+												`c${j + 1}`
+											)
+										),
+										[
+											{
+												kind: "function",
+												call: call("unnest", [variable(d.name)]),
+												alias: "r1",
+												columns: {
+													kind: "named",
+													names: d.row.map((_, at) => `c${at + 1}`),
+													ordinality: false
+												},
+												lateral: false,
+												rows: "operand"
+											}
+										],
+										[]
+									)
+								),
+								into: mapNonEmpty(took, (t) => t.name)
+							},
+							...keys.map((k, j): PlStatement => ({
+								kind: "assign",
+								target: k.name,
+								value: binary(
+									"||",
+									variable(k.name),
+									variable(defined(took[j], "a key's array").name)
+								)
+							}))
+						])
+					],
+					freshTest: and([
+						lt(call("pg_trigger_depth", []), lit.int(2, types.integer)),
+						qualifiedCall(
+							{
+								kind: "qualified",
+								schema: probes.fresh.schema,
+								name: probes.fresh.name,
+								volatility: "VOLATILE"
+							},
+							args
+						)
+					]),
+					marked: performed(probes.marked, args)
+				}
+			}
+		}
+	}
 	/** A part's argument: the tags the judge walked, by which it calls each of its returned tables' nettings. */
 	const partParams = [{ name: judgeNames.tags, type: arrayOf(tagType) }]
 	/** The judge's parts' functions, by their printed names (PlannedJudge `parts`), each as it is made. */
@@ -3348,12 +3598,14 @@ export const addRules = (
 				volatility: "VOLATILE",
 				parallel: "UNSAFE",
 				security: "DEFINER",
-				body: partBody(
-					b.schema,
-					part,
-					claimsOf(part),
-					(c) => defined(calls.get(c), "a call of a block of the part").fn
-				)
+				body: ((claims) =>
+					partBody(
+						b.schema,
+						part,
+						claims,
+						(c) => defined(calls.get(c), "a call of a block of the part").fn,
+						partFoundings(part, claims)
+					))(claimsOf(part))
 			},
 			revokeExecute(
 				fn,
@@ -3758,17 +4010,19 @@ export const addRules = (
 		)
 	})
 	const armedCleared = clearedSetting(settingName(settings, judgeSuffixes.armed))
+	const runCleared = clearedSetting(settingName(settings, judgeSuffixes.run))
 	const settingsCleared: ReadonlyArray<PlStatement> = [
 		...(isNonEmpty(clearedAtTag) ? [eachTag(variable(judgeNames.tags), clearedAtTag)] : []),
 		...settingsSet(
 			isNonEmpty(judgeBorrows)
-				? [armedCleared, clearedSetting(settingName(settings, judgeSuffixes.locks))]
-				: [armedCleared]
+				? [armedCleared, runCleared, clearedSetting(settingName(settings, judgeSuffixes.locks))]
+				: [armedCleared, runCleared]
 		)
 	]
 	const judging: ReadonlyArray<PlStatement> = [
 		prefixRead(settings),
 		armedHeld(settings),
+		runDrawn(settings),
 		{ kind: "assign", target: judgeNames.due, value: lit.text("{}", arrayOf(partType)) },
 		{ kind: "assign", target: judgeNames.tags, value: lit.text("{}", arrayOf(tagType)) },
 		...walked(settings, markedDue),
@@ -3887,9 +4141,32 @@ const judgeSuffixes = {
 	armed: "_armed",
 	tags: "_tags",
 	locks: "_locks",
+	run: "_run",
 	side: (held: "d" | "n", tag: number, side: ProbeSide): string =>
 		`_${held}${tag}_${side === "added" ? "a" : "r"}`
 } as const
+
+/**
+ * The variable of a part's judge run's mark (`partFoundings`): the UUID the judge draws at its run's start and sets in
+ * its run's setting (`judgeSuffixes.run`, `runDrawn`), which a sealed unit's founding probes read and write
+ * (physical/ddl/seal.ts FoundingProbes).
+ */
+const runVariable = "__run"
+
+/**
+ * The judge's draw of its run's mark at its run's start (`runVariable`): `__set := set_config(<prefix> || '_run',
+ * gen_random_uuid()::text, true)`, a version 4 UUID, so no two runs of a transaction, nor of two, draw one. A login
+ * that resets it, RESET ALL between runs, resets nothing a founding probe trusts: each run draws its own before any
+ * part reads it, and a key's mark stands in the founding table, never in a setting.
+ */
+const runDrawn = (settings: JudgeSettings): PlStatement => ({
+	kind: "assign",
+	target: settingVariables.set,
+	value: setTo(
+		settingName(settings, judgeSuffixes.run),
+		cast(call("gen_random_uuid", []), types.text)
+	)
+})
 
 /**
  * The variables every function that names a setting of the judge's holds: the prefix it read at its start

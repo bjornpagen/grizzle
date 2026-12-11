@@ -1319,6 +1319,20 @@ const producerBlock = (
 		...Arr.map(created.params, (p) => ({ name: p.name, type: p.type })),
 		...created.body.declare
 	]
+	/**
+	 * The judge's statements before its walk that a part reads the effect of: its read of its prefix and its draw of
+	 * its run's mark into its run's setting (physical/ddl/rules.ts runDrawn), which a part reads into its run variable
+	 * where it keeps a sealed unit's founded forms (partFoundings).
+	 */
+	const drawn =
+		producer.kind === "part"
+			? Arr.filter(
+					judge.created.body.body,
+					(s) =>
+						(s.kind === "into" && Arr.contains(s.into, "__prefix")) ||
+						(s.kind === "assign" && callsBuiltin(s, "gen_random_uuid"))
+				)
+			: []
 	const dispatch =
 		producer.kind === "part"
 			? [
@@ -1358,6 +1372,7 @@ const producerBlock = (
 						given(judgeNames.tags, walked.tags),
 						given(judgeNames.walked, walked.tags),
 						given(judgeNames.due, "{}"),
+						...drawn,
 						...dispatch
 					]
 				: [],
@@ -1671,6 +1686,21 @@ const blockCallOf = (
 		call !== undefined && others.length === 0 ? call : undefined,
 		`the one call of ${name}, a block of the judge's, by a part`
 	)
+}
+
+/** Whether `s` calls the builtin function `name` at any depth. */
+const callsBuiltin = (s: PlStatement, name: string): boolean => {
+	let found = false
+	new Transform({
+		...identityHooks,
+		expr: (x) => {
+			if (x.kind === "call" && x.fn.kind === "builtin" && x.fn.name === name) {
+				found = true
+			}
+			return x
+		}
+	}).plStatement(s)
+	return found
 }
 
 /** The functions a statement calls, by name, at any depth. */

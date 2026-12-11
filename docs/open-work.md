@@ -222,6 +222,13 @@ relative to the repository root; engine paths are under `packages/engine/src/`.
   so relation extension (Lock:extend) under many concurrent writers is reduced, one row in and out where the log took
   rows, a head and their deletion, but not impossible by construction: an arm finding no page with room extends the
   heap. F-A1's inline-capture flights remove it, writing no shared heap per transaction for the judge's bookkeeping.
+- **FOUNDING-MARK-UNDER-A1** (owner F-A1). A sealed unit's upkeep takes its founded form, its INSERT alone gated by
+  what its rules need of the run's deltas, only at keys the run's transaction founded and no earlier run of it read,
+  each run marking the keys it touched in the founding table (physical/ddl/seal.ts FoundingProbes, one HOT UPDATE per
+  key founded): a run after an earlier one in the same transaction, by SET CONSTRAINTS ALL IMMEDIATE, keeps them by the
+  unit form. Under A1 a flight is a whole transaction judged once at its end, so its one-run premise holds by
+  construction there; the mark is then needed only for a direct SQL writer that runs SET CONSTRAINTS ALL IMMEDIATE and
+  writes on, and F-A1 decides then whether that path keeps it.
 - **JUDGE-APPEND-REPARSE.** Each capture appends a side's rows to its setting by reading the setting's whole text back as
   an array, appending, and writing it again (physical/ddl/rules.ts `appendedTo`), so k captures of one table in a
   transaction parse O(k²) rows of text. A capture's own numbered setting, joined by its netting, would parse each once.

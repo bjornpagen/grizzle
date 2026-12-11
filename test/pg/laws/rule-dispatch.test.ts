@@ -77,14 +77,14 @@ export const theRuleJudgeRunsExactlyTheRulesOverTheRelationsATransactionWrote = 
 		kills: [
 			{
 				file: "packages/engine/src/physical/ddl/rules.ts",
-				original: "\t\t? anyHolds(mapNonEmpty(judged.params, (p) => p.variable))\n",
-				replacement: "\t\t? lit.bool(true)\n",
+				original: "\tconst any = anyHolds(mapNonEmpty(judged.params, (p) => p.variable))\n",
+				replacement: "\tconst any = lit.bool(true)\n",
 				why: "Every block of a part runs whatever the transaction wrote of its deltas, as before the dispatch: a write of a package's parts runs the probes over the documents' empty deltas, each statement read and its tables locked; the property fails."
 			},
 			{
 				file: "packages/engine/src/physical/ddl/rules.ts",
-				original: "\t\t? anyHolds(mapNonEmpty(judged.params, (p) => p.variable))\n",
-				replacement: "\t\t? anyHolds([headNonEmpty(judged.params).variable])\n",
+				original: "\tconst any = anyHolds(mapNonEmpty(judged.params, (p) => p.variable))\n",
+				replacement: "\tconst any = anyHolds([headNonEmpty(judged.params).variable])\n",
 				why: "A block runs on its first argument alone, so a whole containment a transaction wrote only the target of, a document or a visit deleted, is never judged, and its tables are never read; the property fails."
 			}
 		]

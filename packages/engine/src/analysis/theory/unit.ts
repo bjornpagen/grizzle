@@ -4150,19 +4150,30 @@ export interface UnitForm {
 }
 
 /**
- * The founded form of an upkeep (analysis/theory/upkeep.ts), its stored relation's declared unit founded (analysis/
- * theory/frozen.ts foundedAt): its definition read at the units a founding write wrote (`judged`, a unit form's, read
- * from the same region), inserted, and nothing removed. The one transaction that founds a key writes every row of every
- * holder there and no other write changes them (physical/ddl/seal.ts), so the stored rows at a unit the region holds
- * are the ones this upkeep inserts, in that transaction's COMMIT, and none stood there before it: a unit form's removal
- * of the stale rows at the units, a probe of the stored relation's key at each, finds none at every write, so it is
- * never emitted. pantry's publish of one document ran 175 such removals, 8,990 probes that found nothing.
+ * The founded form of an upkeep (analysis/theory/upkeep.ts), its stored relation's declared unit `unit` sealed
+ * (analysis/theory/frozen.ts foundedAt): at the units a judge run touches, where every one is fresh, founded by the
+ * run's transaction and touched by no earlier run of it (physical/ddl/seal.ts foundingFresh), its definition read
+ * there (`judged`, a unit form's) and inserted, nothing removed, run only where the run's deltas meet its needs
+ * (`needs`); anywhere else, the unit form over the same region (`region`), its stale rows removed then its rows
+ * inserted. A fresh unit's holders hold only the rows its one founding transaction wrote (physical/ddl/seal.ts), every
+ * one of them in this run's deltas, since no earlier run of the transaction cleared a delta of it, and the stored
+ * relation holds no row there, since no earlier run derived one: the unit form's removal there finds none, and its
+ * rows need what FoundingNeeds states of the run's deltas. pantry's publish of one document ran 175 such removals,
+ * 8,990 probes that found nothing, and qti-pie's publish of one item called 93 upkeeps of 160 that derived nothing.
+ * `keyed` is each holder's fields that hold the declared unit's key, in its key's order, a prefix of the holder's
+ * fields of the stored relation's unit (ir/unit.ts StoredUnit `declared`): what a run reads the keys it touched from
+ * off every row of every delta of a holder, its conditions none, and marks read in the founding table
+ * (physical/ddl/seal.ts FoundingProbes), a superset of every unit the form reads, so a later run of the transaction
+ * finds each unit an earlier run read a delta at settled.
  */
 export interface FoundedForm {
 	readonly kind: "founded"
+	readonly unit: string
+	readonly region: InferredQuery
 	readonly judged: InferredQuery
 	readonly definitionOf: (query: InferredQuery) => InferredQuery
 	readonly needs: FoundingNeeds
+	readonly keyed: ReadonlyMap<string, NonEmptyReadonlyArray<string>>
 }
 
 /**
@@ -4294,9 +4305,18 @@ const alongNeed = (along: ReadonlyArray<Along>, choices: ReadonlyArray<number>):
 
 /**
  * The founding needs of a definition its walk found unit-local at `unit` as `found` (FoundingNeeds), over its
- * definition's top derives its rows as `derives`: one of its roots' needs, each its required positive occurrences'.
+ * definition's top derives its rows as `derives`: one of its roots' needs, each its required positive occurrences'
+ * whose holder's added side the region reads (`captured`, the form's sides). The region spares a side a witness proves
+ * (`proofsOf`): no capture holds it for the form, so its occurrence needs nothing, a weaker need, never a read of a
+ * delta the judge does not hold (a containment of Rare into Item spares Item's added side under Item ⋈ Rare, whose
+ * needs read Rare's alone).
  */
-const foundingNeeds = (found: UnitFound, derives: TopRules, loc: SourceLoc): FoundingNeeds => {
+const foundingNeeds = (
+	found: UnitFound,
+	derives: TopRules,
+	captured: ReadonlyArray<RegionSide>,
+	loc: SourceLoc
+): FoundingNeeds => {
 	const [first, ...rest] = found.roots
 	if (derives.kind === "unrooted" || first === undefined || found.roots.length !== derives.count) {
 		return noNeed
@@ -4308,7 +4328,8 @@ const foundingNeeds = (found: UnitFound, derives: TopRules, loc: SourceLoc): Fou
 		return key === undefined ||
 			r.polarity !== "positive" ||
 			rooted === undefined ||
-			rooted.required.kind === "none"
+			rooted.required.kind === "none" ||
+			!captured.some((s) => s.relation === r.relation && s.side === "added")
 			? []
 			: [
 					{
@@ -4389,9 +4410,22 @@ export const storedUpkeep = (
 				? form
 				: Object.freeze({
 						kind,
+						unit: admitted.stored.declared.unit,
+						region: form.region,
 						judged: form.judged,
 						definitionOf: form.definitionOf,
-						needs: foundingNeeds(admitted.found, topRules(admitted.definition.stage), loc)
+						needs: foundingNeeds(admitted.found, topRules(admitted.definition.stage), sides, loc),
+						keyed: new Map(
+							[...holdersOf(admitted.found.unit)].map(
+								([holder, fields]) =>
+									[
+										holder,
+										mapNonEmpty(admitted.stored.declared.fields, (_, j) =>
+											defined(fields[j], `the field of ${holder} holding the unit key's place ${j}`)
+										)
+									] as const
+							)
+						)
 					}),
 		loc
 	})
