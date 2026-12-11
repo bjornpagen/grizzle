@@ -28,12 +28,7 @@ import { array, boolean, element, type Gen } from "@bjornpagen/testing/gen"
 import { assertThat, setOf } from "@bjornpagen/testing/matcher"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Order } from "effect"
-import {
-	escalatesByClass,
-	installationOrder,
-	lockName,
-	lockOrder
-} from "#compiler/analysis/isolation/borrows.ts"
+import { installationOrder, lockName, lockOrder } from "#compiler/analysis/isolation/borrows.ts"
 import type { LockClasses } from "#compiler/core/certificate.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import { failed, succeeded } from "#test/support/assert.ts"
@@ -248,16 +243,6 @@ export const theInstallationsOrderRanksEveryDeclaredUnitAfterTheOrderItsMembersA
 					Arr.map(Arr.sort(drawn.bulk, Order.String), (u) => `unit ${u}`),
 					"the kinds a call may escalate are the declared bulk units, by name, and no keyed unit, series or derived unit"
 				)
-				const ordered = succeeded(got, "the installation's order")
-				assert.deepEqual(
-					escalatesByClass(ordered),
-					Arr.map(
-						ordered.classes,
-						(slot) =>
-							slot.kind === "live" && Arr.some(drawn.bulk, (u) => slot.handle === `unit ${u}`)
-					),
-					"each class escalates, the borrow function's fact of it, exactly where its kind is a declared bulk unit"
-				)
 			}),
 		oracle: {
 			kind: "specification",
@@ -265,13 +250,6 @@ export const theInstallationsOrderRanksEveryDeclaredUnitAfterTheOrderItsMembersA
 		},
 		kept: [],
 		kills: [
-			{
-				file: "packages/engine/src/analysis/isolation/borrows.ts",
-				original:
-					'\treturn order.classes.map((slot) => slot.kind === "live" && names.has(slot.handle))\n',
-				replacement: "\treturn order.classes.map(() => false)\n",
-				why: "No class escalates whatever its unit declares: a bulk unit's calls run the plain borrow function and take a lock for each of 850,000 keys, exhausting the server's lock table (53200)."
-			},
 			{
 				file: "packages/engine/src/analysis/isolation/borrows.ts",
 				original: '\t\t.filter(([, u]) => u.borrows === "bulk")\n',

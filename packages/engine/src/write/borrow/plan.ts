@@ -59,6 +59,7 @@ import { lockFacts, lockName } from "#compiler/analysis/isolation/borrows.ts"
 import { refuseWith } from "#compiler/core/canonical.ts"
 import {
 	type Borrow,
+	type BorrowLock,
 	type GeneratedKey,
 	type InputKey,
 	type KeyField,
@@ -125,6 +126,8 @@ export interface UnitKeyField {
 
 /** What the lock plan reads of a write's compile to lower its keys' sources. */
 export interface KeyBindings {
+	/** Whether `lock` is a unit declared "bulk" (ir/desc.ts UnitBorrows), whose borrow calls the escalating function. */
+	readonly bulk: (lock: BorrowLock) => boolean
 	/** A unit's key fields, in its key's order. */
 	readonly unitKey: (unit: string) => NonEmptyReadonlyArray<UnitKeyField>
 	/** A relation's derived unit's key fields (core/certificate.ts BorrowLock `rows`): its primary key's, in its key's
@@ -606,8 +609,13 @@ export const borrowStatements = (
 		return undefined
 	}
 	const guarded = guardedSites(flight)
+	const bulk = [
+		...new Map(
+			flight.filter((b) => bindings.bulk(b.lock)).map((b) => [lockName(b.lock), b.lock])
+		).values()
+	]
 	const borrow = (recorded: boolean) =>
-		buildBorrow(w, () => flightArms(w, bindings, flight), recorded)
+		buildBorrow(w, () => flightArms(w, bindings, flight), recorded, bulk)
 	return isNonEmpty(guarded)
 		? {
 				kind: "guarded",

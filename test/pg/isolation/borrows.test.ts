@@ -23,8 +23,7 @@
  * locks ordered by rank, then id, so where it waits it holds exactly its locks before the first that conflicts with a
  * lock another session holds or waits for, at their strongest modes, and once through it holds all of them; no call
  * ever deadlocks. Taking locks in one global order, (rank, id), is what makes deadlock impossible: a waiter holds only
- * locks before the one it waits for, so no cycle of waits closes. And a call of no escalating kind, as every kind of the
- * box is, runs the plain borrow function, which decides nothing and records no count of locks held.
+ * locks before the one it waits for, so no cycle of waits closes.
  *
  * Features: a waiter holding the locks below its wait, a waiter holding a lock of the kind it waits on, a shared borrow beside a shared holder, an exclusive one waiting
  * on a shared holder, a shared one queued behind a waiting exclusive one, one key by two spellings in one call, two keys
@@ -88,12 +87,6 @@ export const aCallTakesItsLocksOrderedByRankThenIdEachOnceAtTheStrongestModeItBo
 		budget: { floor: 1, steered: 8 },
 		kept: [],
 		kills: [
-			{
-				file: "packages/engine/src/write/borrow/statement.ts",
-				original: "\treturn isNonEmpty(each) ? or(each) : lit.bool(false)",
-				replacement: "\treturn lit.bool(true)",
-				why: "A call of no escalating kind runs the escalating borrow function: the student hot path pays the escalation's decision query on every call, where the plain function takes its keys alone."
-			},
 			{
 				file: "packages/engine/src/write/borrow/lock.ts",
 				original: '\t\t\treturn text(call("trim_scale", [x]))',

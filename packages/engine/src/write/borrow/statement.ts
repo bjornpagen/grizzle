@@ -13,11 +13,10 @@
  *   GROUP BY "r1"."c4"
  *
  * each arm one borrow's ids, `SELECT <lockId> AS c1, <exclusive> AS c2, <rank> AS c3 FROM <its keys' source> [WHERE
- * …]`, a series' of no source. The function it calls is the plain one, `__borrow`, where the call borrows no kind that
- * escalates, else `__borrow_escalating` (`borrowCall`, write/borrow/function.ts): `CASE WHEN <escalates> = 1 OR … THEN
- * "<schema>"."__borrow_escalating"(…)::text ELSE "<schema>"."__borrow"(…)::text END`, each kind's `escalates` a
- * placeholder certification binds, so a call of counted keys alone runs the plain function and decides nothing. A kind's class field and rank are a write's placeholders in flight, so no write's text
- * holds either, and literals at the judge. The locks are one group, by a carried constant, so a statement whose arms
+ * …]`, a series' of no source. The function it calls is fixed where it is compiled (BorrowCall): the plain one,
+ * `__borrow`, where the call borrows no unit declared "bulk", so its text names no other and its first run plans no
+ * other's body; else `__borrow_escalating` (write/borrow/function.ts), handed the call's reserve. A kind's class field
+ * and rank are a write's placeholders in flight, so no write's text holds either, and literals at the judge. The locks are one group, by a carried constant, so a statement whose arms
  * find no key returns no row and calls the function not at all, never with the NULL arrays an ungrouped aggregate gives
  * over no input. array_agg's ORDER BY fixes each array's order (PostgreSQL 19 documentation, "Aggregate Expressions"),
  * and the function walks them in it, so the locks are taken in rank order whatever plan the statement runs by: every
@@ -98,16 +97,16 @@ import {
 	cte,
 	cteRef,
 	derived,
-	eq,
+	distinctCore,
 	grouped,
 	lit,
 	operandSelect,
 	operandUnionAll,
-	or,
 	provedSelect,
 	qualifiedCall,
 	select,
 	setOp,
+	setOperation,
 	simpleSelect,
 	target,
 	targetAs,
@@ -121,7 +120,7 @@ import {
 	borrowFunctionName,
 	escalatingBorrowFunctionName
 } from "#compiler/write/borrow/function.ts"
-import { type LockKey, lockId } from "#compiler/write/borrow/lock.ts"
+import { kindOfId, type LockKey, lockId } from "#compiler/write/borrow/lock.ts"
 import {
 	type BorrowResult,
 	buildStatement,
@@ -153,15 +152,13 @@ interface KeyedArm {
 /**
  * Lock ids a source holds, each one `lockId` computed where its row was made, under its kind's class field: the rule
  * judge's borrow of the units its transaction's captures logged (physical/ddl/rules.ts addRules), its source's rows,
- * filtered by `where`, each the id `id` reads over it and its kind's rank `rank`, which the judge reads off its class,
- * and whether any kind it may log escalates (`escalates`), which the installation knows of every kind the judge borrows.
+ * filtered by `where`, each the id `id` reads over it and its kind's rank `rank`, which the judge reads off its class.
  */
 export interface LoggedIds {
 	readonly from: ReadonlyArray<FromItem>
 	readonly where: ReadonlyArray<Expr>
 	readonly id: Expr
 	readonly rank: Expr
-	readonly escalates: Expr
 }
 
 /**
@@ -307,59 +304,55 @@ const calledOver = (schema: string, name: string, args: ReadonlyArray<Expr>): Ex
 	cast(qualifiedCall({ kind: "qualified", schema, name, volatility: "VOLATILE" }, args), types.text)
 
 /**
- * Whether `arms` borrow a kind that escalates (core/certificate.ts LockOrder `escalable`): a keyed arm's kind's
- * `escalates` fact as `terms` gives it, 1 where it escalates, and a logged arm's own (LoggedIds `escalates`); a series
- * never escalates.
+ * Which borrow function a borrow statement calls, fixed where it is compiled: `plain`, `__borrow`, where none of its
+ * locks is a unit declared "bulk" (ir/desc.ts UnitBorrows), every id's lock in its mode; else `escalating`,
+ * `__borrow_escalating`, which takes a bulk unit's own lock in place of its keys past the call's budget, sized by
+ * `reserve`, the entries of the lock table its transaction holds beside its borrows, and `bulk`, the int8 array of its
+ * bulk units' own locks, each its class field (`bulkLocks`, write/borrow/function.ts).
  */
-const escalatingOf = (arms: NonEmptyReadonlyArray<BorrowArm>, terms: LockTerms): Expr => {
-	const each = arms.flatMap((a): ReadonlyArray<Expr> => {
-		switch (a.kind) {
-			case "keyed":
-				return [eq(terms(a.lock, "escalates"), lit.int(1, types.bigint))]
-			case "series":
-				return []
-			case "logged":
-				return [a.ids.escalates]
-		}
-	})
-	return isNonEmpty(each) ? or(each) : lit.bool(false)
-}
+export type BorrowCall =
+	| { readonly kind: "plain" }
+	| { readonly kind: "escalating"; readonly reserve: Expr; readonly bulk: Expr }
 
 /**
- * The borrow function of `schema` that takes the locks `ids` names at `exclusive`'s modes, its value as text: where the
- * call borrows no kind that escalates (`escalating`), the plain one (write/borrow/function.ts), every id's lock in its
- * mode, as a call of counted keys always borrows; else the escalating one, which takes a kind's own lock in place of
- * keys past the call's budget, sized by `reserve`, the entries of the lock table its transaction holds beside its
- * borrows. Each kind's `escalates` fact is a placeholder of the write, which certification binds, so a call of no
- * escalating kind runs the plain function and no decision at all, its CASE a comparison of its bound parameters.
+ * The int8 array of the own locks of the kinds of `prefixes`, each a bulk unit's key prefix (core/certificate.ts
+ * keyPrefix), its class field alone (write/borrow/lock.ts kindOfId), as one query's rows: ARRAY(SELECT p1 UNION SELECT p2 …), whose order the escalating function never reads.
  */
-const borrowCall = (
-	schema: string,
-	escalating: Expr,
-	reserve: Expr,
-	ids: Expr,
-	exclusive: Expr
-): Expr => ({
-	kind: "case",
-	whens: [
-		{
-			when: escalating,
-			result: calledOver(schema, escalatingBorrowFunctionName, [ids, exclusive, reserve])
-		}
-	],
-	else: calledOver(schema, borrowFunctionName, [ids, exclusive])
-})
+export const bulkLocks = (prefixes: NonEmptyReadonlyArray<Expr>): Expr => {
+	const [first, second, ...rest] = mapNonEmpty(prefixes, (p) =>
+		distinctCore([target(kindOfId(p))], [], [])
+	)
+	return {
+		kind: "array",
+		query: select(second === undefined ? first : setOperation("UNION", [first, second, ...rest]))
+	}
+}
+
+/** The call of the borrow function `borrowing` names, of `schema`, over the ids and modes it takes (BorrowCall). */
+const borrowCall = (schema: string, borrowing: BorrowCall, ids: Expr, exclusive: Expr): Expr => {
+	switch (borrowing.kind) {
+		case "plain":
+			return calledOver(schema, borrowFunctionName, [ids, exclusive])
+		case "escalating":
+			return calledOver(schema, escalatingBorrowFunctionName, [
+				ids,
+				exclusive,
+				borrowing.reserve,
+				borrowing.bulk
+			])
+	}
+}
 
 /**
  * The query that takes every lock of `arms` ordered by its kind's rank, then its id, each once at the strongest mode its
  * arms name, by the borrow function of `schema` (see the module's header), each lock kind's class field and rank as
- * `terms` gives them (LockTerms), and the entries its transaction holds beside its borrows, `reserve` (borrowCall).
+ * `terms` gives them (LockTerms), by the borrow function `borrowing` names (BorrowCall).
  */
 export const borrowQuery = (
 	schema: string,
 	arms: NonEmptyReadonlyArray<BorrowArm>,
 	terms: LockTerms,
-	reserve: Expr,
+	borrowing: BorrowCall,
 	names: BorrowNames
 ): Select => {
 	const named = lockNames(names)
@@ -370,7 +363,7 @@ export const borrowQuery = (
 			core(
 				[
 					targetAs(
-						borrowCall(schema, escalatingOf(arms, terms), reserve, taken.ids, taken.exclusive),
+						borrowCall(schema, borrowing, taken.ids, taken.exclusive),
 						names.column(internal("borrowed"))
 					),
 					target(col(taken.locks, carried))
@@ -393,7 +386,7 @@ const recordedBorrowQuery = (
 	schema: string,
 	arms: NonEmptyReadonlyArray<BorrowArm>,
 	terms: LockTerms,
-	reserve: Expr,
+	borrowing: BorrowCall,
 	names: BorrowNames
 ): Select => {
 	const { ids, exclusive, from } = takenLocks(arms, terms, lockNames(names), {
@@ -407,10 +400,7 @@ const recordedBorrowQuery = (
 	return provedSelect(
 		"oneRow",
 		[
-			targetAs(
-				borrowCall(schema, escalatingOf(arms, terms), reserve, ids, exclusive),
-				names.column(internal("borrowed"))
-			),
+			targetAs(borrowCall(schema, borrowing, ids, exclusive), names.column(internal("borrowed"))),
 			recorded(borrowedSettings.ids, ids, "the borrowed ids"),
 			recorded(borrowedSettings.exclusive, exclusive, "the borrowed modes")
 		],
@@ -428,19 +418,26 @@ const lockTermsOf =
 /**
  * A call's borrow statement over the arms `arms` gives (see the module's header), each lock kind's class field and rank
  * its placeholders (lockTermsOf): `arms` lowers them inside the statement, whose names and
- * placeholders they take. Where `recorded`, a guard follows it (`buildGuard`), and it records the locks it took for it.
+ * placeholders they take. Where `recorded`, a guard follows it (`buildGuard`), and it records the locks it took for it. Where `bulk` holds a lock, a unit declared "bulk" some arm borrows, it calls the escalating borrow function with their class fields (BorrowCall).
  */
 export const buildBorrow = (
 	w: StatementWriting<UnprintedSql>,
 	arms: () => NonEmptyReadonlyArray<BorrowArm>,
-	recorded: boolean
+	recorded: boolean,
+	bulk: ReadonlyArray<BorrowLock>
 ): WriteStatement<BorrowResult> =>
 	buildStatement(w, ownBuild, (params: WriteParams) => ({
 		ast: (recorded ? recordedBorrowQuery : borrowQuery)(
 			w.names.schema,
 			arms(),
 			lockTermsOf(params),
-			params.reserve(),
+			isNonEmpty(bulk)
+				? {
+						kind: "escalating",
+						reserve: params.reserve(),
+						bulk: bulkLocks(mapNonEmpty(bulk, (lock) => params.lock(lock, "prefix")))
+					}
+				: { kind: "plain" },
 			w.cx.supply
 		),
 		role: "call",

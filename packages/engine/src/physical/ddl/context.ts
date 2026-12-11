@@ -5,7 +5,6 @@ import {
 	mapNonEmpty,
 	type NonEmptyReadonlyArray
 } from "@bjornpagen/grizzle-text/base/nonempty"
-import { escalatesByClass } from "#compiler/analysis/isolation/borrows.ts"
 import type { CheckedSchema } from "#compiler/analysis/schema.ts"
 import { type QueryColumns, queryColumns } from "#compiler/analysis/theory/columns.ts"
 import type { PlanAdvice } from "#compiler/core/advice.ts"
@@ -465,7 +464,7 @@ export class InstallBuilder {
 			{
 				kind: "borrowFunction",
 				ident: this.qualified("function", identity.borrowEscalating()),
-				ddl: escalatingBorrowFunctionDdl(this.schema, { escalates: escalatesByClass(input.order) }),
+				ddl: escalatingBorrowFunctionDdl(this.schema),
 				reasons: [enforcement(`the escalating borrows of schema ${input.owned.name}`)],
 				phase: "setup"
 			},

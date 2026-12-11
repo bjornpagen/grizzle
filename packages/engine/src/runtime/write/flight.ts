@@ -10,7 +10,6 @@
  */
 import { mapNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
 import type { Advice } from "#compiler/core/advice.ts"
-import { compareStrings } from "#compiler/core/order.ts"
 import { type Prepared, prepared } from "#compiler/core/prepared.ts"
 import type { Codebook } from "#compiler/ir/codes.ts"
 import type { NeededInput } from "#compiler/ir/needs.ts"
@@ -121,6 +120,8 @@ export interface ServedWrite {
 	 * writeReserve), which its borrow statement hands the escalating borrow function (write/borrow/function.ts).
 	 */
 	readonly reserve: number
+	/** The units declared "bulk" its flight borrows (write/program/compile.ts CompiledWrite `bulk`). */
+	readonly bulk: ReadonlyArray<string>
 	readonly statements: ReadonlyArray<ServedStatement>
 	/**
 	 * The statements one call sends inside its transaction, its frame aside (BEGIN, the prologue and COMMIT), as the compiler states them (write/program/served.ts projectWrite): each of its statements once, its
@@ -227,7 +228,7 @@ export interface FlightWrite {
 /**
  * How one call of a write holds the server's lock table (PostgreSQL 19 lock.c, max_locks_per_transaction entries for
  * every backend): `reserve`, the entries its transaction holds beside its borrows (ServedWrite `reserve`), and `bulk`,
- * the declared bulk units it borrows (ir/desc.ts UnitBorrows `bulk`, its LockRank `escalates`), in name order. Its borrow
+ * the declared bulk units it borrows (ServedWrite `bulk`), in name order. Its borrow
  * statement takes each bulk unit's own lock shared before its n keys while `(n + 1) × bulk.length <= M - reserve - P`,
  * M the server's max_locks_per_transaction and P the keys it takes of its other units, else that unit's lock exclusive
  * alone (write/borrow/function.ts): a loader keeps each call's keys of each bulk unit within that bound
@@ -281,11 +282,7 @@ export const loadWrite = (
 		params: served.params,
 		locks: Object.freeze({
 			reserve: served.reserve,
-			bulk: Object.freeze(
-				served.ranks
-					.flatMap((r) => (r.escalates === 1n && r.lock.kind === "unit" ? [r.lock.unit] : []))
-					.toSorted(compareStrings)
-			)
+			bulk: served.bulk
 		}),
 		binding: served.binding,
 		immediate: served.immediate,

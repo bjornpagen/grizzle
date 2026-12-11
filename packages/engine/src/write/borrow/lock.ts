@@ -170,9 +170,9 @@ export const kindOfId = (id: Expr): Expr =>
 
 /**
  * The lock id of unit `unit` at the key `keys`, its fields' values in the unit's key order, under the class field
- * `prefix` (core/certificate.ts classPrefix), which its statement binds or writes: `prefix | 140737488355328 | (('x' ||
- * encode(substring(sha256(convert_to(<text>, 'UTF8')) from 1 for 8), 'hex'))::bit(64)::int8 & 140737488355327)`, the
- * key bit, 2^47, over the digest's low 47 bits (see the module's header). A series' lock is its relation's name with no key.
+ * `prefix`, its kind's key prefix (core/certificate.ts keyPrefix: the class field with the key bit, 2^47, set), which its
+ * statement binds or writes: `prefix | (('x' || encode(substring(sha256(convert_to(<text>, 'UTF8')) from 1 for 8),
+ * 'hex'))::bit(64)::int8 & 140737488355327)`, the digest's low 47 bits under it (see the module's header). A series' lock is its relation's name with no key.
  */
 export const lockId = (prefix: Expr, unit: string, keys: ReadonlyArray<LockKey>): Expr => {
 	const named = `${unit.length}:${unit}`
@@ -191,7 +191,7 @@ export const lockId = (prefix: Expr, unit: string, keys: ReadonlyArray<LockKey>)
 	)
 	return binary(
 		"|",
-		binary("|", prefix, lit.int(2n ** BigInt(keyDigestBits), types.bigint)),
+		prefix,
 		binary("&", bits, lit.int(2n ** BigInt(keyDigestBits) - 1n, types.bigint))
 	)
 }

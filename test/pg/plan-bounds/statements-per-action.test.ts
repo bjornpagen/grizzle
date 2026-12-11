@@ -101,17 +101,16 @@ export const aCallSendsItsPrologueAStatementPerStratumAndAFillPerCarriedBinding 
 					"test/pg/plan-bounds/statements-per-action.test.ts#aCallSendsItsPrologueAStatementPerStratumAndAFillPerCarriedBinding:3.0:0.0.0.0.0.0.0.0.0"
 				),
 				reason:
-					"one mutable member of one key and one value: its borrow statement binds the member's key array, Doc's three lock facts, its class field, its rank and whether it escalates (core/certificate.ts lockFactRoster), and the write's reserve, which wire-laws.ts borrowArrays bounded at the rank alone after f180b7432a gave each kind its class field's placeholder",
+					"one mutable member of one key and one value: its borrow statement binds the member's key array and Doc's two lock facts, its class field and its rank (core/certificate.ts lockFactRoster), which wire-laws.ts borrowArrays bounded at the rank alone after f180b7432a gave each kind its class field's placeholder",
 				since: "2026-12-10"
 			}
 		],
 		kills: [
 			{
 				file: "packages/engine/src/core/certificate.ts",
-				original: 'export const lockFactRoster = ["prefix", "rank", "escalates"] as const\n',
-				replacement:
-					'export const lockFactRoster = (["prefix", "rank", "escalates"] as const).slice(1)\n',
-				why: "The roster counts a lock kind's rank and escalation alone: the bound of a borrow statement's placeholders falls below the class field's, the rank's and the escalation's every kind binds, so every write's borrow statement is past it."
+				original: 'export const lockFactRoster = ["prefix", "rank"] as const\n',
+				replacement: 'export const lockFactRoster = (["prefix", "rank"] as const).slice(1)\n',
+				why: "The roster counts a lock kind's rank alone: the bound of a borrow statement's placeholders falls below the class field's and the rank's every kind binds, so every write's borrow statement is past it."
 			},
 			{
 				file: "packages/engine/src/write/program/served.ts",

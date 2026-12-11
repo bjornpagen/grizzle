@@ -268,15 +268,21 @@ export const classPrefix = (lockClass: number): bigint => {
 }
 
 /**
+ * The prefix every key's lock id of the kind of class `lockClass` is named under (write/borrow/lock.ts lockId): its class
+ * field (`classPrefix`) with the key bit, bit 47, set, so no key's id is its kind's own lock, the class field alone.
+ */
+export const keyPrefix = (lockClass: number): bigint =>
+	classPrefix(lockClass) | (1n << BigInt(keyDigestBits))
+
+/**
  * The facts of a lock kind a statement reads of it, each its own placeholder of a write that borrows the kind
- * (lower/conservative/types.ts LockParamSlot): its class field, `prefix`, which its ids are named under
- * (`classPrefix`); its rank, `rank`, its place in the installation's lock order (LockOrder `ranked`), which its
- * locks are taken in; and whether it escalates, `escalates`, 1 where it does and 0 where not (LockOrder `escalable`),
- * which chooses the borrow function a call runs (write/borrow/statement.ts borrowCall). Each is a placeholder, never a literal, since a write's statement is compiled before
+ * (lower/conservative/types.ts LockParamSlot): its key prefix, `prefix`, which its ids are named under
+ * (`keyPrefix`), and its rank, `rank`, its place in the installation's lock order (LockOrder `ranked`), which its
+ * locks are taken in. Each is a placeholder, never a literal, since a write's statement is compiled before
  * certification numbers and orders the installation's kinds, so its text names neither and plans once whatever they
  * are.
  */
-export const lockFactRoster = ["prefix", "rank", "escalates"] as const
+export const lockFactRoster = ["prefix", "rank"] as const
 
 /** A fact of a lock kind a statement reads of it (lockFactRoster). */
 export type LockFact = (typeof lockFactRoster)[number]

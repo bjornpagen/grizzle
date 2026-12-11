@@ -42,9 +42,6 @@ export const escalationTemplate = fullWorldTemplate({
 const escalatingClass = 1
 const plainClass = 2
 
-/** The borrow function's escalation by class: class 0 none of the case's, 1 escalates, 2 never does. */
-const escalatesByClass: ReadonlyArray<boolean> = [false, true, false]
-
 /** A kind's own lock: its class field alone (write/borrow/lock.ts kindOfId). */
 const kindLock = (lockClass: number): bigint => classPrefix(lockClass)
 
@@ -198,7 +195,7 @@ const borrowSql = (schema: string, locks: ReadonlyArray<Lock>, reserve: number):
 	)}]::pg_catalog.int8[], ARRAY[${Arr.join(
 		Arr.map(sorted, (l) => String(l.exclusive)),
 		", "
-	)}]::pg_catalog.bool[], ${reserve}::pg_catalog.int8)::pg_catalog.text`
+	)}]::pg_catalog.bool[], ${reserve}::pg_catalog.int8, ARRAY[${kindLock(escalatingClass)}]::pg_catalog.int8[])::pg_catalog.text`
 }
 
 const locksSql = `SELECT ((l.classid::pg_catalog.int8 << 32) | l.objid::pg_catalog.int8)::pg_catalog.text, l.mode, l.granted::pg_catalog.text FROM pg_catalog.pg_locks AS l WHERE l.pid = $1::pg_catalog.int4 AND l.locktype = 'advisory'`
@@ -245,14 +242,14 @@ export const runEscalation = (installed: Installed, c: EscalationCase) =>
 			)
 			const most = Number(textOfValue(defined(defined(mRow, "a row")[0], "a value")))
 			const budget = Math.min(c.budget, most)
-			const [create] = escalatingBorrowFunctionDdl(schemaName, { escalates: escalatesByClass })
+			const [create] = escalatingBorrowFunctionDdl(schemaName)
 			const reserve = most - budget
 			const writer = installed.world(world.app)
 			for (const sql of [
 				`CREATE SCHEMA "${schemaName}"`,
 				printStatement(create),
 				`GRANT USAGE ON SCHEMA "${schemaName}" TO PUBLIC`,
-				`GRANT EXECUTE ON FUNCTION "${schemaName}"."__borrow_escalating"(pg_catalog.int8[], pg_catalog.bool[], pg_catalog.int8) TO PUBLIC`
+				`GRANT EXECUTE ON FUNCTION "${schemaName}"."__borrow_escalating"(pg_catalog.int8[], pg_catalog.bool[], pg_catalog.int8, pg_catalog.int8[]) TO PUBLIC`
 			]) {
 				yield* env.observer.queryValues(sql, [])
 			}

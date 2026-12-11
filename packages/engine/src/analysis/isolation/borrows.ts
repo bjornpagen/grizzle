@@ -185,7 +185,7 @@ import type {
 import {
 	arbitrating,
 	classBits,
-	classPrefix,
+	keyPrefix,
 	type LockFact,
 	sameLock,
 	siteTuples
@@ -4396,8 +4396,8 @@ const classOf = (classes: LockClasses, lock: BorrowLock): number | undefined => 
 
 /**
  * The facts of `lock` under `order` (core/certificate.ts LockOrder), each as the int8 a statement reads of it
- * (lower/conservative/types.ts LockFact): its class field (write/borrow/lock.ts classPrefix), its rank, and whether
- * it escalates, 1 or 0; none where the order does not hold it.
+ * (lower/conservative/types.ts LockFact): its key prefix (core/certificate.ts keyPrefix) and its rank; none where
+ * the order does not hold it.
  */
 export const lockFacts = (
 	order: LockOrder,
@@ -4409,9 +4409,8 @@ export const lockFacts = (
 	return rank < 0 || lockClass === undefined
 		? undefined
 		: {
-				prefix: classPrefix(lockClass),
-				rank: BigInt(rank),
-				escalates: escalatesByClass(order)[lockClass] === true ? 1n : 0n
+				prefix: keyPrefix(lockClass),
+				rank: BigInt(rank)
 			}
 }
 
@@ -4444,16 +4443,6 @@ export const escalableKinds = (
 		.map(([unit]) => unit)
 		.toSorted(compareStrings)
 		.map((unit): BorrowLock => ({ kind: "unit", unit }))
-
-/**
- * Whether each class of `order` (core/certificate.ts LockOrder) escalates, by class: a live class's kind's place among
- * its escalable kinds (LockOrder `escalable`), a hole's never, which no lock is of. The borrow function reads it
- * (write/borrow/function.ts BorrowLimits).
- */
-export const escalatesByClass = (order: LockOrder): ReadonlyArray<boolean> => {
-	const names = new Set(order.escalable.map(lockName))
-	return order.classes.map((slot) => slot.kind === "live" && names.has(slot.handle))
-}
 
 /**
  * The one order every call of an installation takes its locks in (core/certificate.ts LockOrder): over `members`, every

@@ -8,13 +8,14 @@
  * that calls it.
  *
  * `<schema>.__borrow(ids bigint[], exclusive boolean[]) RETURNS void`, the plain one, takes each id's lock in its mode:
- * what a call of no escalating kind (core/certificate.ts LockOrder `escalable`) runs, every key of its kinds counted. Its
- * body is simple expressions alone (`borrowFunctionDdl`), so a call runs no statement through the executor.
+ * what a call borrowing no unit declared "bulk" runs (write/borrow/statement.ts BorrowCall). Its body is simple
+ * expressions alone (`borrowFunctionDdl`), so a call runs no statement through the executor.
  *
- * `<schema>.__borrow_escalating(ids bigint[], exclusive boolean[], reserve bigint) RETURNS void`, what a call of an escalating kind runs
+ * `<schema>.__borrow_escalating(ids bigint[], exclusive boolean[], reserve bigint, bulk bigint[]) RETURNS void`, what a
+ * call borrowing a unit declared "bulk" runs, `bulk` the own locks of its kinds that escalate,
  * (statement.ts borrowCall), takes, in that order:
  *
- * - every key of a kind that never escalates (core/certificate.ts escalableKinds), each in its mode;
+ * - every key of a kind that never escalates, none of `bulk`, each in its mode;
  * - of a kind that escalates, its own lock (write/borrow/lock.ts kindOfId) shared, then each key in its mode, where the
  *   kind's ids are at most K; else its own lock exclusive alone, which covers every key of it in either mode, so no
  *   key of it is taken and none is hashed again.
@@ -94,19 +95,11 @@ import {
 	withOf
 } from "#compiler/sql/build.ts"
 import { namedQuery } from "#compiler/sql/naming.ts"
-import { classOfId, kindOfId } from "#compiler/write/borrow/lock.ts"
+import { kindOfId } from "#compiler/write/borrow/lock.ts"
 
 export const borrowFunctionName: string = identifierOf(identity.borrow())
 
 export const escalatingBorrowFunctionName: string = identifierOf(identity.borrowEscalating())
-
-/**
- * The installation's fact the escalating borrow function sizes its locks by, a literal of its body: `escalates`, whether
- * each lock class escalates, by class (core/certificate.ts LockClasses, LockOrder `escalable`), a hole's not.
- */
-export interface BorrowLimits {
-	readonly escalates: ReadonlyArray<boolean>
-}
 
 /**
  * The entries of the lock table a transaction holds for itself beside its relations' and its borrows' (see the module's
@@ -142,6 +135,14 @@ const exclusiveParam: FunctionParam = { name: "exclusive", type: arrayType(types
  */
 const reserveParam: FunctionParam = { name: "reserve", type: types.bigint }
 
+/**
+ * The own locks (write/borrow/lock.ts kindOfId) of the kinds of the call that may escalate, the units declared "bulk" it
+ * borrows (ir/desc.ts UnitBorrows), as its caller's text states them: a served write's its kinds' class fields, the
+ * judge's literals. The function's body names no kind, so it is the same text in every installation and every path a
+ * migration took to it.
+ */
+const bulkParam: FunctionParam = { name: "bulk", type: arrayType(types.bigint) }
+
 /** The variables of the walk: the lock it takes, its mode and its place, and what it took so far, the ids and the modes. */
 const variables = {
 	id: "taken_id",
@@ -160,7 +161,7 @@ export const borrowFunction = (schema: string): FunctionName => ({
 export const escalatingBorrowFunction = (schema: string): FunctionName => ({
 	schema,
 	name: escalatingBorrowFunctionName,
-	args: [idsParam.type, exclusiveParam.type, reserveParam.type]
+	args: [idsParam.type, exclusiveParam.type, reserveParam.type, bulkParam.type]
 })
 
 const v = (name: string): Expr => ({ kind: "plVar", name })
@@ -219,7 +220,7 @@ const sharedSoFar: Expr = cast(
  * comes before its keys. Its rows are distinct already, each an id once; DISTINCT states it to the SQL audit, over at
  * most the locks it takes.
  */
-const takenQuery = (limits: BorrowLimits): Select => {
+const takenQuery = (): Select => {
 	const [requested, kinds, sized, walked, rows] = ["r1", "r2", "r3", "r4", "u"]
 	const [id, mode, place, kind, count, first, escalates, fits] = [
 		"c1",
@@ -264,10 +265,6 @@ const takenQuery = (limits: BorrowLimits): Select => {
 			[id, mode, place, kind]
 		)
 	)
-	const escalatesByClass = lit.text(
-		`{${limits.escalates.map((e) => (e ? "t" : "f")).join(",")}}`,
-		arrayType(types.boolean)
-	)
 	const kindsCte = cte(
 		kinds,
 		namedQuery(
@@ -280,18 +277,12 @@ const takenQuery = (limits: BorrowLimits): Select => {
 							target(call("min", [col(requested, place)])),
 							target(
 								and([
-									firstNonNull([
-										{
-											kind: "subscript",
-											array: escalatesByClass,
-											index: binary(
-												"+",
-												cast(classOfId(col(requested, kind)), types.integer),
-												lit.int(1, types.integer)
-											)
-										},
-										lit.bool(false)
-									]),
+									{
+										kind: "equalsAny",
+										expr: col(requested, kind),
+										array: v(bulkParam.name),
+										schema: undefined
+									},
 									not({
 										kind: "equalsAny",
 										expr: col(requested, kind),
@@ -466,20 +457,17 @@ const recorded = (setting: string, value: Expr): Expr =>
 	call("set_config", [lit.text(setting, types.text), cast(value, types.text), lit.bool(true)])
 
 /**
- * The escalating borrow function's DDL under the installation's `limits` (BorrowLimits): its CREATE FUNCTION, then the
- * REVOKE EXECUTE ... FROM PUBLIC that follows it at once.
+ * The escalating borrow function's DDL: its CREATE FUNCTION, then the REVOKE EXECUTE ... FROM PUBLIC that follows it at
+ * once. Its text is the schema's name and nothing of the installation's kinds (`bulkParam`).
  */
-export const escalatingBorrowFunctionDdl = (
-	schema: string,
-	limits: BorrowLimits
-): readonly [CreateFunction, Revoke] => [
+export const escalatingBorrowFunctionDdl = (schema: string): readonly [CreateFunction, Revoke] => [
 	{
 		kind: "createFunction",
 		advice: noAdvice,
 		language: "plpgsql",
 		runsUnder: "closedPath",
 		name: { schema, name: escalatingBorrowFunctionName },
-		params: [idsParam, exclusiveParam, reserveParam],
+		params: [idsParam, exclusiveParam, reserveParam, bulkParam],
 		returns: "void",
 		volatility: "VOLATILE",
 		parallel: "UNSAFE",
@@ -502,7 +490,7 @@ export const escalatingBorrowFunctionDdl = (
 				{
 					kind: "forQuery",
 					variables: [variables.id, variables.exclusive, variables.place],
-					query: takenQuery(limits),
+					query: takenQuery(),
 					body: [
 						lockTaken,
 						appended(variables.ids, v(variables.id)),
