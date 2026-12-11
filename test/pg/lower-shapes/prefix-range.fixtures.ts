@@ -152,9 +152,10 @@ const planned = (installed: Installed, table: typeof Node | typeof Attribute): s
 
 /**
  * An equality a scan's seek or filter states of the document's package or path, the column under the scan's alias as
- * the plan names it (`("ATTRIBUTE".package = "SERVED".package)`), and the value it states it at.
+ * the plan names it, bare where the alias needs no quotes (`(r13.package = r1.package)`) and quoted where it does
+ * (`("ATTRIBUTE".package = "SERVED".package)`), and the value it states it at.
  */
-const statedEquality = regex('\\((?:"[^"]+"\\.)?(package|path) = ([^()\\s]+)\\)', "g")
+const statedEquality = regex('\\((?:(?:"[^"]+"|\\w+)\\.)?(package|path) = ([^()\\s]+)\\)', "g")
 
 /**
  * The values each scan of `relation` in `plan` states the document's package or path equal to, in its index

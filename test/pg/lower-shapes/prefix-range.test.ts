@@ -19,7 +19,7 @@
  * several; each pg_class state.
  */
 import type { Reached } from "@bjornpagen/testing/features"
-import { property } from "@bjornpagen/testing/property"
+import { property, ReplayToken } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
 import {
 	type PrefixFeature,
@@ -54,7 +54,16 @@ export const aKeySetOfEveryKeyAtAPrefixIsReadOnceAPrefixAsARange = property.expl
 		kind: "universal",
 		name: "bound: the read descends the attributes' indexes at most once for each served document, at a few nodes a document and at a hundred more, in any pg_class state; in one region it seeks the attributes at the package and path it seeks the nodes at"
 	},
-	kept: [],
+	kept: [
+		{
+			token: ReplayToken(
+				"test/pg/lower-shapes/prefix-range.test.ts#aKeySetOfEveryKeyAtAPrefixIsReadOnceAPrefixAsARange:1ff.1:0.5.2.2.6.1o.0"
+			),
+			reason:
+				"CHAIN-CROSS-APART's census, red at every main from cf90f02c to 26452216: six documents in one region, never vacuumed. The plan sought the attributes at (r13.package = r1.package) AND (r13.path = r1.path), the served document's, as it sought the nodes, but the oracle's plan-text match read a column only under a quoted alias (\"ATTRIBUTE\".package), as aliases were when it was written, so it read no equality of the bare r13 and reported the attributes sought at no package and no path. It reads a bare alias too",
+			since: "2026-12-11"
+		}
+	],
 	kills: [
 		{
 			file: "packages/engine/src/lower/optimize/cte-policy/index.ts",
