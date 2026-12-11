@@ -142,7 +142,9 @@ const ruleText = (c: TotalFoldCell): string =>
 const cellLines = (c: TotalFoldCell, at: number): ReadonlyArray<string> => [
 	`// ${c.head} reached ${c.reach}, stated ${c.stated}`,
 	...(c.reach === "declared"
-		? [`const child${at} = (account: TermOf<typeof Task.fields.account>) => ${ruleText(c)}`]
+		? [
+				`const child${at} = (account: TermOf<typeof Task.fields.account, unknown, InputOrigin>) => ${ruleText(c)}`
+			]
 		: []),
 	`export const a${at} = query(Deliver).rule((r) => { const own = v(Account, "own"); return r.match(Account, { id: own.id }).find({ id: own.id }) }).attach(`,
 	'\t"tasks",',
