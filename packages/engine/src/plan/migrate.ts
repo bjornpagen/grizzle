@@ -22,6 +22,7 @@ export {
 	refusalSite
 } from "#compiler/core/errors.ts"
 export { formatRefusal, recordedFormatText, servedFileFix } from "#compiler/core/format.ts"
+export { servedReserve } from "#compiler/served/reserve.ts"
 export { readCaller } from "#compiler/core/host.ts"
 export {
 	admittedIdentifier,

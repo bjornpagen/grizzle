@@ -1,3 +1,4 @@
+import { readJson } from "@bjornpagen/grizzle-text/chunks"
 import * as gLocks from "@bjornpagen/grizzle/locks"
 /**
  * @bjornpagen/grizzle/locks reads a migrations directory as the commands over the committed files read it (cli/locks.ts
@@ -8,7 +9,9 @@ import * as gLocks from "@bjornpagen/grizzle/locks"
  * plants entries beside the installation that no command takes for one: a hidden directory holding a file (an editor's
  * or an interrupted write's scratch, docs/operations.md: an entry whose name starts with `.` is none), an empty
  * directory (an installation generate has not written), or both. Oracle: the demand is the one read before the plant,
- * as migrate's own lock check counts it (one apply lock for each installation it applies).
+ * as migrate's own lock check counts it (one apply lock for each installation it applies). Its served demand (servedLocks)
+ * is the largest reserve of any change member's variant of the login's served files, as the layer's reader reads them,
+ * and the plants move it neither.
  *
  * Box, exhausted: every set of the planted entries.
  *
@@ -22,8 +25,10 @@ import { assert } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
 import { finite, type Gen, int, subarray } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, FileSystem, type PlatformError } from "effect"
-import { migrationLocks } from "#cli/locks.ts"
+import { Array as Arr, Effect, FileSystem, type PlatformError, String as Str } from "effect"
+import { readText } from "#adapter/boundary/files.ts"
+import { migrationLocks, servedLocks } from "#cli/locks.ts"
+import { servedFile, variantChanges } from "#compiler/plan/runtime.ts"
 import { defineConfig } from "#index.ts"
 import { shop } from "#test/support/pg/cli/fixture.ts"
 import { cliOver, configName, offlineOwner, workspace } from "#test/support/pg/cli/support.ts"
@@ -52,10 +57,12 @@ const plantings: {
 	"an empty directory": (fs, migrations) => fs.makeDirectory(`${migrations}/later`)
 }
 
+/** The shop, its login serving one change member. */
+const lockShop = shop("LocksShop", 1, "none")
+
 /** The shop's configuration, connecting nowhere a case reaches. */
 const config = defineConfig({
-	installations: () =>
-		Promise.resolve({ schemas: [shop("LocksShop", 1, "none").schema], logins: [] }),
+	installations: () => Promise.resolve({ schemas: [lockShop.schema], logins: [lockShop.server] }),
 	migrations: "migrations",
 	rolePrefixBytes: 0,
 	planAdvice: "pinned",
@@ -80,6 +87,35 @@ export const theLockDemandOfAMigrationsDirectoryCountsNoEntryTheCommandsTakeForN
 					assert.equal(generated.code, 0, `generate: ${generated.stderr}`)
 					const migrations = `${ws}/migrations`
 					const before = yield* migrationLocks(migrations)
+					const servedBefore = yield* servedLocks(migrations)
+					const names = yield* fs.readDirectory(migrations, { recursive: true })
+					const reserves: Array<number> = []
+					const servedFiles = Arr.filter(names, (name) => {
+						const parts = Str.split("/")(name)
+						return Str.endsWith(".json")(name) && parts[parts.length - 2] === "served"
+					})
+					for (const name of servedFiles) {
+						const text = yield* readText(`${migrations}/${name}`)
+						const json = readJson(text)
+						assert.ok(json.ok, `${name} reads as JSON`)
+						const file = servedFile(json.value)
+						assert.ok(file.ok, `${name} reads as a served file`)
+						for (const role of file.value.roles) {
+							for (const member of role.members) {
+								if (member.kind === "change") {
+									for (const variant of variantChanges(member.variants)) {
+										reserves.push(variant.program.reserve)
+									}
+								}
+							}
+						}
+					}
+					assert.ok(reserves.length > 0, "the shop's login serves a change member")
+					assert.equal(
+						servedBefore,
+						Arr.reduce(reserves, 0, (most, r) => Math.max(most, r)),
+						"the served demand is the largest reserve of any change member's variant of the shop's served files"
+					)
 					for (const p of planted) {
 						yield* plantings[p](fs, migrations)
 					}
@@ -88,6 +124,12 @@ export const theLockDemandOfAMigrationsDirectoryCountsNoEntryTheCommandsTakeForN
 						after,
 						before,
 						`${Arr.join(planted, " and ")} beside the installation adds no lock to its demand`
+					)
+					const servedAfter = yield* servedLocks(migrations)
+					assert.equal(
+						servedAfter,
+						servedBefore,
+						`${Arr.join(planted, " and ")} beside the installation adds no served demand`
 					)
 				})
 			),
@@ -102,6 +144,13 @@ export const theLockDemandOfAMigrationsDirectoryCountsNoEntryTheCommandsTakeForN
 				original: 'const visible = (name: string): boolean => !Str.startsWith(".")(name)\n',
 				replacement: "const visible = (name: string): boolean => name.length >= 0\n",
 				why: "The migrations directory's listing takes a hidden directory for an installation, so the lock report reads the scratch as a schema's directory."
+			},
+			{
+				file: "packages/engine/src/served/reserve.ts",
+				original:
+					"\t\t\t\t\t\t\t\t? variantChanges(member.variants).map((change) => change.program.reserve)\n",
+				replacement: "\t\t\t\t\t\t\t\t? []\n",
+				why: "servedLocks reads no change member's reserve: a cluster sized by it holds no room for a served call's relation locks beside its keys."
 			}
 		]
 	})

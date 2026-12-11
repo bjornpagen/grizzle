@@ -1,8 +1,10 @@
 import { Effect, type FileSystem, type Path } from "effect"
+import { readText } from "#adapter/boundary/files.ts"
+import { toResult } from "#adapter/engine.ts"
 import { committedInstallations } from "#cli/committed.ts"
-import type { CliError } from "#cli/errors.ts"
+import { type CliError, cliError, fileFailure, TreeRefused, TreeUnread } from "#cli/errors.ts"
 import type { CompileError } from "#compiler/plan/common.ts"
-import { replayLocks } from "#compiler/plan/migrate.ts"
+import { replayLocks, servedReserve } from "#compiler/plan/migrate.ts"
 
 /**
  * The most locks one transaction of `grizzle migrate` holds applying every migration the migrations directory
@@ -34,4 +36,42 @@ export const migrationLocks = Effect.fn("migrationLocks")(function* (
 		}
 	}
 	return most + installations.length
+})
+
+/**
+ * The most entries of the server's lock table one served call's transaction holds beside its borrows, over every
+ * installation the migrations directory `directory` holds: the largest reserve any change member's variant of any
+ * committed served file states (engine served/reserve.ts servedReserve), the relations a session's first call locks
+ * with their indexes and the TOAST relations it writes, as lockedRelationsOf counts them, plus the server's own locks
+ * of a transaction. A server serves every call only where its max_locks_per_transaction holds this and the call's
+ * keys beside it: a "keyed" unit's keys one entry each, a "bulk" unit's at most its own lock past the call's budget
+ * (bulkKeys). The directory is read as migrationLocks reads it (committed.ts committedInstallations), each login's
+ * committed served file as a layer reads it, so a file no `grizzle generate` of this grizzle wrote is refused.
+ */
+export const servedLocks = Effect.fn("servedLocks")(function* (
+	directory: string
+): Effect.fn.Return<number, CliError | CompileError, FileSystem.FileSystem | Path.Path> {
+	let most = 0
+	for (const { installation, tree } of yield* committedInstallations(directory)) {
+		for (const path of tree.logins.served.values()) {
+			const text = yield* readText(path).pipe(
+				Effect.catchTags({
+					PlatformError: (cause) =>
+						new TreeUnread({
+							declared: installation.declared,
+							directory: path,
+							failure: fileFailure(cause, path)
+						}).pipe(cliError, Effect.fail),
+					NotUtf8: (cause) =>
+						new TreeRefused({
+							declared: installation.declared,
+							fault: { kind: "notUtf8", file: cause.path }
+						}).pipe(cliError, Effect.fail)
+				})
+			)
+			const reserve = yield* Effect.fromResult(toResult(servedReserve(text)))
+			most = Math.max(most, reserve)
+		}
+	}
+	return most
 })
