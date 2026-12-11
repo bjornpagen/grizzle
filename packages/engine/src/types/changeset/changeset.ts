@@ -668,7 +668,7 @@ type IsClosed<S, N> =
  * Whether S's statements keep a relation of the names N: an empty(name, exited(R)) of one of them states no write
  * removes its rows, so a delete of it, or of a relation whose rows nest its rows (UnitWrites), is refused.
  */
-type IsKept<S, N> = [Extract<N, KeptNameOf<S>>] extends [never] ? false : true
+type IsKept<S, N> = IsNone<Extract<N, KeptNameOf<S>>> extends true ? false : true
 
 /** The names of the relations S's statements keep (IsKept). */
 type KeptNameOf<S> =
@@ -778,12 +778,12 @@ type GrizzleWrittenFieldsOf<R> = R extends { readonly fields: infer Fields }
  */
 type UnstatedKey<S, R, Op extends "put" | "delete"> = [GrizzleWrittenFieldsOf<R>] extends [never]
 	? false
-	: [
+	: IsNone<
 				Extract<
 					PrimaryKeyOf<R>[number] | (Op extends "put" ? CandidateKeyFieldOf<S, R> : never),
 					GrizzleWrittenFieldsOf<R>
 				>
-		  ] extends [never]
+		  > extends true
 		? false
 		: true
 

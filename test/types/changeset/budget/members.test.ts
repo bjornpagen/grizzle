@@ -87,6 +87,12 @@ export const cost = costGate(memberForms, {
 			why: "LevelAt binds the level below by `infer` (`S extends Phantom<{ readonly extends: infer Below }>`) on its way down to a member's level: the branch that reads Below instantiates it whole, every relation and statement of the schema below the extension, once for each array member the handle reads, so the array members' cost grows with the schema (edullm's TS2589 at qti-database's publish.once, 2026-11-18)."
 		},
 		{
+			file: "packages/engine/src/types/changeset/changeset.ts",
+			original: "type IsKept<S, N> = IsNone<Extract<N, KeptNameOf<S>>> extends true ? false : true",
+			replacement: "type IsKept<S, N> = [Extract<N, KeptNameOf<S>>] extends [never] ? false : true",
+			why: "IsKept tests the kept names a delete removes boxed in a tuple (`[Extract<N, KeptNameOf<S>>] extends [never]`): the tuple holds a part read from S, a type reference the checker defers and instantiates again at the test, every statement of S with it, once for each delete; the delete members' cost grows with the schema."
+		},
+		{
 			file: "packages/engine/src/types/query/query.ts",
 			original:
 				"\t\t: typeof phantom extends keyof X\n\t\t\t? OneMap<\n\t\t\t\t\tUnionToIntersection<\n\t\t\t\t\t\tParamsContribution<BundleParams<NonNullable<X[typeof phantom & keyof X]>>>\n\t\t\t\t\t>\n\t\t\t\t>\n\t\t\t: unknown",
