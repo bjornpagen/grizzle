@@ -1,6 +1,6 @@
 /**
  * A target's negation of a relation R whose withdrawn facts a sibling arm regains by the clock emits nothing
- * (analysis/theory/query.ts regainedBy, the clock's class): a probe of the rows R gains reads no occurrence of R under a
+ * (analysis/theory/query.ts regainOf, the clock's class): a probe of the rows R gains reads no occurrence of R under a
  * negation of an arm of a containment's target where a sibling arm reads that arm's every match, condition and other
  * negation, delivers its facts, and reads R at exactly the negation's fields beside clocks of R stated no earlier than
  * a clock of the arm's matches of the same scope at the same key, which every writer's stamp makes true of a row R gains
@@ -53,10 +53,8 @@ export const aTargetsNegationASiblingArmRegainsByTheClockIsReadByNoProbe = prope
 		kills: [
 			{
 				file: "packages/engine/src/analysis/theory/query.ts",
-				original:
-					'\t\t\tif (e.kind !== "var" || bound.has(e.var) || order === undefined) {\n\t\t\t\treturn false\n\t\t\t}',
-				replacement:
-					'\t\t\tif (e.kind !== "var" || bound.has(e.var) || order === undefined) {\n\t\t\t\treturn true\n\t\t\t}',
+				original: "\t\t\tagreements.push(equal(e, value))\n",
+				replacement: "\n",
 				why: "A sibling regains through R read at more fields than the negation: Within's ended arm, reading the end's kind, is taken to regain its open arm's loss, so no probe reads the rows End gains, and an end of kind 0 under a response that stood is accepted."
 			},
 			{

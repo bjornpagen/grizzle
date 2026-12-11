@@ -32,7 +32,7 @@ import type { RawSession } from "#test/support/substrate/session.ts"
  * - Inside, each response inside its candidate session: one the session has no end of, or one stated no later than an
  *   end of it, qti-pie's "Inside a candidate session". Its ended arm reads the end at exactly the fields the open
  *   arm's negation reads it at and its instant, no earlier than the response's by the clock, so a row End gains
- *   withdraws no response from Inside (analysis/theory/query.ts regainedBy): Snap ⊆ Inside reads no row End gains.
+ *   withdraws no response from Inside (analysis/theory/query.ts regainOf): Snap ⊆ Inside reads no row End gains.
  * - Within, the same but for an end of kind 1 alone, its ended arm reading End at its kind beside the negation's
  *   fields, as qti-pie's reads the end's own kind: an end of kind 0 under a response withdraws it, and Snap ⊆ Within reads
  *   the rows End gains.

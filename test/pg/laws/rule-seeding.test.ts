@@ -110,17 +110,16 @@ const equivalenceKills: { readonly [S in JudgedShape]: ReadonlyArray<Kill> } = {
 	budget: [
 		{
 			file: "packages/engine/src/analysis/theory/query.ts",
-			original:
-				"\t\t...movedCandidates(arms, direction, relation, side, depth, memo, loc, (arm, touched, region) =>\n\t\t\treaching({ kept: arm.matches, dropped: [] }, seedsOf(arm), regionBound(touched, region))\n\t\t).map(({ arm, candidate }) => ({ arm, candidate: { ...candidate, negated: [] } }))\n",
-			replacement: "",
+			original: "\t\t...arms.flatMap((arm) =>\n\t\t\tarm.negated.flatMap((n) => {\n",
+			replacement: "\t\t...arms.flatMap((arm) =>\n\t\t\t[].flatMap((n: Negation) => {\n",
 			why: "A definition's negations moved by no write inside a moved definition: an L2 a served chain adds under an L1 that stood, two negations deep, moves Paceless and through it RatePaced by no candidate, so its L1 of value 0, no longer rate-paced, breaks the check, and it commits."
 		}
 	],
 	lifted: [
 		{
 			file: "packages/engine/src/analysis/theory/query.ts",
-			original: "\t\t\t\t[turned(direction)],\n",
-			replacement: "\t\t\t\t[direction],\n",
+			original: "\t\t[turned(direction)],\n",
+			replacement: "\t\t[direction],\n",
 			why: "A target's relation under two negations probed by no deletion: a mark deleted, which lets a block stand again and withdraws the target facts it holds out, is judged by no probe, so the containment it breaks commits."
 		}
 	],

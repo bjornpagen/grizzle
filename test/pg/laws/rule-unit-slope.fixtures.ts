@@ -27,21 +27,24 @@ import type { RawSession } from "#test/support/substrate/session.ts"
 const Visit = relation("Visit", { child: int4, k: int4, at: int4 }, ["child", "k"])
 /** A visit's suspension, at an instant, in the learner's unit. */
 const Suspension = relation("Suspension", { child: int4, k: int4, at: int4 }, ["child", "k"])
+/** The learner's end, in one of its visits, at an instant, in the learner's unit (ledger's SittingEnd). */
+const End = relation("End", { child: int4, k: int4, at: int4 }, ["child"])
 /** A learner's response snapshots, one a save, each at an instant: the relation a sitting grows, save by save. */
 const Snapshot = relation("Snapshot", { child: int4, at: int4 }, ["child", "at"])
 /** What the learner was shown, each at an instant, one before each save: a relation a sitting grows beside Snapshot. */
 const Presented = relation("Presented", { child: int4, at: int4 }, ["child", "at"])
 
-/** The four relations, closed, each in the learner's unit, which is not sealed: a learner's rows grow write by write. */
+/** The five relations, closed, each in the learner's unit, which is not sealed: a learner's rows grow write by write. */
 const Base = schema(
 	"RuleUnitSlope",
-	[Visit, Suspension, Snapshot, Presented],
+	[Visit, Suspension, End, Snapshot, Presented],
 	[unit("Learner", { child: int4 }, "keyed")]
 )
 
 /**
- * Each snapshot taken inside a visit of its learner: at or after the visit began and, where the visit was suspended,
- * at or before that (ledger's SessionSnapshot): two rules, one negating Suspension at the visit, one matching it.
+ * Each snapshot taken inside a visit of its learner: at or after the visit began and, where the visit was suspended or
+ * the learner ended in it, at or before that (ledger's SessionSnapshot): three rules, one negating Suspension at the
+ * visit and End at the learner, one matching the suspension and one the end.
  */
 const Inside = derived(
 	"Inside",
@@ -52,7 +55,7 @@ const Inside = derived(
 			return r
 				.match(Snapshot, { child, at })
 				.match(Visit, { child, k, at: began })
-				.where(Logic.le(began, at), r.not(Suspension, { child, k }))
+				.where(Logic.le(began, at), r.not(Suspension, { child, k }), r.not(End, { child }))
 				.find({ child, at })
 		})
 		.rule((r) => {
@@ -64,6 +67,17 @@ const Inside = derived(
 				.match(Visit, { child, k, at: began })
 				.match(Suspension, { child, k, at: until })
 				.where(Logic.le(began, at), Logic.le(at, until))
+				.find({ child, at })
+		})
+		.rule((r) => {
+			const { child, at } = v(Snapshot, "ended")
+			const { k, at: began } = v(Visit, "endedVisit")
+			const { at: end } = v(End, "end")
+			return r
+				.match(Snapshot, { child, at })
+				.match(Visit, { child, k, at: began })
+				.match(End, { child, k, at: end })
+				.where(Logic.le(began, at), Logic.le(at, end))
 				.find({ child, at })
 		})
 )
@@ -134,7 +148,11 @@ export const slopeGen: Gen<SlopeCase> = (s) => ({
 	visits: s.draw(element([1, 3] as const))
 })
 
-export type SlopeFeature = "a save the open visit holds" | "a save only a suspended visit holds"
+export type SlopeFeature =
+	| "a save the open visit holds"
+	| "a save only a suspended visit holds"
+	| "a suspension of the open visit"
+	| "an end in the open visit"
 
 /**
  * The other learners every case holds beside learner 1, each with one visit and one snapshot, so a read of a table
@@ -162,7 +180,12 @@ const background = 2048
 const span = 1_000_000
 
 /** The statements that show learner 1 and store its snapshots `from` to `to` at the same instants, inside its visit `k`. */
-const snapshotsSql = (installed: Installed, k: number, from: number, to: number): ReadonlyArray<string> =>
+const snapshotsSql = (
+	installed: Installed,
+	k: number,
+	from: number,
+	to: number
+): ReadonlyArray<string> =>
 	Arr.map(
 		[Presented, Snapshot],
 		(table) =>
@@ -170,12 +193,19 @@ const snapshotsSql = (installed: Installed, k: number, from: number, to: number)
 	)
 
 /**
- * A save the case measures: inside learner 1's last visit, open, which Inside's first rule holds; or inside its first
- * visit, suspended where a visit follows it, which only Inside's second rule holds. A suspension is no save: it
- * withdraws the first rule's facts at its visit, which the probe's candidates read at the learner, every snapshot of it
- * (docs/open-work.md SUSPENSION-CANDIDATES).
+ * A write the case measures: a save inside learner 1's last visit, open, which Inside's first rule holds; a save inside
+ * its first visit, suspended where a visit follows it, which only Inside's second rule holds; or the open visit's
+ * suspension, or the learner's end in it, each at the visit's last instant, after every snapshot. The suspension and the
+ * end withdraw the first rule's facts, at the visit and at the learner, which the second and third rules hold again but
+ * for a snapshot after their instant, or, for the end, one in an open visit other than its own (analysis/theory/
+ * query.ts regainOf): their probes read the learner's snapshots after the instant, a key range, and its visits, where
+ * they read every snapshot of the learner.
  */
-type Write = "save in the open visit" | "save in a suspended visit"
+type Write =
+	| "save in the open visit"
+	| "save in a suspended visit"
+	| "suspend the open visit"
+	| "end in the open visit"
 
 /** The statements of `write` for learner 1 of `visits` visits, its snapshot the `n`-th, shown in the same transaction. */
 const writeSql = (
@@ -189,6 +219,14 @@ const writeSql = (
 			return snapshotsSql(installed, visits, n, n)
 		case "save in a suspended visit":
 			return snapshotsSql(installed, 1, n, n)
+		case "suspend the open visit":
+			return [
+				`INSERT INTO ${namesOf(installed).table(Suspension)} (child, k, at) VALUES (1, ${visits}, ${span * visits + span - 1})`
+			]
+		case "end in the open visit":
+			return [
+				`INSERT INTO ${namesOf(installed).table(End)} (child, k, at) VALUES (1, ${visits}, ${span * visits + span - 1})`
+			]
 	}
 }
 
@@ -227,6 +265,14 @@ const writeWork = (
 		return work
 	})
 
+/** The situation each write reaches. */
+const featureOf: { readonly [W in Write]: SlopeFeature } = {
+	"save in the open visit": "a save the open visit holds",
+	"save in a suspended visit": "a save only a suspended visit holds",
+	"suspend the open visit": "a suspension of the open visit",
+	"end in the open visit": "an end in the open visit"
+}
+
 /** Holds two measures of one case to the bound: each statement does the same work both times. */
 const heldToTheBound = (
 	few: ReadonlyArray<JudgePlan<JudgeRunStatement>>,
@@ -238,10 +284,12 @@ const heldToTheBound = (
 
 /**
  * One case on a fresh clone, in one session: learner 1 with `visits` visits, each but the last suspended, and `few`
- * snapshots in its last visit, committed, and the judge's work at each save a case measures (`Write`) measured; then
+ * snapshots in its last visit, committed, and the judge's work at each write a case measures (`Write`) measured; then
  * `more` snapshots added to the same learner, committed, and the work measured again. Each statement reads the same
- * rows both times: the rule's probes read the saved snapshot's visits and their suspensions at the learner's keys,
- * never the learner's other snapshots, which a read of the learner's unit whole would read again at every save.
+ * rows both times: the rule's probes read the saved snapshot's visits and their suspensions at the learner's keys, and
+ * a suspension's or an end's the learner's snapshots after its instant and its visits, never the learner's other
+ * snapshots, which a read of the learner's unit whole, or of every snapshot a suspension or an end withdraws from the
+ * first rule, would read again at every write.
  */
 export const runSlope = (
 	installed: Installed,
@@ -267,7 +315,9 @@ export const runSlope = (
 		])
 		const writes: ReadonlyArray<Write> = [
 			"save in the open visit",
-			...(d.visits > 1 ? (["save in a suspended visit"] as const) : [])
+			...(d.visits > 1 ? (["save in a suspended visit"] as const) : []),
+			"suspend the open visit",
+			"end in the open visit"
 		]
 		const n = d.few + d.more + 1
 		const few = yield* Effect.forEach(writes, (write) =>
@@ -281,10 +331,6 @@ export const runSlope = (
 				many,
 				`${Formatter.format(d)}, ${write}: each statement the judge runs at its COMMIT does the same work beside ${d.few} snapshots of the learner and beside ${d.few + d.more}, beside ${background} other learners`
 			)
-			c.note(
-				write === "save in the open visit"
-					? "a save the open visit holds"
-					: "a save only a suspended visit holds"
-			)
+			c.note(featureOf[write])
 		}
 	})

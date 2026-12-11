@@ -44,6 +44,7 @@ import { compareStrings } from "#compiler/core/order.ts"
 import { isList, isRecord, mapRecord } from "#compiler/core/record.ts"
 import type { Refused } from "#compiler/core/refusals.ts"
 import type {
+	CompareOp,
 	ImportDesc,
 	Inferred,
 	InferredBindings,
@@ -3063,7 +3064,7 @@ class MovedMemo {
 	readonly #gained = new Map<string | InferredQuery, Map<number, ReadonlyArray<Moved>>>()
 	readonly #covers = new WeakMap<LiveArm, Map<ArmMatch, Covering>>()
 	readonly #assigned = new WeakMap<LiveArm, ReadonlyMap<StoredMatch, StoredCovering>>()
-	readonly #regained = new WeakMap<Negation, Regained | "unregained">()
+	readonly #regains = new WeakMap<Negation, Regain | "unregained">()
 
 	constructor(relation: string, proofs: Proofs) {
 		this.#relation = relation
@@ -3109,22 +3110,28 @@ class MovedMemo {
 	}
 
 	/**
-	 * How a sibling among `arms` regains what `arm`'s negation `n` withdraws where a write adds a row of the written
-	 * relation (`regainedBy`), `unregained` where none does, the walk's proofs are none or `n` negates another relation.
+	 * How a sibling among `arms` regains what `arm`'s negation `n` withdraws (`regainOf`), the clock read by the walk's
+	 * proofs, none for a walk of no proofs; `unregained` where no sibling does.
+	 */
+	regain(arms: ReadonlyArray<LiveArm>, arm: LiveArm, n: Negation): Regain | "unregained" {
+		const proofs = this.#proofs
+		return this.#regains.getOrInsertComputed(
+			n,
+			() =>
+				regainOf(arms, arm, n, proofs.kind === "facts" ? proofs.facts : undefined) ?? "unregained"
+		)
+	}
+
+	/**
+	 * How a sibling among `arms` regains outright what `arm`'s negation `n` withdraws where a write adds a row of the
+	 * written relation (Regain `whole`), `unregained` where none does or `n` negates another relation.
 	 */
 	regained(arms: ReadonlyArray<LiveArm>, arm: LiveArm, n: Negation): Regained | "unregained" {
-		const proofs = this.#proofs
-		if (
-			proofs.kind === "none" ||
-			n.source.kind !== "relation" ||
-			n.source.name !== this.#relation
-		) {
+		if (n.source.kind !== "relation" || n.source.name !== this.#relation) {
 			return "unregained"
 		}
-		return this.#regained.getOrInsertComputed(
-			n,
-			() => regainedBy(arms, arm, n, proofs.facts) ?? "unregained"
-		)
+		const regain = this.regain(arms, arm, n)
+		return regain === "unregained" ? regain : (regain.whole ?? "unregained")
 	}
 }
 
@@ -3238,66 +3245,63 @@ const movedRegion = (moved: Moved, depth: number): Region => ({
 })
 
 /**
- * The candidate of the facts of `arm` a write moves through its negation `n`, by moving `moved` of the negated
- * definition: the arm over the moved facts as its region (`movedRegion`), each variable a field of `n` binds held to it
- * (`held`), its matches read as `relax` keeps them and its negations as they stand at COMMIT. A field bound to a bare
+ * The candidate of the facts of `arm` a write moves through a negation, by moving `moved` of the negated definition:
+ * the arm over the moved facts as its region (`movedRegion`), each variable a field of `touched` binds held to it
+ * (`held`, `negationTouched`), its matches read as `relax` keeps them, reaching its seeds and the variables of `where`, its conditions and
+ * `where`, and the negations `negated` keeps of the held candidate, read as they stand at COMMIT. A field bound to a bare
  * literal is read at every value: the moved facts are those whose standing the write may change, so reading more of
  * them only judges more candidates, each judged as it stands, and no literal stands at a column of a query that reads a
  * delta, whose heading no check of a definition types.
  */
 const movedBy = (
 	arm: LiveArm,
-	n: Negation,
+	touched: InferredBindings,
 	moved: Moved,
 	depth: number,
-	relax: (touched: InferredBindings, region: Region) => Relaxed
+	relax: (touched: InferredBindings, region: Region) => Relaxed,
+	where: ReadonlyArray<InferredExpr>,
+	negated: (h: Held) => ReadonlyArray<Negation>
 ): Candidate => {
-	const touched = Object.fromEntries(
+	const region = movedRegion(moved, depth)
+	const r = relax(touched, region)
+	const h = held(touched, region, new Set(), r.kept, r.dropped, [...arm.where, ...where])
+	return candidateOf(arm, h, negated(h))
+}
+
+/** What the negation `n` binds of `moved`'s fields, each to a term that is no bare literal (`movedBy`). */
+const negationTouched = (n: Negation, moved: Moved): InferredBindings =>
+	Object.fromEntries(
 		moved.fields.flatMap((f) => {
 			const term = n.bindings[f]
 			return term === undefined || isBare(term) ? [] : [[f, term] as const]
 		})
 	)
-	const region = movedRegion(moved, depth)
-	const r = relax(touched, region)
-	return candidateOf(
-		arm,
-		held(touched, region, new Set(), r.kept, r.dropped, arm.where),
-		arm.negated
-	)
-}
 
 /**
- * The candidates of the facts of `arms` a transaction's write of `relation` on `side` moves in `direction` through
- * their negations, each beside its arm: what the write moves of each negated definition the other way (`movedOf`,
- * `turned`), nested a level deeper, as the arm's region (`movedBy`), the arm's matches read as `relax` keeps them.
+ * What a write moves of the definition `arm`'s negation `n` negates, `definition` (`movedOf`), read at the fields `n`
+ * binds and `fields`, those `n`'s regain reads beside them (Regain `fields`, `definition`), the way that moves the arm's facts in `direction` (`turned`),
+ * nested a level deeper.
  */
-const movedCandidates = <A extends LiveArm>(
-	arms: ReadonlyArray<A>,
+const movedThrough = (
+	n: Negation,
+	definition: Pick<Negation, "source" | "arms">,
+	fields: ReadonlyArray<string>,
 	direction: ProbeSide,
 	relation: string,
 	side: ProbeSide,
 	depth: number,
 	memo: MovedMemo,
-	loc: SourceLoc,
-	relax: (arm: A, touched: InferredBindings, region: Region) => Relaxed
-): ReadonlyArray<{ readonly arm: A; readonly candidate: Candidate }> =>
-	arms.flatMap((arm) =>
-		arm.negated.flatMap((n) =>
-			movedOf(
-				n,
-				Object.keys(n.bindings).toSorted(compareStrings),
-				[turned(direction)],
-				relation,
-				side,
-				depth + 1,
-				memo,
-				loc
-			).map((moved) => ({
-				arm,
-				candidate: movedBy(arm, n, moved, depth, (touched, region) => relax(arm, touched, region))
-			}))
-		)
+	loc: SourceLoc
+): ReadonlyArray<Moved> =>
+	movedOf(
+		definition,
+		[...Object.keys(n.bindings), ...fields].toSorted(compareStrings),
+		[turned(direction)],
+		relation,
+		side,
+		depth + 1,
+		memo,
+		loc
 	)
 
 /**
@@ -3724,7 +3728,7 @@ const coverOf = (
 }
 
 /**
- * A negation of the written relation R whose loss a sibling arm regains (`regainedBy`), the clock's class: the fields of
+ * A negation of the written relation R whose loss a sibling arm regains outright (`regainOf`), the clock's class: the fields of
  * R the negation binds, and R's clocks the sibling reads, each stated no earlier than a clock of its scope.
  */
 export interface Regained {
@@ -3771,7 +3775,7 @@ const sameBindings = (
 	})
 
 /**
- * The pairing of an arm's variables with a sibling's (`regainedBy`), its matches and the sibling's `matches` place by
+ * The pairing of an arm's variables with a sibling's (`regainBy`), its matches and the sibling's `matches` place by
  * place: each of one stored relation, or of one definition's arms, binding the same fields, a variable paired once and
  * with one variable, any other term the same; none where a pair differs.
  */
@@ -3827,68 +3831,101 @@ const pairedMatches = (
 		})
 	return each ? paired : undefined
 }
+/**
+ * What a sibling arm B regains of the facts `arm` A loses through its negation `n` of a definition D (`regainOf`): D as
+ * the facts the write moves of it are read (`definition`), a stored relation's one match binding every field B reads of
+ * it, where the negation's own arm binds N alone; the fields X of D, beyond the fields N `n` binds, that B reads of the
+ * fact r of D that withdraws a fact f of A, sorted, which the facts the write moves of D deliver beside N
+ * (`relaxedOf`); the ways B can fail to hold f through r (`lost`), each a
+ * condition over A's variables and r's fields (`regionId`), the complement of one of B's statements about r; and, where
+ * none is left, every one refuted by the clock, the outright regain (Regained), which no probe of the rows D gains reads.
+ */
+interface Regain {
+	readonly definition: Pick<Negation, "source" | "arms">
+	readonly fields: ReadonlyArray<string>
+	readonly lost: ReadonlyArray<InferredExpr>
+	readonly whole: Regained | undefined
+}
+
+/** The comparison that holds exactly where each fails, over values that are never null. */
+const complementOf: { readonly [Op in CompareOp]: CompareOp } = {
+	eq: "ne",
+	ne: "eq",
+	lt: "ge",
+	le: "gt",
+	gt: "le",
+	ge: "lt"
+}
+
+/** Whether the match `m` reads what the negation of `source`, its arms `arms`, negates. */
+const readsNegated = (
+	source: NegatedSource,
+	arms: ReadonlyArray<LiveArm>,
+	m: ArmMatch
+): m is StoredMatch | DefinedMatch =>
+	source.kind === "relation"
+		? m.kind === "stored" && m.relation === source.name
+		: m.kind === "defined" &&
+			ownedText(m.arms, withoutSourceLocs) === ownedText(arms, withoutSourceLocs)
 
 /**
- * The regain of `arm`'s negation `n` by a sibling among `arms` (Regained), the clock's class, none where no sibling
- * regains it: `n` negates a closed relation R at the fields N, no other negation of `arm` reads R, and a sibling B reads
- * every match of `arm` as `arm` reads it, its every condition, its every other negation and delivers its every head
- * field, so its every term (derivedSideArms), beside one match more, of R, binding N as `n` binds them and every other field of R a clock at a
- * variable of its own (`regains`), which B's conditions read only to state it no earlier than a clock of its scope one
- * of `arm`'s matches binds at the same key, `x <= r.at` (`clockImplied`).
+ * The regain of `arm`'s negation `n` by the first sibling among `arms` that regains it (Regain), none where none does.
  *
- * The proof. Let a row r a write adds to R withdraw a fact f of `arm`: r agrees with `n`, at N, and f's matches stand
- * after the write, as B reads them. Each of them holding a clock x of r's scope at r's key was stamped by an earlier call
- * than r's, at an instant below r's, or by the write itself, at its one instant at that key (ir/instant.ts scopeOrder,
- * every writer's rows stamped so, physical/ddl/clocked.ts), so x <= r.at: B holds f through r, and the union of `arms`
- * loses no fact by a row R gains through `n`. R is closed, so no write moves a row of it to N (physical/ddl/immutable.ts),
- * a data step, the one writer that may, re-checking every rule over it whole (physical/ddl/recheck.ts). So no probe of
- * the rows R gains reads `n` (`occurrencesOf`): no block of a rule reads the rows R gains where every occurrence of R
- * it reads there is so regained, and no capture writes them for it; the arms' every other occurrence reads as before. A sibling that reads R at a field past N but a clock, or states anything else of it, regains nothing: a row
- * of R at N that misses it withdraws `arm`'s fact for good (qti-pie's "Inside a candidate session", whose ended arm reads
- * the end's own kind).
+ * A sibling B regains `n` where B reads every match of A as A reads it (`pairedMatches`), beside one match m of what `n`
+ * negates, D, binding the fields N `n` binds as `n` binds them; every condition of A, and any more; the head of A; and
+ * no negation but A's declared before `n`. Let a fact r of D that the write gains withdraw a fact f of A through `n`. B
+ * holds f through r exactly where m's every other field agrees with r (a field bound to a term of A's variables, a literal,
+ * or a variable m binds twice: an equality of r's field) and B's every further condition holds of f and r: where one
+ * fails, the complement of that one holds (`lost`). So a fact of A the write withdraws through `n` that no arm holds at
+ * COMMIT is a candidate of one complement, each a probe's candidate of its own (`relaxedOf`), read as A's matches that
+ * reach its rule's terms or the complement's variables and A's negations declared before `n`, each as it stands at
+ * COMMIT; a fact B holds through r is held by the definition, and the rule's, at COMMIT.
+ *
+ * The negations before `n` keep it sound. Let a write withdraw f, and S be the negations of A that block f at COMMIT and
+ * did not before; S holds a negation, or f's withdrawal is a removed match's, whose probe reads every negation dropped
+ * (`relaxedOf`). The first of S in A's order is `n`: no negation before it blocks f at COMMIT, those B reads among them,
+ * so where B fails to hold f through r one complement holds, and its candidate reads every negation before `n` as letting
+ * f through. A sibling that reads a negation after `n` would read it blocking f at COMMIT and regain nothing.
+ *
+ * A complement the clock refutes is no candidate (`clockImplied`): D is a closed relation R, and B states a clock of R
+ * no earlier than a clock of A's matches of its scope at the same key, `x <= r.at`, which every writer's stamp makes true
+ * of a row R gains (ir/instant.ts scopeOrder, physical/ddl/clocked.ts), so its complement holds of none; R is closed, so
+ * no write moves a row of it to N, a data step, the one writer that may, re-checking every rule over it whole
+ * (physical/ddl/recheck.ts). Where every complement is so refuted, B regains every fact `n` withdraws (`whole`): no probe
+ * of the rows R gains reads `n` (`occurrencesOf`). Where one is left, its candidates are read at r: an end of a candidate
+ * session reads the session's responses after the end's instant, a key range, where a reference instant, which a caller
+ * may state earlier than the responses, leaves `at > end.at` to read (qti-pie's "Inside a candidate session").
  */
-const regainedBy = (
+const regainOf = (
 	arms: ReadonlyArray<LiveArm>,
 	arm: LiveArm,
 	n: Negation,
-	laws: CoverFacts
-): Regained | undefined => {
-	const source = n.source
-	if (source.kind !== "relation" || !laws.closed(source.name)) {
-		return undefined
-	}
-	const others = arm.negated.filter((x) => x !== n)
-	if (negatesRelation({ negated: others }, source.name)) {
-		return undefined
-	}
+	laws: CoverFacts | undefined
+): Regain | undefined => {
+	const earlier = arm.negated.slice(0, arm.negated.indexOf(n))
 	for (const b of arms) {
-		const regained = b === arm ? undefined : regains(arm, n, source.name, others, b, laws)
-		if (regained !== undefined) {
-			return regained
+		const regain = b === arm ? undefined : regainBy(arm, n, earlier, b, laws)
+		if (regain !== undefined) {
+			return regain
 		}
 	}
 	return undefined
 }
 
-/** How `b` regains the facts `arm`'s negation `n` of R withdraws (`regainedBy`), none where it does not. */
-const regains = (
+/** How `b` regains what `arm`'s negation `n` withdraws (`regainOf`), `earlier` the negations of `arm` before `n`. */
+const regainBy = (
 	arm: LiveArm,
 	n: Negation,
-	relation: string,
-	others: ReadonlyArray<Negation>,
+	earlier: ReadonlyArray<Negation>,
 	b: LiveArm,
-	laws: CoverFacts
-): Regained | undefined => {
+	laws: CoverFacts | undefined
+): Regain | undefined => {
 	const fields = Object.keys(n.bindings).toSorted(compareStrings)
-	if (
-		b.matches.length !== arm.matches.length + 1 ||
-		b.negated.length !== others.length ||
-		!isNonEmpty(fields)
-	) {
+	if (b.matches.length !== arm.matches.length + 1 || !isNonEmpty(fields)) {
 		return undefined
 	}
 	for (const [at, r] of b.matches.entries()) {
-		if (r.kind !== "stored" || r.relation !== relation) {
+		if (!readsNegated(n.source, n.arms, r)) {
 			continue
 		}
 		const rest = b.matches.filter((_, j) => j !== at)
@@ -3897,52 +3934,133 @@ const regains = (
 			continue
 		}
 		const named = (id: string): string | undefined => paired.get(id)
-		const bound = new Set(paired.values())
-		const clocks = new Map<string, ClockOrder>()
-		const read = Object.entries(r.bindings).every(([f, e]) => {
-			const negated = n.bindings[f]
-			if (negated !== undefined) {
-				return sameTerm(negated, e, named)
-			}
-			const order = laws.clock(relation, f)
-			if (e.kind !== "var" || bound.has(e.var) || order === undefined) {
-				return false
-			}
-			clocks.set(e.var, order)
-			return true
-		})
-		const clocked = [...clocks.keys()]
-		const regainedHere =
-			read &&
-			fields.every((f) => r.bindings[f] !== undefined) &&
-			isNonEmpty(clocked) &&
-			arm.where.every((c) => b.where.some((d) => sameTerm(c, d, named))) &&
-			b.where.every(
-				(d) =>
-					arm.where.some((c) => sameTerm(c, d, named)) || clockImplied(d, rest, r, clocks, laws)
-			) &&
-			others.every((x) =>
-				b.negated.some(
-					(y) =>
+		const agrees =
+			fields.every((f) => {
+				const negated = n.bindings[f]
+				const read = r.bindings[f]
+				return negated !== undefined && read !== undefined && sameTerm(negated, read, named)
+			}) &&
+			b.negated.every((y) =>
+				earlier.some(
+					(x) =>
 						ownedText(x.source, withoutSourceLocs) === ownedText(y.source, withoutSourceLocs) &&
 						ownedText(x.arms, withoutSourceLocs) === ownedText(y.arms, withoutSourceLocs) &&
 						sameBindings(x.bindings, y.bindings, named)
 				)
 			) &&
+			arm.where.every((c) => b.where.some((d) => sameTerm(c, d, named))) &&
 			sameBindings(arm.head, b.head, named)
-		if (regainedHere) {
-			const stamped = Object.entries(r.bindings).flatMap(([f, e]) =>
-				e.kind === "var" && clocks.has(e.var) ? [f] : []
-			)
-			return isNonEmpty(stamped) ? { kind: "clock", fields, clocks: stamped } : undefined
+		if (!agrees) {
+			continue
+		}
+		const regain = regainThrough(arm, b, r, rest, fields, paired, laws)
+		if (regain !== undefined) {
+			return regain
 		}
 	}
 	return undefined
 }
 
 /**
- * Whether a sibling's condition `d` is one the clock implies of a row its match `r` of R reads (`regains`): `x <= w`
- * or `w >= x`, w the variable of a clock of `r` (`clocks`), x a variable a stored match of `rest` binds to a clock of
+ * What `b` regains through its match `r` of what the negation at `fields` withdraws (`regainBy`), `rest` its other
+ * matches, `paired` A's variables to B's: none where a statement of B about r has no complement (a condition that is no
+ * comparison) or reads a variable neither A nor r binds.
+ */
+const regainThrough = (
+	arm: LiveArm,
+	b: LiveArm,
+	r: StoredMatch | DefinedMatch,
+	rest: ReadonlyArray<ArmMatch>,
+	fields: NonEmptyReadonlyArray<string>,
+	paired: ReadonlyMap<string, string>,
+	laws: CoverFacts | undefined
+): Regain | undefined => {
+	const inverse = new Map([...paired].map(([a, x]) => [x, a] as const))
+	const named = (id: string): string | undefined => paired.get(id)
+	const clocked = laws !== undefined && r.kind === "stored" && laws.closed(r.relation)
+	const own = new Map<string, InferredExpr>()
+	const clocks = new Map<string, ClockOrder>()
+	const stamped: Array<string> = []
+	const agreements: Array<InferredExpr> = []
+	const read = Object.keys(r.bindings)
+		.filter((f) => !fields.includes(f))
+		.toSorted(compareStrings)
+	for (const f of read) {
+		const e = defined(r.bindings[f], `the binding of ${f} the match reads`)
+		const value = varRef(regionId(f))
+		if (e.kind !== "var" || inverse.has(e.var) || own.has(e.var)) {
+			agreements.push(equal(e, value))
+			continue
+		}
+		own.set(e.var, value)
+		const order = clocked ? laws.clock(r.relation, f) : undefined
+		if (order !== undefined) {
+			clocks.set(e.var, order)
+			stamped.push(f)
+		}
+	}
+	const regionVars = new Set(read.map(regionId))
+	const asArm = (e: InferredExpr): InferredExpr | undefined =>
+		[...varsOf(e, new Set<string>())].every(
+			(id) => inverse.has(id) || own.has(id) || regionVars.has(id)
+		)
+			? mapLeaves(e, {
+					var: (id) => {
+						const a = inverse.get(id)
+						return a === undefined ? own.get(id) : varRef(a)
+					},
+					field: () => undefined
+				})
+			: undefined
+	const further = b.where.filter((d) => !arm.where.some((c) => sameTerm(c, d, named)))
+	const lost: Array<InferredExpr> = []
+	for (const d of [...agreements, ...further]) {
+		if (r.kind === "stored" && clocked && clockImplied(d, rest, r, clocks, laws)) {
+			continue
+		}
+		const complement = d.kind === "compare" ? asArm({ ...d, op: complementOf[d.op] }) : undefined
+		if (complement === undefined) {
+			return undefined
+		}
+		lost.push(complement)
+	}
+	return {
+		definition:
+			r.kind === "stored"
+				? { source: { kind: "relation", name: r.relation }, arms: [matchArm(r)] }
+				: { source: r.source, arms: r.arms },
+		fields: read,
+		lost,
+		whole:
+			lost.length === 0 && isNonEmpty(stamped)
+				? { kind: "clock", fields, clocks: stamped }
+				: undefined
+	}
+}
+
+/** The arm of one match of the stored relation `r` reads, binding every field `r` binds to a variable it derives. */
+const matchArm = (r: StoredMatch): LiveArm => {
+	const fields = Object.keys(r.bindings).toSorted(compareStrings)
+	const bound = Object.fromEntries(fields.map((f) => [f, varRef(regainedId(f))] as const))
+	return {
+		vars: fields.map((f) => ({
+			id: regainedId(f),
+			origin: { relation: r.relation, field: f },
+			loc: r.loc
+		})),
+		matches: [{ kind: "stored", relation: r.relation, bindings: bound, loc: r.loc }],
+		where: [],
+		head: bound,
+		negated: []
+	}
+}
+
+/** The variable a regain's arm of a stored relation reads `field` in (`matchArm`). */
+const regainedId = (field: string): string => `regained.${field}`
+
+/**
+ * Whether a sibling's condition `d` is one the clock implies of a row its match `r` of R reads (`regainThrough`): `x <=
+ * w` or `w >= x`, w the variable of a clock of `r` (`clocks`), x a variable a stored match of `rest` binds to a clock of
  * the same scope (ir/instant.ts sameHead), that match binding the scope's key at the variables `r` binds its own at.
  */
 const clockImplied = (
@@ -4005,7 +4123,8 @@ const occurrenceTouches = (
  *
  * - by a match that gains facts (Touch `added`): a stored relation's rows added, or an aggregating rule's groups it
  *   touched as they stand (`gainedBy`);
- * - by a negation that no longer blocks them: what the write withdraws of the negated definition (`movedCandidates`).
+ * - by a negation that no longer blocks them: what the write withdraws of the negated definition (`movedThrough`), the
+ *   arm over it (`movedBy`), its every match, condition and negation read as it stands at COMMIT.
  */
 const gainedOf = <A extends LiveArm>(
 	arms: ReadonlyArray<A>,
@@ -4029,10 +4148,22 @@ const gainedOf = <A extends LiveArm>(
 			)
 		)
 	),
-	...movedCandidates(arms, "added", relation, side, depth, memo, loc, (arm) => ({
-		kept: arm.matches,
-		dropped: []
-	}))
+	...arms.flatMap((arm) =>
+		arm.negated.flatMap((n) =>
+			movedThrough(n, n, [], "added", relation, side, depth, memo, loc).map((moved) => ({
+				arm,
+				candidate: movedBy(
+					arm,
+					negationTouched(n, moved),
+					moved,
+					depth,
+					() => ({ kept: arm.matches, dropped: [] }),
+					[],
+					() => arm.negated
+				)
+			}))
+		)
+	)
 ]
 
 /**
@@ -4082,6 +4213,97 @@ const definitionsKeyed = (
 		: region
 
 /**
+ * The candidate of the facts of `arm` that a regain's complement `lost` leaves withdrawn through the negation `n`, by
+ * the facts `moved` of what it negates (Regain `lost`): those of the moved facts' candidate (`movedBy`) for which
+ * `lost` holds, A's negations declared before `n`, `earlier`, read as they stand. The matches of the arm the complement
+ * reaches and the rule's terms, `seeds`, do not, `folded` (the visits of an end other than its own), are read with the
+ * moved facts as the candidate's region, a step of its own (`movedRegion`), beside the complement, the arm's conditions
+ * over them alone and the negations before `n` over them alone, delivering the variables they bind (`heldField`); the
+ * candidate reads the arm's other matches at those, so a navigation of the region's few rows, each filtered as it is
+ * read, starts the read of the arm's others (analysis/theory/navigate.ts: a negation is a filter of its chain's end),
+ * where read among them every snapshot of the earlier visits was read before a suspension filtered its visit. With none
+ * folded, the complement is a condition of the candidate itself, a key range of a match its terms reach.
+ */
+const complementCandidate = (
+	arm: LiveArm,
+	n: Negation,
+	moved: Moved,
+	lost: InferredExpr,
+	earlier: ReadonlyArray<Negation>,
+	seeds: ReadonlySet<string>,
+	depth: number,
+	loc: SourceLoc
+): Candidate => {
+	const touched = negationTouched(n, moved)
+	const bound = regionBound(touched, movedRegion(moved, depth))
+	const all: Relaxed = { kept: arm.matches, dropped: [] }
+	const byTerms = reaching(all, seeds, bound).kept
+	const own = new Set(arm.vars.map((v) => v.id))
+	const folded = reaching(
+		all,
+		new Set([...varsOf(lost, new Set<string>())].filter((v) => own.has(v))),
+		bound
+	).kept.filter((m) => !byTerms.includes(m))
+	const readable = (h: Held): ReadonlyArray<Negation> =>
+		earlier.filter((x) =>
+			Object.values(x.bindings).every((e) => !h.unbound(mapLeaves(e, h.leaves)))
+		)
+	const relax = (t: InferredBindings, region: Region): Relaxed =>
+		reaching(
+			{ kept: arm.matches.filter((m) => !folded.includes(m)), dropped: folded },
+			seeds,
+			regionBound(t, region)
+		)
+	const fromRegion = new Map(
+		Object.entries(touched).flatMap(([f, e]) =>
+			e.kind === "var" ? [[e.var, varRef(regionId(f))] as const] : []
+		)
+	)
+	const leaves: LeafRewrite = { var: (id) => fromRegion.get(id), field: () => undefined }
+	const inRegion = (e: InferredExpr): InferredExpr => mapLeaves(e, leaves)
+	const foldedVars = [...boundVars(folded)].filter((v) => !fromRegion.has(v))
+	const within = new Set([...foldedVars, ...fromRegion.keys()])
+	const over = (e: InferredExpr): boolean =>
+		[...varsOf(e, new Set<string>())].every((v) => within.has(v) || !own.has(v))
+	if (folded.length === 0 || !folded.every((m) => Object.values(m.bindings).every(over))) {
+		return movedBy(arm, touched, moved, depth, relax, [lost], readable)
+	}
+	const held = Object.fromEntries(foldedVars.map((v, i) => [heldField(i), varRef(v)] as const))
+	const region: Moved = {
+		fields: [...moved.fields, ...Object.keys(held)],
+		query: queryOf(
+			[
+				overRegion(
+					movedRegion(moved, depth + 1),
+					ruleDesc(
+						arm.vars.filter((v) => foldedVars.includes(v.id)),
+						folded.map((m) => ({ ...matchDesc(m), bindings: mapBindings(m.bindings, leaves) })),
+						[
+							inRegion(lost),
+							...arm.where.filter(over).map(inRegion),
+							...earlier
+								.filter((x) => Object.values(x.bindings).every(over))
+								.flatMap((x) => absentsOf({ ...x, bindings: mapBindings(x.bindings, leaves) }, loc))
+						],
+						{
+							...Object.fromEntries(moved.fields.map((f) => [f, varRef(regionId(f))] as const)),
+							...held
+						},
+						loc
+					),
+					loc
+				)
+			],
+			loc
+		)
+	}
+	return movedBy(arm, { ...touched, ...held }, region, depth, relax, [], readable)
+}
+
+/** The field a complement's region delivers the `i`-th variable its folded matches bind in (`complementCandidate`). */
+const heldField = (i: number): string => `held${String(i)}`
+
+/**
  * The candidates of the facts of `arms` a transaction's write of `relation` on `side` may move in `direction`, each
  * beside its arm and relaxed (`relaxation`), `seeds` the terms each arm's candidates are judged at:
  *
@@ -4097,8 +4319,14 @@ const definitionsKeyed = (
  *   inserted, is withdrawn by the delete, whose probe reads no insert, where the insert's probe reads the row as it
  *   stands, deleted;
  * - by a negation that moves them that way: what the write moves of the negated definition the other way
- *   (`movedCandidates`), the arm's matches that reach a term its region leaves unbound (`reaching`) read as they
- *   stand, its other matches and its negations dropped.
+ *   (`movedThrough`), the arm's matches that reach a term its region leaves unbound (`reaching`) read as they
+ *   stand, its other matches and its negations dropped. Where a sibling arm regains what the negation withdraws
+ *   (`regainOf`), the facts a write withdraws through it are read at the fields the sibling reads of the withdrawing
+ *   fact too, once for each way the sibling can fail to hold them (Regain `lost`), its matches reaching that
+ *   condition's variables too and the arm's negations before this one read as they stand; none where the sibling
+ *   regains them all. A suspension of a candidate session, withdrawing the facts of the session's open arm, reads the
+ *   session's responses after its instant alone, which the suspended arm does not hold, where it read every response
+ *   of the sitting (test/pg/laws/rule-unit-slope).
  *
  * What a containment's target loses is read so (`lostRows`), its rows judged against the target as it stands, as is
  * what a write moves of a definition (`movedOf`) either way, a superset its every reader reads again as it stands.
@@ -4142,9 +4370,38 @@ const relaxedOf = <A extends LiveArm>(
 				})
 			)
 		),
-		...movedCandidates(arms, direction, relation, side, depth, memo, loc, (arm, touched, region) =>
-			reaching({ kept: arm.matches, dropped: [] }, seedsOf(arm), regionBound(touched, region))
-		).map(({ arm, candidate }) => ({ arm, candidate: { ...candidate, negated: [] } }))
+		...arms.flatMap((arm) =>
+			arm.negated.flatMap((n) => {
+				const relax = (touched: InferredBindings, region: Region): Relaxed =>
+					reaching({ kept: arm.matches, dropped: [] }, seedsOf(arm), regionBound(touched, region))
+				const regain = direction === "removed" ? memo.regain(arms, arm, n) : "unregained"
+				const moved = movedThrough(
+					n,
+					regain === "unregained" ? n : regain.definition,
+					regain === "unregained" ? [] : regain.fields,
+					direction,
+					relation,
+					side,
+					depth,
+					memo,
+					loc
+				)
+				const plain = (m: Moved): Candidate =>
+					movedBy(arm, negationTouched(n, m), m, depth, relax, [], () => [])
+				if (regain === "unregained") {
+					return moved.map((m) => ({ arm, candidate: plain(m) }))
+				}
+				const earlier = arm.negated.slice(0, arm.negated.indexOf(n))
+				return moved.flatMap((m) =>
+					regain.fields.every((f) => m.fields.includes(f))
+						? regain.lost.map((lost) => ({
+								arm,
+								candidate: complementCandidate(arm, n, m, lost, earlier, seedsOf(arm), depth, loc)
+							}))
+						: [{ arm, candidate: plain(m) }]
+				)
+			})
+		)
 	]
 }
 
@@ -4191,8 +4448,8 @@ const lostRows = (
 				region: c.region,
 				rule: ruleDesc(
 					[...c.vars, ...wilds],
-					[{ ...met, loc }, ...c.matches.map(matchDesc)],
-					c.where,
+					[...c.matches.map(matchDesc), { ...met, loc }],
+					conditionsOf(c, loc),
 					termHead(bound),
 					loc
 				)
@@ -5495,7 +5752,7 @@ const probedTouches = (rule: ProbedRule, relation: string, proofs: Proofs): Touc
 /**
  * The covers of the occurrences of `relation` a probed rule reads at the polarity a write's added rows break it at
  * (Cover, `occurrencesOf`), each once, in the order the rule's walk first meets it, then each negation of it a target's
- * sibling arm regains (Regained, `regainedBy`): why a probe of the rows a write
+ * sibling arm regains outright (Regained, `regainOf`): why a probe of the rows a write
  * adds to the relation reads none of them there, what generate records beside the installation (deploy/snapshot
  * build.ts provedOf). None for a whole rule, whose region reads every occurrence by its witnesses (unit.ts), and none for a
  * transition rule, which reads each row its relation's write leaves in its netted deltas.

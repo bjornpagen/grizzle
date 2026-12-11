@@ -1027,13 +1027,18 @@ definition too.
   ([Migrations](operations.md#migrations)). Two more losses are proved empty. A containment's target that reads its own source at
   a key, `Assignment ⊆ AssignmentStatus` where the status of an assignment with no event reads the assignment itself,
   loses no fact by a row the source loses: the fact it withdraws needed that very row, so no rule reads the rows the
-  source loses there. And a target's arm that negates a row of an immutable relation R, an open candidate session
-  being one with no end, loses nothing to a row R gains where a sibling arm reads the same matches, conditions and
-  negations, R at exactly the negation's fields, and R's instants only as no earlier than an instant of the arm's
-  rows on the same clock at the same key (the ended session's arm, `response.at <= end.at`): every writer stamps a
-  new row of R at its unit's clock, after every row it reads there, so the sibling regains every fact the arm loses,
-  and no probe reads the rows R gains for it ([Instants](reads-and-writes.md#instants)). A sibling that reads R at another field too, the
-  end's kind, regains nothing, and its rule reads them. Each match is covered
+  source loses there. And a target's arm that negates what a sibling arm matches, an open candidate session being one
+  with no end, loses to a fact the negated relation or definition gains only what that sibling fails to hold again: a
+  sibling that reads the arm's matches, its conditions and more, its head, no negation but the arm's declared before
+  this one, and the negated relation at the negation's fields and any others (the ended session's arm, the end at the
+  session and its instant, `response.at <= end.at`), holds every fact the arm loses but where one of its statements
+  about the new fact fails. So the probe reads, for each, the facts where it fails, its complement: the session's
+  responses after the end's instant, a key range, and responses of an open session other than the end's, read from
+  those sessions; never every response of the sitting again. Where R is immutable and the sibling states R's instants
+  only as no earlier than an instant of the arm's rows on the same clock at the same key, every writer stamps a new
+  row of R at its unit's clock, after every row it reads there, so no complement is left, and no probe reads the rows
+  R gains for it ([Instants](reads-and-writes.md#instants)). A sibling that reads R at another field too, the end's
+  kind, leaves that field's complement, which its rule reads at ends of another kind. Each match is covered
   by one sibling, assigned in its arm's order so that no chain of covers reaches back to it: a chain of containments
   keeps its last link's probe and a cycle one link's; a containment no schema states proves nothing, however a
   procedure keeps it. The decision is the compiler's, made when the schema compiles, never a skip at run time, and

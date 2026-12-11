@@ -305,18 +305,6 @@ relative to the repository root; engine paths are under `packages/engine/src/`.
   joining definition twice in a rule). grizzle check reports every probed rule of definition depth above 0 as a notice,
   so the first schema that grows one surfaces it.
 
-- **SUSPENSION-CANDIDATES.** A write that withdraws facts through a negation reads its probe's candidates at the
-  fields the negation binds alone (analysis/theory/query.ts movedOf, relaxedOf): the arm's other matches and the
-  comparisons that bound the candidates are dropped, so a suspension of a learner's visit, negated by a session's
-  snapshots (qti-pie's SessionSnapshot), re-checks every snapshot of the learner, where only the snapshots of that
-  visit, at or after its beginning, can lose a fact. Measured in test/pg/laws/rule-unit-slope's fixture: a suspension
-  of a fresh visit begun after every snapshot read 1,041 snapshot rows at 1,041 snapshots against 17 at 21, linear in
-  the learner's unit, where its candidates are none. Whole judging read the unit whole at every write; probes read it
-  at such a write alone. Fix: keep in the relaxed candidate the matches and comparisons that bind a candidate's fields
-  from the written row (the visit's beginning, then the snapshots at or after it), each read by a key range; a
-  suspension at a visit's end, which can withdraw only the snapshots after it, reads none (research/agent-raw/f-delta,
-  s07 #3).
-
 - **ONE-TRIP-FOLLOW-UPS.** A write call is one flight, each statement one execution over every fact. Left, verified
   in research/one-trip (Neon round, verdicts.md per slice): (a) the borrow statement still projects its recorded lock
   arrays' text to the host (write/borrow/statement.ts recordedBorrowQuery), as carrier fills did; (b) a member slot's
