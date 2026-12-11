@@ -143,6 +143,22 @@ relative to the repository root; engine paths are under `packages/engine/src/`.
 
 ### Slower writes and migrations
 
+- **DRIVEN-WRITE-TARGET.** An UPDATE ... FROM or DELETE ... USING whose target another item of its statement binds at a
+  key (a count's upkeep taking its changed groups out, `physical/ddl/rules.ts` `countedCalls`; served deletes and
+  recounts at held keys, `write/probe.ts` `joinedAtKey`) binds the target as the inner of a nested loop through its key
+  index (`sql/bind.ts` Binder `written`), and advice pins the index and the join, never the parameterization: under
+  counted-empty statistics on a key index three levels deep PostgreSQL scans it whole each driving row and filters the
+  key in the join (qti-pie's submit, NO-ADVICE-AUDIT 2026-12-10: two counted upkeeps 2.4 s each, 6.5M rows filtered to
+  write 20, 99% of a 4.2 s submit; reproduced at 2^19 rows a table on stock 19.0). Fix, ready (lane F-KEYED-UPDATE,
+  owner): the target found by a LATERAL probe at its key delivering its ctid and read at that ctid, a TID scan, the key
+  an index condition of the probe by necessity; exact under READ COMMITTED's EvalPlanQual because every such write runs
+  under an exclusive borrow an earlier statement took (PG 19 nodeTidscan.c `TidRecheck` drops a row whose ctid moved).
+  It reads the target's ctid, which PostgreSQL checks against table-level SELECT alone, so it lands with F-A1 step 2a, every
+  write a SECURITY DEFINER flight of the NOLOGIN writer role, which holds table SELECT on every UPDATE or DELETE target;
+  granted to logins before it, a family owner recounted apart and a member a copy chain writes would expose columns
+  their column grants withhold (Neon, research/agent-raw/f-keyed-update). Proof: test/pg/physical/keyed-writes.test.ts
+  (every upkeep routine of two counts in every pg_class state, 2^19 rows a table: the old shape breaks Law 2 counted
+  empty), held with the change.
 - **FK-MUTABLE-TARGETS.** Three kinds of containment still land as PostgreSQL foreign keys into a target a write changes
   (neon-r2 laws-model #4), where FOREIGN-KEYS F1 (approved 2026-11-28) holds a native foreign key only where PostgreSQL
   checks it unplanned, a target no write deletes or re-keys (`laws/model/plan.ts` `targetChanges`). One function
