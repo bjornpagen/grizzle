@@ -1051,25 +1051,6 @@ relative to the repository root; engine paths are under `packages/engine/src/`.
   feeds a copy it carries on, R0 copying into R2 before R1 and R1 into R2 a column R2 copies into R3. Plan: apply the
   mutation, fuzz the fill-order properties for a failing case, keep its token.
 
-### History-invariant gaps
-
-- **HISTORY-LAW-GAPS.** The history invariant (test/support/history-invariant.ts) compares a call's statements, its
-  tuples written, scanned and read through indexes, its logical heap WAL and its index blocks past its descents' levels,
-  and reads but never compares what a page's state decides: HOT, heap fetches, heap blocks and B-tree, prune and
-  full-page-image records. These miss work that grows with the unit's history (Neon research/f-history/design r1a, r1b,
-  each found by reading the source, none measured yet):
-  (a) a sequential scan over dead versions of the unit, since seq_tup_read counts live tuples alone;
-  (b) a HOT chain of the unit's earlier puts walked by an index fetch;
-  (c) index entries an index scan visits and discards within one leaf page: a non-required index condition, and
-  LP_DEAD entries;
-  (d) a lossy bitmap heap page;
-  (e) GIN entries a row accumulates from the unit's history;
-  (f) row locks on an unlogged table.
-  Their index or heap pages are compared once they cross a page, through the derived index blocks. Heap blocks are not
-  compared, because a whole-unit read's rows and the visibility map's bits sit where history put them. Neither drawn
-  box grows dead history: the grow writes inserts alone, so (a) and (b) need a grow of puts and deletes and a heap
-  measure that history placement cannot move. Owner: lane F-HISTORY.
-
 ### Unclassified reds
 
 - **SERVING-JOIN-ORDER.** A run of test/pg/physical/serving.test.ts at main c3076532 failed with "the served read

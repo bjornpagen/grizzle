@@ -27,11 +27,21 @@
  * relation, resource manager and record type.
  *
  * What the law compares exactly: the statements the call binds; per table n_tup_ins, n_tup_upd, n_tup_del, seq_scan,
- * seq_tup_read and idx_scan; per index idx_scan and idx_tup_read; and per relation the logical WAL records, each a
- * row's change (`recordLaw`). Derived: each index's blocks (`indexBlocksDerived`). Read and never compared, each
- * decided by a page's state and not by the call's rows (`uncompared`, `recordLaw`): n_tup_hot_upd, idx_tup_fetch,
- * heap_blks, the B-tree records, prunes, visibility bits and full-page images. Left out: WAL bytes, which a full-page
- * image's hole decides, and the relations a call locks, which its compiled program fixes.
+ * seq_tup_read and idx_scan, and its heap blocks wherever the call scans it sequentially (`compared`); per index
+ * idx_scan and idx_tup_read; and per relation the logical WAL records, each a row's change (`recordLaw`). Derived: each
+ * index's blocks (`indexBlocksDerived`). Read and never compared, each decided by a page's state and not by the call's
+ * rows (`uncompared`, `recordLaw`): n_tup_hot_upd, idx_tup_fetch, the heap blocks an index fetch reads, the B-tree
+ * records, prunes, visibility bits and full-page images. Left out: WAL bytes, which a full-page image's hole decides,
+ * and the relations a call locks, which its compiled program fixes.
+ *
+ * The work no counter states is bounded by a page, so no history grows it past a constant (Neon
+ * research/f-history/design r1a, r1b): a HOT chain an index fetch walks stands on one heap page, which an on-access
+ * prune empties of its dead versions once its free space falls below a tenth of the page (pruneheap.c
+ * heap_page_prune_opt), at its own database's horizon (procarray.c GlobalVisDataRels), which no other case's snapshot
+ * holds back; and the entries an index scan visits and discards, a non-required condition's misses or LP_DEAD entries,
+ * stand on the leaf pages it reads, each past the first an index block the law derives, so they move its blocks once
+ * they cross a page. A sequential scan over the dead versions history left reads every page they fill, its heap blocks
+ * compared. Where a world's relations are open, its grow leaves dead versions (drawn.fixtures.ts).
  *
  * Every per-call budget holds at both histories here, in one place. The budgets a compiled program decides, the
  * relations a call locks, a first call's plans and compiles, the bytes a member serves (test/types/examples
@@ -141,7 +151,7 @@ interface Reading {
 }
 
 /** One call's cost (see the header): statements, counts by `relation counter`, WAL records by `relation rmgr type`. */
-interface CallCost {
+export interface CallCost {
 	readonly statements: number
 	readonly counts: Counts
 	readonly wal: Counts
@@ -295,7 +305,24 @@ const delta = (before: Counts, after: Counts): Counts =>
  * and the heap blocks a call reads, by where history placed the rows it reads and that same bit. Every heap block a
  * call reads is a tuple it reads through an index (idx_tup_read) or a scan (seq_tup_read), which the law compares.
  */
-const uncompared: ReadonlySet<string> = new Set(["n_tup_hot_upd", "idx_tup_fetch", "heap_blks"])
+const uncompared: ReadonlySet<string> = new Set(["n_tup_hot_upd", "idx_tup_fetch"])
+
+/**
+ * Whether the law compares counter key `k` at `fresh` and `grown`: every counter but those a page's state decides
+ * (`uncompared`), and a table's heap blocks only where the call scans the table sequentially at either history. A
+ * sequential scan reads every page of its table, live and dead versions alike (heapam.c heapgetpage), so its blocks
+ * are the table's size, which history grows, where seq_tup_read counts its live tuples alone: the dead versions the
+ * unit's history left are counted here. A heap block read through an index is a tuple the index returned
+ * (idx_tup_read), on a page history placed, and the law leaves its page to idx_tup_read.
+ */
+const compared = (k: string, fresh: CallCost, grown: CallCost): boolean => {
+	const [relation, counter] = Str.split(k, " ")
+	return counter === "heap_blks"
+		? (fresh.counts.get(`${relation} seq_scan`) ?? 0) +
+				(grown.counts.get(`${relation} seq_scan`) ?? 0) >
+				0
+		: !uncompared.has(counter ?? "")
+}
 
 /**
  * Each WAL record type by what the law does with it (see the header). A logical record is a row's change, the same
@@ -368,56 +395,87 @@ const walLaw = (wal: Counts) => {
 }
 
 /**
+ * A count the law refused: the call, the count's key (`statements`, `<relation> <counter>`, or `<relation> <rmgr>
+ * <change>` of the logical WAL), its value at both histories, what the law admitted of their difference, and every
+ * count of the relation and its table at both: what else the call did there.
+ */
+interface HistoryProblem {
+	readonly call: string
+	readonly key: string
+	readonly fresh: number
+	readonly grown: number
+	readonly admitted: number
+	readonly beside: string
+}
+
+/** A problem as a failure states it. */
+const problemText = (p: HistoryProblem): string =>
+	`${p.call}: ${p.key} ${String(p.fresh)} fresh, ${String(p.grown)} grown${p.admitted === 0 ? "" : `, ${String(p.admitted)} more admitted`}${p.beside}`
+
+/**
  * The law: `grown` costs exactly what `fresh` does, its statements, its compared counters and its logical WAL, but
  * each index's blocks, which differ by exactly its descents times the levels it gained and the pages its structural
- * records read (indexBlocksDerived). Each count that moved, named, with what the law admitted of it.
+ * records read (indexBlocksDerived). Each count that moved, with what the law admitted of it.
  */
-const historyProblems = (
-	program: string,
+export const historyProblems = (
+	call: string,
 	fresh: CallCost,
 	grown: CallCost
-): ReadonlyArray<string> => {
+): ReadonlyArray<HistoryProblem> => {
 	const keys = (a: Counts, b: Counts) =>
-		Arr.filter(
-			Arr.sort(new Set([...a.keys(), ...b.keys()]), Order.String),
-			(k) => !uncompared.has(Arr.lastNonEmpty(Str.split(k, " ")))
+		Arr.filter(Arr.sort(new Set([...a.keys(), ...b.keys()]), Order.String), (k) =>
+			compared(k, fresh, grown)
 		)
 	const walFresh = walLaw(fresh.wal)
 	const walGrown = walLaw(grown.wal)
-	const moved = (what: string, a: Counts, b: Counts, admitted: (k: string) => number) =>
-		Arr.flatMap(keys(a, b), (k) => {
-			const x = a.get(k) ?? 0
-			const y = b.get(k) ?? 0
-			const by = admitted(k)
-			const relation = Arr.headNonEmpty(Str.split(k, " "))
+	const moved = (a: Counts, b: Counts, admittedOf: (k: string) => number) =>
+		Arr.flatMap(keys(a, b), (key): ReadonlyArray<HistoryProblem> => {
+			const x = a.get(key) ?? 0
+			const y = b.get(key) ?? 0
+			const admitted = admittedOf(key)
+			const relation = Arr.headNonEmpty(Str.split(key, " "))
 			/** Its table, where the relation is an index. */
 			const table = fresh.levels.get(relation)?.table ?? relation
-			/** Every count of the relation and its table at both histories: what else the call did there. */
+			/** Every count of the relation and its table at one history. */
 			const beside = (c: CallCost) =>
 				Arr.join(
-					Arr.filterMap([...c.counts, ...c.wal], ([key, n]) =>
-						Str.startsWith(`${relation} `)(key) || Str.startsWith(`${table} `)(key)
-							? Result.succeed(`${key} ${String(n)}`)
+					Arr.filterMap([...c.counts, ...c.wal], ([k, n]) =>
+						Str.startsWith(`${relation} `)(k) || Str.startsWith(`${table} `)(k)
+							? Result.succeed(`${k} ${String(n)}`)
 							: Result.failVoid
 					),
 					", "
 				)
-			return y - x === by
+			return y - x === admitted
 				? []
 				: [
-						`${program}: ${what} ${k} ${String(x)} fresh, ${String(y)} grown${by === 0 ? "" : `, ${String(by)} more admitted`} (fresh: ${beside(fresh)}; grown: ${beside(grown)})`
+						{
+							call,
+							key,
+							fresh: x,
+							grown: y,
+							admitted,
+							beside: ` (fresh: ${beside(fresh)}; grown: ${beside(grown)})`
+						}
 					]
 		})
 	return [
 		...(fresh.statements === grown.statements
 			? []
 			: [
-					`${program}: statements ${String(fresh.statements)} fresh, ${String(grown.statements)} grown`
+					{
+						call,
+						key: "statements",
+						fresh: fresh.statements,
+						grown: grown.statements,
+						admitted: 0,
+						beside: ""
+					}
 				]),
-		...moved("counter", fresh.counts, grown.counts, (k) =>
+		...moved(fresh.counts, grown.counts, (k) =>
 			indexBlocksDerived(k, fresh, grown, walFresh.pages, walGrown.pages)
 		),
-		...moved("WAL", walFresh.logical, walGrown.logical, () => 0)
+		...moved(walFresh.logical, walGrown.logical, () => 0)
 	]
 }
 
@@ -637,7 +695,7 @@ export const historyCase = <U>(
 			const a = yield* fresh.measure(call, unit)
 			const b = yield* grown.measure(call, unit)
 			for (const problem of historyProblems(`${call.program} (call ${String(at)})`, a, b)) {
-				problems.push(problem)
+				problems.push(problemText(problem))
 			}
 		}
 		return problems

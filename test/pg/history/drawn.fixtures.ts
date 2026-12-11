@@ -4,13 +4,14 @@
  * join stored or live and checked or not. Doc 1 is the unit history grows, doc 2 the probe beside it and doc 3 the
  * unit each call is made at first. Each holds a baseline of three facts of each member, at k0 1 to 3, past a paged
  * read's window of two, so the window reads a next page at both histories; the grown installation's doc 1
- * then takes inserts of every member at k0 past 1,000, each a real write of the unit, until it is
+ * then takes inserts of every member at k0 past 1,000, each a real write of the unit, and, where a member is mutable,
+ * a put of the first mutable member's fact each insert wrote, leaving a dead version of it, until it is
  * grown enough (test/support/history-invariant.ts). The calls judged: each member's and the join's read by its doc, a whole-unit
  * read at the probe; member 0's page of two from the start; an insert of every member at a k0 past every other; where a
  * check holds the join, the same past its bound, refused; and a put and a delete of each mutable member at k0 1 and 2,
  * every one bounded, at doc 1.
  */
-import { Array as Arr, Record as Rec } from "effect"
+import { Array as Arr, Option, Record as Rec } from "effect"
 import { builtPlan, type PlanSketch } from "#test/pg/plan-bounds/planned-queries.fixtures.ts"
 import type { HistoryCall, HistoryWorld } from "#test/support/history-invariant.ts"
 
@@ -80,7 +81,17 @@ export const historyWorldOf = (s: PlanSketch): HistoryWorld<bigint> => {
 		units: { grown: 1n, probe: 2n, warm: 3n },
 		founding: [],
 		baseline: () => [insertAt(s, [1n, 2n, 3n], lawful)],
-		grow: (_, at) => insertAt(s, [1000n + BigInt(at)], lawful),
+		grow: (_, at) =>
+			Option.match(
+				Arr.findFirstIndex(s.members, (m) => m.mutable),
+				{
+					onNone: () => insertAt(s, [1000n + BigInt(at)], lawful),
+					onSome: (member) =>
+						at % 2 === 0
+							? insertAt(s, [1000n + BigInt(at)], lawful)
+							: keyed(`put${String(member)}`, "put", member, 1000n + BigInt(at - 1))
+				}
+			),
 		calls: [
 			...Arr.map(s.members, (_, at) => read(`read${String(at)}`)),
 			...(s.join.kind === "join" ? [read("readJoin")] : []),
