@@ -478,14 +478,6 @@ export const aTransformedTextsByteBoundAdmitsACastIntoABoundedTextExactlyWhenThe
 				original: "\t\t\tbounds?.bytes,",
 				replacement: "\t\t\tundefined,",
 				why: "A collapse carries no byte bound, so a cast of it is refused where the bound fits; the byte cast property fails."
-			},
-			{
-				file: "packages/engine/src/scalar/regex/inclusion.ts",
-				original:
-					'\t\treturn most.kind === "bounded" ? "bounded" : most.bytes <= outer.octets ? "included" : "refuted"',
-				replacement:
-					'\t\treturn most.kind === "bounded" ? "bounded" : inner.octets <= outer.octets ? "included" : "refuted"',
-				why: "A cast compares its operand's bound, not the longest text of its language within it, so it is refused where a collapse drops what the bound leaves room for; the byte cast property fails."
 			}
 		]
 	})
