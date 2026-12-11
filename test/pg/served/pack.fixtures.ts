@@ -30,12 +30,19 @@ export interface ItemUnit {
 
 /**
  * What a case plants among its units: nothing, its units disjoint; a unit repeating an earlier one exactly, which a
- * call holds once; or a unit stating an earlier unit's item at its id with another score, which no call holds with it.
+ * call holds once; or a unit `at` stating an earlier unit `of`'s items at their ids with other scores, which no call
+ * holds with it, and, at each of `later`, a unit doing so of unit 0, whose ids are the smallest, so the whole run's
+ * first conflict by key is not the first pair by position.
  */
 type Plant =
 	| { readonly kind: "disjoint" }
 	| { readonly kind: "repeat"; readonly of: number; readonly at: number }
-	| { readonly kind: "conflict"; readonly of: number; readonly at: number }
+	| {
+			readonly kind: "conflict"
+			readonly of: number
+			readonly at: number
+			readonly later: ReadonlyArray<number>
+	  }
 
 /** A case: its units, in order, the plant among them, and the prefix whose fitted flight bounds each call. */
 interface PackCase {
@@ -44,7 +51,12 @@ interface PackCase {
 	readonly bound: number
 }
 
-export type PackFeature = "one call" | "several calls" | "a unit repeated" | "two units in conflict"
+export type PackFeature =
+	| "one call"
+	| "several calls"
+	| "a unit repeated"
+	| "two units in conflict"
+	| "a later conflict at a smaller key"
 
 /** `count` disjoint units of one to four items each, ids counted up from 1. */
 const disjointUnits =
@@ -61,6 +73,13 @@ const disjointUnits =
 		})
 	}
 
+/** A unit stating `unit`'s items at their ids with other scores. */
+const conflicting = (unit: ItemUnit): ItemUnit => ({
+	insert: {
+		Entry: Arr.map(unit.insert.Entry, (item) => ({ id: item.id, score: item.score + 100 }))
+	}
+})
+
 /** A case of a plant of `kind`, its units and its bound drawn. */
 const caseOf =
 	(kind: Plant["kind"]): Gen<PackCase> =>
@@ -72,28 +91,45 @@ const caseOf =
 			return { units, plant: { kind }, bound }
 		}
 		const at = source.draw(int(1, count - 1))
-		const of = source.draw(int(0, at - 1))
+		const of =
+			kind === "conflict" && at > 1 ? source.draw(int(1, at - 1)) : source.draw(int(0, at - 1))
 		const earlier = units[of]
-		if (earlier === undefined) {
+		const first = units[0]
+		if (earlier === undefined || first === undefined) {
 			return { units, plant: { kind: "disjoint" }, bound }
 		}
-		const planted: ItemUnit =
-			kind === "repeat"
-				? earlier
-				: {
-						insert: {
-							Entry: Arr.map(earlier.insert.Entry, (item) => ({
-								id: item.id,
-								score: item.score + 100
-							}))
-						}
-					}
+		if (kind === "repeat") {
+			return {
+				units: Arr.map(units, (unit, i) => (i === at ? earlier : unit)),
+				plant: { kind, of, at },
+				bound
+			}
+		}
+		const later = of > 0 && at + 1 < count ? [source.draw(int(at + 1, count - 1))] : []
 		return {
-			units: Arr.map(units, (unit, i) => (i === at ? planted : unit)),
-			plant: { kind, of, at },
-			bound: kind === "conflict" ? count : bound
+			units: Arr.map(units, (unit, i) =>
+				i === at ? conflicting(earlier) : later.includes(i) ? conflicting(first) : unit
+			),
+			plant: { kind, of, at, later },
+			bound: count
 		}
 	}
+
+/** A conflict case with a later conflict at unit 0's keys: twelve units, the first pair at 1 and 2, the later at 3. */
+const laterConflict: Gen<PackCase> = (source) => {
+	const units = source.draw(disjointUnits(12))
+	const [u0, u1] = [units[0], units[1]]
+	if (u0 === undefined || u1 === undefined) {
+		return { units, plant: { kind: "disjoint" }, bound: 12 }
+	}
+	return {
+		units: Arr.map(units, (unit, i) =>
+			i === 2 ? conflicting(u1) : i === 3 ? conflicting(u0) : unit
+		),
+		plant: { kind: "conflict", of: 1, at: 2, later: [3] },
+		bound: 12
+	}
+}
 
 /** A case of any plant, aimed at each situation. */
 export const packCases = steeredAt<PackCase, PackFeature>(
@@ -101,9 +137,19 @@ export const packCases = steeredAt<PackCase, PackFeature>(
 		source.draw(caseOf(source.draw(element(["disjoint", "repeat", "conflict"] as const)))),
 	{
 		"one call": (source) => ({ ...source.draw(caseOf("disjoint")), bound: 12 }),
-		"several calls": (source) => source.draw(caseOf("disjoint")),
+		"several calls": (source) => ({
+			units: source.draw(disjointUnits(12)),
+			plant: { kind: "disjoint" },
+			bound: source.draw(int(3, 6))
+		}),
 		"a unit repeated": caseOf("repeat"),
-		"two units in conflict": caseOf("conflict")
+		"two units in conflict": caseOf("conflict"),
+		"a later conflict at a smaller key": (source) => {
+			const c = source.draw(caseOf("conflict"))
+			return c.plant.kind === "conflict" && c.plant.later.length > 0
+				? c
+				: source.draw(laterConflict)
+		}
 	}
 )
 

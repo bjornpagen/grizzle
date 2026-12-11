@@ -797,12 +797,14 @@ const changeFits = (ctx: ServedDbContext, change: LoadedChange): ChangeFits => {
 			),
 		run: (call) => {
 			const write = fittedWrite(call)
-			return write.entry === change.entry
+			/** Whether the call is this member's and its frame's prologue (its role, its claims) this Db's. */
+			const fittedHere = write.entry === change.entry && write.frame.prologue === ctx.prologue
+			return fittedHere
 				? runFitted(ctx, write).pipe(
 						Effect.mapError(applyCallError),
 						Effect.flatMap((outcome) => Effect.fromResult(writtenOf(outcome)))
 					)
-				: defect("a FittedCall is run by the member that fitted it")
+				: Effect.sync(() => defect("a FittedCall is run by the member of the Db that fitted it"))
 		},
 		pack: (given) =>
 			packedCalls(given.units, fitRun(given.params), ctx.wire.limits).pipe(

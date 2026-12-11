@@ -33,7 +33,7 @@ import {
 	type WireLimits
 } from "#adapter/wire/batch.ts"
 import type { StatementName } from "#compiler/plan/runtime.ts"
-import { arrayHeaderBytes, defined } from "#compiler/plan/runtime.ts"
+import { arrayHeaderBytes, defect, defined } from "#compiler/plan/runtime.ts"
 
 /**
  * A packed call: the units it holds, `first` to `last` of the loader's, in their order, and its fit, the one it sends.
@@ -287,7 +287,7 @@ const fittedRun = (
 		if (whole._tag === "Success") {
 			const fitted = whole.success
 			return fitted.kind === "rejected"
-				? yield* conflictIn(from, units, fitted, fit)
+				? yield* conflictIn(from, units, fit)
 				: [{ first: from, last: from + units.length - 1, write: fitted }]
 		}
 		const failure = whole.failure
@@ -306,14 +306,14 @@ const pastBound = (failure: ApplyError): boolean =>
 	(failure.reason._tag === "InputTooLarge" || failure.reason._tag === "StatementTooLarge")
 
 /**
- * The first two units of `units`, from position `from`, the host's laws refuse together (`rejection` the whole run's):
- * the shortest prefix refused ends at the second, and the shortest run ending there that is refused starts at the
- * first, each found by halving, since a run refused stays refused with more units.
+ * The first two units of `units`, from position `from`, the host's laws refuse together, and the rejection of the two
+ * fitted alone, whose witness is their key: the shortest prefix refused ends at the second, and the shortest run
+ * ending there that is refused starts at the first, each found by halving, since a run refused stays refused with
+ * more units; no unit between them takes part, so the two alone are refused.
  */
 const conflictIn = (
 	from: number,
 	units: ReadonlyArray<unknown>,
-	rejection: HostRejection,
 	fit: FitRun
 ): Effect.Effect<never, PackFailure> =>
 	Effect.gen(function* () {
@@ -343,10 +343,18 @@ const conflictIn = (
 				end = mid - 1
 			}
 		}
+		/** The two units fitted alone together: the rejection that names their key, not another pair's of the run. */
+		const pair = yield* Effect.mapError(
+			fit([units[start], units[second]]),
+			(error): PackFailure => ({ kind: "run", error })
+		)
+		if (pair.kind !== "rejected") {
+			return defect("two units whose shortest refused run is theirs alone are refused together")
+		}
 		return yield* Effect.fail<PackFailure>({
 			kind: "conflict",
 			first: from + start,
 			second: from + second,
-			rejection
+			rejection: pair
 		})
 	})

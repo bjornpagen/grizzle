@@ -8,10 +8,11 @@
  *   in order, each its units' exact fit (the member's own `fit` of their facts concatenated), within the bound; of
  *   disjoint units, each call holds the longest run of the next units whose fit is within it; and run in order, the
  *   calls store exactly the units' items. Two units in conflict, packed under the unbounded wire, fail the pack naming
- *   both.
+ *   the first two by position, with the key of those two as the witness, though a later unit conflicts with unit 0 at a
+ *   smaller key. A call fitted on one Db is refused by another Db's run.
  * - **Oracle:** the member's own `fit`, the exact check its once makes before its lease, of each run of units, and the
  *   greedy longest run it gives; and the items stored, read back.
- * - **Features:** one call, several calls, a unit repeated, two units in conflict.
+ * - **Features:** one call, several calls, a unit repeated, two units in conflict, a later conflict at a smaller key.
  */
 
 import { assert, unorderedEqual } from "@bjornpagen/testing/assert"
@@ -42,7 +43,8 @@ const situations = [
 	"one call",
 	"several calls",
 	"a unit repeated",
-	"two units in conflict"
+	"two units in conflict",
+	"a later conflict at a smaller key"
 ] as const satisfies ReadonlyArray<Reached<PackFeature>>
 
 /** The input of a call of `units`, their facts concatenated in order. */
@@ -109,7 +111,19 @@ export const aChangeMembersPackHoldsEveryUnitOnceInOrderEachCallItsUnitsExactFit
 									assert.deepEqual(
 										[failure.first, failure.second],
 										[c.plant.of, c.plant.at],
-										"the pack names the two units in conflict"
+										"the pack names the first two units in conflict"
+									)
+									if (c.plant.later.length > 0) {
+										notes.note("a later conflict at a smaller key")
+									}
+									const ids = new Set(
+										Arr.map(c.units[c.plant.of]?.insert.Entry ?? [], (item) => item.id)
+									)
+									const witness =
+										failure.error._tag === "refused" ? failure.error.witness : undefined
+									assert.ok(
+										witness?.kind === "key" && ids.has(Number(witness.values["id"])),
+										`the conflict's witness is a key of the two units it names: ${Formatter.format(failure.error)}`
 									)
 									return
 								}
@@ -145,6 +159,20 @@ export const aChangeMembersPackHoldsEveryUnitOnceInOrderEachCallItsUnitsExactFit
 									next = call.last + 1
 								}
 								assert.equal(next, c.units.length, "the calls hold every unit")
+								const first = calls[0]
+								if (first !== undefined) {
+									const elsewhere = yield* withServedDb(
+										opened.installed,
+										opened.server.roles.app,
+										{},
+										(other) =>
+											Effect.exit(memberFits(other.ctx, member(loaded, "add")).run(first.call))
+									)
+									assert.ok(
+										Exit.isFailure(elsewhere),
+										"a call fitted on one Db is not run on another, whose role and claims it does not hold"
+									)
+								}
 								for (const call of calls) {
 									yield* fits.run(call.call)
 								}
@@ -167,6 +195,19 @@ export const aChangeMembersPackHoldsEveryUnitOnceInOrderEachCallItsUnitsExactFit
 		},
 		kept: [],
 		kills: [
+			{
+				file: "packages/grizzle/src/adapter/db/handles.ts",
+				original:
+					"\t\t\tconst fittedHere = write.entry === change.entry && write.frame.prologue === ctx.prologue",
+				replacement: "\t\t\tconst fittedHere = write.entry === change.entry",
+				why: "A call fitted on one Db runs on another's handle and pool under the first Db's prologue, its role and claims."
+			},
+			{
+				file: "packages/grizzle/src/adapter/apply/pack.ts",
+				original: "\t\t\tfit([units[start], units[second]]),",
+				replacement: "\t\t\tfit(units),",
+				why: "The conflict names the first two units by position but carries the whole run's rejection, whose witness is a later pair's smaller key."
+			},
 			{
 				file: "packages/grizzle/src/adapter/apply/pack.ts",
 				original: "\t\tif (withinBounds(added, limits)) {",
