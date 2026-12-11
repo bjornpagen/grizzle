@@ -30,7 +30,7 @@
  * Features: refused and accepted; the content in its unit and in none.
  */
 import type { Reached } from "@bjornpagen/testing/features"
-import { property } from "@bjornpagen/testing/property"
+import { property, ReplayToken } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
 import {
 	type PlacedFeature,
@@ -69,8 +69,25 @@ export const aContainmentOverAUnionReadAtKeysIsJudgedAsItsViolationQueryFindsThe
 			kind: "second-implementation",
 			name: "the containment's violation query lowered by the oracle baseline: the judge refuses exactly when it finds a row reading every derived relation through its definition, and the check over every row finds one exactly when it does reading the tables as installed"
 		},
-		kept: [],
+		kept: [
+			{
+				token: ReplayToken(
+					"test/pg/laws/placed-keys.test.ts#aContainmentOverAUnionReadAtKeysIsJudgedAsItsViolationQueryFindsTheStateEachKeyReadWhereItsRowIsInScope:-:0.1.3.1.0.3.1.1.2.0.0.0.0.0.0"
+				),
+				reason:
+					"A document of kind 2 and its element at start 0 written in one transaction: located's second rule negates the element, so located and Typed hold no fact; read through located's gained facts as Typed's, a gained fact built without its rule's negation stood for a fact the element withdraws, and the judge refused a lawful state (lane F-PROBE-SHARE's byFields before it kept a candidate's negations)",
+				since: "2026-12-11"
+			}
+		],
 		kills: [
+			{
+				file: "packages/engine/src/analysis/theory/query.ts",
+				original:
+					"\t\t\trule: overRegion(c.region, armRule(c, Object.fromEntries(bound), loc), loc)\n",
+				replacement:
+					"\t\t\trule: overRegion(c.region, ruleDesc(c.vars, c.matches.map(matchDesc), c.where, Object.fromEntries(bound), loc), loc)\n",
+				why: "A definition's gained facts drop the negations each candidate reads as they stand, so a fact a negated row in the same transaction withdraws is read as the occurrence's fact and the judge refuses a lawful write: the kept case fails."
+			},
 			{
 				file: "packages/engine/src/analysis/schema.ts",
 				original: "\t\t\t\tcanonicalNamed.set(subject.name, relation)\n",
