@@ -2385,14 +2385,20 @@ class Differ {
 			case "schema":
 				this.schemaObject(o, before)
 				return
+			case "clockNow":
+				if (before === "anew" || !sameRecord(before, o)) {
+					this.sql("setup", o.ddl)
+				}
+				return
 			case "refusalFunction":
 			case "borrowFunction":
-			case "clockNow":
 			case "clockMoved":
 			case "snapshotGuard":
 			case "sessionFunction":
-				if (before === "anew" || !sameRecord(before, o)) {
+				if (before === "anew") {
 					this.sql("setup", o.ddl)
+				} else if (!sameRecord(before, o)) {
+					this.internalFunction("setup", before, v.create, o.ddl)
 				}
 				return
 			case "ledger":
@@ -2546,8 +2552,10 @@ class Differ {
 				return
 			case "ruleJudge":
 			case "lawFunction":
-				if (before === "anew" || !sameRecord(before, o)) {
+				if (before === "anew") {
 					this.sql("validate", o.ddl)
+				} else if (!sameRecord(before, o)) {
+					this.internalFunction("validate", before, v.create, o.ddl)
 				}
 				return
 			case "immutableGuard": {
@@ -2857,6 +2865,55 @@ class Differ {
 			const ident = tableIdent(relation)
 			return this.mayHoldRows(relation) && is.has(ident) && !was.has(ident)
 		})
+	}
+
+	/**
+	 * An internal function whose definition changed: replaced in place by CREATE OR REPLACE where its parameter types
+	 * and return type stand; where its parameter types changed, CREATE OR REPLACE creates the new overload beside the
+	 * old one while Publish drops the old signature (zero-downtime across Validate -> Publish); where only its return
+	 * type changed, DROP FUNCTION precedes CREATE OR REPLACE in the same slot (PostgreSQL 42P13).
+	 */
+	internalFunction(
+		slot: "setup" | "validate",
+		before: RecordedObject,
+		create: FunctionHeader,
+		ddl: ManifestObject["ddl"]
+	): void {
+		const previous = installed(before)
+		if (
+			previous.kind !== "refusalFunction" &&
+			previous.kind !== "borrowFunction" &&
+			previous.kind !== "clockMoved" &&
+			previous.kind !== "snapshotGuard" &&
+			previous.kind !== "sessionFunction" &&
+			previous.kind !== "ruleJudge" &&
+			previous.kind !== "lawFunction" &&
+			previous.kind !== "immutableGuard"
+		) {
+			this.sql(slot, ddl)
+			return
+		}
+		const prevName = functionNameOf(previous.create)
+		const sameArgs = canonicalEquals(prevName, functionNameOf(create))
+		if (!sameArgs) {
+			this.recreatedFunctions.add(nameKey(create.name))
+			const order = this.input.previous.manifest.objects.indexOf(before)
+			this.removal(
+				dropOrder.lawFunction,
+				order,
+				actionOf({ kind: "dropFunction", name: prevName, ifExists: false })
+			)
+			this.sql(slot, ddl)
+			return
+		}
+		const sameReturns = canonicalEquals(previous.create.returns, create.returns)
+		if (!sameReturns) {
+			this.recreatedFunctions.add(nameKey(create.name))
+		}
+		this.sql(slot, [
+			...(sameReturns ? [] : [{ kind: "dropFunction", name: prevName, ifExists: false } as const]),
+			...ddl
+		])
 	}
 
 	/**
