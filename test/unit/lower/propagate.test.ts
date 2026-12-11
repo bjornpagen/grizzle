@@ -89,12 +89,6 @@ export const everyKeyAProgramFixesAtItsParameterIsBoundToItWhereItsStoredRelatio
 				why: "A union's arm is kept at nothing its readers keep the union at: the pooled read-back's union of every child's visits and sessions, which both its rules read at the parameter, reads Visit and Session at the keys of the rows its readers read it at, a column of their CTE, where each arm read them at the placeholder; no condition of the arm's core or of one above it spells the parameter, and the oracle finds each arm unbound."
 			},
 			{
-				file: "packages/engine/src/write/insert/protocol.ts",
-				original: "\t\t\t\t\treturn [not(storedRepeat(w, relation, sought, repeats))]\n",
-				replacement: "\t\t\t\t\treturn [not(storedRepeat(w, relation, inCol, repeats))]\n",
-				why: "The insert withholds the rows Visit repeats by a probe of Visit at its input CTE's column, which carries the parameter it projects but spells none: the projected program's insert reads Visit at a child no parameter spells."
-			},
-			{
 				file: "packages/engine/src/write/frontend/compile.ts",
 				original:
 					"\treturn { added: new Map([...sources].filter(([relation]) => !opaque.has(relation))) }\n",

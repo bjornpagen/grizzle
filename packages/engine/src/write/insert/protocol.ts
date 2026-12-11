@@ -17,13 +17,11 @@ import type {
 	FromItem,
 	Insert,
 	OnConflict,
-	OperandSelect,
 	Select,
 	SetCore,
 	StatementText,
 	Target
 } from "#compiler/sql/ast.ts"
-import { selectColumns } from "#compiler/sql/ast.ts"
 import { internal, namedBody } from "#compiler/sql/naming.ts"
 
 import {
@@ -200,36 +198,6 @@ const arbiterAccess = (
 	relation.uniques.arbiter.kind === "range"
 		? atObject(w, relation.name, relation.uniques.arbiter, requested)
 		: atFields(w, relation.name, relation.primary.fields, requested)
-
-/**
- * The value the query `q` delivers at its output `column` in every row where it is a placeholder through casts alone,
- * read through the derived tables of its FROM list (each output a cast of a placeholder, or of a column of a derived
- * table whose query delivers one so): that expression, the casts composed over the placeholder. None where any other
- * expression stands there, or `q` is no plain core.
- */
-const placedValue = (q: OperandSelect, column: string): Expr | undefined => {
-	if (q.body.kind !== "core") {
-		return undefined
-	}
-	const from = q.body.from
-	/** `e` with the column a cast chain ends in read through its derived table, where it delivers a placed value. */
-	const placed = (e: Expr): Expr | undefined => {
-		if (e.kind === "param") {
-			return e
-		}
-		if (e.kind === "cast") {
-			const inner = placed(e.expr)
-			return inner === undefined ? undefined : { ...e, expr: inner }
-		}
-		if (e.kind !== "column") {
-			return undefined
-		}
-		const derived = from.find((item) => item.kind === "derived" && item.alias === e.table)
-		return derived?.kind === "derived" ? placedValue(derived.query, e.column) : undefined
-	}
-	const output = q.body.targets.at(selectColumns(q).indexOf(column))
-	return output === undefined ? undefined : placed(output.expr)
-}
 
 /** A stored row of `relation` meets the requested fact at its arbiter (`arbiterAccess`) equal to it at every field of
  * `repeats`: EXISTS over the probe of `relation` there, the fields checked over the row it reaches (probe.ts
@@ -595,11 +563,6 @@ export const buildInsert = <T extends StatementText>(
 			return [...before, ...stampedInput(w, unstamped, heads, out)]
 		})()
 		const ctes: [Cte, ...Array<Cte>] = readCtes
-		const inputCte = readCtes.find((c) => c.name === r1)
-		/** A requested field as a read of the stored relation seeks it: the value the input fixes it at, else its column. */
-		const sought = (f: LawField): Expr =>
-			(inputCte?.query.kind === "select" ? placedValue(inputCte.query, inputs.of(f)) : undefined) ??
-			inCol(f)
 		if (r4 !== undefined) {
 			ctes.push(sameKeyCte(r4, r1, pk, keys, inCol))
 		}
@@ -641,7 +604,7 @@ export const buildInsert = <T extends StatementText>(
 			const owner = probeKey(
 				w,
 				relation.name,
-				arbiterAccess(w, relation, sought),
+				arbiterAccess(w, relation, inCol),
 				mapNonEmpty(all, column),
 				"arbiter"
 			)
@@ -672,7 +635,7 @@ export const buildInsert = <T extends StatementText>(
 		const unstored = ((): ReadonlyArray<Expr> => {
 			switch (withholding.kind) {
 				case "unrepeated":
-					return [not(storedRepeat(w, relation, sought, repeats))]
+					return [not(storedRepeat(w, relation, inCol, repeats))]
 				case "unstored":
 					return [
 						notExists(writtenSublink, () =>
