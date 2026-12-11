@@ -1222,8 +1222,10 @@ export const signIn = g.ChangeSet.empty(Auth)
   lands on sets nothing another transaction reads. A served write meets the guard by construction; a direct writer, the
   owner and a migration's data step alike, calls the scope's stamp function first and states the instant it returns,
   one instant a key a transaction, so a history of several instants at a key is written one transaction an instant, in
-  order. The insert guard probes the head three times for each distinct key of its statement's rows, its lock, its
-  setting and its test, and never scans it.
+  order. The stamp probes the head once a key, locking and reading it in one statement (ON CONFLICT DO SELECT FOR NO KEY
+  UPDATE), and the insert guard once for each distinct key of its statement's rows, one upsert that locks and sets it
+  and returns it, its refusal read from those rows: two probes a key a stamping relation, the least the stamp's read
+  before the rows and the guard's setting after them make, and never a scan.
 - **Calls that stamp different keys never wait on each other.** Each key's head is its own row, so no lock of one key's
   stamp is another's: the key is the shard key, and keys shard freely. A call that stamps several keys of one scope
   takes their heads in key order, so two such calls never wait on each other in a cycle. Two calls that each stamp two

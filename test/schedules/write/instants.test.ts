@@ -280,8 +280,9 @@ export const twoWritersStampingOneClockStampEachChildsInstantsInTheOrderItsCalls
 		kills: [
 			{
 				file: "packages/engine/src/physical/ddl/stamps.ts",
-				original: '\t\t\t\t\t\t\t\t\t\t\telse: { kind: "greatest", args: [clock, next] }\n',
-				replacement: "\t\t\t\t\t\t\t\t\t\t\telse: clock\n",
+				original:
+					'\t\t\t\t\t\telse: { kind: "greatest", args: [clock, binary("+", readAt(at), one)] }\n',
+				replacement: "\t\t\t\t\t\telse: clock\n",
 				why: "A clock head advances to the call's clock alone, its head unread: a child whose head stands at F, above every reading, is stamped below F, and two concurrent calls stamp in the order they read the clock, not the order they commit."
 			}
 		]

@@ -1,34 +1,30 @@
 /**
- * A clock's guard probes its head through the head's primary key (physical/ddl/clocked.ts): the insert guard's test of
- * each distinct key and instant a statement's rows hold, and the move guard's of a moved row, each reads the head's one
- * row at the key, `__instant` and `__stamper` compared beside it, and each guard's lock first reads whether its own
- * transaction stamped the key already, so it locks only a head it has not (a later guard of the call writes nothing of
- * it); the scope's stamp reads the head once, after its lock. So each read's bound is one B-tree probe of the head's
- * primary key, at most one row read. The installation's catalog binds the read against the head's table as its stamps
- * create it (physical/ddl/stamps.ts headTables, physical/access/catalog.ts lawCatalogOf), whose primary key index
- * planning holds as an installed index (physical/indexes/engine.ts), so the routine's advice names the read an index
- * scan of the key. A catalog that held no head bound the read as one of a table it did not know, advised no access
- * path for it (`NO_GATHER(r2@r1) NO_GATHER(r4@r3)` for the insert guard of the Moment relation under the unit U), and
- * left PostgreSQL free to scan every key's row of the head for each key a statement inserts at (ISEE-PARTS, ~/.cache/
- * qti-pie/ISEE-PARTS/docs/grizzle-findings.md).
+ * A clock's head is read and written only through its primary key's arbiter (physical/ddl/stamps.ts, clocked.ts): the
+ * scope's stamp locks and reads each key's head by one INSERT ... ON CONFLICT DO SELECT FOR NO KEY UPDATE, and each
+ * clock's insert guard and move guard lock, set and return it by one INSERT ... ON CONFLICT DO UPDATE, their refusal
+ * read from the rows it returned; no routine reads a head through a FROM. So each touches the head by one B-tree probe
+ * of its primary key a key, the arbiter's, PostgreSQL's own (src/backend/executor/execIndexing.c
+ * ExecCheckIndexConstraints), which no advice or plan can turn into a scan. Two such probes a key a stamping relation are
+ * the least the head's two parties make: the stamp reads the head before the rows exist, and the guard alone sets it,
+ * after the inserting role's policy admitted them.
  *
  * The box is exhausted: one or two relations of one clock each, keyed after a child of an integer, a text or both, under
  * a unit whose head they share or each stamped from its own child's head.
  *
- * Oracle: the specification, a guard's bound read off physical/ddl/clocked.ts: each clock's two guards each read its
- * head twice, its lock's probe and its test's, the scope's stamp once, and each read is advised an index scan of the
- * head's primary key.
+ * Oracle: the specification read off physical/ddl/clocked.ts and stamps.ts: each clock has one insert guard and one
+ * move guard, each writing its head by one arbitrated INSERT, the scope's stamp by one, and no routine reads a head
+ * through a FROM.
  *
- * Features: the insert guard's probe and the move guard's; a unit's head and a child's; a head keyed by two fields.
+ * Features: the insert guard's write and the move guard's; a unit's head and a child's; a head keyed by two fields.
  */
 import { assert } from "@bjornpagen/testing/assert"
 import type { Reached as ReachedOf } from "@bjornpagen/testing/features"
 import { finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Record as Rec, String as Str } from "effect"
+import { Array as Arr, Effect, String as Str } from "effect"
 import {
 	headReadsOf,
-	probesItsKey,
+	headWritersOf,
 	type Shape,
 	shapeGen
 } from "#test/unit/physical/head-probes.fixtures.ts"
@@ -40,10 +36,9 @@ type Reached =
 	| "a child's head"
 	| "a head of two key fields"
 
-/** Each clock's guards probe its head through the head's primary key. */
-export const eachClocksGuardsProbeItsHeadThroughTheHeadsPrimaryKey = property.exhaust(
-	finite(shapeGen),
-	{
+/** Each clock's guards and its scope's stamp touch its head through the head's primary key's arbiter alone. */
+export const eachClocksGuardsAndStampTouchItsHeadThroughTheHeadsPrimaryKeyArbiterAlone =
+	property.exhaust(finite(shapeGen), {
 		needs: {},
 		situations: [
 			"an insert guard's probe",
@@ -58,61 +53,46 @@ export const eachClocksGuardsProbeItsHeadThroughTheHeadsPrimaryKey = property.ex
 				if (shape.key === "pair") {
 					c.note("a head of two key fields")
 				}
-				const reads = headReadsOf(shape)
-				const by = Arr.groupBy(reads, (read) => read.routine)
-				const routines = Rec.keys(by)
-				const guards = (prefix: string) => Arr.filter(routines, Str.startsWith(prefix))
-				assert.equal(guards("__clocked_").length, shape.clocks, "each clock has one insert guard")
-				assert.equal(guards("__clock_moved_").length, shape.clocks, "each clock has one move guard")
-				for (const routine of routines) {
-					const count = by[routine]?.length ?? 0
-					if (Str.startsWith("__clocked_")(routine)) {
+				const writers = headWritersOf(shape)
+				const named = (prefix: string) =>
+					Arr.filter(writers, (w) => Str.startsWith(prefix)(w.routine))
+				assert.equal(named("__clocked_").length, shape.clocks, "each clock has one insert guard")
+				assert.equal(named("__clock_moved_").length, shape.clocks, "each clock has one move guard")
+				for (const writer of writers) {
+					if (Str.startsWith("__clocked_")(writer.routine)) {
 						c.note("an insert guard's probe")
-						assert.equal(
-							count,
-							2,
-							`${routine} reads its head twice: its lock's own-stamp probe and its test`
-						)
-					} else if (Str.startsWith("__clock_moved_")(routine)) {
+					} else if (Str.startsWith("__clock_moved_")(writer.routine)) {
 						c.note("a move guard's probe")
-						assert.equal(
-							count,
-							2,
-							`${routine} reads its head twice: its lock's own-stamp probe and its test`
+					} else if (!Str.startsWith("__stamp_")(writer.routine)) {
+						assert.fail(
+							`${writer.routine}, which writes a head, is a clock's guard or its scope's stamp`
 						)
-					} else if (Str.startsWith("__stamp_")(routine)) {
-						assert.equal(count, 1, `${routine} reads its head once, the stamp after its lock`)
-					} else {
-						assert.fail(`${routine}, which reads a head, is a clock's guard or its scope's stamp`)
 					}
-				}
-				for (const read of reads) {
-					assert.ok(
-						probesItsKey(read),
-						`${read.routine} reads its head ${read.alias} through ${read.key}: ${read.advice}`
+					assert.deepEqual(
+						[writer.arbitrated, writer.unarbitrated],
+						[1, 0],
+						`${writer.routine} writes its head by one INSERT, arbitrated by the head's primary key`
 					)
 				}
+				const reads = headReadsOf(shape)
+				assert.deepEqual(
+					Arr.map(reads, (r) => r.routine),
+					[],
+					"no routine reads a head through a FROM: each reads it through its arbiter"
+				)
 			}),
 		oracle: {
 			kind: "specification",
-			name: "a clock guard's bound (physical/ddl/clocked.ts): one probe of its head's primary key a test and one its lock's, the stamp's one"
+			name: "a clock head's bound (physical/ddl/clocked.ts, stamps.ts): each guard and the stamp write it by one INSERT arbitrated by its primary key, and nothing reads it through a FROM"
 		},
 		box: "one or two relations of one clock each, keyed after a child of an integer, a text or both, under a unit sharing its head or each stamped from its child's",
 		kept: [],
 		kills: [
 			{
-				file: "packages/engine/src/physical/access/catalog.ts",
-				original: "\tfor (const head of headTables(model.theory.instants, names)) {\n",
-				replacement:
-					"\tfor (const head of headTables(model.theory.instants, names).slice(0, 0)) {\n",
-				why: "No catalog over the installation holds a head's table: a guard's read of its head binds as a read of a table the installation's catalog does not know, its routine advised no access path for it, and PostgreSQL may scan every key's row of the head a test."
-			},
-			{
 				file: "packages/engine/src/physical/indexes/engine.ts",
 				original: "\t\t\t...b.keyedTables().map((keyed) => ({\n",
 				replacement: "\t\t\t...b.keyedTables().slice(0, 0).map((keyed) => ({\n",
-				why: "Index planning holds no keyed table's primary key: the guard's read of its head, keyed by the head's whole key, lands on no index the installation holds, and planning creates one on the head's table, which no relation's installed names place: the compile fails."
+				why: "Index planning holds no keyed table's primary key: the head's table is created with no plan of its key, and the installation's compile fails."
 			}
 		]
-	}
-)
+	})

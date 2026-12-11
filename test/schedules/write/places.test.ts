@@ -315,16 +315,14 @@ export const twoWritersStampingOneGroupsPlaceStampItsPlacesGaplessFromItsHeadInT
 		kills: [
 			{
 				file: "packages/engine/src/physical/ddl/stamps.ts",
-				original:
-					'\t\t\tbody: appendNonEmpty<PlStatement>([locked], {\n\t\t\t\tkind: "returnQuery",\n\t\t\t\tquery: {\n\t\t\t\t\t...provedSelect(\n\t\t\t\t\t\t"keyed",\n\t\t\t\t\t\tmapNonEmpty(output.table, (_, i) => target(col(stamped, childColumn(i)))),\n\t\t\t\t\t\t[cteRef(stamped)],\n\t\t\t\t\t\t[]\n\t\t\t\t\t),\n\t\t\t\t\twith: {\n\t\t\t\t\t\tkind: "ctes",\n\t\t\t\t\t\trecursive: false,\n\t\t\t\t\t\tctes: [{ name: stamped, materialized: "planner", query: last }]\n\t\t\t\t\t}\n\t\t\t\t}\n\t\t\t})\n',
-				replacement:
-					'\t\t\tbody: [\n\t\t\t\t{\n\t\t\t\tkind: "returnQuery",\n\t\t\t\tquery: {\n\t\t\t\t\t...provedSelect(\n\t\t\t\t\t\t"keyed",\n\t\t\t\t\t\tmapNonEmpty(output.table, (_, i) => target(col(stamped, childColumn(i)))),\n\t\t\t\t\t\t[cteRef(stamped)],\n\t\t\t\t\t\t[]\n\t\t\t\t\t),\n\t\t\t\t\twith: {\n\t\t\t\t\t\tkind: "ctes",\n\t\t\t\t\t\trecursive: false,\n\t\t\t\t\t\tctes: [{ name: stamped, materialized: "planner", query: last }]\n\t\t\t\t\t}\n\t\t\t\t}\n\t\t\t\t},\n\t\t\t\tlocked\n\t\t\t]\n',
+				original: "\t\t\t\treturn [lockStatement, stampStatement]\n",
+				replacement: "\t\t\t\treturn [stampStatement, lockStatement]\n",
 				why: "The stamp reads its group's greatest place before its lock, in a statement whose snapshot predates the wait: B, stamping an empty head A holds uncommitted, reads the group without A's place, stamps it again and is refused at the key."
 			},
 			{
 				file: "packages/engine/src/physical/ddl/stamps.ts",
-				original: "\t\t\tbody: appendNonEmpty<PlStatement>([locked], {\n",
-				replacement: "\t\t\tbody: appendNonEmpty<PlStatement>([], {\n",
+				original: "\t\t\t\treturn [lockStatement, stampStatement]\n",
+				replacement: "\t\t\t\treturn [stampStatement]\n",
 				why: "A place's stamp reads its group's greatest place in the statement that meets the head, with no lock of the head before it: B, stamping an item A stamps concurrently, reads the group before A commits, so it stamps A's place again and is refused at the key."
 			}
 		]

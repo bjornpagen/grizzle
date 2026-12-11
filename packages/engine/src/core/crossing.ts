@@ -417,7 +417,12 @@ const filtersAsConjuncts = everyNode((node) => {
 	) {
 		return lists(["where"])
 	}
-	if (kind === "doSelect" || kind === "doUpdate" || kind === "createIndex") {
+	if (
+		kind === "doSelect" ||
+		kind === "doSelectForNoKeyUpdate" ||
+		kind === "doUpdate" ||
+		kind === "createIndex"
+	) {
 		return lists(["where"])
 	}
 	if (
@@ -1725,6 +1730,14 @@ export const crossings: NonEmptyReadonlyArray<Crossing> = [
 		to: "14:a4a66eb8b38a7d14b2edd8a5713095757c096e3e8d557934c978fec4d0878752",
 		change:
 			"lane CONTAIN-DISTINCT (honest ratchets) recorded, of each trigger of the planned queries, whether each row it checks costs a probe beside what its body plans (physical/planned/graph.ts PlannedTrigger `probes`): a plain foreign key's check of a written referencing row, which plans no query and so made no entry, and which a call's count of its row probes reads (program/planned.ts PlannedQueries `probes`), which moved the record's type and no record: the planned queries are the snapshot's derived facts (SnapshotDerived `planned`), which generate writes again from its compile and no crossing restates",
+		step: unchanged
+	},
+	{
+		pin: "d71de69f198606595e070d148149168fd3f8cab1",
+		from: "14:a4a66eb8b38a7d14b2edd8a5713095757c096e3e8d557934c978fec4d0878752",
+		to: "14:863d47e543f2048983e64ab0cca07d2a8c2cf4e02e1837d188605b9e3dffa98b",
+		change:
+			"lane MEDIA-DESCENT added the conflict action DO SELECT FOR NO KEY UPDATE (sql/ast.ts ConflictAction doSelectForNoKeyUpdate), by which a clock's stamp locks and reads its head in one probe, its guard setting it by one arbitrated upsert: a member the record's type widened, which every recorded statement holds as it stands, and the migration that reaches the format replaces each stamp and guard, their definitions changed",
 		step: unchanged
 	}
 ]

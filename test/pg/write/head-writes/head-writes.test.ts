@@ -1,12 +1,15 @@
 /**
- * A call writes each key's stamp head once, whatever its statements, on PostgreSQL 19 (physical/ddl/clocked.ts): over
+ * A call sets each key's stamp head once, whatever its statements, on PostgreSQL 19 (physical/ddl/clocked.ts): over
  * three relations of a learner's scope, each with a clock, one call inserting a row of one, two or all three of them at
- * one learner. The call stamps the key once, its first stamp locking the head, and every insert statement fires the
- * clock's guard, which locks the head and sets it to the transaction's instant: a later guard of the same transaction
- * finds the head its own newest version, its lock the transaction's to its end, and writes nothing of it.
+ * one learner. The call's first stamp locks the head, and every insert statement fires the clock's guard, one upsert of
+ * the head by its arbiter: the first sets it to the transaction's instant; a later guard of the same transaction finds
+ * the head its own newest version at that instant and updates nothing, its arbiter having locked that version first, as
+ * PostgreSQL locks before it reads an ON CONFLICT's WHERE (src/backend/executor/nodeModifyTable.c ExecOnConflictUpdate):
+ * a heap LOCK record, no index probe, where reading first whether its own transaction set the head cost a B-tree
+ * descent a key (qti-pie's itemsMetadataWrite, 6 head descents a key at grizzle ee0c61ed, 2 since).
  *
- * The budget, per call after the first, from the WAL it wrote of the head's table (pg_walinspect): one heap LOCK and one
- * UPDATE of the key's head; the first call inserts it. Oracle: specification, PostgreSQL's own WAL records.
+ * The budget, per call, from the WAL it wrote of the head's table (pg_walinspect): one UPDATE of the key's head, one
+ * heap LOCK, and a second where a later guard meets the version the first wrote; the first call inserts it. Oracle: specification, PostgreSQL's own WAL records.
  *
  * A place's head holds no state (physical/ddl/stamps.ts): its table is unlogged, so a call stamping one or two groups
  * writes no WAL of it; and emptied before a call, as PostgreSQL leaves an unlogged table after crash recovery and on a
@@ -32,8 +35,8 @@ import {
 } from "#test/pg/write/head-writes/head-writes.fixtures.ts"
 import { Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
 
-/** A call stamping several relations of one key's scope locks and sets the key's head once. */
-export const aCallStampingSeveralRelationsOfOneScopeKeyLocksAndSetsTheKeysHeadOnce =
+/** A call stamping several relations of one key's scope sets the key's head once and locks it at most twice. */
+export const aCallStampingSeveralRelationsOfOneScopeKeySetsTheKeysHeadOnceAndLocksItAtMostTwice =
 	property.exhaust(finite(clockGen), {
 		box: "one, two or three relations of one learner's scope stamped a call, over two or three calls",
 		needs: { substrate: Substrate.fresh(baseSubstrate) },
@@ -52,21 +55,15 @@ export const aCallStampingSeveralRelationsOfOneScopeKeyLocksAndSetsTheKeysHeadOn
 				),
 		oracle: {
 			kind: "specification",
-			name: "one heap LOCK and one UPDATE of the key's head a call after the first, which inserts it, read from PostgreSQL's WAL"
+			name: "one UPDATE of the key's head a call, one heap LOCK and a second where a later guard meets the first's version, the first call inserting it, read from PostgreSQL's WAL"
 		},
 		kept: [],
 		kills: [
 			{
 				file: "packages/engine/src/physical/ddl/clocked.ts",
-				original: '\t\t\t\t\t\t\t\t\t\t\tbinary("=", col(own, headStamper), thisTransaction)\n',
-				replacement: "\t\t\t\t\t\t\t\t\t\t\tlit.bool(false)\n",
-				why: "Every clock guard locks its keys' heads again, one its own transaction stamped already among them: a call stamping two or three relations of one learner writes a heap LOCK of the head for each guard after the first."
-			},
-			{
-				file: "packages/engine/src/physical/ddl/stamps.ts",
-				original: "\t\t\t\twhere: [lit.bool(false)],\n",
-				replacement: "\t\t\t\twhere: [],\n",
-				why: "Each stamp's lock updates the head it meets, so every call after the first writes an UPDATE of the scope's head beside its lock and its guard's."
+				original: '\t\t\t\t\t\tbinary("<>", col(head, headStamper), thisTransaction),\n',
+				replacement: "\t\t\t\t\t\tlit.bool(true),\n",
+				why: "Every clock guard updates its keys' heads, one its own transaction set already at the instant among them: a call stamping two or three relations of one learner writes an UPDATE of the head for each guard after the first."
 			}
 		]
 	})

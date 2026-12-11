@@ -3093,7 +3093,7 @@ export class Walk<Top extends Arrival> {
 					this.expr(e, valued(inner))
 				}
 			}
-			if (action?.kind === "doSelect") {
+			if (action?.kind === "doSelect" || action?.kind === "doSelectForNoKeyUpdate") {
 				for (const e of action.where) {
 					this.expr(e, { ...after, condition: true })
 				}

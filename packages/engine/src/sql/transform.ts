@@ -953,7 +953,8 @@ export class Transform {
 		switch (a.kind) {
 			case "doNothing":
 				return a
-			case "doSelect": {
+			case "doSelect":
+			case "doSelectForNoKeyUpdate": {
 				const where = this.exprs(a.where)
 				return where === a.where ? a : { ...a, where }
 			}
@@ -2522,7 +2523,8 @@ class Visit {
 		switch (a.kind) {
 			case "doNothing":
 				return
-			case "doSelect": {
+			case "doSelect":
+			case "doSelectForNoKeyUpdate": {
 				this.exprs(a.where)
 				return
 			}

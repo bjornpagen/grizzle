@@ -175,8 +175,12 @@ const clockCall = (S: ReturnType<typeof clocked>, c: ClockCase, k: number) => {
 
 /**
  * A clock's case: each call inserts one row of each of the case's relations at one learner and so stamps the learner's
- * head once a statement. The bound (physical/ddl/stamps.ts, clocked.ts): one lock and one update of each key's head a
- * call, whatever its statements; the first call inserts the head too.
+ * head once a statement. The bound (physical/ddl/stamps.ts, clocked.ts): one update of each key's head a call, whatever
+ * its statements, and at most two heap locks: the first guard's, which the call's stamp took already but for the first
+ * call's, whose stamp inserted the head, and the second guard's of the version the first guard wrote, which PostgreSQL
+ * locks before it reads the arbiter's WHERE (src/backend/executor/nodeModifyTable.c ExecOnConflictUpdate) and every
+ * later guard finds locked already: no index probe and no update, where reading first whether its transaction set the
+ * head is a B-tree descent a key.
  */
 export const runClock = (c: ClockCase, noteReached: (f: ClockFeature) => void) =>
 	Effect.tap(
@@ -188,9 +192,9 @@ export const runClock = (c: ClockCase, noteReached: (f: ClockFeature) => void) =
 			calls: c.calls,
 			callOf: (S, k) => clockCall(S, c, k),
 			truncated: [],
-			due: (k) => ({ locks: 1, updates: 1, inserts: k === 0 ? 1 : 0 }),
+			due: (k) => ({ locks: Math.min(c.relations, 2), updates: 1, inserts: k === 0 ? 1 : 0 }),
 			stored: () => Effect.void,
-			what: `each call stamping ${c.relations} relations of one learner locks and sets the learner's head once, the first inserting it`
+			what: `each call stamping ${c.relations} relations of one learner sets the learner's head once and locks it at most twice, the first inserting it`
 		}),
 		() => Effect.sync(() => noteReached(`a call stamping ${c.relations} relations of one learner`))
 	)

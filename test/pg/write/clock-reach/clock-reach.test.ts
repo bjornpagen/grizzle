@@ -259,9 +259,10 @@ export const aFilteredWriterNeitherReachesAnotherKeysClockNorStatesItsInstant = 
 		kills: [
 			{
 				file: "packages/engine/src/physical/ddl/stamps.ts",
-				original: "\t\t\t\t\t\t\t\t\t\t\t\t{ when: ownStamp, result: col(held, at) },\n",
+				original:
+					'\t\t\t\t\t\t\t{ when: binary("=", readAt(headStamper), thisTransaction), result: readAt(at) },\n',
 				replacement:
-					'\t\t\t\t\t\t\t\t\t\t\t\t{ when: ownStamp, result: { kind: "greatest", args: [clock, next] } },\n',
+					'\t\t\t\t\t\t\t{ when: binary("=", readAt(headStamper), thisTransaction), result: { kind: "greatest", args: [clock, binary("+", readAt(at), one)] } },\n',
 				why: "A stamp at a key its own transaction's guard already set steps past it: student's second statement stamps one past its first row's instant, which the guard refuses a row at."
 			},
 			{

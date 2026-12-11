@@ -31,7 +31,7 @@
 import type { Reached } from "@bjornpagen/testing/features"
 import { finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Formatter } from "effect"
+import { Array as Arr, Effect, Formatter, String as Str } from "effect"
 import {
 	aimedStampRaces,
 	clockMovedGuard,
@@ -98,9 +98,9 @@ export const callsThatStampOneScopesKeyTakeTurnsAndStampAsTheirSerialRunInCommit
 			},
 			{
 				file: "packages/engine/src/physical/ddl/stamps.ts",
-				original: '\t\t\t\t\t\t\t\t\t\t\telse: { kind: "greatest", args: [clock, next] }\n',
-				replacement:
-					'\t\t\t\t\t\t\t\t\t\t\telse: { kind: "greatest", args: [clock, col(held, at)] }\n',
+				original:
+					'\t\t\t\t\t\telse: { kind: "greatest", args: [clock, binary("+", readAt(at), one)] }\n',
+				replacement: '\t\t\t\t\t\telse: { kind: "greatest", args: [clock, readAt(at)] }\n',
 				why: "A clock's head advances to the greater of the call's clock and the head itself, not one past it: a later-begun call that stamps first leaves the next call at the head, which stamps the same instant again."
 			},
 			{
@@ -120,13 +120,14 @@ export const callsThatStampOneScopesKeyTakeTurnsAndStampAsTheirSerialRunInCommit
 
 /**
  * The served Mark's probes of Kid's head in its transaction, one statement inserting a Mark and an Event at kid 0, as
- * PostgreSQL counts the index scans of the head the transaction began (pg_stat_xact_user_tables idx_scan): each
- * relation's stamp, its lock of the head at the key and its read of it there, 2 and 2; the first relation's guard, its
- * probe for a head its own transaction stamped, its lock, its setting and its test of the head there, 4; the second's,
- * its probe, which finds the head the first set, so it locks nothing, its setting and its test, 3
- * (physical/ddl/clocked.ts settled), measured at 11 with no sequential scan.
+ * PostgreSQL counts the index scans of the head the transaction began (pg_stat_xact_user_tables idx_scan): two a key a
+ * stamping relation, the least the clock's two parties make, since its stamp reads the head before the rows exist and
+ * its guard alone sets it after the inserting role's policy admitted them: each relation's stamp, its arbiter's one
+ * probe locking and reading the head (ON CONFLICT DO SELECT FOR NO KEY UPDATE, physical/ddl/stamps.ts), 1 and 1; each
+ * relation's guard, its arbiter's one probe locking and setting the head and returning it as it stood, its refusal read
+ * from those rows (physical/ddl/clocked.ts guarded), 1 and 1: 4, never a scan.
  */
-const servedHeadProbes = 11n
+const servedHeadProbes = 4n
 
 /** The features a direct write reaches: its writer, what it states, and how the installation answers it. */
 type DirectFeature =
@@ -158,7 +159,7 @@ const directFeatureOf = (c: DirectCase): DirectFeature => {
 export const noWriterStatesAClockButAtItsTransactionsStampWhileAServedWriteProbesItsScopesHeadByItsKeyAlone =
 	property.exhaust(finite(directGen), {
 		needs: { shape: Substrate.fresh(generatedShape) },
-		box: "a role's and the owner's five inserts of a Mark of kid 0 and two moves of the stored one, after a served Mark of kid 0 committed, 14 cases",
+		box: "a role's and the owner's eight inserts of a Mark of kid 0, one with a served Mark waiting on its stamp, and two moves of the stored one, after a served Mark of kid 0 committed, 20 cases",
 		situations: [
 			"a role's insert refused by the guard",
 			"an owner's insert refused by the guard",
@@ -183,9 +184,31 @@ export const noWriterStatesAClockButAtItsTransactionsStampWhileAServedWriteProbe
 					const expected =
 						fate.kind === "refused"
 							? [`0 0 ${h}`]
-							: c.states === "at its own stamp"
+							: c.states === "at its own stamp" ||
+								  c.states === "at its own stamp, a served Mark waiting on it"
 								? [`0 0 ${h}`, `0 1 ${h + 1n}`]
 								: [`0 0 ${h + 1n}`]
+					/** The served Mark sent between the direct statements, part 2: it waits on the direct stamp's lock, then
+					 * commits past the direct transaction's instant. */
+					const between = Arr.filter(run.marks, Str.startsWith("0 2 "))
+					const own = Arr.filter(run.marks, (m) => !Str.startsWith("0 2 ")(m))
+					const betweenProblems =
+						run.between.kind === "none"
+							? []
+							: [
+									...(run.between.waited
+										? []
+										: [
+												"the served Mark sent between the direct statements did not wait on the direct stamp's lock"
+											]),
+									...(run.between.committed &&
+									between.length === 1 &&
+									Arr.every(between, (m) => BigInt(Str.split(m, " ")[2] ?? "0") > h + 1n)
+										? []
+										: [
+												`the served Mark sent between ${run.between.committed ? "committed" : "did not commit"} as ${Arr.join(between, "; ")}, where it commits past ${h + 1n}`
+											])
+								]
 					const shown =
 						run.failure === undefined
 							? "committed"
@@ -203,9 +226,10 @@ export const noWriterStatesAClockButAtItsTransactionsStampWhileAServedWriteProbe
 						...(shown === (fate.kind === "admitted" ? "committed" : due)
 							? []
 							: [`${c.writer} ${c.states}: ${shown}, where ${due} was due`]),
-						...(Arr.join(run.marks, "; ") === Arr.join(expected, "; ")
+						...(Arr.join(own, "; ") === Arr.join(expected, "; ")
 							? []
-							: [`the Marks ${Arr.join(run.marks, "; ")}, where ${Arr.join(expected, "; ")} stand`])
+							: [`the Marks ${Arr.join(own, "; ")}, where ${Arr.join(expected, "; ")} stand`]),
+						...betweenProblems
 					]
 					if (Arr.isReadonlyArrayNonEmpty(problems)) {
 						return yield* Effect.die(
@@ -232,6 +256,31 @@ export const noWriterStatesAClockButAtItsTransactionsStampWhileAServedWriteProbe
 				replacement:
 					'\t\tmapNonEmpty(fields, (f) => [fieldOf("NEW", f.column), fieldOf("NEW", f.column)] as const)\n',
 				why: "The move guard takes every UPDATE for one that leaves the clock where it was: the owner's move of the stored Mark off its stamp commits."
+			},
+			{
+				file: "packages/engine/src/physical/ddl/clocked.ts",
+				original: '\t\t\t\t\t\t\t\t\t[binary("<>", col(grouping, lo), col(grouping, hi))]\n',
+				replacement: "\t\t\t\t\t\t\t\t\t[lit.bool(false)]\n",
+				why: "The guard reads no key of two instants: a Mark at its own stamp and one past it in one statement commits, the head set at the lesser."
+			},
+			{
+				file: "packages/engine/src/physical/ddl/clocked.ts",
+				original:
+					'\t\t\t\t\t\t\t\t\t\t\tbinary("<>", col(upserted, stamperName), thisTransaction),\n',
+				replacement: "\t\t\t\t\t\t\t\t\t\t\tlit.bool(false),\n",
+				why: "The guard reads no head its transaction did not set: a Mark at the head another call stamped, which the guard kept as it stood, commits."
+			},
+			{
+				file: "packages/engine/src/physical/ddl/clocked.ts",
+				original: '\t\t\t\t\t\tbinary("<>", col(head, at), excludedAt)\n',
+				replacement: "\t\t\t\t\t\tlit.bool(false)\n",
+				why: "A head its own transaction set is taken at any instant: a second statement's Mark one past its stamp meets the head unwritten and unreturned, and commits."
+			},
+			{
+				file: "packages/engine/src/physical/ddl/stamps.ts",
+				original: '\t\t\t\t\t{ kind: "doSelectForNoKeyUpdate", where: [] },\n',
+				replacement: '\t\t\t\t\t{ kind: "doSelect", where: [] },\n',
+				why: "A clock's stamp reads its head without locking it: the served Mark sent between a direct transaction's stamp and its Mark waits on nothing, commits the instant the direct stamp returned, and the direct Mark at it is refused."
 			}
 		]
 	})

@@ -631,8 +631,10 @@ export const featuresOf = (race: StampRace, run: RaceRun): ReadonlyArray<StampFe
  * What a direct writer states of a Mark's clock at kid 0, after a served Mark of kid 0 committed and left the head at
  * its instant h: an insert below h, at h, which the served call stamped, or above it, none of them stamped by the
  * writer's own transaction; an insert at the instant its own call of the scope's stamp function returned, or at that
- * instant at kid 1, which it did not stamp there; an UPDATE that moves the stored Mark two past its instant, off the
- * instant its transaction takes there, one past it, or to the instant its own stamp returned.
+ * instant at kid 1, which it did not stamp there; two Marks at its own stamp and one past it, in one statement, or in two,
+ * its own stamp first; its own stamp taken in one statement and a Mark at it in the next, while a served Mark of kid 0
+ * waits on the stamp's lock between them; an UPDATE that moves the stored Mark two past its instant, off the instant its transaction takes
+ * there, one past it, or to the instant its own stamp returned.
  */
 type DirectStatement =
 	| "below the head"
@@ -640,6 +642,9 @@ type DirectStatement =
 	| "above the head, unstamped"
 	| "at its own stamp"
 	| "at its own stamp, at another key"
+	| "at its own stamp and one past it, in one statement"
+	| "at its own stamp, then one past it"
+	| "at its own stamp, a served Mark waiting on it"
 	| "a move off its stamp"
 	| "a move to its own stamp"
 
@@ -662,6 +667,9 @@ export const directGen: Gen<DirectCase> = (source) => ({
 			"above the head, unstamped",
 			"at its own stamp",
 			"at its own stamp, at another key",
+			"at its own stamp and one past it, in one statement",
+			"at its own stamp, then one past it",
+			"at its own stamp, a served Mark waiting on it",
 			"a move off its stamp",
 			"a move to its own stamp"
 		] as const)
@@ -692,7 +700,9 @@ export const clockMovedGuard: string = identifierOf(identity.clockMoveTrigger())
 export const fateOf = (c: DirectCase): DirectFate =>
 	c.writer === "role" && moves(c.states)
 		? { kind: "refused", code: "42501", constraint: undefined }
-		: c.states === "at its own stamp" || c.states === "a move to its own stamp"
+		: c.states === "at its own stamp" ||
+			  c.states === "at its own stamp, a served Mark waiting on it" ||
+			  c.states === "a move to its own stamp"
 			? { kind: "admitted" }
 			: {
 					kind: "refused",
@@ -708,6 +718,11 @@ export const fateOf = (c: DirectCase): DirectFate =>
 interface DirectRun {
 	readonly head: bigint
 	readonly served: { readonly seqScans: bigint; readonly indexScans: bigint }
+	/** A served Mark sent between the direct transaction's statements: none, or whether it waited on a lock, then
+	 * whether it committed, once the direct transaction ended where it waited, at once where it did not. */
+	readonly between:
+		| { readonly kind: "none" }
+		| { readonly kind: "sent"; readonly waited: boolean; readonly committed: boolean }
 	readonly failure: { readonly code: string; readonly constraint: string | undefined } | undefined
 	readonly marks: ReadonlyArray<string>
 }
@@ -766,22 +781,35 @@ export const runDirect = (s: InstalledShape, c: DirectCase) =>
 			const mark = n.table(Mark)
 			const cols = `(${n.column(Mark, "kid")}, ${n.column(Mark, "part")}, ${n.column(Mark, "at")}, ${n.column(Mark, "kind")})`
 			const stamp = (kid: number) => `${n.stampCall(Mark, "at", [`${kid}`], `${h}`)} AS s`
-			const statement = ((): string => {
+			const ownStamp = `INSERT INTO ${mark} ${cols} SELECT 0, 1, s.__instant, 9 FROM ${stamp(0)}`
+			const statements = ((): Arr.NonEmptyReadonlyArray<string> => {
 				switch (c.states) {
 					case "below the head":
-						return `INSERT INTO ${mark} ${cols} VALUES (0, 1, ${h - 1n}, 9)`
+						return [`INSERT INTO ${mark} ${cols} VALUES (0, 1, ${h - 1n}, 9)`]
 					case "at the head another call stamped":
-						return `INSERT INTO ${mark} ${cols} VALUES (0, 1, ${h}, 9)`
+						return [`INSERT INTO ${mark} ${cols} VALUES (0, 1, ${h}, 9)`]
 					case "above the head, unstamped":
-						return `INSERT INTO ${mark} ${cols} VALUES (0, 1, ${h + 1000n}, 9)`
+						return [`INSERT INTO ${mark} ${cols} VALUES (0, 1, ${h + 1000n}, 9)`]
 					case "at its own stamp":
-						return `INSERT INTO ${mark} ${cols} SELECT 0, 1, s.__instant, 9 FROM ${stamp(0)}`
+						return [ownStamp]
 					case "at its own stamp, at another key":
-						return `INSERT INTO ${mark} ${cols} SELECT 1, 1, s.__instant, 9 FROM ${stamp(0)}`
+						return [`INSERT INTO ${mark} ${cols} SELECT 1, 1, s.__instant, 9 FROM ${stamp(0)}`]
+					case "at its own stamp and one past it, in one statement":
+						return [
+							`INSERT INTO ${mark} ${cols} SELECT 0, p.p, s.__instant + p.p - 1, 9 FROM ${stamp(0)}, (VALUES (1), (2)) AS p(p)`
+						]
+					case "at its own stamp, then one past it":
+						return [ownStamp, `INSERT INTO ${mark} ${cols} VALUES (0, 2, ${h + 2n}, 9)`]
+					case "at its own stamp, a served Mark waiting on it":
+						return [`SELECT s.__instant FROM ${stamp(0)}`, ownStamp]
 					case "a move off its stamp":
-						return `UPDATE ${mark} SET ${n.column(Mark, "at")} = ${n.column(Mark, "at")} + 2 WHERE ${n.column(Mark, "kid")} = 0`
+						return [
+							`UPDATE ${mark} SET ${n.column(Mark, "at")} = ${n.column(Mark, "at")} + 2 WHERE ${n.column(Mark, "kid")} = 0`
+						]
 					case "a move to its own stamp":
-						return `UPDATE ${mark} SET ${n.column(Mark, "at")} = s.__instant FROM ${stamp(0)} WHERE ${mark}.${n.column(Mark, "kid")} = 0`
+						return [
+							`UPDATE ${mark} SET ${n.column(Mark, "at")} = s.__instant FROM ${stamp(0)} WHERE ${mark}.${n.column(Mark, "kid")} = 0`
+						]
 				}
 			})()
 			/** Both writers may move the installation's clock (physical/ddl/clock.ts): the role's login is granted it, the
@@ -795,13 +823,76 @@ export const runDirect = (s: InstalledShape, c: DirectCase) =>
 				_tag: "Sql",
 				sql: `SELECT pg_catalog.set_config('${movedClockSetting}', '${h - postgresEpochMicros}', true)`
 			})
-			const stated = yield* direct.perform({ _tag: "Sql", sql: statement })
+			/** The served Mark of kid 0, part 2, sent after the direct transaction's first statement where the case sends
+			 * one: its begin and its statements, in its own transaction. */
+			const servedBetween = c.states === "at its own stamp, a served Mark waiting on it"
+			const second = yield* callStatements(s, {
+				session: "served",
+				role: "writer",
+				member: "mark",
+				input: { kind: "params", params: { kid: 0, part: 2n, kind: 1n } }
+			})
+			const sendSecond = Effect.gen(function* () {
+				const outcomes: Array<ScheduleOutcome> = [yield* actors.served.perform({ _tag: "Begin" })]
+				for (const sql of second) {
+					if (pgFailureOf(outcomes) === undefined) {
+						const outcome = yield* actors.served.perform({ _tag: "Sql", sql })
+						outcomes.push(outcome)
+					}
+				}
+				return outcomes
+			})
+			const stated: Array<ScheduleOutcome> = []
+			/** The served Mark sent between: its outcomes so far and whether it waited; one that did not wait is through
+			 * and commits at once, so the direct transaction's guard meets its head committed. */
+			let waiting: Option.Option<{
+				readonly fiber: Fiber.Fiber<ReadonlyArray<ScheduleOutcome>>
+				readonly waited: boolean
+			}> = Option.none()
+			const commitServed = (sent: ReadonlyArray<ScheduleOutcome>) =>
+				pgFailureOf(sent) === undefined
+					? Effect.map(actors.served.perform({ _tag: "Commit" }), (o) => o._tag === "Ok")
+					: Effect.succeed(false)
+			let committedEarly: Option.Option<boolean> = Option.none()
+			for (const sql of statements) {
+				if (pgFailureOf([begun, moved, ...stated]) !== undefined) {
+					continue
+				}
+				const outcome = yield* direct.perform({ _tag: "Sql", sql })
+				stated.push(outcome)
+				if (!servedBetween || Option.isSome(waiting)) {
+					continue
+				}
+				const fiber = yield* Effect.forkChild(sendSecond)
+				let waited = false
+				while (!waited && fiber.pollUnsafe() === undefined) {
+					waited = (yield* lockWaitOf(env.observer, actors.served.pid)) !== undefined
+					yield* Effect.yieldNow
+				}
+				waiting = Option.some({ fiber, waited })
+				if (!waited) {
+					const sent = yield* Fiber.join(fiber)
+					const committed = yield* commitServed(sent)
+					committedEarly = Option.some(committed)
+				}
+			}
 			const ended = yield* direct.perform(
-				pgFailureOf([begun, moved, stated]) === undefined
+				pgFailureOf([begun, moved, ...stated]) === undefined
 					? { _tag: "Commit" }
 					: { _tag: "Rollback" }
 			)
-			const outcomes: ReadonlyArray<ScheduleOutcome> = [begun, moved, stated, ended]
+			const between: DirectRun["between"] = yield* Option.match(waiting, {
+				onNone: () => Effect.succeed({ kind: "none" } as const),
+				onSome: ({ fiber, waited }) =>
+					Effect.gen(function* () {
+						const committed = yield* Option.match(committedEarly, {
+							onSome: Effect.succeed,
+							onNone: () => fiber.pipe(Fiber.join, Effect.flatMap(commitServed))
+						})
+						return { kind: "sent", waited, committed } as const
+					})
+			})
+			const outcomes: ReadonlyArray<ScheduleOutcome> = [begun, moved, ...stated, ended]
 			const marks = yield* env.observer.queryValues(
 				`SELECT ${n.column(Mark, "kid")}::text || ' ' || ${n.column(Mark, "part")}::text || ' ' || ${n.column(Mark, "at")}::text FROM ${mark}`,
 				[]
@@ -813,6 +904,7 @@ export const runDirect = (s: InstalledShape, c: DirectCase) =>
 					indexScans: BigInt(defined(indexScans, "the head's index scans"))
 				},
 				failure: pgFailureOf(outcomes),
+				between,
 				marks: Arr.sort(
 					Arr.map(marks, (row) => String(textOfValue(row[0]))),
 					(a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0)

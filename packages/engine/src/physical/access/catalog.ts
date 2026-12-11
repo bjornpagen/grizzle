@@ -1,7 +1,8 @@
 /**
  * What the binding reads of an installation (sql/bind.ts ReadCatalog): each stored table, its relation, the installed
  * columns an index serves, its fields and the law columns its laws add, each by its arm and with its kind (sql/bind.ts
- * BindColumn), and its keys, each its installed columns; each head's table (`headTable`); and each role's view. One
+ * BindColumn), and its keys, each its installed columns; and each role's view. A head's table is none of its: a stamp
+ * and a guard touch a head only as an INSERT's target, through its arbiter (physical/ddl/stamps.ts, clocked.ts). One
  * derivation of these facts, from the law model and the installed names (`lawCatalogOf`), walked once for each
  * installation and law model, serves every statement bound against the installation: its routines', which the
  * installation binds (`installCatalog`), and its served programs', which compile before it plans its indexes, each over
@@ -50,12 +51,6 @@ import {
 } from "#compiler/physical/ddl/ledger.ts"
 import type { InstallNames } from "#compiler/physical/ddl/names.ts"
 import { sessionsKeyed } from "#compiler/physical/ddl/session.ts"
-import {
-	type HeadTable,
-	headStamper,
-	headStamperType,
-	headTables
-} from "#compiler/physical/ddl/stamps.ts"
 import type { PatternDfas } from "#compiler/scalar/regex/inclusion.ts"
 import { btreeEntry, datumBound, isFixedWidth } from "#compiler/schema/representability.ts"
 import {
@@ -186,13 +181,13 @@ const apartView: BindView = { kind: "apart" }
 
 /**
  * The installed names the binding's catalog reads (`lawCatalogOf`): a table's and its columns', a whole view's, the
- * level each relation is installed in, which holds the row type of a hash index over its byte strings, and each head's
- * table's (physical/ddl/stamps.ts headTables); and the types its columns are declared by (`fieldTypes`, `lawTypes`).
+ * level each relation is installed in, which holds the row type of a hash index over its byte strings; and the types its
+ * columns are declared by (`fieldTypes`, `lawTypes`).
  */
 type CatalogNames = PhysicalNames & Pick<InstallNames, "levelOf" | "head" | "levels">
 
 /**
- * The stored tables and head tables of a law model under its installed names, each by its name's key
+ * The stored tables of a law model under its installed names, each by its name's key
  * (`lawCatalogOf`): what every catalog over the model reads (`catalogOver`), beside the world views of the role it
  * binds for, which no relation of the model holds, so one walk of the model's relations serves every role's catalog,
  * where each served compile walked them again (metis's suite installation at grizzle eb2ad38d: 1,878 tables, walked
@@ -261,7 +256,7 @@ const lawTypes = (names: PhysicalNames, type: ScalarType): ColumnPgTypes => {
 
 /**
  * The stored tables of the law model `model` under the installed names `names` (see the header), each by its name's
- * key, beside `bookkeeping`'s and every head's table (`headTable`, physical/ddl/stamps.ts headTables): an ordinary
+ * key, beside `bookkeeping`'s: an ordinary
  * relation's and a stored derived relation's, each column by its installed name, each key of no range by its installed
  * columns. A relation a role holds whole is read as its table (physical/ddl/names.ts worldNames), so no whole view is
  * the catalog's.
@@ -401,9 +396,6 @@ const lawCatalogOf = (
 		}
 		tables.set(nameKey(source), table)
 	}
-	for (const head of headTables(model.theory.instants, names)) {
-		tables.set(nameKey(head.table), headTable(names, head, installation))
-	}
 	for (const table of keyed) {
 		tables.set(nameKey(table.table), keyedTable(names, table, installation))
 	}
@@ -533,38 +525,6 @@ const keyedTable = (
 	computed: new Map(),
 	namedFamilies: new Map()
 })
-
-/**
- * A head's table as the binding reads it, a keyed table (`keyedTable`), a clock's beside its stamper, a transaction's
- * id a read compares beside the key alone (physical/ddl/clocked.ts), of the type its CREATE TABLE declares it by
- * (physical/ddl/stamps.ts headStamperType), whose equality is identity, a column no B-tree keys, its equality a filter.
- * So a clock's guard's probe of its head binds the head's key, which the head's primary key serves. A place's head
- * holds its key alone.
- */
-const headTable = (
-	names: PhysicalNames,
-	head: HeadTable,
-	installation: ColumnInstallation
-): BindTable => {
-	const keyed = keyedTable(names, head, installation)
-	if (head.kind === "place") {
-		return keyed
-	}
-	return {
-		...keyed,
-		columns: new Map<string, BindColumn>([
-			...keyed.columns,
-			[
-				headStamper,
-				{
-					kind: "scalar",
-					column: { kind: "field", field: headStamper },
-					types: { own: headStamperType, base: headStamperType, identity: true }
-				}
-			]
-		])
-	}
-}
 
 /**
  * The tables of the installation's own bookkeeping as the binding reads them (physical/ddl/rules.ts addRules,

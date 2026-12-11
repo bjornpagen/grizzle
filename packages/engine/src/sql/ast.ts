@@ -1776,9 +1776,16 @@ export interface DoNothing {
 	readonly kind: "doNothing"
 }
 
+/**
+ * What an INSERT's ON CONFLICT does at the row its arbiter meets: nothing; DO SELECT, which returns it; DO SELECT FOR NO
+ * KEY UPDATE, which locks it as ExecOnConflictLockRow locks it, waiting for a transaction that holds it to end, then
+ * returns it as it stands, updating nothing (PostgreSQL 19, src/backend/executor/nodeModifyTable.c ExecOnConflictSelect),
+ * a clock's stamp's one probe of its head (physical/ddl/stamps.ts); or DO UPDATE.
+ */
 export type ConflictAction =
 	| DoNothing
 	| { readonly kind: "doSelect"; readonly where: ReadonlyArray<Expr> }
+	| { readonly kind: "doSelectForNoKeyUpdate"; readonly where: ReadonlyArray<Expr> }
 	| {
 			readonly kind: "doUpdate"
 			readonly set: Assignments

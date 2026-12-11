@@ -6,14 +6,13 @@
 
 import { nonEmpty } from "@bjornpagen/testing/assert"
 import { element, type Gen } from "@bjornpagen/testing/gen"
-import { regex } from "arkregex"
-import { Array as Arr, Option, String as Str } from "effect"
+import { Array as Arr, Option } from "effect"
 import { headStamper } from "#compiler/physical/ddl/stamps.ts"
 import { installOptions } from "#compiler/physical/install/compile.ts"
 import { instant, int4 } from "#compiler/public/fields.ts"
 import { type AnyRelation, relation, schema, unit } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
-import type { FromSource, ObjectName, SqlStatement } from "#compiler/sql/ast.ts"
+import type { FromSource, Insert, ObjectName, SqlStatement } from "#compiler/sql/ast.ts"
 import { identityHooks, Transform } from "#compiler/sql/transform.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { fixtureInstallation } from "#test/support/compile.ts"
@@ -169,19 +168,50 @@ export const headReadsOf = (shape: Shape): ReadonlyArray<HeadRead> => {
 	})
 }
 
-/** An item of advice text over no parenthesized group, `<TAG>(<targets>)`, a scan's among them, as sql/advice.ts
- * prints one; a join order's or a join method's item nesting a group matches as none. */
-const adviceItem = regex("[A-Z_]+\\([^()]*\\)", "g")
+/** A routine an installation creates that writes a head's table: its name, and how many of its INSERTs into a head name
+ * an arbiter, the head's primary key (an ON CONFLICT), against how many name none. */
+interface HeadWriter {
+	readonly routine: string
+	readonly arbitrated: number
+	readonly unarbitrated: number
+}
 
-/** Whether `read`'s routine is advised to read its head through the head's primary key: an index scan of it, or an
- * index-only one, at the read's alias. */
-export const probesItsKey = (read: HeadRead): boolean =>
-	Str.match(adviceItem)(read.advice).pipe(
-		Option.getOrElse(() => []),
-		Arr.some(
-			(item) =>
-				(Str.startsWith(`INDEX_SCAN(${read.alias}@`)(item) ||
-					Str.startsWith(`INDEX_ONLY_SCAN(${read.alias}@`)(item)) &&
-				Str.endsWith(` ${read.key})`)(item)
+/** A walk of a routine that keeps each INSERT it meets, at any depth of its body. */
+class InsertsWalk extends Transform {
+	readonly inserts: Array<Insert> = []
+
+	constructor() {
+		super(identityHooks)
+	}
+
+	override insert(i: Insert): Insert {
+		this.inserts.push(i)
+		return super.insert(i)
+	}
+}
+
+/** Every routine of `shape`'s installation that inserts into a head's table (HeadWriter). */
+export const headWritersOf = (shape: Shape): ReadonlyArray<HeadWriter> => {
+	const owned = owning(schemaOf(shape))
+	const { statements } = succeeded(fixtureInstallation(owned, installOptions(owned, "pinned")))
+	const heads = headsIn(statements)
+	return Arr.flatMap(statements, (s) => {
+		if (s.kind !== "createFunction") {
+			return []
+		}
+		const walk = new InsertsWalk()
+		walk.createFunction(s)
+		const writes = Arr.filter(walk.inserts, (i) =>
+			Arr.some(heads, (h) => sameName(h.table, i.table))
 		)
-	)
+		return writes.length === 0
+			? []
+			: [
+					{
+						routine: s.name.name,
+						arbitrated: Arr.filter(writes, (i) => i.onConflict.kind !== "none").length,
+						unarbitrated: Arr.filter(writes, (i) => i.onConflict.kind === "none").length
+					}
+				]
+	})
+}

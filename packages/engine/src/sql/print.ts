@@ -2135,6 +2135,9 @@ const conflictLines = (out: Lines, conflict: OnConflict): void => {
 		case "doSelect":
 			out.line(`${head} DO SELECT`)
 			return filterLine(out.nested(), "WHERE", action.where)
+		case "doSelectForNoKeyUpdate":
+			out.line(`${head} DO SELECT FOR NO KEY UPDATE`)
+			return filterLine(out.nested(), "WHERE", action.where)
 		case "doUpdate":
 			out.line(`${head} DO UPDATE SET ${printAssignments(action.set)}`)
 			return filterLine(out.nested(), "WHERE", action.where)

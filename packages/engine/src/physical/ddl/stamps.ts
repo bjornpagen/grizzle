@@ -12,34 +12,37 @@
  *   REVOKE ALL ON TABLE "<schema>"."<head>" FROM PUBLIC
  *   CREATE OR REPLACE FUNCTION "<schema>"."<stamp>"("__children_1" <type 1>[], …)
  *     RETURNS TABLE("<k1>" <type 1>, …, "<at>" <type>) LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp
- *     AS $$ BEGIN
- *       INSERT INTO "<schema>"."<head>" AS "r2" ("<k1>", …[, "<at>", "__stamper"])
- *       SELECT DISTINCT "r3"."c1", "__children_2"["r3"."c2"], …[, "<schema>"."__now"(), '0'::xid8]
- *       FROM unnest("__children_1") WITH ORDINALITY AS "r3"("c1", "c2") ORDER BY "r3"."c1", "__children_2"["r3"."c2"], …
- *       ON CONFLICT ON CONSTRAINT "<head key>" DO UPDATE SET <its last column> = "r2".<its last column> WHERE FALSE;
- *       RETURN QUERY WITH "r1" AS (<the stamp: a clock's read, a place's>) SELECT "r1"."c1", …, "r1"."c<n>"
- *         FROM "r1";
- *     END $$
+ *     AS $$ BEGIN <a clock's one statement, or a place's two> END $$
  *   REVOKE EXECUTE ON FUNCTION "<schema>"."<stamp>"(…) FROM PUBLIC
  *
- * Its first statement locks each key's head, a missing one inserted, a clock's unstamped (`unstamped`): a conflict's WHERE FALSE
- * updates nothing and locks the row it meets, waiting for its stamper's transaction to end (PostgreSQL 19,
- * src/backend/executor/nodeModifyTable.c ExecOnConflictUpdate locks before it checks the WHERE). Its second reads, under
- * READ COMMITTED, every write's level, a snapshot that holds whatever a transaction that held the head before it
- * committed. A clock's stamp writes nothing: it is the transaction's own instant where its clock's guard set the head,
- * the installation's clock `<now>`, `"<schema>"."__now"()` (physical/ddl/clock.ts), where no stamp set it, else
- * `greatest(<now>, h + 1)`; the clock's guard alone sets the head, from the rows
- * the inserting role's policy admitted (physical/ddl/clocked.ts).
+ * A clock's stamp is one statement, whose one probe of the head's primary key a key, its arbiter's, locks the key's head
+ * FOR NO KEY UPDATE, waiting for a transaction that holds it to end, and returns it as it stands, a missing one inserted
+ * unstamped (`unstamped`) (PostgreSQL 19, src/backend/executor/nodeModifyTable.c ExecOnConflictSelect). Under READ
+ * COMMITTED, every write's level, the row it returns is the head's latest version once its lock is held, so it holds
+ * whatever a transaction that held the head before it committed. It writes nothing another transaction reads: its stamp
+ * is the transaction's own instant where its clock's guard set the head, the installation's clock `<now>`,
+ * `"<schema>"."__now"()` (physical/ddl/clock.ts), where no stamp set it, else `greatest(<now>, h + 1)`; the clock's
+ * guard alone sets the head, from the rows the inserting role's policy admitted (physical/ddl/clocked.ts).
  *
- *       SELECT "r2"."<k1>", …, CASE WHEN "r2"."__stamper" = pg_current_xact_id() THEN "r2"."<at>"
- *         WHEN "r2"."__stamper" = '0'::xid8 THEN <now> ELSE greatest(<now>, "r2"."<at>" + 1) END, "r2"."__stamper"
- *       FROM (SELECT DISTINCT … FROM unnest(…) …) AS "r5"("c1", …) JOIN "<schema>"."<head>" AS "r2"
- *         ON "r2"."<k1>" = "r5"."c1" AND …
+ *       RETURN QUERY WITH "r5"("c1", …, "c<n>", "c<n+1>") AS (INSERT INTO "<schema>"."<head>" AS "r2"
+ *           ("<k1>", …, "<at>", "__stamper")
+ *         SELECT DISTINCT "r3"."c1", "__children_2"["r3"."c2"], …, "<schema>"."__now"(), '0'::xid8
+ *         FROM unnest("__children_1") WITH ORDINALITY AS "r3"("c1", "c2") ORDER BY "r3"."c1", "__children_2"["r3"."c2"], …
+ *         ON CONFLICT ON CONSTRAINT "<head key>" DO SELECT FOR NO KEY UPDATE
+ *         RETURNING "r2"."<k1>", …, "r2"."<at>", "r2"."__stamper")
+ *       SELECT "r5"."c1", …, CASE WHEN "r5"."c<n+1>" = pg_current_xact_id() THEN "r5"."c<n>"
+ *         WHEN "r5"."c<n+1>" = '0'::xid8 THEN <now> ELSE greatest(<now>, "r5"."c<n>" + 1) END FROM "r5";
  *
- * A place's stamp reads each group's rows, and writes nothing:
+ * A place's stamp first locks each key's head, a missing one inserted: a conflict's WHERE FALSE updates nothing and
+ * locks the row it meets, waiting for its stamper's transaction to end (PostgreSQL 19,
+ * src/backend/executor/nodeModifyTable.c ExecOnConflictUpdate locks before it checks the WHERE); then reads each group's
+ * rows under a snapshot taken after the lock, and writes nothing:
  *
- *       SELECT DISTINCT "r3"."c1", …, coalesce((SELECT max("r4"."<place>") FROM <relation> AS "r4"
- *         WHERE "r4"."<g1>" = "r3"."c1" AND …) + 1, 0) FROM unnest(…) …
+ *       INSERT INTO "<schema>"."<head>" AS "r2" ("<k1>", …) SELECT DISTINCT "r3"."c1", … FROM unnest(…) …
+ *         ON CONFLICT ON CONSTRAINT "<head key>" DO UPDATE SET <its last key column> = "r2".<it> WHERE FALSE;
+ *       RETURN QUERY WITH "r1" AS (SELECT DISTINCT "r3"."c1", …, coalesce((SELECT "r4"."<place>" FROM <relation> AS "r4"
+ *         WHERE "r4"."<g1>" = "r3"."c1" AND … ORDER BY "r4"."<place>" DESC LIMIT 1) + 1, 0) FROM unnest(…) …)
+ *       SELECT "r1"."c1", …, "r1"."c<n>" FROM "r1";
  *
  * The table's key columns are its key's fields' (ir/instant.ts headKey), by their names and types, every clock's of the
  * scope alike; then a clock head's `__instant` (identity.headInstant), every clock's type, and `__stamper`
@@ -100,7 +103,6 @@
  */
 import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
 import {
-	appendNonEmpty,
 	extendNonEmpty,
 	mapNonEmpty,
 	type NonEmptyReadonlyArray
@@ -131,6 +133,7 @@ import { noAdvice } from "#compiler/sql/advice.ts"
 import type {
 	BuiltinTypeRef,
 	ColumnDef,
+	ConflictAction,
 	CreateTable,
 	Expr,
 	FromItem,
@@ -142,7 +145,8 @@ import type {
 	PlFunction,
 	PlStatement,
 	Revoke,
-	TablePersistence
+	TablePersistence,
+	Target
 } from "#compiler/sql/ast.ts"
 import {
 	and,
@@ -199,10 +203,9 @@ export const headStamper: Identifier<"headStamper"> = identifierOf(identity.head
 
 /**
  * The type of every head table's stamper (`headStamper`), a transaction's 64-bit id, pg_current_xact_id()'s: what its
- * CREATE TABLE declares it by (`headTable`) and a catalog over the installation binds a read of it by
- * (physical/access/catalog.ts headTable).
+ * CREATE TABLE declares it by (`headTable`) and an unstamped head holds (`unstamped`).
  */
-export const headStamperType: BuiltinTypeRef = types.xid8
+const headStamperType: BuiltinTypeRef = types.xid8
 
 /**
  * The stamper of a head a stamp's lock inserted and no stamp set, the null transaction id, which PostgreSQL never assigns
@@ -222,9 +225,8 @@ export interface HeadTable extends KeyedTable {
 
 /**
  * A head's table (HeadTable) under the installed names `names`: the one account of its columns, its key's, each its key
- * field's, and a clock's value's (`headValue`), which its CREATE TABLE creates (`headTable`), every catalog over the
- * installation binds a read of (`headTables`) and index planning plans one on (physical/indexes/engine.ts), its
- * primary key serving each.
+ * field's, and a clock's value's (`headValue`), which its CREATE TABLE creates (`headTable`) and index planning plans
+ * one on (physical/indexes/engine.ts), its primary key the arbiter of every stamp and guard.
  */
 const headTableOf = (names: Pick<InstallNames, "head">, head: Head): HeadTable => {
 	const keyed = mapNonEmpty(headKey(head), (f) => [f.column, f] as const)
@@ -239,9 +241,8 @@ const headTableOf = (names: Pick<InstallNames, "head">, head: Head): HeadTable =
 }
 
 /**
- * Every head's table of `instants` under the installed names `names` (`headTableOf`), each a table `addStamps` creates:
- * what every catalog over the installation binds a read of a head against (physical/access/catalog.ts lawCatalogOf),
- * the installation's own, whose clocks' guards probe their heads at the head's primary key.
+ * Every head's table of `instants` under the installed names `names` (`headTableOf`), each a table `addStamps` creates,
+ * its stamps and its clocks' guards touching it only through its primary key's arbiter.
  */
 export const headTables = (
 	instants: Instants,
@@ -408,9 +409,6 @@ const stampFunction = (
 			: { kind: "subscript", array: argument(array), index: col(unnested, position) }
 	})
 	const one = lit.int(1, types.bigint)
-	const next = binary("+", col(held, at), one)
-	/** Whether the call's own transaction stamped the key last. */
-	const ownStamp = binary("=", col(held, headStamper), thisTransaction)
 	/** The key arrays read in lockstep: the first's elements with their places, by which each other's is read. */
 	const keyArrays: FromItem = {
 		kind: "function",
@@ -429,22 +427,17 @@ const stampFunction = (
 	 * waiting for its stamper's transaction to end (PostgreSQL 19, src/backend/executor/nodeModifyTable.c
 	 * ExecOnConflictUpdate locks before it checks the WHERE).
 	 */
-	const lock = (rest: ReadonlyArray<Expr>): Insert => ({
+	const lock = (
+		rest: ReadonlyArray<Expr>,
+		action: ConflictAction,
+		returning: ReadonlyArray<Target>
+	): Insert => ({
 		kind: "insert",
 		with: { kind: "none" },
 		table: tableName,
 		alias: { kind: "as", name: held },
-		onConflict: {
-			kind: "constraint",
-			constraint: keyName,
-			action: {
-				kind: "doUpdate",
-				set: assignments(ungenerated, held, [{ column: kept, value: col(held, kept) }]),
-				where: [lit.bool(false)],
-				region: { kind: "rows", of: "the stamped head at its key" }
-			}
-		},
-		returning: [],
+		onConflict: { kind: "constraint", constraint: keyName, action },
+		returning,
 		columns,
 		source: {
 			kind: "query",
@@ -460,69 +453,87 @@ const stampFunction = (
 			}
 		}
 	})
-	/** The statement before the stamp, the lock, and the stamp, read after it and writing nothing. */
-	const { before, last } = ((): { readonly before: Insert; readonly last: OperandSelect } => {
+	/** What the function returns (write/insert/stamp.ts stampOutput), each of its columns the one of the stamp's rows at
+	 * its place, its keys then its stamp. */
+	const output = stampOutput(
+		head,
+		(f) => fieldColumnType(names, f.type).type,
+		fieldColumnType(names, headValue(head).type).type
+	)
+	/** RETURN QUERY of the stamp's rows `last`, each column of the function's result the one of its row at its place. */
+	const stampQuery = (last: OperandSelect): PlStatement => ({
+		kind: "returnQuery",
+		query: {
+			...provedSelect(
+				"keyed",
+				mapNonEmpty(output.table, (_, i) => target(col(stamped, childColumn(i)))),
+				[cteRef(stamped)],
+				[]
+			),
+			with: {
+				kind: "ctes",
+				recursive: false,
+				ctes: [{ name: stamped, materialized: "planner", query: last }]
+			}
+		}
+	})
+	/** The stamp's statements: a clock's, one that locks each key's head and reads it by its one probe; a place's, the
+	 * lock, then the stamp, read after it and writing nothing. */
+	const statements = ((): NonEmptyReadonlyArray<PlStatement> => {
 		switch (head.kind) {
 			case "clock": {
 				if (installed.kind === "none") {
 					return defect(`the clock of ${headText(head)}, which an installation of no clock holds`)
 				}
 				const clock = clockNow(installed)
-				const [distinct] = [alias(5)]
-				const named = mapNonEmpty(key, (_, i) => childColumn(i))
-				return {
-					before: lock([clock, unstamped]),
-					/** Each key's instant, read after the lock and written by no statement here: the call's own
-					 * transaction's where its guard set it, the clock where no stamp set the head, else the greater of the
-					 * clock and one past the head (physical/ddl/clocked.ts sets the head from the rows it admits). */
-					last: operandSelect(
-						core(
-							[
-								...mapNonEmpty(key, (f, i) => targetAs(col(held, f.column), childColumn(i))),
-								targetAs(
-									cast(
-										{
-											kind: "case",
-											whens: [
-												{ when: ownStamp, result: col(held, at) },
-												{ when: binary("=", col(held, headStamper), unstamped), result: clock }
-											],
-											else: { kind: "greatest", args: [clock, next] }
-										},
-										fieldColumnType(names, headValue(head).type).type
-									),
-									childColumn(key.length)
-								),
-								targetAs(col(held, headStamper), childColumn(key.length + 1))
-							],
-							[
-								{
-									kind: "joins",
-									first: derived(
-										namedQuery(
-											operandSelect(distinctCore(mapNonEmpty(children, target), [keyArrays], [])),
-											named
-										),
-										distinct,
-										false
-									),
-									steps: [
-										{
-											kind: "on",
-											source: table(tableName.schema, tableName.name, held),
-											on: and(
-												mapNonEmpty(key, (f, i) =>
-													eq(col(held, f.column), col(distinct, defined(named[i], "a key column")))
-												)
-											)
-										}
-									]
-								}
-							],
-							[]
-						)
-					)
-				}
+				const read = alias(5)
+				const heads = mapNonEmpty(columns, (_, i) => childColumn(i))
+				const readAt = (c: string): Expr =>
+					col(read, defined(heads[columns.indexOf(c)], "a head column"))
+				/** Each key's head, its arbiter's one probe locking it FOR NO KEY UPDATE, waiting for a transaction that
+				 * holds it to end, and returning it as it stands, a missing one inserted unstamped (PostgreSQL 19,
+				 * src/backend/executor/nodeModifyTable.c ExecOnConflictSelect): no statement here writes a head another
+				 * transaction reads. */
+				const locked = lock(
+					[clock, unstamped],
+					{ kind: "doSelectForNoKeyUpdate", where: [] },
+					mapNonEmpty(columns, (c, i) => targetAs(col(held, c), childColumn(i)))
+				)
+				/** Each key's instant: the call's own transaction's where its guard set it, the clock where no stamp
+				 * set the head, else the greater of the clock and one past the head (physical/ddl/clocked.ts sets the
+				 * head from the rows it admits). */
+				const instant = cast(
+					{
+						kind: "case",
+						whens: [
+							{ when: binary("=", readAt(headStamper), thisTransaction), result: readAt(at) },
+							{ when: binary("=", readAt(headStamper), unstamped), result: clock }
+						],
+						else: { kind: "greatest", args: [clock, binary("+", readAt(at), one)] }
+					},
+					fieldColumnType(names, headValue(head).type).type
+				)
+				return [
+					{
+						kind: "returnQuery",
+						query: {
+							...provedSelect(
+								"keyed",
+								[
+									...mapNonEmpty(key, (f, i) => targetAs(readAt(f.column), childColumn(i))),
+									targetAs(instant, childColumn(key.length))
+								],
+								[cteRef(read)],
+								[]
+							),
+							with: {
+								kind: "ctes",
+								recursive: false,
+								ctes: [{ name: read, materialized: "planner", query: locked }]
+							}
+						}
+					}
+				]
 			}
 			case "place": {
 				const relation = names.relation(head.relation)
@@ -551,11 +562,25 @@ const stampFunction = (
 					orderBy: [desc(place)],
 					limit: { kind: "count", count: one }
 				}))
-				return {
-					before: lock([]),
-					/** Each key, and one past its group's greatest place, or 0: the head holds no value, so nothing a
-					 * stamp no row took is read again. */
-					last: operandSelect(
+				/** The lock: a conflict's WHERE FALSE updates nothing and locks the row it meets, waiting for its
+				 * stamper's transaction to end (PostgreSQL 19, src/backend/executor/nodeModifyTable.c
+				 * ExecOnConflictUpdate locks before it checks the WHERE). */
+				const locked = lock(
+					[],
+					{
+						kind: "doUpdate",
+						set: assignments(ungenerated, held, [{ column: kept, value: col(held, kept) }]),
+						where: [lit.bool(false)],
+						region: { kind: "rows", of: "the stamped head at its key" }
+					},
+					[]
+				)
+				/** The lock, the body's first statement, so the stamp's snapshot is taken after it. */
+				const lockStatement: PlStatement = { kind: "modify", statement: locked }
+				/** Each key, and one past its group's greatest place, or 0: the head holds no value, so nothing a stamp no
+				 * row took is read again. */
+				const stampStatement = stampQuery(
+					operandSelect(
 						distinctCore(
 							[
 								...mapNonEmpty(children, (c, i) => targetAs(c, childColumn(i))),
@@ -571,19 +596,11 @@ const stampFunction = (
 							[]
 						)
 					)
-				}
+				)
+				return [lockStatement, stampStatement]
 			}
 		}
 	})()
-	/** What the function returns (write/insert/stamp.ts stampOutput), each of its columns the one of the stamp's rows at
-	 * its place, its keys then its stamp. */
-	const output = stampOutput(
-		head,
-		(f) => fieldColumnType(names, f.type).type,
-		fieldColumnType(names, headValue(head).type).type
-	)
-	/** The lock, the body's first statement, so the stamp's snapshot is taken after it. */
-	const locked: PlStatement = { kind: "modify", statement: before }
 	return {
 		kind: "createFunction",
 		advice: noAdvice,
@@ -595,25 +612,7 @@ const stampFunction = (
 		volatility: "VOLATILE",
 		parallel: "UNSAFE",
 		security: "DEFINER",
-		body: {
-			declare: [],
-			body: appendNonEmpty<PlStatement>([locked], {
-				kind: "returnQuery",
-				query: {
-					...provedSelect(
-						"keyed",
-						mapNonEmpty(output.table, (_, i) => target(col(stamped, childColumn(i)))),
-						[cteRef(stamped)],
-						[]
-					),
-					with: {
-						kind: "ctes",
-						recursive: false,
-						ctes: [{ name: stamped, materialized: "planner", query: last }]
-					}
-				}
-			})
-		}
+		body: { declare: [], body: statements }
 	}
 }
 
