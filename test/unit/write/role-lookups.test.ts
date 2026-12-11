@@ -2,7 +2,7 @@
  * A write's borrow statement looks a relation up only where its role reads every row of it (write/borrow/plan.ts
  * lookupIn, write/program/compile.ts keyBindings `lookup`): the borrow rules prove the keys a lookup learns over every
  * row of its relation (core/certificate.ts KeySite), so a lookup must find the row a key names wherever it is. A role
- * reads every row of a relation it holds whole, through its whole view. A role that holds the relation through a
+ * reads every row of a relation it holds whole, from its table. A role that holds the relation through a
  * query entry, whose view and column grants hold the rows its filter admits, or not at all, cannot make the lookup,
  * and its write is refused (core/errors.ts OutsideRole, RoleAccess `lookup`) where it was an internal compiler error
  * (MalformedDescription, physical: no view of the relation in the role) or a lookup of the rows the entry admits,
@@ -41,18 +41,18 @@
  * Property, per case: the write compiles, its borrow statements naming each relation they read by the names the
  * specification gives: none for a put of a note, under every holding, an insert of Item or a crew's insert, under
  * either holding, which look nothing up, nor for a document's put or delete, its sealed read of Share borrowing nothing
- * and its own exclusive borrow of Docs at the key it binds naming no relation; the role's whole view of Note (`note` in
- * Notes's schema of whole views, as the naming door mints it) for an insert or a delete of a note under the whole
+ * and its own exclusive borrow of Docs at the key it binds naming no relation; the table of Note (`note` in Notes's
+ * schema, as the naming door mints it), which a role holding it whole reads, for an insert or a delete of a note under the whole
  * holding; or the write is refused under the narrowed and named holdings, OutsideRole of role member, a lookup of Note
  * at (no), its message naming the remedy, the relation held whole in role member.
  * Oracle: specification, a lookup reads every row of its relation or is refused, a written relation is never looked up
  * at its probe's key, a read sealed whatever lock the call holds is looked up for no borrow, and the policy over the row
- * an ON CONFLICT meets keys nothing. Kills: a query entry's names read as a whole one's, the refusal dropped, the
+ * an ON CONFLICT meets keys nothing. Kills: a whole holding read through its whole view, a query entry's names read as a whole one's, the refusal dropped, the
  * remedy dropped from the refusal, a written relation looked up at its probe's key, a proven read borrowed, and a
  * proven read's unit key asked for.
  *
  * Features: each holding and write; a put of a note seen at a visit; a crew's insert past its probe; a document's put
- * and delete past a sealed read; a lookup by the whole view, refused.
+ * and delete past a sealed read; a lookup by the table, refused.
  */
 
 import { assert } from "@bjornpagen/testing/assert"
@@ -65,7 +65,7 @@ import type { ObjectName } from "#compiler/sql/ast.ts"
 import { identityHooks, transformStatement } from "#compiler/sql/transform.ts"
 import type { ArtifactStatement } from "#compiler/write/program/artifact.ts"
 import { changeLogin, membersOrRefused } from "#test/support/change-login.ts"
-import { parsedSchemaName } from "#test/support/kernel/naming.ts"
+import { parsedName, parsedSchemaName } from "#test/support/kernel/naming.ts"
 import { type LookupCase, lookupGen, loginOf } from "#test/unit/write/role-lookups.fixtures.ts"
 
 type Feature =
@@ -76,7 +76,7 @@ type Feature =
 	| "a crew's insert past its probe"
 	| "a put of a note seen at a visit"
 	| `a document's ${Extract<LookupCase, { readonly world: "shares" }>["write"]} past a sealed read`
-	| "a lookup by the whole view"
+	| "a lookup by the table"
 	| "a lookup refused"
 
 /**
@@ -135,13 +135,12 @@ const outcomeOf = (c: LookupCase): Outcome => {
 	return { kind: "compiled", named: Arr.flatMap(borrows, relationsNamed) }
 }
 
-/** The whole view `name` of the level `schema` installs as, in its schema of whole views, as the naming door mints
- * it (core/identity.ts identity.wholeSchema), never spelled. */
-const wholeView = (schema: string, name: string): ObjectName => ({
-	schema: identifierOf(
-		identity.wholeSchema(identifierOf(identity.schema(parsedSchemaName(schema))))
-	),
-	name
+/** The table of the relation `relation` in the level `schema` installs as, as the naming door mints both
+ * (core/identity.ts identity.schema, identity.table), never spelled: a role reads a relation it holds whole from its
+ * table (physical/ddl/names.ts worldNames). */
+const tableOf = (schema: string, relation: string): ObjectName => ({
+	schema: identifierOf(identity.schema(parsedSchemaName(schema))),
+	name: identifierOf(identity.table(parsedName(relation)))
 })
 
 /** What the specification gives a case (the module's property). */
@@ -155,7 +154,7 @@ const expectedOf = (c: LookupCase): Outcome => {
 	return c.holding === "whole"
 		? {
 				kind: "compiled",
-				named: [wholeView("Notes", "note"), wholeView("Notes", "note")]
+				named: [tableOf("Notes", "Note"), tableOf("Notes", "Note")]
 			}
 		: {
 				kind: "refused",
@@ -184,7 +183,7 @@ export const aBorrowLooksUpOnlyARelationItsRoleReadsEveryRowOf = property.exhaus
 			"a put of a note seen at a visit",
 			"a document's put past a sealed read",
 			"a document's delete past a sealed read",
-			"a lookup by the whole view",
+			"a lookup by the table",
 			"a lookup refused"
 		] satisfies ReadonlyArray<Feature>,
 		check: (_, k: Case<Feature>) => (c) =>
@@ -213,16 +212,22 @@ export const aBorrowLooksUpOnlyARelationItsRoleReadsEveryRowOf = property.exhaus
 				if (expected.kind === "refused") {
 					k.note("a lookup refused")
 				} else if (expected.kind === "compiled" && Arr.isReadonlyArrayNonEmpty(expected.named)) {
-					k.note("a lookup by the whole view")
+					k.note("a lookup by the table")
 				}
 			}),
 		box: "notes on a tenant's documents under Docs, the member holding Note whole, narrowed away or named by its query entry, inserting, putting or deleting a note, the put's arbitration under the entry's row policy; a put of a note through a query entry of the notes whose visit, named by a payload field, is present, Note held whole beside it or narrowed away; an insert of Item, held and written whole, whose probe binds a selection key's law column; an insert of a crew's item through a query entry of every item, counting the crew's items, Item held whole beside it or narrowed away; and a put or a delete of a document through a query entry of the documents no share names, Share a relation no role writes under Docs, Doc held through the entry alone",
 		oracle: {
 			kind: "specification",
-			name: "a borrow's lookup reads every row of its relation, by the role's whole view, or the write is refused beyond its role (core/certificate.ts KeySite, core/errors.ts RoleAccess lookup); a written relation is never looked up at its probe's key (analysis/isolation/borrows.ts memberBorrows looksUpWritten); a read sealed whatever lock the call holds takes no borrow and is looked up for none (analysis/isolation/seals.ts ReadSeal); the role's row policy over the row an ON CONFLICT meets refuses it and keys nothing (program/isolation/extract.ts memberFacts)"
+			name: "a borrow's lookup reads every row of its relation, from the table of a relation its role holds whole, or the write is refused beyond its role (core/certificate.ts KeySite, core/errors.ts RoleAccess lookup); a written relation is never looked up at its probe's key (analysis/isolation/borrows.ts memberBorrows looksUpWritten); a read sealed whatever lock the call holds takes no borrow and is looked up for none (analysis/isolation/seals.ts ReadSeal); the role's row policy over the row an ON CONFLICT meets refuses it and keys nothing (program/isolation/extract.ts memberFacts)"
 		},
 		kept: [],
 		kills: [
+			{
+				file: "packages/engine/src/physical/ddl/names.ts",
+				original: '\t\t\tif (view?.kind === "query") {\n',
+				replacement: "\t\t\tif (view !== undefined) {\n",
+				why: "A relation the role holds whole read through its whole view: the insert's and the delete's lookups of Note under the whole holding name Note's view in Notes's schema of whole views, not its table, where a role reads a relation it holds whole from its table."
+			},
 			{
 				file: "packages/engine/src/write/program/compile.ts",
 				original:
