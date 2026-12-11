@@ -246,6 +246,7 @@ import {
 	storedAt
 } from "#compiler/write/probe.ts"
 import { raised, refusalRank, refusalRef, type SourcedArm } from "#compiler/write/refusal.ts"
+import { actionReach, lawReach, type Restricting, storedInsert } from "#compiler/write/stored.ts"
 
 /**
  * Where a member relation's appended rows come from:
@@ -493,7 +494,12 @@ export interface PutOwner {
 	readonly families: NonEmptyReadonlyArray<Family>
 	readonly payload:
 		| { readonly kind: "own" }
-		| { readonly kind: "folded"; readonly fields: NonEmptyReadonlyArray<LawField> }
+		| {
+				readonly kind: "folded"
+				readonly fields: NonEmptyReadonlyArray<LawField>
+				/** The put's restricting (write/frontend/schedule.ts FoldedPut). */
+				readonly restricting: Restricting
+		  }
 }
 
 /** One source's appended rows of a member relation, drawn: its rows' CTE and the scan of each family that draws it. */
@@ -576,7 +582,14 @@ export const additionsSql = (
 	/** The puts whose payload the statement writes (PutOwner `payload`), each with its facts. */
 	const folded = putOwners.flatMap((p) =>
 		p.payload.kind === "folded"
-			? [{ relation: p.owner, facts: slots(p.owner.name, p.slot), fields: p.payload.fields }]
+			? [
+					{
+						relation: p.owner,
+						facts: slots(p.owner.name, p.slot),
+						fields: p.payload.fields,
+						reach: actionReach(w, p.owner.name, p.payload.restricting)
+					}
+				]
 			: []
 	)
 	/** Whether the statement merges its writes of each relation (removals.ts mergingOf): its riders' and its own seams,
@@ -826,9 +839,9 @@ export const additionsSql = (
 						lasts: otherLasts,
 						redraws: otherRedraws,
 						puts: new Map(
-							folded.map(({ relation, facts, fields }) => [
+							folded.map(({ relation, facts, fields, reach }) => [
 								relation.name,
-								{ kind: "folded", facts, fields }
+								{ kind: "folded", facts, fields, reach }
 							])
 						)
 					}
@@ -924,7 +937,7 @@ const appendedOf = (
 		const repeated = (): Expr =>
 			storedAt(
 				w,
-				name,
+				lawReach(w, { kind: "appended", member }),
 				atFields(w, name, member.relation.primary.fields, (f) =>
 					col(a, columnAt(facts, fieldColumnKey(f)))
 				),
@@ -996,7 +1009,7 @@ const appendedOf = (
 					)
 					const last = probeGroup(
 						w,
-						of,
+						lawReach(w, { kind: "member", family: c.family }),
 						"last",
 						mapNonEmpty(c.family.group, (g) =>
 							bound(w, of, g.member, col(a, columnAt(facts, fieldColumnKey(g.owner))))
@@ -1743,10 +1756,17 @@ const appendScan = (
 	/** A group's kept count, its stored last member's slot plus one, read by the probe of its last member at `keys`, 0 where
 	 * it holds none. */
 	const storedKept = (keys: ReadonlyArray<Expr>): Expr => {
-		const last = probeGroup(w, name, "last", groupAt(keys), [index], {
-			read: [index],
-			filter: () => []
-		})
+		const last = probeGroup(
+			w,
+			lawReach(w, { kind: "member", family }),
+			"last",
+			groupAt(keys),
+			[index],
+			{
+				read: [index],
+				filter: () => []
+			}
+		)
 		return {
 			kind: "greatest",
 			args: [
@@ -2077,7 +2097,7 @@ const ownerLeft = (
 		const at = installed(w, owner.name, column)
 		const ownerRow = probeKey(
 			w,
-			owner.name,
+			lawReach(w, { kind: "owner", family }),
 			{
 				key: mapNonEmpty(family.group, (g, i) =>
 					bound(w, owner.name, g.owner, defined(keys[i], "a group key"))
@@ -2268,7 +2288,7 @@ const wholeRows = (
 	const read = [...new Set([index, ...keys.map((k) => installed(w, name, columnOf(k)))])]
 	const stored = probeGroup(
 		w,
-		name,
+		lawReach(w, { kind: "member", family }),
 		"group",
 		mapNonEmpty(family.group, (g, i) =>
 			bound(w, name, g.member, col(g1, defined(whole.group[i], "a group column")))
@@ -2420,6 +2440,7 @@ const redrawnUpdate = (
 	updateWithCopies(
 		w,
 		ctes,
+		lawReach(w, { kind: "appended", member }),
 		relation,
 		{
 			update,
@@ -2985,16 +3006,17 @@ const insertOf = (
 			)
 		)
 	ctes.push(
-		cte(insert, {
-			kind: "insert",
-			with: { kind: "none" },
-			table: w.names.relation(name),
-			alias: { kind: "as", name: into },
-			onConflict: { kind: "none" },
-			columns: inserted,
-			source: { kind: "query", query: passed(candidates) },
-			returning
-		})
+		cte(
+			insert,
+			storedInsert(lawReach(w, { kind: "appended", member: d.member }), {
+				with: { kind: "none" },
+				alias: { kind: "as", name: into },
+				onConflict: { kind: "none" },
+				columns: inserted,
+				source: { kind: "query", query: passed(candidates) },
+				returning
+			})
+		)
 	)
 	return {
 		cte: insert,
@@ -3085,7 +3107,7 @@ const appendLasts = (
 			const lastOf = (putKey: ReadonlyArray<Expr>) =>
 				probeGroup(
 					w,
-					memberName,
+					lawReach(w, { kind: "member", family }),
 					"last",
 					mapNonEmpty(family.group, (g, i) =>
 						bound(w, memberName, g.member, defined(putKey[i], "a group key"))

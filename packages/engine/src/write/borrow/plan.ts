@@ -83,7 +83,7 @@ import type { StratumAt } from "#compiler/ir/stratum.ts"
 import { contextSourceOf } from "#compiler/lower/conservative/claims/index.ts"
 import { arraysSource, relationColumns, unchecked } from "#compiler/lower/conservative/context.ts"
 import type { ArraySlot, LockRank, RelationColumn } from "#compiler/lower/conservative/types.ts"
-import type { UnprintedSql, Expr, FromItem } from "#compiler/sql/ast.ts"
+import type { UnprintedSql, Expr, FromItem, FromSource } from "#compiler/sql/ast.ts"
 import {
 	arrays,
 	cast,
@@ -95,7 +95,6 @@ import {
 	operandSelect,
 	operandUnionAll,
 	setOp,
-	table,
 	target
 } from "#compiler/sql/build.ts"
 import { internal, namedQuery } from "#compiler/sql/naming.ts"
@@ -114,6 +113,7 @@ import {
 	type StatementWriting,
 	type WriteStatement
 } from "#compiler/write/insert/statement.ts"
+import { lookupScan } from "#compiler/write/stored.ts"
 
 /** The write context the borrow statements are built in: a compilation's, each statement printed whole. */
 type WriteContext = StatementWriting<UnprintedSql>
@@ -444,7 +444,9 @@ const lookupIn =
 		}
 		const names = source.kind === "table" ? w.names : w.cx.names
 		const alias = w.cx.relationAlias({ kind: "internal", purpose: "learned key" })
-		const at = names.relation(site.relation)
+		/** A key a borrow learns is read whole, the lock's law (write/stored.ts lookupScan). */
+		const item = (): FromSource =>
+			lookupScan(w, site, source.kind === "table" ? "table" : "member", alias)
 		const column = (c: string): Expr => {
 			const named = columns.get(c)
 			return named === undefined
@@ -456,7 +458,7 @@ const lookupIn =
 		}
 		const values = key()
 		return {
-			item: table(at.schema, at.name, alias),
+			item: item(),
 			at: mapNonEmpty(site.keys[0], (f, i) =>
 				eq(column(f.field), defined(values[i], `the value of the key field ${f.field}`))
 			),

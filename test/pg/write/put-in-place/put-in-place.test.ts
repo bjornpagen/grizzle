@@ -53,9 +53,9 @@ export const aPutOfAnExistingKeyUpdatesItsRowInPlaceAHeapOnlyTupleWithNoNewIndex
 			{
 				file: "packages/engine/src/write/put/choose.ts",
 				original:
-					'\t\t\t\t\t\t\t\ttarget: "onConflictDoUpdate",\n\t\t\t\t\t\t\t\treason: "scalarKey",\n\t\t\t\t\t\t\t\tinPlace,\n\t\t\t\t\t\t\t\tarbiter\n',
+					'\t\t\t\t\t\t\t\t\t\ttarget: "onConflictDoUpdate",\n\t\t\t\t\t\t\t\t\t\treason: "scalarKey",\n\t\t\t\t\t\t\t\t\t\tinPlace,\n\t\t\t\t\t\t\t\t\t\tarbiter,\n\t\t\t\t\t\t\t\t\t\twhole: restriction.whole\n',
 				replacement:
-					'\t\t\t\t\t\t\t\ttarget: "deleteThenInsert",\n\t\t\t\t\t\t\t\treason: "rangeKey",\n\t\t\t\t\t\t\t\tdiffering: set\n',
+					'\t\t\t\t\t\t\t\t\t\ttarget: "deleteThenInsert",\n\t\t\t\t\t\t\t\t\t\treason: "rangeKey",\n\t\t\t\t\t\t\t\t\t\tdiffering: set\n',
 				why: "The old lowering of every put but an enumerated one: the displacing DELETE of each changed row and the insert half, which inserts it again, a tuple no HOT chain holds, a new entry in the primary key and a dead tuple each, and two statements where one does."
 			},
 			{

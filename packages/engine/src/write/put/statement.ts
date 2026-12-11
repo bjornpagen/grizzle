@@ -73,6 +73,13 @@ import {
 	uncarriedKeyGenerations,
 	type WriteInput
 } from "#compiler/write/insert/input.ts"
+import {
+	type ActionReach,
+	type Reach,
+	storedDelete,
+	storedInsert,
+	storedUpsert
+} from "#compiler/write/stored.ts"
 
 import {
 	buildStatement,
@@ -209,6 +216,9 @@ export type UpdateStatement<T extends StatementText = UnprintedSql> = PutOf<
 /** A put's spec. A same-key pair within the input raises the law of the relation's primary key. */
 interface PutSpec {
 	readonly relation: WrittenRelation
+	/** Its relation as the action reaches it (write/stored.ts): it updates and displaces only rows the action's entry
+	 * and claims hold. */
+	readonly reach: ActionReach
 	readonly input: WriteInput
 	/** The payload its choice proved it may update in place (`InPlace`). */
 	readonly inPlace: InPlace
@@ -217,12 +227,16 @@ interface PutSpec {
 /** An upsert's spec: the primary key compared for equality that is its ON CONFLICT arbiter. Its insert arm probes the
  * relation's unique objects besides the arbiter. */
 interface UpsertSpec extends PutSpec {
+	/** A whole write's reach (write/stored.ts Whole): its ON CONFLICT DO UPDATE meets every occupant at a key and holds
+	 * none to a membership, so only a write held to none takes it (write/put/choose.ts). */
+	readonly reach: Reach<"whole">
 	readonly arbiter: KeyArbiter
 }
 
 /** The facts a put reads (`factsHead`): its relation and its input. */
 interface PutFacts {
 	readonly relation: WrittenRelation
+	readonly reach: ActionReach
 	readonly input: WriteInput
 }
 
@@ -516,10 +530,8 @@ export const buildUpsert = <T extends StatementText>(
 			},
 			w.names
 		)
-		const insert: Insert = {
-			kind: "insert",
+		const insert: Insert = storedUpsert(spec.reach, {
 			with: { kind: "none" },
-			table: w.names.relation(relation.name),
 			alias: { kind: "as", name: r3 },
 			columns: written.map(column),
 			source: keyOrderedSource(
@@ -574,7 +586,7 @@ export const buildUpsert = <T extends StatementText>(
 					)
 				)
 			]
-		}
+		})
 		ctes.push(cte(r2, insert))
 		const result: UpsertResult = {
 			kind: "upsert",
@@ -725,6 +737,7 @@ export const buildUpdateFrom = <T extends StatementText>(
 		updateWithCopies(
 			w,
 			ctes,
+			spec.reach,
 			relation,
 			{
 				update: r2,
@@ -840,7 +853,7 @@ export const buildUpdateFrom = <T extends StatementText>(
 								...markers(false, true)
 							].map((e) => target(e)),
 							[cteRef(r1)],
-							[not(storedAt(w, relation.name, atFields(w, relation.name, pk, inCol), [], "key"))]
+							[not(storedAt(w, spec.reach, atFields(w, relation.name, pk, inCol), [], "key"))]
 						)
 					])
 		])
@@ -941,15 +954,16 @@ export const buildReplace = <T extends StatementText>(
 				)
 			)
 		ctes.push(
-			cte(r2, {
-				kind: "delete",
-				with: { kind: "none" },
-				table: w.names.relation(relation.name),
-				alias: r3,
-				using: [cteRef(r1)],
-				where: [reach(r3)],
-				returning: [...deleted].map(([key, c]) => targetAs(storedColumn(r3, key), c))
-			})
+			cte(
+				r2,
+				storedDelete(w, spec.reach, {
+					with: { kind: "none" },
+					alias: r3,
+					using: [cteRef(r1)],
+					where: [reach(r3)],
+					returning: [...deleted].map(([key, c]) => targetAs(storedColumn(r3, key), c))
+				})
+			)
 		)
 		const barrier = w.cx.supply.relation(internal("deletions finished"))
 		ctes.push(
@@ -987,47 +1001,49 @@ export const buildReplace = <T extends StatementText>(
 				)
 			)
 		ctes.push(
-			cte(inserted, {
-				kind: "insert",
-				with: { kind: "none" },
-				table: w.names.relation(relation.name),
-				alias: { kind: "as", name: into },
-				onConflict: { kind: "none" },
-				columns: columns.map((c) => installed(w, relation.name, c.column)),
-				source: keyOrderedSource(
-					w,
-					select(
-						provedCore(
-							"keyed",
-							columns.map((c) => target(value(c))),
-							[
-								{
-									kind: "joins",
-									first: cteRefAs(r2, d),
-									steps: [
-										{
-											kind: "on",
-											source: cteRef(r1),
-											on: keyEq(d, (f) => deletedAt(fieldColumnKey(f)), r1, head.inputs.of)
-										},
-										{
-											kind: "cross",
-											source: cteRefAs(barrier, w.cx.supply.relation(internal("after deletions")))
-										}
-									]
-								}
-							],
-							[]
-						)
+			cte(
+				inserted,
+				storedInsert(spec.reach, {
+					with: { kind: "none" },
+					alias: { kind: "as", name: into },
+					onConflict: { kind: "none" },
+					columns: columns.map((c) => installed(w, relation.name, c.column)),
+					source: keyOrderedSource(
+						w,
+						select(
+							provedCore(
+								"keyed",
+								columns.map((c) => target(value(c))),
+								[
+									{
+										kind: "joins",
+										first: cteRefAs(r2, d),
+										steps: [
+											{
+												kind: "on",
+												source: cteRef(r1),
+												on: keyEq(d, (f) => deletedAt(fieldColumnKey(f)), r1, head.inputs.of)
+											},
+											{
+												kind: "cross",
+												source: cteRefAs(barrier, w.cx.supply.relation(internal("after deletions")))
+											}
+										]
+									}
+								],
+								[]
+							)
+						),
+						mapNonEmpty(pk, (f) => asc(col(d, deletedAt(fieldColumnKey(f)))))
 					),
-					mapNonEmpty(pk, (f) => asc(col(d, deletedAt(fieldColumnKey(f)))))
-				),
-				returning: fresh.pairs.map((p) => targetAs(col(into, column(p.field)), p.column))
-			})
+					returning: fresh.pairs.map((p) => targetAs(col(into, column(p.field)), p.column))
+				})
+			)
 		)
 		ownerCopies(
 			w,
 			ctes,
+			spec.reach,
 			relation,
 			changesThrough(relation, (c) => c.kind === "field" && payloadAt.has(fieldColumnKey(c.field))),
 			[],
@@ -1140,12 +1156,12 @@ export const buildReplace = <T extends StatementText>(
  */
 export const buildHeldCheck = (
 	w: StatementWriting<UnprintedSql>,
-	relation: WrittenRelation,
-	input: WriteInput
+	spec: PutFacts
 ): WriteStatement<HeldCheckResult> => {
+	const { relation } = spec
 	const at = `held check ${relation.name}`
 	return buildStatement(w, ownBuild, () => {
-		const { pk, r1, inCol, ctes } = factsHead(w, { relation, input }, at)
+		const { pk, r1, inCol, ctes } = factsHead(w, spec, at)
 		const rv = w.cx.supply.relation(internal("verdicts"))
 		const keys = fieldColumns(pk, (f) => w.cx.supply.column(internal(`key ${f.name}`)))
 		const missing = w.cx.supply.column(internal("missing"))
@@ -1156,7 +1172,7 @@ export const buildHeldCheck = (
 				[
 					...pk.map((f) => targetAs(inCol(f), keys.of(f))),
 					targetAs(
-						not(storedAt(w, relation.name, atFields(w, relation.name, pk, inCol), [], "key")),
+						not(storedAt(w, spec.reach, atFields(w, relation.name, pk, inCol), [], "key")),
 						missing
 					)
 				],
@@ -1193,7 +1209,7 @@ export const buildHeldCheck = (
 			},
 			role: "probe",
 			result: { kind: "heldCheck", relation: relation.name },
-			needs: inputNeeds(input)
+			needs: inputNeeds(spec.input)
 		}
 	})
 }

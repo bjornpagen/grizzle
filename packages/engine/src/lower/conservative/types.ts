@@ -5,7 +5,7 @@ import type { ParamId, StoredRelationName } from "#compiler/core/ids.ts"
 import type { TypeRef } from "#compiler/core/literal.ts"
 import type { DagTemplates } from "#compiler/ir/dag-digest.ts"
 import { type Narrowing, unnarrowed } from "#compiler/ir/narrowing.ts"
-import type { PhysicalNames } from "#compiler/ir/physical.ts"
+import type { PhysicalNames, ColumnNames } from "#compiler/ir/physical.ts"
 import type { FilledRows, LogicalQuery, PageFill, ParamDecl } from "#compiler/ir/products.ts"
 import type {
 	DeltaSide,
@@ -244,6 +244,9 @@ export interface ConservativeOptions {
 	readonly params: ReadonlyArray<ParamDecl>
 	readonly subject: ConservativeSubject
 }
+
+/** A lowering's options as its statements read them (LowerContext `options`): the names but the tables. */
+export type LoweredOptions = Omit<ConservativeOptions, "names"> & { readonly names: ColumnNames }
 
 /**
  * The DAG the conservative lowering reads, the headings it reads of its sources and the root whose result it delivers:

@@ -455,7 +455,7 @@ export const storedColumns = (cx: LowerContext): ReadonlyMap<StoredColumnKey, Sc
 		if (node.kind !== "Base" || node.relationKind !== "relation") {
 			continue
 		}
-		const table = cx.names.relation(node.relation)
+		const table = cx.baseTable(node)
 		for (const c of cx.narrowing.heading(node)) {
 			out.set(storedColumnKey(nameKey(table), cx.names.column(node.relation, c.name)), c.type)
 		}

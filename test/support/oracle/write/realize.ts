@@ -33,6 +33,7 @@ import { emptyNameMap, freshNames } from "#compiler/sql/naming.ts"
 import {
 	buildFillCarriers,
 	type CarrierSource,
+	type FactsSource,
 	type CarrierDeclaring,
 	carrierField,
 	carrierRows,
@@ -80,6 +81,7 @@ import {
 } from "#compiler/write/insert/statement.ts"
 import { buildReplace, buildUpdateFrom, type PutStatement } from "#compiler/write/put/statement.ts"
 import { breachGuard } from "#compiler/write/refusal.ts"
+import { actionReach } from "#compiler/write/stored.ts"
 
 /** Where a carrier around the strata runs: a snapshot's, a delta's. */
 const around: CarrierScope = Object.freeze({ kind: "around" })
@@ -136,7 +138,8 @@ export interface ConservativeWrite {
 }
 
 interface ConservativeWriteOptions {
-	/** The installed names of the relations the statements write. */
+	/** The installed names of the relations the statements write, their tables among them, which its statements reach
+	 * only through write/stored.ts. */
 	readonly names: WriteNames
 	/** The names the members and read-backs read their relations under: reality's own, or a role's views. */
 	readonly reads: PhysicalNames
@@ -175,6 +178,11 @@ const realize = (frontend: WriteFrontend, options: ConservativeWriteOptions): Co
 		binding: costChosen,
 		templates,
 		names: options.names,
+		basis: {
+			base: frontend.schema.definitions(),
+			catalog: evidenceCatalog(frontend),
+			world: options.world
+		},
 		reads: options.reads,
 		params: frontend.params,
 		/** The conservative realization lowers every described member by the conservative baseline. */
@@ -197,17 +205,17 @@ const realize = (frontend: WriteFrontend, options: ConservativeWriteOptions): Co
 	}
 
 	/** 1. The state snapshots of the relations whose deltas a read-back names, each read as the role reads it: through
-	 * the role's view of a whole entry, or, for a relation it writes through a query entry, its table under the role's
-	 * row security, which shows exactly the entry's rows, so the comparison is the entry's own change. */
+	 * the role's view of a whole entry, or, for a relation it writes through a query entry, its stored rows through the
+	 * entry's reach (write/stored.ts), exactly the entry's rows, so the comparison is the entry's own change. */
 	const snapshots = Arr.flatMap(frontend.deltas, (named) => {
 		if (named.kind === "empty") {
 			return []
 		}
-		const { relation, via } = named
+		const { relation } = named
 		const snapshot = relationCarrier(supply, relation)
-		const names = via.kind === "entry" ? options.names : options.reads
-		carry(snapshot, { kind: "relation", relation, names }, around)
-		return [{ relation, snapshot, names }]
+		const read: FactsSource = named
+		carry(snapshot, { kind: "relation", relation, read }, around)
+		return [{ relation, snapshot, read }]
 	})
 
 	for (const [s, { actions, outside, family }] of strataAt(ir.strata)) {
@@ -285,6 +293,7 @@ const realize = (frontend: WriteFrontend, options: ConservativeWriteOptions): Co
 		for (const [i, { action, input }] of actionsAt(placed)) {
 			familyBefore(i)
 			const relation = action.info.relation
+			const reach = actionReach(w, relation.name, action.info)
 			const statement = (built: WriteStatement<InsertResult | DeleteResult> | PutStatement) =>
 				steps.push(
 					Object.freeze({ kind: "action", statement: built, relation, stratum: s, action: i })
@@ -304,10 +313,7 @@ const realize = (frontend: WriteFrontend, options: ConservativeWriteOptions): Co
 						kind: "membership",
 						entry: rows.entry,
 						relation,
-						probes: relation.uniques.probes,
-						base: frontend.schema.definitions(),
-						catalog: evidenceCatalog(frontend),
-						world: options.world.names
+						probes: relation.uniques.probes
 					})
 				}
 			}
@@ -320,8 +326,8 @@ const realize = (frontend: WriteFrontend, options: ConservativeWriteOptions): Co
 					buildInsert(
 						w,
 						spec.of === "insert"
-							? { relation, input, of: "insert", stamps: action.info.stamps }
-							: { relation, input, ...spec }
+							? { relation, reach, input, of: "insert", stamps: action.info.stamps }
+							: { relation, reach, input, ...spec }
 					)
 				)
 			}
@@ -330,7 +336,7 @@ const realize = (frontend: WriteFrontend, options: ConservativeWriteOptions): Co
 					const additions = Arr.flatMap(placed, (b) =>
 						b.action.relation === action.relation && b.action.op !== "delete" ? [b.input] : []
 					)
-					statement(buildExactDelete(w, { relation, input, except: additions }))
+					statement(buildExactDelete(w, { relation, reach, input, except: additions }))
 					break
 				}
 				case "insert":
@@ -355,6 +361,7 @@ const realize = (frontend: WriteFrontend, options: ConservativeWriteOptions): Co
 								statement(
 									buildReplace(w, {
 										relation,
+										reach,
 										input,
 										inPlace: { payload: set },
 										moved,
@@ -367,7 +374,13 @@ const realize = (frontend: WriteFrontend, options: ConservativeWriteOptions): Co
 								)
 							}
 							statement(
-								buildUpdateFrom(w, { relation, input, inPlace: { payload: set }, missing: "left" })
+								buildUpdateFrom(w, {
+									relation,
+									reach,
+									input,
+									inPlace: { payload: set },
+									missing: "left"
+								})
 							)
 						}
 					} else {
@@ -380,7 +393,7 @@ const realize = (frontend: WriteFrontend, options: ConservativeWriteOptions): Co
 							...(payload.kind === "keyed" ? payload.fields : [])
 						]
 						if (isNonEmpty(differing)) {
-							statement(buildDisplacingDelete(w, { relation, input, differing }))
+							statement(buildDisplacingDelete(w, { relation, reach, input, differing }))
 						}
 						precheck()
 					}
@@ -394,11 +407,11 @@ const realize = (frontend: WriteFrontend, options: ConservativeWriteOptions): Co
 
 	/** 3. The deltas by state comparison. */
 	const deltas: Record<string, DeltaCarriers> = {}
-	for (const { relation, snapshot, names } of snapshots) {
+	for (const { relation, snapshot, read } of snapshots) {
 		const added = relationCarrier(supply, relation)
-		carry(added, { kind: "difference", side: "added", relation, names, snapshot }, around)
+		carry(added, { kind: "difference", side: "added", relation, read, snapshot }, around)
 		const removed = relationCarrier(supply, relation)
-		carry(removed, { kind: "difference", side: "removed", relation, names, snapshot }, around)
+		carry(removed, { kind: "difference", side: "removed", relation, read, snapshot }, around)
 		deltas[relation.name] = Object.freeze({ added, removed })
 	}
 	for (const named of frontend.deltas) {

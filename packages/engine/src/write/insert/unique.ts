@@ -59,6 +59,7 @@ import {
 } from "#compiler/write/insert/statement.ts"
 import { atObject, atRow, storedAt, withinRow } from "#compiler/write/probe.ts"
 import { type ArmRefusal, type RefusalArm, refusalRank } from "#compiler/write/refusal.ts"
+import { lawReach } from "#compiler/write/stored.ts"
 
 /** The unique objects of a relation an insert meets: its arbiter, the primary key; every object
  * besides it, in law order, probed or not, on which a 23505 or 23P01 aborts the apply; the objects an insert of
@@ -773,9 +774,9 @@ const pairedFacts = (
  * at a key the unique index arbitrates across units, or a racer outside every unit. The unique check orders the two in
  * commit order, the racer first, so the violation is an unseen occupant (statement.ts InsertResult `unseen`), a
  * TransientFailure, and the call run again reads the racer's fact: a repeat, or the object's law. Through a
- * role's query entry, row security hides every fact outside the entry from the probe, and the entry's precheck refuses
- * those first, at every key and every object no key subsumes (`OutsideProbe`), so there too only a concurrent commit
- * remains.
+ * role's query entry, the probe reads every fact of the relation, as the object's law does, and the entry's precheck
+ * refuses a fact outside the entry there first, at every key and every object no key subsumes (`OutsideProbe`), so there
+ * too only a concurrent commit remains.
  *
  * The objects are a relation's unique objects other than its arbiter, and a range arbiter whose pairs are the
  * statement's: a declared
@@ -822,7 +823,7 @@ export const buildProbe = (w: WriteContext, spec: ProbeSpec): ProbeSql | undefin
 								not(
 									storedAt(
 										w,
-										relation.name,
+										lawReach(w, { kind: "unique", relation }),
 										atObject(w, relation.name, requested.arbiter, fact),
 										[],
 										"arbiter"
@@ -830,7 +831,13 @@ export const buildProbe = (w: WriteContext, spec: ProbeSpec): ProbeSql | undefin
 								)
 							])
 				],
-				storedAt(w, relation.name, atObject(w, relation.name, check, fact), [], "arbiter")
+				storedAt(
+					w,
+					lawReach(w, { kind: "unique", relation }),
+					atObject(w, relation.name, check, fact),
+					[],
+					"arbiter"
+				)
 			)
 		),
 		of: fact
@@ -855,7 +862,13 @@ export const buildProbe = (w: WriteContext, spec: ProbeSpec): ProbeSql | undefin
 											const row = atRow(w, relation, pairs.repeatsAt, rows.of)
 											return {
 												kind: "ranked",
-												by: storedAt(w, relation.name, row.access, row.equal, "arbiter")
+												by: storedAt(
+													w,
+													lawReach(w, { kind: "unique", relation }),
+													row.access,
+													row.equal,
+													"arbiter"
+												)
 											} as const
 										})()
 									: unranked

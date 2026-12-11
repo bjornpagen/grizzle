@@ -1,8 +1,8 @@
 import type { TypeRef } from "#compiler/core/literal.ts"
 import { topoOrder } from "#compiler/ir/dag.ts"
 import { type Narrowing, unnarrowed } from "#compiler/ir/narrowing.ts"
-import { fieldColumnType, type PhysicalNames } from "#compiler/ir/physical.ts"
-import type { RelDag } from "#compiler/ir/rel.ts"
+import { type ColumnNames, fieldColumnType, type PhysicalNames } from "#compiler/ir/physical.ts"
+import type { NodeOf, RelDag } from "#compiler/ir/rel.ts"
 import {
 	type Cte,
 	type Expr,
@@ -28,14 +28,15 @@ import { inertVisitor, visitSelect } from "#compiler/sql/transform.ts"
 export const installedColumns = (
 	dag: RelDag,
 	narrowing: Narrowing,
-	names: PhysicalNames
+	names: ColumnNames,
+	tableOf: (node: NodeOf<"Base">) => { readonly schema: string; readonly name: string }
 ): ReadonlyMap<StoredColumnKey, TypeRef> => {
 	const out = new Map<StoredColumnKey, TypeRef>()
 	for (const node of topoOrder(dag)) {
 		if (node.kind !== "Base" || node.relationKind === "world") {
 			continue
 		}
-		const table = names.relation(node.relation)
+		const table = tableOf(node)
 		for (const c of narrowing.heading(node)) {
 			out.set(
 				storedColumnKey(nameKey(table), names.column(node.relation, c.name)),
@@ -241,7 +242,10 @@ export const deliveredTypes = (
 	dag: RelDag,
 	names: PhysicalNames
 ): ((position: number) => TypeRef | undefined) => {
-	const delivered = new Delivered(query, installedColumns(dag, unnarrowed, names))
+	const delivered = new Delivered(
+		query,
+		installedColumns(dag, unnarrowed, names, (node) => names.relation(node.relation))
+	)
 	return (position) => delivered.body(query.body, position, new Set())
 }
 

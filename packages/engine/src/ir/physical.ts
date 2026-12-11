@@ -109,9 +109,15 @@ export interface EnteredReading {
 export type InstalledNames = PhysicalNames & { readonly claims: VerifiedReading }
 
 /** How the declared names of one schema map to PostgreSQL objects, each qualified by its schema. */
-export interface PhysicalNames {
-	/** The table of a relation, or the table of a stored derived relation. */
+export interface PhysicalNames extends ColumnNames {
+	/** The table of a relation, or the table of a stored derived relation. A write's statements never hold it: they reach
+	 * a stored relation only through write/stored.ts. */
 	readonly relation: (relation: string) => { readonly schema: string; readonly name: RelationIdent }
+}
+
+/** The installed names of an installation but its tables: its columns, types, domains and functions, what a statement
+ * spells a value, a type or an operator by. */
+export interface ColumnNames {
 	readonly column: (relation: string, field: string) => ColumnIdent
 	/**
 	 * A roster's domain, by its declared name: the naming door's (core/identity.ts identity.rosterDomain), what a code
@@ -273,7 +279,7 @@ export type RowAttribute =
  * creates it (physical/ddl/functions.ts), and a call's rows argument casts each element to it.
  */
 export const rowTypeOf = (
-	names: PhysicalNames,
+	names: ColumnNames,
 	schema: TypeSchema,
 	heading: NonEmptyReadonlyArray<{ readonly name: string; readonly type: RowAttribute }>
 ): RowType => {
@@ -355,7 +361,7 @@ export const variantAttributes = (
  * which a roster's domain takes whenever its roster changes; so the composite holds bases, and the variant's domain's
  * CHECK casts each present field to its own type (fieldColumnType), which judges it there (physical/ddl/variants.ts).
  */
-export const variantAttributeType = (names: PhysicalNames, t: ScalarType): ColumnType =>
+export const variantAttributeType = (names: ColumnNames, t: ScalarType): ColumnType =>
 	collated(sessionTypeRef(names, t))
 
 /**
@@ -384,7 +390,7 @@ export const qualifiedType = (name: TypeName): TypeRef => namedType(name.schema,
  * bytes, under the CHECK that admits only live codes' bits: a bare bit(n) would pad or cut a set of another size silently, so no set is ever
  * typed by it.
  */
-export const baseTypeRef = (names: PhysicalNames, t: ScalarType): TypeRef => {
+export const baseTypeRef = (names: ColumnNames, t: ScalarType): TypeRef => {
 	const b = baseOf(t)
 	switch (b.carrier) {
 		case "int2":
@@ -451,7 +457,7 @@ export const baseTypeRef = (names: PhysicalNames, t: ScalarType): TypeRef => {
  * composite some column holds is typed by; a value reaches its stored column through the column's domain, which judges
  * it there.
  */
-export const sessionTypeRef = (names: PhysicalNames, t: ScalarType): TypeRef => {
+export const sessionTypeRef = (names: ColumnNames, t: ScalarType): TypeRef => {
 	const b = baseOf(t)
 	return b.carrier === "bits"
 		? types.bit(codecOf(names.codes, b.roster).width)
@@ -513,7 +519,7 @@ export interface ColumnType {
  * carrier's column, a cast, and a declared function's result as each read of it casts it (lower/conservative/call),
  * that cast being the one check PostgreSQL makes of what the function's body returned.
  */
-export const fieldColumnType = (names: PhysicalNames, t: ScalarType): ColumnType => {
+export const fieldColumnType = (names: ColumnNames, t: ScalarType): ColumnType => {
 	const { domain } = t
 	if (domain !== undefined) {
 		return { type: qualifiedType(names.domain(domain.name)), collation: "default" }
@@ -530,7 +536,7 @@ export const fieldColumnType = (names: PhysicalNames, t: ScalarType): ColumnType
  * roster domain, its codes' range proof; a digest's domain, its length's; a variant's domain, its arms'; or the base
  * type.
  */
-const refinedBase = (names: PhysicalNames, t: ScalarType): TypeRef => {
+const refinedBase = (names: ColumnNames, t: ScalarType): TypeRef => {
 	const b = baseOf(t)
 	switch (b.carrier) {
 		case "code":
@@ -585,12 +591,12 @@ const collated = (type: TypeRef): ColumnType => ({
  *
  * A set's base is its bits domain, which admits NULL as every domain does (sql/print.ts).
  */
-export const lawColumnType = (names: PhysicalNames, t: ScalarType): ColumnType =>
+export const lawColumnType = (names: ColumnNames, t: ScalarType): ColumnType =>
 	collated(baseTypeRef(names, t))
 
 /** A declared domain's base: an inner declared domain, a closed id's roster domain, or the unrefined base type,
  * `text` collated for a refined text base, whose pattern the outer domain's own CHECK carries. */
-export const domainBase = (names: PhysicalNames, base: ScalarType): ColumnType => {
+export const domainBase = (names: ColumnNames, base: ScalarType): ColumnType => {
 	const { domain } = base
 	if (domain !== undefined) {
 		return { type: qualifiedType(names.domain(domain.name)), collation: "default" }

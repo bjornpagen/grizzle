@@ -5,14 +5,10 @@
  *
  * A generation is a pure function of what it installs. Its id G is the first 128 bits of the SHA-256 of the
  * installation's schema, the snapshot it runs against, every flight (its function's name, its input's attributes, what
- * it returns, its body, its advice and the role that calls it) and the flight ABI's version: so a change of any of them
- * is another generation, in another schema, and a build that calls a generation no installation
+ * it returns, its body, its advice and the role that calls it), the writer's grants and the flight ABI's version: so a
+ * change of any of them is another generation, in another schema, and a build that calls a generation no installation
  * holds fails at once, 3F000 or 42883, before anything runs. Nothing of a generation is ever replaced in place: an
- * installation holds every generation a running build may call, and a retire drops the ones none does. The writer's
- * grants are no part of G: they are a function of the flights and of the installation the snapshot fixes (physical/ddl
- * writer.ts writerGrants), so every compile that names a generation of the same flights over the same snapshot names one
- * G, the plan's (which folds the grants over the installation's statements) and a compile from the snapshot alone (which
- * holds none, and installs nothing) alike.
+ * installation holds every generation a running build may call, and a retire drops the ones none does.
  *
  * Its names, each minted once here at the naming door and written verbatim wherever a caller reads them:
  * - its schema `gf_<G>`;
@@ -51,9 +47,12 @@ import { sha256ChunksHex, sha256Hex } from "#compiler/core/sha256.ts"
 import { wellFormed } from "#compiler/core/text.ts"
 import { trusted } from "#compiler/core/trusted.ts"
 import { decodeFormatted } from "#compiler/ir/format-codec.ts"
+import type { PhysicalObject } from "#compiler/ir/products.ts"
 import type { WriterGrant } from "#compiler/physical/ddl/writer.ts"
+import { namedIdent } from "#compiler/physical/obligations/graph.ts"
 import type {
 	GenerationStatement,
+	ManifestStatement,
 	FunctionName,
 	Grant,
 	ObjectName,
@@ -337,7 +336,8 @@ export const flightGeneration = (
 			body: p.source.body.text,
 			advice: p.source.advice,
 			grantee: p.source.grantee
-		}))
+		})),
+		grants: grants.map(writerGrantKey)
 	})
 	const schema = generationSchema(generation)
 	const types = new Map<

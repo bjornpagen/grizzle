@@ -8,7 +8,6 @@ import type { TypeRef } from "#compiler/core/literal.ts"
 import { type FactColumn, factOperand, factSet } from "#compiler/ir/compare.ts"
 import type { RelationInfo } from "#compiler/ir/law.ts"
 import { always } from "#compiler/ir/needs.ts"
-import type { PhysicalNames } from "#compiler/ir/physical.ts"
 import type { CarrierDecl } from "#compiler/ir/products.ts"
 import type { Heading, HeadingColumn, RelNode } from "#compiler/ir/rel.ts"
 import type { ScalarType } from "#compiler/ir/scalar.ts"
@@ -67,6 +66,7 @@ import {
 	type NameSupply,
 	namedQuery
 } from "#compiler/sql/naming.ts"
+import type { NamedDelta } from "#compiler/write/frontend/compile.ts"
 import {
 	buildStatement,
 	type CarrierResult,
@@ -78,6 +78,7 @@ import {
 	type StatementWriting,
 	factHeading
 } from "#compiler/write/insert/statement.ts"
+import { deltaScan } from "#compiler/write/stored.ts"
 
 /**
  * The most columns one table of PostgreSQL holds: a stored relation's table with the tag columns added to it, a view and
@@ -376,41 +377,43 @@ export const carrierRows = (carrier: WriteCarrier): BoundCarrier => ({
  * query, or a share's copy its statement holds as a CTE, which that dispatch reads (write/program/compile.ts); a shared
  * sub-query's copy, lowered through `dispatch`, the dispatch of a statement filling the share's carrier
  * (lower/shapes/share/statements.ts StatementSharing filling), so its own copies are lowered, not read from the carrier
- * it fills; or, for a carrier of a relation's facts (`relationCarrier`), the relation's stored facts, or their
- * difference with a snapshot carrier of the same relation, `added` the stored facts the snapshot lacks and `removed` the
- * reverse. A stored relation is read under `names`: reality's table, a role's view of a whole entry, or, for a relation
- * the role writes through a query entry, its table under the role's row security, which shows exactly the entry's rows.
- * A relation's carriers hold its fields in heading order, so every operand's columns follow the filled carrier's
- * position by position.
+ * it fills; or, for a carrier of a relation's facts (`relationCarrier`), the relation's facts as `read` reads them
+ * (`FactsSource`), or their difference with a snapshot carrier of the same relation, `added` the facts the snapshot
+ * lacks and `removed` the reverse. A relation's carriers hold its fields in heading order, so every operand's columns
+ * follow the filled carrier's position by position.
  */
 export type CarrierSource =
 	| { readonly kind: "node"; readonly node: RelNode }
 	| { readonly kind: "share"; readonly node: RelNode; readonly dispatch: NodeDispatch }
-	| { readonly kind: "relation"; readonly relation: RelationInfo; readonly names: PhysicalNames }
+	| { readonly kind: "relation"; readonly relation: RelationInfo; readonly read: FactsSource }
 	| {
 			readonly kind: "difference"
 			readonly side: "added" | "removed"
 			readonly relation: RelationInfo
-			readonly names: PhysicalNames
+			readonly read: FactsSource
 			readonly snapshot: WriteCarrier
 	  }
 
-/** A relation's facts as a statement reads them: the FROM item over them and each field's column, in heading order. */
+/** Where a relation's facts are read: a read-back's delta relation, as its role reads it (write/stored.ts deltaScan). */
+export type FactsSource = Extract<NamedDelta, { readonly kind: "relation" }>
+
+/** A relation's facts as a statement reads them: the FROM item over them, the conditions every fact it reads meets,
+ * and each field's column, in heading order. */
 interface FactsRead {
 	readonly from: FromItem
+	readonly where: ReadonlyArray<Expr>
 	readonly columns: NonEmptyReadonlyArray<FactColumn>
 }
 
-/** A relation's stored facts, its fields in heading order, read under `names`. */
-const storedFacts = (w: WriteContext, relation: RelationInfo, names: PhysicalNames): FactsRead => {
+/** A relation's facts as `read` reads them (`FactsSource`), its fields in heading order. */
+const storedFacts = (w: WriteContext, relation: RelationInfo, read: FactsSource): FactsRead => {
 	const alias = w.cx.supply.relation({ kind: "internal", purpose: "carrier operand" })
-	return {
-		from: { kind: "table", table: names.relation(relation.name), alias },
-		columns: mapNonEmpty(relation.heading, (f) => ({
-			target: target(col(alias, names.column(relation.name, f.name))),
-			type: f.type
-		}))
-	}
+	const columns = mapNonEmpty(relation.heading, (f) => ({
+		target: target(col(alias, w.names.column(relation.name, f.name))),
+		type: f.type
+	}))
+	const scan = deltaScan(w, read, alias)
+	return { from: scan.source, where: scan.held, columns }
 }
 
 /** A snapshot carrier of `relation`'s facts (`relationCarrier`), its columns in the relation's heading order. */
@@ -422,6 +425,7 @@ const snapshotFacts = (
 	const alias = w.cx.supply.relation({ kind: "internal", purpose: "carrier operand" })
 	return {
 		from: carrierRead(carrier, alias),
+		where: [],
 		columns: mapNonEmpty(relation.heading, (f) => ({
 			target: target(col(alias, carrierField(carrier, f.name).column)),
 			type: f.type
@@ -435,7 +439,7 @@ const keyedFacts = (read: FactsRead): SetCore =>
 		"keyed",
 		read.columns.map((c) => c.target),
 		[read.from],
-		[]
+		read.where
 	)
 
 /**
@@ -458,8 +462,8 @@ const factDifference = (w: WriteContext, left: FactsRead, right: FactsRead): Sel
 		kind: "setOp",
 		op: "EXCEPT",
 		arms: [
-			provedCore("keyed", leftOperand.targets, [left.from], []),
-			provedCore("keyed", rightOperand.targets, [right.from], [])
+			provedCore("keyed", leftOperand.targets, [left.from], left.where),
+			provedCore("keyed", rightOperand.targets, [right.from], right.where)
 		]
 	})
 	return select(
@@ -516,9 +520,9 @@ const fillQuery = (w: WriteContext, carrier: WriteCarrier, source: CarrierSource
 				source.node
 			)
 		case "relation":
-			return select(keyedFacts(storedFacts(w, source.relation, source.names)))
+			return select(keyedFacts(storedFacts(w, source.relation, source.read)))
 		case "difference": {
-			const stored = () => storedFacts(w, source.relation, source.names)
+			const stored = () => storedFacts(w, source.relation, source.read)
 			const snapshot = () => snapshotFacts(w, source.relation, source.snapshot)
 			const [left, right] = source.side === "added" ? [stored, snapshot] : [snapshot, stored]
 			const leftRead = left()

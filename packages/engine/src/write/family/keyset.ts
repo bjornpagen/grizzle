@@ -57,7 +57,6 @@ import {
 	select,
 	setOperation,
 	simpleSelect,
-	table,
 	target,
 	types,
 	groupArray
@@ -66,17 +65,17 @@ import { internal, namedBody, namedQuery } from "#compiler/sql/naming.ts"
 import { identityHooks, transformExpr } from "#compiler/sql/transform.ts"
 import type { WriteContext } from "#compiler/write/insert/statement.ts"
 import { amongHeld } from "#compiler/write/probe.ts"
+import { type Law, lawScan } from "#compiler/write/stored.ts"
 
 /** A field of a family's group: the member's field and the owner primary-key field it names. */
 type GroupPair = Family["group"][number]
 
 export const one = lit.int(1, types.integer)
 
-/** A stored relation's table under an alias. */
-export const tableAs = (w: WriteContext, relation: string, alias: string): FromSource => {
-	const name = w.names.relation(relation)
-	return table(name.schema, name.name, alias)
-}
+/** A stored relation's rows under an alias, as a law reads them (write/stored.ts lawScan): a family's members and
+ * owners, a unit's relations below its root, each held to nothing. */
+export const lawTable = (w: WriteContext, law: Law, alias: string): FromSource =>
+	lawScan(w, law, alias)
 
 /** `value` cast into a column of `type`, as a write stores it. */
 export const written = (w: WriteContext, value: Expr, type: ScalarType): Expr =>
@@ -149,7 +148,7 @@ const bindings = (w: WriteContext, hop: Hop): NonEmptyReadonlyArray<Expr> =>
 
 /** The table a hop reads, under its alias. */
 const hopSource = (w: WriteContext, hop: Hop): FromSource =>
-	tableAs(w, hop.kind === "group" ? hop.family.member.name : hop.relation.name, hop.alias)
+	lawTable(w, { kind: "hop", hop }, hop.alias)
 
 /**
  * The rows one hop reaches from rows outside the query, which its values read, narrowed by `filter`: `SELECT 1 FROM
@@ -544,7 +543,7 @@ export const flaggedRowsAt = (
 	steps: [
 		{
 			kind: "on",
-			source: tableAs(w, flagged.access.relation.name, s),
+			source: lawTable(w, { kind: "flagged", flagged }, s),
 			on: and([rowAt(f, flagged, s), rowsAmong(w, flagged, s)])
 		}
 	]

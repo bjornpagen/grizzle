@@ -141,7 +141,7 @@ import {
 	rowsWhere,
 	statedKey,
 	storedKey,
-	tableAs
+	lawTable
 } from "#compiler/write/family/keyset.ts"
 import type { Shaped } from "#compiler/write/family/scan.ts"
 import type { RowLayout } from "#compiler/write/family/statements.ts"
@@ -163,6 +163,15 @@ import {
 	type WriteContext
 } from "#compiler/write/insert/statement.ts"
 import { installed } from "#compiler/write/probe.ts"
+import {
+	actionReach,
+	heldAt,
+	type Law,
+	lawReach,
+	type Reach,
+	type Restricting,
+	storedDelete
+} from "#compiler/write/stored.ts"
 
 /**
  * How a unit delete's rows name its root relation's rows: a tree's by its root fields (`tree`, its family, whose shape
@@ -192,6 +201,9 @@ export interface UnitDelete {
 	readonly relation: RelationInfo
 	readonly match: UnitMatch
 	readonly source: FamilySource
+	/** What its root's rows are held to, its entry and its claims (write/stored.ts): it deletes only the units whose
+	 * roots they hold, each with every row below it, which its role holds whole (write/frontend/compile.ts). */
+	readonly restricting: Restricting
 }
 
 /**
@@ -258,6 +270,19 @@ export const unitSql = (
 ): FamilyWriteSql => {
 	const params = beginStatement(w)
 	const ctes: Array<Cte> = []
+	/** The law a statement reaches a relation of the units by: a root's, or a relation below one. */
+	const lawOf = (relation: RelationInfo): Law => {
+		const root = units.find((u) => u.relation.name === relation.name)
+		return root === undefined
+			? {
+					kind: "below",
+					below: defined(
+						below.find((b) => b.relation.name === relation.name),
+						`${relation.name}, a relation of the units`
+					)
+				}
+			: { kind: "unit", unit: root }
+	}
 	const slots = slotReader(w, ctes, filled)
 	const doomed = new Map<string, Doomed>()
 	const stored = (alias: string, relation: RelationInfo, field: LawField): Expr =>
@@ -779,10 +804,14 @@ export const unitSql = (
 						steps: [
 							{
 								kind: "on",
-								source: tableAs(w, relation.name, r),
+								source: lawTable(w, lawOf(relation), r),
 								on: eq(rowOf(r), col(d, doomedKeys.row))
 							},
-							{ kind: "on", source: tableAs(w, family.owner.name, o), on: inGroup(family, r, o) }
+							{
+								kind: "on",
+								source: lawTable(w, { kind: "owner", family: family }, o),
+								on: inGroup(family, r, o)
+							}
 						]
 					}
 				],
@@ -818,15 +847,23 @@ export const unitSql = (
 						[
 							{
 								kind: "joins",
-								first: tableAs(w, family.owner.name, o),
+								first: lawTable(w, { kind: "owner", family: family }, o),
 								steps: [
-									{ kind: "on", source: tableAs(w, relation.name, m), on: inGroup(family, m, o) },
+									{
+										kind: "on",
+										source: lawTable(w, lawOf(relation), m),
+										on: inGroup(family, m, o)
+									},
 									{
 										kind: "on",
 										source: cteRefAs(doomedKeys.name, e),
 										on: eq(col(e, doomedKeys.row), rowOf(m))
 									},
-									{ kind: "on", source: tableAs(w, other.owner.name, p), on: inGroup(other, m, p) }
+									{
+										kind: "on",
+										source: lawTable(w, { kind: "owner", family: other }, p),
+										on: inGroup(other, m, p)
+									}
 								]
 							}
 						],
@@ -860,7 +897,11 @@ export const unitSql = (
 						return {
 							row: rowOf(o),
 							steps: [
-								{ kind: "on", source: tableAs(w, family.owner.name, o), on: inGroup(family, c, o) }
+								{
+									kind: "on",
+									source: lawTable(w, { kind: "owner", family: family }, o),
+									on: inGroup(family, c, o)
+								}
 							]
 						}
 					}
@@ -871,9 +912,9 @@ export const unitSql = (
 				[
 					{
 						kind: "joins",
-						first: tableAs(w, relation.name, n),
+						first: lawTable(w, lawOf(relation), n),
 						steps: [
-							{ kind: "on", source: tableAs(w, relation.name, c), on: after(n, c) },
+							{ kind: "on", source: lawTable(w, lawOf(relation), c), on: after(n, c) },
 							{ kind: "on", source: cteRefAs(kept.name, k), on: keptAt(c, k) },
 							...named.steps
 						]
@@ -895,11 +936,11 @@ export const unitSql = (
 								[
 									{
 										kind: "joins",
-										first: tableAs(w, family.owner.name, o),
+										first: lawTable(w, { kind: "owner", family: family }, o),
 										steps: [
 											{
 												kind: "on",
-												source: tableAs(w, relation.name, m),
+												source: lawTable(w, lawOf(relation), m),
 												on: inGroup(family, m, o)
 											},
 											{ kind: "on", source: cteRefAs(kept.name, k), on: keptAt(m, k) }
@@ -978,12 +1019,12 @@ export const unitSql = (
 								steps: [
 									{
 										kind: "on",
-										source: tableAs(w, relation.name, r),
+										source: lawTable(w, lawOf(relation), r),
 										on: eq(rowOf(r), col(o, kept.row))
 									},
 									...owners.map(({ family, alias }) => ({
 										kind: "on" as const,
-										source: tableAs(w, family.owner.name, alias),
+										source: lawTable(w, { kind: "owner", family: family }, alias),
 										on: inGroup(family, r, alias)
 									}))
 								]
@@ -1076,6 +1117,8 @@ export const unitSql = (
 		})
 	}
 	for (const unit of units) {
+		/** The root's rows the delete may reach: those its entry and its claims hold (write/stored.ts). */
+		const reach = actionReach(w, unit.relation.name, unit.restricting)
 		const fields = matchFields(unit.match)
 		const scan = w.cx.supply.relation(internal("unit source scan"))
 		const sourceKeys = fieldColumns(fields, () =>
@@ -1105,7 +1148,7 @@ export const unitSql = (
 						{
 							held,
 							hops: [{ kind: "root", relation: unit.relation, tree: match.shape, alias: t, at }],
-							where: [],
+							where: heldAt(w, reach, t),
 							key,
 							row: rowOf(t)
 						}
@@ -1125,19 +1168,22 @@ export const unitSql = (
 						{
 							held,
 							hops: [{ kind: "stated", relation: unit.relation, alias: t, at }],
-							where: isNonEmpty(rest)
-								? [
-										factEq(
-											{
-												fields: rest,
-												typeOf: (f) => f.type,
-												left: (f) => stored(t, unit.relation, f),
-												right: at
-											},
-											w.names
-										)
-									]
-								: [],
+							where: [
+								...(isNonEmpty(rest)
+									? [
+											factEq(
+												{
+													fields: rest,
+													typeOf: (f) => f.type,
+													left: (f) => stored(t, unit.relation, f),
+													right: at
+												},
+												w.names
+											)
+										]
+									: []),
+								...heldAt(w, reach, t)
+							],
 							key,
 							row: rowOf(t)
 						}
@@ -1189,6 +1235,15 @@ export const unitSql = (
 			])
 		}
 	}
+	/** Each relation's rows as the delete reaches them: a root's through its action's reach, held to its entry and its
+	 * claims, every relation below a root through the law's, the units' own rows (write/frontend/compile.ts refuses a
+	 * relation below a root its role writes through a query entry). */
+	const unitReach = (relation: RelationInfo): Reach => {
+		const root = units.find((u) => u.relation.name === relation.name)
+		return root === undefined
+			? lawReach(w, lawOf(relation))
+			: actionReach(w, relation.name, root.restricting)
+	}
 	const returnings = mapNonEmpty(unitRelations(units, below), (relation): FamilyReturning => {
 		const found = doomedOf(doomed, relation.name)
 		const t = w.cx.supply.relation(internal(`unit delete ${relation.name}`))
@@ -1199,15 +1254,16 @@ export const unitSql = (
 		}))
 		const del = w.cx.supply.relation(internal("unit delete"))
 		ctes.push(
-			cte(del, {
-				kind: "delete",
-				with: { kind: "none" },
-				table: w.names.relation(relation.name),
-				alias: t,
-				using: [cteRefAs(found.removed.name, k)],
-				where: [rowAt(k, found.removed, t), rowsAmong(w, found.removed, t)],
-				returning: returned.map((x) => targetAs(stored(t, relation, x.field), x.alias))
-			})
+			cte(
+				del,
+				storedDelete(w, unitReach(relation), {
+					with: { kind: "none" },
+					alias: t,
+					using: [cteRefAs(found.removed.name, k)],
+					where: [rowAt(k, found.removed, t), rowsAmong(w, found.removed, t)],
+					returning: returned.map((x) => targetAs(stored(t, relation, x.field), x.alias))
+				})
+			)
 		)
 		return {
 			cte: del,

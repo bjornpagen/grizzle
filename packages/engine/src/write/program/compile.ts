@@ -42,7 +42,7 @@ import { isSequence, isTreeOf } from "#compiler/ir/family.ts"
 import { groupStartOf, familyDrawn } from "#compiler/ir/fill.ts"
 import { type ColumnKey, fieldColumnKey, familyKey, type RelationInfo } from "#compiler/ir/law.ts"
 import { unnarrowed } from "#compiler/ir/narrowing.ts"
-import { type PhysicalNames, sessionTypeRef } from "#compiler/ir/physical.ts"
+import { type ColumnNames, type PhysicalNames, sessionTypeRef } from "#compiler/ir/physical.ts"
 import {
 	type CallerParamDecl,
 	type ClockParamDecl,
@@ -267,6 +267,7 @@ import {
 	restatedWrite,
 	type WritePlan
 } from "#compiler/write/schedule/plan.ts"
+import { actionReach, type StoredBasis, wholeReach } from "#compiler/write/stored.ts"
 
 /**
  * What a write's compile reads before its lock plan: every option but its LockPlan (`CompileWriteOptions` `locks`).
@@ -840,7 +841,11 @@ const familyProgram = (
 										payload:
 											folded === undefined
 												? { kind: "own" }
-												: { kind: "folded", fields: folded.payload }
+												: {
+														kind: "folded",
+														fields: folded.payload,
+														restricting: folded.restricting
+													}
 									}
 								]
 							: []
@@ -1138,7 +1143,7 @@ export const placeReadBack = (
  * compiled write's plan, holding it, would keep alive.
  */
 const sessionTyping =
-	(names: PhysicalNames): CarrierTyping =>
+	(names: ColumnNames): CarrierTyping =>
 	(t) =>
 		sessionTypeRef(names, t)
 
@@ -1172,8 +1177,6 @@ interface Lowering {
 	readonly parts: StatementShare<UnprintedSql>
 	/** The carrier each carried bound input's InputSets read, the read-backs' as the members' (WriteLowering `bound`). */
 	readonly bound: BoundCarrierOf
-	/** What every check of the write's statements reads of its schema (CheckBasis). */
-	readonly checks: CheckBasis
 }
 
 /**
@@ -1516,7 +1519,7 @@ const optimizedPlacement = (
 	lowering: Lowering,
 	options: CompileWriteOptions
 ): { readonly builder: ArtifactBuilder; readonly families: ReadonlyArray<FamilyPlacement> } => {
-	const { w, sharing, state, checks } = lowering
+	const { w, sharing, state } = lowering
 	const b = newBuilder(w.cx.names.codes)
 	/**
 	 * A statement built by `build`, which begins its statement afresh in the shape state, with names and placeholders
@@ -1783,7 +1786,7 @@ const optimizedPlacement = (
 			}
 			case "check": {
 				placed(
-					() => buildEntryCheck(w, step.input, entryCheckOf(step.check, checks, options.world)),
+					() => buildEntryCheck(w, step.input, entryCheckOf(step.check)),
 					(statement) => ({
 						kind: "check",
 						stratum: step.stratum,
@@ -1795,7 +1798,12 @@ const optimizedPlacement = (
 			}
 			case "held": {
 				placed(
-					() => buildHeldCheck(w, step.relation, step.input),
+					() =>
+						buildHeldCheck(w, {
+							relation: step.relation,
+							reach: actionReach(w, step.relation.name, step.restricting),
+							input: step.input
+						}),
 					(statement) => ({
 						kind: "held",
 						stratum: step.stratum,
@@ -1818,7 +1826,7 @@ const optimizedPlacement = (
 							mapNonEmpty(admits, (a) => ({
 								relation: a.relation,
 								input: a.input,
-								checks: a.checks.map((check) => actionEntryCheckOf(check, checks, options.world)),
+								checks: a.checks.map((check) => actionEntryCheckOf(check)),
 								carrier: a.carrier
 							}))
 						),
@@ -2063,28 +2071,37 @@ const riddenSingle = (
 /** Every side of a delta, in the order a statement names their CTEs. */
 const deltaSides: ReadonlyArray<DeltaSide> = ["added", "removed", "met"]
 
-/** The statement of one planned write op, its text the context's (StatementWriting). */
+/** The statement of one planned write op, its text the context's (StatementWriting), reaching its relation as its
+ * action does (write/stored.ts actionReach). */
 const buildWriteOp = <T extends StatementText>(
 	w: StatementWriting<T>,
 	step: PlannedWrite
 ): ModifyingStatement<InsertResult, T> | ModifyingStatement<DeleteResult, T> | PutStatement<T> => {
 	const { relation, input } = step
+	const reach = actionReach(w, relation.name, step.restricting)
 	switch (step.op) {
 		case "insert":
-			return buildInsert(w, { relation, input, of: "insert", stamps: step.stamps })
+			return buildInsert(w, { relation, reach, input, of: "insert", stamps: step.stamps })
 		case "exactDelete":
-			return buildExactDelete(w, { relation, input, except: step.except })
+			return buildExactDelete(w, { relation, reach, input, except: step.except })
 		case "anchoredDelete":
-			return buildAnchoredDelete(w, { relation, anchor: step.anchor })
+			return buildAnchoredDelete(w, { relation, reach, anchor: step.anchor })
 		case "displace":
-			return buildDisplacingDelete(w, { relation, input, differing: step.differing })
+			return buildDisplacingDelete(w, { relation, reach, input, differing: step.differing })
 		case "putInsert":
-			return buildInsert(w, { relation, input, of: "put", half: step.half })
+			return buildInsert(w, { relation, reach, input, of: "put", half: step.half })
 		case "upsert":
-			return buildUpsert(w, { relation, input, inPlace: step.inPlace, arbiter: step.arbiter })
+			return buildUpsert(w, {
+				relation,
+				reach: wholeReach(w, relation.name, step.whole),
+				input,
+				inPlace: step.inPlace,
+				arbiter: step.arbiter
+			})
 		case "updateFrom":
 			return buildUpdateFrom(w, {
 				relation,
+				reach,
 				input,
 				inPlace: step.inPlace,
 				missing: step.missing
@@ -2092,6 +2109,7 @@ const buildWriteOp = <T extends StatementText>(
 		case "replace":
 			return buildReplace(w, {
 				relation,
+				reach,
 				input,
 				inPlace: step.inPlace,
 				moved: step.moved,
@@ -2144,57 +2162,39 @@ const writeFacts = (
 	return { facts, certificates }
 }
 
-/** What every check of a write's statements reads of its schema (write/entry/precheck.ts EntryCheck `base`,
+/** What every check of a write's statements reads of its schema (write/stored.ts StoredBasis `base`,
  * `catalog`), made once for its compile: the base its filters and its memberships' owners read, checked, and the
  * catalog they are lowered against, which the write's placement proves its keys by too (placementOf). */
-type CheckBasis = Pick<ActionEntryCheck, "base" | "catalog">
+type CheckBasis = Pick<StoredBasis, "base" | "catalog">
 
-/** The check a planned check of a query entry builds: its membership against the base, under the role's names, which
- * the write is compiled as (`world`), or the refusal of a whole addition. A membership check exists only in a role's
- * compilation, whose frontend wrote a query entry, and is of the role's world (`preparedOver`): the frontend reads no
- * installed name, so the names are the compile's, never its frontend's. */
-const entryCheckOf = (check: PlannedCheck, basis: CheckBasis, world: WriteWorld): EntryCheck => {
+/** The check a planned check builds: an action's (`actionEntryCheckOf`), or the refusal of a whole addition. */
+const entryCheckOf = (check: PlannedCheck): EntryCheck => {
 	switch (check.kind) {
 		case "outside":
 			return check
 		case "claimed":
 		case "membership":
-			return actionEntryCheckOf(check, basis, world)
+			return actionEntryCheckOf(check)
 	}
 }
 
-/** The check a planned check of an action's facts builds (`entryCheckOf`). */
-const actionEntryCheckOf = (
-	check: ActionCheck,
-	basis: CheckBasis,
-	world: WriteWorld
-): ActionEntryCheck => {
+/** The check a planned check of an action's facts builds (`entryCheckOf`), its membership rendered against the write
+ * context's access (write/stored.ts). */
+const actionEntryCheckOf = (check: ActionCheck): ActionEntryCheck => {
 	switch (check.kind) {
 		case "claimed":
 			return {
 				kind: "claimed",
 				membership: check.membership,
 				entry: check.entry,
-				relation: check.relation,
-				base: basis.base,
-				catalog: basis.catalog
+				relation: check.relation
 			}
 		case "membership":
-			switch (world.kind) {
-				case "reality":
-					return defect(
-						`the membership check of ${check.entry.entry} in reality's write: only a role's front end makes one (preparedOver)`
-					)
-				case "role":
-					return {
-						kind: "membership",
-						entry: check.entry,
-						relation: check.relation,
-						probes: check.probes,
-						base: basis.base,
-						catalog: basis.catalog,
-						world: world.names
-					}
+			return {
+				kind: "membership",
+				entry: check.entry,
+				relation: check.relation,
+				probes: check.probes
 			}
 	}
 }
@@ -2356,9 +2356,9 @@ const compileAt = (write: PreparedWrite, locks: LockPlan): CompiledWrite => {
 		sharing,
 		bound: (param) => bound.get(param),
 		parts: new StatementShare<UnprintedSql>(),
-		checks,
 		w: writeContext(restated.frontend.ir.dag, {
 			names: options.names,
+			basis: { base: checks.base, catalog: checks.catalog, world: options.world },
 			reads: options.reads,
 			params: frontend.params,
 			dispatch: sharing.dispatch,

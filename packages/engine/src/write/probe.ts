@@ -40,6 +40,7 @@ import {
 import { internal } from "#compiler/sql/naming.ts"
 import { writtenSublink } from "#compiler/sql/written.ts"
 import type { WriteContext } from "#compiler/write/insert/statement.ts"
+import { probeOf, type Reach } from "#compiler/write/stored.ts"
 
 /** A driven read: its FROM source, and each column it delivers read by its installed name under the source's alias. */
 export interface Driven {
@@ -172,55 +173,65 @@ export const atObject = (
 				placed: placedBy(w, relation, u)
 			}
 
-/** The row of stored `relation` at a key of a driving row, at most one (FromSource `probe` by key), read as a lookup
- * (`key`) or as its statement's insert's arbitration at that key (`arbiter`, sql/ast.ts ProbeBy). */
+/** The row of a stored relation `reach` reaches at a key of a driving row, at most one (FromSource `probe` by key), read
+ * as a lookup (`key`), held to the reach's memberships, or as its statement's insert's arbitration at that key
+ * (`arbiter`, sql/ast.ts ProbeBy), every row there, whose verdict judges a row it meets outside them (write/stored.ts
+ * outsideOf). */
 export const probeKey = (
 	w: WriteContext,
-	relation: string,
+	reach: Reach,
 	access: ProbeAccess,
 	read: NonEmptyReadonlyArray<string>,
 	reads: "key" | "arbiter"
 ): Driven => {
+	const relation = reach.relation
 	const inner = w.cx.supply.relation(internal(`probed ${relation}`))
 	const alias = w.cx.supply.relation(internal(`probed ${relation} row`))
 	const out = delivered(w, alias, read)
 	return {
-		source: {
-			kind: "probe",
-			table: w.names.relation(relation),
-			inner,
-			by: { kind: reads, columns: access.key },
-			filter: access.filter(inner),
-			columns: out.columns,
-			alias
-		},
+		source: probeOf(
+			w,
+			reach,
+			{
+				inner,
+				by: { kind: reads, columns: access.key },
+				filter: access.filter(inner),
+				columns: out.columns,
+				alias
+			},
+			reads === "arbiter" ? "arbiter" : "held"
+		),
 		at: out.at
 	}
 }
 
-/** The rows of stored `relation` in a group of a driving row in `order` (FromSource `probe` by group), or only the last
- * of them (`last`). */
+/** The rows of a stored relation `reach` reaches in a group of a driving row in `order` (FromSource `probe` by group),
+ * or only the last of them (`last`), held to the reach's memberships. */
 export const probeGroup = (
 	w: WriteContext,
-	relation: string,
+	reach: Reach,
 	how: "group" | "last",
 	group: NonEmptyReadonlyArray<ProbeColumn>,
 	order: NonEmptyReadonlyArray<string>,
 	read: DrivenRead
 ): Driven => {
+	const relation = reach.relation
 	const inner = w.cx.supply.relation(internal(`probed ${relation} group`))
 	const alias = w.cx.supply.relation(internal(`probed ${relation} member`))
 	const out = delivered(w, alias, read.read)
 	return {
-		source: {
-			kind: "probe",
-			table: w.names.relation(relation),
-			inner,
-			by: { kind: how, columns: group, order },
-			filter: read.filter(inner),
-			columns: out.columns,
-			alias
-		},
+		source: probeOf(
+			w,
+			reach,
+			{
+				inner,
+				by: { kind: how, columns: group, order },
+				filter: read.filter(inner),
+				columns: out.columns,
+				alias
+			},
+			"held"
+		),
 		at: out.at
 	}
 }
@@ -291,16 +302,16 @@ export const atRow = (
 		}))
 })
 
-/** Whether stored `relation` holds a row where `access` reaches it from the evaluating row, equal there at `equal`:
- * EXISTS over its probe, read as `reads` says (probeKey). */
+/** Whether a stored relation `reach` reaches holds a row where `access` reaches it from the evaluating row, equal there
+ * at `equal`: EXISTS over its probe, read as `reads` says (probeKey). */
 export const storedAt = (
 	w: WriteContext,
-	relation: string,
+	reach: Reach,
 	access: ProbeAccess,
 	equal: ReadonlyArray<Equal>,
 	reads: "key" | "arbiter"
 ): Expr => {
-	const probe = probeKey(w, relation, access, checkedColumns(access.placed, equal), reads)
+	const probe = probeKey(w, reach, access, checkedColumns(access.placed, equal), reads)
 	return checked(w, probe.source, probe.at, equal)
 }
 

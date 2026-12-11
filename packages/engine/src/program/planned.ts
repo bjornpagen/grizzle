@@ -147,7 +147,7 @@ const preparedLoginFrame = [utilityStatement("the fence")] as const
 const loginFrame = [utilityStatement("BEGIN")] as const
 
 /** The statements a refused write sends at the top level as the login beside the frame's: the ROLLBACK its diagnosis
- * flight ends its transaction with (the shell's apply/run.ts unmatchedWitness, hiddenOccupant). */
+ * flight ends its transaction with (the shell's apply/run.ts unmatchedWitness). */
 const refusedLoginFrame = [utilityStatement("a failed flight's ROLLBACK")] as const
 
 /** The statements every call's frame sends at the top level as the role: the prologue's run and COMMIT. */

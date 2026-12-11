@@ -14,7 +14,7 @@ import { compareCodePoints } from "@bjornpagen/grizzle-text/text"
 import { codecOf, codeOf } from "#compiler/ir/codes.ts"
 import type { ScalarExpr } from "#compiler/ir/expr.ts"
 import {
-	type PhysicalNames,
+	type ColumnNames,
 	qualifiedType,
 	variantAttributes,
 	variantAttributeType,
@@ -49,7 +49,7 @@ const variantOf = (expr: ScalarExpr): VariantInfo => {
 /** The attribute of `variant`'s composite its arm `handle`'s field `field` is. */
 const attributeOf = (
 	variant: VariantInfo,
-	names: PhysicalNames,
+	names: ColumnNames,
 	handle: string,
 	field: string
 ): string =>
@@ -98,7 +98,7 @@ const bytesLiteral = (digest: Sha256): Expr =>
 	digestOfHex(lit.text(Sha256.toHex(digest), types.text))
 
 /** The image of one present field `x` of image `part` (scalar/variant-digest.ts): its fixed-width bytes. */
-const fieldImage = (part: DigestPart, x: Expr, type: ScalarType, names: PhysicalNames): Expr => {
+const fieldImage = (part: DigestPart, x: Expr, type: ScalarType, names: ColumnNames): Expr => {
 	switch (part) {
 		case "bool":
 			return call("boolsend", [x])
@@ -156,7 +156,7 @@ const fieldImage = (part: DigestPart, x: Expr, type: ScalarType, names: Physical
  * '' END || …)`, its roster's handles in code point order, each read at its code's bit, so the image reads handles
  * whatever codes an installation gives them.
  */
-const membersImage = (x: Expr, type: ScalarType, names: PhysicalNames): Expr => {
+const membersImage = (x: Expr, type: ScalarType, names: ColumnNames): Expr => {
 	const roster = rosterOf(type)
 	if (roster === undefined) {
 		defect("a set's field holds a roster")
@@ -194,7 +194,7 @@ const endpointsImage = (x: Expr, send: "int4send" | "int8send" | "date_send"): E
  * A variant's identity image (scalar/variant-digest.ts): `sha256(CASE (x)."tag" WHEN <code> THEN <the handle's digest>
  * || <each field's image> … ELSE <elseBytes of the tag> END)`, NULL where `x` is, as no WHEN meets a NULL tag.
  */
-const variantDigest = (variant: VariantInfo, x: Expr, names: PhysicalNames): Expr => {
+const variantDigest = (variant: VariantInfo, x: Expr, names: ColumnNames): Expr => {
 	const layout = variantAttributes(variant, names.codes)
 	const [first, ...rest] = layout.map((arm) => {
 		const images = arm.fields.map((f) =>
@@ -233,7 +233,7 @@ export const variantRecord = (
 	variant: VariantInfo,
 	handle: string,
 	fields: ReadonlyArray<Expr>,
-	names: PhysicalNames
+	names: ColumnNames
 ): Expr => {
 	const layout = variantAttributes(variant, names.codes)
 	const code = defined(
@@ -269,7 +269,7 @@ export const variantRecord = (
 export const lowerVariant = (
 	expr: Extract<ScalarExpr, { readonly kind: "variant" }>,
 	lower: (arg: ScalarExpr) => Expr,
-	names: PhysicalNames
+	names: ColumnNames
 ): Expr => {
 	switch (expr.op.kind) {
 		case "tag":

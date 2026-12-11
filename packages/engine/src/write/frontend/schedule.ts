@@ -7,6 +7,7 @@ import type { ColumnKey, FamilyKey, LawField } from "#compiler/ir/law.ts"
 import type { ActionCore } from "#compiler/ir/write.ts"
 import { type UnitDelete, type UnitBelow, unitRelations } from "#compiler/write/delete/unit.ts"
 import type { FamilySource } from "#compiler/write/insert/input.ts"
+import type { Restricting } from "#compiler/write/stored.ts"
 
 /**
  * One of a stratum's family statements, as the schedule orders it among the stratum's actions: its deletes of whole
@@ -90,6 +91,9 @@ export interface FoldedPut {
 	readonly relation: StoredRelationName
 	readonly slot: ParamId
 	readonly payload: NonEmptyReadonlyArray<LawField>
+	/** What the put's stored rows are held to, its entry and its claims (write/stored.ts): the merged write sets its
+	 * payload only over owners they hold, and refuses each fact whose stored owner lies outside them. */
+	readonly restricting: Restricting
 }
 
 /** The put of `relation` off `slot` whose payload a family additions of a stratum writes (`FoldedPut`), if one does. */

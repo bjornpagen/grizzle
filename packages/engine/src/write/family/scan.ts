@@ -63,7 +63,7 @@ import {
 	monoidSpecs,
 	stepValue
 } from "#compiler/ir/monoid.ts"
-import type { PhysicalNames } from "#compiler/ir/physical.ts"
+import type { ColumnNames } from "#compiler/ir/physical.ts"
 import type { ScalarType } from "#compiler/ir/scalar.ts"
 import { envOf } from "#compiler/lower/conservative/context.ts"
 import { lowerExpr, lowerLiteral } from "#compiler/lower/conservative/expr/index.ts"
@@ -220,7 +220,7 @@ export const sameGroupExprs = (
  * installation's persistent expressions are (deploy/diff/backfill.ts).
  */
 export interface ScanLowering {
-	readonly names: PhysicalNames
+	readonly names: ColumnNames
 	/** A fresh relation name of the statement the scan stands in, of `origin`. */
 	readonly relation: (origin: NameOrigin) => string
 	/** A fresh column name of the statement the scan stands in, of `origin`. */

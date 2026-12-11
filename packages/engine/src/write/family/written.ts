@@ -76,7 +76,7 @@ import {
 	type MergedSource,
 	mergedSources,
 	storedKey,
-	tableAs,
+	lawTable,
 	written
 } from "#compiler/write/family/keyset.ts"
 import {
@@ -103,6 +103,7 @@ import {
 } from "#compiler/write/insert/statement.ts"
 import { bound, type HeldKey, installed, joinedAtKey, probeKey } from "#compiler/write/probe.ts"
 import type { PutResult } from "#compiler/write/put/statement.ts"
+import { lawReach, storedUpdate } from "#compiler/write/stored.ts"
 
 /** An update's rows: each fact after the update and before, a put's update's result. */
 type UpdateResult = Extract<PutResult, { readonly kind: "update" }>
@@ -605,7 +606,7 @@ export const seamRows = (
 						),
 						targetAs(p.successor(m, g), columnAt(shaped, key))
 					],
-					[cteRefAs(p.s.groups.name, g), tableAs(w, name, m)],
+					[cteRefAs(p.s.groups.name, g), lawTable(w, { kind: "member", family: p.f }, m)],
 					[
 						...p.isSeam(m, g),
 						not(typedEq(p.f.count.type, col(m, p.next), p.successor(m, g), w.names))
@@ -735,21 +736,22 @@ export const seamUpdate = (
 	const t = w.cx.supply.relation(internal("seamed member"))
 	const h = w.cx.supply.relation(internal("seamed row"))
 	ctes.push(
-		cte(w.cx.supply.relation(internal("family seam")), {
-			kind: "update",
-			with: { kind: "none" },
-			table: w.names.relation(name),
-			alias: t,
-			set: assignments(
-				w.generation(name),
-				t,
-				mapNonEmpty(held.sets, (s): Assignment => ({ column: s.column, value: col(h, s.value) }))
-			),
-			region: held.region,
-			from: [cteRefAs(held.name, h)],
-			where: joinedAtKey(w, name, t, { name: held.name, at: h }, held.keys),
-			returning: []
-		})
+		cte(
+			w.cx.supply.relation(internal("family seam")),
+			storedUpdate(w, lawReach(w, { kind: "member", family: seams[0].family }), {
+				with: { kind: "none" },
+				alias: t,
+				set: assignments(
+					w.generation(name),
+					t,
+					mapNonEmpty(held.sets, (s): Assignment => ({ column: s.column, value: col(h, s.value) }))
+				),
+				region: held.region,
+				from: [cteRefAs(held.name, h)],
+				where: joinedAtKey(w, name, t, { name: held.name, at: h }, held.keys),
+				returning: []
+			})
+		)
 	)
 }
 
@@ -808,6 +810,7 @@ export const recountUpdate = <L extends RecountedLast>(
 	updateWithCopies(
 		w,
 		ctes,
+		lawReach(w, { kind: "owner", family: lasts[0].family }),
 		owner,
 		{
 			update,
@@ -962,7 +965,7 @@ const seedOf = (
 	const g = w.cx.supply.relation(internal("seeded group"))
 	const member = probeKey(
 		w,
-		name,
+		lawReach(w, { kind: "member", family }),
 		{
 			key: appendNonEmpty(
 				mapNonEmpty(family.group, (f, i) =>

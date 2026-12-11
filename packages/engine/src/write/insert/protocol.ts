@@ -15,7 +15,6 @@ import type {
 	Expr,
 	FromItem,
 	Insert,
-	OnConflict,
 	Select,
 	SetCore,
 	StatementText,
@@ -26,6 +25,7 @@ import { internal, namedBody } from "#compiler/sql/naming.ts"
 import {
 	and,
 	asc,
+	binary,
 	col,
 	continuedAll,
 	cte,
@@ -61,6 +61,13 @@ import {
 	type WriteInput
 } from "#compiler/write/insert/input.ts"
 import { stampedInput } from "#compiler/write/insert/stamp.ts"
+import {
+	type ActionReach,
+	type InsertMeeting,
+	outsideOf,
+	reachKey,
+	storedInsert
+} from "#compiler/write/stored.ts"
 
 import {
 	buildStatement,
@@ -108,6 +115,9 @@ import {
  * arbiter. A conflict witness and a same-key pair raise the law of the relation's primary key, the arbiter's. */
 type InsertSpec = {
 	readonly relation: WrittenRelation
+	/** Its relation as the action reaches it (write/stored.ts): each stored row its arbitration meets outside the
+	 * action's entry or claims refuses the arbiter key's law. */
+	readonly reach: ActionReach
 	readonly input: WriteInput
 } & (
 	| {
@@ -198,18 +208,19 @@ const arbiterAccess = (
 		? atObject(w, relation.name, relation.uniques.arbiter, requested)
 		: atFields(w, relation.name, relation.primary.fields, requested)
 
-/** A stored row of `relation` meets the requested fact at its arbiter (`arbiterAccess`) equal to it at every field of
- * `repeats`: EXISTS over the probe of `relation` there, the fields checked over the row it reaches (probe.ts
- * storedAt). */
+/** A stored row of the relation `reach` reaches meets the requested fact at its arbiter (`arbiterAccess`) equal to it
+ * at every field of `repeats`: EXISTS over the arbitration's probe there, every row at the key, the fields checked over
+ * the row it reaches (probe.ts storedAt). */
 const storedRepeat = (
 	w: WriteContext,
 	relation: WrittenRelation,
+	reach: ActionReach,
 	requested: (f: LawField) => Expr,
 	repeats: ReadonlyArray<LawField>
 ): Expr =>
 	storedAt(
 		w,
-		relation.name,
+		reach,
 		arbiterAccess(w, relation, requested),
 		repeats.map((f) => ({
 			column: w.names.column(relation.name, f.name),
@@ -308,10 +319,10 @@ const payloadOf = (shape: InsertShape): ReadonlyArray<LawField> => {
  * arbiter key an insert meets has a key probe in the entry's precheck (insert/unique.ts RelationUniques.probes), which
  * the borrow rules read as this arbitration asked first (program/isolation/extract.ts CallReads `nothing`). The
  * precheck refuses, on its key's law, a fact outside the entry at a requested key that its snapshot holds, so the
- * INSERT meets no fact the precheck did not read but one committed after the precheck's snapshot, which no NOT EXISTS
- * under row security sees either: row security refuses the DO SELECT that reaches it with a 42501, which the adapter
- * reads as the key law's refusal the precheck gives that fact (packages/grizzle/src/adapter/outcomes
- * hiddenOccupantAt). The variant is chosen by relation and member shape alone (`shapeOf`), the payload being every
+ * INSERT meets no fact the precheck did not read but one committed after the precheck's snapshot, met by its DO SELECT
+ * or withheld: every such row outside the action's entry or its claims, met, a conflict or a change, is refused on the
+ * key's law, witnessed by the requested key (`outsideArms`, write/stored.ts outsideOf), the refusal the precheck gives
+ * that fact, so no outside fact is met, returned or counted unchanged. The variant is chosen by relation and member shape alone (`shapeOf`), the payload being every
  * field the facts state beside the key (input.ts inputStated): the caller's, and a nested owner's sequences' counts and
  * ends, which its facts state with the members they nest, so an owner inserted again with another sequence differs:
  *
@@ -456,7 +467,11 @@ export const buildInsert = <T extends StatementText>(
 	/** The outer SELECT returns complete facts: a read-back and the netting across strata read them, and a unique
 	 * refusal's witness is the requested fact at the object's fields. */
 	const outFields = all
-	const sharing = inputSharing(w.share.inserts, [input], [relation, input, spec.of])
+	const sharing = inputSharing(
+		w.share.inserts,
+		[input],
+		[relation, input, spec.of, ...reachKey(spec.reach)]
+	)
 	return buildStatement(w, sharing, () => {
 		const scan = w.cx.supply.relation(internal("input scan"))
 		const r1 = w.cx.supply.relation(internal("input"))
@@ -553,7 +568,7 @@ export const buildInsert = <T extends StatementText>(
 				: { kind: "verdict", probe, marker: w.cx.supply.column(internal("unique marker")) }
 		const cU = unique.kind === "verdict" ? unique.marker : undefined
 		/** Only the requested facts no stored row withholds (`repeats`). */
-		const unstored = [not(storedRepeat(w, relation, inCol, repeats))]
+		const unstored = [not(storedRepeat(w, relation, spec.reach, inCol, repeats))]
 		/** The refusals that gate every row the statement reads of its requests, the INSERT's and the withheld stored
 		 * facts' alike: the same-key pair and the probe's refusal, each of which the statement raises before any verdict
 		 * of those rows; stated afresh at each place that reads them. */
@@ -577,7 +592,7 @@ export const buildInsert = <T extends StatementText>(
 		 * arbiter key selects every one; a plain one proposes no fact a visible stored row holds the key of (Proposal
 		 * `unstored`), so a row the borrow does not hold off, committed after the snapshot, raises 23505 or 23P01, an
 		 * unseen occupant. */
-		const onConflict: OnConflict =
+		const onConflict: InsertMeeting =
 			arbitrationOf(relation) === "plain"
 				? { kind: "none" }
 				: {
@@ -600,10 +615,8 @@ export const buildInsert = <T extends StatementText>(
 							{ kind: "returning", side: "new", column: column(firstKey) }
 						)
 					}
-		const insert: Insert = {
-			kind: "insert",
+		const insert: Insert = storedInsert(spec.reach, {
 			with: { kind: "none" },
-			table: w.names.relation(relation.name),
 			alias: { kind: "as", name: r3 },
 			columns: [...fields.map(column), ...unread.map(column)],
 			source,
@@ -612,7 +625,7 @@ export const buildInsert = <T extends StatementText>(
 				...all.map((f) => targetAs(col(r3, column(f)), retCol(f))),
 				targetAs(metMarked, metMark)
 			]
-		}
+		})
 		ctes.push(cte(r2, insert))
 		const columns = factHeading(outFields)
 		/** The verdict rows (see `buildInsert`): every row r2 returned, then the same-key pair, then the probe's refusal. */
@@ -691,7 +704,7 @@ export const buildInsert = <T extends StatementText>(
 				case "unstored": {
 					const owner = probeKey(
 						w,
-						relation.name,
+						spec.reach,
 						arbiterAccess(w, relation, inCol),
 						mapNonEmpty(all, column),
 						"arbiter"
@@ -883,8 +896,21 @@ export const buildInsert = <T extends StatementText>(
 					]
 			}
 		}
+		/** The arm of a stored fact it meets outside the action's entry or claims (write/stored.ts outsideOf): every
+		 * verdict row of a stored fact, met, a conflict or a change, read at its fields, refuses the arbiter key's law
+		 * witnessed by the key the request states, as the precheck refuses a fact outside at a requested key, so no
+		 * outside fact is met, changed or returned. Its rank is the conflict's, whose refusal it is, so it wins over a
+		 * put's concurrent change; its membership stands in the arm's WHERE, under the guard's NOT EXISTS, never in a
+		 * verdict's value (write/entry/precheck.ts). */
+		const outsideArms = (): ReadonlyArray<SourcedArm> =>
+			outsideOf(spec.reach, verdictAt).map((outside) => ({
+				from: fromVerdicts,
+				rank: refusalRank.conflict,
+				when: [binary(">", verdict(cV), integer(verdictClass.inserted)), outside],
+				refusal: keyLaw(pk, pkLaw, (f) => verdict(requestedKey.of(f)))
+			}))
 		/** The arms the statement refuses by after its INSERT, none where nothing it meets is refused. */
-		const arms = [...before, ...occupantArms()]
+		const arms = [...before, ...outsideArms(), ...occupantArms()]
 		const guarded = isNonEmpty(arms) ? sourcedRefusalGuard(w.cx, w.names.schema, arms) : undefined
 		if (guarded !== undefined) {
 			ctes.push(guarded.cte)

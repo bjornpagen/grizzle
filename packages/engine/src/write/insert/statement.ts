@@ -11,7 +11,7 @@ import type { HeadName } from "#compiler/ir/instant.ts"
 import { generationOf, type LawField, type RelationInfo } from "#compiler/ir/law.ts"
 import { unnarrowed } from "#compiler/ir/narrowing.ts"
 import type { Needs } from "#compiler/ir/needs.ts"
-import type { PhysicalNames } from "#compiler/ir/physical.ts"
+import type { ColumnNames, PhysicalNames } from "#compiler/ir/physical.ts"
 import type { ParamDecl, StatementRole } from "#compiler/ir/products.ts"
 import type { Heading, KeySet, ValidDag } from "#compiler/ir/rel.ts"
 import { baseOf, regexOf, type ScalarType, sameScalarType } from "#compiler/ir/scalar.ts"
@@ -64,6 +64,7 @@ import { type Emitting, type TextOf, unprintedText } from "#compiler/sql/emit.ts
 import type { TableGeneration } from "#compiler/sql/generation.ts"
 import { type CarrierName, namedQuery, type NameSupplyStart } from "#compiler/sql/naming.ts"
 import type { FieldColumns } from "#compiler/write/defined.ts"
+import { type StoredAccess, type StoredBasis, storedAccess } from "#compiler/write/stored.ts"
 
 /** The installed names a write statement addresses: the query lowering's names plus the installed schema, whose
  * refusal function a refusing statement calls, and each relation's primary key constraint, `<table>__pk`, the named
@@ -347,9 +348,16 @@ export type ModifyingStatement<
 
 /** The state the write builders share: a lowering context, whose naming and placeholder state each statement resets,
  * which lowers described members with its dispatch (the conservative one by default) and resolves PostgreSQL types. */
+/** The installed names a write's statements are built with: every one but the tables, which they reach only through
+ * write/stored.ts (WriteContext `access`). */
+export type StatementNames = Omit<WriteNames, "relation">
+
 export interface WriteContext {
 	readonly cx: LowerContext
-	readonly names: WriteNames
+	readonly names: StatementNames
+	/** The one access its statements reach stored relations through (write/stored.ts): no other name of a table is
+	 * a write's. */
+	readonly access: StoredAccess
 	/** Where a statement's generated names start: r0 and c1 for a statement of its own; past every name the parts before
 	 * it used, for a part of a stratum's single statement, so the parts' names never collide. */
 	readonly start: NameSupplyStart
@@ -382,8 +390,11 @@ export interface StatementWriting<T extends StatementText> extends WriteContext 
 export const ownStatement: NameSupplyStart = Object.freeze({ relationStart: 0, columnStart: 1 })
 
 interface WriteContextOptions {
-	/** The installed names of the relations the statements write. */
+	/** The installed names of the relations the statements write, their tables among them, which the context holds
+	 * only behind its access (write/stored.ts). */
 	readonly names: WriteNames
+	/** What a membership the access holds a row to is rendered against (write/stored.ts StoredAccess). */
+	readonly basis: StoredBasis
 	/** The names the described members' queries read their relations under: reality's own, or a role's views. */
 	readonly reads: PhysicalNames
 	/** The ChangeSet's declared parameters, for a described member's take bound. */
@@ -423,6 +434,7 @@ export const writeContext = (
 	return {
 		cx,
 		names: options.names,
+		access: storedAccess(options.names, options.reads, options.basis),
 		start: ownStatement,
 		text: unprintedText,
 		share: options.share,
@@ -587,7 +599,7 @@ export const isCarried = (field: Pick<LawField, "writing">): boolean =>
  * outside a nesting is a fresh owner's count of a counted family, at 0, an accumulated one, a fresh owner's empty
  * family's end, at its start; none for a field its fact carries.
  */
-export const startOf = (names: PhysicalNames, field: LawField): Expr | undefined => {
+export const startOf = (names: ColumnNames, field: LawField): Expr | undefined => {
 	switch (field.writing.kind) {
 		case "drawn":
 			return lowerLiteral(names, { kind: "int", value: 0n }, field.type)
@@ -649,7 +661,7 @@ export const requestedValue = (
  * generation, which no fact carries.
  */
 export const valuedFields = (
-	names: PhysicalNames,
+	names: ColumnNames,
 	relation: RelationInfo,
 	carried: NonEmptyReadonlyArray<LawField>
 ): NonEmptyReadonlyArray<LawField> => {

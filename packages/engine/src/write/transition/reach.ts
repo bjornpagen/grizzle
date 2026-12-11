@@ -69,6 +69,7 @@ export type Reach =
 const putEffect = (choice: PutChoice): Effect => {
 	switch (choice.target) {
 		case "onConflictDoUpdate":
+		case "updateThenInsert":
 			return { entered: "reaches", step: "reaches", exited: "keysKept" }
 		case "updateFrom":
 			return { entered: "storedKeys", step: "reaches", exited: "keysKept" }

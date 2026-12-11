@@ -24,6 +24,7 @@ import {
 import { type FamilyAt, foldedPut } from "#compiler/write/frontend/schedule.ts"
 import { inPlaceOf, movingFields, payloadOf } from "#compiler/write/frontend/targets.ts"
 import { existingKeysProofOver } from "#compiler/write/put/proof.ts"
+import { restrictionOf, type Whole } from "#compiler/write/stored.ts"
 
 /** Why a put displaces occupants by deletion before its insert half or its split (see `choosePutTargets`): a key
  * holding a range, whose put removes every occupant of its scalars at another range overlapping its own, which no
@@ -61,9 +62,21 @@ export type PutChoice = {
 			readonly reason: "scalarKey"
 			readonly inPlace: InPlace
 			readonly arbiter: KeyArbiter
+			/** Its write's restricting, proved to hold no membership (write/stored.ts Whole): an ON CONFLICT DO UPDATE meets
+			 * every occupant at its key, so a write held to an entry's or its claims' membership never takes it. */
+			readonly whole: Whole
 	  }
 	| {
-			/** An UPDATE ... FROM alone: of a put existingKeysProof proves every row of carries a stored fact's key
+			/** An UPDATE ... FROM, then the insert half, of a scalar put held to a membership (write/stored.ts Restriction
+			 * `held`): its UPDATE updates only the occupants the membership holds, and its insert half refuses the
+			 * arbiter key's law at every other occupant it meets (write/insert/protocol.ts), where an upsert would update
+			 * it. */
+			readonly target: "updateThenInsert"
+			readonly reason: "held"
+			readonly inPlace: InPlace
+	  }
+	| {
+			/** An UPDATE ... FROM alone: of a whole put existingKeysProof proves every row of carries a stored fact's key
 			 * (`existingKeys`), or of an update's put (`heldKeys`), whose statement refuses each row at a key its relation
 			 * holds no row at itself, the update's held check folded into it (write/put/statement.ts buildUpdateFrom). */
 			readonly target: "updateFrom"
@@ -348,21 +361,28 @@ export const choosePutTargets = (frontend: WriteFrontend): ChosenTargets => {
 					if (heldIn(stratum.held, action.relation)) {
 						return chosen({ ...place, target: "updateFrom", reason: "heldKeys", inPlace })
 					}
-					return reads.kind === "described" &&
-						deletions.length === 0 &&
-						existingKeysProof(
-							reads.node,
-							relation,
-							movingFields(relation, set).map((f) => f.name)
-						)
-						? chosen({ ...place, target: "updateFrom", reason: "existingKeys", inPlace })
-						: chosen({
-								...place,
-								target: "onConflictDoUpdate",
-								reason: "scalarKey",
-								inPlace,
-								arbiter
-							})
+					const restriction = restrictionOf(info)
+					switch (restriction.kind) {
+						case "held":
+							return chosen({ ...place, target: "updateThenInsert", reason: "held", inPlace })
+						case "whole":
+							return reads.kind === "described" &&
+								deletions.length === 0 &&
+								existingKeysProof(
+									reads.node,
+									relation,
+									movingFields(relation, set).map((f) => f.name)
+								)
+								? chosen({ ...place, target: "updateFrom", reason: "existingKeys", inPlace })
+								: chosen({
+										...place,
+										target: "onConflictDoUpdate",
+										reason: "scalarKey",
+										inPlace,
+										arbiter,
+										whole: restriction.whole
+									})
+					}
 				})
 			)
 		})

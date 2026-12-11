@@ -233,11 +233,20 @@ const loginOf = (write: Write) => {
 	})
 }
 
-/** Whether a Doc read binds id as the specification says: to a placeholder, or to the doc of a Note read beside it. */
+/**
+ * Whether a Doc read binds id as the specification says: to a placeholder, to the doc of a Note read beside it, or to
+ * the doc of a Note row the statement itself holds (`own`). The last is the put's insert half, the member's statement 4
+ * (INSERT INTO note ... ON CONFLICT (doc, no) DO SELECT, traced on this property's case 0): its refusal CTE holds each
+ * Note row its arbitration met, met or withheld, to MyNote's membership, `EXISTS (SELECT FROM doc WHERE id = <the met
+ * row's doc, the INSERT's RETURNING column> AND org = Tenant.org)`, and refuses one outside on Note's key law
+ * (write/insert/protocol.ts outsideArms, write/stored.ts outsideOf). That read stands under the guard's NOT EXISTS,
+ * bound to the met row, whose doc its arbiter key equates with the request's.
+ */
 const docBound = (reads: ReadonlyArray<ReadFact>, read: ReadFact): boolean => {
 	const by = boundAt(read, "id")
 	return (
 		by?.kind === "param" ||
+		by?.kind === "own" ||
 		((by?.kind === "stored" || by?.kind === "class") &&
 			Arr.every(
 				storedFields(by),
@@ -280,7 +289,7 @@ export const aMembersWriteOfARuleOverAContainedRowBindsTheContainersKeyAtTheRows
 				}),
 			oracle: {
 				kind: "specification",
-				name: "no fault, and every Doc read's id a placeholder or the doc of a Note read beside it"
+				name: "no fault, and every Doc read's id a placeholder, the doc of a Note read beside it, or of a Note row the statement holds"
 			},
 			kept: [],
 			kills: [

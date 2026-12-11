@@ -23,7 +23,7 @@ import type { AdmittedSpelling } from "#compiler/ir/pattern.ts"
 import {
 	fieldColumnType,
 	baseTypeRef as physicalBaseType,
-	type PhysicalNames
+	type ColumnNames
 } from "#compiler/ir/physical.ts"
 import { baseOf, rosterOf, type ScalarType, rangeOf } from "#compiler/ir/scalar.ts"
 import {
@@ -77,7 +77,7 @@ const moneyText = (minor: bigint): string => {
  * The codes of the roster a closed literal of `type` is over. A handle's type is a closed id's and a set's a set's
  * (ir/expr.ts literalProblem), so a type over no roster is a defect.
  */
-const literalCodec = (names: PhysicalNames, type: ScalarType): RosterCodec => {
+const literalCodec = (names: ColumnNames, type: ScalarType): RosterCodec => {
 	const roster = rosterOf(type)
 	if (roster === undefined) {
 		defect(`a closed literal is typed by a roster's type, not ${baseOf(type).carrier}`)
@@ -108,11 +108,7 @@ const literalCodec = (names: PhysicalNames, type: ScalarType): RosterCodec => {
  * handles: a removed handle leaves a hole, so the two differ after any removal. A set is its hex literal at its
  * roster's width (ir/codes.ts handlesHex), X'<digits>' cast to its domain.
  */
-export const lowerLiteral = (
-	names: PhysicalNames,
-	literal: TypedLiteral,
-	type: ScalarType
-): Expr => {
+export const lowerLiteral = (names: ColumnNames, literal: TypedLiteral, type: ScalarType): Expr => {
 	const sqlType = physicalBaseType(names, type)
 	switch (literal.kind) {
 		case "int":
@@ -157,7 +153,7 @@ const exprLabel = (expr: ScalarExpr): string => `expression ${expr.id} (${expr.k
  * one SQL node in both, through the one switch of lowerScalar, and every literal one spelling (lowerLiteral).
  */
 export interface ScalarSite {
-	readonly names: PhysicalNames
+	readonly names: ColumnNames
 	/** Where a refusal of `expr` is reported. */
 	readonly at: (expr: ScalarExpr) => SourceLoc
 	/** A column, VALUE or a parameter, as the site reads it. */
@@ -422,7 +418,7 @@ const simpleCase = (
  * holds a cases is not made again.
  */
 const casesSql = (
-	names: PhysicalNames,
+	names: ColumnNames,
 	expr: ExprOf<"cases">,
 	lower: (a: ScalarExpr) => Expr
 ): Expr => {

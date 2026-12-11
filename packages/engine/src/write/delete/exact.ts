@@ -1,3 +1,4 @@
+import { appendAll } from "@bjornpagen/grizzle-text/base/array"
 import { defect } from "@bjornpagen/grizzle-text/base/invariant"
 import {
 	appendNonEmpty,
@@ -42,6 +43,7 @@ import {
 	type WriteInput
 } from "#compiler/write/insert/input.ts"
 import { type HeldKey, joinedAtKey, keyedAmong } from "#compiler/write/probe.ts"
+import { type ActionReach, heldFirst, reachKey, storedDelete } from "#compiler/write/stored.ts"
 
 import {
 	buildStatement,
@@ -59,6 +61,8 @@ import {
 
 interface DeleteSpec {
 	readonly relation: RelationInfo
+	/** Its relation as the action reaches it (write/stored.ts): only its entry's and its claims' rows are deleted. */
+	readonly reach: ActionReach
 	readonly input: WriteInput
 }
 
@@ -83,6 +87,8 @@ type DeleteMode =
 /** An anchored deletion's spec: the occurrence its member is anchored on. */
 interface AnchoredDeleteSpec {
 	readonly relation: RelationInfo
+	/** Its relation as the action reaches it (DeleteSpec `reach`). */
+	readonly reach: ActionReach
 	readonly anchor: DeleteAnchor
 }
 
@@ -96,10 +102,12 @@ interface DeleteMatch {
 }
 
 /** The deletion statement: the DELETE of `relation` under alias `r3` as the data-modifying CTE `r2`, after the CTEs
- * it reads, returning the complete facts it removed into `returned`, and the outer SELECT of their result texts. */
+ * it reads, through its action's reach, so it deletes only rows the action's entry and claims hold (write/stored.ts),
+ * returning the complete facts it removed into `returned`, and the outer SELECT of their result texts. */
 const deletion = (
 	w: WriteContext,
 	relation: RelationInfo,
+	reach: ActionReach,
 	mode: DeleteResult["mode"],
 	names: { readonly r2: string; readonly r3: string; readonly returned: FieldColumns<string> },
 	match: DeleteMatch,
@@ -108,15 +116,13 @@ const deletion = (
 	const { r2, r3, returned } = names
 	const outFields = keyFirst(relation)
 	const stored = (f: LawField): Expr => col(r3, w.names.column(relation.name, f.name))
-	const del: Delete = {
-		kind: "delete",
+	const del: Delete = storedDelete(w, reach, {
 		with: { kind: "none" },
-		table: w.names.relation(relation.name),
 		alias: r3,
 		using: match.using,
 		where: match.where,
 		returning: returned.pairs.map((p) => targetAs(stored(p.field), p.column))
-	}
+	})
 	const columns = factHeading(outFields)
 	const outer = returnedRows(
 		"keyed",
@@ -198,7 +204,7 @@ const buildDelete = <T extends StatementText>(
 	const sharing = inputSharing(
 		w.share.deletions,
 		[input, ...except],
-		[relation, mode.kind, input, except.length, ...except]
+		[relation, mode.kind, input, ...reachKey(spec.reach), except.length, ...except]
 	)
 	return buildStatement(w, sharing, () => {
 		const scan = w.cx.supply.relation(internal("input scan"))
@@ -265,6 +271,7 @@ const buildDelete = <T extends StatementText>(
 		return deletion(
 			w,
 			relation,
+			spec.reach,
 			mode.kind,
 			{ r2, r3, returned },
 			{
@@ -430,12 +437,19 @@ export const buildAnchoredDelete = <T extends StatementText>(
 				)
 			)
 		}
-		for (const f of anchor.filters) {
-			conditions.push(lowerExpr(w.cx, f.pred, scope))
-		}
+		/** The Filters' predicates read the target row's fields and may raise (a cast, a division): each runs only at a row
+		 * the action's reach holds, so no error shows a row outside its entry or its claims (write/stored.ts heldFirst). */
+		const filtered = heldFirst(
+			w,
+			spec.reach,
+			r3,
+			anchor.filters.map((f) => lowerExpr(w.cx, f.pred, scope))
+		)
+		appendAll(conditions, filtered)
 		return deletion(
 			w,
 			relation,
+			spec.reach,
 			"exact",
 			{ r2, r3, returned },
 			{ leading: [], using: parts.from, where: conditions },

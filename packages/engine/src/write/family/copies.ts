@@ -83,12 +83,12 @@ import {
 	type MergedSource,
 	mergedSources,
 	reachedSource,
-	storedKey,
-	tableAs
+	storedKey
 } from "#compiler/write/family/keyset.ts"
 import { type Read, scannedValue } from "#compiler/write/family/scan.ts"
 import type { WriteContext } from "#compiler/write/insert/statement.ts"
 import { type HeldKey, installed, joinedAtKey } from "#compiler/write/probe.ts"
+import { lawReach, type Reach, scanOf, storedUpdate } from "#compiler/write/stored.ts"
 
 /** One copy an owner axis carries (ir/copies.ts). */
 type Copy = CopyHop["copies"][number]
@@ -155,6 +155,7 @@ export interface LeftRows {
 export const ownerLeft = (
 	w: WriteContext,
 	ctes: Array<Cte>,
+	reach: Reach,
 	relation: RelationInfo,
 	fired: NonEmptyReadonlyArray<FiredHop>,
 	rows: (stored: string) => LeftRows
@@ -190,10 +191,18 @@ export const ownerLeft = (
 	])
 	const reached = left.reach()
 	const leftCte = w.cx.supply.relation(internal("left owner"))
+	const scan = scanOf(w, reach, t)
 	ctes.push(
 		cte(
 			leftCte,
-			select(provedCore("keyed", targets, [tableAs(w, name, t), ...reached.from], reached.where))
+			select(
+				provedCore(
+					"keyed",
+					targets,
+					[scan.source, ...reached.from],
+					[...reached.where, ...scan.held]
+				)
+			)
 		)
 	)
 	return { relation, fired, cte: leftCte, fresh, old }
@@ -235,6 +244,7 @@ const updatedRows =
 export const updateWithCopies = (
 	w: WriteContext,
 	ctes: Array<Cte>,
+	reach: Reach,
 	relation: RelationInfo,
 	at: {
 		readonly update: string
@@ -248,22 +258,24 @@ export const updateWithCopies = (
 	const name = relation.name
 	const b = body(at.alias)
 	ctes.push(
-		cte(at.update, {
-			kind: "update",
-			with: { kind: "none" },
-			table: w.names.relation(name),
-			alias: at.alias,
-			set: assignments(w.generation(name), at.alias, b.set),
-			from: b.from,
-			where: [b.where],
-			returning: at.returning,
-			region: at.region
-		})
+		cte(
+			at.update,
+			storedUpdate(w, reach, {
+				with: { kind: "none" },
+				alias: at.alias,
+				set: assignments(w.generation(name), at.alias, b.set),
+				from: b.from,
+				where: [b.where],
+				returning: at.returning,
+				region: at.region
+			})
+		)
 	)
 	const assigned = new Set(b.set.map((a) => a.column))
 	ownerCopies(
 		w,
 		ctes,
+		reach,
 		relation,
 		changesThrough(relation, (c) => assigned.has(installed(w, name, c))),
 		drawn,
@@ -279,6 +291,7 @@ export const updateWithCopies = (
 export const ownerCopies = (
 	w: WriteContext,
 	ctes: Array<Cte>,
+	reach: Reach,
 	relation: RelationInfo,
 	changes: (column: NativeColumn) => boolean,
 	drawn: ReadonlyArray<Family>,
@@ -286,7 +299,7 @@ export const ownerCopies = (
 ): void => {
 	const fired = firedHops(w, relation.name, changes, drawn)
 	if (isNonEmpty(fired)) {
-		copyWrites(w, ctes, ownerLeft(w, ctes, relation, fired, rows))
+		copyWrites(w, ctes, ownerLeft(w, ctes, reach, relation, fired, rows))
 	}
 }
 
@@ -699,17 +712,18 @@ const copyWrite = (
 	const m = w.cx.supply.relation(internal(`copied ${name}`))
 	const b = heldBody(w, relation, held)(m)
 	ctes.push(
-		cte(w.cx.supply.relation(internal(`copy ${name}`)), {
-			kind: "update",
-			with: { kind: "none" },
-			table: w.names.relation(name),
-			alias: m,
-			set: assignments(w.generation(name), m, b.set),
-			from: b.from,
-			where: [b.where],
-			returning: [],
-			region: { kind: "rows", of: `the members of ${name} of the owners ${held.owners}` }
-		})
+		cte(
+			w.cx.supply.relation(internal(`copy ${name}`)),
+			storedUpdate(w, lawReach(w, { kind: "copy", into: into[0] }), {
+				with: { kind: "none" },
+				alias: m,
+				set: assignments(w.generation(name), m, b.set),
+				from: b.from,
+				where: [b.where],
+				returning: [],
+				region: { kind: "rows", of: `the members of ${name} of the owners ${held.owners}` }
+			})
+		)
 	)
 }
 
@@ -732,6 +746,7 @@ const copyLeft = (
 	return ownerLeft(
 		w,
 		ctes,
+		lawReach(w, { kind: "copy", into: read[0] }),
 		relation,
 		fired,
 		updatedRows(w, relation, heldBody(w, relation, heldOf(w, ctes, relation, read)))

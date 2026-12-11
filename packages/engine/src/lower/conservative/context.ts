@@ -27,7 +27,7 @@ import type { Fold } from "#compiler/ir/fold.ts"
 import type { Narrowing } from "#compiler/ir/narrowing.ts"
 import {
 	baseTypeRef as physicalBaseType,
-	type PhysicalNames,
+	type ColumnNames,
 	qualifiedType
 } from "#compiler/ir/physical.ts"
 import { type FilledRows, filledRowsKey, type ScalarParamDecl } from "#compiler/ir/products.ts"
@@ -55,6 +55,7 @@ import type {
 	ArraySlot,
 	BoundCarrier,
 	ConservativeOptions,
+	LoweredOptions,
 	ConservativeParamSlot,
 	DeclaredParamSlot,
 	MemberParamSlot,
@@ -1289,8 +1290,13 @@ export class LowerContext {
 	 * read of a source's columns, a scan's targets and a reader's names for them, reads them through it.
 	 */
 	readonly narrowing: Narrowing
-	readonly options: ConservativeOptions
-	readonly names: PhysicalNames
+	/** Its options, their names but the tables (`names`). */
+	readonly options: LoweredOptions
+	/** The installed names its statements spell values and types by, but the tables: a statement reads a stored
+	 * relation's table only where the lowering reads its Base (`baseTable`), and a write reaches one only through
+	 * write/stored.ts. */
+	readonly names: ColumnNames
+	readonly #options: ConservativeOptions
 	#shared: Shared
 	#scope: Scope
 
@@ -1306,6 +1312,7 @@ export class LowerContext {
 		this.narrowing = narrowing
 		this.options = options
 		this.names = options.names
+		this.#options = options
 		this.#shared = {
 			supply: new NameSupply(firstStart(options)),
 			statement: { kind: "query", params: new StatementParams<never>() },
@@ -1335,11 +1342,16 @@ export class LowerContext {
 	 * This lowering in `scope`: the same statement and memo, so a subtree lowered in it allocates the statement's
 	 * names and placeholders.
 	 */
+	/** The table, or the role's view, a Base of the DAG reads: the lowering's one read of a stored relation's name. */
+	baseTable(node: NodeOf<"Base">): { readonly schema: string; readonly name: string } {
+		return this.#options.names.relation(node.relation)
+	}
+
 	#within(scope: Scope): LowerContext {
 		const cx = new LowerContext(
 			this.dag,
 			this.narrowing,
-			this.options,
+			this.#options,
 			scope.dispatch,
 			scope.holding,
 			scope.carrying
@@ -2063,7 +2075,7 @@ const paramPattern = (t: ScalarType): RegexRef | undefined =>
  * among them. A closed id's value is no domain's: its column is its roster's domain, which checks a code where it is
  * stored, and a code computed or compared in a query is the smallint it is.
  */
-export const physicalTypeRef = (names: PhysicalNames, t: ScalarType): TypeRef => {
+export const physicalTypeRef = (names: ColumnNames, t: ScalarType): TypeRef => {
 	const { domain } = t
 	if (domain !== undefined) {
 		return qualifiedType(names.domain(domain.name))

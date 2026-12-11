@@ -101,6 +101,7 @@ import {
 	lit,
 	lt,
 	not,
+	exists,
 	notExists,
 	operandSelect,
 	operandUnionAll,
@@ -152,7 +153,7 @@ import {
 	reachedSource,
 	storedAtKeys,
 	storedKey,
-	tableAs,
+	lawTable,
 	written
 } from "#compiler/write/family/keyset.ts"
 import {
@@ -210,7 +211,16 @@ import {
 	type WriteContext
 } from "#compiler/write/insert/statement.ts"
 import { type HeldKey, installed, joinedAtKey, keyedAmong } from "#compiler/write/probe.ts"
-import { refusalRank, sourcedRefusalGuard } from "#compiler/write/refusal.ts"
+import { refusalRank, type SourcedArm, sourcedRefusalGuard } from "#compiler/write/refusal.ts"
+import {
+	type ActionReach,
+	heldAt,
+	lawReach,
+	outsideOf,
+	storedDelete,
+	storedInsert,
+	storedUpdate
+} from "#compiler/write/stored.ts"
 
 /** A member relation a stratum puts or deletes, with what draws its families again. */
 export interface EditedMember {
@@ -685,7 +695,7 @@ const memberWrites = (
 			if (read.kind === "noRow") {
 				continue
 			}
-			const leaves = mergedLeft(w, ctes, node.relation, fired, read)
+			const leaves = mergedLeft(w, ctes, node.prep, fired, read)
 			for (const f of fired) {
 				const into = f.hop.family.member
 				const before = left.get(into.name)
@@ -1249,7 +1259,7 @@ const readEdit = (
 						}),
 						[
 							join(
-								tableAs(w, name, s2),
+								lawTable(w, { kind: "edited", member }, s2),
 								cteRefAs(puts.name, p2),
 								and([
 									at(p2, puts, s2),
@@ -1325,7 +1335,7 @@ const deferringFacts = (
 		const stored = notExists(writtenSublink, () =>
 			simpleSelect(
 				[target(one)],
-				[tableAs(w, memberName, y)],
+				[lawTable(w, { kind: "member", family }, y)],
 				[
 					keyAt,
 					...keyedAmong(w, memberName, y, d.facts.name, shapedHeld(member.relation, d.facts)),
@@ -1456,7 +1466,7 @@ const redraw = (
 			[
 				join(
 					cteRefAs(updated.name, u0),
-					tableAs(w, name, s0),
+					lawTable(w, { kind: "member", family }, s0),
 					and([
 						storedAtKey(s0, memberKeyOf(u0, updated)),
 						...keyedAmong(w, name, s0, updated.name, shapedHeld(member.relation, updated))
@@ -1578,7 +1588,7 @@ const redraw = (
 	const atGroup = (from: FromSource, key: NonEmptyReadonlyArray<Expr>) => {
 		const o = w.cx.supply.relation(internal("overlay owner"))
 		return {
-			from: join(from, tableAs(w, owner.name, o), and(ownerOf(o, key))),
+			from: join(from, lawTable(w, { kind: "owner", family }, o), and(ownerOf(o, key))),
 			reached: o,
 			group: mapNonEmpty(groups.group, (c, i) => [c, defined(key[i], "a group key")] as const)
 		}
@@ -1646,7 +1656,7 @@ const redraw = (
 								[
 									join(
 										cteRefAs(touched.name, t0),
-										tableAs(w, owner.name, o0),
+										lawTable(w, { kind: "owner", family }, o0),
 										and([
 											...ownerOf(o0, tGroup),
 											...keyedAmong(
@@ -1777,7 +1787,13 @@ const redraw = (
 				const inPlace = provedCore(
 					"keyed",
 					rowTargets(m1, g1, col(m1, index)),
-					[join(cteRefAs(groups.name, g1), tableAs(w, name, m1), memberInGroup(m1, g1))],
+					[
+						join(
+							cteRefAs(groups.name, g1),
+							lawTable(w, { kind: "member", family }, m1),
+							memberInGroup(m1, g1)
+						)
+					],
 					[
 						ge(col(m1, index), col(g1, groups.first)),
 						lt(col(m1, index), col(g1, groups.kept)),
@@ -1826,7 +1842,13 @@ const redraw = (
 										)
 									)
 								],
-								[join(cteRefAs(groups.name, g2), tableAs(w, name, m2), memberInGroup(m2, g2))],
+								[
+									join(
+										cteRefAs(groups.name, g2),
+										lawTable(w, { kind: "member", family }, m2),
+										memberInGroup(m2, g2)
+									)
+								],
 								[ge(col(m2, index), col(g2, groups.kept)), ...notRemoved(m2, g2)]
 							)
 						)
@@ -1906,7 +1928,7 @@ const redraw = (
 									},
 									{
 										kind: "on",
-										source: tableAs(w, name, m3),
+										source: lawTable(w, { kind: "member", family }, m3),
 										on: and([
 											...mapNonEmpty(member.relation.primary.fields, (f, i) =>
 												typedEq(
@@ -1949,7 +1971,13 @@ const redraw = (
 								lit.int(1, bigint)
 							)
 						),
-						[join(cteRefAs(groups.name, g1), tableAs(w, name, m1), memberInGroup(m1, g1))],
+						[
+							join(
+								cteRefAs(groups.name, g1),
+								lawTable(w, { kind: "member", family }, m1),
+								memberInGroup(m1, g1)
+							)
+						],
 						[ge(col(m1, index), col(g1, groups.first)), ...notRemoved(m1, g1)]
 					)
 				)
@@ -2081,15 +2109,18 @@ const deleteOf = (
 	}))
 	const del = w.cx.supply.relation(internal("family delete"))
 	ctes.push(
-		cte(del, {
-			kind: "delete",
-			with: { kind: "none" },
-			table: w.names.relation(name),
-			alias: t,
-			using: [cteRefAs(keyset.name, k)],
-			where: [keyedAt(w, k, keyset, t), ...keysetAmong(w, keyset, t)],
-			returning: returned.map((x) => targetAs(col(t, w.names.column(name, x.field.name)), x.alias))
-		})
+		cte(
+			del,
+			storedDelete(w, lawReach(w, { kind: "edited", member: read.member }), {
+				with: { kind: "none" },
+				alias: t,
+				using: [cteRefAs(keyset.name, k)],
+				where: [keyedAt(w, k, keyset, t), ...keysetAmong(w, keyset, t)],
+				returning: returned.map((x) =>
+					targetAs(col(t, w.names.column(name, x.field.name)), x.alias)
+				)
+			})
+		)
 	)
 	return [
 		{
@@ -2263,39 +2294,40 @@ const writesOf = (
 		const into = w.cx.supply.relation(internal("re-inserted table"))
 		const insert = w.cx.supply.relation(internal("family re-insert"))
 		ctes.push(
-			cte(insert, {
-				kind: "insert",
-				with: { kind: "none" },
-				table: w.names.relation(name),
-				alias: { kind: "as", name: into },
-				onConflict: { kind: "none" },
-				columns: columns.map((c) => installed(w, name, c.column)),
-				source: {
-					kind: "query",
-					query: select(
-						provedCore(
-							"keyed",
-							columns.map((c) =>
-								targetAs(
-									written(w, finalOf(a, c.key), c.type),
-									w.cx.supply.column(internal("re-inserted column"))
-								)
-							),
-							[
-								{
-									kind: "joins",
-									first: cteRefAs(written_.name, a),
-									steps: [{ kind: "cross", source: afterDeletions(w, barrier) }]
-								}
-							],
-							replacing.kind === "sequence" ? [replacedAt(a)] : []
+			cte(
+				insert,
+				storedInsert(lawReach(w, { kind: "edited", member }), {
+					with: { kind: "none" },
+					alias: { kind: "as", name: into },
+					onConflict: { kind: "none" },
+					columns: columns.map((c) => installed(w, name, c.column)),
+					source: {
+						kind: "query",
+						query: select(
+							provedCore(
+								"keyed",
+								columns.map((c) =>
+									targetAs(
+										written(w, finalOf(a, c.key), c.type),
+										w.cx.supply.column(internal("re-inserted column"))
+									)
+								),
+								[
+									{
+										kind: "joins",
+										first: cteRefAs(written_.name, a),
+										steps: [{ kind: "cross", source: afterDeletions(w, barrier) }]
+									}
+								],
+								replacing.kind === "sequence" ? [replacedAt(a)] : []
+							)
 						)
+					},
+					returning: returned.map((x) =>
+						targetAs(col(into, w.names.column(name, x.field.name)), x.alias)
 					)
-				},
-				returning: returned.map((x) =>
-					targetAs(col(into, w.names.column(name, x.field.name)), x.alias)
-				)
-			})
+				})
+			)
 		)
 		out.push({
 			cte: insert,
@@ -2313,6 +2345,7 @@ const writesOf = (
 		updateWithCopies(
 			w,
 			ctes,
+			lawReach(w, { kind: "edited", member }),
 			relation,
 			{
 				update,
@@ -2466,7 +2499,7 @@ const recountLasts = (
 				[
 					join(
 						cteRefAs(r.groups.name, g2),
-						tableAs(w, memberName, m),
+						lawTable(w, { kind: "member", family }, m),
 						and([
 							memberInGroup(m, g2),
 							eq(col(m, indexColumn), binary("-", col(g2, r.groups.kept), lit.int(1, bigint)))
@@ -2643,7 +2676,17 @@ interface FoldedFacts {
 	readonly kind: "folded"
 	readonly facts: Shaped
 	readonly fields: NonEmptyReadonlyArray<LawField>
+	/** The put's own reach (write/stored.ts): the write sets its payload only over a stored owner it holds, and its
+	 * target guard refuses each fact whose stored owner lies outside it. */
+	readonly reach: ActionReach
 }
+
+/** `source` held to `reach` at the stored row it reaches (write/stored.ts heldAt): a folded put's payload set only over
+ * the owners its entry and its claims hold. */
+const heldSource = (w: WriteContext, reach: ActionReach, source: MergedSource): MergedSource => ({
+	...source,
+	arm: { ...source.arm, where: [...source.arm.where, ...heldAt(w, reach, source.row)] }
+})
 
 /** A relation's folded put (`FoldedFacts`) as its merged write reads it, or none where no put of it is folded into the statement. */
 type MergedPut = FoldedFacts | { readonly kind: "none" }
@@ -2960,7 +3003,7 @@ interface MergedColumn {
  * changes (written.ts seamRows); each recounted family's last members (`Last`), its own (`recountLasts`) and its other
  * writes'; and its other writes' redraws and folded put.
  */
-interface MergedPrep {
+export interface MergedPrep {
 	readonly relation: RelationInfo
 	readonly settable: ReadonlyArray<RowColumn>
 	readonly own: WrittenRows | { readonly kind: "none" }
@@ -3066,13 +3109,17 @@ const mergedRows = (
 		put.kind === "none"
 			? []
 			: [
-					keyedSource(
+					heldSource(
 						w,
-						relation,
-						put.facts,
-						new Map(
-							put.fields.map(
-								(f) => [fieldColumnKey(f), columnAt(put.facts, fieldColumnKey(f))] as const
+						put.reach,
+						keyedSource(
+							w,
+							relation,
+							put.facts,
+							new Map(
+								put.fields.map(
+									(f) => [fieldColumnKey(f), columnAt(put.facts, fieldColumnKey(f))] as const
+								)
 							)
 						)
 					)
@@ -3320,7 +3367,7 @@ const mergedRows = (
 							steps: [
 								{
 									kind: "on",
-									source: tableAs(w, name, t),
+									source: lawTable(w, { kind: "merged", prep }, t),
 									on: and([keyedAt(w, k, keyset, t), ...keysetAmong(w, keyset, t)])
 								}
 							]
@@ -3353,11 +3400,11 @@ const mergedRows = (
 const mergedLeft = (
 	w: WriteContext,
 	ctes: Array<Cte>,
-	relation: RelationInfo,
+	prep: MergedPrep,
 	fired: NonEmptyReadonlyArray<FiredHop>,
 	merged: MergedRows
 ): OwnerLeft =>
-	ownerLeft(w, ctes, relation, fired, (t) => {
+	ownerLeft(w, ctes, lawReach(w, { kind: "merged", prep }), prep.relation, fired, (t) => {
 		const r = w.cx.supply.relation(internal("merged left row"))
 		return {
 			at: (key) => (merged.set.has(key) ? col(r, columnAt(merged.rows, key)) : undefined),
@@ -3366,10 +3413,10 @@ const mergedLeft = (
 				where: [
 					...joinedAtKey(
 						w,
-						relation.name,
+						prep.relation.name,
 						t,
 						{ name: merged.rows.name, at: r },
-						shapedHeld(relation, merged.rows)
+						shapedHeld(prep.relation, merged.rows)
 					),
 					...(merged.replaced.kind === "unflagged" ? [] : [not(col(r, merged.replaced.column))])
 				]
@@ -3409,39 +3456,40 @@ const mergedWrite = (
 		const into = w.cx.supply.relation(internal("re-inserted table"))
 		const insert = w.cx.supply.relation(internal("family re-insert"))
 		ctes.push(
-			cte(insert, {
-				kind: "insert",
-				with: { kind: "none" },
-				table: w.names.relation(name),
-				alias: { kind: "as", name: into },
-				onConflict: { kind: "none" },
-				columns: columns.map((c) => installed(w, name, c.column)),
-				source: {
-					kind: "query",
-					query: select(
-						provedCore(
-							"keyed",
-							columns.map((c) =>
-								targetAs(
-									col(a, columnAt(rows, c.key)),
-									w.cx.supply.column(internal("re-inserted column"))
-								)
-							),
-							[
-								{
-									kind: "joins",
-									first: cteRefAs(rows.name, a),
-									steps: [{ kind: "cross", source: afterDeletions(w, barrier) }]
-								}
-							],
-							[col(a, flag)]
+			cte(
+				insert,
+				storedInsert(lawReach(w, { kind: "merged", prep }), {
+					with: { kind: "none" },
+					alias: { kind: "as", name: into },
+					onConflict: { kind: "none" },
+					columns: columns.map((c) => installed(w, name, c.column)),
+					source: {
+						kind: "query",
+						query: select(
+							provedCore(
+								"keyed",
+								columns.map((c) =>
+									targetAs(
+										col(a, columnAt(rows, c.key)),
+										w.cx.supply.column(internal("re-inserted column"))
+									)
+								),
+								[
+									{
+										kind: "joins",
+										first: cteRefAs(rows.name, a),
+										steps: [{ kind: "cross", source: afterDeletions(w, barrier) }]
+									}
+								],
+								[col(a, flag)]
+							)
 						)
+					},
+					returning: returned.map((r) =>
+						targetAs(col(into, w.names.column(name, r.field.name)), r.alias)
 					)
-				},
-				returning: returned.map((r) =>
-					targetAs(col(into, w.names.column(name, r.field.name)), r.alias)
-				)
-			})
+				})
+			)
 		)
 		returnings.push({
 			cte: insert,
@@ -3502,6 +3550,8 @@ const mergedWrite = (
 		const fa = w.cx.supply.relation(internal("folded put fact"))
 		const u = w.cx.supply.relation(internal("folded put updated"))
 		const r = w.cx.supply.relation(internal("folded put row"))
+		const fo = w.cx.supply.relation(internal("folded put fact outside"))
+		const o = w.cx.supply.relation(internal("folded put stored owner"))
 		const keyFields = keyFirst(relation)
 		const factKey = (f: LawField): Expr => col(fa, columnAt(folded.facts, fieldColumnKey(f)))
 		const updatedKey = (f: LawField): string =>
@@ -3512,6 +3562,45 @@ const mergedWrite = (
 				),
 				`the updated key ${name}.${f.name}`
 			)
+		/** Each fact whose stored owner at its key lies outside the put's entry or claims (write/stored.ts outsideOf):
+		 * the put's insert half met it inside, so a concurrent commit moved it out, a put's target a concurrent write
+		 * changed. The write sets no payload over it (`putSources`), and this arm refuses it; its membership stands under
+		 * the guard's NOT EXISTS, read positive, as an insert's outside arm's (write/insert/protocol.ts). */
+		const outsideArms: ReadonlyArray<SourcedArm> = outsideOf(folded.reach, (f) =>
+			col(o, w.names.column(name, f.name))
+		).map((outside) => ({
+			from: cteRefAs(folded.facts.name, fo),
+			rank: refusalRank.change,
+			when: [
+				exists(writtenSublink, () =>
+					simpleSelect(
+						[target(one)],
+						[lawTable(w, { kind: "merged", prep }, o)],
+						[
+							...mapNonEmpty(relation.primary.fields, (f) =>
+								typedEq(
+									f.type,
+									col(o, w.names.column(name, f.name)),
+									col(fo, columnAt(folded.facts, fieldColumnKey(f))),
+									w.names
+								)
+							),
+							outside
+						]
+					)
+				)
+			],
+			refusal: {
+				kind: "putTargetConflict" as const,
+				relation: name,
+				constraint: w.names.primaryKey(name),
+				key: relation.primary.fields.map((f) => ({
+					field: f.name,
+					expr: col(fo, columnAt(folded.facts, fieldColumnKey(f))),
+					type: f.type
+				}))
+			}
+		}))
 		return sourcedRefusalGuard(w.cx, w.names.schema, [
 			{
 				from: cteRefAs(folded.facts.name, fa),
@@ -3555,7 +3644,8 @@ const mergedWrite = (
 						type: f.type
 					}))
 				}
-			}
+			},
+			...outsideArms
 		])
 	}
 	/** Each set column's value over the owner it updates: its own stored datum where unchanged (compare.ts updatedValues). */
@@ -3569,50 +3659,51 @@ const mergedWrite = (
 		w.names
 	)
 	ctes.push(
-		cte(update, {
-			kind: "update",
-			with: { kind: "none" },
-			table: w.names.relation(name),
-			alias: t2,
-			set: assignments(
-				w.generation(name),
-				t2,
-				mapNonEmpty(setList, (s): Assignment => ({ column: s.column, value: updated(s) }))
-			),
-			from: [
-				{
-					kind: "joins",
-					first: cteRefAs(rows.name, a2),
-					steps: [{ kind: "cross", source: afterDeletions(w, barrier) }]
-				}
-			],
-			where: [
-				...mapNonEmpty(relation.primary.fields, (f) =>
-					typedEq(
-						f.type,
-						col(t2, w.names.column(name, f.name)),
-						col(a2, columnAt(rows, fieldColumnKey(f))),
+		cte(
+			update,
+			storedUpdate(w, lawReach(w, { kind: "merged", prep }), {
+				with: { kind: "none" },
+				alias: t2,
+				set: assignments(
+					w.generation(name),
+					t2,
+					mapNonEmpty(setList, (s): Assignment => ({ column: s.column, value: updated(s) }))
+				),
+				from: [
+					{
+						kind: "joins",
+						first: cteRefAs(rows.name, a2),
+						steps: [{ kind: "cross", source: afterDeletions(w, barrier) }]
+					}
+				],
+				where: [
+					...mapNonEmpty(relation.primary.fields, (f) =>
+						typedEq(
+							f.type,
+							col(t2, w.names.column(name, f.name)),
+							col(a2, columnAt(rows, fieldColumnKey(f))),
+							w.names
+						)
+					),
+					...keyedAmong(w, name, t2, rows.name, shapedHeld(relation, rows)),
+					...(merged.replaced.kind === "unflagged" ? [] : [not(col(a2, merged.replaced.column))]),
+					changedRow(
+						{
+							fields: setList,
+							typeOf: (s) => s.type,
+							left: (s) => col(t2, s.column),
+							right: (s) => col(a2, columnAt(rows, s.key))
+						},
 						w.names
 					)
-				),
-				...keyedAmong(w, name, t2, rows.name, shapedHeld(relation, rows)),
-				...(merged.replaced.kind === "unflagged" ? [] : [not(col(a2, merged.replaced.column))]),
-				changedRow(
-					{
-						fields: setList,
-						typeOf: (s) => s.type,
-						left: (s) => col(t2, s.column),
-						right: (s) => col(a2, columnAt(rows, s.key))
-					},
-					w.names
-				)
-			],
-			returning: parts.flatMap((p) => [
-				...p.returned.returning,
-				targetAs(col(a2, p.flag), p.alias)
-			]),
-			region: { kind: "rows", of: `the written rows of ${name}` }
-		})
+				],
+				returning: parts.flatMap((p) => [
+					...p.returned.returning,
+					targetAs(col(a2, p.flag), p.alias)
+				]),
+				region: { kind: "rows", of: `the written rows of ${name}` }
+			})
+		)
 	)
 	const factsPart = parts.find((p) => p.rows === "facts")
 	const guarded =

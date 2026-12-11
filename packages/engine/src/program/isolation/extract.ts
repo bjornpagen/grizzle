@@ -140,9 +140,9 @@ export interface ExtractNames {
  *   writable entry's key or unique probe (write/insert/unique.ts OutsideProbe), whose one caller, the entry's precheck,
  *   stands before its addition's insert (write/schedule/plan.ts checksOf): that insert arbitrates the probe's object,
  *   which its statement's facts state, and meets there each fact outside the entry committed after the precheck's
- *   snapshot, an unseen occupant the call run again reads or a hidden one its diagnosis flight reads
- *   (packages/grizzle/src/adapter/outcomes unseenOccupantRefusal, hiddenOccupantAt), so the precheck refuses it as the
- *   two calls run one after the other do. The probe's answer is that arbitration's, asked first for its refusal;
+ *   snapshot, an unseen occupant the call run again reads (packages/grizzle/src/adapter/outcomes unseenOccupantRefusal)
+ *   or one its verdict refuses on the key's law where it lies outside the entry (write/insert/protocol.ts), so the
+ *   precheck refuses it as the two calls run one after the other do. The probe's answer is that arbitration's, asked first for its refusal;
  * - `opaque`: any other function, which may read any table, a fault the borrow rules refuse.
  */
 export type CallReads =

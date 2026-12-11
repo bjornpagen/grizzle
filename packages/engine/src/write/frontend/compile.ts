@@ -204,6 +204,7 @@ import {
 } from "#compiler/write/insert/unique.ts"
 import { computedChecks, hostChecks, keyGenerations } from "#compiler/write/normalize/normalize.ts"
 import { existingKeysProofOver } from "#compiler/write/put/proof.ts"
+import type { Restricting } from "#compiler/write/stored.ts"
 
 export interface FrontendOptions {
 	/** Which contexts the Db holds a fact of: a query entry's addition fills its fixed fields from them. */
@@ -582,7 +583,11 @@ const outsideIn = (write: OutsideWrite, at: Counterpart): OutsideWrite =>
 
 /** An update's held check with the node its facts name read through `at`. */
 const heldIn = (check: HeldCheck, at: Counterpart): HeldCheck =>
-	Object.freeze({ relation: check.relation, reads: sourceReadsIn(check.reads, at) })
+	Object.freeze({
+		relation: check.relation,
+		reads: sourceReadsIn(check.reads, at),
+		restricting: check.restricting
+	})
 
 /** A family statement's source with the node it names read through `at`. */
 const familySourceIn = (source: FamilySource, at: Counterpart): FamilySource =>
@@ -802,6 +807,9 @@ export interface OutsideWrite {
 export interface HeldCheck {
 	readonly relation: WrittenRelation
 	readonly reads: SourceReads
+	/** What the update's stored rows are held to, its entry and its claims (write/stored.ts): a key whose row lies
+	 * outside them is missing to it. */
+	readonly restricting: Restricting
 }
 
 /** What a source of facts reads, the write-side refinement of an action's source (`ActionSource`): its enumerated slot
@@ -1182,6 +1190,8 @@ interface UnitDraft {
 	readonly relation: WrittenRelation
 	readonly heading: Heading
 	readonly reads: DraftReads
+	/** What its units are written through: its relation whole, or a query entry, whose rows alone it deletes. */
+	readonly entry: Via
 	/** What its units are held to beside its relation's laws: its target's claims (CheckedTarget). */
 	readonly claims: ClaimsCheck
 	/** What it removes of its relation's place groups (write/frontend/instants.ts Removal). */
@@ -1334,7 +1344,8 @@ const baseWritten = (
 }
 
 /** A write into a query entry is judged against the entry's filter at its own statement, in the middle of its stratum
- * (, and the role's row security), so a stratum that also writes a relation the filter reads
+ * and at every statement that reaches the entry's rows (write/stored.ts), so a stratum that also writes a relation the
+ * filter reads
  * would make which facts the entry holds depend on the order its statements run in. Such a write is refused, as a
  * delta of a world relation the ChangeSet moves is (deltaOf, below); the target, which a stratum writes only through
  * the entry, is no such relation. A later stratum (ChangeSet.sequence) is judged against the state the earlier one
@@ -2960,7 +2971,13 @@ const compile = (
 									`an update of ${relation.name} through the query entry ${written.name}: ${relation.name} is a family's member, whose family statement writes the entry's facts, which no held check reads in ${relation.name}'s terms; update ${relation.name} whole, or put it`
 								)
 							}
-							heldEdits.push(Object.freeze({ relation, reads: { kind: "slot" as const, slot } }))
+							heldEdits.push(
+								Object.freeze({
+									relation,
+									reads: { kind: "slot" as const, slot },
+									restricting: { entry: wholeVia, claims }
+								})
+							)
 						}
 						if (target.kind === "entry") {
 							entryEdits.push(
@@ -3020,6 +3037,10 @@ const compile = (
 									),
 									`a delete of ${relation.name}'s units from a slot or a query`
 								),
+								entry:
+									target.kind === "whole"
+										? wholeVia
+										: Object.freeze({ kind: "entry", entry: target.entry }),
 								claims,
 								removes,
 								loc
@@ -3301,7 +3322,12 @@ const compile = (
 				kind: "facts",
 				fields: [firstField, ...moreFields]
 			}
-			return Object.freeze({ relation: unit.relation, match, source })
+			return Object.freeze({
+				relation: unit.relation,
+				match,
+				source,
+				restricting: { entry: unit.entry, claims: unit.claims }
+			})
 		})
 	}))
 	/** Each member slot a family statement writes through a query entry, read through the entry's fill over its facts
@@ -3349,7 +3375,13 @@ const compile = (
 		held: Object.freeze([
 			...built.flatMap(({ action, info }): ReadonlyArray<HeldCheck> =>
 				updated.has(action.relation)
-					? [Object.freeze({ relation: info.relation, reads: info.reads })]
+					? [
+							Object.freeze({
+								relation: info.relation,
+								reads: info.reads,
+								restricting: { entry: info.entry, claims: info.claims }
+							})
+						]
 					: []
 			),
 			...heldEdits
@@ -4062,7 +4094,14 @@ const compile = (
 				}
 				const payload = inPlaceOf(only.info.entry, payloadOf(only.info.relation))
 				return isNonEmpty(payload) && !isNonEmpty(movingFields(only.info.relation, payload))
-					? [{ relation: only.info.relation.name, slot: only.info.reads.slot.slot, payload }]
+					? [
+							{
+								relation: only.info.relation.name,
+								slot: only.info.reads.slot.slot,
+								payload,
+								restricting: { entry: only.info.entry, claims: only.info.claims }
+							}
+						]
 					: []
 			})
 		/** `owners` with the payload columns of each of `puts` among its owner's changes (FamilyAdditions `puts`). */
@@ -4289,7 +4328,8 @@ const compile = (
 	 *   delta is empty, as an ordinary relation's the ChangeSet does not write is;
 	 * - W is a writable entry, the ChangeSet writes its target T only through W, and nothing else W's definition reads:
 	 *   W's delta is T's projected onto W's head. Every fact an addition through W writes was prechecked into W, and a
-	 *   deletion through W removes only facts of W, which the role's row security shows, so T's change is exactly W's;
+	 *   deletion through W removes only facts of W, the only rows its reach holds (write/stored.ts), so T's change is
+	 *   exactly W's;
 	 * - otherwise it is refused: something the ChangeSet writes could move facts into or out of W, so the change to W
 	 *   would not be what this ChangeSet wrote to it. */
 	const deltaEntries = new Map<string, CheckedEntry>()

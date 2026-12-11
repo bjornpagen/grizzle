@@ -17,7 +17,7 @@ import { col, table, target, unitTargets } from "#compiler/sql/build.ts"
  * can never make the baseline repeat a fact.
  */
 const lowerBase: NodeLowerer<"Base"> = (node, cx) => {
-	const name = cx.names.relation(node.relation)
+	const name = cx.baseTable(node)
 	const alias = cx.relationAlias({
 		kind: "occurrence",
 		occurrence: node.occurrence,

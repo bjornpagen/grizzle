@@ -80,6 +80,7 @@ import {
 } from "#compiler/write/put/choose.ts"
 import type { MissingKeys } from "#compiler/write/put/statement.ts"
 import { deltaTarget } from "#compiler/write/readback/deltas.ts"
+import type { Restricting, Whole } from "#compiler/write/stored.ts"
 
 /** An action a planned statement realizes: its stratum and its position among the stratum's actions
  * (ir.strata[stratum].actions). The planner makes one per action, and every statement of the action carries it. */
@@ -127,7 +128,12 @@ type WriteOpStep =
 	| { readonly op: "anchoredDelete"; readonly anchor: DeleteAnchor }
 	| { readonly op: "displace"; readonly differing: NonEmptyReadonlyArray<LawField> }
 	| { readonly op: "putInsert"; readonly half: PutPayload }
-	| { readonly op: "upsert"; readonly inPlace: InPlace; readonly arbiter: KeyArbiter }
+	| {
+			readonly op: "upsert"
+			readonly inPlace: InPlace
+			readonly arbiter: KeyArbiter
+			readonly whole: Whole
+	  }
 	| { readonly op: "updateFrom"; readonly inPlace: InPlace; readonly missing: MissingKeys }
 	| {
 			readonly op: "replace"
@@ -142,6 +148,8 @@ export type PlannedWrite = {
 	readonly action: PlanAction
 	readonly relation: WrittenRelation
 	readonly input: WriteInput
+	/** What the action's stored rows are held to: the entry it writes through and its claims (write/stored.ts). */
+	readonly restricting: Restricting
 } & WriteOpStep
 
 /** One step of a write plan:
@@ -196,6 +204,7 @@ export type PlanStep =
 			readonly stratum: StratumAt
 			readonly input: WriteInput
 			readonly relation: WrittenRelation
+			readonly restricting: Restricting
 	  }
 	| {
 			readonly kind: "admit"
@@ -432,8 +441,14 @@ const plannedWrite = (
 	input: WriteInput,
 	except: ReadonlyArray<WriteInput>
 ): PlannedWrite => {
-	const relation = draft.action.info.relation
-	const at = { action: draft.at, relation, input }
+	const { info } = draft.action
+	const relation = info.relation
+	const at = {
+		action: draft.at,
+		relation,
+		input,
+		restricting: { entry: info.entry, claims: info.claims }
+	}
 	switch (step.op) {
 		case "exactDelete": {
 			const anchor =
@@ -576,19 +591,22 @@ const claimedPrecheckOf = (action: ChosenAction): ReadonlyArray<DraftStep> => {
  * owner's put that updates in place, is admitted where its facts are checked (`checksOf`): its prechecks first, then its admission, one
  * statement that fills the facts inside every check into a carrier, joined with every row a check reads to judge them,
  * which every write of the put then reads in its input's place (PlanStep `admit`, entry/precheck.ts
- * buildEntryAdmission). A write's row policy reads what the checks read, at the facts the admission read first, and
+ * buildEntryAdmission). A write's reach reads what the checks read (write/stored.ts), at the facts the admission read
+ * first, and
  * each write is joined through the carrier the admission filled, as the gate asks of every write after a statement
  * that first reads a fact (analysis/isolation/borrows.ts gateFaults). Unadmitted, its first write was the first
- * statement to read the entry's filter's fact, through the policy it writes under, and its later writes read the input
+ * statement to read the entry's filter's fact, through the membership its reach holds it to, and its later writes read
+ * the input
  * from a carrier filled before it, joined with no row the call holds: the gate refused them (`unowned`), wherever its
  * precheck stood, since a precheck decides no row a statement makes. A form of one write, an upsert, an UPDATE ... FROM
  * or an insert half alone, keeps its prechecks before it, as does a form whose writes re-read no membership
- * (`rereadsMembership`).
+ * (`rereadsMembership`). A scalar put held to a membership takes the UPDATE ... FROM and the insert half
+ * (write/put/choose.ts `updateThenInsert`), admitted as every such form is.
  */
 /**
  * Whether a put of several writes is admitted (`putOps`): exactly where its writes re-read a membership, every check of
- * it (`checksOf`) a membership, its claims' owner or its query entry's filter, that the row policy its writes run under
- * reads again. A slot whose facts carry its family's counts and ends beside what they state (insert/input.ts
+ * it (`checksOf`) a membership, its claims' owner or its query entry's filter, that the reach its writes run through
+ * reads again (write/stored.ts). A slot whose facts carry its family's counts and ends beside what they state (insert/input.ts
  * RelationInput `family`) is admitted as any is: the carrier its admission fills holds them too, apart from what the
  * facts state (insert/input.ts WriteInput `carrier`), so its insert writes them as it would from the slot.
  */
@@ -615,7 +633,7 @@ const putOps = (put: Extract<ChosenAction, { readonly op: "put" }>): ReadonlyArr
 		case "onConflictDoUpdate":
 			return [
 				...precheckOf(put),
-				{ op: "upsert", inPlace: choice.inPlace, arbiter: choice.arbiter }
+				{ op: "upsert", inPlace: choice.inPlace, arbiter: choice.arbiter, whole: choice.whole }
 			]
 		case "updateFrom":
 			return [
@@ -626,6 +644,11 @@ const putOps = (put: Extract<ChosenAction, { readonly op: "put" }>): ReadonlyArr
 					missing: choice.reason === "heldKeys" ? "refused" : "left"
 				}
 			]
+		case "updateThenInsert": {
+			const update = { op: "updateFrom", inPlace: choice.inPlace, missing: "left" } as const
+			const insert = { op: "putInsert", half: "settled" } as const
+			return admitted([update, insert], [...precheckOf(put), update, insert])
+		}
 		case "uniqueSplit": {
 			const displace = { op: "displace", differing: choice.moved } as const
 			const update = { op: "updateFrom", inPlace: choice.inPlace, missing: "left" } as const
@@ -1864,14 +1887,15 @@ export const planWrite = (
 			})
 		}
 		/** Each update's held check, before the stratum's statements, which reads the state the stratum starts from. */
-		const heldSteps = held.map(({ relation, reads }): PlanStep => ({
+		const heldSteps = held.map(({ relation, reads, restricting }): PlanStep => ({
 			kind: "held",
 			stratum: s,
 			input:
 				reads.kind === "slot"
 					? reads.slot.input
 					: { kind: "described", node: reads.node, proof: unproved },
-			relation
+			relation,
+			restricting
 		}))
 		appendAll(strata, heldSteps)
 		const drafted = actionsAt(actions).map(([index, action]): ActionDraft => ({

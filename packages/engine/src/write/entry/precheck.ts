@@ -4,13 +4,11 @@ import {
 	mapNonEmpty,
 	type NonEmptyReadonlyArray
 } from "@bjornpagen/grizzle-text/base/nonempty"
-import type { CheckedSchema, ClaimsMembership, FilteredEntry } from "#compiler/analysis/schema.ts"
-import { unwrap } from "#compiler/core/canonical.ts"
+import type { ClaimsMembership, FilteredEntry } from "#compiler/analysis/schema.ts"
 import type { EntryName, LawId } from "#compiler/core/ids.ts"
 import type { TypeRef } from "#compiler/core/literal.ts"
 import type { RoleGrants } from "#compiler/core/privilege.ts"
 import { sqlstates } from "#compiler/core/sqlstate.ts"
-import type { EvidenceCatalog } from "#compiler/ir/evidence.ts"
 import { fieldReads, type ScalarExpr } from "#compiler/ir/expr.ts"
 import { fieldNames, generationOf, type LawField, type RelationInfo } from "#compiler/ir/law.ts"
 import { always } from "#compiler/ir/needs.ts"
@@ -37,7 +35,6 @@ import { internal } from "#compiler/sql/naming.ts"
 import { writtenSublink } from "#compiler/sql/written.ts"
 import { carrierStash, stashesOf, type WriteCarrier } from "#compiler/write/carriers/carriers.ts"
 import { fieldColumns } from "#compiler/write/defined.ts"
-import { composedBy, renderFilter } from "#compiler/write/entry/render.ts"
 import type { WrittenRelation } from "#compiler/write/frontend/compile.ts"
 import { inputNeeds, readInputFields, type WriteInput } from "#compiler/write/insert/input.ts"
 import {
@@ -59,6 +56,12 @@ import {
 	refusalGuard,
 	refusalRank
 } from "#compiler/write/refusal.ts"
+import {
+	checkNamesOf,
+	claimsCondition,
+	type Condition,
+	filterCondition
+} from "#compiler/write/stored.ts"
 
 /** The role's names a check reads (`WorldNames`, which the program layer passes as data): the filter
  * function of each writable entry, by the entry's name and its arguments' types; and each probe of an entry
@@ -124,12 +127,6 @@ export type EntryCheck =
 			/** The unique objects of the relation the check probes: every probe the role installs (insert/unique.ts
 			 * RelationUniques.probes), at every declared key and every object no declared key subsumes. */
 			readonly probes: ReadonlyArray<OutsideProbe>
-			/** The base the entry's filter reads, checked, with the catalog its membership is lowered against, and the
-			 * role's names, whose filter function the check calls when the filter reads another relation, and whose key
-			 * and unique probes it calls. */
-			readonly base: CheckedSchema
-			readonly catalog: EvidenceCatalog
-			readonly world: CheckNames
 	  }
 	| {
 			readonly kind: "claimed"
@@ -138,9 +135,6 @@ export type EntryCheck =
 			 * relation's own (write/frontend/compile.ts ClaimsCheck). */
 			readonly entry: EntryName
 			readonly relation: WrittenRelation
-			/** The base the membership's owner reads, checked, with the catalog it is lowered against. */
-			readonly base: CheckedSchema
-			readonly catalog: EvidenceCatalog
 	  }
 	| { readonly kind: "outside"; readonly entry: EntryName }
 
@@ -154,66 +148,15 @@ const entryOf = (check: EntryCheck): EntryName => {
 	}
 }
 
-/** A check's membership as a condition of the row (membershipOf): true exactly where the row whose fields `holds` is
- * given meets it, reading the row's `fields`, each once; none where it reads none of them, as a filter of the row's
- * context alone reads none: such a membership is one value at every row of an input, so every row of the input meets
- * it wherever one does (buildEntryAdmission). */
-interface Condition {
-	readonly fields: ReadonlyArray<LawField>
-	readonly holds: (value: (field: LawField) => Expr) => Expr
-}
-
-/** The membership a check judges each row by, a row inside the check exactly where it meets it (see `buildEntryCheck`):
- * a claims membership's filter inline, over the relations the role reads (its lowering's names), the owner's among
- * them, which the role holds whole (schema/own.ts ownRole), over the fields its claims filter reads (analysis/schema.ts
- * ClaimsMembership `fields`); a filtered entry's filter, the row policy's own predicate, or the role's filter function
- * where the filter reads another relation, over the fields it reads. */
+/** The membership a check judges each row by, a row inside the check exactly where it meets it (see `buildEntryCheck`),
+ * the condition every statement of the write holds a stored row to (write/stored.ts): the claims membership
+ * (`claimsCondition`), or a filtered entry's (`filterCondition`). */
 const membershipOf = (w: WriteContext, check: ActionEntryCheck): Condition => {
 	switch (check.kind) {
-		case "claimed": {
-			const { membership } = check
-			return {
-				fields: membership.fields,
-				holds: (value) =>
-					unwrap(
-						renderFilter(membership.filter, membership.fields, `claims ${membership.target.name}`, {
-							schema: check.base,
-							names: w.cx.options.names,
-							catalog: check.catalog,
-							row: value,
-							composing: composedBy(w.cx.supply)
-						})
-					)
-			}
-		}
-		case "membership": {
-			const { entry } = check
-			const { filter } = entry
-			const { fields } = filter
-			const fn = check.world.filterFunction(
-				entry.entry,
-				fields.map((f) => w.cx.baseTypeRef(f.type))
-			)
-			return {
-				fields,
-				holds: filter.readsOther
-					? (value) =>
-							qualifiedCall(
-								{ kind: "qualified", schema: fn.schema, name: fn.name, volatility: "STABLE" },
-								fields.map((f) => cast(value(f), w.cx.baseTypeRef(f.type)))
-							)
-					: (value) =>
-							unwrap(
-								renderFilter(filter.query, fields, `write ${entry.entry}`, {
-									schema: check.base,
-									names: w.names,
-									catalog: check.catalog,
-									row: value,
-									composing: composedBy(w.cx.supply)
-								})
-							)
-			}
-		}
+		case "claimed":
+			return claimsCondition(w, check.membership)
+		case "membership":
+			return filterCondition(w, check.entry)
 	}
 }
 
@@ -243,15 +186,16 @@ const checkedValue =
  *
  * A query entry's checks of the facts its additions write, each raised inside one statement of the write's flight.
  *
- * A write into a role's query entry is DML on its target T under row security, whose policy holds exactly the entry's
- * rows. grizzle's own path never trips that policy, nor meets a fact the role cannot see: an entry whose filter is none
+ * A write into a role's query entry is DML on its target T, which its flight runs as the writer, every statement reaching
+ * T only through the action's reach (write/stored.ts), held to the entry's membership: a DELETE and an UPDATE meet no row
+ * outside it, and an insertion's verdict refuses every row its arbitration meets outside it. An entry whose filter is none
  * holds every row of T, so its role sees every fact of T and its write is checked as a whole relation's is, by its
  * claims alone (analysis/schema.ts HeldRows); before an addition into a filtered entry writes, one statement reads the
  * facts it is about to write, its fill's rows, and judges each twice:
  *
- * - its membership in the entry: the policy's own predicate (render.ts `renderMembership`), or, when that reads another
- *   relation, the role's filter function over the row's filter fields, which runs as the owner, since the role reads
- *   no base relation but T;
+ * - its membership in the entry (write/stored.ts filterCondition): the filter's own predicate, or, when that reads another
+ *   relation, the role's filter function over the row's filter fields, which runs as the owner, the one condition every
+ *   statement of the write holds a stored row of T to;
  * - for every unique object of T the row's statement meets (insert/unique.ts RelationUniques.probes), whether a fact
  *   of T outside the entry conflicts with the row there: for each key, the primary key and each candidate key, whether such a fact holds the
  *   row's key, through the role's key probe of that key; for each object no key subsumes, such as a key over a
@@ -286,13 +230,12 @@ const checkedValue =
  * writes. So the membership it judges is the one its statement meets; a hidden fact is never written through the
  * entry, so neither is a probe's answer. A row the statement then inserts meets no fact outside the entry
  * in the transaction's snapshot at any unique object: a unique violation the server still raises there is a fact a
- * concurrent transaction committed, an unseen occupant the call run again reads (insert/unique.ts buildProbe), and a
- * 42501 is no outcome of the write but its failure, but for one: a fact another transaction committed at a key the
- * addition proposes after the check's snapshot, which the arbiter's DO SELECT reaches and row security refuses the
- * role. The adapter sends the write again in a transaction that ends in ROLLBACK, where this check reads the fact and
- * refuses the key's law, the refusal the two writes run one after the other give (packages/grizzle/src/adapter/outcomes
- * hiddenOccupantAt). So the statement each probe stands before decides its answer again by its arbitration, and the
- * borrow rules read the probe as that arbitration (program/isolation/extract.ts CallReads `nothing`).
+ * concurrent transaction committed, an unseen occupant the call run again reads (insert/unique.ts buildProbe), or a fact
+ * another transaction committed at a key the addition proposes after the check's snapshot, which the arbiter's DO
+ * SELECT or its withheld rows meet: the insert's verdict refuses it on the key's law, witnessed by the requested key,
+ * where it lies outside the entry (write/insert/protocol.ts, write/stored.ts outsideOf), the refusal the two writes run
+ * one after the other give. So the statement each probe stands before decides its answer again by its arbitration, and
+ * the borrow rules read the probe as that arbitration (program/isolation/extract.ts CallReads `nothing`).
  *
  * An addition into an entry whose fixed fields read a context the Db holds no fact of has every fact outside the world
  * (frontend OutsideWrite): its check refuses any row of its source, with no membership to evaluate, at the start of its
@@ -329,7 +272,9 @@ export const buildEntryCheck = (
 	const { relation } = check
 	const calls =
 		check.kind === "membership"
-			? check.probes.map((probe) => probeCall(check.world, check.entry.entry, probe))
+			? check.probes.map((probe) =>
+					probeCall(checkNamesOf(w, check.entry.entry), check.entry.entry, probe)
+				)
 			: []
 	const membership = membershipOf(w, check)
 	/** The fields a refusal's witness names and the membership reads, each a column of the verdicts. */
