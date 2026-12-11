@@ -2645,7 +2645,7 @@ const unitAt = (
  */
 export interface RuleUnit {
 	readonly found: UnitFound
-	readonly membership: Membership
+	readonly membership: UnitMembership
 }
 
 /** The unit of the rule whose violation query is `violation` (RuleUnit), where it has one. */
@@ -2740,18 +2740,18 @@ export interface DeclaredMember {
  * each written under a borrow of its own. What a whole rule's discharge (`wholeRule`, WholeRule `declared`) and a
  * stored relation's admission (`storedUnit`, which slices its head's fields at the m places) read alike.
  */
-export type Membership =
+export type UnitMembership =
 	| { readonly kind: "member"; readonly member: DeclaredMember }
 	| { readonly kind: "outside"; readonly lacks: UnitLocality }
 
 const membershipOf = (
 	unit: Unit,
 	memberOf: (relation: string) => DeclaredMember | undefined
-): Membership => {
+): UnitMembership => {
 	const [h0, ...hs] = unit.holders
 	const outside = (
 		borrow: Extract<UnitLocality, { readonly condition: "borrow" }>["borrow"]
-	): Membership => ({
+	): UnitMembership => ({
 		kind: "outside",
 		lacks: { condition: "borrow", borrow }
 	})

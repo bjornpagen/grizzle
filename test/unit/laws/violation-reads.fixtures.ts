@@ -973,7 +973,15 @@ const readsInOrder = (
 						const read = ctes.get(source.name)
 						return read === undefined ? [] : readsInOrder(read, ctes)
 					}
-					default:
+					case "arrays":
+					case "context":
+					case "enclosing":
+					case "function":
+					case "probe":
+					case "read":
+					case "transition":
+					case "values":
+					case "view":
 						return []
 				}
 			})

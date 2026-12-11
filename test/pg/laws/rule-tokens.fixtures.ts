@@ -323,7 +323,13 @@ const ruleNameOf = (installation: Installation, law: LawId): RuleName => {
 			return "Distinct tokens"
 		case "check":
 			return "Short list"
-		default:
+		case "containment":
+		case "domain":
+		case "family":
+		case "fold":
+		case "key":
+		case "projectedKey":
+		case "tree":
 			return assert.fail(`the law ${law} is one of the rules over Idref, not a ${detail.kind}`)
 	}
 }

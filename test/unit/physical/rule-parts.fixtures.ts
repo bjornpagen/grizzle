@@ -26,7 +26,7 @@ export const rulesGen: Gen<Rules> = (s) => ({ rules: s.draw(element<Rules["rules
 
 export type Reached = "one rule" | "two rules apart" | "three rules apart"
 
-const row = { learner: int4, k: int4, x: int4 }
+const row = { learner: int4, k: int4, x: int4 } as const
 const keyed = ["learner", "k"] as const
 const From0 = relation("From0", row, keyed)
 const To0 = relation("To0", row, keyed)

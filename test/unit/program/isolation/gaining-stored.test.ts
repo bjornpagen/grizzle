@@ -272,9 +272,9 @@ export const aStoredRelationThatOnlyGainsRowsIsChangedByNoCall = property.exhaus
 		},
 		{
 			file: "packages/engine/src/analysis/theory/unit.ts",
-			original: '\t\twithdrawing: kind === "unit" ? withdrawing : [],\n',
+			original: '\t\twithdrawing: unit === "open" ? withdrawing : [],\n',
 			replacement: "\t\twithdrawing: [],\n",
-			why: "A unit form withdraws by no side: the fold, whose counts a Note moves, is unchanged and held; the property fails."
+			why: "A unit form over an open unit withdraws by no side: the fold, whose counts a Note moves, is unchanged and held; the property fails."
 		},
 		{
 			file: "packages/engine/src/analysis/theory/upkeep.ts",

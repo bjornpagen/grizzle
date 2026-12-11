@@ -293,6 +293,18 @@ relative to the repository root; engine paths are under `packages/engine/src/`.
   test/unit/physical/rule-parts aProbedRulesBlockRunsItsCountedStatementsAWrite counts 3 for a rule of three written
   arms; the fold lowers it to 1.
 
+- **PROBE-WALK-DEPTH.** A probed rule over a chain of definitions, each one rule joining `uses` reads of the level
+  below, spells `uses (uses^depth - 1)` reads of the leaf's table in each probe statement (test/unit/physical/judge-size
+  chainReadsOf: each level's gained facts computed once, each occurrence reading its arm's other matches where they
+  stand, each the level below unfolded at its keys); the whole rule's `uses` reads every row of the written unit. No
+  probe keyed by the written rows does better than `uses^depth - 1` without recursion (the walk a fact holds is
+  `uses^depth` rows, one lookup a row: research/agent-raw/f-probe-share d4-lb-b). A recursive walk (WITH RECURSIVE
+  back from the written row by (doc, parent), then forward by (doc, start)) reads the table at two FROM items for a
+  walk-shaped chain, but only by recognizing a chain of distinct definitions as one walk. No consumer has such a chain
+  (census 2026-12-11: qti-pie pantry's 93 and ledger's 272 probed rules at definition depth 0; metis reads no one-rule
+  joining definition twice in a rule). grizzle check reports every probed rule of definition depth above 0 as a notice,
+  so the first schema that grows one surfaces it.
+
 - **SUSPENSION-CANDIDATES.** A write that withdraws facts through a negation reads its probe's candidates at the
   fields the negation binds alone (analysis/theory/query.ts movedOf, relaxedOf): the arm's other matches and the
   comparisons that bound the candidates are dropped, so a suspension of a learner's visit, negated by a session's
@@ -419,14 +431,6 @@ relative to the repository root; engine paths are under `packages/engine/src/`.
   mutable relation, which a sealed unit refuses, and an upkeep's region. Turning it off changed none of qti-pie's
   generated migrations (pantry and ledger at 427763f8, F-DELTA's census); metis is not yet measured. Measure metis's
   generated migrations with it off, and delete it where they too change nothing.
-- **IMMEDIATE-PARTIAL-CAPTURE** (owner F-JUDGE). Once SET CONSTRAINTS ALL IMMEDIATE holds, the judge runs inside the
-  first capture's INSERT of its marker (its constraint trigger immediate at that nested statement's end, trigger depth
-  2), before the same statement's other captures: a statement that writes several tables (data-modifying CTEs) is
-  judged over the deltas of the tables captured so far, so a whole rule reads a stored relation its holders' uncaptured
-  rows have not yet upkept and refuses a lawful write (test/pg/laws/rule-immediate, the sealed judge, token
-  `-:0.1.0`; red at main 5fa520c6 once that judge's unit is sealed). PostgreSQL's IMMEDIATE checks at the statement's
-  end, after every capture of it. A founded form is kept by the unit form there (physical/ddl/rules.ts
-  `partFoundings`, trigger depth below 2), which keeps its stored rows exact but not current mid-statement.
 - **JUDGE-APPEND-REPARSE.** Each capture appends a side's rows to its setting by reading the setting's whole text back as
   an array, appending, and writing it again (physical/ddl/rules.ts `appendedTo`), so k captures of one table in a
   transaction parse O(k²) rows of text. A capture's own numbered setting, joined by its netting, would parse each once.

@@ -58,8 +58,6 @@ export const theRuleJudgeRunsExactlyTheRulesOverTheRelationsATransactionWrote = 
 			(drawn) =>
 				Effect.gen(function* () {
 					const { substrate, value } = yield* dispatch
-					// The owner role is the cluster's, every case on it shares it, so the grant stands, never revoked: one
-					// case's revoke would refuse the SET of another running beside it.
 					yield* substrate.superuser(
 						`GRANT SET ON PARAMETER track_functions TO ${quoteIdent(substrate.owner.role)}`
 					)

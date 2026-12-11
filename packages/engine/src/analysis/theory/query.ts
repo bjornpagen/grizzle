@@ -668,7 +668,7 @@ const existenceRules = (rule: InferredRule): ReadonlyArray<InferredRule> => {
  * one that reads one relation alone, is inlined, as navigation inlines such an import (analysis/theory/navigate.ts
  * sharedImports).
  */
-const kept = (inlined: Inlined, reads: number): boolean =>
+const keptWhole = (inlined: Inlined, reads: number): boolean =>
 	inlined.arms.length > 1 || (reads > 1 && inlined.arms[0].matches.length > 1)
 
 /** The identity a rule's matches of one source share (Flattener `kept`): a relation by its name, a query as the one object. */
@@ -885,7 +885,7 @@ class Flattener {
 					break
 				}
 				case "inlined":
-					partials = kept(matched, reads.get(sourceKey(match.source)) ?? 0)
+					partials = keptWhole(matched, reads.get(sourceKey(match.source)) ?? 0)
 						? partials.map((p) => ({
 								...p,
 								matches: [...p.matches, this.#defined(relation, matched, bindings, match.loc)]
@@ -4246,13 +4246,14 @@ const anchorAt = (arm: SideArm, stored: (relation: string) => boolean, proofs: P
 	 * match reads one a row. */
 	const readsEvery = (n: StoredMatch): boolean => {
 		const bound = Object.values(n.bindings)
-		const held = varsBound(n)
-		if (held.size !== bound.length) {
+		const nVars = varsBound(n)
+		if (nVars.size !== bound.length) {
 			return false
 		}
 		const elsewhere = new Set(storedAt.flatMap(([m]) => (m === n ? [] : [...varsBound(m)])))
 		const own = (read: ReadonlySet<string>): boolean =>
-			[...read].some((v) => held.has(v)) && [...read].every((v) => held.has(v) || !elsewhere.has(v))
+			[...read].some((v) => nVars.has(v)) &&
+			[...read].every((v) => nVars.has(v) || !elsewhere.has(v))
 		const restricts = [
 			...arm.where.map((w) => {
 				const read = new Set<string>()
@@ -4363,9 +4364,9 @@ const withdrawnAtSourceKey = (
 		return false
 	}
 	/** The fields of `relation` a source arm's terms are, place by place, none where a term is no field of its match. */
-	const fieldsOf = (arm: SideArm): ReadonlyArray<string> | undefined => {
+	const sourceFields = (arm: SideArm): ReadonlyArray<string> | undefined => {
 		const [m, ...more] = arm.matches
-		if (m?.kind !== "stored" || m.relation !== relation || more.length > 0) {
+		if (m.kind !== "stored" || m.relation !== relation || more.length > 0) {
 			return undefined
 		}
 		const fields = arm.terms.map((t) =>
@@ -4374,20 +4375,18 @@ const withdrawnAtSourceKey = (
 				return b !== undefined && sameTerm(b, t, (id) => id)
 			})
 		)
-		return fields.every((f) => f !== undefined)
-			? fields.flatMap((f) => (f === undefined ? [] : [f]))
-			: undefined
+		return fields.every((f) => f !== undefined) ? fields : undefined
 	}
-	const [first, ...rest] = rule.from.arms.map(fieldsOf)
+	const [first, ...rest] = rule.from.arms.map(sourceFields)
 	if (
 		first === undefined ||
 		rest.some((f) => f === undefined || f.join("\u0000") !== first.join("\u0000"))
 	) {
 		return false
 	}
-	const held = new Set(first)
+	const fromFields = new Set(first)
 	const keys = proofs.facts.keys.get(relation) ?? []
-	if (!keys.some((key) => key.every((f) => held.has(f)))) {
+	if (!keys.some((key) => key.every((f) => fromFields.has(f)))) {
 		return false
 	}
 	return rule.to.arms.every((arm) => {
@@ -5795,11 +5794,12 @@ class WitnessBuilder {
 		}
 		for (const [a, b] of this.#links) {
 			const [ra, rb] = [find(a), find(b)]
-			if (ra !== rb) {
-				const [small, large] = (size.get(ra) ?? 1) < (size.get(rb) ?? 1) ? [ra, rb] : [rb, ra]
-				parent.set(small, large)
-				size.set(large, (size.get(large) ?? 1) + (size.get(small) ?? 1))
+			if (ra === rb) {
+				continue
 			}
+			const [small, large] = (size.get(ra) ?? 1) < (size.get(rb) ?? 1) ? [ra, rb] : [rb, ra]
+			parent.set(small, large)
+			size.set(large, (size.get(large) ?? 1) + (size.get(small) ?? 1))
 		}
 		const classes = new Map<string, number>()
 		const resolve = (o: PendingOccurrence): WitnessOccurrence => ({

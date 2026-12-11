@@ -64,7 +64,7 @@ const joinColumns = (join: Join): ReadonlyArray<"g" | "h"> => (join === "gh" ? [
  * D, T's x of each T row and U row that agree on the join, of one package where T and U are sealed, so D is stored in
  * their unit, and of any two where they are mutable, so D is live, held in S at its pack.
  */
-export const schemaOf = (shape: Shape) => {
+const schemaOf = (shape: Shape) => {
 	const T = relation("T", { package: int4, id: int4, g: int4, h: int4, x: int4 }, ["package", "id"])
 	const U = relation("U", { package: int4, id: int4, g: int4, h: int4, w: int4 }, ["package", "id"])
 	const S = relation("S", { pack: int4, x: int4 }, ["pack", "x"])
@@ -207,7 +207,7 @@ export const judged = (shape: Shape, note: (r: Reached) => void): void => {
 		return
 	}
 	assert.ok(
-		Arr.some(installation.laws.theory.upkeeps, (u) => String(u.relation) === "D"),
+		Arr.some(installation.laws.theory.upkeeps, (u) => u.relation === "D"),
 		"D, unit-local over the sealed unit of its package, is stored and kept by its upkeep"
 	)
 	for (const index of installation.indexes) {
@@ -216,7 +216,7 @@ export const judged = (shape: Shape, note: (r: Reached) => void): void => {
 			(r) =>
 				r.role === "lawMaintenance" &&
 				r.justification.kind === "enforcement" &&
-				String(r.justification.of) === "D"
+				r.justification.of === "D"
 		)
 		if (index.index.kind === "created" && asked) {
 			assert.equal(

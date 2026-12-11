@@ -153,7 +153,7 @@ export const judged = (c: Case, note: (f: Feature) => void): void => {
 	const owned = owning(schemaOf(c))
 	const installation = succeeded(fixtureInstallation(owned, installOptions(owned, "pinned")))
 	assert.equal(
-		Arr.some(installation.laws.theory.upkeeps, (u) => String(u.relation) === "D"),
+		Arr.some(installation.laws.theory.upkeeps, (u) => u.relation === "D"),
 		c.judged === "upkeep",
 		`D is ${c.judged === "upkeep" ? "stored in the sealed unit and kept by its upkeep" : "live, read by the rule's probes"}`
 	)

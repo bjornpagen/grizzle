@@ -29,11 +29,13 @@ const Visit = relation("Visit", { child: int4, k: int4, at: int4 }, ["child", "k
 const Suspension = relation("Suspension", { child: int4, k: int4, at: int4 }, ["child", "k"])
 /** A learner's response snapshots, one a save, each at an instant: the relation a sitting grows, save by save. */
 const Snapshot = relation("Snapshot", { child: int4, at: int4 }, ["child", "at"])
+/** What the learner was shown, each at an instant, one before each save: a relation a sitting grows beside Snapshot. */
+const Presented = relation("Presented", { child: int4, at: int4 }, ["child", "at"])
 
-/** The three relations, closed, each in the learner's unit, which is not sealed: a learner's rows grow write by write. */
+/** The four relations, closed, each in the learner's unit, which is not sealed: a learner's rows grow write by write. */
 const Base = schema(
 	"RuleUnitSlope",
-	[Visit, Suspension, Snapshot],
+	[Visit, Suspension, Snapshot, Presented],
 	[unit("Learner", { child: int4 }, "keyed")]
 )
 
@@ -66,16 +68,39 @@ const Inside = derived(
 		})
 )
 
+/** Each snapshot taken in a visit of its learner (ledger's SavedMember): a join of Snapshot and Visit. */
+const Saved = derived(
+	"Saved",
+	query(Base).rule((r) => {
+		const { child, at } = v(Snapshot, "saved")
+		const { k } = v(Visit, "savedVisit")
+		return r.match(Snapshot, { child, at }).match(Visit, { child, k }).find({ child, at })
+	})
+)
+
+/** Each instant the learner was shown something (ledger's PresentedMember). */
+const Shown = derived(
+	"Shown",
+	query(Base).rule((r) => {
+		const { child, at } = v(Presented, "shown")
+		return r.match(Presented, { child, at }).find({ child, at })
+	})
+)
+
 /**
- * Every snapshot lies inside a visit (ledger's "Test snapshot of its session"): a rule over a query, unit-local at the
- * learner, every relation it reads in the learner's unit, which no transaction founds whole, so the judge probes it from
- * the rows a write adds (analysis/theory/unit.ts wholeRule, query.ts ProbedRule).
+ * Every snapshot lies inside a visit (ledger's "Test snapshot of its session"), and every snapshot taken in a visit was
+ * shown first (ledger's saved member in its presented member): rules over queries, unit-local at the learner, every
+ * relation they read in the learner's unit, which no transaction founds whole, so the judge probes them from the rows a
+ * write adds (analysis/theory/unit.ts wholeRule, query.ts ProbedRule).
  */
 const RuleUnitSlope = schema.extend(
 	[Base],
 	"RuleUnitSlope_1",
-	[Inside],
-	[contained(on(Snapshot, "child", "at"), on(Inside, "child", "at"))]
+	[Inside, Saved, Shown],
+	[
+		contained(on(Snapshot, "child", "at"), on(Inside, "child", "at")),
+		contained(on(Saved, "child", "at"), on(Shown, "child", "at"))
+	]
 )
 
 /** RuleUnitSlope installed through its first migration, with no login. */
@@ -136,9 +161,13 @@ const background = 2048
  */
 const span = 1_000_000
 
-/** The statement that stores learner 1's snapshots `from` to `to`, inside its visit `k`. */
-const snapshotsSql = (installed: Installed, k: number, from: number, to: number): string =>
-	`INSERT INTO ${namesOf(installed).table(Snapshot)} (child, at) SELECT 1, ${span * k} + n FROM generate_series(${from}, ${to}) AS g(n)`
+/** The statements that show learner 1 and store its snapshots `from` to `to` at the same instants, inside its visit `k`. */
+const snapshotsSql = (installed: Installed, k: number, from: number, to: number): ReadonlyArray<string> =>
+	Arr.map(
+		[Presented, Snapshot],
+		(table) =>
+			`INSERT INTO ${namesOf(installed).table(table)} (child, at) SELECT 1, ${span * k} + n FROM generate_series(${from}, ${to}) AS g(n)`
+	)
 
 /**
  * A save the case measures: inside learner 1's last visit, open, which Inside's first rule holds; or inside its first
@@ -148,8 +177,13 @@ const snapshotsSql = (installed: Installed, k: number, from: number, to: number)
  */
 type Write = "save in the open visit" | "save in a suspended visit"
 
-/** The statement of `write` for learner 1 of `visits` visits, its snapshot the `n`-th. */
-const writeSql = (installed: Installed, write: Write, visits: number, n: number): string => {
+/** The statements of `write` for learner 1 of `visits` visits, its snapshot the `n`-th, shown in the same transaction. */
+const writeSql = (
+	installed: Installed,
+	write: Write,
+	visits: number,
+	n: number
+): ReadonlyArray<string> => {
 	switch (write) {
 		case "save in the open visit":
 			return snapshotsSql(installed, visits, n, n)
@@ -174,7 +208,9 @@ const writeWork = (
 		yield* session.begin
 		const work = yield* Effect.onError(
 			Effect.gen(function* () {
-				yield* session.query(writeSql(installed, write, visits, n), [])
+				for (const sql of writeSql(installed, write, visits, n)) {
+					yield* session.query(sql, [])
+				}
 				return yield* judgeRun(
 					(sql, params) => session.values(sql, params),
 					installed.installation,
@@ -219,6 +255,7 @@ export const runSlope = (
 		yield* committedJudged(session, [
 			`INSERT INTO ${names.table(Visit)} (child, k, at) SELECT child, 1, ${span} ${others}`,
 			`INSERT INTO ${names.table(Suspension)} (child, k, at) SELECT child, 1, ${2 * span - 1} ${others}`,
+			`INSERT INTO ${names.table(Presented)} (child, at) SELECT child, ${span} + 1 ${others}`,
 			`INSERT INTO ${names.table(Snapshot)} (child, at) SELECT child, ${span} + 1 ${others}`,
 			`INSERT INTO ${names.table(Visit)} (child, k, at) SELECT 1, k, ${span} * k FROM generate_series(1, ${d.visits}) AS g(k)`,
 			...(d.visits > 1
@@ -226,7 +263,7 @@ export const runSlope = (
 						`INSERT INTO ${names.table(Suspension)} (child, k, at) SELECT 1, k, ${span} * k + ${span - 1} FROM generate_series(1, ${d.visits - 1}) AS g(k)`
 					]
 				: []),
-			snapshotsSql(installed, d.visits, 1, d.few)
+			...snapshotsSql(installed, d.visits, 1, d.few)
 		])
 		const writes: ReadonlyArray<Write> = [
 			"save in the open visit",
@@ -236,7 +273,7 @@ export const runSlope = (
 		const few = yield* Effect.forEach(writes, (write) =>
 			writeWork(installed, session, write, d.visits, n)
 		)
-		yield* committedJudged(session, [snapshotsSql(installed, d.visits, d.few + 1, d.few + d.more)])
+		yield* committedJudged(session, snapshotsSql(installed, d.visits, d.few + 1, d.few + d.more))
 		for (const [i, write] of writes.entries()) {
 			const many = yield* writeWork(installed, session, write, d.visits, n)
 			heldToTheBound(

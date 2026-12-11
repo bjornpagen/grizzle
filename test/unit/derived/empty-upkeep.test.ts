@@ -108,8 +108,8 @@ export const aDerivedRelationOverAClosedRelationOfNoRowInstallsNoUpkeepAndNoProb
 			{
 				file: "packages/engine/src/physical/ddl/rules.ts",
 				original:
-					'\t\t\t\t\tadditions: gained.kind === "none" ? [] : [inserting(gained.statement, headingOf(gained))]\n',
-				replacement: "\t\t\t\t\tadditions: [inserting(gained.statement, headingOf(gained))]\n",
+					'\t\t\t\t\t\t\tgained.kind === "none" ? [] : [inserting(gained.statement, headingOf(gained))]\n',
+				replacement: "\t\t\t\t\t\t\t[inserting(gained.statement, headingOf(gained))]\n",
 				why: "A delta form's gain of rows provably none emitted, a statement it holds none of."
 			},
 			{

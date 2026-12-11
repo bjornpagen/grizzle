@@ -811,7 +811,7 @@ const sealedTransactions: Gen<Schedule["transactions"]> = (s) =>
 	).transactions
 
 /** The situations either equivalence must reach, each its own list's. */
-export type EquivalenceFeature =
+type EquivalenceFeature =
 	| "committed"
 	| `refused by ${RuleName}`
 	| "a node replaced under its tag"

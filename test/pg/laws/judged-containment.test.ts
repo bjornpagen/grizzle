@@ -89,8 +89,8 @@ export const aContainmentIntoATargetAWriteChangesIsJudgedAtCommitAndRefusesExact
 			{
 				file: "packages/engine/src/analysis/theory/query.ts",
 				original:
-					'\tconst lost = rule.kind === "contained" ? lostRows(rule, relation, side, memo, loc) : []',
-				replacement: "\tconst lost: ReadonlyArray<ProbeRow> = []",
+					'\tconst lost =\n\t\trule.kind === "contained" &&\n\t\t!(side === "removed" && withdrawnAtSourceKey(rule, relation, proofs))\n\t\t\t? lostRows(rule, relation, side, memo, loc)\n\t\t\t: []\n',
+				replacement: "\tconst lost: ReadonlyArray<ProbeRow> = []\n",
 				why: "No judged containment probes its sources at the rows its target loses: a T deleted, renamed or closed under a source row commits; the property fails."
 			},
 			{

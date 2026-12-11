@@ -472,7 +472,7 @@ export const aRulesCheckOverEveryRowStartsAtAReadContainedInAnother = property.e
 			},
 			{
 				file: "packages/engine/src/analysis/theory/query.ts",
-				original: "\t\tif (held.size !== bound.length) {\n\t\t\treturn false\n\t\t}\n",
+				original: "\t\tif (nVars.size !== bound.length) {\n\t\t\treturn false\n\t\t}\n",
 				replacement: "",
 				why: "A literal binding counts as no binding, so Item read at a parent literal reads every row of it, and Rare goes first, as qti's every first child went before its few `q` elements (quotation_end's third rule); it fails the case of Item read at a literal."
 			}
