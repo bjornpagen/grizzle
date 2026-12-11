@@ -2,6 +2,7 @@ import { Array as Arr, Order, Record as Rec, Result } from "effect"
 import type { WorkloadForm } from "#adapter/db/workload.ts"
 import { toEngine, toResult } from "#adapter/engine.ts"
 import type { RowsForm } from "#adapter/reader/reader.ts"
+import { calledFlight, type LoginFlights } from "#adapter/served/flights.ts"
 import { servedPageOf } from "#adapter/served/forms.ts"
 import type { LayerRole } from "#adapter/served/login.ts"
 import { refusalsOf as servedRefusals } from "#adapter/served/refusals.ts"
@@ -9,6 +10,11 @@ import { type LawsAbove, lawsAbove } from "#adapter/witness/keylaw.ts"
 import {
 	closedNamed,
 	type ClosedRows,
+	type FlightCall,
+	type FlightContext,
+	type FlightGeneration,
+	type FlightSource,
+	routineAdviceUnder,
 	guardedRelations,
 	projectWrite,
 	type ReadCalled,
@@ -21,6 +27,7 @@ import {
 import {
 	type CompileError,
 	defect,
+	Engine,
 	identifierOf,
 	type InstalledSource,
 	type LoginDesc,
@@ -169,10 +176,11 @@ const readOf = (
 const variantsOf = (
 	variants: ServableVariants<InstalledSource>,
 	resolve: IndexResolver,
-	reserveOf: (compiled: ServableWrite) => number
+	reserveOf: (compiled: ServableWrite) => number,
+	flight: FlightAt
 ): Result.Result<ServedVariants, UnservedMember | CompileError> =>
 	toResult(
-		variantsTraverse(variants, ({ entry, decoder }) => {
+		variantsTraverse(variants, ({ entry, decoder }, path) => {
 			const compiled = entry.compiled
 			return toEngine(
 				Result.gen(function* () {
@@ -182,6 +190,7 @@ const variantsOf = (
 					const advice = yield* toResult(writeAdvice(compiled, resolve))
 					const change: ServedChange = {
 						program: projectWrite(compiled, advice, reserveOf(compiled)),
+						flight: flight(compiled, path),
 						readBacks: compiled.readBacks,
 						decoder: decoder.form,
 						bound: entry.change.values,
@@ -192,6 +201,46 @@ const variantsOf = (
 			)
 		})
 	)
+
+/** How a served write of one ChangeSet variant is called, by its compiled write and its variant's path (FlightCall). */
+type FlightAt = (compiled: ServableWrite, path: ReadonlyArray<FlightContext>) => FlightCall
+
+/**
+ * The flight of every ChangeSet variant of `compiled`'s roles (FlightSource): its key, its role's PostgreSQL role, which
+ * calls it, its body, what its statements reach among it, and the advice it runs under, the advice its served write is planned under, none under an
+ * installation whose advice is `absent` (core/advice.ts routineAdviceUnder); or the refusal a served file of the login
+ * meets first.
+ */
+export const loginFlights = (
+	compiled: CompiledServed
+): Result.Result<LoginFlights, CompileError | RefusedProgram> => {
+	const out: Array<FlightSource> = []
+	const routine = routineAdviceUnder[compiled.snapshot.planAdvice]
+	for (const role of compiled.roles) {
+		const name = role.schema.desc.name
+		for (const member of role.workload) {
+			if (member.kind !== "change") {
+				continue
+			}
+			const traversed = variantsTraverse(member.variants, ({ entry }, path) =>
+				Engine.map(writeAdvice(entry.compiled, role.resolve), (advice) => {
+					out.push(
+						Object.freeze({
+							key: { login: compiled.login.name, role: name, program: member.name, variant: path },
+							grantee: role.theory,
+							body: entry.compiled.flight,
+							advice: routine(advice)
+						})
+					)
+				})
+			)
+			if (!traversed.ok) {
+				return Result.fail(refusedProgram(name, member.name)(traversed.error))
+			}
+		}
+	}
+	return Result.succeed({ flights: out })
+}
 
 /**
  * One workload member of a role, served: a read's and a key's read, a paged read's read beside its page, served under
@@ -204,7 +253,8 @@ const memberOf = (
 	footprints: ProgramFootprints,
 	names: SchemaArtifacts["names"],
 	resolve: IndexResolver,
-	reserveOf: (compiled: ServableWrite) => number
+	reserveOf: (compiled: ServableWrite) => number,
+	flight: FlightAt
 ): Result.Result<ServedMemberForm, UnservedMember | CompileError> => {
 	const { name } = member
 	const liveOf = (called: ReadCalled): ServedReadLive => {
@@ -251,7 +301,7 @@ const memberOf = (
 			})
 		case "change":
 			return Result.map(
-				variantsOf(member.variants, resolve, reserveOf),
+				variantsOf(member.variants, resolve, reserveOf, flight),
 				(variants): ServedMemberForm => ({
 					name,
 					kind: "change",
@@ -382,7 +432,9 @@ const memberClocked = (member: WorkloadForm): ReadonlyArray<ClockParamDecl> => {
 const roleOf = (
 	role: LayerRole,
 	footprints: ProgramFootprints,
-	snapshot: ServedSnapshot
+	snapshot: ServedSnapshot,
+	login: string,
+	generation: FlightGeneration
 ): Result.Result<ServedRoleForm, RefusedProgram> =>
 	Result.gen(function* () {
 		const name = role.schema.desc.name
@@ -397,7 +449,20 @@ const roleOf = (
 		const forms = yield* Result.all(
 			Arr.map(role.workload, (member) =>
 				Result.mapError(
-					memberOf(member, footprints, role.artifacts.names, role.resolve, reserveOf),
+					memberOf(
+						member,
+						footprints,
+						role.artifacts.names,
+						role.resolve,
+						reserveOf,
+						(compiled, path) =>
+							calledFlight(generation, compiled, {
+								login,
+								role: name,
+								program: member.name,
+								variant: path
+							})
+					),
 					refusedProgram(name, member.name)
 				)
 			)
@@ -542,7 +607,8 @@ const loginLive = (
  * notice ends each of its watches at a migration, a constant read's too.
  */
 export const servedFileOf = (
-	compiled: CompiledServed
+	compiled: CompiledServed,
+	generation: FlightGeneration
 ): Result.Result<ServedFile, CompileError | RefusedProgram | UnsourcedLogin> =>
 	Result.gen(function* () {
 		const { login, snapshot } = compiled
@@ -557,8 +623,10 @@ export const servedFileOf = (
 		const fitted = yield* toResult(loginStem(login))
 		const role = identifierOf(fitted)
 		const roles = yield* Result.all([
-			roleOf(first, compiled.footprints, snapshot),
-			...Arr.map(rest, (layered) => roleOf(layered, compiled.footprints, snapshot))
+			roleOf(first, compiled.footprints, snapshot, login.name, generation),
+			...Arr.map(rest, (layered) =>
+				roleOf(layered, compiled.footprints, snapshot, login.name, generation)
+			)
 		])
 		const used = servedRosters(roles)
 		const live = yield* loginLive(liveReadsOf(roles), root, snapshot.derived.live)

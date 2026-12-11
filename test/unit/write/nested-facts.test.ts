@@ -29,6 +29,7 @@ import { changeSetOver as ChangeSet } from "#compiler/write/changeset/value.ts"
 import { compileWrite } from "#compiler/write/program/compile.ts"
 import { flightOf, servableWrite } from "#compiler/write/program/served.ts"
 import { refused, succeeded } from "#test/support/assert.ts"
+import { unitBracket } from "#test/support/bracket.ts"
 import { checking } from "#test/support/policy.ts"
 import { descOf, parsedOf } from "#test/support/unit/write/changeset/fixtures.ts"
 import { withinMessage } from "#test/support/worlds/execute/offline.ts"
@@ -67,11 +68,14 @@ export const aNestedAdditionsFactsBindExactlyWhenEveryFactStatesItsCallersFields
 				const program = succeeded(compileWrite(checking(Sequenced), descOf(value), reality))
 				const members = collectInputs(program.binding.groups, parsedOf(value).inputs)
 				const bound = withinMessage(
-					bindWrite(flightOf(servableWrite(program), program.frontend.codes, noAdvice), {
-						members,
-						params: {},
-						transport: inForce(bindFrame)
-					})
+					bindWrite(
+						flightOf(servableWrite(program, unitBracket), program.frontend.codes, noAdvice),
+						{
+							members,
+							params: {},
+							transport: inForce(bindFrame)
+						}
+					)
 				)
 				const memberFacts = Arr.flatMap(owners, (o) => o.members)
 				if (Arr.some(owners, (o) => Option.isSome(o.beyond.written))) {

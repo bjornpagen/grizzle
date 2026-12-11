@@ -36,6 +36,7 @@ import {
 import type { SingleStep, WholeStep } from "#compiler/runtime/write/steps.ts"
 import type { PatternReads } from "#compiler/scalar/regex/matcher.ts"
 import type { EmittedText } from "#compiler/sql/ast.ts"
+import type { FlightLine } from "#compiler/write/program/flight-function.ts"
 
 /** A form of a write statement as an execution sends it: its text with its name (core/prepared.ts), and what fills
  * each placeholder, $n by `params[n - 1]`. */
@@ -143,6 +144,33 @@ export interface ServedWrite {
 	 * scope's.
 	 */
 	readonly advice: Advice
+}
+
+/**
+ * How a served write is called under design A1 (physical/ddl/flights.ts): its generation's schema and its function, as
+ * the compiler named them; its input, none, or the composite type of its attributes, each the slot it holds and the
+ * type its statements cast it to, in order (write/program/flight-function.ts FlightInput), which a caller fills by the
+ * slots' own encoders, `ROW($1::<type>, ...)::<schema>.<type>`; whether it returns rows, each its statement's index and
+ * its cells as one record text; and its body's line map, by which a failing statement's CONTEXT line names the statement.
+ */
+export interface FlightCall {
+	readonly schema: string
+	readonly fn: string
+	readonly input:
+		| { readonly kind: "none" }
+		| {
+				readonly kind: "composite"
+				readonly type: string
+				readonly attributes: ReadonlyArray<{
+					readonly attribute: string
+					readonly type: string
+					readonly slot: ServedSlot<WriteParamSlot>
+				}>
+		  }
+	readonly output: { readonly kind: "void" } | { readonly kind: "rows" }
+	readonly lines: ReadonlyArray<FlightLine>
+	/** The call's named text, the statement the adapter sends (runtime/write/flight-call.ts flightCallText). */
+	readonly call: Prepared<EmittedText>
 }
 
 /** A form of a statement as an application sends it: its named text and the encoder of each placeholder. */

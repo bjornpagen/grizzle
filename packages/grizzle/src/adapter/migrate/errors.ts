@@ -131,6 +131,9 @@ type MigrateStage =
 	| "sizes"
 	| "vacuumAnalyze"
 	| "reindex"
+	| "generations"
+	| "flights"
+	| "retire"
 	| "uninstall"
 	| "database"
 	| "orphans"
@@ -180,6 +183,9 @@ export type MigrateFix =
 	| "sizes"
 	| "vacuumAnalyze"
 	| "reindex"
+	| "retireFirst"
+	| "flights"
+	| "retire"
 	| "uninstall"
 	| "uninstallRefused"
 	| "database"
@@ -725,6 +731,22 @@ export type InputFault =
 			readonly file: string
 			readonly loses: string
 	  }
+	| { readonly kind: "flights"; readonly problem: FlightsProblem }
+
+/**
+ * What a schema's committed flights hold that migrate cannot install (input.ts flightsOf): a manifest of another format
+ * than this grizzle's or none it reads (`format`), one of a generation made for another snapshot than snapshot.json's
+ * (`snapshot`), or one whose digest of flights.sql is not the text's (`digest`): each a file generate did not write as
+ * it stands.
+ */
+export type FlightsProblem = "format" | "snapshot" | "digest"
+
+/** What each flights problem is, in words. */
+const flightsProblemText: { readonly [P in FlightsProblem]: string } = {
+	format: "flights/manifest.json is no manifest of this grizzle's format",
+	snapshot: "flights/manifest.json names a generation made for another snapshot than snapshot.json",
+	digest: "flights/flights.sql is not the text flights/manifest.json digests"
+}
 
 /** A fault of a schema's committed files, as their offline parse finds it (input.ts committedFolders): every fault of
  * its input but a schema given twice, which only a list of targets is. */
@@ -762,6 +784,8 @@ const faultPlace = (fault: InputFault): MigrationPlace => {
 		case "misplacedNoTransaction":
 		case "loss":
 			return { kind: "file", folder: fault.folder, file: fault.file }
+		case "flights":
+			return { kind: "file", folder: "flights", file: "manifest.json" }
 		case "transactionControl":
 		case "variable":
 			return {
@@ -808,6 +832,8 @@ export const inputFaultText = (schema: string, fault: InputFault): string => {
 			return `${fault.folder}/${fault.file}:${fault.line} says -- grizzle: no-transaction below its first line, where it means nothing: move it to the first line, or delete it`
 		case "loss":
 			return `${fault.folder}/${fault.file} leaves undecided the loss of ${fault.loses}, which a reviewer decides by writing in the statement that loses it or leaving it out`
+		case "flights":
+			return `${flightsProblemText[fault.problem]}: run grizzle generate, which writes the schema's flights again`
 	}
 }
 
@@ -1399,6 +1425,78 @@ export class ProofsUnrecorded extends Data.TaggedError("ProofsUnrecorded")<{
 	}
 }
 
+/** The active flight generations of `schema` could not be read (adapter/migrate/flights.ts readGenerations). */
+export class GenerationsUnread extends Data.TaggedError("GenerationsUnread")<{
+	readonly schema: string
+	readonly failure: StatementFailure | CompileError
+}> {
+	override get message(): string {
+		return `the active flight generations of ${this.schema} could not be read: ${this.failure._tag === "CompileError" ? compileReasonText(this.failure.reason) : failureText(this.failure)}`
+	}
+}
+
+/**
+ * The migration of `schema` changes `table`, which the active flight generation `generation` reads or writes, as its
+ * manifest records the table's definition: an older build still calls that generation, whose statements would run
+ * against a table they were not compiled for. Nothing ran.
+ */
+export class GenerationBlocked extends Data.TaggedError("GenerationBlocked")<{
+	readonly schema: string
+	readonly generation: string
+	readonly table: string
+}> {
+	override get message(): string {
+		return `the migration of ${this.schema} changes ${this.table}, which the active flight generation ${this.generation} reads or writes`
+	}
+}
+
+/**
+ * The transaction that installs `schema`'s flight generation, or retires generations of it, failed and rolled back
+ * whole: every folder before it is applied, and the generations active before it still are.
+ */
+export class FlightsFailed extends Data.TaggedError("FlightsFailed")<{
+	readonly schema: string
+	readonly failure: StatementFailure
+}> {
+	override get message(): string {
+		return `the flights of ${this.schema} could not be installed or retired: ${failureText(this.failure)}`
+	}
+}
+
+/**
+ * The flights the catalog of `schema` holds are not those of its active generations, by each mismatch: a generation's
+ * function missing, or one its manifest does not hold, owned by another role than the writer, no definer, or of
+ * another body than flights.sql's.
+ */
+export class FlightsDrifted extends Data.TaggedError("FlightsDrifted")<{
+	readonly schema: string
+	readonly mismatches: Arr.NonEmptyReadonlyArray<string>
+}> {
+	override get message(): string {
+		return `the flights of ${this.schema} differ from its active generations: ${Arr.join(this.mismatches, "; ")}`
+	}
+}
+
+/**
+ * A retire keeps no generation the installation holds of a schema (`none`), which would leave no build able to write,
+ * or keeps generations no schema of it holds (`unknown`): nothing was dropped.
+ */
+export class RetireRefused extends Data.TaggedError("RetireRefused")<{
+	readonly fault:
+		| { readonly kind: "none"; readonly schema: string }
+		| { readonly kind: "unknown"; readonly generations: Arr.NonEmptyReadonlyArray<string> }
+}> {
+	override get message(): string {
+		const fault = this.fault
+		switch (fault.kind) {
+			case "none":
+				return `the retire keeps no active flight generation of ${fault.schema}`
+			case "unknown":
+				return `the retire keeps ${Arr.join(fault.generations, ", ")}, which no installed schema holds active`
+		}
+	}
+}
+
 /**
  * The drift check of `schema` found no drift and its proofs stand, but the sizes of its tables and indexes counted empty
  * could not be stated unknown (apply.ts sizesUnknown): every folder applied and the catalog is the snapshot's, and a
@@ -1594,6 +1692,20 @@ export type ApplyReason =
 	| ProofsUnrecorded
 	| SizesUnstated
 	| OrphansUnadopted
+	| GenerationsUnread
+	| GenerationBlocked
+	| FlightsFailed
+	| FlightsDrifted
+
+/** Why `grizzle retire` stopped (adapter/migrate/flights.ts retireGenerations). */
+export type RetireReason =
+	| ConnectRefused
+	| LockReason
+	| InputRefused
+	| GenerationsUnread
+	| RetireRefused
+	| FlightsFailed
+	| FlightsDrifted
 
 /** Why `grizzle vacuum-analyze` stopped (statistics.ts vacuumAnalyzeTargets). */
 export type VacuumAnalyzeReason = ConnectRefused | VacuumAnalyzeFailed
@@ -1621,6 +1733,7 @@ export type MigrateReason =
 	| ApplyReason
 	| VacuumAnalyzeReason
 	| ReindexReason
+	| RetireReason
 	| RolesReason
 	| UninstallReason
 	| EnsureReason
@@ -1679,7 +1792,12 @@ const stageOf = {
 	DatabaseUnfit: "database",
 	DatabaseRefused: "database",
 	OrphansRefused: "orphans",
-	OrphansUnadopted: "adopt"
+	OrphansUnadopted: "adopt",
+	GenerationsUnread: "generations",
+	GenerationBlocked: "generations",
+	FlightsFailed: "flights",
+	FlightsDrifted: "drift",
+	RetireRefused: "retire"
 } as const satisfies { readonly [Tag in MigrateReason["_tag"]]: MigrateStage }
 
 /** The stage a reason of R stops at. */
@@ -1774,7 +1892,8 @@ const inputFix: { readonly [K in InputFault["kind"]]: MigrateFix } = {
 	variable: "input",
 	marker: "marker",
 	misplacedNoTransaction: "input",
-	loss: "decision"
+	loss: "decision",
+	flights: "input"
 }
 
 /** The fix of each reason (MigrateFix), by what it found, never by the stage it stops at alone. */
@@ -1868,6 +1987,16 @@ const fixOf = (reason: MigrateReason): MigrateFix => {
 			return failureFix(reason.failure, "orphans")
 		case "OrphansUnadopted":
 			return failureFix(reason.orphans.failure, "adopt")
+		case "GenerationsUnread":
+			return reason.failure._tag === "CompileError" ? "flights" : failureFix(reason.failure, "read")
+		case "GenerationBlocked":
+			return "retireFirst"
+		case "FlightsFailed":
+			return failureFix(reason.failure, "flights")
+		case "FlightsDrifted":
+			return "drift"
+		case "RetireRefused":
+			return "retire"
 	}
 }
 
@@ -1951,7 +2080,13 @@ export class MigrateError<R extends MigrateReason = MigrateReason> extends Data.
 			case "SizesUnstated":
 			case "VacuumAnalyzeFailed":
 			case "ReindexFailed":
+			case "GenerationsUnread":
+			case "GenerationBlocked":
+			case "FlightsFailed":
+			case "FlightsDrifted":
 				return reason.schema
+			case "RetireRefused":
+				return reason.fault.kind === "none" ? reason.fault.schema : undefined
 		}
 	}
 
@@ -2026,6 +2161,11 @@ export class MigrateError<R extends MigrateReason = MigrateReason> extends Data.
 			case "SignInUnread":
 			case "SignInUnconnected":
 			case "SignInFailed":
+			case "GenerationsUnread":
+			case "GenerationBlocked":
+			case "FlightsFailed":
+			case "FlightsDrifted":
+			case "RetireRefused":
 				return directory
 		}
 	}
@@ -2067,6 +2207,12 @@ export class MigrateError<R extends MigrateReason = MigrateReason> extends Data.
 				return serverReport(reason.failure)
 			case "OrphansUnadopted":
 				return serverReport(reason.orphans.failure)
+			case "FlightsFailed":
+				return serverReport(reason.failure)
+			case "GenerationsUnread":
+				return reason.failure._tag === "CompileError"
+					? noServerReport
+					: serverReport(reason.failure)
 			case "ConnectRefused":
 			case "SignInUnconnected":
 				return startupReport(reason.refusal)
@@ -2095,6 +2241,9 @@ export class MigrateError<R extends MigrateReason = MigrateReason> extends Data.
 			case "SignInTracked":
 			case "SignInUnplanned":
 			case "DatabaseUnfit":
+			case "GenerationBlocked":
+			case "FlightsDrifted":
+			case "RetireRefused":
 				return noServerReport
 		}
 	}

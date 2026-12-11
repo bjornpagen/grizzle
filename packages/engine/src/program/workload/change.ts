@@ -16,6 +16,7 @@ import { once } from "#compiler/core/lazy.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import { type Phases, phased } from "#compiler/core/phase.ts"
 import type { ClockBinding, ClockSource } from "#compiler/ir/clock.ts"
+import { bracketName } from "#compiler/physical/ddl/flights.ts"
 import type { NamedLogin, NamedRole } from "#compiler/physical/ddl/names.ts"
 import type { ParamSource } from "#compiler/physical/install/plan.ts"
 import { levelSchema, type ParsedRole, parseOver } from "#compiler/program/input.ts"
@@ -175,7 +176,7 @@ export const servableEntry = <S extends ParamSource>(entry: ChangeEntry<S>): Ser
 		source: entry.source,
 		schema: entry.schema,
 		names: entry.names,
-		compiled: servableWrite(entry.compiled)
+		compiled: servableWrite(entry.compiled, bracketName(entry.names.schema))
 	})
 
 /** `role` with each change member's entry `f`'s of it. */

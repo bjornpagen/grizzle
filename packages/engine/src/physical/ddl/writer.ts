@@ -25,9 +25,12 @@
  * writer's privileges to it (physical/ddl/flights.ts); the snapshot holds none of it.
  */
 import { defect } from "@bjornpagen/grizzle-text/base/invariant"
+import { identifierOf, identity } from "#compiler/core/identity.ts"
 import { compareStrings } from "#compiler/core/order.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
+import type { InstallBuilder } from "#compiler/physical/ddl/context.ts"
 import { type EvaluationIndex, evaluated } from "#compiler/physical/ddl/evaluated.ts"
+import { enforcement, type Node } from "#compiler/physical/obligations/graph.ts"
 import {
 	type FunctionName,
 	type FunctionParam,
@@ -322,4 +325,36 @@ export const writerGrants = (
 			.toSorted(([x], [y]) => compareStrings(x, y))
 			.map(([, fn]): WriterGrant => ({ kind: "function", fn }))
 	]
+}
+
+/**
+ * The installation's writer (identity.writer), in Setup beside its function owner: CREATE ROLE <writer> NOLOGIN, a role
+ * of no membership, so no privilege reaches it but its own grants; the migration identity's membership in it WITH
+ * INHERIT FALSE, SET TRUE (sql/ast.ts HoldRole), so the identity acts as the writer only where a statement sets the role;
+ * and USAGE on the root schema, where the fence its flights lock stands, whose SELECT its privileges' object grants
+ * (deploy/ledger/ledger.ts fencePrivilegesObject). Every other privilege of the writer's is a generation's (WriterGrant, writerGrants), which
+ * migrate grants and retire revokes, so the snapshot holds none of them.
+ */
+export const addWriter = (b: InstallBuilder): Node<"setup"> => {
+	const writer = identity.writer(identifierOf(b.settings.levels[0]))
+	const role = b.name(writer)
+	return b.add(
+		{
+			kind: "writer",
+			ident: { kind: "role", name: writer },
+			ddl: [
+				{ kind: "createRole", name: role, attributes: { kind: "nologin" } },
+				{ kind: "holdRole", role },
+				{
+					kind: "grant",
+					privileges: ["USAGE"],
+					on: { kind: "SCHEMA", names: [identifierOf(b.settings.levels[0])] },
+					to: [{ kind: "role", name: role }]
+				}
+			],
+			reasons: [enforcement(`the writer every flight of schema ${b.owned.name} runs as`)],
+			phase: "setup"
+		},
+		b.levelNodes
+	)
 }

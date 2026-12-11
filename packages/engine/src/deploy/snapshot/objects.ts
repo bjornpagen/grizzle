@@ -185,6 +185,7 @@ export type Installed<O extends AnyObject = ManifestObject> =
 	  }
 	| { readonly kind: "decoder"; readonly object: O; readonly create: CreateRole }
 	| { readonly kind: "functionOwner"; readonly object: O; readonly create: CreateRole }
+	| { readonly kind: "writer"; readonly object: O; readonly create: CreateRole }
 	| { readonly kind: "rowType"; readonly object: O; readonly create: CreateRowType }
 	| { readonly kind: "declaredFunction"; readonly object: O; readonly create: DeclaredHeader }
 	| {
@@ -506,6 +507,16 @@ export const installed = <O extends AnyObject>(o: O): Installed<O> => {
 				? { kind: o.kind, object: o, create }
 				: malformed("a CREATE ROLE ... NOLOGIN, then its adoption and its grants")
 		}
+		case "writer": {
+			const [, held] = o.ddl
+			return s?.kind === "createRole" &&
+				s.attributes.kind === "nologin" &&
+				held?.kind === "holdRole" &&
+				held.role === s.name &&
+				o.ddl.slice(2).every((r) => r.kind === "grant")
+				? { kind: o.kind, object: o, create: s }
+				: malformed("a CREATE ROLE ... NOLOGIN, then its holding and its grants")
+		}
 		case "rowType":
 			return s?.kind === "createRowType" && o.ddl.slice(1).every((r) => r.kind === "revoke")
 				? { kind: o.kind, object: o, create: s }
@@ -665,6 +676,7 @@ export const objectTable = (o: AnyObject): ObjectName | undefined => {
 		case "publication":
 		case "decoder":
 		case "functionOwner":
+		case "writer":
 		case "rowType":
 		case "declaredFunction":
 		case "viewSchema":
@@ -802,6 +814,7 @@ export const builtOver = <O extends AnyObject>(
 		case "publication":
 		case "decoder":
 		case "functionOwner":
+		case "writer":
 		case "rowType":
 		case "declaredFunction":
 		case "schema":
@@ -917,6 +930,7 @@ const objectParts = <O extends AnyObject>(
 		case "publication":
 		case "decoder":
 		case "functionOwner":
+		case "writer":
 		case "rowType":
 		case "declaredFunction":
 		case "schema":

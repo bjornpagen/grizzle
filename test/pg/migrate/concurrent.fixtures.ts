@@ -150,9 +150,13 @@ const sent = (p: Prepared) =>
 		const substrate = yield* Substrate
 		switch (p.drawn.door) {
 			case "runner":
-				return yield* migrateFolders(p.owner, substrate.database, p.version.snapshot, [
-					p.version.folder
-				]).pipe(
+				return yield* migrateFolders(
+					p.owner,
+					substrate.database,
+					p.version.snapshot,
+					[p.version.folder],
+					p.version.flights
+				).pipe(
 					Effect.mapError((e) => e.message),
 					Effect.asVoid
 				)

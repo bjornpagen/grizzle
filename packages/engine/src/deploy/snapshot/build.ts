@@ -46,6 +46,7 @@ import {
 	bookkeepingTables,
 	fileNameDomainObject,
 	fileNameDomainRevoke,
+	fencePrivilegesObject,
 	ledgerPrivilegesObject,
 	ledgerPublished
 } from "#compiler/deploy/ledger/ledger.ts"
@@ -675,6 +676,7 @@ const keyIndexOf = (
 		case "publication":
 		case "decoder":
 		case "functionOwner":
+		case "writer":
 		case "rowType":
 		case "declaredFunction":
 		case "lawColumn":
@@ -1045,6 +1047,9 @@ export const targetState = (input: TargetInput): Result.Result<SnapshotContent, 
 				"an installation's manifest creates its digest domain, which the bookkeeping tables follow"
 			)
 		}
+		const fence = fencePrivilegesObject(schema)
+		objects.push(fence)
+		added.push(fence)
 		const privileges = ledgerPrivilegesObject(schema, installationLogins(installation))
 		if (privileges !== undefined) {
 			objects.push(privileges)

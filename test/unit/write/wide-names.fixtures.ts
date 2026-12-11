@@ -11,6 +11,7 @@ import { changeSetOver as ChangeSet } from "#compiler/write/changeset/value.ts"
 import { compileWrite } from "#compiler/write/program/compile.ts"
 import { servableWrite } from "#compiler/write/program/served.ts"
 import { succeeded } from "#test/support/assert.ts"
+import { unitBracket } from "#test/support/bracket.ts"
 import { writeOver, testArtifacts, testCompile } from "#test/support/compile.ts"
 import { checking } from "#test/support/policy.ts"
 import { descOf } from "#test/support/unit/write/changeset/fixtures.ts"
@@ -68,7 +69,7 @@ export const wideInsert = (n: number): Planned => {
 	)
 	return {
 		nodes: Arr.reduce(compiled.artifact.statements, 0, (n, s) => n + nodesOf(printedOnce(s.ast))),
-		levels: Arr.flatMap(servableWrite(compiled).plan.levels, (level) =>
+		levels: Arr.flatMap(servableWrite(compiled, unitBracket).plan.levels, (level) =>
 			level.name.kind === "named" ? [level.name.name] : []
 		)
 	}

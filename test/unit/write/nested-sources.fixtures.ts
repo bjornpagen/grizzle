@@ -30,6 +30,7 @@ import { compileWrite } from "#compiler/write/program/compile.ts"
 import { flightOf, servableWrite } from "#compiler/write/program/served.ts"
 import { sentExecution } from "#test/support/arrays.ts"
 import { succeeded } from "#test/support/assert.ts"
+import { unitBracket } from "#test/support/bracket.ts"
 import { writeOver, testArtifacts, testCompile } from "#test/support/compile.ts"
 import { Id } from "#test/support/ids.ts"
 import { checking } from "#test/support/policy.ts"
@@ -223,7 +224,7 @@ export const property = (sketch: Sketch, c: Case<Feature>) =>
 		const value = changeOf(sketch)
 		const program = succeeded(compileWrite(checking(Sources), descOf(value), reality))
 		const members = collectInputs(program.binding.groups, parsedOf(value).inputs)
-		const flight = flightOf(servableWrite(program), program.frontend.codes, noAdvice)
+		const flight = flightOf(servableWrite(program, unitBracket), program.frontend.codes, noAdvice)
 		const bind = (write: FlightWrite) =>
 			boundOf(bindWrite(write, { members, params: {}, transport: inForce(bindFrame) }))
 		const whole = bind(flight)

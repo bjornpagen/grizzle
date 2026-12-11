@@ -16,6 +16,8 @@ import {
 	levelsRoot,
 	isNoTransaction,
 	compareOrdinals,
+	decodeFlightsManifest,
+	type FlightsManifest,
 	leadingTokens,
 	lossDecisions,
 	lossText,
@@ -114,10 +116,88 @@ export const folderSource = (folder: FolderTexts): FolderSource => ({
 	}))
 })
 
-/** One declared schema to apply: the snapshot the application knows and every folder of its migrations directory. */
+/**
+ * One declared schema to apply: the snapshot the application knows, every folder of its migrations directory, and its
+ * flights (FlightsSource).
+ */
 export interface MigrationTarget {
 	readonly snapshot: DeploySnapshot
 	readonly folders: ReadonlyArray<FolderSource>
+	readonly flights: FlightsSource
+}
+
+/**
+ * A schema's flights as the command line read them (cli/files.ts flightFiles): none, where its directory holds no
+ * flights directory, or its manifest's text and its install's.
+ */
+export type FlightsSource =
+	| { readonly kind: "absent" }
+	| { readonly kind: "present"; readonly manifest: TextChunks; readonly flights: TextChunks }
+
+/**
+ * A schema's flights as their parse proved them (flightsOf), their install's statements held as `S`: none, for a schema
+ * whose directory holds no flights, as generate leaves one of no login, which no build calls; or its generation's.
+ */
+export type CommittedFlights<S> =
+	| { readonly kind: "none" }
+	| ({ readonly kind: "generation" } & FlightsOf<S>)
+
+/**
+ * A schema's generation of flights as its parse proved it: the manifest, of this grizzle's format, its snapshot the
+ * target's and its digest of flights.sql the text's, and each statement of flights.sql, which migrate runs in the
+ * transaction that installs the generation.
+ */
+export interface FlightsOf<S> {
+	readonly manifest: FlightsManifest
+	/** The manifest's text as generate wrote it, which the generation's row records. */
+	readonly manifestText: string
+	readonly statements: ReadonlyArray<S>
+}
+
+/** The folder and file a flight statement's fault names: the schema's flights directory and its install. */
+const flightsPlace = { folder: "flights", file: "flights.sql" } as const
+
+/**
+ * A schema's flights parsed, offline (CommittedFlights): none where its directory holds none; else its manifest
+ * decoded under this grizzle's format, refused where it is of another (`format`), where it names another snapshot than `snapshot` (`snapshot`) or another digest of flights.sql
+ * than the text's (`digest`); each statement of flights.sql read for its variables (statementOf).
+ */
+const flightsOf = (
+	source: FlightsSource,
+	snapshot: DeploySnapshot
+): Parsed<CommittedFlights<VariableStatement>> => {
+	if (source.kind === "absent") {
+		return Result.succeed({ kind: "none" })
+	}
+	const decoded = decodeFlightsManifest(source.manifest)
+	if (!decoded.ok) {
+		return refusedBy({ kind: "flights", problem: "format" })
+	}
+	const manifest = decoded.value
+	const statements = gathered(
+		Arr.map(splitStatements(new ChunkView(source.flights)), (statement, i) =>
+			statementOf(flightsPlace.folder, flightsPlace.file, statement, i + 1)
+		)
+	)
+	return Result.map(
+		allOf({
+			snapshot:
+				manifest.fingerprint === snapshot.fingerprint
+					? Result.void
+					: refusedBy({ kind: "flights", problem: "snapshot" }),
+			digest:
+				manifest.flights === sha256ChunksHex(source.flights)
+					? Result.void
+					: refusedBy({ kind: "flights", problem: "digest" }),
+			statements
+		}),
+		(proved): CommittedFlights<VariableStatement> => ({
+			kind: "generation",
+			manifest,
+			manifestText: Arr.join(source.manifest, ""),
+			statements: proved.statements
+		})
+	)
 }
 
 /** A statement of a reviewed migration file: the one door of MigrationText (wire/batch.ts). */
@@ -170,6 +250,7 @@ export type CommittedTarget = {
 	readonly schema: string
 	readonly snapshot: DeploySnapshot
 	readonly folders: ReadonlyArray<FolderOf<VariableStatement>>
+	readonly flights: CommittedFlights<VariableStatement>
 } & Brand.Brand<"CommittedTarget">
 
 /** The one door of CommittedTarget: committedTarget's parse. */
@@ -181,6 +262,8 @@ export interface ParsedTarget {
 	readonly snapshot: DeploySnapshot
 	/** In ordinal order, which is the chain's order. */
 	readonly folders: ReadonlyArray<ParsedFolder>
+	/** Its flights, each statement filled as a migration file's is. */
+	readonly flights: CommittedFlights<MigrationText>
 }
 
 /** The ASCII upper-cased text of the token at `at` of `tokens` when it is a word, or undefined past them or for another. */
@@ -509,8 +592,12 @@ export const committedTarget = (
 ): Result.Result<CommittedTarget, Arr.NonEmptyReadonlyArray<FileFault>> => {
 	const schema = targetSchema(target)
 	const owner: MetaOwner = { schemaName: levelsRoot(target.snapshot.levels).name, schema }
-	return Result.map(committedFolders(owner, target.folders), (folders) =>
-		committed({ schema, snapshot: target.snapshot, folders })
+	return Result.map(
+		allOf({
+			folders: committedFolders(owner, target.folders),
+			flights: flightsOf(target.flights, target.snapshot)
+		}),
+		({ folders, flights }) => committed({ schema, snapshot: target.snapshot, folders, flights })
 	)
 }
 
@@ -560,10 +647,61 @@ export const filledTarget = (
 			)
 		)
 	)
-	return Result.match(folders, {
+	const flights = gathered(
+		Arr.map(
+			target.flights.kind === "generation" ? target.flights.statements : [],
+			(statement, i) => {
+				const filled = fillStatement(statement, installation)
+				return filled.ok
+					? Result.succeed(reviewed(filled.value))
+					: refusedBy({ kind: "variable", ...flightsPlace, statement: i + 1, fault: filled.error })
+			}
+		)
+	)
+	return Result.match(allOf({ folders, flights }), {
 		onFailure: (faults) =>
 			new InputRefused({ schema: target.schema, faults }).pipe(stopped, Result.fail),
 		onSuccess: (filled) =>
-			Result.succeed({ schema: target.schema, snapshot: target.snapshot, folders: filled })
+			Result.succeed({
+				schema: target.schema,
+				snapshot: target.snapshot,
+				folders: filled.folders,
+				flights:
+					target.flights.kind === "generation"
+						? { ...target.flights, statements: filled.flights }
+						: target.flights
+			})
 	})
 }
+
+/**
+ * Statements grizzle printed for an installation, its roles named as a migration file names them (deploy/render
+ * variables.ts), filled under `installation` as a committed file's are (filledTarget): what a retire sends of the
+ * writer's grants it revokes. A statement that names a variable no installation fills is a defect of the printer, and a
+ * role its role space names past PostgreSQL's longest identifier is refused as a committed statement's is.
+ */
+export const installationStatements = (
+	schema: string,
+	texts: ReadonlyArray<string>,
+	installation: InstallationNames
+): Result.Result<ReadonlyArray<MigrationText>, MigrateError<InputRefused>> =>
+	Result.mapError(
+		gathered(
+			Arr.map(texts, (text, i) => {
+				const read = variablesOf(text)
+				if (!read.ok) {
+					return refusedBy({
+						kind: "variable",
+						...flightsPlace,
+						statement: i + 1,
+						fault: read.error
+					})
+				}
+				const filled = fillStatement(read.value, installation)
+				return filled.ok
+					? Result.succeed(reviewed(filled.value))
+					: refusedBy({ kind: "variable", ...flightsPlace, statement: i + 1, fault: filled.error })
+			})
+		),
+		(faults) => stopped(new InputRefused({ schema, faults }))
+	)

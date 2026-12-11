@@ -565,6 +565,7 @@ const statementRowSteps = (
 				`the worlds model: ${file} declares a function, whose body is the application's text, none of grizzle's`
 			)
 		case "revokeConnect":
+		case "holdRole":
 		case "adoptRole":
 		case "alterDefaultPrivileges":
 		case "alterDomain":

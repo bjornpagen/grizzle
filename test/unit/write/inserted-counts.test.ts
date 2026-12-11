@@ -28,6 +28,7 @@ import { changeSetOver as ChangeSet } from "#compiler/write/changeset/value.ts"
 import { compileWrite } from "#compiler/write/program/compile.ts"
 import { flightOf, servableWrite } from "#compiler/write/program/served.ts"
 import { succeeded } from "#test/support/assert.ts"
+import { unitBracket } from "#test/support/bracket.ts"
 import { writeOver, testArtifacts, testCompile } from "#test/support/compile.ts"
 import { Id } from "#test/support/ids.ts"
 import { checking } from "#test/support/policy.ts"
@@ -83,7 +84,11 @@ export const anInsertionOnlyRelationsInsertAnswersItsCountForEachExecutionAndIts
 					),
 					"an insert of Note compiles"
 				)
-				const flight = flightOf(servableWrite(program), program.frontend.codes, noAdvice)
+				const flight = flightOf(
+					servableWrite(program, unitBracket),
+					program.frontend.codes,
+					noAdvice
+				)
 				const insert = Arr.findFirst(
 					flight.statements,
 					(s) => s.step.kind === "write" && s.step.relation === StoredRelationName("Note")

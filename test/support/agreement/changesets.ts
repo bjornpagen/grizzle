@@ -63,6 +63,7 @@ import {
 	Work,
 	Writer
 } from "#test/support/agreement/changeset-schema.ts"
+import { unitBracket } from "#test/support/bracket.ts"
 import { writeOver, testArtifacts, testCompile } from "#test/support/compile.ts"
 import { messageOf } from "#test/support/message.ts"
 import { refinedMember } from "#test/support/oracle/refinement.ts"
@@ -2642,11 +2643,14 @@ const bound = (
 	}
 	const members = collectInputs(program.binding.groups, parsed.inputs)
 	const params = { ...args, ...Rec.fromEntries([...parsed.values]) }
-	return bindWrite(flightOf(servableWrite(program), program.frontend.codes, noAdvice), {
-		members,
-		params,
-		transport: inForce(bindFrame)
-	})
+	return bindWrite(
+		flightOf(servableWrite(program, unitBracket), program.frontend.codes, noAdvice),
+		{
+			members,
+			params,
+			transport: inForce(bindFrame)
+		}
+	)
 }
 
 /**

@@ -38,6 +38,7 @@ import { noAdvice } from "#compiler/sql/advice.ts"
 import { changeSetOver as ChangeSet } from "#compiler/write/changeset/value.ts"
 import { flightOf, servableWrite } from "#compiler/write/program/served.ts"
 import { succeeded } from "#test/support/assert.ts"
+import { unitBracket } from "#test/support/bracket.ts"
 import { nestedRowsColumn } from "#test/support/compile.ts"
 import { callCounts } from "#test/support/kernel/calls.ts"
 import { parsedOf, uuidOf } from "#test/support/unit/write/changeset/fixtures.ts"
@@ -85,11 +86,14 @@ export const aNestedWriteThroughTheProgramWritesOwnersWithTheirFoldedFamiliesAnd
 				const program = nestedCompiled(value)
 				const members = collectInputs(program.binding.groups, parsedOf(value).inputs)
 				const bound = succeeded(
-					bindWrite(flightOf(servableWrite(program), program.frontend.codes, noAdvice), {
-						members,
-						params: {},
-						transport: inForce(bindFrame)
-					})
+					bindWrite(
+						flightOf(servableWrite(program, unitBracket), program.frontend.codes, noAdvice),
+						{
+							members,
+							params: {},
+							transport: inForce(bindFrame)
+						}
+					)
 				)
 				assert.equal(bound.kind, "bound", "the facts bind")
 				if (bound.kind !== "bound") {
@@ -198,11 +202,14 @@ export const aNestedWritesFactsAreASetByIdentityRule0Ruling1WritesAFactStatedTwi
 				const setShaped = nestedCompiled(value)
 				const members = collectInputs(setShaped.binding.groups, parsedOf(value).inputs)
 				const bound = succeeded(
-					bindWrite(flightOf(servableWrite(setShaped), setShaped.frontend.codes, noAdvice), {
-						members,
-						params: {},
-						transport: inForce(bindFrame)
-					})
+					bindWrite(
+						flightOf(servableWrite(setShaped, unitBracket), setShaped.frontend.codes, noAdvice),
+						{
+							members,
+							params: {},
+							transport: inForce(bindFrame)
+						}
+					)
 				)
 				/** The specification: the stated facts as a set by identity, then the keys it holds twice. */
 				const distinct = Arr.dedupeWith(
@@ -289,11 +296,14 @@ export const aNestedTreeAtDepthAndWidthNumbersAChainsAndAStarsNodesInPreOrderAtS
 					const treeShaped = nestedCompiled(value)
 					const members = collectInputs(treeShaped.binding.groups, parsedOf(value).inputs)
 					const bound = succeeded(
-						bindWrite(flightOf(servableWrite(treeShaped), treeShaped.frontend.codes, noAdvice), {
-							members,
-							params: {},
-							transport: inForce(bindFrame)
-						})
+						bindWrite(
+							flightOf(servableWrite(treeShaped, unitBracket), treeShaped.frontend.codes, noAdvice),
+							{
+								members,
+								params: {},
+								transport: inForce(bindFrame)
+							}
+						)
 					)
 					assertVariant(bound, "kind", "bound", "a tree binds")
 					const { sent } = bound
@@ -354,7 +364,11 @@ export const aBindSpellsNoFamilysOrLayoutsKeyForARowItFills = property.exhaust(
 						const value = ChangeSet.empty(Nested).insert(Node, [{ ...root, root: uuidOf(999) }])
 						const treeShaped = nestedCompiled(value)
 						const members = collectInputs(treeShaped.binding.groups, parsedOf(value).inputs)
-						const flight = flightOf(servableWrite(treeShaped), treeShaped.frontend.codes, noAdvice)
+						const flight = flightOf(
+							servableWrite(treeShaped, unitBracket),
+							treeShaped.frontend.codes,
+							noAdvice
+						)
 						const [bound, counts] = yield* callCounts(
 							Effect.sync(() =>
 								succeeded(bindWrite(flight, { members, params: {}, transport: inForce(bindFrame) }))

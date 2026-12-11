@@ -14,6 +14,7 @@ import { changeSetOver as ChangeSet } from "#compiler/write/changeset/value.ts"
 import { compileWrite } from "#compiler/write/program/compile.ts"
 import { flightOf, projectWrite, servableWrite } from "#compiler/write/program/served.ts"
 import { succeeded } from "#test/support/assert.ts"
+import { unitBracket } from "#test/support/bracket.ts"
 import { writeOver, testArtifacts, testCompile } from "#test/support/compile.ts"
 import { checking } from "#test/support/policy.ts"
 import { descOf } from "#test/support/unit/write/changeset/fixtures.ts"
@@ -83,7 +84,7 @@ const compiledOf = (w: Written) => {
 		})
 	const change = w.deletes ? inserts.delete(deleted, ofRef(2)).delete(deleted, ofRef(3)) : inserts
 	const compiled = succeeded(compileWrite(checking(wide), descOf(change), writeOver(artifacts)))
-	const servable = servableWrite(compiled)
+	const servable = servableWrite(compiled, unitBracket)
 	return {
 		compiled,
 		served: projectWrite(servable, noAdvice, transactionLocks),

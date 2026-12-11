@@ -58,6 +58,21 @@ export const refusalText = {
 		problem: "the login has no served file beside snapshot.json (an ungenerated change)",
 		fix: "run grizzle generate, which writes the served file"
 	},
+	flightsStale: {
+		problem:
+			"the schema's flight file differs from what its logins' workloads compile to under snapshot.json, so flights/manifest.json's generation is not the one every served file calls (an ungenerated change)",
+		fix: "run grizzle generate, which writes the schema's flights and every served file again, then grizzle migrate"
+	},
+	flightsExtra: {
+		problem:
+			"the schema holds flights, though no login of the configuration is over it (an ungenerated change)",
+		fix: "run grizzle generate, which removes the flights directory"
+	},
+	flightsMissing: {
+		problem:
+			"the schema has no flights directory beside snapshot.json, the generation its served files call (an ungenerated change)",
+		fix: "run grizzle generate, which writes the schema's flights, then grizzle migrate"
+	},
 	servedExtra: {
 		problem: "the served file is of a login the configuration does not list over the schema",
 		fix: "run grizzle generate, which removes the served file"
@@ -261,6 +276,12 @@ export const migrateFix: Readonly<Record<MigrateFix, string>> = {
 		"each table vacuumed before it, if any, stays vacuumed and analyzed: fix what the server's refusal names (a role that may not vacuum the table, 42501), then run grizzle vacuum-analyze again",
 	reindex:
 		"the indexes of each table rebuilt before it, if any, stay rebuilt: fix what the server's refusal names (a role that may not maintain the table, 42501; a session holding a lock on it), then run grizzle reindex again",
+	retireFirst:
+		"nothing ran: an older build still calls the generation it names; roll every build out onto the newest generation, run grizzle retire --keep <the generations still called>, then run grizzle migrate again",
+	flights:
+		"every folder applied; the flights' install or retire rolled back whole: fix what the server's refusal names, then run the command again",
+	retire:
+		"nothing was dropped: name in --keep every generation a running build still calls, at least one of each schema, each as flights/manifest.json or __generations records it",
 	uninstall:
 		"nothing was dropped: revoke or drop what the DETAIL names in the database it names, a grant to a role of the installation made outside it, then run grizzle uninstall again",
 	uninstallRefused:
@@ -324,6 +345,8 @@ export const treeFinding = {
 	strayServed: "strayEntry",
 	strayDocument: "strayEntry",
 	notAFile: "strayEntry",
+	strayFlights: "strayEntry",
+	halfFlights: "strayEntry",
 	halfSnapshot: "snapshotFiles",
 	unsnapshotted: "snapshotFiles",
 	noMeta: "noMeta",

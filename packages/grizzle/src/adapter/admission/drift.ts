@@ -10,6 +10,7 @@ import {
 	defaultPrivilegesQuery,
 	type MembershipDifference,
 	adoptionHeld,
+	holdingHeld,
 	memberDifferences,
 	membershipDifferences,
 	membershipsQuery,
@@ -287,6 +288,7 @@ export type DriftFact =
 			readonly table: string
 	  }
 	| { readonly kind: "adoption"; readonly role: string }
+	| { readonly kind: "holding"; readonly role: string }
 	| { readonly kind: "ledgerPartial"; readonly folder: string }
 
 /** Where a setting applies, in words. */
@@ -345,6 +347,8 @@ const factText = (f: DriftFact): string => {
 			return `policy ${f.policy} on ${f.table} naming role ${f.role}`
 		case "adoption":
 			return `role ${f.role} inherited by the migration identity`
+		case "holding":
+			return `role ${f.role} held by the migration identity WITH INHERIT FALSE, SET TRUE`
 		case "ledgerPartial":
 			return `ledger partial ${f.folder}`
 	}
@@ -1704,6 +1708,7 @@ const inScratch = (
 		case "alterRole":
 		case "grantRole":
 		case "revokeConnect":
+		case "holdRole":
 		case "adoptRole":
 		case "grant":
 		case "grantColumns":
@@ -2354,9 +2359,20 @@ export const driftCheck = (
 			expectation: r,
 			attributes: flight.query(attributesQuery, [textParam(r.role)]),
 			settings: flight.query(settingsQuery, [textParam(r.role)]),
-			privileges: advised(flight, privilegesAdvice, () =>
-				flight.query(privilegesQuery, privilegesParams(r))
-			),
+			/**
+			 * Its privileges judged against the snapshot's, or, for the writer (RoleExpectation `flights`), left to its
+			 * generations: its grants are its active flight generations' besides its standing ones, which migrate grants
+			 * and retire revokes, so no snapshot holds them all.
+			 */
+			privileges:
+				r.kind === "flights"
+					? ({ kind: "generations" } as const)
+					: ({
+							kind: "judged",
+							slot: advised(flight, privilegesAdvice, () =>
+								flight.query(privilegesQuery, privilegesParams(r))
+							)
+						} as const),
 			memberships: flight.query(membershipsQuery, [textParam(r.role)]),
 			members: flight.query(membersQuery, [textParam(r.role), textParam(schema)]),
 			policies: flight.query(policiesQuery, [
@@ -2431,8 +2447,10 @@ export const driftCheck = (
 							out.push(fact)
 						}
 					}
-					for (const d of yield* read.privileges.rows(first)) {
-						out.push(privilegeFact(d, r.role))
+					if (read.privileges.kind === "judged") {
+						for (const d of yield* read.privileges.slot.rows(first)) {
+							out.push(privilegeFact(d, r.role))
+						}
 					}
 					for (const d of membershipDifferences(yield* read.memberships.rows(first), r)) {
 						for (const fact of membershipFacts(d, (options) => ({
@@ -2445,7 +2463,11 @@ export const driftCheck = (
 						}
 					}
 					const members = yield* read.members.rows(first)
-					if (!adoptionHeld(members)) {
+					if (r.kind === "flights") {
+						if (!holdingHeld(members)) {
+							out.push({ kind: "missing", fact: { kind: "holding", role: r.role } })
+						}
+					} else if (!adoptionHeld(members)) {
 						out.push({ kind: "missing", fact: { kind: "adoption", role: r.role } })
 					}
 					for (const d of memberDifferences(members, r)) {

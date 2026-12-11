@@ -31,6 +31,8 @@ import type { MigrateError } from "#adapter/migrate/errors.ts"
 import { statementsFor } from "#adapter/migrate/ledger.ts"
 import { Db } from "#adapter/public/db.ts"
 import { roleNameOf } from "#adapter/served/served.ts"
+import { flightFiles, flightsDirectory } from "#cli/files.ts"
+import { identifierOf, identity } from "#compiler/core/identity.ts"
 import { SchemaFingerprint } from "#compiler/core/ids.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
 import { decodeMeta, writeMeta } from "#compiler/deploy/render/folder.ts"
@@ -44,7 +46,7 @@ import type { AnyLogin } from "#compiler/public/schema.ts"
 import { placeholderToken } from "#compiler/sql/print.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { oneOf } from "#test/support/calls.ts"
-import { chunked, joined } from "#test/support/chunked.ts"
+import { chunked, joined, jsonOf } from "#test/support/chunked.ts"
 import { bounded } from "#test/support/deadline.ts"
 import { type IdValue, toId } from "#test/support/ids.ts"
 import { decodersIn, servedSourcedLayer } from "#test/support/live-layer.ts"
@@ -238,6 +240,49 @@ const command = (r: Workspace, argv: ReadonlyArray<string>) =>
 		return ran
 	})
 
+/**
+ * `grizzle migrate`, then the rest of a deploy as the documented loop runs it: every build rolled onto the generation of
+ * flights it installed, drained, and every other generation retired (`grizzle retire --keep <it>`), which must pass.
+ * Migrate installs the generation after its folders and before its drift check, so a run the drift stage refuses has
+ * installed it too: the loop retires wherever the generation stands active beside another, whatever migrate's exit. A
+ * schema with no login has no flights/ and no generation to keep; a run refused before its folders installs none and
+ * leaves the active ones as they were. A migrate that changes a table an older active generation reads would otherwise
+ * be refused, as no deploy that skips its retires ends anywhere else.
+ */
+const deploy = (r: Workspace) =>
+	Effect.gen(function* () {
+		const ran = yield* command(r, ["migrate", configName])
+		const fs = yield* FileSystem.FileSystem
+		const manifestPath = `${schemaDir(r)}/${flightsDirectory}/${flightFiles.manifest}`
+		if (!(yield* fs.exists(manifestPath))) {
+			return ran
+		}
+		const text = yield* fs.readFileString(manifestPath)
+		const manifest = jsonOf(chunked(text))
+		const generation =
+			typeof manifest === "object" && manifest !== null && "generation" in manifest
+				? String(manifest.generation)
+				: assert.fail(`flights/manifest.json names its generation: ${text}`)
+		const substrate = yield* Substrate
+		const table = identifierOf(identity.generations())
+		const [present] = yield* substrate.admin.queryValues(
+			"SELECT (to_regclass(format('%I.%I', $1::text, $2::text)) IS NOT NULL)::text",
+			[r.schema, table]
+		)
+		const [counts] =
+			present?.[0] === "true"
+				? yield* substrate.admin.queryValues(
+						`SELECT (count(*) FILTER (WHERE generation = $1))::text, (count(*) FILTER (WHERE generation <> $1))::text FROM "${r.schema}"."${table}"`,
+						[generation]
+					)
+				: []
+		if (counts?.[0] === "1" && counts[1] !== "0") {
+			const retired = yield* command(r, ["retire", "--keep", generation, configName])
+			assert.equal(retired.code, 0, `grizzle retire: ${retired.stdout}${retired.stderr}`)
+		}
+		return ran
+	})
+
 /** The real state the model claims: the folders on disk and the folders the ledger records complete. */
 const confirm = (model: Readonly<Model>, r: Workspace) =>
 	Effect.gen(function* () {
@@ -335,7 +380,7 @@ const tamperedFile = (kind: TamperKind, model: Readonly<Model>, r: Workspace) =>
 const refusedWhileTampered = (kind: TamperKind, r: Workspace) =>
 	Effect.gen(function* () {
 		const before = yield* r.applied
-		const migrated = yield* command(r, ["migrate", configName])
+		const migrated = yield* deploy(r)
 		assert.equal(migrated.code, 1, `migrate with ${kind} tampered: ${migrated.stdout}`)
 		const applied = yield* r.applied
 		assert.deepEqual(applied, before, "nothing ran")
@@ -584,7 +629,7 @@ const runReview = (r: Workspace, before: Model, after: Model) =>
 const runMigrate = (r: Workspace, before: Model, after: Model) =>
 	Effect.gen(function* () {
 		const applied = yield* r.applied
-		const ran = yield* command(r, ["migrate", configName])
+		const ran = yield* deploy(r)
 		if (filesPass(before) && !same(before.generated, before.config)) {
 			r.c.note("migrate over an ungenerated change")
 		}
@@ -811,7 +856,7 @@ const runWrongPassword = (r: Workspace, model: Model) =>
 		r.c.note("wrong password")
 		const applied = yield* r.applied
 		yield* configureAs(r, model.config, "wrong")
-		const ran = yield* command(r, ["migrate", configName])
+		const ran = yield* deploy(r)
 		yield* configureAs(r, model.config, "owner")
 		assert.equal(ran.code, 1, ran.stdout)
 		const appliedAfter = yield* r.applied

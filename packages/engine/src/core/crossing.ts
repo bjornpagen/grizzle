@@ -1743,9 +1743,9 @@ export const crossings: NonEmptyReadonlyArray<Crossing> = [
 	{
 		pin: "8cd6147fc28979ae7d82664bfcc6eef3b871f2ff",
 		from: "14:863d47e543f2048983e64ab0cca07d2a8c2cf4e02e1837d188605b9e3dffa98b",
-		to: "14:SHAPE-TBD",
+		to: "14:4a7efc3476cdd2632e7c9502a4897595017521f315006d3c7bd838181a30ac71",
 		change:
-			"lane A1-ACCESS: no role writes a table but through its ChangeSets' flights, so the installation's writes record no direct writer (core/certificate.ts WrittenBy is a served write's alone, its `direct` arm gone), and no role holds row security or a policy: the writes are a derived fact, which generate writes again from its compile, and each recorded policy and row security the draft from the record drops as an ordinary change, so the record steps as it stands",
+			"lane A1-ACCESS: no role writes a table but through its ChangeSets' flights, so the installation's writes record no direct writer (core/certificate.ts WrittenBy is a served write's alone, its `direct` arm gone): a derived fact, which generate writes again from its compile, so the record steps as it stands; lane A1-INSTALL gave every installation a writer, the role its flight functions run as (physical/ddl/flights.ts writerObject, object kind writer), held by the migration identity WITH INHERIT FALSE (sql/ast.ts HoldRole), and its active flight generations' table (deploy/ledger/ledger.ts generationsTable), and named CREATE among the privileges a grant states, which moved the record's type and no record: no committed snapshot holds a writer, a hold or a grant of CREATE, and the migration generate drafts from the crossed record creates the writer and the table",
 		step: unchanged
 	}
 ]

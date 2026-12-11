@@ -393,6 +393,7 @@ const dropOrder: { readonly [K in Dropped]: number } = {
 	rowType: 15,
 	constant: 15,
 	functionOwner: 16,
+	writer: 16,
 	schema: 17
 }
 
@@ -2490,6 +2491,7 @@ class Differ {
 				}
 				return
 			case "functionOwner":
+			case "writer":
 				if (before === "anew") {
 					this.sql("setup", o.ddl)
 				} else if (!sameRecord(before, o)) {
@@ -4330,6 +4332,7 @@ class Differ {
 				)
 				return
 			case "functionOwner":
+			case "writer":
 				for (const g of o.ddl) {
 					if (g.kind === "grant") {
 						this.removal(
@@ -5753,6 +5756,7 @@ const grantObjectsOf = (v: Installed<AnyObject>): ReadonlyArray<GrantObject> => 
 		case "lawTrigger":
 		case "role":
 		case "functionOwner":
+		case "writer":
 		case "membership":
 		case "privileges":
 		case "policy":

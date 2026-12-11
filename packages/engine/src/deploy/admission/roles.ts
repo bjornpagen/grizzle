@@ -130,7 +130,10 @@ export interface NamedPolicy {
  *   naming the role on the installed schema's tables is drift (NamedPolicy).
  * The tables' row security and the views' definitions are the drift check's, which compares them as PostgreSQL deparses
  * them. */
-export type RoleExpectation<R extends string> = LoginExpectation<R> | TheoryRoleExpectation<R>
+export type RoleExpectation<R extends string> =
+	| LoginExpectation<R>
+	| TheoryRoleExpectation<R>
+	| WriterExpectation<R>
 
 /**
  * What both kinds of role are judged by, `R` the type of its roles' names: the manifest's stems (string), or the
@@ -164,6 +167,17 @@ export interface LoginExpectation<R extends string> extends JudgedRole<R> {
 	readonly settings: ReadonlyMap<string, string>
 	/** The roles it is granted, sorted. */
 	readonly memberships: ReadonlyArray<R>
+}
+
+/**
+ * The installation's writer, the role its flight functions run as (physical/ddl/flights.ts writerObject), known by the
+ * migration identity's holding of it (sql/ast.ts HoldRole), never by its name: NOLOGIN, with no defaults of its own,
+ * granted no role and granted to none, held by the migration identity WITH INHERIT FALSE, SET TRUE. Its privileges are
+ * its active flight generations' and its standing ones, which migrate grants and retire revokes, so no snapshot holds
+ * them all; the flights' own check judges its functions (adapter/migrate/flights.ts).
+ */
+export interface WriterExpectation<R extends string> extends JudgedRole<R> {
+	readonly kind: "flights"
 }
 
 /** A theory role: NOLOGIN, with no defaults of its own and granted no role; granted to its login. */
@@ -343,6 +357,9 @@ export const roleExpectation = (
 			)
 		].toSorted(compareStrings)
 	}
+	if (statements.some((s) => s.kind === "holdRole" && s.role === name)) {
+		return { kind: "flights", ...judged }
+	}
 	if (role.attributes.kind === "login") {
 		return {
 			kind: "login",
@@ -416,6 +433,8 @@ export const installedExpectation = (
 						installedAll(space, expectation.members),
 						(members): RoleExpectation<ClusterRole> => ({ ...expectation, role, members })
 					)
+				case "flights":
+					return Result.ok({ ...expectation, role })
 			}
 		}
 	)

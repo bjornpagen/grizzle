@@ -22,6 +22,7 @@ import { assertThat, setOf } from "@bjornpagen/testing/matcher"
 import { Array as Arr, Effect, type Scope, String as Str } from "effect"
 import type { DbConnection } from "#adapter/types/layer.ts"
 import {
+	admittedIdentifier,
 	identifierOf,
 	identity,
 	maxIdentifierBytes,
@@ -91,6 +92,19 @@ export type WalkSpace =
 	  }
 
 /** The RoleSpace a walk's installation lives in. */
+/**
+ * The installation writer of the installation whose root schema is `schema` under `space`, as the cluster names it:
+ * the role its flight functions run as (core/identity.ts identity.writer), which every installation creates beside its
+ * logins and theory roles, and which grizzle roles lists.
+ */
+export const writerInSpace = (schema: string, space: RoleSpace): string => {
+	const role = roleInSpace(
+		space,
+		identifierOf(identity.writer(admittedIdentifier<"schema">(schema)))
+	)
+	return role.ok ? role.value : assert.fail(`the writer of ${schema} fits the identifier`)
+}
+
 export const spaceOf = (w: WalkSpace): RoleSpace =>
 	w.kind === "stems" ? { kind: "stems" } : { kind: "prefixed", prefix: w.prefix }
 

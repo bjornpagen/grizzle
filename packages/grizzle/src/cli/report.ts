@@ -5,6 +5,7 @@ import type {
 	DriftReason,
 	MigrateError,
 	ReindexReason,
+	RetireReason,
 	RolesReason,
 	StageOf,
 	UninstallReason
@@ -82,7 +83,9 @@ const migrateOutcome: { readonly [S in StageOf<ApplyReason>]: MigrateOutcome } =
 	drift: "drifted",
 	unchecked: "noVerdict",
 	proofs: "applied",
-	sizes: "applied"
+	sizes: "applied",
+	generations: "nothingRan",
+	flights: "noVerdict"
 }
 
 /**
@@ -223,6 +226,36 @@ export class UninstallStopped extends Data.TaggedError("UninstallStopped")<{
 	}
 }
 
+/**
+ * The outcome of each stage a reason of `grizzle retire` stops at: nothing dropped where it stopped before its
+ * transaction or that transaction rolled back; every schema before it retired where its check refused.
+ */
+const retireOutcome: {
+	readonly [S in StageOf<RetireReason>]: "nothingDropped" | "partlyRetired"
+} = {
+	connect: "nothingDropped",
+	busy: "nothingDropped",
+	input: "nothingDropped",
+	generations: "nothingDropped",
+	retire: "nothingDropped",
+	flights: "partlyRetired",
+	drift: "partlyRetired"
+}
+
+/** `grizzle retire` stopped, for one of the reasons it can raise. */
+export class RetireStopped extends Data.TaggedError("RetireStopped")<{
+	readonly error: MigrateError<RetireReason>
+}> {
+	/** What the database holds now, by the stage it stopped at. */
+	get outcome(): "nothingDropped" | "partlyRetired" {
+		return retireOutcome[this.error.stage]
+	}
+
+	override get message(): string {
+		return `grizzle retire: ${this.error.message}`
+	}
+}
+
 /** Which connecting command stopped, each holding only the reasons its command can raise. */
 export type CommandStop =
 	| MigrateStopped
@@ -231,6 +264,7 @@ export type CommandStop =
 	| ReindexStopped
 	| RolesStopped
 	| UninstallStopped
+	| RetireStopped
 
 /** A connecting command the database refused, by the command that stopped, which its report names. */
 export class CommandRefused extends Data.TaggedError("CommandRefused")<{

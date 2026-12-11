@@ -94,11 +94,18 @@ export type CompileCommand =
  * `grizzle drift`, `grizzle vacuum-analyze`, `grizzle reindex`, `grizzle roles` and `grizzle uninstall`, with the
  * installation `--schema` names, or none.
  */
-export type DeployCommand = {
-	readonly kind: Exclude<CommandName, CompileCommand["kind"]>
-	/** `--schema`: the committed installation it names, or every one (SchemaChoice). */
-	readonly schema: SchemaChoice
-}
+export type DeployCommand =
+	| {
+			readonly kind: Exclude<CommandName, CompileCommand["kind"] | "retire">
+			/** `--schema`: the committed installation it names, or every one (SchemaChoice). */
+			readonly schema: SchemaChoice
+	  }
+	| {
+			readonly kind: "retire"
+			readonly schema: SchemaChoice
+			/** `--keep`: every generation of the installations' flights it keeps, each given once. */
+			readonly keep: Arr.NonEmptyReadonlyArray<string>
+	  }
 
 /** A command that connects, whose refusal by the database its report names: every command over the committed files but
  * `grizzle names`, which lists them. */
@@ -361,7 +368,7 @@ const parseCheck = (rest: ReadonlyArray<string>): Result.Result<CommandLine, Cli
 
 /** A command over the committed files alone, which takes `--schema` alone (errors.ts commandFlags). */
 const parseDeploy = (
-	command: DeployCommand["kind"],
+	command: Exclude<DeployCommand["kind"], "retire">,
 	rest: ReadonlyArray<string>
 ): Result.Result<CommandLine, CliError> =>
 	Result.map(scan(command, rest), (scanned): CommandLine => ({
@@ -369,6 +376,20 @@ const parseDeploy = (
 		config: scanned.config,
 		command: { kind: command, schema: schemaChoice(scanned) }
 	}))
+
+/** `grizzle retire`, over the committed files, with `--schema` where given and every `--keep`, at least one. */
+const parseRetire = (rest: ReadonlyArray<string>): Result.Result<CommandLine, CliError> =>
+	Result.flatMap(scan("retire", rest), (scanned) =>
+		Arr.match(valuesOf(scanned, "keep"), {
+			onEmpty: () => malformed({ kind: "noKeep" }),
+			onNonEmpty: (keep): Result.Result<CommandLine, CliError> =>
+				Result.succeed({
+					kind: "deploy",
+					config: scanned.config,
+					command: { kind: "retire", schema: schemaChoice(scanned), keep }
+				})
+		})
+	)
 
 /** How each command's arguments read, keyed by the command, so every command is read, and one way. */
 const parsers: {
@@ -383,7 +404,8 @@ const parsers: {
 	reindex: (rest) => parseDeploy("reindex", rest),
 	names: (rest) => parseDeploy("names", rest),
 	roles: (rest) => parseDeploy("roles", rest),
-	uninstall: (rest) => parseDeploy("uninstall", rest)
+	uninstall: (rest) => parseDeploy("uninstall", rest),
+	retire: parseRetire
 }
 
 /**

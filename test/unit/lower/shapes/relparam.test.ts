@@ -21,6 +21,7 @@ import { changeSetOver as ChangeSet } from "#compiler/write/changeset/value.ts"
 import { flightOf, servableWrite } from "#compiler/write/program/served.ts"
 import { paramArrayTexts } from "#test/support/arrays.ts"
 import { succeeded } from "#test/support/assert.ts"
+import { unitBracket } from "#test/support/bracket.ts"
 import { parsedOf } from "#test/support/unit/write/changeset/fixtures.ts"
 import { upTo } from "#test/support/up-to.ts"
 import {
@@ -54,7 +55,11 @@ export const aWritesEnumeratedMembersLowerToArraysAndAnInputOfAnyCountBindsEvery
 				const changes = ChangeSet.empty(Shop).insert(Item, rows)
 				const compiled = program(changes)
 				const members = collectInputs(compiled.binding.groups, parsedOf(changes).inputs)
-				const flight = flightOf(servableWrite(compiled), compiled.frontend.codes, noAdvice)
+				const flight = flightOf(
+					servableWrite(compiled, unitBracket),
+					compiled.frontend.codes,
+					noAdvice
+				)
 				const bound = succeeded(
 					bindWrite(flight, { members, params: {}, transport: inForce(bindFrame) })
 				)

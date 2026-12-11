@@ -48,7 +48,8 @@ const passesOf = (handed: ReturnType<typeof folders>, applies: number) =>
 						Arr.last(shopChain).pipe(Option.getOrUndefined),
 						"the shop's last version"
 					).snapshot,
-					folders: sources
+					folders: sources,
+					flights: { kind: "absent" }
 				})
 			)
 		}),

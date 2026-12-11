@@ -38,6 +38,7 @@ import { type CompiledWrite, compileWrite } from "#compiler/write/program/compil
 import { flightOf, servableWrite } from "#compiler/write/program/served.ts"
 import { sentExecution } from "#test/support/arrays.ts"
 import { succeeded } from "#test/support/assert.ts"
+import { unitBracket } from "#test/support/bracket.ts"
 import { writeOver, testArtifacts, testCompile } from "#test/support/compile.ts"
 import { Id } from "#test/support/ids.ts"
 import { lawNamesOf } from "#test/support/kernel/naming.ts"
@@ -327,7 +328,11 @@ export const boundSet = (facts: ReadonlyArray<StatedFact>) =>
 			insertOwners.binding.groups,
 			parsedOf(ChangeSet.empty(Bodies).insert(Owner, factsOf(facts, setLength))).inputs
 		)
-		const flight = flightOf(servableWrite(insertOwners), insertOwners.frontend.codes, noAdvice)
+		const flight = flightOf(
+			servableWrite(insertOwners, unitBracket),
+			insertOwners.frontend.codes,
+			noAdvice
+		)
 		const write = succeeded(bindWrite(flight, { members, params: {}, transport: setTransport }))
 		switch (write.kind) {
 			case "bound":

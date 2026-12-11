@@ -31,6 +31,7 @@ import { changeSetOver as ChangeSet } from "#compiler/write/changeset/value.ts"
 import { compileWrite } from "#compiler/write/program/compile.ts"
 import { flightOf, servableWrite } from "#compiler/write/program/served.ts"
 import { succeeded } from "#test/support/assert.ts"
+import { unitBracket } from "#test/support/bracket.ts"
 import { testArtifacts, testCompile, writeOver } from "#test/support/compile.ts"
 import { Id } from "#test/support/ids.ts"
 import { checking } from "#test/support/policy.ts"
@@ -64,11 +65,14 @@ export const anEndpointOutsideAnInnerDomainIsJudgedAgainstTheOuterDomainsOwnChec
 					const reality = writeOver(succeeded(testArtifacts(chained, testCompile)))
 					const program = succeeded(compileWrite(checking(chained), descOf(value), reality))
 					const bound = succeeded(
-						bindWrite(flightOf(servableWrite(program), program.frontend.codes, noAdvice), {
-							members: collectInputs(program.binding.groups, parsedOf(value).inputs),
-							params: {},
-							transport: inForce(bindFrame)
-						}),
+						bindWrite(
+							flightOf(servableWrite(program, unitBracket), program.frontend.codes, noAdvice),
+							{
+								members: collectInputs(program.binding.groups, parsedOf(value).inputs),
+								params: {},
+								transport: inForce(bindFrame)
+							}
+						),
 						"the insert binds"
 					)
 					assert.equal(bound.kind, "bound", "the insert binds")

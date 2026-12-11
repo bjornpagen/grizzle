@@ -167,6 +167,13 @@ export type IdentityKind =
 	| "declaredFunction"
 	| "rowType"
 	| "functionOwner"
+	| "writer"
+	| "bracket"
+	| "generations"
+	| "generationsKey"
+	| "flightSchema"
+	| "flight"
+	| "flightInput"
 	| "clockNow"
 	| "clockMoved"
 

@@ -82,6 +82,7 @@ import { ownSettingsQuery, type StoredSetting } from "#adapter/admission/roles.t
 import { toResult } from "#adapter/engine.ts"
 import { AdviceUnloaded } from "#adapter/errors/execution.ts"
 import { lockedStep, lockHeld, type TriedLock } from "#adapter/migrate/apply-lock.ts"
+import { blockedBy, flightsAfter, readGenerations } from "#adapter/migrate/flights.ts"
 import {
 	adviceSet,
 	entryRecord,
@@ -1844,10 +1845,21 @@ const applyChecked = Effect.fn("applyChecked")(function* (
 		new Set(Arr.flatMap(fresh, (p) => Arr.map(p.checked.snapshot.levels, (l) => l.schema))),
 		orphans
 	).pipe(Effect.mapError((failure) => stopped(new OrphansUnadopted({ orphans: failure }))))
+	const generations = yield* Effect.forEach(planned, (p) =>
+		Effect.flatMap(readGenerations(session, p.checked.schema), (active) =>
+			Option.match(blockedBy(p.checked.schema, p.checked.snapshot, p.checked.flights, active), {
+				onNone: () => Effect.succeed({ planned: p, active }),
+				onSome: (blocked) => blocked.pipe(stopped, Effect.fail)
+			})
+		)
+	)
 	const reports: Array<SchemaApplyReport> = []
 	for (const p of planned) {
 		const report = yield* runPlan(session, p)
 		reports.push(report)
+	}
+	for (const { planned: p, active } of generations) {
+		yield* flightsAfter(session, p.checked, active)
 	}
 	yield* applySignIns(session, signIns)
 	for (const p of planned) {

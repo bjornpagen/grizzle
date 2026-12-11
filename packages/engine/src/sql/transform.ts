@@ -1684,6 +1684,7 @@ export class Transform {
 				return name === s.name && add === s.add ? s : { ...s, name, add }
 			}
 			case "revokeConnect":
+			case "holdRole":
 			case "adoptRole":
 			case "endHolders":
 				return s

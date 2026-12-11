@@ -40,6 +40,7 @@ import { changeSetOver as ChangeSet } from "#compiler/write/changeset/value.ts"
 import { compileWrite } from "#compiler/write/program/compile.ts"
 import { flightOf, servableWrite } from "#compiler/write/program/served.ts"
 import { succeeded } from "#test/support/assert.ts"
+import { unitBracket } from "#test/support/bracket.ts"
 import { testArtifacts, testCompile, writeOver } from "#test/support/compile.ts"
 import { checking } from "#test/support/policy.ts"
 import { descOf, parsedOf } from "#test/support/unit/write/changeset/fixtures.ts"
@@ -101,7 +102,11 @@ export const aRefusedDescribedActionsStatementIsJudgedOverItsOwnActionsFactsAlon
 					: empty.insert(T, everyS).put(T, enumerated)
 				const program = succeeded(compileWrite(checking(Described), descOf(value), reality))
 				const members = collectInputs(program.binding.groups, parsedOf(value).inputs)
-				const flight = flightOf(servableWrite(program), program.frontend.codes, noAdvice)
+				const flight = flightOf(
+					servableWrite(program, unitBracket),
+					program.frontend.codes,
+					noAdvice
+				)
 				const bound = succeeded(
 					withinMessage(bindWrite(flight, { members, params: {}, transport: inForce(bindFrame) }))
 				)

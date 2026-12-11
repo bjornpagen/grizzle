@@ -28,7 +28,7 @@ import type { PageComparator, PageVariant, VariantFill } from "#compiler/lower/s
 import type { DescribedLaw } from "#compiler/physical/install/plan.ts"
 import type { NfcCheck } from "#compiler/physical/text/storage.ts"
 import type { RecordsLayout } from "#compiler/runtime/records.ts"
-import type { ServedWrite } from "#compiler/runtime/write/flight.ts"
+import type { FlightCall, ServedWrite } from "#compiler/runtime/write/flight.ts"
 import type { ArrayMember } from "#compiler/runtime/write/members.ts"
 import type { EntryKey } from "#compiler/runtime/write/witness.ts"
 import type { ServedMatchers } from "#compiler/scalar/regex/matcher.ts"
@@ -466,10 +466,13 @@ export interface ServedPage {
  * A ChangeSet compiled for one set of its fill contexts: its program, its read-backs, its reads decoder, the values its
  * declaration bound (ChangeSet.bind), by their private names, which a call's parameters are read beside, and the array
  * members a call supplies facts for, by relation (write/program/served-members.ts servedMembers). Its program is the
- * write as data (runtime/write/flight.ts ServedWrite), which a layer loads with loadWrite.
+ * write as data (runtime/write/flight.ts ServedWrite), which a layer loads with loadWrite, and its flight the function
+ * of the schema's flight generation that runs it.
  */
 export interface ServedChange {
 	readonly program: ServedWrite
+	/** How its write is called, its generation's function (runtime/write/flight.ts FlightCall). */
+	readonly flight: FlightCall
 	/** Its read-backs, run after its writes, which its reads decoder reads (adapter apply/readback.ts). */
 	readonly readBacks: ReadonlyArray<ServedReadBack>
 	readonly decoder: DecoderForm

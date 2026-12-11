@@ -13,6 +13,7 @@ import { changeSetOver as ChangeSet } from "#compiler/write/changeset/value.ts"
 import { type CompiledWrite, compileWrite } from "#compiler/write/program/compile.ts"
 import { flightOf, servableWrite } from "#compiler/write/program/served.ts"
 import { succeeded } from "#test/support/assert.ts"
+import { unitBracket } from "#test/support/bracket.ts"
 import { writeOver, testArtifacts, testCompile } from "#test/support/compile.ts"
 import { checking } from "#test/support/policy.ts"
 import { descOf, parsedOf } from "#test/support/unit/write/changeset/fixtures.ts"
@@ -45,7 +46,7 @@ export const bind = (value: ReturnType<typeof ChangeSet.empty>) =>
 		const p = program(value)
 		const members = collectInputs(p.binding.groups, parsedOf(value).inputs)
 		return succeeded(
-			bindWrite(flightOf(servableWrite(p), p.frontend.codes, noAdvice), {
+			bindWrite(flightOf(servableWrite(p, unitBracket), p.frontend.codes, noAdvice), {
 				members,
 				params: {},
 				transport: inForce(bindFrame)

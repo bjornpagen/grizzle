@@ -4764,6 +4764,7 @@ const statementColumns = (
 			visitDml(sent, visitor)
 			break
 		case "revokeConnect":
+		case "holdRole":
 		case "adoptRole":
 		case "alterDefaultPrivileges":
 		case "alterDomain":

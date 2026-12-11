@@ -178,9 +178,10 @@ export const aRolesCompileHoldsEachPreparedWriteUntilItsMemberCompilesAndNoPlace
 			},
 			{
 				file: "packages/engine/src/program/workload/change.ts",
-				original: "\t\tnames: entry.names,\n\t\tcompiled: servableWrite(entry.compiled)\n",
+				original:
+					"\t\tnames: entry.names,\n\t\tcompiled: servableWrite(entry.compiled, bracketName(entry.names.schema))\n",
 				replacement:
-					"\t\tnames: entry.names,\n\t\tprepared: entry.prepared,\n\t\tcompiled: servableWrite(entry.compiled)\n",
+					"\t\tnames: entry.names,\n\t\tprepared: entry.prepared,\n\t\tcompiled: servableWrite(entry.compiled, bracketName(entry.names.schema))\n",
 				why: "A servable entry keeps its prepared write, as e353fdad's kept one for its lowering: once the login compiled, the role holds a prepared write for each member, every role's front ends alive at once into certification (metis: 1.12 GB), and the search fails."
 			}
 		]

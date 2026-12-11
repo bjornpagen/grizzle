@@ -15,6 +15,7 @@ import { type CompiledWrite, compileWrite } from "#compiler/write/program/compil
 import { evaluationOf, hostFillOf } from "#compiler/write/program/decide.ts"
 import { flightOf, servableWrite } from "#compiler/write/program/served.ts"
 import { sentExecution } from "#test/support/arrays.ts"
+import { unitBracket } from "#test/support/bracket.ts"
 import { writeOver, testArtifacts, testCompile } from "#test/support/compile.ts"
 import {
 	buildFill,
@@ -139,8 +140,8 @@ export const property = (
 		const members = collectInputs(program.binding.groups, parsedOf(all).inputs)
 		const inputs = { members, params: {}, transport: inForce(bindFrame) }
 		const wide = widened(program)
-		const write = flightOf(servableWrite(program), program.frontend.codes, noAdvice)
-		const wideWrite = flightOf(servableWrite(wide), wide.frontend.codes, noAdvice)
+		const write = flightOf(servableWrite(program, unitBracket), program.frontend.codes, noAdvice)
+		const wideWrite = flightOf(servableWrite(wide, unitBracket), wide.frontend.codes, noAdvice)
 		assert.deepEqual(
 			sent(write, bindWrite(write, inputs)),
 			sent(wideWrite, bindWrite(wideWrite, inputs)),

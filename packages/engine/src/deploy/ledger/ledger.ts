@@ -8,7 +8,12 @@ import type { PlanAdvice } from "#compiler/core/advice.ts"
 import { catchRefusal, Refusal, unwrap } from "#compiler/core/canonical.ts"
 import { movedClockSetting } from "#compiler/core/clock.ts"
 import { type CompileError, malformedArtifact } from "#compiler/core/errors.ts"
-import { type Identity, identifierOf, identity } from "#compiler/core/identity.ts"
+import {
+	admittedIdentifier,
+	type Identity,
+	identifierOf,
+	identity
+} from "#compiler/core/identity.ts"
 import type { IdentityKind } from "#compiler/core/ids.ts"
 import type { SchemaFingerprint } from "#compiler/core/ids.ts"
 import type { TypeRef } from "#compiler/core/literal.ts"
@@ -28,6 +33,7 @@ import {
 import type { Installed } from "#compiler/deploy/snapshot/objects.ts"
 import type { PhysicalObject } from "#compiler/ir/products.ts"
 import { revokedFromPublic } from "#compiler/physical/ddl/definer.ts"
+import { writerRole } from "#compiler/physical/ddl/flights.ts"
 import {
 	digestType,
 	fileNameType,
@@ -268,6 +274,23 @@ const proofColumns = {
 
 /** The parameters of the proofs' write (ProofStatements `record`), their columns in table order, each an array. */
 const proofParameters = parameters(proofColumns.order)
+
+/**
+ * The active flight generations' columns (generationsTable): each generation's id; its ordinal, one past the greatest
+ * ordinal active as migrate installed it, so the newest active generation is the one of the greatest; and its manifest,
+ * flights/manifest.json as `grizzle generate` wrote it (physical/ddl/flights.ts FlightsManifest), which names the
+ * writer's grants it holds and the tables it reads and writes.
+ */
+const generationColumns = {
+	order: ["generation", "ordinal", "manifest"],
+	kinds: { generation: "text", ordinal: "integer", manifest: "text" }
+} as const satisfies BookkeepingColumns<string>
+
+/** The parameters of a generation's row's write (GenerationStatements `record`), its columns in table order. */
+const generationParameters = parameters(generationColumns.order)
+
+/** The parameter of a generation's row's delete (GenerationStatements `retire`): its id. */
+const retireParameters = parameters(["generation"])
 
 /** The ledger's file name domain of `schema` (fileNameDomainDdl), in the schema of the installation's types. */
 const fileNameDomainName = (schema: string): ObjectName =>
@@ -514,6 +537,32 @@ const proofsTable = (schema: string): CreateTable => ({
 /** The manifest identity of the drift check's proofs of `schema` (bookkeepingObject). */
 export const proofsIdent = (schema: string): string => objectIdent("table", proofsName(schema))
 
+/** The active flight generations of `schema` (identity.generations). */
+const generationsName = (schema: string): ObjectName =>
+	objectName(schema, identifierOf(identity.generations()))
+
+/**
+ * The installation's active flight generations `<schema>.__generations` (identity.generations), beside the ledger: one
+ * row for each generation of its flights `grizzle migrate` installed and no `grizzle retire` has dropped, its id and its
+ * manifest (generationColumns), so a migrate refuses a change of a table an active generation reads or writes, and a
+ * retire revokes from the writer exactly the grants no kept generation holds. It is the flights' fence too: every flight
+ * takes it ACCESS SHARE, NOWAIT, first (write/program/flight-function.ts), and a migrate that installs a generation or a
+ * retire takes it ACCESS EXCLUSIVE, so no call runs beside either; the writer holds SELECT on it for that lock alone
+ * (physical/ddl/flights.ts writerObject). Its PUBLIC privileges are revoked at once.
+ */
+const generationsTable = (schema: string): CreateTable => ({
+	kind: "createTable",
+	table: generationsName(schema),
+	columns: columnDefs(schema, generationColumns),
+	primaryKey: {
+		kind: "primaryKey",
+		name: identifierOf(identity.generationsKey()),
+		columns: [{ column: "generation", withoutOverlaps: false }]
+	},
+	secondary: [],
+	persistence: "logged"
+})
+
 /** Each column of the ledger's head (physical/ddl/ledger.ts ledgerHeadColumns) as its CREATE TABLE makes it, of the
  * type the head's every reader reads it by (physical/ddl/ledger.ts ledgerHeadType). */
 const headColumn = (schema: string, c: LedgerHeadColumn): ColumnDef =>
@@ -612,7 +661,13 @@ export const bookkeepingTables: NonEmptyReadonlyArray<BookkeepingTable> = [
 		],
 		"the migrations ledger's head"
 	),
-	bookkeepingTable(identity.proofs(), proofsTable, () => [], "the drift check's proofs")
+	bookkeepingTable(identity.proofs(), proofsTable, () => [], "the drift check's proofs"),
+	bookkeepingTable(
+		identity.generations(),
+		generationsTable,
+		() => [],
+		"the active generations of the installation's flights and their fence"
+	)
 ]
 
 /** SELECT on the ledger and its head for every login's role, in Publish, the grantees in the order given (login name
@@ -645,6 +700,34 @@ export const ledgerPrivilegesObject = (
 		phase: "publish"
 	}
 }
+
+/** The manifest identity of the writer's privilege on the fence (fencePrivilegesObject). */
+const fencePrivilegesIdent = (schema: string): string => {
+	const name = generationsName(schema)
+	return namedIdent("privileges", `${name.schema}.${name.name}`)
+}
+
+/**
+ * SELECT on the fence, the active generations' table, for the installation's writer (physical/ddl/writer.ts addWriter),
+ * in Publish, after every role, as the ledger's privileges are (ledgerPrivilegesObject): every flight locks the fence as
+ * the writer before its first statement (write/program/flight-function.ts flightBody). With the writer's USAGE on the
+ * root schema, what the writer holds whatever generations are active (physical/ddl/flights.ts writerStanding).
+ */
+export const fencePrivilegesObject = (schema: string): PhysicalObject<ManifestStatement> => ({
+	kind: "privileges",
+	ident: fencePrivilegesIdent(schema),
+	ddl: [
+		{
+			kind: "grant",
+			privileges: ["SELECT"],
+			on: { kind: "TABLE", names: [generationsName(schema)] },
+			to: [{ kind: "role", name: writerRole(admittedIdentifier<"schema">(schema)) }]
+		}
+	],
+	reasons: [{ kind: "enforcement", of: "the fence's lock every flight takes as the writer" }],
+	state: "needed",
+	phase: "publish"
+})
 
 /**
  * The installation's live source's publication, read (deploy/snapshot/objects.ts installed): its one CREATE
@@ -1181,6 +1264,54 @@ export const proofStatements = (schema: string): Result.Result<ProofStatements, 
 		rows: emitted(rowsRead(proofsName(schema), proofColumns, ["object"])),
 		clear: emitted(clearProofs(schema)),
 		record: { ...emitted(recordProofs(schema)), bind: proofParameters.bindRows }
+	}))
+
+/** The statements migrate and retire read and write the active flight generations by (generationsTable). */
+export interface GenerationStatements {
+	/** Every row as its three columns in generationColumns order, by generation. */
+	readonly rows: EmittedSql
+	/** The fence a migrate that installs a generation and a retire take first: the table's ACCESS EXCLUSIVE lock. */
+	readonly exclusive: EmittedSql
+	/** INSERT a generation's row, its parameters its columns (generationParameters): its id, its ordinal and its
+	 * manifest. */
+	readonly record: BoundSql<ParameterName<typeof generationParameters>>
+	/** DELETE a generation's row, by its id (retireParameters). */
+	readonly retire: BoundSql<ParameterName<typeof retireParameters>>
+}
+
+/** The DELETE of the generation $1's row. */
+const retireGeneration = (schema: string): Delete => {
+	const name = generationsName(schema)
+	return {
+		kind: "delete",
+		with: { kind: "none" },
+		table: name,
+		alias: name.name,
+		using: [],
+		where: [
+			eq(col(name.name, "generation"), param(retireParameters.number("generation"), types.text))
+		],
+		returning: []
+	}
+}
+
+/** The statements of `schema`'s active flight generations. */
+export const generationStatements = (
+	schema: string
+): Result.Result<GenerationStatements, CompileError> =>
+	catchRefusal(() => ({
+		rows: emitted(rowsRead(generationsName(schema), generationColumns, ["generation"])),
+		exclusive: emitted({
+			kind: "lockTable",
+			tables: [generationsName(schema)],
+			mode: "ACCESS EXCLUSIVE",
+			wait: "wait"
+		}),
+		record: bound(
+			insertRow(generationsName(schema), generationColumns, generationParameters, { kind: "none" }),
+			generationParameters
+		),
+		retire: bound(retireGeneration(schema), retireParameters)
 	}))
 
 /** A folder's row of the ledger, as the shell converts the rows statement's `folders` row: the ledger is grizzle's own

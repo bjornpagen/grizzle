@@ -1362,6 +1362,7 @@ class Indexed {
 			case "createRowType":
 			case "alterRowType":
 			case "revokeConnect":
+			case "holdRole":
 			case "adoptRole":
 			case "endHolders":
 			case "packConstant":

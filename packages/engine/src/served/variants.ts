@@ -78,24 +78,40 @@ export const variantOn = <C>(variants: Variants<C>, holds: (context: string) => 
 		: variantOn(holds(variants.context) ? variants.holding : variants.lacking, holds)
 
 /**
- * `variants` with each change `f`'s of it, each split's lacking side first, so the changes are made in the order of the
- * subsets of the fill contexts counted with the first context as the lowest digit; or the first refusal in that order.
+ * `variants` with each change `f`'s of it, beside the contexts its path decides (HeldContext), each split's lacking side
+ * first, so the changes are made in the order of the subsets of the fill contexts counted with the first context as the
+ * lowest digit; or the first refusal in that order.
  */
 export const variantsTraverse = <A, B, Err>(
 	variants: Variants<A>,
-	f: (change: A) => Result.Result<B, Err>
+	f: (change: A, path: ReadonlyArray<HeldContext>) => Result.Result<B, Err>
+): Result.Result<Variants<B>, Err> => traverseUnder(variants, [], f)
+
+/** `variants` traversed (variantsTraverse) under the contexts `above` decided. */
+const traverseUnder = <A, B, Err>(
+	variants: Variants<A>,
+	above: ReadonlyArray<HeldContext>,
+	f: (change: A, path: ReadonlyArray<HeldContext>) => Result.Result<B, Err>
 ): Result.Result<Variants<B>, Err> => {
 	switch (variants.kind) {
 		case "change":
-			return Result.map(f(variants.change), (change): Variants<B> => ({ kind: "change", change }))
-		case "split":
-			return Result.flatMap(variantsTraverse(variants.lacking, f), (lacking) =>
-				Result.map(variantsTraverse(variants.holding, f), (holding): Variants<B> => ({
+			return Result.map(f(variants.change, above), (change): Variants<B> => ({
+				kind: "change",
+				change
+			}))
+		case "split": {
+			const at = (holding: boolean): ReadonlyArray<HeldContext> => [
+				...above,
+				{ context: variants.context, holding }
+			]
+			return Result.flatMap(traverseUnder(variants.lacking, at(false), f), (lacking) =>
+				Result.map(traverseUnder(variants.holding, at(true), f), (holding): Variants<B> => ({
 					kind: "split",
 					context: variants.context,
 					holding,
 					lacking
 				}))
 			)
+		}
 	}
 }

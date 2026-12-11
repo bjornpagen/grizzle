@@ -25,6 +25,7 @@ import {
 	type ReindexStopped,
 	type RolesStopped,
 	ran,
+	type RetireStopped,
 	type UninstallStopped
 } from "#cli/report.ts"
 import { helpText } from "#cli/usage.ts"
@@ -54,6 +55,12 @@ const reasonLines = (e: MigrateError): ReadonlyArray<string> => {
 	switch (reason._tag) {
 		case "Drifted":
 			return Arr.map(reason.mismatches, (m) => `  ${mismatchLine(m)}`)
+		case "FlightsDrifted":
+			return Arr.map(reason.mismatches, (m) => `  ${m}`)
+		case "GenerationsUnread":
+		case "GenerationBlocked":
+		case "FlightsFailed":
+		case "RetireRefused":
 		case "ConnectRefused":
 		case "SurveyFailed":
 		case "LocksUnread":
@@ -149,6 +156,13 @@ const uninstallLines: { readonly [O in UninstallStopped["outcome"]]: string } = 
 	nothingDropped: "Nothing was dropped; the database and the cluster's roles are unchanged."
 }
 
+/** The outcome line of each outcome a refused `grizzle retire` can leave. */
+const retireLines: { readonly [O in RetireStopped["outcome"]]: string } = {
+	nothingDropped: "Nothing was dropped; every generation active before it still is.",
+	partlyRetired:
+		"Each schema before the one it names is retired as asked; that schema's generations are as they were, or its transaction committed and its check refused."
+}
+
 /** A refused connecting command's report, by the command that stopped: its error's lines, then its outcome's. */
 const renderRefused = (e: CommandRefused): ReadonlyArray<string> => {
 	const stop = e.reason
@@ -165,6 +179,8 @@ const renderRefused = (e: CommandRefused): ReadonlyArray<string> => {
 			return renderRoles(stop)
 		case "UninstallStopped":
 			return renderUninstall(stop)
+		case "RetireStopped":
+			return renderRetire(stop)
 	}
 }
 
@@ -187,6 +203,10 @@ const renderReindex = (stop: ReindexStopped): ReadonlyArray<string> =>
 /** A refused `grizzle roles`'s report. */
 const renderRoles = (stop: RolesStopped): ReadonlyArray<string> =>
 	renderMigrateError("roles", stop.error, rolesLines[stop.outcome])
+
+/** A refused `grizzle retire`'s report. */
+const renderRetire = (stop: RetireStopped): ReadonlyArray<string> =>
+	renderMigrateError("retire", stop.error, retireLines[stop.outcome])
 
 /** A refused `grizzle uninstall`'s report. */
 const renderUninstall = (stop: UninstallStopped): ReadonlyArray<string> =>

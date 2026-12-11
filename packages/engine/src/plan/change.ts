@@ -118,6 +118,7 @@ export type { ClosedRows, ClosedTable } from "#compiler/ir/rel.ts"
 export { closedNamed } from "#compiler/runtime/write/fill.ts"
 export {
 	type CallLocks,
+	type FlightCall,
 	type FlightStatement,
 	type FlightWrite,
 	loadWrite,
@@ -126,6 +127,7 @@ export {
 } from "#compiler/runtime/write/flight.ts"
 export { type ArrayMember, memberFactsOf } from "#compiler/runtime/write/members.ts"
 export {
+	flightCallOf,
 	flightOf,
 	projectWrite,
 	type ServableWrite,
@@ -157,3 +159,14 @@ export {
 	readLawDetail
 } from "#compiler/runtime/write/refusal.ts"
 export { variantOn, variantsTraverse } from "#compiler/served/variants.ts"
+export {
+	type FlightContext,
+	type FlightGeneration,
+	type FlightKey,
+	type FlightSource,
+	flightGeneration,
+	generationFlightOf,
+	writerRole
+} from "#compiler/physical/ddl/flights.ts"
+export { type WriterGrant, writerGrants } from "#compiler/physical/ddl/writer.ts"
+export { routineAdviceUnder } from "#compiler/core/advice.ts"

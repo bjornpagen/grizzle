@@ -432,9 +432,10 @@ export const theServedFilesDecodeTheirDraftsSnapshotOnceHoweverManyLoginsCompile
 		kills: [
 			{
 				file: "packages/grizzle/src/cli/generate.ts",
-				original: "\t\tconst planned = served.logins.get(login.owned.name)\n",
+				original:
+					'\t\tconst planned = served.kind === "noLogin" ? undefined : served.logins.get(login.owned.name)\n',
 				replacement:
-					"\t\tEffect.runSync(Effect.orDie(runtimeSnapshot(schema, draft)))\n\t\tconst planned = served.logins.get(login.owned.name)\n",
+					'\t\tEffect.runSync(Effect.orDie(runtimeSnapshot(schema, draft)))\n\t\tconst planned = served.kind === "noLogin" ? undefined : served.logins.get(login.owned.name)\n',
 				why: "Each login decodes the draft's snapshot again, as each login's servedEntry decoded it from its JSON value."
 			}
 		]

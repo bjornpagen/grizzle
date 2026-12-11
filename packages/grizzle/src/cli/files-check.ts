@@ -16,6 +16,7 @@ import {
 } from "#cli/committed.ts"
 import type { CliError } from "#cli/errors.ts"
 import {
+	type FlightPaths,
 	type LoginPaths,
 	noLoginPaths,
 	readSchemaTree,
@@ -166,6 +167,8 @@ export interface CommittedCheck {
 	readonly packs: ReadonlyArray<PackStatement>
 	/** The committed served files' and OpenAPI documents' paths, by kind and login (files.ts SchemaTree). */
 	readonly logins: LoginPaths
+	/** The committed flight files' paths (files.ts SchemaTree). */
+	readonly flights: FlightPaths
 }
 
 /** A finding of `kind` about `schema` at `where`, with its fix. */
@@ -208,7 +211,8 @@ export const checkCommitted = Effect.fn("checkCommitted")(function* (
 			committed: { kind: "refused" },
 			folders: 0,
 			packs: [],
-			logins: noLoginPaths
+			logins: noLoginPaths,
+			flights: { kind: "absent" }
 		}
 	}
 	const committed = yield* Effect.result(committedSnapshot(schema, read.success))
@@ -317,7 +321,8 @@ const checkTree = Effect.fn("checkTree")(function* (
 		committed: recorded,
 		folders: tree.folders.length,
 		packs,
-		logins: tree.logins
+		logins: tree.logins,
+		flights: tree.flights
 	}
 })
 
@@ -398,6 +403,12 @@ const faultFinding = (
 		case "slotRewritten":
 		case "modeChanged":
 			return plain(fault.kind, path(fault.folder, fault.file), inputFaultText(schema.ident, fault))
+		case "flights":
+			return plain(
+				"flightsStale",
+				path("flights", "manifest.json"),
+				inputFaultText(schema.ident, fault)
+			)
 	}
 }
 
@@ -572,8 +583,10 @@ export const checkFiles = (
 		})
 	)
 
-/** The target a committed installation is migrated to: its snapshot, with every folder as its tree's read parsed it. */
+/** The target a committed installation is migrated to: its snapshot, with every folder as its tree's read parsed it, and
+ * its flights as its tree holds them. */
 export const targetOf = (read: CommittedInstallation): MigrationTarget => ({
 	snapshot: read.committed.snapshot,
-	folders: read.tree.folders
+	folders: read.tree.folders,
+	flights: read.tree.flights.kind === "present" ? read.tree.flights.source : { kind: "absent" }
 })

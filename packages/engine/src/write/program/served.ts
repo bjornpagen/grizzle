@@ -3,6 +3,7 @@
  * compiled program exactly what an application reads, and `flightOf` loads it as an application of a write compiled in
  * process runs it, so every application runs the served form.
  */
+import { defect } from "@bjornpagen/grizzle-text/base/invariant"
 import { mapNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
 import { isNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
 import type * as Result from "@bjornpagen/grizzle-text/base/result"
@@ -23,7 +24,9 @@ import type {
 } from "#compiler/lower/conservative/types.ts"
 import type { HostBinding } from "#compiler/runtime/write/bind.ts"
 import { type Binding, prepareBinding } from "#compiler/runtime/write/binding.ts"
+import { flightCallText } from "#compiler/runtime/write/flight-call.ts"
 import {
+	type FlightCall,
 	type FlightSetting,
 	type FlightWrite,
 	loadWrite,
@@ -39,7 +42,7 @@ import type { PatternReads } from "#compiler/scalar/regex/matcher.ts"
 import type { ServedReadBack } from "#compiler/served/read.ts"
 import { servedReadBacks } from "#compiler/served/spine.ts"
 import { transactionAdvice } from "#compiler/sql/advice.ts"
-import type { EmittedText } from "#compiler/sql/ast.ts"
+import type { EmittedText, ObjectName } from "#compiler/sql/ast.ts"
 import { call, lit, provedSelect, targetAs, types } from "#compiler/sql/build.ts"
 import { costChosen, emit } from "#compiler/sql/emit.ts"
 import type { PlanResolver } from "#compiler/sql/index-ref.ts"
@@ -236,8 +239,8 @@ const nothingRecordedOf = (settings: ReadonlyArray<FlightSetting>): NothingRecor
 			}
 		: { kind: "none" }
 
-/** `compiled` as everything past its compile reads it (ServableWrite). */
-export const servableWrite = (compiled: CompiledWrite): ServableWrite => {
+/** `compiled` as everything past its compile reads it (ServableWrite), its flight taking the fence `bracket` first. */
+export const servableWrite = (compiled: CompiledWrite, bracket: ObjectName): ServableWrite => {
 	const { artifact } = compiled
 	const statementAsts = artifact.statements.map((s) => s.ast)
 	const nothingRecorded = Object.freeze(nothingRecordedOf(flightSettings(artifact)))
@@ -263,7 +266,7 @@ export const servableWrite = (compiled: CompiledWrite): ServableWrite => {
 		}),
 		plan: joinPlans(artifact.statements.map((s) => s.spec.plan)),
 		reach: reach.reach(),
-		flight: flightBody(artifact.statements, nothingRecorded)
+		flight: flightBody(artifact.statements, nothingRecorded, bracket)
 	})
 }
 
@@ -302,6 +305,67 @@ export const projectWrite = (
 		),
 		advice
 	})
+
+/**
+ * A flight as its generation names it for a caller (physical/ddl/flights.ts GenerationFlight): its function, its input
+ * type, none for a flight of no input, and whether it returns rows.
+ */
+export interface CalledFlight {
+	readonly fn: string
+	readonly input: { readonly kind: "none" } | { readonly kind: "composite"; readonly type: string }
+	readonly output: "void" | "rows"
+}
+
+/**
+ * How a served write of `compiled` is called (runtime/write/flight.ts FlightCall): as its generation `schema` names its
+ * flight `at` (CalledFlight), its input's attributes its flight body's, each slot as a served
+ * file holds it, and its body's line map.
+ */
+export const flightCallOf = (
+	compiled: ServableWrite,
+	schema: string,
+	at: CalledFlight
+): FlightCall => {
+	const inputs = compiled.flight.inputs
+	const output: FlightCall["output"] = at.output === "rows" ? { kind: "rows" } : { kind: "void" }
+	const lines = compiled.flight.lines
+	if (at.input.kind === "none") {
+		return isNonEmpty(inputs)
+			? defect(`flight ${at.fn} takes inputs its generation names no type of`)
+			: Object.freeze({
+					schema,
+					fn: at.fn,
+					input: { kind: "none" } as const,
+					output,
+					lines,
+					call: flightCallText({ schema, fn: at.fn, input: { kind: "none" } })
+				})
+	}
+	if (!isNonEmpty(inputs)) {
+		return defect(`flight ${at.fn}'s generation names an input type of no attribute`)
+	}
+	const type = at.input.type
+	return Object.freeze({
+		schema,
+		fn: at.fn,
+		input: {
+			kind: "composite" as const,
+			type,
+			attributes: Object.freeze(
+				inputs.map((i) =>
+					Object.freeze({ attribute: i.attribute, type: i.type, slot: servedWriteSlot(i.slot) })
+				)
+			)
+		},
+		output,
+		lines,
+		call: flightCallText({
+			schema,
+			fn: at.fn,
+			input: { kind: "composite", type, attributes: mapNonEmpty(inputs, (i) => ({ ref: i.ref })) }
+		})
+	})
+}
 
 /**
  * What a write of `compiled` is planned under (runtime/write/flight.ts ServedWrite `advice`): the plan of every

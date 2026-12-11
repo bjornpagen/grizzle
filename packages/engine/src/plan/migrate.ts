@@ -171,3 +171,16 @@ export { literalPackFault } from "#compiler/physical/ddl/literal.ts"
  * @verified 2026-11-20
  */
 export const maxStackDepth = 2_048
+export {
+	activeManifest,
+	decodeFlightsManifest,
+	type FlightsManifest,
+	revokeOf,
+	tableDigests,
+	tableKey,
+	writerGrantKey,
+	writerStanding
+} from "#compiler/physical/ddl/flights.ts"
+export type { WriterGrant } from "#compiler/physical/ddl/writer.ts"
+export { type GenerationStatements, generationStatements } from "#compiler/deploy/ledger/ledger.ts"
+export { printStatement } from "#compiler/sql/print.ts"

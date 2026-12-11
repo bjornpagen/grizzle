@@ -38,6 +38,7 @@ import { noAdvice } from "#compiler/sql/advice.ts"
 import { changeSetOver as ChangeSet } from "#compiler/write/changeset/value.ts"
 import { flightOf, servableWrite } from "#compiler/write/program/served.ts"
 import { succeeded } from "#test/support/assert.ts"
+import { unitBracket } from "#test/support/bracket.ts"
 import { nestedRowsColumn } from "#test/support/compile.ts"
 import { callCounts } from "#test/support/kernel/calls.ts"
 import { parsedOf, uuidOf } from "#test/support/unit/write/changeset/fixtures.ts"
@@ -89,11 +90,14 @@ export const aNestedWritesIdentitiesDedupeItsFactsAndRowsByTheirWholeContentRefu
 				const program = programOf(value)
 				const members: MemberFacts = collectInputs(program.binding.groups, parsedOf(value).inputs)
 				const bound = succeeded(
-					bindWrite(flightOf(servableWrite(program), program.frontend.codes, noAdvice), {
-						members,
-						params: {},
-						transport: inForce(bindFrame)
-					})
+					bindWrite(
+						flightOf(servableWrite(program, unitBracket), program.frontend.codes, noAdvice),
+						{
+							members,
+							params: {},
+							transport: inForce(bindFrame)
+						}
+					)
 				)
 				const keyed = keyedAt(program, box.facts, box.length)
 				const atOne = keyedAt(program, box.facts, 1)

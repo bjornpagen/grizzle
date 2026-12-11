@@ -4,7 +4,7 @@ import { mapNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
 import { assert, defined } from "@bjornpagen/testing/assert"
 import { boolean, constant, type Gen } from "@bjornpagen/testing/gen"
 import { Result as Answered, Array as Arr, Effect, Formatter, Option, Record as Rec } from "effect"
-import { servedEntryOf, type ServedRefusal, snapshotCompiled } from "#adapter/served/compile.ts"
+import { ownServedEntry, type ServedRefusal, snapshotCompiled } from "#adapter/served/compile.ts"
 import { builtLogin, ownLoginOver } from "#adapter/served/login.ts"
 import { canonicalEquals } from "#compiler/core/canonical.ts"
 import { isCompileError } from "#compiler/core/errors.ts"
@@ -386,7 +386,7 @@ export const castsInstalled = (
 			snapshotCompiled({ login: built, owned }, snapshot.success, transactionClock)
 		)
 		if (Answered.isSuccess(compiled)) {
-			const served = yield* Effect.result(servedEntryOf(compiled.success))
+			const served = yield* Effect.result(ownServedEntry(compiled.success))
 			if (Answered.isFailure(served) && unheldIndex(served.failure)) {
 				note("a read through an index the installation does not hold refused")
 			}

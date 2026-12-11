@@ -18,6 +18,7 @@ import {
 import { compileWrite } from "#compiler/write/program/compile.ts"
 import { flightOf, servableWrite } from "#compiler/write/program/served.ts"
 import { succeeded } from "#test/support/assert.ts"
+import { unitBracket } from "#test/support/bracket.ts"
 import { writeOver, testArtifacts, testCompile } from "#test/support/compile.ts"
 import { checking } from "#test/support/policy.ts"
 
@@ -240,11 +241,14 @@ export const insertAllComputedVerdict = (
 	}
 	const program = compiled.value
 	const members = collectInputs(program.binding.groups, parsed.inputs)
-	const bound = bindWrite(flightOf(servableWrite(program), program.frontend.codes, noAdvice), {
-		members,
-		params: paramsOf(c),
-		transport: inForce(bindFrame)
-	})
+	const bound = bindWrite(
+		flightOf(servableWrite(program, unitBracket), program.frontend.codes, noAdvice),
+		{
+			members,
+			params: paramsOf(c),
+			transport: inForce(bindFrame)
+		}
+	)
 	if (!bound.ok) {
 		return { kind: "refused", reason: bound.error._tag }
 	}

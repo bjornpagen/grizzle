@@ -35,6 +35,7 @@ import { changeSetOver as ChangeSet } from "#compiler/write/changeset/value.ts"
 import { compileWrite } from "#compiler/write/program/compile.ts"
 import { flightOf, servableWrite } from "#compiler/write/program/served.ts"
 import { refused, succeeded } from "#test/support/assert.ts"
+import { unitBracket } from "#test/support/bracket.ts"
 import { writeOver, testArtifacts, testCompile } from "#test/support/compile.ts"
 import { checking } from "#test/support/policy.ts"
 import { descOf, parsedOf, uuidOf } from "#test/support/unit/write/changeset/fixtures.ts"
@@ -100,11 +101,14 @@ export const aWriteThatNamesRowsByAPrimaryKeyRefusesAPutOrADeleteWhosePrimaryKey
 					const program = succeeded(compiled, "a write that names its rows by stated fields")
 					const members = collectInputs(program.binding.groups, parsedOf(value).inputs)
 					const bound = succeeded(
-						bindWrite(flightOf(servableWrite(program), program.frontend.codes, noAdvice), {
-							members,
-							params: {},
-							transport: inForce(bindFrame)
-						})
+						bindWrite(
+							flightOf(servableWrite(program, unitBracket), program.frontend.codes, noAdvice),
+							{
+								members,
+								params: {},
+								transport: inForce(bindFrame)
+							}
+						)
 					)
 					assertVariant(bound, "kind", "bound", "a write whose keys hold no index binds")
 					c.note(

@@ -38,6 +38,7 @@ import { changeSetOver as ChangeSet } from "#compiler/write/changeset/value.ts"
 import { compileWrite } from "#compiler/write/program/compile.ts"
 import { flightOf, servableWrite } from "#compiler/write/program/served.ts"
 import { succeeded } from "#test/support/assert.ts"
+import { unitBracket } from "#test/support/bracket.ts"
 import { writeOver, testArtifacts, testCompile } from "#test/support/compile.ts"
 import { Id } from "#test/support/ids.ts"
 import { checking } from "#test/support/policy.ts"
@@ -99,7 +100,11 @@ export const aBindFillsANestedOwnerAgainOnlyWhereItsStratumAppendsAMemberToOneOf
 					)
 				const program = succeeded(compileWrite(checking(Pages), descOf(value), reality))
 				const members = collectInputs(program.binding.groups, parsedOf(value).inputs)
-				const flight = flightOf(servableWrite(program), program.frontend.codes, noAdvice)
+				const flight = flightOf(
+					servableWrite(program, unitBracket),
+					program.frontend.codes,
+					noAdvice
+				)
 				/** Each fill call's families' member counts. */
 				const calls: Array<ReadonlyArray<number>> = []
 				/** The cells of every row a fill call returned, its root's and each member's. */

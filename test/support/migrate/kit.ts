@@ -2,7 +2,7 @@ import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonemp
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { Array as Arr, Formatter, Order, String as Str } from "effect"
 import type { FolderTexts } from "#adapter/migrate/input.ts"
-import { type LoginFileKind, loginFileKinds, loginFiles } from "#cli/files.ts"
+import { flightsDirectory, type LoginFileKind, loginFileKinds, loginFiles } from "#cli/files.ts"
 import type { refusalText } from "#cli/refusals.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
 import { silentPhases } from "#compiler/core/phase.ts"
@@ -222,10 +222,11 @@ export const fromSnapshot = (snapshot: PriorSnapshot): Previous =>
 
 /** The entries of a schema's migrations directory that are no migration folder: the snapshot's two files and the
  * directory of each kind of file generate writes per login (cli/files.ts loginFiles), by the names the CLI writes them
- * under. */
+ * under, and its flights' directory (cli/files.ts flightsDirectory). */
 export const besideFolders: ReadonlySet<string> = new Set([
 	snapshotFileName,
 	manifestFileName,
+	flightsDirectory,
 	...Arr.map(loginFileKinds, (kind) => loginFiles[kind].directory)
 ])
 

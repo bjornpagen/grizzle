@@ -173,8 +173,22 @@ const asideSegment = "aside"
 const liveSegment = "live"
 /** The first segment of the stem of an installation's function owner's name (identity.functionOwner). */
 const ownerSegment = "owner"
+/** The first segment of the stem of an installation's writer's name (identity.writer). */
+const writerSegment = "writer"
 /** The separator of a role prefix and the name of the role it leads, `<prefix>__<name>` (roleInSpace). */
 const roleSeparator = "__"
+
+/**
+ * The stem of each kind of hashed cluster role the naming door mints (HashedRoleKind), its lead word alone: keyed by the
+ * kind itself, so a new kind of hashed role states its stem here, and the role prefix's budget (maxRolePrefixBytes)
+ * leaves room for it.
+ */
+const hashedRoleSegments: { readonly [K in HashedRoleKind]: string } = {
+	liveSource: liveSegment,
+	functionOwner: ownerSegment,
+	writer: writerSegment,
+	roleAside: asideSegment
+}
 
 /**
  * The width of a hashed name's digest, in base32 characters of five bits each: a format constant of the naming door,
@@ -215,8 +229,9 @@ const stemBudget: number =
 
 /**
  * The bytes an installation's role prefix may take: what the longest identifier leaves of `<prefix>__<name>` once the
- * longest hashed name the naming door mints for a cluster role has its bytes: the installation's decoder login's,
- * `__live_<digest>` (identity.liveSource), or a role's set aside while logins are renamed, `__aside_<digest>`
+ * longest hashed name the naming door mints for a cluster role has its bytes, of every kind (hashedRoleSegments): the
+ * installation's decoder login's, `__live_<digest>` (identity.liveSource), its function owner's and its writer's,
+ * `__writer_<digest>` (identity.writer), or a role's set aside while logins are renamed, `__aside_<digest>`
  * (identity.roleAside). Their stems are their lead words alone and their digests are of the whole identity, which
  * tells one installation's or one role's from another's, so their length is the same whatever the names they are of,
  * and the budget a constant. So every prefix within it leads the installation's decoder login and every
@@ -225,13 +240,13 @@ const stemBudget: number =
  * login's or a role's own name, which its declared names lengthen, is held to maxIdentifierBytes under the longest
  * prefix its configuration declares (RolePrefixBound) before generate writes anything, and with the prefix itself
  * where the role is named (roleInSpace). No limit of its own: maxIdentifierBytes less `<prefix>__<name>`'s separator
- * and the longest hashed role name, `__aside_<digest>`, each a width of the naming door's format.
+ * and the longest hashed role name, `__writer_<digest>`, each a width of the naming door's format.
  */
 export const maxRolePrefixBytes: number =
 	maxIdentifierBytes -
 	roleSeparator.length -
 	(hashedLead.length +
-		Math.max(liveSegment.length, asideSegment.length, ownerSegment.length) +
+		Math.max(...Object.values(hashedRoleSegments).map((segment) => segment.length)) +
 		digestSeparator.length +
 		digestChars)
 
@@ -724,11 +739,12 @@ export const roleInSpace = (
 }
 
 /** The kinds of identity the naming door mints a cluster role of hashed, its stem its lead word alone. */
-export type HashedRoleKind = "liveSource" | "functionOwner" | "roleAside"
+export type HashedRoleKind = "liveSource" | "functionOwner" | "writer" | "roleAside"
 
 /**
  * The PostgreSQL role the installation of role space `space` installs for the hashed role `role`, its decoder login
- * (identity.liveSource), its function owner (identity.functionOwner) or a role set aside (identity.roleAside): whose
+ * (identity.liveSource), its function owner (identity.functionOwner), its writer (identity.writer) or a role set aside
+ * (identity.roleAside): whose
  * stem is its lead word alone, so its length is one whatever it names, and every prefix within maxRolePrefixBytes
  * leads it within maxIdentifierBytes, so it has no refusal.
  */
@@ -783,14 +799,15 @@ const isConversion = (text: string): boolean => parsedName(text).ok && conversio
  * login's or role's stem, `<schema>__<name>`, two conversions joined by their one `__` (loginIdentity, roleIdentity);
  * the name a migration sets a role aside under while it renames logins (identity.roleAside), hashed, `__aside_<digest>`;
  * the installation's live source's, its decoder login's (identity.liveSource), hashed, `__live_<digest>`; or the
- * installation's function owner's (identity.functionOwner), hashed, `__owner_<digest>`. A hashed
+ * installation's function owner's (identity.functionOwner), hashed, `__owner_<digest>`; or the installation's writer's
+ * (identity.writer), hashed, `__writer_<digest>`. A hashed
  * role name's stem is its lead word alone (maxRolePrefixBytes), so its form is read by its lead and its digest, with no
  * segment of any name to read back.
  *
  * These are the forms every committed folder holds: a folder is history, its files' digests in the installation's
  * ledger, and migrate reads all of them (adapter/migrate/input.ts), and no folder names a role in any other.
  */
-export type RoleNameForm = "stem" | "aside" | "liveSource" | "functionOwner"
+export type RoleNameForm = "stem" | "aside" | "liveSource" | "functionOwner" | "writer"
 
 /** Whether `text` is a hashed name's digest: digestChars characters of lowercase base32. */
 const isDigest = (text: string): boolean =>
@@ -830,6 +847,9 @@ export const roleNameForm = (name: string): RoleNameForm | undefined => {
 	if (lead === ownerSegment) {
 		return "functionOwner"
 	}
+	if (lead === writerSegment) {
+		return "writer"
+	}
 	return lead === liveSegment ? "liveSource" : undefined
 }
 
@@ -864,6 +884,7 @@ export type InstallationRole =
 	| { readonly kind: "stem"; readonly stem: string }
 	| { readonly kind: "liveSource"; readonly level: Identifier<"schema"> }
 	| { readonly kind: "functionOwner"; readonly level: Identifier<"schema"> }
+	| { readonly kind: "writer"; readonly level: Identifier<"schema"> }
 
 /**
  * The one reading of the roles an installation of role space `space` creates in the cluster, whose levels' PostgreSQL
@@ -882,6 +903,7 @@ export const installationRoleOf = (
 	for (const level of levels) {
 		for (const [kind, minted] of [
 			["liveSource", identity.liveSource(level)],
+			["writer", identity.writer(level)],
 			["functionOwner", identity.functionOwner(level)]
 		] as const) {
 			hashedRoles.set(hashedRoleInSpace(space, identifierOf(minted)), { kind, level })
@@ -2551,6 +2573,56 @@ export const identity = Object.freeze({
 	 */
 	functionOwner: (root: Identifier<"schema">): Identity<"functionOwner"> =>
 		mint("functionOwner", [root], [ownerSegment], `function owner of ${root}`, hashed),
+	/**
+	 * The writer of the installation whose root level's PostgreSQL schema is `root` (physical/ddl/flights.ts): the role
+	 * every flight function runs as, which owns them and holds exactly the privileges their statements need, so no login
+	 * or theory role writes a table but by calling a flight. Cluster-wide under the installation's role space, hashed by
+	 * the root's identifier as the function owner is: `__writer_<digest>`, its stem the lead word alone.
+	 */
+	writer: (root: Identifier<"schema">): Identity<"writer"> =>
+		mint("writer", [root], [writerSegment], `writer of ${root}`, hashed),
+	/**
+	 * The installation's fence of its flights (physical/ddl/flights.ts), a table of no column: every flight takes it
+	 * ACCESS SHARE NOWAIT first, and a migrate or a retire ACCESS EXCLUSIVE, so a call never runs beside either.
+	 */
+	bracket: (): Identity<"bracket"> =>
+		mint("bracket", [], ["bracket"], "the flights' fence", readable("__bracket")),
+	/** The installation's active flight generations, one row each (deploy/ledger/ledger.ts generationsTable). */
+	generations: (): Identity<"generations"> =>
+		mint(
+			"generations",
+			[],
+			["generations"],
+			"the active flight generations",
+			readable("__generations")
+		),
+	/** The active flight generations' primary key. */
+	generationsKey: (): Identity<"generationsKey"> =>
+		mint(
+			"generationsKey",
+			[],
+			["generations", "pk"],
+			"the active flight generations' key",
+			readable("__generations_pk")
+		),
+	/** The schema of one generation of the installation's flights, by the generation's id (physical/ddl/flights.ts). */
+	flightSchema: (generation: string): Identity<"flightSchema"> =>
+		mint(
+			"flightSchema",
+			[generation],
+			["gf"],
+			`flight generation ${generation}`,
+			readable(`gf_${generation}`)
+		),
+	/**
+	 * A flight function of a generation, by its slug and the digest of the flight it runs (physical/ddl/flights.ts
+	 * flightKeyHex): `f_<slug>_<32 hex>`.
+	 */
+	flight: (slug: string, key: string): Identity<"flight"> =>
+		mint("flight", [slug, key], ["f", slug], `flight ${slug} ${key}`, readable(`f_${slug}_${key}`)),
+	/** A flight input type of a generation, by the digest of its attributes' types (physical/ddl/flights.ts). */
+	flightInput: (types: string): Identity<"flightInput"> =>
+		mint("flightInput", [types], ["i"], `flight input ${types}`, readable(`i_${types}`)),
 	refusal: (): Identity<"refusal"> =>
 		mint("refusal", [], ["refuse"], "the refusal function", readable("__refuse")),
 	/** The function a call's borrows take their locks by, in the order it is handed them (write/borrow/function.ts). */

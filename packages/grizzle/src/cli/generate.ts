@@ -12,7 +12,14 @@ import {
 } from "effect"
 import { matchesFile } from "#adapter/boundary/files.ts"
 import { fromEngine } from "#adapter/engine.ts"
-import { atPlace, type ServedEntry, servedEntry } from "#adapter/served/compile.ts"
+import {
+	atPlace,
+	type PlannedServed,
+	type ServedEntry,
+	servedEntry,
+	servedFlights,
+	type ServedRefusal
+} from "#adapter/served/compile.ts"
 import { artifactsOver, basisUnder, loginPrograms } from "#adapter/served/login.ts"
 import type { DraftRequest, GenerateMode } from "#cli/args.ts"
 import {
@@ -36,8 +43,11 @@ import {
 	TreeUnread
 } from "#cli/errors.ts"
 import {
+	commitFlightFiles,
 	commitFolder,
 	commitLoginFiles,
+	type FlightPaths,
+	flightFileKinds,
 	commitSnapshotFiles,
 	listMigrations,
 	type Placed,
@@ -49,12 +59,14 @@ import {
 	readSchemaTree,
 	schemaDirectory,
 	type Staging,
+	stageFlightFiles,
 	stageFolder,
 	stageLoginFile,
 	stageSnapshotFiles,
 	stagingArea,
 	unsplitWithin
 } from "#cli/files.ts"
+import { type GeneratedFlights, schemaFlights } from "#cli/flights.ts"
 import {
 	type CompiledSchema,
 	type ConfiguredSchema,
@@ -62,7 +74,7 @@ import {
 	type LoadedConfig
 } from "#cli/installations.ts"
 import { phasedEffect } from "#cli/phases.ts"
-import { RoleViews, type ServableRole } from "#compiler/plan/change.ts"
+import { type FlightGeneration, RoleViews, type ServableRole } from "#compiler/plan/change.ts"
 import {
 	type Codebook,
 	type CompileError,
@@ -80,6 +92,7 @@ import {
 	unserved,
 	rostersOf,
 	sameLevel,
+	type SqlStatement,
 	transactionClock,
 	unrepresentableKeys,
 	type RealityArtifacts,
@@ -231,6 +244,11 @@ export type SchemaGenerateReport = Written & {
 	readonly served: ReadonlyArray<string>
 	/** The path of each served file and OpenAPI document removed, of a login the configuration no longer lists. */
 	readonly unserved: ReadonlyArray<string>
+	/**
+	 * The path of each flight file written, the three where the schema's flights changed, which `grizzle migrate` must
+	 * install before an application calls them, a folder drafted or not; none where they did not.
+	 */
+	readonly flights: ReadonlyArray<string>
 }
 
 /** The refusal of `step` of a schema's draft, which the compiler refused. */
@@ -294,11 +312,19 @@ interface LoginWrites {
 	readonly remove: ReadonlyArray<string>
 }
 
-/** What a draft does to a schema's directories of login files, by kind (files.ts loginFiles). */
-type ServedWrites = { readonly [K in LoginFileKind]: LoginWrites }
+/**
+ * What a draft does to a schema's directories of login files, by kind (files.ts loginFiles), and to its flights: their
+ * three files staged where the directory does not hold their texts (`staged`), else none.
+ */
+type ServedWrites = { readonly [K in LoginFileKind]: LoginWrites } & {
+	readonly flights: "staged" | "held" | "removed"
+}
 
-/** A custom folder leaves the login files as they are. */
-const noServedWrites: ServedWrites = Rec.map(loginFiles, () => ({ write: [], remove: [] }))
+/** A custom folder leaves the login files and the flights as they are. */
+const noServedWrites: ServedWrites = {
+	...Rec.map(loginFiles, () => ({ write: [], remove: [] })),
+	flights: "held"
+}
 
 /**
  * A folder a draft staged (files.ts stageFolder): its name, its SQL files' names, each marker its files hold, and each
@@ -361,8 +387,16 @@ export type ServedBasis =
 	| ({ readonly kind: "logins" } & ServedLogins)
 
 /** Each login's plan: planned before the installation. */
-interface ServedLogins {
+interface PlannedLogins {
 	readonly logins: ReadonlyMap<string, PlannedLogin>
+}
+
+/**
+ * Each login's plan (PlannedLogins) and the installation's statements, which the writer's grants of the schema's flights
+ * are folded over (cli/flights.ts schemaFlights).
+ */
+interface ServedLogins extends PlannedLogins {
+	readonly statements: ReadonlyArray<SqlStatement>
 }
 
 /** The closed imports of a login's programs (engine schema/reach.ts servedImportsOf), with the content of the level its
@@ -594,7 +628,7 @@ const plannedLogins = Effect.fn("plannedLogins")(function* (
 						})
 					)
 	)
-	const basisOf: ServedLogins = {
+	const basisOf: PlannedLogins = {
 		logins: new Map(
 			Arr.map(loginsNamed, ({ login: l, artifacts }) => {
 				const roles = plan.changes.get(l.owned.name)
@@ -764,7 +798,10 @@ export const installationUnder = Effect.fn("installationUnder")(function* (
 	)
 	return {
 		installation,
-		served: planned === undefined ? { kind: "noLogin" } : { kind: "logins", ...planned.served }
+		served:
+			planned === undefined
+				? { kind: "noLogin" }
+				: { kind: "logins", ...planned.served, statements: installation.statements }
 	}
 })
 
@@ -1013,6 +1050,7 @@ const stagedOver =
 		compiled: CompiledSchema,
 		staging: Staging,
 		committed: LoginPaths,
+		committedFlights: FlightPaths,
 		naming: FolderNaming,
 		next: FolderOrdinal,
 		phases: Phases
@@ -1022,7 +1060,16 @@ const stagedOver =
 	): Effect.Effect<DraftStaged, CliError, FileSystem.FileSystem | Path.Path> => {
 		const { planned, served } = schema
 		return Effect.zipWith(
-			stagedServed(configured, compiled, planned, served, staging, committed, phases),
+			stagedServed(
+				configured,
+				compiled,
+				planned,
+				served,
+				staging,
+				committed,
+				committedFlights,
+				phases
+			),
 			renderedFolder(configured, staging, planned, naming, next, phases),
 			(writes, drafted): DraftStaged => ({
 				snapshot: planned.snapshot,
@@ -1086,11 +1133,35 @@ export const eachServedFile = <A, E, R>(
 	phases: Phases,
 	sink: (entry: ServedEntry) => Effect.Effect<A, E, R>
 ): Effect.Effect<ReadonlyArray<A>, CliError | E, R> =>
+	Effect.map(servedWithFlights(schema, draft, served, phases, sink), (s) => s.entries)
+
+/**
+ * Each login's served file handed to `sink` (eachServedFile), beside the schema's generation of flights they call
+ * (cli/flights.ts SchemaFlights): every login's flights compiled first, from which the generation is made, then each
+ * login's served file, each write called as the generation names its flight.
+ */
+export const servedWithFlights = <A, E, R>(
+	schema: CompiledSchema,
+	draft: SnapshotFile,
+	served: ServedBasis,
+	phases: Phases,
+	sink: (entry: ServedEntry) => Effect.Effect<A, E, R>
+): Effect.Effect<
+	{ readonly flights: GeneratedFlights; readonly entries: ReadonlyArray<A> },
+	CliError | E,
+	R
+> =>
 	phasedEffect(
 		phases,
 		{ name: "served", of: [] },
 		servedEntries(schema, draft, served, phases, sink)
 	)
+
+/** The generation the served files of a schema with a login call: its flights' (GeneratedFlights `generation`). */
+const generationOf = (flights: GeneratedFlights): FlightGeneration =>
+	flights.kind === "generation"
+		? flights.generation
+		: defect("a schema with a login has a generation of flights")
 
 /** Each login's served file handed to `sink` (eachServedFile), each login's compile a phase reported to `phases`. */
 const servedEntries = Effect.fn("eachServedFile")(function* <A, E, R>(
@@ -1099,47 +1170,61 @@ const servedEntries = Effect.fn("eachServedFile")(function* <A, E, R>(
 	served: ServedBasis,
 	phases: Phases,
 	sink: (entry: ServedEntry) => Effect.Effect<A, E, R>
-): Effect.fn.Return<ReadonlyArray<A>, CliError | E, R> {
-	if (served.kind === "noLogin") {
-		return []
-	}
+): Effect.fn.Return<
+	{ readonly flights: GeneratedFlights; readonly entries: ReadonlyArray<A> },
+	CliError | E,
+	R
+> {
 	const snapshot = yield* runtimeSnapshot(schema, draft)
-	return yield* Effect.forEach(schema.logins, (login) => {
-		const planned = served.logins.get(login.owned.name)
+	const logins = served.kind === "noLogin" ? [] : schema.logins
+	const plannedOf = (login: (typeof schema.logins)[number]): PlannedServed => {
+		const planned = served.kind === "noLogin" ? undefined : served.logins.get(login.owned.name)
 		if (planned === undefined) {
-			defect(`the plan of login ${login.owned.name}, a login of the configuration`)
+			return defect(`the plan of login ${login.owned.name}, a login of the configuration`)
 		}
+		return {
+			artifacts: planned.artifacts,
+			changes: planned.roles,
+			reads: planned.reads,
+			footprints: planned.footprints
+		}
+	}
+	const refused =
+		(login: (typeof schema.logins)[number]) =>
+		(refusal: ServedRefusal): CliError => {
+			if (isCompileError(refusal.error) && refusal.error.reason._tag === "UninstalledIndex") {
+				defect(
+					`a missed index: the draft's own snapshot.json holds every index its workload plan asked for, so ${login.owned.name}'s compile under it reads through none it lacks: ${refusal.error.message}`
+				)
+			}
+			return cliError(
+				new ServedRefused({
+					declared: schema.declared,
+					login: login.login.desc.name,
+					place: refusal.place,
+					error: refusal.error
+				})
+			)
+		}
+	const loginFlights = yield* Effect.forEach(logins, (login) =>
+		Effect.mapError(servedFlights(login, snapshot, plannedOf(login)), refused(login))
+	)
+	const flights: GeneratedFlights =
+		served.kind === "logins" && Arr.isReadonlyArrayNonEmpty(loginFlights)
+			? yield* schemaFlights(schema.declared, draft, snapshot, served.statements, loginFlights)
+			: { kind: "none" }
+	const entries = yield* Effect.forEach(logins, (login) => {
 		const compiled = Effect.mapError(
 			phasedEffect(
 				phases,
 				{ name: "servedLogin", of: [login.owned.name] },
-				servedEntry(
-					login,
-					snapshot,
-					planned.artifacts,
-					planned.roles,
-					planned.reads,
-					planned.footprints
-				)
+				servedEntry(login, snapshot, plannedOf(login), generationOf(flights))
 			),
-			(refusal) => {
-				if (isCompileError(refusal.error) && refusal.error.reason._tag === "UninstalledIndex") {
-					defect(
-						`a missed index: the draft's own snapshot.json holds every index its workload plan asked for, so ${login.owned.name}'s compile under it reads through none it lacks: ${refusal.error.message}`
-					)
-				}
-				return cliError(
-					new ServedRefused({
-						declared: schema.declared,
-						login: login.login.desc.name,
-						place: refusal.place,
-						error: refusal.error
-					})
-				)
-			}
+			refused(login)
 		)
 		return Effect.flatMap(compiled, sink)
 	})
+	return { flights, entries }
 })
 
 /** The name of the login `login`'s file of `kind` in its served directory, `<login><extension>` (files.ts loginFiles). */
@@ -1322,9 +1407,10 @@ const stagedServed = Effect.fn("stagedServed")(function* (
 	served: ServedBasis,
 	staging: Staging,
 	committed: LoginPaths,
+	committedFlights: FlightPaths,
 	phases: Phases
 ): Effect.fn.Return<ServedWrites, CliError, FileSystem.FileSystem | Path.Path> {
-	const staged = yield* eachServedFile(
+	const { entries: staged, flights } = yield* servedWithFlights(
 		compiled,
 		draft,
 		served,
@@ -1336,7 +1422,44 @@ const stagedServed = Effect.fn("stagedServed")(function* (
 		write: Arr.flatMap(staged, (s) => (s.staged[kind] ? [s.login] : [])),
 		remove: Arr.filter(Arr.fromIterable(committed[kind].keys()), (login) => !listed.has(login))
 	})
-	return Rec.map(loginFiles, (_, kind) => writes(kind))
+	return {
+		...Rec.map(loginFiles, (_, kind) => writes(kind)),
+		flights: yield* stagedFlights(configured, staging, committedFlights, flights)
+	}
+})
+
+/**
+ * Stages a schema's flight files (files.ts stageFlightFiles) where `committed` holds none or the bytes of one part from
+ * its text, each committed file held to its text a block at a time (matchesFile): `staged`, all three written again
+ * together, else `held`; a schema of no login, which has none, `removed` where `committed` holds some, else `held`.
+ */
+const stagedFlights = Effect.fn("stagedFlights")(function* (
+	schema: ConfiguredSchema,
+	staging: Staging,
+	committed: FlightPaths,
+	flights: GeneratedFlights
+) {
+	if (flights.kind === "none") {
+		return committed.kind === "present" ? ("removed" as const) : ("held" as const)
+	}
+	if (committed.kind === "present") {
+		const parted = yield* Effect.forEach(flightFileKinds, (kind) =>
+			Effect.mapError(matchesFile(committed.paths[kind], flights.texts[kind]), (cause) =>
+				cliError(
+					new TreeUnread({
+						declared: schema.declared,
+						directory: schema.directory,
+						failure: fileFailure(cause, schema.directory)
+					})
+				)
+			)
+		)
+		if (Arr.every(parted, (p) => p.kind === "same")) {
+			return "held" as const
+		}
+	}
+	yield* stageFlightFiles(schema.declared, staging, flights.texts)
+	return "staged" as const
 })
 
 /**
@@ -1373,7 +1496,7 @@ const committedState = Effect.fn("committedState")(function* (
 	const committed = yield* draftedCommitted(schema, tree)
 	const chain = yield* continuedChain(schema, tree, committed.snapshot)
 	const next = ordinalAfter(chain.ordinals)
-	return { committed, next, logins: tree.logins }
+	return { committed, next, logins: tree.logins, flights: tree.flights }
 })
 
 /**
@@ -1389,7 +1512,7 @@ const draftFor = Effect.fn("draftFor")(function* (
 	listing: MigrationsListing,
 	abandoned: ReadonlyArray<AbandonedSchema>
 ): Effect.fn.Return<StagedDraft, CliError, FileSystem.FileSystem | Path.Path | Scope.Scope> {
-	const { committed, next, logins } = yield* committedState(schema, listing)
+	const { committed, next, logins, flights } = yield* committedState(schema, listing)
 	const staging = yield* stagingArea(schema.declared, schema.directory, config.migrations)
 	const previous = committed.snapshot
 	const mode = options.mode
@@ -1424,7 +1547,7 @@ const draftFor = Effect.fn("draftFor")(function* (
 			options.phases,
 			generateKeeps
 		),
-		stagedOver(schema, compiled, staging, logins, mode.naming, next, options.phases)
+		stagedOver(schema, compiled, staging, logins, flights, mode.naming, next, options.phases)
 	)
 	const { served } = generated
 	if (generated.drafted.kind === "none") {
@@ -1520,13 +1643,20 @@ const commitDraft = Effect.fn("commitDraft")(function* (
 	)
 	const written = Arr.flatMap(files, (f) => f.written)
 	const removed = Arr.flatMap(files, (f) => f.removed)
+	const flights = yield* commitFlightFiles(
+		schema.declared,
+		draft.staging,
+		draft.served.flights,
+		placed
+	)
 	return {
 		...schemaWritten,
 		schema: schema.declared,
 		ident: schema.ident,
 		fingerprint: draft.fingerprint,
 		served: written,
-		unserved: removed
+		unserved: removed,
+		flights
 	}
 })
 

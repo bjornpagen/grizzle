@@ -42,6 +42,7 @@ import {
 	placeStatement
 } from "#compiler/write/program/compile.ts"
 import { flightOf, servableWrite } from "#compiler/write/program/served.ts"
+import { unitBracket } from "#test/support/bracket.ts"
 import { type ConservativeWrite, realizeConservative } from "#test/support/oracle/write/realize.ts"
 
 /**
@@ -143,7 +144,7 @@ export const conservativeChange = (
 			world: writeWorldOf(artifacts.world, artifacts.laws)
 		}),
 		(program) => {
-			const servable = servableWrite(program)
+			const servable = servableWrite(program, unitBracket)
 			return {
 				entry: {
 					...entry,

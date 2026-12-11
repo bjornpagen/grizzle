@@ -201,7 +201,8 @@ export interface TextTarget {
 /** A directory's texts as `grizzle migrate` reads them, each folder parsed once (input.ts folderSource). */
 export const parsedTarget = (t: TextTarget): MigrationTarget => ({
 	snapshot: t.snapshot,
-	folders: Arr.map(t.folders, parsedSource)
+	folders: Arr.map(t.folders, parsedSource),
+	flights: { kind: "absent" }
 })
 
 /** A directory's texts as `grizzle migrate` applies them, parsed once, offline (input.ts committedInput): a fault of

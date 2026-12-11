@@ -53,10 +53,11 @@ export const artifactFormat = 14
  * @formatConstant each file's shape: the digest of its type, by test/support/record-shape.ts
  */
 export const recordShapes: { readonly [F in FormattedFile]: string } = {
-	snapshot: "863d47e543f2048983e64ab0cca07d2a8c2cf4e02e1837d188605b9e3dffa98b",
+	snapshot: "4a7efc3476cdd2632e7c9502a4897595017521f315006d3c7bd838181a30ac71",
 	meta: "63b5fde77202bd8e906d31f65a3b9b12ad4a1e58626a989a6eb3b45091cf6cd5",
-	served: "01dc1a548e2ebad663d2e4c0bf48c36ef3cffff07b8dab9aebcd443074842f58",
-	openapi: "3e3e2a4de40437f3af3f9760e66d5049e9b25fdc863fe7eec390bf9be8b99b99"
+	served: "588912cc314b613e8ab32ec45b94137169e246702b10b945078085140c241f3b",
+	openapi: "3e3e2a4de40437f3af3f9760e66d5049e9b25fdc863fe7eec390bf9be8b99b99",
+	flights: "8dfc37b64acf7d0735f46bb167790a5b4066b29b2ac9972524c1b0b57072e813"
 }
 
 /**
@@ -68,5 +69,6 @@ export const formatOf: { readonly [F in FormattedFile]: string } = {
 	snapshot: `${artifactFormat}:${recordShapes.snapshot}`,
 	meta: `${artifactFormat}:${recordShapes.meta}`,
 	served: `${artifactFormat}:${recordShapes.served}`,
-	openapi: `${artifactFormat}:${recordShapes.openapi}`
+	openapi: `${artifactFormat}:${recordShapes.openapi}`,
+	flights: `${artifactFormat}:${recordShapes.flights}`
 }

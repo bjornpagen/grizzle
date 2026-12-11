@@ -56,7 +56,7 @@ import { upTo } from "#test/support/up-to.ts"
 type DraftingCommand = Extract<CommandName, "generate" | "draft-key">
 
 /** The commands that take none of generate's flags: every command of the command line but the drafting ones (cli/errors.ts CommandName). */
-type PlainCommand = Exclude<CommandName, DraftingCommand>
+type PlainCommand = Exclude<CommandName, DraftingCommand | "retire">
 
 /** The commands over the committed files, which take `--schema` alone: every plain command but check. */
 type DeployCommandName = Exclude<PlainCommand, "check">

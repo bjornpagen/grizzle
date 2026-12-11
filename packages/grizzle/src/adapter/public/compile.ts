@@ -3,10 +3,11 @@ import { Effect, Result } from "effect"
 import { snapshotUnread } from "#adapter/boundary/snapshot.ts"
 import { fromEngine, readHost, toResult } from "#adapter/engine.ts"
 import {
+	ownGeneration,
+	ownServedEntry,
 	projectedFile,
 	type ServedRefusal,
 	type SnapshotCompiled,
-	servedEntryOf,
 	snapshotCompiler
 } from "#adapter/served/compile.ts"
 import { builtLogin, ownLoginOver } from "#adapter/served/login.ts"
@@ -195,7 +196,7 @@ export const servedCompiler = <L extends AnyLogin>(
 		clock: C
 	): Effect.Effect<ServedLogin<L, C>, ServedRefusal> =>
 		compiled(caller, workloads, clockSources[clock]).pipe(
-			Effect.flatMap(servedEntryOf),
+			Effect.flatMap(ownServedEntry),
 			Effect.map((entry) => {
 				const read = readJson(entry.text)
 				if (!read.ok) {
@@ -221,7 +222,7 @@ export const servedCompiler = <L extends AnyLogin>(
 			Effect.map(compiled("realizedQueriesOf", workloads, transactionClock), realizedLogin),
 		statementsOf: (workloads) =>
 			compiled("statementsOf", workloads, transactionClock).pipe(
-				Effect.flatMap(projectedFile),
+				Effect.flatMap((c) => Effect.flatMap(ownGeneration(c), (g) => projectedFile(c, g))),
 				Effect.map(servedStatements)
 			)
 	}

@@ -4,7 +4,7 @@ import { Array as Arr, type Context, Effect, Option, Record as Rec, type Scope }
 import { openServed } from "#adapter/db/served.ts"
 import { fromEngine } from "#adapter/engine.ts"
 import type { OpenError } from "#adapter/errors/execution.ts"
-import { type ServedRefusal, servedEntryOf, snapshotCompiled } from "#adapter/served/compile.ts"
+import { type ServedRefusal, ownServedEntry, snapshotCompiled } from "#adapter/served/compile.ts"
 import { type LoadedChange, type LoadedMember, loadServed } from "#adapter/served/load.ts"
 import { builtLogin, ownLoginOver } from "#adapter/served/login.ts"
 import type { DbLayerOf } from "#adapter/types/layer.ts"
@@ -374,7 +374,7 @@ export const servedChanges = (
 			snapshotValue(o.rig.installed.snapshot, o.rig.installed.installation),
 			transactionClock
 		)
-		const entry = yield* servedEntryOf(compiled)
+		const entry = yield* ownServedEntry(compiled)
 		const loaded = yield* Effect.fromResult(
 			loadServed(succeeded(servedFile(jsonOf(entry.text)), "the served file"), entry.login, {
 				kind: "stems"

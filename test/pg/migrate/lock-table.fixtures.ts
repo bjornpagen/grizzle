@@ -140,6 +140,7 @@ export const lockPlaceOf = (stage: MigrationStage): LockPlace => {
 		case "proofs":
 		case "uninstall":
 		case "orphans":
+		case "flights":
 			throw new Error(`a shop file's transaction sends no statement at the stage ${stage.kind}`)
 	}
 }

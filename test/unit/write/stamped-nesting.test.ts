@@ -41,6 +41,7 @@ import { noAdvice } from "#compiler/sql/advice.ts"
 import { compileWrite } from "#compiler/write/program/compile.ts"
 import { flightOf, servableWrite } from "#compiler/write/program/served.ts"
 import { refused, succeeded } from "#test/support/assert.ts"
+import { unitBracket } from "#test/support/bracket.ts"
 import { writeOver, testArtifacts, testCompile } from "#test/support/compile.ts"
 import { checking } from "#test/support/policy.ts"
 import { descOf, parsedOf } from "#test/support/unit/write/changeset/fixtures.ts"
@@ -143,11 +144,14 @@ export const aNestedWriteUnderAStampedOwnerBindsEveryMemberWithItsOwnersStampLef
 				const program = succeeded(compiled, "the write compiles")
 				const members = collectInputs(program.binding.groups, parsedOf(value).inputs)
 				const bound = succeeded(
-					bindWrite(flightOf(servableWrite(program), program.frontend.codes, noAdvice), {
-						members,
-						params: {},
-						transport: inForce(bindFrame)
-					}),
+					bindWrite(
+						flightOf(servableWrite(program, unitBracket), program.frontend.codes, noAdvice),
+						{
+							members,
+							params: {},
+							transport: inForce(bindFrame)
+						}
+					),
 					"the write binds"
 				)
 				if (verdict.kind === "conflict") {

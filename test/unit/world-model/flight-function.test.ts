@@ -20,6 +20,7 @@ import { Array as Arr, Effect, Record as Rec, Result, String as Str } from "effe
 import { writerGrants } from "#compiler/physical/ddl/writer.ts"
 import { printObjectName } from "#compiler/sql/print.ts"
 import { servableWrite } from "#compiler/write/program/served.ts"
+import { unitBracket } from "#test/support/bracket.ts"
 import { draftedInstallation, draftedWrites } from "#test/support/worlds/execute/catalog.ts"
 import { offlineServed, parsedChange } from "#test/support/worlds/execute/offline.ts"
 import { plannedWrite } from "#test/support/worlds/execute/session.ts"
@@ -66,7 +67,7 @@ const flightLaws =
 			}
 			c.note("compiled")
 			c.noteAll(additionsOf(state, action))
-			const body = servableWrite(compiled.value).flight
+			const body = servableWrite(compiled.value, unitBracket).flight
 			const installation = yield* Effect.orDie(draftedInstallation(built, install.base.name))
 			const grants = writerGrants([body.reach], installation.statements)
 			const held = (relation: string, privilege: string): boolean =>

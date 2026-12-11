@@ -227,7 +227,8 @@ export const commandNames = [
 	"reindex",
 	"names",
 	"roles",
-	"uninstall"
+	"uninstall",
+	"retire"
 ] as const
 export type CommandName = (typeof commandNames)[number]
 
@@ -246,7 +247,7 @@ export const generateFlags = {
 } as const
 export type SwitchFlag = (typeof generateFlags.switches)[number]
 export type ValuedFlag = (typeof generateFlags.valued)[number]
-export type RepeatedFlag = (typeof generateFlags.repeated)[number]
+export type RepeatedFlag = (typeof generateFlags.repeated)[number] | "keep"
 type Flag = SwitchFlag | ValuedFlag
 
 /** The flags a command takes, each one of generate's: switches, flags that take a value once, and flags that take one each time. */
@@ -258,6 +259,9 @@ interface Flags {
 
 /** The flag of the commands over the committed files: `--schema`, which chooses one committed installation. */
 const deployFlags: Flags = { switches: [], valued: ["schema"], repeated: [] }
+
+/** The flags of `grizzle retire`: `--schema`, and `--keep`, each generation it keeps, given once per generation. */
+const retireFlags: Flags = { switches: [], valued: ["schema"], repeated: ["keep"] }
 
 /**
  * The flags each command takes, keyed by the command, which the parse admits (args.ts scan) and a refusal of any other
@@ -274,7 +278,8 @@ export const commandFlags: { readonly [C in CommandName]: Flags } = {
 	reindex: deployFlags,
 	names: deployFlags,
 	roles: deployFlags,
-	uninstall: deployFlags
+	uninstall: deployFlags,
+	retire: retireFlags
 }
 
 /** The options `flags` spell, `--` before each: the switches, then the valued flags, then the repeated ones. */
@@ -305,6 +310,7 @@ type ArgumentFault =
 	| { readonly kind: "repeatedFlag"; readonly flag: Flag }
 	| { readonly kind: "flagWithoutValue"; readonly flag: ValuedFlag | RepeatedFlag }
 	| { readonly kind: "unnamedCustom"; readonly command: DraftingCommand }
+	| { readonly kind: "noKeep" }
 
 /** The command line does not parse, for `fault` (args.ts). */
 export class ArgumentsRefused extends Data.TaggedError("ArgumentsRefused")<{
@@ -336,6 +342,8 @@ export class ArgumentsRefused extends Data.TaggedError("ArgumentsRefused")<{
 				return `--${fault.flag} needs a value`
 			case "unnamedCustom":
 				return `grizzle ${fault.command} --custom needs --name: a custom migration is named by its data step`
+			case "noKeep":
+				return "grizzle retire needs --keep, once per generation a running build still calls: grizzle retire <config> --keep <generation>"
 		}
 	}
 }
@@ -700,7 +708,9 @@ export class ConnectionFailed extends Data.TaggedError("ConnectionFailed")<{
  * openapi directory, `directory`, holds `entry`, a file of none of the names `named`, those of the login files generate
  * writes there (files.ts loginFiles); it holds one of the snapshot's two files, `present`, without the other,
  * `missing`, which generate writes together; the migration folder at `folder` has no meta.json, or holds `entry`,
- * which is no file; or its file `file` holds bytes that are no UTF-8 (adapter/boundary/files.ts NotUtf8).
+ * which is no file; its file `file` holds bytes that are no UTF-8 (adapter/boundary/files.ts NotUtf8); or its flights
+ * directory, `directory`, holds `entry`, a file of none of the names `named`, or lacks some of them, `missing`, the three
+ * files generate writes there together (files.ts flightFiles).
  */
 type TreeFault =
 	| { readonly kind: "notDirectory"; readonly directory: string }
@@ -722,6 +732,17 @@ type TreeFault =
 	| { readonly kind: "notAFile"; readonly folder: string; readonly entry: string }
 	| { readonly kind: "brokenParts"; readonly directory: string; readonly file: string }
 	| { readonly kind: "notUtf8"; readonly file: string }
+	| {
+			readonly kind: "strayFlights"
+			readonly directory: string
+			readonly entry: string
+			readonly named: ReadonlyArray<string>
+	  }
+	| {
+			readonly kind: "halfFlights"
+			readonly directory: string
+			readonly missing: ReadonlyArray<string>
+	  }
 
 export class TreeRefused extends Data.TaggedError("TreeRefused")<{
 	readonly declared: string
@@ -733,7 +754,7 @@ export class TreeRefused extends Data.TaggedError("TreeRefused")<{
 			case "notDirectory":
 				return `${fault.directory} is not a directory; it is schema ${this.declared}'s migrations directory`
 			case "strayEntry":
-				return `${fault.directory} holds ${fault.entry}, which is neither ${snapshotFileName}, ${manifestFileName}, the served directory, the openapi directory nor a migration folder`
+				return `${fault.directory} holds ${fault.entry}, which is neither ${snapshotFileName}, ${manifestFileName}, the served directory, the openapi directory, the flights directory nor a migration folder`
 			case "strayServed":
 				return `${fault.directory} holds ${fault.entry}, which is no file named ${Arr.join(fault.named, " or ")}; grizzle generate writes one served file and its served module's three files per login`
 			case "strayDocument":
@@ -750,6 +771,10 @@ export class TreeRefused extends Data.TaggedError("TreeRefused")<{
 				return `${fault.directory} holds parts of ${fault.file} that lay out no file grizzle generate writes: a file in parts is its parts numbered from 1 with none missing, at least two, and no whole ${fault.file} beside them`
 			case "notUtf8":
 				return `${fault.file} is not UTF-8 text; every file of a migrations directory is`
+			case "strayFlights":
+				return `${fault.directory} holds ${fault.entry}, which is no file named ${Arr.join(fault.named, " or ")}; grizzle generate writes the schema's flights as those files`
+			case "halfFlights":
+				return `${fault.directory} lacks ${Arr.join(fault.missing, " and ")}; grizzle generate writes the schema's flights' three files together`
 		}
 	}
 }

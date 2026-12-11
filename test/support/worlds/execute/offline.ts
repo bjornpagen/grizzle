@@ -19,6 +19,7 @@ import { type CompiledWrite, compileWrite, type LockPlan } from "#compiler/write
 import { servedMembers } from "#compiler/write/program/served-members.ts"
 import { flightOf, servableWrite } from "#compiler/write/program/served.ts"
 import { succeeded } from "#test/support/assert.ts"
+import { unitBracket } from "#test/support/bracket.ts"
 import { locksOver, testArtifacts, testCompile, writeLocks } from "#test/support/compile.ts"
 import type { BuiltRole } from "#test/support/worlds/execute/build.ts"
 
@@ -121,7 +122,7 @@ export const offlineServedBind = (
 	Engine.flatMap(servedMembers(program.binding.members, change.opaque), (members) =>
 		Engine.flatMap(memberFactsOf(facts, members), (read) =>
 			withinMessage(
-				bindWrite(flightOf(servableWrite(program), program.frontend.codes, noAdvice), {
+				bindWrite(flightOf(servableWrite(program, unitBracket), program.frontend.codes, noAdvice), {
 					members: read,
 					params: {},
 					transport: inForce(bindFrame)
@@ -141,7 +142,7 @@ export const offlineBind = (
 	Effect.sync(() => {
 		const members = collectInputs(program.binding.groups, change.inputs)
 		return withinMessage(
-			bindWrite(flightOf(servableWrite(program), program.frontend.codes, noAdvice), {
+			bindWrite(flightOf(servableWrite(program, unitBracket), program.frontend.codes, noAdvice), {
 				members,
 				params: {},
 				transport: inForce(bindFrame)

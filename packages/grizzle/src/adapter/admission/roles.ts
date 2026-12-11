@@ -175,6 +175,7 @@ const ownSettings = (expectation: RoleExpectation<ClusterRole>): ReadonlyMap<str
 		case "login":
 			return expectation.settings
 		case "theoryRole":
+		case "flights":
 			return new Map()
 	}
 }
@@ -864,6 +865,7 @@ const membershipsOf = (expectation: RoleExpectation<ClusterRole>): ReadonlyArray
 		case "login":
 			return expectation.memberships
 		case "theoryRole":
+		case "flights":
 			return []
 	}
 }
@@ -872,6 +874,7 @@ const membershipsOf = (expectation: RoleExpectation<ClusterRole>): ReadonlyArray
 const membersOf = (expectation: RoleExpectation<ClusterRole>): ReadonlyArray<ClusterRole> => {
 	switch (expectation.kind) {
 		case "login":
+		case "flights":
 			return []
 		case "theoryRole":
 			return expectation.members
@@ -899,6 +902,13 @@ export const memberDifferences = (
  */
 export const adoptionHeld = (held: ReadonlyArray<HeldMember>): boolean =>
 	Arr.some(held, (h) => h.identity && h.inherit)
+
+/**
+ * Whether the migration identity holds the writer as the snapshot expects it to: WITH INHERIT FALSE, SET TRUE (sql/ast.ts
+ * HoldRole), so it acts as the writer only by SET ROLE, to create its flight functions.
+ */
+export const holdingHeld = (held: ReadonlyArray<HeldMember>): boolean =>
+	Arr.some(held, (h) => h.identity && !h.inherit && h.set)
 
 /** A role's attributes as pg_roles holds them, its connection limit as the text of its rolconnlimit. */
 interface RoleAttributes {
@@ -1004,6 +1014,7 @@ export const attributeDifferences = (
 			break
 		}
 		case "theoryRole":
+		case "flights":
 			want("LOGIN", a.login, false)
 			want("REPLICATION", a.replication, false)
 			break

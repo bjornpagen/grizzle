@@ -174,7 +174,8 @@ export const theInputCheckBeforeAnyConnectionOrdersTheFoldersByNameAndTheFilesBy
 				const planted = plantedFolders(handed, c.fault)
 				const parsed = committedTarget({
 					snapshot,
-					folders: Arr.map(planted.folders, folderSource)
+					folders: Arr.map(planted.folders, folderSource),
+					flights: { kind: "absent" }
 				})
 				/** A fault as the property names it: its kind, at its folder. */
 				type Named = { readonly kind: string; readonly folder: string }
@@ -197,7 +198,10 @@ export const theInputCheckBeforeAnyConnectionOrdersTheFoldersByNameAndTheFilesBy
 					const faults = failed(parsed)
 					unorderedEqual(
 						Arr.dedupeWith<Named>(
-							Arr.map(faults, (f) => ({ kind: f.kind, folder: f.folder })),
+							Arr.map(faults, (f) => ({
+								kind: f.kind,
+								folder: f.kind === "flights" ? "flights" : f.folder
+							})),
 							sameFault
 						),
 						expected,
@@ -312,7 +316,8 @@ export const thePlanSkipResumeRunOrRefuseBeforeAnyStatementRunsExactlyTheFolders
 						succeeded(
 							committedTarget({
 								snapshot: defined(Arr.last(chain).pipe(Option.getOrUndefined), "a draft").snapshot,
-								folders: Arr.map(sources, folderSource)
+								folders: Arr.map(sources, folderSource),
+								flights: { kind: "absent" }
 							})
 						),
 						stemsInstallation
@@ -496,7 +501,13 @@ export const thePlanSkipResumeRunOrRefuseBeforeAnyStatementRunsExactlyTheFolders
 				})()
 				const parsed = succeeded(
 					filledTarget(
-						succeeded(committedTarget({ snapshot: known, folders: Arr.map(target, folderSource) })),
+						succeeded(
+							committedTarget({
+								snapshot: known,
+								folders: Arr.map(target, folderSource),
+								flights: { kind: "absent" }
+							})
+						),
 						stemsInstallation
 					)
 				)

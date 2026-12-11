@@ -36,6 +36,7 @@ import { changeSetOver as ChangeSet } from "#compiler/write/changeset/value.ts"
 import { type CompiledWrite, compileWrite } from "#compiler/write/program/compile.ts"
 import { flightOf, servableWrite } from "#compiler/write/program/served.ts"
 import { succeeded } from "#test/support/assert.ts"
+import { unitBracket } from "#test/support/bracket.ts"
 import { type FixtureSchema, testArtifacts, testCompile, writeOver } from "#test/support/compile.ts"
 import { Id } from "#test/support/ids.ts"
 import { checking } from "#test/support/policy.ts"
@@ -201,11 +202,14 @@ export const bindOutcome = (c: RefusalCase) =>
 		const program: CompiledWrite = succeeded(
 			compileWrite(checking(change.schema), descOf(change.value), reality)
 		)
-		const bound = bindWrite(flightOf(servableWrite(program), program.frontend.codes, noAdvice), {
-			members: collectInputs(program.binding.groups, parsedOf(change.value).inputs),
-			params: {},
-			transport: inForce(bindFrame)
-		})
+		const bound = bindWrite(
+			flightOf(servableWrite(program, unitBracket), program.frontend.codes, noAdvice),
+			{
+				members: collectInputs(program.binding.groups, parsedOf(change.value).inputs),
+				params: {},
+				transport: inForce(bindFrame)
+			}
+		)
 		if (!bound.ok) {
 			return bound.error._tag === "EncodingFailure"
 				? { kind: "encoding", reason: bound.error.reason._tag }

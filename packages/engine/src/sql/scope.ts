@@ -1613,6 +1613,7 @@ class ScopeWalk {
 			case "createRowType":
 			case "alterRowType":
 			case "revokeConnect":
+			case "holdRole":
 			case "adoptRole":
 			case "endHolders":
 			case "stubConstant":
@@ -1747,6 +1748,7 @@ const headOf = (subject: Walked): string => {
 		case "createRowType":
 		case "alterRowType":
 		case "revokeConnect":
+		case "holdRole":
 		case "adoptRole":
 		case "endHolders":
 		case "stubConstant":

@@ -17,9 +17,11 @@ import type {
 	MigrateError,
 	MigrateReason,
 	ReindexReason,
+	RetireReason,
 	RolesReason,
 	UninstallReason
 } from "#adapter/migrate/errors.ts"
+import { type RetireReport, retireGenerations } from "#adapter/migrate/flights.ts"
 import { type CommittedTarget, committedInput } from "#adapter/migrate/input.ts"
 import { type ReindexReport, reindexTargets } from "#adapter/migrate/reindex.ts"
 import type { MigrationConnection } from "#adapter/migrate/session.ts"
@@ -54,6 +56,7 @@ import {
 	ran,
 	ReindexStopped,
 	refused,
+	RetireStopped,
 	UninstallStopped
 } from "#cli/report.ts"
 import { parsePlanAdvice, type PlanAdvice } from "#compiler/plan/migrate.ts"
@@ -92,7 +95,8 @@ const taken: {
 	"vacuum-analyze": unabandoned,
 	reindex: unabandoned,
 	roles: Result.succeed,
-	uninstall: Result.succeed
+	uninstall: Result.succeed,
+	retire: unabandoned
 }
 
 /**
@@ -312,6 +316,34 @@ export const uninstall = Effect.fn("uninstall")(function* (
 })
 
 /**
+ * `grizzle retire --keep <keep>` over `deployment`'s installations `schemas`, each by its PostgreSQL schema, every check
+ * of their committed files passed as migrate's are (checkedMigration): every active generation of their flights
+ * dropped but those kept (adapter/migrate/flights.ts retireGenerations).
+ */
+export const retire = Effect.fn("retire")(function* (
+	deployment: Deployment,
+	schemas: ReadonlyArray<string>,
+	keep: Arr.NonEmptyReadonlyArray<string>
+): Effect.fn.Return<
+	ReadonlyArray<RetireReport>,
+	DeploymentError<RetireReason>,
+	FileSystem.FileSystem | Path.Path
+> {
+	const checked = yield* Effect.forEach(schemas, (schema) => checkedMigration(deployment, schema))
+	const [first] = checked
+	if (first === undefined) {
+		return []
+	}
+	return yield* Effect.scoped(
+		retireGenerations({
+			connection: first.connection,
+			targets: Arr.flatMap(checked, (c) => c.targets),
+			keep
+		})
+	)
+})
+
+/**
  * Whether the deployment's database has pg_plan_advice (its planAdvice, engine core/advice.ts PlanAdvice), which a
  * database made or copied preloads under `pinned`: refused (SettingRefused) where it is no PlanAdvice. Every other
  * command reads it off the committed snapshots it applies, which recorded it as generate drafted them.
@@ -466,6 +498,14 @@ export const deployCommand = Effect.fn("deployCommand")(function* (
 				[]
 			)
 		}
+		case "retire": {
+			const retired = yield* Effect.catchTag(
+				retire(config, schemas, command.keep),
+				"MigrateError",
+				(error) => refused(new RetireStopped({ error }))
+			)
+			return ran(exitCodes.ok, renderRetire(retired), [])
+		}
 		case "drift": {
 			const matched = yield* Effect.forEach(schemas, (schema) =>
 				Effect.catchTag(drift(config, schema), "MigrateError", (error) =>
@@ -496,6 +536,14 @@ const renderApply = (reports: ReadonlyArray<SchemaApplyReport>): ReadonlyArray<s
 				`  ${a.folder}${a.resumed ? " (resumed)" : ""}: ${a.files.length === 0 ? "recorded" : Arr.join(a.files, ", ")}`
 		)
 	])
+
+/** What retire did, a line per schema: the generations it dropped and those it kept. */
+const renderRetire = (reports: ReadonlyArray<RetireReport>): ReadonlyArray<string> =>
+	Arr.map(
+		reports,
+		(r) =>
+			`grizzle retire: ${r.schema} ${r.dropped.length === 0 ? "dropped no generation" : `dropped ${Arr.join(r.dropped, ", ")}`}, keeps ${Arr.join(r.kept, ", ")}`
+	)
 
 /** What uninstall dropped, a line each: every schema, then every role; that nothing was, when nothing was there. */
 const renderUninstall = (dropped: UninstallReport): ReadonlyArray<string> =>

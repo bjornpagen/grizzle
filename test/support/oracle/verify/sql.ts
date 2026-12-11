@@ -2275,6 +2275,7 @@ class StatementAuditor {
 			case "createRowType":
 			case "alterRowType":
 			case "revokeConnect":
+			case "holdRole":
 			case "adoptRole":
 			case "endHolders":
 			case "createConstant":
@@ -2665,6 +2666,7 @@ class StatementAuditor {
 					this.type(statement.add.type)
 				})
 				return
+			case "holdRole":
 			case "adoptRole":
 			case "revokeConnect":
 				this.ident(statement.role, "role", "role")
@@ -4002,6 +4004,7 @@ export const guardedTermsOf = (statement: SqlStatement): number => {
 		case "createRowType":
 		case "alterRowType":
 		case "revokeConnect":
+		case "holdRole":
 		case "adoptRole":
 		case "endHolders":
 		case "createConstant":

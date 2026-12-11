@@ -3,7 +3,7 @@
 import { defined } from "@bjornpagen/testing/assert"
 import { element, type Gen } from "@bjornpagen/testing/gen"
 import { Cause, Effect, Exit } from "effect"
-import { servedEntryOf, snapshotCompiled } from "#adapter/served/compile.ts"
+import { ownServedEntry, snapshotCompiled } from "#adapter/served/compile.ts"
 import { builtLogin, ownLoginOver } from "#adapter/served/login.ts"
 import { transactionClock } from "#compiler/ir/clock.ts"
 import type { Codebook } from "#compiler/ir/codes.ts"
@@ -151,7 +151,7 @@ export const installationOf = (c: ProgramCase, level: LawLevel, own: Top): Insta
 
 /**
  * How a login's compile ended, as `grizzle generate` compiles it (adapter/served/compile.ts snapshotCompiled, then
- * servedEntryOf) under the snapshot of the installation, whose codes hold every level's rosters: served, refused with a
+ * ownServedEntry) under the snapshot of the installation, whose codes hold every level's rosters: served, refused with a
  * ServedRefusal, or died, a defect, with the cause's text.
  */
 type Compiled =
@@ -186,7 +186,7 @@ export const compiledOverEachLevel = (
 					)
 				}
 				const exit = yield* snapshotCompiled(input, snapshot, transactionClock).pipe(
-					Effect.flatMap(servedEntryOf),
+					Effect.flatMap(ownServedEntry),
 					Effect.exit
 				)
 				const compiled = Exit.match(exit, {

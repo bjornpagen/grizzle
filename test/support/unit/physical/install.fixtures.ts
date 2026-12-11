@@ -167,7 +167,8 @@ export const justifiedBy: { readonly [K in PhysicalKind]: Justified } = {
 	policy: "any reason",
 	rowSecurity: "any reason",
 	privileges: "any reason",
-	ledger: "any reason"
+	ledger: "any reason",
+	writer: "any reason"
 }
 
 export type OrderFeature =
@@ -409,6 +410,7 @@ const createdNames = (statement: ManifestStatement): ReadonlyArray<ResolvedName>
 		case "createRole":
 			return [roleName(statement.name)]
 		case "adoptRole":
+		case "holdRole":
 		case "createPolicy":
 		case "handOverFunction":
 		case "revokeConnect":
@@ -451,6 +453,7 @@ const rolesNamed = (statement: ManifestStatement): ReadonlyArray<string> => {
 			return [statement.owner]
 		case "revokeConnect":
 		case "adoptRole":
+		case "holdRole":
 			return [statement.role]
 		case "alterRole":
 			return [statement.name]

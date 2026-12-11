@@ -3990,6 +3990,7 @@ class Model {
 				}
 				return
 			case "revokeConnect":
+			case "holdRole":
 			case "adoptRole":
 			case "endHolders":
 				return

@@ -53,8 +53,10 @@ import {
 	type PlConstant,
 	type CreateConstant,
 	type CreateDeclaredFunction,
+	type CreateFlight,
 	type CreateDomain,
 	type CreateFunction,
+	type GenerationStatement,
 	type NamedDefinition,
 	type Cte,
 	type CteBody,
@@ -3080,6 +3082,68 @@ const createDeclaredFunction = (out: Lines, fn: CreateDeclaredFunction): void =>
 	out.line(`AS ${tag}${fn.body}${tag}`)
 }
 
+/**
+ * A flight's CREATE FUNCTION (sql/ast.ts CreateFlight): its head and clauses on two lines, then `AS`, its tag, the body
+ * exactly as the flight body states it and the tag again, so pg_proc.prosrc is the body byte for byte, its first line
+ * BEGIN, and the line PostgreSQL's CONTEXT names of a failing statement is the one the body's line map names. Every type
+ * it names is qualified, so the session's search_path chooses none of them.
+ */
+const createFlight = (out: Lines, fn: CreateFlight): void => {
+	const param =
+		fn.input.kind === "none"
+			? ""
+			: `${quoteIdent(fn.input.param)} ${printObjectName(fn.input.type)}`
+	out.line(
+		`CREATE FUNCTION ${printObjectName(fn.name)}(${param}) RETURNS ${fn.returns === "void" ? printCatalogType("void") : `SETOF ${printCatalogType("text")}`}`
+	)
+	out.line(
+		`LANGUAGE plpgsql VOLATILE CALLED ON NULL INPUT SECURITY DEFINER SET search_path = ${fn.searchPath.map(quoteIdent).join(", ")} SET plan_cache_mode = ${quoteString(flightPlanCacheMode)}${adviceClause(fn.advice)}`
+	)
+	const tag = declaredBodyTag(fn.body)
+	out.line(`AS ${tag}${fn.body}${tag}`)
+}
+
+/** The plan cache mode every flight runs under, its statements planned once, generically, and kept. */
+const flightPlanCacheMode = "force_generic_plan"
+
+/** One statement of a flight generation's install (sql/ast.ts GenerationStatement), unterminated. */
+const writeGenerationStatement = (out: Lines, statement: GenerationStatement): void => {
+	switch (statement.kind) {
+		case "createSchema":
+		case "grant":
+		case "revoke":
+			return writeStatement(out, statement)
+		case "createFlightInput":
+			return out.line(
+				`CREATE TYPE ${printObjectName(statement.name)} AS (${statement.attributes.map((a) => `${quoteIdent(a.attribute)} ${a.type}`).join(", ")})`
+			)
+		case "flightRole":
+			return out.line(
+				statement.role.kind === "set"
+					? `SET LOCAL ROLE ${printRole(statement.role.role)}`
+					: "RESET ROLE"
+			)
+		case "createFlight":
+			return createFlight(out, statement)
+	}
+}
+
+/**
+ * A flight generation's install as flights.sql holds it (physical/ddl/flights.ts): each statement terminated, a blank
+ * line between two, as `grizzle migrate` splits a migration file's statements, so it runs them as they stand here.
+ */
+export const generationStatementsText = (
+	statements: ReadonlyArray<GenerationStatement>
+): TextChunks =>
+	sqlChunks((out) => {
+		for (const [i, statement] of statements.entries()) {
+			if (i > 0) {
+				out.line("")
+			}
+			terminated(out, (o) => writeGenerationStatement(o, statement))
+		}
+	})
+
 /** A constant's head, CREATE FUNCTION <name>(<params>) RETURNS <type>. */
 const constantHead = (
 	head: "CREATE FUNCTION" | "CREATE OR REPLACE FUNCTION",
@@ -3421,6 +3485,10 @@ const writeCommand = (out: Lines, statement: SqlStatement): void => {
 			return out.line(
 				`GRANT ${printRole(statement.role)} TO CURRENT_USER WITH INHERIT TRUE, SET TRUE`
 			)
+		case "holdRole":
+			return out.line(
+				`GRANT ${printRole(statement.role)} TO CURRENT_USER WITH INHERIT FALSE, SET TRUE`
+			)
 		case "revokeConnect":
 			return out.line(
 				`REVOKE CONNECT ON DATABASE :${quoteIdent(databaseVariable)} FROM ${printRole(statement.role)}`
@@ -3616,6 +3684,7 @@ export const commandsOf = (given: SqlStatement): NonEmptyReadonlyArray<Command> 
 		case "createDeclaredFunction":
 		case "createRowType":
 		case "alterRowType":
+		case "holdRole":
 		case "adoptRole":
 		case "endHolders":
 		case "packConstant":

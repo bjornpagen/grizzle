@@ -81,7 +81,8 @@ const rootOf: {
 	snapshot: { module: "deploy/snapshot/types.ts", name: "SnapshotLayout" },
 	meta: { module: "deploy/render/folder.ts", name: "MigrationMeta" },
 	served: { module: "served/forms.ts", name: "ServedFile" },
-	openapi: { module: "live/document.ts", name: "DocumentWire" }
+	openapi: { module: "live/document.ts", name: "DocumentWire" },
+	flights: { module: "physical/ddl/flights.ts", name: "FlightsManifest" }
 }
 
 /** The flags of a type printed by its intrinsic name. */

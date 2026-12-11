@@ -28,6 +28,7 @@ import { Array as Arr, Effect, Formatter } from "effect"
 import { noAdvice } from "#compiler/sql/advice.ts"
 import { transactionLocks } from "#compiler/write/borrow/function.ts"
 import { projectWrite, servableWrite } from "#compiler/write/program/served.ts"
+import { unitBracket } from "#test/support/bracket.ts"
 import {
 	bindingInKeyOrder,
 	compiledInOrder,
@@ -50,12 +51,12 @@ export const aMemberOfSeveralFamiliesIsLaidOutAndNamedTheSameWhateverOrderTheLaw
 		check: (_, c: Case<PickFeature>) => (drawn) =>
 			Effect.sync(() => {
 				const own = projectWrite(
-					servableWrite(compiledInOrder(drawn.shape, stated)),
+					servableWrite(compiledInOrder(drawn.shape, stated), unitBracket),
 					noAdvice,
 					transactionLocks
 				)
 				const ordered = projectWrite(
-					servableWrite(compiledInOrder(drawn.shape, drawn.order)),
+					servableWrite(compiledInOrder(drawn.shape, drawn.order), unitBracket),
 					noAdvice,
 					transactionLocks
 				)

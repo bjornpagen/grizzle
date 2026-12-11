@@ -621,7 +621,8 @@ export const physicalKinds = [
 	"rowSecurity",
 	"publication",
 	"privileges",
-	"ledger"
+	"ledger",
+	"writer"
 ] as const
 export type PhysicalKind = (typeof physicalKinds)[number]
 

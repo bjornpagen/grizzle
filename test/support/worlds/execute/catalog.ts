@@ -219,6 +219,11 @@ export const failedFolder = (error: MigrateError): Option.Option<string> => {
 		case "DatabaseRefused":
 		case "OrphansRefused":
 		case "OrphansUnadopted":
+		case "GenerationsUnread":
+		case "GenerationBlocked":
+		case "FlightsFailed":
+		case "FlightsDrifted":
+		case "RetireRefused":
 			return Option.none()
 	}
 }
@@ -342,7 +347,11 @@ export const runFolders = (
 			const ran = yield* Effect.result(
 				Effect.gen(function* () {
 					const target = yield* Effect.fromResult(
-						committedInput({ snapshot, folders: Arr.map(folders, folderSource) })
+						committedInput({
+							snapshot,
+							folders: Arr.map(folders, folderSource),
+							flights: { kind: "absent" }
+						})
 					)
 					return yield* command(session, [target])
 				})

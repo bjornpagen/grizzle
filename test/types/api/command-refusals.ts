@@ -24,7 +24,15 @@ import {
  * (adapter/migrate/uninstall.ts installationRoles), uninstall those and its apply locks' and its transaction's
  * (uninstallTargets), and none a deployment's database's alone (adapter/migrate/database.ts).
  */
-const commands = ["migrate", "drift", "vacuum-analyze", "reindex", "roles", "uninstall"] as const
+const commands = [
+	"migrate",
+	"drift",
+	"vacuum-analyze",
+	"reindex",
+	"roles",
+	"uninstall",
+	"retire"
+] as const
 
 type Command = (typeof commands)[number]
 
@@ -35,13 +43,15 @@ const stopOf: { readonly [C in Command]: string } = {
 	"vacuum-analyze": "VacuumAnalyzeStopped",
 	reindex: "ReindexStopped",
 	roles: "RolesStopped",
-	uninstall: "UninstallStopped"
+	uninstall: "UninstallStopped",
+	retire: "RetireStopped"
 }
 
 const every: ReadonlyArray<Command> = commands
 const applies: ReadonlyArray<Command> = ["migrate"]
-const targets: ReadonlyArray<Command> = ["migrate", "drift"]
-const locks: ReadonlyArray<Command> = ["migrate", "uninstall"]
+const targets: ReadonlyArray<Command> = ["migrate", "drift", "retire"]
+const locks: ReadonlyArray<Command> = ["migrate", "uninstall", "retire"]
+const flights: ReadonlyArray<Command> = ["migrate", "retire"]
 const listings: ReadonlyArray<Command> = ["roles", "uninstall"]
 const none: ReadonlyArray<Command> = []
 
@@ -49,10 +59,10 @@ const none: ReadonlyArray<Command> = []
 const raisedBy: { readonly [T in MigrateReason["_tag"]]: ReadonlyArray<Command> } = {
 	ConnectRefused: every,
 	InputRefused: targets,
-	LedgerUncompiled: targets,
-	SignInUnplanned: targets,
-	Drifted: targets,
-	DriftUnchecked: targets,
+	LedgerUncompiled: ["migrate", "drift"],
+	SignInUnplanned: ["migrate", "drift"],
+	Drifted: ["migrate", "drift"],
+	DriftUnchecked: ["migrate", "drift"],
 	LocksUnread: locks,
 	LockUnread: locks,
 	ApplyBusy: locks,
@@ -97,7 +107,12 @@ const raisedBy: { readonly [T in MigrateReason["_tag"]]: ReadonlyArray<Command> 
 	DatabaseUnread: none,
 	DatabaseUnfit: none,
 	DatabaseRefused: none,
-	OrphansRefused: none
+	OrphansRefused: none,
+	GenerationsUnread: flights,
+	GenerationBlocked: applies,
+	FlightsFailed: flights,
+	FlightsDrifted: flights,
+	RetireRefused: ["retire"]
 }
 
 /** Every reason, in code point order. */

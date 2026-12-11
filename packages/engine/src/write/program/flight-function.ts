@@ -27,11 +27,16 @@
  * the same relations; a statement that deduplicates its rows or orders them itself is a defect (`distinctRows`,
  * `unordered`), since records would deduplicate or order on their texts.
  *
+ * Before any statement it refuses a NULL input (`nullRefused`), where it takes one, then takes the installation's fence of
+ * its flights ACCESS SHARE, NOWAIT (physical/ddl/flights.ts): a call beside a migrate or a retire, which take it ACCESS
+ * EXCLUSIVE, is refused at once (55P03), and runs nothing.
+ *
  * The body starts each statement on a line of its own, its text as printed, and `lines` maps the line each statement
  * starts at to its index: the line PostgreSQL's CONTEXT names when the statement fails ("PL/pgSQL function ... line N
  * at ..."), the body passed to PostgreSQL as it is, its first line `BEGIN`.
  */
 import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
+import { isNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
 import { canonicalTextOf } from "#compiler/core/canonical.ts"
 import type { TypeRef } from "#compiler/core/literal.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
@@ -42,6 +47,7 @@ import { sentWhere } from "#compiler/runtime/write/steps.ts"
 import type {
 	Dml,
 	Expr,
+	ObjectName,
 	OperandBody,
 	OperandSelect,
 	Select,
@@ -56,7 +62,7 @@ import type {
 	Target
 } from "#compiler/sql/ast.ts"
 import { composite, lit, target, types } from "#compiler/sql/build.ts"
-import { type CutPrint, printStatementCut } from "#compiler/sql/print.ts"
+import { type CutPrint, printStatement, printStatementCut } from "#compiler/sql/print.ts"
 import { type Reach, ReachOf } from "#compiler/sql/reach.ts"
 import { identityHooks, Transform } from "#compiler/sql/transform.ts"
 import type { ArtifactStatement } from "#compiler/write/program/artifact.ts"
@@ -208,7 +214,11 @@ const spelledAsInputs = (
 const recordTargets = (targets: ReadonlyArray<Target>, index: number): readonly [Target] =>
 	targets.length === 0
 		? defect("a statement whose rows a flight returns delivers a column")
-		: [target(composite([lit.int(index, types.integer), ...targets.map((t) => t.expr)], types.text))]
+		: [
+				target(
+					composite([lit.int(index, types.integer), ...targets.map((t) => t.expr)], types.text)
+				)
+			]
 
 /** A set core delivering its rows as records. */
 const recordSetCore = (core: SetCore, index: number): SetCore =>
@@ -442,6 +452,13 @@ const performed = (select: string): string =>
 		? `PERFORM ${select.slice("SELECT ".length)};`
 		: defect("the settings' statement over nothing is one SELECT")
 
+/**
+ * The body's refusal of a call whose input is NULL, its first statement: the function is CALLED ON NULL INPUT, so a NULL
+ * input runs the body, and every statement would read each attribute NULL; a composite of NULL attributes is a value,
+ * `ROW(NULL, ...)`, which IS NOT DISTINCT FROM NULL is false of, and passes (null_value_not_allowed, 22004).
+ */
+const nullRefused = `IF ${quoteIdent(flightInputName)} IS NOT DISTINCT FROM NULL THEN RAISE EXCEPTION USING ERRCODE = 'null_value_not_allowed', MESSAGE = 'a flight is called with its input, never NULL'; END IF;`
+
 /** A statement of the flight ready to place in the body: its index, its text, where it runs and its AST. */
 interface Placed {
 	readonly index: number
@@ -457,7 +474,8 @@ interface Placed {
  */
 export const flightBody = (
 	statements: ReadonlyArray<ArtifactStatement>,
-	settings: NothingRecorded
+	settings: NothingRecorded,
+	bracket: ObjectName
 ): FlightBody => {
 	const caller = new ReachOf()
 	const inputs = new Inputs(caller)
@@ -492,6 +510,12 @@ export const flightBody = (
 	const all = inputs.all
 	const out = new BodyText()
 	out.push("BEGIN")
+	if (isNonEmpty(all)) {
+		out.push(nullRefused)
+	}
+	out.push(
+		`${printStatement({ kind: "lockTable", tables: [bracket], mode: "ACCESS SHARE", wait: "nowait" })};`
+	)
 	if (settings.kind === "set") {
 		out.push(performed(settings.text))
 	}

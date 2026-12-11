@@ -6,13 +6,18 @@ import { Array as Arr, Effect, Path, Record as Rec, Redacted, Result, type Scope
 import { fromEngine } from "#adapter/engine.ts"
 import { applyOnSession, type SchemaApplyReport } from "#adapter/migrate/apply.ts"
 import type { MigrateError } from "#adapter/migrate/errors.ts"
-import { committedInput, type FolderTexts, folderSource } from "#adapter/migrate/input.ts"
+import {
+	committedInput,
+	type FlightsSource,
+	type FolderTexts,
+	folderSource
+} from "#adapter/migrate/input.ts"
 import { migrationSession } from "#adapter/migrate/session.ts"
 import { served as servedLogin } from "#adapter/served/served.ts"
 import { roleNameOf } from "#adapter/served/served.ts"
 import type { Installations } from "#adapter/types/config.ts"
 import { resolveConfig } from "#cli/config.ts"
-import { draftSchemaUnder, eachServedFile } from "#cli/generate.ts"
+import { draftSchemaUnder, servedWithFlights } from "#cli/generate.ts"
 import { type CompiledSchema, compileSchema, loadedWith } from "#cli/installations.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
 import { type Identity, identifierOf, identity } from "#compiler/core/identity.ts"
@@ -283,7 +288,8 @@ export const migrateFolders = (
 	owner: AmbientOwner,
 	database: string,
 	snapshot: DeploySnapshot,
-	folders: ReadonlyArray<FolderTexts>
+	folders: ReadonlyArray<FolderTexts>,
+	flights: FlightsSource
 ): Effect.Effect<ReadonlyArray<SchemaApplyReport>, MigrateError, Substrate> =>
 	Effect.gen(function* () {
 		const substrate = yield* Substrate
@@ -304,7 +310,7 @@ export const migrateFolders = (
 				)
 		)
 		const target = yield* Effect.fromResult(
-			committedInput({ snapshot, folders: Arr.map(folders, folderSource) })
+			committedInput({ snapshot, folders: Arr.map(folders, folderSource), flights })
 		)
 		return yield* applyOnSession(
 			migrationSession(
@@ -321,9 +327,10 @@ const applyFolders = (
 	owner: AmbientOwner,
 	database: string,
 	snapshot: DeploySnapshot,
-	folders: ReadonlyArray<FolderTexts>
+	folders: ReadonlyArray<FolderTexts>,
+	flights: FlightsSource
 ): Effect.Effect<void, never, Substrate> =>
-	migrateFolders(owner, database, snapshot, folders).pipe(applied, Effect.asVoid)
+	migrateFolders(owner, database, snapshot, folders, flights).pipe(applied, Effect.asVoid)
 
 /**
  * The decoder login the served files `files` name, each login's by its declared name, as an operator names the role
@@ -671,6 +678,9 @@ export const draftedHistory = (
 		return nonEmpty(drafts, "a history has its first version")
 	})
 
+/** The flights of a version drafted without its served files (DraftedVersion), which installs no generation. */
+const noFlights: FlightsSource = Object.freeze({ kind: "absent" })
+
 /**
  * A drafted history (draftedHistory) applied under `name` in the substrate's database, as installMigratedThrough
  * describes: its owner login under `options.ambient`, each version's migration in turn, the fresh install's catalog
@@ -693,7 +703,13 @@ export const appliedHistory = (
 		const folders = Arr.map(history, (d) => d.folder)
 		const owner = yield* ambientOwner(options.ambient, installedSchemas(last.plan.installation))
 		for (const [step, draft] of history.entries()) {
-			yield* applyFolders(owner, substrate.database, draft.snapshot, Arr.take(folders, step + 1))
+			yield* applyFolders(
+				owner,
+				substrate.database,
+				draft.snapshot,
+				Arr.take(folders, step + 1),
+				noFlights
+			)
 		}
 		yield* expectFreshCatalog(last.plan.installation, last.planned)
 		const installed = yield* installedOf({
@@ -923,6 +939,8 @@ export interface GeneratedDraft {
 	readonly folder: FolderTexts
 	readonly snapshot: DeploySnapshot
 	readonly served: ReadonlyMap<string, unknown>
+	/** Its flights as generate writes them and migrate reads them (adapter/migrate/input.ts FlightsSource). */
+	readonly flights: FlightsSource
 }
 
 /** Where a generated installation's configuration stands, for its directories alone: nothing is read from it. */
@@ -952,7 +970,7 @@ const draftedCompiled = (
 	declarations: Declarations
 ): Effect.Effect<Omit<GeneratedDraft, "folder" | "snapshot">, CompileError> =>
 	Effect.gen(function* () {
-		const { draft, entries } = yield* asCompiler(
+		const { draft, entries, flights } = yield* asCompiler(
 			Effect.gen(function* () {
 				const drafted = yield* draftSchemaUnder(
 					compiled,
@@ -962,14 +980,14 @@ const draftedCompiled = (
 					declarations,
 					silentPhases
 				)
-				const served = yield* eachServedFile(
+				const served = yield* servedWithFlights(
 					compiled,
 					drafted,
 					drafted.served,
 					silentPhases,
 					Effect.succeed
 				)
-				return { draft: drafted, entries: served }
+				return { draft: drafted, entries: served.entries, flights: served.flights }
 			})
 		)
 		const folderAt = succeeded(
@@ -981,7 +999,11 @@ const draftedCompiled = (
 		return {
 			plan,
 			generated,
-			served: new Map(Arr.map(entries, (e) => [e.login, jsonOf(e.text)] as const))
+			served: new Map(Arr.map(entries, (e) => [e.login, jsonOf(e.text)] as const)),
+			flights:
+				flights.kind === "generation"
+					? { kind: "present", manifest: flights.texts.manifest, flights: flights.texts.flights }
+					: { kind: "absent" }
 		}
 	})
 
@@ -1124,10 +1146,11 @@ export const installGeneratedThrough = (
 		/** Each version's migration as the runner applies it: the snapshot it reaches and every folder through it. */
 		const applies = Arr.map(history, (draft, step) => ({
 			snapshot: draft.snapshot,
-			folders: Arr.take(folders, step + 1)
+			folders: Arr.take(folders, step + 1),
+			flights: draft.flights
 		}))
 		const owner = yield* ambientOwner(options.ambient, installedSchemas(last.plan.installation))
-		yield* applyFolders(owner, substrate.database, first.snapshot, [first.folder])
+		yield* applyFolders(owner, substrate.database, first.snapshot, [first.folder], first.flights)
 		const credentials = yield* loginCredentials(first.plan, first.served, new Map())
 		return {
 			first: yield* generatedAt(first, {
@@ -1138,7 +1161,13 @@ export const installGeneratedThrough = (
 			}),
 			migrate: Effect.gen(function* () {
 				for (const later of Arr.drop(applies, 1)) {
-					yield* applyFolders(owner, substrate.database, later.snapshot, later.folders)
+					yield* applyFolders(
+						owner,
+						substrate.database,
+						later.snapshot,
+						later.folders,
+						later.flights
+					)
 				}
 				yield* expectFreshCatalog(last.plan.installation, (fresh) =>
 					Effect.map(
@@ -1271,7 +1300,13 @@ export const appliedGenerated = (
 		const folders = Arr.map(history, (d) => d.folder)
 		const owner = yield* ambientOwner(ambient, installedSchemas(last.plan.installation))
 		for (const [step, draft] of history.entries()) {
-			yield* applyFolders(owner, substrate.database, draft.snapshot, Arr.take(folders, step + 1))
+			yield* applyFolders(
+				owner,
+				substrate.database,
+				draft.snapshot,
+				Arr.take(folders, step + 1),
+				draft.flights
+			)
 		}
 		yield* heldToFresh(last.plan.installation, fresh)
 		const credentials = yield* loginCredentials(last.plan, last.served, new Map())

@@ -219,3 +219,10 @@ export {
 } from "#compiler/program/statements.ts"
 export { enterQuery, fenceQuery, plannedEntry, sealQuery } from "#compiler/deploy/ledger/ledger.ts"
 export type { PlannedGraph } from "#compiler/physical/planned/graph.ts"
+export { writeJsonText } from "#compiler/deploy/snapshot/read.ts"
+export {
+	type FlightsManifest,
+	flightsManifest,
+	flightsText,
+	writerGrantsText
+} from "#compiler/physical/ddl/flights.ts"

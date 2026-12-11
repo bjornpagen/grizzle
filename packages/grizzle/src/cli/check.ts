@@ -24,6 +24,10 @@ import {
 	type SchemaCheck
 } from "#cli/files-check.ts"
 import {
+	flightFileKinds,
+	flightFiles,
+	type FlightPaths,
+	flightsDirectory,
 	listMigrations,
 	type LoginFileKind,
 	type LoginPaths,
@@ -33,12 +37,13 @@ import {
 	type SchemaDirectory,
 	schemaDirectory
 } from "#cli/files.ts"
+import type { GeneratedFlights } from "#cli/flights.ts"
 import {
-	eachServedFile,
 	loginText,
 	plannedFrom,
 	type SchemaPlan,
-	type ServedBasis
+	type ServedBasis,
+	servedWithFlights
 } from "#cli/generate.ts"
 import {
 	type CompiledSchema,
@@ -161,6 +166,58 @@ const loginFinding = (
 				failure: fileFailure(cause, path)
 			})
 		)
+	)
+}
+
+/**
+ * The findings of a schema's committed flight files (files.ts flightFiles) against the ones generate writes, `flights`:
+ * one for a schema of no login that holds some, one for a schema of a login with none, and one for each file whose bytes
+ * part from its text, read a block at a time and held to
+ * it as it is read (matchesFile), at its path relative to `cwd` (`where`). Since every served file names the
+ * generation's schema, a served file whose generation is not flights/manifest.json's is the stale finding of one of
+ * them, or both.
+ */
+const flightsFindings = (
+	schema: ConfiguredSchema,
+	flights: GeneratedFlights,
+	committed: FlightPaths,
+	where: (file: string) => string
+): Effect.Effect<ReadonlyArray<CheckFinding>, CliError, FileSystem.FileSystem> => {
+	if (flights.kind === "none") {
+		return Effect.succeed(
+			committed.kind === "absent"
+				? []
+				: [finding(schema, "flightsExtra", where(""), refusalText.flightsExtra.problem)]
+		)
+	}
+	if (committed.kind === "absent") {
+		return Effect.succeed([
+			finding(schema, "flightsMissing", where(""), refusalText.flightsMissing.problem)
+		])
+	}
+	const stale = Effect.map(
+		Effect.forEach(flightFileKinds, (kind) =>
+			Effect.map(matchesFile(committed.paths[kind], flights.texts[kind]), (parting) =>
+				parting.kind === "same"
+					? []
+					: [
+							finding(
+								schema,
+								"flightsStale",
+								where(flightFiles[kind]),
+								`${flightFiles[kind]}: ${refusalText.flightsStale.problem}`
+							)
+						]
+			)
+		),
+		Arr.flatten
+	)
+	return Effect.catchTag(stale, "PlatformError", (cause) =>
+		new TreeUnread({
+			declared: schema.declared,
+			directory: committed.paths.manifest,
+			failure: fileFailure(cause, committed.paths.manifest)
+		}).pipe(cliError, Effect.fail)
 	)
 }
 
@@ -292,8 +349,9 @@ const planFindings = (
 
 /**
  * Every login's workload compiled under the snapshot the plan lays out, as generate compiles it (generate.ts
- * eachServedFile), and the committed files of each kind held to it, each login's as it is compiled (loginFinding), then
- * the files of logins the configuration does not list (extraFindings); a login the compiler refuses is one finding. A
+ * servedWithFlights), and the committed files of each kind held to it, each login's as it is compiled (loginFinding),
+ * then the files of logins the configuration does not list (extraFindings), and the schema's committed flights held to
+ * its generation (flightsFindings); a login the compiler refuses is one finding. A
  * committed file that cannot be read fails the check (TreeUnread), never a finding.
  */
 const servedFindings = Effect.fn("servedFindings")(function* (
@@ -301,6 +359,7 @@ const servedFindings = Effect.fn("servedFindings")(function* (
 	compiled: CompiledSchema,
 	plan: CheckedPlan,
 	committed: LoginPaths,
+	flights: FlightPaths,
 	cwd: string,
 	root: string,
 	phases: Phases
@@ -308,7 +367,7 @@ const servedFindings = Effect.fn("servedFindings")(function* (
 	const paths = yield* Path.Path
 	const where = (kind: LoginFileKind) => (login: string) =>
 		paths.relative(cwd, Arr.join([schema.directory, loginFiles[kind].path(login)], "/"))
-	const served = yield* eachServedFile(compiled, plan, plan.served, phases, (entry) =>
+	const served = yield* servedWithFlights(compiled, plan, plan.served, phases, (entry) =>
 		Effect.map(
 			Effect.all(
 				Rec.map(loginFiles, (_, kind) =>
@@ -332,11 +391,16 @@ const servedFindings = Effect.fn("servedFindings")(function* (
 			)
 		]
 	}
-	const listed = new Set(Arr.map(served.success, (s) => s.login))
-	return Arr.flatMap(loginFileKinds, (kind) => [
-		...Arr.flatMap(served.success, (login) => login.found[kind]),
-		...extraFindings(schema, kind, listed, committed[kind], where(kind))
-	])
+	const listed = new Set(Arr.map(served.success.entries, (s) => s.login))
+	return [
+		...Arr.flatMap(loginFileKinds, (kind) => [
+			...Arr.flatMap(served.success.entries, (login) => login.found[kind]),
+			...extraFindings(schema, kind, listed, committed[kind], where(kind))
+		]),
+		...(yield* flightsFindings(schema, served.success.flights, flights, (file) =>
+			paths.relative(cwd, Arr.join([schema.directory, flightsDirectory, file], "/"))
+		))
+	]
 })
 
 /**
@@ -391,7 +455,16 @@ const checkSchema = Effect.fn("checkSchema")(function* (
 				[
 					...plan.packs,
 					...planFindings(schema, recorded, plan),
-					...(yield* servedFindings(schema, compiled, plan, committed.logins, cwd, root, phases))
+					...(yield* servedFindings(
+						schema,
+						compiled,
+						plan,
+						committed.logins,
+						committed.flights,
+						cwd,
+						root,
+						phases
+					))
 				],
 				read
 			)

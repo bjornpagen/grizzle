@@ -5,7 +5,7 @@ import { Array as Arr, Effect, Option, Record as Rec } from "effect"
 import {
 	type ServedEntry,
 	type ServedRefusal,
-	servedEntryOf,
+	ownServedEntry,
 	snapshotCompiled
 } from "#adapter/served/compile.ts"
 import { builtLogin, type LayerRole, ownLoginOver } from "#adapter/served/login.ts"
@@ -609,7 +609,7 @@ export const drawnLogin = (drawn: DrawnSchema, shapes: Arr.NonEmptyReadonlyArray
 }
 
 /**
- * A login's compile as `grizzle generate` writes it (adapter/served/compile.ts snapshotCompiled, then servedEntryOf):
+ * A login's compile as `grizzle generate` writes it (adapter/served/compile.ts snapshotCompiled, then ownServedEntry):
  * its roles, each with its artifacts and its compiled workload, the served file and its text, and the file read back
  * from the JSON value its text parses to, as a layer reads it (served/json.ts servedFile).
  */
@@ -634,7 +634,7 @@ export const compiledLogin = (
 		const owned = succeeded(ownLoginOver(built, base), "the login over its base")
 		const snapshot = yield* compiledSnapshot(built, base, codes(base))
 		const compiled = yield* snapshotCompiled({ login: built, owned }, snapshot, transactionClock)
-		const entry = yield* servedEntryOf(compiled)
+		const entry = yield* ownServedEntry(compiled)
 		const json = jsonOf(entry.text)
 		return { compiled, entry, json, back: succeeded(servedFile(json), "the login's served file") }
 	})

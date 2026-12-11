@@ -1,6 +1,6 @@
 /**
  * @bjornpagen/grizzle/deploy, read as gDeploy: the commands over an application's committed migrations as Effects, for
- * a program that deploys without spawning the command line: migrate, drift, vacuumAnalyze, reindex, roles and uninstall, each over a
+ * a program that deploys without spawning the command line: migrate, drift, vacuumAnalyze, reindex, roles, uninstall and retire, each over a
  * Deployment (its configuration's migrations directory, absolute, its rolePrefixBytes and its connection Effect) and the
  * one committed installation it acts on, named by its declared name or its PostgreSQL schema. `grizzle migrate`,
  * `drift`, `vacuum-analyze`, `reindex`, `roles` and `uninstall` run these over their configuration's deployment and render what they
@@ -19,10 +19,12 @@ export {
 	ensureDatabase,
 	migrate,
 	reindex,
+	retire,
 	roles,
 	uninstall,
 	vacuumAnalyze
 } from "#cli/migrate.ts"
+export type { RetireReport } from "#adapter/migrate/flights.ts"
 export type { DroppedDatabase, EnsuredDatabase } from "#adapter/migrate/database.ts"
 export type { SchemaApplyReport } from "#adapter/migrate/apply.ts"
 export type { VacuumAnalyzeReport } from "#adapter/migrate/statistics.ts"
@@ -33,6 +35,7 @@ export {
 	DatabaseUnfit,
 	DatabaseUnread,
 	MigrateError,
+	type RetireReason,
 	OrphansRefused,
 	OrphansUnadopted,
 	ReindexFailed,

@@ -876,6 +876,7 @@ export const reportable = (installation: Installation): ReadonlyArray<Identified
 			case "handOverFunction":
 			case "createRowType":
 			case "revokeConnect":
+			case "holdRole":
 			case "adoptRole":
 			case "endHolders":
 			case "createStoredTable":

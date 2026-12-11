@@ -32,6 +32,7 @@ import {
 	servedAt,
 	workspace
 } from "#test/support/pg/cli/support.ts"
+import { writerInSpace } from "#test/support/pg/migrate-env/role-space.ts"
 import { uniqueSchemaName } from "#test/support/substrate/names.ts"
 import { connect, ownerCredentials } from "#test/support/substrate/session.ts"
 import { dropRole, Substrate } from "#test/support/substrate/substrate.ts"
@@ -125,7 +126,8 @@ export const spaceCase = (s: Spaces, c: Case<SpaceFeature>) =>
 			const expected = (i: Installation): ReadonlyArray<string> => [
 				roleNameOf(served, spaceOf(i)),
 				...Arr.map(Rec.values(shop.server.roles), (r) => roleNameOf(r.role, spaceOf(i))),
-				roleNameOf(served.decoder, spaceOf(i))
+				roleNameOf(served.decoder, spaceOf(i)),
+				writerInSpace(schema, spaceOf(i))
 			]
 			for (const role of [...expected(first), ...expected(second)]) {
 				assert.ok(

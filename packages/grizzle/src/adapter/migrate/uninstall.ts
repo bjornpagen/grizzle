@@ -48,8 +48,8 @@ import {
  * the catalogs:
  *
  * - in its database, each of its levels' PostgreSQL schemas, each level's schema of whole views, `__<level>_<digest>`
- *   (core/identity.ts identity.wholeSchema), and its roles' schemas, each its role's stem's name, those the database
- *   holds;
+ *   (core/identity.ts identity.wholeSchema), its roles' schemas, each its role's stem's name, and the schema of each of
+ *   its flight generations, each holding a function its writer owns (physical/ddl/flights.ts), those the database holds;
  * - in the cluster, every role its migrations create under its role space, read from pg_roles by the one reading of an
  *   installation's roles (core/identity.ts installationRoleOf): a login's or a role's of any snapshot it was ever at,
  *   `<level>__<conversion>`, its live source's decoder login and its function owner, each minted from a level's schema;
@@ -112,6 +112,31 @@ const schemasNamed: CatalogQuery<string> = {
 	what: "a schema name",
 	row: ([name]) => name
 }
+
+/**
+ * The schemas of the database holding a function one of the roles $1 owns: the installation's flight generations
+ * (physical/ddl/flights.ts), each its writer's functions alone, wherever the generations' own table no longer names it.
+ */
+const flightSchemasOf: CatalogQuery<string> = (() => {
+	const p = C.from("pg_proc", "p")
+	const n = C.from("pg_namespace", "n")
+	return {
+		sql: emitCatalog(
+			C.query(
+				[C.asText(n.col("nspname"))],
+				[C.inNamespace(p.item, n, p.col("pronamespace"))],
+				[
+					C.any(
+						C.asText(C.catalogCall("pg_get_userbyid", [p.col("proowner")])),
+						C.arrayParam(1, "text")
+					)
+				]
+			)
+		),
+		what: "a schema of the writer's functions",
+		row: ([name]) => name
+	}
+})()
 
 /** Every publication of the database that publishes a relation of the schemas $1, by name. */
 const publicationsOf: CatalogQuery<string> = (() => {
@@ -303,7 +328,16 @@ export const uninstallOnSession = Effect.fn("uninstallOnSession")(function* (
 		...Arr.map([...namespace.levels], (level) => identifierOf(identity.wholeSchema(level))),
 		...Arr.flatMap(roles, (r) => (r.is.kind === "stem" ? [r.is.stem] : []))
 	]
-	const schemas = yield* readAlone(session, schemasNamed, [textArrayParam(candidates)], "schemas")
+	const flightSchemas = yield* readAlone(
+		session,
+		flightSchemasOf,
+		[textArrayParam(Arr.flatMap(roles, (r) => (r.is.kind === "writer" ? [r.role] : [])))],
+		"schemas"
+	)
+	const schemas = Arr.dedupe([
+		...(yield* readAlone(session, schemasNamed, [textArrayParam(candidates)], "schemas")),
+		...flightSchemas
+	])
 	const statements = uninstallStatements(published, schemas, roles, session.installation.database)
 	if (Arr.isReadonlyArrayNonEmpty(statements)) {
 		yield* Effect.catch(

@@ -257,6 +257,8 @@ grizzle roles <config> [--schema <schema>]
     the installation's PostgreSQL roles in the cluster
 grizzle uninstall <config> [--schema <schema>]
     drop one installation's schemas, with every row they hold, and its roles
+grizzle retire <config> --keep <generation> [--keep <generation> ...] [--schema <schema>]
+    drop every generation of the installations' flights but those kept, once no running build calls them
 ```
 
 `migrate`, `drift`, `vacuum-analyze`, `reindex`, `names`, `roles` and `uninstall` take the installations the migrations directory commits, and
@@ -589,9 +591,9 @@ database's, a role's or a session's, changes what a migration or a query means.
   one database's: two installations of one schema on one cluster need roles of their own. Give each connection its
   role space, `{ kind: "prefixed", prefix }`, its prefix used verbatim (words of lowercase letters and digits joined by single `_`s, led by a letter,
   `[a-z][a-z0-9]*(_[a-z0-9]+)*`, so no `__` and no last `_`, since a role's first `__` must be its prefix's end, not
-  starting with `pg_`, and at most 43 bytes, so the installation's decoder login, `__live_<digest>`, its function owner,
-  `__owner_<digest>`, and a login's role set aside while logins are renamed, `__aside_<digest>`, fit under it in
-  PostgreSQL's 63; anything else is refused at
+  starting with `pg_`, and at most 41 bytes, so the installation's decoder login, `__live_<digest>`, its function owner,
+  `__owner_<digest>`, its writer, `__writer_<digest>`, and a login's role set aside while logins are renamed,
+  `__aside_<digest>`, fit under it in PostgreSQL's 63; anything else is refused at
   stage `config`), beside its `database`, in `grizzle.config.ts` and in
   `DbLayer.make` alike, and state the longest in the config's `rolePrefixBytes`. Every login's and role's PostgreSQL
   role is then `<prefix>__<stem>`: `a__keys__dashboard`
@@ -626,6 +628,27 @@ The [agent guide](packages/grizzle/skills/grizzle/SKILL.md) is the full workflow
 refusals and deploys.
 
 ## Deploying
+
+### Flights and rolling deploys
+
+Every write a login's workload makes runs as one function, a flight, `SECURITY DEFINER` and owned by the installation's
+writer, a NOLOGIN role held by the migration identity WITH INHERIT FALSE, SET TRUE: a login and its roles hold EXECUTE
+on their own flights and no DML. `grizzle generate` writes a schema's flights beside its snapshot, in
+`<migrations>/<schema>/flights/`: `manifest.json`, the generation's id `G` and what it installs, `flights.sql`, every
+function as `grizzle migrate` creates it, and `writer-grants.sql`, the writer's grants its flights need. `G` digests the
+installation's schema, the snapshot, every flight and the writer's grants, and each served file calls the flights of
+`gf_<G>`. A change of a program alone, which changes no table, changes the flights and `G` and drafts no folder; an
+application that serves the new files calls flights only `grizzle migrate` installs, so run it before deploying them.
+
+`grizzle migrate` installs a generation beside the ones it holds and never drops one, in one transaction after every
+folder, under the flights' fence, the installation's `__generations` table, which every flight locks ACCESS SHARE,
+NOWAIT, first: a call beside the install is refused at once (55P03). A build still running on an older generation keeps
+calling it. Once every build calls the new one, `grizzle retire --keep <G>` drops every other generation's schema, its
+row and each grant of the writer's no kept generation needs; a call of a dropped one fails as a stale build's does
+(3F000 or 42883). So a deploy is: migrate, roll out, drain, retire. A migration that changes a table an active
+generation older than the newest reads or writes is refused before anything runs (stage `generations`,
+`GenerationBlocked`): retire it first, or make the change in two deploys, the first ceasing to read what the second
+removes.
 
 Size the server's lock table before a large schema's first `grizzle migrate`. A migration runs file by file, each file
 one transaction, which keeps every object it locks until it commits, and PostgreSQL 19's lock table holds exactly

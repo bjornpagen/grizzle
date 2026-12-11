@@ -29,6 +29,7 @@ import { insertableNamesOf } from "#compiler/schema/world.ts"
 import { noAdvice } from "#compiler/sql/advice.ts"
 import { changeSetOver as ChangeSet, parseChangeSet } from "#compiler/write/changeset/value.ts"
 import { flightOf, servableWrite } from "#compiler/write/program/served.ts"
+import { unitBracket } from "#test/support/bracket.ts"
 import { writeLocks } from "#test/support/compile.ts"
 import {
 	drawnCaseGen as previewDrawnCaseGen,
@@ -218,7 +219,10 @@ export const servedWrite = (
 				transactionClock
 			),
 			({ compiled }) =>
-				previewWriteOf(compiled.frontend, flightOf(servableWrite(compiled), codes, noAdvice))
+				previewWriteOf(
+					compiled.frontend,
+					flightOf(servableWrite(compiled, unitBracket), codes, noAdvice)
+				)
 		)
 	)
 }

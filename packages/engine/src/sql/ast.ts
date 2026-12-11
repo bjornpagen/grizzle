@@ -2980,6 +2980,7 @@ const privileges = [
 	"TRIGGER",
 	"MAINTAIN",
 	"USAGE",
+	"CREATE",
 	"EXECUTE",
 	"TEMPORARY",
 	"ALL"
@@ -3577,6 +3578,57 @@ export interface HandOverFunction {
 }
 
 /**
+ * CREATE TYPE <schema>.<name> AS (<attribute> <type>, ...): a flight's input (physical/ddl/flights.ts), its attributes
+ * the flight body's inputs in order, each of the type its statements cast it to, as printed (write/program
+ * flight-function.ts FlightInput `type`), so a caller's `ROW($1::T1, ...)::<name>` checks every value as the statement
+ * sent alone checked its placeholder.
+ */
+export interface CreateFlightInput {
+	readonly kind: "createFlightInput"
+	readonly name: ObjectName
+	readonly attributes: NonEmptyReadonlyArray<{ readonly attribute: string; readonly type: string }>
+}
+
+/**
+ * CREATE FUNCTION <schema>.<name>([<param> <input>]) RETURNS void | SETOF pg_catalog.text LANGUAGE plpgsql VOLATILE
+ * CALLED ON NULL INPUT SECURITY DEFINER SET search_path = <path> SET plan_cache_mode = force_generic_plan [SET
+ * pg_plan_advice.advice = '<advice>'] AS <tag><body><tag>: one flight of a generation (physical/ddl/flights.ts), its
+ * body the flight body's text verbatim, which starts with BEGIN right after the opening tag, so pg_proc.prosrc is the
+ * text and its every line is the one the body's line map names. Never OR REPLACE: a generation's schema is created whole
+ * and never changed.
+ */
+export interface CreateFlight {
+	readonly kind: "createFlight"
+	readonly name: ObjectName
+	readonly input:
+		| { readonly kind: "none" }
+		| { readonly kind: "composite"; readonly param: string; readonly type: ObjectName }
+	readonly returns: "void" | "rows"
+	readonly searchPath: NonEmptyReadonlyArray<string>
+	readonly advice: RoutineAdvice
+	readonly body: string
+}
+
+/**
+ * SET LOCAL ROLE <role> (`set`), or RESET ROLE (`reset`): the generation's install acting as its writer while it creates
+ * the writer's functions and grants on them, which only their owner may, since the migration identity holds the writer
+ * WITH INHERIT FALSE (physical/ddl/flights.ts).
+ */
+export interface FlightRole {
+	readonly kind: "flightRole"
+	readonly role: { readonly kind: "set"; readonly role: string } | { readonly kind: "reset" }
+}
+
+/** A statement of a flight generation's install (physical/ddl/flights.ts), as flights.sql holds it. */
+export type GenerationStatement =
+	| CreateSchema
+	| CreateFlightInput
+	| Grant
+	| Revoke
+	| FlightRole
+	| CreateFlight
+
+/**
  * GRANT <role> TO CURRENT_USER WITH INHERIT TRUE, SET TRUE: the migration identity's membership in a role it creates,
  * each login, theory role, decoder login and the function owner, by which it holds the privileges of a role whose
  * creator PostgreSQL grants ADMIN alone (user.c CreateRole): it terminates a backend of the role (procarray.c
@@ -3587,6 +3639,17 @@ export interface HandOverFunction {
  */
 export interface AdoptRole {
 	readonly kind: "adoptRole"
+	readonly role: string
+}
+
+/**
+ * GRANT <role> TO CURRENT_USER WITH INHERIT FALSE, SET TRUE: the migration identity's membership in the installation's
+ * writer (physical/ddl/flights.ts), by which it acts as the writer only where a statement sets the role, to create the
+ * writer's functions and grant on them; it holds none of the writer's privileges otherwise, so no statement of a
+ * migration runs with the writer's grants unless it says so.
+ */
+export interface HoldRole {
+	readonly kind: "holdRole"
 	readonly role: string
 }
 
@@ -3715,6 +3778,7 @@ export type Ddl =
 	| CreateRowType
 	| AlterRowType
 	| AdoptRole
+	| HoldRole
 	| RevokeConnect
 	| EndHolders
 	| PackConstant
@@ -3797,6 +3861,7 @@ export type ManifestStatement =
 					| "handOverFunction"
 					| "createRowType"
 					| "adoptRole"
+					| "holdRole"
 					| "revokeConnect"
 					| "createImmutableGuardTrigger"
 					| "createConstraintTrigger"

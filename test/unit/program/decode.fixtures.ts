@@ -56,6 +56,7 @@ import { compileWrite } from "#compiler/write/program/compile.ts"
 import { flightOf, servableWrite } from "#compiler/write/program/served.ts"
 import { sentExecution } from "#test/support/arrays.ts"
 import { succeeded } from "#test/support/assert.ts"
+import { unitBracket } from "#test/support/bracket.ts"
 import { writeOver, testArtifacts, testCompile } from "#test/support/compile.ts"
 import { Id } from "#test/support/ids.ts"
 import { checking } from "#test/support/policy.ts"
@@ -649,8 +650,16 @@ export const codings = ["the decoder's codes", "other codes"] as const
 
 /** The insert's flight under each coding (`codings`). */
 export const flights: Readonly<Record<(typeof codings)[number], FlightWrite>> = {
-	"the decoder's codes": flightOf(servableWrite(insertAll), insertAll.frontend.codes, noAdvice),
-	"other codes": flightOf(servableWrite(insertAll), shifted(insertAll.frontend.codes), noAdvice)
+	"the decoder's codes": flightOf(
+		servableWrite(insertAll, unitBracket),
+		insertAll.frontend.codes,
+		noAdvice
+	),
+	"other codes": flightOf(
+		servableWrite(insertAll, unitBracket),
+		shifted(insertAll.frontend.codes),
+		noAdvice
+	)
 }
 
 /** The transport every insert is bound under: the wire's. */

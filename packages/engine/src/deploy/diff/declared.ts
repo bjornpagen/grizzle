@@ -2066,6 +2066,7 @@ const withColumns = (
 		case "handOverFunction":
 		case "createRowType":
 		case "revokeConnect":
+		case "holdRole":
 		case "adoptRole":
 		case "createImmutableGuardTrigger":
 		case "createTransitionTrigger":
@@ -2108,6 +2109,7 @@ const withRoles = (s: WholeStatement, roles: ReadonlyMap<string, string>): Whole
 			return { ...s, role: role(s.role) }
 		case "handOverFunction":
 			return { ...s, owner: role(s.owner) }
+		case "holdRole":
 		case "adoptRole":
 		case "revokeConnect":
 			return { ...s, role: role(s.role) }

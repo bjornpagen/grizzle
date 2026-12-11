@@ -3,8 +3,8 @@
  *
  * An installation's roles live at their stems or under a role prefix (core/identity.ts RoleSpace). A walk draws one of
  * three spaces (test/support/pg/migrate-env/role-space.ts): the stems, a prefix of an allocation's length, or one of
- * exactly maxRolePrefixBytes, 43, where every login rename sets the login's role aside under `<prefix>____aside_<digest>`,
- * exactly 63 bytes. Its version is one relation read whole by three roles and two logins, each holding `writer`; then
+ * exactly maxRolePrefixBytes, 41, where the installation's writer, `<prefix>____writer_<digest>`, is exactly 63 bytes,
+ * and every login rename sets the login's role aside under `<prefix>____aside_<digest>`. Its version is one relation read whole by three roles and two logins, each holding `writer`; then
  * one to four steps, each drafted by `grizzle generate` with its renames declared (`--rename @old=@new`) and applied by
  * `grizzle migrate`: a login renamed; renamed so its role fills PostgreSQL's identifier exactly under the space; renamed
  * a byte past it; the two logins' names swapped; a login renamed onto a role's name, the role dropped; a login renamed
@@ -30,7 +30,7 @@ import { Effect } from "effect"
 import { walkCase, type WalkFeature, walkSpace } from "#test/pg/migrate/role-space.fixtures.ts"
 import { Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
 
-/** Login renames under every role space keep each login's role in place, name every role under the space and leave no role set aside, at the 43-byte prefix bound too. */
+/** Login renames under every role space keep each login's role in place, name every role under the space and leave no role set aside, at the 41-byte prefix bound too. */
 export const loginRenamesUnderEveryRoleSpaceKeepEachLoginsRoleNameEveryRoleUnderTheSpaceAndLeaveNoRoleSetAside =
 	property.explore(walkSpace, {
 		needs: { substrate: Substrate.fresh(baseSubstrate) },

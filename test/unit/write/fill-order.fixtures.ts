@@ -25,6 +25,7 @@ import { changeSetOver as ChangeSet, type ChangeSetValue } from "#compiler/write
 import { compileWrite } from "#compiler/write/program/compile.ts"
 import { flightOf, servableWrite } from "#compiler/write/program/served.ts"
 import { succeeded } from "#test/support/assert.ts"
+import { unitBracket } from "#test/support/bracket.ts"
 import { cellAt } from "#test/support/cells.ts"
 import {
 	writeLocks,
@@ -666,7 +667,11 @@ export const property = (
 			return
 		}
 		const members = collectInputs(program.value.binding.groups, parsedOf(all).inputs)
-		const write = flightOf(servableWrite(program.value), program.value.frontend.codes, noAdvice)
+		const write = flightOf(
+			servableWrite(program.value, unitBracket),
+			program.value.frontend.codes,
+			noAdvice
+		)
 		const bound = bindWrite(write, {
 			members,
 			params: {},

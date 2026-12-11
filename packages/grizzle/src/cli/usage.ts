@@ -43,10 +43,13 @@ export const helpText = `Usage:
       the installation's PostgreSQL roles in the cluster
   grizzle uninstall <config> [--schema <schema>]
       drop one installation's schemas, with every row they hold, and its roles
+  grizzle retire <config> --keep <generation> [--keep <generation> ...] [--schema <schema>]
+      drop every generation of the installations' flights but those kept, once no running build calls them
 
 <config> is the configuration file, whose default export is defineConfig({ ... }): an absolute path, or
-one relative to the directory grizzle runs in. migrate, drift, vacuum-analyze, reindex, roles and uninstall connect
-with the configuration's connection only. migrate, drift, vacuum-analyze, reindex, names, roles and uninstall read the
+one relative to the directory grizzle runs in. migrate, drift, vacuum-analyze, reindex, roles, uninstall and retire
+connect with the configuration's connection only. migrate, drift, vacuum-analyze, reindex, names, roles, uninstall and
+retire read the
 installations the migrations directory commits, and take --schema alone: one committed installation (its
 declared name or PostgreSQL schema), accepted only when the directory commits several, and required there
 by uninstall.

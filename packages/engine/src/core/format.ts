@@ -13,9 +13,10 @@ export const formatKey = "format"
 
 /**
  * The files that record their format: a committed snapshot, by its snapshot.json, a migration folder, by its
- * meta.json, a login's served file, and a login's OpenAPI document, by its root wire.
+ * meta.json, a login's served file, a login's OpenAPI document, by its root wire, and a schema's flights, by
+ * flights/manifest.json.
  */
-export const formattedFiles = ["snapshot", "meta", "served", "openapi"] as const
+export const formattedFiles = ["snapshot", "meta", "served", "openapi", "flights"] as const
 
 /** A file that records its format (formattedFiles). */
 export type FormattedFile = (typeof formattedFiles)[number]
@@ -72,6 +73,10 @@ export const formatRefusal: {
 	openapi: {
 		problem: "the OpenAPI document's wire records another format than this grizzle's",
 		fix: openApiFix
+	},
+	flights: {
+		problem: "flights/manifest.json records another format than this grizzle's",
+		fix: "run grizzle generate, which writes the schema's flights again"
 	}
 }
 

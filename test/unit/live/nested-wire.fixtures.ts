@@ -3,7 +3,7 @@
 import { assert, defined } from "@bjornpagen/testing/assert"
 import type { Gen } from "@bjornpagen/testing/gen"
 import { Result as Answered, Array as Arr, Effect, Formatter, Option, Record as Rec } from "effect"
-import { servedEntryOf, snapshotCompiled } from "#adapter/served/compile.ts"
+import { ownServedEntry, snapshotCompiled } from "#adapter/served/compile.ts"
 import { builtLogin, ownLoginOver } from "#adapter/served/login.ts"
 import { transactionClock } from "#compiler/ir/clock.ts"
 import { firstCodebook } from "#compiler/ir/codes.ts"
@@ -130,7 +130,7 @@ export const nestingHolds = (c: NestCase, note: (feature: Feature) => void): Eff
 		if (Answered.isFailure(compiled)) {
 			return
 		}
-		const entry = yield* Effect.result(servedEntryOf(compiled.success))
+		const entry = yield* Effect.result(ownServedEntry(compiled.success))
 		if (Answered.isFailure(entry)) {
 			assert.equal(
 				entry.failure.error._tag,

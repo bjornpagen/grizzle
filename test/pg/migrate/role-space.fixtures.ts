@@ -34,6 +34,7 @@ import {
 	placedIn,
 	prefixBytesOf,
 	spaceOf,
+	writerInSpace,
 	type WalkSpace,
 	walkSpaceOf
 } from "#test/support/pg/migrate-env/role-space.ts"
@@ -191,7 +192,11 @@ const next = (
 		case "past": {
 			const l = m.logins[s.login]
 			const bytes = fillingNameBytes(w) + (s.kind === "past" ? 1 : 0)
-			const name = nameOfBytes(s.login === 0 ? "f" : "g", bytes)
+			/** Its letter, `f` for the first login and `g` for the second, or the other where the other login, after a
+			 * swap, holds that name already: a model's step never names two logins alike, which generate refuses. */
+			const other = m.logins[s.login === 0 ? 1 : 0]
+			const own = nameOfBytes(s.login === 0 ? "f" : "g", bytes)
+			const name = other.name === own ? nameOfBytes(s.login === 0 ? "g" : "f", bytes) : own
 			return {
 				model: withLogin(m, s.login, { ...l, name }),
 				notes: l.name === name ? [] : ["a login renamed"]
@@ -344,7 +349,8 @@ export const walkCase = (walk: Walk, c: Case<WalkFeature>) =>
 								? [roleNameOf(defined(world.roles.get(r), `the role ${r}`), spaceOf(w))]
 								: []
 						),
-						...Arr.map(served, (f) => roleNameOf(f.decoder, spaceOf(w)))
+						...Arr.map(served, (f) => roleNameOf(f.decoder, spaceOf(w))),
+						writerInSpace(w.schema, spaceOf(w))
 					])
 					for (const r of roles) {
 						assert.ok(utf8Length(r) <= maxIdentifierBytes, `${what}: ${r} fits the identifier`)

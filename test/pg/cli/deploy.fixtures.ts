@@ -4,6 +4,7 @@ import * as gDeploy from "@bjornpagen/grizzle/deploy"
 import { assert, defined } from "@bjornpagen/testing/assert"
 import { element, type Gen } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect, FileSystem, Result, String as Str } from "effect"
+import { flightsDirectory } from "#cli/files.ts"
 import {
 	cli,
 	commandConnections,
@@ -74,7 +75,11 @@ export const deployOne = (c: DeployCase) =>
 		const entries = yield* fs.readDirectory(`${ws}/migrations/${first}`)
 		const folders = Arr.filter(
 			entries,
-			(entry) => !Str.endsWith(".json")(entry) && entry !== "served" && entry !== "openapi"
+			(entry) =>
+				!Str.endsWith(".json")(entry) &&
+				entry !== "served" &&
+				entry !== "openapi" &&
+				entry !== flightsDirectory
 		)
 		const folder = defined(Arr.sort(folders, Str.Order)[0], "a folder")
 		const files = yield* fs.readDirectory(`${ws}/migrations/${first}/${folder}`)

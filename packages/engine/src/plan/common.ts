@@ -235,10 +235,11 @@ export type {
 	CreatePublication,
 	EmittedText,
 	Expr,
+	FunctionName,
 	ObjectName,
 	SqlStatement
 } from "#compiler/sql/ast.ts"
-export type { TypeSchema } from "#compiler/core/literal.ts"
+export type { TypeRef, TypeSchema } from "#compiler/core/literal.ts"
 export { lit, types } from "#compiler/sql/build.ts"
 export { costChosen, emit, emitCatalog, emitCommands, emitText } from "#compiler/sql/emit.ts"
 export { differenceShown, escaped } from "#compiler/sql/escape.ts"
@@ -293,3 +294,4 @@ export type { PatternReads } from "#compiler/scalar/regex/matcher.ts"
 export { CompilePatterns } from "#compiler/scalar/regex/patterns.ts"
 
 export { LoginName, ProgramName, RoleName } from "#compiler/core/ids.ts"
+export type { Reach } from "#compiler/sql/reach.ts"

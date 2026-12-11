@@ -12,6 +12,7 @@ import type { CompiledWrite } from "#compiler/write/program/compile.ts"
 import { flightOf, servableWrite } from "#compiler/write/program/served.ts"
 import { sentParam } from "#test/support/arrays.ts"
 import { succeeded } from "#test/support/assert.ts"
+import { unitBracket } from "#test/support/bracket.ts"
 import { fixtureNeedBudget } from "#test/support/budgets.ts"
 import { parsedOf, uuidOf } from "#test/support/unit/write/changeset/fixtures.ts"
 import {
@@ -39,7 +40,7 @@ export const bound = (name: string) =>
 			name
 		)
 		const members = membersOf(program, value)
-		const flight = flightOf(servableWrite(program), program.frontend.codes, noAdvice)
+		const flight = flightOf(servableWrite(program, unitBracket), program.frontend.codes, noAdvice)
 		const b = succeeded(
 			bindWrite(flight, {
 				members,

@@ -77,6 +77,13 @@ export const compileCommand = Effect.fn("compileCommand")(function* (
 	}
 })
 
+/**
+ * The line generate prints after the next step where a schema's flights changed: an application calls them only once
+ * `grizzle migrate` installs them, a folder drafted or not.
+ */
+const flightsStep =
+	"then: run grizzle migrate before deploying an application that serves these files, which call the new flights"
+
 /** The line `grizzle generate` prints when no schema changed. */
 const noChanges = "no changes"
 
@@ -105,11 +112,13 @@ const renderWrites = (
 	)
 	const served = Arr.flatMap(reports, (r) => Arr.map(r.served, relative))
 	const unserved = Arr.flatMap(reports, (r) => Arr.map(r.unserved, (p) => `removed ${relative(p)}`))
+	const flights = Arr.flatMap(reports, (r) => Arr.map(r.flights, relative))
 	if (
 		written.length === 0 &&
 		rederived.length === 0 &&
 		served.length === 0 &&
-		unserved.length === 0
+		unserved.length === 0 &&
+		flights.length === 0
 	) {
 		return [noChanges]
 	}
@@ -121,7 +130,8 @@ const renderWrites = (
 		]),
 		...Arr.flatMap(rederived, (r) => Arr.map(r.snapshotPaths, relative)),
 		...served,
-		...unserved
+		...unserved,
+		...flights
 	]
 	const markers = Arr.flatMap(written, (r) =>
 		Arr.map(r.folder.markers, (m) => markerLine(folderOf(r), m))
@@ -147,7 +157,8 @@ const renderWrites = (
 				? "next: write the SQL files, then run grizzle check"
 				: written.length > 0
 					? "next: review the SQL, then run grizzle check"
-					: commitStep(rederived.length > 0, served.length + unserved.length > 0)
+					: commitStep(rederived.length > 0, served.length + unserved.length > 0),
+		...(flights.length > 0 ? [flightsStep] : [])
 	]
 }
 

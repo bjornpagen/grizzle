@@ -14,9 +14,10 @@ import {
 	String as Str
 } from "effect"
 import type { NotUtf8 } from "#adapter/boundary/files.ts"
+import { readText } from "#adapter/boundary/files.ts"
 import { isLaidOut, layouts, readLaidOut } from "#adapter/boundary/laid-out.ts"
 import { toResult } from "#adapter/engine.ts"
-import { type FolderSource, folderSource } from "#adapter/migrate/input.ts"
+import { type FlightsSource, type FolderSource, folderSource } from "#adapter/migrate/input.ts"
 import {
 	type CliError,
 	FileTooLarge,
@@ -76,8 +77,39 @@ export type TreeSnapshot =
 	| { readonly kind: "empty" }
 	| { readonly kind: "files"; readonly files: SnapshotFiles }
 
+/** The directory of a schema's flights, within its migrations directory (physical/ddl/flights.ts). */
+export const flightsDirectory = "flights"
+
+/**
+ * The files generate writes in a schema's flights directory, by kind: the generation's manifest, its install, and the
+ * writer's grants (cli/flights.ts SchemaFlights).
+ */
+export const flightFiles = {
+	manifest: "manifest.json",
+	flights: "flights.sql",
+	grants: "writer-grants.sql"
+} as const
+
+/** A kind of a schema's flight files (flightFiles). */
+export type FlightFileKind = keyof typeof flightFiles
+
+/** The kinds of a schema's flight files, in the order generate writes them. */
+export const flightFileKinds: ReadonlyArray<FlightFileKind> = Rec.keys(flightFiles)
+
+/** What a schema's directory holds of its flights: nothing, before its first generate, or the path of each file. */
+export type FlightPaths =
+	| { readonly kind: "absent" }
+	| {
+			readonly kind: "present"
+			readonly paths: { readonly [K in FlightFileKind]: string }
+			/** The manifest's text and the install's, which migrate parses (adapter/migrate/input.ts FlightsSource). */
+			readonly source: Extract<FlightsSource, { readonly kind: "present" }>
+	  }
+
 export interface SchemaTree {
 	readonly directory: string
+	/** What the directory holds of its flights (FlightPaths), each file read only where it is held to a text. */
+	readonly flights: FlightPaths
 	/** What the directory holds of its snapshot (TreeSnapshot). */
 	readonly snapshot: TreeSnapshot
 	/** Every migration folder, in the listing's order, parsed as it is read (adapter/migrate/input.ts folderSource); a
@@ -331,6 +363,45 @@ const readLoginFiles = Effect.fnUntraced(function* (
 	return files
 })
 
+/**
+ * Reads a schema's flights directory: exactly its three files (flightFiles), each a file, by kind. Anything else is no
+ * file generate writes there (strayFlights), and a directory lacking any of them is one generate never leaves
+ * (halfFlights).
+ */
+const readFlightPaths = Effect.fnUntraced(function* (schema: string, directory: string) {
+	const fs = yield* FileSystem.FileSystem
+	const paths = yield* Path.Path
+	const named = Arr.map(flightFileKinds, (kind) => flightFiles[kind])
+	for (const entry of yield* visibleEntries(fs, directory)) {
+		if (
+			!Arr.contains(named, entry) ||
+			(yield* entryType(fs, paths.join(directory, entry))) !== "File"
+		) {
+			return yield* strayIn(schema, { kind: "strayFlights", directory, entry, named })
+		}
+	}
+	const missing: Array<string> = []
+	for (const name of named) {
+		if (!(yield* fs.exists(paths.join(directory, name)))) {
+			missing.push(name)
+		}
+	}
+	if (Arr.isReadonlyArrayNonEmpty(missing)) {
+		return yield* strayIn(schema, { kind: "halfFlights", directory, missing })
+	}
+	const at = Rec.map(flightFiles, (name) => paths.join(directory, name))
+	const present: FlightPaths = {
+		kind: "present",
+		paths: at,
+		source: {
+			kind: "present",
+			manifest: yield* readText(at.manifest),
+			flights: yield* readText(at.flights)
+		}
+	}
+	return present
+})
+
 /** The kinds of login file a schema directory's entry `entry` holds the directory of, none for any other entry. */
 const loginDirectoryKinds = (entry: string): ReadonlyArray<LoginFileKind> =>
 	Arr.filter(loginFileKinds, (kind) => loginFiles[kind].directory === entry)
@@ -349,7 +420,8 @@ export const readSchemaTree = (
 				directory: at.path,
 				folders: [],
 				snapshot: { kind: "empty" },
-				logins: noLoginPaths
+				logins: noLoginPaths,
+				flights: { kind: "absent" }
 			})
 		case "other":
 			return Effect.fail(strayIn(schema, { kind: "notDirectory", directory: at.path }))
@@ -375,6 +447,7 @@ const readSchemaDirectory = Effect.fn("readSchemaTree")(
 		const logins: { -readonly [K in LoginFileKind]: ReadonlyMap<string, string> } = {
 			...noLoginPaths
 		}
+		let flights: FlightPaths = { kind: "absent" }
 		const entries = yield* visibleEntries(fs, directory)
 		for (const file of yield* laidOutIn(schema, directory, entries)) {
 			if (
@@ -393,6 +466,10 @@ const readSchemaDirectory = Effect.fn("readSchemaTree")(
 			) {
 				return yield* strayIn(schema, { kind: "strayEntry", directory, entry })
 			}
+			if (entry === flightsDirectory) {
+				flights = yield* readFlightPaths(schema, path.join(directory, entry))
+				continue
+			}
 			if (Arr.isReadonlyArrayNonEmpty(loginKinds)) {
 				const read = yield* readLoginFiles(schema, path.join(directory, entry), loginKinds)
 				for (const [kind, paths] of read) {
@@ -410,7 +487,8 @@ const readSchemaDirectory = Effect.fn("readSchemaTree")(
 				directory,
 				folders,
 				snapshot: { kind: "empty" },
-				logins
+				logins,
+				flights
 			}
 			return unsnapshotted
 		}
@@ -426,7 +504,8 @@ const readSchemaDirectory = Effect.fn("readSchemaTree")(
 			directory,
 			folders,
 			snapshot: { kind: "files", files: { snapshot, manifest } },
-			logins
+			logins,
+			flights
 		}
 		return tree
 	},
@@ -793,6 +872,79 @@ export const commitLoginFiles = Effect.fn("commitLoginFiles")(
 		return { written, removed }
 	},
 	(effect, schema, _kind, staging, _write, _remove, placed) =>
+		Effect.catchTag(effect, "PlatformError", (cause) =>
+			placingFailed(schema, staging, placed, cause)
+		)
+)
+
+/** Stages a schema's flight files (flightFiles), each written as its text is encoded (writeText). */
+export const stageFlightFiles = Effect.fn("stageFlightFiles")(
+	function* (
+		...[, staging, texts]: [
+			schema: string,
+			staging: Staging,
+			texts: { readonly [K in FlightFileKind]: TextChunks }
+		]
+	): Effect.fn.Return<void, PlatformError.PlatformError, FileSystem.FileSystem | Path.Path> {
+		const fs = yield* FileSystem.FileSystem
+		const path = yield* Path.Path
+		yield* fs.makeDirectory(path.join(staging.scratch, flightsDirectory), { recursive: true })
+		for (const kind of flightFileKinds) {
+			yield* writeText(path.join(staging.scratch, flightsDirectory, flightFiles[kind]), texts[kind])
+		}
+	},
+	(effect, schema, staging) =>
+		Effect.catchTag(effect, "PlatformError", (cause) =>
+			new StageUnwritten({ declared: schema, failure: fileFailure(cause, staging.scratch) }).pipe(
+				cliError,
+				Effect.fail
+			)
+		)
+)
+
+/**
+ * Brings a schema's flights directory to what generate made of it (`done`): nothing where it `held` it; removed whole
+ * where it `removed` it, a schema of no login; else its staged flight files (stageFlightFiles) put in place, the
+ * directory made first, the generation's install and the writer's grants each by rename before its manifest, so an
+ * interrupted commit leaves a manifest whose digest of flights.sql does not hold, or the last one whole, and check
+ * refuses the first; returns the paths written or removed.
+ */
+export const commitFlightFiles = Effect.fn("commitFlightFiles")(
+	function* (
+		...[, staging, done, placed]: [
+			schema: string,
+			staging: Staging,
+			done: "staged" | "held" | "removed",
+			placed: Placed
+		]
+	): Effect.fn.Return<
+		ReadonlyArray<string>,
+		PlatformError.PlatformError,
+		FileSystem.FileSystem | Path.Path
+	> {
+		const fs = yield* FileSystem.FileSystem
+		const path = yield* Path.Path
+		if (done === "held") {
+			return []
+		}
+		if (done === "removed") {
+			const directory = path.join(staging.directory, flightsDirectory)
+			yield* fs.remove(directory, { recursive: true })
+			placed.push(directory)
+			return [directory]
+		}
+		yield* fs.makeDirectory(path.join(staging.directory, flightsDirectory), { recursive: true })
+		const written: Array<string> = []
+		for (const kind of ["flights", "grants", "manifest"] as const) {
+			const name = path.join(flightsDirectory, flightFiles[kind])
+			const target = path.join(staging.directory, name)
+			yield* fs.rename(path.join(staging.scratch, name), target)
+			placed.push(target)
+			written.push(target)
+		}
+		return written
+	},
+	(effect, schema, staging, _done, placed) =>
 		Effect.catchTag(effect, "PlatformError", (cause) =>
 			placingFailed(schema, staging, placed, cause)
 		)

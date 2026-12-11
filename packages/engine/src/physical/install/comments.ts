@@ -185,6 +185,7 @@ const created = (s: SqlStatement): ReadonlyArray<Created> => {
 		case "dropTrigger":
 		case "handOverFunction":
 		case "revokeConnect":
+		case "holdRole":
 		case "adoptRole":
 		case "endHolders":
 		case "guardBracket":

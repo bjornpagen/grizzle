@@ -43,7 +43,9 @@ const nowhere = parsedConnection(
 
 /** One schema's target twice: the binding refuses the second (InputRefused repeatedSchema). */
 const repeated = (): ReadonlyArray<CommittedTarget> => {
-	const target = succeeded(committedTarget({ snapshot: firstShop, folders: [] }))
+	const target = succeeded(
+		committedTarget({ snapshot: firstShop, folders: [], flights: { kind: "absent" } })
+	)
 	return [target, target]
 }
 

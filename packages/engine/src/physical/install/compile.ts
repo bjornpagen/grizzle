@@ -68,6 +68,7 @@ import { addStamps } from "#compiler/physical/ddl/stamps.ts"
 import { addTables } from "#compiler/physical/ddl/tables.ts"
 import { addVariants } from "#compiler/physical/ddl/variants.ts"
 import { wholeTables } from "#compiler/physical/ddl/whole.ts"
+import { addWriter } from "#compiler/physical/ddl/writer.ts"
 import { storedTablesExtension } from "#compiler/physical/derived/objects.ts"
 import type { IndexSet } from "#compiler/physical/indexes/coverage.ts"
 import {
@@ -544,6 +545,7 @@ export const installationOfPlan = (
 			...variants
 		]
 		const declared = addFunctions(b)
+		addWriter(b)
 		const { keyIndexes, tables } = addTables(b)
 		const clock = addClock(b)
 		addStamps(b, clock)

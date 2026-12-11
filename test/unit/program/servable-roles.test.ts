@@ -135,14 +135,14 @@ export const aRolesServableChangeMembersHoldTheirWritesSlicesAloneAndNoPreparedW
 		kills: [
 			{
 				file: "packages/engine/src/program/workload/change.ts",
-				original: "\t\tcompiled: servableWrite(entry.compiled)\n",
+				original: "\t\tcompiled: servableWrite(entry.compiled, bracketName(entry.names.schema))\n",
 				replacement:
-					'\t\tcompiled: { ...servableWrite(entry.compiled), [Symbol.for("prepared")]: entry.prepared }\n',
+					'\t\tcompiled: { ...servableWrite(entry.compiled, bracketName(entry.names.schema)), [Symbol.for("prepared")]: entry.prepared }\n',
 				why: "The servable write keeps its prepared write under a key no field names, so every field check passes and the served round's roles hold every front end alive: the roles retain a prepared write, and the search fails at the count."
 			},
 			{
 				file: "packages/engine/src/program/workload/change.ts",
-				original: "\t\tcompiled: servableWrite(entry.compiled)\n",
+				original: "\t\tcompiled: servableWrite(entry.compiled, bracketName(entry.names.schema))\n",
 				replacement: "\t\tcompiled: entry.compiled\n",
 				why: "The servable entry holds its compiled write whole, its front end with its analyzed DAG and its schedule, placements and put choices beside it, as the served round's roles held it: its fields are the compiled write's, and the search fails."
 			}

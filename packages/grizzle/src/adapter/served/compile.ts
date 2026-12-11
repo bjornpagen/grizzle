@@ -2,6 +2,7 @@ import { openApiText } from "@bjornpagen/grizzle-openapi/openapi"
 import type { TextChunks } from "@bjornpagen/grizzle-text/chunks"
 import { Array as Arr, Effect, Option } from "effect"
 import { fromEngine } from "#adapter/engine.ts"
+import { generationOver, type LoginFlights } from "#adapter/served/flights.ts"
 import { servedFileBinds } from "#adapter/served/load.ts"
 import {
 	artifactsUnder,
@@ -14,9 +15,10 @@ import {
 	type ServedInput,
 	workloadReach
 } from "#adapter/served/login.ts"
-import { type CompiledServed, servedFileOf } from "#adapter/served/project.ts"
+import { type CompiledServed, loginFlights, servedFileOf } from "#adapter/served/project.ts"
 import {
 	type BorrowInstallation,
+	type FlightGeneration,
 	type ChangeRefused,
 	installedBorrows,
 	recordedChanges,
@@ -248,9 +250,12 @@ const projectionRefusal = (
  * an application's DbLayer serves, so a live read whose footprint its snapshot's live source does not decode is refused,
  * and an answered one, which no change wakes, needs none of it.
  */
-export const projectedFile = (compiled: CompiledServed): Effect.Effect<ServedFile, ServedRefusal> =>
+export const projectedFile = (
+	compiled: CompiledServed,
+	generation: FlightGeneration
+): Effect.Effect<ServedFile, ServedRefusal> =>
 	Effect.gen(function* () {
-		const file = yield* servedFileOf(compiled).pipe(
+		const file = yield* servedFileOf(compiled, generation).pipe(
 			Effect.fromResult,
 			Effect.mapError(projectionRefusal)
 		)
@@ -263,9 +268,15 @@ export const projectedFile = (compiled: CompiledServed): Effect.Effect<ServedFil
 		return file
 	})
 
-/** The served file a login's compile projects (`projectedFile`), with its canonical text and its OpenAPI document's. */
-export const servedEntryOf = Effect.fn("servedEntryOf")(function* (compiled: CompiledServed) {
-	const file = yield* projectedFile(compiled)
+/**
+ * The served file a login's compile projects (`projectedFile`), its writes called as `generation` names their flights,
+ * with its canonical text and its OpenAPI document's.
+ */
+const servedEntryOf = Effect.fn("servedEntryOf")(function* (
+	compiled: CompiledServed,
+	generation: FlightGeneration
+) {
+	const file = yield* projectedFile(compiled, generation)
 	const text = yield* Effect.mapError(fromEngine(servedText(file)), atLogin)
 	const openapi = yield* Effect.mapError(fromEngine(openApiText(file)), atLogin)
 	return { login: compiled.login.name, text, openapi }
@@ -280,26 +291,92 @@ export const servedEntryOf = Effect.fn("servedEntryOf")(function* (compiled: Com
 export const servedEntry = (
 	login: ServedInput,
 	snapshot: DecodedSnapshot,
-	artifacts: RealityArtifacts<InstalledSource>,
-	changes: ReadonlyMap<string, ServableRole<InstalledSource>>,
-	reads: ReadonlyMap<string, RoleReads>,
-	footprints: ProgramFootprints
+	planned: PlannedServed,
+	generation: FlightGeneration
 ): Effect.Effect<ServedEntry, ServedRefusal> =>
-	Effect.flatMap(
-		Effect.gen(function* () {
-			const served = yield* servedOf(login, snapshot)
-			const { footprint } = workloadReach(login)
-			return yield* compileServed(
-				login,
-				served,
-				{ artifacts, footprint },
-				changes,
-				reads,
-				footprints
-			)
-		}),
-		servedEntryOf
+	Effect.flatMap(compiledLogin(login, snapshot, planned), (compiled) =>
+		servedEntryOf(compiled, generation)
 	)
+
+/**
+ * What a login's served file compiles over (`compiledLogin`): its base's artifacts, its ChangeSets as the workload plan
+ * compiled and ranked them, its reads as it compiled them for each role, and its read programs' footprints.
+ */
+export interface PlannedServed {
+	readonly artifacts: RealityArtifacts<InstalledSource>
+	readonly changes: ReadonlyMap<string, ServableRole<InstalledSource>>
+	readonly reads: ReadonlyMap<string, RoleReads>
+	readonly footprints: ProgramFootprints
+}
+
+/** The compile of `login` under `snapshot`, decoded once (servedOf), over what `planned` holds (compileServed). */
+const compiledLogin = (
+	login: ServedInput,
+	snapshot: DecodedSnapshot,
+	planned: PlannedServed
+): Effect.Effect<CompiledServed, ServedRefusal> =>
+	Effect.gen(function* () {
+		const served = yield* servedOf(login, snapshot)
+		const { footprint } = workloadReach(login)
+		return yield* compileServed(
+			login,
+			served,
+			{ artifacts: planned.artifacts, footprint },
+			planned.changes,
+			planned.reads,
+			planned.footprints
+		)
+	})
+
+/**
+ * The flights of `login`'s served file under `snapshot` (adapter/served/project.ts loginFlights), compiled as its served
+ * file compiles (`compiledLogin`), and what each one's write reaches: what the schema's generation of flights is made of
+ * before any login's served file names it.
+ */
+export const servedFlights = (
+	login: ServedInput,
+	snapshot: DecodedSnapshot,
+	planned: PlannedServed
+): Effect.Effect<LoginFlights, ServedRefusal> =>
+	Effect.flatMap(compiledLogin(login, snapshot, planned), ownFlights)
+
+/** The flights of a login's compile (loginFlights), each with what its write reaches. */
+const ownFlights = (compiled: CompiledServed): Effect.Effect<LoginFlights, ServedRefusal> =>
+	loginFlights(compiled).pipe(Effect.fromResult, Effect.mapError(projectionRefusal))
+
+/**
+ * A generation of one login's flights alone (served/flights.ts generationOver), under the snapshot it compiled against,
+ * its base's root schema its installation's: the generation a served file compiled in process names, which no migrate
+ * installs unless the schema's flights are the login's alone.
+ */
+export const ownGeneration = (
+	compiled: CompiledServed
+): Effect.Effect<FlightGeneration, ServedRefusal> =>
+	Effect.flatMap(ownFlights(compiled), (flights) =>
+		Effect.mapError(
+			fromEngine(
+				generationOver(
+					{
+						root: compiled.snapshot.base[0],
+						levels: [
+							...compiled.snapshot.base,
+							...Arr.map(compiled.snapshot.above, (l) => l.schema)
+						],
+						fingerprint: compiled.snapshot.fingerprint,
+						grants: { kind: "inProcess" }
+					},
+					[flights]
+				)
+			),
+			atLogin
+		)
+	)
+
+/** The served file of a login's compile in process (`servedEntryOf`), under its own generation (`ownGeneration`). */
+export const ownServedEntry = (
+	compiled: CompiledServed
+): Effect.Effect<ServedEntry, ServedRefusal> =>
+	Effect.flatMap(ownGeneration(compiled), (generation) => servedEntryOf(compiled, generation))
 
 /**
  * What every compile of a login under one snapshot (SnapshotCompiler) whose workloads reach one set of served imports
@@ -480,4 +557,4 @@ export const snapshotServedEntry = (
 	login: ServedInput,
 	snapshot: unknown
 ): Effect.Effect<ServedEntry, ServedRefusal> =>
-	Effect.flatMap(snapshotCompiled(login, snapshot, transactionClock), servedEntryOf)
+	Effect.flatMap(snapshotCompiled(login, snapshot, transactionClock), ownServedEntry)
