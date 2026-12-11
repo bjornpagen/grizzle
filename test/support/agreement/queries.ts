@@ -4913,7 +4913,7 @@ const blockOf = (c: AgreementCase, i: number, paged: boolean): ReadonlyArray<str
 				`export type c${i} = Expect<Equals<EvidenceOfQuery<typeof q${i}>["card"], ${jsonText(card)}>>`,
 				...(reads
 					? [
-							`export type x${i} = Expect<Equals<ReturnType<ReturnType<typeof e${i}>>, Effect.Effect<KeyedList<${head}>, ${callErrorOf[c.spec.db]}>>>`,
+							`export type x${i} = Expect<Equals<ReturnType<ReturnType<typeof e${i}>>, Effect.Effect<KeyedList<${head}>, ${callErrorOf[c.spec.db]}, CallDeadline>>>`,
 							...(paged && page !== undefined ? pageLines(i, head, page, c.spec.db) : [])
 						]
 					: []),
@@ -4968,7 +4968,7 @@ const keyedLines = (k: KeyedVerdict | undefined, i: number): ReadonlyArray<strin
 		`\th.once({ params: ${k.record}, facts: {} })`,
 		...(k.admitted
 			? [
-					`export type kr${i} = Expect<Equals<ReturnType<typeof kg${i}>, Effect.Effect<KeyedList<${k.fact}>, ${callErrorOf.Reader}>>>`
+					`export type kr${i} = Expect<Equals<ReturnType<typeof kg${i}>, Effect.Effect<KeyedList<${k.fact}>, ${callErrorOf.Reader}, CallDeadline>>>`
 				]
 			: [])
 	]
@@ -4985,7 +4985,7 @@ const pageLines = (
 	page: PageVerdict,
 	role: QuerySpec["db"]
 ): ReadonlyArray<string> => {
-	const windowed = `Effect.Effect<KeyedList<${head}>, ${callErrorOf[role]}>`
+	const windowed = `Effect.Effect<KeyedList<${head}>, ${callErrorOf[role]}, CallDeadline>`
 	const handle = `(h: WorkloadHandles<typeof ${role}, (typeof wp${i})["programs"]>["p"]) => (params: InputOf<typeof q${i}>["params"]) =>`
 	return [
 		`export const o${i} = q${i}.orderBy([${jsonText(page.by)}, "asc"])`,
