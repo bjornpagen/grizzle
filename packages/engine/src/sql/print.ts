@@ -2511,7 +2511,8 @@ const catalogScopes = {
 	signIn: "databaseWide",
 	listen: "own",
 	vacuum: "own",
-	databaseStats: "own"
+	databaseStats: "own",
+	reindex: "own"
 } as const satisfies { readonly [K in CatalogStatement["kind"]]: "own" | "databaseWide" }
 
 /** A catalog statement that is one command of its own (catalogScopes `own`), which emit.ts emitCatalog prints whole. */
@@ -4013,6 +4014,8 @@ const writeCatalogStatement = (out: Lines, statement: OneCommandCatalogStatement
 			)
 		case "databaseStats":
 			return out.line("VACUUM (ONLY_DATABASE_STATS)")
+		case "reindex":
+			return out.line(`REINDEX TABLE ${printObjectName(statement.table)}`)
 	}
 }
 

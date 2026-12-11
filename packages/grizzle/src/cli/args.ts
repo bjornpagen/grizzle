@@ -30,6 +30,7 @@ import type { Declarations, FolderNaming, MigrationName } from "#compiler/plan/m
  *     grizzle migrate <config> [--schema <schema>]
  *     grizzle drift <config> [--schema <schema>]
  *     grizzle vacuum-analyze <config> [--schema <schema>]
+ *     grizzle reindex <config> [--schema <schema>]
  *     grizzle names <config> [--schema <schema>]
  *     grizzle roles <config> [--schema <schema>]
  *     grizzle uninstall <config> [--schema <schema>]
@@ -90,7 +91,8 @@ export type CompileCommand =
 
 /**
  * A command over the committed files alone: `grizzle names`, and the commands that connect, `grizzle migrate`,
- * `grizzle drift`, `grizzle roles` and `grizzle uninstall`, with the installation `--schema` names, or none.
+ * `grizzle drift`, `grizzle vacuum-analyze`, `grizzle reindex`, `grizzle roles` and `grizzle uninstall`, with the
+ * installation `--schema` names, or none.
  */
 export type DeployCommand = {
 	readonly kind: Exclude<CommandName, CompileCommand["kind"]>
@@ -378,6 +380,7 @@ const parsers: {
 	migrate: (rest) => parseDeploy("migrate", rest),
 	drift: (rest) => parseDeploy("drift", rest),
 	"vacuum-analyze": (rest) => parseDeploy("vacuum-analyze", rest),
+	reindex: (rest) => parseDeploy("reindex", rest),
 	names: (rest) => parseDeploy("names", rest),
 	roles: (rest) => parseDeploy("roles", rest),
 	uninstall: (rest) => parseDeploy("uninstall", rest)

@@ -248,6 +248,9 @@ grizzle drift <config> [--schema <schema>]
 grizzle vacuum-analyze <config> [--schema <schema>]
     VACUUM and ANALYZE every table of the installation, freezing its immutable relations' rows, once a load's rows
     have committed
+grizzle reindex <config> [--schema <schema>]
+    rebuild every index of the installation's tables, packing them, once a bulk load's last phase has committed and
+    before vacuum-analyze, with no other session connected
 grizzle names <config> [--schema <schema>]
     each hashed object's PostgreSQL name and what it is
 grizzle roles <config> [--schema <schema>]
@@ -256,13 +259,13 @@ grizzle uninstall <config> [--schema <schema>]
     drop one installation's schemas, with every row they hold, and its roles
 ```
 
-`migrate`, `drift`, `vacuum-analyze`, `names`, `roles` and `uninstall` take the installations the migrations directory commits, and
+`migrate`, `drift`, `vacuum-analyze`, `reindex`, `names`, `roles` and `uninstall` take the installations the migrations directory commits, and
 `--schema` alone, which chooses one of them by its declared name or its PostgreSQL schema, as `generate`'s chooses a
 configured schema: it is accepted only when the directory commits several, and `uninstall`, which drops one
 installation, needs it there, refusing to choose for you (`SchemaChoiceRefused`, a usage error).
 
 A program deploys without spawning the command line: `@bjornpagen/grizzle/deploy` holds `migrate`, `drift`,
-`vacuumAnalyze`, `roles` and `uninstall` as Effects over a `Deployment`, the configuration's `migrations` (absolute),
+`vacuumAnalyze`, `reindex`, `roles` and `uninstall` as Effects over a `Deployment`, the configuration's `migrations` (absolute),
 `rolePrefixBytes`, `planAdvice` and `connection`, and the one committed installation it acts on, named by its declared
 name or its PostgreSQL schema
 (`SchemaChoiceRefused` where the directory commits none of that name); the command line resolves `--schema` and calls
@@ -692,6 +695,28 @@ rows never change, so they are frozen once, as the load ends, and every anti-wra
 visibility map alone. A mutable relation's rows, which a later write may replace, are not frozen. It refuses a table
 the connecting role may not vacuum (42501), where VACUUM alone would warn and skip it. It takes no apply lock and writes
 no row; run it from a load once each phase's batches have committed.
+
+A bulk load's concurrent writers leave its B-trees about half full: writers over disjoint ascending key ranges insert
+into the middle of each index, and PostgreSQL splits a page that is not the rightmost 50/50 (nbtsplitloc.c), so the
+leaves stand near 52% full (qti-pie, 48.6M rows, 16 writers), about twice a packed index's bytes. `grizzle reindex` (and
+`reindex` of `@bjornpagen/grizzle/deploy`, the same Effect) rebuilds every index of the installation's tables as the
+migration identity, which owns them: `REINDEX TABLE` on each table, alone, so each commits by itself and a refusal keeps
+the tables before it rebuilt (stage `reindex`, `ReindexFailed`). A rebuild sorts the rows and fills each leaf to the
+B-tree's fillfactor, 90 (nbtsort.c), whatever order they were loaded in. Every index keeps its oid, its name and its
+definition, a primary, unique or exclusion constraint's, each TOAST table's and each one plan advice names among them,
+so the drift check passes after it. Run it once, after the load's last phase has committed and before `vacuum-analyze`
+and traffic, with no other session connected: it is plain `REINDEX`, not `REINDEX CONCURRENTLY`, which holds SHARE on
+each table while it rebuilds, refusing every write, and ACCESS EXCLUSIVE on each of its indexes until the table's
+statement commits, so a read that plans over the table waits for it (index.c reindex_relation, reindex_index).
+CONCURRENTLY would let reads and writes through, but it builds every index anew under a new oid in about twice the
+time, cannot run inside a transaction block, and skips an exclusion constraint's index with a warning
+(indexcmds.c ReindexRelationConcurrently), leaving that one as the load left it; with no session connected, nothing
+needs what it buys. Each rebuilt index is WAL-logged whole as it is written (wal_level replica), each page an image
+without its free space, so the WAL it writes is about the bytes of the indexes it writes, which each replica replays:
+measured on PostgreSQL 19.0 over 5M rows of 100,000 text-keyed packages loaded by 16 interleaved writers (a primary key
+and a unique key, 542 MB at 53% and 51% leaf density), the rebuild wrote 315 MB of indexes at 90% in 4.6 s and 285 MB
+of WAL, 0.90 bytes of WAL per byte of index written. It refuses a table the
+connecting role may not maintain (42501). It takes no apply lock and writes no row.
 
 Build each `DbLayer` once per process, in module scope. Building it reads the login's served file once and rebuilds what
 runs each of its programs: the parameters' codecs, the rows' readers, the refusal classifier and the prologue, under

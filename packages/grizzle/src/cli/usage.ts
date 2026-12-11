@@ -34,6 +34,9 @@ export const helpText = `Usage:
   grizzle vacuum-analyze <config> [--schema <schema>]
       VACUUM and ANALYZE every table of the installation, freezing its immutable relations' rows, once a load's
       rows have committed
+  grizzle reindex <config> [--schema <schema>]
+      rebuild every index of the installation's tables, packing them, once a bulk load's last phase has
+      committed and before vacuum-analyze, with no other session connected
   grizzle names <config> [--schema <schema>]
       each hashed object's PostgreSQL name and what it is
   grizzle roles <config> [--schema <schema>]
@@ -42,8 +45,8 @@ export const helpText = `Usage:
       drop one installation's schemas, with every row they hold, and its roles
 
 <config> is the configuration file, whose default export is defineConfig({ ... }): an absolute path, or
-one relative to the directory grizzle runs in. migrate, drift, vacuum-analyze, roles and uninstall connect
-with the configuration's connection only. migrate, drift, vacuum-analyze, names, roles and uninstall read the
+one relative to the directory grizzle runs in. migrate, drift, vacuum-analyze, reindex, roles and uninstall connect
+with the configuration's connection only. migrate, drift, vacuum-analyze, reindex, names, roles and uninstall read the
 installations the migrations directory commits, and take --schema alone: one committed installation (its
 declared name or PostgreSQL schema), accepted only when the directory commits several, and required there
 by uninstall.

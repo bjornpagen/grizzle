@@ -323,9 +323,11 @@ Commands: `grizzle generate <config> [--name <name>] [--schema <schema>] [--rena
 (the key of the draft generate makes with those flags: the SHA-256 of every input it reads, which a cache of its
 output keys by; CONTRIBUTING "Drafts and their key"), `grizzle check <config>`, `grizzle migrate
 <config>`, `grizzle drift <config>`, `grizzle vacuum-analyze <config>` (VACUUMs and ANALYZEs every table of the installation, an
-immutable relation's rows frozen, once a load's rows have committed), `grizzle names <config>`, `grizzle roles <config>` (the installation's roles in
+immutable relation's rows frozen, once a load's rows have committed), `grizzle reindex <config>` (rebuilds every index of
+the installation's tables, packed, once a bulk load's last phase has committed and before vacuum-analyze, with no other
+session connected), `grizzle names <config>`, `grizzle roles <config>` (the installation's roles in
 the cluster), `grizzle uninstall <config>` (drops one installation's schemas, every row they hold, and its roles, in
-one transaction); each of these six takes `--schema <schema>`, one committed installation, accepted only when the
+one transaction); each of these seven takes `--schema <schema>`, one committed installation, accepted only when the
 migrations directory commits several, and required there by `uninstall`. Flags come anywhere after the command, as `--flag value`
 or `--flag=value`. A name is lowercase words joined by `_` or `-`, and the folder
 `<ordinal>_<name>` it names fits one file name (NAME_MAX, 255 bytes), or generate refuses it. Without `--name`, a
@@ -753,6 +755,7 @@ by what it found: a read the server refused and a lost connection stop at one st
 | proofs | every folder applied and the catalog is the snapshot's: run grizzle migrate again, which checks it again and records its proofs |
 | sizes | every folder applied and the catalog is the snapshot's: run grizzle migrate again, which states the sizes of the relations counted empty unknown |
 | vacuumAnalyze | each table vacuumed before it, if any, stays vacuumed and analyzed: fix what the server's refusal names (a role that may not vacuum the table, 42501), then run grizzle vacuum-analyze again |
+| reindex | the indexes of each table rebuilt before it, if any, stay rebuilt: fix what the server's refusal names (a role that may not maintain the table, 42501; a session holding a lock on it), then run grizzle reindex again |
 | uninstall | nothing was dropped: revoke or drop what the DETAIL names in the database it names, a grant to a role of the installation made outside it, then run grizzle uninstall again |
 | uninstallRefused | nothing was dropped: fix what the server's refusal names, then run grizzle uninstall again |
 | database | nothing was made or dropped: fix what the server's refusal names (a database of that name standing, a template another session is connected to, a leader streaming from a slot of the database, or the migration identity without CREATEDB), then run it again |
@@ -767,7 +770,8 @@ snapshot could not be built beside the schema to compare; the check changed noth
 the drift check found no drift but could not record its proofs: every folder applied and the catalog is the snapshot's. At
 `sizes`, the tables and indexes pg_class counts empty could not be stated of unknown size after the check: every
 folder applied and the catalog is the snapshot's. At `vacuumAnalyze`, `grizzle vacuum-analyze` could not read the
-installation's tables, vacuum one or state the database's frozen horizon, every table before it vacuumed. At
+installation's tables, vacuum one or state the database's frozen horizon, every table before it vacuumed. At `reindex`,
+`grizzle reindex` could not read the installation's tables or rebuild one's indexes, every table before it rebuilt. At
 `uninstall`, the installation's roles or schemas could not be read, or PostgreSQL refused the one transaction that drops
 them, most often DROP ROLE with 2BP01 while a role holds a privilege or an object in another database, its DETAIL naming
 that database; nothing was dropped. A refusal

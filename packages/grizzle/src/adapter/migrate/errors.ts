@@ -98,6 +98,8 @@ import type {
  *   `sizes`, the sizes of the relations counted empty not stated unknown after the check, the catalog the snapshot's.
  * - `grizzle vacuum-analyze`: `vacuumAnalyze`, a read of the installation's tables, a table's VACUUM or restatement,
  *   or the database's frozen horizon refused, every table before it vacuumed.
+ * - `grizzle reindex`: `reindex`, a read of the installation's tables or a table's REINDEX refused, every table before
+ *   it rebuilt.
  *
  * The stage says where the command stopped, and so, by the command that stopped there, what the database holds (the
  * outcome of cli/report.ts CommandRefused, by the stages of the reasons each command can raise); what the operator does
@@ -128,6 +130,7 @@ type MigrateStage =
 	| "proofs"
 	| "sizes"
 	| "vacuumAnalyze"
+	| "reindex"
 	| "uninstall"
 	| "database"
 	| "orphans"
@@ -176,6 +179,7 @@ export type MigrateFix =
 	| "proofs"
 	| "sizes"
 	| "vacuumAnalyze"
+	| "reindex"
 	| "uninstall"
 	| "uninstallRefused"
 	| "database"
@@ -1431,6 +1435,37 @@ export class VacuumAnalyzeFailed extends Data.TaggedError("VacuumAnalyzeFailed")
 	}
 }
 
+/**
+ * `grizzle reindex` stopped at a step over `schema`'s tables (reindex.ts reindexTarget): `tables`, the read of its
+ * levels' tables; or `table`, the one it names, its REINDEX. Every table rebuilt before it stays rebuilt, each REINDEX
+ * committed alone; the table it stopped at keeps its indexes as they were, its REINDEX rolled back; and a rerun rebuilds
+ * every one again.
+ */
+export class ReindexFailed extends Data.TaggedError("ReindexFailed")<{
+	readonly schema: string
+	readonly step:
+		| { readonly kind: "tables"; readonly failure: StatementFailure }
+		| { readonly kind: "table"; readonly table: ObjectName; readonly failure: StatementFailure }
+}> {
+	get failure(): StatementFailure {
+		return this.step.failure
+	}
+
+	override get message(): string {
+		return `${reindexStepText(this.schema, this.step)}: ${failureText(this.step.failure)}`
+	}
+}
+
+/** What a reindex's failed step could not do, by its step (ReindexFailed). */
+const reindexStepText = (schema: string, step: ReindexFailed["step"]): string => {
+	switch (step.kind) {
+		case "tables":
+			return `the tables of ${schema} could not be read`
+		case "table":
+			return `the indexes of ${step.table.schema}.${step.table.name} could not be rebuilt`
+	}
+}
+
 /** What a vacuum-analyze's failed step could not do, by its step (VacuumAnalyzeFailed). */
 const vacuumAnalyzeStepText = (schema: string, step: VacuumAnalyzeFailed["step"]): string => {
 	switch (step.kind) {
@@ -1563,6 +1598,9 @@ export type ApplyReason =
 /** Why `grizzle vacuum-analyze` stopped (statistics.ts vacuumAnalyzeTargets). */
 export type VacuumAnalyzeReason = ConnectRefused | VacuumAnalyzeFailed
 
+/** Why `grizzle reindex` stopped (reindex.ts reindexTargets). */
+export type ReindexReason = ConnectRefused | ReindexFailed
+
 /** Why `grizzle roles` stopped (uninstall.ts installationRoles). */
 export type RolesReason = ConnectRefused | NamespaceUnread
 
@@ -1582,6 +1620,7 @@ export type DropReason = ConnectRefused | DatabaseUnread | DatabaseRefused | Orp
 export type MigrateReason =
 	| ApplyReason
 	| VacuumAnalyzeReason
+	| ReindexReason
 	| RolesReason
 	| UninstallReason
 	| EnsureReason
@@ -1633,6 +1672,7 @@ const stageOf = {
 	ProofsUnrecorded: "proofs",
 	SizesUnstated: "sizes",
 	VacuumAnalyzeFailed: "vacuumAnalyze",
+	ReindexFailed: "reindex",
 	NamespaceUnread: "uninstall",
 	UninstallRefused: "uninstall",
 	DatabaseUnread: "database",
@@ -1816,6 +1856,8 @@ const fixOf = (reason: MigrateReason): MigrateFix => {
 			return failureFix(reason.failure, "sizes")
 		case "VacuumAnalyzeFailed":
 			return failureFix(reason.failure, "vacuumAnalyze")
+		case "ReindexFailed":
+			return failureFix(reason.failure, "reindex")
 		case "UninstallRefused":
 			return failureFix(reason.failure, uninstallFix(reason.failure))
 		case "DatabaseUnfit":
@@ -1908,6 +1950,7 @@ export class MigrateError<R extends MigrateReason = MigrateReason> extends Data.
 			case "ProofsUnrecorded":
 			case "SizesUnstated":
 			case "VacuumAnalyzeFailed":
+			case "ReindexFailed":
 				return reason.schema
 		}
 	}
@@ -1968,6 +2011,7 @@ export class MigrateError<R extends MigrateReason = MigrateReason> extends Data.
 			case "ProofsUnrecorded":
 			case "SizesUnstated":
 			case "VacuumAnalyzeFailed":
+			case "ReindexFailed":
 			case "NamespaceUnread":
 			case "UninstallRefused":
 			case "DatabaseUnread":
@@ -2011,6 +2055,7 @@ export class MigrateError<R extends MigrateReason = MigrateReason> extends Data.
 			case "ProofsUnrecorded":
 			case "SizesUnstated":
 			case "VacuumAnalyzeFailed":
+			case "ReindexFailed":
 			case "NamespaceUnread":
 			case "UninstallRefused":
 			case "DatabaseUnread":

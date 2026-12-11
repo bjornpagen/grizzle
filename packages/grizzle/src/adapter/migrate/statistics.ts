@@ -177,15 +177,15 @@ export const sizesUnknown = (
 			Effect.mapError((failure) => stopped(new SizesUnstated({ schema, failure })))
 		)
 
-/** A table a vacuum-analyze runs over, as the catalog states it: its oid, as text, and its name. */
+/** A table a vacuum-analyze or a reindex runs over, as the catalog states it: its oid, as text, and its name. */
 interface CatalogTable {
 	readonly oid: string
 	readonly table: ObjectName
 }
 
 /** The tables of the levels' schemas $1 (scopeRelations), each by its oid and its name: the tables a vacuum-analyze
- * vacuums. */
-const tablesOf: CatalogQuery<CatalogTable> = (() => {
+ * vacuums and a reindex rebuilds the indexes of (reindex.ts). */
+export const tablesOf: CatalogQuery<CatalogTable> = (() => {
 	const t = C.fromCte("scope_table", "t")
 	const c = C.from("pg_class", "c")
 	const n = C.from("pg_namespace", "n")

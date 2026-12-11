@@ -19,11 +19,12 @@ import {
  * exactly where the command raises the reason. The oracle is raisedBy, the commands that raise each reason as their
  * code does: migrate every reason of the apply runner (adapter/migrate/apply.ts applyMigrations), drift its target's,
  * its connection's and its drift check's (checkDriftOf), vacuum-analyze its connection's and its tables' read, VACUUM
- * and restatement (adapter/migrate/statistics.ts vacuumAnalyzeTargets), roles its connection's and its read of the cluster's roles
+ * and restatement (adapter/migrate/statistics.ts vacuumAnalyzeTargets), reindex its connection's, its tables' read and
+ * REINDEX (adapter/migrate/reindex.ts reindexTargets), roles its connection's and its read of the cluster's roles
  * (adapter/migrate/uninstall.ts installationRoles), uninstall those and its apply locks' and its transaction's
  * (uninstallTargets), and none a deployment's database's alone (adapter/migrate/database.ts).
  */
-const commands = ["migrate", "drift", "vacuum-analyze", "roles", "uninstall"] as const
+const commands = ["migrate", "drift", "vacuum-analyze", "reindex", "roles", "uninstall"] as const
 
 type Command = (typeof commands)[number]
 
@@ -32,6 +33,7 @@ const stopOf: { readonly [C in Command]: string } = {
 	migrate: "MigrateStopped",
 	drift: "DriftStopped",
 	"vacuum-analyze": "VacuumAnalyzeStopped",
+	reindex: "ReindexStopped",
 	roles: "RolesStopped",
 	uninstall: "UninstallStopped"
 }
@@ -90,6 +92,7 @@ const raisedBy: { readonly [T in MigrateReason["_tag"]]: ReadonlyArray<Command> 
 	ProofsUnrecorded: applies,
 	SizesUnstated: applies,
 	VacuumAnalyzeFailed: ["vacuum-analyze"],
+	ReindexFailed: ["reindex"],
 	OrphansUnadopted: applies,
 	DatabaseUnread: none,
 	DatabaseUnfit: none,

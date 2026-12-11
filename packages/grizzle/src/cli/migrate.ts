@@ -16,10 +16,12 @@ import type {
 	EnsureReason,
 	MigrateError,
 	MigrateReason,
+	ReindexReason,
 	RolesReason,
 	UninstallReason
 } from "#adapter/migrate/errors.ts"
 import { type CommittedTarget, committedInput } from "#adapter/migrate/input.ts"
+import { type ReindexReport, reindexTargets } from "#adapter/migrate/reindex.ts"
 import type { MigrationConnection } from "#adapter/migrate/session.ts"
 import { type VacuumAnalyzeReport, vacuumAnalyzeTargets } from "#adapter/migrate/statistics.ts"
 import {
@@ -50,6 +52,7 @@ import {
 	type Ran,
 	RolesStopped,
 	ran,
+	ReindexStopped,
 	refused,
 	UninstallStopped
 } from "#cli/report.ts"
@@ -87,6 +90,7 @@ const taken: {
 	migrate: unabandoned,
 	drift: unabandoned,
 	"vacuum-analyze": unabandoned,
+	reindex: unabandoned,
 	roles: Result.succeed,
 	uninstall: Result.succeed
 }
@@ -257,6 +261,25 @@ export const vacuumAnalyze = Effect.fn("vacuumAnalyze")(function* (
 })
 
 /**
+ * `grizzle reindex` over `deployment`'s installation `schema`: every index of its levels' tables rebuilt, one table's
+ * REINDEX at a time, as the migration identity, which owns them (adapter/migrate/reindex.ts reindexTargets). A bulk load
+ * runs it once, after its last phase has committed and before vacuumAnalyze, with no writer or reader connected: the
+ * concurrent writers of a load leave each B-tree's leaves about half full, and the rebuild packs them. It reads the
+ * committed files and parses none, takes no apply lock and writes no row.
+ */
+export const reindex = Effect.fn("reindex")(function* (
+	deployment: Deployment,
+	schema: string
+): Effect.fn.Return<
+	ReadonlyArray<ReindexReport>,
+	DeploymentError<ReindexReason>,
+	FileSystem.FileSystem | Path.Path
+> {
+	const { connection, installations } = yield* opened(deployment, "reindex", schema)
+	return yield* reindexTargets({ connection, targets: Arr.map(installations, targetOf) })
+})
+
+/**
  * `grizzle roles` over `deployment`'s installation `schema`: the installation's PostgreSQL roles in the cluster, under the connection's role prefix (adapter/migrate/uninstall.ts installationRoles).
  */
 export const roles = Effect.fn("roles")(function* (
@@ -400,6 +423,22 @@ export const deployCommand = Effect.fn("deployCommand")(function* (
 					Arr.flatten(vacuumed),
 					(v) =>
 						`grizzle vacuum-analyze: ${v.schema} vacuumed and analyzed ${v.vacuumed.length} table${v.vacuumed.length === 1 ? "" : "s"}`
+				),
+				[]
+			)
+		}
+		case "reindex": {
+			const rebuilt = yield* Effect.forEach(schemas, (schema) =>
+				Effect.catchTag(reindex(config, schema), "MigrateError", (error) =>
+					refused(new ReindexStopped({ error }))
+				)
+			)
+			return ran(
+				exitCodes.ok,
+				Arr.map(
+					Arr.flatten(rebuilt),
+					(r) =>
+						`grizzle reindex: ${r.schema} rebuilt the indexes of ${r.reindexed.length} table${r.reindexed.length === 1 ? "" : "s"}`
 				),
 				[]
 			)

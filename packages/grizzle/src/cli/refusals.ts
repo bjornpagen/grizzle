@@ -259,6 +259,8 @@ export const migrateFix: Readonly<Record<MigrateFix, string>> = {
 		"every folder applied and the catalog is the snapshot's: run grizzle migrate again, which states the sizes of the relations counted empty unknown",
 	vacuumAnalyze:
 		"each table vacuumed before it, if any, stays vacuumed and analyzed: fix what the server's refusal names (a role that may not vacuum the table, 42501), then run grizzle vacuum-analyze again",
+	reindex:
+		"the indexes of each table rebuilt before it, if any, stay rebuilt: fix what the server's refusal names (a role that may not maintain the table, 42501; a session holding a lock on it), then run grizzle reindex again",
 	uninstall:
 		"nothing was dropped: revoke or drop what the DETAIL names in the database it names, a grant to a role of the installation made outside it, then run grizzle uninstall again",
 	uninstallRefused:

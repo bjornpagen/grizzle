@@ -224,6 +224,7 @@ export const commandNames = [
 	"migrate",
 	"drift",
 	"vacuum-analyze",
+	"reindex",
 	"names",
 	"roles",
 	"uninstall"
@@ -270,6 +271,7 @@ export const commandFlags: { readonly [C in CommandName]: Flags } = {
 	migrate: deployFlags,
 	drift: deployFlags,
 	"vacuum-analyze": deployFlags,
+	reindex: deployFlags,
 	names: deployFlags,
 	roles: deployFlags,
 	uninstall: deployFlags

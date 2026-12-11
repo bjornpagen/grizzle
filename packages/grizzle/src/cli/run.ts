@@ -22,6 +22,7 @@ import {
 	type Ran,
 	type RanReport,
 	type RefusedReport,
+	type ReindexStopped,
 	type RolesStopped,
 	ran,
 	type UninstallStopped
@@ -95,6 +96,7 @@ const reasonLines = (e: MigrateError): ReadonlyArray<string> => {
 		case "ProofsUnrecorded":
 		case "SizesUnstated":
 		case "VacuumAnalyzeFailed":
+		case "ReindexFailed":
 		case "NamespaceUnread":
 		case "UninstallRefused":
 		case "DatabaseUnread":
@@ -130,6 +132,13 @@ const vacuumAnalyzeLines: { readonly [O in VacuumAnalyzeStopped["outcome"]]: str
 		"No row was written; each table vacuumed before the refusal, if any, stays vacuumed and analyzed, and a rerun vacuums every one again."
 }
 
+/** The outcome line of each outcome a refused `grizzle reindex` can leave. */
+const reindexLines: { readonly [O in ReindexStopped["outcome"]]: string } = {
+	nothingReindexed: "No index was rebuilt; the database is unchanged.",
+	partlyReindexed:
+		"No row was written; the indexes of each table rebuilt before the refusal, if any, stay rebuilt, the refused table's are as they were, and a rerun rebuilds every one again."
+}
+
 /** The outcome line of each outcome a refused `grizzle roles` can leave. */
 const rolesLines: { readonly [O in RolesStopped["outcome"]]: string } = {
 	unchanged: "Nothing was changed; roles reads the cluster's roles and writes nothing."
@@ -150,6 +159,8 @@ const renderRefused = (e: CommandRefused): ReadonlyArray<string> => {
 			return renderDrift(stop)
 		case "VacuumAnalyzeStopped":
 			return renderVacuumAnalyze(stop)
+		case "ReindexStopped":
+			return renderReindex(stop)
 		case "RolesStopped":
 			return renderRoles(stop)
 		case "UninstallStopped":
@@ -168,6 +179,10 @@ const renderDrift = (stop: DriftStopped): ReadonlyArray<string> =>
 /** A refused `grizzle vacuum-analyze`'s report. */
 const renderVacuumAnalyze = (stop: VacuumAnalyzeStopped): ReadonlyArray<string> =>
 	renderMigrateError("vacuum-analyze", stop.error, vacuumAnalyzeLines[stop.outcome])
+
+/** A refused `grizzle reindex`'s report. */
+const renderReindex = (stop: ReindexStopped): ReadonlyArray<string> =>
+	renderMigrateError("reindex", stop.error, reindexLines[stop.outcome])
 
 /** A refused `grizzle roles`'s report. */
 const renderRoles = (stop: RolesStopped): ReadonlyArray<string> =>

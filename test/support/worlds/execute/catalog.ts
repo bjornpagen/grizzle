@@ -211,6 +211,7 @@ export const failedFolder = (error: MigrateError): Option.Option<string> => {
 		case "ProofsUnrecorded":
 		case "SizesUnstated":
 		case "VacuumAnalyzeFailed":
+		case "ReindexFailed":
 		case "NamespaceUnread":
 		case "UninstallRefused":
 		case "DatabaseUnread":

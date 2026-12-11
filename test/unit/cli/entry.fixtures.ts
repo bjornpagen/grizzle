@@ -92,12 +92,20 @@ export const probedBin = (checkout: string, argv: ReadonlyArray<string>) =>
 
 /**
  * The commands that read only the committed migrations directory (cli/migrate.ts deployCommand), each over the
- * configuration file probedDeploy writes: names, which connects nowhere, and the five that connect, each refused at
+ * configuration file probedDeploy writes: names, which connects nowhere, and the six that connect, each refused at
  * the configuration's connection, which throws, once its command's module is loaded.
  */
 export const deployLineGen: Gen<ReadonlyArray<string>> = (source) => [
 	source.draw(
-		element(["names", "migrate", "drift", "vacuum-analyze", "roles", "uninstall"] as const)
+		element([
+			"names",
+			"migrate",
+			"drift",
+			"vacuum-analyze",
+			"reindex",
+			"roles",
+			"uninstall"
+		] as const)
 	),
 	"grizzle.config.ts"
 ]

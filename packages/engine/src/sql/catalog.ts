@@ -695,6 +695,20 @@ export interface DatabaseStats {
 	readonly kind: "databaseStats"
 }
 
+/**
+ * REINDEX TABLE of one table, `table`: every index of it and of its TOAST table rebuilt from its rows, each under its
+ * own name and oid with its definition unchanged, a fresh B-tree's leaves packed to its fillfactor (index.c
+ * reindex_relation, reindex_index). Plain, not CONCURRENTLY: it holds SHARE on the table, which refuses every write, and
+ * ACCESS EXCLUSIVE on each index it rebuilt until it commits, which refuses every read that plans over the table; and it
+ * rebuilds an exclusion constraint's index, which CONCURRENTLY skips with a warning (indexcmds.c
+ * ReindexRelationConcurrently), leaving it as the load left it. It runs alone, so it commits and ends its locks before
+ * the next table's (adapter/migrate/reindex.ts reindexTargets).
+ */
+export interface Reindex {
+	readonly kind: "reindex"
+	readonly table: ObjectName
+}
+
 /** Every statement of the catalog language: what sql/emit.ts emitCatalog emits. */
 export type CatalogStatement =
 	| CatalogSelect
@@ -706,6 +720,7 @@ export type CatalogStatement =
 	| Listen
 	| Vacuum
 	| DatabaseStats
+	| Reindex
 
 /** A pg_catalog type, not an array. */
 export const catalogType = (name: CatalogTypeName): CatalogCast => ({ name, array: false })

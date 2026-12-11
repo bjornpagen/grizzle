@@ -4,6 +4,7 @@ import type {
 	VacuumAnalyzeReason,
 	DriftReason,
 	MigrateError,
+	ReindexReason,
 	RolesReason,
 	StageOf,
 	UninstallReason
@@ -98,6 +99,19 @@ const vacuumAnalyzeOutcome: { readonly [S in StageOf<VacuumAnalyzeReason>]: Vacu
 		vacuumAnalyze: "partlyVacuumed"
 	}
 
+/**
+ * What the database holds after a refused `grizzle reindex`, which writes no row: no index rebuilt, where it never
+ * connected (`nothingReindexed`), or the indexes of the tables before the step it stopped at rebuilt, none where it
+ * stopped reading them (`partlyReindexed`).
+ */
+type ReindexOutcome = "nothingReindexed" | "partlyReindexed"
+
+/** The outcome of each stage a reason of `grizzle reindex` stops at. */
+const reindexOutcome: { readonly [S in StageOf<ReindexReason>]: ReindexOutcome } = {
+	connect: "nothingReindexed",
+	reindex: "partlyReindexed"
+}
+
 /** The outcome of each stage a reason of `grizzle drift` stops at. */
 const driftOutcome: { readonly [S in StageOf<DriftReason>]: DriftOutcome } = {
 	connect: "nothingChecked",
@@ -167,6 +181,20 @@ export class VacuumAnalyzeStopped extends Data.TaggedError("VacuumAnalyzeStopped
 	}
 }
 
+/** `grizzle reindex` stopped, for one of the reasons it can raise. */
+export class ReindexStopped extends Data.TaggedError("ReindexStopped")<{
+	readonly error: MigrateError<ReindexReason>
+}> {
+	/** What the database holds now, by the stage it stopped at. */
+	get outcome(): ReindexOutcome {
+		return reindexOutcome[this.error.stage]
+	}
+
+	override get message(): string {
+		return `grizzle reindex: ${this.error.message}`
+	}
+}
+
 /** `grizzle roles` stopped, for one of the reasons it can raise. */
 export class RolesStopped extends Data.TaggedError("RolesStopped")<{
 	readonly error: MigrateError<RolesReason>
@@ -200,6 +228,7 @@ export type CommandStop =
 	| MigrateStopped
 	| DriftStopped
 	| VacuumAnalyzeStopped
+	| ReindexStopped
 	| RolesStopped
 	| UninstallStopped
 
