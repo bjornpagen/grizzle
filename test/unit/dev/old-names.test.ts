@@ -7,8 +7,9 @@
  * spells it (PostgreSQL's, Effect's tracer's, the testing library's, the command-line generator's OpenAPI contract).
  * The documents (README, CONTRIBUTING, SKILL and docs/), the root's configurations, the tests, the benchmarks,
  * the scripts and the packages' sources are read whole, so a program a test builds as a string is held as a module
- * is; the codemod that rewrites a consumer's old spellings (scripts/dev/star-imports.sh and its plugin) is no file of
- * the scan, since spelling them is its job.
+ * is; the scripts that rewrite a consumer's old spellings (the codemod, scripts/dev/star-imports.sh and its plugin,
+ * and consumer-dump's restates, scripts/consumer-dump.sh and scripts/consumer-dump/) are no file of the scan, since
+ * spelling them is their job.
  *
  * Oracle: the specification, the old spellings Bjorn's cutover deletes, read over the checkout's files.
  */

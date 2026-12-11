@@ -359,14 +359,16 @@ const rootFiles = [
 
 /**
  * The files the scan reads: the documents, the root's configurations and manifest, the tests, the benchmarks, the
- * scripts and the packages' sources and manifests; the scan's own modules apart, and the codemod that rewrites a
- * consumer's old spellings (scripts/dev/star-imports.sh and its plugin), since spelling them is its job.
+ * scripts and the packages' sources and manifests; the scan's own modules apart, and the two scripts that rewrite a
+ * consumer's old spellings, the codemod (scripts/dev/star-imports.sh and its plugin) and consumer-dump's restates
+ * (scripts/consumer-dump.sh and scripts/consumer-dump/), since spelling them is their job.
  */
 const scanned = (file: string): boolean =>
 	Arr.contains<string>(rootFiles, file) ||
 	(!Arr.some(Str.split(file, "/"), (segment) => Str.startsWith(".")(segment)) &&
 		!Str.startsWith("test/unit/dev/old-names.")(file) &&
 		!Str.startsWith("scripts/dev/star-imports")(file) &&
+		!Str.startsWith("scripts/consumer-dump")(file) &&
 		(regex("^(?:test|bench|scripts|packages/cli-generator/test)/.+\\.(?:tsx?|sh)$").test(file) ||
 			isSource(file) ||
 			regex("^packages/[^/]+/package\\.json$").test(file) ||

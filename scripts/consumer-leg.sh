@@ -4,16 +4,20 @@
 # Every train gate runs it beside its tiers (main's ruling, 2026-11-26): train B landed on main and broke qti-pie's
 # pantry generate, an internal compiler error grizzle's own suite never met (write/insert/stamp.ts stampedInput, "a
 # public heading of 1 columns, not 0", edullm's Q15), so a landing is held to its consumers' generate as to its tests.
-# Each consumer is a fresh clone of its local hub at the commit named (~/.cache/grizzle-release/bin/consumer-copy.sh
-# --from-hub), or a copy of a car's checkout, a commit no hub holds (metis's joint pin, consumer-cars.txt), its
-# dependencies installed offline, kept as the pristine copy of that commit and copied again for each
-# run by reflink (never hardlinks). The grizzle commit's tree (a detached worktree, its toolchain submodule beside it)
-# is laid over the copy's vendored grizzle, the copy checked current (consumer-check.sh), and `grizzle generate` run for
-# each of the consumer's configs (CONSUMERS below), each a fresh draft, every migrations folder beside it set aside, so
-# no snapshot of another format is read. Each consumer's generates run as one systemd unit of their own in
-# grizzle.slice, grizzle-consumer-leg-<consumer>-<the commit's first 8 hex digits>-<this run's pid>, Type=exec and MemoryMax=24G, the
-# consumers at once; each config's verdict prints as its consumer's unit ends: pass, or FAIL and the end of its log.
-# Logs: ${XDG_STATE_HOME:-~/.local/state}/grizzle-consumer-leg/<UTC start>/. It exits 1 when any config fails.
+# Each consumer is copied fresh by scripts/consumer-copy.sh, from its local hub (~/.local/var/hub/<consumer>.git) at the
+# commit named, or from a car's checkout's store at its HEAD, a commit no hub holds (metis's joint pin): the commit's
+# tree with every submodule at its gitlink, nested ones included, archived, never cloned or checked out. The grizzle
+# commit's tree (consumer-copy.sh of this repository's store, its toolchain submodule beside it) is laid over every
+# vendored grizzle the copy lists (metis's and den's alike), the copy installed at the consumer's lockfile
+# (--frozen-lockfile), and `grizzle generate` run for each of the consumer's configs, each a fresh draft, every
+# migrations folder beside it set aside, so no snapshot of another format is read. A consumer's configs are every
+# grizzle.config.ts and grizzle.<name>.config.ts its copy holds outside node_modules and its vendored grizzles, read
+# off the tree, never a list kept here. Each consumer's copy, install and generates run as one systemd unit of their
+# own in grizzle.slice, grizzle-consumer-leg-<consumer>-<the commit's first 8 hex digits>-<this run's pid>, Type=exec
+# and MemoryMax=24G, the consumers at once; each config's verdict prints as its consumer's unit ends: pass, or FAIL and
+# the end of its log. A consumer's copy is deleted once every config passed and kept for reading when one fails.
+# Logs: ${XDG_STATE_HOME:-~/.local/state}/grizzle-consumer-leg/<UTC start>/. Copies and grizzle trees:
+# ${XDG_CACHE_HOME:-~/.cache}/grizzle-consumer-leg, a cache made again when missing. It exits 1 when any config fails.
 set -u
 usage() {
 	echo "usage: scripts/consumer-leg.sh <grizzle commit> <consumer>@<commit or trunk>|<consumer>=<car checkout>..." >&2
@@ -25,86 +29,74 @@ commit=$(git rev-parse --verify --quiet "$1^{commit}") || {
 	exit 2
 }
 shift
-bin="$HOME/.cache/grizzle-release/bin"
+here=$(dirname "$(readlink -f "$0")")
+store=$(git rev-parse --path-format=absolute --git-common-dir)
 hubs="$HOME/.local/var/hub"
 base="${XDG_CACHE_HOME:-$HOME/.cache}/grizzle-consumer-leg"
 logs="${XDG_STATE_HOME:-$HOME/.local/state}/grizzle-consumer-leg/$(date -u +%Y%m%dT%H%M%SZ)"
-mkdir -p "$base/pristine" "$base/runs" "$logs"
+mkdir -p "$base/runs" "$logs"
 
-# CONSUMERS: each consumer's vendored grizzle, then the configs a train generates of it (main's list: qti-pie's pantry
-# and its ledger's result composition; metis's generate configs, the qti-pie and den it vendors among them).
-consumer_of() {
-	case $1 in
-	qti-pie) echo "vendor/grizzle packages/pantry/grizzle.config.ts packages/ledger/grizzle.result.config.ts" ;;
-	metis) echo "vendor/grizzle packages/database/grizzle.config.ts packages/key-entry/grader/grizzle.config.ts packages/database/integration/suite/grizzle.config.ts vendor/den/packages/den/integration/slice/grizzle.config.ts vendor/qti-pie/packages/pantry/grizzle.config.ts vendor/qti-pie/packages/ledger/grizzle.result.config.ts" ;;
-	*) return 1 ;;
-	esac
-}
-
-# The grizzle commit's tree, once for every consumer: a detached worktree with its toolchain submodule.
+# The grizzle commit's tree, once for every consumer and run: made beside its place and renamed into it whole, so a
+# tree cut short is never taken for a made one.
 tree="$base/grizzle-$commit"
 if [ ! -d "$tree" ]; then
-	git worktree add --quiet --detach --force "$tree" "$commit" > "$logs/grizzle.log" 2>&1 &&
-		git -C "$tree" submodule --quiet update --init >> "$logs/grizzle.log" 2>&1 || {
+	making="$tree.making-$$"
+	if ! "$here/consumer-copy.sh" "$store" "$commit" "$making" > "$logs/grizzle.log" 2>&1; then
 		echo "consumer-leg: the tree of $commit could not be made: $(tail -3 "$logs/grizzle.log")" >&2
+		[ ! -e "$making" ] || rm -r -- "$making"
 		exit 1
-	}
+	fi
+	mv -T "$making" "$tree" 2> /dev/null || rm -r -- "$making"
 fi
 
-# leg <consumer> <commit>: the consumer's run copy made, the tree laid over it, checked, and each config generated, as
-# the consumer's unit; its verdicts printed; its status returned.
+# leg <consumer> <commit, trunk or checkout>: the consumer's copy made, the tree laid over it, installed, and each config
+# generated, as the consumer's unit; its verdicts printed; its status returned.
 leg() {
-	local consumer=$1 rev=$2 specs vendored configs sha pristine work unit
-	specs=$(consumer_of "$consumer") || {
-		echo "FAIL $consumer: no configs are named for it (consumer-leg.sh CONSUMERS)"
-		return 1
-	}
-	read -r vendored configs <<< "$specs"
-	local from=(--from-hub "$consumer")
+	local consumer=$1 rev=$2 from sha work unit
 	if [ -d "$rev" ]; then
-		sha=$(git -C "$rev" rev-parse --verify --quiet HEAD) || {
+		if ! from=$(git -C "$rev" rev-parse --path-format=absolute --git-common-dir 2> /dev/null) ||
+			! sha=$(git -C "$rev" rev-parse --verify --quiet HEAD); then
 			echo "FAIL $consumer: $rev is no checkout"
 			return 1
-		}
-		from=("$rev")
-	else
-		if [ "$rev" = trunk ]; then rev=HEAD; fi
-		sha=$(git -C "$hubs/$consumer.git" rev-parse --verify --quiet "$rev^{commit}") || {
-			echo "FAIL $consumer: $rev names no commit of its hub"
-			return 1
-		}
-		from+=("$sha")
-	fi
-	pristine="$base/pristine/$consumer-$sha"
-	if [ ! -d "$pristine" ]; then
-		# made beside it and renamed into place whole, so a copy cut short is never taken for a pristine one
-		local making="$pristine.making-$$"
-		rm -rf "$making"
-		if ! { "$bin/consumer-copy.sh" "${from[@]}" "$making" > "$logs/$consumer-copy.log" 2>&1 &&
-			(cd "$making" && pnpm install --frozen-lockfile --offline --silent) >> "$logs/$consumer-copy.log" 2>&1; }; then
-			rm -rf "$making"
-			echo "FAIL $consumer@$sha: its copy could not be made: $(tail -3 "$logs/$consumer-copy.log")"
-			return 1
 		fi
-		mv -T "$making" "$pristine" 2> /dev/null || rm -rf "$making"
+	else
+		from="$hubs/$consumer.git"
+		if [ "$rev" = trunk ]; then rev=HEAD; fi
+		sha=$(git --git-dir="$from" rev-parse --verify --quiet "$rev^{commit}") || {
+			echo "FAIL $consumer: $rev names no commit of its hub ($from)"
+			return 1
+		}
 	fi
 	work="$base/runs/$(basename "$logs")-$consumer"
-	cp -a --reflink=auto "$pristine" "$work"
 	unit="grizzle-consumer-leg-$consumer-${commit:0:8}-$$"
-	# shellcheck disable=SC2016 # the script reaches the unit's shell as its text, its arguments as $1 and on
-	systemd-run --user --quiet --wait --collect --slice=grizzle.slice -u "$unit" -p Type=exec -p MemoryMax=24G \
-		--working-directory="$work" -E PATH="$PATH" ${TMPDIR:+-E TMPDIR="$TMPDIR"} \
+	# The script reaches the unit's shell as its text, its arguments as $1 and on; --expand-environment=no, since
+	# systemd would otherwise read each ${...} in it as a variable of its own (an array's "${a[@]}" came out empty).
+	# shellcheck disable=SC2016
+	systemd-run --user --quiet --wait --collect --expand-environment=no --slice=grizzle.slice -u "$unit" -p Type=exec \
+		-p MemoryMax=24G \
+		--working-directory="$base/runs" -E PATH="$PATH" ${TMPDIR:+-E TMPDIR="$TMPDIR"} \
 		-p StandardOutput="append:$logs/$consumer.log" -p StandardError="append:$logs/$consumer.log" -- \
 		/bin/bash -c '
 			set -u
-			tree=$1 vendored=$2 logs=$3 consumer=$4 commit=$5 check=$6
-			root=$PWD
-			shift 6
-			rsync -a --delete --exclude=node_modules --exclude=.jj --exclude=.git "$tree/" "$vendored/" || exit 3
-			echo "edits=$vendored = grizzle $commit; migrations folders beside each config set aside (fresh draft)" >> .consumer-provenance
-			"$check" . || exit 4
+			copy=$1 from=$2 sha=$3 work=$4 tree=$5 logs=$6 consumer=$7 commit=$8
+			"$copy" "$from" "$sha" "$work" || exit 3
+			cd "$work" || exit 3
+			# Every vendored grizzle, the outermost first: the one whose command line generates.
+			grizzles=$(awk "\$2 == \"grizzle\" { print length(\$1), \$1 }" .consumer-gitlinks | sort -n | cut -d" " -f2)
+			[ -n "$grizzles" ] || { echo "$consumer vendors no grizzle"; exit 3; }
+			for vendored in $grizzles; do
+				rsync -a --delete --exclude=/.consumer-gitlinks "$tree/" "$vendored/" || exit 3
+			done
+			echo "consumer $consumer $sha, grizzle $commit laid over: $grizzles" > .consumer-provenance
+			# Every config the tree holds, outside node_modules and its vendored grizzles (their own test configs).
+			prune=()
+			for vendored in $grizzles; do prune+=(-path "./$vendored" -prune -o); done
+			configs=(-name grizzle.config.ts -o -name "grizzle.*.config.ts")
+			find . -name node_modules -prune -o "${prune[@]}" -type f "(" "${configs[@]}" ")" -print | cut -c3- | sort > "$logs/$consumer.configs"
+			[ -s "$logs/$consumer.configs" ] || { echo "$consumer holds no grizzle config"; exit 3; }
+			pnpm install --frozen-lockfile --silent || exit 4
 			failed=0
-			for config in "$@"; do
+			while read -r config; do
 				dir=$(dirname "$config")
 				label=$(echo "$config" | tr / _)
 				find "$dir" -maxdepth 5 -name node_modules -prune -o -name snapshot.json -print | while read -r snapshot; do
@@ -113,17 +105,17 @@ leg() {
 				done
 				mkdir -p "$logs/xdg-$consumer-$label"
 				(cd "$dir" && XDG_CACHE_HOME="$logs/xdg-$consumer-$label" node --disable-proto=delete \
-					"$root/$vendored/packages/grizzle/src/cli/bin.ts" generate "$(basename "$config")" --name leg) \
-					> "$logs/gen-$consumer-$label.log" 2>&1
+					"$work/$(echo "$grizzles" | head -1)/packages/grizzle/src/cli/bin.ts" generate "$(basename "$config")" --name leg) \
+					> "$logs/gen-$consumer-$label.log" 2>&1 < /dev/null
 				status=$?
 				echo "$config: exit $status" >> "$logs/$consumer.verdicts"
 				[ "$status" -eq 0 ] || failed=1
-			done
+			done < "$logs/$consumer.configs"
 			exit "$failed"
-		' leg "$tree" "$vendored" "$logs" "$consumer" "$commit" "$bin/consumer-check.sh" $configs < /dev/null # configs split by design
+		' leg "$here/consumer-copy.sh" "$from" "$sha" "$work" "$tree" "$logs" "$consumer" "$commit" < /dev/null
 	local status=$?
 	local config label
-	for config in $configs; do
+	while read -r config; do
 		label=$(echo "$config" | tr / _)
 		if grep -q -F -x "$config: exit 0" "$logs/$consumer.verdicts" 2> /dev/null; then
 			echo "pass $consumer@${sha:0:12} $config"
@@ -131,8 +123,13 @@ leg() {
 			echo "FAIL $consumer@${sha:0:12} $config"
 			tail -n 15 "$logs/gen-$consumer-$label.log" 2> /dev/null | sed 's/^/    /'
 		fi
-	done
-	[ "$status" -eq 0 ] || tail -n 5 "$logs/$consumer.log" | sed 's/^/  unit: /'
+	done < <(cat "$logs/$consumer.configs" 2> /dev/null)
+	if [ "$status" -eq 0 ]; then
+		rm -r -- "$work"
+	else
+		tail -n 5 "$logs/$consumer.log" | sed 's/^/  unit: /'
+		echo "  copy kept: $work"
+	fi
 	return "$status"
 }
 

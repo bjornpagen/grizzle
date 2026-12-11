@@ -40,6 +40,10 @@
 		"scripts/dev/star-imports-plugin.ts",
 		// The plan law of a navigation change, run by path over two generated folders (its module's doc).
 		"scripts/dev/plan-census.ts",
+		// consumer-dump.sh's rewriters of a consumer copy's sources, which it runs by path (scripts/consumer-dump.sh restate).
+		"scripts/consumer-dump/restate-fold.mjs",
+		"scripts/consumer-dump/restate-logic.mjs",
+		"scripts/consumer-dump/restate-role.mjs",
 		"oxlint.ast.config.ts",
 		// The runner config, which toolchain-test loads by its path at the package root, and the test modules it includes.
 		"test.config.ts",

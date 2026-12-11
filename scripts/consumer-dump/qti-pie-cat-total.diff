@@ -1,0 +1,1142 @@
+diff -u a/packages/pantry/src/grammar/install.ts b/packages/pantry/src/grammar/install.ts
+--- a/packages/pantry/src/grammar/install.ts
++++ b/packages/pantry/src/grammar/install.ts
+@@ -489,7 +489,7 @@
+ /**
+  * A content position of an automaton, a slot of its model's `ModelPositions` count.
+  */
+-const familyPosition = g.slot(g.closedId(Position), g.fin(ModelPositions, "positions"));
++const familyPosition = g.slot(g.closedId(Position), g.slots(ModelPositions, "positions"));
+ 
+ /**
+  * `AdmissionIn`: (map, child) → position, each admission map's children at their positions in
+@@ -1059,7 +1059,7 @@
+ /**
+  * A slot of an attribute model, a slot of its `AttributeSlots` count.
+  */
+-const modelSlot = g.slot(g.closedId(AttributeSlot), g.fin(AttributeSlots, "slots"));
++const modelSlot = g.slot(g.closedId(AttributeSlot), g.slots(AttributeSlots, "slots"));
+ 
+ /**
+  * `AttributeGrammar`: (model, name) → (slot, domain, use), each attribute a model admits: its slot
+@@ -1566,7 +1566,7 @@
+   "CnForm",
+   {
+     form: g.closedId(CnPartForm),
+-    part: g.slot(g.closedId(CnPart), g.fin(CnParts, "parts")),
++    part: g.slot(g.closedId(CnPart), g.slots(CnParts, "parts")),
+     type: g.closedId(CnType),
+   },
+   ["type", "part"],
+diff -u a/packages/pantry/src/qti/attributes.ts b/packages/pantry/src/qti/attributes.ts
+--- a/packages/pantry/src/qti/attributes.ts
++++ b/packages/pantry/src/qti/attributes.ts
+@@ -241,15 +241,8 @@
+     },
+     ["package", "path", "start", "name"],
+     (a) => {
+-      const domain = AttributeGrammar.at(
+-        "domain",
+-        AttributeModelOf.at("model", a.governor),
+-        a.name,
+-      );
+-      const leading = g.Logic.and([
+-        LeadingMembers.has(domain),
+-        g.Text.matches(a.lexical, LeadingMembers.at("pattern", domain)),
+-      ]);
++      const model = AttributeModelOf.at("model", a.governor);
++      const domain = AttributeGrammar.at("domain", model, a.name);
+       const leadingClass = LeadingMembers.at("whiteSpace", domain);
+       const normalized = (whiteSpace: typeof leadingClass) =>
+         g.Logic.cond(
+@@ -262,14 +255,29 @@
+           ),
+         );
+ 
+-      const value = g.Logic.cond(
+-        leading,
+-        normalized(leadingClass),
+-        g.Logic.cond(
+-          ValueDomainOf.has(domain),
+-          normalized(ValueDomainOf.at("whiteSpace", domain)),
+-          a.lexical,
+-        ),
++      const declared = g.Logic.when(
++        ValueDomainOf.has(domain),
++        () => normalized(ValueDomainOf.at("whiteSpace", domain)),
++        a.lexical,
++      );
++      /**
++       * An unadmitted name's otherwise, its lexical form, is dead by law AL1 admission, which refuses
++       * its row.
++       */
++      const value = g.Logic.when(
++        AttributeGrammar.has(model, a.name),
++        () =>
++          g.Logic.when(
++            LeadingMembers.has(domain),
++            () =>
++              g.Logic.cond(
++                g.Text.matches(a.lexical, LeadingMembers.at("pattern", domain)),
++                normalized(leadingClass),
++                declared,
++              ),
++            declared,
++          ),
++        a.lexical,
+       );
+ 
+       return {
+@@ -412,9 +420,16 @@
+   n: g.RowScalars<typeof Node>,
+   name: (typeof AttributeName.handles)[number],
+ ) =>
+-  g.Bit.subset(
+-    g.Bit.singleton(AttributeGrammar.at("slot", AttributeModelOf.at("model", n.governor), name)),
+-    n.attrs,
++  g.Logic.whenHolds(
++    AttributeGrammar.has(AttributeModelOf.at("model", n.governor), name),
++    () =>
++      g.Bit.subset(
++        g.Bit.singleton(
++          AttributeGrammar.at("slot", AttributeModelOf.at("model", n.governor), name),
++        ),
++        n.attrs,
++      ),
++    false,
+   );
+ 
+ /**
+@@ -513,6 +528,23 @@
+   g.Bit.subset(g.Bit.singleton(a.name), AttributeGrammar.row(attributeModelOf(a)));
+ 
+ /**
++ * The guard of a read at an attribute's `AttributeGrammar` key: whether its element's governor's
++ * model admits its name, {@link admitted} as the key's own `has`.
++ *
++ * @param a - The row.
++ * @returns The guard.
++ */
++const admits = (a: NamedRow) => AttributeGrammar.has(attributeModelOf(a), a.name);
++
++/**
++ * The guard of a read at an open attribute's `AttributeGrammar` key, as {@link admits}.
++ *
++ * @param o - The row.
++ * @returns The guard.
++ */
++const openAdmits = (o: OpenAttributeRow) => AttributeGrammar.has(openModelOf(o), o.class);
++
++/**
+  * State that an open attribute's class is one its element's governor admits, as {@link admitted}
+  * states it of a closed name.
+  *
+@@ -552,10 +584,16 @@
+   a: AttributeRow,
+   identities: readonly (typeof Identity.handles)[number][],
+ ) =>
+-  a.and([
+-    ValueIdentity.has(domainOf(a)),
+-    a.in(ValueIdentity.at("identity", domainOf(a)), identities),
+-  ]);
++  g.Logic.whenHolds(
++    admits(a),
++    () =>
++      g.Logic.whenHolds(
++        ValueIdentity.has(domainOf(a)),
++        () => a.in(ValueIdentity.at("identity", domainOf(a)), identities),
++        false,
++      ),
++    false,
++  );
+ 
+ /**
+  * The closed `AttributeName` handles whose names are in a namespace with a handle prefix
+@@ -699,13 +737,15 @@
+         g.Bit.difference(n.attrs, g.Bit.difference(n.attrs, CountedSlot.row(model))),
+       );
+ 
+-      return n.or([
+-        n.not(AttributeCountOf.has(model)),
+-        n.and([
+-          n.ge(held, AttributeCountOf.at("min", model)),
+-          n.le(held, AttributeCountOf.at("max", model)),
+-        ]),
+-      ]);
++      return g.Logic.whenHolds(
++        AttributeCountOf.has(model),
++        () =>
++          n.and([
++            n.ge(held, AttributeCountOf.at("min", model)),
++            n.le(held, AttributeCountOf.at("max", model)),
++          ]),
++        true,
++      );
+     }),
+   ]),
+   "Attribute prefix": declared("Attribute prefix", [
+@@ -743,14 +783,14 @@
+         0,
+       );
+ 
+-      return a.or([
+-        a.not(
+-          a.and([
+-            admitted(a),
++      return g.Logic.whenHolds(
++        admits(a),
++        () =>
++          g.Logic.whenHolds(
+             DoubleBound.has(domain),
+-            g.Text.matches(a.lexical, ValueDomainOf.at("pattern", domain)),
+-          ]),
+-        ),
++            () =>
++              a.or([
++                a.not(g.Text.matches(a.lexical, ValueDomainOf.at("pattern", domain))),
+         a.and([
+           g.Text.matches(form, g.float8Text),
+           a.or([
+@@ -764,7 +804,11 @@
+             ]),
+           ]),
+         ]),
+-      ]);
++              ]),
++            true,
++          ),
++        true,
++      );
+     }),
+     g.check("Double_bound", OpenAttribute, (o) => {
+       const domain = openDomainOf(o);
+@@ -775,14 +819,14 @@
+         0,
+       );
+ 
+-      return o.or([
+-        o.not(
+-          o.and([
+-            openAdmitted(o),
++      return g.Logic.whenHolds(
++        openAdmits(o),
++        () =>
++          g.Logic.whenHolds(
+             DoubleBound.has(domain),
+-            g.Text.matches(o.lexical, ValueDomainOf.at("pattern", domain)),
+-          ]),
+-        ),
++            () =>
++              o.or([
++                o.not(g.Text.matches(o.lexical, ValueDomainOf.at("pattern", domain))),
+         o.and([
+           g.Text.matches(form, g.float8Text),
+           o.or([
+@@ -796,7 +840,11 @@
+             ]),
+           ]),
+         ]),
+-      ]);
++              ]),
++            true,
++          ),
++        true,
++      );
+     }),
+     g.check("Double_bound", Node, (n) => {
+       const domain = textDomainOf(n);
+@@ -807,14 +855,14 @@
+         0,
+       );
+ 
+-      return n.or([
+-        n.not(
+-          n.and([
+-            holdsCheckedText(n),
++      return g.Logic.whenHolds(
++        TextDomain.has(n.governor),
++        () =>
++          g.Logic.whenHolds(
+             DoubleBound.has(domain),
+-            g.Text.matches(n.stringValue, ValueDomainOf.at("pattern", domain)),
+-          ]),
+-        ),
++            () =>
++              n.or([
++                n.not(n.and([holdsCheckedText(n), g.Text.matches(n.stringValue, ValueDomainOf.at("pattern", domain))])),
+         n.and([
+           g.Text.matches(form, g.float8Text),
+           n.or([
+@@ -828,7 +876,11 @@
+             ]),
+           ]),
+         ]),
+-      ]);
++              ]),
++            true,
++          ),
++        true,
++      );
+     }),
+   ]),
+   "E1 derived": declared("E1 derived", [
+@@ -837,13 +889,14 @@
+       g.on(Node, "package", "path", "start", "parent"),
+     ),
+     g.check("E1_derived", Attribute, (a) =>
+-      a.or([a.not(admitted(a)), a.eq(a.slot, g.Bit.singleton(slotOf(a)))]),
++      g.Logic.whenHolds(admits(a), () => a.eq(a.slot, g.Bit.singleton(slotOf(a))), true),
+     ),
+     g.check("E1_derived", OpenAttribute, (o) =>
+-      o.or([
+-        o.not(openAdmitted(o)),
+-        o.eq(o.slot, g.Bit.singleton(AttributeGrammar.at("slot", openModelOf(o), o.class))),
+-      ]),
++      g.Logic.whenHolds(
++        openAdmits(o),
++        () => o.eq(o.slot, g.Bit.singleton(AttributeGrammar.at("slot", openModelOf(o), o.class))),
++        true,
++      ),
+     ),
+   ]),
+   "Foreign attribute class": declared("Foreign attribute class", [
+@@ -856,7 +909,11 @@
+         ]),
+         o.or([
+           o.in(o.kind, openElementClasses),
+-          o.eq(o.elementNamespace, KindNamespace.at("namespace", o.kind)),
++          g.Logic.whenHolds(
++            KindNamespace.has(o.kind),
++            () => o.eq(o.elementNamespace, KindNamespace.at("namespace", o.kind)),
++            false,
++          ),
+         ]),
+       ]),
+     ),
+@@ -873,26 +930,39 @@
+   ]),
+   TextDomain: declared("TextDomain", [
+     g.check("TextDomain", Node, (n) =>
+-      n.or([
+-        n.not(holdsCheckedText(n)),
+-        g.Text.matches(n.stringValue, ValueDomainOf.at("pattern", textDomainOf(n))),
+-      ]),
++      g.Logic.whenHolds(
++        TextDomain.has(n.governor),
++        () =>
++          n.or([
++            n.not(holdsCheckedText(n)),
++            g.Text.matches(n.stringValue, ValueDomainOf.at("pattern", textDomainOf(n))),
++          ]),
++        true,
++      ),
+     ),
+   ]),
+   "value domain": declared("value domain", [
+     g.check("value_domain", Attribute, (a) =>
+-      a.or([
+-        a.not(admitted(a)),
+-        a.in(domainOf(a), universalDomains),
+-        g.Text.matches(a.lexical, ValueDomainOf.at("pattern", domainOf(a))),
+-      ]),
++      g.Logic.whenHolds(
++        admits(a),
++        () =>
++          a.or([
++            a.in(domainOf(a), universalDomains),
++            g.Text.matches(a.lexical, ValueDomainOf.at("pattern", domainOf(a))),
++          ]),
++        true,
++      ),
+     ),
+     g.check("value_domain", OpenAttribute, (o) =>
+-      o.or([
+-        o.not(openAdmitted(o)),
+-        o.in(openDomainOf(o), universalDomains),
+-        g.Text.matches(o.lexical, ValueDomainOf.at("pattern", openDomainOf(o))),
+-      ]),
++      g.Logic.whenHolds(
++        openAdmits(o),
++        () =>
++          o.or([
++            o.in(openDomainOf(o), universalDomains),
++            g.Text.matches(o.lexical, ValueDomainOf.at("pattern", openDomainOf(o))),
++          ]),
++        true,
++      ),
+     ),
+   ]),
+ } as const;
+diff -u a/packages/pantry/src/qti/expressions.ts b/packages/pantry/src/qti/expressions.ts
+--- a/packages/pantry/src/qti/expressions.ts
++++ b/packages/pantry/src/qti/expressions.ts
+@@ -333,21 +333,25 @@
+ const references = g.select(Attribute, (a) =>
+   a.and([
+     a.in(a.kind, referringKinds),
+-    g.Bit.subset(g.Bit.singleton(a.name), VariableReference.row(a.kind)),
+-    a.or([
+-      a.and([
+-        a.eq(VariableReference.at("spelling", a.kind, a.name), "bare"),
+-        g.Text.matches(a.lexical, namingPattern),
++    g.Logic.whenHolds(
++      VariableReference.has(a.kind, a.name),
++      () =>
+         a.or([
+-          a.not(a.in(a.kind, floatReferenceKinds)),
+-          a.not(g.Text.matches(a.lexical, floatName)),
++          a.and([
++            a.eq(VariableReference.at("spelling", a.kind, a.name), "bare"),
++            g.Text.matches(a.lexical, namingPattern),
++            a.or([
++              a.not(a.in(a.kind, floatReferenceKinds)),
++              a.not(g.Text.matches(a.lexical, floatName)),
++            ]),
++          ]),
++          a.and([
++            a.eq(VariableReference.at("spelling", a.kind, a.name), "braced"),
++            g.Text.matches(a.lexical, bracedReference),
++          ]),
+         ]),
+-      ]),
+-      a.and([
+-        a.eq(VariableReference.at("spelling", a.kind, a.name), "braced"),
+-        g.Text.matches(a.lexical, bracedReference),
+-      ]),
+-    ]),
++      false,
++    ),
+   ]),
+ );
+ 
+diff -u a/packages/pantry/src/qti/identity.ts b/packages/pantry/src/qti/identity.ts
+--- a/packages/pantry/src/qti/identity.ts
++++ b/packages/pantry/src/qti/identity.ts
+@@ -116,6 +116,7 @@
+  * @see {@link https://www.rfc-editor.org/rfc/rfc5646#section-2.1.1 | RFC 5646, §2.1.1 Formatting of Language Tags}
+  */
+ import * as g from "@bjornpagen/grizzle";
++import type { Identity } from "#pantry/grammar/install.ts";
+ import { NodeKind, TextDomain, ValueIdentity, natural } from "#pantry/grammar/install.ts";
+ import { Attribute, attributesOf, identityIn, namedOn } from "#pantry/qti/attributes.ts";
+ import { Document } from "#pantry/qti/chardata.ts";
+@@ -251,16 +252,34 @@
+ type AttributeRow = g.RowScalars<typeof Attribute>;
+ 
+ /**
+- * Read the identity type of an element's text: its governor's `TextDomain`'s `ValueIdentity`. It
+- * is absent where the governor has no simple content or its domain no
+- * identity: a selection leaves such an element out, and a check refuses it. Exported for the view
+- * of an IDREF text's tokens (`TextIdref`, `#pantry/qti/names.ts`).
++ * State that an element's text is of one of `identities`: its governor's `TextDomain` has a
++ * `ValueIdentity` naming one of them. It is false where the governor has no simple content or its
++ * domain no identity, so a selection leaves such an element out. Exported for the view of an IDREF
++ * text's tokens (`TextIdref`, `#pantry/qti/names.ts`).
+  *
+  * @param governor - The element's governor.
+- * @returns The closed read.
++ * @param identities - The identity types.
++ * @returns The predicate.
+  */
+-export const textIdentityOf = (governor: Parameters<typeof TextDomain.at>[1]) =>
+-  ValueIdentity.at("identity", TextDomain.at("domain", governor));
++export const textIdentityIn = (
++  governor: Parameters<typeof TextDomain.at>[1],
++  identities: readonly (typeof Identity.handles)[number][],
++) =>
++  g.Logic.whenHolds(
++    TextDomain.has(governor),
++    () =>
++      g.Logic.whenHolds(
++        ValueIdentity.has(TextDomain.at("domain", governor)),
++        () =>
++          g.Logic.or(
++            identities.map((identity) =>
++              g.Logic.eq(ValueIdentity.at("identity", TextDomain.at("domain", governor)), identity),
++            ),
++          ),
++        false,
++      ),
++    false,
++  );
+ 
+ /**
+  * State that an attribute is ID-typed: its domain is an `xs:ID` one, or it is one of
+@@ -293,7 +312,7 @@
+  * of an `xs:ID` domain, bound to their parent. TextDomain holds the text to an NCName once
+  * collapsed (spec readings `ncname-names` and `id-is-ncname`), as AL1 holds an attribute's form.
+  */
+-const idTextNodes = g.select(Node, (n) => n.in(textIdentityOf(n.governor), ["ID"]));
++const idTextNodes = g.select(Node, (n) => textIdentityIn(n.governor, ["ID"]));
+ 
+ /**
+  * The IDs an attribute carries: those whose owner is their own element.
+diff -u a/packages/pantry/src/qti/names.ts b/packages/pantry/src/qti/names.ts
+--- a/packages/pantry/src/qti/names.ts
++++ b/packages/pantry/src/qti/names.ts
+@@ -64,7 +64,7 @@
+ import { QtiBase } from "#pantry/qti/base.ts";
+ import { Document } from "#pantry/qti/chardata.ts";
+ import { EntryPath, keyedIdentifier, matchedTextBytes, PackageName } from "#pantry/qti/limits.ts";
+-import { DocumentId, textIdentityOf } from "#pantry/qti/identity.ts";
++import { DocumentId, textIdentityIn } from "#pantry/qti/identity.ts";
+ import { normalMinimumDefault } from "#pantry/vocab/terms/declarations.ts";
+ import { idSpaceAttributes, ssmlReads } from "#pantry/vocab/terms/identity.ts";
+ import { declarationKinds } from "#pantry/qti/declarations.ts";
+@@ -124,17 +124,20 @@
+  * @returns The condition.
+  */
+ export const idTypedIn = (attribute: Pick<AttributeTerms, "governor" | "kind" | "name">) => {
+-  const domain = AttributeGrammar.at(
+-    "domain",
+-    AttributeModelOf.at("model", attribute.governor),
+-    attribute.name,
+-  );
++  const model = AttributeModelOf.at("model", attribute.governor);
++  const domain = AttributeGrammar.at("domain", model, attribute.name);
+ 
+   return g.Logic.or([
+-    g.Logic.and([
+-      ValueIdentity.has(domain),
+-      g.Logic.eq(ValueIdentity.at("identity", domain), "ID"),
+-    ]),
++    g.Logic.whenHolds(
++      AttributeGrammar.has(model, attribute.name),
++      () =>
++        g.Logic.whenHolds(
++          ValueIdentity.has(domain),
++          () => g.Logic.eq(ValueIdentity.at("identity", domain), "ID"),
++          false,
++        ),
++      false,
++    ),
+     ...idSpaceAttributes.map(([name, kinds]) => namedIn(attribute, name, kinds)),
+   ]);
+ };
+@@ -1036,21 +1039,29 @@
+   "Idref",
+   g.query(QtiBase).rule((r) => {
+     const { governor, lexical, name, package: pkg, path, start } = g.v(Attribute, "attribute");
+-    const domain = AttributeGrammar.at("domain", AttributeModelOf.at("model", governor), name);
++    const model = AttributeModelOf.at("model", governor);
++    const domain = AttributeGrammar.at("domain", model, name);
+     const split = r.tokens(lexical);
+     const { at, token } = g.v(split, "token");
+ 
+     return r
+       .match(Attribute, { governor, lexical, name, package: pkg, path, start })
+       .where(
+-        g.Logic.and([
+-          ValueIdentity.has(domain),
+-          g.Logic.or(
+-            referenceIdentities.map((identity) =>
+-              g.Logic.eq(ValueIdentity.at("identity", domain), identity),
++        g.Logic.whenHolds(
++          AttributeGrammar.has(model, name),
++          () =>
++            g.Logic.whenHolds(
++              ValueIdentity.has(domain),
++              () =>
++                g.Logic.or(
++                  referenceIdentities.map((identity) =>
++                    g.Logic.eq(ValueIdentity.at("identity", domain), identity),
++                  ),
++                ),
++              false,
+             ),
+-          ),
+-        ]),
++          false,
++        ),
+       )
+       .match(split, { at, token })
+       .find({ at, name, package: pkg, path, start, token, tokenDigest: g.Crypto.sha256(token) });
+@@ -1062,7 +1073,7 @@
+  * element's place and the token's place among them, `at`, from 0: its string value
+  * (`Node.stringValue`, which the fold steps since TextDomain checks the text) collapsed and split
+  * at its spaces (`r.tokens`), as {@link Idref} splits an attribute's form, its order the text's.
+- * The identity is its governing type's text domain's (`textIdentityOf` of
++ * The identity is its governing type's text domain's (`textIdentityIn` of
+  * `#pantry/qti/identity.ts`), which only an `xsi:type` gives an element in the pinned grammar.
+  */
+ export const TextIdref = g.derived(
+@@ -1074,11 +1085,7 @@
+ 
+     return r
+       .match(Node, { governor, package: pkg, path, start, stringValue })
+-      .where(
+-        g.Logic.or(
+-          referenceIdentities.map((identity) => g.Logic.eq(textIdentityOf(governor), identity)),
+-        ),
+-      )
++      .where(textIdentityIn(governor, referenceIdentities))
+       .match(split, { at, token })
+       .find({ at, package: pkg, path, start, token, tokenDigest: g.Crypto.sha256(token) });
+   }),
+diff -u a/packages/pantry/src/qti/node.ts b/packages/pantry/src/qti/node.ts
+--- a/packages/pantry/src/qti/node.ts
++++ b/packages/pantry/src/qti/node.ts
+@@ -205,9 +205,9 @@
+       charsWasDigest: g.generated(g.sha256, g.Crypto.sha256(n.charsWas)),
+       language: g.generated(
+           g.closedId(Language),
+-          g.Logic.cond(
++          g.Logic.when(
+             RootLanguage.has(n.kind),
+-            RootLanguage.at("language", n.kind),
++            () => RootLanguage.at("language", n.kind),
+             g.Logic.cond(
+               n.in(n.parentKind, languageCarriers),
+               n.parentLanguage,
+@@ -228,47 +228,49 @@
+           g.Logic.cond(
+             n.eq(n.start, 0n),
+             Position.handle("0"),
+-            g.Logic.cond(
+-              n.not(AdmissionIn.has(ContentModelOf.at("admission", n.parentKind), n.kind)),
+-              n.was,
+-              g.Logic.cond(
+-                n.ne(
+-                  AdmissionIn.at("position", ContentModelOf.at("admission", n.parentKind), n.kind),
+-                  "0",
+-                ),
+-                AdmissionIn.at("position", ContentModelOf.at("admission", n.parentKind), n.kind),
++            g.Logic.when(
++              AdmissionIn.has(ContentModelOf.at("admission", n.parentKind), n.kind),
++              () =>
+                 g.Logic.cond(
+-                  n.not(
+-                    n.and([
+-                      SharedModelOf.has(n.parentKind),
+-                      SymbolSetOf.has(SharedModelOf.at("model", n.parentKind), n.kind),
+-                    ]),
++                  n.ne(
++                    AdmissionIn.at("position", ContentModelOf.at("admission", n.parentKind), n.kind),
++                    "0",
+                   ),
+-                  n.was,
+-                  g.Logic.cond(
+-                    SharedStep.has(
+-                      FollowSetOf.at("set", ContentModelOf.at("model", n.parentKind), n.was),
+-                      SymbolSetOf.at("set", SharedModelOf.at("model", n.parentKind), n.kind),
+-                    ),
+-                    SharedStep.at(
+-                      "to",
+-                      FollowSetOf.at("set", ContentModelOf.at("model", n.parentKind), n.was),
+-                      SymbolSetOf.at("set", SharedModelOf.at("model", n.parentKind), n.kind),
+-                    ),
+-                    g.Logic.cond(
+-                      SymbolMember.has(
+-                        SymbolSetOf.at("set", SharedModelOf.at("model", n.parentKind), n.kind),
++                  AdmissionIn.at("position", ContentModelOf.at("admission", n.parentKind), n.kind),
++                  g.Logic.when(
++                    SharedModelOf.has(n.parentKind),
++                    () =>
++                      g.Logic.when(
++                        SymbolSetOf.has(SharedModelOf.at("model", n.parentKind), n.kind),
++                        () => {
++                          /**
++                           * Where the predecessor's state is no position of the parent's model, a
++                           * key FollowSetOf lacks, the state is the symbol's: dead by law N5 fold,
++                           * which holds the predecessor's state to a position of its model.
++                           */
++                          const symbolState = g.Logic.cond(
++                            SymbolMember.has(SymbolSetOf.at("set", SharedModelOf.at("model", n.parentKind), n.kind), n.was),
++                            n.was,
++                            SymbolFirst.at("position", SymbolSetOf.at("set", SharedModelOf.at("model", n.parentKind), n.kind)),
++                          );
++
++                          return g.Logic.when(
++                            FollowSetOf.has(ContentModelOf.at("model", n.parentKind), n.was),
++                            () =>
++                              g.Logic.when(
++                                SharedStep.has(FollowSetOf.at("set", ContentModelOf.at("model", n.parentKind), n.was), SymbolSetOf.at("set", SharedModelOf.at("model", n.parentKind), n.kind)),
++                                () => SharedStep.at("to", FollowSetOf.at("set", ContentModelOf.at("model", n.parentKind), n.was), SymbolSetOf.at("set", SharedModelOf.at("model", n.parentKind), n.kind)),
++                                symbolState,
++                              ),
++                            symbolState,
++                          );
++                        },
+                         n.was,
+                       ),
+-                      n.was,
+-                      SymbolFirst.at(
+-                        "position",
+-                        SymbolSetOf.at("set", SharedModelOf.at("model", n.parentKind), n.kind),
+-                      ),
+-                    ),
++                    n.was,
+                   ),
+                 ),
+-              ),
++              n.was,
+             ),
+           ),
+         ),
+@@ -325,9 +327,9 @@
+   kind: Parameters<typeof GoverningOf.has>[0],
+   type: Parameters<typeof GoverningOf.has>[1],
+ ) =>
+-  g.Logic.cond(
++  g.Logic.when(
+     GoverningOf.has(kind, type),
+-    GoverningOf.at("governor", kind, type),
++    () => GoverningOf.at("governor", kind, type),
+     KindGovernor.at("governor", kind),
+   );
+ 
+@@ -426,7 +428,7 @@
+  * @returns The predicate.
+  */
+ const positioned = (n: NodeRow) =>
+-  n.and([admitsHere(n), n.or([element(n), n.ne(positionOf(n), "0")])]);
++  g.Logic.whenHolds(admitsHere(n), () => n.or([element(n), n.ne(positionOf(n), "0")]), false);
+ 
+ /**
+  * State that a row is an element whose text TextDomain checks: its governor is one of
+@@ -617,8 +619,11 @@
+       n.and([
+         member(n),
+         element(n),
+-        CountedOf.has(n.parentKind),
+-        n.eq(n.state, CountedOf.at("position", n.parentKind)),
++        g.Logic.whenHolds(
++          CountedOf.has(n.parentKind),
++          () => n.eq(n.state, CountedOf.at("position", n.parentKind)),
++          false,
++        ),
+       ]),
+     ),
+     "package",
+@@ -650,8 +655,11 @@
+       n.and([
+         member(n),
+         element(n),
+-        BarredOf.has(n.parentKind),
+-        n.eq(n.state, BarredOf.at("position", n.parentKind)),
++        g.Logic.whenHolds(
++          BarredOf.has(n.parentKind),
++          () => n.eq(n.state, BarredOf.at("position", n.parentKind)),
++          false,
++        ),
+       ]),
+     ),
+     "package",
+@@ -807,9 +815,16 @@
+       n.or([
+         n.not(member(n)),
+         n.not(positioned(n)),
+-        g.Bit.subset(
+-          g.Bit.singleton(n.state),
+-          FollowMember.row(FollowSetOf.at("set", ContentModelOf.at("model", n.parentKind), n.was)),
++        g.Logic.whenHolds(
++          FollowSetOf.has(ContentModelOf.at("model", n.parentKind), n.was),
++          () =>
++            g.Bit.subset(
++              g.Bit.singleton(n.state),
++              FollowMember.row(
++                FollowSetOf.at("set", ContentModelOf.at("model", n.parentKind), n.was),
++              ),
++            ),
++          false,
+         ),
+       ]),
+     ),
+@@ -818,20 +833,35 @@
+     g.check("N5_admitted", Node, (n) =>
+       n.or([
+         n.eq(n.start, 0n),
+-        n.and([n.ne(positionOf(n), "0"), n.eq(n.state, positionOf(n))]),
+-        n.and([n.eq(positionOf(n), "0"), n.not(element(n)), n.eq(n.state, n.was)]),
+-        n.and([
+-          n.eq(positionOf(n), "0"),
+-          element(n),
+-          SharedModelOf.has(n.parentKind),
+-          SymbolSetOf.has(SharedModelOf.at("model", n.parentKind), n.kind),
+-          g.Bit.subset(
+-            g.Bit.singleton(n.state),
+-            SymbolMember.row(
+-              SymbolSetOf.at("set", SharedModelOf.at("model", n.parentKind), n.kind),
+-            ),
+-          ),
+-        ]),
++        g.Logic.whenHolds(
++          admitsHere(n),
++          () =>
++            n.or([
++              n.and([n.ne(positionOf(n), "0"), n.eq(n.state, positionOf(n))]),
++              n.and([n.eq(positionOf(n), "0"), n.not(element(n)), n.eq(n.state, n.was)]),
++              n.and([
++                n.eq(positionOf(n), "0"),
++                element(n),
++                g.Logic.whenHolds(
++                  SharedModelOf.has(n.parentKind),
++                  () =>
++                    g.Logic.whenHolds(
++                      SymbolSetOf.has(SharedModelOf.at("model", n.parentKind), n.kind),
++                      () =>
++                        g.Bit.subset(
++                          g.Bit.singleton(n.state),
++                          SymbolMember.row(
++                            SymbolSetOf.at("set", SharedModelOf.at("model", n.parentKind), n.kind),
++                          ),
++                        ),
++                      false,
++                    ),
++                  false,
++                ),
++              ]),
++            ]),
++          false,
++        ),
+       ]),
+     ),
+   ]),
+@@ -847,14 +877,19 @@
+     g.check("N7_Counted", Node, (n) =>
+       n.or([
+         n.not(modeled(n)),
+-        n.not(CountedOf.has(n.kind)),
+-        n.and([
+-          n.ge(n.countedChildren, CountedOf.at("min", n.kind)),
+-          n.or([
+-            n.not(CountedMax.has(n.kind)),
+-            n.le(n.countedChildren, CountedMax.at("max", n.kind)),
+-          ]),
+-        ]),
++        g.Logic.whenHolds(
++          CountedOf.has(n.kind),
++          () =>
++            n.and([
++              n.ge(n.countedChildren, CountedOf.at("min", n.kind)),
++              g.Logic.whenHolds(
++                CountedMax.has(n.kind),
++                () => n.le(n.countedChildren, CountedMax.at("max", n.kind)),
++                true,
++              ),
++            ]),
++          true,
++        ),
+       ]),
+     ),
+     g.key(g.on(cappedChildren, "package", "path", "parent", "state")),
+@@ -863,7 +898,11 @@
+     g.check("N7_Last", Node, (n) =>
+       n.or([
+         n.not(modeled(n)),
+-        FollowSetOf.at("ends", ContentModelOf.at("model", n.kind), n.lastState),
++        g.Logic.whenHolds(
++          FollowSetOf.has(ContentModelOf.at("model", n.kind), n.lastState),
++          () => FollowSetOf.at("ends", ContentModelOf.at("model", n.kind), n.lastState),
++          false,
++        ),
+       ]),
+     ),
+   ]),
+@@ -872,9 +911,15 @@
+     g.check("N7_barred_by", Node, (n) =>
+       n.or([
+         n.not(modeled(n)),
+-        n.not(BarredOf.has(n.kind)),
+-        g.Bit.disjoint(g.Bit.singleton(BarredOf.at("slot", n.kind)), n.attrs),
+-        n.eq(n.barredChildren, 0n),
++        g.Logic.whenHolds(
++          BarredOf.has(n.kind),
++          () =>
++            n.or([
++              g.Bit.disjoint(g.Bit.singleton(BarredOf.at("slot", n.kind)), n.attrs),
++              n.eq(n.barredChildren, 0n),
++            ]),
++          true,
++        ),
+       ]),
+     ),
+   ]),
+diff -u a/packages/pantry/src/qti/overlay-queries/chardata.ts b/packages/pantry/src/qti/overlay-queries/chardata.ts
+--- a/packages/pantry/src/qti/overlay-queries/chardata.ts
++++ b/packages/pantry/src/qti/overlay-queries/chardata.ts
+@@ -136,16 +136,23 @@
+       return o.or([
+         o.in(o.parentKind, openElementClasses),
+         o.and([o.eq(o.kind, "no-namespace-element"), o.eq(o.namespace, "")]),
+-        o.and([
+-          o.eq(o.kind, "own-namespace-element"),
+-          o.ne(o.namespace, ""),
+-          o.eq(o.namespace, parentNamespace),
+-        ]),
+-        o.and([
+-          o.eq(o.kind, "foreign-element"),
+-          o.ne(o.namespace, ""),
+-          o.ne(o.namespace, parentNamespace),
+-        ]),
++        g.Logic.whenHolds(
++          KindNamespace.has(o.parentKind),
++          () =>
++            o.or([
++              o.and([
++                o.eq(o.kind, "own-namespace-element"),
++                o.ne(o.namespace, ""),
++                o.eq(o.namespace, parentNamespace),
++              ]),
++              o.and([
++                o.eq(o.kind, "foreign-element"),
++                o.ne(o.namespace, ""),
++                o.ne(o.namespace, parentNamespace),
++              ]),
++            ]),
++          false,
++        ),
+       ]);
+     }),
+     g.check("Foreign_element_class", OpenNameUnderForeign, (o) =>
+@@ -174,7 +181,11 @@
+   ]),
+   "OpenElementName canonical": declared("OpenElementName canonical", [
+     g.check("OpenElementName_canonical", OpenNameNode, (o) =>
+-      o.not(g.Text.matches(o.expanded, KindByNameUnder.at("names", o.parentKind))),
++      g.Logic.whenHolds(
++        KindByNameUnder.has(o.parentKind),
++        () => o.not(g.Text.matches(o.expanded, KindByNameUnder.at("names", o.parentKind))),
++        false,
++      ),
+     ),
+   ]),
+   "Strictly held": declared("Strictly held", [
+@@ -190,7 +201,11 @@
+                 ]),
+               ),
+             ),
+-            o.not(g.Text.matches(o.expanded, HeldRootsUnder.at("names", o.parentKind))),
++            g.Logic.whenHolds(
++              HeldRootsUnder.has(o.parentKind),
++              () => o.not(g.Text.matches(o.expanded, HeldRootsUnder.at("names", o.parentKind))),
++              false,
++            ),
+           ]),
+         ),
+         "package",
+@@ -206,8 +221,15 @@
+ 
+       return t.or([
+         t.in(t.parentKind, openElementClasses),
+-        g.Text.matches(parentNamespace, TypeAvailable.at("namespaces", t.type)),
+-        t.not(t.in(parentNamespace, vocabularyNamespaceNames)),
++        g.Logic.whenHolds(
++          KindNamespace.has(t.parentKind),
++          () =>
++            t.or([
++              g.Text.matches(parentNamespace, TypeAvailable.at("namespaces", t.type)),
++              t.not(t.in(parentNamespace, vocabularyNamespaceNames)),
++            ]),
++          false,
++        ),
+       ]);
+     }),
+     g.check("XsiType_available", OpenTypeUnderForeign, (t) =>
+diff -u a/packages/pantry/src/qti/overlay-queries/expression.ts b/packages/pantry/src/qti/overlay-queries/expression.ts
+--- a/packages/pantry/src/qti/overlay-queries/expression.ts
++++ b/packages/pantry/src/qti/overlay-queries/expression.ts
+@@ -1448,10 +1448,11 @@
+       g.on(ExpressionOperand, "package", "path", "operator", "rank"),
+     ),
+     g.check("Arity", ExpressionOperand, (o) =>
+-      o.or([
+-        o.not(OperatorMax.has(o.operatorKind)),
+-        o.le(o.rank, OperatorMax.at("max", o.operatorKind)),
+-      ]),
++      g.Logic.whenHolds(
++        OperatorMax.has(o.operatorKind),
++        () => o.le(o.rank, OperatorMax.at("max", o.operatorKind)),
++        true,
++      ),
+     ),
+     g.contained(
+       g.on(BinaryMathOperator, "package", "path", "start"),
+diff -u a/packages/pantry/src/qti/overlay-queries/interaction.ts b/packages/pantry/src/qti/overlay-queries/interaction.ts
+--- a/packages/pantry/src/qti/overlay-queries/interaction.ts
++++ b/packages/pantry/src/qti/overlay-queries/interaction.ts
+@@ -684,7 +684,11 @@
+  */
+ const leastBounds = (l: g.RowScalars<typeof LeastChoiceBound>) =>
+   l.or([
+-    l.ne(ChoiceBound.at("zero", l.kind), "counted"),
++    g.Logic.whenHolds(
++      ChoiceBound.has(l.kind),
++      () => l.ne(ChoiceBound.at("zero", l.kind), "counted"),
++      false,
++    ),
+     l.not(l.minWritten),
+     l.not(l.in(l.kind, choiceCountKinds)),
+     l.le(l.leastValue, g.Type.base(l.choices)),
+@@ -700,7 +704,11 @@
+  */
+ const mostBounds = (m: g.RowScalars<typeof MostChoiceBound>) =>
+   m.or([
+-    m.ne(ChoiceBound.at("zero", m.kind), "counted"),
++    g.Logic.whenHolds(
++      ChoiceBound.has(m.kind),
++      () => m.ne(ChoiceBound.at("zero", m.kind), "counted"),
++      false,
++    ),
+     m.not(m.minWritten),
+     m.not(m.in(m.kind, choiceCountKinds)),
+     m.le(m.mostValue, g.Type.base(m.choices)),
+@@ -722,16 +730,21 @@
+  * @returns The predicate.
+  */
+ const rangeBounds = (r: g.RowScalars<typeof BoundRange>) =>
+-  r.or([
+-    r.and([
+-      r.eq(ChoiceBound.at("zero", r.kind), "unbounded"),
+-      r.or([r.eq(r.mostValue, 0n), r.le(r.leastValue, r.mostValue)]),
+-    ]),
+-    r.and([
+-      r.eq(ChoiceBound.at("zero", r.kind), "counted"),
+-      r.or([r.not(r.minWritten), r.le(r.leastValue, r.mostValue)]),
+-    ]),
+-  ]);
++  g.Logic.whenHolds(
++    ChoiceBound.has(r.kind),
++    () =>
++      r.or([
++        r.and([
++          r.eq(ChoiceBound.at("zero", r.kind), "unbounded"),
++          r.or([r.eq(r.mostValue, 0n), r.le(r.leastValue, r.mostValue)]),
++        ]),
++        r.and([
++          r.eq(ChoiceBound.at("zero", r.kind), "counted"),
++          r.or([r.not(r.minWritten), r.le(r.leastValue, r.mostValue)]),
++        ]),
++      ]),
++    false,
++  );
+ 
+ /**
+  * State the default-hotspot law of each `LastWhere` rule over `shape` (reading `default-hotspot`):
+diff -u a/packages/pantry/src/qti/overlay-queries/reference.ts b/packages/pantry/src/qti/overlay-queries/reference.ts
+--- a/packages/pantry/src/qti/overlay-queries/reference.ts
++++ b/packages/pantry/src/qti/overlay-queries/reference.ts
+@@ -717,7 +717,11 @@
+   n.or([
+     n.ne(n.rootKind, itemKind),
+     n.ne(n.resolution, "unresolved"),
+-    n.eq(VariableReference.at("spelling", n.kind, n.attribute), "braced"),
++    g.Logic.whenHolds(
++      VariableReference.has(n.kind, n.attribute),
++      () => n.eq(VariableReference.at("spelling", n.kind, n.attribute), "braced"),
++      false,
++    ),
+   ]);
+ 
+ /**
+@@ -831,16 +835,21 @@
+             g.Type.base(n.after),
+           ),
+         ),
+-        n.or([
+-          n.and([
+-            n.eq(VariableReference.at("spelling", n.kind, n.attribute), "bare"),
+-            n.ne(n.before, "{"),
+-          ]),
+-          n.and([
+-            n.eq(VariableReference.at("spelling", n.kind, n.attribute), "braced"),
+-            n.eq(n.before, "{"),
+-          ]),
+-        ]),
++        g.Logic.whenHolds(
++          VariableReference.has(n.kind, n.attribute),
++          () =>
++            n.or([
++              n.and([
++                n.eq(VariableReference.at("spelling", n.kind, n.attribute), "bare"),
++                n.ne(n.before, "{"),
++              ]),
++              n.and([
++                n.eq(VariableReference.at("spelling", n.kind, n.attribute), "braced"),
++                n.eq(n.before, "{"),
++              ]),
++            ]),
++          false,
++        ),
+       ]),
+     ),
+     g.contained(
+@@ -948,7 +957,11 @@
+             ),
+           ]),
+           d.or([
+-            d.eq(d.baseType, ReferenceBase.at("base", d.kind, d.attribute)),
++            g.Logic.whenHolds(
++              ReferenceBase.has(d.kind, d.attribute),
++              () => d.eq(d.baseType, ReferenceBase.at("base", d.kind, d.attribute)),
++              false,
++            ),
+             d.in(d.baseType, silentBases),
+           ]),
+           d.in(d.cardinality, ["single", "unknown"]),
+diff -u a/packages/pantry/src/qti/package.ts b/packages/pantry/src/qti/package.ts
+--- a/packages/pantry/src/qti/package.ts
++++ b/packages/pantry/src/qti/package.ts
+@@ -688,7 +688,11 @@
+  * `Attribute`'s key.
+  */
+ const censusAttributes = g.select(Attribute, (a) =>
+-  a.in(ReferenceAttribute.at("form", a.kind, a.name), ["uri", "package", "module"]),
++  g.Logic.whenHolds(
++    ReferenceAttribute.has(a.kind, a.name),
++    () => a.in(ReferenceAttribute.at("form", a.kind, a.name), ["uri", "package", "module"]),
++    false,
++  ),
+ );
+ 
+ /**
+diff -u a/packages/pantry/src/qti/tests.ts b/packages/pantry/src/qti/tests.ts
+--- a/packages/pantry/src/qti/tests.ts
++++ b/packages/pantry/src/qti/tests.ts
+@@ -462,10 +462,15 @@
+  * @returns The predicate.
+  */
+ const standsFor = (i: InclusionRow) =>
+-  i.and([
++  g.Logic.whenHolds(
+     IncludeSetOf.has(i.parentKind),
+-    g.Bit.subset(g.Bit.singleton(i.root), IncludeMember.row(IncludeSetOf.at("set", i.parentKind))),
+-  ]);
++    () =>
++      g.Bit.subset(
++        g.Bit.singleton(i.root),
++        IncludeMember.row(IncludeSetOf.at("set", i.parentKind)),
++      ),
++    false,
++  );
+ 
+ /**
+  * State that an include's target root is a kind the composition splits by context whose split kind
+@@ -481,14 +486,20 @@
+  * @returns The predicate.
+  */
+ const standsSplit = (i: InclusionRow) =>
+-  i.and([
++  g.Logic.whenHolds(
+     SplitRoot.has(i.root),
+-    IncludeSetOf.has(i.parentKind),
+-    g.Bit.subset(
+-      g.Bit.singleton(SplitRoot.at("split", i.root)),
+-      IncludeMember.row(IncludeSetOf.at("set", i.parentKind)),
+-    ),
+-  ]);
++    () =>
++      g.Logic.whenHolds(
++        IncludeSetOf.has(i.parentKind),
++        () =>
++          g.Bit.subset(
++            g.Bit.singleton(SplitRoot.at("split", i.root)),
++            IncludeMember.row(IncludeSetOf.at("set", i.parentKind)),
++          ),
++        false,
++      ),
++    false,
++  );
+ 
+ /**
+  * Select the nodes of one kind, a constant selection, whose containments share `Node`'s one

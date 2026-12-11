@@ -86,7 +86,7 @@ document's package and a shell, the local cluster's package, the dev tools and t
 ## Development environment
 
 Everything runs natively on one Linux machine, Ubuntu. There is no Docker, no container image and no hosted CI, and no
-git hook: a lane lands on `main` through the land queue and its gate (How changes land), and the release check
+git hook: a lane lands on `main` through its gate and `scripts/land-push.sh` (How changes land), and the release check
 (`scripts/release.sh`) searches both test tiers at once under the seed the release gates on before
 grizzle main pushes upstream. The kill census
 (`scripts/kills.sh`), every declared kill judged, runs on each pin candidate beside or after it: the
@@ -180,7 +180,7 @@ own user, connects over the local socket, which trusts it: `node_modules/.bin/to
 ## How changes land
 
 Every change lands on `main` as one commit over the newest `main`, by fast-forward. There are no branches, no pull
-requests and no git hooks: the gate is a script, and the land queue runs it.
+requests and no git hooks: the gate is a script, and the lane runs it, then lands with `scripts/land-push.sh`.
 
 - **A lane is a jj workspace** made from `main@origin` (the jj-lanes skill): `jj workspace add --colocate --name
   <lane> -r main@origin ~/.cache/grizzle/<lane>`, then `git submodule update --init` and `pnpm install
@@ -190,12 +190,11 @@ requests and no git hooks: the gate is a script, and the land queue runs it.
   `pnpm lint`, `pnpm format`, `pnpm dead-code`, and the test files the change touches, `node_modules/.bin/toolchain-test run
   <paths>`; each heavy command a systemd unit of its own in `grizzle.slice`. The heavy suites, `node_modules/.bin/toolchain-test run test/unit test/types`
   and `node_modules/.bin/toolchain-test run test/pg test/schedules`, run once, at the end, on trunk.
-- **The land queue lands it.** `~/.cache/grizzle-release/bin/land-queue.sh submit <workspace>` enqueues the lane's
-  `@-`, which must carry its message, and waits for the verdict: `landed <sha>` or `refused <why>`. The queue's runner
-  stacks a copy of every waiting change on `main@origin` in a workspace of its own, runs the land gate once on the
-  stack and pushes it; a red stack is halved and each half gated alone, so a red commit refuses only itself, and a
-  change that conflicts with the stack is refused, to be rebased and submitted again. After `landed`, the lane abandons
-  its own change (`jj abandon`) and starts again from `jj new main@origin`.
+- **The lane lands it.** After its gate, from its workspace, `scripts/land-push.sh <commit>` lands the commit, which
+  must carry its message and hold no jj conflict side (`.jjconflict*` paths), on `main`; after it lands, the lane starts
+  again from `jj new main@origin`. Every script a lane lands or checks with is committed under `scripts/`, never kept
+  under `~/.cache`, which is blank again whenever the machine stops; the mirrors and copies they make there are caches
+  they make again when missing.
 - **The land gate is `pnpm check`**, one systemd unit, which passes only when every check does: every project's
   typecheck; every test module loaded (`toolchain-test load`); the formats (record-shape, crossing, manifest);
   the documents (the old-names and references properties, and the README's, test/types/examples blocks, generates and
@@ -203,9 +202,10 @@ requests and no git hooks: the gate is a script, and the land queue runs it.
   layering; the workspace gate; `pnpm dedupe --check`; the CLI generator's runtime gate and benchmark; oxfmt's check;
   and fallow's dead-code and architecture, with the zone properties. A property that reads a file as data, which no
   import trace of a change finds, runs in the task over that file, so no change lands past it.
-- **The push is fast-forward only** (`land-push.sh`): the gated commit goes to origin's `main`, then the same commit to
-  the hub's (`~/.local/var/hub/grizzle.git`), never with `--force`, so the two never hold a commit the other lacks. A
-  push `main` has moved past is refused, and the change is fetched, rebased and submitted again.
+- **The push is fast-forward only** (`scripts/land-push.sh`, plain `git push`, never `jj git push`, which force-pushes a
+  bookmark that moved sideways): the gated commit goes to the hub's `main` (`~/.local/var/hub/grizzle.git`), then the
+  same commit to origin's, never with `--force`, so the two never hold a commit the other lacks. A push `main` has
+  moved past is refused, and the change is fetched, rebased, gated and landed again.
 - There is no changelog. The commit message is the record: one plain sentence that says what is now true, and a short
   body.
 
@@ -226,7 +226,10 @@ requests and no git hooks: the gate is a script, and the land queue runs it.
 | `scripts/release.sh`             | The release check (on `scripts/tiers.sh`): every property of both tiers searched, `toolchain-test run`, the unit and types tier (`test/unit test/types`) and, once `toolchain-pg settle` has settled the checkout's cluster family, the database tier (`test/pg test/schedules`), started together under `TEST_SEED=2219874524`, each a systemd unit of its own in `priority.slice`; each tier's lines print as they land, after its name, then its verdict and wall time; exit 1 when either tier fails. It proves the product right at its commit, and judges no kill. ||
 | `scripts/kills.sh`               | The kill census (on `scripts/tiers.sh`): every kill each property of both tiers declares judged, `toolchain-test kills`, the two tiers at once as the release check runs them (logs under `~/.local/state/grizzle-kills/`); a kill whose red the verdict cache holds at its property's closure is answered from it. It proves each test still catches the bug it declares: a survivor, a stale kill or an unjudged one is printed under its property's line and fails it. grizzle main runs it on each pin candidate, beside or after the release check; a survivor says a test got weak, never that the product is wrong. |
 | `scripts/intake.sh <commit>...`  | The train's intake: `pnpm check` at each commit named, every commit at once, each in a detached git worktree of its own under `~/.cache/grizzle-intake/` with its submodule and dependencies installed offline, each check a systemd unit of its own in `grizzle.slice` (`grizzle-intake-<the commit's first 12 hex digits>`), every tree sharing one turbo cache, so a package no car changes is checked once (logs under `~/.local/state/grizzle-intake/`). Each verdict prints as it lands: pass, or FAIL followed by every line each failed task wrote; exit 1 when any commit fails. A car joins a train only once it passes. |
-| `scripts/consumer-leg.sh <commit> <consumer>@<rev>\|<consumer>=<checkout>...` | The train's consumer leg: each consumer copied fresh (from its local hub at the commit named, or a car's checkout), the commit's grizzle laid over its vendored grizzle, the copy checked current (consumer-check.sh), and `grizzle generate` run for each of its configs as a fresh draft, each consumer a Type=exec unit of 24G in `grizzle.slice`; a verdict a config, exit 1 when any fails. |
+| `scripts/consumer-leg.sh <commit> <consumer>@<rev>\|<consumer>=<checkout>...` | The train's consumer leg (metis's and qti-pie's): each consumer copied fresh by `scripts/consumer-copy.sh` (from its local hub at the commit named, or a car's checkout's store at its HEAD, every submodule archived at its gitlink), the commit's grizzle laid over every grizzle it vendors, installed at its lockfile, and `grizzle generate` run for each config its tree holds as a fresh draft, each consumer a Type=exec unit of 24G in `grizzle.slice`; a verdict a config, exit 1 when any fails. |
+| `scripts/consumer-copy.sh <git-dir> <commit> <dest>` | A commit's tree with every submodule at its gitlink, nested ones included, by `git archive` of the local hub or of a mirror under `~/.cache/grizzle` (made again when missing); each submodule listed in `<dest>/.consumer-gitlinks`. |
+| `scripts/consumer-dump.sh side\|clone\|generate\|diff ...` | qti-pie's generated migrations under grizzle at two revisions, diffed (the byte-identity of a refactor): a side is qti-pie at a sha from its mirror with grizzle's tree at a revision laid over it, its sources restated to that grizzle's public API by the rewriters in `scripts/consumer-dump/`; its header states each command. |
+| `scripts/land-push.sh <commit>` | Lands a gated commit on `main`, hub then origin, fast-forward only, from the lane's workspace; refuses a commit with an empty message or jj conflict sides. |
 | `scripts/replay-set.sh <tokens file> [<tsv>]` | A set of replays: each token `toolchain-test replay`ed as its own process, one after another, its row in a TSV the HEAD and dirty count it ran at, its exit and its log; a token whose tree moved or was dirty is refused, never judged; exit 1 when any failed. |
 | `node_modules/.bin/toolchain-test run packages/cli-generator/test` | The CLI generator's property modules (`packages/cli-generator/test/support/roster.ts`), on the same runner: its grizzle tier (`packages/cli-generator/test/grizzle`) alone reaches the local cluster. Its suites not yet converted to properties run on Vitest, `pnpm --filter @bjornpagen/grizzle-cli-generator test` (its `vitest.config.ts`, which leaves the roster's modules out), until the last is converted and Vitest goes. |
 | `node_modules/.bin/toolchain-test run [paths \| ids]` | Every test module, or the paths and properties named, each property's searches; `toolchain-test kills` over the same paths judges their kills. ||
