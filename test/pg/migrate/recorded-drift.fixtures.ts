@@ -70,10 +70,34 @@ type EditedKind = (typeof editedKinds)[number]
 export const histories = ["one folder", "two folders"] as const
 type History = (typeof histories)[number]
 
-/** A case: its plant, and for an edited source, the kind of function edited and the history it is edited after. */
+/**
+ * The kinds of function the second version's migration defines again, one the first migration created and the second
+ * creates under the same name: the recheck of its law, which the rule's literal reaches, a law function (the judges the
+ * literal reaches are named by their content, so the second folder creates them anew). Every kind holds a function the
+ * second folder leaves as the first defined it. redefinedKindsOf reads them off the drafted plans.
+ */
+export const redefinedKinds = ["lawFunction"] as const satisfies ReadonlyArray<EditedKind>
+
+/**
+ * Which function of its kind an edit after two folders takes: one the second folder defines again, of a kind that
+ * holds one (redefinedKinds), or one it leaves as the first defined it, of any kind.
+ */
+type Standing =
+	| { readonly standing: "defined again"; readonly kind: (typeof redefinedKinds)[number] }
+	| { readonly standing: "left"; readonly kind: EditedKind }
+
+/**
+ * An edited source: the kind of function edited after the first version alone, or the function's kind and standing
+ * after two folders.
+ */
+type EditedCase =
+	| { readonly history: "one folder"; readonly kind: EditedKind }
+	| ({ readonly history: "two folders" } & Standing)
+
+/** A case: its plant, and for an edited source, which function is edited and the history it is edited after. */
 type DriftCase =
 	| { readonly plant: Exclude<Plant, "a source edited"> }
-	| { readonly plant: "a source edited"; readonly kind: EditedKind; readonly history: History }
+	| ({ readonly plant: "a source edited" } & EditedCase)
 
 export type RecordedFeature =
 	| Plant
@@ -86,16 +110,22 @@ export type RecordedFeature =
 	| "a constant unexpected"
 	| "a constant differs"
 
-/** Every case: each plant once, an edited source once for each kind of function after each history. */
+/**
+ * Every case: each plant once, an edited source once for each kind of function after the first version alone, and
+ * after two folders once for each kind's function the second folder leaves and each redefined kind's it defines again.
+ */
 export const caseSpace = finite((source): DriftCase => {
 	const plant = source.draw(element(plants))
-	return plant === "a source edited"
-		? {
-				plant,
-				kind: source.draw(element(editedKinds)),
-				history: source.draw(element(histories))
-			}
-		: { plant }
+	if (plant !== "a source edited") {
+		return { plant }
+	}
+	const history = source.draw(element(histories))
+	if (history === "one folder") {
+		return { plant, history, kind: source.draw(element(editedKinds)) }
+	}
+	return source.draw(element(["defined again", "left"] as const)) === "defined again"
+		? { plant, history, standing: "defined again", kind: source.draw(element(redefinedKinds)) }
+		: { plant, history, standing: "left", kind: source.draw(element(editedKinds)) }
 })
 
 /** A note text that may hold a tab, which a rule over a query compares with a literal holding one. */
@@ -179,9 +209,71 @@ interface Edit {
 	readonly create: PlFunction
 }
 
-/** The PL/pgSQL function of `kind` a case edits. */
-export const editOf = (installation: Installation, kind: EditedKind): Edit => {
-	const create = plFunctionOf(firstOf(installation, kind))
+/** Whether `plan` creates a function of `fn`'s schema and name. */
+const creates = (plan: MigrationPlan, fn: PlFunction): boolean =>
+	Arr.some(
+		planStatements(plan),
+		(s) =>
+			s.kind === "createFunction" &&
+			s.name.schema === fn.name.schema &&
+			s.name.name === fn.name.name
+	)
+
+/** The PL/pgSQL functions of `kind` `installation` installs, in its manifest's order. */
+const plFunctionsOf = (installation: Installation, kind: PhysicalKind): ReadonlyArray<PlFunction> =>
+	Arr.flatMap(objectsOf(installation, kind), (o) =>
+		Arr.filter(
+			o.ddl,
+			(d): d is PlFunction => d.kind === "createFunction" && d.language === "plpgsql"
+		)
+	)
+
+/**
+ * How two migrations (`migrations`, as drafted) leave `fn`: defined again, created by the first and created again under
+ * its name by the second; left, created by the first alone; or new, created by the second alone.
+ */
+const standingOf = (
+	migrations: ReadonlyArray<MigrationPlan>,
+	fn: PlFunction
+): "defined again" | "left" | "new" => {
+	const first = creates(defined(migrations[0], "the first migration's plan"), fn)
+	const second = creates(defined(migrations[1], "the second migration's plan"), fn)
+	return first ? (second ? "defined again" : "left") : "new"
+}
+
+/** The kinds of PL/pgSQL function `installation` installs, each once, of which two migrations define one again. */
+export const redefinedKindsOf = (
+	installation: Installation,
+	migrations: ReadonlyArray<MigrationPlan>
+): ReadonlyArray<EditedKind> =>
+	Arr.filter(editedKinds, (kind) =>
+		Arr.some(
+			plFunctionsOf(installation, kind),
+			(fn) => standingOf(migrations, fn) === "defined again"
+		)
+	)
+
+/**
+ * The PL/pgSQL function an edited case edits, of its kind in `installation`: after the first version alone, the first
+ * of its kind; after two folders, the first of its kind the two migrations' plans (`migrations`, as drafted) leave as
+ * the case's standing names, created by the first and again by the second, or by the first alone.
+ */
+export const editOf = (
+	installation: Installation,
+	migrations: ReadonlyArray<MigrationPlan>,
+	edited: EditedCase
+): Edit => {
+	if (edited.history === "one folder") {
+		const create = plFunctionOf(firstOf(installation, edited.kind))
+		return { function: create.name, create }
+	}
+	const create = defined(
+		Arr.findFirst(
+			plFunctionsOf(installation, edited.kind),
+			(fn) => standingOf(migrations, fn) === edited.standing
+		).pipe(Option.getOrUndefined),
+		`a ${edited.kind} function the second folder ${edited.standing === "defined again" ? "defines again" : "leaves as the first defined it"}`
+	)
 	return { function: create.name, create }
 }
 

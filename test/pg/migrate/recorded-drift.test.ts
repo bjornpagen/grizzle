@@ -18,7 +18,8 @@
  *   statement leaves; the defining statement's folder that of the last migration whose drafted plan creates the
  *   function, and its place in that folder as `grizzle check` splits it, by the text the draft files the CREATE as.
  * - **Box, exhausted:** each plant once, a source edited once for each kind of PL/pgSQL function the schema installs
- *   (the rule judge, a rule capture, the refusal function and the isolation guard) after each history.
+ *   after the first migration alone, and after two once for each kind's function the second folder leaves and each
+ *   kind's it defines again (a law function the rule's literal reaches).
  * - **Features:** each plant, each kind edited, each history, a source the second folder defines again and one it
  *   leaves, a source holding a control character, and a constant missing, unexpected and differing.
  */
@@ -46,6 +47,8 @@ import {
 	plants,
 	plpgsqlKindsOf,
 	type RecordedFeature,
+	redefinedKinds,
+	redefinedKindsOf,
 	versionOf
 } from "#test/pg/migrate/recorded-drift.fixtures.ts"
 import { editedDefinition } from "#test/support/drift/hand-change.ts"
@@ -88,6 +91,13 @@ export const recordedDrift = property.exhaust(caseSpace, {
 					setOf<string>(editedKinds),
 					"a source edit picks among every kind of PL/pgSQL function the schema installs"
 				)
+				if (kase.plant === "a source edited" && kase.history === "two folders") {
+					assertThat(
+						redefinedKindsOf(installation, m.migrations),
+						setOf<string>(redefinedKinds),
+						"a source defined again picks among every kind of PL/pgSQL function the second folder defines again"
+					)
+				}
 				if (holdsControlCharacter(installation)) {
 					c.note("a source holding a control character")
 				}
@@ -110,7 +120,7 @@ export const recordedDrift = property.exhaust(caseSpace, {
 					case "a source edited": {
 						c.note(`a source edited: ${kase.kind}`)
 						c.note(`a source edited after ${kase.history}`)
-						const edit = editOf(installation, kase.kind)
+						const edit = editOf(installation, m.migrations, kase)
 						const [definition] = yield* substrate.admin.queryValues(
 							"SELECT pg_catalog.pg_get_functiondef(p.oid)::text FROM pg_catalog.pg_proc AS p JOIN pg_catalog.pg_namespace AS n ON n.oid = p.pronamespace WHERE n.nspname = $1::text AND p.proname = $2::text",
 							[edit.function.schema, edit.function.name]
@@ -235,7 +245,7 @@ export const recordedDrift = property.exhaust(caseSpace, {
 		kind: "postgresql",
 		name: "PostgreSQL's SHA-256 of each installed source, its deparsed definitions and the catalog a planted statement leaves, and the defining statement in the folder of the last migration whose plan creates the function"
 	},
-	box: "each plant once, a source edited once for each kind of PL/pgSQL function the schema installs after each history",
+	box: "each plant once, a source edited once for each kind of PL/pgSQL function the schema installs after the first migration alone, and after two once for each kind's function the second folder leaves and each kind's it defines again",
 	kept: [],
 	kills: [
 		{
