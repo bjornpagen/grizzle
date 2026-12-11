@@ -192,8 +192,23 @@ export const writeRacesJudgedByASerialModelInserterRunsCasesOfAnInserterCallAlon
 			name: "the serial model (model.ts judgeRun) of the one call, and its one flight framed at the certified level"
 		},
 		budget: { floor: Math.ceil(inserterRuns / 4), steered: inserterRuns },
-		kept: [],
+		kept: [
+			{
+				token: ReplayToken(
+					"test/schedules/write/races.test.ts#writeRacesJudgedByASerialModelInserterRunsCasesOfAnInserterCallAloneOneFlightBegunREADCOMMITTEDAsGenerateCertifiedTheRoleAnsweredAsTheSerialModelSays:3.0:1.0.0.1.0.1.0.0"
+				),
+				reason:
+					"an insert of Badge (1, 1) over the stored Badge (1, 2), refused by Badge's primary key in its one flight, which ends ROLLBACK",
+				since: "2026-12-11"
+			}
+		],
 		kills: [
+			{
+				file: "packages/grizzle/src/adapter/wire/batch.ts",
+				original: 'sendPlan(session, [], asLogin, [], rollbackOf(transaction), "closing")',
+				replacement: 'sendPlan(session, [], asLogin, [], transaction, "closing")',
+				why: "A call its flight's statements decided ends by its transaction's own end, a write's COMMIT, where it ends ROLLBACK alone: the refused call's one flight closes as if it committed."
+			},
 			{
 				file: "packages/engine/src/sql/print.ts",
 				original: '\tstatement: "READ COMMITTED",\n',

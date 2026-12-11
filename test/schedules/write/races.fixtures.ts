@@ -2289,13 +2289,14 @@ const clauseLevel = (words: ReadonlyArray<string>): Option.Option<string> =>
 /**
  * How a simple query takes part in a flight, as PostgreSQL reads its text (case-insensitive, any spacing): it opens one
  * (BEGIN or START TRANSACTION), with the level its ISOLATION LEVEL clause names or none where it names none; it ends
- * one (COMMIT or END); or it runs inside one. Any other message runs inside one.
+ * one by the end its words name (COMMIT or END commits, ROLLBACK or ABORT rolls back); or it runs inside one. Any other
+ * message runs inside one.
  */
 const flightPart = (
 	message: FrontendMessage
 ):
 	| { readonly kind: "opens"; readonly level: Option.Option<string> }
-	| { readonly kind: "commits" }
+	| { readonly kind: "ends"; readonly end: FlightEnd }
 	| { readonly kind: "inside" } => {
 	if (message.type !== "Q") {
 		return { kind: "inside" }
@@ -2305,17 +2306,41 @@ const flightPart = (
 	if (first === "BEGIN" || (first === "START" && second === "TRANSACTION")) {
 		return { kind: "opens", level: clauseLevel(words) }
 	}
-	return (first === "COMMIT" || first === "END") &&
+	const end = flightEnds[first ?? ""]
+	return end !== undefined &&
 		(second === undefined || second === "WORK" || second === "TRANSACTION") &&
 		words.length <= 2
-		? { kind: "commits" }
+		? { kind: "ends", end }
 		: { kind: "inside" }
+}
+
+/** How a flight ends: its COMMIT commits what it wrote, its ROLLBACK keeps none of it. */
+type FlightEnd = "COMMIT" | "ROLLBACK"
+
+/** The simple queries that end a flight, by their first word, each with the end PostgreSQL gives it. */
+const flightEnds: Readonly<Partial<Record<string, FlightEnd>>> = {
+	COMMIT: "COMMIT",
+	END: "COMMIT",
+	ROLLBACK: "ROLLBACK",
+	ABORT: "ROLLBACK"
+}
+
+/**
+ * The end a call's one flight states for each answer: a call that wrote or met its facts commits, and one a law refused
+ * or that failed keeps nothing of its flight, ended by ROLLBACK alone (a decided call never ends in COMMIT).
+ */
+const answerEnds: Readonly<Record<GrizzleAnswer["kind"], FlightEnd>> = {
+	accepted: "COMMIT",
+	unchanged: "COMMIT",
+	refused: "ROLLBACK",
+	failed: "ROLLBACK"
 }
 
 /**
  * Why a call's one try sent other than at most one flight, opened READ COMMITTED (a BEGIN whose ISOLATION LEVEL clause
- * names it) and closed by the next COMMIT with every message inside it, or undefined. A call refused before the wire
- * sends no flight. The flight's texts are read for what PostgreSQL does with them, never compared whole.
+ * names it) and closed by the next end with every message inside it, that end the one its answer states (answerEnds), or
+ * undefined. A call refused before the wire sends no flight. The flight's texts are read for what PostgreSQL does with
+ * them, never compared whole.
  */
 const framingProblem = (
 	answered: InserterAnswer,
@@ -2328,16 +2353,19 @@ const framingProblem = (
 		const part = flightPart(message)
 		const begins = part.kind === "opens"
 		if (open === begins) {
-			return `${Formatter.format(message)} came ${open ? "inside a flight, before its COMMIT" : "where a flight opens"}; ${what}`
+			return `${Formatter.format(message)} came ${open ? "inside a flight, before its end" : "where a flight opens"}; ${what}`
 		}
 		if (part.kind === "opens" && !Option.contains(part.level, "READ COMMITTED")) {
 			return `${Formatter.format(message)} opened a flight at ${Option.getOrElse(part.level, () => "the session's default level")}, not READ COMMITTED; ${what}`
+		}
+		if (part.kind === "ends" && part.end !== answerEnds[answered.answer.kind]) {
+			return `${Formatter.format(message)} ended its flight, where its answer's flight ends ${answerEnds[answered.answer.kind]}; ${what}`
 		}
 		flights += begins ? 1 : 0
 		open = begins || part.kind === "inside"
 	}
 	if (open || flights > 1) {
-		return `its one try sent ${flights} flights${open ? ", the last never committed" : ""}; ${what}`
+		return `its one try sent ${flights} flights${open ? ", the last never ended" : ""}; ${what}`
 	}
 	return undefined
 }
@@ -2359,7 +2387,7 @@ export type AloneFeature = `alone ${GrizzleAnswer["kind"]}`
 /**
  * The framing search's case: `inserter`'s served change run once over the drawn Badge state by a writer of the role
  * whose pool is tapped and sends `session`'s texts. Its one try must send one flight opened by READ COMMITTED's BEGIN
- * and closed by COMMIT, answer on that try (triesProblem), and answer and leave the
+ * and closed by the end its answer states (COMMIT where it wrote or met its facts, ROLLBACK where it was refused), answer on that try (triesProblem), and answer and leave the
  * state the serial model says.
  */
 export const runInserterAlone = (
