@@ -30,12 +30,7 @@ import { defined } from "@bjornpagen/grizzle-text/base/invariant"
  * take, a refusal's among them. A call that reaches an application's declared function, whose body grizzle never reads,
  * has no bound (`declared`).
  */
-import {
-	dedupeNonEmpty,
-	extendNonEmpty,
-	type NonEmptyReadonlyArray,
-	sortNonEmpty
-} from "@bjornpagen/grizzle-text/base/nonempty"
+import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import type { PlanAdvice } from "#compiler/core/advice.ts"
 import { compareStrings } from "#compiler/core/order.ts"
 import {
