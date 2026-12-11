@@ -33,6 +33,7 @@ import { defined } from "@bjornpagen/grizzle-text/base/invariant"
 import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import { compareStrings } from "#compiler/core/order.ts"
 import type {
+	PlannedBody,
 	PlannedGraph,
 	PlannedHolds,
 	PlannedReach,
@@ -100,9 +101,25 @@ export interface PlannedCall {
 	readonly reach: Reach
 }
 
+/**
+ * A statement a call's frame sends (see the header), by what PostgreSQL makes of it: a query it plans, or a utility
+ * statement it runs unplanned (BEGIN, COMMIT, ROLLBACK, LOCK, SET CONSTRAINTS), each a pg_stat_statements entry alike.
+ */
+interface FrameStatement {
+	readonly statement: string
+	readonly kind: "query" | "utility"
+}
+
+const queryStatement = (statement: string): FrameStatement => ({ statement, kind: "query" })
+const utilityStatement = (statement: string): FrameStatement => ({ statement, kind: "utility" })
+
+/** How many of `frame`'s statements PostgreSQL plans (FrameStatement `query`). */
+const queriesOf = (frame: ReadonlyArray<FrameStatement>): number =>
+	frame.filter((s) => s.kind === "query").length
+
 /** The statements a session's first call sends at the top level as the login before its own (see the header), at the
  * session's first lease (the shell's wire/pool.ts firstRead): its reap window's read and its seal. */
-const sessionFrame = ["the reap window's read", "the seal"] as const
+const sessionFrame = [queryStatement("the reap window's read"), queryStatement("the seal")] as const
 
 /**
  * The prepared utility statements a call's frame sends at the top level as the login, each counted at its first run in
@@ -110,24 +127,27 @@ const sessionFrame = ["the reap window's read", "the seal"] as const
  * and never restores it (REL_19_0 contrib/pg_stat_statements/pg_stat_statements.c pgss_ProcessUtility), so a later run
  * of the prepared statement stores no call. The fence, the ledger's lock (the shell's wire/batch.ts prologue `fence`).
  */
-const preparedLoginFrame = ["the fence"] as const
+const preparedLoginFrame = [utilityStatement("the fence")] as const
 
 /** The statements every call's frame runs at the top level as the login, each a simple query parsed afresh each time:
  * BEGIN; its prologue is planned as the login, which makes no call of it there, and runs as the role (`roleFrame`).
  * A read sends no ROLLBACK: its one flight ends at COMMIT, which a failed statement's transaction answers ROLLBACK
  * (the shell's wire/batch.ts runFramed, reader/stream.ts). */
-const loginFrame = ["BEGIN"] as const
+const loginFrame = [utilityStatement("BEGIN")] as const
 
 /** The statements a refused write sends at the top level as the login beside the frame's: the ROLLBACK its diagnosis
  * flight ends its transaction with (the shell's apply/run.ts unmatchedWitness, hiddenOccupant). */
-const refusedLoginFrame = ["a failed flight's ROLLBACK"] as const
+const refusedLoginFrame = [utilityStatement("a failed flight's ROLLBACK")] as const
 
 /** The statements every call's frame sends at the top level as the role: the prologue's run and COMMIT. */
-const roleFrame = ["the prologue's run", "COMMIT"] as const
+const roleFrame = [queryStatement("the prologue's run"), utilityStatement("COMMIT")] as const
 
 /** The statements a refused write sends as the role beside the frame's: its diagnosis query and the ROLLBACK that ends
  * its flight (adapter apply/run.ts diagnosedWitness). */
-const refusedFrame = ["the diagnosis query", "the diagnosis's ROLLBACK"] as const
+const refusedFrame = [
+	queryStatement("the diagnosis query"),
+	utilityStatement("the diagnosis's ROLLBACK")
+] as const
 
 /** A call's outcome (PlannedOutcomes). */
 type Outcome = keyof PlannedOutcomes
@@ -274,6 +294,11 @@ class Walk {
 	 * printed name, with how the walk met it (Access): what the call's transaction locks (`lockedRelations`).
 	 */
 	readonly relations = new Map<string, Access>()
+	/**
+	 * Each body the walk runs, by what PostgreSQL compiles or caches it by (its unit): a function's name, a trigger's
+	 * (PlannedTrigger `unit`), with what its first run compiles and plans (PlannedBody, `coldPlans`).
+	 */
+	readonly bodies = new Map<string, PlannedBody>()
 	readonly #graph: PlannedGraph
 	/** The events that may have written rows as the walk decides the judge's tests (`may`): every one, or those a walk
 	 * before filled. */
@@ -449,8 +474,10 @@ class Walk {
 				this.declared.add(name)
 				return
 			case "definer":
+				this.bodies.set(`function ${name}`, fn.body)
 				return this.keyed(fn.reach, "owner", false, "all")
 			case "invoker":
+				this.bodies.set(`function ${name}`, fn.body)
 				return this.keyed(fn.reach, caller, false, "all")
 		}
 	}
@@ -484,6 +511,7 @@ class Walk {
 			for (const locked of trigger.locks) {
 				this.met(locked, "read")
 			}
+			this.bodies.set(`trigger ${trigger.unit}`, trigger.body)
 			this.keyed(trigger.reach, "owner", trigger.fires === "deferred", guards)
 		}
 	}
@@ -785,5 +813,60 @@ export const lockedRelations = (
 		kind: "counted",
 		relations,
 		total: relations.reduce((sum, r) => sum + 1 + r.indexes + r.toast, 0)
+	}
+}
+
+/**
+ * What a session's first call of a program makes PostgreSQL compile and plan (`coldPlans`): `plans`, each statement it
+ * plans, its frame's queries, its own statements' and read-backs', and every expression of each PL/pgSQL body it runs
+ * and every statement of each body PostgreSQL plans without compiling, each once; and `compiles`, the PL/pgSQL bodies
+ * it compiles; or the declared functions it reaches (PlannedQueries `declared`), whose bodies grizzle cannot count.
+ */
+export type ColdPlans =
+	| { readonly kind: "counted"; readonly plans: number; readonly compiles: number }
+	| Extract<PlannedQueries, { readonly kind: "declared" }>
+
+/** What a body's first run plans: a PL/pgSQL body's every expression, another's every statement (PlannedBody). */
+const bodyPlans = (body: PlannedBody): number => {
+	switch (body.kind) {
+		case "plpgsql":
+			return body.expressions
+		case "planned":
+			return body.plans
+	}
+}
+
+/**
+ * What a session's first call of `call` makes PostgreSQL compile and plan under the installation's planned queries
+ * `graph`, whose Db's own statements are `session` (docs/reads-and-writes.md "A call's first plans are counted"): the
+ * queries of its frame (FrameStatement `query`: the reap window's read, the seal, the prologue's run), each text its own
+ * statements send, and each body the walk of a session's first call runs (Walk `bodies`), every write of the call
+ * counted as one that wrote rows: a PL/pgSQL body compiled once (pl_comp.c plpgsql_compile, funccache.c), a trigger's
+ * per trigger, each of its expressions planned at its first evaluation (pl_exec.c exec_prepare_plan), and an SQL
+ * function's or a foreign key's statements planned once. Every statement is planned once a session: a session plans
+ * generically, always (physical/ddl/startup.ts plan_cache_mode).
+ *
+ * It is the most a first call plans: every branch of every body counts, a guarded one's and a RAISE's options aside,
+ * which only a refused call plans; a utility statement (BEGIN, COMMIT, LOCK, SET CONSTRAINTS) plans nothing.
+ */
+export const coldPlans = (
+	graph: PlannedGraph,
+	session: PlannedSession,
+	call: PlannedCall
+): ColdPlans => {
+	const walked = walkOf(graph, session, call, "first", "every")
+	if (walked.kind === "declared") {
+		return walked
+	}
+	const bodies = [...walked.walk.bodies.values()]
+	const frame =
+		queriesOf(loginFrame) +
+		queriesOf(sessionFrame) +
+		queriesOf(preparedLoginFrame) +
+		queriesOf(roleFrame)
+	return {
+		kind: "counted",
+		plans: frame + call.texts + bodies.reduce((sum, body) => sum + bodyPlans(body), 0),
+		compiles: bodies.filter((body) => body.kind === "plpgsql").length
 	}
 }

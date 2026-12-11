@@ -21,6 +21,8 @@ import {
 import {
 	type CallOf,
 	fenceQuery,
+	type ColdPlans,
+	coldPlans,
 	type LockedRelations,
 	lockedRelations,
 	type PlannedCall,
@@ -222,6 +224,67 @@ export const lockedLogin = (compiled: SnapshotCompiled): LockedLogin => {
 			role.name,
 			new Map(
 				Arr.map(role.members, ([name, member]) => [name, locked(role.session, member)] as const)
+			)
+		])
+	)
+}
+
+/** Each role of a login, by its name, each member of its workload by its name with what its first call on a session
+ * compiles and plans (ColdPlans). */
+export type ColdLogin = ReadonlyMap<string, ReadonlyMap<string, ColdPlans>>
+
+/**
+ * The more of two calls' first plans: a declared function's on either side, every such function of both, counts none;
+ * else each count the greater of the two, which no variant of the member passes.
+ */
+const moreCold = (a: ColdPlans, b: ColdPlans): ColdPlans => {
+	if (a.kind === "declared") {
+		return b.kind === "declared"
+			? {
+					kind: "declared",
+					functions: sortNonEmpty(
+						dedupeNonEmpty(extendNonEmpty(a.functions, b.functions)),
+						Order.String
+					)
+				}
+			: a
+	}
+	return b.kind === "declared"
+		? b
+		: {
+				kind: "counted",
+				plans: Math.max(a.plans, b.plans),
+				compiles: Math.max(a.compiles, b.compiles)
+			}
+}
+
+/**
+ * What a session's first call of each program of `compiled` compiles and plans (engine program/planned.ts coldPlans),
+ * by role and member (`rolesOf`), a change member's the most of each count any variant of it makes (`moreCold`).
+ */
+export const coldLogin = (compiled: SnapshotCompiled): ColdLogin => {
+	const graph = compiled.snapshot.derived.planned
+	const cold = (session: PlannedSession, member: MemberCall): ColdPlans => {
+		switch (member.kind) {
+			case "read":
+				return coldPlans(graph, session, member.call)
+			case "change": {
+				const [first, ...rest] = variantsEntries(member.variants)
+				const head = defined(first, "a variant of a change member")
+				return Arr.reduce(
+					rest,
+					coldPlans(graph, session, writeCall(head.compiled)),
+					(greatest, entry) =>
+						moreCold(greatest, coldPlans(graph, session, writeCall(entry.compiled)))
+				)
+			}
+		}
+	}
+	return new Map(
+		Arr.map(rolesOf(compiled), (role) => [
+			role.name,
+			new Map(
+				Arr.map(role.members, ([name, member]) => [name, cold(role.session, member)] as const)
 			)
 		])
 	)

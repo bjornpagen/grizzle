@@ -188,6 +188,8 @@ export { servedMatchers } from "#compiler/served/matchers.ts"
 export { dropLiveSlot } from "#compiler/physical/ddl/live.ts"
 export {
 	type CallOf,
+	type ColdPlans,
+	coldPlans,
 	type LockedRelation,
 	type LockedRelations,
 	lockedRelations,

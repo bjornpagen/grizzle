@@ -152,9 +152,9 @@ export const thePlannedGraphOutlinesEachBodyOnceAndIdentifiesEachQueryOncePerRel
 			{
 				file: "packages/engine/src/physical/planned/graph.ts",
 				original:
-					'\t\t\t\twalked: walkOutline(outline, { kind: "trigger", event, table: shape.table })\n',
+					'\t\t\twalked: walkOutline(outline, { kind: "trigger", event, table: shape.table })\n',
 				replacement:
-					'\t\t\t\twalked: walkOutline(outlineOf(defined(indexed.plFunctions.get(printObjectName(shape.function)), "the trigger\'s function")), { kind: "trigger", event, table: shape.table })\n',
+					'\t\t\twalked: walkOutline(outlineOf(defined(indexed.plFunctions.get(printObjectName(shape.function)), "the trigger\'s function")), { kind: "trigger", event, table: shape.table })\n',
 				why: "Each event a trigger fires for outlines its body again, every piece made canonical and identified again, as each event's walk of the body did."
 			},
 			{

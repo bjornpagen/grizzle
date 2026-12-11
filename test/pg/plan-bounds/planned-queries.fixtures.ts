@@ -16,6 +16,7 @@ import { Array as Arr, Effect, Option, Record as Rec, type Scope, String as Str 
 import { memberCalls, variantOf } from "#adapter/db/handles.ts"
 import {
 	type CallStatements,
+	coldPlansOf,
 	plannedQueriesOf,
 	type PlannedQueries,
 	realizedQueriesOf,
@@ -25,7 +26,7 @@ import type { LoadedMember } from "#adapter/served/load.ts"
 import type { Json } from "#compiler/core/canonical.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
-import type { PlannedRealization, RealizedEntries } from "#compiler/plan/migration.ts"
+import type { ColdPlans, PlannedRealization, RealizedEntries } from "#compiler/plan/migration.ts"
 import { servedFile } from "#compiler/plan/serve.ts"
 import { Logic } from "#compiler/public/compute.ts"
 import { generated, int8 } from "#compiler/public/fields.ts"
@@ -77,7 +78,7 @@ interface MemberSketch {
 }
 
 /** A case (see the header): its members, the first never a child, and the join and its check, each where drawn. */
-interface PlanSketch {
+export interface PlanSketch {
 	readonly members: Arr.NonEmptyReadonlyArray<MemberSketch>
 	readonly join: { readonly kind: "none" } | { readonly kind: "join"; readonly checked: boolean }
 	/** How many value fields each member holds past its key, `v0` the first. */
@@ -156,7 +157,7 @@ export type PlannedFeature =
 	| "a paged read"
 
 /** The value a lawful call's facts hold, under the check's bound, and a refused call's, past it. */
-const lawful = 1n
+export const lawful = 1n
 const bound = 1000n
 
 /**
@@ -166,7 +167,7 @@ const bound = 1000n
 export const generationCall = "GREATEST("
 
 const memberName = (at: number): string => `M${String(at)}`
-const joinName = "J"
+export const joinName = "J"
 
 /**
  * A generated relation value: its name, fields and key are known only at run time, so its type is the widest the
@@ -184,7 +185,7 @@ interface JoinRow {
 }
 
 /** The case's schema under `name`, its full world's login, whose workload holds its programs, and the programs. */
-const builtPlan = (s: PlanSketch, name: string) => {
+export const builtPlan = (s: PlanSketch, name: string) => {
 	const written: { readonly doc: typeof int8; readonly k0: typeof int8 } & Readonly<
 		Record<`v${number}`, typeof int8>
 	> = {
@@ -273,24 +274,39 @@ const builtPlan = (s: PlanSketch, name: string) => {
  * fact's value moved, then a delete of it, the first's refused where its children reference it. `stored` is whether the installation
  * stores the join, which its upkeep keeps at each write.
  */
-const callsOf = (s: PlanSketch, stored: boolean): ReadonlyArray<PlanCall<PlannedFeature>> => {
-	const fact = (doc: bigint, k0: bigint, v: bigint) => ({
-		doc,
-		k0,
-		...Rec.fromEntries(Array.from({ length: s.width }, (_, at) => [`v${String(at)}`, v] as const))
-	})
-	const row = (doc: bigint, v: bigint) => [fact(doc, 1n, v)]
-	const every = (doc: bigint, v: bigint) =>
-		Rec.fromEntries(
+/** A fact of case `s`'s member at `(doc, k0)`, each value field `v`. */
+const factOf = (s: PlanSketch, doc: bigint, k0: bigint, v: bigint) => ({
+	doc,
+	k0,
+	...Rec.fromEntries(Array.from({ length: s.width }, (_, at) => [`v${String(at)}`, v] as const))
+})
+
+/** The insert of every member of case `s` at document `doc`, `s.rows` facts of each, each value `v`. */
+export const insertOf = (
+	s: PlanSketch,
+	doc: bigint,
+	v: bigint
+): PlanCall<PlannedFeature>["input"] => ({
+	params: {},
+	facts: {
+		insert: Rec.fromEntries(
 			Arr.map(
 				s.members,
 				(_, at) =>
 					[
 						memberName(at),
-						Array.from({ length: s.rows }, (_, k) => fact(doc, BigInt(k + 1), v))
+						Array.from({ length: s.rows }, (_, k) => factOf(s, doc, BigInt(k + 1), v))
 					] as const
 			)
 		)
+	}
+})
+
+export const callsOf = (
+	s: PlanSketch,
+	stored: boolean
+): ReadonlyArray<PlanCall<PlannedFeature>> => {
+	const row = (doc: bigint, v: bigint) => [factOf(s, doc, 1n, v)]
 	const checked = s.join.kind === "join" && s.join.checked
 	return [
 		...Arr.map(s.members, (_, at) => ({
@@ -322,7 +338,7 @@ const callsOf = (s: PlanSketch, stored: boolean): ReadonlyArray<PlanCall<Planned
 		{
 			program: "insertAll",
 			kind: "write",
-			input: { params: {}, facts: { insert: every(1n, lawful) } },
+			input: insertOf(s, 1n, lawful),
 			reaches: [
 				...(checked ? (["a rule over a query judged"] as const) : []),
 				...(stored ? (["a stored join kept"] as const) : [])
@@ -333,7 +349,7 @@ const callsOf = (s: PlanSketch, stored: boolean): ReadonlyArray<PlanCall<Planned
 					{
 						program: "insertAll",
 						kind: "write" as const,
-						input: { params: {}, facts: { insert: every(2n, bound + 1n) } },
+						input: insertOf(s, 2n, bound + 1n),
 						reaches: ["a refused write" as const]
 					}
 				]
@@ -460,6 +476,8 @@ interface Measured {
 	readonly first: Call
 	readonly warm: Call
 	readonly bound: PlannedQueries
+	/** What a session's first call of its member compiles and plans (coldPlansOf). */
+	readonly cold: ColdPlans
 	/** Every way a call of its member runs (statementsOf), each statement PostgreSQL plans with the query id the
 	 * EXPLAIN of it as a prepared statement gives it, its SET CONSTRAINTS IMMEDIATE, a utility statement, by its text. */
 	readonly ways: ReadonlyArray<{
@@ -588,7 +606,7 @@ export interface MeasuredWorld<F extends string> {
 
 /** One call of a case: the program it calls, its input (its params, its facts and a paged read's window), and the
  * situation it reaches. */
-interface PlanCall<F extends string> {
+export interface PlanCall<F extends string> {
 	readonly program: string
 	readonly kind: "read" | "write"
 	readonly input: Readonly<Record<string, unknown>>
@@ -660,6 +678,16 @@ export const measuredWorld = <F extends string>(
 			)
 		)
 		const bounds = defined(planned.get("app"), "the bound of the full world's role")
+		const colds = defined(
+			(yield* Effect.orDie(
+				coldPlansOf(
+					login,
+					snapshotValue(installed.snapshot, installed.installation),
+					login.workload
+				)
+			)).get("app"),
+			"the first plans of the full world's role"
+		)
 		const realizing = defined(
 			(yield* Effect.orDie(
 				realizedQueriesOf(
@@ -794,6 +822,7 @@ export const measuredWorld = <F extends string>(
 				first,
 				warm,
 				bound: defined(bounds.get(call.program), `the bound of ${call.program}`),
+				cold: defined(colds.get(call.program), `the first plans of ${call.program}`),
 				ways: yield* Effect.forEach(
 					defined(statements.get(call.program), `the statements of ${call.program}`),
 					(way) =>

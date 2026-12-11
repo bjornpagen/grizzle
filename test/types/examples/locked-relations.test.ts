@@ -27,11 +27,8 @@ import { assert } from "@bjornpagen/testing/assert"
 import { assertThat, setOf } from "@bjornpagen/testing/matcher"
 import { property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
-import { lockedMembers } from "#test/types/examples/locked-relations.dictionary.ts"
-import {
-	type LockedMember,
-	lockedMembersItems
-} from "#test/types/examples/locked-relations.fixtures.ts"
+import { budgetMembers } from "#test/types/examples/budgets.dictionary.ts"
+import { type BudgetMember, budgetMembersItems } from "#test/types/examples/budgets.fixtures.ts"
 
 /**
  * Half of PostgreSQL 19's 128 fast-path slots at max_locks_per_transaction 128 (see the header).
@@ -49,9 +46,9 @@ const countedEntries = [
 	["auth gate signIn", 13],
 	["billing cashier invoice", 8],
 	["billing cashier pay", 10],
-	["books bookkeeper record", 17],
+	["books bookkeeper record", 16],
 	["drive drive_reader folderSizes", 15],
-	["metering meter charge", 16],
+	["metering meter charge", 15],
 	["rooms front_desk book", 11],
 	["school registrar myCourses", 12],
 	["shop clerk cancel", 11],
@@ -68,13 +65,13 @@ const countedEntries = [
 
 const counted: ReadonlyMap<string, number> = new Map(countedEntries)
 
-export const noMemberLocksMoreRelationsThanItsBound = property.exhaust(lockedMembers, {
+export const noMemberLocksMoreRelationsThanItsBound = property.exhaust(budgetMembers, {
 	box: "every member of every login the README's program exports, each compiled under its base's snapshot",
 	needs: {},
 	situations: [],
 	check:
 		() =>
-		({ member, locked }: LockedMember) =>
+		({ member, locked }: BudgetMember) =>
 			Effect.sync(() => {
 				switch (locked.kind) {
 					case "declared":
@@ -89,12 +86,6 @@ export const noMemberLocksMoreRelationsThanItsBound = property.exhaust(lockedMem
 							),
 							", "
 						)
-						assert.equal(counted.size, countedEntries.length, "`counted` states each member once")
-						assertThat(
-							[...counted.keys()],
-							setOf(Arr.map(lockedMembersItems, (m) => m.member)),
-							"`counted` states exactly the members the README's logins serve"
-						)
 						assert.deepEqual(
 							Arr.filter(countedEntries, ([, n]) => n > target),
 							[],
@@ -104,6 +95,12 @@ export const noMemberLocksMoreRelationsThanItsBound = property.exhaust(lockedMem
 						assert.ok(
 							stated !== undefined,
 							`${member} locks ${String(locked.total)} relations and \`counted\` states none: state its count: ${relations}`
+						)
+						assert.equal(counted.size, countedEntries.length, "`counted` states each member once")
+						assertThat(
+							[...counted.keys()],
+							setOf(Arr.map(budgetMembersItems, (m) => m.member)),
+							"`counted` states exactly the members the README's logins serve"
 						)
 						return assert.equal(
 							locked.total,

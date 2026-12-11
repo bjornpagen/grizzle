@@ -165,9 +165,9 @@ export const aCallMakesNoMoreStatementEntriesThanItsPlannedBound = property.exha
 			{
 				file: "packages/engine/src/physical/planned/graph.ts",
 				original:
-					'\t\t\t\twalked: walkOutline(outline, { kind: "trigger", event, table: shape.table })\n',
+					'\t\t\twalked: walkOutline(outline, { kind: "trigger", event, table: shape.table })\n',
 				replacement:
-					'\t\t\t\twalked:\n\t\t\t\t\tshape.kind === "capture"\n\t\t\t\t\t\t? { ...walkOutline(outline, { kind: "trigger", event, table: shape.table }), identities: [], raises: [] }\n\t\t\t\t\t\t: walkOutline(outline, { kind: "trigger", event, table: shape.table })\n',
+					'\t\t\twalked:\n\t\t\t\tshape.kind === "capture"\n\t\t\t\t\t? { ...walkOutline(outline, { kind: "trigger", event, table: shape.table }), identities: [], raises: [] }\n\t\t\t\t\t: walkOutline(outline, { kind: "trigger", event, table: shape.table })\n',
 				why: "The rule judge's captures plan nothing: every capture's query of the rows its statement wrote, its log of them and its move of the arm, leaves the count, and a write of a captured table makes more entries as the installation's owner than its bound."
 			},
 			{
@@ -224,8 +224,8 @@ export const aCallMakesNoMoreStatementEntriesThanItsPlannedBound = property.exha
 			},
 			{
 				file: "packages/engine/src/program/planned.ts",
-				original: `const sessionFrame = ["the reap window's read", "the seal"] as const`,
-				replacement: `const sessionFrame = ["the reap window's read"] as const`,
+				original: `const sessionFrame = [queryStatement("the reap window's read"), queryStatement("the seal")] as const`,
+				replacement: `const sessionFrame = [queryStatement("the reap window's read")] as const`,
 				why: "A session's first call's frame counts no seal: its first call sends it as the login beside its reap window's read, one top-level entry past its bound, which a read's, sending no ROLLBACK, holds exactly."
 			},
 			{

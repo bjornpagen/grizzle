@@ -1306,6 +1306,14 @@ export const crossings: NonEmptyReadonlyArray<Crossing> = [
 		change:
 			"lane F-CLAIMS made where a context source reads its claims a member of its own (sql/ast.ts ContextClaims), verified through the claims reader for an object the installation creates, entered from a Db's prologue for a statement a Db sends: each recorded context source, an installed view's or filter's, reads them verified, its reader moved into its claims",
 		step: contextClaimsVerified
+	},
+	{
+		pin: "b7c6ef3238c856b80a293dc53f0e8049ceb42acc",
+		from: "14:8b9062387b30ec7d4d66f973bd238f2bfdea510979b46927e0c847db19627597",
+		to: "14:48d6f4970e245918c4013d25bd6fa87aa1b3d0c8879a5638bd0ac24542cd5d07",
+		change:
+			"lane F-BUDGETS recorded what a session's first run of each body compiles and plans (physical/planned/graph.ts PlannedBody: a PL/pgSQL body's expressions, another's statements) on each function and trigger of the planned queries, and each trigger's unit, which a call's first plans read (program/planned.ts coldPlans), which moved the record's type and no record: the planned queries are the snapshot's derived facts (SnapshotDerived `planned`), which generate writes again from its compile and no crossing restates",
+		step: unchanged
 	}
 ]
 

@@ -5,7 +5,8 @@
  * compileServedMoved compiles
  * it for a moved clock, whose roles a test opens with Db.openMoved to read the database's clock at an instant it
  * states; plannedQueriesOf bounds the pg_stat_statements entries one call of each of its programs makes,
- * lockedRelationsOf counts the relations one call of each locks, and
+ * lockedRelationsOf counts the relations one call of each locks, coldPlansOf what a session's first call of each
+ * compiles and plans, and
  * realizedQueriesOf counts the entries of one call of a change member as it ran; statementsOf gives every way a call of each runs, with the
  * advice it is planned under, each statement it sends, its prepared name and text, and a change's borrowed locks; indexesOf
  * reads each index a plan names, its key columns and why the installation holds it, from the snapshot. The host's
@@ -27,6 +28,8 @@ export {
 	indexesOf,
 	type InstalledIndexes,
 	type LawColumnHolds,
+	type ColdLogin,
+	coldPlansOf,
 	type LockedLogin,
 	lockedRelationsOf,
 	type OrderedSnapshotIndexKey,

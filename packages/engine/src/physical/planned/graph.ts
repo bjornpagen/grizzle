@@ -41,6 +41,7 @@ import { Lazy } from "#compiler/core/lazy.ts"
 import type { LiteralValue, TypeRef } from "#compiler/core/literal.ts"
 import { compareStrings } from "#compiler/core/order.ts"
 import { sha256Hex } from "#compiler/core/sha256.ts"
+import { quoteIdent } from "#compiler/core/text.ts"
 import type { RelationLocks } from "#compiler/deploy/locks/demand.ts"
 import {
 	addedColumn,
@@ -179,8 +180,23 @@ const reachKey = (canonical: string): PlannedReachKey => mintReachKey(contentDig
  * (physical/ddl/functions.ts), so what it plans is no part of the graph.
  */
 export type PlannedFunction =
-	| { readonly kind: "definer" | "invoker"; readonly reach: PlannedReachKey }
+	| {
+			readonly kind: "definer" | "invoker"
+			readonly reach: PlannedReachKey
+			readonly body: PlannedBody
+	  }
 	| { readonly kind: "declared" }
+
+/**
+ * What a session's first run of a body makes PostgreSQL compile and plan (program/planned.ts coldPlans): a PL/pgSQL
+ * body's, compiled once a session (pl_comp.c plpgsql_compile, cached by funccache.c per function, a trigger function's
+ * per trigger), each of its `expressions` planned as it first evaluates it (pl_exec.c exec_prepare_plan), a query's and
+ * a simple expression's alike, every branch's counted; or a body PostgreSQL plans without compiling (`planned`): an SQL
+ * function's statement (functions.c), a foreign key's queries (ri_triggers.c, cached by constraint), its `plans`.
+ */
+export type PlannedBody =
+	| { readonly kind: "plpgsql"; readonly expressions: number }
+	| { readonly kind: "planned"; readonly plans: number }
 
 /**
  * A trigger PostgreSQL fires on a relation, a referential action's among them: the event that fires it, the columns
@@ -203,6 +219,14 @@ export interface PlannedTrigger {
 	 * check queries, with every index its planning opens (ri_PerformCheck); none for every other trigger.
 	 */
 	readonly locks: ReadonlyArray<string>
+	/**
+	 * The trigger as PostgreSQL compiles or caches its body, by which a session's first firing of it compiles and plans
+	 * it once (PlannedBody): a PL/pgSQL trigger's name on its table, each of whose events it fires for running one
+	 * compile (funccache.c keys a trigger function's compile by the trigger); a foreign key's constraint, whose queries
+	 * ri_triggers.c caches by it whatever event fires them.
+	 */
+	readonly unit: string
+	readonly body: PlannedBody
 }
 
 /**
@@ -455,14 +479,17 @@ interface Walked {
 	readonly raises: ReadonlyArray<ReadonlyArray<string>>
 	readonly reach: Reach
 	readonly guarded: ReadonlyArray<{ readonly when: PlannedHolds; readonly walked: Walked }>
+	/** Every expression of its body it may plan, a guarded branch's among them, by its number in the body (Run `sites`). */
+	readonly sites: ReadonlyArray<number>
 }
 
-/** A walk of nothing guarded: `identities` and `reach` alone. */
+/** A walk of nothing guarded and no PL/pgSQL expression: `identities` and `reach` alone. */
 const unguarded = (identities: ReadonlyArray<string>, reach: Reach): Walked => ({
 	identities,
 	raises: [],
 	reach,
-	guarded: []
+	guarded: [],
+	sites: []
 })
 
 /** One query's identity: its parts' canonical text's digest. */
@@ -509,6 +536,8 @@ interface Run {
 	readonly queries: ReadonlyArray<BodyQuery>
 	readonly raises: ReadonlyArray<ReadonlyArray<BodyQuery>>
 	readonly reach: Reach
+	/** The expressions it plans, by their numbers in their body (`outlineOf` siteOf), a RAISE's options apart. */
+	readonly sites: ReadonlyArray<number>
 }
 
 /** An IF of a body: each branch's condition, the run of its condition's query (conditionRun) and its body; its ELSE. */
@@ -653,6 +682,9 @@ type Outline = ReadonlyArray<Run | Branching | DeltasBranching>
 /** The tag a judge's loop over the walked tags runs a body at (`dispatchedAt`), or "undispatched" outside such a loop. */
 type Dispatch = bigint | "undispatched"
 
+/** Whether a RETURN of `value` plans an expression: none of one variable (pl_gram.y make_return_stmt `retvarno`). */
+const returnPlans = (value: Expr): boolean => value.kind !== "plVar" && value.kind !== "plSpecial"
+
 /**
  * The outline of PL/pgSQL function `fn`'s printed body (`Outline`): every query it may plan (see the header), each made
  * canonical once, a CASE's numbered by its place among the body's CASEs, as PostgreSQL numbers the variable it holds
@@ -704,6 +736,19 @@ const outlineOf = (
 	}
 	let cases = 0
 	/**
+	 * Each expression of the body PL/pgSQL plans, by the node it plans from (a statement, or a condition, a CASE's WHEN):
+	 * its number in the body, the same however many outlines meet it, a loop's body outlined once a tag among them.
+	 */
+	const numbered = new Map<object, number>()
+	const siteOf = (node: object): number => {
+		const known = numbered.get(node)
+		if (known !== undefined) {
+			return known
+		}
+		numbered.set(node, numbered.size)
+		return numbered.size - 1
+	}
+	/**
 	 * One query the body plans: its kind and its piece, canonical, keyed by each datum it reads, its number and its type,
 	 * and by `own`, the datum PL/pgSQL builds it over where it is one (an assignment's target), as PostgreSQL jumbles
 	 * each (primnodes.h Param), so two functions' alike statements over alike datums are one query. A piece that reads a
@@ -749,12 +794,18 @@ const outlineOf = (
 		let queries: Array<BodyQuery> = []
 		let raises: Array<ReadonlyArray<BodyQuery>> = []
 		let reach = new ReachOf()
+		let sites: Array<number> = []
 		/** The run of the statements met since the last IF, ended. */
 		const ended = (): void => {
-			steps.push({ kind: "run", queries, raises, reach: reach.reach() })
+			steps.push({ kind: "run", queries, raises, reach: reach.reach(), sites })
 			queries = []
 			raises = []
 			reach = new ReachOf()
+			sites = []
+		}
+		/** An expression the run plans, PL/pgSQL's of `node` (siteOf). */
+		const plans = (node: object): void => {
+			sites.push(siteOf(node))
 		}
 		/** One query the body plans, under the frame where its piece reads a variable. */
 		const query = (
@@ -784,6 +835,7 @@ const outlineOf = (
 						if (executed(only.condition)) {
 							query("expr", (t) => t.expr(only.condition))
 						}
+						plans(only.condition)
 						reach.expr(only.condition)
 						return statements(taken ? only.body : s.else)
 					}
@@ -796,7 +848,8 @@ const outlineOf = (
 								? [bodyQuery("expr", (t) => t.expr(branch.condition), { kind: "read" })]
 								: [],
 							raises: [],
-							reach: new ReachOf().expr(branch.condition).reach()
+							reach: new ReachOf().expr(branch.condition).reach(),
+							sites: [siteOf(branch.condition)]
 						},
 						body: outline(branch.body, dispatchTag)
 					}))
@@ -816,16 +869,21 @@ const outlineOf = (
 					if (executed(s.value)) {
 						ownQuery("assign", { kind: "datum", variable: s.target }, (t) => t.expr(s.value))
 					}
+					plans(s)
 					reach.expr(s.value)
 					return
 				case "return":
 					if (executed(s.value)) {
 						query("expr", (t) => t.expr(s.value))
 					}
+					if (returnPlans(s.value)) {
+						plans(s)
+					}
 					reach.expr(s.value)
 					return
 				case "forQuery": {
 					query("select", (t) => t.setQuery(s.query))
+					plans(s)
 					reach.setQuery(s.query)
 					if (within.kind !== "other" || s.variables[0] !== within.variable) {
 						return statements(s.body)
@@ -841,7 +899,8 @@ const outlineOf = (
 										kind: "run",
 										queries: [],
 										raises: [],
-										reach: new ReachOf().reach()
+										reach: new ReachOf().reach(),
+										sites: []
 									},
 									body: outline(s.body, tag)
 								}
@@ -853,18 +912,22 @@ const outlineOf = (
 				}
 				case "perform":
 					query("perform", (t) => t.core(s.query))
+					plans(s)
 					reach.perform(s.query)
 					return
 				case "modify":
 					query("dml", (t, named) => unnamedTarget(t.modified(s.statement), named))
+					plans(s)
 					reach.dml(s.statement)
 					return
 				case "returnQuery":
 					query("select", (t) => t.select(s.query))
+					plans(s)
 					reach.query(s.query)
 					return
 				case "whenFound":
 					query("found probe", (t) => t.select(s.query))
+					plans(s)
 					reach.query(s.query)
 					return statements(s.body)
 				case "wholeReads":
@@ -875,8 +938,10 @@ const outlineOf = (
 					if (executed(s.operand)) {
 						query("expr", (t) => t.expr(s.operand))
 					}
+					plans(s)
 					reach.expr(s.operand)
 					for (const when of s.whens) {
+						plans(when)
 						if (executed(s.operand) || when.values.some(executed)) {
 							ownQuery(`case ${String(at)} when`, { kind: "frame" }, (t) => [
 								t.expr(s.operand),
@@ -904,6 +969,7 @@ const outlineOf = (
 					return
 				case "into": {
 					const into = s.statement
+					plans(s)
 					if (into.kind === "select") {
 						query("select into", (t) => t.select(into))
 						reach.query(into)
@@ -985,7 +1051,10 @@ const walkOutline = (outline: Outline, runner: Runner): Walked => {
 			run.raises.map((options) => options.map((q) => q.identity(runner)))
 		),
 		reach: joinedReach(met.map((run) => run.reach)),
-		guarded
+		guarded,
+		sites: [
+			...new Set([...met.flatMap((run) => run.sites), ...guarded.flatMap((g) => g.walked.sites)])
+		].toSorted((a, b) => a - b)
 	}
 }
 
@@ -1008,9 +1077,25 @@ const walkConstant = (c: CreateConstant): Walked => {
 		],
 		raises: [],
 		reach,
-		guarded: []
+		guarded: [],
+		sites: [0]
 	}
 }
+
+/** A constant's walk and its body (walkConstant, constantBody). */
+const constant = (c: CreateConstant): { readonly walked: Walked; readonly body: PlannedBody } => {
+	const walked = walkConstant(c)
+	return { walked, body: constantBody(c, walked) }
+}
+
+/**
+ * What a constant's first run compiles and plans (PlannedBody): a PL/pgSQL constant's body, its RETURN one expression
+ * where it is no parameter alone (walkConstant); an SQL constant's statement.
+ */
+const constantBody = (c: CreateConstant, walked: Walked): PlannedBody =>
+	c.language === "sql"
+		? { kind: "planned", plans: 1 }
+		: { kind: "plpgsql", expressions: walked.sites.length }
 
 /** A table as the graph reads it: its columns, its CHECKs, and the foreign keys it holds. */
 interface TableShape {
@@ -1027,6 +1112,8 @@ interface TriggerShape {
 	 * or a constraint trigger (CreateConstraintTrigger), the rule judge's arm's among them, deferred to COMMIT.
 	 */
 	readonly kind: "capture" | "immutable" | "constraint"
+	/** Its name on its table, which its CREATE TRIGGER gives it. */
+	readonly name: string
 	readonly table: string
 	readonly events: ReadonlyArray<{
 		readonly event: PlannedEventKind
@@ -1054,6 +1141,8 @@ interface WalkedTrigger {
 	readonly capture: boolean
 	readonly walked: Walked
 	readonly locks: ReadonlyArray<string>
+	readonly unit: string
+	readonly body: PlannedBody
 }
 
 /**
@@ -1063,7 +1152,7 @@ interface WalkedTrigger {
 class Indexed {
 	readonly plFunctions = new Map<string, PlFunction>()
 	readonly sqlFunctions = new Map<string, Reach>()
-	readonly constants = new Map<string, Walked>()
+	readonly constants = new Map<string, { readonly walked: Walked; readonly body: PlannedBody }>()
 	readonly declared = new Set<string>()
 	readonly tables = new Map<string, TableShape>()
 	readonly domains = new Map<string, CreateDomain>()
@@ -1124,10 +1213,10 @@ class Indexed {
 				}
 				return
 			case "createConstant":
-				this.constants.set(printObjectName(s.name), walkConstant(s))
+				this.constants.set(printObjectName(s.name), constant(s))
 				return
 			case "replaceConstant":
-				this.constants.set(printObjectName(s.constant.name), walkConstant(s.constant))
+				this.constants.set(printObjectName(s.constant.name), constant(s.constant))
 				return
 			case "createDeclaredFunction":
 				this.declared.add(printObjectName(s.name))
@@ -1171,6 +1260,7 @@ class Indexed {
 			case "createTransitionTrigger":
 				this.triggers.push({
 					kind: "capture",
+					name: s.name,
 					table: printObjectName(s.table),
 					events: [{ event: s.event, columns: [] }],
 					function: s.function
@@ -1179,6 +1269,7 @@ class Indexed {
 			case "createConstraintTrigger":
 				this.triggers.push({
 					kind: "constraint",
+					name: s.name,
 					table: printObjectName(s.table),
 					events: s.events.map((e) =>
 						e.kind === "update"
@@ -1191,6 +1282,7 @@ class Indexed {
 			case "createImmutableGuardTrigger":
 				this.triggers.push({
 					kind: "immutable",
+					name: s.name,
 					table: printObjectName(s.table),
 					events:
 						s.on === "rows"
@@ -1292,6 +1384,8 @@ const referenceTriggers = (
 	const plain = (identities: ReadonlyArray<string>): Walked =>
 		unguarded(identities, { calls: new Set(), relations: new Set(), types: new Set(), writes: [] })
 	const check = plain(temporal ? [identityOf(["ri", "check", ...sides])] : [])
+	/** The constraint, by which ri_triggers.c caches its queries' plans (ri_query_cache), whatever event fires them. */
+	const unit = `${child} ${quoteIdent(fk.name)}`
 	const noAction = plain(
 		temporal
 			? [identityOf(["ri", "noAction period", ...sides])]
@@ -1309,7 +1403,9 @@ const referenceTriggers = (
 				fires,
 				capture: false,
 				walked: check,
-				locks: [parent]
+				locks: [parent],
+				unit,
+				body: { kind: "planned", plans: check.identities.length }
 			}
 		},
 		{
@@ -1320,7 +1416,9 @@ const referenceTriggers = (
 				fires,
 				capture: false,
 				walked: check,
-				locks: [parent]
+				locks: [parent],
+				unit,
+				body: { kind: "planned", plans: check.identities.length }
 			}
 		},
 		{
@@ -1331,7 +1429,9 @@ const referenceTriggers = (
 				fires,
 				capture: false,
 				walked: noAction,
-				locks: [child]
+				locks: [child],
+				unit,
+				body: { kind: "planned", plans: noAction.identities.length }
 			}
 		},
 		{
@@ -1342,7 +1442,9 @@ const referenceTriggers = (
 				fires,
 				capture: false,
 				walked: noAction,
-				locks: [child]
+				locks: [child],
+				unit,
+				body: { kind: "planned", plans: noAction.identities.length }
 			}
 		}
 	]
@@ -1377,7 +1479,7 @@ export const plannedGraph = (
 	}
 	const functions = new Map<
 		string,
-		{ readonly kind: "definer" | "invoker"; readonly walked: Walked }
+		{ readonly kind: "definer" | "invoker"; readonly walked: Walked; readonly body: PlannedBody }
 	>()
 	const outlines = new Map<string, Outline>()
 	/** The functions a rule capture runs, whose test of its armed nonce its firing decides (PlannedJudge `capture`). */
@@ -1396,14 +1498,23 @@ export const plannedGraph = (
 		)
 		outlines.set(name, outline)
 		if (fn.returns !== "trigger") {
-			functions.set(name, { kind: "definer", walked: walkOutline(outline, { kind: "call" }) })
+			const walked = walkOutline(outline, { kind: "call" })
+			functions.set(name, {
+				kind: "definer",
+				walked,
+				body: { kind: "plpgsql", expressions: walked.sites.length }
+			})
 		}
 	}
 	for (const [name, reach] of indexed.sqlFunctions) {
-		functions.set(name, { kind: "definer", walked: unguarded([], reach) })
+		functions.set(name, {
+			kind: "definer",
+			walked: unguarded([], reach),
+			body: { kind: "planned", plans: 1 }
+		})
 	}
-	for (const [name, walked] of indexed.constants) {
-		functions.set(name, { kind: "invoker", walked })
+	for (const [name, { walked, body }] of indexed.constants) {
+		functions.set(name, { kind: "invoker", walked, body })
 	}
 	const triggers = new Map<string, Array<WalkedTrigger>>()
 	const attach = (table: string, trigger: WalkedTrigger): void => {
@@ -1419,14 +1530,26 @@ export const plannedGraph = (
 		if (outline === undefined) {
 			return
 		}
-		for (const { event, columns } of shape.events) {
+		const walks = shape.events.map(({ event, columns }) => ({
+			event,
+			columns,
+			walked: walkOutline(outline, { kind: "trigger", event, table: shape.table })
+		}))
+		/** One compile of the function for the trigger, whatever event fires it: every expression any event's walk plans. */
+		const body: PlannedBody = {
+			kind: "plpgsql",
+			expressions: new Set(walks.flatMap((w) => w.walked.sites)).size
+		}
+		for (const { event, columns, walked } of walks) {
 			attach(shape.table, {
 				event,
 				columns: assignedThrough(indexed.columnsOf(shape.table), columns),
 				fires: firesOf(shape.kind),
 				capture: shape.kind === "capture",
 				locks: [],
-				walked: walkOutline(outline, { kind: "trigger", event, table: shape.table })
+				walked,
+				unit: `${shape.table} ${quoteIdent(shape.name)}`,
+				body
 			})
 		}
 	}
@@ -1517,7 +1640,7 @@ export const plannedGraph = (
 		[
 			...[...functions].map(([name, f]): readonly [string, PlannedFunction] => [
 				name,
-				{ kind: f.kind, reach: planned(f.walked) }
+				{ kind: f.kind, reach: planned(f.walked), body: f.body }
 			]),
 			...[...indexed.declared].map((name): readonly [string, PlannedFunction] => [
 				name,
@@ -1539,7 +1662,9 @@ export const plannedGraph = (
 							fires: t.fires,
 							capture: t.capture,
 							reach: planned(t.walked),
-							locks: t.locks
+							locks: t.locks,
+							unit: t.unit,
+							body: t.body
 						})),
 						...defined(locks.get(name), `${name}, a relation the installation's statements make`)
 					}

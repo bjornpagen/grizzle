@@ -120,6 +120,7 @@ import type { Installation } from "#compiler/physical/install/compile.ts"
 import type { DescribedLaw } from "#compiler/physical/install/plan.ts"
 import { namedEdges, qualifiedIdent } from "#compiler/physical/obligations/graph.ts"
 import {
+	type PlannedBody,
 	type PlannedGraph,
 	type PlannedHolds,
 	type PlannedReach,
@@ -1734,6 +1735,16 @@ const holdsForm = (h: PlannedHolds): SnapshotForm => {
  * each function and each relation one compact unit of `units`, a line of its own in snapshot.json (CompactLine), every
  * function, relation, trigger and domain naming its reach by its key.
  */
+/** A planned body's form, each arm its own fields (PlannedBody). */
+const bodyForm = (b: PlannedBody): PlannedBody => {
+	switch (b.kind) {
+		case "plpgsql":
+			return { kind: b.kind, expressions: b.expressions }
+		case "planned":
+			return { kind: b.kind, plans: b.plans }
+	}
+}
+
 const plannedForm = <S>(g: PlannedGraph, units: Units<S>): FormRecord<PlannedGraph, S> => ({
 	reaches: Object.fromEntries(
 		Object.entries(g.reaches).map(([key, r]) => [key, units.planned(reachForm(r))])
@@ -1741,7 +1752,11 @@ const plannedForm = <S>(g: PlannedGraph, units: Units<S>): FormRecord<PlannedGra
 	functions: Object.fromEntries(
 		Object.entries(g.functions).map(([name, f]) => [
 			name,
-			units.planned(f.kind === "declared" ? { kind: f.kind } : { kind: f.kind, reach: f.reach })
+			units.planned(
+				f.kind === "declared"
+					? { kind: f.kind }
+					: { kind: f.kind, reach: f.reach, body: bodyForm(f.body) }
+			)
 		])
 	),
 	relations: Object.fromEntries(
@@ -1756,7 +1771,9 @@ const plannedForm = <S>(g: PlannedGraph, units: Units<S>): FormRecord<PlannedGra
 					fires: t.fires,
 					capture: t.capture,
 					reach: t.reach,
-					locks: t.locks
+					locks: t.locks,
+					unit: t.unit,
+					body: bodyForm(t.body)
 				})),
 				indexes: r.indexes,
 				toast: r.toast

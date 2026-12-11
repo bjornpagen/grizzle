@@ -578,6 +578,21 @@ the default: 8 a group where OIDs spread evenly, which bounds the load and leave
 impossible. A member whose call reaches a declared function, whose body grizzle never reads, has none
 (`{ kind: "declared", functions }`).
 
+### A call's first plans are counted
+
+`coldPlansOf(login, snapshot, workloads)`, from `@bjornpagen/grizzle/compile`, compiles `login` under `snapshot` as
+`compileServed` does and returns, under each role and then each member of its workload, what a session's first call of
+it makes PostgreSQL compile and plan: `{ kind: "counted", plans, compiles }`. `plans` counts the queries of the call's
+frame (the reap window's read and the seal a session sends at its first lease, and the prologue's statement), each text
+its own statements send, every expression of each PL/pgSQL body the call runs, a query's and a simple expression's
+alike, and every statement of each body PostgreSQL plans without compiling, an SQL function's and a foreign key's
+check; `compiles` counts the PL/pgSQL bodies it runs, a trigger function once for each trigger that runs it. Each is
+planned or compiled once a session: grizzle's sessions plan generically, always, so a later call plans nothing. It is
+the most a first call plans, every branch of every body counted but a RAISE's options, which only a refused call
+plans; BEGIN, COMMIT, LOCK and SET CONSTRAINTS plan nothing. A ChangeSet member's are the most of each its variants
+make. A member whose call reaches a declared function, whose body grizzle never reads, has none
+(`{ kind: "declared", functions }`).
+
 ### The database's clock
 
 A lease, a timer or a due instant judged by the caller's clock is judged differently by two hosts whose clocks disagree. `clocked(program, binding)` serves a query, an ordered query or a ChangeSet with each parameter its binding names bound to the database's clock: the instant the call's transaction began, `transaction_timestamp()`, counted since the Unix epoch and floored, in `"micros"`, PostgreSQL's own resolution, or `"millis"`, JavaScript's and Effect's. The program is unchanged: it declares the parameter, an `int8`, `natural` or a consumer's domain over one, and a test serves the same program unclocked with a `now` of its own. A domain's reading is a value of it the clock makes, so a domain's parameter is bound to its unit beside every key of its chain, its own first: `clocked(ranBefore, { now: { unit: "millis", keys: [millisKey] } })`. A reading lies in PostgreSQL's timestamptz range, 4714-11-24 BC to 294277-01-01, in its unit, beside its declared type's bounds, and the scalar typing reads that range: a due instant `Type.cast(Num.add(Type.base(now), Type.base(delay)), Due, dueKey)`, its `delay` a domain whose predicate bounds it, `domain(delayKey, "Delay", int8, (d) => Logic.and([Logic.ge(d, 0n), Logic.le(d, 10n ** 12n)]))`, casts with no guard wherever the reading's range plus the delay's bounds fit `Due`: in millis, whose range ends near 9.2 × 10^15, it fits an int8; in micros, whose range reaches past int8's top, it asks a guard.

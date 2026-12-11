@@ -11,6 +11,8 @@ import {
 } from "#adapter/served/compile.ts"
 import { builtLogin, ownLoginOver } from "#adapter/served/login.ts"
 import {
+	type ColdLogin,
+	coldLogin,
 	type LockedLogin,
 	lockedLogin,
 	type PlannedLogin,
@@ -40,6 +42,7 @@ import { type InstalledIndexes, snapshotIndexes } from "#compiler/plan/serve.ts"
 export type { ServedRefusal } from "#adapter/served/compile.ts"
 export type { WorkloadPlace } from "#compiler/plan/change.ts"
 export type {
+	ColdLogin,
 	LockedLogin,
 	PlannedLogin,
 	PlannedQueries,
@@ -112,6 +115,10 @@ export interface ServedCompiler<L extends AnyLogin> {
 	readonly plannedQueriesOf: (
 		workloads: ReadonlyArray<AnyWorkload>
 	) => Effect.Effect<PlannedLogin, ServedRefusal>
+	/** What a session's first call of each program compiles and plans (adapter/served/planned.ts coldLogin). */
+	readonly coldPlansOf: (
+		workloads: ReadonlyArray<AnyWorkload>
+	) => Effect.Effect<ColdLogin, ServedRefusal>
 	/** The relations one call of each program locks (adapter/served/planned.ts lockedLogin). */
 	readonly lockedRelationsOf: (
 		workloads: ReadonlyArray<AnyWorkload>
@@ -208,6 +215,8 @@ export const servedCompiler = <L extends AnyLogin>(
 			Effect.map(compiled("plannedQueriesOf", workloads, transactionClock), plannedLogin),
 		lockedRelationsOf: (workloads) =>
 			Effect.map(compiled("lockedRelationsOf", workloads, transactionClock), lockedLogin),
+		coldPlansOf: (workloads) =>
+			Effect.map(compiled("coldPlansOf", workloads, transactionClock), coldLogin),
 		realizedQueriesOf: (workloads) =>
 			Effect.map(compiled("realizedQueriesOf", workloads, transactionClock), realizedLogin),
 		statementsOf: (workloads) =>
@@ -294,6 +303,22 @@ export const lockedRelationsOf = (
 	workloads: ReadonlyArray<AnyWorkload>
 ): Effect.Effect<LockedLogin, ServedRefusal> =>
 	servedCompiler(login, snapshot).lockedRelationsOf(workloads)
+
+/**
+ * coldPlansOf(login, snapshot, workloads): what a session's first call of each program of `login` with `workloads` in
+ * place of its own makes PostgreSQL compile and plan, under `snapshot`, by each role of the login, by its name, then
+ * each member of its workload, by its name (adapter/served/planned.ts ColdLogin): `plans`, its frame's queries, its own
+ * statements and every expression of each PL/pgSQL body and statement of each other body behind them, each planned
+ * once a session, and `compiles`, the PL/pgSQL bodies it compiles, a trigger's once per trigger (engine
+ * program/planned.ts coldPlans): what a call on a fresh connection pays before it runs. A member whose call reaches an
+ * application's declared function, whose body grizzle never reads, has none (`declared`). It compiles the login under
+ * the snapshot as compileServed does, and is refused where compileServed is.
+ */
+export const coldPlansOf = (
+	login: AnyLogin,
+	snapshot: unknown,
+	workloads: ReadonlyArray<AnyWorkload>
+): Effect.Effect<ColdLogin, ServedRefusal> => servedCompiler(login, snapshot).coldPlansOf(workloads)
 
 /**
  * realizedQueriesOf(login, snapshot, workloads): each change member's count of one call of it as it ran
