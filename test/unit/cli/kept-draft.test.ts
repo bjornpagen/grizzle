@@ -81,7 +81,15 @@ export const whatCheckKeepsOfASchemasPlanHoldsItsSnapshotAndNeitherItsPlanItsFil
 					ident: "whole",
 					directory: "migrations/whole"
 				}
-				const kept = checkedPlan(owner, [])({ planned, installation, served: { kind: "noLogin" } })
+				const kept = checkedPlan(
+					owner,
+					[],
+					"/"
+				)({
+					planned,
+					installation,
+					served: { kind: "noLogin" }
+				})
 				const reached = reachable(kept)
 				assert.ok(reached.has(planned.snapshot), "the kept plan holds its snapshot")
 				assert.ok(!reached.has(planned.plan), "the kept plan holds no plan")

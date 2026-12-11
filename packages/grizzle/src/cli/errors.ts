@@ -8,7 +8,7 @@ import {
 import { type MetaFault, metaFaultText } from "#adapter/migrate/errors.ts"
 import type { ServedRefusal } from "#adapter/served/compile.ts"
 import type { DraftInput } from "#cli/draft-inputs.ts"
-import type { CheckFinding } from "#cli/files-check.ts"
+import type { CheckFinding, CheckNotice } from "#cli/files-check.ts"
 import { chainFinding, cliFix, refusalText, treeFinding } from "#cli/refusals.ts"
 import type { DeclarationRefused } from "#cli/renames.ts"
 import type { RelationWrite, WorkloadPlace } from "#compiler/plan/change.ts"
@@ -791,6 +791,13 @@ export class SchemaClaimed extends Data.TaggedError("SchemaClaimed")<{
 
 /** A finding as `grizzle check` prints it and CommittedFilesRefused states it: where, what, and its fix. */
 export const findingText = (f: CheckFinding): string => `${f.where}: ${f.problem}; ${f.fix}`
+
+/**
+ * A notice as `grizzle check` prints it, failing nothing: where, the rule, how deep its definitions nest, and what its
+ * probes cost for it.
+ */
+export const noticeText = (n: CheckNotice): string =>
+	`${n.where}: notice: the rule ${n.rule} is judged by probes over definitions nested ${n.depth} deep; each probe statement reads each nested definition's unfolding at each of its occurrences, so its reads of the relations at the chain's foot grow as the matches of each level to the power of the depth`
 
 /**
  * migrate's check of the committed files it would apply (files-check.ts checkFiles, every check `grizzle check` runs
