@@ -1592,6 +1592,10 @@ const borrowFaultText = (fault: BorrowFault): string => {
 		case "key": {
 			const missing = fault.missing.join(", ")
 			const binds = fault.binds.join(", ")
+			if (fault.why.kind === "correlated") {
+				const [first, second] = fault.why.unions
+				return `${at}: a read or write of unit ${fault.unit}'s rows whose fields ${missing} are determined only by the arms two UNIONs take together, one binding ${first.join(", ")} and one binding ${second.join(", ")}, neither within the other's arm, which the borrow rules do not search (whether every choice of every UNION's arms leaves a determined key is NP-hard): bind ${missing} to the call's parameters, input or context, or declare a key over fields one UNION's arms alone decide`
+			}
 			return fault.binds.length === 0
 				? `${at}: a read or write of unit ${fault.unit}'s rows that binds no key of it, its fields ${missing} unbound: bind them to the call's parameters, input or context`
 				: `${at}: a read or write of unit ${fault.unit}'s rows that binds no key of it, its fields ${missing} unbound where it binds ${binds}: bind them to the call's parameters, input or context, or declare that ${binds} determine them: a key over ${binds} of an insert-only relation that holds ${missing}, ${fault.relation} itself or one a chain of its declared containments reaches`

@@ -333,6 +333,19 @@ export interface FaultSite {
  *   reads a relation it writes, `edge`: the founding it misses then can follow it in no serial order;
  * - `facts`: it reads or writes a relation the installation states no fact of, which no rule can judge.
  */
+/**
+ * Why a read binds no key of its unit (BorrowFault `key`): the fields it binds determine none in some row (`unbound`);
+ * or it is keyed only by the arms two of its UNIONs take together, neither within the other's arm (`correlated`), each
+ * named by the fields whose bindings hold it, which the borrow rules do not search, since deciding over every choice of
+ * every UNION's arms whether the fields held determine a key is NP-hard (analysis/isolation/borrows.ts determinedSites).
+ */
+export type KeyMissing =
+	| { readonly kind: "unbound" }
+	| {
+			readonly kind: "correlated"
+			readonly unions: readonly [NonEmptyReadonlyArray<string>, NonEmptyReadonlyArray<string>]
+	  }
+
 export type BorrowFault = FaultSite &
 	(
 		| { readonly kind: "update" | "delete" }
@@ -341,6 +354,7 @@ export type BorrowFault = FaultSite &
 				readonly unit: string
 				readonly missing: NonEmptyReadonlyArray<string>
 				readonly binds: ReadonlyArray<string>
+				readonly why: KeyMissing
 		  }
 		| { readonly kind: "facts" }
 		| { readonly kind: "borrow"; readonly detail: string }
