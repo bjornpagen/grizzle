@@ -319,9 +319,14 @@ const servedCounts = (counts: HeldCounts, held: CountsHeld): WriteCounts => {
 		case "advised":
 			return advisedCounts
 		case "held":
-			return Object.freeze({ kind: "held", text: counts.text, holds: counts.holds })
+			return counts.kind === "tables"
+				? Object.freeze({ kind: "held", text: counts.text, holds: counts.holds })
+				: unwrittenServed
 	}
 }
+
+/** A write whose flight writes no table, whose loader's call runs nothing first wherever counts are held. */
+const unwrittenServed: WriteCounts = Object.freeze({ kind: "unwritten" })
 
 /** A write under plan advice, whose loader's call runs nothing first. */
 const advisedCounts: WriteCounts = Object.freeze({ kind: "advised" })
@@ -330,6 +335,7 @@ const advisedCounts: WriteCounts = Object.freeze({ kind: "advised" })
 const countHolds = (counts: WriteCounts): number => {
 	switch (counts.kind) {
 		case "advised":
+		case "unwritten":
 			return 0
 		case "held":
 			return counts.holds

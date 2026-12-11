@@ -74,12 +74,14 @@ export const noImmediate: WriteImmediate = Object.freeze({ kind: "none" })
 
 /**
  * What a loader's call of a write runs first, after its prologue (write/borrow/counts.ts): nothing under plan advice
- * (`advised`), where every statement is planned under the advice its compiler proved whatever PostgreSQL counts; else
+ * (`advised`), where every statement is planned under the advice its compiler proved whatever PostgreSQL counts; nothing
+ * for a write whose flight writes no table (`unwritten`), an insert of no rows, whose count no call of it moves; else
  * the call of the count-holding function over every table the write writes (`held`), named as a served statement is,
  * and the entries of the lock table its holds take, one advisory lock a table, which a call's reserve counts.
  */
 export type WriteCounts =
 	| { readonly kind: "advised" }
+	| { readonly kind: "unwritten" }
 	| { readonly kind: "held"; readonly text: Prepared<EmittedText>; readonly holds: number }
 
 /**

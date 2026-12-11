@@ -143,6 +143,7 @@ export const dbLoaderFrame = (change: Frame, counts: WriteCounts): Frame => ({
 const frameCounts = (counts: WriteCounts): FrameCounts => {
 	switch (counts.kind) {
 		case "advised":
+		case "unwritten":
 			return noCounts
 		case "held":
 			return { kind: "held", statement: preparedStatement(counts.text, []) }

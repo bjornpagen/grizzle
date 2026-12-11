@@ -1398,14 +1398,24 @@ const immediateOf = (frontend: WriteFrontend, names: WriteNames): WriteImmediate
  * what a loader's call runs first where its installation's PlanAdvice holds counts (runtime/write/flight.ts
  * WriteCounts).
  */
-export interface HeldCounts {
-	readonly text: Prepared<EmittedText>
-	readonly holds: number
-}
+export type HeldCounts =
+	| { readonly kind: "tables"; readonly text: Prepared<EmittedText>; readonly holds: number }
+	| { readonly kind: "unwritten" }
 
-/** The HeldCounts of a write whose flight writes the relations `written`, by their tables under `names`. */
-const heldCountsOf = (written: NonEmptyReadonlyArray<string>, names: WriteNames): HeldCounts =>
+/**
+ * The HeldCounts of a write whose flight writes the relations `written`, by their tables under `names`: none to hold
+ * where it writes none (`unwritten`), a ChangeSet's insert of no rows, whose flight sends no statement that writes.
+ */
+const heldCountsOf = (written: ReadonlyArray<string>, names: WriteNames): HeldCounts =>
+	isNonEmpty(written) ? tablesHeld(written, names) : unwrittenCounts
+
+/** A write that writes no table holds none (HeldCounts `unwritten`). */
+const unwrittenCounts: HeldCounts = Object.freeze({ kind: "unwritten" })
+
+/** The count-holding call over the tables of `written` (HeldCounts `tables`). */
+const tablesHeld = (written: NonEmptyReadonlyArray<string>, names: WriteNames): HeldCounts =>
 	Object.freeze({
+		kind: "tables",
 		text: prepared(
 			emitText(
 				countsCall(
@@ -2520,12 +2530,7 @@ const compileAt = (write: PreparedWrite, locks: LockPlan): CompiledWrite => {
 			)
 		].toSorted(compareStrings),
 		immediate: immediateOf(frontend, options.names),
-		counts: heldCountsOf(
-			isNonEmpty(proof.written)
-				? proof.written
-				: defect("a write's flight writes a relation: its statements are its writes"),
-			options.names
-		),
+		counts: heldCountsOf(proof.written, options.names),
 		kind: "write",
 		context: "transaction",
 		optimized: optimized.statements.map((s) => s.spec),
