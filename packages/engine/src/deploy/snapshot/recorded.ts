@@ -179,6 +179,29 @@ export type RecordedStatement =
 	| CrossedStoredTable
 	| CrossedConstant
 
+/**
+ * A statement only a crossed record holds (CrossedStoredTable, CrossedConstant): a crossing writes it, and the record
+ * generate commits after it holds none. Every crossing that writes one (core/crossing.ts constantsByBody,
+ * storedByColumns) precedes the one that moved the record's edges to `unnamed` (afterAsUnnamed), so a crossed record
+ * states every edge of every object, into a crossed statement's object and out of it alike (RecordedObject `unnamed`):
+ * nothing of a crossed record is drawn from a crossed statement (drawnStatements).
+ */
+type CrossedStatement = CrossedStoredTable | CrossedConstant
+
+/** The kinds of CrossedStatement, each a key: a member CrossedStatement gains is a key this must state, or it does not
+ * compile, so isCrossed tests every kind the type names. */
+const crossedKinds = {
+	crossedStoredTable: true,
+	crossedConstant: true
+} as const satisfies Readonly<Record<CrossedStatement["kind"], true>>
+
+/** Whether a recorded statement is one only a crossed record holds (CrossedStatement), by its kind (crossedKinds). */
+const isCrossed = (s: RecordedStatement): s is CrossedStatement =>
+	Object.hasOwn(crossedKinds, s.kind)
+
+/** A statement a replay makes again (replayedStatement): every recorded statement but a crossed one (CrossedStatement). */
+type ReplayableStatement = Exclude<RecordedStatement, CrossedStatement>
+
 /** A statement a committed snapshot records whole: every installed statement but one whose function's body PostgreSQL
  * stores as text, a PL/pgSQL function, a declared function and a PL/pgSQL constant. */
 export type WholeStatement = Exclude<
@@ -428,16 +451,13 @@ export const samePrinted = (
 
 /**
  * What each recorded object's replayed statements name among the record's objects (physical/obligations/graph.ts
- * namedEdges), by the object's identity: the edges the record draws and never states. A crossed constant names
- * nothing, since only a crossed record holds one and a crossed record states every edge (RecordedObject `unnamed`).
+ * namedEdges), by the object's identity: the edges the record draws and never states, each drawn from the object's
+ * replayable statements (drawnStatements).
  */
 const namedAfter = (
 	objects: ReadonlyArray<Pick<RecordedObject, "ident" | "ddl">>
 ): ReadonlyMap<string, ReadonlySet<string>> => {
-	const replayed = objects.map((o) => ({
-		ident: o.ident,
-		ddl: o.ddl.flatMap((s) => (s.kind === "crossedConstant" ? [] : [replayedStatement(s)]))
-	}))
+	const replayed = objects.map((o) => ({ ident: o.ident, ddl: drawnStatements(o.ddl) }))
 	const out = new Map(objects.map((o) => [o.ident, new Set<string>()] as const))
 	for (const e of namedEdges(replayed, replayed)) {
 		defined(out.get(e.to), "a named edge's dependent among the record's objects").add(e.from)
@@ -471,16 +491,16 @@ export const recordedManifest = (m: InstallationManifest<ManifestStatement>): Re
 /**
  * The installed COMMENTs a record states (RecordedManifest `displays`), as the compile made
  * them (physical/install/comments.ts commentsOf): the comment of every object its replayed statements create under an identifier it holds a display
- * of, in install order, each object once. A crossed constant creates nothing here: only a crossed record holds one, and
- * the record generate writes after it holds the constant's comment again.
+ * of, in install order, each object once, read off its replayable statements (drawnStatements). A crossed statement
+ * comments nothing here: generate's migration from a crossed record drops each crossed stored table and creates it again,
+ * commenting it where it creates it, and writes a kept crossed constant's comment as one the record does not hold
+ * (deploy/diff/diff.ts Differ comments).
  */
 export const recordedComments = (
 	m: Pick<RecordedManifest, "objects" | "displays">
 ): ReadonlyArray<Comment> =>
 	commentsFrom(
-		m.objects.flatMap((o) =>
-			o.ddl.flatMap((s) => (s.kind === "crossedConstant" ? [] : [replayedStatement(s)]))
-		),
+		m.objects.flatMap((o) => drawnStatements(o.ddl)),
 		new Map(Object.entries(m.displays))
 	)
 
@@ -552,7 +572,7 @@ const declaredStub = (h: DeclaredHeader): CreateDeclaredFunction["body"] => {
  * NULL of its type, which every check the replay can evaluate admits (sql/ast.ts StubConstant); every other statement
  * whole.
  */
-export const replayedStatement = (s: RecordedStatement): ReplayedStatement => {
+const replayable = (s: ReplayableStatement): ReplayedStatement => {
 	if (s.kind === "recordedFunction") {
 		return withBody(s.header, stubBody)
 	}
@@ -574,18 +594,28 @@ export const replayedStatement = (s: RecordedStatement): ReplayedStatement => {
 					"a recorded pack's literal spells its layout: the compile wrote it so, under the record's seal"
 				)
 	}
-	if (s.kind === "crossedStoredTable") {
-		return defect(
-			"a committed snapshot holds no crossed stored table: generate commits the compile's record, every stored column typed in it"
-		)
-	}
-	if (s.kind === "crossedConstant") {
-		return defect(
-			"a committed snapshot holds no crossed constant: generate commits the compile's record, every body in it"
-		)
-	}
 	return s
 }
+
+/**
+ * A recorded statement of a committed snapshot of this grizzle's format as the drift check replays it (replayable). Such
+ * a record holds no crossed statement (CrossedStatement): generate commits the compile's record, and every other command
+ * opens a snapshot of this format alone (snapshot/read.ts openSnapshot).
+ */
+export const replayedStatement = (s: RecordedStatement): ReplayedStatement =>
+	isCrossed(s)
+		? defect(
+				"a committed snapshot of this grizzle's format holds no crossed statement: generate commits the compile's record, every stored column typed and every body in it"
+			)
+		: replayable(s)
+
+/**
+ * An object's recorded statements as a replay makes them (replayable), in order, each crossed statement none: what a
+ * record draws, its edges (namedAfter) and its comments (recordedComments), read off a crossed record as off any, a
+ * crossed record stating every edge (CrossedStatement).
+ */
+const drawnStatements = (ddl: ReadonlyArray<RecordedStatement>): ReadonlyArray<ReplayedStatement> =>
+	ddl.flatMap((s) => (isCrossed(s) ? [] : [replayable(s)]))
 
 /** A header with its names and types rebuilt by `t`, as a CREATE FUNCTION's are. */
 const transformedHeader = (h: FunctionHeader, t: Transform): FunctionHeader => {
