@@ -122,8 +122,8 @@ export const aCallSendsItsPrologueAStatementPerStratumAndAFillPerCarriedBinding 
 			},
 			{
 				file: "packages/engine/src/write/borrow/plan.ts",
-				original: "\t\t\t\t\t\t\t\theading.filter((c) => fields.has(c.name)),\n",
-				replacement: "\t\t\t\t\t\t\t\theading,\n",
+				original: "\t\t\t\t\theading.filter((c) => fields.has(c.name)),\n",
+				replacement: "\t\t\t\t\theading,\n",
 				why: "A borrow statement binds a member's whole heading, as its writes read it: every value column of the facts it borrows at travels twice, in the borrow and in the write, past its keys' placeholders."
 			},
 			{

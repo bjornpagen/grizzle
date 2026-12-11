@@ -260,32 +260,21 @@ const keyReader = (
 			const heading =
 				input.kind === "filled" ? bindings.filled(input).heading : bindings.input(input)
 			const origin = { kind: "param", param: parameter } as const
+			/** The columns of the input a key reads, its unit key's projection: no other column travels to the borrow. */
+			const fields = defined(
+				keyFields.get(parameter),
+				`the fields the borrow statement reads of ${parameter}`
+			)
 			const columns = (): ReadonlyArray<RelationColumn> =>
 				relationColumns(
-					heading,
+					heading.filter((c) => fields.has(c.name)),
 					() => cx.supply.column(origin),
 					(t) => cx.baseTypeRef(t),
 					unchecked
 				)
 			switch (input.kind) {
-				case "member": {
-					const fields = defined(
-						keyFields.get(parameter),
-						`the fields the borrow statement reads of ${parameter}`
-					)
-					return cx.member(
-						input.slot,
-						input.relation,
-						() =>
-							relationColumns(
-								heading.filter((c) => fields.has(c.name)),
-								() => cx.supply.column(origin),
-								(t) => cx.baseTypeRef(t),
-								unchecked
-							),
-						"the borrow statement"
-					)
-				}
+				case "member":
+					return cx.member(input.slot, input.relation, columns, "the borrow statement")
 				case "parameter":
 					return cx.params.relation(input.param, columns)
 				case "filled": {
