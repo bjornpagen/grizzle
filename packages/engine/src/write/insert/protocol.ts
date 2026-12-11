@@ -70,6 +70,7 @@ import {
 	keyFirst,
 	keyOrderedSource,
 	type ModifyingStatement,
+	arbitrationOf,
 	proposalOf,
 	type PutPayload,
 	requestedValue,
@@ -313,8 +314,14 @@ const payloadOf = (shape: InsertShape): ReadonlyArray<LawField> => {
  * field the facts state beside the key (input.ts inputStated): the caller's, and a nested owner's sequences' counts and
  * ends, which its facts state with the members they nest, so an owner inserted again with another sequence differs:
  *
- * - Facts with a payload: ON CONFLICT (the key) DO SELECT, as above. A raced relation's (ir/law.ts Inserts `race`)
- *   withholds its exact repeats the same way, and its DO SELECT returns any other occupant, met whatever it holds.
+ * - Facts with a payload: ON CONFLICT (the key) DO SELECT, as above, into a relation under no unit (statement.ts
+ *   Arbitration `speculative`). A raced relation's (ir/law.ts Inserts `race`) withholds its exact repeats the same way,
+ *   and its DO SELECT returns any other occupant, met whatever it holds.
+ * - Into a relation under a unit (Arbitration `plain`), which every insertion borrows exclusively at the key: no ON
+ *   CONFLICT, and every request a visible stored row holds the key of withheld (statement.ts Proposal `unstored`),
+ *   that row read by the probe at its key and classed as DO SELECT would have classed it, so the INSERT writes one
+ *   heap record per row, no speculative token, no pre-check of the arbiter index and no HEAP_CONFIRM; a row a writer
+ *   outside every borrow commits at the key after the snapshot raises 23505, an unseen occupant.
  * - A family owner, and a put's insert half, withhold every request a stored row holds the key of (statement.ts
  *   Proposal `unstored`), each stored row there classed against its request at every field it states (`withheld`): an
  *   owner proposed again would meet a CHECK over a count or an end its proposal carries at its start. For a put's insert
@@ -350,7 +357,9 @@ const payloadOf = (shape: InsertShape): ReadonlyArray<LawField> => {
  * the written facts, never the member's values before the cast. The outer SELECT returns the complete fact, which a
  * read-back of delta.added and the netting of deltas and counts across strata need; a same-key verdict row carries the
  * input's facts at that key, so no column is ever manufactured. A met row is the stored fact itself, as RETURNING or
- * the met read delivers it, never the request it repeats.
+ * the met read delivers it, never the request it repeats; a withheld one's fields its probe equates with the request
+ * (its scalar key, a range key's compared fields) read off the request, the written values the stored row equals
+ * there, so a reader of the verdict rows reads their key at the call's own values.
  *
  * A primary key containing a range field is an exclusion constraint, which arbiter inference skips, so ON CONFLICT over
  * its columns fails with 42P10, and PostgreSQL accepts it as an arbiter only by name and only for DO NOTHING, which
@@ -563,12 +572,12 @@ export const buildInsert = <T extends StatementText>(
 			),
 			mapNonEmpty(pk, (f) => asc(inCol(f)))
 		)
-		/** How the INSERT meets its occupants: its DO SELECT at a scalar arbiter key selects every one; a range key's
-		 * exclusion constraint no ON CONFLICT DO SELECT arbitrates, so its INSERT proposes no fact a stored row meets
-		 * (statement.ts Proposal `unstored`), and a row the borrow does not hold off, committed after the snapshot, raises 23P01, an unseen
-		 * occupant. */
+		/** How the INSERT meets its occupants (statement.ts Arbitration): a speculative one's DO SELECT at the scalar
+		 * arbiter key selects every one; a plain one proposes no fact a visible stored row holds the key of (Proposal
+		 * `unstored`), so a row the borrow does not hold off, committed after the snapshot, raises 23505 or 23P01, an
+		 * unseen occupant. */
 		const onConflict: OnConflict =
-			variant === "rangeKey"
+			arbitrationOf(relation) === "plain"
 				? { kind: "none" }
 				: {
 						kind: "columns",
@@ -576,16 +585,20 @@ export const buildInsert = <T extends StatementText>(
 						action: { kind: "doSelect", where: [] }
 					}
 		/** Whether OLD is a stored row: `old.k = new.k` over the arbiter key's first field, which no key leaves NULL, is
-		 * NULL on a row the INSERT inserted, whose OLD is all NULL, and true on one its DO SELECT met. */
+		 * NULL on a row the INSERT inserted, whose OLD is all NULL, and true on one its DO SELECT met; a plain INSERT
+		 * meets no row, so every row it returns is one it inserted. */
 		const [firstKey] = pk
-		const metMarked: Expr = {
-			kind: "isTrue",
-			expr: same(
-				firstKey,
-				{ kind: "returning", side: "old", column: column(firstKey) },
-				{ kind: "returning", side: "new", column: column(firstKey) }
-			)
-		}
+		const metMarked: Expr =
+			onConflict.kind === "none"
+				? lit.bool(false)
+				: {
+						kind: "isTrue",
+						expr: same(
+							firstKey,
+							{ kind: "returning", side: "old", column: column(firstKey) },
+							{ kind: "returning", side: "new", column: column(firstKey) }
+						)
+					}
 		const insert: Insert = {
 			kind: "insert",
 			with: { kind: "none" },
@@ -683,12 +696,20 @@ export const buildInsert = <T extends StatementText>(
 						"arbiter"
 					)
 					const stored = (f: LawField): Expr => owner.at(column(f))
+					/** A field the probe's key equates the stored row with its request at, its scalar key's every field or a
+					 * range key's compared ones, read off the request, the value the INSERT proposes there: so every verdict
+					 * row's key is the request's, whichever arm it comes through, and a reader of the verdict rows reads
+					 * them at the call's own values (program/isolation/extract.ts). A range is the stored row's, which
+					 * overlaps the request's without equalling it. */
+					const keyed = (f: LawField): boolean =>
+						arbiter.kind === "range" ? arbiter.equal.includes(f) : pk.includes(f)
+					const out = (f: LawField): Expr => (keyed(f) ? requested(f) : stored(f))
 					const compared = spec.of === "put" && spec.half === "recount" ? [] : payload
 					return [
 						provedCore(
 							"keyed",
 							[
-								...outFields.map((f) => targetAs(stored(f), retCol(f))),
+								...outFields.map((f) => targetAs(out(f), retCol(f))),
 								targetAs(metClass(stored, [], compared), cv),
 								...marks
 							],

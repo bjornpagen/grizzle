@@ -156,19 +156,40 @@ export type PutPayload = "settled" | "recount"
  *   request states: an insertion's exact repeat or conflict, a put's own unchanged or a concurrent change
  *   (`PutPayload`). Into a family owner, a proposed owner carries every count and end its input does not carry at its
  *   start, so a stored owner proposed again would meet a check over an end, such as an invoice's lines summing to its
- *   amount, at that placeholder. Into a range primary key, whose exclusion constraint no ON CONFLICT DO SELECT
- *   arbitrates, a stored row whose range overlaps the request's is read under the statement's snapshot, which under a
- *   unit holds every row of it the write borrows exclusively at the key (analysis/isolation/borrows.ts); a row another
- *   call commits there after the snapshot, outside every unit, is an unseen occupant (InsertResult `unseen`). A put's
- *   insert half finds at the key the row its own earlier statement left.
+ *   amount, at that placeholder. Into a relation its INSERT arbitrates nothing of (`Arbitration` `plain`), a stored row
+ *   at the key is read under the statement's snapshot, which holds every row the write borrows exclusively at the key.
+ *   A put's insert half finds at the key the row its own earlier statement left.
  */
 export type Proposal = "unrepeated" | "unstored"
 
+/**
+ * How an insert statement's INSERT meets a row at its primary key that no snapshot of the statement holds, one a
+ * concurrent transaction commits after it:
+ * - `speculative`: ON CONFLICT (the key) DO SELECT, a speculative insertion of every proposed row (PostgreSQL 19
+ *   nodeModifyTable.c ExecInsert: ExecCheckIndexConstraints' pre-check, table_tuple_insert_speculative, then
+ *   heap_finish_speculative's XLOG_HEAP_CONFIRM), which meets such a row on the first try: a relation under no unit,
+ *   whose inserters borrow nothing at its key, so two of them race there, a raced relation's first insertion holding
+ *   the key (ir/law.ts Inserts).
+ * - `plain`: no ON CONFLICT, one heap record and no pre-check per row: a relation under a unit, which every insertion
+ *   borrows exclusively at the key before its first statement (analysis/isolation/borrows.ts), so the statement's
+ *   snapshot holds every row a served writer committed there, and a range primary key, whose exclusion constraint no
+ *   ON CONFLICT DO SELECT arbitrates. Its insertion withholds each request a visible row holds the key of (`unstored`),
+ *   so the INSERT meets there only a row a writer outside every borrow committed after the snapshot, an unseen
+ *   occupant (InsertResult `unseen`). A raced relation's differing occupant is met, the request left unwritten, never
+ *   judged by a CHECK its row would have broken.
+ */
+export type Arbitration = "speculative" | "plain"
+
+/** How an insert statement's INSERT into `relation` meets a row no snapshot of it holds (Arbitration). */
+export const arbitrationOf = (relation: RelationInfo): Arbitration =>
+	relation.unit.length > 0 || relation.primary.kind === "range" ? "plain" : "speculative"
+
 /** What an insertion into `relation` withholds (Proposal): each request a stored row holds the key of in a family owner,
- * whose rows carry counts and ends, and in a range primary key; each exact repeat in any other relation. */
+ * whose rows carry counts and ends, and in a relation its INSERT arbitrates nothing of (`Arbitration` `plain`); each
+ * exact repeat in any other relation. */
 export const proposalOf = (relation: RelationInfo): Proposal =>
 	relation.heading.some((f) => f.writing.kind === "drawn" || f.writing.kind === "accumulated") ||
-	relation.primary.kind === "range"
+	arbitrationOf(relation) === "plain"
 		? "unstored"
 		: "unrepeated"
 
