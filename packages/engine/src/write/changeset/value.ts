@@ -98,7 +98,7 @@ type SlotOp = MemberDesc["op"]
  */
 type MemberState =
 	| (ArrayBase & { readonly op: SlotOp; readonly rows: { readonly kind: "whole" } })
-	| (ArrayBase & { readonly op: "insert"; readonly rows: ComputedRows })
+	| (ArrayBase & { readonly op: "insert" | "put"; readonly rows: ComputedRows })
 	| {
 			readonly kind: "query"
 			readonly op: WriteOp
@@ -111,8 +111,8 @@ type MemberState =
 	  }
 
 /**
- * What an array member's facts state: every field of their relation (whole); or, an insert's, every field but those one
- * record of computed fields computes (computed, ir/desc.ts ComputedSourceDesc), its query, one rule finding each
+ * What an array member's facts state: every field of their relation (whole); or, an insert's or a put's, every field
+ * but those one record of computed fields computes (computed, ir/desc.ts ComputedSourceDesc), its query, one rule finding each
  * field's value, the identity digest of the query, which keys the member and its slot apart from rows of any other
  * record (ir/slots.ts RowsKey), and its parameters. The rows and the record that completes them are one member, so the
  * arrays of one op and relation in one stratum are one member exactly when their rows are alike, and no row is ever
@@ -120,7 +120,7 @@ type MemberState =
  */
 type ArrayRows = ArrayState["rows"]
 
-/** An insert's array rows that leave out the fields their record computes (`ArrayRows`). */
+/** An insert's or a put's array rows that leave out the fields their record computes (`ArrayRows`). */
 interface ComputedRows {
 	readonly kind: "computed"
 	readonly query: QueryDesc
@@ -330,6 +330,11 @@ export interface ChangeSetValue extends Built {
 		selections: Readonly<Record<string, Readonly<Record<string, unknown>>>>
 	): ChangeSetValue
 	put(relation: unknown, facts: MemberInput): ChangeSetValue
+	/** insertAllComputed's record and computed fields, each key's rows put. */
+	putAllComputed(
+		rows: Readonly<Record<string, MemberInput>>,
+		computed: Readonly<Record<string, unknown>>
+	): ChangeSetValue
 	/** A read-back from a JavaScript caller may be any value; the builder checks it is a function. */
 	read(name: unknown, readBack: unknown): ChangeSetValue
 	bind(params: unknown): ChangeSetValue
@@ -517,8 +522,12 @@ const arrayDesc = (m: ArrayState, slot: string, loc: SourceLoc): MemberDesc => {
 			loc
 		})
 	}
+	const { op } = m
+	if (op === "delete") {
+		return defect("a delete's rows state every field: no computed record completes them")
+	}
 	return Object.freeze({
-		op: "insert",
+		op,
 		relation: m.relation,
 		member: Object.freeze({ kind: "computed", slot, query: m.rows.query }),
 		loc
@@ -1051,7 +1060,7 @@ const make = <S, P, W extends string, Rd, Done extends Strata, Last extends Stra
 			return addInserts(stateOf(this, "ChangeSet.insertAll"), rows)
 		},
 		insertAllComputed(rows, computed) {
-			return addInsertsComputed(stateOf(this, "ChangeSet.insertAllComputed"), rows, computed)
+			return addComputed(stateOf(this, "ChangeSet.insertAllComputed"), "insert", rows, computed)
 		},
 		delete(relation, facts) {
 			return addMember(stateOf(this, "ChangeSet.delete"), "delete", relation, facts)
@@ -1061,6 +1070,9 @@ const make = <S, P, W extends string, Rd, Done extends Strata, Last extends Stra
 		},
 		put(relation, facts) {
 			return addMember(stateOf(this, "ChangeSet.put"), "put", relation, facts)
+		},
+		putAllComputed(rows, computed) {
+			return addComputed(stateOf(this, "ChangeSet.putAllComputed"), "put", rows, computed)
 		},
 		read: (name, readBack) => addRead(state, name, readBack),
 		bind: (params) => bindParams(state, params)
@@ -1315,11 +1327,11 @@ const addMember = <S, P, W extends string, Rd, Done extends Strata, Last extends
 }
 
 /**
- * The query of an insert's computed fields (ir/desc.ts ComputedSourceDesc), from a JavaScript caller's record of terms,
+ * The query of an insert's or a put's computed fields (ir/desc.ts ComputedSourceDesc), from a JavaScript caller's record of terms,
  * read once: the query of one rule over the ChangeSet's level that matches nothing and finds the record, each term as
  * find admits a head term, so a term holding a variable of another rule is refused there as every captured variable is.
  * A query's head computes its own fields, and a record that names no field computes nothing, which is insertAll's.
- * One query computes every relation's fields the record names (`addInsertsComputed`).
+ * One query computes every relation's fields the record names (`addComputed`).
  */
 const computedQuery = (
 	state: ChangeSetState,
@@ -1362,20 +1374,22 @@ const recordEntries = <V>(
 }
 
 /**
- * A record of members by relation name, read once (`recordEntries`), each key's member as insert adds it, added to the
- * scope by `add` in the record's order, into one ChangeSet made once: insertAll's and insertAllComputed's.
+ * A record of members by relation name, read once (`recordEntries`), each key's member as `op`, an insert or a put, adds
+ * it, added to the scope by `add` in the record's order, into one ChangeSet made once: insertAll's, insertAllComputed's
+ * and putAllComputed's.
  */
 const addRecord = <S, P, W extends string, Rd, Done extends Strata, Last extends Stratum, A>(
 	state: ChangeSetState,
 	rows: Readonly<Record<string, MemberInput>>,
 	label: string,
+	op: "insert" | "put",
 	add: (at: Scope, name: string, member: MemberState, loc: SourceLoc) => Scope
 ): ChangeSetOf<S, P, W, Rd, never, Done, Last, A> & SchemaMember => {
 	const scope = recordEntries(rows, label, "a record of members by relation name").reduce<Scope>(
 		(at, [key, facts]) => {
 			const name = memberRelationNamed(key, state.over, label)
-			const loc = captureLoc(`insert ${name}`, [])
-			return add(at, name, memberState(state, "insert", name, loc, facts, label), loc)
+			const loc = captureLoc(`${op} ${name}`, [])
+			return add(at, name, memberState(state, op, name, loc, facts, label), loc)
 		},
 		scopeOf(state)
 	)
@@ -1387,37 +1401,33 @@ const addInserts = <S, P, W extends string, Rd, Done extends Strata, Last extend
 	state: ChangeSetState,
 	rows: Readonly<Record<string, MemberInput>>
 ): ChangeSetOf<S, P, W, Rd, never, Done, Last, A> & SchemaMember =>
-	addRecord(state, rows, "ChangeSet.insertAll", (at, _name, member) => scopeWith(at, member))
+	addRecord(state, rows, "ChangeSet.insertAll", "insert", (at, _name, member) =>
+		scopeWith(at, member)
+	)
 
 /**
- * insertAllComputed: each key's members inserted as insertAll inserts them (`addRecord`), each an array whose rows leave
- * the computed fields out, held with the record that computes them, the one record's query (`computedQuery`) for every
- * relation, as one member (`ArrayRows` computed): an array of the same relation and rows in its stratum merges with it,
- * and one of other rows, whole or another record's, stands apart at a slot of its own.
+ * insertAllComputed and putAllComputed: each key's members inserted or put, `op`, as insertAll inserts them
+ * (`addRecord`), each an array whose rows leave the computed fields out, held with the record that computes them, the
+ * one record's query (`computedQuery`) for every relation, as one member (`ArrayRows` computed): an array of the same
+ * op, relation and rows in its stratum merges with it, and one of other rows, whole or another record's, stands apart at
+ * a slot of its own.
  */
-const addInsertsComputed = <
-	S,
-	P,
-	W extends string,
-	Rd,
-	Done extends Strata,
-	Last extends Stratum,
-	A
->(
+const addComputed = <S, P, W extends string, Rd, Done extends Strata, Last extends Stratum, A>(
 	state: ChangeSetState,
+	op: "insert" | "put",
 	rows: Readonly<Record<string, MemberInput>>,
 	computed: Readonly<Record<string, unknown>>
 ): ChangeSetOf<S, P, W, Rd, never, Done, Last, A> & SchemaMember => {
-	const label = "ChangeSet.insertAllComputed"
+	const label = op === "insert" ? "ChangeSet.insertAllComputed" : "ChangeSet.putAllComputed"
 	const computing = computedRows(computedQuery(state, computed, label))
-	return addRecord(state, rows, label, (at, _name, member) => {
+	return addRecord(state, rows, label, op, (at, _name, member) => {
 		if (member.kind !== "array") {
 			throw malformed(
 				label,
 				"rows as an array, which leaves the computed fields out: a query's head computes its own fields"
 			)
 		}
-		return scopeWith(at, atSlot({ ...member, op: "insert", rows: computing }, at.strata.length - 1))
+		return scopeWith(at, atSlot({ ...member, op, rows: computing }, at.strata.length - 1))
 	})
 }
 

@@ -108,8 +108,8 @@ export const aMutableOwnerInsertedThroughAnEntryFieldNamedAsItsCountStoresTheFie
 			{
 				file: "packages/engine/src/write/frontend/compile.ts",
 				original:
-					'\t\t\t\t\t\t\ttarget.kind === "entry"\n\t\t\t\t\t\t\t\t? entryInput(id, relation.name, stated, beside)\n\t\t\t\t\t\t\t\t: relationInput(id, heading, relation, walked)\n',
-				replacement: "\t\t\t\t\t\t\trelationInput(id, heading, relation, walked)\n",
+					'\t\t\t\t\t\t\ttarget.kind === "entry"\n\t\t\t\t\t\t\t\t? entryInput(id, relation.name, stated, beside)\n\t\t\t\t\t\t\t\t: relationInput(id, heading, relation, walked, call)\n',
+				replacement: "\t\t\t\t\t\t\trelationInput(id, heading, relation, walked, call)\n",
 				why: "The entry's slot is read off Owner's fields by their names: its field `members`, binding the key, is read as Owner's count and set to its start, and the call dies writing the start as the key."
 			}
 		]

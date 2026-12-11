@@ -110,8 +110,8 @@ export const anInsertComputingAFieldAKeyGenerationReadsBindsWhereTheCallComputes
 		kills: [
 			{
 				file: "packages/engine/src/write/frontend/compile.ts",
-				original: "\t\t\t\t\tfields: [first, ...rest, ...generated]\n",
-				replacement: "\t\t\t\t\tfields: [first, ...rest]\n",
+				original: "fields: [first, ...rest, ...generated] }\n",
+				replacement: "fields: [first, ...rest] }\n",
 				why: "A key generation over the computed field is left to the host, whose rows hold no p: every call is refused as its member's encoding, factShape, before any SQL."
 			},
 			{

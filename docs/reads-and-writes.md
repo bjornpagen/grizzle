@@ -716,6 +716,7 @@ ChangeSet.empty(Blog)               a write over a schema, or over a role: Chang
   .insert(Post, rows)               add these rows; a row already present is no change, which delta.met returns
   .insertAll({ Post: rows })        an insert of each relation the record names by its key
   .insertAllComputed({ Lease: rows }, { until })   each relation's rows leaving out the fields the call computes, once
+  .putAllComputed({ Latest: rows }, { child })     the same, a put of each relation's rows
   .delete(Comment, rows)            remove these rows
   .deleteWhere({ Comment: { post: param("post", Slug) } })     remove the rows whose fields equal these values
   .put(PostViews, rows)             after the change, the row at each key is the one given
@@ -823,6 +824,19 @@ without a value.
   statement filling each computed field for every row it writes, are rows of one kind and one record, others refused
   as `UnsupportedOperation`, to be sequenced; a record over no relation is no member, its parameters none. A query
   member's head computes its own fields instead, and an insert through a query entry states every field.
+- **`putAllComputed`** puts host rows that leave fields for the call to compute, `putAllComputed(rows, computed)`
+  taking `insertAllComputed`'s record and fields, as qti-pie's beacon puts PresenceLatest with `child` computed from
+  its one parameter: `ChangeSet.empty(S).putAllComputed({ Latest: [{ slot, tick }] }, { child: param("child", int8)
+  })`. Every row of the call holds the call's one value of each computed field, which every statement of the put reads
+  beside its rows from one row of the record's values, so the put compares, updates in place and inserts whole facts
+  as a put stating those values does, the unit's borrow at the computed child among them. Two of its rows that share a
+  key's other fields are two facts of one key, and two whose ranges overlap at a range key's other fields overlap,
+  each refused before any SQL is sent as a put stating the values is, under the same law with the same witness, the
+  computed fields named at the call's values; a whole-row insert of the relation in the same stratum meets the call's
+  rows at such a key in the database. A put of a family's owner that owns counted families states every field, its
+  family statement writing its rows as they are stated, and one computing fields is refused as
+  `UnsupportedOperation`; a stratum's puts of a relation from arrays are rows of one kind and one record, as its
+  inserts are.
 - **A put at a no-overlap key** holds its row over every point of its range, as a put at a scalar key holds its row at
   its key: it displaces each stored row that agrees with it on the key's other fields and shares a point of its range,
   which the key would refuse beside it, every such row, one or several, and inserts its own. A row at its very range is

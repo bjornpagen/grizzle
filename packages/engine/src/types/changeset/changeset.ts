@@ -925,6 +925,14 @@ export interface ChangeSetOf<
 	 */
 	readonly put: ChangeSetPut
 	/**
+	 * Puts the members of each relation the record names, as put does, each an array of rows leaving out every field
+	 * `computed` names, which the call computes, as insertAllComputed computes them: under each field a term over the
+	 * call's parameters, its clock reading and literals, written at the field's type, evaluated once for every row of
+	 * each relation its stratum puts; every relation the record names computes every field, refused at its key where it
+	 * lacks one. Each key is a put of its relation, checked as put checks one and refused at its key.
+	 */
+	readonly putAllComputed: ChangeSetPutAllComputed
+	/**
 	 * A query over the post-change state and the change's own delta, delivered in the outcome under `name`. It runs
 	 * before COMMIT, so its rows are typed by immediate-constraint evidence only: they are the records its immediate
 	 * decoder assembles. A read-back is read once, after the whole ChangeSet, so a name reads one query: a read of a
@@ -1169,6 +1177,95 @@ type ChangeSetInsertAllComputed = <
 		Last["doomed"]
 	>,
 	Arrays | InsertedArrays<S, Rows, Done, keyof C>
+>
+
+/** What put requires of a relation (ChangeSetPut), joined: its role writes it, it is no relation a put may not edit,
+ * the stratum edits a family's members once, and it puts no row its stratum deletes whole. */
+type PutChecks<S, R, Done extends Strata, Last extends Stratum> = WritableCheck<S, R> &
+	EditCheck<S, R, "put"> &
+	EditsOnce<Done, EditsWith<Last, S, R>> &
+	PutBesideDoomed<NameOf<R>, Last["doomed"]>
+
+/**
+ * What putAllComputed requires of its members at key K, as InsertAt requires of insertAllComputed's: a required key; a
+ * key naming a relation the ChangeSet writes; then what put requires of that relation (PutChecks); then that relation
+ * computing every field of C (ComputedRefusals); then its rows, leaving out every field of C (MemberCheck).
+ */
+type PutAt<
+	S,
+	Rows,
+	K extends keyof Rows,
+	Done extends Strata,
+	Last extends Stratum,
+	C
+> = Rows extends {
+	readonly [P in K]-?: unknown
+}
+	? PutOf<S, InsertedRelation<S, K>, Rows[K], Done, Last, C>
+	: Refusal<"putAllComputed names each relation by a required key: an optional key may put nothing">
+
+/** PutAt of a required key, once its relation is read. */
+type PutOf<S, R, M, Done extends Strata, Last extends Stratum, C> = [R] extends [never]
+	? Refusal<"a ChangeSet writes only the ordinary relations of its schema and the world relations its role writes">
+	: PutChecks<S, R, Done, Last> extends infer Checked
+		? unknown extends Checked
+			? [ComputedRefusals<C, R>] extends [never]
+				? MemberCheck<M, ComputedRow<Addition<R>, keyof C>, R>
+				: ComputedRefusals<C, R>
+			: Checked
+		: never
+
+/** The relations putAllComputed's members write: each key's relation. */
+type PutWrites<S, Rows> = { [K in keyof Rows]-?: NameOf<InsertedRelation<S, K>> }[keyof Rows]
+
+/** Whether the last stratum edits a family's members once putAllComputed's members are added to it (EditsWith). */
+type PutEdits<Last extends Stratum, S, Rows> = boolean extends Last["edits"]
+	? boolean
+	: Last["edits"] extends true
+		? true
+		: true extends { [K in keyof Rows]-?: IsFamilyMember<S, InsertedRelation<S, K>> }[keyof Rows]
+			? true
+			: false
+
+/** putAllComputed's array members, one for each key: that key's relation's, puts all, its rows leaving out Computed. */
+type PutArrays<S, Rows, Done extends Strata, Computed> = {
+	[K in keyof Rows]-?: MemberOf<"put", InsertedRelation<S, K>, PositionOf<Done>, S, Computed>
+}[keyof Rows]
+
+/** ChangeSet.putAllComputed over the ChangeSet it is called on (ChangeSet): each key's rows an array that leaves out
+ * every field C computes, which every relation the record names computes (PutAt), each put as put puts its rows. */
+type ChangeSetPutAllComputed = <
+	S,
+	Params,
+	Writes extends string,
+	Reads,
+	Cx,
+	Done extends Strata,
+	Last extends Stratum,
+	Arrays,
+	const Rows extends {
+		readonly [K in keyof Rows]: ReadonlyArray<unknown>
+	},
+	const C extends Readonly<Record<string, unknown>>
+>(
+	this: ChangeSetOf<S, Params, Writes, Reads, Cx, Done, Last, Arrays>,
+	rows: Rows & { readonly [K in keyof Rows]: PutAt<S, Rows, K, Done, Last, C> },
+	computed: C & ComputedSome<C>
+) => ChangeSetOf<
+	S,
+	JointParams<Params, ComputedParams<Rows, C>>,
+	Writes | PutWrites<S, Rows>,
+	Reads,
+	Cx | ContextsOf<C[keyof C]>,
+	Done,
+	Stratum<
+		Last["inserts"],
+		Last["needs"],
+		PutEdits<Last, S, Rows>,
+		Last["puts"] | PutWrites<S, Rows>,
+		Last["doomed"]
+	>,
+	Arrays | PutArrays<S, Rows, Done, keyof C>
 >
 
 /** ChangeSet.delete over the ChangeSet it is called on (ChangeSet). */

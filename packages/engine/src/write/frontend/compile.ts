@@ -185,7 +185,13 @@ import {
 	scheduleStratum
 } from "#compiler/write/frontend/schedule.ts"
 import { inPlaceOf, movingFields, payloadOf } from "#compiler/write/frontend/targets.ts"
-import { entryInput, type RelationInput, relationInput } from "#compiler/write/insert/input.ts"
+import {
+	type CallPart,
+	entryInput,
+	noCall,
+	type RelationInput,
+	relationInput
+} from "#compiler/write/insert/input.ts"
 import { isCarried, keyFirst, factHeading, readHeading } from "#compiler/write/insert/statement.ts"
 import {
 	entryUniques,
@@ -1469,21 +1475,23 @@ const compile = (
 	const stampedChecksOf = (relation: WrittenRelation, nesting: Nesting): HostChecks =>
 		hostChecks(relation.keyLaws, relation.uniques, nesting.stamps.get(relation.name) ?? [])
 	/** The same-key checks a group's facts of `relation` are judged by: its nested insert's (`stampedChecksOf`), whose
-	 * stamps fill the fields every row of its relation leaves out, the group's one insert; where its insert computes
-	 * fields its host rows leave out, `computed` (`computedStamps`), each key over one compared for its puts and its
-	 * inserted facts apart (write/normalize/normalize.ts computedChecks); the relation's own otherwise. */
+	 * stamps fill the fields every row of its relation leaves out, the group's one insert; where its insert or its put
+	 * computes fields its host rows leave out (`strataComputed`), each key over one compared for that op's additions at
+	 * the fields they hold and the other op's at all of its fields (write/normalize/normalize.ts computedChecks); the
+	 * relation's own otherwise. */
 	const groupHost = (
 		relation: WrittenRelation,
 		inputs: ReadonlyArray<EnumeratedInput>,
-		computed: ReadonlyArray<Stamped>
+		s: number
 	): HostChecks => {
 		const nested = inputs.find((input) => input.kind === "nested")
 		if (nested !== undefined) {
 			return stampedChecksOf(relation, nested.nesting)
 		}
-		return computed.length === 0
+		const computed = strataComputed[s]?.get(relation.name)
+		return computed === undefined
 			? relation.host
-			: computedChecks(relation.keyLaws, relation.uniques, computed)
+			: computedChecks(relation.keyLaws, relation.uniques, callStamps(computed.record), computed.op)
 	}
 	/** The schema's families: a nested insert reaches some of them (write/family/nesting.ts). */
 	const families = laws.families
@@ -1863,13 +1871,26 @@ const compile = (
 	 * record a stratum and stand beside no whole rows of it; one written through a query entry takes none, its rows
 	 * filling the entry's fill.
 	 */
+	/** A computed record of a stratum's fields of one relation, with the op whose host rows leave them out: an insert's
+	 * fills them by its stamps, a put's input reads them beside its rows (insert/input.ts CallPart). */
+	interface OpComputed {
+		readonly op: "insert" | "put"
+		readonly record: Computed
+	}
+	/** Each field of `computed`, stamped by the call's one value of it (ir/instant.ts Stamp `call`). */
+	const callStamps = (computed: Computed): ReadonlyArray<Stamped> =>
+		computed.fields.map(({ field }) => ({
+			field,
+			stamp: { kind: "call", computed, from: field.name }
+		}))
 	const strataComputed = desc.strata.map(
-		(stratum, s): ReadonlyMap<StoredRelationName, Computed> => {
-			const records = new Map<StoredRelationName, Computed>()
+		(stratum, s): ReadonlyMap<StoredRelationName, OpComputed> => {
+			const records = new Map<StoredRelationName, OpComputed>()
 			for (const m of stratum.members) {
-				if (m.op !== "insert" || m.member.kind !== "computed") {
+				if (m.op === "delete" || m.member.kind !== "computed") {
 					continue
 				}
+				const op = m.op
 				const loc = m.loc
 				const target = targetOf(m.relation, loc)
 				const relation = target.relation
@@ -1877,25 +1898,25 @@ const compile = (
 					refuse(
 						"UnsupportedOperation",
 						loc,
-						`an insert into ${relation.name} computing one record of fields in its stratum: its host rows take each computed field from one value, so state every computed field of the stratum's inserts of ${relation.name} in one record`
+						`a ${op} of ${relation.name} computing one record of fields in its stratum: its host rows take each computed field from one value, so state every computed field of the stratum's inserts and puts of ${relation.name} in one record`
 					)
 				}
 				if (
 					stratum.members.some(
-						(o) => o.op === "insert" && o.relation === m.relation && o.member.kind === "array"
+						(o) => o.op === op && o.relation === m.relation && o.member.kind === "array"
 					)
 				) {
 					refuse(
 						"UnsupportedOperation",
 						loc,
-						`an insert into ${relation.name} of rows a record computes fields of, beside rows of it stating every field in its stratum: the stratum's inserts of ${relation.name} are one statement, which fills each computed field for every row it writes, so sequence them`
+						`a ${op} of ${relation.name} of rows a record computes fields of, beside rows of it stating every field in its stratum: the stratum's ${op}s of ${relation.name} are one statement, which fills each computed field for every row it writes, so sequence them`
 					)
 				}
 				if (target.entry.kind !== "whole") {
 					refuse(
 						"UnsupportedOperation",
 						loc,
-						`an insert into ${relation.name} through the query entry ${target.entry.entry.entry} computing fields of its host rows: the entry's fill reads its rows as they are stated, so state every field, or insert ${relation.name} whole`
+						`a ${op} of ${relation.name} through the query entry ${target.entry.entry.entry} computing fields of its host rows: the entry's fill reads its rows as they are stated, so state every field, or ${op} ${relation.name} whole`
 					)
 				}
 				const [arm, ...moreArms] =
@@ -1988,8 +2009,8 @@ const compile = (
 						: [{ field: f, expr }]
 				})
 				records.set(relation.name, {
-					key: `${s}\u0000${relation.name}`,
-					fields: [first, ...rest, ...generated]
+					op,
+					record: { key: `${s}\u0000${relation.name}`, fields: [first, ...rest, ...generated] }
 				})
 			}
 			return records
@@ -1999,12 +2020,14 @@ const compile = (
 	 * of it (ir/instant.ts Stamp `call`); none where the stratum computes none of its fields. */
 	const computedStamps = (s: number, relation: StoredRelationName): ReadonlyArray<Stamped> => {
 		const computed = strataComputed[s]?.get(relation)
-		return computed === undefined
-			? []
-			: computed.fields.map(({ field }) => ({
-					field,
-					stamp: { kind: "call", computed, from: field.name }
-				}))
+		return computed?.op === "insert" ? callStamps(computed.record) : []
+	}
+	/** The record of fields of `relation`'s host rows its put in the `s`-th stratum computes (ChangeSet.putAllComputed),
+	 * which its input reads beside its slot's rows (insert/input.ts RelationInput `call`); none where the stratum's puts
+	 * of it compute none. */
+	const putComputed = (s: number, relation: StoredRelationName): CallPart => {
+		const computed = strataComputed[s]?.get(relation)
+		return computed?.op === "put" ? { kind: "call", computed: computed.record } : noCall
 	}
 	/** Each stratum's write members of facts (`strataWrites`) beside the relations its inserts write rows of (`addedBy`),
 	 * each insert's from the relation of the base it writes: an insert through a query entry inserts the entry's target as
@@ -2429,7 +2452,8 @@ const compile = (
 					act: ActionOp,
 					stated: Heading,
 					beside: Heading,
-					walked: ReadonlySet<ColumnKey>
+					walked: ReadonlySet<ColumnKey>,
+					call: CallPart
 				): MemberSlot => {
 					const id = writeSlotId(s, act, written.name)
 					const heading = [...stated, ...beside]
@@ -2439,7 +2463,7 @@ const compile = (
 						input:
 							target.kind === "entry"
 								? entryInput(id, relation.name, stated, beside)
-								: relationInput(id, heading, relation, walked)
+								: relationInput(id, heading, relation, walked, call)
 					})
 				}
 				/** The names of the operation's enumerated members, when it has any. */
@@ -2452,12 +2476,13 @@ const compile = (
 					act: SingleAct,
 					stated: Heading,
 					beside: Heading,
-					admitted: Heading
+					admitted: Heading,
+					call: CallPart
 				): DraftSlot => {
 					if (memberNames === undefined) {
 						return unenumerated
 					}
-					const slot = memberSlot(act, stated, beside, noneWalked)
+					const slot = memberSlot(act, stated, beside, noneWalked, call)
 					const starts = slot.input.family.map((c): StartData => {
 						const field = defined(
 							relation.fields.find((f) => f.name === c.name),
@@ -2600,7 +2625,14 @@ const compile = (
 					const computed = op === "insert" ? computedStamps(s, relation.name) : []
 					const stated = facts.filter((c) => !computed.some((st) => st.field.name === c.name))
 					const act: SingleAct = op === "delete" ? { op, names: "rows" } : { op }
-					const single = singleInput(act, stated, op === "delete" ? [] : owned, stated)
+					if (op === "put" && putComputed(s, relation.name).kind === "call") {
+						refuse(
+							"UnsupportedOperation",
+							loc,
+							`a put of ${relation.name} computing fields of its host rows: ${relation.name} is a family's member that owns counted families, whose family statement writes its rows as they are stated, so state every field`
+						)
+					}
+					const single = singleInput(act, stated, op === "delete" ? [] : owned, stated, noCall)
 					if (single.kind === "enumerated") {
 						const { slot } = single
 						const stamps = stampsOf(
@@ -2636,7 +2668,18 @@ const compile = (
 						 * half is sent (runtime/write/bind.ts freshOwners), and a stored owner's are no field its UPDATE sets. A put
 						 * that also reads queries carries none, since their rows hold only written fields. */
 						const beside = isNonEmpty(queries) ? [] : owned
-						actionsOf(act, [...facts, ...beside], singleInput(act, facts, beside, facts), [])
+						/** A put's host rows leave out every field its record computes (ChangeSet.putAllComputed), which its
+						 * input reads beside them (insert/input.ts CallPart), so its facts, and the action's, are whole. */
+						const call = putComputed(s, relation.name)
+						const computed =
+							call.kind === "none" ? [] : call.computed.fields.map((f) => f.field.name)
+						const stated = facts.filter((c) => !computed.includes(c.name))
+						actionsOf(
+							act,
+							[...facts, ...beside],
+							singleInput(act, stated, beside, stated, call),
+							[]
+						)
 						break
 					}
 					case "delete": {
@@ -2653,7 +2696,7 @@ const compile = (
 								heading: named,
 								reads: defined(
 									draftReads(
-										singleInput(act, named, [], named),
+										singleInput(act, named, [], named, noCall),
 										queries.map((q) => q.root)
 									),
 									`a delete of ${relation.name}'s units from a slot or a query`
@@ -2668,7 +2711,7 @@ const compile = (
 						 * written fields, so a fact inserted and deleted is one fact with one identity, which nets. A
 						 * generated field is a function of the written ones, so it decides no match. */
 						const act: SingleAct = { op, names: "rows" }
-						actionsOf(act, facts, singleInput(act, facts, [], facts), [])
+						actionsOf(act, facts, singleInput(act, facts, [], facts, noCall), [])
 						break
 					}
 					case "insert": {
@@ -2681,7 +2724,7 @@ const compile = (
 								 * two at one key (normalize/ step 3). A stamped nesting's root is written by its family statement,
 								 * which stamps it with every member that carries its stamp (write/family/nesting.ts Nesting
 								 * `stamps`), so it is that statement's edit and no action of its own. */
-								const slot = memberSlot(insert, nesting.top, [], nesting.walked)
+								const slot = memberSlot(insert, nesting.top, [], nesting.walked, noCall)
 								groupInputs.push(
 									Object.freeze({
 										kind: "nested",
@@ -2729,7 +2772,7 @@ const compile = (
 						actionsOf(
 							insert,
 							[...stated, ...owned],
-							singleInput(insert, stated, owned, stated),
+							singleInput(insert, stated, owned, stated, noCall),
 							computed
 						)
 						break
@@ -2747,7 +2790,7 @@ const compile = (
 								? entryFacts(target.entry, relation.host)
 								: {
 										stated: statedInRelation,
-										host: groupHost(relation, groupInputs, computedStamps(s, relation.name)),
+										host: groupHost(relation, groupInputs, s),
 										generations: keyGenerations(relation.fields)
 									},
 						claimed: target.kind === "entry" ? claimedFields(target.entry) : []
@@ -4164,7 +4207,7 @@ const compile = (
 		computed: Object.freeze(
 			occupiedStrata.flatMap(([stratum, s]) =>
 				[...defined(strataComputed[s], "a writing stratum's computed records")].map(
-					([relation, record]) => Object.freeze({ stratum, relation, record })
+					([relation, { record }]) => Object.freeze({ stratum, relation, record })
 				)
 			)
 		)

@@ -63,6 +63,7 @@ import {
 	type Filler,
 	filledEach,
 	fillRefusal,
+	keyHostOf,
 	nfcRefusal,
 	storedComputed,
 	type HostNode
@@ -82,10 +83,12 @@ import {
 	type InputData,
 	type MemberFacts,
 	normalizeChangeSet,
+	type Normalization,
 	type NormalizedSlot,
 	refilledSlot,
 	type SlotData
 } from "#compiler/runtime/write/normalize.ts"
+import { drawnWitness, keyWitness } from "#compiler/runtime/write/outcome.ts"
 import type { Fact } from "#compiler/runtime/write/rows.ts"
 import { type OwnStep, sentWhere } from "#compiler/runtime/write/steps.ts"
 import type { Transport } from "#compiler/runtime/write/transport.ts"
@@ -107,7 +110,7 @@ import {
 	heldRead,
 	type HostValue
 } from "#compiler/scalar/values/identity.ts"
-import type { DrawnBy, Witness } from "#compiler/types/changeset/changeset.ts"
+import type { DrawnBy, KeyHost, Witness } from "#compiler/types/changeset/changeset.ts"
 import type { SingleAct, StatedIn } from "#compiler/write/frontend/compile.ts"
 
 interface BindInputs {
@@ -315,6 +318,37 @@ interface CallFields {
 const noneComputed: CallFields = Object.freeze({ values: new Map(), drawn: new Map() })
 
 /**
+ * A same-key conflict's witness whole (normalize.ts KeyRefusal `called`): each key field its facts leave out at the
+ * call's value of it, `calls`, the one every row of the call holds, or named as drawn where the database supplies it, so
+ * it names the key a write stating those values names; as the host found it where the call computes none of the key.
+ */
+const calledWitness = (
+	refusal: Extract<Normalization, { readonly kind: "keyConflict" }>,
+	calls: CallFields
+): Witness => {
+	const { witness } = refusal
+	if (refusal.called.length === 0) {
+		return witness
+	}
+	const values: Record<string, KeyHost> = { ...witness.values }
+	const drawn: Record<string, DrawnBy> = {}
+	for (const { field, spec } of refusal.called) {
+		const value = calls.values.get(field)
+		if (value === undefined) {
+			drawn[field] = defined(
+				calls.drawn.get(field),
+				`the call's value of ${field}, a key field it computes`
+			)
+		} else {
+			values[field] = keyHostOf(admitted(spec, value))
+		}
+	}
+	return Object.keys(drawn).length === 0
+		? keyWitness(refusal.stated, values)
+		: drawnWitness(refusal.stated, values, drawn)
+}
+
+/**
  * Each stratum's computed fields of each relation it inserts computing some (binding.ts ComputedFields), by stratum and
  * relation (CallFields): each field's term over the call's parameters as their admission holds them, `params`,
  * evaluated once a call, its value the one every row of the call holds there, which the statement that writes them
@@ -431,7 +465,10 @@ const hostRows = (
 			kind: "invariant-rejected",
 			relation: normalized.relation,
 			law: normalized.law,
-			witness: normalized.witness
+			witness: calledWitness(
+				normalized,
+				computed.get(normalized.stratum)?.get(normalized.relation) ?? noneComputed
+			)
 		})
 	}
 	/** The normal facts of a member slot of the front end: the one site of the fact "normalizeChangeSet normalizes every

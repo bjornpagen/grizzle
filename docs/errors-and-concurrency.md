@@ -73,7 +73,7 @@ writes the row, `values` the key's other fields and `drawn` each such field by w
 for it: `"clock"`, an instant its clock stamps or a field the call computes from its reading of the clock
 (transaction_timestamp, one value a call); `"place"`, a place its insert stamps; `"call"`, a field the call computes
 by a term grizzle does not evaluate, which the statement does; `{ kind: "unreported" }` or `{ kind: "unreproduced" }`.
-A field the call computes (`ChangeSet.insertAllComputed`) is in the key at the value its term takes over the call's
+A field the call computes (`ChangeSet.insertAllComputed`, `ChangeSet.putAllComputed`) is in the key at the value its term takes over the call's
 parameters wherever grizzle evaluates the term, once a call, as the statement fills it. Every insert, a family's members and a tree's nodes included, checks each key and unique of its
 table in the statement that writes the rows: a declared key, a key over a side, a family's (owner, index) and a tree's
 (root, start), against the stored rows and between the rows the statement writes. That is one index lookup per row and

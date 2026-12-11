@@ -813,15 +813,15 @@ const attemptedOf = (
 }
 
 /**
- * The facts a call of the served member of `change` gives: under each of its array members' op and relation, the facts
- * the value holds for that member, as the application that built it gives them. Its array members' facts are each
- * call's (adapter/served/load.ts ChangeCall), so a call that gives these runs the ChangeSet the value states.
+ * The facts a call of the served member of `change` gives: under each of its array members' op and relation, a computed
+ * member's among them (ir/desc.ts ComputedSourceDesc), the facts the value holds for that member, as the application
+ * that built it gives them. Its array members' facts are each call's (adapter/served/load.ts ChangeCall), so a call that gives these runs the ChangeSet the value states.
  */
 const callFactsOf = (change: ParsedChangeSet): CallFacts => {
 	const facts: Record<string, Record<string, ReadonlyArray<unknown>>> = {}
 	for (const stratum of change.desc.strata) {
 		for (const m of stratum.members) {
-			if (m.member.kind !== "array") {
+			if (m.member.kind === "query") {
 				continue
 			}
 			const input = change.inputs.get(m.member.slot)

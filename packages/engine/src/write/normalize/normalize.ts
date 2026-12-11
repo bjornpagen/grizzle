@@ -12,6 +12,7 @@ import type {
 	HostKey,
 	HostKeyField,
 	HostRangeKey,
+	KeyCompares,
 	KeyGeneration
 } from "#compiler/runtime/write/normalize.ts"
 import {
@@ -103,6 +104,11 @@ export const hostChecks = (
 						Object.freeze({
 							law: k.law,
 							fields: held.map(hostKeyField),
+							called: k.fields
+								.filter((f) =>
+									stamped.some((s) => s.field.name === f.name && s.stamp.kind === "call")
+								)
+								.map(hostKeyField),
 							compares: "every" as const
 						})
 					]
@@ -117,6 +123,7 @@ export const hostChecks = (
 							law: check.law,
 							equal: check.equal.map(hostKeyField),
 							range: { field: check.range.name, type: check.range.type },
+							called: [],
 							compares: "every" as const
 						})
 					]
@@ -124,13 +131,13 @@ export const hostChecks = (
 	})
 
 /**
- * The host checks of a relation's additions in a stratum whose insert computes `computed`, fields its host rows leave
- * out, every row of the call holding the call's one value of each (ir/instant.ts Stamp `call`), which only the
- * statement that writes the rows computes: a key or range key over no computed field compares every addition, as the
- * relation's own checks do (`hostChecks`); one over a computed field compares the puts' at all of its fields and the
- * inserted facts' at its other fields alone (runtime/write/normalize.ts KeyCompares), since two rows of one call that
- * agree there agree at it too; and a range key whose range the call computes is, for the inserted facts, a key of its
- * compared fields, since every range is nonempty (scalar/values/range.ts) and the call's one range overlaps itself.
+ * The host checks of a relation's additions in a stratum whose `op`, an insert or a put, computes `computed`, fields its
+ * host rows leave out, every row of the call holding the call's one value of each (ir/instant.ts Stamp `call`), which
+ * only the statement that writes the rows computes: a key or range key over no computed field compares every addition,
+ * as the relation's own checks do (`hostChecks`); one over a computed field compares the other op's additions at all of
+ * its fields and `op`'s at its other fields alone (runtime/write/normalize.ts KeyCompares), since two rows of one call
+ * that agree there agree at it too; and a range key whose range the call computes is, for `op`'s additions, a key of
+ * its compared fields, since every range is nonempty (scalar/values/range.ts) and the call's one range overlaps itself.
  */
 export const computedChecks = (
 	keyLaws: ReadonlyArray<{
@@ -138,8 +145,10 @@ export const computedChecks = (
 		readonly law: LawId
 	}>,
 	uniques: RelationUniques,
-	computed: ReadonlyArray<Stamped>
+	computed: ReadonlyArray<Stamped>,
+	op: Exclude<KeyCompares, "every">
 ): HostChecks => {
+	const other = op === "insert" ? "put" : "insert"
 	const own = hostChecks(keyLaws, uniques, [])
 	const computes = (f: { readonly field: string }): boolean =>
 		computed.some((s) => s.field.name === f.field)
@@ -147,13 +156,18 @@ export const computedChecks = (
 		fields.filter((f) => !computes(f))
 	const keys: Array<HostKey> = []
 	const ranges: Array<HostRangeKey> = []
-	/** The keys a range key whose range the call computes is for the inserted facts, after every declared key. */
+	/** The keys a range key whose range the call computes is for `op`'s additions, after every declared key. */
 	const rangeKeys: Array<HostKey> = []
 	for (const k of own.keys) {
 		if (k.fields.some(computes)) {
 			keys.push(
-				Object.freeze({ ...k, compares: "put" as const }),
-				Object.freeze({ ...k, fields: held(k.fields), compares: "insert" as const })
+				Object.freeze({ ...k, compares: other }),
+				Object.freeze({
+					...k,
+					fields: held(k.fields),
+					called: k.fields.filter(computes),
+					compares: op
+				})
 			)
 		} else {
 			keys.push(k)
@@ -164,18 +178,24 @@ export const computedChecks = (
 			ranges.push(check)
 			continue
 		}
-		ranges.push(Object.freeze({ ...check, compares: "put" as const }))
+		ranges.push(Object.freeze({ ...check, compares: other }))
 		if (computes(check.range)) {
 			rangeKeys.push(
 				Object.freeze({
 					law: check.law,
 					fields: held(check.equal),
-					compares: "insert" as const
+					called: [...check.equal.filter(computes), check.range],
+					compares: op
 				})
 			)
 		} else {
 			ranges.push(
-				Object.freeze({ ...check, equal: held(check.equal), compares: "insert" as const })
+				Object.freeze({
+					...check,
+					equal: held(check.equal),
+					called: check.equal.filter(computes),
+					compares: op
+				})
 			)
 		}
 	}

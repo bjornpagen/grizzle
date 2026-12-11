@@ -6,6 +6,7 @@ import {
 import type { ParamId } from "#compiler/core/ids.ts"
 import { type FactColumn, factOperand, factSet } from "#compiler/ir/compare.ts"
 import { contextAdmits } from "#compiler/ir/evidence.ts"
+import type { Computed } from "#compiler/ir/instant.ts"
 import { heldKey, type KeyProof } from "#compiler/ir/keys.ts"
 import {
 	type LawField,
@@ -26,6 +27,7 @@ import {
 	relationColumns,
 	unchecked
 } from "#compiler/lower/conservative/context.ts"
+import { lowerExpr } from "#compiler/lower/conservative/expr/index.ts"
 import type { ShapeFacts } from "#compiler/lower/shapes/share/physical.ts"
 import { columnType } from "#compiler/runtime/lower/columns.ts"
 import { namesOrUnit } from "#compiler/runtime/lower/tree.ts"
@@ -33,6 +35,7 @@ import type {
 	Cte,
 	Expr,
 	FromItem,
+	FromSource,
 	OperandCore,
 	OperandSelect,
 	Select,
@@ -68,6 +71,7 @@ import {
 import { namedBody, namedQuery } from "#compiler/sql/naming.ts"
 import { type WriteCarrier, carrierField, carrierRead } from "#compiler/write/carriers/carriers.ts"
 import type { FieldColumns } from "#compiler/write/defined.ts"
+import { written } from "#compiler/write/family/keyset.ts"
 import {
 	type InputColumnType,
 	castKeeps,
@@ -193,6 +197,81 @@ export interface RelationInput {
 	 * a counted family's, which its inserts append to, and on any slot but a nested insert's, a sequence's, which a put
 	 * leaves as stored. None for any other slot. */
 	readonly family: Heading
+	/** The record of fields its slot's facts leave out, which the call computes (`CallPart`): every statement reading the
+	 * input reads them beside each fact, so a put of rows that leave its learner out compares and writes whole facts. */
+	readonly call: CallPart
+}
+
+/**
+ * The fields a slot's facts leave out that the call computes, one value of each for every fact (ir/instant.ts Computed,
+ * ChangeSet.putAllComputed): none; or a record, whose fields every read of the input reads beside each fact, from the
+ * record's one row (`callFrom`), so the input's facts are whole wherever a statement reads them. An insert's computed
+ * fields are its stamps' (write/insert/stamp.ts), which its one statement fills.
+ */
+export type CallPart =
+	| { readonly kind: "none" }
+	| { readonly kind: "call"; readonly computed: Computed }
+
+/** A slot whose facts state every field they carry (`CallPart`). */
+export const noCall: CallPart = Object.freeze({ kind: "none" })
+
+/** A slot's call part as one read of its input reads it (`callFrom`): whether the call computes a field, the slot's
+ * rows beside the record's one row, and a computed field's value there. */
+interface CallRead {
+	readonly computes: (field: string) => boolean
+	readonly join: (rows: FromSource) => FromItem
+	readonly read: (field: string) => Expr | undefined
+}
+
+/** A slot whose facts the call completes nothing of: its rows alone. */
+const readsNoCall: CallRead = Object.freeze({
+	computes: () => false,
+	join: (rows: FromSource): FromItem => rows,
+	read: () => undefined
+})
+
+/**
+ * The call part `call` as one read of its input reads it: none, its rows alone; or its record's one row, each field's
+ * term over the call's scalar parameters and its clock reading, written at its field's type, as an insert's stamps
+ * write it (write/insert/stamp.ts callValuesCte), cross-joined beside every row, so each read of the input holds every
+ * fact whole and the record is one value for every row of the call.
+ */
+const callFrom = (w: WriteContext, call: CallPart): CallRead => {
+	if (call.kind === "none") {
+		return readsNoCall
+	}
+	const alias = w.cx.supply.relation({ kind: "internal", purpose: "computed values" })
+	const columns = new Map<string, string>(
+		call.computed.fields.map(
+			({ field }) =>
+				[field.name, w.cx.supply.column({ kind: "internal", purpose: "computed value" })] as const
+		)
+	)
+	const values = derived(
+		namedQuery(
+			select(
+				provedCore(
+					"oneRow",
+					mapNonEmpty(call.computed.fields, ({ field, expr }) =>
+						target(written(w, lowerExpr(w.cx, expr, emptyEnv), field.type))
+					),
+					[],
+					[]
+				)
+			),
+			[...columns.values()]
+		),
+		alias,
+		false
+	)
+	return {
+		computes: (field) => columns.has(field),
+		join: (rows) => ({ kind: "joins", first: rows, steps: [{ kind: "cross", source: values }] }),
+		read: (field) => {
+			const column = columns.get(field)
+			return column === undefined ? undefined : col(alias, column)
+		}
+	}
 }
 
 /** The relation input of the slot `slot` whose facts carry `heading`, of `relation`, each column in its part by how the
@@ -204,19 +283,26 @@ export const relationInput = (
 	slot: ParamId,
 	heading: Heading,
 	relation: RelationInfo,
-	walked: ReadonlySet<ColumnKey>
+	walked: ReadonlySet<ColumnKey>,
+	call: CallPart
 ): RelationInput => {
 	const carried = keyFirst(relation).flatMap((f) =>
 		heading.filter((c) => c.name === f.name).map((c) => ({ field: f, column: c }))
 	)
 	const states = (f: LawField): boolean =>
 		relation.primary.fields.includes(f) || isCarried(f) || walked.has(fieldColumnKey(f))
+	const computed = call.kind === "none" ? [] : call.computed.fields.map((f) => f.field)
 	return Object.freeze({
 		kind: "relation",
 		slot,
 		relation: relation.name,
-		stated: carried.filter((c) => states(c.field)).map((c) => c.column),
-		family: carried.filter((c) => !states(c.field)).map((c) => c.column)
+		stated: keyFirst(relation).flatMap((f) =>
+			computed.includes(f)
+				? [{ name: f.name, type: f.type }]
+				: carried.filter((c) => c.field === f && states(f)).map((c) => c.column)
+		),
+		family: carried.filter((c) => !states(c.field)).map((c) => c.column),
+		call
 	})
 }
 
@@ -230,13 +316,21 @@ export const entryInput = (
 	relation: string,
 	stated: Heading,
 	beside: Heading
-): RelationInput => Object.freeze({ kind: "relation", slot, relation, stated, family: beside })
+): RelationInput =>
+	Object.freeze({ kind: "relation", slot, relation, stated, family: beside, call: noCall })
 
 /** The relation input of the slot `slot` an outside check reads (entry/precheck.ts), named after the entry `entry` an
  * encoding refusal names: its every column, `heading`, declared and none read, since the check refuses whatever fact the
  * slot holds, so it compares none and splits no part off. */
 export const outsideInput = (slot: ParamId, entry: string, heading: Heading): RelationInput =>
-	Object.freeze({ kind: "relation", slot, relation: entry, stated: heading, family: [] })
+	Object.freeze({
+		kind: "relation",
+		slot,
+		relation: entry,
+		stated: heading,
+		family: [],
+		call: noCall
+	})
 
 /** What a statement over `input` needs of the call's inputs for its rows to exist (ir/needs.ts), which lets the runtime
  * leave it out where they hold no such fact: a relation input its member slot's facts; a described member what its
@@ -383,33 +477,50 @@ const inputColumns = (
 			const base = (type: ScalarType) => w.cx.baseTypeRef(type)
 			const fresh = (columns: Heading) =>
 				relationColumns(columns, () => w.cx.supply.column(origin), base, unchecked)
+			/** The fields the call computes, which the slot's facts leave out (CallPart), read from the record's row. */
+			const call = callFrom(w, input.call)
+			const inSlot = heading.filter((c) => !call.computes(c.name))
 			const slots = w.cx.member(
 				input.slot,
 				input.relation,
 				() =>
 					naming.kind === "named"
 						? [
-								...naming.keys.pairs.map((p) => {
-									const type = typeOf(p.field.name)
-									return {
-										name: p.field.name,
-										type,
-										definition: columnDefinition(p.column, base(type)),
-										check: baseCheck
+								...naming.keys.pairs.flatMap((p) => {
+									if (call.computes(p.field.name)) {
+										return []
 									}
+									const type = typeOf(p.field.name)
+									return [
+										{
+											name: p.field.name,
+											type,
+											definition: columnDefinition(p.column, base(type)),
+											check: baseCheck
+										}
+									]
 								}),
 								...fresh(
-									heading.filter((c) => !naming.keys.pairs.some((p) => p.field.name === c.name))
+									inSlot.filter((c) => !naming.keys.pairs.some((p) => p.field.name === c.name))
 								)
 							]
-						: fresh(heading),
+						: fresh(inSlot),
 				at
 			)
 			const alias = aliasOf(origin)
 			const columnOf = new Map(slots[0].columns.map((c) => [c.name, c] as const))
+			const rows = arrays(arraysSource(slots), alias)
 			return {
-				from: arrays(arraysSource(slots), alias),
+				from: call.join(rows),
 				read: (field) => {
+					const computed = call.read(field)
+					if (computed !== undefined) {
+						return {
+							field,
+							value: computed,
+							type: { kind: "fixed", type: typeOf(field), sqlType: base(typeOf(field)) }
+						}
+					}
 					const { definition } = columnIn(columnOf, field)
 					return {
 						field,

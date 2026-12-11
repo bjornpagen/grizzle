@@ -2396,7 +2396,8 @@ type MemberSourceDesc<L = Located> =
 	| { readonly kind: "query"; readonly query: QueryDesc<L> }
 
 /**
- * An insert's host rows that leave out the fields the call computes (ChangeSet.insertAllComputed), travelling in
+ * An insert's or a put's host rows that leave out the fields the call computes (ChangeSet.insertAllComputed,
+ * ChangeSet.putAllComputed), travelling in
  * `slot` as an array member's do, with `query`, the record that computes them: one rule that matches nothing and finds
  * each field's value, a term over the call's scalar parameters, its clock reading and literals, so one row, one value
  * of each field for the whole call, which every row of the member takes (write/frontend/compile.ts). Rows and the
@@ -2408,25 +2409,26 @@ export interface ComputedSourceDesc<L = Located> {
 	readonly query: QueryDesc<L>
 }
 
-/** What an insert member's facts are: a member's source, or host rows leaving out the fields their record computes. */
-export type InsertSourceDesc<L = Located> = MemberSourceDesc<L> | ComputedSourceDesc<L>
+/** What an insert's or a put's member's facts are: a member's source, or host rows leaving out the fields their record
+ * computes. */
+export type AddSourceDesc<L = Located> = MemberSourceDesc<L> | ComputedSourceDesc<L>
 
 /** What a member does to its relation's facts: inserts, deletes or puts them. */
 export type WriteOp = "insert" | "delete" | "put"
 
 /**
- * A member: a write of its relation, `op` its facts' operation, an insert's facts its source or the fields its host
- * rows leave out for the call to compute.
+ * A member: a write of its relation, `op` its facts' operation, an insert's or a put's facts its source or the fields
+ * its host rows leave out for the call to compute; a delete's its source.
  */
 export type MemberDesc<L = Located> = L &
 	(
 		| {
-				readonly op: "insert"
+				readonly op: "insert" | "put"
 				readonly relation: string
-				readonly member: InsertSourceDesc<L>
+				readonly member: AddSourceDesc<L>
 		  }
 		| {
-				readonly op: "delete" | "put"
+				readonly op: "delete"
 				readonly relation: string
 				readonly member: MemberSourceDesc<L>
 		  }
@@ -2601,7 +2603,7 @@ export const selectionQuery = (
 
 /** The parameters a member needs, by name: a query's and a computed record's (queryParamNames), an array's none, its
  * facts being values. */
-export const memberParamNames = (member: InsertSourceDesc): ReadonlySet<string> => {
+export const memberParamNames = (member: AddSourceDesc): ReadonlySet<string> => {
 	switch (member.kind) {
 		case "array":
 			return new Set()
@@ -5077,8 +5079,8 @@ const writeSourceShape = S.tagged<MemberSourceDesc>()("kind", {
 /** A write member of `op`: its relation and its source. */
 const writeMemberShape = S.structWith({ relation: name, member: writeSourceShape }, loc)
 
-/** An insert member's source: a write member's, or the computed fields of its stratum's host rows. */
-const insertSourceShape = S.tagged<InsertSourceDesc>()("kind", {
+/** An insert's or a put's member's source: a write member's, or the computed fields of its stratum's host rows. */
+const addSourceShape = S.tagged<AddSourceDesc>()("kind", {
 	array: S.struct({ slot: name }),
 	query: S.struct({ query: unorderedQueryShape }),
 	computed: S.struct({ slot: name, query: unorderedQueryShape })
@@ -5086,13 +5088,13 @@ const insertSourceShape = S.tagged<InsertSourceDesc>()("kind", {
 
 const memberDescShape: S.Shape<MemberDesc> = S.located(
 	S.tagged<MemberDesc>()("op", {
-		insert: S.structWith({ relation: name, member: insertSourceShape }, loc),
+		insert: S.structWith({ relation: name, member: addSourceShape }, loc),
 		delete: writeMemberShape,
-		put: writeMemberShape
+		put: S.structWith({ relation: name, member: addSourceShape }, loc)
 	})
 )
 
-/** Whether a member's facts travel in a slot of their own: an array's and an insert's computed rows', never a query's,
+/** Whether a member's facts travel in a slot of their own: an array's and computed rows', never a query's,
  * whose facts its statement reads. */
 export const enumeratedMember = (member: MemberDesc["member"]): boolean => {
 	switch (member.kind) {

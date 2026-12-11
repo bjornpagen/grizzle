@@ -186,6 +186,7 @@ export const refusals = [
 	"one take over a union of several headings: each heading group is a statement of its own, which one take bounds and the merge across them keeps",
 	"operands of one type: an exact value beside a plain value of its family; Type.cast the exact one into the plain one's type",
 	"page needs an ordered query",
+	"putAllComputed names each relation by a required key: an optional key may put nothing",
 	"rows arguments over levels of one schema, each a level of the highest of them",
 	'say whose id this is: domain(key, "ClerkUserId", uuid)',
 	"schema.extend takes its bases as a list: schema.extend([base], name, relations, statements)",

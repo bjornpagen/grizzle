@@ -268,8 +268,10 @@ export const everyRowOfACallHoldsItsOneValueOfEachComputedFieldTheOwnerAndEveryM
 			},
 			{
 				file: "packages/engine/src/write/frontend/compile.ts",
-				original: "\t\tconst computed = strataComputed[s]?.get(relation)\n",
-				replacement: "\t\tconst computed = strataComputed[s + 1]?.get(relation)\n",
+				original:
+					'\t\tconst computed = strataComputed[s]?.get(relation)\n\t\treturn computed?.op === "insert"',
+				replacement:
+					'\t\tconst computed = strataComputed[s + 1]?.get(relation)\n\t\treturn computed?.op === "insert"',
 				why: "No insert computes a field, so its host rows must state every one: the call's rows, which leave the computed fields out, are refused as their encoding, and no call is accepted."
 			},
 			{
@@ -380,22 +382,21 @@ export const anInsertComputingAKeyFieldIsJudgedAtTheKeyAsTheTableHoldsTheRowsItW
 		kills: [
 			{
 				file: "packages/engine/src/write/frontend/compile.ts",
-				original:
-					"\t\treturn computed.length === 0\n\t\t\t? relation.host\n\t\t\t: computedChecks(relation.keyLaws, relation.uniques, computed)\n",
-				replacement: "\t\treturn relation.host\n",
+				original: "\t\treturn computed === undefined\n\t\t\t? relation.host\n",
+				replacement: "\t\treturn true\n\t\t\t? relation.host\n",
 				why: "The group's host checks are the relation's own, which read every row's `at` off host rows that leave it out: a defect at every call with a row."
 			},
 			{
 				file: "packages/engine/src/write/normalize/normalize.ts",
 				original:
-					'\t\t\t\tObject.freeze({ ...k, compares: "put" as const }),\n\t\t\t\tObject.freeze({ ...k, fields: held(k.fields), compares: "insert" as const })\n',
-				replacement: '\t\t\t\tObject.freeze({ ...k, compares: "put" as const })\n',
+					"\t\t\t\tObject.freeze({ ...k, compares: other }),\n\t\t\t\tObject.freeze({\n\t\t\t\t\t...k,\n\t\t\t\t\tfields: held(k.fields),\n\t\t\t\t\tcalled: k.fields.filter(computes),\n\t\t\t\t\tcompares: op\n\t\t\t\t})\n",
+				replacement: "\t\t\t\tObject.freeze({ ...k, compares: other })\n",
 				why: "The inserted facts are compared at no key over a computed field: two rows of one call at one environment and two values reach the statement, which trusts the host's normalization of its input and meets the second at its own index, never as Slot's primary key refused."
 			},
 			{
 				file: "packages/engine/src/write/frontend/compile.ts",
-				original: "\t\t\t\t\tfields: [first, ...rest, ...generated]\n",
-				replacement: "\t\t\t\t\tfields: [first, ...rest]\n",
+				original: "fields: [first, ...rest, ...generated] }\n",
+				replacement: "fields: [first, ...rest] }\n",
 				why: "Digested's h, a key generation over its computed path, is left to the host, whose rows hold no path: every call of `digested` is refused as its member's encoding, factShape, before any SQL."
 			}
 		]
