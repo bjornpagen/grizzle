@@ -22,7 +22,7 @@ export const lowerCase: Gen<Lower> = (s) => s.draw(element(["Doc", "Placed"] as 
 /** The schema whose Upper reads `lower`, over which a law states the key (doc, v). */
 export const schemaOf = (lower: Lower) => {
 	const Doc = relation("Doc", { doc: int4, at: int4, v: int4 }, ["doc", "at"])
-	const document = unit("Document", { doc: int4 })
+	const document = unit("Document", { doc: int4 }, "keyed")
 	if (lower === "Doc") {
 		const base = schema("ProofLaws", [Doc], [document, key(on(Doc, "doc", "v"))])
 		const Upper = derived(

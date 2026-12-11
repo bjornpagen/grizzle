@@ -39,8 +39,8 @@ const Notes = schema(
 	[Doc, Note],
 	[
 		contained(on(Note, "doc"), on(Doc, "id")),
-		unit("Docs", { id: int4 }),
-		unit("Nos", { no: natural }),
+		unit("Docs", { id: int4 }, "keyed"),
+		unit("Nos", { no: natural }, "keyed"),
 		mutable(Doc),
 		mutable(Note)
 	]
@@ -70,7 +70,11 @@ const myNotes = () =>
 const Visit = relation("Visit", { no: int4, seq: int4 }, ["no"])
 const SeenNote = relation("Note", { doc: int4, no: int4, author: Clerk, seen: int4 }, ["doc", "no"])
 
-const Seen = schema("Seen", [Visit, SeenNote], [unit("Docs", { doc: int4 }), mutable(SeenNote)])
+const Seen = schema(
+	"Seen",
+	[Visit, SeenNote],
+	[unit("Docs", { doc: int4 }, "keyed"), mutable(SeenNote)]
+)
 
 /** The notes whose visit is present: a query entry's rows, a narrowing of Note's by a fact its payload names. */
 const visitedNotes = () =>
@@ -98,7 +102,7 @@ const Items = schema(
 				"n"
 			)
 		),
-		unit("Holder", { id: int4 })
+		unit("Holder", { id: int4 }, "keyed")
 	]
 )
 
@@ -114,7 +118,7 @@ const Crews = schema(
 	"Crews",
 	[Team, CrewItem],
 	[
-		unit("Holder", { h: int4 }),
+		unit("Holder", { h: int4 }, "keyed"),
 		contained(on(CrewItem, "crew"), on(Team, "team")),
 		key(
 			on(
@@ -149,7 +153,7 @@ const Share = relation("Share", { id: int4, user: Clerk }, ["id", "user"])
 const Shares = schema(
 	"Shares",
 	[SharedDoc, Share],
-	[unit("Docs", { id: int4 }), mutable(SharedDoc)]
+	[unit("Docs", { id: int4 }, "keyed"), mutable(SharedDoc)]
 )
 
 /**

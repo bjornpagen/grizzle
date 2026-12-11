@@ -74,8 +74,8 @@ const schemaOf = (shape: Shape, unread: "pay" | "paid" | "none") => {
 		[T, S, W],
 		shape.judge === "probed"
 			? [
-					unit("Document", { doc: int4 }),
-					unit("Ws", { wdoc: int4 }),
+					unit("Document", { doc: int4 }, "keyed"),
+					unit("Ws", { wdoc: int4 }, "keyed"),
 					mutable(T),
 					mutable(S),
 					mutable(W)

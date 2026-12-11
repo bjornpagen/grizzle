@@ -2383,7 +2383,7 @@ export type RefusingObject =
  *   variant's arms, each field of that arm a value of its type, a domain's and a pattern's among them, and the arm's
  *   check holding of it: one law per field, as a pattern's is, so a refusal names the field whose value broke it,
  *   whichever domain PostgreSQL reports, the variant's own or the domain's or pattern's domain of an arm's field;
- * - `sealed`: a sealed unit's seal, unit.sealed(name, heading), by the unit's name: every row of every relation under
+ * - `sealed`: a sealed unit's seal, unit.sealed(name, heading, borrows), by the unit's name: every row of every relation under
  *   it at a key is inserted by the one transaction that founds it there, which each member's seal trigger refuses
  *   otherwise at the statement that inserts the row.
  *

@@ -71,7 +71,7 @@ export const leadingUnits = (
 ): ReadonlyArray<UnitBase> =>
 	Arr.map(
 		leadingHeadings(relations, (type, at) => typeLabel(describedField(type, at).scalar)),
-		(h) => unitBuilder(h.name, { [h.field]: h.type }, false, [])
+		(h) => unitBuilder(h.name, { [h.field]: h.type }, false, "keyed", [])
 	)
 
 /** `relations` open: the units they lead with (leadingUnits), then each one's `mutable`. */

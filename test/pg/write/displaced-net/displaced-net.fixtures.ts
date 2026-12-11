@@ -22,7 +22,7 @@ export const Note = relation("Note", { k: int4, body: str.regex("^.*$", "su") },
 export const Slots = schema(
 	"DisplacedNet",
 	[Slot, Note],
-	[unit("Held", { k: int4 }), mutable(Slot), mutable(Note)]
+	[unit("Held", { k: int4 }, "keyed"), mutable(Slot), mutable(Note)]
 )
 
 /** The stored fact every case starts from. */

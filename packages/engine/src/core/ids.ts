@@ -151,6 +151,7 @@ export type IdentityKind =
 	| "judgePrefix"
 	| "refusal"
 	| "borrow"
+	| "borrowEscalating"
 	| "snapshotGuard"
 	| "sessionSeal"
 	| "claimsEntry"

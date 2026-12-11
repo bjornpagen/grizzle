@@ -33,7 +33,7 @@ export const build = (name: string) =>
 			contained(on(Budget, "child", "at"), on(Moment, "child", "at")),
 			contained(on(Old, "child", "at"), on(Moment, "child", "at")),
 			mutable(Old),
-			unit("Learner", { child: int4 })
+			unit("Learner", { child: int4 }, "keyed")
 		]
 	)
 

@@ -58,7 +58,7 @@ const base = (name: string) =>
 	schema(
 		name,
 		[EventKind, Assignment, AssignmentGrade, Invalidation, Reinstatement, SittingEvent, Origin],
-		[unit("User", { user: int4 })]
+		[unit("User", { user: int4 }, "keyed")]
 	)
 
 /**

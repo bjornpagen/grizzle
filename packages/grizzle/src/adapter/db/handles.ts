@@ -90,6 +90,7 @@ import {
 	type WriteEvent,
 	type WriteOutcome
 } from "#compiler/live/index.ts"
+import type { CallLocks } from "#compiler/plan/change.ts"
 import type { EncodingFailure } from "#compiler/plan/common.ts"
 import {
 	calledInput,
@@ -833,6 +834,7 @@ const changeWrite =
  * run (`applyChange`): the same code.
  */
 export interface ChangeFits {
+	readonly locks: CallLocks
 	readonly fit: (input: unknown) => Effect.Effect<FittedCall, AnswerFailure<"change">>
 	readonly run: (call: FittedCall) => Effect.Effect<WrittenOutcome, AnswerFailure<"change">>
 	readonly pack: (given: {
@@ -872,6 +874,7 @@ const changeFits = (ctx: ServedDbContext, change: LoadedChange): ChangeFits => {
 					)
 				: Effect.sync(() => defect("a FittedCall is run by the member of the Db that fitted it"))
 		},
+		locks: change.entry.program.locks,
 		pack: (given) =>
 			packedCalls(given.units, changePacker(ctx, change, given.params), ctx.wire.limits).pipe(
 				Stream.map((packed) => ({

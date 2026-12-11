@@ -54,7 +54,7 @@ const levelsOf = (name: string) => {
 	const Base = schema(
 		name,
 		[LimitKind, Limit, Timing, Sitting, Budget],
-		[unit("Learner", { child: int4 }), contained(on(Sitting, "test"), on(Timing, "test"))]
+		[unit("Learner", { child: int4 }, "keyed"), contained(on(Sitting, "test"), on(Timing, "test"))]
 	)
 	/** Each timed sitting's limit: its test's timed arm's seconds. */
 	const SittingLimit = derived(

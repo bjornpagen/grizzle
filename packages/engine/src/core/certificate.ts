@@ -236,15 +236,23 @@ export type LockClasses = ReadonlyArray<CodeSlot>
 
 /**
  * The bits of a lock id's class field (`classPrefix`), above its digest field of the `lockDigestBits` below them: 2^16
- * classes, which an installation's history mints at most (analysis/isolation/borrows.ts lockClasses), and a digest of 48
- * bits within a class (write/borrow/lock.ts lockId), where two keys whose digests meet share one lock.
+ * classes, which an installation's history mints at most (analysis/isolation/borrows.ts lockClasses), and within a
+ * class its kind's own lock, the class field alone, every bit below it 0, then a key's, its key bit (`keyDigestBits`)
+ * set above a digest of 47 bits (write/borrow/lock.ts lockId), where two keys whose digests meet share one lock. So a
+ * kind's lock is the least id of its class and no key's id is ever it.
  *
  * @formatConstant the lock id's layout, PostgreSQL's int8 split into a class field and a digest field
  */
 export const classBits = 16
 
-/** The bits of a lock id's digest field, every bit below its class field (`classBits`). */
+/** The bits of a lock id's field below its class field (`classBits`): its kind's lock's 0, a key's its key bit and digest. */
 export const lockDigestBits = 64 - classBits
+
+/**
+ * The bits of a key's digest within its lock id (write/borrow/lock.ts lockId), every bit below its key bit, bit 47,
+ * which every key's and series' id sets and its kind's lock's (`classPrefix` alone) does not.
+ */
+export const keyDigestBits = lockDigestBits - 1
 
 /**
  * The class field of the lock ids of the kind of class `lockClass` (LockClasses), as the int8 every id of the kind has
@@ -262,12 +270,13 @@ export const classPrefix = (lockClass: number): bigint => {
 /**
  * The facts of a lock kind a statement reads of it, each its own placeholder of a write that borrows the kind
  * (lower/conservative/types.ts LockParamSlot): its class field, `prefix`, which its ids are named under
- * (`classPrefix`), and its rank, `rank`, its place in the installation's lock order (LockOrder `ranked`), which its
- * locks are taken in. Each is a placeholder, never a literal, since a write's statement is compiled before
+ * (`classPrefix`); its rank, `rank`, its place in the installation's lock order (LockOrder `ranked`), which its
+ * locks are taken in; and whether it escalates, `escalates`, 1 where it does and 0 where not (LockOrder `escalable`),
+ * which chooses the borrow function a call runs (write/borrow/statement.ts borrowCall). Each is a placeholder, never a literal, since a write's statement is compiled before
  * certification numbers and orders the installation's kinds, so its text names neither and plans once whatever they
  * are.
  */
-export const lockFactRoster = ["prefix", "rank"] as const
+export const lockFactRoster = ["prefix", "rank", "escalates"] as const
 
 /** A fact of a lock kind a statement reads of it (lockFactRoster). */
 export type LockFact = (typeof lockFactRoster)[number]
@@ -279,11 +288,14 @@ export type LockFact = (typeof lockFactRoster)[number]
  * kind's identity, which its ids are named under and which no order reads. A call takes every lock it borrows in one
  * statement, ordered by its kind's rank, then its id, so its locks come in rank order and no edge orders two of one
  * statement. Certification refuses an installation whose edges cycle (LockOrderCycle), so the order exists; the lock
- * plan reads a kind's rank and class and orders by nothing else.
+ * plan reads a kind's rank and class and orders by nothing else. And the kinds a call may escalate (`escalable`,
+ * analysis/isolation/borrows.ts escalableKinds), in name order, every served write's own, which the installation's
+ * escalating borrow function takes a kind's own lock of in place of keys past a call's budget.
  */
 export interface LockOrder {
 	readonly ranked: ReadonlyArray<BorrowLock>
 	readonly classes: LockClasses
+	readonly escalable: ReadonlyArray<BorrowLock>
 }
 
 /** The site of a fault in a member's flight: a statement by its place, and the relation it reads, writes or checks. */

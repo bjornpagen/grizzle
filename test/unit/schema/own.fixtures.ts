@@ -87,7 +87,7 @@ const AutomaticTask = relation("AutomaticTask", { task: Id, budget: rawPg.bigint
 const ManualTask = relation("ManualTask", { task: Id, assignee: Id }, ["task"], [])
 
 /** The unit of a row's own id, which Account and Task sit in, so Account is mutable inside it. */
-export const entity = unitBuilder("Entity", { id: Id }, false, [])
+export const entity = unitBuilder("Entity", { id: Id }, false, "keyed", [])
 
 export const Work = schema(
 	"Work",

@@ -14,7 +14,11 @@ const Item = relation("Item", { child: int4, n: int4 }, ["child", "n"])
 const Mark = relation("Mark", { child: int4, n: int4 }, ["child", "n"])
 const Log = relation("Log", { child: int4, n: int4 }, ["child", "n"])
 
-export const Bounded = schema("CarrierBound", [Item, Mark, Log], [unit("Learner", { child: int4 })])
+export const Bounded = schema(
+	"CarrierBound",
+	[Item, Mark, Log],
+	[unit("Learner", { child: int4 }, "keyed")]
+)
 
 /** How far the bound parameter `target` reads: one item, by its key; one child's items, its unit; or every item. */
 type Reach = "one item" | "one child's items" | "every item"

@@ -65,7 +65,7 @@ const loginOf = (members: ReadonlyArray<Program>) => {
 	const S = schema(
 		"RowlessCarriers",
 		[Programs, Test, Fluency, Needs, Out, Out2],
-		[unit("Tests", { test: int4 }), mutable(Fluency), mutable(Out), mutable(Out2)]
+		[unit("Tests", { test: int4 }, "keyed"), mutable(Fluency), mutable(Out), mutable(Out2)]
 	)
 	const top = schema.extend([S], "RowlessCarriersTop", [], [])
 	const admin = role(

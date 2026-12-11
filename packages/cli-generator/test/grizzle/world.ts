@@ -41,7 +41,7 @@ export const Items = g.schema(
 	"Items",
 	[Item],
 	[
-		g.unit("Item", { id: g.int4 }),
+		g.unit("Item", { id: g.int4 }, "keyed"),
 		g.mutable(Item),
 		g.check("Counted", Item, (x) => g.Logic.ge(x.id, 1))
 	]

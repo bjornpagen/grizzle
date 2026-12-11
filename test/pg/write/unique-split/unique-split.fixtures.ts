@@ -26,7 +26,11 @@ const Test = relation("Test", { test: int8, name: int8, note: int8 }, ["test"])
 
 /** Test, mutable, in the unit of its id, its name a candidate key. */
 const build = (name: string) =>
-	schema(name, [Test], [unit("TestUnit", { test: int8 }), mutable(Test), key(on(Test, "name"))])
+	schema(
+		name,
+		[Test],
+		[unit("TestUnit", { test: int8 }, "keyed"), mutable(Test), key(on(Test, "name"))]
+	)
 
 type Schema = ReturnType<typeof build>
 

@@ -59,7 +59,7 @@ export const Note = relation("Note", { id: Id, post: Id }, ["id"])
 const Doc = relation("Doc", { id: Id, a: vector(3), b: vector(3) }, ["id"])
 
 /** The blog: every relation keyed by its id sits in the unit Entry, so a stored relation over Post sits in it too. */
-const Blog = schema("Blog", [Kind, Post, Note, Doc], [unit("Entry", { id: Id })])
+const Blog = schema("Blog", [Kind, Post, Note, Doc], [unit("Entry", { id: Id }, "keyed")])
 
 /** Each post's author, a stored derived relation no role holds: a role holding Post whole reads it in full. */
 const Bylines = derived(

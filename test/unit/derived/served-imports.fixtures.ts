@@ -154,8 +154,8 @@ const contentOf = (sealing: Sealing) =>
 		[Node, Attribute, Visit, Seen, admitLesson, admitPaths, admitPackages],
 		[
 			sealing === "sealed"
-				? unit.sealed("Package", { package: int4 })
-				: unit("Package", { package: int4 })
+				? unit.sealed("Package", { package: int4 }, "keyed")
+				: unit("Package", { package: int4 }, "keyed")
 		]
 	)
 

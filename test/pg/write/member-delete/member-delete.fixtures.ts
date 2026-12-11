@@ -22,7 +22,7 @@ export const declaredSchema = (name: string) =>
 			mutable(Own),
 			mutable(Item),
 			mutable(Plain),
-			unit("Held", { owner: int4 })
+			unit("Held", { owner: int4 }, "keyed")
 		]
 	)
 

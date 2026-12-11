@@ -1,5 +1,5 @@
 /**
- * unit(name, heading), unit.sealed(...) and series(R) at the schema door (schema/own.ts ownUnits): a unit holds exactly
+ * unit(name, heading, borrows), unit.sealed(...) and series(R) at the schema door (schema/own.ts ownUnits): a unit holds exactly
  * the stored relations whose primary key leads with its heading's fields, by name and type, in any order, each relation under
  * one unit at most, stated at or below its members' level; every relation under a sealed unit is closed, it is stated
  * one way, sealed or not, and it states its seal law;
@@ -21,6 +21,7 @@ import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { assert } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
 import { finite } from "@bjornpagen/testing/gen"
+import { assertThat, setOf } from "@bjornpagen/testing/matcher"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
 import { firstCodebook } from "#compiler/ir/codes.ts"
@@ -154,12 +155,12 @@ export const aUnitHoldsExactlyTheRelationsWhoseKeyLeadsWithItsHeadingOneUnitARel
 						: { unit: expected.unit, fields: Arr.fromIterable(expected.fields) },
 					"R's unit"
 				)
-				assert.deepEqual(
+				assertThat(
 					Arr.flatMap(Arr.fromIterable(schema.units.values()), (u) =>
 						Arr.map(u.members, (m) => m.relation)
 					),
-					[...membersOf(c)],
-					"the units' members"
+					setOf([...membersOf(c)]),
+					"the units' members, in any order: the units are in statement identity order, a digest's"
 				)
 				if (stated.series !== undefined) {
 					const laws = lawsByStatement(stated.schema)(stated.series)

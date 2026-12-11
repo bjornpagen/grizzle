@@ -26,7 +26,7 @@ export const marksAt = (name: string) => {
 	const Sitting = relation("Sitting", { child: int4, number: int4 }, ["child", "number"])
 	const Extended = relation("Extended", { child: int4, number: int4 }, ["child", "number"])
 	const Note = relation("Note", { child: int4, kind: int4 }, ["child", "kind"])
-	const content = schema(name, [Sitting, Extended, Note], [unit("Child", { child: int4 })])
+	const content = schema(name, [Sitting, Extended, Note], [unit("Child", { child: int4 }, "keyed")])
 	/**
 	 * Each sitting and whether it is stretched, a derived relation in the child's unit (metis's SittingStretch, one rule
 	 * where it held two), stored and kept at each sitting a write of Sitting or Extended touches.

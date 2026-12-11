@@ -74,7 +74,7 @@ const Visit = relation("Visit", { child: int4, stage: int4 }, ["child", "stage"]
 const Seen = relation("Seen", { child: int4, identifier: int4 }, ["child", "identifier"])
 const Note = relation("Note", { child: int4, body: int4 }, ["child"])
 
-const root = schema("Root", [Node, Attribute], [unit.sealed("Package", { package: int4 })])
+const root = schema("Root", [Node, Attribute], [unit.sealed("Package", { package: int4 }, "keyed")])
 const first = schema.extend([root], "First", [Visit], [])
 const second = schema.extend([first], "Second", [Seen], [])
 const top = schema.extend([second], "Top", [Note], [])

@@ -38,7 +38,7 @@ import { checking } from "#test/support/policy.ts"
 const Child = str.and(str.bytes(69), str.regex("^.+$", "su"))
 
 /** A child's unit; each relation keyed by its child first sits in it, a stage's plan outside every unit. */
-const Learner = unit("Learner", { child: Child })
+const Learner = unit("Learner", { child: Child }, "keyed")
 const Session = relation("Session", { child: Child, stage: int4 }, ["child", "stage"])
 const Plan = relation("Plan", { stage: int4, path: int4 }, ["stage", "path"])
 const Visit = relation("Visit", { child: Child, stage: int4, path: int4 }, [

@@ -131,8 +131,8 @@ const Keys = schema(
 		mutable(Tag),
 		mutable(Mapping),
 		mutable(Entry),
-		unit("Map", { mapping: int4 }),
-		unit("Row", { id: int4 })
+		unit("Map", { mapping: int4 }, "keyed"),
+		unit("Row", { id: int4 }, "keyed")
 	]
 )
 

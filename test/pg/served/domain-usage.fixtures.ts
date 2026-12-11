@@ -53,7 +53,7 @@ const builtOf = (name: string) => {
 	const Tier = closed.ordered("Tier", ["Free", "Pro"])
 	const Words = domain(wordsKey, "Words", int4, (x) => Logic.ge(x, 0))
 	const Note = relation("Note", { k: int4, n: Words, tier: closedId(Tier), tags: bit(Tier) }, ["k"])
-	const base = schema(name, [Tier, Note], [unit("Notes", { k: int4 }), mutable(Note)])
+	const base = schema(name, [Tier, Note], [unit("Notes", { k: int4 }, "keyed"), mutable(Note)])
 	const Desk = context.claims("Desk", { tier: closedId(Tier) })
 	const writer = role(
 		base,

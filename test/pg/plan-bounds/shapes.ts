@@ -561,8 +561,8 @@ export const built = (s: ShapeSketch, name: string) => {
 		name,
 		[...members, owner, ...(s.content ? [items, modes, seen] : [])],
 		[
-			unit("Doc", { doc: int8 }),
-			...(s.content ? [unit.sealed("Pkg", { pkg: int8 })] : []),
+			unit("Doc", { doc: int8 }, "keyed"),
+			...(s.content ? [unit.sealed("Pkg", { pkg: int8 }, "keyed")] : []),
 			...Arr.flatMap(s.members, (m, at) => (m.mutable ? [mutable(member(at))] : [])),
 			...Arr.map(globallyKeyed(s), (at) => key(on(member(at), "k0"))),
 			...Arr.flatMap(s.members, (m, at) =>

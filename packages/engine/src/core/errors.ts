@@ -2033,8 +2033,10 @@ export type CodecFault = ValueFault | "nullValue"
  * - `LockTableFull`: SQLSTATE 53200 at the call's borrow statement: the server's shared lock table, which holds
  *   max_locks_per_transaction × (max_connections + autovacuum_worker_slots + max_worker_processes + max_wal_senders + 2
  *   + max_prepared_transactions) locked objects for every session at once, had no room for the advisory lock of one of
- *   the call's borrowed keys (write/borrow/function.ts), the locks other transactions held taking the rest. The call
- *   run again meets a table they have released; one whose own keys pass the whole table never fits, and is split.
+ *   the call's locks (write/borrow/function.ts), the locks other transactions held taking the rest: sessions grizzle
+ *   does not serve, or a server below the installation's least max_locks_per_transaction, since every transaction of
+ *   the installation holds at most max_locks_per_transaction entries, escalating past its budget. The call run again
+ *   meets a table they have released.
  * - `LookupMoved`: a row of `relation` the call's borrow statement read to key its locks, at its snapshot, before the
  *   lock the row is held under (core/certificate.ts KeySite `held`), a concurrent transaction moved and committed before
  *   that lock was taken: the call's guard (write/borrow/statement.ts buildGuard), reading it again once every lock is

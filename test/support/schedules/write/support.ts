@@ -105,8 +105,8 @@ const writes = {
 	Zed: "write"
 } as const
 const statements = [
-	unit("Id", { id: int4 }),
-	unit("Room", { room: int4 }),
+	unit("Id", { id: int4 }, "keyed"),
+	unit("Room", { room: int4 }, "keyed"),
 	mutable(Item),
 	mutable(Note),
 	mutable(Code),

@@ -176,6 +176,7 @@ const parameterOf = (slot: ConservativeParamSlot): ReadonlyArray<readonly [numbe
 		case "member":
 		case "nestedRows":
 		case "lock":
+		case "reserve":
 		case "page":
 			return []
 	}

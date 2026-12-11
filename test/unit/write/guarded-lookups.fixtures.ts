@@ -25,7 +25,7 @@ const Seen = relation("Seen", { tally: natural, n: int4 }, ["tally", "n"])
 const Stored = schema(
 	"GuardedLookups",
 	[Doc, Seen],
-	[unit("Shelf", { shelf: int4 }), unit("Tally", { tally: natural })]
+	[unit("Shelf", { shelf: int4 }, "keyed"), unit("Tally", { tally: natural }, "keyed")]
 )
 
 /** Each document's number of places: a stored derived relation the judge keeps under the unit Shelf, its holders'

@@ -117,15 +117,22 @@ export interface BorrowStep {
 }
 
 /**
- * The settings a guarded flight's borrow statement records the locks it took in, which its guard reads back
- * (write/borrow/statement.ts): `ids`, the ids in the order it took them, and `exclusive`, whether it took the id at each
- * subscript exclusive, the arrays it hands the borrow function, each as its text, `{}` where it takes no lock. Each is
- * local to the call's transaction. grizzle's own custom settings, beside grizzle.claims (sql/print.ts) and the carriers'
+ * The settings a borrow statement records the locks it took in (write/borrow/statement.ts borrowQuery): `ids`, the ids
+ * in the order it took them, and `exclusive`, whether it took the id at each subscript exclusive, the arrays it hands
+ * the borrow function, each as its text, which a guarded flight's guard reads back right after it, `{}` where a guarded
+ * flight's borrow takes no lock (write/program/served.ts); `held`, the count of locks every borrow of the
+ * transaction took so far, which sizes the next one's budget; and `sharedKinds`, the kinds' own locks every borrow of
+ * the transaction took shared, which a later borrow of the transaction, its judge's, never escalates, taking their keys
+ * in place of an exclusive lock over a shared one it holds, so no lock is ever taken shared and then exclusive. Each is local to the call's
+ * transaction, and no statement reads one to skip a lock: a value a caller sets before a borrow only moves that
+ * transaction's own budget. grizzle's own custom settings, beside grizzle.claims (sql/print.ts) and the carriers'
  * (sql/carriers.ts carrierSetting), none of whose names they are.
  */
 export const borrowedSettings = {
 	ids: "grizzle.__borrowed",
-	exclusive: "grizzle.__borrowed_exclusive"
+	exclusive: "grizzle.__borrowed_exclusive",
+	held: "grizzle.__borrow_held",
+	sharedKinds: "grizzle.__borrow_shared_kinds"
 } as const
 
 /**

@@ -24,7 +24,8 @@ import { Substrate } from "#test/support/substrate/substrate.ts"
 const Stay = relation("Stay", { room: int4, during: range(int4), ref: int4 }, ["room", "during"])
 
 /** Stay, mutable, in the unit of its room. */
-const build = (name: string) => schema(name, [Stay], [unit("Room", { room: int4 }), mutable(Stay)])
+const build = (name: string) =>
+	schema(name, [Stay], [unit("Room", { room: int4 }, "keyed"), mutable(Stay)])
 
 /** A stay as the ChangeSet states it. */
 interface Fact {

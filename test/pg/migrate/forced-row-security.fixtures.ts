@@ -43,7 +43,7 @@ const Note = relation("Note", { id: Id, author: Sub, mark: int4 }, ["id"])
 const Mark = relation("Mark", { mark: int4 }, ["mark"])
 
 /** Mark's statements: its unit and its mutability. */
-const marking = [unit("Marking", { mark: int4 }), mutable(Mark)] as const
+const marking = [unit("Marking", { mark: int4 }, "keyed"), mutable(Mark)] as const
 
 /**
  * A version under `name`: Note and Mark, and the login `desk` with one role, `writer`, which inserts into Mine, the

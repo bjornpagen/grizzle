@@ -202,7 +202,7 @@ export const builtPlan = (s: PlanSketch, name: string) => {
 	)
 	const memberAt = (at: number): RelationValue => defined(members[at], "a member value")
 	const base = schema(name, members, [
-		unit("Doc", { doc: int8 }),
+		unit("Doc", { doc: int8 }, "keyed"),
 		...Arr.flatMap(s.members, (m, at) => (m.mutable ? [mutable(memberAt(at))] : [])),
 		...Arr.flatMap(s.members, (m, at) =>
 			m.child ? [contained(on(memberAt(at), "doc", "k0"), on(memberAt(0), "doc", "k0"))] : []

@@ -134,8 +134,8 @@ export const versionOf = (names: Names, name: string): Version => {
 		[
 			contained(on(Entry, "holder"), on(Holder, "id")),
 			mutable(Holder),
-			unitBuilder("Held", { id: Id }, false, []),
-			unitBuilder("Holding", { holder: Id }, false, [])
+			unitBuilder("Held", { id: Id }, false, "keyed", []),
+			unitBuilder("Holding", { holder: Id }, false, "keyed", [])
 		]
 	)
 	const Counts = derivedBuilder(

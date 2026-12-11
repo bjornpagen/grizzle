@@ -39,7 +39,7 @@ const Value = relation("Value", { child: i, at: i, name: i, value: i }, ["child"
 const Learners = schema(
 	"KeyedReach",
 	[Answer, Submit, Save, Value],
-	[unit("Learner", { child: i })]
+	[unit("Learner", { child: i }, "keyed")]
 )
 
 /**

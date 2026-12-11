@@ -14,7 +14,7 @@ const Item = relation("Item", { box: int4, id: int4 }, ["box", "id"])
 const Mark = relation("Mark", { box: int4, id: int4 }, ["box", "id"])
 const Log = relation("Log", { box: int4, id: int4 }, ["box", "id"])
 
-export const Boxed = schema("BorrowLeads", [Item, Mark, Log], [unit("Box", { box: int4 })])
+export const Boxed = schema("BorrowLeads", [Item, Mark, Log], [unit("Box", { box: int4 }, "keyed")])
 
 /** What the call marks: the ids its caller draws, a member slot's facts, or `target`, a query of the box's rows. */
 type Marked = "the drawn ids" | "the target"

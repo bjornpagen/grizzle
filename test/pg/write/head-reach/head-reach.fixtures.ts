@@ -16,7 +16,7 @@ import { noDeclarations } from "#test/support/migrate/kit.ts"
 /** The installation under the schema name `name`. */
 export const claimsAt = (name: string) => {
 	const Claim = relation("Claim", { step: int4, attempt: place, kind: int4 }, ["step", "attempt"])
-	const base = schema(name, [Claim], [unit("Steps", { step: int4 }), mutable(Claim)])
+	const base = schema(name, [Claim], [unit("Steps", { step: int4 }, "keyed"), mutable(Claim)])
 	const ones = query(base).rule((r) => {
 		const { step, attempt, kind } = v(Claim, "c")
 		return r

@@ -5,6 +5,7 @@ import {
 	mapNonEmpty,
 	type NonEmptyReadonlyArray
 } from "@bjornpagen/grizzle-text/base/nonempty"
+import { escalatesByClass } from "#compiler/analysis/isolation/borrows.ts"
 import type { CheckedSchema } from "#compiler/analysis/schema.ts"
 import { type QueryColumns, queryColumns } from "#compiler/analysis/theory/columns.ts"
 import type { PlanAdvice } from "#compiler/core/advice.ts"
@@ -80,7 +81,7 @@ import {
 	transformExpr,
 	transformStatement
 } from "#compiler/sql/transform.ts"
-import { borrowFunctionDdl } from "#compiler/write/borrow/function.ts"
+import { borrowFunctionDdl, escalatingBorrowFunctionDdl } from "#compiler/write/borrow/function.ts"
 import { refusalFunctionDdl } from "#compiler/write/refusal.ts"
 
 export interface InstallSettings {
@@ -339,7 +340,7 @@ export class InstallBuilder {
 	readonly levelNodes: NonEmptyReadonlyArray<Node<"setup">>
 	/** The refusal function every write statement that can refuse and every context source calls. */
 	readonly refusal: Node<"setup">
-	/** The borrow function every role's borrow statements call (write/borrow/function.ts). */
+	/** The plain borrow function every borrow statement of no escalating kind calls (write/borrow/function.ts). */
 	readonly borrow: Node<"setup">
 	/**
 	 * The one order every call takes its locks in (core/certificate.ts LockOrder), the judge's at COMMIT among them
@@ -455,6 +456,17 @@ export class InstallBuilder {
 				ident: this.qualified("function", identity.borrow()),
 				ddl: borrowFunctionDdl(this.schema),
 				reasons: [enforcement(`the borrows of schema ${input.owned.name}`)],
+				phase: "setup"
+			},
+			[this.schemaNode]
+		)
+		this.name(identity.borrowEscalating())
+		this.add(
+			{
+				kind: "borrowFunction",
+				ident: this.qualified("function", identity.borrowEscalating()),
+				ddl: escalatingBorrowFunctionDdl(this.schema, { escalates: escalatesByClass(input.order) }),
+				reasons: [enforcement(`the escalating borrows of schema ${input.owned.name}`)],
 				phase: "setup"
 			},
 			[this.schemaNode]

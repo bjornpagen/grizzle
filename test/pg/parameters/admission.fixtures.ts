@@ -36,7 +36,7 @@ const Tag = relation("Tag", { id: Id, code: Code }, ["id"])
 /** The tag `stamped` writes. */
 export const stampId = toId("00000000-0000-4000-8000-000000000004")
 
-export const Admit = schema("Admit", [Item, Pick, Tag], [unit("Shelf", { shelf: int4 })])
+export const Admit = schema("Admit", [Item, Pick, Tag], [unit("Shelf", { shelf: int4 }, "keyed")])
 
 /** The first stratum of each staged write: the items of the relation parameter `fresh`. */
 const freshItems = ChangeSet.empty(Admit).insert(

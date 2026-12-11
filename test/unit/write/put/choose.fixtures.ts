@@ -50,7 +50,7 @@ export const schemaOf = (uniques: Uniques) =>
 		"Put",
 		[R, S],
 		[
-			unit("Bs", { b: int4 }),
+			unit("Bs", { b: int4 }, "keyed"),
 			mutable(R),
 			...(uniques === "key(c)"
 				? [key(on(R, "c"))]

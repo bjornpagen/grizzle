@@ -154,7 +154,7 @@ export const byOwner = key(on(Item, "owner", "n"))
 export const Agree = schema(
 	"Agree",
 	[Tone, Shade, Item, Tag, Note, Batch, Cell, Slot, ToneWeight, ToneWeightTyped],
-	[byOwner, unit("Item", { item: Id }), mutable(Note), unit("Entry", { id: Id })]
+	[byOwner, unit("Item", { item: Id }, "keyed"), mutable(Note), unit("Entry", { id: Id }, "keyed")]
 )
 
 /** Agree's entries a full role holds whole: every relation and roster but the closed relation. */

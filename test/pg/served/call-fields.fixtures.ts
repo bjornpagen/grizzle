@@ -103,7 +103,11 @@ const Session = relation("Session", { session: int4, seed: int8 }, ["session"])
  * a session's items, the relations `land` writes, and machine.
  */
 const fieldsSchema = (name: string) =>
-	schema(name, [Item, Session, OutA, OutB, OutC, machine], [unit("Sitting", { session: int4 })])
+	schema(
+		name,
+		[Item, Session, OutA, OutB, OutC, machine],
+		[unit("Sitting", { session: int4 }, "keyed")]
+	)
 
 /** The programs over a schema of `name`. */
 export const programsOf = (name: string) => {

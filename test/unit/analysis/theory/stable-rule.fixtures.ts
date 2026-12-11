@@ -59,7 +59,12 @@ const baseOf = (c: Case) => {
 			"Stable",
 			[A, W, called],
 			c.judged === "probes"
-				? [unit("As", { id: int4 }), unit("Ws", { wid: int4 }), mutable(A), mutable(W)]
+				? [
+						unit("As", { id: int4 }, "keyed"),
+						unit("Ws", { wid: int4 }, "keyed"),
+						mutable(A),
+						mutable(W)
+					]
 				: []
 		)
 	}

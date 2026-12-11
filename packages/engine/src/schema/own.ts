@@ -109,6 +109,7 @@ import {
 	type TermDesc,
 	termText,
 	type UnitDesc,
+	type UnitBorrows,
 	type UnitFieldDesc,
 	type VariantFieldDesc,
 	type WriteMode,
@@ -546,6 +547,8 @@ interface UnitParts {
 	readonly loc: SourceLoc
 	/** Each relation under it, in relation name order. */
 	readonly members: ReadonlyArray<UnitMember>
+	/** How its calls borrow it (ir/desc.ts UnitBorrows): each key alone, or, a bulk unit's, escalating. */
+	readonly borrows: UnitBorrows
 }
 
 /** A unit whose rows any write of it may add, under its borrow. */
@@ -707,7 +710,8 @@ const ownUnits = (
 			heading: st.heading,
 			level,
 			loc: st.loc,
-			members: Object.freeze(members)
+			members: Object.freeze(members),
+			borrows: st.borrows
 		}
 		units.set(
 			st.name,

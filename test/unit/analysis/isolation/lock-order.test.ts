@@ -28,7 +28,12 @@ import { array, boolean, element, type Gen } from "@bjornpagen/testing/gen"
 import { assertThat, setOf } from "@bjornpagen/testing/matcher"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Order } from "effect"
-import { installationOrder, lockName, lockOrder } from "#compiler/analysis/isolation/borrows.ts"
+import {
+	escalatesByClass,
+	installationOrder,
+	lockName,
+	lockOrder
+} from "#compiler/analysis/isolation/borrows.ts"
 import type { LockClasses } from "#compiler/core/certificate.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import { failed, succeeded } from "#test/support/assert.ts"
@@ -118,6 +123,8 @@ interface Installed {
 	readonly series: boolean
 	readonly judged: ReadonlyArray<string>
 	readonly derived: ReadonlyArray<string>
+	/** The declared units declared bulk (unit(name, heading, "bulk")), the rest keyed. */
+	readonly bulk: ReadonlyArray<string>
 }
 
 type InstalledFeature =
@@ -125,6 +132,8 @@ type InstalledFeature =
 	| "a declared series no member borrows ranked"
 	| "a derived unit no member borrows ranked"
 	| "every declared lock borrowed"
+	| "a bulk unit escalable"
+	| "a keyed unit taken by its keys alone"
 
 const unitsGen: Gen<ReadonlyArray<string>> = (s) =>
 	Arr.dedupe(s.draw(array(element(["A", "B", "C", "D", "E"] as const), { min: 0, max: 5 })))
@@ -136,7 +145,8 @@ const installedGen: Gen<Installed> = (s) => {
 		declared,
 		judged: Arr.filter(s.draw(unitsGen), (u) => declared.includes(u)),
 		series: s.draw(boolean),
-		derived: Arr.dedupe(s.draw(array(element(["S", "T"] as const), { min: 0, max: 2 })))
+		derived: Arr.dedupe(s.draw(array(element(["S", "T"] as const), { min: 0, max: 2 }))),
+		bulk: Arr.filter(s.draw(unitsGen), (u) => declared.includes(u))
 	}
 }
 
@@ -148,7 +158,12 @@ const orderOf = (drawn: Installed, history: LockClasses) =>
 				upkeeps: Arr.map(drawn.judged, (unit) => ({ stored: { declared: { unit } } }))
 			},
 			owned: {
-				units: new Map(Arr.map(drawn.declared, (u) => [u, u] as const)),
+				units: new Map(
+					Arr.map(
+						drawn.declared,
+						(u) => [u, { borrows: drawn.bulk.includes(u) ? "bulk" : "keyed" }] as const
+					)
+				),
 				statements: drawn.series
 					? [
 							{
@@ -179,7 +194,9 @@ export const theInstallationsOrderRanksEveryDeclaredUnitAfterTheOrderItsMembersA
 			"a declared unit no member borrows ranked",
 			"a declared series no member borrows ranked",
 			"a derived unit no member borrows ranked",
-			"every declared lock borrowed"
+			"every declared lock borrowed",
+			"a bulk unit escalable",
+			"a keyed unit taken by its keys alone"
 		] satisfies ReadonlyArray<InstalledFeature>,
 		check: (_, c: Case<InstalledFeature>) => (drawn: Installed) =>
 			Effect.sync(() => {
@@ -220,13 +237,47 @@ export const theInstallationsOrderRanksEveryDeclaredUnitAfterTheOrderItsMembersA
 					],
 					"the members' and judge's order, then every declared unit, series and derived unit it leaves, by name"
 				)
+				if (drawn.bulk.length > 0) {
+					c.note("a bulk unit escalable")
+				}
+				if (Arr.some(drawn.declared, (u) => !drawn.bulk.includes(u))) {
+					c.note("a keyed unit taken by its keys alone")
+				}
+				assert.deepEqual(
+					Arr.map(succeeded(got, "the installation's order").escalable, lockName),
+					Arr.map(Arr.sort(drawn.bulk, Order.String), (u) => `unit ${u}`),
+					"the kinds a call may escalate are the declared bulk units, by name, and no keyed unit, series or derived unit"
+				)
+				const ordered = succeeded(got, "the installation's order")
+				assert.deepEqual(
+					escalatesByClass(ordered),
+					Arr.map(
+						ordered.classes,
+						(slot) =>
+							slot.kind === "live" && Arr.some(drawn.bulk, (u) => slot.handle === `unit ${u}`)
+					),
+					"each class escalates, the borrow function's fact of it, exactly where its kind is a declared bulk unit"
+				)
 			}),
 		oracle: {
 			kind: "specification",
-			name: "the installation's order: the members' and judge's least order, then each declared unit, series and derived unit it leaves, by name"
+			name: "the installation's order: the members' and judge's least order, then each declared unit, series and derived unit it leaves, by name; its escalable kinds the declared bulk units"
 		},
 		kept: [],
 		kills: [
+			{
+				file: "packages/engine/src/analysis/isolation/borrows.ts",
+				original:
+					'\treturn order.classes.map((slot) => slot.kind === "live" && names.has(slot.handle))\n',
+				replacement: "\treturn order.classes.map(() => false)\n",
+				why: "No class escalates whatever its unit declares: a bulk unit's calls run the plain borrow function and take a lock for each of 850,000 keys, exhausting the server's lock table (53200)."
+			},
+			{
+				file: "packages/engine/src/analysis/isolation/borrows.ts",
+				original: '\t\t.filter(([, u]) => u.borrows === "bulk")\n',
+				replacement: "",
+				why: "Every declared unit escalates: a student's call borrowing its Learner past its budget takes the unit's lock exclusive, serializing every other student's write of it, where an undeclared unit keeps today's per-key borrow."
+			},
 			{
 				file: "packages/engine/src/analysis/isolation/borrows.ts",
 				original:

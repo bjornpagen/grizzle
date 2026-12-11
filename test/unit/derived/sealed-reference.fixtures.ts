@@ -168,10 +168,10 @@ const baseOf = (c: ReferenceCase) =>
 		"SealedReference",
 		[Package, Item, Hint, Attempt, Snapshot, Marked, Note],
 		[
-			unit("Learner", { child: Child }),
+			unit("Learner", { child: Child }, "keyed"),
 			c.sealing === "sealed"
-				? unit.sealed("Package", { package: PackageNo })
-				: unit("Package", { package: PackageNo }),
+				? unit.sealed("Package", { package: PackageNo }, "keyed")
+				: unit("Package", { package: PackageNo }, "keyed"),
 			contained(on(Item, "package"), on(Package, "package")),
 			contained(on(Hint, "package", "item"), on(Item, "package", "item")),
 			contained(

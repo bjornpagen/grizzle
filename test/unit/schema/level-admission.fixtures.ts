@@ -32,7 +32,7 @@ export const compositionGen: FiniteSpace<Composition> = finite((source) =>
 const Task = relation("Task", { id: Id }, ["id"], [])
 
 /** The unit of an id: it decides how every relation keyed by an id is written, each of which borrows it. */
-const entity = unitBuilder("Entity", { id: Id }, false, [])
+const entity = unitBuilder("Entity", { id: Id }, false, "keyed", [])
 
 /** A library's fragment of Task alone, stating nothing over it. */
 const tasks = fragmentBuilder([Task], [], [])

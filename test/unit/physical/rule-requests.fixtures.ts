@@ -76,9 +76,9 @@ const schemaOf = (shape: Shape) => {
 			...(shape.unitLocal
 				? []
 				: [
-						unit("Package", { package: int4 }),
-						unit("Packs", { pack: int4 }),
-						unit("Gs", { g: int4 }),
+						unit("Package", { package: int4 }, "keyed"),
+						unit("Packs", { pack: int4 }, "keyed"),
+						unit("Gs", { g: int4 }, "keyed"),
 						mutable(T),
 						mutable(U),
 						mutable(S),

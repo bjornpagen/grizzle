@@ -38,7 +38,7 @@ const longEntry = "SegmentSegmentSegmentSegmentSegmentSegmentSegmentCharlie"
 
 /** The schema under `name`, its reader whose one entry is Seen, the programs reading Seen and the login serving them. */
 export const builtOf = (name: string) => {
-	const base = schema(name, [Note, Pin], [unit("Doc", { doc: int4 })])
+	const base = schema(name, [Note, Pin], [unit("Doc", { doc: int4 }, "keyed")])
 	/** The places of a document a note or a pin holds: Seen's definition, a union of two rules. */
 	const seen = query(base)
 		.rule((r) => {

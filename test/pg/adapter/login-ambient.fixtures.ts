@@ -56,7 +56,7 @@ export const Shadowed = schema(
 	[
 		contained(on(UuidRelation, "text"), on(TextRelation, "id")),
 		mutable(MoneyRelation),
-		unit("Record", { id: Id })
+		unit("Record", { id: Id }, "keyed")
 	]
 )
 

@@ -150,7 +150,7 @@ is that unit's heading, by name and type, the keys the session's claims name. Th
 those keys alone, and every read on the role means its evaluation over that world: a program over the schema, every
 import, negation, aggregate and take in it, every derived table it reads, live or stored, and every query entry's view.
 Below, `Sittings` is a level of a sitting's tables, every fact of a child's keyed leading with `child` under
-`unit("Learner", { child: LearnerId })`, `ClerkAccount` among its tables, and `Session` the context of the token's claims
+`unit("Learner", { child: LearnerId }, "keyed")`, `ClerkAccount` among its tables, and `Session` the context of the token's claims
 above.
 
 ```ts

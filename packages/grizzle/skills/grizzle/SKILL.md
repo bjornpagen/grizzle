@@ -190,7 +190,7 @@ export default g.defineConfig({
   ChangeSet's array members: each one stated, `[]` where the call states none of it, one left out refused; every other
   member's facts are `{}`. Two array members of one op and one relation in two strata are refused: merge them into one.
 - Declare the key each family of rows sits under, a sitting, a learner, a package, a workflow's step, as a unit among
-  the statements: `unit("Sitting", { number: AssignmentNo })`. Every stored relation whose primary key leads with the
+  the statements: `unit("Sitting", { number: AssignmentNo }, "keyed")`. Every stored relation whose primary key leads with the
   heading's fields, by name and type, in any order, sits under it, at its level or any above, which states nothing
   more; so lead each member's key with the unit's fields, and give the key a domain of its own,
   `domain(assignmentNoKey, "AssignmentNo", int8, …)`, since a field of the same name and type that means something else joins the

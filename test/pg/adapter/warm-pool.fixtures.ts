@@ -28,7 +28,7 @@ import type { SubstrateCase } from "#test/support/substrate/substrate.ts"
 const Note = relation("Note", { id: int4, n: int4 }, ["id"])
 
 /** One mutable relation, put and read by its key. */
-const Notes = schema("warm_pool", [Note], [mutable(Note), unit("Noted", { id: int4 })])
+const Notes = schema("warm_pool", [Note], [mutable(Note), unit("Noted", { id: int4 }, "keyed")])
 
 /**
  * The login's two programs, a write and a read, as an application's requests call them: a put of the notes it is given,

@@ -105,7 +105,7 @@ export const recreatedBy = (change: Change): ReadonlyArray<View> => {
 const versionOf = (change: Change, version: "first" | "second") => {
 	const changed = (c: Change): boolean => version === "second" && change === c
 	const T = relation("T", { doc: int4, at: int4, a: int4, b: int4 }, ["doc", "at"])
-	const Document = unit("Document", { doc: int4 })
+	const Document = unit("Document", { doc: int4 }, "keyed")
 	const Base = schema(
 		"view_identity",
 		[T],

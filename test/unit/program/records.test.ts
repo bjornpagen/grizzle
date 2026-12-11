@@ -561,7 +561,7 @@ export const aLevelListsARecordsWholeOrIsRefused = property.exhaust(
 							return schema.extend([Rec], "Whole", found.relations, found.rules)
 						case "beside a unit":
 							return schema.extend([Rec], "Whole", found.relations, [
-								unit("Org", { at: natural }),
+								unit("Org", { at: natural }, "keyed"),
 								...found.rules
 							])
 						case "a relation missing":

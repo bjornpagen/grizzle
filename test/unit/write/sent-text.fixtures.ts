@@ -9,6 +9,7 @@ import { query, v } from "#compiler/public/query.ts"
 import { key, mutable, on, schema, unit } from "#compiler/public/schema.ts"
 import { relationBuilder } from "#compiler/schema/relation.ts"
 import { noAdvice } from "#compiler/sql/advice.ts"
+import { transactionLocks } from "#compiler/write/borrow/function.ts"
 import { changeSetOver as ChangeSet } from "#compiler/write/changeset/value.ts"
 import { compileWrite } from "#compiler/write/program/compile.ts"
 import { flightOf, projectWrite, servableWrite } from "#compiler/write/program/served.ts"
@@ -64,7 +65,11 @@ const compiledOf = (w: Written) => {
 	const wide = schema(
 		"Sent",
 		[...inserted, deleted],
-		[unit("Ref", { ref: int4 }), mutable(deleted), ...Arr.map(inserted, (r) => key(on(r, "ref")))]
+		[
+			unit("Ref", { ref: int4 }, "keyed"),
+			mutable(deleted),
+			...Arr.map(inserted, (r) => key(on(r, "ref")))
+		]
 	)
 	const artifacts = succeeded(testArtifacts(wide, testCompile))
 	const facts = Rec.fromEntries(
@@ -81,7 +86,7 @@ const compiledOf = (w: Written) => {
 	const servable = servableWrite(compiled)
 	return {
 		compiled,
-		served: projectWrite(servable, noAdvice),
+		served: projectWrite(servable, noAdvice, transactionLocks),
 		flight: flightOf(servable, compiled.frontend.codes, noAdvice)
 	}
 }

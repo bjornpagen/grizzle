@@ -62,7 +62,7 @@ const lawsOf = (c: Case) => [
 ]
 
 /** The unit of an id, declared at the root, which B and R sit in, so a stored relation over R sits in it too. */
-const Item = unit("Item", { id: Id })
+const Item = unit("Item", { id: Id }, "keyed")
 
 /** The case's schema: R at the root beside B or at a level over a root of B, and a stored derived level above it. */
 export const schemaOf = (c: Case): AnySchema => {

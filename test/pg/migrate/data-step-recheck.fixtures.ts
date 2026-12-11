@@ -72,8 +72,8 @@ const familyOf = (name: string) => {
 		[
 			contained(on(Child, "g", "p"), on(Parent, "g", "p")),
 			contained(on(Toy, "g", "p"), on(Parent, "g", "p")),
-			unit("Family", { g: int4 }),
-			unit("Kin", { c: int4 })
+			unit("Family", { g: int4 }, "keyed"),
+			unit("Kin", { c: int4 }, "keyed")
 		]
 	)
 	const Childless = derived(
@@ -158,7 +158,7 @@ const notedOf = (
 			[Marks],
 			`${name}_note`,
 			[Note],
-			[unit("Noted", { n: int4 }), ...(change === "noted" ? [mutable(Note)] : [])]
+			[unit("Noted", { n: int4 }, "keyed"), ...(change === "noted" ? [mutable(Note)] : [])]
 		),
 		logins: []
 	}
@@ -183,7 +183,7 @@ const markedOf = (name: string, family: ReturnType<typeof familyOf>): Version =>
 		[check("Marked_low", Marked, (d) => Logic.ge(d.mark, 1n))]
 	)
 	return {
-		schema: schema.extend([Marks], `${name}_note`, [Note], [unit("Noted", { n: int4 })]),
+		schema: schema.extend([Marks], `${name}_note`, [Note], [unit("Noted", { n: int4 }, "keyed")]),
 		logins: []
 	}
 }

@@ -56,7 +56,7 @@ const loginOf = (place: Place) => {
 		[
 			contained(on(Opened, "s", "at"), on(Moment, "s", "at")),
 			contained(on(Closed, "s", "at"), on(Moment, "s", "at")),
-			...(place === "declared" ? [unit("S", { s: int4 })] : [])
+			...(place === "declared" ? [unit("S", { s: int4 }, "keyed")] : [])
 		]
 	)
 	const Both = derived(

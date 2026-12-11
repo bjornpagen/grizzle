@@ -34,7 +34,7 @@ export const bindsTheKey = (deletion: Deletion): boolean =>
 const Item = relation("Item", { id: int4, n: int4 }, ["id"])
 
 /** Item open in its unit, keyed by id. */
-const Items = schema("UnitDeletes", [Item], [unit("Item", { id: int4 }), mutable(Item)])
+const Items = schema("UnitDeletes", [Item], [unit("Item", { id: int4 }, "keyed"), mutable(Item)])
 
 /** The case's member over its own role, a role sitting in one login: Item deleted as `deletion` says. */
 const writerOf = (deletion: Deletion) => {

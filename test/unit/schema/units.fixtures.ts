@@ -125,13 +125,13 @@ const memberR = (key: (typeof leads)[number]) => {
 const unitsOf = (pair: (typeof pairs)[number]) => {
 	switch (pair) {
 		case "nested":
-			return [unit("U", { k: Id }), unit("V", { k: Id, j: int4 })]
+			return [unit("U", { k: Id }, "keyed"), unit("V", { k: Id, j: int4 }, "keyed")]
 		case "sameHeading":
-			return [unit("U", { k: Id }), unit("V", { k: Id })]
+			return [unit("U", { k: Id }, "keyed"), unit("V", { k: Id }, "keyed")]
 		case "sameName":
-			return [unit("U", { k: Id }), unit("U", { j: int4 })]
+			return [unit("U", { k: Id }, "keyed"), unit("U", { j: int4 }, "keyed")]
 		case "apart":
-			return [unit("U", { k: Id }), unit("V", { j: int4 })]
+			return [unit("U", { k: Id }, "keyed"), unit("V", { j: int4 }, "keyed")]
 	}
 }
 
@@ -153,7 +153,7 @@ const seriesS = (key: (typeof seriesKeys)[number]) =>
 	)
 
 /** The sealed unit every sealed case states, over { k: Id }. */
-const sealedU = unit.sealed("U", { k: Id })
+const sealedU = unit.sealed("U", { k: Id }, "keyed")
 
 /** The relations of a sealed case: R and Q, each keyed (k) alone; S and T, keyed (k, n). */
 const sealedRelations = {
@@ -180,7 +180,7 @@ const sealedSchema = (seal: (typeof seals)[number]): AnySchema => {
 		case "twoKeyed":
 			return schema("Units", [R, S, Q], [sealedU])
 		case "bothWays":
-			return schema("Units", [R, S, T], [sealedU, unit("U", { k: Id })])
+			return schema("Units", [R, S, T], [sealedU, unit("U", { k: Id }, "keyed")])
 	}
 }
 
@@ -198,7 +198,7 @@ export const schemaOf = (
 	switch (c.kind) {
 		case "member":
 			return {
-				schema: schema("Units", [memberR(c.key)], [unit("U", { k: Id, n: int4 })]),
+				schema: schema("Units", [memberR(c.key)], [unit("U", { k: Id, n: int4 }, "keyed")]),
 				series: undefined,
 				sealed: undefined
 			}
@@ -219,7 +219,7 @@ export const schemaOf = (
 			const R = relation("R", { k: Id, n: int4 }, ["k", "n"])
 			const T = relation("T", { t: int4 }, ["t"])
 			if (c.at === "below a level of no statements") {
-				const base = schema("Units", [T], [unit("U", { k: Id })])
+				const base = schema("Units", [T], [unit("U", { k: Id }, "keyed")])
 				return {
 					schema: schema.extend(
 						[base],
@@ -232,7 +232,7 @@ export const schemaOf = (
 				}
 			}
 			if (c.at === "same") {
-				const base = schema("Units", [R], [unit("U", { k: Id })])
+				const base = schema("Units", [R], [unit("U", { k: Id }, "keyed")])
 				return {
 					schema: schema.extend([base], "Above", [T], []),
 					series: undefined,
@@ -241,7 +241,7 @@ export const schemaOf = (
 			}
 			const base = schema("Units", [R], [])
 			return {
-				schema: schema.extend([base], "Above", [T], [unit("U", { k: Id })]),
+				schema: schema.extend([base], "Above", [T], [unit("U", { k: Id }, "keyed")]),
 				series: undefined,
 				sealed: undefined
 			}
@@ -255,7 +255,7 @@ export const schemaOf = (
 					"Units",
 					[S],
 					c.mutable
-						? [stated, unit("Numbers", { number: numberTypes[c.key] }), mutable(S)]
+						? [stated, unit("Numbers", { number: numberTypes[c.key] }, "keyed"), mutable(S)]
 						: [stated]
 				),
 				series: stated,

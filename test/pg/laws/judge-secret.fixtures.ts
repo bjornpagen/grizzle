@@ -39,7 +39,10 @@ const secretAt = (name: string) => {
 	const base = schema(
 		name,
 		[Package, Document],
-		[unit("PackageUnit", { pkg: int4 }), contained(on(Document, "pkg"), on(Package, "pkg"))]
+		[
+			unit("PackageUnit", { pkg: int4 }, "keyed"),
+			contained(on(Document, "pkg"), on(Package, "pkg"))
+		]
 	)
 	const writer = role(base, "writer", wholeEntriesOf(base), {
 		writes: { Package: "insert", Document: "insert" },

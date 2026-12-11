@@ -82,7 +82,7 @@ const placedSchema = (content: Content) => {
 	const Stored = schema(
 		name,
 		[Doc, Inst, Elem, Ref, Attr, Placed],
-		content === "in its unit" ? [unit("Package", { pkg: int4 })] : []
+		content === "in its unit" ? [unit("Package", { pkg: int4 }, "keyed")] : []
 	)
 
 	/** Each attribute's base, of two spellings: the attributes the placements are read at. */

@@ -205,7 +205,8 @@ export {
 	type RealizedEntries,
 	realizedQueries,
 	readCall,
-	writeCall
+	writeCall,
+	writeReserve
 } from "#compiler/program/planned.ts"
 export { pageVariants } from "#compiler/lower/shapes/page/seek.ts"
 export type { HeldContext } from "#compiler/served/variants.ts"

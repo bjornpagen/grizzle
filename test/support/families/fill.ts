@@ -1311,7 +1311,7 @@ const openedOf = (
 	}
 	return [
 		...Arr.map(Arr.fromIterable(headings), ([name, heading]) =>
-			unitBuilder(name, Rec.fromEntries(heading), false, [])
+			unitBuilder(name, Rec.fromEntries(heading), false, "keyed", [])
 		),
 		...Arr.map(open, (r) => mutableBuilder(valueAt(r), []))
 	]

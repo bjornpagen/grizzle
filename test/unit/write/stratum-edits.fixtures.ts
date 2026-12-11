@@ -47,9 +47,9 @@ const Edits = schema(
 	[
 		counted(on(Member, "club"), fin(Club, "n")),
 		ordered(on(Line, "doc", "at"), fin(Doc, "lines")),
-		unit("Clubs", { id: int4 }),
-		unit("Members", { m: int4 }),
-		unit("Docs", { id: Id }),
+		unit("Clubs", { id: int4 }, "keyed"),
+		unit("Members", { m: int4 }, "keyed"),
+		unit("Docs", { id: Id }, "keyed"),
 		mutable(Club),
 		mutable(Member),
 		mutable(Doc),
@@ -256,6 +256,7 @@ const readsOf = (program: CompiledWrite): ReadonlyArray<Read> =>
 				case "relation":
 				case "admission":
 				case "lock":
+				case "reserve":
 					return []
 				case "member":
 					return [

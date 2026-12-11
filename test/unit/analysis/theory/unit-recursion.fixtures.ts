@@ -114,9 +114,9 @@ const Base = (mutability: Mutability) =>
 		"UnitWalk",
 		[Node, Link, Claim],
 		mutability === "Node mutable in its document"
-			? [unit("Document", { doc: int4 }), mutable(Node)]
+			? [unit("Document", { doc: int4 }, "keyed"), mutable(Node)]
 			: mutability === "Node mutable in its place"
-				? [unit("Place", { doc: int4, start: int4 }), mutable(Node)]
+				? [unit("Place", { doc: int4, start: int4 }, "keyed"), mutable(Node)]
 				: []
 	)
 

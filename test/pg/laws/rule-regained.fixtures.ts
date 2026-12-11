@@ -51,7 +51,7 @@ const Base = schema(
 		contained(on(Visit, "s"), on(Session, "s")),
 		contained(on(End, "s", "k"), on(Visit, "s", "k")),
 		contained(on(Snap, "s", "k"), on(Visit, "s", "k")),
-		unit("Sitting", { s: int4 })
+		unit("Sitting", { s: int4 }, "keyed")
 	]
 )
 

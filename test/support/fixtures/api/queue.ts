@@ -105,7 +105,7 @@ export const Queue = schema(
 	"Queue",
 	[Standing, QueueKind, Resource, Outcome, Reason, QueueWork, Wanted, Leased, Done, Denied, Seat],
 	[
-		unit("Item", { key: Digest }),
+		unit("Item", { key: Digest }, "keyed"),
 		mutable(QueueWork),
 		mutable(Wanted),
 		mutable(Leased),

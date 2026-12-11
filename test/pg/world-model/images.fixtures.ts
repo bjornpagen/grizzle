@@ -186,7 +186,11 @@ const Past = relation("SegmentSegmentSegmentSegmentSegment", { doc: int4, at: in
 	"at"
 ])
 
-const BoundaryBase = schema("images_boundary", [Filled, Past], [unit("Document", { doc: int4 })])
+const BoundaryBase = schema(
+	"images_boundary",
+	[Filled, Past],
+	[unit("Document", { doc: int4 }, "keyed")]
+)
 
 /**
  * The `b` of `holder`'s facts by document, a projection no wider than the document's unit, so it is live

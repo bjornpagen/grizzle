@@ -38,13 +38,18 @@ import {
 	type LawId
 } from "#compiler/plan/common.ts"
 import {
+	plannedEntry,
+	fenceQuery,
 	memberWire,
+	type PlannedSession,
 	type ProgramFootprints,
 	roleWire,
+	sealQuery,
 	servedMatchers,
 	servedMembers,
 	servedRosters,
-	type UnservedMember
+	type UnservedMember,
+	writeReserve
 } from "#compiler/plan/migration.ts"
 import {
 	pageKey,
@@ -163,7 +168,8 @@ const readOf = (
  */
 const variantsOf = (
 	variants: ServableVariants<InstalledSource>,
-	resolve: IndexResolver
+	resolve: IndexResolver,
+	reserveOf: (compiled: ServableWrite) => number
 ): Result.Result<ServedVariants, UnservedMember | CompileError> =>
 	toResult(
 		variantsTraverse(variants, ({ entry, decoder }) => {
@@ -175,7 +181,7 @@ const variantsOf = (
 					)
 					const advice = yield* toResult(writeAdvice(compiled, resolve))
 					const change: ServedChange = {
-						program: projectWrite(compiled, advice),
+						program: projectWrite(compiled, advice, reserveOf(compiled)),
 						readBacks: compiled.readBacks,
 						decoder: decoder.form,
 						bound: entry.change.values,
@@ -197,7 +203,8 @@ const memberOf = (
 	member: WorkloadForm,
 	footprints: ProgramFootprints,
 	names: SchemaArtifacts["names"],
-	resolve: IndexResolver
+	resolve: IndexResolver,
+	reserveOf: (compiled: ServableWrite) => number
 ): Result.Result<ServedMemberForm, UnservedMember | CompileError> => {
 	const { name } = member
 	const liveOf = (called: ReadCalled): ServedReadLive => {
@@ -243,11 +250,14 @@ const memberOf = (
 				return { name, kind: "paged", read, page }
 			})
 		case "change":
-			return Result.map(variantsOf(member.variants, resolve), (variants): ServedMemberForm => ({
-				name,
-				kind: "change",
-				variants
-			}))
+			return Result.map(
+				variantsOf(member.variants, resolve, reserveOf),
+				(variants): ServedMemberForm => ({
+					name,
+					kind: "change",
+					variants
+				})
+			)
 	}
 }
 
@@ -371,20 +381,28 @@ const memberClocked = (member: WorkloadForm): ReadonlyArray<ClockParamDecl> => {
  */
 const roleOf = (
 	role: LayerRole,
-	footprints: ProgramFootprints
+	footprints: ProgramFootprints,
+	snapshot: ServedSnapshot
 ): Result.Result<ServedRoleForm, RefusedProgram> =>
 	Result.gen(function* () {
 		const name = role.schema.desc.name
+		const schema = role.artifacts.names.schema
+		const session: PlannedSession = {
+			seal: sealQuery(schema),
+			prologue: plannedEntry(schema, snapshot.planAdvice),
+			fence: fenceQuery(schema)
+		}
+		const reserveOf = (compiled: ServableWrite): number =>
+			writeReserve(snapshot.derived.planned, session, compiled)
 		const forms = yield* Result.all(
 			Arr.map(role.workload, (member) =>
 				Result.mapError(
-					memberOf(member, footprints, role.artifacts.names, role.resolve),
+					memberOf(member, footprints, role.artifacts.names, role.resolve, reserveOf),
 					refusedProgram(name, member.name)
 				)
 			)
 		)
 		const refusals = refusalsOf(role)
-		const schema = role.artifacts.names.schema
 		const wire = roleWire({ refusals }, schema)
 		const members = yield* Result.all(
 			Arr.map(forms, (form) =>
@@ -539,8 +557,8 @@ export const servedFileOf = (
 		const fitted = yield* toResult(loginStem(login))
 		const role = identifierOf(fitted)
 		const roles = yield* Result.all([
-			roleOf(first, compiled.footprints),
-			...Arr.map(rest, (layered) => roleOf(layered, compiled.footprints))
+			roleOf(first, compiled.footprints, snapshot),
+			...Arr.map(rest, (layered) => roleOf(layered, compiled.footprints, snapshot))
 		])
 		const used = servedRosters(roles)
 		const live = yield* loginLive(liveReadsOf(roles), root, snapshot.derived.live)

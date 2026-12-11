@@ -89,7 +89,7 @@ const baseOf = (c: Case) =>
 		"Withdrawing",
 		[Visit, Block],
 		[
-			unit("Learner", { child: Child }),
+			unit("Learner", { child: Child }, "keyed"),
 			...(c.visit === "open" ? [mutable(Visit)] : []),
 			...(c.block === "open" ? [mutable(Block)] : [])
 		]

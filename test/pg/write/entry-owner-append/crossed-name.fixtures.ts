@@ -57,7 +57,7 @@ export const crossedAt = (name: string) => {
 		[
 			counted(on(Member, "o"), fin(Owner, "members")),
 			contained(on(Member, "o", "tag"), on(Owner, "o", "tag")),
-			unit("Owners", { o: int4 }),
+			unit("Owners", { o: int4 }, "keyed"),
 			mutable(Owner),
 			mutable(Member),
 			counted(on(Item, "h"), fin(Holder, "items"))

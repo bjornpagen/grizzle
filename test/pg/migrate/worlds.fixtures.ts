@@ -61,7 +61,7 @@ export const versionOf = (name: string, k: Knobs) => {
 	const base = schema(
 		name,
 		[Tier, Org, Doc, Share, Note],
-		[mutable(Doc), unit("Record", { id: Id })]
+		[mutable(Doc), unit("Record", { id: Id }, "keyed")]
 	)
 	/** Each document's word count, stored: Doc, open, sits in the unit Record, so Busy sits in it too. */
 	const Busy = derived(

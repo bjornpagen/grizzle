@@ -74,8 +74,8 @@ export const builtOf = (name: string) => {
 		name,
 		[Package, Item, Attempt, Grant],
 		[
-			unit("Learner", { child: Child }),
-			unit.sealed("Package", { package: PackageNo }),
+			unit("Learner", { child: Child }, "keyed"),
+			unit.sealed("Package", { package: PackageNo }, "keyed"),
 			contained(on(Item, "package"), on(Package, "package")),
 			contained(on(Attempt, "package", "item"), on(Item, "package", "item"))
 		]

@@ -23,7 +23,7 @@ const Mark = relation("Mark", { learner: int4, n: int4, at: instant }, ["learner
 
 /** The relations, in the unit of their learner, whose scope's head every clock of them stamps from. */
 const build = (name: string) =>
-	schema(name, [Visit, Answer, Mark], [unit("Learner", { learner: int4 })])
+	schema(name, [Visit, Answer, Mark], [unit("Learner", { learner: int4 }, "keyed")])
 
 /** A case: how many of the scope's relations one call inserts a row of, each one stamping statement, and how many calls. */
 interface HeadCase {

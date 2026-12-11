@@ -19,7 +19,7 @@ export const Gate = relation("Gate", { n: int4 }, ["n"])
 /** The schema, with a unit at each seat's id, the role `holder`, which inserts its subject's seats and Gate, and its
  * login `server`. */
 export const seats = (name: string) => {
-	const base = schema(name, [Seat, Gate], [unit("SeatAt", { id: int4 })])
+	const base = schema(name, [Seat, Gate], [unit("SeatAt", { id: int4 }, "keyed")])
 	const Session = context.claims("Session", { sub: Subject })
 	const mine = query(base).rule((r) => {
 		const { id, team, holder } = v(Seat, "seat")

@@ -63,8 +63,8 @@ export const installationOf = (shape: Shape): Result.Result<Installation, Compil
 		Arr.map(uses, (use) => ({ lexical: 1n, use }))
 	)
 	const units = {
-		founded: [unit.sealed("Kid", { child: int8 })],
-		delta: [unit("Kid", { child: int8 })],
+		founded: [unit.sealed("Kid", { child: int8 }, "keyed")],
+		delta: [unit("Kid", { child: int8 }, "keyed")],
 		view: []
 	}[shape.held]
 	const base = schema("Base", [Item, Held, Roster, Use], units)

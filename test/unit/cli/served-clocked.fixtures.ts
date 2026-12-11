@@ -56,7 +56,7 @@ const Wanted = relation("Wanted", { key: int4, due: Instant }, ["key"])
 const Box = schema(
 	"ClockBox",
 	[Step, Claim, Stamp, Wanted],
-	[contained(on(Claim, "step"), on(Step, "id")), unit("Moment", { at: Instant })]
+	[contained(on(Claim, "step"), on(Step, "id")), unit("Moment", { at: Instant }, "keyed")]
 )
 
 /** The clock box's change programs, each reading `now` as an Instant. */

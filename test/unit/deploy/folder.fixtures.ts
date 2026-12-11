@@ -913,11 +913,15 @@ export const levelSchema = (f: LevelField, added: boolean) => {
 		memoField ? { memoDoc: int4, id: Id, [f.field]: int4 } : { memoDoc: int4, id: Id },
 		["memoDoc", "id"]
 	)
-	const root = schema("NamingRoot", [note], [unit("NoteDoc", { doc: int4 }), mutable(note)])
+	const root = schema(
+		"NamingRoot",
+		[note],
+		[unit("NoteDoc", { doc: int4 }, "keyed"), mutable(note)]
+	)
 	return schema.extend(
 		[root],
 		"NamingUpper",
 		[memo],
-		[unit("MemoDoc", { memoDoc: int4 }), mutable(memo)]
+		[unit("MemoDoc", { memoDoc: int4 }, "keyed"), mutable(memo)]
 	)
 }

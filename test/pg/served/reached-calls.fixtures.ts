@@ -45,7 +45,7 @@ import type { AnyLoginRole } from "#compiler/types/schema/world.ts"
 
 const Item = relation("Item", { doc: int4, at: int4, n: int4 }, ["doc", "at"])
 
-const Document = unit("Document", { doc: int4 })
+const Document = unit("Document", { doc: int4 }, "keyed")
 
 /** The declared functions, each by the one place that calls it. */
 export const callers = ["own", "derived", "nested", "entry", "idle"] as const

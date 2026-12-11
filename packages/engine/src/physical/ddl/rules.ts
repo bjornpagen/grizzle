@@ -197,6 +197,7 @@ import { printObjectName } from "#compiler/sql/print.ts"
 import { type AccessIndexRequest, type IndexKey, keyTermText } from "#compiler/sql/requests.ts"
 import { identityHooks, Transform } from "#compiler/sql/transform.ts"
 import { installedTypes } from "#compiler/sql/type-schemas.ts"
+import { transactionLocks } from "#compiler/write/borrow/function.ts"
 import { classOfId, lockId, lockKey } from "#compiler/write/borrow/lock.ts"
 import { borrowQuery, type LockTerms } from "#compiler/write/borrow/statement.ts"
 import { groupBy } from "#compiler/write/defined.ts"
@@ -3588,11 +3589,19 @@ export const addRules = (
 						],
 						where: [],
 						id: col(idAlias, "c1"),
-						rank: loggedRank(col(idAlias, "c1"))
+						rank: loggedRank(col(idAlias, "c1")),
+						escalates: lit.bool(
+							judgeBorrows.some(
+								(j) =>
+									defined(lockFacts(b.order, j.lock), "the facts of a kind the judge borrows")
+										.escalates === 1n
+							)
+						)
 					}
 				}
 			],
 			lockTerms,
+			lit.int(transactionLocks, types.bigint),
 			names
 		)
 		const columns = selectColumns(taken)

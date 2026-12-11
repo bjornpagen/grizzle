@@ -102,7 +102,7 @@ const Ledger = schema(
 		key(on(ItemSession, "child", "stage", "n")),
 		key(on(SeatGrade, "grade", "track", "seat")),
 		key(on(Seat, "seat")),
-		unit("Learner", { child: i }),
+		unit("Learner", { child: i }, "keyed"),
 		contained(on(Seat, "user", "child"), on(ChildUser, "user", "child")),
 		contained(on(SeatFlag, "open"), on(Flag, "open"))
 	]

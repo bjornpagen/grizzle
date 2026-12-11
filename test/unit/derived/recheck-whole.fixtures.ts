@@ -82,7 +82,7 @@ export const installationOf = (shape: Shape): Result.Result<Installation, Compil
 		["child", "at", "variable"]
 	)
 	const Attempt = relation("Attempt", { child: int8, at: int8 }, ["child", "at"])
-	const Kid = unit("Kid", { child: int8 })
+	const Kid = unit("Kid", { child: int8 }, "keyed")
 	const base = schema("Base", [Kind, cell, Snap, Attempt], [Kid])
 	const flagged = queryOver(base).rule((r: RuleValue) => {
 		const { child, at, variable } = varsOver(Snap, "s")

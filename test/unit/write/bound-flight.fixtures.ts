@@ -29,7 +29,7 @@ const Open = schema("BoundFlightOpen", [Item, Pick, Log], [])
 const Boxed = schema(
 	"BoundFlightBoxed",
 	[Item, Pick, Log],
-	[unit("Box", { box: int4 }), mutable(Item), key(on(Item, "box", "code"))]
+	[unit("Box", { box: int4 }, "keyed"), mutable(Item), key(on(Item, "box", "code"))]
 )
 
 /** Each schema's artifacts, built once when a worker loads the module and read by every case. */

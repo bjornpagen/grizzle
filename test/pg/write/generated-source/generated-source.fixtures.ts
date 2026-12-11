@@ -66,7 +66,7 @@ const spotNumeral = key(on(Spot, "k"))
 export const Items = schema(
 	"Items",
 	[Tier, Rate, Item, Spot],
-	[itemNumeral, spotNumeral, mutable(Spot), unit("Row", { id: int4 })]
+	[itemNumeral, spotNumeral, mutable(Spot), unit("Row", { id: int4 }, "keyed")]
 )
 
 /**

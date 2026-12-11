@@ -75,8 +75,8 @@ const Base = schema(
 		mutable(Sheet),
 		mutable(Visit),
 		mutable(Answer),
-		unit("Learner", { child: int4 }),
-		unit("Package", { package: int4 })
+		unit("Learner", { child: int4 }, "keyed"),
+		unit("Package", { package: int4 }, "keyed")
 	]
 )
 

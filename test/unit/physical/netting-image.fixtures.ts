@@ -84,7 +84,7 @@ const schemaOf = (shape: Shape, spelling: ReadonlyArray<ReaderName>) => {
 	const Base = schema(
 		"netting_image",
 		[T, readers.P, readers.Q, readers.R],
-		[unit("Ks", { k: int4 }), mutable(T)]
+		[unit("Ks", { k: int4 }, "keyed"), mutable(T)]
 	)
 	const Da = derived(
 		"Da",

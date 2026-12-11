@@ -14,7 +14,7 @@ const Item = relation("Item", { child: int4, n: int4, due: int4 }, ["child", "n"
 export const Anchored = schema(
 	"AnchorConstants",
 	[Item],
-	[unit("Learner", { child: int4 }), mutable(Item)]
+	[unit("Learner", { child: int4 }, "keyed"), mutable(Item)]
 )
 
 /** Which of the deleted facts' fields the member's match fixes by a parameter, the rest bound to its variables: none,

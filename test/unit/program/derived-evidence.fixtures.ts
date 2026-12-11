@@ -56,7 +56,7 @@ const Line = relation("Line", { doc: Id, at: int4, words: int4 }, ["doc", "at"])
 /** The documents, sealed at founding: a document's lines are put by the transaction that founds it, so DocWords, which
  * re-derives a document's whole count and sum, is stored, upkept at that founding write alone (analysis/derived/
  * storage.ts). */
-const Docs = schema("Docs", [Line], [unit.sealed("Document", { doc: Id })])
+const Docs = schema("Docs", [Line], [unit.sealed("Document", { doc: Id }, "keyed")])
 
 /** Each document's line count and word sum, keyed by the document, in its unit. */
 const DocWords = derived(

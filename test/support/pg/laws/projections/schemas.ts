@@ -42,7 +42,7 @@ const mutables = <V extends AnyRelation, U>(
 	declared ? [...Arr.map(Rec.values(relations), (r) => mutable(r)), ...units] : []
 
 /** The unit of the relations keyed by an integer id first. */
-const byId = unit("Row", { id: int4 })
+const byId = unit("Row", { id: int4 }, "keyed")
 
 const Worker = relation("Worker", { id: int4, name: anyText }, ["id"])
 const Assignment = relation("Assignment", { id: int4, worker: int4, active: bool }, ["id"])
@@ -137,8 +137,8 @@ const rotaOf = (p: RotaParams) => (name: string) =>
 			shiftSheet(p.status),
 			...(p.keyed ? [oneShift(p.status)] : []),
 			...mutables(p.mutable, rotaRelations, [
-				unit("Employee", { employee: Id }),
-				unit("Shifted", { id: Id })
+				unit("Employee", { employee: Id }, "keyed"),
+				unit("Shifted", { id: Id }, "keyed")
 			])
 		]
 	)
@@ -229,7 +229,7 @@ const batchesOf = (p: BatchesParams) => (name: string) =>
 	schema(name, Rec.values(batchesRelations), [
 		noteKey,
 		mirrors(urgentBatches(p.selector), noteBatch),
-		...mutables(p.mutable, batchesRelations, [unit("Tenant", { tenant: int4 }), byId])
+		...mutables(p.mutable, batchesRelations, [unit("Tenant", { tenant: int4 }, "keyed"), byId])
 	])
 
 export const batches = () => batchesOf({ mutable: false, selector: true })("Batches")
@@ -290,8 +290,8 @@ const signalsOf = (p: SignalsParams) => (name: string) =>
 			mirrors(urgentTickets, pageTicket),
 			mirrors(watchedTickets, watchTicket),
 			...mutables(p.mutable, signalsRelations, [
-				unit("Ticketed", { id: Id }),
-				unit("FollowUp", { ticket: Id })
+				unit("Ticketed", { id: Id }, "keyed"),
+				unit("FollowUp", { ticket: Id }, "keyed")
 			])
 		]
 	)

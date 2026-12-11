@@ -92,8 +92,8 @@ export const caseGen: Gen<Case> = (s) => ({
 })
 
 /** The unit of a group, which H, B and C sit in, and the unit of D's i. */
-const groupUnit = unit("Group", { g: int4 })
-const dUnit = unit("Ds", { i: int4 })
+const groupUnit = unit("Group", { g: int4 }, "keyed")
+const dUnit = unit("Ds", { i: int4 }, "keyed")
 
 /** The relations of `mutable`, each of the box's, inside its unit. */
 const mutableOf = (m: Mutability) => {

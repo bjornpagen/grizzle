@@ -1071,15 +1071,15 @@ export class Deadlock extends Data.TaggedError("Deadlock") {
 
 /**
  * SQLSTATE 53200 at the call's borrow statement, the one statement of a write that takes locks of its own: the
- * server's shared lock table had no room for the advisory lock of one of the call's borrowed keys. Every session of the
- * server shares the table, max_locks_per_transaction × (max_connections + autovacuum_worker_slots + max_worker_processes
- * + max_wal_senders + 2 + max_prepared_transactions) locked objects (migrate/locks.ts lockTableFormula), and a call holds one
- * per distinct borrowed key to its end, so other transactions' locks took the room the call needed. A call whose own
- * keys pass the whole table never fits: split it, or raise max_locks_per_transaction.
+ * server's shared lock table had no room for one of the call's locks. Every session of the server shares the table,
+ * max_locks_per_transaction × (max_connections + autovacuum_worker_slots + max_worker_processes + max_wal_senders + 2 +
+ * max_prepared_transactions) locked objects (migrate/locks.ts lockTableFormula), and every transaction of the
+ * installation holds at most max_locks_per_transaction of them, its borrows escalating past their budget
+ * (write/borrow/function.ts), so other sessions' locks, ones grizzle does not serve, took the room the call needed.
  */
 export class LockTableFull extends Data.TaggedError("LockTableFull") {
 	override get message(): string {
-		return "the server's shared lock table had no room for the advisory locks of this call's borrowed keys, other sessions' locks holding the rest; a call whose own keys pass the whole table never fits: split it, or raise max_locks_per_transaction"
+		return "the server's shared lock table had no room for this call's locks, other sessions' locks holding the rest: run the call again once they release them"
 	}
 }
 

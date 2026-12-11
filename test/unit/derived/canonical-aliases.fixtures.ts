@@ -134,7 +134,7 @@ const installed = (
 	const base = schema(
 		"Aliased",
 		[M0],
-		[unit("Doc", { doc: int8 }), ...(s.mutable ? [mutable(M0)] : [])]
+		[unit("Doc", { doc: int8 }, "keyed"), ...(s.mutable ? [mutable(M0)] : [])]
 	)
 	const derived = Array.from({ length: aliases }, (_, at) =>
 		derivedBuilder(`D${at}`, definitionOf(base, s.definition), [])

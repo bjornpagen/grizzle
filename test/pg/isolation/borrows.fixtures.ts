@@ -17,12 +17,13 @@ import {
 	Effect,
 	Exit,
 	Fiber,
+	Formatter,
 	Option,
 	Order,
 	Record as Rec,
 	String as Str
 } from "effect"
-import { type BorrowLock, classPrefix } from "#compiler/core/certificate.ts"
+import { type BorrowLock, classPrefix, type LockFact } from "#compiler/core/certificate.ts"
 import type { TypeRef } from "#compiler/core/literal.ts"
 import { emptyCodebook } from "#compiler/ir/codes.ts"
 import { type ScalarType, capabilitiesOf } from "#compiler/ir/scalar.ts"
@@ -33,6 +34,7 @@ import { numericOwnLimits } from "#compiler/scalar/registry.ts"
 import { cast, lit, provedSelect, targetAs, types } from "#compiler/sql/build.ts"
 import { emitText, costChosen } from "#compiler/sql/emit.ts"
 import { NameSupply } from "#compiler/sql/naming.ts"
+import { transactionLocks } from "#compiler/write/borrow/function.ts"
 import { type LockKey, lockId, lockKey } from "#compiler/write/borrow/lock.ts"
 import { type BorrowArm, borrowQuery, type LockTerms } from "#compiler/write/borrow/statement.ts"
 import { ownStatement } from "#compiler/write/insert/statement.ts"
@@ -544,16 +546,24 @@ const lockTerms =
 	(lock, fact) => {
 		const name = lock.kind === "unit" ? lock.unit : lock.relation
 		const kind = Option.getOrThrow(Arr.findFirst(kindNames, (k) => k === name))
-		return lit.int(
-			fact === "prefix" ? classPrefix(classOf(race, kind)) : BigInt(rankOf(race, kind)),
-			types.bigint
-		)
+		const facts: { readonly [F in LockFact]: bigint } = {
+			prefix: classPrefix(classOf(race, kind)),
+			rank: BigInt(rankOf(race, kind)),
+			escalates: 0n
+		}
+		return lit.int(facts[fact], types.bigint)
 	}
 
 /** A call's borrow statement's text (write/borrow/statement.ts borrowQuery) in the installation's schema. */
 const borrowSql = (race: BorrowRace, call: BorrowCall, installedSchema: string): string => {
 	const supply = new NameSupply(ownStatement)
-	const ast = borrowQuery(installedSchema, Arr.map(call.borrows, armOf), lockTerms(race), supply)
+	const ast = borrowQuery(
+		installedSchema,
+		Arr.map(call.borrows, armOf),
+		lockTerms(race),
+		lit.int(transactionLocks, types.bigint),
+		supply
+	)
 	return emitText(ast, supply.map(), costChosen).text
 }
 
@@ -873,6 +883,22 @@ export const runRace = (installed: Installed, race: BorrowRace) =>
 						problems.push(
 							`s${through}, its borrows through, holds ${locksText(shown)}, where it holds ${locksText(expected)}`
 						)
+					}
+				}
+				if (failed === undefined && Option.isSome(exit)) {
+					const escalating = yield* actorOf(through).perform({
+						_tag: "Sql",
+						sql: "SELECT COALESCE(pg_catalog.current_setting('grizzle.__borrow_held', true), '')"
+					})
+					if (escalating._tag !== "Ok") {
+						problems.push(`s${through}'s read of its recorded locks failed: ${escalating._tag}`)
+					} else {
+						const held = textOfValue(escalating.rows[0]?.[0])
+						if (held !== "") {
+							problems.push(
+								`s${through}, of no escalating kind, ran the escalating borrow function (it recorded ${String(held)} locks held, its row ${Formatter.format(escalating.rows)}), where the plain one takes its keys and decides nothing`
+							)
+						}
 					}
 				}
 				const commits =

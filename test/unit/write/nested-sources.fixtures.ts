@@ -106,7 +106,7 @@ const Sources = schema(
 		ordered(on(Entry, "package", "at"), fin(Package, "entries")),
 		binned,
 		fold(binned, Monoid.sum, on(Entry, "bin", "size"), on(Bin, "id", "total")),
-		unit("Row", { id: Id }),
+		unit("Row", { id: Id }, "keyed"),
 		mutable(Shelf),
 		shelved,
 		fold(shelved, Monoid.sum, on(Entry, "shelf", "size"), on(Shelf, "id", "total")),

@@ -63,7 +63,13 @@ const W = relation("W", { wdoc: int4, at: int4 }, ["wdoc", "at"])
 const Base = schema(
 	"created_checks",
 	[T, S, W],
-	[unit("Document", { doc: int4 }), unit("Ws", { wdoc: int4 }), mutable(T), mutable(S), mutable(W)]
+	[
+		unit("Document", { doc: int4 }, "keyed"),
+		unit("Ws", { wdoc: int4 }, "keyed"),
+		mutable(T),
+		mutable(S),
+		mutable(W)
+	]
 )
 
 /**
@@ -163,7 +169,7 @@ const rulesOf = (shape: Shape) => {
 const firstOf = (shape: Shape) =>
 	shape.tables === "held"
 		? Base
-		: schema("created_checks", [W], [unit("Ws", { wdoc: int4 }), mutable(W)])
+		: schema("created_checks", [W], [unit("Ws", { wdoc: int4 }, "keyed"), mutable(W)])
 
 /** The module whose judged statements the second draft's compiles count: the judge's (physical/ddl/rules.ts). */
 const counted = "packages/engine/src/physical/ddl/rules.ts"

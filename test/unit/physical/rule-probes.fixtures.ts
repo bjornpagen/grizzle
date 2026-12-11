@@ -46,7 +46,13 @@ const schemaOf = (shape: Shape) => {
 	const Base = schema(
 		"rule_probes",
 		[T, U, S],
-		[unit("Ks", { k: int4 }), unit("Js", { j: int4 }), mutable(T), mutable(U), mutable(S)]
+		[
+			unit("Ks", { k: int4 }, "keyed"),
+			unit("Js", { j: int4 }, "keyed"),
+			mutable(T),
+			mutable(U),
+			mutable(S)
+		]
 	)
 	const first = query(Base).rule((r) => {
 		const { k } = v(T, "t")

@@ -49,7 +49,7 @@ const Base = schema(
 	"selected_key_borrow",
 	[R],
 	[
-		unit("Writer", { a: int8 }),
+		unit("Writer", { a: int8 }, "keyed"),
 		key(
 			on(
 				select(R, (r) => r.d),

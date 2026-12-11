@@ -5,8 +5,9 @@
  *
  * Its id is its kind's class field above a digest field (core/certificate.ts classPrefix): the class the installation's history gives the
  * kind (core/certificate.ts LockClasses), append-only, so the id of a lock is stable across every migration whatever
- * kinds are added, dropped or reordered, and the first 48 bits of the SHA-256 of the canonical text of the unit's name
- * and its key's images below it. The class is a name, never an order: a call takes its locks ordered by their kinds'
+ * kinds are added, dropped or reordered, and below it the key bit, bit 47, then the first 47 bits of the SHA-256 of the
+ * canonical text of the unit's name and its key's images. The kind's own lock is the class field alone (`kindOfId`),
+ * every bit below it 0, so it is the least id of its class, which no key's id is. The class is a name, never an order: a call takes its locks ordered by their kinds'
  * ranks (core/certificate.ts LockOrder `ranked`), then their ids (write/borrow/statement.ts). The text is each part in
  * turn, its length in characters, a colon and the part, so no two lists of parts spell one text.
  *
@@ -24,7 +25,7 @@
  * lock, which makes their writers wait on each other and changes no outcome; two kinds' ids never meet.
  */
 import { defect } from "@bjornpagen/grizzle-text/base/invariant"
-import { classBits, lockDigestBits } from "#compiler/core/certificate.ts"
+import { classBits, keyDigestBits, lockDigestBits } from "#compiler/core/certificate.ts"
 import type { Codebook } from "#compiler/ir/codes.ts"
 import { variantAttributes, variantTagAttribute } from "#compiler/ir/physical.ts"
 import { baseOf, type PlainType, type ScalarType } from "#compiler/ir/scalar.ts"
@@ -160,10 +161,18 @@ export const classOfId = (id: Expr): Expr =>
 	)
 
 /**
+ * The lock of the kind of the lock id `id`, its class field alone, every bit below it 0: `id & -(2^48)`, which keeps
+ * the class field whatever its sign. A call that borrows a kind's keys past its budget takes this lock exclusive in
+ * their place, and one that borrows them within it takes this lock shared before them (write/borrow/statement.ts).
+ */
+export const kindOfId = (id: Expr): Expr =>
+	binary("&", id, lit.int(-(2n ** BigInt(lockDigestBits)), types.bigint))
+
+/**
  * The lock id of unit `unit` at the key `keys`, its fields' values in the unit's key order, under the class field
- * `prefix` (core/certificate.ts classPrefix), which its statement binds or writes: `prefix | (('x' || encode(substring(sha256(
- * convert_to(<text>, 'UTF8')) from 1 for 8), 'hex'))::bit(64)::int8 & 281474976710655)`, the digest's low 48 bits (see
- * the module's header). A series' lock is its relation's name with no key.
+ * `prefix` (core/certificate.ts classPrefix), which its statement binds or writes: `prefix | 140737488355328 | (('x' ||
+ * encode(substring(sha256(convert_to(<text>, 'UTF8')) from 1 for 8), 'hex'))::bit(64)::int8 & 140737488355327)`, the
+ * key bit, 2^47, over the digest's low 47 bits (see the module's header). A series' lock is its relation's name with no key.
  */
 export const lockId = (prefix: Expr, unit: string, keys: ReadonlyArray<LockKey>): Expr => {
 	const named = `${unit.length}:${unit}`
@@ -182,7 +191,7 @@ export const lockId = (prefix: Expr, unit: string, keys: ReadonlyArray<LockKey>)
 	)
 	return binary(
 		"|",
-		prefix,
-		binary("&", bits, lit.int(2n ** BigInt(lockDigestBits) - 1n, types.bigint))
+		binary("|", prefix, lit.int(2n ** BigInt(keyDigestBits), types.bigint)),
+		binary("&", bits, lit.int(2n ** BigInt(keyDigestBits) - 1n, types.bigint))
 	)
 }

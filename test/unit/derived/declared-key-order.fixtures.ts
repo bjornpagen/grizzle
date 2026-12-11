@@ -35,7 +35,7 @@ export const fieldsOf = (order: Order): ReadonlyArray<"doc" | "v"> =>
 /** The schema whose key law over Placed states (doc, v) in `order`, Reader reading Placed beside it. */
 export const schemaOf = (order: Order) => {
 	const Doc = relation("Doc", { doc: int4, at: int4, v: int4 }, ["doc", "at"])
-	const base = schema("DeclaredKeyOrder", [Doc], [unit("Document", { doc: int4 })])
+	const base = schema("DeclaredKeyOrder", [Doc], [unit("Document", { doc: int4 }, "keyed")])
 	const Placed = derived(
 		"Placed",
 		query(base).rule((r) => {
@@ -76,7 +76,7 @@ export const textSchemaOf = (text: ValueText) => {
 		{ doc: int4, at: int4, v: text === "unbounded" ? free : str.and(str.bytes(16), free) },
 		["doc", "at"]
 	)
-	const base = schema("DeclaredKeyText", [Doc], [unit("Document", { doc: int4 })])
+	const base = schema("DeclaredKeyText", [Doc], [unit("Document", { doc: int4 }, "keyed")])
 	const Placed = derived(
 		"Placed",
 		query(base).rule((r) => {

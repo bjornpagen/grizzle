@@ -135,7 +135,7 @@ const Home = relation("Home", { k: int4 }, ["k"])
 const Base = schema(
 	"served_executes",
 	[Kind, R, Tag, Home],
-	[unit("Rs", { k: int4 }), mutable(R), contained(on(Tag, "r"), on(Home, "k"))]
+	[unit("Rs", { k: int4 }, "keyed"), mutable(R), contained(on(Tag, "r"), on(Home, "k"))]
 )
 
 /** A role of the box: every relation whole, R and Tag written where it writes. */

@@ -18,7 +18,7 @@ import { derived, relation, schema, unit } from "#compiler/public/schema.ts"
 const Mark = relation("Mark", { doc: int4, at: int4, n: int4, v: int4 }, ["doc", "at", "n"])
 
 /** The base: the marks, in the unit of the document, which each definition's place is wider than. */
-const base = schema("RuleClosures", [Mark], [unit("Document", { doc: int4 })])
+const base = schema("RuleClosures", [Mark], [unit("Document", { doc: int4 }, "keyed")])
 
 /**
  * A derived relation's definition, one rule over a place's marks, stored at the place:

@@ -31,11 +31,11 @@ const schemaOf = (v: Version) => (name: string) => {
 		case "fixed":
 			return v.kind === "immutable"
 				? schema(name, [Fixed], [])
-				: schema(name, [Fixed], [mutable(Fixed), unit("Sitting", { sitting: int4 })])
+				: schema(name, [Fixed], [mutable(Fixed), unit("Sitting", { sitting: int4 }, "keyed")])
 		case "varlena":
 			return v.kind === "immutable"
 				? schema(name, [Noted], [])
-				: schema(name, [Noted], [mutable(Noted), unit("Sitting", { sitting: int4 })])
+				: schema(name, [Noted], [mutable(Noted), unit("Sitting", { sitting: int4 }, "keyed")])
 	}
 }
 

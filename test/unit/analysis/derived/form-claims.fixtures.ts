@@ -57,7 +57,7 @@ const canonicalTop = (desc: Parameters<typeof compile>[0]) =>
 /** Top's canonical relation in the schema of T, keyed (doc, at) and by `b` where `keyed`, and Top over it. */
 const topOf = (definition: Definition, keyed: boolean) => {
 	const T = relation("T", { doc: int4, at: int4, a: int4, b: int4 }, ["doc", "at"])
-	const Document = unit("Document", { doc: int4 })
+	const Document = unit("Document", { doc: int4 }, "keyed")
 	const Base = schema("form_claims", [T], keyed ? [Document, key(on(T, "b"))] : [Document])
 	const facts = query(Base).rule((r) => {
 		const { doc, at, a } = v(T, "t")

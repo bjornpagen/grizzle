@@ -38,7 +38,7 @@ export const lawNames = boxAgreement(finite(word(lawNamesBox)), {
 		{
 			file: "packages/engine/src/schema/api.ts",
 			original:
-				'? Refusal<"an unsealed unit states no law: the seal is a sealed unit\'s, law(entry, unit.sealed(name, heading))">',
+				'? Refusal<"an unsealed unit states no law: the seal is a sealed unit\'s, law(entry, unit.sealed(name, heading, borrows))">',
 			replacement: "? unknown",
 			why: "law(...) admits an unsealed unit, which states no law, so the unsealed cell's refusal is unused."
 		},

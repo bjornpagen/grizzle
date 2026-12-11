@@ -27,7 +27,7 @@ const Served = relation("Served", { doc: Id, sitting: Id, pool: int4, size: int4
 export const sittingShape = (name: string, members: "start" | "named", extended: boolean) => {
 	const relations = { Doc, Pool, Sitting, Served } as const
 	const base = schema(name, Rec.values(relations), [
-		unit("Document", { doc: Id }),
+		unit("Document", { doc: Id }, "keyed"),
 		contained(on(Pool, "doc"), on(Doc, "doc")),
 		contained(on(Sitting, "doc"), on(Doc, "doc")),
 		contained(on(Served, "doc", "sitting"), on(Sitting, "doc", "id")),

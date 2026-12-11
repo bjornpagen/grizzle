@@ -1680,9 +1680,9 @@ export interface KeySlotDesc {
  *   tuples: two members of one step value both step.
  * - race(R) makes R's primary key first come, first held: an insertion at a key another row holds meets that row,
  *   never refused for differing from it (ir/law.ts Inserts).
- * - unit(name, heading) declares a unit: a key a family of rows sits under, each value of it one lock. It names no
+ * - unit(name, heading, borrows) declares a unit: a key a family of rows sits under, each value of it one lock. It names no
  *   relation: every stored relation whose primary key leads with its heading's fields, by name and type in order, sits
- *   under it (schema/own.ts OwnedUnit), and states no law. unit.sealed(name, heading) declares it sealed at founding:
+ *   under it (schema/own.ts OwnedUnit), and states no law. unit.sealed(name, heading, borrows) declares it sealed at founding:
  *   every row of every relation under it at a key is inserted by one transaction, the one that inserts the first of
  *   them there and so founds the unit at the key, the seal's one law (physical/ddl/seal.ts).
  * - series(R) declares R's one primary key field, natural or a domain over an integer (ir/desc.ts isDrawnType),
@@ -1735,6 +1735,8 @@ export type StatementDesc<L = Located> = L &
 				/** Whether it is sealed at founding (unit.sealed(...)): every row under it at a key is inserted by the one
 				 * transaction that founds it there. */
 				readonly sealed: boolean
+				/** How its calls borrow it (UnitBorrows): `keyed`, each key alone; `bulk` (unit(name, heading, "bulk")), escalating. */
+				readonly borrows: UnitBorrows
 		  }
 		| {
 				readonly kind: "series"
@@ -1754,6 +1756,17 @@ export interface TransitionDesc {
 	readonly kind: "exited"
 	readonly relation: string
 }
+
+/**
+ * How a unit's calls borrow it: `keyed`, each key's lock alone, the unit taking no lock of its own, so a call of one
+ * key holds one lock; or `bulk` (unit(name, heading, "bulk"), unit.sealed(name, heading, "bulk")), a unit some call
+ * writes at many keys at once, whose calls take the unit's own lock shared before their keys, or exclusive in their place past their budget
+ * (write/borrow/function.ts), so no call holds more of the server's lock table than max_locks_per_transaction.
+ */
+const unitBorrows = ["keyed", "bulk"] as const
+
+/** How a unit's calls borrow it (`unitBorrows`). */
+export type UnitBorrows = (typeof unitBorrows)[number]
 
 /** A field of a unit's key: its name and its type, which a member's field of that name is of. */
 export interface UnitFieldDesc {
@@ -4245,7 +4258,8 @@ const statementDescShape: S.Shape<StatementDesc> = S.tagged<StatementDesc>()("ki
 					(f) => f.field,
 					"a unit's fields"
 				),
-				sealed: S.boolean
+				sealed: S.boolean,
+				borrows: S.literalsShape(unitBorrows)
 			},
 			loc
 		)

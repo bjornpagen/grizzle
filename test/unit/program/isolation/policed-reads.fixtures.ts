@@ -101,7 +101,11 @@ export const policedLoginOf = ({ filter, write }: Drawn) => {
 	const Policed = schema(
 		"PolicedReads",
 		[Account, Grant, Item, T, Holder],
-		[contained(on(T, "item"), on(Item, "number")), unit("Numbers", { number: natural }), mutable(T)]
+		[
+			contained(on(T, "item"), on(Item, "number")),
+			unit("Numbers", { number: natural }, "keyed"),
+			mutable(T)
+		]
 	)
 	const q = query(Policed)
 	const mine =

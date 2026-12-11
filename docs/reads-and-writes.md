@@ -979,7 +979,7 @@ export const Presence = g.relation(
 export const Attendance = g.schema(
 	"Attendance",
 	[Presence],
-	[g.unit("Learner", { child: LearnerId }), g.mutable(Presence)]
+	[g.unit("Learner", { child: LearnerId }, "keyed"), g.mutable(Presence)]
 )
 
 /** The reading [now, now + 1 µs) and every window of the sitting within 3 s of it, each by its ends. */
@@ -1103,7 +1103,7 @@ a host's clock or a value a caller passes. Every instant field is a clock or a r
 - Every clock is ordered in a **scope**, the writes one lock serializes: the [unit](schema.md#units) its relation sits under,
   every clock of every relation of the unit alike, or, for a clock no unit holds, its own child. A scope's key is the
   unit's heading or the child, and each value of it has one **head**, the last instant ever stamped in the scope there.
-  `SignIn` below sits in no unit, so its scope is its child, `user`; under `unit("User", { user: UserId })`, every clock
+  `SignIn` below sits in no unit, so its scope is its child, `user`; under `unit("User", { user: UserId }, "keyed")`, every clock
   of a relation keyed `(user, …)` would stamp from `User`'s one head at each user.
 
 ```ts

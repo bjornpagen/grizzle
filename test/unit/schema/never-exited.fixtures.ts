@@ -26,7 +26,7 @@ const Mark = relation("Mark", { child: Child, at: int8 }, ["child", "at"])
 export const Note = relation("Note", { child: Child, at: int8 }, ["child", "at"])
 export const Lease = relation("Lease", { child: Child, during: range(int8) }, ["child", "during"])
 
-export const learner = unit("Learner", { child: Child })
+export const learner = unit("Learner", { child: Child }, "keyed")
 const family = counted(on(Mark, "child"), fin(Sitting, "n"))
 
 /** The schema that keeps Sign, and the one that does not. */

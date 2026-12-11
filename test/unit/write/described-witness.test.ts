@@ -50,7 +50,7 @@ const S = relation("S", { id: int8, x: int8 }, ["id"])
 const Described = schema(
 	"Described",
 	[T, S],
-	[unit("T", { id: int8 }), mutable(T), check("Small", T, (t) => Logic.le(t.x, 10n))]
+	[unit("T", { id: int8 }, "keyed"), mutable(T), check("Small", T, (t) => Logic.le(t.x, 10n))]
 )
 const reality = writeOver(succeeded(testArtifacts(Described, testCompile)))
 const tName = StoredRelationName("T")

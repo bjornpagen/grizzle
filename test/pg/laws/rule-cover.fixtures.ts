@@ -107,9 +107,9 @@ const Base = schema("Cover", stored, [
 	contained(on(Item, "s"), on(Session, "s")),
 	contained(on(Snap, "s", "n"), on(Item, "s", "n")),
 	contained(on(Kid, "k"), on(Kin, "c")),
-	unit("Keyed", { k: int4 }),
-	unit("Group", { grp: int4 }),
-	unit("Covered", { c: int4 })
+	unit("Keyed", { k: int4 }, "keyed"),
+	unit("Group", { grp: int4 }, "keyed"),
+	unit("Covered", { c: int4 }, "keyed")
 ])
 
 /** S's score beside its group's maximum, at each k R holds: R read at its key alone, which S's row pins. */

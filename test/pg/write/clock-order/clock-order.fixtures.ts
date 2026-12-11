@@ -19,7 +19,7 @@ export const ordersAt = (name: string) => {
 	const base = schema(
 		name,
 		[Ab, Ba],
-		[unit("U", { a: Code, b: natural }), mutable(Ab), mutable(Ba)]
+		[unit("U", { a: Code, b: natural }, "keyed"), mutable(Ab), mutable(Ba)]
 	)
 	const filer = role(
 		base,

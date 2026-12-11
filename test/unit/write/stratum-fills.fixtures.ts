@@ -35,7 +35,7 @@ const writerOf = (name: string) => {
 	const base = schema(
 		name,
 		[Account, Person, Mail, Tag],
-		[unit("Person", { person: int4 }), mutable(Mail), mutable(Tag), key(on(Mail, "mail"))]
+		[unit("Person", { person: int4 }, "keyed"), mutable(Mail), mutable(Tag), key(on(Mail, "mail"))]
 	)
 	const writer = role(
 		base,

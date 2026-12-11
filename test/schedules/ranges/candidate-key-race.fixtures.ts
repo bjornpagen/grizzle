@@ -50,10 +50,10 @@ const relations = Object.freeze({ Booking, Seat })
 const statements = Object.freeze([
 	bookingRange,
 	bookingRef,
-	unit("Booking", { id: int4 }),
+	unit("Booking", { id: int4 }, "keyed"),
 	mutable(Booking),
 	seatCol,
-	unit("Seats", { row: int4 }),
+	unit("Seats", { row: int4 }, "keyed"),
 	mutable(Seat)
 ])
 

@@ -81,8 +81,8 @@ const bindingSchema = (judged: Judged) => {
 						mutable(Node),
 						mutable(Ref),
 						mutable(Named),
-						unit("Package", { pkg: int4 }),
-						unit("Path", { path: int4 })
+						unit("Package", { pkg: int4 }, "keyed"),
+						unit("Path", { path: int4 }, "keyed")
 					]
 				: [])
 		]

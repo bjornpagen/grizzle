@@ -42,7 +42,7 @@ const build = (name: string, copied: boolean) =>
 		name,
 		[Test, Item],
 		[
-			unit("TestUnit", { test: int8 }),
+			unit("TestUnit", { test: int8 }, "keyed"),
 			mutable(Test),
 			mutable(Item),
 			key(on(Test, "name")),

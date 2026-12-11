@@ -1368,6 +1368,14 @@ export const crossings: NonEmptyReadonlyArray<Crossing> = [
 		change:
 			"lane F-XID made a table's derived storage parameters one object, tableStorage (physical/ddl/fill.ts), where heapFill held a fill alone: an immutable relation's table holds autovacuum_freeze_min_age = 0, its TOAST table's too where its row holds a varlena, and a mutable one's its fill, ALTER TABLE ... SET (<parameters>) (sql/ast.ts AlterTableAction storage, where fillfactor stood); the step renames each recorded heap fill so, and the draft from it sets every immutable relation's parameters as an ordinary change",
 		step: fillAsStorage
+	},
+	{
+		pin: "b0b5e2e66fa0dba5f81a0cf0c6678800e7d3b33f",
+		from: "14:90304ea1fe1097a062488657e5dee8bb6ac967e11fb8d49cc55f622330ee4abb",
+		to: "14:edab89590d57668f62c2022258972491604b6a93106704f277a63939d26d3f2c",
+		change:
+			"lane F-BORROW recorded in snapshot.json's derived facts the lock kinds a call may escalate (core/certificate.ts LockOrder `escalable`), its declared bulk units, which generate writes again from its compile and no crossing restates: the record is unchanged",
+		step: unchanged
 	}
 ]
 

@@ -112,13 +112,15 @@ const lockSlotOf = (
 
 /** What fills a write statement's placeholder under the installation's codes and the write's lock facts: a declared
  * parameter's or a member slot's, with its encoder, a column of a stratum's nested rows, which the binding encodes, the
- * admission's, the declared parameter's it admits, or a lock kind's fact. */
+ * admission's, the declared parameter's it admits, a lock kind's fact, or the write's reserve, as int8 texts both. */
 export const writeSlotOf =
-	(codes: Codebook, ranks: ReadonlyArray<LockRank>) =>
+	(codes: Codebook, ranks: ReadonlyArray<LockRank>, reserve: number) =>
 	(slot: ServedSlot<WriteParamSlot>): WriteSlot => {
 		switch (slot.kind) {
 			case "lock":
 				return lockSlotOf(slot, ranks)
+			case "reserve":
+				return { kind: "lock", text: int8Param(BigInt(reserve)) }
 			case "member":
 				return memberSlotOf(slot, codes)
 			case "nestedRows":

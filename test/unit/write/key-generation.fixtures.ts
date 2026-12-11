@@ -42,7 +42,11 @@ export const schemaOf = (primary: Primary) => {
 	return {
 		R,
 		S,
-		s: schema("Keyed", [R, S], primary === "(b, h)" ? [unit("Bs", { b: int4 }), mutable(R)] : [])
+		s: schema(
+			"Keyed",
+			[R, S],
+			primary === "(b, h)" ? [unit("Bs", { b: int4 }, "keyed"), mutable(R)] : []
+		)
 	}
 }
 

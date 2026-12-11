@@ -27,9 +27,9 @@ const Base = schema(
 	"every_row",
 	[T, S, G],
 	[
-		unit("Ts", { k: int4 }),
-		unit("Ss", { id: int4 }),
-		unit("Gs", { x: int4 }),
+		unit("Ts", { k: int4 }, "keyed"),
+		unit("Ss", { id: int4 }, "keyed"),
+		unit("Gs", { x: int4 }, "keyed"),
 		mutable(T),
 		mutable(S),
 		mutable(G)

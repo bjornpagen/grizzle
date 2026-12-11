@@ -18,7 +18,7 @@ export const Item = relation("Item", { list: int4, id: int4, n: int4 }, ["list",
  * READ COMMITTED reads only rows it holds.
  */
 export const build = (name: string) =>
-	schema(name, [Item], [mutable(Item), unit("List", { list: int4 })])
+	schema(name, [Item], [mutable(Item), unit("List", { list: int4 }, "keyed")])
 
 /** The one list every case writes and reads back, the call's `list`. */
 export const list = 1

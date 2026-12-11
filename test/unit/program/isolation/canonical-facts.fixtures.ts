@@ -47,7 +47,11 @@ const Link = relation("Link", { doc: int4, at: int4, toDoc: int4, toAt: int4 }, 
  * holding each whole, so a read-back over the schema is its own and reads the join through its whole view.
  */
 export const canonicalLoginOf = (write: Write) => {
-	const base = schema("CanonicalFacts", [Doc, Note, Link], [unit("Document", { doc: int4 })])
+	const base = schema(
+		"CanonicalFacts",
+		[Doc, Note, Link],
+		[unit("Document", { doc: int4 }, "keyed")]
+	)
 	/** A place of a document with a note: a join within one document, a query of its unit alone. */
 	const noted = query(base).rule((r) => {
 		const { doc, at, v: x } = v(Doc, "place")

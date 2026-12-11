@@ -1,4 +1,5 @@
 import { Array as Arr, Option } from "effect"
+import type { CallLocks } from "#compiler/plan/change.ts"
 import { C } from "#compiler/plan/migrate.ts"
 
 /**
@@ -143,4 +144,30 @@ export const maxConnectionsFor = (locks: number, t: LockTableSettings): number =
 	Math.max(
 		t.maxConnections,
 		Math.ceil(locks / t.maxLocksPerTransaction) - (lockedBackends(t) - t.maxConnections)
+	)
+
+/**
+ * The most keys one call of a change member (its handle's `locks`, CallLocks) takes of each bulk unit it borrows and
+ * still takes them, the unit's own lock shared before them, on a server of max_locks_per_transaction
+ * `maxLocksPerTransaction`, where the call takes `plainKeys` keys of its other units: the greatest n with
+ * `(n + 1) × bulk.length <= maxLocksPerTransaction - reserve - plainKeys`, the borrow function's own bound
+ * (write/borrow/function.ts), for each bulk unit by name. A call of more keys of a bulk unit takes that unit's lock
+ * exclusive alone, which every other writer of the unit waits for; a loader that keeps each call within these takes
+ * none. A member that borrows no bulk unit has none, and none of its calls escalates; a bound below 0 is a server whose
+ * max_locks_per_transaction holds no key of them beside the call's reserve and plain keys, where every call escalates.
+ */
+export const bulkKeys = (
+	locks: CallLocks,
+	maxLocksPerTransaction: number,
+	plainKeys: number
+): ReadonlyMap<string, number> =>
+	new Map(
+		Arr.map(
+			locks.bulk,
+			(unit) =>
+				[
+					unit,
+					Math.floor((maxLocksPerTransaction - locks.reserve - plainKeys) / locks.bulk.length) - 1
+				] as const
+		)
 	)

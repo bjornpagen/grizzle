@@ -84,7 +84,7 @@ export const declaredSchema = (name: string) =>
 			mutable(Copy),
 			mutable(CopyItem),
 			mutable(CopyMark),
-			unit("Held", { owner: int4 })
+			unit("Held", { owner: int4 }, "keyed")
 		]
 	)
 

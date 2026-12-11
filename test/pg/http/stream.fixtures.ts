@@ -22,7 +22,7 @@ import type { StreamEvent } from "#test/support/event-stream.ts"
 
 const Item = relation("Item", { id: int4, score: int4 }, ["id"])
 
-export const Items = schema("Items", [Item], [mutable(Item), unit("Ranked", { id: int4 })])
+export const Items = schema("Items", [Item], [mutable(Item), unit("Ranked", { id: int4 }, "keyed")])
 
 /** An item as stored and as a call states it. */
 type ItemFact = Readonly<{ id: number; score: number }>

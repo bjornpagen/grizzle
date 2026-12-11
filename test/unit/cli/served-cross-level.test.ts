@@ -143,7 +143,7 @@ const towerOf = (c: CrossCase) => {
 	const Ledger = schema(
 		"ledger",
 		[Session, Shown, Outcome, Note, Aside],
-		c.held === "unit" ? [unit("Child", { child: int4 })] : []
+		c.held === "unit" ? [unit("Child", { child: int4 }, "keyed")] : []
 	)
 	const Serving = schema.extend([Ledger], "serving", [ServedTest], [])
 	const Exposed = derived(

@@ -46,7 +46,7 @@ const build = (name: string) =>
 			contained(on(Item, "owner", "pv"), on(Owner, "owner", "v")),
 			mutable(Owner),
 			mutable(Item),
-			unit("Family", { owner: int8 })
+			unit("Family", { owner: int8 }, "keyed")
 		]
 	)
 

@@ -65,7 +65,7 @@ const loginOf = (c: Case) => {
 	const base = schema(
 		"LawGroups",
 		[Item, Ref],
-		[unit("Id", { id: int4 }), mutable(Item), contained(on(Ref, "item"), on(Item, "id"))]
+		[unit("Id", { id: int4 }, "keyed"), mutable(Item), contained(on(Ref, "item"), on(Item, "id"))]
 	)
 	const app = role(
 		base,

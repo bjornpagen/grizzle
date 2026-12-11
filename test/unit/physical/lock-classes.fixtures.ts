@@ -76,15 +76,15 @@ const TB = relation("TB", { cb: int4, s: int4, n: int4 }, ["cb", "s", "n"])
 const TD = relation("TD", { cd: int4, s: int4, n: int4 }, ["cd", "s", "n"])
 const TF = relation("TF", { cf: int4, s: int4, n: int4 }, ["cf", "s", "n"])
 const judgedUnits = Object.freeze({
-	B: { table: TB, unit: unit("UB", { cb: int4 }) },
-	D: { table: TD, unit: unit("UD", { cd: int4 }) },
-	F: { table: TF, unit: unit("UF", { cf: int4 }) }
+	B: { table: TB, unit: unit("UB", { cb: int4 }, "keyed") },
+	D: { table: TD, unit: unit("UD", { cd: int4 }, "keyed") },
+	F: { table: TF, unit: unit("UF", { cf: int4 }, "keyed") }
 })
 const looseUnits = Object.freeze({
-	A: { table: relation("QA", { ca: int4 }, ["ca"]), unit: unit("UA", { ca: int4 }) },
-	C: { table: relation("QC", { cc: int4 }, ["cc"]), unit: unit("UC", { cc: int4 }) },
-	E: { table: relation("QE", { ce: int4 }, ["ce"]), unit: unit("UE", { ce: int4 }) },
-	G: { table: relation("QG", { cg: int4 }, ["cg"]), unit: unit("UG", { cg: int4 }) }
+	A: { table: relation("QA", { ca: int4 }, ["ca"]), unit: unit("UA", { ca: int4 }, "keyed") },
+	C: { table: relation("QC", { cc: int4 }, ["cc"]), unit: unit("UC", { cc: int4 }, "keyed") },
+	E: { table: relation("QE", { ce: int4 }, ["ce"]), unit: unit("UE", { ce: int4 }, "keyed") },
+	G: { table: relation("QG", { cg: int4 }, ["cg"]), unit: unit("UG", { cg: int4 }, "keyed") }
 })
 const plainRelations = Object.freeze({
 	A: relation("PA", { x: int4 }, ["x"]),

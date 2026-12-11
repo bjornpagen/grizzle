@@ -37,7 +37,12 @@ const Hold = relation("Hold", { res: int4, seat: int4, root: int4, step: int4 },
 const Seats = schema(
 	"EntryDeletes",
 	[Claim, Ended, Hold],
-	[unit("Root", { root: int4 }), unit("Seat", { res: int4 }), mutable(Claim), mutable(Ended)]
+	[
+		unit("Root", { root: int4 }, "keyed"),
+		unit("Seat", { res: int4 }, "keyed"),
+		mutable(Claim),
+		mutable(Ended)
+	]
 )
 const Live = derived(
 	"Live",

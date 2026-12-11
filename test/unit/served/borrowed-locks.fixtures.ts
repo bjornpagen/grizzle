@@ -53,7 +53,7 @@ const censusLogin = (c: Census) => {
 	const base = schema(
 		"BorrowedLocks",
 		[Hour, Tally],
-		[unit("Desk", { desk: int8 }), mutable(Tally)]
+		[unit("Desk", { desk: int8 }, "keyed"), mutable(Tally)]
 	)
 	const den = role(
 		base,

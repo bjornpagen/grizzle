@@ -53,9 +53,9 @@ export const Zeros = schema(
 		mutable(M),
 		mutable(I),
 		mutable(K),
-		unit("Scope", { g: int8 }),
-		unit("Keyed", { k: int8 }),
-		unit("Zero", { x: float8 })
+		unit("Scope", { g: int8 }, "keyed"),
+		unit("Keyed", { k: int8 }, "keyed"),
+		unit("Zero", { x: float8 }, "keyed")
 	]
 )
 

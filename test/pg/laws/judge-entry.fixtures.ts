@@ -49,7 +49,7 @@ type Size = (typeof sizes)[number]
 const Learner = schema(
 	"JudgeEntry",
 	[Visit, Answer],
-	[mutable(Visit), mutable(Answer), unit("Learner", { child: int4 })]
+	[mutable(Visit), mutable(Answer), unit("Learner", { child: int4 }, "keyed")]
 )
 
 /**
@@ -95,7 +95,7 @@ const sized = (pairs: Size): AnySchema => {
 				on(p.b, "k")
 			)
 		),
-		unit("Pad", { k: int4 }),
+		unit("Pad", { k: int4 }, "keyed"),
 		check("Visited", Unvisited, (u) => Logic.lt(u.n, 0))
 	]
 	return schema.extend([Learner], "JudgeEntry_1", [Unvisited, ...relations], statements)

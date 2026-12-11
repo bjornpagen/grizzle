@@ -47,6 +47,7 @@ import { emptyNameMap } from "#compiler/sql/naming.ts"
 import { joinPlans, type ReadPlan } from "#compiler/sql/plan.ts"
 import { type Reach, ReachOf } from "#compiler/sql/reach.ts"
 import type { AccessIndexRequest } from "#compiler/sql/requests.ts"
+import { transactionLocks } from "#compiler/write/borrow/function.ts"
 import { carrierSettings } from "#compiler/write/carriers/carriers.ts"
 import type { WriteFrontend } from "#compiler/write/frontend/compile.ts"
 import type { ArtifactStatement, WriteArtifact } from "#compiler/write/program/artifact.ts"
@@ -76,6 +77,7 @@ const servedWriteSlot = (slot: WriteParamSlot): ServedSlot<WriteParamSlot> => {
 	switch (slot.kind) {
 		case "scalar":
 		case "lock":
+		case "reserve":
 			return slot
 		case "relation":
 		case "member":
@@ -265,16 +267,21 @@ export const servableWrite = (compiled: CompiledWrite): ServableWrite => {
 
 /**
  * The data an application of `compiled` reads (`ServedWrite`): its declared parameters, its binding, what its flight
- * sends last (WriteImmediate), the rank of each lock kind it borrows, its statements but the read-backs', which the
+ * sends last (WriteImmediate), the rank of each lock kind it borrows, its reserve, `reserve` (ServedWrite `reserve`), its statements but the read-backs', which the
  * read-backs' own programs run, the statements one call sends, its own and its read-backs' after the last stratum, the
  * settings its statements set for later ones to read, and its written relations' headings.
  */
-export const projectWrite = (compiled: ServableWrite, advice: Advice): ServedWrite =>
+export const projectWrite = (
+	compiled: ServableWrite,
+	advice: Advice,
+	reserve: number
+): ServedWrite =>
 	Object.freeze({
 		params: compiled.params,
 		binding: compiled.binding,
 		immediate: compiled.immediate,
 		ranks: compiled.ranks,
+		reserve,
 		statements: compiled.statements,
 		sends:
 			compiled.statements.length +
@@ -305,10 +312,12 @@ export const writeAdvice = (
 ): Result.Result<Advice, CompileError> => transactionAdvice([compiled.plan], resolve)
 
 /** A write compiled in process as an application runs it: projected at the level it was compiled for, planned under
- * `advice` (`writeAdvice`), and loaded, as a served one is. */
+ * `advice` (`writeAdvice`), and loaded, as a served one is; a write compiled outside the served set, whose borrows no
+ * certification bounds, its reserve the server's own locks of a transaction alone (write/borrow/function.ts
+ * transactionLocks). */
 export const flightOf = (compiled: ServableWrite, codes: Codebook, advice: Advice): FlightWrite =>
 	loadWrite(
-		projectWrite(compiled, advice),
+		projectWrite(compiled, advice, transactionLocks),
 		codes,
 		compiled.frontend.schema.closedTable(),
 		compiled.frontend.schema.patterns

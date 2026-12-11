@@ -176,8 +176,8 @@ const Base = schema(
 		SnapshotBoolean
 	],
 	[
-		unit("Learner", { child: Child }),
-		unit.sealed("Package", { package: PackageNo }),
+		unit("Learner", { child: Child }, "keyed"),
+		unit.sealed("Package", { package: PackageNo }, "keyed"),
 		contained(on(MemberControl, "package", "test"), on(Test, "package", "test")),
 		contained(on(MemberControl, "package", "item"), on(Item, "package", "item")),
 		contained(on(ExternalOutcome, "package", "item"), on(Item, "package", "item")),

@@ -55,7 +55,7 @@ const int4Schema = (form: Form) => {
 	const Base = schema(
 		`identity_int4_${forms.indexOf(form)}`,
 		[T, S],
-		[unit("Ks", { k: int4 }), unit("Js", { j: int4 }), mutable(T), mutable(S)]
+		[unit("Ks", { k: int4 }, "keyed"), unit("Js", { j: int4 }, "keyed"), mutable(T), mutable(S)]
 	)
 	const D = derived(
 		"D",
@@ -85,7 +85,7 @@ const int8Schema = (form: Form) => {
 	const Base = schema(
 		`identity_int8_${forms.indexOf(form)}`,
 		[T, S],
-		[unit("Ks", { k: int8 }), unit("Js", { j: int8 }), mutable(T), mutable(S)]
+		[unit("Ks", { k: int8 }, "keyed"), unit("Js", { j: int8 }, "keyed"), mutable(T), mutable(S)]
 	)
 	const D = derived(
 		"D",

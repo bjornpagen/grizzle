@@ -19,6 +19,7 @@ import type {
 	WrittenCounts
 } from "#compiler/live/index.ts"
 import type { BrokenLaws, Witness } from "#compiler/plan/change.ts"
+import type { CallLocks } from "#compiler/plan/change.ts"
 import type {
 	AnyRole,
 	AnySchema,
@@ -264,8 +265,12 @@ export interface ChangeExplain<In, A, Ps, Key extends boolean> extends MeasureOf
  *   fitted calls under `params`, each the longest run of the next units whose flight fits (apply/pack.ts). A unit
  *   refused alone fails it as UnitRefused, at its position; two units each admitted alone that state different facts at
  *   one key fail it as UnitsConflict, naming both.
+ * - `locks`: how one call holds the server's lock table (CallLocks): the entries its transaction holds beside its
+ *   borrows and the declared bulk units it borrows, by which a loader sizes its calls so none escalates a bulk unit
+ *   (`bulkKeys` in `@bjornpagen/grizzle/locks`).
  */
 export interface ChangeFit<In, A, Ps, Key extends boolean, V, N extends string> {
+	readonly locks: CallLocks
 	fit<const I>(
 		...input: CallArgs<I, In, InputCheckOf<I, In, A, Ps, Key>>
 	): Effect.Effect<FittedCallOf<V>, CallError<N>>

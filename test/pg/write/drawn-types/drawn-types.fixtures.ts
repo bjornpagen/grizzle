@@ -238,9 +238,9 @@ export const Drawn = schema(
 		mutable(MoveOwner),
 		mutable(MoveMember),
 		ordered(on(MoveMember, "g", "at"), fin(MoveOwner, "n")),
-		unit("Catalog", { series: closedId(Series) }),
-		unit("Group", { g: int4 }),
-		unit("Moved", { id: int4 })
+		unit("Catalog", { series: closedId(Series) }, "keyed"),
+		unit("Group", { g: int4 }, "keyed"),
+		unit("Moved", { id: int4 }, "keyed")
 	]
 )
 

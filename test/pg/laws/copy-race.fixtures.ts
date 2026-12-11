@@ -53,7 +53,7 @@ const copyShape = (name: string): Shape => {
 			contained(on(Item, "owner", "pv"), on(Owner, "owner", "v")),
 			mutable(Owner),
 			mutable(Item),
-			unit("P", { owner: int8 })
+			unit("P", { owner: int8 }, "keyed")
 		]
 	)
 	const joiner = role(

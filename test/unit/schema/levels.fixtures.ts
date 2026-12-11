@@ -36,7 +36,7 @@ const L = relation("L", { id: Id, owner: Id }, ["id"])
 
 /** Lo, A's key over x, and the unit of a row's id, which every relation of both levels, each keyed by its id, sits in:
  * a unit is stated at or below every relation under it. */
-const Lo = schema("Lo", [A, L], [key(on(A, "x")), unit("Entity", { id: Id })])
+const Lo = schema("Lo", [A, L], [key(on(A, "x")), unit("Entity", { id: Id }, "keyed")])
 
 const C = relation("C", { id: Id, a: Id, n: natural }, ["id"])
 

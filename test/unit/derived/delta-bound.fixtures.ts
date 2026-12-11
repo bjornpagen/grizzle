@@ -176,10 +176,10 @@ const DeltaBase = schema(
 		Membership
 	],
 	[
-		unit("Learner", { child: Child }),
+		unit("Learner", { child: Child }, "keyed"),
 		mutable(Membership),
 		mutable(Visit),
-		unit.sealed("Package", { package: PackageNo }),
+		unit.sealed("Package", { package: PackageNo }, "keyed"),
 		contained(on(MemberControl, "package", "test"), on(Test, "package", "test")),
 		contained(on(MemberControl, "package", "item"), on(Item, "package", "item")),
 		contained(on(TestSession, "package", "test"), on(Test, "package", "test")),

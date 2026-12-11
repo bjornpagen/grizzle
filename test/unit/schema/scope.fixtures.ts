@@ -29,7 +29,7 @@ const LearnerClaim = context.claims("LearnerClaim", { child: Child })
 const Base = schema(
 	"Scoped",
 	[ClerkAccount, CoachOf, Alias, Assignment, Pass],
-	[unit("Learner", { child: Child }), unit("Ticket", { child: int4 })]
+	[unit("Learner", { child: Child }, "keyed"), unit("Ticket", { child: int4 }, "keyed")]
 )
 
 /** The children a Session's Clerk user signs in as, at ClerkAccount's key. */

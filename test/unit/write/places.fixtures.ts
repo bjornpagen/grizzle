@@ -61,7 +61,7 @@ export const Placed = schema(
 		contained(on(Session, "child", "stage"), on(Stage, "child", "at")),
 		key(on(Session, "child", "item", "stage")),
 		key(on(Mark, "child", "at", "x")),
-		unit("Child", { child: int4 }),
+		unit("Child", { child: int4 }, "keyed"),
 		mutable(Session),
 		mutable(Turn),
 		mutable(Move)

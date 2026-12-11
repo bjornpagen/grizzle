@@ -22,7 +22,7 @@ export const accounts = (name: string) => {
 	const base = schema(
 		name,
 		[Account, Gate],
-		[unit("AccountAt", { id: int4 }), mutable(Account), key(on(Account, "handle"))]
+		[unit("AccountAt", { id: int4 }, "keyed"), mutable(Account), key(on(Account, "handle"))]
 	)
 	const writer = role(
 		base,

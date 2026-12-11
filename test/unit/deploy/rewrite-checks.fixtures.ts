@@ -153,7 +153,7 @@ const schemaOf = (change: Change, version: "first" | "second") => {
 		"rewrite_checks",
 		[T1, T2, O, M, G, Tier, Cap],
 		[
-			unit("Document", { doc: int4 }),
+			unit("Document", { doc: int4 }, "keyed"),
 			members,
 			fold(members, Monoid.sum, on(M, "o", changed("fold") ? "y" : "x"), on(O, "id", "total"))
 		]

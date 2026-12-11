@@ -62,7 +62,7 @@ export const loginOf = (c: ShadowCase) => {
 		[Owner, Member],
 		[
 			counted(on(Member, "o"), fin(Owner, "members")),
-			...(c.mutability === "mutable" ? [unit("Owners", { o: Id }), mutable(Owner)] : [])
+			...(c.mutability === "mutable" ? [unit("Owners", { o: Id }, "keyed"), mutable(Owner)] : [])
 		]
 	)
 	const named = query(base).rule((r) => {

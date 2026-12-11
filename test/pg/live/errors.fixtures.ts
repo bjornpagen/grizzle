@@ -90,7 +90,7 @@ export const notebook = (name: string) => {
 	const base = schema(
 		name,
 		[Note, Badge],
-		[mutable(Note), unit("Noted", { id: int4 }), key(on(Badge, "code")), mutable(Badge)]
+		[mutable(Note), unit("Noted", { id: int4 }, "keyed"), key(on(Badge, "code")), mutable(Badge)]
 	)
 	const mine = query(base).rule((r) => {
 		const { id, author, body } = v(Note, "note")

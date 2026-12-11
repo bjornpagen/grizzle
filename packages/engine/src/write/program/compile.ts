@@ -7,6 +7,7 @@ import {
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import {
 	type BorrowInstallation,
+	escalableKinds,
 	lockClasses,
 	lockOrder,
 	memberBorrows
@@ -18,6 +19,7 @@ import { canonicalEquals, catchRefusal, unwrap } from "#compiler/core/canonical.
 import type {
 	Borrow,
 	BorrowFault,
+	BorrowsAt,
 	GroupRead,
 	LockOrder,
 	SweepFacts
@@ -2329,15 +2331,13 @@ const compileAt = (write: PreparedWrite, locks: LockPlan): CompiledWrite => {
 		families,
 		locks: proof
 	} = optimizedArtifact(restated.frontend, plan, lowering, options)
-	const ownOrder = lockOrder(
-		[
-			{
-				at: { login: "", role: "", member: { kind: "workload", name: "" } },
-				borrows: proof.borrows
-			}
-		],
-		[]
-	)
+	const ownBorrows: ReadonlyArray<BorrowsAt> = [
+		{
+			at: { login: "", role: "", member: { kind: "workload", name: "" } },
+			borrows: proof.borrows
+		}
+	]
+	const ownOrder = lockOrder(ownBorrows, [])
 	if (!ownOrder.ok) {
 		return defect(
 			"a write's own borrows order its locks with no cycle: the borrow rules refused one"
@@ -2345,7 +2345,8 @@ const compileAt = (write: PreparedWrite, locks: LockPlan): CompiledWrite => {
 	}
 	const own: LockOrder = {
 		ranked: ownOrder.value,
-		classes: unwrap(lockClasses(noHistory.locks, ownOrder.value))
+		classes: unwrap(lockClasses(noHistory.locks, ownOrder.value)),
+		escalable: escalableKinds(schema.owned.units)
 	}
 	const program: CompiledWrite = {
 		locks: proof,

@@ -149,7 +149,11 @@ export const Task = g.relation(
 	{ org: OrgId, project: ProjectKey, number: g.natural, title: Title, done: g.bool },
 	["org", "project", "number"]
 )
-export const Tracker = g.schema("Tracker", [Task], [g.unit("Org", { org: OrgId }), g.mutable(Task)])
+export const Tracker = g.schema(
+	"Tracker",
+	[Task],
+	[g.unit("Org", { org: OrgId }, "keyed"), g.mutable(Task)]
+)
 
 /** The organization the caller's token names. */
 const callersOrg = g.query(Tracker).rule((r) => {
@@ -386,7 +390,7 @@ export const Credits = g.schema(
 		grantDebits,
 		g.fold(grantDebits, g.Monoid.sum, g.on(Debit, "grant", "amount"), g.on(Grant, "id", "spent")),
 		g.check("WithinGrant", Grant, (g1) => g.Logic.le(g1.spent, g1.amount)),
-		g.unit("Grant", { id: PaymentId }),
+		g.unit("Grant", { id: PaymentId }, "keyed"),
 		g.mutable(Grant)
 	]
 )
@@ -464,7 +468,7 @@ export const Invoice = g.relation.generated(
 export const Invoices = g.schema(
 	"Invoices",
 	[InvoiceStatus, InvoiceState, Invoice],
-	[g.unit("Invoice", { id: InvoiceId }), g.mutable(Invoice)]
+	[g.unit("Invoice", { id: InvoiceId }, "keyed"), g.mutable(Invoice)]
 )
 
 export const invoice = g.query(Invoices).rule((r) => {
@@ -569,7 +573,7 @@ export const Shop = g.schema(
 	[Order, Cancelled, CartLine],
 	[
 		g.contained(g.on(Cancelled, "order"), g.on(Order, "id")),
-		g.unit("Cart", { cart: UserId }),
+		g.unit("Cart", { cart: UserId }, "keyed"),
 		g.mutable(CartLine)
 	]
 )

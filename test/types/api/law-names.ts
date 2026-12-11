@@ -121,7 +121,7 @@ const schemaLines = (site: Site, i: number): ReadonlyArray<string> => {
 			]
 		case "unsealed":
 			return [
-				"// @ts-expect-error -- refusal: an unsealed unit states no law: the seal is a sealed unit's, law(entry, unit.sealed(name, heading))",
+				"// @ts-expect-error -- refusal: an unsealed unit states no law: the seal is a sealed unit's, law(entry, unit.sealed(name, heading, borrows))",
 				`export const U${i} = law(${e}, unit("Item", { id: Id }))`
 			]
 		case "plain type":

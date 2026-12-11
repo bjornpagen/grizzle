@@ -134,7 +134,7 @@ export const shopOf = (name: string) => {
 			items,
 			fold(items, Monoid.sum, on(Item, "store", "qty"), on(Store, "id", "stock")),
 			contained(on(Item, "store", "region"), on(Store, "id", "region")),
-			unit("Entity", { id: Id }),
+			unit("Entity", { id: Id }, "keyed"),
 			mutable(Store),
 			mutable(Item)
 		]

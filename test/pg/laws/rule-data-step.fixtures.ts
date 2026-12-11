@@ -51,7 +51,7 @@ const relationsOf = (withW: boolean) =>
 
 const versionOf = (name: string, withW: boolean) => {
 	const P = relationsOf(withW)
-	const Base = schema(name, [P], [mutable(P), unit("Row", { id: int4 })])
+	const Base = schema(name, [P], [mutable(P), unit("Row", { id: int4 }, "keyed")])
 	const Seen = derived(
 		"Seen",
 		query(Base).rule((r) => {

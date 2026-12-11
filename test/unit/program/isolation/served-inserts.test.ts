@@ -55,8 +55,8 @@ const Ordered = relation("Member", { id: int4, owner: int4, at: drawn(natural) }
 /** The relations every case's schema declares beside its family. */
 const statements = [
 	mutable(Owner),
-	unit("Owner", { owner: int4 }),
-	unit("Member", { id: int4 })
+	unit("Owner", { owner: int4 }, "keyed"),
+	unit("Member", { id: int4 }, "keyed")
 ] as const
 
 /** The login of a case: app inserting Owners and deleting a Member from an array, over the family as drawn. */

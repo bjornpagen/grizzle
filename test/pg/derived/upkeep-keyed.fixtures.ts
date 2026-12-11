@@ -48,7 +48,7 @@ const Placed = relation("Placed", { package: int4, path: int4, start: int4 }, [
 const Base = schema(
 	"UpkeepKeyed",
 	[Document, Instance, LocatedTemplate, Idref, Placed],
-	[unit("Package", { package: int4 })]
+	[unit("Package", { package: int4 }, "keyed")]
 )
 
 /**

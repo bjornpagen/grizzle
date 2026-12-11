@@ -942,8 +942,8 @@ const derivedOf = (shape: Shape, base: ReturnType<typeof baseOf>) => {
 }
 
 /** The unit of the document, and the unit of the document and its place. */
-const documentUnit = unit("Document", { doc: int4 })
-const placeUnit = unit("Place", { doc: int4, at: int4 })
+const documentUnit = unit("Document", { doc: int4 }, "keyed")
+const placeUnit = unit("Place", { doc: int4, at: int4 }, "keyed")
 
 /** Each declared unit's statement. */
 const unitStatements = { document: documentUnit, place: placeUnit } as const

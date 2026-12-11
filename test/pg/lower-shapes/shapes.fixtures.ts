@@ -202,6 +202,7 @@ const slotValue = (params: Params, slot: ConservativeParamSlot): string => {
 		case "admission":
 		case "page":
 		case "lock":
+		case "reserve":
 			throw new Error(
 				`a query statement's placeholder is a declared parameter, not a ${slot.kind} placeholder`
 			)

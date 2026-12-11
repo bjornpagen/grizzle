@@ -297,7 +297,7 @@ export const cleared = (name: string) => {
 		[
 			key(on(Session, "child", "item", "stage")),
 			ordered(on(Mark, "child", "item", "n", "at"), fin(Session, "marks")),
-			unit("Item", { child: int4, item: int4 }),
+			unit("Item", { child: int4, item: int4 }, "keyed"),
 			mutable(Session),
 			mutable(Mark),
 			mutable(Note)

@@ -168,7 +168,7 @@ export const keyedFormsOf = (
 const storedTop = (keyed: boolean) => {
 	const R = relation("R", { doc: int4, id: int4, a: int4, z: float8 }, ["doc", "id"])
 	const S = relation("S", { doc: int4, a: int4 }, ["doc", "a"])
-	const Document = unit("Document", { doc: int4 })
+	const Document = unit("Document", { doc: int4 }, "keyed")
 	const Keyed = schema(
 		"merge_keys",
 		[R, S],

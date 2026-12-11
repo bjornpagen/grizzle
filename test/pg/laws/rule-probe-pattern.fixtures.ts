@@ -27,7 +27,7 @@ const ruleProbePattern = (standing: Standing) => {
 	const Base = schema(
 		"RuleProbePattern",
 		[Allowed, Closed, Item],
-		standing === "mutable" ? [mutable(Item), unit("Tagged", { id: int4 })] : []
+		standing === "mutable" ? [mutable(Item), unit("Tagged", { id: int4 }, "keyed")] : []
 	)
 	const Open = derived(
 		"Open",

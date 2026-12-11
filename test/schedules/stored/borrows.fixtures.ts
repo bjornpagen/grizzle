@@ -26,7 +26,7 @@ export const shelf = 1
  * else, its workload `put`, an insertion of Doc's rows the call states, and its login `server`.
  */
 export const stored = (name: string) => {
-	const base = schema(name, [Doc], [unit("Shelf", { shelf: int4 })])
+	const base = schema(name, [Doc], [unit("Shelf", { shelf: int4 }, "keyed")])
 	const Counted = derived(
 		"Counted",
 		query(base).rule((r) => {

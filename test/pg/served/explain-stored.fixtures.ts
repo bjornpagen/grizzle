@@ -26,7 +26,7 @@ import { fullWorld } from "#test/support/worlds.ts"
 
 const Item = relation("Item", { doc: int4, at: int4, n: int4 }, ["doc", "at"])
 
-const Document = unit("Document", { doc: int4 })
+const Document = unit("Document", { doc: int4 }, "keyed")
 
 /** The schema under `name`: Item under Document, and Kept over Item a level above it. */
 const levelsOf = (name: string) => {

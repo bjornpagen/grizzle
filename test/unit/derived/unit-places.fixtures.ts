@@ -61,7 +61,7 @@ const Ref = relation(
 
 /** The schema of a case: the package's relations in its unit, and the union of item references above them. */
 export const placesSchemaOf = (c: PlacesCase) => {
-	const base = schema("UnitPlaces", [Doc, Own, Ref], [unit("Package", { package: int4 })])
+	const base = schema("UnitPlaces", [Doc, Own, Ref], [unit("Package", { package: int4 }, "keyed")])
 	/** A rule's head: `pkg` at the second package field, before or after `rest` as the case states it. */
 	const head = <P, T extends object>(pkg: P, rest: T) =>
 		c.order === "first" ? { [c.second]: pkg, ...rest } : { ...rest, [c.second]: pkg }

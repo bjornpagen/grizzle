@@ -482,7 +482,7 @@ const SavedFirst = relation("SavedFirst", { id: int4, at: int8 }, ["id", "at"])
 const Saves = schema(
 	"LiteralHeadsSaves",
 	[Snapshot, SavedOn, SavedFirst],
-	[unit("Items", { id: int4 })]
+	[unit("Items", { id: int4 }, "keyed")]
 )
 
 /**
@@ -554,7 +554,7 @@ const PersonEmail = relation("PersonEmail", { person: int4, email: label }, ["pe
 const People = schema(
 	"LiteralHeadsPeople",
 	[Capability, Grant, SuperImplies, PersonEmail],
-	[unit("Persons", { person: int4 }), mutable(PersonEmail)]
+	[unit("Persons", { person: int4 }, "keyed"), mutable(PersonEmail)]
 )
 
 /**

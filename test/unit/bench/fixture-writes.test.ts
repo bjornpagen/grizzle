@@ -64,9 +64,9 @@ const Shop = schema(
 	[
 		ordered(on(Item, "owner", "at"), fin(Owner, "members")),
 		counted(on(Tag, "grp"), fin(Group, "size")),
-		unit("Id", { id: int4 }),
-		unit("Owner", { owner: int4 }),
-		unit("Grp", { grp: int4 }),
+		unit("Id", { id: int4 }, "keyed"),
+		unit("Owner", { owner: int4 }, "keyed"),
+		unit("Grp", { grp: int4 }, "keyed"),
 		mutable(Owner),
 		mutable(Item),
 		mutable(Group),

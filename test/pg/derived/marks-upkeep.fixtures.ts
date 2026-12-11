@@ -68,8 +68,8 @@ const marksUpkeepAt = (name: string) => {
 		name,
 		[Sitting, Extended, Mark, Plain, Form, Member, Sheet],
 		[
-			unit("Child", { child: int4 }),
-			unit.sealed("Package", { pkg: int4 }),
+			unit("Child", { child: int4 }, "keyed"),
+			unit.sealed("Package", { pkg: int4 }, "keyed"),
 			mutable(Sitting),
 			mutable(Extended),
 			mutable(Mark),

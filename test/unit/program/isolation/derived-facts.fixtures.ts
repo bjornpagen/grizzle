@@ -26,7 +26,7 @@ const T = relation("T", { package: int4, id: int4, x: int4 }, ["package", "id"])
 /** A row of a package beside T's at the same id: the value y it states. */
 const U = relation("U", { package: int4, id: int4, y: int4 }, ["package", "id"])
 
-const base = schema("DerivedFacts", [T, U], [unit("Package", { package: int4 })])
+const base = schema("DerivedFacts", [T, U], [unit("Package", { package: int4 }, "keyed")])
 
 /**
  * Each id of a package with T's value and U's: a join within one package at a key of each relation it reads, so the

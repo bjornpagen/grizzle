@@ -47,7 +47,7 @@ const baseOf = (mutability: Mutability) => {
 			counted(on(Member, "o"), fin(Owner, "members")),
 			counted(on(Line, "o"), fin(Owner, "lines")),
 			ordered(on(Line, "sheet", "at"), fin(Sheet, "count")),
-			...(mutability === "mutable" ? [unit("Owners", { o: Id }), mutable(Owner)] : [])
+			...(mutability === "mutable" ? [unit("Owners", { o: Id }, "keyed"), mutable(Owner)] : [])
 		]
 	)
 	return { base, Owner, Member, Sheet, Line }

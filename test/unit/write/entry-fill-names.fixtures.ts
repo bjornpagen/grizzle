@@ -49,7 +49,7 @@ export const statementsOf = (field: ContextFieldName, head: HeadName): ReadonlyA
 	const base: AnySchema = schema(
 		`EntryFillNames_${field}`,
 		[T],
-		[unit("Doc", { doc: int4 }), mutable(T)]
+		[unit("Doc", { doc: int4 }, "keyed"), mutable(T)]
 	)
 	const headField = head === "apart" ? "y" : `Session_${field}`
 	const entry = queryOver(base).rule((r: RuleValue) => {

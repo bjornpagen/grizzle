@@ -57,7 +57,7 @@ const probes = (name: string) => {
 	const base = schema(
 		name,
 		[Doc, Tag],
-		[unit("DocAt", { doc: int4 }), mutable(Doc), key(on(Doc, "org", "words"))]
+		[unit("DocAt", { doc: int4 }, "keyed"), mutable(Doc), key(on(Doc, "org", "words"))]
 	)
 	const docs = query(base).rule((r) => {
 		const { doc, org, words, owner } = v(Doc, "d")

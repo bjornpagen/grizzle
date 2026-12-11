@@ -127,7 +127,7 @@ export const maxIdentifierBytes = namedatalen - 1
  *   `<schema>__<name>` (a role's schema and policies take its role's), or a name grizzle fixes (`check` for a domain's
  *   CHECK, the per-schema singletons `__ledger` with its key and check, its files `__ledger_files` with their key,
  *   check and foreign key, its head `__ledger_head` with its key, check and foreign key,
- *   `__refuse`, `__borrow`, `__now`, `__now_moved` and
+ *   `__refuse`, `__borrow`, `__borrow_escalating`, `__now`, `__now_moved` and
  *   `__snapshot_guard`). The declaration rules make each one-to-one in its
  *   namespace: declared names are compared by their conversions (`DeclaredNamespace`, every namespace of declared
  *   names: the schema's relations, rosters and domains, each relation's or view's columns, each table's row checks,
@@ -2527,6 +2527,18 @@ export const identity = Object.freeze({
 	/** The function a call's borrows take their locks by, in the order it is handed them (write/borrow/function.ts). */
 	borrow: (): Identity<"borrow"> =>
 		mint("borrow", [], ["borrow"], "the borrow function", readable("__borrow")),
+	/**
+	 * The function a call that borrows an escalating kind takes its locks by, a kind's own lock in place of its keys past
+	 * the call's budget (write/borrow/function.ts).
+	 */
+	borrowEscalating: (): Identity<"borrowEscalating"> =>
+		mint(
+			"borrowEscalating",
+			[],
+			["borrow", "escalating"],
+			"the escalating borrow function",
+			readable("__borrow_escalating")
+		),
 	/**
 	 * The one reading of the database's clock every stamp and every clock's guard reads, moved only for a session whose
 	 * login holds EXECUTE on it, which only the owner grants (physical/ddl/clock.ts).

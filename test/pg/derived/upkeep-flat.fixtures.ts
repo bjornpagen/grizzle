@@ -52,7 +52,7 @@ const End = relation("End", { ...sitting, k: natural, at: int8 }, ["child", "sta
 const Sittings = schema(
 	"UpkeepFlat",
 	[Visit, Suspension, Presented, End],
-	[unit("Learner", { child: int4 })]
+	[unit("Learner", { child: int4 }, "keyed")]
 )
 
 /**
@@ -333,7 +333,7 @@ const OpenSittings = schema(
 	"LostFlat",
 	[OpenVisit, OpenSuspension, OpenEnd, OpenPresented, Cohort],
 	[
-		unit("Learner", { child: int4 }),
+		unit("Learner", { child: int4 }, "keyed"),
 		mutable(OpenVisit),
 		mutable(OpenSuspension),
 		mutable(OpenEnd),
@@ -641,7 +641,7 @@ const EndEnd = relation("End", { ...sitting, k: natural, at: int8 }, ["child", "
 const EndSittings = schema(
 	"EndFlat",
 	[EndVisit, EndEnd],
-	[unit("Learner", { child: int4 }), mutable(EndVisit), mutable(EndEnd)]
+	[unit("Learner", { child: int4 }, "keyed"), mutable(EndVisit), mutable(EndEnd)]
 )
 
 /**
@@ -776,7 +776,7 @@ const Stretch = relation("Stretch", { child: int4, part: int4, n: int4 }, ["chil
 const ClockParts = schema(
 	"ClockFlat",
 	[Clock, Stretch],
-	[unit("Learner", { child: int4 }), mutable(Clock)]
+	[unit("Learner", { child: int4 }, "keyed"), mutable(Clock)]
 )
 
 /** Whether Ahead's rule matches the clock first, as ledger's ClockAhead does, or the stretch. */

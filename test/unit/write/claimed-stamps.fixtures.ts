@@ -52,8 +52,8 @@ const Base = schema(
 	[SignIn, Session],
 	[
 		contained(on(Session, "user", "at"), on(SignIn, "user", "at")),
-		unit("User", { user: int4 }),
-		unit("Token", { token: int4 })
+		unit("User", { user: int4 }, "keyed"),
+		unit("Token", { token: int4 }, "keyed")
 	]
 )
 /** The session's user, the User its claims bind. */

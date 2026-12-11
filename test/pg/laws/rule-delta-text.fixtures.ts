@@ -19,7 +19,7 @@ import type { RawSession } from "#test/support/substrate/session.ts"
 /** A document's measurements, each a float. */
 const M = relation("M", { doc: int4, at: int4, x: float8 }, ["doc", "at"])
 
-const Base = schema("delta_text", [M], [unit("Document", { doc: int4 })])
+const Base = schema("delta_text", [M], [unit("Document", { doc: int4 }, "keyed")])
 
 /**
  * M's measurements by document: a projection no wider than the document's unit, whose upkeep would re-derive a

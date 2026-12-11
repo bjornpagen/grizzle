@@ -96,8 +96,8 @@ const build = (name: string) =>
 			mutable(Tag),
 			mutable(Asm),
 			mutable(Place),
-			unit("Body", { doc: int8 }),
-			unit("Assembly", { a: int8 })
+			unit("Body", { doc: int8 }, "keyed"),
+			unit("Assembly", { a: int8 }, "keyed")
 		]
 	)
 

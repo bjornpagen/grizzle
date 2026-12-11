@@ -47,7 +47,7 @@ const Bench = relation("Bench", { pupil: int4, slot: int4, cap: int4, open: int4
 	"slot"
 ])
 
-const learner = unit("Learner", { child: int4 })
+const learner = unit("Learner", { child: int4 }, "keyed")
 
 /**
  * The laws of each shape, over Presence and its seat, the seat a Seat of the presence's child or a Bench of the pupil
@@ -117,7 +117,7 @@ const schemaOf = (shape: Shape) => {
 				[Presence, Bench],
 				[
 					learner,
-					unit("Pupil", { pupil: int4 }),
+					unit("Pupil", { pupil: int4 }, "keyed"),
 					mutable(Presence),
 					mutable(Bench),
 					contained(on(Presence, "child", "slot"), on(Bench, "pupil", "slot")),

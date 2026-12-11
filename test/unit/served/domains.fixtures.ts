@@ -203,7 +203,7 @@ const loginOf = (c: TextDomainCase) => {
 			judgeOne,
 			countOne
 		],
-		[unit("Items", { item: int4 }), mutable(Out)]
+		[unit("Items", { item: int4 }, "keyed"), mutable(Out)]
 	)
 	/**
 	 * The items whose codes `judge` gives, a stored definition of its rows that finds none of their fields, in the unit

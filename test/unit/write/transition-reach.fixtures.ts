@@ -21,7 +21,7 @@ export const Box = schema(
 	"Reach",
 	[Sitting, Sign, Mark],
 	[
-		unit("Learner", { child: Child }),
+		unit("Learner", { child: Child }, "keyed"),
 		counted(on(Mark, "child"), fin(Sitting, "n")),
 		mutable(Sitting),
 		mutable(Sign),

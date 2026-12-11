@@ -51,7 +51,7 @@ const Pair = relation("Pair", { k: int4, v: int4, c: int4 }, ["k"])
 const pairC = key(on(Pair, "c"))
 
 /** The schema of Pair, with its candidate key on c, mutable inside the unit of its k. */
-const Small = schema("Small", [Pair], [pairC, unit("Ks", { k: int4 }), mutable(Pair)])
+const Small = schema("Small", [Pair], [pairC, unit("Ks", { k: int4 }, "keyed"), mutable(Pair)])
 
 type Category = "put" | "delete" | "insert"
 

@@ -86,7 +86,7 @@ const build = (name: string) =>
 	schema(
 		name,
 		[Item, Note, Tag, Coded, Anchor],
-		[unit("Note", { id: int8 }), mutable(Note), key(on(Coded, "code"))]
+		[unit("Note", { id: int8 }, "keyed"), mutable(Note), key(on(Coded, "code"))]
 	)
 
 interface Options extends Readonly<Record<string, unknown>> {

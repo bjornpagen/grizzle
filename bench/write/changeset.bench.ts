@@ -72,7 +72,7 @@ const relations = { Account, Pending, Entry } as const
 /** The ledger: Account, which a credit puts, and Pending, which a post deletes, open in the unit of their id. */
 const build = (name: string) =>
 	schema(name, Rec.values(relations), [
-		unit("Id", { id: int8 }),
+		unit("Id", { id: int8 }, "keyed"),
 		mutable(Account),
 		mutable(Pending)
 	])

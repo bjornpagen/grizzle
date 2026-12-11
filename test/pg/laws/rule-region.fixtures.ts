@@ -50,7 +50,7 @@ const regionSchema = (judged: Judged) => {
 			const Base = schema(
 				"ProbedRegion",
 				[T],
-				[mutable(T), unit("Row", { package: int4, id: int4 })]
+				[mutable(T), unit("Row", { package: int4, id: int4 }, "keyed")]
 			)
 			const Stated = derived(
 				"Stated",

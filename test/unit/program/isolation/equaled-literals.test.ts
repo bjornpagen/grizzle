@@ -73,7 +73,11 @@ const Item = relation(
 )
 
 /** Item open in its unit, keyed by id. */
-const Items = schema("EqualedLiterals", [Item], [unit("Item", { id: int4 }), mutable(Item)])
+const Items = schema(
+	"EqualedLiterals",
+	[Item],
+	[unit("Item", { id: int4 }, "keyed"), mutable(Item)]
+)
 
 /** The case's login: one role, its one member deleting Item at the call's id and at the case's literal. */
 const loginOf = (literal: Literal) => {

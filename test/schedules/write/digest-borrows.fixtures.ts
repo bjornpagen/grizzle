@@ -49,8 +49,8 @@ export const digests = (name: string) => {
 		[T, R, Gate],
 		[
 			contained(on(R, "h"), on(T, "x")),
-			unit("Docs", { x: sha256 }),
-			unit("Refs", { b: int4 }),
+			unit("Docs", { x: sha256 }, "keyed"),
+			unit("Refs", { b: int4 }, "keyed"),
 			mutable(T),
 			mutable(R)
 		]

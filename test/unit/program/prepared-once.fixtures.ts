@@ -47,7 +47,12 @@ const Plain = relation("Plain", { id: Id, note }, ["id"])
 const Levels = schema(
 	"PreparedOnce",
 	[Room, Hold, Plain],
-	[unit("Rooms", { room: Id }), unit("Plains", { id: Id }), mutable(Hold), mutable(Plain)]
+	[
+		unit("Rooms", { room: Id }, "keyed"),
+		unit("Plains", { id: Id }, "keyed"),
+		mutable(Hold),
+		mutable(Plain)
+	]
 )
 
 /** The programs a role's workload may hold, each with the relation it writes. */

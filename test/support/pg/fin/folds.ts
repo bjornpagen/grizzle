@@ -120,8 +120,8 @@ const standingRules = (standing: Standing, relations: ReadonlyArray<AnyRelation>
 	standing === "mutable"
 		? [
 				...Arr.map(relations, (r) => mutable(r)),
-				unit("Holder", { id: int4 }),
-				unit("Membership", { member: int4 })
+				unit("Holder", { id: int4 }, "keyed"),
+				unit("Membership", { member: int4 }, "keyed")
 			]
 		: []
 

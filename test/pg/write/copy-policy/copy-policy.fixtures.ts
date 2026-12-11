@@ -36,7 +36,7 @@ export const showsAt = (name: string) => {
 		[
 			counted(on(Ticket, "id"), fin(Show, "tickets")),
 			contained(on(Ticket, "id", "showName"), on(Show, "id", "name")),
-			unit("Shows", { id: int4 }),
+			unit("Shows", { id: int4 }, "keyed"),
 			mutable(Show),
 			mutable(Ticket)
 		]

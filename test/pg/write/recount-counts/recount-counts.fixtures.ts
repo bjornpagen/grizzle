@@ -15,7 +15,7 @@ const Member = relation("Member", { id: int8, name: int8 }, ["id", "name"])
 export const Recounted = schema(
 	"Recounted",
 	[Owner, Member],
-	[unit("Owner", { id: int8 }), mutable(Owner), counted(on(Member, "id"), fin(Owner, "n"))]
+	[unit("Owner", { id: int8 }, "keyed"), mutable(Owner), counted(on(Member, "id"), fin(Owner, "n"))]
 )
 
 /**

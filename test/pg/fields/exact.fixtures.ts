@@ -35,7 +35,7 @@ const notOne = check("NotOne", Doubled, (d) => Logic.ne(Num.add(d.count, d.count
 export const Exact = schema(
 	"Exact",
 	[Ledger, Doubled],
-	[notOne, mutable(Ledger), unit("Entry", { id: int4 })]
+	[notOne, mutable(Ledger), unit("Entry", { id: int4 }, "keyed")]
 )
 
 /** Every ledger row, its generated twice among its fields. */

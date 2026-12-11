@@ -62,7 +62,7 @@ const workStanding = [
 /** The queue schema, Work, Wanted and Leased open in the unit of an item's key. */
 export const queueSchema = (name: string) =>
 	schema(name, Rec.values(Queue.relations), [
-		unit("Item", { key: Digest }),
+		unit("Item", { key: Digest }, "keyed"),
 		mutable(QueueWork),
 		mutable(Wanted),
 		mutable(Leased),

@@ -51,7 +51,7 @@ const Link = relation("Link", { child: Name, at: int4, to: int4 }, ["child", "at
 const base = schema(
 	"HiddenUnitClaims",
 	[CoachOf, Link],
-	[unit("Learner", { child: Name }), key(on(Link, "at"))]
+	[unit("Learner", { child: Name }, "keyed"), key(on(Link, "at"))]
 )
 const Session = context.claims("Session", { sub: Name })
 

@@ -19,7 +19,7 @@ const Note = relation("Note", { account: Id, at: natural, body: bytea, label: by
 	"account",
 	"at"
 ])
-const Book = unit.sealed("Book", { account: Id })
+const Book = unit.sealed("Book", { account: Id }, "keyed")
 const Notes = schema("Notes", [Note], [Book])
 
 /** Every note counted, as a derived relation the installation stores (no copy of Note: its count is no field of Note),

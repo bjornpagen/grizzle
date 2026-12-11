@@ -42,7 +42,7 @@ const Content = schema(
 	"ImportUpkeep",
 	[Node, Named],
 	[
-		unit.sealed("Package", { package: i }),
+		unit.sealed("Package", { package: i }, "keyed"),
 		contained(on(Named, "package", "path", "start"), on(Node, "package", "path", "start"))
 	]
 )

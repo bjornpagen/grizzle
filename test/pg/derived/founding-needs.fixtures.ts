@@ -41,7 +41,7 @@ const Tag = relation(
 const Content = schema(
 	"FoundingNeeds",
 	[Item, Part, Tag],
-	[unit.sealed("Package", { package: int4 })]
+	[unit.sealed("Package", { package: int4 }, "keyed")]
 )
 
 /** Each item's parts: a join of Item and Part, which needs a row of each at a package to derive one there. */

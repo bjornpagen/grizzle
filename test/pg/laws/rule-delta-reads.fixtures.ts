@@ -27,7 +27,7 @@ const T = relation("T", { doc: int4, at: int4, kind: int4, b: int4 }, ["doc", "a
 /** The rows of a document a stored relation keeps those of one kind of, each of a kind. */
 const U = relation("U", { doc: int4, at: int4, kind: int4 }, ["doc", "at"])
 
-const Base = schema("delta_selection", [T, U], [unit("Document", { doc: int4 })])
+const Base = schema("delta_selection", [T, U], [unit("Document", { doc: int4 }, "keyed")])
 
 /** T and U, which rule-log.fixtures.ts writes through. */
 export const selectionRelations = [T, U] as const

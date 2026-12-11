@@ -1014,7 +1014,7 @@ const Session = relation("Session", { id: int4, doc: int4 }, ["id"])
 const NestBase = schema(
 	"judge_nested",
 	[NestNode, Doc, Session],
-	[unit("Docs", { doc: int4 }), mutable(NestNode), mutable(Doc)]
+	[unit("Docs", { doc: int4 }, "keyed"), mutable(NestNode), mutable(Doc)]
 )
 
 /** A rule reading Node at `kind`. */

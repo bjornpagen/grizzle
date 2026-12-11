@@ -43,6 +43,7 @@ import type {
 import type { LockTable, SqlStatement } from "#compiler/sql/ast.ts"
 import { printObjectName } from "#compiler/sql/print.ts"
 import { type Reach, ReachOf, type WriteEvent } from "#compiler/sql/reach.ts"
+import { transactionLocks } from "#compiler/write/borrow/function.ts"
 import type { ServableWrite } from "#compiler/write/program/served.ts"
 
 /**
@@ -184,6 +185,23 @@ const frameEntries = (
 		}
 	}
 }
+
+/**
+ * The reserve of a call of the served write `write` (runtime/write/flight.ts ServedWrite `reserve`): the entries of the
+ * server's lock table its transaction may hold beside its borrows, which the escalating borrow function keeps the
+ * call's borrows under max_locks_per_transaction less (write/borrow/function.ts): the relations a session's first call
+ * locks, its seal's among them, as lockedRelations counts them (`compiledLocks`), any of which may stand in the shared
+ * table rather than a fast-path slot, where its group of slots is full or a strong lock of its hash partition moved it
+ * there (lock.c FastPathTransferRelationLocks), a declared function it reaches locking none of the installation's; and
+ * the server's own locks of a transaction (write/borrow/function.ts transactionLocks).
+ */
+export const writeReserve = (
+	graph: PlannedGraph,
+	session: PlannedSession,
+	write: ServableWrite
+): number =>
+	compiledLocks(graph, session, walkedOf(graph, session, writeCall(write), "first", "every"))
+		.total + transactionLocks
 
 /** One call of a served write (see the header): its statements and its read-backs sent behind them. */
 export const writeCall = (write: ServableWrite): PlannedCall => ({
@@ -817,6 +835,18 @@ export const lockedRelations = (
 	call: PlannedCall
 ): LockedRelations => {
 	const walk = walkedOf(graph, session, call, "warm", "every")
+	const compiled = compiledLocks(graph, session, walk)
+	const [first, ...rest] = [...walk.declared].toSorted(compareStrings)
+	return first === undefined
+		? { kind: "counted", ...compiled }
+		: { kind: "partial", compiled, functions: [first, ...rest] }
+}
+
+/**
+ * The relations `walk` reaches with every index of each and, where it writes one, its TOAST relations, and each table
+ * the fence locks, alone, with the entries of the lock table they hold (`lockedRelations`).
+ */
+const compiledLocks = (graph: PlannedGraph, session: PlannedSession, walk: Walk): CompiledLocks => {
 	const reached = walk.relations
 	const relations = [
 		...[...reached].map(([relation, access]): LockedRelation => {
@@ -835,14 +865,7 @@ export const lockedRelations = (
 			.filter((relation) => !reached.has(relation))
 			.map((relation): LockedRelation => ({ relation, indexes: 0, toast: 0 }))
 	].toSorted((a, b) => compareStrings(a.relation, b.relation))
-	const compiled: CompiledLocks = {
-		relations,
-		total: relations.reduce((sum, r) => sum + 1 + r.indexes + r.toast, 0)
-	}
-	const [first, ...rest] = [...walk.declared].toSorted(compareStrings)
-	return first === undefined
-		? { kind: "counted", ...compiled }
-		: { kind: "partial", compiled, functions: [first, ...rest] }
+	return { relations, total: relations.reduce((sum, r) => sum + 1 + r.indexes + r.toast, 0) }
 }
 
 /**

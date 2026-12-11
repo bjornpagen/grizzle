@@ -10,6 +10,7 @@
  */
 import { mapNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
 import type { Advice } from "#compiler/core/advice.ts"
+import { compareStrings } from "#compiler/core/order.ts"
 import { type Prepared, prepared } from "#compiler/core/prepared.ts"
 import type { Codebook } from "#compiler/ir/codes.ts"
 import type { NeededInput } from "#compiler/ir/needs.ts"
@@ -115,6 +116,11 @@ export interface ServedWrite {
 	readonly binding: Binding
 	readonly immediate: WriteImmediate
 	readonly ranks: ReadonlyArray<LockRank>
+	/**
+	 * The entries of the server's lock table one call's transaction holds beside its borrows (program/planned.ts
+	 * writeReserve), which its borrow statement hands the escalating borrow function (write/borrow/function.ts).
+	 */
+	readonly reserve: number
 	readonly statements: ReadonlyArray<ServedStatement>
 	/**
 	 * The statements one call sends inside its transaction, its frame aside (BEGIN, the prologue and COMMIT), as the compiler states them (write/program/served.ts projectWrite): each of its statements once, its
@@ -202,6 +208,8 @@ export type FlightStatement =
  */
 export interface FlightWrite {
 	readonly params: ReadonlyArray<CallerParamDecl>
+	/** How one call holds the server's lock table (CallLocks). */
+	readonly locks: CallLocks
 	readonly binding: Binding
 	readonly immediate: WriteImmediate
 	readonly prepared: PreparedBinding
@@ -216,6 +224,20 @@ export interface FlightWrite {
 	readonly outcome: OutcomeContext
 }
 
+/**
+ * How one call of a write holds the server's lock table (PostgreSQL 19 lock.c, max_locks_per_transaction entries for
+ * every backend): `reserve`, the entries its transaction holds beside its borrows (ServedWrite `reserve`), and `bulk`,
+ * the declared bulk units it borrows (ir/desc.ts UnitBorrows `bulk`, its LockRank `escalates`), in name order. Its borrow
+ * statement takes each bulk unit's own lock shared before its n keys while `(n + 1) × bulk.length <= M - reserve - P`,
+ * M the server's max_locks_per_transaction and P the keys it takes of its other units, else that unit's lock exclusive
+ * alone (write/borrow/function.ts): a loader keeps each call's keys of each bulk unit within that bound
+ * (adapter/migrate/locks.ts bulkKeys) so no call of it escalates.
+ */
+export interface CallLocks {
+	readonly reserve: number
+	readonly bulk: ReadonlyArray<string>
+}
+
 /** A served write as an application runs it under the installation's codes, closed table and patterns: its binding's
  * closures, each placeholder with its encoder (runtime/lower/slots.ts writeSlotOf), each written relation with its facts'
  * identity. */
@@ -225,7 +247,7 @@ export const loadWrite = (
 	closed: ClosedTable,
 	patterns: PatternReads
 ): FlightWrite => {
-	const slotOf = writeSlotOf(codes, served.ranks)
+	const slotOf = writeSlotOf(codes, served.ranks, served.reserve)
 	const loaded = (form: ServedWriteForm): FlightForm =>
 		Object.freeze({ text: form.text, paramSlots: Object.freeze(form.params.map(slotOf)) })
 	const loadedParted = (form: ServedPartedForm): PartedFlight =>
@@ -257,6 +279,14 @@ export const loadWrite = (
 	}
 	return Object.freeze({
 		params: served.params,
+		locks: Object.freeze({
+			reserve: served.reserve,
+			bulk: Object.freeze(
+				served.ranks
+					.flatMap((r) => (r.escalates === 1n && r.lock.kind === "unit" ? [r.lock.unit] : []))
+					.toSorted(compareStrings)
+			)
+		}),
 		binding: served.binding,
 		immediate: served.immediate,
 		prepared: prepareBinding(served.binding, served.params, codes, closed, patterns),

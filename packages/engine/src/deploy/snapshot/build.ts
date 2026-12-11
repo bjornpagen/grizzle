@@ -1859,7 +1859,8 @@ const derivedForm = <S>(d: SnapshotDerived, units: Units<S>): FormRecord<Snapsho
 	borrows: {
 		order: {
 			ranked: d.borrows.order.ranked.map((l): BorrowLock => ({ ...l })),
-			classes: codesForm(d.borrows.order.classes)
+			classes: codesForm(d.borrows.order.classes),
+			escalable: d.borrows.order.escalable.map((l): BorrowLock => ({ ...l }))
 		},
 		writes: d.borrows.writes.map((w) => ({
 			relation: w.relation,

@@ -78,7 +78,7 @@ const Note = relation("Note", { doc: int4, no: int4, seen: int4 }, ["doc", "no"]
 
 /** The schema and roles of a case: `member`'s put and delete of the Notes a Visit has seen, and Visit's writers. */
 const worldOf = (c: Case) => {
-	const Seen = schema("Seen", [Visit, Note], [unit("Docs", { doc: int4 }), mutable(Note)])
+	const Seen = schema("Seen", [Visit, Note], [unit("Docs", { doc: int4 }, "keyed"), mutable(Note)])
 	const visited = query(Seen).rule((r) => {
 		const { doc, no, seen } = v(Note, "note")
 		return r

@@ -22,7 +22,7 @@ const schemaOf = (name: string) =>
 		name,
 		[Attempt, Graded],
 		[
-			unit("Learner", { child: int4 }),
+			unit("Learner", { child: int4 }, "keyed"),
 			contained(on(Graded, "child", "n"), on(Attempt, "child", "n"))
 		]
 	)

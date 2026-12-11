@@ -37,7 +37,7 @@ export type Reached = `${Fold} over ${Over}`
 
 const Part = relation("Part", { number: int4, start: int4, size: int4 }, ["number", "start"])
 
-const Base = schema("StoredKeysBase", [Part], [unit.sealed("Book", { number: int4 })])
+const Base = schema("StoredKeysBase", [Part], [unit.sealed("Book", { number: int4 }, "keyed")])
 
 /** Part's starts of a positive size: no copy of Part's key (storage.ts copiedRelation), so stored. */
 const Start = derived(

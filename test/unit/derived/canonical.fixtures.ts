@@ -17,7 +17,7 @@ import { decodedQuery } from "#test/support/fixtures/ir/desc.ts"
 const Doc = relation("Doc", { doc: int4, at: int4, v: int4 }, ["doc", "at"])
 const Note = relation("Note", { doc: int4, at: int4, body: str.regex("^.*$", "su") }, ["doc", "at"])
 const Link = relation("Link", { doc: int4, at: int4, toDoc: int4, toAt: int4 }, ["doc", "at"])
-const documentUnit = unit("Document", { doc: int4 })
+const documentUnit = unit("Document", { doc: int4 }, "keyed")
 
 const base = schema("CanonicalForms", [Doc, Note, Link], [documentUnit])
 

@@ -20,7 +20,11 @@ const Link = relation("Link", { doc: int4, at: int4, toAt: int4 }, ["doc", "at"]
 const Mark = relation("Mark", { doc: int4, at: int4, n: int4, v: int4 }, ["doc", "at", "n"])
 
 /** The base: the places, links and marks, in the unit of the place, the stored relation's own unit. */
-const base = schema("DeltaSolved", [Doc, Link, Mark], [unit("Place", { doc: int4, at: int4 })])
+const base = schema(
+	"DeltaSolved",
+	[Doc, Link, Mark],
+	[unit("Place", { doc: int4, at: int4 }, "keyed")]
+)
 
 /**
  * A derived relation's definition, one rule, stored at the place by its checked delta form:

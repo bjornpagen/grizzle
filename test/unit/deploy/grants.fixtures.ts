@@ -126,7 +126,7 @@ const built = (
 	const owned = (l: Parameters<typeof loginDescOf>[0]): OwnedLogin =>
 		succeeded(ownLogin(defined(loginDescOf(l), "a login built by login(...)")))
 	if (v.third === "C") {
-		const root = schema("Worlds", [A, B, C], [unit("Entity", { id: Id })])
+		const root = schema("Worlds", [A, B, C], [unit("Entity", { id: Id }, "keyed")])
 		const Listing = derived(
 			"Listing",
 			query(root).rule((r) => {
@@ -170,7 +170,7 @@ const built = (
 				: [desk]
 		}
 	}
-	const root = schema("Worlds", [A, B], [unit("Entity", { id: Id })])
+	const root = schema("Worlds", [A, B], [unit("Entity", { id: Id }, "keyed")])
 	const Listing = derived(
 		"Listing",
 		query(root).rule((r) => {

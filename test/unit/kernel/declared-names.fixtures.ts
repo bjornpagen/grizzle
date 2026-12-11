@@ -421,7 +421,12 @@ const Shade = closed.unordered("Shade", ["Light", "Dark"])
 /** What a derived relation and a query entry read: Paint, in a unit of its id, so a definition over its rows that keeps
  * the id sits in that unit and a table may store it. */
 const Paint = relation("Paint", { id: int4, n: int4, shade: closedId(Shade) }, ["id"])
-const Paints = schemaBuilder("Paints", [Shade, Paint], [unit("Painting", { id: int4 })], [])
+const Paints = schemaBuilder(
+	"Paints",
+	[Shade, Paint],
+	[unit("Painting", { id: int4 }, "keyed")],
+	[]
+)
 
 /**
  * The Paints of n at least 0, a selection of Paint's rows and so no copy of them (analysis/derived/storage.ts

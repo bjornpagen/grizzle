@@ -37,7 +37,7 @@ const writerOf = (name: string) => {
 		name,
 		[Account, Person, Mail, Post],
 		[
-			unit("Person", { person: int4 }),
+			unit("Person", { person: int4 }, "keyed"),
 			mutable(Mail),
 			mutable(Post),
 			key(on(Mail, "mail")),

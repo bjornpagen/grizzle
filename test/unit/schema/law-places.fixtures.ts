@@ -76,7 +76,7 @@ export const placedOf = (place: LawPlace): Placed => {
 			return held({ mark: Mark }, [Mark])
 		}
 		case "a sealed unit":
-			return units(law(placedEntry, unit.sealed("Learner", { child: int4 })))
+			return units(law(placedEntry, unit.sealed("Learner", { child: int4 }, "keyed")))
 	}
 }
 

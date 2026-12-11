@@ -156,8 +156,8 @@ const schemaOf = (shape: Shape, version: "first" | "second") => {
 		[T, U, W, Tier, TierRank, TierNext, Cap],
 		probed
 			? [
-					unit("Document", { doc: int4 }),
-					unit("Ws", { wdoc: int4 }),
+					unit("Document", { doc: int4 }, "keyed"),
+					unit("Ws", { wdoc: int4 }, "keyed"),
 					mutable(T),
 					mutable(U),
 					mutable(W)

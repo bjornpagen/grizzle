@@ -49,7 +49,7 @@ const Picked = schema(
 	"Picked",
 	[Doc, Shelf, Node],
 	[
-		unit("Owner", { id: Id }),
+		unit("Owner", { id: Id }, "keyed"),
 		mutable(Doc),
 		mutable(Shelf),
 		counted(on(Node, "shelf"), fin(Shelf, "nodes")),

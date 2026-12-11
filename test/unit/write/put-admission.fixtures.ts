@@ -135,8 +135,8 @@ const schemaOf = (name: string): AnySchema =>
 		name,
 		[Visit, Flag, Note, Tag, Shelf, Item],
 		[
-			unit("Doc", { doc: int4 }),
-			unit("Board", { flag: int4 }),
+			unit("Doc", { doc: int4 }, "keyed"),
+			unit("Board", { flag: int4 }, "keyed"),
 			mutable(Flag),
 			counted(on(Item, "doc"), fin(Shelf, "items")),
 			mutable(Note),

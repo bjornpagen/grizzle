@@ -131,7 +131,7 @@ const Base = schema(
 	"CheckCost",
 	[Node, Decl, Dcl, Card, Typed, Bind],
 	[
-		unit("Doc", { pkg: int4, path: int4 }),
+		unit("Doc", { pkg: int4, path: int4 }, "keyed"),
 		mutable(Node),
 		contained(
 			on(
@@ -988,7 +988,7 @@ const naming = {
 const Manifest = schema(
 	"NamingFill",
 	[ManifestNode, RecordNode, Attribute, HrefPath, ListedDocument],
-	[unit.sealed("Package", { pkg: int4 })]
+	[unit.sealed("Package", { pkg: int4 }, "keyed")]
 )
 
 /** A resource's type, by its place: its `type` attribute's value, as pantry's resourceTypes (attributeCodes). */

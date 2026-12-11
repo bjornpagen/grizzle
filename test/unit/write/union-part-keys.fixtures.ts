@@ -62,8 +62,8 @@ const Base = schema(
 	"union_part_keys",
 	[Account, Clock, Budget, Stretch],
 	[
-		unit("Learner", { child: int8 }),
-		unit("User", { user: int8 }),
+		unit("Learner", { child: int8 }, "keyed"),
+		unit("User", { user: int8 }, "keyed"),
 		mutable(Account),
 		mutable(Clock),
 		mutable(Budget),

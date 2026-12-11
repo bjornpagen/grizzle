@@ -142,10 +142,10 @@ export const claimsAt = (name: string) => {
 			Presented
 		],
 		[
-			unit("Learner", { child: Child }),
-			unit("Account", { clerk: Name }),
-			unit("Coaching", { coach: Name }),
-			unit("Roster", { class: Name }),
+			unit("Learner", { child: Child }, "keyed"),
+			unit("Account", { clerk: Name }, "keyed"),
+			unit("Coaching", { coach: Name }, "keyed"),
+			unit("Roster", { class: Name }, "keyed"),
 			numberKey,
 			contained(on(SittingEvent, "child", "number"), on(Assignment, "child", "number")),
 			contained(on(Invalidation, "child", "number"), on(Assignment, "child", "number")),

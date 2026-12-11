@@ -52,7 +52,7 @@ const Node = relation("Node", { package: i, path: i, start: i, kind: closedId(Ki
 const Content = schema(
 	"FoundingBound",
 	[Kind, DeclarationKind, Node],
-	[unit.sealed("Package", { package: i })]
+	[unit.sealed("Package", { package: i }, "keyed")]
 )
 
 /**

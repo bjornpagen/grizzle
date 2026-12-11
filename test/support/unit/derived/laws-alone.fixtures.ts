@@ -109,7 +109,11 @@ export const lawsAloneSchemaOf = (c: LawsAloneCase): FixtureSchema => {
 	const base = schema(
 		"LawsAlone",
 		[Doc, Note],
-		[c.founding === "sealed" ? unit.sealed("Document", document) : unit("Document", document)]
+		[
+			c.founding === "sealed"
+				? unit.sealed("Document", document, "keyed")
+				: unit("Document", document, "keyed")
+		]
 	)
 	const Held = derived(
 		heldName,

@@ -36,7 +36,7 @@ const build = (name: string) =>
 		name,
 		[Latest, Stay],
 		[
-			unit("Child", { child: int8 }),
+			unit("Child", { child: int8 }, "keyed"),
 			mutable(Latest),
 			mutable(Stay),
 			check("Ticked", Latest, (l) => Logic.ge(l.tick, 0n))

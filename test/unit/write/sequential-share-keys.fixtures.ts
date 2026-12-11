@@ -123,8 +123,8 @@ const Base = schema(
 	"sequential_share_keys",
 	[Account, Clock, Budget, Win, Stretch, Bank, Lap],
 	[
-		unit("Learner", { child: int8 }),
-		unit("User", { user: int8 }),
+		unit("Learner", { child: int8 }, "keyed"),
+		unit("User", { user: int8 }, "keyed"),
 		mutable(Account),
 		mutable(Clock),
 		mutable(Budget),

@@ -33,7 +33,7 @@ const Latest = relation(
 
 /** Latest, mutable, in the unit of its child. */
 const build = (name: string) =>
-	schema(name, [Latest], [unit("Child", { child: int8 }), mutable(Latest)])
+	schema(name, [Latest], [unit("Child", { child: int8 }, "keyed"), mutable(Latest)])
 
 type Schema = ReturnType<typeof build>
 

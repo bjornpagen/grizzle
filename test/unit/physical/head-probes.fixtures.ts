@@ -72,11 +72,11 @@ const relationsOf = (key: Key): ReadonlyArray<AnyRelation> => {
 const unitOf = (key: Key) => {
 	switch (key) {
 		case "int4":
-			return unit("U", { s: int4 })
+			return unit("U", { s: int4 }, "keyed")
 		case "text":
-			return unit("U", { s: word })
+			return unit("U", { s: word }, "keyed")
 		case "pair":
-			return unit("U", { s: int4, t: word })
+			return unit("U", { s: int4, t: word }, "keyed")
 	}
 }
 

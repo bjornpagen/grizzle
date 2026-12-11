@@ -65,7 +65,7 @@ const P = relation("P", { s: int8, variable: int8, value: float8 }, ["s", "varia
 export const Facts = schema(
 	"Facts",
 	[Proj, Rec, U, I, Arm, P],
-	[mutable(I), mutable(Arm), mutable(P), unit("Sample", { s: int8 })]
+	[mutable(I), mutable(Arm), mutable(P), unit("Sample", { s: int8 }, "keyed")]
 )
 
 /** A parameter relation's facts whole, each at the call's snapshot: `gone`'s, a deletion's member. */

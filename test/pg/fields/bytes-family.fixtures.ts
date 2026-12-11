@@ -124,7 +124,7 @@ export const Files = schema(
 		ordered(on(Member, "owner", "at"), fin(Owner, "members")),
 		mutable(Owner),
 		mutable(Member),
-		unit("File", { owner: Id })
+		unit("File", { owner: Id }, "keyed")
 	]
 )
 

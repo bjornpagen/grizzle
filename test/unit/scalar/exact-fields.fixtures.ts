@@ -179,7 +179,7 @@ export const declaredSchema = (
 const Plain = relation("Plain", { id: int4, a: int8, b: int8, m: money, n: money }, ["id"])
 
 /** The plain schema, the level a derived relation over Plain extends: Plain in a unit of its id. */
-const PlainSchema = schema("Exact", [Plain], [unit("Plains", { id: int4 })])
+const PlainSchema = schema("Exact", [Plain], [unit("Plains", { id: int4 }, "keyed")])
 
 /**
  * A level extending PlainSchema with a stored derived relation `Summed`, keyed by `id`, whose head `x` is `carrier`'s exact

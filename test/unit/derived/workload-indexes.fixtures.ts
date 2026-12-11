@@ -32,7 +32,7 @@ import { asDrafted, type CompileOver } from "#test/support/migrate/kit.ts"
  * the installation stores it (analysis/derived/storage.ts).
  */
 const Entry = relation("Entry", { account: Id, at: natural, budget: Cents }, ["account", "at"])
-const Book = unit.sealed("Book", { account: Id })
+const Book = unit.sealed("Book", { account: Id }, "keyed")
 const Books = schema("Books", [Entry], [Book])
 
 /** Each account's entries, counted, and their budgets summed. */

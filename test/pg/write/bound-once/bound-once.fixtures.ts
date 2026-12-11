@@ -19,7 +19,7 @@ export const Item = relation("Item", { box: int4, id: int4 }, ["box", "id"])
 export const Mark = relation("Mark", { box: int4, id: int4 }, ["box", "id"])
 export const Log = relation("Log", { box: int4, id: int4 }, ["box", "id"])
 
-export const Once = schema("BoundOnce", [Item, Mark, Log], [unit("Box", { box: int4 })])
+export const Once = schema("BoundOnce", [Item, Mark, Log], [unit("Box", { box: int4 }, "keyed")])
 
 /** The box every case's rows stand in. */
 const box = 1

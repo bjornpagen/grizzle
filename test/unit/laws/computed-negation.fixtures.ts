@@ -63,7 +63,7 @@ const schemaOf = (c: Case) => {
 	const Base = schema(
 		"computed_negation",
 		[Demand, Key],
-		c.mutable ? [unit("Child", { child: Name }), mutable(Key)] : []
+		c.mutable ? [unit("Child", { child: Name }, "keyed"), mutable(Key)] : []
 	)
 	const Demanded = derived(
 		"Demanded",

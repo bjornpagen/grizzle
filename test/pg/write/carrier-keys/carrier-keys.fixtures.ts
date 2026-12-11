@@ -56,8 +56,8 @@ const build = (name: string) =>
 			mutable(Owner),
 			mutable(Item),
 			mutable(Fixed),
-			unit("Owner", { owner: int4 }),
-			unit("Row", { id: int4 })
+			unit("Owner", { owner: int4 }, "keyed"),
+			unit("Row", { id: int4 }, "keyed")
 		]
 	)
 

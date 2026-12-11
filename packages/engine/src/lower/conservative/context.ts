@@ -60,6 +60,7 @@ import type {
 	NestedRowsParamSlot,
 	OwnParamSlot,
 	LockParamSlot,
+	ReserveParamSlot,
 	RelationColumn,
 	RelationParamSlot,
 	ScalarParamSlot
@@ -721,11 +722,22 @@ export class StatementParams<in out Own extends OwnParamSlot> {
 /** The placeholders of one write statement: its declared parameters', its member slots' and its nested rows' arrays,
  * and its lock kinds' facts. */
 export class WriteParams extends StatementParams<
-	MemberParamSlot | NestedRowsParamSlot | LockParamSlot
+	MemberParamSlot | NestedRowsParamSlot | LockParamSlot | ReserveParamSlot
 > {
 	readonly #members = new Map<ParamId, NonEmptyReadonlyArray<MemberParamSlot>>()
 	readonly #nested = new TextsMap<NonEmptyReadonlyArray<NestedRowsParamSlot>>()
 	readonly #locks: Array<LockParamSlot> = []
+	readonly #reserve = new Lazy<ReserveParamSlot>()
+
+	/** The placeholder of the write's reserve, cast to bigint, one in the statement (ReserveParamSlot). */
+	reserve(): Expr {
+		return slotParam(
+			this.#reserve.read(() =>
+				this.own((number): ReserveParamSlot => ({ kind: "reserve", placeholder: "value", number }))
+			),
+			types.bigint
+		)
+	}
 
 	/** The placeholder of the lock kind `lock`'s fact `fact`, cast to bigint, one per kind and fact in the statement
 	 * (LockParamSlot). */

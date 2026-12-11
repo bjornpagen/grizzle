@@ -106,9 +106,9 @@ export const LedgerSchema = schema(
 	[
 		key(on(BookEntry, "code")),
 		contained(on(BookEntry, "book"), on(Book, "id")),
-		unit("Row", { id: Id }),
-		unit("Counters", { name: label }),
-		unit("Owned", { owner: Id }),
+		unit("Row", { id: Id }, "keyed"),
+		unit("Counters", { name: label }, "keyed"),
+		unit("Owned", { owner: Id }, "keyed"),
 		mutable(Status),
 		mutable(Counter),
 		mutable(Tag)

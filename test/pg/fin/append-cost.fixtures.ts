@@ -61,9 +61,9 @@ const build = (name: string) =>
 			mutable(Doc),
 			mutable(Line),
 			mutable(Group),
-			unit("Doc", { doc: int8 }),
-			unit("Line", { line: int8 }),
-			unit("Group", { grp: int8 })
+			unit("Doc", { doc: int8 }, "keyed"),
+			unit("Line", { line: int8 }, "keyed"),
+			unit("Group", { grp: int8 }, "keyed")
 		]
 	)
 

@@ -63,7 +63,7 @@ const Bounds = relation("Bounds", { key: int4, before: Before2100, after: After2
 export const Clock = schema(
 	"Clock",
 	[Wanted, Stamp, Mark, Bounds],
-	[unit("Batch", { batch: int4 })]
+	[unit("Batch", { batch: int4 }, "keyed")]
 )
 
 type Unit = "micros" | "millis"

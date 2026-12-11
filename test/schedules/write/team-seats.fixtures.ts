@@ -36,7 +36,7 @@ const seats = (squad: boolean) => (name: string) => {
 		name,
 		[Team, Seat, Gate],
 		[
-			...(squad ? [unit("Squad", { team: int4 })] : []),
+			...(squad ? [unit("Squad", { team: int4 }, "keyed")] : []),
 			contained(on(Seat, "crew"), on(Team, "team"))
 		]
 	)

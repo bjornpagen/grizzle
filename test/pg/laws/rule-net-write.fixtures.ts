@@ -87,8 +87,8 @@ const Base = schema(
 		mutable(A),
 		mutable(R),
 		mutable(Q),
-		unit("Package", { package: Path }),
-		unit("Pack", { pack: Path })
+		unit("Package", { package: Path }, "keyed"),
+		unit("Pack", { pack: Path }, "keyed")
 	]
 )
 

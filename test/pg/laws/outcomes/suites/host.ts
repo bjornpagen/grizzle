@@ -100,7 +100,7 @@ const distinct = check("Distinct", Account, (x) => Logic.ne(x.from, x.to))
 const Accounts = schema(
 	"Accounts",
 	[Tier, Rate, Account],
-	[positive, withinRate, distinct, mutable(Account), unit("Holder", { id: Id })]
+	[positive, withinRate, distinct, mutable(Account), unit("Holder", { id: Id }, "keyed")]
 )
 
 /** The vectors an account's two fields hold: east in both, or east and north. */

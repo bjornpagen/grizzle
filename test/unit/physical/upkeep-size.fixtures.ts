@@ -106,7 +106,7 @@ const Link = relation("Link", { doc: int4, at: int4, toDoc: int4, toAt: int4 }, 
 const base = schema(
 	"upkeep_size",
 	[N, T, Link, compile],
-	[unitBuilder("Document", { doc: int4 }, false, [])],
+	[unitBuilder("Document", { doc: int4 }, false, "keyed", [])],
 	[]
 )
 

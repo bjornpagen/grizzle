@@ -137,7 +137,7 @@ import {
 } from "#compiler/sql/build.ts"
 import { wholeViewAlias } from "#compiler/sql/naming.ts"
 import { joinedReach, type Reach } from "#compiler/sql/reach.ts"
-import { borrowFunction } from "#compiler/write/borrow/function.ts"
+import { borrowFunction, escalatingBorrowFunction } from "#compiler/write/borrow/function.ts"
 import { fieldColumns } from "#compiler/write/defined.ts"
 import { composedAlone, renderMembership, renderProbes } from "#compiler/write/entry/render.ts"
 import { endColumns } from "#compiler/write/family/statements.ts"
@@ -1838,7 +1838,12 @@ const addRole = (
 	}
 	appendAll(privileges, grants)
 	privileges.push(grant(["EXECUTE"], { kind: "FUNCTION", names: [refusalFunction(b.schema)] }))
-	privileges.push(grant(["EXECUTE"], { kind: "FUNCTION", names: [borrowFunction(b.schema)] }))
+	privileges.push(
+		grant(["EXECUTE"], {
+			kind: "FUNCTION",
+			names: [borrowFunction(b.schema), escalatingBorrowFunction(b.schema)]
+		})
+	)
 	privileges.push(
 		grant(["EXECUTE"], {
 			kind: "FUNCTION",

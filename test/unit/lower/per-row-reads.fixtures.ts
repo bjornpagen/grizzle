@@ -69,7 +69,13 @@ const judgedSchema = () => {
 	const Base = schema(
 		"per_row_judges",
 		[T, U, V],
-		[unit("Ks", { k: int4 }), unit("Us", { u: int4 }), mutable(T), mutable(U), mutable(V)]
+		[
+			unit("Ks", { k: int4 }, "keyed"),
+			unit("Us", { u: int4 }, "keyed"),
+			mutable(T),
+			mutable(U),
+			mutable(V)
+		]
 	)
 	const J = derived(
 		"J",

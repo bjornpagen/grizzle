@@ -32,7 +32,7 @@ const build = (name: string) =>
 		[Room, Stay],
 		[
 			counted(on(Stay, "room"), fin(Room, "n")),
-			unit("Hall", { room: int4 }),
+			unit("Hall", { room: int4 }, "keyed"),
 			mutable(Room),
 			mutable(Stay)
 		]

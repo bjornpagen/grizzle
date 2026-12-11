@@ -242,7 +242,7 @@ export const setsSchema = (version: "first" | SetChange) => {
  */
 export const runnerSchema = (withOnes: boolean) => {
 	const T = api.relation("T", { doc: int4, at: int4, a: int4, b: int4 }, ["doc", "at"])
-	const Base = api.schema("runner_advice", [T], [api.unit("Document", { doc: int4 })])
+	const Base = api.schema("runner_advice", [T], [api.unit("Document", { doc: int4 }, "keyed")])
 	const Ones = api.derived(
 		"Ones",
 		query(Base).rule((r) => {

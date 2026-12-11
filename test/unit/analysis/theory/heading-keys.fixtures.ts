@@ -104,7 +104,7 @@ const baseOf = (holding: Holding) =>
 	schema(
 		"HeadingKeysBase",
 		[Own, Carried],
-		holding === "stored" ? [unit.sealed("Book", { number: int4 })] : []
+		holding === "stored" ? [unit.sealed("Book", { number: int4 }, "keyed")] : []
 	)
 
 /** Start's heading: the columns every arm delivers, an int4 each, or an aggregate's count as its generation. */

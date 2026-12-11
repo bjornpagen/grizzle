@@ -50,7 +50,7 @@ export const Typed = relation(
  */
 const Seed = relation("Seed", { slot: int4, id: Id }, ["slot"])
 
-export const Fixture = schema("ApiErrors", [Typed, Seed], [unit("Seeded", { slot: int4 })])
+export const Fixture = schema("ApiErrors", [Typed, Seed], [unit("Seeded", { slot: int4 }, "keyed")])
 
 const seed = "00000000-0000-4000-8000-000000000001"
 

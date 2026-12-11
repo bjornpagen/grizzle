@@ -52,9 +52,9 @@ const Probed = schema(
 		mutable(Child),
 		mutable(Tag),
 		mutable(Other),
-		unit("R", { root: int4 }),
-		unit("P", { parent: int4 }),
-		unit("O", { id: int4 })
+		unit("R", { root: int4 }, "keyed"),
+		unit("P", { parent: int4 }, "keyed"),
+		unit("O", { id: int4 }, "keyed")
 	]
 )
 

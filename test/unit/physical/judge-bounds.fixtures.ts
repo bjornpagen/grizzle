@@ -36,8 +36,8 @@ const learnerRelations = [RS, IS, TS, TV, TU, TE, SG, TB] as const
  * rule reads the rows of two units, or several of one, and is probed.
  */
 const Base = schema("Bounds", learnerRelations, [
-	unit("Sitting", { child: int4, stage: int4 }),
-	unit("Item", { child: int4, n: int4 }),
+	unit("Sitting", { child: int4, stage: int4 }, "keyed"),
+	unit("Item", { child: int4, n: int4 }, "keyed"),
 	...Arr.map(learnerRelations, (t) => mutable(t))
 ])
 

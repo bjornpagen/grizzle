@@ -41,7 +41,11 @@ import { asDrafted, compilation } from "#test/support/migrate/kit.ts"
 /** A session's items: the chain's source. */
 const Item = relation("Item", { session: int4, k: int8, v: int8 }, ["session", "k"])
 
-const Base = schema("DefinitionAnalyses", [Item], [unit.sealed("Session", { session: int4 })])
+const Base = schema(
+	"DefinitionAnalyses",
+	[Item],
+	[unit.sealed("Session", { session: int4 }, "keyed")]
+)
 
 /** Every item: the chain's bottom. */
 const items = queryOver(Base).rule((r: RuleValue) => {

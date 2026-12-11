@@ -42,7 +42,7 @@ export const clockSchemaOf = (c: Pick<ClockCase, "owner">, name: string) => {
 		[Top, C],
 		[
 			counted(on(C, "u"), fin(Top, "n")),
-			...(c.owner === "mutable" ? [unit("U", { u: int4 }), mutable(Top)] : [])
+			...(c.owner === "mutable" ? [unit("U", { u: int4 }, "keyed"), mutable(Top)] : [])
 		]
 	)
 	return {

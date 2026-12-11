@@ -20,6 +20,7 @@ import {
 	type TermDesc,
 	termText,
 	type TransitionDesc,
+	type UnitBorrows,
 	type UnitFieldDesc
 } from "#compiler/ir/desc.ts"
 import { isNaturalDesc } from "#compiler/scalar/natural.ts"
@@ -351,7 +352,7 @@ export const raceBuilder = <R>(relation: R, extra: ReadonlyArray<unknown>): Race
 }
 
 /**
- * The admission core of unit(...): a name, and a heading of at least one field, each a value type a key holds, its
+ * The admission core of unit(...): a name; a heading of at least one field, each a value type a key holds, its
  * caller's: no field grizzle or PostgreSQL writes, since the unit's fields lead the primary keys of its members, whose
  * callers state them. Which relations sit under it, and the rules every unit keeps beside the others, are ownership's
  * (schema/own.ts ownUnits).
@@ -360,13 +361,17 @@ const admitUnit = (
 	name: unknown,
 	heading: unknown,
 	sealed: boolean,
+	borrows: unknown,
 	extra: ReadonlyArray<unknown>
 ): StatementDesc => {
 	const builder = sealed ? "unit.sealed" : "unit"
 	const label = `${builder} ${typeof name === "string" ? name : "?"}`
 	const unitName = requireName(name, label, "a unit's name")
 	if (extra.length > 0) {
-		throw malformed(label, `${builder}(name, heading): two arguments`)
+		throw malformed(label, `${builder}(name, heading, borrows): three arguments`)
+	}
+	if (borrows !== "keyed" && borrows !== "bulk") {
+		throw malformed(label, 'how its calls borrow it, "keyed" or "bulk"')
 	}
 	if (!isPlainRecord(heading)) {
 		throw malformed(label, "a heading, a record of field descriptors")
@@ -393,13 +398,14 @@ const admitUnit = (
 		name: unitName,
 		heading: fields,
 		sealed,
+		borrows,
 		loc: builderLoc(label, [unitName, "unit"])
 	})
 }
 
 /**
- * unit(name, heading) and unit.sealed(name, heading): the value holds its name, a frozen copy of its heading, and
- * whether it is sealed at founding, as its builder states it.
+ * unit(name, heading, borrows) and unit.sealed(name, heading, borrows): the value holds its name, a frozen copy of its
+ * heading, whether it is sealed at founding and how its calls borrow it, as its builder states them.
  */
 export const unitBuilder = <
 	const Name extends string,
@@ -409,10 +415,11 @@ export const unitBuilder = <
 	name: Name,
 	heading: Heading,
 	sealed: Sealed,
+	borrows: UnitBorrows,
 	extra: ReadonlyArray<unknown>
 ): Unit<Name, Heading, Sealed> => {
-	const desc = admitUnit(name, heading, sealed, extra)
-	return ownedStatement({ kind: "unit", name, heading: frozenCopy(heading), sealed }, desc)
+	const desc = admitUnit(name, heading, sealed, borrows, extra)
+	return ownedStatement({ kind: "unit", name, heading: frozenCopy(heading), sealed, borrows }, desc)
 }
 
 /**

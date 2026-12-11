@@ -235,7 +235,7 @@ const paletteOf = (hues: Hues) => {
 		Stroke,
 		relations: [Hue, Glow, Swatch, Dab, Stroke],
 		statements: [
-			unit("Palette", { hue }),
+			unit("Palette", { hue }, "keyed"),
 			dabs,
 			fold(dabs, Monoid.max, on(Dab, "hue", "swatch", "shade"), on(Swatch, "hue", "id", "peak")),
 			fold(dabs, Monoid.or, on(Dab, "hue", "swatch", "marks"), on(Swatch, "hue", "id", "seen")),

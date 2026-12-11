@@ -194,6 +194,7 @@ import { SourceLoc } from "#compiler/core/loc.ts"
 import { compareStrings } from "#compiler/core/order.ts"
 import type { TablePrivilege } from "#compiler/core/privilege.ts"
 import { rosterCodes } from "#compiler/ir/cells.ts"
+import type { UnitBorrows } from "#compiler/ir/desc.ts"
 import type { StatedStatement } from "#compiler/schema/own.ts"
 
 /**
@@ -4305,8 +4306,8 @@ const classOf = (classes: LockClasses, lock: BorrowLock): number | undefined => 
 
 /**
  * The facts of `lock` under `order` (core/certificate.ts LockOrder), each as the int8 a statement reads of it
- * (lower/conservative/types.ts LockFact): its class field (write/borrow/lock.ts classPrefix) and its rank; none where
- * the order does not hold it.
+ * (lower/conservative/types.ts LockFact): its class field (write/borrow/lock.ts classPrefix), its rank, and whether
+ * it escalates, 1 or 0; none where the order does not hold it.
  */
 export const lockFacts = (
 	order: LockOrder,
@@ -4317,7 +4318,11 @@ export const lockFacts = (
 	const lockClass = classOf(order.classes, lock)
 	return rank < 0 || lockClass === undefined
 		? undefined
-		: { prefix: classPrefix(lockClass), rank: BigInt(rank) }
+		: {
+				prefix: classPrefix(lockClass),
+				rank: BigInt(rank),
+				escalates: escalatesByClass(order)[lockClass] === true ? 1n : 0n
+			}
 }
 
 /**
@@ -4331,6 +4336,33 @@ export const ranksByClass = (order: LockOrder): ReadonlyArray<number> => {
 			? defined(rank.get(slot.handle), "a rank of every kind the classes number")
 			: order.ranked.length
 	)
+}
+
+/**
+ * The lock kinds a call may escalate, in name order: each unit of `units` declared bulk (unit(name, heading, "bulk"), ir/desc.ts
+ * UnitBorrows `bulk`), by its name (lockName). A call borrowing such a kind takes its kind's own lock
+ * (write/borrow/lock.ts kindOfId) shared before its keys, or exclusive in their place where its keys pass its budget
+ * (write/borrow/function.ts), so no call holds more of the server's lock table than max_locks_per_transaction however
+ * many keys it borrows. Every other unit, a derived unit and a series take their keys alone, as many as the call
+ * states or finds.
+ */
+export const escalableKinds = (
+	units: ReadonlyMap<string, { readonly borrows: UnitBorrows }>
+): ReadonlyArray<BorrowLock> =>
+	[...units.entries()]
+		.filter(([, u]) => u.borrows === "bulk")
+		.map(([unit]) => unit)
+		.toSorted(compareStrings)
+		.map((unit): BorrowLock => ({ kind: "unit", unit }))
+
+/**
+ * Whether each class of `order` (core/certificate.ts LockOrder) escalates, by class: a live class's kind's place among
+ * its escalable kinds (LockOrder `escalable`), a hole's never, which no lock is of. The borrow function reads it
+ * (write/borrow/function.ts BorrowLimits).
+ */
+export const escalatesByClass = (order: LockOrder): ReadonlyArray<boolean> => {
+	const names = new Set(order.escalable.map(lockName))
+	return order.classes.map((slot) => slot.kind === "live" && names.has(slot.handle))
 }
 
 /**
@@ -4353,7 +4385,7 @@ export const installationOrder = (
 			}>
 		}
 		readonly owned: {
-			readonly units: ReadonlyMap<string, unknown>
+			readonly units: ReadonlyMap<string, { readonly borrows: UnitBorrows }>
 			readonly statements: ReadonlyArray<StatedStatement>
 		}
 	},
@@ -4383,6 +4415,10 @@ export const installationOrder = (
 					.filter((lock) => !placed.has(lockName(lock)))
 					.toSorted((a, b) => compareStrings(lockName(a), lockName(b)))
 			]
-			return Result.map(lockClasses(history, ranked), (classes) => ({ ranked, classes }))
+			return Result.map(lockClasses(history, ranked), (classes) => ({
+				ranked,
+				classes,
+				escalable: escalableKinds(model.owned.units)
+			}))
 		}
 	)

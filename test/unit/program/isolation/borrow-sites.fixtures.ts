@@ -62,8 +62,8 @@ export const caseGen: Gen<Case> = (s) =>
 		: { kind: "sitting", session: s.draw(element(SESSIONS)) }
 
 /** A child's unit, and a package's. */
-const Learner = unit("Learner", { child: int4 })
-const Package = unit("Package", { package: int4 })
+const Learner = unit("Learner", { child: int4 }, "keyed")
+const Package = unit("Package", { package: int4 }, "keyed")
 
 /**
  * A sitting's login: TestSession (child, stage, package), the package a learner's stage delivers, keyed by child first

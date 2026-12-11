@@ -31,7 +31,11 @@ const Session = relation("Session", { child: int4, s: int4 }, ["child", "s"])
 const Answer = relation("Answer", { child: int4, s: int4, n: int4 }, ["child", "s", "n"])
 
 /** The three relations, closed, each in the learner's unit: a write inserts, and the judge probes its rules key by key. */
-const Base = schema("UpkeepBound", [Enrolled, Session, Answer], [unit("Learner", { child: int4 })])
+const Base = schema(
+	"UpkeepBound",
+	[Enrolled, Session, Answer],
+	[unit("Learner", { child: int4 }, "keyed")]
+)
 
 /**
  * Each session's last answer: stored (analysis/derived/storage.ts), its definition unit-local in the learner's unit and
@@ -291,7 +295,7 @@ const Shown = relation("Shown", { child: int4, s: int4, at: int4 }, ["child", "s
 const Moment = relation("Moment", { child: int4, s: int4, at: int4 }, ["child", "s", "at"])
 
 /** The two relations, closed, each in the learner's unit. */
-const RangeBase = schema("RangeBound", [Shown, Moment], [unit("Learner", { child: int4 })])
+const RangeBase = schema("RangeBound", [Shown, Moment], [unit("Learner", { child: int4 }, "keyed")])
 
 /** Whether a range's rule matches the item shown first, as ledger's presentedRanges does, or the moment. */
 type RangeOrder = "shown first" | "moment first"

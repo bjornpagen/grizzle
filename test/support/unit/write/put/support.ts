@@ -79,10 +79,10 @@ const shopRelations = {
 } as const
 
 const shopLaws = [
-	unit("Row", { id: Id }),
-	unit("Seats", { no: int8 }),
-	unit("Pairs", { a: Id }),
-	unit("Counters", { name: label }),
+	unit("Row", { id: Id }, "keyed"),
+	unit("Seats", { no: int8 }, "keyed"),
+	unit("Pairs", { a: Id }, "keyed"),
+	unit("Counters", { name: label }, "keyed"),
 	mutable(Stock),
 	mutable(Seat),
 	mutable(Code),

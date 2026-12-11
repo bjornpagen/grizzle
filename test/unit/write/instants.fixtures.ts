@@ -29,8 +29,8 @@ export const Clocks = schema(
 		contained(on(Orphan, "user", "at"), on(SignIn, "user", "at")),
 		contained(on(Orphan, "user", "at"), on(Visit, "user", "at")),
 		contained(on(Chain, "user", "s"), on(SignIn, "user", "at")),
-		unit("User", { user: int4 }),
-		unit("Token", { token: int4 }),
+		unit("User", { user: int4 }, "keyed"),
+		unit("Token", { token: int4 }, "keyed"),
 		mutable(SignIn),
 		mutable(Visit),
 		mutable(Session)

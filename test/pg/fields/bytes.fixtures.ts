@@ -168,7 +168,7 @@ export const Blob = relation("Blob", { id: int4, shelf: int4, body: bytea }, ["s
 export const Blobs = schema(
 	"Bytes",
 	[Shelf, Blob],
-	[mutable(Blob), unit("OnShelf", { shelf: int4 })]
+	[mutable(Blob), unit("OnShelf", { shelf: int4 }, "keyed")]
 )
 
 /** Every bytes value with its shelf. */

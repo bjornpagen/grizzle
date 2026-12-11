@@ -161,7 +161,7 @@ const declaredIn = (declared: ReadonlyArray<KeyField>) => (name: string) => {
 		"shelf",
 		...declared
 	])
-	const s = schema(name, [Item], [unit("Shelf", { shelf: int4 }), mutable(Item)])
+	const s = schema(name, [Item], [unit("Shelf", { shelf: int4 }, "keyed"), mutable(Item)])
 	const all = query(s).rule((r) => {
 		const { shelf, a, b, c, note } = v(Item, "item")
 		return r.match(Item, { shelf, a, b, c, note }).find({ shelf, a, b, c, note })

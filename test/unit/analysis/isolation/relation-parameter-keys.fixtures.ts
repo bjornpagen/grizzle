@@ -93,7 +93,7 @@ const Mark = relation("Mark", { k: int8, a: int8, t: int8 }, ["k", "a", "t"])
 const Base = schema(
 	"relation_parameter_keys",
 	[Kind, Base2, Lex, Of, Glob, Doc, Attr, Decl, Ref, Mark],
-	[unit.sealed("U", { k: int8 })]
+	[unit.sealed("U", { k: int8 }, "keyed")]
 )
 
 /**

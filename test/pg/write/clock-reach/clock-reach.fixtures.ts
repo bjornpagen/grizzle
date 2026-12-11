@@ -16,7 +16,7 @@ import { noDeclarations } from "#test/support/migrate/kit.ts"
 /** The installation under the schema name `name`. */
 export const visitsAt = (name: string) => {
 	const Visit = relation("Visit", { learner: int4, at: instant, kind: int4 }, ["learner", "at"])
-	const base = schema(name, [Visit], [unit("Learner", { learner: int4 }), mutable(Visit)])
+	const base = schema(name, [Visit], [unit("Learner", { learner: int4 }, "keyed"), mutable(Visit)])
 	const ones = query(base).rule((r) => {
 		const { learner, at, kind } = v(Visit, "c")
 		return r

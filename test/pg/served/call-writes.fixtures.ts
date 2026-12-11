@@ -60,7 +60,11 @@ const grade = fn("grade", {
 
 /** The schema of a case under `name`: the base, and the level of Open and grade over it. */
 const gradingSchema = (name: string) => {
-	const base = schema(name, [Session, Line, Attempt, Value], [unit("Sitting", { session: int4 })])
+	const base = schema(
+		name,
+		[Session, Line, Attempt, Value],
+		[unit("Sitting", { session: int4 }, "keyed")]
+	)
 	const Open = derived(
 		"Open",
 		query(base).rule((r) => {

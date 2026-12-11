@@ -59,7 +59,7 @@ const build = (name: string) =>
 		[
 			contained(on(Member, "grp"), on(Grp, "id")),
 			contained(on(Grp, "lead"), on(Member, "id")),
-			unit("Member", { id: int8 }),
+			unit("Member", { id: int8 }, "keyed"),
 			mutable(Member)
 		]
 	)

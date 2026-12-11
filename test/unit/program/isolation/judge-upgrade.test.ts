@@ -70,7 +70,7 @@ const Outcome = relation("Outcome", { child: int4, stage: int4, at: int4, variab
 const gate = 1
 const stop = 2
 
-const Ledger = schema("JudgeUpgrade", [Session, Outcome], [unit("Child", { child: int4 })])
+const Ledger = schema("JudgeUpgrade", [Session, Outcome], [unit("Child", { child: int4 }, "keyed")])
 /** The steps of the outcomes of variable `code`. */
 const runsOf = (code: number) =>
 	query(Ledger).rule((r) => {

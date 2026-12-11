@@ -585,8 +585,8 @@ const roundingSchemas = (
 					on(Owner, "owner", "total")
 				),
 				mutable(Owner),
-				unit("Holder", { id: int4 }),
-				unit("Owner", { owner: int4 })
+				unit("Holder", { id: int4 }, "keyed"),
+				unit("Owner", { owner: int4 }, "keyed")
 			] as const)
 		],
 		[
@@ -600,8 +600,8 @@ const roundingSchemas = (
 					on(Owner, "owner", "total")
 				),
 				mutable(Owner),
-				unit("Holder", { id: int4 }),
-				unit("Owner", { owner: int4 })
+				unit("Holder", { id: int4 }, "keyed"),
+				unit("Owner", { owner: int4 }, "keyed")
 			] as const)
 		]
 	]

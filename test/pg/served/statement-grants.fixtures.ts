@@ -74,7 +74,7 @@ const buildOf =
 		const base = schema(
 			name,
 			[SessionRole, Account, Grant],
-			[unit("Org", { id: int4 }), mutable(Account), mutable(Grant)]
+			[unit("Org", { id: int4 }, "keyed"), mutable(Account), mutable(Grant)]
 		)
 		const Session = context.claims("Session", { id: int4, role: closedId(SessionRole) })
 		const contexts = [Session]

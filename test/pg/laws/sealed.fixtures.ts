@@ -37,8 +37,8 @@ const Note = relation("Note", { sheet: int4, line: int4 }, ["sheet", "line"])
 const sheetsShape = (name: string, sealedUnit: boolean) => {
 	const relations = { Sheet, Cover, Cell, Note } as const
 	const declared = sealedUnit
-		? unit.sealed("Sheet", { sheet: int4 })
-		: unit("Sheet", { sheet: int4 })
+		? unit.sealed("Sheet", { sheet: int4 }, "keyed")
+		: unit("Sheet", { sheet: int4 }, "keyed")
 	const base = schema(name, [Sheet, Cover, Cell, Note], [declared])
 	const writer = role(base, "writer", relations, {
 		writes: { Sheet: "insert", Cover: "insert", Cell: "insert", Note: "insert" },

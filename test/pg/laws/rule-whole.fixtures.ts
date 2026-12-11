@@ -285,8 +285,8 @@ const judgeSchema = (judge: Judge, shape: ShapeKey) => {
 						mutable(Node),
 						mutable(Expr),
 						mutable(Tag),
-						unit("Document", { doc: int4 }),
-						unit("Started", { start: int4 })
+						unit("Document", { doc: int4 }, "keyed"),
+						unit("Started", { start: int4 }, "keyed")
 					]
 				: [])
 		]

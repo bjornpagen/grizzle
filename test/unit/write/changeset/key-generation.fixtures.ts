@@ -59,7 +59,7 @@ const Bucket = relation.generated("Bucket", { a: int4, b: int4, v: int4 }, ["b",
 }))
 
 /** The schema of Bucket alone, mutable inside the unit of its b. */
-const Keyed = schema("Keyed", [Bucket], [unit("Bs", { b: int4 }), mutable(Bucket)])
+const Keyed = schema("Keyed", [Bucket], [unit("Bs", { b: int4 }, "keyed"), mutable(Bucket)])
 
 /** A fact of Bucket as its caller states it: its written fields, no key generation. */
 type BucketFact = { readonly a: number; readonly b: number; readonly v: number }

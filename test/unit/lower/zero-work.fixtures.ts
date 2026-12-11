@@ -189,7 +189,7 @@ export const workCaseGen: Gen<WorkCase> = (source) => {
 export const statementsOf = (c: WorkCase): ReadonlyArray<SqlStatement> => {
 	const R = relation("R", { k: int8, g: int8, x: c.type.field }, ["k"])
 	const S = relation("S", { k: int8, x: c.type.field }, ["k"])
-	const Values = schema("Values", [R, S], [unit("Ks", { k: int8 }), mutable(R)])
+	const Values = schema("Values", [R, S], [unit("Ks", { k: int8 }, "keyed"), mutable(R)])
 	const at = `the ${c.shape} over ${c.type.name}`
 	/** The statements of the query the rules build, shaped by `shaped` (a take, an order) before it compiles. */
 	const readShaped = (
@@ -332,7 +332,7 @@ const F = relation(
 	},
 	["k"]
 )
-const Floats = schema("Floats", [F], [unit("Ks", { k: int8 }), mutable(F)])
+const Floats = schema("Floats", [F], [unit("Ks", { k: int8 }, "keyed"), mutable(F)])
 
 /** The statements an argument case compiles to: its grouped aggregate's read under both lowerings. */
 export const argumentStatementsOf = (c: ArgumentCase): ReadonlyArray<SqlStatement> => {

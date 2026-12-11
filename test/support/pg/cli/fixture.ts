@@ -278,7 +278,11 @@ export const worlds = (name: string) => {
 	const base = schema(
 		name,
 		[Doc, Note],
-		[mutable(Doc), contained(on(Note, "doc"), on(Doc, "doc")), unit("Document", { doc: Id })]
+		[
+			mutable(Doc),
+			contained(on(Note, "doc"), on(Doc, "doc")),
+			unit("Document", { doc: Id }, "keyed")
+		]
 	)
 	const mine = query(base).rule((r) => {
 		const { id, doc, author } = v(Note, "note")
@@ -350,7 +354,7 @@ export const crossing = (name: string, stage: "repinned" | "followed up") => {
 	)
 	const Note = relation("Note", { item: ItemId, text: str.regex("^[a-z]{1,16}$") }, ["item"])
 	const base = schema(name, stage === "followed up" ? [Kind, Item, Note] : [Kind, Item], [
-		unit("Item", { id: ItemId }),
+		unit("Item", { id: ItemId }, "keyed"),
 		mutable(Item)
 	])
 	const weights = query(base).rule((r) => {

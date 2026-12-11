@@ -37,8 +37,8 @@ export const Sequenced = schema(
 	[
 		items,
 		fold(items, Monoid.sum, on(Item, "owner", "x"), on(Owner, "id", "total")),
-		unit("Owner", { id: Id }),
-		unit("Items", { owner: Id }),
+		unit("Owner", { id: Id }, "keyed"),
+		unit("Items", { owner: Id }, "keyed"),
 		mutable(Owner),
 		mutable(Item)
 	]

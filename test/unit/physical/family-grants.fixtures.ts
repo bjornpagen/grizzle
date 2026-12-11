@@ -81,7 +81,7 @@ export const schemaOf = (mutability: Mutability) =>
 		fold(items, Monoid.sum, on(Item, "store", "qty"), on(Store, "id", "stock")),
 		contained(on(Item, "store", "region"), on(Store, "id", "region")),
 		slots,
-		unit("Row", { id: Id }),
+		unit("Row", { id: Id }, "keyed"),
 		...(mutability.Store ? [mutable(Store), mutable(Item)] : []),
 		...(mutability.Shelf ? [mutable(Shelf)] : [])
 	])

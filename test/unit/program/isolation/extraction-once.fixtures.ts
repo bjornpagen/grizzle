@@ -18,7 +18,7 @@ const Seen = relation("Seen", { k: int4, v: int4 }, ["k"])
 const stored = { Gate, Pub, Seen } as const
 
 /** A reader's unit: each row of Seen is a reader's, at its k, so the learner's insert borrows Reader at its k. */
-const Reader = unit("Reader", { k: int4 })
+const Reader = unit("Reader", { k: int4 }, "keyed")
 
 /** G3's fenced shape, one published relation: what a learner sees is published, each sighting under its reader. */
 const Fenced = schema("ExtractionOnce", Rec.values(stored), [

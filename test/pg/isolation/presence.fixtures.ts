@@ -61,7 +61,11 @@ const stretch = 3_000_000n
  * stage they name, an insertion into the range key, an exact repeat of a stored window its unchanged.
  */
 const presenceShape = (name: string) => {
-	const base = schema(name, [Presence], [unit("Learner", { child: LearnerId }), mutable(Presence)])
+	const base = schema(
+		name,
+		[Presence],
+		[unit("Learner", { child: LearnerId }, "keyed"), mutable(Presence)]
+	)
 	const learner = role(
 		base,
 		"learner",

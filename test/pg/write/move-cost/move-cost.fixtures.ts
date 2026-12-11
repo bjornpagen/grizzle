@@ -76,11 +76,11 @@ const build = (name: string) =>
 			mutable(Shelf),
 			mutable(Book),
 			mutable(Line),
-			unit("Owner", { owner: int4 }),
-			unit("Item", { id: int4 }),
-			unit("Shelf", { shelf: int4 }),
-			unit("Book", { book: int4 }),
-			unit("Line", { line: int4 })
+			unit("Owner", { owner: int4 }, "keyed"),
+			unit("Item", { id: int4 }, "keyed"),
+			unit("Shelf", { shelf: int4 }, "keyed"),
+			unit("Book", { book: int4 }, "keyed"),
+			unit("Line", { line: int4 }, "keyed")
 		]
 	)
 

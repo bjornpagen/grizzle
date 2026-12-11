@@ -41,7 +41,7 @@ const Session = relation("Session", { child: i, n: i, package: i, path: i, stage
 	"child",
 	"n"
 ])
-const Package = unit.sealed("Package", { package: i })
+const Package = unit.sealed("Package", { package: i }, "keyed")
 const Content = schema(
 	"DerivedKeyOrder",
 	[Node, Session],

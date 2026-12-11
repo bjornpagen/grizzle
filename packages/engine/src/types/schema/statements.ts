@@ -111,16 +111,18 @@ export interface Race<R> {
 }
 
 /**
- * unit(name, heading): a unit, the key a family of rows sits under, each value of it one lock. Every stored relation
+ * unit(name, heading, borrows): a unit, the key a family of rows sits under, each value of it one lock. Every stored relation
  * whose primary key leads with the heading's fields, by name and type in order, sits under it. `Sealed` is whether it
- * is sealed at founding, unit.sealed(name, heading): every row under it at a key is inserted by the one transaction
- * that founds it there.
+ * is sealed at founding, unit.sealed(name, heading, borrows): every row under it at a key is inserted by the one transaction
+ * that founds it there. `borrows` is how its calls borrow it: each key alone, or, a bulk unit (unit(name, heading, "bulk"),
+ * unit.sealed(name, heading, "bulk")), escalating to the unit's own lock past a call's budget.
  */
 export interface Unit<Name extends string, Heading, Sealed extends boolean> {
 	readonly kind: "unit"
 	readonly name: Name
 	readonly heading: Heading
 	readonly sealed: Sealed
+	readonly borrows: "keyed" | "bulk"
 }
 
 /** Any unit statement, sealed or not: Unit is covariant in its heading. */

@@ -208,11 +208,11 @@ export const worldOf = (name: string) =>
 	schema(name, Rec.values(relations), [
 		...statements,
 		...Arr.map(Rec.values(relations), (r) => mutable(r)),
-		unit("Document", { doc: int8 }),
-		unit("Shelved", { id: int8 }),
-		unit("Racked", { shelf: int8 }),
-		unit("Exam", { t: int8 }),
-		unit("Assembly", { a: int8 })
+		unit("Document", { doc: int8 }, "keyed"),
+		unit("Shelved", { id: int8 }, "keyed"),
+		unit("Racked", { shelf: int8 }, "keyed"),
+		unit("Exam", { t: int8 }, "keyed"),
+		unit("Assembly", { a: int8 }, "keyed")
 	])
 
 export type RelationName = keyof typeof relations

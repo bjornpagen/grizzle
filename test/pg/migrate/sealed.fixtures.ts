@@ -22,8 +22,8 @@ const Cell = relation("Cell", { sheet: int4, place: int4 }, ["sheet", "place"])
 /** The version over Sheet and Cell under the unit Sheet, sealed or not, written by no login. */
 const versionOf = (name: string, sealedUnit: boolean): Version => {
 	const declared = sealedUnit
-		? unit.sealed("Sheet", { sheet: int4 })
-		: unit("Sheet", { sheet: int4 })
+		? unit.sealed("Sheet", { sheet: int4 }, "keyed")
+		: unit("Sheet", { sheet: int4 }, "keyed")
 	return {
 		schema: schema(name, [Sheet, Cell], [declared]),
 		logins: []

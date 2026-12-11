@@ -327,7 +327,7 @@ export const Stay = relation("Stay", { room: int4, during: range(int4), holder: 
 ])
 
 export const staysAt = (name: string) => {
-	const base = schema(name, [Stay], [unit("Room", { room: int4 }), mutable(Stay)])
+	const base = schema(name, [Stay], [unit("Room", { room: int4 }, "keyed"), mutable(Stay)])
 	const Session = context.claims("Session", { sub: Subject })
 	const mine = query(base).rule((r) => {
 		const { room, during, holder } = v(Stay, "stay")

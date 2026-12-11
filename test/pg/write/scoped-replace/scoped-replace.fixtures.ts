@@ -26,7 +26,7 @@ import { writeAuditViolations } from "#test/support/write-audit.ts"
 const R = relation("R", { s: int8, a: int8, c: int8 }, ["s", "a"])
 
 /** R in the unit of its scope, mutable, so a put of it is a pair or an upsert and a deletion of it is served. */
-const build = (name: string) => schema(name, [R], [unit("Scope", { s: int8 }), mutable(R)])
+const build = (name: string) => schema(name, [R], [unit("Scope", { s: int8 }, "keyed"), mutable(R)])
 
 type Schema = ReturnType<typeof build>
 

@@ -24,7 +24,7 @@ const Response = relation("Response", { id: Id, value: Body }, ["id"])
 export const Texts = schema(
 	"TextArrays",
 	[Note, Response],
-	[mutable(Note), mutable(Response), unit("Record", { id: Id })]
+	[mutable(Note), mutable(Response), unit("Record", { id: Id }, "keyed")]
 )
 
 /**

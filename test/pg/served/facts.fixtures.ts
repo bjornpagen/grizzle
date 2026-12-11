@@ -35,7 +35,11 @@ export const Item = relation("Item", { id: int4, score: int4 }, ["id"])
 
 export const Label = relation("Label", { item: int4, tag: Tag }, ["item", "tag"])
 
-export const Labels = schema("Labels", [Item, Label], [mutable(Item), unit("Scored", { id: int4 })])
+export const Labels = schema(
+	"Labels",
+	[Item, Label],
+	[mutable(Item), unit("Scored", { id: int4 }, "keyed")]
+)
 
 /** What every case installs: Labels, its login's workload holding no member of its own. */
 export const labelsInstall = { label: "labels", programs: {} } as const

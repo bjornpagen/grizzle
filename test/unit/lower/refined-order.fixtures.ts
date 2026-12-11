@@ -33,7 +33,7 @@ const Prose = str.regex("^.*$", "su")
 const Article = relation("Article", { id: Id, slug: Slug, title: Prose }, ["id"])
 
 /** The articles, each in a unit of its own, keyed by its id. */
-const Stored = schema("RefinedOrder", [Article], [unit("Story", { id: Id })])
+const Stored = schema("RefinedOrder", [Article], [unit("Story", { id: Id }, "keyed")])
 
 const Listed = derived(
 	"Listed",

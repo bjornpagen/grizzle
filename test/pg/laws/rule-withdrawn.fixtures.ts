@@ -60,7 +60,7 @@ const Base = schema(
 		mutable(Assignment),
 		mutable(Event),
 		mutable(Log),
-		unit("Sitting", { child: int4, number: int4 })
+		unit("Sitting", { child: int4, number: int4 }, "keyed")
 	]
 )
 
@@ -470,7 +470,7 @@ const UnionBase = schema(
 		mutable(Event),
 		mutable(Log),
 		mutable(Extra),
-		unit("Sitting", { child: int4, number: int4 })
+		unit("Sitting", { child: int4, number: int4 }, "keyed")
 	]
 )
 

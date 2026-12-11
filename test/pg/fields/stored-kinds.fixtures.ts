@@ -41,7 +41,7 @@ const Copied = relation("Copied", { id: int4, at: instant.stored }, ["id"])
 export const Stored = schema(
 	"StoredKinds",
 	[Delivered, Kept, Copied],
-	[mutable(Kept), unit("Read", { id: int4 })]
+	[mutable(Kept), unit("Read", { id: int4 }, "keyed")]
 )
 
 /** Every row of Source. */

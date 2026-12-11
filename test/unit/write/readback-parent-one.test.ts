@@ -46,7 +46,7 @@ const Box = schema(
 	"ReadBackParentOne",
 	[Parent, Child],
 	[
-		unit("K", { k: int4 }),
+		unit("K", { k: int4 }, "keyed"),
 		mutable(Parent),
 		mutable(Child),
 		contained(on(Child, "k"), on(Parent, "k"))

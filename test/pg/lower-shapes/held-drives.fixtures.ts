@@ -78,7 +78,7 @@ const build = (name: string) =>
 	schema(
 		name,
 		[Session, Attempt, Snapshot, Feedback, Out, Noted, Tally, Picked],
-		[unit("Learner", { child: i })]
+		[unit("Learner", { child: i }, "keyed")]
 	)
 
 type Schema = ReturnType<typeof build>

@@ -31,7 +31,7 @@ const Z = relation("Z", { id: int4, v: int4 }, ["id"])
 const schemaName = "readback_placement"
 
 /** M mutable inside the unit of its id, since the cases put and delete it. */
-const S = schema(schemaName, [M, A, Z], [unit("Row", { id: int4 }), mutable(M)])
+const S = schema(schemaName, [M, A, Z], [unit("Row", { id: int4 }, "keyed"), mutable(M)])
 
 type Op = "insert" | "delete" | "put"
 

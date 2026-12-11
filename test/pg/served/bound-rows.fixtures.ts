@@ -76,7 +76,7 @@ const levelsOf = (name: string) => {
 	const delivery = schema(
 		name,
 		[TestVisit, TestSuspension, TestEnd, TestMoment, Awaiting, Scored, Graded],
-		[unit("Learner", { child: int4 })]
+		[unit("Learner", { child: int4 }, "keyed")]
 	)
 	const installed = schema.extend([delivery], `${name}_app`, [Stage, Admin], [])
 	return { delivery, installed }

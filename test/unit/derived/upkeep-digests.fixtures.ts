@@ -87,7 +87,7 @@ export const installationOf = (shape: Shape): Result.Result<Installation, Compil
 			{ kind: "table", name: "gamma" }
 		]
 	)
-	const Pkg = unit("Pkg", { package: int4 })
+	const Pkg = unit("Pkg", { package: int4 }, "keyed")
 	const base = schema(
 		"Base",
 		[Names, Kinds, Attr, Node, Graded, Holder],

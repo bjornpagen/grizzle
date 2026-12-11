@@ -46,7 +46,11 @@ export const unitKeySchemaOf = (c: UnitKeyCase) => {
 		Logic.le(Text.octetLength(x), c.keyBytes)
 	)
 	const R = relation("R", { shelf: ShelfText, z: int4, y: YText, n: int4 }, ["shelf", "z"])
-	const base = schema("unit_key", [R], [unit("Shelf", { shelf: ShelfText }), key(on(R, "y"))])
+	const base = schema(
+		"unit_key",
+		[R],
+		[unit("Shelf", { shelf: ShelfText }, "keyed"), key(on(R, "y"))]
+	)
 	const Shelved = derived(
 		shelvedName,
 		query(base).rule((r) => {

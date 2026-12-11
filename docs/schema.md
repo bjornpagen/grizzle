@@ -654,7 +654,7 @@ export const BoxOffice = g.schema(
 		g.key(g.on(Ticket, "show", "holder")),
 		g.check("SomeSeats", Show, (s) => Logic.ge(s.seats, 1n)),
 		g.check("NoOversell", Show, (s) => Logic.le(s.tickets, s.seats)),
-		g.unit("Show", { id: ShowCode }),
+		g.unit("Show", { id: ShowCode }, "keyed"),
 		g.mutable(Show)
 	]
 )
@@ -1311,7 +1311,7 @@ A unit is the key a family of rows sits under: a sitting, a learner, a package, 
 it is one lock: a ChangeSet that writes a unit's rows holds their key exclusively, from before its first read until it
 commits; one that reads a unit's rows and writes none of them holds the key shared; and calls of different keys never
 meet. That is what lets every write run READ COMMITTED: a read inside a unit the call holds sees each earlier holder's
-commit and no concurrent writer, and a law whose rows stay inside one unit is judged with none. `unit(name, heading)`
+commit and no concurrent writer, and a law whose rows stay inside one unit is judged with none. `unit(name, heading, borrows)`
 among a schema's statements declares one:
 
 ```ts
@@ -1336,7 +1336,7 @@ export const Assignments = g.schema(
 	"Assignments",
 	[Assigned, ClockOpened, Invalidated],
 	[
-		g.unit("Sitting", { number: AssignmentNo }),
+		g.unit("Sitting", { number: AssignmentNo }, "keyed"),
 		g.contained(g.on(ClockOpened, "number"), g.on(Assigned, "number")),
 		g.contained(g.on(Invalidated, "number"), g.on(Assigned, "number"))
 	]
@@ -1380,14 +1380,29 @@ export const Assignments = g.schema(
   table, its clocks' head, one row a key, which the writes that already hold the key stamp from
   ([Instants](reads-and-writes.md#instants)). The id's top 16 bits are the unit's class, a number the installation
   gives each unit, series and derived unit once and keeps across every migration, a dropped one's never reused, as a
-  table's attribute numbers are, and the 48 bits below it the first of the SHA-256 of the unit's name and the key's
-  values, each written after its length, so no two lists of them spell one text, and each value as its type's equality
-  reads it: 1.0 and 1.00 are one key, as -0 and 0 are. So adding a writer, a unit or a relation moves no lock id an
-  installed function computes, and the migration that adds it rewrites only what it changes. Every schema installs one
-  function that takes them, `__borrow`, which every role executes: handed a call's locks ordered by their units' ranks,
-  each unit's place in the one order generate gives every unit and series, then by id, each with its mode, it takes
-  them in that order, so a call that waits holds only locks before the one it waits for, and no two calls ever wait on
-  each other in a cycle. The order is a fact of its own: a class names a unit and orders nothing.
+  table's attribute numbers are; below it a key bit, set for every key's lock and a series', then the first 47 bits of
+  the SHA-256 of the unit's name and the key's values, each written after its length, so no two lists of them spell one
+  text, and each value as its type's equality reads it: 1.0 and 1.00 are one key, as -0 and 0 are. The class alone,
+  every bit below it 0, is the unit's own lock, the least id of its class. So adding a writer, a unit or a relation
+  moves no lock id an installed function computes, and the migration that adds it rewrites only what it changes. Every
+  schema installs one function that takes them, `__borrow`, which every role executes: handed a call's locks ordered
+  by their units' ranks, each unit's place in the one order generate gives every unit and series, then by id, each with
+  its mode, it takes them in that order, so a call that waits holds only locks before the one it waits for, and no two
+  calls ever wait on each other in a cycle. The order is a fact of its own: a class names a unit and orders nothing.
+- **Every unit states how its calls borrow it: `"keyed"` or `"bulk"`.** `g.unit(name, heading, borrows)` and
+  `g.unit.sealed(name, heading, borrows)` take it as their third argument. A `"keyed"` unit's calls take its keys
+  alone, one lock each, with no lock of the unit beside them, as a student's calls of one key do: the hot path pays no
+  lock every writer of its unit contends for. A unit some call writes at many keys at once, a bulk load of 850,000
+  rows, is `"bulk"`: `g.unit("Key", { identifier: KeyId }, "bulk")`. A call takes a bulk unit's own lock shared before
+  its keys where its keys fit its budget: the server's max_locks_per_transaction, less what the call's transaction may
+  hold beside its borrows (each relation its statements, triggers, judge and upkeeps reach, with its indexes and TOAST
+  relations, and the server's own locks of a transaction), less what its transaction's borrows already took and the
+  keys of its other units, split evenly over its bulk units. Past it, the call takes the unit's own lock exclusive
+  alone, which holds every key of the unit, so a bulk call of 850,000 keys holds one lock and every other writer of the
+  unit waits for it; no transaction then holds more of the server's lock table than max_locks_per_transaction for its
+  bulk units, and the table holds that many for every backend. A loader sizes its calls under that budget by its
+  member's `locks` and `bulkKeys` (`@bjornpagen/grizzle/locks`), so none escalates. A derived unit and a series take
+  their keys alone.
 - **Every other relation sits in its derived unit.** A relation no declared unit holds is closed, since `mutable`
   needs a unit, so no call changes or deletes its rows, and its derived unit, keyed by its primary key of scalars, is
   locked only as a referenced row's place. A count, an absence or any read of a relation's rows at a group, the rows
@@ -1461,7 +1476,7 @@ export const Flows = g.schema(
 	"Flows",
 	[Flow, FlowLease],
 	[
-		g.unit("Run", { flow: RunKey }),
+		g.unit("Run", { flow: RunKey }, "keyed"),
 		g.mutable(FlowLease),
 		g.contained(g.on(FlowLease, "flow"), g.on(Flow, "flow"))
 	]
@@ -1472,15 +1487,15 @@ export const finished = g.ChangeSet.empty(Flows).delete(FlowLease, [])
 
 What the consumers' shapes come to:
 
-- **A release's loads** (learning-commons): `unit("Release", { release: ReleaseId })`, the load keyed `(release, attempt)`
+- **A release's loads** (learning-commons): `unit("Release", { release: ReleaseId }, "keyed")`, the load keyed `(release, attempt)`
   with `attempt: place`, stamped one past the release's last under the release's exclusive borrow, and every loaded row
   keyed `(release, attempt, …)`. A superseded attempt's rows are deleted under the release's borrow; the release and its
   attempt numbers stay, so a new load is a new attempt, never a revived one.
-- **A package's content** (pantry, a publisher): `unit("Package", { package: PackageName })` over every content relation
+- **A package's content** (pantry, a publisher): `unit("Package", { package: PackageName }, "keyed")` over every content relation
   keyed `(package, …)`. A removal deletes the package's rows under the package's exclusive borrow; a
   learner's write that references the content borrows the package shared, so a removal waits for it, and an insert that
   references removed content after the removal commits is refused by its foreign key.
-- **A workflow's run** (den): `unit("FanRoot", { root: DenScope })`, every relation of a flow keyed `(root, …)`; a finished
+- **A workflow's run** (den): `unit("FanRoot", { root: DenScope }, "keyed")`, every relation of a flow keyed `(root, …)`; a finished
   run's leases and claims are deleted under the root's exclusive borrow, its root row kept, so its idempotency key never
   starts a fresh run.
 

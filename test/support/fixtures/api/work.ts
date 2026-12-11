@@ -63,8 +63,8 @@ export const Work = schema(
 				"id"
 			)
 		),
-		unit("Entity", { id: Id }),
-		unit("Task", { task: Id }),
+		unit("Entity", { id: Id }, "keyed"),
+		unit("Task", { task: Id }, "keyed"),
 		mutable(Task),
 		mutable(AutomaticTask),
 		mutable(ManualTask),

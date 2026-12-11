@@ -47,7 +47,7 @@ const Input = relation("Input", { root: i, number: i, generation: i }, [
 const PartBase = schema(
 	"UnitFreePart",
 	[Part, Input],
-	[unit("Learner", { child: i }), unit("Root", { root: i })]
+	[unit("Learner", { child: i }, "keyed"), unit("Root", { root: i }, "keyed")]
 )
 const PartByBase = derived(
 	"PartByBase",
@@ -76,7 +76,7 @@ const GradingRequest = relation("GradingRequest", { number: i }, ["number"])
 const AwardBase = schema(
 	"UnitFreeAward",
 	[TestEnd, Assignment, Evaluated, AwardRequested, GradingRequest],
-	[unit("Learner", { child: i })]
+	[unit("Learner", { child: i }, "keyed")]
 )
 const AwardDemanded = derived(
 	"AwardDemanded",
@@ -118,7 +118,7 @@ const Report = relation("Report", { number: i }, ["number"])
 const SubmittedBase = schema(
 	"UnitFreeSubmitted",
 	[SittingEvent, EventAt, Report],
-	[unit("Learner", { child: i })]
+	[unit("Learner", { child: i }, "keyed")]
 )
 const Submitted = derived(
 	"Submitted",
@@ -155,7 +155,7 @@ const BaseType = relation("BaseType", { base: i }, ["base"])
 const ValueBase = schema(
 	"UnitFreeValue",
 	[Node, Attribute, BaseType],
-	[unit("Package", { package: i })]
+	[unit("Package", { package: i }, "keyed")]
 )
 const NodeBase = derived(
 	"NodeBase",

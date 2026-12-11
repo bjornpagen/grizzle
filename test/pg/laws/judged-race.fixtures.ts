@@ -45,7 +45,11 @@ const adoptionShape = (name: string): Shape => {
 	const base = schema(
 		name,
 		[Parent, Child],
-		[contained(on(Child, "parent"), on(Parent, "id")), mutable(Parent), unit("P", { id: int4 })]
+		[
+			contained(on(Child, "parent"), on(Parent, "id")),
+			mutable(Parent),
+			unit("P", { id: int4 }, "keyed")
+		]
 	)
 	const adder = role(
 		base,

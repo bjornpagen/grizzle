@@ -32,6 +32,7 @@ import { servedText } from "#compiler/served/json.ts"
 import type { UnservedMember } from "#compiler/served/unserved.ts"
 import { noAdvice } from "#compiler/sql/advice.ts"
 import type { AnyWorkload } from "#compiler/types/db/workload.ts"
+import { transactionLocks } from "#compiler/write/borrow/function.ts"
 import { jsonOf } from "#test/support/chunked.ts"
 import { conservativeChange } from "#test/support/conservative.ts"
 import type { Generated, Installed } from "#test/support/install-migrate.ts"
@@ -164,7 +165,7 @@ const conservativeVariants = (
 					kind: "change",
 					change: {
 						...variants.change,
-						program: projectWrite(conservative.entry.compiled, noAdvice),
+						program: projectWrite(conservative.entry.compiled, noAdvice, transactionLocks),
 						readBacks: conservative.entry.compiled.readBacks
 					}
 				}))

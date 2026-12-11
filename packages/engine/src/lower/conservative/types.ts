@@ -391,6 +391,16 @@ export interface LockParamSlot extends ValuePlaceholder {
 }
 
 /**
+ * The placeholder of a write's reserve in its borrow statement, cast to bigint: the entries of the server's lock table
+ * one call of it holds beside its borrows (runtime/write/flight.ts ServedWrite `reserve`), which the served compile
+ * counts from what the call's transaction reaches and the binding fills, so the escalating borrow function sizes the
+ * call's budget by its own transaction (write/borrow/function.ts). A statement holds at most one.
+ */
+export interface ReserveParamSlot extends ValuePlaceholder {
+	readonly kind: "reserve"
+}
+
+/**
  * The facts of a lock kind a write borrows, as its served write holds them (runtime/write/flight.ts ServedWrite), each
  * as the int8 its placeholders bind (LockFact): its class field (core/certificate.ts classPrefix) of its class among
  * the installation's lock classes (core/certificate.ts LockClasses) and its rank, its place in the installation's lock
@@ -406,6 +416,7 @@ export type OwnParamSlot =
 	| NestedRowsParamSlot
 	| AdmissionParamSlot
 	| LockParamSlot
+	| ReserveParamSlot
 	| PageParamSlot
 
 /** A placeholder of a relation input's arrays: a relation parameter's, a write's member slot's or its nested rows'. */
@@ -419,6 +430,7 @@ export type WriteParamSlot =
 	| NestedRowsParamSlot
 	| AdmissionParamSlot
 	| LockParamSlot
+	| ReserveParamSlot
 
 /** The placeholders of a page statement: its declared parameters' and the page request's fills, each one of `F`. */
 export type PageStatementSlot<F extends PageFill = PageFill> = DeclaredParamSlot | PageParamSlot<F>
