@@ -91,7 +91,7 @@ import { withLayer } from "#test/support/with-layer.ts"
  * @unit cases of the rotating stream; the floor stream runs a quarter of them, rounded up
  * @scope one search of this property in one run; the steered phase's cases, its cap, run only while a required
  *   situation is pending
- * @evidence `pnpm exec toolchain-test run test/pg/parameters/admission.test.ts` at this budget, the space before its
+ * @evidence `node_modules/.bin/toolchain-test run test/pg/parameters/admission.test.ts` at this budget, the space before its
  *   aims (pg2.log) and with them (pg5.log), and at a steered cap of 200 before its aims (pg3.log); `pnpm exec
  *   toolchain-test kills test/pg/parameters/admission.test.ts` at this budget (kills.log); each in
  *   ~/.cache/grizzle-release/PLANONCE-P3-admit

@@ -75,17 +75,17 @@ const smallStackModules: ReadonlyArray<string> = [
 ]
 
 /**
- * grizzle's tests, every test module under test/, which toolchain-test runs (`toolchain-test run [paths | ids]`): `pnpm
- * test` the tiers that need no network, test/unit and test/types, and `pnpm test:network` the tiers that talk to the
- * local cluster, test/pg and test/schedules; every property's cases on one queue over one worker a core, each
+ * grizzle's tests, every test module under test/, which toolchain-test runs (`toolchain-test run [paths | ids]`): `run
+ * test/unit test/types` the tiers that need no network, and `run test/pg test/schedules` the tiers that talk to the
+ * local cluster; every property's cases on one queue over one worker a core, each
  * small-stack module's on small-stack workers instead. The layer is grizzle's cluster (test/support/runner.ts): the
  * local family as the PgCluster every database need clones from, each worker on one member under one connection budget,
- * built the first time a need reaches it, so a run of unit modules alone never reads the family. `pnpm mutate`
- * (`toolchain-test mutate`) alone loads its mutation (test/support/mutation/mutation.ts): grizzle's two operator
+ * built the first time a need reaches it, so a run of unit modules alone never reads the family. `toolchain-test
+ * mutate` alone loads its mutation (test/support/mutation/mutation.ts): grizzle's two operator
  * families beside the library's operators, set-semantics, a bag and set slip in any file, and sql-world, a compiler bug
  * in the SQL that installs and enters a world (families.ts), and the mutants judged equivalent. The CLI generator's
- * test modules, every one under packages/cli-generator/test/, run here too, and `pnpm test:cli-generator` runs them
- * alone, its grizzle tier on the same cluster.
+ * test modules, every one under packages/cli-generator/test/, run here too, and `toolchain-test run packages/cli-generator/test`
+ * runs them alone, its grizzle tier on the same cluster.
  */
 export default defineRunner({
 	budget: { run: runBudgetMillis, modules: importBudgetModules },

@@ -44,7 +44,7 @@ import { Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
  *
  * Its budget is the runner's (fastcycle's cull): its evidence is its kept case, FULLSUITE3's red, a real bug, and its
  * fix (0baff5d6e) reverted where it still applies, a binary coercion typed by its target itself, no longer reddens it:
- * `TEST_SEED=2219874524 pnpm exec toolchain-test kills test/pg/compute/bytes-guard.test.ts` judged that kill survived
+ * `TEST_SEED=2219874524 node_modules/.bin/toolchain-test kills test/pg/compute/bytes-guard.test.ts` judged that kill survived
  * every witness (~/.cache/grizzle-release/CULL-COMPUTE/kills-bytes-guard.log, 2026-11-23), so no kill re-plants the
  * catch cleanly and no smaller budget is measured.
  */

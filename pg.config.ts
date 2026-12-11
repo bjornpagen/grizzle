@@ -66,7 +66,7 @@ const workersPerMember = 1
  *   pg_database_size reports it
  * @evidence pg_database_size of every gz_ database on the local cluster: `SELECT datname, pg_database_size(oid) FROM
  *   pg_catalog.pg_database WHERE datname LIKE 'gz\_%'`, as the bootstrap superuser (scripts/pg/ctl.sh admin, at 1623175d;
- *   `pnpm pg admin` reads it now)
+ *   `toolchain-pg admin` reads it now)
  * @observed one reading on 2026-11-14 at 00:44 UTC
  * @environment cassowary, Ubuntu 26.04 on arm64 in AWS, the local PostgreSQL 19rc2 cluster (scripts/pg/pin.env),
  *   grizzle 1623175d
@@ -183,7 +183,7 @@ export const clusterNetwork = { kind: "tls", from: 20_000 } as const
  * throwaway, its members each serving workersPerMember of a run's workers, each member admitting as many connections
  * as the machine's memory holds of busy backends (busyBackendBytes), a replication slot and a WAL sender for each, a
  * live source's leader holding one of each, each worker's largest database in shared buffers, and a predicate lock
- * table of its workers' room (predicateRoomPerWorker). `pnpm pg settle` (toolchain-pg settle, run as a unit) gives
+ * table of its workers' room (predicateRoomPerWorker). `toolchain-pg settle` (run as a unit) gives
  * the checkout's family this spec; a run only reads it and refuses a member that is not as it states. Nothing admits
  * or queues a run's connections: a member past its capacity refuses one (53300), a problem met, measured and fixed
  * where it happens.

@@ -16,8 +16,8 @@
  * @limitKind provisional
  * @owner grizzle's test tiers
  * @unit milliseconds
- * @scope one case of a search, one substrate's build, or one wait inside a test of pnpm test or pnpm
- *   test:network, in each test process alone
+ * @scope one case of a search, one substrate's build, or one wait inside a test of either test tier
+ *   (test/unit and test/types, test/pg and test/schedules), in each test process alone
  * @guards a case or wait that never ends would hold its test process until the run is killed, with no replay token
  *   reported, and a mutant that loops would never be judged
  * @measure time every case of a full network run on cassowary at the default width (toolchain-test's CPU report of the

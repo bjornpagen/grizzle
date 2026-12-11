@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The kill census, one command from a checkout's root (`pnpm kills`): every kill each property of both test tiers
+# The kill census, one command from a checkout's root (`scripts/kills.sh`): every kill each property of both test tiers
 # declares judged, `toolchain-test kills`, at once under the one seed the release gates on (scripts/tiers.sh: the units,
 # the logs under ${XDG_STATE_HOME:-~/.local/state}/grizzle-kills/, the summary). Each kill is applied in a worker tree
 # of the checkout and its property's witnesses run under it; a kill whose red the verdict cache holds at its property's

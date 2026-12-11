@@ -538,7 +538,7 @@ const familyKills: Readonly<Record<string, ReadonlyArray<Kill>>> = {
  * @unit cases of the rotating stream; the floor stream runs a quarter of them, rounded up
  * @scope one search of one family's agreement in one run; the steered phase's cases, its cap of 10, run only while a
  *   required situation is pending
- * @evidence `TEST_SEED=2219874524 pnpm exec toolchain-test kills test/pg/text/differential.test.ts` at the budget
+ * @evidence `TEST_SEED=2219874524 node_modules/.bin/toolchain-test kills test/pg/text/differential.test.ts` at the budget
  *   before, `{ runs: 10, steered: 10 }` for every family, each kill's verdict printed with where its witnesses went red
  *   (judgedLine with the red's headline, a local print), in ~/.cache/grizzle-release/CULL-COMPUTE/kills-current.log;
  *   these budgets run by path in run-budgets.log there

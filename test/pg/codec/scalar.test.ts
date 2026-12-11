@@ -66,7 +66,7 @@ import { codecOf } from "#test/support/unit/codec/support.ts"
  * @unit cases of the rotating stream; the floor stream runs a quarter of them, rounded up
  * @scope one search of this property in one run; the steered phase's cases, its cap, run only while a required
  *   situation is pending
- * @evidence `TEST_SEED=2219874524 pnpm exec toolchain-test kills test/pg/codec/scalar.test.ts` at its budget before, `{
+ * @evidence `TEST_SEED=2219874524 node_modules/.bin/toolchain-test kills test/pg/codec/scalar.test.ts` at its budget before, `{
  *   runs: roundTripRuns * cases.length, steered: roundTripRuns * cases.length }`, each kill's verdict printed with
  *   where its witnesses went red (judgedLine with the red's headline, a local print), in
  *   ~/.cache/grizzle-release/CULL-COMPUTE/kills-current.log; this budget run by path in run-budgets.log there
@@ -132,7 +132,7 @@ export const exactScalarCodecsAgainstPostgreSQLRoundTripsEveryCarrierExactlyThro
  * @unit cases of the rotating stream; the floor stream runs a quarter of them, rounded up
  * @scope one search of this property in one run; the steered phase's cases, its cap, run only while a required
  *   situation is pending
- * @evidence `TEST_SEED=2219874524 pnpm exec toolchain-test kills test/pg/codec/scalar.test.ts` at its budget before, `{
+ * @evidence `TEST_SEED=2219874524 node_modules/.bin/toolchain-test kills test/pg/codec/scalar.test.ts` at its budget before, `{
  *   runs: 3, steered: 0 }`, each kill's verdict printed with where its witnesses went red (judgedLine with the red's
  *   headline, a local print), in ~/.cache/grizzle-release/CULL-COMPUTE/kills-current.log; this budget run by path in
  *   run-budgets.log there
@@ -222,7 +222,7 @@ export const exactScalarCodecsAgainstPostgreSQLStoresFactsThroughTheirArraysAndD
  * @unit cases of the rotating stream; the floor stream runs a quarter of them, rounded up
  * @scope one search of this property in one run; the steered phase's cases, its cap, run only while a required
  *   situation is pending
- * @evidence `TEST_SEED=2219874524 pnpm exec toolchain-test kills test/pg/codec/scalar.test.ts` at its budget before, `{
+ * @evidence `TEST_SEED=2219874524 node_modules/.bin/toolchain-test kills test/pg/codec/scalar.test.ts` at its budget before, `{
  *   runs: roundTripRuns * routableCases.length, steered: roundTripRuns * routableCases.length }`, each kill's verdict
  *   printed with where its witnesses went red (judgedLine with the red's headline, a local print), in
  *   ~/.cache/grizzle-release/CULL-COMPUTE/kills-current.log; this budget run by path in run-budgets.log there

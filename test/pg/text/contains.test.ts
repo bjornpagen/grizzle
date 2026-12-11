@@ -50,7 +50,7 @@ import { values } from "#test/support/unit/compute/text.fixtures.ts"
  * @unit cases of the rotating stream; the floor stream runs a quarter of them, rounded up
  * @scope one search of this property in one run; the steered phase's cases, its cap, run only while a required
  *   situation is pending
- * @evidence `TEST_SEED=2219874524 pnpm exec toolchain-test kills test/pg/text/contains.test.ts` at its budget before,
+ * @evidence `TEST_SEED=2219874524 node_modules/.bin/toolchain-test kills test/pg/text/contains.test.ts` at its budget before,
  *   the runner's, runs 150 and steered 200, each kill's verdict printed with where its witnesses went red (judgedLine
  *   with the red's headline, a local print), in ~/.cache/grizzle-release/CULL-COMPUTE/kills-current.log; this budget
  *   run by path in run-budgets.log there
@@ -131,7 +131,7 @@ export const textContainsSqlInAQueryAndInACheckIsTheHostsVerdictAndTheReferences
  * @unit cases of the rotating stream; the floor stream runs a quarter of them, rounded up
  * @scope one search of this property in one run; the steered phase's cases, its cap, run only while a required
  *   situation is pending
- * @evidence `TEST_SEED=2219874524 pnpm exec toolchain-test kills test/pg/text/contains.test.ts` at its budget before,
+ * @evidence `TEST_SEED=2219874524 node_modules/.bin/toolchain-test kills test/pg/text/contains.test.ts` at its budget before,
  *   the runner's, runs 150 and steered 200, each kill's verdict printed with where its witnesses went red (judgedLine
  *   with the red's headline, a local print), in ~/.cache/grizzle-release/CULL-COMPUTE/kills-current.log; this budget
  *   run by path in run-budgets.log there

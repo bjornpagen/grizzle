@@ -59,7 +59,7 @@ export const regexMembershipAgreeOnBatchesOfRandomizedStringsPerFamily = family(
  * @unit cases of the rotating stream; the floor stream runs a quarter of them, rounded up
  * @scope one search of this property in one run; the steered phase's cases, its cap, run only while a required
  *   situation is pending
- * @evidence `TEST_SEED=2219874524 pnpm exec toolchain-test kills test/pg/text/differential.test.ts` at its budget
+ * @evidence `TEST_SEED=2219874524 node_modules/.bin/toolchain-test kills test/pg/text/differential.test.ts` at its budget
  *   before, `{ runs: 16, steered: 3 }`, each kill's verdict printed with where its witnesses went red (judgedLine with
  *   the red's headline, a local print), in ~/.cache/grizzle-release/CULL-COMPUTE/kills-current.log; this budget run by
  *   path in run-budgets.log there; the runs 1, 5 and 9 by path in run-budgets.log, probe1.log and probe2.log there
@@ -139,7 +139,7 @@ export const regexMembershipCompilesTheLargestPatternTheLimitsAdmitAlongADrawnSh
  * @unit cases of the rotating stream; the floor stream runs a quarter of them, rounded up
  * @scope one search of this property in one run; the steered phase's cases, its cap, run only while a required
  *   situation is pending
- * @evidence `TEST_SEED=2219874524 pnpm exec toolchain-test kills test/pg/text/differential.test.ts` at its budget
+ * @evidence `TEST_SEED=2219874524 node_modules/.bin/toolchain-test kills test/pg/text/differential.test.ts` at its budget
  *   before, `{ runs: nestedRuns, steered: nestedRuns }`, each kill's verdict printed with where its witnesses went red
  *   (judgedLine with the red's headline, a local print), in ~/.cache/grizzle-release/CULL-COMPUTE/kills-current.log;
  *   this budget run by path in run-budgets.log there

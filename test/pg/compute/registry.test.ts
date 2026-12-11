@@ -24,7 +24,7 @@ import { Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
  * Exhaustive, though its box is larger than the runner's default budget (fastcycle's cull): each entry is a claim of
  * its own, so a drawn entry checks one claim in 416, and its kill, date_pli's entry gone (trunk's red at 44aaba8fe,
  * fixed by 0615fdabf), falsifies one entry alone. Drawn from the same generator at the runner's default budget, 38
- * floor and 200 steered cases, the kill survived (`TEST_SEED=2219874524 pnpm exec toolchain-test kills
+ * floor and 200 steered cases, the kill survived (`TEST_SEED=2219874524 node_modules/.bin/toolchain-test kills
  * test/pg/compute/registry.test.ts`, ~/.cache/grizzle-release/CULL-COMPUTE/kills-current.log, 2026-11-23), so a
  * search would need more cases than the box holds to kill it on every run; the box kills it at its entry.
  */

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The release check, one command from a checkout's root (`pnpm release`): every property of both test tiers searched,
+# The release check, one command from a checkout's root (`scripts/release.sh`): every property of both test tiers searched,
 # `toolchain-test run`, at once under the one seed the release gates on (scripts/tiers.sh: the units, the logs under
 # ${XDG_STATE_HOME:-~/.local/state}/grizzle-release/, the summary). It proves the product right at the commit it runs
 # on: every search passed. It judges no kill (Bjorn, 2026-11-23): a surviving kill says a test got weak, not that the

@@ -1261,9 +1261,9 @@ The repository is a pnpm workspace:
 ### Testing
 
 - **Per change:** `pnpm types`, `pnpm lint`, `pnpm format`, `pnpm dead-code`, and targeted properties
-  (`pnpm test:properties <paths>`).
-- **Full suites:** `pnpm test` (unit + types), `pnpm test:network` (PostgreSQL 19 + concurrency schedules), and
-  `pnpm release` (both tiers under the release seed).
+  (`node_modules/.bin/toolchain-test run <paths>`).
+- **Full suites:** `node_modules/.bin/toolchain-test run test/unit test/types` (unit + types), `node_modules/.bin/toolchain-test run test/pg test/schedules`
+  (PostgreSQL 19 + concurrency schedules), and `scripts/release.sh` (both tiers under the release seed).
 
 Every `ts` block in this README is mirrored in `test/types/examples/fixtures/` and typechecked (including as a standalone
 submodule consumer), and every `sql` block is verified against `grizzle generate`.

@@ -849,7 +849,7 @@ relative to the repository root; engine paths are under `packages/engine/src/`.
   `test/unit/physical/domain-dedup.test.ts`'s property named by a plan label (W6.Q10) rather than by what it holds.
 - **TEST-LAYOUT.** The tests live in the root's test/; they move into packages/*/test, with their mutate and fallow
   paths and the docs.
-- **MUTATE-BASE.** `pnpm mutate`, the toolchain's `toolchain-test mutate`, judges every mutant of the files it names.
+- **MUTATE-BASE.** The toolchain's `toolchain-test mutate` judges every mutant of the files it names.
   A `--base <ref>` judging only the mutants on lines changed since `<ref>` would make checking a change mutate what it
   changed; it is the toolchain's to add.
 - **FILL-ROW-HANDLE.** `test/support/families/fill.ts` follows a row across a stored instance and its restatement by

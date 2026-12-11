@@ -51,7 +51,7 @@ The package exports its raw TypeScript; Node 26 runs it by type stripping, with 
 
 - `src/` holds one directory per pipeline stage, in pipeline order: `load/`, `validate/`, `resolve/`, `check/`, `normalize/`, `names/`, `emit/`, `write/`, `report/`. `src/model/` holds the branded values, entities and their readers: the trust boundary, where a specification's values enter only through the model's narrowing readers; the stages after `normalize/` read the model, never the source document. `src/main.ts` and `src/bin.ts` are the generator's command, `grizzle-cli-generator`, and its only entry: the package exports nothing.
 - `src/runtime-src/` is the generated CLIs' runtime source. The scaffold reads it at generation and writes it verbatim under each generated package's `src/`, so every byte of it is product. It imports only `effect` subpaths, `arkregex` and its siblings, as `#runtime/<module>.ts` and `#domain/errors.ts`, which this package maps onto `src/runtime-src` and a generated package maps through its own `imports` (`"#*.ts"`: its sources for types, its built `dist/src/*.js` for Node). It never names Node and no grizzle package, since a generated CLI depends on neither: only the generated `bin.ts` names Node.
-- `test/` holds the properties, which run on grizzle's runner (the root's `test.config.ts`, `pnpm test:cli-generator`), and their support; `test/grizzle` is the grizzle tier, the one part that reaches grizzle, through its public entries alone, and the local cluster. `corpus/` holds the pinned public specifications, their author configs, verdicts and tools, and `scripts/` the runtime gate and the corpus's memory guard.
+- `test/` holds the properties, which run on grizzle's runner (the root's `test.config.ts`, `node_modules/.bin/toolchain-test run packages/cli-generator/test`), and their support; `test/grizzle` is the grizzle tier, the one part that reaches grizzle, through its public entries alone, and the local cluster. `corpus/` holds the pinned public specifications, their author configs, verdicts and tools, and `scripts/` the runtime gate and the corpus's memory guard.
 
 fallow holds the architecture (the root's `.fallowrc.json`, its `cli-generator` zones): a stage imports only the model, the runtime and the stages before it, the runtime imports nothing of the package's, and the grizzle tier alone imports grizzle. No zone of grizzle's allows a zone of this package.
 
@@ -69,7 +69,7 @@ grizzle's workspace builds, checks and tests this package with the rest ([CONTRI
 ```sh
 pnpm types                                                # the typecheck, every package's
 pnpm check                                                # the gate: this package's typecheck and oxlint, its runtime gate and its benchmark among the rest
-pnpm test:cli-generator                                   # its properties, the grizzle tier against the local cluster
+node_modules/.bin/toolchain-test run packages/cli-generator/test # its properties, the grizzle tier against the local cluster
 pnpm --filter @bjornpagen/grizzle-cli-generator corpus    # regenerate and check the corpus verdicts (it fetches the pinned specifications)
 ```
 

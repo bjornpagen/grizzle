@@ -55,7 +55,7 @@ import { Substrate } from "#test/support/substrate/substrate.ts"
  * @unit cases of the rotating stream; the floor stream runs a quarter of them, rounded up
  * @scope one search of this property in one run; the steered phase's cases, its cap, run only while a required
  *   situation is pending
- * @evidence `pnpm exec toolchain-test kills test/pg/lower-shapes/own-condition.test.ts`, its kill red on the first case
+ * @evidence `node_modules/.bin/toolchain-test kills test/pg/lower-shapes/own-condition.test.ts`, its kill red on the first case
  *   of its floor stream
  * @observed 2026-12-01
  * @environment cassowary, Ubuntu 26.04 on arm64 in AWS, 64 cores; PostgreSQL 19.0; Node 26.13.1; grizzle at 3f4b1d38
@@ -104,7 +104,7 @@ export const theRoomsWhereABookingsRangeOverlapsTheWindowAreReadInRowsLinearInTh
  * @unit cases of the rotating stream; the floor stream runs a quarter of them, rounded up
  * @scope one search of this property in one run; the steered phase's cases, its cap, run only while a required
  *   situation is pending
- * @evidence `pnpm exec toolchain-test kills test/pg/lower-shapes/own-condition.test.ts`, its kill red on the first case
+ * @evidence `node_modules/.bin/toolchain-test kills test/pg/lower-shapes/own-condition.test.ts`, its kill red on the first case
  *   of its floor stream
  * @observed 2026-12-03
  * @environment cassowary, Ubuntu 26.04 on arm64 in AWS, 64 cores; PostgreSQL 19.0; Node 26.13.1; grizzle at 4a43a7ad
@@ -155,7 +155,7 @@ export const theRoomsWhoseBookingsRangeSomeBookingsRangeIntersectsAreReadInRowsL
  * @owner test/pg/lower-shapes/own-condition.test.ts, this property's search
  * @unit cases of the rotating stream; the floor stream runs a quarter of them, rounded up
  * @scope one search of this property in one run
- * @evidence `pnpm exec toolchain-test kills test/pg/lower-shapes/own-condition.test.ts`, each kill red on the first case
+ * @evidence `node_modules/.bin/toolchain-test kills test/pg/lower-shapes/own-condition.test.ts`, each kill red on the first case
  *   of its floor stream
  * @observed 2026-12-04
  * @environment cassowary, Ubuntu 26.04 on arm64 in AWS, 64 cores; PostgreSQL 19.0; Node 26.13.1; grizzle at 27fe57c2

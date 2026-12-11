@@ -12,7 +12,7 @@
 #
 # Unless --force is given, the exchange is refused while any postmaster runs from the prefix, since it would replace
 # that postmaster's binaries under it: before anything changes, and again just before the exchange, since a cluster may
-# start while the build runs. Stop each cluster first (`pnpm pg stop`).
+# start while the build runs. Stop each cluster first (`toolchain-pg stop`).
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 source "$here/pin.env"
@@ -64,7 +64,7 @@ refuse_foreign_postmasters() {
 	fi
 	if [[ $force -eq 0 ]]; then
 		printf '%s\n' "Postmasters run from $GRIZZLE_PG_PREFIX, and the exchange would replace their binaries under them:" \
-			"$foreign" "Stop each (pnpm pg stop) and run this again, or pass --force to exchange the prefix under them. Nothing was installed." >&2
+			"$foreign" "Stop each (toolchain-pg stop) and run this again, or pass --force to exchange the prefix under them. Nothing was installed." >&2
 		exit 1
 	fi
 	printf '%s\n' "--force: the exchange replaces the binaries of postmasters that run from $GRIZZLE_PG_PREFIX; restart each after it:" \

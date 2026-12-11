@@ -141,7 +141,7 @@ export const ordersAs = (type: "float8" | "real") => {
 		 * @unit cases of the rotating stream; the floor stream runs a quarter of them, rounded up
 		 * @scope one search of this property in one run; the steered phase's cases, its cap, run only while a required
 		 *   situation is pending
-		 * @evidence `TEST_SEED=2219874524 pnpm exec toolchain-test kills test/pg/values/float.fixtures.ts ordersAs` at its
+		 * @evidence `TEST_SEED=2219874524 node_modules/.bin/toolchain-test kills test/pg/values/float.fixtures.ts ordersAs` at its
 		 *   budget before, `{ runs: 2, steered: 2 }`, as float.test.ts's two properties of it, each kill's verdict printed with
 		 *   where its witnesses went red (judgedLine with the red's headline, a local print), in
 		 *   ~/.cache/grizzle-release/CULL-COMPUTE/kills-current.log; this budget run by path in run-budgets.log there

@@ -30,7 +30,7 @@ import { Substrate } from "#test/support/substrate/substrate.ts"
  * @unit cases of its floor stream
  * @scope one search of this property in one run; the steered phase's cases, its cap, run only while a required
  *   situation is pending
- * @evidence `TEST_SEED=2219874524 pnpm exec toolchain-test kills test/pg/lower-shapes/fold-probe.test.ts`, among the kills
+ * @evidence `TEST_SEED=2219874524 node_modules/.bin/toolchain-test kills test/pg/lower-shapes/fold-probe.test.ts`, among the kills
  *   of the suites whose kills quote share/keys.ts, at this budget, each kill's verdict printed with where its witnesses
  *   went red (a local print), in ~/.cache/grizzle/S-PUSH-tmp/cw-g/kills.log
  * @observed 2026-12-09, 05:02 to 05:11 UTC

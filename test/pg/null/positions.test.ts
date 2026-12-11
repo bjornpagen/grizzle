@@ -65,7 +65,7 @@ import { Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
  * @unit cases of the rotating stream; the floor stream runs a quarter of them, rounded up
  * @scope one search of this property in one run; the steered phase's cases, its cap, run only while a required
  *   situation is pending
- * @evidence `pnpm exec toolchain-test kills test/pg/null/positions.test.ts` at `{ floor: 1, steered: 48 }` after the
+ * @evidence `node_modules/.bin/toolchain-test kills test/pg/null/positions.test.ts` at `{ floor: 1, steered: 48 }` after the
  *   restatement over a world that holds every key (C.at total), both kills killed, in
  *   ~/.cache/grizzle/O-NULL-tmp/nl-pos-k.log; the property's run green in nl-pos.log there (668 cases)
  * @observed 2026-12-10, 06:28 to 06:30 UTC
