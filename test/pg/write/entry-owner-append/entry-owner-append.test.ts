@@ -9,7 +9,9 @@
  * The box: the immutable Owner(o, by) owning counted families of Member and Line, Sheet owning the ordered family of
  * Line (entry-owner-append.fixtures.ts), the writer inserting an Owner whole, through MyOwner, a query entry of its
  * fields, or through Renamed, which names them otherwise, beside two Members, or a Sheet nesting two Lines, in one
- * stratum.
+ * stratum; and the Owner, by each path, and its Members inserted by queries over the call's relation parameters, the
+ * entry's fill read over the query's rows (write/frontend/compile.ts describedEdits), which the family statement
+ * inserts the owner from with its count drawn there. Before, an insert by a query through a query entry was refused.
  *
  * Oracle: specification, docs/schema.md ("A closed owner's family is fixed when the owner is inserted"): its count is
  * its group's members, written with its insert; docs/access.md ("Writing through a role"): an entry over a family's
@@ -36,7 +38,10 @@ import { servedFixture } from "#test/support/served-db.ts"
 import { ownerSession, Substrate } from "#test/support/substrate/substrate.ts"
 import { withLayer } from "#test/support/with-layer.ts"
 
-type Feature = `the owner inserted ${AppendCase["owner"]}` | `appends ${AppendCase["appended"]}`
+type Feature =
+	| `the owner inserted ${AppendCase["owner"]}`
+	| `appends ${AppendCase["appended"]}`
+	| `from ${AppendCase["source"]}`
 
 /** An immutable owner inserted through a query entry takes its families' appends in its stratum on the cluster as one inserted whole does. */
 export const anImmutableOwnerInsertedThroughAQueryEntryTakesItsFamiliesAppendsInItsStratumAsOneInsertedWholeDoes =
@@ -47,7 +52,9 @@ export const anImmutableOwnerInsertedThroughAQueryEntryTakesItsFamiliesAppendsIn
 			"the owner inserted entry",
 			"the owner inserted renamed",
 			"appends members",
-			"appends nested lines"
+			"appends nested lines",
+			"from arrays",
+			"from queries"
 		] satisfies ReadonlyArray<Reached<Feature>>,
 		check:
 			({ appends }, k: Case<Feature>) =>
@@ -65,9 +72,19 @@ export const anImmutableOwnerInsertedThroughAQueryEntryTakesItsFamiliesAppendsIn
 								const appended = Arr.map(appendedIds, (id) => ({ id, o: owner.o }))
 								const sheets = [{ id: 1, count: appended }]
 								const applied = yield* Effect.gen(function* () {
+									/** The queries' parameters: the owner and its Members, as the arrays state them. */
+									const queried = {
+										owners: [{ o: owner.o, by: owner.by }],
+										members: appended
+									}
 									switch (c.owner) {
 										case "whole": {
 											const db = yield* Db.open(served.login.roles.whole, {})
+											if (c.source === "queries") {
+												return yield* db.workload.wholeQueried
+													.once({ params: queried, facts: {} })
+													.pipe(writeAnswerOf, Effect.result)
+											}
 											return yield* (
 												c.appended === "members"
 													? db.workload.wholeMembers.once({
@@ -82,6 +99,11 @@ export const anImmutableOwnerInsertedThroughAQueryEntryTakesItsFamiliesAppendsIn
 										}
 										case "entry": {
 											const db = yield* Db.open(served.login.roles.entry, {})
+											if (c.source === "queries") {
+												return yield* db.workload.entryQueried
+													.once({ params: queried, facts: {} })
+													.pipe(writeAnswerOf, Effect.result)
+											}
 											return yield* (
 												c.appended === "members"
 													? db.workload.entryMembers.once({
@@ -96,6 +118,11 @@ export const anImmutableOwnerInsertedThroughAQueryEntryTakesItsFamiliesAppendsIn
 										}
 										case "renamed": {
 											const db = yield* Db.open(served.login.roles.renamed, {})
+											if (c.source === "queries") {
+												return yield* db.workload.renamedQueried
+													.once({ params: queried, facts: {} })
+													.pipe(writeAnswerOf, Effect.result)
+											}
 											const renamed = [{ key: owner.o, author: owner.by }]
 											return yield* (
 												c.appended === "members"
@@ -113,6 +140,7 @@ export const anImmutableOwnerInsertedThroughAQueryEntryTakesItsFamiliesAppendsIn
 								}).pipe(withLayer(served.layer))
 								k.note(`the owner inserted ${c.owner}`)
 								k.note(`appends ${c.appended}`)
+								k.note(`from ${c.source}`)
 								if (Result.isFailure(applied)) {
 									return assert.fail(
 										`${Formatter.format(c)}: the call failed with ${applied.failure._tag}: ${applied.failure.message}`
@@ -156,7 +184,7 @@ export const anImmutableOwnerInsertedThroughAQueryEntryTakesItsFamiliesAppendsIn
 			kind: "specification",
 			name: "an immutable (closed) owner's family is fixed when it is inserted, its count its group's members written with its insert (docs/schema.md \"A closed owner's family is fixed when the owner is inserted\"), and an entry over a family's owner writes the owner as a write of the table does (docs/access.md \"Writing through a role\")"
 		},
-		box: "the immutable Owner owning counted families of Member and Line, Sheet the ordered family of Line; the writer inserting an Owner whole, through MyOwner or through Renamed, beside two Members, or a Sheet nesting two Lines, in one stratum",
+		box: "the immutable Owner owning counted families of Member and Line, Sheet the ordered family of Line; the writer inserting an Owner whole, through MyOwner or through Renamed, beside two Members, or a Sheet nesting two Lines, in one stratum, from arrays or, for the Members, the Owner and its Members by queries",
 		kept: [],
 		kills: [
 			{

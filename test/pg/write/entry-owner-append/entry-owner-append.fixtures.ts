@@ -25,14 +25,26 @@ type OwnerPath = "whole" | "entry" | "renamed"
 /** What the call appends to the owner's families in its stratum: Members inserted whole, or Lines nested under a Sheet. */
 type Appended = "members" | "nested lines"
 
+/** Where the call's owner and Members come from: arrays of its facts, or queries over its relation parameters `owners`
+ * and `members`, so the family statement draws the owner's count from rows no host holds. */
+type Source = "arrays" | "queries"
+
 export interface AppendCase {
 	readonly owner: OwnerPath
 	readonly appended: Appended
+	readonly source: Source
 }
 
 const cases: Arr.NonEmptyReadonlyArray<AppendCase> = Arr.flatMap(
 	["whole", "entry", "renamed"] as const,
-	(owner) => Arr.map(["members", "nested lines"] as const, (appended) => ({ owner, appended }))
+	(owner) => [
+		...Arr.map(["members", "nested lines"] as const, (appended) => ({
+			owner,
+			appended,
+			source: "arrays" as const
+		})),
+		{ owner, appended: "members" as const, source: "queries" as const }
+	]
 )
 
 export const appendGen: Gen<AppendCase> = (source) => source.draw(element(cases))
@@ -90,6 +102,22 @@ export const appendsAt = (name: string) => {
 	const wholeOwner = ChangeSet.empty(whole).insert(whole.relations.Owner, [])
 	const entryOwner = ChangeSet.empty(entry).insert(entry.relations.MyOwner, [])
 	const namedOwner = ChangeSet.empty(named).insert(named.relations.Renamed, [])
+	/** The call's owners and Members as queries over its relation parameters `owners` (o, by) and `members` (id, o). */
+	const givenMembers = query(base).rule((r) => {
+		const given = r.relation("members", { id: Member.fields.id, o: Member.fields.o })
+		const { id, o } = v(given, "m")
+		return r.match(given, { id, o }).find({ id, o })
+	})
+	const givenOwners = query(base).rule((r) => {
+		const given = r.relation("owners", { o: Owner.fields.o, by: Owner.fields.by })
+		const { o, by } = v(given, "g")
+		return r.match(given, { o, by }).find({ o, by })
+	})
+	const givenRenamed = query(base).rule((r) => {
+		const given = r.relation("owners", { o: Owner.fields.o, by: Owner.fields.by })
+		const { o, by } = v(given, "g")
+		return r.match(given, { o, by }).find({ key: o, author: by })
+	})
 	return {
 		Owner,
 		Member,
@@ -101,15 +129,24 @@ export const appendsAt = (name: string) => {
 			workload: [
 				workload(whole, {
 					wholeMembers: wholeOwner.insert(whole.relations.Member, []),
-					wholeLines: wholeOwner.insert(whole.relations.Sheet, [])
+					wholeLines: wholeOwner.insert(whole.relations.Sheet, []),
+					wholeQueried: ChangeSet.empty(whole)
+						.insert(whole.relations.Owner, givenOwners)
+						.insert(whole.relations.Member, givenMembers)
 				}),
 				workload(entry, {
 					entryMembers: entryOwner.insert(entry.relations.Member, []),
-					entryLines: entryOwner.insert(entry.relations.Sheet, [])
+					entryLines: entryOwner.insert(entry.relations.Sheet, []),
+					entryQueried: ChangeSet.empty(entry)
+						.insert(entry.relations.MyOwner, givenOwners)
+						.insert(entry.relations.Member, givenMembers)
 				}),
 				workload(named, {
 					renamedMembers: namedOwner.insert(named.relations.Member, []),
-					renamedLines: namedOwner.insert(named.relations.Sheet, [])
+					renamedLines: namedOwner.insert(named.relations.Sheet, []),
+					renamedQueried: ChangeSet.empty(named)
+						.insert(named.relations.Renamed, givenRenamed)
+						.insert(named.relations.Member, givenMembers)
 				})
 			]
 		})

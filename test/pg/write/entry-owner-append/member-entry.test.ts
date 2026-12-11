@@ -13,7 +13,9 @@
  * The box: the closed Owner(o, by) owning the counted family of Member(o, m, by), a member's `by` held to its owner's,
  * and Editor(sub), ann alone (member-entry.fixtures.ts); MyMember holding a member to the session's subject, an editor;
  * the session ann's or carl's; the writer `split`, inserting Owner whole stating `by`, the session's or bob's,
- * `entries`, inserting it through MyOwner, each beside one or two Members through MyMember, or `direct`, a session of
+ * `entries`, inserting it through MyOwner, each beside one or two Members through MyMember, `queried`, writing as
+ * `entries` does by queries over the call's relation parameters, each entry's fill read over the query's rows
+ * (write/frontend/compile.ts describedEdits; before, refused as an insert by a query through a query entry), or `direct`, a session of
  * `split`'s role inserting Member rows of bob's by SQL.
  *
  * Oracle: specification, docs/reads-and-writes.md ("Writes": a family's member is written from an array, whole or through
@@ -68,6 +70,7 @@ export const aFamilysMembersInsertedThroughAClaimsEntryAreWrittenBesideTheirOwne
 		situations: [
 			"written split",
 			"written entries",
+			"written queried",
 			"written direct",
 			"the session an editor",
 			"the session no editor",
@@ -174,6 +177,15 @@ export const aFamilysMembersInsertedThroughAClaimsEntryAreWrittenBesideTheirOwne
 													})
 													.pipe(writeAnswerOf, Effect.result)
 											}
+											case "queried": {
+												const db = yield* Db.open(served.login.roles.entries, session)
+												return yield* db.workload.queriedWrite
+													.once({
+														params: { owners: [{ o: freshOwner }], members: [...members] },
+														facts: {}
+													})
+													.pipe(writeAnswerOf, Effect.result)
+											}
 										}
 									}).pipe(withLayer(served.layer))
 									if (Result.isFailure(applied)) {
@@ -265,6 +277,22 @@ export const aFamilysMembersInsertedThroughAClaimsEntryAreWrittenBesideTheirOwne
 		box: "the closed Owner(o, by) owning the counted family of Member(o, m, by), a member's by held to its owner's, Editor holding ann; MyMember holding members to the session's subject, an editor; the session ann's or carl's; the owner inserted whole stating by, the session's or bob's, or through MyOwner, beside one or two Members through MyMember, or Member rows of bob's inserted by SQL under split's role",
 		kept: [],
 		kills: [
+			{
+				file: "packages/engine/src/write/frontend/compile.ts",
+				original:
+					'\t\t\t\t\t\tconst filled = substitute(entry.fill, entryRowsParam, (input) =>\n\t\t\t\t\t\t\tsourceOf({ kind: "described", roots }, entry.entry.entry, input)\n\t\t\t\t\t\t)\n',
+				replacement:
+					'\t\t\t\t\t\tconst filled = sourceOf({ kind: "described", roots }, relation.name, heading)\n',
+				why: "The queried write's members are read as MyMember's rows in its own words, never through its fill: their `by`, the session's claim, is no column the family statement reads, and the write fails where it compiles or writes."
+			},
+			{
+				file: "packages/engine/src/write/frontend/compile.ts",
+				original:
+					'\t\t\t\t\t\t\t\t\tentry: Object.freeze({ kind: "entry", entry: entry.entry }),\n\t\t\t\t\t\t\t\t\tclaims: heldClaims(claims, { kind: "described", node: filled })\n',
+				replacement:
+					'\t\t\t\t\t\t\t\t\tentry: wholeVia,\n\t\t\t\t\t\t\t\t\tclaims: heldClaims(claims, { kind: "described", node: filled })\n',
+				why: "The queried write's members are checked as whole rows, not against MyMember: a session no editor's call is not refused outsideWorld before any write, its rows meeting MyMember's row policy in the database instead."
+			},
 			{
 				file: "packages/engine/src/write/family/written.ts",
 				original:

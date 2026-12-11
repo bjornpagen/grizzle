@@ -193,14 +193,13 @@ relative to the repository root; engine paths are under `packages/engine/src/`.
   the host's fresh fill (runtime/write/bind.ts freshOwners, write/family/additions.ts HostDrawn): two engines of one
   rule, each group drawn by one. Design round (research/COUNTED-QUERY/design-r1) settles the end state: the scan draws
   every counted group and freshOwners, runtime/write/fresh.ts, FreshStratum, FilledRows `fresh`, HostDrawn, FreshGroups
-  and the slots' carried counts go. What stands between: (1) an insert by a query through a query entry, refused
-  (`UnsupportedOperation`; the entry's fill over the query's rows); (2) the flip itself (every counted family scanned
+  and the slots' carried counts go. What stands between (research/COUNTED-QUERY-2/HANDOFF-piece3.md): (1) the flip itself (every counted family scanned
   where its stratum adds members) and the deletion, built at research/COUNTED-QUERY-2 (decide-E): the host readers of
   the fresh fill move, so insertPreview omits a counted family's drawn columns as it omits generated ones (a public type
   change, held behind the consumer-API hold; Neon decide-E e1 option B), judged rows leave an appended family's counts
   unfilled (a law over one witnessed by PostgreSQL), fill-refusal's IntegerRange of a fold end past its carrier becomes
   the scan's (drawnCount covers counts, not ends), and a tree owner folded with its counted members meets `borrow`
-  faults (owner-copies, "a role updates or deletes it outside every unit"); (3) the certification of query-written
+  faults (owner-copies, "a role updates or deletes it outside every unit"); (2) the certification of query-written
   fill schemas: test/pg/write/fresh-groups' queried differential is refused, `direct` faults at the family statement's
   group reads (analysis/isolation/borrows.ts foundedGroups founds a call's stated rows, not a query's; a read binding
   equal to an inserted row's at a field proves nothing of the row, research/COUNTED-QUERY/review-r2/r4-borrows), the

@@ -2271,13 +2271,6 @@ const compile = (
 					`a ${member.op} of ${relation.name}, a member of a family, by a query: its family's removals statement edits the stored rows its facts name, which it reads from an array, so ${member.op} ${relation.name} from an array`
 				)
 			}
-			if (described && entry.kind !== "whole" && (edited || foldsOwner(s, relation.name))) {
-				refuse(
-					"UnsupportedOperation",
-					loc,
-					`an insert into ${relation.name} by a query through the query entry ${entry.entry.entry}: its family statement inserts a query's rows of ${relation.name} whole, so insert ${relation.name} whole`
-				)
-			}
 			if (edited && member.op !== "insert" && entry.kind !== "whole") {
 				refuse(
 					"UnsupportedOperation",
@@ -2520,8 +2513,9 @@ const compile = (
 			| { readonly op: "nested" }
 	}> = []
 	/** Each insert a stratum's family statement writes from queries, before its source is built: the roots of the
-	 * described members written at one heading, that heading, what its rows leave out that the statement stamps, and its
-	 * claims (StratumEdit `described`). */
+	 * described members written at one heading, that heading, what its rows leave out that the statement stamps, its
+	 * claims (StratumEdit `described`), and what it writes: its relation whole, or a query entry through its fill over
+	 * the queries' rows (DraftEntry). */
 	const queriedEdits: Array<{
 		readonly stratum: StratumAt
 		readonly relation: WrittenRelation
@@ -2529,6 +2523,7 @@ const compile = (
 		readonly roots: NonEmptyReadonlyArray<RelNode>
 		readonly stamps: ReadonlyArray<Stamped>
 		readonly claims: ClaimsCheck
+		readonly entry: DraftEntry
 	}> = []
 	/** What each of `edits`' inserts, puts and deletes stamps, by the family statement that writes its slot's rows, which
 	 * the ChangeSet's stamps are checked beside every other writer's (`stamping`). */
@@ -2853,6 +2848,14 @@ const compile = (
 					)
 					if (op === "insert") {
 						for (const g of headed) {
+							if (target.kind === "entry" && !target.fillable) {
+								outside.push({
+									entry: target.entry.entry,
+									carried: g.heading,
+									reads: { kind: "described", roots: g.roots }
+								})
+								continue
+							}
 							queriedEdits.push(
 								Object.freeze({
 									stratum,
@@ -2866,7 +2869,15 @@ const compile = (
 										g.heading,
 										g.loc
 									),
-									claims
+									claims,
+									entry:
+										target.kind === "entry"
+											? {
+													kind: "entry" as const,
+													entry: target.entry,
+													fill: mergeFill(target.entry, relation, op, g.heading, g.loc)
+												}
+											: { kind: "whole" as const }
 								})
 							)
 						}
@@ -3276,13 +3287,38 @@ const compile = (
 		return node
 	})
 	/** Each insert a family statement writes from queries (`queriedEdits`), its source built after every action's: the
-	 * union of its described members at its heading, prechecked as an edit's facts are (`precheckMember`), and the fields
-	 * its facts state, in its relation's order. */
+	 * union of its described members at its heading, prechecked as an edit's facts are (`precheckMember`), or, through a
+	 * query entry, the entry's fill over that union, checked against the entry and the role's claims as a slot written
+	 * through it is (`filledMembers`); and the fields its facts state, in its relation's order. */
 	const describedEdits = queriedEdits.map(
-		({ stratum, relation, heading, roots, stamps, claims }) => {
-			const node = sourceOf({ kind: "described", roots }, relation.name, heading)
-			precheckMember(stratum, relation, { kind: "described", node }, claims)
-			const stated = relation.fields.filter((f) => heading.some((c) => c.name === f.name))
+		({ stratum, relation, heading, roots, stamps, claims, entry }) => {
+			const node = ((): RelNode => {
+				switch (entry.kind) {
+					case "whole": {
+						const whole = sourceOf({ kind: "described", roots }, relation.name, heading)
+						precheckMember(stratum, relation, { kind: "described", node: whole }, claims)
+						return whole
+					}
+					case "entry": {
+						const filled = substitute(entry.fill, entryRowsParam, (input) =>
+							sourceOf({ kind: "described", roots }, entry.entry.entry, input)
+						)
+						memberChecks.push(
+							Object.freeze({
+								stratum,
+								check: Object.freeze({
+									relation,
+									source: Object.freeze({ kind: "described", node: filled }),
+									entry: Object.freeze({ kind: "entry", entry: entry.entry }),
+									claims: heldClaims(claims, { kind: "described", node: filled })
+								})
+							})
+						)
+						return filled
+					}
+				}
+			})()
+			const stated = relation.fields.filter((f) => node.heading.some((c) => c.name === f.name))
 			const [first, ...rest] = stated
 			if (first === undefined) {
 				defect(`the fields a query's rows of ${relation.name} state, its key among them`)

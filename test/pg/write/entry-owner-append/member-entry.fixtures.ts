@@ -31,7 +31,7 @@ const Session = context.claims("Session", { sub: Name })
  * does. Three writers: `whole` holds every relation whole (the seed's); `split` inserts Owner whole, stating its `by`,
  * and its Members through MyMember, whose filter fixes `by` to the session's subject, an editor, and leaves it out of
  * its fields, its `owner` binding Member's `o`, so its facts are in words of its own; `entries` inserts Owner through MyOwner, fixing its `by` to the subject, and its Members through
- * MyMember.
+ * MyMember, from arrays (`entriesWrite`) or by queries over the call's relation parameters (`queriedWrite`).
  */
 export const memberEntryAt = (name: string) => {
 	const Owner = relation("Owner", { o: int4, by: Name, members: drawn(natural) }, ["o"])
@@ -51,6 +51,18 @@ export const memberEntryAt = (name: string) => {
 			.match(Editor, { sub: by })
 			.match(Member, { o, m, by })
 			.find({ owner: o, m })
+	})
+	/** `entries`'s facts as queries over the call's relation parameters, `owners` (o) and `members` (owner, m), in the
+	 * entries' words, so its family statement reads them through each entry's fill over the query's rows. */
+	const givenOwners = query(base).rule((r) => {
+		const given = r.relation("owners", { o: Owner.fields.o })
+		const { o } = v(given, "g")
+		return r.match(given, { o }).find({ o })
+	})
+	const givenMembers = query(base).rule((r) => {
+		const given = r.relation("members", { owner: Member.fields.o, m: Member.fields.m })
+		const { owner, m } = v(given, "g")
+		return r.match(given, { owner, m }).find({ owner, m })
 	})
 	const whole = role(
 		base,
@@ -97,7 +109,10 @@ export const memberEntryAt = (name: string) => {
 				workload(entries, {
 					entriesWrite: ChangeSet.empty(entries)
 						.insert(entries.relations.MyOwner, [])
-						.insert(entries.relations.MyMember, [])
+						.insert(entries.relations.MyMember, []),
+					queriedWrite: ChangeSet.empty(entries)
+						.insert(entries.relations.MyOwner, givenOwners)
+						.insert(entries.relations.MyMember, givenMembers)
 				})
 			]
 		})
@@ -127,21 +142,21 @@ export const memberEntryTemplate = migratedOnceTemplate({
  * as bob's; and how many members it inserts.
  */
 export interface MemberEntryCase {
-	readonly writer: "split" | "entries" | "direct"
+	readonly writer: "split" | "entries" | "queried" | "direct"
 	readonly session: "an editor" | "no editor"
 	readonly owner: "the session's" | "another's"
 	readonly members: 1 | 2
 }
 
 export const memberEntryGen: Gen<MemberEntryCase> = (source) => {
-	const writer = source.draw(element(["split", "entries", "direct"] as const))
+	const writer = source.draw(element(["split", "entries", "queried", "direct"] as const))
 	return {
 		writer,
 		session: source.draw(element(["an editor", "no editor"] as const)),
 		owner:
 			writer === "split"
 				? source.draw(element(["the session's", "another's"] as const))
-				: writer === "entries"
+				: writer === "entries" || writer === "queried"
 					? "the session's"
 					: "another's",
 		members: source.draw(element([1, 2] as const))

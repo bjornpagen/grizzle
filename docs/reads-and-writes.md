@@ -806,14 +806,15 @@ ChangeSet.empty(Blog)               a write over a schema, or over a role: Chang
   by a query too, a rule over stored rows and the call's parameters: its family statement draws the family's values from
   the query's rows in the statement that inserts them, and an owner of that family the stratum inserts, from an array
   or a query, is inserted by the same statement, its count and ends drawn from the members it appends there: an owner
-  the stratum puts from an array (its facts at no stored key), one inserted nesting its sequences, and one nested under
-  another insert are written there too. So a
+  the stratum puts from an array (its facts at no stored key), one inserted nesting its sequences, one nested under
+  another insert, and one inserted by a query through a query entry, the entry's fill read over the query's rows, are
+  written there too. So a
   write that numbers its change from the stored one inserts the change, its owner of a counted family and the
   family's members by queries over that numbering, `Change` from the stored one, `Tags` and each `Tag` from `Change`'s
   query bound to the key, joined to a relation parameter of tags, in one call, and never reads the number back to the
   host.
-  Its owner may be written through a query entry, and so may a counted family's member be inserted from an array
-  ([Writing through a role](access.md#writing-through-a-role)): its family statement writes each member as the
+  Its owner may be written through a query entry, and so may a counted family's member be inserted, from an array or
+  by a query ([Writing through a role](access.md#writing-through-a-role)): its family statement writes each member as the
   entry's fill gives it, each field the entry fixes at its literal or the session's claim, after the entry's precheck
   and under its row policy, so metis's `MyVersionFramework`, fixing `by` to the session's subject, inserts a version's
   frameworks beside it. A put or a delete of a member is its family's edit of stored rows, and is written whole from an
