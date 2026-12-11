@@ -7,18 +7,18 @@ import { batchOwned, caseOwned, type Entry, type Program } from "#test/support/t
  * `planned` or `recorded` (program/schema.ts InstalledSource), and never over an `unserved` one, which names a pattern
  * parameter's own domain where no installation installs it. The types hold it: a role's artifacts and those of a login's roles'
  * change compile are InstalledArtifacts (adapter/served/role.ts RoleContext; adapter/served/login.ts plannedLoginRoles), runtimeEntry takes the servable form of a ChangeEntry compiled over them (program/workload/change.ts
- * servableEntry, ServableEntry), and runWrite's input, a WriteEntry, is minted by one door over its proof, that compile
+ * servableEntry, ServableEntry), and fitWrite's input, a WriteEntry, is minted by one door over its proof, that compile
  * or a served file's load (adapter/apply/entry.ts installedEntry, EntryProof) alone; and a bench gate's compiled query, which the gate runner runs, holds InstalledArtifacts
  * (bench/query/support/kit.ts Compiled).
  *
  * The box, exhausted and printed as one program the type batch checks disarmed: every source a harness has handed
  * baseArtifacts (a planned source, a recorded one, `unserved` written out, the `unserved` constant, and a source of any
  * kind), by every door a compiled program passes on its way to a run (a role's artifacts, a login's, a bench
- * gate's compiled query's, and runWrite over runtimeEntry over servableEntry over compileParsed over the artifacts, as a
+ * gate's compiled query's, and fitWrite over runtimeEntry over servableEntry over compileParsed over the artifacts, as a
  * role's compile of a ChangeSet passes it, adapter/served/forms.ts writeEntry), each door handed the artifacts it holds
  * over the source: a role's door (RoleContext, a login's ServableRole) the role's, read through its views
  * (program/schema.ts roleArtifacts), the others reality's; reality's artifacts handed to each door that holds a role's;
- * and an entry's parts passed to runWrite, unminted and minted by installedEntry over a served file's change.
+ * and an entry's parts passed to fitWrite, unminted and minted by installedEntry over a served file's change.
  *
  * The oracle: a probe compiles exactly when its source is one an installation stands behind, reality's artifacts never
  * stand in for a role's, and an entry compiles exactly when a door minted it. Each refused probe stands under a `refused` directive: the domain is that it does not compile,
@@ -82,10 +82,10 @@ const loginDoor: Door = {
 }
 
 const runDoor: Door = {
-	name: "runWrite over runtimeEntry",
+	name: "fitWrite over runtimeEntry",
 	over: realityOver,
 	probe: (artifacts, i) =>
-		`export const run${i} = runWrite(runArgs[0], runArgs[1], success(runtimeEntry(servableEntry(value(compileParsed(${artifacts}, ...parsedRest))), ...entryRest)), runArgs[3], runArgs[4])`
+		`export const run${i} = fitWrite(fitArgs[0], success(runtimeEntry(servableEntry(value(compileParsed(${artifacts}, ...parsedRest))), ...entryRest)), fitArgs[2], fitArgs[3], fitArgs[4])`
 }
 
 const doors: Arr.NonEmptyReadonlyArray<Door> = [roleDoor, benchDoor, loginDoor, runDoor]
@@ -114,7 +114,7 @@ const probeBlock = (p: Probe, index: number): ReadonlyArray<string> => [
 
 /**
  * A cell of the box: a probe; reality's artifacts over a planned source handed to a door that holds a role's; or an
- * entry's parts reaching runWrite, minted by a served file's load or by no door.
+ * entry's parts reaching fitWrite, minted by a served file's load or by no door.
  */
 type BoundaryCell =
 	| Readonly<{ kind: "probe"; probe: Probe }>
@@ -144,12 +144,12 @@ const cellLines = (cell: BoundaryCell, index: number): ReadonlyArray<string> => 
 			return cell.minted
 				? [
 						"// an entry's parts a served file's load minted",
-						`export const loaded${index} = runWrite(runArgs[0], runArgs[1], installedEntry({ kind: "loaded", change }, () => parts), runArgs[3], runArgs[4])`
+						`export const loaded${index} = fitWrite(fitArgs[0], installedEntry({ kind: "loaded", change }, () => parts), fitArgs[2], fitArgs[3], fitArgs[4])`
 					]
 				: [
 						"// an entry's parts no door minted",
-						"// @ts-expect-error -- refused: an entry no door minted reaches runWrite",
-						`export const unminted${index} = runWrite(runArgs[0], runArgs[1], parts, runArgs[3], runArgs[4])`
+						"// @ts-expect-error -- refused: an entry no door minted reaches fitWrite",
+						`export const unminted${index} = fitWrite(fitArgs[0], parts, fitArgs[2], fitArgs[3], fitArgs[4])`
 					]
 	}
 }
@@ -170,7 +170,7 @@ const boundaryHeader: ReadonlyArray<string> = [
 	"type Tail<T extends ReadonlyArray<unknown>> = T extends readonly [unknown, ...infer R] ? R : never",
 	"export declare const parsedRest: Tail<Parameters<typeof compileParsed>>",
 	"export declare const entryRest: Tail<Parameters<typeof runtimeEntry>>",
-	"export declare const runArgs: Parameters<typeof runWrite<unknown>>",
+	"export declare const fitArgs: Parameters<typeof fitWrite<unknown>>",
 	"export declare const parts: WriteEntryParts",
 	"export declare const change: ServedChange",
 	"export declare const value: <A>(result: { readonly ok: true; readonly value: A } | { readonly ok: false }) => A",

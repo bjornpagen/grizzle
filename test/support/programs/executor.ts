@@ -3,7 +3,7 @@
  * (test/support/prelude.ts): the program imports these alone, each through this module.
  */
 export { installedEntry, type WriteEntryParts } from "#adapter/apply/entry.ts"
-export { runWrite } from "#adapter/apply/run.ts"
+export { fitWrite } from "#adapter/apply/run.ts"
 export { runtimeEntry } from "#adapter/served/forms.ts"
 export { plannedLoginRoles } from "#adapter/served/login.ts"
 export type { Compiled } from "#bench/query/support/kit.ts"

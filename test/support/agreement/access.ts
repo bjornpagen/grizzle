@@ -1231,12 +1231,14 @@ const openerSource = (spec: AccessSpec, i: number): string => {
 
 /**
  * A layer's connection over each transport, in the program: a destination over TLS, its transport holding its
- * credential, or a destination over the server's Unix socket alone, its transport written as a value holding none, so a
- * socket transport whose type required a credential would refuse it.
+ * credential, or a destination over the server's Unix socket alone, its transport written at the layer as a literal
+ * holding none, so a socket transport whose type required a credential would refuse it. Each is written where a login
+ * uses it, so a batch whose logins all take one transport declares nothing of the other.
  */
 const connectionSource: { readonly [T in TransportKind]: string } = {
 	directTls: "...overTls",
-	unixSocket: "...overSocket"
+	unixSocket:
+		'...socketBase, transport: { kind: "unixSocket", directory: "/run/postgresql", port: 5432 }'
 }
 
 /** One case's statements: its roles and login, and each probe under its verdict's directive. */
@@ -1381,7 +1383,6 @@ const accessHeader: ReadonlyArray<string> = [
 	"type Expect<T extends true> = T",
 	'declare const overTls: Omit<DbConnection, "transport"> & { readonly transport: DirectTlsTransport; readonly pool: PoolBounds }',
 	'declare const socketBase: Omit<DbConnection, "transport"> & { readonly pool: PoolBounds }',
-	'const overSocket = { ...socketBase, transport: { kind: "unixSocket", directory: "/run/postgresql", port: 5432 } } as const',
 	"declare const verify: Verify",
 	"declare const file: unknown",
 	""

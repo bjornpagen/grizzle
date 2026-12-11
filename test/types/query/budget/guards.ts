@@ -125,7 +125,7 @@ export const S = schema.extend([Base], "S", [Stage, Var, ${Arr.join(
 	Arr.map(indices(sidecars), (j) => `Snap${j}`),
 	", "
 )}, admission], [])
-const keyIn = <L>(r: Rule<L>) => ({ child: param("child", natural), stage: param("stage", natural) })
+const sittingKey = { child: param("child", natural), stage: param("stage", natural) }
 const postedIn = <L>(r: Rule<L>) => ({
 ${Arr.join(
 	Arr.map(indices(sidecars), (j) => `	posted${j}: r.relation("posted${j}", ${headingOf(j)})`),
@@ -134,14 +134,13 @@ ${Arr.join(
 })
 ${Arr.join(Arr.map(indices(args), argumentQuery), "\n")}
 const runIn = <L>(r: Rule<L>, validate: boolean) => {
-	const sitting = keyIn(r)
 	const posted = postedIn(r)
 	return Fn.row(admission, {
 ${Arr.join(
 	Arr.map(
 		indices(args),
 		(a) =>
-			`		doc${a}: doc${a}.bind({ ...sitting, ${Arr.join(
+			`		doc${a}: doc${a}.bind({ ...sittingKey, ${Arr.join(
 				Arr.map(postedOf(a), (j) => `posted${j}: posted.posted${j}`),
 				", "
 			)} }),`
@@ -171,8 +170,8 @@ const hiddenByAdmission = query(S).rule((r) => {
 	const { response } = v(hidden, "hidden")
 	return r.match(hidden, { response }).find({ variable: response })
 })
-const refusedIn = <L>(r: Rule<L>) => reasonsInForce.bind({ ...keyIn(r), ...postedIn(r) })
-const hiddenIn = <L>(r: Rule<L>) => hiddenByAdmission.bind({ ...keyIn(r), ...postedIn(r) })
+const refusedIn = <L>(r: Rule<L>) => reasonsInForce.bind({ ...sittingKey, ...postedIn(r) })
+const hiddenIn = <L>(r: Rule<L>) => hiddenByAdmission.bind({ ...sittingKey, ...postedIn(r) })
 export const answer = ChangeSet.empty(S)
 ${Arr.join(Arr.map(indices(shape.inserts), guardedInsert), "\n")}
 export const Writer = role(S, "writer", wholeEntriesOf(S), { writes: wholeWritesOf(S), contexts: [], scope: {} })

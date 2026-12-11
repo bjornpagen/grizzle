@@ -681,7 +681,7 @@ const childSource = (child: Child): string => {
 	const filter =
 		child.filter === undefined
 			? ""
-			: `.where(r.${child.filter.op}(${childScope}.${child.filter.field}, p.${child.filter.parent}))`
+			: `.where(Logic.${child.filter.op}(${childScope}.${child.filter.field}, p.${child.filter.parent}))`
 	const reads =
 		Arr.some(child.bindings, ([, t]) => t.kind === "own") ||
 		child.filter !== undefined ||

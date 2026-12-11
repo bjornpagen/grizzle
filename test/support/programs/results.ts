@@ -4,6 +4,7 @@
  * entry, as a caller imports it.
  */
 export type { Result } from "effect"
+export { Logic } from "#compiler/public/compute.ts"
 export { indexesOf } from "#adapter/public/compile.ts"
 export type { Err, Ok } from "@bjornpagen/grizzle-text/base/result"
 export {

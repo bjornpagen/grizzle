@@ -380,7 +380,7 @@ const armSource = (arm: Arm, recursive: boolean): string => {
 	const filters = Arr.join(
 		Arr.map(arm.filters, (f) =>
 			f.kind === "param"
-				? `.where(r.${f.op}(${refSource(f.ref)}, param(${jsonText(f.name)}, Id)))`
+				? `.where(Logic.${f.op}(${refSource(f.ref)}, param(${jsonText(f.name)}, Id)))`
 				: `.where(r.not(self, ${bindingsSource(f.bindings)}))`
 		),
 		""
