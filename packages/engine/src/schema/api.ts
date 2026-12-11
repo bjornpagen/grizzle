@@ -163,6 +163,7 @@ import type {
 	Transition,
 	TransitionTarget,
 	MirrorsNoTransition,
+	SideOfKind,
 	NoSetKey,
 	OrderedFamily,
 	IndexOfCount,
@@ -1086,12 +1087,13 @@ export const select = builder(
 export const contained = builder(
 	"contained",
 	[2, 2],
-	<L extends AnySide, R extends AnySide, NL extends string, CL, NR extends string, CR>(
-		left: L & SideShows<NL, CL>,
+	<L extends AnySide, R extends AnySide, NL extends string, CL, KL, NR extends string, CR, KR>(
+		left: L & SideShows<NL, CL> & SideOfKind<KL>,
 		right: R &
 			SideShows<NR, CR> &
+			SideOfKind<KR> &
 			SidesCompatible<SideHosts<CL, L["terms"]>, SideHosts<CR, R["terms"]>> &
-			TransitionTarget<L, R>,
+			TransitionTarget<KL, KR>,
 		...extra: readonly []
 	): Containment<L, R> => containedBuilder<L, R>(left, right, extra)
 )
@@ -1100,12 +1102,13 @@ export const contained = builder(
 export const mirrors = builder(
 	"mirrors",
 	[2, 2],
-	<L extends AnySide, R extends AnySide, NL extends string, CL, NR extends string, CR>(
-		left: L & SideShows<NL, CL> & MirrorsNoTransition<L>,
+	<L extends AnySide, R extends AnySide, NL extends string, CL, KL, NR extends string, CR, KR>(
+		left: L & SideShows<NL, CL> & SideOfKind<KL> & MirrorsNoTransition<KL>,
 		right: R &
 			SideShows<NR, CR> &
+			SideOfKind<KR> &
 			SidesCompatible<SideHosts<CL, L["terms"]>, SideHosts<CR, R["terms"]>> &
-			MirrorsNoTransition<R>,
+			MirrorsNoTransition<KR>,
 		...extra: readonly []
 	): Mirrors<L, R> => mirrorsBuilder<L, R>(left, right, extra)
 )

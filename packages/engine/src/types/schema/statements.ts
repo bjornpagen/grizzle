@@ -97,31 +97,31 @@ export interface Transition<R, K extends TransitionKind = TransitionKind> {
 /** Any transition: covariant in its relation. */
 export type AnyTransition = Transition<unknown>
 
-/** Whether a law side S reads a transition: its source is one, or a selection of one. */
-type ReadsTransition<S> = S extends { readonly source: infer Src }
-	? Src extends AnyTransition
-		? true
-		: Src extends { readonly relation: AnyTransition }
-			? true
-			: false
-	: false
+/**
+ * A side whose source, or the source its selection selects, is of kind K, its kind read by key as ShowingKind reads one,
+ * a generic source's off its constraint, so a builder decides whether a side reads a transition where it is written. A
+ * transition's own relation is a source of another kind, so a side over a transition reads "transition" among its
+ * kinds, and a side reads a transition exactly where "transition" is one of them.
+ */
+export interface SideOfKind<out K> {
+	readonly source: { readonly kind: K } | { readonly relation: { readonly kind: K } }
+}
 
 /**
- * A transition is read only positively: a containment's target reads one only where its source reads one too, since
- * a state's tuples held in one call's transition would be a law no later call could keep.
+ * A transition is read only positively: a containment's target, whose side reads the kinds KR, reads one only where
+ * its source, of the kinds KL, reads one too, since a state's tuples held in one call's transition would be a law no
+ * later call could keep.
  */
-export type TransitionTarget<L, R> =
-	ReadsTransition<R> extends true
-		? ReadsTransition<L> extends true
-			? unknown
-			: Refusal<"a containment into a transition reads a transition on its source too: a transition is read only positively, and a state's tuples are no one call's change">
-		: unknown
+export type TransitionTarget<KL, KR> = "transition" extends KR
+	? "transition" extends KL
+		? unknown
+		: Refusal<"a containment into a transition reads a transition on its source too: a transition is read only positively, and a state's tuples are no one call's change">
+	: unknown
 
-/** mirrors reads no transition: its containment one way would read a transition as a state's target (TransitionTarget). */
-export type MirrorsNoTransition<S> =
-	ReadsTransition<S> extends true
-		? Refusal<"mirrors over a transition: a transition is read only positively, so state each containment from it apart">
-		: unknown
+/** mirrors reads no transition, its side of the kinds K: its containment one way would read a transition as a state's target (TransitionTarget). */
+export type MirrorsNoTransition<K> = "transition" extends K
+	? Refusal<"mirrors over a transition: a transition is read only positively, so state each containment from it apart">
+	: unknown
 
 /**
  * A transition's heading: entered(R)'s and exited(R)'s R's own; step(R)'s R's primary key fields once, under their names,

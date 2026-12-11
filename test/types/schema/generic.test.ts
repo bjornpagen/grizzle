@@ -33,6 +33,13 @@ export const generic = boxAgreement(finite(word(genericBox)), {
 				'\t\t: Refusal<"the sides\' field types differ">\n\t: Refusal<"the sides\' field types differ">',
 			replacement: "\t\t: unknown\n\t: unknown",
 			why: "Two sides whose field types differ are admitted (types/schema/statements.ts SidesCompatible answers unknown); the agreement's program fails."
+		},
+		{
+			file: "packages/engine/src/schema/api.ts",
+			original: "\t\t\tTransitionTarget<KL, KR>,",
+			replacement:
+				'\t\t\tTransitionTarget<KL, R extends { readonly source: AnyTransition } ? "transition" : KR>,',
+			why: "contained decides its target's kind by a conditional over the side, as ReadsTransition did, rather than by the kind SideOfKind infers: over a generic source the conditional stays deferred, so a helper generic over relations that share a heading cannot state a containment into one, which the engine compiles; the agreement's program fails."
 		}
 	]
 })

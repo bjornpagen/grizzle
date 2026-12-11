@@ -24,8 +24,8 @@ export const transitions = boxAgreement(finite(word(transitionsBox)), {
 		{
 			file: "packages/engine/src/types/schema/statements.ts",
 			original:
-				"\t\t\t: Refusal<\"a containment into a transition reads a transition on its source too: a transition is read only positively, and a state's tuples are no one call's change\">\n",
-			replacement: "\t\t\t: unknown\n",
+				"\t\t: Refusal<\"a containment into a transition reads a transition on its source too: a transition is read only positively, and a state's tuples are no one call's change\">\n",
+			replacement: "\t\t: unknown\n",
 			why: "A relation's side contained in a transition is admitted: its directive is unused."
 		},
 		{
