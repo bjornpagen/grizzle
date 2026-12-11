@@ -16,6 +16,7 @@ import {
 import { reachedPairs, readsAsUnion, steppedPairs } from "#test/support/worlds/model/reads.ts"
 import { compileRefused, readBackClasses } from "#test/support/worlds/model/session/apply.ts"
 import { handSetFaults, onConflictSets } from "#test/support/worlds/model/session/direct.ts"
+import { writeFormsOf } from "#test/support/worlds/model/session/forms.ts"
 import { committedEntry, entryKeyed, semanticKey } from "#test/support/worlds/model/session/keys.ts"
 import { reorderedRoster } from "#test/support/worlds/model/session/migrate.ts"
 import {
@@ -2087,6 +2088,7 @@ export const featuresOf = (
 			...writesOf(state, action, actor, observation),
 			...claimRefusalsOf(state, action, observation),
 			...claimUnreadOf(state, action, observation),
+			...formsOf(state, action, membership, observation),
 			...(action.kind === "migrate"
 				? [`migration:${migrationKindOf(state, action.to)}:${observation.kind}` as const]
 				: []),
@@ -2098,6 +2100,31 @@ export const featuresOf = (
 				: [])
 		])
 }
+
+/**
+ * The forms an apply's write took that met the stored facts its membership reads (model/session/forms.ts
+ * writeFormsOf, which the executor holds to the plan grizzle compiled), each with the apply's membership: an outcome its
+ * statements reached, applied or refused by one of them; none before its SQL ran, refused when it compiled or on the
+ * host.
+ */
+const formsOf = (
+	state: ModelState,
+	action: Action,
+	membership: Membership,
+	observation: ActionOutcome
+): ReadonlyArray<WorldFeature> => {
+	return Arr.contains(sqlOutcomes, observation.kind)
+		? Arr.map(writeFormsOf(state, action), (form): WorldFeature => `form:${form}:${membership}`)
+		: []
+}
+
+/** The outcomes of an apply whose statements ran: applied, or refused by one of them. */
+const sqlOutcomes: ReadonlyArray<ActionOutcome["kind"]> = [
+	"applied",
+	"invariant-rejected",
+	"law-refused",
+	"outside-world"
+]
 
 /**
  * Every feature an action reaches from a state, over every branch the model allows it (step), read as the driver

@@ -831,6 +831,26 @@ const hashedStem = (name: string): string | undefined => {
  */
 export const stemOf = (identifier: string): string => hashedStem(identifier) ?? identifier
 
+/** The lead of a flight generation's schema, `gf_<generation>` (identity.flightSchema). */
+const flightSchemaLead = "gf"
+
+/** The width in hex of a flight generation's id and of a flight's key digest (physical/ddl/flights.ts hexOf): 128 bits. */
+export const flightHexChars = 32
+
+/**
+ * The generation a schema's name `name` is the flight schema of (identity.flightSchema), read back at the naming door
+ * that spells it, or undefined for any other name: `gf_` and 32 lowercase hex digits.
+ */
+export const flightSchemaGeneration = (name: string): string | undefined => {
+	const lead = `${flightSchemaLead}_`
+	const generation = name.slice(lead.length)
+	return name.startsWith(lead) &&
+		generation.length === flightHexChars &&
+		[...generation].every((c) => "0123456789abcdef".includes(c))
+		? generation
+		: undefined
+}
+
 /** The form `name` names a role of the installation in, or undefined for any other text. */
 export const roleNameForm = (name: string): RoleNameForm | undefined => {
 	const at = name.indexOf("__")
@@ -2610,9 +2630,9 @@ export const identity = Object.freeze({
 		mint(
 			"flightSchema",
 			[generation],
-			["gf"],
+			[flightSchemaLead],
 			`flight generation ${generation}`,
-			readable(`gf_${generation}`)
+			readable(`${flightSchemaLead}_${generation}`)
 		),
 	/**
 	 * A flight function of a generation, by its slug and the digest of the flight it runs (physical/ddl/flights.ts

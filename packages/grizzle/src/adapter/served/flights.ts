@@ -2,16 +2,23 @@ import { Array as Arr, Order } from "effect"
 import {
 	type FlightCall,
 	flightCallOf,
+	type FlightContext,
 	type FlightGeneration,
 	type FlightKey,
 	type FlightSource,
 	flightGeneration,
 	generationFlightOf,
+	routineAdviceUnder,
 	type ServableWrite,
 	writerGrants,
 	writerRole
 } from "#compiler/plan/change.ts"
-import type { CompileError, Engine, Identifier, SqlStatement } from "#compiler/plan/common.ts"
+import {
+	type CompileError,
+	Engine,
+	type Identifier,
+	type SqlStatement
+} from "#compiler/plan/common.ts"
 
 /**
  * The flights of one login's served file (adapter/served/project.ts loginFlights): each of its ChangeSet variants' flight
@@ -83,3 +90,60 @@ export const calledFlight = (
 	compiled: ServableWrite,
 	key: FlightKey
 ): FlightCall => flightCallOf(compiled, generation.schema, generationFlightOf(generation, key))
+
+/**
+ * Where a write compiled now through a role, one no served file carries, names its flight (ownFlight): its
+ * installation, holding no grants (GenerationGrants `inProcess`), its login and role by their declared names, the
+ * theory role that calls the flight, and the installation's plan advice, which its routine runs under
+ * (routineAdviceUnder).
+ */
+export interface FlightOrigin {
+	readonly installation: GenerationInstallation
+	readonly login: string
+	readonly role: string
+	readonly grantee: string
+	readonly planAdvice: keyof typeof routineAdviceUnder
+}
+
+/**
+ * A write compiled now as the one flight of a generation of its own (ownFlight): the flight's source, the installation
+ * it was named under and the call of it. Its generation holds no grants, which no part of G is (physical/ddl
+ * flights.ts flightGeneration), so whoever installs it names the same G with the grants folded over the installation's
+ * own statements (GenerationGrants `folded`), as a test's harness does before the write runs.
+ */
+export interface OwnFlight {
+	readonly source: FlightSource
+	readonly installation: GenerationInstallation
+	readonly call: FlightCall
+}
+
+/**
+ * `compiled`, a write compiled now through `origin`'s role for the contexts `claims` holds a fact of, as the one flight
+ * of a generation of its own (generationOver, calledFlight): its key the login's and role's, the program `program`, its
+ * variant the claims in code point order, each held, so equal writes name one generation; its advice its plan's under
+ * the installation's (routineAdviceUnder).
+ */
+export const ownFlight = (
+	origin: FlightOrigin,
+	compiled: ServableWrite,
+	program: string,
+	claims: ReadonlySet<string>,
+	advice: Parameters<(typeof routineAdviceUnder)["pinned"]>[0]
+): Engine.Result<OwnFlight, CompileError> => {
+	const variant: ReadonlyArray<FlightContext> = Arr.map(
+		Arr.sort([...claims], Order.String),
+		(context) => ({ context, holding: true })
+	)
+	const key: FlightKey = { login: origin.login, role: origin.role, program, variant }
+	const source: FlightSource = {
+		key,
+		grantee: origin.grantee,
+		body: compiled.flight,
+		advice: routineAdviceUnder[origin.planAdvice](advice)
+	}
+	return Engine.map(generationOver(origin.installation, [{ flights: [source] }]), (generation) => ({
+		source,
+		installation: origin.installation,
+		call: calledFlight(generation, compiled, key)
+	}))
+}

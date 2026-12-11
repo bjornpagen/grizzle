@@ -110,7 +110,7 @@ const installedFunctionsOf = (state: ModelState): ReadonlyArray<WorldFunction> =
 /** Every trigger the installation defines: each immutable relation's immutability guards, and no law's (fin.md §7). */
 const triggersOf = (state: ModelState): ReadonlyArray<TriggerRef> =>
 	Arr.flatMap(state.install.base.relations, (r): ReadonlyArray<TriggerRef> =>
-		r.mutability === "immutable" ? [{ kind: "immutability-guard", relation: r.name }] : []
+		r.mutability === "mutable" ? [] : [{ kind: "immutability-guard", relation: r.name }]
 	)
 
 /**

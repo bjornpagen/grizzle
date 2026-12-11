@@ -1,3 +1,4 @@
+import type { FlightOrigin } from "#adapter/served/flights.ts"
 import type { InstallationWitness } from "#adapter/witness/index.ts"
 import type { BorrowInstallation, ExtractNames, LockOrder } from "#compiler/plan/change.ts"
 import type {
@@ -72,6 +73,11 @@ export interface RoleContext {
 	 * its facts are read back by.
 	 */
 	readonly borrows: RoleBorrows
+	/**
+	 * Where a ChangeSet compiled through the role now names its flight (served/flights.ts FlightOrigin): a generation of
+	 * its own, which no migrate installs, so a test's harness installs it before the write runs.
+	 */
+	readonly flight: FlightOrigin
 }
 
 /**

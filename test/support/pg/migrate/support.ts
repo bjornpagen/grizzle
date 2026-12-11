@@ -39,7 +39,12 @@ import {
 	openMigrationSession
 } from "#adapter/migrate/session.ts"
 import { oneShotStatement, sentAnswer } from "#adapter/wire/batch.ts"
-import { identifierOf, identity, type Part } from "#compiler/core/identity.ts"
+import {
+	flightSchemaGeneration,
+	identifierOf,
+	identity,
+	type Part
+} from "#compiler/core/identity.ts"
 import { sqlstates } from "#compiler/core/sqlstate.ts"
 import { trusted } from "#compiler/core/trusted.ts"
 import type { Declarations } from "#compiler/deploy/diff/plan.ts"
@@ -603,11 +608,35 @@ const comparable = (
 		}
 		return Rec.fromEntries(Arr.map(Rec.toEntries(value), ([k, v]) => [text(k), normal(v)]))
 	}
+	/**
+	 * Whether `grant` is the installation's writer's (core/identity.ts identity.writer), as the abstraction labels its
+	 * role by the identity it was minted from, never by its spelling: what the writer holds on a table, a column, a
+	 * sequence, a function or a type is its active flight generations' (physical/ddl/flights.ts), which migrate grants
+	 * and no fresh install's script states, as drift leaves it to them (adapter/admission/drift.ts RoleExpectation
+	 * `flights`); its USAGE on the schema is the installation's own, and compared.
+	 */
+	const generations = (grant: { readonly grantee: string }): boolean =>
+		Str.startsWith("writer(")(abstract(grant.grantee))
+	const owned = <G extends { readonly grantee: string }>(grants: ReadonlyArray<G>) =>
+		Arr.filter(grants, (g) => !generations(g))
 	const aside: Catalog = {
 		...catalog,
-		tables: Arr.filter(catalog.tables, (t) => !isBookkeepingObject(schema, t.name)),
+		tables: Arr.map(
+			Arr.filter(catalog.tables, (t) => !isBookkeepingObject(schema, t.name)),
+			(t) => ({ ...t, grants: owned(t.grants), columnGrants: owned(t.columnGrants) })
+		),
+		sequences: Arr.map(catalog.sequences, (q) => ({ ...q, grants: owned(q.grants) })),
+		/** A grant on a generation's own schema, `gf_<G>` (core/identity.ts flightSchemaGeneration), is the generation's. */
+		foreignGrants: Arr.filter(
+			catalog.foreignGrants,
+			(g) => flightSchemaGeneration(g.schema) === undefined
+		),
+		functions: Arr.map(catalog.functions, (fn) => ({ ...fn, grants: owned(fn.grants) })),
+		domains: Arr.map(
+			Arr.filter(catalog.domains, (d) => !isBookkeepingObject(schema, d.name)),
+			(d) => ({ ...d, grants: owned(d.grants) })
+		),
 		indexes: Arr.filter(catalog.indexes, (x) => !isBookkeepingObject(schema, x.name)),
-		domains: Arr.filter(catalog.domains, (d) => !isBookkeepingObject(schema, d.name)),
 		triggers: Arr.filter(catalog.triggers, (t) => !isBookkeepingObject(schema, t.table)),
 		publishedTables: Arr.filter(
 			catalog.publishedTables,

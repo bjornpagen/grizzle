@@ -71,12 +71,13 @@ import { partedOf } from "#compiler/write/program/single.ts"
 /** The name of a flight function's one argument, the composite of its inputs. */
 const flightInputName = "__in"
 
-/** One attribute of a flight function's input: its name, the type its statements cast it to, and the slot it holds. */
+/**
+ * One attribute of a flight function's input: its name, the type its statements cast it to as the AST states it, which
+ * the input type's attribute is (physical/ddl/flights.ts) and the call that fills it casts its value to
+ * (runtime/write/flight-call.ts), one type printed once (printType), and the slot it holds.
+ */
 export interface FlightInput {
 	readonly attribute: string
-	readonly type: string
-	/** The same type as the statement's AST states it, which the call that fills the attribute casts its value to
-	 * (runtime/write/flight-call.ts). */
 	readonly ref: TypeRef
 	readonly slot: WriteParamSlot
 }
@@ -126,14 +127,14 @@ class Inputs {
 		this.#caller = caller
 	}
 
-	/** The attribute of `slot`, a new one of `type`, `ref` as the AST holds it, where no statement read it before. */
-	of(slot: WriteParamSlot, type: string, ref: TypeRef): FlightInput {
+	/** The attribute of `slot`, a new one of `ref`, where no statement read it before. */
+	of(slot: WriteParamSlot, ref: TypeRef): FlightInput {
 		const key = canonicalTextOf(slot)
 		const known = this.#bySlot.get(key)
 		if (known !== undefined) {
 			return known
 		}
-		const input = Object.freeze({ attribute: `s${String(this.#bySlot.size + 1)}`, type, ref, slot })
+		const input = Object.freeze({ attribute: `s${String(this.#bySlot.size + 1)}`, ref, slot })
 		this.#bySlot.set(key, input)
 		this.#caller.type(ref)
 		return input
@@ -144,10 +145,10 @@ class Inputs {
 	}
 }
 
-/** A read of `input` in a statement of the body: its attribute of the function's argument, cast to `type`, the type the
+/** A read of `input` in a statement of the body: its attribute of the function's argument, cast to its type, the type the
  * statement cast its placeholder to. */
-const inputRead = (input: FlightInput, type: string): string =>
-	`${quoteIdent(flightInputName)}.${quoteIdent(input.attribute)}::${type}`
+const inputRead = (input: FlightInput): string =>
+	`${quoteIdent(flightInputName)}.${quoteIdent(input.attribute)}::${printType(input.ref)}`
 
 /** `cut` with each placeholder spelled `$n::type`, as the statement is sent alone. */
 const spelledAgain = (cut: CutPrint): string =>
@@ -155,8 +156,8 @@ const spelledAgain = (cut: CutPrint): string =>
 
 /**
  * The type each placeholder of `statement` is cast to, by its number, as the AST holds it: a value's, and a relation
- * input's array's, its element's domain where a refinement checks it, else its column's, or the bigint of its count
- * (sql/print.ts printArrays).
+ * input's array's, the array of its element's domain where a refinement checks it, else of its column's type, or the
+ * bigint of its count (sql/print.ts printArrays).
  */
 const placeholderTypes = (statement: Dml): ReadonlyMap<number, TypeRef> => {
 	const out = new Map<number, TypeRef>()
@@ -173,9 +174,12 @@ const placeholderTypes = (statement: Dml): ReadonlyMap<number, TypeRef> => {
 				switch (source.source.kind) {
 					case "columns":
 						for (const c of source.source.columns) {
+							const element = c.check.kind === "domain" ? c.check.domain : c.definition.type
 							out.set(
 								c.array.number,
-								c.check.kind === "domain" ? c.check.domain : c.definition.type
+								element.array
+									? element
+									: defined(arrayOf(element), "a relation input's column of a type with an array")
 							)
 						}
 						break
@@ -206,7 +210,12 @@ const spelledAsInputs = (
 			slots[p.number - 1] ??
 			defect(`placeholder $${String(p.number)} of a flight statement holds a slot`)
 		const ref = defined(refs.get(p.number), `the type of placeholder $${String(p.number)}`)
-		return `${out}${inputRead(inputs.of(slot, p.type, ref), p.type)}${p.after}`
+		if (printType(ref) !== p.type) {
+			defect(
+				`placeholder $${String(p.number)} of a flight statement is cast to ${p.type}, its AST's type ${printType(ref)}`
+			)
+		}
+		return `${out}${inputRead(inputs.of(slot, ref))}${p.after}`
 	}, cut.head)
 
 /** The rows of a statement as its function returns them: one record text, its statement's index its first cell, then its

@@ -1105,6 +1105,22 @@ relative to the repository root; engine paths are under `packages/engine/src/`.
 
 ### Harness
 
+- **FAMILIES-IN-THE-WORLDS-MODEL** (owner F-A1, a lane of its own after QTI's switch). The worlds model states no
+  family (BaseSpec holds relations, laws and contexts; test/support/fixtures/education/index.ts says so), so the
+  privileges property over rows outside a role's world (test/pg/world-model/privileges.test.ts) reaches the write forms a
+  plain relation has (exact and displacing deletes, the put forms, inserts, read-backs) and a property of its own covers
+  the family forms (test/pg/world-model/privileges-families.test.ts: a folded owner put, a replace, a family's removals,
+  a unit delete of an owner and of a tree, an anchored delete), its oracle the fill reference
+  (test/support/families/fill.ts writtenRows) over a fixed schema and a serial meaning stated per program (its
+  fixtures' serialOf). The unification folds the second into the first: BaseSpec states families (a tree, an ordered and
+  a counted family, their folds and copies) and query-input deletes; execute/build.ts builds them through the public
+  builders; the host model's transition (test/support/laws/model.ts relationAfter) draws counts, indexes, tree
+  intervals and folds as the fill reference does, and removes a unit whole; session/apply.ts judges an op of a family's
+  member or owner, a unit delete and an anchored delete through an entry; the generators draw families, nested facts and
+  query deletes; and the features name each family form the executor's compiled plan chose. It deletes the second
+  property, its fixtures and its per-program serial table, and the plan-forms check moves into the one property's
+  required situations.
+
 - **LAW2-OPCLASS.** test/support/advice.ts Law 2 reports every comparison a Join Filter states between two relations'
   columns (comparisonsIn), whatever its operator, and heldOperator holds a hand list of operators no commutator serves
   (`uncommuted`). Derived from operator-class facts instead, it reports a conjunct exactly where an index of the inner

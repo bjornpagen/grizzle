@@ -85,7 +85,8 @@ import { snapshotJson, snapshotValue } from "#test/support/snapshot-json.ts"
 import type { PsqlWriter } from "#test/support/substrate/psql.ts"
 import { installationGroup, replaceRows } from "#test/support/substrate/replace.ts"
 import type { Credentials } from "#test/support/substrate/session.ts"
-import { rolePsql, Substrate } from "#test/support/substrate/substrate.ts"
+import type { RawSession } from "#test/support/substrate/session.ts"
+import { rolePsql, roleSession, Substrate } from "#test/support/substrate/substrate.ts"
 import { upTo } from "#test/support/up-to.ts"
 import { sessionCompileOptions } from "#test/support/worlds/execute/artifacts.ts"
 import {
@@ -112,6 +113,7 @@ import {
 } from "#test/support/worlds/execute/catalog.ts"
 import type { DirectNames } from "#test/support/worlds/execute/direct.ts"
 import { beginSql } from "#test/support/worlds/execute/direct.ts"
+import type { PlannedForms } from "#test/support/worlds/execute/forms.ts"
 import { carrierOf, valueOfText } from "#test/support/worlds/execute/host.ts"
 import { leakOf } from "#test/support/worlds/execute/leak.ts"
 import { installedRoleName, namesOfBuiltAt } from "#test/support/worlds/execute/names.ts"
@@ -213,6 +215,12 @@ export interface RealWorld {
 	 * AmbientOwner), by which a schedule finds a running migration's backend.
 	 */
 	readonly migrator: string
+	/**
+	 * A raw session logged in as that login, the installation's migration identity, with no transaction begun: a raw
+	 * SQL writer of the owner, who takes no borrow and reads and writes every table, as a direct SQL client of the owner
+	 * does (docs/access.md "Security model"). A schedule races a call against what it commits.
+	 */
+	readonly ownerSession: Effect.Effect<RawSession, never, Scope.Scope>
 }
 
 /** A snapshot.json as a login's layer is given it (DbConfig): what an open reads of it, its fingerprint. */
@@ -225,6 +233,8 @@ type Fingerprinted = { readonly fingerprint: string }
 interface Performed {
 	readonly observation: Observation
 	readonly because: ReadonlyArray<string>
+	/** The forms grizzle planned its write in (forms.ts PlannedForms). */
+	readonly forms: PlannedForms
 }
 
 export interface RacingWorld extends RealWorld {
@@ -1755,7 +1765,8 @@ const worldOver = (
 					]),
 					() => s.observation
 				),
-				because: s.told
+				because: s.told,
+				forms: s.forms
 			}))
 
 		const perform = (action: Action, hidden: ReadonlySet<string>): Effect.Effect<Observation> =>
@@ -1871,6 +1882,9 @@ const worldOver = (
 				return state.current.names
 			},
 			migrator: installed.ambientOwner.credentials.role,
+			ownerSession: Effect.orDie(
+				substrate.session(roleSession(installed.ambientOwner.credentials))
+			),
 			reset,
 			stored: readAll,
 			perform,

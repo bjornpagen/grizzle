@@ -104,6 +104,7 @@ import {
 	type Statistics,
 	type WriteTarget
 } from "#test/support/oracle/write/run.ts"
+import { installOwnFlight } from "#test/support/served-role.ts"
 
 import {
 	columnOf,
@@ -1357,6 +1358,10 @@ export const runCase = (
 			})
 		}
 		const entries = { optimized: entry.success, conservative: baseline.value } as const
+		/** Each realization's flight, a generation of its own no migrate installs, installed before either runs. */
+		for (const artifact of ["optimized", "conservative"] as const) {
+			yield* Effect.orDie(installOwnFlight(t.installed, entries[artifact].flight))
+		}
 		const problems: Array<string> = []
 		for (const artifact of ["optimized", "conservative"] as const) {
 			const audited = yield* Effect.result(

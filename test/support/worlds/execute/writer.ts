@@ -8,6 +8,7 @@ import type { Installation } from "#compiler/physical/install/compile.ts"
 import { type PgErrorFields, reportedOwnerOf } from "#test/support/substrate/errors.ts"
 import type { PsqlWriter } from "#test/support/substrate/psql.ts"
 import { type DirectNames, directSql, type Reads } from "#test/support/worlds/execute/direct.ts"
+import { noForms } from "#test/support/worlds/execute/forms.ts"
 import { valueOfText } from "#test/support/worlds/execute/host.ts"
 import type { Found } from "#test/support/worlds/execute/leak.ts"
 import { sqlStateOf } from "#test/support/worlds/execute/observe.ts"
@@ -258,12 +259,13 @@ const refusalOf = (reading: LawReading, fields: PgErrorFields): Effect.Effect<Se
 			return {
 				observation: { kind: "refused", sqlstate },
 				found: fieldTexts(fields),
-				told: toldOf(fields)
+				told: toldOf(fields),
+				forms: noForms
 			}
 		}
 		const witness = yield* nativeWitness(reading, fields)
 		const observation: Observation = { kind: "law-refused", sqlstate, laws, witness }
-		return { observation, found: fieldTexts(fields), told: toldOf(fields) }
+		return { observation, found: fieldTexts(fields), told: toldOf(fields), forms: noForms }
 	})
 
 /** One direct statement's SQL on the writer's session, as the README's writer sends it, and what it answered. */
@@ -285,7 +287,7 @@ export const runDirect = (
 		const notices = Arr.map(ran.success.notices, (text): Found => ({ field: "notice", text }))
 		const reads = direct.reads
 		if (reads.kind === "none") {
-			return { observation: { kind: "ok" }, found: notices, told: [] }
+			return { observation: { kind: "ok" }, found: notices, told: [], forms: noForms }
 		}
 		const rows = yield* Effect.forEach(ran.success.rows, (row, r) =>
 			Effect.map(
@@ -301,7 +303,7 @@ export const runDirect = (
 				Rec.fromEntries
 			)
 		)
-		return { observation: { kind: "rows", rows }, found: notices, told: [] }
+		return { observation: { kind: "rows", rows }, found: notices, told: [], forms: noForms }
 	})
 
 /** The end of a direct writer's transaction: COMMIT judges the deferred laws; COMMIT of an aborted one rolls it back. */

@@ -1,7 +1,16 @@
 import { ReplayToken } from "@bjornpagen/testing/property"
-import { installs, tamperMigratedRequired } from "#test/pg/world-model/privileges.fixtures.ts"
 import {
+	installs,
+	outsideInstalls,
+	outsideRequired,
+	tamperMigratedRequired
+} from "#test/pg/world-model/privileges.fixtures.ts"
+import {
+	dbSession,
+	docsTenantRealities,
 	drawnRealities,
+	leadsOf,
+	noCheck,
 	programProperty,
 	tamperThenMigrate
 } from "#test/support/worlds/drive/suite.ts"
@@ -160,6 +169,37 @@ export const privilegesTamperMigrated = programProperty({
 			replacement:
 				"\tholdsTable(from, role, relation, privilege) && !holdsTable(to, role, relation, privilege)\n",
 			why: "The model's REVOKE of a privilege on a table runs only where the table's privilege goes (model/session/catalog.ts tableRevoked), never where a column grant of it changes, so a column grant made by hand beside a role's column grant of the privilege on other columns is wanted to stop the DROP ROLE of a migration that drops the role, where the migration's REVOKE ON TABLE of the role's column grant takes it and the run ends ok; the property fails."
+		}
+	]
+})
+
+/**
+ * Facts outside a role's world: over realities holding facts no entry of the writing role holds (the owner loads them),
+ * every write a role makes through its entries meets them as the serial semantics says (docs/access.md "Writing through
+ * a role"): a row outside the entry is never deleted, changed or returned, a delete of one does nothing, an insertion or
+ * a put at its key is refused by the key's law, and every read-back holds the entry's rows alone. Every statement of a
+ * write runs as the writer, who sees and writes every row (physical/ddl/writer.ts), so the entry is the statements' own
+ * (write/stored.ts Reach). The model judges each call; each write form grizzle plans (an insertion, an exact deletion,
+ * a put's targets held to an entry, a read-back) is a situation, the model's restatement of the plan held to the plan
+ * grizzle compiled at every apply (drive/index.ts judged, model/session/forms.ts). The family forms are
+ * privileges-families.test.ts's: the model states no family.
+ */
+export const privilegesOutsideFacts = programProperty({
+	installs: outsideInstalls,
+	focus: ["open-db", "apply", "read", "close"],
+	steps: 10,
+	required: outsideRequired,
+	realities: docsTenantRealities,
+	lead: leadsOf(dbSession(outsideRequired)),
+	check: noCheck,
+	kept: [],
+	kills: [
+		{
+			file: "packages/engine/src/write/stored.ts",
+			original:
+				"\treach[tableOf].held.map((c) => c.holds((f) => col(alias, w.names.column(reach.relation, f.name))))\n",
+			replacement: "\t[]\n",
+			why: "No statement of an action holds the rows it reaches to the entry it writes through (write/stored.ts heldAt): the keeper's delete through BigOpening of an opening of a room of fewer than two seats, outside the entry, deletes it, where for the keeper it does not exist."
 		}
 	]
 })

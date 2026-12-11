@@ -663,7 +663,7 @@ const containedAt = (
 	relation: RelationSpec,
 	held: Holding
 ): boolean => {
-	if (relation.mutability !== "immutable") {
+	if (relation.mutability === "mutable") {
 		return false
 	}
 	const keys = declaredKeys(base, relation)
@@ -1216,7 +1216,7 @@ export const writtenOps = (
  */
 export const updatableFields = (base: BaseSpec, w: Written): ReadonlyArray<string> => {
 	const relation = relationSpecOf(base, w.target)
-	if (relation === undefined || relation.mutability === "immutable") {
+	if (relation?.mutability !== "mutable") {
 		return []
 	}
 	if (w.kind === "whole") {

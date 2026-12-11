@@ -257,12 +257,17 @@ export const explainWrite = (
 					...Arr.flatMap(backs, (back) => explainedBy(estimate, back))
 				]
 			})
-		return plansOf(writer.ctx, changeFrame, entry.program.advice, explainedOf, (statements, outcomes) =>
-			Result.all(
-				Arr.flatMap(statements, (e, index) =>
-					e.kind === "planned" ? [decodedAt(estimate, installed, e, index, outcomes)] : []
+		return plansOf(
+			writer.ctx,
+			changeFrame,
+			entry.program.advice,
+			explainedOf,
+			(statements, outcomes) =>
+				Result.all(
+					Arr.flatMap(statements, (e, index) =>
+						e.kind === "planned" ? [decodedAt(estimate, installed, e, index, outcomes)] : []
+					)
 				)
-			)
 		)
 	})
 

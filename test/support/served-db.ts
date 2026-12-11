@@ -1,5 +1,6 @@
 import { defined } from "@bjornpagen/testing/assert"
 import { Array as Arr, Effect, Layer, Option, Record as Rec, Result, type Scope } from "effect"
+import { liveSourceSettings, parseConnection } from "#adapter/connection/config.ts"
 import type { ServedDbContext } from "#adapter/db/context.ts"
 import {
 	changeApplication,
@@ -8,14 +9,14 @@ import {
 	variantOf,
 	type WrittenOutcome
 } from "#adapter/db/handles.ts"
-import { liveSourceSettings, parseConnection } from "#adapter/connection/config.ts"
 import { openServed, writerContextOver } from "#adapter/db/served.ts"
-import { loginConnection } from "#adapter/pool/served.ts"
-import type { WriterContext } from "#adapter/served/explain.ts"
 import type { CallDeadline } from "#adapter/deadline.ts"
 import { fromEngine, toResult } from "#adapter/engine.ts"
 import type { ApplyError, OpenError } from "#adapter/errors/execution.ts"
+import { loginConnection } from "#adapter/pool/served.ts"
 import { compileServed, compileServedMoved, type ServedRefusal } from "#adapter/public/compile.ts"
+import type { WriterContext } from "#adapter/served/explain.ts"
+import type { OwnFlight } from "#adapter/served/flights.ts"
 import { compiledWrite } from "#adapter/served/forms.ts"
 import { type LoadedLogin, type LoadedMember, loadServed } from "#adapter/served/load.ts"
 import type { RoleContext } from "#adapter/served/role.ts"
@@ -47,7 +48,11 @@ import { conservativeChange } from "#test/support/conservative.ts"
 import type { Generated, Installed } from "#test/support/install-migrate.ts"
 import { type SourcedLayer, sourcedDbLayer } from "#test/support/live-layer.ts"
 import { clusterConnection } from "#test/support/pg.ts"
-import { type RoleSetupError, servedRoleContext } from "#test/support/served-role.ts"
+import {
+	installOwnFlight,
+	type RoleSetupError,
+	servedRoleContext
+} from "#test/support/served-role.ts"
 import { snapshotValue } from "#test/support/snapshot-json.ts"
 import {
 	ownerSession,
@@ -94,7 +99,8 @@ const servedOver = <L extends AnyLogin>(
  * realization (test/support/conservative.ts conservativeChange) in place of the optimized one generate serves, each
  * variant compiled for the contexts its path holds (adapter/served/load.ts LoadedVariants), for its role as generate
  * reads it (test/support/served-role.ts servedRoleContext): a file a suite serves beside the optimized one, so a write's
- * two artifacts run through two served Dbs of one installation and are held to each other.
+ * two artifacts run through two served Dbs of one installation and are held to each other. Each conservative leaf
+ * calls a flight of a generation of its own, which it installs first (served-role.ts installOwnFlight).
  */
 export const conservativeServed = <L extends AnyLogin>(
 	installed: Installed,
@@ -102,7 +108,8 @@ export const conservativeServed = <L extends AnyLogin>(
 	workloads: ReadonlyArray<AnyWorkload>
 ): Effect.Effect<
 	ServedLogin<L, "transaction">,
-	ServedRefusal | CompileError | UnservedMember | RoleSetupError
+	ServedRefusal | CompileError | UnservedMember | RoleSetupError,
+	Substrate
 > =>
 	Effect.gen(function* () {
 		const file = (yield* servedOver(installed, login, workloads)).file
@@ -120,6 +127,7 @@ export const conservativeServed = <L extends AnyLogin>(
 					Arr.map(workloads, (w) => defined(parseWorkload(w), "a workload built by workload(...)"))
 				)
 				const members: Array<ServedMember> = []
+				const flights: Array<OwnFlight> = []
 				for (const member of form.members) {
 					if (member.kind !== "change") {
 						members.push(member)
@@ -135,12 +143,15 @@ export const conservativeServed = <L extends AnyLogin>(
 						),
 						`the ChangeSet of member ${member.name}`
 					)
-					members.push({
-						...member,
-						variants: yield* Effect.fromResult(
-							conservativeVariants(role, changes, member.variants, new Set())
-						)
-					})
+					const conservative = yield* Effect.fromResult(
+						conservativeVariants(role, changes, member.variants, new Set())
+					)
+					flights.push(...conservative.flights)
+					members.push({ ...member, variants: conservative.variants })
+				}
+				/** Each conservative leaf's flight, a generation of its own no migrate installs, installed before it serves. */
+				for (const flight of flights) {
+					yield* Effect.orDie(installOwnFlight(installed, flight))
 				}
 				return { ...form, members }
 			})
@@ -166,17 +177,24 @@ const conservativeVariants = (
 	changes: unknown,
 	variants: ServedVariants,
 	claims: ReadonlySet<string>
-): Result.Result<ServedVariants, CompileError | UnservedMember> => {
+): Result.Result<
+	{ readonly variants: ServedVariants; readonly flights: ReadonlyArray<OwnFlight> },
+	CompileError | UnservedMember
+> => {
 	switch (variants.kind) {
 		case "change":
 			return Result.flatMap(compiledWrite(role, changes, claims), (compiled) =>
 				Result.map(toResult(conservativeChange(compiled, role)), (conservative) => ({
-					kind: "change",
-					change: {
-						...variants.change,
-						program: projectWrite(conservative.entry.compiled, noAdvice, transactionLocks),
-						readBacks: conservative.entry.compiled.readBacks
-					}
+					variants: {
+						kind: "change",
+						change: {
+							...variants.change,
+							program: projectWrite(conservative.entry.compiled, noAdvice, transactionLocks),
+							readBacks: conservative.entry.compiled.readBacks,
+							flight: conservative.flight.call
+						}
+					},
+					flights: [conservative.flight]
 				}))
 			)
 		case "split":
@@ -188,15 +206,15 @@ const conservativeVariants = (
 					new Set([...claims, variants.context])
 				),
 				(holding) =>
-					Result.map(
-						conservativeVariants(role, changes, variants.lacking, claims),
-						(lacking): ServedVariants => ({
+					Result.map(conservativeVariants(role, changes, variants.lacking, claims), (lacking) => ({
+						variants: {
 							kind: "split",
 							context: variants.context,
-							holding,
-							lacking
-						})
-					)
+							holding: holding.variants,
+							lacking: lacking.variants
+						},
+						flights: [...holding.flights, ...lacking.flights]
+					}))
 			)
 	}
 }

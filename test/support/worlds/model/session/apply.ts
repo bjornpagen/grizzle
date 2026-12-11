@@ -220,8 +220,10 @@ const judge = (
 		written.kind === "whole" ? f : fillOf(written, f, facts)
 	)
 	const submitted = defined(filled)
+	const unmet = (inside: ReadonlyArray<HostFact>): ReadonlyArray<HostFact> =>
+		metRace(state, written.target, op, inside)
 	if (written.kind === "whole") {
-		return { op, written, inside: submitted, outside: false, submitted, checks }
+		return { op, written, inside: unmet(submitted), outside: false, submitted, checks }
 	}
 	const members = Arr.map(filled, (fill) =>
 		fill !== undefined && isMember(state, role, written.entry, facts, fill) ? fill : undefined
@@ -229,11 +231,31 @@ const judge = (
 	return {
 		op,
 		written,
-		inside: defined(members),
+		inside: unmet(defined(members)),
 		outside: op.kind !== "delete" && Arr.some(members, (f) => f === undefined),
 		submitted,
 		checks
 	}
+}
+
+/**
+ * The facts an op inserts into `target` beside those a raced relation's insertion meets (RelationSpec `raced`,
+ * docs/errors-and-concurrency.md "Races"): an insertion at a primary key a stored fact holds meets that fact whatever it
+ * holds, which stays, so it adds nothing; every other op's facts as they are. A stored fact outside the entry at the key
+ * is the precheck's refusal beside it (`collisionsOf`), race or not.
+ */
+const metRace = (
+	state: ModelState,
+	target: string,
+	op: EntryOp,
+	inside: ReadonlyArray<HostFact>
+): ReadonlyArray<HostFact> => {
+	const spec = relationSpecOf(state.install.base, target)
+	if (spec?.mutability !== "raced" || op.kind !== "insert") {
+		return inside
+	}
+	const held = new Set(Arr.map(factsIn(state.reality, target), (f) => projection(f, spec.key)))
+	return Arr.filter(inside, (f) => !held.has(projection(f, spec.key)))
 }
 
 /** The key law of a relation's key: its primary key's or a candidate key's, as the host schema names it. */
@@ -584,6 +606,25 @@ const deltaOf = (
 				)
 			}
 		: { kind: "undetermined" }
+}
+
+/**
+ * The targets whose delta a ChangeSet's read-backs read (DeltaOf `written` or `beside`): a put of one of them is no split
+ * (write/put/choose.ts deltaRead), a read-back reading the rows of one statement.
+ */
+export const deltaTargets = (
+	base: BaseSpec,
+	role: RoleSpec,
+	strata: ReadonlyArray<ReadonlyArray<EntryOp>>,
+	reads: ReadonlyArray<string>
+): ReadonlySet<string> => {
+	const written = writtenThrough(base, role, strata)
+	return new Set(
+		Arr.flatMap(reads, (relation) => {
+			const delta = deltaOf(base, role, relation, written)
+			return delta.kind === "written" || delta.kind === "beside" ? [delta.target] : []
+		})
+	)
 }
 
 /** The relations a ChangeSet's strata write through a role's write list, each where the role writes it. */
