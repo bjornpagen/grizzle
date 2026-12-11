@@ -1,0 +1,107 @@
+[
+	{
+		"n": 1,
+		"title": "Redraft safety inspects the incoming draft's noTransaction flag instead of the started draft's",
+		"location": "packages/engine/src/deploy/ledger/decide.ts :: resumed",
+		"verdict": "PROVED",
+		"evidence": "decide.ts::resumed (origin/main) refuses a redraft only when `folder.files.find((f) => !done.has(f.ordinal))?.noTransaction === true`, i.e. the incoming redraft's file, while its own doc states the hazard is that 'the started draft's version of that file partly ran'. Nothing in the ledger records the started draft's mode: LedgerRow/RecordedFolder (ledger.ts) hold only the folder row (ordinal 0, meta digest) and completed file rows. The caller makes the hazard real: adapter/migrate/apply.ts::runFile, for a no-transaction file, runs recordFolderRow (folder row + head, own transaction) and then each statement alone in autocommit (session.apart), recording the file row only after all of them; a failure at statement k leaves statements 1..k-1 committed and no file row. adapter/migrate/plan.ts::appliedEdits compares only completed rows, so nothing else sees the uncompleted file. Hence draft 1's no-transaction file N fails after committing some statements; a redraft whose file N is transactional gets {kind: 'redraft'} and runs over draft 1's partial effects, exactly the case the doc says must go to the operator. Conversely draft 1's transactional file N rolled back whole, and a redraft making N no-transaction is refused redraftUnverifiable over a clean catalog. (The incoming flag does guard one real case: a redraft's own no-transaction file that fails before its rows transaction commits the re-record, leaving the ledger on the old meta; the fix below covers it by construction.)",
+		"disposition": "Land",
+		"files": [
+			"packages/engine/src/deploy/ledger/decide.ts",
+			"packages/engine/src/deploy/ledger/ledger.ts",
+			"packages/grizzle/src/adapter/migrate/apply.ts"
+		],
+		"fix": "Record the execution fact, not a proxy: the transaction apply.ts already commits before a no-transaction file's first statement (recordFolderRow) records that file as entered (its ordinal) and, under a redraft, takes the redraft's meta digest and target there, so the ledger's meta always names the draft whose statements last ran; LedgerState.partial becomes a union (settled | entered{ordinal, file}) and resumed refuses a redraft exactly on entered. This deletes the `next?.noTransaction` check and FolderToApply's use of noTransaction in the decision."
+	},
+	{
+		"n": 2,
+		"title": "Folder-integrity checks split between engine and shell leave complete-folder additions, renames and meta.json edits unchecked",
+		"location": "packages/engine/src/deploy/ledger/decide.ts :: decideFolder, resumed",
+		"verdict": "DISPROVED",
+		"evidence": "Every concrete failure mode is caught before decideFolder runs: planApply (packages/grizzle/src/adapter/migrate/plan.ts) calls appliedEdits first and refuses AppliedEdited. completeEdits refuses a complete folder's meta.json whose digest differs from the folder row (`recorded.meta === folder.metaDigest`) and every file not matched by (ordinal, name) in recorded.completed as 'added', which covers a 0-file custom folder gaining 01-backfill.sql (completed empty, so every file is added) and 03-extra.sql on a 2-file folder. editsOf refuses, for complete and partial folders alike, a completed row whose ordinal is absent or whose file name differs (`file.value.name !== row.file`) as 'missing', so 01-setup.sql -> 001-setup.sql or 01-renamed.sql, and a partial folder whose completed ordinal 1 is gone, are refused; digests are compared per row. resumed's doc states this precondition (adapter/migrate/plan.ts appliedEdits). What remains is a preference to move the check into the engine, with no defect located.",
+		"disposition": "Drop",
+		"files": [
+			"packages/grizzle/src/adapter/migrate/plan.ts",
+			"packages/engine/src/deploy/ledger/decide.ts"
+		]
+	},
+	{
+		"n": 3,
+		"title": "Divergent completion rules (ledgerState vs recordHead) plus unguarded ordinal reordering on resume lock the database out",
+		"location": "packages/engine/src/deploy/ledger/decide.ts :: resumed; packages/engine/src/deploy/ledger/ledger.ts :: ledgerState, recordHead",
+		"verdict": "PROVED",
+		"evidence": "Reachable without hand damage to the ledger, by a repository edit. fileOrdinal (render/folder.ts) allows skipped ordinals (adapter/migrate/ledger.ts::lastOrdinal says so). Folder 02-a.sql, 03-b.sql: 02 commits, 03 fails; the reviewer renames the unfinished 03-b.sql to 01-b.sql. appliedEdits checks a partial folder's completed rows only (editsOf(state.partial, () => [])): ordinal 2 is still 02-a.sql with its digest, so no refusal. resumed: files 2 === 2, meta unchanged, returns resume run [1]. apply.ts::runFile records the file row and recordHead with headParams(folder, 1): $3 = 1, $4 = lastOrdinal = 2, so head.complete = false. Next migrate: ledgerState counts 2 completed rows === head.files 2, so the folder is complete, decideFolder returns applied, no file runs and no transaction writes the head again (recordFolderRow runs only for 0-file folders and no-transaction files), so the head stays 'migrating' and physical/ddl/ledger.ts snapshotGuard refuses every Db, with no grizzle migrate recovery. Related round 1: docs/review/neon-2026-12-08/deploy-rest.3.md #2 (Verdict ADAPTED, no Status line, not fixed), which judged the two rules to disagree 'only on a ledger damaged by hand'; this path is not hand damage, and its proposed fix 'completed ordinals exactly 1..n' does not fit the skipped-ordinal grammar. Sub-claims that fail: (folder, file) uniqueness and chain continuity are round-1 #2/#3's ground, not a new defect here.",
+		"disposition": "Land",
+		"files": [
+			"packages/engine/src/deploy/ledger/decide.ts",
+			"packages/engine/src/deploy/ledger/ledger.ts",
+			"packages/grizzle/src/adapter/migrate/ledger.ts"
+		],
+		"fix": "Make the completed files a prefix by representation: a partial folder resumes at an index k, its completed rows required to be exactly the first k files of the folder in ordinal order by (ordinal, name), else a typed FolderRefusal (reordered), and run = files.slice(k). With completion a prefix, the head's 'recorded ordinal is the last' and ledgerState's 'row count equals files' are the same fact, and ledgerState refuses completed > files as MalformedArtifact; resumed's Set-based `!done.has` filter is deleted."
+	},
+	{
+		"n": 4,
+		"title": "no-transaction execution mode is omitted from meta.json, so mode edits pass recordsAsWritten, statedLocks and statedAdvice",
+		"location": "packages/engine/src/deploy/render/folder.ts :: FileRecord, recordedStanding; packages/engine/src/deploy/render/markers.ts :: isNoTransaction",
+		"verdict": "DISPROVED",
+		"evidence": "True that FileRecord holds no mode and statementTokens drops comments, but no wrong behaviour follows. The mode is read from the file at apply (adapter/migrate/input.ts:297 isNoTransaction) and decides how it runs (apply.ts::runFile). Removing the marker from a drafted no-transaction file puts CREATE INDEX CONCURRENTLY in a transaction block, which PostgreSQL refuses (25001) and the file's transaction rolls back. Adding it to a transactional drafted file runs each statement alone: apply.ts sets the file's advice only in the rows transaction (`transaction(0, unbracketed)`), never over the statements, so no transaction-local advice runs without a transaction, and a statement alone holds no more locks than the counted whole-file transaction, so statedLocks overstates, never undercounts. A marker moved off line 1 is refused by grizzle check (cli/files-check.ts misplacedNoTransaction). recordsAsWritten's contract is about statements, which are unchanged. Under a redraft a completed file's mode no longer matters; the started draft's in-flight mode is finding 1's defect, fixed there by recording it in the ledger, not in meta.json.",
+		"disposition": "Drop",
+		"files": [
+			"packages/engine/src/deploy/render/folder.ts",
+			"packages/grizzle/src/adapter/migrate/apply.ts"
+		]
+	},
+	{
+		"n": 5,
+		"title": "Placeholder holes in writtenAs match any balanced token run, so extra clauses pass recordsAsWritten",
+		"location": "packages/engine/src/deploy/render/markers.ts :: writtenAs, balanced; packages/engine/src/deploy/render/folder.ts :: indistinct",
+		"verdict": "OPEN",
+		"evidence": "Confirmed in source: writtenAs fills a hole with any non-empty run for which balanced() holds (only ( ) [ ] counted), so `'x', DROP COLUMN y` fills `DEFAULT __GRIZZLE_PLACEHOLDER__` and the statement stands as drafted for statedLocks/statedAdvice. Consequences are bounded: the lock count is a pre-check, and a statement exceeding the lock table fails at run time inside its transaction (rolled back); the redraft part is not a defect (a completed file's text is what ran, appliedEdits holds its digest, and a filled placeholder is what recordsAsWritten admits). The indistinct part duplicates docs/review/neon-2026-12-08/deploy-rest.4.md #1 (Verdict ADAPTED, no Status line): unreachable, since loss and confirm statements never hold a placeholder. No settled decision fixes what a fill may be.",
+		"disposition": "Owner decision",
+		"files": [
+			"packages/engine/src/deploy/render/markers.ts",
+			"packages/engine/src/deploy/render/folder.ts"
+		],
+		"options": "(a) Keep holes as balanced runs: any expression the reviewer needs fits, a subquery or CASE included, at the cost that a fill can also add statement structure (a top-level comma adding an ALTER TABLE action or SET assignment) and still count as drafted, so the stated lock count and advice describe a statement the reviewer extended. (b) Restrict a hole to one value expression (for example no depth-0 comma or terminator, or a real a_expr parse): extended statements become reviewer statements (no stated locks, no drafted advice), at the cost of a second grammar to keep in step with PostgreSQL's and possible refusal of legitimate fills; note that a fill referencing another relation by subquery is a value either way, so (b) does not make the lock count exact."
+	},
+	{
+		"n": 6,
+		"title": "File identity split between ordinal keys (ledger, orderFolderFiles) and exact names (meta.json, recordedStanding, lossDecisions)",
+		"location": "packages/engine/src/deploy/render/folder.ts :: fileOrdinal, recordedStanding, lossDecisions; packages/engine/src/deploy/ledger/ledger.ts :: RecordedFolder",
+		"verdict": "DISPROVED",
+		"evidence": "The ledger is name-aware: plan.ts::appliedEdits matches each completed row by ordinal and name (`file.value.name !== row.file` -> missing; completeEdits matches `r.ordinal === f.ordinal && r.file === f.name`), so renaming an applied 01-setup.sql to 001-setup.sql or 01-init.sql is refused. For a pending drafted file, a rename is read consistently as the drafted file deleted and a reviewer file added, both of which the format admits: recordedStanding gives no advice and no locks (a reviewer's file runs under none, as a custom migration's), and lossDecisions reads a deleted file as holding no statement, so a loss in it is 'unresolved' and migrate refuses LossesUndecided, fail-closed. Leading zeros naming one ordinal is the documented grammar (fileOrdinal), and two files of one ordinal are refused (orderFolderFiles). Carrying FolderName through LedgerRow/RecordedFolder/FolderToApply is a typing preference: the ledger reads plain text from the database and no wrong comparison was located.",
+		"disposition": "Drop",
+		"files": [
+			"packages/engine/src/deploy/render/folder.ts",
+			"packages/grizzle/src/adapter/migrate/plan.ts"
+		]
+	},
+	{
+		"n": 7,
+		"title": "Line-ending canonicalization split between filed.ts and ledger digests; filed trusts prefixed strings and unclosed lexemes",
+		"location": "packages/engine/src/deploy/render/filed.ts :: filed, respelled",
+		"verdict": "DISPROVED",
+		"evidence": "filed.ts promises that an EOL-rewritten file installs the same constants, not that the ledger ignores the rewrite. The shell hashes raw text (adapter/migrate/input.ts:98 sha256ChunksHex(folder.metaText), :296 sha256ChunksHex(text)), so an EOL-converted applied file is refused as edited by appliedEdits with the remedy 'restore it': fail-closed, never a wrong apply, and no normalisation that would conflate 'a\\r\\nb' with 'a\\nb'. Prefixed strings: the only E strings the printer writes come from sql/escape.ts::lineFeedsEscaped, which uses escapeString/escapeOf and so escapes every isUnfiled unit (\\b \\t \\n \\f \\r, others as \\uXXXX), and B/X strings hold hex digits only, so skipping prefixed strings is correct. Unclosed or refused lexemes in printer output would be a printer bug; adding a defect assertion is optional hardening, not a located defect.",
+		"disposition": "Drop",
+		"files": [
+			"packages/engine/src/deploy/render/filed.ts",
+			"packages/engine/src/sql/escape.ts",
+			"packages/grizzle/src/adapter/migrate/input.ts"
+		]
+	},
+	{
+		"n": 8,
+		"title": "Unchecked DecisionRecord mint, sentinel-shaped RecordedStanding, and no-op drafts carrying a sealed empty folder",
+		"location": "packages/engine/src/deploy/render/folder.ts :: decisionRecord, provedRecord, readDecodedMeta, RecordedStanding; packages/engine/src/deploy/render/generate.ts :: DraftOf, PlannedDraft, renderFolder",
+		"verdict": "PROVED",
+		"evidence": "Parts 1 and 2 duplicate round 1, still true at origin/main (no commit to folder.ts or generate.ts since 1ae9e2d0): docs/review/neon-2026-12-08/deploy-rest.4.md #2 (Verdict ACCEPTED, no Status line): provedRecord returns plain MetaFile[], exported decisionRecord stamps the brand on any files and renderFolder re-reads through it, readDecodedMeta cannot fail but returns a Result; and deploy-rest.4.md #3 (Verdict ADAPTED, no Status line): RecordedStanding becomes a union, the empty advice string kept as the setting's own value, not a sentinel. Also true: removing a confirm group whole makes recordedStanding's `next !== drafted.length` return none, so every drafted data step of that file loses its advice; the round-1 #3 union (advised with reviewed) should place it. Part 3 is new and true: DraftOf/PlannedDraft pair change 'none' | 'schema' with folder, record, plan and files, and renderFolder still renders and seals a DraftedMeta of no file for 'none'; the CLI dispatches on change instead (cli/generate.ts:955 returns {kind: 'none'} without rendering; cli/check.ts:230-243 reads only snapshot/derived facts for 'none').",
+		"disposition": "Land",
+		"files": [
+			"packages/engine/src/deploy/render/folder.ts",
+			"packages/engine/src/deploy/render/generate.ts",
+			"packages/grizzle/src/cli/generate.ts",
+			"packages/grizzle/src/cli/check.ts"
+		],
+		"fix": "Land deploy-rest.4 #2 and #3 as judged there (provedRecord returns files and record in one pass, decisionRecord private behind one seal-checking read; RecordedStanding a union in which a whole removed confirm group keeps its file's advice). Make DraftOf/PlannedDraft a union on change: 'none' carries snapshot, derived and report only, 'schema' carries folder, record, plan and files, so a no-op draft renders and seals no empty folder; this deletes the none-folder rendering in renderFolder."
+	}
+]
