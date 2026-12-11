@@ -996,6 +996,36 @@ interface Writer {
 	readonly membership: Membership
 }
 
+/**
+ * The writers of every other table a role's grants let it write (roleTableGrants, the one list its GRANTs print), each a
+ * writer of every row: a member whose copies of an owner the role updates its update rewrites (copyGrants), or one
+ * whose successors its family statements set, columns its family's laws hold to their owner and their siblings, so no
+ * row of one is the role's to choose. A table under row security, another role's filtered entry's, holds the role's
+ * write of it to its policy, so every table the role writes has one (addRowSecurity), and none of its writes there
+ * matches no row. A table one of the role's entries writes keeps that entry's writer alone (NARROWED-COPY-WRITER,
+ * docs/open-work.md).
+ */
+const tableWriters = (
+	role: string,
+	{ role: named, roleObject }: Pick<Writer, "role" | "roleObject">,
+	writers: ReadonlyArray<Writer>,
+	grants: ReadonlyArray<TableGrant>
+): ReadonlyArray<Writer> =>
+	[...privilegesOf(foldGrants(grants))].flatMap(([relation, kinds]) =>
+		(kinds.has("INSERT") || kinds.has("UPDATE") || kinds.has("DELETE")) &&
+		!writers.some((w) => w.relation === relation)
+			? [
+					{
+						relation,
+						role: named,
+						roleObject,
+						entry: `${role}'s family writes and copies on ${relation}`,
+						membership: everyRow
+					}
+				]
+			: []
+	)
+
 /** What one role installs beyond its objects: whether it can name the vector type, its writable entries, whose
  * policies wait for every role's (`addRowSecurity`), and its own schema and its query entries' views in it, none where it
  * holds no query entry, which PUBLIC holds nothing on. */
@@ -1782,6 +1812,14 @@ const addRole = (
 				`the role ${role.name} writes ${owner} through ${own.entry}, whose filter narrows it, and members of its families ${hold.families.map((f) => `${f.id.owner}.${f.id.count}`).join(", ")}, whose reads and count updates of ${owner} hold to the owners its member writes admit, which ${own.entry}'s filter does not state: one policy holds the role on ${owner}, so filter ${owner} and its members alike, or write the members of ${owner} through another role`
 			)
 		}
+	}
+	for (const writer of tableWriters(
+		role.name,
+		{ role: named, roleObject },
+		writers,
+		roleTableGrants(b.model, written, holds)
+	)) {
+		writers.push(writer)
 	}
 	after.push(b.refusal, b.session.entry, b.session.reader)
 

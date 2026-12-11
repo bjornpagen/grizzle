@@ -366,6 +366,16 @@ relative to the repository root; engine paths are under `packages/engine/src/`.
 
 ### Lawful writes refused
 
+- **NARROWED-COPY-WRITER.** A role that writes a family's member through a filtered entry of its own and updates the
+  member's owner, whose update rewrites the member's copies of it (`physical/ddl/roles.ts` copyGrants), holds one policy
+  on the member, its entry's (tableWriters keeps an entry's writer alone), so the copy write misses the members the
+  filter leaves out and the member's containment refuses the owner's update at COMMIT wherever one lies outside it.
+  Lawful where the owner's own filter implies the member's along the family's axis (owner and members filtered alike),
+  which the role's policies then admit whole. Fix: decide it at compile, as `addRole`'s owner holds decide an owner
+  entry against its families' filters (`covers`): a role whose owner writer's filter does not cover its member writer's
+  along the copied axis is refused, naming the role, both entries and the member, counting copy UPDATEs `copyGrants`
+  leaves out as already held by the entry, and a held owner's own writer (holdMembership) never taken for an entry.
+  Reached by no consumer (research/neon-cutover/mig-roles-ddl/consumers-own-3.md).
 - **CALL-KEYED-NESTING.** A nested insert (an owner whose rows nest members) whose owner's primary key is wholly the
   call's one value, every key field computed by `insertAllComputed` or a key generation over computed fields alone, dies
   at `write/family/nesting.ts` keyedOf, which keys the call's owner rows by the key beyond its stamped fields and holds
