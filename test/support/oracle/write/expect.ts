@@ -289,9 +289,7 @@ const unboundParams = (
 				case "project": {
 					const from = relationIn(ctx.group, source.from)
 					return [
-						...(source.filter === undefined
-							? []
-							: outsideAt(from, source.filter.column, source.filter.param)),
+						...outsideAt(from, source.filter.column, source.filter.param),
 						...Arr.flatMap(Rec.toEntries(source.head), ([field, term]) =>
 							term.kind === "param" ? outsideAt(target, field, term.param) : []
 						)
@@ -482,7 +480,7 @@ const undigestedReads = (group: WGroup, c: WChangeSet): ReadonlyArray<Undigested
 		const source = m.source
 		switch (source.kind) {
 			case "project":
-				return source.filter === undefined ? [] : refused(source.from, [source.filter.column])
+				return refused(source.from, [source.filter.column])
 			case "scoped":
 				return refused(m.relation, [source.scope.column])
 			case "equal":

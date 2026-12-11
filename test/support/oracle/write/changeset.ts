@@ -78,12 +78,25 @@ type HeadTerm =
 	| { readonly kind: "cast"; readonly column: string; readonly into: NumericKind }
 	| { readonly kind: "param"; readonly param: string }
 
+/** The facts of a source whose field `column` equals the parameter `param`. */
+interface AtParam {
+	readonly column: string
+	readonly param: string
+}
+
+/**
+ * Which facts of its source a read-back takes: every one (`whole`), or those at a parameter (`where`), as a read of the
+ * state and an attached read do (see the header).
+ */
+type ReadFilter = { readonly kind: "whole" } | ({ readonly kind: "where" } & AtParam)
+
 type WSource =
 	| { readonly kind: "array"; readonly facts: ReadonlyArray<Fact> }
 	| {
 			readonly kind: "project"
 			readonly from: string
-			readonly filter: { readonly column: string; readonly param: string } | undefined
+			/** A projection reads its source at one owner. */
+			readonly filter: AtParam
 			/** One term per field of the member's relation. */
 			readonly head: Readonly<Record<string, HeadTerm>>
 	  }
@@ -154,12 +167,13 @@ interface WRead {
 	readonly relation: string
 	readonly source: ReadSource
 	readonly parent: WParent
-	/**
-	 * The facts it reads: every fact of its source, or those whose owner, its field `column`, equals the parameter
-	 * `param`, as a read of the state and an attached read do (see the header).
-	 */
-	readonly filter: { readonly column: string; readonly param: string } | undefined
+	/** The facts of its source it reads. */
+	readonly filter: ReadFilter
 }
+
+/** The parameter a read-back's filter binds, if it binds one. */
+const filterParams = (filter: ReadFilter): ReadonlyArray<string> =>
+	filter.kind === "where" ? [filter.param] : []
 
 /**
  * How the ChangeSet's parameters reach its statements: passed to the call, or closed by ChangeSet.bind with each
@@ -750,7 +764,7 @@ export const plantedChangeSet = (group: WGroup, arm: PlantedArm): WChangeSet => 
 			relation: p.child.name,
 			source: from,
 			parent: { kind: "attached", containment: p.containment },
-			filter: { column: owner, param: "p0" }
+			filter: { kind: "where", column: owner, param: "p0" }
 		}
 	]
 	/** A ChangeSet of strata in ChangeSet.sequence order, reading `reads` back. */
@@ -1043,10 +1057,7 @@ export const resolveChangeSet =
 			return at([...held, ...values], pick)
 		}
 		/** A filter at `relation`'s owner, the value `pick` selects (ownerValue) its parameter. */
-		const atOwner = (
-			relation: WRelation,
-			pick: number
-		): { readonly column: string; readonly param: string } => ({
+		const atOwner = (relation: WRelation, pick: number): AtParam => ({
 			column: owner,
 			param: scalar(ownerValue(relation, pick))
 		})
@@ -1374,10 +1385,10 @@ export const resolveChangeSet =
 			 * A read of the state, or one attaching a parent, which looks the parent up in the state, reads at one owner; a
 			 * read of the added or removed facts alone reads the call's own rows, whole.
 			 */
-			const filter =
+			const filter: ReadFilter =
 				source === "state" || parent.kind === "attached"
-					? atOwner(relationIn(group, relation), r.owner)
-					: undefined
+					? { kind: "where", ...atOwner(relationIn(group, relation), r.owner) }
+					: { kind: "whole" }
 			reads.push({ name: `read${reads.length}`, relation, source, parent, filter })
 			/**
 			 * A read of the removed facts attaching their parents may clear the containment's target, then its source, at
@@ -1400,7 +1411,7 @@ export const resolveChangeSet =
 						source: {
 							kind: "project",
 							from: of.name,
-							filter,
+							filter: atOwner(relationIn(group, relation), r.owner),
 							head: Rec.fromEntries(Arr.map(of.columns, (c) => [c.name, own(c.name)] as const))
 						}
 					})
@@ -1467,18 +1478,18 @@ export const buildChangeSet = (
 	const bindAll = <T>(relation: WRelation, vars: Readonly<Record<string, T>>): Record<string, T> =>
 		Rec.fromEntries(Arr.map(relation.columns, (col) => [col.name, field(vars, col.name)]))
 	/**
-	 * `r` matching `source`, facts of `relation`, at its variables `vars`: those whose field `filter.column` equals the
-	 * parameter `filter.param`, or every one where `filter` is undefined.
+	 * `r` matching `source`, facts of `relation`, at its variables `vars`: every one where `filter` is whole, else those
+	 * whose field `filter.column` equals the parameter `filter.param`.
 	 */
 	const matchedIn = (
 		r: RuleValue,
 		source: unknown,
 		relation: WRelation,
 		vars: Readonly<Record<string, unknown>>,
-		filter: WRead["filter"]
+		filter: ReadFilter
 	): RuleValue => {
 		const matched = r.match(source, bindAll(relation, vars))
-		return filter === undefined
+		return filter.kind === "whole"
 			? matched
 			: matched.where(
 					logicValue.eq(
@@ -1498,7 +1509,7 @@ export const buildChangeSet = (
 				const from = relationIn(group, source.from)
 				return queryOver(schema).rule((r: RuleValue): FinishedValue => {
 					const vars = varsOver(rel(from.name), "from")
-					const q = matchedIn(r, rel(from.name), from, vars, source.filter)
+					const q = matchedIn(r, rel(from.name), from, vars, { kind: "where", ...source.filter })
 					const head: Record<string, unknown> = {}
 					for (const col of target.columns) {
 						const t = source.head[col.name]
@@ -1658,7 +1669,7 @@ export const buildChangeSet = (
 							const all = bindAll(relation, vars)
 							const matched = r.match(sourceOf(d), all)
 							return (
-								filter === undefined
+								filter.kind === "whole"
 									? matched
 									: matched.where(
 											Logic.eq(
@@ -1752,7 +1763,7 @@ const equalOn = (relation: WRelation, column: string, a: unknown, b: unknown): b
 
 /** Whether the read-back `read` of `c` reads `fact` of its source: any, or one at its filter's owner (WRead filter). */
 export const readHolds = (group: WGroup, c: WChangeSet, read: WRead, fact: Fact): boolean =>
-	read.filter === undefined ||
+	read.filter.kind === "whole" ||
 	equalOn(
 		relationIn(group, read.relation),
 		read.filter.column,
@@ -1769,7 +1780,7 @@ const sourceParams = (source: WSource): ReadonlyArray<string> => {
 			return [source.param]
 		case "project":
 			return [
-				...(source.filter === undefined ? [] : [source.filter.param]),
+				source.filter.param,
 				...Arr.flatMap(Rec.values(source.head), (h) => (h.kind === "param" ? [h.param] : []))
 			]
 		case "scoped":
@@ -1791,10 +1802,10 @@ const sourceParams = (source: WSource): ReadonlyArray<string> => {
 export const withoutRead = (c: WChangeSet, name: string): WChangeSet => {
 	const reads = Arr.filter(c.reads, (r) => r.name !== name)
 	const read = Arr.findFirst(c.reads, (r) => r.name === name)
-	const own = Option.flatMap(read, (r) => Option.fromUndefinedOr(r.filter?.param))
+	const own = Option.flatMap(read, (r) => Arr.head(filterParams(r.filter)))
 	const used = new Set([
 		...Arr.flatMap(Arr.flatten(c.strata), (m) => sourceParams(m.source)),
-		...Arr.flatMap(reads, (r) => (r.filter === undefined ? [] : [r.filter.param]))
+		...Arr.flatMap(reads, (r) => filterParams(r.filter))
 	])
 	return {
 		...c,
@@ -1840,12 +1851,9 @@ export const evaluateSource = (
 		case "project": {
 			const from = relationIn(group, source.from)
 			const filter = source.filter
-			const kept =
-				filter === undefined
-					? factsOf(state, from.name)
-					: Arr.filter(factsOf(state, from.name), (fact) =>
-							equalOn(from, filter.column, fact[filter.column], params[filter.param])
-						)
+			const kept = Arr.filter(factsOf(state, from.name), (fact) =>
+				equalOn(from, filter.column, fact[filter.column], params[filter.param])
+			)
 			return Arr.map(kept, (fact): Fact =>
 				Rec.fromEntries(
 					Arr.flatMap(target.columns, (c) => {
@@ -1943,7 +1951,7 @@ const printSource = (s: WSource): string => {
 		case "array":
 			return `[${Arr.join(Arr.map(s.facts, printFact), ", ")}]`
 		case "project":
-			return `project ${s.from}${s.filter === undefined ? "" : ` where ${s.filter.column} = $${s.filter.param}`} find { ${Arr.join(
+			return `project ${s.from} where ${s.filter.column} = $${s.filter.param} find { ${Arr.join(
 				Arr.map(Rec.toEntries(s.head), ([k, t]) => `${k}: ${printHead(t)}`),
 				", "
 			)} }`
@@ -1980,7 +1988,7 @@ export const printChangeSet = (c: WChangeSet): string =>
 			...Arr.map(
 				c.reads,
 				(r) =>
-					`read ${r.name}: ${r.source} ${r.relation}${r.filter === undefined ? "" : ` where ${r.filter.column} = $${r.filter.param}`}${r.parent.kind === "attached" ? ` attaching ${r.parent.containment.to.relation} by ${Arr.join(termFields(r.parent.containment), ", ")}` : ""}`
+					`read ${r.name}: ${r.source} ${r.relation}${r.filter.kind === "whole" ? "" : ` where ${r.filter.column} = $${r.filter.param}`}${r.parent.kind === "attached" ? ` attaching ${r.parent.containment.to.relation} by ${Arr.join(termFields(r.parent.containment), ", ")}` : ""}`
 			),
 			`params: { ${Arr.join(
 				Arr.map(

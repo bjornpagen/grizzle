@@ -358,7 +358,7 @@ const inKeyOrder = (
 	facts: Iterable<Fact>
 ): ReadonlyArray<Fact> => {
 	const r = relationIn(group, read.relation)
-	const fixed = new Set(read.filter === undefined ? [] : [read.filter.column])
+	const fixed = new Set(read.filter.kind === "whole" ? [] : [read.filter.column])
 	return Arr.sort(
 		[...facts],
 		Order.combineAll(
