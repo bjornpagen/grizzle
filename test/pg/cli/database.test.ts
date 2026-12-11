@@ -90,7 +90,8 @@ export const aDeploymentsDatabaseIsMadeCopiedAndDroppedItsRolesWithTheLastDataba
 			},
 			{
 				file: "packages/grizzle/src/adapter/migrate/database.ts",
-				original: "\t\t\t[]\n\t\t)\n\t)\n\tyield* advicePreloaded(session, database, input.planAdvice)\n",
+				original:
+					"\t\t\t[]\n\t\t)\n\t)\n\tyield* advicePreloaded(session, database, input.planAdvice)\n",
 				replacement: "\t\t\t[]\n\t\t)\n\t)\n",
 				why: "A copy's sessions load no pg_plan_advice where the server preloads none: CREATE DATABASE copies no per-database setting."
 			},
