@@ -3,7 +3,7 @@
  * the program imports these alone, each through this module.
  */
 export { ChangeSet } from "#compiler/public/changeset.ts"
-export { Num, Type } from "#compiler/public/compute.ts"
+export { Logic, Num, Type } from "#compiler/public/compute.ts"
 export { domain, int4, numeric, Numeric, searchDocument } from "#compiler/public/fields.ts"
 export type { SearchDocument } from "#compiler/public/fields.ts"
 export { param, query, v } from "#compiler/public/query.ts"

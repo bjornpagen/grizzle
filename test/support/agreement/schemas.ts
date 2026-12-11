@@ -143,6 +143,7 @@ import { messageOf } from "#test/support/message.ts"
 import { type Leading, leadingHeadings } from "#test/support/open.ts"
 import { checking } from "#test/support/policy.ts"
 import { writesOf } from "#test/support/role-writes.ts"
+import { ruleCall } from "#test/support/spelling.ts"
 import {
 	batchOwned,
 	caseOwned,
@@ -3951,7 +3952,7 @@ const definitionSource = (
 			...Arr.map(extras, (x) =>
 				x.kind === "literal"
 					? `${x.name}: Cp.Type.literal(Fi.int4, 1)`
-					: `${x.name}: r.${x.kind}(${x.field})`
+					: `${x.name}: ${ruleCall(x.kind, x.field)}`
 			)
 		],
 		", "
@@ -4106,7 +4107,7 @@ const derivedProbe = (d: Drawing, base: Base): Probe | undefined => {
 					head: [
 						`export const ${rel} = Sc.derived("Probe", Q.query(${ids("S")}).rule((r) => { ${matched(ids)}.find({ ${Arr.join(bound, ", ")} }) }))`
 					],
-					line: `export const ${own} = Sc.schema.extend([${ids("S")}], "Ruled", [${rel}], [Sc.key(Sc.on(${rel}, ${by})), Sc.check("Probe", ${rel}, (w) => Cp.Logic.and([])), Sc.contained(Sc.on(Sc.select(${rel}, (w) => Cp.Logic.and([])), ${by}), Sc.on(${ids(r.name)}, ${by})), Sc.mirrors(Sc.on(${ids(r.name)}, ${by}), Sc.on(${rel}, ${by}))])`,
+					line: `export const ${own} = Sc.schema.extend([${ids("S")}], "Ruled", [${rel}], [Sc.key(Sc.on(${rel}, ${by})), Sc.check("Probe", ${rel}, () => Cp.Logic.and([])), Sc.contained(Sc.on(Sc.select(${rel}, () => Cp.Logic.and([])), ${by}), Sc.on(${ids(r.name)}, ${by})), Sc.mirrors(Sc.on(${ids(r.name)}, ${by}), Sc.on(${rel}, ${by}))])`,
 					tail: []
 				}
 			}
@@ -4120,7 +4121,7 @@ const derivedProbe = (d: Drawing, base: Base): Probe | undefined => {
 						`export const ${negated} = Q.query(${ids("S")}).rule((r) => { ${grouped}; return r.match(${ids(r.name)}, { ${spec.by} }).match(${ids(r.name)}, { ${spec.by} }).find({ ${spec.by} }) }).rule((r) => { ${grouped}; return r.match(${ids(r.name)}, { ${spec.by} }).find({ ${spec.by} }) })`,
 						`export const ${rel} = Sc.derived("Probe", Q.query(${ids("S")}).rule((r) => { ${matched(ids)}.where(Cp.Logic.and([r.not(${negated}, { ${spec.by} })])).find({ ${Arr.join(bound, ", ")} }) }))`
 					],
-					line: `export const ${own} = Sc.schema.extend([${ids("S")}], "Ruled", [${rel}], [Sc.key(Sc.on(${rel}, ${by})), Sc.check("Probe", ${rel}, (w) => Cp.Logic.and([])), Sc.contained(Sc.on(Sc.select(${rel}, (w) => Cp.Logic.and([])), ${by}), Sc.on(${ids(r.name)}, ${by})), Sc.mirrors(Sc.on(${ids(r.name)}, ${by}), Sc.on(${rel}, ${by}))])`,
+					line: `export const ${own} = Sc.schema.extend([${ids("S")}], "Ruled", [${rel}], [Sc.key(Sc.on(${rel}, ${by})), Sc.check("Probe", ${rel}, () => Cp.Logic.and([])), Sc.contained(Sc.on(Sc.select(${rel}, () => Cp.Logic.and([])), ${by}), Sc.on(${ids(r.name)}, ${by})), Sc.mirrors(Sc.on(${ids(r.name)}, ${by}), Sc.on(${rel}, ${by}))])`,
 					tail: []
 				}
 			}
@@ -4148,10 +4149,10 @@ const derivedProbe = (d: Drawing, base: Base): Probe | undefined => {
 			case "keyOverDerived":
 				return oneLine(`Sc.key(Sc.on(${ids(spec.name)}, ${jsonText(spec.by)}))`)
 			case "checkOverDerived":
-				return oneLine(`Sc.check("Probe", ${ids(spec.name)}, (w) => Cp.Logic.and([]))`)
+				return oneLine(`Sc.check("Probe", ${ids(spec.name)}, () => Cp.Logic.and([]))`)
 			case "selectOverDerived":
 				return oneLine(
-					`Sc.key(Sc.on(Sc.select(${ids(spec.name)}, (w) => Cp.Logic.and([])), ${jsonText(spec.by)}))`
+					`Sc.key(Sc.on(Sc.select(${ids(spec.name)}, () => Cp.Logic.and([])), ${jsonText(spec.by)}))`
 				)
 			case "finOverDerived":
 				return oneLine(`Sc.fin(${ids(spec.name)}, "total")`)
@@ -5677,7 +5678,7 @@ const statementSource = (s: StatementSpec, ids: Ids): string => {
 		case "mutable":
 			return `Sc.mutable(${ids(s.relation)})`
 		case "unit":
-			return `Sc.unit(${jsonText(s.heading.name)}, { ${s.heading.field}: ${fieldSource(s.heading.type, ids)} })`
+			return `Sc.unit(${jsonText(s.heading.name)}, { ${s.heading.field}: ${fieldSource(s.heading.type, ids)} }, "keyed")`
 	}
 }
 

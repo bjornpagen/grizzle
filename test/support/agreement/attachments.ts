@@ -19,6 +19,7 @@ import { Deliver, DeliverApart } from "#test/support/agreement/schema.ts"
 import { compileTemplate, testCompile } from "#test/support/compile.ts"
 import { messageOf } from "#test/support/message.ts"
 import { identifiers, preludeAt, preludeFrom, preludeModule } from "#test/support/prelude.ts"
+import { computeCall } from "#test/support/spelling.ts"
 import { batchOwned, caseOwned, type Entry, type Program } from "#test/support/types/batch/batch.ts"
 
 /**
@@ -681,7 +682,7 @@ const childSource = (child: Child): string => {
 	const filter =
 		child.filter === undefined
 			? ""
-			: `.where(r.${child.filter.op}(${childScope}.${child.filter.field}, p.${child.filter.parent}))`
+			: `.where(${computeCall("Logic", child.filter.op, `${childScope}.${child.filter.field}, p.${child.filter.parent}`)})`
 	const reads =
 		Arr.some(child.bindings, ([, t]) => t.kind === "own") ||
 		child.filter !== undefined ||

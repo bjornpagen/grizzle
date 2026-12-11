@@ -43,7 +43,8 @@ import {
 } from "#test/support/compile.ts"
 import { Id, idName } from "#test/support/ids.ts"
 import { messageOf } from "#test/support/message.ts"
-import { preludeAt, preludeFrom, preludeModule } from "#test/support/prelude.ts"
+import { identifiers, preludeAt, preludeFrom, preludeModule } from "#test/support/prelude.ts"
+import { ruleCall } from "#test/support/spelling.ts"
 import {
 	batchOwned,
 	caseOwned,
@@ -2345,11 +2346,9 @@ const caseOver = (d: Drawing): CaseSpec => {
 	}
 }
 
-/** The source of a case's parts, and whether it reads the rule (a parameter, an aggregate) and the cell. */
+/** The source of a case's parts: whether it reads a lexical form or the head, and the fields it reads. */
 class Rendering {
-	usesRule = false
 	lexical = false
-	usesCell = false
 	usesHead = false
 	readonly fields = new Set<FieldName>()
 
@@ -2361,11 +2360,9 @@ class Rendering {
 	operand(o: Operand): string {
 		switch (o.kind) {
 			case "field":
-				this.usesCell = true
 				this.fields.add(o.field)
 				return `cell.${o.field}`
 			case "param":
-				this.usesRule = true
 				return `param(${jsonText(o.name)}, Cell.fields.${o.field})`
 			case "literal":
 				return o.lit.text
@@ -2430,8 +2427,7 @@ class Rendering {
 	}
 
 	aggregate(fn: AggregateFn, of: Operand): string {
-		this.usesRule = true
-		return `r.${fn}(${this.operand(of)})`
+		return ruleCall(fn, this.operand(of))
 	}
 }
 
@@ -4402,8 +4398,6 @@ const standInsOf = (
 interface ComputeCase {
 	readonly spec: CaseSpec
 	readonly expression: string
-	readonly usesRule: boolean
-	readonly usesCell: boolean
 	readonly fields: ReadonlySet<FieldName>
 	/** The columns of Heads it reads through a query's heading, which its rule matches. */
 	readonly columns: ReadonlyArray<HeadColumn>
@@ -4587,8 +4581,6 @@ const caseOf = ({ spec, reached }: Drawn): ComputeCase => {
 	return {
 		spec,
 		expression,
-		usesRule: rendering.usesRule,
-		usesCell: rendering.usesCell,
 		fields: rendering.fields,
 		columns: headColumnsOf(spec),
 		verdict,
@@ -5968,7 +5960,8 @@ const blockOf = (c: ComputeCase, i: number): string => {
 		case "predicate":
 		case "aggregate": {
 			const reads = Arr.isReadonlyArrayNonEmpty(c.columns)
-			const signature = `(${c.usesRule ? "r" : "_r"}: R, ${c.usesCell ? "cell" : "_cell"}: CellVars${reads ? ", head: HeadVars" : ""})`
+			const read = identifiers(c.expression)
+			const signature = `(${read.has("r") ? "r" : "_r"}: R, ${read.has("cell") ? "cell" : "_cell"}: CellVars${reads ? ", head: HeadVars" : ""})`
 			const used = reads ? `t${i}(r, cell, head)` : `t${i}(r, cell)`
 			const bindings = Arr.join(
 				Arr.map(["id", ...Arr.filter([...c.fields], (f) => f !== "id")], (f) => `${f}: cell.${f}`),

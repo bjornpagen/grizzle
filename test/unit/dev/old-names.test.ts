@@ -4,7 +4,9 @@
  * a public module, no contract entry, in a document no code span of an old name and no word of a name's history, in
  * a package's source no old word in a text it shows its user, and nowhere, a path, an identifier, a key, a literal, a
  * comment or a word, a range's or a domain's retired name, the engine's internals included, and no call on a rule's
- * or a row's callback parameter of a member that value does not hold (`r.eq`, `r.param`, `row.eq`), but where another owner
+ * or a row's callback parameter of a member that value does not hold (`r.eq`, `r.param`, `row.eq`), and outside the
+ * packages' sources no member of a rule or a compute namespace written by substitution but through the typed spelling
+ * helpers (`r.${op}(`, `Logic.${op}(`), but where another owner
  * spells it (PostgreSQL's, Effect's tracer's, the testing library's, the command-line generator's OpenAPI contract).
  * The documents (README, CONTRIBUTING, SKILL and docs/), the root's configurations, the tests, the benchmarks,
  * the scripts and the packages' sources are read whole, so a program a test builds as a string is held as a module
@@ -83,6 +85,12 @@ export const noFileSpellsGrizzlesApiAsItWasSpeltBefore = property.exhaust(oldNam
 			replacement:
 				'return q.match(P, stored).where(q.eq(stored.package, q.param("package", Name))).find(stored)',
 			why: "A program a test builds as a string calls its rule's eq and param, members the rule no longer holds: tsgo refuses it only when the cost gate compiles it, and the scan must refuse it first."
+		},
+		{
+			file: "test/support/agreement/attachments.ts",
+			original: `\`.where(\${computeCall("Logic", child.filter.op, \`\${childScope}.\${child.filter.field}, p.\${child.filter.parent}\`)})\``,
+			replacement: `\`.where(r.\${child.filter.op}(\${childScope}.\${child.filter.field}, p.\${child.filter.parent}))\``,
+			why: "A generator writes a child's comparison as a member of its rule chosen by substitution, which no type reads: it spelt `r.le` after the comparison moved to Logic, and only the population's program failed. The scan must refuse the substitution where it is written."
 		},
 		{
 			file: "docs/reads-and-writes.md",

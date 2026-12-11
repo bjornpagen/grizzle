@@ -27,6 +27,7 @@ import {
 	unguarded,
 	type Var
 } from "#test/support/oracle/public/program.ts"
+import { computeCall, ruleCall } from "#test/support/spelling.ts"
 
 /** The items joined by `separator`, or `none` when there is no item. */
 const listed = (items: ReadonlyArray<string>, separator: string, none: string): string =>
@@ -104,7 +105,7 @@ const computed = (t: ComputedTerm): string => {
 		case "cast numeric":
 			return `Type.cast(${variable(t.arg)}, numeric)`
 		case "cond":
-			return `Logic.cond(r.${t.op}(${variable(t.arg)}, ${literal(t.than)}), ${variable(t.arg)}, ${literal(t.otherwise)})`
+			return `Logic.cond(${computeCall("Logic", t.op, `${variable(t.arg)}, ${literal(t.than)}`)}, ${variable(t.arg)}, ${literal(t.otherwise)})`
 		case "padded":
 			return padding(t.padding)
 		case "div":
@@ -128,7 +129,7 @@ const head = (h: HeadItem): string => {
 		case "count":
 			return `${h.name}: r.count()`
 		case "fold":
-			return `${h.name}: r.${h.fn}(${argTerm(h.arg)})`
+			return `${h.name}: ${ruleCall(h.fn, argTerm(h.arg))}`
 		case "computed":
 			return `${h.name}: ${computed(h.term)}`
 		case "literal":
@@ -175,7 +176,7 @@ const rule = (r: Rule<ParentColumn>): string => {
 			)} })`
 	)
 	const comparison = (c: Comparison): string =>
-		`Logic.${c.op}(${variable(c.left)}, ${operand(c.right)})`
+		computeCall("Logic", c.op, `${variable(c.left)}, ${operand(c.right)}`)
 	const where = [
 		...Arr.map(r.where, comparison),
 		...Arr.map(
@@ -188,9 +189,8 @@ const rule = (r: Rule<ParentColumn>): string => {
 		),
 		...Arr.map(r.allens, (a) => `r.allen(${variable(a.left)}, ${a.mask}, ${variable(a.right)})`),
 		...Arr.map(r.pointIns, (p) => `r.pointIn(${variable(p.point)}, ${variable(p.range)})`),
-		...Arr.map(
-			r.connectives,
-			(j) => `Logic.${j.kind}([${Arr.join(Arr.map(j.args, comparison), ", ")}])`
+		...Arr.map(r.connectives, (j) =>
+			computeCall("Logic", j.kind, `[${Arr.join(Arr.map(j.args, comparison), ", ")}]`)
 		),
 		...Arr.map(
 			r.negations,

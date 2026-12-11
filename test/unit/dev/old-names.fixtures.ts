@@ -30,7 +30,10 @@
  * moves the scan with it), never by `r.eq(…)` or `r.param(…)`, which are `Logic.eq(…)` and `param(…)`; and inside a row
  * check's or a selection's callback, `check("Name", R, (row) => …)` or `select(R, (row) => …)`, a row holds its fields
  * alone, so no call is made on it (`row.eq(…)` is `Logic.eq(…)`, `row.charLength(x)` is `Text.charLength(x)`). A
- * program a test builds as a string is held so before tsgo reads it, at the scan's cost, not the population's.
+ * program a test builds as a string is held so before tsgo reads it, at the scan's cost, not the population's. A
+ * member a generator writes into a program by a substitution, on a rule's parameter or a compute namespace
+ * (`r.${fn}(…)`, `Logic.${op}(…)`), is one no scan reads, so no test, benchmark or script spells it but the typed
+ * spelling helpers (test/support/spelling.ts), whose member types are the API's own keys (substitutedMembersOf).
  */
 import * as g from "@bjornpagen/grizzle"
 import * as gClient from "@bjornpagen/grizzle/client"
@@ -41,6 +44,7 @@ import * as gHttp from "@bjornpagen/grizzle/http"
 import * as gRuntime from "@bjornpagen/grizzle/runtime"
 import { regex } from "arkregex"
 import { Array as Arr, Effect, FileSystem, Path, Record, String as Str } from "effect"
+import * as compute from "#compiler/public/compute.ts"
 import type { Rule } from "#compiler/public/query.ts"
 import { directoryEntries, repoRoot } from "#test/support/files.ts"
 
@@ -460,6 +464,37 @@ const builderCallsOf = (file: string, text: string): ReadonlyArray<string> =>
 		})
 	)
 
+/**
+ * The compute entry's namespaces, each by name: its exports that hold members (Logic, Num, Text and the rest), read
+ * off the entry itself, so a namespace it gains or loses moves the scan with it.
+ */
+const computeNamespaces: ReadonlyArray<string> = Arr.flatMap(
+	Record.toEntries(compute),
+	([name, value]) => (typeof value === "object" ? [name] : [])
+)
+
+/**
+ * A member a program's text calls on a rule's callback parameter or a compute namespace, written into it by a
+ * substitution (`r.${op}(…)`, `Logic.${op}(…)`), whose member no scan can read: a test, benchmark or script builds a
+ * program's call only through the typed spelling helpers (test/support/spelling.ts ruleCall, computeCall), so a
+ * generator drawing a member the API does not hold is refused where it is written. A package's source writes no
+ * program; its refusals name a member they were given (`r.${head.fn}(...) is an aggregate`).
+ */
+const substitutedMember = regex.as(
+	`(?<![\\w$])(?:r|${Arr.join(computeNamespaces, "|")})\\.\\$\\{[^{}]*\\}\\(`,
+	"g"
+)
+
+/** The calls `text` writes by a substituted member of a rule or a compute namespace, each by its line. */
+const substitutedMembersOf = (file: string, text: string): ReadonlyArray<string> =>
+	file === "test/support/spelling.ts"
+		? []
+		: Arr.map(
+				Arr.fromIterable(Str.matchAll(substitutedMember)(text)),
+				(match) =>
+					`${file}:${lineAt(text, match.index ?? 0)}: "${match[0]}" writes a member by substitution, unread by any type (ruleCall, computeCall)`
+			)
+
 /** The files of the repository's root the scan reads: its documents, its configurations and its manifest. */
 const rootFiles = [
 	"README.md",
@@ -568,5 +603,5 @@ export const oldSpellingsOf = (checkout: string, file: string) =>
 					)
 				]
 			: []
-		return [...spelt, ...imported, ...documented, ...retired]
+		return [...spelt, ...imported, ...documented, ...substitutedMembersOf(file, text), ...retired]
 	})

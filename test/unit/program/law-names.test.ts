@@ -31,6 +31,7 @@ import { key, on, relation, schema, select } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
 import type { PredicateLike } from "#compiler/types/core/phantom.ts"
 import { Id } from "#test/support/ids.ts"
+import { computeCall } from "#test/support/spelling.ts"
 
 const Member = relation(
 	"Member",
@@ -157,13 +158,12 @@ const written = (shape: Shape, field: (name: string) => string): ReadonlyArray<s
 		case "captain":
 			return [shape.is ? field("captain") : `Logic.not(${field("captain")})`]
 		case "compare":
-			return [`Logic.${shape.op}(${field("number")}, ${String(shape.value)})`]
+			return [computeCall("Logic", shape.op, `${field("number")}, ${String(shape.value)}`)]
 		case "and":
 		case "or":
 			return Arr.flatMap(orderings(shape.operands), (ordered) =>
-				Arr.map(
-					choices(Arr.map(ordered, w)),
-					(operands) => `Logic.${shape.kind}([${Arr.join(operands, ", ")}])`
+				Arr.map(choices(Arr.map(ordered, w)), (operands) =>
+					computeCall("Logic", shape.kind, `[${Arr.join(operands, ", ")}]`)
 				)
 			)
 		case "not":

@@ -38,6 +38,7 @@ import {
 	generate,
 	noDeclarations
 } from "#test/support/migrate/kit.ts"
+import { computeCall } from "#test/support/spelling.ts"
 import { statementsOf } from "#test/unit/deploy/renames.fixtures.ts"
 
 /** A row predicate's shape over T's integer field and its flag. */
@@ -146,7 +147,7 @@ const built = <N, B>(
 const written = (shape: Shape, n: string): ReadonlyArray<string> => {
 	switch (shape.kind) {
 		case "compare":
-			return [`Logic.${shape.op}(${n}, ${String(shape.value)})`]
+			return [computeCall("Logic", shape.op, `${n}, ${String(shape.value)}`)]
 		case "between":
 			return [`Logic.between(${n}, ${String(shape.low)}, ${String(shape.high)})`]
 		case "flag":

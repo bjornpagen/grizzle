@@ -22,6 +22,7 @@ import { compileTemplate, testCompile } from "#test/support/compile.ts"
 import { Id } from "#test/support/ids.ts"
 import { messageOf } from "#test/support/message.ts"
 import { identifiers, preludeAt, preludeFrom, preludeModule } from "#test/support/prelude.ts"
+import { computeCall } from "#test/support/spelling.ts"
 import { batchOwned, caseOwned, type Entry, type Program } from "#test/support/types/batch/batch.ts"
 import { upTo } from "#test/support/up-to.ts"
 
@@ -380,7 +381,7 @@ const armSource = (arm: Arm, recursive: boolean): string => {
 	const filters = Arr.join(
 		Arr.map(arm.filters, (f) =>
 			f.kind === "param"
-				? `.where(r.${f.op}(${refSource(f.ref)}, param(${jsonText(f.name)}, Id)))`
+				? `.where(${computeCall("Logic", f.op, `${refSource(f.ref)}, param(${jsonText(f.name)}, Id)`)})`
 				: `.where(r.not(self, ${bindingsSource(f.bindings)}))`
 		),
 		""

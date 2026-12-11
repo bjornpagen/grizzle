@@ -75,6 +75,7 @@ import {
 	preludeFrom,
 	preludeModule
 } from "#test/support/prelude.ts"
+import { ruleCall } from "#test/support/spelling.ts"
 import {
 	batchOwned,
 	caseOwned,
@@ -2725,9 +2726,9 @@ class Rendering {
 			case "count":
 				return "r.count()"
 			case "fold":
-				return `r.${h.fold}(${this.term(h.of)})`
+				return ruleCall(h.fold, this.term(h.of))
 			case "produce":
-				return `r.${h.fn}(${this.term(h.left)}, ${this.term(h.right)})`
+				return ruleCall(h.fn, `${this.term(h.left)}, ${this.term(h.right)}`)
 			case "pack":
 				return `r.pack(${this.term(h.of)})`
 			case "cosine":
