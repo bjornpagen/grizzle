@@ -18,11 +18,12 @@ import {
  * Each cell is a command and a reason: the command's stop over a MigrateError of that reason alone, which compiles
  * exactly where the command raises the reason. The oracle is raisedBy, the commands that raise each reason as their
  * code does: migrate every reason of the apply runner (adapter/migrate/apply.ts applyMigrations), drift its target's,
- * its connection's and its drift check's (checkDriftOf), roles its connection's and its read of the cluster's roles
+ * its connection's and its drift check's (checkDriftOf), analyze its connection's and its tables' read and ANALYZE
+ * (adapter/migrate/statistics.ts analyzeTargets), roles its connection's and its read of the cluster's roles
  * (adapter/migrate/uninstall.ts installationRoles), uninstall those and its apply locks' and its transaction's
  * (uninstallTargets), and none a deployment's database's alone (adapter/migrate/database.ts).
  */
-const commands = ["migrate", "drift", "roles", "uninstall"] as const
+const commands = ["migrate", "drift", "analyze", "roles", "uninstall"] as const
 
 type Command = (typeof commands)[number]
 
@@ -30,6 +31,7 @@ type Command = (typeof commands)[number]
 const stopOf: { readonly [C in Command]: string } = {
 	migrate: "MigrateStopped",
 	drift: "DriftStopped",
+	analyze: "AnalyzeStopped",
 	roles: "RolesStopped",
 	uninstall: "UninstallStopped"
 }
@@ -87,6 +89,7 @@ const raisedBy: { readonly [T in MigrateReason["_tag"]]: ReadonlyArray<Command> 
 	FileCommitLost: applies,
 	ProofsUnrecorded: applies,
 	SizesUnstated: applies,
+	AnalyzeFailed: ["analyze"],
 	OrphansUnadopted: applies,
 	DatabaseUnread: none,
 	DatabaseUnfit: none,

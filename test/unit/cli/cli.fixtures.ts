@@ -115,6 +115,7 @@ const plainCommandSet: { readonly [C in PlainCommand]: null } = {
 	check: null,
 	migrate: null,
 	drift: null,
+	analyze: null,
 	names: null,
 	roles: null,
 	uninstall: null

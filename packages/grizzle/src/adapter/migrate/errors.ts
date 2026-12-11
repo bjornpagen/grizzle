@@ -29,7 +29,7 @@ import type {
 	UnixSocketTransport,
 	WebSocketTransport
 } from "#adapter/types/layer.ts"
-import type { CompileError, LawId, RecordedFormat } from "#compiler/plan/common.ts"
+import type { CompileError, LawId, ObjectName, RecordedFormat } from "#compiler/plan/common.ts"
 import {
 	catalogDeparted,
 	compileReasonText,
@@ -96,6 +96,8 @@ import type {
  *   replay that builds the snapshot beside the schema was refused, and the check changed nothing: it rolled back;
  *   `proofs`, a drift check that found no drift whose proofs could not be recorded, the catalog the snapshot's; or
  *   `sizes`, the sizes of the relations counted empty not stated unknown after the check, the catalog the snapshot's.
+ * - `grizzle analyze`: `analyze`, a read of the installation's tables or a table's ANALYZE refused, every table before
+ *   it analyzed.
  *
  * The stage says where the command stopped, and so, by the command that stopped there, what the database holds (the
  * outcome of cli/report.ts CommandRefused, by the stages of the reasons each command can raise); what the operator does
@@ -125,6 +127,7 @@ type MigrateStage =
 	| "unchecked"
 	| "proofs"
 	| "sizes"
+	| "analyze"
 	| "uninstall"
 	| "database"
 	| "orphans"
@@ -172,6 +175,7 @@ export type MigrateFix =
 	| "unchecked"
 	| "proofs"
 	| "sizes"
+	| "analyze"
 	| "uninstall"
 	| "uninstallRefused"
 	| "database"
@@ -1406,6 +1410,31 @@ export class SizesUnstated extends Data.TaggedError("SizesUnstated")<{
 }
 
 /**
+ * `grizzle analyze` stopped at a step over `schema`'s tables (statistics.ts analyzeTarget): `tables`, the read of its
+ * levels' tables, or `table`, the transaction of the one it names, its ANALYZE and the restatement of its size, which
+ * rolled back. Every table analyzed before it stays analyzed, each in a transaction of its own, and a rerun analyzes
+ * every one again.
+ */
+export class AnalyzeFailed extends Data.TaggedError("AnalyzeFailed")<{
+	readonly schema: string
+	readonly step:
+		| { readonly kind: "tables"; readonly failure: StatementFailure }
+		| { readonly kind: "table"; readonly table: ObjectName; readonly failure: StatementFailure }
+}> {
+	get failure(): StatementFailure {
+		return this.step.failure
+	}
+
+	override get message(): string {
+		const what =
+			this.step.kind === "tables"
+				? `the tables of ${this.schema} could not be read`
+				: `${this.step.table.schema}.${this.step.table.name} could not be analyzed`
+		return `${what}: ${failureText(this.step.failure)}`
+	}
+}
+
+/**
  * The drift check of `schema` reached no verdict: the snapshot's installation does not render (a CompileError), its
  * ledger could not be read, the replay that builds the snapshot beside it was refused, or the catalog could not be read.
  * A StatementFailure here is a read's.
@@ -1522,6 +1551,9 @@ export type ApplyReason =
 	| SizesUnstated
 	| OrphansUnadopted
 
+/** Why `grizzle analyze` stopped (statistics.ts analyzeTargets). */
+export type AnalyzeReason = ConnectRefused | AnalyzeFailed
+
 /** Why `grizzle roles` stopped (uninstall.ts installationRoles). */
 export type RolesReason = ConnectRefused | NamespaceUnread
 
@@ -1540,6 +1572,7 @@ export type DropReason = ConnectRefused | DatabaseUnread | DatabaseRefused | Orp
 /** Why a command over committed migrations or a deployment's database stopped: every reason of each. */
 export type MigrateReason =
 	| ApplyReason
+	| AnalyzeReason
 	| RolesReason
 	| UninstallReason
 	| EnsureReason
@@ -1590,6 +1623,7 @@ const stageOf = {
 	DriftUnchecked: "unchecked",
 	ProofsUnrecorded: "proofs",
 	SizesUnstated: "sizes",
+	AnalyzeFailed: "analyze",
 	NamespaceUnread: "uninstall",
 	UninstallRefused: "uninstall",
 	DatabaseUnread: "database",
@@ -1771,6 +1805,8 @@ const fixOf = (reason: MigrateReason): MigrateFix => {
 			return failureFix(reason.failure, "proofs")
 		case "SizesUnstated":
 			return failureFix(reason.failure, "sizes")
+		case "AnalyzeFailed":
+			return failureFix(reason.failure, "analyze")
 		case "UninstallRefused":
 			return failureFix(reason.failure, uninstallFix(reason.failure))
 		case "DatabaseUnfit":
@@ -1862,6 +1898,7 @@ export class MigrateError<R extends MigrateReason = MigrateReason> extends Data.
 			case "DriftUnchecked":
 			case "ProofsUnrecorded":
 			case "SizesUnstated":
+			case "AnalyzeFailed":
 				return reason.schema
 		}
 	}
@@ -1921,6 +1958,7 @@ export class MigrateError<R extends MigrateReason = MigrateReason> extends Data.
 			case "DriftUnchecked":
 			case "ProofsUnrecorded":
 			case "SizesUnstated":
+			case "AnalyzeFailed":
 			case "NamespaceUnread":
 			case "UninstallRefused":
 			case "DatabaseUnread":
@@ -1963,6 +2001,7 @@ export class MigrateError<R extends MigrateReason = MigrateReason> extends Data.
 			case "FileCommitRefused":
 			case "ProofsUnrecorded":
 			case "SizesUnstated":
+			case "AnalyzeFailed":
 			case "NamespaceUnread":
 			case "UninstallRefused":
 			case "DatabaseUnread":

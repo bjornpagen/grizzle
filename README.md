@@ -1096,6 +1096,7 @@ grizzle draft-key <config> [generate's options]
 grizzle check <config> [--phases]
 grizzle migrate <config> [--schema <schema>]
 grizzle drift <config> [--schema <schema>]
+grizzle analyze <config> [--schema <schema>]
 grizzle names <config> [--schema <schema>]
 grizzle roles <config> [--schema <schema>]
 grizzle uninstall <config> [--schema <schema>]
@@ -1108,6 +1109,7 @@ grizzle uninstall <config> [--schema <schema>]
 | `check` | Offline CI gate: verifies generated files, markers, served modules, OpenAPI docs, and snapshot seals. |
 | `migrate` | Applies pending migrations in order, records them in the ledger, and verifies zero catalog drift. |
 | `drift` | Read-only check comparing the live database catalog against `snapshot.json`. |
+| `analyze` | ANALYZEs every table of the installation as the migration identity, each with its size stated unknown where it counted 0 rows: a load runs it once each phase's rows have committed. |
 | `names` | Maps each hashed PostgreSQL identifier back to its declared meaning. |
 | `roles` | Lists the installation's PostgreSQL roles in the cluster. |
 | `uninstall` | Drops one installation's schemas (and all data) plus its PostgreSQL roles: `--schema` names it where the migrations directory commits several. |

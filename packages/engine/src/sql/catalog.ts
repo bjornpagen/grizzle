@@ -667,6 +667,16 @@ export const signInBlock = (steps: ReadonlyArray<SignInStep>, rdsIam: boolean): 
 	]
 })
 
+/**
+ * ANALYZE of one table, `table`, sent alone outside a transaction block, so PostgreSQL commits its statistics and ends
+ * its SHARE UPDATE EXCLUSIVE lock as it ends (adapter/migrate/statistics.ts analyzeTargets): one table's lock at a time,
+ * which no write conflicts with.
+ */
+export interface Analyze {
+	readonly kind: "analyze"
+	readonly table: ObjectName
+}
+
 /** Every statement of the catalog language: what sql/emit.ts emitCatalog emits. */
 export type CatalogStatement =
 	| CatalogSelect
@@ -676,6 +686,7 @@ export type CatalogStatement =
 	| DatabaseStatement
 	| SignInStatement
 	| Listen
+	| Analyze
 
 /** A pg_catalog type, not an array. */
 export const catalogType = (name: CatalogTypeName): CatalogCast => ({ name, array: false })

@@ -1,6 +1,7 @@
 import { Data, Effect } from "effect"
 import type {
 	ApplyReason,
+	AnalyzeReason,
 	DriftReason,
 	MigrateError,
 	RolesReason,
@@ -83,6 +84,19 @@ const migrateOutcome: { readonly [S in StageOf<ApplyReason>]: MigrateOutcome } =
 	sizes: "applied"
 }
 
+/**
+ * What the database holds after a refused `grizzle analyze`, which writes no row: no table analyzed, where it never
+ * connected (`nothingAnalyzed`), or the tables before the step it stopped at analyzed, none where it stopped reading
+ * them (`partlyAnalyzed`).
+ */
+type AnalyzeOutcome = "nothingAnalyzed" | "partlyAnalyzed"
+
+/** The outcome of each stage a reason of `grizzle analyze` stops at. */
+const analyzeOutcome: { readonly [S in StageOf<AnalyzeReason>]: AnalyzeOutcome } = {
+	connect: "nothingAnalyzed",
+	analyze: "partlyAnalyzed"
+}
+
 /** The outcome of each stage a reason of `grizzle drift` stops at. */
 const driftOutcome: { readonly [S in StageOf<DriftReason>]: DriftOutcome } = {
 	connect: "nothingChecked",
@@ -138,6 +152,20 @@ export class DriftStopped extends Data.TaggedError("DriftStopped")<{
 	}
 }
 
+/** `grizzle analyze` stopped, for one of the reasons it can raise. */
+export class AnalyzeStopped extends Data.TaggedError("AnalyzeStopped")<{
+	readonly error: MigrateError<AnalyzeReason>
+}> {
+	/** What the database holds now, by the stage it stopped at. */
+	get outcome(): AnalyzeOutcome {
+		return analyzeOutcome[this.error.stage]
+	}
+
+	override get message(): string {
+		return `grizzle analyze: ${this.error.message}`
+	}
+}
+
 /** `grizzle roles` stopped, for one of the reasons it can raise. */
 export class RolesStopped extends Data.TaggedError("RolesStopped")<{
 	readonly error: MigrateError<RolesReason>
@@ -167,7 +195,12 @@ export class UninstallStopped extends Data.TaggedError("UninstallStopped")<{
 }
 
 /** Which connecting command stopped, each holding only the reasons its command can raise. */
-export type CommandStop = MigrateStopped | DriftStopped | RolesStopped | UninstallStopped
+export type CommandStop =
+	| MigrateStopped
+	| DriftStopped
+	| AnalyzeStopped
+	| RolesStopped
+	| UninstallStopped
 
 /** A connecting command the database refused, by the command that stopped, which its report names. */
 export class CommandRefused extends Data.TaggedError("CommandRefused")<{

@@ -2,12 +2,19 @@
 
 import { assert } from "@bjornpagen/testing/assert"
 import { Array as Arr, Effect, Option, Result } from "effect"
+import { analyzeTargets } from "#adapter/migrate/statistics.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { key, on, relation, schema } from "#compiler/public/schema.ts"
 import { printObjectName } from "#compiler/sql/print.ts"
 import { advisedPlanOf, countedAt, type LawNode } from "#test/support/advice.ts"
 import { installFirst } from "#test/support/pg/closed/codes.fixtures.ts"
-import { apply, noFurther, openMigrator } from "#test/support/pg/migrate/support.ts"
+import {
+	apply,
+	migrationConnection,
+	noFurther,
+	openMigrator,
+	parsedTarget
+} from "#test/support/pg/migrate/support.ts"
 import { lawPlanOf } from "#test/support/planner.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
 
@@ -22,8 +29,18 @@ const Answer = relation("Answer", { sitting: int4, item: int4, n: int4 }, ["sitt
 const sittings = 2_000
 const items = 20
 
-/** How a case's table stands when migrate runs again: counted empty by a VACUUM during a load, or analyzed. */
-export const standings = ["counted empty", "analyzed"] as const
+/** A table the installation holds and no case writes a row of. */
+const Unused = relation("Unused", { id: int4 }, ["id"])
+
+/**
+ * How a case's table stands, and what runs over it then: counted empty by a VACUUM during a load, or analyzed by
+ * hand, and migrate run again; or counted empty, and `grizzle analyze` run.
+ */
+export const standings = [
+	"counted empty, migrated",
+	"analyzed, migrated",
+	"counted empty, grizzle analyze"
+] as const
 export type Standing = (typeof standings)[number]
 
 /** Every node of `node`'s plan, itself first. */
@@ -33,19 +50,22 @@ const nodesOf = (node: LawNode): ReadonlyArray<LawNode> => [
 ]
 
 /**
- * One case: Answer installed through its first migration, every sitting's answer to every item stored, the table
- * stood in `standing` (counted empty: pg_class counting its pages and no row, as a VACUUM another session runs while
- * the load is open counts them, test/support/advice.ts countedAt), then migrate run again over the same directory,
- * which applies nothing. After it, the generic plan of the keyed read, with no plan advice, probes the primary key's
- * index on both its columns and filters nothing; and a size a VACUUM or an ANALYZE measured is kept: an analyzed
- * table's reltuples is its rows' count. Counted empty, before the second migrate, the read takes the index made last,
- * the second key's, filtering the sittings of the item (the witness's precondition, PostgreSQL's tie).
+ * One case: Answer and Unused installed through their first migration, every sitting's answer to every item stored,
+ * Unused left with no row, Answer stood as `standing` says (counted empty: pg_class counting its pages and no row, as a
+ * VACUUM another session runs while the load is open counts them, its indexes alike, test/support/advice.ts
+ * countedAt; or analyzed, with Unused, whose ANALYZE over no row counts it 0 as autovacuum's does), then
+ * migrate run again over the same directory, which applies nothing, or `grizzle analyze` (adapter/migrate/statistics.ts
+ * analyzeTargets). After it, the generic plan of the keyed read, with no plan advice, probes the primary key's index on
+ * both its columns and filters nothing; Answer is counted -1 after migrate stated it unknown, its rows' count where an
+ * ANALYZE measured it, by hand or by grizzle analyze, which analyzes every table of the installation; and Unused stays
+ * -1, never counted 0. Counted empty, before either, the read takes the index made last, the second key's, filtering the
+ * sittings of the item (the witness's precondition, PostgreSQL's tie).
  */
-export const migrateAgain = (standing: Standing) =>
+export const sizedAgain = (standing: Standing) =>
 	Effect.gen(function* () {
 		const { m } = yield* installFirst("counted_empty", (name) => ({
 			version: {
-				schema: schema(name, [Answer], [key(on(Answer, "item", "n"))]),
+				schema: schema(name, [Answer, Unused], [key(on(Answer, "item", "n"))]),
 				logins: []
 			}
 		}))
@@ -70,8 +90,16 @@ export const migrateAgain = (standing: Standing) =>
 			Arr.some(nodes, (node) => Option.contains(node.index, primaryIndex)) &&
 			Arr.every(nodes, (node) => node.filter.length === 0)
 		switch (standing) {
-			case "counted empty": {
+			case "counted empty, migrated":
+			case "counted empty, grizzle analyze": {
 				yield* m.owner.query(countedAt(table, 0), [])
+				const indexes = yield* m.owner.values(
+					"SELECT pg_catalog.format('%I.%I', n.nspname, c.relname) FROM pg_catalog.pg_index AS i JOIN pg_catalog.pg_class AS c ON c.oid = i.indexrelid JOIN pg_catalog.pg_namespace AS n ON n.oid = c.relnamespace WHERE i.indrelid = $1::pg_catalog.regclass",
+					[table]
+				)
+				yield* Effect.forEach(indexes, (row) => m.owner.query(countedAt(String(row[0]), 0), []), {
+					discard: true
+				})
 				const before = yield* keyedRead()
 				assert.ok(
 					!probesTheKey(before),
@@ -82,13 +110,37 @@ export const migrateAgain = (standing: Standing) =>
 				)
 				break
 			}
-			case "analyzed":
+			case "analyzed, migrated":
 				yield* m.owner.query(`ANALYZE ${table}`, [])
+				yield* m.owner.query(`ANALYZE ${printObjectName(m.names.relation("Unused"))}`, [])
 				break
 		}
 		const substrate = yield* Substrate
-		const migrator = yield* openMigrator(substrate, m.ambientOwner.credentials)
-		yield* apply(migrator, { snapshot: m.snapshot, folders: m.folders }, noFurther)
+		const directory = { snapshot: m.snapshot, folders: m.folders }
+		switch (standing) {
+			case "counted empty, migrated":
+			case "analyzed, migrated": {
+				const migrator = yield* openMigrator(substrate, m.ambientOwner.credentials)
+				yield* apply(migrator, directory, noFurther)
+				break
+			}
+			case "counted empty, grizzle analyze": {
+				const [report] = yield* analyzeTargets({
+					connection: migrationConnection(substrate, m.ambientOwner.credentials),
+					targets: [parsedTarget(directory)]
+				})
+				const analyzed = Arr.map(report?.analyzed ?? [], (t) => t.name)
+				assert.deepEqual(
+					Arr.filter(
+						[m.names.relation("Answer").name, m.names.relation("Unused").name],
+						(name) => !Arr.contains(analyzed, name)
+					),
+					[],
+					"grizzle analyze analyzes every table of the installation, its ledger's among them"
+				)
+				break
+			}
+		}
 		const after = yield* keyedRead()
 		assert.ok(
 			probesTheKey(after),
@@ -97,13 +149,33 @@ export const migrateAgain = (standing: Standing) =>
 				", "
 			)}`
 		)
-		const counted = yield* m.owner.values(
-			"SELECT reltuples::pg_catalog.int8::pg_catalog.text FROM pg_catalog.pg_class WHERE oid = $1::pg_catalog.regclass",
-			[table]
+		const countOf = (relation: string) =>
+			Effect.map(
+				m.owner.values(
+					"SELECT reltuples::pg_catalog.int8::pg_catalog.text FROM pg_catalog.pg_class WHERE oid = $1::pg_catalog.regclass",
+					[relation]
+				),
+				(rows) => Arr.map(rows, (r) => String(r[0]))
+			)
+		const answerCount = yield* countOf(table)
+		const unusedCount = yield* countOf(printObjectName(m.names.relation("Unused")))
+		assert.deepEqual(
+			answerCount,
+			[standing === "counted empty, migrated" ? "-1" : String(sittings * items)],
+			"migrate states a table counted empty of unknown size and keeps the size ANALYZE measured; grizzle analyze measures it"
 		)
 		assert.deepEqual(
-			Arr.map(counted, (r) => String(r[0])),
-			[standing === "counted empty" ? "-1" : String(sittings * items)],
-			"migrate states a table counted empty of unknown size, and keeps the size ANALYZE measured"
+			unusedCount,
+			["-1"],
+			"a table of no row stays of unknown size, never counted 0"
+		)
+		const countedZero = yield* m.owner.values(
+			"SELECT c.relname::pg_catalog.text FROM pg_catalog.pg_class AS c WHERE c.relnamespace = $1::pg_catalog.regnamespace AND c.relkind IN ('r', 'i') AND c.reltuples = 0 ORDER BY 1",
+			[m.names.relation("Answer").schema]
+		)
+		assert.deepEqual(
+			Arr.map(countedZero, (r) => String(r[0])),
+			[],
+			"no table or index of the installation, its ledger's keys among them, is left counted 0"
 		)
 	})

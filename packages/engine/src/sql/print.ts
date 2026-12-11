@@ -2301,7 +2301,8 @@ const catalogScopes = {
 	createSignInCarrier: "own",
 	copySignIns: "own",
 	signIn: "databaseWide",
-	listen: "own"
+	listen: "own",
+	analyze: "own"
 } as const satisfies { readonly [K in CatalogStatement["kind"]]: "own" | "databaseWide" }
 
 /** A catalog statement that is one command of its own (catalogScopes `own`), which emit.ts emitCatalog prints whole. */
@@ -3760,6 +3761,8 @@ const writeCatalogStatement = (out: Lines, statement: OneCommandCatalogStatement
 			return writeDo(out, signInBlock(statement.steps, statement.rdsIam))
 		case "listen":
 			return out.line(`LISTEN ${quoteIdent(statement.channel)}`)
+		case "analyze":
+			return out.line(`ANALYZE ${printObjectName(statement.table)}`)
 	}
 }
 

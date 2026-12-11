@@ -132,12 +132,15 @@ export interface InstallationSignIns {
  * - `uninstall`: a statement of `grizzle uninstall`'s one transaction;
  * - `orphans`: the drop of an installation's roles nothing depends on (orphans.ts), after its database's drop or before
  *   the first file of an installation the database holds no ledger of.
+ * - `analyze`: a table's ANALYZE and the restatement of its size after it, a transaction of `grizzle analyze`
+ *   (statistics.ts analyzeTarget).
  */
 export type MigrationStage =
 	| FileStage
 	| { readonly kind: "proofs" }
 	| { readonly kind: "uninstall" }
 	| { readonly kind: "orphans" }
+	| { readonly kind: "analyze" }
 
 /**
  * Where a statement of a file's transaction stands (apply.ts runFile): every stage of MigrationStage but the drift

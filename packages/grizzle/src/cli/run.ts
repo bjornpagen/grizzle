@@ -14,6 +14,7 @@ import { migrateFix } from "#cli/refusals.ts"
 import {
 	type CliReport,
 	type CommandRefused,
+	type AnalyzeStopped,
 	type DriftStopped,
 	type DiedReport,
 	exitCodes,
@@ -93,6 +94,7 @@ const reasonLines = (e: MigrateError): ReadonlyArray<string> => {
 		case "DriftUnchecked":
 		case "ProofsUnrecorded":
 		case "SizesUnstated":
+		case "AnalyzeFailed":
 		case "NamespaceUnread":
 		case "UninstallRefused":
 		case "DatabaseUnread":
@@ -121,6 +123,13 @@ const driftLines: { readonly [O in DriftStopped["outcome"]]: string } = {
 	noVerdict: "Nothing was applied; the drift check reached no verdict."
 }
 
+/** The outcome line of each outcome a refused `grizzle analyze` can leave. */
+const analyzeLines: { readonly [O in AnalyzeStopped["outcome"]]: string } = {
+	nothingAnalyzed: "Nothing was analyzed; the database is unchanged.",
+	partlyAnalyzed:
+		"No row was written; each table analyzed before the refusal, if any, stays analyzed, and a rerun analyzes every one again."
+}
+
 /** The outcome line of each outcome a refused `grizzle roles` can leave. */
 const rolesLines: { readonly [O in RolesStopped["outcome"]]: string } = {
 	unchanged: "Nothing was changed; roles reads the cluster's roles and writes nothing."
@@ -139,6 +148,8 @@ const renderRefused = (e: CommandRefused): ReadonlyArray<string> => {
 			return renderMigrate(stop)
 		case "DriftStopped":
 			return renderDrift(stop)
+		case "AnalyzeStopped":
+			return renderAnalyze(stop)
 		case "RolesStopped":
 			return renderRoles(stop)
 		case "UninstallStopped":
@@ -153,6 +164,10 @@ const renderMigrate = (stop: MigrateStopped): ReadonlyArray<string> =>
 /** A refused `grizzle drift`'s report. */
 const renderDrift = (stop: DriftStopped): ReadonlyArray<string> =>
 	renderMigrateError("drift", stop.error, driftLines[stop.outcome])
+
+/** A refused `grizzle analyze`'s report. */
+const renderAnalyze = (stop: AnalyzeStopped): ReadonlyArray<string> =>
+	renderMigrateError("analyze", stop.error, analyzeLines[stop.outcome])
 
 /** A refused `grizzle roles`'s report. */
 const renderRoles = (stop: RolesStopped): ReadonlyArray<string> =>

@@ -29,6 +29,7 @@ import type { Declarations, FolderNaming, MigrationName } from "#compiler/plan/m
  *     grizzle check <config> [--phases]
  *     grizzle migrate <config> [--schema <schema>]
  *     grizzle drift <config> [--schema <schema>]
+ *     grizzle analyze <config> [--schema <schema>]
  *     grizzle names <config> [--schema <schema>]
  *     grizzle roles <config> [--schema <schema>]
  *     grizzle uninstall <config> [--schema <schema>]
@@ -376,6 +377,7 @@ const parsers: {
 	check: parseCheck,
 	migrate: (rest) => parseDeploy("migrate", rest),
 	drift: (rest) => parseDeploy("drift", rest),
+	analyze: (rest) => parseDeploy("analyze", rest),
 	names: (rest) => parseDeploy("names", rest),
 	roles: (rest) => parseDeploy("roles", rest),
 	uninstall: (rest) => parseDeploy("uninstall", rest)

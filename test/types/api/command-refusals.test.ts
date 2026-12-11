@@ -1,8 +1,8 @@
 /**
  * A connecting command's refusal holds only a reason its command can raise (test/types/api/command-refusals.ts): each
- * command's stop (cli/report.ts MigrateStopped, DriftStopped, RolesStopped, UninstallStopped) over a MigrateError of each
- * reason alone compiles exactly where the command raises it, so no report pairs a command with an outcome it cannot
- * leave, a refused `grizzle roles` with "nothing was dropped" among them. Each command and reason is a cell of the box;
+ * command's stop (cli/report.ts MigrateStopped, DriftStopped, AnalyzeStopped, RolesStopped, UninstallStopped) over a
+ * MigrateError of each reason alone compiles exactly where the command raises it, so no report pairs a command with an
+ * outcome it cannot leave, a refused `grizzle roles` with "nothing was dropped" among them. Each command and reason is a cell of the box;
  * a batch's cells are one program. Oracle: the commands that raise each reason, as their code does.
  */
 import { word } from "@bjornpagen/testing/dictionary"
@@ -13,7 +13,7 @@ import { commandRefusalsProgram, raises } from "#test/types/api/command-refusals
 
 /** Each command's stop holds exactly the reasons its command raises. */
 export const commandRefusals = boxAgreement(finite(word(commandRefusalsBox)), {
-	box: "every connecting command (migrate, drift, roles, uninstall) over every reason a MigrateError holds",
+	box: "every connecting command (migrate, drift, analyze, roles, uninstall) over every reason a MigrateError holds",
 	situations: ["raised", "refused"],
 	notes: (c) => [raises(c) ? "raised" : "refused"],
 	program: commandRefusalsProgram,

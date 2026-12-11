@@ -8,6 +8,7 @@ import {
 	type EnsuredDatabase
 } from "#adapter/migrate/database.ts"
 import type {
+	AnalyzeReason,
 	ApplyReason,
 	CopyReason,
 	DriftReason,
@@ -20,6 +21,7 @@ import type {
 } from "#adapter/migrate/errors.ts"
 import { type CommittedTarget, committedInput } from "#adapter/migrate/input.ts"
 import type { MigrationConnection } from "#adapter/migrate/session.ts"
+import { type AnalyzeReport, analyzeTargets } from "#adapter/migrate/statistics.ts"
 import {
 	installationRoles,
 	type UninstallReport,
@@ -40,6 +42,7 @@ import { type CliError, CommittedFilesRefused, cliError, SchemaChoiceRefused } f
 import { checkFiles, targetOf } from "#cli/files-check.ts"
 import { names } from "#cli/names.ts"
 import {
+	AnalyzeStopped,
 	type CommandRefused,
 	DriftStopped,
 	exitCodes,
@@ -80,7 +83,13 @@ const taken: {
 	readonly [C in ConnectingCommand]: (
 		chosen: ReadonlyArray<CommittedInstallation>
 	) => Result.Result<ReadonlyArray<CommittedInstallation>, CliError>
-} = { migrate: unabandoned, drift: unabandoned, roles: Result.succeed, uninstall: Result.succeed }
+} = {
+	migrate: unabandoned,
+	drift: unabandoned,
+	analyze: unabandoned,
+	roles: Result.succeed,
+	uninstall: Result.succeed
+}
 
 /**
  * The installations a command line takes of those the migrations directory commits, read before connecting, compiling
@@ -227,6 +236,25 @@ export const drift = Effect.fn("drift")(function* (
 })
 
 /**
+ * `grizzle analyze` over `deployment`'s installation `schema`: every table of its levels ANALYZEd, one
+ * statement and one lock at a time, then those it counted empty stated of unknown size (adapter/migrate/statistics.ts
+ * analyzeTargets), as the migration identity, which owns them. A load runs it once a phase's rows have committed:
+ * ANALYZE counts only committed rows, and heals the count a VACUUM during the load left (docs/operations.md). It reads
+ * the committed files and parses none, takes no apply lock and writes no row.
+ */
+export const analyze = Effect.fn("analyze")(function* (
+	deployment: Deployment,
+	schema: string
+): Effect.fn.Return<
+	ReadonlyArray<AnalyzeReport>,
+	DeploymentError<AnalyzeReason>,
+	FileSystem.FileSystem | Path.Path
+> {
+	const { connection, installations } = yield* opened(deployment, "analyze", schema)
+	return yield* analyzeTargets({ connection, targets: Arr.map(installations, targetOf) })
+})
+
+/**
  * `grizzle roles` over `deployment`'s installation `schema`: the installation's PostgreSQL roles in the cluster, under the connection's role prefix (adapter/migrate/uninstall.ts installationRoles).
  */
 export const roles = Effect.fn("roles")(function* (
@@ -357,6 +385,22 @@ export const deployCommand = Effect.fn("deployCommand")(function* (
 				)
 			)
 			return ran(exitCodes.ok, renderApply(Arr.flatten(applied)), [])
+		}
+		case "analyze": {
+			const analyzed = yield* Effect.forEach(schemas, (schema) =>
+				Effect.catchTag(analyze(config, schema), "MigrateError", (error) =>
+					refused(new AnalyzeStopped({ error }))
+				)
+			)
+			return ran(
+				exitCodes.ok,
+				Arr.map(
+					Arr.flatten(analyzed),
+					(a) =>
+						`grizzle analyze: ${a.schema} analyzed ${a.analyzed.length} table${a.analyzed.length === 1 ? "" : "s"}`
+				),
+				[]
+			)
 		}
 		case "roles": {
 			const listed = yield* Effect.forEach(schemas, (schema) =>
