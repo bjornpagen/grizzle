@@ -4,6 +4,7 @@ import { constant, element, type Gen, int, weighted } from "@bjornpagen/testing/
 import { Array as Arr, Effect, Record as Rec } from "effect"
 import { catchCompileError } from "#compiler/core/canonical.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
+import { once } from "#compiler/core/lazy.ts"
 import { jsonText } from "#compiler/core/trusted.ts"
 import { workload, parseWorkload } from "#compiler/program/workload/value.ts"
 import {
@@ -295,14 +296,14 @@ const fittingOver = (schema: SchemaName): ReadonlyArray<ProgramName> =>
 		return alone.kind === "admitted" || writesOutside(alone)
 	})
 
-/** Each schema's fitting programs (fittingOver), computed once. */
-const fittingBy: { readonly [S in SchemaName]: ReadonlyArray<ProgramName> } = {
-	Work: fittingOver("Work"),
-	Reports: fittingOver("Reports"),
-	Writer: fittingOver("Writer"),
-	Reader: fittingOver("Reader"),
-	Clerk: fittingOver("Clerk"),
-	Other: fittingOver("Other")
+/** Each schema's fitting programs (fittingOver), computed once, where a case first draws from them. */
+const fittingBy: { readonly [S in SchemaName]: () => ReadonlyArray<ProgramName> } = {
+	Work: once(() => fittingOver("Work")),
+	Reports: once(() => fittingOver("Reports")),
+	Writer: once(() => fittingOver("Writer")),
+	Reader: once(() => fittingOver("Reader")),
+	Clerk: once(() => fittingOver("Clerk")),
+	Other: once(() => fittingOver("Other"))
 }
 
 /**
@@ -324,7 +325,7 @@ const poolGen: Gen<"fitting" | "any" | "refused alone"> = weighted([
  */
 const specGen: Gen<WorkloadSpec> = (source) => {
 	const schema = source.draw(element(schemaNames))
-	const fitting = fittingBy[schema]
+	const fitting = fittingBy[schema]()
 	const refusing = Arr.filter(programNames, (program) => !Arr.contains(fitting, program))
 	const drawnPool = source.draw(poolGen)
 	const pool =

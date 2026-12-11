@@ -212,7 +212,7 @@ export const theLastPruneNarrowsAStoredRelationsScanToAHeadingItsKeysAndGenerati
 				const ran = succeeded(
 					lastPrune(
 						{ query: q.build(region), held: "none", certificates: [] },
-						passContext({ catalog: ledgerCatalog, evidence: "snapshot" })
+						passContext({ catalog: ledgerCatalog(), evidence: "snapshot" })
 					)
 				)
 				const [narrowed] = Arr.flatMap(topoOrder(ran.query.dag), (node) => {
@@ -309,7 +309,7 @@ export const theLastPruneBuildsNoNodeWhereOnlyTheSourcesNarrowItDeliversTheDAGIt
 						const ran = succeeded(
 							lastPrune(
 								{ query, held: "none", certificates: [] },
-								passContext({ catalog: ledgerCatalog, evidence: "snapshot" })
+								passContext({ catalog: ledgerCatalog(), evidence: "snapshot" })
 							)
 						)
 						const narrowed = bound.length < Posting.heading.length

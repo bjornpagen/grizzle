@@ -1,6 +1,7 @@
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { Record as Rec } from "effect"
 import type { CompileError } from "#compiler/core/errors.ts"
+import { once } from "#compiler/core/lazy.ts"
 import { noClock, transactionClock } from "#compiler/ir/clock.ts"
 import type { ParamDecl } from "#compiler/ir/products.ts"
 import { writeOptionsOf } from "#compiler/program/write-world.ts"
@@ -168,22 +169,22 @@ const shopWriter = (s: typeof Shop | typeof MutableCrewShop): ShopWriter => {
 	}
 }
 
-/** A write of the Shop compiled, or the compiler's refusal of it. */
-const shopWrite = shopWriter(Shop)
-const mutableCrewWrite = shopWriter(MutableCrewShop)
+/** A write of the Shop compiled, or the compiler's refusal of it; each writer made where a test first compiles one. */
+const shopWrite = once(() => shopWriter(Shop))
+const mutableCrewWrite = once(() => shopWriter(MutableCrewShop))
 
 export const shopCompiled = (value: unknown, options: ShopCompile): CompiledWrite =>
-	succeeded(shopWrite.write(value, options))
+	succeeded(shopWrite().write(value, options))
 
 export const mutableCrewCompiled = (value: unknown, options: ShopCompile): CompiledWrite =>
-	succeeded(mutableCrewWrite.write(value, options))
+	succeeded(mutableCrewWrite().write(value, options))
 
 /** A compiled write of the Shop, or of the mutable-crew Shop, with its conservative realization as its artifact. */
 export const shopConservative = (program: CompiledWrite): CompiledWrite =>
-	succeeded(shopWrite.conservative(program))
+	succeeded(shopWrite().conservative(program))
 
 export const mutableCrewConservative = (program: CompiledWrite): CompiledWrite =>
-	succeeded(mutableCrewWrite.conservative(program))
+	succeeded(mutableCrewWrite().conservative(program))
 
 /** The facts of a relation parameter `name` of Item's or Stock's heading, its fields (`relation.fields`), put as they
  * are: a described put that reads no stored relation. */

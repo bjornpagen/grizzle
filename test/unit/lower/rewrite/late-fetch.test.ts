@@ -86,7 +86,7 @@ export const latePayloadFetchSelectsTheNarrowKeyUnderTheBoundThenJoinsThePayload
 					assert.equal(certified.context, "immediate")
 					assert.deepEqual(
 						Arr.flatMap(certified.premises, (p) => (p.kind === "constraint" ? [p.constraint] : [])),
-						[accountKey]
+						[accountKey()]
 					)
 					for (const take of nodesOf(ran.query.dag, "Take")) {
 						lacks(

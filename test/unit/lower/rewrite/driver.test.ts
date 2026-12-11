@@ -176,7 +176,7 @@ export const theDriversWorkAtAFiringIsTheRegionItsEditsReachNeverTheCellsTheyLea
 									succeeded(
 										simplifyPass.run(
 											foldChain(regions, filters),
-											passContext({ catalog: ledgerCatalog, evidence: "snapshot" })
+											passContext({ catalog: ledgerCatalog(), evidence: "snapshot" })
 										)
 									)
 								),
@@ -248,9 +248,9 @@ export const aQuietCellIsJudgedAgainOnceAnythingItsVerdictReadMovesAsAScanOfEver
 				Effect.sync(() => {
 					const rules = Arr.map(drawn.rules, (name) => toyRules[name])
 					const query = drawn.query
-					const scannedCtx = passContext({ catalog: ledgerCatalog, evidence: "snapshot" })
+					const scannedCtx = passContext({ catalog: ledgerCatalog(), evidence: "snapshot" })
 					const expected = scanned(rules, query, scannedCtx)
-					const ctx = passContext({ catalog: ledgerCatalog, evidence: "snapshot" })
+					const ctx = passContext({ catalog: ledgerCatalog(), evidence: "snapshot" })
 					const driven = succeeded(
 						rewritePass({ name: "toy", rules, potential: toyPotential }).run(query, ctx)
 					).value
@@ -295,9 +295,9 @@ export const aQuietCellWakesWhereAFiringMovedItsSubtreeAReachItReadOrItsReadersI
 				Effect.sync(() => {
 					const rules = Arr.map(box.rules, (name) => toyRules[name])
 					const query = wakeGadget(defined(wakes[box.wake], "a wake"))
-					const scannedCtx = passContext({ catalog: ledgerCatalog, evidence: "snapshot" })
+					const scannedCtx = passContext({ catalog: ledgerCatalog(), evidence: "snapshot" })
 					const expected = scanned(rules, query, scannedCtx)
-					const ctx = passContext({ catalog: ledgerCatalog, evidence: "snapshot" })
+					const ctx = passContext({ catalog: ledgerCatalog(), evidence: "snapshot" })
 					const driven = succeeded(
 						rewritePass({ name: "toy", rules, potential: toyPotential }).run(query, ctx)
 					).value

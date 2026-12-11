@@ -6,6 +6,7 @@ import { regex } from "arkregex"
 import { Array as Arr, Effect, Option, Record as Rec, Result, String as Str } from "effect"
 import type { TermFault, TermGap } from "#compiler/core/causes.ts"
 import { CompileError, type CompileReason, compileReasonText } from "#compiler/core/errors.ts"
+import { once } from "#compiler/core/lazy.ts"
 import { jsonText } from "#compiler/core/trusted.ts"
 import { toCalendarDate } from "#compiler/ir/date.ts"
 import type { ParamDecl } from "#compiler/ir/products.ts"
@@ -3527,12 +3528,18 @@ const outQuery = (world: World, out: (r: RuleValue) => unknown): Result.Result<u
 		})
 	)
 
-/** The fields of Cell a parameter of which the engine compiles, each field's compiled once: the field's alone. */
-const parameterFields: ReadonlySet<FieldName> = new Set(
-	Arr.filter(allFields, (field) => {
-		const param = outQuery(written, () => paramValue("q", Cell.fields[field]))
-		return Result.isSuccess(param) && compileTemplate(param.success, undefined, testCompile).ok
-	})
+/**
+ * The fields of Cell a parameter of which the engine compiles, each field's compiled once, where a case first reads
+ * them: the field's alone.
+ */
+const parameterFields: () => ReadonlySet<FieldName> = once(
+	() =>
+		new Set(
+			Arr.filter(allFields, (field) => {
+				const param = outQuery(written, () => paramValue("q", Cell.fields[field]))
+				return Result.isSuccess(param) && compileTemplate(param.success, undefined, testCompile).ok
+			})
+		)
 )
 
 /**
@@ -3542,7 +3549,7 @@ const parameterFields: ReadonlySet<FieldName> = new Set(
  * uuid's "2.50".
  */
 const constantRefusal = (field: FieldName, l: Lit): Option.Option<Verdict> => {
-	if (Option.isSome(standInAt(l, field)) || !parameterFields.has(field)) {
+	if (Option.isSome(standInAt(l, field)) || !parameterFields().has(field)) {
 		return Option.none()
 	}
 	const refused = (thrown: unknown): Option.Option<Verdict> =>

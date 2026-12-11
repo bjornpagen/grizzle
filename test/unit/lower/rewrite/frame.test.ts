@@ -140,7 +140,7 @@ export const aDAGsRootsARootStaysAtItsPositionAmongTheDAGsRootsWhenARewriteRepla
 						const ran = succeeded(
 							simplifyPass.run(
 								{ dag: rooted(built), params: [] },
-								passContext({ catalog: ledgerCatalog, evidence: "snapshot" })
+								passContext({ catalog: ledgerCatalog(), evidence: "snapshot" })
 							)
 						).value
 						assert.equal(ran.dag.roots.length, roots)

@@ -3,6 +3,7 @@ import { Array as Arr, Record as Rec } from "effect"
 import { collectInputs } from "#adapter/apply/collect.ts"
 import { bindFrame } from "#adapter/wire/batch.ts"
 import { catchCompileError } from "#compiler/core/canonical.ts"
+import { once } from "#compiler/core/lazy.ts"
 import { drawn, natural, int4 } from "#compiler/public/fields.ts"
 import { param } from "#compiler/public/query.ts"
 import { fin, on, ordered, relation, schema, tree } from "#compiler/public/schema.ts"
@@ -207,11 +208,11 @@ export const callText = (c: InsertAllComputedCase): string =>
 const paramsOf = (c: InsertAllComputedCase): Readonly<Record<string, unknown>> =>
 	c === "stranger" ? { stranger: "p" } : c === "type" ? { package: 1 } : { package: "p" }
 
-/** What a ChangeSet over Packages compiles against. */
-const packages = (() => {
+/** What a ChangeSet over Packages compiles against, compiled where a case first reads it. */
+const packages = once(() => {
 	const artifacts = succeeded(testArtifacts(Packages, testCompile))
 	return { checked: checking(Packages), options: writeOver(artifacts) }
-})()
+})
 
 /**
  * A case's ChangeSet as the engine builds, compiles and binds it: whether it is refused, and the reason when it is. Its
@@ -234,7 +235,8 @@ export const insertAllComputedVerdict = (
 	if (desc === undefined || parsed === undefined) {
 		return { kind: "refused", reason: "not a ChangeSet" }
 	}
-	const compiled = compileWrite(packages.checked, desc, packages.options)
+	const { checked, options } = packages()
+	const compiled = compileWrite(checked, desc, options)
 	if (!compiled.ok) {
 		return { kind: "refused", reason: compiled.error.reason._tag }
 	}

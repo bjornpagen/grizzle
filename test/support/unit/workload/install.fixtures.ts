@@ -5,6 +5,7 @@ import { defined, nonEmpty } from "@bjornpagen/testing/assert"
 import { array, boolean, constant, type Gen, subarray, weighted } from "@bjornpagen/testing/gen"
 import { Array as Arr, Option, Order, Record as Rec } from "effect"
 import type { CompileError, CompileReasonTag } from "#compiler/core/errors.ts"
+import { once } from "#compiler/core/lazy.ts"
 import type { PhysicalReason } from "#compiler/ir/products.ts"
 import { type WorkloadPhysical, withWorkload } from "#compiler/physical/access/extension.ts"
 import { readColumns } from "#compiler/physical/indexes/coverage.ts"
@@ -83,60 +84,70 @@ const accessIdents = (i: Installation): ReadonlySet<string> =>
 /** The worked example's programs, each under its name. */
 const named = Object.freeze(Rec.toEntries(workPrograms))
 
-/** The worked example's installation serving its whole workload. */
-export const all = succeeded(
-	servingWith(W.Work, workPrograms),
-	"the worked example installs with its whole workload"
+/** The worked example's installation serving its whole workload, installed where a test first reads it. */
+export const all = once(() =>
+	succeeded(
+		servingWith(W.Work, workPrograms),
+		"the worked example installs with its whole workload"
+	)
 )
 
-/** The worked example's installation serving the empty workload: what its laws and its login alone install. */
-export const lawsAlone = succeeded(
-	servingWith(W.Work, {}),
-	"the worked example installs with the empty workload"
+/**
+ * The worked example's installation serving the empty workload: what its laws and its login alone install, installed
+ * where a test first reads it.
+ */
+export const lawsAlone = once(() =>
+	succeeded(servingWith(W.Work, {}), "the worked example installs with the empty workload")
 )
 
 /** The identifier of an object an installation's manifest lists. */
-type ManifestIdent = (typeof all.manifest.objects)[number]["ident"]
+type ManifestIdent = ReturnType<typeof all>["manifest"]["objects"][number]["ident"]
 
 /** The objects the laws alone install, by ident. */
-export const lawsAloneIdents: ReadonlySet<ManifestIdent> = new Set(
-	Arr.map(lawsAlone.manifest.objects, (o) => o.ident)
+export const lawsAloneIdents: () => ReadonlySet<ManifestIdent> = once(
+	() => new Set(Arr.map(lawsAlone().manifest.objects, (o) => o.ident))
 )
 
 /** The objects the whole workload's installation holds, by ident. */
-export const wholeIdents: ReadonlySet<ManifestIdent> = new Set(
-	Arr.map(all.manifest.objects, (o) => o.ident)
+export const wholeIdents: () => ReadonlySet<ManifestIdent> = once(
+	() => new Set(Arr.map(all().manifest.objects, (o) => o.ident))
 )
 
 /**
  * The objects each program alone asks for, by its name: those its access stands on, and every object its installation
  * alone holds beyond the laws alone's, its parameters' pattern domains and their text domains among them.
  */
-export const alone: ReadonlyMap<
+export const alone: () => ReadonlyMap<
 	string,
 	{
 		readonly access: ReadonlySet<string>
 		readonly asked: ReadonlySet<string>
 		readonly writes: Installation["borrows"]["writes"]
 	}
-> = new Map(
-	Arr.map(named, ([name, program]) => {
-		const installed = succeeded(servingWith(W.Work, { [name]: program }), `${name} installs alone`)
-		const access = accessIdents(installed)
-		return [
-			name,
-			{
-				access,
-				writes: installed.borrows.writes,
-				asked: new Set([
-					...access,
-					...Arr.flatMap(installed.manifest.objects, (o) =>
-						lawsAloneIdents.has(o.ident) ? [] : [o.ident]
-					)
-				])
-			}
-		] as const
-	})
+> = once(
+	() =>
+		new Map(
+			Arr.map(named, ([name, program]) => {
+				const installed = succeeded(
+					servingWith(W.Work, { [name]: program }),
+					`${name} installs alone`
+				)
+				const access = accessIdents(installed)
+				return [
+					name,
+					{
+						access,
+						writes: installed.borrows.writes,
+						asked: new Set([
+							...access,
+							...Arr.flatMap(installed.manifest.objects, (o) =>
+								lawsAloneIdents().has(o.ident) ? [] : [o.ident]
+							)
+						])
+					}
+				] as const
+			})
+		)
 )
 
 /** Whether an object is a table's storage parameters (physical/ddl/fill.ts addTableStorage). */
@@ -160,11 +171,11 @@ const updatedInPlace = (kept: ReadonlyArray<(typeof named)[number]>): ReadonlySe
 	const writes = !writesDirectly(kept)
 		? Arr.flatMap(changes, ([name]) =>
 				Arr.filter(
-					defined(alone.get(name), name).writes,
+					defined(alone().get(name), name).writes,
 					(w) => w.by.kind === "served" && w.by.updates
 				)
 			)
-		: Arr.filter(lawsAlone.borrows.writes, (w) => w.privileges.includes("UPDATE"))
+		: Arr.filter(lawsAlone().borrows.writes, (w) => w.privileges.includes("UPDATE"))
 	return new Set(Arr.map(writes, (w) => w.relation))
 }
 
@@ -182,14 +193,14 @@ export const storageOf = (
 ): ReadonlySet<string> => {
 	const updated = updatedInPlace(kept)
 	return new Set(
-		Arr.flatMap(Rec.toEntries(lawsAlone.laws.theory.relations), ([relation, stored]) => {
+		Arr.flatMap(Rec.toEntries(lawsAlone().laws.theory.relations), ([relation, stored]) => {
 			if (stored.kind !== "relation") {
 				return []
 			}
 			const ident = identText({
 				kind: "tableStorage",
-				schema: lawsAlone.names.levelOf(relation),
-				name: lawsAlone.names.relationNamed(relation)
+				schema: lawsAlone().names.levelOf(relation),
+				name: lawsAlone().names.relationNamed(relation)
 			})
 			if (!stored.mutable) {
 				return [ident]

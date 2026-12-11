@@ -8,6 +8,7 @@
  * and delivered cardinality.
  */
 
+import { once } from "#compiler/core/lazy.ts"
 import type { SchemaDesc } from "#compiler/ir/desc.ts"
 import { ownedFixture } from "#test/support/evidence.ts"
 import { SchemaModel } from "#test/support/fixtures/ir/build.ts"
@@ -153,7 +154,7 @@ export const PlansDesc: SchemaDesc = decodedSchema({
 	bases: []
 })
 
-/** The fixture schemas owned, their law models compiled and their catalogs built, with this module. */
-const workFixture = ownedFixture(WorkDesc)
+/** The fixture schemas owned, their law models compiled and their catalogs built, where a test first reads them. */
+const workFixture = once(() => ownedFixture(WorkDesc))
 
-export const workModel = (): SchemaModel => new SchemaModel(workFixture, {})
+export const workModel = (): SchemaModel => new SchemaModel(workFixture(), {})

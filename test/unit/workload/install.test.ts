@@ -77,7 +77,7 @@ export const theWorkedExamplesWorkloadInTheInstallationHoldsExactlyTheObjectsALa
 					assert.ok(hasLaw(o.reasons) || hasAccess(o.reasons), `${o.ident} stands on nothing`)
 				}
 				const asked = new Set(
-					Arr.flatMap(kept, ([name]) => [...defined(alone.get(name), name).asked])
+					Arr.flatMap(kept, ([name]) => [...defined(alone().get(name), name).asked])
 				)
 				/**
 				 * Each object a kept program asks for, and the sealed sessions' table (physical/ddl/session.ts), whose key
@@ -85,8 +85,8 @@ export const theWorkedExamplesWorkloadInTheInstallationHoldsExactlyTheObjectsALa
 				 * every installation.
 				 */
 				const askedAccess = new Set([
-					...Arr.flatMap(kept, ([name]) => [...defined(alone.get(name), name).access]),
-					...Arr.flatMap(all.manifest.objects, (o) => (o.kind === "sessions" ? [o.ident] : []))
+					...Arr.flatMap(kept, ([name]) => [...defined(alone().get(name), name).access]),
+					...Arr.flatMap(all().manifest.objects, (o) => (o.kind === "sessions" ? [o.ident] : []))
 				])
 				/**
 				 * Each table's storage parameters stand on the role's writes and the installation's indexes, neither a law
@@ -111,7 +111,7 @@ export const theWorkedExamplesWorkloadInTheInstallationHoldsExactlyTheObjectsALa
 				 * asked for it.
 				 */
 				const keptWhole = Arr.filter(
-					Arr.filter(all.manifest.objects, (o) => !isStorage(o)),
+					Arr.filter(all().manifest.objects, (o) => !isStorage(o)),
 					(o) => {
 						const access = askedAccess.has(o.ident)
 						const standsElsewhere = Arr.some(o.reasons, (r) => r.kind !== "access")
@@ -124,20 +124,22 @@ export const theWorkedExamplesWorkloadInTheInstallationHoldsExactlyTheObjectsALa
 						if (!standsElsewhere && !access) {
 							c.note("an index only removed programs asked for")
 						}
-						return asked.has(o.ident) || lawsAloneIdents.has(o.ident)
+						return asked.has(o.ident) || lawsAloneIdents().has(o.ident)
 					}
 				)
 				/** The laws a kept program's object serves beside it, an object the laws alone do not install. */
-				const widened = new Set(lawsOf(Arr.filter(keptWhole, (o) => !lawsAloneIdents.has(o.ident))))
+				const widened = new Set(
+					lawsOf(Arr.filter(keptWhole, (o) => !lawsAloneIdents().has(o.ident)))
+				)
 				/**
 				 * The laws alone's objects the whole workload holds none of, whose laws no kept program's object serves: a
 				 * law's own index, where the whole workload's serving one is wider for programs the sub-workload drops.
 				 */
 				const lawsOwn = Arr.filter(
-					Arr.filter(lawsAlone.manifest.objects, (o) => !isStorage(o)),
+					Arr.filter(lawsAlone().manifest.objects, (o) => !isStorage(o)),
 					(o) => {
 						const own =
-							!wholeIdents.has(o.ident) &&
+							!wholeIdents().has(o.ident) &&
 							Arr.every(o.reasons, (r) => r.kind !== "law" || !widened.has(r.law))
 						if (own) {
 							c.note("a law's own index, where the whole workload's is wider for a dropped program")
@@ -158,7 +160,7 @@ export const theWorkedExamplesWorkloadInTheInstallationHoldsExactlyTheObjectsALa
 						access: askedAccess.has(o.ident)
 					}))
 				)
-				assert.deepEqual(lawsOf(sub.manifest.objects), lawsOf(lawsAlone.manifest.objects))
+				assert.deepEqual(lawsOf(sub.manifest.objects), lawsOf(lawsAlone().manifest.objects))
 				/** The same workload listed in reverse installs the same statements. */
 				const reversed = succeeded(servingWith(W.Work, Rec.fromEntries(Arr.reverse(kept))))
 				assert.deepEqual(reversed.statements, sub.statements)

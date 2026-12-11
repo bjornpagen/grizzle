@@ -19,6 +19,7 @@ import {
 import { TokenRefused } from "#adapter/errors/failures.ts"
 import { parseServedConfig } from "#adapter/pool/served.ts"
 import type { DbConfigShape, DbConnection, Transport, Verify } from "#adapter/types/layer.ts"
+import { once } from "#compiler/core/lazy.ts"
 import { jsonText } from "#compiler/core/trusted.ts"
 import { queryUses } from "#compiler/schema/walk.ts"
 import { loginDescOf } from "#compiler/schema/world.ts"
@@ -64,11 +65,12 @@ type LoginName = keyof typeof logins
 
 /**
  * Each login served as its type, over its real served file, compiled with no database (compiled-served.ts
- * compiledServed), its file read whole, and the reader reads the login it makes.
+ * compiledServed), its file read whole, and the reader reads the login it makes; each compiled where a case first
+ * reads it.
  */
 const servedOf = {
-	PlainLogin: compiledServed(PlainLogin),
-	WebLogin: compiledServed(WebLogin)
+	PlainLogin: once(() => compiledServed(PlainLogin)),
+	WebLogin: once(() => compiledServed(WebLogin))
 } as const
 
 /**
@@ -260,8 +262,8 @@ class Unverified extends Data.TaggedError("Unverified")<{ readonly token: string
 const validConfig = (login: LoginName, kind: Kind): LoginConfig => {
 	const connection = { ...connectionOf(kind), pool }
 	return login === "PlainLogin"
-		? { login, config: { ...connection, login: servedOf.PlainLogin } }
-		: { login, config: { ...connection, login: servedOf.WebLogin, verify: verifyToken } }
+		? { login, config: { ...connection, login: servedOf.PlainLogin() } }
+		: { login, config: { ...connection, login: servedOf.WebLogin(), verify: verifyToken } }
 }
 
 /** A valid connection over a transport of `kind`, its role space the stems'. */

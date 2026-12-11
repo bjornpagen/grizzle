@@ -66,7 +66,7 @@ const propsWork = (height: number) =>
 					runPasses(
 						spineOf(height),
 						[existencePass],
-						passContext({ catalog: ledgerCatalog, evidence: "snapshot" })
+						passContext({ catalog: ledgerCatalog(), evidence: "snapshot" })
 					)
 				)
 			),

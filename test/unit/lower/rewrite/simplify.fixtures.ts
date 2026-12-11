@@ -67,7 +67,11 @@ type Judged = "by the reference" | "outside the reference"
 const simplifiedJudged = (dag: RelDag, judged: Judged): Ran => {
 	const query = queryOf(dag, [])
 	const ran = succeeded(
-		runPasses(query, [simplifyPass], passContext({ catalog: ledgerCatalog, evidence: "snapshot" }))
+		runPasses(
+			query,
+			[simplifyPass],
+			passContext({ catalog: ledgerCatalog(), evidence: "snapshot" })
+		)
 	)
 	validateDag(ran.query.dag)
 	if (judged === "by the reference") {

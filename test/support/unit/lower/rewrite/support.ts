@@ -4,6 +4,7 @@ import { Array as Arr, Formatter, Hash, Option, Record as Rec, Result } from "ef
 import type { CompileError } from "#compiler/core/errors.ts"
 import { statedFieldName } from "#compiler/core/field-name.ts"
 import type { NodeId } from "#compiler/core/ids.ts"
+import { once } from "#compiler/core/lazy.ts"
 import type { Certificate, CertificateRule } from "#compiler/ir/certificate.ts"
 import type { Codebook } from "#compiler/ir/codes.ts"
 import { rooted, topoOrder } from "#compiler/ir/dag.ts"
@@ -66,9 +67,9 @@ import {
 
 /**
  * The catalog of the ledger schema the hand-built queries read (conservative/fixtures.ts), every key named as
- * ownership installs it.
+ * ownership installs it, built where a test first reads it.
  */
-export const ledgerCatalog: EvidenceCatalog = ownedFixture(ledgerSchema).catalog
+export const ledgerCatalog: () => EvidenceCatalog = once(() => ownedFixture(ledgerSchema).catalog)
 
 /** A form an operator of a generated query takes (gen/query.ts QueryConfig weights). */
 export type QueryForm = keyof GenConfig["query"]["weights"]

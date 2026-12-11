@@ -352,7 +352,7 @@ export const setComparisonsNeedAPhysicallyUniqueLeftInputAKeyedLeftInputAdmitsTh
 						).dag
 						const query = queryOf(dag, [])
 						const ran = succeeded(
-							runPasses(query, [existencePass], passContext({ catalog: ledgerCatalog, evidence }))
+							runPasses(query, [existencePass], passContext({ catalog: ledgerCatalog(), evidence }))
 						)
 						deliversAlikeOn(databases, [Posting, AccountRelation], [], query, ran.query)
 						const rule: CertificateRule = op === "Intersect" ? "R02.semiJoin" : "R02.antiJoin"
@@ -371,7 +371,7 @@ export const setComparisonsNeedAPhysicallyUniqueLeftInputAKeyedLeftInputAdmitsTh
 							Arr.flatMap(certified.premises, (p) =>
 								p.kind === "constraint" ? [p.constraint] : []
 							),
-							[accountKey]
+							[accountKey()]
 						)
 						assert.equal(certified.context, "immediate")
 					}),

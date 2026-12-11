@@ -18,6 +18,7 @@ import { matching } from "@bjornpagen/testing/pattern"
 import { regex } from "arkregex"
 import { Array as Arr, Equivalence, Option, Order } from "effect"
 import type { CompileReasonTag } from "#compiler/core/errors.ts"
+import { once } from "#compiler/core/lazy.ts"
 import { defaultOpclass } from "#compiler/core/opclass.ts"
 import { type Direction, directions } from "#compiler/core/order.ts"
 import type { LawIndexKey, LawKeyBlock, NativeColumn, TheoryTable } from "#compiler/ir/law.ts"
@@ -142,13 +143,13 @@ const requestGen: Gen<RequestSketch> = (source) => {
 
 /**
  * A law request's key column: the field's handle as Indexed's theory resolves it, which a law names its columns by
- * (ir/law.ts NativeColumn).
+ * (ir/law.ts NativeColumn), resolved where a test first reads one.
  */
-const theoryRelations = lawNamesOf(Indexed).model.theory.relations
+const theoryRelations = once(() => lawNamesOf(Indexed).model.theory.relations)
 
 /** A relation of Indexed's theory by its handle, whose name a law request names it by (ir/law.ts LawIndexRequest). */
 const theoryRelation = (relation: string): TheoryTable => {
-	const r = defined(theoryRelations[relation], relation)
+	const r = defined(theoryRelations()[relation], relation)
 	return r.kind === "closed"
 		? assert.fail(`${relation} is a closed relation, which no law's index serves`)
 		: r

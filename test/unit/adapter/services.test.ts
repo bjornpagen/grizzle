@@ -38,7 +38,7 @@ import {
 	type Seen,
 	type ServicesFeature,
 	seen,
-	ShelvingServed,
+	shelvingServed,
 	shelveBody,
 	shelveInput,
 	shelvingConfig,
@@ -186,11 +186,11 @@ export const aDbsCallRunsForTheCallerThatMakesItInProcessUnderItsCallersTraceOve
 								asCaller(built)
 							)
 							const handler = yield* httpHandler({
-								logins: [ShelvingServed],
+								logins: [shelvingServed()],
 								heartbeatMs,
 								sla: testSla
 							}).pipe(Effect.provideContext(services), asCaller(built))
-							const [route] = fileRoutes(ShelvingServed.file)
+							const [route] = fileRoutes(shelvingServed().file)
 							assert.ok(route !== undefined, "the login serves its member's route")
 							const callers = Arr.map(doors, (_, at) => `caller ${at}`)
 							for (const [at, door] of doors.entries()) {
@@ -200,7 +200,7 @@ export const aDbsCallRunsForTheCallerThatMakesItInProcessUnderItsCallersTraceOve
 									case "Db.open": {
 										const called = yield* Effect.exit(
 											Effect.gen(function* () {
-												const db = yield* Db.open(ShelvingServed.roles.shelver, {})
+												const db = yield* Db.open(shelvingServed().roles.shelver, {})
 												return yield* db.workload.shelve.once(shelveInput)
 											}).pipe(Effect.provideContext(services), asCaller(name))
 										)

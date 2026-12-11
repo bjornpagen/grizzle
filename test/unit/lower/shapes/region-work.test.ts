@@ -69,7 +69,7 @@ const lowering = (steps: Steps) => {
 						binding: costChosen,
 						names: standInNames("rewrite", emptyCodebook),
 						context: "snapshot",
-						catalog: ledgerCatalog,
+						catalog: ledgerCatalog(),
 						subject: { kind: "query" }
 					})
 				)

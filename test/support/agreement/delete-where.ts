@@ -1,6 +1,7 @@
 import { assert, defined } from "@bjornpagen/testing/assert"
 import { Array as Arr, Option, Record as Rec } from "effect"
 import { catchCompileError } from "#compiler/core/canonical.ts"
+import { once } from "#compiler/core/lazy.ts"
 import { Num } from "#compiler/public/compute.ts"
 import { Money, bool, int8 } from "#compiler/public/fields.ts"
 import { param, query, v } from "#compiler/public/query.ts"
@@ -427,8 +428,8 @@ export const callText = (c: DeleteWhereCase): string =>
 /** Whether a case's deleteWhere is over the role. */
 export const overText = (c: DeleteWhereCase): string => overOf(c.subject)
 
-/** What a ChangeSet over Work and over the role compile against. */
-const worlds = (() => {
+/** What a ChangeSet over Work and over the role compile against, compiled where a case first reads it. */
+const worlds = once(() => {
 	const work = succeeded(testArtifacts(Work, testCompile))
 	const wherer = succeeded(testArtifacts(Wherer, testCompile))
 	const world = wherer.world
@@ -442,7 +443,7 @@ const worlds = (() => {
 			options: writeOver(wherer)
 		}
 	}
-})()
+})
 
 /** A case's ChangeSet as the engine builds and compiles it: whether it is refused, and the reason when it is. */
 export const deleteWhereVerdict = (
@@ -470,7 +471,7 @@ export const deleteWhereVerdict = (
 	if (!built.ok) {
 		return { kind: "refused", reason: built.error.reason._tag }
 	}
-	const { checked, options } = worlds[over]
+	const { checked, options } = worlds()[over]
 	const compiled = compileWrite(
 		checked,
 		defined(changeSetDesc(built.value), "a ChangeSet"),

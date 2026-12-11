@@ -92,7 +92,7 @@ const passWork = (shape: Shape) =>
 					runPasses(
 						regionOf(shape),
 						[existencePass],
-						passContext({ catalog: ledgerCatalog, evidence: "snapshot" })
+						passContext({ catalog: ledgerCatalog(), evidence: "snapshot" })
 					)
 				)
 			),

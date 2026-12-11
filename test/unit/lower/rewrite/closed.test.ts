@@ -136,7 +136,7 @@ export const r07OverClosedConstantsNamesAClosedNodeTheSimplifierNarrowsAfterNoDe
 					runPasses(
 						queryOf(q.build(root).dag, []),
 						[simplifyPass],
-						passContext({ catalog: ledgerCatalog, evidence: "snapshot" })
+						passContext({ catalog: ledgerCatalog(), evidence: "snapshot" })
 					)
 				)
 				const kept = Arr.filter(kindHandles, (h) => holdsOf(p, h))
@@ -232,7 +232,7 @@ export const r07BesideALateralReadKeepsAClosedOccurrenceWhoseSourceAnotherOccurr
 							runPasses(
 								query,
 								[closedPass],
-								passContext({ catalog: ledgerCatalog, evidence: "snapshot" })
+								passContext({ catalog: ledgerCatalog(), evidence: "snapshot" })
 							)
 						)
 						const rewritten = Arr.some(

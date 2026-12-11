@@ -58,7 +58,7 @@ export const fused = (dag: RelDag): Ran => {
 	const query = queryOf(dag, [])
 	const run = (passes: ReadonlyArray<FramePass>): Ran => {
 		const ran = succeeded(
-			runPasses(query, passes, passContext({ catalog: ledgerCatalog, evidence: "snapshot" }))
+			runPasses(query, passes, passContext({ catalog: ledgerCatalog(), evidence: "snapshot" }))
 		)
 		deliversAlikeOn(databases, [Posting, Account], [], query, ran.query)
 		lowersConservatively(ran.query, emptyCodebook)

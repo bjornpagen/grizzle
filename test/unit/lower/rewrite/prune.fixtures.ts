@@ -61,7 +61,7 @@ export const pruned = (
 ): Ran => {
 	const query = queryOf(dag, [])
 	const ran = succeeded(
-		runPasses(query, [prunePass], passContext({ catalog: ledgerCatalog, evidence: "snapshot" }))
+		runPasses(query, [prunePass], passContext({ catalog: ledgerCatalog(), evidence: "snapshot" }))
 	)
 	deliversAlikeOn(databases, relations, [], query, ran.query)
 	lowersConservatively(ran.query, emptyCodebook)
@@ -70,7 +70,7 @@ export const pruned = (
 		runPasses(
 			query,
 			[relationalRewrites],
-			passContext({ catalog: ledgerCatalog, evidence: "snapshot" })
+			passContext({ catalog: ledgerCatalog(), evidence: "snapshot" })
 		)
 	)
 	deliversAlikeOn(databases, relations, [], query, composed.query)

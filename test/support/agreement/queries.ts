@@ -8,6 +8,7 @@ import { Array as Arr, Data, Effect, Option, pipe, Record as Rec, String as Str 
 import { catchCompileError } from "#compiler/core/canonical.ts"
 import { headingsOf } from "#compiler/core/decoder.ts"
 import type { CompileReason } from "#compiler/core/errors.ts"
+import { once } from "#compiler/core/lazy.ts"
 import { type Refused, unkeyedAggregateRefusals } from "#compiler/core/refusals.ts"
 import { jsonText } from "#compiler/core/trusted.ts"
 import { type KeyClaim, type KeyClasses } from "#compiler/ir/keys.ts"
@@ -3435,17 +3436,23 @@ const schemaValue = (spec: QuerySpec): FixtureSchema =>
 
 /**
  * The artifacts of Agree, Rollup and the role views a case reads through (Reader over Agree, Reporter over Rollup),
- * under the test's naming, each computed once: every query the agreement compiles over one of them compiles against
- * its artifacts (compileTemplateOver).
+ * under the test's naming, each computed once, where a case first reads it: every query the agreement compiles over one
+ * of them compiles against its artifacts (compileTemplateOver).
  */
-const agreeArtifacts = succeeded(testArtifacts(Agree, testCompile), "Agree's artifacts")
-const rollupArtifacts = succeeded(testArtifacts(Rollup, testCompile), "Rollup's artifacts")
-const readerArtifacts = succeeded(testArtifacts(Reader, testCompile), "Reader's artifacts")
-const reporterArtifacts = succeeded(testArtifacts(Reporter, testCompile), "Reporter's artifacts")
+const agreeArtifacts = once(() => succeeded(testArtifacts(Agree, testCompile), "Agree's artifacts"))
+const rollupArtifacts = once(() =>
+	succeeded(testArtifacts(Rollup, testCompile), "Rollup's artifacts")
+)
+const readerArtifacts = once(() =>
+	succeeded(testArtifacts(Reader, testCompile), "Reader's artifacts")
+)
+const reporterArtifacts = once(() =>
+	succeeded(testArtifacts(Reporter, testCompile), "Reporter's artifacts")
+)
 
 /** The artifacts of the schema a case's queries read, Agree's or Rollup's. */
 const artifactsOf = (spec: QuerySpec) =>
-	schemaOf(spec) === "Rollup" ? rollupArtifacts : agreeArtifacts
+	schemaOf(spec) === "Rollup" ? rollupArtifacts() : agreeArtifacts()
 
 /** The template of `q`, a query over the schema of `spec`, read as `read` says, against that schema's artifacts. */
 const templateOf = (spec: QuerySpec, q: unknown, read: TestCompileOptions["read"]) =>
@@ -3896,7 +3903,7 @@ const verdictOf = (spec: QuerySpec, source: string): Verdict => {
  */
 const readsThrough = (spec: QuerySpec, failed: (what: string) => never): boolean => {
 	const [role, artifacts] =
-		spec.db === "Reader" ? [Reader, readerArtifacts] : [Reporter, reporterArtifacts]
+		spec.db === "Reader" ? [Reader, readerArtifacts()] : [Reporter, reporterArtifacts()]
 	const compiled = Result.flatMap(
 		catchCompileError(() => built(spec, "rows")),
 		(q) => compileTemplateOver(q, role, artifacts, testCompile)
@@ -3991,7 +3998,7 @@ const keyedOf = (k: KeyedGet): KeyedVerdict => {
 		throw new Error(`the engine reads no key through ${k.target}`)
 	}
 	const q = lookup.query
-	const template = compileTemplateOver(q, undefined, agreeArtifacts, testCompile)
+	const template = compileTemplateOver(q, undefined, agreeArtifacts(), testCompile)
 	if (!template.ok) {
 		throw new Error(
 			`the engine refuses the keyed lookup of ${k.target}: ${messageOf(template.error)}`

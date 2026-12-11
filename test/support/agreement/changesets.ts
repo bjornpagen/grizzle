@@ -9,6 +9,7 @@ import { collectInputs } from "#adapter/apply/collect.ts"
 import { readParams } from "#adapter/reader/params.ts"
 import { bindFrame } from "#adapter/wire/batch.ts"
 import { CompileError, type CompileReason, compileReasonText } from "#compiler/core/errors.ts"
+import { once } from "#compiler/core/lazy.ts"
 import { unkeyedAggregateRefusals } from "#compiler/core/refusals.ts"
 import { jsonText } from "#compiler/core/trusted.ts"
 import { isSequence } from "#compiler/ir/family.ts"
@@ -2585,12 +2586,12 @@ const realityOf = (level: Level) => {
 
 const roles = { Writer, Clerk, Reader } as const
 
-/** Each level's reality, computed once: every case compiles its ChangeSet against its level's. */
-const realities: { readonly [L in Level]: ReturnType<typeof realityOf> } = {
-	Work: realityOf("Work"),
-	Reports: realityOf("Reports"),
-	Other: realityOf("Other"),
-	Twin: realityOf("Twin")
+/** Each level's reality, computed once where a case first reads it: every case compiles its ChangeSet against its level's. */
+const realities: { readonly [L in Level]: () => ReturnType<typeof realityOf> } = {
+	Work: once(() => realityOf("Work")),
+	Reports: once(() => realityOf("Reports")),
+	Other: once(() => realityOf("Other")),
+	Twin: once(() => realityOf("Twin"))
 }
 
 /**
@@ -2599,7 +2600,7 @@ const realities: { readonly [L in Level]: ReturnType<typeof realityOf> } = {
  * writes it.
  */
 const deletedRowText = (relation: string): string => {
-	const [root] = Arr.flatMap(realities.Work.options.laws.families, (f) =>
+	const [root] = Arr.flatMap(realities.Work().options.laws.families, (f) =>
 		f.shape.kind === "tree" && f.member.name === relation ? [f.shape.root] : []
 	)
 	return root === undefined
@@ -2623,11 +2624,11 @@ const roleWorldOf = (name: RoleName) => {
 	}
 }
 
-/** Each role's world, computed once: every application through a role's Db compiles in its role's. */
-const roleWorlds: { readonly [R in RoleName]: ReturnType<typeof roleWorldOf> } = {
-	Writer: roleWorldOf("Writer"),
-	Clerk: roleWorldOf("Clerk"),
-	Reader: roleWorldOf("Reader")
+/** Each role's world, computed once where an application first reads it: every application through a role's Db compiles in its role's. */
+const roleWorlds: { readonly [R in RoleName]: () => ReturnType<typeof roleWorldOf> } = {
+	Writer: once(() => roleWorldOf("Writer")),
+	Clerk: once(() => roleWorldOf("Clerk")),
+	Reader: once(() => roleWorldOf("Reader"))
 }
 
 /** The facts and arguments of an application, bound as a change member's once binds them: the engine's encoding is the oracle. */
@@ -2702,7 +2703,7 @@ const verdictOf = (spec: CaseSpec): Verdict => {
 	if (Result.isFailure(built)) {
 		return refusedAt("change", built.failure, spec)
 	}
-	const reality = realities[levelOf(spec.change)]
+	const reality = realities[levelOf(spec.change)]()
 	const desc = changeSetDesc(built.success)
 	if (desc === undefined) {
 		throw new Error("a ChangeSet the facade built has no Description")
@@ -2814,7 +2815,7 @@ const verdictOf = (spec: CaseSpec): Verdict => {
 		}
 	}
 	if (spec.apply !== undefined) {
-		const world = roleWorlds[spec.apply.role]
+		const world = roleWorlds[spec.apply.role]()
 		const applied = compileWrite(world.checked, desc, world.options)
 		if (!applied.ok) {
 			return refusedAt("workload", applied.error, spec)
@@ -3253,8 +3254,8 @@ const crossingRead = (spec: CaseSpec): string | undefined => {
 	if (desc === undefined) {
 		return undefined
 	}
-	const reality = realities[levelOf(spec.change)]
-	const worlds = spec.apply === undefined ? [] : [roleWorlds[spec.apply.role]]
+	const reality = realities[levelOf(spec.change)]()
+	const worlds = spec.apply === undefined ? [] : [roleWorlds[spec.apply.role]()]
 	for (const world of [reality, ...worlds]) {
 		const compiled = compileWrite(world.checked, desc, world.options)
 		if (!compiled.ok && compiled.error.reason._tag === "ReadBackCrossesStatements") {
@@ -3674,7 +3675,7 @@ const pantryShape = (): ReadonlyArray<string> => {
 	if (desc === undefined) {
 		throw new Error("a ChangeSet the facade built has no Description")
 	}
-	const world = roleWorlds.Writer
+	const world = roleWorlds.Writer()
 	const compiled = compileWrite(world.checked, desc, world.options)
 	if (!compiled.ok) {
 		throw new Error(

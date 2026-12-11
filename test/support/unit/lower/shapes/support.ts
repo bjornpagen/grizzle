@@ -81,7 +81,7 @@ const placed = (dag: RelDag, discharge: Discharge): PhysicalAnalysis => {
 	const realization = new Map<NodeId, Realization>()
 	const env = {
 		context: "snapshot",
-		catalog: ledgerCatalog,
+		catalog: ledgerCatalog(),
 		realization: unplaced,
 		roots: "result"
 	} as const

@@ -2,6 +2,7 @@
 
 import { element, type Gen } from "@bjornpagen/testing/gen"
 import { statedFieldName } from "#compiler/core/field-name.ts"
+import { once } from "#compiler/core/lazy.ts"
 import { emptyCodebook } from "#compiler/ir/codes.ts"
 import type { TypedLiteral } from "#compiler/ir/expr.ts"
 import { conservativeMeta, type RelDag } from "#compiler/ir/rel.ts"
@@ -57,7 +58,9 @@ const databases = factSubsets({
 })
 
 /** The name of Account's primary key in the ledger's catalog. */
-export const accountKey = keyConstraintName(ledgerCatalog, "Account", [statedFieldName("id")])
+export const accountKey = once(() =>
+	keyConstraintName(ledgerCatalog(), "Account", [statedFieldName("id")])
+)
 
 /**
  * The stage a take bounds: accounts' (id, name), carrying Account's key beside its wide name, or postings matched with
@@ -218,7 +221,7 @@ export const bounded = (shape: Shape): { readonly dag: RelDag } => {
 export const fetchedUnder = (dag: RelDag, evidence: Evidence): Ran => {
 	const query = queryOf(dag, [])
 	const ran = succeeded(
-		runPasses(query, [lateFetchPass], passContext({ catalog: ledgerCatalog, evidence }))
+		runPasses(query, [lateFetchPass], passContext({ catalog: ledgerCatalog(), evidence }))
 	)
 	deliversAlikeOn(databases, [Account, Posting], [], query, ran.query)
 	lowersConservatively(ran.query, emptyCodebook)

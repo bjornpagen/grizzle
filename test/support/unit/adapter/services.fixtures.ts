@@ -6,6 +6,7 @@ import { Array as Arr, Context, Effect, Option, Tracer } from "effect"
 import pgDriver from "pg"
 import { CredentialRefused } from "#adapter/errors/credential.ts"
 import type { DbConfigShape } from "#adapter/types/layer.ts"
+import { once } from "#compiler/core/lazy.ts"
 import { ChangeSet } from "#compiler/public/changeset.ts"
 import { login, relation, role, schema } from "#compiler/public/schema.ts"
 import { workload } from "#compiler/public/workload.ts"
@@ -79,8 +80,8 @@ const Shelving = login(Shelf, "shelving", [shelver], {
 	workload: [workload(shelver, { shelve })]
 })
 
-/** The login served as its type, over its real served file compiled with no database. */
-export const ShelvingServed = compiledServed(Shelving)
+/** The login served as its type, over its real served file compiled with no database, where a test first reads it. */
+export const shelvingServed = once(() => compiledServed(Shelving))
 
 /** PostgreSQL's AuthenticationCleartextPassword: `R`, its length, and the request's code, 3. */
 const passwordRequest = (() => {
@@ -110,7 +111,7 @@ const asking = memoryEndpoint(material, (secure) => {
  */
 export const shelvingConfig = (
 	into: Array<Seen>
-): DbConfigShape<typeof Shelving> & { readonly login: typeof ShelvingServed } => ({
+): DbConfigShape<typeof Shelving> & { readonly login: ReturnType<typeof shelvingServed> } => ({
 	driver: pgDriver,
 	transport: {
 		...memoryTransport(material, asking),
@@ -127,8 +128,8 @@ export const shelvingConfig = (
 	},
 	database: "services",
 	roleSpace: { kind: "stems" },
-	pool: clusterPool(ShelvingServed),
-	login: ShelvingServed
+	pool: clusterPool(shelvingServed()),
+	login: shelvingServed()
 })
 
 /** The input of every call of the write: its one row. */

@@ -4,6 +4,7 @@ import { element, type Gen } from "@bjornpagen/testing/gen"
 import { Array as Arr } from "effect"
 import { ALLEN } from "#compiler/allen/mask.ts"
 import { statedFieldName } from "#compiler/core/field-name.ts"
+import { once } from "#compiler/core/lazy.ts"
 import { emptyCodebook } from "#compiler/ir/codes.ts"
 import { topoOrder } from "#compiler/ir/dag.ts"
 import { exprClosure, type ScalarExpr, type TypedLiteral } from "#compiler/ir/expr.ts"
@@ -180,7 +181,7 @@ export const ledgerFacts: Facts = { databases, relations: [Posting, AccountRelat
 export const rewritten = (dag: RelDag, passes: ReadonlyArray<FramePass>, facts: Facts): Ran => {
 	const query = queryOf(dag, [])
 	const ran = succeeded(
-		runPasses(query, passes, passContext({ catalog: ledgerCatalog, evidence: "snapshot" }))
+		runPasses(query, passes, passContext({ catalog: ledgerCatalog(), evidence: "snapshot" }))
 	)
 	deliversAlikeOn(facts.databases, facts.relations, [], query, ran.query)
 	lowersConservatively(ran.query, emptyCodebook)
@@ -432,7 +433,9 @@ export type Left = "account ids" | "posting accounts"
 export type EvidenceContext = "snapshot" | "transaction"
 
 /** The name of Account's primary key in the ledger's catalog. */
-export const accountKey = keyConstraintName(ledgerCatalog, "Account", [statedFieldName("id")])
+export const accountKey = once(() =>
+	keyConstraintName(ledgerCatalog(), "Account", [statedFieldName("id")])
+)
 
 /** The names of the region's variables a source reads: the variables an occurrence over it is correlated on. */
 const regionReads = (region: NodeOf<"MatchRegion">, source: RelNode): ReadonlySet<string> =>
