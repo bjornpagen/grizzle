@@ -28,12 +28,7 @@ import {
 	type WriteText
 } from "#compiler/plan/runtime.ts"
 
-import {
-	AdviceUnloaded,
-	type ReadError,
-	ReadFailure,
-	StaleSnapshot
-} from "#adapter/errors/execution.ts"
+import { type ReadError, ReadFailure, StaleSnapshot } from "#adapter/errors/execution.ts"
 
 import {
 	type AloneFailure,
@@ -297,15 +292,13 @@ class PrologueRefused extends Data.TaggedError("PrologueRefused")<{
 }> {}
 
 /**
- * How a Db call's flight fails: as any flight, at its prologue, at its fence, or at the guard's refusal of a session
- * that does not load pg_plan_advice; or, before anything is sent, with a statement whose Bind message PostgreSQL would
+ * How a Db call's flight fails: as any flight, at its prologue, or at its fence; or, before anything is sent, with a statement whose Bind message PostgreSQL would
  * not read (bindOverrun), or with a flight longer than one write carries (send).
  */
 export type FlightFailure =
 	| BatchFailure
 	| PrologueRefused
 	| StaleSnapshot
-	| AdviceUnloaded
 	| InputTooLarge
 	| StatementTooLarge
 
@@ -333,13 +326,12 @@ export const fenceReason = (step: FenceStep, failure: ServerError): Option.Optio
 }
 
 /**
- * How a read surfaces a flight's failure: the fence's refusal and the guard's of a session without pg_plan_advice as
- * themselves, any other refusal as the server's, and a session's failure as the session's.
+ * How a read surfaces a flight's failure: the fence's refusal as itself, any other refusal as the server's, and a
+ * session's failure as the session's.
  */
 export const asReadFailure = (failure: FlightFailure): ReadError => {
 	switch (failure._tag) {
 		case "StaleSnapshot":
-		case "AdviceUnloaded":
 			return failure
 		case "BatchRefused":
 		case "CommitRefused":
@@ -423,37 +415,28 @@ export const enterOf = (secret: SessionSecret, frame: Frame): PreparedStatement 
 	)
 
 /**
- * Whether the server's refusal of the prologue's `step` is the snapshot guard's first, 55Z04: the session does not load
- * pg_plan_advice (physical/ddl/ledger.ts adviceLoaded).
- */
-const unadvisedAt = (step: FenceStep, failure: ServerError): boolean =>
-	step === "guard" && failure.sqlstate === sqlstates.grizzleAdviceUnloaded
-
-/**
  * A Db's role, entered by its prologue's two statements, both run as the login, the fence's lock and the statement
  * that calls the guard and enters the role, before the snapshot; and the frame's last statement before its end
- * (Immediate). The guard's refusal of a session without pg_plan_advice is AdviceUnloaded, a refusal the fence explains
- * (fenceReason) StaleSnapshot, any other PrologueRefused.
+ * (Immediate). A refusal the fence explains (fenceReason) is StaleSnapshot, any other PrologueRefused: a session without
+ * pg_plan_advice is refused at its seal, before it is leased (wire/pool.ts sealRefused), so no Db transaction meets it.
  */
 const asDb = (
 	sealed: SealedSession,
 	frame: Frame
-): Principal<FenceStep, PrologueRefused | StaleSnapshot | AdviceUnloaded> => ({
+): Principal<FenceStep, PrologueRefused | StaleSnapshot> => ({
 	prologue: [
 		{ statement: frame.prologue.fence, step: "lock" },
 		{ statement: enterOf(sealed.secret, frame), step: "guard" }
 	],
 	immediate: frame.immediate,
 	refused: (step, failure) =>
-		unadvisedAt(step, failure)
-			? new AdviceUnloaded()
-			: fenceReason(step, failure).pipe(
-					Option.map(
-						(reason): PrologueRefused | StaleSnapshot =>
-							new StaleSnapshot({ reason, snapshot: frame.prologue.snapshot, error: failure })
-					),
-					Option.getOrElse(() => new PrologueRefused({ failure }))
-				)
+		fenceReason(step, failure).pipe(
+			Option.map(
+				(reason): PrologueRefused | StaleSnapshot =>
+					new StaleSnapshot({ reason, snapshot: frame.prologue.snapshot, error: failure })
+			),
+			Option.getOrElse(() => new PrologueRefused({ failure }))
+		)
 })
 
 /**

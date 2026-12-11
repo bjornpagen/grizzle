@@ -47,7 +47,12 @@
  * writer enters and reads its claims after its SET ROLE as before it, and PUBLIC on none: the secret, never a grant, is
  * what states a session's claims.
  */
-import { mapNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
+import {
+	concatNonEmpty,
+	mapNonEmpty,
+	type NonEmptyReadonlyArray
+} from "@bjornpagen/grizzle-text/base/nonempty"
+import type { PlanAdvice } from "#compiler/core/advice.ts"
 import { orThrow } from "#compiler/core/canonical.ts"
 import { identifierOf, identity } from "#compiler/core/identity.ts"
 import type { Identifier } from "#compiler/core/ids.ts"
@@ -56,6 +61,7 @@ import { type Sqlstate, sqlstates } from "#compiler/core/sqlstate.ts"
 import type { FieldDesc } from "#compiler/ir/desc.ts"
 import type { KeyedTable } from "#compiler/physical/ddl/context.ts"
 import { revokedFromPublic } from "#compiler/physical/ddl/definer.ts"
+import { loadedModuleColumns, planAdviceModule } from "#compiler/physical/ddl/ledger.ts"
 import { bareEnv, scalarTypeOf } from "#compiler/scalar/registry.ts"
 import { noAdvice } from "#compiler/sql/advice.ts"
 import type {
@@ -73,6 +79,7 @@ import {
 	col,
 	core,
 	eq,
+	exists,
 	firstNonNull,
 	lit,
 	ne,
@@ -237,6 +244,61 @@ const refuseWhen = (condition: Expr, raise: PlStatement): PlStatement => ({
 })
 
 /**
+ * Whether the session's backend loaded pg_plan_advice, by the modules it loaded, under `alias`, its columns the
+ * generated names of loadedModuleColumns', c1 the module's name:
+ *
+ *   EXISTS (SELECT 1 FROM pg_catalog.pg_get_loaded_modules() AS <alias>(c1, c2, c3) WHERE <alias>.c1 = 'pg_plan_advice')
+ *
+ * pg_get_loaded_modules reads the backend's own list of the files it loaded, those shared_preload_libraries and
+ * session_preload_libraries name among them, and every role may call it. No setting proves the library loaded: without
+ * it PostgreSQL keeps a pg_plan_advice setting as a placeholder, so a database or role that sets one reads it back
+ * whatever its sessions loaded and plans by none of it.
+ */
+const adviceLoaded = (alias: string): Expr =>
+	exists(
+		simpleSelect(
+			[target(lit.int(1n, types.integer))],
+			[
+				{
+					kind: "function",
+					call: call("pg_get_loaded_modules", []),
+					alias,
+					columns: {
+						kind: "named",
+						names: loadedModuleColumns.map((_, at) => `c${at + 1}`),
+						ordinality: false
+					},
+					lateral: false,
+					rows: "operand"
+				}
+			],
+			[eq(col(alias, "c1"), lit.text(planAdviceModule, types.text))]
+		)
+	)
+
+/** What the seal's refusal of a session without the library says (adviceLoaded): the library and the two ways a database loads it. */
+const adviceUnloadedMessage =
+	"pg_plan_advice is not loaded in this session: a superuser loads it for the database (ALTER DATABASE ... SET session_preload_libraries = 'pg_plan_advice') or for the server (shared_preload_libraries = 'pg_plan_advice')"
+
+/**
+ * The seal's refusals of a session by the library it loaded, first in its body, before it writes the session's row,
+ * under each PlanAdvice: under `pinned`, a session that did not load pg_plan_advice (adviceLoaded), whose every
+ * statement PostgreSQL would plan by its own costs; under `absent`, none, the database having no such library to load.
+ * A backend's loaded libraries are fixed for its life (PostgreSQL unloads none), so a session the seal sealed holds the
+ * library for every transaction it runs: no Db transaction reads its modules again, and a session refused here is
+ * never sealed, so no Db transaction runs on it at all (its claims' entry refuses a session no seal sealed).
+ */
+const libraryRefusals: { readonly [M in PlanAdvice]: ReadonlyArray<PlStatement> } = {
+	pinned: [
+		refuseWhen(
+			not(adviceLoaded("r1")),
+			raiseAs(adviceUnloadedMessage, sqlstates.grizzleAdviceUnloaded)
+		)
+	],
+	absent: []
+}
+
+/**
  * The tag of `document` under `secret` in the current transaction (see the header): the hex of
  * sha256(uuid_send(secret) || sha256(convert_to(<transaction start, microseconds> || ':' || document, 'UTF8'))). The
  * secret's 16 bytes lead a fixed-length input, so no extension of a tag's input is a tag of another; the transaction's
@@ -313,8 +375,12 @@ const activityColumns = [
 /** The generated name of pg_stat_get_activity's backend_start under its alias (activityColumns). */
 const backendStart = `c${activityColumns.length}`
 
-/** The session seal's DDL (see the header), then the REVOKE EXECUTE ... FROM PUBLIC that follows it at once. */
-export const sessionSealDdl = (schema: string): readonly [PlFunction, Revoke] => [
+/** The session seal's DDL (see the header) under an installation whose advice is `planAdvice`, its library's refusal
+ * first (libraryRefusals), then the REVOKE EXECUTE ... FROM PUBLIC that follows it at once. */
+export const sessionSealDdl = (
+	schema: string,
+	planAdvice: PlanAdvice
+): readonly [PlFunction, Revoke] => [
 	{
 		...sessionFunction,
 		name: { schema, name: sessionSealName },
@@ -326,7 +392,7 @@ export const sessionSealDdl = (schema: string): readonly [PlFunction, Revoke] =>
 				{ name: startedVariable, type: types.bigint },
 				{ name: secretVariable, type: types.uuid }
 			],
-			body: [
+			body: concatNonEmpty(libraryRefusals[planAdvice], [
 				{
 					kind: "assign",
 					target: startedVariable,
@@ -394,7 +460,7 @@ export const sessionSealDdl = (schema: string): readonly [PlFunction, Revoke] =>
 					)
 				),
 				{ kind: "return", value: { kind: "plVar", name: secretVariable } }
-			]
+			])
 		}
 	},
 	revokedFromPublic(["EXECUTE"], { kind: "FUNCTION", names: [sessionSealFunction(schema)] })

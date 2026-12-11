@@ -135,7 +135,7 @@ const frameOf = (name: FrameName, prologue: Prologue): Frame => {
  * head and EXECUTE on the guard.
  */
 export const fenceSql = (schema: string, grantee: string): ReadonlyArray<PgStatement> => {
-	const [guard, revoke] = snapshotGuardDdl(schema, "pinned")
+	const [guard, revoke] = snapshotGuardDdl(schema)
 	const text = (statement: SqlStatement): string => {
 		const e = emit(statement, emptyNameMap, costChosen)
 		if (!e.ok) {
@@ -591,7 +591,6 @@ const failureData = (failure: FlightFailure | ConnectionLost | DriverFailure): F
 				reason: failure.reason._tag === "Migrating" ? "migrating" : "migrated",
 				sqlstate: failure.error.sqlstate
 			}
-		case "AdviceUnloaded":
 		case "CommitLost":
 			return { tag: failure._tag }
 		case "ConnectionLost":

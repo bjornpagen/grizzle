@@ -1027,10 +1027,7 @@ export const enterQuery = (schema: string, planAdvice: PlanAdvice): Select => {
 	return provedSelect(
 		"oneRow",
 		[
-			targetAs(
-				snapshotAdmission(schema, planAdvice, param(entered.number("snapshot"), types.text)),
-				"c1"
-			),
+			targetAs(snapshotAdmission(schema, param(entered.number("snapshot"), types.text)), "c1"),
 			targetAs(
 				sessionCall(schema, claimsEntryName, [
 					param(entered.number("secret"), types.uuid),

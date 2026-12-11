@@ -299,9 +299,9 @@ export class StaleSnapshot extends Data.TaggedError("StaleSnapshot")<{
 
 /**
  * The session does not load pg_plan_advice, the planner module that holds every statement grizzle sends to the plan its
- * compile proved, so the call ran nothing: the snapshot guard every transaction calls first refused it (55Z04,
- * physical/ddl/ledger.ts adviceLoaded), since without the library PostgreSQL plans, and replans, every statement by its
- * own costs alone, the advice it carries silently ignored. `grizzle migrate` refuses such a database too. Not
+ * compile proved, so the call ran nothing: the seal every pooled session runs once, at its first lease, refused it
+ * (55Z04, engine physical/ddl/session.ts libraryRefusals; wire/pool.ts sealRefused), since without the library
+ * PostgreSQL plans, and replans, every statement by its own costs alone, the advice it carries silently ignored. `grizzle migrate` refuses such a database too. Not
  * retryable: every call meets it again until a superuser loads the library for the database
  * (`ALTER DATABASE ... SET session_preload_libraries = 'pg_plan_advice'`, which each new session reads) or the server
  * (`shared_preload_libraries = 'pg_plan_advice'`, a restart).

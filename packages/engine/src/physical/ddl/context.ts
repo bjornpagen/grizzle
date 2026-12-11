@@ -464,7 +464,7 @@ export class InstallBuilder {
 			{
 				kind: "snapshotGuard",
 				ident: this.qualified("function", identity.snapshotGuard()),
-				ddl: snapshotGuardDdl(this.schema, input.settings.planAdvice),
+				ddl: snapshotGuardDdl(this.schema),
 				reasons: [enforcement(`the snapshot every Db of schema ${input.owned.name} runs against`)],
 				phase: "setup"
 			},
@@ -510,7 +510,7 @@ export class InstallBuilder {
 		this.session = {
 			seal: sessionFunction(
 				identity.sessionSeal(),
-				sessionSealDdl(this.schema),
+				sessionSealDdl(this.schema, input.settings.planAdvice),
 				"the seal of every session"
 			),
 			entry: sessionFunction(

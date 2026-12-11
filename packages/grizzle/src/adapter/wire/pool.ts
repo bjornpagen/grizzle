@@ -53,8 +53,9 @@
  * is a probe nothing needed, after the wall clock jumps forward, and a freeze no clock of the process counted goes
  * unseen, as it would by any clock of the process.
  */
-import { Array as Arr, Clock, Deferred, Effect, Exit, Option, Result } from "effect"
+import { Array as Arr, Cause, Clock, Deferred, Effect, Exit, Option, Result } from "effect"
 import type { Scope } from "effect"
+import { AdviceUnloaded } from "#adapter/errors/execution.ts"
 import {
 	type AcquireRefusal,
 	ConnectionClosed,
@@ -89,7 +90,7 @@ import {
 	terminated
 } from "#adapter/wire/session.ts"
 import type { EmittedText, OutputRows } from "#compiler/plan/common.ts"
-import { defect } from "#compiler/plan/runtime.ts"
+import { defect, sqlstates } from "#compiler/plan/runtime.ts"
 import type { ServedSession } from "#compiler/plan/serve.ts"
 
 /** The moment a lease took a session, on each of the process's clocks (see the header's Reap). */
@@ -144,15 +145,24 @@ interface Opened {
 }
 
 /**
+ * The seal's refusal as the lease reads it: the seal's 55Z04, a session whose backend did not load pg_plan_advice under
+ * an installation whose advice is pinned (engine physical/ddl/session.ts libraryRefusals), is AdviceUnloaded, which
+ * no session of the server can lease, and any other refusal the server's.
+ */
+export const sealRefused = (failure: ServerError): AdviceUnloaded | ServerError =>
+	failure.sqlstate === sqlstates.grizzleAdviceUnloaded ? new AdviceUnloaded() : failure
+
+/**
  * A session's first lease's read: its reap window and its seal (engine physical/ddl/session.ts), in one flight, before
  * any statement of a caller's, so the session is sealed by its pool before any SQL of anyone else's runs on it, and its
- * secret is the pool's alone. None where the server answers anything but the window's one row and the seal's one row of
- * one nonempty text, which the lease refuses as a defect (leaseWith).
+ * secret is the pool's alone; a seal that refuses the session's libraries refuses the lease (sealRefused). None where
+ * the server answers anything but the window's one row and the seal's one row of one nonempty text, which the lease
+ * refuses as a defect (leaseWith).
  */
 const firstRead = (
 	session: Session,
 	seal: EmittedText
-): Effect.Effect<Option.Option<Opened>, ApartFailure | ServerError> =>
+): Effect.Effect<Option.Option<Opened>, ApartFailure | ServerError | AdviceUnloaded> =>
 	Effect.flatMap(
 		runApart(session, [
 			oneShotStatement(session.controls.reapWindow, []),
@@ -162,7 +172,7 @@ const firstRead = (
 			Effect.map(
 				Effect.all([
 					Effect.fromResult(sentAnswer(answers, 0)),
-					Effect.fromResult(sentAnswer(answers, 1))
+					sentAnswer(answers, 1).pipe(Effect.fromResult, Effect.mapError(sealRefused))
 				]),
 				([window, sealed]) => {
 					const [row, ...rest] = sealed.rows
@@ -176,6 +186,28 @@ const firstRead = (
 				}
 			)
 	)
+
+/**
+ * Why a lease handed no session: no session was acquired (AcquireRefusal), or the seal refused the one acquired, its
+ * backend without pg_plan_advice under an installation whose advice is pinned (sealRefused), which a call surfaces as
+ * itself, AdviceUnloaded, as it did when every transaction's guard refused it.
+ */
+export type LeaseRefusal = AcquireRefusal | AdviceUnloaded
+
+/**
+ * A lease's refusal as a call surfaces it: AdviceUnloaded as itself, and the acquisition's refusal as `wrapped` wraps it,
+ * a read's ReadFailure or a write's TransportFailure.
+ */
+export const leaseRefused =
+	<W>(wrapped: (reason: AcquireRefusal) => W) =>
+	(refusal: LeaseRefusal): W | AdviceUnloaded =>
+		refusal._tag === "AdviceUnloaded" ? refusal : wrapped(refusal)
+
+/** Whether a first read failed at the seal's refusal of the session's libraries (sealRefused). */
+const unadvised = (cause: Cause.Cause<ApartFailure | ServerError | AdviceUnloaded>): boolean => {
+	const failure = Cause.findError(cause)
+	return Result.isSuccess(failure) && failure.success._tag === "AdviceUnloaded"
+}
 
 /**
  * What one lease's ask for a client came to, once pg answered it: pg's client, held for the lease with its permit; or
@@ -325,7 +357,7 @@ export interface SessionPool {
 	/** pg's Pool, holding the pool's bounds. */
 	readonly native: PgPool
 	/** A session for the scope, sealed by the pool at its first lease (firstRead), with its seal's secret. */
-	readonly lease: Effect.Effect<SealedSession, AcquireRefusal, Scope.Scope>
+	readonly lease: Effect.Effect<SealedSession, LeaseRefusal, Scope.Scope>
 	/** Open connections: leased, idle, or still being established. */
 	readonly size: Effect.Effect<number>
 	/** The pool's permits and its waiting leases, read in one step (PoolState). */
@@ -607,7 +639,7 @@ export const makePool = (config: PoolConfig): Effect.Effect<SessionPool, never, 
 		 */
 		const leaseWith = (
 			replacements: number
-		): Effect.Effect<SealedSession, AcquireRefusal, Scope.Scope> =>
+		): Effect.Effect<SealedSession, LeaseRefusal, Scope.Scope> =>
 			Effect.uninterruptibleMask((restore) =>
 				Effect.gen(function* () {
 					if (native.ending) {
@@ -650,6 +682,9 @@ export const makePool = (config: PoolConfig): Effect.Effect<SessionPool, never, 
 						} else if (Exit.isFailure(read) && Exit.hasInterrupts(read)) {
 							yield* untaken(asked, client)
 							return yield* Effect.interrupt
+						} else if (Exit.isFailure(read) && unadvised(read.cause)) {
+							yield* untaken(asked, client)
+							return yield* new AdviceUnloaded()
 						} else if (session.state() === "open") {
 							yield* untaken(asked, client)
 							return yield* Effect.sync(() =>

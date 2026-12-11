@@ -54,6 +54,7 @@ import type {
 	StatementPlan
 } from "#adapter/types/db.ts"
 import { type FrameClock, takenRows, transactionFrameClock } from "#adapter/wire/batch.ts"
+import { leaseRefused } from "#adapter/wire/pool.ts"
 import {
 	type AnswerFailure,
 	callError,
@@ -652,7 +653,10 @@ const applyChange = (
 			change.entry.program.advice,
 			frameClockOf(ctx.dbClock, host.params)
 		)
-		const lease = Effect.mapError(ctx.pool.lease, (reason) => new TransportFailure({ reason }))
+		const lease = Effect.mapError(
+			ctx.pool.lease,
+			leaseRefused((reason) => new TransportFailure({ reason }))
+		)
 		const prepared = yield* Effect.mapError(encodedInputs(change.entry, host), inputApplyError)
 		if (prepared.kind === "rejected") {
 			return hostRejection(prepared)

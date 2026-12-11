@@ -40,11 +40,11 @@ export const anInstallationUnderAbsentNamesPgPlanAdviceNowhereAndTurningTheSwitc
 				why: "Every routine keeps its advice under absent: its CREATE FUNCTION sets pg_plan_advice.advice, which a database without the library refuses its owner (42501), and the first migration under absent names the library."
 			},
 			{
-				file: "packages/engine/src/physical/ddl/ledger.ts",
+				file: "packages/engine/src/physical/ddl/session.ts",
 				original: "\tabsent: []\n}\n",
 				replacement:
-					'\tabsent: [\n\t\trefuseWhen(\n\t\t\tnot(adviceLoaded("r2")),\n\t\t\traiseAs(adviceUnloadedMessage, sqlstates.grizzleAdviceUnloaded)\n\t\t)\n\t]\n}\n',
-				why: "The snapshot guard refuses a session that did not load pg_plan_advice under absent too, so every Db transaction on a database without the library fails AdviceUnloaded, and the first migration under absent names the library."
+					'\tabsent: [\n\t\trefuseWhen(\n\t\t\tnot(adviceLoaded("r1")),\n\t\t\traiseAs(adviceUnloadedMessage, sqlstates.grizzleAdviceUnloaded)\n\t\t)\n\t]\n}\n',
+				why: "The session seal refuses a session that did not load pg_plan_advice under absent too, so every session on a database without the library is refused at its first lease (AdviceUnloaded), and the first migration under absent names the library."
 			},
 			{
 				file: "packages/engine/src/deploy/ledger/ledger.ts",

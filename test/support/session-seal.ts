@@ -24,7 +24,8 @@ import { printStatement } from "#compiler/sql/print.ts"
 
 /**
  * The statements that install the sealed sessions' table and the session functions in `schema`, USAGE on the schema and
- * EXECUTE on all three granted to each of `grantees`.
+ * EXECUTE on all three granted to each of `grantees`; the seal as an installation whose advice is pinned drafts it,
+ * refusing a session that did not load pg_plan_advice, which every session of the test clusters loads.
  */
 export const sessionFunctionsSql = (
 	schema: string,
@@ -35,7 +36,7 @@ export const sessionFunctionsSql = (
 		...Arr.flatMap(
 			[
 				sessionsDdl(schema),
-				sessionSealDdl(schema),
+				sessionSealDdl(schema, "pinned"),
 				claimsEntryDdl(schema),
 				claimsReaderDdl(schema)
 			],

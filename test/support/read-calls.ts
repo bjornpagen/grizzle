@@ -8,6 +8,7 @@ import {
 	type BatchStatement,
 	runFramed
 } from "#adapter/wire/batch.ts"
+import { leaseRefused } from "#adapter/wire/pool.ts"
 import type { Advice } from "#compiler/core/advice.ts"
 
 /**
@@ -24,7 +25,7 @@ export const flown = (
 	advice: Advice
 ): Effect.Effect<ReadonlyArray<BatchOutcome>, ReadError> =>
 	ctx.pool.lease.pipe(
-		Effect.mapError((reason) => new ReadFailure({ reason })),
+		Effect.mapError(leaseRefused((reason) => new ReadFailure({ reason }))),
 		Effect.flatMap((session) =>
 			Effect.mapError(runFramed(session, dbReadFrame(ctx, advice), [statement]), asReadFailure)
 		),

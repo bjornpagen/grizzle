@@ -10,6 +10,7 @@ import {
 	runFramed,
 	writeFrame
 } from "#adapter/wire/batch.ts"
+import { sealRefused } from "#adapter/wire/pool.ts"
 import { identifierOf, identity } from "#compiler/core/identity.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
 import { noAdvice } from "#compiler/sql/advice.ts"
@@ -31,7 +32,8 @@ import { tappedSession } from "#test/support/wire-tap.ts"
 
 /**
  * What a case runs on a session of its database: `grizzle migrate`'s first apply of a schema, which installs it; or a
- * Db's read or write, one framed flight behind the prologue that calls the snapshot guard.
+ * Db's read or write, one framed flight on a session the seal sealed first, as a pool seals it at its first lease
+ * (wire/pool.ts sealRefused).
  */
 const paths = ["migrate", "read", "write"] as const
 type AdvicePath = (typeof paths)[number]
@@ -60,7 +62,7 @@ export const adviceCases: Gen<AdviceCase> = (source) => ({
 })
 
 /**
- * What a case ends in: what it ran, ran whole; or refused before anything ran, by the guard's or the survey's
+ * What a case ends in: what it ran, ran whole; or refused before anything ran, by the seal's or the survey's
  * AdviceUnloaded or the survey's MigratorPreloads. A run reads any other refusal by its tag, which no case expects.
  */
 type AdviceOutcome = "ran" | "AdviceUnloaded" | "MigratorPreloads"
@@ -186,11 +188,22 @@ export const runCase = (x: AdviceCase) =>
 					),
 					[]
 				)
-				const sealed = yield* Effect.orDie(sealSession(tapped.session, raw))
-				const ran = yield* Effect.result(runFramed(sealed, frame, [statement]))
+				const sealing = yield* sealSession(tapped.session, raw).pipe(
+					Effect.catchTag("ServerError", (failure) => failure.pipe(sealRefused, Effect.fail)),
+					Effect.result
+				)
+				if (Result.isFailure(sealing) && sealing.failure._tag !== "AdviceUnloaded") {
+					return yield* Effect.die(sealing.failure)
+				}
+				const outcome: string = Result.isFailure(sealing)
+					? sealing.failure._tag
+					: yield* runFramed(sealing.success, frame, [statement]).pipe(
+							Effect.result,
+							Effect.map((ran) => (Result.isSuccess(ran) ? "ran" : ran.failure._tag))
+						)
 				const rows = yield* s.admin.queryValues(`SELECT count(*)::text FROM ${table}`, [])
 				const read: Ran = {
-					outcome: Result.isSuccess(ran) ? "ran" : ran.failure._tag,
+					outcome,
 					left: texts(rows)
 				}
 				return read

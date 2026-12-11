@@ -1,9 +1,10 @@
 /**
  * Every session grizzle serves loads pg_plan_advice, the planner module that holds each statement it sends to the plan
  * its compile proved, and a session that does not runs nothing (Law 4): without the library PostgreSQL accepts the
- * advice silently and plans, and replans, every statement by its own costs. Each Db transaction's prologue calls the
- * snapshot guard, whose first refusal is a backend that did not load it (55Z04, physical/ddl/ledger.ts adviceLoaded),
- * so a read or a write on such a session fails with AdviceUnloaded before any statement of it runs; `grizzle migrate`
+ * advice silently and plans, and replans, every statement by its own costs. Each pooled session's seal, which runs once
+ * at its first lease before anything else, refuses a backend that did not load it (55Z04, physical/ddl/session.ts
+ * libraryRefusals), so a read or a write on such a session fails with AdviceUnloaded before any statement of it runs,
+ * and no Db transaction reads the backend's libraries again; `grizzle migrate`
  * refuses such a session in its survey before anything runs, with AdviceUnloaded, and refuses one whose migration role
  * stores its own session_preload_libraries, which leaves the logins' sessions unknown, with MigratorPreloads. The
  * library is read by the modules the backend loaded, never by a setting: a database that sets
@@ -13,8 +14,8 @@
  * stateSql), by its owner, whom the cluster grants session_preload_libraries: loaded as the test cluster loads every
  * session; unloaded, PostgreSQL's empty list; spoofed, unloaded with the setting a setting-reading check takes for the
  * library; or the migration role's own setting in the database naming it. Then, on a session opened after: shopV1's
- * first migration, or one framed read or write behind the real prologue over the real guard (test/support/flight/model.ts
- * fenceSql, prologueIn).
+ * first migration, or one framed read or write behind the real prologue over the real guard, on a session the real seal
+ * sealed first (test/support/flight/model.ts fenceSql, prologueIn).
  *
  * Oracle: the specification (advice-loaded.fixtures.ts expectedOf), and what the case left: a refused migration no
  * schema, a refused write no row.
@@ -55,10 +56,17 @@ export const aSessionWithoutPlanAdviceRunsNothing = property.exhaust(finite(advi
 	kept: [],
 	kills: [
 		{
-			file: "packages/engine/src/physical/ddl/ledger.ts",
-			original: '\t\t\tnot(adviceLoaded("r2")),\n',
+			file: "packages/engine/src/physical/ddl/session.ts",
+			original: '\t\t\tnot(adviceLoaded("r1")),\n',
 			replacement: "\t\t\tnot(lit.bool(true)),\n",
-			why: "The snapshot guard skips its loaded check, so a Db's read and write on a session without pg_plan_advice run, every statement planned by PostgreSQL's costs and the advice ignored; the property fails, the flight run."
+			why: "The seal skips its loaded check, so a session without pg_plan_advice is sealed and a Db's read and write on it run, every statement planned by PostgreSQL's costs and the advice ignored; the property fails, the flight run."
+		},
+		{
+			file: "packages/grizzle/src/adapter/wire/pool.ts",
+			original:
+				"\tfailure.sqlstate === sqlstates.grizzleAdviceUnloaded ? new AdviceUnloaded() : failure\n",
+			replacement: "\tfailure.sqlstate === sqlstates.grizzleAdviceUnloaded ? failure : failure\n",
+			why: "A seal's refusal of a session without pg_plan_advice reaches the caller as the server's error, not AdviceUnloaded: the read and write on such a session end in a defect where the property expects AdviceUnloaded."
 		},
 		{
 			file: "packages/grizzle/src/adapter/migrate/apply.ts",

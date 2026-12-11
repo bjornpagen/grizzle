@@ -17,7 +17,7 @@ import {
 	runFramed,
 	type Transaction
 } from "#adapter/wire/batch.ts"
-
+import { leaseRefused } from "#adapter/wire/pool.ts"
 import {
 	type Advice,
 	deferredFired,
@@ -245,7 +245,10 @@ const measured = Effect.fn("measured")(function* (
 	advice: Advice,
 	made: () => Result.Result<ReadonlyArray<BatchStatement>, ReadFailure>
 ): Effect.fn.Return<CallMeasure, ReadError, Scope.Scope> {
-	const session = yield* Effect.mapError(ctx.pool.lease, (reason) => new ReadFailure({ reason }))
+	const session = yield* Effect.mapError(
+		ctx.pool.lease,
+		leaseRefused((reason) => new ReadFailure({ reason }))
+	)
 	const call = yield* Effect.fromResult(made())
 	const sent = [counters, ...call, fired, counters]
 	const outcomes = yield* Effect.mapError(

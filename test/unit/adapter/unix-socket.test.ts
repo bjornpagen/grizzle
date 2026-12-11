@@ -28,8 +28,8 @@ import { element, finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Cause, Effect, Exit, Option, Result, type Scope } from "effect"
 import pgDriver from "pg"
-import { type AcquireRefusal, PasswordAsked } from "#adapter/errors/failures.ts"
-import { makePool } from "#adapter/wire/pool.ts"
+import { PasswordAsked } from "#adapter/errors/failures.ts"
+import { makePool, type LeaseRefusal } from "#adapter/wire/pool.ts"
 import { connectSession, type Session } from "#adapter/wire/session.ts"
 import { servedSession } from "#compiler/program/session.ts"
 import { scriptedSeal } from "#test/support/flight/scripted.ts"
@@ -75,7 +75,7 @@ const database = "socket_db"
 const attemptOver = (
 	server: UnixSocketServer,
 	path: Path
-): Effect.Effect<Session, AcquireRefusal, Scope.Scope> => {
+): Effect.Effect<Session, LeaseRefusal, Scope.Scope> => {
 	const connection = parsedConnection(
 		{
 			driver: pgDriver,
@@ -221,7 +221,7 @@ const attempt = (
 	server: UnixSocketServer,
 	path: Path,
 	authentication: Authentication
-): Effect.Effect<void, AcquireRefusal, Scope.Scope> =>
+): Effect.Effect<void, LeaseRefusal, Scope.Scope> =>
 	Effect.gen(function* () {
 		const session = yield* attemptOver(server, path)
 		assert.equal(

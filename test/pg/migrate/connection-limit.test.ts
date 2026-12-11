@@ -109,9 +109,10 @@ const limitCase = (limits: Limits, c: Case<LimitFeature>) =>
 		})
 		const refusal = yield* pool.lease.pipe(Effect.scoped, Effect.flip)
 		assert.equal(refusal._tag, "StartupRefused", "PostgreSQL refuses the session's startup")
-		if (refusal._tag === "StartupRefused") {
-			assert.equal<string>(refusal.error.sqlstate, "53300")
+		if (refusal._tag !== "StartupRefused") {
+			return assert.fail(`the lease was refused as ${refusal._tag}, not at its startup`)
 		}
+		assert.equal<string>(refusal.error.sqlstate, "53300")
 		const error = readCallError(new ReadFailure({ reason: refusal }))
 		assert.equal(error._tag, "unavailable")
 		assert.deepEqual(

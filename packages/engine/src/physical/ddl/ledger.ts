@@ -3,8 +3,7 @@
  * which the snapshot guard reads, and its columns, and the guard itself. The ledger's own statements and its state are
  * the deploy layer's (deploy/ledger/ledger.ts), which reads these.
  */
-import { concatNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
-import type { PlanAdvice } from "#compiler/core/advice.ts"
+import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import { sha256Octets } from "#compiler/core/digest.ts"
 import { identifierOf, identity } from "#compiler/core/identity.ts"
 import type { TypeRef } from "#compiler/core/literal.ts"
@@ -22,11 +21,9 @@ import type {
 
 import {
 	and,
-	call,
 	col,
 	digestOfHex,
 	eq,
-	exists,
 	firstNonNull,
 	lit,
 	namedType,
@@ -154,8 +151,6 @@ export const snapshotGuardFunction = (schema: string): FunctionName => ({
 	args: [types.text]
 })
 
-const one = target(lit.int(1n, types.integer))
-
 /**
  * The library PostgreSQL 19 plans every statement grizzle sends by: contrib's planner module, which enforces the advice
  * in force where a statement is planned or replanned (pg_plan_advice.advice), by the name its module magic gives it.
@@ -176,70 +171,11 @@ export const planAdviceModule = "pg_plan_advice"
  */
 export const loadedModuleColumns = ["module_name", "version", "file_name"] as const
 
-/**
- * Whether the session's backend loaded pg_plan_advice, by the modules it loaded, under `alias`, its columns the
- * generated names of loadedModuleColumns', c1 the module's name:
- *
- *   EXISTS (SELECT 1 FROM pg_catalog.pg_get_loaded_modules() AS <alias>(c1, c2, c3) WHERE <alias>.c1 = 'pg_plan_advice')
- *
- * pg_get_loaded_modules reads the backend's own list of the files it loaded, those shared_preload_libraries and
- * session_preload_libraries name among them, and every role may call it. No setting proves the library loaded: without
- * it PostgreSQL keeps a pg_plan_advice setting as a placeholder, so a database or role that sets one reads it back
- * whatever its sessions loaded and plans by none of it.
- */
-const adviceLoaded = (alias: string): Expr =>
-	exists(
-		simpleSelect(
-			[one],
-			[
-				{
-					kind: "function",
-					call: call("pg_get_loaded_modules", []),
-					alias,
-					columns: {
-						kind: "named",
-						names: loadedModuleColumns.map((_, at) => `c${at + 1}`),
-						ordinality: false
-					},
-					lateral: false,
-					rows: "operand"
-				}
-			],
-			[eq(col(alias, "c1"), lit.text(planAdviceModule, types.text))]
-		)
-	)
-
-/** What the snapshot guard's first refusal says (adviceLoaded): the library and the two ways a database loads it. */
-const adviceUnloadedMessage =
-	"pg_plan_advice is not loaded in this session: a superuser loads it for the database (ALTER DATABASE ... SET session_preload_libraries = 'pg_plan_advice') or for the server (shared_preload_libraries = 'pg_plan_advice')"
-
 const raiseAs = (message: string, state: Sqlstate): PlStatement => ({
 	kind: "raise",
 	message,
 	using: [{ option: "ERRCODE", value: lit.text(state, types.text) }]
 })
-
-/** IF <condition> THEN <raise> END IF. */
-const refuseWhen = (condition: Expr, raise: PlStatement): PlStatement => ({
-	kind: "if",
-	branches: [{ condition, body: [raise] }],
-	else: []
-})
-
-/**
- * The snapshot guard's refusals of a session by the library it loaded, first in its body, under each PlanAdvice: under
- * `pinned`, a session that did not load pg_plan_advice (adviceLoaded), whose every statement PostgreSQL would plan by
- * its own costs; under `absent`, none, the database having no such library to load.
- */
-const libraryRefusals: { readonly [M in PlanAdvice]: ReadonlyArray<PlStatement> } = {
-	pinned: [
-		refuseWhen(
-			not(adviceLoaded("r2")),
-			raiseAs(adviceUnloadedMessage, sqlstates.grizzleAdviceUnloaded)
-		)
-	],
-	absent: []
-}
 
 /**
  * What the ledger's head says of a Db at a snapshot (snapshotGuardDdl): `admitted`, the latest folder complete and its
@@ -277,40 +213,23 @@ const headAdmits = (schema: string, fingerprint: Expr): Expr => {
 }
 
 /**
- * Whether a Db at `fingerprint` is admitted where an installation under `planAdvice` stands, as a Db transaction's entry
- * reads it (deploy/ledger/ledger.ts enterQuery), the snapshot guard's rule (snapshotGuardDdl) as one plain expression:
- * under `pinned`, the session's backend loaded pg_plan_advice (adviceLoaded) and the head admits it (headAdmits); under
- * `absent`, the head admits it. Where it holds, nothing else of the guard runs; where it does not, the entry calls the
- * guard, which says why.
- */
-const admittedBy: { readonly [M in PlanAdvice]: (schema: string, fingerprint: Expr) => Expr } = {
-	pinned: (schema, fingerprint) => and([adviceLoaded("r2"), headAdmits(schema, fingerprint)]),
-	absent: headAdmits
-}
-
-/**
- * A Db transaction's admission at `fingerprint` (deploy/ledger/ledger.ts enterQuery), its entry's first target, under
- * an installation whose advice is `planAdvice`: true where the guard's rule holds (admittedBy), read as the login in the
- * entry's own statement, else the guard's refusal, the guard called from a scalar sub-query that answers no row it
- * returns, since the guard refuses wherever the rule fails:
+ * A Db transaction's admission at `fingerprint` (deploy/ledger/ledger.ts enterQuery), its entry's first target: true
+ * where the head admits it (headAdmits), read as the login in the entry's own statement, else the guard's refusal, the
+ * guard called from a scalar sub-query that answers no row it returns, since the guard refuses wherever the rule fails:
  *
  *   CASE WHEN <admitted> THEN true ELSE (SELECT false FROM "<schema>".__require_snapshot(<fingerprint>) AS r3(c1)) END
  *
  * A CASE evaluates its ELSE only where no WHEN held (PostgreSQL 19 documentation, "Expression Evaluation Rules"), the
  * sub-query is an InitPlan PostgreSQL runs only where its value is read, and the guard is VOLATILE, so no plan folds
- * its call: a Db's every admitted transaction reads the backend's modules and the head's one row in its entry and calls
- * no routine, and only a refused one enters the guard, as its owner, which says why. The guard keeps its definition,
- * so an installation's migration replaces nothing of it.
+ * its call: a Db's every admitted transaction reads the head's one row in its entry and calls no routine, and only a
+ * refused one enters the guard, as its owner, which says why. The backend's libraries are the seal's to check, once a
+ * session (physical/ddl/session.ts libraryRefusals).
  */
-export const snapshotAdmission = (
-	schema: string,
-	planAdvice: PlanAdvice,
-	fingerprint: Expr
-): Expr => {
+export const snapshotAdmission = (schema: string, fingerprint: Expr): Expr => {
 	const guard = "r3"
 	return {
 		kind: "case",
-		whens: [{ when: admittedBy[planAdvice](schema, fingerprint), result: lit.bool(true) }],
+		whens: [{ when: headAdmits(schema, fingerprint), result: lit.bool(true) }],
 		else: {
 			kind: "subquery",
 			query: simpleSelect(
@@ -380,10 +299,7 @@ export const snapshotAdmission = (
  * statement would be planned, and replanned, by PostgreSQL's costs alone. Under `absent` the guard reads no library
  * (libraryRefusals), the database having none.
  */
-export const snapshotGuardDdl = (
-	schema: string,
-	planAdvice: PlanAdvice
-): readonly [PlFunction, Revoke] => {
+export const snapshotGuardDdl = (schema: string): readonly [PlFunction, Revoke] => {
 	const fn = snapshotGuardFunction(schema)
 	const fingerprint: Expr = { kind: "plVar", name: "fingerprint" }
 	const verdict: Expr = { kind: "plVar", name: verdictName }
@@ -424,7 +340,7 @@ export const snapshotGuardDdl = (
 			security: "DEFINER",
 			body: {
 				declare: [{ name: verdictName, type: types.text }],
-				body: concatNonEmpty(libraryRefusals[planAdvice], [
+				body: [
 					{ kind: "assign", target: verdictName, value: read },
 					{
 						kind: "if",
@@ -450,7 +366,7 @@ export const snapshotGuardDdl = (
 						],
 						else: []
 					}
-				])
+				]
 			}
 		},
 		revokedFromPublic(["EXECUTE"], { kind: "FUNCTION", names: [fn] })

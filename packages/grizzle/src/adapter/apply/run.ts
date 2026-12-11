@@ -13,7 +13,6 @@ import {
 	riddenRows
 } from "#adapter/apply/readback.ts"
 import {
-	type AdviceUnloaded,
 	type ApplyError,
 	CommitUnknown,
 	ExecutionFailure,
@@ -389,7 +388,6 @@ const sessionFailure = (
 		| UnreadableAnswer
 		| InputTooLarge
 		| StatementTooLarge
-		| AdviceUnloaded
 ): ApplyError => {
 	switch (failure._tag) {
 		case "ConnectionLost":
@@ -401,15 +399,12 @@ const sessionFailure = (
 		case "InputTooLarge":
 		case "StatementTooLarge":
 			return new ExecutionFailure({ reason: failure })
-		case "AdviceUnloaded":
-			return failure
 	}
 }
 
 /**
  * What a write's failed flight means, but a refusal at COMMIT (`commitRefusal`): a refused statement is classified at
- * its origin; the fence's refusal is StaleSnapshot, and the guard's of a session without pg_plan_advice AdviceUnloaded;
- * any other refused prologue, which only a login that lost the role's membership meets, is the server's.
+ * its origin; the fence's refusal is StaleSnapshot; any other refused prologue, which only a login that lost the role's membership meets, is the server's.
  */
 const flightFailure = <R>(
 	failure: Exclude<FlightFailure, CommitRefused>,
@@ -433,7 +428,6 @@ const flightFailure = <R>(
 		case "UnreadableAnswer":
 		case "InputTooLarge":
 		case "StatementTooLarge":
-		case "AdviceUnloaded":
 			return failure.pipe(sessionFailure, Effect.fail)
 		case "PrologueRefused":
 			return Effect.fail(new ExecutionFailure({ reason: failure.failure }))
@@ -530,7 +524,6 @@ const diagnosedRefusal = (
 		case "UnreadableAnswer":
 		case "InputTooLarge":
 		case "StatementTooLarge":
-		case "AdviceUnloaded":
 			return failure.pipe(sessionFailure, Effect.fail)
 		case "CommitRefused":
 		case "CommitLost":

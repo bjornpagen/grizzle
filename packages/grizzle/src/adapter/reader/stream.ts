@@ -14,6 +14,7 @@ import {
 	type PreparedStatement,
 	runFramed
 } from "#adapter/wire/batch.ts"
+import { leaseRefused } from "#adapter/wire/pool.ts"
 import { grizzleBreakText } from "#adapter/witness/classify.ts"
 import {
 	type FailureOf,
@@ -149,7 +150,7 @@ const runRead = (
 		Effect.gen(function* () {
 			const session = yield* Effect.mapError(
 				ctx.pool.lease,
-				(reason) => new ReadFailure({ reason })
+				leaseRefused((reason) => new ReadFailure({ reason }))
 			)
 			const opened = yield* Effect.mapError(
 				call.open(emit),

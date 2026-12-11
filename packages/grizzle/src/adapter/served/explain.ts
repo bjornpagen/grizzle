@@ -20,6 +20,7 @@ import {
 	runFramed,
 	type Transaction
 } from "#adapter/wire/batch.ts"
+import { leaseRefused } from "#adapter/wire/pool.ts"
 import type { Session } from "#adapter/wire/session.ts"
 import type { FlightWrite } from "#compiler/plan/change.ts"
 import type { OutputRows } from "#compiler/plan/common.ts"
@@ -162,7 +163,10 @@ const plansOf = Effect.fn("plansOf")(function* <R>(
 		outcomes: ReadonlyArray<BatchOutcome>
 	) => Result.Result<R, ReadFailure>
 ): Effect.fn.Return<R, ReadError, Scope.Scope> {
-	const session = yield* Effect.mapError(ctx.pool.lease, (reason) => new ReadFailure({ reason }))
+	const session = yield* Effect.mapError(
+		ctx.pool.lease,
+		leaseRefused((reason) => new ReadFailure({ reason }))
+	)
 	const statements = yield* Effect.fromResult(made(session))
 	const outcomes = yield* runFramed(
 		session,

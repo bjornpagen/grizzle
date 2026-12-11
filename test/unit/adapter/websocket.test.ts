@@ -26,8 +26,8 @@ import { element, finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Cause, Effect, Exit, Option, Result, type Scope } from "effect"
 import pgDriver from "pg"
-import { type AcquireRefusal, PasswordAsked, WebSocketFailed } from "#adapter/errors/failures.ts"
-import { makePool } from "#adapter/wire/pool.ts"
+import { PasswordAsked, WebSocketFailed } from "#adapter/errors/failures.ts"
+import { makePool, type LeaseRefusal } from "#adapter/wire/pool.ts"
 import { connectSession, type Session } from "#adapter/wire/session.ts"
 import { servedSession } from "#compiler/program/session.ts"
 import { scriptedSeal } from "#test/support/flight/scripted.ts"
@@ -69,7 +69,7 @@ const database = "socket_db"
 const attemptOver = (
 	server: WebSocketServer,
 	path: Path
-): Effect.Effect<Session, AcquireRefusal, Scope.Scope> => {
+): Effect.Effect<Session, LeaseRefusal, Scope.Scope> => {
 	const connection = parsedConnection(
 		{
 			driver: pgDriver,
@@ -96,7 +96,7 @@ const attemptOver = (
 }
 
 /** The refusal an attempt failed with, or none where it connected. */
-const refusalOf = (exit: Exit.Exit<void, AcquireRefusal>): Option.Option<AcquireRefusal> => {
+const refusalOf = (exit: Exit.Exit<void, LeaseRefusal>): Option.Option<LeaseRefusal> => {
 	if (Exit.isSuccess(exit)) {
 		return Option.none()
 	}
@@ -254,7 +254,7 @@ const attempt = (
 	server: WebSocketServer,
 	path: Path,
 	wire: Wire
-): Effect.Effect<void, AcquireRefusal, Scope.Scope> =>
+): Effect.Effect<void, LeaseRefusal, Scope.Scope> =>
 	Effect.gen(function* () {
 		const session = yield* attemptOver(server, path)
 		assert.ok(

@@ -23,7 +23,7 @@ import { builtLogin, ownLoginOver } from "#adapter/served/login.ts"
 import type { RoleContext } from "#adapter/served/role.ts"
 import type { ApplyOutcome } from "#adapter/types/db.ts"
 import { oneShotStatement, transactionFrameClock } from "#adapter/wire/batch.ts"
-import { type SessionPool } from "#adapter/wire/pool.ts"
+import { leaseRefused, type SessionPool } from "#adapter/wire/pool.ts"
 import { type Answer, controlText, type WireQuery, type Session } from "#adapter/wire/session.ts"
 import { type Summary, summarize } from "#bench/cold/stats.ts"
 import {
@@ -911,7 +911,7 @@ const appliedChange = (
 			)
 		}
 		return yield* ctx.pool.lease.pipe(
-			Effect.mapError((reason) => new TransportFailure({ reason })),
+			Effect.mapError(leaseRefused((reason) => new TransportFailure({ reason }))),
 			Effect.flatMap((session) =>
 				runWrite(
 					session,
