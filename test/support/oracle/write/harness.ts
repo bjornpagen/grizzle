@@ -113,6 +113,7 @@ import {
 	type WBuiltSchema,
 	type WContainment,
 	type WGroup,
+	type WRelation,
 	type WSchema
 } from "#test/support/oracle/write/schema.ts"
 import type { SqlError } from "#test/support/pg.ts"
@@ -318,20 +319,54 @@ const printSet = (facts: Iterable<Fact>): string =>
 const identityEquivalence = Arr.makeEquivalence<string>((a, b) => a === b)
 
 /**
- * Facts of `relation` in its primary key's order, each key column by its kind's (domain.ts TypeInfo order), as a
- * read-back delivers them: a read-back orders as any query does, by its result key ascending (docs/reads-and-writes.md),
- * and its rows are facts of its relation, keyed by its primary key.
+ * The fields a read-back of `r` is ordered by, its result key (docs/reads-and-writes.md): its rows are facts of `r`, so
+ * every declared key of `r`, its primary key and its candidate keys, keys them, and `fixed`, the fields its filter
+ * binds to a parameter, tie no two rows. A key holding only fixed fields leaves at most one row, ordered by nothing.
+ * Otherwise the result key is the declared key that adds the fewest fields beyond the fixed ones, then the one whose
+ * added fields, sorted, are the least names, compared in order; its added fields are ordered as the first declared key
+ * that holds them all, the primary key and then the candidates as declared, lists them. A key over the whole heading
+ * adds every field another key adds, so it is chosen only where it adds the same fields as the narrowest.
+ */
+const resultKeyOf = (r: WRelation, fixed: ReadonlySet<string>): ReadonlyArray<string> => {
+	const declared = [r.primaryKey, ...r.keys]
+	const byAdded = Order.combine(
+		Order.mapInput(Order.Number, (added: ReadonlyArray<string>) => added.length),
+		Order.mapInput(Arr.makeOrder(Order.String), (added: ReadonlyArray<string>) =>
+			Arr.sort(added, Order.String)
+		)
+	)
+	const [chosen] = Arr.sort(
+		Arr.map(declared, (key) => ({ key, added: Arr.filter(key, (field) => !fixed.has(field)) })),
+		Order.mapInput(
+			byAdded,
+			(candidate: { readonly added: ReadonlyArray<string> }) => candidate.added
+		)
+	)
+	if (chosen === undefined) {
+		return []
+	}
+	const holder = Option.getOrElse(
+		Arr.findFirst(declared, (key) => Arr.every(chosen.added, (field) => key.includes(field))),
+		() => chosen.key
+	)
+	return Arr.filter(holder, (field) => chosen.added.includes(field))
+}
+
+/**
+ * Facts of `relation` in its result key's order (resultKeyOf), each key field by its kind's (domain.ts TypeInfo order),
+ * as a read-back delivers them: a read-back orders as any query does, by its result key ascending.
  */
 const inKeyOrder = (
 	group: WGroup,
-	relation: string,
+	read: WChangeSet["reads"][number],
 	facts: Iterable<Fact>
 ): ReadonlyArray<Fact> => {
-	const r = relationIn(group, relation)
+	const r = relationIn(group, read.relation)
+	const fixed = new Set(read.filter === undefined ? [] : [read.filter.column])
 	return Arr.sort(
 		[...facts],
 		Order.combineAll(
-			Arr.map(r.primaryKey, (field) =>
+			Arr.map(resultKeyOf(r, fixed), (field) =>
 				Order.mapInput(typeInfo[columnOf(r, field).kind].order, (fact: Fact) => fact[field])
 			)
 		)
@@ -794,11 +829,7 @@ export const judgeWrite = (
 			continue
 		}
 		const rows = read.parent.kind === "attached" ? Arr.map(delivered, withoutParent) : delivered
-		const expectedRows = inKeyOrder(
-			group,
-			read.relation,
-			expectedReadFacts(group, c, want, read).values()
-		)
+		const expectedRows = inKeyOrder(group, read, expectedReadFacts(group, c, want, read).values())
 		if (
 			!Arr.makeEquivalence(identityEquivalence)(
 				Arr.map(rows, (row) => identityOf(group, read.relation, row)),
