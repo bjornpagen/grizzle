@@ -257,6 +257,7 @@ const childStatementsOf = (s: PlStatement): ReadonlyArray<PlStatement> => {
 		case "modify":
 		case "returnQuery":
 		case "into":
+		case "deferConstraints":
 			return []
 	}
 }
@@ -379,6 +380,7 @@ const setBy = (s: PlStatement): ReadonlyArray<string> => {
 		case "return":
 		case "modify":
 		case "returnQuery":
+		case "deferConstraints":
 			return []
 	}
 }
@@ -750,6 +752,7 @@ const upkeepRunOf = (routine: JudgeFunction, s: PlStatement): UpkeepRun => {
 		case "raise":
 		case "return":
 		case "returnQuery":
+		case "deferConstraints":
 			return assert.fail(
 				`${routine.created.name.name}, an upkeep's function, runs writes alone, not a ${s.kind}`
 			)
@@ -1243,6 +1246,17 @@ const givenIn = (name: string, type: TypeRef, text: string): PlStatement => ({
 })
 
 /**
+ * What the judge runs where it judges (physical/ddl/rules.ts judgeRun): the ELSE of its body's one IF, whose branch, its
+ * firing nested inside a capture, judges nothing.
+ */
+const judgingOf = (judge: JudgeFunction): ReadonlyArray<PlStatement> => {
+	const [run] = judge.created.body.body
+	return run.kind === "if"
+		? run.else
+		: assert.fail("the judge's run, an IF of its firing nested inside a capture whose ELSE judges")
+}
+
+/**
  * The tags of the tables the transaction's captures wrote as the judge's first walk takes them, as text
  * (physical/ddl/rules.ts walked): its body's statements up to the walk's append of the tags it read to `__tags`, run
  * under the judge's advice and undone (`undoneRead`), so the harness reads the tags only as the judge reads them, and
@@ -1251,7 +1265,7 @@ const givenIn = (name: string, type: TypeRef, text: string): PlStatement => ({
  */
 const walkedOf = (values: Values, judge: JudgeFunction) =>
 	Effect.gen(function* () {
-		const body = judge.created.body.body
+		const body = judgingOf(judge)
 		const read = defined(
 			Arr.findFirstIndex(body, (s) => sets([s], judgeNames.walked)).pipe(Option.getOrUndefined),
 			"the judge's first walk's read of the tags"
@@ -1337,7 +1351,7 @@ const producerBlock = (
 		producer.kind === "part"
 			? [
 					defined(
-						Arr.findFirst(judge.created.body.body, (s) =>
+						Arr.findFirst(judgingOf(judge), (s) =>
 							s.kind === "forQuery" && Arr.contains(s.variables, judgeNames.tag)
 								? Option.some(s)
 								: Option.none()

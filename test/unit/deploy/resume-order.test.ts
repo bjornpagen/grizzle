@@ -251,9 +251,22 @@ const personWrote = (next: NextStanding): boolean => {
 const standingOf = (c: StopCase): RecordedStanding => {
 	switch (c.next.kind) {
 		case "asWritten":
-			return { kind: "asWritten", mode: c.mode, advice: "", locks: 1, rechecks: [] }
+			return {
+				kind: "asWritten",
+				mode: c.mode,
+				advice: "",
+				locks: 1,
+				rechecks: [],
+				checkpointed: []
+			}
 		case "advised":
-			return { kind: "advised", mode: c.mode, advice: "", origins: c.next.origins }
+			return {
+				kind: "advised",
+				mode: c.mode,
+				advice: "",
+				origins: c.next.origins,
+				checkpointed: []
+			}
 		case "unrecorded":
 			return { kind: "unrecorded", mode: c.mode, advice: "" }
 	}
@@ -310,7 +323,8 @@ export const aPartialFolderResumesExactlyWhereARerunRunsNothingAPersonWroteTwice
 										mode: "transaction",
 										advice: "",
 										locks: 1,
-										rechecks: []
+										rechecks: [],
+										checkpointed: []
 									} as const)
 					}))
 				}

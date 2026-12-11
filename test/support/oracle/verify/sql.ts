@@ -2122,6 +2122,8 @@ class StatementAuditor {
 					})
 				})
 				return
+			case "deferConstraints":
+				return
 			case "into": {
 				const into = statement.statement
 				this.at("statement", () => {

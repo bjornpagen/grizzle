@@ -46,3 +46,12 @@ Calls are unchanged. What changes is a few type spellings and one error message:
 
 Consumers checked: metis and qti-pie name none of `NoWriting`, `NotRoster`, `VariantArms`, `ArmChecks`, and bind
 ChangeSets only with required-member records (metis delivery/programs.ts); neither needs a code change for this cut.
+
+## A rule over a query refuses at COMMIT or at a checkpoint, never inside a statement
+
+A direct SQL writer that sets `SET CONSTRAINTS ALL IMMEDIATE` at the start of a transaction no longer meets a judged
+law's refusal (23503, 23505, 23514, named by the rule) at the statement that breaks it: the judge would have fired at
+the end of the statement's first capture, over that table's rows alone, so it now defers itself and judges at COMMIT,
+over every table the statement wrote. To be refused before COMMIT, send `SET CONSTRAINTS ALL IMMEDIATE` after the write:
+it runs the judge at once over every row written so far. Served writes and laws PostgreSQL holds itself (foreign keys
+into closed relations, UNIQUE, CHECK) are unchanged.

@@ -21,6 +21,10 @@
  *   refill, each holds exactly its definition's rows, Paired filled once, after Stacked, whether the reviewer writes a
  *   step or the draft stands as drafted; and where it creates Raised over Lifted, a stored relation over Toys the judge
  *   keeps, Raised holds exactly its definition's rows, filled after the refill of Toys;
+ * - a reviewer's statement at a draft's data-step slot reads Toys current after the one before it added a toy: the
+ *   runner sends a checkpoint, SET CONSTRAINTS ALL IMMEDIATE, after each statement at the slot (adapter/migrate/apply.ts
+ *   fileSteps), so the rule judge, which the slot's standing SET CONSTRAINTS ALL IMMEDIATE defers to COMMIT where it
+ *   fires inside a capture, keeps Toys between them;
  * - the steps a draft's Structure drafts re-check exactly the rules over a column they write, each checked in Validate
  *   no more, and refill exactly the stored relations over one: Mark's v filled with the reviewer's 0 breaks Marked's
  *   rule, refused in Structure;
@@ -44,7 +48,7 @@ import { assert } from "@bjornpagen/testing/assert"
 import { word } from "@bjornpagen/testing/dictionary"
 import type { Reached } from "@bjornpagen/testing/features"
 import { finite } from "@bjornpagen/testing/gen"
-import { type Case, property } from "@bjornpagen/testing/property"
+import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, String as Str } from "effect"
 import { recheckRows, steps } from "#test/pg/migrate/data-step-recheck.dictionary.ts"
 import {
@@ -94,7 +98,16 @@ export const aDataStepThatBreaksARuleOverClosedRowsIsRefusedNamingItAndOneThatBr
 			name: "README, Migrations: a data step re-checks every rule and stored relation over an immutable relation before it commits, refused naming the law it breaks; Toys read against its definition by plain SQL"
 		},
 		box: "each way a data step meets the re-check: a custom migration's file and a draft's data step, each breaking a rule over closed rows or none, and a draft with no data step",
-		kept: [],
+		kept: [
+			{
+				token: ReplayToken(
+					"test/pg/migrate/data-step-recheck.test.ts#aDataStepThatBreaksARuleOverClosedRowsIsRefusedNamingItAndOneThatBreaksNoneLeavesEachStoredRelationItsDefinitions:-:6"
+				),
+				reason:
+					"a reviewer's two statements at a draft's data-step slot, a toy added to parent 1, then Toys read at it: under the slot's standing SET CONSTRAINTS ALL IMMEDIATE the rule judge, fired inside the insert's capture, defers itself to COMMIT, so with no checkpoint between them the read found Toys without the toy and divided by zero (22012)",
+				since: "2026-12-11"
+			}
+		],
 		kills: [
 			{
 				file: "packages/engine/src/deploy/diff/diff.ts",
@@ -132,6 +145,13 @@ export const aDataStepThatBreaksARuleOverClosedRowsIsRefusedNamingItAndOneThatBr
 					'\tconst skipped = new Set(standing.kind === "asWritten" ? standing.rechecks : [])\n',
 				replacement: "\tconst skipped = new Set<number>()\n",
 				why: "The reviewer re-check runs in a file as drafted: a fill's draft no reviewer wrote a step into pays every rule's check over every row."
+			},
+			{
+				file: "packages/grizzle/src/adapter/migrate/apply.ts",
+				original:
+					'\t\tif (checkpointed.has(index)) {\n\t\t\tsteps.push({ kind: "checkpoint" })\n\t\t}\n',
+				replacement: "",
+				why: "No checkpoint after a statement at the draft's data-step slot: the rule judge, deferred under the slot's standing SET CONSTRAINTS ALL IMMEDIATE, keeps Toys only at COMMIT, so the reviewer's statement after the toy's insert reads Toys without it and divides by zero."
 			},
 			{
 				file: "packages/engine/src/deploy/render/folder.ts",

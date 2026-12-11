@@ -133,6 +133,18 @@ export const guardBracketTexts = (
  * before the installation's first migration, holds no guard to lift, and an installation with no rule or stored
  * relation over a closed relation no re-check.
  */
+/**
+ * SET CONSTRAINTS ALL IMMEDIATE, sent alone between statements: a checkpoint, at which every deferred check of the
+ * transaction runs, the rule judge's over every row written so far among them, which keeps every stored relation over
+ * them (physical/ddl/rules.ts judgeRun). A data step's bracket sends one before its re-checks, and the runner one after
+ * each statement at a draft's data-step slot (adapter/migrate/apply.ts fileSteps).
+ */
+export const checkpoint: EmittedText = emitText(
+	{ kind: "setConstraintsImmediate", constraints: "all" },
+	emptyNameMap,
+	costChosen
+).text
+
 export const dataStepBracket = (
 	schemas: ReadonlyArray<string>,
 	rechecks: ReadonlyArray<ObjectName>
@@ -151,11 +163,7 @@ export const dataStepBracket = (
 		before: [...lifted.map((b) => b.before), ...swapped],
 		checks: isNonEmpty(rechecks)
 			? [
-					emitText(
-						{ kind: "setConstraintsImmediate", constraints: "all" },
-						emptyNameMap,
-						costChosen
-					).text,
+					checkpoint,
 					...rechecks.map(
 						(recheck) => emitText(calledAlone(recheck), emptyNameMap, costChosen).text
 					)

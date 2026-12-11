@@ -13,6 +13,7 @@ export const steps = dictionary([
 	"a custom step raises a cap",
 	"a draft's step deletes a parent's last child",
 	"a draft's step raises a cap",
+	"a draft's step adds a toy, which its next statement reads in Toys",
 	"a draft's step raises a cap beneath a stored relation it creates",
 	"a draft's step raises a cap beneath stored relations it creates over one another",
 	"a draft creating stored relations over one another, as drafted",

@@ -73,7 +73,7 @@ export const aTransactionsCapturesWriteNoTableButOneRowOfTheMarkerAtTheirArmAndT
 			},
 			{
 				file: "packages/engine/src/physical/ddl/rules.ts",
-				original: '\t\t\t\t\t\t\twhere: [eq(col("r1", "ctid"), variable(captureNames.at))],\n',
+				original: '\t\t\twhere: [eq(col("r1", "ctid"), variable(captureNames.at))],\n',
 				replacement: "\t\t\t\t\t\t\twhere: [lit.bool(false)],\n",
 				why: "The arm keeps its row of the marker, a table that grows a row each transaction, as a log of the judge's did: the transaction leaves a row of a table but its own; the property fails."
 			},
@@ -116,7 +116,7 @@ export const twoSerializableWritersOfDocumentsOfTheirOwnBothCommitTheirArmsReadi
 		kills: [
 			{
 				file: "packages/engine/src/physical/ddl/rules.ts",
-				original: '\t\t\t\t\t\t\twhere: [eq(col("r1", "ctid"), variable(captureNames.at))],\n',
+				original: '\t\t\twhere: [eq(col("r1", "ctid"), variable(captureNames.at))],\n',
 				replacement:
 					'\t\t\t\t\t\t\twhere: [eq(col("r1", judgeMarkerColumn), variable(captureNames.armed))],\n',
 				why: "The arm deletes its row by its nonce, which no index holds, so PostgreSQL scans the marker under a predicate lock on the whole relation, which the other writer's arm writes into: one of the two fails 40001; the property fails."
@@ -155,7 +155,7 @@ export const aTransactionOfOneCaptureEntersTheJudgeAtItsBoundAtAnyHistory = prop
 		kills: [
 			{
 				file: "packages/engine/src/physical/ddl/rules.ts",
-				original: '\t\t\t\t\t\t\twhere: [eq(col("r1", "ctid"), variable(captureNames.at))],\n',
+				original: '\t\t\twhere: [eq(col("r1", "ctid"), variable(captureNames.at))],\n',
 				replacement:
 					'\t\t\t\t\t\t\twhere: [eq(col("r1", judgeMarkerColumn), variable(captureNames.armed))],\n',
 				why: "The arm deletes its row by its nonce, which no index holds, so its DELETE scans every page of the marker, its dead rows of ten thousand transactions among them: the aged transaction reads past the fresh one's pages and the free space map's descent; the property fails."

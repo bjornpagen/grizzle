@@ -1503,6 +1503,14 @@ export const crossings: NonEmptyReadonlyArray<Crossing> = [
 		change:
 			"lane MANIFEST-CENSUS deleted manifest.json's workload access requests (`accessPaths`), which no reader read: each program's access is the record's `workload` and the indexes the requests made are its objects, so the step drops the member",
 		step: accessPathsDropped
+	},
+	{
+		pin: "05ea7259acf20d1339d68ec8c3097fd9252984ed",
+		from: "14:3a7d69453a87f61599b275106738943651b789bdfeed7822eefdbefb5727d37b",
+		to: "14:b187dc908e0629aefcc7db29e1dde8f75f0da6ccf6681532f4e02d532fa96e14",
+		change:
+			"lane F-JUDGE gave PL/pgSQL a statement of its own, SET CONSTRAINTS <constraints> DEFERRED (sql/ast.ts PlStatement deferConstraints), which the rule judge states where it fires nested inside a capture (physical/ddl/rules.ts judgeRun): a member the record's type gained and no recorded statement holds, so every record reads as it stands, and the draft from it replaces the judge's function as an ordinary change",
+		step: unchanged
 	}
 ]
 

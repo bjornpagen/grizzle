@@ -1055,8 +1055,10 @@ definition too.
   never the other seventy of the learner's part. A stored relation's upkeep stands so too: a unit form's statements in
   one function, a delta form's removal of the facts a write withdraws and its insert of those it gains in one each, the
   removal first, each called where a table its own statements read holds a row, so a write that only adds rows never
-  plans or runs the removal, nor locks the stored table it seeks. After `SET CONSTRAINTS ALL IMMEDIATE` the judge runs
-  at the end of each statement. The functions are SECURITY DEFINER on a pinned `search_path`, and no role may run them.
+  plans or runs the removal, nor locks the stored table it seeks. The judge always reads every capture of a statement:
+  `SET CONSTRAINTS ALL IMMEDIATE` standing from a transaction's start would fire it at the end of the statement's first
+  capture, before the others ran, so there it judges nothing and defers itself to COMMIT; a `SET CONSTRAINTS ALL
+  IMMEDIATE` sent between statements is a checkpoint, which runs it at once over every row written so far. The functions are SECURITY DEFINER on a pinned `search_path`, and no role may run them.
   A function that writes or reads the text of a row holding a float, a date, an interval or money also pins the
   settings that text reads, so it names one value whatever the writing session set.
 - **Plans.** Each lookup of a judged statement's chain, a probe's after the rows the transaction wrote and a
@@ -1722,8 +1724,8 @@ definition.
   it can be kept as a derived relation is, and read alike: its table, by reference, wherever a definition imports it,
   never its definition spelled again in place, so each statement the judge runs for an upkeep or a rule is as large as
   its own definition, however many stored derivations stand beneath it, and plans in time bounded by its own
-  relations. After `SET CONSTRAINTS ALL
-  IMMEDIATE` the judge runs at the end of each statement, so the stored rows are current after each.
+  relations. A `SET CONSTRAINTS ALL IMMEDIATE` sent between statements runs the judge at once, so the stored rows are
+  current after it.
 - **Laws over it.** A rule over a stored relation reads its table, its rows as the transaction leaves them. A key
   over it is a unique index of its table (the index of the key it provably has, where it is one), a check over it its
   table's CHECK, each refusing at the upkeep's insert of a row that breaks it, at COMMIT (23505, 23514). A containment

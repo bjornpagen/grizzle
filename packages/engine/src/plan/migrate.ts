@@ -120,6 +120,7 @@ export {
 } from "#compiler/deploy/snapshot/types.ts"
 export { folderLawsOf } from "#compiler/ir/products.ts"
 export {
+	checkpoint,
 	dataStepBracket,
 	immutableTriggerName,
 	truncateTriggerName

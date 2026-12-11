@@ -313,6 +313,7 @@ const createdByStep: Rec.ReadonlyRecord<Step, ReadonlyArray<"Stacked" | "Paired"
 	"a custom step raises a cap": [],
 	"a draft's step deletes a parent's last child": createdBy.grown,
 	"a draft's step raises a cap": createdBy.grown,
+	"a draft's step adds a toy, which its next statement reads in Toys": createdBy.grown,
 	"a draft's step raises a cap beneath a stored relation it creates": createdBy.stacked,
 	"a draft's step raises a cap beneath stored relations it creates over one another":
 		createdBy.paired,
@@ -411,6 +412,10 @@ export const recheckCase = (step: Step) =>
 		] as const
 		const capped = (cap: number) =>
 			`UPDATE ${table("Parent")} SET ${column("Parent", "cap")} = ${cap} WHERE ${column("Parent", "p")} = 1;`
+		/** Toy 1 added to parent 1, a row Toys' upkeep keeps at the judge's run. */
+		const toyAdded = `INSERT INTO ${table("Toy")} (${column("Toy", "g")}, ${column("Toy", "p")}, ${column("Toy", "t")}) VALUES (1, 1, 1);`
+		/** A statement that reads Toys at parent 1's toy 1, divided by zero (22012) unless it holds it. */
+		const readsToyAdded = `SELECT 1 / count(*) FROM ${table("Toys")} WHERE ${column("Toys", "p")} = 1 AND ${column("Toys", "t")} = 1;`
 		const lawOf = (name: string) =>
 			defined(
 				Arr.findFirst(m.installation.laws.rules, (r) =>
@@ -548,6 +553,8 @@ export const recheckCase = (step: Step) =>
 					return draftWith("grown", { kind: "written", statements: [lonely] })
 				case "a draft's step raises a cap":
 					return draftWith("grown", { kind: "written", statements: [capped(9)] })
+				case "a draft's step adds a toy, which its next statement reads in Toys":
+					return draftWith("grown", { kind: "written", statements: [toyAdded, readsToyAdded] })
 				case "a draft's step raises a cap beneath a stored relation it creates":
 					return draftWith("stacked", { kind: "written", statements: [capped(9)] })
 				case "a draft's step raises a cap beneath stored relations it creates over one another":
@@ -634,6 +641,7 @@ export const brokenBy: Rec.ReadonlyRecord<Step, string | undefined> = {
 	"a custom step raises a cap": undefined,
 	"a draft's step deletes a parent's last child": "Childless_none",
 	"a draft's step raises a cap": undefined,
+	"a draft's step adds a toy, which its next statement reads in Toys": undefined,
 	"a draft's step raises a cap beneath a stored relation it creates": undefined,
 	"a draft's step raises a cap beneath stored relations it creates over one another": undefined,
 	"a draft creating stored relations over one another, as drafted": undefined,

@@ -16,6 +16,7 @@ import {
 } from "#bench/harness/explain.ts"
 import type { Draft } from "#compiler/deploy/diff/plan.ts"
 import { levelsRoot } from "#compiler/deploy/snapshot/types.ts"
+import { checkpoint } from "#compiler/physical/ddl/immutable.ts"
 import { readMeta } from "#compiler/plan/migrate.ts"
 import { splitStatements } from "#compiler/plan/migration.ts"
 import { printStatement } from "#compiler/sql/print.ts"
@@ -190,6 +191,8 @@ export const costAt = (shape: Shape, size: number) =>
 										sql: defined(written[step.index], "a statement of the file")
 									}
 								]
+							case "checkpoint":
+								return [{ kind: "statement", sql: checkpoint }]
 							case "bracket":
 								return []
 						}

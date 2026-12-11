@@ -514,7 +514,8 @@ export const generateProvesADraftsRecordRefusingADecisionWrittenAsAnotherStateme
 								mode: "transaction",
 								advice: f.advice,
 								locks: f.locks,
-								rechecks: []
+								rechecks: [],
+								checkpointed: []
 							},
 							`${f.name} is recorded as written, its advice over each of its statements, with its locks`
 						)
@@ -526,7 +527,8 @@ export const generateProvesADraftsRecordRefusingADecisionWrittenAsAnotherStateme
 								kind: "advised",
 								mode: "transaction",
 								advice: f.advice,
-								origins: ["reviewer", ...Arr.map(statements, () => "drafted" as const)]
+								origins: ["reviewer", ...Arr.map(statements, () => "drafted" as const)],
+								checkpointed: []
 							},
 							`${f.name} with a reviewer's statement before its own keeps its advice over its own, none over the reviewer's`
 						)
@@ -541,7 +543,8 @@ export const generateProvesADraftsRecordRefusingADecisionWrittenAsAnotherStateme
 									origins: Arr.map(
 										splitStatements(new ChunkView(declined.text)),
 										() => "drafted" as const
-									)
+									),
+									checkpointed: []
 								},
 								`${f.name} with its confirmed group decided against, left out whole, keeps its advice over its other statements`
 							)
@@ -671,7 +674,8 @@ export const aDraftDraftedAgainRecordsAlikeByteForByteAndItsMetaJsonHoldsEveryFi
 									mode: "transaction",
 									advice: recorded.advice,
 									locks: recorded.locks,
-									rechecks: []
+									rechecks: [],
+									checkpointed: []
 								},
 								`${file.name} recorded as written, under its advice, with its locks`
 							)

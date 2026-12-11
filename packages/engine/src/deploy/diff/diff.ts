@@ -3518,9 +3518,10 @@ class Differ {
 	 *   where the file is as drafted.
 	 *
 	 * Each check raises under its law, so a step that breaks one is refused in Structure's own transaction, before it
-	 * commits. SET CONSTRAINTS ALL IMMEDIATE (checkedAtOnce) holds since before the first data step, so the judge has
-	 * kept every other stored table at the end of each statement, and keeps each refilled one's standing readers at the
-	 * end of its MERGE. Nothing where the target holds no rule and no stored relation over a closed relation.
+	 * commits. The runner sends a checkpoint, SET CONSTRAINTS ALL IMMEDIATE, after each statement from the data steps'
+	 * place on (render/folder.ts RecordedStanding `checkpointed`, adapter/migrate/apply.ts fileSteps), so the judge has
+	 * kept every other stored table after each statement, and keeps each refilled one's standing readers after its
+	 * MERGE. Nothing where the target holds no rule and no stored relation over a closed relation.
 	 */
 	recheck(
 		checks: ReadonlyArray<RuleCheck>,

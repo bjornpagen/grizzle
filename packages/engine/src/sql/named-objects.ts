@@ -156,6 +156,7 @@ const plWrites = (statements: ReadonlyArray<PlStatement>, into: Names): void => 
 			case "raise":
 			case "return":
 			case "returnQuery":
+			case "deferConstraints":
 				break
 		}
 	}

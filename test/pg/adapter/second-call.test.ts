@@ -123,7 +123,7 @@ export const aLoginBelowARulesLevelHasEachWriteOfATableTheRuleReadsJudgedByIt = 
 			{
 				file: "packages/engine/src/physical/ddl/rules.ts",
 				original:
-					'\t\t\t\t{\n\t\t\t\t\tkind: "createConstraintTrigger",\n\t\t\t\t\tname: identifierOf(identity.ruleJudge()),\n\t\t\t\t\ttable: marker,\n\t\t\t\t\tevents: [{ kind: "insert" }],\n\t\t\t\t\twhen: [],\n\t\t\t\t\tfunction: objectName(b.schema, b.name(identity.ruleJudge()))\n\t\t\t\t}\n',
+					'\t\t\t\t{\n\t\t\t\t\tkind: "createConstraintTrigger",\n\t\t\t\t\tname: judgeTrigger,\n\t\t\t\t\ttable: marker,\n\t\t\t\t\tevents: [{ kind: "insert" }],\n\t\t\t\t\twhen: [],\n\t\t\t\t\tfunction: objectName(b.schema, b.name(identity.ruleJudge()))\n\t\t\t\t}\n',
 				replacement: "",
 				why: "The marker stands without its trigger: no judge fires for the login's write, so a fact past Bounded's bound is accepted; the property fails."
 			}

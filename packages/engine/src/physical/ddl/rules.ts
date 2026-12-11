@@ -4062,7 +4062,7 @@ export const addRules = (
 				: [armedCleared, runCleared]
 		)
 	]
-	const judging: ReadonlyArray<PlStatement> = [
+	const judging: NonEmptyReadonlyArray<PlStatement> = [
 		prefixRead(settings),
 		armedHeld(settings),
 		runDrawn(settings),
@@ -4075,7 +4075,7 @@ export const addRules = (
 	]
 	const judgeNode = addJudge(
 		b,
-		judging,
+		judgeRun(marker, judging),
 		[...judgeDeclarations(tagType, partType)],
 		[
 			...tablesOf(judgeHeld),
@@ -4094,7 +4094,7 @@ export const addRules = (
 				revokedFromPublic(["ALL"], { kind: "TABLE", names: [marker] }),
 				{
 					kind: "createConstraintTrigger",
-					name: identifierOf(identity.ruleJudge()),
+					name: judgeTrigger,
 					table: marker,
 					events: [{ kind: "insert" }],
 					when: [],
@@ -4359,6 +4359,7 @@ const judgeDeclarations = (tag: OrdinalType, part: OrdinalType): ReadonlyArray<P
 	{ name: judgeNames.hi, type: types[part] },
 	{ name: judgeNames.again, type: types.boolean },
 	{ name: judgeNames.locks, type: lockIds },
+	{ name: captureNames.at, type: types.tid },
 	prefixDeclaration,
 	setDeclaration
 ]
@@ -4505,6 +4506,49 @@ const armedHeld = (settings: JudgeSettings): PlStatement => ({
 	],
 	else: []
 })
+
+/** The marker's trigger, the judge's, by its name: the constraint SET CONSTRAINTS names it by in its marker's schema. */
+const judgeTrigger = identifierOf(identity.ruleJudge())
+
+/**
+ * The judge's run where it fires (`addRules`): at depth 1, at COMMIT or at a SET CONSTRAINTS ... IMMEDIATE between
+ * statements, `judging`, every capture the transaction ran so far; nested inside a capture, where SET CONSTRAINTS ALL
+ * IMMEDIATE fired it at the end of the capture's own INSERT of the marker's row, before the statement's other captures
+ * ran (pg_trigger_depth() > 1), nothing judged: it defers its own constraint for the rest of the transaction and queues
+ * its event again under the transaction's nonce (`markerEvent`), so a statement writing several judged tables is never
+ * judged in part, and its rules are judged at COMMIT, or at the next SET CONSTRAINTS ... IMMEDIATE, over every capture:
+ *
+ *   IF pg_trigger_depth() > 1 THEN
+ *     SET CONSTRAINTS <schema>.<the judge's trigger> DEFERRED;
+ *     INSERT INTO <marker> AS r1 (nonce) VALUES (NEW.nonce) RETURNING r1.ctid INTO __at;
+ *     DELETE FROM <marker> AS r1 WHERE r1.ctid = __at;
+ *   ELSE <judging> END IF;
+ *
+ * An upkeep's capture inside the judge finds the arm the judge has not cleared and queues no event, so the judge never
+ * fires inside itself.
+ */
+const judgeRun = (
+	marker: ObjectName,
+	judging: NonEmptyReadonlyArray<PlStatement>
+): NonEmptyReadonlyArray<PlStatement> => [
+	{
+		kind: "if",
+		branches: [
+			{
+				condition: gt(call("pg_trigger_depth", []), lit.int(1, types.integer)),
+				body: [
+					{ kind: "deferConstraints", constraints: [objectName(marker.schema, judgeTrigger)] },
+					...markerEvent(marker, {
+						kind: "field",
+						record: { kind: "plSpecial", name: "NEW" },
+						field: judgeMarkerColumn
+					})
+				]
+			}
+		],
+		else: judging
+	}
+]
 
 /**
  * The judge (`addRules`, identity.ruleJudge), created before its marker, whose trigger names it: its body names its
@@ -4786,32 +4830,7 @@ const logged = (
 				body: [
 					{ kind: "assign", target: captureNames.armed, value: call("gen_random_uuid", []) },
 					...settingsSet([setTo(armed, cast(variable(captureNames.armed), types.text))]),
-					{
-						kind: "into",
-						statement: {
-							kind: "insert",
-							with: { kind: "none" },
-							table: marker,
-							alias: { kind: "as", name: "r1" },
-							onConflict: { kind: "none" },
-							returning: [{ expr: col("r1", "ctid"), name: { kind: "derived" } }],
-							columns: [judgeMarkerColumn],
-							source: { kind: "values", rows: [[variable(captureNames.armed)]] }
-						},
-						into: [captureNames.at]
-					},
-					{
-						kind: "modify",
-						statement: {
-							kind: "delete",
-							with: { kind: "none" },
-							table: marker,
-							alias: "r1",
-							using: [],
-							where: [eq(col("r1", "ctid"), variable(captureNames.at))],
-							returning: []
-						}
-					}
+					...markerEvent(marker, variable(captureNames.armed))
 				]
 			}
 		],
@@ -4859,6 +4878,44 @@ const logged = (
 		else: []
 	}
 }
+
+/**
+ * One row of the judge's marker holding `nonce`, inserted and deleted at once by its tuple id, so the marker holds no row
+ * past the statement while the INSERT's event, the marker's deferred trigger, the judge, stands queued:
+ *
+ *   INSERT INTO <marker> AS r1 (nonce) VALUES (<nonce>) RETURNING r1.ctid INTO __at;
+ *   DELETE FROM <marker> AS r1 WHERE r1.ctid = __at;
+ *
+ * A capture's arm queues it (`logged`), and the judge again where it fires nested inside a capture (`judgeRun`).
+ */
+const markerEvent = (marker: ObjectName, nonce: Expr): readonly [PlStatement, PlStatement] => [
+	{
+		kind: "into",
+		statement: {
+			kind: "insert",
+			with: { kind: "none" },
+			table: marker,
+			alias: { kind: "as", name: "r1" },
+			onConflict: { kind: "none" },
+			returning: [{ expr: col("r1", "ctid"), name: { kind: "derived" } }],
+			columns: [judgeMarkerColumn],
+			source: { kind: "values", rows: [[nonce]] }
+		},
+		into: [captureNames.at]
+	},
+	{
+		kind: "modify",
+		statement: {
+			kind: "delete",
+			with: { kind: "none" },
+			table: marker,
+			alias: "r1",
+			using: [],
+			where: [eq(col("r1", "ctid"), variable(captureNames.at))],
+			returning: []
+		}
+	}
+]
 
 /** An array of lock ids (write/borrow/lock.ts lockId), each an int8. */
 const lockIds = arrayOf("bigint")

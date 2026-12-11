@@ -556,6 +556,14 @@ export type StatementOrigin = "drafted" | "slot" | "reviewer"
  *
  * Of a file as written, the record's every statement, its reviewer re-check runs only where a reviewer's statement
  * stands beside it: `asWritten` skips it (`rechecks`, by index), and `advised` runs it.
+ *
+ * Both state the statements that stand past the draft's data-step slot (`checkpointed`, by index), drafted or a
+ * reviewer's: every statement after its SET CONSTRAINTS ALL IMMEDIATE, which stands to the file's end, its reviewer
+ * re-checks' refills and the fills after them among them. The runner sends a SET
+ * CONSTRAINTS ALL IMMEDIATE of its own after each (apply.ts fileSteps), a checkpoint at which the rule judge runs over
+ * every row the statement wrote and keeps every stored relation over them, so the next statement reads each stored
+ * relation current: under the slot's standing SET CONSTRAINTS ALL IMMEDIATE the judge, fired inside a statement's
+ * first capture, defers itself (physical/ddl/rules.ts judgeRun).
  */
 export type RecordedStanding =
 	| {
@@ -564,12 +572,14 @@ export type RecordedStanding =
 			readonly advice: string
 			readonly locks: number
 			readonly rechecks: ReadonlyArray<number>
+			readonly checkpointed: ReadonlyArray<number>
 	  }
 	| {
 			readonly kind: "advised"
 			readonly mode: FileMode
 			readonly advice: string
 			readonly origins: ReadonlyArray<StatementOrigin>
+			readonly checkpointed: ReadonlyArray<number>
 	  }
 	| { readonly kind: "unrecorded"; readonly mode: FileMode; readonly advice: "" }
 
@@ -706,12 +716,20 @@ export const recordedStanding = (
 	/** Whether the walk stands at the draft's data-step slot: past its SET CONSTRAINTS ALL IMMEDIATE, before the first
 	 * statement of its reviewer re-check, if it drafts one. */
 	let atSlot = false
-	const origins = read.map((r): StatementOrigin => {
+	/** Whether the walk stands past the slot's SET CONSTRAINTS ALL IMMEDIATE, which holds to the file's end. */
+	let pastSlot = false
+	/** The statements read past the slot (RecordedStanding `checkpointed`). */
+	const checkpointed: Array<number> = []
+	const origins = read.map((r, at): StatementOrigin => {
+		if (pastSlot) {
+			checkpointed.push(at)
+		}
 		const d = drafted[next]
 		if (d !== undefined && writtenAsRecorded(d, r.tokens)) {
 			next++
-			atSlot =
-				(d.kind === "digest" && d.digest === dataStepSlot) || (atSlot && !isReviewerRecheck(r.text))
+			const opens = d.kind === "digest" && d.digest === dataStepSlot
+			pastSlot ||= opens
+			atSlot = opens || (atSlot && !isReviewerRecheck(r.text))
 			return "drafted"
 		}
 		return atSlot ? "slot" : "reviewer"
@@ -734,9 +752,10 @@ export const recordedStanding = (
 					mode,
 					advice: recorded.advice,
 					locks: recorded.locks,
-					rechecks: written.flatMap((w, i) => (isReviewerRecheck(w) ? [i] : []))
+					rechecks: written.flatMap((w, i) => (isReviewerRecheck(w) ? [i] : [])),
+					checkpointed
 				}
-			: { kind: "advised", mode, advice: recorded.advice, origins }
+			: { kind: "advised", mode, advice: recorded.advice, origins, checkpointed }
 	)
 }
 

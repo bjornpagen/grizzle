@@ -778,7 +778,10 @@ such stored relation the migration keeps and its own steps do not refill, among 
 creates, each after every refill or fill of a table its definition reads, and one checking every such rule after them,
 which `grizzle migrate` runs exactly where a statement of yours stands in the file beside the drafted ones, and skips
 where the file is as drafted. Write your step after the file's
-`SET CONSTRAINTS ALL IMMEDIATE`, beside every drafted statement: a Structure file holding that place whose drafted
+`SET CONSTRAINTS ALL IMMEDIATE`, beside every drafted statement. `grizzle migrate` sends a `SET CONSTRAINTS ALL
+IMMEDIATE` of its own after each statement from that place on, yours and the drafted ones, so the rule judge runs over each
+statement's rows before the next, and a statement reads every stored relation current as the ones before it left
+their rows. A Structure file holding that place whose drafted
 statements no longer all stand, one deleted, rewritten or moved, the reviewer re-check among them, is refused before
 its folder runs. A custom migration's file re-checks everything after its statements. A data step that deletes or rewrites immutable rows against a rule is
 refused before it commits, 23000 with the law as its constraint, and rolled back with its transaction; a stored

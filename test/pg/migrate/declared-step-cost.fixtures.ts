@@ -7,6 +7,7 @@ import { element, type Gen } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect, Option, String as Str } from "effect"
 import { fileSteps } from "#adapter/migrate/apply.ts"
 import { levelsRoot } from "#compiler/deploy/snapshot/types.ts"
+import { checkpoint } from "#compiler/physical/ddl/immutable.ts"
 import { readMeta } from "#compiler/plan/migrate.ts"
 import { splitStatements } from "#compiler/plan/migration.ts"
 import { natural } from "#compiler/public/fields.ts"
@@ -182,6 +183,8 @@ export const costAt = ({ shape, state }: Tree, size: number) =>
 								return [
 									{ kind: "statement", sql: defined(written[s.index], "a statement of the file") }
 								]
+							case "checkpoint":
+								return [{ kind: "statement", sql: checkpoint }]
 							case "bracket":
 								return []
 						}

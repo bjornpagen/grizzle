@@ -3087,6 +3087,15 @@ export type PlStatement =
 	| { readonly kind: "raise"; readonly message: string; readonly using: ReadonlyArray<RaiseOption> }
 	| { readonly kind: "return"; readonly value: Expr }
 	| {
+			/**
+			 * SET CONSTRAINTS <constraints> DEFERRED: each named deferrable constraint's checks wait for COMMIT, or for a
+			 * SET CONSTRAINTS ... IMMEDIATE, for the rest of the transaction. The rule judge's own, which it states where
+			 * it fires nested inside a capture (physical/ddl/rules.ts judgeRun).
+			 */
+			readonly kind: "deferConstraints"
+			readonly constraints: NonEmptyReadonlyArray<ObjectName>
+	  }
+	| {
 			/** A data-modifying statement run for its effect alone: a rule capture's deletion of the marker row its arm
 			 * inserted (physical/ddl/rules.ts logged), and a data step's re-check's refill of a stored table
 			 * (physical/ddl/recheck.ts). */

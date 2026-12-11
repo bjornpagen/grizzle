@@ -1379,6 +1379,8 @@ class ScopeWalk {
 					this.#select(statement.query)
 				})
 				return
+			case "deferConstraints":
+				return
 			case "case":
 				this.#at("operand", () => {
 					this.#expr(statement.operand, query)

@@ -86,7 +86,7 @@ export const aJudgedTransactionWritesNoCatalogRowTakesNoPredicateLockOnTheMarker
 			},
 			{
 				file: "packages/engine/src/physical/ddl/rules.ts",
-				original: '\t\t\t\t\t\t\twhere: [eq(col("r1", "ctid"), variable(captureNames.at))],\n',
+				original: '\t\t\twhere: [eq(col("r1", "ctid"), variable(captureNames.at))],\n',
 				replacement: "\t\t\t\t\t\t\twhere: [lit.bool(false)],\n",
 				why: "The arm keeps its row of the marker: the marker holds it past the judge and the COMMIT; the property fails."
 			},

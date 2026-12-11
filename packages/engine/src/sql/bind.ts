@@ -9150,6 +9150,8 @@ class Binder {
 						}
 				}
 			}
+			case "deferConstraints":
+				return s
 			case "returnQuery": {
 				const query = s.query
 				return {
@@ -9451,6 +9453,8 @@ export const plannedOf = (
 				}
 				case "returnQuery":
 					query(s.query)
+					break
+				case "deferConstraints":
 					break
 				case "into": {
 					const into = s.statement

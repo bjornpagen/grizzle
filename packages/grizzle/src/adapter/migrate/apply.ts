@@ -151,6 +151,7 @@ import type { EmittedText, LawId, ObjectName, SchemaFingerprint } from "#compile
 import {
 	levelsRoot,
 	C,
+	checkpoint,
 	dataStepBracket,
 	dataStepRecheckName,
 	draftedWhole,
@@ -942,6 +943,7 @@ const brokenLaws = (laws: FolderLaws): ((failure: StatementFailure) => ReadonlyA
 export type FileStep =
 	| { readonly kind: "advise"; readonly advice: string }
 	| { readonly kind: "statement"; readonly index: number }
+	| { readonly kind: "checkpoint" }
 	| { readonly kind: "bracket"; readonly side: "open" | "close" }
 
 /**
@@ -954,14 +956,18 @@ export type FileStep =
  *   migration's file is, inside the advice set off, so a statement that writes a closed relation's rows writes them as
  *   a data step does, wherever it stands: a custom migration's every statement is one run, and a reviewer's statement
  *   written at a draft's data-step slot (`slot`) stands inside the draft's own bracket, which re-checks it;
- * - a reviewer re-check of a file its record holds as written skipped, which re-checks no statement of a person's.
- * One flight sends them all, the sets and the bracket among them.
+ * - a reviewer re-check of a file its record holds as written skipped, which re-checks no statement of a person's;
+ * - each statement past the draft's data-step slot, drafted or a reviewer's (RecordedStanding `checkpointed`), followed by
+ *   a checkpoint, SET CONSTRAINTS ALL IMMEDIATE (physical/ddl/immutable.ts checkpoint), at which the rule judge runs
+ *   over the rows it wrote, so the next statement reads every stored relation current.
+ * One flight sends them all, the sets, the checkpoints and the bracket among them.
  */
 export const fileSteps = (standing: RecordedStanding, count: number): ReadonlyArray<FileStep> => {
 	const steps: Array<FileStep> = []
 	let inForce = standing.advice
 	let open = false
 	const skipped = new Set(standing.kind === "asWritten" ? standing.rechecks : [])
+	const checkpointed = new Set(standing.kind === "unrecorded" ? [] : standing.checkpointed)
 	for (let index = 0; index < count; index++) {
 		if (skipped.has(index)) {
 			continue
@@ -982,6 +988,9 @@ export const fileSteps = (standing: RecordedStanding, count: number): ReadonlyAr
 			open = true
 		}
 		steps.push({ kind: "statement", index })
+		if (checkpointed.has(index)) {
+			steps.push({ kind: "checkpoint" })
+		}
 	}
 	if (open) {
 		steps.push({ kind: "bracket", side: "close" })
@@ -1137,6 +1146,8 @@ const runFile = (
 								)
 							}
 						]
+					case "checkpoint":
+						return sent([checkpoint], lawsChecked)
 					case "bracket":
 						return step.side === "open"
 							? sent(bracket.before, bracketStage)

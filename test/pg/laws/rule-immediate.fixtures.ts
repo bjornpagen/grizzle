@@ -20,8 +20,20 @@ import { markerOf } from "#test/support/judge.ts"
 import { firstRefusalOf, refusalOf } from "#test/support/substrate.ts"
 import type { RawSession } from "#test/support/substrate/session.ts"
 
-const modes = ["deferred", "immediate"] as const
+/**
+ * When the case's transaction runs the judge: at COMMIT, deferred; with SET CONSTRAINTS ALL IMMEDIATE standing from its
+ * start, where the judge, fired inside the write's first capture, defers itself to COMMIT; or at a checkpoint, a SET
+ * CONSTRAINTS ALL IMMEDIATE after the write, which runs it over every capture the write ran.
+ */
+const modes = ["deferred", "standing immediate", "checkpoint"] as const
 type Mode = (typeof modes)[number]
+
+/**
+ * The order of a write's statements in its one statement: as written, Node's then Expr's, or reversed, so the first
+ * table a capture logs is the containing one or the contained one.
+ */
+const orders = ["as written", "reversed"] as const
+type Order = (typeof orders)[number]
 
 /**
  * The one statement a case's transaction writes, over document 1 stored whole and lawful before it
@@ -39,20 +51,23 @@ interface Immediate {
 	readonly shape: ShapeKey
 	readonly mode: Mode
 	readonly write: Write
+	readonly order: Order
 }
 
 export const immediateGen: Gen<Immediate> = (s) => ({
 	shape: s.draw(element(shapeKeys)),
 	mode: s.draw(element(modes)),
-	write: s.draw(element(writes))
+	write: s.draw(element(writes)),
+	order: s.draw(element(orders))
 })
 
-type ImmediateFeature =
+export type ImmediateFeature =
 	| "a lawful write committed"
+	| "a lawful two-table statement committed under a standing SET CONSTRAINTS ALL IMMEDIATE, either order"
 	| "a breaking insert refused at COMMIT"
-	| "a breaking insert refused at its statement"
-	| "a breaking delete refused by its bracket's re-check, deferred"
-	| "a breaking delete refused by its bracket's re-check, immediate"
+	| "a breaking insert refused at COMMIT under a standing SET CONSTRAINTS ALL IMMEDIATE"
+	| "a breaking insert refused at its checkpoint"
+	| "a breaking delete refused by its bracket's re-check"
 
 class Unjudged extends Data.TaggedError("Unjudged")<{ readonly message: string }> {}
 
@@ -77,13 +92,14 @@ const markerRows = (session: RawSession, marker: string) =>
 	)
 
 /**
- * Stores document 1 whole and lawful, then runs the case's transaction: in immediate mode, SET CONSTRAINTS ALL
- * IMMEDIATE first, its one write refused at that statement where it breaks a rule, by that rule's SQLSTATE, and run
- * where it breaks none, then COMMIT; in deferred mode, its write, then COMMIT, refused where the write breaks a rule.
- * The delete is a data step's, inside its bracket in either mode, refused by the bracket's re-check under Expressed's
- * law, never at its statement or at COMMIT. After each, the judge's marker holds no row: each arm deletes its row in the
- * statement that inserted it, and a refused transaction's goes with its rollback; the case's clone is its own, so every
- * row the marker holds is the case's.
+ * Stores document 1 whole and lawful, then runs the case's transaction: under a standing SET CONSTRAINTS ALL IMMEDIATE,
+ * set first, its one write, then COMMIT; deferred, its write, then COMMIT; at a checkpoint, its write, then SET
+ * CONSTRAINTS ALL IMMEDIATE, then COMMIT. A breaking insert is refused by its rule's SQLSTATE at its checkpoint, else at
+ * COMMIT, never at its statement: the judge runs over every capture of a statement. The delete is a data step's, inside
+ * its bracket in every mode, refused by the bracket's re-check under Expressed's law, never at its statement or at
+ * COMMIT. After each, the judge's marker holds no row: each arm deletes its row in the statement that inserted it, and a
+ * refused transaction's goes with its rollback; the case's clone is its own, so every row the marker holds is the
+ * case's.
  */
 export const runImmediate = (
 	installed: Installed,
@@ -112,17 +128,22 @@ export const runImmediate = (
 			k.write === "breaking delete"
 				? { kind: "unexpr", doc: 1, start: 1 }
 				: { kind: "unit", doc: 2, type: k.write === "breaking insert" ? 0 : 1 }
-		const write = oneStatement(statementsOf(tables, op))
+		const statements = statementsOf(tables, op)
+		const write = oneStatement(k.order === "reversed" ? Arr.reverse(statements) : statements)
 		/** The delete of document 1's expression removes a closed relation's row: a data step's, inside its bracket. */
 		const bracket = bracketOf("whole", installed, [op])
 		yield* session.begin
-		if (k.mode === "immediate") {
+		if (k.mode === "standing immediate") {
 			yield* session.query("SET CONSTRAINTS ALL IMMEDIATE", [])
 		}
 		for (const sql of Option.match(bracket, { onNone: () => [], onSome: (b) => b.before })) {
 			yield* session.query(sql, [])
 		}
-		const atStatement = yield* refusalOf(session.query(write, []))
+		/** The write, then, at a checkpoint, the SET CONSTRAINTS ALL IMMEDIATE that runs the judge over it. */
+		const atStatement = yield* firstRefusalOf(
+			k.mode === "checkpoint" ? [write, "SET CONSTRAINTS ALL IMMEDIATE"] : [write],
+			(sql) => session.query(sql, [])
+		)
 		const atBracket = Option.isSome(atStatement)
 			? Option.none()
 			: yield* firstRefusalOf(
@@ -144,20 +165,26 @@ export const runImmediate = (
 						message: `a lawful write was refused under ${refused.value.code}: ${refused.value.message}, ${where}`
 					})
 				}
-				c.note("a lawful write committed")
+				c.note(
+					k.mode === "standing immediate"
+						? "a lawful two-table statement committed under a standing SET CONSTRAINTS ALL IMMEDIATE, either order"
+						: "a lawful write committed"
+				)
 				break
 			}
 			case "breaking insert": {
-				const at = k.mode === "immediate" ? atStatement : atCommit
+				const at = k.mode === "checkpoint" ? atStatement : atCommit
 				if (Option.isNone(at) || at.value.code !== sqlstates.uniqueViolation) {
 					return yield* new Unjudged({
-						message: `a breaking insert was not refused by ${sqlstates.uniqueViolation} ${k.mode === "immediate" ? "at its statement" : "at COMMIT"}: ${met}, ${where}`
+						message: `a breaking insert was not refused by ${sqlstates.uniqueViolation} ${k.mode === "checkpoint" ? "at its checkpoint" : "at COMMIT"}: ${met}, ${where}`
 					})
 				}
 				c.note(
-					k.mode === "immediate"
-						? "a breaking insert refused at its statement"
-						: "a breaking insert refused at COMMIT"
+					k.mode === "checkpoint"
+						? "a breaking insert refused at its checkpoint"
+						: k.mode === "standing immediate"
+							? "a breaking insert refused at COMMIT under a standing SET CONSTRAINTS ALL IMMEDIATE"
+							: "a breaking insert refused at COMMIT"
 				)
 				break
 			}
@@ -168,11 +195,7 @@ export const runImmediate = (
 						message: `a breaking delete was not refused by its bracket's re-check under Expressed's law ${law}: ${met}, ${where}`
 					})
 				}
-				c.note(
-					k.mode === "immediate"
-						? "a breaking delete refused by its bracket's re-check, immediate"
-						: "a breaking delete refused by its bracket's re-check, deferred"
-				)
+				c.note("a breaking delete refused by its bracket's re-check")
 				break
 			}
 		}
