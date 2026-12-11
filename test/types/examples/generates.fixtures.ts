@@ -133,9 +133,31 @@ const sqlFiles = (dir: string) =>
 		)
 	})
 
+/** A served file `grizzle generate` wrote (its login's served/<login>.json): its path under the workspace and its text. */
+type ServedText = Readonly<{ file: string; text: string }>
+
+/** Every served file under `dir`, at any depth: each login's served/<login>.json. */
+const servedFiles = (dir: string) =>
+	Effect.gen(function* () {
+		const fs = yield* FileSystem.FileSystem
+		const path = yield* Path.Path
+		const entries = yield* fs.readDirectory(dir, { recursive: true })
+		return yield* Effect.forEach(
+			Arr.filter(
+				entries,
+				(entry) => Str.endsWith(".json")(entry) && Str.includes("served/")(entry)
+			),
+			(entry) =>
+				Effect.map(fs.readFileString(path.join(dir, entry)), (text): ServedText => ({
+					file: entry,
+					text
+				}))
+		)
+	})
+
 /**
  * The README's program generated: `grizzle generate` over readmeConfig in a scratch workspace, which must exit 0, every
- * login's workload compiled, and every SQL file it drafted.
+ * login's workload compiled, every SQL file it drafted and every served file it wrote.
  */
 export const readmeGenerated = {
 	key: "test/types/examples/generates.fixtures.ts readmeGenerated",
@@ -149,7 +171,10 @@ export const readmeGenerated = {
 			0,
 			`grizzle generate refuses the README's program:\n${generated.stdout}${generated.stderr}`
 		)
-		return { sql: yield* sqlFiles(`${ws}/migrations`) }
+		return {
+			sql: yield* sqlFiles(`${ws}/migrations`),
+			served: yield* servedFiles(`${ws}/migrations`)
+		}
 	}).pipe(
 		Effect.mapBoth({
 			onFailure: (error) =>
