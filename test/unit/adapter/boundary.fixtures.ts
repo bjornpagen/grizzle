@@ -184,7 +184,7 @@ export const withAccessor = (
 	const w: Window = field === "key" || field === "kind" ? { ...base, kind: "after" } : base
 	const anchor = anchorValue(w)
 	const window = windowValue(w)
-	const envelope = { params: {} }
+	const envelope = { params: {}, facts: {} }
 	const at = (): object => {
 		switch (field) {
 			case "window":

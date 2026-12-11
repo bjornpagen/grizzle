@@ -36,7 +36,7 @@ export const leaderWaitCase = (world: LiveCase, c: Case<"a candidacy waiting">) 
 			const live = yield* installLive(world, "leader_wait")
 			const stand = Effect.gen(function* () {
 				const reached = yield* worldSurfaces(live)
-				yield* standingOn(reached.inProcess, probeMember, { params: {} })
+				yield* standingOn(reached.inProcess, probeMember, { params: {}, facts: {} })
 			})
 			const first = Deferred.makeUnsafe<void>()
 			const done = Deferred.makeUnsafe<void>()

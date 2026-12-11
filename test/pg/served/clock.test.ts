@@ -72,7 +72,7 @@ export const aMemberBoundToTheDatabasesClockReadsTheInstantItsCallsTransactionBe
 						Effect.gen(function* () {
 							const loaded = yield* load(programs)
 							const calls = (name: string) => memberCalls(db, member(loaded, name))
-							const call = { params: {} }
+							const call = { params: {}, facts: {} }
 
 							const firstRows = yield* readOnce(calls("reading"))(call)
 							const first = onlyReading(firstRows, "now")
@@ -136,7 +136,7 @@ export const aMemberBoundToTheDatabasesClockReadsTheInstantItsCallsTransactionBe
 								"a clocked read answers exactly the rows due before the first reading"
 							)
 
-							const stamped = yield* writeOnce(calls("stamp"))({ params: {}, facts: {} })
+							const stamped = yield* writeOnce(calls("stamp"))(call)
 							const reads = stamped.reads
 							const nowRows = isRecord(reads) ? reads["now"] : undefined
 							const reading = onlyReading(Arr.isArray(nowRows) ? nowRows : [], "now")

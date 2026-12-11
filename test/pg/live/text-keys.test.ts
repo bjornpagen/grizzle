@@ -131,9 +131,9 @@ export const aStoredTextsLiveReadersHearTheCommitThatWritesItByteForByteALeading
 						yield* Effect.gen(function* () {
 							const surfaces = yield* liveSurfaces(file, "app", tokenOf({}))
 							const register = yield* liveRegistrations(file, "app", tokenOf({}))
-							yield* standingOn(surfaces.inProcess, "all", { params: {} })
+							yield* standingOn(surfaces.inProcess, "all", { params: {}, facts: {} })
 							const subscriptions = yield* Effect.forEach(texts, (tag) =>
-								Effect.map(register("tagged", { params: { tag } }), (registration) => ({
+								Effect.map(register("tagged", { params: { tag }, facts: {} }), (registration) => ({
 									tag,
 									registration
 								}))
@@ -142,7 +142,7 @@ export const aStoredTextsLiveReadersHearTheCommitThatWritesItByteForByteALeading
 								params: {},
 								facts: { insert: { Note: Arr.map(texts, (tag, id) => ({ id, tag })) } }
 							})
-							const probe = yield* register(probeAtMember, { params: { id: 1 } })
+							const probe = yield* register(probeAtMember, { params: { id: 1 }, facts: {} })
 							yield* commitDirectly(writer, [fenceStatement(installed.plan, 1)])
 							yield* marked(probe)
 							for (const { tag, registration } of subscriptions) {
@@ -158,14 +158,15 @@ export const aStoredTextsLiveReadersHearTheCommitThatWritesItByteForByteALeading
 									`the subscription of ${Formatter.format(tag)} turned to a value`
 								)
 								const once = yield* surfaces.inProcess.once("tagged", {
-									params: { tag }
+									params: { tag },
+									facts: {}
 								})
 								assert.ok(
 									sameKeyed(turned, once),
 									`the subscription of ${Formatter.format(tag)} holds ${printKeyed(turned)}, the served read ${printKeyed(once)}`
 								)
 							}
-							const all = yield* surfaces.inProcess.once("all", { params: {} })
+							const all = yield* surfaces.inProcess.once("all", { params: {}, facts: {} })
 							const stored = Arr.flatMap(Arr.fromIterable(all), (row) =>
 								"tag" in row && typeof row.tag === "string" ? [row.tag] : []
 							)

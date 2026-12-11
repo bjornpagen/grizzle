@@ -759,14 +759,18 @@ const runOpen = (r: Workspace, model: Model) =>
 			generated.version === 2
 				? withLayer(
 						Db.open(servedV2.roles.reader, {}).pipe(
-							Effect.flatMap((db) => oneOf(db.workload.customer.once({ params: { id: id(1) } }))),
+							Effect.flatMap((db) =>
+								oneOf(db.workload.customer.once({ params: { id: id(1) }, facts: {} }))
+							),
 							Effect.scoped
 						),
 						servedSourcedLayer(decoderOf, servedConfigOf(connection, servedV2))
 					).pipe(bounded)
 				: withLayer(
 						Db.open(servedV1.roles.reader, {}).pipe(
-							Effect.flatMap((db) => oneOf(db.workload.customer.once({ params: { id: id(1) } }))),
+							Effect.flatMap((db) =>
+								oneOf(db.workload.customer.once({ params: { id: id(1) }, facts: {} }))
+							),
 							Effect.scoped
 						),
 						servedSourcedLayer(decoderOf, servedConfigOf(connection, servedV1))

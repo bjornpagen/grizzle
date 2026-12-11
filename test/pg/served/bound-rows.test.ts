@@ -155,13 +155,16 @@ export const aRelationParameterBoundToAHigherLevelsQueryReadsItsRowsInTheLowerLe
 										const loaded = yield* loadWithTables(world.programs)
 										const call = (name: string) => memberCalls(db, member(loaded.members, name))
 										const sittings = yield* readOnce(call("sittingsOf"))({
-											params: { child: c.child }
+											params: { child: c.child },
+											facts: {}
 										})
 										const bound = yield* readOnce(call("openBound"))({
-											params: { child: c.child }
+											params: { child: c.child },
+											facts: {}
 										})
 										const fed = yield* readOnce(call("openFed"))({
-											params: { sittings }
+											params: { sittings },
+											facts: {}
 										})
 										const visit = ["child", "stage", "k"] as const
 										assert.deepEqual(

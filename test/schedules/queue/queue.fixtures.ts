@@ -332,7 +332,8 @@ export const runRace = (
 												from: digest(write.from),
 												fromSeat: Q.toSeatNo(write.fromSeat),
 												now: toInstant(race.time.now)
-											}
+											},
+											facts: {}
 										})
 									)
 									if (Option.isNone(picked)) {

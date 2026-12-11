@@ -369,8 +369,7 @@ const factsWords = (facts: ReadonlyArray<WireFacts<ServedLeaf>>): string => {
 
 /**
  * A request body's description, read off its program's input (live/shape.ts WireInput): how many parameters its
- * program declares, and the facts its ChangeSet's array members take from the call counted by op, or a page's window,
- * a read taking no facts;
+ * program declares, and the facts its ChangeSet's array members take from the call counted by op, or a page's window;
  * their names are its schema's and its operation's description's.
  */
 const inputDescription = (input: WireInput<ServedLeaf>): string => {
@@ -379,10 +378,8 @@ const inputDescription = (input: WireInput<ServedLeaf>): string => {
 	switch (input.kind) {
 		case "call":
 			return `The call's input: ${params}; ${factsWords(input.facts)}.`
-		case "read":
-			return `The call's input: ${params}.`
 		case "window":
-			return `The call's input: ${params}; and the window of its page, an anchor and a size.`
+			return `The call's input: ${params}; no facts; and the window of its page, an anchor and a size.`
 	}
 }
 

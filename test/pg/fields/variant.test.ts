@@ -100,7 +100,9 @@ export const aVariantRoundTrips = property.explore(space, {
 							"each cell's cases term is its arm's branch over its arm's fields"
 						)
 						const probe = defined(cells[0], "a cell").value
-						const equal = yield* listedRows(db.workload.equalTo.once({ params: { value: probe } }))
+						const equal = yield* listedRows(
+							db.workload.equalTo.once({ params: { value: probe }, facts: {} })
+						)
 						assert.deepEqual(
 							Arr.map(equal, (row) => row.id),
 							Arr.map(
@@ -109,7 +111,9 @@ export const aVariantRoundTrips = property.explore(space, {
 							),
 							"a variant parameter equals exactly the cells the reference model holds equal"
 						)
-						const made = yield* listedRows(db.workload.made.once({ params: { x: cells.length } }))
+						const made = yield* listedRows(
+							db.workload.made.once({ params: { x: cells.length }, facts: {} })
+						)
 						assert.deepEqual(
 							Arr.map(made, (row) => row.value),
 							[{ tag: "point", x: cells.length, y: 70 }],
@@ -593,7 +597,7 @@ export const aVariantsEqualityIsItsIdentity = property.explore(identitySpace, {
 							c.note("two cells of NaN grouped as one")
 						}
 						const [negation] = yield* listedRows(
-							db.workload.negations.once({ params: { x: d.ratio } })
+							db.workload.negations.once({ params: { x: d.ratio }, facts: {} })
 						)
 						const one = Sha256.equals(
 							defined(negation, "one row").plain,
@@ -682,7 +686,9 @@ export const anExactIntegersImageIsItsValue = property.explore(exactGen, {
 					const o = yield* openedIn(Variants, {}, variantsInstall, taken)
 					yield* Effect.gen(function* () {
 						const db = yield* Db.open(o.served.login.roles.app, {})
-						const [wide] = yield* listedRows(db.workload.wideImage.once({ params: { x } }))
+						const [wide] = yield* listedRows(
+							db.workload.wideImage.once({ params: { x }, facts: {} })
+						)
 						assert.equal(
 							Sha256.toHex(defined(wide, "one row").image),
 							exactImageOf(x),
@@ -698,7 +704,9 @@ export const anExactIntegersImageIsItsValue = property.explore(exactGen, {
 							c.note("an integer of 825 digits")
 						}
 						if (x < narrowBound && x > -narrowBound) {
-							const [narrow] = yield* listedRows(db.workload.narrowImage.once({ params: { x } }))
+							const [narrow] = yield* listedRows(
+								db.workload.narrowImage.once({ params: { x }, facts: {} })
+							)
 							assert.ok(
 								Sha256.equals(defined(narrow, "one row").image, defined(wide, "one row").image),
 								"one integer takes one image under numeric(30, 0) and numeric(825, 0)"

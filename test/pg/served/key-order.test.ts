@@ -76,7 +76,7 @@ export const aDeclaredCallReceivesEachArgumentByItsNameAndARowEachValueByItsFiel
 									const loaded = yield* loadWithTables(served.programs)
 									const run = member(loaded.members, "run")
 									const answered = yield* Effect.result(
-										readOnce(memberCalls(db, run))({ params: {} })
+										readOnce(memberCalls(db, run))({ params: {}, facts: {} })
 									)
 									if (Result.isFailure(answered)) {
 										return assert.fail(`the program answers: ${Formatter.format(answered.failure)}`)

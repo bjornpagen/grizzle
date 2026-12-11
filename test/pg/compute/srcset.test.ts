@@ -124,7 +124,7 @@ export const aSrcsetsImageCandidatesAndTrailAreTheHtmlStandardsAndSpellTheText =
 										noneModel(c.texts),
 										`the texts of no image candidate, of ${where}`
 									)
-									const param = { params: { text: c.text } }
+									const param = { params: { text: c.text }, facts: {} }
 									const paramCandidates = yield* db.workload.param.once(param)
 									const paramTrail = yield* db.workload.paramTrail.once(param)
 									assert.deepEqual(

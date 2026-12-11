@@ -62,7 +62,7 @@ export const aRegionReadsAFoldOncePerRowOnlyWhereOneRowComesBeforeItElseOncePerD
 								const at = Formatter.format(c)
 								switch (c.kind) {
 									case "a row in hand": {
-										const input = { params: { id: 1 } }
+										const input = { params: { id: 1 }, facts: {} }
 										const rows = yield* db.workload.byOwner.once(input)
 										const executed = yield* db.workload.byOwner.explainAnalyze(input)
 										assert.equal(rows.size, 1, `${at}: the owner's document's count`)
@@ -78,7 +78,7 @@ export const aRegionReadsAFoldOncePerRowOnlyWhereOneRowComesBeforeItElseOncePerD
 										break
 									}
 									case "rows that repeat a document": {
-										const input = { params: { item: 1 } }
+										const input = { params: { item: 1 }, facts: {} }
 										const rows = yield* db.workload.byPins.once(input)
 										const executed = yield* db.workload.byPins.explainAnalyze(input)
 										assert.equal(rows.size, c.pins, `${at}: each pin's document's count`)
@@ -90,7 +90,7 @@ export const aRegionReadsAFoldOncePerRowOnlyWhereOneRowComesBeforeItElseOncePerD
 										break
 									}
 									case "rows of distinct documents": {
-										const input = { params: { item: 3 } }
+										const input = { params: { item: 3 }, facts: {} }
 										const rows = yield* db.workload.unflaggedByPins.once(input)
 										const executed = yield* db.workload.unflaggedByPins.explainAnalyze(input)
 										assert.equal(

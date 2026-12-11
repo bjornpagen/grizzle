@@ -192,7 +192,8 @@ export const attachedCase = (c: AttachedCase) =>
 			facts: { insert: shelvesFacts(c.facts) }
 		})
 		const found = yield* readOnce(member(served, "found"))({
-			params: { shelf: shelfId }
+			params: { shelf: shelfId },
+			facts: {}
 		})
 		const owner = ownerValues(c.shape)
 		yield* writeOnce(member(served, "keep"))({
@@ -201,7 +202,7 @@ export const attachedCase = (c: AttachedCase) =>
 				insert: recordsFacts(at.level, at.kept)(Arr.map(found, (row) => [owner, row] as const))
 			}
 		})
-		const back = yield* readOnce(member(served, "back"))({ params: owner })
+		const back = yield* readOnce(member(served, "back"))({ params: owner, facts: {} })
 		const difference = exactValue.diff(back, found)
 		if (Option.isSome(difference)) {
 			return yield* new AttachedDisagreed({

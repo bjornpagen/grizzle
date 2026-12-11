@@ -126,7 +126,7 @@ export const timeWallOnPostgreSQL19EveryProbesWallClockIsTheTzifReferencesOverTh
 							}
 						}
 					})
-					const walls = yield* readOnce(member(served, "walls"))({ params: {} })
+					const walls = yield* readOnce(member(served, "walls"))({ params: {}, facts: {} })
 					const byId = new Map(
 						Arr.map(Arr.fromIterable(walls), (row) => [row["id"], row["wall"]] as const)
 					)
@@ -301,7 +301,7 @@ export const timeEpochDayAndDateOfEpochDayOnPostgreSQL19AndTheHostAreHinnantsDay
 						params: {},
 						facts: { insert: { Days: rows } }
 					})
-					const read = yield* readOnce(member(served, "days"))({ params: {} })
+					const read = yield* readOnce(member(served, "days"))({ params: {}, facts: {} })
 					const stored = new Map(
 						Arr.map(Arr.fromIterable(read), (row) => [row["day"], row] as const)
 					)

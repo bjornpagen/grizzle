@@ -875,7 +875,7 @@ export const nullCase = (nc: NullCase, notes: Case<Feature>) =>
 				)
 				const reads = yield* serve(readPrograms)
 				const collect = (served: ReadonlyMap<string, OnceCalls>, name: string) =>
-					readOnce(member(served, name))({ params: {} })
+					readOnce(member(served, name))({ params: {}, facts: {} })
 				const filtered = yield* collect(reads, "filtered")
 				const grouped = yield* collect(reads, "grouped")
 				const whole = yield* collect(reads, "whole")

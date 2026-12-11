@@ -125,7 +125,7 @@ export const client = Result.getOrThrow(
 export const projectTasks = (token: string, project: string) =>
 	Effect.gen(function* () {
 		const db = yield* gRuntime.Db.open(TrackerServed.roles.teammate, { token })
-		return yield* db.workload.openTasks.once({ params: { project } })
+		return yield* db.workload.openTasks.once({ params: { project }, facts: {} })
 	})
 
 export const tokenless =
@@ -164,6 +164,7 @@ export const calls = (workspace: string) =>
 		const db = yield* gRuntime.Db.open(UsageServed.roles.analyst, {})
 		const first = yield* db.workload.callLog.once({
 			params: { workspace },
+			facts: {},
 			window: { anchor: { kind: "start" }, size: 50 }
 		})
 		const ends = first.ends
@@ -172,6 +173,7 @@ export const calls = (workspace: string) =>
 		}
 		const next = yield* db.workload.callLog.once({
 			params: { workspace },
+			facts: {},
 			window: { anchor: { kind: "after", key: ends.last.key }, size: 50 }
 		})
 		return [...first, ...next]

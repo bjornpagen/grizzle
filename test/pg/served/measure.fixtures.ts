@@ -92,10 +92,11 @@ export const gradeOf = (count: number) =>
 	}) as const
 
 /** The call reading learner 1's grades. */
-export const gradesOf = { params: { child: 1 } } as const
+export const gradesOf = { params: { child: 1 }, facts: {} } as const
 
 /** The call reading learner 1's attempts 1 to `count`, each by its key. */
 export const wantedOf = (count: number) =>
 	({
-		params: { wanted: Array.from({ length: count }, (_, at) => ({ child: 1, n: at + 1 })) }
+		params: { wanted: Array.from({ length: count }, (_, at) => ({ child: 1, n: at + 1 })) },
+		facts: {}
 	}) as const

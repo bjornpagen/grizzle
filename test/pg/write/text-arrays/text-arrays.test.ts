@@ -134,7 +134,7 @@ export const carriesEveryTextAWritesSlotsOrAReadsRelationParameterHoldToPostgreS
 									)
 									const echoRows = Arr.map(texts, (body) => ({ body }))
 									const echoes = yield* listedRows(
-										db.workload.echoed.once({ params: { rows: echoRows } })
+										db.workload.echoed.once({ params: { rows: echoRows }, facts: {} })
 									)
 									const echoedLiteral = yield* literal(Arr.dedupe(texts))
 									assert.deepEqual(

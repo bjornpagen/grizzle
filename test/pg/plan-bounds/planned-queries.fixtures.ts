@@ -313,7 +313,7 @@ export const callsOf = (
 		...Arr.map(s.members, (_, at) => ({
 			program: `read${String(at)}`,
 			kind: "read" as const,
-			input: { params: { doc: 1n } },
+			input: { params: { doc: 1n }, facts: {} },
 			reaches: ["a read" as const]
 		})),
 		{
@@ -321,6 +321,7 @@ export const callsOf = (
 			kind: "read" as const,
 			input: {
 				params: { doc: 1n },
+				facts: {},
 				window: { anchor: { kind: "start" }, size: 2 }
 			},
 			reaches: ["a read" as const, "a paged read" as const]
@@ -330,7 +331,7 @@ export const callsOf = (
 					{
 						program: "readJoin",
 						kind: "read" as const,
-						input: { params: { doc: 1n } },
+						input: { params: { doc: 1n }, facts: {} },
 						reaches: ["a read" as const]
 					}
 				]

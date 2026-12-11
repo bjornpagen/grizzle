@@ -100,7 +100,7 @@ export const aServedChangeSetsSlotsWriteExactlyTheFactsEachCallSuppliesACallLeav
 										facts: plantedFacts(c, plant)
 									}).pipe(writeAnswerOf, Effect.result)
 									const everyRow = (name: string) =>
-										readOnce(memberCalls(db, member(loaded, name)))({ params: {} })
+										readOnce(memberCalls(db, member(loaded, name)))({ params: {}, facts: {} })
 									const storedItems = yield* everyRow("items")
 									const storedLabels = yield* everyRow("labels")
 									const expectedItems = itemsAfter(stored, facts)

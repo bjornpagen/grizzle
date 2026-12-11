@@ -1,3 +1,4 @@
+import type { Stream } from "effect"
 import type { Delivered, Delivery, FieldHost, RowDecoder } from "#compiler/core/decoder.ts"
 import type { Direction } from "#compiler/core/order.ts"
 import type { Built, Delivering, phantom, Phantom } from "#compiler/core/phantom.ts"
@@ -24,7 +25,6 @@ import type {
 	ParamsContribution,
 	ParamType,
 	Refusal,
-	RelationParamType,
 	RequireBound,
 	SchemaSource,
 	Simplify,
@@ -442,7 +442,7 @@ export type WithChild<Head, Name extends string, CH, D extends Delivery> = Simpl
  * relation-valued term (RelationBindings).
  */
 type BindingsFor<P> = {
-	readonly [K in keyof P]: P[K] extends RelationParamType<infer Row>
+	readonly [K in keyof P]: P[K] extends ReadonlyArray<infer Row> | Stream.Stream<infer Row>
 		? Source<Row>
 		: P[K] extends ParamType<infer D, infer Sql, infer L>
 			? Meets<D, Sql> | LiteralOf<L>
@@ -457,7 +457,7 @@ type BindingsFor<P> = {
  */
 type RelationBindings<B, P, S> = {
 	readonly [K in keyof B]: K extends keyof P
-		? P[K] extends RelationParamType<infer Row>
+		? P[K] extends ReadonlyArray<infer Row> | Stream.Stream<infer Row>
 			? RelationTerm<B[K], Row, S>
 			: unknown
 		: unknown
@@ -521,7 +521,7 @@ export type BoundOver<S, B, P> = HighestLevel<
 			S,
 			{
 				[K in keyof B]-?: K extends keyof P
-					? P[K] extends { readonly kind: "relation" }
+					? P[K] extends ReadonlyArray<unknown> | Stream.Stream<unknown>
 						? LevelOfSource<B[K]>
 						: never
 					: never

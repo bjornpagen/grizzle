@@ -73,7 +73,6 @@ export type {
 	KeyRead,
 	NoInput,
 	OutcomeOf,
-	ReadInput,
 	RowOf,
 	ServedArrays,
 	ServedInput,

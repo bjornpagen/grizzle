@@ -23,7 +23,7 @@ const noWitness: RoleWitness<WireScalar> = []
 const readWire = (shape: Exclude<Shape, "write">): MemberWire => ({
 	shape,
 	fields: ["id"],
-	input: { kind: "read", params: [] },
+	input: { kind: "call", params: [], facts: [] },
 	record: [
 		[
 			{ name: "id", field: { kind: "scalar", scalar: { carrier: "int4" } } },

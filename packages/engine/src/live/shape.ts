@@ -24,7 +24,6 @@ import {
 	failures,
 	inputCauses,
 	inputShapes,
-	parameterFaults,
 	servedSources,
 	type Shape,
 	type ShapeAnswers,
@@ -114,7 +113,7 @@ export type WireFacts<L> = {
 	readonly levels: NonEmptyReadonlyArray<WireLevel<L>>
 }
 
-/** A ChangeSet's input: its parameters and facts, both always present, `{}` where none. */
+/** A call's input: its parameters and facts, both always present, `{}` where none. */
 export type WireCall<L> = {
 	readonly kind: "call"
 	readonly params: ReadonlyArray<WireParam<L>>
@@ -122,20 +121,16 @@ export type WireCall<L> = {
 }
 
 /**
- * A read's input: its parameters, `{}` where none (`read`); or a paged read's parameters and window (`window`), its
- * anchor's key read by `key`, the program's key columns in key order, each held by every heading, as a page orders by
- * fields its heading groups share. A read takes no facts.
+ * A program's input: a call's (WireCall); or a paged read's parameters and window, its anchor's key read by `key`, the
+ * program's key columns in key order, each held by every heading, as a page orders by fields its heading groups share.
  */
-export type WireReadInput<L> =
-	| { readonly kind: "read"; readonly params: ReadonlyArray<WireParam<L>> }
+export type WireInput<L> =
+	| WireCall<L>
 	| {
 			readonly kind: "window"
 			readonly params: ReadonlyArray<WireParam<L>>
 			readonly key: ReadonlyArray<WireColumn<L>>
 	  }
-
-/** A program's input: a ChangeSet's (WireCall) or a read's (WireReadInput). */
-export type WireInput<L> = WireCall<L> | WireReadInput<L>
 
 /**
  * A relation a refusal's witness may name, in the words the role states its facts in (the relation's own, or the query
@@ -165,7 +160,7 @@ export type MemberShape<L> =
 	| {
 			readonly shape: Exclude<Shape, "write">
 			readonly fields: KeyFields
-			readonly input: WireReadInput<L>
+			readonly input: WireInput<L>
 			readonly record: WireRecord<L>
 			readonly key: ReadonlyArray<WireKeyColumn<L>>
 	  }
@@ -238,18 +233,14 @@ const mapCall = <L, M>(call: WireCall<L>, f: (leaf: L) => M): WireCall<M> => ({
 	}))
 })
 
-const mapInput = <L, M>(input: WireReadInput<L>, f: (leaf: L) => M): WireReadInput<M> => {
-	switch (input.kind) {
-		case "read":
-			return { kind: "read", params: mapParams(input.params, f) }
-		case "window":
-			return {
+const mapInput = <L, M>(input: WireInput<L>, f: (leaf: L) => M): WireInput<M> =>
+	input.kind === "call"
+		? mapCall(input, f)
+		: {
 				kind: "window",
 				params: mapParams(input.params, f),
 				key: input.key.map((column) => mapColumn(column, f))
 			}
-	}
-}
 
 /** A role's witness, its leaves mapped by `f`: the document's leaves to the codecs' (live/member.ts roleWire). */
 export const mapWitness = <L, M>(witness: RoleWitness<L>, f: (leaf: L) => M): RoleWitness<M> =>
@@ -504,9 +495,8 @@ const windowSchema = <L>(
 }
 
 /**
- * The JSON Schema of a program's input: a ChangeSet's `{ params, facts }`, a read's `{ params }`, or a page's
- * `{ params, window }`, and the schemas it references by name (ReferencingSchema), each a nesting fact's level, named
- * after `name`, the program's.
+ * The JSON Schema of a program's input: `{ params, facts }`, or a page's `{ params, facts: {}, window }`, and the schemas
+ * it references by name (ReferencingSchema), each a nesting fact's level, named after `name`, the program's.
  */
 export const inputSchema = <L>(
 	input: WireInput<L>,
@@ -514,27 +504,23 @@ export const inputSchema = <L>(
 	leaf: (l: L) => WireSchema,
 	reference: SchemaReference
 ): ReferencingSchema => {
-	switch (input.kind) {
-		case "read":
-			return { schema: closedObject([["params", paramsSchema(input.params, leaf)]]), named: [] }
-		case "window":
-			return {
-				schema: closedObject([
-					["params", paramsSchema(input.params, leaf)],
-					["window", windowSchema(input.key, leaf)]
-				]),
-				named: []
-			}
-		case "call": {
-			const facts = factsSchema(input.facts, name, leaf, reference)
-			return {
-				schema: closedObject([
-					["params", paramsSchema(input.params, leaf)],
-					["facts", facts.schema]
-				]),
-				named: facts.named
-			}
+	if (input.kind === "window") {
+		return {
+			schema: closedObject([
+				["params", paramsSchema(input.params, leaf)],
+				["facts", closedObject([])],
+				["window", windowSchema(input.key, leaf)]
+			]),
+			named: []
 		}
+	}
+	const facts = factsSchema(input.facts, name, leaf, reference)
+	return {
+		schema: closedObject([
+			["params", paramsSchema(input.params, leaf)],
+			["facts", facts.schema]
+		]),
+		named: facts.named
 	}
 }
 
@@ -791,7 +777,7 @@ const inputReasonSchema: WireSchema = {
 					oneOf: [
 						closedObject([["kind", { type: "string", enum: [...inputShapes] }]]),
 						closedObject([
-							["kind", { enum: [...parameterFaults] }],
+							["kind", { const: "undeclared" }],
 							["program", { type: "string" }],
 							["parameter", { type: "string" }]
 						])

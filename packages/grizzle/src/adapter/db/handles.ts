@@ -33,14 +33,7 @@ import {
 	dbReadSla,
 	type ServedDbContext
 } from "#adapter/db/context.ts"
-import {
-	type CallInput,
-	callInput,
-	noFacts,
-	type ReadCallInput,
-	readCallInput,
-	windowedInput
-} from "#adapter/db/input.ts"
+import { type CallInput, callInput, noFacts, windowedInput } from "#adapter/db/input.ts"
 import { after, type CallDeadline, type ReadSla, type Sla } from "#adapter/deadline.ts"
 import { toResult } from "#adapter/engine.ts"
 import {
@@ -270,9 +263,13 @@ const programCall = (
 /** The refusal of an input at the boundary, as a read's. */
 const refusedRead = (reason: CallInputRefused): ReadFailure => new ReadFailure({ reason })
 
-/** A read or key member's input: its parameters. */
-const readInput = (input: unknown): Effect.Effect<ReadCallInput, ReadError> =>
-	readCallInput(input).pipe(Effect.fromResult, Effect.mapError(refusedRead))
+/** A read or key member's input: its parameters, and no facts. */
+const readInput = (input: unknown): Effect.Effect<CallInput, ReadError> =>
+	callInput(input).pipe(
+		Result.flatMap((read) => Result.map(noFacts(read.facts), () => read)),
+		Effect.fromResult,
+		Effect.mapError(refusedRead)
+	)
 
 /** The read member `name`'s call (programCall) from its input. */
 const parseRead =
@@ -306,10 +303,12 @@ const parseWindow =
 		Effect.gen(function* () {
 			const given = yield* windowedInput(input).pipe(
 				Result.flatMap((windowed) =>
-					Result.map(windowCall(windowed.window, page.runtime.anchors), (call) => ({
-						params: windowed.params,
-						call
-					}))
+					Result.flatMap(noFacts(windowed.facts), () =>
+						Result.map(windowCall(windowed.window, page.runtime.anchors), (call) => ({
+							params: windowed.params,
+							call
+						}))
+					)
 				),
 				Effect.fromResult,
 				Effect.mapError(refusedRead)

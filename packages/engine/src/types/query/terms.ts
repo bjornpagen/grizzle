@@ -1,3 +1,4 @@
+import type { Stream } from "effect"
 import type { Column, Decoded, FieldHost } from "#compiler/core/decoder.ts"
 import type {
 	built,
@@ -34,7 +35,6 @@ import type {
 	OneBaseCarrier,
 	ParamOrigin,
 	Refusal,
-	RelationParamType,
 	Retyped,
 	Source,
 	SourceOrigin,
@@ -131,14 +131,16 @@ export interface Producer<
  * reads a finished row whatever helper wrote the heading.
  */
 export interface ParamSource<Name extends string, C, Row = ParamRow<C>>
-	extends Source<Row, { readonly [K in Name]: RelationParamType<Row> }>, Headed<C> {}
+	extends
+		Source<Row, { readonly [K in Name]: ReadonlyArray<Row> | Stream.Stream<Row> }>,
+		Headed<C> {}
 
 /**
  * The facts a relation parameter of heading C takes (ParamSource): FactOfFields<C>'s keys and host values. Each field's
  * host value is read off C by key into a record of its own, and the records are joined into one, so the row holds the
  * fields' types but not C (ParamSource). Equal records are one type, so headings of equal host values give one row,
  * and rules that read a relation parameter under them contribute one entry to a parameter map, where rows built over
- * each heading would be two invariant rows of one entry, which no argument meets (core/phantom.ts ArgumentOf).
+ * each heading would intersect to a union of every choice of an array or a Stream of each.
  */
 type ParamRow<C> =
 	UnionToIntersection<

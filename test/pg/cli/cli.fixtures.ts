@@ -163,7 +163,9 @@ export const roundTrip = (dir: string, name: string, fixture: Fixture, n: number
 			)
 			assert.equal(outcome._tag, "accepted")
 			const row = yield* Db.open(s.login.roles.reader, {}).pipe(
-				Effect.flatMap((db) => oneRowOf(db.workload.customer.once({ params: { id: id(n) } }))),
+				Effect.flatMap((db) =>
+					oneRowOf(db.workload.customer.once({ params: { id: id(n) }, facts: {} }))
+				),
 				Effect.scoped,
 				withLayer(s.layer)
 			)
@@ -188,7 +190,9 @@ export const roundTrip = (dir: string, name: string, fixture: Fixture, n: number
 		)
 		assert.equal(outcome._tag, "accepted")
 		const row = yield* Db.open(l.login.roles.reader, {}).pipe(
-			Effect.flatMap((db) => oneRowOf(db.workload.customer.once({ params: { id: id(n) } }))),
+			Effect.flatMap((db) =>
+				oneRowOf(db.workload.customer.once({ params: { id: id(n) }, facts: {} }))
+			),
 			Effect.scoped,
 			withLayer(l.layer)
 		)

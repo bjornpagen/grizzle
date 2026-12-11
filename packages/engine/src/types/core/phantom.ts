@@ -16,7 +16,7 @@
  *    first included, since the Description records its descriptor. Each Rule method intersects the maps of its operands into
  *    `Rule<S, P>`, find carries P into Finished, and QueryBuilder.rule into `Query<S, Head, Ev, P>`;
  *    ParamsOf<Q> reads it back. A relation parameter, `r.relation(name, heading)`, is a ParamSource whose matching
- *    contributes `{ name: RelationParamType<Row> }`, its argument an array or a Stream of Row (ArgumentOf). A parameterized query is
+ *    contributes `{ name: ReadonlyArray<Row> | Stream<Row> }`. A parameterized query is
  *    matched only through Q.bind: match refuses a source whose `params` is nonempty, bind refuses one bound to a
  *    relation parameter the same way, and bind requires every parameter and passes outer parameters through at the
  *    inner parameter's type. A ChangeSet's parameters are one namespace, so ChangeSet.bind closes the ones it names
@@ -24,8 +24,7 @@
  *    namespace, each the one parameter of its name at one type. Query, Ordered and ChangeSet also carry P invariantly (`paramsInvariant`), so a value that
  *    needs parameters never passes for one that needs none, which is what a bound ChangeSet and match's refusal rely
  *    on. Compatible uses of one name unify by intersection, so incompatible uses leave a parameter no value can
- *    satisfy: each entry is tagged by its kind, so a scalar and a relation use of one name intersect to never, and two
- *    headings of one relation parameter hold no one row (ArgumentOf), as check/params.ts refuses both.
+ *    satisfy.
  *
  * 2. Origin brands. `v(Task, "task").id` is `Term<Uuid, unknown, Origin<"Task", "id", "task">>`: every variable names
  *    the relation and field it came from and its scope, the name v was given, so two scopes of one relation are two
@@ -1010,42 +1009,20 @@ export type ParamsOfEach<Xs> = Xs extends readonly [infer H, ...infer Rest]
 		: unknown
 
 /**
- * A scalar parameter's entry in a parameter map, `kind` scalar: the type `param(name, descriptor)` declared it at, the
- * descriptor's domain D, the identity a term binding it meets (Meets), its SQL type Sql, and its language L, every
- * value of its type, which a JavaScript value binding it and the argument a caller passes for it are one of. Two uses
- * of one name intersect: their languages intersect, two SQL types leave the entry never, which no argument satisfies,
- * and so does a relation parameter of the name (RelationParamType), whose kind is another. A phantom: no runtime value
- * has this type, and a caller passes the language's value (ParamArg).
+ * A scalar parameter's entry in a parameter map: the type `param(name, descriptor)` declared it at, the descriptor's
+ * domain D, the identity a term binding it meets (Meets), its SQL type Sql, and its language L, every value of its
+ * type, which a JavaScript value binding it and the argument a caller passes for it are one of. Two uses of one name
+ * intersect: their languages intersect, and two SQL types leave the entry never, which no argument satisfies. A
+ * phantom: no runtime value has this type, and a caller passes the language's value (ParamArg).
  */
 export interface ParamType<in out D, out Sql extends SqlTag, out L = D> {
-	readonly kind: "scalar"
 	readonly domain: Invariant<D>
 	readonly sql: Sql
 	readonly language: L
 }
 
-/**
- * A relation parameter's entry in a parameter map, `kind` relation, `r.relation(name, heading)`'s: its rows Row, held
- * invariantly, so two uses of one name at two headings meet no argument (ArgumentOf), and a scalar parameter of the
- * name, whose kind is another, leaves the entry never. A phantom, as ParamType is.
- */
-export interface RelationParamType<in out Row> {
-	readonly kind: "relation"
-	readonly rows: Invariant<Row>
-}
-
-/**
- * What a caller passes for a parameter map's entry: a scalar parameter's language; a relation parameter's facts, an
- * array of its rows or a Stream of them with no error or requirement channel, where every use of the name states one
- * heading, and never where two do, whose entry no one Row is exactly (an intersection of two invariant rows).
- */
-export type ArgumentOf<X> = X extends { readonly kind: "scalar"; readonly language: infer L }
-	? L
-	: X extends RelationParamType<infer Row>
-		? [RelationParamType<Row>] extends [X]
-			? ReadonlyArray<Row> | Stream.Stream<Row>
-			: never
-		: never
+/** What a caller passes for a parameter map's entry: a scalar parameter's language, a relation parameter's facts. */
+export type ArgumentOf<X> = X extends { readonly language: infer L } ? L : X
 
 /**
  * A scalar's host value that is no record: a text, a number, an exact number or an amount, a vector, bytes (a digest's
@@ -1074,7 +1051,7 @@ export type ParamValue =
 	| RangeValue<number>
 	| RangeValue<bigint>
 	| ReadonlyArray<unknown>
-	| Stream.Stream<unknown>
+	| Stream.Stream<unknown, unknown>
 
 /** A program's parameter values by name, as the runtime takes them from the typed Db boundary. */
 export interface ParamMap {
@@ -1091,17 +1068,31 @@ export interface ParamMap {
 export type NoParamsArg = { readonly [key: string]: never }
 
 /**
- * The argument a program's parameter map P is bound with: under every parameter's name its argument (ArgumentOf), which
- * every call states, a scalar parameter's value of its language and a relation parameter's facts, `[]` for none (the
- * runtime refuses a parameter left out, adapter/reader/params.ts readParams); a parameterless program's, NoParamsArg,
- * so `42`, `"x"`, `[1]` and `{ extra: 1 }` are refused as an extra key is refused for a program that has parameters.
- * Each argument is a ParamValue, which the last member states by construction, so the runtime takes every argument as a
- * ParamMap: a Stream relation parameter is a Stream with no error or requirement because the program's type says so,
- * never because a run-time check claims it.
+ * The argument a program's parameter map P is bound with: each scalar parameter's value of its language, which every
+ * call supplies; each relation parameter's facts, a key the argument may leave out, which holds no facts, as a fact
+ * array a call's facts leave out does (adapter/reader/params.ts readParams); a parameterless program's, NoParamsArg, so
+ * `42`, `"x"`, `[1]` and `{ extra: 1 }` are refused as an extra key is refused for a program that has parameters. The
+ * argument is an object, its first member: a program whose every parameter is a relation's has a map of optional keys
+ * alone, which a number would satisfy. Each argument is a ParamValue, which the last member states by construction, so
+ * the runtime takes every argument as a ParamMap: a Stream relation parameter is a Stream with no requirement because
+ * the program's type says so, never because a run-time check claims it.
  */
 export type ParamArg<P> = [keyof P] extends [never]
 	? NoParamsArg
-	: { readonly [K in keyof P]: ArgumentOf<P[K]> } & { readonly [K in keyof P]: ParamValue }
+	: object & {
+			readonly [K in keyof P as K extends ScalarKeys<P> ? K : never]: ArgumentOf<P[K]>
+		} & {
+			readonly [K in keyof P as K extends ScalarKeys<P> ? never : K]?: ArgumentOf<P[K]>
+		} & { readonly [K in keyof P]?: ParamValue }
+
+/**
+ * The keys of a parameter map P that name scalar parameters, each entry a ParamType with its language; every other key
+ * names a relation parameter, its entry its facts. An entry two uses left never is a scalar one, which no argument
+ * satisfies.
+ */
+type ScalarKeys<P> = {
+	[K in keyof P]-?: P[K] extends { readonly language: unknown } ? K : never
+}[keyof P]
 
 /**
  * Whether a parameter argument A names only the parameters of its program's map P: the runtime reads a parameter map

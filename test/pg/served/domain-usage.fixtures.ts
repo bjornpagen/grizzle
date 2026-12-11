@@ -130,7 +130,8 @@ export const domainUsageCase = (call: Call, c: Case<DomainUsageFeature>) =>
 		})
 		if (call === "a read by refined and closed id parameters") {
 			const rows = yield* readOnce(member(served, "read"))({
-				params: { n: 5, tier: "Pro" }
+				params: { n: 5, tier: "Pro" },
+				facts: {}
 			})
 			assert.equal(rows.length, 1, "the read finds the note put")
 		}

@@ -88,13 +88,16 @@ export const aSearchWhoseQueryVectorIsAStoredItemsByItsKeyAnswersWhatReadingTheI
 								for (const probe of c.probes) {
 									const at = `${Formatter.format(c.population)} at ${Formatter.format(probe)}`
 									const keyed = yield* db.workload.fromItem.once({
-										params: { item: probe.item, catalog: probe.catalog }
+										params: { item: probe.item, catalog: probe.catalog },
+										facts: {}
 									})
 									const joined = yield* db.workload.sameCatalog.once({
-										params: { item: probe.item }
+										params: { item: probe.item },
+										facts: {}
 									})
 									const [row, ...more] = yield* db.workload.itemRow.once({
-										params: { item: probe.item }
+										params: { item: probe.item },
+										facts: {}
 									})
 									assert.equal(more.length, 0, `${at}: an item's key reads one row at most`)
 									if (row === undefined) {
@@ -113,7 +116,8 @@ export const aSearchWhoseQueryVectorIsAStoredItemsByItsKeyAnswersWhatReadingTheI
 										k.note("a stored item")
 										const byVector = (catalog: number) =>
 											db.workload.byVector.once({
-												params: { vector: row.embedding, catalog, k: take }
+												params: { vector: row.embedding, catalog, k: take },
+												facts: {}
 											})
 										const expected = yield* byVector(probe.catalog)
 										const ownCatalog = yield* byVector(row.catalog)
@@ -133,7 +137,8 @@ export const aSearchWhoseQueryVectorIsAStoredItemsByItsKeyAnswersWhatReadingTheI
 										}
 									}
 									const executed = yield* db.workload.fromItem.explainAnalyze({
-										params: { item: probe.item, catalog: probe.catalog }
+										params: { item: probe.item, catalog: probe.catalog },
+										facts: {}
 									})
 									const scans = hnswScans(o.installed, executed)
 									assert.equal(scans.length, 1, `${at}: one HNSW scan, as its advice carries`)
@@ -230,7 +235,8 @@ export const aRecordOfReadsAnswersOneRowHoldingEachReadsOwnAnswerTheSearchsCandi
 											"nearest.catalog": probe.catalog,
 											"seen.learner": probe.learner,
 											"item.item": probe.item
-										}
+										},
+										facts: {}
 									}
 									const [record, ...more] = yield* db.workload.reads.once(input)
 									assert.equal(more.length, 0, `${at}: a record is one row`)
@@ -238,13 +244,16 @@ export const aRecordOfReadsAnswersOneRowHoldingEachReadsOwnAnswerTheSearchsCandi
 										return assert.fail(`${at}: a record is one row, not none`)
 									}
 									const nearest = yield* db.workload.fromItem.once({
-										params: { item: probe.item, catalog: probe.catalog }
+										params: { item: probe.item, catalog: probe.catalog },
+										facts: {}
 									})
 									const seen = yield* db.workload.seen.once({
-										params: { learner: probe.learner }
+										params: { learner: probe.learner },
+										facts: {}
 									})
 									const item = yield* db.workload.itemRow.once({
-										params: { item: probe.item }
+										params: { item: probe.item },
+										facts: {}
 									})
 									assert.deepEqual(
 										candidateTexts(record.nearest),

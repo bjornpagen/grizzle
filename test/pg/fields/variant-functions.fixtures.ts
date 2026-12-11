@@ -410,7 +410,7 @@ export const exactArmCase = (w: ExactArmWrite) =>
 				return Option.some(Arr.map(rows, (row): unknown => row.amount))
 			}
 			const answered = yield* db.workload.amountOf
-				.once({ params: { x: Numeric.of(w.value) } })
+				.once({ params: { x: Numeric.of(w.value) }, facts: {} })
 				.pipe(listedRows, Effect.result)
 			if (Result.isSuccess(answered)) {
 				return Option.some(Arr.map(answered.success, (row): unknown => row.amount))

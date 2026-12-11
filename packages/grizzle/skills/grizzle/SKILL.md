@@ -132,9 +132,8 @@ export default g.defineConfig({
   roles, and names queries, ordered queries, ChangeSets and relation keys. Every member is called the same
   way: `once(input)`, its value (a read's keyed list, in its order, its key's where it states none, a write's
   outcome), and `watch(input)`, its events, live
-  for a read; `input` is a read's `{ params }` and a ChangeSet's `{ params, facts }`, each always present, `{}` where
-  the program takes none of one, and a program that takes neither, nor a window, is called with no input at all:
-  `once()`, `watch()`. An ordered query
+  for a read; `input` is `{ params, facts }`, both always present, `{}` where the program takes none of one, and a
+  program that takes neither, nor a window, is called with no input at all: `once()`, `watch()`. An ordered query
   the application pages is the member `paged(query)`, whose input adds `window: { anchor, size }`, the anchor
   `{ kind: "start" }`, `{ kind: "after", key }`, `{ kind: "end" }`, `{ kind: "before", key }` or
   `{ kind: "at", position }`, a key a row's `RowKey` and a position the count of rows before the window (page `n` of
@@ -188,8 +187,8 @@ export default g.defineConfig({
   under each such member's op (`insert`, which `insertAll`'s members are too, `put` or `delete`) and then its
   relation's name one array, typed and checked as that member's own facts, as in
   `once({ params: {}, facts: { put: { Blob: stated }, delete: { Blob: removed } } })`, the record total over the
-  ChangeSet's array members: each one stated, `[]` where the call states none of it, one left out refused; a ChangeSet with no
-  array member's facts are `{}`, and a read takes none. Two array members of one op and one relation in two strata are refused: merge them into one.
+  ChangeSet's array members: each one stated, `[]` where the call states none of it, one left out refused; every other
+  member's facts are `{}`. Two array members of one op and one relation in two strata are refused: merge them into one.
 - Declare the key each family of rows sits under, a sitting, a learner, a package, a workflow's step, as a unit among
   the statements: `unit("Sitting", { number: AssignmentNo }, "keyed")`. Every stored relation whose primary key leads with the
   heading's fields, by name and type, in any order, sits under it, at its level or any above, which states nothing
@@ -602,8 +601,8 @@ back as PostgreSQL's scanner reads it: whitespace, comments and the case of unqu
   writes beside its served file (an edited or ungenerated module); run grizzle generate, which writes the served
   module again; never edit it by hand.
 - `openapi/<login>.json`: a login's OpenAPI 3.2 document, read off its served file alone: one
-  `POST /<login>/<role>/<program>` per program of each role, its request body the program's input (a
-  ChangeSet's `{ params, facts }`, a read's `{ params }`, a paged program's `{ params, window }`), its answer a `text/event-stream` of the program's events, and the
+  `POST /<login>/<role>/<program>` per program of each role, its request body the program's `{ params, facts }`
+  (a paged program's `{ params, facts, window }`), its answer a `text/event-stream` of the program's events, and the
   `grizzle-wire` header naming the wire's digest. `check` holds it to the one its served file gives, byte for byte: the
   login's OpenAPI document differs from the one its served file gives (an ungenerated change); run grizzle generate,
   which writes the OpenAPI document again.

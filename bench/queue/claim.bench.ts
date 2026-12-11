@@ -554,7 +554,7 @@ export default defineGate({
 					Effect.map(
 						(served) =>
 							(params: ParamMap): Effect.Effect<Option.Option<Picked>, PickFailed> =>
-								readOnce(member(served, "pick"))({ params }).pipe(
+								readOnce(member(served, "pick"))({ params, facts: {} }).pipe(
 									oneOf,
 									Effect.mapBoth({
 										onFailure: (error) => new PickFailed({ error }),

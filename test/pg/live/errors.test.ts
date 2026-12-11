@@ -218,7 +218,8 @@ export const aFailingLiveCallEndsWithItsClasssCallErrorWhoseRetryHoldsWhenTheCal
 									case "claims that do not decode":
 										return outcomeKind(
 											(p.overHttp ? surfaces.http : surfaces.inProcess).once("notes", {
-												params: {}
+												params: {},
+												facts: {}
 											})
 										)
 									case "a fact of another type":
@@ -232,7 +233,7 @@ export const aFailingLiveCallEndsWithItsClasssCallErrorWhoseRetryHoldsWhenTheCal
 										)
 									case "a parameter outside its pattern": {
 										notes.note("a watch refused by its parameter's pattern")
-										const input = { params: { tag: p.tag } }
+										const input = { params: { tag: p.tag }, facts: {} }
 										if (p.overHttp) {
 											return Effect.map(
 												surfaces.raw({

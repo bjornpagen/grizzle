@@ -537,9 +537,10 @@ const everyRow: Window = { anchor: { kind: "start" }, size: Number.MAX_SAFE_INTE
 /** A loaded member's reads over a Db's context `ctx` (ReadCalls). */
 export const readCalls = (ctx: ServedDbContext, member: LoadedMember): ReadCalls => {
 	const once = valueOf(memberCalls(ctx, member))
-	const windowed = (params: HostParams, window: unknown) => once({ params, window })
+	const windowed = (params: HostParams, window: unknown) => once({ params, facts: {}, window })
 	return {
-		read: (params) => (member.kind === "paged" ? windowed(params, everyRow) : once({ params })),
+		read: (params) =>
+			member.kind === "paged" ? windowed(params, everyRow) : once({ params, facts: {} }),
 		window: windowed
 	}
 }

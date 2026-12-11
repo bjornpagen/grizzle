@@ -105,7 +105,7 @@ export const aMatchAndItsRanksAreWhatPostgreSQLsOwnParseOfTheStoredTextsAnswersI
 								for (const probe of c.probes) {
 									const at = `${Formatter.format(c.population)} at ${Formatter.format(probe)}`
 									const params = { q: probe.websearch, subject: probe.subject, grade: probe.grade }
-									const matches = yield* db.workload.matching.once({ params })
+									const matches = yield* db.workload.matching.once({ params, facts: {} })
 									const expected = yield* referenceMatching(reference, o.installed, probe)
 									assert.deepEqual(
 										byKey(
@@ -138,7 +138,8 @@ export const aMatchAndItsRanksAreWhatPostgreSQLsOwnParseOfTheStoredTextsAnswersI
 										k.note("a websearch query whose matches a plain parse reads otherwise")
 									}
 									const best = yield* db.workload.ranked.once({
-										params: { ...params, take: probe.take }
+										params: { ...params, take: probe.take },
+										facts: {}
 									})
 									const expectedBest = yield* referenceRanked(reference, o.installed, probe)
 									const got: ReadonlyArray<ReadonlyArray<string>> = Arr.map(
@@ -154,7 +155,8 @@ export const aMatchAndItsRanksAreWhatPostgreSQLsOwnParseOfTheStoredTextsAnswersI
 										k.note("a take cut short of its matches")
 									}
 									const notes = yield* db.workload.plainNotes.once({
-										params: { q: probe.plain }
+										params: { q: probe.plain },
+										facts: {}
 									})
 									const expectedNotes = yield* referencePlainNotes(reference, o.installed, probe)
 									assert.deepEqual(
@@ -236,7 +238,8 @@ export const atScaleAMatchOfAMarkerWordFewLessonsHoldReadsLessonThroughTheGINInd
 							return yield* Effect.gen(function* () {
 								const db = yield* Db.open(o.served.login.roles.app, {})
 								const input = {
-									params: { q: c.marker, subject: 0, grade: 12 }
+									params: { q: c.marker, subject: 0, grade: 12 },
+									facts: {}
 								}
 								const matches = yield* db.workload.matching.once(input)
 								const executed = yield* db.workload.matching.explainAnalyze(input)

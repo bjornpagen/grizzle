@@ -16,22 +16,15 @@
  * filter; otherwise the read under the constant false answers no row, and the plain read the stored items of that code,
  * or the one row `named` holds.
  *
- * A second property: a call of a relation read whose params leave its relation parameter `named` out is refused before
- * any SQL as the CallError `input`, naming the program and the parameter (CallInputRefused `unstated`), under each
- * filter, where it was read as no facts; its types refuse it too, which the call states by its expected error.
- *
- * Features: each parameter outside Code refused under each filter, each read answered with a code inside Code, and the
- * relation parameter left out refused under each filter.
+ * Features: each parameter outside Code refused under each filter, and each read answered with a code inside Code.
  */
 
 import { assert, assertVariant, unorderedEqual } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
-import { element, finite } from "@bjornpagen/testing/gen"
 import { type Case as CaseOf, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Formatter, Result, String as Str } from "effect"
+import { Array as Arr, Effect, Formatter, Result } from "effect"
 import { Db } from "#adapter/public/db.ts"
 import type { ParamPlace } from "#compiler/core/identity.ts"
-import { trusted } from "#compiler/core/trusted.ts"
 import type { CallError } from "#compiler/live/index.ts"
 import {
 	caseGen,
@@ -105,12 +98,12 @@ export const aReadsParametersAdmittedWhateverItsLogicReadsAgainstPostgreSQL19APa
 									CallError
 								> = k.via === "scalar"
 									? yield* (k.filter === "false" ? db.workload.scalarFalse : db.workload.scalarNone)
-											.once({ params: { p: k.code } })
+											.once({ params: { p: k.code }, facts: {} })
 											.pipe(listedRows, Effect.result)
 									: yield* (
 											k.filter === "false" ? db.workload.relationFalse : db.workload.relationNone
 										)
-											.once({ params: { named } })
+											.once({ params: { named }, facts: {} })
 											.pipe(listedRows, Effect.result)
 								const param: ParamPlace =
 									k.via === "scalar"
@@ -165,59 +158,3 @@ export const aReadsParametersAdmittedWhateverItsLogicReadsAgainstPostgreSQL19APa
 			}
 		]
 	})
-
-/** A relation read's relation parameter left out of a call's params is refused as input, naming the program and the parameter. */
-export const aRelationReadsRelationParameterLeftOutOfACallsParamsIsRefusedAsInputNamingTheProgramAndTheParameter =
-	property.exhaust(
-		finite((source) => source.draw(element(["none", "false"] as const))),
-		{
-			box: "the relation read under each filter, its params holding no named",
-			needs: { fixture: Substrate.fresh(readsTemplate) },
-			situations: ["left out, filtered by none", "left out, filtered by false"] as const,
-			check:
-				({ fixture }, c: CaseOf<"left out, filtered by none" | "left out, filtered by false">) =>
-				(filter) =>
-					Effect.flatMap(fixture, (taken) =>
-						Effect.provideService(
-							Effect.gen(function* () {
-								const o = yield* openedIn(Unread, { Item: [...stored] }, readsInstall, taken)
-								return yield* Effect.gen(function* () {
-									const db = yield* Db.open(o.served.login.roles.app, {})
-									const handle =
-										filter === "false" ? db.workload.relationFalse : db.workload.relationNone
-									/** A JavaScript caller's params leaving named out, which ParamArg refuses as a required key. */
-									const leftOut = trusted<Parameters<typeof handle.once>[0]>({ params: {} })
-									const read = yield* handle.once(leftOut).pipe(listedRows, bounded, Effect.result)
-									if (Result.isSuccess(read)) {
-										return assert.fail(
-											`a call leaving named out is refused, not answered ${Formatter.format(read.success)}`
-										)
-									}
-									assertVariant(read.failure, "_tag", "input", "refused as the call's input")
-									assert.ok(
-										Str.includes("parameter named")(read.failure.message),
-										`the refusal names the parameter: ${read.failure.message}`
-									)
-									c.note(`left out, filtered by ${filter}`)
-								}).pipe(Effect.scoped, withLayer(o.served.layer))
-							}).pipe(Effect.scoped),
-							Substrate,
-							taken.substrate
-						)
-					),
-			oracle: {
-				kind: "specification",
-				name: "every declared relation parameter is a key of a call's params, [] for none"
-			},
-			kept: [],
-			kills: [
-				{
-					file: "packages/grizzle/src/adapter/reader/params.ts",
-					original: "(decl) => decl.name !== clockInstantName && !Rec.has(params, decl.name)",
-					replacement:
-						'(decl) => decl.name !== clockInstantName && decl.kind === "scalar" && !Rec.has(params, decl.name)',
-					why: "A relation parameter left out binds no facts: the call answers the rows of an empty named, and a caller who forgot it is never told."
-				}
-			]
-		}
-	)

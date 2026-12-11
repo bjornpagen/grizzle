@@ -1,5 +1,5 @@
 import { Array as Arr, Record as Rec, Result } from "effect"
-import { readCallInput } from "#adapter/db/input.ts"
+import { callInput } from "#adapter/db/input.ts"
 import { readParams } from "#adapter/reader/params.ts"
 import { executionInputs, paramCodecs } from "#adapter/reader/relations.ts"
 import { jsonText } from "#compiler/core/trusted.ts"
@@ -21,8 +21,8 @@ import { batchOwned, caseOwned, type Program } from "#test/support/types/batch/b
  * The argument agreement: every shape of a query's parameters against every form of argument a caller may pass as the
  * params of the query's workload member's once, or no argument at all, the program admitting exactly what the runtime
  * admits. The oracle is the runtime's own reading of a typed call's arguments: the input they stand for
- * (live/program.ts calledInput, none for a member that takes no input, which no argument calls), read as a read's
- * input (adapter/db/input.ts readCallInput), its params then read as the runtime reads them (adapter/reader/params.ts
+ * (live/program.ts calledInput, none for a member that takes no input, which no argument calls), read as a call's
+ * input (adapter/db/input.ts callInput), its params then read as the runtime reads them (adapter/reader/params.ts
  * readParams, then adapter/reader/relations.ts executionInputs over the compiled query's declared parameters): a record
  * whose keys are the query's parameters, each value admitted by its parameter's codec. The types are ParamArg over the query's ParamsOf, which a workload handle's
  * reads take, the handle as a Db of Reader serving the query holds it (WorkloadHandles).
@@ -31,8 +31,8 @@ import { batchOwned, caseOwned, type Program } from "#test/support/types/batch/b
  * cells. Each statement is one line, under a directive where the runtime refuses it (directiveOf): a key no parameter
  * is named under its named refusal, whether or not the query declares a parameter (types/core/phantom.ts OnlyParams),
  * an array's included, whose indices are such keys; and a property's value of another type, any other value that is
- * no record, and a record missing a declared parameter, a scalar's or a relation's, each a structural refusal (a
- * parameter left out is refused as `unstated`, adapter/reader/params.ts readParams).
+ * no record, and a record missing a declared scalar parameter, each a structural refusal; a record leaving out a
+ * relation parameter passes it no facts (adapter/reader/params.ts readParams), which both admit.
  */
 
 /** The parameters of a query: none, one scalar parameter of a carrier, or a relation parameter. */
@@ -150,8 +150,8 @@ const argumentsOf = (shape: Shape, form: Form): ReadonlyArray<Value> | undefined
 		? undefined
 		: [
 				{
-					text: `{ params: ${params.text} }`,
-					value: { params: params.value }
+					text: `{ params: ${params.text}, facts: {} }`,
+					value: { params: params.value, facts: {} }
 				}
 			]
 }
@@ -223,7 +223,8 @@ const hostArguments: {
 
 /**
  * Whether the runtime admits a typed call's arguments for a query: the input they stand for by the member's wire
- * input, a read of one parameter for each the query declares (all calledInput reads of it), read as a read's input, then its params read against the declared parameters.
+ * input, a call of one parameter for each the query declares and no facts (all calledInput reads of it), read as a
+ * call's input, then its params read against the declared parameters.
  */
 const admits = (query: () => unknown, given: ReadonlyArray<unknown>): boolean => {
 	const template = compileTemplate(query(), undefined, testCompile)
@@ -231,14 +232,15 @@ const admits = (query: () => unknown, given: ReadonlyArray<unknown>): boolean =>
 		throw new Error(`the engine refuses an argument cell's query: ${template.error.message}`)
 	}
 	const declared = template.value.params
-	const input = readCallInput(
+	const input = callInput(
 		calledInput(
 			{
-				kind: "read",
+				kind: "call",
 				params: Arr.map(declared, (decl) => ({
 					name: decl.name,
 					param: { kind: "scalar", scalar: decl }
-				}))
+				})),
+				facts: []
 			},
 			given
 		)

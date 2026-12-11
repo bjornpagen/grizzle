@@ -172,7 +172,7 @@ export const anExactFieldStoresAndReadsBackEveryDrawnValueBitExactlyItsExactSums
 							)
 							c.note("a count refused by its row check")
 							const offsetRows = yield* listedRows(
-								db.workload.offset.once({ params: { by: d.by } })
+								db.workload.offset.once({ params: { by: d.by }, facts: {} })
 							)
 							const offset = Arr.sort(offsetRows, byId)
 							assert.deepEqual(

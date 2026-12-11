@@ -127,7 +127,8 @@ export const aHybridSearchFusesItsArmsByReciprocalRankInOneStatementEachArmTheRo
 										"hybrid.vector": vector,
 										"hybrid.q": probe.q,
 										"hybrid.take": probe.take
-									}
+									},
+									facts: {}
 								}
 								const [record, ...more] = yield* db.workload.step.once(input)
 								assert.equal(more.length, 0, `${at}: a record is one row`)
@@ -244,7 +245,8 @@ export const aHybridSearchFusesItsArmsByReciprocalRankInOneStatementEachArmTheRo
 										vector,
 										q: probe.q,
 										take: probe.take
-									}
+									},
+									facts: {}
 								})
 							}
 						}).pipe(Effect.scoped, withLayer(o.served.layer))

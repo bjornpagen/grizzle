@@ -81,7 +81,7 @@ export const aDomainsMintedValueRoundTripsAndItsPredicateRefusesTheRest = proper
 						)
 						for (const fact of facts) {
 							const found = yield* listedRows(
-								db.workload.byAmount.once({ params: { amount: fact.amount } })
+								db.workload.byAmount.once({ params: { amount: fact.amount }, facts: {} })
 							)
 							assertThat(
 								Arr.map(found, (row) => row.id),

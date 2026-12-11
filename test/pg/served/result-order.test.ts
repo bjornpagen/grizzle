@@ -125,7 +125,8 @@ export const everyServedReadDeliversItsRowsInItsKeysDeclaredOrderWhateverTheTabl
 											for (const name of ["all", "onShelf", "pairs"] as const) {
 												const answered = yield* Effect.result(
 													readOnce(memberCalls(db, member(loaded.members, name)))({
-														params: name === "onShelf" ? { shelf: c.shelf } : {}
+														params: name === "onShelf" ? { shelf: c.shelf } : {},
+														facts: {}
 													})
 												)
 												if (Result.isFailure(answered)) {
@@ -145,7 +146,8 @@ export const everyServedReadDeliversItsRowsInItsKeysDeclaredOrderWhateverTheTabl
 										Effect.gen(function* () {
 											const answered = yield* Effect.result(
 												readOnce(memberCalls(db, member(loaded.members, "sides")))({
-													params: {}
+													params: {},
+													facts: {}
 												})
 											)
 											if (Result.isFailure(answered)) {

@@ -146,7 +146,7 @@ export const aRoleMayExecuteExactlyTheDeclaredFunctionsItsProgramsReachThroughEv
 														writeAnswerOf,
 														Effect.asVoid
 													)
-												: Effect.asVoid(readOnce(calls)({ params: {} }))
+												: Effect.asVoid(readOnce(calls)({ params: {}, facts: {} }))
 										)
 										if (Result.isFailure(ran)) {
 											return assert.fail(

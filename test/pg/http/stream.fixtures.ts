@@ -230,9 +230,9 @@ export const bodyOf = (call: Call): Json => {
 	switch (call.member) {
 		case "atLeast":
 		case "item":
-			return { params: call.input.params }
+			return { params: call.input.params, facts: {} }
 		case "ranked":
-			return { params: {}, window: call.input.window }
+			return { params: {}, facts: {}, window: call.input.window }
 		case "put":
 			return { params: {}, facts: { put: { Item: call.input.put } } }
 	}

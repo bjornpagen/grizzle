@@ -11,11 +11,10 @@ import type { CallError, KeyedList } from "#compiler/live/index.ts"
 /** A read's value: a keyed list (live/keyed.ts). */
 export type LiveValue = KeyedList<object>
 
-/** A call's input: a read's parameters, a write's parameters and facts, or a paged read's parameters and window. */
+/** A call's input: its parameters, its facts, and a paged member's window. */
 export type CallInput =
-	| { readonly params: object }
 	| { readonly params: object; readonly facts: object }
-	| { readonly params: object; readonly window: object }
+	| { readonly params: object; readonly facts: object; readonly window: object }
 
 /** How a suite reaches the served members of one login: in process, or over HTTP. */
 type Surface = "in process" | "over HTTP"

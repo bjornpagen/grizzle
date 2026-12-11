@@ -49,7 +49,7 @@ export const aReadOfAClosedRelationKeyedByAParameterMatchesAnItemExactlyWhereThe
 								return yield* Effect.gen(function* () {
 									const db = yield* Db.open(o.served.login.roles.app, {})
 									yield* db.workload.load.once({ params: {}, facts: { insert: itemFacts } })
-									const rows = yield* db.workload[s.read].once({ params: { t: s.t } })
+									const rows = yield* db.workload[s.read].once({ params: { t: s.t }, facts: {} })
 									const want = expected(s)
 									assertThat(
 										Arr.map(Arr.fromIterable(rows), (row) => row.id),

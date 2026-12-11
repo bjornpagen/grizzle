@@ -176,7 +176,9 @@ export const aLiveAnswerOverTheProtocolsResultsSendsReadyOnlyAfterItsCOMMITAnswe
 					)
 					const calls = memberCalls(context, member)
 					const input =
-						c.member === "weight" ? { params: { kind: "light" } } : { params: { student: 1 } }
+						c.member === "weight"
+							? { params: { kind: "light" }, facts: {} }
+							: { params: { student: 1 }, facts: {} }
 					const events = yield* answerOf(calls, input)
 					const kinds = Arr.map(events, (e) => e._tag)
 					const fault = c.fault

@@ -81,7 +81,7 @@ export const aRowAQueryFoundReadsBackFromItsRecordsExactlyAsTheQueryFoundIt = pr
 						if (cell.kind === "sum") {
 							c.note("stores a computed numeric")
 						}
-						const found = yield* readOnce(member(served, `q${i}`))({ params: {} })
+						const found = yield* readOnce(member(served, `q${i}`))({ params: {}, facts: {} })
 						const records = rebuilt.found[i]
 						if (records === undefined) {
 							return assert.fail(`${what}: no records`)
@@ -97,7 +97,8 @@ export const aRowAQueryFoundReadsBackFromItsRecordsExactlyAsTheQueryFoundIt = pr
 						})
 						for (const [at, row] of found.entries()) {
 							const back = yield* readOnce(member(served, `read${i}`))({
-								params: { at: BigInt(at) }
+								params: { at: BigInt(at) },
+								facts: {}
 							})
 							assert.deepEqual(
 								back,

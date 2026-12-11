@@ -1087,10 +1087,9 @@ export const literalBound = (bound: LiteralBound): InputTooLarge => {
 
 /** What each input shape's fault says. */
 const inputShapeTexts: { readonly [F in InputShape]: string } = {
-	envelope:
-		"the input is no record of exactly its params, a ChangeSet's facts and a paged member's window",
+	envelope: "the input is no record of exactly its params and facts, and a paged member's window",
 	params: "the input's params is no record of the program's parameters",
-	facts: "the ChangeSet holds no array member: its input's facts are {}",
+	facts: "the member takes no facts: its input's facts are {}",
 	window: "the window is no record of exactly an anchor and a size",
 	size: "the window's size is no safe integer of at least 1",
 	anchor:
@@ -1106,8 +1105,6 @@ export class CallInputRefused extends Data.TaggedError("CallInputRefused")<{
 		switch (fault.kind) {
 			case "undeclared":
 				return `${fault.program} declares no parameter ${fault.parameter}`
-			case "unstated":
-				return `${fault.program}'s params leave out its parameter ${fault.parameter}: state every parameter, a relation parameter's facts [] for none`
 			case "envelope":
 			case "params":
 			case "facts":

@@ -85,18 +85,30 @@ export const aReadThatEquatesATextOfNoByteBoundWithAValueDeliversItsRuleRowsSeek
 									const at = { t: s.t }
 									const delivered = yield* Effect.all({
 										literal: Effect.map(w.literal.once(), tRows),
-										parameter: Effect.map(w.parameter.once({ params: at }), tRows),
-										equality: Effect.map(w.equality.once({ params: at }), tRows),
-										otherType: Effect.map(w.otherType.once({ params: { w: s.w } }), tRows),
+										parameter: Effect.map(w.parameter.once({ params: at, facts: {} }), tRows),
+										equality: Effect.map(w.equality.once({ params: at, facts: {} }), tRows),
+										otherType: Effect.map(
+											w.otherType.once({ params: { w: s.w }, facts: {} }),
+											tRows
+										),
 										membership: Effect.map(w.membership.once(), tRows),
-										joined: Effect.map(w.joined.once({ params: { s: s.s } }), tRows),
-										shared: Effect.map(w.shared.once({ params: { s: s.s } }), tRows),
+										joined: Effect.map(w.joined.once({ params: { s: s.s }, facts: {} }), tRows),
+										shared: Effect.map(w.shared.once({ params: { s: s.s }, facts: {} }), tRows),
 										negatedLiteral: Effect.map(w.negatedLiteral.once(), sKeys),
-										negatedParameter: Effect.map(w.negatedParameter.once({ params: at }), sKeys),
-										imported: Effect.map(w.imported.once({ params: at }), tRows),
-										carriedParameter: Effect.map(w.carriedParameter.once({ params: at }), tRows),
+										negatedParameter: Effect.map(
+											w.negatedParameter.once({ params: at, facts: {} }),
+											sKeys
+										),
+										imported: Effect.map(w.imported.once({ params: at, facts: {} }), tRows),
+										carriedParameter: Effect.map(
+											w.carriedParameter.once({ params: at, facts: {} }),
+											tRows
+										),
 										carriedLiteral: Effect.map(w.carriedLiteral.once(), tRows),
-										carriedJoin: Effect.map(w.carriedJoin.once({ params: { s: s.s } }), tRows),
+										carriedJoin: Effect.map(
+											w.carriedJoin.once({ params: { s: s.s }, facts: {} }),
+											tRows
+										),
 										correlatedNegation: Effect.map(w.correlatedNegation.once(), sKeys),
 										carriedNegation: Effect.map(w.carriedNegation.once(), sKeys)
 									})
@@ -121,7 +133,8 @@ export const aReadThatEquatesATextOfNoByteBoundWithAValueDeliversItsRuleRowsSeek
 										)
 									)
 									const carried = yield* w.carriedParameter.explainAnalyze({
-										params: at
+										params: at,
+										facts: {}
 									})
 									assertThat(
 										[...planNodes(carried.plan)],

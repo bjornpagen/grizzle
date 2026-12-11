@@ -49,7 +49,6 @@ export type {
 	HeadOf,
 	ParamsOf,
 	ParamType,
-	RelationParamType,
 	VarsOf
 } from "#compiler/public/query.ts"
 export { check, role } from "#compiler/public/schema.ts"

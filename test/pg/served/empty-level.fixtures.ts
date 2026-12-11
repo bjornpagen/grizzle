@@ -143,11 +143,11 @@ export const emptyLevelCase = (call: Call, c: Case<EmptyLevelFeature>) =>
 			const served = yield* db.serve(at.programs)
 			const committed = (write: "record" | "census", params: Readonly<Record<string, unknown>>) =>
 				Effect.flatMap(writeOnce(member(served, write))({ params, facts: {} }), () =>
-					readOnce(member(served, "hours"))({ params: {} })
+					readOnce(member(served, "hours"))({ params: {}, facts: {} })
 				)
 			const answered =
 				call === "the read of no relation"
-					? yield* readOnce(member(served, "derive"))({ params: key })
+					? yield* readOnce(member(served, "derive"))({ params: key, facts: {} })
 					: call === "the commit of its rows"
 						? yield* committed("record", key)
 						: yield* committed("census", { hourAt: key.at, hourBell: key.bell })

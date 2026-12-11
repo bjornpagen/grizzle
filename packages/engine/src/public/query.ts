@@ -4,7 +4,7 @@
  * query, v and param are the query builder runtime (query/build), typed by their public signatures (types/query). The
  * query building blocks (Source, SelfSource, BoundSource, Carriers, Bindings, CarriersOf, ParamOrigin,
  * ConstantOrigin, LiteralOrigin, ComputedOrigin, Literal, Aggregate, Producer, ResultOf, ParamsOf, ParamType,
- * RelationParamType, ParamArg, DeliveredKeys, DeliveredHeading), a union's arms (UnionArm, ArmStage), a record of reads as one query
+ * ParamArg, DeliveredKeys, DeliveredHeading), a union's arms (UnionArm, ArmStage), a record of reads as one query
  * (ReadsQuery over ReadsChildren, query(S).reads(R)'s type), a relation's whole-row query (RowsOf, rowsOf's) and the
  * evidence vocabulary (Evidence, EvidenceOf) are the public supporting types, and so is TermOf<typeof F, P, O>, the term
  * of a field's values a function over one takes, the one public spelling of a term's type. Predicate is the compute
@@ -24,7 +24,6 @@ export type {
 	ParamArg,
 	ParamOrigin,
 	ParamType,
-	RelationParamType,
 	SchemaSource,
 	Source
 } from "#compiler/types/core/phantom.ts"

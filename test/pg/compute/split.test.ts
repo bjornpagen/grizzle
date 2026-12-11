@@ -122,7 +122,8 @@ export const aTextsPiecesAtASeparatorAreJavaScriptsSplitOfItAndItsRestAfterAPref
 										`each rest after the constant a, of ${where}`
 									)
 									const param = yield* db.workload.restParam.once({
-										params: { prefix: c.prefix }
+										params: { prefix: c.prefix },
+										facts: {}
 									})
 									assert.deepEqual(
 										restsText(param),

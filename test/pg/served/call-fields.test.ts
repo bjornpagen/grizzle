@@ -111,7 +111,7 @@ export const aReadOfTheFieldsOfAFunctionsRowAnswersTheReferencesRowsOfItsModel =
 									Effect.gen(function* () {
 										const loaded = yield* loadWithTables(programsOf(installed.declared).programs)
 										const read = member(loaded.members, c.program)
-										const input = { params: paramsOf(c) }
+										const input = { params: paramsOf(c), facts: {} }
 										const answered = yield* Effect.result(readOnce(memberCalls(db, read))(input))
 										if (Result.isFailure(expected)) {
 											assert.ok(
@@ -250,15 +250,12 @@ export const aStatementThatReadsSeveralFieldsOfOneCallCallsItOnce = property.exp
 									Effect.gen(function* () {
 										const loaded = yield* loadWithTables(programsOf(installed.declared).programs)
 										const read = member(loaded.members, statement)
-										const params = paramsOf(c)
+										const input = { params: paramsOf(c), facts: {} }
 										const explains = memberExplains(db, loaded.tables, read)
 										/** The declared functions its statements evaluate: a read's one statement's, a ChangeSet's every one's. */
 										const evaluated = yield* explains.kind === "read"
-											? Effect.map(explains.explain({ params }), declaredEvaluations)
-											: Effect.map(
-													explains.explain({ params, facts: {} }),
-													Arr.flatMap(declaredEvaluations)
-												)
+											? Effect.map(explains.explain(input), declaredEvaluations)
+											: Effect.map(explains.explain(input), Arr.flatMap(declaredEvaluations))
 										assertThat(
 											evaluated,
 											elementsAre([fieldsAre({ name: "machine" })]),
@@ -268,9 +265,7 @@ export const aStatementThatReadsSeveralFieldsOfOneCallCallsItOnce = property.exp
 											return
 										}
 										const landing = landingOf(c)
-										const applied = yield* Effect.result(
-											writeOnce(memberCalls(db, read))({ params, facts: {} })
-										)
+										const applied = yield* Effect.result(writeOnce(memberCalls(db, read))(input))
 										if (Result.isFailure(landing)) {
 											assert.ok(
 												Result.isFailure(applied),
@@ -356,7 +351,7 @@ export const aReadWhoseAttachmentsReadOneCallAtTheirParentsKeyAnswersWhatEachFie
 								({ ctx: db, loadWithTables }) =>
 									Effect.gen(function* () {
 										const loaded = yield* loadWithTables(programsOf(installed.declared).programs)
-										const input = { params: {} }
+										const input = { params: {}, facts: {} }
 										const run = (name: string) =>
 											Effect.result(readOnce(memberCalls(db, member(loaded.members, name)))(input))
 										const attached = yield* run("attached")

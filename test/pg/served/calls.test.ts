@@ -77,7 +77,7 @@ export const aServedProgramsCallsAnswerPostgresqlsOwnRowsOfThem = property.explo
 									if (twice.kind !== "read") {
 										return assert.fail("a read explains as a read")
 									}
-									const planned = yield* twice.explain({ params: { shift: 0 } })
+									const planned = yield* twice.explain({ params: { shift: 0 }, facts: {} })
 									assertThat(
 										declaredEvaluations(planned),
 										elementsAre([fieldsAre({ name: "explode" })]),
@@ -85,7 +85,7 @@ export const aServedProgramsCallsAnswerPostgresqlsOwnRowsOfThem = property.explo
 									)
 									notes.note("a call read twice that no value restricts, evaluated once")
 									const run = member(loaded.members, "run")
-									const input = { params: {} }
+									const input = { params: {}, facts: {} }
 									const answered = yield* Effect.result(readOnce(memberCalls(db, run))(input))
 									const refuses = Arr.some(expected, (row) => row["out"] === null)
 									if (refuses) {
