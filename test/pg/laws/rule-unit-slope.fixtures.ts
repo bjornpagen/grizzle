@@ -156,17 +156,17 @@ const background = 2048
  * @owner the rule unit slope (rule-unit-slope.test.ts)
  * @unit instants
  * @scope a learner's timeline in one case
- * @evidence every snapshot a case takes, 16 + 1,024 + 1 at most, lies in its visit's span of 999,999 instants, inside
+ * @evidence every snapshot a case takes, 16 + 1,024 + 1 at most, lies in its visit's 999,999 instants, inside
  *   the suspension at its end
  */
-const span = 1_000_000
+const visitLength = 1_000_000
 
 /** The statements that show learner 1 and store its snapshots `from` to `to` at the same instants, inside its visit `k`. */
 const snapshotsSql = (installed: Installed, k: number, from: number, to: number): ReadonlyArray<string> =>
 	Arr.map(
 		[Presented, Snapshot],
 		(table) =>
-			`INSERT INTO ${namesOf(installed).table(table)} (child, at) SELECT 1, ${span * k} + n FROM generate_series(${from}, ${to}) AS g(n)`
+			`INSERT INTO ${namesOf(installed).table(table)} (child, at) SELECT 1, ${visitLength * k} + n FROM generate_series(${from}, ${to}) AS g(n)`
 	)
 
 /**
@@ -253,14 +253,14 @@ export const runSlope = (
 		const names = namesOf(installed)
 		const others = `FROM generate_series(2, ${background + 1}) AS g(child)`
 		yield* committedJudged(session, [
-			`INSERT INTO ${names.table(Visit)} (child, k, at) SELECT child, 1, ${span} ${others}`,
-			`INSERT INTO ${names.table(Suspension)} (child, k, at) SELECT child, 1, ${2 * span - 1} ${others}`,
-			`INSERT INTO ${names.table(Presented)} (child, at) SELECT child, ${span} + 1 ${others}`,
-			`INSERT INTO ${names.table(Snapshot)} (child, at) SELECT child, ${span} + 1 ${others}`,
-			`INSERT INTO ${names.table(Visit)} (child, k, at) SELECT 1, k, ${span} * k FROM generate_series(1, ${d.visits}) AS g(k)`,
+			`INSERT INTO ${names.table(Visit)} (child, k, at) SELECT child, 1, ${visitLength} ${others}`,
+			`INSERT INTO ${names.table(Suspension)} (child, k, at) SELECT child, 1, ${2 * visitLength - 1} ${others}`,
+			`INSERT INTO ${names.table(Presented)} (child, at) SELECT child, ${visitLength} + 1 ${others}`,
+			`INSERT INTO ${names.table(Snapshot)} (child, at) SELECT child, ${visitLength} + 1 ${others}`,
+			`INSERT INTO ${names.table(Visit)} (child, k, at) SELECT 1, k, ${visitLength} * k FROM generate_series(1, ${d.visits}) AS g(k)`,
 			...(d.visits > 1
 				? [
-						`INSERT INTO ${names.table(Suspension)} (child, k, at) SELECT 1, k, ${span} * k + ${span - 1} FROM generate_series(1, ${d.visits - 1}) AS g(k)`
+						`INSERT INTO ${names.table(Suspension)} (child, k, at) SELECT 1, k, ${visitLength} * k + ${visitLength - 1} FROM generate_series(1, ${d.visits - 1}) AS g(k)`
 					]
 				: []),
 			...snapshotsSql(installed, d.visits, 1, d.few)
