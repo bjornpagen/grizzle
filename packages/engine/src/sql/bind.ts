@@ -9271,7 +9271,7 @@ class Binder {
 						}
 				}
 			}
-			case "deferConstraints":
+			case "setConstraints":
 				return s
 			case "returnQuery": {
 				const query = s.query
@@ -9575,7 +9575,7 @@ export const plannedOf = (
 				case "returnQuery":
 					query(s.query)
 					break
-				case "deferConstraints":
+				case "setConstraints":
 					break
 				case "into": {
 					const into = s.statement

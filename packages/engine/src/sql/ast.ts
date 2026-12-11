@@ -3174,12 +3174,15 @@ export type PlStatement =
 	| { readonly kind: "return"; readonly value: Expr }
 	| {
 			/**
-			 * SET CONSTRAINTS <constraints> DEFERRED: each named deferrable constraint's checks wait for COMMIT, or for a
-			 * SET CONSTRAINTS ... IMMEDIATE, for the rest of the transaction. The rule judge's own, which it states where
-			 * it fires nested inside a capture (physical/ddl/rules.ts judgeRun).
+			 * SET CONSTRAINTS <constraints> DEFERRED | IMMEDIATE, `constraints` all or the named deferrable ones, for the
+			 * rest of the transaction: deferred, their checks wait for COMMIT or a later IMMEDIATE, the rule judge's own,
+			 * which it states where it fires nested inside a capture (physical/ddl/rules.ts judgeRun); immediate, every
+			 * check they deferred runs at once, a checkpoint (physical/ddl/immutable.ts checkpoint), which a data step's
+			 * re-check states after each refill (physical/ddl/recheck.ts recheckBlock).
 			 */
-			readonly kind: "deferConstraints"
-			readonly constraints: NonEmptyReadonlyArray<ObjectName>
+			readonly kind: "setConstraints"
+			readonly timing: "deferred" | "immediate"
+			readonly constraints: "all" | NonEmptyReadonlyArray<ObjectName>
 	  }
 	| {
 			/** A data-modifying statement run for its effect alone: a rule capture's deletion of the marker row its arm

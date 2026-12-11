@@ -96,7 +96,7 @@ const foldable = (body: ReadonlyArray<PlStatement>): ReadonlyArray<PlStatement> 
 			case "modify":
 			case "returnQuery":
 			case "into":
-			case "deferConstraints":
+			case "setConstraints":
 				return readsPrefix((t) => t.plStatement(s)) ? [s] : []
 		}
 	})

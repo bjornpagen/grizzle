@@ -795,8 +795,9 @@ rows, which the rule judge is compiled never to see from any other writer: it re
 immutable relation, and no row a write adds to one where a contained relation pins its key
 ([Rules over queries](schema.md#rules-over-queries)). So the data step pays for it, once, in its own transaction: right after
 its data steps and before the guards stand again, every stored derived relation whose definition reads an immutable
-relation is made its definition's rows again by one MERGE of its table, and every rule over a query that reads an
-immutable relation is checked over every row, wherever a step you write can move them. The steps grizzle drafts, a
+relation is made its definition's rows again by one MERGE of its table, each followed by a `SET CONSTRAINTS ALL
+IMMEDIATE` at which the rule judge keeps every stored relation the MERGE's rows reach before the next statement reads
+them, and every rule over a query that reads an immutable relation is checked over every row, wherever a step you write can move them. The steps grizzle drafts, a
 fill, a placeholder's column and the backfill, write columns it knows, so after them only the rules whose checks read
 one of those columns are checked, and only the stored relations that read one and stand from before the migration
 refilled; a rule re-checked there is checked in Validate no more. A draft's Structure that holds any data step also

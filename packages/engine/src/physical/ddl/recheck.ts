@@ -12,7 +12,7 @@ import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
  * - each stored derived relation whose definition reads a closed relation, as a holder or by reference (ir/unit.ts
  *   StoredUnit `references`), every relation under a sealed unit being closed, is made its definition's rows again, by one
  *   MERGE of its table from its definition (`refillOf`): one statement, so no transient state between a DELETE and an
- *   INSERT reaches the judge, which runs at the end of each statement once SET CONSTRAINTS ALL IMMEDIATE holds. Rows
+ *   INSERT reaches the judge, which runs at the checkpoint after it (`recheckBlock`). Rows
  *   that stand equal are untouched, a row that differs past its key is updated, and every other is inserted or deleted;
  *   the judge then reads the table's own changes from its captures as it reads an upkeep's. In the judge's upkeep order,
  *   level by level, each after every stored relation it reads, a definition's import among them, which its definition
@@ -141,17 +141,33 @@ export const violationCheck = (law: LawId, query: OperandSelect): PlBlock => ({
 	]
 })
 
+/** SET CONSTRAINTS ALL IMMEDIATE, a checkpoint (physical/ddl/immutable.ts checkpoint), as a statement of PL/pgSQL. */
+const checkpointed: PlStatement = {
+	kind: "setConstraints",
+	timing: "immediate",
+	constraints: "all"
+}
+
 /**
- * The re-check as one PL/pgSQL block (DataStepRecheck): its refills, then its checks, every one a whole read
+ * The re-check as one PL/pgSQL block (DataStepRecheck): its refills, then its checks, a checkpoint (`checkpointed`)
+ * between each refill and the statement after it, at which the rule judge, deferred where it fired nested inside the
+ * refill's captures (physical/ddl/rules.ts judgeRun), runs over its rows and keeps every stored relation they reach, so
+ * the next refill and every check read them current. Its last statement is followed by the runner's checkpoint after a
+ * draft's statement (adapter/migrate/apply.ts fileSteps), a part of the re-check (`partRecheck`) holding one, or by
+ * COMMIT, so a draft's part states none, and a draft's file holds SET CONSTRAINTS ALL IMMEDIATE once, at its data-step
+ * slot. Every statement is a whole read
  * (sql/ast.ts PlStatement `wholeReads`): each reads every row it reads once per data step, at no binding, so PostgreSQL
  * joins them by a hash, never a probe per row (sql/bind.ts, a whole statement's binding), each read whole or at the
  * values it fixes. No index stands for a data step alone.
  */
 export const recheckBlock = (r: DataStepRecheck): PlBlock => {
-	const body: ReadonlyArray<PlStatement> = [
+	const statements: ReadonlyArray<PlStatement> = [
 		...r.refills.map((f): PlStatement => ({ kind: "modify", statement: f.statement })),
 		...r.checks.flatMap((c) => violationCheck(c.law, c.query).body)
 	]
+	const body = statements.flatMap((s, i): ReadonlyArray<PlStatement> =>
+		s.kind === "modify" && i + 1 < statements.length ? [s, checkpointed] : [s]
+	)
 	if (!isNonEmpty(body)) {
 		defect("a data step's re-check of a refill or a check at least")
 	}

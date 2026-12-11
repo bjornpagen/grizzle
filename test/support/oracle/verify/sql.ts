@@ -2138,7 +2138,7 @@ class StatementAuditor {
 					})
 				})
 				return
-			case "deferConstraints":
+			case "setConstraints":
 				return
 			case "into": {
 				const into = statement.statement

@@ -2713,9 +2713,9 @@ const plStatement = (out: Lines, statement: PlStatement): void => {
 			out.line("RETURN QUERY")
 			selectBlock(out, statement.query)
 			return out.line(";")
-		case "deferConstraints":
+		case "setConstraints":
 			return out.line(
-				`SET CONSTRAINTS ${statement.constraints.map(printObjectName).join(", ")} DEFERRED;`
+				`SET CONSTRAINTS ${statement.constraints === "all" ? "ALL" : statement.constraints.map(printObjectName).join(", ")} ${statement.timing === "deferred" ? "DEFERRED" : "IMMEDIATE"};`
 			)
 		case "into":
 			if (statement.statement.kind === "select") {

@@ -33,6 +33,7 @@ import {
 	wholeEntriesOf
 } from "#compiler/public/schema.ts"
 import { workload } from "#compiler/public/workload.ts"
+import type { PlStatement } from "#compiler/sql/ast.ts"
 import { printObjectName } from "#compiler/sql/print.ts"
 import type { recheckRows, steps } from "#test/pg/migrate/data-step-recheck.dictionary.ts"
 import { heldTransaction, lawsHold, routineScopes } from "#test/support/advice.ts"
@@ -470,6 +471,40 @@ const familyRows = (
  * whether every stored row of Toys, and of Stacked where the draft creates it, is a row of its definition and the other
  * way round, read after it.
  */
+/** The statements of `body`, each whole-reads block's own in its place. */
+const flattened = (body: ReadonlyArray<PlStatement>): ReadonlyArray<PlStatement> =>
+	Arr.flatMap(body, (s) => (s.kind === "wholeReads" ? flattened(s.body) : [s]))
+
+/**
+ * The installation's re-check (physical/ddl/recheck.ts recheckBlock) states SET CONSTRAINTS ALL IMMEDIATE between each
+ * refill and the statement after it, the refill of Toys among them, followed by the rules' checks: at it the rule judge,
+ * deferred where it fired nested inside the refill's captures (physical/ddl/rules.ts judgeRun), keeps Lifted, so no
+ * check or refill after it reads a stored relation the judge keeps as it stood before the data step.
+ */
+const assertCheckpointed = (installation: Installation): void => {
+	const [body, ...more] = Arr.flatMap(installation.statements, (st) =>
+		st.kind === "createFunction" &&
+		st.language === "plpgsql" &&
+		Str.endsWith(dataStepRecheckName)(st.name.name)
+			? [flattened(st.body.body)]
+			: []
+	)
+	assert.ok(body !== undefined && more.length === 0, "the installation's one re-check")
+	const followed = Arr.flatMap(body, (st, i) =>
+		st.kind === "modify" && i + 1 < body.length ? [body[i + 1]] : []
+	)
+	assert.ok(followed.length > 0, "a refill the re-check reads after")
+	assert.deepEqual(
+		followed,
+		Arr.map(followed, (): PlStatement => ({
+			kind: "setConstraints",
+			timing: "immediate",
+			constraints: "all"
+		})),
+		"SET CONSTRAINTS ALL IMMEDIATE between each refill and the statement after it"
+	)
+}
+
 export const recheckCase = (step: Step) =>
 	Effect.gen(function* () {
 		const { m } = yield* installFirst("data_step_recheck", (name) => ({
@@ -485,6 +520,7 @@ export const recheckCase = (step: Step) =>
 			m.installation.checked.holding("Lifted")?.kind === "stored",
 			"Lifted is stored: its definition reads Toys alone"
 		)
+		assertCheckpointed(m.installation)
 		yield* m.owner.begin
 		for (const statement of familyRows(table, column)) {
 			yield* m.owner.query(statement, [])

@@ -37,6 +37,11 @@
  *
  * Oracle: the specification above, Toys read against its definition by plain SQL. Features: each step.
  *
+ * Each case also reads the installed re-check (physical/ddl/recheck.ts recheckBlock): SET CONSTRAINTS ALL IMMEDIATE
+ * between each refill and the statement after it, at which the judge, deferred where it fired nested inside the refill's
+ * captures, keeps the stored relations the refill reaches before the next statement reads them. Oracle: the
+ * specification.
+ *
  * The re-check's refill of Toys is a MERGE whose WHEN NOT MATCHED BY SOURCE PostgreSQL plans as a FULL join, its target
  * read whole beside its definition's rows and joined to them by a hash (sql/bind.ts Binder `merge`), its text the same
  * however the binding reads its target, so its plan alone tells them apart. Each case of the second property installs
@@ -110,6 +115,13 @@ export const aDataStepThatBreaksARuleOverClosedRowsIsRefusedNamingItAndOneThatBr
 		],
 		kills: [
 			{
+				file: "packages/engine/src/physical/ddl/recheck.ts",
+				original:
+					'\t\ts.kind === "modify" && i + 1 < statements.length ? [s, checkpointed] : [s]\n',
+				replacement: "\t\t[s]\n",
+				why: "No checkpoint follows a refill of the re-check: the judge, fired nested inside the refill's captures, defers itself to COMMIT, so the checks after the refill of Toys read Lifted as it stood before the data step."
+			},
+			{
 				file: "packages/engine/src/deploy/diff/diff.ts",
 				original: "\t\tif (isNonEmpty(r.checks)) {\n",
 				replacement: "\t\tif (false) {\n",
@@ -149,7 +161,7 @@ export const aDataStepThatBreaksARuleOverClosedRowsIsRefusedNamingItAndOneThatBr
 			{
 				file: "packages/grizzle/src/adapter/migrate/apply.ts",
 				original:
-					'\t\tif (checkpointed.has(index)) {\n\t\t\tsteps.push({ kind: "checkpoint" })\n\t\t}\n',
+					'\t\tif (checkpointed.has(index)) {\n\t\t\tsteps.push({ kind: "checkpoint", after: index })\n\t\t}\n',
 				replacement: "",
 				why: "No checkpoint after a statement at the draft's data-step slot: the rule judge, deferred under the slot's standing SET CONSTRAINTS ALL IMMEDIATE, keeps Toys only at COMMIT, so the reviewer's statement after the toy's insert reads Toys without it and divides by zero."
 			},

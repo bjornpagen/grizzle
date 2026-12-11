@@ -23,7 +23,7 @@ const values = [5, 99] as const
 
 /**
  * Where the reviewer writes the step in the Structure file: at its data-step slot, right after its SET CONSTRAINTS ALL
- * IMMEDIATE (migrate/review.ts dataStepSlot), judged at its statement; or before the slot, followed there by a lawful
+ * IMMEDIATE (migrate/review.ts dataStepSlot), judged at the checkpoint the runner sends right after it; or before the slot, followed there by a lawful
  * UPDATE of row 2, both deferred until the slot's SET CONSTRAINTS ALL IMMEDIATE runs the judge over the transaction's
  * two captures, the step's the older.
  */
@@ -80,9 +80,8 @@ const wPlaceholder = (_: Placeholder): string => "0"
  * Structure file holding a reviewer's UPDATE of row 1's v to the case's value: right after its SET CONSTRAINTS ALL
  * IMMEDIATE (deploy/diff/diff.ts checkedAtOnce), which precedes every data step, or before it, followed by a lawful
  * UPDATE of row 2. One Small breaks is refused in the Structure file by the judge, with Small's check_violation and law:
- * at the slot, at its statement, P's capture writing its rows, then the slot's row, whose trigger fires the judge at the
- * end of that insert in the immediate transaction, after the rows (written before them, the judge read none, and the
- * full violation check of the Validate file refused the rows instead); before the slot, at the slot's SET CONSTRAINTS
+ * at the slot, at its statement, its refusal at the runner's checkpoint right after it (adapter/migrate/apply.ts
+ * fileSteps), the judge fired nested inside P's capture deferring itself there; before the slot, at the slot's SET CONSTRAINTS
  * ALL IMMEDIATE, which runs the judge deferred since the step's capture, over every capture since, the step's linked
  * behind the later write's. One Small keeps is applied.
  */

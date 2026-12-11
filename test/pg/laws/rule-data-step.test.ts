@@ -1,10 +1,12 @@
 /**
  * A migration's data step is judged at its statement (deploy/diff/diff.ts checkedAtOnce, physical/ddl/rules.ts
  * addCapture): a migration's Structure transaction sets its constraints immediate before every data step it holds, a
- * reviewer's UPDATE among them, so a rule over a query whose relation the step writes refuses the step where it breaks
- * the rule, at that statement, by the rule's own SQLSTATE and law; the judge reads the step's rows because the capture
- * writes the sentinel's row, whose trigger fires it, after them. Written before them, the judge read no row of the step,
- * and only the Validate file's full violation check refused it.
+ * reviewer's UPDATE among them, and the runner follows each statement past the slot with a checkpoint (adapter/migrate
+ * apply.ts fileSteps), so a rule over a query whose relation the step writes refuses the step where it breaks the rule,
+ * at the checkpoint right after that statement, reported as the statement's, by the rule's own SQLSTATE and law; the
+ * judge reads the step's rows because each capture appends its rows to the transaction's, and the judge, fired nested
+ * inside a capture, defers itself to that checkpoint. Had a capture set its sides to its own rows alone, the judge read
+ * no row of the step, and only the Validate file's full violation check refused it.
  *
  * A step a reviewer writes before the slot runs deferred, and the slot's SET CONSTRAINTS ALL IMMEDIATE runs the judge
  * over every capture since the step's, each later capture's row linked behind the one before it, so a breaking step
@@ -52,6 +54,13 @@ export const aMigrationsDataStepThatBreaksARuleOverAQueryIsRefusedAtItsStatement
 				replacement:
 					'\t\t\t\t\t\t\tsetTo(\n\t\t\t\t\t\t\t\tsettingName(settings, judgeSuffixes.side("d", own.tag, side.side)),\n\t\t\t\t\t\t\t\tcast(variable(side.delta.name), types.text)\n\t\t\t\t\t\t\t)\n',
 				why: "Each capture sets its sides to its own statement's rows, where it appends them, so the judge the data-step slot's SET CONSTRAINTS ALL IMMEDIATE runs reads the later write's rows alone, and the breaking step written before it runs on, refused only by the Validate file's full violation check."
+			},
+			{
+				file: "packages/grizzle/src/adapter/migrate/apply.ts",
+				original:
+					'\t\t\t\t\t\treturn sent([checkpoint], { kind: "statement", index: step.after })\n',
+				replacement: "\t\t\t\t\t\treturn sent([checkpoint], lawsChecked)\n",
+				why: "A checkpoint's refusal is the file's deferred laws', never the statement's it follows: the step at the slot that breaks Small is reported as refused at COMMIT, not at its statement."
 			}
 		]
 	}

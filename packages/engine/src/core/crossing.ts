@@ -968,6 +968,14 @@ const accessPathsDropped = (record: CrossedRecord): Result.Result<CrossedRecord,
  * every reader reads as the union with those its statements name (createdAfter), so the crossed record reads every edge
  * it read. generate's next record states only those its statements do not name.
  */
+/** Each recorded PL/pgSQL SET CONSTRAINTS ... DEFERRED (sql/ast.ts PlStatement `setConstraints`), the rule judge's
+ * where it fires nested inside a capture, states its timing, where its kind named it; every other node as it stands. */
+const constraintsTimed = everyNode((node) =>
+	node["kind"] === "deferConstraints"
+		? { ...node, kind: "setConstraints", timing: "deferred" }
+		: node
+)
+
 const afterAsUnnamed = everyNode((node) => {
 	if (
 		!Object.hasOwn(node, "ident") ||
@@ -1739,6 +1747,14 @@ export const crossings: NonEmptyReadonlyArray<Crossing> = [
 		change:
 			"lane MEDIA-DESCENT added the conflict action DO SELECT FOR NO KEY UPDATE (sql/ast.ts ConflictAction doSelectForNoKeyUpdate), by which a clock's stamp locks and reads its head in one probe, its guard setting it by one arbitrated upsert: a member the record's type widened, which every recorded statement holds as it stands, and the migration that reaches the format replaces each stamp and guard, their definitions changed",
 		step: unchanged
+	},
+	{
+		pin: "18091d501f1e27298935377aba19f954eca73195",
+		from: "14:863d47e543f2048983e64ab0cca07d2a8c2cf4e02e1837d188605b9e3dffa98b",
+		to: "14:c453db6673df2e9efdc58333f76c3aa222bc0a98c84c2228c5dacb4894777d90",
+		change:
+			"lane F-JUDGE made PL/pgSQL's SET CONSTRAINTS one statement of either timing (sql/ast.ts PlStatement setConstraints, `timing` deferred or immediate, its constraints all or named), which a data step's re-check states IMMEDIATE after each refill (physical/ddl/recheck.ts recheckBlock), where its kind deferConstraints was the judge's DEFERRED alone: the step names each recorded deferConstraints a setConstraints deferred",
+		step: constraintsTimed
 	}
 ]
 

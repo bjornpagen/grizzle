@@ -943,7 +943,7 @@ const brokenLaws = (laws: FolderLaws): ((failure: StatementFailure) => ReadonlyA
 export type FileStep =
 	| { readonly kind: "advise"; readonly advice: string }
 	| { readonly kind: "statement"; readonly index: number }
-	| { readonly kind: "checkpoint" }
+	| { readonly kind: "checkpoint"; readonly after: number }
 	| { readonly kind: "bracket"; readonly side: "open" | "close" }
 
 /**
@@ -959,7 +959,8 @@ export type FileStep =
  * - a reviewer re-check of a file its record holds as written skipped, which re-checks no statement of a person's;
  * - each statement past the draft's data-step slot, drafted or a reviewer's (RecordedStanding `checkpointed`), followed by
  *   a checkpoint, SET CONSTRAINTS ALL IMMEDIATE (physical/ddl/immutable.ts checkpoint), at which the rule judge runs
- *   over the rows it wrote, so the next statement reads every stored relation current.
+ *   over the rows it wrote, so the next statement reads every stored relation current, a refusal there the statement's
+ *   (FileStage `statement`), whose rows broke the law.
  * One flight sends them all, the sets, the checkpoints and the bracket among them.
  */
 export const fileSteps = (standing: RecordedStanding, count: number): ReadonlyArray<FileStep> => {
@@ -989,7 +990,7 @@ export const fileSteps = (standing: RecordedStanding, count: number): ReadonlyAr
 		}
 		steps.push({ kind: "statement", index })
 		if (checkpointed.has(index)) {
-			steps.push({ kind: "checkpoint" })
+			steps.push({ kind: "checkpoint", after: index })
 		}
 	}
 	if (open) {
@@ -1147,7 +1148,7 @@ const runFile = (
 							}
 						]
 					case "checkpoint":
-						return sent([checkpoint], lawsChecked)
+						return sent([checkpoint], { kind: "statement", index: step.after })
 					case "bracket":
 						return step.side === "open"
 							? sent(bracket.before, bracketStage)

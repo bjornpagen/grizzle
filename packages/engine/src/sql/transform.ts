@@ -1384,7 +1384,7 @@ export class Transform {
 				const query = this.select(s.query)
 				return query === s.query ? s : { ...s, query }
 			}
-			case "deferConstraints":
+			case "setConstraints":
 				return s
 			case "into": {
 				const statement = this.intoStatement(s.statement)

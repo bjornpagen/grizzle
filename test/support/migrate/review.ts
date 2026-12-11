@@ -431,9 +431,17 @@ export const standingOfText = (
  */
 export const dataStepSlot = `${printStatement({ kind: "setConstraintsImmediate", constraints: "all" })};`
 
+/**
+ * The data-step slot as a statement of the file's own, a line of it alone: never the text of a statement a drafted
+ * function's body holds, indented within it, as the re-check's checkpoint after a refill (physical/ddl/recheck.ts
+ * recheckBlock): the number of such lines `text` holds.
+ */
+const slotsIn = (text: string): number =>
+	Arr.filter(Str.split(text, "\n"), (l) => l === dataStepSlot).length
+
 /** Whether a drafted file holds the data-step slot (dataStepSlot). */
 export const holdsDataStepSlot = (file: { readonly text: TextChunks }): boolean =>
-	Str.includes(dataStepSlot)(joined(file.text))
+	slotsIn(joined(file.text)) > 0
 
 /**
  * `folder` with `statements`, at least one, written at its data-step slot (dataStepSlot), in order, as a reviewer
@@ -447,7 +455,7 @@ export const writtenAtDataStepSlot = <
 	statements: Arr.NonEmptyReadonlyArray<string>
 ): Omit<D, "files"> & { readonly files: ReadonlyArray<D["files"][number]> } => {
 	const texts = Arr.map(folder.files, (f) => joined(f.text))
-	const slots = Arr.reduce(texts, 0, (n, text) => n + (Str.split(text, dataStepSlot).length - 1))
+	const slots = Arr.reduce(texts, 0, (n, text) => n + slotsIn(text))
 	if (slots !== 1) {
 		throw new DraftTextDefect({
 			defect: `a data step written at the folder's data-step slot, of which it holds ${slots}`
@@ -457,11 +465,16 @@ export const writtenAtDataStepSlot = <
 		...folder,
 		files: Arr.map(folder.files, (f, n): D["files"][number] => {
 			const text = texts[n] ?? ""
-			return Str.includes(dataStepSlot)(text)
+			return slotsIn(text) > 0
 				? {
 						...f,
 						text: chunked(
-							Str.replace(dataStepSlot, Arr.join([dataStepSlot, ...statements], "\n"))(text)
+							Arr.join(
+								Arr.map(Str.split(text, "\n"), (l) =>
+									l === dataStepSlot ? Arr.join([dataStepSlot, ...statements], "\n") : l
+								),
+								"\n"
+							)
 						)
 					}
 				: f

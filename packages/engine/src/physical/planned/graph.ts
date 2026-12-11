@@ -966,7 +966,7 @@ const outlineOf = (
 					plans(s)
 					reach.query(s.query)
 					return
-				case "deferConstraints":
+				case "setConstraints":
 					plans(s)
 					return
 				case "whenFound":

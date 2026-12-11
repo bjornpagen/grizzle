@@ -525,7 +525,7 @@ const bodiesOf = (s: PlStatement): ReadonlyArray<PlBody> => {
 		case "raise":
 		case "return":
 		case "into":
-		case "deferConstraints":
+		case "setConstraints":
 			return []
 	}
 }

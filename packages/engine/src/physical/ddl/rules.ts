@@ -4567,7 +4567,11 @@ const judgeRun = (
 			{
 				condition: gt(call("pg_trigger_depth", []), lit.int(1, types.integer)),
 				body: [
-					{ kind: "deferConstraints", constraints: [objectName(marker.schema, judgeTrigger)] },
+					{
+						kind: "setConstraints",
+						timing: "deferred",
+						constraints: [objectName(marker.schema, judgeTrigger)]
+					},
 					...markerEvent(marker, {
 						kind: "field",
 						record: { kind: "plSpecial", name: "NEW" },
