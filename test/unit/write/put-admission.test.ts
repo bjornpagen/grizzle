@@ -3,7 +3,7 @@
  * writes (write/schedule/plan.ts putOps): one statement fills the facts inside every check into a carrier, joined with
  * every row a check reads to judge them, which each write of the put reads in the input's place (PlanStep `admit`,
  * write/entry/precheck.ts buildEntryAdmission). With no admission, the displacing pair's DELETE is the first statement
- * that makes rows to read the entry's filter's fact, through the row policy it deletes under, and its insert reads the
+ * that makes rows to read the entry's filter's fact, through the entry's membership its WHERE holds each row to (write/stored.ts storedDelete), and its insert reads the
  * input from a carrier filled before the DELETE, joined with no row the call holds, so the gate refuses the insert
  * `unowned` (analysis/isolation/borrows.ts gateFaults), the precheck between them making no row.
  *
@@ -25,12 +25,11 @@
  * Oracle: the specification. Each put is prechecked first, once, its entry's membership its one check, as before. A put
  * of several writes, Note's pair and Shelf's owner's put, is then admitted once, before every write of it, and every
  * write of it reads the carrier its admission fills. Tag's put, one insert, is admitted nowhere, its precheck before it
- * as before. Over the visit, no borrow fault of any, the gate's among them, and no lock of Visit but its rows lock,
- * shared, for each put's insert, Tag's among them, which reads the visit's absence beneath its NOT EXISTS of the row its
- * policy holds, proposing only the facts no visible stored row holds (write/insert/statement.ts proposalOf, since
- * f494bdee for Tag's; the cost is docs/open-work.md GATE-POLICY-LOOKUP): the
- * precheck's membership is its refusal arm's condition, so each read of the visit reaches it positive, an immutable
- * fact at its whole key. Over the flags, every put is refused its read of Flag at its precheck, `key`, no statement
+ * as before. Over the visit, no borrow fault of any, the gate's among them, and no lock of Visit: the precheck's
+ * membership is its refusal arm's condition, so each read of the visit reaches it positive, an immutable fact at its
+ * whole key, the admission's alike, and each put's insert reads no visit: its NOT EXISTS reads the stored row at the
+ * request's key alone, and its verdict's outside arm states no membership that reads only the arbiter key's fields, or
+ * none, as each entry's here does (write/stored.ts outsideOf), the precheck's over the request at those values. Over the flags, every put is refused its read of Flag at its precheck, `key`, no statement
  * before it refused, and a put of several writes at its admission too.
  *
  * Features: a displacing pair admitted, an owner's put admitted, a single write prechecked; each from an array and
@@ -152,8 +151,8 @@ export const aPutOfSeveralWritesThroughAQueryEntryIsAdmittedOnceAndEachOfItsWrit
 					assert.deepEqual(faults, [], `${at}: the put's borrow faults`)
 					assert.deepEqual(
 						Arr.filter(borrows, (b) => Str.startsWith("rows Visit|")(b)),
-						["rows Visit|shared"],
-						`${at}: the put's locks of Visit, its rows lock for its insert, whatever its form, which proposes only the facts no visible stored row holds (f494bdee) and so reads the visit's absence beneath its NOT EXISTS of the stored row its policy holds; each other read of it, its precheck's among them, an immutable fact at its whole key`
+						[],
+						`${at}: the put's locks of Visit, none: every read of it, its precheck's and its admission's, an immutable fact at its whole key, and its insert reads none, the membership over a met row at its key the precheck's over the request (write/stored.ts outsideOf)`
 					)
 				} else {
 					const precheck = kinds.indexOf("check")
@@ -168,15 +167,21 @@ export const aPutOfSeveralWritesThroughAQueryEntryIsAdmittedOnceAndEachOfItsWrit
 			}),
 		oracle: {
 			kind: "specification",
-			name: "each put prechecked once before its writes; a put of several writes then admitted once before its writes, each reading the admitted carrier; a single write admitted nowhere; over the visit no borrow fault and no lock of Visit but its rows lock for Shelf's insert; over the flags a key fault at every put's precheck, none before it, and at a put of several writes' admission"
+			name: "each put prechecked once before its writes; a put of several writes then admitted once before its writes, each reading the admitted carrier; a single write admitted nowhere; over the visit no borrow fault and no lock of Visit; over the flags a key fault at every put's precheck, none before it, and at a put of several writes' admission"
 		},
 		kept: [],
 		kills: [
 			{
+				file: "packages/engine/src/write/stored.ts",
+				original: "\t\tc.fields.some((f) => !met.requested.some((r) => r.name === f.name))\n",
+				replacement: "\t\ttrue\n",
+				why: "The insert's outside arm states every membership over the rows it met, those reading only the arbiter key's fields or none among them, the precheck's over the request: it reads the visit positively in the insert, a fact its written rows are joined with nowhere, and the gate refuses the insert `unjoined` (the red at A1-SCOPE)."
+			},
+			{
 				file: "packages/engine/src/write/schedule/plan.ts",
 				original: "\tisNonEmpty(checksOf(put))\n",
 				replacement: "\tfalse\n",
-				why: "A put of several writes is admitted nowhere, as before: the pair's DELETE is the first statement to read the entry's filter's fact, through the row policy it deletes under, and its insert reads the input from a carrier filled before the DELETE, joined with no row the call holds, so the gate refuses the insert `unowned`; its precheck, between them, makes no row."
+				why: "A put of several writes is admitted nowhere, as before: the pair's DELETE is the first statement to read the entry's filter's fact, through the entry's membership its WHERE holds each row to (write/stored.ts storedDelete), and its insert reads the input from a carrier filled before the DELETE, joined with no row the call holds, so the gate refuses the insert `unowned`; its precheck, between them, makes no row."
 			},
 			{
 				file: "packages/engine/src/write/schedule/plan.ts",
@@ -487,7 +492,7 @@ export const aChangeOfAnEntrysPutAndAnotherEntrysInsertIsAdmittedOnceEachWriteRe
 	})
 
 /**
- * A precheck reads the state the statements before its action's writes leave, as its write's row policy does, so an
+ * A precheck reads the state the statements before its action's writes leave, as its write's membership does (write/stored.ts), so an
  * action whose prechecks read a relation another statement of its stratum changes is not admitted with an earlier
  * action, whose admission comes before that statement, but opens an admission of its own at its turn
  * (write/schedule/plan.ts sequentialSteps). The front end refuses a write into an entry whose filter reads another
@@ -495,7 +500,7 @@ export const aChangeOfAnEntrysPutAndAnotherEntrysInsertIsAdmittedOnceEachWriteRe
  * Note's put through its entry at visit 0, and of a deletion and an insert of Tag's facts through an entry over the
  * tags of a doc that has a tag at no 0, which reads Tag, prechecks Tag's insert after the deletion's writes, whichever
  * it states first. Admitted with Note's put, the insert's precheck would read Tag before the deletion, finding a tag at
- * no 0 the deletion removes, where its row policy, after it, finds none.
+ * no 0 the deletion removes, where its insert's membership, after it, finds none.
  *
  * The box: put-admission.fixtures.ts's, one change of Note's put, Tag's deletion and Tag's insert, each from an array,
  * Note's entry at visit 0 and Tag's over the tags of a doc of a tag at no 0 (selfReadOf): 2 cases, the put stated first

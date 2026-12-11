@@ -70,7 +70,7 @@ export const aMemberWhoseKeyARowAnotherReadFindsHoldsBorrowsAtThatRowsFieldLearn
 				original:
 					"\t\t\t\t...parts.values.filter((v) => carrierFill(v) === undefined && !(output && countsItsRows(v)))\n",
 				replacement: "\t\t\t\t...parts.values.filter((v) => carrierFill(v) === undefined)\n",
-				why: "A counted insert's arm, count(*) of the statement's own output, counts its reads: the session read beneath it at (child, stage), outside every unit, is a count of a relation a role writes by direct SQL, a `direct TestSession` fault, though the arm that returned the same rows was admitted (the red at 5433b88a, HEAP-PEAK)."
+				why: "A counted insert's arm, count(*) of the statement's own output, counts its reads: the session read beneath it at (child, stage), outside every unit, is a count of rows the enrolment's ChangeSet inserts, an `absence TestSession` fault, though the arm that returned the same rows was admitted (the red at 5433b88a, HEAP-PEAK, then a `direct` fault)."
 			},
 			{
 				file: "packages/engine/src/program/isolation/extract.ts",

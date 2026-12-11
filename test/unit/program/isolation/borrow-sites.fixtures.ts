@@ -70,7 +70,9 @@ const Package = unit("Package", { package: int4 }, "keyed")
  * under Learner or by stage first outside every unit, which an enrolment inserts; Node (package, path), a package's
  * documents under Package, which an author inserts; and Attempt (child, stage, path) under Learner, which the learner's
  * `answer` inserts from its parameters where its stage's package holds the document: a read of Node at the package the
- * read of TestSession at (child, stage) finds.
+ * read of TestSession at (child, stage) finds. Each other role writes through a ChangeSet of its own, as every login of
+ * this file's does: a role that runs none writes nothing (program/isolation/borrows.ts installationWrites), so the
+ * relations it declares writes of would be unwritten, and every read of them sealed without a borrow.
  */
 const sittingValue = (session: (typeof SESSIONS)[number]) => {
 	const TestSession = relation(
@@ -120,7 +122,13 @@ const sittingValue = (session: (typeof SESSIONS)[number]) => {
 	return login(Sitting, "app", [author, enrolment, learner], {
 		connections: 1000,
 		sla: { millis: 600_000 },
-		workload: [workload(learner, { answer })]
+		workload: [
+			workload(learner, { answer }),
+			workload(author, { publish: ChangeSet.empty(author).insert(author.relations.Node, []) }),
+			workload(enrolment, {
+			TestSession: ChangeSet.empty(enrolment).insert(enrolment.relations.TestSession, [])
+			})
+		]
 	})
 }
 
@@ -181,7 +189,14 @@ const currentValue = () => {
 	return login(Sitting, "app", [author, enrolment, learner], {
 		connections: 1000,
 		sla: { millis: 600_000 },
-		workload: [workload(learner, { answer })]
+		workload: [
+			workload(learner, { answer }),
+			workload(author, { publish: ChangeSet.empty(author).insert(author.relations.Node, []) }),
+			workload(enrolment, {
+			TestSession: ChangeSet.empty(enrolment).insert(enrolment.relations.TestSession, []),
+			Current: ChangeSet.empty(enrolment).insert(enrolment.relations.Current, [])
+			})
+		]
 	})
 }
 
@@ -238,7 +253,13 @@ const anySessionValue = () => {
 	return login(Sitting, "app", [author, enrolment, learner], {
 		connections: 1000,
 		sla: { millis: 600_000 },
-		workload: [workload(learner, { answer })]
+		workload: [
+			workload(learner, { answer }),
+			workload(author, { publish: ChangeSet.empty(author).insert(author.relations.Node, []) }),
+			workload(enrolment, {
+			TestSession: ChangeSet.empty(enrolment).insert(enrolment.relations.TestSession, [])
+			})
+		]
 	})
 }
 
@@ -285,7 +306,13 @@ const buddyValue = () => {
 	return login(Pairs, "app", [enrolment, learner], {
 		connections: 1000,
 		sla: { millis: 600_000 },
-		workload: [workload(learner, { answer })]
+		workload: [
+			workload(learner, { answer }),
+			workload(enrolment, {
+				Buddy: ChangeSet.empty(enrolment).insert(enrolment.relations.Buddy, []),
+				Score: ChangeSet.empty(enrolment).insert(enrolment.relations.Score, [])
+			})
+		]
 	})
 }
 
@@ -335,7 +362,14 @@ const grantValue = () => {
 	return login(Probe, "probe_app", [admin, plain], {
 		connections: 1000,
 		sla: { millis: 600_000 },
-		workload: [workload(plain, { assignPlain })]
+		workload: [
+			workload(plain, { assignPlain }),
+			workload(admin, {
+				Account: ChangeSet.empty(admin).insert(admin.relations.Account, []),
+				Grant: ChangeSet.empty(admin).insert(admin.relations.Grant, []),
+				Item: ChangeSet.empty(admin).insert(admin.relations.Item, [])
+			})
+		]
 	})
 }
 

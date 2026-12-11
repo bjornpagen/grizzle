@@ -505,12 +505,28 @@ export const probeOf = (
 })
 
 /**
- * The condition a stored row an insertion's arbitration met, its fields read by `value`, lies outside `reach`: one
- * condition, the negation of every membership, under which its verdict refuses the arbiter key's law; none where it is
- * held to none. It stands in a refusal arm's WHERE, under the arm's NOT and the guard's NOT EXISTS, so every read a
- * membership makes reaches its statement positive (write/entry/precheck.ts).
+ * A stored row a write's arbitration met at a key it requested, as its verdict reads it (`outsideOf`): its fields, read
+ * by `value`, and the fields at which it is its request, those its arbitration equates with the request's (the arbiter's
+ * equal fields, a whole key's every field), each the value the request states there.
  */
-export const outsideOf = (reach: Reach, value: (field: LawField) => Expr): ReadonlyArray<Expr> => {
-	const held = reach[tableOf].held
-	return isNonEmpty(held) ? [not(and(mapNonEmpty(held, (c) => c.holds(value))))] : []
+export interface MetRow {
+	readonly requested: ReadonlyArray<LawField>
+	readonly value: (field: LawField) => Expr
+}
+
+/**
+ * The condition a stored row `met`, which an arbitration met at a requested key, lies outside `reach`: one condition,
+ * the negation of every membership that reads a field at which the row may differ from its request, under which its
+ * verdict refuses the arbiter key's law; none where it is held to none, or where every membership reads only fields at
+ * which the row is its request. Such a membership holds of the row exactly as it holds of the request, which the
+ * action's precheck held to it over the same values before any statement of the action writes (write/entry/precheck.ts
+ * buildEntryCheck, its admission's fill alike), so it is a provable check, which emits nothing. The condition stands in
+ * a refusal arm's WHERE, under the arm's NOT and the guard's NOT EXISTS, so every read a membership makes reaches its
+ * statement positive (write/entry/precheck.ts).
+ */
+export const outsideOf = (reach: Reach, met: MetRow): ReadonlyArray<Expr> => {
+	const differing = reach[tableOf].held.filter((c) =>
+		c.fields.some((f) => !met.requested.some((r) => r.name === f.name))
+	)
+	return isNonEmpty(differing) ? [not(and(mapNonEmpty(differing, (c) => c.holds(met.value))))] : []
 }

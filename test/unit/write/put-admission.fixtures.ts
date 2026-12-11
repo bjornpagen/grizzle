@@ -260,6 +260,10 @@ const compiledChange = (base: AnySchema, writer: AnyRole, change: ChangeSetValue
 		{ writes: { Flag: "write" }, contexts: [], scope: {} }
 	)
 	const record = changeSetOver.empty(admin).insert(Visit, [])
+	/** The keeper's put of flags, which changes the row a filter reads: a role runs its writes through its ChangeSets
+	 * alone, so one that runs none writes nothing (program/isolation/borrows.ts installationWrites), and Flag would be
+	 * unwritten, its reads needing no borrow. */
+	const keep = changeSetOver.empty(keeper).put(Flag, [])
 	const members = compiledMembers(
 		changeLogin(
 			login(base, "app", [writer, admin, keeper], {
@@ -267,7 +271,8 @@ const compiledChange = (base: AnySchema, writer: AnyRole, change: ChangeSetValue
 				sla: { millis: 600_000 },
 				workload: [
 					workload(writer, { change: unstated(change) }),
-					workload(admin, { record: unstated(record) })
+					workload(admin, { record: unstated(record) }),
+					workload(keeper, { keep: unstated(keep) })
 				]
 			})
 		)

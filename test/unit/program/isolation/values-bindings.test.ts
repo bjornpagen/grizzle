@@ -9,19 +9,20 @@
  * membership check a role's write of a rule's relation renders over a one-row VALUES of the written row
  * (write/entry/render.ts renderMembership) bound the rule's Doc read at id own, not at the Note row's doc, and the
  * member's MyNote put and delete faulted `key` at Doc(id) under unit Docs (lanes ISO-BORROWS and RED-C, census B5).
- * And the put, an INSERT ... ON CONFLICT (no) DO UPDATE SET doc = EXCLUDED.doc, updates the row it met to the doc the
+ * And a whole put, an INSERT ... ON CONFLICT (no) DO UPDATE SET doc = EXCLUDED.doc, updates the row it met to the doc the
  * INSERT proposed, so EXCLUDED.c binds what the proposed c binds (extract.ts assignedBinding): reading it as binding
  * nothing, its update bound no Docs key at the row's doc and faulted law __note_in_doc at Doc (lane VALUES-BINDINGS).
  *
  * The box: `SELECT 1 FROM app.s AS q WHERE EXISTS (SELECT 1 FROM [app.w AS q,] (VALUES (<item>)[, ($2)]) AS v(x),
  * app.r AS r WHERE r.c_id = v.x)`, the item $1 or the enclosing q.c_id, one row or two, W shadowing q before the list
  * or not: 8 cases; and a Notes world of Doc(id, org) and Note(no, doc, author) contained at doc, whose member role puts
- * or deletes the rows of its MyNote rule, Note's rows of the session's author at a Doc of the tenant's org, compiled as
- * generate compiles it: 2 cases.
+ * or deletes the rows of its MyNote rule, Note's rows of the session's author at a Doc of the tenant's org, or whose
+ * admin role puts Note whole, compiled as generate compiles it: 3 cases.
  *
  * Oracle: the specification: R binds id to $1, or to S's id, for one row, W shadowing q or not, and to v's x, one per
- * row, for two; the member's write has no fault, and every Doc read binds id to a placeholder or to the doc of a Note
- * read beside it.
+ * row, for two; each write has no fault, and every Doc read binds id to a placeholder or to the doc of a Note read
+ * beside it. The put's insert half reads no Doc: a row its INSERT meets is met only where it equals its request at
+ * every field MyNote reads, so its membership is the precheck's over the request (write/stored.ts outsideOf).
  *
  * Features: each item, row count and shadowing; each write.
  */
@@ -167,7 +168,9 @@ export const aValuesListsColumnCarriesWhatItsOneRowsItemCarries = property.exhau
 	}
 )
 
-type Write = "put" | "delete"
+/** The member's put or delete through MyNote, or the admin's put of Note whole, an INSERT ... ON CONFLICT DO UPDATE
+ * (write/stored.ts storedUpsert), which only a whole write takes. */
+type Write = "put" | "delete" | "whole put"
 
 const Clerk = str.regex("^u_[a-z]{1,8}$")
 const Session = context.claims("Session", { sub: Clerk })
@@ -175,8 +178,10 @@ const Tenant = context.claims("Tenant", { org: int4 })
 
 /**
  * Notes: Doc(id, org) and Note(no, doc, author) contained at doc, each mutable, units Docs over id and Nos over no; an
- * admin role writing both, and a member role writing MyNote, Note's rows of the session's author at a Doc of the
- * tenant's org, putting the row its request names or deleting the row at its no.
+ * admin role writing both, which deletes a Doc at its id through its ChangeSet `drop` (a role that runs no ChangeSet
+ * writes nothing, so Doc would be unwritten and no read of it need a borrow), and a member role writing MyNote, Note's
+ * rows of the session's author at a Doc of the tenant's org, putting the row its request names or deleting the row at
+ * its no; or the admin putting Note whole (`whole put`).
  */
 const loginOf = (write: Write) => {
 	const Doc = relation("Doc", { id: int4, org: int4 }, ["id"])
@@ -222,31 +227,42 @@ const loginOf = (write: Write) => {
 			author: queryParam("author", Clerk)
 		})
 	)
-	const act =
-		write === "put"
-			? ChangeSet.empty(member).put(member.relations.MyNote, stated)
-			: ChangeSet.empty(member).deleteWhere({ MyNote: { no: queryParam("no", natural) } })
+	const whole = query(admin).rule((r) =>
+		r.find({
+			no: queryParam("no", natural),
+			doc: queryParam("doc", int4),
+			author: queryParam("author", Clerk)
+		})
+	)
 	return login(Notes, "app", [admin, member], {
 		connections: 1000,
 		sla: { millis: 600_000 },
-		workload: [workload(member, { act })]
+		workload: [
+			workload(admin, {
+				drop: ChangeSet.empty(admin).deleteWhere({ Doc: { id: queryParam("id", int4) } }),
+				...(write === "whole put"
+					? { act: ChangeSet.empty(admin).put(admin.relations.Note, whole) }
+					: {})
+			}),
+			...(write === "whole put"
+				? []
+				: [
+						workload(member, {
+							act:
+								write === "put"
+									? ChangeSet.empty(member).put(member.relations.MyNote, stated)
+									: ChangeSet.empty(member).deleteWhere({ MyNote: { no: queryParam("no", natural) } })
+						})
+					])
+		]
 	})
 }
 
-/**
- * Whether a Doc read binds id as the specification says: to a placeholder, to the doc of a Note read beside it, or to
- * the doc of a Note row the statement itself holds (`own`). The last is the put's insert half, the member's statement 4
- * (INSERT INTO note ... ON CONFLICT (doc, no) DO SELECT, traced on this property's case 0): its refusal CTE holds each
- * Note row its arbitration met, met or withheld, to MyNote's membership, `EXISTS (SELECT FROM doc WHERE id = <the met
- * row's doc, the INSERT's RETURNING column> AND org = Tenant.org)`, and refuses one outside on Note's key law
- * (write/insert/protocol.ts outsideArms, write/stored.ts outsideOf). That read stands under the guard's NOT EXISTS,
- * bound to the met row, whose doc its arbiter key equates with the request's.
- */
+/** Whether a Doc read binds id as the specification says: to a placeholder, or to the doc of a Note read beside it. */
 const docBound = (reads: ReadonlyArray<ReadFact>, read: ReadFact): boolean => {
 	const by = boundAt(read, "id")
 	return (
 		by?.kind === "param" ||
-		by?.kind === "own" ||
 		((by?.kind === "stored" || by?.kind === "class") &&
 			Arr.every(
 				storedFields(by),
@@ -257,16 +273,16 @@ const docBound = (reads: ReadonlyArray<ReadFact>, read: ReadFact): boolean => {
 
 export const aMembersWriteOfARuleOverAContainedRowBindsTheContainersKeyAtTheRowsField =
 	property.exhaust(
-		finite((source): Write => source.draw(element(["put", "delete"] as const))),
+		finite((source): Write => source.draw(element(["put", "delete", "whole put"] as const))),
 		{
-			box: "Notes' member putting or deleting MyNote, Note's rows of the session's author at a Doc of the tenant's org, Note contained in Doc at doc, compiled as generate compiles it",
+			box: "Notes' member putting or deleting MyNote, Note's rows of the session's author at a Doc of the tenant's org, or the admin putting Note whole, Note contained in Doc at doc, compiled as generate compiles it",
 			needs: {},
 			situations: [],
 			check: () => (write: Write) =>
 				Effect.sync(() => {
 					const members = Arr.filter(
 						compiledMembers(changeLogin(loginOf(write))),
-						(m) => m.role === "member"
+						(m) => m.role === (write === "whole put" ? "admin" : "member")
 					)
 					assert.deepEqual(
 						Arr.flatMap(members, ({ entry }) => entry.compiled.locks.faults),
@@ -289,7 +305,7 @@ export const aMembersWriteOfARuleOverAContainedRowBindsTheContainersKeyAtTheRows
 				}),
 			oracle: {
 				kind: "specification",
-				name: "no fault, and every Doc read's id a placeholder, the doc of a Note read beside it, or of a Note row the statement holds"
+				name: "no fault, and every Doc read's id a placeholder or the doc of a Note read beside it"
 			},
 			kept: [],
 			kills: [
@@ -305,7 +321,20 @@ export const aMembersWriteOfARuleOverAContainedRowBindsTheContainersKeyAtTheRows
 					original:
 						'\t\treturn row.kind === "arbitrated" ? row.proposed.get(u.column) : undefined\n',
 					replacement: "\t\t\treturn undefined\n",
-					why: "EXCLUDED.c binds nothing, as before: the put's ON CONFLICT DO UPDATE SET doc = EXCLUDED.doc sets doc unbound, so its update binds no Docs key at the row's doc, and the member's put faults law __note_in_doc at Doc joined doc=id."
+					why: "EXCLUDED.c binds nothing, as before: the whole put's ON CONFLICT DO UPDATE SET doc = EXCLUDED.doc sets doc unbound, so its update binds no Docs key at the row's doc, and the admin's put faults law __note_in_doc at Doc joined doc=id (a put through MyNote, held to its membership, takes no DO UPDATE: write/stored.ts storedUpsert)."
+				},
+				{
+					file: "packages/engine/src/write/insert/protocol.ts",
+					original:
+						"\t\t...(differing === verdictClass.met ? [] : compared.filter((f) => !arbitrated.includes(f)))\n",
+					replacement: "",
+					why: "A met row is its request at its key alone: the put's insert half states MyNote's membership over each row it met, reading Doc at the met row's doc, a column of its INSERT's own rows, which keys no Docs: the member's put faults `key` at Doc under Docs (the red at A1-SCOPE, hidden while no ChangeSet wrote Doc)."
+				},
+				{
+					file: "packages/engine/src/write/insert/protocol.ts",
+					original: "\t\t\t\twhen: [classIs(verdictClass.met), outside],\n",
+					replacement: "\t\t\t\twhen: [outside],\n",
+					why: "The outside arm judges every verdict row, a change's among them, which differs from its request at the payload: it reads Doc at the changed row's doc, keyed by no Docs, and the member's put faults `key` at Doc."
 				}
 			]
 		}

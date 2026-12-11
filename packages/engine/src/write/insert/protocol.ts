@@ -25,7 +25,6 @@ import { internal, namedBody } from "#compiler/sql/naming.ts"
 import {
 	and,
 	asc,
-	binary,
 	col,
 	continuedAll,
 	cte,
@@ -320,9 +319,11 @@ const payloadOf = (shape: InsertShape): ReadonlyArray<LawField> => {
  * the borrow rules read as this arbitration asked first (program/isolation/extract.ts CallReads `nothing`). The
  * precheck refuses, on its key's law, a fact outside the entry at a requested key that its snapshot holds, so the
  * INSERT meets no fact the precheck did not read but one committed after the precheck's snapshot, met by its DO SELECT
- * or withheld: every such row outside the action's entry or its claims, met, a conflict or a change, is refused on the
- * key's law, witnessed by the requested key (`outsideArms`, write/stored.ts outsideOf), the refusal the precheck gives
- * that fact, so no outside fact is met, returned or counted unchanged. The variant is chosen by relation and member shape alone (`shapeOf`), the payload being every
+ * or withheld: a conflict or a change is refused by its own arm, and a met row outside the action's entry or its claims
+ * is refused on the key's law, witnessed by the requested key (`outsideArms`, write/stored.ts outsideOf), the refusal
+ * the precheck gives that fact, so no outside fact is met, returned or counted unchanged. A met row is its request at
+ * its key and at every field it is classed met at, so a membership reading only those fields holds of it as of the
+ * request the precheck held to it, and is stated nowhere. The variant is chosen by relation and member shape alone (`shapeOf`), the payload being every
  * field the facts state beside the key (input.ts inputStated): the caller's, and a nested owner's sequences' counts and
  * ends, which its facts state with the members they nest, so an owner inserted again with another sequence differs:
  *
@@ -418,6 +419,9 @@ export const buildInsert = <T extends StatementText>(
 	 * (`occupantVerdict`). */
 	const occupant = occupantVerdict(spec)
 	const differing = verdictClass[occupant]
+	/** The fields a withheld stored row is classed against its request at (`metClass`): the payload, none for a put's
+	 * recount half, its row its own unchanged whatever it holds as its stratum found it (statement.ts PutPayload). */
+	const compared = spec.of === "put" && spec.half === "recount" ? [] : payload
 	/** The written fields the input carries, which the insert reads from it, the ones its facts state and the ones its
 	 * families draw that its slot carries (input.ts RelationInput), and the rest, each written at its start: a fresh
 	 * owner's counts and ends, which a nesting's input and an owner's plain insert carry and no other input does. */
@@ -447,6 +451,16 @@ export const buildInsert = <T extends StatementText>(
 	const same = (f: LawField, a: Expr, b: Expr): Expr => typedEq(f.type, a, b, w.names)
 	const integer = (n: number): Expr => lit.int(n, types.integer)
 	const arbiter = relation.uniques.arbiter
+	/** The fields at which every stored row the arbitration meets is its request (stored.ts MetRow `requested`): its
+	 * scalar key's every field, which ON CONFLICT and the probe equate, or a range key's compared ones; a range is the
+	 * stored row's, which overlaps the request's without equalling it. */
+	const arbitrated: ReadonlyArray<LawField> = arbiter.kind === "range" ? arbiter.equal : pk
+	/** The fields at which every met verdict row is its request (stored.ts MetRow `requested`): its arbitrated ones, and
+	 * every field it is classed met at (`metClass`), none where a differing occupant is met too (a raced relation's). */
+	const metAt: ReadonlyArray<LawField> = [
+		...arbitrated,
+		...(differing === verdictClass.met ? [] : compared.filter((f) => !arbitrated.includes(f)))
+	]
 	/** A range arbiter's pairs within the input, two requests at one scalar key whose ranges overlap, where nobody else
 	 * refuses them: an input no host normalized, and one whose arbiter reads a field the host does not hold
 	 * (`arbiterPairs`). Its INSERT has no ON CONFLICT, so such a pair proposed whole would meet its own row at the
@@ -710,15 +724,11 @@ export const buildInsert = <T extends StatementText>(
 						"arbiter"
 					)
 					const stored = (f: LawField): Expr => owner.at(column(f))
-					/** A field the probe's key equates the stored row with its request at, its scalar key's every field or a
-					 * range key's compared ones, read off the request, the value the INSERT proposes there: so every verdict
-					 * row's key is the request's, whichever arm it comes through, and a reader of the verdict rows reads
-					 * them at the call's own values (program/isolation/extract.ts). A range is the stored row's, which
-					 * overlaps the request's without equalling it. */
-					const keyed = (f: LawField): boolean =>
-						arbiter.kind === "range" ? arbiter.equal.includes(f) : pk.includes(f)
-					const out = (f: LawField): Expr => (keyed(f) ? requested(f) : stored(f))
-					const compared = spec.of === "put" && spec.half === "recount" ? [] : payload
+					/** Each field the probe's key equates the stored row with its request at (`arbitrated`) read off the
+					 * request, the value the INSERT proposes there: so every verdict row's key is the request's, whichever arm
+					 * it comes through, and a reader of the verdict rows reads them at the call's own values
+					 * (program/isolation/extract.ts). */
+					const out = (f: LawField): Expr => (arbitrated.includes(f) ? requested(f) : stored(f))
 					return [
 						provedCore(
 							"keyed",
@@ -896,17 +906,18 @@ export const buildInsert = <T extends StatementText>(
 					]
 			}
 		}
-		/** The arm of a stored fact it meets outside the action's entry or claims (write/stored.ts outsideOf): every
-		 * verdict row of a stored fact, met, a conflict or a change, read at its fields, refuses the arbiter key's law
-		 * witnessed by the key the request states, as the precheck refuses a fact outside at a requested key, so no
-		 * outside fact is met, changed or returned. Its rank is the conflict's, whose refusal it is, so it wins over a
-		 * put's concurrent change; its membership stands in the arm's WHERE, under the guard's NOT EXISTS, never in a
-		 * verdict's value (write/entry/precheck.ts). */
+		/** The arm of a stored fact it meets outside the action's entry or claims (write/stored.ts outsideOf): each met
+		 * verdict row, read at its fields, that a membership reading a field where the row may differ from its request
+		 * leaves outside (`metAt`), refuses the arbiter key's law witnessed by the key the request states, as the precheck
+		 * refuses a fact outside at a requested key, so no outside fact is met or returned. A conflict and a change are
+		 * refused by their own arms (`occupantArms`): a conflict on the same law at the same key, a change as a concurrent
+		 * commit, whose call run again meets the precheck's refusal of a fact outside. Its membership stands in the arm's
+		 * WHERE, under the guard's NOT EXISTS, never in a verdict's value (write/entry/precheck.ts). */
 		const outsideArms = (): ReadonlyArray<SourcedArm> =>
-			outsideOf(spec.reach, verdictAt).map((outside) => ({
+			outsideOf(spec.reach, { requested: metAt, value: verdictAt }).map((outside) => ({
 				from: fromVerdicts,
 				rank: refusalRank.conflict,
-				when: [binary(">", verdict(cV), integer(verdictClass.inserted)), outside],
+				when: [classIs(verdictClass.met), outside],
 				refusal: keyLaw(pk, pkLaw, (f) => verdict(requestedKey.of(f)))
 			}))
 		/** The arms the statement refuses by after its INSERT, none where nothing it meets is refused. */

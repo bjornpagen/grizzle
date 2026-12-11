@@ -3566,9 +3566,10 @@ const mergedWrite = (
 		 * the put's insert half met it inside, so a concurrent commit moved it out, a put's target a concurrent write
 		 * changed. The write sets no payload over it (`putSources`), and this arm refuses it; its membership stands under
 		 * the guard's NOT EXISTS, read positive, as an insert's outside arm's (write/insert/protocol.ts). */
-		const outsideArms: ReadonlyArray<SourcedArm> = outsideOf(folded.reach, (f) =>
-			col(o, w.names.column(name, f.name))
-		).map((outside) => ({
+		const outsideArms: ReadonlyArray<SourcedArm> = outsideOf(folded.reach, {
+			requested: relation.primary.fields,
+			value: (f) => col(o, w.names.column(name, f.name))
+		}).map((outside) => ({
 			from: cteRefAs(folded.facts.name, fo),
 			rank: refusalRank.change,
 			when: [

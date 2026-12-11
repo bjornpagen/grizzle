@@ -13,13 +13,18 @@
  * The box, extracted: UPDATE app.w AS t SET c_a = <value> WHERE t.c_id = $1, W's c_g generated as app.f(c_a), c_h as
  * app.f2(c_a, c_b) and c_i a copy of c_a, the value $2, t.c_b, a value bound to nothing, or c_a kept with c_b assigned
  * $2: 4 cases. And compiled, as generate compiles it: R(b, p, h = p) keyed (b) in a unit at b, h contained in T(x) under
- * a unit at x, one role putting R by a rule that reads it at :b, its p :p: 1 case. And its digest: R's p a text, h its
- * SHA-256 (Crypto.sha256), T's x a digest, R put so or inserted at :b and :p: 1 case.
+ * a unit at x, one role putting R by a rule that reads it at :b, its p :p, and another deleting T at :x through a
+ * ChangeSet of its own (a role that runs none writes nothing, so T would be unwritten and its rows need no borrow): 1
+ * case. And its digest: R's p a text, h its SHA-256 (Crypto.sha256), T's x a digest, R put so or inserted at :b and
+ * :p: 1 case.
  *
  * Oracle: a model: W's write sets each column it assigns as it assigns it, and each generated column its assignments
  * change at that column's generation over its inputs, each assigned or kept by the row the update finds, none where an
- * input binds nothing, a copy's as its input's binding; the put borrows T's unit shared at :p, faulting nothing; and the
- * digest's insert and put each borrow T's unit shared at R's h generated over :p, faulting nothing.
+ * input binds nothing, a copy's as its input's binding; the put borrows T's unit at :p, faulting nothing; and the
+ * digest's insert and put each borrow T's unit at R's h generated over :p, faulting nothing. Each borrows it
+ * exclusively, also at the h R's row at :b held (a held lookup under Bs): T's deletion reads R at the h it deletes, a
+ * group of R's rows every served write of R borrows T's unit exclusively at (analysis/isolation/borrows.ts
+ * groupPlaces), the group its row joins and the one it leaves.
  * test/schedules/write/digest-borrows.test.ts holds that lock against PostgreSQL.
  *
  * Features: each value, the put, and the digest's.
@@ -263,7 +268,12 @@ const putLogin = () => {
 	return login(S, "app", [admin, writer], {
 		connections: 1000,
 		sla: { millis: 600_000 },
-		workload: [workload(writer, { act })]
+		workload: [
+			workload(writer, { act }),
+			workload(admin, {
+				drop: ChangeSet.empty(admin).deleteWhere({ T: { x: queryParam("x", int4) } })
+			})
+		]
 	})
 }
 
@@ -309,7 +319,12 @@ const digestLogin = (form: "put" | "insert") => {
 	return login(S, "app", [admin, writer], {
 		connections: 1000,
 		sla: { millis: 600_000 },
-		workload: [workload(writer, { act })]
+		workload: [
+			workload(writer, { act }),
+			workload(admin, {
+				drop: ChangeSet.empty(admin).deleteWhere({ T: { x: queryParam("x", sha256) } })
+			})
+		]
 	})
 }
 
@@ -382,7 +397,7 @@ export const aWriteSetsEachGeneratedColumnOfTheRowItMakesAtItsGenerationAndABorr
 										: Result.failVoid
 								)
 							),
-							["Ts shared x=generated R.h [p :p]"],
+							["Ts exclusive x=generated R.h [p :p];held"],
 							`the digest's ${form} borrows T's unit at the digest of the text it writes`
 						)
 					}
@@ -407,8 +422,8 @@ export const aWriteSetsEachGeneratedColumnOfTheRowItMakesAtItsGenerationAndABorr
 									: Result.failVoid
 							)
 						),
-						["Ts shared x=:p"],
-						"the put borrows T's unit at the h its update writes"
+						["Ts exclusive x=:p;held"],
+						"the put borrows T's unit at the h its update writes, and at the h the row held before it"
 					)
 					return
 				}
@@ -433,7 +448,7 @@ export const aWriteSetsEachGeneratedColumnOfTheRowItMakesAtItsGenerationAndABorr
 			}),
 		oracle: {
 			kind: "second-implementation",
-			name: "a model: each assigned column as assigned, each generated column they change at its generation over the assigned or kept inputs, none where an input binds nothing; the put borrows T at :p"
+			name: "a model: each assigned column as assigned, each generated column they change at its generation over the assigned or kept inputs, none where an input binds nothing; the put borrows T exclusively at :p and at the h R's row at :b held"
 		},
 		kept: [],
 		kills: [
