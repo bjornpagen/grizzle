@@ -15,18 +15,21 @@
  * same at every size, on three installations of 1, 8 and 32 pairs of relations beside them, each pair one containment
  * the judge holds (judge-entry.fixtures.ts), each on a fresh clone
  * whose sessions count their plans and their functions' calls, measured on a fresh session: its first COMMIT's plans,
- * then the judge's runs under SET CONSTRAINTS ALL IMMEDIATE and deferred.
+ * then the judge's calls under a standing SET CONSTRAINTS ALL IMMEDIATE and deferred, each up to a checkpoint after the
+ * write; then, under a standing SET CONSTRAINTS ALL IMMEDIATE, each capture's statement broken in its place by its own
+ * rows alone, an answer at no visit or the stored visit under the stored answer deleted.
  *
  * Oracle: PostgreSQL's pg_stat_statements, track all, the statements planned below the client's own at the session's
  * first COMMIT, by query id and normalized text, each size's the same in number and bytes and none naming a relation of
- * a pair; and pg_stat_xact_user_functions, the judge's calls in each transaction, one for each capture under IMMEDIATE
- * and one for the transaction deferred.
+ * a pair; pg_stat_xact_user_functions, the judge's calls in each transaction, two under a standing IMMEDIATE (inside the
+ * first capture, where it defers itself and judges nothing, and at the checkpoint, where it judges every capture) and
+ * one deferred; and each broken capture's refusal at the checkpoint under Visited (23514), so no capture goes unjudged.
  *
  * Features: a write of two tables in three statements, two of them captures, of one table's insert, and of one table's
  * delete.
  */
 import { finite } from "@bjornpagen/testing/gen"
-import { property } from "@bjornpagen/testing/property"
+import { property, ReplayToken } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
 import {
 	entryTemplates,
@@ -39,7 +42,8 @@ import { Substrate } from "#test/support/substrate/substrate.ts"
 
 /**
  * A fresh session's first COMMIT plans the same statements of the judge, byte for byte, at 1, 8 and 32 pairs of judged
- * tables beside the learner's, none naming a table the write never touched, and the judge runs once for each arming.
+ * tables beside the learner's, none naming a table the write never touched, and the judge judges every capture of the
+ * transaction at once, at a checkpoint or at COMMIT, never part of them.
  */
 export const aCommitPlansWhatItsWrittenTablesReachOfTheJudgeHoweverManyTablesItJudges =
 	property.exhaust(finite(writeGen), {
@@ -66,10 +70,19 @@ export const aCommitPlansWhatItsWrittenTablesReachOfTheJudgeHoweverManyTablesItJ
 				}).pipe(Effect.scoped),
 		oracle: {
 			kind: "postgresql",
-			name: "pg_stat_statements' statements planned below the client's own at a fresh session's first COMMIT, the same in number and bytes at every size and none naming a relation of a pair; pg_stat_xact_user_functions' calls of the judge, one per capture under IMMEDIATE and one per transaction deferred"
+			name: "pg_stat_statements' statements planned below the client's own at a fresh session's first COMMIT, the same in number and bytes at every size and none naming a relation of a pair; pg_stat_xact_user_functions' calls of the judge, two under a standing IMMEDIATE (its deferral inside the first capture, its run at the checkpoint) and one deferred; each capture's breaking variant refused under Visited at the checkpoint"
 		},
 		box: "a learner's write of Visit and Answer, an insert of a visit and two answers, an insert of an answer, a delete of an answer, on installations of 1, 8 and 32 pairs of relations beside them, each pair a rule over a query",
-		kept: [],
+		kept: [
+			{
+				token: ReplayToken(
+					"test/pg/laws/judge-entry.test.ts#aCommitPlansWhatItsWrittenTablesReachOfTheJudgeHoweverManyTablesItJudges:-:0"
+				),
+				reason:
+					"a visit and two answers inserted under a standing SET CONSTRAINTS ALL IMMEDIATE: since 383dcc40 the judge, fired inside the first capture, defers itself and judges every capture at the checkpoint, where it was called once a capture; the expectation now counts its deferral and its one run, and each capture's breaking variant is refused at the checkpoint",
+				since: "2026-12-11"
+			}
+		],
 		kills: [
 			{
 				file: "packages/engine/src/physical/ddl/rules.ts",
@@ -88,10 +101,10 @@ export const aCommitPlansWhatItsWrittenTablesReachOfTheJudgeHoweverManyTablesItJ
 			{
 				file: "packages/engine/src/physical/ddl/rules.ts",
 				original:
-					"\tconst armedCleared = clearedSetting(settingName(settings, judgeSuffixes.armed))\n",
+					'\t\t\t\t\t\t\tappendedTo(\n\t\t\t\t\t\t\t\tsettingName(settings, judgeSuffixes.side("d", own.tag, side.side)),\n\t\t\t\t\t\t\t\tdeltaArrayType(schema, side.delta),\n\t\t\t\t\t\t\t\tvariable(side.delta.name)\n\t\t\t\t\t\t\t)',
 				replacement:
-					"\tconst armedCleared = clearedSetting(settingName(settings, judgeSuffixes.tags))\n",
-				why: "The judge leaves its arm set, so under IMMEDIATE the transaction's second capture arms nothing and the judge runs once for two captures, the second's rows never judged; the property fails."
+					'\t\t\t\t\t\t\tsetTo(\n\t\t\t\t\t\t\t\tsettingName(settings, judgeSuffixes.side("d", own.tag, side.side)),\n\t\t\t\t\t\t\t\tcast(variable(side.delta.name), types.text)\n\t\t\t\t\t\t\t)',
+				why: "Each capture sets its table's rows in place of every earlier capture's, so the judge reads the last capture alone: the first answer of a visit and two answers, broken at no visit, is never judged, and its checkpoint commits it; the property fails."
 			}
 		]
 	})

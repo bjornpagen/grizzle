@@ -23,12 +23,16 @@ import {
 	check,
 	contained,
 	derived,
+	login,
 	mutable,
 	on,
 	relation,
+	role,
 	schema,
-	unit
+	unit,
+	wholeEntriesOf
 } from "#compiler/public/schema.ts"
+import { workload } from "#compiler/public/workload.ts"
 import { printObjectName } from "#compiler/sql/print.ts"
 import type { recheckRows, steps } from "#test/pg/migrate/data-step-recheck.dictionary.ts"
 import { heldTransaction, lawsHold, routineScopes } from "#test/support/advice.ts"
@@ -178,20 +182,76 @@ const notedOf = (
 			: change === "memo"
 				? relation("Note", { n: int4, memo: int8 }, ["n"])
 				: relation("Note", { n: int4, memo: int4 }, ["n"])
+	/** Paired, made once and only where the version holds it, so Marks and its reader name the one relation. */
+	const Paired = Arr.map(change === "paired" ? [0] : [], paired)
 	const Marks = schema.extend(
 		[Marking],
 		`${name}_marks`,
-		change === "paired" ? [Marked, paired()] : change === "raised" ? [Marked, Raised] : [Marked],
+		change === "raised" ? [Marked, Raised] : [Marked, ...Paired],
 		[check("Marked_low", Marked, (d) => Logic.ge(d.mark, 1))]
 	)
+	const level = schema.extend(
+		[Marks],
+		`${name}_note`,
+		[Note],
+		[unit("Noted", { n: int4 }, "keyed"), ...(change === "noted" ? [mutable(Note)] : [])]
+	)
+	/**
+	 * The login that serves a read of each toys relation the version holds: a derived relation is stored only where a
+	 * served program reaches it or its laws alone need a table (analysis/schema.ts readersOf), and the re-check's refills
+	 * and the judge's upkeeps this suite holds to are a stored relation's.
+	 */
+	const reader = role(level, "reader", wholeEntriesOf(level), {
+		writes: {},
+		contexts: [],
+		scope: {}
+	})
+	const toys = query(family.Top).rule((r) => {
+		const { g, p, t, cap } = v(family.Toys, "toys")
+		return r.match(family.Toys, { g, p, t, cap }).find({ g, p, t, cap })
+	})
+	const lifted = query(Marking).rule((r) => {
+		const { g, p, t, cap } = v(Lifted, "lifted")
+		return r.match(Lifted, { g, p, t, cap }).find({ g, p, t, cap })
+	})
+	const stacked = () =>
+		query(Marking).rule((r) => {
+			const { g, p, t, cap } = v(Stacked, "stacked")
+			return r.match(Stacked, { g, p, t, cap }).find({ g, p, t, cap })
+		})
+	const pairs = Arr.map(Paired, (held) =>
+		query(Marks).rule((r) => {
+			const { g, p, t, cap } = v(held, "paired")
+			return r.match(held, { g, p, t, cap }).find({ g, p, t, cap })
+		})
+	)
+	const raised = () =>
+		query(Marks).rule((r) => {
+			const { g, p, t, cap } = v(Raised, "raised")
+			return r.match(Raised, { g, p, t, cap }).find({ g, p, t, cap })
+		})
+	const programs =
+		change === "paired"
+			? {
+					toys,
+					lifted,
+					stacked: stacked(),
+					...Rec.fromEntries(Arr.map(pairs, (q) => ["pairs", q] as const))
+				}
+			: change === "stacked"
+				? { toys, lifted, stacked: stacked() }
+				: change === "raised"
+					? { toys, lifted, raised: raised() }
+					: { toys, lifted }
 	return {
-		schema: schema.extend(
-			[Marks],
-			`${name}_note`,
-			[Note],
-			[unit("Noted", { n: int4 }, "keyed"), ...(change === "noted" ? [mutable(Note)] : [])]
-		),
-		logins: []
+		schema: level,
+		logins: [
+			login(level, "readers", [reader], {
+				connections: 1000,
+				sla: { millis: 600_000 },
+				workload: [workload(reader, programs)]
+			})
+		]
 	}
 }
 
@@ -208,7 +268,8 @@ const liftedOf = (family: ReturnType<typeof familyOf>) =>
 /** The level of notes and marks (`notedOf`) with Mark's v widened to bigint, which the version's fill sets. */
 const markedOf = (name: string, family: ReturnType<typeof familyOf>): Version => {
 	const Mark = relation("Mark", { m: int4, g: int4, v: int8 }, ["m"])
-	const Marking = schema.extend([family.Top], `${name}_mark`, [Mark, liftedOf(family)], [])
+	const Lifted = liftedOf(family)
+	const Marking = schema.extend([family.Top], `${name}_mark`, [Mark, Lifted], [])
 	const Marked = derived(
 		"Marked",
 		query(Marking).rule((r) => {
@@ -223,9 +284,34 @@ const markedOf = (name: string, family: ReturnType<typeof familyOf>): Version =>
 		[Marked],
 		[check("Marked_low", Marked, (d) => Logic.ge(d.mark, 1n))]
 	)
+	const level = schema.extend(
+		[Marks],
+		`${name}_note`,
+		[Note],
+		[unit("Noted", { n: int4 }, "keyed")]
+	)
+	const reader = role(level, "reader", wholeEntriesOf(level), {
+		writes: {},
+		contexts: [],
+		scope: {}
+	})
+	const toys = query(family.Top).rule((r) => {
+		const { g, p, t, cap } = v(family.Toys, "toys")
+		return r.match(family.Toys, { g, p, t, cap }).find({ g, p, t, cap })
+	})
+	const lifted = query(Marking).rule((r) => {
+		const { g, p, t, cap } = v(Lifted, "lifted")
+		return r.match(Lifted, { g, p, t, cap }).find({ g, p, t, cap })
+	})
 	return {
-		schema: schema.extend([Marks], `${name}_note`, [Note], [unit("Noted", { n: int4 }, "keyed")]),
-		logins: []
+		schema: level,
+		logins: [
+			login(level, "readers", [reader], {
+				connections: 1000,
+				sla: { millis: 600_000 },
+				workload: [workload(reader, { toys, lifted })]
+			})
+		]
 	}
 }
 

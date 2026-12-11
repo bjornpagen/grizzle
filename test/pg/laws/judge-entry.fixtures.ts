@@ -3,7 +3,7 @@
 import { assert } from "@bjornpagen/testing/assert"
 import { element, type Gen } from "@bjornpagen/testing/gen"
 import type { Case } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Formatter, String as Str } from "effect"
+import { Array as Arr, Effect, Formatter, Option, String as Str } from "effect"
 import { identifierOf, identity } from "#compiler/core/identity.ts"
 import { quoteIdent, quoteString } from "#compiler/core/text.ts"
 import { Logic } from "#compiler/public/compute.ts"
@@ -30,6 +30,7 @@ import { pgCluster } from "#test/support/env.ts"
 import { type Installed, migratedTemplate, noPlaceholders } from "#test/support/install-migrate.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
 import { noDeclarations } from "#test/support/migrate/kit.ts"
+import { refusalOf } from "#test/support/substrate.ts"
 import { openSession, type RawSession } from "#test/support/substrate/session.ts"
 import { ownerSession, type SubstrateShape } from "#test/support/substrate/substrate.ts"
 
@@ -136,8 +137,39 @@ export type Write = (typeof writes)[number]
 
 export const writeGen: Gen<Write> = (s) => s.draw(element(writes))
 
-/** The statements of `write`, in their order, each writing one judged table. */
-const statementsOf = (installed: Installed, write: Write): ReadonlyArray<string> => {
+/** The statements of each write that a capture logs, by their place: Visit's insert logs nothing, its only side olds. */
+const capturing: Readonly<Record<Write, ReadonlyArray<number>>> = {
+	"a visit and two answers inserted": [1, 2],
+	"an answer inserted under a stored visit": [0],
+	"a stored answer deleted": [0]
+}
+
+/**
+ * The statements of `write`, in their order, each writing one judged table; where `broken` names one of them, that one
+ * breaks Visited in its place, its own rows alone (`brokenAt`), each other as the write states it.
+ */
+const statementsOf = (
+	installed: Installed,
+	write: Write,
+	broken: number | "none"
+): ReadonlyArray<string> =>
+	Arr.map(lawfulOf(installed, write), (sql, at) =>
+		at === broken ? brokenAt(installed, write) : sql
+	)
+
+/**
+ * A statement of `write` that breaks Visited by its own rows alone: an answer at a visit no row states, or, where the
+ * write deletes, the stored visit under the stored answer deleted in its place.
+ */
+const brokenAt = (installed: Installed, write: Write): string => {
+	const names = namesOf(installed)
+	return write === "a stored answer deleted"
+		? `DELETE FROM ${names.table(Visit)} WHERE child = 1 AND at = 1`
+		: `INSERT INTO ${names.table(Answer)} (child, at, n) VALUES (1, 9, 3)`
+}
+
+/** The statements of `write`, in their order, each writing one judged table, Visited kept. */
+const lawfulOf = (installed: Installed, write: Write): ReadonlyArray<string> => {
 	const names = namesOf(installed)
 	switch (write) {
 		case "a visit and two answers inserted":
@@ -241,6 +273,8 @@ interface Measured {
 	readonly immediateRuns: number
 	readonly deferredRuns: number
 	readonly captures: number
+	/** Each capture's breaking variant (`brokenAt`), by its statement's place, and the SQLSTATE its checkpoint met. */
+	readonly refused: ReadonlyArray<{ readonly at: number; readonly code: string | undefined }>
 }
 
 /**
@@ -287,7 +321,7 @@ const measured = (substrate: SubstrateShape, installed: Installed, write: Write)
 				label: "statement statistics"
 			})
 		)
-		const statements = statementsOf(installed, write)
+		const statements = statementsOf(installed, write, "none")
 		const values = (sql: string) => Effect.orDie(session.values(sql, []))
 		const before = yield* plansNow(statistics, substrate)
 		yield* Effect.orDie(session.begin)
@@ -306,9 +340,7 @@ const measured = (substrate: SubstrateShape, installed: Installed, write: Write)
 				for (const sql of statements) {
 					yield* Effect.orDie(session.query(sql, []))
 				}
-				if (!immediate) {
-					yield* Effect.orDie(session.query("SET CONSTRAINTS ALL IMMEDIATE", []))
-				}
+				yield* Effect.orDie(session.query("SET CONSTRAINTS ALL IMMEDIATE", []))
 				const after = yield* callsNow(values)
 				yield* Effect.orDie(session.rollback)
 				return { judge: after.judge - before.judge, captures: after.captures - before.captures }
@@ -329,11 +361,31 @@ const measured = (substrate: SubstrateShape, installed: Installed, write: Write)
 		yield* Effect.orDie(session.commit)
 		const immediate = yield* runs(true)
 		const deferred = yield* runs(false)
+		/** Each capture's statement broken in its place under a standing SET CONSTRAINTS ALL IMMEDIATE, then a checkpoint. */
+		const refused = yield* Effect.forEach(capturing[write], (at) =>
+			Effect.gen(function* () {
+				yield* session.begin
+				yield* session.query("SET CONSTRAINTS ALL IMMEDIATE", [])
+				for (const sql of statementsOf(installed, write, at)) {
+					yield* session.query(sql, [])
+				}
+				const met = yield* session.query("SET CONSTRAINTS ALL IMMEDIATE", []).pipe(refusalOf)
+				yield* session.rollback
+				return {
+					at,
+					code: met.pipe(
+						Option.map((m) => m.code),
+						Option.getOrUndefined
+					)
+				}
+			}).pipe(Effect.orDie)
+		)
 		return {
 			planned,
 			immediateRuns: immediate.judge,
 			deferredRuns: deferred.judge,
-			captures: immediate.captures
+			captures: immediate.captures,
+			refused
 		} satisfies Measured
 	}).pipe(Effect.scoped)
 
@@ -344,8 +396,10 @@ const namesAPair = (text: string): boolean => Str.includes("zpad")(text)
  * One case: `write` measured at every size (`measured`), each on its own fresh clone. What a fresh session's COMMIT
  * plans is the same at every size, statement for statement and byte for byte, and names no relation of a pair: the
  * judge's walk, its borrow, the parts the written tables reach, their claims and their blocks, and the captures, each
- * O(the tables the write touched), however many tables the installation judges. Under SET CONSTRAINTS ALL IMMEDIATE the
- * judge runs once for each capture, and deferred once for the transaction.
+ * O(the tables the write touched), however many tables the installation judges. Under a standing SET CONSTRAINTS ALL
+ * IMMEDIATE the judge is called inside the write's first capture, where it defers itself, and judges once at the
+ * checkpoint after the write, every capture of the transaction among what it judges: each capture's statement broken in
+ * its place, by its own rows alone, is refused under Visited there; deferred, it runs once, at the checkpoint.
  */
 export const runEntry = (
 	measuredAt: ReadonlyArray<{
@@ -375,15 +429,21 @@ export const runEntry = (
 				[],
 				`${where(size)}: its COMMIT planned no statement naming a relation the write never touched`
 			)
+			assert.ok(m.captures > 0, `${where(size)}: the write's captures`)
 			assert.equal(
 				m.immediateRuns,
-				m.captures,
-				`${where(size)}: under SET CONSTRAINTS ALL IMMEDIATE the judge runs once for each capture`
+				2,
+				`${where(size)}: under a standing SET CONSTRAINTS ALL IMMEDIATE the judge is called twice: inside the first capture, where it defers itself and judges nothing, and at the checkpoint, where it judges every capture`
 			)
 			assert.equal(
 				m.deferredRuns,
 				1,
-				`${where(size)}: deferred, the judge runs once for the transaction`
+				`${where(size)}: deferred, the judge runs once, at the checkpoint, for the transaction`
+			)
+			assert.deepEqual(
+				m.refused,
+				Arr.map(capturing[write], (at) => ({ at, code: "23514" })),
+				`${where(size)}: each capture's statement, broken in its place under a standing SET CONSTRAINTS ALL IMMEDIATE, is refused under Visited at the checkpoint`
 			)
 		}
 		for (const { size, m } of rest) {
