@@ -58,7 +58,7 @@ import {
 	type RecordedObject,
 	type RecordedStatement,
 	recordedDdl,
-	renamedAfter,
+	renamedUnnamed,
 	transformRecorded,
 	type WholeStatement
 } from "#compiler/deploy/snapshot/recorded.ts"
@@ -1267,10 +1267,10 @@ const pairedConstants = (
 					const v = installed(o)
 					const to = v.kind === "constant" ? renamedTo.get(v.create.name.name) : undefined
 					const now = to === undefined ? undefined : objectOf.get(to)
-					const after = renamedAfter(o, (ident) => identOf.get(ident) ?? ident)
+					const unnamed = renamedUnnamed(o, (ident) => identOf.get(ident) ?? ident)
 					return now === undefined
-						? { ...o, ddl: transformRecorded(o.ddl, calls), after }
-						: { ...now, after }
+						? { ...o, ddl: transformRecorded(o.ddl, calls), unnamed }
+						: { ...now, unnamed }
 				}),
 				roleDefaults: previous.manifest.roleDefaults.map((g) => ({
 					...g,
@@ -1466,7 +1466,7 @@ const lawColumnRenames = (
 					...o,
 					ident: ident(o.ident),
 					ddl: o.ddl.map((statement) => withColumns(statement, renamedOn)),
-					after: renamedAfter(o, ident)
+					unnamed: renamedUnnamed(o, ident)
 				}))
 			}
 		}
@@ -2263,7 +2263,7 @@ const manifestUnderRoles = (
 					? s
 					: withRoles(s, roles)
 			),
-			after: renamedAfter(o, ident)
+			unnamed: renamedUnnamed(o, ident)
 		})),
 		roleDefaults: manifest.roleDefaults.map((g) => ({
 			setup: renamedIn(g.setup),

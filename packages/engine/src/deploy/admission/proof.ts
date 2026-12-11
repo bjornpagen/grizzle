@@ -12,7 +12,7 @@ import type { ReplayedObject } from "#compiler/deploy/admission/manifest.ts"
  * the catalog the object's statements leave over the objects they are created after: a view's definition reads its
  * tables' columns, a foreign key its target's key, a column its domain. So an object's proof digest digests its
  * replayed statements (manifest.ts ReplayedObject) and the proof digests of every object its record creates it after
- * (RecordedObject `after`), every object its statements name among them (physical/obligations/graph.ts namedEdges), under the environment, everything else a description is a function of: the server, the role the replay
+ * (snapshot/recorded.ts createdAfter: what the record states and every object its statements name), under the environment, everything else a description is a function of: the server, the role the replay
  * runs as, every extension's version, the description statement's own text and the installation's names (drift.ts
  * proofEnvironment). Two objects of one digest are described alike by any server of that environment, so a description
  * a drift check verified once stands proven for every later installation whose object has its digest, and a change of
@@ -36,8 +36,8 @@ export interface ProvedObject {
 
 /**
  * Each object with its proof digest, in install order (see the header): SHA-256 in the domain `drift-proof` over its
- * identity, its replayed statements, the environment and the digests of the objects it is created after (its record's
- * `after`), in code point order, computed in install order, so every object it is created after has its digest first:
+ * identity, its replayed statements, the environment and the digests of the objects it is created after
+ * (ReplayedObject `after`), in code point order, computed in install order, so every object it is created after has its digest first:
  * a sealed record's install order, which the compile's obligation graph fixed (physical/obligations/graph.ts).
  */
 export const proofDigests = (

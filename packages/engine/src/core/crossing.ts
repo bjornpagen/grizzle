@@ -957,6 +957,23 @@ const accessPathsDropped = (record: CrossedRecord): Result.Result<CrossedRecord,
 }
 
 /**
+ * Each recorded object's dependencies as what the record states of them (deploy/snapshot/recorded.ts RecordedObject
+ * `unnamed`), where it stated every one (`after`): the list kept whole, the edges its statements name among them, which
+ * every reader reads as the union with those its statements name (createdAfter), so the crossed record reads every edge
+ * it read. generate's next record states only those its statements do not name.
+ */
+const afterAsUnnamed = everyNode((node) => {
+	if (
+		!Object.hasOwn(node, "ident") ||
+		!Object.hasOwn(node, "ddl") ||
+		!Object.hasOwn(node, "after")
+	) {
+		return node
+	}
+	const { after, ...object } = node
+	return { ...object, unnamed: after }
+})
+/**
  * meta.json's format, fixed: the one every installation holding data was drafted at, and this grizzle's, which
  * crossing.test.ts holds core/format-version.ts formatOf `meta` to. An applied folder is held by the digest of its
  * meta.json's text, which the ledger records and `grizzle check` and migrate compare every folder's with, so no
@@ -1594,6 +1611,14 @@ export const crossings: NonEmptyReadonlyArray<Crossing> = [
 		change:
 			"lane NC-HEAD-GRANT (served-bytes) let an INSERT's arbiter named by its constraint take any conflict action (sql/ast.ts OnConflict), by which a head's stamp names its key, its result columns being its head's own: a member the record's type widened, which every recorded statement holds as it stands, and the migration that reaches the format replaces each stamp, its definition changed (deploy/diff/diff.ts headStamp)",
 		step: unchanged
+	},
+	{
+		pin: "2912b4933417f36f82eaf5840b1308d2ea5c577f",
+		from: "14:46177c5d969cb61ecc8de6588fe346a3ba3e47bb36217a3a01897180d1ef8095",
+		to: "14:be9f927411a501c540f559c2e47f479cf320fbb4693d347e8fdb4de3ac0ba4db",
+		change:
+			"lane MANIFEST-CENSUS recorded of each object only what it is created after that its recorded statements do not name (deploy/snapshot/recorded.ts RecordedObject `unnamed`), every other edge drawn from them where read (createdAfter), where `after` stated every edge: the step keeps each object's list whole under its new name, which the union reads alike",
+		step: afterAsUnnamed
 	}
 ]
 

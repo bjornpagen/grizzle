@@ -9,7 +9,8 @@
  * - **Oracle:** specification: the measured bytes of each schema's record at the bound's landing.
  * - **Box, exhausted:** the shop's versions, the books' versions and the plans' closed relation, whose literal packs
  *   the record holds by their literal alone (RecordedPack).
- * - **Kills:** a recorded pack keeping the elements its literal spells.
+ * - **Kills:** a recorded pack keeping the elements its literal spells; a record stating again every edge its objects'
+ *   statements name (RecordedObject `unnamed`).
  */
 
 import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
@@ -40,13 +41,13 @@ const box: NonEmptyReadonlyArray<{
 	readonly desc: SchemaDesc
 	readonly bound: number
 }> = [
-	{ name: "shop 1", desc: shopV1, bound: 937 },
-	{ name: "shop 2", desc: shopV2, bound: 1012 },
-	{ name: "shop 3", desc: shopV3, bound: 1039 },
-	{ name: "shop 4", desc: shopV4, bound: 1056 },
-	{ name: "books 1", desc: books1, bound: 982 },
-	{ name: "books 2", desc: books2, bound: 974 },
-	{ name: "plans", desc: plainPlans(3n), bound: 1006 }
+	{ name: "shop 1", desc: shopV1, bound: 873 },
+	{ name: "shop 2", desc: shopV2, bound: 949 },
+	{ name: "shop 3", desc: shopV3, bound: 972 },
+	{ name: "shop 4", desc: shopV4, bound: 987 },
+	{ name: "books 1", desc: books1, bound: 925 },
+	{ name: "books 2", desc: books2, bound: 919 },
+	{ name: "plans", desc: plainPlans(3n), bound: 953 }
 ]
 
 /** A schema's record holds at most its bound of bytes per installed object. */
@@ -96,6 +97,13 @@ export const aSchemasManifestHoldsAtMostItsBoundOfBytesPerInstalledObject = prop
 				original: "\t\tconst { kind: _kind, elements: _elements, ...pack } = s\n",
 				replacement: "\t\tconst { kind: _kind, ...pack } = s\n",
 				why: "A recorded pack keeps the elements its literal spells, a copy no reader of a record reads."
+			},
+			{
+				file: "packages/engine/src/deploy/snapshot/recorded.ts",
+				original:
+					"\t\tif (!defined(named.get(e.to), \"an edge's dependent among its manifest's objects\").has(e.from)) {",
+				replacement: "\t\tif (true) {",
+				why: "The record states every edge its objects' statements name beside the statements, a copy createdAfter draws from them where it is read."
 			}
 		]
 	}

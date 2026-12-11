@@ -22,7 +22,11 @@ import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
 import { canonicalTextOf } from "#compiler/core/canonical.ts"
 import { manifestStatements } from "#compiler/deploy/admission/manifest.ts"
-import { replayedStatement, wholeStatements } from "#compiler/deploy/snapshot/recorded.ts"
+import {
+	createdAfter,
+	replayedStatement,
+	wholeStatements
+} from "#compiler/deploy/snapshot/recorded.ts"
 import { roleDefaultStatements } from "#compiler/ir/products.ts"
 import { firstCodes } from "#test/support/compile.ts"
 import { atName } from "#test/support/kernel/naming.ts"
@@ -77,10 +81,11 @@ export const manifestAdmissionAdmitsEveryManifestADraftWritesEachStatementAsItse
 				const snapshot = defined(drafted, "a draft").snapshot
 				const { manifest } = snapshot
 				const admitted = manifestStatements(snapshot)
+				const after = createdAfter(manifest)
 				const objects = Arr.map(manifest.objects, (o) => ({
 					ident: o.ident,
 					statements: Arr.map(o.ddl, replayedStatement),
-					after: o.after
+					after: defined(after.get(o.ident), o.ident)
 				}))
 				assert.equal(
 					canonicalTextOf(admitted.objects),

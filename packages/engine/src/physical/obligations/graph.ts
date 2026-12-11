@@ -240,7 +240,7 @@ export const statementNames = (s: SqlStatement): ReadonlyArray<string> => {
 }
 
 /** Every name a query names, as statementNames spells a statement's. */
-export const queryNames = (q: OperandSelect): ReadonlyArray<string> => {
+export const queryNameKeys = (q: OperandSelect): ReadonlyArray<string> => {
 	const names: Array<string> = []
 	transformQuery(
 		q,

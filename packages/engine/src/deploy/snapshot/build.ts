@@ -1329,7 +1329,7 @@ const objectForm = <S>(
 })
 
 /** An object as its record holds it and manifest.json writes it: its kind, its identity, its recorded statements and
- * what it is created after (RecordedObject). */
+ * what it is created after that they do not name (RecordedObject `unnamed`). */
 const recordedObjectForm = <S>(
 	o: RecordedObject,
 	units: Units<S>
@@ -1337,7 +1337,7 @@ const recordedObjectForm = <S>(
 	kind: o.kind,
 	ident: o.ident,
 	ddl: o.ddl.map(units.statement),
-	after: o.after
+	unnamed: o.unnamed
 })
 
 /** The members a manifest holds besides its objects and its dependencies: the logins' defaults, the PUBLIC revokes and

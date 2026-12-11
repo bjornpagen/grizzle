@@ -131,7 +131,7 @@ export const aChangeOfAViewsMeaningCreatesExactlyThatViewAgainAndPopulatesIt = p
 			{
 				file: "packages/engine/src/deploy/diff/diff.ts",
 				original:
-					"\t\t\t\tbefore.after.some((ident) => readable.has(parseIdent(ident).kind) && !this.next.has(ident))\n",
+					"\t\t\t\tthis.afterOf(before.ident).some(\n\t\t\t\t\t(ident) => readable.has(parseIdent(ident).kind) && !this.next.has(ident)\n\t\t\t\t)\n",
 				replacement: "\t\t\t\tfalse\n",
 				why: "A stored table created after an object the target no longer holds is kept: Fives, which read Ones' table before Ones' definition named it anew, keeps the rows of the dropped table."
 			},

@@ -7,6 +7,7 @@ import { sha256Hex } from "#compiler/core/sha256.ts"
 import { wellFormed } from "#compiler/core/text.ts"
 import { cellsOfLiteral, payloadsOfLiteral } from "#compiler/ir/cells.ts"
 import type { InstallationManifest, PhysicalKind, PhysicalObject } from "#compiler/ir/products.ts"
+import { namedEdges } from "#compiler/physical/obligations/graph.ts"
 import type {
 	ConstantLanguage,
 	CreateConstant,
@@ -197,15 +198,18 @@ export type ReplayedStatement =
 
 /**
  * An installed object as a committed snapshot records it: its kind, its identity, its statements recorded
- * (RecordedStatement), and what it is created after (`after`), each object's identity once, in code point order: the
- * record's one statement of the manifest's dependencies, each the `from` of an edge of the compile's manifest whose
- * `to` it is (recordedManifest), as manifest.json lays it out.
+ * (RecordedStatement), and what it is created after that its recorded statements do not name (`unnamed`), each
+ * object's identity once, in code point order: each the `from` of an edge of the compile's manifest whose `to` it is
+ * that namedEdges over the record's replayed statements does not draw (recordedManifest), an edge an addition states
+ * (physical/obligations/graph.ts ObligationGraph `add`) or one a body the record holds by its digest names. Every
+ * other edge is drawn from the statements where it is read (createdAfter), so the record states each edge once. A
+ * record crossed from a format before it holds every edge there, named ones among them, which the union reads alike.
  */
 export interface RecordedObject {
 	readonly kind: PhysicalKind
 	readonly ident: string
 	readonly ddl: ReadonlyArray<RecordedStatement>
-	readonly after: ReadonlyArray<string>
+	readonly unnamed: ReadonlyArray<string>
 }
 
 /**
@@ -418,18 +422,39 @@ export const samePrinted = (
 	)
 }
 
-/** An installation's manifest as its snapshot records it. */
+/**
+ * What each recorded object's replayed statements name among the record's objects (physical/obligations/graph.ts
+ * namedEdges), by the object's identity: the edges the record draws and never states. A crossed constant names
+ * nothing, since only a crossed record holds one and a crossed record states every edge (RecordedObject `unnamed`).
+ */
+const namedAfter = (
+	objects: ReadonlyArray<Pick<RecordedObject, "ident" | "ddl">>
+): ReadonlyMap<string, ReadonlySet<string>> => {
+	const replayed = objects.map((o) => ({
+		ident: o.ident,
+		ddl: o.ddl.flatMap((s) => (s.kind === "crossedConstant" ? [] : [replayedStatement(s)]))
+	}))
+	const out = new Map(objects.map((o) => [o.ident, new Set<string>()] as const))
+	for (const e of namedEdges(replayed, replayed)) {
+		defined(out.get(e.to), "a named edge's dependent among the record's objects").add(e.from)
+	}
+	return out
+}
+
+/** An installation's manifest as its snapshot records it: each object's edges the record's statements name left out. */
 export const recordedManifest = (m: InstallationManifest<ManifestStatement>): RecordedManifest => {
-	const after = new Map(m.objects.map((o) => [o.ident, new Array<string>()] as const))
+	const objects = m.objects.map((o) => ({ kind: o.kind, ident: o.ident, ddl: recordedDdl(o) }))
+	const named = namedAfter(objects)
+	const unnamed = new Map(objects.map((o) => [o.ident, new Array<string>()] as const))
 	for (const e of m.edges) {
-		defined(after.get(e.to), "an edge's dependent among its manifest's objects").push(e.from)
+		if (!defined(named.get(e.to), "an edge's dependent among its manifest's objects").has(e.from)) {
+			defined(unnamed.get(e.to), "an edge's dependent among its manifest's objects").push(e.from)
+		}
 	}
 	return {
-		objects: m.objects.map((o): RecordedObject => ({
-			kind: o.kind,
-			ident: o.ident,
-			ddl: recordedDdl(o),
-			after: defined(after.get(o.ident), "an object's dependencies").toSorted(compareStrings)
+		objects: objects.map((o): RecordedObject => ({
+			...o,
+			unnamed: defined(unnamed.get(o.ident), "an object's dependencies").toSorted(compareStrings)
 		})),
 		roleDefaults: m.roleDefaults,
 		publicRevokes: m.publicRevokes,
@@ -438,23 +463,43 @@ export const recordedManifest = (m: InstallationManifest<ManifestStatement>): Re
 }
 
 /**
- * A recorded manifest's dependencies as edges, each object's in install order, each the `from` of what the object is
- * created after with the object as its `to`: the edge view of a record, which its objects state (RecordedObject
- * `after`).
+ * What each recorded object is created after, by its identity, each in code point order: what the record states of it
+ * (RecordedObject `unnamed`) and every object its replayed statements name (namedAfter), the compile's edges into it.
+ * Every reader of a record's dependencies reads them here, once per record.
  */
-export const recordedEdges = (
+export const createdAfter = (
 	m: Pick<RecordedManifest, "objects">
-): ReadonlyArray<{ readonly from: string; readonly to: string }> =>
-	m.objects.flatMap((o) => o.after.map((from) => ({ from, to: o.ident })))
+): ReadonlyMap<string, ReadonlyArray<string>> => {
+	const named = namedAfter(m.objects)
+	return new Map(
+		m.objects.map((o) => {
+			const drawn = defined(named.get(o.ident), "an object's named dependencies")
+			return [o.ident, [...new Set([...o.unnamed, ...drawn])].toSorted(compareStrings)] as const
+		})
+	)
+}
 
 /**
- * An object's dependencies read under a renaming of identities (`ident`): what it is created after, each renamed, again
- * in code point order (RecordedObject `after`).
+ * A recorded manifest's dependencies as edges, each object's in install order, each the `from` of what the object is
+ * created after (`after`, createdAfter) with the object as its `to`.
  */
-export const renamedAfter = (
+export const recordedEdges = (
+	m: Pick<RecordedManifest, "objects">,
+	after: ReadonlyMap<string, ReadonlyArray<string>>
+): ReadonlyArray<{ readonly from: string; readonly to: string }> =>
+	m.objects.flatMap((o) =>
+		defined(after.get(o.ident), "an object's dependencies").map((from) => ({ from, to: o.ident }))
+	)
+
+/**
+ * What an object's record states it is created after read under a renaming of identities (`ident`), each renamed,
+ * again in code point order (RecordedObject `unnamed`): the renaming rewrites its statements by the same map, so what
+ * they name is renamed alike.
+ */
+export const renamedUnnamed = (
 	o: RecordedObject,
 	ident: (ident: string) => string
-): ReadonlyArray<string> => o.after.map(ident).toSorted(compareStrings)
+): ReadonlyArray<string> => o.unnamed.map(ident).toSorted(compareStrings)
 
 /**
  * The stub body a recorded declared function is replayed with, by its language: PL/pgSQL's one RAISE, as a PL/pgSQL

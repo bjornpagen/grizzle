@@ -344,8 +344,9 @@ deploy.
   statement compact on a line of its own, but a PL/pgSQL function and a constant, each recorded by its header alone, a
   function with the SHA-256 of its source as PostgreSQL stores it (`pg_proc.prosrc`), a constant by its name, which
   digests its content. Their whole text is in the migration file that installed them, never twice in a file of its
-  size. Each object lists what it is created after, `after`, one identity a line, so a dependency is stated once,
-  under the object that has it. It records no object's reasons, state or phase, which only the compile reads, and
+  size. Each object lists what it is created after that its statements do not name, `unnamed`, one identity a line,
+  so a dependency is stated once, under the object that has it, and one its statements name is read off them. It
+  records no object's reasons, state or phase, which only the compile reads, and
   carries its own seal, the digest of both files, so a file edited, corrupted or merged, or one of another snapshot,
   is refused; `check` holds the record to the one the schemas compile to.
 - **No generated file is larger than 50 MiB**, the size GitHub warns at (it refuses a file past 100 MiB). `manifest.json`

@@ -319,7 +319,12 @@ const statedOf = (schema: string, drafts: ReadonlyArray<Draft>): ReadonlyArray<s
 		manifest: {
 			...empty.manifest,
 			objects: [
-				{ kind: "table" as const, ident: "composite objects", ddl: installedOf(schema), after: [] }
+				{
+					kind: "table" as const,
+					ident: "composite objects",
+					ddl: installedOf(schema),
+					unnamed: []
+				}
 			]
 		}
 	}

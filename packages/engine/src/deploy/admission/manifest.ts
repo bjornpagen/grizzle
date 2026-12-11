@@ -1,4 +1,6 @@
+import { defined } from "@bjornpagen/grizzle-text/base/invariant"
 import {
+	createdAfter,
 	type ReplayedStatement,
 	replayedStatement,
 	type SourceDigest,
@@ -10,7 +12,7 @@ import type { ManifestStatement, ObjectName } from "#compiler/sql/ast.ts"
 
 /** An installed object as the drift check replays it: its graph identity, its recorded DDL replayed, a function whose
  * body PostgreSQL stores as text with its header and a stub body, a PL/pgSQL constant's returning NULL of its type
- * (snapshot/recorded.ts replayedStatement), and what it is created after, as its record states it. */
+ * (snapshot/recorded.ts replayedStatement), and what it is created after (snapshot/recorded.ts createdAfter). */
 export interface ReplayedObject {
 	readonly ident: string
 	readonly statements: ReadonlyArray<ReplayedStatement>
@@ -32,10 +34,11 @@ export interface InstalledStatements {
 }
 
 export const manifestStatements = (snapshot: DeploySnapshot): InstalledStatements => {
+	const after = createdAfter(snapshot.manifest)
 	const objects = snapshot.manifest.objects.map((o): ReplayedObject => ({
 		ident: o.ident,
 		statements: o.ddl.map(replayedStatement),
-		after: o.after
+		after: defined(after.get(o.ident), "an object's dependencies")
 	}))
 	return {
 		objects,

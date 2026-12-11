@@ -321,7 +321,7 @@ const statedOf = (
 					kind: "table" as const,
 					ident: `${kind} objects`,
 					ddl: createsOf(kind, schema),
-					after: []
+					unnamed: []
 				}
 			]
 		}

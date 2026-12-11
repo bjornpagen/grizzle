@@ -102,7 +102,7 @@ const installedOf = (ddl: ReadonlyArray<RecordedStatement>) => {
 		...empty,
 		manifest: {
 			...empty.manifest,
-			objects: [{ kind: "table" as const, ident: "the tables", ddl, after: [] }]
+			objects: [{ kind: "table" as const, ident: "the tables", ddl, unnamed: [] }]
 		}
 	}
 }

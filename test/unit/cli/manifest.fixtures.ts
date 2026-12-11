@@ -176,16 +176,16 @@ export const formatlessSealed = (snapshot: string, manifest: string): string =>
 		seal: digestUnder("manifest", joinedValue(snapshot, manifest))
 	})
 
-/** The record `record` with its last edge left out, the last dependency of the last object that has one, an edit no
- * draft reads: sealed again over the edit, or under the seal it carries. */
+/** The record `record` with its last stated edge left out, the last dependency the last object that states one states
+ * (RecordedObject `unnamed`), an edit no draft reads: sealed again over the edit, or under the seal it carries. */
 export const editedManifest = (snapshot: string, record: string, sealed: boolean): string => {
 	const members = recordOf(record)
 	const manifest = manifestOf(members)
-	const objects = trustedJson<ReadonlyArray<Members & { readonly after: ReadonlyArray<Json> }>>(
+	const objects = trustedJson<ReadonlyArray<Members & { readonly unnamed: ReadonlyArray<Json> }>>(
 		jsonText(defined(manifest["objects"], "the objects"))
 	)
 	const last = defined(
-		Option.getOrUndefined(Arr.findLastIndex(objects, (o) => o.after.length > 0)),
+		Option.getOrUndefined(Arr.findLastIndex(objects, (o) => o.unnamed.length > 0)),
 		"an object created after another"
 	)
 	const edited = jsonText({
@@ -193,7 +193,7 @@ export const editedManifest = (snapshot: string, record: string, sealed: boolean
 		manifest: {
 			...manifest,
 			objects: Arr.map(objects, (o, i) =>
-				i === last ? { ...o, after: Arr.dropRight(o.after, 1) } : o
+				i === last ? { ...o, unnamed: Arr.dropRight(o.unnamed, 1) } : o
 			)
 		}
 	})

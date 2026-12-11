@@ -16,7 +16,7 @@ import {
 import {
 	type RecordedObject,
 	type RecordedStatement,
-	renamedAfter
+	renamedUnnamed
 } from "#compiler/deploy/snapshot/recorded.ts"
 import type { InstallationState } from "#compiler/deploy/snapshot/types.ts"
 import { innerIdent, parseIdent, qualifiedIdent } from "#compiler/physical/obligations/graph.ts"
@@ -352,7 +352,7 @@ export const withNames = (previous: InstallationState, names: Renamed): Installa
 		...o,
 		ident: ident(o.ident),
 		ddl: maps.reduce<ReadonlyArray<RecordedStatement>>((acc, m) => renameRecorded(acc, m), o.ddl),
-		after: renamedAfter(o, ident)
+		unnamed: renamedUnnamed(o, ident)
 	})
 	return {
 		...previous,

@@ -77,14 +77,14 @@ export const printedNames = (
 	)
 }
 
-/** What each object of `snapshot` is created after, as the specification states it: each object its record creates it
- * after, and each it names (printedNames). */
+/** What each object of `snapshot` is created after, as the specification states it: each object its record states it is
+ * created after (RecordedObject `unnamed`), and each it names (printedNames). */
 export const specifiedAfter = (
 	snapshot: DeploySnapshot
 ): ReadonlyMap<string, ReadonlySet<string>> => {
 	const after = new Map<string, Set<string>>()
 	for (const o of snapshot.manifest.objects) {
-		after.set(o.ident, new Set(o.after))
+		after.set(o.ident, new Set(o.unnamed))
 	}
 	for (const [ident, named] of printedNames(snapshot)) {
 		after.set(ident, new Set([...(after.get(ident) ?? []), ...named]))

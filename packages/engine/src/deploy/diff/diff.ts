@@ -105,6 +105,7 @@ import {
 	type RecordedManifest,
 	type RecordedObject,
 	type RecordedStatement,
+	createdAfter,
 	recordedEdges,
 	samePrinted,
 	sameRecord
@@ -154,7 +155,7 @@ import {
 	nameKeysOf,
 	parseIdent,
 	qualifiedIdent,
-	queryNames,
+	queryNameKeys,
 	relationKeyOf,
 	statementNames
 } from "#compiler/physical/obligations/graph.ts"
@@ -674,7 +675,7 @@ const takers: ReadonlySet<SqlStatement["kind"]> = new Set([
 	"rename"
 ])
 
-/** What a draft names, as PostgreSQL resolves it when the step runs (graph.ts statementNames, queryNames): its
+/** What a draft names, as PostgreSQL resolves it when the step runs (graph.ts statementNames, queryNameKeys): its
  * statements' names but a removal's or a rename's (takers), a law's violation query's, a fill's table and its schema; a
  * roster's zones, each read as a time zone, name none. */
 const namedBy = (d: Draft): ReadonlyArray<string> => {
@@ -685,13 +686,13 @@ const namedBy = (d: Draft): ReadonlyArray<string> => {
 		case "confirm":
 			return draftedStatements(d).flatMap((s) => (takers.has(s.kind) ? [] : statementNames(s)))
 		case "violation":
-			return queryNames(d.query)
+			return queryNameKeys(d.query)
 		case "reviewerRecheck":
 			switch (d.part.kind) {
 				case "refill":
 					return statementNames(d.part.refill.statement)
 				case "checks":
-					return d.part.checks.flatMap((c) => queryNames(c.query))
+					return d.part.checks.flatMap((c) => queryNameKeys(c.query))
 			}
 		case "fill":
 			return [
@@ -801,7 +802,7 @@ const storedOrder = (
 	)
 	/** What each kept stored table's definition reads, by the name its rows are read by. */
 	const through = new Map(
-		kept.map((k) => [relationKeyOf(k.create.name), queryNames(k.create.query)] as const)
+		kept.map((k) => [relationKeyOf(k.create.name), queryNameKeys(k.create.query)] as const)
 	)
 	/** The names `step` reads, directly or through the kept stored tables it reads, each once. */
 	const readsOf = (step: StoredStep): ReadonlySet<string> => {
@@ -1138,6 +1139,8 @@ class Differ {
 	/** Each target table's generation as a fill's UPDATE meets it (laws/model/generation.ts). */
 	readonly generationOf: (table: ObjectName) => TableGeneration
 	readonly prev: ReadonlyMap<string, RecordedObject>
+	/** What each previous object is created after (snapshot/recorded.ts createdAfter), by its identity. */
+	readonly prevAfter: ReadonlyMap<string, ReadonlyArray<string>>
 	readonly next: ReadonlyMap<string, ManifestObject>
 	/** The parts of every relation of the previous and of the target installation, by name key (partsByTable). */
 	readonly prevParts: ReadonlyMap<NameKey, Parts>
@@ -1239,11 +1242,12 @@ class Differ {
 		const previousObjects = input.previous.manifest.objects
 		const targetObjects = input.target.manifest.objects
 		this.prev = new Map(previousObjects.map((o) => [o.ident, o]))
+		this.prevAfter = createdAfter(input.previous.manifest)
 		this.next = new Map(targetObjects.map((o) => [o.ident, o]))
 		this.prevParts = partsByTable(this.prev.values(), this.prev)
 		this.nextParts = partsByTable(this.next.values(), this.next)
 		this.prevDomains = domainsOf(
-			{ objects: previousObjects, edges: recordedEdges(input.previous.manifest) },
+			{ objects: previousObjects, edges: recordedEdges(input.previous.manifest, this.prevAfter) },
 			rosterConstantsOf(this.schema, input.rosters)
 		)
 		this.nextDomains = domainsOf(
@@ -1254,7 +1258,7 @@ class Differ {
 			...input.target.levels.map((l) => l.schema),
 			...input.previous.levels.map((l) => l.schema)
 		])
-		this.reads = installedReads(input.previous, input.target, this.levelSchemas)
+		this.reads = installedReads(input.previous, input.target, this.prevAfter, this.levelSchemas)
 		this.keptTables = this.keptTablesOf()
 		this.rewritten = rewrittenColumns(this.keptTables)
 		const replacedBy = this.takenByReplacement()
@@ -1944,7 +1948,9 @@ class Differ {
 				!canonicalEquals(ran.primaryKey, v.primaryKey) ||
 				ran.create.kind === "crossedStoredTable" ||
 				!canonicalEquals(ran.create.columns, compiledStored(v).columns) ||
-				before.after.some((ident) => readable.has(parseIdent(ident).kind) && !this.next.has(ident))
+				this.afterOf(before.ident).some(
+					(ident) => readable.has(parseIdent(ident).kind) && !this.next.has(ident)
+				)
 			) {
 				seeds.add(relationKey(v))
 			}
@@ -2702,13 +2708,18 @@ class Differ {
 		return true
 	}
 
+	/** What the previous object `ident` is created after (prevAfter). */
+	afterOf(ident: string): ReadonlyArray<string> {
+		return defined(this.prevAfter.get(ident), "a previous object's dependencies")
+	}
+
 	head(before: RecordedObject, table: ObjectName, ddl: ManifestObject["ddl"]): void {
 		const previous = installed(before)
 		if (previous.kind !== "head") {
 			defect(`the head ${before.ident} was recorded as a head`)
 		}
 		const stamps = this.input.previous.manifest.objects.flatMap((o) => {
-			const v = o.after.includes(before.ident) ? installed(o) : undefined
+			const v = this.afterOf(o.ident).includes(before.ident) ? installed(o) : undefined
 			return v?.kind === "headStamp" ? [{ ident: o.ident, stamp: v.stamp }] : []
 		})
 		for (const s of stamps) {
@@ -2835,7 +2846,7 @@ class Differ {
 		if (head.kind === "place") {
 			return false
 		}
-		const was = new Set(before.after)
+		const was = new Set(this.afterOf(before.ident))
 		const is = new Set(
 			this.input.target.manifest.edges.flatMap((e) => (e.to === now.ident ? [e.from] : []))
 		)
@@ -5525,6 +5536,7 @@ const compiledStored = (
 const installedReads = (
 	previous: InstallationState,
 	target: SnapshotContent,
+	after: ReadonlyMap<string, ReadonlyArray<string>>,
 	schemas: ReadonlySet<string>
 ): ReadonlyMap<NameKey, ReadonlySet<NameKey>> => {
 	/** Each stored table's definition the target holds, by its object's identity. */
@@ -5545,7 +5557,7 @@ const installedReads = (
 	const storedTables = new Set(
 		previous.manifest.objects.flatMap((o) => (o.kind === "storedTable" ? [o.ident] : []))
 	)
-	for (const e of recordedEdges(previous.manifest)) {
+	for (const e of recordedEdges(previous.manifest, after)) {
 		const from = parseIdent(e.from)
 		const to = parseIdent(e.to)
 		if (storedTables.has(e.to) && to.kind === "table" && from.kind === "table") {
