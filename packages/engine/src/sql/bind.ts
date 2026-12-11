@@ -9307,7 +9307,7 @@ interface Placed {
  * Each query PL/pgSQL hands the planner of the bound routine `fn`, in body order, printed by the one printer of its
  * statements (sql/print.ts), every PL/pgSQL name it reads a typed placeholder `$n::<type>`, numbered in the order the
  * query reads them, as PL/pgSQL passes each variable a parameter of its datum's type (pl_comp.c make_datum_param): a
- * declared variable or argument by its declared type, a field of NEW or OLD by its column's in `fired`, the table the
+ * declared variable or argument by its declared type, an integer FOR's variable inside its loop an integer, a field of NEW or OLD by its column's in `fired`, the table the
  * trigger fires on, TG_TABLE_NAME and TG_TABLE_SCHEMA a `name`, TG_OP a `text`. A PERFORM is the SELECT its keyword
  * replaces, a probe's `PERFORM 1 FROM (<query>) AS "found"` likewise (pl_exec.c exec_stmt_perform), a FOR's and a RETURN
  * QUERY's their query, a data-modifying statement itself, and every expression `SELECT <expr>` (exec_eval_expr), but
@@ -9325,7 +9325,11 @@ export const plannedOf = (
 			{ sql: printPlannedQuery({ kind: "expr", expr: fn.body }), params: exprParams(fn.body) }
 		]
 	}
-	const declared = new Map([...fn.params, ...fn.body.declare].map((d) => [d.name, d.type] as const))
+	/** The variables in scope where a statement stands, each by its type: the function's parameters and declarations,
+	 * and inside an integer FOR its variable, an integer of the loop's own (sql/ast.ts PlStatement `forRange`). */
+	let declared: ReadonlyMap<string, TypeRef> = new Map(
+		[...fn.params, ...fn.body.declare].map((d) => [d.name, d.type] as const)
+	)
 	const out: Array<PlannedStatement> = []
 	/**
 	 * What `print` prints of what `placing` places, each name it reads a placeholder, numbered afresh: one statement,
@@ -9391,11 +9395,15 @@ export const plannedOf = (
 					query(s.query)
 					walk(s.body)
 					break
-				case "forRange":
+				case "forRange": {
 					expr(s.from)
 					expr(s.to)
+					const outer = declared
+					declared = new Map([...outer, [s.variable, types.integer]])
 					walk(s.body)
+					declared = outer
 					break
+				}
 				case "perform": {
 					const performed = s.query
 					placed((t) => {
