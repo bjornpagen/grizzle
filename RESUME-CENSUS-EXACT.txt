@@ -1,0 +1,3 @@
+State: judge part-dispatch fix uncommitted in change znqrkwup on main c4d5eac9 (rules.ts dispatches, graph.ts unroll, identified-once test); qti-pie census catAnswerGraded 2821->714 warm; measurement harness built in ~/.cache/grizzle/CENSUS-EXACT-cmp (patched side batch.ts/handles.ts/result-install.ts, tools/snap.sql), suite run killed in generate, no DB left.
+Next: rerun `pnpm -s test` in side/packages/ledger with CENSUS_LOG/CENSUS_DIR (unit census-exact-suite), compare per member vs c2.json; pnpm types + Neon review + land the fix; then the servedLocks reserve scope.
+Held sha: none (nothing pushed).

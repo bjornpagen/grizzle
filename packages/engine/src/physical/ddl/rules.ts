@@ -3085,7 +3085,7 @@ export const addRules = (
 				parts: [],
 				tags: [],
 				tagVariable: judgeNames.tags,
-				dispatchVariable: judgeNames.tag
+				dispatches: []
 			}
 		}
 	}
@@ -4210,7 +4210,16 @@ export const addRules = (
 			capture: plannedCapture,
 			parts: partNames,
 			tagVariable: judgeNames.tags,
-			dispatchVariable: judgeNames.tag,
+			dispatches: [
+				{ variable: judgeNames.tag, values: sortedTags.map((tag) => ({ value: tag, tags: [tag] })) },
+				{
+					variable: judgeNames.part,
+					values: parts.map((_, ordinal) => ({
+						value: ordinal,
+						tags: sortedTags.filter((tag) => (partsByTag.get(tag) ?? []).includes(ordinal))
+					}))
+				}
+			],
 			tags: tables.map((t) => ({
 				tag: defined(tagOf.get(t.relation.name), `the tag of ${t.relation.name}`),
 				table: printObjectName(b.names.relation(t.relation.name))

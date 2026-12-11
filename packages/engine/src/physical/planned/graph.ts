@@ -137,11 +137,22 @@ export interface PlannedJudge {
 	/** The variable a part reads the transaction's tags in (physical/ddl/rules.ts judgeNames `tags`). */
 	readonly tagVariable: string
 	/**
-	 * The variable the judge's loops over the walked tags dispatch by (physical/ddl/rules.ts judgeNames `tag`,
-	 * `dispatched`): each such loop runs its body once for each table the transaction wrote, at its tag, whose
-	 * `<variable> < <n>` tests that tag decides.
+	 * The judge's loops that dispatch by their variable (physical/ddl/rules.ts `dispatched`, JudgeDispatch): its loops
+	 * over the walked tags, by judgeNames `tag`, and its loop over the parts due, by judgeNames `part`.
 	 */
-	readonly dispatchVariable: string
+	readonly dispatches: ReadonlyArray<JudgeDispatch>
+}
+
+/**
+ * A loop of the judge whose body dispatches by its variable (physical/ddl/rules.ts `dispatched`): it runs its body once
+ * for each value it takes, at that value, whose `<variable> < <n>` tests the value decides; each value it may take
+ * (`values`), with the tags whose walk makes the loop take it (PlannedJudge `tags`): a tag loop takes a tag where its
+ * table was walked, its capture logging a row of it, and the part loop takes a part's ordinal where any walked table's
+ * tag marked it due, a part due for each table one of its deltas is a side of.
+ */
+export interface JudgeDispatch {
+	readonly variable: string
+	readonly values: ReadonlyArray<{ readonly value: number; readonly tags: ReadonlyArray<number> }>
 }
 
 /**
@@ -794,17 +805,17 @@ export const deltaTypeKey = (type: TypeRef): string | undefined =>
 /**
  * Which of the judge's functions a body is, as its tests are decided (`holdsOf`): a rule capture's, whose test of its
  * armed nonce its firing decides; a part's, which reads its deltas netted and tests a table's tag among the
- * transaction's in the variable `tags`, each tag the table of `tagged`; any other's, the judge's among them, whose loops
- * over the walked tags dispatch by `variable` (`dispatchedAt`), each tag walked where `walked` holds of it: a side of
- * its table holds rows, so its capture logged one.
+ * transaction's in the variable `tags`, each tag the table of `tagged`; any other's, the judge's among them, whose
+ * dispatching loops (JudgeDispatch) run at each value of their variable in `dispatches` where its test holds: a tag's
+ * where a side of its table holds rows, so its capture logged one, a part's where a side of a table whose tag marks it
+ * due does.
  */
 type Within =
 	| { readonly kind: "capture"; readonly capture: PlannedJudge["capture"] }
 	| { readonly kind: "part"; readonly tags: string; readonly tagged: ReadonlyMap<bigint, string> }
 	| {
 			readonly kind: "other"
-			readonly variable: string
-			readonly walked: ReadonlyMap<bigint, PlannedHolds>
+			readonly dispatches: ReadonlyMap<string, ReadonlyMap<bigint, PlannedHolds>>
 	  }
 
 const holdsOf = (
@@ -863,8 +874,9 @@ const holdsOf = (
  */
 type Outline = ReadonlyArray<Run | Branching | DeltasBranching>
 
-/** The tag a judge's loop over the walked tags runs a body at (`dispatchedAt`), or "undispatched" outside such a loop. */
-type Dispatch = bigint | "undispatched"
+/** The value each judge's dispatching loop around a body runs it at, by the loop's variable (`dispatchedAt`): none
+ * outside every such loop. */
+type Dispatch = ReadonlyMap<string, bigint>
 
 /** Whether a RETURN of `value` plans an expression: none of one variable (pl_gram.y make_return_stmt `retvarno`). */
 const returnPlans = (value: Expr): boolean => value.kind !== "plVar" && value.kind !== "plSpecial"
@@ -959,20 +971,22 @@ const outlineOf = (
 	}
 	/** The outline of statements `list`: each of its IFs, and each run of the statements between them. */
 	/**
-	 * The tag a judge's loop over the walked tags runs its body at, which decides each of its `<variable> < <n>` tests
-	 * (rules.ts dispatched), or "undispatched" outside such a loop.
+	 * Whether `condition` holds where the judge's dispatching loops run a body at `at` (Dispatch): a `<variable> < <n>`
+	 * test of a loop's variable (rules.ts dispatched) is decided by the value the loop runs it at; any other, none.
 	 */
-	const dispatchedAt = (condition: Expr, tag: Dispatch): boolean | undefined =>
-		tag !== "undispatched" &&
-		within.kind === "other" &&
-		condition.kind === "binary" &&
-		condition.op === "<" &&
-		condition.left.kind === "plVar" &&
-		condition.left.name === within.variable &&
-		condition.right.kind === "literal" &&
-		condition.right.value.kind === "int"
-			? tag < condition.right.value.value
-			: undefined
+	const dispatchedAt = (condition: Expr, at: Dispatch): boolean | undefined => {
+		if (
+			condition.kind !== "binary" ||
+			condition.op !== "<" ||
+			condition.left.kind !== "plVar" ||
+			condition.right.kind !== "literal" ||
+			condition.right.value.kind !== "int"
+		) {
+			return undefined
+		}
+		const value = at.get(condition.left.name)
+		return value === undefined ? undefined : value < condition.right.value.value
+	}
 	const outline = (list: ReadonlyArray<PlStatement>, dispatchTag: Dispatch): Outline => {
 		const steps: Array<Run | Branching | DeltasBranching> = []
 		let queries: Array<BodyQuery> = []
@@ -1069,11 +1083,16 @@ const outlineOf = (
 					query("select", (t) => t.setQuery(s.query))
 					plans(s)
 					reach.setQuery(s.query)
-					if (within.kind !== "other" || s.variables[0] !== within.variable) {
+					const [variable, ...more] = s.variables
+					const dispatch =
+						within.kind === "other" && variable !== undefined && more.length === 0
+							? within.dispatches.get(variable)
+							: undefined
+					if (variable === undefined || dispatch === undefined) {
 						return statements(s.body)
 					}
 					ended()
-					for (const [tag, holds] of within.walked) {
+					for (const [value, holds] of dispatch) {
 						steps.push({
 							kind: "deltas",
 							branches: [
@@ -1086,7 +1105,7 @@ const outlineOf = (
 										reach: new ReachOf().reach(),
 										sites: []
 									},
-									body: outline(s.body, tag)
+									body: outline(s.body, new Map([...dispatchTag, [variable, value]]))
 								}
 							],
 							else: []
@@ -1181,7 +1200,7 @@ const outlineOf = (
 		ended()
 		return steps
 	}
-	return outline(printed.body.body, "undispatched")
+	return outline(printed.body.body, new Map())
 }
 
 /**
@@ -1720,15 +1739,30 @@ export const plannedGraph = (
 	const tagged = new Map(judge.tags.map((t) => [BigInt(t.tag), t.table] as const))
 	/** Each tag's walk: where a side of its table holds rows (PlannedHolds `rows`), its capture logging one. */
 	const walkedTags = new Map(
-		judge.tags.map((t): readonly [bigint, PlannedHolds] => [
-			BigInt(t.tag),
-			{
-				kind: "or",
-				of: judge.deltas.flatMap((d): ReadonlyArray<PlannedHolds> =>
-					d.table === t.table ? [{ kind: "rows", table: d.table, side: d.side }] : []
-				)
-			}
+		judge.tags.map((t): readonly [number, ReadonlyArray<PlannedHolds>] => [
+			t.tag,
+			judge.deltas.flatMap((d): ReadonlyArray<PlannedHolds> =>
+				d.table === t.table ? [{ kind: "rows", table: d.table, side: d.side }] : []
+			)
 		])
+	)
+	/** Each dispatching loop's values, each run where a tag that makes the loop take it was walked (JudgeDispatch). */
+	const dispatches = new Map(
+		judge.dispatches.map(
+			(d) =>
+				[
+					d.variable,
+					new Map(
+						d.values.map((v): readonly [bigint, PlannedHolds] => [
+							BigInt(v.value),
+							{
+								kind: "or",
+								of: v.tags.flatMap((tag) => defined(walkedTags.get(tag), `the walk of the tag ${String(tag)}`))
+							}
+						])
+					)
+				] as const
+		)
 	)
 	const indexed = new Indexed()
 	for (const s of statements) {
@@ -1759,7 +1793,7 @@ export const plannedGraph = (
 				? { kind: "capture", capture: judge.capture }
 				: parts.has(name)
 					? { kind: "part", tags: judge.tagVariable, tagged }
-					: { kind: "other", variable: judge.dispatchVariable, walked: walkedTags }
+					: { kind: "other", dispatches }
 		)
 		outlines.set(name, outline)
 		if (fn.returns !== "trigger") {
