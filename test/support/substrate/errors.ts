@@ -24,6 +24,8 @@ export const reportedOwnerOf = (fields: PgErrorFields): ConstraintOwner | undefi
 export class PsqlStatementError extends Data.TaggedError("PsqlStatementError")<{
 	readonly sql: string
 	readonly fields: PgErrorFields
+	/** Every message the server sent while the statement ran, at every level, its error's among them. */
+	readonly reported: string
 }> {}
 
 /** The psql child could not start, refused the connection, or exited while a statement was in flight. */

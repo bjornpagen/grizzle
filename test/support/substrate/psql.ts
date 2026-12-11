@@ -48,6 +48,8 @@ interface PsqlResult {
 	readonly rowCount: number
 	/** Each NOTICE, WARNING or INFO message the server sent while the statement ran, in order. */
 	readonly notices: ReadonlyArray<string>
+	/** Every message the server sent while the statement ran, at every level, as psql reported them. */
+	readonly reported: string
 }
 
 export interface PsqlWriter {
@@ -692,7 +694,7 @@ const refusalOf = (
 				reason: `psql writer ${label}: a statement failed with SQLSTATE ${Formatter.format(completed.sqlstate)} and no PostgreSQL error report: ${sql}`,
 				stderr: completed.stderr
 			})
-		: new PsqlStatementError({ sql, fields })
+		: new PsqlStatementError({ sql, fields, reported: completed.stderr })
 }
 
 /**
@@ -921,7 +923,8 @@ export const openPsql = Effect.fnUntraced(function* (
 		Effect.map(complete(sql, "rows", canceler), (completed) => ({
 			rows: parseRows(completed.output),
 			rowCount: completed.rowCount,
-			notices: parseNotices(completed.stderr)
+			notices: parseNotices(completed.stderr),
+			reported: completed.stderr
 		}))
 
 	/**
