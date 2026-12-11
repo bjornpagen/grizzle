@@ -103,7 +103,8 @@ export type FixedWitness =
  * alone, from the first to the second. Two columns of a closed relation are equal by `closedColumns` when every fact
  * holds one value in both. A region's variable bound to a column its lateral source fixes to a region column's value
  * equals that column's variable by `lateralFixed`: the occurrence, the source column, and the source's derivation from
- * nothing that fixes it, whose first step naming its value names the region column.
+ * nothing that fixes it, whose first step naming its value names the region column. Two outputs of a projection are
+ * equal by `sameValue` when they compute one value (ir/expr.ts ExprValues), however each spells it.
  */
 export type EqualWitness =
 	| { readonly kind: "conjunct"; readonly expr: ExprId }
@@ -113,6 +114,7 @@ export type EqualWitness =
 	| { readonly kind: "viewMember" }
 	| { readonly kind: "arms"; readonly arms: NonEmptyReadonlyArray<ArmEquality> }
 	| { readonly kind: "closedColumns" }
+	| { readonly kind: "sameValue" }
 	| {
 			readonly kind: "lateralFixed"
 			readonly occurrence: OccurrenceId

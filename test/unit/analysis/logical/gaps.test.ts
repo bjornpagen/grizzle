@@ -289,9 +289,8 @@ export const aLateralSourcesColumnFixedToARegionColumnEqualsThatColumnsVariableB
 		kills: [
 			{
 				file: "packages/engine/src/logical/props.ts",
-				original:
-					"\t\t\t\t})\n\t\t\t\tdeps.push(stated.there, stated.back)\n\t\t\t\tequal.push(stated)",
-				replacement: "\t\t\t\t})\n\t\t\t\tdeps.push(stated.there)",
+				original: "\t\t\t\tequal.push(\n\t\t\t\t\tstatedEquality(other, w, {\n",
+				replacement: "\t\t\t\tdeps.push(\n\t\t\t\t\tequalColumns(other, w, {\n",
 				why: "A lateral source's fixed column determines the region's variable but not back (logical/props.ts); the lateral source search fails."
 			}
 		]

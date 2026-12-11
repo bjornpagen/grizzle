@@ -12,9 +12,11 @@ import {
 	canonicalTextOf,
 	catchRefusal,
 	type FloatSpecialName,
+	ownedText,
 	type Presenting,
 	presentationTag,
-	Refusal
+	Refusal,
+	withoutSourceLocs
 } from "#compiler/core/canonical.ts"
 import type { DecimalParts } from "#compiler/core/decimal.ts"
 import { isSha256Text } from "#compiler/core/digest.ts"
@@ -1011,6 +1013,96 @@ export const sameArgs = (before: ExprSpec, after: ExprSpec): boolean =>
 
 /** An expression without its PostgreSQL type, which its outside form (TableExpr) never carries. */
 export const outsideSpec = ({ pgType: _lowered, ...expr }: ScalarExpr): ExprSpec => expr
+
+declare const exprValueBrand: unique symbol
+
+/**
+ * The value an expression computes at every row, one token per value an ExprValues meets: two expressions of one token
+ * compute one value wherever both are evaluated over the same rows, so a reader groups them by it.
+ */
+export type ExprValue = number & { readonly [exprValueBrand]: true }
+const exprValue = nominal<number, ExprValue>()
+
+/**
+ * The values of the expressions one reader meets (ExprValue), interned bottom-up: an expression's value is its kind
+ * with the members that say what it computes, its type's, and its arguments' values in operand order. So it is a
+ * function of the expression's structure alone, never of which objects hold it: an expression built twice, a tree
+ * sharing a subterm or spelling it twice, and an argument held by several readers are one value. It leaves out what
+ * names, proves or presents the expression and changes no value: its id (a label, minted per construction), its
+ * dependencies, PostgreSQL type and volatility (functions of the rest), its form and native proof (how the lowering
+ * spells one overload), an operation proof (why it is defined there), a match's pattern table (the ARE spelling of its
+ * pattern operand), its non-null proof, and a parameter's role (how its placeholder is cast: compare's type is the
+ * base type, which `type` holds apart). A term is never volatile (TermFunction), so one value is one value at a row.
+ *
+ * Each expression object is visited once (Fold), and each type object and each node's own members encoded once, so
+ * interning expressions of total size n costs O(n); a token compares in O(1).
+ */
+export class ExprValues {
+	readonly #tokens = new Map<string, ExprValue>()
+	readonly #types = new Map<ScalarType, ExprValue>()
+	readonly #values: Fold<ScalarExpr, ExprValue>
+
+	constructor() {
+		const intern = (members: ReadonlyArray<unknown>): ExprValue =>
+			this.#tokens.getOrInsertComputed(ownedText(members, withoutSourceLocs), () =>
+				exprValue(this.#tokens.size)
+			)
+		const typeOf = (t: ScalarType): ExprValue =>
+			this.#types.getOrInsertComputed(t, () => intern(["type", ownedText(t, withoutSourceLocs)]))
+		this.#values = new Fold<ScalarExpr, ExprValue>(function* (e) {
+			const args: Array<ExprValue> = []
+			for (const a of e.args) {
+				args.push(yield a)
+			}
+			return intern([...ownMembers(e, typeOf), typeOf(e.type), args])
+		})
+	}
+
+	/** The value `e` computes (ExprValue). */
+	of(e: ScalarExpr): ExprValue {
+		return this.#values.of(e)
+	}
+}
+
+/** The members of `e` beside its type and arguments that say what it computes (ExprValues), its kind first. */
+const ownMembers = (
+	e: ScalarExpr,
+	typeOf: (t: ScalarType) => ExprValue
+): ReadonlyArray<unknown> => {
+	switch (e.kind) {
+		case "column":
+			return [e.kind, e.column.node, e.column.name]
+		case "value":
+		case "domainCast":
+		case "cond":
+			return [e.kind]
+		case "param":
+			return [e.kind, e.param]
+		case "literal":
+			return [e.kind, e.value]
+		case "op":
+			return [e.kind, e.op]
+		case "cast":
+			return [e.kind, e.cast]
+		case "cases":
+			return [e.kind, e.handles]
+		case "variant":
+			return [e.kind, e.op]
+		case "closedAt":
+			return [e.kind, e.relation, e.field]
+		case "closedRow":
+		case "closedHas":
+			return [e.kind, e.relation]
+		case "call":
+			return [e.kind, e.function, e.params.map(typeOf)]
+	}
+}
+
+/** Whether `x` and `y` compute one value at every row (ExprValues): one structure, however each was built. */
+export const sameExprValue = (x: ScalarExpr, y: ScalarExpr): boolean => {
+	const values = new ExprValues()
+	return values.of(x) === values.of(y)
+}
 
 /**
  * A closed expression graph with one root, the stored form of a domain predicate: its entries keyed by identifier,

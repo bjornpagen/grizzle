@@ -20,7 +20,9 @@ import { checking, checkOptions } from "#test/support/policy.ts"
  */
 const K = relation("K", { x: float8 }, ["x"])
 const G = relation("G", { k: int8 }, ["k"])
-const Keys = schema("CanonicalKeys", [K, G], [])
+/** H keyed by its k, with a payload w: a union of its rows told apart by a float literal t each arm delivers. */
+const H = relation("H", { k: int8, w: int8 }, ["k"])
+const Keys = schema("CanonicalKeys", [K, G, H], [])
 const checked = checking(Keys)
 
 /**
@@ -64,14 +66,15 @@ export const completedOf = (second: Second): Completed => {
 			return r.match(G, { k }).find({ x0: term(), x1: term() })
 		})
 		.orderBy(["x0", "asc"])
-	const dag = succeeded(
-		checkQuery(
-			checked,
-			succeeded(queryInput(built), "the union's query").desc,
-			checkOptions("canonical keys")
-		),
-		"the union is checked"
-	).dag
+	return completedFrom(succeeded(queryInput(built), "the union's query").desc, "the union")
+}
+
+/**
+ * The order the checker completes for the query `input`, and whether the analysis of the checked DAG proves a key of the ordered
+ * rows that order covers (Completed).
+ */
+const completedFrom = (input: Parameters<typeof checkQuery>[1], what: string): Completed => {
+	const dag = succeeded(checkQuery(checked, input, checkOptions(what)), `${what} is checked`).dag
 	const root = dag.root
 	if (root.kind !== "OrderedResult") {
 		throw new Error(`the checked root is an ordered result, not ${root.kind}`)
@@ -89,4 +92,28 @@ export const completedOf = (second: Second): Completed => {
 			(k) => heldKey(k.choices, (c) => ordered.has(c)) !== undefined
 		)
 	}
+}
+
+/**
+ * What the checker gives a union of H's rows twice, each arm delivering its own float literal t beside k and w, ordered
+ * by (k, t) (Completed): the arms are a stated merge (check/merge.ts), each float through the canonical zero, and
+ * told apart by t only where each arm still fixes t to its literal (logical/props.ts literalAt), so (k, t) is a key and
+ * the order total as stated; else the union's key is its whole heading and the order grows to w.
+ */
+export const toldApartOf = (literals: readonly [number, number]): Completed => {
+	const [first, second] = literals
+	const built = query(Keys)
+		.rule((r) => {
+			const { k, w } = v(H, "h")
+			return r.match(H, { k, w }).find({ k, t: Type.literal(float8, first), w })
+		})
+		.rule((r) => {
+			const { k, w } = v(H, "h")
+			return r.match(H, { k, w }).find({ k, t: Type.literal(float8, second), w })
+		})
+		.orderBy(["k", "asc"], ["t", "asc"])
+	return completedFrom(
+		succeeded(queryInput(built), "the told-apart union's query").desc,
+		"the told-apart union"
+	)
 }

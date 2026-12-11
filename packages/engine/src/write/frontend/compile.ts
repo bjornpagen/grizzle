@@ -55,7 +55,7 @@ import {
 	rowsParamNames,
 	type WriteOp
 } from "#compiler/ir/desc.ts"
-import { fieldReads } from "#compiler/ir/expr.ts"
+import { fieldReads, sameExprValue } from "#compiler/ir/expr.ts"
 import {
 	type Family,
 	insertedBy,
@@ -112,7 +112,6 @@ import {
 	type LogicalEnv
 } from "#compiler/logical/annotate.ts"
 import { type Producers, propagatedWrite } from "#compiler/lower/optimize/propagate/index.ts"
-import { sameExpr } from "#compiler/lower/shapes/catalog/exprs.ts"
 import { everyParentTakes } from "#compiler/lower/shapes/take/decorrelate.ts"
 import { closedLeaf, type HostEvaluator, hostEvaluator } from "#compiler/runtime/write/fill.ts"
 import { sentLayout } from "#compiler/runtime/write/nesting.ts"
@@ -3250,7 +3249,7 @@ const compile = (
 	 * counted family the stratum appends members to (runtime/write/bind.ts freshOwners) from the rows it sends of its
 	 * owners and its members (`rowsOf`), which hold no stamped field. A member's key or group field is held by every
 	 * source of its rows, or stamped by every one with one value of the call, the same term of its parameters (ir/instant.ts
-	 * Stamp `call`, lower/shapes/catalog/exprs.ts sameExpr), which every row of the call holds, or with one head's stamp
+	 * Stamp `call`, ir/expr.ts sameExprValue), which every row of the call holds, or with one head's stamp
 	 * at a child its key holds (ir/instant.ts sameStamp), its own clock's, which every row of the call agreeing at the
 	 * child holds, so the host's rows of a call are keyed by the rest (write/family/nesting.ts keyedOf), and the statement
 	 * fills it, the host's members with the member's own stamps (FreshFill `stamps`). A group field is held on both sides, which the host matches a member to its
@@ -3275,7 +3274,7 @@ const compile = (
 			a.stamp.kind === "call" &&
 			b.stamp.kind === "call" &&
 			((a.stamp.computed === b.stamp.computed && a.stamp.from === b.stamp.from) ||
-				sameExpr(valueOf(a.stamp), valueOf(b.stamp)))
+				sameExprValue(valueOf(a.stamp), valueOf(b.stamp)))
 		/** Whether every row of the call that agrees at the rest of `relation`'s key carries one stamp of `a`: a call's
 		 * value, or a head's at a child the key holds. */
 		const keyedBeside = (relation: RelationInfo, a: Stamped): boolean =>

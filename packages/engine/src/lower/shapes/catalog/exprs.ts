@@ -1,6 +1,6 @@
 import { appendAll } from "@bjornpagen/grizzle-text/base/array"
 import { catchSignal } from "@bjornpagen/grizzle-text/base/result"
-import { canonicalEquals, Refusal } from "#compiler/core/canonical.ts"
+import { Refusal } from "#compiler/core/canonical.ts"
 import { unsupportedBy } from "#compiler/core/errors.ts"
 import type { FieldName } from "#compiler/core/field-name.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
@@ -17,7 +17,7 @@ import {
 } from "#compiler/ir/expr.ts"
 import type { OperationProof } from "#compiler/ir/proof.ts"
 import type { Cell, EditNode, EditRefs, KindOver } from "#compiler/ir/rel.ts"
-import { baseOf, type ScalarType, sameScalarType, subsumes } from "#compiler/ir/scalar.ts"
+import { baseOf, type ScalarType, subsumes } from "#compiler/ir/scalar.ts"
 import type { CatalogEditor } from "#compiler/lower/shapes/catalog/edit.ts"
 import {
 	binaryCoercion,
@@ -137,55 +137,6 @@ export const columnsRead = (root: ScalarExpr): ReadonlyArray<ColumnRef> => {
 		appendAll(stack, e.args)
 	}
 	return out
-}
-
-/**
- * Whether two expressions compute the same value by the same operations: equal structure, equal operators, equal
- * leaves. Two spellings of one term are two expressions, so the comparison is structural. It reads the vocabulary of
- * the arithmetic a recognizer compares, columns, literals, parameters, native operators and casts, as the percentile
- * interpolation's (n − 1)p is (percentile.ts minusOneProduct) and two computed fields of one call are
- * (write/frontend/compile.ts freshFillOf); any other kind is no match, which only leaves a composition unrecognized.
- */
-export const sameExpr = (x: ScalarExpr, y: ScalarExpr): boolean => {
-	if (x === y) {
-		return true
-	}
-	if (x.kind !== y.kind || !sameScalarType(x.type, y.type)) {
-		return false
-	}
-	if (x.args.length !== y.args.length) {
-		return false
-	}
-	/** The operand lists have one length, so every operand of x has its counterpart in y. */
-	const sameArgs = (): boolean =>
-		x.args.every((arg, i) => {
-			const other = y.args[i]
-			return other !== undefined && sameExpr(arg, other)
-		})
-	switch (x.kind) {
-		case "column":
-			return (
-				y.kind === "column" && x.column.node === y.column.node && x.column.name === y.column.name
-			)
-		case "literal":
-			return y.kind === "literal" && canonicalEquals(x.value, y.value)
-		case "op":
-			return y.kind === "op" && x.op === y.op && sameArgs()
-		case "cast":
-			return y.kind === "cast" && x.cast === y.cast && sameArgs()
-		case "param":
-			return y.kind === "param" && x.param === y.param && x.role === y.role
-		case "value":
-		case "domainCast":
-		case "cond":
-		case "cases":
-		case "variant":
-		case "closedAt":
-		case "closedRow":
-		case "closedHas":
-		case "call":
-			return false
-	}
 }
 
 /** A reference to the column `name` of `node`'s heading, of type `type`. */

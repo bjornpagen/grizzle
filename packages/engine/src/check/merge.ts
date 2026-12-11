@@ -311,13 +311,13 @@ export const mergeReads = (merge: StatedMerge): ReadonlyArray<RelNode> => {
  * - a literal's is the literal of its value's canonical form, `x + 0` computed (scalar/compute/evaluate.ts canonical):
  *   -0's is 0, and every other float literal is its own, so outputs a union's arm fixes to one literal stay fixed alike
  *   (logical/props.ts armEquality);
- * - outputs of one value, one column, one parameter in one role or one expression, share one canonical term, which the
- *   analysis reads as outputs of one expression (logical/props.ts projectProps), so outputs it held equal stay equal;
- *   a copy's term it reads as a copy of its column besides (ir/injective.ts comparedValue).
+ * - any other term's is its canonical spec (canonicalSpec) over it, so outputs of one value have canonical terms of one
+ *   value, which the analysis reads as one class (ir/expr.ts ExprValues, logical/props.ts projectProps), so outputs it
+ *   held equal stay equal; a copy's term it reads as a copy of its column besides (ir/injective.ts comparedValue).
  */
-const canonicalTerms = (b: DagBuilder): ((expr: ScalarExpr) => ScalarExpr) => {
-	const shared = new Map<string, ScalarExpr>()
-	return (expr) => {
+const canonicalTerms =
+	(b: DagBuilder) =>
+	(expr: ScalarExpr): ScalarExpr => {
 		if (expr.kind === "literal") {
 			return expr.value.kind === "floatSpecial" && expr.value.value === "-0"
 				? b.expr({
@@ -329,25 +329,12 @@ const canonicalTerms = (b: DagBuilder): ((expr: ScalarExpr) => ScalarExpr) => {
 					})
 				: expr
 		}
-		const value =
-			expr.kind === "column"
-				? `column\u0000${expr.column.node}\u0000${expr.column.name}`
-				: expr.kind === "param"
-					? `param\u0000${expr.param}\u0000${expr.role}`
-					: `expr\u0000${expr.id}`
-		const known = shared.get(value)
-		if (known !== undefined) {
-			return known
-		}
 		const spec = canonicalSpec(expr)
 		if (spec === undefined) {
 			defect(`a canonical form of ${typeLabel(expr.type)}`)
 		}
-		const term = b.expr(spec)
-		shared.set(value, term)
-		return term
+		return b.expr(spec)
 	}
-}
 
 /**
  * Each stated merge of a projection `reachable` holds, restated under its own label with every output its rule settles

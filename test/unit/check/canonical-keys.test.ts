@@ -8,6 +8,9 @@
  * and the order the user stated, x0 ascending, is total as it is.
  *
  * Features: each literal, a zero of either sign, a number and each float a word names, and a parameter.
+ *
+ * And a union of H's rows twice whose arms each deliver their own float literal t, ordered by (k, t): through the
+ * canonical zero each arm still fixes t to its literal, so t tells the arms apart and (k, t) is the union's key.
  */
 
 import { assert } from "@bjornpagen/testing/assert"
@@ -15,9 +18,17 @@ import { type Reached } from "@bjornpagen/testing/features"
 import { element, finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
-import { completedOf, type Second, seconds } from "#test/unit/check/canonical-keys.fixtures.ts"
+import {
+	completedOf,
+	type Second,
+	seconds,
+	toldApartOf
+} from "#test/unit/check/canonical-keys.fixtures.ts"
 
 type Feature = "+0" | "-0" | "a number" | "NaN" | "Infinity" | "-Infinity" | "a parameter"
+
+/** The literals the told-apart union's arms deliver: two numbers, a zero beside a number, or two floats a word names. */
+type ToldFeature = "numbers" | "a zero" | "words"
 
 const featureOf = (second: Second): Feature =>
 	second.kind === "parameter" ? "a parameter" : literalFeature(second.value)
@@ -72,16 +83,59 @@ export const aUnionArmsFloatLiteralOrParameterKeepsItsKeyProofThroughTheCanonica
 			kept: [],
 			kills: [
 				{
+					file: "packages/engine/src/logical/props.ts",
+					original: '\t\t\tequal.push(statedEquality(first, o.name, { kind: "sameValue" }))\n',
+					replacement: "",
+					why: "A projection's outputs of one value are no class: the arm that delivers the parameter p at x0 and x1, each through its own canonical zero, holds them equal in no form, the union's key is its whole heading, and the order grows to (x0, x1)."
+				}
+			]
+		}
+	)
+
+/** Two arms told apart by the float literal each delivers stay told apart through the canonical zero. */
+export const aUnionsArmsToldApartByAFloatLiteralStayToldApartThroughTheCanonicalZero =
+	property.exhaust(
+		finite((source) =>
+			source.draw(
+				element<readonly [number, number]>([
+					[1.5, 2.5],
+					[0, -1],
+					[Number.NaN, Number.POSITIVE_INFINITY]
+				])
+			)
+		),
+		{
+			needs: {},
+			situations: ["numbers", "a zero", "words"] satisfies ReadonlyArray<Reached<ToldFeature>>,
+			check: (_, c: Case<ToldFeature>) => (literals) =>
+				Effect.sync(() => {
+					c.note(Number.isNaN(literals[0]) ? "words" : literals[0] === 0 ? "a zero" : "numbers")
+					const completed = toldApartOf(literals)
+					assert.deepEqual(
+						Arr.map(completed.order, (k): readonly [string, string] => [k.column, k.dir]),
+						[
+							["k", "asc"],
+							["t", "asc"]
+						],
+						"the union is ordered by (k, t), its key, the arms told apart by t"
+					)
+					assert.ok(
+						completed.covered,
+						"the analysis of the checked DAG proves a key of the ordered rows its order covers"
+					)
+				}),
+			oracle: {
+				kind: "specification",
+				name: "the union's key (k, t): each arm keyed by H's k, the two told apart by the literal t"
+			},
+			box: "a union of H's rows twice, each arm delivering its own float literal t beside k and w, ordered by (k, t): two numbers, a zero and -1, NaN and Infinity",
+			kept: [],
+			kills: [
+				{
 					file: "packages/engine/src/check/merge.ts",
 					original: '\t\tif (expr.kind === "literal") {\n',
 					replacement: '\t\tif (expr.kind === "literal" && expr.kind !== "literal") {\n',
-					why: "A literal's canonical zero is canon(literal), a computed output: the arm that fixes x0 and x1 to one literal holds them equal in no form, the union's key is its whole heading, and the order grows to (x0, x1)."
-				},
-				{
-					file: "packages/engine/src/check/merge.ts",
-					original: "\t\tconst known = shared.get(value)\n",
-					replacement: "\t\tconst known = undefined\n",
-					why: "Each output's canonical zero is a term of its own: the arm that delivers the parameter p at x0 and x1 delivers two computed outputs, held equal in no form, and the order grows to (x0, x1)."
+					why: "A literal's canonical zero is canon(literal), a computed term: no arm fixes t to its literal any more, so nothing tells the arms apart, the union's key is its whole heading, and the order grows to (k, t, w)."
 				}
 			]
 		}

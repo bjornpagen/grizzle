@@ -13,7 +13,7 @@ import {
 	samePremise,
 	strongest
 } from "#compiler/ir/evidence.ts"
-import { nativeEqualityKey, type ScalarExpr } from "#compiler/ir/expr.ts"
+import { nativeEqualityKey, sameExprValue, type ScalarExpr } from "#compiler/ir/expr.ts"
 import type { Fold } from "#compiler/ir/fold.ts"
 import { comparedValue } from "#compiler/ir/injective.ts"
 import {
@@ -1307,6 +1307,17 @@ export class KeyKernel {
 				return holds
 					? [...checked.implication(fixed, o.source)]
 					: ["no variable bound to a source column fixed to the other variable's region column"]
+			}
+			case "sameValue": {
+				const expr = (c: FieldName) =>
+					n.kind === "ProjectSet"
+						? Option.getOrUndefined(Arr.findFirst(n.out, (o) => o.name === c))?.expr
+						: undefined
+				const x = expr(a)
+				const y = expr(b)
+				return x !== undefined && y !== undefined && sameExprValue(x, y)
+					? []
+					: ["no two outputs of the projection computing one value"]
 			}
 			case "arms": {
 				if (n.kind !== "Union") {

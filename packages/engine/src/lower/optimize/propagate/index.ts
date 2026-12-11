@@ -274,7 +274,7 @@ const valueText = (e: ScalarExpr): string =>
  * is no one value, so it is never read in a reference's place, and a substitution reads none. A statement prints no
  * spelling of one value: every placeholder of a parameter is cast to its declared type (lower/conservative/context.ts
  * scalarParam), and its encoder reads only its carrier. Only a structural comparison reads one
- * (lower/optimize/graph/seed.ts sameAtSeed, lower/shapes/catalog/exprs.ts sameExpr), and the measure that weighs a
+ * (lower/optimize/graph/seed.ts sameAtSeed), and the measure that weighs a
  * shared subterm (lower/conservative/expr/index.ts lowerExpr), which an order of the pairs would otherwise decide.
  */
 const heldValues = <K>(pairs: Iterable<readonly [K, Held]>, holds: Holds): ReadonlyMap<K, Held> =>

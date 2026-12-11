@@ -3,7 +3,7 @@ import type { FieldName } from "#compiler/core/field-name.ts"
 import type { NodeId } from "#compiler/core/ids.ts"
 import { floatLiteral as literalOfFloat } from "#compiler/ir/carriers.ts"
 import type { ColumnRef, ScalarExpr } from "#compiler/ir/expr.ts"
-import { OpId, canonicalPeeled } from "#compiler/ir/expr.ts"
+import { OpId, canonicalPeeled, sameExprValue } from "#compiler/ir/expr.ts"
 import {
 	type Cell,
 	conservativeMeta,
@@ -37,8 +37,7 @@ import {
 	litExpr,
 	noMatch,
 	required,
-	projectAs,
-	sameExpr
+	projectAs
 } from "#compiler/lower/shapes/catalog/exprs.ts"
 import { type SelfMatch, selfMatch } from "#compiler/lower/shapes/catalog/ordinal.ts"
 import { binary64DecimalDigits, binary64Precision } from "#compiler/scalar/lexical.ts"
@@ -593,7 +592,7 @@ export const tryPercentile = (cx: CatalogContext, cell: Cell): PercentileResult 
 		const [h, fl] = fraction
 		const flo = castArg(fl, "float8")
 		const rnd = flo === undefined ? undefined : rounded(flo)
-		return minusOneProduct(h, nf) === p && rnd?.fn === "floor" && sameExpr(rnd.x, h)
+		return minusOneProduct(h, nf) === p && rnd?.fn === "floor" && sameExprValue(rnd.x, h)
 			? fraction
 			: undefined
 	}

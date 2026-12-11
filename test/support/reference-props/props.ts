@@ -36,6 +36,7 @@ import {
 	nativeEqualityKey,
 	type ScalarExpr,
 	canonicalPeeled,
+	sameExprValue,
 	type TypedLiteral
 } from "#compiler/ir/expr.ts"
 import { drive } from "#compiler/ir/fold.ts"
@@ -1482,6 +1483,8 @@ interface Equality {
 	readonly a: FieldName
 	readonly b: FieldName
 	readonly by: EqualBy
+	/** Which table states the two steps: the node's own, which finish states after its rule's dependencies, or an input's. */
+	readonly statedAt: "node" | "input"
 	readonly there: Dependency
 	readonly back: Dependency
 }
@@ -1491,6 +1494,7 @@ const statedEquality = (a: FieldName, b: FieldName, witness: EqualWitness): Equa
 	a,
 	b,
 	by: "equalities",
+	statedAt: "node",
 	there: equalColumns(a, b, witness),
 	back: equalColumns(b, a, witness)
 })
@@ -1609,6 +1613,7 @@ const inputEqualities = (
 						a,
 						b,
 						by: carriedBy(there.by),
+						statedAt: "input",
 						there: step(a, b, there.derivation),
 						back: step(b, a, back.derivation)
 					})
@@ -1748,6 +1753,7 @@ const pairedEqualities = (
 					a: x.left,
 					b: y.left,
 					by: "equalities",
+					statedAt: "node",
 					there: pairedKeeps([x.left], [y.left], there),
 					back: pairedKeeps([y.left], [x.left], back)
 				})
@@ -2562,7 +2568,10 @@ const finish = (subject: Finished, dependencies: ReadonlyArray<Dependency>, rest
 	 * its rest's provenance, which read its inputs' properties, so the properties hold no input's.
 	 */
 	const { discriminant, inner } = rest
-	const live = liveTable(rest.attributes, dependencies)
+	const live = liveTable(rest.attributes, [
+		...dependencies,
+		...rest.equal.flatMap((e) => (e.statedAt === "node" ? [e.there, e.back] : []))
+	])
 	const attributes = live.attributes
 	const heading = attributes.heading
 	const stated = rowsOf(attributes, live.dependencies)
@@ -2717,9 +2726,7 @@ const filterDependencies = (node: ReadingOf<"Filter">): Stated => {
 		const cy = copiedColumn(y)
 		if (cx !== undefined && cy !== undefined) {
 			if (cx !== cy) {
-				const stated = statedEquality(cx, cy, { kind: "conjunct", expr: c })
-				out.push(stated.there, stated.back)
-				equal.push(stated)
+				equal.push(statedEquality(cx, cy, { kind: "conjunct", expr: c }))
 			}
 			continue
 		}
@@ -2756,9 +2763,7 @@ const viewDependencies = (keys: ReadonlyArray<ViewKey>, all: KeySet): Stated => 
 		) {
 			continue
 		}
-		const stated = statedEquality(m.column, m.of, { kind: "viewMember" })
-		out.push(stated.there, stated.back)
-		equal.push(stated)
+		equal.push(statedEquality(m.column, m.of, { kind: "viewMember" }))
 	}
 	return { dependencies: out, equal }
 }
@@ -2986,9 +2991,7 @@ export const referencePropsOf = (node: RelNode, reading: PropsReading, env: Prop
 					firsts.push({ column: c, type: h.type, values })
 					continue
 				}
-				const stated = statedEquality(first.column, c, { kind: "closedColumns" })
-				deps.push(stated.there, stated.back)
-				equal.push(stated)
+				equal.push(statedEquality(first.column, c, { kind: "closedColumns" }))
 			}
 			return finish(
 				subject,
@@ -3131,9 +3134,6 @@ export const referencePropsOf = (node: RelNode, reading: PropsReading, env: Prop
 				...pairs.flatMap((pair) => (pair.left === c ? provenanceOf(right, pair.right) : []))
 			]
 			const paired = pairedEqualities(pairs, right)
-			for (const e of paired) {
-				deps.push(e.there, e.back)
-			}
 			return finish(subject, deps, { ...rest, provenance, equal: [...rest.equal, ...paired] })
 		}
 		case "Intersect": {
@@ -3397,13 +3397,13 @@ const regionProps = (subject: Subject, node: ReadingOf<"MatchRegion">, env: Prop
 			}
 			const [first] = at
 			if (first !== v) {
-				const e = statedEquality(first, v, {
-					kind: "sharedColumn",
-					occurrence: o.id,
-					column: b.column
-				})
-				deps.push(e.there, e.back)
-				equal.push(e)
+				equal.push(
+					statedEquality(first, v, {
+						kind: "sharedColumn",
+						occurrence: o.id,
+						column: b.column
+					})
+				)
 			}
 			at.push(v)
 		}
@@ -3418,14 +3418,14 @@ const regionProps = (subject: Subject, node: ReadingOf<"MatchRegion">, env: Prop
 				if (other === undefined || other === w) {
 					continue
 				}
-				const stated = statedEquality(other, w, {
-					kind: "lateralFixed",
-					occurrence: o.id,
-					column,
-					fixed: v.derivation
-				})
-				deps.push(stated.there, stated.back)
-				equal.push(stated)
+				equal.push(
+					statedEquality(other, w, {
+						kind: "lateralFixed",
+						occurrence: o.id,
+						column,
+						fixed: v.derivation
+					})
+				)
 			}
 		}
 		/** A source attribute bound to no variable of the heading: a hidden attribute of the region, by its occurrence. */
@@ -3540,15 +3540,24 @@ const regionProps = (subject: Subject, node: ReadingOf<"MatchRegion">, env: Prop
 				: undefined
 		const reads = valueAt(e, locals).kind !== "local" ? [] : varsOf(localRefs(e, locals))
 		const follows = reads === undefined ? undefined : correlatedVariable(reads, v, index)
-		if (follows !== undefined) {
-			deps.push(follows)
-		}
-		if (copied !== undefined && copied !== v) {
-			const copy = equalColumns(v, copied, { kind: "correlatedCopy", index })
-			deps.push(copy)
-			if (follows !== undefined) {
-				equal.push({ a: v, b: copied, by: "determination", there: copy, back: follows })
-			}
+		const copy =
+			copied === undefined || copied === v
+				? undefined
+				: { column: copied, step: equalColumns(v, copied, { kind: "correlatedCopy", index }) }
+		if (copy !== undefined && follows !== undefined) {
+			equal.push({
+				a: v,
+				b: copy.column,
+				by: "determination",
+				statedAt: "node",
+				there: copy.step,
+				back: follows
+			})
+		} else {
+			appendAll(
+				deps,
+				[follows, copy?.step].filter((d) => d !== undefined)
+			)
 		}
 	}
 	for (const [index, e] of node.equalities.entries()) {
@@ -3557,9 +3566,7 @@ const regionProps = (subject: Subject, node: ReadingOf<"MatchRegion">, env: Prop
 		if (a === b || !heading.has(a) || !heading.has(b)) {
 			continue
 		}
-		const stated = statedEquality(a, b, { kind: "regionEquality", index })
-		deps.push(stated.there, stated.back)
-		equal.push(stated)
+		equal.push(statedEquality(a, b, { kind: "regionEquality", index }))
 	}
 	return finish(subject, deps, {
 		exactlyOne: false,
@@ -3607,6 +3614,7 @@ const sourceEqualities = (
 					a: first.v,
 					b: other.v,
 					by: "determination",
+					statedAt: "input",
 					there: matchBinds([first.v], [other.v], occurrence, there.derivation),
 					back: matchBinds([other.v], [first.v], occurrence, back.derivation)
 				})
@@ -3706,70 +3714,19 @@ const projectProps = (subject: Subject, node: ReadingOf<"ProjectSet">): Props =>
 	/**
 	 * Copies of columns of one input class are equal, each two by the input's path between the columns they copy, none for
 	 * copies of one column; copies of columns of two classes are never equal, so only the copies of one class are paired.
-	 * Outputs of one parameter or one outer column, values known only by their names, are equal by no step of the input,
-	 * each two of one type; a literal is read as itself, never as a class.
+	 * Outputs that compute one value (ir/expr.ts sameExprValue), however each spells it, are equal by no step of the input,
+	 * each with the first output of its value, a step each way the node states; a literal is read as itself, never as a
+	 * class.
 	 */
 	const equal: Array<Equality> = []
-	const valued = node.out.flatMap((o, at) => {
-		const name = namedOf(valueAt(o.expr, new Set([inputId])))
-		const column = node.heading[at]
-		return name === undefined || name.kind === "literal" || column === undefined
-			? []
-			: [
-					{
-						name: o.name,
-						type: column.type,
-						value:
-							name.kind === "param"
-								? `param\u0000${name.param}`
-								: `outer\u0000${name.node}\u0000${name.column}`
-					}
-				]
-	})
-	for (const [i, x] of valued.entries()) {
-		for (const y of valued.slice(i + 1)) {
-			if (x.value === y.value && sameScalarType(x.type, y.type)) {
-				equal.push({
-					a: x.name,
-					b: y.name,
-					by: "equalities",
-					there: projectionCloses([x.name], [y.name], implication([], [])),
-					back: projectionCloses([y.name], [x.name], implication([], []))
-				})
-			}
-		}
-	}
-	/**
-	 * Computed outputs of one expression are equal, by no step of the input: an expression is immutable or stable
-	 * (ir/expr.ts Volatility), a function of the row it reads, so two outputs computing it hold one value at every row,
-	 * as two copies of one column do (one named by a parameter or an outer column is paired above, and a literal is
-	 * none: a reader reads its value). A projection that composes another's copies of its computed column (simplify's
-	 * merge of two projections) states the copies as that one expression, and they stay one class.
-	 */
-	const computed = Map.groupBy(
-		node.out.flatMap((o, at) => {
-			const column = node.heading[at]
-			const value = valueAt(o.expr, new Set([inputId]))
-			const same = namedOf(value) === undefined ? o.expr.id : undefined
-			return reads.has(o.name) && column !== undefined && same !== undefined
-				? [{ name: o.name, type: column.type, same }]
-				: []
-		}),
-		(o) => o.same
+	const valued = node.out.filter(
+		(o) => reads.has(o.name) && valueAt(o.expr, new Set([inputId])).kind !== "literal"
 	)
-	for (const outputs of computed.values()) {
-		for (const [i, x] of outputs.entries()) {
-			for (const y of outputs.slice(i + 1)) {
-				if (sameScalarType(x.type, y.type)) {
-					const none = implication([], [])
-					equal.push({
-						a: x.name,
-						b: y.name,
-						by: "equalities",
-						there: projectionCloses([x.name], [y.name], none),
-						back: projectionCloses([y.name], [x.name], none)
-					})
-				}
+	for (const [i, y] of valued.entries()) {
+		for (const x of valued.slice(0, i)) {
+			if (sameExprValue(x.expr, y.expr)) {
+				equal.push(statedEquality(x.name, y.name, { kind: "sameValue" }))
+				break
 			}
 		}
 	}
@@ -3784,6 +3741,7 @@ const projectProps = (subject: Subject, node: ReadingOf<"ProjectSet">): Props =>
 						a: x,
 						b: y,
 						by: there.by,
+						statedAt: "input",
 						there: projectionCloses([x], [y], there.derivation),
 						back: projectionCloses([y], [x], back.derivation)
 					})
@@ -4001,10 +3959,10 @@ const unionProps = (subject: Subject, node: ReadingOf<"Union">): Props => {
 				a: c,
 				b: o,
 				by: "equalities",
+				statedAt: "node",
 				there: equalColumns(c, o, { kind: "arms", arms: there }),
 				back: equalColumns(o, c, { kind: "arms", arms: back })
 			}
-			deps.push(e.there, e.back)
 			equal.push(e)
 		}
 	}

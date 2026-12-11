@@ -270,9 +270,9 @@ export const theOptimizedLoweringOfCheckedPublicProgramsBuildsNoDAGThatBreaksARu
 			},
 			{
 				file: "packages/engine/src/logical/props.ts",
-				original: "\t\t\tconst value = name === undefined ? undefined : unknownValue(name)\n",
-				replacement: "\t\t\tconst value = undefined\n",
-				why: "A projection's outputs of one parameter are no class: the kept union's arms, whose copies of Bool constant propagation made the parameter, lose column0 = column1, and the take's order on (column1, column2) covers no key of what the DAG proves."
+				original: '\t\t\tequal.push(statedEquality(first, o.name, { kind: "sameValue" }))\n',
+				replacement: "",
+				why: "A projection's outputs of one value, one parameter among them, are no class: the kept union's arms, whose copies of Bool constant propagation made the parameter, lose column0 = column1, and the take's order on (column1, column2) covers no key of what the DAG proves."
 			},
 			{
 				file: "packages/engine/src/query/build/rule.ts",

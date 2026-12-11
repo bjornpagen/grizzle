@@ -304,15 +304,17 @@ export const theComposedRewritePhasesPreserveTheDeliveredResultDemandSemanticSim
 				reason:
 					"a relation parameter's two facts (0, 0) and (0, -0), delivered as two rows, -0 and 0 two values as the reference states them (the census's run at 0ac7bde7, seed 0x0c41b3d4, case 3124): the comparison reads each stated cell as a set's member (reference/values.ts sameMember)",
 				since: "2026-12-01"
+			},
+			{
+				token: ReplayToken(
+					"test/unit/lower/rewrite/generated.test.ts#theComposedRewritePhasesPreserveTheDeliveredResultDemandSemanticSimplificationAndRelationalRewritesInASnapshotReadFiringEveryRuleFamily@small-stack:-:1.0.c.0.1.3.0.0.0.d.0.0.0.0.0.0.0.0.0.0.2.3.2.1.2.3.1.0.0.0.0.0.0.0.0.0.0.7.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.1.0.0.0.1.2.0.5.0.0.0.0.0.0.0.2.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.1.1.0.0.3.0.0.0.0.0.1.0.5.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.1.0.1.f.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.2.3.1.1.0.0.0.0.0.0.0.0.b.2.2.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.2.0.0.1.0.0.1.0.0.1.0.0.0.0.0.0.0.0.1.0.0.1.1.0.0.0.0.0.0.0.1.0.1.0.3.0.0.0.0.0.0.1.1.0.0.0.0.1.1"
+				),
+				reason:
+					"simplify composes two projections into one whose x0 and x1 hold one expression, the clamp of a group's sum, under a union whose other arm copies R0's key, ordered by (x0, tag) (the census's case 3206, first red at da5d2bda): the projection's equality of x0 and x1 joined its classes but not its closure, so its key [x0] was listed and not proved, and the union kept only [x0, x1, tag], which the completed order does not cover (logical/props.ts finish states each equality a node states, Equality statedAt)",
+				since: "2026-12-10"
 			}
 		],
 		kills: [
-			{
-				file: "packages/engine/src/check/merge.ts",
-				original: '\t\tif (expr.kind === "literal") {\n',
-				replacement: '\t\tif (expr.kind === "literal" && expr.kind !== "literal") {\n',
-				why: "A union arm's literal settled through the canonical zero is canon(literal), a computed output: the kept case's arm of the literal 0 at x0 and x1 holds them equal in no form, so the compile's analysis of the checked DAG states the union's key as its whole heading, and the order by x0 covers none."
-			},
 			{
 				file: "packages/engine/src/logical/props.ts",
 				original:
@@ -424,9 +426,9 @@ export const theComposedRewritePhasesPreserveTheDeliveredResultTheSameInATransac
 			},
 			{
 				file: "packages/engine/src/logical/props.ts",
-				original: "\t\t\tconst same = namedOf(value) === undefined ? o.expr.id : undefined\n",
-				replacement: "\t\t\tconst same = undefined\n",
-				why: "Computed outputs of one expression held no equal: the kept case's arm projects y0's expression three times, its key its whole heading, and the order over (x0, tag) covers none."
+				original: '\t\t\tequal.push(statedEquality(first, o.name, { kind: "sameValue" }))\n',
+				replacement: "",
+				why: "Outputs of one value held no equal: the kept case's arm projects y0's expression three times, its key its whole heading, and the order over (x0, tag) covers none."
 			}
 		]
 	})

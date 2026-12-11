@@ -2569,6 +2569,7 @@ const equalWitnessShape: S.Shape<EqualWitness> = S.tagged<EqualWitness>()("kind"
 	viewMember: S.struct({}),
 	arms: S.struct({ arms: S.nonEmptyArray(armEqualityShape) }),
 	closedColumns: S.struct({}),
+	sameValue: S.struct({}),
 	lateralFixed: S.struct({
 		occurrence: occurrenceIdShape,
 		column: fieldNameShape,
