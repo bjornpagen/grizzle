@@ -39,8 +39,9 @@
  *
  * After every command the real workspace and database are read back and must be what the model claims: the exit code,
  * the folders on disk, the folders the ledger records complete, and after every refusal that runs nothing, the ledger
- * unchanged. Universal: no command ever prints the migration identity's password or a wrong one it was given. What
- * the commands reach is noted through the case the exploration hands the property.
+ * unchanged. Universal: no command ever prints the migration identity's password or a wrong one it was given, and no
+ * command line, run in process over the configuration the case holds in memory, starts a process: its cost is the
+ * CLI's own work. What the commands reach is noted through the case the exploration hands the property.
  *
  * The model's commands are pure: whether each applies, what it draws and the state it leaves are judged by the model
  * alone, so a workflow is generated, printed and shrunk as data, and each command's run on the workspace checks the
@@ -111,6 +112,14 @@ export const commandLineWorkflow = property.explore(
 					'\tfor (const p of planned) {\n\t\tconst verdict = yield* checkDrift(session, p.checked, { kind: "surveyed", held: p.proofs })\n\t\tyield* recordProofs(session, p.checked, verdict)\n\t}\n',
 				replacement: "",
 				why: "The runner skips its drift step: migrate applies its folders and succeeds while a table created behind grizzle's back stands in the schema, which only a later grizzle drift names."
+			},
+			{
+				file: "test/support/pg/cli/support.ts",
+				original:
+					"\t\t\tconst loaded: ConfigFile = {\n\t\t\t\tfile,\n\t\t\t\tvalue: defineConfig(configOf(configured.spec)),\n",
+				replacement:
+					'\t\t\tconst read = yield* Effect.promise(() =>\n\t\t\t\timport("#test/pg/cli/config.child.ts").then((m) => m.configModule(configured.dir))\n\t\t\t)\n\t\t\tconst loaded: ConfigFile = {\n\t\t\t\tfile,\n\t\t\t\tvalue: defineConfig(read),\n',
+				why: "An in-process command line reads its configuration as the bin's child does, its member at the spec's port through a hold of the cluster: two systemd units started a command, the cost the property's cases paid before the configuration was held in memory, which only the process count catches, every exit code and folder unchanged."
 			},
 			{
 				file: "packages/grizzle/src/adapter/admission/drift.ts",

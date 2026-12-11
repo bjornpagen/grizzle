@@ -1,14 +1,8 @@
 import net from "node:net"
-import { caVariable, type PgMember, type Platform } from "@bjornpagen/testing/pg"
-import * as NodeChildProcessSpawner from "@effect/platform-node/NodeChildProcessSpawner"
 import {
 	Array as Arr,
-	Config,
-	ConfigProvider,
 	Effect,
 	FileSystem,
-	Layer,
-	Option,
 	Path,
 	type PlatformError,
 	Redacted,
@@ -40,7 +34,6 @@ import { type ConfigLoader, runCli } from "#cli/run.ts"
 import { jsonText, trustedJson } from "#compiler/core/trusted.ts"
 import type { AnyLogin } from "#compiler/public/schema.ts"
 import { servedPath } from "#compiler/served/forms.ts"
-import { memberAt as clusterMemberAt } from "#test/support/cluster.ts"
 import { clusterPort, pgCluster, pgPin } from "#test/support/env.ts"
 import { repoRoot } from "#test/support/files.ts"
 import { decodersIn, type SourcedLayer, servedSourcedLayer } from "#test/support/live-layer.ts"
@@ -73,12 +66,12 @@ const configChild = `${repo}test/pg/cli/config.child.ts`
  * name to the package itself, and the configuration and the command line share one module instance. What it hands
  * defineConfig is built by typed code, `configOf` here, from the spec written beside it: the shop or ledger
  * fixture (fixture.ts) under the test's unique schema names, the migrations directory `migrations`, and where migrate
- * connects. An in-process run (`cli`) builds the same configuration from the same spec, so no run imports a
- * configuration file but the bin. Every command line names the workspace's configuration file (`configName`), as an
- * application's does. `grizzle migrate` connects with the configuration's connection only, over verify-full TLS: as
- * the migration identity `grizzle_dev`, whose password and CA come from the initialised cluster
- * (test/support/cluster.ts), which a CLI child reads for itself (config.child.ts), or as a role a test created, whose
- * password its spec names.
+ * connects. An in-process run (`cli`) builds the same configuration from the same spec, held in memory with the member
+ * the test reached (ConfiguredWorkspace), so no run imports a configuration file but the bin, and none but the bin's
+ * reads a member. Every command line names the workspace's configuration file (`configName`), as an application's
+ * does. `grizzle migrate` connects with the configuration's connection only, over verify-full TLS: as the migration
+ * identity `grizzle_dev`, whose password and CA come from the initialised cluster (test/support/cluster.ts), which a
+ * CLI child reads for itself (config.child.ts), or as a role a test created, whose password its spec names.
  * `cli` runs a command line in process; `bin` runs the real bin, `node packages/grizzle/src/cli/bin.ts`, as a child
  * process the test owns.
  *
@@ -125,13 +118,15 @@ type ConnectionAs =
 	| { readonly kind: "role"; readonly role: string; readonly password: string }
 
 /**
- * A connection to a member of the cluster: `database` at `port`, the member's, on the cluster's host, verify-full
- * against the cluster's CA, as `as`.
+ * A connection to a member of the cluster: `database` on `member`, the member the test reached and holds (its
+ * substrate's cluster, with its budget), verify-full against its CA, as `as`. An in-process command line connects with
+ * that member itself and reads none; only grizzle.spec.json, for a command line's child, names it by its port
+ * (PersistedSpec), and the child reads the member there (config.child.ts).
  */
 export type MemberConnection = {
 	readonly kind: "member"
+	readonly member: BudgetedCluster
 	readonly database: string
-	readonly port: number
 	readonly as: ConnectionAs
 }
 
@@ -147,17 +142,17 @@ export type ConfigSpec = {
 	readonly connection: ConnectionSpec
 }
 
-/** The migration identity on `database` of `cluster`, the member this process reaches, with its password. */
-export const ownerOn = (cluster: PgMember, database: string): MemberConnection => ({
+/** The migration identity on `database` of `cluster`, the member this process holds, with its password. */
+export const ownerOn = (cluster: BudgetedCluster, database: string): MemberConnection => ({
 	kind: "member",
+	member: cluster,
 	database,
-	port: cluster.port,
 	as: { kind: "migration identity", password: "owner" }
 })
 
 /**
  * The connection of a configuration no command of the test connects with: generate, check and names never read it.
- * It names no member, so its configuration is built reading none (specConfig), the migration identity's connection to
+ * It names no member, so its configuration is built holding none (configOf), the migration identity's connection to
  * no cluster (offlineOwner) standing in for it, and a command line over it needs no settled cluster.
  */
 export const unconnected: ConnectionSpec = { kind: "offline" }
@@ -209,7 +204,7 @@ export const offlineOwner: TlsConnection & {
  * Effect ran; or a test's role, with its password.
  */
 const credentialsOf = (
-	cluster: PgMember,
+	cluster: BudgetedCluster,
 	as: ConnectionAs
 ): { readonly role: string; readonly password: RoleSecret } => {
 	if (as.kind === "role") {
@@ -226,35 +221,47 @@ const credentialsOf = (
 }
 
 /**
- * The connection a spec describes: the cluster's (test/support/pg.ts clusterConnection) on its port, verifying its
- * CA, as the spec's role with its password, every login signed in by its password (test/support/pg.ts loginSignIn).
+ * The connection a spec describes: its member's (test/support/pg.ts clusterConnection), its sockets drawn from the
+ * member's budget, verifying its CA, as the spec's role with its password, every login signed in by its password
+ * (test/support/pg.ts loginSignIn).
  *
  * @internal
  */
-export const connectionOf = (
-	cluster: BudgetedCluster,
-	spec: MemberConnection
-): MigrationConnectionConfig => {
-	const { role, password } = credentialsOf(cluster, spec.as)
-	const base = clusterConnection(cluster, spec.database, password)
+export const connectionOf = (spec: MemberConnection): MigrationConnectionConfig => {
+	const { role, password } = credentialsOf(spec.member, spec.as)
 	return {
-		...base,
-		transport: { ...base.transport, port: spec.port },
+		...clusterConnection(spec.member, spec.database, password),
 		role,
-		signIn: loginSignIn(cluster)
+		signIn: loginSignIn(spec.member)
+	}
+}
+
+/**
+ * The connection a configuration of `connection` gives a command line: none for an offline spec (offlineOwner), and for
+ * a member's, its member's with a budget of commandConnections of its own, so each command line draws its sockets from
+ * a budget its test set aside for it (commandConnections).
+ */
+const commandConnection = (connection: ConnectionSpec): MigrationConnectionConfig => {
+	switch (connection.kind) {
+		case "offline":
+			return offlineOwner
+		case "member":
+			return connectionOf({
+				...connection,
+				member: budgeted(connection.member, connectionBudget(commandConnections))
+			})
 	}
 }
 
 /**
  * The configuration a spec describes, built from the fixtures (fixture.ts), as defineConfig takes it: its installations,
- * its schemas and their logins, which own their workloads, the migrations directory `migrations`, and its connection.
+ * its schemas and their logins, which own their workloads, the migrations directory `migrations`, and its connection
+ * (commandConnection). An in-process command line's configuration and a child's are this one function's, over the
+ * spec writeConfig was given or the child read back (config.child.ts).
  *
  * @internal
  */
-export const configOf = (
-	spec: ConfigSpec,
-	connection: GrizzleConfig["connection"]
-): GrizzleConfig => {
+export const configOf = (spec: ConfigSpec): GrizzleConfig => {
 	const built = Arr.map(spec.schemas, (s) => {
 		switch (s.fixture) {
 			case "ledger":
@@ -278,24 +285,24 @@ export const configOf = (
 		migrations: "migrations",
 		rolePrefixBytes: 0,
 		planAdvice: "pinned",
-		connection
+		connection: Effect.succeed(commandConnection(spec.connection))
 	}
 }
 
-/** The file a workspace's spec lies in, which its grizzle.config.ts builds its configuration from. */
-const specFileName = "grizzle.spec.json"
+/** The file a workspace's spec lies in (PersistedSpec), which its grizzle.config.ts builds its configuration from. */
+export const specFileName = "grizzle.spec.json"
 
 /**
  * The connections one command line opens on the cluster at once: the migration identity's session, one a command
  * (packages/grizzle/src/adapter/migrate/session.ts openMigrationSession), and the CancelRequest's connection an
  * interrupted statement of it opens beside it. The configuration of a spec grants a command line exactly these
- * (specConfig), in a process of its own or in the test's, and a test that runs command lines over it draws as many
+ * (commandConnection), in a process of its own or in the test's, and a test that runs command lines over it draws as many
  * from its file's budget while it does.
  */
 export const commandConnections = ["migration session", "cancel request"].length
 
 /**
- * The variable a command line's child names the CA file in for the test's own reads of the cluster (memberAt): the
+ * The variable a command line's child names the CA file in for its own read of the cluster (config.child.ts memberAt): the
  * child runs with a stray PGSSLROOTCERT (cli.fixtures.ts strayEnvironment), which the command line must read none of,
  * and which the testing library's reads of the members take the CA from (@bjornpagen/testing/pg caVariable), so in a
  * process that names this variable those reads take the CA from it instead.
@@ -303,61 +310,35 @@ export const commandConnections = ["migration session", "cancel request"].length
 export const harnessCaVariable = "GRIZZLE_TEST_CA"
 
 /**
- * The member of grizzle's local cluster at `port`, read once: the member a spec's connection names by its port, so a
- * configuration connects with that member's CA and migration identity's password whichever process builds it, a case's
- * runner worker (on the member its runner places it, which no variable of the process names) or a command line's child,
- * whose reads take the CA from harnessCaVariable where it names one; that member alone is read (cluster.ts memberAt). A
- * port no member is at fails, naming the members' ports.
+ * A member connection as grizzle.spec.json holds it, for a command line's child: its member named by its port, which
+ * the child reads the member at (config.child.ts); no password or CA is written.
  */
-const memberAt = (port: number) =>
-	Config.String(harnessCaVariable).pipe(
-		Config.option,
-		Effect.orDie,
-		Effect.flatMap((named) => {
-			const read = clusterMemberAt(port)
-			return Option.match(named, {
-				onNone: () => read,
-				onSome: () =>
-					Effect.provideService(
-						read,
-						ConfigProvider.ConfigProvider,
-						ConfigProvider.mapInput(ConfigProvider.fromEnv(), (path) =>
-							path.length === 1 && path[0] === caVariable ? [harnessCaVariable] : path
-						)
-					)
-			})
-		})
-	)
+type PersistedMember = Omit<MemberConnection, "member"> & { readonly port: number }
 
-/**
- * The configuration of the spec in `dir`, as its grizzle.config.ts and an in-process run build it: a member
- * connection's password and CA are those of the member its port names (memberAt), read once for it, and its sockets
- * draw from a budget of commandConnections of its own; an offline one reads no member, its connection offlineOwner.
- *
- * @internal
- */
-export const specConfig = (
-	dir: string
-): Effect.Effect<
-	GrizzleConfig,
-	PlatformError.PlatformError | Effect.Error<ReturnType<typeof memberAt>>,
-	Platform
-> =>
-	Effect.gen(function* () {
-		const fs = yield* FileSystem.FileSystem
-		const text = yield* fs.readFileString(`${dir}/${specFileName}`)
-		const spec = trustedJson<ConfigSpec>(text)
-		switch (spec.connection.kind) {
-			case "offline":
-				return configOf(spec, Effect.succeed(offlineOwner))
-			case "member": {
-				const member = spec.connection
-				const reached = yield* memberAt(member.port)
-				const cluster = budgeted(reached, connectionBudget(commandConnections))
-				return configOf(spec, Effect.succeed(connectionOf(cluster, member)))
+/** A spec as grizzle.spec.json holds it (PersistedMember): the file a command line's child reads its spec from. */
+export type PersistedSpec = {
+	readonly schemas: ReadonlyArray<SchemaSpec>
+	readonly connection: PersistedMember | { readonly kind: "offline" }
+}
+
+/** `spec` as grizzle.spec.json holds it: a member connection's member by its port. */
+export const persistedSpec = (spec: ConfigSpec): PersistedSpec => {
+	const connection = spec.connection
+	switch (connection.kind) {
+		case "offline":
+			return { schemas: spec.schemas, connection }
+		case "member":
+			return {
+				schemas: spec.schemas,
+				connection: {
+					kind: "member",
+					database: connection.database,
+					port: connection.member.port,
+					as: connection.as
+				}
 			}
-		}
-	})
+	}
+}
 
 /**
  * The grizzle.config.ts every spec's workspace holds: config.child.ts's configModule builds the configuration from the
@@ -381,18 +362,30 @@ export const writeConfigText = (
 	})
 
 /**
- * The configuration of `spec` in `dir`: the spec, and the grizzle.config.ts that builds it.
+ * A workspace configured by writeConfig: its directory and the spec its files were written from, which an in-process
+ * command line builds its configuration from (cli), as a child builds its own from the files (config.child.ts).
+ */
+export interface ConfiguredWorkspace {
+	readonly dir: string
+	readonly spec: ConfigSpec
+}
+
+/**
+ * The configuration of `spec` in `dir`: the spec as its child reads it (persistedSpec), and the grizzle.config.ts that
+ * builds it; and the workspace so configured, for the command lines run in process over it.
  *
  * @internal
  */
 export const writeConfig = (
 	dir: string,
 	spec: ConfigSpec
-): Effect.Effect<void, PlatformError.PlatformError, FileSystem.FileSystem> =>
+): Effect.Effect<ConfiguredWorkspace, PlatformError.PlatformError, FileSystem.FileSystem> =>
 	Effect.gen(function* () {
 		const fs = yield* FileSystem.FileSystem
-		yield* fs.writeFileString(`${dir}/${specFileName}`, jsonText(spec))
+		yield* fs.writeFileString(`${dir}/${specFileName}`, jsonText(persistedSpec(spec)))
 		yield* writeConfigText(dir, configText)
+		const configured: ConfiguredWorkspace = { dir, spec }
+		return configured
 	})
 
 /**
@@ -421,26 +414,25 @@ const text = (lines: ReadonlyArray<string>): string =>
 	lines.length === 0 ? "" : `${Arr.join(lines, "\n")}\n`
 
 /**
- * The configuration file at `file`, as the bin imports it: the configuration of the spec writeConfig wrote beside it,
- * or refused as missing when no configuration file is there.
+ * The configuration file at `file`, as the bin imports it in `configured`: the configuration of the spec writeConfig
+ * wrote it from (configOf), built in memory over the member the test holds, so it reads nothing and reaches no member;
+ * refused as missing when no configuration file is there.
  */
-const workspaceConfig: ConfigLoader = (file) =>
-	Effect.gen(function* () {
-		const fs = yield* FileSystem.FileSystem
-		const path = yield* Path.Path
-		if (!(yield* Effect.orDie(fs.exists(file)))) {
-			return yield* cliError(new ConfigMissing({ file }))
-		}
-		const config = yield* NodeChildProcessSpawner.layer.pipe(
-			Layer.build,
-			Effect.flatMap((spawning) => Effect.provideContext(specConfig(path.dirname(file)), spawning)),
-			Effect.scoped,
-			Effect.orDie
-		)
-		const value = defineConfig(config)
-		const loaded: ConfigFile = { file, value, closure: () => [] }
-		return loaded
-	})
+const workspaceConfig =
+	(configured: ConfiguredWorkspace): ConfigLoader =>
+	(file) =>
+		Effect.gen(function* () {
+			const fs = yield* FileSystem.FileSystem
+			if (!(yield* Effect.orDie(fs.exists(file)))) {
+				return yield* cliError(new ConfigMissing({ file }))
+			}
+			const loaded: ConfigFile = {
+				file,
+				value: defineConfig(configOf(configured.spec)),
+				closure: () => []
+			}
+			return loaded
+		})
 
 /**
  * Runs a command line in process in `dir`, its configuration file imported by `load` and its phases, where it asks
@@ -462,16 +454,16 @@ const runIn = (
 	)
 
 /**
- * Runs a command line in process in `dir`, over the configuration of the spec writeConfig wrote beside the
- * configuration file it names; its report's lines read back as the text the bin writes.
+ * Runs a command line in process in the workspace `configured`, over the configuration of the spec writeConfig wrote
+ * it from (workspaceConfig); its report's lines read back as the text the bin writes.
  *
  * @internal
  */
 export const cli = (
-	dir: string,
+	configured: ConfiguredWorkspace,
 	argv: ReadonlyArray<string>
 ): Effect.Effect<CliRun, never, FileSystem.FileSystem | Path.Path> =>
-	runIn(dir, workspaceConfig, argv, processMeter)
+	runIn(configured.dir, workspaceConfig(configured), argv, processMeter)
 
 /**
  * Runs a command line in process in `dir`, its configuration file imported by `load` as the bin's import would, its

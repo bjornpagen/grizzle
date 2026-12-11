@@ -21,7 +21,8 @@ import {
 	binOf,
 	type ConfigSpec,
 	configName,
-	harnessCaVariable
+	harnessCaVariable,
+	persistedSpec
 } from "#test/support/pg/cli/support.ts"
 import { scopedTempDir } from "#test/support/temp.ts"
 
@@ -116,7 +117,7 @@ export const writeTreeConfig = (
 ): Effect.Effect<void, PlatformError.PlatformError, FileSystem.FileSystem> =>
 	Effect.gen(function* () {
 		const fs = yield* FileSystem.FileSystem
-		yield* fs.writeFileString(`${dir}/grizzle.spec.json`, jsonText(spec))
+		yield* fs.writeFileString(`${dir}/grizzle.spec.json`, jsonText(persistedSpec(spec)))
 		yield* fs.writeFileString(`${dir}/schema.ts`, schemaText)
 		yield* fs.writeFileString(
 			`${dir}/${configName}`,

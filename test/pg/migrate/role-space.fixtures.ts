@@ -320,7 +320,7 @@ export const walkCase = (walk: Walk, c: Case<WalkFeature>) =>
 						rolePrefixBytes: prefixBytesOf(w),
 						planAdvice: "pinned",
 						connection: Effect.succeed({
-							...connectionOf(substrate.cluster, ownerOn(substrate.cluster, w.database)),
+							...connectionOf(ownerOn(substrate.cluster, w.database)),
 							...placedIn(w)
 						})
 					})

@@ -51,7 +51,6 @@ import {
 	commandConnections,
 	configName,
 	configOf,
-	connectionOf,
 	type MemberConnection,
 	ownerOn,
 	resolvedConfig,
@@ -124,8 +123,8 @@ export const configurations = property.explore(steeredAt(configGen, refusalAims)
 				})
 				const ws = yield* workspace("conf")
 				yield* substrate.cluster.budget.within("a command line's run", commandConnections)
-				yield* writeConfig(ws, { schemas: specs, connection })
-				const run = runner(sketch.executor, ws, substrate.cluster.tls.caFile)
+				const configured = yield* writeConfig(ws, { schemas: specs, connection })
+				const run = runner(sketch.executor, configured, substrate.cluster.tls.caFile)
 				const generateExit = yield* run(["generate", configName])
 				assert.equal(generateExit, 0, "generate")
 				const checkExit = yield* run(["check", configName])
@@ -136,12 +135,7 @@ export const configurations = property.explore(steeredAt(configGen, refusalAims)
 					assert.equal(migrateExit, 1, "migrate as a role that does not own the schemas")
 					if (sketch.executor === "in process") {
 						const config = yield* resolvedConfig(
-							defineConfig(
-								configOf(
-									{ schemas: specs, connection },
-									Effect.succeed(connectionOf(substrate.cluster, connection))
-								)
-							),
+							defineConfig(configOf(configured.spec)),
 							`${ws}/${configName}`
 						)
 						const resolved = succeeded(config)

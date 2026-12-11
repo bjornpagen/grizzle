@@ -108,9 +108,7 @@ export const runHistory = (history: ReadonlyArray<HeadsVersion>) =>
 				migrations: "migrations",
 				rolePrefixBytes: 0,
 				planAdvice: "pinned",
-				connection: Effect.succeed(
-					connectionOf(substrate.cluster, ownerOn(substrate.cluster, substrate.database))
-				)
+				connection: Effect.succeed(connectionOf(ownerOn(substrate.cluster, substrate.database)))
 			})
 			const runs: Array<VersionRun["runs"][number]> = []
 			for (const command of ["generate", "migrate", "drift", "migrate"]) {

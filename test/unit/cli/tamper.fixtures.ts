@@ -40,9 +40,10 @@ import { parsedSchemaName } from "#test/support/kernel/naming.ts"
 import { migrationFolders } from "#test/support/migrate/kit.ts"
 import {
 	cli,
+	type ConfigSpec,
 	configName,
+	configOf,
 	resolvedConfig,
-	specConfig,
 	unconnected,
 	workspace,
 	writeConfig
@@ -121,11 +122,11 @@ const drafted = (base: string, label: string, name: string, versions: ReadonlyAr
 		const dir = `${base}/${label}`
 		yield* fs.makeDirectory(dir)
 		for (const version of versions) {
-			yield* writeConfig(dir, {
+			const configured = yield* writeConfig(dir, {
 				schemas: [{ name, fixture: "shop", version: version, workload: "none" }],
 				connection: unconnected
 			})
-			const generated = yield* cli(dir, ["generate", configName])
+			const generated = yield* cli(configured, ["generate", configName])
 			assert.equal(generated.code, 0, `${label} drafts version ${version}`)
 		}
 		return dir
@@ -356,6 +357,12 @@ const chainEnd: Finding = { kind: "chainEnd", where: `${schemaDir}/${snapshotFil
 const folderAt = (found: Option.Option<string>): string =>
 	Option.getOrThrowWith(found, () => new Error("a committed directory holds a drafted folder"))
 
+/** TamperShop at `version`, offline: the configuration a copy of a committed directory is run under. */
+const shopAt = (version: 1 | 2): ConfigSpec => ({
+	schemas: [{ name: "TamperShop", fixture: "shop", version, workload: "none" }],
+	connection: unconnected
+})
+
 /** The committed directories a case copies (committedNeed): of one folder, of two, and of the other schema. */
 interface Committed {
 	readonly one: string
@@ -374,11 +381,8 @@ const customFork = (committed: Committed, into: string) =>
 			const fs = yield* FileSystem.FileSystem
 			const ws = yield* workspace("fork")
 			yield* fs.copy(committed.one, ws, { overwrite: true })
-			yield* writeConfig(ws, {
-				schemas: [{ name: "TamperShop", fixture: "shop", version: 1, workload: "none" }],
-				connection: unconnected
-			})
-			const forked = yield* cli(ws, ["generate", configName, "--custom", "--name", "a"])
+			const configured = yield* writeConfig(ws, shopAt(1))
+			const forked = yield* cli(configured, ["generate", configName, "--custom", "--name", "a"])
 			assert.equal(forked.code, 0, `the fork drafts: ${forked.stderr}`)
 			const entries = yield* fs.readDirectory(`${ws}/${schemaDir}`)
 			const fork = folderAt(Arr.last(migrationFolders(entries)))
@@ -617,19 +621,9 @@ export const tampered = (x: Case, committed: Committed) =>
 			const ws = yield* workspace("tampered")
 			yield* fs.copy(x.folders === 1 ? committed.one : committed.two, ws, { overwrite: true })
 			const expected = yield* tamper(x, ws, committed)
-			yield* writeConfig(ws, {
-				schemas: [
-					{
-						name: "TamperShop",
-						fixture: "shop",
-						version: x.folders === 1 ? 2 : 1,
-						workload: "none"
-					}
-				],
-				connection: unconnected
-			})
+			const configured = yield* writeConfig(ws, shopAt(x.folders === 1 ? 2 : 1))
 			const before = yield* contents(ws)
-			const generated = yield* cli(ws, ["generate", configName])
+			const generated = yield* cli(configured, ["generate", configName])
 			const label = Formatter.format(x)
 			const report = generated.report
 			assert.ok(report.outcome === "refused", `${label}: generate ${report.outcome}`)
@@ -642,10 +636,12 @@ export const tampered = (x: Case, committed: Committed) =>
 			)
 			const after = yield* contents(ws)
 			assert.deepEqual(after, before, `${label}: generate wrote`)
-			const checked = yield* cli(ws, ["check", configName])
+			const checked = yield* cli(configured, ["check", configName])
 			assert.equal(checked.code, 1, `${label}: check passes`)
-			const spec = yield* Effect.orDie(specConfig(ws))
-			const read = yield* resolvedConfig(defineConfig(spec), `${ws}/${configName}`)
+			const read = yield* resolvedConfig(
+				defineConfig(configOf(configured.spec)),
+				`${ws}/${configName}`
+			)
 			const resolved = succeeded(read)
 			const [schemaCheck] = yield* Effect.orDie(check(resolved, ws, silentPhases))
 			const findings = defined(schemaCheck, "the schema's check").findings
@@ -782,11 +778,11 @@ const decidedDraft = (base: string) =>
 		const dir = `${base}/decided`
 		yield* fs.makeDirectory(dir)
 		for (const name of ["TamperOther", "TamperShop"]) {
-			yield* writeConfig(dir, {
+			const configured = yield* writeConfig(dir, {
 				schemas: [{ name, fixture: "shop", version: 1, workload: "none" }],
 				connection: unconnected
 			})
-			const generated = yield* cli(dir, ["generate", configName])
+			const generated = yield* cli(configured, ["generate", configName])
 			assert.equal(generated.code, 0, `${name} drafts`)
 		}
 		return dir
@@ -841,11 +837,14 @@ export const metaEdited = (edit: MetaEdit, e: MetaEditCase, decided: string) =>
 					trusted<Json>({ [formatKey]: formatOf.meta, meta: editedMeta(original, edit, e), seal })
 				)
 			)
-			const spec = yield* Effect.orDie(specConfig(ws))
-			const read = yield* resolvedConfig(defineConfig(spec), `${ws}/${configName}`)
+			const configured = yield* writeConfig(ws, shopAt(1))
+			const read = yield* resolvedConfig(
+				defineConfig(configOf(configured.spec)),
+				`${ws}/${configName}`
+			)
 			const resolved = succeeded(read, "the configuration")
 			const unreadable: Named = { tag: "ChainRefused", fault: "unreadableMeta", folder }
-			const generated = (yield* cli(ws, ["generate", configName])).report
+			const generated = (yield* cli(configured, ["generate", configName])).report
 			assert.ok(generated.outcome === "refused", `${edit}: generate ${generated.outcome}`)
 			const refusal = generated.refusal
 			assert.ok(refusal instanceof CliError, `${edit}: generate refused by ${refusal._tag}`)
@@ -869,7 +868,7 @@ export const metaEdited = (edit: MetaEdit, e: MetaEditCase, decided: string) =>
 					`${edit}: ${reader}`
 				)
 			}
-			const migrated = (yield* cli(ws, ["migrate", configName])).report
+			const migrated = (yield* cli(configured, ["migrate", configName])).report
 			assert.ok(migrated.outcome === "refused", `${edit}: migrate ${migrated.outcome}`)
 			const committedRefusal = migrated.refusal
 			assert.ok(

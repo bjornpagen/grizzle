@@ -12,8 +12,8 @@ import {
 	cli,
 	commandConnections,
 	configName,
+	configOf,
 	ownerOn,
-	specConfig,
 	workspace,
 	writeConfig
 } from "#test/support/pg/cli/support.ts"
@@ -139,13 +139,13 @@ export const databaseLifecycle = (c: DatabaseCase) =>
 		const unfitName = defined(unfit, "the unfit database")
 		const heldName = defined(held, "the database dropped under autovacuum")
 		const orphanedName = defined(orphaned, "the database dropped beneath its installation")
-		yield* writeConfig(ws, {
+		const configured = yield* writeConfig(ws, {
 			schemas: [{ name: schema, fixture: "shop", version: 1, workload: "none" }],
 			connection: ownerOn(substrate.cluster, templateName)
 		})
-		const generated = yield* cli(ws, ["generate", configName])
+		const generated = yield* cli(configured, ["generate", configName])
 		assert.equal(generated.code, 0, `grizzle generate: ${generated.stderr}`)
-		const config = yield* Effect.orDie(specConfig(ws))
+		const config = configOf(configured.spec)
 		/** The deployment of the generated installation into `database`. */
 		const into = (database: string): gDeploy.Deployment => ({
 			migrations: `${ws}/migrations`,

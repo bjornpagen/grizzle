@@ -54,12 +54,12 @@ export const uninstallOne = (c: UninstallCase) =>
 		}))
 		const ws = yield* workspace("unone")
 		yield* substrate.cluster.budget.within("a command line's run", commandConnections)
-		yield* writeConfig(ws, {
+		const configured = yield* writeConfig(ws, {
 			schemas: specs,
 			connection: ownerOn(substrate.cluster, substrate.database)
 		})
 		const run = (command: string, flags: ReadonlyArray<string>) =>
-			cli(ws, [command, configName, ...flags])
+			cli(configured, [command, configName, ...flags])
 		const schemaFlag = (name: string): ReadonlyArray<string> =>
 			c.spelled === "--schema value" ? ["--schema", name] : [`--schema=${name}`]
 		for (const command of ["generate", "check", "migrate"]) {

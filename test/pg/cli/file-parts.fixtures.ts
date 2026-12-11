@@ -230,7 +230,7 @@ export const partsCase = (p: PartsCase, c: Case<PartsFeature>) =>
 					rolePrefixBytes,
 					planAdvice: "pinned",
 					connection: Effect.succeed({
-						...connectionOf(substrate.cluster, ownerOn(substrate.cluster, w.database)),
+						...connectionOf(ownerOn(substrate.cluster, w.database)),
 						...placedIn(w)
 					})
 				})

@@ -8,9 +8,9 @@ import {
 	cli,
 	commandConnections,
 	configName,
+	configOf,
 	ownerOn,
 	type SchemaSpec,
-	specConfig,
 	workspace,
 	writeConfig
 } from "#test/support/pg/cli/support.ts"
@@ -57,13 +57,13 @@ export const deployOne = (c: DeployCase) =>
 		}))
 		const ws = yield* workspace("deploy")
 		yield* substrate.cluster.budget.within("a deployment's run", commandConnections)
-		yield* writeConfig(ws, {
+		const configured = yield* writeConfig(ws, {
 			schemas: specs,
 			connection: ownerOn(substrate.cluster, substrate.database)
 		})
-		const generated = yield* cli(ws, ["generate", configName])
+		const generated = yield* cli(configured, ["generate", configName])
 		assert.equal(generated.code, 0, `grizzle generate: ${generated.stderr}`)
-		const config = yield* Effect.orDie(specConfig(ws))
+		const config = configOf(configured.spec)
 		const deployment: gDeploy.Deployment = {
 			migrations: `${ws}/migrations`,
 			rolePrefixBytes: config.rolePrefixBytes,

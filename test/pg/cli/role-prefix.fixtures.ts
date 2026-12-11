@@ -111,7 +111,7 @@ export const spaceCase = (s: Spaces, c: Case<SpaceFeature>) =>
 					rolePrefixBytes,
 					planAdvice: "pinned",
 					connection: Effect.succeed({
-						...connectionOf(substrate.cluster, ownerOn(substrate.cluster, i.database)),
+						...connectionOf(ownerOn(substrate.cluster, i.database)),
 						...named(i)
 					})
 				})

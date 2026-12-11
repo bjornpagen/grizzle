@@ -1,5 +1,6 @@
 /** What the properties of workflow.test.ts read: its spaces, models and helpers. */
 
+import diagnosticsChannel from "node:diagnostics_channel"
 import {
 	accepting,
 	type Command,
@@ -52,8 +53,9 @@ import { clusterConnection, clusterPool, type SqlError } from "#test/support/pg.
 import { shopV1, shopV2 } from "#test/support/pg/cli/fixture.ts"
 import {
 	cli,
-	type CliRun,
 	commandConnections,
+	type ConfiguredWorkspace,
+	type ConfigSpec,
 	configName,
 	driftMismatches,
 	ownerOn,
@@ -109,6 +111,11 @@ type StepError = PlatformError.PlatformError | MigrateError | SqlError
 /** The workspace and database one workflow runs on. */
 interface Workspace {
 	readonly dir: string
+	/**
+	 * The workspace as its configuration was last written (configureAs), which every command line runs in process over:
+	 * its spec holds the member the case holds, so a command line reads none.
+	 */
+	readonly configured: { current: ConfiguredWorkspace }
 	readonly schema: string
 	readonly database: string
 	/**
@@ -224,18 +231,48 @@ const sqlFiles = (dir: string) =>
 		)
 	})
 
-/** Runs a command line in the workspace, and holds the universal property: no password in its output. */
-const command = (r: Workspace, argv: ReadonlyArray<string>) =>
-	Effect.map(cli(r.dir, argv), (ran: CliRun) => {
-		for (const secret of [Redacted.value(r.cluster.password), wrongPassword]) {
-			lacksText(
-				`${ran.stdout}${ran.stderr}`,
-				secret,
-				`grizzle ${Arr.join(argv, " ")} printed a password`
-			)
+/**
+ * The processes this worker starts while `effect` runs, as Node publishes each start on the `child_process` diagnostics
+ * channel, beside its value: the property's cases run one at a time in its worker, so every start in the window is the
+ * effect's.
+ */
+const startsDuring = <A, E, R>(
+	effect: Effect.Effect<A, E, R>
+): Effect.Effect<readonly [A, number], E, R> =>
+	Effect.suspend(() => {
+		let starts = 0
+		const started = () => {
+			starts += 1
 		}
-		return ran
+		return Effect.acquireUseRelease(
+			Effect.sync(() => diagnosticsChannel.subscribe("child_process", started)),
+			() => Effect.map(effect, (value) => [value, starts] as const),
+			() => Effect.sync(() => diagnosticsChannel.unsubscribe("child_process", started))
+		)
 	})
+
+/**
+ * Runs a command line in the workspace, and holds the universal properties: no password in its output, and no process
+ * started. A command line run in process is the CLI's own work over the configuration in memory, the member the case
+ * holds among it (support.ts ConfiguredWorkspace), so it reads no member and holds no cluster, which took two systemd
+ * units a command (lane WORKFLOW-COST: 540 ms of a command line's 850 ms).
+ */
+const command = (r: Workspace, argv: ReadonlyArray<string>) =>
+	cli(r.configured.current, argv).pipe(
+		startsDuring,
+		Effect.map(([ran, starts]) => {
+			const line = `grizzle ${Arr.join(argv, " ")}`
+			for (const secret of [Redacted.value(r.cluster.password), wrongPassword]) {
+				lacksText(`${ran.stdout}${ran.stderr}`, secret, `${line} printed a password`)
+			}
+			assert.equal(
+				starts,
+				0,
+				`${line} started a process: run in process, a command line starts none`
+			)
+			return ran
+		})
+	)
 
 /** The real state the model claims: the folders on disk and the folders the ledger records complete. */
 const confirm = (model: Readonly<Model>, r: Workspace) =>
@@ -508,15 +545,24 @@ const describeStep = (step: Plain): string => {
 }
 
 /**
- * The workspace's grizzle.config.ts: the shop at `config`, its connection the migration identity's on the workspace's
- * database, with its password or a wrong one.
+ * The workspace's configuration: the shop at `config`, its connection the migration identity's on the workspace's
+ * database, on the member the case holds, with its password or a wrong one.
  */
+const specAs = (
+	at: Pick<Workspace, "schema" | "cluster" | "database">,
+	config: Configured,
+	password: "owner" | "wrong"
+): ConfigSpec => ({
+	schemas: [
+		{ name: at.schema, fixture: "shop", version: config.version, workload: config.workload }
+	],
+	connection: { ...ownerOn(at.cluster, at.database), as: { kind: "migration identity", password } }
+})
+
+/** The workspace's configuration written as specAs, the one every later command line runs over. */
 const configureAs = (r: Workspace, config: Configured, password: "owner" | "wrong") =>
-	writeConfig(r.dir, {
-		schemas: [
-			{ name: r.schema, fixture: "shop", version: config.version, workload: config.workload }
-		],
-		connection: { ...ownerOn(r.cluster, r.database), as: { kind: "migration identity", password } }
+	Effect.map(writeConfig(r.dir, specAs(r, config, password)), (configured) => {
+		r.configured.current = configured
 	})
 
 /** A new grizzle.config.ts; `grizzle check` then refuses exactly when the configuration differs from the snapshot's. */
@@ -1279,8 +1325,17 @@ export const runCommands = (c: Case<CommandKind>, steps: Program<WorkflowParamet
 						)
 					)
 				})
+			const configured = yield* writeConfig(
+				ws,
+				specAs(
+					{ schema, cluster: substrate.cluster, database: substrate.database },
+					initialConfig,
+					"owner"
+				)
+			)
 			const r: Workspace = {
 				dir: ws,
+				configured: { current: configured },
 				schema,
 				database: substrate.database,
 				cluster: substrate.cluster,
@@ -1290,7 +1345,6 @@ export const runCommands = (c: Case<CommandKind>, steps: Program<WorkflowParamet
 					Arr.map(state.complete, (f) => f.folder)
 				)
 			}
-			yield* configureAs(r, initialConfig, "owner")
 			yield* runProgram(workflow, realOf(r), steps)
 		})
 	)

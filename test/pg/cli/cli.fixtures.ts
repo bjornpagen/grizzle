@@ -13,7 +13,13 @@ import { chunked } from "#test/support/chunked.ts"
 import { type IdValue, toId } from "#test/support/ids.ts"
 import { migrationFolders } from "#test/support/migrate/kit.ts"
 import { ledger, shopV1 } from "#test/support/pg/cli/fixture.ts"
-import { bin, cli, harnessCaVariable, servedFromFile } from "#test/support/pg/cli/support.ts"
+import {
+	bin,
+	cli,
+	type ConfiguredWorkspace,
+	harnessCaVariable,
+	servedFromFile
+} from "#test/support/pg/cli/support.ts"
 import { openMigrator } from "#test/support/pg/migrate/support.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
 import { withLayer } from "#test/support/with-layer.ts"
@@ -131,11 +137,12 @@ const strayEnvironment: Readonly<Record<string, string>> = {
  * member's CA, named for the test's own reads of the cluster in it (support.ts harnessCaVariable).
  */
 export const runner =
-	(executor: Executor, dir: string, caFile: string) => (argv: ReadonlyArray<string>) =>
+	(executor: Executor, configured: ConfiguredWorkspace, caFile: string) =>
+	(argv: ReadonlyArray<string>) =>
 		executor === "in process"
-			? Effect.map(cli(dir, argv), (r) => r.code)
+			? Effect.map(cli(configured, argv), (r) => r.code)
 			: Effect.map(
-					bin(dir, argv, { ...strayEnvironment, [harnessCaVariable]: caFile }),
+					bin(configured.dir, argv, { ...strayEnvironment, [harnessCaVariable]: caFile }),
 					(r) => r.status
 				)
 
