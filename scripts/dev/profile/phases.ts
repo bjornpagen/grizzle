@@ -4,6 +4,7 @@ import { defined } from "@bjornpagen/testing/assert"
 import { Array as Arr, Formatter, Option, Predicate, Record as Rec } from "effect"
 import { checkedSchema } from "#compiler/analysis/schema.ts"
 import { identity, parseSchemaName } from "#compiler/core/identity.ts"
+import { silentPhases } from "#compiler/core/phase.ts"
 import { ordinalAfter } from "#compiler/deploy/ledger/ordinal.ts"
 import { initMigrationName } from "#compiler/deploy/render/folder.ts"
 import { generateMigration } from "#compiler/deploy/render/generate.ts"
@@ -262,14 +263,17 @@ export const compilePhases = ({ fixture: f, timed, each }: PhasesInput) => {
 	)
 	const generate = timed(`${f.label} migration`, () =>
 		ok(
-			generateMigration({
-				previous: emptySnapshot({ schemaName: owned.name, schema: installation.names.schema }),
-				installation,
-				naming: { kind: "named", name: initMigrationName },
-				ordinal: ordinalAfter([]),
-				abandoned: [],
-				declared: { writes: [], renames: [], drops: [] }
-			}),
+			generateMigration(
+				{
+					previous: emptySnapshot({ schemaName: owned.name, schema: installation.names.schema }),
+					installation,
+					naming: { kind: "named", name: initMigrationName },
+					ordinal: ordinalAfter([]),
+					abandoned: [],
+					declared: { writes: [], renames: [], drops: [] }
+				},
+				silentPhases
+			),
 			"generateMigration"
 		)
 	)

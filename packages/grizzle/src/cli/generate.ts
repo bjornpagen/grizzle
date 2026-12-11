@@ -99,7 +99,7 @@ import {
 	type Declarations,
 	derivedFacts,
 	type DraftInput,
-	draftMigration,
+	draftOf,
 	findMarkers,
 	type FolderNaming,
 	generatedFileMaxBytes,
@@ -758,103 +758,32 @@ export const installationUnder = Effect.fn("installationUnder")(function* (
 })
 
 /**
- * The draft of a schema's change from `previous` under `declared`, its folder unnamed, as `grizzle check` compares it
- * with the committed snapshot (draftSchemaUnder, its codes drafted from those `previous` records, codesFrom), beside the
- * installation it drafts against, whose constants check holds the migrations' literal packs to. Nothing is written.
+ * A schema's plan as it stands at the plan's end: the planned draft (PlannedDraft), the installation it is planned
+ * against, which holds its logins' workloads' access and whose constants check holds the migrations' literal packs to,
+ * and what its logins' served files compile over (ServedBasis).
  */
-export const draftSchema = Effect.fn("draftSchema")(function* (
-	schema: CompiledSchema,
-	previous: PriorSnapshot,
-	abandoned: ReadonlyArray<AbandonedSchema>,
-	declared: Declarations,
-	phases: Phases
-): Effect.fn.Return<
-	MigrationDraft & { readonly installation: Installation; readonly served: ServedBasis },
-	CliError
-> {
-	const history = yield* Effect.fromResult(codesFrom(schema, previous, declared))
-	return yield* draftSchemaUnder(schema, previous, history, abandoned, declared, phases)
-})
+export interface SchemaPlan {
+	readonly planned: PlannedDraft
+	readonly installation: Installation
+	readonly served: ServedBasis
+}
 
 /**
- * The draft of a schema's change from `previous` under `declared`, its folder unnamed, its codes drafted from `history`
- * (draftInput, then the pure generator's draftMigration), beside the installation it drafts against: draftSchema's, and
- * a test's draft of an installation whose codes its case states, holes included, which no snapshot before it records
- * (ir/codes.ts keptRosters). Nothing is written.
+ * A schema's change from `previous` planned, its codes drafted from `history` (draftInput, then the pure generator's
+ * planMigration, the `draft` phase), and what `keep` keeps of the plan (SchemaPlan) as it ends: the one plan of a
+ * schema's change, which generate writes (generateKeeps), check holds the committed files to (check.ts checkedPlan) and a
+ * test renders (draftSchemaUnder). What `keep` leaves is unreachable once the plan is made, so the installation and the
+ * plan stand beside what a command does next only where it keeps them. Nothing is written.
  */
-export const draftSchemaUnder = Effect.fn("draftSchemaUnder")(function* (
+const plannedUnder = Effect.fn("plannedUnder")(function* <A>(
 	schema: CompiledSchema,
 	previous: PriorSnapshot,
 	history: CodesFrom,
 	abandoned: ReadonlyArray<AbandonedSchema>,
 	declared: Declarations,
-	phases: Phases
-): Effect.fn.Return<
-	MigrationDraft & { readonly installation: Installation; readonly served: ServedBasis },
-	CliError
-> {
-	const { input, served } = yield* draftInput(
-		schema,
-		previous,
-		history,
-		abandoned,
-		declared,
-		phases
-	)
-	const draft = yield* Effect.mapError(
-		fromEngine(phased(phases, { name: "draft", of: [] }, () => draftMigration(input))),
-		draftRefused(schema.declared, "draft")
-	)
-	return { ...draft, installation: input.installation, served }
-})
-
-/**
- * A schema's draft as check keeps it past the draft phase (`keptOf`), beside its installation and served basis: what
- * `draftSchema` drafts, its plan and decision record left behind, so check's served files compile without them.
- */
-export const keptSchemaDraft = (
-	...args: Parameters<typeof draftSchema>
-): Effect.Effect<
-	Drafted & { readonly installation: Installation; readonly served: ServedBasis },
-	CliError
-> =>
-	Effect.map(draftSchema(...args), (draft) => ({
-		...keptOf(draft),
-		installation: draft.installation,
-		served: draft.served
-	}))
-
-/**
- * What check keeps of a draft past the draft phase: what it changes, its folder, its snapshot and the derived facts
- * snapshot.json records, which the served files and check's findings read. The draft's plan (every step's statement as
- * its tree) and its decision record (every statement's tokens) are the draft's own, which nothing after it reads, so they
- * are left behind at the draft's end rather than held through the served files' compile (edullm's qti App at hub
- * 5374a0575: the plan alone 217 MB of the 2.2 GB live as the served phase starts).
- */
-type Drafted = Pick<MigrationDraft, "change" | "folder" | "snapshot" | "derived" | "report">
-
-/** A draft as check keeps it (`Drafted`). */
-export const keptOf = (draft: MigrationDraft): Drafted => ({
-	change: draft.change,
-	folder: draft.folder,
-	snapshot: draft.snapshot,
-	derived: draft.derived,
-	report: draft.report
-})
-
-/**
- * A schema's change from `previous` planned as `grizzle generate` drafts it, its codes drafted from those `previous`
- * records (codesFrom, draftInput, then the pure generator's planMigration, the `draft` phase), with what its logins'
- * served files compile over: the installation is left behind at the plan's end, and nothing is written.
- */
-const plannedSchema = Effect.fn("plannedSchema")(function* (
-	schema: CompiledSchema,
-	previous: PriorSnapshot,
-	abandoned: ReadonlyArray<AbandonedSchema>,
-	declared: Declarations,
-	phases: Phases
-): Effect.fn.Return<PlannedSchema, CliError> {
-	const history = yield* Effect.fromResult(codesFrom(schema, previous, declared))
+	phases: Phases,
+	keep: (plan: SchemaPlan) => A
+): Effect.fn.Return<A, CliError> {
 	const { input, served } = yield* draftInput(
 		schema,
 		previous,
@@ -867,8 +796,90 @@ const plannedSchema = Effect.fn("plannedSchema")(function* (
 		fromEngine(phased(phases, { name: "draft", of: [] }, () => planMigration(input))),
 		draftRefused(schema.declared, "draft")
 	)
-	return { planned, served }
+	return keep({ planned, installation: input.installation, served })
 })
+
+/**
+ * A schema's change from `previous` under `declared` planned and kept by `keep` (plannedUnder), its codes drafted from
+ * those `previous` records (codesFrom).
+ */
+export const plannedFrom = <A>(
+	schema: CompiledSchema,
+	previous: PriorSnapshot,
+	abandoned: ReadonlyArray<AbandonedSchema>,
+	declared: Declarations,
+	phases: Phases,
+	keep: (plan: SchemaPlan) => A
+): Effect.Effect<A, CliError> =>
+	codesFrom(schema, previous, declared).pipe(
+		Effect.fromResult,
+		Effect.flatMap((history) =>
+			plannedUnder(schema, previous, history, abandoned, declared, phases, keep)
+		)
+	)
+
+/** A planned change kept whole, to be rendered (renderedDraft). */
+const wholePlan = (plan: SchemaPlan): SchemaPlan => plan
+
+/**
+ * A planned change rendered whole, its folder unnamed (the pure generator's draftOf), beside the installation it is
+ * planned against and what its logins' served files compile over.
+ */
+const renderedDraft = (
+	plan: SchemaPlan,
+	declaredName: string,
+	phases: Phases
+): Effect.Effect<
+	MigrationDraft & { readonly installation: Installation; readonly served: ServedBasis },
+	CliError
+> =>
+	Effect.mapBoth(fromEngine(draftOf(plan.planned, phases)), {
+		onFailure: draftRefused(declaredName, "draft"),
+		onSuccess: (draft) => ({ ...draft, installation: plan.installation, served: plan.served })
+	})
+
+/**
+ * The draft of a schema's change from `previous` under `declared`, its folder unnamed and rendered (plannedFrom, then
+ * renderedDraft), beside the installation it drafts against: a test's draft of what generate writes. Nothing is written.
+ */
+export const draftSchema = (
+	schema: CompiledSchema,
+	previous: PriorSnapshot,
+	abandoned: ReadonlyArray<AbandonedSchema>,
+	declared: Declarations,
+	phases: Phases
+): Effect.Effect<
+	MigrationDraft & { readonly installation: Installation; readonly served: ServedBasis },
+	CliError
+> =>
+	Effect.flatMap(plannedFrom(schema, previous, abandoned, declared, phases, wholePlan), (plan) =>
+		renderedDraft(plan, schema.declared, phases)
+	)
+
+/**
+ * The draft of a schema's change from `previous` under `declared`, its codes drafted from `history` (plannedUnder, then
+ * renderedDraft): a test's draft of an installation whose codes its case states, holes included, which no snapshot
+ * before it records (ir/codes.ts keptRosters). Nothing is written.
+ */
+export const draftSchemaUnder = (
+	schema: CompiledSchema,
+	previous: PriorSnapshot,
+	history: CodesFrom,
+	abandoned: ReadonlyArray<AbandonedSchema>,
+	declared: Declarations,
+	phases: Phases
+): Effect.Effect<
+	MigrationDraft & { readonly installation: Installation; readonly served: ServedBasis },
+	CliError
+> =>
+	Effect.flatMap(
+		plannedUnder(schema, previous, history, abandoned, declared, phases, wholePlan),
+		(plan) => renderedDraft(plan, schema.declared, phases)
+	)
+
+/** What generate keeps of a schema's plan: the planned draft and what its logins' served files compile over; the
+ * installation is left behind at the plan's end. */
+const generateKeeps = ({ planned, served }: SchemaPlan): PlannedSchema => ({ planned, served })
 
 /** A schema's draft planned (PlannedDraft), with what its logins' served files compile over (ServedBasis). */
 interface PlannedSchema {
@@ -952,9 +963,9 @@ interface DraftStaged extends SnapshotFile {
 }
 
 /**
- * A planned draft's folder rendered and named by `naming` and the next folder's ordinal, `next` (the pure generator's
- * renderMigration, the `render` phase) and staged (stagedFolder), its texts and its decision record dropped once
- * written; none where the draft changes nothing, whose folder generate writes no file of.
+ * A planned draft's folder named by `naming` and the next folder's ordinal, `next`, and rendered (the pure generator's
+ * renderMigration, whose rendering reports the `render` phase) and staged (stagedFolder), its texts and its decision
+ * record dropped once written; none where the draft changes nothing, whose folder generate writes no file of.
  */
 const renderedFolder = Effect.fn("renderedFolder")(function* (
 	schema: ConfiguredSchema,
@@ -967,9 +978,7 @@ const renderedFolder = Effect.fn("renderedFolder")(function* (
 	if (planned.change === "none") {
 		return { kind: "none" }
 	}
-	const folder = yield* fromEngine(
-		phased(phases, { name: "render", of: [] }, () => renderMigration(planned, naming, next))
-	).pipe(
+	const folder = yield* fromEngine(renderMigration(planned, naming, next, phases)).pipe(
 		Effect.mapError(draftRefused(schema.declared, "draft")),
 		Effect.flatMap((rendered) => stagedFolder(schema, staging, rendered.folder))
 	)
@@ -1396,12 +1405,13 @@ const draftFor = Effect.fn("draftFor")(function* (
 		phased(options.phases, { name: "build", of: [] }, () => compileSchema(schema))
 	)
 	const generated = yield* Effect.flatMap(
-		plannedSchema(
+		plannedFrom(
 			compiled,
 			previous,
 			previous.kind === "empty" ? abandoned : [],
 			mode.declared,
-			options.phases
+			options.phases,
+			generateKeeps
 		),
 		stagedOver(schema, compiled, staging, logins, mode.naming, next, options.phases)
 	)

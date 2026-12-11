@@ -38,6 +38,7 @@ import { type Case, property } from "@bjornpagen/testing/property"
 import { regex } from "arkregex"
 import { Array as Arr, Effect, Formatter, Option, Order, String as Str } from "effect"
 import { stemOf } from "#compiler/core/identity.ts"
+import { silentPhases } from "#compiler/core/phase.ts"
 import {
 	compareOrdinals,
 	type FolderOrdinal,
@@ -338,14 +339,17 @@ export const migrationFoldersGeneratedNamesADraftAfterItsFirstChangeAClosedRelat
 					)[0]
 				)
 				const g = succeeded(
-					generateMigration({
-						previous: first.snapshot,
-						installation: compile(labelSchema(l.after), asDrafted),
-						declared: noDeclarations,
-						naming: { kind: "derived" },
-						ordinal: draftedAt(2),
-						abandoned: []
-					})
+					generateMigration(
+						{
+							previous: first.snapshot,
+							installation: compile(labelSchema(l.after), asDrafted),
+							declared: noDeclarations,
+							naming: { kind: "derived" },
+							ordinal: draftedAt(2),
+							abandoned: []
+						},
+						silentPhases
+					)
 				)
 				assert.equal(g.change, "schema")
 				const name = Str.slice(`${draftedAt(2)}_`.length)(g.folder.name)
@@ -714,14 +718,17 @@ export const aDraftThatAddsOneFieldIsNamedAfterTheFieldWhateverLevelItsRelationS
 					)[0]
 				)
 				const g = succeeded(
-					generateMigration({
-						previous: first.snapshot,
-						installation: compile(levelSchema(f, true), asDrafted),
-						declared: noDeclarations,
-						naming: { kind: "derived" },
-						ordinal: draftedAt(2),
-						abandoned: []
-					})
+					generateMigration(
+						{
+							previous: first.snapshot,
+							installation: compile(levelSchema(f, true), asDrafted),
+							declared: noDeclarations,
+							naming: { kind: "derived" },
+							ordinal: draftedAt(2),
+							abandoned: []
+						},
+						silentPhases
+					)
 				)
 				const relationName = f.at === "the root's relation" ? "note" : "memo"
 				assert.equal<string>(

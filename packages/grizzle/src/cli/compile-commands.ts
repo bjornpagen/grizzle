@@ -172,6 +172,6 @@ const renderCheck = (checks: ReadonlyArray<SchemaCheck>): ReadonlyArray<string> 
 		c.findings.length > 0
 			? Arr.map(c.findings, findingText)
 			: [
-					`${c.schema}: ok (${c.folders} migration${c.folders === 1 ? "" : "s"}${c.snapshot.kind === "read" ? `, snapshot ${c.snapshot.snapshot.fingerprint}` : ""})`
+					`${c.schema}: ok (${c.folders} migration${c.folders === 1 ? "" : "s"}${c.snapshot.kind === "read" ? `, snapshot ${c.snapshot.fingerprint}` : ""})`
 				]
 	)

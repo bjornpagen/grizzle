@@ -4,6 +4,7 @@ import { assert, defined } from "@bjornpagen/testing/assert"
 import { aimed, element, type Gen } from "@bjornpagen/testing/gen"
 import { assertThat, multisetOf } from "@bjornpagen/testing/matcher"
 import { Array as Arr, Record as Rec } from "effect"
+import { silentPhases } from "#compiler/core/phase.ts"
 import { noDeclarations } from "#compiler/deploy/diff/plan.ts"
 import { draftMigration } from "#compiler/deploy/render/generate.ts"
 import { emptySnapshot } from "#compiler/deploy/snapshot/read.ts"
@@ -155,12 +156,15 @@ const statedOf = (actions: ReadonlyArray<AlterTableAction>): ReadonlyArray<strin
  */
 export const judgedWhole = (spec: FillSpec, note: (f: WholeFeature) => void): void => {
 	const installation = installationOf(spec)
-	const draft = draftMigration({
-		previous: emptySnapshot({ schemaName: "Whole", schema: "whole" }),
-		installation,
-		declared: noDeclarations,
-		abandoned: []
-	})
+	const draft = draftMigration(
+		{
+			previous: emptySnapshot({ schemaName: "Whole", schema: "whole" }),
+			installation,
+			declared: noDeclarations,
+			abandoned: []
+		},
+		silentPhases
+	)
 	const drafted = statementsOf(draft)
 	const objects = Arr.flatMap(installation.manifest.objects, (o) => o.ddl)
 	for (const object of Arr.flatMap(objects, (s) => (s.kind === "createTable" ? [s] : []))) {

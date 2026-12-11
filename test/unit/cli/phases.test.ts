@@ -4,8 +4,10 @@
  *
  * Oracle: the pipeline's own nesting (phases.fixtures.ts parentOf) and the roster's order (core/phase.ts phaseNames):
  * every roster phase is reported by generate, and by check but `render` and `write`, which check never does (it renders
- * the folder inside its draft and writes nothing), each start inside its
- * parent and each end closing its own start, first started in the roster's order, every line in the stated format
+ * no folder and writes nothing: the rendering reports its own phase, engine render/generate.ts renderFolder), check
+ * starting each other phase exactly as many times as generate does (it compiles, plans and serves through generate's
+ * own pipeline: cli/generate.ts plannedFrom, kept as cli/check.ts checkedPlan), and generate starting each step of a
+ * schema once for the shop's one schema, each start inside its parent and each end closing its own start, first started in the roster's order, every line in the stated format
  * with a done line whose peak is at least every heap reading; and the same command line without the flag prints the
  * same report and, for generate, writes byte-identical files.
  */
@@ -21,6 +23,7 @@ import {
 	phaseGen,
 	phasesNeed,
 	readLines,
+	schemaSteps,
 	startsOf
 } from "#test/unit/cli/phases.fixtures.ts"
 
@@ -103,12 +106,19 @@ export const everyPhaseIsReportedAtItsStartAndEndInOrderAndTheFlagChangesNothing
 					assert.equal(check.phased.stdout, check.plain.stdout, "check prints the same report")
 					assert.equal(check.phased.stderr, check.plain.stderr, "check prints the same findings")
 					holdsPhase("generate", generate.lines, phase, phaseNames)
-					holdsPhase(
-						"check",
-						check.lines,
-						phase,
-						Arr.filter(phaseNames, (p) => p !== "render" && p !== "write")
-					)
+					const checked = Arr.filter(phaseNames, (p) => p !== "render" && p !== "write")
+					holdsPhase("check", check.lines, phase, checked)
+					const generated = startsOf(readLines(generate.lines).boundaries, phase)
+					if (Arr.contains(checked, phase)) {
+						assert.equal(
+							startsOf(readLines(check.lines).boundaries, phase),
+							generated,
+							`check starts ${phase} as many times as generate does`
+						)
+					}
+					if (Arr.contains(schemaSteps, phase)) {
+						assert.equal(generated, 1, `generate starts ${phase} once for the shop's one schema`)
+					}
 				}),
 		oracle: {
 			kind: "specification",
@@ -120,15 +130,30 @@ export const everyPhaseIsReportedAtItsStartAndEndInOrderAndTheFlagChangesNothing
 				file: "packages/grizzle/src/cli/generate.ts",
 				original:
 					'\t\tfromEngine(phased(phases, { name: "draft", of: [] }, () => planMigration(input))),',
-				replacement: "\t\tfromEngine(planMigration(input)),",
-				why: "generate drops the draft phase's report, so a run that dies drafting names the installation instead; the draft case fails."
+				replacement:
+					'\t\tfromEngine(phased(phases, { name: "draft", of: [] }, () => planMigration(input))).pipe(Effect.tap((planned) => fromEngine(draftOf(planned, phases)))),',
+				why: "every plan renders its folder and discards it, check's among them, as check's draft did; the render case fails on check, which reports a render."
+			},
+			{
+				file: "packages/grizzle/src/cli/check.ts",
+				original:
+					'\t\t\t\t\tEffect.fromResult(phased(phases, { name: "build", of: [] }, () => compileSchema(schema)))',
+				replacement:
+					'\t\t\t\t\tEffect.flatMap(Effect.fromResult(phased(phases, { name: "build", of: [] }, () => compileSchema(schema))), () => Effect.fromResult(phased(phases, { name: "build", of: [] }, () => compileSchema(schema))))',
+				why: "check compiles its schema twice, as a second compile beside generate's pipeline would; the build case fails on check's count."
 			},
 			{
 				file: "packages/grizzle/src/cli/generate.ts",
 				original:
-					'\t\tphased(phases, { name: "render", of: [] }, () => renderMigration(planned, naming, next))',
-				replacement: "\t\trenderMigration(planned, naming, next)",
-				why: "generate drops the render phase's report, so a run that dies rendering its folder names the served files instead; the render case fails."
+					'\t\tfromEngine(phased(phases, { name: "draft", of: [] }, () => planMigration(input))),',
+				replacement: "\t\tfromEngine(planMigration(input)),",
+				why: "generate drops the draft phase's report, so a run that dies drafting names the installation instead; the draft case fails."
+			},
+			{
+				file: "packages/engine/src/deploy/render/generate.ts",
+				original: '\tphased(phases, { name: "render", of: [] }, () => renderedFolder(planned))',
+				replacement: "\trenderedFolder(planned)",
+				why: "the rendering drops the render phase's report, so a run that dies rendering its folder names the served files instead; the render case fails."
 			},
 			{
 				file: "packages/engine/src/core/phase.ts",

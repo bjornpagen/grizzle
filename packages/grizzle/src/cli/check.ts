@@ -12,11 +12,13 @@ import {
 } from "effect"
 import { matchesFile, readText } from "#adapter/boundary/files.ts"
 import type { ServedEntry } from "#adapter/served/compile.ts"
+import type { Committed, Installation } from "#cli/committed.ts"
 import { type CliError, cliError, fileFailure, renderedReason, TreeUnread } from "#cli/errors.ts"
 import {
 	type CheckFinding,
 	checkCommitted,
 	finding,
+	type PackStatement,
 	packFindings,
 	type PlainKind,
 	type SchemaCheck
@@ -24,13 +26,20 @@ import {
 import {
 	listMigrations,
 	type LoginFileKind,
+	type LoginPaths,
 	loginFileKinds,
 	loginFiles,
 	type MigrationsListing,
 	type SchemaDirectory,
 	schemaDirectory
 } from "#cli/files.ts"
-import { eachServedFile, keptSchemaDraft, loginText } from "#cli/generate.ts"
+import {
+	eachServedFile,
+	loginText,
+	plannedFrom,
+	type SchemaPlan,
+	type ServedBasis
+} from "#cli/generate.ts"
 import {
 	type CompiledSchema,
 	type ConfiguredSchema,
@@ -46,6 +55,7 @@ import {
 	accessDriftText,
 	namedSpelling,
 	noDeclarations,
+	type PlannedDraft,
 	servedDifference,
 	servedPartingText
 } from "#compiler/plan/migration.ts"
@@ -114,7 +124,7 @@ const loginFinding = (
 	entry: ServedEntry,
 	committed: ReadonlyMap<string, string>,
 	where: (login: string) => string
-): Effect.Effect<ReadonlyArray<CheckFinding>, CliError, FileSystem.FileSystem> => {
+): Effect.Effect<ReadonlyArray<CheckFinding>, TreeUnread, FileSystem.FileSystem> => {
 	const rules = loginRules[kind]
 	const path = committed.get(entry.login)
 	const expected = loginText(schema, entry, kind)
@@ -144,11 +154,13 @@ const loginFinding = (
 				])
 	)
 	return Effect.catchTag(stale, "PlatformError", (cause) =>
-		new TreeUnread({
-			declared: schema.declared,
-			directory: path,
-			failure: fileFailure(cause, path)
-		}).pipe(cliError, Effect.fail)
+		Effect.fail(
+			new TreeUnread({
+				declared: schema.declared,
+				directory: path,
+				failure: fileFailure(cause, path)
+			})
+		)
 	)
 }
 
@@ -175,12 +187,165 @@ const extraFindings = (
 	)
 
 /**
- * One compiled schema's findings: its committed files' (checkCommitted), then the draft of its change from the committed
- * snapshot (generate.ts draftSchema): each literal pack held to the drafted installation, a roster reordered, a schema
- * or access plan the compiler refuses, each workload program whose access moved, and an ungenerated change, against the
- * committed snapshot; then every login's workload compiled under the snapshot the draft lays out, as generate compiles
- * it (generate.ts eachServedFile), a login it refuses, and the committed served files held to it, each login's as it
- * is compiled (loginFinding), then the files of logins the configuration does not list (extraFindings).
+ * What check keeps of a schema's plan (generate.ts SchemaPlan) as the plan ends: what it changes, its snapshot, the
+ * derived facts and the report snapshot.json records, which its findings and the served files read, what the served
+ * files compile over, and each literal pack of `packs` held to the planned installation (packFindings), the one thing
+ * check reads of the installation. The plan (every step's statement as its tree), its advised files, what its rendering
+ * reads and the installation are left behind as the plan ends, never held through the served files' compile (edullm's
+ * qti App at hub 5374a0575: the plan alone 217 MB of the 2.2 GB live as the served phase starts). check renders no
+ * folder.
+ */
+export interface CheckedPlan extends Pick<
+	PlannedDraft,
+	"change" | "snapshot" | "derived" | "report"
+> {
+	readonly served: ServedBasis
+	readonly packs: ReadonlyArray<CheckFinding>
+}
+
+/** What check keeps of a schema's plan (CheckedPlan), its literal packs `packs` held to the planned installation. */
+export const checkedPlan =
+	(schema: Installation, packs: ReadonlyArray<PackStatement>) =>
+	(plan: SchemaPlan): CheckedPlan => ({
+		change: plan.planned.change,
+		snapshot: plan.planned.snapshot,
+		derived: plan.planned.derived,
+		report: plan.planned.report,
+		served: plan.served,
+		packs: packFindings(schema, packs, { kind: "installation", installation: plan.installation })
+	})
+
+/**
+ * The findings of a plan the compiler refused, by its reason: a roster reordered, a drop no declaration states, or any
+ * other refusal of the compile, its call site spelled from the project root (renderedReason).
+ */
+const refusedFinding = (
+	schema: ConfiguredSchema,
+	refused: CliError,
+	root: string
+): CheckFinding => {
+	const reason = refused.reason
+	if (reason._tag === "RosterReordered") {
+		return finding(
+			schema,
+			"rosterReordered",
+			schema.declared,
+			`${reason.message}: ${refusalText.rosterReordered.problem}`
+		)
+	}
+	if (reason._tag === "DraftRefused" && reason.error.reason._tag === "UndeclaredDrop") {
+		return finding(
+			schema,
+			"undeclaredDrop",
+			schema.declared,
+			`${namedSpelling(reason.error.reason.dropped)}: ${refusalText.undeclaredDrop.problem}`
+		)
+	}
+	return finding(
+		schema,
+		"compile",
+		schema.declared,
+		`${refusalText.compile.problem}: ${renderedReason(refused, root)}`
+	)
+}
+
+/**
+ * The findings of a plan against the committed snapshot `recorded`: each workload program whose access moved, an
+ * ungenerated change where none did, and, where the plan changes nothing, derived facts or a record snapshot.json does
+ * not hold as the compile does.
+ */
+const planFindings = (
+	schema: ConfiguredSchema,
+	recorded: Committed,
+	plan: CheckedPlan
+): ReadonlyArray<CheckFinding> => {
+	const committedWorkload = installedState(recorded.snapshot).workload
+	const current = plan.snapshot.workload
+	const logins: ReadonlyArray<LoginName> = Arr.map(
+		Arr.sort(Arr.dedupe([...Rec.keys(committedWorkload), ...Rec.keys(current)]), Order.String),
+		LoginName
+	)
+	const drifts = Arr.flatMap(logins, (login) => {
+		const programs = Option.getOrElse(Rec.get(current, login), () => ({}))
+		return Arr.map(accessDrift(committedWorkload, login, programs), (d) =>
+			accessDriftText(login, d)
+		)
+	})
+	const at = (kind: PlainKind, problem: string): CheckFinding =>
+		finding(schema, kind, schema.declared, problem)
+	const unchangedFiles = plan.change === "none" && recorded.kind === "files"
+	return [
+		...Arr.map(drifts, (drift) =>
+			at("workloadAccess", `${drift}: ${refusalText.workloadAccess.problem}`)
+		),
+		...(drifts.length === 0 && plan.change === "schema"
+			? [at("ungenerated", refusalText.ungenerated.problem)]
+			: []),
+		...(unchangedFiles && !derivedHolds(recorded, plan)
+			? [at("derivedFacts", refusalText.derivedFacts.problem)]
+			: []),
+		...(unchangedFiles && !recordHolds(recorded.snapshot, plan.snapshot)
+			? [at("manifestRecord", refusalText.manifestRecord.problem)]
+			: [])
+	]
+}
+
+/**
+ * Every login's workload compiled under the snapshot the plan lays out, as generate compiles it (generate.ts
+ * eachServedFile), and the committed files of each kind held to it, each login's as it is compiled (loginFinding), then
+ * the files of logins the configuration does not list (extraFindings); a login the compiler refuses is one finding. A
+ * committed file that cannot be read fails the check (TreeUnread), never a finding.
+ */
+const servedFindings = Effect.fn("servedFindings")(function* (
+	schema: ConfiguredSchema,
+	compiled: CompiledSchema,
+	plan: CheckedPlan,
+	committed: LoginPaths,
+	cwd: string,
+	root: string,
+	phases: Phases
+): Effect.fn.Return<ReadonlyArray<CheckFinding>, CliError, FileSystem.FileSystem | Path.Path> {
+	const paths = yield* Path.Path
+	const where = (kind: LoginFileKind) => (login: string) =>
+		paths.relative(cwd, Arr.join([schema.directory, loginFiles[kind].path(login)], "/"))
+	const served = yield* eachServedFile(compiled, plan, plan.served, phases, (entry) =>
+		Effect.map(
+			Effect.all(
+				Rec.map(loginFiles, (_, kind) =>
+					loginFinding(schema, kind, entry, committed[kind], where(kind))
+				)
+			),
+			(found) => ({ login: entry.login, found })
+		)
+	).pipe(
+		Effect.map(Result.succeed),
+		Effect.catchTag("CliError", (refused) => refused.pipe(Result.fail, Effect.succeed)),
+		Effect.mapError(cliError)
+	)
+	if (Result.isFailure(served)) {
+		return [
+			finding(
+				schema,
+				"compile",
+				schema.declared,
+				`${refusalText.compile.problem}: ${renderedReason(served.failure, root)}`
+			)
+		]
+	}
+	const listed = new Set(Arr.map(served.success, (s) => s.login))
+	return Arr.flatMap(loginFileKinds, (kind) => [
+		...Arr.flatMap(served.success, (login) => login.found[kind]),
+		...extraFindings(schema, kind, listed, committed[kind], where(kind))
+	])
+})
+
+/**
+ * One compiled schema's findings: its committed files' (checkCommitted); then, where its snapshot reads, the plan of its
+ * change from the committed snapshot, made as generate makes it and never rendered (generate.ts plannedFrom, kept as
+ * checkedPlan): each literal pack held to the planned installation, then the plan's findings against the committed
+ * snapshot (planFindings) and the committed served files' (servedFindings); or, where the compiler refuses the plan, each
+ * literal pack held to the digest and row count it states, and the refusal's finding (refusedFinding). Where the snapshot
+ * does not read, each literal pack held to what it states.
  */
 const checkSchema = Effect.fn("checkSchema")(function* (
 	schema: ConfiguredSchema,
@@ -190,138 +355,47 @@ const checkSchema = Effect.fn("checkSchema")(function* (
 	root: string,
 	phases: Phases
 ): Effect.fn.Return<SchemaCheck, CliError, FileSystem.FileSystem | Path.Path> {
-	/** A refusal of the compile as a finding states it, its call site spelled from the project root (renderedReason). */
-	const reasonText = (e: CliError): string => renderedReason(e, root)
 	const committed = yield* checkCommitted(schema, directory, cwd)
 	const checked = committed.committed
-	const draft =
-		checked.kind === "read"
-			? yield* Effect.result(
-					keptSchemaDraft(compiled, checked.committed.snapshot, [], noDeclarations, phases)
-				)
-			: undefined
-	const installation =
-		draft !== undefined && Result.isSuccess(draft) ? draft.success.installation : undefined
-	const findings: Array<CheckFinding> = [
-		...committed.findings,
-		...packFindings(
-			schema,
-			committed.packs,
-			installation === undefined ? { kind: "stated" } : { kind: "installation", installation }
-		)
-	]
-	const at = (kind: PlainKind, where: string, problem: string) =>
-		findings.push(finding(schema, kind, where, problem))
-
-	if (checked.kind === "read" && draft !== undefined) {
-		const recorded = checked.committed
-		const committedWorkload = installedState(recorded.snapshot).workload
-		if (Result.isFailure(draft)) {
-			const reason = draft.failure.reason
-			if (reason._tag === "RosterReordered") {
-				at(
-					"rosterReordered",
-					schema.declared,
-					`${reason.message}: ${refusalText.rosterReordered.problem}`
-				)
-			} else if (reason._tag === "DraftRefused" && reason.error.reason._tag === "UndeclaredDrop") {
-				at(
-					"undeclaredDrop",
-					schema.declared,
-					`${namedSpelling(reason.error.reason.dropped)}: ${refusalText.undeclaredDrop.problem}`
-				)
-			} else {
-				at(
-					"compile",
-					schema.declared,
-					`${refusalText.compile.problem}: ${reasonText(draft.failure)}`
-				)
-			}
-		} else {
-			const current = draft.success.snapshot.workload
-			const logins: ReadonlyArray<LoginName> = Arr.map(
-				Arr.sort(Arr.dedupe([...Rec.keys(committedWorkload), ...Rec.keys(current)]), Order.String),
-				LoginName
-			)
-			const drifts = Arr.flatMap(logins, (login) => {
-				const programs = Option.getOrElse(Rec.get(current, login), () => ({}))
-				return Arr.map(accessDrift(committedWorkload, login, programs), (d) =>
-					accessDriftText(login, d)
-				)
-			})
-			for (const drift of drifts) {
-				at("workloadAccess", schema.declared, `${drift}: ${refusalText.workloadAccess.problem}`)
-			}
-			if (drifts.length === 0 && draft.success.change === "schema") {
-				at("ungenerated", schema.declared, refusalText.ungenerated.problem)
-			}
-			if (
-				draft.success.change === "none" &&
-				recorded.kind === "files" &&
-				!derivedHolds(recorded, draft.success)
-			) {
-				at("derivedFacts", schema.declared, refusalText.derivedFacts.problem)
-			}
-			if (
-				draft.success.change === "none" &&
-				recorded.kind === "files" &&
-				!recordHolds(recorded.snapshot, draft.success.snapshot)
-			) {
-				at("manifestRecord", schema.declared, refusalText.manifestRecord.problem)
-			}
-			const paths = yield* Path.Path
-			const where = (kind: LoginFileKind) => (login: string) =>
-				paths.relative(cwd, Arr.join([schema.directory, loginFiles[kind].path(login)], "/"))
-			const served = yield* Effect.result(
-				eachServedFile(compiled, draft.success, draft.success.served, phases, (entry) =>
-					Effect.map(
-						Effect.all(
-							Rec.map(loginFiles, (_, kind) =>
-								loginFinding(schema, kind, entry, committed.logins[kind], where(kind))
-							)
-						),
-						(found) => ({
-							login: entry.login,
-							found
-						})
-					)
-				)
-			)
-			if (Result.isFailure(served)) {
-				at(
-					"compile",
-					schema.declared,
-					`${refusalText.compile.problem}: ${reasonText(served.failure)}`
-				)
-			} else {
-				const listed = new Set(Arr.map(served.success, (s) => s.login))
-				for (const kind of loginFileKinds) {
-					for (const login of served.success) {
-						for (const f of login.found[kind]) {
-							findings.push(f)
-						}
-					}
-					for (const f of extraFindings(
-						schema,
-						kind,
-						listed,
-						committed.logins[kind],
-						where(kind)
-					)) {
-						findings.push(f)
-					}
-				}
-			}
-		}
-	}
-	return {
+	const stated = () => packFindings(schema, committed.packs, { kind: "stated" })
+	const of = (
+		findings: ReadonlyArray<CheckFinding>,
+		snapshot: SchemaCheck["snapshot"]
+	): SchemaCheck => ({
 		schema: schema.declared,
-		findings,
+		findings: [...committed.findings, ...findings],
 		folders: committed.folders,
-		snapshot:
-			checked.kind === "read"
-				? { kind: "read", snapshot: checked.committed.snapshot }
-				: { kind: "refused" }
+		snapshot
+	})
+	switch (checked.kind) {
+		case "refused":
+			return of(stated(), { kind: "refused" })
+		case "read": {
+			const recorded = checked.committed
+			const read = { kind: "read", fingerprint: recorded.snapshot.fingerprint } as const
+			const planned = yield* Effect.result(
+				plannedFrom(
+					compiled,
+					recorded.snapshot,
+					[],
+					noDeclarations,
+					phases,
+					checkedPlan(schema, committed.packs)
+				)
+			)
+			if (Result.isFailure(planned)) {
+				return of([...stated(), refusedFinding(schema, planned.failure, root)], read)
+			}
+			const plan = planned.success
+			return of(
+				[
+					...plan.packs,
+					...planFindings(schema, recorded, plan),
+					...(yield* servedFindings(schema, compiled, plan, committed.logins, cwd, root, phases))
+				],
+				read
+			)
+		}
 	}
 })
 

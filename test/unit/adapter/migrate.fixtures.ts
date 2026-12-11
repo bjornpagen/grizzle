@@ -20,6 +20,7 @@ import { Array as Arr, Option, pipe, String as Str } from "effect"
 import type { FolderTexts, ParsedTarget } from "#adapter/migrate/input.ts"
 import { identifierOf, identity } from "#compiler/core/identity.ts"
 import { SchemaFingerprint } from "#compiler/core/ids.ts"
+import { silentPhases } from "#compiler/core/phase.ts"
 import type {
 	CompleteFolder,
 	PartialFolder as PartialRecord
@@ -159,19 +160,22 @@ export const shopChain = draftChain(
  * schemas its directory still holds is the one loss a draft leaves undecided.
  */
 const abandoning = succeeded(
-	generateMigration({
-		previous: emptySnapshot({ schemaName: "Shop", schema: shop }),
-		installation: compile(shopV1, {
-			schema: shopSchema,
-			logins: [],
-			extensions: [],
-			codes: firstCodes
-		}),
-		declared: noDeclarations,
-		abandoned: [{ schema: "Store", directory: "store" }],
-		naming: { kind: "named", name: parsedMigrationName("step_1") },
-		ordinal: draftedAt(1)
-	})
+	generateMigration(
+		{
+			previous: emptySnapshot({ schemaName: "Shop", schema: shop }),
+			installation: compile(shopV1, {
+				schema: shopSchema,
+				logins: [],
+				extensions: [],
+				codes: firstCodes
+			}),
+			declared: noDeclarations,
+			abandoned: [{ schema: "Store", directory: "store" }],
+			naming: { kind: "named", name: parsedMigrationName("step_1") },
+			ordinal: draftedAt(1)
+		},
+		silentPhases
+	)
 )
 
 /** The shop's first version's committed snapshot. */

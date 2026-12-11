@@ -7,6 +7,7 @@ import { TemporaryCensus } from "#compiler/core/identity.ts"
 import type { LawId } from "#compiler/core/ids.ts"
 import { compareStrings } from "#compiler/core/order.ts"
 import { tableMaxColumns } from "#compiler/core/page.ts"
+import { type Phases, phased } from "#compiler/core/phase.ts"
 import { recordedSources } from "#compiler/deploy/admission/manifest.ts"
 import { asidesOf, setAside } from "#compiler/deploy/diff/aside.ts"
 import { applyDeclarations, declaredWrites, handleRenames } from "#compiler/deploy/diff/declared.ts"
@@ -71,7 +72,7 @@ import { hashedNames } from "#compiler/physical/install/comments.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"
 import { assertFolderCreatesHeld } from "#compiler/physical/obligations/created.ts"
 
-/** What a schema's draft is drafted from: `grizzle check`'s, and `grizzle generate`'s before it names the folder. */
+/** What a schema's draft is drafted from: `grizzle check`'s plan, and `grizzle generate`'s before it names the folder. */
 export interface DraftInput {
 	/** The snapshot the draft starts from: the committed one, or the empty one (`emptySnapshot`) before the schema's
 	 * first migration. */
@@ -114,7 +115,7 @@ interface DraftOf<F> extends SnapshotFile {
 	readonly files: ReadonlyArray<AdvisedFile>
 }
 
-/** A draft before its folder is named: the folder's meta.json and files, as `grizzle check` drafts it. */
+/** A draft before its folder is named: the folder's meta.json and files, as a test renders the plan (draftOf). */
 export type MigrationDraft = DraftOf<Omit<DraftedFolder, "name">>
 
 /** A draft whose folder is named `<ordinal>_<name>`, as `grizzle generate` writes it. */
@@ -178,8 +179,7 @@ const folderLaws = (
 	}
 }
 
-/** `grizzle check`'s draft as a pure function: the plan (planMigration), then its folder rendered, unnamed
- * (renderFolder).
+/** A draft as a pure function: the plan (planMigration), then its folder rendered, unnamed (draftOf).
  *
  * draftMigration drafts the next folder of a declared schema from its previous committed snapshot (the empty snapshot
  * before the first migration), the current schema's compiled installation and its logins' workloads: it builds the
@@ -190,8 +190,11 @@ const folderLaws = (
  *
  * A schema whose target equals its previous snapshot drafts nothing: the change is none, the snapshot is the previous
  * one and the folder holds no file, so the CLI can report that there is nothing to generate. */
-export const draftMigration = (input: DraftInput): Result.Result<MigrationDraft, CompileError> =>
-	Result.flatMap(planMigration(input), draftOf)
+export const draftMigration = (
+	input: DraftInput,
+	phases: Phases
+): Result.Result<MigrationDraft, CompileError> =>
+	Result.flatMap(planMigration(input), (planned) => draftOf(planned, phases))
 
 /**
  * The plan of the next folder of a declared schema from its previous committed snapshot (PlannedDraft): the target
@@ -356,9 +359,17 @@ interface RenderedFolder<F> {
  * and `grizzle migrate` read it (render/folder.ts readMeta) without proving it again; every function the folder creates
  * is held to the snapshot's record of its source by the text the folder writes (render/sources.ts
  * assertSourcesAsRecorded), an internal compiler error where they differ. A draft that changes nothing renders a folder
- * of no file.
+ * of no file. The rendering is the `render` phase, reported to `phases` by the one function that renders a folder, so
+ * every rendering is reported, whoever asks for it.
  */
 const renderFolder = (
+	planned: PlannedDraft,
+	phases: Phases
+): Result.Result<RenderedFolder<Omit<DraftedFolder, "name">>, CompileError> =>
+	phased(phases, { name: "render", of: [] }, () => renderedFolder(planned))
+
+/** A planned draft's folder rendered, unnamed, and its decision record (renderFolder). */
+const renderedFolder = (
 	planned: PlannedDraft
 ): Result.Result<RenderedFolder<Omit<DraftedFolder, "name">>, CompileError> =>
 	catchRefusal(() => {
@@ -414,9 +425,13 @@ const drafted = <F>(planned: PlannedDraft, rendered: RenderedFolder<F>): DraftOf
 	files: planned.files
 })
 
-/** A planned draft whole, its folder rendered unnamed (renderFolder). */
-const draftOf = (planned: PlannedDraft): Result.Result<MigrationDraft, CompileError> =>
-	Result.map(renderFolder(planned), (rendered) => drafted(planned, rendered))
+/** A planned draft whole, its folder rendered unnamed (renderFolder, its phase reported to `phases`): draftMigration's
+ * rendering, and a test's of the plan the CLI makes (cli/generate.ts draftSchema). */
+export const draftOf = (
+	planned: PlannedDraft,
+	phases: Phases
+): Result.Result<MigrationDraft, CompileError> =>
+	Result.map(renderFolder(planned, phases), (rendered) => drafted(planned, rendered))
 
 /** The name a draft's folder of the ordinal `ordinal` is named by: the name `--name` gives, or the one derived from its
  * change, cut to the room the ordinal leaves. */
@@ -443,12 +458,13 @@ const draftName = (
 export const renderMigration = (
 	planned: PlannedDraft,
 	naming: FolderNaming,
-	ordinal: FolderOrdinal
+	ordinal: FolderOrdinal,
+	phases: Phases
 ): Result.Result<RenderedFolder<DraftedFolder>, CompileError> =>
 	Result.flatMap(
 		folderName(ordinal, draftName(naming, planned.rendering.previous, planned.snapshot, ordinal)),
 		(name) =>
-			Result.map(renderFolder(planned), (rendered) => ({
+			Result.map(renderFolder(planned, phases), (rendered) => ({
 				folder: { name, ...rendered.folder },
 				record: rendered.record
 			}))
@@ -457,10 +473,11 @@ export const renderMigration = (
 /** `grizzle generate` as a pure function: the plan (planMigration), its folder rendered and named `<ordinal>_<name>`
  * (renderMigration). It returns the folder and the new snapshot; the CLI writes both. */
 export const generateMigration = (
-	input: GenerateInput
+	input: GenerateInput,
+	phases: Phases
 ): Result.Result<GenerateResult, CompileError> =>
 	Result.flatMap(planMigration(input), (planned) =>
-		Result.map(renderMigration(planned, input.naming, input.ordinal), (rendered) =>
+		Result.map(renderMigration(planned, input.naming, input.ordinal, phases), (rendered) =>
 			drafted(planned, rendered)
 		)
 	)

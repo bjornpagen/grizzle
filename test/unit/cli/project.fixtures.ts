@@ -1185,14 +1185,17 @@ const oracleDraft = (
 		)
 	)
 	return succeeded(
-		generateMigration({
-			previous,
-			installation,
-			declared,
-			naming,
-			ordinal,
-			abandoned: Option.isSome(previousText) ? [] : abandoned
-		})
+		generateMigration(
+			{
+				previous,
+				installation,
+				declared,
+				naming,
+				ordinal,
+				abandoned: Option.isSome(previousText) ? [] : abandoned
+			},
+			silentPhases
+		)
 	)
 }
 

@@ -21,6 +21,7 @@ import type { CompileError } from "#compiler/core/errors.ts"
 import { constantDigest } from "#compiler/core/fingerprint.ts"
 import { identifierOf, identity } from "#compiler/core/identity.ts"
 import type { LawId } from "#compiler/core/ids.ts"
+import { silentPhases } from "#compiler/core/phase.ts"
 import type { CodeSlot } from "#compiler/core/slots.ts"
 import {
 	type Action,
@@ -731,12 +732,15 @@ const drafting = (
 			completeInstallOptions(owned, installationsOf(owned), [], [], codes.value, "pinned")
 		)
 	)
-	const draft = draftMigration({
-		previous,
-		installation,
-		declared,
-		abandoned: []
-	})
+	const draft = draftMigration(
+		{
+			previous,
+			installation,
+			declared,
+			abandoned: []
+		},
+		silentPhases
+	)
 	return draft.ok ? Result.succeed({ draft: draft.value, installation }) : Result.fail(draft.error)
 }
 
@@ -758,12 +762,15 @@ const freshOfDeclaration = (d: Declaration): DeploySnapshot => {
 			)
 		)
 	)
-	const draft = draftMigration({
-		previous: emptyOf(),
-		installation,
-		declared: { writes: [], renames: [], drops: [] },
-		abandoned: []
-	})
+	const draft = draftMigration(
+		{
+			previous: emptyOf(),
+			installation,
+			declared: { writes: [], renames: [], drops: [] },
+			abandoned: []
+		},
+		silentPhases
+	)
 	if (!draft.ok) {
 		return assert.fail(`a fresh installation drafts: ${draft.error.message}`)
 	}

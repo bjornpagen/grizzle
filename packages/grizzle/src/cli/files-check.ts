@@ -130,18 +130,18 @@ export type CheckFinding = FindingOf & {
 export interface SchemaCheck {
 	readonly schema: string
 	readonly findings: ReadonlyArray<CheckFinding>
-	/** The committed snapshot as the check read it (CheckedSnapshot); and the number of folders. */
+	/** The committed snapshot's fingerprint as the check read it (CheckedSnapshot); and the number of folders. */
 	readonly snapshot: CheckedSnapshot
 	readonly folders: number
 }
 
 /**
- * A schema's committed snapshot as a check reads it: refused, where its files or its tree are, a finding saying why; or
- * read.
+ * A schema's committed snapshot as a check reports it: refused, where its files or its tree are, a finding saying why; or
+ * read, by its fingerprint, the one fact of it the report states.
  */
 export type CheckedSnapshot =
 	| { readonly kind: "refused" }
-	| { readonly kind: "read"; readonly snapshot: PriorSnapshot }
+	| { readonly kind: "read"; readonly fingerprint: PriorSnapshot["fingerprint"] }
 
 /** What a schema's directory commits as a check reads it: refused, a finding saying why; or read (Committed). */
 export type CheckedCommitted =

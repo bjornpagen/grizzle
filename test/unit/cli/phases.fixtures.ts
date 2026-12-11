@@ -49,6 +49,12 @@ const parentOf: { readonly [P in PhaseName]: PhaseName | undefined } = {
 	write: undefined
 }
 
+/** The steps of a schema's draft or check: each phase whose parent is the schema's own (parentOf). */
+export const schemaSteps: ReadonlyArray<PhaseName> = Arr.filter(
+	phaseNames,
+	(p) => parentOf[p] === "schema"
+)
+
 /** One boundary a run reported: the phase's name, what it is of, its edge, and the heap it read, in megabytes. */
 export interface Boundary {
 	readonly name: string

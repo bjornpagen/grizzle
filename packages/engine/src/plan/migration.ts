@@ -83,6 +83,7 @@ export {
 	customMigration,
 	type DraftInput,
 	draftMigration,
+	draftOf,
 	generateMigration,
 	type GenerateResult,
 	type MigrationDraft,

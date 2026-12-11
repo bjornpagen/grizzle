@@ -4,6 +4,7 @@ import { assert } from "@bjornpagen/testing/assert"
 import { array, element, type Gen, int } from "@bjornpagen/testing/gen"
 import type { Need } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Record as Rec } from "effect"
+import { silentPhases } from "#compiler/core/phase.ts"
 import type { Declarations } from "#compiler/deploy/diff/plan.ts"
 import { draftMigration, type MigrationDraft } from "#compiler/deploy/render/generate.ts"
 import { rosterFates, historyOf, withAttnums } from "#compiler/deploy/snapshot/build.ts"
@@ -130,7 +131,9 @@ const draft = (previous: PriorSnapshot, m: Model, declared: Declarations): Migra
 			completeInstallOptions(owned, installationsOf(owned), [], [], codes.value, "pinned")
 		)
 	)
-	return succeeded(draftMigration({ previous, installation, declared, abandoned: [] }))
+	return succeeded(
+		draftMigration({ previous, installation, declared, abandoned: [] }, silentPhases)
+	)
 }
 
 /** A program's state after a prefix of its applied commands: the model, and the draft that reached it. */

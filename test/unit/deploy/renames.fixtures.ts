@@ -6,6 +6,7 @@ import { Array as Arr, Formatter, Option, Record as Rec, Result, String as Str }
 import type { Misdeclaration, Named } from "#compiler/core/errors.ts"
 import { identifierOf, identity, loginIdentity } from "#compiler/core/identity.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
+import { silentPhases } from "#compiler/core/phase.ts"
 import type { CodeSlot } from "#compiler/core/slots.ts"
 import { handleRenames } from "#compiler/deploy/diff/declared.ts"
 import {
@@ -628,12 +629,15 @@ export const draft = (previous: PriorSnapshot, subject: Subject, declared: Decla
 			)
 		)
 	)
-	const drafted = draftMigration({
-		previous,
-		installation,
-		declared,
-		abandoned: []
-	})
+	const drafted = draftMigration(
+		{
+			previous,
+			installation,
+			declared,
+			abandoned: []
+		},
+		silentPhases
+	)
 	return drafted.ok ? Result.succeed(drafted.value) : Result.fail(drafted.error)
 }
 

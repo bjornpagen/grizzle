@@ -5,6 +5,7 @@ import type { FolderTexts } from "#adapter/migrate/input.ts"
 import { type LoginFileKind, loginFileKinds, loginFiles } from "#cli/files.ts"
 import type { refusalText } from "#cli/refusals.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
+import { silentPhases } from "#compiler/core/phase.ts"
 import { handleRenames } from "#compiler/deploy/diff/declared.ts"
 import type { AbandonedSchema, Declarations } from "#compiler/deploy/diff/plan.ts"
 import {
@@ -319,20 +320,23 @@ interface DraftInput {
 }
 
 export const generate = (input: DraftInput): Result.Result<GenerateResult, CompileError> =>
-	generateMigration({
-		previous:
-			input.previous.kind === "snapshot"
-				? input.previous.snapshot
-				: emptySnapshot({
-						schemaName: input.installation.owned.name,
-						schema: input.installation.names.schema
-					}),
-		installation: input.installation,
-		declared: input.declared,
-		naming: { kind: "named", name: parsedMigrationName(input.name) },
-		ordinal: input.ordinal,
-		abandoned: input.previous.kind === "empty" ? input.previous.abandoned : []
-	})
+	generateMigration(
+		{
+			previous:
+				input.previous.kind === "snapshot"
+					? input.previous.snapshot
+					: emptySnapshot({
+							schemaName: input.installation.owned.name,
+							schema: input.installation.names.schema
+						}),
+			installation: input.installation,
+			declared: input.declared,
+			naming: { kind: "named", name: parsedMigrationName(input.name) },
+			ordinal: input.ordinal,
+			abandoned: input.previous.kind === "empty" ? input.previous.abandoned : []
+		},
+		silentPhases
+	)
 
 /**
  * Every statement a fresh installation of `installation` runs, as a draft from the empty snapshot creates it: each

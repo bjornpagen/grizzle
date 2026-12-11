@@ -3,6 +3,7 @@
 import { assert, defined } from "@bjornpagen/testing/assert"
 import { element, type Gen } from "@bjornpagen/testing/gen"
 import { Array as Arr } from "effect"
+import { silentPhases } from "#compiler/core/phase.ts"
 import type { Slot } from "#compiler/deploy/diff/plan.ts"
 import { draftMigration } from "#compiler/deploy/render/generate.ts"
 import { emptySnapshot } from "#compiler/deploy/snapshot/read.ts"
@@ -74,12 +75,15 @@ const installationOf = (turn: Turn, keyed: boolean, step: bigint): Installation 
 }
 
 const drafted = (installation: Installation, previous: PriorSnapshot) => {
-	const draft = draftMigration({
-		previous,
-		installation,
-		declared: noDeclarations,
-		abandoned: []
-	})
+	const draft = draftMigration(
+		{
+			previous,
+			installation,
+			declared: noDeclarations,
+			abandoned: []
+		},
+		silentPhases
+	)
 	if (!draft.ok) {
 		return assert.fail(`the draft: ${draft.error.message}`)
 	}

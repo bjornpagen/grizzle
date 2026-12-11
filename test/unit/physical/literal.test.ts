@@ -45,6 +45,7 @@ import { Array as Arr, Effect, Option, String as Str } from "effect"
 import { maxStringLength } from "#compiler/core/canonical.ts"
 import type { ConstantDigest } from "#compiler/core/fingerprint.ts"
 import { identifierOf, identity } from "#compiler/core/identity.ts"
+import { silentPhases } from "#compiler/core/phase.ts"
 import { draftMigration } from "#compiler/deploy/render/generate.ts"
 import { emptySnapshot } from "#compiler/deploy/snapshot/read.ts"
 import {
@@ -126,12 +127,15 @@ export const aDraftedMigrationWritesEveryBitStringAsOneHexConstantAndEveryArrayO
 				const owned = owning(schemaOf(d))
 				const installation = succeeded(compileInstallation(owned, installOptions(owned, "pinned")))
 				const draft = succeeded(
-					draftMigration({
-						previous: emptySnapshot({ schemaName: "Hex", schema: installation.names.schema }),
-						installation,
-						declared: { writes: [], renames: [], drops: [] },
-						abandoned: []
-					})
+					draftMigration(
+						{
+							previous: emptySnapshot({ schemaName: "Hex", schema: installation.names.schema }),
+							installation,
+							declared: { writes: [], renames: [], drops: [] },
+							abandoned: []
+						},
+						silentPhases
+					)
 				)
 				const widths = new Map(
 					Arr.map(d.sizes, (size, i) => {

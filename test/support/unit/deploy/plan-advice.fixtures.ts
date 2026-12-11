@@ -4,6 +4,7 @@ import { assert } from "@bjornpagen/testing/assert"
 import { aimed, element, type Gen } from "@bjornpagen/testing/gen"
 import { Array as Arr, Record as Rec, String as Str } from "effect"
 import type { PlanAdvice } from "#compiler/core/advice.ts"
+import { silentPhases } from "#compiler/core/phase.ts"
 import { noDeclarations } from "#compiler/deploy/diff/plan.ts"
 import { enterStatement } from "#compiler/deploy/ledger/ledger.ts"
 import { draftMigration, type MigrationDraft } from "#compiler/deploy/render/generate.ts"
@@ -78,7 +79,12 @@ const installationOf = (spec: FillSpec, planAdvice: PlanAdvice): Installation =>
 
 /** The draft of `installation` from `previous`. */
 const draftOf = (installation: Installation, previous: PriorSnapshot): MigrationDraft =>
-	succeeded(draftMigration({ previous, installation, declared: noDeclarations, abandoned: [] }))
+	succeeded(
+		draftMigration(
+			{ previous, installation, declared: noDeclarations, abandoned: [] },
+			silentPhases
+		)
+	)
 
 /** Every SQL file of a draft's folder, whole, by its name. */
 const filesOf = (draft: MigrationDraft): ReadonlyArray<readonly [string, string]> =>

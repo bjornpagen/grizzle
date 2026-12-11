@@ -4,6 +4,7 @@
 import { assert, defined, unorderedEqual } from "@bjornpagen/testing/assert"
 import { element, finite } from "@bjornpagen/testing/gen"
 import { Array as Arr, String as Str } from "effect"
+import { silentPhases } from "#compiler/core/phase.ts"
 import { alterationStatement, type Declarations } from "#compiler/deploy/diff/plan.ts"
 import { draftMigration } from "#compiler/deploy/render/generate.ts"
 import { emptySnapshot } from "#compiler/deploy/snapshot/read.ts"
@@ -246,12 +247,15 @@ const statementsOf = (
 	previous: PriorSnapshot,
 	declared: Declarations
 ) => {
-	const drafted = draftMigration({
-		previous,
-		installation,
-		declared,
-		abandoned: []
-	})
+	const drafted = draftMigration(
+		{
+			previous,
+			installation,
+			declared,
+			abandoned: []
+		},
+		silentPhases
+	)
 	if (!drafted.ok) {
 		return assert.fail(`the draft: ${drafted.error.message}`)
 	}

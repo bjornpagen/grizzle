@@ -4,6 +4,7 @@
 import { assert, defined } from "@bjornpagen/testing/assert"
 import type { CallCounter } from "@bjornpagen/testing/calls"
 import { Array as Arr, Effect } from "effect"
+import { silentPhases } from "#compiler/core/phase.ts"
 import { draftMigration } from "#compiler/deploy/render/generate.ts"
 import { emptySnapshot } from "#compiler/deploy/snapshot/read.ts"
 import type { PriorSnapshot } from "#compiler/deploy/snapshot/types.ts"
@@ -62,12 +63,15 @@ const installationOf = (readers: number, grown: boolean): Installation => {
 
 /** The draft of `installation` over `previous`, nothing declared. */
 const drafted = (installation: Installation, previous: PriorSnapshot) => {
-	const draft = draftMigration({
-		previous,
-		installation,
-		declared: { writes: [], renames: [], drops: [] },
-		abandoned: []
-	})
+	const draft = draftMigration(
+		{
+			previous,
+			installation,
+			declared: { writes: [], renames: [], drops: [] },
+			abandoned: []
+		},
+		silentPhases
+	)
 	if (!draft.ok) {
 		return assert.fail(`the draft: ${draft.error.message}`)
 	}
