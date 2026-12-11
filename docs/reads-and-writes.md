@@ -561,17 +561,24 @@ grizzle never reads, has no bound (`{ kind: "declared", functions }`).
 `lockedRelationsOf(login, snapshot, workloads)`, from `@bjornpagen/grizzle/compile`, compiles `login` under `snapshot`
 as `compileServed` does and returns, under each role and then each member of its workload, the relations one call's
 transaction locks and keeps to its end: `{ kind: "counted", relations, total }`, `relations` each relation by its
-printed name with the number of its indexes the call locks, `total` the relations and those indexes together. It counts
-the table the fence locks, alone, and each table and view the call reaches from its prologue and its own statements,
-and from every function body, view, policy, row check, trigger and referential action behind them, the rule judge, its
-captures and the upkeeps of stored relations among them, which run at the statement's end or at COMMIT, with every index
-of each, which PostgreSQL's planner opens as it plans a statement that scans or modifies the table and keeps to the
-transaction's end. A ChangeSet member's are its variant's that locks the most. It is the most a call locks: every
-branch of every body counts, and every index of every table, as a transaction that plans each statement locks them; a
-later run of a cached plan locks the indexes its plan scans alone. PostgreSQL 19 holds a backend's weak relation locks
-in its fast-path slots, 16 for each 16 of `max_locks_per_transaction`, and every lock past them takes the lock
-manager's partition lock, so a write's count is held under half the slots, 64 at the default 128. A member whose call
-reaches a declared function, whose body grizzle never reads, has none (`{ kind: "declared", functions }`).
+printed name with the number of its indexes and of its TOAST relations the call locks, `total` the relations and those
+together. It counts the table the fence locks, alone, and each table and view the call reaches from its prologue and
+its own statements, and from every function body, view, policy, row check, trigger and foreign key's check behind
+them, the rule judge, its captures and the upkeeps of stored relations among them, which run at the statement's end or
+at COMMIT, with every index of each, which PostgreSQL's planner opens as it plans a statement that scans or modifies
+the table and keeps to the transaction's end; the other end of each foreign key a write fires, the referenced table
+whose key a referencing row's check probes and the referencing table a NO ACTION check queries; and the TOAST table
+and its index of each table the call writes whose row may pass PostgreSQL's TOAST threshold, which storing or deleting
+a value out of line keeps locked. A ChangeSet member's are its variant's that locks the most. It is the most a call
+locks: every branch of every body counts, every index of every table, as a transaction that plans each statement
+locks them, and every written table's TOAST relations; a later run of a cached plan locks the indexes its plan scans
+alone, and a read of a value stored out of line locks its table's TOAST relations only while it reads it. A served call takes weak locks alone (ACCESS SHARE, ROW SHARE, ROW EXCLUSIVE), which PostgreSQL 19 keeps in a
+backend's fast-path slots: groups of 16, 8 at the default `max_locks_per_transaction` of 128, each relation hashed to
+one group by its OID, so a lock goes to the shared lock table, under the lock manager's partition lock, where its
+group already holds 16 relations, whatever the other groups hold. A write's count is held under half the slots, 64 at
+the default: 8 a group where OIDs spread evenly, which bounds the load and leaves a full group unlikely, never
+impossible. A member whose call reaches a declared function, whose body grizzle never reads, has none
+(`{ kind: "declared", functions }`).
 
 ### The database's clock
 

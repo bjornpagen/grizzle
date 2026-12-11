@@ -606,6 +606,22 @@ const relationToast = (catalogOf: LockCatalog, key: string): RelationToast =>
 	catalogOf.toast.get(key) ?? noToast
 
 /**
+ * The TOAST relations a write of relation `key` may store a value in or delete one from, and keeps locked RowExclusive
+ * to the transaction's end (toast_internals.c toast_save_datum and toast_delete_datum close both NoLock): the ones it
+ * may hold (LockCatalog toast), where a row of every column it was made with, each at its widest in line (madeStorage),
+ * may pass TOAST_TUPLE_THRESHOLD (rowsMayPass); a row within it is stored whole, and none it holds was moved out of
+ * line. Whatever rows the write writes, which no draft and no compile knows: a migration's write (Locks #toastWritten)
+ * and a served call's (installedLocks) alike.
+ */
+const toastWritten = (catalogOf: LockCatalog, key: string): ReadonlyArray<LockTarget> => {
+	const toast = relationToast(catalogOf, key)
+	return toast.held !== "none" &&
+		rowsMayPass(toast.made.map((c) => madeStorage(catalogOf, c).column))
+		? toastRelations(key)
+		: []
+}
+
+/**
  * A domain as a column of it lies in its row (typeStorage): its base, and the most octets a present value of it holds,
  * the least its CHECKs bound it to as data (sql/ast.ts DomainConstraint `octets`, octetsBound), Infinity where none
  * does. Widened where a statement drops a CHECK of it or makes it again of a wider one, never narrowed: a row stored
@@ -1518,28 +1534,36 @@ const judgeLogSlot = (s: CreateJudgeLog): TableConstraint => ({
 })
 
 /**
- * The number of indexes each table of an installation stands with, by the table's printed name (sql/print.ts
- * printObjectName), as its statements `installed` make them (LockCatalog `indexes`): a key's, a UNIQUE's or an
- * EXCLUDE's under its constraint, the judge's log's slot among them, and each CREATE INDEX's. What the planner opens of
- * a relation a statement scans or modifies (plancat.c get_relation_info), and keeps locked to the transaction's end
- * (program/planned.ts lockedRelations). A table of no index holds no entry.
+ * What a statement over a relation of an installation locks beside the relation itself (physical/planned/graph.ts
+ * PlannedRelation): `indexes`, how many indexes it stands with (LockCatalog `indexes`): a key's, a UNIQUE's or an
+ * EXCLUDE's under its constraint, the judge's log's slot among them, and each CREATE INDEX's, every one of which the
+ * planner opens of a relation a statement scans or modifies (plancat.c get_relation_info); and `toast`, how many TOAST
+ * relations a write of it may store a value in or delete one from (toastWritten): its TOAST table and its index, or
+ * none. Each kept locked to the transaction's end (program/planned.ts lockedRelations).
  */
-export const installedIndexes = (
+export interface RelationLocks {
+	readonly indexes: number
+	readonly toast: number
+}
+
+/**
+ * What each relation of an installation locks beside itself (RelationLocks), by the relation's printed name (sql/print.ts
+ * printObjectName), as its statements `installed` make it: every relation they name.
+ */
+export const installedLocks = (
 	installed: Iterable<SqlStatement | RecordedStatement>
-): ReadonlyMap<string, number> => {
+): ReadonlyMap<string, RelationLocks> => {
 	const catalogOf = lockCatalog(installed)
 	return new Map(
-		[...catalogOf.indexes].flatMap(([key, indexes]) =>
-			indexes.size === 0
-				? []
-				: [
-						[
-							printObjectName(
-								defined(catalogOf.names.get(key), `the name of ${key}, an indexed table`)
-							),
-							indexes.size
-						] as const
-					]
+		[...catalogOf.names].map(
+			([key, name]) =>
+				[
+					printObjectName(name),
+					{
+						indexes: catalogOf.indexes.get(key)?.size ?? 0,
+						toast: toastWritten(catalogOf, key).length
+					}
+				] as const
 		)
 	)
 }
@@ -1998,17 +2022,10 @@ class Locks {
 		return relationToast(this.#catalog, key).held === "none" ? [] : toastRelations(key)
 	}
 
-	/**
-	 * The TOAST relations a write of relation `key` may store a value in or delete one from: the ones it may hold
-	 * (#toastHeld), where a row of every column it was made with, each at its widest in line (madeStorage), may pass
-	 * TOAST_TUPLE_THRESHOLD (rowsMayPass); a row within it is stored whole, and none it holds was moved out of line.
-	 * Whatever rows the write writes, which no draft knows.
-	 */
+	/** The TOAST relations a write of relation `key` may store a value in or delete one from (toastWritten), under the
+	 * catalog as the draft leaves it so far. */
 	#toastWritten(key: string): ReadonlyArray<LockTarget> {
-		const columns = relationToast(this.#catalog, key).made.map(
-			(c) => madeStorage(this.#catalog, c).column
-		)
-		return rowsMayPass(columns) ? this.#toastHeld(key) : []
+		return toastWritten(this.#catalog, key)
 	}
 
 	/**

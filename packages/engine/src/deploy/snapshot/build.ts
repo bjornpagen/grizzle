@@ -915,7 +915,7 @@ export const derivedOf = (installation: Installation): SnapshotDerived => ({
 	tables: snapshotTablesOf(installation),
 	live: liveSourceOf(installation),
 	params: installation.installedParams,
-	planned: plannedGraph(installation.statements, installation.judge, installation.tableIndexes),
+	planned: plannedGraph(installation.statements, installation.judge, installation.relationLocks),
 	indexSet: installation.indexSet,
 	borrows: installation.borrows,
 	roles: installation.worlds.flatMap((w) =>
@@ -1756,9 +1756,11 @@ const plannedForm = <S>(g: PlannedGraph, units: Units<S>): FormRecord<PlannedGra
 					columns: t.columns,
 					fires: t.fires,
 					capture: t.capture,
-					reach: t.reach
+					reach: t.reach,
+					locks: t.locks
 				})),
-				indexes: r.indexes
+				indexes: r.indexes,
+				toast: r.toast
 			})
 		])
 	),

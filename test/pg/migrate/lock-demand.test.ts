@@ -403,8 +403,8 @@ export const statedLocksBoundTheHeld = property.explore(pathSpace, {
 		},
 		{
 			file: "packages/engine/src/deploy/locks/demand.ts",
-			original: "\t\treturn rowsMayPass(columns) ? this.#toastHeld(key) : []\n",
-			replacement: "\t\treturn this.#toastHeld(key)\n",
+			original: "\t\trowsMayPass(toast.made.map((c) => madeStorage(catalogOf, c).column))\n",
+			replacement: "\t\ttrue\n",
 			why: "A write counts its table's TOAST relations whatever the widths of its rows: the kept case's file of one CHECK, its runner's rows of the ledger and its head never passing TOAST_TUPLE_THRESHOLD, states 15 locks past twice the 7 it held."
 		},
 		{

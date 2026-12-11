@@ -281,9 +281,9 @@ export const plannedQueriesOf = (
  * lockedRelationsOf(login, snapshot, workloads): the relations one call of each program of `login` with `workloads` in
  * place of its own locks and keeps to its transaction's end, under `snapshot`, by each role of the login, by its name,
  * then each member of its workload, by its name (adapter/served/planned.ts LockedLogin): each table and view the call
- * reaches, its prologue's, its own statements' and those of every function body, trigger, judge and upkeep behind them
- * as the snapshot records the installation's planned queries, with every index of each, and their count (engine
- * program/planned.ts lockedRelations): the most a call's transaction holds, as a session that plans each statement
+ * reaches, its prologue's, its own statements' and those of every function body, trigger, judge, upkeep and foreign
+ * key's check behind them as the snapshot records the installation's planned queries, with every index of each and the
+ * TOAST relations of each table it writes, and their count (engine program/planned.ts lockedRelations): the most a call's transaction holds, as a session that plans each statement
  * locks them, against PostgreSQL's fast-path slots, past which each further lock takes the lock manager's partition
  * lock. A member whose call reaches an application's declared function, whose body grizzle never reads, has none
  * (`declared`). It compiles the login under the snapshot as compileServed does, and is refused where compileServed is.

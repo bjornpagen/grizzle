@@ -1212,6 +1212,14 @@ export const crossings: NonEmptyReadonlyArray<Crossing> = [
 		change:
 			"lane NC-HEAD-GRANT (__now perf) made the clock's reading an SQL invoker PostgreSQL inlines (sql/ast.ts InlinedFunction) and added the moved clock's function, an object of kind clockMoved (physical/ddl/clock.ts): each recorded clockNow, a PL/pgSQL header, is stated as an invoker reading the transaction's instant alone, which no compile installs, so the migration that reaches the format replaces `__now` in place, the moved clock's function created before it",
 		step: clockInlined
+	},
+	{
+		pin: "297761422333499259459b90cdc48bbc2a911306",
+		from: "14:bbe0a324e2bad889760c1040b98613b0975b097eb876f5e5837b6131f23b9084",
+		to: "14:1981368db9cd9f02a2429a2330f93ad658773815928b90843ff45e0392897cb9",
+		change:
+			"lane F-BUDGETS recorded the TOAST relations a write of each relation of the planned queries may lock (physical/planned/graph.ts PlannedRelation `toast`) and the other end of each foreign key's trigger (PlannedTrigger `locks`), which a call's count of the relations it locks reads (program/planned.ts lockedRelations), which moved the record's type and no record: the planned queries are the snapshot's derived facts (SnapshotDerived `planned`), which generate writes again from its compile and no crossing restates",
+		step: unchanged
 	}
 ]
 

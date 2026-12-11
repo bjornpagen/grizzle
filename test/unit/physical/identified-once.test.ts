@@ -29,6 +29,7 @@ import { type Reached } from "@bjornpagen/testing/features"
 import { assertThat, multisetOf, setOf } from "@bjornpagen/testing/matcher"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
+import { installedLocks } from "#compiler/deploy/locks/demand.ts"
 import { judgeNames, plannedCapture } from "#compiler/physical/ddl/rules.ts"
 import { type PlannedReachKey, plannedGraph } from "#compiler/physical/planned/graph.ts"
 import { printObjectName } from "#compiler/sql/print.ts"
@@ -94,7 +95,7 @@ export const thePlannedGraphOutlinesEachBodyOnceAndIdentifiesEachQueryOncePerRel
 								tagVariable: judgeNames.tags,
 								dispatchVariable: judgeNames.tag
 							},
-							new Map()
+							installedLocks(statements)
 						)
 					),
 					sites

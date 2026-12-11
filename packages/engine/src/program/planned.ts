@@ -232,6 +232,14 @@ const captureSteps = 3
  */
 type Guards = "none" | "all" | number
 
+/**
+ * How a walk met a relation (Walk `relations`): `written`, by a statement that inserts, updates or deletes its rows, which
+ * may store a value out of line or delete one and so lock its TOAST relations (PlannedRelation `toast`); or `read` alone,
+ * by a read, a lock or a foreign key's check of it, which locks none to the transaction's end (detoast.c
+ * toast_fetch_datum closes them as it reads).
+ */
+type Access = "read" | "written"
+
 class Walk {
 	readonly entries: {
 		readonly [U in PlannedUser]: { readonly top: Set<number>; readonly nested: Set<number> }
@@ -261,9 +269,11 @@ class Walk {
 	readonly filled = new Set<string>()
 	/** How many rule captures the walk's writes fire (PlannedTrigger `capture`), each firing a write of a captured table. */
 	firings = 0
-	/** Each relation a statement the walk met reads or writes, by its printed name: what the call's transaction locks
-	 * (`lockedRelations`). */
-	readonly relations = new Set<string>()
+	/**
+	 * Each relation a statement the walk met reads or writes, or a trigger it fired locks (PlannedTrigger `locks`), by its
+	 * printed name, with how the walk met it (Access): what the call's transaction locks (`lockedRelations`).
+	 */
+	readonly relations = new Map<string, Access>()
 	readonly #graph: PlannedGraph
 	/** The events that may have written rows as the walk decides the judge's tests (`may`): every one, or those a walk
 	 * before filled. */
@@ -377,7 +387,7 @@ class Walk {
 			this.call(name, user)
 		}
 		for (const name of reach.reads) {
-			this.relations.add(name)
+			this.met(name, "read")
 			const relation = this.#graph.relations[name]
 			if (relation !== undefined) {
 				this.keyed(relation.read, user, false, "all")
@@ -418,9 +428,16 @@ class Walk {
 		}
 	}
 
+	/** `relation` met as `access`, which a write's met before keeps (Access). */
+	met(relation: string, access: Access): void {
+		if (this.relations.get(relation) !== "written") {
+			this.relations.set(relation, access)
+		}
+	}
+
 	/** A write of `relation` at `event` by `writer`: its rows' checks as the writer, its triggers as the owner. */
 	write(relation: string, event: WriteEvent, writer: PlannedUser, rows: boolean): void {
-		this.relations.add(relation)
+		this.met(relation, "written")
 		if (rows) {
 			this.filled.add(eventKey(relation, event.kind))
 		}
@@ -437,6 +454,9 @@ class Walk {
 			}
 			/** A capture's firing of rows is the next of the transaction's, its place deciding its log chaining. */
 			const guards: Guards = !trigger.capture ? "all" : rows ? (this.firings += 1) : "none"
+			for (const locked of trigger.locks) {
+				this.met(locked, "read")
+			}
 			this.keyed(trigger.reach, "owner", trigger.fires === "deferred", guards)
 		}
 	}
@@ -661,15 +681,18 @@ export const realizedQueries = (
 			}
 }
 
-/** A relation one call locks (LockedRelations): its printed name, and how many of its indexes the call locks with it. */
+/** A relation one call locks (LockedRelations): its printed name, how many of its indexes the call locks with it, and
+ * how many of its TOAST relations, a write's (PlannedRelation `toast`). */
 export interface LockedRelation {
 	readonly relation: string
 	readonly indexes: number
+	readonly toast: number
 }
 
 /**
  * The relations one call's transaction locks and keeps to its end (`lockedRelations`): each relation it reaches, by its
- * printed name in code point order, with its indexes, and their count, tables, views and indexes alike (`total`); or
+ * printed name in code point order, with its indexes and the TOAST relations its write takes, and their count, tables,
+ * views, indexes and TOAST relations alike (`total`); or
  * the declared functions it reaches (PlannedQueries `declared`), whose bodies' relations grizzle cannot count.
  */
 export type LockedRelations =
@@ -684,17 +707,23 @@ export type LockedRelations =
  * The relations a call of `call` locks under the installation's planned queries `graph`, whose Db's own statements
  * are `session` (docs/reads-and-writes.md "A call's locked relations are counted"): every relation the walk of a
  * session's later call, the hot path, reaches from the prologue's statement and the call's own, every write of them
- * counted as one that wrote rows, and from each function body, view, policy, row check, trigger and referential action
+ * counted as one that wrote rows, and from each function body, view, policy, row check, trigger and foreign key's check
  * they reach, the judges and upkeeps a commit runs among them, with every index of each, which the planner opens as it
  * plans a statement that scans or modifies its table, and keeps (REL_19_0 plancat.c get_relation_info,
- * infer_arbiter_indexes); and each table the fence locks, alone (lockcmds.c LockTableCommand opens no index). Each
- * relation a statement names is locked to the transaction's end (AcquireRewriteLocks, AcquireExecutorLocks), each once
- * however many statements lock it.
+ * infer_arbiter_indexes); the other end of each foreign key a write fires (PlannedTrigger `locks`), the referenced
+ * table a referencing row's check probes and the referencing table a NO ACTION check queries (ri_triggers.c); the TOAST
+ * table and index of each table a statement writes whose row may pass TOAST_TUPLE_THRESHOLD (PlannedRelation `toast`),
+ * which a value stored or deleted out of line keeps (toast_internals.c toast_save_datum, toast_delete_datum); and each
+ * table the fence locks, alone (lockcmds.c LockTableCommand opens no index). Each relation a statement names is locked
+ * to the transaction's end (AcquireRewriteLocks, AcquireExecutorLocks), each once however many statements lock it.
  *
  * It is the most a call locks, the count of a transaction that plans each statement it runs, as a session's first run
- * of each does and every run after an invalidation: a later run of a statement's cached plan locks the indexes its
- * plan scans alone, and an INSERT with no ON CONFLICT none of its table's (execIndexing.c ExecCloseIndices releases
- * what it opened), which this counts as it counts a scan's.
+ * of each does and every run after an invalidation, and writes a value out of line wherever a row may hold one: a
+ * later run of a statement's cached plan locks the indexes its plan scans alone, and an INSERT with no ON CONFLICT none
+ * of its table's (execIndexing.c ExecCloseIndices releases what it opened), and a foreign key's check of a referencing
+ * row the referenced key's index alone, which this counts as it counts a scan's. A read of a value stored out of line
+ * locks its table's TOAST relations while it reads it alone (detoast.c toast_fetch_datum), two locks at once past the
+ * count, none at its end.
  */
 export const lockedRelations = (
 	graph: PlannedGraph,
@@ -707,19 +736,25 @@ export const lockedRelations = (
 	}
 	const reached = walked.walk.relations
 	const relations = [
-		...[...reached].map((relation) => ({
-			relation,
-			indexes: defined(graph.relations[relation], `${relation}, a relation the installation holds`)
-				.indexes
-		})),
+		...[...reached].map(([relation, access]): LockedRelation => {
+			const planned = defined(
+				graph.relations[relation],
+				`${relation}, a relation the installation holds`
+			)
+			return {
+				relation,
+				indexes: planned.indexes,
+				toast: access === "written" ? planned.toast : 0
+			}
+		}),
 		...session.fence.tables
 			.map(printObjectName)
 			.filter((relation) => !reached.has(relation))
-			.map((relation) => ({ relation, indexes: 0 }))
+			.map((relation): LockedRelation => ({ relation, indexes: 0, toast: 0 }))
 	].toSorted((a, b) => compareStrings(a.relation, b.relation))
 	return {
 		kind: "counted",
 		relations,
-		total: relations.reduce((sum, r) => sum + 1 + r.indexes, 0)
+		total: relations.reduce((sum, r) => sum + 1 + r.indexes + r.toast, 0)
 	}
 }

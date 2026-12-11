@@ -41,6 +41,7 @@ import { Lazy } from "#compiler/core/lazy.ts"
 import type { LiteralValue, TypeRef } from "#compiler/core/literal.ts"
 import { compareStrings } from "#compiler/core/order.ts"
 import { sha256Hex } from "#compiler/core/sha256.ts"
+import type { RelationLocks } from "#compiler/deploy/locks/demand.ts"
 import {
 	addedColumn,
 	type ColumnDef,
@@ -194,20 +195,29 @@ export interface PlannedTrigger {
 	/** Whether it is a rule capture (TriggerShape `capture`), whose firings a call counts (PlannedHolds `firing`). */
 	readonly capture: boolean
 	readonly reach: PlannedReachKey
+	/**
+	 * The relations its firing locks to the transaction's end that its reach reads none of, by their printed names: a
+	 * foreign key's, the other end, which its query or probe reads as the table's owner with no row security, so no role's
+	 * read of it (PlannedRelation `read`) runs: the referenced table a written referencing row's check probes, with its
+	 * key's index (REL_19_0 ri_triggers.c ri_FastPathCheck, closing both NoLock), and the referencing table a NO ACTION
+	 * check queries, with every index its planning opens (ri_PerformCheck); none for every other trigger.
+	 */
+	readonly locks: ReadonlyArray<string>
 }
 
 /**
  * A relation the installation holds as a statement meets it: what a role's read of it reaches beyond its rows (`read`: a
  * view's query and a table's policies), what a row written into it reaches as its writer (`row`: its CHECKs, its
- * generations and its columns' domains), its triggers, and how many indexes it stands with (`indexes`, a view's none),
- * every one of which the planner opens, and locks to the transaction's end, where a statement scans or modifies it
- * (program/planned.ts lockedRelations).
+ * generations and its columns' domains), its triggers, and what a statement over it locks beside it to the
+ * transaction's end (deploy/locks/demand.ts RelationLocks; program/planned.ts lockedRelations): how many indexes it
+ * stands with (`indexes`, a view's none), every one of which the planner opens where a statement scans or modifies it,
+ * and how many TOAST relations a write of it may store a value in or delete one from (`toast`, its TOAST table and its
+ * index, or none).
  */
-export interface PlannedRelation {
+export interface PlannedRelation extends RelationLocks {
 	readonly read: PlannedReachKey
 	readonly row: PlannedReachKey
 	readonly triggers: ReadonlyArray<PlannedTrigger>
-	readonly indexes: number
 }
 
 /**
@@ -1048,6 +1058,7 @@ interface WalkedTrigger {
 	readonly fires: PlannedTrigger["fires"]
 	readonly capture: boolean
 	readonly walked: Walked
+	readonly locks: ReadonlyArray<string>
 }
 
 /**
@@ -1297,7 +1308,14 @@ const referenceTriggers = (
 	return [
 		{
 			table: child,
-			trigger: { event: "insert", columns: [], fires, capture: false, walked: check }
+			trigger: {
+				event: "insert",
+				columns: [],
+				fires,
+				capture: false,
+				walked: check,
+				locks: [parent]
+			}
 		},
 		{
 			table: child,
@@ -1306,12 +1324,20 @@ const referenceTriggers = (
 				columns: assignedThrough(childShape.columns, fkColumns),
 				fires,
 				capture: false,
-				walked: check
+				walked: check,
+				locks: [parent]
 			}
 		},
 		{
 			table: parent,
-			trigger: { event: "delete", columns: [], fires, capture: false, walked: noAction }
+			trigger: {
+				event: "delete",
+				columns: [],
+				fires,
+				capture: false,
+				walked: noAction,
+				locks: [child]
+			}
 		},
 		{
 			table: parent,
@@ -1320,18 +1346,20 @@ const referenceTriggers = (
 				columns: assignedThrough(parentColumns, pkColumns),
 				fires,
 				capture: false,
-				walked: noAction
+				walked: noAction,
+				locks: [child]
 			}
 		}
 	]
 }
 
-/** The planned graph of an installation's statements (see the header), each table's count of indexes as `indexes` holds
- * them, by its printed name (deploy/locks/demand.ts installedIndexes). */
+/** The planned graph of an installation's statements (see the header), what a statement over each relation locks beside
+ * it as `locks` holds it, by its printed name (deploy/locks/demand.ts installedLocks), which holds every relation the
+ * statements and the deployment's bookkeeping tables make. */
 export const plannedGraph = (
 	statements: ReadonlyArray<SqlStatement>,
 	judge: PlannedJudge,
-	indexes: ReadonlyMap<string, number>
+	locks: ReadonlyMap<string, RelationLocks>
 ): PlannedGraph => {
 	const deltaTypes = new Map(judge.deltas.map((d) => [d.type, d] as const))
 	const parts = new Set(judge.parts)
@@ -1402,6 +1430,7 @@ export const plannedGraph = (
 				columns: assignedThrough(indexed.columnsOf(shape.table), columns),
 				fires: firesOf(shape.kind),
 				capture: shape.kind === "capture",
+				locks: [],
 				walked: walkOutline(outline, { kind: "trigger", event, table: shape.table })
 			})
 		}
@@ -1487,7 +1516,7 @@ export const plannedGraph = (
 		...indexed.tables.keys(),
 		...indexed.reads.keys(),
 		...triggers.keys(),
-		...indexes.keys()
+		...locks.keys()
 	])
 	const functionsOf: Readonly<Record<string, PlannedFunction>> = Object.fromEntries(
 		[
@@ -1514,9 +1543,10 @@ export const plannedGraph = (
 							columns: t.columns,
 							fires: t.fires,
 							capture: t.capture,
-							reach: planned(t.walked)
+							reach: planned(t.walked),
+							locks: t.locks
 						})),
-						indexes: indexes.get(name) ?? 0
+						...defined(locks.get(name), `${name}, a relation the installation's statements make`)
 					}
 				] as const
 		)
