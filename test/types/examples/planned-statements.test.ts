@@ -33,7 +33,7 @@ const counted: ReadonlyMap<
 	string,
 	{ readonly statements: number; readonly probes: number } | "declared"
 > = new Map([
-	["auth gate signIn", { statements: 11, probes: 0 }],
+	["auth gate signIn", { statements: 8, probes: 0 }],
 	["billing cashier invoice", { statements: 6, probes: 0 }],
 	["billing cashier pay", { statements: 8, probes: 0 }],
 	["books bookkeeper record", { statements: 9, probes: 3 }],
