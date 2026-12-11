@@ -901,6 +901,17 @@ relative to the repository root; engine paths are under `packages/engine/src/`.
   (`test/pg/oracle/optimized/support.ts`).
 - **PAGE-COMPILE-FOLD.** `test/unit/page/compile.test.ts` holds the page compiler's refusal of a bounded heterogeneous
   union, which folds into `test/unit/page/total.test.ts`, and the file goes.
+- **CLOSURE-KEY-CEILING (measured, not a task).** A closure-keyed gate re-judges, per landing, a mean 42.2% of the
+  1,767 test modules over the 554 landings of 2026-12-10 (p50 62%, p90 85%; the runner's own walk, toolchain
+  runner/closure.ts walkOf, against LAND-AFFECTED's landed files). Splitting hubs cannot move it much: with all ten
+  most-loaded hubs (core/format.ts, sql/print.ts, core/causes.ts, sql/ast.ts, core/crossing.ts, plan/runtime.ts,
+  check/checker.ts, core/errors.ts, sql/bind.ts, ir/desc.ts) loaded by no test, it is 40.5%; with every engine facade
+  (plan/*.ts, index.ts) deleted and each importer loading the defining modules, 41.3%. The format split (cc94c104,
+  core/format-version.ts) took it from 43.1% to 42.2%. The cause is the tests, not the hubs: the median test module
+  loads 653 of the engine's 731 modules, so an edit anywhere in the compiler pipeline re-judges the roughly 1,100
+  modules that compile a schema. Only a key finer than a file closure goes below about 40%, and executed-function keys
+  measured equal to closure keys (hub top-level edits dominate). The scripts (closures, graph walk, share and
+  what-if simulations) are under ~/.cache/grizzle/research/hub-fanin/.
 - **WORLD-STATE-READ-CONNECTION.** The world-model suites' state check opens a superuser connection per step
   (`test/support/substrate/substrate.ts` `asSuperuserRead`), where one read connection per realization, its reads
   pipelined, would do.
