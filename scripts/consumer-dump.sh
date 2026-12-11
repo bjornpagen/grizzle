@@ -4,7 +4,7 @@
 #                                                                  a copy of qti-pie <qti-pie-sha> at grizzle <sha>,
 #                                                                  installed (the cutover's base: REPIN-5 44fb5e6d)
 #        consumer-dump.sh clone <from> <to> <to-sha> <workdir>     <to> as <from>, its grizzle moved to <to-sha>
-#        consumer-dump.sh generate <name> <workdir>                pantry's and ledger's migrations, generated anew
+#        consumer-dump.sh generate <name> <workdir>                every grizzle config's migrations, generated anew
 #        consumer-dump.sh diff <workdir>                           base's against new's
 # Each side is a plain copy (ext4 on both sides, so no reflink: `cp -a`); never git or jj in ~/Documents/qti-pie or
 # the copies, qti-pie's revision read from its .git files alone. A side's vendor/grizzle is set aside and replaced by
@@ -227,9 +227,33 @@ loginLimits() {
 	git -C $G show $1:packages/engine/src/program/workload/login.ts | grep -q 'export const loginConnections'
 }
 
-# grizzle d9f6874d (CONN-SLA): every login states its sla, login(base, name, roles, { connections, sla, workload }).
-loginSlas() {
-	git -C $G cat-file -e $1:packages/engine/src/core/sla.ts 2> /dev/null
+# grizzle d9f6874d (CONN-SLA): every login states its sla, login(base, name, roles, { connections, sla, workload }),
+# where qti-pie's checkout states none. restate-sla.mjs (TypeScript 5's parser) gives each login of the copy its own
+# row of SLAS by declared name, right after its connections; a login of no row fails the restate. Keyed by the tree: at
+# or after LOGIN_SLA.
+LOGIN_SLA=d9f6874d
+
+# configsOf <tree>: every grizzle config of a qti-pie tree, a package's grizzle.config.ts or grizzle.<name>.config.ts,
+# relative to the tree's root, in one order.
+configsOf() {
+	(cd $1 && find packages -mindepth 2 -maxdepth 2 \( -name 'grizzle.config.ts' -o -name 'grizzle.*.config.ts' \) | sort)
+}
+# configName <config>: its package's name, and for grizzle.<name>.config.ts that name after a dash (ledger-result).
+configName() {
+	local pkg file
+	pkg=$(basename $(dirname $1))
+	file=$(basename $1)
+	if [ $file = grizzle.config.ts ]; then echo $pkg; else file=${file#grizzle.}; echo $pkg-${file%.config.ts}; fi
+}
+# migrationsOf <tree> <config>: the migrations folder the config states, relative to the tree's root, read by loading the
+# config as grizzle generate does (its default export's `migrations`, relative to its package or absolute).
+migrationsOf() {
+	local dir
+	dir=$(cd $1/$(dirname $2) && node -e 'import(process.argv[1]).then((m) => { const d = m.default.migrations; if (typeof d !== "string" || d === "") process.exit(1); console.log(require("node:path").resolve(d)) }, () => process.exit(1))' $1/$2 2>/dev/null) || return 1
+	case $dir in
+	$1/*) echo ${dir#$1/} ;;
+	*) return 1 ;;
+	esac
 }
 
 # The qti-pie sources that declare a login, relative to its root.
@@ -524,13 +548,11 @@ restate() {
 			echo "restated $path: login(..., { connections: 20, workload })"
 		done || return 1
 	fi
-	# Each login's options state its sla where the grizzle takes it (core/sla.ts, grizzle d9f6874d); else the checkout's
-	# own: qti-pie's provisional values by login, a marked placeholder for the rest (restate-sla.py).
-	if { loginSlas $sha && ! loginSlas $QG; }; then
-		loginSources | while read -r path; do
-			python3 -I $H/restate-sla.py $C/$path || exit 1
-			echo "restated $path: login(..., { connections, sla, workload }) (restate-sla.py: provisional or placeholder)"
-		done || return 1
+	# Each login's options state its sla where the grizzle takes it (LOGIN_SLA); else the checkout's own files.
+	if newer $LOGIN_SLA $sha; then
+		ts=$(typescript5) || return 1
+		(cd $C && RESTATE_TS=$ts RESTATE_SHA=$(basename $Q) node $H/restate-sla.mjs $(loginSources)) || { echo "RESTATE-FAILED: restate-sla.mjs" >&2; return 1; }
+		echo "restated $(loginSources | wc -l) sources: login(..., { connections, sla, workload })"
 	fi
 	# Each clocked member's keys in its binding's entry, { unit, keys }, where the grizzle takes them so; else the
 	# checkout's own files.
@@ -609,48 +631,52 @@ generate)
 	W=$3
 	C=$W/${side:?}
 	failed=0
-	rm -f $W/$side-pantry.ok $W/$side-ledger.ok
-	[ -e $C/packages/pantry/migrations ] && rm -r -- $C/packages/pantry/migrations
-	if (cd $C/packages/pantry && node $C/vendor/grizzle/packages/grizzle/src/cli/bin.ts generate grizzle.config.ts --name cmp > $W/$side-pantry.log 2>&1) && [ -n "$(find $C/packages/pantry/migrations -type f 2>/dev/null | head -1)" ]; then
-		touch $W/$side-pantry.ok
-		echo "$side: pantry generated"
-	else
-		failed=1
-		echo "$side: PANTRY-FAILED, no migrations generated ($W/$side-pantry.log):"
-		tail -20 $W/$side-pantry.log | sed 's/^/    /'
-	fi
-	[ -e $C/packages/ledger/work/result-migrations ] && rm -r -- $C/packages/ledger/work/result-migrations
-	if (cd $C/packages/ledger && node $C/vendor/grizzle/packages/grizzle/src/cli/bin.ts generate grizzle.result.config.ts --name cmp > $W/$side-ledger.log 2>&1) && [ -n "$(find $C/packages/ledger/work/result-migrations -type f 2>/dev/null | head -1)" ]; then
-		touch $W/$side-ledger.ok
-		echo "$side: ledger generated"
-	else
-		failed=1
-		echo "$side: LEDGER-FAILED, no migrations generated ($W/$side-ledger.log):"
-		tail -20 $W/$side-ledger.log | sed 's/^/    /'
-	fi
+	rm -f $W/$side-*.ok $W/$side-*.dir
+	# Every grizzle config of the side's qti-pie, read from its tree (configsOf), each generated anew into the migrations
+	# folder the config itself states (migrationsOf), which is set aside first, so a package that gains a config is
+	# generated and compared without an edit here.
+	for config in $(configsOf $C); do
+		name=$(configName $config)
+		NAME=${name^^}
+		pkg=$(dirname $config)
+		if ! dir=$(migrationsOf $C $config); then
+			failed=1
+			echo "$side: $NAME-FAILED, its config states no migrations folder it could read ($config)"
+			continue
+		fi
+		[ -e $C/$dir ] && rm -r -- "${C:?}/$dir"
+		if (cd $C/$pkg && node $C/vendor/grizzle/packages/grizzle/src/cli/bin.ts generate $(basename $config) --name cmp > $W/$side-$name.log 2>&1) && [ -n "$(find $C/$dir -type f 2>/dev/null | head -1)" ]; then
+			echo $dir > $W/$side-$name.dir
+			touch $W/$side-$name.ok
+			echo "$side: $name generated"
+		else
+			failed=1
+			echo "$side: $NAME-FAILED, no migrations generated ($W/$side-$name.log):"
+			tail -20 $W/$side-$name.log | sed 's/^/    /'
+		fi
+	done
 	exit $failed
 	;;
 diff)
 	W=$2
 	failed=0
 	echo "qti-pie: base $(cut -d' ' -f3 $W/base.qti 2>/dev/null || echo UNKNOWN), new $(cut -d' ' -f3 $W/new.qti 2>/dev/null || echo UNKNOWN); grizzle: base $(cut -d' ' -f3 $W/base.grizzle 2>/dev/null), new $(cut -d' ' -f3 $W/new.grizzle 2>/dev/null)"
-	for config in pantry:packages/pantry/migrations ledger:packages/ledger/work/result-migrations; do
-		name=${config%%:*}
-		dir=${config#*:}
+	# Every config either side's tree holds (configsOf), so a config one side lacks is reported, never skipped.
+	for name in $({ configsOf $W/base; configsOf $W/new; } | while read -r config; do configName $config; done | sort -u); do
 		NAME=${name^^}
 		if [ ! -e $W/base-$name.ok ] || [ ! -e $W/new-$name.ok ]; then
 			failed=1
 			echo "$NAME-NOT-COMPARED: base generated: $([ -e $W/base-$name.ok ] && echo yes || echo NO), new generated: $([ -e $W/new-$name.ok ] && echo yes || echo NO); see $W/base-$name.log and $W/new-$name.log"
 			continue
 		fi
-		{ echo "# qti-pie base $(cut -d' ' -f3 $W/base.qti) new $(cut -d' ' -f3 $W/new.qti); grizzle base $(cut -d' ' -f3 $W/base.grizzle) new $(cut -d' ' -f3 $W/new.grizzle)"; diff -r $W/base/$dir $W/new/$dir; } > $W/$name.diff
+		{ echo "# qti-pie base $(cut -d' ' -f3 $W/base.qti) new $(cut -d' ' -f3 $W/new.qti); grizzle base $(cut -d' ' -f3 $W/base.grizzle) new $(cut -d' ' -f3 $W/new.grizzle)"; diff -r $W/base/$(cat $W/base-$name.dir) $W/new/$(cat $W/new-$name.dir); } > $W/$name.diff
 		st=$?
 		if [ $st -gt 1 ]; then
 			failed=1
 			echo "$NAME-NOT-COMPARED: diff exited $st"
 			continue
 		fi
-		echo "$NAME-DIFF $st $(wc -l < $W/$name.diff) lines, $(find $W/new/$dir -type f | wc -l) files"
+		echo "$NAME-DIFF $st $(wc -l < $W/$name.diff) lines, $(find $W/new/$(cat $W/new-$name.dir) -type f | wc -l) files"
 	done
 	exit $failed
 	;;

@@ -45,6 +45,7 @@
 		"scripts/consumer-dump/restate-logic.mjs",
 		"scripts/consumer-dump/restate-role.mjs",
 		"scripts/consumer-dump/restate-unit.mjs",
+		"scripts/consumer-dump/restate-sla.mjs",
 		"oxlint.ast.config.ts",
 		// The runner config, which toolchain-test loads by its path at the package root, and the test modules it includes.
 		"test.config.ts",
