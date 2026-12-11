@@ -17,7 +17,13 @@ import { codePoints, unicodeLower } from "@bjornpagen/grizzle-text/text"
 import type { GeneratedRule } from "#compiler/core/causes.ts"
 import type { ExprId } from "#compiler/core/ids.ts"
 import { isNfc, nfcAlphabet } from "#compiler/core/text.ts"
-import type { ScalarExpr } from "#compiler/ir/expr.ts"
+import {
+	type ExprValue,
+	ExprValues,
+	type PatternTable,
+	type ScalarExpr
+} from "#compiler/ir/expr.ts"
+import { matchFlags } from "#compiler/ir/pattern.ts"
 import { baseOf, checksNfc, type ScalarType, textOf, textPatterns } from "#compiler/ir/scalar.ts"
 import { nativeOp, type NativeFn } from "#compiler/scalar/compute/registry.ts"
 import { spelling } from "#compiler/scalar/compute/spelling.ts"
@@ -438,16 +444,75 @@ const storedVerdict = (
 }
 
 /**
+ * The shape of the language of a Text.matches pattern operand's every value (ExprSpecOver `match`'s PatternTable): a
+ * value matches one of them, so the union of each pattern's own, its alphabet and edges as its anchors read them.
+ */
+const patternShape = (table: PatternTable, patterns: PatternAutomata): TextShape => {
+	const nodes = table.map(
+		(value) => patterns.parse({ source: value.spelling, flags: matchFlags }).node
+	)
+	const live = nodes.flatMap((n) => (n.kind === "never" ? [] : [n]))
+	return shaped(
+		union(live.map((n) => alphabetOf(n))),
+		union(live.map((n) => edgeOf(n, "start").set)),
+		union(live.map((n) => edgeOf(n, "end").set)),
+		live.some((n) => edgeOf(n, "start").empty),
+		proved
+	)
+}
+
+/** Two shapes of one value: what each says of it, the verdict the first's (the value's own) where the meet proves none. */
+const meet = (a: TextShape, b: TextShape): TextShape =>
+	shaped(
+		intersection(a.alphabet, b.alphabet),
+		intersection(a.first, b.first),
+		intersection(a.last, b.last),
+		a.empty && b.empty,
+		a.nfc
+	)
+
+/**
+ * What a cond's predicate establishes of the texts it matches where it holds (a Logic.when of Text.matches lowers so,
+ * its parameter its subject restated): each text subject of a Text.matches the predicate is, or a conjunct of it is, met
+ * with its pattern's shape (patternShape), by the value the subject computes (ir/expr.ts ExprValues), which its every
+ * restatement in the branch computes too; nothing for any other predicate.
+ */
+const matchedShapes = (
+	predicate: ScalarExpr,
+	of: (e: ScalarExpr) => TextShape,
+	patterns: PatternAutomata,
+	values: ExprValues
+): ReadonlyMap<ExprValue, TextShape> => {
+	if (predicate.kind !== "op") {
+		return new Map()
+	}
+	if (predicate.form === "match") {
+		const subject = predicate.args.find((a) => isText(a.type)) ?? defect("a match's text operand")
+		return new Map([
+			[values.of(subject), meet(of(subject), patternShape(predicate.patterns, patterns))]
+		])
+	}
+	const op = nativeOp(predicate.op) ?? defect("the native node of an operation a term names")
+	return op.fn === "and"
+		? new Map(predicate.args.flatMap((a) => [...matchedShapes(a, of, patterns, values)]))
+		: new Map()
+}
+
+/**
  * The shape of each text term of a generation (TextShape), each node's computed once over its operands' (a term is a
  * DAG): a stored, written or closed value by its type (typeShape), a variant's field by its type and the verdict of
  * the variant it reads (storedVerdict), a literal by its value, a cond's and a case
  * analysis's by their arms, a coercion by its operand, a native operation by its rule (operationShape), and a declared
  * function's value, which PostgreSQL alone computes, unproved.
  */
-const textShapes = (patterns: PatternAutomata): ((e: ScalarExpr) => TextShape) => {
+const textShapes = (
+	patterns: PatternAutomata,
+	values: ExprValues,
+	guarded: ReadonlyMap<ExprValue, TextShape>
+): ((e: ScalarExpr) => TextShape) => {
 	const shapes = new Map<ExprId, TextShape>()
 	const of = (e: ScalarExpr): TextShape => {
-		const known = shapes.get(e.id)
+		const known = shapes.get(e.id) ?? guarded.get(values.of(e))
 		if (known !== undefined) {
 			return known
 		}
@@ -468,8 +533,14 @@ const textShapes = (patterns: PatternAutomata): ((e: ScalarExpr) => TextShape) =
 			}
 			case "literal":
 				return e.value.kind === "text" ? literalShape(e.value.value) : typeShape(e.type, patterns)
-			case "cond":
-				return joined([of(e.args[1]), of(e.args[2])])
+			case "cond": {
+				const matched = matchedShapes(e.args[0], of, patterns, values)
+				const onTrue =
+					matched.size === 0
+						? of(e.args[1])
+						: textShapes(patterns, values, new Map([...guarded, ...matched]))(e.args[1])
+				return joined([onTrue, of(e.args[2])])
+			}
 			case "cases": {
 				const [, ...arms] = e.args
 				return joined(arms.map(of))
@@ -510,6 +581,6 @@ export const generatedNfcRule = (
 	term: ScalarExpr,
 	patterns: PatternAutomata
 ): GeneratedRule | undefined => {
-	const nfc = storedVerdict(declared, term, textShapes(patterns))
+	const nfc = storedVerdict(declared, term, textShapes(patterns, new ExprValues(), new Map()))
 	return nfc.kind === "proved" ? undefined : { kind: "notNfc", operation: nfc.operation }
 }

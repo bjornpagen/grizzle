@@ -17,7 +17,11 @@
  */
 
 import * as Result from "@bjornpagen/grizzle-text/base/result"
+import { boundaryBefore } from "@bjornpagen/grizzle-text/nfc"
+import { within } from "@bjornpagen/grizzle-text/regex/charset"
 import { inclusion } from "@bjornpagen/grizzle-text/regex/inclusion"
+import { parsePattern } from "@bjornpagen/grizzle-text/regex/parse"
+import { alphabetOf } from "@bjornpagen/grizzle-text/regex/source"
 import type { Reached } from "@bjornpagen/testing/features"
 import { element, finite } from "@bjornpagen/testing/gen"
 import { type Case as CaseOf, property, ReplayToken } from "@bjornpagen/testing/property"
@@ -149,8 +153,27 @@ export const aGuardOverATransformedTextProvesAPartialOperationExactlyWhenTheTran
 					refused(checked, "ResourceBound", label)
 					return
 				}
+				/**
+				 * A refined value the compile cannot prove in NFC (check/nfc.ts) is refused as notNfc once its cast is
+				 * admitted: never where the guard's pattern holds stable starters alone, which the proof reads off the
+				 * guard (a translation of 0 to A of any text under ^ ?[0-9]+ ?$ is admitted), and where it admits a
+				 * combining mark only as an included cast would be admitted.
+				 */
+				const notNfc =
+					!checked.ok &&
+					checked.error.reason._tag === "GeneratedRefused" &&
+					checked.error.reason.rule.kind === "notNfc"
+				if (notNfc) {
+					const guard = parsePattern(c.guard, "u")
+					assert.ok(
+						guard.ok &&
+							guard.value.kind !== "never" &&
+							!within(alphabetOf(guard.value), boundaryBefore),
+						`${label}: a guard of stable starters alone proves the value in NFC`
+					)
+				}
 				assert.equal(
-					checked.ok,
+					checked.ok || notNfc,
 					verdict === "included",
 					`${label}, ${checked.ok ? "admitted" : checked.error.message}`
 				)
@@ -166,6 +189,12 @@ export const aGuardOverATransformedTextProvesAPartialOperationExactlyWhenTheTran
 				original: "!typed.ok",
 				replacement: "typed.ok",
 				why: "Operator mutant d2966aee28 at packages/engine/src/scalar/compute/evaluate.ts:1325 in admitLiteral: `!typed.ok` becomes `typed.ok`; the property fails (the census, lane TESTPOLICY2)."
+			},
+			{
+				file: "packages/engine/src/check/nfc.ts",
+				original: "\t\t\t\t\tmatched.size === 0\n",
+				replacement: "\t\t\t\t\ttrue\n",
+				why: "The NFC proof reads no when-guard, so a translation of 0 to A of any text under ^ ?[0-9]+ ?$, every value digits, is refused as notNfc."
 			}
 		]
 	})
@@ -318,11 +347,19 @@ export const aTransformedTextsByteBoundAdmitsACastIntoABoundedTextExactlyWhenThe
 							return
 						}
 					} else {
-						assert.equal(
-							checked.ok,
-							verdict === "included" && longest <= bytes,
-							`${judged}, ${checked.ok ? "admitted" : checked.error.message}`
-						)
+						/**
+						 * A concatenation's language is any text within its bytes in this model (stepped), coarser than the
+						 * analysis's, which may know every value fits where the model refutes (x || x over a language of the
+						 * empty text alone): there an admission is held to the chain's images below.
+						 */
+						const concatenating = Arr.some(c.steps, (step) => step.kind === "concat")
+						if (!(concatenating && checked.ok && verdict === "refuted")) {
+							assert.equal(
+								checked.ok,
+								verdict === "included" && longest <= bytes,
+								`${judged}, ${checked.ok ? "admitted" : checked.error.message}`
+							)
+						}
 						/**
 						 * A collapse's language is its candidate within the operand's bound (scalar/regex/whitespace.ts
 						 * collapseSources), no two spaces together, whose longest member within a long bound the analysis may
@@ -379,6 +416,14 @@ export const aTransformedTextsByteBoundAdmitsACastIntoABoundedTextExactlyWhenThe
 			name: "each step's language as README states it, its bytes by a dynamic program over counts of characters and bytes, inclusion in the target, and the chain evaluated by hand on the host"
 		},
 		kept: [
+			{
+				token: ReplayToken(
+					"test/unit/compute/transformed-guard.test.ts#aTransformedTextsByteBoundAdmitsACastIntoABoundedTextExactlyWhenTheBoundItsOperationsProveAndTheirLanguageFitIt:-:0.1.1.8.0.0.5.0.1.0.0.0"
+				),
+				reason:
+					"x || x over the texts of e acute within one byte, the empty text alone, cast into a text of no capital within one byte: every value fits and the analysis admits it, where the model's concatenation, any text within two bytes, refutes it",
+				since: "2026-12-11"
+			},
 			{
 				token: ReplayToken(
 					"test/unit/compute/transformed-guard.test.ts#aTransformedTextsByteBoundAdmitsACastIntoABoundedTextExactlyWhenTheBoundItsOperationsProveAndTheirLanguageFitIt:-:1.5.0.0.0.1.2.0.0.0.0"

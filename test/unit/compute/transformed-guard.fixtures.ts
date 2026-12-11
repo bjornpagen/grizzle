@@ -25,7 +25,7 @@ import { SourceLoc } from "#compiler/core/loc.ts"
 import { workloadExtension } from "#compiler/physical/access/extension.ts"
 import { workload } from "#compiler/program/workload/value.ts"
 import { Logic, Num, Text, Type } from "#compiler/public/compute.ts"
-import { bool, float8, int4, sha256 } from "#compiler/public/fields.ts"
+import { bool, float8, int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { derived, relation, schema } from "#compiler/public/schema.ts"
 import { numericText, float8Text, lexicalForm, str } from "#compiler/public/text.ts"
@@ -275,17 +275,7 @@ export const relationOf = (c: Case) =>
 			case "refined": {
 				const Target = regexField<string>(c.operation.target, [])
 				return {
-					n: generatedField(
-						sha256,
-						computeCore.sha256(
-							computeCore.when(
-								computeCore.matches(subject, computeCore.pattern(c.guard)),
-								(x: unknown) => computeCore.cast(x, Target),
-								computeCore.literal(Target, "")
-							)
-						),
-						[]
-					)
+					n: guarded(Target, (x) => computeCore.cast(x, Target), computeCore.literal(Target, ""))
 				}
 			}
 		}
