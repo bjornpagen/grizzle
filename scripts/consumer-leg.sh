@@ -16,6 +16,11 @@
 # own in grizzle.slice, grizzle-consumer-leg-<consumer>-<the commit's first 8 hex digits>-<this run's pid>, Type=exec
 # and MemoryMax=24G, the consumers at once; each config's verdict prints as its consumer's unit ends: pass, or FAIL and
 # the end of its log. A consumer's copy is deleted once every config passed and kept for reading when one fails.
+# A consumer's configs are restated to the grizzle commit's required settings where the consumer's commit predates them
+# (restateConfig, below): each restate rewrites the copy alone and names its value per consumer, never a default, and a
+# config a restate cannot rewrite fails its consumer loudly, as a config grizzle refuses does: no consumer's leg passes
+# or compares without every config generated. Each config's generated folders are kept beside its log
+# (out-<consumer>-<config>/), so two legs' outputs diff (`diff -r`).
 # Logs: ${XDG_STATE_HOME:-~/.local/state}/grizzle-consumer-leg/<UTC start>/. Copies and grizzle trees:
 # ${XDG_CACHE_HOME:-~/.cache}/grizzle-consumer-leg, a cache made again when missing. It exits 1 when any config fails.
 set -u
@@ -88,6 +93,29 @@ leg() {
 				rsync -a --delete --exclude=/.consumer-gitlinks "$tree/" "$vendored/" || exit 3
 			done
 			echo "consumer $consumer $sha, grizzle $commit laid over: $grizzles" > .consumer-provenance
+			# restateConfig <config>: the config in the settings the grizzle commit requires (cli/errors.ts names each
+			# required setting) that the consumer'"'"'s commit predates. planAdvice (grizzle 5b036a3f): whether the database
+			# loads pg_plan_advice, stated per consumer, each one'"'"'s production host: qti-pie on PlanetScale and metis,
+			# which vendors qti-pie'"'"'s and den'"'"'s configs, "absent". A consumer of no stated value, or a config with no
+			# rolePrefixBytes line to state it after, fails.
+			restateConfig() {
+				local config=$1 advice
+				grep -q "^	\"planAdvice\",\$" "$tree/packages/grizzle/src/cli/errors.ts" || return 0
+				grep -q "planAdvice:" "$config" && return 0
+				case $consumer in
+				qti-pie | metis) advice=absent ;;
+				*)
+					echo "RESTATE-FAILED $consumer $config: no planAdvice is stated for $consumer"
+					return 1
+					;;
+				esac
+				perl -pi -e "s/^(\\s*)(rolePrefixBytes: .*,)\$/\$1\$2\n\$1planAdvice: \"$advice\",/" "$config" || return 1
+				grep -q "planAdvice: \"$advice\"," "$config" || {
+					echo "RESTATE-FAILED $consumer $config: no rolePrefixBytes line to state planAdvice after"
+					return 1
+				}
+				echo "restated $consumer $config: planAdvice \"$advice\""
+			}
 			# Every config the tree holds, outside node_modules and its vendored grizzles (their own test configs).
 			prune=()
 			for vendored in $grizzles; do prune+=(-path "./$vendored" -prune -o); done
@@ -99,6 +127,11 @@ leg() {
 			while read -r config; do
 				dir=$(dirname "$config")
 				label=$(echo "$config" | tr / _)
+				if ! restateConfig "$config" > "$logs/gen-$consumer-$label.log" 2>&1; then
+					echo "$config: restate failed" >> "$logs/$consumer.verdicts"
+					failed=1
+					continue
+				fi
 				find "$dir" -maxdepth 5 -name node_modules -prune -o -name snapshot.json -print | while read -r snapshot; do
 					folder=$(dirname "$snapshot")
 					mkdir -p .leg-aside && mv "$folder" ".leg-aside/$(echo "$folder" | tr / _)"
@@ -106,8 +139,12 @@ leg() {
 				mkdir -p "$logs/xdg-$consumer-$label"
 				(cd "$dir" && XDG_CACHE_HOME="$logs/xdg-$consumer-$label" node --disable-proto=delete \
 					"$work/$(echo "$grizzles" | head -1)/packages/grizzle/src/cli/bin.ts" generate "$(basename "$config")" --name leg) \
-					> "$logs/gen-$consumer-$label.log" 2>&1 < /dev/null
+					>> "$logs/gen-$consumer-$label.log" 2>&1 < /dev/null
 				status=$?
+				find "$dir" -maxdepth 5 -name node_modules -prune -o -name snapshot.json -print | while read -r snapshot; do
+					folder=$(dirname "$snapshot")
+					mkdir -p "$logs/out-$consumer-$label" && cp -r "$folder" "$logs/out-$consumer-$label/$(echo "$folder" | tr / _)"
+				done
 				echo "$config: exit $status" >> "$logs/$consumer.verdicts"
 				[ "$status" -eq 0 ] || failed=1
 			done < "$logs/$consumer.configs"
