@@ -3455,14 +3455,14 @@ export const addRules = (
 					}
 				])
 			},
-			of: (unit, at, keyed) => {
+			of: (unit, order, keyed) => {
 				const probes = foundingProbesOf(b, unit)
 				const keys = mapNonEmpty(probes.keys, (type, j) => ({
-					name: `__keys${at}_${j + 1}`,
+					name: `__keys${order}_${j + 1}`,
 					type: arrayTypeOf(type)
 				}))
 				const took = mapNonEmpty(probes.keys, (type, j) => ({
-					name: `__took${at}_${j + 1}`,
+					name: `__took${order}_${j + 1}`,
 					type: arrayTypeOf(type)
 				}))
 				const sources = part.deltas.flatMap((d) => {
