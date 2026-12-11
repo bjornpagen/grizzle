@@ -282,9 +282,32 @@ export const theWorldsModelsMigrationFoldersDraftsAFoldersFilesInTheOrderAndNumb
 					reason:
 						"alpha's query view over Org, whose arms deliver id as Id, a uuid cast to the domain, and plan as Plan, an int4 cast to the domain, read by id and plan: the access index it asks keys Org by both casts, and the index plan read a cast's target as text with no byte bound, an UnrepresentableKey at generate, where each domain's base is fixed-width (physical/indexes/coverage.ts computedDatum; seed 0xa62b7dce, case 47; lane RED-C)",
 					since: "2026-12-02"
+				},
+				{
+					token: ReplayToken(
+						"test/unit/world-model/step.test.ts#theWorldsModelsMigrationFoldersDraftsAFoldersFilesInTheOrderAndNumberGrizzlesGenerateDraftsThem:-:0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1dru.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.47u.bv"
+					),
+					reason:
+						"alpha, which wrote nothing, writes Doc and Note in the next installation: Doc, mutable, is now updated in place, and its owner, a field no index reads, may change there, so its table gains storage of its own, ALTER TABLE ... SET (fillfactor = 49), which generate drafts in a Structure file of that statement alone (physical/ddl/fill.ts, since a6bd7d35), where the model knew no table storage and drafted Indexes and Publish only (seed 0x1dee948c, case 277); the model reads each installation's table storage off its compile now (compiled.ts tableStorageChanges; lane MIGRATE-PHASES)",
+					since: "2026-12-10"
+				},
+				{
+					token: ReplayToken(
+						"test/unit/world-model/step.test.ts#theWorldsModelsMigrationFoldersDraftsAFoldersFilesInTheOrderAndNumberGrizzlesGenerateDraftsThem:-:0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.1.0.0.xr2.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.fzy.0.1"
+					),
+					reason:
+						"a second folder whose next installation gives a table storage of its own, which generate drafts alone in a Structure file where the model drafted Indexes and Publish only (main's census at df73a773); passes since the model reads each installation's table storage off its compile (compiled.ts tableStorageChanges; lane MIGRATE-PHASES)",
+					since: "2026-12-11"
 				}
 			],
 			kills: [
+				{
+					file: "packages/engine/src/deploy/diff/diff.ts",
+					original:
+						'\t\t\t\tif (before === "anew") {\n\t\t\t\t\tthis.sql(this.storedNext(v.table) ? "structure.views" : storageSlot, o.ddl)\n',
+					replacement: '\t\t\t\tif (before === "anew") {\n',
+					why: "Table storage anew drafts nothing: generate drafts no Structure file for Doc's new fill, where the model reads the fill off the next installation's compile and drafts one (kept, seed 0x1dee948c); this property fails."
+				},
 				{
 					file: "test/support/worlds/model/session/migrate.ts",
 					original: "\t\trenamed.length > 0 ||\n",

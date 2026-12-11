@@ -312,6 +312,35 @@ export const indexChanges = (
 	}
 }
 
+/**
+ * The table storage a folder from `from` to `to` sets and resets: each table's storage parameters are derived from its
+ * row's widths and the indexes and writes the compile plans (physical/ddl/fill.ts addTableStorage), which the model has
+ * no layout of its own to restate, so it reads each installation's tableStorage objects as it reads its indexes
+ * (createdIndexes). One `to` holds that `from` holds under no record alike, storage anew or another, is `set` in
+ * Structure; one `from` holds that `to` does not is `reset` among Publish's removals (deploy/diff/diff.ts, a
+ * tableStorage's create and its drop).
+ */
+export const tableStorageChanges = (
+	from: InstallSpec,
+	to: InstallSpec
+): { readonly set: boolean; readonly reset: boolean } => {
+	const storage = (install: InstallSpec) =>
+		Arr.filter(compiledOf(install).installation.manifest.objects, (o) => o.kind === "tableStorage")
+	const before = storage(from)
+	const after = storage(to)
+	return {
+		set: Arr.some(
+			after,
+			(now) =>
+				!Arr.some(
+					before,
+					(was) => was.ident === now.ident && sameRecord({ ddl: recordedDdl(was) }, now)
+				)
+		),
+		reset: Arr.some(before, (was) => !Arr.some(after, (now) => now.ident === was.ident))
+	}
+}
+
 /** Each installation's maintenance indexes (maintenanceIndexes), by its laws' places among its base's laws, read once
  * per value. */
 const maintenance = new WeakMap<InstallSpec, ReadonlyArray<ReadonlyArray<string>>>()

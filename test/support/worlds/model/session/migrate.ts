@@ -15,6 +15,7 @@ import {
 	unalterableLogin
 } from "#test/support/worlds/model/session/catalog.ts"
 import {
+	tableStorageChanges,
 	indexChanges,
 	maintenanceIndexes,
 	standingGrants
@@ -400,10 +401,13 @@ const draftedFiles = (from: InstallSpec, to: InstallSpec): ReadonlyArray<FolderF
 		)
 	})
 	const worlds = changesWorlds(from, to)
+	/** The table storage the folder sets, each in Structure, and resets, each among Publish's removals (compiled.ts
+	 * tableStorageChanges): a relation some served write newly updates in place, say, gains a fill. */
+	const storage = tableStorageChanges(from, to)
 	/** The laws Structure adds NOT VALID: every one built on a relation that may hold rows, but a containment into a key
 	 * this folder attaches, which Publish adds once the key is (intoAttached). */
 	const addedNotValid = Arr.filter(notValid, (law) => !intoAttached(law))
-	const structure = worlds || gains || addedNotValid.length > 0 || rosterChanged
+	const structure = worlds || gains || addedNotValid.length > 0 || rosterChanged || storage.set
 	const builtConcurrently = Arr.some(built, (i) => held(i.relation))
 	const dropped = droppedIndexes.length > 0
 	const indexes =
@@ -448,6 +452,7 @@ const draftedFiles = (from: InstallSpec, to: InstallSpec): ReadonlyArray<FolderF
 	const concurrent = attachesKeys || builtConcurrently
 	const removes =
 		dropped ||
+		storage.reset ||
 		servedAnew ||
 		Arr.some(was.relations, (r) => !Arr.some(now.relations, (x) => x.name === r.name)) ||
 		Arr.some(was.laws, (law) => !Arr.some(now.laws, (x) => samePlain(x, law)))
