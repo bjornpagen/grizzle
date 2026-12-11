@@ -75,6 +75,7 @@ import {
 import { printExpr } from "#compiler/sql/print.ts"
 import { identityHooks, Transform } from "#compiler/sql/transform.ts"
 import { installedTypes } from "#compiler/sql/type-schemas.ts"
+import { writtenSublink } from "#compiler/sql/written.ts"
 
 /**
  * The stem of the name of a delta of each side (identity.ruleDelta): the side of what a transaction adds is `news` and
@@ -368,7 +369,7 @@ export const captured = (
 ): PlStatement => {
 	const [rows, ...other] = read
 	const unchanged = other.map((o) =>
-		notExists(
+		notExists(writtenSublink, () =>
 			simpleSelect(
 				[],
 				[{ kind: "transition", table: o, alias: "r2" }],

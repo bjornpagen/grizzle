@@ -1,5 +1,4 @@
 import { mapNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
-import { isOperandBinding } from "#compiler/lower/conservative/expr/total.ts"
 import {
 	type Among,
 	type CoreProjection,
@@ -14,6 +13,7 @@ import {
 } from "#compiler/sql/ast.ts"
 import { col, derived } from "#compiler/sql/build.ts"
 import { namedQuery, type NameOrigin, type NameSupply } from "#compiler/sql/naming.ts"
+import { isOperandBinding } from "#compiler/sql/operands.ts"
 import { identityHooks, transformExpr, transformSelect } from "#compiler/sql/transform.ts"
 
 /** Whether an expression holds a call over many rows of a kind in `kinds`, anywhere, inside a subquery of it too. */

@@ -1,5 +1,5 @@
 import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
-import type { Expr, FromItem, OperandSelect, OrderItem } from "#compiler/sql/ast.ts"
+import type { Expr, FromItem, OperandSelect, OrderItem, SublinkScope } from "#compiler/sql/ast.ts"
 import {
 	asc,
 	binary,
@@ -7,6 +7,7 @@ import {
 	lit,
 	rowCount,
 	simpleSelect,
+	subquery,
 	target,
 	types
 } from "#compiler/sql/build.ts"
@@ -44,16 +45,20 @@ const walks: { readonly [C in ProbeCut]: (order: Expr) => OrderItem } = {
 	">=": asc
 }
 
-/** The probe's scalar subquery (`OrderedProbe`). */
-export const orderedProbe = (p: OrderedProbe): Expr => {
-	const read: OperandSelect = {
-		...simpleSelect(
-			[target(p.take)],
-			[p.from],
-			[...p.prefix, binary(p.cut.op, p.order, p.cut.bound)]
-		),
-		orderBy: [walks[p.cut.op](p.order)],
-		limit: rowCount(lit.int(1, types.bigint))
-	}
-	return { kind: "subquery", query: read }
-}
+/** The probe's scalar subquery, the probe (`OrderedProbe`) `build` makes in the scope inside it (sql/ast.ts SublinkScope). */
+export const orderedProbe = <S extends SublinkScope>(
+	inside: S,
+	build: (inside: S) => OrderedProbe
+): Expr =>
+	subquery(inside, (within): OperandSelect => {
+		const p = build(within)
+		return {
+			...simpleSelect(
+				[target(p.take)],
+				[p.from],
+				[...p.prefix, binary(p.cut.op, p.order, p.cut.bound)]
+			),
+			orderBy: [walks[p.cut.op](p.order)],
+			limit: rowCount(lit.int(1, types.bigint))
+		}
+	})

@@ -23,6 +23,7 @@ import {
 	extendEnv,
 	headingTargets,
 	type LowerContext,
+	type SublinkContext,
 	namedMap,
 	nodeLabel,
 	noRestriction,
@@ -146,9 +147,8 @@ export const existenceTest = (
 			)
 		)
 	}
-	const witness: Witness = (condition) => {
+	const witness: Witness = (inside, condition) => {
 		if (at === undefined) {
-			const inside = cx.inSublink()
 			const right = inside.source(node.right, rightEnv)
 			return simpleSelect(one, [right.item], condition(inside, right.map, noPair))
 		}
@@ -157,7 +157,6 @@ export const existenceTest = (
 			pair: p,
 			entry: { column: p.right, value: equalTo(columnIn(left.map, p.left)) }
 		}))
-		const inside = cx.inSublink()
 		const placed = place(
 			inside,
 			node.right,
@@ -170,12 +169,12 @@ export const existenceTest = (
 				(e) => e.pair.left === p.left && e.pair.right === p.right && placed.held.includes(e.entry)
 			)
 		const right = inside.source(node.right, placed.env)
-		const heading = cx.narrowing.heading(node.right)
+		const heading = inside.narrowing.heading(node.right)
 		return withLeading(
 			simpleSelect(
 				one,
 				[
-					cx.wrap(
+					inside.wrap(
 						headingRead(heading, right.map, right.item, condition(inside, right.map, held), []),
 						heading,
 						{ kind: "node", node: node.id }
@@ -322,8 +321,8 @@ const atLeftKeys = (
 		carried
 	)
 	const l = heldRead(cx, node.left, leftCte)
-	const witness: Witness = (condition) => {
-		const r = heldRead(cx, node.right, rightCte)
+	const witness: Witness = (inside, condition) => {
+		const r = heldRead(inside, node.right, rightCte)
 		const at = namedMap(
 			r.alias,
 			carried.map((name, i) => ({
@@ -335,9 +334,9 @@ const atLeftKeys = (
 			}))
 		)
 		const own = read.map((name) =>
-			cx.equal(columnType(node.heading, name), columnIn(at, name), columnIn(l.map, name))
+			inside.equal(columnType(node.heading, name), columnIn(at, name), columnIn(l.map, name))
 		)
-		return simpleSelect(one, [r.item], [...condition(cx.inSublink(), r.map, noPair), ...own])
+		return simpleSelect(one, [r.item], [...condition(inside, r.map, noPair), ...own])
 	}
 	return withLeading(
 		select(testedSet(cx, node, l.map, [l.item], existenceOf(cx, env, node, l.map, witness), [])),
@@ -562,12 +561,13 @@ const splitOf = (node: NodeOf<"SemiJoin">): Split | undefined => {
 }
 
 /**
- * The query of a semi- or anti-join's right side inside its EXISTS, under the conditions `condition` gives over the
- * right side's columns `right`, lowered by `inside`, the context the right side is lowered in, but the pairs the right
- * side holds itself (`held`).
+ * The query of a semi- or anti-join's right side inside its EXISTS, lowered by `inside`, the scope inside it
+ * (SublinkContext), under the conditions `condition` gives over the right side's columns `right`, but the pairs the
+ * right side holds itself (`held`).
  */
 export type Witness = (
-	condition: (inside: LowerContext, right: ColumnMap, held: HeldPair) => ReadonlyArray<Expr>
+	inside: SublinkContext,
+	condition: (inside: SublinkContext, right: ColumnMap, held: HeldPair) => ReadonlyArray<Expr>
 ) => OperandSelect
 
 /**
@@ -601,35 +601,36 @@ export const existenceOf = (
 ): Expr => {
 	const over =
 		(parts: ReadonlyArray<ScalarExpr>) =>
-		(inside: LowerContext, right: ColumnMap, held: HeldPair): ReadonlyArray<Expr> =>
-			conditionAt(inside, env, node, left, right, parts, held)
+		(inside: SublinkContext): OperandSelect =>
+			witness(inside, (within, right, held) =>
+				conditionAt(within, env, node, left, right, parts, held)
+			)
 	if (node.kind === "AntiJoin") {
-		return notExists(witness(over(node.on)))
+		return notExists(cx.inSublink(), over(node.on))
 	}
 	if (node.kind === "MarkJoin") {
-		return exists(witness(over(node.on)))
+		return exists(cx.inSublink(), over(node.on))
 	}
 	const split = splitOf(node)
 	if (split === undefined) {
-		return exists(witness(over(node.on)))
+		return exists(cx.inSublink(), over(node.on))
 	}
 	const outside = extendEnv(env, [[node.left.id, left]])
-	const reading = witness((inside, right, held) => {
-		const scope = extendEnv(env, [
-			[node.left.id, left],
-			[node.right.id, right]
-		])
-		return node.on.flatMap((e, at) =>
-			at === split.at
-				? [or(mapNonEmpty(split.reading, (d) => lowerExpr(inside, d, scope)))]
-				: conditionAt(inside, env, node, left, right, [e], held)
-		)
-	})
-	const rest = witness(over(node.on.filter((_, at) => at !== split.at)))
-	return or([
-		exists(reading),
-		and([or(mapNonEmpty(split.apart, (d) => lowerExpr(cx, d, outside))), exists(rest)])
-	])
+	const reading = exists(cx.inSublink(), (inside) =>
+		witness(inside, (within, right, held) => {
+			const scope = extendEnv(env, [
+				[node.left.id, left],
+				[node.right.id, right]
+			])
+			return node.on.flatMap((e, at) =>
+				at === split.at
+					? [or(mapNonEmpty(split.reading, (d) => lowerExpr(within, d, scope)))]
+					: conditionAt(within, env, node, left, right, [e], held)
+			)
+		})
+	)
+	const rest = exists(cx.inSublink(), over(node.on.filter((_, at) => at !== split.at)))
+	return or([reading, and([or(mapNonEmpty(split.apart, (d) => lowerExpr(cx, d, outside))), rest])])
 }
 
 /**

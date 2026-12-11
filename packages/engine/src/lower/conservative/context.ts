@@ -6,6 +6,7 @@ import {
 	type NonEmptyReadonlyArray
 } from "@bjornpagen/grizzle-text/base/nonempty"
 import { clockInstant } from "#compiler/check/clock.ts"
+import { nominal } from "#compiler/core/brand.ts"
 import { refuseWith } from "#compiler/core/canonical.ts"
 import type { ApproximateGap, LoweringFault, LoweringGap } from "#compiler/core/causes.ts"
 import { type BorrowLock, type LockFact, sameLock } from "#compiler/core/certificate.ts"
@@ -90,12 +91,14 @@ import {
 	type Select,
 	type SelectCore,
 	type SetCore,
+	type SublinkScope,
 	type Target,
 	transactionInstant,
 	ctesBefore,
 	type With
 } from "#compiler/sql/ast.ts"
 import {
+	amongInside as amongOf,
 	baseCheck,
 	col,
 	columnDefinition,
@@ -1251,6 +1254,16 @@ const firstStart = (options: ConservativeOptions): NameSupplyStart =>
 		: freshNames
 
 /**
+ * A lowering's scope inside a sub-link (sql/ast.ts SublinkScope), which LowerContext inSublink alone returns: every
+ * sub-link a lowering builds takes its query through one, so no query lowered outside the sub-link, whose WITH would be
+ * derived again at each row the sub-link is read at, stands in one.
+ */
+export type SublinkContext = LowerContext & SublinkScope
+
+/** LowerContext inSublink's mint of its SublinkContext. */
+const inSublinkScope = nominal<LowerContext, SublinkContext>()
+
+/**
  * The state one conservative lowering threads through its per-kind plug-ins.
  *
  * Every node lowers to a query whose output columns are the node's heading, position by position (a zero-column
@@ -1360,9 +1373,15 @@ export class LowerContext {
 			: { kind: "inSublink" }
 	}
 
-	/** The scope of a subquery expression (EXISTS) of the query being lowered. */
-	inSublink(): LowerContext {
-		return this.#within({ ...this.#scope, sublinkDepth: this.#scope.sublinkDepth + 1 })
+	/**
+	 * The scope inside a sub-link (EXISTS, a scalar sub-query, an ARRAY) of the query being lowered (SublinkContext): the
+	 * one context a sub-link builder (sql/build.ts exists, notExists, subquery, arrayInside, amongInside) builds its query in, whose
+	 * query opens no WITH of its own (openCtes).
+	 */
+	inSublink(): SublinkContext {
+		return inSublinkScope(
+			this.#within({ ...this.#scope, sublinkDepth: this.#scope.sublinkDepth + 1 })
+		)
 	}
 
 	/** The scope of a recursion's term, whose SelfRef scans `cte`, its columns paired with the state columns. */
@@ -2166,19 +2185,21 @@ export const restrictedBy = (
 			group.more.push(member)
 		}
 	}
-	const among = groups.map((g): Among => {
-		const members: NonEmptyReadonlyArray<Member> = [g.first, ...g.more]
-		const h = cx.relationAlias(internal("among key"))
-		return {
-			columns: mapNonEmpty(members, (m) => ({
-				expr: m.column.column,
-				key: col(h, m.key),
-				schema: operatorSchemaOf(cx.names, m.column.type)
-			})),
-			from: [cteRefAs(g.rows.cte, h)],
-			where: []
-		}
-	})
+	const among = groups.map((g): Among =>
+		amongOf(cx.inSublink(), (inside) => {
+			const members: NonEmptyReadonlyArray<Member> = [g.first, ...g.more]
+			const h = inside.relationAlias(internal("among key"))
+			return {
+				columns: mapNonEmpty(members, (m) => ({
+					expr: m.column.column,
+					key: col(h, m.key),
+					schema: operatorSchemaOf(inside.names, m.column.type)
+				})),
+				from: [cteRefAs(g.rows.cte, h)],
+				where: []
+			}
+		})
+	)
 	return { conditions, among }
 }
 

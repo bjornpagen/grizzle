@@ -69,6 +69,7 @@ import {
 	rowCount
 } from "#compiler/sql/build.ts"
 import { namedBody, namedQuery } from "#compiler/sql/naming.ts"
+import { writtenSublink } from "#compiler/sql/written.ts"
 import { type WriteCarrier, carrierField, carrierRead } from "#compiler/write/carriers/carriers.ts"
 import type { FieldColumns } from "#compiler/write/defined.ts"
 import { written } from "#compiler/write/family/keyset.ts"
@@ -150,7 +151,9 @@ export const sameKeyCte = (
 
 /** The gate the same-key check `r4` puts on a statement's writes: no key two of its input's facts share. */
 export const noSharedKey = (r4: string): Expr =>
-	notExists(simpleSelect([target(lit.int(1, types.integer))], [cteRef(r4)], []))
+	notExists(writtenSublink, () =>
+		simpleSelect([target(lit.int(1, types.integer))], [cteRef(r4)], [])
+	)
 
 /** Nothing proved: the statement deduplicates the input and checks it for same-key pairs. */
 export const unproved: InputProof = Object.freeze({

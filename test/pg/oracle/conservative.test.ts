@@ -91,8 +91,8 @@ export const generated = conservativeAgreement(
 	[
 		{
 			file: "packages/engine/src/lower/conservative/semi-join/exists.ts",
-			original: "\t\treturn notExists(witness(over(node.on)))\n",
-			replacement: "\t\treturn exists(witness(over(node.on)))\n",
+			original: "\t\treturn notExists(cx.inSublink(), over(node.on))\n",
+			replacement: "\t\treturn exists(cx.inSublink(), over(node.on))\n",
 			why: "The conservative AntiJoin lowers as a semi-join (lower/conservative/semi-join/exists.ts existenceOf)."
 		},
 		{

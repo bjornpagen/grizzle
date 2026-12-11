@@ -150,13 +150,14 @@ import {
 	amongCondition,
 	amongOne,
 	amongRows,
+	amongRowsInside,
 	and,
+	arrayInside,
 	asc,
 	binary,
 	builtinType,
 	call,
 	col,
-	nestedConjuncts,
 	core,
 	derived,
 	distinctConjuncts,
@@ -165,12 +166,14 @@ import {
 	exprText,
 	keyedRead,
 	lit,
+	nestedConjuncts,
 	noNegativeZero,
 	not,
 	operandSelect,
 	operandUnionAll,
 	or,
 	qualifiedCall,
+	rewrittenInside,
 	sameTypeRef,
 	select,
 	target,
@@ -250,6 +253,7 @@ import {
 	type Uncast,
 	uncastComparisons
 } from "#compiler/sql/uncast.ts"
+import { writtenSublink } from "#compiler/sql/written.ts"
 
 /** What a B-tree holds of a column the binding classifies: many values, or few (a roster's codes, a boolean), whose share
  * of the rows no index bounds, a filter beside a binding; a range's is its own kind (BindColumn `range`). */
@@ -2655,9 +2659,8 @@ const gatedBinding = (
 		}
 		case "any": {
 			const [element] = itemsOf(b, elements)
-			const value: Expr = {
-				kind: "array",
-				query: select(
+			const value = arrayInside(writtenSublink, () =>
+				select(
 					distinctCore(
 						[target(element)],
 						[
@@ -2673,7 +2676,7 @@ const gatedBinding = (
 						gate(element)
 					)
 				)
-			}
+			)
 			return {
 				...b,
 				value,
@@ -2681,7 +2684,10 @@ const gatedBinding = (
 			}
 		}
 		case "among": {
-			const among = { ...b.among, where: [...b.among.where, ...gate(b.among.columns[0].key)] }
+			const among = rewrittenInside(b.among, (a) => ({
+				...a,
+				where: [...a.where, ...gate(a.columns[0].key)]
+			}))
 			return { ...b, among, value: amongArray(among), conjunct: { kind: "among", among } }
 		}
 	}
@@ -6040,20 +6046,24 @@ class Renamer extends Transform {
 			)
 		}
 		if (x.kind === "exists") {
-			return { ...x, query: this.#binding.existing(x.query) }
+			return { ...x, query: rewrittenInside(x.query, (q) => this.#binding.existing(q)) }
 		}
 		if (x.kind === "subquery") {
-			return { ...x, query: this.#binding.sublink(x.query) }
+			return { ...x, query: rewrittenInside(x.query, (q) => this.#binding.sublink(q)) }
 		}
 		if (x.kind === "array") {
-			return { ...x, query: this.#binding.array(x.query) }
+			return { ...x, query: rewrittenInside(x.query, (q) => this.#binding.array(q)) }
 		}
 		if (x.kind === "among") {
-			const [column] = x.among.columns
+			const among = x.among
+			const [column] = among.columns
 			return {
 				kind: "equalsAny",
 				expr: this.expr(column.expr),
-				array: { kind: "array", query: this.#binding.array(amongRows(x.among)) },
+				array: {
+					kind: "array",
+					query: rewrittenInside(amongRowsInside(among), (q) => this.#binding.array(q))
+				},
 				schema: column.schema
 			}
 		}
@@ -7133,7 +7143,7 @@ class Binder {
 		) {
 			antis.push({ item, on: conjunctsOf(body.where) })
 		}
-		return { ...c, query: bound.query }
+		return { ...c, query: rewrittenInside(c.query, () => bound.query) }
 	}
 
 	/**

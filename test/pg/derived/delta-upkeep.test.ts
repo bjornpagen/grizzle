@@ -183,7 +183,7 @@ export const aStoredRelationKeptByItsDeltaProgramEqualsItsDefinitionAfterEveryCo
 			{
 				file: "packages/engine/src/physical/ddl/rules.ts",
 				original:
-					'\t\t\t\t\t\t[\n\t\t\t\t\t\t\tnotExists(\n\t\t\t\t\t\t\t\tsimpleSelect(\n\t\t\t\t\t\t\t\t\t[{ expr: lit.int(1, types.integer), name: { kind: "derived" } }],\n\t\t\t\t\t\t\t\t\t[held],\n\t\t\t\t\t\t\t\t\t[]\n\t\t\t\t\t\t\t\t)\n\t\t\t\t\t\t\t)\n\t\t\t\t\t\t]\n',
+					'\t\t\t\t\t\t[\n\t\t\t\t\t\t\tnotExists(writtenSublink, () =>\n\t\t\t\t\t\t\t\tsimpleSelect(\n\t\t\t\t\t\t\t\t\t[{ expr: lit.int(1, types.integer), name: { kind: "derived" } }],\n\t\t\t\t\t\t\t\t\t[held],\n\t\t\t\t\t\t\t\t\t[]\n\t\t\t\t\t\t\t\t)\n\t\t\t\t\t\t\t)\n\t\t\t\t\t\t]\n',
 				replacement: "\t\t\t\t\t\t[]\n",
 				why: "An upkeep inserts every fact it derives, a fact its table holds among them: a second row deriving a pair Pairs holds, or two rules deriving one, refuses the COMMIT on the table's primary key (23505)."
 			}

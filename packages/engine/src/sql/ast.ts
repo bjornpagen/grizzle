@@ -553,6 +553,31 @@ export type CompositeItem = Expr | AbsentAttribute
 export const presentItems = (items: ReadonlyArray<CompositeItem>): ReadonlyArray<Expr> =>
 	items.filter((item): item is Expr => item.kind !== "absent")
 
+declare const insideSublink: unique symbol
+
+/**
+ * The scope inside a sub-link (Expr `exists`, `subquery`, `array`), in which its query is built: the one argument every
+ * sub-link builder (sql/build.ts exists, notExists, subquery, arrayInside) builds its query through. A lowering's is the context
+ * LowerContext inSublink returns (lower/conservative/context.ts SublinkContext), whose query holds no WITH of its own,
+ * since PostgreSQL derives a WITH inside a correlated sub-link again at every row it is read at; a statement grizzle
+ * writes by hand, which lowers no node, has its own (sql/written.ts writtenSublink). No other value is one.
+ */
+export interface SublinkScope {
+	readonly [insideSublink]: "inSublink"
+}
+
+declare const builtInside: unique symbol
+
+/**
+ * What a sub-link holds, built in the scope inside it (SublinkScope) by a sub-link builder (sql/build.ts exists,
+ * notExists, subquery, arrayInside, amongInside), or a rewrite of one (sql/build.ts rewrittenInside). Nothing else is one, so a
+ * sub-link holds nothing its builder did not take through that scope.
+ */
+export type BuiltInside<T extends object> = T & { readonly [builtInside]: true }
+
+/** A query a sub-link holds (Expr `exists`, `subquery`, `array`), built inside it (BuiltInside). */
+export type SublinkQuery<Q extends OperandSelect> = BuiltInside<Q>
+
 /**
  * An expression. A `clock` is a reading of the database's clock, as `of` says (ClockOf): the instant `instant`
  * (ClockInstant), the call's transaction's or that instant moved, counted in `unit` since the Unix epoch and floored,
@@ -630,9 +655,9 @@ export type Expr =
 			readonly kind: "among"
 			readonly among: AmongOne
 	  }
-	| { readonly kind: "exists"; readonly query: OperandSelect; readonly not: boolean }
-	| { readonly kind: "subquery"; readonly query: OperandSelect }
-	| { readonly kind: "array"; readonly query: Select }
+	| { readonly kind: "exists"; readonly query: SublinkQuery<OperandSelect>; readonly not: boolean }
+	| { readonly kind: "subquery"; readonly query: SublinkQuery<OperandSelect> }
+	| { readonly kind: "array"; readonly query: SublinkQuery<Select> }
 	| {
 			/**
 			 * Two rows compared place by place, `(l1, l2) op (r1, r2)`, each pair the two items at one place, each row
@@ -1388,7 +1413,13 @@ export interface AmongColumn {
  * key its column pairs with. It is a field of its level beside the WHERE, so no OR, NOT or CASE holds one: it restricts
  * the level's rows and nothing else. Its SQL is sql/build.ts amongCondition's.
  */
-export interface Among {
+export type Among = BuiltInside<AmongBody>
+
+/**
+ * What a membership (Among) states: its columns, its FROM and its WHERE, the rows of the `= ANY (ARRAY(...))` or EXISTS
+ * sub-link it is printed as, built inside it (sql/build.ts amongInside).
+ */
+export interface AmongBody {
 	readonly columns: NonEmptyReadonlyArray<AmongColumn>
 	readonly from: ReadonlyArray<FromItem>
 	readonly where: ReadonlyArray<Expr>

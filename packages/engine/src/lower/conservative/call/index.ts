@@ -58,14 +58,15 @@ import type {
 	SourceRows
 } from "#compiler/sql/ast.ts"
 import {
+	arrayInside,
 	arrayOf,
 	binary,
 	call,
 	cast,
 	col,
 	composite,
-	type DefinedCte,
 	definedCte,
+	type DefinedCte,
 	definedRefAs,
 	derived,
 	eq,
@@ -125,16 +126,16 @@ const calledItem = (
 		if (provedEmpty(a.rows)) {
 			return lit.text("{}", defined(arrayOf(row.type), "the array of a row type"))
 		}
-		/** The argument's query is lowered inside its ARRAY subquery, a sublink of the call's FROM item. */
-		const rows = cx.inSublink().source(a.rows, env)
-		const element = composite(
-			mapNonEmpty(a.columns, (c) => columnIn(rows.map, c.name)),
-			row.type
-		)
-		return {
-			kind: "array",
-			query: select(keyedSet([target(element)], [rows.item], [], "a call's rows argument"))
-		}
+		/** The argument's query, lowered inside its ARRAY subquery, a sublink of the call's FROM item. */
+		const argument = arrayInside(cx.inSublink(), (inside) => {
+			const rows = inside.source(a.rows, env)
+			const element = composite(
+				mapNonEmpty(a.columns, (c) => columnIn(rows.map, c.name)),
+				row.type
+			)
+			return select(keyedSet([target(element)], [rows.item], [], "a call's rows argument"))
+		})
+		return argument
 	})
 	const alias = cx.relationAlias(originOf(node))
 	const columns = Array.from({ length: count }, () => cx.supply.column(originOf(node)))

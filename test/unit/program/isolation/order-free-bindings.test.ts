@@ -22,7 +22,7 @@ import { property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
 import type { FieldBinding } from "#compiler/analysis/isolation/facts.ts"
 import { memberFacts } from "#compiler/program/isolation/extract.ts"
-import type { Expr, OperandSelect } from "#compiler/sql/ast.ts"
+import type { Expr, OperandSelect, SublinkScope } from "#compiler/sql/ast.ts"
 import {
 	col,
 	core,
@@ -37,6 +37,7 @@ import {
 	targetAs,
 	types
 } from "#compiler/sql/build.ts"
+import { writtenSublink } from "#compiler/sql/written.ts"
 import { NAMES } from "#test/unit/program/isolation/extract.fixtures.ts"
 
 /** Every order of `items`. */
@@ -64,7 +65,7 @@ const p = (name: string): NonEmptyReadonlyArray<FieldBinding> => [
 
 /** A polarity of the clique's test: its builder, what r0's a and r1's are bound to under it, and why. */
 interface Polarity {
-	readonly test: (query: OperandSelect) => Expr
+	readonly test: (inside: SublinkScope, query: (inside: SublinkScope) => OperandSelect) => Expr
 	readonly outer: ReadonlyArray<NonEmptyReadonlyArray<FieldBinding>>
 	readonly why: string
 }
@@ -113,7 +114,7 @@ const statementOf = (order: Order) =>
 				[
 					eq(col("r0", "c_a"), param(1, types.integer)),
 					eq(col("r1", "c_a"), param(2, types.integer)),
-					order.polarity.test(
+					order.polarity.test(writtenSublink, () =>
 						operandSelect(
 							core(
 								[one],

@@ -31,11 +31,13 @@ import {
 	not,
 	qualifiedCall,
 	simpleSelect,
+	subquery,
 	table,
 	target,
 	types
 } from "#compiler/sql/build.ts"
 import { installedTypes } from "#compiler/sql/type-schemas.ts"
+import { writtenSublink } from "#compiler/sql/written.ts"
 
 /** The migrations ledger's table of its folders, which the naming door names (identity.ledger). */
 export const ledgerTableName: string = identifierOf(identity.ledger())
@@ -200,14 +202,13 @@ const verdictName = "verdict"
 export const headAdmits = (schema: string, fingerprint: Expr): Expr => {
 	const head = "r1"
 	return firstNonNull([
-		{
-			kind: "subquery",
-			query: simpleSelect(
+		subquery(writtenSublink, () =>
+			simpleSelect(
 				[target(and([col(head, "complete"), eq(col(head, "target"), digestOfHex(fingerprint))]))],
 				[table(schema, ledgerHeadTableName, head)],
 				[]
 			)
-		},
+		),
 		lit.bool(false)
 	])
 }
@@ -220,9 +221,8 @@ export const headAdmits = (schema: string, fingerprint: Expr): Expr => {
  */
 export const snapshotRefusal = (schema: string, fingerprint: Expr): Expr => {
 	const guard = "r3"
-	return {
-		kind: "subquery",
-		query: simpleSelect(
+	return subquery(writtenSublink, () =>
+		simpleSelect(
 			[target(lit.bool(false))],
 			[
 				{
@@ -239,7 +239,7 @@ export const snapshotRefusal = (schema: string, fingerprint: Expr): Expr => {
 			],
 			[]
 		)
-	}
+	)
 }
 
 /**
@@ -314,9 +314,8 @@ export const snapshotGuardDdl = (schema: string): readonly [PlFunction, Revoke] 
 	const verdict: Expr = { kind: "plVar", name: verdictName }
 	const head = "r1"
 	const read: Expr = firstNonNull([
-		{
-			kind: "subquery",
-			query: simpleSelect(
+		subquery(writtenSublink, () =>
+			simpleSelect(
 				[
 					target({
 						kind: "case",
@@ -333,7 +332,7 @@ export const snapshotGuardDdl = (schema: string): readonly [PlFunction, Revoke] 
 				[table(schema, ledgerHeadTableName, head)],
 				[]
 			)
-		},
+		),
 		verdictText("migrated")
 	])
 	return [

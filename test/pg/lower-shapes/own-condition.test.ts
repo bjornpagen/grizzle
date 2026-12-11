@@ -187,14 +187,13 @@ export const theRoomsWhereASecondBookingIntersectsTheWindowOrTheFirstIsInTheChos
 			},
 			{
 				file: "packages/engine/src/lower/conservative/semi-join/exists.ts",
-				original:
-					"and([or(mapNonEmpty(split.apart, (d) => lowerExpr(cx, d, outside))), exists(rest)])",
-				replacement: "exists(rest)",
+				original: "and([or(mapNonEmpty(split.apart, (d) => lowerExpr(cx, d, outside))), rest])",
+				replacement: "rest",
 				why: "The disjunct apart from the second booking is dropped beside the EXISTS of the rest: that EXISTS meets every first booking some second booking exists beside, and the read answers every room, where the host answers the chosen one."
 			},
 			{
 				file: "packages/engine/src/lower/conservative/semi-join/exists.ts",
-				original: "? [or(mapNonEmpty(split.reading, (d) => lowerExpr(inside, d, scope)))]",
+				original: "? [or(mapNonEmpty(split.reading, (d) => lowerExpr(within, d, scope)))]",
 				replacement: "? []",
 				why: "The disjunct over the second booking is dropped from its EXISTS: that EXISTS meets every first booking some second booking exists beside, and the read answers every room, where no second booking intersects the window and the host answers the chosen one."
 			},

@@ -57,6 +57,7 @@ import { printStatement } from "#compiler/sql/print.ts"
 import { assertPulledUp, pulledUpStatement } from "#compiler/sql/pull-up.ts"
 import { assertScoped } from "#compiler/sql/scope.ts"
 import { identityHooks, transformStatement } from "#compiler/sql/transform.ts"
+import { writtenSublink } from "#compiler/sql/written.ts"
 import {
 	flattenedByHand,
 	holdsFlattenable,
@@ -262,7 +263,7 @@ const copiesReaderOf = (shape: CopiesShape): SetCore => {
 				[targetAs(col("p", "a"), "pa")],
 				[readerOf("c1", "p")],
 				[
-					notExists(
+					notExists(writtenSublink, () =>
 						operandSelect(core([], [readerOf("c2", "q")], [eq(col("q", "a"), col("p", "a"))]))
 					)
 				]
@@ -272,7 +273,7 @@ const copiesReaderOf = (shape: CopiesShape): SetCore => {
 				[targetAs(col(via("c1"), "a"), "pa")],
 				[reference("c1")],
 				[
-					notExists(
+					notExists(writtenSublink, () =>
 						operandSelect(
 							core(
 								[],

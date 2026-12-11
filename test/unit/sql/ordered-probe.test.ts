@@ -17,6 +17,7 @@ import { type Case, property } from "@bjornpagen/testing/property"
 import { Effect, Formatter, Option } from "effect"
 import { binary, col, lit, table, types } from "#compiler/sql/build.ts"
 import { orderedProbe } from "#compiler/sql/ordered-probe.ts"
+import { writtenSublink } from "#compiler/sql/written.ts"
 import {
 	nearestPast,
 	type ProbeFeature,
@@ -39,13 +40,13 @@ export const anOrderedProbeReadsExactlyTheValueNearestItsBoundPastItsCutOrNone =
 		] satisfies ReadonlyArray<Reached<ProbeFeature>>,
 		check: (_, c: Case<ProbeFeature>) => (pc) =>
 			Effect.sync(() => {
-				const probe = orderedProbe({
+				const probe = orderedProbe(writtenSublink, () => ({
 					from: table("s", "t", "p"),
 					prefix: [binary("=", col("p", "k"), lit.int(1, types.integer))],
 					order: col("p", "v"),
 					cut: { op: pc.cut, bound: lit.int(pc.bound, types.integer) },
 					take: col("p", "v")
-				})
+				}))
 				const want = nearestPast(pc)
 				assert.deepEqual(
 					probeReads(probe, pc.values),

@@ -40,6 +40,7 @@ import {
 } from "#compiler/sql/ast.ts"
 import { functionColumnNames, isSetQuery, presentItems } from "#compiler/sql/ast.ts"
 import {
+	amongInside,
 	amongArray,
 	and,
 	asc,
@@ -53,19 +54,21 @@ import {
 	operandSelect,
 	param,
 	provedCore,
+	rewrittenInside,
+	rowCount,
 	select,
 	tableCol,
 	target,
 	targetAs,
 	types,
-	withArms,
-	rowCount
+	withArms
 } from "#compiler/sql/build.ts"
 import { lex, type Token } from "#compiler/sql/lexer.ts"
 import { printType, spellingOf } from "#compiler/sql/print.ts"
 import { pulledUpStatement } from "#compiler/sql/pull-up.ts"
 import type { ScopeEscape } from "#compiler/sql/scope.ts"
 import { identityHooks, transformExpr, transformStatement } from "#compiler/sql/transform.ts"
+import { writtenSublink } from "#compiler/sql/written.ts"
 import type { Holes, WildOperator } from "#test/support/kernel/sqlgen.ts"
 import { noHoles } from "#test/support/kernel/sqlgen.ts"
 import {
@@ -850,7 +853,7 @@ const requiredBreakTable = breakTable([
 					...c,
 					among: [
 						...c.among,
-						{
+						amongInside(writtenSublink, () => ({
 							columns: [
 								{
 									expr: lit.int(1, types.integer),
@@ -866,7 +869,7 @@ const requiredBreakTable = breakTable([
 								)
 							],
 							where: []
-						}
+						}))
 					]
 				}
 			]
@@ -1185,7 +1188,9 @@ const requiredBreakTable = breakTable([
 				const one = select(
 					provedCore("oneRow", [targetAs(lit.int(1, types.integer), "c1")], [], [])
 				)
-				const out = firstExpr(s, (e) => (e.kind === "binary" ? and([e, exists(one)]) : undefined))
+				const out = firstExpr(s, (e) =>
+					e.kind === "binary" ? and([e, exists(writtenSublink, () => one)]) : undefined
+				)
 				return out === undefined ? [] : [out]
 			}
 		}
@@ -1479,7 +1484,9 @@ const requiredBreakTable = breakTable([
 					return []
 				}
 				const table = tableOf(e.query)
-				return table === undefined ? [] : [{ ...e, query: withDelete(e.query, table) }]
+				return table === undefined
+					? []
+					: [{ ...e, query: rewrittenInside(e.query, (q) => withDelete(q, table)) }]
 			}
 		}
 	},
@@ -2242,7 +2249,9 @@ const isConstant = (e: Expr): boolean =>
  * the flatten reads through, is no constant there.
  */
 const ordersByTerm = (q: OperandSelect): boolean => {
-	const printed = pulledUpStatement(select(distinctCore([target(lit.bool(true))], [], [exists(q)])))
+	const printed = pulledUpStatement(
+		select(distinctCore([target(lit.bool(true))], [], [exists(writtenSublink, () => q)]))
+	)
 	if (printed.kind !== "select" || printed.body.kind !== "core") {
 		return false
 	}

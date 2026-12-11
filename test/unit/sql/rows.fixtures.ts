@@ -40,6 +40,7 @@ import {
 	rowCount,
 	withOf
 } from "#compiler/sql/build.ts"
+import { writtenSublink } from "#compiler/sql/written.ts"
 
 /** A table's column c1 under `alias`. */
 export const read = (alias: string): Expr => col(alias, "c1")
@@ -129,7 +130,9 @@ export const readerOf = (r: Reader, from: FromSource): SetCore => {
 				"oneRow",
 				[
 					targetAs(
-						exists(operandSelect(core([target(lit.int(1, types.integer))], [from], []))),
+						exists(writtenSublink, () =>
+							operandSelect(core([target(lit.int(1, types.integer))], [from], []))
+						),
 						"c1"
 					)
 				],

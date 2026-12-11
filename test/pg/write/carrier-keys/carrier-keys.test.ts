@@ -102,7 +102,7 @@ export const aWriteStatementReachesEveryStoredRelationItJoinsToANeverAnalyzedCar
 			{
 				file: "packages/engine/src/write/probe.ts",
 				original:
-					'\treturn {\n\t\tkind: "among",\n\t\tamong: {\n\t\t\tcolumns: [{ expr: stored, key: value(h), schema }],\n\t\t\tfrom: [cteRefAs(held, h)],\n\t\t\twhere: []\n\t\t}\n\t}\n',
+					'\treturn {\n\t\tkind: "among",\n\t\tamong: amongInside(writtenSublink, () => ({\n\t\t\tcolumns: [{ expr: stored, key: value(h), schema }] as const,\n\t\t\tfrom: [cteRefAs(held, h)],\n\t\t\twhere: []\n\t\t}))\n\t}\n',
 				replacement: "\treturn lit.bool(true)\n",
 				why: "A write statement joins a stored relation to the carrier's rows by its key alone (write/probe.ts amongHeld): PostgreSQL plans the never-analyzed carrier at ten pages of rows and scans the relation whole."
 			}

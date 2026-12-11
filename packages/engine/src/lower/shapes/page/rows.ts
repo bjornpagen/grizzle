@@ -9,7 +9,8 @@ import {
 	type ColumnMap,
 	headingTargets,
 	type InputSource,
-	type LowerContext
+	type LowerContext,
+	type SublinkContext
 } from "#compiler/lower/conservative/context.ts"
 
 import { completedOrderItems, orderItemsIn } from "#compiler/lower/conservative/take/order.ts"
@@ -38,21 +39,22 @@ import {
 	lt,
 	orderedLimit,
 	provedCore,
+	rowCount,
 	select,
 	simpleSelect,
+	subquery,
 	target,
 	types,
-	unionAll,
-	rowCount
+	unionAll
 } from "#compiler/sql/build.ts"
 import type { NameOrigin } from "#compiler/sql/naming.ts"
 
 interface PagedRowsSpec {
 	/**
 	 * The distinct rows D, already deduplicated unless their uniqueness is proved, lowered afresh at each read, so no name
-	 * is defined twice in the statement: once a seek.
+	 * is defined twice in the statement: once a seek. Lowered by `cx`, the context of the query that reads them.
 	 */
-	readonly rel: () => OperandSelect
+	readonly rel: (cx: LowerContext) => OperandSelect
 	readonly heading: Heading
 	readonly origin: NameOrigin
 	/** Where the window's rows begin: the order's first row, strictly past an anchor, or past an offset. */
@@ -133,7 +135,7 @@ export const pagedRows = (cx: LowerContext, spec: PagedRowsSpec): Select => {
 			offset
 		}
 	}
-	const source = cx.wrap(spec.rel(), spec.heading, spec.origin)
+	const source = cx.wrap(spec.rel(cx), spec.heading, spec.origin)
 	const limit = spec.limit()
 	const start = spec.start
 	switch (start.kind) {
@@ -152,7 +154,7 @@ export const pagedRows = (cx: LowerContext, spec: PagedRowsSpec): Select => {
 			const seeks = unionAll("disjoint", [
 				head,
 				...rest.map((range) => {
-					const own = cx.wrap(spec.rel(), spec.heading, spec.origin)
+					const own = cx.wrap(spec.rel(cx), spec.heading, spec.origin)
 					const ownKeys = boundaries.seekKeys(own.map, spec.bounds)
 					return take(own, limit, rangePredicate(ownKeys, range, seek, cx.names), unskipped)
 				})
@@ -176,7 +178,7 @@ interface DrivenRowsSpec {
 	 */
 	readonly values: { readonly item: FromItem; readonly map: ColumnMap }
 	/** One part's driver rows at S's row `values`, the prefix and the interval its filter, its columns named as D's. */
-	readonly driver: (values: ColumnMap) => OperandSelect
+	readonly driver: (cx: LowerContext, values: ColumnMap) => OperandSelect
 	readonly driverHeading: Heading
 	/** D's heading, which the window delivers. */
 	readonly heading: Heading
@@ -221,7 +223,7 @@ export const drivenRows = (cx: LowerContext, spec: DrivenRowsSpec): Select => {
 	const skipped = (): Offset =>
 		start.kind === "offset" ? rowCount(start.offset.value()) : unskipped
 	const part = pagedRows(cx, {
-		rel: () => spec.driver(spec.values.map),
+		rel: (within) => spec.driver(within, spec.values.map),
 		heading: spec.driverHeading,
 		origin: spec.origin,
 		start: start.kind === "offset" ? edgeStart : start,
@@ -263,28 +265,25 @@ export const drivenRows = (cx: LowerContext, spec: DrivenRowsSpec): Select => {
 }
 
 interface PagedGroup {
-	readonly rows: () => Select
+	/** Its rows, lowered by `cx`, the context of the query that reads them. */
+	readonly rows: (cx: LowerContext) => Select
 	readonly heading: Heading
 }
 
 /**
- * What a window of a union of heading groups reads (retainedGroupRows, positionedGroupRows): the own group's rows, and
- * every group's rows read through the comparators, which each group's completed order makes a key of its rows, and the
- * discriminant among them tells the groups apart, so the arms are pairwise disjoint, under the comparators' heading.
+ * Every group's rows read through the comparators, which each group's completed order makes a key of its rows, and the
+ * discriminant among them tells the groups apart, so the arms are pairwise disjoint, under the comparators' heading
+ * (`heading`): what a window of a union of heading groups compares its own group's rows with (retainedGroupRows,
+ * positionedGroupRows), lowered by `inside`, the scope inside the sub-link that reads them.
  */
 const groupsByComparators = (
-	cx: LowerContext,
-	spec: Pick<RetainedGroupSpec, "groups" | "own" | "origin" | "comparators">
-): {
-	readonly kept: InputSource
-	readonly comparatorHeading: Heading
-	readonly all: InputSource
-} => {
-	const kept = cx.wrap(spec.own.rows(), spec.own.heading, spec.origin)
+	inside: SublinkContext,
+	spec: Pick<RetainedGroupSpec, "groups" | "origin" | "comparators">
+): { readonly heading: Heading; readonly all: InputSource } => {
 	const union = unionAll(
 		"disjoint",
 		mapNonEmpty(spec.groups, (g) => {
-			const source = cx.wrap(g.rows(), g.heading, spec.origin)
+			const source = inside.wrap(g.rows(inside), g.heading, spec.origin)
 			return keyedSet(
 				spec.comparators.map((c) => target(comparatorColumn(source.map, c))),
 				[source.item],
@@ -293,8 +292,8 @@ const groupsByComparators = (
 			)
 		})
 	)
-	const comparatorHeading: Heading = spec.comparators.map((c) => ({ name: c.field, type: c.type }))
-	return { kept, comparatorHeading, all: cx.wrap(select(union), comparatorHeading, spec.origin) }
+	const heading: Heading = spec.comparators.map((c) => ({ name: c.field, type: c.type }))
+	return { heading, all: inside.wrap(select(union), heading, spec.origin) }
 }
 
 interface RetainedGroupSpec {
@@ -309,7 +308,6 @@ interface RetainedGroupSpec {
 	readonly comparators: ReadonlyArray<PageComparator>
 	readonly direction: PageDirection
 	readonly size: Expr
-	readonly at: string
 }
 
 /**
@@ -320,27 +318,27 @@ interface RetainedGroupSpec {
  *          WHERE <r2 precedes r1 in the fetch order>) < k
  */
 export const retainedGroupRows = (cx: LowerContext, spec: RetainedGroupSpec): Select => {
-	const { kept, all } = groupsByComparators(cx, spec)
-	/**
-	 * Strictly before in the fetch order: before in the declared order for a forward page, after it for a backward one, a
-	 * predicate over rows no index reads in order, so no side of a key's values starts a range of it.
-	 */
-	const precedes = seekPredicate(
-		seekKeysOf(
-			spec.comparators.map((comparator) => ({
-				comparator,
-				column: comparatorColumn(all.map, comparator),
-				boundary: comparatorColumn(kept.map, comparator),
-				bounds: noSides
-			}))
-		),
-		{ side: spec.direction === "forward" ? "precedes" : "follows" },
-		cx.names
-	)
-	const predecessors: Expr = {
-		kind: "subquery",
-		query: select(provedCore("oneRow", [target(countStar())], [all.item], [precedes]))
-	}
+	const kept = cx.wrap(spec.own.rows(cx), spec.own.heading, spec.origin)
+	const predecessors = subquery(cx.inSublink(), (inside) => {
+		const { all } = groupsByComparators(inside, spec)
+		/**
+		 * Strictly before in the fetch order: before in the declared order for a forward page, after it for a backward
+		 * one, a predicate over rows no index reads in order, so no side of a key's values starts a range of it.
+		 */
+		const precedes = seekPredicate(
+			seekKeysOf(
+				spec.comparators.map((comparator) => ({
+					comparator,
+					column: comparatorColumn(all.map, comparator),
+					boundary: comparatorColumn(kept.map, comparator),
+					bounds: noSides
+				}))
+			),
+			{ side: spec.direction === "forward" ? "precedes" : "follows" },
+			inside.names
+		)
+		return select(provedCore("oneRow", [target(countStar())], [all.item], [precedes]))
+	})
 	return select(
 		provedCore(
 			"keyed",
@@ -392,31 +390,32 @@ interface PositionedGroupSpec {
  * group's first o+k read and the union's sorted, as a positioned window's OFFSET does over one relation.
  */
 export const positionedGroupRows = (cx: LowerContext, spec: PositionedGroupSpec): Select => {
-	const { kept, comparatorHeading, all } = groupsByComparators(cx, spec)
+	const kept = cx.wrap(spec.own.rows(cx), spec.own.heading, spec.origin)
 	const order = { keys: spec.comparators.map((c) => ({ column: c.field, dir: c.direction })) }
-	const windowTuples: Select = {
-		...select(
-			provedCore(
-				"keyed",
-				spec.comparators.map((c) => target(comparatorColumn(all.map, c))),
-				[all.item],
-				[]
-			)
-		),
-		orderBy: completedOrderItems(order, comparatorHeading, all.map),
-		limit: rowCount(spec.size),
-		offset: rowCount(spec.offset)
-	}
-	const w = cx.wrap(windowTuples, comparatorHeading, spec.origin)
-	const held = exists(
-		simpleSelect(
+	const held = exists(cx.inSublink(), (inside) => {
+		const { heading, all } = groupsByComparators(inside, spec)
+		const windowTuples: Select = {
+			...select(
+				provedCore(
+					"keyed",
+					spec.comparators.map((c) => target(comparatorColumn(all.map, c))),
+					[all.item],
+					[]
+				)
+			),
+			orderBy: completedOrderItems(order, heading, all.map),
+			limit: rowCount(spec.size),
+			offset: rowCount(spec.offset)
+		}
+		const w = inside.wrap(windowTuples, heading, spec.origin)
+		return simpleSelect(
 			[target(lit.int(1, types.integer))],
 			[w.item],
 			spec.comparators.map((c) =>
-				factFieldEq(c.type, comparatorColumn(w.map, c), comparatorColumn(kept.map, c), cx.names)
+				factFieldEq(c.type, comparatorColumn(w.map, c), comparatorColumn(kept.map, c), inside.names)
 			)
 		)
-	)
+	})
 	return {
 		...select(provedCore("keyed", headingTargets(spec.own.heading, kept.map), [kept.item], [held])),
 		orderBy: orderItemsIn(spec.order, spec.own.heading, kept.map)

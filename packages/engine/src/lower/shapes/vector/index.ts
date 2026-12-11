@@ -687,8 +687,7 @@ const eligibility = (
 			conditions.push(lowerExpr(cx, u.pred, scope))
 		} else {
 			/** The right side is lowered inside its EXISTS, under its condition over the projected terms. */
-			const witness: Witness = (condition) => {
-				const inside = cx.inSublink()
+			const witness: Witness = (inside, condition) => {
 				const right = inside.source(u.right, scope)
 				return simpleSelect(
 					[target(lit.int(1, types.integer))],

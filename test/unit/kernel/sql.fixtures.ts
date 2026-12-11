@@ -49,17 +49,19 @@ import {
 	param,
 	positionalValue,
 	provedCore,
+	rowCount,
 	select,
+	subquery,
 	table,
 	target,
 	targetAs,
 	types,
-	windowOf,
-	rowCount
+	windowOf
 } from "#compiler/sql/build.ts"
 import { assignments, ungenerated } from "#compiler/sql/generation.ts"
 import { printStatement } from "#compiler/sql/print.ts"
 import { identityHooks, transformStatement } from "#compiler/sql/transform.ts"
+import { writtenSublink } from "#compiler/sql/written.ts"
 import { featureCount, type ShapeFeature, shapeOf } from "#test/support/kernel/shape.ts"
 import {
 	noHoles,
@@ -699,7 +701,7 @@ const builtStatements: { readonly [S in StatementSituation]: SqlStatement } = {
 	intersect: setOf("INTERSECT"),
 	except: setOf("EXCEPT"),
 	exists: deleteTag(
-		exists(
+		exists(writtenSublink, () =>
 			select(
 				provedCore(
 					"certified",
@@ -711,12 +713,13 @@ const builtStatements: { readonly [S in StatementSituation]: SqlStatement } = {
 		),
 		[]
 	),
-	"scalar subquery": labelsBeside({
-		kind: "subquery",
-		query: select(
-			provedCore("oneRow", [targetAs(countStar(), "c1")], [kernelTable("line item", "r2")], [])
+	"scalar subquery": labelsBeside(
+		subquery(writtenSublink, () =>
+			select(
+				provedCore("oneRow", [targetAs(countStar(), "c1")], [kernelTable("line item", "r2")], [])
+			)
 		)
-	}),
+	),
 	"in list": deleteTag(
 		{
 			kind: "inList",

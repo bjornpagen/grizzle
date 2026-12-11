@@ -42,6 +42,7 @@ import {
 } from "#compiler/sql/bind.ts"
 import {
 	and,
+	arrayInside,
 	arrayOf,
 	asc,
 	binary,
@@ -50,8 +51,8 @@ import {
 	col,
 	columnDefinition,
 	compareRows,
-	core,
 	continuedAll,
+	core,
 	countStar,
 	cteRef,
 	cteRefAs,
@@ -77,9 +78,11 @@ import {
 	param,
 	provedCore,
 	qualifiedCall,
+	rowCount,
 	sameTypeRef,
 	select,
 	setOperation,
+	subquery,
 	table,
 	tableCol,
 	target,
@@ -87,8 +90,7 @@ import {
 	types,
 	unionAll,
 	whenFound,
-	windowOf,
-	rowCount
+	windowOf
 } from "#compiler/sql/build.ts"
 import type {
 	JoinedMember,
@@ -104,6 +106,7 @@ import { keysInOrder } from "#compiler/sql/requests.ts"
 import { type AccessIndexRequest, keyTermText } from "#compiler/sql/requests.ts"
 import { exprParams, holdsPlaceholder, identityHooks, Transform } from "#compiler/sql/transform.ts"
 import { installedTypes, vectorTypes } from "#compiler/sql/type-schemas.ts"
+import { writtenSublink } from "#compiler/sql/written.ts"
 import { has, shapeOf } from "#test/support/kernel/shape.ts"
 import { sourcesOf } from "#test/unit/sql/bind-among.fixtures.ts"
 
@@ -799,7 +802,12 @@ export const statementOf = (c: BindCase): Select => {
 				)
 			)
 			return select(
-				keyedSet([target(col("s", "w"))], [sRead], [exists(probe)], "a read of S beside T")
+				keyedSet(
+					[target(col("s", "w"))],
+					[sRead],
+					[exists(writtenSublink, () => probe)],
+					"a read of S beside T"
+				)
 			)
 		}
 		case "window": {
@@ -849,10 +857,13 @@ export const statementOf = (c: BindCase): Select => {
 						[sRead],
 						[
 							c.place.pinned
-								? and([notExists(test), eq(col("s", "k"), lit.int(7, types.integer))])
+								? and([
+										notExists(writtenSublink, () => test),
+										eq(col("s", "k"), lit.int(7, types.integer))
+									])
 								: c.place.not
-									? notExists(test)
-									: exists(test)
+									? notExists(writtenSublink, () => test)
+									: exists(writtenSublink, () => test)
 						],
 						"a read of S its rows' test reads"
 					)
@@ -1005,7 +1016,12 @@ export const statementOf = (c: BindCase): Select => {
 				)
 			)
 			return select(
-				keyedSet([target(col("s", "w"))], [sRead], [exists(test)], "a read of S its reach tests")
+				keyedSet(
+					[target(col("s", "w"))],
+					[sRead],
+					[exists(writtenSublink, () => test)],
+					"a read of S its reach tests"
+				)
 			)
 		}
 		case "tagged": {
@@ -1433,28 +1449,44 @@ export const printedTwiceOf = (c: TwiceCase): Select => {
 				keyedSet(
 					[target(col("s", "w"))],
 					[sRead()],
-					[exists(place()), not(exists(place()))],
+					[exists(writtenSublink, () => place()), not(exists(writtenSublink, () => place()))],
 					"S beside T and beside none"
 				)
 			)
 		case "two arms":
 			return select(
 				unionAll("disjoint", [
-					keyedSet([target(col("s", "w"))], [sRead()], [exists(place())], "S beside T"),
-					keyedSet([target(col("s", "w"))], [sRead()], [not(exists(place()))], "S beside none")
+					keyedSet(
+						[target(col("s", "w"))],
+						[sRead()],
+						[exists(writtenSublink, () => place())],
+						"S beside T"
+					),
+					keyedSet(
+						[target(col("s", "w"))],
+						[sRead()],
+						[not(exists(writtenSublink, () => place()))],
+						"S beside none"
+					)
 				])
 			)
 		case "a target and the order":
 			return {
 				...select(
 					keyedSet(
-						[target(col("s", "w")), targetAs(exists(place()), "beside")],
+						[
+							target(col("s", "w")),
+							targetAs(
+								exists(writtenSublink, () => place()),
+								"beside"
+							)
+						],
 						[sRead()],
 						[],
 						"S, whether beside T"
 					)
 				),
-				orderBy: [asc(exists(place()))]
+				orderBy: [asc(exists(writtenSublink, () => place()))]
 			}
 	}
 }
@@ -2408,7 +2440,7 @@ export const fixedStatement = (c: FixedCase): FixedLevel => {
 				case "a sublinked condition":
 					return level(
 						[at(types.integer)],
-						exists(
+						exists(writtenSublink, () =>
 							operandSelect(
 								keyedRead(
 									[target(one)],
@@ -2836,7 +2868,7 @@ export const falseOverDerivedStatement = (fenced: boolean): Select => {
 			[targetAs(col("t1", "a"), "a")],
 			[table("app", "t", "t1")],
 			[
-				notExists(
+				notExists(writtenSublink, () =>
 					operandSelect(
 						core(
 							[target(lit.int(1, types.integer))],
@@ -3019,8 +3051,8 @@ export const ownEqualityStatement = (place: OwnEquality): Select => {
 		listed: [isIn(col("t", "b"), [col("t", "f"), col("t", "f")]), ab],
 		probed: [atS, eq(col("t", "a"), col("t", "f"))],
 		bound: [atS, ab],
-		existing: [ab, exists(sAtB)],
-		excluded: [ab, notExists(sAtB)]
+		existing: [ab, exists(writtenSublink, () => sAtB)],
+		excluded: [ab, notExists(writtenSublink, () => sAtB)]
 	}
 	return select(
 		keyedSet(
@@ -3109,7 +3141,7 @@ const orArmAt: Readonly<Record<OrArm, (at: number) => Expr>> = {
 	existing: (at) =>
 		and([
 			eq(col("t", "b"), param(at, types.integer)),
-			exists(
+			exists(writtenSublink, () =>
 				operandSelect(
 					keyedRead(
 						[target(lit.int(1, types.integer))],
@@ -3133,10 +3165,9 @@ const orArmAt: Readonly<Record<OrArm, (at: number) => Expr>> = {
 	arrayed: () => ({
 		kind: "equalsAny",
 		expr: col("t", "b"),
-		array: {
-			kind: "array",
-			query: select(keyedSet([target(col("s", "k"))], [table("app", "s", "s")], [], "S's keys"))
-		},
+		array: arrayInside(writtenSublink, () =>
+			select(keyedSet([target(col("s", "k"))], [table("app", "s", "s")], [], "S's keys"))
+		),
 		schema: undefined
 	})
 }
@@ -3301,7 +3332,7 @@ const walkConditions: Readonly<Record<WalkFilter, Expr | undefined>> = {
 	none: undefined,
 	held: binary(">", walkColumn("e"), walkColumn("a")),
 	unheld: binary("<>", walkColumn("e"), walkAt(1)),
-	exists: exists(
+	exists: exists(writtenSublink, () =>
 		operandSelect(
 			core(
 				[target(lit.int(1, types.integer))],
@@ -4137,16 +4168,19 @@ export const sublinkCteStatement = (aliased: boolean): Select => {
 				[target(col("t", "a")), target(col("t", "b"))],
 				[table("app", "t", "t")],
 				[
-					binary(">", col("t", "e"), {
-						kind: "subquery",
-						query: operandSelect(
-							core(
-								[target(col(reader, "k"))],
-								[aliased ? cteRefAs("rv", "y") : cteRef("rv")],
-								[eq(col(reader, "k"), col("t", "b"))]
+					binary(
+						">",
+						col("t", "e"),
+						subquery(writtenSublink, () =>
+							operandSelect(
+								core(
+									[target(col(reader, "k"))],
+									[aliased ? cteRefAs("rv", "y") : cteRef("rv")],
+									[eq(col(reader, "k"), col("t", "b"))]
+								)
 							)
 						)
-					})
+					)
 				],
 				"a take of T its e's comparison with a sublink of a CTE filters"
 			)

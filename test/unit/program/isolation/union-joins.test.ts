@@ -39,11 +39,13 @@ import {
 	operandSelect,
 	param,
 	setOp,
+	subquery,
 	table,
 	targetAs,
 	types
 } from "#compiler/sql/build.ts"
 import { assignments, ungenerated } from "#compiler/sql/generation.ts"
+import { writtenSublink } from "#compiler/sql/written.ts"
 import { NAMES } from "#test/unit/program/isolation/extract.fixtures.ts"
 
 type Value = "keyed" | "another column" | "an aggregate" | "uncorrelated"
@@ -70,16 +72,15 @@ const arm = (alias: "r" | "s", column: boolean, slot: number) =>
 const valueOf = (v: Value): Expr => {
 	const keyedAt = eq(col("t", "c_b"), col("s2", "c_a"))
 	const at = eq(col("s2", "c_a"), param(4, types.integer))
-	const found: Expr = {
-		kind: "subquery",
-		query: operandSelect(
+	const found: Expr = subquery(writtenSublink, () =>
+		operandSelect(
 			core(
 				[targetAs(v === "an aggregate" ? countStar() : col("s2", "c_b"), "x")],
 				[table("app", "s", "s2")],
 				[v === "uncorrelated" ? at : and([at, keyedAt])]
 			)
 		)
-	}
+	)
 	return { kind: "coalesce", args: [found, col("t", v === "another column" ? "c_b" : "c_a")] }
 }
 

@@ -41,6 +41,7 @@ import {
 	targetAs,
 	types
 } from "#compiler/sql/build.ts"
+import { writtenSublink } from "#compiler/sql/written.ts"
 import { callCounts } from "#test/support/kernel/calls.ts"
 import { NAMES, slotFill } from "#test/unit/program/isolation/extract.fixtures.ts"
 
@@ -92,7 +93,7 @@ const inserting = (last: string, negated: boolean, w: Insert["with"]): Insert =>
 					negated
 						? [
 								not(
-									exists(
+									exists(writtenSublink, () =>
 										operandSelect(
 											core([targetAs(lit.int(1, types.integer), "one")], [cteRefAs(last, "n")], [])
 										)

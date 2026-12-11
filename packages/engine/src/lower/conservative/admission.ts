@@ -19,6 +19,7 @@ import {
 	countStar,
 	operandSelect,
 	sameTypeRef,
+	subquery,
 	targetAs,
 	types
 } from "#compiler/sql/build.ts"
@@ -85,10 +86,11 @@ const admittedTargets = (
 			)
 		)
 		const rows = arrays(arraysSource(slots), supply.relation(internal("admitted rows")))
-		return admitted({
-			kind: "subquery",
-			query: operandSelect(core([{ expr: countStar(), name: { kind: "derived" } }], [rows], []))
-		})
+		return admitted(
+			subquery(cx.inSublink(), () =>
+				operandSelect(core([{ expr: countStar(), name: { kind: "derived" } }], [rows], []))
+			)
+		)
 	})
 }
 

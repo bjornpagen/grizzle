@@ -45,6 +45,7 @@ import {
 	rowCount
 } from "#compiler/sql/build.ts"
 import { internal } from "#compiler/sql/naming.ts"
+import { writtenSublink } from "#compiler/sql/written.ts"
 
 /** The installed refusal function of a schema, `<schema>.<refuse>(text, text, text) RETURNS boolean`: a function every
  * role executes (physical/ddl/roles.ts addWorlds), a write statement's refusals, a context source's (sql/print.ts
@@ -472,6 +473,8 @@ export const sourcedRefusalGuard = (
 	return {
 		cte: cte(rw, query),
 		guard: () =>
-			notExists(simpleSelect([target(lit.int(1, types.integer))], [cteRef(rw)], [refuse]))
+			notExists(writtenSublink, () =>
+				simpleSelect([target(lit.int(1, types.integer))], [cteRef(rw)], [refuse])
+			)
 	}
 }

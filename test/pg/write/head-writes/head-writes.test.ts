@@ -130,8 +130,8 @@ export const aStampReadsItsGroupsGreatestPlaceByOneDescentOfTheKey = property.ex
 		kills: [
 			{
 				file: "packages/engine/src/physical/ddl/stamps.ts",
-				original: "\t\t\t\t\t\torderBy: [desc(place)],\n",
-				replacement: "\t\t\t\t\t\torderBy: [asc(place)],\n",
+				original: "\t\t\t\t\torderBy: [desc(place)],\n",
+				replacement: "\t\t\t\t\torderBy: [asc(place)],\n",
 				why: "The stamp reads its group's least place, so a group holding places stamps one it holds and the call is refused at the key."
 			}
 		]

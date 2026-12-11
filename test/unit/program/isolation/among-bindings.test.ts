@@ -34,6 +34,8 @@ import type { ReadBinding } from "#compiler/analysis/isolation/facts.ts"
 import { memberFacts } from "#compiler/program/isolation/extract.ts"
 import type { Expr, Select, Target } from "#compiler/sql/ast.ts"
 import {
+	amongInside,
+	arrayInside,
 	binary,
 	col,
 	cteRefAs,
@@ -51,6 +53,7 @@ import {
 	types
 } from "#compiler/sql/build.ts"
 import { withAmong } from "#compiler/sql/identity.ts"
+import { writtenSublink } from "#compiler/sql/written.ts"
 import { NAMES } from "#test/unit/program/isolation/extract.fixtures.ts"
 
 /**
@@ -135,7 +138,7 @@ const statementOf = (c: Case, joined: boolean): Select => {
 						{
 							kind: "equalsAny",
 							expr: col("w", "c_a"),
-							array: { kind: "array", query: values },
+							array: arrayInside(writtenSublink, () => values),
 							schema: undefined
 						}
 					]
@@ -145,7 +148,7 @@ const statementOf = (c: Case, joined: boolean): Select => {
 						target,
 						[table("app", "w", "w")],
 						[
-							exists(
+							exists(writtenSublink, () =>
 								simpleSelect(
 									[targetAs(lit.int(1, types.integer), "one")],
 									[derived(values, "j", false)],
@@ -155,7 +158,7 @@ const statementOf = (c: Case, joined: boolean): Select => {
 						]
 					)
 				: withAmong(distinctCore(target, [table("app", "w", "w")], []), [
-						{
+						amongInside(writtenSublink, () => ({
 							columns: Arr.map(keyed, ([column, at]) => ({
 								expr: col("w", column),
 								key: value(at),
@@ -163,7 +166,7 @@ const statementOf = (c: Case, joined: boolean): Select => {
 							})),
 							from: [cteRefAs("k", "h")],
 							where: []
-						}
+						}))
 					])
 	return {
 		...select(body),

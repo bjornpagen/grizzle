@@ -67,6 +67,7 @@ import {
 	targetAs,
 	types
 } from "#compiler/sql/build.ts"
+import { writtenSublink } from "#compiler/sql/written.ts"
 import { changeLogin, compiledMembers } from "#test/support/change-login.ts"
 import { NAMES } from "#test/unit/program/isolation/extract.fixtures.ts"
 
@@ -102,7 +103,9 @@ const statementOf = (c: Case): Select => {
 			[eq(col("r", "c_id"), col("v", "x"))]
 		)
 	)
-	return select(proved("keyed", core([ONE], [table("app", "s", "q")], [exists(inner)])))
+	return select(
+		proved("keyed", core([ONE], [table("app", "s", "q")], [exists(writtenSublink, () => inner)]))
+	)
 }
 
 /** What a read binds `field` to, none where it binds it to nothing. */

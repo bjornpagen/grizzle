@@ -17,6 +17,7 @@ import { compareStrings } from "#compiler/core/order.ts"
 import type {
 	AccessTag,
 	Among,
+	AmongBody,
 	AmongOne,
 	ArrayCheck,
 	ArraysSource,
@@ -63,6 +64,9 @@ import type {
 	SetOperand,
 	SetOperation,
 	SourceRows,
+	BuiltInside,
+	SublinkQuery,
+	SublinkScope,
 	Target,
 	ValuePlaceholder,
 	WindowSpec
@@ -529,14 +533,70 @@ export const composite = (items: NonEmptyReadonlyArray<CompositeItem>, type: Typ
 	type
 })
 
-export const exists = (query: OperandSelect): Expr => ({ kind: "exists", query, not: false })
+/**
+ * The claim behind heldInside, unchecked: `held` is what a sub-link holds (BuiltInside), which only the sub-link builders
+ * and rewrittenInside make it.
+ */
+const claimedInside: <T extends object>(held: T) => asserts held is BuiltInside<T> = () => undefined
+
+/** `held` as what a sub-link holds (BuiltInside): the sub-link builders' and rewrittenInside's alone. */
+const heldInside = <T extends object>(held: T): BuiltInside<T> => {
+	claimedInside(held)
+	return held
+}
+
+/**
+ * What the sub-link that holds `of` holds, rewritten by `rewrite` (a transform's, a binding's): built in the scope its
+ * builder took (SublinkScope), as `of` was, so the rewrite is the query of that sub-link too.
+ */
+export const rewrittenInside = <T extends object>(
+	of: BuiltInside<T>,
+	rewrite: (held: T) => NoInfer<T>
+): BuiltInside<T> => heldInside(rewrite(of))
+
+/**
+ * EXISTS (<query>): whether the query `child` builds in the scope inside the sub-link (`inside`, SublinkScope) holds a
+ * row. Every sub-link builder takes its query so, never a query built outside it.
+ */
+export const exists = <S extends SublinkScope>(
+	inside: S,
+	child: (inside: S) => OperandSelect
+): Expr => ({ kind: "exists", query: heldInside(child(inside)), not: false })
 
 /** COALESCE(value, …, otherwise): the first of `args` that is not NULL. */
 export const firstNonNull = (args: NonEmptyReadonlyArray<Expr>): Expr => ({
 	kind: "coalesce",
 	args
 })
-export const notExists = (query: OperandSelect): Expr => ({ kind: "exists", query, not: true })
+/** NOT EXISTS (<query>), its query built inside the sub-link as `exists`'s is. */
+export const notExists = <S extends SublinkScope>(
+	inside: S,
+	child: (inside: S) => OperandSelect
+): Expr => ({ kind: "exists", query: heldInside(child(inside)), not: true })
+
+/** (<query>): the one value of the query of one row and one column `child` builds inside the sub-link (`exists`). */
+export const subquery = <S extends SublinkScope>(
+	inside: S,
+	child: (inside: S) => OperandSelect
+): Expr => ({ kind: "subquery", query: heldInside(child(inside)) })
+
+/**
+ * A membership (sql/ast.ts Among) of the columns and rows `body` builds inside the sub-link it is printed as
+ * (`amongCondition`), as `exists` builds its query.
+ */
+export const amongInside = <S extends SublinkScope, B extends AmongBody>(
+	inside: S,
+	body: (inside: S) => B
+): BuiltInside<B> => heldInside(body(inside))
+
+/** ARRAY(<query>): the values of the set of rows of one column `child` builds inside the sub-link (`exists`). */
+export const arrayInside = <S extends SublinkScope>(
+	inside: S,
+	child: (inside: S) => Select
+): Expr => ({
+	kind: "array",
+	query: heldInside(child(inside))
+})
 
 /** A plain call of a function of its arguments: no DISTINCT, ORDER BY, WITHIN GROUP or OVER. */
 const plainCall = (fn: FunctionRef, args: ReadonlyArray<Expr>): Call => ({
@@ -1040,7 +1100,13 @@ const amongArrays = new WeakMap<Among, Expr>()
  * every reader of its value reads the same one.
  */
 export const amongArray = (among: Among): Expr =>
-	amongArrays.getOrInsertComputed(among, (a) => ({ kind: "array", query: amongRows(a) }))
+	amongArrays.getOrInsertComputed(among, (a) => ({ kind: "array", query: amongRowsInside(a) }))
+
+/**
+ * A membership's rows (`amongRows`) as the query of the sub-link it is printed as: built inside it, as the membership
+ * was (sql/ast.ts Among, `amongInside`).
+ */
+export const amongRowsInside = (among: Among): SublinkQuery<Select> => heldInside(amongRows(among))
 
 /**
  * A membership of one column (sql/ast.ts AmongOne) where `among` is one, its columns its one; none for one of several,
@@ -1100,15 +1166,19 @@ export const amongCondition = (among: Among): Expr => {
 		right: c.expr,
 		schema: c.schema
 	}))
-	return exists(
-		operandSelect(
-			core(
-				[target(lit.int(1, types.integer))],
-				among.from,
-				isNonEmpty(among.where) ? [and(among.where), ...matched] : matched
+	return {
+		kind: "exists",
+		query: heldInside(
+			operandSelect(
+				core(
+					[target(lit.int(1, types.integer))],
+					among.from,
+					isNonEmpty(among.where) ? [and(among.where), ...matched] : matched
+				)
 			)
-		)
-	)
+		),
+		not: false
+	}
 }
 
 /**
@@ -1493,7 +1563,7 @@ export const whenFound = (
 ): PlStatement => ({ kind: "whenFound", query, alias: "found", body })
 
 /**
- * IF EXISTS (<query>) THEN <body> END IF: `body` run where `query` holds a row, the query read to its first row and no
+ * IF EXISTS (<query>) THEN <body> END IF, its query built inside its EXISTS (`exists`): `body` run where `query` holds a row, the query read to its first row and no
  * further, an EXISTS sublink being planned and run as a LIMIT 1 is (PostgreSQL 19, src/backend/optimizer/plan/subselect.c
  * make_subplan at 215-216), so a test whose answer is whether a row stands reads one row of each relation it seeks at
  * each of its keys, never every row that matches there: a probe's guard (physical/ddl/rules.ts probedBlocks,
@@ -1501,7 +1571,8 @@ export const whenFound = (
  * learners', where `whenFound`, which PostgreSQL plans and runs for every row, read every one of them (qti-pie's
  * takeSitting under LEDGER-VALUECELL: member_place read by its package, about 11.6k pages warm at 1x and 15.6k at 10x).
  */
-export const whenExists = (
-	query: OperandSelect,
+export const whenExists = <S extends SublinkScope>(
+	inside: S,
+	query: (inside: S) => OperandSelect,
 	body: NonEmptyReadonlyArray<PlStatement>
-): PlStatement => ({ kind: "if", branches: [{ condition: exists(query), body }], else: [] })
+): PlStatement => ({ kind: "if", branches: [{ condition: exists(inside, query), body }], else: [] })

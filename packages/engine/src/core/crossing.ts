@@ -1710,6 +1710,14 @@ export const crossings: NonEmptyReadonlyArray<Crossing> = [
 		change:
 			"lane MANIFEST-CENSUS recorded of the installation's COMMENTs only what its statements do not state, each hashed identifier's display (deploy/snapshot/recorded.ts RecordedManifest `displays`), their targets drawn from the objects' statements where read (recordedComments), where `comments` held every COMMENT whole: the step keeps each comment's text under its target's identifier",
 		step: commentsAsDisplays
+	},
+	{
+		pin: "1e3683d98f0cefa39adceb808a20bd19ea74aec0",
+		from: "14:fbacb89090b266ab4e52885a407471dc82f19e9e8cf66ec71fce721b66367203",
+		to: "14:e221a20601cebe83bbc9c90eb856e4f268f7bd16eef8c76515069ef1e0e8d0c4",
+		change:
+			"lane SUBLINK-CONTEXT branded the query a sub-link holds (sql/ast.ts BuiltInside, SublinkQuery: an Expr exists, subquery or array and an Among), a phantom member no value carries at run time, which moved the record's type and no record: a recorded statement's sub-links are the same JSON",
+		step: unchanged
 	}
 ]
 

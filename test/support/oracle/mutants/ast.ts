@@ -28,6 +28,7 @@ import {
 	amongCondition,
 	amongRows,
 	and,
+	rewrittenInside,
 	setQueryOf,
 	withArms
 } from "#compiler/sql/build.ts"
@@ -184,7 +185,7 @@ class Rewriter {
 		})
 		return columns === m.columns && from === m.from && where === m.where
 			? m
-			: { columns, from, where }
+			: rewrittenInside(m, () => ({ columns, from, where }))
 	}
 
 	from(f: FromItem, ctx: VisitContext): FromItem {
@@ -228,18 +229,25 @@ class Rewriter {
 	expr(e: Expr, ctx: VisitContext): Expr {
 		switch (e.kind) {
 			case "exists": {
-				const q = this.select(e.query, { ...ctx, underExists: true })
+				const q = rewrittenInside(e.query, (query) =>
+					this.select(query, { ...ctx, underExists: true })
+				)
 				return q === e.query ? e : { ...e, query: q }
 			}
 			case "subquery": {
-				const q = this.select(e.query, ctx)
+				const q = rewrittenInside(e.query, (query) => this.select(query, ctx))
 				return q === e.query ? e : { ...e, query: q }
 			}
 			case "array": {
 				const q = this.select(e.query, ctx)
 				return q === e.query
 					? e
-					: { ...e, query: setQueryOf(q, "a mutant's rewrite of an ARRAY query") }
+					: {
+							...e,
+							query: rewrittenInside(e.query, () =>
+								setQueryOf(q, "a mutant's rewrite of an ARRAY query")
+							)
+						}
 			}
 			case "binary": {
 				const left = this.expr(e.left, ctx)

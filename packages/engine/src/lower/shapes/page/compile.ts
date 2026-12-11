@@ -302,8 +302,10 @@ interface Kit<F extends PageFill, S, P> {
 	readonly slots: (slotsOf: () => RequestSlots) => () => RequestSlots
 	/** The part delivering the query `lower` lowers in its order, rows of heading `rows`, of role `role`. */
 	readonly part: (lower: () => OrderedRows, rows: Heading, role: RowsRole) => S
-	readonly rows: (node: RelNode) => OperandSelect
+	/** D's rows of `node`, and a heading group's rows, lowered by `cx`, the context of the query that reads them. */
+	readonly rows: (cx: LowerContext, node: RelNode) => OperandSelect
 	readonly group: (
+		cx: LowerContext,
 		plan: Extract<PageShape, { kind: "groups" }>["plan"],
 		group: HeadingGroup
 	) => Select
@@ -372,10 +374,10 @@ const conservativeKit = <F extends PageFill>(
 			const lowered = lower()
 			return delivery.statement(lowered.query, rows, role, lowered.order)
 		},
-		rows: (node) => cx.lower(node, emptyEnv),
-		group: (plan, g) => {
-			const rel = setOperation("UNION", armCores(cx, g.arms, g.heading, emptyEnv))
-			return filteredGroup(cx, plan, rel, g.heading, (targets, from, where) =>
+		rows: (lowering, node) => lowering.lower(node, emptyEnv),
+		group: (lowering, plan, g) => {
+			const rel = setOperation("UNION", armCores(lowering, g.arms, g.heading, emptyEnv))
+			return filteredGroup(lowering, plan, rel, g.heading, (targets, from, where) =>
 				select(factSetCore(targetFacts(g.heading, targets), [from], [where]))
 			)
 		},
@@ -431,15 +433,15 @@ const optimizedKit = <F extends PageFill>(
 		 * The page's rows are lowered outside any attachment's context, in their part and in the rows its attachments
 		 * read alike.
 		 */
-		rows: (node) => {
-			const lowered = cx.lower(node, emptyEnv)
-			return facts.unique(node) === undefined ? withBoundary(cx, node, lowered) : lowered
+		rows: (lowering, node) => {
+			const lowered = lowering.lower(node, emptyEnv)
+			return facts.unique(node) === undefined ? withBoundary(lowering, node, lowered) : lowered
 		},
-		group: (plan, g) =>
+		group: (lowering, plan, g) =>
 			filteredGroup(
-				cx,
+				lowering,
 				plan,
-				groupRows(cx, plan.union, g, emptyEnv, facts),
+				groupRows(lowering, plan.union, g, emptyEnv, facts),
 				g.heading,
 				(targets, from, where) =>
 					select(keyedSet(targets, [from], [where], "a page group's filtered rows"))
@@ -497,7 +499,8 @@ const pageShapeOf = <F extends PageFill>(
 
 /** One delivered relation of a page: its rows, heading, role and attachments. */
 interface PageSource<S> {
-	readonly rel: () => OperandSelect
+	/** Its rows, lowered by `cx`, the context of the query that reads them. */
+	readonly rel: (cx: LowerContext) => OperandSelect
 	readonly heading: Heading
 	/** The node whose rows these are, for names and facts, which the order's totality is proved on. */
 	readonly origin: RelNode
@@ -517,7 +520,7 @@ const sourcesOf = <F extends PageFill, S, P>(
 	if (shape.kind === "rows") {
 		return [
 			{
-				rel: () => kit.rows(shape.rows),
+				rel: (lowering) => kit.rows(lowering, shape.rows),
 				heading: shape.heading,
 				origin: shape.rows,
 				orderHeading: shape.heading,
@@ -530,7 +533,7 @@ const sourcesOf = <F extends PageFill, S, P>(
 	const { plan } = shape
 	const union = plan.union
 	return mapNonEmpty(union.groups, (g, gi) => ({
-		rel: () => kit.group(plan, g),
+		rel: (lowering) => kit.group(lowering, plan, g),
 		heading: g.heading,
 		origin: union,
 		orderHeading: union.heading,
@@ -720,7 +723,12 @@ const requestProgram = <F extends PageFill, S, P>(
 	 * One source's rows from `start` in the fetch order, bounded by `limit`, which is allocated after the rows' own
 	 * placeholders and before the seek's or the offset's.
 	 */
-	const paged = (source: PageSource<S>, start: WindowStart, limit: () => Expr): Select => {
+	const paged = (
+		lowering: LowerContext,
+		source: PageSource<S>,
+		start: WindowStart,
+		limit: () => Expr
+	): Select => {
 		const origin = { kind: "node", node: source.origin.id } as const
 		const order = (map: ColumnMap, heading: Heading) =>
 			orderItemsIn(
@@ -731,9 +739,9 @@ const requestProgram = <F extends PageFill, S, P>(
 		const window = kit.window
 		if (window.kind === "driven" && sources.length === 1) {
 			const driver = window.driver
-			return drivenRows(cx, {
-				values: driverValues(cx, driver),
-				driver: (values) => driverRows(cx, driver, values),
+			return drivenRows(lowering, {
+				values: driverValues(lowering, driver),
+				driver: (within, values) => driverRows(within, driver, values),
 				driverHeading: driverHeading(driver),
 				heading: source.heading,
 				origin,
@@ -744,7 +752,7 @@ const requestProgram = <F extends PageFill, S, P>(
 				limit,
 				rows: (keys) =>
 					readPerDrivingRow(
-						cx,
+						lowering,
 						emptyEnv,
 						driver.rows,
 						driver.key.map((column) => ({ column, value: equalTo(columnIn(keys, column)) })),
@@ -752,7 +760,7 @@ const requestProgram = <F extends PageFill, S, P>(
 					)
 			})
 		}
-		return pagedRows(cx, {
+		return pagedRows(lowering, {
 			rel: source.rel,
 			heading: source.heading,
 			origin,
@@ -778,7 +786,7 @@ const requestProgram = <F extends PageFill, S, P>(
 			const size = (): Expr => own.size.value()
 			const fetched = (query: Select): OrderedRows => ({ query, order: fetchedOrder(source) })
 			if (sources.length === 1) {
-				return fetched(paged(source, own.start, size))
+				return fetched(paged(cx, source, own.start, size))
 			}
 			const origin = { kind: "node", node: source.origin.id } as const
 			const start = own.start
@@ -786,19 +794,21 @@ const requestProgram = <F extends PageFill, S, P>(
 				case "edge":
 				case "seek":
 					return read === "delivered"
-						? fetched(paged(source, start, size))
+						? fetched(paged(cx, source, start, size))
 						: unorderedRows(
 								retainedGroupRows(cx, {
 									groups: mapNonEmpty(sources, (g) => ({
-										rows: () => paged(g, start, size),
+										rows: (within) => paged(within, g, start, size),
 										heading: g.heading
 									})),
-									own: { rows: () => paged(source, start, size), heading: source.heading },
+									own: {
+										rows: (within) => paged(within, source, start, size),
+										heading: source.heading
+									},
 									origin,
 									comparators,
 									direction,
-									size: size(),
-									at: `node ${source.origin.id} (page ${variant} attachment)`
+									size: size()
 								})
 							)
 				case "offset": {
@@ -808,10 +818,13 @@ const requestProgram = <F extends PageFill, S, P>(
 					return {
 						query: positionedGroupRows(cx, {
 							groups: mapNonEmpty(sources, (g) => ({
-								rows: () => paged(g, edgeStart, reach),
+								rows: (within) => paged(within, g, edgeStart, reach),
 								heading: g.heading
 							})),
-							own: { rows: () => paged(source, edgeStart, reach), heading: source.heading },
+							own: {
+								rows: (within) => paged(within, source, edgeStart, reach),
+								heading: source.heading
+							},
 							origin,
 							comparators,
 							size: size(),

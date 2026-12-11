@@ -41,11 +41,13 @@ import {
 	param,
 	proved,
 	select,
+	subquery,
 	table,
 	targetAs,
 	types,
 	withOf
 } from "#compiler/sql/build.ts"
+import { writtenSublink } from "#compiler/sql/written.ts"
 import { NAMES } from "#test/unit/program/isolation/extract.fixtures.ts"
 
 /** What `e` yields: no row by a false WHERE, no row by an inner join with such a CTE, one row of a count over no row,
@@ -163,12 +165,11 @@ const statementOf = (c: Case) => {
 											{
 												kind: "coalesce",
 												args: [
-													{
-														kind: "subquery",
-														query: operandSelect(
+													subquery(writtenSublink, () =>
+														operandSelect(
 															core([targetAs(col("e3", "x"), "x")], [cteRefAs("e", "e3")], [])
 														)
-													},
+													),
 													one(1)
 												]
 											},

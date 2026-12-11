@@ -42,6 +42,7 @@ import type {
 } from "#compiler/sql/ast.ts"
 import {
 	and,
+	arrayInside,
 	arrayOf,
 	asc,
 	binary,
@@ -58,6 +59,7 @@ import {
 	eq,
 	firstNonNull,
 	ge,
+	groupArray,
 	gt,
 	isIn,
 	le,
@@ -71,16 +73,17 @@ import {
 	or,
 	param,
 	provedCore,
+	rowCount,
 	select,
+	subquery,
 	targetAs,
 	types,
-	windowOf,
-	rowCount,
-	groupArray
+	windowOf
 } from "#compiler/sql/build.ts"
 import { definitionDigest } from "#compiler/sql/definition.ts"
 import { freshNames, NameSupply } from "#compiler/sql/naming.ts"
 import { inertVisitor, visitExpr } from "#compiler/sql/transform.ts"
+import { writtenSublink } from "#compiler/sql/written.ts"
 
 /** A library function's body: its parameters, read by position in it, its result type and its expression. */
 interface LibraryBody {
@@ -593,12 +596,11 @@ const resolveReferenceDefinition = (): LibraryBody => {
 	return {
 		params: resolutionParams,
 		returns: types.text,
-		body: {
-			kind: "subquery",
-			query: operandSelect(
+		body: subquery(writtenSublink, () =>
+			operandSelect(
 				core([targetAs(target, names.column(internal("resolved reference")))], sources, [])
 			)
-		}
+		)
 	}
 }
 
@@ -612,9 +614,8 @@ const resolveReferenceDefinition = (): LibraryBody => {
 const resolvedWithinDefinition = (): LibraryBody => {
 	const names = new NameSupply(freshNames)
 	const { sources, target, climbed } = resolution(names)
-	const within: Expr = {
-		kind: "array",
-		query: select(
+	const within: Expr = arrayInside(writtenSublink, () =>
+		select(
 			provedCore(
 				"oneRow",
 				[targetAs(target, names.column(internal("target within the base")))],
@@ -622,16 +623,15 @@ const resolvedWithinDefinition = (): LibraryBody => {
 				[not(climbed)]
 			)
 		)
-	}
+	)
 	return {
 		params: resolutionParams,
 		returns: defined(arrayOf(types.text), "a text array type"),
-		body: {
-			kind: "subquery",
-			query: operandSelect(
+		body: subquery(writtenSublink, () =>
+			operandSelect(
 				core([targetAs(within, names.column(internal("targets within the base")))], sources, [])
 			)
-		}
+		)
 	}
 }
 
@@ -670,10 +670,9 @@ const cutDefinition = (fn: "cutBefore" | "cutFrom"): LibraryBody => {
 			{ name: "chars", type: types.text }
 		],
 		returns: types.text,
-		body: {
-			kind: "subquery",
-			query: operandSelect(core([targetAs(cut, names.column(internal("cut")))], [series], []))
-		}
+		body: subquery(writtenSublink, () =>
+			operandSelect(core([targetAs(cut, names.column(internal("cut")))], [series], []))
+		)
 	}
 }
 
@@ -944,16 +943,15 @@ const decodedPathDefinition = (): LibraryBody => {
 		)
 	])
 	const w = wholeNames.read
-	const decodedArray: Expr = {
-		kind: "array",
-		query: select(
+	const decodedArray: Expr = arrayInside(writtenSublink, () =>
+		select(
 			provedCore(
 				"oneRow",
 				[targetAs(w("path"), names.column(internal("decoded path")))],
 				[whole],
 				[
 					w("ok"),
-					notExists(
+					notExists(writtenSublink, () =>
 						operandSelect(
 							core(
 								[targetAs(integer(1), names.column(internal("written dot segment")))],
@@ -965,13 +963,12 @@ const decodedPathDefinition = (): LibraryBody => {
 				]
 			)
 		)
-	}
+	)
 	return {
 		params: [{ name: "path", type: types.text }],
 		returns: defined(arrayOf(types.text), "a text array type"),
-		body: {
-			kind: "subquery",
-			query: select(
+		body: subquery(writtenSublink, () =>
+			select(
 				provedCore(
 					"oneRow",
 					[targetAs(decodedArray, names.column(internal("decoded paths")))],
@@ -979,7 +976,7 @@ const decodedPathDefinition = (): LibraryBody => {
 					[]
 				)
 			)
-		}
+		)
 	}
 }
 
@@ -1593,7 +1590,7 @@ const xsdPatternDefinition = (): LibraryBody => {
 	return {
 		params: [{ name: "pattern", type: types.text }],
 		returns: types.boolean,
-		body: { kind: "subquery", query: last }
+		body: subquery(writtenSublink, () => last)
 	}
 }
 

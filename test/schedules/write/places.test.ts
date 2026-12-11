@@ -465,8 +465,8 @@ export const aDeleteOfAPlacesWholeGroupsLeavesEachClearedGroupStampingItsFirstPl
 			{
 				file: "packages/engine/src/physical/ddl/stamps.ts",
 				original:
-					'\t\t\t\t\t\t\t\t\t\t\teq(col(stored, f.column), defined(children[i], "a group field\'s key value"))\n',
-				replacement: "\t\t\t\t\t\t\t\t\t\t\tlit.bool(true)\n",
+					'\t\t\t\t\t\t\t\t\t\teq(col(stored, f.column), defined(children[i], "a group field\'s key value"))\n',
+				replacement: "\t\t\t\t\t\t\t\t\t\tlit.bool(true)\n",
 				why: "A place stamped one past the greatest place of every group rather than its own: a cleared group's next insert stamps one past another item's places, not 0, and the cleared item's place departs."
 			},
 			{

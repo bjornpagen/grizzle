@@ -29,6 +29,7 @@ import {
 	withArms
 } from "#compiler/sql/build.ts"
 import { withAmong } from "#compiler/sql/identity.ts"
+import { writtenSublink } from "#compiler/sql/written.ts"
 import { opMeaning } from "#test/support/oracle/gen/ops.ts"
 import {
 	aliasOrigins,
@@ -373,7 +374,10 @@ const witnessVisitor = (analysis: KeyAnalysis): StatementVisitor => {
 						groupBy: core.groupBy,
 						having: core.having,
 						from: others,
-						where: Arr.append(kept, exists(probe)),
+						where: Arr.append(
+							kept,
+							exists(writtenSublink, () => probe)
+						),
 						among: Arr.filter(core.among, (m) => !amongReads(m, witness.alias))
 					}
 				}

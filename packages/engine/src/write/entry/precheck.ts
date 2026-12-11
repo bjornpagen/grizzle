@@ -34,6 +34,7 @@ import {
 	rowCount
 } from "#compiler/sql/build.ts"
 import { internal } from "#compiler/sql/naming.ts"
+import { writtenSublink } from "#compiler/sql/written.ts"
 import { carrierStash, stashesOf, type WriteCarrier } from "#compiler/write/carriers/carriers.ts"
 import { fieldColumns } from "#compiler/write/defined.ts"
 import { composedBy, renderFilter } from "#compiler/write/entry/render.ts"
@@ -492,7 +493,7 @@ export const buildEntryAdmission = (
 		const universal = (a: AdmittedFacts, conditions: NonEmptyReadonlyArray<Condition>): Expr => {
 			const { from, read } = readInputFields(w, a.input, `admission of every ${labelOf(a)}`)
 			const typed = checkedValue(w, a.relation, read)
-			return notExists(
+			return notExists(writtenSublink, () =>
 				simpleSelect(
 					[target(lit.int(1, types.integer))],
 					[from],

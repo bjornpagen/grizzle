@@ -23,6 +23,7 @@ import {
 	holdsInside,
 	type LowerContext,
 	noRestriction,
+	type SublinkContext,
 	withLeading
 } from "#compiler/lower/conservative/context.ts"
 
@@ -67,6 +68,7 @@ import type {
 	Target
 } from "#compiler/sql/ast.ts"
 import {
+	arrayInside,
 	col,
 	cteRefAs,
 	derived,
@@ -80,6 +82,7 @@ import {
 	rowJson,
 	select,
 	simpleSelect,
+	subquery,
 	target,
 	types,
 	unionAll,
@@ -141,7 +144,7 @@ const attachedSet = (
  * <child column> = <parent column> ..., an attachment's set (`attachedSet`).
  */
 const childRows = (
-	cx: LowerContext,
+	cx: SublinkContext,
 	attach: NodeOf<"Attach">,
 	spine: ReadonlyArray<RelNode>,
 	parentMap: ColumnMap,
@@ -170,29 +173,30 @@ const fusedAttachment = (
 	facts: ShapeFacts
 ): Expr => {
 	const child = attach.child
-	const rows = childRows(cx, attach, spine, parentMap, facts)
-	const wrapped = cx.wrap(rows, child.heading, { kind: "node", node: attach.id })
-	/** The element's fields are columns of the child's heading. */
-	const fields = fusedElement(fusedLayout(attach, child.heading, attach.parent.heading))
-	const texts: NonEmptyReadonlyArray<Expr> = isNonEmpty(fields)
-		? mapNonEmpty(fields, (c) => resultCast(columnIn(wrapped.map, c.name), resultTextCasts(c.type)))
-		: [resultCast(lit.bool(true), ["text"])]
-	const element: Expr = texts.length === 1 ? texts[0] : rowJson(texts)
-	const orderBy: ReadonlyArray<OrderItem> =
-		attach.order === undefined || child.heading.length === 0
-			? []
-			: orderItemsOf(attach.order, child.heading, wrapped.map, {
-					leading: [],
-					total: orderIsTotal(facts, attach.child, attach.order, child.heading),
-					fixed: []
-				})
-	return {
-		kind: "array",
-		query: {
+	return arrayInside(cx.inSublink(), (inside) => {
+		const rows = childRows(inside, attach, spine, parentMap, facts)
+		const wrapped = inside.wrap(rows, child.heading, { kind: "node", node: attach.id })
+		/** The element's fields are columns of the child's heading. */
+		const fields = fusedElement(fusedLayout(attach, child.heading, attach.parent.heading))
+		const texts: NonEmptyReadonlyArray<Expr> = isNonEmpty(fields)
+			? mapNonEmpty(fields, (c) =>
+					resultCast(columnIn(wrapped.map, c.name), resultTextCasts(c.type))
+				)
+			: [resultCast(lit.bool(true), ["text"])]
+		const element: Expr = texts.length === 1 ? texts[0] : rowJson(texts)
+		const orderBy: ReadonlyArray<OrderItem> =
+			attach.order === undefined || child.heading.length === 0
+				? []
+				: orderItemsOf(attach.order, child.heading, wrapped.map, {
+						leading: [],
+						total: orderIsTotal(facts, attach.child, attach.order, child.heading),
+						fixed: []
+					})
+		return {
 			...select(keyedSet([target(element)], [wrapped.item], [], "an attachment's array")),
 			orderBy
 		}
-	}
+	})
 }
 
 /**
@@ -210,12 +214,11 @@ const fusedBreach = (
 	facts: ShapeFacts
 ): DeliveredBreach => {
 	const parent = cx.wrap(recompute(), heading, { kind: "node", node: origin.id })
-	const rows = childRows(cx, attach, spine, parent.map, facts)
-	const counted = cx.wrap(rows, attach.child.heading, { kind: "node", node: attach.id })
-	const count: Expr = {
-		kind: "subquery",
-		query: simpleSelect([target(countStar())], [counted.item], [])
-	}
+	const count = subquery(cx.inSublink(), (inside) => {
+		const rows = childRows(inside, attach, spine, parent.map, facts)
+		const counted = inside.wrap(rows, attach.child.heading, { kind: "node", node: attach.id })
+		return simpleSelect([target(countStar())], [counted.item], [])
+	})
 	return {
 		from: parent.item,
 		when: gt(count, lit.int(1, types.integer)),
@@ -448,12 +451,12 @@ const filledGroups = (
 					headingTargets(parentColumns, keys.map),
 					[keys.item],
 					[
-						notExists(
+						notExists(cx.inSublink(), (inside) =>
 							simpleSelect(
 								[target(lit.bool(true))],
 								[cteRefAs(groupsName, probeAlias)],
 								equalitiesTo(
-									cx,
+									inside,
 									child.heading,
 									probed,
 									total.keys.map((k) => ({ column: k.column, value: columnIn(keys.map, k.parent) }))

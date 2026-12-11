@@ -85,6 +85,7 @@ import {
 	param,
 	provedSelect,
 	qualifiedCall,
+	subquery,
 	table,
 	tableCol,
 	targetAs,
@@ -94,6 +95,7 @@ import { costChosen, emit } from "#compiler/sql/emit.ts"
 import { assignments, ungenerated } from "#compiler/sql/generation.ts"
 import { emptyNameMap } from "#compiler/sql/naming.ts"
 import { adviceSettingName } from "#compiler/sql/print.ts"
+import { writtenSublink } from "#compiler/sql/written.ts"
 
 const ledgerName = (schema: string): ObjectName => objectName(schema, ledgerTableName)
 
@@ -1023,9 +1025,8 @@ const enteredClaims = (numberOf: (name: "claimSettings" | "claimArrays") => numb
 	const alias = "a1"
 	const settings = "c1"
 	const values = "c2"
-	return {
-		kind: "subquery",
-		query: provedSelect(
+	return subquery(writtenSublink, () =>
+		provedSelect(
 			"oneRow",
 			[
 				targetAs(
@@ -1058,7 +1059,7 @@ const enteredClaims = (numberOf: (name: "claimSettings" | "claimArrays") => numb
 			],
 			[]
 		)
-	}
+	)
 }
 
 /**

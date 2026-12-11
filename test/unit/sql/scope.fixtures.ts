@@ -24,6 +24,7 @@ import {
 	targetAs
 } from "#compiler/sql/build.ts"
 import { scopeEscapes } from "#compiler/sql/scope.ts"
+import { writtenSublink } from "#compiler/sql/written.ts"
 import { type ChildWork, countedInChild } from "#test/support/kernel/child-counts.ts"
 
 /** A dimension a statement grows along, each item of it one more reference across the scopes it opens. */
@@ -45,10 +46,14 @@ const nesting = (n: number): Select => {
 		const own = col(`r${i}`, "a")
 		const here = eq(own, outer)
 		return operandSelect(
-			core([], [read(`r${i}`)], [i < n + 1 ? and([here, exists(level(i + 1))]) : here])
+			core(
+				[],
+				[read(`r${i}`)],
+				[i < n + 1 ? and([here, exists(writtenSublink, () => level(i + 1))]) : here]
+			)
 		)
 	}
-	return over([read("r1")], [exists(level(2))])
+	return over([read("r1")], [exists(writtenSublink, () => level(2))])
 }
 
 /** `n` LATERAL derived tables after r1, each reading r1. */

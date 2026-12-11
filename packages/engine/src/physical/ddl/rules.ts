@@ -192,6 +192,7 @@ import {
 	select,
 	setOperation,
 	simpleSelect,
+	subquery,
 	targetAs,
 	types,
 	whenExists,
@@ -202,6 +203,7 @@ import { printObjectName } from "#compiler/sql/print.ts"
 import { type AccessIndexRequest, type IndexKey, keyTermText } from "#compiler/sql/requests.ts"
 import { identityHooks, Transform } from "#compiler/sql/transform.ts"
 import { installedTypes } from "#compiler/sql/type-schemas.ts"
+import { writtenSublink } from "#compiler/sql/written.ts"
 import { transactionLocks } from "#compiler/write/borrow/function.ts"
 import { classOfId, lockId, lockKey } from "#compiler/write/borrow/lock.ts"
 import { borrowQuery, bulkLocks, type LockTerms } from "#compiler/write/borrow/statement.ts"
@@ -1506,7 +1508,11 @@ export const addRules = (
 								by: ruleRequester(rule),
 								body: {
 									declare: [],
-									body: [guarded === undefined ? judged : whenExists(guarded.statement, [judged])]
+									body: [
+										guarded === undefined
+											? judged
+											: whenExists(writtenSublink, () => guarded.statement, [judged])
+									]
 								}
 							},
 							`the block of rule ${rule.law.named.display} on ${relation.name}`,
@@ -1762,7 +1768,7 @@ export const addRules = (
 						})),
 						[derived(namedQuery(rows, columnsAt(heading.length)), rowsAlias, false)],
 						[
-							notExists(
+							notExists(writtenSublink, () =>
 								simpleSelect(
 									[{ expr: lit.int(1, types.integer), name: { kind: "derived" } }],
 									[held],
@@ -1903,7 +1909,7 @@ export const addRules = (
 						...mapNonEmpty(u.stored.fields, (field, j) =>
 							eq(col(seekAlias, columnOf(field)), col(regionAlias, `c${j + 1}`))
 						),
-						notExists(
+						notExists(writtenSublink, () =>
 							simpleSelect(
 								[],
 								[
@@ -2722,7 +2728,7 @@ export const addRules = (
 		/** That the row of news `selection` holds, the one its event wrote, stands at COMMIT with its image: one seek of
 		 * the table's primary key. */
 		const standing = (selection: DeltaSelection): Expr =>
-			exists(
+			exists(writtenSublink, () =>
 				simpleSelect(
 					[],
 					[
@@ -4646,9 +4652,8 @@ const addJudgePrefix = (
 				body: [
 					{
 						kind: "return",
-						value: {
-							kind: "subquery",
-							query: simpleSelect(
+						value: subquery(writtenSublink, () =>
+							simpleSelect(
 								[
 									{
 										expr: binary(
@@ -4669,7 +4674,7 @@ const addJudgePrefix = (
 								[{ kind: "table", table: secret, alias: "r1" }],
 								[eq(col("r1", "ctid"), secretRow)]
 							)
-						}
+						)
 					}
 				]
 			}

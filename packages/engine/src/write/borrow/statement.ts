@@ -87,6 +87,7 @@ import type {
 	SetOperand
 } from "#compiler/sql/ast.ts"
 import {
+	arrayInside,
 	arrayOf,
 	arrays,
 	asc,
@@ -98,24 +99,25 @@ import {
 	cteRef,
 	derived,
 	distinctCore,
+	groupArray,
 	grouped,
 	lit,
 	operandSelect,
 	operandUnionAll,
 	provedSelect,
 	qualifiedCall,
+	rowsArray,
+	type RowsOrder,
 	select,
 	setOp,
 	setOperation,
 	simpleSelect,
 	target,
 	targetAs,
-	types,
-	groupArray,
-	rowsArray,
-	type RowsOrder
+	types
 } from "#compiler/sql/build.ts"
 import { internal, namedQuery, type NameSupply } from "#compiler/sql/naming.ts"
+import { writtenSublink } from "#compiler/sql/written.ts"
 import {
 	borrowFunctionName,
 	escalatingBorrowFunctionName
@@ -322,10 +324,9 @@ export const bulkLocks = (prefixes: NonEmptyReadonlyArray<Expr>): Expr => {
 	const [first, second, ...rest] = mapNonEmpty(prefixes, (p) =>
 		distinctCore([target(kindOfId(p))], [], [])
 	)
-	return {
-		kind: "array",
-		query: select(second === undefined ? first : setOperation("UNION", [first, second, ...rest]))
-	}
+	return arrayInside(writtenSublink, () =>
+		select(second === undefined ? first : setOperation("UNION", [first, second, ...rest]))
+	)
 }
 
 /** The call of the borrow function `borrowing` names, of `schema`, over the ids and modes it takes (BorrowCall). */

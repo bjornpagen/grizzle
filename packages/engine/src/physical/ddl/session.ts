@@ -89,12 +89,14 @@ import {
 	ne,
 	not,
 	simpleSelect,
+	subquery,
 	table,
 	target,
 	types
 } from "#compiler/sql/build.ts"
 import { assignments, ungenerated } from "#compiler/sql/generation.ts"
 import { claimsSettingName } from "#compiler/sql/print.ts"
+import { writtenSublink } from "#compiler/sql/written.ts"
 
 /** The session seal's name (identity.sessionSeal). */
 export const sessionSealName: string = identifierOf(identity.sessionSeal())
@@ -250,7 +252,7 @@ const refuseWhen = (condition: Expr, raise: PlStatement): PlStatement => ({
  * whatever its sessions loaded and plans by none of it.
  */
 const adviceLoaded = (alias: string): Expr =>
-	exists(
+	exists(writtenSublink, () =>
 		simpleSelect(
 			[target(lit.int(1n, types.integer))],
 			[
@@ -392,9 +394,8 @@ export const sessionSealDdl = (
 				{
 					kind: "assign",
 					target: startedVariable,
-					value: {
-						kind: "subquery",
-						query: simpleSelect(
+					value: subquery(writtenSublink, () =>
+						simpleSelect(
 							[target(microsOf(col("r1", backendStart)))],
 							[
 								{
@@ -412,7 +413,7 @@ export const sessionSealDdl = (
 							],
 							[]
 						)
-					}
+					)
 				},
 				{
 					kind: "into",
@@ -486,14 +487,9 @@ export const claimsEntryDdl = (schema: string): readonly [PlFunction, Revoke] =>
 					refuseWhen(
 						not(
 							firstNonNull([
-								{
-									kind: "subquery",
-									query: simpleSelect(
-										[target(eq(col("r1", secretColumn), key))],
-										[row.from],
-										[row.at]
-									)
-								},
+								subquery(writtenSublink, () =>
+									simpleSelect([target(eq(col("r1", secretColumn), key))], [row.from], [row.at])
+								),
 								lit.bool(false)
 							])
 						),
@@ -545,9 +541,8 @@ export const claimsReaderDdl = (schema: string): readonly [PlFunction, Revoke] =
 				body: [
 					{
 						kind: "return",
-						value: {
-							kind: "subquery",
-							query: simpleSelect(
+						value: subquery(writtenSublink, () =>
+							simpleSelect(
 								[
 									target({
 										kind: "case",
@@ -566,7 +561,7 @@ export const claimsReaderDdl = (schema: string): readonly [PlFunction, Revoke] =
 								[row.from],
 								[row.at]
 							)
-						}
+						)
 					}
 				]
 			}

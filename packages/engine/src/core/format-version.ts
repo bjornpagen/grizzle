@@ -53,7 +53,7 @@ export const artifactFormat = 14
  * @formatConstant each file's shape: the digest of its type, by test/support/record-shape.ts
  */
 export const recordShapes: { readonly [F in FormattedFile]: string } = {
-	snapshot: "fbacb89090b266ab4e52885a407471dc82f19e9e8cf66ec71fce721b66367203",
+	snapshot: "e221a20601cebe83bbc9c90eb856e4f268f7bd16eef8c76515069ef1e0e8d0c4",
 	meta: "63b5fde77202bd8e906d31f65a3b9b12ad4a1e58626a989a6eb3b45091cf6cd5",
 	served: "01dc1a548e2ebad663d2e4c0bf48c36ef3cffff07b8dab9aebcd443074842f58",
 	openapi: "3e3e2a4de40437f3af3f9760e66d5049e9b25fdc863fe7eec390bf9be8b99b99"

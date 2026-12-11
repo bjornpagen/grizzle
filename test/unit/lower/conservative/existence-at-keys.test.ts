@@ -493,7 +493,7 @@ export const anExistenceTestProbesARightSideThatHoldsNoSetPerLeftRowAndHoldsOneT
 				},
 				{
 					file: "packages/engine/src/lower/conservative/semi-join/exists.ts",
-					original: "[r.item], [...condition(cx.inSublink(), r.map, noPair), ...own])\n",
+					original: "[r.item], [...condition(inside, r.map, noPair), ...own])\n",
 					replacement: "[r.item], [])\n",
 					why: "The test meets the right side's CTE under no pair: it asks whether the right side holds any row at the left side's keys at all, not at the row's, and the property fails."
 				},

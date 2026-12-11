@@ -30,7 +30,15 @@ import {
 	statementOutput
 } from "#compiler/runtime/lower/tree.ts"
 import { type Cte, type Expr, selectColumns, type Select, type Target } from "#compiler/sql/ast.ts"
-import { cast, col, mapTargets, provedSelect, sameTypeRef, targetAs } from "#compiler/sql/build.ts"
+import {
+	cast,
+	col,
+	mapTargets,
+	provedSelect,
+	rewrittenInside,
+	sameTypeRef,
+	targetAs
+} from "#compiler/sql/build.ts"
 
 /**
  * A fused attachment column with each unproved refined field of its element cast to its domain inside the element,
@@ -140,7 +148,10 @@ const refineFused = (
 	if (refined === element.expr) {
 		return t
 	}
-	const query: Select = { ...inner, body: { ...core, targets: [{ ...element, expr: refined }] } }
+	const query = rewrittenInside(inner, (q): Select => ({
+		...q,
+		body: { ...core, targets: [{ ...element, expr: refined }] }
+	}))
 	return { ...t, expr: { ...array, query } }
 }
 

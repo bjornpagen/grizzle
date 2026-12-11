@@ -45,6 +45,7 @@ import {
 	type NameSupplyStart
 } from "#compiler/sql/naming.ts"
 import { freeRelations } from "#compiler/sql/scope.ts"
+import { writtenSublink } from "#compiler/sql/written.ts"
 import type { OutsideProbe } from "#compiler/write/insert/unique.ts"
 import { withinRow } from "#compiler/write/probe.ts"
 
@@ -220,7 +221,7 @@ export const renderFilter = (
 		)
 	}
 	options.composing.compose(parts.delivered.sql.nameMap)
-	return Result.ok(exists(unaliased(parts.delivered.ast)))
+	return Result.ok(exists(writtenSublink, () => unaliased(parts.delivered.ast)))
 }
 
 /**
@@ -298,7 +299,7 @@ export const renderProbes = (
 		probed.kind === "unique" ? withinRow(guardCx, probed.object, of) : []
 	return Result.ok((probed, given) => {
 		const u = probed.object
-		return exists(
+		return exists(writtenSublink, () =>
 			simpleSelect(
 				[target(lit.bool(true))],
 				[table(options.table.schema, options.table.name, probeRow)],

@@ -36,6 +36,7 @@ import {
 	targetAs,
 	types
 } from "#compiler/sql/build.ts"
+import { writtenSublink } from "#compiler/sql/written.ts"
 import { callCounts } from "#test/support/kernel/calls.ts"
 import type { CountedFunction } from "#test/support/kernel/coverage.ts"
 import { NAMES } from "#test/unit/program/isolation/extract.fixtures.ts"
@@ -64,7 +65,7 @@ const joinedOf = (n: number) => {
 				[table("app", "r", "r0")],
 				[
 					eq(col("r0", "c_a"), param(1, types.integer)),
-					exists(
+					exists(writtenSublink, () =>
 						operandSelect(
 							core(
 								[one],

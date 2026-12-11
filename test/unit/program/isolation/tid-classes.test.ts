@@ -27,6 +27,7 @@ import { bindingText, type FieldBinding } from "#compiler/analysis/isolation/fac
 import { memberFacts } from "#compiler/program/isolation/extract.ts"
 import type { Delete, Expr, FromItem } from "#compiler/sql/ast.ts"
 import {
+	arrayInside,
 	col,
 	core,
 	cte,
@@ -41,6 +42,7 @@ import {
 	targetAs,
 	types
 } from "#compiler/sql/build.ts"
+import { writtenSublink } from "#compiler/sql/written.ts"
 import { NAMES } from "#test/unit/program/isolation/extract.fixtures.ts"
 
 type First = "W at c_id = $1" | "W at c_id = $1 and c_a = $2" | "W at every row" | "R at c_id = $1"
@@ -106,10 +108,9 @@ const statementOf = (c: Case): Delete => {
 			: {
 					kind: "equalsAny",
 					expr: col("d", "ctid"),
-					array: {
-						kind: "array",
-						query: select(distinctCore([targetAs(col("y", "t"), "t")], [cteRefAs("v", "y")], []))
-					},
+					array: arrayInside(writtenSublink, () =>
+						select(distinctCore([targetAs(col("y", "t"), "t")], [cteRefAs("v", "y")], []))
+					),
 					schema: undefined
 				}
 	const using: ReadonlyArray<FromItem> =

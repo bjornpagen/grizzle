@@ -167,6 +167,7 @@ const committedZones = [
 	"served",
 	"sql",
 	"sql-printer",
+	"sql-written",
 	"values"
 ] as const
 

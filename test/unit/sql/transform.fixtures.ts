@@ -32,6 +32,7 @@ import {
 	visitSelect
 } from "#compiler/sql/transform.ts"
 import { installedTypes } from "#compiler/sql/type-schemas.ts"
+import { writtenSublink } from "#compiler/sql/written.ts"
 
 /** Whether an expression is a leaf: a literal, a column or a parameter. */
 const isLeaf = (e: Expr): boolean =>
@@ -260,7 +261,7 @@ export const firstPlaceholders: readonly [FirstPlaceholder, ...Array<FirstPlaceh
 	},
 	{
 		place: "a WHERE after a relation input's count",
-		expr: exists(
+		expr: exists(writtenSublink, () =>
 			operandSelect(
 				core(
 					[],
@@ -272,7 +273,7 @@ export const firstPlaceholders: readonly [FirstPlaceholder, ...Array<FirstPlaceh
 	},
 	{
 		place: "a derived table after it",
-		expr: exists(
+		expr: exists(writtenSublink, () =>
 			operandSelect(
 				core(
 					[target(param(1, types.integer))],
@@ -284,7 +285,7 @@ export const firstPlaceholders: readonly [FirstPlaceholder, ...Array<FirstPlaceh
 	},
 	{
 		place: "a set operation's arm after it",
-		expr: exists(
+		expr: exists(writtenSublink, () =>
 			operandSelect(
 				setOperation("UNION", [
 					core([target(param(1, types.integer))], [], []),

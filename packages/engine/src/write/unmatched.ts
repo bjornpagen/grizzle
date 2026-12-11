@@ -43,15 +43,17 @@ import {
 	not,
 	notExists,
 	provedCore,
+	rowCount,
 	select,
 	simpleSelect,
+	subquery,
 	table,
 	target,
-	types,
-	rowCount
+	types
 } from "#compiler/sql/build.ts"
 import { costChosen, emitText } from "#compiler/sql/emit.ts"
 import { emptyNameMap } from "#compiler/sql/naming.ts"
+import { writtenSublink } from "#compiler/sql/written.ts"
 import { lawKeyDetail } from "#compiler/write/refusal.ts"
 
 /**
@@ -111,7 +113,7 @@ export const unmatchedQueryOf = (
 	const targetTable = names.relation(into)
 	const unmatched: Expr =
 		key.kind === "ForeignKey"
-			? notExists(
+			? notExists(writtenSublink, () =>
 					simpleSelect(
 						[target(lit.int(1, types.integer))],
 						[table(targetTable.schema, targetTable.name, matched)],
@@ -122,9 +124,8 @@ export const unmatchedQueryOf = (
 					firstNonNull([
 						binary(
 							"@>",
-							{
-								kind: "subquery",
-								query: simpleSelect(
+							subquery(writtenSublink, () =>
+								simpleSelect(
 									[target(call("range_agg", [theirs(key.range.target)]))],
 									[table(targetTable.schema, targetTable.name, matched)],
 									[
@@ -136,7 +137,7 @@ export const unmatchedQueryOf = (
 										)
 									]
 								)
-							},
+							),
 							own(key.range.source)
 						),
 						lit.bool(false)

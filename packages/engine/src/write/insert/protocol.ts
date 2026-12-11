@@ -83,6 +83,7 @@ import {
 	factHeading
 } from "#compiler/write/insert/statement.ts"
 
+import { writtenSublink } from "#compiler/sql/written.ts"
 import {
 	arbiterPairs,
 	buildProbe,
@@ -677,7 +678,7 @@ export const buildInsert = <T extends StatementText>(
 							[cteRef(r1)],
 							[
 								...refusals(),
-								notExists(
+								notExists(writtenSublink, () =>
 									simpleSelect(
 										[target(integer(1))],
 										[cteRef(r2)],

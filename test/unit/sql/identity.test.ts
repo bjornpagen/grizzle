@@ -14,8 +14,9 @@ import { type Reached } from "@bjornpagen/testing/features"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
 import type { Among, SqlStatement } from "#compiler/sql/ast.ts"
-import { col, exprText } from "#compiler/sql/build.ts"
+import { amongInside as amongOf, col, exprText } from "#compiler/sql/build.ts"
 import { amongIdentity } from "#compiler/sql/identity.ts"
+import { writtenSublink } from "#compiler/sql/written.ts"
 import { statementGen } from "#test/support/kernel/sqlgen.ts"
 import { sqlCatalog } from "#test/unit/sql/audit/catalog.ts"
 import { expressions, reversed } from "#test/unit/sql/identity.fixtures.ts"
@@ -50,15 +51,17 @@ export const anExpressionsTextAndAMembershipsIdentityAreTheirStructuresWhichever
 					s.body.kind === "core" &&
 					Arr.isReadonlyArrayNonEmpty(s.body.targets)
 				) {
-					const among: Among = {
-						columns: Arr.map(s.body.targets, (t) => ({
+					const targets = s.body.targets
+					const body = s.body
+					const among: Among = amongOf(writtenSublink, () => ({
+						columns: Arr.map(targets, (t) => ({
 							expr: col("m", "k"),
 							key: t.expr,
 							schema: undefined
 						})),
-						from: s.body.from,
-						where: s.body.where
-					}
+						from: body.from,
+						where: body.where
+					}))
 					assert.equal(
 						amongIdentity(reversed(among)),
 						amongIdentity(among),

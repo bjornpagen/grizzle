@@ -48,7 +48,9 @@ import type {
 } from "#compiler/sql/ast.ts"
 import {
 	and,
+	arrayInside as arrayQuery,
 	arrays,
+	notExists,
 	asc,
 	baseCheck,
 	call,
@@ -62,6 +64,7 @@ import {
 	eq,
 	exists,
 	firstNonNull,
+	groupArray,
 	lit,
 	nestedConjuncts,
 	not,
@@ -71,17 +74,18 @@ import {
 	positionalValue,
 	proved,
 	qualifiedCall,
+	rowCount,
 	select,
 	setOp,
 	setOperation,
+	subquery,
 	targetAs,
 	types,
-	windowOf,
-	rowCount,
-	groupArray
+	windowOf
 } from "#compiler/sql/build.ts"
 import { assignments, ungenerated } from "#compiler/sql/generation.ts"
 import { printExpr } from "#compiler/sql/print.ts"
+import { writtenSublink } from "#compiler/sql/written.ts"
 import { type FlatRowSource } from "#test/support/expanded.ts"
 
 /** The relations the drawn statements name: three stored ones, and X, whose table no relation names. */
@@ -1722,7 +1726,9 @@ const filterExpr = (
 ): Expr => {
 	switch (f.kind) {
 		case "exists":
-			return { kind: "exists", query: buildOperand(f.query, `${path}q`, scope, env), not: f.not }
+			return (f.not ? notExists : exists)(writtenSublink, () =>
+				buildOperand(f.query, `${path}q`, scope, env)
+			)
 		case "not":
 			return not(filterExpr(f.inner, `${path}n`, scope, env, column))
 		case "call":
@@ -1839,14 +1845,25 @@ const buildCore = (
 				return []
 			case "subquery":
 				return [
-					targetAs({ kind: "subquery", query: buildOperand(p.query, `${path}p`, within, env) }, "q")
+					targetAs(
+						subquery(writtenSublink, () => buildOperand(p.query, `${path}p`, within, env)),
+						"q"
+					)
 				]
 			case "array":
 				return [
-					targetAs({ kind: "array", query: buildSelect(p.query, `${path}p`, within, env) }, "q")
+					targetAs(
+						arrayQuery(writtenSublink, () => buildSelect(p.query, `${path}p`, within, env)),
+						"q"
+					)
 				]
 			case "exists":
-				return [targetAs(exists(buildOperand(p.query, `${path}p`, within, env)), "q")]
+				return [
+					targetAs(
+						exists(writtenSublink, () => buildOperand(p.query, `${path}p`, within, env)),
+						"q"
+					)
+				]
 		}
 	})()
 	const conjuncts = [...where, ...filters]

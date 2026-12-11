@@ -27,6 +27,7 @@ import {
 import { lowerExpr } from "#compiler/lower/conservative/expr/index.ts"
 import type { DrivenColumn, Expr, FromSource, ProbeColumn } from "#compiler/sql/ast.ts"
 import {
+	amongInside,
 	binary,
 	col,
 	cteRefAs,
@@ -37,6 +38,7 @@ import {
 	types
 } from "#compiler/sql/build.ts"
 import { internal } from "#compiler/sql/naming.ts"
+import { writtenSublink } from "#compiler/sql/written.ts"
 import type { WriteContext } from "#compiler/write/insert/statement.ts"
 
 /** A driven read: its FROM source, and each column it delivers read by its installed name under the source's alias. */
@@ -247,7 +249,7 @@ const checked = (
 	at: (column: string) => Expr,
 	equal: ReadonlyArray<Equal>
 ): Expr =>
-	exists(
+	exists(writtenSublink, () =>
 		simpleSelect(
 			[target(lit.int(1, types.integer))],
 			[source],
@@ -368,11 +370,11 @@ export const amongHeld = (
 	const h = w.cx.supply.relation(internal("held key"))
 	return {
 		kind: "among",
-		among: {
-			columns: [{ expr: stored, key: value(h), schema }],
+		among: amongInside(writtenSublink, () => ({
+			columns: [{ expr: stored, key: value(h), schema }] as const,
 			from: [cteRefAs(held, h)],
 			where: []
-		}
+		}))
 	}
 }
 

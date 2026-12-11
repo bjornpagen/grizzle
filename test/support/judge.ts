@@ -45,6 +45,7 @@ import {
 	printStatement
 } from "#compiler/sql/print.ts"
 import { identityHooks, Transform } from "#compiler/sql/transform.ts"
+import { writtenSublink } from "#compiler/sql/written.ts"
 import { routineAdviceHeld } from "#test/support/advice-held.ts"
 import type { SqlError } from "#test/support/pg.ts"
 import { tableOfSource } from "#test/support/sql.ts"
@@ -818,7 +819,7 @@ export const upkeepReadsOf = (
  * violation.ts lawChecks), as a test of the state: whether it returns a row, `SELECT EXISTS (<query>)`.
  */
 export const foundQueryOf = (query: OperandSelect): string =>
-	printPlannedQuery({ kind: "expr", expr: exists(query) })
+	printPlannedQuery({ kind: "expr", expr: exists(writtenSublink, () => query) })
 
 /**
  * A test of a rule the judge runs in its block, `routine` (`blockTestOf`): `query`, the rule's query, which it reads
@@ -1043,7 +1044,10 @@ const plannedOf = (
 				sets: Option.none()
 			}
 		case "guard":
-			return { planned: { kind: "expr", expr: exists(statement.query) }, sets: Option.none() }
+			return {
+				planned: { kind: "expr", expr: exists(writtenSublink, () => statement.query) },
+				sets: Option.none()
+			}
 		case "producer":
 			return { planned: { kind: "query", query: statement.query }, sets: Option.none() }
 		case "upkeep": {

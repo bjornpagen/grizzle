@@ -43,6 +43,7 @@ import {
 } from "#compiler/sql/build.ts"
 import { carrierReading, carrierSetting } from "#compiler/sql/carriers.ts"
 import { carrierName } from "#compiler/sql/naming.ts"
+import { writtenSublink } from "#compiler/sql/written.ts"
 import { NAMES } from "#test/unit/program/isolation/extract.fixtures.ts"
 
 const CARRIER = carrierName(0)
@@ -111,7 +112,7 @@ const inserting = (through: boolean): Insert => ({
 							[targetAs(param(2, types.bigint), "c_id")],
 							[],
 							[
-								notExists(
+								notExists(writtenSublink, () =>
 									operandSelect(
 										core(
 											[targetAs(lit.int(1, types.integer), "one")],

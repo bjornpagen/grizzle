@@ -116,6 +116,7 @@ import {
 	windowOf
 } from "#compiler/sql/build.ts"
 import { internal, namedBody, namedQuery } from "#compiler/sql/naming.ts"
+import { writtenSublink } from "#compiler/sql/written.ts"
 import { fieldColumns } from "#compiler/write/defined.ts"
 import { nestedRowsCte } from "#compiler/write/family/additions.ts"
 import {
@@ -461,7 +462,7 @@ export const unitSql = (
 					held: { cte: read.shape.name, alias: n },
 					hops: [],
 					where: [
-						notExists(
+						notExists(writtenSublink, () =>
 							reachedRows(w, atAdded(relation, read, n, m), sameAsAdded(relation, read, n, m))
 						)
 					],
@@ -809,7 +810,7 @@ export const unitSql = (
 					}
 				],
 				[
-					notExists(
+					notExists(writtenSublink, () =>
 						simpleSelect(
 							[target(lit.int(1, types.integer))],
 							[cteRefAs(kept.name, k)],
@@ -974,7 +975,7 @@ export const unitSql = (
 		/** No entry of rule `tag` is broken at the tid of the row under alias `at`. */
 		const unbrokenAt = (tag: number, at: string): Expr => {
 			const y = w.cx.supply.relation(internal(`broken kept ${relation.name}`))
-			return notExists(
+			return notExists(writtenSublink, () =>
 				simpleSelect(
 					[target(lit.int(1, types.integer))],
 					[cteRefAs(broken, y)],

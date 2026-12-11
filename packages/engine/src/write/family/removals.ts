@@ -108,6 +108,7 @@ import {
 	provedCore,
 	select,
 	simpleSelect,
+	subquery,
 	target,
 	targetAs,
 	types,
@@ -115,6 +116,7 @@ import {
 } from "#compiler/sql/build.ts"
 import { assignments } from "#compiler/sql/generation.ts"
 import { internal, namedQuery } from "#compiler/sql/naming.ts"
+import { writtenSublink } from "#compiler/sql/written.ts"
 import { isDeletedFact } from "#compiler/write/delete/exact.ts"
 import {
 	type CopyInto,
@@ -1320,7 +1322,7 @@ const deferringFacts = (
 			(f) => col(x, columnAt(d.facts, fieldColumnKey(f)))
 		)
 		const compared = d.as === "inserts" ? d.slot.heading : groupFields
-		const stored = notExists(
+		const stored = notExists(writtenSublink, () =>
 			simpleSelect(
 				[target(one)],
 				[tableAs(w, memberName, y)],
@@ -1705,7 +1707,7 @@ const redraw = (
 	const notRemoved = (m: string, g: string): ReadonlyArray<Expr> =>
 		read.removed.map((removed) => {
 			const x = w.cx.supply.relation(internal("not removed"))
-			return notExists(
+			return notExists(writtenSublink, () =>
 				simpleSelect(
 					[target(one)],
 					[cteRefAs(removed.name, x)],
@@ -2104,10 +2106,9 @@ const deleteOf = (
 const barrierOf = (w: WriteContext, ctes: Array<Cte>, deletions: ReadonlyArray<string>): string => {
 	const name = w.cx.supply.relation(internal("deletions finished"))
 	const column = w.cx.supply.column(internal("deletions"))
-	const [first, ...rest] = deletions.map((d): Expr => ({
-		kind: "subquery",
-		query: simpleSelect([target(countStar())], [cteRef(d)], [])
-	}))
+	const [first, ...rest] = deletions.map((d): Expr =>
+		subquery(writtenSublink, () => simpleSelect([target(countStar())], [cteRef(d)], []))
+	)
 	const total =
 		first === undefined ? lit.int(0, types.bigint) : rest.reduce((a, b) => binary("+", a, b), first)
 	ctes.push(cte(name, select(provedCore("oneRow", [targetAs(total, column)], [], []))))
@@ -3517,7 +3518,7 @@ const mergedWrite = (
 				rank: refusalRank.change,
 				when: [
 					and([
-						notExists(
+						notExists(writtenSublink, () =>
 							simpleSelect(
 								[target(one)],
 								[cteRefAs(update, u)],
@@ -3530,7 +3531,7 @@ const mergedWrite = (
 								]
 							)
 						),
-						notExists(
+						notExists(writtenSublink, () =>
 							simpleSelect(
 								[target(one)],
 								[cteRefAs(rows.name, r)],

@@ -402,6 +402,12 @@
 				]
 			},
 			{
+				// The scope inside a sub-link of a statement grizzle writes by hand (sql/written.ts): no lowering's, so no zone
+				// of lower/ imports it, and a lowering's sub-links are built in the scope its LowerContext inSublink returns.
+				"name": "sql-written",
+				"patterns": ["packages/engine/src/sql/written.ts"]
+			},
+			{
 				"name": "sql-printer",
 				"patterns": [
 					"packages/engine/src/sql/{aggregates,ast,build,catalog,escape,generation,identity,lexer,narrow,print,print-once,pull-up,scope,transform}.ts"
@@ -978,6 +984,7 @@
 					"served",
 					"sql",
 					"sql-printer",
+					"sql-written",
 					"types",
 					"values",
 					"write"
@@ -1116,6 +1123,11 @@
 				"from": "dsl-core",
 				"allow": ["browser-core", "grizzle-text"],
 				"allowTypeOnly": ["core", "types"]
+			},
+			{
+				"from": "sql-written",
+				"allow": ["browser-core"],
+				"allowTypeOnly": ["sql-printer"]
 			},
 			{
 				"from": "sql-printer",
@@ -1382,6 +1394,7 @@
 					"dsl-core",
 					"dsl-scalar",
 					"sql-printer",
+					"sql-written",
 					"grizzle-text",
 					"values"
 				]
@@ -1642,6 +1655,7 @@
 					"dsl-scalar",
 					"dsl-schema",
 					"sql-printer",
+					"sql-written",
 					"dsl-write",
 					"grizzle-text",
 					"ir",
@@ -1683,6 +1697,7 @@
 					"scalar",
 					"sql",
 					"sql-printer",
+					"sql-written",
 					"values"
 				],
 				"allowTypeOnly": [
@@ -1731,6 +1746,7 @@
 					"schema",
 					"sql",
 					"sql-printer",
+					"sql-written",
 					"text-sql",
 					"types",
 					"values",
@@ -1842,6 +1858,7 @@
 					"live-model",
 					"sql",
 					"sql-printer",
+					"sql-written",
 					"values"
 				],
 				"allowTypeOnly": [
@@ -1879,6 +1896,7 @@
 					"schema",
 					"sql",
 					"sql-printer",
+					"sql-written",
 					"values"
 				],
 				"allowTypeOnly": ["install", "committed-install"]

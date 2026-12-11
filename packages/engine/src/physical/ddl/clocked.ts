@@ -109,6 +109,7 @@ import {
 } from "#compiler/sql/build.ts"
 import { assignments, ungenerated } from "#compiler/sql/generation.ts"
 import { namedQuery } from "#compiler/sql/naming.ts"
+import { writtenSublink } from "#compiler/sql/written.ts"
 import { headValue } from "#compiler/write/insert/stamp.ts"
 
 /** The constraint every clock guard's refusal of an insert reports, its trigger's name on its table. */
@@ -138,7 +139,7 @@ const stampedHere = (
 ): Expr => {
 	const name = b.names.head(headNameOf(clock.head))
 	const columns = [...mapNonEmpty(clock.head.key, (f) => f.column), headValue(clock.head).column]
-	return exists(
+	return exists(writtenSublink, () =>
 		simpleSelect(
 			[],
 			[table(name.schema, name.name, head)],
@@ -208,7 +209,7 @@ const settled = (
 						[source(given)],
 						[
 							not(
-								exists(
+								exists(writtenSublink, () =>
 									simpleSelect(
 										[],
 										[table(name.schema, name.name, own)],
@@ -314,7 +315,7 @@ const insertGuard = (
 			[{ kind: "transition", table: transitionTables.news, alias: rows }],
 			alias
 		)
-	const unheld = exists(
+	const unheld = exists(writtenSublink, () =>
 		simpleSelect(
 			[],
 			[given(distinct)],

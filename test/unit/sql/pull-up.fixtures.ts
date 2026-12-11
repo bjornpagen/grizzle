@@ -24,6 +24,7 @@ import type {
 	Target
 } from "#compiler/sql/ast.ts"
 import {
+	amongInside,
 	asc,
 	binary,
 	call,
@@ -47,6 +48,7 @@ import {
 	types
 } from "#compiler/sql/build.ts"
 import { withAmong } from "#compiler/sql/identity.ts"
+import { writtenSublink } from "#compiler/sql/written.ts"
 
 /** What a FROM item of a drawn reader is (the module header). */
 const itemKinds = [
@@ -555,11 +557,12 @@ export type TwiceShape = (typeof twiceShapes)[number]
  * The membership of `expr` among the keys `"l"`'s rows hold read under `alias`: `SELECT DISTINCT "<alias>"."k" FROM "l"
  * AS "<alias>"`.
  */
-const amongKeys = (expr: Expr, alias: string): Among => ({
-	columns: [{ expr, key: col(alias, "k"), schema: undefined }],
-	from: [cteRefAs("l", alias)],
-	where: []
-})
+const amongKeys = (expr: Expr, alias: string): Among =>
+	amongInside(writtenSublink, () => ({
+		columns: [{ expr, key: col(alias, "k"), schema: undefined }] as const,
+		from: [cteRefAs("l", alias)],
+		where: []
+	}))
 
 /**
  * The condition a flatten's shape states of `column` at the sub-query and again at its reader: an equality, an EXISTS
@@ -570,7 +573,11 @@ const twiceCondition = (shape: TwiceShape, column: Expr): ReadonlyArray<Expr> =>
 		case "an equality a flatten brings in":
 			return [eq(column, one)]
 		case "a sub-link a flatten brings in":
-			return [exists(operandSelect(core([], [table("s", "u", "w")], [eq(col("w", "k"), column)])))]
+			return [
+				exists(writtenSublink, () =>
+					operandSelect(core([], [table("s", "u", "w")], [eq(col("w", "k"), column)]))
+				)
+			]
 		case "a VOLATILE call a flatten brings in":
 			return [binary("<", qualifiedCall(random, []), column)]
 		case "a membership two builders state":

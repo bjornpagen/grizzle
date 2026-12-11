@@ -19,10 +19,12 @@ import {
 	objectName,
 	operandSelect,
 	qualifiedCall,
+	subquery,
 	target,
 	types
 } from "#compiler/sql/build.ts"
 import { printObjectName } from "#compiler/sql/print.ts"
+import { writtenSublink } from "#compiler/sql/written.ts"
 
 /** An event a sketched trigger fires on. */
 type Fired = "insert" | "update" | "delete"
@@ -179,10 +181,8 @@ const callOf = (c: Called): Expr =>
 
 /** A call read through a sub-query, `(SELECT <call>)`: an expression PL/pgSQL runs through the executor, so a call of
  * its body makes its entry (physical/planned/graph.ts `executed`), where the bare call is a simple expression. */
-const executedOf = (c: Called): Expr => ({
-	kind: "subquery",
-	query: operandSelect(core([target(callOf(c))], [], []))
-})
+const executedOf = (c: Called): Expr =>
+	subquery(writtenSublink, () => operandSelect(core([target(callOf(c))], [], [])))
 
 const statementOf = (s: Stmt): PlStatement => {
 	switch (s.kind) {

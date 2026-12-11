@@ -144,8 +144,8 @@ export const aFilteredWriterReachesNoHeadOutsideItsRows = property.exhaust(
 		kills: [
 			{
 				file: "packages/engine/src/physical/ddl/stamps.ts",
-				original: "\t\t\t\t\t\torderBy: [desc(place)],\n",
-				replacement: "\t\t\t\t\t\torderBy: [asc(place)],\n",
+				original: "\t\t\t\t\torderBy: [desc(place)],\n",
+				replacement: "\t\t\t\t\torderBy: [asc(place)],\n",
 				why: "A place stamped one past its group's least place, not its greatest: filer's next claim at a group of two or more stamps a place the group holds, and is refused at the key."
 			}
 		]

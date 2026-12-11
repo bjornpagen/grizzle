@@ -7,7 +7,6 @@ import { maxIdentifierBytes } from "#compiler/core/identity.ts"
 import { builtinTypeNames, type LiteralValue, type TypeRef } from "#compiler/core/literal.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import { integerRanges } from "#compiler/ir/carriers.ts"
-import { operandsAlias } from "#compiler/lower/conservative/expr/total.ts"
 import {
 	numericMaxPrecision,
 	numericMaxScale,
@@ -63,6 +62,7 @@ import {
 import { presentItems } from "#compiler/sql/ast.ts"
 import { amongCondition, amongRows, domainPredicate, types } from "#compiler/sql/build.ts"
 import { type Lexed, lex, type Token } from "#compiler/sql/lexer.ts"
+import { operandsAlias } from "#compiler/sql/operands.ts"
 import { placeholderToken, printType, storedSettingValue } from "#compiler/sql/print.ts"
 
 /**
@@ -436,7 +436,7 @@ class StatementAuditor {
 
 	/**
 	 * A relation alias the statement defines: r<n>, once per statement. The one other alias is an operation's operand
-	 * binding (total.ts operandsAlias), a scalar subquery's own derived row, which every binding names alike.
+	 * binding (sql/operands.ts operandsAlias), a scalar subquery's own derived row, which every binding names alike.
 	 */
 	defineRelation(name: string, at: string | number): void {
 		this.#defineAlias(name, at, generatedRelationName.test(name), "a generated r<n> or v<k>n<j>")

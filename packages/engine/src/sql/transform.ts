@@ -98,7 +98,7 @@ import {
 	overRowsOf,
 	presentItems
 } from "#compiler/sql/ast.ts"
-import { arrayOf, types } from "#compiler/sql/build.ts"
+import { arrayOf, rewrittenInside, types } from "#compiler/sql/build.ts"
 import { type Assignments, mapValues } from "#compiler/sql/generation.ts"
 
 /**
@@ -425,11 +425,11 @@ export class Transform {
 			}
 			case "exists":
 			case "subquery": {
-				const query = this.select(e.query)
+				const query = rewrittenInside(e.query, (q) => this.select(q))
 				return query === e.query ? e : { ...e, query }
 			}
 			case "array": {
-				const query = this.setQuery(e.query)
+				const query = rewrittenInside(e.query, (q) => this.setQuery(q))
 				return query === e.query ? e : { ...e, query }
 			}
 			case "rowCompare":
@@ -811,7 +811,7 @@ export class Transform {
 		const where = this.exprs(a.where)
 		return columns === a.columns && from === a.from && where === a.where
 			? a
-			: { columns, from, where }
+			: rewrittenInside(a, () => ({ columns, from, where }))
 	}
 
 	setOp(s: SetOperation): SetOperation {

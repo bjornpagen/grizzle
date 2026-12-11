@@ -16,6 +16,7 @@ import type {
 } from "#compiler/sql/ast.ts"
 import { readConditions, selectColumns } from "#compiler/sql/ast.ts"
 import {
+	amongInside,
 	col,
 	derived,
 	keyedRead,
@@ -28,6 +29,7 @@ import {
 } from "#compiler/sql/build.ts"
 import { withAmong } from "#compiler/sql/identity.ts"
 import { identityHooks, probedKeyAt, transformStatement } from "#compiler/sql/transform.ts"
+import { writtenSublink } from "#compiler/sql/written.ts"
 
 /** How many columns a level's membership reads. */
 type Arity = 2 | 3
@@ -54,19 +56,16 @@ interface RowsOf {
 }
 
 /** `(<alias>.<column>, ...) among <rows>`, each column compared with its key. */
-const amongOf = (
-	alias: string,
-	columns: Arr.NonEmptyReadonlyArray<string>,
-	rows: RowsOf
-): Among => ({
-	columns: Arr.map(Arr.zip(columns, rows.keys), ([c, k]) => ({
-		expr: col(alias, c),
-		key: col(rows.alias, k),
-		schema: undefined
-	})),
-	from: [table("app", rows.relation, rows.alias)],
-	where: []
-})
+const amongOf = (alias: string, columns: Arr.NonEmptyReadonlyArray<string>, rows: RowsOf): Among =>
+	amongInside(writtenSublink, () => ({
+		columns: Arr.map(Arr.zip(columns, rows.keys), ([c, k]) => ({
+			expr: col(alias, c),
+			key: col(rows.alias, k),
+			schema: undefined
+		})),
+		from: [table("app", rows.relation, rows.alias)],
+		where: []
+	}))
 
 /**
  * SELECT s1.k, d.a FROM app.s AS s1, LATERAL (SELECT t1.a, t1.b, t1.f FROM app.t AS t1 WHERE (t1.a, t1.b[, t1.f])

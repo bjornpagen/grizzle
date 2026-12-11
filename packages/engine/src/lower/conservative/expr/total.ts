@@ -19,15 +19,13 @@ import {
 	binary32MinExponent,
 	binary32Precision
 } from "#compiler/scalar/values/float.ts"
-import type { Expr, FromItem, OperandSelect } from "#compiler/sql/ast.ts"
+import type { Expr } from "#compiler/sql/ast.ts"
 import {
 	and,
 	between,
 	binary,
 	call,
 	cast,
-	col,
-	derived,
 	eq,
 	exactNumericOfDouble,
 	ge,
@@ -38,14 +36,10 @@ import {
 	isIn,
 	ne,
 	not,
-	operandSelect,
 	or,
-	provedCore,
-	select,
-	target,
 	types
 } from "#compiler/sql/build.ts"
-import { namedQuery } from "#compiler/sql/naming.ts"
+import { boundOver, operand } from "#compiler/sql/operands.ts"
 import { holdsVolatile } from "#compiler/sql/transform.ts"
 
 /**
@@ -408,12 +402,6 @@ const caseOf = (whens: NonEmptyReadonlyArray<readonly [Expr, Expr]>, otherwise: 
 })
 
 /**
- * The alias of the derived row that binds an operation's operands, in the reserved __ namespace no lowering mints: the
- * one FROM item of its own scalar subquery, so a nested binding shadows an enclosing one and reads only its own row.
- */
-export const operandsAlias = "__operands"
-
-/**
  * Whether an operand's SQL repeats inline at no cost: a column, a parameter, a literal, VALUE, or a cast of one. The
  * SQL decides, never the IR: a column reference renders as whatever SQL its scope binds the column to, which can be any
  * expression (a correlated variable's value, a parent's key).
@@ -422,56 +410,6 @@ const isAtom = (e: Expr): boolean =>
 	e.kind === "cast"
 		? isAtom(e.expr)
 		: e.kind === "column" || e.kind === "param" || e.kind === "literal" || e.kind === "domainValue"
-
-/**
- * The one row of an operation's operands, SELECT a, b FROM <from>, fenced (sql/ast.ts Fence), read as the derived
- * table __operands(c1, c2, ...), its columns the generated c<n> names every stage's columns take (operand). `from` is
- * none for a binding's own operands, and the stage before it for a stage that computes from it (exactQuotient). The
- * fence keeps PostgreSQL's planner from pulling the row up into the subquery that reads it, which would put a copy of
- * each operand at each of its references and plan the copies' own bindings again, so nesting would cost exponential
- * planning time.
- */
-const operandStage = (
-	operands: NonEmptyReadonlyArray<Expr>,
-	from: ReadonlyArray<FromItem>
-): FromItem =>
-	derived(
-		namedQuery(
-			{
-				...select(provedCore("oneRow", mapNonEmpty(operands, target), from, [])),
-				fence: "barrier"
-			},
-			mapNonEmpty(operands, (_, i) => operandName(i))
-		),
-		operandsAlias,
-		false
-	)
-
-/** The name of a stage's `i`th operand (operandStage): its row's generated column c<i + 1>. */
-const operandName = (i: number): string => `c${i + 1}`
-
-/** The `i`th operand of the stage a core reads (operandStage). */
-const operand = (i: number): Expr => col(operandsAlias, operandName(i))
-
-/**
- * `form` over the operands of the stage `operands` makes from `from` (operandStage), as a one-row scalar subquery, a
- * binding (isOperandBinding); undefined where `form` is.
- */
-const boundOver = <F extends Expr | undefined>(
-	operands: NonEmptyReadonlyArray<Expr>,
-	from: ReadonlyArray<FromItem>,
-	form: (operands: NonEmptyReadonlyArray<Expr>) => F
-): F | Expr => {
-	const body = form(mapNonEmpty(operands, (_, i) => operand(i)))
-	return body === undefined
-		? body
-		: {
-				kind: "subquery",
-				query: operandSelect(
-					provedCore("oneRow", [target(body)], [operandStage(operands, from)], [])
-				)
-			}
-}
 
 /**
  * A rendering that names its operands several times, over operands rendered once: inline where every operand is an
@@ -485,17 +423,7 @@ const boundOver = <F extends Expr | undefined>(
 const bindOperands = <F extends Expr | undefined>(
 	sqlArgs: NonEmptyReadonlyArray<Expr>,
 	form: (operands: NonEmptyReadonlyArray<Expr>) => F
-): F | Expr => (sqlArgs.every(isAtom) ? form(sqlArgs) : boundOver(sqlArgs, [], form))
-
-/** Whether a query is an operation's operand binding (bindOperands): a core whose first FROM item is its operand row. */
-export const isOperandBinding = (query: OperandSelect): boolean => {
-	const body = query.body
-	if (body.kind !== "core") {
-		return false
-	}
-	const [row] = body.from
-	return row?.kind === "derived" && row.alias === operandsAlias
-}
+): F | Expr => (sqlArgs.every(isAtom) ? form(sqlArgs) : boundOver([sqlArgs], form))
 
 /**
  * A numeric value rounded once to the float carrier as IEEE 754 rounds, half to even: NaN is NaN; at or past the
@@ -597,8 +525,7 @@ const exactQuotient = (x: Expr, y: Expr, carrier: "float4" | "float8"): Expr => 
 	)
 	const doubled = binary("+", binary("*", truncated, numericInteger(2n)), sticky)
 	return boundOver(
-		[binary("*", doubled, halfUnit)],
-		[operandStage([exactNumeric(x, carrier), exactNumeric(y, carrier)], [])],
+		[[exactNumeric(x, carrier), exactNumeric(y, carrier)], [binary("*", doubled, halfUnit)]],
 		rounded(carrier)
 	)
 }

@@ -144,6 +144,7 @@ import {
 	qualifiedCall,
 	select,
 	simpleSelect,
+	subquery,
 	target,
 	targetAs,
 	types,
@@ -151,6 +152,7 @@ import {
 	windowOf
 } from "#compiler/sql/build.ts"
 import { internal, namedBody, namedQuery } from "#compiler/sql/naming.ts"
+import { writtenSublink } from "#compiler/sql/written.ts"
 import { updateWithCopies } from "#compiler/write/family/copies.ts"
 import { one, written } from "#compiler/write/family/keyset.ts"
 import {
@@ -976,9 +978,8 @@ const appendedOf = (
 					const value = last.at(column)
 					return written(
 						w,
-						{
-							kind: "subquery",
-							query: simpleSelect(
+						subquery(writtenSublink, () =>
+							simpleSelect(
 								[
 									target(
 										c.held.kind === "count" ? binary("+", value, lit.int(1, types.bigint)) : value
@@ -987,7 +988,7 @@ const appendedOf = (
 								[last.source],
 								[]
 							)
-						},
+						),
 						c.field.type
 					)
 				}
@@ -1639,14 +1640,9 @@ const appendScan = (
 			kind: "greatest",
 			args: [
 				lit.int(0, bigint),
-				{
-					kind: "subquery",
-					query: simpleSelect(
-						[target(binary("+", last.at(index), lit.int(1, bigint)))],
-						[last.source],
-						[]
-					)
-				}
+				subquery(writtenSublink, () =>
+					simpleSelect([target(binary("+", last.at(index), lit.int(1, bigint)))], [last.source], [])
+				)
 			]
 		}
 	}
@@ -1981,14 +1977,9 @@ const ownerLeft = (
 			[at],
 			"key"
 		)
-		return {
-			kind: "subquery",
-			query: simpleSelect(
-				[target(cast(ownerRow.at(at), w.cx.baseTypeRef(type)))],
-				[ownerRow.source],
-				[]
-			)
-		}
+		return subquery(writtenSublink, () =>
+			simpleSelect([target(cast(ownerRow.at(at), w.cx.baseTypeRef(type)))], [ownerRow.source], [])
+		)
 	}
 	const field = (f: LawField): Expr => {
 		const puts = payload(f)
@@ -1998,9 +1989,8 @@ const ownerLeft = (
 		const base = w.cx.baseTypeRef(f.type)
 		const fact = (facts: Shaped): Expr => {
 			const p = w.cx.supply.relation(internal("folded put row"))
-			return {
-				kind: "subquery",
-				query: simpleSelect(
+			return subquery(writtenSublink, () =>
+				simpleSelect(
 					[target(cast(col(p, columnAt(facts, fieldColumnKey(f))), base))],
 					[cteRefAs(facts.name, p)],
 					[
@@ -2013,7 +2003,7 @@ const ownerLeft = (
 						)
 					]
 				)
-			}
+			)
 		}
 		return firstNonNull([...mapNonEmpty(puts, fact), stored(fieldColumn(f), f.type)])
 	}
@@ -2641,10 +2631,9 @@ const candidatesOf = (
 		const fromLast = (key: ColumnKey, value: (s: string) => Expr): Expr => {
 			const s = w.cx.supply.relation(internal("owned scan"))
 			return firstNonNull([
-				{
-					kind: "subquery",
-					query: simpleSelect([target(value(s))], [cteRefAs(scan.name, s)], [at(s)])
-				},
+				subquery(writtenSublink, () =>
+					simpleSelect([target(value(s))], [cteRefAs(scan.name, s)], [at(s)])
+				),
 				col(a, columnAt(d.appended, key))
 			])
 		}
@@ -2759,7 +2748,7 @@ const joinedArms = (
 		/** The members an earlier family's arm refuses, left to it. */
 		const earlier = closed.slice(0, k).map((e) => {
 			const b = w.cx.supply.relation(internal("earlier joined member"))
-			return notExists(
+			return notExists(writtenSublink, () =>
 				simpleSelect(
 					[target(lit.int(1, types.integer))],
 					[cteRefAs(e.scan.name, b)],
@@ -2945,7 +2934,7 @@ const appendLasts = (
 			const appended = (putKey: ReadonlyArray<Expr>) =>
 				scans.map((scan) => {
 					const sc = w.cx.supply.relation(internal("appended to"))
-					return notExists(
+					return notExists(writtenSublink, () =>
 						simpleSelect(
 							[target(one)],
 							[cteRefAs(scan.name, sc)],
@@ -2991,7 +2980,11 @@ const appendLasts = (
 						],
 						[cteRefAs(facts.name, p)],
 						[
-							not(exists(simpleSelect([target(one)], [lastOf(putKey).source], []))),
+							not(
+								exists(writtenSublink, () =>
+									simpleSelect([target(one)], [lastOf(putKey).source], [])
+								)
+							),
 							...appended(putKey)
 						]
 					)

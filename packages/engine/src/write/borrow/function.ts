@@ -65,6 +65,7 @@ import type {
 } from "#compiler/sql/ast.ts"
 import {
 	and,
+	arrayInside,
 	arrayOf,
 	asc,
 	binary,
@@ -73,10 +74,10 @@ import {
 	col,
 	core,
 	countStar,
-	distinctCore,
 	cte,
 	cteRefAs,
 	derived,
+	distinctCore,
 	eq,
 	firstNonNull,
 	grouped,
@@ -95,6 +96,7 @@ import {
 	withOf
 } from "#compiler/sql/build.ts"
 import { namedQuery } from "#compiler/sql/naming.ts"
+import { writtenSublink } from "#compiler/sql/written.ts"
 import { kindOfId } from "#compiler/write/borrow/lock.ts"
 
 export const borrowFunctionName: string = identifierOf(identity.borrow())
@@ -510,7 +512,11 @@ export const escalatingBorrowFunctionDdl = (schema: string): readonly [CreateFun
 							target(
 								recorded(
 									borrowedSettings.sharedKinds,
-									binary("||", sharedSoFar, { kind: "array", query: sharedTaken })
+									binary(
+										"||",
+										sharedSoFar,
+										arrayInside(writtenSublink, () => sharedTaken)
+									)
 								)
 							)
 						],

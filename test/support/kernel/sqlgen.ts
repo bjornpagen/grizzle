@@ -63,6 +63,7 @@ import {
 	positionalValue,
 	provedCore,
 	select,
+	subquery,
 	table,
 	tableCol,
 	target,
@@ -79,6 +80,7 @@ import {
 	transformStatement,
 	visitSelect
 } from "#compiler/sql/transform.ts"
+import { writtenSublink } from "#compiler/sql/written.ts"
 
 /**
  * The variants of the nodes of each kind a walk replaces: every node of a kind is a site, and each of its variants a
@@ -872,7 +874,7 @@ const formOf = (d: Draw, env: Env, type: SqlColumnType, depth: number): Expr => 
 			}
 		}
 		case "exists":
-			return exists(nestedQuery(d, nested, undefined).select)
+			return exists(writtenSublink, () => nestedQuery(d, nested, undefined).select)
 		case "arithmetic":
 			return binary(d.from(["+", "-", "*"] as const), sub(type), sub(type))
 		case "negate":
@@ -894,7 +896,7 @@ const formOf = (d: Draw, env: Env, type: SqlColumnType, depth: number): Expr => 
 			return sources === undefined ? leaf(d, env, type) : cast(sub(d.from(sources)), typeRefs[type])
 		}
 		case "scalar subquery":
-			return { kind: "subquery", query: countQuery(d, nested) }
+			return subquery(writtenSublink, () => countQuery(d, nested))
 		case "concat":
 			return binary("||", sub("text"), sub("text"))
 		case "collate":
