@@ -90,11 +90,10 @@ const joined = (shapes: ReadonlyArray<TextShape>): TextShape =>
 /** The shape of a text of a literal: its own code points, first and last, and its NFC, as validateText admitted it. */
 const literalShape = (value: string): TextShape => {
 	const points = codePoints(value)
-	const edge = (cp: number | undefined): CharSet => (cp === undefined ? [] : single(cp))
 	return shaped(
 		charSet(points.map((cp) => [cp, cp] as const)),
-		edge(points[0]),
-		edge(points.at(-1)),
+		union(points.slice(0, 1).map(single)),
+		union(points.slice(-1).map(single)),
 		points.length === 0,
 		verdict(isNfc(value), "a literal")
 	)

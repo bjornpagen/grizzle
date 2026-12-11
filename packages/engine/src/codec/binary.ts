@@ -45,7 +45,6 @@ import {
 	baseOf,
 	type Carrier,
 	isFloatType,
-	type NumericTypmod,
 	type PlainType,
 	type ScalarType
 } from "#compiler/ir/scalar.ts"
@@ -476,15 +475,6 @@ const numericHeld = (wire: number, dscale: number, weight: number): number =>
 		? shortNumeric.saved
 		: 0)
 
-/**
- * The display scale a numeric is held at, sent at `scale`: under a typmod, the greater of it and the typmod's scale,
- * which a domain's receive applies (domain_recv passes its base's typmod, numeric_recv's apply_typmod sets the display
- * scale to it), as a variant's attribute's does (record_recv), and a plain array's element is held at `scale` (Bind
- * receives every parameter at typmod -1); so it is the larger of the two a value can be held at.
- */
-const heldScale = (scale: number, typmod: NumericTypmod | undefined): number =>
-	typmod === undefined ? scale : Math.max(scale, typmod.scale)
-
 /** A finite numeric's element (numeric_send): ndigits, weight, sign, dscale `scale`, then its base-NBASE digits. */
 const writeFinite = (
 	negative: boolean,
@@ -512,10 +502,10 @@ const writeSpecial = (sign: number, out: BinaryOut): void => {
 
 /**
  * A Numeric's element: its parts' value at dscale its least scale, as numeric_in reads its one text (numeric_out of
- * trim_scale), so the value received is the one the text would give, NaN and the infinities among them; held at its
- * column's typmod `typmod`'s scale or its own (`heldScale`).
+ * trim_scale), so the value received is the one the text would give, NaN and the infinities among them; held at the
+ * greater of its own scale and `leastScale` (`numericLeastScale`).
  */
-const numericSend = (typmod: NumericTypmod | undefined): ElementSend<Numeric> => ({
+const numericSend = (leastScale: number): ElementSend<Numeric> => ({
 	oid: oids.numeric,
 	bytes: (v) =>
 		numericBytes(
@@ -530,7 +520,7 @@ const numericSend = (typmod: NumericTypmod | undefined): ElementSend<Numeric> =>
 			v.parts.kind === "finite"
 				? numericHeld(
 						wire,
-						heldScale(v.parts.minScale, typmod),
+						Math.max(v.parts.minScale, leastScale),
 						numericWeight(v.parts.coefficient, v.parts.minScale)
 					)
 				: numericHeld(wire, 0, 0)
@@ -751,11 +741,20 @@ type Sends = {
 	) => ElementSend<CarrierHost[C]>
 }
 
+/**
+ * The least display scale a numeric is held at once received: under a typmod, its scale, which a domain's receive
+ * applies (domain_recv passes its base's typmod, numeric_recv's apply_typmod sets the display scale to it), as a
+ * variant's attribute's does (record_recv); of no typmod 0, so a value, its own scale never below 0, is held at its own
+ * (Bind receives every parameter at typmod -1, a plain array's element among them).
+ */
+const numericLeastScale = (spec: SpecOf<"numeric">): number =>
+	spec.typmod === undefined ? 0 : spec.typmod.scale
+
 const sends: Sends = {
 	int2: () => int2Send,
 	int4: () => int4Send,
 	int8: () => int8Send,
-	numeric: (spec) => numericSend(spec.typmod),
+	numeric: (spec) => numericSend(numericLeastScale(spec)),
 	float4: () => fixed(oids.float4, int32Bytes, 4, (v, out) => out.float32(v)),
 	float8: () => fixed(oids.float8, int64Bytes, 8, (v, out) => out.float64(v)),
 	money: () => fixed(oids.money, int64Bytes, 8, (v, out) => out.int64(v.minorUnits)),
