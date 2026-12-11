@@ -203,13 +203,6 @@ export const aSittingsEndWithdrawsItsFactByProbesAloneHoweverManySessionsTheSitt
 					"\t\t\treaching({ kept: arm.matches, dropped: [] }, seedsOf(arm), regionBound(touched, region))\n",
 				replacement: "\t\t\t({ kept: arm.matches, dropped: [] })\n",
 				why: "A candidate reads every match of its arm on its path, one its region binds every term of the head beside: the end's candidate reads the sitting at each of its sessions, ten times as many beside the second measure, each judged again."
-			},
-			{
-				file: "packages/engine/src/analysis/theory/navigate.ts",
-				original:
-					"\t\t(interned.overSteps(read) || read.where.some(testsGroups) || read.where.some(gatedInside))\n",
-				replacement: "\t\t(interned.overSteps(read) || read.where.some(testsGroups))\n",
-				why: "A rule's filter is navigated only over steps or a query's groups: Unended's definition read at the fact, as written, probes End at each session of the sitting, each blocked, ten times as many beside the second measure."
 			}
 		]
 	})

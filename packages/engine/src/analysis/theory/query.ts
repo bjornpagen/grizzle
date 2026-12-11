@@ -4304,7 +4304,8 @@ export const lostFacts = (
  * and the stored table's rows they meet are its rows the write withdraws. The check is stated once over each group's
  * union, (∪ᵢ Cᵢ) ∧ ¬D, never once per candidate: each candidate that checked the definition again spelt every arm of it
  * again, a lost statement of k candidates over a definition of a arms spelling k · a arms (qti-pie's ItemSessionOpen,
- * four rules, 49 KB a statement, run at every answer). A group of one candidate is checked in place.
+ * four rules, 49 KB a statement, run at every answer). A group of one candidate is checked as the union of one, so
+ * every group is read alike, over steps (navigate.ts).
  */
 export const lostQuery = (
 	arms: NonEmptyReadonlyArray<LiveArm>,
@@ -4351,27 +4352,19 @@ export const lostQuery = (
 		})
 	const factVar = (f: string): string => `lost.${f}`
 	const fact = Object.fromEntries(heading.map((f) => [f, varRef(factVar(f))] as const))
-	/** The candidates by the arms they meet, each group checked once against its arms: one candidate in place, several
-	 * as their union. */
+	/** The candidates by the arms they meet, each group checked once against its arms, as the union of its candidates:
+	 * one rule over the union, which navigation reads over steps, whatever the group's size. */
 	const groups = Map.groupBy(candidates, (c) => meeting(factOf(c)).join(","))
 	const [first, ...rest] = [...groups.values()].map((group): InferredRule => {
 		const [one, ...more] = group
-		const met = meeting(factOf(defined(one, "a group's candidate")))
-		return one !== undefined && !isNonEmpty(more)
-			? { ...one, where: [...one.where, ...absent(factOf(one), met)] }
-			: ruleDesc(
-					heading.map((f) => ({ id: factVar(f), origin: undefined, loc })),
-					[
-						{
-							source: imported([defined(one, "a group's candidate"), ...more], loc),
-							bindings: fact,
-							loc
-						}
-					],
-					absent(fact, met),
-					fact,
-					loc
-				)
+		const candidate = defined(one, "a group's candidate")
+		return ruleDesc(
+			heading.map((f) => ({ id: factVar(f), origin: undefined, loc })),
+			[{ source: imported([candidate, ...more], loc), bindings: fact, loc }],
+			absent(fact, meeting(factOf(candidate))),
+			fact,
+			loc
+		)
 	})
 	return queryOf([defined(first, "a group of the candidates"), ...rest], loc)
 }
