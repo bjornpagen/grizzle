@@ -331,47 +331,58 @@ const rowsInto = (
 }
 
 /**
- * The statement that sets `delta`'s variable to the rows every capture of the transaction set of it, the captures
- * numbered 1 to `count` and each one's rows the array `rowsAt` reads at its number, in one statement that reads each
- * capture's text once, the empty array where none set a row (rules.ts JudgeSettings, judgeSuffixes `captured`):
+ * The rows every capture of the transaction set of one side, read under `r1`: the captures numbered 1 to `count`, each
+ * one's rows the array `rowsAt` reads at its number, each capture's text read once, beside `read`, the row the prefix
+ * of each capture's name is read off (rules.ts JudgeSettings, judgeSuffixes `captured`):
  *
- *   SELECT coalesce(array_agg(ROW(r2.<attribute>, ...)::<row type>), '{}') FROM generate_series(1, <count>) AS r1 (c1),
- *     LATERAL unnest(<the rows of capture r1.c1>) AS r2 INTO <delta>
+ *   <read> CROSS JOIN LATERAL generate_series(1, <count>) AS r4 (c1) CROSS JOIN LATERAL unnest(<the rows of capture
+ *     r4.c1>) AS r1 WHERE <read's where>
+ *
+ * The one source of every statement that reads a side's captured rows (`capturedRows`, `netted`, `nettedRemoved`), so
+ * each reads them in one pass of its own and no statement reads a side's rows a statement before it claimed: a netting
+ * is the claim, never a pass after one.
  */
-export const capturedRows = (
-	schema: string,
-	delta: RuleDelta,
+export interface CapturedRows {
+	readonly from: NonEmptyReadonlyArray<FromSource>
+	readonly where: Expr
+}
+
+/** A side's captured rows (`CapturedRows`), read beside `read`, the captures 1 to `count`, each one's rows `rowsAt`. */
+export const capturedOf = (
 	read: { readonly from: FromSource; readonly where: Expr },
 	count: Expr,
 	rowsAt: (k: Expr) => Expr
-): PlStatement =>
-	rowsInto(
-		schema,
-		delta,
-		delta.name,
-		attributesAt(delta, "r2"),
-		[
-			read.from,
-			{
-				kind: "function",
-				call: call("generate_series", [lit.int(1, types.integer), count]),
-				alias: "r1",
-				columns: { kind: "named", names: ["c1"], ordinality: false },
-				lateral: true,
-				rows: "operand"
-			},
-			{
-				kind: "function",
-				call: call("unnest", [rowsAt(col("r1", "c1"))]),
-				alias: "r2",
-				columns: { kind: "named", names: [], ordinality: false },
-				lateral: true,
-				rows: "operand"
-			}
-		],
-		[read.where],
-		[]
-	)
+): CapturedRows => ({
+	from: [
+		read.from,
+		{
+			kind: "function",
+			call: call("generate_series", [lit.int(1, types.integer), count]),
+			alias: "r4",
+			columns: { kind: "named", names: ["c1"], ordinality: false },
+			lateral: true,
+			rows: "operand"
+		},
+		{
+			kind: "function",
+			call: call("unnest", [rowsAt(col("r4", "c1"))]),
+			alias: "r1",
+			columns: { kind: "named", names: [], ordinality: false },
+			lateral: true,
+			rows: "operand"
+		}
+	],
+	where: read.where
+})
+
+/**
+ * The statement that sets `delta`'s variable to its side's captured rows `rows`, as the captures set them, the
+ * empty array where none set a row: a side no netting nets (rules.ts claimedNetted).
+ *
+ *   SELECT coalesce(array_agg(ROW(r1.<attribute>, ...)::<row type>), '{}') FROM <rows> INTO <delta>
+ */
+export const capturedRows = (schema: string, delta: RuleDelta, rows: CapturedRows): PlStatement =>
+	rowsInto(schema, delta, delta.name, attributesAt(delta, "r1"), rows.from, [rows.where], [])
 
 /** Each of `delta`'s attributes read off its rows under `alias`, by name. */
 const attributesAt = (delta: RuleDelta, alias: string): NonEmptyReadonlyArray<Expr> =>
@@ -529,12 +540,18 @@ export const noEventRow = (schema: string, delta: RuleDelta): PlStatement => ({
  * it stands, -1 where it removed one it found, 0 where it put and removed it, or removed one it found and put it back;
  * and it stands added where its sum is positive (sideOf). The empty array where no image stands added.
  *
- *   <delta> := (SELECT coalesce(array_agg(ROW(r2.c1, ..., r2.__count)::<row type>), '{}') FROM (SELECT r1.<column> AS c1, ...,
+ * It reads the side's captured rows `rows` itself, in one pass, the claim and the netting one statement:
+ *
+ *   SELECT coalesce(array_agg(ROW(r2.c1, ..., r2.__count)::<row type>), '{}') FROM (SELECT r1.<column> AS c1, ...,
  *     sum(r1.__count) OVER (PARTITION BY <image>) AS ..., row_number() OVER (PARTITION BY <image> ORDER BY
- *     r1.__count DESC) AS ... FROM unnest(<delta>) AS r1) AS r2 WHERE <sum> > 0 AND <row number> = 1)
+ *     r1.__count DESC) AS ... FROM <rows>) AS r2 WHERE <sum> > 0 AND <row number> = 1 INTO <delta>
  */
-export const netted = (schema: string, relation: TheoryTable, side: JudgedSide): PlStatement =>
-	nettedFrom(schema, relation, side, side)
+export const netted = (
+	schema: string,
+	relation: TheoryTable,
+	side: JudgedSide,
+	rows: CapturedRows
+): PlStatement => nettedFrom(schema, relation, side, rows)
 
 /**
  * The side of olds a delta holds netted, beside its side of news `news` before that is netted (`addRules`'s judge): of
@@ -544,29 +561,29 @@ export const netted = (schema: string, relation: TheoryTable, side: JudgedSide):
  * count every removal at -1 and every put at 1, so a row put and removed, or removed and put back, stands in neither,
  * where olds as its captures log it holds every row a statement found, the transaction's own puts among them. Exact
  * wherever news's image holds olds' (`nettable`), every change of olds' image a change of news's, which its capture
- * counts.
+ * counts. It reads news's captured rows `news` itself, in one pass, and olds' captured rows not at all:
  *
- *   <olds> := (SELECT coalesce(array_agg(ROW(r2.c1, ...)::<olds row type>), '{}') FROM (SELECT r1.<column> AS c1, ...,
+ *   SELECT coalesce(array_agg(ROW(r2.c1, ...)::<olds row type>), '{}') FROM (SELECT r1.<column> AS c1, ...,
  *     sum(r1.__count) OVER (PARTITION BY <olds image>) AS ..., row_number() OVER (PARTITION BY <olds image> ORDER BY
- *     r1.__count) AS ... FROM unnest(<news>) AS r1) AS r2 WHERE <sum> < 0 AND <row number> = 1)
+ *     r1.__count) AS ... FROM <news>) AS r2 WHERE <sum> < 0 AND <row number> = 1 INTO <olds>
  */
 export const nettedRemoved = (
 	schema: string,
 	relation: TheoryTable,
-	news: JudgedSide,
-	olds: JudgedSide
-): PlStatement => nettedFrom(schema, relation, news, olds)
+	olds: JudgedSide,
+	news: CapturedRows
+): PlStatement => nettedFrom(schema, relation, olds, news)
 
 /**
- * The side `into` netted from news's weights `news` (`netted`, `nettedRemoved`), by `into`'s image: of news's rows at
- * each image, the one of the greatest weight where `into` is news, whose sum is above 0, or of the least where it is
- * olds, whose sum is below 0, each at `into`'s row.
+ * The side `into` netted from news's weights, its captured rows `news` (`netted`, `nettedRemoved`), by `into`'s image:
+ * of news's rows at each image, the one of the greatest weight where `into` is news, whose sum is above 0, or of the
+ * least where it is olds, whose sum is below 0, each at `into`'s row.
  */
 const nettedFrom = (
 	schema: string,
 	relation: TheoryTable,
-	news: JudgedSide,
-	into: JudgedSide
+	into: JudgedSide,
+	news: CapturedRows
 ): PlStatement => {
 	const delta = into.delta
 	const added = into.side === "added"
@@ -584,8 +601,8 @@ const nettedFrom = (
 				rank
 			)
 		],
-		[unnested(deltaVariable(news.delta), "r1")],
-		[]
+		news.from,
+		[news.where]
 	)
 	return rowsInto(
 		schema,
@@ -607,9 +624,39 @@ const nettedFrom = (
  * Whether olds of `relation` nets from news (`nettedRemoved`): news's image holds olds' image, so its capture counts
  * every change of olds' image, and a row put or removed at olds' image is a weight of news's.
  */
-export const nettable = (relation: TheoryTable, news: JudgedSide, olds: JudgedSide): boolean => {
+const nettable = (relation: TheoryTable, news: JudgedSide, olds: JudgedSide): boolean => {
 	const held = new Set(imageOf(relation, news))
 	return imageOf(relation, olds).every((c) => held.has(c))
+}
+
+/**
+ * The side of `sides`, a judged table's, whose captured weights net `side` (`nettedFrom`): news wherever `side` nets
+ * from it (`nettable`), news itself among them, as its image holds its own; none for any other side of olds, which its
+ * netting reads as its captures set it (`capturedRows`).
+ */
+export const weightsOf = (
+	relation: TheoryTable,
+	sides: NonEmptyReadonlyArray<JudgedSide>,
+	side: JudgedSide
+): JudgedSide | undefined => {
+	const news = sides.find((s) => s.side === "added")
+	return news !== undefined && nettable(relation, news, side) ? news : undefined
+}
+
+/**
+ * The sides of `sides`, a judged table's, whose rows its captures set, each read by its netting: every side but olds
+ * that nets from news's weights (`weightsOf`), whose netting reads news's captured rows and none of its own. news, where
+ * the table judges it, is first, so the sides it leaves are never none.
+ */
+export const capturedSides = (
+	relation: TheoryTable,
+	sides: NonEmptyReadonlyArray<JudgedSide>
+): NonEmptyReadonlyArray<JudgedSide> => {
+	const [s0, ...ss] = sides.filter((side) => {
+		const weights = weightsOf(relation, sides, side)
+		return weights === undefined || weights === side
+	})
+	return [defined(s0, "a judged table's side its captures set, news where it nets olds"), ...ss]
 }
 
 /** A judged table's side as the judge's statements read it (`DeltaSelections`): its relation, the side and its delta. */

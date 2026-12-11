@@ -11,10 +11,10 @@
  * conditions select, where edullm's upkeeps read Node's news whole, 7.1 s of their own time at a COMMIT (STORED-CONTENT,
  * g9mb).
  *
- * A delta two parts of the judge read is claimed from its captures' setting and netted once, by its table's netting
- * (physical/ddl/rules.ts addRules's nettings), and each part reads it off the netted setting the netting sets: a COMMIT's
- * nettings are the deltas it read, never the parts times the deltas, where each part claimed and netted each delta it
- * read again, a giant package's Node delta once at each of 11 strata.
+ * A delta two parts of the judge read is claimed from its captures' settings and netted once, in one statement of its
+ * table's netting (physical/ddl/rules.ts addRules's nettings), and each part reads it off the netted setting the netting
+ * sets: a COMMIT's nettings are the deltas it read, never the parts times the deltas, where each part claimed and netted
+ * each delta it read again, a giant package's Node delta once at each of 11 strata.
  *
  * On PostgreSQL 19, over T, a document's rows each of a kind, three stored relations each of T's rows of one kind with a
  * check over it, Kept, U's rows of one kind, stored at the document's unit, and Paired, T's rows of kind 1 beside Kind1's
@@ -33,7 +33,7 @@
  * breaking row of a judged kind refused and one of a kind no rule reads committed; an upkeep whose selection holds rows
  * beside rows it does not select, and one whose selection holds no written row.
  */
-import { property } from "@bjornpagen/testing/property"
+import { property, ReplayToken } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
 import {
 	type DeltaReadsFeature,
@@ -72,8 +72,25 @@ export const aCommitsJudgePassesOverADeltaOnceForTheColumnItsSelectionsFixAndEac
 			kind: "postgresql",
 			name: "the case database's statement statistics, each statement reading T's delta's rows with its calls: one netting though two parts read it, three passes past the captures' lock ids at most, the netting, one grouped by kind and Paired's selection; and each stored relation's rows, Kind1 to Kind3 each T's rows of its kind, Paired T's of kind 1, Kept U's rows of the kept kind; a breaking row refused exactly where a rule reads its kind"
 		},
-		kept: [],
+		kept: [
+			{
+				token: ReplayToken(
+					"test/pg/laws/rule-delta-reads.test.ts#aCommitsJudgePassesOverADeltaOnceForTheColumnItsSelectionsFixAndEachSelectionHoldsTheRowsItAdmits:7f.0:0.0.0.0.1.0"
+				),
+				reason:
+					"one row of a kind no rule reads: since 6184c708 T's netting claimed its captures' rows into its variable in a statement of its own and netted the variable in the next, five passes over T's delta where one capture's lock ids, the netting, the grouped pass and Paired's selection are four; the netting now reads the captured rows itself (deltas.ts CapturedRows)",
+				since: "2026-12-11"
+			}
+		],
 		kills: [
+			{
+				file: "packages/engine/src/physical/ddl/rules.ts",
+				original:
+					'\t\t\treturn side.side === "added"\n\t\t\t\t? netted(b.schema, t.relation, side, capturedAt(weights))\n',
+				replacement:
+					'\t\t\treturn side.side === "added"\n\t\t\t\t? { kind: "if", branches: [{ condition: lit.bool(true), body: [capturedRows(b.schema, side.delta, capturedAt(weights)), netted(b.schema, t.relation, side, { from: [{ kind: "function", call: call("unnest", [{ kind: "plVar", name: side.delta.name }]), alias: "r1", columns: { kind: "named", names: [], ordinality: false }, lateral: false, rows: "operand" }], where: lit.bool(true) })] }], else: [] }\n',
+				why: "The netting claims T's news into its variable in a statement of its own and nets the variable in the next, two passes over the rows one statement reads: five passes over T's delta past a capture's one; the property fails."
+			},
 			{
 				file: "packages/engine/src/physical/ddl/rules.ts",
 				original:

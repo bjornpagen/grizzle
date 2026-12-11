@@ -184,9 +184,9 @@ const tracked = ["compute_query_id = 'on'", "pg_stat_statements.track = 'all'"] 
  * calls of every statement of the judge or a capture that unnests an array of the delta's rows and names the delta, by
  * its variable or its row type (a FOR's query, which PL/pgSQL hands the planner with its variables as placeholders,
  * names it by the type of the rows it aggregates), each one pass over every row it holds: its capture's lock ids of the
- * units the transaction wrote (physical/ddl/rules.ts logged), its part's claim of it from the log (deltas.ts
- * loggedRows), its netting, and its part's making of its selections, never an upkeep's DELETE; and the calls of the
- * grouped pass among them, the one that groups and calls no borrow (deltas.ts selectionsMade).
+ * units the transaction wrote (physical/ddl/rules.ts logged), its netting, which claims it from its captures' settings
+ * in the statement that nets it (deltas.ts netted), and its part's making of its selections, never an upkeep's DELETE;
+ * and the calls of the grouped pass among them, the one that groups and calls no borrow (deltas.ts selectionsMade).
  */
 const passes = (statistics: RawSession, database: string, delta: string) =>
 	Effect.map(
@@ -199,13 +199,13 @@ const passes = (statistics: RawSession, database: string, delta: string) =>
 
 /**
  * The nettings of the delta `delta` the cluster's statement statistics count in the case's database: the calls of every
- * statement that nets its rows, a window over `unnest("<delta>")` (deltas.ts netted). Its claim from its capture's
- * setting is an assignment PL/pgSQL evaluates as a simple expression, no statement of its own.
+ * statement that nets its rows, a window over an unnested array of the delta's rows, its captures' (deltas.ts netted),
+ * which claims them in the statement that nets them, so a claim with a statement of its own is a pass past the bound.
  */
 const nettingsOf = (statistics: RawSession, database: string, delta: string) =>
 	Effect.map(
 		statistics.values(
-			"SELECT COALESCE(sum(s.calls) FILTER (WHERE pg_catalog.strpos(s.query, '\"pg_catalog\".\"unnest\"(' || $2::text || ')') > 0 AND pg_catalog.strpos(s.query, ' OVER (') > 0), 0)::int8 FROM public.pg_stat_statements AS s JOIN pg_catalog.pg_database AS d ON d.oid = s.dbid WHERE d.datname = $1::text",
+			"SELECT COALESCE(sum(s.calls) FILTER (WHERE pg_catalog.strpos(s.query, $2::text) > 0 AND pg_catalog.strpos(s.query, '\"pg_catalog\".\"unnest\"(') > 0 AND pg_catalog.strpos(s.query, ' OVER (') > 0), 0)::int8 FROM public.pg_stat_statements AS s JOIN pg_catalog.pg_database AS d ON d.oid = s.dbid WHERE d.datname = $1::text",
 			[database, quoteIdent(delta)]
 		),
 		(rows) => Number(rows[0]?.[0])

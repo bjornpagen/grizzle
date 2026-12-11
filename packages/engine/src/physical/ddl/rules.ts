@@ -97,6 +97,9 @@ import {
 import {
 	type CapturedRead,
 	captured,
+	type CapturedRows,
+	capturedSides,
+	capturedOf,
 	capturedRows,
 	standingRows,
 	type RuleDelta,
@@ -111,11 +114,11 @@ import {
 	headed,
 	holdsRows,
 	type JudgedSide,
-	nettable,
 	netted,
 	nettedRemoved,
 	noEventRow,
-	selectionsMade
+	selectionsMade,
+	weightsOf
 } from "#compiler/physical/ddl/deltas.ts"
 import { arrayTypeOf, foundingProbesOf } from "#compiler/physical/ddl/seal.ts"
 import { unaliased } from "#compiler/physical/derived/definition.ts"
@@ -870,6 +873,8 @@ interface JudgedTable {
 	readonly rules: ReadonlyArray<{ readonly rule: RuleTrigger; readonly table: RuleTable }>
 	readonly upkeeps: ReadonlyArray<StoredUpkeep>
 	readonly sides: NonEmptyReadonlyArray<JudgedSide>
+	/** The sides of `sides` whose rows its captures set, each read by its netting (deltas.ts capturedSides). */
+	readonly captured: NonEmptyReadonlyArray<JudgedSide>
 }
 
 /**
@@ -991,7 +996,8 @@ const judgedTables = (
 						relation,
 						rules: held.rules,
 						upkeeps: held.upkeeps,
-						sides: [s0, ...ss]
+						sides: [s0, ...ss],
+						captured: capturedSides(relation, [s0, ...ss])
 					}
 				]
 	})
@@ -3432,69 +3438,46 @@ export const addRules = (
 		}))
 		.toSorted((x, y) => compareStrings(x.t.relation.name, y.t.relation.name))
 	/**
-	 * The claim of the judged table `t`'s sides `claimed` from its captures' settings: each side's rows every capture of
-	 * the transaction set, each capture's under its number, read in one statement (deltas.ts capturedRows) that names
-	 * each setting by the prefix off the secret's row it reads (`prefixAt`), never the prefix variable, which PostgreSQL
-	 * would fold into the plan of a statement it plans with its variables' values; each side of olds then netted from news's weights where news's
-	 * image holds its own (deltas.ts nettedRemoved, nettable), so it holds the rows the transaction found and left absent,
-	 * never one it put, and each side of news then netted (deltas.ts netted), each where it holds a row:
+	 * The claim of the judged table `t`'s sides `claimed` from its captures' settings, one statement for each side, each
+	 * reading the captured rows of the side it reads (deltas.ts CapturedRows) in one pass, every capture's under its
+	 * number, and naming each setting by the prefix off the secret's row it reads (`prefixAt`), never the prefix
+	 * variable, which PostgreSQL would fold into the plan of a statement it plans with its variables' values: news netted
+	 * from its captured rows (deltas.ts netted); olds netted from news's captured rows where news's image holds its own
+	 * (deltas.ts nettedRemoved, nettable), so it holds the rows the transaction found and left absent, never one it put;
+	 * any other side its captured rows as they stand (deltas.ts capturedRows). No statement nets a side a statement
+	 * before it claimed, so each side's captured rows are passed over once, by the statement that delivers its delta:
 	 *
 	 *   __count := coalesce(nullif(current_setting(<its count>, true), ''), '0')::integer;
-	 *   SELECT coalesce(array_agg(ROW(r2.<attribute>, ...)::<row type>), '{}') FROM generate_series(1, __count) AS r1 (c1),
-	 *     LATERAL unnest(<capture r1.c1's setting of the side>) AS r2 INTO <delta>; ...;
-	 *   IF cardinality(<olds>) > 0 THEN <olds> := <olds netted> END IF;
-	 *   IF cardinality(<news>) > 0 THEN <news> := <netted> END IF;
+	 *   SELECT <news netted> FROM (SELECT ..., sum(r1.__count) OVER (...), row_number() OVER (...) FROM <secret> AS r0,
+	 *     LATERAL generate_series(1, __count) AS r4 (c1), LATERAL unnest(<capture r4.c1's setting of news>) AS r1 WHERE
+	 *     <the secret's row>) AS r2 WHERE ... INTO <news>; ...
 	 */
 	const claimedNetted = (
 		t: JudgedTable,
 		claimed: NonEmptyReadonlyArray<JudgedSide>
 	): NonEmptyReadonlyArray<PlStatement> => {
-		const news = claimed.find((side) => side.side === "added")
 		/** The prefix, off the secret each claim's statement reads (`secretRead`), and the count of `t`'s captures by it. */
 		const prefix = prefixAt("r0")
 		const count = capturedCount(
 			binary("||", prefix, lit.text(judgeSuffixes.count(tagNumber(t)), types.text))
 		)
-		return extendNonEmpty(
-			mapNonEmpty(claimed, (side) =>
-				capturedRows(
-					b.schema,
-					side.delta,
-					{ from: secretRead(settings, "r0"), where: secretRowAt("r0") },
-					count,
-					(k) =>
-						settingArray(
-							capturedName(prefix, judgeSuffixes.captured(tagNumber(t), side.side), k),
-							deltaArrayType(b.schema, side.delta)
-						)
+		/** The captured rows of `side`, every capture's of it, read off the secret's row. */
+		const capturedAt = (side: JudgedSide): CapturedRows =>
+			capturedOf({ from: secretRead(settings, "r0"), where: secretRowAt("r0") }, count, (k) =>
+				settingArray(
+					capturedName(prefix, judgeSuffixes.captured(tagNumber(t), side.side), k),
+					deltaArrayType(b.schema, side.delta)
 				)
-			),
-			[
-				...(news === undefined
-					? []
-					: claimed
-							.filter((side) => side.side === "removed" && nettable(t.relation, news, side))
-							.map((olds): PlStatement => ({
-								kind: "if",
-								branches: [
-									{
-										condition: anyHolds([olds.delta.name]),
-										body: [nettedRemoved(b.schema, t.relation, news, olds)]
-									}
-								],
-								else: []
-							}))),
-				...claimed
-					.filter((side) => side.side === "added")
-					.map((side): PlStatement => ({
-						kind: "if",
-						branches: [
-							{ condition: anyHolds([side.delta.name]), body: [netted(b.schema, t.relation, side)] }
-						],
-						else: []
-					}))
-			]
-		)
+			)
+		return mapNonEmpty(claimed, (side) => {
+			const weights = weightsOf(t.relation, t.sides, side)
+			if (weights === undefined) {
+				return capturedRows(b.schema, side.delta, capturedAt(side))
+			}
+			return side.side === "added"
+				? netted(b.schema, t.relation, side, capturedAt(weights))
+				: nettedRemoved(b.schema, t.relation, side, capturedAt(weights))
+		})
 	}
 	/**
 	 * Each claimed table's netting (identity.ruleNetting, `claimedTables`), by its table's name: the function that claims
@@ -3507,8 +3490,7 @@ export const addRules = (
 	 * function's whole advice at every plan of every statement and expression it runs (pg_plan_advice's planner setup),
 	 * so a part that claimed a table itself paid that claim's advice at every plan of its selections and calls.
 	 *
-	 *   <delta> := <its captured rows>; ...; IF cardinality(<olds>) > 0 THEN <olds> := <olds netted> END IF;
-	 *   IF cardinality(<news>) > 0 THEN <news> := <netted> END IF;
+	 *   <news> := <news netted from its captured rows>; <olds> := <olds netted from news's>; ...;
 	 *   logged:   PERFORM set_config(<its netted setting>, <delta>::text, true), ...;
 	 *   returned: RETURN QUERY SELECT <delta>, ...;
 	 */
@@ -4358,7 +4340,7 @@ export const addRules = (
 			eachCapture(
 				capturedCount(countSetting(t)),
 				settingsSet(
-					mapNonEmpty(t.sides, (side) =>
+					mapNonEmpty(t.captured, (side) =>
 						clearedSetting(
 							capturedName(
 								variable(settingVariables.prefix),
@@ -4987,7 +4969,7 @@ const addJudge = (
  * installation's, owner-only, of which the prefix of the names of the judge's settings is `'grizzle.j'` and the hex of
  * its first 16 bytes (`prefixAt`). Each statement that names a setting reads the secret's one row itself, at its tuple
  * id (`secretRow`), one heap fetch, never a scan of the table: a function's read of the prefix into its variable
- * (`prefixRead`), and a netting's claim of its captures' rows (deltas.ts capturedRows). No function stands between the
+ * (`prefixRead`), and a netting's claim of its captures' rows (deltas.ts CapturedRows). No function stands between the
  * statement and the secret, so a session compiles and plans no body of its own for the prefix: the statement that reads
  * it is the one plan.
  *
@@ -5067,8 +5049,9 @@ const noLocks: LockLogging = { kind: "none" }
 /**
  * What a capture sets of the rows its statement wrote, `logging`, each side's array a variable of the capture's named
  * by its delta, where one of them holds a row: the judge's prefix read (`prefixRead`); its number, its table's count of
- * captures plus 1, set as the count; its table's tag appended to the tags' setting, each side set under its own number
- * (`_d<tag>_<side>_<k>`), which no later capture reads or writes again, and the lock ids its rows borrow appended to the
+ * captures plus 1, set as the count; its table's tag appended to the tags' setting, each side of `set`, those its
+ * table's netting reads (JudgedTable `captured`), set under its own number (`_d<tag>_<side>_<k>`), which no later capture
+ * reads or writes again, and the lock ids its rows borrow appended to the
  * lock ids' setting where its table holds a stored relation's unit, each once, of each side's rows, each by an
  * assignment of its own (`settingsSet`);
  * then, where the transaction's armed setting holds no nonce, the arm: a nonce drawn and set, and one row of the
@@ -5102,7 +5085,8 @@ const logged = (
 	settings: JudgeSettings,
 	marker: ObjectName,
 	own: CaptureOwn,
-	logging: NonEmptyReadonlyArray<JudgedSide>
+	logging: NonEmptyReadonlyArray<JudgedSide>,
+	set: NonEmptyReadonlyArray<JudgedSide>
 ): PlStatement => {
 	/** The lock ids of the rows of `logging`'s sides, each once: a side's rows read DISTINCT, two sides' by UNION. */
 	const lockIdsOf = (lockOf: (alias: string) => Expr): Select => {
@@ -5198,7 +5182,7 @@ const logged = (
 							arrayOf(tagType),
 							lit.int(own.tag, types[tagType])
 						),
-						...mapNonEmpty(logging, (side, at) =>
+						...mapNonEmpty(set, (side, at) =>
 							setTo(
 								capturedName(
 									variable(settingVariables.prefix),
@@ -5313,6 +5297,14 @@ const addCapture = (
 			captured(b.schema, relation, s, read, at === 0 ? [] : [variable(s.delta.name)])
 		)
 	/**
+	 * The sides of `sides`, an event's, whose rows its capture sets (JudgedTable `captured`): never none, as an event that
+	 * fills olds that nets from news fills news too.
+	 */
+	const setBy = (sides: NonEmptyReadonlyArray<JudgedSide>): NonEmptyReadonlyArray<JudgedSide> => {
+		const [s0, ...ss] = sides.filter((s) => t.captured.includes(s))
+		return [defined(s0, `a side of ${relation.name} an event's capture sets`), ...ss]
+	}
+	/**
 	 * An event's capture: the sides it fills, and its statements, each of `writes` into its side's array, then the logging
 	 * of those sides.
 	 */
@@ -5334,7 +5326,7 @@ const addCapture = (
 			body: (logging) =>
 				appendNonEmpty(
 					writes.flatMap((w) => into(w.side, w.values)),
-					logged(settings, marker, logging, sides)
+					logged(settings, marker, logging, sides, setBy(sides))
 				)
 		}
 	}

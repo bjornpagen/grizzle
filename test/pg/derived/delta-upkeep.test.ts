@@ -175,9 +175,11 @@ export const aStoredRelationKeptByItsDeltaProgramEqualsItsDefinitionAfterEveryCo
 				why: "A delta form reads no write of a relation its definition negates alone: an end inserted under a standing visit withdraws Standing's fact of it, which its table keeps."
 			},
 			{
-				file: "packages/engine/src/physical/ddl/rules.ts",
-				original: '\t\t\t\t\t.filter((side) => side.side === "added")\n',
-				replacement: "\t\t\t\t\t.filter((side) => side.side !== side.side)\n",
+				file: "packages/engine/src/physical/ddl/deltas.ts",
+				original:
+					"\treturn news !== undefined && nettable(relation, news, side) ? news : undefined\n",
+				replacement:
+					"\treturn news !== undefined && side !== news && nettable(relation, news, side) ? news : undefined\n",
 				why: "No part nets a side of news it claims: a data step that inserts a visit and deletes it again leaves its image in the delta, and the gained rule reads the pair it would derive, which Pairs' table then keeps with no visit standing for it."
 			},
 			{

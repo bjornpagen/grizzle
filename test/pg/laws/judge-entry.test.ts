@@ -100,8 +100,8 @@ export const aCommitPlansWhatItsWrittenTablesReachOfTheJudgeHoweverManyTablesItJ
 			},
 			{
 				file: "packages/engine/src/physical/ddl/deltas.ts",
-				original: '\t\t\t\tcall: call("generate_series", [lit.int(1, types.integer), count]),\n',
-				replacement: '\t\t\t\tcall: call("generate_series", [count, count]),\n',
+				original: '\t\t\tcall: call("generate_series", [lit.int(1, types.integer), count]),\n',
+				replacement: '\t\t\tcall: call("generate_series", [count, count]),\n',
 				why: "A netting claims its table's last capture alone, every earlier capture's rows skipped: the first answer of a visit and two answers, broken at no visit, is never judged, and its checkpoint commits it; the property fails."
 			}
 		]

@@ -103,10 +103,10 @@ export const aStoredCountEqualsItsLiveCountAfterEveryCommitOfEveryWriteOfItsGrou
 				why: "A group whose rows a write left as many as they were written again: a re-kinded test rewrites its pull's TestTally row at the count it held, a change every watch of the pull hears."
 			},
 			{
-				file: "packages/engine/src/physical/ddl/rules.ts",
+				file: "packages/engine/src/physical/ddl/deltas.ts",
 				original:
-					'\t\t\t\t\t\t\t.filter((side) => side.side === "removed" && nettable(t.relation, news, side))\n',
-				replacement: '\t\t\t\t\t\t\t.filter((side) => side.side === "removed" && false)\n',
+					"\treturn news !== undefined && nettable(relation, news, side) ? news : undefined\n",
+				replacement: "\treturn news !== undefined && side === news ? news : undefined\n",
 				why: "Olds read as every row a statement found: a test put and taken in one transaction is taken from its pull's count, which it never added to, and a test put and re-kinded moves out of a kind it never stood in."
 			},
 			{
