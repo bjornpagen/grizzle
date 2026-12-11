@@ -16,8 +16,9 @@ import {
 	type NonEmptyReadonlyArray
 } from "@bjornpagen/grizzle-text/base/nonempty"
 import { TupleSet } from "@bjornpagen/grizzle-text/base/tuple-map"
+import { String as Str } from "effect"
 import { canonicalTextOf } from "#compiler/core/canonical.ts"
-import type { FieldName } from "#compiler/core/field-name.ts"
+import { type FieldName, grizzleFieldName } from "#compiler/core/field-name.ts"
 import { identifierOf, identity } from "#compiler/core/identity.ts"
 import type { LawId, NodeId, OccurrenceId, ParamId } from "#compiler/core/ids.ts"
 import { compareStrings } from "#compiler/core/order.ts"
@@ -56,6 +57,7 @@ import {
 	type FixedWitness,
 	distinctColumns,
 	equalColumns,
+	equalValuesAttribute,
 	fixedColumn,
 	groupKeeps,
 	groupKey,
@@ -116,7 +118,13 @@ import {
 	correlationOf
 } from "#compiler/ir/rel.ts"
 
-import { floatCarrierOf, type ScalarType, sameScalarType } from "#compiler/ir/scalar.ts"
+import {
+	baseOf,
+	equalityIsIdentity,
+	floatCarrierOf,
+	type ScalarType,
+	sameScalarType
+} from "#compiler/ir/scalar.ts"
 import { nativeOp } from "#compiler/scalar/compute/registry.ts"
 import {
 	type Attributes,
@@ -334,6 +342,7 @@ interface Props {
 	 * steps are stated in; none for a column only a computation fixes.
 	 */
 	readonly fixed: ReadonlyMap<FieldName, ReadonlyArray<NamedValue>>
+	readonly types: ReadonlyMap<FieldName, ScalarType>
 	/**
 	 * What nothing determines at the node: the closure of the empty start, each column with the step that reached it and
 	 * the value it was named by (closureOf). `fixed` is read off it, and a parent that closes the node's determinants
@@ -378,6 +387,7 @@ interface PropsView {
 	readonly reading: ViewReading
 	readonly provenance: ReadonlyMap<FieldName, ReadonlyArray<Provenance>>
 	readonly fixed: ReadonlyMap<FieldName, ReadonlyArray<NamedValue>>
+	readonly types: ReadonlyMap<FieldName, ScalarType>
 }
 
 /** A node with each input replaced by that input's view (PropsView). */
@@ -387,6 +397,7 @@ type ViewReading = NodeOver<ValueRefs<PropsView>>
 interface Fixes {
 	readonly node: RelNode
 	readonly fixed: ReadonlyMap<FieldName, ReadonlyArray<NamedValue>>
+	readonly types: ReadonlyMap<FieldName, ScalarType>
 }
 
 /** A node with each input replaced by what its steps read of it (Fixes). */
@@ -1181,6 +1192,16 @@ const readingIndex = (props: Steps): ReadingIndex => {
 }
 
 /** Where step `d` reads the value it fixes `column` to at a node. */
+/** The attribute of the input or occurrence `scope` a hidden attribute names, none for an attribute of another name. */
+const hiddenColumnOf = (scope: string, attribute: FieldName): FieldName | undefined =>
+	Str.startsWith(`${scope}\u0000`)(attribute)
+		? grizzleFieldName(Str.slice(scope.length + 1)(attribute))
+		: undefined
+
+/** The keys of a group's node, none of any other. */
+const groupKeysOf = <P>(reading: NodeOver<ValueRefs<P>>): ReadonlyArray<FieldName> =>
+	reading.kind === "Group" || reading.kind === "OrderedSetAggregate" ? reading.keys : []
+
 const stepSource = (
 	props: Steps,
 	index: ReadingIndex,
@@ -1215,19 +1236,20 @@ const stepSource = (
 				index.occurrences.get(rule.occurrence),
 				"a match rule's occurrence is one of its region's"
 			)
-			/** A hidden attribute of the occurrence is bound to no variable: what it holds is opaque. */
-			const binding = occurrence.bindings.get(column)
-			if (binding === undefined) {
+			/** A hidden attribute of the occurrence holds its source column's value. */
+			const sourceColumn =
+				occurrence.bindings.get(column)?.column ?? hiddenColumnOf(rule.occurrence, column)
+			if (sourceColumn === undefined) {
 				return opaque
 			}
-			const constant = occurrence.constants.get(binding.column)
+			const constant = occurrence.constants.get(sourceColumn)
 			if (constant !== undefined) {
 				return own(valueAt(constant.expr, index.locals))
 			}
 			return {
 				kind: "input",
 				input: occurrence.occurrence.source,
-				column: binding.column,
+				column: sourceColumn,
 				over: (source) => matchBinds(d.from, [column], rule.occurrence, source)
 			}
 		}
@@ -1235,13 +1257,18 @@ const stepSource = (
 			if (index.kind !== "projection") {
 				defect("a projection's rule is a projection's")
 			}
-			/** A hidden attribute of the input is no output: what it holds is opaque. */
-			const out = index.outputs.get(column)
-			if (out === undefined) {
-				return opaque
-			}
 			const projection = index.node
 			const input = projection.input.node.id
+			/** A hidden attribute of the input holds the input attribute it names. */
+			const out = index.outputs.get(column)
+			if (out === undefined) {
+				return {
+					kind: "input",
+					input: projection.input,
+					column: hiddenColumnOf(input, column) ?? column,
+					over: (derived) => projectionCloses(d.from, [column], derived)
+				}
+			}
 			const copied = copiedColumn(out.expr)
 			return copied === undefined
 				? own(valueAt(out.expr, new Set([input])))
@@ -1257,7 +1284,21 @@ const stepSource = (
 		case "grouped": {
 			const input = carriedInputOf(node, rule.rule)
 			const carry = carriers[rule.rule]
-			return { kind: "input", input, column, over: (derived) => carry(d.from, [column], derived) }
+			const hidden = hiddenColumnOf(input.node.id, column)
+			/**
+			 * A fold of no keys has its one row over an empty input too, so a column of the input it does not deliver
+			 * holds no value of its row: a group's keys, a row of the input every row of the group holds.
+			 */
+			const unkeyedFold = rule.rule === "grouped" && groupKeysOf(node).length === 0
+			if (hidden !== undefined && unkeyedFold) {
+				return opaque
+			}
+			return {
+				kind: "input",
+				input,
+				column: hidden ?? column,
+				over: (derived) => carry(d.from, [column], derived)
+			}
 		}
 		case "paired": {
 			if (node.kind !== "SemiJoin") {
@@ -1373,6 +1414,17 @@ const sourcesOf = (props: Steps): StepSources => {
 const fixedWitnessValue = (props: Steps, witness: FixedWitness, column: FieldName): ValueAt => {
 	const node = props.reading
 	switch (witness.kind) {
+		case "equalValues": {
+			if (node.kind !== "Filter") {
+				defect("two values a conjunct equates fix a column of its filter")
+			}
+			const conjunct = defined(
+				conjuncts(node.pred).find((e) => e.id === witness.expr),
+				"an equal values witness names a conjunct of its filter"
+			)
+			const operands = defined(equalityOperands(conjunct), "an equality")
+			return valueAt(operands[witness.operand], new Set([node.input.node.id]))
+		}
 		case "conjunct": {
 			if (node.kind !== "Filter") {
 				defect("a conjunct fixes a column of its filter")
@@ -2522,7 +2574,8 @@ const rowKeys = (
  */
 const liveTable = (
 	attributes: Attributes,
-	dependencies: ReadonlyArray<Dependency>
+	dependencies: ReadonlyArray<Dependency>,
+	valued: ReadonlySet<FieldName>
 ): { readonly attributes: Attributes; readonly dependencies: ReadonlyArray<Dependency> } => {
 	const headingNames = attributes.headingAt.map((p) => attributeAt(attributes, p))
 	const reached = new Set(headingNames)
@@ -2545,7 +2598,7 @@ const liveTable = (
 		attributes: attributesOver(
 			headingNames,
 			attributes.hidden.filter((h) => {
-				if (read.has(h)) {
+				if (read.has(h) || valued.has(h)) {
 					return true
 				}
 				const by = reachers(h)
@@ -2560,6 +2613,181 @@ const liveTable = (
 	}
 }
 
+/** Each attribute's type where the node knows it: its heading's, and a hidden one's from what it names. */
+const attributeTypes = (
+	node: RelNode,
+	reading: StepsReading,
+	hidden: ReadonlyArray<FieldName>
+): ReadonlyMap<FieldName, ScalarType> => {
+	const out = new Map<FieldName, ScalarType>()
+	for (const h of node.heading) {
+		out.set(h.name, h.type)
+	}
+	const inputs = edgesOf<Fixes>(reading)
+	const occurrences = reading.kind === "MatchRegion" ? reading.occurrences : []
+	for (const a of hidden) {
+		let type: ScalarType | undefined
+		if (reading.kind === "Filter") {
+			for (const e of conjuncts(reading.pred)) {
+				const operands = equalityOperands(e)
+				if (type === undefined && operands !== undefined && equalValuesAttribute(e.id) === a) {
+					type = operands[0].type
+				}
+			}
+		}
+		for (const i of inputs) {
+			const column = hiddenColumnOf(i.node.id, a)
+			type ??= column === undefined ? undefined : i.types.get(column)
+		}
+		for (const o of occurrences) {
+			const column = hiddenColumnOf(o.id, a)
+			type ??= column === undefined ? undefined : o.source.types.get(column)
+		}
+		for (const i of inputs) {
+			type ??= i.types.get(a)
+		}
+		if (type !== undefined) {
+			out.set(a, type)
+		}
+	}
+	return out
+}
+
+/**
+ * The attributes of one base type, its equality identity, two of which one name holds, joined by an equality each way
+ * (EqualWitness `fixedAlike`), each joining two classes.
+ */
+const sharedNames = (
+	fixed: ReadonlyMap<FieldName, ReadonlyArray<NamedValue>>,
+	types: ReadonlyMap<FieldName, ScalarType>,
+	equal: ReadonlyArray<Equality>
+): ReadonlyArray<Equality> => {
+	const classOf = new Map<FieldName, Set<FieldName>>()
+	const classAt = (c: FieldName): Set<FieldName> => {
+		const held = classOf.get(c)
+		if (held !== undefined) {
+			return held
+		}
+		const made = new Set([c])
+		classOf.set(c, made)
+		return made
+	}
+	const merge = (a: FieldName, b: FieldName): boolean => {
+		const x = classAt(a)
+		const y = classAt(b)
+		if (x === y) {
+			return false
+		}
+		for (const c of y) {
+			x.add(c)
+			classOf.set(c, x)
+		}
+		return true
+	}
+	for (const e of equal) {
+		merge(e.a, e.b)
+	}
+	const firsts: Array<{
+		readonly key: string
+		readonly base: ScalarType
+		readonly column: FieldName
+		readonly named: NamedValue
+	}> = []
+	const out: Array<Equality> = []
+	for (const [column, names] of fixed) {
+		const type = types.get(column)
+		if (type === undefined || !equalityIsIdentity(type)) {
+			continue
+		}
+		const base = baseOf(type)
+		for (const named of names) {
+			const key = fixedNameKey(named.name)
+			const holder = firsts.find((f) => f.key === key && sameScalarType(f.base, base))
+			if (holder === undefined) {
+				firsts.push({ key, base, column, named })
+			} else if (merge(holder.column, column)) {
+				out.push({
+					a: holder.column,
+					b: column,
+					by: "equalities",
+					statedAt: "node",
+					there: equalColumns(holder.column, column, {
+						kind: "fixedAlike",
+						fixed: [holder.named.derivation, named.derivation]
+					}),
+					back: equalColumns(column, holder.column, {
+						kind: "fixedAlike",
+						fixed: [named.derivation, holder.named.derivation]
+					})
+				})
+			}
+		}
+	}
+	return out
+}
+
+/** The hidden attributes holding two names or more by what they name: a filter's value attribute, an input's. */
+const valuedHidden = (
+	reading: StepsReading,
+	hidden: ReadonlyArray<FieldName>
+): ReadonlySet<FieldName> => {
+	const inputs = edgesOf<Fixes>(reading)
+	const occurrences = reading.kind === "MatchRegion" ? reading.occurrences : []
+	const values =
+		reading.kind === "Filter" ? conjuncts(reading.pred).map((e) => equalValuesAttribute(e.id)) : []
+	const twice = (input: Fixes, column: FieldName | undefined): boolean =>
+		column !== undefined && (input.fixed.get(column) ?? []).length >= 2
+	const out = new Set<FieldName>()
+	for (const a of hidden) {
+		if (
+			values.includes(a) ||
+			inputs.some((i) => twice(i, hiddenColumnOf(i.node.id, a)) || twice(i, a)) ||
+			occurrences.some((o) => twice(o.source, hiddenColumnOf(o.id, a)))
+		) {
+			out.add(a)
+		}
+	}
+	return out
+}
+
+/**
+ * A node's table over its equalities `equal`: the rule's dependencies, then the two steps of each equality the node
+ * states (Equality `statedAt`), with its closure of nothing and the names it fixes its attributes to (finish).
+ */
+const tableOver = (
+	subject: Finished,
+	dependencies: ReadonlyArray<Dependency>,
+	attributes: Attributes,
+	equal: ReadonlyArray<Equality>
+) => {
+	const node = subject.node
+	const live = liveTable(
+		attributes,
+		[...dependencies, ...equal.flatMap((e) => (e.statedAt === "node" ? [e.there, e.back] : []))],
+		valuedHidden(subject.reading, attributes.hidden)
+	)
+	const stated = rowsOf(live.attributes, live.dependencies)
+	const steps: Steps = {
+		node,
+		reading: subject.reading,
+		attachment: subject.attachment,
+		outer: subject.outer,
+		columns: node.heading.map((c) => c.name),
+		stated
+	}
+	const sources = sourcesOf(steps)
+	const table: Table = { ...steps, sources, naming: namingOf(steps, sources) }
+	const nothing = closureOf(table, noBits(live.attributes))
+	return {
+		attributes: live.attributes,
+		steps,
+		stated,
+		table,
+		nothing,
+		fixed: fixedOver(table, nothing)
+	}
+}
+
 const finish = (subject: Finished, dependencies: ReadonlyArray<Dependency>, rest: Rest): Props => {
 	const { node } = subject
 	const columns = node.heading.map((c) => c.name)
@@ -2568,24 +2796,21 @@ const finish = (subject: Finished, dependencies: ReadonlyArray<Dependency>, rest
 	 * its rest's provenance, which read its inputs' properties, so the properties hold no input's.
 	 */
 	const { discriminant, inner } = rest
-	const live = liveTable(rest.attributes, [
-		...dependencies,
-		...rest.equal.flatMap((e) => (e.statedAt === "node" ? [e.there, e.back] : []))
-	])
-	const attributes = live.attributes
-	const heading = attributes.heading
-	const stated = rowsOf(attributes, live.dependencies)
-	const steps: Steps = {
-		node,
-		reading: subject.reading,
-		attachment: subject.attachment,
-		outer: subject.outer,
-		columns,
-		stated
+	/** Value classes: two attributes one name holds are joined, round by round, until no name joins two classes. */
+	const types = attributeTypes(node, subject.reading, rest.attributes.hidden)
+	const equal: Array<Equality> = [...rest.equal]
+	let built = tableOver(subject, dependencies, rest.attributes, equal)
+	for (;;) {
+		const joins = sharedNames(built.fixed, types, equal)
+		if (joins.length === 0) {
+			break
+		}
+		appendAll(equal, joins)
+		built = tableOver(subject, dependencies, rest.attributes, equal)
 	}
-	const sources = sourcesOf(steps)
-	const table: Table = { ...steps, sources, naming: namingOf(steps, sources) }
-	const forest = forestOf(columns, rest.equal)
+	const { attributes, steps, stated, table, nothing, fixed } = built
+	const heading = attributes.heading
+	const forest = forestOf(columns, equal)
 	const classes = classesIn(columns, forest)
 	/**
 	 * Each other column of the classes of `cs`, in heading order, with its path to the column it stands for. A hidden
@@ -2646,16 +2871,14 @@ const finish = (subject: Finished, dependencies: ReadonlyArray<Dependency>, rest
 				: { kind: "groups" }
 	const keys = keyed ? keysOf(steps, rest, classes, reachOf, proofOf, membersOf) : []
 	const atMostOne = keys.some((k) => k.key.length === 0)
-	const nothing = closureOf(table, noBits(attributes))
 	const provenance = provenanceOver(columns, rest.provenance)
-	const fixed = fixedOver(table, nothing)
 	return {
 		columns,
 		stated,
 		outer: subject.outer,
 		naming: table.naming,
 		node,
-		view: { node, reading: subject.views, provenance, fixed },
+		view: { node, reading: subject.views, provenance, fixed, types },
 		attachment: subject.attachment,
 		keys,
 		classes,
@@ -2670,6 +2893,7 @@ const finish = (subject: Finished, dependencies: ReadonlyArray<Dependency>, rest
 		discriminant,
 		groups: rest.groups,
 		fixed,
+		types,
 		nothing
 	}
 }
@@ -2727,6 +2951,17 @@ const filterDependencies = (node: ReadingOf<"Filter">): Stated => {
 		if (cx !== undefined && cy !== undefined) {
 			if (cx !== cy) {
 				equal.push(statedEquality(cx, cy, { kind: "conjunct", expr: c }))
+			}
+			continue
+		}
+		/** Two named values, neither the input's: the conjunct's value attribute holds both. */
+		const nx = namedOf(valueAt(x, locals))
+		const ny = namedOf(valueAt(y, locals))
+		if (nx !== undefined && ny !== undefined) {
+			if (fixedNameKey(nx) !== fixedNameKey(ny)) {
+				for (const operand of [0, 1] as const) {
+					out.push(fixedColumn(equalValuesAttribute(c), { kind: "equalValues", expr: c, operand }))
+				}
 			}
 			continue
 		}
@@ -2850,7 +3085,13 @@ const leafProps = (
 	return {
 		...read,
 		node: subject.node,
-		view: { node: subject.node, reading: subject.views, provenance, fixed: read.fixed },
+		view: {
+			node: subject.node,
+			reading: subject.views,
+			provenance,
+			fixed: read.fixed,
+			types: read.types
+		},
 		attachment: undefined,
 		outer: subject.outer,
 		provenance
@@ -3095,10 +3336,21 @@ export const referencePropsOf = (node: RelNode, reading: PropsReading, env: Prop
 			const input = reading.input
 			const filtered = filterDependencies(reading)
 			const rest = keptRest(reading, input, input.context)
+			const valueAttributes = [
+				...new Set(
+					filtered.dependencies.flatMap((d) =>
+						d.rule.rule === "fixed" && d.rule.witness.kind === "equalValues" ? d.to : []
+					)
+				)
+			]
 			return finish(subject, [...carried(input, sameName, rowsKeep), ...filtered.dependencies], {
 				...rest,
 				exactlyOne: false,
-				equal: [...rest.equal, ...filtered.equal]
+				equal: [...rest.equal, ...filtered.equal],
+				attributes: attributesOver(
+					reading.heading.map((h) => h.name),
+					[...rest.attributes.hidden, ...valueAttributes]
+				)
 			})
 		}
 		case "ProjectSet":

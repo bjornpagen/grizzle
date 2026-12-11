@@ -88,15 +88,26 @@ import type { DeclaredKey, HeadingColumn, KeySet } from "#compiler/ir/rel.ts"
 export const hiddenAttribute = (scope: string, attribute: FieldName): FieldName =>
 	grizzleFieldName(`${scope}\u0000${attribute}`)
 
+/**
+ * The attribute a filter holds the value of its conjunct `expr` at, where the conjunct equates two values fixed per
+ * evaluation (FixedWitness `equalValues`): a hidden attribute of no input's, the value both name.
+ */
+export const equalValuesAttribute = (expr: ExprId): FieldName => grizzleFieldName(`\u0000=${expr}`)
+
 /** Whether an attribute is hidden: no column of a heading, an input's attribute a node holds without delivering it. */
 export const isHidden = (attribute: FieldName): boolean => attribute.includes("\u0000")
 
-/** What fixes a column per evaluation. */
+/**
+ * What fixes a column per evaluation. A filter's conjunct `u = v` of two values fixed per evaluation, neither reading its
+ * input, fixes its value attribute (equalValuesAttribute) to each `operand` (`equalValues`): wherever the filter has a
+ * row the two are one value, which the attribute holds.
+ */
 export type FixedWitness =
 	| { readonly kind: "conjunct"; readonly expr: ExprId }
 	| { readonly kind: "closedValue" }
 	| { readonly kind: "correlation"; readonly index: number }
 	| { readonly kind: "attachCorrelation"; readonly attach: NodeId; readonly index: number }
+	| { readonly kind: "equalValues"; readonly expr: ExprId; readonly operand: 0 | 1 }
 
 /**
  * What makes two columns equal. Two columns of a union are equal by `arms`: each arm's derivation, by equalities
@@ -104,7 +115,9 @@ export type FixedWitness =
  * holds one value in both. A region's variable bound to a column its lateral source fixes to a region column's value
  * equals that column's variable by `lateralFixed`: the occurrence, the source column, and the source's derivation from
  * nothing that fixes it, whose first step naming its value names the region column. Two outputs of a projection are
- * equal by `sameValue` when they compute one value (ir/expr.ts ExprValues), however each spells it.
+ * equal by `sameValue` when they compute one value (ir/expr.ts ExprValues), however each spells it. Two attributes of a
+ * node are equal by `fixedAlike` when each is fixed to one value: the first's derivation from nothing naming it, then
+ * the second's (logical/props.ts ValueClasses).
  */
 export type EqualWitness =
 	| { readonly kind: "conjunct"; readonly expr: ExprId }
@@ -115,6 +128,7 @@ export type EqualWitness =
 	| { readonly kind: "arms"; readonly arms: NonEmptyReadonlyArray<ArmEquality> }
 	| { readonly kind: "closedColumns" }
 	| { readonly kind: "sameValue" }
+	| { readonly kind: "fixedAlike"; readonly fixed: LiteralFixes }
 	| {
 			readonly kind: "lateralFixed"
 			readonly occurrence: OccurrenceId
@@ -877,7 +891,9 @@ const carriedBy = (rule: Rule): Carried => {
 				? { implications: rule.witness.arms.flatMap(armEqualityParts), proofs: [] }
 				: rule.witness.kind === "lateralFixed"
 					? { implications: [rule.witness.fixed], proofs: [] }
-					: carriesNothing
+					: rule.witness.kind === "fixedAlike"
+						? { implications: rule.witness.fixed, proofs: [] }
+						: carriesNothing
 		case "match":
 			return { implications: [rule.source], proofs: [] }
 		case "projection":

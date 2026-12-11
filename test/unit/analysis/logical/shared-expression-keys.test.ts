@@ -179,8 +179,8 @@ export const twoOutputsOfOneValueMakeTheSameKeysHoweverTheValueIsSpelled = prope
 			{
 				file: "packages/engine/src/logical/props.ts",
 				original:
-					'\t\t...rest.equal.flatMap((e) => (e.statedAt === "node" ? [e.there, e.back] : []))\n',
-				replacement: "",
+					'\t\t[...dependencies, ...equal.flatMap((e) => (e.statedAt === "node" ? [e.there, e.back] : []))],\n',
+				replacement: "\t\tdependencies,\n",
 				why: "A node's own equalities join its classes but not its closure: the projection lists the key [x0] by its class with x1 while prove([x0]) fails, so the union's candidate [tag, x0] is proved by no arm and the union keeps only [tag, x0, x1], the census's case 3206."
 			}
 		]

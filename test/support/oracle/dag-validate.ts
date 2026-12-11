@@ -2553,7 +2553,8 @@ const fixedWitnessShape: S.Shape<FixedWitness> = S.tagged<FixedWitness>()("kind"
 	conjunct: S.struct({ expr: exprIdShape }),
 	closedValue: S.struct({}),
 	correlation: S.struct({ index: S.nonNegativeInteger }),
-	attachCorrelation: S.struct({ attach: nodeIdShape, index: S.nonNegativeInteger })
+	attachCorrelation: S.struct({ attach: nodeIdShape, index: S.nonNegativeInteger }),
+	equalValues: S.struct({ expr: exprIdShape, operand: S.literalsShape([0, 1] as const) })
 })
 
 const armEqualityShape: S.Shape<ArmEquality> = S.tagged<ArmEquality>()("kind", {
@@ -2570,6 +2571,7 @@ const equalWitnessShape: S.Shape<EqualWitness> = S.tagged<EqualWitness>()("kind"
 	arms: S.struct({ arms: S.nonEmptyArray(armEqualityShape) }),
 	closedColumns: S.struct({}),
 	sameValue: S.struct({}),
+	fixedAlike: S.struct({ fixed: S.pairShape(implicationShape) }),
 	lateralFixed: S.struct({
 		occurrence: occurrenceIdShape,
 		column: fieldNameShape,

@@ -96,7 +96,7 @@ export const theOptimizedLoweringOfCheckedPublicProgramsBuildsNoDAGThatBreaksARu
 					"test/unit/lower/public-programs.test.ts#theOptimizedLoweringOfCheckedPublicProgramsBuildsNoDAGThatBreaksARuleForAGeneratedRead@small-stack:-:4.1.0.0.1.0.1.0.1.0.1.0.1.0.1.0.1.2.1.0.1.0.1.0.1.2.1.0.1.2.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.0.1.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.2.0.3.0.0.0.0.0.0.0.0.0.0.0.0.4.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.2.guu.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.pa8.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.2.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.2.0.0.0.0"
 				),
 				reason:
-					"a union of two counts grouped by Bool, each arm at Bool = 0 (1) and Bool = $p0_0 ($p0_1), its result ordered by column0, the key its arms' literals tell apart: the constant columns read Bool as the parameter, `$p0_0 = 0` left and column0 projected as $p0_0, so since fafc65db0a, whose claims are each pass's output's analysis, the union proved no key in column0 and the order broke the DAG's rule (rotating 0xb475cf76, case 150). A column's canonical value is its most specific name, a literal over a parameter (lower/optimize/propagate fixings)",
+					"a union of two counts grouped by Bool, each arm at Bool = 0 (1) and Bool = $p0_0 ($p0_1), its result ordered by column0, the key its arms' literals tell apart: the constant columns read Bool as the parameter, `$p0_0 = 0` left and column0 projected as $p0_0, so since fafc65db0a, whose claims are each pass's output's analysis, the union proved no key in column0 and the order broke the DAG's rule (rotating 0xb475cf76, case 150). `$p0_0 = 0` is a value attribute fixed to both, so the projected parameter holds 0 too (logical/props.ts ValueClasses, equalValues)",
 				since: "2026-11-26"
 			},
 			{
@@ -176,7 +176,7 @@ export const theOptimizedLoweringOfCheckedPublicProgramsBuildsNoDAGThatBreaksARu
 					"test/unit/lower/public-programs.test.ts#theOptimizedLoweringOfCheckedPublicProgramsBuildsNoDAGThatBreaksARuleForAGeneratedRead@small-stack:-:4.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.0.1.0.0.1.0.1.0.1.0.1.0.1.2.1.0.1.0.0.1.2.1.0.1.0.1.0.1.0.1.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.3.0.0.0.0.0.0.0.0.0.pa8.0.3.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.pa8.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.2.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.pa8.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.4.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0"
 				),
 				reason:
-					"read 1, a union of two arms, each Rel0x0 at Bool = $p1_0 ($p1_2) matched again at its key field1 with field0 = $p1_1 ($p1_3), filtered at field0 = 0 (1), its result ordered by Bool, the key its arms' literals tell apart: the self-join removal holds field0 at $p1_1 in the region, and the filter's `field0 = 0` was read as `$p1_1 = 0`, so the union proved no key in Bool and the order broke the DAG's rule (N-SQL, rotating 0x12301692, case 111). A filter's conjunct keeps the column it fixes at a literal (lower/optimize/propagate readFilter, literalFixings)",
+					"read 1, a union of two arms, each Rel0x0 at Bool = $p1_0 ($p1_2) matched again at its key field1 with field0 = $p1_1 ($p1_3), filtered at field0 = 0 (1), its result ordered by Bool, the key its arms' literals tell apart: the self-join removal holds field0 at $p1_1 in the region, and the filter's `field0 = 0` was read as `$p1_1 = 0`, so the union proved no key in Bool and the order broke the DAG's rule (N-SQL, rotating 0x12301692, case 111). A filter's conjunct of two values is a value attribute fixed to both, one value class with the region's field0 (logical/props.ts ValueClasses, equalValues)",
 				since: "2026-12-09"
 			},
 			{
@@ -194,6 +194,14 @@ export const theOptimizedLoweringOfCheckedPublicProgramsBuildsNoDAGThatBreaksARu
 				reason:
 					"a take of a union of two arms, each DateIn matched twice at its key (Regoperout, Oidlarger), range80 at [-3,8) ([5,6)), ordered as the checker completed it over (column0 desc, PgStatGetTuplesReturned), the columns the arms read DateIn's key at: the self-join removal leaves each arm at most one row, so its arms list no key, and constant propagation reads a key column as the parameter it is held at, so the union's candidates held no keyed read and a fixed column was skipped by its keyed separation, and the optimized take's order was no total order of what the DAG proves (rotating 0x239bbba7). A union tries each arm's read of a stored key, and a projection's named value keeps the scan its column reads (logical/props.ts unionProps, projectProps namedProvenance)",
 				since: "2026-12-09"
+			},
+			{
+				token: ReplayToken(
+					"test/unit/lower/public-programs.test.ts#theOptimizedLoweringOfCheckedPublicProgramsBuildsNoDAGThatBreaksARuleForAGeneratedRead@small-stack:-:4.0.1.0.1.0.1.0.1.0.1.0.1.0.1.2.1.0.1.0.1.0.1.2.0.1.0.1.2.0.1.0.1.2.1.2.0.1.0.1.0.1.0.1.0.1.0.1.2.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.1.0.0.0.0.0.0.4.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.2.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.1.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.2.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.pa8.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.2.0.0.0.0.0.cn4.0.0.0.0.0.0.0.0.1.0.0.1.0.0.0.0.0.0.0.0.0.1.a44.0.0.0.0.0.0.1.0.0.0.0.1.cn4.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.cn4.0.0.0.0.0.0.0.1.a44.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.pa8.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.1.0.0.0.0.0.0.0.2.0.1.0"
+				),
+				reason:
+					"read 1, a union of two arms, each Rel0x0 at field0 = 0f (1f) and field1 = $p1_0 ($p1_1), field1 matched to an interior query's Bool fixed to Red, ordered by (column0, Bool): constant propagation read each arm's projected Bool as its parameter, and the projection's Bool lost Red, which every arm's held alike, so the union's key fell to (Bool, column0), the completed order cut to column0 covered none, and the DAG broke its rule (latent since 3e504f03). A projection's dropped field1 keeps its names, and the parameter it shares joins Bool to its class (logical/props.ts ValueClasses)",
+				since: "2026-12-11"
 			}
 		],
 		kills: [
@@ -205,10 +213,10 @@ export const theOptimizedLoweringOfCheckedPublicProgramsBuildsNoDAGThatBreaksARu
 				why: "A semi-join's provenance the left's alone: the kept case's union reads its InetMerge from DateEq's Diagonal key through a semi-join's right, and without that provenance no keyed separation tells its arms apart, so the order by InetMerge covers no key."
 			},
 			{
-				file: "packages/engine/src/lower/optimize/propagate/index.ts",
-				original: "\t\t\t\t\t\t\t\t\t...literalFixings(c, node.input),\n",
+				file: "packages/engine/src/logical/props.ts",
+				original: '\t\t\t\tfixedColumn(at, { kind: "equalValues", expr: c, operand: 1 })\n',
 				replacement: "",
-				why: "A filter's literal fixing reads its column as the value its input holds it at: the kept case's `field0 = 0`, over a region a self-join removal holds field0 at $p1_1 in, is read as `$p1_1 = 0`, so each arm holds Bool at a parameter of its own, the union proves no key in Bool, and its result's order by Bool is no total order (0x12301692, case 111)."
+				why: "A filter's conjunct of two values fixes its value attribute to one of them alone: the kept case's `field0 = 0`, over a region a self-join removal holds field0 at $p1_1 in, is read as `$p1_1 = 0`, whose value attribute holds $p1_1 but not 0, so each arm's Bool, the parameter, is no class with 0, the union proves no key in Bool, and its result's order by Bool is no total order (0x12301692, case 111)."
 			},
 			{
 				file: "packages/engine/src/logical/props.ts",
@@ -263,17 +271,18 @@ export const theOptimizedLoweringOfCheckedPublicProgramsBuildsNoDAGThatBreaksARu
 				why: "A column a constant fixes gives nothing beyond the source's own determinants: the second kept case's fold, whose fixed0 propagation states at $p1_2 beside its binding, is keyed by (fixed0, field0) with fixed0 unfixed, and the attachment's order on Bool is no total order of what the DAG proves."
 			},
 			{
-				file: "packages/engine/src/lower/optimize/propagate/index.ts",
-				original: "\t\treturn f === undefined || literal.has(f.column)\n",
-				replacement: "\t\treturn f === undefined\n",
-				why: "A column a conjunct equates with a literal read as the parameter another conjunct equates it with: the kept union's arms project the parameters, no literal tells them apart, and its order on column0 is no total order of what the DAG proves."
+				file: "packages/engine/src/logical/props.ts",
+				original: "\t\t\tif (join(first.column, column)) {\n",
+				replacement: "\t\t\tif (false) {\n",
+				why: "Two attributes one value names are no class: the projection's Bool, read as the parameter its filter's field1 is fixed to, never takes field1's Red, so the arms' Bool agree on no name, the union proves no key in column0, and its order is no total order (the witness of ValueClasses, latent since 3e504f03)."
 			},
 			{
 				file: "packages/engine/src/logical/props.ts",
-				original: '\t\t\tequal.push(statedEquality(first, o.name, { kind: "sameValue" }))\n',
-				replacement: "",
-				why: "A projection's outputs of one value, one parameter among them, are no class: the kept union's arms, whose copies of Bool constant propagation made the parameter, lose column0 = column1, and the take's order on (column1, column2) covers no key of what the DAG proves."
+				original: "\t\t\t\t\tcolumn: hiddenColumnOf(input, column) ?? column,\n",
+				replacement: "\t\t\t\t\tcolumn,\n",
+				why: "A projection's hidden attribute holds no name of the input attribute it names: the dropped field1 of each arm's projection, fixed to Red and its parameter in the input, gives the projected parameter nothing, so the union proves no key in column0 and its order is no total order."
 			},
+
 			{
 				file: "packages/engine/src/query/build/rule.ts",
 				original: "\t\t\tif (!ref.scope.active) {",

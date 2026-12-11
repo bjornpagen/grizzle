@@ -209,8 +209,8 @@ export const aKeyTwoSourcesHoldAtTwoParametersRestrictsTheReadItJoinsAlikeInEith
 		kills: [
 			{
 				file: "packages/engine/src/lower/optimize/propagate/index.ts",
-				original: "\treturn { classOf, values: heldValues(pairs, holds) }\n",
-				replacement: "\treturn { classOf, values: new Map(pairs.toReversed()) }\n",
+				original: "\treturn { classOf, values: heldValues(given, holds) }\n",
+				replacement: "\treturn { classOf, values: new Map(given.toReversed()) }\n",
 				why: "A class two sources hold at two parameters is held at the one its first source gives: the read-back reads Visit at `child = $child` where the source bound at child comes first, and at `child = $other` where the other does."
 			},
 			{

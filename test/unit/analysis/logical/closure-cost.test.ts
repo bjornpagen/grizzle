@@ -792,9 +792,10 @@ export const aNodesStepsReadTheirSourcesOffItsReadingIndexedOnceAffineInItsColum
 			},
 			{
 				file: "packages/engine/src/logical/props.ts",
-				original: "\t\t\tconst binding = occurrence.bindings.get(column)",
+				original:
+					"\t\t\t\toccurrence.bindings.get(column)?.column ?? hiddenColumnOf(rule.occurrence, column)",
 				replacement:
-					"\t\t\tconst binding = occurrence.occurrence.bindings.find((b) => b.var.name === column)",
+					"\t\t\t\toccurrence.occurrence.bindings.find((b) => b.var.name === column)?.column ??\n\t\t\t\thiddenColumnOf(rule.occurrence, column)",
 				why: "Each target of a region's step scans its occurrence's bindings (logical/props.ts stepSource); the calls grow as m²."
 			},
 			{
@@ -1448,9 +1449,9 @@ export const anAnalysisHoldsThePropertiesOfTheNodesItsCallerKeepsAndOfNoOther = 
 			},
 			{
 				file: "packages/engine/src/logical/props.ts",
-				original: "\t\tview: { node, reading: subject.views, provenance, fixed },",
+				original: "\t\tview: { node, reading: subject.views, provenance, fixed, types },",
 				replacement:
-					"\t\tview: { node, reading: subject.views, provenance, fixed },\n\t\treading: subject.reading,",
+					"\t\tview: { node, reading: subject.views, provenance, fixed, types },\n\t\treading: subject.reading,",
 				why: "A node's properties hold its reading, its inputs' properties (logical/props.ts finish), so the root's hold every node's."
 			},
 			{

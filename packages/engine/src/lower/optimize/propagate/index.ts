@@ -202,50 +202,22 @@ const fixing = (
 	return at(x, y) ?? at(y, x)
 }
 
-/** The columns of `input` a conjunct `e` of a filter's predicate equates with a literal, PostgreSQL's equality. */
-const literalFixings = (e: ScalarExpr, input: Cell): ReadonlyArray<FieldName> => {
-	const operands = equalityOperands(e)
-	if (operands === undefined) {
-		return []
-	}
-	const [x, y] = operands
-	const at = (column: ScalarExpr, value: ScalarExpr): ReadonlyArray<FieldName> =>
-		column.kind === "column" && column.column.node === input.id && value.kind === "literal"
-			? [column.column.name]
-			: []
-	return [...at(x, y), ...at(y, x)]
-}
-
-/**
- * The columns of `input` a conjunct of a filter's predicate `pred` equates with a literal (`literalFixings`): each
- * column whose canonical value is that literal (`fixings`).
- */
-const literalFixed = (pred: ScalarExpr, input: Cell): ReadonlySet<FieldName> =>
-	new Set(conjuncts(pred).flatMap((e) => literalFixings(e, input)))
-
 /**
  * The columns of `input` a filter's predicate `pred` holds at a value (fixing), each value read through `valueOf`. A
- * column's canonical value is its most specific name, a literal over a parameter and a parameter over a column, so a
- * column a conjunct equates with a literal holds that literal, which is spelled where it is written and never read in
- * the column's place: it holds no statement value, and a conjunct equating it with a parameter stays as written. So
- * `Bool = 0 AND Bool = $p` keeps Bool, fixed to 0, wherever it is read, where reading it as `$p` left `$p = 0` and a
- * reader of `$p` alone, a union's arm no analysis then told apart from another's (public-programs, rotating 0xb475cf76,
- * case 150).
+ * column a conjunct equates with a literal and another with a parameter is held at the parameter: reading it as `$p`
+ * leaves `$p = 0`, which the logical analysis reads as one value class of `$p` and 0, so every reader of `$p` holds
+ * 0 too (logical/props.ts ValueClasses).
  */
 const fixings = (
 	ed: DagEditor,
 	pred: ScalarExpr,
 	input: Cell,
 	valueOf: ValueOf
-): ReadonlyArray<{ readonly column: FieldName; readonly value: ScalarExpr }> => {
-	const literal = literalFixed(pred, input)
-	return conjuncts(pred).flatMap((e) => {
+): ReadonlyArray<{ readonly column: FieldName; readonly value: ScalarExpr }> =>
+	conjuncts(pred).flatMap((e) => {
 		const f = fixing(e, input, valueOf)
-		return f === undefined || literal.has(f.column)
-			? []
-			: [{ column: f.column, value: readThrough(ed, f.value, valueOf) }]
+		return f === undefined ? [] : [{ column: f.column, value: readThrough(ed, f.value, valueOf) }]
 	})
-}
 
 /**
  * A statement value's canonical text, its labels left out: the parameter it reads, by its id, role and type, through
@@ -326,8 +298,7 @@ const meet = (a: Values, b: Values): Values =>
  * What a region holds each class of its variables at (regionVarClasses), as an equality holds it: a column its
  * occurrence's source holds at a value (`of`), a constant of an occurrence that binds a column of the class, a
  * correlation of a variable of it, and each variable of its heading its readers keep at a value (`kept`), as `holds`
- * reads them. A class an occurrence's literal constant binds holds that literal, its canonical value (`fixings`), and so
- * no statement value. A class given two values, two sources each holding its column at a parameter of its own, holds the
+ * reads them. A class given two values, two sources each holding its column at a parameter of its own, holds the
  * least where a restriction reads it and none where a substitution does (heldValues), never the one its first
  * occurrence gives.
  */
@@ -340,14 +311,6 @@ const classValues = (
 	holds: Holds
 ): { readonly classOf: (v: VarDecl) => VarId; readonly values: ReadonlyMap<VarId, Held> } => {
 	const classOf = regionVarClasses(region)
-	const literal = new Set(
-		region.occurrences.flatMap((o) =>
-			o.constants.flatMap((k) => {
-				const b = o.bindings.find((x) => x.column === k.column)
-				return b !== undefined && k.expr.kind === "literal" ? [classOf(b.var)] : []
-			})
-		)
-	)
 	/** The class of `v` at what `values` hold `column` at, where they hold it. */
 	const held = (v: VarDecl, values: Values, column: FieldName) => {
 		const value = values.get(column)
@@ -367,8 +330,7 @@ const classValues = (
 		...region.correlated.flatMap((c) => stated(c.var, c.expr)),
 		...region.vars.flatMap((v) => held(v, kept, v.name))
 	]
-	const pairs = given.filter(([at]) => !literal.has(at))
-	return { classOf, values: heldValues(pairs, holds) }
+	return { classOf, values: heldValues(given, holds) }
 }
 
 /**
@@ -404,8 +366,7 @@ const leavesOf =
  * inputs' (`of`), each column a reference reads through `valueOf`.
  *
  * - A projection holds an output whose expression is one once its inputs' columns are read as theirs.
- * - A filter holds its input's, and a column a conjunct equates with one, but a column a conjunct equates with a
- *   literal, whose canonical value is the literal (`fixings`).
+ * - A filter holds its input's, and a column a conjunct equates with one (`fixings`).
  * - A region holds a variable its class holds at one (classValues); where only stated equalities hold (Holds), only
  *   where every column bound to the class holds it itself (statedAtEveryBinding).
  * - A semi-join holds its left's, and, where the joined equalities hold (Holds), a left column paired with a right
@@ -488,11 +449,7 @@ const valuesOf = (
 			break
 		}
 		case "Filter": {
-			const literal = literalFixed(node.pred, node.input)
-			carry(
-				node.input,
-				node.heading.map((c) => c.name).filter((c) => !literal.has(c))
-			)
+			carry(node.input, "every")
 			for (const f of fixings(ed, node.pred, node.input, valueOf)) {
 				put(f.column, valueHeld(f.value), true)
 			}
@@ -770,11 +727,10 @@ const keptBy = (
 		new Map([...kept].filter(([c]) => columns.includes(c)))
 	switch (node.kind) {
 		case "Filter": {
-			const literal = literalFixed(node.pred, node.input)
 			return [
 				heldValues(
 					[
-						...[...kept].filter(([c]) => !literal.has(c)),
+						...kept,
 						...fixings(ed, node.pred, node.input, valueOf).map(
 							(f) => [f.column, valueHeld(f.value)] as const
 						)
@@ -1149,13 +1105,12 @@ const propagate =
 				return value
 			})
 			/**
-			 * A filter's conjunct that fixes its input's column, at a value or at a literal (`fixing`, `literalFixings`),
-			 * keeps the column and reads the value as it is held, so the equality that holds the column states the value on
-			 * it, never the value compared with itself: `field0 = 0` over a region that holds field0 at `$p` stays
-			 * `field0 = 0`, its column's canonical value the literal (`fixings`), where reading it as `$p = 0` left the
-			 * column at `$p` alone, a union's arm no analysis then told apart from another's (public-programs, rotating
-			 * 0x12301692, case 111, a self-join removal's arm). A semi- or anti-join's equality of a column of each side is
-			 * kept whole (keptPair).
+			 * A filter's conjunct that fixes its input's column at a value (`fixing`) keeps the column and reads the value as
+			 * it is held, so the equality that holds the column states the value on it, never the value compared with
+			 * itself. Any other conjunct reads each column as the value it is held at: `field0 = 0` over a region that
+			 * holds field0 at `$p` is `$p = 0`, which the logical analysis reads as one value class of `$p` and 0, the
+			 * region's field0 among it (logical/props.ts ValueClasses). A semi- or anti-join's equality of a column of each
+			 * side is kept whole (keptPair).
 			 */
 			const readFilter = (e: ScalarExpr): ScalarExpr =>
 				node.kind === "Filter" && e === node.pred
@@ -1163,10 +1118,7 @@ const propagate =
 							ed,
 							conjuncts(e).map((c) => {
 								const f = fixing(c, node.input, after.valueOf)
-								const held = new Set([
-									...literalFixings(c, node.input),
-									...(f === undefined ? [] : [f.column])
-								])
+								const held = new Set(f === undefined ? [] : [f.column])
 								return held.size === 0
 									? copy.of(c)
 									: ed.copyExpr(c, (ref, expr) => {

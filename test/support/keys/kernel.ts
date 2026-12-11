@@ -19,6 +19,7 @@ import { comparedValue } from "#compiler/ir/injective.ts"
 import {
 	armEqualityParts,
 	type Dependency,
+	equalValuesAttribute,
 	hiddenAttribute,
 	type Implication,
 	isHidden,
@@ -82,6 +83,15 @@ type Value =
 	| { readonly kind: "param"; readonly param: string }
 	| { readonly kind: "outer"; readonly node: NodeId; readonly column: FieldName }
 	| { readonly kind: "opaque" }
+
+/**
+ * The column of `source` a hidden attribute `attribute` of a node names under `scope` (ir/keys.ts hiddenAttribute), the
+ * input's label or an occurrence: one of its heading's; none where it names none.
+ */
+const hiddenNamed = (scope: string, source: RelNode, attribute: FieldName): FieldName | undefined =>
+	Option.getOrUndefined(
+		Arr.findFirst(source.heading, (h) => hiddenAttribute(scope, h.name) === attribute)
+	)?.name
 
 const sameValue = (a: Value, b: Value): boolean =>
 	(a.kind === "literal" && b.kind === "literal" && a.key === b.key) ||
@@ -518,7 +528,9 @@ export class KeyKernel {
 						})
 					: rule.witness.kind === "lateralFixed"
 						? one(rule.witness.fixed, this.#occurrence(n, rule.witness.occurrence)?.source)
-						: []
+						: rule.witness.kind === "fixedAlike"
+							? at(n, rule.witness.fixed)
+							: []
 			case "match":
 				return one(rule.source, this.#occurrence(n, rule.occurrence)?.source)
 			case "projection":
@@ -1155,6 +1167,20 @@ export class KeyKernel {
 		w: Extract<Rule, { readonly rule: "fixed" }>["witness"]
 	): ReadonlyArray<string> {
 		switch (w.kind) {
+			case "equalValues": {
+				const conjunct = this.#conjunct(n, w.expr)
+				if (n.kind !== "Filter" || conjunct === undefined) {
+					return ["no conjunct of the filter"]
+				}
+				const sides = this.#equality(conjunct)
+				const input = new Set([n.input.id])
+				return sides !== undefined &&
+					column === equalValuesAttribute(w.expr) &&
+					!this.#reads(sides[0], input) &&
+					!this.#reads(sides[1], input)
+					? []
+					: ["no conjunct's value attribute equating two values fixed per evaluation"]
+			}
 			case "conjunct": {
 				const conjunct = this.#conjunct(n, w.expr)
 				if (n.kind !== "Filter" || conjunct === undefined) {
@@ -1307,6 +1333,17 @@ export class KeyKernel {
 				return holds
 					? [...checked.implication(fixed, o.source)]
 					: ["no variable bound to a source column fixed to the other variable's region column"]
+			}
+			case "fixedAlike": {
+				const [x, y] = w.fixed
+				if (x.from.length > 0 || y.from.length > 0) {
+					return ["no derivation from nothing of either column"]
+				}
+				const vx = this.#value(x, n, a)
+				const vy = this.#value(y, n, b)
+				return vx !== undefined && vy !== undefined && sameValue(vx, vy)
+					? [...checked.implication(x, n), ...checked.implication(y, n)]
+					: ["no value both columns are fixed to"]
 			}
 			case "sameValue": {
 				const expr = (c: FieldName) =>
@@ -1661,19 +1698,21 @@ export class KeyKernel {
 					return { kind: "opaque" }
 				}
 				const o = Option.getOrUndefined(Arr.findFirst(n.occurrences, (x) => x.id === r.occurrence))
-				const b =
+				/** The source column the variable is bound to, or the one the occurrence's hidden attribute names. */
+				const sourceColumn =
 					o === undefined
 						? undefined
-						: Option.getOrUndefined(Arr.findFirst(o.bindings, (x) => x.var.name === column))
-				if (o === undefined || b === undefined) {
+						: (Option.getOrUndefined(Arr.findFirst(o.bindings, (x) => x.var.name === column))
+								?.column ?? hiddenNamed(o.id, o.source, column))
+				if (o === undefined || sourceColumn === undefined) {
 					return { kind: "opaque" }
 				}
 				const constant = Option.getOrUndefined(
-					Arr.findFirst(o.constants, (k) => k.column === b.column)
+					Arr.findFirst(o.constants, (k) => k.column === sourceColumn)
 				)
 				return constant !== undefined
 					? this.#classify(n, constant.expr)
-					: this.#carried(n, r.source, o.source, b.column)
+					: this.#carried(n, r.source, o.source, sourceColumn)
 			}
 			case "projection": {
 				if (n.kind !== "ProjectSet") {
@@ -1682,15 +1721,23 @@ export class KeyKernel {
 				const out = Option.getOrUndefined(Arr.findFirst(n.out, (x) => x.name === column))
 				const copied = out === undefined ? undefined : this.#columnOf(out.expr, n.input.id)
 				return out === undefined
-					? { kind: "opaque" }
+					? this.#carried(n, r.input, n.input, hiddenNamed(n.input.id, n.input, column) ?? column)
 					: copied === undefined
 						? this.#classify(n, out.expr)
 						: this.#carried(n, r.input, n.input, copied)
 			}
 			case "kept":
 			case "intersected":
-			case "grouped":
-				return this.#carried(n, r.input, this.#carriedAt(n, r.rule), column)
+			case "grouped": {
+				const input = this.#carriedAt(n, r.rule)
+				const hidden = input === undefined ? undefined : hiddenNamed(input.id, input, column)
+				/** A fold of no keys has a row over an empty input, which holds no value of an input column. */
+				const unkeyed =
+					(n.kind === "Group" || n.kind === "OrderedSetAggregate") && n.keys.length === 0
+				return hidden !== undefined && r.rule === "grouped" && unkeyed
+					? { kind: "opaque" }
+					: this.#carried(n, r.input, input, hidden ?? column)
+			}
 			case "paired": {
 				const derived = this.#derived(r.input)
 				const pair =
@@ -1734,6 +1781,11 @@ export class KeyKernel {
 		column: FieldName
 	): Value {
 		switch (w.kind) {
+			case "equalValues": {
+				const conjunct = this.#conjunct(n, w.expr)
+				const side = conjunct === undefined ? undefined : this.#equality(conjunct)?.[w.operand]
+				return side === undefined ? { kind: "opaque" } : this.#classify(n, side)
+			}
 			case "conjunct": {
 				const conjunct = this.#conjunct(n, w.expr)
 				const sides = conjunct === undefined ? undefined : this.#equality(conjunct)
@@ -1849,6 +1901,9 @@ export class KeyKernel {
 						}
 						if (r.witness.kind === "lateralFixed") {
 							fromImplication(r.witness.fixed)
+						}
+						if (r.witness.kind === "fixedAlike") {
+							Arr.forEach(r.witness.fixed, fromImplication)
 						}
 						if (r.witness.kind === "closedColumns") {
 							contexts.push("queryLocal")
