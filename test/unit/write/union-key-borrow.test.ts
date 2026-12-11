@@ -59,8 +59,9 @@ export const aStratumsInsertsIntoOneRelationAreKeyedAtEachInsertsRow = property.
 		kills: [
 			{
 				file: "packages/engine/src/analysis/isolation/borrows.ts",
-				original: "\tconst split = bound.map((b) => unionIn(b.by)).find((u) => u !== undefined)\n",
-				replacement: "\tconst split = undefined as UnionBinding | undefined\n",
+				original:
+					"\tconst union = bys.map((by) => openUnion(by, from, pick)).find((u) => u !== undefined)\n",
+				replacement: "\tconst union = undefined as UnionBinding | undefined\n",
 				why: "A read's bindings are taken whole, a UNION's column holding no one value, as before: the check of R's key over two inserts' rows binds nothing, and the change is refused."
 			}
 		]

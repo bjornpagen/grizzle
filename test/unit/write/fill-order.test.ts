@@ -118,6 +118,14 @@ export const theFillOrderASchemaGenerateAcceptsIsOneEveryWriteOfFillsDrawnSchema
 				reason:
 					"two copies that cross: R0, a member of R1's ordered family F1, copies R1's tree count n3 along F1's owner axis, and R1, a member of R0's counted family F2, copies R0's index in F1 along F2's owner axis; a removals statement that updates R0's rows at F1's seams and changes n3 on R1's rows died on the internal error that two of its updates of R0 may change one row (sql/regions.ts disjointUpdates), the seams' and the copy's, where R0's merged write now writes each of its rows once, the copy among its parts (write/family/removals.ts mergedWrite)",
 				since: "2026-12-07"
+			},
+			{
+				token: ReplayToken(
+					"test/unit/write/fill-order.test.ts#theFillOrderASchemaGenerateAcceptsIsOneEveryWriteOfFillsDrawnSchemasCompileExactlyWhereTheReferenceModelAdmitsThemAndThenWrite:-:1.6.2.2.2.1.2.1.1.2.0.0.3.0.1.4.1.1.1.1.0.2.1.1.0.1.1.0.0.1.1.2.2.0.1.0.0.3.1.4.1.3.3.5.3.2.2.0.0.0.0.0.0.0.0.0.0"
+				),
+				reason:
+					"R0's tree beside three counted families of R0 over R1, no copies: the instance insert's read of R1, keyed through the sites its fields determine, held each field's binding as a class of two instances of one UNION, one shared by every field and one its own, and every choice of every field's UNIONs together was 104,053 choices, a compile that never ended (borrows.ts determinedSites)",
+				since: "2026-12-11"
 			}
 		],
 		kills: [

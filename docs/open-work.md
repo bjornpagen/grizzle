@@ -477,6 +477,15 @@ relative to the repository root; engine paths are under `packages/engine/src/`.
   edge sets give the same schedule and the same refusal text.
 - **LAW-MODEL-COMPILE-COST.** qti-pie asks that compiling the law model and building its Qti schema value cost less.
   No profile at main names where the time goes yet.
+- **DETERMINED-SITES-SHAPES.** `analysis/isolation/borrows.ts` `determinedSites` chooses the UNIONs two fields share
+  together and each field's own within it, so a read's work is the shared choices times the sum of each field's own;
+  three shapes still enumerate a product, each a compile that grows exponentially, none drawn by a test or held by a
+  consumer: a class of many UNIONs one field alone holds at distinct rows (its own choices are their arms' product), many
+  UNIONs each shared by two fields (the shared choices are their product), and fields held at some choices and not
+  others (`heldPatterns` doubles on each). Fix: a field's value over a class's own UNIONs as the least of each member's
+  values (equalValues' order) taken member by member, the shared UNIONs split into the components the fields they bind
+  join and only those a determined key's fields reach, and the held sets ranked by the key each determines, then
+  `test/unit/analysis/isolation/determined-sites.test.ts` drawing each shape with its growth bound.
 
 ### Coarser locks
 
@@ -1118,9 +1127,9 @@ relative to the repository root; engine paths are under `packages/engine/src/`.
 - **SEAL-LADDER-TWICE.** The worlds model's borrow rules are a second implementation of the engine's
   (`test/support/worlds/model/session/writes.ts` `readHold` against `analysis/isolation/borrows.ts` `factSeal` and
   `keyOf`). Both take the same ladder in the same order: unwritten, a point, a containment's seal, then the read's own
-  key, a lookup of its own relation at a learned key (`determinedSite` `itself`), and its groups.
+  key, a lookup of its own relation at a learned key (`determinedSites` `itself`), and its groups.
   `test/unit/world-model/step.test.ts`'s borrows and seal-shape properties check the model against generate. The
-  model leaves out what its bases cannot reach. It has no `determinedSite` through a chain of containments into
+  model leaves out what its bases cannot reach. It has no `determinedSites` through a chain of containments into
   another relation, since it looks up only the read's own relation (`holdWays`). It has no `counted` seal and no family
   places, since its bases declare no family. A base that reaches any of these will judge apart from generate until the
   model learns it. Option: export the ladder's rungs and their order as one table that `factSeal`, `keyOf` and the
