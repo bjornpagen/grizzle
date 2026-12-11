@@ -143,6 +143,11 @@ relative to the repository root; engine paths are under `packages/engine/src/`.
 
 ### Slower writes and migrations
 
+- **XID-BUDGET.** No test holds a write call's transaction ids: today every student write call takes exactly one and a
+  read none (measured on qti-pie's result composition, research/agent-raw/f-xid VERDICTS.md), but a call that changes
+  nothing still takes one, through the rule judge's bookkeeping (F-A1 step 4, F-JUDGE). Once that bookkeeping is gone: a
+  budget property over generated programs, pg_snapshot_xmax before and after each flight, holding at most one per write
+  call, none per read and none per call that changes no row (X-1, lane F-XID).
 - **ONE-TRIP-FOLLOW-UPS.** A write call is one flight, each statement one execution over every fact. Left, verified
   in research/one-trip (Neon round, verdicts.md per slice): (a) the borrow statement still projects its recorded lock
   arrays' text to the host (write/borrow/statement.ts recordedBorrowQuery), as carrier fills did; (b) a member slot's
