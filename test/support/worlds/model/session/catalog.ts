@@ -227,7 +227,8 @@ const holdsQuery = (install: InstallSpec, role: string): boolean =>
  * what the entry reads, and each instance of that view past the first its workload reads (compiled.ts viewInstances),
  * named by the entry and its place, reading what the entry reads, a view of its own in the role's schema; its policy on
  * each table it writes that has row security (rowSecured), named by the table, reading what the entry it writes through
- * reads and the table, and waiting for that entry's filter function where it has one; the key probe of a written query
+ * reads and the table, and waiting for that entry's filter function where it has one; its read policy on each such
+ * table it holds whole and writes no every row of, named by the table, reading the table; the key probe of a written query
  * entry that narrows its target for each key of the target (writes.ts probedKeys), named by the entry and the key's
  * fields and typed by their base types; and the filter function of a written query entry whose membership reads a
  * stored relation besides its target's row, typed by the target fields the membership reads; each function reading what
@@ -371,9 +372,36 @@ const objectsAnew = (install: InstallSpec): ReadonlyMap<string, WorldObject> => 
 							]
 						: []
 			)
+			/** Its read policy on each table it holds whole that has row security and that it writes no every row of
+			 * (packages/engine/src/physical/ddl/roles.ts Reader): FOR SELECT USING (true), so it reads every row from the
+			 * table as its whole view showed it. */
+			const readPolicies = Arr.flatMap(
+				Rec.values(spec.entries),
+				(entry): ReadonlyArray<readonly [string, WorldObject]> => {
+					if (entry.kind !== "whole" || !rowSecured(install, entry.relation)) {
+						return []
+					}
+					const w = writtenAt(base, spec, entry.relation)
+					return w !== undefined && !narrows(base, w)
+						? []
+						: [
+								[
+									`${role} read policy ${entry.relation}`,
+									{
+										kind: "policy",
+										role,
+										locus: { kind: "read-policy", target: entry.relation },
+										reads: [entry.relation],
+										waits: []
+									}
+								]
+							]
+				}
+			)
 			return [
 				...views,
 				...policies,
+				...readPolicies,
 				...Arr.flatMap(
 					functions,
 					({ probes, filter }): ReadonlyArray<readonly [string, WorldObject]> =>

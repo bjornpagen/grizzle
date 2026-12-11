@@ -42,10 +42,10 @@ const box: NonEmptyReadonlyArray<{
 	readonly desc: SchemaDesc
 	readonly bound: number
 }> = [
-	{ name: "shop 1", desc: shopV1, bound: 834 },
-	{ name: "shop 2", desc: shopV2, bound: 891 },
-	{ name: "shop 3", desc: shopV3, bound: 915 },
-	{ name: "shop 4", desc: shopV4, bound: 927 },
+	{ name: "shop 1", desc: shopV1, bound: 840 },
+	{ name: "shop 2", desc: shopV2, bound: 904 },
+	{ name: "shop 3", desc: shopV3, bound: 919 },
+	{ name: "shop 4", desc: shopV4, bound: 930 },
 	{ name: "books 1", desc: books1, bound: 897 },
 	{ name: "books 2", desc: books2, bound: 889 },
 	{ name: "plans", desc: plainPlans(3n), bound: 919 }

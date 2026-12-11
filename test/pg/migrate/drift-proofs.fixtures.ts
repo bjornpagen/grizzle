@@ -18,11 +18,22 @@ import type { ProofStatements } from "#compiler/deploy/ledger/ledger.ts"
 import type { DeploySnapshot } from "#compiler/deploy/snapshot/types.ts"
 import { levelsRoot } from "#compiler/deploy/snapshot/types.ts"
 import { innerIdent, parseIdent, qualifiedIdent } from "#compiler/physical/obligations/graph.ts"
-import { Logic, Num } from "#compiler/public/compute.ts"
-import { int4 } from "#compiler/public/fields.ts"
-import { contained, on, relation, schema, select, type Statement } from "#compiler/public/schema.ts"
+import { Logic } from "#compiler/public/compute.ts"
+import { int4, natural } from "#compiler/public/fields.ts"
+import {
+	contained,
+	mutable,
+	on,
+	pred,
+	relation,
+	schema,
+	select,
+	type Statement,
+	unit
+} from "#compiler/public/schema.ts"
 import { firstCodes } from "#test/support/compile.ts"
 import { triggerDisabled } from "#test/support/drift/hand-change.ts"
+import { mutable as mutableDesc } from "#test/support/fixtures/ir/desc.ts"
 import { atName } from "#test/support/kernel/naming.ts"
 import {
 	type DeploySubject,
@@ -33,10 +44,15 @@ import {
 import { testSql } from "#test/support/sql.ts"
 import { shopV1, shopV2, shopV3, shopV3Declared } from "#test/support/unit/deploy/schemas.ts"
 
-/** The shop's versions, each over the one before (flights.fixtures.ts). */
+/**
+ * The shop's versions, each over the one before (flights.fixtures.ts), its second with Account open beside Task in
+ * their unit: a write changes it, so Task's containment in it is probed by Task's account, through an index over it,
+ * the one index a version of the shop holds beyond its keys (laws/model/plan.ts ReverseProbe: into a target no write
+ * changes, a reference reads no index of its source).
+ */
 export const versions = [
 	[shopV1, noDeclarations],
-	[shopV2, noDeclarations],
+	[{ ...shopV2, statements: [...shopV2.statements, mutableDesc("Account")] }, noDeclarations],
 	[shopV3, shopV3Declared]
 ] as const
 
@@ -328,17 +344,17 @@ const readStatements: { readonly [L in ReadLaw]: Statement } = {
 export const readSchema = (law: ReadLaw) =>
 	schema("Read", [Attribute, Element], [readStatements[law]])
 
-/** The facts S names. */
-const Named = relation("T", { t: int4 }, ["t"])
-/** S's rows, each by s, with the t it names. */
-const Naming = relation("S", { s: int4, t: int4 }, ["s"])
+/** The facts S names, open inside the unit of their t. */
+const Named = relation("T", { t: natural }, ["t"])
+/** S's rows, each by s, with the n whose predecessor names a t. */
+const Naming = relation("S", { s: int4, n: natural }, ["s"])
 
 /**
  * The schemas whose every object's replay builds alone (drift-proofs.test.ts eachObjectReplaysAloneWithWhatItIsCreatedAfter):
- * the shop's first two versions, each migrated from nothing, and S's rows whose t meets a condition that computes, `t <=
- * t + 0`, contained in T. That condition is no field comparison, so the containment is its foreign key from S's
- * generated column of t (laws/model/plan.ts containmentDischarge, readsAlike), and the foreign key's reverse probes read
- * an index over that law column alone, which no UNIQUE serves.
+ * the shop's first two versions, each migrated from nothing, and S's pred(n) contained in T, which a write changes. A
+ * pred term into a target a write changes is its foreign key from S's generated column of pred(n) (laws/model/plan.ts
+ * targetDischarge, Unjudged `pred`), and the foreign key's reverse probes read an index over that law column alone,
+ * which no UNIQUE serves (laws/model/plan.ts ReverseProbe: into a closed target, none).
  */
 export const replaySchemas = [
 	"the shop's first version",
@@ -355,13 +371,9 @@ export const replayed: { readonly [S in ReplaySchema]: DeploySubject } = {
 		"Named",
 		[Named, Naming],
 		[
-			contained(
-				on(
-					select(Naming, (r) => Logic.le(r.t, Num.add(r.t, 0))),
-					"t"
-				),
-				on(Named, "t")
-			)
+			contained(on(Naming, pred("n")), on(Named, "t")),
+			unit("Fact", { t: natural }, "keyed"),
+			mutable(Named)
 		]
 	)
 }

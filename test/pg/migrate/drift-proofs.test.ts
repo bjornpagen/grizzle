@@ -59,9 +59,9 @@
  * - **Property:** a schema migrated by the runner and its proofs read; for each proof, the proofs held without it, the
  *   drift check replays its object and admits the schema.
  * - **Oracle:** PostgreSQL, which builds each replay beside the schema and describes it alike.
- * - **Box, exhausted:** the shop's first and second versions, each from nothing, and S's rows whose t meets a
- *   condition that computes in T (drift-proofs.fixtures.ts replaySchemas), a foreign key from S's generated column
- *   of t whose reverse probes read an index over that column alone.
+ * - **Box, exhausted:** the shop's first and second versions, each from nothing, and S's pred(n) contained in T, which
+ *   a write changes (drift-proofs.fixtures.ts replaySchemas), a foreign key from S's generated column of pred(n) whose
+ *   reverse probes read an index over that column alone.
  * - **Kill:** an index over a law column created after its table alone.
  * - **Features:** each schema.
  */
@@ -69,7 +69,7 @@
 import { assert, defined } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
 import { finite, int } from "@bjornpagen/testing/gen"
-import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
+import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option, String as Str } from "effect"
 import { applyOnSession, checkDrift, checkTarget } from "#adapter/migrate/apply.ts"
 import type { CommittedTarget } from "#adapter/migrate/input.ts"
@@ -199,22 +199,8 @@ export const driftProofs = property.explore(proofSpace, {
 		kind: "specification",
 		name: "the replay set restated by object over the two versions' manifests, and each hand edit's own mismatch"
 	},
-	kept: [
-		{
-			token: ReplayToken("test/pg/migrate/drift-proofs.test.ts#driftProofs:-:1.1.0"),
-			reason:
-				"The shop's second version, its first index dropped by hand: Task's index over the law column of its automatic tasks' ids, which the foreign key of Task's automatic tasks into AutomaticTask references from, was created after Task's table alone, so the drift check replayed Task's CREATE TABLE and the index without the ALTER TABLE ... ADD COLUMN of the column it names and could not build the snapshot beside it (42703); the index is created after the law columns it names (physical/ddl/context.ts BuiltTarget `after`). Reached once AutomaticTask's containment in Task's automatic tasks, Task mutable, is the rule judge's, so no UNIQUE over that column serves the foreign key's reverse probes in the index's place (FKJUDGE at fb5b7843)",
-			since: "2026-11-28"
-		}
-	],
+	kept: [],
 	kills: [
-		{
-			file: "packages/engine/src/physical/ddl/context.ts",
-			original:
-				'\t\t\t\t\t\tcolumns.flatMap((c) => (c.kind === "law" ? [this.lawColumn(relation, c.column)] : []))',
-			replacement: "\t\t\t\t\t\tcolumns.flatMap(() => [])",
-			why: "An index over a law column is created after its table alone, so a drift check that replays the index alone replays no ALTER TABLE ... ADD COLUMN of the column it names and refuses at the stage unchecked (42703)."
-		},
 		{
 			file: "packages/grizzle/src/adapter/admission/drift.ts",
 			original: "Arr.flatMap(rows, (row) => (proves(row) ? [] : [row.object]))",
@@ -481,7 +467,7 @@ export const eachObjectReplaysAloneWithWhatItIsCreatedAfter = property.exhaust(
 			kind: "postgresql",
 			name: "PostgreSQL builds each object's replay beside the schema, every object its edges name created before it, and the drift check admits the schema"
 		},
-		box: "the shop's first and second versions and a schema whose foreign key references from a law column, each object a migrate proves withheld alone",
+		box: "the shop's first and second versions and a schema whose foreign key into a target a write changes references from a law column, each object a migrate proves withheld alone",
 		kept: [],
 		kills: [
 			{
@@ -489,7 +475,7 @@ export const eachObjectReplaysAloneWithWhatItIsCreatedAfter = property.exhaust(
 				original:
 					'\t\t\t\t\t\tcolumns.flatMap((c) => (c.kind === "law" ? [this.lawColumn(relation, c.column)] : []))',
 				replacement: "\t\t\t\t\t\tcolumns.flatMap(() => [])",
-				why: "An index over a law column is created after its table alone, so the replay of S's index over its generated column of t, withheld alone, creates S's table and the index without the ALTER TABLE ... ADD COLUMN of the column it names: the snapshot cannot be built beside the schema (42703), refused at the stage unchecked."
+				why: "An index over a law column is created after its table alone, so the replay of S's index over its generated column of pred(n), withheld alone, creates S's table and the index without the ALTER TABLE ... ADD COLUMN of the column it names: the snapshot cannot be built beside the schema (42703), refused at the stage unchecked."
 			}
 		]
 	}

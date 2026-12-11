@@ -409,16 +409,14 @@ const checkCopies = (model: LawModel, s: Shape): void => {
 	}
 }
 
-/** Each native axis's reverse index, as a set: the owner axis's (doc, ‹parent₀›) from the guarded parent where the tree
- * is immutable, over its referencing columns that pair with its target's key, a mutable tree's judged (`judgedInto`),
- * the predecessor's the node's own family key (doc, ‹parent₀›, at), one row, and the last's (doc, start, ‹pn›); never
- * over a copy an axis carries. */
+/** Each native axis's reverse index, as a set, every axis's target the tree's own Node: where a write changes it, a
+ * mutable tree, the predecessor's over the node's own family key (doc, ‹parent₀›, at), one row, and the last's (doc,
+ * start, ‹pn›), its owner axis judged (`judgedInto`); never over a copy an axis carries. An immutable tree's none: no
+ * write deletes or re-keys a node, so no reference into one reads its source (laws/model/plan.ts ReverseProbe). */
 const expectedReverse = (s: Shape): ReadonlyArray<string> =>
-	sortText([
-		...(judgedInto(s) ? [] : [setText(["doc", parent0])]),
-		setText(["doc", parent0, "at"]),
-		setText(["doc", "start", "‹generated children›"])
-	])
+	s.mutable
+		? sortText([setText(["doc", parent0, "at"]), setText(["doc", "start", "‹generated children›"])])
+		: []
 
 export const checkShape = (s: Shape): void => {
 	const desc = schemaOf(s)

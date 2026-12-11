@@ -628,8 +628,8 @@ export type NativePlan =
 			 * containment that rides it), any other foreign key the one law that plans it.
 			 */
 			readonly laws: NonEmptyReadonlyArray<LawId>
-			/** The index its reverse probe reads on its referencing side, which every foreign key carries (`Reversed`). */
-			readonly reverse: PlannedReverse
+			/** The index its reverse probe reads on its referencing side, where a write changes its target (`Reversed`). */
+			readonly reverse: ReverseProbe
 	  }
 	| { readonly kind: "LawColumn"; readonly column: LawColumnPlan }
 	| {
@@ -643,22 +643,44 @@ export type NativePlan =
 			readonly target: RelationInfo
 			readonly pairs: NonEmptyReadonlyArray<NativePair<PlannedColumn, PlannedColumn>>
 			readonly range: NativePair<PlannedRangeColumn, PlannedRangeColumn>
-			/** The GiST index its reverse probe reads on its referencing side (`Reversed`). */
-			readonly reverse: PlannedReverse
+			/** The GiST index its reverse probe reads on its referencing side, where a write changes its target
+			 * (`Reversed`). */
+			readonly reverse: ReverseProbe
 	  }
 
 /**
- * A foreign key, plain or PERIOD, with the index its reverse probe reads on its referencing side, which it carries: no
- * foreign key is planned without one. Before a referenced row is deleted or its key updated, PostgreSQL's RI trigger
- * (ri_triggers.c, RI_FKey_noaction_del) probes the referencing relation for a row that still references it, `SELECT 1
- * FROM ONLY <relation> x WHERE $1 = <column> AND ... FOR KEY SHARE OF x`, once per referenced row; with no index the
- * referencing columns lead, each probe reads every row a shorter prefix selects, the whole relation or a family's every
- * member, so a statement deleting n rows reads n times as many. The law model installs the index wherever the
- * referencing relation is an ordinary one (`reverseIndexOf`); the index engine serves the probe by it (physical/indexes/engine.ts
- * reverseRequests): by an index whose leading columns are the referencing ones, or by a unique one all of whose columns
- * are among them, or else creates the index.
+ * A foreign key, plain or PERIOD, with its reverse probe (`ReverseProbe`). Before a referenced row is deleted or its key
+ * updated, PostgreSQL's RI trigger (ri_triggers.c, RI_FKey_noaction_del) probes the referencing relation for a row that
+ * still references it, `SELECT 1 FROM ONLY <relation> x WHERE $1 = <column> AND ... FOR KEY SHARE OF x`, once per
+ * referenced row; with no index the referencing columns lead, each probe reads every row a shorter prefix selects, the
+ * whole relation or a family's every member, so a statement deleting n rows reads n times as many. The law model
+ * installs the index wherever a write changes the target and the referencing relation is an ordinary one
+ * (`reverseIndexOf`); the index engine serves the probe by it (physical/indexes/engine.ts reverseRequests): by an index
+ * whose leading columns are the referencing ones, or by a unique one all of whose columns are among them, or else
+ * creates the index.
  */
 export type Reversed = Extract<NativePlan, { readonly kind: "ForeignKey" | "PeriodForeignKey" }>
+
+/**
+ * A foreign key's reverse probe, decided by its target (law.ts RelationInfo `mutable`, the premise `targetChanges`
+ * decides a containment's discharge by): into a target a write changes, the index its probe reads on its referencing
+ * side; into one no write changes, none, since no write deletes or re-keys a row of it (a closed relation's facts are
+ * inserted, never changed or deleted), so its RI trigger never probes the referencing side at a write, and PostgreSQL
+ * checks the key only at a source row's insert or update, by its direct probe of the referenced key's index
+ * (ri_FastPathCheck). An index drafted there served no write and was one more index a key read of the referencing
+ * relation could be planned by where no advice pins its plan (qti-pie's xml_slot, whose reverse index over (slots,
+ * extractor, xml) a read of its primary key's (xml, extractor) range was skip-scanned through). A migration's statement
+ * under a lifted guard (physical/ddl/immutable.ts GuardLift), a data step's, a custom migration's or a Structure's,
+ * that deletes or re-keys an unchanging target's rows meets the RI query planned over the referencing relation's own
+ * indexes, once, at that migration.
+ */
+export type ReverseProbe =
+	| { readonly target: "unchanging" }
+	| { readonly target: "changing"; readonly index: PlannedReverse }
+
+/** The reverse probe of a foreign key into `target`, its index planned by `plan` only where a write changes it. */
+const reverseProbe = (target: RelationInfo, plan: () => PlannedReverse): ReverseProbe =>
+	target.mutable ? { target: "changing", index: plan() } : { target: "unchanging" }
 
 /** A foreign key's reverse index as the native the law model installs on its referencing relation (`reverseIndexOf`). */
 export type ReverseIndexPlan = {
@@ -666,12 +688,12 @@ export type ReverseIndexPlan = {
 	readonly relation: RelationInfo
 } & PlannedReverse
 
-/** The reverse index a foreign key carries, as the native the law model installs on its referencing relation. */
-export const reverseIndexOf = (fk: Reversed): ReverseIndexPlan => ({
-	kind: "ReverseIndex",
-	relation: fk.relation,
-	...fk.reverse
-})
+/** The reverse index a foreign key carries into a target a write changes, as the native the law model installs on its
+ * referencing relation: none into one no write changes (`ReverseProbe`). */
+export const reverseIndexOf = (fk: Reversed): ReadonlyArray<ReverseIndexPlan> =>
+	fk.reverse.target === "changing"
+		? [{ kind: "ReverseIndex", relation: fk.relation, ...fk.reverse.index }]
+		: []
 
 /**
  * The index of a reverse probe as planned (ir/law.ts ReverseIndexOn): a B-tree's over a run of its columns, or a GiST's
@@ -1612,7 +1634,7 @@ const sameConstant = (a: ConstantColumn, b: ConstantColumn): boolean =>
 /**
  * What a relation holds whatever reference each fixed target takes (`#reference`): the column sets its keys and the
  * references into its targets keyed by their terms hold unique, the columns each reverse probe's B-tree reads
- * (`btreeRun`), and the law columns some side lowers to, a key's, a containment's source's, or a target's keyed by its
+ * (`btreeRun`), a reference's into a target a write changes alone (ReverseProbe), and the law columns some side lowers to, a key's, a containment's source's, or a target's keyed by its
  * terms.
  */
 interface Planned {
@@ -2143,7 +2165,7 @@ export const referenceChoice = (
 		).entries()) {
 			const source = sideColumns(part.from)
 			appendAll(at(part.from.relation).columns, source)
-			const run = btreeRun(source)
+			const run = targetChanges(part.to) ? btreeRun(source) : undefined
 			if (run !== undefined) {
 				at(part.from.relation).probes.push(run)
 			}
@@ -3042,11 +3064,13 @@ export class Recognizer {
 				pairs: pairColumns(reference.columns, reference.targetColumns, containment),
 				deferral,
 				laws: [part.law],
-				reverse: plannedReverse(
-					this.keys,
-					sourceColumns,
-					{ kind: "containmentIndex", relation: fromRel.name, ...sides },
-					loc
+				reverse: reverseProbe(toRel, () =>
+					plannedReverse(
+						this.keys,
+						sourceColumns,
+						{ kind: "containmentIndex", relation: fromRel.name, ...sides },
+						loc
+					)
 				)
 			}
 		]
@@ -3186,17 +3210,19 @@ export class Recognizer {
 				target: toRel,
 				pairs: scalars,
 				range,
-				reverse: plannedPeriodReverse(
-					this.keys,
-					mapNonEmpty(scalars, (p) => p.source),
-					range.source,
-					{
-						kind: "coverageIndex",
-						relation: fromRel.name,
-						from: sideSubject(from),
-						to: sideSubject(to)
-					},
-					loc
+				reverse: reverseProbe(toRel, () =>
+					plannedPeriodReverse(
+						this.keys,
+						mapNonEmpty(scalars, (p) => p.source),
+						range.source,
+						{
+							kind: "coverageIndex",
+							relation: fromRel.name,
+							from: sideSubject(from),
+							to: sideSubject(to)
+						},
+						loc
+					)
 				)
 			}
 		]
@@ -3753,15 +3779,17 @@ class FamilyPlanner {
 				pairs: pairColumns(group, holding, `the holding reference of ${familyText(this.#shape())}`),
 				deferral: "deferred",
 				laws: [this.#law.id],
-				reverse: plannedReverse(
-					this.#keys,
-					keyed,
-					{
-						kind: "holdingIndex",
-						relation: this.#member.name,
-						family: familySubject(this.#shape())
-					},
-					this.#loc
+				reverse: reverseProbe(this.#owner, () =>
+					plannedReverse(
+						this.#keys,
+						keyed,
+						{
+							kind: "holdingIndex",
+							relation: this.#member.name,
+							family: familySubject(this.#shape())
+						},
+						this.#loc
+					)
 				)
 			}
 		}
@@ -4105,16 +4133,18 @@ class FamilyPlanner {
 				),
 				deferral,
 				laws: [own, ...laws],
-				reverse: plannedReverse(
-					this.#keys,
-					source.keyed,
-					{
-						kind: "axisIndex",
-						relation: source.relation.name,
-						axis: kind,
-						family: familySubject(this.#shape())
-					},
-					this.#loc
+				reverse: reverseProbe(target.relation, () =>
+					plannedReverse(
+						this.#keys,
+						source.keyed,
+						{
+							kind: "axisIndex",
+							relation: source.relation.name,
+							axis: kind,
+							family: familySubject(this.#shape())
+						},
+						this.#loc
+					)
 				)
 			},
 			natives: [

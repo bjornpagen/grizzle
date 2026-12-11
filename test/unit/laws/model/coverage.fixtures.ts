@@ -3,7 +3,7 @@
 import { assert } from "@bjornpagen/testing/assert"
 import { boolean, element, type Gen } from "@bjornpagen/testing/gen"
 import { Array as Arr, Order } from "effect"
-import { type NativeColumn, type NativeOf, reverseColumns } from "#compiler/ir/law.ts"
+import { type NativeColumn, type NativeOf } from "#compiler/ir/law.ts"
 import type { LawModel } from "#compiler/laws/model/model.ts"
 import { installOptions } from "#compiler/physical/install/compile.ts"
 import { refused, succeeded } from "#test/support/assert.ts"
@@ -178,20 +178,8 @@ export const checkShape = (s: Shape): void => {
 		"the target is keyed WITHOUT OVERLAPS over exactly the referenced columns"
 	)
 	assert.ok(
-		Arr.some(
-			natives,
-			(o) =>
-				o.kind === "ReverseIndex" &&
-				o.relation.name === "A" &&
-				Arr.join(
-					Arr.sort(
-						Arr.map(reverseColumns(o), (c) => text(model, o.relation, c)),
-						Order.String
-					),
-					","
-				) === Arr.join(Arr.sort([sourceScalar, sourceRange], Order.String), ",")
-		),
-		"the referencing columns are indexed"
+		!Arr.some(natives, (o) => o.kind === "ReverseIndex" && o.relation.name === "A"),
+		"no reverse index on A: B is closed, so no write deletes or re-keys a row of it (laws/model/plan.ts ReverseProbe)"
 	)
 	assert.ok(!Arr.some(natives, (o) => o.kind === "ForeignKey"), "a coverage is no plain reference")
 }

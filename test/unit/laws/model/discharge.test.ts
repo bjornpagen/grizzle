@@ -331,22 +331,21 @@ export const aContainmentIsJudgedIntoAMutableTargetOrWhereItIsUnitLocalAndSelect
 		]
 	})
 
-/** A law a model's supporting objects list: a law column's, a reverse index's. */
-type SupportFeature = "a law a law column lists" | "a law a reverse index lists"
-
 /**
  * A law column and a reverse index refuse nothing on their own, the objects reading them refusing by them: a model
  * holding of its native objects those alone, and no rule trigger and no migration, discharges no law of its theory
- * (laws/model/model.ts undischargedLaws), though each lists the laws it serves.
+ * (laws/model/model.ts undischargedLaws), though each lists the laws it serves. The box draws no reverse index: each of
+ * its foreign keys references a target no write changes, which reads none (laws/model/plan.ts ReverseProbe), and each
+ * containment into a mutable one is judged; test/unit/laws/model/tree.test.ts's mutable trees list theirs.
  */
 export const aLawColumnAndAReverseIndexDischargeNoLawOnTheirOwn = property.exhaust(
 	finite(caseGen),
 	{
 		needs: {},
-		situations: ["a law a law column lists", "a law a reverse index lists"] satisfies ReadonlyArray<
-			Reached<SupportFeature>
+		situations: ["a law a law column lists"] satisfies ReadonlyArray<
+			Reached<"a law a law column lists">
 		>,
-		check: (_, k: CaseOf<SupportFeature>) => (c) =>
+		check: (_, k: CaseOf<"a law a law column lists">) => (c) =>
 			Effect.sync(() => {
 				const result = compilation(schemaOf(c), asDrafted)
 				if (unkeyedExpected(c) === "refused") {
@@ -363,12 +362,8 @@ export const aLawColumnAndAReverseIndexDischargeNoLawOnTheirOwn = property.exhau
 					(n) => n.object.kind === "LawColumn" || n.object.kind === "ReverseIndex"
 				)
 				for (const n of support) {
-					if (n.object.lawIds.length > 0) {
-						k.note(
-							n.object.kind === "LawColumn"
-								? "a law a law column lists"
-								: "a law a reverse index lists"
-						)
+					if (n.object.kind === "LawColumn" && n.object.lawIds.length > 0) {
+						k.note("a law a law column lists")
 					}
 				}
 				assert.deepEqual(

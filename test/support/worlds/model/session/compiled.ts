@@ -42,12 +42,14 @@ import type { InstallSpec } from "#test/support/worlds/model/types.ts"
 /**
  * Where a role's world object stands among an installation's statements: its view of a role relation (a whole entry's
  * relation or a query entry's name), the `k`-th instance of a query entry's view, from the second (viewInstances), its
- * policy on a table it writes, a written query entry's filter function, or its key probe over a key of its target.
+ * policy on a table it writes, its read policy on a table it holds whole (physical/ddl/roles.ts Reader), a written
+ * query entry's filter function, or its key probe over a key of its target.
  */
 export type WorldLocus =
 	| { readonly kind: "view"; readonly relation: string }
 	| { readonly kind: "instance"; readonly entry: string; readonly k: number }
 	| { readonly kind: "policy"; readonly target: string }
+	| { readonly kind: "read-policy"; readonly target: string }
 	| { readonly kind: "filter"; readonly entry: string }
 	| { readonly kind: "key-probe"; readonly entry: string; readonly key: ReadonlyArray<string> }
 
@@ -138,6 +140,13 @@ const creates = (compiled: Compiled, named: NamedRole, locus: WorldLocus) => {
 					s.name === names.role &&
 					sameName(s.table, compiled.installation.names.relation(locus.target))
 				)
+			case "read-policy":
+				return (
+					s.kind === "createPolicy" &&
+					s.admits.kind === "reads" &&
+					s.role === names.role &&
+					sameName(s.table, compiled.installation.names.relation(locus.target))
+				)
 			case "filter":
 				return (
 					s.kind === "createFunction" && sameName(s.name, names.filterFunction(locus.entry, []))
@@ -160,6 +169,8 @@ const locusText = (locus: WorldLocus): string => {
 			return `instance ${locus.k} of the view of ${locus.entry}`
 		case "policy":
 			return `policy on ${locus.target}`
+		case "read-policy":
+			return `read policy on ${locus.target}`
 		case "filter":
 			return `filter function of ${locus.entry}`
 		case "key-probe":

@@ -6,8 +6,9 @@
  *
  * The box, exhausted: a relation R declared at the root or at a level over it, with or without a candidate key over two
  * of its fields, with no containment out of it, a containment of a field in another relation's key, or one out of R's
- * rows a selection picks, which the law model carries in a law column, and with or without a stored derived relation
- * over R in a level above, R in a unit of its id, whose table is uniquely indexed on the key it proves. The oracle is the manifest
+ * rows a selection picks, which the law model carries in a law column, beside a key over that side, and with or
+ * without a stored derived relation over R in a level above, R in a unit of its id, whose table is uniquely indexed on
+ * the key it proves. The oracle is the manifest
  * itself, read apart from the derived facts: each index object, a created or a derived relation's unique index by its
  * CREATE INDEX's key list, a primary key's and a unique key's by its constraint as its table's CREATE TABLE declares it
  * or its own ALTER TABLE adds it (its identity read by physical/obligations/graph.ts parseIdent, the manifest's one

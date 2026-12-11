@@ -22,16 +22,18 @@
  *   UNIQUE (g, at) or the member superkey the axes reference, reading exactly its members, whether the planner sorts
  *   them after a bitmap scan or reads them in order.
  *
- * - **the holding reference's reverse index** over a closed owner, where the reference is a foreign key of the group
- *   into the owner's key (plans.fixtures.ts closedMemberReverseIndexes): over the group alone, the law model's plan;
- *   a mutable owner's reference is judged by the rules' probes, which plan no index of their own.
+ * - **no reverse index of the holding reference** over a closed owner, where the reference is a foreign key of the
+ *   group into the owner's key (plans.fixtures.ts closedMemberReverseIndexes): no write deletes or re-keys a closed
+ *   owner, so no RI probe reads the members by it and the law model plans none (laws/model/plan.ts ReverseProbe), and
+ *   a read of a family's members has no index beside the family key to stray into; a mutable owner's reference is
+ *   judged by the rules' probes, which plan no index of their own.
  *
  * - **Oracles:** EXPLAIN's plan shape (bench/harness/explain.ts), its index named by the installed catalog's role
  *   (installed.ts), never by an allocated name; and each read's rows against the tree's parent links
  *   (families/tree.ts descendantsOf) or the family as written, a second implementation that reads no interval.
  */
 import { assert, deepEquals, defined } from "@bjornpagen/testing/assert"
-import { assertThat, containsElement, elementsAre, multisetOf } from "@bjornpagen/testing/matcher"
+import { assertThat, multisetOf } from "@bjornpagen/testing/matcher"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Option } from "effect"
 import { explain, explainServerStatement, type PlanMode } from "#bench/harness/explain.ts"
@@ -114,10 +116,10 @@ export const familyAndTreeReadsGoThroughGrizzlesInstalledIndexesWithNoSortSequen
 							),
 							(c) => c.name
 						)
-						assertThat(
+						assert.deepEqual(
 							closedMemberReverseIndexes,
-							containsElement(elementsAre(["g"])),
-							"over a closed owner, the holding reference's reverse index, which a referenced owner's delete reads its members by, is over the group alone"
+							[],
+							"over a closed owner, which no write deletes or re-keys, the holding reference plans no reverse index"
 						)
 						const t = (role: string) => trees.column("Node", role)
 						const mode: PlanMode = sketch.generic ? "generic" : "custom"
@@ -230,10 +232,10 @@ export const familyAndTreeReadsGoThroughGrizzlesInstalledIndexesWithNoSortSequen
 		kills: [
 			{
 				file: "packages/engine/src/laws/model/plan.ts",
-				original: "\t\tconst keyed = tree === undefined ? memberGroup : group\n",
-				replacement:
-					"\t\tconst keyed = tree === undefined ? appendNonEmpty(memberGroup, next) : group\n",
-				why: "An ordered family's owner axis, its holding reference, plans its reverse index over its group and a column of the member it does not reference by, its successor: the index (g, ‹s›) it adds beside the family key is the index (g, ‹n›) of 3adc7e172, which this property's red there found the planner reading a family's members through (fixed by 9ebfb08ca); over a closed owner, where the holding reference is a foreign key, its reverse index is over the group alone no more."
+				original:
+					'\ttarget.mutable ? { target: "changing", index: plan() } : { target: "unchanging" }\n',
+				replacement: '\t({ target: "changing", index: plan() })\n',
+				why: "A foreign key into a target no write changes plans its reverse index all the same, as before: the closed owner's holding reference plans (g) on its member, an index no write's RI probe reads, beside the family key a read of the members takes."
 			}
 		]
 	})

@@ -258,8 +258,8 @@ export const worlds = property.explore(aimed(historyGen, aims), {
 		{
 			file: "packages/engine/src/deploy/diff/diff.ts",
 			original:
-				"\t\t\tc.columns.some((column) => recreated.has(addedColumnKey(c.table, column)))\n",
-			replacement: "\t\t\tfalse\n",
+				"\t\t\tconst added = c.columns.filter((column) => recreated.has(addedColumnKey(c.table, column)))\n",
+			replacement: "\t\t\tconst added: Array<string> = []\n",
 			why: "A column grant naming a column the migration adds again is granted again only where its value changes: a field set aside and filled again under its name holds no privilege, so a role's SELECT of it is missing after the migration (the drift check refuses it; the kept case's red)."
 		},
 		{

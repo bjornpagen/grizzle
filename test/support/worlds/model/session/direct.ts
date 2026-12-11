@@ -907,7 +907,8 @@ export const directBranches = (
 	 */
 	const keyedDelete = (
 		relation: string,
-		keys: ReadonlyArray<HostFact>
+		keys: ReadonlyArray<HostFact>,
+		statement: "delete" | "merge"
 	): Arr.NonEmptyReadonlyArray<Branch> => {
 		const parsed = parseFaults(relation, keys)
 		if (parsed !== undefined) {
@@ -918,6 +919,20 @@ export const directBranches = (
 			return [refused("42501")]
 		}
 		return scanned(relation, keys, at.policy, () => {
+			/** Whether a MERGE meets a row it may not delete: it matches every row its role reads at the keys, every row of
+			 * a relation it holds whole (physical/ddl/roles.ts Reader), and refuses one its policy does not admit deleting
+			 * (PostgreSQL 19 ExecMergeMatched: a matched row the DELETE policy's USING rejects raises 42501, where a
+			 * DELETE skips it). */
+			const mergeMeetsUndeletable =
+				statement === "merge" &&
+				holdsWhole(state.install, role, relation) &&
+				Arr.some(
+					factsIn(session.view, relation),
+					(f) => Arr.some(keys, (k) => atKey(f, k)) && !member(at.policy, f)
+				)
+			if (mergeMeetsUndeletable) {
+				return [refused("42501")]
+			}
 			const gone = targeted(relation, keys, at.policy)
 			if (Arr.some(gone, (f) => Arr.filter(keys, (k) => atKey(f, k)).length > 1)) {
 				return [refused("other")]
@@ -1234,7 +1249,7 @@ export const directBranches = (
 			})
 		}
 		case "delete":
-			return keyedDelete(statement.relation, [statement.key])
+			return keyedDelete(statement.relation, [statement.key], "delete")
 		case "update": {
 			const at = write(statement.relation)
 			const fields = Record.keys(statement.set)
@@ -1360,6 +1375,9 @@ export const directBranches = (
 					return inserted()
 				}
 				const seenConflict = member(at.policy, conflict)
+				/** The conflicting row as SELECT reads it: its policy's, or every row of a relation its role holds whole
+				 * (physical/ddl/roles.ts Reader). */
+				const seenBySelect = seenConflict || holdsWhole(state.install, role, statement.relation)
 				/** Whether the writer's predicate raises on the stored row it meets. */
 				const raises = where.kind === "raise-on" && sameValue(conflict[where.field], where.value)
 				/**
@@ -1373,7 +1391,7 @@ export const directBranches = (
 						case "nothing":
 							return [{ observation: { kind: "ok" }, next: state }]
 						case "select":
-							return !seenConflict
+							return !seenBySelect
 								? [refused("42501")]
 								: raises
 									? [refused("other")]
@@ -1403,7 +1421,7 @@ export const directBranches = (
 			})
 		}
 		case "merge-delete":
-			return keyedDelete(statement.relation, statement.keys)
+			return keyedDelete(statement.relation, statement.keys, "merge")
 		case "prepare": {
 			const read = statement.read
 			if (read.kind === "view") {

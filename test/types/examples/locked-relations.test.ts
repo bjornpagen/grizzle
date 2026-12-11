@@ -50,7 +50,7 @@ const countedEntries = [
 	["drive drive_reader folderSizes", 12],
 	["metering meter charge", 15],
 	["rooms front_desk book", 11],
-	["school registrar myCourses", 10],
+	["school registrar myCourses", 9],
 	["shop clerk cancel", 11],
 	["shop clerk liveOrders", 9],
 	["shop clerk setQuantity", 9],

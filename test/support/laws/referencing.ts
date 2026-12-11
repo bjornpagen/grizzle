@@ -1,5 +1,6 @@
 /**
- * Every foreign key an installation drafts is served on its referencing side, read off the drafted DDL alone: some
+ * Every foreign key an installation drafts into a target a write changes is served on its referencing side, read off
+ * the drafted DDL alone: some
  * index of its relation leads with exactly the referencing columns that pair with a key of its target, in any order,
  * or is a unique one all of whose columns are among its referencing columns. A key of the target is a unique B-tree of
  * the target whose columns are all referenced; the referenced columns themselves, which PostgreSQL requires a unique
@@ -21,7 +22,11 @@
  * equal at the columns that pair with that key reference one owner, as at the key itself. The property
  * holds where one B-tree entry holds the columns that pair with some key: a referencing column of a text
  * of no bound is indexed by the longest leading run of the columns an entry holds (test/support/laws/reverse.ts
- * expectedOf), which test/unit/laws/model/reverse-index.test.ts states for a containment.
+ * expectedOf).
+ *
+ * A foreign key into a closed target, a table its immutability guard fires on the rows of (physical/ddl/immutable.ts),
+ * needs none: no write deletes or re-keys a row of it, so its RI trigger never probes the referencing side, and the law
+ * model plans no index there (laws/model/plan.ts ReverseProbe).
  */
 import { assert } from "@bjornpagen/testing/assert"
 import { Array as Arr } from "effect"
@@ -82,11 +87,13 @@ const drafted = (
 	readonly references: ReadonlyArray<DraftedReference>
 	readonly constants: ReadonlySet<string>
 	readonly guarded: ReadonlyMap<string, string>
+	readonly closed: ReadonlySet<string>
 } => {
 	const indexes = new Map<string, Array<DraftedIndex>>()
 	const references: Array<DraftedReference> = []
 	const constants = new Set<string>()
 	const guarded = new Map<string, string>()
+	const closed = new Set<string>()
 	const column = (table: ObjectName, c: ColumnDef): void => {
 		if (constantColumn(c)) {
 			constants.add(columnKey(tableKey(table), c.name))
@@ -130,6 +137,8 @@ const drafted = (
 					column(s.table, a.column)
 				}
 			}
+		} else if (s.kind === "createImmutableGuardTrigger" && s.on === "rows") {
+			closed.add(tableKey(s.table))
 		} else if (s.kind === "createIndex") {
 			add(s.table, {
 				method: s.method,
@@ -138,7 +147,7 @@ const drafted = (
 			})
 		}
 	}
-	return { indexes, references, constants, guarded }
+	return { indexes, references, constants, guarded, closed }
 }
 
 /** A column of a table, as the constants are keyed. */
@@ -219,12 +228,15 @@ const serves = (
 	(index.unique && index.method === "btree" && within(index.columns, r.columns))
 
 /**
- * Every foreign key the statements draft that no index of its relation serves (the header), each as `<name> on
+ * Every foreign key the statements draft into a target a write changes that no index of its relation serves (the header), each as `<name> on
  * <table> (<columns>)`: none where the property holds.
  */
 const unservedReferences = (statements: ReadonlyArray<SqlStatement>): ReadonlyArray<string> => {
-	const { indexes, references, constants, guarded } = drafted(statements)
+	const { indexes, references, constants, guarded, closed } = drafted(statements)
 	return Arr.flatMap(references, (stated) => {
+		if (closed.has(stated.target)) {
+			return []
+		}
 		const r = variable(stated, constants)
 		const runs = keyedRuns(r, indexes.get(r.target) ?? [], guarded)
 		return Arr.some(indexes.get(r.table) ?? [], (index) => serves(index, r, runs))
@@ -238,5 +250,5 @@ export const assertReferencesServed = (statements: ReadonlyArray<SqlStatement>):
 	assert.deepEqual(
 		unservedReferences(statements),
 		[],
-		"every foreign key's referencing columns that pair with a key of its target lead an index of its relation, or hold a unique one's"
+		"every foreign key's referencing columns into a target a write changes that pair with a key of its target lead an index of its relation, or hold a unique one's"
 	)

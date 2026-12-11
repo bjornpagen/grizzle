@@ -1381,12 +1381,12 @@ class Specializer {
 			}
 		}
 		/** A held native as placed, and a foreign key's reverse index beside it where its relation is an ordinary one
-		 * (`#held`). */
+		 * (`#held`) and a write changes its target (plan.ts ReverseProbe). */
 		const placedOf = (n: NativePlan, plan: LawPlan): ReadonlyArray<PlacedNative> => {
 			const own = place(n, plan)
 			return (n.kind === "ForeignKey" || n.kind === "PeriodForeignKey") &&
 				this.ordinary.has(n.relation.name)
-				? [own, reverseIndexOf(n)]
+				? [own, ...reverseIndexOf(n)]
 				: [own]
 		}
 		const placed = plans.map((plan) => ({

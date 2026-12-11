@@ -4431,12 +4431,16 @@ class Differ {
 		const columnsBefore = columnsOf(before)
 		const columnsAfter = columnsOf(after)
 		const recreated = this.addedColumns()
-		/** A column grant the migration grants again whatever its value: on a table Structure takes its privileges from,
-		 * or naming a column Structure adds, a field set aside and filled again among them, which PostgreSQL adds holding
-		 * no privilege (pg_attribute.attacl) whatever its name held before. */
-		const regranted = (c: GrantColumns): boolean =>
-			reset.has(objectKey({ kind: "TABLE", name: c.table })) ||
-			c.columns.some((column) => recreated.has(addedColumnKey(c.table, column)))
+		/** The part of a column grant the migration grants again whatever its value: all of it on a table Structure takes
+		 * its privileges from, else each column of it Structure adds, a field set aside and filled again among them, which
+		 * PostgreSQL adds holding no privilege (pg_attribute.attacl) whatever its name held before; the rest it holds. */
+		const regranted = (c: GrantColumns): ReadonlyArray<GrantColumns> => {
+			if (reset.has(objectKey({ kind: "TABLE", name: c.table }))) {
+				return [c]
+			}
+			const added = c.columns.filter((column) => recreated.has(addedColumnKey(c.table, column)))
+			return isNonEmpty(added) ? [{ ...c, columns: added }] : []
+		}
 		const changedColumns = new Set(
 			[...new Set([...columnsBefore.keys(), ...columnsAfter.keys()])].filter((key) => {
 				const was = columnsBefore.get(key)
@@ -4492,9 +4496,7 @@ class Differ {
 				this.sql("publish.grants", cutGrants([g], granted))
 			} else if (g.kind === "grantColumns") {
 				const key = `${g.to}\u0000${g.privilege}\u0000${nameKey(g.table)}`
-				if (changedColumns.has(key) || regranted(g)) {
-					this.sql("publish.grants", [g])
-				}
+				this.sql("publish.grants", changedColumns.has(key) ? [g] : regranted(g))
 			}
 		}
 	}

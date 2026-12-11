@@ -44,7 +44,10 @@ export const caseGen: Gen<Case> = (source) => ({
 	derived: source.draw(boolean)
 })
 
-/** The case's laws over R: its candidate key over two fields, and a containment of `other` in B's key. */
+/** The case's laws over R: its candidate key over two fields, and a containment of `other` in B's key; a selected one
+ * beside a key of `other` over the rows it picks, whose UNIQUE is over the law column that carries `other` there, an
+ * index over a law column (B is closed, so the containment's foreign key reads no reverse index:
+ * laws/model/plan.ts ReverseProbe). */
 const lawsOf = (c: Case) => [
 	...(c.keyed ? [key(on(R, "other", "rank"))] : []),
 	...(c.containment === "whole" ? [contained(on(R, "other"), on(B, "id"))] : []),
@@ -56,6 +59,12 @@ const lawsOf = (c: Case) => [
 						"other"
 					),
 					on(B, "id")
+				),
+				key(
+					on(
+						select(R, (r) => r.flag),
+						"other"
+					)
 				)
 			]
 		: [])

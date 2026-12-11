@@ -522,10 +522,6 @@ const sameSet = (a: Iterable<string>, b: Iterable<string>): boolean => {
 	return x.size === y.size && Arr.every([...x], (v) => y.has(v))
 }
 
-type ColumnKey = Extract<IndexKey["key"], { readonly kind: "column" }>
-
-const isColumnKey = (k: IndexKey["key"]): k is ColumnKey => k.kind === "column"
-
 /** One rule's installation, read through the naming door. */
 export class Reading {
 	readonly #tables: ReadonlyMap<string, Table>
@@ -638,8 +634,8 @@ export class Reading {
 
 	/**
 	 * The one foreign key of `from` over `columns` exactly, in order, into `to`'s `referenced`: `to` has a key over
-	 * exactly those columns, and an index of `from` leads with `columns`, but for a constant law column among them,
-	 * which holds one value in every row of `from` and so narrows no probe.
+	 * exactly those columns. No index of `from` is asked for its probe: the box's relations are closed, so no write
+	 * deletes or re-keys a row of `to` and its RI trigger never probes `from` (laws/model/plan.ts ReverseProbe).
 	 */
 	reference(
 		from: string,
@@ -670,18 +666,6 @@ export class Reading {
 		assert.ok(
 			Arr.some(target.keys, (k) => sameSet(k, referenced)),
 			`${to} has a key over exactly (${Arr.join(referenced, ", ")})`
-		)
-		const constant = new Set(Arr.map(this.constants(from), (c) => c.name))
-		const probed = Arr.filter(columns, (c) => !constant.has(c))
-		const leads = (columnsOf: ReadonlyArray<string>) =>
-			sameSet(columnsOf.slice(0, probed.length), probed)
-		/** An index's leading column keys: an expression key ends what it leads with. */
-		const leading = (index: ReadonlyArray<IndexKey["key"]>): ReadonlyArray<string> =>
-			Arr.map(Arr.takeWhile(index, isColumnKey), (k) => k.column)
-		const source = this.table(from)
-		assert.ok(
-			Arr.some(source.indexes, (index) => leads(leading(index))) || Arr.some(source.keys, leads),
-			`an index of ${from} leads with (${Arr.join(probed, ", ")})`
 		)
 		return fk
 	}

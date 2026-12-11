@@ -327,19 +327,23 @@ interface Run {
 
 /**
  * The model of PostgreSQL's privileges (aclchk.c): a GRANT adds each unit it states, a REVOKE takes each away, a
- * column grant is a unit of its table and privilege per column that the table's REVOKE of the privilege takes too, and
+ * column grant is a unit of its table and privilege per column that the table's REVOKE of the privilege takes too, that
+ * a column's rename carries and its drop takes (pg_attribute.attacl, a set-aside field's column among them), and
  * a DROP of an object or a role takes every unit on it or of it; a DROP ROLE of a role that still holds a unit is
  * refused (2BP01). A PUBLIC unit is a revoke of the installation's default, which a migration runs only for an object it
  * creates (a new or recreated object starts from PostgreSQL's defaults, a function its CREATE FUNCTION creates among
  * them). Idle: a GRANT of a unit held, a REVOKE of one
  * not held, a REVOKE of a unit of a grantee that survives on an object the migration drops, and a GRANT of a unit the
- * migration revoked on an object it did not create again.
+ * migration revoked while its grantee held it on an object it did not create again.
  */
 const run = (start: ReadonlySet<string>, statements: ReadonlyArray<SqlStatement>): Run => {
 	const held = new Set(start)
 	const idle: Array<string> = []
 	const created = new Set<string>()
 	const revoked = new Map<string, string>()
+	/** The units a REVOKE took away while held: a GRANT of one again undoes it. A table's REVOKE of a privilege its
+	 * grantee holds on columns alone takes the column units, not the table's, which a GRANT then adds anew. */
+	const undone = new Set<string>()
 	const droppedRoles = new Set<string>()
 	const droppedObjects = new Set<string>()
 	const drop = (object: string): void => {
@@ -356,7 +360,7 @@ const run = (start: ReadonlySet<string>, statements: ReadonlyArray<SqlStatement>
 				if (held.has(u)) {
 					idle.push(`a GRANT of a held ${u}`)
 				}
-				if (revoked.has(u) && !created.has(objectOf(u))) {
+				if (undone.has(u) && !created.has(objectOf(u))) {
 					idle.push(`a GRANT of ${u}, which it revoked`)
 				}
 				held.add(u)
@@ -391,6 +395,9 @@ const run = (start: ReadonlySet<string>, statements: ReadonlyArray<SqlStatement>
 				if (!held.has(u) && columns.length === 0) {
 					idle.push(`a REVOKE of ${u}, held by no one`)
 				}
+				if (held.has(u)) {
+					undone.add(u)
+				}
 				held.delete(u)
 				for (const x of columns) {
 					held.delete(x)
@@ -405,6 +412,21 @@ const run = (start: ReadonlySet<string>, statements: ReadonlyArray<SqlStatement>
 			drop(`${s.object === "VIEW" ? "TABLE" : s.object} ${s.name.schema}.${s.name.name}`)
 		} else if (s.kind === "drop") {
 			drop(`SCHEMA ${s.name}`)
+		} else if (s.kind === "renameColumn") {
+			const from = `TABLE ${s.table.schema}.${s.table.name} column ${s.from}`
+			const to = `TABLE ${s.table.schema}.${s.table.name} column ${s.to}`
+			for (const u of held) {
+				if (objectOf(u) === from) {
+					held.delete(u)
+					held.add(`${to}${Str.slice(from.length)(u)}`)
+				}
+			}
+		} else if (s.kind === "alterTable") {
+			for (const a of s.actions) {
+				if (a.kind === "dropColumn") {
+					drop(`TABLE ${s.table.schema}.${s.table.name} column ${a.column}`)
+				}
+			}
 		} else if (s.kind === "createTable") {
 			created.add(`TABLE ${s.table.schema}.${s.table.name}`)
 		} else if (s.kind === "createView" || s.kind === "createStoredTable") {

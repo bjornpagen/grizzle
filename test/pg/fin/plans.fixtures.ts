@@ -235,7 +235,8 @@ export const plansFamily = seededFamilyTemplate(import.meta, "ordered", "plans f
 
 /**
  * An ordered family over a closed owner: its holding reference is a foreign key of the member's group into the owner's
- * key, which PostgreSQL checks at a referenced owner's delete through the reverse index the law model plans for it.
+ * key, which no write deletes or re-keys, so PostgreSQL checks it only at a member's write and the law model plans no
+ * reverse index for it.
  */
 const closedOwner = relation("Owner", { id: int4, n: drawnField(natural) }, ["id"])
 const closedMember = relation("Member", { member: int4, g: int4, at: drawnField(natural) }, [

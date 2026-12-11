@@ -1018,6 +1018,11 @@ relative to the repository root; engine paths are under `packages/engine/src/`.
 
 ### Surviving kills
 
+- **REVERSE-RUN-WITNESS.** `laws/model/plan.ts` plannedReverse's B-tree over the longest leading bounded run that fits,
+  else a hash index (`btreeRun`, `createdDatum`), has no witness: test/unit/laws/model/reverse-index.test.ts drew it
+  over containments into closed targets, which plan no reverse index since ReverseProbe, and a containment into a target
+  a write changes is judged by its probes unless a pred term or a coverage keeps its foreign key. Witness: the property
+  over a pred term's containment into a mutable target, its referencing columns drawn as before.
 - **BYTES-HALF-KILL.** `scalar/regex/inclusion.ts` bytesHalf's measure of the inner language's longest member within its
   bound (bytesWithin) has no witness in `test/unit/compute/transformed-guard.test.ts`'s byte cast property: comparing
   the operand's bound in its place survives, since a text's type now carries the longest member within its bound
