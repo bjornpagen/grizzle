@@ -416,15 +416,20 @@ export const installed = (statements: ReadonlyArray<Statement>): Installation =>
 	return result.value
 }
 
-/** A table as its DDL builds it: its columns, the column sets of its keys, its foreign keys and its indexes' keys. */
+/** A table as its DDL builds it: its columns, the column sets of its key constraints, its unique indexes' columns with
+ * the columns their predicates test IS NOT NULL, its foreign keys and its other indexes' keys. */
 interface Table {
 	readonly columns: ReadonlyArray<ColumnDef>
 	readonly keys: ReadonlyArray<ReadonlyArray<string>>
+	readonly uniqueIndexes: ReadonlyArray<{
+		readonly columns: ReadonlyArray<string>
+		readonly notNull: ReadonlySet<string>
+	}>
 	readonly foreignKeys: ReadonlyArray<ForeignKey>
 	readonly indexes: ReadonlyArray<ReadonlyArray<IndexKey["key"]>>
 }
 
-const emptyTable: Table = { columns: [], keys: [], foreignKeys: [], indexes: [] }
+const emptyTable: Table = { columns: [], keys: [], uniqueIndexes: [], foreignKeys: [], indexes: [] }
 
 /** Every table of the installation, by its bare identifier, gathered from its CREATE TABLE, ALTER TABLEs and indexes. */
 const tablesOf = (statements: ReadonlyArray<SqlStatement>): ReadonlyMap<string, Table> => {
@@ -463,14 +468,34 @@ const tablesOf = (statements: ReadonlyArray<SqlStatement>): ReadonlyMap<string, 
 				}
 			}
 		} else if (s.kind === "createIndex") {
-			edit(s.table.name, (t) => ({
-				...t,
-				indexes: [...t.indexes, Arr.map(s.keys, (k) => k.key)]
-			}))
+			edit(s.table.name, (t) =>
+				s.unique
+					? {
+							...t,
+							uniqueIndexes: [
+								...t.uniqueIndexes,
+								{
+									columns: Arr.flatMap(s.keys, (k) =>
+										k.key.kind === "column" ? [k.key.column] : []
+									),
+									notNull: new Set(Arr.flatMap(s.where, notNullColumns))
+								}
+							]
+						}
+					: { ...t, indexes: [...t.indexes, Arr.map(s.keys, (k) => k.key)] }
+			)
 		}
 	}
 	return tables
 }
+
+/** The columns a predicate tests IS NOT NULL, each conjunct of a conjunction. */
+const notNullColumns = (e: Expr): ReadonlyArray<string> =>
+	e.kind === "and"
+		? Arr.flatMap(e.args, notNullColumns)
+		: e.kind === "isNotNull" && e.expr.kind === "column"
+			? [e.expr.column]
+			: []
 
 /** The columns and binary operators an expression reads. */
 const readsOf = (
@@ -582,6 +607,24 @@ export class Reading {
 		const only = defined(found[0])
 		assert.deepEqual(only.type, type, `${only.name} is typed by its field's base`)
 		return only.name
+	}
+
+	/** `relation` has exactly `count` unique indexes over the column set `columns` whose predicate tests exactly the
+	 * columns `notNull` IS NOT NULL: a key over law columns NULL outside a selection that no foreign key references. */
+	nullSkippingKeys(
+		relation: string,
+		columns: ReadonlyArray<string>,
+		notNull: ReadonlyArray<string>,
+		count: number
+	): void {
+		assert.equal(
+			Arr.filter(
+				this.table(relation).uniqueIndexes,
+				(u) => sameSet(u.columns, columns) && sameSet(u.notNull, notNull)
+			).length,
+			count,
+			`${relation}'s unique indexes over (${Arr.join(columns, ", ")}) holding no row NULL at (${Arr.join(notNull, ", ")})`
+		)
 	}
 
 	/** `relation` has exactly `count` keys over the column set `columns`. */
@@ -720,7 +763,8 @@ const statedOf = (law: Extract<Law, { readonly kind: "key" }>): ItemSelection =>
 }
 
 /** A key over Item's owner and its code or pred(at): a law column for a selected side's owner and for pred(at), under
- * one UNIQUE; but a selection of at above zero beside pred(at) is pred's own guard, which pred(at)'s column states,
+ * one unique index of the rows where each holds a value, which no foreign key references (physical/ddl/tables.ts
+ * KeyIndex `skipsNull`); but a selection of at above zero beside pred(at) is pred's own guard, which pred(at)'s column states,
  * NULL where at is 0, so the owner is its own column (laws/model/plan.ts statedSelection). */
 export const checkKey = (
 	law: Extract<Law, { readonly kind: "key" }>,
@@ -739,7 +783,14 @@ export const checkKey = (
 		(stated.kind === "every" ? 0 : 1) + (law.second === "code" ? 0 : 1),
 		"a law column for a selected side's guarded term, unless pred states its selection, and for a pred term, and no other"
 	)
-	at.keys("Item", [owners, second], 1)
+	const lawColumns = new Set(Arr.map(at.lawColumns("Item"), (c) => c.name))
+	const guarded = Arr.filter([owners, second], (c) => lawColumns.has(c))
+	if (guarded.length === 0) {
+		at.keys("Item", [owners, second], 1)
+	} else {
+		at.keys("Item", [owners, second], 0)
+		at.nullSkippingKeys("Item", [owners, second], guarded, 1)
+	}
 	if (selection.kind !== "every") {
 		c.note(`selection: ${selection.kind}`)
 	}

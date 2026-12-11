@@ -1820,6 +1820,7 @@ const derivedForm = <S>(d: SnapshotDerived, units: Units<S>): FormRecord<Snapsho
 				i.rows.kind === "every"
 					? { kind: "every" }
 					: { kind: "partial", predicate: i.rows.predicate },
+			skipsNull: i.skipsNull.map(keyTermForm),
 			standing: { kind: i.standing.kind },
 			ref: {
 				name: { schema: i.ref.name.schema, name: i.ref.name.name },

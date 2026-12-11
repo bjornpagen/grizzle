@@ -140,6 +140,7 @@ const roleOf = (e: Expr): Role => {
 		case "or":
 		case "not":
 		case "isTrue":
+		case "isNotNull":
 		case "between":
 		case "inList":
 		case "equalsAny":
@@ -301,6 +302,7 @@ const exprFeature = (e: Expr): ReadonlyArray<ShapeFeature> => {
 		case "or":
 		case "not":
 		case "isTrue":
+		case "isNotNull":
 		case "composite":
 		case "domainValue":
 		case "plVar":

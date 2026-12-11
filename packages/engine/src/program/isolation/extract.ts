@@ -814,6 +814,7 @@ const operandsOf = (e: Expr): ReadonlyArray<Expr> => {
 		case "coalesce":
 			return e.args
 		case "not":
+		case "isNotNull":
 		case "isTrue":
 		case "cast":
 		case "access":
@@ -1182,6 +1183,7 @@ const callValue = (e: Expr, own: ReadonlySet<string>): boolean => {
 		case "least":
 		case "coalesce":
 		case "not":
+		case "isNotNull":
 		case "isTrue":
 		case "cast":
 		case "collate":

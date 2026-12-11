@@ -236,6 +236,12 @@ export interface KeyedIndex {
 	readonly keys: ReadonlyArray<IndexKey>
 	readonly unique: boolean
 	readonly rows: IndexRows<string>
+	/**
+	 * Its columns it holds no entry for a row NULL at (physical/ddl/tables.ts KeyIndex `skipsNull`), a key's over law
+	 * columns NULL outside a selection: it serves only a request binding each by equality, whose strict operator
+	 * PostgreSQL proves the column not NULL by. None for any other index.
+	 */
+	readonly skipsNull: ReadonlyArray<IndexColumn>
 }
 
 /**
@@ -813,11 +819,15 @@ export const ownMethod = (planned: Covered): IndexMethod => methodOf(planned.pla
 
 /** Whether an index's relation, access method and keys serve a request (see engine.ts `planIndexes`): it holds one of the
  * request's placements, as an index of that placement's method, or one of them without the keys the request's entry
- * leaves out as filters (`leavingOut`); and its rows are the request's (`indexRowsOf`), a partial index's those of its own
- * predicate alone, an index of every row a request of none. */
+ * leaves out as filters (`leavingOut`); its rows are the request's (`indexRowsOf`), a partial index's those of its own
+ * predicate alone, an index of every row a request of none; and the request binds by equality each column the index
+ * holds no NULL entry of (KeyedIndex `skipsNull`). */
 export const serves = (index: KeyedIndex, planned: Covered): boolean =>
 	index.relation === planned.request.relation &&
 	sameRows(index.rows, indexRowsOf(planned.request)) &&
+	index.skipsNull.every((c) =>
+		planned.keys.some((k, at) => planned.roles[at] === "equality" && sameColumn(k.column, c))
+	) &&
 	[planned.placements.own, ...planned.placements.others].some((p) => {
 		const holds = (at: IndexPlacement): boolean =>
 			methodOf(at) === index.method && placed(index, at, planned.columns)
@@ -1042,7 +1052,10 @@ const pinnedIn = (
 	)
 	return (
 		keyed.length === 1 &&
-		standing.every((index) => index.rows.kind === "every" && !onlyIndex(index.ref, needs))
+		standing.every(
+			(index) =>
+				index.rows.kind === "every" && index.skipsNull.length === 0 && !onlyIndex(index.ref, needs)
+		)
 	)
 }
 

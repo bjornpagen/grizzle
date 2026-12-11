@@ -594,6 +594,7 @@ const holdsNullOnEmpty = (e: Expr): boolean => {
 		case "negate":
 		case "not":
 		case "isTrue":
+		case "isNotNull":
 		case "complement":
 		case "lowerAscii":
 			return holdsNullOnEmpty(e.expr)

@@ -779,15 +779,15 @@ export const aBitmapReadIsReadThroughItsSearchsLandingExactlyWhereNoOtherIndexOf
 			{
 				file: "packages/engine/src/physical/indexes/coverage.ts",
 				original:
-					'\t\tstanding.every((index) => index.rows.kind === "every" && !onlyIndex(index.ref, needs))\n',
-				replacement: "\t\tstanding.every((index) => !onlyIndex(index.ref, needs))\n",
+					'\t\t\t\tindex.rows.kind === "every" && index.skipsNull.length === 0 && !onlyIndex(index.ref, needs)\n',
+				replacement: "\t\t\t\tindex.skipsNull.length === 0 && !onlyIndex(index.ref, needs)\n",
 				why: "A partial index held no path of the read: PostgreSQL scans one whole for a bitmap wherever the read's conditions imply its predicate, which coverage proves nothing of, and the read is held to its landing's bitmap beside Rack's partial index of e."
 			},
 			{
 				file: "packages/engine/src/physical/indexes/coverage.ts",
 				original:
-					'\t\tstanding.every((index) => index.rows.kind === "every" && !onlyIndex(index.ref, needs))\n',
-				replacement: '\t\tstanding.every((index) => index.rows.kind === "every")\n',
+					'\t\t\t\tindex.rows.kind === "every" && index.skipsNull.length === 0 && !onlyIndex(index.ref, needs)\n',
+				replacement: '\t\t\t\tindex.rows.kind === "every" && index.skipsNull.length === 0\n',
 				why: "An index storing every column the read reads held no path of it: an index-only scan of (c) whole answers the search of c that reads c alone (check_index_only), and the read is held to its bitmap."
 			},
 			{

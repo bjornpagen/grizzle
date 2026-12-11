@@ -107,6 +107,18 @@ export const partialProjectionsLowerBy51sRulesEveryDrawnLawInstallsItsDDLGenerat
 		kept: [],
 		kills: [
 			{
+				file: "packages/engine/src/physical/ddl/tables.ts",
+				original: "\t\t\t\t\t!referenced.has(keyTuple(scalarKeySet(o.relation.name, o.columns)))\n",
+				replacement: "\t\t\t\t\ttrue\n",
+				why: "A key a foreign key references installed as a unique index of the rows where its law columns hold a value (physical/ddl/tables.ts referenced), which PostgreSQL references no partial index of: a containment into a selected side finds no UNIQUE constraint over its target's columns; the containment's key fails."
+			},
+			{
+				file: "packages/engine/src/physical/ddl/tables.ts",
+				original: "\t\t\t\t\tisNonEmpty(nullable) &&\n",
+				replacement: "\t\t\t\t\tisNonEmpty(nullable) && false &&\n",
+				why: "Every key over law columns NULL outside a selection installed as the UNIQUE of every row (physical/ddl/tables.ts nullSkippingUnique), though no foreign key references it: its index holds an entry for each row outside the selection, which it compares with none; the key's null-skipping unique index fails."
+			},
+			{
 				file: "packages/engine/src/laws/model/plan.ts",
 				original:
 					"\treturn { conjuncts: side.selection.conjuncts.filter((c) => !guarded.has(c.text)) }\n",

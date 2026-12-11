@@ -471,6 +471,7 @@ const evaluate = (e: Expr, value: HostValue, constants: Constants, schema: strin
 		case "or":
 		case "not":
 		case "isTrue":
+		case "isNotNull":
 		case "between":
 		case "inList":
 		case "equalsAny":

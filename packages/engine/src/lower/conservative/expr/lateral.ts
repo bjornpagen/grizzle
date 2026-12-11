@@ -171,6 +171,7 @@ class CoreBinder {
 			case "collate":
 			case "negate":
 			case "not":
+			case "isNotNull":
 			case "isTrue":
 			case "complement":
 			case "lowerAscii": {

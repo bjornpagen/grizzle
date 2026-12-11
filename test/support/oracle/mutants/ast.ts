@@ -261,6 +261,7 @@ class Rewriter {
 			case "not":
 			case "negate":
 			case "isTrue":
+			case "isNotNull":
 			case "complement":
 			case "lowerAscii":
 			case "cast":
@@ -391,6 +392,7 @@ export const readsAlias = (e: Expr, alias: string): boolean => {
 		case "not":
 		case "negate":
 		case "isTrue":
+		case "isNotNull":
 		case "complement":
 		case "lowerAscii":
 		case "cast":

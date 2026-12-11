@@ -921,6 +921,7 @@ const overDelta = (
 			case "collate":
 			case "negate":
 			case "not":
+			case "isNotNull":
 			case "isTrue": {
 				const inner = over(x.expr)
 				return inner === undefined ? undefined : { ...x, expr: inner }

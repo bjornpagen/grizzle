@@ -144,6 +144,7 @@ class Delivered {
 			case "and":
 			case "or":
 			case "not":
+			case "isNotNull":
 			case "isTrue":
 			case "between":
 			case "inList":

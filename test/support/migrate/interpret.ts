@@ -1041,6 +1041,8 @@ const evaluate = (e: Expr, scope: Scope): SqlValue => {
 		}
 		case "isTrue":
 			return boolValue(truthOf(evaluate(e.expr, scope)) === true)
+		case "isNotNull":
+			return boolValue(evaluate(e.expr, scope) !== undefined)
 		case "access":
 			return evaluate(e.expr, scope)
 		case "negate": {
@@ -1105,6 +1107,7 @@ const callsAggregate = (e: Expr): boolean => {
 		case "complement":
 		case "lowerAscii":
 		case "isTrue":
+		case "isNotNull":
 		case "negate":
 		case "not":
 			return callsAggregate(e.expr)

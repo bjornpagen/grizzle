@@ -87,6 +87,7 @@ export const forEachAggregateCall = (e: Expr, f: (call: FunctionCall) => void): 
 		case "collate":
 		case "negate":
 		case "not":
+		case "isNotNull":
 		case "isTrue":
 		case "complement":
 		case "lowerAscii":

@@ -88,6 +88,7 @@ const anyCall = (e: Expr, test: (call: CallExpr) => boolean): boolean => {
 		case "negate":
 		case "not":
 		case "isTrue":
+		case "isNotNull":
 		case "complement":
 		case "lowerAscii":
 			return anyCall(e.expr, test)

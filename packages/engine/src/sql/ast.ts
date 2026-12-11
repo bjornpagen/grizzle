@@ -586,6 +586,7 @@ export type Expr =
 	| { readonly kind: "or"; readonly args: NonEmptyReadonlyArray<Expr> }
 	| { readonly kind: "not"; readonly expr: Expr }
 	| { readonly kind: "isTrue"; readonly expr: Expr }
+	| { readonly kind: "isNotNull"; readonly expr: Expr }
 	| {
 			readonly kind: "between"
 			readonly expr: Expr

@@ -436,6 +436,7 @@ export const computedKeyType = <T>(e: Expr, typing: KeyTyping<T>): T | undefined
 		case "and":
 		case "or":
 		case "not":
+		case "isNotNull":
 		case "isTrue":
 		case "between":
 		case "inList":
@@ -673,6 +674,7 @@ export const unhashedValue = (
 		case "and":
 		case "or":
 		case "not":
+		case "isNotNull":
 		case "isTrue":
 		case "between":
 		case "inList":

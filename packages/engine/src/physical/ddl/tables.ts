@@ -5,7 +5,7 @@ import {
 	mapNonEmpty,
 	type NonEmptyReadonlyArray
 } from "@bjornpagen/grizzle-text/base/nonempty"
-import { TupleMap } from "@bjornpagen/grizzle-text/base/tuple-map"
+import { TupleMap, TupleSet } from "@bjornpagen/grizzle-text/base/tuple-map"
 import { type Identity, identifierOf } from "#compiler/core/identity.ts"
 import type { ConstraintName, IdentityKind, LawId } from "#compiler/core/ids.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
@@ -43,6 +43,7 @@ import {
 } from "#compiler/schema/representability.ts"
 import type {
 	ColumnDef,
+	CreateIndex,
 	Expr,
 	ObjectName,
 	ForeignKey,
@@ -55,7 +56,7 @@ import type {
 	ManifestStatement,
 	ManifestAlterTable
 } from "#compiler/sql/ast.ts"
-import { and, tableCol } from "#compiler/sql/build.ts"
+import { and, columnKey, tableCol } from "#compiler/sql/build.ts"
 import { identityHooks, ownColumns, transformExpr } from "#compiler/sql/transform.ts"
 
 /** A stored relation's table before it is added: its columns, one per field of its theory relation in declared order,
@@ -284,6 +285,18 @@ type NativePlan =
 			readonly lawColumns: NonEmptyReadonlyArray<string>
 	  }
 	| {
+			/** A key over law columns NULL outside a selection that no foreign key references: its unique index of the rows
+			 * where they hold a value, its own CREATE UNIQUE INDEX ... WHERE <each> IS NOT NULL after those columns
+			 * (KeyIndex `skipsNull`). */
+			readonly kind: "nullSkippingUnique"
+			readonly relation: string
+			readonly named: Identity<IdentityKind>
+			readonly ddl: CreateIndex
+			readonly laws: ReadonlyArray<LawId>
+			readonly key: KeyShape
+			readonly lawColumns: NonEmptyReadonlyArray<string>
+	  }
+	| {
 			readonly kind: "ownUnique"
 			readonly relation: string
 			readonly named: Identity<IdentityKind>
@@ -339,7 +352,13 @@ interface PlacedNatives {
 	readonly tables: ReadonlyArray<ObjectName>
 }
 
-/** A key's index, which holds every row: one whose column is null holds it too, under NULLS DISTINCT. */
+/**
+ * A key's index: of every row, or, for a key no foreign key references over a law column NULL outside a selection, of
+ * the rows where each such column holds a value (`skipsNull`), since under NULLS DISTINCT a row NULL there is never
+ * compared, so its entry would hold nothing apart. Every reader of such a key binds those columns by equality, which
+ * PostgreSQL proves the index's predicate by (a strict operator implies its operand IS NOT NULL, predtest.c), and
+ * the index serves only a request that does (physical/indexes/coverage.ts serves).
+ */
 export interface KeyIndex {
 	readonly object: Node<"structure">
 	/** Whether it is its relation's primary key's index or another key's. */
@@ -350,6 +369,8 @@ export interface KeyIndex {
 	/** Its columns, each a field's or a law column's, in index column order. */
 	readonly columns: KeyOrder
 	readonly unique: true
+	/** Its columns NULL outside a selection, which it holds no entry for a row NULL at (none for a key of every row). */
+	readonly skipsNull: ReadonlyArray<NativeColumn>
 }
 
 /** Every stored relation's table, then every native object of the law model on it: law columns, keys, checks and
@@ -476,6 +497,36 @@ const planNatives = (b: InstallBuilder, inline: Inline): ReadonlyArray<NativePla
 	): void => {
 		plans.push({ kind: "inlineKey", relation, named, object: "primaryKey", laws, key, gist })
 	}
+	/** The key column sets some foreign key references, which PostgreSQL holds by a UNIQUE constraint of every row
+	 * alone (transformFkeyCheckAttrs refuses a partial index), each by its KeyColumnSet. */
+	const referenced = new TupleSet<KeyTuple>()
+	for (const { object: f } of b.natives) {
+		if (f.kind === "ForeignKey") {
+			referenced.add(
+				keyTuple(
+					scalarKeySet(
+						f.target.name,
+						mapNonEmpty(f.pairs, (p) => p.target)
+					)
+				)
+			)
+		}
+	}
+	/**
+	 * Each law column NULL outside its guard, a selected side's term or a pred term, by its relation and identifier, of a
+	 * scalar type: a variant's column holds a composite, which `IS NOT NULL` holds false of wherever an attribute is NULL
+	 * (an arm's fields outside its arm) and which PostgreSQL proves no `IS NOT NULL` of from an equality (predtest.c,
+	 * a row's NullTest), so a key over one keeps its UNIQUE.
+	 */
+	const nullableColumns = new Set(
+		b.natives.flatMap(({ object: c }) =>
+			c.kind === "LawColumn" &&
+			c.value.kind === "guarded" &&
+			baseOf(c.field.type).carrier !== "variant"
+				? [`${c.relation.name}\u0000${c.column}`]
+				: []
+		)
+	)
 	for (const n of b.natives) {
 		if (n.namespace !== "constraint") {
 			continue
@@ -489,7 +540,8 @@ const planNatives = (b: InstallBuilder, inline: Inline): ReadonlyArray<NativePla
 			method: key.kind === "scalar" ? "btree" : "gist",
 			key,
 			columns,
-			unique: true
+			unique: true,
+			skipsNull: []
 		})
 		/** A key over the columns `columns`, some of which a law adds (`lawColumns`), created after those. */
 		const ownUnique = (
@@ -531,6 +583,45 @@ const planNatives = (b: InstallBuilder, inline: Inline): ReadonlyArray<NativePla
 				setUniqueBound(b, o.relation.name, o.columns)
 				const columns = mapNonEmpty(o.columns, (c) => nativeColumn(b, o.relation.name, c))
 				const lawColumns = lawColumnsAmong(o.columns)
+				const nullable = o.columns.filter(
+					(c) => c.kind === "law" && nullableColumns.has(`${o.relation.name}\u0000${c.column}`)
+				)
+				if (
+					isNonEmpty(lawColumns) &&
+					isNonEmpty(nullable) &&
+					!referenced.has(keyTuple(scalarKeySet(o.relation.name, o.columns)))
+				) {
+					plans.push({
+						kind: "nullSkippingUnique",
+						relation: o.relation.name,
+						named,
+						laws: o.lawIds,
+						key: {
+							...keyShape(scalarKeySet(o.relation.name, o.columns), o.columns),
+							skipsNull: nullable
+						},
+						lawColumns,
+						ddl: {
+							kind: "createIndex",
+							name,
+							table: b.names.relation(o.relation.name),
+							unique: true,
+							concurrently: false,
+							method: "btree",
+							keys: mapNonEmpty(columns, columnKey),
+							include: [],
+							where: [
+								and(
+									mapNonEmpty(nullable, (c) => ({
+										kind: "isNotNull" as const,
+										expr: tableCol(nativeColumn(b, o.relation.name, c))
+									}))
+								)
+							]
+						}
+					})
+					continue
+				}
 				if (isNonEmpty(lawColumns)) {
 					ownUnique(columns, o.columns, lawColumns)
 					continue
@@ -841,6 +932,20 @@ const addNatives = (
 					},
 					[b.table(p.relation), ...lawColumnsOf(p.relation, p.lawColumns)]
 				)
+				continue
+			}
+			case "nullSkippingUnique": {
+				const object = b.add(
+					{
+						kind: "uniqueIndex",
+						ident: b.qualifiedOf("index", p.relation, p.named),
+						ddl: [p.ddl],
+						reasons: lawReasons(p.laws),
+						phase: "structure"
+					},
+					[b.table(p.relation), ...lawColumnsOf(p.relation, p.lawColumns)]
+				)
+				keyIndexes.push({ ...p.key, object, role: "unique" })
 				continue
 			}
 			case "ownUnique": {

@@ -219,6 +219,7 @@ export const evaluate = (
 		case "equalsAny":
 		case "among":
 		case "isTrue":
+		case "isNotNull":
 		case "least":
 		case "negate":
 		case "not":

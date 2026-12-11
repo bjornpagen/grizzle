@@ -355,6 +355,7 @@ export class Transform {
 			case "collate":
 			case "negate":
 			case "not":
+			case "isNotNull":
 			case "isTrue":
 			case "complement":
 			case "lowerAscii": {
@@ -2324,6 +2325,7 @@ class Visit {
 			case "collate":
 			case "negate":
 			case "not":
+			case "isNotNull":
 			case "isTrue":
 			case "complement":
 			case "lowerAscii": {

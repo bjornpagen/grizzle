@@ -1443,6 +1443,14 @@ export const crossings: NonEmptyReadonlyArray<Crossing> = [
 		change:
 			"lane F-TRANSITION-3 replaced a statement's empty arm by the transition arm, every law over entered(R), step(R) or exited(R), which moved the record's type and no record: no consumer's committed record states empty(name, exited(R)), the one statement of the arm it replaced, since it landed at 0c281318 (metis, qti-pie and den state none): the record is unchanged",
 		step: unchanged
+	},
+	{
+		pin: "a66162eb7850e2a25404f1f1d1dd8f84c747ec61",
+		from: "14:d5ec5e498346d7b95b8a5bc3f3dc61b0f27b26871a0f69249151de2404f78176",
+		to: "14:e9f4d49095bca7186c7f08b1f6a41b04bdcff5bd592d6b13bd6a2996d2988fdf",
+		change:
+			"lane INDEX-BYTES recorded the columns an index holds no NULL entry of (physical/indexes/coverage.ts KeyedIndex `skipsNull`), a key's over law columns NULL outside a selection that no foreign key references, which serves only a request binding each by equality, which moved the record's type and no record: the index set is the snapshot's derived facts (SnapshotDerived `indexSet`), which generate writes again from its compile and no crossing restates",
+		step: unchanged
 	}
 ]
 

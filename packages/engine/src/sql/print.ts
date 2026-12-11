@@ -1133,6 +1133,8 @@ const expr = (e: Expr): Printed => {
 			return printedOf(`NOT ${wrap(expr(e.expr), "not")}`, "not")
 		case "isTrue":
 			return printedOf(`${wrap(expr(e.expr), "atom")} IS TRUE`, "is")
+		case "isNotNull":
+			return printedOf(`${wrap(expr(e.expr), "atom")} IS NOT NULL`, "is")
 		case "between": {
 			const keyword = e.not ? "NOT BETWEEN" : "BETWEEN"
 			const operand = (x: Expr): string => wrap(expr(x), "other")

@@ -5635,6 +5635,10 @@ const foldedConstant = (e: Expr): Fold => {
 			const v = foldedConstant(e.expr)
 			return v === open || v === unfoldable ? v : v === true
 		}
+		case "isNotNull": {
+			const v = foldedConstant(e.expr)
+			return v === open || v === unfoldable ? v : v !== null
+		}
 		case "and":
 			return connective(e.args.map(foldedConstant), false)
 		case "or":

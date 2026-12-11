@@ -843,12 +843,17 @@ const planOver = (
 		 * table's primary key, a head's or the sealed sessions', over its key's columns (physical/ddl/context.ts
 		 * KeyedTable). */
 		const installed: ReadonlyArray<
-			Omit<KeyIndex, "columns" | "name"> & {
+			Omit<KeyIndex, "columns" | "name" | "skipsNull"> & {
 				readonly name: InstalledName
 				readonly columns: ReadonlyArray<IndexColumn>
+				readonly skipsNull: ReadonlyArray<IndexColumn>
 			}
 		> = [
-			...keyIndexes.map((k) => ({ ...k, columns: k.columns.map(indexColumnOf) })),
+			...keyIndexes.map((k) => ({
+				...k,
+				columns: k.columns.map(indexColumnOf),
+				skipsNull: k.skipsNull.map(indexColumnOf)
+			})),
 			...b.indexedViews().flatMap((view) =>
 				view.uniqueIndexes.map((u) => ({
 					object: u.object,
@@ -857,7 +862,8 @@ const planOver = (
 					method: "btree" as const,
 					columns: u.columns.map((field): IndexColumn => ({ kind: "field", field })),
 					unique: true as const,
-					role: "unique" as const
+					role: "unique" as const,
+					skipsNull: []
 				}))
 			),
 			...b.keyedTables().map((keyed) => ({
@@ -867,7 +873,8 @@ const planOver = (
 				method: "btree" as const,
 				columns: keyed.key.map((field): IndexColumn => ({ kind: "field", field })),
 				unique: true as const,
-				role: "primary" as const
+				role: "primary" as const,
+				skipsNull: []
 			}))
 		]
 		/** Each key index's keys ascending under the default class, over every row. */
@@ -884,6 +891,7 @@ const planOver = (
 				})),
 				unique: true,
 				rows: everyRow,
+				skipsNull: k.skipsNull,
 				object: k.object,
 				requests: []
 			},
@@ -1085,6 +1093,7 @@ const planOver = (
 					keys: c.index.keys,
 					unique: c.index.unique,
 					rows: c.index.rows,
+					skipsNull: c.index.skipsNull,
 					standing: c.standing,
 					ref: refOf(c.index)
 				}
@@ -1373,7 +1382,8 @@ const createIndex = (
 		method,
 		keys,
 		unique: false,
-		rows: indexRowsOf(request)
+		rows: indexRowsOf(request),
+		skipsNull: []
 	}
 	const filtered = [
 		...new Set(

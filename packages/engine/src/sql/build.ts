@@ -160,6 +160,7 @@ export const typeAsWritten = (
 		case "and":
 		case "or":
 		case "not":
+		case "isNotNull":
 		case "isTrue":
 		case "between":
 		case "inList":

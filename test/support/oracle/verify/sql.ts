@@ -746,6 +746,11 @@ class StatementAuditor {
 					this.expr(e.expr, absorbing(ctx, "notTrue"))
 				})
 				return
+			case "isNotNull":
+				this.at("expr", () => {
+					this.expr(e.expr, absorbing(ctx, "null"))
+				})
+				return
 			case "negate":
 			case "not":
 			case "complement":
@@ -3146,6 +3151,7 @@ const isInt4Constant = (text: string): boolean => {
 type StatementShape =
 	| "createTable"
 	| "alterTable"
+	| "uniqueIndex"
 	| "domain"
 	| "settings"
 	| "function"
@@ -3173,6 +3179,9 @@ export const statementShape = (tokens: ReadonlyArray<Token>): Exclude<StatementS
 	}
 	if (w(0) === "ALTER" && w(1) === "TABLE") {
 		return "alterTable"
+	}
+	if (w(0) === "CREATE" && w(1) === "UNIQUE" && w(2) === "INDEX") {
+		return "uniqueIndex"
 	}
 	if ((w(0) === "CREATE" || w(0) === "ALTER") && w(1) === "DOMAIN") {
 		return "domain"
@@ -3287,6 +3296,21 @@ const isDomainNullTest = (
 	isPunct(tokens[i - 6], "(") &&
 	isWord(tokens[i - 7], "CHECK") &&
 	isDomainCheck(tokens, i - 7)
+
+/**
+ * Whether NULL at `i` ends a null-skipping key's predicate conjunct, `"<column>" IS NOT NULL` in a CREATE UNIQUE INDEX:
+ * a key over a law column NULL outside its selection holds no entry for a row NULL there (physical/ddl/tables.ts
+ * KeyIndex `skipsNull`), the one null test a unique index's predicate states.
+ */
+const isNullSkippingKeyTest = (
+	tokens: ReadonlyArray<Token>,
+	i: number,
+	shape: StatementShape
+): boolean =>
+	shape === "uniqueIndex" &&
+	isWord(tokens[i - 1], "NOT") &&
+	isWord(tokens[i - 2], "IS") &&
+	tokens[i - 3]?.kind === "quotedIdent"
 
 /**
  * Whether NULL at `i` ends a column constraint NOT NULL: in table DDL, at the column-definition level (inside the
@@ -3702,7 +3726,8 @@ class TextAuditor {
 				if (
 					!isColumnNotNull(tokens, depths, i, shape) &&
 					!isSessionTableNotNull(tokens, depths, i, shape) &&
-					!isDomainNullTest(tokens, i, shape)
+					!isDomainNullTest(tokens, i, shape) &&
+					!isNullSkippingKeyTest(tokens, i, shape)
 				) {
 					this.report("null", t.start, "NULL")
 				}
