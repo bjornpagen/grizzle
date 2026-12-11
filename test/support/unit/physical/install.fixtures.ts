@@ -401,7 +401,6 @@ const createdNames = (statement: ManifestStatement): ReadonlyArray<ResolvedName>
 		case "createIndex":
 			return [objectName("relation", { schema: statement.table.schema, name: statement.name })]
 		case "createConstant":
-		case "stubConstant":
 		case "createFunction":
 		case "createDeclaredFunction":
 			return [objectName("function", statement.name)]
@@ -465,7 +464,6 @@ const rolesNamed = (statement: ManifestStatement): ReadonlyArray<string> => {
 		case "createRowType":
 		case "createIndex":
 		case "createConstant":
-		case "stubConstant":
 		case "createFunction":
 		case "createDeclaredFunction":
 		case "createRole":

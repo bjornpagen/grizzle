@@ -3276,10 +3276,28 @@ export interface PackConstant {
  */
 export type CreateConstant = PlainConstant | LibraryConstant
 
-/** A constant that states no NULL behaviour: a closed relation's, a roster's or a dictionary's, or a row function. */
-export interface PlainConstant {
+/**
+ * A constant that states no NULL behaviour, by its body's language (ConstantLanguage): an SQL one, a closed relation's,
+ * a roster's or a dictionary's, whose body PostgreSQL parses and stores as a tree (pg_proc.prosqlbody); or a PL/pgSQL
+ * one, a row function, whose body PostgreSQL stores as its text (pg_proc.prosrc).
+ */
+export type PlainConstant = SqlConstant | PlConstant
+
+/** An SQL constant: `LANGUAGE sql … RETURN <body>`, its body a tree PostgreSQL parsed (pg_proc.prosqlbody). */
+export interface SqlConstant {
 	readonly kind: "createConstant"
-	readonly language: ConstantLanguage
+	readonly language: "sql"
+	readonly name: ObjectName
+	readonly params: ReadonlyArray<FunctionParam>
+	readonly returns: TypeRef
+	readonly body: Expr
+}
+
+/** A PL/pgSQL constant, a row function: `LANGUAGE plpgsql … AS $$BEGIN RETURN <body>; END$$`, its body the text
+ * PostgreSQL stores (pg_proc.prosrc, sql/print.ts constantSource). */
+export interface PlConstant {
+	readonly kind: "createConstant"
+	readonly language: "plpgsql"
 	readonly name: ObjectName
 	readonly params: ReadonlyArray<FunctionParam>
 	readonly returns: TypeRef
@@ -3291,8 +3309,7 @@ export interface PlainConstant {
  * holds, NULL wherever an argument is NULL, which PostgreSQL returns without running the body and folds where it plans
  * a call of a NULL argument; it is exactly where the host term over it is strict (library.ts strictOf).
  */
-export interface LibraryConstant extends PlainConstant {
-	readonly language: "sql"
+export interface LibraryConstant extends SqlConstant {
 	readonly strict: boolean
 }
 
@@ -3321,22 +3338,20 @@ export type NamedDefinition =
 	| { readonly kind: "rowType"; readonly attributes: NonEmptyReadonlyArray<ColumnDefinition> }
 
 /**
- * CREATE FUNCTION <name>(<params>) RETURNS <type> <language's clauses> RETURN NULL::<type>: a constant as the drift
- * check replays it from its record (deploy/snapshot/recorded.ts RecordedConstant), which holds its header alone, its
- * body in the committed migration that created it. The function is the constant's but for its value, NULL of its
- * result type, the one value every type holds whatever it refines: the replay may run it, since PostgreSQL evaluates an
- * IMMUTABLE call of no argument where it plans a stored generation, an index's expression or predicate, or a default
- * it stores (a generated set field whose term reads no column is the call of a row function of no parameter), and
- * every check it meets there admits NULL. A domain grizzle creates carries no NOT NULL and holds each of its CHECKs as
- * `VALUE IS NOT DISTINCT FROM NULL OR (<predicate>) IS TRUE` (CreateDomain, DomainConstraint), so NULL passes it before its predicate
- * reads any other constant; a strict operator or function over NULL returns NULL without raising; and the replay
- * writes no row, so no table's CHECK or NOT NULL is evaluated. Where the constant's value read back, as an empty bit
- * string, a domain's CHECK over a constant of another width raised (22026). The language's clauses are the constant's
- * own, as the drift check describes it by them.
+ * CREATE FUNCTION <name>(<params>) RETURNS <type> LANGUAGE plpgsql <a constant's clauses> AS $$BEGIN RETURN NULL::<type>;
+ * END$$: a PL/pgSQL constant as the drift check replays it from its record (deploy/snapshot/recorded.ts
+ * RecordedConstant), which holds its header and its source's digest, its body in the committed migration that created
+ * it. The function is the constant's but for its value, NULL of its result type, the one value every type holds whatever
+ * it refines: the replay may run it, since PostgreSQL evaluates an IMMUTABLE call where it plans a stored generation, an
+ * index's expression or predicate, or a default it stores, and every check it meets there admits NULL. A domain grizzle
+ * creates carries no NOT NULL and holds each of its CHECKs as `VALUE IS NOT DISTINCT FROM NULL OR (<predicate>) IS
+ * TRUE` (CreateDomain, DomainConstraint), so NULL passes it before its predicate reads any other constant; a strict
+ * operator or function over NULL returns NULL without raising; and the replay writes no row, so no table's CHECK or NOT
+ * NULL is evaluated. The clauses are the constant's own, as the drift check describes it by its header.
  */
 export interface StubConstant {
 	readonly kind: "stubConstant"
-	readonly language: ConstantLanguage
+	readonly language: "plpgsql"
 	readonly name: ObjectName
 	readonly params: ReadonlyArray<FunctionParam>
 	readonly returns: TypeRef
@@ -3631,7 +3646,6 @@ export type ManifestStatement =
 					| "createTable"
 					| "createDomain"
 					| "createConstant"
-					| "stubConstant"
 					| "packConstant"
 					| "createIndex"
 					| "createStoredTable"

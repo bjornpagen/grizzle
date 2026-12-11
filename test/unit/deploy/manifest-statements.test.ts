@@ -6,7 +6,7 @@
  *
  * - **Property:** each schema drafted fresh, manifestStatements admits its manifest: its objects are the manifest's, in
  *   install order, each with its recorded statements as the drift check replays them (snapshot/recorded.ts
- *   replayedStatement), and its statements are theirs, then the PUBLIC revokes, the logins' defaults and the comments,
+ *   replayedStatement), and its statements are the ones it records whole (wholeStatements), then the PUBLIC revokes, the logins' defaults and the comments,
  *   each as the manifest records it.
  * - **Oracle:** specification: the manifest's own statements read off the snapshot, compared by canonical text
  *   (core/canonical.ts canonicalTextOf).
@@ -22,7 +22,7 @@ import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
 import { canonicalTextOf } from "#compiler/core/canonical.ts"
 import { manifestStatements } from "#compiler/deploy/admission/manifest.ts"
-import { replayedStatement } from "#compiler/deploy/snapshot/recorded.ts"
+import { replayedStatement, wholeStatements } from "#compiler/deploy/snapshot/recorded.ts"
 import { roleDefaultStatements } from "#compiler/ir/products.ts"
 import { firstCodes } from "#test/support/compile.ts"
 import { atName } from "#test/support/kernel/naming.ts"
@@ -90,12 +90,12 @@ export const manifestAdmissionAdmitsEveryManifestADraftWritesEachStatementAsItse
 				assert.equal(
 					canonicalTextOf(admitted.statements),
 					canonicalTextOf([
-						...Arr.flatMap(objects, (o) => o.statements),
+						...Arr.flatMap(manifest.objects, (o) => wholeStatements(o.ddl)),
 						...manifest.publicRevokes,
 						...roleDefaultStatements(manifest.roleDefaults),
 						...manifest.comments
 					]),
-					"the objects' statements, then the PUBLIC revokes, the logins' defaults and the comments"
+					"the objects' statements recorded whole, then the PUBLIC revokes, the logins' defaults and the comments"
 				)
 				for (const s of admitted.statements) {
 					c.note("a statement admitted as itself")

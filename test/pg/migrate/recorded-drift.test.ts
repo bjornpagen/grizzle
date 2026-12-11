@@ -116,7 +116,10 @@ export const recordedDrift = property.exhaust(caseSpace, {
 							[edit.function.schema, edit.function.name]
 						)
 						yield* substrate.admin.query(
-							editedDefinition(String(defined(definition?.[0], "the function's definition"))),
+							editedDefinition(
+								String(defined(definition?.[0], "the function's definition")),
+								"text"
+							),
 							[]
 						)
 						const failure = yield* refusal(m.reapply)
@@ -251,7 +254,7 @@ export const recordedDrift = property.exhaust(caseSpace, {
 		},
 		{
 			file: "packages/grizzle/src/adapter/admission/drift.ts",
-			original: '\t\t\t\t\t\t\t\tresult: plpgsqlHeader(p.col("oid"), p.col("prosrc"))',
+			original: '\t\t\t\t\t\t\t\tresult: textBodyHeader(p.col("oid"), p.col("prosrc"))',
 			replacement: '\t\t\t\t\t\t\t\tresult: C.catalogCall("pg_get_functiondef", [p.col("oid")])',
 			why: "A PL/pgSQL function is described by its definition whole, its stub's body against the installed one's, so every migrated database drifts."
 		},

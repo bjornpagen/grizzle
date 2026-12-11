@@ -2045,6 +2045,9 @@ const withColumns = (
 		case "recordedFunction":
 		case "recordedDeclaredFunction":
 		case "recordedConstant":
+		case "crossedConstant":
+		case "createConstant":
+		case "packConstant":
 		case "handOverFunction":
 		case "createRowType":
 		case "revokeConnect":
@@ -2112,6 +2115,8 @@ const withRoles = (s: WholeStatement, roles: ReadonlyMap<string, string>): Whole
 		case "createJudgeMarker":
 		case "createTransitionTrigger":
 		case "createExtension":
+		case "createConstant":
+		case "packConstant":
 			return s
 	}
 }
@@ -2237,8 +2242,7 @@ const manifestUnderRoles = (
 		s.kind === "createFunction" ||
 		s.kind === "createDeclaredFunction" ||
 		s.kind === "createConstant" ||
-		s.kind === "packConstant" ||
-		s.kind === "stubConstant"
+		s.kind === "packConstant"
 			? s
 			: withRoles(s, roles)
 	const renamedIn = (list: ReadonlyArray<ManifestStatement>): ReadonlyArray<ManifestStatement> =>
@@ -2251,7 +2255,8 @@ const manifestUnderRoles = (
 			ddl: o.ddl.map((s) =>
 				s.kind === "recordedFunction" ||
 				s.kind === "recordedDeclaredFunction" ||
-				s.kind === "recordedConstant"
+				s.kind === "recordedConstant" ||
+				s.kind === "crossedConstant"
 					? s
 					: withRoles(s, roles)
 			),

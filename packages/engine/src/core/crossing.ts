@@ -989,6 +989,18 @@ const clockInlined = everyNode((node) => {
 	}
 })
 
+/**
+ * Each recorded constant of a format before constants' bodies were recorded, `{ header, reach }` with no source, is a
+ * crossed constant (deploy/snapshot/recorded.ts CrossedConstant) of the same header and reach: all that record states
+ * of it, its body being only in the committed migration file that created it. A constant recorded with its source's
+ * digest, or whole, is this format's and stands.
+ */
+const constantsByBody = everyNode((node) =>
+	node["kind"] !== "recordedConstant" || Object.hasOwn(node, "source")
+		? node
+		: { kind: "crossedConstant", header: node["header"], reach: node["reach"] }
+)
+
 export const metaFormat = "14:63b5fde77202bd8e906d31f65a3b9b12ad4a1e58626a989a6eb3b45091cf6cd5"
 
 export const crossings: NonEmptyReadonlyArray<Crossing> = [
@@ -1415,6 +1427,14 @@ export const crossings: NonEmptyReadonlyArray<Crossing> = [
 		change:
 			"lane TOAST-LZ4 stated each column's TOAST compression (sql/ast.ts ColumnDef `compression`, ColumnCompression), lz4 on every column of a type PostgreSQL may compress, where every column took the writing session's default_toast_compression: each recorded column states default, attcompression '\\0', as its installation holds it",
 		step: compressionsStated
+	},
+	{
+		pin: "4a0b0b0bda7b5782413f3d221360ed877e5d84d6",
+		from: "14:01c22350529069d49fd10623140bbb980df37220f4d7889561325d67f3475915",
+		to: "14:cf1725a668e9942f626f4af31f29b877acf605ae51eb2eb876d52260ad94b8d0",
+		change:
+			"lane DRIFT-FN recorded every function by the form PostgreSQL stores its body in, so the drift check holds every installed function's body: an SQL constant and a literal pack whole (their RETURN bodies), a PL/pgSQL constant by its header and its source's digest (deploy/snapshot/recorded.ts RecordedConstant `source`), where a constant was recorded by its header alone; a recorded constant of no source is a crossed constant (CrossedConstant), its header and reach, which the draft holds to its target's signature",
+		step: constantsByBody
 	}
 ]
 

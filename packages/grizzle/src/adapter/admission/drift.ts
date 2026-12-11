@@ -97,10 +97,10 @@ import type {
 	GraphIdent,
 	InstallationNames,
 	InstalledRoleTooLong,
-	ManifestStatement,
 	ProofStatements,
 	RecordedSource,
 	ReplayedObject,
+	ReplayedStatement,
 	VariableFault
 } from "#compiler/plan/migration.ts"
 import type { DeploySnapshot, LedgerState } from "#compiler/plan/serve.ts"
@@ -129,20 +129,17 @@ import type { DeploySnapshot, LedgerState } from "#compiler/plan/serve.ts"
  * column list are read so that the attribute order a migrated table differs from a fresh one by never enters a
  * description: columns are keyed by name, and statistics columns listed by name.
  *
- * An IMMUTABLE function of a parsed SQL body is one of the installation's constants (a roster's names, a closed
- * relation's packed cells): a constant is named by its content's digest, so its key already says what it holds,
- * and it is described by its owner and its result type alone, never by its body, which for a closed relation runs to
- * many kilobytes. A constant the snapshot names is installed or missing by its key; one only the database holds, as a
- * migration that did not drop a replaced constant leaves, is unexpected by its key.
- *
- * The snapshot records a PL/pgSQL function, a declared function and a constant by its header alone, a function with
- * the digest of its source (snapshot/recorded.ts), so the replay creates each with a stub body (replayedStatement): a
- * constant is described as above, and a function of a string body, PL/pgSQL or a declared one's, by its definition's
- * header alone (plpgsqlHeader), its owner among it, its source held apart to the record's digest, the SHA-256 of
- * pg_proc.prosrc (sourcesQuery). A declared function's row types are relations of kind c, each described with its
- * attributes as a table is with its columns. A source that differs is reported with both
- * digests and the committed migration statement that last defines the function (definitionOf), the text to compare
- * the installed one with.
+ * Every function is described whole, by the form PostgreSQL stores its body in, never by what grizzle made it for. A
+ * function whose body PostgreSQL parses (pg_proc.prosqlbody: an SQL constant, a literal pack, a world function) the
+ * snapshot records whole, the replay creates whole, and the check describes by its whole definition
+ * (pg_get_functiondef). A function whose body PostgreSQL stores as text (pg_proc.prosrc: a PL/pgSQL function, a
+ * declared function, a PL/pgSQL constant) the snapshot records by its header and the digest of its source
+ * (snapshot/recorded.ts), the replay creates with a stub body (replayedStatement), and the check describes by its
+ * definition's header (textBodyHeader), its owner among it, its source held apart to the record's digest, the SHA-256 of
+ * pg_proc.prosrc (sourcesQuery). So a hand edit of any function's body moves its definition or its source's digest. A
+ * declared function's row types are relations of kind c, each described with its attributes as a table is with its
+ * columns. A source that differs is reported with both digests and the committed migration statement that last defines
+ * the function (definitionOf), the text to compare the installed one with.
  *
  * The scratch name is `grizzle_admission_` and 24 hex digits of the schema name's SHA-256: lower case, no keyword, so
  * PostgreSQL never quotes it, and a description of the scratch schema reads as the installed schema's once each
@@ -182,7 +179,7 @@ export type DriftMismatch =
 			readonly installed: string
 	  }
 	| {
-			/** A PL/pgSQL function whose installed source is not the one the snapshot records: the record's digest, the
+			/** A function of a text body whose installed source is not the one the snapshot records: the record's digest, the
 			 * installed source's, and the committed statement that last defines the function. */
 			readonly kind: "source"
 			readonly function: ObjectName
@@ -517,15 +514,15 @@ const notExtensionMember = (
 }
 
 /**
- * Whether a function's body is a string, its source `prosrc` (pg_proc.prosrc): a PL/pgSQL function's, and a declared
- * function's of either language, each its text. A constant and a writable entry's world function have an SQL body
- * PostgreSQL parsed, `RETURN <expr>`, which it stores in prosqlbody, its prosrc empty (functioncmds.c
- * interpret_AS_clause).
+ * Whether a function's body is a string, its source `prosrc` (pg_proc.prosrc): a PL/pgSQL function's, a declared
+ * function's of either language and a PL/pgSQL constant's, each its text. An SQL constant, a literal pack and a writable
+ * entry's world function have an SQL body PostgreSQL parsed, `RETURN <expr>`, which it stores in prosqlbody, its prosrc
+ * empty (functioncmds.c interpret_AS_clause).
  */
 const stringBodied = (prosrc: C.CatalogExpr): C.CatalogExpr => C.ne(prosrc, C.text(""))
 
 /**
- * A PL/pgSQL function's definition as PostgreSQL deparses it (pg_get_functiondef), its header alone: the definition is
+ * A function's definition of a text body as PostgreSQL deparses it (pg_get_functiondef), its header alone: the definition is
  * its header, `AS `, its source between two dollar-quote tags and a line feed, the tag `$function` and an `x` for each
  * time the source holds one shorter, then `$` (ruleutils.c pg_get_functiondef), so the header is the definition but its
  * last `length(source) + 2 × tag + 1` characters, the tag's length found from the definition's end, where the reversed
@@ -533,7 +530,7 @@ const stringBodied = (prosrc: C.CatalogExpr): C.CatalogExpr => C.ne(prosrc, C.te
  * schema (snapshot/recorded.ts replayedStatement) and the installed function so describe their headers alike, and the
  * source is judged by its digest apart (sourcesQuery).
  */
-const plpgsqlHeader = (oid: C.CatalogExpr, source: C.CatalogExpr): C.CatalogExpr => {
+const textBodyHeader = (oid: C.CatalogExpr, source: C.CatalogExpr): C.CatalogExpr => {
 	const definition = (): C.CatalogExpr => C.catalogCall("pg_get_functiondef", [oid])
 	const tag = C.plus(
 		C.catalogCall("strpos", [C.catalogCall("reverse", [definition()]), C.text("noitcnuf$")]),
@@ -1281,23 +1278,13 @@ const descriptionRead = (): { readonly select: C.CatalogSelect; readonly advice:
 							[
 								{
 									when: C.and([
-										C.eq(p.col("provolatile"), C.letter("i")),
-										C.not(stringBodied(p.col("prosrc")))
-									]),
-									result: labelled(
-										"constant returning ",
-										C.catalogCall("format_type", [p.col("prorettype"), C.literal(-1n, "integer")])
-									)
-								},
-								{
-									when: C.and([
 										C.eq(p.col("prokind"), C.letter("f")),
 										stringBodied(p.col("prosrc"))
 									]),
-									result: plpgsqlHeader(p.col("oid"), p.col("prosrc"))
+									result: textBodyHeader(p.col("oid"), p.col("prosrc"))
 								},
 								{
-									when: C.inList(p.col("prokind"), C.letters(["f", "p"])),
+									when: C.inList(p.col("prokind"), C.letters(["f", "p", "w"])),
 									result: C.catalogCall("pg_get_functiondef", [p.col("oid")])
 								}
 							],
@@ -1444,7 +1431,7 @@ export const descriptions: CatalogQuery<Fact> = {
 }
 
 /**
- * Every PL/pgSQL function of the schemas $1 names, as three text columns: its schema, its name, and its source's digest,
+ * Every function of a text body (stringBodied) of the schemas $1 names, as three text columns: its schema, its name, and its source's digest,
  * the SHA-256 of pg_proc.prosrc's UTF-8, in lowercase hex, which the snapshot records of each (snapshot/recorded.ts
  * SourceDigest).
  */
@@ -1486,7 +1473,7 @@ const sourcesQuery: CatalogQuery<readonly [string, string, string]> = (() => {
 
 /**
  * Each recorded source that the installed function of its name does not hold: where the installed schema holds exactly
- * one PL/pgSQL function of the name, its source's digest is the record's. One it lacks, or holds twice over, is a
+ * one function of a text body of the name, its source's digest is the record's. One it lacks, or holds twice over, is a
  * missing or unexpected function the descriptions find by its key.
  */
 const sourceMismatches = (
@@ -1685,7 +1672,7 @@ const scratchHooks = (scratchOf: ReadonlyMap<string, TypeSchema>): AstHooks => {
  * role, a membership, a grant, a default privilege, a database default, an extension, a comment or a query.
  */
 const inScratch = (
-	s: ManifestStatement,
+	s: ReplayedStatement,
 	scratchOf: ReadonlyMap<string, TypeSchema>
 ): ReadonlyArray<SqlStatement> => {
 	const hooks = scratchHooks(scratchOf)

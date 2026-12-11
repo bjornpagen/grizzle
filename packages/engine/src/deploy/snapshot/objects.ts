@@ -4,8 +4,8 @@ import { malformedArtifact } from "#compiler/core/errors.ts"
 import { admittedIdentifier } from "#compiler/core/identity.ts"
 import type { Identifier } from "#compiler/core/ids.ts"
 import {
-	type ConstantHeader,
-	constantHeader,
+	type ConstantSignature,
+	constantSignature,
 	type DeclaredHeader,
 	declaredHeader,
 	type FunctionHeader,
@@ -98,7 +98,7 @@ export type Installed<O extends AnyObject = ManifestObject> =
 	| {
 			readonly kind: "constant"
 			readonly object: O
-			readonly create: ConstantHeader
+			readonly create: ConstantSignature
 	  }
 	| {
 			readonly kind: "domain"
@@ -308,15 +308,17 @@ export type DecoderLogin =
 	| { readonly kind: "decoder"; readonly login: Identifier<"liveSource"> }
 	| { readonly kind: "none" }
 
-/** The header of the constant statement `ddl` leads with, the compile's CREATE FUNCTION or literal pack's or the record's
+/** The signature of the constant statement `ddl` leads with, the compile's CREATE FUNCTION or literal pack's or the record's
  * own; none for any other statement, or none. */
-const constantHeaderOf = (ddl: ObjectDdl): ConstantHeader | undefined => {
+const constantSignatureOf = (ddl: ObjectDdl): ConstantSignature | undefined => {
 	const [s] = ddl
 	return s?.kind === "createConstant" || s?.kind === "packConstant"
-		? constantHeader(s)
+		? constantSignature(s)
 		: s?.kind === "recordedConstant"
-			? s.header
-			: undefined
+			? constantSignature(s.header)
+			: s?.kind === "crossedConstant"
+				? s.header
+				: undefined
 }
 
 /** The header of the PL/pgSQL function statement `ddl` leads with, the compile's CREATE FUNCTION's or the record's
@@ -364,7 +366,7 @@ export const installed = <O extends AnyObject>(o: O): Installed<O> => {
 				? { kind: o.kind, object: o, create: s }
 				: malformed("a CREATE TABLE")
 		case "constant": {
-			const header = constantHeaderOf(o.ddl)
+			const header = constantSignatureOf(o.ddl)
 			return header !== undefined && o.ddl.slice(1).every((r) => r.kind === "revoke")
 				? { kind: o.kind, object: o, create: header }
 				: malformed("a constant's CREATE FUNCTION or hex literal, then its revokes")

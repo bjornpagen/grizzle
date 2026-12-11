@@ -99,7 +99,7 @@ import {
 	refuseObject
 } from "#compiler/deploy/snapshot/objects.ts"
 import {
-	type ConstantHeader,
+	type ConstantSignature,
 	type DeclaredHeader,
 	type FunctionHeader,
 	type RecordedManifest,
@@ -2954,14 +2954,19 @@ class Differ {
 	 * reads it, the previous one dropped once nothing reads it (publish.removed). A function is never replaced in place,
 	 * because a domain's planned check keeps the constant it folded. A constant of one name whose statement is another's,
 	 * its hex literal or its comment's count and digest, is a snapshot whose name does not digest its content: every
-	 * constant has one statement, so equal content prints alike. */
+	 * constant has one statement, so equal content prints alike. A crossed constant (snapshot/recorded.ts
+	 * CrossedConstant), whose record held no body, is held to the target's signature, all its record states. */
 	constantObject(v: Installed & { readonly kind: "constant" }, before: Prior): void {
 		if (before === "anew") {
 			this.sql("setup", v.object.ddl)
 			return
 		}
 		const was = installed(before)
-		if (was.kind !== "constant" || !sameRecord(before, v.object)) {
+		const held =
+			before.ddl[0]?.kind === "crossedConstant"
+				? was.kind === "constant" && canonicalEquals(was.create, v.create)
+				: was.kind === "constant" && sameRecord(before, v.object)
+		if (!held) {
 			refuseObject(before.ident, "a constant whose name digests what it installs")
 		}
 	}
@@ -5434,7 +5439,7 @@ const schemaOf = (o: AnyObject): string => {
 }
 
 /** A constant's signature: its name and its parameters' types, none for a packed constant, which takes none. */
-const constantName = (c: ConstantHeader): FunctionName => ({
+const constantName = (c: ConstantSignature): FunctionName => ({
 	...c.name,
 	args: c.params.map((p) => p.type)
 })

@@ -49,6 +49,7 @@ import {
 	type ContextClaims,
 	type ContextSource,
 	type ConstantDefinition,
+	type PlConstant,
 	type CreateConstant,
 	type CreateDeclaredFunction,
 	type CreateDomain,
@@ -2829,16 +2830,23 @@ const constantLines = (definition: ConstantDefinition): NonEmptyReadonlyArray<st
 				`RETURN ${exprText(definition.body)}`
 			]
 		case "plpgsql":
-			return [
-				signature,
-				plannedConstantClauses,
-				...quoted(
-					"AS",
-					blockLines({ declare: [], body: [{ kind: "return", value: definition.body }] })
-				)
-			]
+			return [signature, plannedConstantClauses, ...quoted("AS", constantBlockLines(definition))]
 	}
 }
+
+/** A PL/pgSQL constant's body, line by line: one block of one RETURN of its value. */
+const constantBlockLines = (definition: Pick<PlConstant, "body">): ReadonlyArray<string> =>
+	blockLines({ declare: [], body: [{ kind: "return", value: definition.body }] })
+
+/**
+ * The source PostgreSQL stores of a PL/pgSQL constant this printer writes, its pg_proc.prosrc: as a PL/pgSQL function's
+ * (functionSource), a line feed, its body's lines as its CREATE FUNCTION writes them between its dollar quotes
+ * (constantLines), each placeholder spelled, and a line feed.
+ */
+export const constantSource = (c: PlConstant): string =>
+	`\n${constantBlockLines(c)
+		.map((line) => spelledText(line, new SpelledTypes()))
+		.join("\n")}\n`
 
 /**
  * The definition of an object grizzle names by it (sql/ast.ts NamedDefinition), as its CREATE prints it after every name the
@@ -2865,17 +2873,11 @@ export const printDefinition = (definition: NamedDefinition): string => {
 	}
 }
 
-/** A stub constant's CREATE FUNCTION (sql/ast.ts StubConstant): its head, its language's clauses and its NULL. */
+/** A stub constant's CREATE FUNCTION (sql/ast.ts StubConstant): its head, a PL/pgSQL constant's clauses and its NULL. */
 const writeStubConstant = (out: Lines, statement: StubConstant): void => {
 	out.line(constantHead("CREATE FUNCTION", statement.name, statement.params, statement.returns))
-	switch (statement.language) {
-		case "sql":
-			out.line(constantClauses)
-			return out.line(`RETURN ${stubValue(statement.returns)}`)
-		case "plpgsql":
-			out.line(plannedConstantClauses)
-			return quotedLines(out, "AS", ["BEGIN", `  RETURN ${stubValue(statement.returns)};`, "END"])
-	}
+	out.line(plannedConstantClauses)
+	quotedLines(out, "AS", ["BEGIN", `  RETURN ${stubValue(statement.returns)};`, "END"])
 }
 
 /** What a function returns, as its RETURNS clause spells it: a catalog type, or a set of one type's values. */

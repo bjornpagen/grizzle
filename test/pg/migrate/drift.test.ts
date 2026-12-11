@@ -7,8 +7,8 @@
  *   step with its facts written before each migration (test/support/pg/migrate/walk.ts). After the installation of a
  *   drawn step, a hand change drawn among what its schema holds (test/support/drift/hand-change.ts): TRUNCATE on a table granted
  *   to a role of the installation, the migration identity's default privilege of it on the schema's tables, an
- *   immutability guard disabled, a PL/pgSQL function's source edited, a stray constant created, or a policy naming a
- *   role over a column. Then each migration in turn, its fate for the hand change predicted from its drafted statements:
+ *   immutability guard disabled, a function's body edited (any function of the schema, a body PostgreSQL stores as
+ *   text or one it parses alike), a stray constant created, or a policy naming a role over a column. Then each migration in turn, its fate for the hand change predicted from its drafted statements:
  *   refused, PostgreSQL's refusal of the statement that changes a column the policy reads or drops a role a
  *   privilege, a default privilege or a policy depends on, by its SQLSTATE, after which the hand change is repaired
  *   (as the files that committed before the refusal left it) and the migration, run again, applies; healed, a statement dropping or creating again what the
@@ -21,13 +21,16 @@
  * - **Oracle:** specification: each arm's fate by statement (hand-change.ts fateOf) and its facts (changeFacts); and
  *   PostgreSQL, through its refusals, its catalog and the rows it reads back.
  * - **Features:** each arm surviving, a hand change refused, healed, and named after two migrations.
+ * - **Kept:** a walk whose installation holds a text's NFC row function, a PL/pgSQL constant, whose body is edited by
+ *   hand: red at 5dd7840e, which installed it, to this fix, its record holding no source digest.
  * - **Kills:** the drift check reporting no privilege of a role, no default privilege, no disabled trigger, or no
- *   policy fact of a role.
+ *   policy fact of a role; holding no PL/pgSQL constant's source to its digest; describing a function of a parsed body
+ *   by less than its whole definition.
  */
 
 import type { Pending } from "@bjornpagen/testing/features"
 import { followed, steered } from "@bjornpagen/testing/gen"
-import { type Case, property } from "@bjornpagen/testing/property"
+import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Effect, type Option } from "effect"
 import {
 	type DriftFeature,
@@ -58,7 +61,16 @@ export const driftAcrossMigrations = property.explore(
 			kind: "specification",
 			name: "each change's fate by the statements its migration drafts and the facts the drift check names of it, exactly; PostgreSQL's refusals, a fresh install's catalog and the carried rows after the change no longer holds"
 		},
-		kept: [],
+		kept: [
+			{
+				token: ReplayToken(
+					"test/pg/migrate/drift.test.ts#driftAcrossMigrations:-:0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.1.1.1.0.1.1.0.0.0.0.0.0.0.1.0.0.1.1.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.1.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.pa8.uca.0"
+				),
+				reason:
+					"A text column's NFC CHECK calls its row function, a PL/pgSQL constant (physical/ddl/row-functions.ts), and its body edited by hand survives the next migration: the record held a constant by its header alone and the drift check held no PL/pgSQL constant's source to a digest, so the migration applied clean (red from 5dd7840e, which installed the row function); every function is recorded by the form PostgreSQL stores its body in, a PL/pgSQL constant with its source's digest (deploy/snapshot/recorded.ts RecordedConstant)",
+				since: "2026-12-11"
+			}
+		],
 		kills: [
 			{
 				file: "packages/grizzle/src/adapter/admission/drift.ts",
@@ -85,6 +97,19 @@ export const driftAcrossMigrations = property.explore(
 					'\t\t\t\t\t\t\tfact: { kind: "policy", role: r.role, policy: d.policy.name, table: d.policy.table }\n',
 				replacement: '\t\t\t\t\t\t\tfact: { kind: "role", role: r.role }\n',
 				why: "A policy naming a role is reported as the role itself, so the report no longer says which policy on which table acts for it."
+			},
+			{
+				file: "packages/engine/src/deploy/admission/manifest.ts",
+				original:
+					'\t\t\ts.kind === "recordedDeclaredFunction" ||\n\t\t\ts.kind === "recordedConstant"\n',
+				replacement: '\t\t\ts.kind === "recordedDeclaredFunction"\n',
+				why: "A PL/pgSQL constant's source is held to no digest, so a row function's body edited by hand is admitted."
+			},
+			{
+				file: "packages/grizzle/src/adapter/admission/drift.ts",
+				original: '\t\t\t\t\t\t\t\t\tresult: C.catalogCall("pg_get_functiondef", [p.col("oid")])',
+				replacement: '\t\t\t\t\t\t\t\t\tresult: C.text("parsed")',
+				why: "A function of a parsed body, an SQL constant, a literal pack or a world function, is described by its kind alone, so its body edited by hand is admitted."
 			}
 		]
 	}

@@ -13,8 +13,9 @@
  *   tgenabled). This is the one module whose SQL text names DISABLE TRIGGER: the toolchain's lint
  *   (testing/no-trigger-switch) refuses it, and session_replication_role, the same switch, in every other test source,
  *   so no fixture lifts a guard or a capture by them, and a state no production path reaches stays unwritable.
- * - `function source`: a PL/pgSQL function of the schema created again with a comment line added to its source, under
- *   its own header.
+ * - `function body`: a function of the schema, of any language and body, created again under its own header with its
+ *   body edited: a body PostgreSQL stores as text (pg_proc.prosrc) with a comment line added before it, a body it parses
+ *   (pg_proc.prosqlbody, `RETURN <expr>`) returning COALESCE(<expr>, NULL), the same value.
  * - `constant`: a constant function the snapshot does not name created in the schema.
  * - `policy`: a permissive policy on a table of the schema naming a role of the installation, whose predicate reads a
  *   column of the table, which PostgreSQL then refuses to drop or retype under it (2BP01, 0A000).
@@ -40,7 +41,7 @@ export const handChangeKinds = [
 	"grant",
 	"default",
 	"disabled trigger",
-	"function source",
+	"function body",
 	"constant",
 	"policy"
 ] as const
@@ -60,8 +61,10 @@ export type HandChange =
 	  }
 	| { readonly kind: "disabled trigger"; readonly table: ObjectName; readonly trigger: string }
 	| {
-			readonly kind: "function source"
+			readonly kind: "function body"
 			readonly function: ObjectName
+			/** The form PostgreSQL stores its body in: text (pg_proc.prosrc) or parsed (pg_proc.prosqlbody). */
+			readonly body: FunctionBody
 			/** Its definition as PostgreSQL deparses it where the hand change was made: what the repair creates again. */
 			readonly definition: string
 	  }
@@ -111,30 +114,50 @@ const rolesQuery =
 const triggersQuery =
 	"SELECT c.relname::text, t.tgname::text FROM pg_catalog.pg_trigger AS t JOIN pg_catalog.pg_class AS c ON c.oid = t.tgrelid JOIN pg_catalog.pg_namespace AS n ON n.oid = c.relnamespace WHERE n.nspname = $1::text AND t.tgname = ANY ($2::text[]) AND t.tgenabled = 'O' ORDER BY 1, 2"
 
-/** The PL/pgSQL functions of `schema` with their definitions, by name. */
-const plpgsqlQuery =
-	"SELECT p.proname::text, pg_catalog.pg_get_functiondef(p.oid)::text FROM pg_catalog.pg_proc AS p JOIN pg_catalog.pg_namespace AS n ON n.oid = p.pronamespace JOIN pg_catalog.pg_language AS l ON l.oid = p.prolang WHERE n.nspname = $1::text AND l.lanname = 'plpgsql' ORDER BY 1"
+/** The form PostgreSQL stores a function's body in: its text (pg_proc.prosrc), or the tree it parsed
+ * (pg_proc.prosqlbody), its prosrc empty. */
+type FunctionBody = "text" | "parsed"
+
+/** The functions of `schema`, of every language, with the form of their bodies (FunctionBody) and their definitions, by
+ * name. */
+const functionsQuery =
+	"SELECT p.proname::text, CASE WHEN p.prosrc = '' THEN 'parsed' ELSE 'text' END, pg_catalog.pg_get_functiondef(p.oid)::text FROM pg_catalog.pg_proc AS p JOIN pg_catalog.pg_namespace AS n ON n.oid = p.pronamespace WHERE n.nspname = $1::text AND p.prokind = 'f' ORDER BY 1"
 
 /** The owner of `schema`: the migration identity, which creates every object a migration adds to it. */
 const ownerQuery =
 	"SELECT n.nspowner::regrole::text FROM pg_catalog.pg_namespace AS n WHERE n.nspname = $1::text"
 
-/** `definition`, a PL/pgSQL function's as PostgreSQL deparses it, with a comment line after its first BEGIN. */
-export const editedDefinition = (definition: string): string => {
-	const begin = "\nBEGIN\n"
-	const at = Str.indexOf(begin)(definition)
-	assert.ok(
-		Option.isSome(at),
-		"a PL/pgSQL definition begins its block with BEGIN on a line of its own"
-	)
-	const cut = at.value + begin.length
-	return `${Str.slice(0, cut)(definition)}  -- planted by hand\n${Str.slice(cut)(definition)}`
+/**
+ * `definition`, a function's as PostgreSQL deparses it (ruleutils.c pg_get_functiondef), with its body edited by its
+ * form: a text body, which follows `AS <tag>` with its tag `$function` and `x`s then `$`, with a comment line added
+ * before it; a parsed one, which follows `RETURN `, its expression returned through COALESCE(<expr>, NULL), whose
+ * deparse is another text of the same value.
+ */
+export const editedDefinition = (definition: string, body: FunctionBody): string => {
+	switch (body) {
+		case "text": {
+			const opener = "\nAS $function"
+			const at = Str.indexOf(opener)(definition)
+			assert.ok(Option.isSome(at), "a text body follows AS and its dollar-quote tag")
+			const tagEnd = Str.indexOf("$")(Str.slice(at.value + opener.length)(definition))
+			assert.ok(Option.isSome(tagEnd), "a dollar-quote tag ends in $")
+			const cut = at.value + opener.length + tagEnd.value + 1
+			return `${Str.slice(0, cut)(definition)}-- planted by hand\n${Str.slice(cut)(definition)}`
+		}
+		case "parsed": {
+			const returned = "\nRETURN "
+			const at = Str.indexOf(returned)(definition)
+			assert.ok(Option.isSome(at), "a parsed body is RETURN and its expression")
+			const cut = at.value + returned.length
+			return `${Str.slice(0, cut)(definition)}COALESCE(${Str.trimEnd(Str.slice(cut)(definition))}, NULL)\n`
+		}
+	}
 }
 
 /**
  * Every hand change the installed schema `schema` holds a target for, by arm, in handChangeKinds' order, each arm's in its
  * targets' order: a grant of each table, a policy over each column, a disabled trigger of each immutability guard, a
- * source edit of each PL/pgSQL function, a default privilege, each naming the role `grantee` picks among the
+ * body edit of each function, a default privilege, each naming the role `grantee` picks among the
  * installation's, whose names its word `word` leads (none where it holds no role), and a stray constant. Read as the
  * cluster's superuser.
  */
@@ -149,7 +172,7 @@ export const handChangesOf = (schema: string, word: string, grantee: number) =>
 		const tables = yield* read(tablesQuery, [schema])
 		const columns = yield* read(columnsQuery, [schema])
 		const guards = yield* read(triggersQuery, [schema, [immutableTriggerName, truncateTriggerName]])
-		const functions = yield* read(plpgsqlQuery, [schema])
+		const functions = yield* read(functionsQuery, [schema])
 		const owner = column(defined((yield* read(ownerQuery, [schema]))[0], "the schema's owner"), 0)
 		/** Each role-naming arm's hand changes over `rows`: none where the installation holds no role. */
 		const naming = (
@@ -179,10 +202,11 @@ export const handChangesOf = (schema: string, word: string, grantee: number) =>
 				table: { schema, name: column(row, 0) },
 				trigger: column(row, 1)
 			})),
-			"function source": Arr.map(functions, (row) => ({
-				kind: "function source",
+			"function body": Arr.map(functions, (row) => ({
+				kind: "function body",
 				function: { schema, name: column(row, 0) },
-				definition: column(row, 1)
+				body: column(row, 1) === "parsed" ? "parsed" : "text",
+				definition: column(row, 2)
 			})),
 			constant: [{ kind: "constant", function: { schema, name: strayName } }],
 			policy: naming(columns, (row, role) => ({
@@ -224,8 +248,8 @@ export const changeStatements = (p: HandChange): Arr.NonEmptyReadonlyArray<strin
 			]
 		case "disabled trigger":
 			return [triggerDisabled(p.table, p.trigger)]
-		case "function source":
-			return [editedDefinition(p.definition)]
+		case "function body":
+			return [editedDefinition(p.definition, p.body)]
 		case "constant":
 			return [
 				`CREATE FUNCTION ${qualified(p.function)}() RETURNS integer[] LANGUAGE sql IMMUTABLE PARALLEL SAFE RETURN '{}'::integer[]`
@@ -253,7 +277,7 @@ export const repairStatements = (p: HandChange): Arr.NonEmptyReadonlyArray<strin
 			]
 		case "disabled trigger":
 			return [`ALTER TABLE ${qualified(p.table)} ENABLE TRIGGER ${quoteIdent(p.trigger)}`]
-		case "function source":
+		case "function body":
 			return [p.definition]
 		case "constant":
 			return [`DROP FUNCTION ${qualified(p.function)}()`]
@@ -310,16 +334,29 @@ export const changeFacts = (p: HandChange): Arr.NonEmptyReadonlyArray<ChangeFact
 						m.subject.object === innerIdent("trigger", p.table.schema, p.table.name, p.trigger)
 				}
 			]
-		case "function source":
-			return [
-				{
-					what: `the source of ${p.function.schema}.${p.function.name}`,
-					reports: (m) =>
-						m.kind === "source" &&
-						m.function.schema === p.function.schema &&
-						m.function.name === p.function.name
-				}
-			]
+		case "function body":
+			switch (p.body) {
+				case "text":
+					return [
+						{
+							what: `the source of ${p.function.schema}.${p.function.name}`,
+							reports: (m) =>
+								m.kind === "source" &&
+								m.function.schema === p.function.schema &&
+								m.function.name === p.function.name
+						}
+					]
+				case "parsed":
+					return [
+						{
+							what: `the definition of ${p.function.schema}.${p.function.name}`,
+							reports: (m) =>
+								m.kind === "differs" &&
+								m.subject.kind === "object" &&
+								m.subject.object === qualifiedIdent("function", p.function.schema, p.function.name)
+						}
+					]
+			}
 		case "constant":
 			return [
 				{
@@ -496,8 +533,9 @@ const follow: { readonly [K in HandChangeKind]: (p: Arm<K>, s: SqlStatement) => 
 			? { kind: "healed" }
 			: { kind: "kept", change: { ...p, table: table.table } }
 	},
-	"function source": (p, s) =>
-		(s.kind === "createFunction" || s.kind === "dropFunction") && sameName(s.name, p.function)
+	"function body": (p, s) =>
+		((s.kind === "createFunction" || s.kind === "dropFunction") && sameName(s.name, p.function)) ||
+		(s.kind === "replaceConstant" && sameName(s.constant.name, p.function))
 			? { kind: "healed" }
 			: { kind: "kept", change: p },
 	constant: (p) => ({ kind: "kept", change: p }),
@@ -564,8 +602,8 @@ export const fateOf = (p: HandChange, files: ReadonlyArray<FateFile>): Fate => {
 			return fateBy(follow.default, p, files)
 		case "disabled trigger":
 			return fateBy(follow["disabled trigger"], p, files)
-		case "function source":
-			return fateBy(follow["function source"], p, files)
+		case "function body":
+			return fateBy(follow["function body"], p, files)
 		case "constant":
 			return fateBy(follow.constant, p, files)
 		case "policy":

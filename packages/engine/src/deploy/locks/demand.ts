@@ -1226,6 +1226,7 @@ const learn = (
 			catalogOf.bodies.set(named(s.header.name), s.reach)
 			return []
 		case "recordedConstant":
+		case "crossedConstant":
 			catalogOf.bodies.set(named(s.header.name), s.reach)
 			return []
 		case "createDeclaredFunction":
@@ -2548,6 +2549,7 @@ const lockStatement = (locks: Locks, s: SqlStatement | RecordedStatement): void 
 			locks.add([target("language", "plpgsql")])
 			return
 		case "recordedConstant":
+		case "crossedConstant":
 			locks.function(s.header.name, s.header.params, [s.header.returns])
 			return
 		case "stubConstant":

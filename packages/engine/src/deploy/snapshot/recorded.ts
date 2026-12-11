@@ -1,4 +1,4 @@
-import { defined } from "@bjornpagen/grizzle-text/base/invariant"
+import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
 import { nominal } from "#compiler/core/brand.ts"
 import { canonicalEquals } from "#compiler/core/canonical.ts"
 import { compareStrings } from "#compiler/core/order.ts"
@@ -6,24 +6,25 @@ import { sha256Hex } from "#compiler/core/sha256.ts"
 import { wellFormed } from "#compiler/core/text.ts"
 import type { InstallationManifest, PhysicalKind, PhysicalObject } from "#compiler/ir/products.ts"
 import type {
+	ConstantLanguage,
 	CreateConstant,
 	CreateDeclaredFunction,
 	PackConstant,
 	PlBlock,
+	PlConstant,
 	ManifestStatement,
 	PlFunction,
 	StubConstant
 } from "#compiler/sql/ast.ts"
 import { declaredBody, stubBody } from "#compiler/sql/ast.ts"
 import { types } from "#compiler/sql/build.ts"
+import { blockNames, exprNames, type FunctionReach, reachOf } from "#compiler/sql/named-objects.ts"
 import {
-	blockNames,
-	exprNames,
-	type FunctionReach,
-	noReach,
-	reachOf
-} from "#compiler/sql/named-objects.ts"
-import { functionSource, printStatement, typeOnSearchPath } from "#compiler/sql/print.ts"
+	constantSource,
+	functionSource,
+	printStatement,
+	typeOnSearchPath
+} from "#compiler/sql/print.ts"
 import { type AstHooks, Transform } from "#compiler/sql/transform.ts"
 
 /**
@@ -89,50 +90,70 @@ export interface RecordedDeclaredFunction {
 }
 
 /**
- * A constant's header: the function its content names, its body's language, its parameters and its result type, which
- * a CREATE FUNCTION of a roster's or a dictionary's array, a library function or a row function (sql/ast.ts
- * CreateConstant) and a closed relation's literal pack (PackConstant, an SQL constant) alike state, and which the drift
- * check replays as the constant's stub (sql/ast.ts StubConstant). Its name is its content's digest (core/identity.ts),
- * so the header says what the constant holds; its language is what the drift check describes it by, a PL/pgSQL
- * constant by its header as PostgreSQL deparses it.
+ * A PL/pgSQL constant's header: the function its content names, its parameters and its result type, which the drift
+ * check replays as the constant's stub (sql/ast.ts StubConstant). Its name is its content's digest (core/identity.ts).
  */
 export type ConstantHeader = Omit<StubConstant, "kind">
 
+/** A constant's body language, name, parameters and result type, whatever the language: what a draft reads of it,
+ * which drops it by them. */
+export interface ConstantSignature extends Omit<ConstantHeader, "language"> {
+	readonly language: ConstantLanguage
+}
+
 /**
- * A constant as a committed snapshot records it: its header, whose name digests its content, so a changed content is
- * another function, which a draft creates beside it and the drift check finds missing by its name, and what its body
- * reaches as it runs (FunctionReach), a literal pack's nothing. Its body is in the committed migration file that
- * created it, and grizzle never replaces a constant in place.
+ * A PL/pgSQL constant as a committed snapshot records it: its header, the digest of the source its body installs as
+ * (sql/print.ts constantSource), which the drift check holds the installed source to, and what its body reaches as it
+ * runs (FunctionReach). Its body is in the committed migration file that created it, and grizzle never replaces a
+ * constant in place.
  */
 export interface RecordedConstant {
 	readonly kind: "recordedConstant"
 	readonly header: ConstantHeader
+	readonly source: SourceDigest
 	readonly reach: FunctionReach
 }
 
 /**
- * An installed statement as a committed snapshot records it: whole, as every statement is but the ones whose body only
- * the drift check reads and only by its digest, a PL/pgSQL function's (RecordedFunction), a declared function's
- * (RecordedDeclaredFunction) and a constant's (RecordedConstant).
+ * A constant as a snapshot of a format before constants' bodies were recorded holds it, stepped across by a crossing
+ * (core/crossing.ts constantsByBody): its signature and what its body reaches as it runs, all that record states of it.
+ * Only a crossing writes it, and only `grizzle generate` reads it, drafting from the crossed record, where a constant of
+ * it is held to its target's signature, its name digesting its content (deploy/diff/diff.ts constantObject); generate
+ * then commits the compile's record, which holds every constant's body, so the drift check never meets one.
+ */
+export interface CrossedConstant {
+	readonly kind: "crossedConstant"
+	readonly header: ConstantSignature
+	readonly reach: FunctionReach
+}
+
+/**
+ * An installed statement as a committed snapshot records it, by the form PostgreSQL stores its function's body in: a
+ * statement whose function's body PostgreSQL stores as text (pg_proc.prosrc), a PL/pgSQL function's (RecordedFunction),
+ * a declared function's (RecordedDeclaredFunction) and a PL/pgSQL constant's (RecordedConstant), by its header and its
+ * source's digest, which the drift check holds every installed source to; every other statement whole, an SQL
+ * constant's and a literal pack's among them, whose body PostgreSQL parses (pg_proc.prosqlbody) and the drift check
+ * replays and compares whole. A crossed record holds a crossed constant besides (CrossedConstant).
  */
 export type RecordedStatement =
 	| WholeStatement
 	| RecordedFunction
 	| RecordedDeclaredFunction
 	| RecordedConstant
+	| CrossedConstant
 
-/** A statement a committed snapshot records whole: every installed statement but a PL/pgSQL function, a declared
- * function and a constant, its stub's among them. */
+/** A statement a committed snapshot records whole: every installed statement but one whose function's body PostgreSQL
+ * stores as text, a PL/pgSQL function, a declared function and a PL/pgSQL constant. */
 export type WholeStatement = Exclude<
 	ManifestStatement,
-	PlFunction | CreateDeclaredFunction | CreateConstant | PackConstant | StubConstant
+	PlFunction | CreateDeclaredFunction | PlConstant
 >
 
 /**
  * A recorded statement as the drift check replays it (replayedStatement): a whole statement as it is, a function by its
- * header with a stub body, and a constant as its stub, so no constant's content, whole or packed, is ever replayed.
+ * header with a stub body, and a PL/pgSQL constant as its stub.
  */
-export type ReplayedStatement = Exclude<ManifestStatement, CreateConstant | PackConstant>
+export type ReplayedStatement = WholeStatement | PlFunction | CreateDeclaredFunction | StubConstant
 
 /**
  * An installed object as a committed snapshot records it: its kind, its identity, its statements recorded
@@ -233,24 +254,25 @@ const withBody = (h: FunctionHeader, body: PlBlock): PlFunction => {
 	return { ...h, returns: h.returns, params: h.params, body }
 }
 
-/** A constant's header, a literal pack's its function's, which takes no parameter and returns its codes. */
-export const constantHeader = (c: CreateConstant | PackConstant | StubConstant): ConstantHeader =>
-	c.kind === "packConstant"
+/** A constant's signature (ConstantSignature), a literal pack's its function's, an SQL one of no parameter returning
+ * its codes. */
+export const constantSignature = (
+	c: CreateConstant | PackConstant | ConstantHeader
+): ConstantSignature =>
+	"kind" in c && c.kind === "packConstant"
 		? { language: "sql", name: c.function, params: [], returns: types.codes }
 		: { language: c.language, name: c.name, params: c.params, returns: c.returns }
 
-/** An installed statement as its snapshot records it: a PL/pgSQL function and a constant by their headers, the
- * function with its source's digest; every other statement whole. */
+/** An installed statement as its snapshot records it (RecordedStatement): a function whose body PostgreSQL stores as
+ * text by its header and its source's digest; every other statement whole. */
 const recordedStatement = (s: ManifestStatement): RecordedStatement => {
-	if (s.kind === "createConstant") {
+	if (s.kind === "createConstant" && s.language === "plpgsql") {
 		return {
 			kind: "recordedConstant",
-			header: constantHeader(s),
+			header: { language: s.language, name: s.name, params: s.params, returns: s.returns },
+			source: sourceDigest(sha256Hex(wellFormed(constantSource(s)))),
 			reach: reachOf(exprNames([s.body]))
 		}
-	}
-	if (s.kind === "packConstant" || s.kind === "stubConstant") {
-		return { kind: "recordedConstant", header: constantHeader(s), reach: noReach }
 	}
 	if (s.kind === "createDeclaredFunction") {
 		return {
@@ -269,6 +291,19 @@ const recordedStatement = (s: ManifestStatement): RecordedStatement => {
 		reach: reachOf(blockNames(s.body))
 	}
 }
+
+/** The statements of `ddl` a record holds whole (WholeStatement), each function's body's digest record left out. */
+export const wholeStatements = (
+	ddl: ReadonlyArray<RecordedStatement>
+): ReadonlyArray<WholeStatement> =>
+	ddl.flatMap((s): ReadonlyArray<WholeStatement> =>
+		s.kind === "recordedFunction" ||
+		s.kind === "recordedDeclaredFunction" ||
+		s.kind === "recordedConstant" ||
+		s.kind === "crossedConstant"
+			? []
+			: [s]
+	)
 
 /** Each compiled object's statements recorded, made once: a PL/pgSQL function's digests its whole source, which a
  * draft compares many times over. */
@@ -305,7 +340,8 @@ export const sameRecord = (
 const heldOf = (s: RecordedStatement): RecordedStatement | string =>
 	s.kind === "recordedFunction" ||
 	s.kind === "recordedDeclaredFunction" ||
-	s.kind === "recordedConstant"
+	s.kind === "recordedConstant" ||
+	s.kind === "crossedConstant"
 		? s
 		: printStatement(s)
 
@@ -407,6 +443,11 @@ export const replayedStatement = (s: RecordedStatement): ReplayedStatement => {
 	if (s.kind === "recordedDeclaredFunction") {
 		return { ...s.header, body: declaredStub(s.header) }
 	}
+	if (s.kind === "crossedConstant") {
+		return defect(
+			"a committed snapshot holds no crossed constant: generate commits the compile's record, every body in it"
+		)
+	}
 	return s
 }
 
@@ -453,6 +494,19 @@ export const transformRecorded = (
 				}
 			}
 		}
+		if (s.kind === "crossedConstant") {
+			const { language, name, params, returns } = s.header
+			return {
+				kind: s.kind,
+				header: {
+					language,
+					name: t.name(name, "function"),
+					params: params.map((p) => t.functionParam(p)),
+					returns: t.type(returns)
+				},
+				reach: s.reach
+			}
+		}
 		if (s.kind === "recordedConstant") {
 			const { language, name, params, returns } = s.header
 			return {
@@ -463,6 +517,7 @@ export const transformRecorded = (
 					params: params.map((p) => t.functionParam(p)),
 					returns: t.type(returns)
 				},
+				source: s.source,
 				reach: s.reach
 			}
 		}

@@ -12,6 +12,7 @@ export {
 	recordedSources,
 	type ReplayedObject
 } from "#compiler/deploy/admission/manifest.ts"
+export type { ReplayedStatement } from "#compiler/deploy/snapshot/recorded.ts"
 export {
 	type ProofDigest,
 	proofDigests,
