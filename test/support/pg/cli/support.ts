@@ -46,7 +46,6 @@ import { repoRoot } from "#test/support/files.ts"
 import { decodersIn, type SourcedLayer, servedSourcedLayer } from "#test/support/live-layer.ts"
 import {
 	clusterConnection,
-	clusterPool,
 	loginSignIn,
 	signsNoLogin,
 	type SqlError,
@@ -654,8 +653,7 @@ export const servedFromFile = <L extends AnyLogin>(
 				decoderOf,
 				servedConfigOf(
 					{
-						...clusterConnection(substrate.cluster, substrate.database, credentials.password),
-						pool: clusterPool
+						...clusterConnection(substrate.cluster, substrate.database, credentials.password)
 					},
 					file
 				)

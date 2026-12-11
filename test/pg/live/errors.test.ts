@@ -65,7 +65,7 @@ import { installGenerated } from "#test/support/install-migrate.ts"
 import { sourcedDbLayer } from "#test/support/live-layer.ts"
 import { liveSurfaces, wireOf } from "#test/support/live/calls.ts"
 import { commitDirectly, insertRow, selectRows } from "#test/support/live/direct.ts"
-import { clusterConnection, clusterPool } from "#test/support/pg.ts"
+import { clusterConnection } from "#test/support/pg.ts"
 import { blockedBefore } from "#test/support/substrate/barrier.ts"
 import {
 	baseSubstrate,
@@ -124,8 +124,7 @@ export const aFailingLiveCallEndsWithItsClasssCallErrorWhoseRetryHoldsWhenTheCal
 										installed.cluster,
 										installed.database,
 										installed.as(built.app).password
-									),
-									pool: clusterPool
+									)
 								},
 								file
 							)

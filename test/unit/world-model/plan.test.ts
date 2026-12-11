@@ -149,7 +149,7 @@ export const everyWorldTheExecutorPlansInstallsItsStrangerAndAnOpenBesideARolesO
 						const layer = yield* Layer.build(
 							servedSourcedLayer(offlineDecoders, {
 								...offlineConnection,
-								pool: clusterPool,
+								pool: clusterPool(file),
 								login: file,
 								...(loginVerifies(install, l.name) ? { verify: unreached } : {})
 							})

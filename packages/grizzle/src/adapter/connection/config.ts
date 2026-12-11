@@ -216,8 +216,8 @@ export const transportSettings = {
  * kept pool is no setting of it. Every kind a PoolBounds has is here, by its type.
  */
 export const poolSettings = {
-	kept: ["kind", "max"],
-	closing: ["kind", "max", "attach"]
+	kept: ["kind", "instances"],
+	closing: ["kind", "attach"]
 } as const satisfies {
 	readonly [K in PoolBounds["kind"]]: ReadonlyArray<keyof Extract<PoolBounds, { readonly kind: K }>>
 }
@@ -921,8 +921,9 @@ const isAttach = (value: unknown): value is ClosingPool["attach"] => Predicate.i
 /**
  * A DbConfig's pool bounds, `setting` as its block's one read holds them (parseConnection: plain data, a function kept
  * as the caller passed it): its kind read first, then exactly its kind's settings (poolSettings), each parsed: a kept
- * pool's most sessions, a closing pool's beside the `attach` that read found; or the setting it refuses and the rule it
- * breaks, a setting of the other kind's refused as no setting of it.
+ * pool's instances, an integer from 1, or a closing pool's `attach`; or the setting it refuses and the rule it breaks, a
+ * setting of the other kind's refused as no setting of it. Whether the instances fit the login's `connections` is the
+ * layer's to judge once it has read the served file (pool/served.ts sessionBounds).
  */
 const parsePool = (
 	setting: unknown,
@@ -934,12 +935,17 @@ const parsePool = (
 	const { kind } = setting
 	switch (kind) {
 		case "kept":
-			return Result.map(poolMax(setting, poolSettings.kept, where), (max) => ({ kind, max }))
+			return Result.flatMap(exactSettings(setting, poolSettings.kept, where), () => {
+				const { instances } = setting
+				return typeof instances === "number" && Number.isSafeInteger(instances) && instances >= 1
+					? Result.succeed({ kind, instances })
+					: Result.fail(faultAt(where, "instances", { kind: "integerFrom", least: 1 }))
+			})
 		case "closing":
-			return Result.flatMap(poolMax(setting, poolSettings.closing, where), (max) => {
+			return Result.flatMap(exactSettings(setting, poolSettings.closing, where), () => {
 				const { attach } = setting
 				return isAttach(attach)
-					? Result.succeed({ kind, max, attach })
+					? Result.succeed({ kind, attach })
 					: Result.fail(faultAt(where, "attach", { kind: "function" }))
 			})
 		default:
@@ -947,18 +953,12 @@ const parsePool = (
 	}
 }
 
-/** A pool's most sessions, an integer from 1, its settings exactly `settings`; or the setting it refuses. */
-const poolMax = (
+/** `setting` when its settings are exactly `settings`, or the first it holds besides them. */
+const exactSettings = (
 	setting: { readonly [key: PropertyKey]: unknown },
 	settings: ReadonlyArray<string>,
 	where: SettingPath
-): Result.Result<number, SettingFault> => {
+): Result.Result<void, SettingFault> => {
 	const extra = unknownKey(Rec.keys(setting), settings, where)
-	if (Option.isSome(extra)) {
-		return Result.fail(extra.value)
-	}
-	const { max } = setting
-	return typeof max === "number" && Number.isSafeInteger(max) && max >= 1
-		? Result.succeed(max)
-		: Result.fail(faultAt(where, "max", { kind: "integerFrom", least: 1 }))
+	return Option.isSome(extra) ? Result.fail(extra.value) : Result.void
 }

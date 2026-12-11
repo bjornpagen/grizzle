@@ -24,7 +24,10 @@ import {
 	type ReapFeature,
 	reapGen,
 	runReap,
+	runShare,
 	runVisits,
+	type ShareFeature,
+	shareGen,
 	visitsGen,
 	type WarmFeature,
 	warmTemplate
@@ -139,6 +142,68 @@ export const aPooledSessionItsServerEndedHeardOrUnheardIsReplacedBeforeACallsFir
 					"\t\t\t\t\tconst due = known === undefined || silentBetween(known.taken, taken) >= known.window\n",
 				replacement: "\t\t\t\t\tconst due = true\n",
 				why: "Every lease probes its session: the warm call sends the window's read again, a round trip a warm call never pays."
+			}
+		]
+	})
+
+/**
+ * A layer's pool opens at most its share of the login's connections, which its served file carries and the server holds
+ * as the login's CONNECTION LIMIT, whatever the caller's burst: a kept pool, one of `instances` processes,
+ * ⌊connections ÷ instances⌋; a closing pool, one (adapter/pool/served.ts sessionBounds, wire/pool.ts boundOf). No client
+ * states a number of its own: a burst past the share waits for a session, and every call answers.
+ *
+ * Each case: a fresh clone, the login's CONNECTION LIMIT read from pg_roles beside its served file's connections, the
+ * login's layer built with a kept pool of 1,000, 500, 300 or 250 instances (shares of one, two, three and four sessions) or a
+ * closing pool, over a transport that counts its sockets, and one burst of puts two past the share (three for a closing
+ * pool), each a Db.open of its own, at once.
+ *
+ * Oracle: pg_roles' rolconnlimit for the login, the burst's answers, and the sockets the layer's transport opened.
+ */
+export const aLayersPoolOpensExactlyItsShareOfTheConnectionsItsServedFileCarriesAndABurstPastItWaits =
+	property.exhaust(finite(shareGen), {
+		needs: { fixture: Substrate.fresh(warmTemplate) },
+		situations: [
+			"a kept pool of one session",
+			"a kept pool of two sessions",
+			"a kept pool of three sessions",
+			"a kept pool of four sessions",
+			"a closing pool"
+		] satisfies ReadonlyArray<Reached<ShareFeature>>,
+		check:
+			({ fixture }, c: Case<ShareFeature>) =>
+			(share) =>
+				fixture.pipe(
+					Effect.flatMap((taken) => runShare(taken, share, c)),
+					Effect.scoped
+				),
+		oracle: {
+			kind: "postgresql",
+			name: "pg_roles' connection limit of the login, the burst's answers and the sockets the layer's transport opened"
+		},
+		box: "a kept pool of 1,000, 500, 300 or 250 instances over a login of 1,000 connections, or a closing pool, and one burst of puts past its share",
+		show: Formatter.format,
+		kept: [],
+		kills: [
+			{
+				file: "packages/grizzle/src/adapter/pool/served.ts",
+				original:
+					'\t\t\t\t? Result.succeed({ kind: "kept", max: Math.floor(connections / pool.instances) })\n',
+				replacement: '\t\t\t\t? Result.succeed({ kind: "kept", max: connections })\n',
+				why: "A kept pool ignores its instances and takes the login's whole limit: a burst past its share opens a session for each request, as a pool of the caller's own size did past the login's limit."
+			},
+			{
+				file: "packages/grizzle/src/adapter/pool/served.ts",
+				original:
+					'\t\t\t\t? Result.succeed({ kind: "kept", max: Math.floor(connections / pool.instances) })\n',
+				replacement:
+					'\t\t\t\t? Result.succeed({ kind: "kept", max: Math.ceil(connections / pool.instances) })\n',
+				why: "A kept pool's share is rounded up: 300 instances of a login of 1,000 connections each open four, together 1,200 sessions the login does not admit."
+			},
+			{
+				file: "packages/grizzle/src/adapter/wire/pool.ts",
+				original: '\t\tcase "closing":\n\t\t\treturn 1\n',
+				replacement: '\t\tcase "closing":\n\t\t\treturn 1000\n',
+				why: "A closing pool opens a session for each concurrent call of its instance, so one instance's burst holds sessions every other instance of the login needs."
 			}
 		]
 	})

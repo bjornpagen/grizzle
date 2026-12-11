@@ -163,7 +163,7 @@ export const spaceCase = (s: Spaces, c: Case<SpaceFeature>) =>
 					servedSourcedLayer(decoderOf, {
 						...clusterConnection(substrate.cluster, over, credentials.password),
 						roleSpace: i.roleSpace,
-						pool: clusterPool,
+						pool: clusterPool(served),
 						login: served
 					})
 				)

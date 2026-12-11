@@ -10,7 +10,6 @@ import { worldSurfaces } from "#test/support/live/calls.ts"
 import { installLive } from "#test/support/live/harness.ts"
 import { standingOn } from "#test/support/live/standing.ts"
 import { type LiveCase, liveCaseGen, probeMember } from "#test/support/live/world.ts"
-import { clusterPool } from "#test/support/pg.ts"
 import { Substrate, type TextRows } from "#test/support/substrate/substrate.ts"
 import { withLayer } from "#test/support/with-layer.ts"
 
@@ -28,7 +27,7 @@ export const slotInvalidatedCase = (world: LiveCase, c: Case<"a slot invalidated
 	Effect.scoped(
 		Effect.gen(function* () {
 			const substrate = yield* Substrate
-			const live = yield* installLive(world, "slot_invalidated", clusterPool)
+			const live = yield* installLive(world, "slot_invalidated")
 			const stand = Effect.gen(function* () {
 				const reached = yield* worldSurfaces(live)
 				yield* standingOn(reached.inProcess, probeMember, { params: {}, facts: {} })

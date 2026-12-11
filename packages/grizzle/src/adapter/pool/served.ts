@@ -38,7 +38,7 @@ import type {
 	ServedLogin,
 	Verify
 } from "#adapter/types/layer.ts"
-import { makePool, type SessionPool } from "#adapter/wire/pool.ts"
+import { makePool, type SessionBounds, type SessionPool } from "#adapter/wire/pool.ts"
 import type { LoginConnection } from "#adapter/wire/session.ts"
 import type { AnyLogin, Invariant } from "#compiler/plan/common.ts"
 import {
@@ -394,6 +394,34 @@ export const parseServedConfig = <L extends AnyLogin>(
 	parsedConfig(config, dbConfig, servedLoginSettings, () => ownSettings(config))
 
 /**
+ * The pool's bounds, derived from the login's `connections` its served file carries and the config's pool, so no
+ * number of the caller's can disagree with the server's CONNECTION LIMIT: a kept pool, one of `instances` processes,
+ * opens at most ⌊connections ÷ instances⌋ sessions, so the processes together open at most `connections`, refused where
+ * that is none (instances past connections); a closing pool, on a platform that states no most instances, one
+ * (wire/pool.ts boundOf), so the login's limit serves as many instances as it admits sessions.
+ */
+const sessionBounds = (
+	login: LoadedLogin,
+	pool: PoolBounds
+): Result.Result<SessionBounds, SettingFault> => {
+	const connections = login.connections.count
+	switch (pool.kind) {
+		case "kept":
+			return pool.instances <= connections
+				? Result.succeed({ kind: "kept", max: Math.floor(connections / pool.instances) })
+				: Result.fail(
+						faultAt([...dbConfig, "pool"], "instances", {
+							kind: "instances",
+							login: login.login,
+							connections
+						})
+					)
+		case "closing":
+			return Result.succeed({ kind: "closing", attach: pool.attach })
+	}
+}
+
+/**
  * Builds the service in the current scope (the layer's) from a parsed config: the served login loaded (see the header),
  * each role with how its Dbs take a token (sessionRoles), then the login's pool.
  */
@@ -407,10 +435,14 @@ const makeServedSessions = Effect.fn("makeServedSessions")(function* <L>(
 		Result.mapError(refusedConfig),
 		Effect.fromResult
 	)
+	const bounds = yield* sessionBounds(login, config.pool).pipe(
+		Result.mapError(refusedConfig),
+		Effect.fromResult
+	)
 	const pool = yield* makePool({
 		connection: loginConnection(config, login.role),
 		session: login.session,
-		bounds: config.pool,
+		bounds,
 		seal: login.prologue.seal
 	})
 	const subscriptions = yield* liveSubscriptions<L>(login)

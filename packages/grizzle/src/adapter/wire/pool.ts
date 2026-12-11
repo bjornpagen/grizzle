@@ -2,7 +2,7 @@
  * A login's session pool: the driver's Pool over the sessions of wire/session.ts, with the lease that hands a Db's
  * transaction one session at a time.
  *
- * The driver's own Pool, its most sessions the caller's (DbConfig.pool). A kept pool keeps every session it opened
+ * The driver's own Pool, its most sessions derived from the login's `connections` (SessionBounds). A kept pool keeps every session it opened
  * for its life: it is built with an idle timeout of 0, pg's "never" (types/driver.ts PgPoolConfig), so no session is
  * closed for being idle, and a session's cold cost, its connection and its first plan of each statement, is paid once
  * in the pool's life, never again after a pause between requests. A closing pool (types/layer.ts ClosingPool) is
@@ -66,8 +66,14 @@ import {
 	type ServerError
 } from "#adapter/errors/failures.ts"
 import { ownServices, type Runner } from "#adapter/services.ts"
-import type { PgClient, PgPool, PgPoolClient, PgSocket, PoolAnswer } from "#adapter/types/driver.ts"
-import type { PoolBounds } from "#adapter/types/layer.ts"
+import type {
+	AttachedPool,
+	PgClient,
+	PgPool,
+	PgPoolClient,
+	PgSocket,
+	PoolAnswer
+} from "#adapter/types/driver.ts"
 import {
 	type ApartFailure,
 	oneShotStatement,
@@ -241,7 +247,7 @@ interface Ask {
 }
 
 /**
- * The pool's permits, one for each session up to `bounds.max`, as they stand between asks: some free and no ask waiting
+ * The pool's permits, one for each session up to its most (boundOf), as they stand between asks: some free and no ask waiting
  * (`free`, at least one), asks waiting for one in order and none free (`waiting`, at least one), or neither
  * (`exhausted`). A free permit and a waiting ask never stand side by side: a permit that comes back goes to the first
  * ask waiting, and only when none waits is it free.
@@ -352,6 +358,32 @@ const answerAttempt =
 		owner.permitBack()
 	}
 
+/**
+ * A pool's bounds, as its layer derives them from its login's `connections` and its DbConfig's pool (pool/served.ts
+ * sessionBounds), by kind (types/layer.ts PoolBounds): a kept pool's most sessions open at once, leased, idle or being
+ * established, an integer from 1, its share of the login's limit; or a closing pool's `attach`, the pool it hands pg's
+ * Pool to, whose most is one session (boundOf).
+ */
+export type SessionBounds =
+	| { readonly kind: "kept"; readonly max: number }
+	| { readonly kind: "closing"; readonly attach: (pool: AttachedPool) => void }
+
+/**
+ * The most sessions a pool of `bounds` holds at once. A closing pool's is one: its platform runs as many instances as
+ * its traffic asks and states no most, and each holds its sessions open until its server reaps them, so the login's
+ * `connections` serves as many instances live or frozen within the reap window as it admits sessions only when each
+ * holds at most one, and an instance's concurrent calls wait in order for its one session rather than open a second
+ * past the login's share of another instance.
+ */
+const boundOf = (bounds: SessionBounds): number => {
+	switch (bounds.kind) {
+		case "kept":
+			return bounds.max
+		case "closing":
+			return 1
+	}
+}
+
 interface PoolConfig {
 	/** Where each of the pool's sessions connects. */
 	readonly connection: LoginConnection
@@ -360,14 +392,14 @@ interface PoolConfig {
 	 * its transactions' control texts, its served file's (served/forms.ts ServedSession).
 	 */
 	readonly session: ServedSession
-	/** The pool's bounds (DbConfig.pool). */
-	readonly bounds: PoolBounds
+	/** The pool's bounds (SessionBounds). */
+	readonly bounds: SessionBounds
 	/** The seal every session of the pool is sealed by at its first lease (served/forms.ts ServedPrologue seal). */
 	readonly seal: EmittedText
 }
 
 /**
- * A pool's permits as they stand at one moment, one permit for each session up to its bounds' `max`: each free; held by
+ * A pool's permits as they stand at one moment, one permit for each session up to its most (boundOf): each free; held by
  * an ask that is no lease yet (`attempting`: an attempt pg's Pool has not answered, a left lease's among them, or a
  * client pg handed over that its lease has not taken yet); or held by a session handed to a lease and not yet released
  * (`leased`; a connection still being established is none). So free + attempting + leased is the pool's `max` at every
@@ -422,6 +454,7 @@ export interface SessionPool {
 export const makePool = (config: PoolConfig): Effect.Effect<SessionPool, never, Scope.Scope> =>
 	Effect.gen(function* () {
 		const { bounds } = config
+		const max = boundOf(bounds)
 		const spec: SessionSpec = {
 			...config.connection,
 			startup: { kind: "login", options: config.session.startup },
@@ -464,7 +497,7 @@ export const makePool = (config: PoolConfig): Effect.Effect<SessionPool, never, 
 					sessions.set(client, session)
 				}
 			}),
-			max: bounds.max,
+			max,
 			idleTimeoutMillis: 0
 		})
 		native.on("error", () => undefined)
@@ -481,7 +514,7 @@ export const makePool = (config: PoolConfig): Effect.Effect<SessionPool, never, 
 		 * its client keeps its permit until pg answers. So pg's Pool always has an idle client or room for the attempt,
 		 * and never queues one but for the turn it takes to hand an idle client over.
 		 */
-		let permits: Permits = { _tag: "free", count: bounds.max }
+		let permits: Permits = { _tag: "free", count: max }
 		/**
 		 * The clients handed to a lease and not yet released. pg's Pool counts a client still connecting in totalCount
 		 * and not in idleCount, so its difference would count a session being established as leased.
@@ -678,7 +711,7 @@ export const makePool = (config: PoolConfig): Effect.Effect<SessionPool, never, 
 		/**
 		 * One client as a session for the scope. A pooled client whose session is not open, its connection ended while it
 		 * sat idle, is closed before anything runs on it and another leased in its place, while `replacements` remain:
-		 * this is pool hygiene, never a retry, at most `bounds.max` times, so no flight is ever sent twice, and a
+		 * this is pool hygiene, never a retry, at most its most sessions' count of times, so no flight is ever sent twice, and a
 		 * connection attempt that fails is the acquisition's failure. Once none remain, a session not open is refused with
 		 * ConnectionClosed, the lease deciding by the session's state alone: a session leased before is refused as one never
 		 * leased is, and no caller holds a closed session. A lease of a pool already ending is refused with LayerReleased:
@@ -777,7 +810,7 @@ export const makePool = (config: PoolConfig): Effect.Effect<SessionPool, never, 
 			role: spec.role,
 			seal: config.seal,
 			native,
-			lease: leaseWith(bounds.max),
+			lease: leaseWith(max),
 			size: Effect.sync(() => native.totalCount),
 			state: Effect.sync((): PoolState => ({
 				free: permits._tag === "free" ? permits.count : 0,

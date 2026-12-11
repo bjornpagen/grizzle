@@ -26,6 +26,7 @@ import type { FolderTexts } from "#adapter/migrate/input.ts"
 import type { ServedRefusal } from "#adapter/public/compile.ts"
 import { served } from "#adapter/served/served.ts"
 import type {
+	KeptPool,
 	RoleSecret,
 	DbLayerOf,
 	DbLayerService,
@@ -71,7 +72,13 @@ import { decodersIn, type SourcedLayer, servedSourcedLayer } from "#test/support
 import { draftedAt, fromEmpty, generate, noDeclarations } from "#test/support/migrate/kit.ts"
 import { factStatements } from "#test/support/oracle/install/load.ts"
 import type { RealInstallPlan } from "#test/support/oracle/install/real.ts"
-import { clusterConnection, clusterPool, loginPassword, type SqlError } from "#test/support/pg.ts"
+import {
+	clusterConnection,
+	clusterPool,
+	loginPassword,
+	poolHolding,
+	type SqlError
+} from "#test/support/pg.ts"
 import type { CatalogImage } from "#test/support/pg/migrate/support.ts"
 import { snapshotJson, snapshotValue } from "#test/support/snapshot-json.ts"
 import type { PsqlWriter } from "#test/support/substrate/psql.ts"
@@ -717,11 +724,12 @@ const worldOver = (
 		/** The verify calls of every login layer since the realization began. */
 		const verified = { calls: 0 }
 		const scope = yield* Effect.scope
-		/** Every login layer's pool: `poolSize` connections, or the cluster pool's. */
-		const pool = Option.match(poolSize, {
-			onNone: () => clusterPool,
-			onSome: (size) => ({ ...clusterPool, max: size })
-		})
+		/** A login layer's pool over its served file: exactly `poolSize` of its connections, or the cluster pool's. */
+		const poolOver = (file: ServedLogin<BuiltLogin, "transaction">): KeptPool =>
+			Option.match(poolSize, {
+				onNone: () => clusterPool(file),
+				onSome: (size) => poolHolding(file, size)
+			})
 
 		/** The verify of every login layer that takes one: it reads the token, and counts its calls. */
 		const verify = worldVerify(
@@ -744,7 +752,7 @@ const worldOver = (
 		): SourcedLayer<BuiltLogin, "transaction"> =>
 			servedSourcedLayer(decoderOf, {
 				...clusterConnection(substrate.cluster, substrate.database, credentials.password),
-				pool,
+				pool: poolOver(file),
 				login: file,
 				...(loginVerifies(spec, login) ? { verify } : {})
 			})

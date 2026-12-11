@@ -128,7 +128,7 @@ export const guardedSteps: ChildWork<{ readonly dir: string; readonly k: number 
 			const [, built] = yield* counts.sites(
 				servedSourcedLayer(offlineDecoders, {
 					...offlineConnection,
-					pool: clusterPool,
+					pool: clusterPool(file),
 					login: file
 				}).pipe(Layer.build, Effect.scoped),
 				sites

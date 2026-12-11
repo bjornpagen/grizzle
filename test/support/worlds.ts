@@ -11,13 +11,7 @@ import {
 } from "effect"
 import { TokenRefused } from "#adapter/errors/failures.ts"
 import type { OpenOptions } from "#adapter/types/db.ts"
-import type {
-	DbConfigShape,
-	DbConnection,
-	PoolBounds,
-	ServedClock,
-	ServedLogin
-} from "#adapter/types/layer.ts"
+import type { DbConfigShape, DbConnection, ServedClock, ServedLogin } from "#adapter/types/layer.ts"
 import type { Json } from "#compiler/core/canonical.ts"
 import { jsonText, trusted, trustedJson } from "#compiler/core/trusted.ts"
 import { unclocked, type WriteMode } from "#compiler/ir/desc.ts"
@@ -40,7 +34,7 @@ import {
 import type { ServedRoleForm } from "#compiler/served/forms.ts"
 import type { DeclaredContexts, RoleRelations, RoleWrites } from "#compiler/types/schema/world.ts"
 import { soleWorldOf } from "#test/support/kernel/naming.ts"
-import { loginPassword, type SqlError } from "#test/support/pg.ts"
+import { clusterPool, loginPassword, type SqlError } from "#test/support/pg.ts"
 import { owning } from "#test/support/policy.ts"
 import { writesOf } from "#test/support/role-writes.ts"
 import type { SubstrateWorld } from "#test/support/substrate/session.ts"
@@ -315,17 +309,19 @@ export const openingFor = <R>(
 }
 
 /**
- * The DbConfig of `login` over `connection`, as an application serving it states it: the connection, the login and,
+ * The DbConfig of `login` over `connection`, as an application serving it states it: the connection, the test pool over
+ * the login (clusterPool), the login and,
  * where a role of the login reads a token's context (plan/runtime.ts tokenReadingOf), testVerify, which DbLayer.make
  * holds the config to (types/layer.ts DbConfigShape). The login's own type decides the verify in an application; a
  * test over any login reads it off the served file.
  */
 export const servedConfigOf = <L, C extends ServedClock>(
-	connection: DbConnection & { readonly pool: PoolBounds },
+	connection: DbConnection,
 	login: ServedLogin<L, C>
 ): DbConfigShape<L> & { readonly login: ServedLogin<L, C> } =>
 	trusted<DbConfigShape<L> & { readonly login: ServedLogin<L, C> }>({
 		...connection,
+		pool: clusterPool(login),
 		login,
 		...(Arr.some(login.file.roles, (role) => tokenReadingOf(role.contexts).kind === "token")
 			? { verify: testVerify }

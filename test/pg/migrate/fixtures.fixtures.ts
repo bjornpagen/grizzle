@@ -36,7 +36,7 @@ import { decodersIn, servedSourcedLayer } from "#test/support/live-layer.ts"
 import { fromEmpty, fromSnapshot, type Previous } from "#test/support/migrate/kit.ts"
 import { transaction } from "#test/support/oracle/install/transaction.ts"
 import { nonEmptyList } from "#test/support/oracle/pick.ts"
-import { clusterConnection, clusterPool } from "#test/support/pg.ts"
+import { clusterConnection } from "#test/support/pg.ts"
 import {
 	apply,
 	checkedAdmission,
@@ -349,8 +349,7 @@ export const migrates = (h: History) =>
 				decoderOf,
 				servedConfigOf(
 					{
-						...clusterConnection(substrate.cluster, substrate.database, credentials.password),
-						pool: clusterPool
+						...clusterConnection(substrate.cluster, substrate.database, credentials.password)
 					},
 					file
 				)

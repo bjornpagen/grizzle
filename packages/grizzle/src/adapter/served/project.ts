@@ -569,6 +569,7 @@ export const servedFileOf = (
 			level: snapshot.level,
 			role,
 			schema,
+			connections: login.connections,
 			prologue: {
 				seal: ledger.seal.text,
 				fence: prepared(ledger.fence),

@@ -377,7 +377,7 @@ export const walkCase = (walk: Walk, c: Case<WalkFeature>) =>
 						const layer = servedSourcedLayer(decoderOf, {
 							...clusterConnection(substrate.cluster, w.database, credentials.password),
 							...placedIn(w),
-							pool: clusterPool,
+							pool: clusterPool(file),
 							login: file
 						})
 						for (const r of Rec.values(file.roles)) {

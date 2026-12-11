@@ -19,7 +19,7 @@ import { pgCluster } from "#test/support/env.ts"
 import type { Generated } from "#test/support/install-migrate.ts"
 import { testExitWait } from "#test/support/limits.ts"
 import { sourcedDbLayer } from "#test/support/live-layer.ts"
-import { clusterConnection } from "#test/support/pg.ts"
+import { clusterConnection, poolHolding } from "#test/support/pg.ts"
 import { until } from "#test/support/pg/adapter/support.ts"
 import { fixtureTemplate, openedIn } from "#test/support/pg/reads/support.ts"
 import { openSession } from "#test/support/substrate/session.ts"
@@ -190,7 +190,7 @@ export const runVisits = (taken: SubstrateCase<Generated>, visits: Visits, c: Ca
 			sourcedDbLayer(o.installed, {
 				...connection,
 				transport: countedTransport(connection.transport, sockets),
-				pool: { kind: "kept", max: poolMax },
+				pool: poolHolding(o.served.login, poolMax),
 				login: o.served.login
 			})
 		)
@@ -482,7 +482,7 @@ export const runReap = (
 		const context = yield* sourcedDbLayer(o.installed, {
 			...connection,
 			transport: { ...connection.transport, host: "127.0.0.1", port },
-			pool: { kind: "kept", max: 1 },
+			pool: poolHolding(o.served.login, 1),
 			login: o.served.login
 		}).pipe(Layer.build, Effect.provideService(Clock.Clock, clock))
 		const call = (round: number) =>
@@ -546,4 +546,119 @@ export const runReap = (
 		const now = yield* backends
 		assert.ok(now.length === 1 && now[0] !== first, "the call ran on a new backend")
 		c.note(`${program} after its session's server ended it ${hearing}`)
+	})
+
+/**
+ * A case of the share property: the layer's pool, kept as one of `instances` processes of the login or closing, and the
+ * width of the one burst its requests come in, past the pool's share of the login's connections.
+ */
+type Share =
+	| { readonly kind: "kept"; readonly instances: number; readonly width: number }
+	| { readonly kind: "closing"; readonly width: number }
+
+/** What a share case reaches: a kept pool's share, by the sessions it is, or a closing pool's. */
+export type ShareFeature =
+	| "a kept pool of one session"
+	| "a kept pool of two sessions"
+	| "a kept pool of three sessions"
+	| "a kept pool of four sessions"
+	| "a closing pool"
+
+/**
+ * The instances a kept pool states, over the template's login of 1,000 connections (served-login.ts fullVersion), each
+ * a share ⌊1000 ÷ instances⌋ of one, two, three and four sessions: 300 divides 1,000 with a remainder, so its share is
+ * the floor, three, where a share rounded up would be four.
+ */
+const shareInstances = [1000, 500, 300, 250] as const
+
+export const shareGen: Gen<Share> = (source) =>
+	source.draw(
+		element<Share>([
+			...Arr.map(shareInstances, (instances): Share => ({
+				kind: "kept",
+				instances,
+				width: Math.floor(1000 / instances) + 2
+			})),
+			{ kind: "closing", width: 3 }
+		])
+	)
+
+/**
+ * One share case on a fresh clone: the login's CONNECTION LIMIT, as the server holds it, is the `connections` the login's
+ * served file carries; the login's layer is built with the case's pool over a transport that counts its sockets; and a
+ * burst of the case's width, past the pool's share, every request a Db.open of its own and a put, at once. Every request
+ * answers, the burst past the share waiting for a session; and the pool opened exactly its share of sessions, never more:
+ * a kept pool's ⌊connections ÷ instances⌋, a closing pool's one.
+ */
+export const runShare = (taken: SubstrateCase<Generated>, share: Share, c: Case<ShareFeature>) =>
+	Effect.gen(function* () {
+		const o = yield* openedIn(Notes, {}, warmInstall, taken)
+		const substrate = taken.substrate
+		const credentials = o.installed.as(o.server)
+		const catalog = yield* openSession(substrate.cluster, {
+			database: pgCluster.owner,
+			credentials: substrate.owner,
+			label: "the login's connection limit"
+		})
+		const installed = yield* catalog.values(
+			"SELECT r.rolconnlimit::text FROM pg_catalog.pg_roles AS r WHERE r.rolname = $1::text",
+			[credentials.role]
+		)
+		const connections = o.served.login.file.connections.count
+		assert.deepEqual(
+			installed,
+			[[String(connections)]],
+			"the login's CONNECTION LIMIT is the connections its served file carries"
+		)
+		const sockets = { opened: 0, closed: 0 }
+		const connection = clusterConnection(
+			o.installed.cluster,
+			o.installed.database,
+			credentials.password
+		)
+		const most = share.kind === "kept" ? Math.floor(connections / share.instances) : 1
+		const context = yield* Layer.build(
+			sourcedDbLayer(o.installed, {
+				...connection,
+				transport: countedTransport(connection.transport, sockets),
+				pool:
+					share.kind === "kept"
+						? { kind: "kept", instances: share.instances }
+						: { kind: "closing", attach: () => undefined },
+				login: o.served.login
+			})
+		)
+		const outcomes = yield* Effect.all(
+			Array.from({ length: share.width }, (_, i) =>
+				Effect.provideContext(
+					Effect.gen(function* () {
+						const db = yield* Db.open(o.served.login.roles.app, {})
+						return yield* writeAnswerOf(
+							db.workload.put.once({ params: {}, facts: { put: { Note: [{ id: i + 1, n: 0 }] } } })
+						)
+					}),
+					context
+				)
+			),
+			{ concurrency: "unbounded" }
+		)
+		assert.ok(
+			Arr.every(outcomes, (outcome) => outcome._tag === "accepted"),
+			`every one of the burst's ${share.width} puts is accepted: ${Formatter.format(outcomes)}`
+		)
+		assert.ok(
+			sockets.opened === most,
+			`a pool whose share of ${connections} connections is ${most} opened ${sockets.opened} sessions for ${share.width} puts at once`
+		)
+		c.note(
+			share.kind === "closing"
+				? "a closing pool"
+				: most === 1
+					? "a kept pool of one session"
+					: most === 2
+						? "a kept pool of two sessions"
+						: most === 3
+							? "a kept pool of three sessions"
+							: "a kept pool of four sessions"
+		)
 	})

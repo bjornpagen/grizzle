@@ -245,7 +245,7 @@ const foreignText = (kind: Kind, key: string): string => {
 	return found.value[1]
 }
 
-const pool = { kind: "kept", max: 1 } as const
+const pool = { kind: "kept", instances: 1 } as const
 
 /** A verify that refuses every token. */
 const verifyToken: Verify = (token) => Effect.fail(new TokenRefused({ cause: token }))
@@ -420,7 +420,7 @@ const settingLines = (
 		...line("top", "roleSpace", '\troleSpace: { kind: "stems" },'),
 		...nested("pool", [
 			["kind", '"kept"'],
-			["max", "1"]
+			["instances", "1"]
 		]),
 		...line("top", "login", `\tlogin: ${login}Served,`),
 		...(login === "WebLogin" ? line("top", "verify", "\tverify: verifyToken,") : []),
@@ -669,9 +669,9 @@ const configHeader: ReadonlyArray<string> = [
 	'export declare const servicedPassword: (role: string) => Effect.Effect<Redacted.Redacted, CredentialFailure, "Vault">',
 	'export declare const unpipelined: Omit<typeof pgDriver, "Client"> & { readonly Client: new (config: ClientConfig) => Omit<Client, "pipeline"> }',
 	'export const tlsEndpoint = { kind: "directTls", host: "localhost", port: 5433, open: () => new net.Socket(), ca: "PEM", servername: "localhost", routing: { kind: "direct" } } as const',
-	'export const base = { driver: pgDriver, transport: { ...tlsEndpoint, credential: { kind: "password", password: credentialPassword } }, database: "work", roleSpace: { kind: "stems" }, pool: { kind: "kept", max: 1 } } as const',
-	'export const socketBase = { driver: pgDriver, transport: { kind: "unixSocket", directory: "/run/postgresql", port: 5432 }, database: "work", roleSpace: { kind: "stems" }, pool: { kind: "kept", max: 1 } } as const',
-	'export const webSocketBase = { driver: pgDriver, transport: { kind: "webSocket", url: "wss://db.example/", open: (url: string) => new WebSocket(url) }, database: "work", roleSpace: { kind: "stems" }, pool: { kind: "kept", max: 1 } } as const',
+	'export const base = { driver: pgDriver, transport: { ...tlsEndpoint, credential: { kind: "password", password: credentialPassword } }, database: "work", roleSpace: { kind: "stems" }, pool: { kind: "kept", instances: 1 } } as const',
+	'export const socketBase = { driver: pgDriver, transport: { kind: "unixSocket", directory: "/run/postgresql", port: 5432 }, database: "work", roleSpace: { kind: "stems" }, pool: { kind: "kept", instances: 1 } } as const',
+	'export const webSocketBase = { driver: pgDriver, transport: { kind: "webSocket", url: "wss://db.example/", open: (url: string) => new WebSocket(url) }, database: "work", roleSpace: { kind: "stems" }, pool: { kind: "kept", instances: 1 } } as const',
 	"export const v_PlainLogin = { ...base, login: PlainLoginServed } as const",
 	"export const v_WebLogin = { ...base, login: WebLoginServed, verify: verifyToken } as const",
 	""

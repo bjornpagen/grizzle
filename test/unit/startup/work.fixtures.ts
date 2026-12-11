@@ -265,7 +265,7 @@ export const workSteps: ChildWork<{ readonly dir: string; readonly size: Size }>
 			const [, layer] = yield* counts.sites(
 				servedSourcedLayer(offlineDecoders, {
 					...offlineConnection,
-					pool: clusterPool,
+					pool: clusterPool(file),
 					login: file
 				}).pipe(Layer.build, Effect.scoped),
 				sites

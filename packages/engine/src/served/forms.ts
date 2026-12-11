@@ -1,6 +1,7 @@
 import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import type { Patterns } from "@bjornpagen/grizzle-text/regex/parse"
 import type { Advice, PlanAdvice } from "#compiler/core/advice.ts"
+import type { SessionsLimit } from "#compiler/core/connections.ts"
 import type { DecoderForm } from "#compiler/core/decoder.ts"
 import type { ParamPlace, HeldName } from "#compiler/core/identity.ts"
 import type {
@@ -62,6 +63,12 @@ export type ServedFile = {
 	/** The login's PostgreSQL role, and the PostgreSQL schema of its base. */
 	readonly role: string
 	readonly schema: string
+	/**
+	 * The most sessions of the login PostgreSQL admits at once, its CONNECTION LIMIT as the login declares it
+	 * (program/workload/login.ts): what a layer's pool derives its own bound from (the shell's pool/served.ts), so no
+	 * client states a number of its own that could disagree with the server's.
+	 */
+	readonly connections: SessionsLimit
 	/**
 	 * The texts of every Db transaction's prologue the file fixes: the ledger's fence, then entering the snapshot guard.
 	 */

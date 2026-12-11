@@ -13,7 +13,6 @@ import { commitDirectly, fenceStatement } from "#test/support/live/direct.ts"
 import { installLive } from "#test/support/live/harness.ts"
 import { standingOn } from "#test/support/live/standing.ts"
 import { type LiveCase, liveCaseGen, probeAtMember, probeMember } from "#test/support/live/world.ts"
-import { clusterPool } from "#test/support/pg.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
 import { withLayer } from "#test/support/with-layer.ts"
 import { tokenOf } from "#test/support/worlds.ts"
@@ -51,7 +50,7 @@ export const slotFailoverCase = (value: SlotFailoverCase, c: Case<SlotFailoverFe
 	Effect.scoped(
 		Effect.gen(function* () {
 			const substrate = yield* Substrate
-			const live = yield* installLive(value.world, "slot_failover", clusterPool)
+			const live = yield* installLive(value.world, "slot_failover")
 			const slot = liveSlotOf(
 				identifierOf(identity.liveSource(admittedIdentifier<"schema">(live.installed.schema))),
 				live.installed.database

@@ -41,7 +41,6 @@ import { commitLive, worldSurfaces } from "#test/support/live/calls.ts"
 import { commitStatements } from "#test/support/live/direct.ts"
 import { installLive } from "#test/support/live/harness.ts"
 import { type LiveCase, liveCaseGen, statesOf, writesOf } from "#test/support/live/world.ts"
-import { clusterPool } from "#test/support/pg.ts"
 import {
 	bounds,
 	bytesOfHex,
@@ -80,7 +79,7 @@ export const theLiveSourceDecodesEachCommitsTransactionToExactlyItsRowsRouteKeys
 				Effect.provideServiceEffect(
 					Effect.gen(function* () {
 						const substrate = yield* Substrate
-						const live = yield* installLive(c, "live_source", clusterPool)
+						const live = yield* installLive(c, "live_source")
 						const { installed } = live
 						const publication = identifierOf(
 							identity.liveSource(admittedIdentifier<"schema">(installed.schema))

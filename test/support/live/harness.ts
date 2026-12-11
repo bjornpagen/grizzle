@@ -2,7 +2,7 @@ import { defined } from "@bjornpagen/testing/assert"
 import { Array as Arr, Effect, type Layer, Result, type Scope } from "effect"
 import type { OpenError } from "#adapter/errors/execution.ts"
 import { served } from "#adapter/served/served.ts"
-import type { DbLayerOf, PoolBounds, ServedLogin } from "#adapter/types/layer.ts"
+import type { DbLayerOf, ServedLogin } from "#adapter/types/layer.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
 import type { AnyLogin } from "#compiler/public/schema.ts"
 import { ordinarySession } from "#test/support/ambient.ts"
@@ -57,14 +57,13 @@ const factsCommit = (c: LiveCase): ReadonlyArray<LiveCommit> => {
 }
 
 /**
- * Installs `c` as a LiveInstallation, in the scope (see LiveInstallation), its layer's pool bounded by `pool`. A suite
+ * Installs `c` as a LiveInstallation, in the scope (see LiveInstallation), its layer's pool the test pool (servedConfigOf). A suite
  * gates a call's flight by the session the flight names (test/support/wire-tap.ts Tap.flight), the login's, never by
  * the order the pooled, listening and leading sessions connected in.
  */
 export const installLive = (
 	c: LiveCase,
-	label: string,
-	pool: PoolBounds
+	label: string
 ): Effect.Effect<
 	LiveInstallation,
 	CompileError | SqlError | TransactionRolledBack,
@@ -105,8 +104,7 @@ export const installLive = (
 							kind: "password",
 							password: () => Effect.succeed(installed.as(world.server).password)
 						}
-					},
-					pool
+					}
 				},
 				file
 			)

@@ -200,7 +200,7 @@ const networkDrawnGen: Gen<
 		])
 	)
 	const servername = source.draw(textGen)
-	const max = source.draw(int(1, 20))
+	const instances = source.draw(int(1, 20))
 	const closing = source.draw(boolean)
 	return {
 		password,
@@ -219,7 +219,7 @@ const networkDrawnGen: Gen<
 			},
 			database,
 			roleSpace: { kind: "stems" },
-			pool: { kind: "kept", max },
+			pool: { kind: "kept", instances },
 			login: PlainServed
 		}
 	}
@@ -235,7 +235,7 @@ const socketDrawnGen: Gen<Drawn> = (source) => {
 	const port = source.draw(int(1, 65535))
 	const database = source.draw(textGen)
 	const password = `pw-${source.draw(textGen)}`
-	const max = source.draw(int(1, 20))
+	const instances = source.draw(int(1, 20))
 	const closing = source.draw(boolean)
 	return {
 		password,
@@ -245,7 +245,7 @@ const socketDrawnGen: Gen<Drawn> = (source) => {
 			transport: { kind: "unixSocket", directory, port },
 			database,
 			roleSpace: { kind: "stems" },
-			pool: { kind: "kept", max },
+			pool: { kind: "kept", instances },
 			login: PlainServed
 		}
 	}
@@ -273,7 +273,7 @@ const webSocketDrawnGen: Gen<
 	const url = source.draw(webSocketUrlGen)
 	const database = source.draw(textGen)
 	const password = `pw-${source.draw(textGen)}`
-	const max = source.draw(int(1, 20))
+	const instances = source.draw(int(1, 20))
 	const closing = source.draw(boolean)
 	return {
 		password,
@@ -283,7 +283,7 @@ const webSocketDrawnGen: Gen<
 			transport: { kind: "webSocket", url, open: (to: string) => new WebSocket(to) },
 			database,
 			roleSpace: { kind: "stems" },
-			pool: { kind: "kept", max },
+			pool: { kind: "kept", instances },
 			login: PlainServed
 		}
 	}
@@ -318,7 +318,7 @@ type Setting =
 	| "roleSpace.prefix"
 	| "pool"
 	| "pool.kind"
-	| "pool.max"
+	| "pool.instances"
 	| "pool.attach"
 	| "login"
 	| "verify"
@@ -815,15 +815,15 @@ const faultArms = (kind: DrawnKind): Arr.NonEmptyReadonlyArray<FaultArm> => [
 		)
 	],
 	[
-		"refused DbConfig.pool.max",
-		map(element<unknown>([0, -1, 1.5, "10", Number.NaN, undefined]), (max) =>
-			fault(setting("pool.max"), "pool", { max })
+		"refused DbConfig.pool.instances",
+		map(element<unknown>([0, -1, 1.5, "10", Number.NaN, undefined, 1001]), (instances) =>
+			fault(setting("pool.instances"), "pool", { instances })
 		)
 	],
 	[
 		"refused DbConfig.pool.attach",
 		map(element<unknown>([undefined, null, 1, "attach"]), (attach) =>
-			fault(setting("pool.attach"), "pool", { kind: "closing", attach })
+			fault(setting("pool.attach"), "top", { pool: { kind: "closing", attach } })
 		)
 	],
 	[
@@ -948,7 +948,7 @@ export const configSpace = aimed(configCaseGen, {
 	"refused DbConfig.roleSpace.prefix": configAt("refused DbConfig.roleSpace.prefix"),
 	"refused DbConfig.pool": configAt("refused DbConfig.pool"),
 	"refused DbConfig.pool.kind": configAt("refused DbConfig.pool.kind"),
-	"refused DbConfig.pool.max": configAt("refused DbConfig.pool.max"),
+	"refused DbConfig.pool.instances": configAt("refused DbConfig.pool.instances"),
 	"refused DbConfig.pool.attach": configAt("refused DbConfig.pool.attach"),
 	"refused DbConfig.login": configAt("refused DbConfig.login"),
 	"refused DbConfig.verify": configAt("refused DbConfig.verify"),

@@ -126,7 +126,7 @@ export const shelvingConfig = (
 	},
 	database: "services",
 	roleSpace: { kind: "stems" },
-	pool: clusterPool,
+	pool: clusterPool(ShelvingServed),
 	login: ShelvingServed
 })
 

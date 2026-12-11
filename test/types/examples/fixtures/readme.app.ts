@@ -71,7 +71,7 @@ const web = ManagedRuntime.make(
 			}
 		},
 		login: WebServed,
-		pool: { kind: "kept", max: 10 },
+		pool: { kind: "kept", instances: 1 },
 		verify: (token) =>
 			Effect.tryPromise({
 				try: () => verifyToken(token, { jwtKey: clerkJwtKey }),
@@ -208,7 +208,7 @@ export const IndexerLayer = gRuntime.DbLayer.make({
 		}
 	},
 	login: IndexerServed,
-	pool: { kind: "kept", max: 2 }
+	pool: { kind: "kept", instances: 1 }
 })
 
 /** A job on the database's machine signs in over its Unix socket, as the account it runs as. */
@@ -218,7 +218,7 @@ export const LocalIndexerLayer = gRuntime.DbLayer.make({
 	database: "app",
 	roleSpace: { kind: "stems" },
 	login: IndexerServed,
-	pool: { kind: "kept", max: 2 }
+	pool: { kind: "kept", instances: 1 }
 })
 
 /** A Worker connects over a WebSocket whose far end admits it and splices it to the server's socket. */
@@ -228,7 +228,7 @@ export const EdgeIndexerLayer = gRuntime.DbLayer.make({
 	database: "app",
 	roleSpace: { kind: "stems" },
 	login: IndexerServed,
-	pool: { kind: "kept", max: 1 }
+	pool: { kind: "kept", instances: 1 }
 })
 
 /** "The indexer's layer needs nothing else: its login reads nothing live." */

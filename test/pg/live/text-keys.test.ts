@@ -49,7 +49,7 @@ import { commitDirectly, fenceStatement } from "#test/support/live/direct.ts"
 import { standingOn } from "#test/support/live/standing.ts"
 import { printKeyed, sameKeyed } from "#test/support/live/values.ts"
 import { probeAtMember } from "#test/support/live/world.ts"
-import { clusterConnection, clusterPool } from "#test/support/pg.ts"
+import { clusterConnection } from "#test/support/pg.ts"
 import {
 	baseSubstrate,
 	claimsOfNoFact,
@@ -123,8 +123,7 @@ export const aStoredTextsLiveReadersHearTheCommitThatWritesItByteForByteALeading
 										installed.cluster,
 										installed.database,
 										installed.as(book.world.server).password
-									),
-									pool: clusterPool
+									)
 								},
 								file
 							)

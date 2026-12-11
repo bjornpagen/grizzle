@@ -115,12 +115,13 @@ export const generateAndDbLayerMakeCompileALoginsProgramsAlikeAtTheSelectListsBo
 						"generate drafts and serves only what the layer compiles"
 					)
 					const entry = defined(generated.success[0], "the login's served file")
+					const login = Result.getOrThrow(
+						served<typeof pairs.login, "transaction">(jsonOf(entry.text), "server", "transaction")
+					)
 					const opened = yield* servedSourcedLayer(offlineDecoders, {
 						...offlineConnection,
-						pool: clusterPool,
-						login: Result.getOrThrow(
-							served<typeof pairs.login, "transaction">(jsonOf(entry.text), "server", "transaction")
-						)
+						pool: clusterPool(login),
+						login
 					}).pipe(Layer.build, Effect.scoped, Effect.exit)
 					assert.ok(Exit.isSuccess(opened), "the drafted served file opens the layer")
 					return

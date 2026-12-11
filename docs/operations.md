@@ -89,8 +89,12 @@ const others = 4 + 1 + 10
 assert(g.loginConnections(logins) + others <= admitted)
 ```
 
-Size each login's `connections` from its pool: at least its `max` times the instances that may hold sessions at once
-([Sessions on the server](#deploying)), so the login's own limit never refuses what its pools may open.
+A login's served file carries its `connections`, and each layer derives its pool from it, so no client states a pool
+size that could disagree with the server: a `{ kind: "kept", instances }` pool, one of `instances` processes holding the
+login's sessions at once, opens at most ⌊connections ÷ instances⌋, and a layer whose `instances` exceeds `connections`
+is refused at its build (`OpenError`, stage `config`); a `{ kind: "closing", attach }` pool opens at most one
+([Sessions on the server](#deploying)). Size `connections` from the deployment: a kept deployment's processes times the
+sessions each needs at once, a closing one's instances live or frozen within the reap window.
 
 ## Plan advice
 
@@ -758,18 +762,20 @@ one checks the snapshot and takes on the role and the claims for that transactio
 carries one request's role or claims into the next. An apply with nothing to write still sends BEGIN, those two
 statements and COMMIT, so a stale `Db` never answers `unchanged`.
 
-**Sessions on the server.** A pool of `{ kind: "kept", max }` keeps every session it opened until the session fails or the layer's scope closes,
-so a deployment holds at most its processes times their pools' `max` sessions open on the server, each process the
-most its calls ever needed at once. A platform that suspends an instance between requests, as Vercel's Fluid compute
+**Sessions on the server.** A pool of `{ kind: "kept", instances }` keeps every session it opened until the session fails or the layer's scope closes,
+at most ⌊connections ÷ instances⌋ of them, so the `instances` processes of a deployment hold at most the login's
+`connections` sessions open on the server, each process the most its calls ever needed at once up to its share. A platform that suspends an instance between requests, as Vercel's Fluid compute
 does, suspends its sessions with it: an instance that resumes reuses them warm, and the server ends those of an
 instance that stays suspended once its TCP keepalive finds no answer, after `tcp_keepalives_idle` plus
 `tcp_keepalives_count` times `tcp_keepalives_interval` seconds of silence: 300 + 2 × 30 = 360 s under the defaults of
-Amazon RDS for PostgreSQL, and 7,200 + 9 × 75 = 7,875 s under PostgreSQL's own, which take Linux's. Size `max` so that
-it, times the instances live or suspended within that window, stays within the login's own `connections`
-([Login connection limits](#login-connection-limits)), and so that every login's `connections`
-(`g.loginConnections(logins)`), beside the migration's sessions and every other service's, stays within the server's
-`max_connections` (on RDS, `LEAST({DBInstanceClassMemory/9531392}, 5000)` by default); Vercel publishes no cap on its
-instances. Past the login's limit, the server refuses the next session of that login, which the call that asked for it
+Amazon RDS for PostgreSQL, and 7,200 + 9 × 75 = 7,875 s under PostgreSQL's own, which take Linux's. Vercel publishes
+no cap on its instances, so no instance count divides the login's `connections` there: a closing pool holds one
+session per instance, the instance's concurrent calls taking it in turn, and the login's `connections` is the most
+instances, live or suspended within that window, it serves at once; past them the login's own CONNECTION LIMIT, which
+the server holds across every instance, refuses the next instance's session
+([Login connection limits](#login-connection-limits)). Keep every login's `connections` (`g.loginConnections(logins)`),
+beside the migration's sessions and every other service's, within the server's `max_connections` (on RDS,
+`LEAST({DBInstanceClassMemory/9531392}, 5000)` by default). Past the login's limit, the server refuses the next session of that login, which the call that asked for it
 reports as `unavailable` with the cause `loginConnectionLimit`; past the server's, any next session, `unavailable`
 with the cause `tooManyConnections`. A session silent past that window, or past the
 server's `idle_session_timeout` where it is set and shorter, may have been ended by its server while its instance was
@@ -780,7 +786,7 @@ sends nothing more. Silence is counted from the call that last took the session,
 its wall clock, the larger reading kept: a freeze neither counts goes unseen (a Firecracker microVM's guest clocks
 continue from the pause until the guest sets its wall clock), and then the first call on a dead session answers
 `commitUnknown` for a write, its COMMIT gone out with no answer back, and `transport` for a read. A pool of `{ kind:
-"closing", max, attach }`, for a platform that freezes its process between requests, closes each session instead once it has been idle
+"closing", attach }`, for a platform that freezes its process between requests, closes its session instead once it has been idle
 for that window, cleanly, where its server would have ended it unseen, and hands the driver's pool to `attach` once, as
 it is made and before any call, for the platform's hook that keeps the process up past each request until its idle
 sessions have closed (Vercel's `attachDatabasePool`). grizzle depends on no platform's package.
@@ -820,7 +826,7 @@ export const RdsEtlLayer = gRuntime.DbLayer.make({
 		}
 	},
 	login: EtlServed,
-	pool: { kind: "kept", max: 2 }
+	pool: { kind: "kept", instances: 1 }
 })
 ```
 

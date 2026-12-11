@@ -66,7 +66,7 @@ export const anAnsweredLoginIsServedOverHTTPWithNoLiveSourceEachReadAnsweredOnce
 								o.installed.database,
 								o.installed.as(o.server).password
 							),
-							pool: clusterPool,
+							pool: clusterPool(login),
 							login
 						})
 						yield* Effect.gen(function* () {

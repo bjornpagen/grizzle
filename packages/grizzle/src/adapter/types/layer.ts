@@ -202,24 +202,30 @@ export interface DbConnection {
 }
 
 /**
- * The session pool a DbLayer builds for its login, sized by the caller: grizzle chooses no size. A lease waits for a
- * session as long as its caller lets it: no deadline of grizzle's bounds the wait, which is interruptible and holds
- * nothing, so the caller's own timeout ends it.
+ * The session pool a DbLayer builds for its login. Its most sessions is no number of the caller's: it is derived from the
+ * login's `connections`, the CONNECTION LIMIT its served file carries, and the pool's kind (pool/served.ts
+ * sessionBounds), so a pool never opens more sessions than its share of what the login admits. A lease waits for a session as long as its caller lets it: no deadline of
+ * grizzle's bounds the wait, which is interruptible and holds nothing, so the caller's own timeout ends it.
  *
- * It states no floor, and is one of two kinds, by `kind`. A `kept` pool (KeptPool) keeps a session, once opened, for the
- * pool's life, the layer's, and closes it only when it fails or the layer's scope closes: a session's cold cost, its
- * connection and the planning of each statement it runs first, is paid once per session, never again after a pause
- * between requests. A `closing` pool (ClosingPool), for a process its platform may freeze between requests (a
- * serverless function's), closes a session idle for its server's reap window, and hands pg's Pool to `attach`, the
- * platform's hook that keeps the process up until none is left open on the server.
+ * It is one of two kinds, by `kind`. A `kept` pool (KeptPool) keeps a session, once opened, for the pool's life, the
+ * layer's, and closes it only when it fails or the layer's scope closes: a session's cold cost, its connection and the
+ * planning of each statement it runs first, is paid once per session, never again after a pause between requests. A
+ * `closing` pool (ClosingPool), for a process its platform may freeze between requests (a serverless function's),
+ * closes a session idle for its server's reap window, and hands pg's Pool to `attach`, the platform's hook that keeps
+ * the process up until none is left open on the server.
  */
 export type PoolBounds = KeptPool | ClosingPool
 
-/** A pool that keeps its sessions for its life. */
+/**
+ * A pool that keeps its sessions for its life, in one of `instances` processes of the deployment that hold sessions of
+ * the login at once: an integer from 1 to the login's `connections`. Each process's pool opens at most
+ * ⌊connections ÷ instances⌋ sessions, so the deployment's processes together never open more than the login admits,
+ * and none takes a share another holds for its life. A layer whose `instances` exceeds the login's `connections` is
+ * refused at its build (OpenError{stage: "config"}), before any session opens.
+ */
 export interface KeptPool {
 	readonly kind: "kept"
-	/** The most sessions open at once, leased, idle or being established: an integer from 1. */
-	readonly max: number
+	readonly instances: number
 }
 
 /**
@@ -228,12 +234,15 @@ export interface KeptPool {
  * cleanly, where its server would have ended it; and that hands pg's Pool to `attach` once, as it is made and before
  * any lease, for the hook of a platform that freezes its process between requests (Vercel's attachDatabasePool), which
  * keeps the process up past each release until the pool's idle sessions have closed, or its request's deadline. The
- * window is the server's: idle_session_timeout where it is set and shorter, else the keepalive's.
+ * window is the server's: idle_session_timeout where it is set and shorter, else the keepalive's. Such a platform runs
+ * as many instances as its traffic asks and states no most, so no instance count exists to divide the login's
+ * `connections` by: each instance's pool holds at most one session, which its concurrent calls take in turn, so the
+ * login's `connections` serves as many instances, live or frozen within the reap window, as it admits sessions. Past
+ * that the login's CONNECTION LIMIT, which the server holds across every instance, is the deployment's one bound, and
+ * the next instance's first session is refused (unavailable, loginConnectionLimit).
  */
 export interface ClosingPool {
 	readonly kind: "closing"
-	/** The most sessions open at once, leased, idle or being established: an integer from 1. */
-	readonly max: number
 	readonly attach: (pool: AttachedPool) => void
 }
 

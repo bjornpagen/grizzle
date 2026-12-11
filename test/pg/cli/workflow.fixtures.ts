@@ -48,7 +48,7 @@ import { chunked, joined } from "#test/support/chunked.ts"
 import { type IdValue, toId } from "#test/support/ids.ts"
 import { decodersIn, servedSourcedLayer } from "#test/support/live-layer.ts"
 import { migrationFolders } from "#test/support/migrate/kit.ts"
-import { clusterConnection, clusterPool, type SqlError } from "#test/support/pg.ts"
+import { clusterConnection, type SqlError } from "#test/support/pg.ts"
 import { shopV1, shopV2 } from "#test/support/pg/cli/fixture.ts"
 import {
 	cli,
@@ -749,10 +749,7 @@ const runOpen = (r: Workspace, model: Model) =>
 		const password =
 			model.applied === 0 ? Redacted.make(wrongPassword) : (yield* r.login(v1.server)).password
 		const substrate = yield* Substrate
-		const connection = {
-			...clusterConnection(substrate.cluster, substrate.database, password),
-			pool: clusterPool
-		}
+		const connection = clusterConnection(substrate.cluster, substrate.database, password)
 		const servedV2 = yield* servedAt(schemaDir(r), v2.server)
 		const servedV1 = yield* servedAt(schemaDir(r), v1.server)
 		/** Opened as the reader of that schema value, through its login's served file generate wrote, and read. */
@@ -766,15 +763,7 @@ const runOpen = (r: Workspace, model: Model) =>
 							),
 							Effect.scoped
 						),
-						servedSourcedLayer(
-							decoderOf,
-							servedConfigOf(
-								{
-									...connection
-								},
-								servedV2
-							)
-						)
+						servedSourcedLayer(decoderOf, servedConfigOf(connection, servedV2))
 					)
 				: withLayer(
 						Db.open(servedV1.roles.reader, {}).pipe(
@@ -783,15 +772,7 @@ const runOpen = (r: Workspace, model: Model) =>
 							),
 							Effect.scoped
 						),
-						servedSourcedLayer(
-							decoderOf,
-							servedConfigOf(
-								{
-									...connection
-								},
-								servedV1
-							)
-						)
+						servedSourcedLayer(decoderOf, servedConfigOf(connection, servedV1))
 					)
 		const read: Effect.Effect<unknown, OpenError | CallError> = Effect.scope.pipe(
 			Effect.flatMap((scope) => decodersIn(substrate, scope)),

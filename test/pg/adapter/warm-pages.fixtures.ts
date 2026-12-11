@@ -13,7 +13,7 @@ import { pgCluster } from "#test/support/env.ts"
 import type { Generated } from "#test/support/install-migrate.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
 import { sourcedDbLayer } from "#test/support/live-layer.ts"
-import { clusterConnection } from "#test/support/pg.ts"
+import { clusterConnection, poolHolding } from "#test/support/pg.ts"
 import { fixtureTemplate, openedIn } from "#test/support/pg/reads/support.ts"
 import { awaitBlockedBy, blockedBefore } from "#test/support/substrate/barrier.ts"
 import { openSession } from "#test/support/substrate/session.ts"
@@ -163,7 +163,7 @@ export const runWarmPages = (
 					o.installed.database,
 					o.installed.as(o.server).password
 				),
-				pool: { kind: "kept", max: 1 },
+				pool: poolHolding(o.served.login, 1),
 				login: o.served.login
 			})
 		)

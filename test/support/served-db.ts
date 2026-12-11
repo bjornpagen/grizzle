@@ -37,7 +37,7 @@ import { jsonOf } from "#test/support/chunked.ts"
 import { conservativeChange } from "#test/support/conservative.ts"
 import type { Generated, Installed } from "#test/support/install-migrate.ts"
 import { type SourcedLayer, sourcedDbLayer } from "#test/support/live-layer.ts"
-import { clusterConnection, clusterPool } from "#test/support/pg.ts"
+import { clusterConnection } from "#test/support/pg.ts"
 import { type RoleSetupError, servedRoleContext } from "#test/support/served-role.ts"
 import { snapshotValue } from "#test/support/snapshot-json.ts"
 import {
@@ -216,8 +216,7 @@ export const servedFixtureOf = <L extends AnyLogin, C extends ServedClock>(
 		installed,
 		servedConfigOf(
 			{
-				...clusterConnection(installed.cluster, installed.database, installed.as(login).password),
-				pool: clusterPool
+				...clusterConnection(installed.cluster, installed.database, installed.as(login).password)
 			},
 			file
 		)

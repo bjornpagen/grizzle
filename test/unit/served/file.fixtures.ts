@@ -77,7 +77,6 @@ import {
 	type WGroup,
 	type WSchema
 } from "#test/support/oracle/write/schema.ts"
-import { clusterPool } from "#test/support/pg.ts"
 import { offlineConnection } from "#test/support/pg/cli/support.ts"
 import { pickFrom, pickGen } from "#test/support/pick.ts"
 import {
@@ -358,13 +357,7 @@ const hostReads = (dir: ScratchDir, file: ServedFile, text: TextChunks, printed:
 		)
 		const built = yield* servedSourcedLayer(
 			offlineDecoders,
-			servedConfigOf(
-				{
-					...offlineConnection,
-					pool: clusterPool
-				},
-				login
-			)
+			servedConfigOf(offlineConnection, login)
 		).pipe(Layer.build, Effect.scoped, Effect.exit)
 		assert.ok(
 			Exit.isSuccess(built),

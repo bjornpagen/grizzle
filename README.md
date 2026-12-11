@@ -274,7 +274,7 @@ const web = ManagedRuntime.make(
 			}
 		},
 		login: WebServed,
-		pool: { kind: "kept", max: 10 },
+		pool: { kind: "kept", instances: 1 },
 		verify: (token) =>
 			Effect.tryPromise({
 				try: () => verifyToken(token, { jwtKey: clerkJwtKey }),
@@ -1147,9 +1147,13 @@ picks the branch by that suffix and strips it, so the server signs the session i
 id, lowercase ASCII letters and digits). Every name grizzle compares with the server's, and the one `password` is
 called with, is the role's own.
 
-`gRuntime.DbLayer.make` also takes `login` (the generated `served/<login>.ts` module), `pool` (`{ kind: "kept", max }`
-or `{ kind: "closing", max, attach }` for platforms that freeze idle functions such as Vercel Fluid compute), and `verify`, exactly when
-a served role declares a token context: no setting of a login whose roles declare none.
+`gRuntime.DbLayer.make` also takes `login` (the generated `served/<login>.ts` module), `pool`, and `verify`, exactly when
+a served role declares a token context: no setting of a login whose roles declare none. A pool's size is no number of
+yours: the served file carries the login's `connections`, and the layer derives its pool from it. `{ kind: "kept",
+instances }` is one of `instances` processes that hold the login's sessions at once (an EC2 service's replicas, a
+loader's processes), each pool at most ⌊connections ÷ instances⌋, refused when `instances` exceeds `connections`;
+`{ kind: "closing", attach }`, for platforms that freeze idle functions such as Vercel Fluid compute, which state no
+most instances, holds one session per instance, so the login's `connections` is the most instances it serves at once.
 
 ### Logins, connecting and RDS IAM
 
@@ -1193,7 +1197,7 @@ export const IndexerLayer = gRuntime.DbLayer.make({
 		}
 	},
 	login: IndexerServed,
-	pool: { kind: "kept", max: 2 }
+	pool: { kind: "kept", instances: 1 }
 })
 ```
 
@@ -1207,7 +1211,7 @@ export const LocalIndexerLayer = gRuntime.DbLayer.make({
 	database: "app",
 	roleSpace: { kind: "stems" },
 	login: IndexerServed,
-	pool: { kind: "kept", max: 2 }
+	pool: { kind: "kept", instances: 1 }
 })
 ```
 
@@ -1222,7 +1226,7 @@ export const EdgeIndexerLayer = gRuntime.DbLayer.make({
 	database: "app",
 	roleSpace: { kind: "stems" },
 	login: IndexerServed,
-	pool: { kind: "kept", max: 1 }
+	pool: { kind: "kept", instances: 1 }
 })
 ```
 

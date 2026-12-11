@@ -67,7 +67,6 @@ export const dbLayerMakeBuildsEveryValidConfigAndRefusesEveryFaultInjectedIntoOn
 					const pool = d.closing
 						? {
 								kind: "closing" as const,
-								max: d.config.pool.max,
 								attach: (made: AttachedPool) => {
 									attached.push(made)
 								}
@@ -175,8 +174,8 @@ export const dbLayerMakeBuildsEveryValidConfigAndRefusesEveryFaultInjectedIntoOn
 			},
 			{
 				file: "packages/grizzle/src/adapter/connection/config.ts",
-				original: "\t\t\t\t\t? Result.succeed({ kind, max, attach })\n",
-				replacement: '\t\t\t\t\t? Result.succeed({ kind: "kept", max })\n',
+				original: "\t\t\t\t\t? Result.succeed({ kind, attach })\n",
+				replacement: '\t\t\t\t\t? Result.succeed({ kind: "kept", instances: 1 })\n',
 				why: "A closing pool's attach is dropped where its bounds are parsed, so the layer keeps every session for its life and the platform that freezes the process is never handed the pool."
 			}
 		]

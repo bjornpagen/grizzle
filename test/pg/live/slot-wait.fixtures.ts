@@ -13,7 +13,6 @@ import {
 	liveCaseGen,
 	probeMember
 } from "#test/support/live/world.ts"
-import { clusterPool } from "#test/support/pg.ts"
 import { ownerSession, Substrate } from "#test/support/substrate/substrate.ts"
 import type { WireWindow } from "#test/support/wire-tap.ts"
 import { withLayer } from "#test/support/with-layer.ts"
@@ -109,7 +108,7 @@ export const slotWaitCase = (value: SlotWaitCase, c: Case<SlotWaitFeature>) =>
 		Effect.gen(function* () {
 			c.note(`a read ${value.surface}`)
 			const substrate = yield* Substrate
-			const live = yield* installLive(value.world, "slot_wait", clusterPool)
+			const live = yield* installLive(value.world, "slot_wait")
 			const source = live.file.file.live
 			if (source.kind === "none") {
 				return yield* Effect.die(

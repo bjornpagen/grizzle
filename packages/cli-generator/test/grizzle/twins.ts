@@ -268,7 +268,7 @@ const drafted = (bin: string) =>
 	})
 
 /**
- * A login's pool: two sessions, the most calls a case has open on one twin at once, a followed read and the put it
+ * A login's pool's sessions: two, the most calls a case has open on one twin at once, a followed read and the put it
  * sees; none opened ahead; each kept as long as the pool lives.
  *
  * @limitKind derived
@@ -277,7 +277,18 @@ const drafted = (bin: string) =>
  * @scope one twin's session pool, for its worker's life
  * @derivation once.test.ts calls each twin one call at a time, but for a followed read, beside which it makes one put
  */
-const pool: gRuntime.PoolBounds = Object.freeze({ kind: "kept", max: 2 })
+const twinSessions = 2
+
+/**
+ * The pool of a twin over `login`: as many instances as hold twinSessions of the login's connections each, so the
+ * layer's share, ⌊connections ÷ instances⌋, is twinSessions (world.ts Server's connections a multiple of it).
+ */
+const poolOver = (
+	login: gRuntime.ServedLogin<typeof Server, "transaction">
+): gRuntime.KeptPool => ({
+	kind: "kept",
+	instances: login.file.connections.count / twinSessions
+})
 
 /**
  * One twin, for the worker's scope: a database of its own, the login installed in it by `grizzle migrate` from `draft`
@@ -329,7 +340,7 @@ const twinOf = (
 		const layers = yield* stepOf(
 			"building the login's layers",
 			Layer.build(
-				gRuntime.DbLayer.make({ ...connection, login, pool }).pipe(
+				gRuntime.DbLayer.make({ ...connection, login, pool: poolOver(login) }).pipe(
 					Layer.provide(gRuntime.LiveSource.layer({ ...connection, login }))
 				)
 			)

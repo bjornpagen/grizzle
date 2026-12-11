@@ -143,7 +143,7 @@ export const aSessionHandedToALeaseThatLeftIsClosedNeverKeptIdle = property.exha
 						"fake"
 					),
 					session: servedSession,
-					bounds: kind === "kept" ? { kind, max: 1 } : { kind, max: 1, attach: () => undefined },
+					bounds: kind === "kept" ? { kind, max: 1 } : { kind, attach: () => undefined },
 					seal: scriptedSeal
 				})
 				yield* pool.lease.pipe(Effect.scoped)

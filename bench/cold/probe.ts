@@ -159,7 +159,7 @@ const main = Effect.gen(function* () {
 		const layer = Layer.provide(
 			runtime.DbLayer.make({
 				...connection(() => Effect.succeed(password)),
-				pool: { kind: "kept", max: 1 },
+				pool: { kind: "kept", instances: 1 },
 				login
 			}),
 			runtime.LiveSource.layer({

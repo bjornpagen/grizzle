@@ -857,9 +857,11 @@ fix above, by both commands; a compiler's refusal of a schema, a login or a draf
   open }` from a runtime that opens no socket) and the `database`.
   Its `password` is the installation's one function of the role, which grizzle calls with the login's role
   (`roleNameOf(WebServed, connection.roleSpace)`), none over a Unix socket or a WebSocket, so every login of the installation
-  spreads the same value; `pool` is `{ kind: "kept", max }`, each session kept open once opened, for the layer's life, never closed
-  for being idle, or `{ kind: "closing", max, attach }` in a process its platform freezes between requests (a serverless function's):
-  each session closes once idle for its server's reap window (`idle_session_timeout` where set and shorter, else its
+  spreads the same value; `pool` is `{ kind: "kept", instances }`, one of `instances` processes holding the login's sessions,
+  each pool at most ⌊connections ÷ instances⌋ of the `connections` its served file carries (refused past `connections`),
+  each session kept open once opened, for the layer's life, never closed
+  for being idle, or `{ kind: "closing", attach }` in a process its platform freezes between requests (a serverless function's):
+  one session per instance, which closes once idle for its server's reap window (`idle_session_timeout` where set and shorter, else its
   keepalive's), and `attach` is handed the driver's pool as it is made, for the platform's hook that keeps the process
   up until they have closed (Vercel's `attachDatabasePool`).
   grizzle states no number of its own: a `Db` call waits for a session until it gets one or is interrupted, a

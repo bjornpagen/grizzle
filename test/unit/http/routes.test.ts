@@ -55,7 +55,6 @@ import { httpAnswers } from "#http/handler.ts"
 import { httpRoutes } from "#http/index.ts"
 import { offlineDecoders, servedSourcedLayer } from "#test/support/live-layer.ts"
 import { printCase } from "#test/support/oracle/public/print.ts"
-import { clusterPool } from "#test/support/pg.ts"
 import { offlineConnection } from "#test/support/pg/cli/support.ts"
 import { compiledLogin, drawnLogin } from "#test/support/served-login.ts"
 import {
@@ -172,16 +171,7 @@ export const anHTTPHandlersRoutesAreExactlyTheServedMembersAndEveryRequestIsAnsw
 							}
 						}).pipe(
 							withLayer(
-								servedSourcedLayer(
-									offlineDecoders,
-									servedConfigOf(
-										{
-											...offlineConnection,
-											pool: clusterPool
-										},
-										login
-									)
-								)
+								servedSourcedLayer(offlineDecoders, servedConfigOf(offlineConnection, login))
 							),
 							Effect.orDie
 						)

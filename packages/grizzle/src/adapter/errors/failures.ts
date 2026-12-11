@@ -390,7 +390,7 @@ export const isAcquireRefusal = (failure: { readonly _tag: string }): failure is
  * - `nonemptyText`; `networkHost`: a name or an IP address, never a path, which node-postgres reads as a Unix socket's
  *   directory, over which PostgreSQL offers no TLS; `socketDirectory`: an absolute path, holding no NUL;
  * - `integer`: an integer from `least` to `most`, a port number, milliseconds or sessions; `integerFrom`: an integer
- *   from `least`;
+ *   from `least`; `instances`: a kept pool's processes, at most `connections`, `login`'s CONNECTION LIMIT;
  * - `certificates`: PEM certificate text or a nonempty list of them; `readableCertificates`: PEM text TLS reads as
  *   certificates;
  * - `credentialKind`: a network credential's kind, "password" or "bearer"; `secret`: a function of the role a
@@ -423,6 +423,7 @@ export type SettingRule =
 			readonly unit: "port" | "milliseconds"
 	  }
 	| { readonly kind: "integerFrom"; readonly least: number }
+	| { readonly kind: "instances"; readonly login: string; readonly connections: number }
 	| { readonly kind: "certificates" }
 	| { readonly kind: "readableCertificates" }
 	| { readonly kind: "credentialKind" }
@@ -482,6 +483,8 @@ const ruleText = (rule: SettingRule): string => {
 			return `must be an integer ${rule.unit === "port" ? "port number" : "number of milliseconds"} from ${rule.least} to ${rule.most}`
 		case "integerFrom":
 			return `must be an integer from ${rule.least}`
+		case "instances":
+			return `must be at most ${rule.connections}, login ${rule.login}'s connections: each of the processes holds at least one of its sessions`
 		case "certificates":
 			return "must be PEM certificate text, or a nonempty list of them: TLS is always verify-full"
 		case "readableCertificates":

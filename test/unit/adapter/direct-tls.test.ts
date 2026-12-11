@@ -664,7 +664,6 @@ export const aClosingPoolIsAttachedAndClosesItsIdleSessionsAtItsServersReapWindo
 							kind === "closing"
 								? {
 										kind: "closing" as const,
-										max: 2,
 										attach: (pool: AttachedPool) => {
 											attached.push(pool)
 											pool.on("release", () => {

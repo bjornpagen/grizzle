@@ -1,8 +1,8 @@
 import { Array as Arr, Effect, type Scope } from "effect"
 import type { BatchRefused } from "#adapter/errors/failures.ts"
-import type { RoleSecret, PoolBounds } from "#adapter/types/layer.ts"
+import type { RoleSecret } from "#adapter/types/layer.ts"
 import { type ApartFailure, oneShotStatement } from "#adapter/wire/batch.ts"
-import { makePool, type SessionPool } from "#adapter/wire/pool.ts"
+import { makePool, type SessionBounds, type SessionPool } from "#adapter/wire/pool.ts"
 import type { Session } from "#adapter/wire/session.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
 import { roleDefaultSettings } from "#compiler/physical/ddl/startup.ts"
@@ -11,15 +11,10 @@ import type { ServedSession } from "#compiler/served/forms.ts"
 import type { EmittedText, RoleSetting } from "#compiler/sql/ast.ts"
 import { printRoleSetting } from "#compiler/sql/print.ts"
 import type { TlsEndpoint } from "#test/support/memory-tls.ts"
-import {
-	clusterConnection,
-	clusterPool,
-	parsedConnection,
-	runAlone,
-	type SqlError
-} from "#test/support/pg.ts"
+import { clusterConnection, parsedConnection, runAlone, type SqlError } from "#test/support/pg.ts"
 import { sessionFunctionsSql } from "#test/support/session-seal.ts"
 import { testSql } from "#test/support/sql.ts"
+import { testPoolMax } from "#test/support/substrate/connections.ts"
 import type { Credentials } from "#test/support/substrate/session.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
 import { paramText } from "#test/support/wire.ts"
@@ -76,7 +71,7 @@ interface PoolOptions {
 				readonly kind: "given"
 				readonly password: RoleSecret
 		  }
-	readonly pool: PoolBounds
+	readonly pool: SessionBounds
 	/**
 	 * How the sessions reach the server: the cluster's own transport (test/support/pg.ts clusterConnection), or one a
 	 * test supplies (a tap, a fake server, another CA, host or servername).
@@ -99,7 +94,7 @@ interface PoolOptions {
  */
 export const defaultPool: Omit<PoolOptions, "seal"> = {
 	password: { kind: "credentials" },
-	pool: clusterPool,
+	pool: { kind: "kept", max: testPoolMax },
 	transport: { kind: "cluster" },
 	session: servedSession
 }

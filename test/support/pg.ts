@@ -32,7 +32,7 @@ import type {
 	ConnectionCredential,
 	DbConnection,
 	DirectTlsTransport,
-	PoolBounds,
+	KeptPool,
 	RoleSecret,
 	UnixSocketTransport
 } from "#adapter/types/layer.ts"
@@ -49,6 +49,7 @@ import type { ConstraintName } from "#compiler/core/ids.ts"
 import { sha256Hex } from "#compiler/core/sha256.ts"
 import { wellFormed } from "#compiler/core/text.ts"
 import { trustedJson } from "#compiler/core/trusted.ts"
+import { defect } from "#compiler/plan/runtime.ts"
 import { succeeded } from "#test/support/assert.ts"
 import type { TlsMember } from "#test/support/cluster.ts"
 import { pgCluster, pgPin } from "#test/support/env.ts"
@@ -751,8 +752,42 @@ export const textSession = (
 ): Effect.Effect<PgConnection, SqlError, Scope.Scope> =>
 	cluster.budget.opened(options.applicationName, connectOnce(cluster, options, serverText))
 
-/** The session pool of a test's DbLayer: one session per core (testPoolMax), each kept for the layer's life. */
-export const clusterPool: PoolBounds = { kind: "kept", max: testPoolMax }
+/** What a test's pool is stated over: a served login, whose file carries the login's connections. */
+interface ServedConnections {
+	readonly file: { readonly connections: { readonly count: number } }
+}
+
+/**
+ * The session pool of a test's DbLayer over `login`: one session per core (testPoolMax), at most, each kept for the
+ * layer's life. Its most is the layer's, ⌊connections ÷ instances⌋ (pool/served.ts sessionBounds), so it states
+ * ⌊c ÷ p⌋ instances, whose share is p exactly wherever p is small beside c (every test login's 1,000 connections), or,
+ * where that share would pass p, ⌈c ÷ p⌉, whose share ⌊c ÷ ⌈c ÷ p⌉⌋ is at most p; and at least one instance.
+ */
+export const clusterPool = (login: ServedConnections): KeptPool => {
+	const connections = login.file.connections.count
+	const fits = Math.max(1, Math.floor(connections / testPoolMax))
+	return {
+		kind: "kept",
+		instances:
+			Math.floor(connections / fits) <= testPoolMax ? fits : Math.ceil(connections / testPoolMax)
+	}
+}
+
+/**
+ * The kept pool over `login` that holds exactly `sessions` of its connections, a test's own count: one of
+ * ⌊connections ÷ sessions⌋ instances, whose share ⌊connections ÷ instances⌋ the layer derives. A count no instance count
+ * yields exactly is the test's defect.
+ */
+export const poolHolding = (login: ServedConnections, sessions: number): KeptPool => {
+	const connections = login.file.connections.count
+	const instances = Math.floor(connections / sessions)
+	if (instances < 1 || Math.floor(connections / instances) !== sessions) {
+		return defect(
+			`no instance count gives a pool of ${sessions} sessions over a login of ${connections} connections`
+		)
+	}
+	return { kind: "kept", instances }
+}
 
 /**
  * The local cluster's transport as a plain Node caller writes it: a new net.Socket for every connection, to the pin's

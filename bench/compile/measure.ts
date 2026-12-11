@@ -198,7 +198,7 @@ const owner: MigrationConnectionConfig = {
 	signIn: () => Effect.succeed({ kind: "peer" })
 }
 
-const pool: PoolBounds = { kind: "kept", max: 1 }
+const pool: PoolBounds = { kind: "kept", instances: 1 }
 
 /** A command line's run in process over the configuration, refused unless it ended with status 0. */
 const command = (phase: Phase, argv: ReadonlyArray<string>, cwd: string, load: ConfigLoader) =>
