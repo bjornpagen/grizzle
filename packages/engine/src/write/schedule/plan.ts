@@ -636,26 +636,33 @@ const putOps = (put: Extract<ChosenAction, { readonly op: "put" }>): ReadonlyArr
 			return admitted([displace, update, insert], [displace, ...precheckOf(put), update, insert])
 		}
 		case "ownerPut": {
-			const insert = { op: "putInsert", half: "settled" } as const
+			/** Its put half, where its own statements insert its facts at no stored key (choose.ts PutInserts): none where its
+			 * family additions do. */
+			const inserted = (half: "settled" | "recount"): ReadonlyArray<WriteStepDraft> =>
+				choice.inserts.kind === "own" ? [{ op: "putInsert", half }] : []
+			const insert = inserted("settled")
 			switch (choice.payload.kind) {
 				case "none":
-					return [...precheckOf(put), insert]
+					return [...precheckOf(put), ...insert]
 				case "inPlace": {
 					const update = {
 						op: "updateFrom",
 						inPlace: choice.payload.inPlace,
 						missing: "left"
 					} as const
-					return admitted([update, insert], [...precheckOf(put), update, insert])
+					return admitted([update, ...insert], [...precheckOf(put), update, ...insert])
 				}
 				case "replaced": {
 					const { inPlace, moved, layout } = choice.payload
 					const replace = { op: "replace", inPlace, moved, layout } as const
 					const update = { op: "updateFrom", inPlace, missing: "left" } as const
-					return admitted([replace, update, insert], [...precheckOf(put), replace, update, insert])
+					return admitted(
+						[replace, update, ...insert],
+						[...precheckOf(put), replace, update, ...insert]
+					)
 				}
 				case "recount":
-					return [...precheckOf(put), { op: "putInsert", half: "recount" }]
+					return [...precheckOf(put), ...inserted("recount")]
 			}
 		}
 	}

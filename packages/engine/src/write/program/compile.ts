@@ -753,6 +753,32 @@ const familyProgram = (
 						sourced.set(edit.relation.name, [{ kind: "slots", slots }])
 					}
 				}
+				/** Each owner put's source of the facts at no stored key the statement inserts (FamilyAdditions `putInserts`),
+				 * its slot read as a put's, which appends the facts no stored row holds at its key. */
+				const putSources = (node.appends === "rows" ? node.putInserts : []).map(
+					(p) =>
+						[
+							p.relation,
+							{
+								kind: "slots",
+								slots: [
+									{
+										as: "puts",
+										slot: filledSlot(memberSlotOf(frontend, p.slot), filled),
+										stamps: []
+									}
+								]
+							} satisfies RowSource
+						] as const
+				)
+				for (const [relation, source] of putSources) {
+					const known = sourced.get(relation)
+					if (known === undefined) {
+						sourced.set(relation, [source])
+					} else {
+						known.push(source)
+					}
+				}
 				for (const [name, rows] of queried) {
 					const known = sourced.get(name)
 					const [first, ...rest] = rows

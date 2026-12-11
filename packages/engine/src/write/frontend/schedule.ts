@@ -92,6 +92,33 @@ export interface FoldedPut {
 	readonly payload: NonEmptyReadonlyArray<LawField>
 }
 
+/**
+ * A put of an owner, off `slot`, beside appends to its counted families, whose facts at no stored key its stratum's
+ * family additions insert, in the statement that appends their members, each with the counts and ends that statement's
+ * scans draw (write/family/additions.ts candidatesOf): an owner inserted before its members would hold its counts at
+ * their starts, which a check over a count or an end refuses. The put's own statements write its stored rows alone
+ * (write/put/choose.ts PutInserts), and the additions recount them. frontend/compile.ts familyWorkOf says which puts are
+ * inserted so.
+ */
+export interface PutInsert {
+	readonly relation: StoredRelationName
+	readonly slot: ParamId
+}
+
+/** Whether a family additions of a stratum inserts the facts at no stored key of the put of `relation` off `slot`
+ * (`PutInsert`). */
+export const insertedPut = (
+	family: ReadonlyArray<FamilyAt>,
+	relation: string,
+	slot: ParamId
+): boolean =>
+	family.some(
+		(f) =>
+			f.node.kind === "additions" &&
+			f.node.appends === "rows" &&
+			f.node.putInserts.some((p) => p.relation === relation && p.slot === slot)
+	)
+
 /** The put of `relation` off `slot` whose payload a family additions of a stratum writes (`FoldedPut`), if one does. */
 export const foldedPut = (
 	family: ReadonlyArray<FamilyAt>,
@@ -127,6 +154,8 @@ export type FamilyAdditions =
 			readonly owners: ReadonlyArray<RowChanges>
 			/** The puts of its owners whose payload it writes (`FoldedPut`). */
 			readonly puts: ReadonlyArray<FoldedPut>
+			/** The puts of its owners whose facts at no stored key it inserts (`PutInsert`). */
+			readonly putInserts: ReadonlyArray<PutInsert>
 			/** The inserts of its members it writes from queries (`DescribedEdit`), each relation's in its stratum's order. */
 			readonly described: ReadonlyArray<DescribedEdit>
 			/** The member relations whose rows an edit of a member refills from the rows this statement appends of it, a

@@ -181,21 +181,24 @@ relative to the repository root; engine paths are under `packages/engine/src/`.
   or a class whose bounds through the order's paths, columns and placeholders, meet no common value; and an order for
   each literal type the binding folds.
 
-- **COUNTED-QUERY-REST** (lane COUNTED-QUERY). A counted family's member inserted by a query is drawn by the family's
-  scan, its owner the stratum inserts inserted by that statement (write/frontend/compile.ts strataScanned), while a
-  family every source of which is an array keeps the host's fresh fill (runtime/write/bind.ts freshOwners, write/family/
-  additions.ts HostDrawn): two engines of one rule, each group drawn by one. Design round (research/COUNTED-QUERY/
-  design-r1, two Neon calls agreeing) settles the end state: the scan draws every counted group, every owner a stratum
-  inserts beside appends to its counted families is inserted by the family statement, and freshOwners, HostDrawn,
-  FreshGroups `drawn`, FilledRows `fresh` and the slots' carried counts are deleted. Its pieces, each refused today
-  with `UnsupportedOperation` where a query states the family's rows: an owner put beside the appends (its insert half
-  folded, its stored half recounted), an owner that nests a sequence or is nested under another insert (folded from
-  its nested rows), and an insert by a query through a query entry (the entry's fill over the query's rows). On the
-  cluster, test/pg/write/counted-query runs one shape (an owner and its members by
-  queries, closed or mutable, in a unit); a differential of fill schemas written by queries (test/pg/write/fresh-groups'
-  instances) is refused by the borrow certification, `direct` faults at the family statement's group reads, where the
-  call's stated rows are founded (analysis/isolation/borrows.ts foundedGroups) and a query's are not: a read binding
-  equal to an inserted row's at a field proves nothing of the row (research/COUNTED-QUERY/review-r2/r4-borrows).
+- **COUNTED-QUERY-REST** (lane COUNTED-QUERY-2). A counted family's member inserted by a query is drawn by the family's
+  scan, every owner its stratum inserts, puts from an array, nests or nests under another insert written by that
+  statement (write/frontend/compile.ts strataScanned `folded`), while a family every source of which is an array keeps
+  the host's fresh fill (runtime/write/bind.ts freshOwners, write/family/additions.ts HostDrawn): two engines of one
+  rule, each group drawn by one. Design round (research/COUNTED-QUERY/design-r1) settles the end state: the scan draws
+  every counted group and freshOwners, runtime/write/fresh.ts, FreshStratum, FilledRows `fresh`, HostDrawn, FreshGroups
+  and the slots' carried counts go. What stands between: (1) an insert by a query through a query entry, refused
+  (`UnsupportedOperation`; the entry's fill over the query's rows); (2) the flip itself (every counted family scanned
+  where its stratum adds members) and the deletion, built at research/COUNTED-QUERY-2 (decide-E): the host readers of
+  the fresh fill move, so insertPreview omits a counted family's drawn columns as it omits generated ones (a public type
+  change, held behind the consumer-API hold; Neon decide-E e1 option B), judged rows leave an appended family's counts
+  unfilled (a law over one witnessed by PostgreSQL), fill-refusal's IntegerRange of a fold end past its carrier becomes
+  the scan's (drawnCount covers counts, not ends), and a tree owner folded with its counted members meets `borrow`
+  faults (owner-copies, "a role updates or deletes it outside every unit"); (3) the certification of query-written
+  fill schemas: test/pg/write/fresh-groups' queried differential is refused, `direct` faults at the family statement's
+  group reads (analysis/isolation/borrows.ts foundedGroups founds a call's stated rows, not a query's; a read binding
+  equal to an inserted row's at a field proves nothing of the row, research/COUNTED-QUERY/review-r2/r4-borrows), the
+  sound fix tying the read to the same row of the same source the INSERT proposes.
 
 ### Slower writes and migrations
 

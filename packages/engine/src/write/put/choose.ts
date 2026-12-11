@@ -21,7 +21,7 @@ import {
 	stratumIn,
 	type WriteFrontend
 } from "#compiler/write/frontend/compile.ts"
-import { type FamilyAt, foldedPut } from "#compiler/write/frontend/schedule.ts"
+import { type FamilyAt, foldedPut, insertedPut } from "#compiler/write/frontend/schedule.ts"
 import { inPlaceOf, movingFields, payloadOf } from "#compiler/write/frontend/targets.ts"
 import { existingKeysProofOver } from "#compiler/write/put/proof.ts"
 
@@ -86,8 +86,19 @@ export type PutChoice = {
 			readonly reason: "owner"
 			/** Which of its statements writes the payload its facts carry over a stored row (`OwnerPayload`). */
 			readonly payload: OwnerPayload
+			/** Which statement inserts its facts at no stored key (`PutInserts`). */
+			readonly inserts: PutInserts
 	  }
 )
+
+/**
+ * Which statement inserts an owner's put's facts at no stored key:
+ * - `own`: its insert protocol's put half, its counts at 0 and its ends at their starts, the stratum appending to none of
+ *   its counted families;
+ * - `family`: the family additions that append its counted families' members (frontend/schedule.ts PutInsert), with the
+ *   counts and ends their scans draw, so the row is inserted once with its final value.
+ */
+export type PutInserts = { readonly kind: "own" } | { readonly kind: "family" }
 
 /**
  * Which statement writes the payload an owner's put sets over a stored row (frontend/targets.ts inPlaceOf):
@@ -159,7 +170,9 @@ export interface ChosenTargets {
  *
  * A put of a mutable relation that owns a family is ownerPut: an UPDATE ... FROM of the fields its
  * facts carry (`payloadOf`), none for an owner whose facts carry nothing outside its key, then the insert protocol's
- * put half for every fact no row holds, its counts at 0 and its ends at their starts (insert/statement.ts startOf).
+ * put half for every fact no row holds, its counts at 0 and its ends at their starts (insert/statement.ts startOf), or,
+ * where its stratum appends to its counted families, the family additions that append them, with their final counts and
+ * ends (`PutInserts`).
  * Its families are left as they are, so it never deletes a stored owner, which would trip every
  * member's owner axis, whatever its key's kind, a WITHOUT OVERLAPS key included, through a role's query entry too: its
  * UPDATE sets only the entry's free head fields (frontend/targets.ts inPlaceOf), and its precheck runs before it, so a
@@ -279,6 +292,10 @@ export const choosePutTargets = (frontend: WriteFrontend): ChosenTargets => {
 							...place,
 							target: "ownerPut",
 							reason: "owner",
+							inserts:
+								reads.kind === "slot" && insertedPut(stratum.family, relation.name, reads.slot.slot)
+									? { kind: "family" }
+									: { kind: "own" },
 							payload:
 								reads.kind === "slot" &&
 								foldedPut(stratum.family, relation.name, reads.slot.slot) !== undefined

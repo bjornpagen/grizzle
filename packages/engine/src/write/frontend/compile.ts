@@ -174,6 +174,7 @@ import {
 	familyNodeRelations,
 	type FamilyRemovals,
 	type FoldedPut,
+	type PutInsert,
 	type GeneratedColumn,
 	generating,
 	type CopySource,
@@ -1849,50 +1850,6 @@ const compile = (
 			})
 		)
 	}
-	/**
-	 * A write of `relation`, `member` of the `s`-th stratum, refused where it writes an owner of a family that stratum's
-	 * family statements draw (`strataScanned`) other than as they insert it: a folded owner is inserted whole, at the top
-	 * level, owning no sequence, whose members its nesting writes by a statement of its own; and a put of it or an insert
-	 * nesting it writes it by a statement of its own, before those members exist.
-	 */
-	const refuseUnfolded = (
-		member: FactsMemberDesc,
-		relation: RelationInfo,
-		s: number,
-		loc: SourceLoc
-	): void => {
-		const owned = families.find((f) => f.owner.name === relation.name && scannedIn(s, f))
-		if (owned !== undefined && member.op === "put" && enumeratedMember(member.member)) {
-			refuse(
-				"UnsupportedOperation",
-				loc,
-				`a put of ${relation.name} beside a query's appends to its family ${owned.id.owner}.${owned.id.count}: a put writes its owner by a statement of its own, before the family statement draws its members from the query's rows, so insert ${relation.name}, or put it in a ChangeSet that ChangeSet.sequence runs first`
-			)
-		}
-		if (owned !== undefined && member.op === "insert" && nests(relation.name)) {
-			refuse(
-				"UnsupportedOperation",
-				loc,
-				`an insert into ${relation.name}, which owns a sequence, beside a query's appends to its family ${owned.id.owner}.${owned.id.count}: its sequences' members are written nested under it by a statement of its own, so write the family's members in a ChangeSet that ChangeSet.sequence runs after`
-			)
-		}
-		const nestedOwner =
-			member.op === "insert"
-				? [...addedBy(member)].find(
-						(name) =>
-							name !== relation.name &&
-							foldsOwner(s, name) &&
-							!baseWritten(checked, member.relation).includes(name)
-					)
-				: undefined
-		if (nestedOwner !== undefined) {
-			refuse(
-				"UnsupportedOperation",
-				loc,
-				`an insert into ${relation.name}, which nests ${nestedOwner}, beside a query's appends to a counted family of ${nestedOwner}: a nested row is written by its nesting's statement, before the family statement draws its members from the query's rows, so write the family's members in a ChangeSet that ChangeSet.sequence runs after`
-			)
-		}
-	}
 	/** What the role's write of `name` by `entry`, the name it writes the relation by, is held to: the claims where its
 	 * world restricts the relation (analysis/schema.ts RoleWorld `claims`), nothing elsewhere. */
 	const claimsOf = (world: RoleWorld, name: string, entry: EntryName): ClaimsCheck => {
@@ -2151,10 +2108,13 @@ const compile = (
 	 * (`scanned`), and the owners those statements insert (`folded`). A family is scanned where the stratum adds its
 	 * members and a query states rows of its member or of its owner: the host holds no fact of those rows, so its fill
 	 * draws none of the family's groups, and the family's scan draws every one (write/family/additions.ts), fresh or
-	 * stored, each owner the stratum inserts among them written by that statement with its counts and ends drawn from the
-	 * scan, which its members join in the same statement: an owner inserted by a statement of its own would hold its
-	 * counts before its members exist. Every counted family of a folded owner is scanned with it, so one engine draws its
-	 * row. A folded owner is inserted at the top level, whole, owning no sequence (`refuseUnfolded`).
+	 * stored, each owner the stratum inserts or puts among them written by that statement with its counts and ends drawn
+	 * from the scan, which its members join in the same statement: an owner inserted by a statement of its own would hold
+	 * its counts before its members exist. Every counted family of a folded owner is scanned with it, so one engine draws
+	 * its row. A folded owner the stratum inserts at the top level is its family statement's insert, a nesting root's
+	 * rows among them, the rows of its sequences nested under it; one nested under another insert is drawn from its
+	 * nested rows; and a put's facts at no stored key are its family statement's insert (schedule.ts PutInsert), its
+	 * stored rows its own statements'.
 	 */
 	const strataScanned = strataInserting.map(({ members, inserted }) => {
 		const queried = (name: StoredRelationName): boolean =>
@@ -2165,11 +2125,18 @@ const compile = (
 					baseWritten(checked, m.relation).includes(name)
 			)
 		const added = new Set(members.flatMap((m) => [...addedBy(m)]))
+		/** The owners the stratum puts, no family's members, whose facts at no stored key its family statements insert. */
+		const put = new Set(
+			members
+				.filter((m) => m.op === "put")
+				.flatMap((m) => baseWritten(checked, m.relation))
+				.filter((name) => !managed(name))
+		)
 		const counted = families.filter((f) => !isSequence(f))
 		const folded: ReadonlySet<string> = new Set(
 			counted.flatMap((f) =>
 				added.has(f.member.name) &&
-				inserted.has(f.owner.name) &&
+				(inserted.has(f.owner.name) || put.has(f.owner.name)) &&
 				(queried(f.member.name) || queried(f.owner.name))
 					? [f.owner.name]
 					: []
@@ -2311,7 +2278,6 @@ const compile = (
 					`an insert into ${relation.name} by a query through the query entry ${entry.entry.entry}: its family statement inserts a query's rows of ${relation.name} whole, so insert ${relation.name} whole`
 				)
 			}
-			refuseUnfolded(member, relation, s, loc)
 			if (edited && member.op !== "insert" && entry.kind !== "whole") {
 				refuse(
 					"UnsupportedOperation",
@@ -3051,12 +3017,12 @@ const compile = (
 								}
 								if (nesting.root.kind === "plain") {
 									const stamps = nesting.stamps.get(relation.name)
-									if (stamps !== undefined) {
+									if (stamps !== undefined || foldsOwner(s, relation.name)) {
 										edits.push(
 											Object.freeze({
 												stratum,
 												relation: relation.name,
-												write: { op: "insert", slot: slot.slot, stamps }
+												write: { op: "insert", slot: slot.slot, stamps: stamps ?? [] }
 											})
 										)
 										precheckMember(stratum, relation, { kind: "slot", input: slot.input }, claims)
@@ -3696,7 +3662,30 @@ const compile = (
 		const slotted = by(["insert", "put"])
 		/** The stratum's inserts its family statements write from queries (`describedEdits`). */
 		const queried = describedEdits.filter((e) => e.stratum === stratum)
-		const adding = [...new Set([...slotted, ...queried.map((e) => e.relation.name), ...nested])]
+		/**
+		 * The puts by a slot of an owner its family statements fold (`strataScanned` `folded`), whose facts at no stored key
+		 * the additions statement appending its counted families' members inserts, with the counts and ends its scans draw
+		 * (schedule.ts PutInsert): the put's own statements write its stored rows alone (write/put/choose.ts PutInserts).
+		 */
+		const putInserting = placedByStratum.flatMap((p) =>
+			p.stratum === stratum
+				? p.built.flatMap(({ action, info }): ReadonlyArray<PutInsert> =>
+						action.op === "put" &&
+						info.reads.kind === "slot" &&
+						foldsOwner(placeOf(stratum), action.relation)
+							? [Object.freeze({ relation: action.relation, slot: info.reads.slot.slot })]
+							: []
+					)
+				: []
+		)
+		const adding = [
+			...new Set([
+				...slotted,
+				...queried.map((e) => e.relation.name),
+				...nested,
+				...putInserting.map((p) => p.relation)
+			])
+		]
 		/** Each refilled member's starts, any mix of: the puts of plain relations, whose facts its removals statement
 		 * reads; the edit of the one relation the stratum puts or deletes whose removals statement the member rides in
 		 * (refill.ts refuses a member two edits reach, `edits`); and the appends to the member itself, whose additions
@@ -4114,6 +4103,7 @@ const compile = (
 					),
 					owners: paying(owners, puts),
 					puts,
+					putInserts: putInserting.filter((p) => members.includes(p.relation)),
 					described: queried.flatMap((e): ReadonlyArray<DescribedEdit> =>
 						members.includes(e.relation.name)
 							? [
