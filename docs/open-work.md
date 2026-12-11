@@ -842,6 +842,16 @@ relative to the repository root; engine paths are under `packages/engine/src/`.
 
 ### Harness
 
+- **STEPS-ONLINE.** `test/schedules/migrate/uninstall.fixtures.ts` enumerates every interleaving of a migrate and an
+  uninstall from a hand-kept count of each command's steps (`stepsOf`), a step being one gated MigrationSession call;
+  a new flight of the migrate (sizesUnknown, f733d792) failed every case until the count was restated. The count is no
+  plan's: one transaction per drafted file, three for the drift check, and the sign-in, orphan and replication
+  flights by the targets' shape. Fix: exhaust the race's choices online, drawing whose step runs only where both wait
+  (an effectful backtracking exhaust in the toolchain's property runner), so the box is every reachable interleaving
+  with no count to keep; each command's step count held to an unraced run of it, measured once as the property's
+  need; one combinator wrapping every MigrationSession call, which both the gate and the count read; and a kill that
+  releases the apply lock before sizesUnknown, which only an interleaving after the migrate's tenth step reaches.
+  `race`'s `decisions[next] ?? 0` fallback goes with it.
 - **OFFLINE-LOCKS.** `test/support/worlds/execute/offline.ts` is a second compile path: it judges no borrow fault and
   does no regrouping, and it compiles some inserts generate refuses (an arbitration lookup of an immutable target whose
   law key leaves out its unit's key). No suite reaches the gap, since the worlds model follows generate. Fix: compile
