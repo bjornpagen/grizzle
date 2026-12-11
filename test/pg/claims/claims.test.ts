@@ -67,6 +67,7 @@ import {
 } from "#test/pg/claims/claims.fixtures.ts"
 import {
 	heldTransaction,
+	type LawNode,
 	lawNodes,
 	lawsOver,
 	plannedScope,
@@ -613,6 +614,23 @@ export const aRoleWithAScopeReadsAndWritesItsWorldEveryLawOverEveryRow = propert
 )
 
 /**
+ * Each held set (a CTE Scan) a plan reads under a SubPlan, by its alias: a set the statement derives once, read again
+ * whole at each row its SubPlan runs for, so a test against it costs the set's rows per row (K claimed children read K
+ * times for each of a coach's K·N assignments), where a probe at the row's own value costs one lookup. Every SubPlan a
+ * claims-scoped read holds is an existence test's at its left row: grizzle states no NOT IN, ALL or pseudoconstant
+ * test, so PostgreSQL makes no hashed or once-run SubPlan of one, and an InitPlan below a SubPlan is read as part of it.
+ */
+const heldSetsPerRow = (node: LawNode, underSubPlan: boolean): ReadonlyArray<string> => {
+	const here = underSubPlan || Option.contains(node.relationship, "SubPlan")
+	return [
+		...(here && node.nodeType === "CTE Scan"
+			? [Option.getOrElse(node.alias, () => "CTE Scan")]
+			: []),
+		...Arr.flatMap(node.children, (c) => heldSetsPerRow(c, here))
+	]
+}
+
+/**
  * Every scan of a member in every statement a scoped role's reads send binds the unit's key in its index condition, as
  * PostgreSQL plans it under the advice the read carries: each read compiled as a served Db of the role compiles it
  * (test/support/advice.ts servedRead) and planned on the role's own session, its claims in force, in a transaction
@@ -676,6 +694,11 @@ export const everyScanOfAMemberUnderAScopeProbesByTheUnitsKey = property.explore
 									problems.push(problem)
 								}
 								for (const { plan } of planned.statements) {
+									for (const held of heldSetsPerRow(plan.root, false)) {
+										problems.push(
+											`${read.scope.label}: its ${held} is read as a set inside a SubPlan, again at each row the SubPlan runs for`
+										)
+									}
 									for (const node of lawNodes(plan.root)) {
 										const relation = Option.getOrElse(node.relation, () => "")
 										const table = tables.get(relation)
