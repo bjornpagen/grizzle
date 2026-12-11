@@ -63,6 +63,66 @@ const server = g.login(s, "server", [reader, writer], {
 export const installations = { schemas: [s], logins: [server] }
 `
 
+/**
+ * The grizzle commit whose format a row function first stands under this grizzle's name in: b929db05, after 3f5f30b4,
+ * which names a row function by definitionDigest, and before 0f6d89a5, which records a constant's body. Its record holds
+ * Heavy's row function by its header alone under the name this grizzle installs it by, so the crossing's draft holds
+ * that crossed PL/pgSQL constant to its target's signature (deploy/diff/diff.ts constantObject), the arm a cutover at
+ * 95f9bdfb, whose row functions this grizzle names otherwise, never reaches.
+ */
+export const rowFunctionPin = "b929db0557e8e3ba5966fd879536816f22188b9e"
+
+/**
+ * The schema module's text under `name` as grizzle b929db05 spells it (rowFunctionPin): the crossing property's schema
+ * as this grizzle states it (test/support/pg/cli/fixture.ts crossing, repinned), in that commit's API: a unit of no kind,
+ * no service level of a login, a role stating its writes, contexts and scope, round and trunc of a scale, mod.
+ */
+export const rowFunctionPinText = (
+	name: string
+): string => `import * as g from "@bjornpagen/grizzle"
+const ItemId = g.str.regex("^it_[a-z0-9]{1,32}$")
+export const Kind = g.closed.unordered("Kind", ["choice", "text"])
+export const Item = g.relation(
+	"Item",
+	{ id: ItemId, kind: g.closedId(Kind), weight: g.numeric, step: g.numeric },
+	["id"]
+)
+export const Heft = g.closed.relation("Heft", { kind: g.closedId(Kind), w: g.int4 }, ["kind"], [
+	{ kind: "choice", w: 1 },
+	{ kind: "text", w: 2 }
+])
+const base = g.schema(${jsonText(name)}, [Kind, Heft, Item], [
+	g.unit("Item", { id: ItemId }),
+	g.mutable(Item),
+	g.check("Heavy", Item, (r) => g.Logic.ge(Heft.at("w", r.kind), 1))
+])
+const weights = g.query(base).rule((r) => {
+	const { id, weight, step } = g.v(Item, "item")
+	return r.match(Item, { id, weight, step }).find({ id, weight, step })
+})
+export const Weights = g.derived("Weights", weights)
+export const s = g.schema.extend([base], ${jsonText(`${name}_1`)}, [Weights], [
+	g.check("Bounded", Weights, (w) => g.Logic.ge(g.Num.round(w.weight, 0), g.Num.trunc(w.step, 0)))
+])
+const reader = g.role(s, "reader", g.wholeEntriesOf(s), { writes: {}, contexts: [], scope: {} })
+const writer = g.role(s, "writer", g.wholeEntriesOf(s), { writes: g.wholeWritesOf(s), contexts: [], scope: {} })
+const scaled = g.query(s).rule((r) => {
+	const { id, weight, step } = g.v(Item, "item")
+	return r
+		.match(Item, { id, weight, step })
+		.where(
+			g.Logic.eq(g.Num.round(weight, 0), g.param("rounded", g.numeric)),
+			g.Logic.eq(g.Num.trunc(step, 0), g.param("cut", g.numeric))
+		)
+		.find({ id, bucket: g.Logic.when(g.Num.nonzero(step), (k) => g.Num.mod(weight, k), weight) })
+})
+const server = g.login(s, "server", [reader, writer], {
+	connections: 1000,
+	workload: [g.workload(s, { item: Item, scaled })]
+})
+export const installations = { schemas: [s], logins: [server] }
+`
+
 /** An item's facts, each lawful under Bounded: its weight rounds to no less than its step truncates to. */
 export interface ItemFact {
 	readonly id: string
@@ -92,7 +152,8 @@ export const itemsOf: { readonly [C in CrossingCase]: ReadonlyArray<ItemFact> } 
 export const constantForms = [
 	"a crossed SQL constant",
 	"a crossed literal pack",
-	"a crossed PL/pgSQL constant"
+	"a crossed PL/pgSQL constant",
+	"a crossed PL/pgSQL constant held under its name"
 ] as const
 
 /** What the crossing property reaches: each case, and each form of constant the cutover's record crossed. */
@@ -140,6 +201,22 @@ export const recordedConstantForms = (
 			: (["a crossed SQL constant"] as const)
 	})
 }
+
+/** The names of the PL/pgSQL constants a committed manifest (`manifest`, its text) records, by their headers: a row
+ * function's name is its definition's digest, so one both a cutover's record and this grizzle's hold is one constant. */
+export const plConstantNames = (manifest: string): ReadonlySet<string> =>
+	new Set(
+		Arr.flatMap(nodesOf(manifest), (node) => {
+			if (node["kind"] !== "recordedConstant") {
+				return []
+			}
+			const header = trusted<{
+				readonly language: "sql" | "plpgsql"
+				readonly name: { readonly name: string }
+			}>(node["header"])
+			return header.language === "plpgsql" ? [header.name.name] : []
+		})
+	)
 
 /** Whether a committed manifest (`manifest`, its text) holds a crossed constant. */
 export const holdsCrossedConstant = (manifest: string): boolean =>

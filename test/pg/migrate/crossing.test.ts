@@ -10,7 +10,11 @@
  * of the schema generates and migrates. The cutover's record holds a constant of each form a record before constants'
  * bodies held by its header alone (an SQL constant, a literal pack and a PL/pgSQL constant, read apart from the
  * crossing: crossing.fixtures.ts recordedConstantForms), each crossed to a crossed constant, and the record generate
- * commits holds every constant's body, no crossed constant.
+ * commits holds every constant's body, no crossed constant. A second cutover, at b929db05 (crossing.fixtures.ts
+ * rowFunctionPin), installs the same schema in that commit's spelling: its record holds Heavy's row function by its
+ * header alone under the name this grizzle installs it by, so its crossing holds that crossed PL/pgSQL constant at the
+ * target's own identity, the arm 95f9bdfb's renamed row functions never reach ("a crossed PL/pgSQL constant held under
+ * its name").
  *
  * Oracle: a fresh installation at this grizzle of the same schema and facts (sameCatalog, and the rows of every table
  * of its schemas read as text).
@@ -42,7 +46,10 @@ import {
 	holdsCrossedConstant,
 	type ItemFact,
 	itemsOf,
-	recordedConstantForms
+	plConstantNames,
+	recordedConstantForms,
+	rowFunctionPin,
+	rowFunctionPinText
 } from "#test/pg/migrate/crossing.fixtures.ts"
 import { repoRoot } from "#test/support/files.ts"
 import { generatedDrafting } from "#test/support/install-migrate.ts"
@@ -86,18 +93,53 @@ const cutoverMembers: ReadonlyArray<string> = [
 	"\t}),"
 ]
 
+/**
+ * The harness's configuration as b929db05's configuration states it (rowFunctionPin): the cutover's members with its
+ * plan-advice setting, and its connection's transport whole, its routing and its credential among it, the credential's
+ * password and each login's sign-in wrapped again as that commit's.
+ */
+const rowFunctionPinMembers: ReadonlyArray<string> = [
+	"\tmigrations: base.migrations,",
+	"\trolePrefixBytes: base.rolePrefixBytes,",
+	"\tplanAdvice: base.planAdvice,",
+	"\tconnection: Effect.map(base.connection, (c) => {",
+	"\t\tconst { credential, ...transport } = c.transport",
+	"\t\treturn {",
+	"\t\t\tdriver: c.driver,",
+	"\t\t\ttransport: {",
+	"\t\t\t\t...transport,",
+	'\t\t\t\tcredential: credential.kind === "password" ? { kind: "password", password: (role) => Effect.map(credential.password(role), own) } : credential',
+	"\t\t\t},",
+	"\t\t\tdatabase: c.database,",
+	"\t\t\troleSpace: c.roleSpace,",
+	"\t\t\trole: c.role,",
+	'\t\t\tsignIn: (role) => Effect.map(c.signIn(role), (s) => (s.kind === "password" ? { ...s, password: own(s.password) } : s))',
+	"\t\t}",
+	"\t}),"
+]
+
+/** The cutovers a case installs at: 95f9bdfb, the roster's first, and b929db05, whose row functions stand under this
+ * grizzle's names, each with its configuration's members and its spelling of the schema. */
+const cutovers = [
+	{ pin: cutover, members: cutoverMembers, text: cutoverText },
+	{ pin: rowFunctionPin, members: rowFunctionPinMembers, text: rowFunctionPinText }
+] as const
+
 /** An installation drafted at the cutover holding data is carried by generate and migrate to a fresh installation's
  * catalog and rows. */
 export const anInstallationDraftedAtTheCutoverHoldingDataIsCarriedByGenerateAndMigrateToAFreshInstallationsCatalogAndRows =
 	property.exhaust(
-		finite((source): CrossingCase => source.draw(element(crossingCases))),
+		finite((source) => ({
+			at: source.draw(element(cutovers)),
+			which: source.draw(element(crossingCases))
+		})),
 		{
 			needs: { caseSubstrate: Substrate.fresh(baseSubstrate), checkout: Checkout.dir },
 			situations: [...crossingCases, ...constantForms],
-			box: "an installation at 95f9bdfb holding no item, and one holding items of both kinds of its roster",
+			box: "an installation at 95f9bdfb or at b929db05 holding no item, and one holding items of both kinds of its roster",
 			check:
 				({ caseSubstrate }, c: Case<CrossingFeature>) =>
-				(which) =>
+				({ at, which }: { readonly at: (typeof cutovers)[number]; readonly which: CrossingCase }) =>
 					Effect.provideServiceEffect(
 						Effect.gen(function* () {
 							c.note(which)
@@ -105,7 +147,7 @@ export const anInstallationDraftedAtTheCutoverHoldingDataIsCarriedByGenerateAndM
 							const substrate = yield* Substrate
 							const fs = yield* FileSystem.FileSystem
 							const caFile = substrate.cluster.tls.caFile
-							const old = yield* treeAt(cutover, cutoverMembers)
+							const old = yield* treeAt(at.pin, at.members)
 							const crossed = yield* substrate.schema({ create: false, label: "crossed" })
 							const fresh = yield* substrate.schema({ create: false, label: "crossed_fresh" })
 							const connection = ownerOn(substrate.cluster, substrate.database)
@@ -178,7 +220,7 @@ export const anInstallationDraftedAtTheCutoverHoldingDataIsCarriedByGenerateAndM
 									schemas: [{ name: crossed, fixture: "crossing", stage: "repinned" }],
 									connection
 								},
-								cutoverText(crossed)
+								at.text(crossed)
 							)
 							yield* ran(old.root, before, "generate", "at the cutover")
 							yield* ran(old.root, before, "migrate", "at the cutover")
@@ -206,6 +248,18 @@ export const anInstallationDraftedAtTheCutoverHoldingDataIsCarriedByGenerateAndM
 								!holdsCrossedConstant(repinnedManifest),
 								"generate commits every constant's body: its record holds no crossed constant"
 							)
+							const held = Arr.filter([...plConstantNames(cutoverManifest)], (name) =>
+								plConstantNames(repinnedManifest).has(name)
+							)
+							if (Arr.isReadonlyArrayNonEmpty(held)) {
+								c.note("a crossed PL/pgSQL constant held under its name")
+							}
+							if (at.pin === rowFunctionPin) {
+								assert.ok(
+									Arr.isReadonlyArrayNonEmpty(held),
+									"b929db05's record holds Heavy's row function under this grizzle's name: the crossing holds it, never drops it"
+								)
+							}
 							for (const command of ["check", "migrate", "drift"]) {
 								yield* ran(repoRoot, after, command, "repinned")
 							}
@@ -260,6 +314,13 @@ export const anInstallationDraftedAtTheCutoverHoldingDataIsCarriedByGenerateAndM
 			},
 			kept: [],
 			kills: [
+				{
+					file: "packages/engine/src/core/crossing.ts",
+					original: '\tnode["kind"] !== "recordedConstant" || Object.hasOwn(node, "source")\n',
+					replacement:
+						'\tnode["kind"] !== "recordedConstant" || Object.hasOwn(node, "source") || JSON.stringify(node["header"]).includes(\'"plpgsql"\')\n',
+					why: "A PL/pgSQL constant of an older record is left uncrossed, a recorded constant of no source, so the draft holds it to the target's whole record and refuses b929db05's Heavy row function, which stands under this grizzle's name, as a constant whose name does not digest what it installs."
+				},
 				{
 					file: "packages/engine/src/deploy/snapshot/read.ts",
 					original: '\t\tif (crossing.kind === "none") {',
