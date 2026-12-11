@@ -37,7 +37,6 @@ import {
 import type { LibraryFn } from "#compiler/core/library.ts"
 import { chunkedTextOf, type Lines } from "#compiler/core/lines.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
-import { indexOpclassText } from "#compiler/core/opclass.ts"
 import { type Comparator, compareStrings, mapInput } from "#compiler/core/order.ts"
 import type { CodeSlot } from "#compiler/core/slots.ts"
 import { trusted } from "#compiler/core/trusted.ts"
@@ -96,9 +95,7 @@ import type {
 	LoginDefault,
 	PhysicalObject,
 	PhysicalReason,
-	ProgramAccess,
-	StoredIndexRequest,
-	StoredRequestKey
+	ProgramAccess
 } from "#compiler/ir/products.ts"
 import { Roster, rosterOf, type ScalarType } from "#compiler/ir/scalar.ts"
 import {
@@ -139,15 +136,7 @@ import {
 import type { Expr, ManifestStatement } from "#compiler/sql/ast.ts"
 import type { ClosedPayload, ConstantFunctions } from "#compiler/sql/constants.ts"
 import { printExpr } from "#compiler/sql/print.ts"
-import {
-	type AccessIndexRequest,
-	type IndexColumn,
-	type IndexKey,
-	type IndexRows,
-	type KeyTerm,
-	keyTermText,
-	recordedRows
-} from "#compiler/sql/requests.ts"
+import type { IndexColumn, IndexRows, KeyTerm } from "#compiler/sql/requests.ts"
 
 /** Entries in the code-unit order of their keys. */
 const byKey: Comparator<readonly [string, unknown]> = mapInput(
@@ -165,23 +154,6 @@ const byKey: Comparator<readonly [string, unknown]> = mapInput(
  */
 const snapshotFingerprint = (value: unknown): Result.Result<SchemaFingerprint, CompileError> =>
 	Result.map(digest("snapshot", value, withoutSourceLocs), toSchemaFingerprint)
-
-/** A workload access request's key as the snapshot records it: its term's text, its direction and its class's text. */
-const storedKey = (k: IndexKey): StoredRequestKey => ({
-	expr: keyTermText(k.column),
-	dir: k.dir,
-	opclass: indexOpclassText(k.opclass)
-})
-
-/** A workload access request as the snapshot records it, its partial index's predicate by its text. */
-const storedRequest = (r: AccessIndexRequest): StoredIndexRequest => ({
-	relation: r.relation,
-	method: r.method,
-	role: r.role,
-	use: r.use,
-	keys: { equality: r.keys.equality.map(storedKey), ordered: r.keys.ordered.map(storedKey) },
-	rows: recordedRows(r.rows)
-})
 
 /** What fills a drawn or accumulated field, as its record digests it: its role and its laws (fillers.ts fillerLaws). */
 export interface FillerForm {
@@ -1136,7 +1108,6 @@ export const targetState = (input: TargetInput): Result.Result<SnapshotContent, 
 				Object.fromEntries(installation.worlds.map((l) => [l.name, l.role] as const))
 			),
 			workload: served.access,
-			accessPaths: served.requests.map((r) => storedRequest(r)),
 			live: installation.live,
 			planAdvice: installation.settings.planAdvice
 		}
@@ -1422,12 +1393,6 @@ const recordedManifestForm = <S>(
 	...manifestRest(m, units)
 })
 
-/** A stored request key's JSON form, its class where it names one. */
-const requestKeyForm = (k: StoredRequestKey): SnapshotForm =>
-	k.opclass === undefined
-		? { expr: k.expr, dir: k.dir }
-		: { expr: k.expr, dir: k.dir, opclass: k.opclass }
-
 /** An index's rows' JSON form (sql/requests.ts IndexRows): every row, or a partial index's predicate's text. */
 const rowsForm = (rows: IndexRows<string>): SnapshotForm => {
 	switch (rows.kind) {
@@ -1437,18 +1402,6 @@ const rowsForm = (rows: IndexRows<string>): SnapshotForm => {
 			return { kind: "partial", predicate: rows.predicate }
 	}
 }
-
-const requestForm = (r: StoredIndexRequest): FormRecord<StoredIndexRequest, never> => ({
-	relation: r.relation,
-	keys: {
-		equality: r.keys.equality.map(requestKeyForm),
-		ordered: r.keys.ordered.map(requestKeyForm)
-	},
-	method: r.method,
-	role: r.role,
-	use: r.use,
-	rows: rowsForm(r.rows)
-})
 
 /** The JSON form of a program's access: its paths, in their canonical order, a partial index's predicate where one
  * asks it. */
@@ -1942,8 +1895,7 @@ const membersForm = (
 ): FormRecord<Pick<ManifestJson, Member>, never> => ({
 	theory: theoryForm(c.theory, relation),
 	logins: c.logins,
-	workload: valuesForm(c.workload, (programs) => valuesForm(programs, accessForm)),
-	accessPaths: c.accessPaths.map(requestForm)
+	workload: valuesForm(c.workload, (programs) => valuesForm(programs, accessForm))
 })
 
 /** The members of a committed snapshot manifest.json holds, each relation's record written by `relation`, as the record

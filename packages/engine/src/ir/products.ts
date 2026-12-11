@@ -598,22 +598,6 @@ export interface PhysicalObject<Ddl = unknown> {
 	readonly phase: DeployPhase
 }
 
-/**
- * A workload access request as a snapshot records it: each key's operator class as DDL spells it (indexOpclassText),
- * absent from the JSON for the column type's default, so the snapshot's text and fingerprint name a class only where an
- * index names one; and its partial index's predicate by its text (RowExpression `text`), absent where it asks none.
- */
-export interface StoredRequestKey {
-	readonly expr: string
-	readonly dir: Direction
-	readonly opclass: string | undefined
-}
-
-export type StoredIndexRequest = Omit<AccessIndexRequest, "keys" | "rows"> & {
-	readonly keys: AccessKeys<StoredRequestKey>
-	readonly rows: IndexRows<string>
-}
-
 /** A login default, as `ALTER ROLE <role> SET <setting>` stores it. */
 export interface LoginDefault {
 	readonly role: string

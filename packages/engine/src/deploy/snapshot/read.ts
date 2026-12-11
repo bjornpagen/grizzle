@@ -75,7 +75,6 @@ export const installedState = (prior: PriorSnapshot): InstallationState => {
 				constraintToLaw: { tables: {}, domains: {} },
 				logins: {},
 				workload: {},
-				accessPaths: [],
 				live: noLive
 			}
 	}

@@ -24,7 +24,6 @@ import type {
 	ConstraintLaws,
 	InstallationManifest,
 	PhysicalReason,
-	StoredIndexRequest,
 	WorkloadAccess
 } from "#compiler/ir/products.ts"
 import type { FkCycles, ProbedSides } from "#compiler/laws/model/model.ts"
@@ -237,8 +236,7 @@ export const levelSchemaOf = (
  * relations, their fields and mutability, its rosters' codes, and its laws), the installation manifest with every
  * object's DDL and justification (a law identity, the workload's access, or the enforcement of a declaration), the
  * constraint-to-law map, each login by its declared name with its PostgreSQL role, each login's workload programs'
- * access (ProgramAccess: the paths each program reads through, by login and program name) and the access
- * requests they make. The next migration is drafted from the committed one, the current schema and the current
+ * access (ProgramAccess: the paths each program reads through, by login and program name). The next migration is drafted from the committed one, the current schema and the current
  * workloads, never from the live catalog, and DbLayer.make and `grizzle check` compare the workloads' access with it,
  * naming a program whose access moved. A program edit that moves no path leaves it unchanged. Its history is each
  * roster's codes and each table's attribute numbers: everything else in it is derived from the current schema and those
@@ -263,7 +261,6 @@ interface SnapshotMembers<M> {
 	 */
 	readonly logins: Readonly<Record<string, Identifier<"login">>>
 	readonly workload: WorkloadAccess
-	readonly accessPaths: ReadonlyArray<StoredIndexRequest>
 	/**
 	 * The installation's live plan (live/notify.ts LivePlan): every stored relation a login's read program reads, each with
 	 * every field some read program routes a change of it by, and every stored derived relation one reads
@@ -413,7 +410,7 @@ export interface LaidOutTheory extends Omit<SnapshotTheory, "relations"> {
  * record snapshot.json does not hold, the theory laid out (LaidOutTheory), the manifest as the record holds it, the
  * installation's report (`report`) and the seal of both files (`seal`, read.ts snapshotSeal).
  */
-export interface ManifestJson extends Pick<DeploySnapshot, "logins" | "workload" | "accessPaths"> {
+export interface ManifestJson extends Pick<DeploySnapshot, "logins" | "workload"> {
 	readonly theory: LaidOutTheory
 	readonly manifest: RecordedManifest
 	readonly report: FileForm<SnapshotReport>

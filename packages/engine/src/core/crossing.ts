@@ -940,6 +940,13 @@ const contextClaimsVerified = everyNode((node) => {
 	return { ...source, claims: { kind: "verified", reader } }
 })
 
+/** manifest.json without its workload access requests (`accessPaths`), which no reader read: each program's access is its
+ * `workload`, and the indexes the requests made are its objects. */
+const accessPathsDropped = (record: CrossedRecord): Result.Result<CrossedRecord, CompileError> => {
+	const { accessPaths: _accessPaths, ...manifest } = record.manifest
+	return Result.ok({ ...record, manifest })
+}
+
 /**
  * meta.json's format, fixed: the one every installation holding data was drafted at, and this grizzle's, which
  * crossing.test.ts holds core/format.ts formatOf `meta` to. An applied folder is held by the digest of its meta.json's
@@ -1488,6 +1495,14 @@ export const crossings: NonEmptyReadonlyArray<Crossing> = [
 		change:
 			"lane CONN-SLA gave each login its SLA (core/sla.ts Sla), which its role stores as transaction_timeout and idle_in_transaction_session_timeout, login defaults of a new kind (sql/ast.ts SlaSetting) among manifest.json's role defaults, which moved the record's type and no record: a record of an earlier format holds neither default, and the migration generate drafts from it stores each login's (deploy/diff/diff.ts defaults, a default the previous record lacks)",
 		step: unchanged
+	},
+	{
+		pin: "d9f6874d44946a71da24a4e13af90f25ab31f114",
+		from: "14:2566ca8438ef7351db154ee37cafd149a08b9f0798bbcdc1f9cfeea7fdba628e",
+		to: "14:3a7d69453a87f61599b275106738943651b789bdfeed7822eefdbefb5727d37b",
+		change:
+			"lane MANIFEST-CENSUS deleted manifest.json's workload access requests (`accessPaths`), which no reader read: each program's access is the record's `workload` and the indexes the requests made are its objects, so the step drops the member",
+		step: accessPathsDropped
 	}
 ]
 
