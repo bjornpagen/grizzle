@@ -46,7 +46,7 @@ const prefixOf = (mutability: Mutability): string => (mutability === "immutable"
 /** A mutability's schema, its entry MyOwner over Owner fixing `by` to the session's sub, and its two writers. */
 const worldBlock = (mutability: Mutability): ReadonlyArray<string> => {
 	const p = prefixOf(mutability)
-	const opened = mutability === "mutable" ? `, unit("Owners", { o: Id }), mutable(Owner)` : ""
+	const opened = mutability === "mutable" ? `, unit("Owners", { o: Id }, "keyed"), mutable(Owner)` : ""
 	const entries = `{ Owner, Member, Sheet, Line, MyOwner: ${p}Mine }`
 	return Str.split(
 		`export const ${p} = schema("${mutability === "immutable" ? "AppendFixed" : "AppendMutable"}", [Owner, Member, Sheet, Line], [counted(on(Member, "o"), fin(Owner, "members")), counted(on(Line, "o"), fin(Owner, "lines")), ordered(on(Line, "sheet", "at"), fin(Sheet, "count"))${opened}])

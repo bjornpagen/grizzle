@@ -123,7 +123,7 @@ const queryRoster: Arr.NonEmptyReadonlyArray<QueryDimension> = [
 const isMutable = (i: number): boolean => i % relationPeriod === 2
 
 const statements = (relations: number): ReadonlyArray<string> => [
-	`unit("Row", { id: Id })`,
+	`unit("Row", { id: Id }, "keyed")`,
 	...Arr.flatMap(indices(relations), (i) => [
 		...(i % relationPeriod === 0 ? [`key(on(R${i}, "label"))`] : []),
 		...(i > 0 ? [`contained(on(R${i}, "parent"), on(R${i - 1}, "id"))`] : []),

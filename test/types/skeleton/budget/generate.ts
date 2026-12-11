@@ -64,7 +64,7 @@ export const ${ns}run${i} = (db: DbOf<typeof ${ns}Writer, typeof ${ns}w${i}.prog
 const statements = (ns: string, declared: ReadonlyArray<number>): string =>
 	Arr.join(
 		[
-			`\tunit("Row", { id: Id })`,
+			`\tunit("Row", { id: Id }, "keyed")`,
 			...Arr.flatMap(declared, (i) => [
 				...(i % 5 === 0 ? [`\tkey(on(${ns}R${i}, "label"))`] : []),
 				...(i > 0 && Arr.contains(declared, i - 1)

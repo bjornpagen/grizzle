@@ -3,6 +3,7 @@
  * (test/support/prelude.ts): the program imports these alone, each through this module.
  */
 export type { Effect } from "effect"
+export type { CallDeadline } from "#adapter/deadline.ts"
 export type { WorkloadHandles } from "#adapter/types/db.ts"
 export type { CallError, InputOf, ShapeFailure, WriteOutcome } from "#compiler/live/index.ts"
 export type { LawNameOf } from "#compiler/plan/common.ts"

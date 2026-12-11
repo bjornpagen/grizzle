@@ -136,7 +136,7 @@ ${Arr.join(
 )}export const S = schema("S", [P, ${Arr.join(
 			Arr.map(indices(shape.relations), (i) => `R${i}`),
 			", "
-		)}], [unit("Package", { package: Name }), ${Arr.join(
+		)}], [unit("Package", { package: Name }, "keyed"), ${Arr.join(
 			Arr.map(["P", ...Arr.map(indices(shape.relations), (i) => `R${i}`)], (r) => `mutable(${r})`),
 			", "
 		)}])

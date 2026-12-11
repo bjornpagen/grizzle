@@ -3640,7 +3640,7 @@ const blockOf = (c: ChangeSetCase, i: number): string => {
 	const channels =
 		c.called.kind === "admitted"
 			? [
-					`export type E${i} = [Expect<Equals<Effect.Error<ReturnType<typeof b${i}>>, ShapeFailure<"write", LawNameOf<typeof Work>>>>, Expect<Equals<Effect.Success<ReturnType<typeof b${i}>>, WriteOutcome<${readsText}, StoredWritesOf<typeof c${i}>>>>, Expect<Equals<Effect.Services<ReturnType<typeof b${i}>>, never>>]`
+					`export type E${i} = [Expect<Equals<Effect.Error<ReturnType<typeof b${i}>>, ShapeFailure<"write", LawNameOf<typeof Work>>>>, Expect<Equals<Effect.Success<ReturnType<typeof b${i}>>, WriteOutcome<${readsText}, StoredWritesOf<typeof c${i}>>>>, Expect<Equals<Effect.Services<ReturnType<typeof b${i}>>, CallDeadline>>]`
 				]
 			: []
 	return Arr.join(

@@ -280,7 +280,7 @@ const instantsHeader = `export const probeKey = Symbol("Probe")
 export const Decision = relation("Decision", { child: int4, at: instant, seed: int4 }, ["child", "at"])
 export const Session = relation("Session", { child: int4, item: int4, stage: instant }, ["child", "item"])
 export const Seen = relation("Seen", { child: int4, at: instant.stored }, ["child", "at"])
-export const S = schema("S", [Decision, Session, Seen], [contained(on(Session, "child", "stage"), on(Decision, "child", "at")), unit("Child", { child: int4 }), mutable(Decision), mutable(Seen)])
+export const S = schema("S", [Decision, Session, Seen], [contained(on(Session, "child", "stage"), on(Decision, "child", "at")), unit("Child", { child: int4 }, "keyed"), mutable(Decision), mutable(Seen)])
 export const decisions = query(S).rule((r) => { const { child, at } = v(Decision, "d"); return r.match(Decision, { child, at }).find({ child, at }) })
 export const latest = query(S).rule((r) => { const { child, at } = v(Decision, "d"); return r.match(Decision, { child, at }).find({ child, m: r.max(at) }) })
 export declare const decoder: FactsDecoder<typeof S>

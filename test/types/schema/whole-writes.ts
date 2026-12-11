@@ -76,10 +76,10 @@ const prelude = await Effect.runPromise(preludeAt("test/support/programs/whole-w
 /** Log, a closed relation, beside Open, declared mutable, and beside a relation of a name known only at run time. */
 const wholeWritesHeader = `export const Log = relation("Log", { k: int4 }, ["k"])
 export const Open = relation("Open", { k: int4 }, ["k"])
-export const Known = schema("Known", [Log, Open], [unit("K", { k: int4 }), mutable(Open)])
+export const Known = schema("Known", [Log, Open], [unit("K", { k: int4 }, "keyed"), mutable(Open)])
 export const name: string = "Dyn"
 export const Dyn = dynamicRelation(name, { k: int4 }, ["k"])
-export const Dynamic = schema("Dynamic", [Log, Dyn], [unit("K", { k: int4 }), mutable(Dyn)])
+export const Dynamic = schema("Dynamic", [Log, Dyn], [unit("K", { k: int4 }, "keyed"), mutable(Dyn)])
 `
 
 /** The program over a batch's cells, its imports read through its prelude as `entry` reaches it. */

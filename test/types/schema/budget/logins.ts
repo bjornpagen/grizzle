@@ -93,7 +93,7 @@ export const Base = schema("LoginScale", [P, ${Arr.join(
 		)}], [
 ${Arr.join(
 	Arr.map(
-		[...Arr.flatMap(modules, lawsOf), `unit("Row", { id: Id })`, `mutable(${last})`],
+		[...Arr.flatMap(modules, lawsOf), `unit("Row", { id: Id }, "keyed")`, `mutable(${last})`],
 		(law) => `\t${law}`
 	),
 	",\n"
