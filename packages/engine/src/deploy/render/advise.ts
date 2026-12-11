@@ -388,7 +388,7 @@ const readsRows = (statement: SqlStatement): boolean => {
 		case "commit":
 		case "createConstant":
 		case "createConstraintTrigger":
-		case "createCommitMarker":
+		case "createJudgeMarker":
 		case "createDeclaredFunction":
 		case "createDomain":
 		case "createExtension":

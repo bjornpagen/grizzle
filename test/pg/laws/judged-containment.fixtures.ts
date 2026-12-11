@@ -530,13 +530,13 @@ const refusedBy = (connection: PgConnection, sql: ReadonlyArray<string>, where: 
 	})
 
 export type JudgedFeature =
-	| "every containment into T judged, F in E by its probes"
+	| "every containment into T judged, F in E native"
 	| `${Op["kind"]} accepted`
 	| `refused breaking ${Law}`
 	| "a T replaced at its key under its sources"
 
 export const judgedFeatures: readonly [JudgedFeature, ...Array<JudgedFeature>] = [
-	"every containment into T judged, F in E by its probes",
+	"every containment into T judged, F in E native",
 	"put T accepted",
 	"replace T accepted",
 	"rename T accepted",
@@ -555,7 +555,7 @@ export const judgedFeatures: readonly [JudgedFeature, ...Array<JudgedFeature>] =
 
 /**
  * One case in its one transaction, which the case's end rolls back: every containment into T held by the rule judge
- * and F in E by its probes; the lawful state written and judged; then each write, the constraints deferred again
+ * and F in E by its foreign key; the lawful state written and judged; then each write, the constraints deferred again
  * before it, refused exactly when the state it leaves breaks a law, until one is refused.
  */
 export const runJudged = (
@@ -575,10 +575,10 @@ export const runJudged = (
 		}
 		assert.equal(
 			heldBy(installation, containmentLaw(installation, "F", "E")),
-			"judged",
-			"F in E, a closed target, is held by its probes"
+			"native",
+			"F in E, a closed target, is its foreign key"
 		)
-		c.note("every containment into T judged, F in E by its probes")
+		c.note("every containment into T judged, F in E native")
 		const n = spelling(installed)
 		const first = yield* refusedBy(connection, seeded(n, drawn.seed), "its lawful state")
 		assert.ok(

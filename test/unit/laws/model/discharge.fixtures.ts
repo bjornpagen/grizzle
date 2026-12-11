@@ -247,55 +247,27 @@ const targets: { readonly [K in Containment]: Name } = {
  * it selects, each side selects by comparisons of its fields, every
  * relation it reads is immutable or all of them sit in one declared unit, and its two sides join within one unit,
  * which the box's every statement but `across` does, the group's unit holding B, C, E, F, G and H wherever B or C is
- * mutable; judged too, by its probes, every plain containment into an immutable target a key holds apart, at a declared
- * key's fields or a superkey's; native everywhere else, one across units or selected by a computed value.
+ * mutable; native everywhere else, every plain containment into an immutable target among them, each into a target a
+ * key holds apart, at a declared key's fields or a superkey's.
  */
 export const expected = (c: Case, of: Containment): Discharged => {
 	if (isMutable(c.mutable, targets[of])) {
 		return "judged"
 	}
 	switch (of) {
-		case "across":
-		case "computed":
-			return "native"
 		case "plain":
 		case "into declared key":
 		case "into superkey":
 		case "into whole":
+		case "across":
+		case "computed":
+			return "native"
 		case "selected":
 		case "listed":
 		case "selected into whole":
 			return "judged"
 	}
 }
-
-/**
- * Whether the box's statement of `of` is held by its probes (laws/model/plan.ts RuleHolder `probes`): every plain one
- * into an immutable target a key holds apart, at a declared key's fields, a superkey's or every field; one into a
- * mutable target is its row triggers', and the selected ones into an immutable target the set judge's.
- */
-export const probedExpected = (c: Case, of: Containment): boolean => {
-	if (isMutable(c.mutable, targets[of])) {
-		return false
-	}
-	switch (of) {
-		case "plain":
-		case "into declared key":
-		case "into superkey":
-		case "into whole":
-			return true
-		case "across":
-		case "computed":
-		case "selected":
-		case "listed":
-		case "selected into whole":
-			return false
-	}
-}
-
-/** Whether `installation` holds the law `law` by its probes (laws/model/model.ts HeldBy `probes`). */
-export const probedIn = (installation: Installation, law: LawId): boolean =>
-	Arr.some(installation.laws.rules, (r) => r.law.id === law && r.holder.kind === "probes")
 
 /** Whether a case's containment `of` reads a target the case declares mutable. */
 export const intoMutable = (c: Case, of: Containment): boolean => isMutable(c.mutable, targets[of])

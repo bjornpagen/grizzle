@@ -354,24 +354,7 @@ const refusedUndigested = (
 		return false
 	}
 	const request = requestSubject(r)
-	/**
-	 * A declared key of the request's relation refused for a text it holds unbounded (schema/own.ts), whose refusal is
-	 * the cause of this one: the request binds that text, or binds every column of the key, which would have bound a key
-	 * beside the text had the key been representable. One cause, its fault the key's, so the request names it once (a
-	 * containment's probe of a target keyed by such a text reads it as its key does).
-	 */
-	const bound = new Set(equalities.map((e) => keyTermText(e.column)))
-	const keyOwns = (field: string): boolean =>
-		b.keys
-			.met()
-			.some(
-				(m) =>
-					m.kind === "declaredKey" &&
-					m.relation === r.relation &&
-					m.fault.kind === "unboundedText" &&
-					(m.fault.field === field || m.key.every((c) => bound.has(c)))
-			)
-	for (const k of undigested.filter((u) => !keyOwns(keyTermText(u.column)))) {
+	for (const k of undigested) {
 		const field = keyTermText(k.column)
 		const digest = digests.get(field)
 		b.keys.refuse({

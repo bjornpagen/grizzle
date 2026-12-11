@@ -1147,6 +1147,25 @@ const commitMarkers = everyNode((node) => {
 })
 
 /**
+ * Each recorded commit marker as the rule judge's marker again (sql/ast.ts CreateJudgeMarker): the object kind
+ * commitMarker and its CREATE, CreateCommitMarker, become a judgeMarker whose CREATE names its table alone, its one
+ * column fixed. The judge's marker keeps its name and its trigger, so the migration generate drafts from the crossed
+ * record leaves it where it stands; every other one, a probes holder's park, is a marker no compile installs, which
+ * that migration drops with its trigger, function and probes.
+ */
+const judgeMarkers = everyNode((node) => {
+	const isObject = Object.hasOwn(node, "ident") && Object.hasOwn(node, "ddl")
+	switch (node["kind"]) {
+		case "createCommitMarker":
+			return { kind: "createJudgeMarker", table: node["table"] }
+		case "commitMarker":
+			return isObject ? { ...node, kind: "judgeMarker" } : node
+		default:
+			return node
+	}
+})
+
+/**
  * Each recorded constant of a format before constants' bodies were recorded, `{ header, reach }` with no source, is a
  * crossed constant (deploy/snapshot/recorded.ts CrossedConstant) of the same header and reach: all that record states
  * of it, its body being only in the committed migration file that created it. A constant recorded with its source's
@@ -1807,6 +1826,14 @@ export const crossings: NonEmptyReadonlyArray<Crossing> = [
 		change:
 			"lane CONTAIN-DISTINCT held a containment into a target no write changes by its probes, one statement probe at each distinct key, its deferred misses parked in a commit marker of its own (sql/ast.ts CreateCommitMarker), so the rule judge's marker (judgeMarker, CreateJudgeMarker) is a commit marker too: each recorded one becomes a commitMarker whose CREATE states its one nonce column, its name and trigger kept, so the drafted migration leaves it",
 		step: commitMarkers
+	},
+	{
+		pin: "7d978a7cbf7c47cd0f200165a4889f68ef0db1d9",
+		from: "14:a0f84ba5ee71911072e7d7d5b2375baff17ca973599308c10645b36164906ac7",
+		to: "14:728cbc6d83dda8525e280f99174f7a0d1284610f8326926e546f3eca0d256efc",
+		change:
+			"lane CONTAIN-DISTINCT reverted piece 2 (7d978a7c): its statement probes ran unadvised where an installation plans with no advice, each correlated probe of a target the same flight fills planned from empty statistics, and qti-pie's 68,998-reference createTestPublished and loadTestPublished passed their slas no more; a containment into a closed target is its foreign key again, and the commit marker the judge's marker (judgeMarker, CreateJudgeMarker): each recorded commit marker becomes a judge marker of its table, the judge's left where it stands and each park dropped by the migration generate drafts, with its trigger, function and probes",
+		step: judgeMarkers
 	}
 ]
 

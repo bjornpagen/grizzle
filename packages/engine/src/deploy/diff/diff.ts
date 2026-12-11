@@ -388,7 +388,7 @@ const dropOrder: { readonly [K in Dropped]: number } = {
 	table: 14,
 	secret: 14,
 	founding: 14,
-	commitMarker: 14,
+	judgeMarker: 14,
 	domain: 15,
 	rowType: 15,
 	constant: 15,
@@ -2477,7 +2477,7 @@ class Differ {
 					])
 				}
 				return
-			case "commitMarker":
+			case "judgeMarker":
 				if (before === "anew") {
 					this.tablesCreated.set(nameKey(v.create.table), "validate")
 					this.sql("validate", o.ddl)
@@ -4294,7 +4294,7 @@ class Differ {
 				)
 				return
 			case "founding":
-			case "commitMarker":
+			case "judgeMarker":
 				drop(
 					v.kind,
 					actionOf({ kind: "drop", object: "TABLE", name: v.create.table, ifExists: false })
@@ -5713,7 +5713,7 @@ const grantObjectsOf = (v: Installed<AnyObject>): ReadonlyArray<GrantObject> => 
 		case "table":
 		case "ledger":
 		case "founding":
-		case "commitMarker":
+		case "judgeMarker":
 			return [{ kind: "TABLE", name: v.create.table }]
 		case "head":
 		case "sessions":

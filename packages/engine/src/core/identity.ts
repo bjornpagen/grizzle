@@ -2753,84 +2753,6 @@ export const identity = Object.freeze({
 			"the row probe of each written row",
 			readable("__row_probe")
 		),
-	/**
-	 * The function a table's statement probe runs at the end of each statement of `event` (physical/ddl/rules.ts
-	 * addStatementProbes), each rule its probes hold over the rows `relation`'s statements add probed in it over the
-	 * statement's rows (its transition table): named as a row probe is, by the relation's conversion and its event.
-	 */
-	statementProbe: (relation: string, event: "insert" | "update"): Identity<"statementProbe"> =>
-		mint(
-			"statementProbe",
-			[conversionOf(relation), event],
-			["probe", event, ...nameSegments(relation)],
-			`statement probe of each ${event} of ${relation}`,
-			hashed
-		),
-	/** A table's statement probe trigger of `event` (sql/ast.ts CreateTransitionTrigger): one name per event. */
-	statementProbeTrigger: (event: "insert" | "update"): Identity<"statementProbeTrigger"> =>
-		mint(
-			"statementProbeTrigger",
-			[event],
-			["probe", event],
-			`the statement probe of each ${event}`,
-			readable(`__probe_${event}`)
-		),
-	/**
-	 * The park of one rule's probes of the rows `relation`'s statements add (sql/ast.ts CreateCommitMarker): the commit
-	 * marker a statement that found a key unmet inserts its rows into, whose deferred trigger probes them again at COMMIT.
-	 * Named by its rule's trigger and the relation's conversion, as its blocks are.
-	 */
-	probePark: (
-		rule: Identity<"lawTrigger">,
-		law: Identity<"law">,
-		relation: string
-	): Identity<"probePark"> =>
-		mint(
-			"probePark",
-			[rule, conversionOf(relation)],
-			["park", ...law.segments],
-			`the park of rule ${law.display} over the rows a write adds to ${relation}`,
-			hashed
-		),
-	/**
-	 * The function of one rule's probes of the rows `relation`'s statements add that parks them where a key is unmet
-	 * (physical/ddl/rules.ts addStatementProbes): named by its selections, as a row probe's block is (rowProbeBlock).
-	 */
-	probeParkBlock: (
-		rule: Identity<"lawTrigger">,
-		law: Identity<"law">,
-		relation: string,
-		selections: ReadonlyArray<Identity<"ruleDeltaSelection" | "ruleDelta">>
-	): Identity<"probeParkBlock"> =>
-		mint(
-			"probeParkBlock",
-			[rule, conversionOf(relation), ...selections],
-			["park", "probe", ...law.segments],
-			`the parking probe of rule ${law.display} over the rows a write adds to ${relation}`,
-			hashed
-		),
-	/** The function a park's deferred trigger runs (probePark), probing its row's rows again at COMMIT. */
-	probeParkFunction: (
-		rule: Identity<"lawTrigger">,
-		law: Identity<"law">,
-		relation: string
-	): Identity<"probeParkFunction"> =>
-		mint(
-			"probeParkFunction",
-			[rule, conversionOf(relation)],
-			["park", "commit", ...law.segments],
-			`the COMMIT probe of the park of rule ${law.display} over ${relation}`,
-			hashed
-		),
-	/** A park's deferred trigger (sql/ast.ts CreateConstraintTrigger): one name, scoped to its park. */
-	probeParkTrigger: (): Identity<"probeParkTrigger"> =>
-		mint(
-			"probeParkTrigger",
-			[],
-			["park", "trigger"],
-			"the COMMIT probe of a park",
-			readable("__park")
-		),
 	captureTrigger: (event: "insert" | "update" | "delete"): Identity<"captureTrigger"> =>
 		mint(
 			"captureTrigger",
@@ -2981,7 +2903,7 @@ export const identity = Object.freeze({
 			hashed
 		),
 	/**
-	 * The rule judge's marker of an installation (physical/ddl/rules.ts addRules, sql/ast.ts CreateCommitMarker): the
+	 * The rule judge's marker of an installation (physical/ddl/rules.ts addRules, sql/ast.ts CreateJudgeMarker): the
 	 * UNLOGGED table a transaction's first capture inserts one row of and deletes again, whose deferred trigger runs the
 	 * judge. Its shape is fixed, one nonce, so one name serves every installation of the root.
 	 */

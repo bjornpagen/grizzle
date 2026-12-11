@@ -37,7 +37,6 @@ import {
 	type TransitionEvent,
 	transitionEvents,
 	ctesOfWith,
-	judgeMarkerColumn,
 	secretColumn
 } from "#compiler/sql/ast.ts"
 import { cast, exists, lit, param, types } from "#compiler/sql/build.ts"
@@ -126,16 +125,10 @@ const judgeOf = (installation: Installation): JudgeFunction =>
 		"the judge"
 	)
 
-/** The rule judge's marker `installation` creates (sql/ast.ts CreateCommitMarker), printed: its one table, the commit
- * marker of the judge's one nonce column (`judgeMarkerColumn`), a probes holder's parks beside it holding their laws'
- * columns. */
+/** The rule judge's marker `installation` creates (sql/ast.ts CreateJudgeMarker), printed: its one table. */
 export const markerOf = (installation: Installation): string => {
 	const [marker, ...more] = Arr.flatMap(installation.statements, (s) =>
-		s.kind === "createCommitMarker" &&
-		s.columns.length === 1 &&
-		Arr.every(s.columns, (c) => c.name === judgeMarkerColumn)
-			? [printObjectName(s.table)]
-			: []
+		s.kind === "createJudgeMarker" ? [printObjectName(s.table)] : []
 	)
 	assert.ok(
 		marker !== undefined && more.length === 0,

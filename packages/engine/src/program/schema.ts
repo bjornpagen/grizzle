@@ -1,5 +1,4 @@
-import { defined } from "@bjornpagen/grizzle-text/base/invariant"
-import { isNonEmpty, mapNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
+import { isNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import {
 	type CheckedSchema,
@@ -13,7 +12,7 @@ import { type HeldName, identifierOf } from "#compiler/core/identity.ts"
 import type { LawId, SchemaFingerprint } from "#compiler/core/ids.ts"
 import { Lazy } from "#compiler/core/lazy.ts"
 import type { Codebook } from "#compiler/ir/codes.ts"
-import type { NativeColumn, RelationInfo } from "#compiler/ir/law.ts"
+import type { RelationInfo } from "#compiler/ir/law.ts"
 import type { PhysicalNames } from "#compiler/ir/physical.ts"
 import { rosterOf, type ScalarType } from "#compiler/ir/scalar.ts"
 import { evidenceCatalog, modelViews, type ViewEvidence } from "#compiler/laws/model/catalog.ts"
@@ -517,9 +516,7 @@ const readsWhole = (world: ArtifactsWorld): ((relation: string) => boolean) => {
 }
 
 /**
- * The witness query (write/unmatched.ts) of each deferred foreign key of `artifacts`, and of each deferred containment
- * its probes hold (laws/model/model.ts HeldBy), whose park's trigger refuses at COMMIT under the rule's name, on a
- * relation `written` holds of,
+ * The witness query (write/unmatched.ts) of each deferred foreign key of `artifacts` on a relation `written` holds of,
  * which COMMIT judges and a write there meets, whose table and target the artifacts read whole (`readsWhole`): the row
  * it names is of a relation the write changes. A key a write meets only by deleting from its target, which leaves a row
  * of a relation it does not change unmatched, has none.
@@ -529,53 +526,16 @@ export const unmatchedOf = (
 	written: (relation: string) => boolean
 ): ReadonlyArray<UnmatchedQuery> => {
 	const whole = readsWhole(artifacts.world)
-	const relations = artifacts.laws.theory.relations
-	/** A deferred containment its probes hold, as the witness query reads it: its two relations, its fields paired. */
-	const probed = artifacts.laws.rules.flatMap((r): ReadonlyArray<UnmatchedQuery> => {
-		const rule = r.rule
-		if (rule.kind !== "contained" || r.holder.kind !== "probes" || r.holder.timing !== "deferred") {
-			return []
-		}
-		const relation = relations[rule.from.relation]
-		const target = relations[rule.to.relation]
-		if (relation?.kind !== "relation" || target?.kind !== "relation") {
-			return []
-		}
-		const fieldOf = (of: RelationInfo, name: string): NativeColumn => ({
-			kind: "field",
-			field: defined(
-				of.fields.find((f) => f.name === name),
-				"a containment's term is a field of its side's relation"
-			)
-		})
-		const pairs = mapNonEmpty(rule.from.terms, (t, i) => ({
-			source: fieldOf(relation, t.field),
-			target: fieldOf(target, defined(rule.to.terms[i], "a containment pairs its terms").field)
-		}))
-		return written(relation.name) && whole(relation.name) && whole(target.name)
-			? [
-					unmatchedQueryOf(artifacts.names, identifierOf(r.named), {
-						kind: "ForeignKey",
-						relation,
-						target,
-						pairs
-					})
-				]
+	return artifacts.laws.natives.flatMap((n) =>
+		n.namespace === "constraint" &&
+		(n.object.kind === "PeriodForeignKey" ||
+			(n.object.kind === "ForeignKey" && n.object.deferrable)) &&
+		written(n.object.relation.name) &&
+		whole(n.object.relation.name) &&
+		whole(n.object.target.name)
+			? [unmatchedQueryOf(artifacts.names, identifierOf(n.named), n.object)]
 			: []
-	})
-	return [
-		...artifacts.laws.natives.flatMap((n) =>
-			n.namespace === "constraint" &&
-			(n.object.kind === "PeriodForeignKey" ||
-				(n.object.kind === "ForeignKey" && n.object.deferrable)) &&
-			written(n.object.relation.name) &&
-			whole(n.object.relation.name) &&
-			whole(n.object.target.name)
-				? [unmatchedQueryOf(artifacts.names, identifierOf(n.named), n.object)]
-				: []
-		),
-		...probed
-	]
+	)
 }
 
 /** What writes judging `judged` can raise of `artifacts` (`Raisable`). */

@@ -1,8 +1,8 @@
 /**
  * A scalar containment between ordinary relations is discharged one of two ways, chosen when the schema compiles
  * (laws/model/plan.ts ContainmentDischarge): natively, by its foreign key, the UNIQUE it references, the reverse index
- * over its source's columns and the law columns its selected sides lower to; or judged, by the rule judge whole or by
- * its probes, installing nothing on either relation but their triggers. A containment into a target a write changes, a mutable relation, is
+ * over its source's columns and the law columns its selected sides lower to; or by the rule judge, whole or by its
+ * probes, installing nothing on either relation. A containment into a target a write changes, a mutable relation, is
  * the judge's by its probes wherever its sides lie (laws/model/plan.ts targetChanges), since its foreign key's RESTRICT
  * check is PostgreSQL's planned RI query, which no advice reaches; any other is the judge's where it is unit-local, the
  * admission a unit-local rule over a query passes (analysis/theory/unit.ts wholeRule, physical/ddl/rules.ts addRules).
@@ -18,9 +18,10 @@
  *
  * - **discharge**: the specification, the decision table: every containment into a mutable target judged, its sides
  *   selected by comparisons or a computed value, across units too, the plain ones among them; every plain containment
- *   into an immutable target a key holds judged by its probes, at its declared key or a superkey, a statement's distinct
- *   keys probed with no law column and no lock, the plain one into E's every field immediate, the existence evidence a
- *   read inside a transaction relies on; one with a side selected by a computed value into an immutable target native, its law column computing it
+ *   into an immutable
+ *   target a key holds native, at its declared key or a superkey, its foreign key stating it exactly with no law
+ *   column, the plain one into E's every field immediate, the existence evidence a read inside a transaction relies
+ *   on; one with a side selected by a computed value into an immutable target native, its law column computing it
  *   where a query's site may refuse it; one joined across units into an immutable target native; the selected ones judged, over immutable
  *   relations or one unit's mutable ones alike; and the plain one into a target no key holds judged where it is
  *   unit-local, its relations immutable or all in one declared unit, or its target mutable, the schema refused anywhere
@@ -60,8 +61,6 @@ import {
 	checkedLaws,
 	containments,
 	dischargedIn,
-	probedExpected,
-	probedIn,
 	evidenced,
 	expected,
 	lawOf,
@@ -76,8 +75,8 @@ import {
 
 type Feature =
 	| "a judged containment"
-	| "a probed plain containment into a declared key"
-	| "a probed plain containment into a superkey"
+	| "a native plain containment into a declared key"
+	| "a native plain containment into a superkey"
 	| "the immediate evidence of a plain containment into a target referenced whole"
 	| "a native containment selected by a computed value"
 	| "a native containment across units"
@@ -104,8 +103,8 @@ export const aContainmentIsJudgedIntoAMutableTargetOrWhereItIsUnitLocalAndSelect
 		needs: {},
 		situations: [
 			"a judged containment",
-			"a probed plain containment into a declared key",
-			"a probed plain containment into a superkey",
+			"a native plain containment into a declared key",
+			"a native plain containment into a superkey",
 			"the immediate evidence of a plain containment into a target referenced whole",
 			"a native containment selected by a computed value",
 			"a native containment across units",
@@ -149,11 +148,6 @@ export const aContainmentIsJudgedIntoAMutableTargetOrWhereItIsUnitLocalAndSelect
 						want,
 						`the ${of} containment, ${c.mutable} mutable`
 					)
-					assert.equal(
-						probedIn(installation, law.id),
-						probedExpected(c, of),
-						`the ${of} containment held by its probes, ${c.mutable} mutable`
-					)
 					if (want === "judged") {
 						k.note("a judged containment")
 						if (readsMutable(c, of)) {
@@ -168,55 +162,42 @@ export const aContainmentIsJudgedIntoAMutableTargetOrWhereItIsUnitLocalAndSelect
 								k.note("a judged containment across units into a mutable target")
 							}
 						}
-						/** Held by its probes at every statement where it references its closed target whole off a cycle and its
-						 * source is closed: a mutable source's UPDATE is probed at COMMIT, row by row (laws/model/model.ts
-						 * #heldBy), so its evidence is COMMIT's. */
-						const immediate = of === "into whole" && !readsMutable(c, of)
 						for (const e of Arr.filter(theory.evidence.containments, (e) =>
 							e.laws.includes(law.id)
 						)) {
-							assert.equal(
-								e.context,
-								immediate ? "immediate" : "committedSnapshot",
-								`the ${of} containment holds ${immediate ? "at every statement" : "at COMMIT"}`
-							)
-							k.note(
-								immediate
-									? "the immediate evidence of a plain containment into a target referenced whole"
-									: "the evidence of a judged containment"
-							)
-						}
-						if (!intoMutable(c, of)) {
-							switch (of) {
-								case "plain":
-								case "into declared key":
-									k.note("a probed plain containment into a declared key")
-									break
-								case "into superkey":
-									k.note("a probed plain containment into a superkey")
-									break
-								case "into whole":
-								case "selected":
-								case "listed":
-								case "selected into whole":
-								case "computed":
-								case "across":
-									break
-							}
+							assert.equal(e.context, "committedSnapshot", `the ${of} containment holds at COMMIT`)
+							k.note("the evidence of a judged containment")
 						}
 						continue
 					}
 					switch (of) {
+						case "plain":
+						case "into declared key":
+							k.note("a native plain containment into a declared key")
+							break
+						case "into superkey":
+							k.note("a native plain containment into a superkey")
+							break
+						case "into whole":
+							for (const e of Arr.filter(theory.evidence.containments, (e) =>
+								e.laws.includes(law.id)
+							)) {
+								assert.equal(
+									e.context,
+									"immediate",
+									`the ${of} containment holds at every statement`
+								)
+								k.note(
+									"the immediate evidence of a plain containment into a target referenced whole"
+								)
+							}
+							break
 						case "computed":
 							k.note("a native containment selected by a computed value")
 							break
 						case "across":
 							k.note("a native containment across units")
 							break
-						case "plain":
-						case "into declared key":
-						case "into superkey":
-						case "into whole":
 						case "selected":
 						case "listed":
 						case "selected into whole":
@@ -229,10 +210,6 @@ export const aContainmentIsJudgedIntoAMutableTargetOrWhereItIsUnitLocalAndSelect
 						dischargedIn(installation, law.id),
 						"judged",
 						`the ${c.unkeyed} containment, ${c.mutable} mutable`
-					)
-					assert.ok(
-						!probedIn(installation, law.id),
-						`the ${c.unkeyed} containment, into a target no key holds, is no probes', ${c.mutable} mutable`
 					)
 					k.note(
 						c.unkeyed === "unkeyed across"
@@ -271,7 +248,7 @@ export const aContainmentIsJudgedIntoAMutableTargetOrWhereItIsUnitLocalAndSelect
 			}),
 		oracle: {
 			kind: "specification",
-			name: "the decision table: a containment into a mutable target judged; a plain containment into an immutable target a key holds judged by its probes; a computed selection or a join across units into an immutable target native; every other judged where it is unit-local over immutable relations or one declared unit's, a containment into a target no key holds refused where it is not judged; the evidence the same either way"
+			name: "the decision table: a containment into a mutable target judged; a plain containment into an immutable target a key holds, a computed selection or a join across units into an immutable target native; every other judged where it is unit-local over immutable relations or one declared unit's, a containment into a target no key holds refused where it is not judged; the evidence the same either way"
 		},
 		box: "H and B and C keyed by its unit first, D keyed apart, E keyed by the unit at its every field, F with a field beyond a superkey, G with a declared key beside its primary key, nine containments into a key of each, one into a target no key holds or none, and no relation mutable, or B, C, both or D",
 		kept: [],
@@ -296,10 +273,10 @@ export const aContainmentIsJudgedIntoAMutableTargetOrWhereItIsUnitLocalAndSelect
 			},
 			{
 				file: "packages/engine/src/laws/model/plan.ts",
-				original: "\tif (isPlain(d) && keyHolds(projected, d.to)) {",
+				original: "\tif ((isPlain(d) && keyHolds(projected, d.to)) || !alike) {",
 				replacement:
-					"\tif (isPlain(d) && d.to.rel.fields.every((f) => d.to.terms.some((t) => t.column === f))) {",
-				why: "A plain containment into a declared key of a target holding a field it does not reference is the set judge's where it is unit-local, as 59de77629 judged it, where its probes read each distinct key once; the into-declared-key containment's holder fails."
+					"\tif ((isPlain(d) && d.to.rel.fields.every((f) => d.to.terms.some((t) => t.column === f))) || !alike) {",
+				why: "A plain containment into a declared key of a target holding a field it does not reference is judged where it is unit-local, as 59de77629 judged it though its foreign key states it exactly, its key gone and its writers serializable; the plain containment's discharge fails."
 			},
 			{
 				file: "packages/engine/src/laws/model/plan.ts",
@@ -307,20 +284,20 @@ export const aContainmentIsJudgedIntoAMutableTargetOrWhereItIsUnitLocalAndSelect
 					"\tfixedKeyOf(projected, to) !== undefined || keysOf(projected, to).some((k) => keyedBy(k, to))",
 				replacement:
 					"\tfixedKeyOf(projected, to) !== undefined || keysOf(projected, to).some((k) => keyedBy(k, to) && k.terms.length === to.terms.length)",
-				why: "A target a key holds within a superkey counts as no key's, so the plain containment into F at (g, i, kind) is the set judge's where its probes read F's key; the into-superkey containment's holder fails."
+				why: "A target a key holds within a superkey counts as no key's, so the plain containment into F at (g, i, kind) is judged though its superkey's UNIQUE states it exactly; the into-superkey containment's discharge fails."
 			},
 			{
 				file: "packages/engine/src/laws/model/plan.ts",
-				original: "\tif (isPlain(d) && keyHolds(projected, d.to)) {",
-				replacement: "\tif (isPlain(d)) {",
-				why: "Every plain containment into an immutable target is held by its probes, into a target no key holds too, where the unit-local one is the set judge's; the unkeyed containment's holder fails."
+				original: "\tif ((isPlain(d) && keyHolds(projected, d.to)) || !alike) {",
+				replacement: "\tif (isPlain(d) || !alike) {",
+				why: "Every plain containment is native, into a target no key holds too, which no UNIQUE the law model may add states, so the unit-local one the judge holds is refused; the unkeyed containment's compile fails."
 			},
 			{
 				file: "packages/engine/src/laws/model/plan.ts",
 				original:
 					"\tfixedKeyOf(projected, to) !== undefined || keysOf(projected, to).some((k) => keyedBy(k, to))",
 				replacement: "\ttrue",
-				why: "Every target counts as one a key holds, so the plain containment into B at (g, kind) is held by its probes where it is the set judge's, and the one across units compiles where it is refused: the unkeyed containment's holder fails."
+				why: "Every target counts as one a key holds, so the plain containment into B at (g, kind) is native over a UNIQUE (g, kind) of B, which refuses facts the schema admits: the unkeyed containment's discharge fails, and the one across units compiles."
 			},
 			{
 				file: "packages/engine/src/laws/model/plan.ts",

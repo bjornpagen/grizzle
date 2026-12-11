@@ -1696,7 +1696,7 @@ const inScratch = (
 		case "createRowType":
 		case "createImmutableGuardTrigger":
 		case "createConstraintTrigger":
-		case "createCommitMarker":
+		case "createJudgeMarker":
 		case "createTransitionTrigger":
 		case "createSecret":
 			return [transformStatement(s, hooks)]

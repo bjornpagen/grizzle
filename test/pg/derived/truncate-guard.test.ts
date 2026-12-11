@@ -82,7 +82,7 @@ export const everyTableALawOrAnUpkeepReadsRefusesATruncateADataStepIncluded = pr
 			},
 			{
 				file: "packages/engine/src/physical/ddl/immutable.ts",
-				original: '\t"head",\n\t"commitMarker"\n',
+				original: '\t"head",\n\t"judgeMarker"\n',
 				replacement: '\t"head"\n',
 				why: "The rule judge's marker carries no TRUNCATE guard: the installed-catalog checker finds the guard missing."
 			}

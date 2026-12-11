@@ -46,7 +46,7 @@ const countedEntries: ReadonlyArray<
 	["metering meter charge", { plans: 41, compiles: 9 }],
 	["rooms front_desk book", { plans: 11, compiles: 3 }],
 	["school registrar myCourses", { plans: 10, compiles: 2 }],
-	["shop clerk cancel", { plans: 21, compiles: 8 }],
+	["shop clerk cancel", { plans: 11, compiles: 4 }],
 	["shop clerk liveOrders", { plans: 10, compiles: 2 }],
 	["shop clerk setQuantity", { plans: 14, compiles: 3 }],
 	["tracker teammate closeTask", { plans: 17, compiles: 5 }],

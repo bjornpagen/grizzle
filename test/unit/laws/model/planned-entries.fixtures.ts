@@ -119,7 +119,8 @@ interface PlannedSketch {
 	/** The target's terms, by their position in B's fields (key fields first): B's key, or a superkey of it. */
 	readonly target: { readonly superkey: boolean; readonly order: ReadonlyArray<number> }
 	/**
-	 * A text planted to bring an index's entry to the item limit plus `delta` bytes: B's declared key's last field.
+	 * A text planted to bring an index's entry to the item limit plus `delta` bytes: the target's last field where the
+	 * target is a superkey, else k0 where it closes B's primary key.
 	 */
 	readonly boundary: { readonly kind: "none" } | { readonly kind: "at"; readonly delta: number }
 }
@@ -175,15 +176,19 @@ const sketchGen: Gen<PlannedSketch> = (source) => {
 }
 
 /**
- * B's fields' types in field order, with the planted text in place where one is planted: the field closing B's
- * declared key, sized so that the index's entry is the item limit plus `delta`, where every other column
+ * B's fields' types in field order, with the planted text in place where one is planted: the field closing the index
+ * the boundary is planted in, sized so that the index's entry is the item limit plus `delta`, where every other column
  * of the index is bounded.
  */
 export const typesOf = (s: PlannedSketch): ReadonlyArray<PairType> => {
 	const fields: ReadonlyArray<PairType> = [...s.key, ...s.extra]
-	const index = s.keyOrder
+	const index = s.target.superkey ? s.target.order : s.keyOrder
 	const planted = index[index.length - 1]
-	if (s.boundary.kind === "none" || planted === undefined) {
+	if (
+		s.boundary.kind === "none" ||
+		planted === undefined ||
+		(s.target.superkey && planted < s.key.length)
+	) {
 		return fields
 	}
 	const others = Arr.map(Arr.take(index, index.length - 1), (p) =>
@@ -226,13 +231,17 @@ export type PlannedFeature =
 	| "admitted"
 	| "declared key refused"
 	| "a text no pattern bounds, refused"
+	| "target UNIQUE refused, over the limit"
+	| "target UNIQUE at the limit, admitted"
 
 /** The property's situations, each its own. */
 const plannedFeatures = [
 	"target is the declared key",
 	"target is a superkey",
 	"admitted",
-	"a text no pattern bounds, refused"
+	"a text no pattern bounds, refused",
+	"target UNIQUE refused, over the limit",
+	"target UNIQUE at the limit, admitted"
 ] as const satisfies ReadonlyArray<PlannedFeature>
 
 /** B keyed by a uuid, referenced at its key: every planned index fits. */
@@ -244,14 +253,18 @@ const atItsKey: PlannedSketch = {
 	boundary: { kind: "none" }
 }
 
-/** B keyed by a uuid and referenced at it and one bounded text more, a superkey, which no index holds whole. */
-const atASuperkey: PlannedSketch = {
+/**
+ * B keyed by a uuid and referenced at it and one text more, a superkey, the text sized (typesOf) to bring the target's
+ * UNIQUE to the item limit plus `delta`: BTMaxItemSize, 2,704, is a multiple of MAXALIGN, so the entry fits at 0 and
+ * past it at 8.
+ */
+const superkeyAt = (delta: number): PlannedSketch => ({
 	key: [{ kind: "uuid" }],
-	extra: [{ kind: "octets", bytes: 64 }],
+	extra: [{ kind: "octets", bytes: 0 }],
 	keyOrder: [0],
 	target: { superkey: true, order: [0, 1] },
-	boundary: { kind: "none" }
-}
+	boundary: { kind: "at", delta }
+})
 
 /** A sketch that reaches `feature` on every draw. */
 const aimOf = (feature: (typeof plannedFeatures)[number]): Gen<PlannedSketch> => {
@@ -260,9 +273,12 @@ const aimOf = (feature: (typeof plannedFeatures)[number]): Gen<PlannedSketch> =>
 		case "admitted":
 			return constant(atItsKey)
 		case "target is a superkey":
-			return constant(atASuperkey)
+		case "target UNIQUE at the limit, admitted":
+			return constant(superkeyAt(0))
 		case "a text no pattern bounds, refused":
 			return constant<PlannedSketch>({ ...atItsKey, key: [{ kind: "wildcard" }] })
+		case "target UNIQUE refused, over the limit":
+			return constant(superkeyAt(8))
 	}
 }
 
@@ -274,5 +290,7 @@ export const sketchSpace: Aimed<PlannedSketch, PlannedFeature> = aimed(sketchGen
 	"target is the declared key": aimOf("target is the declared key"),
 	"target is a superkey": aimOf("target is a superkey"),
 	admitted: aimOf("admitted"),
-	"a text no pattern bounds, refused": aimOf("a text no pattern bounds, refused")
+	"a text no pattern bounds, refused": aimOf("a text no pattern bounds, refused"),
+	"target UNIQUE refused, over the limit": aimOf("target UNIQUE refused, over the limit"),
+	"target UNIQUE at the limit, admitted": aimOf("target UNIQUE at the limit, admitted")
 })

@@ -55,7 +55,7 @@ const countedEntries = [
 	["metering meter charge", 15, 15],
 	["rooms front_desk book", 11, 11],
 	["school registrar myCourses", 9, 9],
-	["shop clerk cancel", 14, 14],
+	["shop clerk cancel", 11, 11],
 	["shop clerk liveOrders", 9, 8],
 	["shop clerk setQuantity", 9, 8],
 	["tracker teammate closeTask", 10, 8],

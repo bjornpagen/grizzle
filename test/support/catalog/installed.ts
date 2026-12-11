@@ -74,7 +74,7 @@ const tableOf = (s: SqlStatement | RecordedStatement): Option.Option<string> =>
 	s.kind === "createTable" ? Option.some(s.table.name) : Option.none()
 
 const judgeMarkerOf = (s: SqlStatement | RecordedStatement): Option.Option<string> =>
-	s.kind === "createCommitMarker" ? Option.some(s.table.name) : Option.none()
+	s.kind === "createJudgeMarker" ? Option.some(s.table.name) : Option.none()
 
 const storedTableOf = (s: SqlStatement | RecordedStatement): Option.Option<string> =>
 	s.kind === "createStoredTable" || s.kind === "storedTableShape"
@@ -523,7 +523,7 @@ export const installedScope = (
 				...tablesOf("head", tableOf, () => ({ kind: "head" })),
 				...tablesOf("sessions", tableOf, () => ({ kind: "bookkeeping" })),
 				...tablesOf("founding", tableOf, () => ({ kind: "founding" })),
-				...tablesOf("commitMarker", judgeMarkerOf, () => ({ kind: "commitMarker" })),
+				...tablesOf("judgeMarker", judgeMarkerOf, () => ({ kind: "judgeMarker" })),
 				...tablesOf("secret", secretOf, (table) =>
 					table === identifierOf(identity.liveSecret())
 						? { kind: "liveSecret" }

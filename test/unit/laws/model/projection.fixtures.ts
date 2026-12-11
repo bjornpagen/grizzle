@@ -526,35 +526,10 @@ const sameSet = (a: Iterable<string>, b: Iterable<string>): boolean => {
 export class Reading {
 	readonly #tables: ReadonlyMap<string, Table>
 	readonly #names: Names
-	readonly #rules: Installation["laws"]["rules"]
 
 	constructor(installation: Installation) {
 		this.#tables = tablesOf(installation.statements)
 		this.#names = installationNamesOf(installation)
-		this.#rules = installation.laws.rules
-	}
-
-	/**
-	 * The timing of the one containment of `from` in `to` its probes hold (laws/model/model.ts HeldBy `probes`): the
-	 * containment's law held by probes and no foreign key of `from` into `to`.
-	 */
-	probed(from: string, to: string): "immediate" | "deferred" {
-		const held = Arr.flatMap(this.#rules, (r) =>
-			r.rule.kind === "contained" &&
-			r.rule.from.relation === from &&
-			r.rule.to.relation === to &&
-			r.holder.kind === "probes"
-				? [r.holder.timing]
-				: []
-		)
-		assert.equal(held.length, 1, `${from} in ${to} is held by its probes`)
-		const into = this.#names.tableIdent({ name: to })
-		assert.equal(
-			Arr.filter(this.table(from).foreignKeys, (fk) => fk.references.name === into).length,
-			0,
-			`${from} has no foreign key into ${to}`
-		)
-		return defined(held[0], "the containment's timing")
 	}
 
 	table(relation: string): Table {
@@ -874,21 +849,13 @@ export const checkContainment = (
 		target.kind === "selected" || shared ? 1 : 0,
 		"the target's law columns: one for the guarded term of a selection fixing no field, or of one live two containments meet"
 	)
-	if (selection.kind === "every" && target.kind === "every") {
-		assert.equal(
-			at.probed("Item", "Owner"),
-			"deferred",
-			"Owner's slots let a write replace it at its key"
-		)
-	} else {
-		at.keys("Owner", referenced, 1)
-		const fk = at.reference("Item", [...sources, ...constants], "Owner", referenced)
-		assert.equal(
-			fk.deferrable,
-			"INITIALLY DEFERRED",
-			"Owner's slots let a write replace it at its key"
-		)
-	}
+	at.keys("Owner", referenced, 1)
+	const fk = at.reference("Item", [...sources, ...constants], "Owner", referenced)
+	assert.equal(
+		fk.deferrable,
+		"INITIALLY DEFERRED",
+		"Owner's slots let a write replace it at its key"
+	)
 	const sourceFacets: ReadonlyArray<Feature> = [
 		...(law.superkey ? ["a containment into a superkey" as const] : []),
 		...(selection.kind === "every" ? [] : ["a containment from a selected side" as const])
@@ -947,7 +914,7 @@ const reaches = (
 		(e) => e.from === from && !seen.has(e.to) && reaches(specs, e.to, to, new Set([...seen, e.to]))
 	)
 
-/** Every reference is held by its probes into its target's key, deferred exactly on a cycle or into a replaceable target. */
+/** Every reference is one foreign key into its target's key, deferred exactly on a cycle or into a replaceable target. */
 export const checkReferences = (
 	law: Extract<Law, { readonly kind: "references" }>,
 	at: Reading,
@@ -955,7 +922,7 @@ export const checkReferences = (
 ): void => {
 	const specs = Arr.map(law.edges, edgeOf)
 	for (const e of specs) {
-		const timing = at.probed(e.from, e.to)
+		const fk = at.reference(e.from, [at.column(e.from, e.field)], e.to, [at.column(e.to, e.key)])
 		const cycle = reaches(specs, e.to, e.from, new Set([e.to]))
 		const replaceable = besideKey[e.to]
 		c.note(
@@ -966,12 +933,12 @@ export const checkReferences = (
 					: "a reference off every cycle into a key no write replaces"
 		)
 		assert.equal(
-			timing,
-			cycle || replaceable ? "deferred" : "immediate",
+			fk.deferrable,
+			cycle || replaceable ? "INITIALLY DEFERRED" : "NOT DEFERRABLE",
 			`${e.from} → ${e.to}: deferred exactly on a cycle or into a replaceable target`
 		)
 	}
-	assert.equal(at.foreignKeys().length, 0, "every reference held by its probes, and no foreign key")
+	assert.equal(at.foreignKeys().length, specs.length, "one foreign key per reference, and no other")
 }
 
 export const situations: Arr.NonEmptyReadonlyArray<Feature | readonly [Feature, Feature]> = [

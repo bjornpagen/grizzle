@@ -208,6 +208,15 @@ relative to the repository root; engine paths are under `packages/engine/src/`.
 
 ### Slower writes and migrations
 
+- **CONTAIN-DISTINCT piece 2 (reverted).** A containment into a closed target is its foreign key, which PostgreSQL
+  checks once per written row (ri_FastPathCheck: a descent of the key's index and a FOR KEY SHARE lock). Piece 2
+  (7d978a7c) checked it once per statement at each distinct key, by a statement probe of the transition table and a
+  park for COMMIT. It was reverted: with no plan advice, each probe's correlated NOT EXISTS over a target the same
+  flight fills was planned generically from empty statistics, and qti-pie's 68,998-reference createTestPublished and
+  loadTestPublished ran past their slas with nothing committed, where the foreign key's fast path descends the key's
+  index in every state. It comes back only once F-LOCKCUT's no-advice plan law (NO-ADVICE-KEY-TIE) makes its probes
+  take the key's index in every state, with qti-pie's 69k case as its kept witness, unadvised; then the fold (a guard
+  over the write's own RETURNING, research/agent-raw/contain-distinct/r4/fold-verdicts.md, after F-A1 step 2a).
 - **BORROW-LOOP-BOUNDS.** The plain borrow function (write/borrow/function.ts `__borrow`) loops `FOR at IN 1 ..
   cardinality(ids)`, and pl_exec.c exec_stmt_fori plans and evaluates both bounds as expressions on a session's first
   call, so every writer that borrows a unit plans 3 expressions in that body where its assignment alone is the work
@@ -249,16 +258,6 @@ relative to the repository root; engine paths are under `packages/engine/src/`.
   `xml_slot fill in xml_slot_reference` through (xml, extractor, start, name) with place a filter, 10,000 rows filtered
   a probe, 31 s (quadratic in the call's references). Analysed, the same probe takes the primary key. The bound: a
   keyed probe reaches its key's index whatever the statistics. Owner: F-LOCKCUT (the no-advice plan law).
-- **CONTAINMENT-FOLD.** A containment into a closed target is held by its statement probe, a statement-level trigger
-  over the inserted rows that probes the target once for each distinct key (physical/ddl/rules.ts addProbes), its
-  deferred misses parked to COMMIT. Against a plain foreign key's per-row check that costs a one-row write statements,
-  plans and locks: shop clerk cancel makes 16 statements warm (7 and one row probe before), plans 21 and compiles 8 on
-  its first call (11 and 4), and locks 14 relations (11) (test/types/examples ratchets). The fix is the fold, after F-A1
-  step 2a's closed DML: the probe as a guard CTE over the write's own RETURNING in its own statement, no trigger, park
-  or marker (research/agent-raw/contain-distinct/r4/fold-verdicts.md), which brings cancel back to 7 statements and
-  0 probes. Its evidence too: a containment from a mutable source into a closed target holds at COMMIT, its source's
-  UPDATE probed row by row there (laws/model/model.ts #heldBy), where its immediate foreign key held at every
-  statement; the fold's guard over an UPDATE's RETURNING holds it at the statement again.
 
 - **SHARED-DERIVATION.** A derived relation that only its schema's laws read is live where its upkeep would run at
   served writes (analysis/derived/storage.ts, `unserved`): no table, each law over it judged on its definition at the

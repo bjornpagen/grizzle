@@ -3335,51 +3335,21 @@ const compile = (
 	const structural = glue.build([
 		...new Set([...sourceRoots, ...readBacks.map((r) => r.root), ...boundInputs.map((b) => b.node)])
 	])
-	/**
-	 * The references that order a write's statements, each source after its target: every immediate foreign key's, and
-	 * every containment its probes hold immediately (laws/model/model.ts HeldBy), whose probe at a statement's end
-	 * refuses a key no earlier statement wrote, its terms' fields paired as the foreign key it replaces paired them.
-	 */
-	const references: ReadonlyArray<ImmediateReference> = [
-		...laws.natives.flatMap(({ object }): ReadonlyArray<ImmediateReference> => {
-			if (object.kind !== "ForeignKey" || object.deferrable) {
-				return []
+	const references: ReadonlyArray<ImmediateReference> = laws.natives.flatMap(({ object }) => {
+		if (object.kind !== "ForeignKey" || object.deferrable) {
+			return []
+		}
+		return [
+			{
+				from: object.relation.name,
+				to: object.target.name,
+				pairs: mapNonEmpty(object.pairs, (p) => ({
+					from: columnKey(p.source),
+					to: columnKey(p.target)
+				}))
 			}
-			return [
-				{
-					from: object.relation.name,
-					to: object.target.name,
-					pairs: mapNonEmpty(object.pairs, (p) => ({
-						from: columnKey(p.source),
-						to: columnKey(p.target)
-					}))
-				}
-			]
-		}),
-		...laws.rules.flatMap(({ rule, holder }): ReadonlyArray<ImmediateReference> => {
-			/** The ordinary relation a side of the containment reads, by its name. */
-			const table = (name: string) => {
-				const relation = laws.theory.relations[name]
-				return relation?.kind === "relation"
-					? relation.name
-					: defect(`a containment its probes hold reads the ordinary relation ${name}`)
-			}
-			return rule.kind === "contained" && holder.kind === "probes" && holder.timing === "immediate"
-				? [
-						{
-							from: table(rule.from.relation),
-							to: table(rule.to.relation),
-							pairs: mapNonEmpty(rule.from.terms, (t, i) => ({
-								from: fieldColumnKey({ name: t.field }),
-								to: fieldColumnKey({
-									name: defined(rule.to.terms[i], "a containment pairs its terms one for one").field
-								})
-							}))
-						}
-					]
-				: []
-		})
-	]
+		]
+	})
 	/**
 	 * The columns of `relation` PostgreSQL generates, by key, each with the columns it reads: its generated fields, and
 	 * its law columns no family draws, a selected side's term or a pred term, which read its fields and its drawn law

@@ -83,6 +83,7 @@ import {
 	type IndexKey,
 	type Insert,
 	type JoinStep,
+	judgeMarkerColumn,
 	type KeyColumn,
 	levelConditions,
 	type Merge,
@@ -3458,9 +3459,9 @@ const writeCommand = (out: Lines, statement: SqlStatement): void => {
 			)
 			return clauses.line(`EXECUTE FUNCTION ${printObjectName(statement.function)}()`)
 		}
-		case "createCommitMarker":
+		case "createJudgeMarker":
 			return out.line(
-				`CREATE UNLOGGED TABLE ${printObjectName(statement.table)} (${statement.columns.map((c) => `${definitionText(c)} NOT NULL`).join(", ")}) WITH (vacuum_truncate = false)`
+				`CREATE UNLOGGED TABLE ${printObjectName(statement.table)} (${quoteIdent(judgeMarkerColumn)} pg_catalog.uuid NOT NULL) WITH (vacuum_truncate = false)`
 			)
 		case "createTransitionTrigger": {
 			out.line(`CREATE TRIGGER ${quoteIdent(statement.name)}`)
@@ -3624,7 +3625,7 @@ export const commandsOf = (given: SqlStatement): NonEmptyReadonlyArray<Command> 
 		case "swapCaptures":
 		case "createImmutableGuardTrigger":
 		case "createConstraintTrigger":
-		case "createCommitMarker":
+		case "createJudgeMarker":
 		case "createTransitionTrigger":
 		case "createPublication":
 		case "dropPublication":

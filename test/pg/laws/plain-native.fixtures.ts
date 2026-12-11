@@ -302,8 +302,7 @@ const statementsOf = (
 }
 
 /**
- * One case: every containment of the installation held by its probes (laws/model/plan.ts RuleHolder `probes`) and none
- * by a foreign key, then each state
+ * One case: every containment of the installation held by a foreign key and none by the judge, then each state
  * written in a transaction of its own as the owner, at SERIALIZABLE, replacing the last, a data step since it removes
  * the last state's closed rows (data-step.ts asDataStep): it commits exactly when it
  * breaks no law, as the laws' meaning reads it (`brokenBy`), and is refused otherwise with 23505 or 23503 under a law it
@@ -334,13 +333,10 @@ export const runPlain = (
 				installation.laws.natives,
 				(n) => n.object.kind === "ForeignKey" && Arr.some(n.object.lawIds, (l) => l === id)
 			)
-			const probed = Arr.some(
-				installation.laws.rules,
-				(r) => r.law.id === id && r.holder.kind === "probes"
-			)
-			if (native || !probed) {
+			const judged = Arr.some(installation.laws.rules, (r) => r.law.id === id)
+			if (!native || judged) {
 				return yield* new Disagreed({
-					message: `the plain containment ${name} is held ${native ? "by a foreign key" : "by no probes"}, where its probes, at each distinct key of a statement's rows and locking no row, state it exactly`
+					message: `the plain containment ${name} is held ${judged ? "by the judge" : "by nothing"}, where its foreign key states it exactly`
 				})
 			}
 		}

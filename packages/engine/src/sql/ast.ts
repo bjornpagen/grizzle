@@ -2697,27 +2697,23 @@ export interface SwapCaptures {
 	}>
 }
 
-/** The rule judge's marker's one column (CreateCommitMarker), the nonce its arming draws. */
+/** The rule judge's marker's one column (CreateJudgeMarker), the nonce its arming draws. */
 export const judgeMarkerColumn = "nonce"
 
 /**
- * CREATE UNLOGGED TABLE <table> (<column> <type> NOT NULL, ...) WITH (vacuum_truncate = false): a commit marker, a table
- * one row of which a transaction inserts and deletes at once by its tuple id, so it holds no row past the statement
- * that inserted it, while the event of its deferred constraint trigger, queued by the INSERT, fires at COMMIT (or at the
- * end of that statement once SET CONSTRAINTS ALL IMMEDIATE holds) over that row, which the trigger reads by tuple id
- * whatever deleted it: PostgreSQL holds transition tables on no constraint trigger, so a row's event is the one way a
- * statement hands rows to COMMIT. The rule judge's marker (physical/ddl/rules.ts addRules), its one column the nonce of
- * the transaction's arm (`judgeMarkerColumn`), whose trigger runs the judge; and a probes holder's park
- * (physical/ddl/rules.ts addStatementProbes), its columns the arrays of the rows a statement found unmet, whose trigger
- * probes them again. No index: no statement reads it but that one DELETE, by tuple id. UNLOGGED: it writes no WAL for a
- * row no transaction keeps. vacuum_truncate off: a VACUUM that found its tail pages empty, as every transaction's row
- * leaves them, would take ACCESS EXCLUSIVE on it to cut them off (vacuumlazy.c lazy_truncate_heap), and every writer's
- * insert would wait on that lock; its pages stay, each reused by the free space map.
+ * CREATE UNLOGGED TABLE <table> (nonce uuid NOT NULL) WITH (vacuum_truncate = false): the rule judge's marker
+ * (physical/ddl/rules.ts addRules), whose deferred trigger runs the judge. A transaction's first capture arms it: it
+ * inserts one row, the nonce it set the transaction's armed setting to, and deletes that row at once by its tuple id,
+ * so the table holds no row past the statement that armed it, while the trigger's event, queued by the INSERT, fires
+ * at COMMIT or at the end of that statement once SET CONSTRAINTS ALL IMMEDIATE holds. No index: no statement reads it
+ * but that one DELETE, by tuple id. UNLOGGED: it writes no WAL for a row no transaction keeps. vacuum_truncate off: a
+ * VACUUM that found its tail pages empty, as every transaction's row leaves them, would take ACCESS EXCLUSIVE on it to
+ * cut them off (vacuumlazy.c lazy_truncate_heap), and every writer's arm would wait on that lock; its pages stay, each
+ * reused by the free space map.
  */
-export interface CreateCommitMarker {
-	readonly kind: "createCommitMarker"
+export interface CreateJudgeMarker {
+	readonly kind: "createJudgeMarker"
 	readonly table: ObjectName
-	readonly columns: NonEmptyReadonlyArray<ColumnDefinition>
 }
 
 /**
@@ -3733,7 +3729,7 @@ export type Ddl =
 	| StubConstant
 	| CreateImmutableGuardTrigger
 	| CreateConstraintTrigger
-	| CreateCommitMarker
+	| CreateJudgeMarker
 	| CreateTransitionTrigger
 	| CreatePublication
 	| DropPublication
@@ -3811,7 +3807,7 @@ export type ManifestStatement =
 					| "revokeConnect"
 					| "createImmutableGuardTrigger"
 					| "createConstraintTrigger"
-					| "createCommitMarker"
+					| "createJudgeMarker"
 					| "createTransitionTrigger"
 					| "createPublication"
 					| "createSecret"

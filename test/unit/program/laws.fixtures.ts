@@ -845,7 +845,7 @@ export const reportable = (installation: Installation): ReadonlyArray<Identified
 			case "createConstraintTrigger":
 			case "createTransitionTrigger":
 				return ofTable(s.table, s.name)
-			case "createCommitMarker":
+			case "createJudgeMarker":
 				return []
 			case "createDomain":
 				return installed(s.name)

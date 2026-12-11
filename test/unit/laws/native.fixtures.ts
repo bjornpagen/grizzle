@@ -516,17 +516,6 @@ const PAIRED_KINDS: ReadonlyArray<RuleKind> = Arr.filter(
 	(kind) => kind !== "natural fields"
 )
 
-/**
- * The kinds whose drawn containments a rule holds, its probes or the set judge (laws/model/plan.ts RuleHolder), no
- * native object: the native model refuses none of their states, so no native refusal pairs with them;
- * test/pg/laws/plain-native, judged-containment and distinct-probes hold their refusals.
- */
-const PROBED_KINDS: ReadonlyArray<RuleKind> = [
-	"a containment into a superkey",
-	"a cycle",
-	"mirrors over a selected side"
-]
-
 /** The relations of the fin lemma's lowering in today's language: an owner counting its family's rows. */
 export const FIN: Relations = {
 	O: {
@@ -1426,7 +1415,7 @@ export const exploredSituations = [
 		(kind): ReadonlyArray<readonly [ExploredFeature, ExploredFeature]> => [
 			[kind, "accepted"],
 			[kind, "accepted with a row on every side"],
-			...(PROBED_KINDS.includes(kind) ? [] : [[kind, "refused"] as const])
+			[kind, "refused"]
 		]
 	)
 ] as const satisfies ReadonlyArray<Reached<ExploredFeature>>

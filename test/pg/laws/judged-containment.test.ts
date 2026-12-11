@@ -14,7 +14,7 @@ import { assert } from "@bjornpagen/testing/assert"
  *   source row or of an E, a put or delete of a C, the judge run after each (SET CONSTRAINTS ALL IMMEDIATE).
  *   Oracle: the laws restated over the state the writes leave, kept apart from PostgreSQL: the transaction refuses
  *   exactly when T's name repeats or a source row names no target fact it meets, under 23503 or 23505; every
- *   containment into T is held by the rule judge, F in E by its probes. G(t) where w + 1 = 2 into T(t) where
+ *   containment into T is held by the rule judge, F in E by its foreign key. G(t) where w + 1 = 2 into T(t) where
  *   open + 1 = 2, both sides selected by a computed value, is judged too: each probe reads the selection at the probed
  *   row, where a foreign key read it at its generated law columns.
  * - **budget**: metis's Test, referenced by 20 children's containments, each child keyed (test, k) with a wide k and
@@ -101,9 +101,9 @@ export const aContainmentIntoATargetAWriteChangesIsJudgedAtCommitAndRefusesExact
 			},
 			{
 				file: "packages/engine/src/laws/model/plan.ts",
-				original: '\t\t\t: { kind: "judged", rule: probedRuleOf(law, d), holder: rowsHolder }\n',
+				original: '\t\t\t: { kind: "judged", rule: probedRuleOf(law, d), holder: "rows" }\n',
 				replacement:
-					'\t\t\t: sideReadsAlike(d.from) && sideReadsAlike(d.to) ? { kind: "judged", rule: probedRuleOf(law, d), holder: rowsHolder } : unjudgedNative("pred")\n',
+					'\t\t\t: sideReadsAlike(d.from) && sideReadsAlike(d.to) ? { kind: "judged", rule: probedRuleOf(law, d), holder: "rows" } : unjudgedNative("pred")\n',
 				why: "A containment into a mutable target whose side is selected by a computed value is its foreign key again, over the law columns its generated columns compute: G in T is native; the property fails at its first case."
 			}
 		]

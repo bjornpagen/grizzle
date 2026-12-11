@@ -113,10 +113,10 @@ export const aPERIODForeignKeyClosesNoCycleOfTheForeignKeysThatOrderAWritesState
 				{
 					file: "packages/engine/src/laws/model/model.ts",
 					original:
-						'r.holder.kind === "probes" && r.holder.timing !== "deferred" && r.rule.kind === "contained"',
+						'n.kind === "ForeignKey" && n.deferral !== "deferred" ? [[n.relation.name, n.target.name]] : []',
 					replacement:
-						'r.holder.kind === "probes" && r.holder.timing === "deferred" && r.rule.kind === "contained"',
-					why: "A containment its probes hold is no edge of the cycle graph, so a cycle of them is none and a reference on it is immediate (laws/model/model.ts fkEdges)."
+						'n.kind === "ForeignKey" && n.deferral === "immediate" ? [[n.relation.name, n.target.name]] : []',
+					why: "The rule's own foreign keys are no edges of the cycle graph, so a cycle of them is none and a reference on it is immediate (laws/model/model.ts fkEdges)."
 				}
 			]
 		}

@@ -156,7 +156,7 @@ export type InstalledTable =
 	| { readonly kind: "bookkeeping" }
 	| { readonly kind: "head" }
 	| { readonly kind: "founding" }
-	| { readonly kind: "commitMarker" }
+	| { readonly kind: "judgeMarker" }
 	| { readonly kind: "liveSecret" }
 
 export interface ErasureExpectation {
@@ -628,7 +628,7 @@ const worldPrivileges = (table: InstalledTable): WorldPrivileges => {
 		case "ledger":
 		case "bookkeeping":
 		case "founding":
-		case "commitMarker":
+		case "judgeMarker":
 		case "liveSecret":
 			return { table: allowed.none, column: allowed.none }
 	}
@@ -703,7 +703,7 @@ const sourcePublished = (table: InstalledTable): boolean => {
 		case "bookkeeping":
 		case "head":
 		case "founding":
-		case "commitMarker":
+		case "judgeMarker":
 		case "liveSecret":
 			return false
 	}
@@ -1438,7 +1438,7 @@ const guarded = (table: InstalledTable): ReadonlyArray<"immutable rows" | "trunc
 		case "stored":
 		case "head":
 		case "founding":
-		case "commitMarker":
+		case "judgeMarker":
 			return ["truncate"]
 		case "ledger":
 		case "bookkeeping":

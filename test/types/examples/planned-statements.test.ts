@@ -42,7 +42,7 @@ const counted: ReadonlyMap<
 	["rooms front_desk book", { statements: 7, probes: 0 }],
 	["school registrar myCourses", { statements: 6, probes: 0 }],
 	["shop clerk liveOrders", { statements: 6, probes: 0 }],
-	["shop clerk cancel", { statements: 16, probes: 0 }],
+	["shop clerk cancel", { statements: 7, probes: 1 }],
 	["shop clerk setQuantity", { statements: 7, probes: 0 }],
 	["tracker teammate openTasks", { statements: 6, probes: 0 }],
 	["tracker teammate closeTask", { statements: 10, probes: 0 }],

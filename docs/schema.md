@@ -747,24 +747,19 @@ no trigger and no function for it, but a containment into an open relation, whic
 (below).
 
 **A containment's mechanism is chosen by its target.** Into a closed relation, whose facts no write changes or deletes,
-each statement that inserts (or, from an open relation, updates) source rows runs one trigger at its end over the rows
-it wrote, whoever wrote them, which reads the target once at each distinct key those rows name, through the target's
-key index, and takes no row lock: 4,000 rows naming one parent read the parent once, and any number of writers naming
-one parent share no lock and form no MultiXact. A key found there stays found, the target's guards refusing every
-UPDATE, DELETE and TRUNCATE, the owner's included. A key missing there is refused at the statement where the containment
-is immediate (it references its target's every field, off a cycle of the containments that order a write's
-statements); otherwise its rows are parked for COMMIT, where the rows still standing are checked again, so a source
-written before its target in one transaction commits. Into an open relation, `mutable(T)`, grizzle's own deferred
-constraint trigger on each of its tables checks it at COMMIT for each row the transaction wrote, whoever wrote it
-([Rules over queries](#rules-over-queries)): each source row it inserted or changed probes the target at that row's
-values, and each target row it deleted or changed probes the sources at the old values, then the target again, so a row
-deleted and inserted again at its key leaves its sources met. Each probe is one read of one index, its plan carried in
-grizzle's advice like every statement grizzle emits. PostgreSQL's own check of a deleted or re-keyed referenced row is
-a query its RI code writes and plans itself, naming its table `x`, which advice cannot name: on a table a VACUUM counted
-empty while its load was open, every path costs about one row and the planner reads the smallest index that holds a
-probed column, a sibling a skip scan walks whole. One metis test row referenced by 20 containments took 7,006 buffers
-to delete against a bound of 100; probed, its delete reads one descent of each referencing index
-(test/pg/laws/judged-containment). Both refuse with 23503 naming the containment.
+a containment is a foreign key, `FOREIGN KEY … MATCH SIMPLE DEFERRABLE INITIALLY DEFERRED`, and the only check
+PostgreSQL ever runs for it is at a source row's insert or update, PostgreSQL 19's direct probe of the referenced key's
+index, which no planner chooses. Into an open relation, `mutable(T)`, grizzle's own deferred constraint trigger on each
+of its tables checks it at COMMIT for each row the transaction wrote, whoever wrote it ([Rules over
+queries](#rules-over-queries)): each source row it inserted or changed probes the target at that row's values, and each
+target row it deleted or changed probes the sources at the old values, then the target again, so a row deleted and
+inserted again at its key leaves its sources met. Each probe is one read of one index, its plan carried in grizzle's
+advice like every statement grizzle emits, and a write pays the probes of the rows it wrote and nothing else. PostgreSQL's own check of a deleted or re-keyed
+referenced row is a query its RI code writes and plans itself, naming its table `x`, which advice cannot name: on a
+table a VACUUM counted empty while its load was open, every path costs about one row and the planner reads the
+smallest index that holds a probed column, a sibling a skip scan walks whole. One metis test row referenced by 20
+containments took 7,006 buffers to delete against a bound of 100; probed, its delete reads one descent of each
+referencing index (test/pg/laws/judged-containment). Both refuse with 23503 naming the containment.
 
 ### Sides
 

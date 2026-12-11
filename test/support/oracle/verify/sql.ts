@@ -2283,7 +2283,7 @@ class StatementAuditor {
 			case "createImmutableGuardTrigger":
 			case "createConstraintTrigger":
 			case "createTransitionTrigger":
-			case "createCommitMarker":
+			case "createJudgeMarker":
 			case "createPublication":
 			case "dropPublication":
 			case "alterPublication":
@@ -2669,7 +2669,7 @@ class StatementAuditor {
 			case "revokeConnect":
 				this.ident(statement.role, "role", "role")
 				return
-			case "createCommitMarker":
+			case "createJudgeMarker":
 				this.objectName(statement.table, "relation", "table")
 				return
 			case "endHolders":
@@ -4010,7 +4010,7 @@ export const guardedTermsOf = (statement: SqlStatement): number => {
 		case "createImmutableGuardTrigger":
 		case "createConstraintTrigger":
 		case "createTransitionTrigger":
-		case "createCommitMarker":
+		case "createJudgeMarker":
 		case "createPublication":
 		case "dropPublication":
 		case "alterPublication":

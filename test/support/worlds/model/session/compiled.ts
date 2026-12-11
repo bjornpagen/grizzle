@@ -579,7 +579,7 @@ const statementRowSteps = (
 		case "createExtension":
 		case "createImmutableGuardTrigger":
 		case "createIndex":
-		case "createCommitMarker":
+		case "createJudgeMarker":
 		case "createSecret":
 		case "createPolicy":
 		case "createPublication":

@@ -1177,7 +1177,7 @@ const learn = (
 			catalogOf.views.set(madeAnew(catalogOf, s.name), queryNames(s.query))
 			return []
 		case "createSecret":
-		case "createCommitMarker":
+		case "createJudgeMarker":
 			return toasting(catalogOf, madeAnew(catalogOf, s.table), [{ kind: "opaque", toast: "held" }])
 		case "createDomain":
 			widenedDomain(
@@ -2851,7 +2851,7 @@ const lockStatement = (locks: Locks, s: SqlStatement | RecordedStatement): void 
 			}
 			return
 		case "createSecret":
-		case "createCommitMarker":
+		case "createJudgeMarker":
 			locks.created(s.table)
 			return
 		case "swapCaptures":
