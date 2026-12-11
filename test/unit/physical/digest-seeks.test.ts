@@ -16,7 +16,7 @@
  * - otherwise, where T declares h, the read binds h wherever it binds t (a where's equality or membership by
  *   check/checker.ts RuleCheck `#stateDigests`; a match's literal or parameter, one variable two matches bind and a
  *   negation's literal, parameter or correlation, each an equality of t its read's level holds, by the binding,
- *   sql/bind.ts owedDigests; each query between them carrying h beside t, check/carry.ts; and a joined match whose text
+ *   sql/bind.ts owedEqualities; each query between them carrying h beside t, check/carry.ts; and a joined match whose text
  *   the digest equality reads staying a join operand, never the semi-join's existence test, lower/optimize/existence
  *   joinedAbove), and the one index created on T holds h and never t, which its comment names as filtered beside it;
  * - where T declares no digest, the installation is refused as UnrepresentableKey (DigestFault `undeclaredDigest`) naming t
@@ -212,7 +212,7 @@ export const aLookupThatBindsATextOfNoByteBoundByEqualitySeeksByItsDeclaredDiges
 					"test/unit/physical/digest-seeks.test.ts#aLookupThatBindsATextOfNoByteBoundByEqualitySeeksByItsDeclaredDigestAndOneThatBindsNoDigestOfItIsRefused:-:6.0"
 				),
 				reason:
-					"S's text and T's one variable, which the checker then split into a region equality to state the digest's equality beside it (the binding's since, sql/bind.ts owedDigests): the same semi-join, its digest equality read at T's own text, refused undigestedText on the merged tree",
+					"S's text and T's one variable, which the checker then split into a region equality to state the digest's equality beside it (the binding's since, sql/bind.ts owedEqualities): the same semi-join, its digest equality read at T's own text, refused undigestedText on the merged tree",
 				since: "2026-11-27"
 			}
 		],

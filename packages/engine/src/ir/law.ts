@@ -407,7 +407,7 @@ interface StoredRelationOf<
 	 * Each text field of its heading with the field that holds its SHA-256, one per text: an ordinary relation's
 	 * generated digests (`textDigestsOf`), a stored derived relation's carried by lineage (ir/digest-lineage.ts
 	 * lineageDigests), a closed relation's none (`noDigests`). The one answer of what a text's digest column is, which
-	 * every read that binds the text binds beside it (sql/bind.ts owedDigests) and index planning seeks by
+	 * every read that binds the text binds beside it (sql/bind.ts owedEqualities) and index planning seeks by
 	 * (physical/indexes/engine.ts refusedUndigested).
 	 */
 	readonly digests: ReadonlyMap<FieldName, FieldName>

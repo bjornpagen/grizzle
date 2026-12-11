@@ -22,9 +22,12 @@
  */
 import { defect } from "@bjornpagen/grizzle-text/base/invariant"
 import { guarantees } from "#compiler/check/refinement/index.ts"
+import type { FieldName } from "#compiler/core/field-name.ts"
 import { identifierOf, identity } from "#compiler/core/identity.ts"
+import { int2Max, int2Min, int4Max, int4Min, int8Max, int8Min } from "#compiler/core/integers.ts"
 import type { TypeName, TypeRef } from "#compiler/core/literal.ts"
-import { relationKeys } from "#compiler/ir/law.ts"
+import type { ScalarExpr } from "#compiler/ir/expr.ts"
+import { generationOf, type LawField, relationKeys } from "#compiler/ir/law.ts"
 import {
 	baseTypeRef,
 	fieldColumnType,
@@ -51,6 +54,7 @@ import {
 } from "#compiler/physical/ddl/ledger.ts"
 import type { InstallNames } from "#compiler/physical/ddl/names.ts"
 import { sessionsKeyed } from "#compiler/physical/ddl/session.ts"
+import { nativeOp } from "#compiler/scalar/compute/registry.ts"
 import type { PatternDfas } from "#compiler/scalar/regex/inclusion.ts"
 import { btreeEntry, datumBound, isFixedWidth } from "#compiler/schema/representability.ts"
 import {
@@ -68,6 +72,7 @@ import type {
 	BindColumn,
 	BindTable,
 	BindView,
+	OwedColumn,
 	ColumnPgTypes,
 	HashRow,
 	ReadCatalog,
@@ -349,18 +354,35 @@ const lawCatalogOf = (
 							)
 					}
 				: { kind: "none" }
-		/** Each text field whose digest field holds its SHA-256 (ir/law.ts StoredRelationOf `digests`), generated or carried by lineage,
-		 * both by installed name, its digest computed by the library's textDigest, which the digest's generation calls, so
-		 * the installation installs it. */
-		const digests = new Map(
-			[...r.digests].map(
+		/** Each column whose value fixes another's (sql/bind.ts OwedColumn), by installed name: each text field whose
+		 * digest field holds its SHA-256 (ir/law.ts StoredRelationOf `digests`), generated or carried by lineage, its
+		 * digest computed by the library's textDigest, which the digest's generation calls, so the installation installs
+		 * it; and each generated integer field that shifts another integer field of its row (`shiftedSourceOf`), owing
+		 * that field. */
+		const owed = new Map<string, OwedColumn>([
+			...[...r.digests].map(
 				([text, digest]) =>
 					[
 						names.column(relation, text),
-						{ column: names.column(relation, digest), digest: names.library("textDigest") }
+						{
+							kind: "digest",
+							column: names.column(relation, digest),
+							digest: names.library("textDigest")
+						}
 					] as const
-			)
-		)
+			),
+			...r.fields.flatMap((f) => {
+				const source = shiftedSourceOf(f, r.fields)
+				return source === undefined
+					? []
+					: [
+							[
+								names.column(relation, f.name),
+								{ ...source, column: names.column(relation, source.column) }
+							] as const
+						]
+			})
+		])
 		for (const f of r.fields) {
 			const own = fieldTypes(names, f.type).own
 			const key = domainKey(own)
@@ -391,7 +413,7 @@ const lawCatalogOf = (
 			computed: new Map(),
 			keys,
 			hashRow,
-			digests,
+			owed,
 			namedFamilies
 		}
 		tables.set(nameKey(source), table)
@@ -484,7 +506,7 @@ const ledgerHead = (schema: string): ReadonlyMap<NameKey, BindTable> => {
 				]),
 				keys: [["head"]],
 				hashRow: { kind: "none" },
-				digests: new Map(),
+				owed: new Map(),
 				computed: new Map(),
 				namedFamilies: new Map()
 			}
@@ -521,7 +543,7 @@ const keyedTable = (
 	),
 	keys: [keyed.key],
 	hashRow: { kind: "none" },
-	digests: new Map(),
+	owed: new Map(),
 	computed: new Map(),
 	namedFamilies: new Map()
 })
@@ -560,7 +582,7 @@ const bookkeepingTable = (table: ObjectName, field: string, own: TypeRef): BindT
 	]),
 	keys: [],
 	hashRow: { kind: "none" },
-	digests: new Map(),
+	owed: new Map(),
 	computed: new Map(),
 	namedFamilies: new Map()
 })
@@ -662,3 +684,93 @@ export const servedCatalog = (
 	),
 	law
 })
+
+/** The SQL type and the values of each integer carrier a field's shift reads and writes (`shiftedSourceOf`). */
+const integerCarriers = {
+	int2: { type: pgTypes.smallint, low: BigInt(int2Min), high: BigInt(int2Max) },
+	int4: { type: pgTypes.integer, low: BigInt(int4Min), high: BigInt(int4Max) },
+	int8: { type: pgTypes.bigint, low: int8Min, high: int8Max }
+} as const
+
+const integerCarrierOf = (
+	e: Pick<ScalarExpr, "type">
+): (typeof integerCarriers)[keyof typeof integerCarriers] | undefined => {
+	const carrier = baseOf(e.type).carrier
+	return carrier === "int2" || carrier === "int4" || carrier === "int8"
+		? integerCarriers[carrier]
+		: undefined
+}
+
+/**
+ * The field of its row a generated integer field `g` shifts, `g = s - shift` exactly for a constant shift other than
+ * 0, as an equality on g binds s (sql/bind.ts OwedColumn `source`); undefined for any other field. Its generation is a
+ * cast to an integer carrier G of `s + k`, `k + s` or `s - k`, s a field of the row of an integer carrier S and k an
+ * integer literal, the sum exact (scalar/compute/registry.ts `add`, `sub` over exactInteger), so at every row
+ * s = g + shift, one value of s for each value of g. G holds every value of S (S is G or narrower, never wider), so
+ * g + shift is a value of G at every row and the owed value, computed in G, is clamped only where g + shift would pass
+ * G's own bound (`clamp`): toward G's greatest value for a positive shift, its least for a negative one, past which no
+ * row's g lies. The shift is a value of G, so its literal is one: `s + k` at G's least k, whose shift is past G's
+ * greatest value, owes nothing. The value is compared with s across their integer types, an equality an integer B-tree operator family
+ * holds, which an index of s serves.
+ */
+const shiftedSourceOf = (
+	g: LawField,
+	fields: ReadonlyArray<LawField>
+):
+	| (Omit<Extract<OwedColumn, { readonly kind: "source" }>, "column"> & {
+			readonly column: FieldName
+	  })
+	| undefined => {
+	const generation = generationOf(g)
+	if (generation?.kind !== "cast") {
+		return undefined
+	}
+	const target = integerCarrierOf(generation)
+	const [moved] = generation.args
+	const fn = moved.kind === "op" ? nativeOp(moved.op)?.fn : undefined
+	const [a, b, ...more] = moved.args
+	if (
+		target === undefined ||
+		(fn !== "add" && fn !== "sub") ||
+		a === undefined ||
+		b === undefined ||
+		more.length > 0
+	) {
+		return undefined
+	}
+	const shifted =
+		a.kind === "column" && b.kind === "literal" && b.value.kind === "int"
+			? { field: a, shift: fn === "sub" ? b.value.value : -b.value.value }
+			: fn === "add" && a.kind === "literal" && a.value.kind === "int" && b.kind === "column"
+				? { field: b, shift: -a.value.value }
+				: undefined
+	if (shifted === undefined) {
+		return undefined
+	}
+	/** The shift is a value of G, so the owed value's literal is one, and moves s. */
+	const fits = shifted.shift >= target.low && shifted.shift <= target.high
+	if (shifted.shift === 0n || !fits) {
+		return undefined
+	}
+	const name = shifted.field.column.name
+	const source = integerCarrierOf(shifted.field)
+	if (
+		source === undefined ||
+		source.low < target.low ||
+		source.high > target.high ||
+		name === g.name ||
+		!fields.some((f) => f.name === name)
+	) {
+		return undefined
+	}
+	return {
+		kind: "source",
+		column: name,
+		shift: shifted.shift,
+		clamp:
+			shifted.shift > 0n
+				? { kind: "least", bound: target.high - shifted.shift }
+				: { kind: "greatest", bound: target.low - shifted.shift },
+		type: target.type
+	}
+}

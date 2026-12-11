@@ -318,7 +318,7 @@ const tTable: BindTable = {
 	]),
 	keys: [["a"]],
 	hashRow: { kind: "none" },
-	digests: new Map(),
+	owed: new Map(),
 	computed: new Map(),
 	namedFamilies: new Map([
 		[eDomain.name, "int4"],
@@ -352,7 +352,7 @@ const sTable: BindTable = {
 	]),
 	keys: [["k"]],
 	hashRow: { kind: "none" },
-	digests: new Map(),
+	owed: new Map(),
 	computed: new Map(),
 	namedFamilies: new Map()
 }
@@ -387,7 +387,7 @@ const qTable: BindTable = {
 	]),
 	keys: [["c"]],
 	hashRow: { kind: "none" },
-	digests: new Map(),
+	owed: new Map(),
 	computed: new Map(),
 	namedFamilies: new Map()
 }
@@ -436,7 +436,7 @@ const uTable: BindTable = {
 		kind: "typed",
 		type: (columns) => namedType(installedTypes("app"), `u_${Arr.join(columns, "_")}`, [])
 	},
-	digests: new Map(),
+	owed: new Map(),
 	computed: new Map(),
 	namedFamilies: new Map()
 }
@@ -466,7 +466,7 @@ const xTable: BindTable = {
 	]),
 	keys: [["k"]],
 	hashRow: { kind: "none" },
-	digests: new Map(),
+	owed: new Map(),
 	computed: new Map(),
 	namedFamilies: new Map()
 }

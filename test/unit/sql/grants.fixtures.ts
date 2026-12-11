@@ -22,7 +22,7 @@ const bound: BindTable = {
 	columns: new Map(),
 	keys: [["a"]],
 	hashRow: { kind: "none" },
-	digests: new Map(),
+	owed: new Map(),
 	computed: new Map(),
 	namedFamilies: new Map()
 }

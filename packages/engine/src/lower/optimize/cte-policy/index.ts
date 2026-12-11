@@ -1307,7 +1307,7 @@ const keyHeldAt = ({ base, bound, constant, fixed }: HeldRead): boolean =>
 /**
  * Whether a field of a stored relation is a text of no byte bound (textBoundsOf) of which the relation holds no SHA-256
  * (rel.ts StoredBase digests, its relation's one answer, ir/law.ts textDigestsOf), the digest every read that binds the
- * text by equality binds beside it (sql/bind.ts owedDigests) and an index seeks by. A stored derived relation's digests,
+ * text by equality binds beside it (sql/bind.ts owedEqualities) and an index seeks by. A stored derived relation's digests,
  * which it carries by lineage (ir/digest-lineage.ts), are none of its node's, so its texts are all undigested here.
  */
 const undigested = (base: NodeOf<"Base">, field: HeadingColumn): boolean =>

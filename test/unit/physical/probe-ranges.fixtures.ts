@@ -27,15 +27,22 @@ type Ranged = "n" | "a" | "prior"
 /** How the selection compares its column: above 0, or at most 100. */
 type Comparison = "gt" | "le"
 
-/** One case: the column its selection compares, and how. */
+/** How W's `prior` is written: generated as n - 1, so an equality on it binds n (sql/bind.ts OwedColumn `source`), or
+ * by its writer, a field like any other. */
+type Prior = "shifted" | "written"
+
+/** One case: the column its selection compares, and how, and how W's prior is written. */
 export interface Shape {
 	readonly ranged: Ranged
 	readonly comparison: Comparison
+	readonly prior: Prior
 }
 
-/** The box: each column, each comparison. */
+/** The box: each column, each comparison, each prior. */
 const shapes: ReadonlyArray<Shape> = Arr.flatMap(["n", "a", "prior"] as const, (ranged) =>
-	Arr.map(["gt", "le"] as const, (comparison): Shape => ({ ranged, comparison }))
+	Arr.flatMap(["gt", "le"] as const, (comparison) =>
+		Arr.map(["shifted", "written"] as const, (prior): Shape => ({ ranged, comparison, prior }))
+	)
 )
 
 export const shapeGen: Gen<Shape> = (s) =>
@@ -47,43 +54,79 @@ const S = domain(sKey, "S", int8, (s) => Num.within(s, 0n, 2n ** 62n))
 
 /** A window of a sitting, `n` its number in it, keyed by both, with the number of the one before it, `prior`, and the
  * `a` that one holds, `held`: each a word, so its installed column is its name, which an index's key and a read's
- * conjunct name alike. */
-const W = relation.generated(
+ * conjunct name alike. Its prior generated as n - 1, or written by its writer. */
+const shiftedW = relation.generated(
 	"W",
 	{ a: natural, held: natural, n: natural, s: S },
 	["s", "n"],
 	(r) => ({ prior: generated(int8, Type.cast(Num.sub(Type.base(r.n), 1n), int8)) })
 )
+const writtenW = relation("W", { a: natural, held: natural, n: natural, prior: int8, s: S }, [
+	"s",
+	"n"
+])
 
 /** `shape`'s schema: W mutable in the unit of its sitting, each row its selection admits naming the row of its sitting
- * at its `prior` and `held`, a containment its writes' probes judge (ISEE-PARTS, "Windows in turn"). */
+ * at its `prior` and `held`, a containment its writes' probes judge (ISEE-PARTS, "Windows in turn"); W's prior generated
+ * or written, each W a relation of its own type, so each schema is stated once per W. */
 const schemaOf = (shape: Shape) =>
-	schema(
-		"probe_ranges",
-		[W],
-		[
-			unit("U", { s: S }, "keyed"),
-			mutable(W),
-			contained(
-				on(
-					select(W, (w) => {
-						switch (shape.ranged) {
-							case "n":
-								return shape.comparison === "gt" ? Logic.gt(w.n, 0n) : Logic.le(w.n, 100n)
-							case "a":
-								return shape.comparison === "gt" ? Logic.gt(w.a, 0n) : Logic.le(w.a, 100n)
-							case "prior":
-								return shape.comparison === "gt" ? Logic.gt(w.prior, 0n) : Logic.le(w.prior, 100n)
-						}
-					}),
-					"s",
-					"prior",
-					"held"
-				),
-				on(W, "s", "n", "a")
+	shape.prior === "shifted"
+		? schema(
+				"probe_ranges",
+				[shiftedW],
+				[
+					unit("U", { s: S }, "keyed"),
+					mutable(shiftedW),
+					contained(
+						on(
+							select(shiftedW, (w) => {
+								switch (shape.ranged) {
+									case "n":
+										return shape.comparison === "gt" ? Logic.gt(w.n, 0n) : Logic.le(w.n, 100n)
+									case "a":
+										return shape.comparison === "gt" ? Logic.gt(w.a, 0n) : Logic.le(w.a, 100n)
+									case "prior":
+										return shape.comparison === "gt"
+											? Logic.gt(w.prior, 0n)
+											: Logic.le(w.prior, 100n)
+								}
+							}),
+							"s",
+							"prior",
+							"held"
+						),
+						on(shiftedW, "s", "n", "a")
+					)
+				]
 			)
-		]
-	)
+		: schema(
+				"probe_ranges",
+				[writtenW],
+				[
+					unit("U", { s: S }, "keyed"),
+					mutable(writtenW),
+					contained(
+						on(
+							select(writtenW, (w) => {
+								switch (shape.ranged) {
+									case "n":
+										return shape.comparison === "gt" ? Logic.gt(w.n, 0n) : Logic.le(w.n, 100n)
+									case "a":
+										return shape.comparison === "gt" ? Logic.gt(w.a, 0n) : Logic.le(w.a, 100n)
+									case "prior":
+										return shape.comparison === "gt"
+											? Logic.gt(w.prior, 0n)
+											: Logic.le(w.prior, 100n)
+								}
+							}),
+							"s",
+							"prior",
+							"held"
+						),
+						on(writtenW, "s", "n", "a")
+					)
+				]
+			)
 
 /**
  * A read of W in a probe's routine: the routine, its read's alias, the columns it binds by equality and those it
@@ -122,11 +165,21 @@ type NestedLoop = (typeof nestedLoops)[number]
  * prints it. */
 const nestedLoopItem = regex("NESTED_LOOP_(PLAIN|MATERIALIZE|MEMOIZE)\\((r\\d+)@[^ ()]+\\)", "g")
 
-/** Every read of W in a probe's routine `shape`'s installation creates. */
-export const probeReadsOf = (shape: Shape): ReadonlyArray<ProbeRead> => {
+/** `shape`'s installation: every read of W in a probe's routine it creates, and the keys of each index it creates on W
+ * beside W's key, each by its columns in order. */
+export const probeReadsOf = (
+	shape: Shape
+): {
+	readonly reads: ReadonlyArray<ProbeRead>
+	readonly created: ReadonlyArray<ReadonlyArray<string>>
+} => {
 	const owned = owning(schemaOf(shape))
 	const installation = succeeded(fixtureInstallation(owned, installOptions(owned, "pinned")))
-	return Arr.flatMap(installation.statements, (s) => {
+	const created = Arr.map(
+		Arr.filter(installation.indexes, (x) => x.relation === "W" && x.index.kind === "created"),
+		(x) => Arr.map(x.keys, (k) => keyTermText(k.column))
+	)
+	const reads = Arr.flatMap(installation.statements, (s) => {
 		if (
 			s.kind !== "createFunction" ||
 			s.security !== "DEFINER" ||
@@ -199,6 +252,7 @@ export const probeReadsOf = (shape: Shape): ReadonlyArray<ProbeRead> => {
 			}
 		})
 	})
+	return { reads, created }
 }
 
 /** Whether two lists of columns hold one set of columns, whatever their order. */

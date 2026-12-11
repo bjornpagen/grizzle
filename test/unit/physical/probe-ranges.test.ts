@@ -21,8 +21,13 @@
  * itself, and `rowsBefore` judges it as it judges a placed read: by whether each occurrence PostgreSQL may join before
  * it holds a key of its source, counting after it only the occurrences that read it.
  *
- * The box is exhausted: the selection compares W's key column n, its column a of no key, or its generated prior, which
- * the reverse probe binds by equality, above 0 or at most 100.
+ * W's prior generated as n - 1 is a shift of its key's n, so the reverse probe's equality on prior owes n's, n =
+ * prior + 1 (sql/bind.ts owedEqualities, OwedColumn `source`): the probe reads W by its key, one row, and W holds no
+ * index beside its key, one index entry per row it stores where the probe's own (s, prior, held, …) made two. A prior its
+ * writer writes owes nothing, and its probe reads an index of its own.
+ *
+ * The box is exhausted: the selection compares W's key column n, its column a of no key, or its prior, which the
+ * reverse probe binds by equality, above 0 or at most 100; W's prior generated as n - 1 or written.
  *
  * Oracle: the specification, a rule probe's bound (physical/ddl/rules.ts: one probe of an index per written row): every
  * read of W a probe makes is advised an index scan of an index that reaches its rows in one descent, read off its
@@ -30,7 +35,8 @@
  * reads W at under no Memoize, read off its routine's advice.
  *
  * Features: a range of a key column past the probe's equalities; a range of a column no key holds; a comparison of a
- * column the probe binds; a read looked up by a unique key; a read joined to the rows it reads W at by a nested loop.
+ * column the probe binds; a read looked up by a unique key; a read joined to the rows it reads W at by a nested loop; a
+ * read binding the key its generated prior shifts; a written prior's probe read through an index of its own.
  */
 import { assert } from "@bjornpagen/testing/assert"
 import type { Reached as ReachedOf } from "@bjornpagen/testing/features"
@@ -50,6 +56,8 @@ type Reached =
 	| "a comparison of a column the probe binds"
 	| "a read looked up by a unique key"
 	| "a read joined to the rows it reads W at by a nested loop"
+	| "a read binding the key its generated prior shifts"
+	| "a written prior's probe read through an index of its own"
 
 /** Every read of W a probe makes reaches its rows in one descent of the index its advice reads it through, under no
  * Memoize. */
@@ -60,17 +68,45 @@ export const everyProbesReadReachesItsRowsInOneDescent = property.exhaust(finite
 		"a range of a column no key holds",
 		"a comparison of a column the probe binds",
 		"a read looked up by a unique key",
-		"a read joined to the rows it reads W at by a nested loop"
+		"a read joined to the rows it reads W at by a nested loop",
+		"a read binding the key its generated prior shifts",
+		"a written prior's probe read through an index of its own"
 	] satisfies ReadonlyArray<ReachedOf<Reached>>,
 	check: (_, c: Case<Reached>) => (shape: Shape) =>
 		Effect.sync(() => {
-			const reads = probeReadsOf(shape)
+			const { reads, created } = probeReadsOf(shape)
 			assert.ok(reads.length > 0, "the containment's probes read W")
 			if (shape.ranged !== "prior") {
 				assert.ok(
-					Arr.some(reads, (read) => Arr.contains(read.ranged, shape.ranged)),
-					`a probe compares ${shape.ranged}, the column the selection compares`
+					Arr.some(
+						reads,
+						(read) =>
+							Arr.contains(read.ranged, shape.ranged) ||
+							(shape.prior === "shifted" &&
+								shape.ranged === "n" &&
+								Arr.contains(read.equal, "prior") &&
+								Arr.contains(read.equal, "n"))
+					),
+					`a probe compares ${shape.ranged}, the column the selection compares, or binds it as prior's shift`
 				)
+			}
+			if (shape.prior === "shifted") {
+				for (const read of reads) {
+					if (Arr.contains(read.equal, "prior")) {
+						assert.ok(
+							Arr.contains(read.equal, "n") && read.index?.unique === true,
+							`${read.routine} binds W's generated prior as ${read.alias} and so binds n, prior + 1, read by W's key: it binds (${Arr.join(read.equal, ", ")}) through ${read.index === undefined ? "no index" : `${read.index.name}(${Arr.join(read.index.keys, ", ")})`}`
+						)
+						c.note("a read binding the key its generated prior shifts")
+					}
+				}
+				assert.deepEqual(
+					created,
+					[],
+					"W holds no index beside its key: one index entry per row it stores"
+				)
+			} else if (created.length > 0) {
+				c.note("a written prior's probe read through an index of its own")
 			}
 			for (const read of reads) {
 				if (Arr.contains(read.ranged, "n")) {
@@ -103,9 +139,15 @@ export const everyProbesReadReachesItsRowsInOneDescent = property.exhaust(finite
 		kind: "specification",
 		name: "a rule probe's bound (physical/ddl/rules.ts): one descent of an index per written row, under no Memoize"
 	},
-	box: "a probed containment over a mutable relation whose selection compares its key column n, its column a of no key or its generated prior, above 0 or at most 100",
+	box: "a probed containment over a mutable relation whose selection compares its key column n, its column a of no key or its prior, above 0 or at most 100, its prior generated as n - 1 or written",
 	kept: [],
 	kills: [
+		{
+			file: "packages/engine/src/physical/access/catalog.ts",
+			original: "				const source = shiftedSourceOf(f, r.fields)\n",
+			replacement: "				const source = undefined\n",
+			why: "An equality on a generated field owes nothing of the field it shifts, as before: the reverse probe of W, binding s, held and prior, reads an index (s, prior, held, …) planned beside W's key, two index entries for every row W stores, where n = prior + 1 reads W's key."
+		},
 		{
 			file: "packages/engine/src/physical/indexes/coverage.ts",
 			original:

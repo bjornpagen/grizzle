@@ -50,7 +50,7 @@ const keyedTable = (
 	),
 	keys: [["id"]],
 	hashRow: { kind: "none" },
-	digests: new Map(),
+	owed: new Map(),
 	computed: new Map(),
 	namedFamilies: new Map()
 })

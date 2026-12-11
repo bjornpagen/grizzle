@@ -1,7 +1,7 @@
 /**
  * A read that binds a text by equality binds its digest beside it wherever the text's relation generates the digest of
  * it, whoever wrote the equality: the binding owes, for each equality of a text column whose digest column holds its
- * SHA-256 (ir/law.ts textDigestsOf), the digest column's equality with the value's digest (sql/bind.ts owedDigests), so
+ * SHA-256 (ir/law.ts textDigestsOf), the digest column's equality with the value's digest (sql/bind.ts owedEqualities), so
  * the read seeks the digest's index and rechecks the text on its rows (physical/indexes/engine.ts refusedUndigested).
  * Where only a rule's equalities owed their digests (check/checker.ts RuleCheck `#stateDigests`), a stored relation
  * whose head copies a text and names its row apart from the text's relation's key, so that its upkeep finds the
@@ -131,8 +131,7 @@ export const anUpkeepFindingASourceRowByACopiedTextSeeksItsDigest = property.exh
 		},
 		{
 			file: "packages/engine/src/sql/bind.ts",
-			original:
-				"\t\treturn [eq(col(written, digest.column), qualifiedCall(digest.digest, [b.value]))]\n",
+			original: "\t\treturn [eq(col(written, fixed.column), owedValue(fixed, b.value))]\n",
 			replacement: "\t\treturn []\n",
 			why: "A text's equality owes its digest nothing: Copied's upkeep binds Attr's value alone beside package and start, and the installation is refused as UnrepresentableKey on Attr(package, start, value)."
 		}

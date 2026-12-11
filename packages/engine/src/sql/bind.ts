@@ -382,8 +382,8 @@ const keyColumnOf = (table: BindTable, column: string): IndexColumn | ComputedKe
 /**
  * A stored table as the binding reads it: its relation, as the installation plans its indexes; each installed column an
  * index can serve, with its kind and its PostgreSQL types (BindColumn); every unique key, each its installed columns, a
- * read binding one whole reaching one row; each text column whose digest column holds its SHA-256 (DigestColumn), by
- * the text's installed name; and each named type of fixed-width base its fields are declared by, by its name, with the
+ * read binding one whole reaching one row; each column whose value determines another column's (OwedColumn), by its
+ * installed name; and each named type of fixed-width base its fields are declared by, by its name, with the
  * family of its values' datum, its base's, as coverage reads it (physical/indexes/coverage.ts IndexedTable `types`), by
  * which a computed key's cast to one is a value a bound sizes (`keyTyping`). Apart from its columns, each computed key a
  * read's conjuncts bind or range that an index holds (`withComputedKeys`), by the name its bindings bind it by
@@ -395,7 +395,7 @@ export interface BindTable {
 	readonly computed: ReadonlyMap<string, HeldComputedKey>
 	readonly keys: ReadonlyArray<ReadonlyArray<string>>
 	readonly hashRow: HashRow
-	readonly digests: ReadonlyMap<string, DigestColumn>
+	readonly owed: ReadonlyMap<string, OwedColumn>
 	readonly namedFamilies: ReadonlyMap<string, string>
 }
 
@@ -410,13 +410,40 @@ export interface HeldComputedKey {
 }
 
 /**
- * The digest column of a text column, whose generation is the text's SHA-256 (ir/law.ts textDigestsOf): its installed
- * name, and the function its generation computes the digest by (core/library.ts LibraryFn `textDigest`), so a value the
- * text equals has the digest the column holds (`owedDigests`).
+ * The column another column's value fixes, by the column it fixes (BindTable `owed`), so a read binding the one by
+ * equality binds the other beside it (`owedEqualities`): its installed name, and how a value of the binding column gives
+ * the value it holds (`owedValue`):
+ * - `digest`: the digest column of a text column, whose generation is the text's SHA-256 (ir/law.ts textDigestsOf),
+ *   computed by `digest` (core/library.ts LibraryFn `textDigest`): a text's digest, which a B-tree holds where the text
+ *   may not fit one;
+ * - `source`: the integer field a generated integer field is a shift of, `g = s - shift` exactly (physical/access/
+ *   catalog.ts shiftedSourceOf), the value s holds at each value of g a row holds, g + shift: s, a key's field, where g
+ *   is no field any index of the read leads with. A value of g past `clamp`'s bound, whose g + shift its carrier holds
+ *   no value of, is g of no row and is clamped to it, so the equality raises nothing there and finds a row the binding
+ *   column's own equality, kept beside it, rejects.
  */
-export interface DigestColumn {
-	readonly column: string
-	readonly digest: QualifiedFunctionRef
+export type OwedColumn =
+	| { readonly kind: "digest"; readonly column: string; readonly digest: QualifiedFunctionRef }
+	| {
+			readonly kind: "source"
+			readonly column: string
+			readonly shift: bigint
+			readonly clamp: { readonly kind: "least" | "greatest"; readonly bound: bigint }
+			readonly type: TypeRef
+	  }
+
+/** The value `owed`'s column holds where the column it is owed by equals `value` (OwedColumn). */
+const owedValue = (owed: OwedColumn, value: Expr): Expr => {
+	switch (owed.kind) {
+		case "digest":
+			return qualifiedCall(owed.digest, [value])
+		case "source":
+			return binary(
+				"+",
+				{ kind: owed.clamp.kind, args: [value, lit.int(owed.clamp.bound, owed.type)] },
+				lit.int(owed.shift, owed.type)
+			)
+	}
 }
 
 /**
@@ -1670,8 +1697,8 @@ const representable = (table: BindTable, access: Served): boolean => {
 				return column?.kind === "text" && column.bytes === "unbounded"
 			},
 			digested: (c) => {
-				const digest = table.digests.get(c)
-				return digest !== undefined && equal.includes(digest.column)
+				const owed = table.owed.get(c)
+				return owed?.kind === "digest" && equal.includes(owed.column)
 			},
 			keyed: (others) => holdsKey(table, new Set(others))
 		})
@@ -1825,22 +1852,23 @@ const impliedBy = <B extends Binding>(
 	bindings.filter((b) => by.some((d) => impliedMembership(b, d, written, here)))
 
 /**
- * The digest equalities `pool`, conjuncts of the level that reads `written`, owes for the texts it binds (BindTable
- * `digests`), each binding judged where the read's scan stands (`scope`, `scanBinds`), so a later item's equality owes
- * nothing and binds nothing: for each equality of a text column of `written` with a value bound before the scan, where
- * the column's digest column holds its SHA-256, the digest column's equality with the value's digest, `<digest> = <its
- * function>(<value>)`, unless a binding of the pool binds the digest column already. Each is implied by its text's equality, the digest a function of the
- * text, so it changes no result; it binds the digest, a 32-byte key a B-tree holds, where the text is the residual check
- * beside it (physical/indexes/engine.ts refusedUndigested). The one derivation of a digest's binding, whoever wrote the
- * text's equality: a rule, a navigation, an upkeep matching a stored row back to its sources, a write's target.
+ * The equalities `pool`, conjuncts of the level that reads `written`, owes for the columns it binds (BindTable `owed`),
+ * each binding judged where the read's scan stands (`scope`, `scanBinds`), so a later item's equality owes nothing and
+ * binds nothing: for each equality of a column of `written` with a value bound before the scan, where another column's
+ * value is fixed by it (OwedColumn), that column's equality with the value it holds there, `<column> = <its value>`
+ * (`owedValue`), unless a binding of the pool binds that column already. Each is implied by the equality it is owed by,
+ * so it changes no result; it binds a column an index holds where the binding column is the residual check beside it:
+ * a text's digest, a 32-byte key a B-tree holds (physical/indexes/engine.ts refusedUndigested), or the key field a
+ * generated field shifts, which the relation's key leads with. The one derivation of such a binding, whoever wrote the
+ * equality: a rule, a navigation, an upkeep matching a stored row back to its sources, a write's target.
  */
-const owedDigests = (
+const owedEqualities = (
 	table: BindTable,
 	written: string,
 	pool: Array<Expr>,
 	scope: ScanScope
 ): void => {
-	if (table.digests.size === 0) {
+	if (table.owed.size === 0) {
 		return
 	}
 	const scoped = (c: Expr): Binding | undefined => {
@@ -1858,12 +1886,12 @@ const owedDigests = (
 		if (b?.op !== "=") {
 			return []
 		}
-		const digest = table.digests.get(b.column)
-		if (digest === undefined || bound.has(digest.column)) {
+		const fixed = table.owed.get(b.column)
+		if (fixed === undefined || bound.has(fixed.column)) {
 			return []
 		}
-		bound.add(digest.column)
-		return [eq(col(written, digest.column), qualifiedCall(digest.digest, [b.value]))]
+		bound.add(fixed.column)
+		return [eq(col(written, fixed.column), owedValue(fixed, b.value))]
 	})
 	appendAll(pool, owed)
 }
@@ -7492,7 +7520,7 @@ class Binder {
 		const scan: ScanScope = { before, fixed }
 		/**
 		 * The stored table, with a column for each computed key its conjuncts and their arms compare at values bound before
-		 * its scan (`withComputedKeys`), and the digest equalities each pool owes (`owedDigests`).
+		 * its scan (`withComputedKeys`), and the equalities each pool owes (`owedEqualities`).
 		 */
 		const table =
 			stored === undefined
@@ -7500,7 +7528,7 @@ class Binder {
 				: withComputedKeys(stored, written, pools.flat(), scan, this.#catalog)
 		if (table !== undefined) {
 			for (const pool of pools) {
-				owedDigests(table, written, pool, scan)
+				owedEqualities(table, written, pool, scan)
 			}
 		}
 		/** Whether a conjunct reads an earlier item of the read's level, whose row then drives the read. */
@@ -8846,7 +8874,7 @@ class Binder {
 			return { alias, items: fromOf(bound), where: tidWhere, env: here }
 		}
 		if (catalogTable !== undefined) {
-			owedDigests(catalogTable, written, where, scan)
+			owedEqualities(catalogTable, written, where, scan)
 		}
 		const bindings = catalogTable === undefined ? [] : btreeBindings(where, written, catalogTable)
 		const driven = bindings.filter(

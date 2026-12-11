@@ -5261,7 +5261,7 @@ class RuleCheck {
 	 * to a value, `T = X`, and T's relation declares a digest D of it, the rule states `D = sha256(X)` too, which the
 	 * generation of D makes true of every row that holds `T = X`, so a lookup that binds T by equality binds its digest,
 	 * which its index holds, and rechecks T on the rows of that digest. A match's constant that fixes T is a conjunct of
-	 * T's own read, whose digest equality the binding derives (sql/bind.ts owedDigests); a filter of the rule, a scalar
+	 * T's own read, whose digest equality the binding derives (sql/bind.ts owedEqualities); a filter of the rule, a scalar
 	 * condition of its where or a value its hidden variables are fixed to, or a pair of equated variables (`#equated`),
 	 * that equates a variable bound to T with a term that does not read it (`#digestOf`) is joined by the digest's
 	 * equality, D bound to its own variable where the match leaves it unbound. Each filter is lowered here, once, and the

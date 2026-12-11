@@ -598,7 +598,7 @@ interface BaseOf<R extends RefKinds, Kind extends BaseRelationKind> extends Node
  * each text field of its relation with the field that holds its SHA-256 (ir/law.ts textDigestsOf), both of which the
  * checker stamps from the checked schema's reading of the relation (ir/law.ts RelationInfo generated, digests).
  * `digests` is the relation's whole however a narrowing keeps the heading: a read that binds a text by equality binds
- * the digest its table holds beside it (sql/bind.ts owedDigests), whether or not the node reads the digest field.
+ * the digest its table holds beside it (sql/bind.ts owedEqualities), whether or not the node reads the digest field.
  */
 export interface StoredBase<R extends RefKinds> extends BaseOf<R, "relation"> {
 	readonly generated: ReadonlyArray<GeneratedRead>
