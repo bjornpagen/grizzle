@@ -766,14 +766,15 @@ export class WriteParams extends StatementParams<
 		stratum: StratumAt,
 		relation: StoredRelationName,
 		rows: FilledRows,
-		allocate: () => ReadonlyArray<RelationColumn>
+		allocate: () => NestedPrefix
 	): NonEmptyReadonlyArray<NestedRowsParamSlot> {
 		const key = filledRowsKey(stratum, relation, rows)
 		const known = this.#nested.get(key)
 		if (known !== undefined) {
 			return known
 		}
-		const columns = allocate()
+		const prefix = allocate()
+		const columns = prefix.layout.slice(0, prefix.through)
 		const slots = this.allocateArrays(columns, (number, part): NestedRowsParamSlot => ({
 			kind: "nestedRows",
 			placeholder: "value",
@@ -848,6 +849,17 @@ interface Feedback {
 	readonly columns: ReadonlyArray<NamedColumn>
 	readonly sublinkDepth: number
 	reads: number
+}
+
+/**
+ * Which of a stratum's filled rows' columns a statement binds (LowerContext nestedRows): their sent layout's first
+ * `through`, a prefix of `layout`. The binder sends a nested placeholder's column by its place in the layout
+ * (runtime/write/bind.ts encodeSlot `nestedRows`), so a placeholder of filled rows is of a prefix by its type, and its
+ * places are the layout's.
+ */
+export interface NestedPrefix {
+	readonly layout: ReadonlyArray<RelationColumn>
+	readonly through: number
 }
 
 export type NodeDispatch = (node: RelNode, cx: LowerContext, env: Env) => OperandSelect
@@ -1565,7 +1577,7 @@ export class LowerContext {
 		stratum: StratumAt,
 		relation: StoredRelationName,
 		rows: FilledRows,
-		allocate: () => ReadonlyArray<RelationColumn>,
+		allocate: () => NestedPrefix,
 		at: string
 	): NonEmptyReadonlyArray<NestedRowsParamSlot> {
 		const statement = this.#shared.statement

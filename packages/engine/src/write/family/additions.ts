@@ -1343,13 +1343,15 @@ const filledRowsCte = (
 		stratum,
 		relation.name,
 		filled,
-		() =>
-			relationColumns(
+		() => ({
+			layout: relationColumns(
 				columns.map((c) => ({ name: grizzleFieldName(c.key), type: c.type })),
 				() => w.cx.supply.column(origin),
 				(t) => w.cx.baseTypeRef(t),
 				unchecked
 			),
+			through: columns.length
+		}),
 		`a family write of ${relation.name}'s ${filled.kind === "walked" ? "nested rows" : "fresh members"}`
 	)
 	const raw = w.cx.supply.relation(origin)
