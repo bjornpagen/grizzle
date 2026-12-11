@@ -180,10 +180,15 @@ export const widestOf = (c: CompanionType): string => {
 	}
 }
 
-/** The first code point of each width's range and how many follow it, every one of them that width in UTF-8. */
+/**
+ * The first code point of each width's range and how many follow it, every one of them that width in UTF-8 and
+ * starting a text in NFC whatever follows it, so a text of them is storable (test/support/storable.ts) at the byte
+ * width it was drawn at: ASCII; Latin-1 and the rest below U+0300, which no mark composes with nor reorders past
+ * (core/text.ts firstNfcSensitiveUnit); CJK Unified Ideographs; and CJK Extension B.
+ */
 const ranges: Readonly<Record<Width, readonly [number, number]>> = {
 	1: [0x21, 0x5e],
-	2: [0xa1, 0x75f],
+	2: [0xa1, 0x300 - 0xa1],
 	3: [0x4e00, 0x5200],
 	4: [0x20000, 0xa000]
 }

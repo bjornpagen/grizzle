@@ -205,6 +205,14 @@ export const exactlyKeyTextBytes = property.explore(caseSpace, {
 	kept: [
 		{
 			token: ReplayToken(
+				"test/pg/oracle/key-text-bytes.test.ts#exactlyKeyTextBytes:1fff.0:0.1.0.0.0.1.0.0.1.1.0.0"
+			),
+			reason:
+				"a text of 2665 bytes of two-byte code points drawn from U+00A1 to U+07FF, combining marks among them, was in no NFC, so its column's NFC CHECK refused the row (23514) the property stores; the two-byte pool is now below U+0300 (key-text-bytes.fixtures.ts ranges; floor seed 0x92255d67, red at 89e9daef and 684d49b7)",
+			since: "2026-12-11"
+		},
+		{
+			token: ReplayToken(
 				"test/pg/oracle/key-text-bytes.test.ts#exactlyKeyTextBytes:1b7d.8:0.1.0.0.1.1.0.0.0.0.0"
 			),
 			reason:
@@ -213,6 +221,12 @@ export const exactlyKeyTextBytes = property.explore(caseSpace, {
 		}
 	],
 	kills: [
+		{
+			file: "test/pg/oracle/key-text-bytes.fixtures.ts",
+			original: "\t2: [0xa1, 0x300 - 0xa1],",
+			replacement: "\t2: [0xa1, 0x75f],",
+			why: "The two-byte pool reaches the combining marks again, so the kept case's text is in no NFC and its column's NFC CHECK refuses the row (23514)."
+		},
 		{
 			file: "packages/engine/src/public/text.ts",
 			original: "\treturn room.value",
