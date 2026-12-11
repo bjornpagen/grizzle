@@ -1,6 +1,7 @@
 import { defined } from "@bjornpagen/testing/assert"
 import { exact, ordered } from "@bjornpagen/testing/oracle"
 import { Array as Arr, Formatter, Option, Record as Rec } from "effect"
+import type { CheckedSchema } from "#compiler/analysis/schema.ts"
 import type { TheoryLaw } from "#compiler/analysis/theory/laws.ts"
 import { sameContent } from "#compiler/core/canonical.ts"
 import { movedClockSetting, postgresEpochMicros } from "#compiler/core/clock.ts"
@@ -16,6 +17,7 @@ import {
 	parseSchemaName,
 	type SchemaName
 } from "#compiler/core/identity.ts"
+import { once } from "#compiler/core/lazy.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import { isPlainRecord } from "#compiler/core/record.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
@@ -236,7 +238,7 @@ export const productionNames = (
 			}
 		},
 		domain: (domain) => {
-			const info = knownDomains.get(domain)
+			const info = knownDomains().get(domain)
 			if (info === undefined) {
 				throw new Error(
 					`productionNames names no declared domain but natural's and Id's, so none of domain ${domain}: a declared domain is named by its definition's digest, which only an installation holds, so a test that names one reads installationOf(subject, at).names`
@@ -291,11 +293,12 @@ export const productionNames = (
  * its domain's CHECK is drawn from (analysis/schema.ts CheckedSchema fieldType). A descriptor read alone is typed for
  * its identity, its predicate left out, and named natural's domain as one of no CHECK, which no installation holds.
  */
-const knownSchema = checking(schema("Known", [relation("Known", { id: Id }, ["id"])], []))
+const knownSchema = (): CheckedSchema =>
+	checking(schema("Known", [relation("Known", { id: Id }, ["id"])], []))
 
-/** The domain a domain descriptor describes, as knownSchema types it. */
-const domainInfoOf = (desc: FieldDesc, name: string): DomainInfo => {
-	const info = knownSchema.fieldType(desc, SourceLoc(name, [])).domain
+/** The domain a domain descriptor describes, as `known`, the known schema, types it. */
+const domainInfoOf = (known: CheckedSchema, desc: FieldDesc, name: string): DomainInfo => {
+	const info = known.fieldType(desc, SourceLoc(name, [])).domain
 	if (info === undefined) {
 		throw new Error(`${name} is a domain`)
 	}
@@ -304,14 +307,19 @@ const domainInfoOf = (desc: FieldDesc, name: string): DomainInfo => {
 
 /**
  * The domains whose definitions productionNames knows without an installation, by name: natural's, the one domain
- * every installation holds (schema/own.ts), and the tests' Id (test/support/ids.ts).
+ * every installation holds (schema/own.ts), and the tests' Id (test/support/ids.ts). Made where a test first reads
+ * them, never as this module loads: a module that compiles a schema while it loads cannot load under an engine mutant
+ * that breaks the compile, so every kill reaching the compile was unjudged where its cases would judge it.
  */
-const knownDomains: ReadonlyMap<string, DomainInfo> = new Map(
-	Arr.map([domainInfoOf(naturalDescriptor.desc, "natural"), domainInfoOf(idDesc, "Id")], (info) => [
-		info.name,
-		info
-	])
-)
+const knownDomains: () => ReadonlyMap<string, DomainInfo> = once(() => {
+	const known = knownSchema()
+	return new Map(
+		Arr.map(
+			[domainInfoOf(known, naturalDescriptor.desc, "natural"), domainInfoOf(known, idDesc, "Id")],
+			(info) => [info.name, info]
+		)
+	)
+})
 
 /**
  * The kinds of constraint a test names by its fields: a primary key, a foreign key, a key (a unique constraint or
