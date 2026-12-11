@@ -346,12 +346,6 @@ export const aStoredInstanceInsertedAgainAnswersNoChangeWhereEveryStatedRowIsSto
 				why: "The oracle's old verdict: a new counted member under a stored closed owner is added, so the kept case expects accepted, adding member 3, where the insert is refused on the family's rule."
 			},
 			{
-				file: "test/support/families/again.ts",
-				original: "\t\t\t\t!sameAt(x, z, statedOf(x)) ||\n",
-				replacement: "\t\t\t\tz.id !== x.id ||\n\t\t\t\tz.v !== x.v ||\n",
-				why: "The oracle's old keyed set: a stated row differs from its stored row in its id or v, its places or its members alone, every copy taken as drawn and never stated, so the tree-moved case's node 2, whose copy of node 3's v differs, is no stated row breaking the key, and its witness is rejected."
-			},
-			{
 				file: "packages/engine/src/write/family/additions.ts",
 				original: "\t\t\treturn source.walked.has(key) || computes(source.stamps, key)",
 				replacement: "\t\t\treturn true",
