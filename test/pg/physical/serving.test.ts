@@ -467,9 +467,24 @@ export const everyRequestAGeneratedWorkloadPlansIsServedAndEveryIndexItCreatesIs
 				reason:
 					"RangeGistSame read at `Logic.in(v0, [-9223372036854775808, 9223372036854775807])` beside `Logic.ne(v0, -9223372036854775808)`: the `<>` folds false at the membership's first item, so the binding gave it up and the Index Scan of its primary key read array_gt in its condition and again in its filter (Law 2, every pg_class state, red at main ee0c61ed). The membership reads the items the `<>` keeps alone, `array_gt = 9223372036854775807` (sql/bind.ts dropsItem)",
 				since: "2026-12-11"
+			},
+			{
+				token: ReplayToken(
+					"test/pg/physical/serving.test.ts#everyRequestAGeneratedWorkloadPlansIsServedAndEveryIndexItCreatesIsNeeded:-:0.2.1.2.1.0.0.1.0.1.0.1.0.0.1.0.1.0.1.2.0.1.0.1.1.0.1.0.0.1.0.1.2.1.0.1.2.1.2.1.0.1.1.1.2.1.2.1.0.1.2.1.0.0.1.0.0.1.0.0.0.0.1.1.0.0.3.4.0.1k.mr.13w0.b13.3.lkl.2.r7m.qzl.amq.eab.1eil.lse.a5h.0.z31.1.199t.xem.5.417.0.1eke.1.rp1.rwk.mcn.1t5.0.1.1.1b7c.mz.12w5.1ek9.1aqo.ne5.l4r.0.1cx2.bcp.iv2.1429.m31.19bc.ykj.rxh.k6a.xdg.izy.fja.4rh.15yi.1ctu.u9o.pp0.1ea3.172q.dr5.1bob.u9f.4jb.0.0.0.0.0.0.0.gyw.ije.y65.0.uwj.17eq.18j.uza.14yg.jle.1.krm.9km.222.3ri.1.h8d.rnu.j64.zee.t6p.mpc.b2a.xzn.3a7.1e0j.5uh.708.47k.9pk.mq7.1ekf.6gj.16e5.19zd.ouz.1a65.h4w.vwp.55z.va2.qzy.1bxq.atg.2ec.wzj.b8v.0.8hk.19wo.155k.0.dcf.adp.163k.ztr.kjf.jfs.1.18sq.16gb.osa.cux.pm2.f3v.1kd.i9l.sly.11dx.5vo.zbc.16jo.166g.11vw.122.0.z4f.ej3.wq6.0.zx.wmb.m3g.1.v61.z5u.1bt0.gfj.1.iin.10nr.gim.d3n.10h6.cpq.ob.1eke.7ys.aoq.1tq.9ap.re8.3k4.lbq.1dcn.yo0.d2r.1bma.o14.pul.2zt.1cdy.o4.q82.18tm.36n.4wi.3bu.zlu.1adg.0.0.0.0.0.0.0.ny7.164i.pvh.0.1e6l.17m1.12d9.hp2.523.19vl.1.t29.150k.jeg.orj.1.1eka.7g1.1bl6.umh.1cmo.15wx.ur9.1bms.sfd.1blq.14u8.zbr.jqy.18v7.e7o.18ab.14t3.1ek1.1d7q.c7j.pxf.19vu.mo6.8c7.zhm.85v.8mc.g1n.2.150z.5uj.0.1ddn.v94.lq3.0.17px.32j.ao.0.1ejv.0.1.zuf.1ekf.x6m.d.ykk.12qr.1dnu.qcv.14dy.16qs.6hy.lh5.ks4.1.3za.amx.1.22j.o2d.12b1.5oc.yat.2q.wqe.mxq.vcj.lbm.m7v.15lr.k0o.1edq.1ekd.nuf.pcd.1ejt.p5j.1dpv.1ekf.4vx.112.y4m.r73.12fk.j3g.jh7.0.0.0.0.0.0.0.zwy.0.8rc.0.3el.159h.mqz.1e6w.4q1.qto.1.19oq.19w1.11ko.1e9l.1.9s1.15cm.1bgn.dae.u6o.1cgm.73t.lw9.5zi.1cvm.1l.7c4.18a4.8md.13qm.jmd.13vq.ffg.gtl.ptw.bvo.vzh.12mx.lwz.otu.c8r.kbj.kyq.18w3.izr.11eu.0.0.1a7q.7s.0.5b1.ypz.16f.1d4z.yoz.1b53.1.rnb.1eb3.1ags.esy.w7b.bdw.m00.18u3.1e09.1ek6.18pz.ckl.9j0.adf.2dn.hlm.pzl.16gc.f68.s0e.hcn.fxc.50w.13tu.0.1cju.mki.1bnr.14h0.e4y.1ef2.o1p.1c9c.9n6.s.ll2.pmm.res.xps.5h7.tzr.1ekf.16s6.1bft.4u.fd.sz6.xm4.tcg.j7k.sii.1dhm.rf8.g8m.16qx.0.1deq.ois.w2s.18lb.17hy.owf.ugt.18ur.15ia.mq3.10ms.syo.1b4n.xdm.13.0.0.0.0.0.1.1.0.1.0.1.0.1.0.0.0.1.1.0.0.0.1.0.0.0.1.0.0.0.0.0.0.0.1.1.1.1.1"
+				),
+				reason:
+					"B1's attachment CumeDist, `r.max` of tick0 at its parent's Bool: its groups, `SELECT bool, max(...) FROM b_1 GROUP BY bool`, read whole by a Seq Scan beneath an Aggregate and the inner Hash of a Hash Join on bool, a plan alike at 70f57b10 and at 78ed34da; the page law bounded that scan as a keyed read by the Hash Join (2 × (3 searches of 2 levels + 3 rows), 18 pages) where it read 167, every table skewed, never vacuumed, counted empty, analyzed and large. 78ed34da reads the table under its own alias, so the law found the table's index height where the view's read had none. A Hash Join reads its inner input once, through its Hash, and its outer once, so its conditions key no read: only a Nested Loop's inner input is evaluated once an outer row (test/pg/physical/page-law.ts drivesInner)",
+				since: "2026-12-11"
 			}
 		],
 		kills: [
+			{
+				file: "test/pg/physical/page-law.ts",
+				original:
+					'\tjoin.nodeType === "Nested Loop" && Option.contains(toward.parentRelationship, "Inner")\n',
+				replacement: "\tjoin !== toward\n",
+				why: "Every join whose conditions read an occurrence keys its scan: the groups of B1 read whole beneath an Aggregate and a Hash Join's Hash are bounded as a keyed read by the Hash Join, 18 pages, where the read is whole by design."
+			},
 			{
 				file: "packages/engine/src/sql/bind.ts",
 				original: "\t\t\t(name !== undefined &&\n",

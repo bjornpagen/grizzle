@@ -563,8 +563,8 @@ const identifierCharacter = (c: string): boolean =>
 /**
  * How a read keys one evaluation of an occurrence: the searches a keyed path makes and the rows it pays for, `of` what
  * they are, the rows it matches or a GiST search's candidates (`paidOf`). A scan's own read keys it by its searches
- * (searchesOf) and the rows it pays for; a join whose conditions read the occurrence keys it by one search a row of the
- * join's other input, matching at most the rows the join returns.
+ * (searchesOf) and the rows it pays for; a Nested Loop whose conditions read the occurrence on its inner side keys it by
+ * one search a row of the join's other input, matching at most the rows the join returns (`drivesInner`).
  */
 interface Keying extends Paid {
 	readonly by: string
@@ -708,10 +708,22 @@ const ownKey = (n: PlanNode, asked: Demand, partial: ReadonlySet<string>): Optio
 			: Option.none()
 
 /**
+ * Whether the join `join` evaluates its input `toward` once a row of its other input, so its conditions key each of
+ * those evaluations: a Nested Loop's inner input, run again for each outer row (nodeNestloop.c ExecNestLoop, its
+ * parameters the outer row's values). A Hash Join's inner input its Hash reads through once, every row of it
+ * (nodeHash.c MultiExecPrivateHash), and a Hash Join's or a Merge Join's outer input is read once, a row at a time: the
+ * join's conditions pair the rows each read returns and key no read of either, so a scan beneath is bounded by its own
+ * read (`ownKey`), a whole read where it conditions none.
+ */
+const drivesInner = (join: PlanNode, toward: PlanNode): boolean =>
+	join.nodeType === "Nested Loop" && Option.contains(toward.parentRelationship, "Inner")
+
+/**
  * The keyings of the scan `n` under `ancestors`, its plan's nodes from the root to its parent, asked `asked`, its
  * relation's `pages`: its own read's (`ownKey`), by what it pays for (`paidOf`); an arm's past the first of an OR read
  * by its arms (`excludesEarlierArms`), by the rows its index condition matched, those its exclusion of the arms before
- * it removed among them; and the nearest join's above it whose conditions read its occurrence.
+ * it removed among them; and the nearest join's above it whose conditions read its occurrence, where that join evaluates
+ * the scan's side once a row of its other input (`drivesInner`).
  */
 const keyingsOf = (
 	n: PlanNode,
@@ -743,6 +755,9 @@ const keyingsOf = (
 		onSome: (at) => {
 			const join = defined(ancestors[at], "the join that reads the occurrence")
 			const toward = ancestors[at + 1] ?? n
+			if (!drivesInner(join, toward)) {
+				return own
+			}
 			const other = Arr.filter(join.children, (c) => c !== toward)
 			return [
 				...own,
