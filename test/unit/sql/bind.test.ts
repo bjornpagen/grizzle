@@ -2223,7 +2223,8 @@ export const aSublinksCteReadIsBoundByItsWrittenNameHoweverItIsSpelled = propert
 			{
 				file: "packages/engine/src/sql/bind.ts",
 				original: '\t\t\tconst written = item.kind === "joins" ? undefined : writtenOf(item)\n',
-				replacement: '\t\t\tconst written = "alias" in item ? item.alias : undefined\n',
+				replacement:
+					'\t\t\tconst written = item.kind === "joins" || (item.kind === "cte" && item.alias.kind === "own") ? undefined : writtenOf(item)\n',
 				why: "An unaliased CTE read binds no name in its sublink, so the comparison reads the CTE as a free qualifier: it is no filter of T's walk alone, and the take walks T's (b, a) index past every row the comparison rejects, where the same take spelled with an alias is read in no order."
 			}
 		]
