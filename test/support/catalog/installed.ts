@@ -3,7 +3,12 @@ import { mapNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
 import { TupleMap } from "@bjornpagen/grizzle-text/base/tuple-map"
 import { assert } from "@bjornpagen/testing/assert"
 import { Array as Arr, Effect, Option, Order, Record as Rec, String as Str } from "effect"
-import { identifierOf, identity, roleIdentity } from "#compiler/core/identity.ts"
+import {
+	flightSchemaGeneration,
+	identifierOf,
+	identity,
+	roleIdentity
+} from "#compiler/core/identity.ts"
 import { bookkeepingTables } from "#compiler/deploy/ledger/ledger.ts"
 import type { RecordedStatement } from "#compiler/deploy/snapshot/recorded.ts"
 import type { DeploySnapshot } from "#compiler/deploy/snapshot/types.ts"
@@ -90,14 +95,15 @@ const functionOf = (s: SqlStatement | RecordedStatement): Option.Option<string> 
 
 /**
  * Each table an installation's manifest creates as one of the ledger's (deploy/ledger/ledger.ts bookkeepingTables), as
- * what it is: the ledger's folders, files and head (verify.ts LedgerPart), and the drift check's proofs, which no one
- * but the owner touches. The roster is closed: a table of the ledger's kind outside it is the test's defect.
+ * what it is: the ledger's folders, files and head (verify.ts LedgerPart), and the drift check's proofs and the active
+ * flight generations, which no one but the owner touches (the writer only locks the generations). The roster is closed: a table of the ledger's kind outside it is the test's defect.
  */
 const ledgerTables: ReadonlyMap<string, InstalledTable> = new Map<string, InstalledTable>([
 	[ledgerTableName, { kind: "ledger", part: "folders" }],
 	[ledgerFilesTableName, { kind: "ledger", part: "files" }],
 	[ledgerHeadTableName, { kind: "ledger", part: "head" }],
-	[proofsTableName, { kind: "bookkeeping" }]
+	[proofsTableName, { kind: "bookkeeping" }],
+	[identifierOf(identity.generations()), { kind: "bookkeeping" }]
 ])
 
 /** A table of the ledger's kind the roster does not name (ledgerTables). */
@@ -609,6 +615,10 @@ export const installedScope = (
 			heldTypes: new Map(Arr.map(scoped, (s) => [s.scope.role, s.scope.heldTypes] as const)),
 			liveSource: liveSourceOf(snapshot),
 			functionOwner: Arr.head([...created(snapshot, "functionOwner", roleOf)]),
+			writer: defined(
+				Arr.head([...created(snapshot, "writer", roleOf)]).pipe(Option.getOrUndefined),
+				"the installation's writer, which every installation creates"
+			),
 			rowTypes: created(snapshot, "rowType", rowTypeOf)
 		},
 		roles: Arr.map(scoped, (s) => s.scope)
@@ -954,7 +964,12 @@ const vectorProblems = (catalog: Catalog, scope: InstalledScope): ReadonlyArray<
 		})
 	)
 	const roleProblems = Arr.flatMap([...reached], ([role, schemas]) => {
-		const held = Arr.filter(catalog.foreignGrants, (g) => g.grantee === role)
+		/** A grant on a generation's own schema, `gf_<G>`, is the generation's (core/identity.ts flightSchemaGeneration):
+		 * its callers' USAGE, which migrate grants, and no reach of the role's. */
+		const held = Arr.filter(
+			catalog.foreignGrants,
+			(g) => g.grantee === role && flightSchemaGeneration(g.schema) === undefined
+		)
 		return [
 			...Arr.flatMap(held, (g) =>
 				unless(g.privilege === "USAGE" && schemas.has(g.schema), {

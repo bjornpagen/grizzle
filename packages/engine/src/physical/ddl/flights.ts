@@ -42,7 +42,7 @@ import type { RoutineAdvice } from "#compiler/core/advice.ts"
 import { canonicalTextOf } from "#compiler/core/canonical.ts"
 import { type CompileError, malformedArtifact, resourceBound } from "#compiler/core/errors.ts"
 import { formatOf } from "#compiler/core/format-version.ts"
-import { identifierOf, identity } from "#compiler/core/identity.ts"
+import { flightHexChars, identifierOf, identity } from "#compiler/core/identity.ts"
 import type { Identifier } from "#compiler/core/ids.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import { compareStrings } from "#compiler/core/order.ts"
@@ -84,9 +84,6 @@ const flightAbi = 1
  * @derivation 63 (NAMEDATALEN - 1) - 2 ("f_") - 1 ("_") - 32 (hex) - 1, so its array name stays whole
  */
 const flightSlugBytes = 27
-
-/** The hex characters of a flight's digest and a generation's id: 128 bits of SHA-256. */
-const flightHexChars = 32
 
 /** The name of a flight function's one argument, the composite of its inputs (write/program/flight-function.ts). */
 const flightParam = "__in"

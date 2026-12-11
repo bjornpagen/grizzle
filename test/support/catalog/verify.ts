@@ -177,6 +177,13 @@ export interface ErasureExpectation {
 	 * what it owns and nothing else.
 	 */
 	readonly functionOwner: Option.Option<string>
+	/**
+	 * The installation's writer (physical/ddl/writer.ts addWriter), every installation's: the role its flight functions
+	 * run as, which holds of the installation's objects only what a generation's grants hold (writerMay), USAGE on its
+	 * schemas, its tables' SELECT, INSERT, UPDATE and DELETE, its functions' EXECUTE and its domains' USAGE, and logs in
+	 * as no one.
+	 */
+	readonly writer: string
 	/** The row types of its declared functions' headings, by name: the only composite types of the schema. */
 	readonly rowTypes: ReadonlySet<string>
 	/** Every trigger the installation includes but PostgreSQL's internal ones, by its table and its name. */
@@ -402,6 +409,7 @@ export type ErasureProblem =
 	| { readonly kind: "loginDatabaseSetting"; readonly role: string; readonly setting: string }
 	| { readonly kind: "worldRoleLogsIn"; readonly role: string }
 	| { readonly kind: "functionOwnerLogsIn"; readonly role: string }
+	| { readonly kind: "writerLogsIn"; readonly role: string }
 	| { readonly kind: "roleSetting"; readonly role: string; readonly setting: string }
 	| { readonly kind: "undeclaredRole"; readonly role: string }
 	| { readonly kind: "inheritsOwner"; readonly role: string }
@@ -553,6 +561,14 @@ const grantProblems = (
 				privilege: g.privilege
 			})
 		}
+		if (g.grantee === j.expect.writer) {
+			return unless(writerMay(g), {
+				kind: "strangerHolds",
+				object: g.object,
+				grantee: g.grantee,
+				privilege: g.privilege
+			})
+		}
 		if (Option.contains(j.expect.functionOwner, g.grantee)) {
 			return unless(functionOwnerMay(j, g), {
 				kind: "strangerHolds",
@@ -580,6 +596,27 @@ const functionOwnerMay = (j: Judging, g: HeldGrant): boolean =>
 	(g.object.kind === "function" &&
 		g.privilege === "EXECUTE" &&
 		j.expect.functions.get(g.object.name)?.kind === "declared")
+
+/**
+ * What the writer may hold of the installation's objects: what a generation's grants hold (physical/ddl/writer.ts
+ * writerGrants, WriterGrant), USAGE on a schema or a domain, a table's SELECT, INSERT, UPDATE or DELETE, a column's of
+ * them, and a function's EXECUTE; never TRUNCATE, REFERENCES, TRIGGER, MAINTAIN or CREATE.
+ */
+const writerMay = (g: HeldGrant): boolean => {
+	switch (g.object.kind) {
+		case "schema":
+		case "domain":
+			return g.privilege === "USAGE"
+		case "relation":
+		case "column":
+			return ["SELECT", "INSERT", "UPDATE", "DELETE"].includes(g.privilege)
+		case "function":
+			return g.privilege === "EXECUTE"
+		case "world":
+		case "view":
+			return false
+	}
+}
 
 /** The name of a volatility as pg_proc.provolatile spells it. */
 const volatilityNames = { i: "IMMUTABLE", s: "STABLE", v: "VOLATILE" } as const
@@ -1584,6 +1621,7 @@ type DeclaredRole =
 	| { readonly kind: "login"; readonly roles: ReadonlySet<string> }
 	| { readonly kind: "world"; readonly logins: ReadonlySet<string> }
 	| { readonly kind: "functionOwner" }
+	| { readonly kind: "writer" }
 	| { readonly kind: "decoder" }
 
 /** Every role the expectation declares, by its PostgreSQL role (DeclaredRole). */
@@ -1608,6 +1646,7 @@ const declaredRoles = (expect: ErasureExpectation): ReadonlyMap<string, Declared
 	for (const owner of Option.toArray(expect.functionOwner)) {
 		declare(owner, { kind: "functionOwner" })
 	}
+	declare(expect.writer, { kind: "writer" })
 	if (expect.liveSource.kind === "source") {
 		declare(expect.liveSource.decoder, { kind: "decoder" })
 	}
@@ -1679,6 +1718,15 @@ const roleProblems = (
 			return [
 				...elevated,
 				...unless(!r.login, { kind: "functionOwnerLogsIn", role: r.name }),
+				...membershipProblems(r.name, "memberOf", r.memberOf, new Set(), noSetRole),
+				...membershipProblems(r.name, "members", r.members, new Set(), inert),
+				...settingProblems(r, [...r.config, ...r.databaseConfig]),
+				...inherited
+			]
+		case "writer":
+			return [
+				...elevated,
+				...unless(!r.login, { kind: "writerLogsIn", role: r.name }),
 				...membershipProblems(r.name, "memberOf", r.memberOf, new Set(), noSetRole),
 				...membershipProblems(r.name, "members", r.members, new Set(), inert),
 				...settingProblems(r, [...r.config, ...r.databaseConfig]),

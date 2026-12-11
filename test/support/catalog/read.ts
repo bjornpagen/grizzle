@@ -318,8 +318,8 @@ export interface Catalog {
 	readonly policies: ReadonlyArray<CatalogPolicy>
 	/**
 	 * Every role whose name starts with `<schema>__`, the logins and the worlds' roles, and the installation's roles the
-	 * naming door mints from its root (core/identity.ts identity.functionOwner, identity.liveSource): its function owner
-	 * and its decoder login.
+	 * naming door mints from its root (core/identity.ts identity.functionOwner, identity.liveSource, identity.writer):
+	 * its function owner, its decoder login and its writer.
 	 */
 	readonly roles: ReadonlyArray<CatalogRole>
 	/** Every schema whose name starts with `<schema>__`: the worlds' schemas. */
@@ -695,7 +695,8 @@ export const readCatalogWith = <E>(
 				Arr.map(
 					[
 						identity.functionOwner(admittedIdentifier<"schema">(schema)),
-						identity.liveSource(admittedIdentifier<"schema">(schema))
+						identity.liveSource(admittedIdentifier<"schema">(schema)),
+						identity.writer(admittedIdentifier<"schema">(schema))
 					],
 					identifierOf
 				)

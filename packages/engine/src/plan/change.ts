@@ -129,6 +129,7 @@ export { type ArrayMember, memberFactsOf } from "#compiler/runtime/write/members
 export {
 	flightCallOf,
 	flightOf,
+	inProcessCall,
 	projectWrite,
 	type ServableWrite,
 	servableWrite,

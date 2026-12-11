@@ -5,6 +5,7 @@ import { dbChangeFrame, type ServedDbContext } from "#adapter/db/context.ts"
 import { fromEngine } from "#adapter/engine.ts"
 import { type ApplyError, ExecutionFailure, TransportFailure } from "#adapter/errors/execution.ts"
 import { type SnapshotCompiled, snapshotCompiled } from "#adapter/served/compile.ts"
+import { generationOver, type OwnFlight } from "#adapter/served/flights.ts"
 import { boundReads, type CompiledEntry } from "#adapter/served/forms.ts"
 import { builtLogin, type LayerRole, ownLoginOver } from "#adapter/served/login.ts"
 import { installationWitness } from "#adapter/served/refusals.ts"
@@ -17,10 +18,15 @@ import type { WriteOutcome } from "#compiler/live/index.ts"
 import { type ClockSource, codeNames, defect, Engine } from "#compiler/plan/common.ts"
 import { type RowDecoder, transactionClock } from "#compiler/plan/common.ts"
 import { ownCheck, templateFor } from "#compiler/plan/read.ts"
+import { generationStatementsText } from "#compiler/sql/print.ts"
 import type { AnyLoginRole } from "#compiler/types/schema/world.ts"
+import { joined } from "#test/support/chunked.ts"
 import { leaseOf, testDeadline } from "#test/support/deadline.ts"
 import type { Installed } from "#test/support/install-migrate.ts"
+import { TransactionRolledBack } from "#test/support/substrate/errors.ts"
+import type { SqlError } from "#test/support/pg.ts"
 import { snapshotValue } from "#test/support/snapshot-json.ts"
+import { Substrate } from "#test/support/substrate/substrate.ts"
 
 /**
  * A role's compilation context as the one compile `grizzle generate` commits reads it, for the suites that compile a
@@ -67,6 +73,21 @@ export const roleContextOf = (
 			installation: compiled.installation,
 			order: compiled.snapshot.derived.borrows.order,
 			names: changes.names
+		},
+		flight: {
+			installation: {
+				root: compiled.snapshot.base[0],
+				levels: [
+					...compiled.snapshot.base,
+					...Arr.map(compiled.snapshot.above, (level) => level.schema)
+				],
+				fingerprint: compiled.snapshot.fingerprint,
+				grants: { kind: "inProcess" }
+			},
+			login: compiled.login.name,
+			role: schema.desc.name,
+			grantee: role.theory,
+			planAdvice: compiled.snapshot.planAdvice
 		}
 	}
 }
@@ -148,5 +169,65 @@ export const runEntry = <R>(
 				Effect.flatMap(testDeadline, (deadline) => runWrite(session, deadline, fitted))
 			),
 			Effect.scoped
+		)
+	})
+
+/**
+ * `flight`, a write compiled now as the one flight of a generation of its own (served/flights.ts OwnFlight), installed
+ * in `installed` as `grizzle migrate` installs a generation, before a suite runs the write: its generation named again
+ * with the writer's grants folded over the installation's statements (GenerationGrants `folded`), which no part of G
+ * is, so it is the generation the call names (a defect otherwise); then, as the migration identity on one backend in one
+ * transaction, under an advisory lock of G, its statements, where its schema `gf_<G>` stands not yet: so two writes
+ * compiled alike, or one run again, install it once.
+ */
+export const installOwnFlight = (
+	installed: Installed,
+	flight: OwnFlight
+): Effect.Effect<void, CompileError | SqlError | TransactionRolledBack, Substrate> =>
+	Effect.gen(function* () {
+		const generation = yield* fromEngine(
+			generationOver(
+				{
+					...flight.installation,
+					grants: { kind: "folded", statements: installed.installation.statements }
+				},
+				[{ flights: [flight.source] }]
+			)
+		)
+		if (generation.schema !== flight.call.schema) {
+			defect(
+				`the generation installed for flight ${flight.call.fn} is the one its call names: ${generation.schema}, called as ${flight.call.schema}`
+			)
+		}
+		const substrate = yield* Substrate
+		yield* Effect.scoped(
+			Effect.gen(function* () {
+				const pinned = yield* substrate.admin.pin
+				yield* pinned.query("BEGIN", [])
+				yield* Effect.onError(
+					Effect.gen(function* () {
+						yield* pinned.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [
+							generation.generation
+						])
+						const standing = yield* pinned.query(
+							"SELECT (to_regnamespace($1) IS NOT NULL)::text AS standing",
+							[generation.schema]
+						)
+						if (standing.rows[0]?.["standing"] !== "true") {
+							for (const statement of generation.statements) {
+								yield* pinned.query(joined(generationStatementsText([statement])), [])
+							}
+						}
+					}),
+					() => Effect.ignore(pinned.query("ROLLBACK", []))
+				)
+				const committed = yield* pinned.query("COMMIT", [])
+				if (committed.command !== "COMMIT") {
+					return yield* new TransactionRolledBack({
+						label: `the install of ${generation.schema}`,
+						command: committed.command
+					})
+				}
+			})
 		)
 	})

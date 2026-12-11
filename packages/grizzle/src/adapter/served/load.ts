@@ -1,5 +1,3 @@
-import { admittedIdentifier, loadCall } from "#compiler/plan/runtime.ts"
-import { writerRole } from "#compiler/plan/change.ts"
 import * as Arr from "effect/Array"
 import * as Result from "effect/Result"
 import { installedEntry, type WriteEntry } from "#adapter/apply/entry.ts"
@@ -21,6 +19,7 @@ import { type ReadProgram, readProgram } from "#adapter/reader/run.ts"
 import type { DecodedRow } from "#adapter/reader/stream.ts"
 import type { PrologueStatements } from "#adapter/wire/batch.ts"
 import { type InstallationWitness, servedWitness } from "#adapter/witness/index.ts"
+import { writerRole } from "#compiler/plan/change.ts"
 import type { ArrayMember, ClosedTable } from "#compiler/plan/change.ts"
 import type {
 	BindContext,
@@ -34,6 +33,7 @@ import type {
 	SchemaFingerprint
 } from "#compiler/plan/common.ts"
 import type { PageVariant } from "#compiler/plan/read.ts"
+import { admittedIdentifier, loadCall } from "#compiler/plan/runtime.ts"
 import {
 	type Advice,
 	codeNames,

@@ -7,6 +7,7 @@ import { toResult } from "#adapter/engine.ts"
 import { type PageRuntime, pageRuntimeOf } from "#adapter/page/template.ts"
 import type { CompiledPage, RowsForm } from "#adapter/reader/reader.ts"
 import { paramCodecs } from "#adapter/reader/relations.ts"
+import { type OwnFlight, ownFlight } from "#adapter/served/flights.ts"
 import type { RoleContext } from "#adapter/served/role.ts"
 import type { InstallationWitness } from "#adapter/witness/index.ts"
 import { paramDomainsOf } from "#compiler/plan/catalog.ts"
@@ -19,6 +20,7 @@ import {
 	type LockPlan,
 	lockRanks,
 	flightOf,
+	inProcessCall,
 	parsedChange,
 	type ParsedChangeSet,
 	type ServableEntry,
@@ -204,23 +206,28 @@ export const runtimeEntry = (
 	codes: Codebook,
 	witness: InstallationWitness,
 	bind: BindContext,
-	resolve: IndexResolver
-): Result.Result<CompiledEntry, CompileError> =>
-	Result.map(toResult(writeAdvice(entry.compiled, resolve)), (advice) =>
-		installedEntry(
-			{ kind: "compiled", entry },
-			({ entry: { compiled, schema, names, change } }) => ({
-				program: flightOf(compiled, codes, advice),
-				compiled,
-				schema,
-				names,
-				witness: witness.declaring(paramDomainsOf(compiled.params)),
-				readBacks: readBacks(compiled.readBacks, codes),
-				codecs: paramCodecs(compiled.params, codes),
-				bind,
-				change
-			})
-		)
+	resolve: IndexResolver,
+	named: (advice: Advice) => Engine.Result<OwnFlight, CompileError>
+): Result.Result<{ readonly entry: CompiledEntry; readonly flight: OwnFlight }, CompileError> =>
+	Result.flatMap(toResult(writeAdvice(entry.compiled, resolve)), (advice) =>
+		Result.map(toResult(named(advice)), (flight) => ({
+			flight,
+			entry: installedEntry(
+				{ kind: "compiled", entry },
+				({ entry: { compiled, schema, names, change } }) => ({
+					program: flightOf(compiled, codes, advice),
+					call: inProcessCall(flight.call, compiled, codes),
+					compiled,
+					schema,
+					names,
+					witness: witness.declaring(paramDomainsOf(compiled.params)),
+					readBacks: readBacks(compiled.readBacks, codes),
+					codecs: paramCodecs(compiled.params, codes),
+					bind,
+					change
+				})
+			)
+		}))
 	)
 
 /**
@@ -231,6 +238,9 @@ export const runtimeEntry = (
 export interface CompiledProgram {
 	readonly entry: CompiledEntry
 	readonly program: CompiledWrite
+	/** The one flight of a generation of its own the entry calls (served/flights.ts OwnFlight), which no migrate
+	 * installs: the harness that runs the entry installs it first. */
+	readonly flight: OwnFlight
 }
 
 /** What a ChangeSet compiled now through a role is of the role: no workload's member (MemberName `compiledNow`). */
@@ -300,9 +310,17 @@ const writeEntry = (
 					role.artifacts.names.codes,
 					role.witness,
 					role.bind,
-					role.resolve
+					role.resolve,
+					(advice) =>
+						ownFlight(
+							role.flight,
+							servableEntry(entry).compiled,
+							memberNameText(compiledNow),
+							claims,
+							advice
+						)
 				),
-				(runtime) => ({ entry: runtime, program: entry.compiled })
+				(runtime) => ({ entry: runtime.entry, program: entry.compiled, flight: runtime.flight })
 			)
 	)
 

@@ -24,7 +24,7 @@ import type {
 } from "#compiler/lower/conservative/types.ts"
 import type { HostBinding } from "#compiler/runtime/write/bind.ts"
 import { type Binding, prepareBinding } from "#compiler/runtime/write/binding.ts"
-import { flightCallText } from "#compiler/runtime/write/flight-call.ts"
+import { flightCallText, type LoadedCall, loadCall } from "#compiler/runtime/write/flight-call.ts"
 import {
 	type FlightCall,
 	type FlightSetting,
@@ -389,6 +389,17 @@ export const flightOf = (compiled: ServableWrite, codes: Codebook, advice: Advic
 		compiled.frontend.schema.closedTable(),
 		compiled.frontend.schema.patterns
 	)
+
+/**
+ * The call of a write compiled in process (flightOf) as the one-write generation it names calls its flight, `call`
+ * (FlightCall): loaded as a served one's is (runtime/write/flight-call.ts loadCall), its reserve the server's own locks
+ * of a transaction alone, as flightOf's program is (transactionLocks).
+ */
+export const inProcessCall = (
+	call: FlightCall,
+	compiled: ServableWrite,
+	codes: Codebook
+): LoadedCall => loadCall(call, codes, { ranks: compiled.ranks, reserve: transactionLocks })
 
 /**
  * A write's host half compiled in process from its front end, no statement built (runtime/write/bind.ts HostBinding):

@@ -3,6 +3,7 @@ import { Array as Arr, Result as EffectResult } from "effect"
 import { readBacks } from "#adapter/apply/readback.ts"
 import { toResult } from "#adapter/engine.ts"
 import type { PageRuntime } from "#adapter/page/template.ts"
+import { ownFlight } from "#adapter/served/flights.ts"
 import { type CompiledProgram, compiledPageRuntime } from "#adapter/served/forms.ts"
 import type { RoleContext } from "#adapter/served/role.ts"
 import { catchRefusal } from "#compiler/core/canonical.ts"
@@ -22,6 +23,7 @@ import {
 	pageInputOf
 } from "#compiler/lower/shapes/page/compile.ts"
 import { type SpecifiedArtifact, specifiedProgram } from "#compiler/lower/template.ts"
+import { bracketName } from "#compiler/physical/ddl/flights.ts"
 import type { QueryTemplate } from "#compiler/program/compile.ts"
 import type { SchemaArtifacts } from "#compiler/program/schema.ts"
 import { writeWorldOf } from "#compiler/program/write-world.ts"
@@ -41,8 +43,7 @@ import {
 	placeReadBack,
 	placeStatement
 } from "#compiler/write/program/compile.ts"
-import { flightOf, servableWrite } from "#compiler/write/program/served.ts"
-import { unitBracket } from "#test/support/bracket.ts"
+import { flightOf, inProcessCall, servableWrite } from "#compiler/write/program/served.ts"
 import { type ConservativeWrite, realizeConservative } from "#test/support/oracle/write/realize.ts"
 
 /**
@@ -130,30 +131,44 @@ export const conservativePageRuntime = (
  * The write oracle's baseline of a compiled ChangeSet: `entry` with its program's conservative realization
  * (write/program/compile.ts conservativeWrite) and that realization's read-backs in their place, which an application
  * then runs as it runs the optimized one, its members and read-backs read under the names of the artifacts its role
- * compiled it against (served/role.ts RoleContext `artifacts`); beside it the realization whole, its statements'
- * ASTs among it, which an audit reads.
+ * compiled it against (served/role.ts RoleContext `artifacts`); its flight the realization's own, a generation of its
+ * own named where the optimized one's was (served/role.ts RoleContext `flight`, served/flights.ts ownFlight), its key
+ * the optimized one's, which the harness installs before the write runs (served-role.ts installOwnFlight); beside it the
+ * realization whole, its statements' ASTs among it, which an audit reads.
  */
 export const conservativeChange = (
-	{ entry, program: compiled }: CompiledProgram,
-	{ artifacts }: Pick<RoleContext, "artifacts">
+	{ entry, program: compiled, flight }: CompiledProgram,
+	{ artifacts, flight: origin }: Pick<RoleContext, "artifacts" | "flight">
 ): Result.Result<CompiledProgram, CompileError> =>
-	Result.map(
+	Result.flatMap(
 		conservativeWrite(compiled, {
 			names: entry.names,
 			reads: artifacts.reads,
 			world: writeWorldOf(artifacts.world, artifacts.laws)
 		}),
 		(program) => {
-			const servable = servableWrite(program, unitBracket)
-			return {
-				entry: {
-					...entry,
-					program: flightOf(servable, entry.names.codes, noAdvice),
-					compiled: servable,
-					readBacks: readBacks(servable.readBacks, entry.names.codes)
-				},
-				program
-			}
+			const servable = servableWrite(program, bracketName(origin.installation.root))
+			const { key } = flight.source
+			return Result.map(
+				ownFlight(
+					origin,
+					servable,
+					key.program,
+					new Set(Arr.map(key.variant, (c) => c.context)),
+					noAdvice
+				),
+				(own) => ({
+					entry: {
+						...entry,
+						program: flightOf(servable, entry.names.codes, noAdvice),
+						call: inProcessCall(own.call, servable, entry.names.codes),
+						compiled: servable,
+						readBacks: readBacks(servable.readBacks, entry.names.codes)
+					},
+					program,
+					flight: own
+				})
+			)
 		}
 	)
 
