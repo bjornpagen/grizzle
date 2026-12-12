@@ -34,6 +34,7 @@ import {
 	withLeading
 } from "#compiler/lower/conservative/context.ts"
 import { lowerExpr } from "#compiler/lower/conservative/expr/index.ts"
+import { keySetCore, noRowKeys, type RowKeys } from "#compiler/lower/conservative/keys.ts"
 import { fencedRead, headingRead } from "#compiler/lower/conservative/step/index.ts"
 import type { ConservativeOptions } from "#compiler/lower/conservative/types.ts"
 import { rightAtLeft } from "#compiler/lower/optimize/cte-policy/index.ts"
@@ -60,19 +61,25 @@ import {
 	eq,
 	exists,
 	keyedRead,
+	keyedSet,
 	lit,
+	not,
 	notExists,
 	operandSelect,
 	or,
+	rowCount,
 	select,
 	simpleSelect,
+	subquery,
 	target,
 	targetAs,
 	setOperation,
 	types,
+	unionAll,
 	windowOf
 } from "#compiler/sql/build.ts"
 import { withAmong } from "#compiler/sql/identity.ts"
+import { namedQuery } from "#compiler/sql/naming.ts"
 
 /** The one target of a witness's query: the test asks only whether a row is there. */
 const one = [target(lit.int(1, types.integer))] as const
@@ -115,7 +122,8 @@ export const existenceTest = (
 	cx: LowerContext,
 	env: Env,
 	node: ExistenceTest,
-	place: AtLeft
+	place: AtLeft,
+	keysOf: KeysOf
 ): Select => {
 	const feedback = cx.readsFeedback(node.right)
 	if (feedback && node.kind !== "SemiJoin") {
@@ -132,6 +140,9 @@ export const existenceTest = (
 	const holding = cx.openCtes<"left" | "right">()
 	if (at?.at === "keys" && holding.kind === "query") {
 		return atLeftKeys(cx, env, node, at.pairs, place, holding.table)
+	}
+	if (at?.at === "set" && !isNonEmpty(env.restricted.get(node) ?? noRestriction)) {
+		return setTest(cx, env, node, at.pairs, keysOf)
 	}
 	const left = cx.source(node.left, env)
 	/** The right side sees the left's columns too: it may be correlated with them through outer references. */
@@ -588,6 +599,158 @@ const withCarried = (
 		: carried
 
 /**
+ * An existence test read as a set test (cte-policy rightAtLeft `set`) where no reader restricts its rows (a restriction
+ * a reader places on it bounds its left side, which existenceTest then probes per row as `row` reads it): its left
+ * side's rows once, beside the tuples its right side holds of the columns its
+ * condition pairs (keySetCore: DISTINCT where `keys` proves them no set), one UNION ALL of the two tagged 0 and 1, and
+ * each left row's test whether a tuple of its pairs stands in its partition, a window over the union, in a level apart:
+ *
+ *   SELECT t.l1, … [, t.met] FROM (
+ *     SELECT u.l1, …, u.tag, bool_or(u.tag = 1) OVER (PARTITION BY u.k1, …) AS met FROM (
+ *       SELECT l.l1, …, l.p1, …, 0 FROM (<left>) AS l
+ *       UNION ALL
+ *       SELECT (SELECT f.l1 FROM (<left>) AS f LIMIT 1), …, k.k1, …, 1 FROM (SELECT DISTINCT r.k1, … FROM <right> AS r) AS k
+ *     ) AS u(l1, …, k1, …, tag) OFFSET 0) AS t
+ *   WHERE t.tag = 0 [AND [NOT] t.met]
+ *
+ * a mark join delivering `met` as each left row's mark. Its rows are the left side's, each once as it stands (tag 0),
+ * each kept or marked by whether its pair columns' values are a tuple's: the window's partition of those values holds
+ * a tag-1 row exactly where some right row meets it. A tuple's row carries the left side's columns too, as the union
+ * requires: the values one left row holds, each read once for the statement (an uncorrelated scalar sub-link,
+ * PostgreSQL's InitPlan), never NULL, so the statement states no NULL and no outer join (test/support/oracle/verify/
+ * sql.ts); the filter keeps no tag-1 row, so no filler value reaches a row the test delivers, and where the left side
+ * holds no row, its tuples' rows are kept by none either.
+ *
+ * Bounded in every statistics state by its shape alone: no join stands anywhere for the planner to nest, only an Append
+ * of one read of each side, a Sort of their L + R rows by the pair columns and a WindowAgg, O((L + R) log(L + R)),
+ * and the filler's sub-links, each run once. The level's OFFSET keeps PostgreSQL from pushing the filter on `tag`
+ * below the window (allpaths.c subquery_is_pushdown_safe), which would empty every partition of its tuples, and a
+ * conjunct of `tag` is no partition column, which the binding never pushes into a window's level (sql/bind.ts
+ * pushedCore). Its condition's pairs are its whole condition: rightAtLeft reads a set test only where they are
+ * (onlyPairsOf), its right side reading no row outside itself.
+ */
+const setTest = (
+	cx: LowerContext,
+	env: Env,
+	node: ExistenceTest,
+	pairs: NonEmptyReadonlyArray<ColumnPair>,
+	keysOf: KeysOf
+): Select => {
+	const origin = { kind: "node", node: node.id } as const
+	const leftHeading = cx.narrowing.heading(node.left)
+	const keys = keysOf(cx, node.right)
+	const left = cx.wrap(wholeRead(cx, env, node.left, []), leftHeading, origin)
+	const right = cx.source(node.right, env)
+	const tuplesAlias = cx.relationAlias(origin)
+	const keyed = mapNonEmpty(pairs, (p) => ({ pair: p, column: cx.supply.column(origin) }))
+	const tuples = derived(
+		select(
+			keySetCore(
+				keys(keyed.map((k) => k.pair.right)),
+				mapNonEmpty(keyed, (k) => targetAs(columnIn(right.map, k.pair.right), k.column)),
+				[right.item],
+				[]
+			)
+		),
+		tuplesAlias,
+		false
+	)
+	/** The value one row of the left side holds of `column`, read once for the statement: a tuple's row's filler. */
+	const filler = (column: string): Expr =>
+		subquery(cx.inSublink(), (inside) => {
+			const held = inside.wrap(wholeRead(inside, env, node.left, []), leftHeading, origin)
+			return {
+				...simpleSelect([target(columnIn(held.map, column))], [held.item], []),
+				limit: rowCount(lit.int(1, types.integer))
+			}
+		})
+	const tag = (n: 0 | 1): Target => target(lit.int(n, types.integer))
+	const [first, ...rest] = leftHeading.map((c) => target(columnIn(left.map, c.name)))
+	const rows = keySetCore(
+		keysOf(cx, node.left)(leftHeading.map((c) => c.name)),
+		[
+			defined(first, "a set test's left side holds the columns its condition pairs"),
+			...rest,
+			...keyed.map((k) => target(columnIn(left.map, k.pair.left))),
+			tag(0)
+		],
+		[left.item],
+		[]
+	)
+	const tupleRows = keyedSet(
+		[
+			...leftHeading.map((c) => target(filler(c.name))),
+			...keyed.map((k) => target(col(tuplesAlias, k.column))),
+			tag(1)
+		],
+		[tuples],
+		[],
+		"a set test's tuples"
+	)
+	const named = cx.freshColumns(outputNames(leftHeading), origin)
+	const keyColumns = keyed.map(() => cx.supply.column(origin))
+	const tagColumn = cx.supply.column(origin)
+	const unionAlias = cx.relationAlias(origin)
+	const tagged = derived(
+		namedQuery(select(unionAll("disjoint", [rows, tupleRows])), [
+			...named.map((n) => n.column),
+			...keyColumns,
+			tagColumn
+		]),
+		unionAlias,
+		false
+	)
+	const metColumn = cx.supply.column(origin)
+	const met: Expr = {
+		kind: "call",
+		fn: { kind: "builtin", name: "bool_or" },
+		args: [eq(col(unionAlias, tagColumn), lit.int(1, types.integer))],
+		star: false,
+		distinct: false,
+		orderBy: [],
+		withinGroup: [],
+		over: windowOf(
+			keyColumns.map((k) => col(unionAlias, k)),
+			[]
+		)
+	}
+	const testedAlias = cx.relationAlias(origin)
+	const windowed = derived(
+		namedQuery(
+			{
+				...select(
+					keyedSet(
+						[
+							...named.map((n) => target(col(unionAlias, n.column))),
+							target(col(unionAlias, tagColumn)),
+							target(met)
+						],
+						[tagged],
+						[],
+						"a set test's tagged rows"
+					)
+				),
+				fence: "barrier"
+			},
+			[...named.map((n) => n.column), tagColumn, metColumn]
+		),
+		testedAlias,
+		false
+	)
+	const tupleMet = col(testedAlias, metColumn)
+	return select(
+		testedSet(
+			cx,
+			node,
+			namedMap(testedAlias, named),
+			[windowed],
+			node.kind === "AntiJoin" ? not(tupleMet) : tupleMet,
+			[eq(col(testedAlias, tagColumn), lit.int(0, types.integer))]
+		)
+	)
+}
+
+/**
  * A side of an existence test held at its left side's keys (atLeftKeys) read at `restriction`: L at the restriction a
  * reader placed on the test, the values the level that reads it fixes its columns at (context.ts restrictsInside), and
  * R' at L's DISTINCT key tuples, each right column among L's values of its left column, so R' holds the level's values
@@ -938,6 +1101,16 @@ export type AtLeft = (
  * A right side lowered where it stands: a lowering that derives no set once reads each node where it is read, the
  * whole right side kept at the left side's values.
  */
+/**
+ * What the rows a lowering reads of a node prove of their keys (conservative/keys.ts RowKeys), which a set test's
+ * tuples are DISTINCT by only where they prove nothing: the optimized lowering's physical facts (lower/shapes
+ * rowKeysOf), none in the conservative lowering, which proves nothing (`unprovedKeys`).
+ */
+export type KeysOf = (cx: LowerContext, node: RelNode) => RowKeys
+
+/** The conservative lowering's keys: none proved, so each key set deduplicates (conservative/keys.ts noRowKeys). */
+export const unprovedKeys: KeysOf = () => noRowKeys
+
 export const asItStands: AtLeft = (_cx, _node, env) => ({ env, ctes: [], held: noRestriction })
 
 /**

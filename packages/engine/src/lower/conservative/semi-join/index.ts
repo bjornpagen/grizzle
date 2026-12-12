@@ -2,7 +2,9 @@ import type { Lowerers, NodeLowerer } from "#compiler/lower/conservative/context
 import {
 	type AtLeft,
 	asItStands,
-	existenceTest
+	existenceTest,
+	type KeysOf,
+	unprovedKeys
 } from "#compiler/lower/conservative/semi-join/exists.ts"
 
 /**
@@ -15,12 +17,14 @@ import {
  * needs `SELECT 1` and no fabricated witness key. The right side lowers as a set like every node.
  */
 export const lowerSemiJoinAt =
-	(place: AtLeft): NodeLowerer<"SemiJoin"> =>
+	(place: AtLeft, keysOf: KeysOf): NodeLowerer<"SemiJoin"> =>
 	(node, cx, env) =>
-		existenceTest(cx, env, node, place)
+		existenceTest(cx, env, node, place, keysOf)
 
 /**
  * This kind's entry of the conservative kind table (dispatch.ts): a right side read at its left side's values lowered
  * where it stands, the conservative lowering deriving no set once.
  */
-export const semiJoinLowering: Lowerers<"SemiJoin"> = { SemiJoin: lowerSemiJoinAt(asItStands) }
+export const semiJoinLowering: Lowerers<"SemiJoin"> = {
+	SemiJoin: lowerSemiJoinAt(asItStands, unprovedKeys)
+}

@@ -224,9 +224,9 @@ export const aSittingsTestOfTheStandingInvalidationsReadsTheSameRowsHoweverManyA
 			{
 				file: "packages/engine/src/lower/conservative/semi-join/exists.ts",
 				original:
-					"\tplace: AtLeft\n): Select => {\n\tconst feedback = cx.readsFeedback(node.right)\n",
+					"\tplace: AtLeft,\n\tkeysOf: KeysOf\n): Select => {\n\tconst feedback = cx.readsFeedback(node.right)\n",
 				replacement:
-					"\t_place: AtLeft\n): Select => {\n\tconst place = asItStands\n\tconst feedback = cx.readsFeedback(node.right)\n",
+					"\t_place: AtLeft,\n\tkeysOf: KeysOf\n): Select => {\n\tconst place = asItStands\n\tconst feedback = cx.readsFeedback(node.right)\n",
 				why: "A right side read at its left side's values is lowered where it stands, in either form, so the test reads the set the statement carries, the standing invalidations derived whole for both views, and the rows read grow with every invalidation stored."
 			},
 			{

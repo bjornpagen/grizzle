@@ -1,6 +1,7 @@
 import { closedPass } from "#compiler/lower/optimize/closed/index.ts"
 import { type FramePass, sequence } from "#compiler/lower/optimize/demand/frame.ts"
 import { eliminatePass } from "#compiler/lower/optimize/eliminate/index.ts"
+import { filterBelowPass } from "#compiler/lower/optimize/existence/below.ts"
 import { existencePass, loneFactorPass } from "#compiler/lower/optimize/existence/index.ts"
 import { fusePass } from "#compiler/lower/optimize/fuse/index.ts"
 import { lateFetchPass } from "#compiler/lower/optimize/late-fetch/index.ts"
@@ -15,7 +16,8 @@ import { simplifyPass } from "#compiler/lower/optimize/simplify/index.ts"
  * - rewrites, "relational rewrites": demand pruning (so a dead witness is an existential, which R03, R07 and R02
  *   need), R03 elimination, R07 closed membership (before R02, so a closed relation's facts become a read of its
  *   installed key set rather than an EXISTS over VALUES), R02 semi-joins, each lone factor of a region read apart at
- *   the columns the region reads of it (R02.loneFactor, after them), a simplification of the filters they leave
+ *   the columns the region reads of it (R02.loneFactor, after them), each filter they leave over a test that reads only
+ *   its left side's columns moved below it (R02.filterBelow), a simplification of the filters they leave
  *   adjacent, pruning again over the narrowed graph, and R06 late payload fetch.
  *
  * The demanded columns and physical evidence are recomputed by every rewrite that reads them ("recompute evidence after
@@ -39,6 +41,7 @@ export const relationalRewritePasses: ReadonlyArray<FramePass> = [
 	closedPass,
 	existencePass,
 	loneFactorPass,
+	filterBelowPass,
 	simplifyPass,
 	prunePass,
 	lateFetchPass

@@ -69,7 +69,7 @@ import type {
 } from "#compiler/lower/conservative/types.ts"
 import {
 	copyClassesOf,
-	heldAtLeftKeys,
+	heldApart,
 	restrictedByValues,
 	semiJoinDriven
 } from "#compiler/lower/optimize/cte-policy/index.ts"
@@ -236,15 +236,12 @@ export const sharedEnv = (env: Env): Env =>
  * (lower/shapes/union keyedUnion), a fold, its keys below its aggregate (lower/shapes/aggregate keyedGroup), where a
  * restriction over either reaches no arm and no group, a region, at the occurrence its chain leads with
  * (lower/shapes/region keyedChain), whose order a restriction over it would leave to PostgreSQL's estimates, and an
- * existence test held at its left side's keys (cte-policy heldAtLeftKeys), its left side at the values inside the CTE
+ * existence test held at its left side's keys (cte-policy heldApart), its left side at the values inside the CTE
  * that holds it (semi-join/exists.ts atLeftKeys), a fence a restriction over the test would stop at, its left side read
  * whole and its right side at every key of it.
  */
 export const restrictsInside = (node: RelNode): boolean =>
-	node.kind === "Union" ||
-	node.kind === "Group" ||
-	node.kind === "MatchRegion" ||
-	heldAtLeftKeys(node)
+	node.kind === "Union" || node.kind === "Group" || node.kind === "MatchRegion" || heldApart(node)
 
 /**
  * Whether a root holds a restriction of its rows at `equalities` itself (`restrictsInside`): a union and a region at
@@ -359,7 +356,7 @@ const carriedThrough = (
 
 /**
  * `restriction`, of `node`'s rows, where it stands inside the scope `node` is read in: on each existence test held at
- * its left side's keys (cte-policy heldAtLeftKeys) that `node` is or that the inputs a restriction of its rows holds in
+ * its left side's keys (cte-policy heldApart) that `node` is or that the inputs a restriction of its rows holds in
  * carry a column of it to (`carriedThrough`), the first on each path, each entry at the column it has there, and on each
  * node on the way at none, read where it is read (`restrictedEnv`) and passing the values on. The test's left side, a
  * MATERIALIZED CTE of its own (semi-join/exists.ts atLeftKeys), is a fence no condition over its rows crosses, so the
@@ -392,7 +389,7 @@ export const heldInside = <V>(
 		if (at !== node && reads.get(at) !== 1) {
 			return false
 		}
-		if (heldAtLeftKeys(at)) {
+		if (heldApart(at)) {
 			placed.set(at, [...(placed.get(at) ?? []), entry])
 			return true
 		}

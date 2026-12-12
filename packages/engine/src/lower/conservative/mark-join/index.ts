@@ -2,7 +2,9 @@ import type { Lowerers, NodeLowerer } from "#compiler/lower/conservative/context
 import {
 	type AtLeft,
 	asItStands,
-	existenceTest
+	existenceTest,
+	type KeysOf,
+	unprovedKeys
 } from "#compiler/lower/conservative/semi-join/exists.ts"
 
 /**
@@ -15,12 +17,14 @@ import {
  * is NOT NULL, so the EXISTS is true or false, never NULL, and the mark is total.
  */
 export const lowerMarkJoinAt =
-	(place: AtLeft): NodeLowerer<"MarkJoin"> =>
+	(place: AtLeft, keysOf: KeysOf): NodeLowerer<"MarkJoin"> =>
 	(node, cx, env) =>
-		existenceTest(cx, env, node, place)
+		existenceTest(cx, env, node, place, keysOf)
 
 /**
  * This kind's entry of the conservative kind table (dispatch.ts): a right side read at its left side's values lowered
  * where it stands, the conservative lowering deriving no set once.
  */
-export const markJoinLowering: Lowerers<"MarkJoin"> = { MarkJoin: lowerMarkJoinAt(asItStands) }
+export const markJoinLowering: Lowerers<"MarkJoin"> = {
+	MarkJoin: lowerMarkJoinAt(asItStands, unprovedKeys)
+}

@@ -2025,6 +2025,10 @@ export const rightAtLeft = (node: ExistenceTest): RightAtLeft | undefined => {
 	if (isNonEmpty(on) && setAround(node)) {
 		return { at: "keys", pairs: on }
 	}
+	const whole = onlyPairsOf(node.on, node.left.id, node.right.id)
+	if (whole !== undefined && isNonEmpty(whole) && rowsUnbounded(node)) {
+		return { at: "set", pairs: whole }
+	}
 	if (
 		!isNonEmpty(on) ||
 		(restrictedWithin(node.right, node) && !leftLeads(node)) ||
@@ -2040,14 +2044,80 @@ export const rightAtLeft = (node: ExistenceTest): RightAtLeft | undefined => {
 }
 
 /**
+ * Whether an existence test whose condition is its column pairs alone (onlyPairsOf) tests the rows of a left side no
+ * value bounds (`leadOf` weaker than `prefix`: a cross read or a whole relation, its rows the store's, or none at all;
+ * a key prefix's rows, a package's items, are as few as the prefix holds, where a right side read whole would read
+ * every other prefix's too) and none of the statement's values restricts at all (restrictedByValues: a write's rows,
+ * the session's context, a call's input reach none of it, so its rows are every unit's, where a right side read whole
+ * reads the units the statement's borrows name no key of), and whose right side no value binds either (its own `leadOf`
+ * weaker than `unit`: where the call's rows bind it, a clause list driving a stored range of its paths, its matches are
+ * as few as those rows reach, and each is probed into the left side by its key instead), its right side a set the
+ * statement can derive once (it reads no row outside itself) that reads
+ * a relation the left side does not (`ownRelations`). Such a test is a set test (rightAtLeft `set`,
+ * semi-join/exists.ts setTest), whatever its right side reads: probed per left row it costs a probe for each of the left
+ * side's L rows, O(L log R) random reads of a stored right side or O(L k) of the k rows a call passes in, however few
+ * rows match, where its reader stops only at the rows the test keeps, so a test that keeps few walks every key
+ * (qti-pie Timeback's `metadata.orgId~` over 1.35M tests: 24 s, 18 us a row); read at the left side's keys it reads
+ * the right side at each of them (atLeftKeys), the same L probes; as a set, one pass of each side, a sort of their
+ * L + R rows and a window over them, O((L + R) log(L + R)) whatever either side's statistics state (1.5-3.0 s at 1.35M
+ * tests, QTI-service's census of its metadata). A right side reading only relations the left
+ * side reads tests the left row's own facts, which the binding reads off the row itself (sql/same-row.ts), so it
+ * stays a probe.
+ */
+const rowsUnbounded = (node: ExistenceTest): boolean => {
+	const lead = leadOf(node.left)
+	const rightLead = leadOf(node.right)
+	return (
+		(lead === undefined || rankOrder[lead] > rankOrder.prefix) &&
+		(rightLead === undefined || rankOrder[rightLead] > rankOrder.unit) &&
+		!restrictedByValues(node.left) &&
+		outsideOf(node.right).size === 0 &&
+		streamed(node.left) &&
+		!ownRelations(node)
+	)
+}
+
+/**
+ * Whether a set test's left side yields its first row as it reads it (semi-join/exists.ts setTest, whose tuples' rows
+ * carry the values one left row holds): stored reads, filters and projections of them, regions of them, nothing that
+ * holds every row before its first (a test, a fold, a union, a take, a window, a recursion) and so would be derived again
+ * for that row.
+ */
+const streamed = (node: RelNode): boolean =>
+	postorder([node], (n) => inputsOf(n)).every(
+		(n) =>
+			n.kind === "Base" ||
+			n.kind === "MatchRegion" ||
+			n.kind === "Filter" ||
+			n.kind === "ProjectSet" ||
+			n.kind === "Step" ||
+			n.kind === "InputSet" ||
+			n.kind === "Closed" ||
+			n.kind === "Context"
+	)
+
+/**
+ * Whether an existence test's right side reads stored relations and each is one its left side reads too; a right side
+ * of no stored relation (the rows a call passes in) reads none of the left side's.
+ */
+const ownRelations = (node: ExistenceTest): boolean => {
+	const stored = (n: RelNode): ReadonlyArray<string> =>
+		postorder([n], (m) => inputsOf(m)).flatMap((m) => (m.kind === "Base" ? [m.relation] : []))
+	const left = new Set(stored(node.left))
+	const right = stored(node.right)
+	return isNonEmpty(right) && right.every((r) => left.has(r))
+}
+
+/**
  * The pairs an existence test reads its right side at once per left row, and that right side; none where it reads it
  * otherwise: an anti join, a mark join or a semi-join its right side does not drive (semiJoinDriven), whose condition
  * pairs columns (pairsOf), its right side read at each left row's values (rightAtLeft `row`) or as it stands, the
  * test's condition in an EXISTS PostgreSQL runs once per left row (the binding fences a positive one, sql/bind.ts
  * `#renamerUnder`, and moves the condition into the right side's derived tables where a key of their stored reads takes
- * it, Binder derivedEntry); never at the left side's keys (rightAtLeft `keys`), derived once at all of them. Such a read
- * is a row site (share/keys.ts rowReading), read at the row's values, never from a set the statement computes once, as
- * a CTE or at a key set, which no index reaches. A NOT EXISTS as it stands the binding makes an anti join of its level
+ * it, Binder derivedEntry), or a set test (rightAtLeft `set`), which reads its right side as it stands where no reader
+ * restricts it and per row where one does (semi-join/exists.ts setTest); never at the left side's keys (rightAtLeft
+ * `keys`), derived once at all of them. Such a read is a row site (share/keys.ts rowReading), read at the row's values
+ * or whole, never from a set the statement computes once, as a CTE or at a key set, which no index reaches. A NOT EXISTS as it stands the binding makes an anti join of its level
  * (Binder `#anti`) reads its right side once, by a join: docs/open-work.md PERLEFTROW-ANTI.
  */
 export const perLeftRow = (
@@ -2077,29 +2147,30 @@ const setAround = (node: ExistenceTest): boolean => {
 
 /** An existence test's read of its right side at its left side's values (rightAtLeft): the form, at the join pairs. */
 export interface RightAtLeft {
-	readonly at: "row" | "keys"
+	readonly at: "row" | "keys" | "set"
 	readonly pairs: NonEmptyReadonlyArray<ColumnPair>
 }
 
 /**
- * Whether an existence test is read at its left side's keys (`rightAtLeft` keys) wherever it is lowered as a test: an
- * anti-join, a mark join, or a semi-join its right side does not drive (`semiJoinDriven`, which reads its left side per right-side
- * key instead). Its left side is held once, a MATERIALIZED CTE of the test's own (semi-join/exists.ts atLeftKeys), a
- * fence no condition over the test's rows crosses, so the test holds a restriction of its rows inside that CTE
- * (context.ts restrictsInside), its left side's rows those the restriction keeps before the right side is read at
- * their keys.
+ * Whether an existence test holds its left side apart wherever it is lowered as a test (`rightAtLeft` keys or set): an
+ * anti-join, a mark join, or a semi-join its right side does not drive (`semiJoinDriven`, which reads its left side per
+ * right-side key instead). Its left side is read once, behind a fence no condition over the test's rows crosses: a
+ * MATERIALIZED CTE of the test's own whose keys the right side is read at (semi-join/exists.ts atLeftKeys), or the
+ * left arm of a union with the right side's tuples below an OFFSET (semi-join/exists.ts setTest). So the test holds a
+ * restriction of its rows inside that fence (context.ts restrictsInside), its left side's rows those the restriction
+ * keeps before the right side meets them.
  */
-export const heldAtLeftKeys = (node: RelNode): node is ExistenceTest =>
+export const heldApart = (node: RelNode): node is ExistenceTest =>
 	(node.kind === "AntiJoin" ||
 		node.kind === "MarkJoin" ||
 		(node.kind === "SemiJoin" && semiJoinDriven(node) === undefined)) &&
-	rightAtLeft(node)?.at === "keys"
+	(rightAtLeft(node)?.at ?? "row") !== "row"
 
 /**
  * Whether a restriction of an existence test's rows at a row's values reaches its right side (share/keys.ts
  * restrictionWalk), each right column at the value of the left column the test's condition pairs it with: a set the
  * right side drives (`semiJoinDriven`), its DISTINCT keys at the row's values; a right side read at its left side's
- * values (`rightAtLeft`), per left row or at the keys of a left side that holds the row's values (`heldAtLeftKeys`);
+ * values (`rightAtLeft`), per left row or at the keys of a left side that holds the row's values (`heldApart`);
  * and a right side the test reads as a set where it stands that holds none at a row (`holdsAtRow`), a probe at them.
  * One that holds a set is read where it stands, once, the statement's set or a derived table of the test's own, the
  * left row read in the EXISTS's WHERE alone: read at the row's values, its WITH stood in an EXISTS correlated with the

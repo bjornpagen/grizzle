@@ -709,7 +709,7 @@ const rowKeysOf =
  * right side drives (cte-policy semiJoinDriven) reads its left side once per right-side key (shapes/semi-join).
  */
 const semiJoinShape = (facts: ShapeFacts): NodeLowerer<"SemiJoin"> => {
-	const test = lowerSemiJoinAt(atRowWalk)
+	const test = lowerSemiJoinAt(atRowWalk, (cx, n) => rowKeysOf(facts, cx, n, "unfixed"))
 	const plain = realized(facts, test)
 	const driven = realized<"SemiJoin">(facts, (node, cx, env) => {
 		const on = semiJoinDriven(node)
@@ -742,8 +742,14 @@ const optimizedLowerers = (
 	Filter: realized(facts, conservativeLowerers.Filter),
 	ProjectSet: realized(facts, conservativeLowerers.ProjectSet),
 	SemiJoin: semiJoinShape(facts),
-	AntiJoin: realized(facts, lowerAntiJoinAt(atRowWalk)),
-	MarkJoin: realized(facts, lowerMarkJoinAt(atRowWalk)),
+	AntiJoin: realized(
+		facts,
+		lowerAntiJoinAt(atRowWalk, (cx, n) => rowKeysOf(facts, cx, n, "unfixed"))
+	),
+	MarkJoin: realized(
+		facts,
+		lowerMarkJoinAt(atRowWalk, (cx, n) => rowKeysOf(facts, cx, n, "unfixed"))
+	),
 	Union: unionLowerer(facts),
 	Intersect: conservativeLowerers.Intersect,
 	Difference: conservativeLowerers.Difference,

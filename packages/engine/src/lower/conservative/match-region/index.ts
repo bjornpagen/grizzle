@@ -298,7 +298,7 @@ const fixedValues = (cx: LowerContext, env: Env, free: (e: ScalarExpr) => boolea
 }
 
 /**
- * `scope` with each existence test held at its left side's keys (cte-policy heldAtLeftKeys) that occurrence `o`'s
+ * `scope` with each existence test held at its left side's keys (cte-policy heldApart) that occurrence `o`'s
  * source is or reads where a restriction of its rows holds (context.ts heldInside: a projection's or a filter's input,
  * a region's sources, a union's arms, a fold's input at its keys) restricted at the values the region fixes the
  * source's columns at: each constant of the occurrence's, at its value where the region is evaluated (`fixed`,
