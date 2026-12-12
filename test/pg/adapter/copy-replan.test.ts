@@ -18,12 +18,12 @@
  * Features: warm staged calls; staged calls after one that rolled back.
  */
 
-import { assert } from "@bjornpagen/testing/assert"
+import { assert, defined } from "@bjornpagen/testing/assert"
 import { word } from "@bjornpagen/testing/dictionary"
 import type { Reached } from "@bjornpagen/testing/features"
 import { finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect } from "effect"
+import { Array as Arr, Effect, Fiber } from "effect"
 import pgDriver from "pg"
 import { preparedStatement } from "#adapter/wire/batch.ts"
 import { type CopyRows, columnSend, copyRows } from "#compiler/codec/binary.ts"
@@ -32,7 +32,7 @@ import { prepared } from "#compiler/core/prepared.ts"
 import { wildcardText } from "#compiler/ir/scalar.ts"
 import { plainType } from "#compiler/scalar/native.ts"
 import { parseValue } from "#compiler/scalar/values/identity.ts"
-import { replanCalls } from "#test/pg/adapter/copy-replan.dictionary.ts"
+import { laggedCommits, replanCalls } from "#test/pg/adapter/copy-replan.dictionary.ts"
 import {
 	begin,
 	commit,
@@ -45,6 +45,7 @@ import {
 	status
 } from "#test/pg/adapter/copy-stage.fixtures.ts"
 import { succeeded } from "#test/support/assert.ts"
+import { until } from "#test/support/pg/adapter/support.ts"
 import { kindRosterCodes } from "#test/support/pg/codec/scalar.fixtures.ts"
 import { testSql } from "#test/support/sql.ts"
 import { baseSubstrate, Substrate } from "#test/support/substrate/substrate.ts"
@@ -169,3 +170,122 @@ export const aWarmStagedCallReplansNothing = property.exhaust(finite(word(replan
 	kept: [],
 	kills: []
 })
+
+type Lagged = (typeof laggedCommits)[number]
+
+/**
+ * The most stages one login's session holds, qti-pie's result_suite's at grizzle 1f9d47e1 (every other login fewer:
+ * timeback_loader 76, timeback_writer 74, publisher 61, uploader 50).
+ */
+const mostStages = 103
+
+/** The staged commits each case makes while the other backend runs its one statement. */
+const commitsOf = (lagged: Lagged): number => (lagged === "one staged commit" ? 1 : 3)
+
+/**
+ * Whether backend `pid` is inside its pg_sleep, so it reads no invalidation message until the statement ends.
+ */
+const sleeping = (pid: number) =>
+	Effect.gen(function* () {
+		const s = yield* Substrate
+		const rows = yield* s.admin.queryValues(
+			"SELECT (wait_event = 'PgSleep')::text FROM pg_catalog.pg_stat_activity WHERE pid = $1::int4",
+			[pid]
+		)
+		return rows[0]?.[0] === "true"
+	})
+
+/**
+ * A staged commit's invalidations stay well inside PostgreSQL's shared invalidation queue (sinvaladt.c,
+ * MAXNUMMESSAGES 4096): a commit that touched pg_temp truncates every ON COMMIT DELETE ROWS stage the session holds,
+ * and each stage's TOAST table and its index queue invalidation messages as they are truncated and rebuilt, so a
+ * backend that reads none of them while one statement runs falls behind by the session's stages times those messages.
+ * Past the queue it is reset (SICleanupQueue), and its next statement drops every cached plan (InvalidateSystemCaches).
+ * Measured on PostgreSQL 19.0 with sessions of 103 TOASTed stages: a backend inside one statement was reset at seven
+ * to eight staged commits and not at six, about 5 to 6 messages a stage, a commit about 600 of the 4,096; forty
+ * sessions committing one each reset it too, while a backend idle between statements catches up and is never reset.
+ * So one call's commit, at a login's most stages, leaves such a backend's plans whole, and three do, the margin this
+ * property holds.
+ */
+export const aStagedCommitAtALoginsMostStagesResetsNoLaggingBackend = property.exhaust(
+	finite(word(laggedCommits)),
+	{
+		needs: { substrate: Substrate.fresh(baseSubstrate) },
+		situations: laggedCommits satisfies ReadonlyArray<Reached<Lagged>>,
+		check:
+			({ substrate }, c: Case<Lagged>) =>
+			(lagged) =>
+				Effect.gen(function* () {
+					c.note(lagged)
+					const holder = yield* stageOwnerSession(pgDriver)
+					const stages = Array.from({ length: mostStages }, (_, i) =>
+						stageOf(`grizzle_s_held_${i}`, ["pg_catalog.int4", "pg_catalog.text"])
+					)
+					const made = yield* flown(
+						holder,
+						Arr.map(stages, (stage) => said(stage.create))
+					)
+					assert.ok(
+						Arr.every(made, (answer) => status(answer) === "CREATE"),
+						`the session holds ${mostStages} TOASTed stages`
+					)
+					const lagging = yield* stageOwnerSession(pgDriver)
+					yield* flown(lagging, [said("SET plan_cache_mode = force_generic_plan"), probe])
+					const pid = Number(
+						rowsOf(
+							(yield* flown(lagging, [said("SELECT pg_catalog.pg_backend_pid()::text")]))[0]
+						)[0]?.[0]
+					)
+					const counted = preparedStatement(
+						prepared({
+							text: testSql(
+								"SELECT pg_catalog.count(*)::pg_catalog.text FROM pg_catalog.pg_am WHERE oid::pg_catalog.int4 > pg_temp.plan_probe(1)"
+							),
+							types: []
+						}),
+						[]
+					)
+					yield* flown(lagging, [counted, counted])
+					const before = rowsOf((yield* flown(lagging, [plannings]))[0])
+					const statement = yield* Effect.forkChild(
+						flown(lagging, [said("SELECT pg_catalog.pg_sleep(30)")])
+					)
+					yield* until(sleeping(pid))
+					for (const _ of Array.from({ length: commitsOf(lagged) })) {
+						const answers = yield* flown(holder, [
+							begin,
+							copied(defined(stages[0], "a held stage"), rows(1)),
+							commit
+						])
+						assert.deepEqual(
+							Arr.map(answers, status),
+							["BEGIN", "COPY", "COMMIT"],
+							"the staged call commits"
+						)
+					}
+					const s = yield* Substrate
+					yield* s.admin.queryValues("SELECT pg_catalog.pg_cancel_backend($1::int4)::text", [pid])
+					yield* Fiber.join(statement)
+					yield* flown(lagging, [counted])
+					const after = rowsOf((yield* flown(lagging, [plannings]))[0])
+					assert.deepEqual(
+						after,
+						before,
+						"the lagging backend keeps its cached plan: it was never reset"
+					)
+				}).pipe(
+					Effect.scoped,
+					Effect.provideServiceEffect(
+						Substrate,
+						Effect.map(substrate, (taken) => taken.substrate)
+					)
+				),
+		oracle: {
+			kind: "postgresql",
+			name: "its shared invalidation queue, a reset seen as the lagging backend's replanning"
+		},
+		box: "a session of 103 TOASTed stages committing one or three staged calls while another backend sleeps in one statement",
+		kept: [],
+		kills: []
+	}
+)
