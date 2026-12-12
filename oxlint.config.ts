@@ -22,6 +22,7 @@ const { active, lintConfig } = standard(toolchain)
 const DICTIONARY_MINTS = [
 	"test/pg/adapter/copy-faults.dictionary.ts",
 	"test/pg/adapter/copy-stage.dictionary.ts",
+	"test/pg/adapter/stage-checks.dictionary.ts",
 	"test/types/examples/planned-statements.dictionary.ts",
 	"test/types/served/ddl.dictionary.ts",
 	"test/types/schema/closed-subset.dictionary.ts",
