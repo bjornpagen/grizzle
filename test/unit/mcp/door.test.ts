@@ -6,7 +6,7 @@
  * metadata, a query string, another path, another method, an Origin header, no bearer token, an unreadable one (400
  * invalid_request), another scheme (a bare challenge), a token
  * the verify refuses, a verifier that cannot judge, a payload breaking each registered claim (iss, aud, exp, nbf,
- * scope, an aud list holding no text, a scope of no text), the role's own claim (a plain 403: a valid token lacking it), a session or a revision the door does not keep, and a request it admits): the door
+ * scope, an aud list holding no text, a scope of no text), the role's own claim (a plain 403: a valid token lacking it), a session id, which the door ignores, a revision it does not speak, which it refuses only past its admission (answers.test.ts), and a request it admits): the door
  * answers the status, and the bearer challenge, its rule gives; a request it admits reaches the admission read, which a
  * layer that connects nowhere fails as unavailable (503). And a catalogue of another format, or of another snapshot,
  * refuses the handler when it is built.
@@ -88,8 +88,8 @@ const expected: {
 	nbf: { status: 401, challenge: "invalid_token" },
 	scope: { status: 403, challenge: "insufficient_scope" },
 	person: { status: 403, challenge: "none" },
-	session: { status: 400, challenge: "none" },
-	revision: { status: 400, challenge: "none" },
+	session: { status: 503, challenge: "none" },
+	revision: { status: 503, challenge: "none" },
 	admitted: { status: 503, challenge: "none" }
 }
 

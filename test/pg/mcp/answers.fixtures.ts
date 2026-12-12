@@ -103,12 +103,74 @@ export const deskTemplate = generatedTemplate({
 /** A note as stored and as a call states it. */
 type NoteFact = Readonly<{ id: number; body: number }>
 
-/** The revisions the door speaks, and one it does not, which `initialize` may ask for. */
+/** The legacy revisions the door speaks, and one it does not, which `initialize` may ask for. */
 const asked = ["2025-11-25", "2025-06-18", "2024-11-05"] as const
+
+/** The revision no era of the door speaks, which a request's header may state. */
+export const unspoken = "2024-11-05"
+
+/** The modern revision, which a modern request states in its header and its `_meta`. */
+export const modern = "2026-07-28"
+
+/** Every revision the door speaks, newest first, as an UnsupportedProtocolVersionError lists them. */
+export const supported = [modern, "2025-11-25", "2025-06-18"] as const
+
+/**
+ * What a request's headers state: a legacy revision, or none, as an `initialize` sends; the modern revision, its other
+ * headers stating what its body does, or one of them (its `_meta`'s revision, its Mcp-Method, its Mcp-Name, written
+ * plain or in its Base64 sentinel) stating something else; or a revision the door does not speak.
+ */
+type Stated =
+	| { readonly kind: "legacy"; readonly header: "none" | "2025-11-25" | "2025-06-18" }
+	| {
+			readonly kind: "modern"
+			readonly headers: "matching" | "meta" | "method" | "name"
+			readonly encoded: boolean
+	  }
+	| { readonly kind: "unsupported" }
+
+/** The methods whose request names its target in an Mcp-Name header, by the message kinds that call them. */
+const named: ReadonlySet<string> = new Set([
+	"notes",
+	"notesFrom",
+	"addNotes",
+	"input fault",
+	"unknown tool",
+	"read_resource",
+	"resources/read"
+])
+
+/** What a request of `kind` states, drawn: an Mcp-Name mismatch only where its method names a target. */
+const statedGen =
+	(kind: (typeof kinds)[number]): Gen<Stated> =>
+	(source) => {
+		switch (source.draw(element(["legacy", "modern", "unsupported"] as const))) {
+			case "legacy":
+				return {
+					kind: "legacy",
+					header: source.draw(element(["none", "2025-11-25", "2025-06-18"] as const))
+				}
+			case "modern":
+				return {
+					kind: "modern",
+					headers: source.draw(
+						element(
+							named.has(kind)
+								? (["matching", "meta", "method", "name"] as const)
+								: (["matching", "meta", "method"] as const)
+						)
+					),
+					encoded: source.draw(element([true, false] as const))
+				}
+			case "unsupported":
+				return { kind: "unsupported" }
+		}
+	}
 
 /** One JSON-RPC message a case posts once admitted. */
 export type Message =
 	| { readonly kind: "initialize"; readonly revision: (typeof asked)[number] }
+	| { readonly kind: "server/discover" }
 	| { readonly kind: "ping" }
 	| { readonly kind: "tools/list" }
 	| { readonly kind: "notes" }
@@ -127,6 +189,7 @@ export interface DoorCase {
 	readonly members: ReadonlyArray<number>
 	readonly notes: ReadonlyArray<NoteFact>
 	readonly person: number
+	readonly stated: Stated
 	readonly message: Message
 }
 
@@ -149,6 +212,15 @@ export type Feature =
 	| "a notification"
 	| "an unknown method"
 	| "a person not admitted"
+	| "server/discover"
+	| "a legacy method under the modern revision"
+	| "a legacy request"
+	| "a modern request"
+	| "a modern request's name in its Base64 sentinel"
+	| "a revision the door does not speak"
+	| "a _meta that states another revision than its header"
+	| "an Mcp-Method that states another method"
+	| "an Mcp-Name that states another target"
 
 const people = Object.freeze(Arr.range(1, 3))
 const ids = Object.freeze(Arr.range(1, 5))
@@ -164,6 +236,7 @@ const notesGen =
 
 const kinds = [
 	"initialize",
+	"server/discover",
 	"ping",
 	"tools/list",
 	"notes",
@@ -196,6 +269,7 @@ const messageGen =
 			case "resources/read":
 				return { kind, known: source.draw(element([true, false] as const)) }
 			case "ping":
+			case "server/discover":
 			case "tools/list":
 			case "notes":
 			case "input fault":
@@ -208,12 +282,19 @@ const messageGen =
 		}
 	}
 
-/** A case whose person is `admittedAs` (a member, or none), its message drawn by `message`. */
+/** The message kind a message is of. */
+const kindOf = (message: Message): (typeof kinds)[number] => message.kind
+
+/**
+ * A case whose person is `admittedAs` (a member, or none), its message drawn by `message`, and what its headers state by
+ * `stated`, of the message's kind.
+ */
 const caseOf =
 	(
 		admittedAs: "member" | "drawn",
 		message: (stored: ReadonlyArray<NoteFact>) => Gen<Message>,
-		storedMin: number
+		storedMin: number,
+		stated: (kind: (typeof kinds)[number]) => Gen<Stated>
 	): Gen<DoorCase> =>
 	(source) => {
 		const members = source.draw(shuffled(people, { min: admittedAs === "member" ? 1 : 0, max: 3 }))
@@ -222,13 +303,15 @@ const caseOf =
 				? source.draw(element(members))
 				: source.draw(element(people))
 		const notes = source.draw(notesGen(storedMin, 4))
-		return { members, notes, person, message: source.draw(message(notes)) }
+		const drawn = source.draw(message(notes))
+		return { members, notes, person, stated: source.draw(stated(kindOf(drawn))), message: drawn }
 	}
 
 export const caseGen: Gen<DoorCase> = caseOf(
 	"drawn",
 	(stored) => (source) => source.draw(messageGen(source.draw(element(kinds)), stored)),
-	0
+	0,
+	statedGen
 )
 
 /** The write's verdict on `stored`: refused where a note's id holds another body, unchanged where every note is stored. */
@@ -242,14 +325,41 @@ export const writeVerdict = (
 			? "unchanged"
 			: "accepted"
 
-/** The feature an admitted case's message exercises. */
-export const featureOf = (c: DoorCase): Feature => {
+/** Whether a message is a notification, which no header's mismatch refuses. */
+export const isNotification = (message: Message): boolean => message.kind === "notification"
+
+/**
+ * How the door answers a case's headers: in the legacy era, in the modern one, refused for a revision it does not
+ * speak, or refused for a modern header that does not state the body; a notification of a spoken revision is accepted
+ * whatever its other headers state.
+ */
+type Answering = "legacy" | "modern" | "unsupported" | "mismatched"
+
+export const answeringOf = (c: DoorCase): Answering => {
+	switch (c.stated.kind) {
+		case "legacy":
+			return "legacy"
+		case "unsupported":
+			return "unsupported"
+		case "modern":
+			return c.stated.headers === "matching" || isNotification(c.message) ? "modern" : "mismatched"
+	}
+}
+
+/** The feature an answered message exercises, in its era. */
+const messageFeature = (c: DoorCase, era: "legacy" | "modern"): Feature => {
 	const m = c.message
 	switch (m.kind) {
 		case "initialize":
-			return m.revision === "2024-11-05"
-				? "initialize at another"
-				: "initialize at a revision the door speaks"
+			return era === "modern"
+				? "a legacy method under the modern revision"
+				: m.revision === unspoken
+					? "initialize at another"
+					: "initialize at a revision the door speaks"
+		case "ping":
+			return era === "modern" ? "a legacy method under the modern revision" : "ping"
+		case "server/discover":
+			return era === "modern" ? "server/discover" : "an unknown method"
 		case "notes":
 			return "a read with no argument"
 		case "notesFrom":
@@ -266,7 +376,6 @@ export const featureOf = (c: DoorCase): Feature => {
 			return "a notification"
 		case "unknown method":
 			return "an unknown method"
-		case "ping":
 		case "tools/list":
 		case "resources/list":
 		case "read_resource":
@@ -274,9 +383,53 @@ export const featureOf = (c: DoorCase): Feature => {
 	}
 }
 
-/** The features a message of one kind reaches whatever its values, with that kind. */
+/** The feature of each header of a modern request that does not state its body. */
+const mismatchFeature = {
+	meta: "a _meta that states another revision than its header",
+	method: "an Mcp-Method that states another method",
+	name: "an Mcp-Name that states another target"
+} as const satisfies { readonly [H in "meta" | "method" | "name"]: Feature }
+
+/** The features an admitted case exercises: its headers' answering, and its message's where it is answered. */
+export const featuresOf = (c: DoorCase): ReadonlyArray<Feature> => {
+	const stated = c.stated
+	switch (stated.kind) {
+		case "unsupported":
+			return ["a revision the door does not speak"]
+		case "legacy":
+			return ["a legacy request", messageFeature(c, "legacy")]
+		case "modern":
+			return stated.headers !== "matching" && !isNotification(c.message)
+				? [mismatchFeature[stated.headers]]
+				: [
+						"a modern request",
+						messageFeature(c, "modern"),
+						...(stated.encoded && named.has(c.message.kind)
+							? (["a modern request's name in its Base64 sentinel"] as const)
+							: [])
+					]
+	}
+}
+
+/** What a legacy request states, drawn among its headers. */
+const legacyGen: Gen<Stated> = (source) => ({
+	kind: "legacy",
+	header: source.draw(element(["none", "2025-11-25", "2025-06-18"] as const))
+})
+
+/** What a modern request whose headers state its body states, its name drawn plain or in its sentinel. */
+const matchingGen: Gen<Stated> = (source) => ({
+	kind: "modern",
+	headers: "matching",
+	encoded: source.draw(element([true, false] as const))
+})
+
+/** A request answered in either era, its era drawn. */
+const answeredGen = (): Gen<Stated> => (source) =>
+	source.draw(source.draw(element([legacyGen, matchingGen])))
+
+/** The features a message of one kind reaches in either era whatever its values, with that kind. */
 const plain: ReadonlyArray<readonly [Feature, (typeof kinds)[number]]> = [
-	["ping", "ping"],
 	["tools/list", "tools/list"],
 	["a read with no argument", "notes"],
 	["a read of an argument", "notesFrom"],
@@ -288,60 +441,143 @@ const plain: ReadonlyArray<readonly [Feature, (typeof kinds)[number]]> = [
 	["an unknown method", "unknown method"]
 ]
 
+/** A member's case of a message drawn by `message`, its headers by `stated`. */
+const aimed = (
+	message: (stored: ReadonlyArray<NoteFact>) => Gen<Message>,
+	stated: (kind: (typeof kinds)[number]) => Gen<Stated>,
+	storedMin: number
+): Gen<DoorCase> => caseOf("member", message, storedMin, stated)
+
 /** Each feature with a case constructed to reach it, its person a member but where it aims at one who is none. */
 export const aims: ReadonlyArray<readonly [Feature, Gen<DoorCase>]> = [
 	...Arr.map(
 		plain,
 		([feature, kind]) =>
-			[feature, caseOf("member", (stored) => messageGen(kind, stored), 0)] as const
+			[feature, aimed((stored) => messageGen(kind, stored), answeredGen, 0)] as const
 	),
 	[
+		"ping",
+		aimed(
+			(stored) => messageGen("ping", stored),
+			() => legacyGen,
+			0
+		)
+	],
+	[
+		"server/discover",
+		aimed(
+			(stored) => messageGen("server/discover", stored),
+			() => matchingGen,
+			0
+		)
+	],
+	[
+		"a legacy method under the modern revision",
+		aimed(
+			(stored) => messageGen("ping", stored),
+			() => matchingGen,
+			0
+		)
+	],
+	[
 		"initialize at a revision the door speaks",
-		caseOf(
-			"member",
+		aimed(
 			() => (source) => ({
 				kind: "initialize",
 				revision: source.draw(element(["2025-11-25", "2025-06-18"] as const))
 			}),
+			() => legacyGen,
 			0
 		)
 	],
 	[
 		"initialize at another",
-		caseOf("member", () => () => ({ kind: "initialize", revision: "2024-11-05" }), 0)
+		aimed(
+			() => () => ({ kind: "initialize", revision: unspoken }),
+			() => legacyGen,
+			0
+		)
 	],
-	["resources/read", caseOf("member", () => () => ({ kind: "resources/read", known: true }), 0)],
+	["resources/read", aimed(() => () => ({ kind: "resources/read", known: true }), answeredGen, 0)],
 	[
 		"resources/read of an unknown resource",
-		caseOf("member", () => () => ({ kind: "resources/read", known: false }), 0)
+		aimed(() => () => ({ kind: "resources/read", known: false }), answeredGen, 0)
 	],
 	[
 		"a write accepted",
-		caseOf(
-			"member",
+		aimed(
 			(stored) => (source) => {
 				const free = Arr.filter(ids, (id) => !Arr.some(stored, (n) => n.id === id))
 				const id = source.draw(element(Arr.isReadonlyArrayNonEmpty(free) ? free : ids))
 				return { kind: "addNotes", notes: [{ id, body: source.draw(int(0, 2)) }] }
 			},
+			answeredGen,
 			0
 		)
 	],
 	[
 		"a write unchanged",
-		caseOf("member", (stored) => () => ({ kind: "addNotes", notes: Arr.take(stored, 2) }), 1)
+		aimed((stored) => () => ({ kind: "addNotes", notes: Arr.take(stored, 2) }), answeredGen, 1)
 	],
 	[
 		"a write refused",
-		caseOf(
-			"member",
+		aimed(
 			(stored) => () => ({
 				kind: "addNotes",
 				notes: Arr.map(Arr.take(stored, 1), (n) => ({ id: n.id, body: (n.body + 1) % 3 }))
 			}),
+			answeredGen,
 			1
 		)
 	],
+	[
+		"a legacy request",
+		aimed(
+			(stored) => messageGen("tools/list", stored),
+			() => legacyGen,
+			0
+		)
+	],
+	[
+		"a modern request",
+		aimed(
+			(stored) => messageGen("tools/list", stored),
+			() => matchingGen,
+			0
+		)
+	],
+	[
+		"a modern request's name in its Base64 sentinel",
+		aimed(
+			(stored) => messageGen("read_resource", stored),
+			() => () => ({ kind: "modern", headers: "matching", encoded: true }),
+			0
+		)
+	],
+	[
+		"a revision the door does not speak",
+		aimed(
+			(stored) => (source) => source.draw(messageGen(source.draw(element(kinds)), stored)),
+			() => () => ({ kind: "unsupported" }),
+			0
+		)
+	],
+	...Arr.map(
+		["meta", "method", "name"] as const,
+		(headers) =>
+			[
+				mismatchFeature[headers],
+				aimed(
+					(stored) => messageGen("notesFrom", stored),
+					() => (source) => ({
+						kind: "modern",
+						headers,
+						encoded: source.draw(element([true, false] as const))
+					}),
+					0
+				)
+			] as const
+	),
 	[
 		"a person not admitted",
 		(source) => {

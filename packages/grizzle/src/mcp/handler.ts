@@ -1,3 +1,5 @@
+import { base64Bytes } from "@bjornpagen/grizzle-text/base64"
+import { utf8Text } from "@bjornpagen/grizzle-text/decode"
 import { jsonText } from "@bjornpagen/grizzle-text/utf8"
 import {
 	Array as Arr,
@@ -51,10 +53,42 @@ import type { HttpHandler } from "#http/handler.ts"
 import { authorizationCredential, bodyJson } from "#http/request.ts"
 
 /**
- * The protocol revisions the door speaks, newest first: `initialize` answers the client's where it is one of them, else
- * the newest, and a request naming another in its MCP-Protocol-Version header is refused.
+ * The modern revision the door speaks, whose every request states it, in its MCP-Protocol-Version header and its
+ * params' `_meta` alike, and is answered statelessly (MCP 2026-07-28, basic/versioning.md).
  */
-const revisions = ["2025-11-25", "2025-06-18"] as const
+const modernRevision = "2026-07-28"
+
+/**
+ * The legacy revisions the door speaks, newest first, which a client negotiates at `initialize`: it answers the
+ * client's where it is one of them, else the newest.
+ */
+const legacyRevisions = ["2025-11-25", "2025-06-18"] as const
+
+/** Every revision the door speaks, newest first, which an UnsupportedProtocolVersionError lists. */
+const supportedRevisions: ReadonlyArray<string> = [modernRevision, ...legacyRevisions]
+
+/**
+ * The era a request is answered in (basic/versioning.md): `modern`, statelessly, under the revision its header and its
+ * `_meta` state; or `legacy`, as an `initialize` handshake negotiated it, which a header of a legacy revision, or none,
+ * as an `initialize` itself sends, states.
+ */
+type Era = "modern" | "legacy"
+
+/** What a request's MCP-Protocol-Version header states: its era, or a revision the door does not speak. */
+type StatedRevision =
+	| { readonly kind: "spoken"; readonly era: Era }
+	| { readonly kind: "unsupported"; readonly requested: string }
+
+/** The revision a request's MCP-Protocol-Version header states (StatedRevision). */
+const statedRevision = (request: Request): StatedRevision => {
+	const stated = request.headers.get("mcp-protocol-version")
+	if (stated === null || Arr.contains<string>(legacyRevisions, stated)) {
+		return { kind: "spoken", era: "legacy" }
+	}
+	return stated === modernRevision
+		? { kind: "spoken", era: "modern" }
+		: { kind: "unsupported", requested: stated }
+}
 
 /** mcpHandler's config: the served login its door serves, the catalogue generate wrote beside its served file, and each call's bound. */
 export interface McpConfig<L extends AnyLogin> {
@@ -113,7 +147,10 @@ interface DoorProgram {
 	readonly slots: SlotEncoders
 }
 
-/** A door, built: its catalogue, its role as its layer holds it, its admission read, its tools' programs, and its version. */
+/**
+ * A door, built: its catalogue, its role as its layer holds it, its admission read, its tools' programs, its version,
+ * and the answers it gives every call of a method whose answer is its catalogue's alone, each frozen once per era.
+ */
 interface Door {
 	readonly catalogue: McpCatalogue
 	readonly held: HeldRole
@@ -122,6 +159,13 @@ interface Door {
 	readonly programs: ReadonlyMap<string, DoorProgram>
 	readonly version: string
 	readonly sla: Sla
+	readonly frozen: { readonly [E in Era]: FrozenAnswers }
+}
+
+/** The answers of the methods a door answers from its catalogue alone, in one era (Door `frozen`). */
+interface FrozenAnswers {
+	readonly toolsList: Answered
+	readonly resourcesList: Answered
 }
 
 const refused = (fault: McpConfigFault): McpConfigRefused => new McpConfigRefused({ fault })
@@ -206,14 +250,29 @@ const doorOf = (
 		for (const [name, digest] of listed) {
 			programs.set(name, yield* programOf(name, digest))
 		}
+		const version = sha256Hex(wellFormed(jsonText(trusted<WireJson>(catalogue))))
+		const frozenIn = (era: Era): FrozenAnswers => ({
+			toolsList: Result.succeed(
+				finished(era, catalogue, version, "cacheable", { tools: catalogue.tools })
+			),
+			resourcesList:
+				catalogue.resources.kind === "none"
+					? noMethod("resources/list")
+					: Result.succeed(
+							finished(era, catalogue, version, "cacheable", {
+								resources: Arr.map(catalogue.resources.items, ({ text: _, ...shown }) => shown)
+							})
+						)
+		})
 		return {
 			catalogue,
 			held,
 			verify: (token) => verified(verify, token),
 			admission,
 			programs,
-			version: sha256Hex(wellFormed(jsonText(trusted<WireJson>(catalogue)))),
-			sla
+			version,
+			sla,
+			frozen: { modern: frozenIn("modern"), legacy: frozenIn("legacy") }
 		}
 	})
 }
@@ -351,21 +410,68 @@ const wireInputOf = (member: LoadedMember, args: unknown): unknown => {
 	}
 }
 
+/** A JSON-RPC error the door answers: its code, its message and its data. */
+interface RpcError {
+	readonly code: number
+	readonly message: string
+	readonly data: unknown
+}
+
 /** What a request's method answers: its result, or a JSON-RPC error. */
-type Answered = Result.Result<
-	unknown,
-	{ readonly code: number; readonly message: string; readonly data: unknown }
->
+type Answered = Result.Result<unknown, RpcError>
 
 const rpcError = (code: number, message: string, data: unknown): Answered =>
 	Result.fail({ code, message, data })
+
+/** The error of a method the door does not answer (-32601). */
+const noMethod = (method: string): Answered => rpcError(-32601, `no method ${method}`, null)
+
+/**
+ * The HTTP status of a JSON-RPC error answered in `era` (streamable-http.md): 400 for a header the body does not match
+ * (-32020) or a revision the door does not speak (-32022); 404 for a method it does not answer in the modern era
+ * (-32601), which a legacy server's 404 is told from by its body; 200 for any other.
+ */
+const errorStatus = (era: Era, code: number): number =>
+	code === -32020 || code === -32022 ? 400 : code === -32601 && era === "modern" ? 404 : 200
+
+/**
+ * The result of a method as `era` states it: a legacy result as it is; a modern one complete (`resultType`), naming the
+ * server in its `_meta`, and, where its method's result is cacheable (server/utilities/caching.md), stating no
+ * freshness (`ttlMs` 0: the catalogue changes with its deployment, which the door cannot foresee) and a private scope
+ * (every answer is behind the door's admission, which no shared cache holds).
+ */
+const finished = (
+	era: Era,
+	catalogue: McpCatalogue,
+	version: string,
+	cache: "cacheable" | "uncached",
+	result: Readonly<Record<string, unknown>>
+): Readonly<Record<string, unknown>> => {
+	switch (era) {
+		case "legacy":
+			return result
+		case "modern":
+			return {
+				...result,
+				resultType: "complete",
+				...(cache === "cacheable" ? { ttlMs: 0, cacheScope: "private" } : {}),
+				_meta: {
+					"io.modelcontextprotocol/serverInfo": {
+						name: catalogue.login,
+						title: catalogue.server.title,
+						version
+					}
+				}
+			}
+	}
+}
 
 /**
  * A tool's CallError as its result states it to the agent (isError): its kind, whether it may be repeated, and its
  * payload but its message, which is the server's report and never the agent's; null for a kind that is the server's own
  * fault, which answers a JSON-RPC internal error naming its kind alone.
  */
-const toolErrorOf = (error: CallError, slots: SlotEncoders): Answered => {
+const toolErrorOf = (error: CallError, slots: SlotEncoders): ToolAnswered => {
 	switch (error._tag) {
 		case "input":
 		case "paramRejected":
@@ -391,12 +497,19 @@ const toolErrorOf = (error: CallError, slots: SlotEncoders): Answered => {
 		case "stale":
 		case "tokenExpired":
 		case "tokenRefused":
-			return rpcError(-32603, "the server failed the call", { kind: error._tag })
+			return Result.fail({
+				code: -32603,
+				message: "the server failed the call",
+				data: { kind: error._tag }
+			})
 	}
 }
 
+/** A tool's result, or a JSON-RPC error: what a `tools/call` answers before its era finishes it. */
+type ToolAnswered = Result.Result<Readonly<Record<string, unknown>>, RpcError>
+
 /** A successful tool result: its answer as structured content and as its JSON text. */
-const toolResult = (answer: WireJson): Answered =>
+const toolResult = (answer: WireJson): ToolAnswered =>
 	Result.succeed({
 		content: [{ type: "text", text: jsonText(answer) }],
 		structuredContent: answer
@@ -418,71 +531,97 @@ const paramsOf = (
 ): Option.Option<Readonly<Record<string, unknown>>> =>
 	"params" in message ? recordOf(message["params"]) : Option.some({})
 
-/** The answer of one JSON-RPC request of an admitted session, `ctx` its Db's context. */
+/** The answer of one JSON-RPC request of an admitted session in `era`, `ctx` its Db's context. */
 const answerOf = (
 	door: Door,
+	era: Era,
 	ctx: ServedDbContext,
 	method: string,
 	params: Readonly<Record<string, unknown>>
 ): Effect.Effect<Answered> => {
 	const catalogue = door.catalogue
-	switch (method) {
-		case "initialize": {
-			const asked = params["protocolVersion"]
-			const revision = Arr.findFirst(revisions, (r) => r === asked).pipe(
-				Option.getOrElse(() => revisions[0])
-			)
-			return Effect.succeed(
-				Result.succeed({
-					protocolVersion: revision,
-					capabilities: {
-						tools: { listChanged: false },
-						...(catalogue.resources.kind === "listed" ? { resources: { listChanged: false } } : {})
-					},
-					serverInfo: {
-						name: catalogue.login,
-						title: catalogue.server.title,
-						version: door.version
-					},
-					instructions: catalogue.server.instructions
-				})
-			)
-		}
-		case "ping":
-			return Effect.succeed(Result.succeed({}))
-		case "tools/list":
-			return Effect.succeed(Result.succeed({ tools: catalogue.tools }))
-		case "resources/list":
-			return Effect.succeed(
-				catalogue.resources.kind === "none"
-					? rpcError(-32601, `no method ${method}`, null)
-					: Result.succeed({
-							resources: Arr.map(catalogue.resources.items, ({ text: _, ...listed }) => listed)
+	const done = (cache: "cacheable" | "uncached", result: Readonly<Record<string, unknown>>) =>
+		Result.succeed(finished(era, catalogue, door.version, cache, result))
+	const capabilities = {
+		tools: { listChanged: false },
+		...(catalogue.resources.kind === "listed" ? { resources: { listChanged: false } } : {})
+	}
+	const shared = (): Effect.Effect<Answered> => {
+		switch (method) {
+			case "tools/list":
+				return Effect.succeed(door.frozen[era].toolsList)
+			case "resources/list":
+				return Effect.succeed(door.frozen[era].resourcesList)
+			case "resources/read": {
+				const uri = params["uri"]
+				const found =
+					catalogue.resources.kind === "none"
+						? Option.none()
+						: Arr.findFirst(catalogue.resources.items, (r) => r.uri === uri)
+				return Effect.succeed(
+					found.pipe(
+						Option.match({
+							onNone: () =>
+								rpcError(era === "modern" ? -32602 : -32002, "no resource of that uri", {
+									uri: typeof uri === "string" ? uri : null
+								}),
+							onSome: (r) =>
+								done("cacheable", {
+									contents: [{ uri: r.uri, mimeType: r.mimeType, text: r.text }]
+								})
 						})
-			)
-		case "resources/read": {
-			const uri = params["uri"]
-			const found =
-				catalogue.resources.kind === "none"
-					? Option.none()
-					: Arr.findFirst(catalogue.resources.items, (r) => r.uri === uri)
-			return Effect.succeed(
-				found.pipe(
-					Option.match({
-						onNone: () =>
-							rpcError(-32002, "no resource of that uri", {
-								uri: typeof uri === "string" ? uri : null
-							}),
-						onSome: (r) =>
-							Result.succeed({ contents: [{ uri: r.uri, mimeType: r.mimeType, text: r.text }] })
-					})
+					)
 				)
-			)
+			}
+			case "tools/call":
+				return toolCall(door, ctx, params).pipe(
+					Effect.map(
+						Result.map((result) => finished(era, catalogue, door.version, "uncached", result))
+					)
+				)
+			default:
+				return Effect.succeed(noMethod(method))
 		}
-		case "tools/call":
-			return toolCall(door, ctx, params)
-		default:
-			return Effect.succeed(rpcError(-32601, `no method ${method}`, null))
+	}
+	switch (era) {
+		case "legacy":
+			switch (method) {
+				case "initialize": {
+					const asked = params["protocolVersion"]
+					const revision = Arr.findFirst(legacyRevisions, (r) => r === asked).pipe(
+						Option.getOrElse(() => legacyRevisions[0])
+					)
+					return Effect.succeed(
+						Result.succeed({
+							protocolVersion: revision,
+							capabilities,
+							serverInfo: {
+								name: catalogue.login,
+								title: catalogue.server.title,
+								version: door.version
+							},
+							instructions: catalogue.server.instructions
+						})
+					)
+				}
+				case "ping":
+					return Effect.succeed(Result.succeed({}))
+				default:
+					return shared()
+			}
+		case "modern":
+			switch (method) {
+				case "server/discover":
+					return Effect.succeed(
+						done("cacheable", {
+							supportedVersions: supportedRevisions,
+							capabilities,
+							instructions: catalogue.server.instructions
+						})
+					)
+				default:
+					return shared()
+			}
 	}
 }
 
@@ -491,7 +630,7 @@ const toolCall = (
 	door: Door,
 	ctx: ServedDbContext,
 	params: Readonly<Record<string, unknown>>
-): Effect.Effect<Answered> => {
+): Effect.Effect<ToolAnswered> => {
 	const name = params["name"]
 	const args: unknown = "arguments" in params ? params["arguments"] : {}
 	if (name === readResourceTool) {
@@ -501,7 +640,12 @@ const toolCall = (
 		return Effect.succeed(
 			named.pipe(
 				Option.match({
-					onNone: () => rpcError(-32602, "read_resource names no resource this server lists", null),
+					onNone: (): ToolAnswered =>
+						Result.fail({
+							code: -32602,
+							message: "read_resource names no resource this server lists",
+							data: null
+						}),
 					onSome: (r) => toolResult({ name: r.name, mimeType: r.mimeType, text: r.text })
 				})
 			)
@@ -509,7 +653,9 @@ const toolCall = (
 	}
 	const program = typeof name === "string" ? door.programs.get(name) : undefined
 	if (program === undefined) {
-		return Effect.succeed(rpcError(-32602, "no tool of that name", null))
+		return Effect.succeed(
+			Result.fail({ code: -32602, message: "no tool of that name", data: null })
+		)
 	}
 	const { member, slots } = program
 	const input = toResult(parseInput(member.wire.member.input, wireInputOf(member, args)))
@@ -596,10 +742,13 @@ const admitted = (door: Door, request: Request): Effect.Effect<ServedDbContext, 
 			: yield* Effect.fail<DoorRefusal>({ kind: "forbidden" })
 	})
 
-/** The JSON-RPC response of a request's id and its answer, every member of which is JSON data the door made or read. */
-const rpcResponse = (id: unknown, answered: Answered): Response =>
+/**
+ * The JSON-RPC response of a request's id and its answer in `era`, every member of which is JSON data the door made or
+ * read, its status its error's (errorStatus), 200 for a result.
+ */
+const rpcResponse = (era: Era, id: unknown, answered: Answered): Response =>
 	jsonResponse(
-		200,
+		Result.isFailure(answered) ? errorStatus(era, answered.failure.code) : 200,
 		trusted<WireJson>(
 			answered.pipe(
 				Result.match({
@@ -610,54 +759,119 @@ const rpcResponse = (id: unknown, answered: Answered): Response =>
 		)
 	)
 
-/** An admitted session's message, its body read: a request answered, a notification or response accepted, or refused. */
+/** A header's value as its sender wrote it (streamable-http.md Value Encoding): its Base64 sentinel decoded, none where it decodes to no UTF-8. */
+const headerValue = (value: string): Option.Option<string> => {
+	const open = "=?base64?"
+	const close = "?="
+	if (!Str.startsWith(open)(value) || !Str.endsWith(close)(value)) {
+		return Option.some(value)
+	}
+	const bytes = base64Bytes(Str.slice(open.length, value.length - close.length)(value))
+	return bytes === undefined ? Option.none() : Option.fromUndefinedOr(utf8Text(bytes))
+}
+
+/** The methods whose request names its target in an Mcp-Name header (streamable-http.md Standard Request Headers): by its params' member. */
+const namedBy: Readonly<Record<string, string>> = {
+	"tools/call": "name",
+	"resources/read": "uri",
+	"prompts/get": "name"
+}
+
+/**
+ * Whether a modern request's headers state what its body does (streamable-http.md Server Validation): its `_meta`'s
+ * revision the modern one its MCP-Protocol-Version header states, its Mcp-Method its method, and its Mcp-Name, where its
+ * method names a target, the target its params name, after its encoding is read.
+ */
+const headersMatch = (
+	request: Request,
+	method: string,
+	params: Readonly<Record<string, unknown>>
+): boolean => {
+	const target = namedBy[method]
+	const name = request.headers.get("mcp-name")
+	return (
+		Option.exists(
+			recordOf(params["_meta"]),
+			(meta) => meta["io.modelcontextprotocol/protocolVersion"] === modernRevision
+		) &&
+		request.headers.get("mcp-method") === method &&
+		(target === undefined ||
+			(name !== null && Option.exists(headerValue(name), (stated) => stated === params[target])))
+	)
+}
+
+/**
+ * An admitted session's message, its body read: refused where its header states a revision the door does not speak
+ * (400, -32022, naming the revisions it does); a request answered in its era, a modern one refused where its headers do
+ * not state what its body does (400, -32020); a notification or a response accepted (202).
+ */
 const messageResponse = (
 	door: Door,
 	ctx: ServedDbContext,
+	request: Request,
 	json: unknown
 ): Effect.Effect<Response> => {
 	if (!Predicate.isObject(json) || Arr.isArray(json) || json["jsonrpc"] !== "2.0") {
-		return Effect.succeed(rpcResponse(null, rpcError(-32600, "no JSON-RPC 2.0 message", null)))
+		return Effect.succeed(
+			rpcResponse("legacy", null, rpcError(-32600, "no JSON-RPC 2.0 message", null))
+		)
 	}
 	const message: Readonly<Record<string, unknown>> = json
 	const method = message["method"]
 	const id = message["id"]
-	if (typeof method !== "string") {
-		return Effect.succeed(emptyResponse(202, {}))
+	const stated = statedRevision(request)
+	if (stated.kind === "unsupported") {
+		return Effect.succeed(
+			rpcResponse(
+				"modern",
+				typeof id === "string" || typeof id === "number" ? id : null,
+				rpcError(-32022, "Unsupported protocol version", {
+					supported: supportedRevisions,
+					requested: stated.requested
+				})
+			)
+		)
 	}
-	if (id === undefined) {
+	const era = stated.era
+	if (typeof method !== "string" || id === undefined) {
 		return Effect.succeed(emptyResponse(202, {}))
 	}
 	if (typeof id !== "string" && typeof id !== "number") {
-		return Effect.succeed(rpcResponse(null, rpcError(-32600, "an id is a text or a number", null)))
+		return Effect.succeed(
+			rpcResponse(era, null, rpcError(-32600, "an id is a text or a number", null))
+		)
 	}
 	return Option.match(paramsOf(message), {
-		onNone: () => Effect.succeed(rpcResponse(id, rpcError(-32602, "params is an object", null))),
+		onNone: () =>
+			Effect.succeed(rpcResponse(era, id, rpcError(-32602, "params is an object", null))),
 		onSome: (params) =>
-			Effect.map(answerOf(door, ctx, method, params), (answered) => rpcResponse(id, answered))
+			era === "modern" && !headersMatch(request, method, params)
+				? Effect.succeed(
+						rpcResponse(
+							era,
+							id,
+							rpcError(-32020, "the request's headers do not state what its body does", null)
+						)
+					)
+				: Effect.map(answerOf(door, era, ctx, method, params), (answered) =>
+						rpcResponse(era, id, answered)
+					)
 	})
 }
 
 /** The door's answer to a POST at its resource's path. */
 const postResponse = (door: Door, request: Request): Effect.Effect<Response> =>
 	Effect.gen(function* () {
-		const revision = request.headers.get("mcp-protocol-version")
-		if (
-			request.headers.has("mcp-session-id") ||
-			(revision !== null && !Arr.contains<string>(revisions, revision))
-		) {
-			return emptyResponse(400, {})
-		}
 		const ctx = yield* admitted(door, request)
 		const body = yield* bodyJson(ctx, request).pipe(
 			Effect.mapError((): DoorRefusal | "unread" => "unread")
 		)
-		return yield* messageResponse(door, body.ctx, body.json)
+		return yield* messageResponse(door, body.ctx, request, body.json)
 	}).pipe(
 		Effect.catch((refusal) =>
 			Effect.succeed(
 				refusal === "unread"
-					? rpcResponse(null, rpcError(-32700, "the body is no JSON text", null))
+					? rpcResponse("legacy", null, rpcError(-32700, "the body is no JSON text", null))
 					: refusalResponse(door.catalogue.resource, refusal)
 			)
 		)
@@ -681,10 +895,15 @@ const metadataResponse = (resource: CatalogueProtected): Response =>
  * naming the metadata and the scopes); the token is verified once, by the layer's verify, and its registered claims held
  * to the resource (iss, aud, exp, nbf, scope: 401 invalid_token, or 403 insufficient_scope); the Db is opened over the
  * payload verified, and the admission read run (no row: 403; the verifier or the database unavailable: 503). Only then
- * is its body read, a JSON-RPC message: `initialize` (the client's revision where the door speaks it, else its newest),
- * `ping`, `tools/list` (the catalogue's tools as generate wrote them), `tools/call` (read_resource, or a program's call
- * by its member's `once` under the config's sla), `resources/list` and `resources/read`; a notification or a response is
- * accepted (202). No session is kept: a request naming one, or a revision the door does not speak, is refused (400).
+ * is its body read, a JSON-RPC message, answered in the era its MCP-Protocol-Version header states (basic/versioning.md;
+ * a revision it does not speak 400, -32022, naming those it does). A modern request (2026-07-28) is answered
+ * statelessly once its headers state what its body does (its `_meta`'s revision, Mcp-Method, Mcp-Name; else 400,
+ * -32020): `server/discover`, `tools/list` (the catalogue's tools as generate wrote them), `tools/call`, `resources/list`
+ * and `resources/read`, each result complete and naming the server, a cacheable one private and of no freshness, a
+ * method it does not answer 404. A legacy request (2025-11-25, 2025-06-18, or no header, as `initialize` sends) is
+ * answered as before them: `initialize` (the client's revision where the door speaks it, else its newest legacy one),
+ * `ping`, and the same methods. `tools/call` is read_resource, or a program's call by its member's `once` under the
+ * config's sla. A notification or a response is accepted (202). No session is kept, and a session id is ignored.
  *
  * The config is read once, when the handler is built: the catalogue must be the one generate wrote beside the login's
  * served file (McpConfigRefused `paired`), as the version the door states is its digest.
