@@ -96,6 +96,7 @@ import {
 } from "#compiler/lower/shapes/page/driver.ts"
 import {
 	drivenRows,
+	gatedRows,
 	pagedRows,
 	positionedGroupRows,
 	retainedGroupRows
@@ -149,7 +150,21 @@ import type {
 	OrderItem,
 	Select
 } from "#compiler/sql/ast.ts"
-import { binary, keyedSet, select, unitRow } from "#compiler/sql/build.ts"
+import {
+	binary,
+	call,
+	cast,
+	col,
+	keyedSet,
+	lit,
+	provedCore,
+	select,
+	subquery,
+	table,
+	target,
+	types,
+	unitRow
+} from "#compiler/sql/build.ts"
 import { type Emitting, sentText } from "#compiler/sql/emit.ts"
 
 /**
@@ -745,6 +760,38 @@ const driverValues = (
 }
 
 /**
+ * The rows a gated window's walk reads of its driver for a window reaching `reach` rows of D (rows.ts gatedRows):
+ * B = ⌈√(reach · N)⌉, N the driver's table's rows as PostgreSQL last counted them (pg_class `reltuples`, read at the
+ * call), none (0) where it never counted them (-1). Where the walk's first B rows fill the window, it reads at most B;
+ * where they do not, the filter keeps fewer than reach / B of the driver's rows, so D as it stands reads at most
+ * reach · N / B = B rows of its equality's, its share of N: neither arm reads more than about √(reach · N), against the
+ * walk's N alone or the equality's N alone. N places the gate and decides no row: the window is exact at every B
+ * (gatedRows), 0 and N included.
+ */
+const walkBudget = (cx: LowerContext, base: NodeOf<"Base">, reach: Expr): Expr =>
+	subquery(cx.inSublink(), () => {
+		const alias = cx.relationAlias({ kind: "node", node: base.id })
+		const counted: Expr = {
+			kind: "greatest",
+			args: [cast(col(alias, "reltuples"), types.double), lit.float(0, types.double)]
+		}
+		const budget = call("ceil", [call("sqrt", [binary("*", cast(reach, types.double), counted)])])
+		return select(
+			provedCore(
+				"keyed",
+				[target(cast(budget, types.bigint))],
+				[table("pg_catalog", "pg_class", alias)],
+				[
+					binary("=", col(alias, "oid"), {
+						kind: "regclass",
+						relation: cx.names.relation(base.relation)
+					})
+				]
+			)
+		)
+	})
+
+/**
  * One window variant's program, its page placeholders those `slotsOf` allocates into its parameter list: a plain
  * window's size, an anchored one's size and boundaries, a positioned one's size and offset.
  */
@@ -804,6 +851,31 @@ const requestProgram = <F extends PageFill, S, P>(
 						driver.key.map((column) => ({ column, value: equalTo(columnIn(keys, column)) })),
 						{ kind: "node", node: driver.rows.id }
 					)
+			})
+		}
+		if (window.kind === "gated" && sources.length === 1) {
+			const driver = window.driver
+			return gatedRows(lowering, {
+				driver: (within) => driverRows(within, driver, new Map()),
+				driverHeading: driverHeading(driver),
+				stands: source.rel,
+				heading: source.heading,
+				origin,
+				start,
+				bounds: driverBounds(driver),
+				direction,
+				order,
+				limit,
+				rows: (keys) =>
+					readPerDrivingRow(
+						lowering,
+						emptyEnv,
+						driver.rows,
+						driver.key.map((column) => ({ column, value: equalTo(columnIn(keys, column)) })),
+						{ kind: "node", node: driver.rows.id }
+					),
+				driverSpelled: driver.columns.flatMap((c) => (c.spelled === "driver" ? [c.heading] : [])),
+				budget: (reach) => walkBudget(lowering, driver.base, reach)
 			})
 		}
 		/**

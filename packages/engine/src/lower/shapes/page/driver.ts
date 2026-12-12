@@ -264,6 +264,13 @@ interface Spine {
 	readonly ranges: ReadonlyArray<ColumnRange>
 	readonly tests: ReadonlyArray<Tested>
 	readonly kept: ReadonlyArray<ScalarExpr>
+	/**
+	 * The nodes on the spine rule (ii) cannot read, each of which only drops D's rows or adds a column beside the
+	 * region's: a filter of a conjunct that is no fixing or comparison of the region's columns to a statement value, an
+	 * existence test of a column the region does not read, a mark of an existence test. A driver's rule refuses each; a
+	 * gate's reads past them (`windowGate`), since D's rows then meet each driver row at most once.
+	 */
+	readonly opaque: ReadonlyArray<NodeId>
 }
 
 /** The end a comparison's function states of its left operand: `<` and `<=` an upper end, `>` and `>=` a lower one. */
@@ -311,9 +318,8 @@ const regionColumn = (spine: Spine, name: FieldName): FieldName | undefined => {
 
 /**
  * The spine from `node` down to its region (see the header): its attachments' parents, projections by column or by
- * value, filters each conjunct of which fixes a column to a statement value or reads statement values alone, and
- * existence tests, their left sides kept; none where another node stands between, a filter fixes a column the region
- * does not read, or a test tests one.
+ * value, filters, existence tests and marks, their left sides kept, each node rule (ii) cannot read recorded (Spine
+ * `opaque`); none where another node stands between.
  */
 const spineOf = (node: RelNode): Spine | undefined => {
 	switch (node.kind) {
@@ -350,7 +356,7 @@ const spineOf = (node: RelNode): Spine | undefined => {
 			const plain =
 				conjuncts(node.pred).filter((e) => !readsNoRelation(e)).length ===
 				fixings.length + ranges.length
-			if (below === undefined || !plain) {
+			if (below === undefined) {
 				return undefined
 			}
 			const mapped = fixings.flatMap((f) => {
@@ -361,14 +367,14 @@ const spineOf = (node: RelNode): Spine | undefined => {
 				const column = regionColumn(below, r.column)
 				return column === undefined ? [] : [{ ...r, column }]
 			})
-			return mapped.length === fixings.length && compared.length === ranges.length
-				? {
-						...below,
-						fixings: [...below.fixings, ...mapped],
-						ranges: [...below.ranges, ...compared],
-						kept: node.input === below.region ? conjuncts(node.pred) : below.kept
-					}
-				: undefined
+			const read = plain && mapped.length === fixings.length && compared.length === ranges.length
+			return {
+				...below,
+				fixings: [...below.fixings, ...mapped],
+				ranges: [...below.ranges, ...compared],
+				kept: node.input === below.region ? conjuncts(node.pred) : below.kept,
+				opaque: read ? below.opaque : [...below.opaque, node.id]
+			}
 		}
 		case "SemiJoin":
 		case "AntiJoin": {
@@ -382,13 +388,23 @@ const spineOf = (node: RelNode): Spine | undefined => {
 				return column === undefined ? [] : [column]
 			})
 			if (columns.length !== reads.length) {
-				return undefined
+				return { ...below, opaque: [...below.opaque, node.id] }
 			}
 			const pairs = onlyPairsOf(node.on, node.left.id, node.right.id)?.flatMap((p) => {
 				const column = regionColumn(below, p.left)
 				return column === undefined ? [] : [{ region: column, right: p.right }]
 			})
 			return { ...below, tests: [...below.tests, { node, columns, pairs }] }
+		}
+		case "MarkJoin": {
+			const below = spineOf(node.left)
+			return below === undefined
+				? undefined
+				: {
+						...below,
+						column: (name) => (name === node.mark ? undefined : below.column(name)),
+						opaque: [...below.opaque, node.id]
+					}
 		}
 		case "MatchRegion": {
 			if (node.correlated.length > 0) {
@@ -401,7 +417,8 @@ const spineOf = (node: RelNode): Spine | undefined => {
 				fixings: [],
 				ranges: [],
 				tests: [],
-				kept: []
+				kept: [],
+				opaque: []
 			}
 		}
 		case "Base":
@@ -409,7 +426,6 @@ const spineOf = (node: RelNode): Spine | undefined => {
 		case "Context":
 		case "InputSet":
 		case "Delta":
-		case "MarkJoin":
 		case "Step":
 		case "Take":
 		case "Group":
@@ -450,7 +466,12 @@ const testedValues = (test: Tested): TestedValues | undefined => {
 		return undefined
 	}
 	const right = spineOf(test.node.right)
-	if (right === undefined || right.ranges.length > 0 || right.tests.length > 0) {
+	if (
+		right === undefined ||
+		right.ranges.length > 0 ||
+		right.tests.length > 0 ||
+		right.opaque.length > 0
+	) {
 		return undefined
 	}
 	const pairs = test.pairs.flatMap((p) => {
@@ -590,18 +611,19 @@ const guards = (
 	})
 
 /**
- * The driver of a window over the ordered result `root` in `order` (see the header), the first occurrence of D's region
- * in occurrence order that meets the rule; none where no occurrence does or D is no region under its spine.
+ * The window of the ordered result `root` in `order` (PageWindow): driven by the first occurrence of D's region, in
+ * occurrence order, that meets the driver's rule (see the header); else gated by the first that meets the gate's
+ * (`gateAt`); else as it stands, where none does or D is no region under its spine.
  */
-export const windowDriver = (
+export const pageWindowOf = (
 	root: NodeOf<"OrderedResult">,
 	order: CompletedOrder,
 	facts: DriverFacts
-): WindowDriver | undefined => {
+): PageWindow => {
 	const { rows, reader } = rowsOf(root.input, root)
 	const spine = spineOf(rows)
 	if (spine === undefined) {
-		return undefined
+		return asItStands
 	}
 	const { region } = spine
 	const classOf = regionVarClasses(region)
@@ -627,7 +649,79 @@ export const windowDriver = (
 			return k === undefined ? [] : [[k, f.value] as const]
 		})
 	)
-	if (filterFixed.size !== spine.fixings.length) {
+	const stored = region.occurrences.flatMap((o) => {
+		const source = o.source
+		return source.kind !== "Base" || source.relationKind === "world" ? [] : [{ o, source }]
+	})
+	const walks = stored.flatMap(({ o, source }) => {
+		const walk = walkAt(region, o, source, classOf, order, headingClass, filterFixed, facts)
+		return walk === undefined ? [] : [{ o, source, walk }]
+	})
+	const driven = drivenWindow(
+		spine,
+		region,
+		classOf,
+		classAt,
+		headingClass,
+		filterFixed,
+		walks,
+		facts
+	)
+	if (driven !== undefined) {
+		return { kind: "driven", driver: { ...driven, rows, reader } }
+	}
+	const gated = walks.find(({ o, walk }) => drives(spine, o, classOf, walk, filterFixed))
+	return gated === undefined
+		? asItStands
+		: {
+				kind: "gated",
+				driver: {
+					base: gated.source,
+					occurrence: gated.o.id,
+					columns: gated.walk.columns,
+					key: gated.walk.key,
+					prefix: gated.walk.keyed.map((p) => p.column),
+					values: {
+						points: gated.walk.keyed,
+						region,
+						steps: [],
+						read: [],
+						restriction: [],
+						kept: []
+					},
+					interval: { lower: openEnd, upper: openEnd },
+					unitBound: unitDetermined(
+						gated.source,
+						new Set(gated.walk.keyed.map((p) => p.column)),
+						facts
+					),
+					grounds: gated.walk.grounds,
+					rows,
+					reader
+				}
+			}
+}
+
+/**
+ * The first walk (`walkAt`) that meets the driver's rule (see the header): every node on the spine one rule (ii) reads
+ * (Spine `opaque`), at most the value set's existence test among the tests of columns no guard binds, every comparison
+ * of the region's columns, and the chain from the driver (rule (i)) and from the call's values (rule (ii)).
+ */
+const drivenWindow = (
+	spine: Spine,
+	region: NodeOf<"MatchRegion">,
+	classOf: (v: VarDecl) => VarId,
+	classAt: (column: FieldName) => VarId | undefined,
+	headingClass: ReadonlyMap<FieldName, VarId | "value">,
+	filterFixed: ReadonlyMap<VarId, ScalarExpr>,
+	walks: ReadonlyArray<{
+		readonly o: Occurrence
+		readonly source: NodeOf<"Base">
+		readonly walk: Walk
+	}>,
+	facts: DriverFacts
+): Omit<WindowDriver, "rows" | "reader"> | undefined => {
+	if (spine.opaque.length > 0 || filterFixed.size !== spine.fixings.length) {
 		return undefined
 	}
 	/** D's heading's classes, which no guard binds. */
@@ -656,30 +750,24 @@ export const windowDriver = (
 	if (ranges.length !== spine.ranges.length) {
 		return undefined
 	}
-	for (const o of region.occurrences) {
-		const source = o.source
-		if (source.kind !== "Base" || source.relationKind === "world") {
-			continue
-		}
-		const driver = driverAt(
-			region,
-			o,
-			source,
-			classOf,
-			order,
-			headingClass,
-			filterFixed,
-			ranges,
-			guard,
-			tested,
-			spine.kept,
-			facts
-		)
-		if (driver !== undefined) {
-			return { ...driver, rows, reader }
-		}
-	}
-	return undefined
+	return walks
+		.flatMap(({ o, source, walk }) => {
+			const driver = driverAt(
+				region,
+				o,
+				source,
+				classOf,
+				walk,
+				filterFixed,
+				ranges,
+				guard,
+				tested,
+				spine.kept,
+				facts
+			)
+			return driver === undefined ? [] : [driver]
+		})
+		.at(0)
 }
 
 /** D: the ordered result's rows under its attachments, which each attachment of the page reads, and the node over it. */
@@ -689,8 +777,29 @@ const rowsOf = (
 ): { readonly rows: RelNode; readonly reader: RelNode } =>
 	node.kind === "Attach" ? rowsOf(node.parent, node) : { rows: node, reader: over }
 
-/** The window's driver at occurrence `o` of `source`, where it meets the rule (see the header). */
-const driverAt = (
+/**
+ * A walk of an occurrence R of D's region in the page's order, the part of the rule that holds of R alone: F_R, the
+ * call's values of its columns (`points`); rule (iii), every column of O one of R's (`columns`, the order's first); rule
+ * (iv), a key of R among the columns D's heading holds or F_R fixes, its free columns D's (`key`). Where it holds, two
+ * rows of D at one row of R agree on O, which is total over D, so are one: each row of R meets at most one row of D,
+ * and that row orders as R's row does (the header's proof of h, which needs neither rule (i) nor (ii)).
+ */
+interface Walk {
+	readonly columnOf: ReadonlyMap<VarId, FieldName>
+	readonly fixedValue: ReadonlyMap<VarId, ScalarExpr>
+	readonly points: ReadonlyArray<{ readonly column: FieldName; readonly value: ScalarExpr }>
+	readonly ordered: NonEmptyReadonlyArray<DriverColumn>
+	readonly columns: NonEmptyReadonlyArray<DriverColumn>
+	readonly key: ReadonlyArray<FieldName>
+	/** The key's columns the call leaves free, the walk's own: those D's heading holds (`key`). */
+	readonly free: ReadonlyArray<FieldName>
+	/** The points of the key's columns, the rest of its key D's (`key`): what a gated window's walk is read at. */
+	readonly keyed: ReadonlyArray<{ readonly column: FieldName; readonly value: ScalarExpr }>
+	readonly grounds: Grounds
+}
+
+/** The walk of occurrence `o` of `source` (Walk), none where rule (iii) or (iv) fails of it. */
+const walkAt = (
 	region: NodeOf<"MatchRegion">,
 	o: Occurrence,
 	source: NodeOf<"Base">,
@@ -698,12 +807,8 @@ const driverAt = (
 	order: CompletedOrder,
 	headingClass: ReadonlyMap<FieldName, VarId | "value">,
 	filterFixed: ReadonlyMap<VarId, ScalarExpr>,
-	ranges: ReadonlyArray<ColumnRange & { readonly class: VarId }>,
-	guard: ReadonlySet<Occurrence>,
-	tested: TestedValues | undefined,
-	kept: ReadonlyArray<ScalarExpr>,
 	facts: DriverFacts
-): Omit<WindowDriver, "rows" | "reader"> | undefined => {
+): Walk | undefined => {
 	/** The driver's column of each class it binds; a class it binds twice equates two of its columns, a filter. */
 	const columnOf = new Map<VarId, FieldName>()
 	for (const b of o.bindings) {
@@ -735,34 +840,6 @@ const driverAt = (
 			.map((c) => ({ column: c.column, value: c.expr }))
 	]
 	const pointColumns = new Set(points.map((f) => f.column))
-	const after = chainFrom(region, o, classOf, fixedValue, guard, facts)
-	const values = valueChain(
-		region,
-		o,
-		after.reached,
-		guard,
-		classOf,
-		columnOf,
-		fixedValue,
-		tested,
-		kept
-	)
-	if (values === undefined) {
-		return undefined
-	}
-	/**
-	 * Rule (ii): each class a filter fixes is the driver's, or a class the value set's chain reads from the call, of D's
-	 * region where P is its occurrences.
-	 */
-	const chained = new Set(
-		values.region === region
-			? values.steps.flatMap((step) => step.occurrence.bindings.map((b) => classOf(b.var)))
-			: []
-	)
-	if (![...filterFixed.keys()].every((k) => columnOf.has(k) || chained.has(k))) {
-		return undefined
-	}
-	const prefix = [...pointColumns, ...values.read.map((r) => r.column)]
 	/** The driver's column `column`, bound by `binding`, as D's heading column `heading` (DriverColumn). */
 	const driverColumn = (heading: FieldName, column: FieldName, binding: VarDecl): DriverColumn => {
 		const stored = storedClassType(region, binding)
@@ -798,14 +875,6 @@ const driverAt = (
 		}
 		ordered.push(driverColumn(key.column, binding.column, binding.var))
 	}
-	const interval = intervalOf(
-		ranges,
-		ordered.find((c) => !prefix.includes(c.column)),
-		columnOf
-	)
-	if (interval === undefined) {
-		return undefined
-	}
 	/** Rule (iv): a key of the driver among the columns D's heading holds or F_R fixes. */
 	const held = source.heading.flatMap((c) =>
 		pointColumns.has(c.name) || headingOf(c.name) !== undefined ? [c.name] : []
@@ -825,19 +894,142 @@ const driverAt = (
 		return undefined
 	}
 	const columns = [...ordered, ...free.filter((f) => !ordered.some((x) => x.heading === f.heading))]
-	if (!isNonEmpty(columns)) {
+	return isNonEmpty(ordered) && isNonEmpty(columns)
+		? {
+				columnOf,
+				fixedValue,
+				points,
+				ordered,
+				columns,
+				key: free.map((f) => f.heading),
+				free: free.map((f) => f.column),
+				keyed: points.filter((p) => key.columns.includes(p.column)),
+				grounds: key.grounds
+			}
+		: undefined
+}
+
+/**
+ * Whether D holds an equality its read may be driven by besides the walk of `o`: a fact of the walk's rows, read at the
+ * key's free column (`free`), at a value the call fixes it to and the walk's points do not (Timeback's metadata driver:
+ * `MetadataString`'s path and value at `LiveEntry`'s identifier, beside the kind both read). The fact is another stored
+ * occurrence of D's region that binds the class of one of the key's free columns, its value a constant of its own or a
+ * filter's fixing of its class; or an existence test D passes through whose condition pairs one of those columns, its
+ * right side a value set (`testedValues`) that a fixing or a constant of its own holds at such a value (a match whose
+ * relation's columns D reads none of, which the existence pass leaves a test). A guard, a context or a permission read at
+ * a constant, reads no row's key, and drives nothing. Where such a fact stands, D as it stands reads that equality's rows,
+ * so the gate's other arm is no walk too; where none does, D as it stands is the walk, which a gate would read twice.
+ */
+const drives = (
+	spine: Spine,
+	o: Occurrence,
+	classOf: (v: VarDecl) => VarId,
+	walk: Walk,
+	filterFixed: ReadonlyMap<VarId, ScalarExpr>
+): boolean => {
+	const region = spine.region
+	/** Whether a value is one the walk's points do not fix the walk at. */
+	const own = (value: ScalarExpr) => !walk.points.some((p) => sameValue(p.value, value))
+	/** Whether a class of D's region is that of one of the key's free columns. */
+	const keyed = (k: VarId) => {
+		const column = walk.columnOf.get(k)
+		return column !== undefined && walk.free.includes(column)
+	}
+	const fixedOwn = (x: Occurrence) =>
+		x.constants.some((c) => own(c.expr) && !x.bindings.some((b) => b.column === c.column)) ||
+		x.bindings.some((b) => {
+			const value = filterFixed.get(classOf(b.var))
+			return value !== undefined && own(value) && !walk.columnOf.has(classOf(b.var))
+		})
+	const tested = spine.tests.some((t) => {
+		const values = testedValues(t)
+		return (
+			values !== undefined &&
+			values.pairs.some((p) => {
+				const k = classOfColumn(region, classOf, p.region)
+				return k !== undefined && keyed(k)
+			}) &&
+			(values.fixings.some(
+				(f) => own(f.value) && !values.pairs.some((p) => p.right === f.column)
+			) ||
+				values.region.occurrences.some((x) =>
+					x.constants.some((c) => own(c.expr) && !x.bindings.some((b) => b.column === c.column))
+				))
+		)
+	})
+	return (
+		tested ||
+		region.occurrences.some(
+			(x) =>
+				x !== o &&
+				x.source.kind === "Base" &&
+				x.bindings.some((b) => keyed(classOf(b.var))) &&
+				fixedOwn(x)
+		)
+	)
+}
+
+/** The window's driver at occurrence `o` of `source`, its walk `walk`, where it meets the rest of the rule (see the header). */
+const driverAt = (
+	region: NodeOf<"MatchRegion">,
+	o: Occurrence,
+	source: NodeOf<"Base">,
+	classOf: (v: VarDecl) => VarId,
+	walk: Walk,
+	filterFixed: ReadonlyMap<VarId, ScalarExpr>,
+	ranges: ReadonlyArray<ColumnRange & { readonly class: VarId }>,
+	guard: ReadonlySet<Occurrence>,
+	tested: TestedValues | undefined,
+	kept: ReadonlyArray<ScalarExpr>,
+	facts: DriverFacts
+): Omit<WindowDriver, "rows" | "reader"> | undefined => {
+	const { columnOf, fixedValue, points } = walk
+	const after = chainFrom(region, o, classOf, fixedValue, guard, facts)
+	const values = valueChain(
+		region,
+		o,
+		after.reached,
+		guard,
+		classOf,
+		columnOf,
+		fixedValue,
+		tested,
+		kept
+	)
+	if (values === undefined) {
+		return undefined
+	}
+	/**
+	 * Rule (ii): each class a filter fixes is the driver's, or a class the value set's chain reads from the call, of D's
+	 * region where P is its occurrences.
+	 */
+	const chained = new Set(
+		values.region === region
+			? values.steps.flatMap((step) => step.occurrence.bindings.map((b) => classOf(b.var)))
+			: []
+	)
+	if (![...filterFixed.keys()].every((k) => columnOf.has(k) || chained.has(k))) {
+		return undefined
+	}
+	const prefix = [...points.map((p) => p.column), ...values.read.map((r) => r.column)]
+	const interval = intervalOf(
+		ranges,
+		walk.ordered.find((c) => !prefix.includes(c.column)),
+		columnOf
+	)
+	if (interval === undefined) {
 		return undefined
 	}
 	return {
 		base: source,
 		occurrence: o.id,
-		columns,
-		key: free.map((f) => f.heading),
+		columns: walk.columns,
+		key: walk.key,
 		prefix,
 		values: { points, ...values },
 		interval,
 		unitBound: unitDetermined(source, new Set(prefix), facts),
-		grounds: joined([key.grounds, ...after.steps])
+		grounds: joined([walk.grounds, ...after.steps])
 	}
 }
 
@@ -1050,19 +1242,36 @@ export const driverBounds = (driver: WindowDriver): FieldBounds => {
 	)
 }
 
-/** How a page's windows read its rows: as they stand (rows.ts pagedRows over D), or driven by a WindowDriver. */
+/**
+ * How a page's windows read its rows: as they stand (rows.ts pagedRows over D); driven by a WindowDriver that meets the
+ * whole rule, each of its rows one of D's (rows.ts drivenRows); or gated by one that meets rules (iii) and (iv) alone,
+ * each of its rows at most one of D's, where D's region holds an equality its read may be driven by (`drives`), the
+ * window the walk's where its first rows fill it and D's as it stands where they do not (rows.ts gatedRows). A gated
+ * driver's prefix is the points of its key's columns alone (Walk `keyed`), its interval open: its take is no part of a
+ * value set, and every other condition of D is D's own, read at each walked key, so the walk reads the index its order
+ * asks of the key's fixed columns, as the page's walk does where no equality drives it.
+ */
 export type PageWindow =
 	| { readonly kind: "asItStands" }
 	| { readonly kind: "driven"; readonly driver: WindowDriver }
+	| { readonly kind: "gated"; readonly driver: WindowDriver }
 
 /** A window that reads D as it stands: a read that is no page's, or a page no driver drives. */
 export const asItStands: PageWindow = { kind: "asItStands" }
 
-/** The rows a page's windows read per window row, which read no key set (keys.ts PagedRead): a driven window's D. */
-export const pagedReads = (window: PageWindow): ReadonlyArray<PagedRead> =>
-	window.kind === "driven"
-		? [{ reader: window.driver.reader, rows: window.driver.rows, key: window.driver.key }]
-		: noPagedReads
+/**
+ * The rows a page's windows read per window row, which read no key set (keys.ts PagedRead): a driven or a gated
+ * window's D, at each of its driver's rows.
+ */
+export const pagedReads = (window: PageWindow): ReadonlyArray<PagedRead> => {
+	switch (window.kind) {
+		case "asItStands":
+			return noPagedReads
+		case "driven":
+		case "gated":
+			return [{ reader: window.driver.reader, rows: window.driver.rows, key: window.driver.key }]
+	}
+}
 
 /**
  * The certificate of a driven window over the ordered result `root` (see the header): it reads D and its driver, and
@@ -1070,10 +1279,11 @@ export const pagedReads = (window: PageWindow): ReadonlyArray<PagedRead> =>
  */
 export const driverCertificate = (
 	root: NodeOf<"OrderedResult">,
-	driver: WindowDriver
-): Certificate<"page.driver"> =>
-	certificate({
-		rule: "page.driver",
+	window: Exclude<PageWindow, { readonly kind: "asItStands" }>
+): Certificate<"page.driver" | "page.gate"> => {
+	const driver = window.driver
+	return certificate({
+		rule: window.kind === "driven" ? "page.driver" : "page.gate",
 		inputs: [driver.rows.id, driver.base.id],
 		outputs: [root.id],
 		premises: driver.grounds.premises,
@@ -1083,3 +1293,4 @@ export const driverCertificate = (
 		coercion: [],
 		params: []
 	})
+}

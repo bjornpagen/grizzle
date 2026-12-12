@@ -56,7 +56,7 @@ import {
 	driverCertificate,
 	type PageWindow,
 	pagedReads,
-	windowDriver
+	pageWindowOf
 } from "#compiler/lower/shapes/page/driver.ts"
 import { noKeys, queryKeys, type StatementKeys } from "#compiler/lower/shapes/share/keyed.ts"
 import { readPerRow } from "#compiler/lower/shapes/share/keys.ts"
@@ -311,7 +311,7 @@ const pageWindow = (
 	if (subject.kind !== "page" || root.kind !== "OrderedResult") {
 		return { value: asItStands, certificates: [] }
 	}
-	const driver = windowDriver(root, subject.order, {
+	const window = pageWindowOf(root, subject.order, {
 		context: ctx.evidenceContext,
 		containments: ctx.catalog.containments,
 		unitOf: subject.unitOf,
@@ -325,9 +325,9 @@ const pageWindow = (
 					}
 		}
 	})
-	return driver === undefined
-		? { value: asItStands, certificates: [] }
-		: { value: { kind: "driven", driver }, certificates: [driverCertificate(root, driver)] }
+	return window.kind === "asItStands"
+		? { value: window, certificates: [] }
+		: { value: window, certificates: [driverCertificate(root, window)] }
 }
 
 /**

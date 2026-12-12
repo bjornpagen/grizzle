@@ -10,6 +10,7 @@ import {
 	type ColumnMap,
 	columnIn,
 	headingTargets,
+	namedMap,
 	type InputSource,
 	type LowerContext,
 	type SublinkContext
@@ -28,6 +29,7 @@ import {
 	seekKeysOf,
 	seekPredicate,
 	seekRanges,
+	unbounded,
 	type WindowStart
 } from "#compiler/lower/shapes/page/seek.ts"
 import type { DeliveredOrder } from "#compiler/runtime/lower/tree.ts"
@@ -35,7 +37,10 @@ import type { Expr, FromItem, OperandSelect, OrderItem, Select, Offset } from "#
 import {
 	binary,
 	countStar,
+	definedCte,
+	definedRefAs,
 	exists,
+	ge,
 	keyedSet,
 	lit,
 	lt,
@@ -50,7 +55,7 @@ import {
 	types,
 	unionAll
 } from "#compiler/sql/build.ts"
-import type { NameOrigin } from "#compiler/sql/naming.ts"
+import { type NameOrigin, namedQuery } from "#compiler/sql/naming.ts"
 
 /**
  * An arm of D a window bounds (PagedRowsSpec `arms`): its rows, lowered afresh by `cx`, the set the arm holds; and its
@@ -181,7 +186,7 @@ const windowOf = (
 		const declared = spec.order(map)
 		return fetchOrder(spec.direction, declared)
 	}
-	/** D's rows `source` holds where `where` holds, in the fetch order, the window's size of them past `offset`. */
+	/** D's rows `source` holds where `where` holds, in the fetch order, the window's size `limit` of them past `offset`. */
 	const take = (
 		source: InputSource,
 		limit: Expr,
@@ -204,6 +209,11 @@ const windowOf = (
 		}
 	}
 	const source = cx.wrap(rel(cx), spec.heading, spec.origin)
+	/**
+	 * The size, allocated here, after D's own placeholders and before the seek's or the offset's; each further take of
+	 * the window reads it again (PagedRowsSpec `limit`), so a size that reads a relation (compile.ts walkBudget's) is a
+	 * read of each seek's own, never one query printed in two places.
+	 */
 	const limit = spec.limit()
 	const start = spec.start
 	switch (start.kind) {
@@ -224,7 +234,7 @@ const windowOf = (
 				...rest.map((range) => {
 					const own = cx.wrap(rel(cx), spec.heading, spec.origin)
 					const ownKeys = boundaries.seekKeys(own.map, spec.bounds)
-					return take(own, limit, rangePredicate(ownKeys, range, seek, cx.names), unskipped)
+					return take(own, spec.limit(), rangePredicate(ownKeys, range, seek, cx.names), unskipped)
 				})
 			])
 			const all = cx.wrap(select(seeks), spec.heading, spec.origin)
@@ -233,7 +243,7 @@ const windowOf = (
 					keyedSet(headingTargets(spec.heading, all.map), [all.item], [], "a page's seeks")
 				),
 				orderBy: ordered(all.map),
-				limit: rowCount(limit)
+				limit: rowCount(spec.limit())
 			}
 		}
 	}
@@ -272,6 +282,22 @@ interface DrivenRowsSpec {
 	 * PostgreSQL type (driver.ts DriverColumn `spelled`); every other column is D's own.
 	 */
 	readonly driverSpelled: ReadonlyArray<FieldName>
+}
+
+/**
+ * D read at each driver row of `m` at its key (DrivenRowsSpec `rows`), as a LATERAL item, and the window's columns: each
+ * of `spelled` (DrivenRowsSpec `driverSpelled`) read from m, the driver row's own value, every other from D.
+ */
+const atDriverRows = (
+	m: InputSource,
+	rows: (keys: ColumnMap) => { readonly item: FromItem; readonly map: ColumnMap },
+	spelled: ReadonlyArray<FieldName>
+): { readonly item: FromItem; readonly read: ColumnMap } => {
+	const d = rows(m.map)
+	return {
+		item: d.item,
+		read: new Map([...d.map, ...spelled.map((c) => [c, columnIn(m.map, c)] as const)])
+	}
 }
 
 /**
@@ -338,14 +364,10 @@ export const drivenRows = (cx: LowerContext, spec: DrivenRowsSpec): Select => {
 		offset
 	}
 	const m = cx.wrap(merged, spec.driverHeading, spec.origin)
-	const d = spec.rows(m.map)
-	const read: ColumnMap = new Map([
-		...d.map,
-		...spec.driverSpelled.map((c) => [c, columnIn(m.map, c)] as const)
-	])
+	const { item, read } = atDriverRows(m, spec.rows, spec.driverSpelled)
 	return {
 		...select(
-			keyedSet(headingTargets(spec.heading, read), [m.item, d.item], [], "a driven window's rows")
+			keyedSet(headingTargets(spec.heading, read), [m.item, item], [], "a driven window's rows")
 		),
 		orderBy: fetchOrder(spec.direction, spec.order(read, spec.heading))
 	}
@@ -506,5 +528,138 @@ export const positionedGroupRows = (cx: LowerContext, spec: PositionedGroupSpec)
 	return {
 		...select(provedCore("keyed", headingTargets(spec.own.heading, kept.map), [kept.item], [held])),
 		orderBy: orderItemsIn(spec.order, spec.own.heading, kept.map)
+	}
+}
+
+interface GatedRowsSpec {
+	/** The walk's driver rows, its points its filter, its columns named as D's (DrivenRowsSpec `driver`, S's unit row). */
+	readonly driver: (cx: LowerContext) => OperandSelect
+	readonly driverHeading: Heading
+	/** D as it stands, lowered afresh by `cx`: the read its region's equality drives (driver.ts `drives`). */
+	readonly stands: (cx: LowerContext) => OperandSelect
+	/** D's heading, which the window delivers. */
+	readonly heading: Heading
+	readonly origin: NameOrigin
+	readonly start: WindowStart
+	/** The sides of the driver's fields its points bound (driver.ts driverBounds). */
+	readonly bounds: FieldBounds
+	readonly direction: PageDirection
+	/** The ORDER BY in the declared order, over a map holding the order's columns: the driver rows' or D's. */
+	readonly order: (map: ColumnMap, heading: Heading) => ReadonlyArray<OrderItem>
+	/** The window's size (DrivenRowsSpec `limit`). */
+	readonly limit: () => Expr
+	/** D read at each driver row's key, its key columns read through `keys` (DrivenRowsSpec `rows`). */
+	readonly rows: (keys: ColumnMap) => { readonly item: FromItem; readonly map: ColumnMap }
+	/** D's heading columns the window reads from the walked driver rows (DrivenRowsSpec `driverSpelled`). */
+	readonly driverSpelled: ReadonlyArray<FieldName>
+	/** The walk's budget of driver rows for a window reaching `reach` rows of D (`walkBudget`). */
+	readonly budget: (reach: Expr) => Expr
+}
+
+/**
+ * WITH w AS MATERIALIZED (SELECT <D's heading> FROM (<the driver's first B rows in the order>) AS m, LATERAL (<D at m's
+ * key>) AS d ORDER BY <the order> LIMIT r)
+ * SELECT <D's heading> FROM ((SELECT <heading> FROM w WHERE (SELECT count(*) FROM w) >= r)
+ *                            UNION ALL
+ *                            (SELECT <heading> FROM (<D as it stands, its first r in the order>) AS s
+ *                             WHERE (SELECT count(*) FROM w) < r)) AS u
+ * ORDER BY <the order, reversed when backward> LIMIT <size> [OFFSET <offset>]
+ *
+ * A gated window (driver.ts PageWindow `gated`), r its reach: o + k past an offset o, k from an edge or an anchor. Each
+ * driver row meets at most one row of D, which orders as the driver row does (driver.ts Walk), so the rows of D the
+ * driver's first B rows meet, in the order, are D's first rows: W, the walk, is a prefix of D (past the anchor, of D past
+ * it). Where W holds r rows, D's first r are W's; where it holds fewer, S, D as it stands, its first r. Either way the
+ * window is the r rows' last k: exact whatever B is, B placing the gate alone. PostgreSQL plans each sub-link as an
+ * InitPlan of its arm's One-Time Filter, tested before its arm reads a row (nodeResult.c ExecResult), so one call reads
+ * W, at most B driver rows and the rows of D at their keys, once (a MATERIALIZED CTE, its later reads its tuplestore),
+ * then exactly one of W's rows and S: a dense filter fills W from its first rows, S never read; a sparse one leaves W
+ * short at B, and S reads D by its equality, never the walk.
+ */
+export const gatedRows = (cx: LowerContext, spec: GatedRowsSpec): Select => {
+	const start = spec.start
+	const from: WindowStart = start.kind === "offset" ? edgeStart : start
+	const reach = (): Expr =>
+		start.kind === "offset" ? binary("+", start.offset.value(), spec.limit()) : spec.limit()
+	const walk = pagedRows(cx, {
+		rel: spec.driver,
+		arms: [],
+		heading: spec.driverHeading,
+		origin: spec.origin,
+		start: from,
+		bounds: spec.bounds,
+		direction: spec.direction,
+		order: (map) => spec.order(map, spec.driverHeading),
+		limit: () => spec.budget(reach())
+	})
+	const m = cx.wrap(walk, spec.driverHeading, spec.origin)
+	const { item, read } = atDriverRows(m, spec.rows, spec.driverSpelled)
+	const walked: Select = {
+		...select(
+			keyedSet(headingTargets(spec.heading, read), [m.item, item], [], "a gated window's walk")
+		),
+		orderBy: fetchOrder(spec.direction, spec.order(read, spec.heading)),
+		limit: rowCount(reach())
+	}
+	const named = cx.freshColumns(
+		spec.heading.map((c) => c.name),
+		spec.origin
+	)
+	const columns = named.map((n) => n.column)
+	const w0 = definedCte(cx.relationAlias(spec.origin), columns, walked)
+	/** W read under a fresh alias, by D's names. */
+	const fromW = (): { readonly item: FromItem; readonly map: ColumnMap } => {
+		const alias = cx.relationAlias(spec.origin)
+		return {
+			item: definedRefAs(w0, alias),
+			map: namedMap(alias, named)
+		}
+	}
+	const filled = (): Expr =>
+		subquery(cx.inSublink(), () =>
+			select(provedCore("oneRow", [target(countStar())], [fromW().item], []))
+		)
+	const w = fromW()
+	const stood = cx.wrap(
+		pagedRows(cx, {
+			rel: spec.stands,
+			arms: [],
+			heading: spec.heading,
+			origin: spec.origin,
+			start: from,
+			bounds: unbounded,
+			direction: spec.direction,
+			order: (map) => spec.order(map, spec.heading),
+			limit: reach
+		}),
+		spec.heading,
+		spec.origin
+	)
+	const arms = unionAll("disjoint", [
+		keyedSet(
+			headingTargets(spec.heading, w.map),
+			[w.item],
+			[ge(filled(), reach())],
+			"a gated window's walk, filled"
+		),
+		keyedSet(
+			headingTargets(spec.heading, stood.map),
+			[stood.item],
+			[lt(filled(), reach())],
+			"a gated window's driven rows, the walk short"
+		)
+	])
+	const all = cx.wrap(select(arms), spec.heading, spec.origin)
+	return {
+		...select(
+			keyedSet(headingTargets(spec.heading, all.map), [all.item], [], "a gated window's rows")
+		),
+		with: {
+			kind: "ctes",
+			recursive: false,
+			ctes: [{ name: w0.name, materialized: "MATERIALIZED", query: namedQuery(walked, columns) }]
+		},
+		orderBy: fetchOrder(spec.direction, spec.order(all.map, spec.heading)),
+		limit: rowCount(spec.limit()),
+		offset: start.kind === "offset" ? rowCount(start.offset.value()) : unskipped
 	}
 }
