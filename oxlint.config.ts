@@ -176,7 +176,8 @@ const DICTIONARY_MINTS = [
 	"test/unit/scalar/lexical.dictionary.ts",
 	"test/unit/scalar/registry.dictionary.ts",
 	"test/unit/schema/dynamic.dictionary.ts",
-	"test/unit/world-model/generate.dictionary.ts"
+	"test/unit/world-model/generate.dictionary.ts",
+	"test/unit/codec/bytea.dictionary.ts"
 ] as const
 
 /**

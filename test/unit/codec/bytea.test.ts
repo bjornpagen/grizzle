@@ -10,11 +10,18 @@
  */
 
 import { assert, defined } from "@bjornpagen/testing/assert"
+import { word } from "@bjornpagen/testing/dictionary"
 import { type Reached } from "@bjornpagen/testing/features"
+import { finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
-import { binaryArray, bytesSend } from "#compiler/codec/binary.ts"
+import { binaryArray, bytesSend, copyRows, measuredArray } from "#compiler/codec/binary.ts"
+import { carrierSpecOf } from "#compiler/codec/scalar.ts"
+import { emptyCodebook } from "#compiler/ir/codes.ts"
 import { AdmittedBytes } from "#compiler/scalar/values/bytes.ts"
+import { parseValue } from "#compiler/scalar/values/identity.ts"
+import { codecTypes } from "#test/support/unit/codec/support.ts"
+import { stagedTouches } from "#test/unit/codec/bytea.dictionary.ts"
 import { arraysOf, cases, type Feature, readArray } from "#test/unit/codec/bytea.fixtures.ts"
 
 /**
@@ -91,6 +98,93 @@ export const aBytesColumnsBinaryArrayHoldsEachValueAsAdmittedAndRefusesAnArrayAC
 					'\t\treturn sha256Hex(out.bytes.subarray(at, out.at)) === v.digest\n\t\t\t? written\n\t\t\t: Result.err("byteaChanged")',
 				replacement: "\t\treturn written",
 				why: "The copy is written without its digest checked, so a value whose bytes changed since admission is written rather than refused as byteaChanged."
+			}
+		]
+	})
+
+/** What a staged bytes column's case reached (aStagedBytesColumn...). */
+type StagedFeature = (typeof stagedTouches)[number]
+
+/** A short frame, so the stream of a few values takes many pieces and a caller can act between two. */
+const shortFrame = 24
+
+/**
+ * A bytes column staged for a COPY (codec/binary.ts measuredArray `staged`, copyRows) holds each value as admitted and
+ * refuses, as byteaChanged where its stream reaches it, a value its caller changed since admission, before the stream
+ * or between two of its pieces (the socket's drain, when the caller's code runs), its bytes or its buffer detached; and a
+ * value over a resizable or growable buffer, whose length could change after admission, is refused at admission
+ * (scalar/values/bytes.ts checkBytes), so the length a staged row declares is the length its bytes have.
+ */
+export const aStagedBytesColumnRefusesAValueItsCallerChangedSinceAdmissionWhereverItsStreamReachesIt =
+	property.exhaust(finite(word(stagedTouches)), {
+		needs: {},
+		situations: stagedTouches satisfies ReadonlyArray<Reached<StagedFeature>>,
+		check: (_, c: Case<StagedFeature>) => (feature) =>
+			Effect.sync(() => {
+				c.note(feature)
+				const spec = carrierSpecOf(codecTypes.bytes, emptyCodebook)
+				if (feature === "a resizable buffer" || feature === "a growable shared buffer") {
+					const buffer =
+						feature === "a resizable buffer"
+							? new ArrayBuffer(4, { maxByteLength: 64 })
+							: new SharedArrayBuffer(4, { maxByteLength: 64 })
+					const admitted = parseValue(spec, new Uint8Array(buffer))
+					assert.ok(!admitted.ok, "refused at admission")
+					return
+				}
+				const arrays = Array.from({ length: 6 }, (_, i) =>
+					Uint8Array.from([i, i + 1, i + 2, i + 3, i + 4])
+				)
+				assert.ok(
+					Arr.every(arrays, (a) => parseValue(spec, a).ok),
+					"each value is admitted"
+				)
+				const columns = measuredArray(
+					bytesSend,
+					"Input",
+					Arr.map(arrays, (a) => new AdmittedBytes(a))
+				).staged
+				const rows = copyRows("Input", arrays.length, columns)
+				assert.ok(rows.ok, "the stage numbers every row")
+				const last = defined(arrays[arrays.length - 1], "the last value")
+				if (feature === "a byte changed before the stream") {
+					last[0] = (last[0] ?? 0) ^ 0xff
+				}
+				const stream = rows.value.open()
+				let refusal: string | undefined
+				for (let piece = 0; ; piece += 1) {
+					const next = stream.next(shortFrame)
+					if (!next.ok) {
+						refusal = next.error.reason._tag
+						break
+					}
+					if (piece === 0 && feature === "a byte changed between two pieces") {
+						last[1] = (last[1] ?? 0) ^ 0xff
+					}
+					if (piece === 0 && feature === "a buffer detached between two pieces") {
+						last.buffer.transfer()
+					}
+					if (next.value.last) {
+						break
+					}
+				}
+				assert.equal(
+					refusal,
+					feature === "left alone" ? undefined : "byteaChanged",
+					feature === "left alone"
+						? "a stream no caller touched ends whole"
+						: "the stream refuses the changed value as byteaChanged"
+				)
+			}),
+		oracle: { kind: "specification", name: "a value as admitted, or byteaChanged" },
+		box: "one bytes column of a few values streamed at a 24-byte frame: left alone, a byte changed before the stream or between two pieces, its buffer detached between two pieces, or held over a resizable or growable buffer",
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/scalar/values/bytes.ts",
+				original: "(buffer instanceof ArrayBuffer && (buffer.detached || buffer.resizable)) ||",
+				replacement: "(buffer instanceof ArrayBuffer && buffer.detached) ||",
+				why: "A value over a resizable buffer is admitted, so a caller that grows it after admission makes a staged row write more bytes than its length word states."
 			}
 		]
 	})
