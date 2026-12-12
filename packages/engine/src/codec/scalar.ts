@@ -154,6 +154,7 @@ export const carrierSpecOf = (descriptor: ScalarType, codes: Codebook): CarrierS
 		case "text":
 		case "bytes":
 		case "sha256":
+		case "enUsAl2Key":
 		case "tsvector":
 		case "exactMoney":
 			return { carrier: type.carrier }
@@ -390,6 +391,7 @@ export const resultTextCasts = (type: ScalarType): ReadonlyArray<ResultStep> => 
 		case "money":
 			return ["numeric", "text"]
 		case "sha256":
+		case "enUsAl2Key":
 			return ["wire"]
 		case "inet":
 		case "cidr":

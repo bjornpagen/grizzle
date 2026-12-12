@@ -243,6 +243,7 @@ const foldAs = <E>(expr: ScalarExpr, column: ColumnValue, rebuild: Rebuild<E>): 
 		case "parseFloat8":
 		case "parseNumeric":
 		case "sha256":
+		case "enUsAl2Key":
 		case "floatBits":
 		case "cosineDistance":
 		case "searchPart":

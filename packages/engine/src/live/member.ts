@@ -132,6 +132,7 @@ const carrierWire = (type: PlainType, schema: string): WireCarrierSpec => {
 		case "text":
 		case "bytes":
 		case "sha256":
+		case "enUsAl2Key":
 		case "tsvector":
 			return { carrier: type.carrier }
 		case "numeric":

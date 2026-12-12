@@ -65,6 +65,7 @@ export const operatorSchemaOf = (
 		case "text":
 		case "bytes":
 		case "sha256":
+		case "enUsAl2Key":
 		case "code":
 		case "bits":
 		case "range4":

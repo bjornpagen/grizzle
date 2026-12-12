@@ -706,6 +706,7 @@ const literalOf = (value: TypedLiteral | undefined): string | bigint | boolean |
 		case "money":
 		case "uuid":
 		case "sha256":
+		case "sortKey":
 		case "date":
 		case "inet":
 		case "cidr":

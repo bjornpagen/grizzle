@@ -8,6 +8,7 @@ import {
 	type NonEmptyReadonlyArray
 } from "@bjornpagen/grizzle-text/base/nonempty"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
+import { enUsKeyLongestText, enUsKeyMaxBytes } from "@bjornpagen/grizzle-text/collation/en-us"
 import type { MatchFlags, Patterns, PatternSource } from "@bjornpagen/grizzle-text/regex/parse"
 import { asciiFold, unicodeLower } from "@bjornpagen/grizzle-text/text"
 import { utf8Length } from "@bjornpagen/grizzle-text/utf8"
@@ -106,6 +107,7 @@ import {
 	withinOctets,
 	capabilitiesOf,
 	closedHandles,
+	enUsKeyType,
 	wildcardText
 } from "#compiler/ir/scalar.ts"
 import {
@@ -270,6 +272,23 @@ export const utf8EncodingMaxBytes = 4
 export const translateMaxBytes = Math.floor(
 	(maxAllocSize - varlenaHeaderBytes) / utf8EncodingMaxBytes
 )
+
+/**
+ * The longest text, in UTF-8 bytes, whose en_US sort key PostgreSQL can allocate: the key of a text of at most this
+ * many bytes holds at most MaxAllocSize less a varlena header (@bjornpagen/grizzle-text/collation/en-us
+ * enUsKeyMaxBytes), and the library function builds no value larger than its key. So a query keys only a text whose
+ * pattern bounds its bytes within this, and a check or generated field that keys a longer text fails its write.
+ *
+ * @limitKind derived
+ * @owner PostgreSQL 19.0
+ * @unit bytes
+ * @scope the operand of one Text.enUsAl2Key call
+ * @derivation the longest n with enUsKeyMaxBytes(n) <= MaxAllocSize - VARHDRSZ, since bytea, as every varlena, is
+ *   allocated by palloc, which refuses past MaxAllocSize ("#define AllocSizeIsValid(size) ((Size) (size) <=
+ *   MaxAllocSize)", https://github.com/postgres/postgres/blob/REL_19_0/src/include/utils/memutils.h#L42)
+ * @from {@link maxAllocSize}, {@link varlenaHeaderBytes}
+ */
+export const enUsKeyReadBytes = enUsKeyLongestText(maxAllocSize - varlenaHeaderBytes)
 
 /**
  * The bytes RFC 3986 §5.2.3's merge adds to a reference's path, the `/` it begins one with where the base has an
@@ -1012,6 +1031,7 @@ const carrierBounds = (t: PlainType): Bounds | undefined => {
 		case "text":
 		case "bytes":
 		case "sha256":
+		case "enUsAl2Key":
 		case "code":
 		case "bits":
 		case "range4":
@@ -1559,6 +1579,7 @@ export const withinGuards = (carrier: Carrier): boolean => {
 		case "text":
 		case "bytes":
 		case "sha256":
+		case "enUsAl2Key":
 		case "code":
 		case "bits":
 		case "range4":
@@ -3518,6 +3539,41 @@ class Typing<R extends Refs> {
 	}
 
 	/**
+	 * Text.enUsAl2Key(x): x's sort key under Aurora's en_US.UTF-8 (glibc 2.26-59.amzn2), bytes that order as Aurora's
+	 * PostgreSQL ordered the texts (registry.ts textEnUsAl2Key), a sort key (ir/scalar.ts EnUsKeyType) of at most the
+	 * bytes the key of a text within x's bytes holds (enUsKeyMaxBytes), of any where x's are unbounded. x is any text term.
+	 * The key allocates up to several times x's bytes, which PostgreSQL refuses past MaxAllocSize, and a read never fails
+	 * on a value, so a query keys only an x whose bytes are proved within enUsKeyReadBytes (readBytes: its type's bound,
+	 * the Logic.when bounding its octetLength whose branch it stands in, or a stored value's CHECK); a check or generated
+	 * field keys any text, and its write fails on a longer one.
+	 */
+	enUsAl2Key(subjectDesc: ExprDesc<Located, R>, at: SourceLoc): Typed {
+		const x = this.term(subjectDesc, childLoc(at, 0))
+		if (baseOf(x.actual).carrier !== "text") {
+			return stopTerm(at, {
+				kind: "wanted",
+				want: { kind: "text", fn: "enUsAl2Key" },
+				got: typeLabel(x.nominal)
+			})
+		}
+		const bytes = readBytes(x, this.env.held)
+		if (bytes === undefined || bytes > enUsKeyReadBytes) {
+			this.refusedAt("query", at, {
+				kind: "term",
+				gap: {
+					kind: "allocation",
+					allocation: { kind: "enUsAl2Key" },
+					limit: enUsKeyReadBytes,
+					bound: bytes === undefined ? { kind: "unbounded" } : { kind: "bounded", bytes }
+				}
+			})
+		}
+		const op = this.overload("enUsAl2Key", [x.actual], at)
+		const keyBytes = bytes === undefined ? unboundedBytes : withinOctets(enUsKeyMaxBytes(bytes))
+		return this.native(op, [x], enUsKeyType(keyBytes), undefined, at, spelling.enUsAl2Key)
+	}
+
+	/**
 	 * Time.wall(t, zone): the zone's wall clock at the instant t, both in milliseconds, t's since the Unix epoch and the
 	 * wall clock's since the local epoch, as PostgreSQL's tzdata reads the zone (registry.ts zoneWall). t is a bigint
 	 * term, never an instant, which counts microseconds: its milliseconds are Num.div(Type.base(at),
@@ -5077,6 +5133,8 @@ class Typing<R extends Refs> {
 				return this.parseNumeric(arg(0), here)
 			case "sha256":
 				return this.sha256(arg(0), here)
+			case "enUsAl2Key":
+				return this.enUsAl2Key(arg(0), here)
 			case "floatBits":
 				return this.floatBits(arg(0), here)
 			case "textDocument":
@@ -5289,6 +5347,7 @@ class Typing<R extends Refs> {
 			case "text":
 			case "bytes":
 			case "sha256":
+			case "enUsAl2Key":
 			case "code":
 			case "bits":
 			case "range4":
@@ -5530,6 +5589,7 @@ const roundingScale = (target: ScalarType): number => {
 		case "text":
 		case "bytes":
 		case "sha256":
+		case "enUsAl2Key":
 		case "code":
 		case "bits":
 		case "range4":
@@ -5575,6 +5635,7 @@ const conversionOf = (from: ScalarType, to: ScalarType, how: CastHow): Conversio
 		case "text":
 		case "bytes":
 		case "sha256":
+		case "enUsAl2Key":
 		case "code":
 		case "bits":
 		case "range4":
@@ -5743,6 +5804,7 @@ const zeroOf = (carrier: Carrier): LiteralDesc | undefined => {
 		case "text":
 		case "bytes":
 		case "sha256":
+		case "enUsAl2Key":
 		case "code":
 		case "bits":
 		case "range4":

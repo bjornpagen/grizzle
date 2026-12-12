@@ -23,6 +23,7 @@
 		"./sha256": "./src/sha256.ts",
 		"./base/*": "./src/base/*.ts",
 		"./regex/*": "./src/regex/*.ts",
+		"./collation/*": "./src/collation/*.ts",
 		"./package.json": "./package.json"
 	},
 	"sideEffects": false,

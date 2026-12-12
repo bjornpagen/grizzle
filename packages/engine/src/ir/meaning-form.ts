@@ -236,6 +236,7 @@ const plainUnder = (t: PlainType, held: HeldNames): unknown => {
 		case "exactInteger":
 		case "exactMoney":
 		case "sha256":
+		case "enUsAl2Key":
 			return t
 	}
 }

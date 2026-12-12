@@ -34,8 +34,9 @@ import type { TextSearchConfiguration } from "#compiler/ir/search.ts"
  * no timestamp, interval, JSON or array carrier. exactInteger and exactMoney are the exact arithmetic carriers
  * (ExactType), and a field of any size of each holds what that arithmetic delivers. sha256 is a SHA-256 digest, 32 bytes
  * of bytea under the installation's digest domain (DigestType). variant is a typed sum, one of a roster's arms, each a
- * heading of typed fields, stored as one column of a domain over a composite (VariantType), the newest carrier and so
- * the last, every other's place among them kept.
+ * heading of typed fields, stored as one column of a domain over a composite (VariantType). enUsAl2Key is a text's
+ * sort key under Aurora's en_US.UTF-8 (glibc 2.26-59.amzn2), bytea whose bytes order as the texts did there (EnUsKeyType),
+ * the newest carrier and so the last, every other's place among them kept.
  */
 export const carriers = [
 	"int2",
@@ -62,7 +63,8 @@ export const carriers = [
 	"exactInteger",
 	"exactMoney",
 	"sha256",
-	"variant"
+	"variant",
+	"enUsAl2Key"
 ] as const
 export type Carrier = (typeof carriers)[number]
 
@@ -103,7 +105,8 @@ export const fewValued: Readonly<Record<Carrier, boolean>> = {
 	tsvector: false,
 	exactInteger: false,
 	exactMoney: false,
-	variant: false
+	variant: false,
+	enUsAl2Key: false
 }
 
 /**
@@ -137,7 +140,8 @@ export const storedVarlena: Readonly<Record<Carrier, boolean>> = {
 	tsvector: true,
 	exactInteger: true,
 	exactMoney: true,
-	variant: true
+	variant: true,
+	enUsAl2Key: true
 }
 
 /**
@@ -174,7 +178,8 @@ export const routable: Readonly<Record<Carrier, boolean>> = {
 	tsvector: false,
 	exactInteger: false,
 	exactMoney: false,
-	variant: false
+	variant: false,
+	enUsAl2Key: false
 }
 
 /** The range carriers over integer endpoints, range4 over int4 and range8 over int8. */
@@ -820,6 +825,25 @@ interface DigestType {
 	readonly domain: undefined
 }
 
+/** Whether two byte bounds are one: both none, or both of one count of bytes. */
+export const sameByteBound = (a: TextBytes, b: TextBytes): boolean =>
+	a.kind === "unbounded" ? b.kind === "unbounded" : b.kind === "within" && a.octets === b.octets
+
+/**
+ * enUsAl2Key: a text's sort key under Aurora's en_US.UTF-8, the collation of glibc 2.26-59.amzn2 (Amazon's patched
+ * strcoll, then the texts' bytes on a tie): bytea whose bytes, compared as bytea compares them, order as Aurora ordered
+ * the texts (@bjornpagen/grizzle-text/collation/en-us enUsKey). It is what Text.enUsAl2Key yields, stored where a schema
+ * declares a generated field of it, and held on the host as its bytes (scalar/values/en-us-key.ts EnUsAl2Key). `bytes`
+ * is the most bytes it holds (TextBytes, a bound of bytes, never of a text's UTF-8 here), a key's and an index's entry bounded by it (schema/representability.ts). No domain is over
+ * one.
+ */
+export interface EnUsKeyType {
+	readonly carrier: "enUsAl2Key"
+	readonly caps: CapabilitySet
+	readonly domain: undefined
+	readonly bytes: TextBytes
+}
+
 /** A range's descriptor: its carrier and its range, its endpoint and its fixed width when it has one. */
 export interface PlainRange {
 	readonly carrier: RangeCarrier
@@ -936,6 +960,7 @@ export type PlainType =
 	| TextType
 	| BytesType
 	| DigestType
+	| EnUsKeyType
 	| CodeType
 	| BitsType
 	| PlainRange
@@ -950,7 +975,7 @@ export type PlainType =
  */
 type DomainableType = Exclude<
 	PlainType,
-	ExactType | BitsType | BytesType | DigestType | SearchType | VariantType
+	ExactType | BitsType | BytesType | DigestType | EnUsKeyType | SearchType | VariantType
 >
 
 /** The carriers a domain is over. */
@@ -989,6 +1014,7 @@ export type DeclaredType =
 	| BitsType
 	| BytesType
 	| DigestType
+	| EnUsKeyType
 	| SearchType
 	| ExactType
 	| VariantType
@@ -1112,7 +1138,8 @@ const equalityIsIdentityOf = {
 	exactInteger: true,
 	exactMoney: true,
 	sha256: true,
-	variant: true
+	variant: true,
+	enUsAl2Key: true
 } as const satisfies { readonly [C in Carrier]: boolean }
 
 /**
@@ -1406,7 +1433,13 @@ export const nativeCapabilities = {
 	 * It has no stated order, no aggregate and no GiST class: its record order, the tag's code and then the arm's fields,
 	 * only breaks a completed order's ties (scalar/registry.ts breaksTies).
 	 */
-	variant: ["equality", "hashing", "mergeableEquality", "storage"]
+	variant: ["equality", "hashing", "mergeableEquality", "storage"],
+	/**
+	 * A sort key is bytea whose bytes order as its texts did under Aurora's en_US.UTF-8: bytea_ops for B-tree, its hash
+	 * class and btree_gist's gist_bytea_ops compare its bytes, which is the order it exists to state. No aggregate reads
+	 * one: the least or greatest text is the text's own, under its own order.
+	 */
+	enUsAl2Key: ["equality", "expressionIndex", "gist", "hashing", "mergeableEquality", "ordering", "storage"]
 } as const satisfies { readonly [C in Carrier]: ReadonlyArray<Capability> }
 
 /**
@@ -1426,6 +1459,10 @@ export const unorderedCodeCapabilities = [
 /** The capability set of a carrier (nativeCapabilities). */
 export const capabilitiesOf = (carrier: Carrier): CapabilitySet =>
 	capabilitySet(nativeCapabilities[carrier])
+
+/** A sort key's type of the byte bound `bytes`, frozen: the one constructor of one (EnUsKeyType). */
+export const enUsKeyType = (bytes: TextBytes): EnUsKeyType =>
+	Object.freeze({ carrier: "enUsAl2Key", caps: capabilitiesOf("enUsAl2Key"), domain: undefined, bytes })
 
 /**
  * A closed id's capabilities, by its roster's order: an ordered roster's are the code carrier's, and an unordered or a
@@ -1706,6 +1743,8 @@ const samePlain = (a: PlainType, b: PlainType): boolean => {
 		case "bytes":
 		case "sha256":
 			return true
+		case "enUsAl2Key":
+			return b.carrier === "enUsAl2Key" && sameByteBound(a.bytes, b.bytes)
 	}
 }
 
@@ -1852,6 +1891,7 @@ export const nativeNames = {
 	text: "text",
 	bytes: "bytea",
 	sha256: "bytea",
+	enUsAl2Key: "bytea",
 	code: "smallint",
 	bits: "bit",
 	range4: "int4range",
@@ -1924,6 +1964,8 @@ export const typeLabel = (t: ScalarType): string => {
 			return nativeNames[t.carrier]
 		case "sha256":
 			return "sha256 digest"
+		case "enUsAl2Key":
+			return t.bytes.kind === "within" ? `en_US sort key of at most ${t.bytes.octets} bytes` : "en_US sort key"
 		case "exactInteger":
 			return `exact integer of ${t.digits} digits`
 		case "exactMoney":

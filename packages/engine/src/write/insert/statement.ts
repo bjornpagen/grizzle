@@ -705,6 +705,7 @@ const unrefined = (t: ScalarType): ScalarType => {
 		case "cidr":
 		case "bytes":
 		case "sha256":
+		case "enUsAl2Key":
 		case "bits":
 		case "range4":
 		case "range8":

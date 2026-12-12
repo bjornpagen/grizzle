@@ -6,6 +6,7 @@ import { carrierColumn } from "#compiler/scalar/values/convert.ts"
 import type { Numeric } from "#compiler/scalar/values/decimal.ts"
 import type { Money } from "#compiler/scalar/values/money.ts"
 import type { Cidr, Inet } from "#compiler/scalar/values/net.ts"
+import type { EnUsAl2Key } from "#compiler/scalar/values/en-us-key.ts"
 import type { Sha256 } from "#compiler/scalar/values/sha256.ts"
 import type { Uuid } from "#compiler/scalar/values/uuid.ts"
 
@@ -25,6 +26,7 @@ export interface PlainHost {
 	readonly cidr: Cidr
 	readonly text: string
 	readonly sha256: Sha256
+	readonly enUsAl2Key: EnUsAl2Key
 	readonly "exact integer": bigint
 	readonly "exact money": Money
 }
@@ -61,6 +63,7 @@ export const plainColumns: { readonly [S in PlainSql]: Column<PlainHost[S]> } = 
 	cidr: carrierColumn("cidr"),
 	text: carrierColumn("text"),
 	sha256: convertColumn<Sha256>({ carrier: "sha256" }),
+	enUsAl2Key: convertColumn<EnUsAl2Key>({ carrier: "enUsAl2Key" }),
 	"exact integer": carrierColumn("exactInteger"),
 	"exact money": carrierColumn("exactMoney")
 })

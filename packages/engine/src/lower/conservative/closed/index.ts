@@ -65,6 +65,8 @@ const placeholderValue = (cx: LowerContext, type: ScalarType): Expr => {
 			return lit.text("\\x", cx.baseTypeRef(base))
 		case "sha256":
 			return lit.text(sha256Text(new Uint8Array(sha256Octets)), cx.baseTypeRef(base))
+		case "enUsAl2Key":
+			return lit.text("\\x", cx.baseTypeRef(base))
 		case "code":
 			return lit.int(0n, cx.baseTypeRef(base))
 		case "bits":

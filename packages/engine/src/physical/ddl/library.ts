@@ -13,6 +13,12 @@ import {
 	mapNonEmpty,
 	type NonEmptyReadonlyArray
 } from "@bjornpagen/grizzle-text/base/nonempty"
+import {
+	enUsByteItem,
+	enUsContractions,
+	enUsRuns,
+	enUsWeights
+} from "@bjornpagen/grizzle-text/collation/en-us.generated"
 import { charSet, complement, has, intersection } from "@bjornpagen/grizzle-text/regex/charset"
 import { xmlChar, xmlSchemaBlocks } from "@bjornpagen/grizzle-text/regex/xml"
 import { xsdCategoryNames } from "@bjornpagen/grizzle-text/regex/xsd"
@@ -38,6 +44,7 @@ import type {
 	FunctionParam,
 	LibraryConstant,
 	OperandSelect,
+	OrderItem,
 	QualifiedFunctionRef
 } from "#compiler/sql/ast.ts"
 import {
@@ -219,6 +226,12 @@ interface Frame {
 
 /** Every row from the first through this one. */
 const throughHere: Frame = { start: { kind: "unboundedPreceding" }, end: { kind: "currentRow" } }
+
+/** Every row before this one. */
+const beforeHere: Frame = {
+	start: { kind: "unboundedPreceding" },
+	end: { kind: "offset", offset: 1n, direction: "PRECEDING" }
+}
 
 /** Every row after this one. */
 const afterHere: Frame = {
@@ -1594,6 +1607,502 @@ const xsdPatternDefinition = (): LibraryBody => {
 	}
 }
 
+/** Bytes as base64, the spelling decode(…, 'base64') reads. */
+const base64Of = (bytes: Uint8Array): string => {
+	let binary = ""
+	for (let k = 0; k < bytes.length; k += 0x8000) {
+		binary += String.fromCharCode(...bytes.subarray(k, k + 0x8000))
+	}
+	return btoa(binary)
+}
+
+/** A code point's item where the table holds none: the rule byte that marks it in the radix (enUsRadix). */
+const enUsUnheld = 255
+
+/**
+ * The table's code points as a two-level radix over their pages of 256 (enUsAl2KeyDefinition): `directory`, two bytes
+ * a page, big-endian, its leaf counted from 1, 0 for a page the table holds no code point of; `leaves`, four bytes a code
+ * point, its item's rule then its weight index in three big-endian bytes, the rule enUsUnheld where the table holds it
+ * not. Both are read by get_byte, so a code point's item is found in six reads, whatever the text.
+ */
+const enUsRadix = (): { readonly directory: Uint8Array; readonly leaves: Uint8Array } => {
+	const pages = new Map<number, Map<number, readonly [number, number]>>()
+	for (const run of enUsRuns.split(",")) {
+		const [start = 0, count = 0, index = 0, stride = 0, rule = 0] = run
+			.split(":")
+			.map((n) => Number.parseInt(n, 36))
+		for (let k = 0; k < count; k += 1) {
+			const cp = start + k
+			const page = pages.get(cp >> 8) ?? new Map<number, readonly [number, number]>()
+			page.set(cp & 0xff, [rule, index + stride * k])
+			pages.set(cp >> 8, page)
+		}
+	}
+	const held = [...pages.keys()].toSorted((a, b) => a - b)
+	const directory = new Uint8Array(2 * 0x1100)
+	const leaves = new Uint8Array(held.length * 256 * 4)
+	held.forEach((page, n) => {
+		directory[2 * page] = (n + 1) >> 8
+		directory[2 * page + 1] = (n + 1) & 0xff
+		const entries = defined(pages.get(page), "a held page")
+		for (let low = 0; low < 256; low += 1) {
+			const at = (n * 256 + low) * 4
+			const [rule, index] = entries.get(low) ?? [enUsUnheld, 0]
+			leaves[at] = rule
+			leaves[at + 1] = (index >> 16) & 0xff
+			leaves[at + 2] = (index >> 8) & 0xff
+			leaves[at + 3] = index & 0xff
+		}
+	})
+	return { directory, leaves }
+}
+
+/**
+ * enUsAl2Key(text): Aurora's en_US.UTF-8 key of a text, the bytes @bjornpagen/grizzle-text's collation/en-us.ts
+ * enUsKey computes on the host, by the same reading, which this body is held to: its bytes compare (bytea's order) as
+ * Aurora's PostgreSQL compared the texts under glibc 2.26-59.amzn2's en_US.UTF-8 (strcoll, then the bytes on a tie).
+ * The empty text's key is empty. The table is the body's constants, one row read by every step: the weight bytes, the
+ * radix of the code points the table holds (enUsRadix), and the contractions, their texts and their items.
+ *
+ * - Tokens: the text's matches of the contractions' alternation, longest first, then any one character, under `g`:
+ *   PostgreSQL's alternation takes the longest match at each place, and no contraction follows a proper prefix of
+ *   itself in glibc's order (scripts/gen/collation/generate.ts), so each token is the one glibc's findidx reads.
+ * - Items: a contraction's, the radix's for one code point, or, for a code point the table holds not, one byte item per
+ *   UTF-8 byte; numbered in order.
+ * - Each item's six groups (a length byte and its weights) from its index, and its reads at each pass: read twice at
+ *   pass 1 where its rule is forward there (rule 1) and the item before's backward (rules 0 and 2), twice at pass 2
+ *   where its rule is forward there (rules 0 and 1) and the item before's is rule 2, each later pass reading one group
+ *   further on for each double read before it.
+ * - Passes 0 to 2: the reads' bytes, each maximal run of backward items in reverse (ordered by the count of forward
+ *   items through it, then backward after forward, then by place, backward ones last first); pass 3 each non-empty read
+ *   as its varint (one more than the empty reads right before it: one byte to 253, 0xFE and two to 65,535, 0xFF and
+ *   four above), its bytes and 0x01; the passes joined by 0x00, then 0x00 and the text's UTF-8.
+ */
+/**
+ * `t` planned apart by a barrier (sql/ast.ts Fence, OFFSET 0), so PostgreSQL pulls none of its columns up into its
+ * reader: a column the next level reads more than once, a group's offset among them, is computed once a row there,
+ * never copied into each expression that reads it.
+ */
+const barrier = (t: Table): Table =>
+	t.source.kind === "derived"
+		? { ...t, source: { ...t.source, query: { ...t.source.query, fence: "barrier" } } }
+		: t
+
+const enUsAl2KeyDefinition = (): LibraryBody => {
+	const names = new NameSupply(freshNames)
+	const x = param(1, types.text)
+	const bigint = (value: number): Expr => lit.int(value, types.bigint)
+	const hex = (digits: string): Expr => call("decode", [text(digits), text("hex")])
+	const empty = hex("")
+	const radix = enUsRadix()
+	const contractions = enUsContractions.toSorted((a, b) => b[0].length - a[0].length)
+	const contractionItems = new Uint8Array(contractions.length * 4)
+	contractions.forEach(([, index, rule], n) => {
+		contractionItems.set([rule, (index >> 16) & 0xff, (index >> 8) & 0xff, index & 0xff], n * 4)
+	})
+	const tableNames = relationOf(names, "collation table", ["w", "dir", "leaves", "texts", "items"])
+	const tableRow = tableOf(
+		tableNames,
+		[
+			["w", call("decode", [text(enUsWeights), text("base64")])],
+			["dir", call("decode", [text(base64Of(radix.directory)), text("base64")])],
+			["leaves", call("decode", [text(base64Of(radix.leaves)), text("base64")])],
+			["texts", call("string_to_array", [text(contractions.map(([t]) => t).join(",")), text(",")])],
+			["items", call("decode", [text(base64Of(contractionItems)), text("base64")])]
+		],
+		[],
+		false
+	)
+	const w = tableNames.read("w")
+	const byteAt = (bytes: Expr, at: Expr): Expr => call("get_byte", [bytes, at])
+	const word = (bytes: Expr, at: Expr): { readonly rule: Expr; readonly index: Expr } => ({
+		rule: byteAt(bytes, at),
+		index: sumOf([
+			binary("*", byteAt(bytes, binary("+", at, integer(1))), integer(65536)),
+			binary("*", byteAt(bytes, binary("+", at, integer(2))), integer(256)),
+			byteAt(bytes, binary("+", at, integer(3)))
+		])
+	})
+	// Tokens.
+	const match = relationOf(names, "tokens", ["m", "n"])
+	const matches: FromSource = {
+		kind: "function",
+		call: call("regexp_matches", [
+			x,
+			text(`(?:${contractions.map(([t]) => t).join("|")}|.)`),
+			text("g")
+		]),
+		alias: match.alias,
+		columns: { kind: "named", names: match.columns, ordinality: true },
+		lateral: false,
+		rows: "operand"
+	}
+	const tokens = barrier(
+		table(
+			names,
+			"token",
+			[
+				["n", match.read("n")],
+				["t", { kind: "subscript", array: match.read("m"), index: integer(1) }]
+			],
+			[matches],
+			false
+		)
+	)
+	const t0 = tokens.read
+	const point = call("ascii", [t0("t")])
+	const paged = barrier(
+		table(
+			names,
+			"token page",
+			[
+				["n", t0("n")],
+				["t", t0("t")],
+				["c", call("array_position", [tableNames.read("texts"), t0("t")])],
+				[
+					"leaf",
+					binary(
+						"+",
+						binary(
+							"*",
+							byteAt(
+								tableNames.read("dir"),
+								binary("*", integer(2), binary("/", point, integer(256)))
+							),
+							integer(256)
+						),
+						byteAt(
+							tableNames.read("dir"),
+							binary("+", binary("*", integer(2), binary("/", point, integer(256))), integer(1))
+						)
+					)
+				],
+				["low", binary("%", point, integer(256))]
+			],
+			[tokens.source],
+			false
+		)
+	)
+	const p = paged.read
+	const leafAt = binary(
+		"*",
+		binary("+", binary("*", binary("-", p("leaf"), integer(1)), integer(256)), p("low")),
+		integer(4)
+	)
+	const contractionAt = binary("*", binary("-", p("c"), integer(1)), integer(4))
+	const held = word(tableNames.read("leaves"), leafAt)
+	const contracted = word(tableNames.read("items"), contractionAt)
+	const isContraction = gt(length(p("t")), integer(1))
+	const unheldPage = eq(p("leaf"), integer(0))
+	const resolved = barrier(
+		table(
+			names,
+			"token item",
+			[
+				["n", p("n")],
+				["t", p("t")],
+				[
+					"rule",
+					{
+						kind: "case",
+						whens: [
+							{ when: isContraction, result: contracted.rule },
+							{ when: unheldPage, result: integer(enUsUnheld) }
+						],
+						else: held.rule
+					}
+				],
+				[
+					"idx",
+					{
+						kind: "case",
+						whens: [
+							{ when: isContraction, result: contracted.index },
+							{ when: unheldPage, result: integer(0) }
+						],
+						else: held.index
+					}
+				]
+			],
+			[paged.source],
+			false
+		)
+	)
+	const [byteIndex = 0, byteRule = 0] = enUsByteItem.split(":").map((n) => Number.parseInt(n, 36))
+	const r0 = resolved.read
+	const unheld = eq(r0("rule"), integer(enUsUnheld))
+	const counted = barrier(
+		table(
+			names,
+			"token items",
+			[
+				["n", r0("n")],
+				["rule", when(unheld, integer(byteRule), r0("rule"))],
+				["idx", when(unheld, integer(byteIndex), r0("idx"))],
+				["reps", when(unheld, call("octet_length", [r0("t")]), integer(1))]
+			],
+			[resolved.source],
+			false
+		)
+	)
+	const c0 = counted.read
+	const rep = relationOf(names, "item byte", ["k"])
+	const reps: FromSource = {
+		kind: "function",
+		call: call("generate_series", [integer(1), c0("reps")]),
+		alias: rep.alias,
+		columns: { kind: "named", names: rep.columns, ordinality: false },
+		lateral: true,
+		rows: "operand"
+	}
+	const items = barrier(
+		table(
+			names,
+			"items",
+			[
+				[
+					"i",
+					{ ...call("row_number", []), over: windowOf([], [asc(c0("n")), asc(rep.read("k"))]) }
+				],
+				["rule", c0("rule")],
+				["idx", c0("idx")]
+			],
+			[counted.source, reps],
+			false
+		)
+	)
+	const it = items.read
+	// Each item's six groups: the offset of each length byte, and the length.
+	const groupSteps: Array<Table> = []
+	let offset: Expr = it("idx")
+	for (let g = 0; g < 6; g += 1) {
+		const stepped = barrier(
+			step(
+				names,
+				`group ${String(g)}`,
+				[
+					["o", offset],
+					["l", byteAt(w, offset)]
+				],
+				true
+			)
+		)
+		groupSteps.push(stepped)
+		offset = sumOf([stepped.read("o"), integer(1), stepped.read("l")])
+	}
+	const groupOf = (g: number): Table => defined(groupSteps[g], "a group step")
+	const grouped = barrier(
+		table(
+			names,
+			"item groups",
+			[
+				["i", it("i")],
+				["rule", it("rule")],
+				[
+					"prev",
+					firstNonNull([
+						{ ...call("lag", [it("rule")]), over: windowOf([], [asc(it("i"))]) },
+						integer(-1)
+					])
+				],
+				...mapNonEmpty(
+					[0, 1, 2, 3, 4, 5] as const,
+					(g) => [`o${String(g)}`, groupOf(g).read("o")] as const
+				),
+				...mapNonEmpty(
+					[0, 1, 2, 3, 4, 5] as const,
+					(g) => [`l${String(g)}`, groupOf(g).read("l")] as const
+				)
+			],
+			[items.source, ...groupSteps.map((s) => s.source)],
+			false
+		)
+	)
+	const gr = grouped.read
+	const rule = gr("rule")
+	const prev = gr("prev")
+	const twice1 = and([eq(rule, integer(1)), isIn(prev, [integer(0), integer(2)])])
+	const twice2 = and([ne(rule, integer(2)), eq(prev, integer(2))])
+	const flagged = barrier(
+		table(
+			names,
+			"item double reads",
+			[
+				["i", gr("i")],
+				["rule", rule],
+				...mapNonEmpty(
+					[0, 1, 2, 3, 4, 5] as const,
+					(g) => [`o${String(g)}`, gr(`o${String(g)}`)] as const
+				),
+				...mapNonEmpty(
+					[0, 1, 2, 3, 4, 5] as const,
+					(g) => [`l${String(g)}`, gr(`l${String(g)}`)] as const
+				),
+				["d1", when(twice1, integer(1), integer(0))],
+				["d2", when(twice2, integer(1), integer(0))]
+			],
+			[grouped.source],
+			false
+		)
+	)
+	const f = flagged.read
+	const groupBytes = (g: number): Expr =>
+		call("substring", [w, binary("+", f(`o${String(g)}`), integer(2)), f(`l${String(g)}`)])
+	/** The group at `base` plus the shift `by` (0 to 2), as bytes. */
+	const shifted = (base: number, by: Expr): Expr => ({
+		kind: "case",
+		whens: [
+			{ when: eq(by, integer(0)), result: groupBytes(base) },
+			{ when: eq(by, integer(1)), result: groupBytes(base + 1) }
+		],
+		else: groupBytes(base + 2)
+	})
+	const d1 = f("d1")
+	const d2 = f("d2")
+	const reads = barrier(
+		table(
+			names,
+			"item reads",
+			[
+				["i", f("i")],
+				["rule", f("rule")],
+				["r0", groupBytes(0)],
+				["r1", concat(groupBytes(1), when(eq(d1, integer(1)), groupBytes(2), empty))],
+				["r2", concat(shifted(2, d1), when(eq(d2, integer(1)), shifted(3, d1), empty))],
+				["r3", shifted(3, binary("+", d1, d2))]
+			],
+			[flagged.source],
+			false
+		)
+	)
+	const rd = reads.read
+	const nonEmpty3 = gt(call("octet_length", [rd("r3")]), integer(0))
+	const ordered = barrier(
+		table(
+			names,
+			"item orders",
+			[
+				["i", rd("i")],
+				["rule", rd("rule")],
+				["r0", rd("r0")],
+				["r1", rd("r1")],
+				["r2", rd("r2")],
+				["r3", rd("r3")],
+				[
+					"g0",
+					windowed(
+						"sum",
+						when(ne(rd("rule"), integer(2)), integer(1), integer(0)),
+						throughHere,
+						rd("i")
+					)
+				],
+				[
+					"g1",
+					windowed(
+						"sum",
+						when(eq(rd("rule"), integer(1)), integer(1), integer(0)),
+						throughHere,
+						rd("i")
+					)
+				],
+				[
+					"last",
+					firstNonNull([
+						{
+							...call("max", [
+								{ kind: "nullif", expr: when(nonEmpty3, rd("i"), bigint(0)), absent: bigint(0) }
+							]),
+							over: { ...windowOf([], [asc(rd("i"))]), frame: beforeHere }
+						},
+						bigint(0)
+					])
+				],
+				["one", integer(1)]
+			],
+			[reads.source],
+			true
+		)
+	)
+	const o = ordered.read
+	const i = o("i")
+	const backwardOrder = (backward: Expr, group: Expr): ReadonlyArray<OrderItem> => [
+		asc(group),
+		asc(when(backward, integer(1), integer(0))),
+		asc(when(backward, binary("-", bigint(0), i), i))
+	]
+	const rule2 = eq(o("rule"), integer(2))
+	const pass = (bytes: Expr, order: ReadonlyArray<OrderItem>): Expr =>
+		firstNonNull([{ ...call("string_agg", [bytes, empty]), orderBy: order }, empty])
+	const v = cast(binary("-", i, o("last")), types.integer)
+	const varint: Expr = {
+		kind: "case",
+		whens: [
+			{ when: le(v, integer(253)), result: call("substring", [call("int4send", [v]), integer(4)]) },
+			{
+				when: le(v, integer(65535)),
+				result: concat(hex("fe"), call("substring", [call("int4send", [v]), integer(3)]))
+			}
+		],
+		else: concat(hex("ff"), call("int4send", [v]))
+	}
+	const token: Expr = {
+		kind: "nullif",
+		expr: when(
+			gt(call("octet_length", [o("r3")]), integer(0)),
+			concat(varint, o("r3"), hex("01")),
+			empty
+		),
+		absent: empty
+	}
+	const keyNames = relationOf(names, "key", ["k"])
+	const keyed = derived(
+		operandSelect({
+			...core(
+				[
+					targetAs(
+						concat(
+							pass(o("r0"), backwardOrder(rule2, o("g0"))),
+							hex("00"),
+							pass(o("r1"), backwardOrder(ne(o("rule"), integer(1)), o("g1"))),
+							hex("00"),
+							pass(o("r2"), backwardOrder(rule2, o("g0"))),
+							hex("00"),
+							pass(token, [asc(i)]),
+							hex("00"),
+							call("convert_to", [x, text("UTF8")])
+						),
+						keyNames.column("k")
+					)
+				],
+				[tableRow.source, ordered.source],
+				[]
+			),
+			groupBy: [o("one")]
+		}),
+		keyNames.alias,
+		false
+	)
+	return {
+		params: [{ name: "text", type: types.text }],
+		returns: types.bytea,
+		body: when(
+			eq(x, text("")),
+			empty,
+			subquery(writtenSublink, () =>
+				select(
+					provedCore(
+						"oneRow",
+						[targetAs(keyNames.read("k"), names.column(internal("key")))],
+						[keyed],
+						[]
+					)
+				)
+			)
+		)
+	}
+}
+
 /**
  * textDigest(text): the SHA-256 digest of a text's UTF-8 bytes, `sha256(convert_to($1, 'UTF8'))`, 32 bytes, the digest
  * Crypto.sha256 over a text is on the host too (scalar/values/sha256.ts Sha256.ofText), a digest field a key may be
@@ -1691,6 +2200,7 @@ const definitions: { readonly [F in LibraryFn]: LibraryDefinition } = {
 	cutBefore: definedAs("cutBefore", cutDefinition("cutBefore")),
 	cutFrom: definedAs("cutFrom", cutDefinition("cutFrom")),
 	decodedPath: definedAs("decodedPath", decodedPathDefinition()),
+	enUsAl2Key: definedAs("enUsAl2Key", enUsAl2KeyDefinition()),
 	isXsdPattern: definedAs("isXsdPattern", xsdPatternDefinition()),
 	resolveReference: definedAs("resolveReference", resolveReferenceDefinition()),
 	resolvedWithin: definedAs("resolvedWithin", resolvedWithinDefinition()),
@@ -1716,6 +2226,7 @@ const identities: { readonly [F in LibraryFn]: Identity<"libraryFunction"> } = {
 	cutBefore: libraryNamed("cutBefore"),
 	cutFrom: libraryNamed("cutFrom"),
 	decodedPath: libraryNamed("decodedPath"),
+	enUsAl2Key: libraryNamed("enUsAl2Key"),
 	isXsdPattern: libraryNamed("isXsdPattern"),
 	resolveReference: libraryNamed("resolveReference"),
 	resolvedWithin: libraryNamed("resolvedWithin"),

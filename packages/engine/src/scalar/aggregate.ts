@@ -272,6 +272,7 @@ const catalogName = (t: ScalarType): string => {
 			return "text"
 		case "bytes":
 		case "sha256":
+		case "enUsAl2Key":
 			return "bytea"
 		case "code":
 			return "smallint"

@@ -81,6 +81,7 @@ export const castInjective = (from: ScalarType, to: ScalarType): boolean => {
 			case "exactMoney":
 			case "bytes":
 			case "sha256":
+			case "enUsAl2Key":
 				return true
 		}
 	}

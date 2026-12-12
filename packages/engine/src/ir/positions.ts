@@ -14,7 +14,7 @@ interface Positions {
 
 /** No variant arm holds a field of it (carrierPositions `armField`). */
 const unarmed =
-	"a variant arm's field is a value of a type that is no variant, bytea, search document, vector or money"
+	"a variant arm's field is a value of a type that is no variant, bytea, sort key, search document, vector or money"
 
 /** An accumulated field is of none of it (carrierPositions `accumulated`). */
 const unaccumulated =
@@ -96,6 +96,12 @@ export const carrierPositions = {
 	},
 	exactInteger: { domainBase: noExactDomain, accumulated: "admitted", armField: "admitted" },
 	exactMoney: { domainBase: noExactDomain, accumulated: "admitted", armField: unarmed },
+	/** A sort key is its text's, which a generation computes: no predicate refines it and no fold or arm holds one. */
+	enUsAl2Key: {
+		domainBase: "no domain is over a sort key: it is its text's, which Text.enUsAl2Key computes",
+		accumulated: "a sort key is its text's, which Text.enUsAl2Key computes: no accumulated field is of its type",
+		armField: unarmed
+	},
 	/** A sum is never an arm of another, so a value has one tag; its domain holds its arms. */
 	variant: {
 		domainBase:
@@ -142,6 +148,8 @@ export const declaredAdmits = (desc: FieldDesc, position: Position): boolean => 
 			return admitsAt("bytes", position)
 		case "sha256":
 			return admitsAt("sha256", position)
+		case "enUsAl2Key":
+			return admitsAt("enUsAl2Key", position)
 		case "text":
 		case "pattern":
 			return admitsAt("text", position)

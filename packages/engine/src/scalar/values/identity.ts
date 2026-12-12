@@ -175,6 +175,8 @@ export interface CarrierHost {
 	readonly bytes: AdmittedBytes
 	/** A digest's host value is its 32 bytes (values/sha256.ts Sha256), a copy its admission made. */
 	readonly sha256: Uint8Array
+	/** A sort key's host value is its bytes (values/en-us-key.ts EnUsAl2Key), a copy its admission made. */
+	readonly enUsAl2Key: Uint8Array
 	/** A closed id's host value is its handle. */
 	readonly code: string
 	/** A set's host value is its handles. */
@@ -216,6 +218,7 @@ interface SpecExtras {
 	readonly text: unknown
 	readonly bytes: unknown
 	readonly sha256: unknown
+	readonly enUsAl2Key: unknown
 	readonly code: { readonly roster: RosterCodec; readonly only: ReadonlySet<string> | undefined }
 	readonly bits: { readonly roster: RosterCodec }
 	readonly vector: { readonly dimensions: number }
@@ -278,6 +281,7 @@ interface OrderExtras {
 	readonly text: unknown
 	readonly bytes: unknown
 	readonly sha256: unknown
+	readonly enUsAl2Key: unknown
 	readonly code: { readonly roster: HandleOrder }
 	readonly bits: { readonly roster: HandleOrder }
 	readonly vector: unknown
@@ -475,6 +479,8 @@ const coercions: Admitters = {
 	text: (value) => validateText(value),
 	bytes: (value) => admitBytes(value),
 	sha256: (value) => Result.map(toSha256(value), (digest) => Uint8Array.from(digest)),
+	enUsAl2Key: (value) =>
+		value instanceof Uint8Array ? Result.ok(Uint8Array.from(value)) : Result.err("sortKeyValue"),
 	code: (value, spec) => admitSubsetHandle(value, spec.roster, spec.only),
 	bits: (value, spec) => admitHandles(value, spec.roster),
 	range4: (value, spec) => admitRange(rangeEndpointCarriers.range4, value, spec.width),
@@ -524,6 +530,7 @@ export const unreadableOf: { readonly [C in Carrier]: () => ValueFault } = {
 	text: () => "textType",
 	bytes: () => "byteaType",
 	sha256: () => "sha256Value",
+	enUsAl2Key: () => "sortKeyValue",
 	code: () => "codeHandle",
 	bits: () => "bitType",
 	range4: () => "rangeType",
@@ -590,6 +597,7 @@ const hostChecks: { readonly [C in Carrier]: (value: unknown) => value is Carrie
 	text: isString,
 	bytes: isAdmittedBytes,
 	sha256: (value) => value instanceof Uint8Array,
+	enUsAl2Key: (value) => value instanceof Uint8Array,
 	code: isString,
 	bits: isStringSet,
 	range4: isRangeOf(isNumber),
@@ -628,6 +636,7 @@ const canonicalTexts: CanonicalTexts = {
 	text: (v) => v,
 	bytes: (v) => v.digest,
 	sha256: (v) => sha256Text(v),
+	enUsAl2Key: (v) => sha256Text(v),
 	code: (v, spec) => String(codeOf(spec.roster, v)),
 	bits: (v, spec) => handlesText(spec.roster, v),
 	range4: (v) => rangeText(v),
@@ -847,6 +856,7 @@ const carrierOrders: { readonly [C in Carrier]: CarrierOrder } = {
 	money: spelled,
 	bytes: spelled,
 	sha256: spelled,
+	enUsAl2Key: spelled,
 	code: spelled,
 	bits: spelled,
 	range4: spelled,
@@ -939,6 +949,7 @@ const comparators: Comparators = {
 	text: (x, y) => compareCodePoints(x, y),
 	bytes: (x, y) => compareBytes(x.bytes, y.bytes),
 	sha256: (x, y) => compareBytes(x, y),
+	enUsAl2Key: (x, y) => compareBytes(x, y),
 	code: (x, y, order) => sign(rankOf(order.roster, x) - rankOf(order.roster, y)),
 	bits: (x, y, order) => compareSets(x, y, order.roster),
 	range4: (x, y) => compareRange(x, y),
@@ -1009,6 +1020,7 @@ export const equalByIdentity: { readonly [C in Carrier]: boolean } = {
 	text: true,
 	bytes: false,
 	sha256: false,
+	enUsAl2Key: false,
 	code: true,
 	bits: false,
 	range4: false,
@@ -1254,6 +1266,7 @@ const sameExtras: { readonly [C in Carrier]: (a: SpecOf<C>, b: CarrierSpec) => b
 	text: (_, b) => b.carrier === "text",
 	bytes: (_, b) => b.carrier === "bytes",
 	sha256: (_, b) => b.carrier === "sha256",
+	enUsAl2Key: (_, b) => b.carrier === "enUsAl2Key",
 	code: (a, b) => b.carrier === "code" && sameCodes(a.roster, b.roster),
 	bits: (a, b) => b.carrier === "bits" && sameCodes(a.roster, b.roster),
 	range4: (a, b) => b.carrier === "range4" && a.width === b.width,
@@ -1479,6 +1492,7 @@ const heldAs: { readonly [C in Carrier]: "shared" | "again" } = {
 	text: "shared",
 	bytes: "again",
 	sha256: "again",
+	enUsAl2Key: "again",
 	code: "shared",
 	bits: "again",
 	range4: "shared",

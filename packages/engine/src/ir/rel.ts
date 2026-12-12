@@ -715,6 +715,7 @@ const primitiveOf = (literal: TypedLiteral): bigint | number | boolean | string 
 		case "text":
 		case "uuid":
 		case "sha256":
+		case "sortKey":
 			return literal.value
 		case "handle":
 			return literal.handle

@@ -33,17 +33,7 @@ import { readCatalog } from "#test/support/catalog/read.ts"
 import { chunked, joined } from "#test/support/chunked.ts"
 import { firstCodes, installedCodes } from "#test/support/compile.ts"
 import type { AuthoredStatementDesc, SchemaDesc } from "#test/support/fixtures/ir/desc.ts"
-import {
-	check,
-	f,
-	field,
-	ge,
-	key,
-	literal,
-	on,
-	relation,
-	value
-} from "#test/support/fixtures/ir/desc.ts"
+import { check, f, field, ge, key, literal, on, relation, value } from "#test/support/fixtures/ir/desc.ts"
 import { atName, parsedSchemaName } from "#test/support/kernel/naming.ts"
 import {
 	compile,

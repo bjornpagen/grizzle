@@ -93,6 +93,8 @@ export const declaredDescOf = (
 			return Result.ok({ kind: "bytea" })
 		case "sha256":
 			return Result.ok({ kind: "sha256" })
+		case "enUsAl2Key":
+			return Result.ok({ kind: "enUsAl2Key", bytes: type.bytes })
 		case "date":
 			return Result.ok({ kind: "pg", type: "date" })
 		case "inet":

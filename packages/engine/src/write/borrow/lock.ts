@@ -135,6 +135,7 @@ const imageOf = (x: Expr, t: ScalarType, codes: Codebook, float: FloatImage): Ex
 			return sent("cash_send", x)
 		case "bytes":
 		case "sha256":
+		case "enUsAl2Key":
 			return hex(x)
 		case "variant":
 			return variantImage(x, base, codes)

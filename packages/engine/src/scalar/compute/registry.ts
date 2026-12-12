@@ -300,6 +300,7 @@ export type NativeFn =
 	| "parseFloat8"
 	| "parseNumeric"
 	| "sha256"
+	| "enUsAl2Key"
 	| "floatBits"
 	| "cosineDistance"
 	| "searchPart"
@@ -401,6 +402,7 @@ export const nullRules: { readonly [F in NativeFn]: NullRule } = Object.freeze({
 	parseFloat8: "strict",
 	parseNumeric: "strict",
 	sha256: "strict",
+	enUsAl2Key: "strict",
 	floatBits: "strict",
 	cosineDistance: "strict",
 	searchPart: "strict",
@@ -504,6 +506,7 @@ export const computeSpecs: { readonly [F in ComputeFn]: ComputeSpec } = deepFree
 	parseFloat8: { arity: 1, check: true, nodes: ["parseFloat8"] },
 	parseNumeric: { arity: 1, check: true, nodes: ["parseNumeric"] },
 	sha256: { arity: 1, check: true, nodes: ["sha256"] },
+	enUsAl2Key: { arity: 1, check: true, nodes: ["enUsAl2Key"] },
 	floatBits: { arity: 1, check: true, nodes: ["floatBits"] },
 	cosineDistance: { arity: 2, check: false, nodes: ["cosineDistance"] },
 	textDocument: { arity: "variadic", check: true, nodes: ["searchPart", "searchConcat"] },
@@ -1338,6 +1341,26 @@ const textSha256: FixedOverload = frozen({
 })
 
 /**
+ * A text's sort key under Aurora's en_US.UTF-8, Text.enUsAl2Key wherever it stands (compute/typing.ts enUsAl2Key): a
+ * call of the installation's library function (physical/ddl/library.ts enUsAl2Key), `<schema>.<enUsAl2Key>(x)`, bytes
+ * that order, as bytea compares them, as Aurora's PostgreSQL ordered the texts under glibc 2.26-59.amzn2's en_US.UTF-8
+ * (@bjornpagen/grizzle-text/collation/en-us enUsKey, which the host computes it by). It is IMMUTABLE and STRICT, and
+ * defined on every text whose key fits a bytea, so it stands in a check and a generated field, and in a query over a
+ * text whose bytes are proved within enUsKeyReadBytes (compute/typing.ts). It reads no catalog object a scalar operation
+ * is, so it uses no entry here.
+ */
+const textEnUsAl2Key: FixedOverload = frozen({
+	fn: "enUsAl2Key",
+	operands: positional(["text"]),
+	result: "enUsAl2Key",
+	sql: { kind: "library", fn: "enUsAl2Key" },
+	catalog: { kind: "construct", uses: [] },
+	volatility: "immutable",
+	totality: total,
+	reads: "value"
+})
+
+/**
  * A date's epoch day, Time.epochDay wherever it stands (compute/typing.ts epochDay): its days after 1970-01-01, the
  * epoch of PostgreSQL's date arithmetic as of Unix time, `x - '1970-01-01'::date`, date_mi's integer count of days,
  * negative before the epoch. A date grizzle holds is from 0001-01-01 to 9999-12-31 (ir/date.ts), so its epoch day lies
@@ -1534,7 +1557,8 @@ const endpoint = (
  *   is prefixed with its extension, "vector:cosine_distance(vector,vector)", because its schema is the installation's;
  * - a closed id's operator: smallint's, its code's, prefixed "code:", as "code:int2eq"; a cidr's comparison, inet's
  *   read through cidr's binary coercion, prefixed "cidr:", as "cidr:network_eq"; a digest's comparison, bytea's over
- *   its 32 bytes, prefixed "sha256:", as "sha256:byteaeq"; and a network containment over an inet and a cidr, or two
+ *   its 32 bytes, prefixed "sha256:", as "sha256:byteaeq"; a sort key's, bytea's over its bytes, prefixed
+ *   "enUsAl2Key:", as "enUsAl2Key:bytealt"; and a network containment over an inet and a cidr, or two
  *   cidrs, prefixed by its operands' carriers, as "inet,cidr:network_subeq";
  * - a construct: "between:<type>", "in:<type>", "least:<type>", "greatest:<type>", "and", "or", "not", a set's
  *   "difference:bits", "subset:bits" and "disjoint:bits", a text's "endsWith:text", "contains:text" and its ASCII
@@ -1774,6 +1798,7 @@ const catalogOverloads = {
 	"floatBits:float8": floatBitsOf("float8"),
 	"floatBits:float4": floatBitsOf("float4"),
 	"sha256:text": textSha256,
+	"enUsAl2Key:text": textEnUsAl2Key,
 	"epochDay:date": dateEpochDay,
 	"dateOfEpochDay:integer": dateOfEpochDayFrom("int4"),
 	"dateOfEpochDay:bigint": dateOfEpochDayFrom("int8"),
@@ -1979,6 +2004,24 @@ const catalogOverloads = {
 	"in:sha256": membership("sha256", opId("sha256:byteaeq")),
 	"least:sha256": extreme("least", "sha256", opId("sha256:bytealt")),
 	"greatest:sha256": extreme("greatest", "sha256", opId("sha256:byteagt")),
+	/**
+	 * A sort key's comparisons, bytea's operators over its bytes (ir/scalar.ts EnUsKeyType): its equality and bytea's
+	 * order, which is its texts' order under Aurora's en_US.UTF-8, the order it exists to state.
+	 */
+	"enUsAl2Key:byteaeq": comparison("eq", "enUsAl2Key"),
+	"enUsAl2Key:byteane": comparison("ne", "enUsAl2Key"),
+	"enUsAl2Key:bytealt": comparison("lt", "enUsAl2Key"),
+	"enUsAl2Key:byteale": comparison("le", "enUsAl2Key"),
+	"enUsAl2Key:byteagt": comparison("gt", "enUsAl2Key"),
+	"enUsAl2Key:byteage": comparison("ge", "enUsAl2Key"),
+	"between:enUsAl2Key": between(
+		"enUsAl2Key",
+		opId("enUsAl2Key:byteage"),
+		opId("enUsAl2Key:byteale")
+	),
+	"in:enUsAl2Key": membership("enUsAl2Key", opId("enUsAl2Key:byteaeq")),
+	"least:enUsAl2Key": extreme("least", "enUsAl2Key", opId("enUsAl2Key:bytealt")),
+	"greatest:enUsAl2Key": extreme("greatest", "enUsAl2Key", opId("enUsAl2Key:byteagt")),
 	/**
 	 * tsvector's equality and inequality, which no scalar call reaches either, since a search document has no equality
 	 * capability: they stand as its native equality (equalities).
@@ -2519,7 +2562,8 @@ const equalities: { readonly [C in Carrier]: DefinedOp } = Object.freeze({
 	vector: comparisonId("vector_eq"),
 	exactInteger: comparisonId("exact:numeric_eq"),
 	exactMoney: comparisonId("exactMoney:numeric_eq"),
-	variant: comparisonId("variant:record_eq")
+	variant: comparisonId("variant:record_eq"),
+	enUsAl2Key: comparisonId("enUsAl2Key:byteaeq")
 })
 
 /** The native equality of `carrier` (equalities). */

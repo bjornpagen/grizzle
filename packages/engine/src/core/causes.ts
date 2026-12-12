@@ -2468,6 +2468,7 @@ export type Allocation =
 	| { readonly kind: "concat" }
 	| { readonly kind: "replace" }
 	| { readonly kind: "translate" }
+	| { readonly kind: "enUsAl2Key" }
 	| { readonly kind: "lower" }
 	| { readonly kind: "regex"; readonly what: string }
 	| { readonly kind: "textQuery"; readonly fn: string; readonly strings: number }
@@ -2483,6 +2484,8 @@ const allocationText = (a: Allocation, limit: number, bound: ConcatBound): strin
 			return `replace in a query over texts whose patterns bound its result within ${limit} bytes: it allocates its result, which PostgreSQL refuses past 1 GB, and a read never fails on a value; ${at("the subject's or the replacement's pattern bounds no length", (b) => `the operands' patterns bound it at ${b} bytes`)}, so bound them, or replace in a domain predicate, row check or generated field`
 		case "translate":
 			return `translate in a query over a text whose pattern bounds it within ${limit} bytes: PostgreSQL's translate allocates four bytes for every byte of its operand and refuses past 1 GB, and a read never fails on a value; ${at("the operand's pattern bounds no length", (b) => `the operand's pattern bounds it at ${b} bytes`)}, so bound it, or translate in a domain predicate, row check or generated field`
+		case "enUsAl2Key":
+			return `Text.enUsAl2Key in a query over a text whose pattern bounds it within ${limit} bytes: its key allocates several bytes for every byte of the text, which PostgreSQL refuses past 1 GB, and a read never fails on a value; ${at("the operand's pattern bounds no length", (b) => `the operand's pattern bounds it at ${b} bytes`)}, so bound it, or key it in a row check or generated field`
 		case "lower":
 			return `lower in a query over a text whose pattern bounds its lowercase within ${limit} bytes: lower allocates its result, up to three halves of its operand's bytes, which PostgreSQL refuses past 1 GB, and a read never fails on a value; ${at("the operand's pattern bounds no length", (b) => `the operand's lowercase may take ${b} bytes`)}, so bound it, or lower in a domain predicate, row check or generated field`
 		case "regex":
@@ -2924,6 +2927,7 @@ const builderFaultText = (f: BuilderFault): string => {
  * - `rangeWidth`: a range width over `over` out of its range up to `most`; `extraArguments`: `label` given more than
  *   its arguments;
  * - `vectorArguments`, `vectorDimensions`: vector(n) given more than its dimensions, or dimensions out of 1 to `most`;
+ * - `sortKeyTextBytes`: enUsAl2KeyOf(n) given more than its bytes, or bytes no non-negative integer;
  * - `numericTypmod`: numeric(p, s) without both;
  * - `searchConfiguration`: no text search configuration of `configurations`.
  */
@@ -2949,6 +2953,7 @@ export type DeclarationFault =
 	| { readonly kind: "extraArguments"; readonly label: string }
 	| { readonly kind: "vectorArguments" }
 	| { readonly kind: "vectorDimensions"; readonly most: number }
+	| { readonly kind: "sortKeyTextBytes" }
 	| { readonly kind: "numericTypmod" }
 	| { readonly kind: "searchConfiguration"; readonly configurations: ReadonlyArray<string> }
 
@@ -3024,6 +3029,8 @@ const declarationFaultText = (f: DeclarationFault): string => {
 			return "vector(n): the dimensions alone"
 		case "vectorDimensions":
 			return `vector dimensions: an integer 1-${f.most}`
+		case "sortKeyTextBytes":
+			return "enUsAl2KeyOf(textBytes): the most UTF-8 bytes of the text it keys, a non-negative integer, alone"
 		case "numericTypmod":
 			return "numeric(p, s): its precision and its scale, both declared"
 		case "searchConfiguration":

@@ -164,6 +164,7 @@ const claimHost = (codec: ScalarCodec, value: unknown): unknown => {
 		case "bits":
 		case "bytes":
 		case "sha256":
+		case "enUsAl2Key":
 		case "tsvector":
 		case "variant":
 			defect(

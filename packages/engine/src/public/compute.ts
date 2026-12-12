@@ -195,7 +195,8 @@ export const Text: TextApi = Object.freeze<TextApi>({
 	parseFloat8: builder<TextApi["parseFloat8"]>("Text.parseFloat8", [1, 1], (x) => C.parseFloat8(x)),
 	parseNumeric: builder<TextApi["parseNumeric"]>("Text.parseNumeric", [1, 1], (x) =>
 		C.parseNumeric(x)
-	)
+	),
+	enUsAl2Key: builder<TextApi["enUsAl2Key"]>("Text.enUsAl2Key", [1, 1], (x) => C.enUsAl2Key(x))
 })
 
 /** Xml: XML Schema 1.0's pattern dialect, a pattern facet written in it and the test that a text is one. */

@@ -344,6 +344,7 @@ const sumOfNone = (result: ScalarType): readonly [] | readonly [TypedLiteral] =>
 		case "text":
 		case "bytes":
 		case "sha256":
+		case "enUsAl2Key":
 		case "code":
 		case "bits":
 		case "range4":

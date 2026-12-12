@@ -397,6 +397,8 @@ const literalOf = <E extends LiteralMiss>(
 			return Result.err(
 				host("no literal: a search document is PostgreSQL's parse of its row's texts")
 			)
+		case "enUsAl2Key":
+			return Result.err(host("no literal: a sort key is its text's, Text.enUsAl2Key of a text"))
 		case "code":
 			return typeof value === "string"
 				? Result.ok({ kind: "handle", handle: value })
@@ -515,6 +517,7 @@ export const hostOfLiteral = (carrier: Carrier, literal: TypedLiteral): HostValu
 		case "cidr":
 			return literal.value
 		case "sha256":
+		case "sortKey":
 			return sha256FromText(literal.value)
 		case "handle":
 			return literal.handle
@@ -569,6 +572,8 @@ export const literalOfHost = (value: HostValue, type: ScalarType): TypedLiteral 
 			return { kind: "uuid", value: hostOf("uuid", value) }
 		case "sha256":
 			return { kind: "sha256", value: sha256Text(hostOf("sha256", value)) }
+		case "enUsAl2Key":
+			return { kind: "sortKey", value: sha256Text(hostOf("enUsAl2Key", value)) }
 		case "date":
 			return { kind: "date", value: hostOf("date", value) }
 		case "inet":

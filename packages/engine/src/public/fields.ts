@@ -27,9 +27,11 @@ import {
 } from "#compiler/scalar/pg.ts"
 import { fixedRangeField, rangeField } from "#compiler/scalar/range.ts"
 import { searchDescriptor } from "#compiler/scalar/search.ts"
+import { enUsKeyDescriptor, enUsKeyOfDescriptor } from "#compiler/scalar/en-us-key.ts"
 import { sha256Descriptor } from "#compiler/scalar/sha256.ts"
 import { uuidDescriptor } from "#compiler/scalar/uuid.ts"
 import type { Cidr, Inet } from "#compiler/scalar/values/net.ts"
+import type { EnUsAl2Key } from "#compiler/scalar/values/en-us-key.ts"
 import type { Sha256 } from "#compiler/scalar/values/sha256.ts"
 import type { Uuid } from "#compiler/scalar/values/uuid.ts"
 import { vector as vectorDescriptor } from "#compiler/scalar/vector.ts"
@@ -141,6 +143,7 @@ export type { HostMint, Marked } from "#compiler/core/brand.ts"
 export type { DomainOf } from "#compiler/types/core/phantom.ts"
 
 /** A SHA-256 digest, its 32 bytes, and its digests of bytes and of a text (Sha256.ofBytes, Sha256.ofText). */
+export { EnUsAl2Key } from "#compiler/scalar/values/en-us-key.ts"
 export { Sha256 } from "#compiler/scalar/values/sha256.ts"
 export type {
 	AccumulatedField,
@@ -231,6 +234,20 @@ export const uuid: Field<Uuid, "uuid"> = uuidDescriptor
  * hold one, where the text itself may be too long for any index entry.
  */
 export const sha256: Field<Sha256, "sha256"> = sha256Descriptor
+
+/**
+ * enUsAl2Key: a text's sort key under Aurora's en_US.UTF-8, of any length, its host value an EnUsAl2Key
+ * (scalar/en-us-key.ts): what Text.enUsAl2Key yields over a text of no byte bound. No key or index entry holds one;
+ * enUsAl2KeyOf(n) is the key of a text of at most n bytes, which one does.
+ */
+export const enUsAl2Key: Field<EnUsAl2Key, "enUsAl2Key"> = enUsKeyDescriptor
+
+/**
+ * enUsAl2KeyOf(textBytes): the sort key under Aurora's en_US.UTF-8 of a text of at most `textBytes` UTF-8 bytes, a
+ * bytea of at most the bytes such a key holds, so `generated(enUsAl2KeyOf(168), Text.enUsAl2Key(row.owner))` over an
+ * owner of str.bytes(168) is a field a key, a unique or an index holds, which a range compares in Aurora's order.
+ */
+export const enUsAl2KeyOf: (textBytes: number) => Field<EnUsAl2Key, "enUsAl2Key"> = enUsKeyOfDescriptor
 
 /** natural: an int8 never below zero, the builtin domain over int8 that pred reads (scalar/natural.ts). */
 export const natural: NaturalField = naturalDescriptor

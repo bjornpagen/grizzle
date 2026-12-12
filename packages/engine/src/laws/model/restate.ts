@@ -157,6 +157,7 @@ const restatedLiteral = (
 		case "money":
 		case "uuid":
 		case "sha256":
+		case "sortKey":
 		case "date":
 		case "inet":
 		case "cidr":
@@ -252,6 +253,7 @@ const descHandled = (t: FieldDesc): Handled => {
 		case "uuid":
 		case "bytea":
 		case "sha256":
+		case "enUsAl2Key":
 		case "text":
 		case "pattern":
 		case "range":
@@ -486,6 +488,7 @@ const restatedType = (t: FieldDesc, names: Restating): FieldDesc | undefined => 
 		case "uuid":
 		case "bytea":
 		case "sha256":
+		case "enUsAl2Key":
 		case "text":
 		case "pattern":
 		case "vector":

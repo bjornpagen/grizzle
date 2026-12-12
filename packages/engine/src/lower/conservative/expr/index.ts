@@ -130,6 +130,7 @@ export const lowerLiteral = (
 		case "text":
 		case "uuid":
 		case "sha256":
+		case "sortKey":
 		case "date":
 		case "inet":
 		case "cidr":

@@ -219,6 +219,7 @@ export const lexicalTargetOf = (type: ScalarType): LexicalTarget | undefined => 
 		case "text":
 		case "bytes":
 		case "sha256":
+		case "enUsAl2Key":
 		case "code":
 		case "bits":
 		case "range4":

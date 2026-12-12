@@ -1,5 +1,6 @@
 import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
+import { enUsKey } from "@bjornpagen/grizzle-text/collation/en-us"
 import { xsdPattern } from "@bjornpagen/grizzle-text/regex/xsd"
 import {
 	asciiLowered,
@@ -225,6 +226,7 @@ export const evaluatorOrder = (type: ScalarType): OrderSpec => {
 		case "text":
 		case "bytes":
 		case "sha256":
+		case "enUsAl2Key":
 		case "vector":
 		case "tsvector":
 		case "range4":
@@ -352,6 +354,7 @@ const integerOf = (c: Carrier): ((v: HostValue) => bigint) => {
 		case "text":
 		case "bytes":
 		case "sha256":
+		case "enUsAl2Key":
 		case "code":
 		case "bits":
 		case "range4":
@@ -393,6 +396,7 @@ const integerHost = (type: ScalarType): ((x: bigint) => HostValue) => {
 		case "text":
 		case "bytes":
 		case "sha256":
+		case "enUsAl2Key":
 		case "code":
 		case "bits":
 		case "range4":
@@ -550,6 +554,7 @@ const arithmetic = (
 		case "text":
 		case "bytes":
 		case "sha256":
+		case "enUsAl2Key":
 		case "code":
 		case "bits":
 		case "range4":
@@ -608,6 +613,7 @@ const signed = (fn: "neg" | "abs" | "sign", c: Carrier, type: ScalarType): Unary
 		case "text":
 		case "bytes":
 		case "sha256":
+		case "enUsAl2Key":
 		case "code":
 		case "bits":
 		case "range4":
@@ -747,6 +753,8 @@ const applied = (op: NativeOp, argTypes: ReadonlyArray<ScalarType>, type: Scalar
 			return c === "bytes"
 				? (args) => Result.ok(Uint8Array.fromHex(hostOf("bytes", a(args)).digest))
 				: (args) => Result.ok(sha256Digest(wellFormed(hostOf("text", a(args)))))
+		case "enUsAl2Key":
+			return (args) => Result.ok(Uint8Array.from(enUsKey(wellFormed(hostOf("text", a(args))))))
 		case "floatBits": {
 			const carrier =
 				baseOf(defined(argTypes[0], "floatBits's operand")).carrier === "float4"

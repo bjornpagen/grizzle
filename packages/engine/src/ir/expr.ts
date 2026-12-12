@@ -338,6 +338,11 @@ export type TypedLiteral =
 			/** The digest's one text, `\x` and two lowercase hex digits a byte (scalar/values/sha256.ts sha256Text). */
 			readonly value: string
 	  }
+	| {
+			readonly kind: "sortKey"
+			/** A sort key's one text, `\x` and two lowercase hex digits a byte, as a digest's (core/digest.ts sha256Text). */
+			readonly value: string
+	  }
 	| { readonly kind: "date"; readonly value: CalendarDate }
 	| { readonly kind: "inet"; readonly value: Inet }
 	| { readonly kind: "cidr"; readonly value: Cidr }
@@ -384,6 +389,7 @@ export const identityValueOf = (value: TypedLiteral): IdentityValue => {
 		case "money":
 		case "uuid":
 		case "sha256":
+		case "sortKey":
 		case "date":
 		case "inet":
 		case "cidr":
@@ -1291,6 +1297,7 @@ export const integerLiteral = (literal: TypedLiteral): bigint | undefined => {
 		case "text":
 		case "uuid":
 		case "sha256":
+		case "sortKey":
 		case "date":
 		case "inet":
 		case "cidr":
@@ -1376,6 +1383,13 @@ export const literalProblem = (literal: TypedLiteral, outer: ScalarType): string
 			return isSha256Text(literal.value)
 				? undefined
 				: "a digest literal is \\x and 64 lowercase hex digits"
+		case "sortKey":
+			if (carrier !== "enUsAl2Key") {
+				return `a sort key literal is not a ${carrier} value`
+			}
+			return /^\\x(?:[0-9a-f]{2})*$/.test(literal.value)
+				? undefined
+				: "a sort key literal is \\x and two lowercase hex digits a byte"
 		case "date":
 			if (carrier !== "date") {
 				return `a date literal is not a ${carrier} value`

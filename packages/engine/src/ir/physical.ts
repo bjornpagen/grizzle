@@ -417,6 +417,7 @@ export const baseTypeRef = (names: PhysicalNames, t: ScalarType): TypeRef => {
 			return types.text
 		case "bytes":
 		case "sha256":
+		case "enUsAl2Key":
 			return types.bytea
 		case "range4":
 			return types.int4range
@@ -490,6 +491,7 @@ export const scalarCompression = (t: ScalarType): ColumnCompression => {
 		case "text":
 		case "bytes":
 		case "sha256":
+		case "enUsAl2Key":
 		case "bits":
 		case "range4":
 		case "range8":
@@ -539,6 +541,8 @@ const refinedBase = (names: PhysicalNames, t: ScalarType): TypeRef => {
 			return qualifiedType(names.variantDomain(b.variant.name))
 		case "sha256":
 			return qualifiedType(names.digestDomain)
+		case "enUsAl2Key":
+			return types.bytea
 		case "int2":
 		case "int4":
 		case "int8":

@@ -852,6 +852,7 @@ const integerFamily = (desc: FieldDesc): "int4" | "int8" | undefined => {
 		case "uuid":
 		case "bytea":
 		case "sha256":
+		case "enUsAl2Key":
 		case "text":
 		case "pattern":
 		case "range":
@@ -932,7 +933,8 @@ const rangeBytes = (endpoint: number): number =>
 
 /**
  * The largest index datum of a field, declared or inferred; undefined for bytes and for text whose pattern proves no
- * byte bound. A digest is a bytea of sha256Octets bytes (core/sha256.ts), at its longest header, bytea's int alignment.
+ * byte bound. A digest is a bytea of sha256Octets bytes (core/sha256.ts), at its longest header, bytea's int alignment;
+ * a sort key a bytea of its bound's bytes, none where it has none.
  */
 export const datumBound = (desc: FieldDesc): DatumBound | undefined => {
 	switch (desc.kind) {
@@ -947,6 +949,10 @@ export const datumBound = (desc: FieldDesc): DatumBound | undefined => {
 			return fixed(typlens.uuid, 1, "uuid")
 		case "sha256":
 			return fixed(varlenaHeaderBytes + sha256Octets, 4, "bytea")
+		case "enUsAl2Key":
+			return desc.bytes.kind === "within"
+				? fixed(varlenaHeaderBytes + desc.bytes.octets, 4, "bytea")
+				: undefined
 		case "closedId":
 			return fixed(typlens.int2, 2, "code")
 		case "bit":

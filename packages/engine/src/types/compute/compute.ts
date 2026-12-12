@@ -22,6 +22,7 @@ import type { guarded } from "#compiler/scalar/compute/term.ts"
 import type { SqlTag } from "#compiler/scalar/registry.ts"
 import type { Numeric } from "#compiler/scalar/values/decimal.ts"
 import type { RangeValue } from "#compiler/scalar/values/range.ts"
+import type { EnUsAl2Key } from "#compiler/scalar/values/en-us-key.ts"
 import type { Sha256 } from "#compiler/scalar/values/sha256.ts"
 import type {
 	Admitted,
@@ -1613,6 +1614,19 @@ export interface TextApi {
 		Every<[TakesFirst<A, "text">, Takes<B, Meets<X, "text"> | Pattern | AnyCallPattern>]>,
 		Guard<MatchedSubject<B, X, PA, OA, V, FA, L>, PA & P<B>, ComputedOrigin<OA | O<B>>>
 	>
+	/**
+	 * x's sort key under Aurora's en_US.UTF-8, the database collation of the upstream QTI service (glibc
+	 * 2.26-59.amzn2's en_US.UTF-8, Amazon's patched strcoll, then the texts' bytes on a tie): bytes whose order, as bytea
+	 * compares them, is Aurora's order of the texts, an enUsAl2Key value (public/fields.ts enUsAl2Key, EnUsAl2Key). So
+	 * `Logic.lt(Text.enUsAl2Key(a), Text.enUsAl2Key(b))` holds where Aurora's `a < b` did, and a generated field of it,
+	 * `generated(enUsAl2KeyOf(168), Text.enUsAl2Key(row.owner))`, is a key a range reads in that order, a bound of any
+	 * length keyed beside it. IMMUTABLE and STRICT, an installed SQL function over the collation's table: it stands in row
+	 * checks, generated fields and queries; a query keys only a text whose type bounds its bytes within enUsKeyReadBytes,
+	 * since the key allocates several bytes for each of its text's.
+	 */
+	enUsAl2Key<A extends TermBase | FirstValue, X, PA, OA>(
+		x: A & FirstTerm<A> & InputTerm<X, PA, OA, "text">
+	): Admitted<TakesFirst<A, "text">, Term<EnUsAl2Key, PA, ComputedOrigin<OA>, "enUsAl2Key">>
 }
 
 /**

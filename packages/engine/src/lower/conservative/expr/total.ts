@@ -75,6 +75,7 @@ const spaceOf = (t: ScalarType): Space | undefined => {
 		case "text":
 		case "bytes":
 		case "sha256":
+		case "enUsAl2Key":
 		case "code":
 		case "bits":
 		case "range4":
@@ -321,6 +322,7 @@ const exactIn = (
 		case "parseFloat8":
 		case "parseNumeric":
 		case "sha256":
+		case "enUsAl2Key":
 		case "floatBits":
 		case "lower":
 		case "upper":

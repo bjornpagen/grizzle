@@ -146,6 +146,8 @@ const hostLiteral = (base: PlainType, value: unknown): Result.Result<LiteralDesc
 			return Result.err("byteaLiteral")
 		case "sha256":
 			return digestLiteral(value)
+		case "enUsAl2Key":
+			return Result.err("sortKeyLiteral")
 		case "tsvector":
 			return Result.err("searchLiteral")
 		case "variant":

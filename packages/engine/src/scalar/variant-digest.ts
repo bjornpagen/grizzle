@@ -118,6 +118,7 @@ export const digestPartOf = (t: ScalarType): DigestPart => {
 		case "float8":
 		case "text":
 		case "sha256":
+		case "enUsAl2Key":
 		case "code":
 		case "uuid":
 		case "date":

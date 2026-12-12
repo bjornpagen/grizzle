@@ -168,6 +168,8 @@ export type FieldDesc =
 	| { readonly kind: "uuid" }
 	| { readonly kind: "bytea" }
 	| { readonly kind: "sha256" }
+	/** A text's sort key under Aurora's en_US.UTF-8 (ir/scalar.ts EnUsKeyType), of at most `bytes` bytes or any. */
+	| { readonly kind: "enUsAl2Key"; readonly bytes: TextBytes }
 	| {
 			readonly kind: "text"
 			/** The text's patterns as declared: one for str.regex, the members of each text str.and joins. */
@@ -333,6 +335,7 @@ export const computeFns = [
 	"parseFloat8",
 	"parseNumeric",
 	"sha256",
+	"enUsAl2Key",
 	"floatBits",
 	"cosineDistance",
 	"textDocument",
@@ -1365,6 +1368,7 @@ export const contextFieldAdmits = (desc: FieldDesc): boolean => {
 		case "pattern":
 		case "bytea":
 		case "sha256":
+		case "enUsAl2Key":
 		case "range":
 		case "bit":
 		case "vector":
@@ -3763,6 +3767,7 @@ const computeCases: {
 	parseFloat8: unscaledCompute,
 	parseNumeric: unscaledCompute,
 	sha256: unscaledCompute,
+	enUsAl2Key: unscaledCompute,
 	floatBits: unscaledCompute,
 	cosineDistance: unscaledCompute,
 	textDocument: unscaledCompute,
@@ -4019,6 +4024,12 @@ const fieldDescBody: S.Shape<FieldDesc> = S.tagged<FieldDesc>()("kind", {
 	uuid: S.struct({}),
 	bytea: S.struct({}),
 	sha256: S.struct({}),
+	enUsAl2Key: S.struct({
+		bytes: S.tagged<TextBytes>()("kind", {
+			unbounded: S.struct({}),
+			within: S.struct({ octets: S.nonNegativeInteger })
+		})
+	}),
 	text: S.refine(
 		S.structStated(
 			{ patterns: patternsShape, language: textLanguageShape },
@@ -4474,6 +4485,7 @@ const countsFromZero = (desc: FieldDesc): boolean => {
 		case "uuid":
 		case "bytea":
 		case "sha256":
+		case "enUsAl2Key":
 		case "text":
 		case "pattern":
 		case "range":
@@ -4687,6 +4699,7 @@ const closedFieldAdmits = (desc: FieldDesc): boolean => {
 		case "exact":
 		case "bytea":
 		case "sha256":
+		case "enUsAl2Key":
 		case "range":
 		case "bit":
 		case "vector":

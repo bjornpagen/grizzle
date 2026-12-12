@@ -1059,6 +1059,7 @@ export const fitRange = (target: ScalarType): readonly [Exact, Exact] | undefine
 		case "text":
 		case "bytes":
 		case "sha256":
+		case "enUsAl2Key":
 		case "code":
 		case "bits":
 		case "range4":

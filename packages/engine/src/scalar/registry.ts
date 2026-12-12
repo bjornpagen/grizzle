@@ -79,6 +79,7 @@ import {
 	type VariantType,
 	armFieldsHash,
 	capabilitiesOf,
+	enUsKeyType,
 	closedIdCapabilities,
 	variantCapabilities,
 	unorderedCodeCapabilities
@@ -158,7 +159,8 @@ export const carrierSql = {
 	tsvector: "tsvector",
 	exactInteger: "exact integer",
 	exactMoney: "exact money",
-	variant: "variant"
+	variant: "variant",
+	enUsAl2Key: "enUsAl2Key"
 } as const satisfies { readonly [C in Carrier]: string }
 
 /** A descriptor's SQL type name, the `sql` member of every descriptor and term: one of carrierSql's. */
@@ -732,6 +734,8 @@ const scalarAt = (
 			return Result.ok(
 				Object.freeze({ carrier: "sha256", caps: capabilitiesOf("sha256"), domain: undefined })
 			)
+		case "enUsAl2Key":
+			return Result.ok(enUsKeyType(desc.bytes))
 		case "pattern":
 			return Result.ok(
 				Object.freeze({
@@ -1024,6 +1028,8 @@ export const declaredCapabilities = (desc: FieldDesc): ReadonlyArray<DeclaredCap
 			return declaredOf(capabilitiesOf("bytes"))
 		case "sha256":
 			return declaredOf(capabilitiesOf("sha256"))
+		case "enUsAl2Key":
+			return declaredOf(capabilitiesOf("enUsAl2Key"))
 		case "text":
 		case "pattern":
 			return declaredOf(capabilitiesOf("text"))

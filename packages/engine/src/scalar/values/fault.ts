@@ -285,6 +285,9 @@ const valueFaults: { readonly [F in ValueFault]: string } = {
 		"bytes whose SHA-256 digest no other bytes value of the write shares: two different values of one digest are a SHA-256 collision, refused rather than taken as one",
 	byteaLiteral:
 		"bytes in no literal: a bytea value is written and read back whole, never a rule's or a query's constant",
+	sortKeyLiteral:
+		"a sort key in no literal: a key is its text's, Text.enUsAl2Key of a text, so a rule or a query keys the text it compares",
+	sortKeyValue: "an en_US sort key: a Uint8Array, its bytes as Text.enUsAl2Key computes them (EnUsAl2Key.ofText)",
 	sha256Value: `a SHA-256 digest: a Uint8Array of exactly ${sha256Octets} bytes`,
 	sha256Syntax: `a SHA-256 digest's hex: exactly ${sha256Octets} pairs of lowercase hex digits`,
 	codeHandle: "a handle of the closed relation's roster",
