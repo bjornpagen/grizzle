@@ -732,6 +732,7 @@ export const installationOfPlan = (
 			serving,
 			keyedTables: b.keyedTables().map((k) => ({
 				relation: k.relation,
+				writer: k.writer,
 				table: k.table,
 				fields: k.fields,
 				key: k.key

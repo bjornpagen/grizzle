@@ -162,6 +162,7 @@ const sessionsDescs: NonEmptyReadonlyArray<readonly [string, FieldDesc]> = [
  */
 export const sessionsKeyed = (schema: string): KeyedTable => ({
 	relation: sessionsTableName,
+	writer: "grizzle",
 	table: { schema, name: sessionsTableName },
 	fields: mapNonEmpty(
 		sessionsDescs,

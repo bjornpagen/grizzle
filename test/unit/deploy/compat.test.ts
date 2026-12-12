@@ -44,10 +44,22 @@ export const aFolderIsCompatibleExactlyWhereEveryStatementIs = property.exhaust(
 		},
 		{
 			file: "packages/engine/src/deploy/ledger/compat.ts",
-			original:
-				'\tif (!isWord(tokens, ifExists - 1, "EXISTS")) {\n\t\treturn breaking("existing")\n\t}\n',
-			replacement: "",
+			original: '\t\treturn ifExists ? compatible("rebuild") : breaking("existing")\n',
+			replacement: '\t\treturn compatible("rebuild")\n',
 			why: "A DROP INDEX without IF EXISTS of an index the folder creates is a rebuild, where the index stood before the folder."
+		},
+		{
+			file: "packages/engine/src/deploy/ledger/compat.ts",
+			original:
+				'\t\t\treturn index === "unique" ? breaking("uniqueIndex") : compatible("indexDrop")\n',
+			replacement: '\t\t\treturn compatible("indexDrop")\n',
+			why: "A unique index's drop under absent advice is compatible: a constraint an earlier write is refused by disappears under it."
+		},
+		{
+			file: "packages/engine/src/deploy/ledger/compat.ts",
+			original: '\t\tcase "pinned":\n\t\t\treturn breaking("existing")\n',
+			replacement: '\t\tcase "pinned":\n\t\t\treturn compatible("indexDrop")\n',
+			why: "An index's drop under pinned advice is compatible: an earlier snapshot's advice naming it is no longer met."
 		}
 	]
 })

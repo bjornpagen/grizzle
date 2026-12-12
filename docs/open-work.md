@@ -9,6 +9,12 @@ relative to the repository root; engine paths are under `packages/engine/src/`.
 
 ### Slower plans and larger SQL
 
+- **PINNED-INDEX-DROP.** Under `planAdvice: "pinned"` a migration folder's `DROP INDEX` of an index it does not create
+  is classed BREAKING (deploy/ledger/compat.ts indexDropClass): an admitted earlier fingerprint's served advice may name
+  it, and nothing migrate reads records that advice (each release's served file holds it). Recording each applied
+  fingerprint's advised index names in the ledger would let the class read it, a ledger format change with its
+  crossing; build it when a pinned installation needs compatible index drops (QTI production runs `absent`).
+
 - **KEY-CARRIER-INSTALLED.** Under no plan advice a served statement's read bound at a walked row is fenced at the
   walked key (core/advice.ts servedCarrierUnder `shape`), but an installed statement's (a routine's, a view's, a
   judge's) keeps the advised text (installedCarrierUnder `costs`): its text is DDL, which only a migration replaces,

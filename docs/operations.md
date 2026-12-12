@@ -810,9 +810,13 @@ the `DROP INDEX IF EXISTS` of an index the same folder builds, `COMMENT ON`, `CR
 pg_trgm VERSION '1.6'`, the version PostgreSQL 19.0 ships, whose scripts are proven to add nothing an earlier statement
 resolves to (a statement that names no version installs whatever the server's control file names, and is breaking; the
 proof rests on stock PostgreSQL 19.0, which grizzle assumes and does not check), a new table, type, domain or view (no `OR REPLACE`) that references only what the folder creates, and an `ALTER
-TABLE`, a trigger, a `GRANT` or a `REVOKE` on what the folder creates; every other statement is breaking, a function's
+TABLE`, a trigger, a `GRANT` or a `REVOKE` on what the folder creates, and, under `planAdvice: "absent"`, a `DROP
+INDEX` of an index the catalog holds plain or not at all (no statement or advice names an index there; the catalog is
+read before the first folder runs, each folder's own creates and drops carried to the next), where under `pinned` an
+index's drop is breaking, an earlier release's advice possibly naming it, and a unique one's is breaking under either,
+a constraint an earlier write may be refused by; every other statement is breaking, a function's
 `CREATE` (a new overload may win an earlier call), a unique index, any change, rename or drop of what stood before (an
-index's among them, since plan advice names indexes), every other extension and every data step among them. A `Db` at
+index's rename among them, since plan advice names indexes), every other extension and every data step among them. A `Db` at
 any target of the run of compatible folders that ends at the latest one stays admitted, while each runs and after it,
 so the tasks of a blue/green deploy that still serve the previous served files keep running across an index build. A
 breaking folder refuses every `Db` while it runs and admits only its own target after it. A release that installs a

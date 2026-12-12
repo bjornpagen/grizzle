@@ -17,6 +17,8 @@
  *   depends on; plan advice pins each earlier statement's plan by the indexes it names, which it leaves;
  * - `rebuild`: DROP INDEX [CONCURRENTLY] IF EXISTS <name>, of one index the folder creates: the drafted rebuild a
  *   no-transaction file runs before each concurrent build, so a rerun after a failed build starts clean;
+ * - `indexDrop`: DROP INDEX [CONCURRENTLY] [IF EXISTS] <name> of one index the folder does not create, under an
+ *   installation whose plan advice is `absent`, where the catalog holds it plain or not at all (indexDropClass);
  * - `comment`: COMMENT ON ...;
  * - `extension`: CREATE EXTENSION of an extension proven to add nothing an earlier statement resolves to, at the version
  *   it states, the one PostgreSQL 19.0 installs (provenExtensions), with no CASCADE;
@@ -34,12 +36,14 @@
  * with its constructors, whose new signature may win the overload resolution of an earlier call of its name;
  * `extension`, an extension no proof reads (provenExtensions); `references`, a reference to a table the
  * folder does not create, whose new RI triggers fire on that table's deletes and updates; `existing`, an ALTER, a
- * trigger, a grant, a revocation or a drop of an object the folder does not create, a role's grant among them, an index's drop and rename among them, since
+ * trigger, a grant, a revocation or a drop of an object the folder does not create, a role's grant among them, an
+ * index's rename, and its drop under `pinned` plan advice or of a unique index, among them, since
  * plan advice names indexes; `data`, a statement that reads or writes rows or runs a routine (INSERT, UPDATE, DELETE,
  * MERGE, TRUNCATE, COPY, SELECT, DO, CALL); `setting`, SET or RESET; `unread`, one the scanner cannot read; `other`,
  * every other.
  */
 import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
+import type { PlanAdvice } from "#compiler/core/advice.ts"
 import { lex, type Token } from "#compiler/sql/lexer.ts"
 
 /** A compatible statement's class (see the header). */
@@ -54,6 +58,7 @@ export type CompatibleClass =
 	| "grantCreated"
 	| "revokeCreated"
 	| "lock"
+	| "indexDrop"
 
 /** A breaking statement's class (see the header). */
 export type BreakingClass =
@@ -418,18 +423,41 @@ const privilegeClass = (
 }
 
 /** A DROP's class: compatible only where it drops, if it exists, one index the folder creates, its rebuild. */
-const dropClass = (tokens: ReadonlyArray<Token>, created: ReadonlySet<string>): StatementClass => {
+const dropClass = (
+	tokens: ReadonlyArray<Token>,
+	created: ReadonlySet<string>,
+	source: SourceCatalog
+): StatementClass => {
 	if (!isWord(tokens, 1, "INDEX")) {
 		return breaking("existing")
 	}
-	const ifExists = past(tokens, past(tokens, 2, ["CONCURRENTLY"]), ["IF", "EXISTS"])
-	if (!isWord(tokens, ifExists - 1, "EXISTS")) {
+	const named = past(tokens, past(tokens, 2, ["CONCURRENTLY"]), ["IF", "EXISTS"])
+	const ifExists = isWord(tokens, named - 1, "EXISTS")
+	const name = nameAt(tokens, named)
+	const key = keyOf(name.parts)
+	if (name.parts.length === 0 || name.end !== tokens.length) {
 		return breaking("existing")
 	}
-	const name = nameAt(tokens, ifExists)
-	return name.end === tokens.length && created.has(keyOf(name.parts))
-		? compatible("rebuild")
-		: breaking("existing")
+	if (created.has(key)) {
+		return ifExists ? compatible("rebuild") : breaking("existing")
+	}
+	return indexDropClass(source, source.indexes.get(key) ?? "none")
+}
+
+/**
+ * A drop of an index the folder does not create, by the installation's plan advice and what the index is in the
+ * catalog the folder runs over (SourceCatalog): under `absent`, no statement or advice names an index, so dropping a
+ * plain index changes no answer and no refusal (an `indexDrop`), as dropping one the catalog does not hold, a no-op;
+ * a unique one is a constraint an earlier write may be refused by, breaking. Under `pinned` an earlier snapshot's
+ * advice may name it, which nothing the migration reads records (its served file is that release's), so it is breaking.
+ */
+const indexDropClass = (source: SourceCatalog, index: IndexKind | "none"): StatementClass => {
+	switch (source.advice) {
+		case "pinned":
+			return breaking("existing")
+		case "absent":
+			return index === "unique" ? breaking("uniqueIndex") : compatible("indexDrop")
+	}
 }
 
 /** An ALTER's class: compatible only where it alters a table the folder creates, referencing only tables it creates. */
@@ -470,6 +498,23 @@ const lockClass = (tokens: ReadonlyArray<Token>): StatementClass => {
 		: breaking("data")
 }
 
+/** What an index of the catalog a folder runs over is: a unique index, a constraint an earlier write may be refused by,
+ * or a plain one. */
+export type IndexKind = "unique" | "plain"
+
+/**
+ * What a folder's step reads beside its files, of the installation it runs over: its plan advice (core/advice.ts
+ * PlanAdvice), as its committed snapshot records it, and each index of its schemas as the catalog holds it before the
+ * folder runs, by its schema and name (keyOf), read where the migration plans.
+ */
+export interface SourceCatalog {
+	readonly advice: PlanAdvice
+	readonly indexes: ReadonlyMap<string, IndexKind>
+}
+
+/** An index's key in SourceCatalog `indexes`: its schema and its name, as a statement's qualified name reads (keyOf). */
+export const indexKey = (schema: string, name: string): string => keyOf([schema, name])
+
 /** The first words of statements that read or write rows or run a routine. */
 const dataWords: ReadonlyArray<string> = [
 	"INSERT",
@@ -489,7 +534,11 @@ const dataWords: ReadonlyArray<string> = [
 ]
 
 /** One statement's class (see the header), under the names the whole folder creates. */
-const statementClass = (statement: string, created: ReadonlySet<string>): StatementClass => {
+const statementClass = (
+	statement: string,
+	created: ReadonlySet<string>,
+	source: SourceCatalog
+): StatementClass => {
 	const read = tokensOf(statement)
 	if (read.kind === "unread") {
 		return breaking("unread")
@@ -509,7 +558,7 @@ const statementClass = (statement: string, created: ReadonlySet<string>): Statem
 		case "REVOKE":
 			return privilegeClass(tokens, created, "revokeCreated")
 		case "DROP":
-			return dropClass(tokens, created)
+			return dropClass(tokens, created, source)
 		case "ALTER":
 			return alterClass(tokens, created)
 		case "SELECT":
@@ -545,13 +594,40 @@ export const createsTable = (
 	name: string
 ): boolean => createdIn(files).has(keyOf([schema, name]))
 
+/**
+ * The catalog `source` as the folder of `files` leaves it, for the folder after it: each index its CREATE INDEX makes,
+ * unique or plain as its statement says, and none its DROP INDEX drops. So the folders of one apply are classed each
+ * over the catalog the ones before it leave, read once before the first, as `grizzle plan` classes them before any runs.
+ */
+export const advanceSource = (source: SourceCatalog, files: ReadonlyArray<StepFile>): SourceCatalog => {
+	const indexes = new Map(source.indexes)
+	for (const file of files) {
+		for (const statement of file.statements) {
+			const read = tokensOf(statement)
+			if (read.kind === "unread") {
+				continue
+			}
+			const { tokens } = read
+			if (isWord(tokens, 0, "DROP") && isWord(tokens, 1, "INDEX")) {
+				const named = past(tokens, past(tokens, 2, ["CONCURRENTLY"]), ["IF", "EXISTS"])
+				indexes.delete(keyOf(nameAt(tokens, named).parts))
+			}
+			const unique = isWord(tokens, 1, "UNIQUE")
+			for (const key of isWord(tokens, unique ? 2 : 1, "INDEX") ? createdBy(tokens) : []) {
+				indexes.set(key, unique ? "unique" : "plain")
+			}
+		}
+	}
+	return { advice: source.advice, indexes }
+}
+
 /** A folder's step (FolderStep): compatible where every statement of its files is, else breaking at the first that is
  * not, read under the names the whole folder creates. */
-export const folderStep = (files: ReadonlyArray<StepFile>): FolderStep => {
+export const folderStep = (files: ReadonlyArray<StepFile>, source: SourceCatalog): FolderStep => {
 	const created = createdIn(files)
 	for (const file of files) {
 		for (const [index, statement] of file.statements.entries()) {
-			const c = statementClass(statement, created)
+			const c = statementClass(statement, created, source)
 			if (c.kind === "breaking") {
 				return { kind: "breaking", file: file.name, statement: index + 1, class: c.class }
 			}
@@ -606,12 +682,14 @@ export type RunVerdict =
 
 /** The step of the folders `folders` run in order (RunStep): breaking at the first breaking one's first breaking
  * statement, else compatible. */
-export const runStep = (folders: ReadonlyArray<RunFolder>): RunStep => {
+export const runStep = (folders: ReadonlyArray<RunFolder>, source: SourceCatalog): RunStep => {
+	let over = source
 	for (const folder of folders) {
-		const step = folderStep(folder.files)
+		const step = folderStep(folder.files, over)
 		if (step.kind === "breaking") {
 			return { ...step, folder: folder.name }
 		}
+		over = advanceSource(over, folder.files)
 	}
 	return { kind: "compatible" }
 }

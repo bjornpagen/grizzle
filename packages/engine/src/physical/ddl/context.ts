@@ -144,11 +144,14 @@ export interface TargetField {
  * read binds by its installed name, which stands for its field in every request on it: the name every request on it
  * names it by, a head's spelling (ir/instant.ts headText) or the sessions' table's name, which no relation's name is;
  * its table; its columns, each with the field whose values it holds, a head's key's then its value's; and its primary
- * key, its key's columns in key order. A head's stamper, a transaction's id no field describes, a read compares only
- * beside the key (physical/ddl/clocked.ts), as a filter.
+ * key, its key's columns in key order; and who writes its rows (`writer`): a head's, its relation's stamps, from the
+ * relation's own rows; the sealed sessions' and the ledger's run's, grizzle's own writes (a session's seal, the apply
+ * runner), which no relation's rows stand for. A head's stamper, a transaction's id no field describes, a read compares
+ * only beside the key (physical/ddl/clocked.ts), as a filter.
  */
 export interface KeyedTable {
 	readonly relation: string
+	readonly writer: "stamps" | "grizzle"
 	readonly table: ObjectName
 	readonly fields: NonEmptyReadonlyArray<readonly [string, TargetField]>
 	readonly key: NonEmptyReadonlyArray<string>

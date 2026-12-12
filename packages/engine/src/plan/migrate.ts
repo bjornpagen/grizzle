@@ -72,11 +72,15 @@ export {
 } from "#compiler/deploy/admission/roles.ts"
 export { noDeclarations, renameOf } from "#compiler/deploy/diff/plan.ts"
 export {
+	advanceSource,
 	createsTable,
 	type FolderStep,
 	folderStep,
 	folderStepText,
+	type IndexKind,
+	indexKey,
 	type RunVerdict,
+	type SourceCatalog,
 	runStep,
 	runVerdictText,
 	type StepFile

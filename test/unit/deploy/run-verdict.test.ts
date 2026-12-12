@@ -44,7 +44,13 @@ const judge = (c: VerdictCase, note: (f: Feature) => void): void => {
 	const verdict: RunVerdict =
 		c.folders === 0
 			? { kind: "none", at: "aa" }
-			: { kind: "folders", count: c.folders, from: "aa", to: "bb", step: runStep(folders) }
+			: {
+					kind: "folders",
+					count: c.folders,
+					from: "aa",
+					to: "bb",
+					step: runStep(folders, { advice: "pinned", indexes: new Map() })
+				}
 	const line = runVerdictText("Shop", verdict)
 	assert.ok(!Str.includes("\n")(line) && line.length > 0, "one line")
 	const breaks = c.folders > 0 && c.breakingAt >= 0 && c.breakingAt < c.folders

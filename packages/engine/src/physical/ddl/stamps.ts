@@ -234,6 +234,7 @@ const headTableOf = (names: Pick<InstallNames, "head">, head: Head): HeadTable =
 	return {
 		kind: head.kind,
 		relation: headText(head),
+		writer: "stamps",
 		table: names.head(headNameOf(head)),
 		fields: head.kind === "clock" ? [...keyed, [value.column, value] as const] : keyed,
 		key: mapNonEmpty(headKey(head), (f) => f.column)

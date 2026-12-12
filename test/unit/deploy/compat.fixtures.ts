@@ -7,6 +7,8 @@ import { Array as Arr, String as Str } from "effect"
 import {
 	type FolderStep,
 	folderStep,
+	indexKey,
+	type SourceCatalog,
 	type StatementClass,
 	type StepFile
 } from "#compiler/deploy/ledger/compat.ts"
@@ -126,6 +128,8 @@ const shapes = [
 	["ALTER INDEX $t_ix RENAME TO @u", { kind: "breaking", class: "existing" }],
 	["DROP INDEX CONCURRENTLY IF EXISTS $t_ix", { kind: "breaking", class: "existing" }],
 	["DROP INDEX $n_ix", { kind: "breaking", class: "existing" }],
+	["DROP INDEX CONCURRENTLY IF EXISTS $t_key", { kind: "breaking", class: "existing" }],
+	["DROP INDEX $gone_ix", { kind: "breaking", class: "existing" }],
 	["DROP TABLE $t", { kind: "breaking", class: "existing" }],
 	[
 		"CREATE TRIGGER @tr AFTER INSERT ON $t FOR EACH ROW EXECUTE FUNCTION $f()",
@@ -155,6 +159,29 @@ const shapes = [
 	['CREATE INDEX "unterminated ON $t (a)', { kind: "breaking", class: "unread" }]
 ] as const satisfies ReadonlyArray<readonly [string, StatementClass]>
 
+/**
+ * The plan advice the case's installation runs under; under `absent` the catalog the folder runs over holds s.t_ix
+ * plain and s.t_key unique, and a shape whose class differs there is `underAbsent`'s.
+ */
+const advices = ["pinned", "absent"] as const
+
+const sourceOf = (advice: (typeof advices)[number]): SourceCatalog => ({
+	advice,
+	indexes: new Map([
+		[indexKey("s", "t_ix"), "plain"],
+		[indexKey("s", "t_key"), "unique"]
+	])
+})
+
+/** The shapes whose class under `absent` plan advice differs from their class under `pinned` (compat.ts
+ * indexDropClass): a drop of a plain index, or of one the catalog does not hold, compatible; of a unique one, breaking
+ * as a constraint dropped. */
+const underAbsent: ReadonlyMap<string, StatementClass> = new Map<string, StatementClass>([
+	["DROP INDEX CONCURRENTLY IF EXISTS $t_ix", { kind: "compatible", class: "indexDrop" }],
+	["DROP INDEX CONCURRENTLY IF EXISTS $t_key", { kind: "breaking", class: "uniqueIndex" }],
+	["DROP INDEX $gone_ix", { kind: "compatible", class: "indexDrop" }]
+])
+
 /** Where the case's statement stands in the base folder: first of its first file, last of it, or alone in a file of
  * its own after it. */
 const places = ["first", "last", "own file"] as const
@@ -164,12 +191,14 @@ interface CompatCase {
 	readonly shape: (typeof shapes)[number]
 	readonly spelling: Spelling
 	readonly place: Place
+	readonly advice: (typeof advices)[number]
 }
 
 export const caseGen: Gen<CompatCase> = (s) => ({
 	shape: s.draw(element(shapes)),
 	spelling: s.draw(element(spellings)),
-	place: s.draw(element(places))
+	place: s.draw(element(places)),
+	advice: s.draw(element(advices))
 })
 
 export type Feature = "compatible" | "breaking" | "quoted names" | "folded names"
@@ -188,7 +217,9 @@ const baseFiles = (spelling: Spelling): readonly [StepFile, StepFile] => [
 
 /** The case's folder, its statement at its place, and the step the specification gives it. */
 export const judge = (c: CompatCase, note: (f: Feature) => void): void => {
-	const [template, expected] = c.shape
+	const [template, pinned] = c.shape
+	const expected: StatementClass =
+		c.advice === "absent" ? (underAbsent.get(template) ?? pinned) : pinned
 	const statement = spelled(template, c.spelling)
 	const [setup, indexes] = baseFiles(c.spelling)
 	const files: ReadonlyArray<StepFile> = (() => {
@@ -215,7 +246,7 @@ export const judge = (c: CompatCase, note: (f: Feature) => void): void => {
 		expected.kind === "compatible"
 			? { kind: "compatible" }
 			: { kind: "breaking", ...at, class: expected.class }
-	assert.deepEqual(folderStep(files), step, `${statement} in ${c.place}`)
+	assert.deepEqual(folderStep(files, sourceOf(c.advice)), step, `${statement} in ${c.place} under ${c.advice}`)
 	note(expected.kind)
 	note(c.spelling === "quoted" ? "quoted names" : "folded names")
 }

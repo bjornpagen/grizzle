@@ -162,8 +162,12 @@ import {
 	emitCatalog,
 	immutableTriggerName,
 	folderLawsOf,
+	advanceSource,
 	type FolderStep,
 	folderStep,
+	type IndexKind,
+	indexKey,
+	type SourceCatalog,
 	type RunVerdict,
 	runStep,
 	ledgerRunTableName,
@@ -478,6 +482,59 @@ const installedRechecks: CatalogQuery<ObjectName> = (() => {
 			schema === undefined || name === undefined ? undefined : { schema, name }
 	}
 })()
+
+/**
+ * Each index of the schemas $1 as the catalog holds it, by its schema and name: unique (pg_index.indisunique) or plain.
+ * What a folder's step reads of the catalog it runs over (deploy/ledger/compat.ts SourceCatalog), where a drop of an
+ * index the folder does not create is compatible under `absent` plan advice exactly where the index is plain.
+ */
+const sourceIndexes: CatalogQuery<readonly [string, IndexKind]> = (() => {
+	const i = C.from("pg_index", "i")
+	const c = C.from("pg_class", "c")
+	const n = C.from("pg_namespace", "n")
+	return {
+		sql: emitCatalog(
+			C.query(
+				[C.asText(n.col("nspname")), C.asText(c.col("relname")), C.asText(i.col("indisunique"))],
+				[i.item, c.item, n.item],
+				[
+					C.eq(i.col("indexrelid"), c.col("oid")),
+					C.eq(c.col("relnamespace"), n.col("oid")),
+					C.any(n.col("nspname"), C.arrayParam(1, "text"))
+				]
+			)
+		),
+		what: "an index of the installation's schemas",
+		row: ([schema, name, unique]) =>
+			schema === undefined || name === undefined || (unique !== "true" && unique !== "false")
+				? undefined
+				: ([indexKey(schema, name), unique === "true" ? "unique" : "plain"] as const)
+	}
+})()
+
+/**
+ * The catalog a schema's folders run over (SourceCatalog), read on `session` where the migration plans: its committed
+ * snapshot's plan advice, and each index its levels' schemas hold (sourceIndexes).
+ */
+const sourceCatalogOf = (
+	session: MigrationSession,
+	checked: Checked
+): Effect.Effect<SourceCatalog, MigrateError<ApplyReason>> =>
+	Effect.gen(function* () {
+		const read = yield* Effect.mapError(
+			session.apart([
+				oneShotStatement(sourceIndexes.sql, [
+					textArrayParam(Arr.map(checked.snapshot.levels, (l) => l.schema))
+				])
+			]),
+			(failure) => stopped(new LedgerUnread({ schema: checked.schema, failure }))
+		)
+		const rows = yield* apartRows(sourceIndexes, sentAnswer(read, 0)).pipe(
+			Result.mapError((failure) => stopped(new LedgerUnread({ schema: checked.schema, failure }))),
+			Effect.fromResult
+		)
+		return { advice: checked.snapshot.planAdvice, indexes: new Map(rows) }
+	})
 
 /**
  * A schema planned from the survey's answers: its target as parsed before any session opened (Checked), the drift check
@@ -1529,9 +1586,13 @@ const runPlan = Effect.fn("runPlan")(function* (
 	let ledger = planned.ledger
 	/** The ledger's run stands once a folder that creates it ran (RunRow). */
 	let runStands = planned.run === "present"
+	/** The catalog each folder runs over: read once under the apply lock before the first runs, then as each folder
+	 * leaves it (advanceSource), as `grizzle plan` classes them. */
+	let source = yield* sourceCatalogOf(session, planned.checked)
 	const steps: Array<FolderStep> = []
 	for (const r of plan.runs) {
-		const step = folderStep(r.folder.files)
+		const step = folderStep(r.folder.files, source)
+		source = advanceSource(source, r.folder.files)
 		steps.push(step)
 		const run: RunRow = runStands ? { kind: "kept", step } : { kind: "unmade" }
 		runStands = runStands || createsTable(r.folder.files, plan.schema, ledgerRunTableName)
@@ -1938,7 +1999,7 @@ export interface SchemaVerdict {
 }
 
 /** The verdict of `checked`'s plan `plan` (SchemaVerdict). */
-const verdictOf = (checked: Checked, plan: ApplyPlan): SchemaVerdict => {
+const verdictOf = (checked: Checked, plan: ApplyPlan, source: SourceCatalog): SchemaVerdict => {
 	const runs = plan.runs
 	return {
 		schemaName: levelsRoot(checked.snapshot.levels).name,
@@ -1949,7 +2010,10 @@ const verdictOf = (checked: Checked, plan: ApplyPlan): SchemaVerdict => {
 					count: runs.length,
 					from: plan.before.latest,
 					to: plan.after,
-					step: runStep(Arr.map(runs, (r) => ({ name: r.folder.name, files: r.folder.files })))
+					step: runStep(
+						Arr.map(runs, (r) => ({ name: r.folder.name, files: r.folder.files })),
+						source
+					)
 				}
 			: { kind: "none", at: plan.after }
 	}
@@ -1967,7 +2031,8 @@ const planChecked = Effect.fn("planChecked")(function* (
 	for (const c of checked) {
 		const state = yield* readLedger(session, c.schema, c.statements)
 		const plan = yield* Effect.fromResult(planApply(c, state))
-		verdicts.push(verdictOf(c, plan))
+		const source = yield* sourceCatalogOf(session, c)
+		verdicts.push(verdictOf(c, plan, source))
 	}
 	return verdicts
 })

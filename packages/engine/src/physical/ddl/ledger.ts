@@ -143,6 +143,7 @@ const runDesc: FieldDesc = { kind: "sha256" }
  */
 export const runKeyed = (schema: string): KeyedTable => ({
 	relation: ledgerRunTableName,
+	writer: "grizzle",
 	table: { schema, name: ledgerRunTableName },
 	fields: [
 		[

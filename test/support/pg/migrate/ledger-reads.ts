@@ -15,7 +15,8 @@ import { identifierOf, identity } from "#compiler/core/identity.ts"
 import { SchemaFingerprint } from "#compiler/core/ids.ts"
 import { sqlstates } from "#compiler/core/sqlstate.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
-import { folderStep } from "#compiler/deploy/ledger/compat.ts"
+import type { PlanAdvice } from "#compiler/core/advice.ts"
+import { advanceSource, folderStep, type SourceCatalog } from "#compiler/deploy/ledger/compat.ts"
 import type { LedgerFileRow, LedgerFolderRow, LedgerState } from "#compiler/deploy/ledger/ledger.ts"
 import { splitStatements } from "#compiler/deploy/render/markers.ts"
 import {
@@ -102,42 +103,45 @@ type GuardState =
 /**
  * The ledger's run the rule states (deploy/ledger/ledger.ts runTable), read off the ledger `ledger` and the folders that
  * wrote it, `folders`, each classed from its files (deploy/ledger/compat.ts folderStep), as a model apart from the
- * runner's SQL: each folder in its order, the one left partial last, adds the target of the complete folder before it
+ * runner's SQL: each folder in its order, the one left partial last, classed under the walk's plan advice `advice` over
+ * the indexes the folders before it made (advanceSource; a walk starts from an empty schema), adds the target of the
+ * complete folder before it
  * where it is compatible, and empties the run where it is breaking, so the run is the targets of the contiguous run of
  * compatible folders that ends at the latest folder, before it.
  */
 export const runOf = (
 	ledger: LedgerState,
-	folders: ReadonlyArray<FolderTexts>
+	folders: ReadonlyArray<FolderTexts>,
+	advice: PlanAdvice
 ): ReadonlyArray<string> => {
-	const stepOf = (name: string) =>
-		folderStep(
-			Arr.map(
-				Option.getOrThrowWith(
-					Arr.findFirst(folders, (f) => f.name === name),
-					() => new Error(`the folder ${name}`)
-				).files,
-				(f) => ({
-					name: f.name,
-					statements: splitStatements(new ChunkView(f.text))
-				})
-			)
+	const filesOf = (name: string) =>
+		Arr.map(
+			Option.getOrThrowWith(
+				Arr.findFirst(folders, (f) => f.name === name),
+				() => new Error(`the folder ${name}`)
+			).files,
+			(f) => ({ name: f.name, statements: splitStatements(new ChunkView(f.text)) })
 		)
 	const ran = [...ledger.complete, ...(ledger.kind === "partial" ? [ledger.partial] : [])]
-	const start: { readonly run: ReadonlyArray<string>; readonly before: Option.Option<string> } = {
-		run: [],
-		before: Option.none()
-	}
-	return Arr.reduce(ran, start, ({ run, before }, f) => ({
-		run:
-			stepOf(f.folder).kind === "breaking"
-				? []
-				: Option.match(before, {
-						onNone: () => run,
-						onSome: (t) => (run.includes(t) ? run : [...run, t])
-					}),
-		before: Option.some<string>(f.target)
-	})).run
+	const start: {
+		readonly run: ReadonlyArray<string>
+		readonly before: Option.Option<string>
+		readonly source: SourceCatalog
+	} = { run: [], before: Option.none(), source: { advice, indexes: new Map() } }
+	return Arr.reduce(ran, start, ({ run, before, source }, f) => {
+		const files = filesOf(f.folder)
+		return {
+			run:
+				folderStep(files, source).kind === "breaking"
+					? []
+					: Option.match(before, {
+							onNone: () => run,
+							onSome: (t) => (run.includes(t) ? run : [...run, t])
+						}),
+			before: Option.some<string>(f.target),
+			source: advanceSource(source, files)
+		}
+	}).run
 }
 
 /**

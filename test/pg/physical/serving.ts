@@ -39,18 +39,16 @@ import { assert, defined, nonEmpty } from "@bjornpagen/testing/assert"
 import { Array as Arr, Effect, Option } from "effect"
 import { type MalformedPlan, planNodes } from "#bench/harness/explain.ts"
 import type { BenchSession } from "#bench/harness/session.ts"
-import { identifierOf } from "#compiler/core/identity.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import { defaultOpclass } from "#compiler/core/opclass.ts"
 import type { Direction } from "#compiler/core/order.ts"
 import { quoteIdent, quoteString } from "#compiler/core/text.ts"
 import { trusted } from "#compiler/core/trusted.ts"
+import type { FieldDesc } from "#compiler/ir/desc.ts"
 import type { LawEqualityKey, LawField, TheoryTable } from "#compiler/ir/law.ts"
 import { type IndexRequest } from "#compiler/ir/products.ts"
 import { noLive } from "#compiler/live/notify.ts"
 import type { KeyedTable } from "#compiler/physical/ddl/context.ts"
-import { ledgerRunColumn, ledgerRunTableName } from "#compiler/physical/ddl/ledger.ts"
-import { sessionsColumnIdentities, sessionsTableName } from "#compiler/physical/ddl/session.ts"
 import {
 	type IndexSet,
 	indexHosts,
@@ -410,7 +408,7 @@ export const volumeState = (
 	loads: Arr.NonEmptyReadonlyArray<VolumeLoad>,
 	rows: number
 ): StateLoad => {
-	const every = Arr.appendAll(loads, [sessionsLoad, runLoad])
+	const every = Arr.appendAll(loads, grizzleLoads(installed.installation))
 	return {
 		tables: Arr.map(every, (l) => tableSql(installed, l.relation)),
 		units: rows,
@@ -440,28 +438,50 @@ export const volumeState = (
 }
 
 /**
- * The sealed sessions' rows of every load (physical/ddl/session.ts): every installation holds the table, whose key
- * the claims entry and reader probe, so each load fills it as a server's backends do, one row a pid, each of its own
- * start and secret, and its request is probed at volume as every relation's is.
+ * A value of the series row `g` for a field of `relation` of grizzle's own keyed tables (physical/ddl/context.ts
+ * KeyedTable `writer` "grizzle"), by its descriptor: the row number for an integer, so a key's values are distinct, and a
+ * SHA-256 of the relation's name and the row number, whole for a digest and its first 16 bytes for a uuid, so each
+ * spreads over its key's order as written ones do. Any other descriptor is a keyed table this load has no series of: the
+ * test's defect, which a new kind of column in such a table names here.
  */
-const sessionsLoad: VolumeLoad = {
-	relation: sessionsTableName,
-	fields: [
-		[identifierOf(sessionsColumnIdentities[0]), "g"],
-		[identifierOf(sessionsColumnIdentities[1]), "(g)::int8"],
-		[identifierOf(sessionsColumnIdentities[2]), sha256Uuid("'session:' || g")]
-	]
+const seriesValue = (relation: string, desc: FieldDesc): string => {
+	const text = `'${relation}:' || g`
+	if (desc.kind === "uuid") {
+		return sha256Uuid(text)
+	}
+	if (desc.kind === "sha256") {
+		return `pg_catalog.sha256(pg_catalog.convert_to(${text}, 'UTF8'))`
+	}
+	if (desc.kind === "pg" && desc.type === "int4") {
+		return "g"
+	}
+	if (desc.kind === "pg" && desc.type === "int8") {
+		return "(g)::int8"
+	}
+	return assert.fail(`no series of a ${desc.kind} column of ${relation}`)
 }
 
 /**
- * The ledger's run's rows of every load (physical/ddl/ledger.ts runDdl): every installation holds the table, whose key
- * the snapshot guard probes at a Db's target, so each load fills it with one SHA-256 digest a row, as a run of
- * compatible migrations does, and its request is probed at volume as every relation's is.
+ * The rows of every keyed table grizzle itself writes (physical/ddl/context.ts KeyedTable `writer` "grizzle": the
+ * sealed sessions', the ledger's run): every installation holds them, and the routines it installs probe their keys, so
+ * each load fills each one row a series row, as a server's backends and a run of compatible migrations do, and each of
+ * their requests is probed at volume as every relation's is. A head's rows are its relation's stamps', which the
+ * relation's load writes. Derived from the installation, so a keyed table it gains is loaded with it.
  */
-const runLoad: VolumeLoad = {
-	relation: ledgerRunTableName,
-	fields: [[ledgerRunColumn, "pg_catalog.sha256(pg_catalog.convert_to('run:' || g, 'UTF8'))"]]
-}
+const grizzleLoads = (installation: Installation): ReadonlyArray<VolumeLoad> =>
+	Arr.flatMap(installation.keyedTables, (k) =>
+		k.writer === "grizzle"
+			? [
+					{
+						relation: k.relation,
+						fields: Arr.map(
+							k.fields,
+							([column, field]) => [column, seriesValue(k.relation, field.desc)] as const
+						)
+					}
+				]
+			: []
+	)
 
 /**
  * A relation's table as the probes read it: quoted and qualified, its columns whose type is a range type, directly or
