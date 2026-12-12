@@ -907,10 +907,14 @@ relative to the repository root; engine paths are under `packages/engine/src/`.
   per change of the first. Fix: test each column's match over its own sorted read.
 - **PATTERN-DRIVEN.** A pattern filter is read apart (lower/optimize/pattern) over the sources its list's rows drive,
   each at a key or many values of it (drivenBy, sql/read-reach.ts Reach), and a source reached through a code alone
-  stays in the key's chain (test/pg/lower-shapes/pattern-source). No fixture yet builds qti-pie's per-key in-place arm
-  with a source the list binds nothing of (Timeback's rawXml~: a union of failures read at each walked key, SourceBytes
-  reached from the key through its version), red at e09f6a89: grizzle's own shapes of it push the version's source into
-  the match there. Fix: that kept case, its law one source row read a walked key.
+  stays in the key's chain (test/pg/lower-shapes/pattern-source). A latent mechanism stands behind qti-pie's former
+  rawXml~ arm (a source the list binds nothing of, SourceBytes reached from the walked key through its version): in
+  that shape at e09f6a89 the restriction walk (lower/shapes/share/keyed.ts pushedInto) never reaches the arm's region,
+  the walked key arriving as a plain correlation, so the region is placed with the match first and its source read
+  whole; every grizzle shape built so far is reached by the walk. No consumer reads the shape today (qti-pie defers
+  rawXml~, RAWXML-SEARCH-DEFERRED; c3 reads every source keyed). Fix: when rawXml~ search returns or after the switch,
+  whichever comes first, a kept case minimised from that shape, its law one source row read a walked key, and the walk
+  reaching every arm region by construction.
 - **PATTERN-OWN-32.** A condition that matches a list's pattern beside 32 or more patterns of its own (Text.pattern,
   Text.patternParam) tests them all at each row, so past PostgreSQL's 32 cached regexes its own compile again at every
   row. Fix: hoist a condition's own patterns into the list's driving set, so a call compiles each distinct pattern once
