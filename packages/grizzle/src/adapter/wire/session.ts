@@ -108,11 +108,13 @@ import * as Brand from "effect/Brand"
 import * as Cause from "effect/Cause"
 import * as Data from "effect/Data"
 import * as Deferred from "effect/Deferred"
+import * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
 import * as Exit from "effect/Exit"
 import * as Formatter from "effect/Formatter"
 import * as Num from "effect/Number"
 import * as Predicate from "effect/Predicate"
+import * as Random from "effect/Random"
 import * as Rec from "effect/Record"
 import * as Redacted from "effect/Redacted"
 import * as Result from "effect/Result"
@@ -160,6 +162,8 @@ import {
 	type ServerError,
 	SocketFailed,
 	StartupRefused,
+	type DoubtStanding,
+	unsettledDoubt,
 	TlsRefused,
 	UnreadableAnswer,
 	unreadableCells,
@@ -669,13 +673,41 @@ export const attemptFailure = (
 		return { _tag: "refused", failure: Effect.die(error.defect) }
 	}
 	const refusal = connectRefusalOf(spec, handshakes, error)
-	return refusal._tag === "StartupRefused" &&
-		refusal.error.sqlstate === sqlstates.tooManyConnections &&
-		refusal.error.routine._tag === "Said" &&
-		refusal.error.routine.text === roleLimitRoutine
+	return refusal._tag === "StartupRefused" && roleFull(refusal)
 		? { _tag: "roleFull", refusal }
 		: { _tag: "refused", failure: Effect.fail(refusal) }
 }
+
+/**
+ * How long an ask cools after its `refusals`-th attempt in a row was refused at its startup for the login's role being
+ * full, `elapsed` the refused attempt's own latency: a wait drawn at random from zero up to `elapsed` times
+ * 2^(refusals − 1). PostgreSQL counts a starting backend before it checks the role's limit (miscinit.c
+ * InitializeSessionUserId), so asks refused together, of this pool or another process's, met the same count: drawn
+ * apart, they ask again apart. Each most is one latency past the sum of every earlier most, so a slot that frees is
+ * asked for within about the time the ask had already waited, and no wait outlasts its lease: the lease's interruption
+ * or its call's deadline ends it (wire/pool.ts withdraw), as it ends every wait of a lease.
+ *
+ * @limitKind derived
+ * @owner the session pool (wire/pool.ts makePool, an ask's cooling)
+ * @unit milliseconds
+ * @scope one wait of one ask between two of its connection attempts
+ * @derivation binary exponential backoff with full jitter over the refused attempt's own latency: the latency is the
+ *   time one startup took to meet the count, the doubling is a factor that scales it, the draw is Effect's Random
+ * @from the refused attempt's latency on the pool's monotonic clock (Attempt `started`)
+ */
+export const coolingWait = (elapsed: bigint, refusals: number): Effect.Effect<Duration.Duration> =>
+	Effect.map(Random.next, (drawn) =>
+		Duration.millis((Number(elapsed) / 1_000_000) * drawn * 2 ** (refusals - 1))
+	)
+
+/**
+ * Whether a startup refusal is the login's role holding every session its CONNECTION LIMIT admits (FailedAttempt
+ * `roleFull`): a refusal another moment may not meet.
+ */
+export const roleFull = (refusal: StartupRefused): boolean =>
+	refusal.error.sqlstate === sqlstates.tooManyConnections &&
+	refusal.error.routine._tag === "Said" &&
+	refusal.error.routine.text === roleLimitRoutine
 
 /** The end of a lone session's failed connection attempt (connectSession), as a pool's reads it (attemptFailure). */
 const attemptFailed = (
@@ -1086,9 +1118,49 @@ export interface SealedSession extends Session {
 	 * states: how long after a transaction's start the server itself ends it (wire/batch.ts byDeadline).
 	 */
 	readonly transactionTimeout: Sla
+	/** How a write's COMMIT whose answer never came is settled before its call ends (Settle): its pool's. */
+	readonly settle: Settle
 }
 
+/**
+ * The transaction id a committing flight read right before its COMMIT (wire/batch.ts xidStep), by the answer that
+ * arrived: `assigned`, its top-level xid as pg_current_xact_id_if_assigned printed it; `unassigned`, none, so the
+ * transaction wrote nothing and its COMMIT commits nothing; `unseen`, no answer came, the connection lost first.
+ */
+export type XidSeen =
+	| { readonly _tag: "assigned"; readonly xid: string }
+	| { readonly _tag: "unassigned" }
+	| { readonly _tag: "unseen" }
+
+/**
+ * A write's COMMIT whose answer never came, or came with its wait for synchronous replication cancelled: the backend
+ * that ran the flight, by its BackendKeyData pid, and the xid the flight read, where it read one.
+ */
+export interface CommitDoubt {
+	readonly backendPid: number
+	readonly xid: Exclude<XidSeen, { readonly _tag: "unassigned" }>
+}
+
+/**
+ * What settling a CommitDoubt found, from another session of the same login once the flight's backend can neither commit
+ * nor become visible any more (wire/settle.ts): `committed`, the transaction committed and every snapshot taken since
+ * sees it, replicated as far as the login's synchronous_commit promises; `rolledBack`, it never committed and never
+ * will; `inDoubt`, neither proved, with what the settle left of the doubt (DoubtStanding).
+ */
+export type Settlement =
+	| { readonly _tag: "committed" }
+	| { readonly _tag: "rolledBack" }
+	| { readonly _tag: "inDoubt"; readonly standing: DoubtStanding }
+
+/** Settles a CommitDoubt (Settlement), by a bound of its own; it never fails. */
+export type Settle = (doubt: CommitDoubt) => Effect.Effect<Settlement>
+
+/** The Settle of a session no pool leased (a migration's, the live leader's): it proves nothing, so every doubt stays. */
+export const unsettled: Settle = () => Effect.succeed({ _tag: "inDoubt", standing: unsettledDoubt })
+
 export interface Session {
+	/** The pid of the session's backend, from its BackendKeyData, which its CancelRequest names too. */
+	readonly backendPid: number
 	/** The login role the session logged in as, which its statements run as unless a prologue enters another. */
 	readonly role: string
 	/** The texts its transactions' controls send (ControlTexts). */
@@ -1820,6 +1892,7 @@ const makeSession = (
 		writeFrom(0)
 	}
 	return {
+		backendPid: key.processId,
 		role: spec.role,
 		controls: spec.controls,
 		flightMaxBytes: flightMaxBytes,
@@ -2269,6 +2342,19 @@ export const connectSession = (
 ): Effect.Effect<Session, ConnectRefusal, Scope.Scope> =>
 	Effect.map(
 		connectOne({ ...given, startup: { kind: "owner" } }, () => undefined),
+		(connected) => connected.session
+	)
+
+/**
+ * One session of a login outside its pool, under the login's startup (SessionSpec `startup`), closed with the scope
+ * (connectOne): the session a pool settles a write's doubted COMMIT on (wire/settle.ts), which holds no permit of the
+ * pool, so a settle never waits behind the sessions it settles.
+ */
+export const connectLoginSession = (
+	spec: SessionSpec
+): Effect.Effect<Session, ConnectRefusal, Scope.Scope> =>
+	Effect.map(
+		connectOne(spec, () => undefined),
 		(connected) => connected.session
 	)
 

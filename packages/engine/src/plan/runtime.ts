@@ -4,7 +4,7 @@
  * the runtime entry (@bjornpagen/grizzle/runtime) loads none; .fallowrc.json's runtime zone holds the facade and every
  * module it reaches to that, and refuses any other value import.
  */
-export { wellFormed } from "#compiler/core/text.ts"
+export { quoteIdent, wellFormed } from "#compiler/core/text.ts"
 export { clockInstantName } from "#compiler/ir/clock.ts"
 export { statedInstant } from "#compiler/core/clock.ts"
 export { encodeFailure, factPlace, fieldPlace, slotPlace } from "#compiler/codec/fault.ts"
@@ -140,6 +140,14 @@ export {
 	measuredCounters,
 	preparedOf
 } from "#compiler/runtime/explain.ts"
+export {
+	barrier,
+	pidGone,
+	pidTerminated,
+	type SettleText,
+	statusSettled,
+	xidRead
+} from "#compiler/runtime/settle.ts"
 export {
 	derivedLaw,
 	namedAbove,

@@ -7,6 +7,8 @@ import {
 	type ClaimRefused,
 	CommitLost,
 	type CommitLostWhy,
+	type DoubtStanding,
+	doubtStandingText,
 	ConnectionEnvironmentRefused,
 	ConnectionLost,
 	DbConfigRefused,
@@ -397,15 +399,16 @@ export class ExecutionFailure extends Data.TaggedError("ExecutionFailure")<{
  */
 export class CommitUnknown extends Data.TaggedError("CommitUnknown")<{
 	readonly why: CommitLostWhy
+	readonly standing: DoubtStanding
 }> {
 	override get message(): string {
-		switch (this.why) {
-			case "lost":
-				return "COMMIT was sent and no answer came: the change may have committed"
-			case "timedOut":
-				return "COMMIT was sent and the call's deadline passed before its answer came: the change may have committed"
-		}
+		return `${commitUnknownWhyText[this.why]}: ${doubtStandingText(this.standing)}`
 	}
+}
+
+const commitUnknownWhyText: { readonly [W in CommitLostWhy]: string } = {
+	lost: "COMMIT was sent and no answer came",
+	timedOut: "COMMIT was sent and the call's deadline passed before its answer came"
 }
 
 /**

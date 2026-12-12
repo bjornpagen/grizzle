@@ -21,7 +21,8 @@ import {
 	sessionSecret,
 	sessionState,
 	sessionTransitions,
-	type TxControl
+	type TxControl,
+	unsettled
 } from "#adapter/wire/session.ts"
 import { flightMaxBytes, messageMaxBytes } from "#compiler/core/wire.ts"
 import { servedSession } from "#compiler/program/session.ts"
@@ -121,6 +122,9 @@ export interface SentFlight {
 
 /** The secret every scripted session holds as sealed: no scripted server reads it. */
 export const scriptedSecret: SessionSecret = sessionSecret("00000000-0000-4000-8000-000000000001")
+
+/** The backend pid every scripted session's BackendKeyData names: no scripted server has a process. */
+export const scriptedBackendPid = 1
 
 /** The seal every scripted pool states: no scripted server runs it. */
 export const scriptedSeal: EmittedText = testSql("SELECT 'the scripted seal'::text")
@@ -604,9 +608,11 @@ export const scriptedSession = (script: Script, options: ScriptedOptions): Scrip
 	}
 
 	return {
+		backendPid: scriptedBackendPid,
 		role: scriptedRole,
 		secret: scriptedSecret,
 		transactionTimeout: testTransactionTimeout,
+		settle: unsettled,
 		controls: controlTexts(servedSession),
 		flightMaxBytes: flightMaxBytes,
 		messageMaxBytes: messageMaxBytes,

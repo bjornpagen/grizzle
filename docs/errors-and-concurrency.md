@@ -346,7 +346,7 @@ fails with its `CallError`, by its `_tag`:
 | `unavailable`   | `safe`  | no session could be had for now: the network, the server, a released layer, `verify`'s verifier, or the call's deadline passed before anything committed (`reason`) |
 | `transport`     | `safe`  | a connection broke before the call's end: a read's, which commits nothing, or a write's whose flight never left the process |
 | `stale`         | `never` | the database is not at the Db's snapshot ([Deploying](operations.md#deploying)), or the call's wire names another form, so the call ran nothing (`reason`) |
-| `commitUnknown` | `never` | a write's flight, its COMMIT with it, was sent and no answer said its fate (a lost connection, a FATAL, a router's 08006, the call's deadline passed): it may have committed |
+| `commitUnknown` | `never` | a write's flight, its COMMIT with it, was sent, no answer said its fate (a lost connection, a FATAL, a router's 08006, the call's deadline passed), and settling it proved neither (`message` says what it left): it may have committed |
 | `failed`        | `never` | the server refused a statement, or answered rows grizzle cannot read                                            |
 | `route`         | `never` | over HTTP, no served member at the path                                                                         |
 
@@ -388,15 +388,26 @@ fails with its `CallError`, by its `_tag`:
   migration to another snapshot completed, a live read's source among those that saw it, so deploy the server with the
   files generate wrote for it; `wireOther`, the call's wire header names another form of its member than the one
   served, so build the client against the served document again.
-- **`commitUnknown`**: a write's flight was sent whole, its COMMIT behind its statements, and no answer came that says
-  what the server did, so the change may have committed: the server runs the statements and the COMMIT without waiting
-  on the client, so it may have committed before the loss reached it. This is a connection that ended after that write,
-  before a statement's refusal or COMMIT's answer came: the transport failed, a FATAL report, or a class 08 report such
-  as PlanetScale's proxy's 08006 "no primary available", which a router sends for queries the server may already have
-  run; or the call's deadline passed once the flight left, before those answers came ([Deadlines](#deadlines)). Read
-  back before running it again. A refusal that came first is the call's answer, since it rolled the write back. A write
-  whose socket failed before its flight's last byte left the process is `transport` instead: COMMIT never reached the
-  server.
+- **`commitUnknown`**: a write's flight was sent whole, its COMMIT behind its statements, no answer came that says what
+  the server did, and settling it could not prove its fate. The server runs the statements and the COMMIT without
+  waiting on the client, so it may commit after the loss reached it: a connection that ended after that write, before a
+  statement's refusal or COMMIT's answer came (the transport failed, a FATAL report, or a class 08 report such as
+  PlanetScale's proxy's 08006 "no primary available", which a router sends for queries the server may already have run),
+  or the call's deadline passed once the flight left ([Deadlines](#deadlines)). Before the call answers, grizzle settles
+  such a COMMIT. Each write's flight reads its transaction id right before its COMMIT, and on a session of the same
+  login, outside the pool, grizzle ends the flight's backend while it still holds that id (`pg_terminate_backend`,
+  awaited), then reads the transaction's status (`pg_xact_status`). It then commits an empty transactional logical
+  message under the fixed prefix `grizzle.settle` (`pg_logical_emit_message`), whose own wait for synchronous
+  replication proves the write's commit replicated as far as a COMMIT's own answer would. Any logical decoding of the
+  database sees that message. A write that committed and is proven replicated answers as committed; one that never
+  committed answers `transport` (`unavailable`, `timedOut` once its deadline passed), safe to run again. Only what is
+  left is `commitUnknown`, and its `message` says what settling left. It may say the backend has exited, so a read back
+  decides. It may say the commit stands on the primary but no standby is proven to hold it. It may say the login may not
+  settle it until a named grant is made, or that no session could settle it within the login's transaction_timeout. In
+  the last two cases the old backend may still commit, so wait, then read back. Settling adds at most one
+  transaction_timeout to the call, and only on this path. A refusal that came first is the call's answer, since it
+  rolled the write back. A write whose socket failed before its flight's last byte left the process is `transport`
+  instead: COMMIT never reached the server.
 - **`credentialRefused`**: no session could be had, and the same call meets the same refusal until the connection's
   configuration changes, so it is never to retry. Its `reason` is `{ _tag }`, one of:
   - `providerRefused`: your `password` or `bearer` Effect refused the role a credential (`CredentialRefused`), so none
@@ -661,8 +672,9 @@ it ends at once and its permit comes back. Where it passes:
 - before a session was had, `unavailable`, `timedOut` (`AcquireTimedOut`, at its `stage`), nothing sent;
 - before a write's flight was sent, or in a read, which commits nothing, `unavailable`, `timedOut` (`FlightTimedOut`),
   nothing committed: safe to run again;
-- once a write's flight, its COMMIT with it, was sent and before a refusal or COMMIT's answer, `commitUnknown`: it may
-  have committed, so read back before running it again.
+- once a write's flight, its COMMIT with it, was sent and before a refusal or COMMIT's answer, the COMMIT settled
+  (see `commitUnknown`): committed, the write's answer; never committed, `unavailable`, `timedOut`, safe to run again;
+  else `commitUnknown`, so read back before running it again.
 
 `httpHandler`'s `sla` bounds every request it serves: each call, and each read of a live read's watch.
 

@@ -1,9 +1,11 @@
 /**
  * A write's COMMIT the server answers COMMIT after the WARNING it sends as a CancelRequest ends the COMMIT's wait for
  * synchronous replication (REL_19_0 src/backend/replication/syncrep.c 330-332) committed locally and may not be on any
- * standby: a failover can lose it. So the write fails as of unknown fate (CommitLost), never as committed and never as
- * nothing committed; a COMMIT that answered COMMIT with no such WARNING committed, and the write answers its outcomes
- * (packages/grizzle/src/adapter/wire/batch.ts settledEnd, Sent `unreplicated`).
+ * standby: a failover can lose it. So the write is a doubted COMMIT, which its session settles (wire/batch.ts
+ * settledCommit): on a session no settle can prove anything for (unsettled, as here), it fails as of unknown fate
+ * (CommitLost), never as committed and never as nothing committed; a COMMIT that answered COMMIT with no such WARNING
+ * committed, and the write answers its outcomes (packages/grizzle/src/adapter/wire/batch.ts settledEnd, Sent
+ * `unreplicated`). A pool's settle proves the replication, or leaves the doubt (test/pg/adapter/commit-settle.test.ts).
  *
  * Each case: a write of one statement on a scripted session (test/support/flight/scripted.ts), its COMMIT committing
  * plainly or with its replication wait cancelled.

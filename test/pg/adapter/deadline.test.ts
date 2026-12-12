@@ -14,9 +14,10 @@
  * - a read before COMMIT, its answers stopped after BEGIN: the flight's deadline abandons it (wire/batch.ts
  *   byDeadline, execute), a CancelRequest sent and the session then severed, `unavailable`, `timedOut`, since a read
  *   commits nothing;
- * - a write whose COMMIT was sent, every statement answered but COMMIT: abandoned alike, `commitUnknown`, the
- *   transaction having committed at the server; its CancelRequest reaches a backend whose COMMIT completed, so the
- *   session is never reused: the next call runs on a backend of its own, and the held one exits;
+ * - a write whose COMMIT was sent, every statement answered but COMMIT: abandoned alike, then settled (wire/settle.ts):
+ *   the transaction committed at the server and its barrier proves it replicated, so the call answers as committed;
+ *   its CancelRequest reaches a backend whose COMMIT completed, so the session is never reused: the next call runs on a
+ *   backend of its own, and the held one exits;
  * - a read before COMMIT whose caller's Sla is twice its login's SLA: the call ends at its start plus the login's SLA
  *   (db/context.ts dbCallDeadline), `unavailable`, `timedOut`, never later, so the server's own timeouts of the login,
  *   armed at the SLA and one millisecond past it, never end the call's session first;
@@ -96,9 +97,10 @@ export const aCallTheServerStopsAnsweringEndsAtItsDeadlineWithItsPointsErrorAndI
 			},
 			{
 				file: "packages/grizzle/src/adapter/wire/batch.ts",
-				original: '\t\tcase "CommitLost":\n\t\t\treturn new CommitLost({ why: "timedOut" })\n',
-				replacement: '\t\tcase "CommitLost":\n\t\t\treturn new FlightTimedOut()\n',
-				why: "A write whose COMMIT was sent and whose deadline passed reads as retryable, `unavailable`, though its transaction committed: a retry would apply it twice."
+				original: '\t\t\tcase "committed":\n\t\t\t\treturn outcomes\n',
+				replacement:
+					'\t\t\tcase "committed":\n\t\t\t\treturn Effect.fail(new CommitLost({ why: doubted.why, standing: unsettledDoubt }))\n',
+				why: "A write whose COMMIT was sent and whose deadline passed reads as of unknown fate though its settle proved it committed: the caller reads back, or retries, a commit grizzle already knows."
 			}
 		]
 	})

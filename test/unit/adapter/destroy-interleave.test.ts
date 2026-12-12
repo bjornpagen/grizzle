@@ -102,7 +102,8 @@ export const everyDestroySourceAtEveryPointOfAFlightSettlesEveryWaiterOnceAndRet
 				},
 				{
 					file: "packages/grizzle/src/adapter/wire/batch.ts",
-					original: '\t\tcase "CommitLost":\n\t\t\treturn new CommitLost({ why: "timedOut" })\n',
+					original:
+						'\t\tcase "CommitLost":\n\t\t\treturn new CommitLost({ why: "timedOut", standing: failure.standing })\n',
 					replacement: '\t\tcase "CommitLost":\n\t\t\treturn new FlightTimedOut()\n',
 					why: "A write whose deadline passed after its COMMIT left reads FlightTimedOut, retryable, though its transaction may have committed."
 				},

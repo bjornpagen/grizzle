@@ -20,13 +20,15 @@ import {
 	enterValues,
 	type ExplainText,
 	type Prepared,
+	type SettleText,
 	type Sqlstate,
 	sqlstateClass,
 	sqlstates,
 	type StatementName,
 	statementNameBytes,
 	textParam,
-	type WriteText
+	type WriteText,
+	xidRead
 } from "#compiler/plan/runtime.ts"
 
 import { after, type Deadline, passed, remainingOf, type Sla } from "#adapter/deadline.ts"
@@ -51,7 +53,8 @@ import {
 	StatementTooLarge,
 	type TransactionFate,
 	UnreadableAnswer,
-	unreadableCells
+	unreadableCells,
+	unsettledDoubt
 } from "#adapter/errors/failures.ts"
 
 import {
@@ -61,10 +64,14 @@ import {
 	type TxControl,
 	ofControl,
 	type WireQuery,
+	type CommitDoubt,
 	type SealedSession,
 	type Session,
 	type SessionSecret,
-	sessionSecret
+	type Settle,
+	sessionSecret,
+	unsettled,
+	type XidSeen
 } from "#adapter/wire/session.ts"
 import type { BindFrame, StageStep } from "#compiler/plan/change.ts"
 import type {
@@ -87,7 +94,7 @@ export type MigrationText = string & Brand.Brand<"MigrationText">
  * (runtime/explain.ts), or a reviewed migration file's own statement. Hand-written SQL is no SentText, so it never
  * reaches the wire.
  */
-export type SentText = WriteText | ExplainText | MigrationText
+export type SentText = WriteText | ExplainText | MigrationText | SettleText
 
 /**
  * One statement of a flight and its parameters, each a text or a binary value, in placeholder order: a statement of a
@@ -439,7 +446,7 @@ const timedOutFlight = (failure: FlightFailure): FlightFailure => {
 		case "ConnectionLost":
 			return new FlightTimedOut()
 		case "CommitLost":
-			return new CommitLost({ why: "timedOut" })
+			return new CommitLost({ why: "timedOut", standing: failure.standing })
 		case "BatchRefused":
 		case "BeginRefused":
 		case "CommitRefused":
@@ -544,11 +551,22 @@ type Position<P> =
 	| { readonly kind: "prologue"; readonly step: P }
 	| PlannedStatement
 	| { readonly kind: "immediate" }
+	| { readonly kind: "xid" }
 	| { readonly kind: "end" }
 
 const beginStep: Position<never> = { kind: "begin" }
 
 const immediateStep: Position<never> = { kind: "immediate" }
+
+/**
+ * A committing transaction's read of its own xid, its last statement before COMMIT (engine runtime/settle.ts xidRead): sent with its own
+ * Sync, so the server sends its answer, and every answer before it, before it reads COMMIT, and a COMMIT whose answer
+ * never came is settled by the xid it read (settledCommit).
+ */
+const xidStep: Position<never> = { kind: "xid" }
+
+/** The statement of xidStep. */
+const xidStatement: OneShotStatement = oneShotStatement(xidRead, [])
 
 const endStep: Position<never> = { kind: "end" }
 
@@ -701,6 +719,10 @@ const planOf = <P, F>(
 		steps.push(immediateStep)
 		pipeline.push(principal.immediate.statement)
 	}
+	if (ends(carried) && committing(transaction)) {
+		steps.push(xidStep)
+		pipeline.push(xidStatement)
+	}
 	if (ends(carried)) {
 		steps.push(endStep)
 		pipeline.push({ _tag: "control", control: { kind: "end", end: transaction.end } })
@@ -824,7 +846,7 @@ const failureAt = <P, F>(
 	}
 	if (commits && !cut && connectionGone(answer)) {
 		session.retire()
-		return new CommitLost({ why: "lost" })
+		return new CommitLost({ why: "lost", standing: unsettledDoubt })
 	}
 	if (answer._tag === "encoding") {
 		return plan.streamed(answer.failure)
@@ -837,6 +859,7 @@ const failureAt = <P, F>(
 			session.retire()
 			return new BeginRefused({ failure: answer.error })
 		case "immediate":
+		case "xid":
 			if (answer._tag !== "refused") {
 				return lost(session, answer)
 			}
@@ -1435,7 +1458,7 @@ const settledEnd = <P, F>(
 					sent.unreplicated.has(endAt))
 			) {
 				session.retire()
-				return Result.fail(new CommitLost({ why: "lost" }))
+				return Result.fail(new CommitLost({ why: "lost", standing: unsettledDoubt }))
 			}
 			return outcomesOf(plan, sent.answers, decided)
 		}
@@ -1507,7 +1530,8 @@ const runEntered = <P, F, T>(
 	principal: Principal<P, F>,
 	statements: ReadonlyArray<FramedStatement>,
 	transaction: Transaction,
-	expiry: FlightExpiry<T>
+	expiry: FlightExpiry<T>,
+	settle: Settle
 ): Effect.Effect<
 	ReadonlyArray<BatchOutcome>,
 	BatchFailure | F | InputTooLarge | StatementTooLarge | T
@@ -1543,9 +1567,71 @@ const runEntered = <P, F, T>(
 				Result.isFailure(early)
 					? Effect.fail(early.failure)
 					: Effect.suspend(() => Effect.fromResult(settledEnd(session, plan, sent)))
+			).pipe(
+				Effect.catchIf(
+					(failure): failure is CommitLost => failure instanceof CommitLost,
+					(doubted) => restore(settledCommit(session, plan, sent, settle, doubted))
+				)
 			)
 		})
 	)
+
+/**
+ * The xid a committing flight read before its COMMIT (xidStep, the pipeline's last position but its end), as its answer
+ * says (XidSeen): its one row, the xid; no row, none assigned; no result, unseen.
+ */
+const xidSeenOf = <P, F>(plan: Plan<P, F>, sent: Sent): XidSeen => {
+	const answer = sentAnswer(sent.answers, plan.pipeline.length - 2)
+	if (answer._tag !== "result") {
+		return { _tag: "unseen" }
+	}
+	const [row, ...rest] = answer.outcome.rows
+	if (row === undefined) {
+		return { _tag: "unassigned" }
+	}
+	const [xid, ...more] = row
+	return xid === undefined || more.length > 0 || rest.length > 0
+		? defect(`the xid read answered ${answer.outcome.rows.length} rows, not one xid`)
+		: { _tag: "assigned", xid }
+}
+
+/**
+ * A committing flight whose COMMIT's fate its answers left unknown (`doubted`), settled before the call learns anything
+ * of it, so no caller reads back while the flight's backend can still commit or become visible: by the xid the flight
+ * read (xidSeenOf). None assigned, the transaction wrote nothing and its COMMIT commits nothing, so every statement's
+ * outcome stands. Otherwise the session's Settle (wire/settle.ts) ends the flight's backend and reads the transaction's
+ * fate: `committed`, every statement's outcome, all of which answered before the xid; `rolledBack`, ConnectionLost, a
+ * known rollback; `inDoubt`, `doubted` as it is.
+ */
+const settledCommit = <P, F>(
+	session: Session,
+	plan: Plan<P, F>,
+	sent: Sent,
+	settle: Settle,
+	doubted: CommitLost
+): Effect.Effect<ReadonlyArray<BatchOutcome>, BatchFailure | F> => {
+	const outcomes = Effect.suspend(() =>
+		decide(session, plan, sent, lastStatement(plan) + 1).pipe(
+			Result.flatMap((decided) => outcomesOf(plan, sent.answers, decided)),
+			Effect.fromResult
+		)
+	)
+	const seen = xidSeenOf(plan, sent)
+	if (seen._tag === "unassigned") {
+		return outcomes
+	}
+	const doubt: CommitDoubt = { backendPid: session.backendPid, xid: seen }
+	return Effect.flatMap(settle(doubt), (settlement) => {
+		switch (settlement._tag) {
+			case "committed":
+				return outcomes
+			case "rolledBack":
+				return Effect.fail(new ConnectionLost({ ended: { by: "transport" } }))
+			case "inDoubt":
+				return Effect.fail(new CommitLost({ why: doubted.why, standing: settlement.standing }))
+		}
+	})
+}
 
 /**
  * How a flight its deadline abandoned while its statements ran ends (execute): a transaction that commits nothing with
@@ -1651,7 +1737,36 @@ export const runTransaction = (
 	statements: ReadonlyArray<BatchStatement>,
 	transaction: Transaction
 ): Effect.Effect<ReadonlyArray<BatchOutcome>, BatchFailure | InputTooLarge | StatementTooLarge> =>
-	runEntered(session, asLogin, statements, transaction, unbounded)
+	runEntered(session, asLogin, statements, transaction, unbounded, unsettled)
+
+/**
+ * Sends `statements` in one READ COMMITTED transaction of the login that commits, one flight (runEntered) by `deadline`
+ * (byDeadline), and returns each statement's outcome, in order: a settle's replication barrier (wire/settle.ts). Its own
+ * COMMIT's doubt is never settled: a barrier that cannot prove its commit proves nothing.
+ */
+export const runCommitting = (
+	session: Session,
+	deadline: Deadline,
+	transactionTimeout: Sla,
+	statements: ReadonlyArray<BatchStatement>
+): Effect.Effect<
+	ReadonlyArray<BatchOutcome>,
+	BatchFailure | InputTooLarge | StatementTooLarge | FlightTimedOut
+> =>
+	byDeadline(
+		deadline,
+		transactionTimeout,
+		(expiry) =>
+			runEntered(
+				session,
+				asLogin,
+				statements,
+				{ access: "readWrite", snapshot: "statement", end: "COMMIT" },
+				expiry,
+				unsettled
+			),
+		() => new FlightTimedOut()
+	)
 
 /** A failure that names itself: every failure a principal's prologue answers (Principal `refused`). */
 interface Tagged {
@@ -2363,7 +2478,14 @@ export const runFramed = <F extends Frame>(
 					session.transactionTimeout,
 					(expiry) =>
 						Effect.mapError(
-							runEntered(session, asDb(session.secret, frame), statements, frame, expiry),
+							runEntered(
+								session,
+								asDb(session.secret, frame),
+								statements,
+								frame,
+								expiry,
+								session.settle
+							),
 							(failure) => (expiry.hasPassed() ? timedOutFlight(failure) : failure)
 						),
 					() => new FlightTimedOut()

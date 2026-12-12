@@ -119,8 +119,9 @@ const callErrorOf = <A>(exit: Exit.Exit<A, CallError>, point: Point): CallError 
  * - `read before COMMIT`: a read on a warm session, its flight's bytes held after BEGIN's ReadyForQuery. The call ends
  *   `unavailable`, `timedOut`: a read commits nothing.
  * - `COMMIT sent`: a write on a warm session, its flight's bytes held after the ReadyForQuery of every query but
- *   COMMIT, which the server ran and answered. The call ends `commitUnknown`, and the note it put stands at the server:
- *   the transaction committed, and nothing read it as retryable.
+ *   COMMIT, which the server ran and answered. At its deadline the flight is abandoned and its doubt settled
+ *   (wire/settle.ts): the xid its flight read committed, and the barrier proves it replicated, so the call answers as
+ *   committed, and the note it put stands at the server.
  *
  * - `read before COMMIT, its cancel stalled`: as `read before COMMIT`, every CancelRequest's connection held by the tap
  *   as a proxy that stalls it would. At its deadline the call stands, its abandon waiting on its request; it ends
@@ -193,17 +194,17 @@ export const runHeld = (taken: SubstrateCase<Generated>, point: Point, c: Case<D
 					`the call held at ${point} stands one millisecond short of its deadline`
 				)
 				yield* clock.adjust(shortOfDeadline)
-				const ended = yield* Fiber.await(fiber)
-				return callErrorOf(ended, point)
+				return yield* Fiber.await(fiber)
 			})
 		switch (point) {
 			case "connect": {
 				tap.gate.hold(0, { kind: "any" })
-				const error = yield* heldCall(
+				const ended = yield* heldCall(
 					read(1).pipe(Deadline.provide(heldSla)),
 					tap.until(() => tap.startups()[0] !== undefined),
 					Duration.nanos(heldSla)
 				)
+				const error = callErrorOf(ended, point)
 				assert.deepEqual(
 					{ kind: error._tag, reason: error._tag === "unavailable" ? error.reason._tag : "" },
 					{ kind: "unavailable", reason: "timedOut" },
@@ -220,11 +221,12 @@ export const runHeld = (taken: SubstrateCase<Generated>, point: Point, c: Case<D
 					count: 1,
 					of: { kind: "type", type: "Z" }
 				})
-				const error = yield* heldCall(
+				const ended = yield* heldCall(
 					read(1).pipe(Deadline.provide(heldSla)),
 					flight.holding,
 					Duration.nanos(heldSla)
 				)
+				const error = callErrorOf(ended, point)
 				assert.deepEqual(
 					{ kind: error._tag, reason: error._tag === "unavailable" ? error.reason._tag : "" },
 					{ kind: "unavailable", reason: "timedOut" },
@@ -241,11 +243,12 @@ export const runHeld = (taken: SubstrateCase<Generated>, point: Point, c: Case<D
 					of: { kind: "type", type: "Z" }
 				})
 				const callerSla = Result.getOrThrow(Sla.parse(Duration.times(loginBound, 2)))
-				const error = yield* heldCall(
+				const ended = yield* heldCall(
 					read(1).pipe(Deadline.provide(callerSla)),
 					flight.holding,
 					loginBound
 				)
+				const error = callErrorOf(ended, point)
 				assert.deepEqual(
 					{ kind: error._tag, reason: error._tag === "unavailable" ? error.reason._tag : "" },
 					{ kind: "unavailable", reason: "timedOut" },
@@ -317,15 +320,14 @@ export const runHeld = (taken: SubstrateCase<Generated>, point: Point, c: Case<D
 					count: queries - 1,
 					of: { kind: "type", type: "Z" }
 				})
-				const error = yield* heldCall(
+				const ended = yield* heldCall(
 					put(2).pipe(Deadline.provide(heldSla)),
 					flight.holding,
 					Duration.nanos(heldSla)
 				)
-				assert.equal(
-					error._tag,
-					"commitUnknown",
-					`a write whose COMMIT went out and went unanswered ends at its deadline, commitUnknown: ${Formatter.format(error)}`
+				assert.ok(
+					Exit.isSuccess(ended),
+					`a write whose COMMIT went out and went unanswered is settled at its deadline, its backend's COMMIT committed and proved replicated, so it answers as committed: ${Formatter.format(ended)}`
 				)
 				const stood = yield* substrate.admin.queryValues(
 					`SELECT count(*)::text FROM ${quoteIdent(o.installed.names.relation("Note").schema)}.${quoteIdent(o.installed.names.relation("Note").name)} WHERE ${quoteIdent(o.installed.names.column("Note", "id"))} = 2`,

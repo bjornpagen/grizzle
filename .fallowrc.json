@@ -171,6 +171,7 @@
 					"packages/grizzle/src/adapter/wire/pool.ts",
 					"packages/grizzle/src/adapter/wire/reap.ts",
 					"packages/grizzle/src/adapter/wire/session.ts",
+					"packages/grizzle/src/adapter/wire/settle.ts",
 					"packages/grizzle/src/adapter/wire/websocket.ts",
 					"packages/grizzle/src/adapter/witness/classify.ts",
 					"packages/grizzle/src/adapter/witness/index.ts",

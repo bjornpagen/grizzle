@@ -1,7 +1,12 @@
 import { Array as Arr, Effect, Record as Rec } from "effect"
 import type { ServerError } from "#adapter/errors/failures.ts"
 import { type ApartFailure, oneShotStatement, rowsAlone, unbounded } from "#adapter/wire/batch.ts"
-import { type SealedSession, type Session, sessionSecret } from "#adapter/wire/session.ts"
+import {
+	type SealedSession,
+	type Session,
+	sessionSecret,
+	unsettled
+} from "#adapter/wire/session.ts"
 import { textArrayParam } from "#compiler/codec/recordset.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
 import { claimSetting } from "#compiler/core/parameters.ts"
@@ -76,7 +81,8 @@ export const sealSession = <S extends Session>(
 	Effect.map(rowsAlone(session, oneShotStatement(sealText(schema), []), unbounded), (rows) => ({
 		...session,
 		secret: sessionSecret(String(rows[0]?.[0])),
-		transactionTimeout: testTransactionTimeout
+		transactionTimeout: testTransactionTimeout,
+		settle: unsettled
 	}))
 
 /**

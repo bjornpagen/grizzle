@@ -34,6 +34,9 @@ import {
 } from "#test/support/flight/scripted.ts"
 import { nothingReported, serverError } from "#test/support/server-error.ts"
 
+/** The xid every scripted committing flight reads before its COMMIT (wire/batch.ts xidStep). */
+const flightXid = "1"
+
 /** What a planned statement answers on the scripted server: its label is its one row. */
 const answerOf = (planned: Planned): StatementAnswer => {
 	switch (planned.kind) {
@@ -91,6 +94,9 @@ const sessionOf = (c: FlightCase, sent: CallStatements): ScriptedSession => {
 				const role = roleOf(sent)(query)
 				if (role?.role === "statement") {
 					return answerOf(role.planned)
+				}
+				if (role?.role === "xid") {
+					return rows([[flightXid]])
 				}
 				if (call.kind === "framed" && role?.role === "prologue") {
 					return prologueAnswerOf(role.step, stepAnswer(call.prologue, role.step))
@@ -167,6 +173,7 @@ export const observationsOf = (
 					case "statement":
 						return [role.planned.label]
 					case "prologue":
+					case "xid":
 						return []
 					case "control":
 					case undefined:

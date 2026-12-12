@@ -36,7 +36,13 @@ import {
 	controlTexts,
 	unbounded
 } from "#adapter/wire/batch.ts"
-import { connectSession, ofControl, type Session, type TxControl } from "#adapter/wire/session.ts"
+import {
+	connectSession,
+	ofControl,
+	type Session,
+	type TxControl,
+	unsettled
+} from "#adapter/wire/session.ts"
 import { prepared } from "#compiler/core/prepared.ts"
 import type { Param } from "#compiler/core/wire.ts"
 import { servedSession } from "#compiler/program/session.ts"
@@ -478,7 +484,12 @@ export const boundCallOf = (
 		case "framed":
 			return Effect.asVoid(
 				framedNow(
-					{ ...session, secret: scriptedSecret, transactionTimeout: testTransactionTimeout },
+					{
+						...session,
+						secret: scriptedSecret,
+						transactionTimeout: testTransactionTimeout,
+						settle: unsettled
+					},
 					writeFrame(flightPrologue, nothingImmediate, noAdvice),
 					Arr.map(c.first, servedOfSpec)
 				)

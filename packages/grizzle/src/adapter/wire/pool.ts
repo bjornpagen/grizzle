@@ -60,18 +60,7 @@
  * is a probe nothing needed, after the wall clock jumps forward, and a freeze no clock of the process counted goes
  * unseen, as it would by any clock of the process.
  */
-import {
-	Array as Arr,
-	Cause,
-	Clock,
-	Deferred,
-	Duration,
-	Effect,
-	Exit,
-	Option,
-	Random,
-	Result
-} from "effect"
+import { Array as Arr, Cause, Clock, Deferred, Effect, Exit, Option, Result } from "effect"
 import type { Scope } from "effect"
 import { type Deadline, passed, type Sla, transactionTimeoutOf } from "#adapter/deadline.ts"
 import { AdviceUnloaded } from "#adapter/errors/execution.ts"
@@ -106,6 +95,7 @@ import {
 	type AttemptServices,
 	attemptFailure,
 	closedAll,
+	coolingWait,
 	destroyWire,
 	type Handshakes,
 	type LoginConnection,
@@ -118,6 +108,7 @@ import {
 	sessionClient,
 	terminated
 } from "#adapter/wire/session.ts"
+import { settleOver } from "#adapter/wire/settle.ts"
 import type { EmittedText, OutputRows } from "#compiler/plan/common.ts"
 import { defect, sqlstates } from "#compiler/plan/runtime.ts"
 import type { Sla as LoginSla, ServedSession } from "#compiler/plan/serve.ts"
@@ -468,28 +459,6 @@ const answerAttempt =
 	}
 
 /**
- * How long an ask cools after its `refusals`-th attempt in a row was refused at its startup for the login's role being
- * full, `elapsed` the refused attempt's own latency: a wait drawn at random from zero up to `elapsed` times
- * 2^(refusals − 1). PostgreSQL counts a starting backend before it checks the role's limit (miscinit.c
- * InitializeSessionUserId), so asks refused together, of this pool or another process's, met the same count: drawn
- * apart, they ask again apart. Each most is one latency past the sum of every earlier most, so a slot that frees is
- * asked for within about the time the ask had already waited, and no wait outlasts its lease: the lease's interruption
- * or its call's deadline ends it (wire/pool.ts withdraw), as it ends every wait of a lease.
- *
- * @limitKind derived
- * @owner the session pool (wire/pool.ts makePool, an ask's cooling)
- * @unit milliseconds
- * @scope one wait of one ask between two of its connection attempts
- * @derivation binary exponential backoff with full jitter over the refused attempt's own latency: the latency is the
- *   time one startup took to meet the count, the doubling is a factor that scales it, the draw is Effect's Random
- * @from the refused attempt's latency on the pool's monotonic clock (Attempt `started`)
- */
-const coolingWait = (elapsed: bigint, refusals: number): Effect.Effect<Duration.Duration> =>
-	Effect.map(Random.next, (drawn) =>
-		Duration.millis((Number(elapsed) / nanosPerMillisecond) * drawn * 2 ** (refusals - 1))
-	)
-
-/**
  * A pool's bounds, as its layer derives them from its login's `connections` and its DbConfig's pool (pool/served.ts
  * sessionBounds), by kind (types/layer.ts PoolBounds): a kept pool's most sessions open at once, leased, idle or being
  * established, an integer from 1, its share of the login's limit; or a closing pool's `attach`, the pool it hands pg's
@@ -600,6 +569,8 @@ export const makePool = (config: PoolConfig): Effect.Effect<SessionPool, never, 
 			startup: { kind: "login", options: config.startup },
 			controls: config.controls
 		}
+		/** How every leased session settles a write's doubted COMMIT: on a session of its own (wire/settle.ts). */
+		const settleDoubt = settleOver(spec, transactionTimeout)
 		const own = yield* ownServices()
 		const clock = yield* Clock.Clock
 		const attemptServices: AttemptServices = { current: own.runPromise, own: own.runPromise }
@@ -1027,7 +998,12 @@ export const makePool = (config: PoolConfig): Effect.Effect<SessionPool, never, 
 					handed.delete(asked)
 					leased.add(client)
 					yield* Effect.addFinalizer(() => release(client, session))
-					return { ...session, secret: opened.value.secret, transactionTimeout }
+					return {
+						...session,
+						secret: opened.value.secret,
+						transactionTimeout,
+						settle: settleDoubt
+					}
 				})
 			)
 

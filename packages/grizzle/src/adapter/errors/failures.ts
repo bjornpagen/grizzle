@@ -908,14 +908,56 @@ export type CommitLostWhy = "lost" | "timedOut"
  * runEntered), so the transaction may have committed, and it is never retried as unavailable: the one failure whose
  * commit is unknown.
  */
-export class CommitLost extends Data.TaggedError("CommitLost")<{ readonly why: CommitLostWhy }> {
+export class CommitLost extends Data.TaggedError("CommitLost")<{
+	readonly why: CommitLostWhy
+	readonly standing: DoubtStanding
+}> {
 	override get message(): string {
-		switch (this.why) {
-			case "lost":
-				return "the connection was lost after COMMIT was sent: the transaction may have committed"
-			case "timedOut":
-				return "the call's deadline passed after COMMIT was sent and before its answer: the transaction may have committed"
-		}
+		return `${commitLostWhyText[this.why]}: ${doubtStandingText(this.standing)}`
+	}
+}
+
+const commitLostWhyText: { readonly [W in CommitLostWhy]: string } = {
+	lost: "the connection was lost after COMMIT was sent",
+	timedOut: "the call's deadline passed after COMMIT was sent and before its answer"
+}
+
+/**
+ * What settling a doubted COMMIT left of the doubt (wire/settle.ts), when it could not prove the commit's fate:
+ *
+ * - `unsettled`: no settle ran, the session being no pool's (a migration's, the live leader's): the flight's backend
+ *   may still commit, so a read back may be stale;
+ * - `ended`: the flight's backend was ended and has exited, its xid never seen: the fate is decided at the server and a
+ *   read back decides it;
+ * - `unreplicated`: the transaction committed on the primary and every snapshot there sees it, but no commit proved it
+ *   replicated to the synchronous standbys, so a failover can lose it;
+ * - `refused`: the server refused the settle for the login's privileges (42501), `grant` the grant that lets it;
+ * - `unreached`: the settle proved nothing by its bound (the server unreached, the login's sessions all taken, the
+ *   backend still running): a read back may be stale.
+ */
+export type DoubtStanding =
+	| { readonly _tag: "unsettled" }
+	| { readonly _tag: "ended" }
+	| { readonly _tag: "unreplicated" }
+	| { readonly _tag: "refused"; readonly grant: string }
+	| { readonly _tag: "unreached" }
+
+/** A COMMIT whose doubt no settle ran for (DoubtStanding `unsettled`). */
+export const unsettledDoubt: DoubtStanding = Object.freeze({ _tag: "unsettled" })
+
+/** What a doubt's standing says of the transaction, the end of a CommitLost's or CommitUnknown's message. */
+export const doubtStandingText = (standing: DoubtStanding): string => {
+	switch (standing._tag) {
+		case "unsettled":
+			return "the transaction may have committed, and its backend may still commit it"
+		case "ended":
+			return "its backend has exited, so the transaction committed or never will, and a read decides which"
+		case "unreplicated":
+			return "the transaction committed on the primary, but no standby is proven to hold it"
+		case "refused":
+			return `the transaction may have committed; the login may not settle it until ${standing.grant}`
+		case "unreached":
+			return "the transaction may have committed, and no session of its login could settle it by the bound"
 	}
 }
 

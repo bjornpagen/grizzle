@@ -27,6 +27,7 @@ import {
 } from "#adapter/wire/batch.ts"
 import { textArrayParam } from "#compiler/codec/recordset.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
+import { xidRead } from "#compiler/plan/runtime.ts"
 import { noAdvice } from "#compiler/sql/advice.ts"
 import type { Interruption } from "#test/support/flight/drive.ts"
 import type { PgStatement } from "#test/support/pg.ts"
@@ -336,6 +337,7 @@ export const callStatements = (call: Call, sqlOf: SqlOf): CallStatements => {
 /** What a query of a flight is: a statement the call plans, a step of flightPrologue, or a transaction control. */
 type QueryRole =
 	| { readonly role: "statement"; readonly planned: Planned }
+	| { readonly role: "xid" }
 	| { readonly role: "prologue"; readonly step: FenceStep }
 	| { readonly role: "control"; readonly control: TxControl }
 
@@ -364,6 +366,9 @@ export const roleOf =
 		if (query._tag === "control") {
 			return { role: "control", control: query.control }
 		}
+		if (query._tag === "oneShot" && query.sql === xidRead) {
+			return { role: "xid" }
+		}
 		const planned = sent.planned.get(query)
 		if (planned !== undefined) {
 			return { role: "statement", planned }
@@ -386,6 +391,7 @@ type Slot =
 	| { readonly role: "begin" }
 	| { readonly role: "prologue"; readonly step: FenceStep; readonly answer: StepAnswer }
 	| { readonly role: "statement"; readonly planned: Planned }
+	| { readonly role: "xid" }
 	| { readonly role: "end" }
 
 /**
@@ -405,9 +411,17 @@ export const layoutOf = (call: Call): Arr.NonEmptyReadonlyArray<Slot> => {
 		{ role: "prologue", step: "lock", answer: stepAnswer(call.prologue, "lock") },
 		{ role: "prologue", step: "guard", answer: stepAnswer(call.prologue, "guard") },
 		...statements,
+		...closingSlots(frames[call.frame]),
 		{ role: "end" }
 	]
 }
+
+/**
+ * The queries a framed call's frame sends after its statements and before its end: a committing frame's read of its
+ * xid (wire/batch.ts xidStep), none for any other.
+ */
+const closingSlots = (frame: Transaction): ReadonlyArray<Slot> =>
+	frame.access === "readWrite" && frame.end === "COMMIT" ? [{ role: "xid" }] : []
 
 /**
  * BEGIN as PostgreSQL reads it for `frame`: a read READ COMMITTED READ ONLY, a write READ COMMITTED, a single snapshot's
@@ -451,6 +465,8 @@ const framedSlot = (frame: Transaction, end: Transaction["end"], slot: Slot): Fr
 			}
 		case "end":
 			return { kind: "text", text: end }
+		case "xid":
+			return { kind: "text", text: xidRead }
 		case "alone":
 		case "statement":
 			return { kind: "statement", label: slot.planned.label }
@@ -494,6 +510,7 @@ const firstDecides = (call: Call, delivered: ReadonlyArray<Delivered | undefined
 				case "begin":
 				case "prologue":
 				case "statement":
+				case "xid":
 					return tag !== "result" && tag !== "unreadable"
 				case "end":
 					return false
@@ -603,6 +620,8 @@ export const framedOf =
 				return { kind: "text", text: ofControl(servedSession, role.control) }
 			case "statement":
 				return { kind: "statement", label: role.planned.label }
+			case "xid":
+				return { kind: "text", text: xidRead }
 			case "prologue":
 				return {
 					kind: "prologue",
@@ -875,14 +894,16 @@ const fenceOf = (step: FenceStep, sqlstate: string): FenceFault | undefined => {
 }
 
 /**
- * A transaction from BEGIN's, its prologue's (none for the login's), its statements' and its end's answers: the first
- * query answered neither with a result nor with an unreadable one decides; once none did, a statement's unreadable rows
- * are UnreadableAnswer at the first.
+ * A transaction from BEGIN's, its prologue's (none for the login's), its statements', its frame's closing queries'
+ * (closingSlots, each refused as COMMIT's checks are, wire/batch.ts failureAt) and its end's answers: the first query
+ * answered neither with a result nor with an unreadable one decides; once none did, a statement's unreadable rows are
+ * UnreadableAnswer at the first.
  */
 const judgeTransaction = (
 	begin: Answer,
 	prologue: ReadonlyArray<{ readonly step: FenceStep; readonly answer: Answer }>,
 	statements: ReadonlyArray<Answer>,
+	closing: ReadonlyArray<Answer>,
 	end: Answer,
 	frame: Transaction,
 	commitSent: boolean
@@ -905,7 +926,7 @@ const judgeTransaction = (
 	 * since a router answers for queries the server may have run.
 	 */
 	const deciding = Arr.findFirst(
-		[begin, ...Arr.map(prologue, (p) => p.answer), ...statements, end],
+		[begin, ...Arr.map(prologue, (p) => p.answer), ...statements, ...closing, end],
 		(a): a is Exclude<Answer, { readonly _tag: "result" | "unreadable" }> =>
 			a._tag !== "result" && a._tag !== "unreadable"
 	)
@@ -974,6 +995,21 @@ const judgeTransaction = (
 				return failure({ tag: "EncodingFailure" }, false)
 		}
 	}
+	for (const answer of closing) {
+		switch (answer._tag) {
+			case "result":
+			case "unreadable":
+				continue
+			case "refused":
+				return failure({ tag: "CommitRefused", sqlstate: answer.error.sqlstate }, false)
+			case "terminated":
+				return lostQuery(answer.error.sqlstate)
+			case "failed":
+				return lost()
+			case "encoding":
+				return failure({ tag: "EncodingFailure" }, false)
+		}
+	}
 	/** Nothing decided: the statements' rows, or the first unreadable statement with what the transaction did. */
 	const undecided = () => {
 		const [first] = unreadable
@@ -1025,6 +1061,8 @@ export const interruptionPoint = (
 	const layout = layoutOf(call)
 	const beginAt = Arr.findFirstIndex(layout, (slot) => slot.role === "begin")
 	const endAt = layout.length - 1
+	/** A framed call waits on its last statement, the frame's closing queries (closingSlots) behind it never awaited. */
+	const lastStatementAt = endAt - 1 - closingSlots(frames[call.frame]).length
 	/** A call over two flights waits on its first flight, and its second, whose end it sends, unless the first decided. */
 	const awaited = twoFlights(call)
 		? firstDecides(call, delivered)
@@ -1032,7 +1070,7 @@ export const interruptionPoint = (
 			: endAt
 		: Option.isNone(beginAt)
 			? 0
-			: endAt - 1
+			: lastStatementAt
 	if (at < ordinalAt(delivered, awaited)) {
 		return "in flight"
 	}
@@ -1143,10 +1181,12 @@ export const expected = (
 			return slot.role === "prologue" && answer !== undefined ? [{ step: slot.step, answer }] : []
 		})
 		const firstStatement = beginAt.value + 1 + prologue.length
+		const closingAt = endAt - closingSlots(frame).length
 		const transaction = judgeTransaction(
 			begin,
 			prologue,
-			answers.slice(firstStatement, endAt),
+			answers.slice(firstStatement, closingAt),
+			answers.slice(closingAt, endAt),
 			end,
 			frame,
 			endSent && endOf(c.call, delivered, interruption) === "COMMIT"
@@ -1208,6 +1248,7 @@ export const expected = (
 		if (
 			slot.role === "begin" ||
 			slot.role === "prologue" ||
+			slot.role === "xid" ||
 			slot.role === "end" ||
 			!serverRanAt(index)
 		) {

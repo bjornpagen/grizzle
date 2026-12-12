@@ -34,7 +34,7 @@ import {
 	controlTexts
 } from "#adapter/wire/batch.ts"
 import { makePool, type PoolState, type SessionPool } from "#adapter/wire/pool.ts"
-import type { SealedSession } from "#adapter/wire/session.ts"
+import { type SealedSession, unsettled } from "#adapter/wire/session.ts"
 import { servedSession } from "#compiler/program/session.ts"
 import { noAdvice } from "#compiler/sql/advice.ts"
 import { testLoginSla } from "#test/support/deadline.ts"
@@ -513,9 +513,11 @@ interface Sent {
 }
 
 /**
- * The session a case's call runs on, the leased one's every member but four, which it records: each flight's answers
+ * The session a case's call runs on, the leased one's every member but five: four it records, each flight's answers
  * and ends (Session.send), each CancelRequest begun and whether the session had ended by then (Session.cancel), and
- * each destroy (Session.destroy). Underneath, the leased session runs unchanged.
+ * each destroy (Session.destroy); and its Settle, which proves nothing (unsettled): the pool's settles on a session of
+ * its own, a connection this case's one-socket server never accepts, and what a settle proves is judged against a
+ * server (test/pg/adapter/commit-settle.test.ts). Underneath, the leased session runs unchanged.
  */
 class Probe {
 	readonly sent: Array<Sent> = []
@@ -526,6 +528,7 @@ class Probe {
 	constructor(inner: SealedSession, log: Array<string>) {
 		this.session = {
 			...inner,
+			settle: unsettled,
 			cancel: Effect.suspend(() => {
 				log.push(`CancelRequest begun on a session ${inner.state()}`)
 				if (inner.state() === "ended") {

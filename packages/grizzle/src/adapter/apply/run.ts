@@ -564,7 +564,7 @@ const flightFailure = (
 				})
 			)
 		case "CommitLost":
-			return Effect.fail(new CommitUnknown({ why: failure.why }))
+			return Effect.fail(new CommitUnknown({ why: failure.why, standing: failure.standing }))
 		case "BeginRefused":
 		case "RollbackRefused":
 		case "ConnectionLost":
