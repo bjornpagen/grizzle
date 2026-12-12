@@ -68,7 +68,8 @@ import {
 	transitionRows,
 	type ViolationSide,
 	violationOver,
-	violationQuery
+	violationQuery,
+	type WholeRule
 } from "#compiler/analysis/theory/query.ts"
 import { type RegionFacts, wholeRule } from "#compiler/analysis/theory/unit.ts"
 import { combineRule, foldPlane } from "#compiler/check/fold.ts"
@@ -217,6 +218,28 @@ const lawOver = <A, B>(law: RuleLaw<A>, f: (side: A) => B): RuleLaw<B> => {
 			return { kind: "key", side: f(law.side) }
 		case "check":
 			return { kind: "check", name: law.name, predicate: law.predicate, side: f(law.side) }
+	}
+}
+
+/** A law with each side mapped by `f`, a refusal of either side its refusal. */
+const lawSidesOf = <A, B, E>(
+	law: RuleLaw<A>,
+	f: (side: A) => Result.Result<B, E>
+): Result.Result<RuleLaw<B>, E> => {
+	switch (law.kind) {
+		case "contained":
+			return Result.flatMap(f(law.from), (from) =>
+				Result.map(f(law.to), (to): RuleLaw<B> => ({ kind: "contained", from, to }))
+			)
+		case "key":
+			return Result.map(f(law.side), (side): RuleLaw<B> => ({ kind: "key", side }))
+		case "check":
+			return Result.map(f(law.side), (side): RuleLaw<B> => ({
+				kind: "check",
+				name: law.name,
+				predicate: law.predicate,
+				side
+			}))
 	}
 }
 
@@ -687,6 +710,12 @@ export interface NormalizeEnv extends SidesEnv {
 	readonly named: (law: LawIdentity) => Identity<"law">
 	/** The containments of the schema's statements a whole rule's region reads (unit.ts RegionFacts). */
 	readonly regionFacts: RegionFacts
+	/**
+	 * Whether a declared unit is sealed (analysis/theory/frozen.ts foundedAt): every row of every relation under it at a
+	 * key is inserted by the one transaction that founds the key, so a whole rule's read of a unit that transaction wrote
+	 * reads the rows it wrote, its delta, and nothing more (`#accrues`).
+	 */
+	readonly sealed: (unit: string) => boolean
 	/** Each level's place (schema/own.ts OwnedLevel), what a relation's `level` is read by (ir/desc.ts levelWithin). */
 	readonly levels: ReadonlyArray<LevelPlace>
 }
@@ -1669,6 +1698,23 @@ export class Normalizer {
 		)
 	}
 
+	/**
+	 * Whether `whole`'s units accrue: its unit a declared one no transaction seals, every relation it reads closed, so
+	 * each write of a unit adds rows to those earlier transactions left and none removes any, and a unit's rows grow with
+	 * every write of it, without bound (a key's history, every change of it). Its violation read whole at a unit a
+	 * transaction wrote reads every row of it; its probes read what the rows the transaction wrote reach by keys.
+	 */
+	#accrues(whole: WholeRule): boolean {
+		return (
+			whole.declared.kind === "unit" &&
+			!this.env.sealed(whole.declared.unit) &&
+			whole.reads.every((read) => {
+				const r = this.env.relations.get(read.relation)
+				return r?.kind !== "relation" || !r.mutable
+			})
+		)
+	}
+
 	/** A containment one of whose sides reads a derived relation: a rule over a query (`#queryRule`). */
 	#queryContainment(
 		left: SideScope,
@@ -1841,10 +1887,15 @@ export class Normalizer {
 	/**
 	 * A rule over a query, kept with its violation query (query.ts violationQuery) as a description the checker reads,
 	 * which the migration that adds it runs, and discharged by the one strategy decided here, once, in order: a
-	 * containment whose target lowers to foreign keys (`#lowering`) by them; a unit-local rule whole (unit.ts wholeRule),
-	 * its violation judged over the units a transaction wrote; any other by its probes, its sides read as arms, a
-	 * definition the probes cannot read refused (query.ts liveArms). Its identity is the rule as its statement states
-	 * it, whichever strategy discharges it.
+	 * containment whose target lowers to foreign keys (`#lowering`) by them; a unit-local rule (unit.ts wholeRule) whose
+	 * units do not accrue (`#accrues`) whole, its violation judged over the units a transaction wrote; a unit-local rule
+	 * whose units accrue by its probes where they read it, each reading what a row the transaction wrote reaches by keys,
+	 * so its judge costs what the write wrote whatever the rows earlier writes left at its unit, and whole where they
+	 * cannot (a recursion, read per unit); any other by its probes, its sides read as arms, a definition the probes cannot
+	 * read refused (query.ts liveArms). Read whole at a unit that accrues, the judge of one write read every row its unit
+	 * ever gained: qti-pie's Change step checks re-read a Timeback key's whole history at each PUT, so a key LearnWith
+	 * re-PUTs at every run cost more at every run (lane WRITE-COST, 2026-12-12). Its identity is the rule as its statement
+	 * states it, whichever strategy discharges it.
 	 */
 	#queryRule(
 		law: RuleLaw<WrittenSide>,
@@ -1861,8 +1912,17 @@ export class Normalizer {
 			lowering.kind === "foreignKeys"
 				? undefined
 				: wholeRule(stated, violation, this.env.relations, this.env.regionFacts, loc)
-		const discharged: QueryRule =
-			whole ?? lawOver(law, (side) => unwrap(this.#ruleSide(side.declared, side.input, loc)))
+		const probed = () => lawSidesOf(law, (side) => this.#ruleSide(side.declared, side.input, loc))
+		const discharged: QueryRule = ((): QueryRule => {
+			if (whole === undefined) {
+				return unwrap(probed())
+			}
+			if (!this.#accrues(whole)) {
+				return whole
+			}
+			const read = probed()
+			return read.ok ? read.value : whole
+		})()
 		this.#kept(
 			{
 				identity: {

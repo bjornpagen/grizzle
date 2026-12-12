@@ -619,6 +619,7 @@ class Builder {
 			live: this.#live,
 			named: lawIdentityOf,
 			regionFacts: this.regionFacts,
+			sealed: (unit) => foundedAt(this.checked.owned, unit),
 			levels: this.owned.levels
 		}
 	}

@@ -258,6 +258,19 @@ relative to the repository root; engine paths are under `packages/engine/src/`.
 
 ### Slower writes and migrations
 
+- **WRITE-READS-DEFINITION.** A write reads a stored derived relation through its definition wherever its ChangeSet
+  writes a relation the definition reads (analysis/schema.ts CheckedSchema `serves`), though a statement no statement
+  writing such a relation precedes reads the table current: the table is replaced only at COMMIT, and only the write's
+  own earlier statements could leave it behind. qti-pie's PUT, a borrow and one single statement, reads CurrentChange's
+  definition at its key: about three searches of document_change and a probe of each of five content tables per prior
+  change, 441 searches a PUT at a key of 49 changes, ~5,900 at 1,000, where the table is one probe (lane WRITE-COST,
+  2026-12-12, after judge-at-the-delta). Fix: decide the table per read by the flight's statement order, a read in a
+  statement no earlier holder-writing statement precedes reading the table; its own test, constant searches in depth.
+- **WHOLE-OPEN-UNIT.** A unit-local rule over a declared unit one of whose relations is mutable is still judged whole
+  (analysis/theory/laws.ts `#accrues`): its judge reads every row of each unit a transaction wrote, where its probes
+  would read what the written rows reach by keys. Judging it by its probes restates
+  test/pg/laws/rule-open-unit.test.ts, whose three unit.ts kills of the whole rule's mutable sides then need a law the
+  probes cannot read (a recursion over the unit) to stay witnessed.
 - **CONTAIN-DISTINCT piece 2 (reverted).** A containment into a closed target is its foreign key, which PostgreSQL
   checks once per written row (ri_FastPathCheck: a descent of the key's index and a FOR KEY SHARE lock). Piece 2
   (7d978a7c) checked it once per statement at each distinct key, by a statement probe of the transition table and a

@@ -953,6 +953,14 @@ definition too.
   The unit is as narrow as the rule's joins allow: a rule over one relation's rows by their whole key is judged a row
   at a time. Whether a rule is unit-local is decided when the schema compiles,
   from its query; any other rule is judged by its probes, below. Its outcome and its law are the same either way.
+- **A unit that accrues is judged by its probes.** Where a rule's unit is a declared unit no transaction seals and
+  every relation it reads is closed, each write of a unit adds rows to those earlier writes left and none removes any,
+  so the unit grows with every write of it: a document's key and every change of its history. Read whole, its judge
+  would read every row the unit ever gained at each write of it, so the rule is judged by its probes instead, each a
+  lookup of the keys the rows a transaction wrote reach, its work what the write wrote whatever the unit's history.
+  qti-pie's checks over each change beside the one before it read the change before and the change after a written
+  one, two lookups, at a key of 2 changes or 1,000. Where the probes cannot read the rule, a recursion among them, it
+  is judged whole.
 - **A recursion is unit-local** when its row carries the unit: every base rule delivers it from a stored relation's
   leading key fields, and every recursive rule binds self's unit fields and those of every relation it matches to
   the same variables and delivers them at the same fields, a derived relation it matches read through its definition.
