@@ -1725,10 +1725,23 @@ const makeSession = (
 		const connection = client.connection
 		let answered = 0
 		let drained = false
-		const noticed = (notice: { readonly message: string | undefined }): void => {
-			if (notice.message !== undefined) {
-				onNotice(answered, notice.message)
-			}
+		/**
+		 * A NoticeResponse's message, its M field, which PostgreSQL sends in every one: pg types each field as maybe
+		 * sent, so a notice without its message is a defect of the driver or of a peer that breaks the protocol, never one
+		 * the flight reports or drops.
+		 *
+		 * @source https://github.com/postgres/postgres/blob/REL_19_0/doc/src/sgml/protocol.sgml#L6414-L6416
+		 * @quote Message: the primary human-readable error message. This should be accurate but terse (typically one
+		 * line). Always present.
+		 * @verified 2026-12-12
+		 */
+		const noticed = (notice: { readonly message: unknown }): void => {
+			onNotice(
+				answered,
+				typeof notice.message === "string"
+					? notice.message
+					: defect("a NoticeResponse without its message, a field PostgreSQL always sends")
+			)
 		}
 		const settle = (): void => {
 			if (answered < pipeline.length || !(drained || standing === "ended")) {
