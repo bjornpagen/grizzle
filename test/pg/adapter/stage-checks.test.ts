@@ -92,6 +92,46 @@ const columnsOf = (d: Drawn): ReadonlyArray<StagedColumn> => [
 ]
 
 /**
+ * A fresh schema of the case's holding the reply variant's types, a domain over float8 (score >= 0), a composite of a
+ * tag and three fields, one of that domain, and the variant's domain over the composite whose CHECK holds arm 1's least
+ * at most its greatest, and the ledger table a stage's fence locks; and the stage the engine prints of pg_catalog
+ * columns int2, float8, int4, int4 with one `row` check over the four (sql/emit.ts stageTexts).
+ */
+const replyStage = Effect.gen(function* () {
+	const s = yield* Substrate
+	const schema = yield* s.schema(freshSchema)
+	const at = quoteIdent(schema)
+	yield* s.admin.query(`CREATE DOMAIN ${at}."score" AS pg_catalog.float8 CHECK (VALUE >= 0)`, [])
+	yield* s.admin.query(
+		`CREATE TYPE ${at}."reply_c" AS ("tag" pg_catalog.int2, "score" ${at}."score", "least" pg_catalog.int4, "greatest" pg_catalog.int4)`,
+		[]
+	)
+	yield* s.admin.query(
+		`CREATE DOMAIN ${at}."reply" AS ${at}."reply_c" CHECK ((VALUE)."tag" <> 1 OR (VALUE)."least" <= (VALUE)."greatest")`,
+		[]
+	)
+	const fence = fenceQuery(schema)
+	const [ledger] = fence.tables
+	yield* s.admin.query(`CREATE TABLE ${printObjectName(ledger)} (folder pg_catalog.text)`, [])
+	const copy: StageCopy = {
+		stage: "grizzle_s_reply",
+		columns: [
+			{
+				type: { kind: "catalog", type: { ...types.smallint, array: false } },
+				collation: "default"
+			},
+			{ type: { kind: "catalog", type: { ...types.double, array: false } }, collation: "default" },
+			{ type: { kind: "catalog", type: { ...types.integer, array: false } }, collation: "default" },
+			{ type: { kind: "catalog", type: { ...types.integer, array: false } }, collation: "default" }
+		],
+		checks: [
+			{ kind: "row", columns: [0, 1, 2, 3], type: namedType(installedTypes(schema), "reply", []) }
+		]
+	}
+	return { schema: at, stage: stageTexts(copy, fence) }
+})
+
+/**
  * A variant's row is kept by its stage's COPY where its variant's domain admits it, another arm's domain field NULL
  * among them, and refused with the domain's own error where it does not.
  */
@@ -105,44 +145,7 @@ export const aStagesCopyAdmitsAVariantRowExactlyWhereItsDomainDoes = property.ex
 			(row) =>
 				Effect.gen(function* () {
 					c.note(row)
-					const s = yield* Substrate
-					const schema = yield* s.schema(freshSchema)
-					const at = quoteIdent(schema)
-					yield* s.admin.query(
-						`CREATE DOMAIN ${at}."score" AS pg_catalog.float8 CHECK (VALUE >= 0)`,
-						[]
-					)
-					yield* s.admin.query(
-						`CREATE TYPE ${at}."reply_c" AS ("tag" pg_catalog.int2, "score" ${at}."score", "least" pg_catalog.int4, "greatest" pg_catalog.int4)`,
-						[]
-					)
-					yield* s.admin.query(
-						`CREATE DOMAIN ${at}."reply" AS ${at}."reply_c" CHECK ((VALUE)."tag" <> 1 OR (VALUE)."least" <= (VALUE)."greatest")`,
-						[]
-					)
-					const fence = fenceQuery(schema)
-					const [ledger] = fence.tables
-					yield* s.admin.query(
-						`CREATE TABLE ${printObjectName(ledger)} (folder pg_catalog.text)`,
-						[]
-					)
-					const copy: StageCopy = {
-						stage: "grizzle_s_reply",
-						columns: [
-							{ type: { kind: "catalog", type: types.smallint }, collation: "default" },
-							{ type: { kind: "catalog", type: types.double }, collation: "default" },
-							{ type: { kind: "catalog", type: types.integer }, collation: "default" },
-							{ type: { kind: "catalog", type: types.integer }, collation: "default" }
-						],
-						checks: [
-							{
-								kind: "row",
-								columns: [0, 1, 2, 3],
-								type: namedType(installedTypes(schema), "reply", [])
-							}
-						]
-					}
-					const stage = stageTexts(copy, fence)
+					const { stage } = yield* replyStage
 					const session = yield* stageOwnerSession(pgDriver)
 					const answers = yield* flown(session, [
 						begin,
@@ -199,5 +202,74 @@ export const aStagesCopyAdmitsAVariantRowExactlyWhereItsDomainDoes = property.ex
 				why: "A row check that tests each cast IS NOT NULL drops, silently, every row of an arm that leaves another arm's field NULL: a row IS NOT NULL only where every field is, so the COPY keeps fewer rows than the call holds."
 			}
 		]
+	}
+)
+
+/**
+ * A session holding a stage, filled and committed, is no dependent of the installation's types: its columns are
+ * pg_catalog's and its checks are its COPY's own text, so a migration's ALTER DOMAIN ... ADD CONSTRAINT over a domain its
+ * COPY casts to, and DROP DOMAIN and DROP TYPE (no CASCADE) of the variant's types, each run while the session stands
+ * idle, as migrate runs them under a live pool. Before, with a stage column of an installation's domain, the first
+ * failed 0A000 (cannot access temporary tables of other sessions) and the drops 2BP01 (COPY-HARD, 2026-12-12).
+ */
+export const aSessionsStageHoldsNoInstallationTypeAMigrationAltersOrDrops = property.exhaust(
+	finite(word(migrationTouches)),
+	{
+		needs: { substrate: Substrate.fresh(baseSubstrate) },
+		situations: ["the stage filled and committed"] satisfies ReadonlyArray<
+			Reached<"the stage filled and committed">
+		>,
+		check:
+			({ substrate }, c: Case<"the stage filled and committed">) =>
+			(note) =>
+				Effect.gen(function* () {
+					c.note(note)
+					const s = yield* Substrate
+					const { schema, stage } = yield* replyStage
+					const session = yield* stageOwnerSession(pgDriver)
+					const answers = yield* flown(session, [
+						begin,
+						copied(
+							stage,
+							succeeded(copyRows("Case", 1, columnsOf(drawnOf("another arm's domain field NULL"))))
+						),
+						commit
+					])
+					assert.deepEqual(
+						Arr.map(answers, status),
+						["BEGIN", "COPY", "COMMIT"],
+						"the session holds its stage"
+					)
+					yield* s.admin.query(
+						`ALTER DOMAIN ${schema}."score" ADD CONSTRAINT "score_small" CHECK (VALUE < 1e9)`,
+						[]
+					)
+					yield* s.admin.query(`DROP DOMAIN ${schema}."reply"`, [])
+					yield* s.admin.query(`DROP TYPE ${schema}."reply_c"`, [])
+					yield* s.admin.query(`DROP DOMAIN ${schema}."score"`, [])
+					const held = yield* flown(session, [
+						said(
+							`SELECT (pg_catalog.to_regclass('pg_temp."grizzle_s_reply"') IS NOT NULL)::pg_catalog.text`
+						)
+					])
+					assert.deepEqual(
+						rowsOf(held[0]),
+						[["true"]],
+						"and keeps it whole through the migration's DDL"
+					)
+				}).pipe(
+					Effect.scoped,
+					Effect.provideServiceEffect(
+						Substrate,
+						Effect.map(substrate, (taken) => taken.substrate)
+					)
+				),
+		oracle: {
+			kind: "postgresql",
+			name: "its dependency tracking: DDL over a type another session's table depends on refuses"
+		},
+		box: "a session's engine-printed stage, filled and committed, then ALTER DOMAIN ADD CONSTRAINT, DROP DOMAIN and DROP TYPE of the types its COPY casts to, from another session",
+		kept: [],
+		kills: []
 	}
 )
