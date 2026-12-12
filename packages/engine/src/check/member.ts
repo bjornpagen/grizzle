@@ -57,15 +57,15 @@ const writtenOnly = (value: ScalarType, field: ScalarType): MemberWriting => {
  * relation's, or a role's writable query entry's, which the write front end resolves by the member's name, refusing a
  * closed or derived relation, which no ChangeSet writes.
  *
- * A query entry's fill carries beside them the fields `drawn` names, a fresh owner's counts and ends the host drew into
- * its slot (check/index.ts DescribedMember `drawn`).
+ * A query entry's fill carries beside them the fields `filled` names, which the host filled into its slot: a fresh
+ * owner's counts and ends it drew, and key generations it computed (check/index.ts DescribedMember `filled`).
  *
  * Refuses a member query whose result is not the relation's heading (DescribedHeadingMismatch).
  */
 export const checkMemberHeading = (
 	query: LogicalQuery,
 	relation: MemberRelation,
-	drawn: ReadonlySet<string>,
+	filled: ReadonlySet<string>,
 	loc: SourceLoc
 ): void => {
 	const root = query.dag.root
@@ -77,7 +77,9 @@ export const checkMemberHeading = (
 		})
 	}
 	const delivered = root.heading
-	const expected = relation.heading.filter((c) => memberWrites(c.writing.kind) || drawn.has(c.name))
+	const expected = relation.heading.filter(
+		(c) => memberWrites(c.writing.kind) || filled.has(c.name)
+	)
 	/** An instant a head leaves out is the write's to stamp or to refuse, by its op and its role (write/frontend/
 	 * instants.ts stampsOf); one it states is held to the instant's type, which only a stored instant is. */
 	const instants = new Set(

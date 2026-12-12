@@ -15,12 +15,14 @@ import type {
 	QueryDesc,
 	VarDesc
 } from "#compiler/ir/desc.ts"
+import { columnsRenamed } from "#compiler/ir/expr.ts"
 import type { LawField } from "#compiler/ir/law.ts"
 import type { Heading } from "#compiler/ir/rel.ts"
 import type { HostChecks, HostKeyField } from "#compiler/runtime/write/normalize.ts"
 import type { EntryKey, WitnessEntry } from "#compiler/runtime/write/witness.ts"
 import { fixedFields, type WritableEntry } from "#compiler/schema/entry.ts"
 import type { SlotFacts } from "#compiler/write/frontend/compile.ts"
+import { keyGenerations } from "#compiler/write/normalize/normalize.ts"
 
 /** A fill's relation parameter, its declared name: the front end substitutes the sources that fill the fill for it
  * before the DAG is built (dag.ts substitute). */
@@ -192,8 +194,9 @@ const witnessEntry = (entry: CheckedEntry): WitnessEntry => ({
 	)
 })
 
-/** The host's view of a query entry's facts (`SlotFacts`): stated in the entry's words, and each same-key check of the
- * target over the head fields that write it. A fixed field holds one value in every fact of one Db, so a key leaves it out
+/** The host's view of a query entry's facts (`SlotFacts`): stated in the entry's words, each key generation of the
+ * target its head writes, over the head fields its reads are written by, and each same-key check of the target over the
+ * head fields that write it. A fixed field holds one value in every fact of one Db, so a key leaves it out
  * and still holds two facts apart exactly when the target's key does; a range check whose range field is fixed is left
  * to the statement, which probes it.
  *
@@ -222,6 +225,9 @@ export const entryFacts = (entry: CheckedEntry, target: HostChecks): SlotFacts =
 	const headOf = new Map<string, string>(
 		[...entry.head].map(([head, { field }]) => [field.name, head])
 	)
+	/** Each field of the target its head writes, by the head field's name: every key generation's and every field it
+	 * reads among them (schema/entry.ts `generationOutsideHead`). */
+	const named = new Map([...headOf].map(([field, head]) => [field, statedFieldName(head)] as const))
 	const mapped = (fields: ReadonlyArray<HostKeyField>): ReadonlyArray<HostKeyField> =>
 		fields.flatMap((f) => {
 			const head = headOf.get(f.field)
@@ -229,7 +235,11 @@ export const entryFacts = (entry: CheckedEntry, target: HostChecks): SlotFacts =
 		})
 	return {
 		stated: { kind: "entry", entry: witnessEntry(entry) },
-		generations: [],
+		generations: keyGenerations(entry.target.fields).map((g) => ({
+			...g,
+			field: defined(headOf.get(g.field), `the head field writing ${g.field}`),
+			generation: columnsRenamed(g.generation, named)
+		})),
 		host: {
 			keys: target.keys.map((k) => ({
 				law: k.law,

@@ -190,10 +190,11 @@ export interface DescribedMember {
 	readonly op: FactsOp
 	readonly relation: MemberRelation
 	readonly query: InferredQuery
-	/** The fields of the relation grizzle draws that the member's head carries drawn already: a query entry's fill's
-	 * owner counts and ends, which the host draws into its slot for a fresh owner (write/frontend/compile.ts `owned`);
-	 * none for a ChangeSet's own member, whose head states no drawn field. */
-	readonly drawn: ReadonlySet<string>
+	/** The fields of the relation no member writes that the member's head carries filled already, by the host into
+	 * its slot before the slot is encoded: a query entry's fill's owner counts and ends, which the host draws for a fresh
+	 * owner (write/frontend/compile.ts `owned`), and its key generations, which it computes from their reads
+	 * (write/normalize); none for a ChangeSet's own member, whose head states no such field. */
+	readonly filled: ReadonlySet<string>
 	readonly loc: SourceLoc
 }
 
@@ -204,14 +205,14 @@ const memberQuery = (
 	q: InferredQuery,
 	options: CheckCommon
 ): AdmittedQuery => {
-	const { relation, op, drawn, loc } = member
+	const { relation, op, filled, loc } = member
 	const query = run(
 		checked,
 		q,
 		{ ...options, role: { kind: "member", target: { relation, op } } },
 		childLoc(loc, "query")
 	)
-	checkMemberHeading(query, relation, drawn, loc)
+	checkMemberHeading(query, relation, filled, loc)
 	return query
 }
 

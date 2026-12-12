@@ -309,7 +309,7 @@ export const allowedBy = (
 		case "fixesWrittenField":
 		case "filterReadsFamily":
 		case "keyHoldsFamily":
-		case "keyHoldsGeneration":
+		case "generationOutsideHead":
 			return []
 	}
 }

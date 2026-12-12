@@ -101,8 +101,9 @@ export const isolationWrites = programProperty({
 		{
 			file: "packages/engine/src/write/frontend/compile.ts",
 			original:
-				'\t\t\t\t\t\t\tadmitted: target.kind === "whole" ? keyHeading(relation, admitted, facts) : admitted,\n',
-			replacement: "\t\t\t\t\t\t\tadmitted: keyHeading(relation, admitted, facts),\n",
+				"\t\t\t\t\t\t\tadmitted: keyHeading(columnsOf(relation, target), admitted, facts),\n",
+			replacement:
+				'\t\t\t\t\t\t\tadmitted: keyHeading(columnsOf(relation, { kind: "whole" }), admitted, facts),\n',
 			why: "A query entry's facts are admitted by the key heads of the relation it writes, read by that relation's field names, so an entry whose head renames a field (View0's plan_via, Org's plan) admits its facts by an empty heading and the host refuses every one as factShape: the defect this property met at main's 3e47c8f8a, from GENPK's 55fce798e."
 		},
 		{

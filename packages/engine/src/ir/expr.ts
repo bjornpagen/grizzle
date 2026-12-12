@@ -1532,6 +1532,30 @@ export const tableReads = (table: ExprTable): ReadonlyArray<string> => [
 	...new Set(columnsAmong(Object.values(table.exprs)).map((c) => c.name))
 ]
 
+/** `table` reading each column of its row under the name `names` maps its name to, which names every column it reads:
+ * one expression over a row that holds the same fields under other names, such as a key generation over a query entry's
+ * facts (write/frontend/entry.ts entryFacts). */
+export const columnsRenamed = (
+	table: ExprTable,
+	names: ReadonlyMap<string, FieldName>
+): ExprTable => ({
+	root: table.root,
+	exprs: Object.fromEntries(
+		Object.entries(table.exprs).map(([id, e]) => [
+			id,
+			e.kind === "column"
+				? Object.freeze({
+						...e,
+						column: {
+							...e.column,
+							name: defined(names.get(e.column.name), `the name of the column ${e.column.name}`)
+						}
+					})
+				: e
+		])
+	)
+})
+
 export const predicateTable = (root: ScalarExpr): ExprTable => {
 	const names = new Map<ScalarExpr, ExprId>()
 	const queue: Array<ScalarExpr> = []

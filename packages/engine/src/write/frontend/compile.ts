@@ -1046,14 +1046,40 @@ const carriedColumn = (c: MemberColumn): HeadingColumn => ({
  * (FieldWriting keyGenerated), which no member states and the host fills from its reads before the slot is encoded
  * (write/normalize), then each key generation's reads not already among them, at their columns in `facts`, the fields a
  * member of `relation` states: a tree's units named by root fields holding one state its reads. A slot written whole
- * alone: its columns are `relation`'s fields by name. A query entry's columns are its head's fields, named as the
- * entry names them, and an entry writes no relation whose key holds a key generation (WritabilityReason
- * keyHoldsGeneration), so its members state its slot's heading as it is.
+ * alone, its columns are `relation`'s fields by name; through a query entry, its head's fields, named as the entry names
+ * them, each the field of `relation` it writes (`columnsOf`).
  */
-const keyHeading = (relation: RelationInfo, heading: Heading, facts: Heading): Heading =>
-	keyHeads(heading.flatMap((c) => relation.fields.filter((f) => f.name === c.name))).flatMap((f) =>
-		[...heading, ...facts].filter((c) => c.name === f.name).slice(0, 1)
+const keyHeading = (columns: ColumnFields, heading: Heading, facts: Heading): Heading =>
+	keyHeads(heading.flatMap((c) => columns.field(c.name))).flatMap((f) =>
+		[...heading, ...facts].filter((c) => c.name === columns.column(f)).slice(0, 1)
 	)
+
+/** How a slot's columns name the fields of the relation they write: each column's field, none for a column beside them,
+ * and each field's column (`keyHeading`). */
+interface ColumnFields {
+	readonly field: (column: string) => ReadonlyArray<LawField>
+	readonly column: (field: LawField) => string
+}
+
+/** A slot's columns over `relation` written whole, by its fields' names; or through `entry`, by its head (ColumnFields). */
+const columnsOf = (relation: RelationInfo, target: Via): ColumnFields => {
+	if (target.kind === "whole") {
+		return {
+			field: (column) => relation.fields.filter((f) => f.name === column),
+			column: (field) => field.name
+		}
+	}
+	const heads = new Map(
+		[...target.entry.head].map(([head, { field }]) => [field.name, head] as const)
+	)
+	return {
+		field: (column) => {
+			const head = target.entry.head.get(column)
+			return head === undefined ? [] : [head.field]
+		},
+		column: (field) => defined(heads.get(field.name), `the head field writing ${field.name}`)
+	}
+}
 
 /**
  * The heading a member relation's additions carry: each field its caller writes, never one PostgreSQL generates, which
@@ -2019,7 +2045,7 @@ const compile = (
 						{
 							op: "insert",
 							relation: computedHeading,
-							drawn: new Set(),
+							filled: new Set(),
 							query: navigateQuery(
 								inlinedIn(m.member.query),
 								loc,
@@ -2349,7 +2375,7 @@ const compile = (
 					{
 						op: member.op,
 						relation: written,
-						drawn: new Set(),
+						filled: new Set(),
 						query: navigateQuery(describedQuery, loc, columns, { kind: "perRead" }, navigation),
 						loc
 					},
@@ -2497,7 +2523,16 @@ const compile = (
 						op,
 						relation,
 						query: fillQuery(entry, input, loc),
-						drawn: new Set(input.flatMap((c) => (entry.head.has(c.name) ? [] : [c.name]))),
+						filled: new Set(
+							input.flatMap((c) => {
+								const head = entry.head.get(c.name)
+								return head === undefined
+									? [c.name]
+									: head.field.writing.kind === "keyGenerated"
+										? [head.field.name]
+										: []
+							})
+						),
 						loc
 					},
 					{ label: `${op} ${entry.entry}`, clock, session }
@@ -2718,7 +2753,7 @@ const compile = (
 							act,
 							slot,
 							members: memberNames,
-							admitted: target.kind === "whole" ? keyHeading(relation, admitted, facts) : admitted,
+							admitted: keyHeading(columnsOf(relation, target), admitted, facts),
 							starts: Object.freeze(starts)
 						})
 					)

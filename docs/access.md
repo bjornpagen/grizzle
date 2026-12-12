@@ -247,6 +247,13 @@ reason.
   writes it. Such an entry is put-only: a delete of an owner removes its rows whole with every row nested under them
   ([Families](schema.md#families)), which a role does only through a whole entry of the owner, so the role holds no
   DELETE on the owner's table, and a delete through the entry is `UnsupportedOperation` when the ChangeSet compiles.
+- **An entry over a table keyed by a key generation writes it as a write of the table does.** A key generation, a
+  generated field of the primary key such as `draft: g.generated(g.sha256, g.Crypto.sha256(row.text))`, is the host's
+  to fill from a row's fields before any key is compared: the entry holds it among its columns with every field it
+  reads, its rows state those fields and never the generation, which the host computes, the insert writes and the row's
+  CHECK proves, and its precheck probes the key at it. An entry that leaves the generation, or a field it reads, out of
+  its columns, fixing it to a constant or a claim, is `RoleRefused` (`writeUnwritable`) with `why`
+  `generationOutsideHead`, naming the generation.
 - **An entry over a counted family's member inserts the member as an insert of the table does**, from an array, beside
   its owner or into a stored one: grizzle draws the family's counts from the rows the call states, and its family
   statement writes each member as the entry's fill gives it, its fixed columns the constants' and the claims', after

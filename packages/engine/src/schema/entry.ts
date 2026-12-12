@@ -9,6 +9,7 @@ import {
 	bindTerms,
 	type ExprDesc,
 	exprChildren,
+	exprFieldReads,
 	type FieldDesc,
 	type LiteralDesc,
 	levelOrder,
@@ -416,13 +417,19 @@ export const writableEntry = (
 	if (drawnKey !== undefined) {
 		return refused(name, { kind: "keyHoldsFamily", field: drawnKey })
 	}
-	/** A key generation (ir/law.ts FieldWriting keyGenerated), a generated field of T's primary key, is grizzle's to
-	 * write from its reads, so no fact through an entry states it. */
-	const generatedKey = target.primaryKey.find(
-		(field) => target.fields[field]?.writing.kind === "generated"
-	)
-	if (generatedKey !== undefined) {
-		return refused(name, { kind: "keyHoldsGeneration", field: generatedKey })
+	/** A key generation (ir/law.ts FieldWriting keyGenerated), a generated field of T's primary key, is the host's to fill
+	 * from a fact's fields before any key is compared (write/frontend/entry.ts entryFacts), so the head holds it and
+	 * every field it reads: no fact states a field outside the head, a fixed one among them. */
+	const inHead = new Set(supplying.heads.map((h) => h.field))
+	const unheldGeneration = target.primaryKey.find((field) => {
+		const writing = target.fields[field]?.writing
+		return (
+			writing?.kind === "generated" &&
+			(!inHead.has(field) || exprFieldReads(writing.expr).some((read) => !inHead.has(read)))
+		)
+	})
+	if (unheldGeneration !== undefined) {
+		return refused(name, { kind: "generationOutsideHead", field: unheldGeneration })
 	}
 	/**
 	 * Every field of T, by who writes it (FieldWriter): written by a head variable, which binds no other field of T, or,
