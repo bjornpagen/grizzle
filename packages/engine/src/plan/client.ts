@@ -11,6 +11,7 @@ export type { CompileError } from "#compiler/core/errors.ts"
 export { formatKey } from "#compiler/core/format.ts"
 export { formattedValue } from "#compiler/core/formatted.ts"
 export { isList, isPlainRecord } from "#compiler/core/record.ts"
+export { referenceKey } from "#compiler/core/share.ts"
 export { trusted, trustedJson } from "#compiler/core/trusted.ts"
 export { encodeInput, slotDecoders } from "#compiler/live/codec.ts"
 export {

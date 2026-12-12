@@ -363,6 +363,7 @@
 					"packages/engine/src/core/loc.ts",
 					"packages/engine/src/core/order.ts",
 					"packages/engine/src/core/record.ts",
+					"packages/engine/src/core/share.ts",
 					"packages/engine/src/core/sqlstate.ts",
 					"packages/engine/src/core/text.ts",
 					"packages/engine/src/core/trusted.ts"
@@ -625,9 +626,10 @@
 			},
 			{
 				// A served member's wire shape read off its served form (live/member.ts), which generate writes into the
-				// served file and the OpenAPI document states.
+				// served file and the OpenAPI document states, and the JSON Schemas of its leaves, shared once a document
+				// (live/schema.ts).
 				"name": "live-served",
-				"patterns": ["packages/engine/src/live/member.ts"]
+				"patterns": ["packages/engine/src/live/member.ts", "packages/engine/src/live/schema.ts"]
 			},
 			{
 				// Liveness's one grammar and plan (live/notify.ts): a write's route keys, their payload text and its parser,

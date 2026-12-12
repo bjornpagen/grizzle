@@ -17,14 +17,12 @@ import {
 	formattedValue,
 	isList,
 	isPlainRecord,
+	referenceKey,
 	trusted
 } from "#compiler/plan/client.ts"
 
 /** The extension a document carries its wire under, at its root. */
 export const wireExtension = "x-grizzle-wire"
-
-/** The member of a JSON Reference. */
-export const referenceKey = "$ref"
 
 /** The pointer of the document's table of shared wire nodes, before an entry's index. */
 const sharedPointer = `#/${wireExtension}/shared/`

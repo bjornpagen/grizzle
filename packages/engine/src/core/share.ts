@@ -40,6 +40,12 @@ export interface SharingFormat<N> {
 	readonly reference: (node: Json, at: number) => Json
 }
 
+/**
+ * The member a reference is (JSON Reference, as JSON Schema reads it): the one member of an object standing in for a
+ * node written elsewhere, its value the pointer to where.
+ */
+export const referenceKey = "$ref"
+
 /** A leaf of a file whose nodes are its JSON value's, as it is written: itself. */
 export const asJson = (node: Json): Json => node
 

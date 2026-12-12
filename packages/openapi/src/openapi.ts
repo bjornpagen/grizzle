@@ -3,11 +3,11 @@
  * of each of its roles, `POST /<login>/<role>/<program>`, whose request body is the program's input and whose answer is
  * a `text/event-stream` of its events (live/events.ts events), each event's data the JSON of its payload, every schema
  * an interpreter of the program's wire shape (live/shape.ts) over the wire's one scalar table (live/wire.ts), refined
- * here by what each scalar type states beyond its carrier. `grizzle generate` writes it beside the served file as
- * canonical JSON, and `grizzle check` compares its bytes.
+ * by what each scalar type states beyond its carrier (live/schema.ts LeafSchemas). `grizzle generate` writes it beside
+ * the served file as canonical JSON, and `grizzle check` compares its bytes.
  *
  * Every shape is written once (core/share.ts): a Schema Object that stands in the document more than once, and is
- * longer than a reference to it, is the component named by its digest (sharedName), referenced from every place it
+ * longer than a reference to it, is the component named by its digest (live/schema.ts shareSchemas), referenced from every place it
  * stood, so a type's schema, a role's witness or a heading two relations share is one component; and the wire the
  * document's root carries for a client (`x-grizzle-wire`, live/document.ts DocumentWire), in this grizzle's format,
  * holds each node it shares once, in its table, as document.ts reads it. Every reference is the document's own, from
@@ -15,19 +15,15 @@
  */
 import { appendAll } from "@bjornpagen/grizzle-text/base/array"
 import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
-import { mapNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import type { TextChunks } from "@bjornpagen/grizzle-text/chunks"
-import type { WellFormedText } from "@bjornpagen/grizzle-text/decode"
-import { parsePattern } from "@bjornpagen/grizzle-text/regex/parse"
-import { toEcma } from "@bjornpagen/grizzle-text/regex/print"
-import { jsonText } from "@bjornpagen/grizzle-text/utf8"
 import {
 	asJson,
-	canonicalEquals,
+	canonicalText,
 	type ClaimLocation,
 	type CompileError,
 	compareStrings,
+	type DefinitionPointer,
 	type DocumentWire,
 	type EventDescriptor,
 	events,
@@ -36,16 +32,15 @@ import {
 	inputSchema,
 	isList,
 	type Json,
+	LeafSchemas,
 	type MemberShape,
 	memberShape,
-	octetsOf,
 	type Parts,
+	pointerReference,
 	type Retry,
-	regexRefOf,
+	referenceKey,
 	roleWitness,
 	routePath,
-	type ScalarType,
-	type SchemaGap,
 	type SchemaReference,
 	type ServedFile,
 	type ServedLeaf,
@@ -53,9 +48,8 @@ import {
 	type ServedRoleForm,
 	type ServedWire,
 	type SharingFormat,
-	scalarSchema,
-	sha256Base32,
 	shareRepeated,
+	shareSchemas,
 	slotSchemas,
 	tokenReadingOf,
 	type WireFacts,
@@ -64,13 +58,10 @@ import {
 	type WireSchema,
 	wireHeader,
 	wireRefusals,
-	wireScalarOf,
 	witnessSchema,
-	withGaps,
-	writeArtifactJson,
-	writeCanonicalJson
+	writeArtifactJson
 } from "#compiler/plan/openapi.ts"
-import { referenceKey, wireExtension, wireReference } from "#openapi/document.ts"
+import { wireExtension, wireReference } from "#openapi/document.ts"
 
 /** The OpenAPI version the document states, 3.2.0, whose `itemSchema` describes each event of a stream. */
 const openApiVersion = "3.2.0"
@@ -86,77 +77,6 @@ const bearer = "bearer"
 
 /** The value a CallError's retry holds where the same call may be run again (live/events.ts Retry). */
 const retrySafe: Retry = "safe"
-
-/**
- * The schema of a scalar type: its carrier's spelling (live/wire.ts), with each pattern of a refined text as an
- * ECMA-262 `pattern` printed from the pattern's IR (scalar/regex/print.ts toEcma), and the laws no keyword states listed as its
- * gaps beside its carrier's own (withGaps adds them): a domain's predicate, a byte bound (beside `maxLength`, which
- * every value within it meets, a code point taking at least a byte), and a pattern no IR prints.
- */
-const typeSchema = (type: ScalarType, carrierOf: (type: ScalarType) => WireSchema): WireSchema => {
-	const carrier = carrierOf(type)
-	const gaps: Array<SchemaGap> = type.domain === undefined ? [] : ["domain"]
-	const refinements: Array<WireSchema> = []
-	const text = regexRefOf(type)
-	if (text !== undefined) {
-		for (const pattern of text.patterns) {
-			const node = parsePattern(pattern.source, pattern.flags)
-			if (node.ok && node.value.kind !== "never") {
-				refinements.push({ pattern: toEcma(node.value) })
-			} else {
-				gaps.push("pattern")
-			}
-		}
-		const octets = octetsOf(text.check)
-		if (octets !== undefined) {
-			refinements.push({ maxLength: octets })
-			gaps.push("octets")
-		}
-	}
-	return withGaps(refinements.length === 0 ? carrier : { ...carrier, allOf: refinements }, gaps)
-}
-
-/**
- * The schema of a leaf: its one type's, or one of its types' where its column holds values of several, each type's
- * carrier's schema `carrierOf`'s.
- */
-const leafSchema = (leaf: ServedLeaf, carrierOf: (type: ScalarType) => WireSchema): WireSchema => {
-	const schemas = mapNonEmpty(leaf.types, (type) => typeSchema(type, carrierOf))
-	const [first, ...rest] = schemas
-	const distinct = rest.filter(
-		(schema, at) => !schemas.slice(0, at + 1).some((s) => canonicalEquals(s, schema))
-	)
-	return distinct.length === 0 ? first : { anyOf: [first, ...distinct] }
-}
-
-/**
- * The schemas of one document's leaves (leafSchema), each leaf's built once, and each carrier's schema once for its
- * spec's JSON text, which a spec is a function of (live/wire.ts WireScalar, pure JSON data): a document states a
- * scalar's schema at every field of its type, and each built its spelling's language and printed its pattern again
- * (metis's suite installation: 9 s of its served files' 50). Equal schemas are then one value, which the document's
- * sharing reads once (core/share.ts).
- */
-class LeafSchemas {
-	readonly #carriers = new Map<string, WireSchema>()
-	readonly #leaves = new Map<ServedLeaf, WireSchema>()
-
-	/** The root schema of the document's installation, which its domains' identities name. */
-	readonly #schema: string
-
-	constructor(schema: string) {
-		this.#schema = schema
-	}
-
-	/** A leaf's schema, built once for the document. */
-	readonly of = (leaf: ServedLeaf): WireSchema =>
-		this.#leaves.getOrInsertComputed(leaf, (l) => leafSchema(l, this.#carrierOf))
-
-	/** A type's carrier's schema, built once for its spec. */
-	readonly #carrierOf = (type: ScalarType): WireSchema => {
-		const spec = wireScalarOf(type, this.#schema)
-		return this.#carriers.getOrInsertComputed(jsonText(spec), () => scalarSchema(spec))
-	}
-}
 
 /**
  * The extension a stream's event carries for its consumer (`x-stream`): what an event of each role is to the stream,
@@ -210,12 +130,10 @@ interface Operation {
 }
 
 /** Where the document's components are, before a component's name. */
-const componentsPointer = "#/components/schemas/"
+const componentsPointer: DefinitionPointer = "#/components/schemas/"
 
 /** The reference to the component named `name`. */
-const componentReference: SchemaReference = (name) => ({
-	[referenceKey]: `${componentsPointer}${name}`
-})
+const componentReference: SchemaReference = pointerReference(componentsPointer)
 
 /**
  * An operation's events (live/events.ts events), the operation of a member of a role whose refusals' witness schema is
@@ -540,137 +458,6 @@ const securitySchemes = (file: ServedFile): ReadonlyArray<readonly [string, Json
 			]
 		: []
 
-/** A JSON value's canonical text, which every value the document's builders make has. */
-const canonicalText = (json: Json): WellFormedText => {
-	const text = writeCanonicalJson(json)
-	if (!text.ok) {
-		defect(`a document's value with a canonical text: ${text.error.message}`)
-	}
-	return text.value
-}
-
-/** A Schema Object's member as the document's sharing reads it: its slots, by its keyword (schemaMembers). */
-type SchemaMember =
-	| { readonly key: string; readonly kind: "properties"; readonly names: ReadonlyArray<string> }
-	| { readonly key: string; readonly kind: "list"; readonly length: number }
-	| { readonly key: string; readonly kind: "one" }
-	| { readonly key: string; readonly kind: "frame"; readonly value: Json }
-
-/** The keywords whose value is one schema, a slot. */
-const oneSchemaKeywords: ReadonlySet<string> = new Set([
-	"additionalProperties",
-	"contentSchema",
-	"items",
-	"not"
-])
-
-/** The keywords whose value is a list of schemas, each a slot. */
-const schemaListKeywords: ReadonlySet<string> = new Set(["allOf", "anyOf", "oneOf", "prefixItems"])
-
-/** The keyword whose value names a schema for each property, each a slot. */
-const propertiesKeyword = "properties"
-
-/**
- * A Schema Object's members in code-unit order, each read by its keyword: a schema of each property, a list of schemas,
- * one schema, or a value of the schema's own, its frame's.
- */
-const schemaMembers = (schema: { readonly [key: string]: Json }): ReadonlyArray<SchemaMember> =>
-	Object.keys(schema)
-		.toSorted(compareStrings)
-		.map((key): SchemaMember => {
-			const value = defined(schema[key], `a schema's member ${key}`)
-			if (key === propertiesKeyword && typeof value === "object" && !isList(value)) {
-				return { key, kind: "properties", names: Object.keys(value).toSorted(compareStrings) }
-			}
-			if (schemaListKeywords.has(key) && isList(value)) {
-				return { key, kind: "list", length: value.length }
-			}
-			return oneSchemaKeywords.has(key) ? { key, kind: "one" } : { key, kind: "frame", value }
-		})
-
-/** The schemas a Schema Object's member holds in its slots (schemaMembers): none for one of its frame. */
-const memberSlots = (
-	schema: { readonly [key: string]: Json },
-	member: SchemaMember
-): ReadonlyArray<Json> => {
-	const value = defined(schema[member.key], `a schema's member ${member.key}`)
-	switch (member.kind) {
-		case "properties":
-			return typeof value === "object" && !isList(value)
-				? member.names.map((name) => defined(value[name], `a schema of the property ${name}`))
-				: []
-		case "list":
-			return isList(value) ? value : []
-		case "one":
-			return [value]
-		case "frame":
-			return []
-	}
-}
-
-/** What a Schema Object's member adds to its frame: its keyword, and its names, its count or its value. */
-const memberFrame = (member: SchemaMember): Json => {
-	switch (member.kind) {
-		case "properties":
-			return [member.key, member.names]
-		case "list":
-			return [member.key, member.length]
-		case "one":
-			return [member.key]
-		case "frame":
-			return [member.key, member.value]
-	}
-}
-
-/** A Schema Object's member rebuilt with the schemas `take` gives its slots, in their order. */
-const memberRebuilt = (member: SchemaMember, take: () => Json): readonly [string, Json] => {
-	switch (member.kind) {
-		case "properties":
-			return [member.key, Object.fromEntries(member.names.map((name) => [name, take()]))]
-		case "list":
-			return [member.key, Array.from({ length: member.length }, take)]
-		case "one":
-			return [member.key, take()]
-		case "frame":
-			return [member.key, member.value]
-	}
-}
-
-/** The name of the component a shared schema is: `shared.` and its canonical text's SHA-256 in base32. */
-const sharedName = (schema: Json): string => `shared.${sha256Base32(canonicalText(schema))}`
-
-/**
- * The document's Schema Objects as its sharing reads them (core/share.ts): each object a schema stands at, its slots the
- * schemas it holds (each property's, a list's members, one schema's), its frame every other member, as its canonical
- * text; a shared schema is the component of its digest's name (sharedName).
- */
-const schemaSharing: SharingFormat<Json> = {
-	parts: (node): Parts<Json> | undefined => {
-		if (typeof node !== "object" || isList(node)) {
-			return undefined
-		}
-		const members = schemaMembers(node)
-		return {
-			frame: canonicalText(members.map(memberFrame)),
-			slots: members.flatMap((member) => memberSlots(node, member))
-		}
-	},
-	rebuild: (node, slots) => {
-		if (typeof node !== "object" || isList(node)) {
-			return node
-		}
-		let next = 0
-		const take = (): Json => {
-			const slot = defined(slots[next], "a schema for each slot")
-			next += 1
-			return slot
-		}
-		return Object.fromEntries(schemaMembers(node).map((member) => memberRebuilt(member, take)))
-	},
-	leaf: asJson,
-	reference: (node) => componentReference(sharedName(node))
-}
-
 /**
  * The document's wire as its sharing reads it (core/share.ts): every record and array of it, each member or item a
  * slot; a shared node is an entry of the root's table, referenced by its index (document.ts wireReference). A
@@ -705,24 +492,6 @@ const wireSharing: SharingFormat<Json> = {
 	},
 	leaf: asJson,
 	reference: (_, at) => ({ [referenceKey]: wireReference(at) })
-}
-
-/** The root at `at` of values shared (core/share.ts). */
-const rootAt = (roots: ReadonlyArray<Json>, at: number): Json =>
-	defined(roots[at], "a root for each value shared")
-
-/** Components by name, each name once: a name two components take is a defect of the document's naming. */
-const componentsByName = (
-	components: ReadonlyArray<readonly [string, Json]>
-): { readonly [name: string]: Json } => {
-	const out = new Map<string, Json>()
-	for (const [name, schema] of components) {
-		if (out.has(name)) {
-			defect(`one component named ${name}`)
-		}
-		out.set(name, schema)
-	}
-	return Object.fromEntries(out)
 }
 
 /**
@@ -766,17 +535,15 @@ const openApiDocument = (file: ServedFile): Result.Result<Json, CompileError> =>
 		])
 	}
 	const components = operations.flatMap((o) => o.components)
-	const schemas = shareRepeated(
-		[
-			...components.map(([, schema]) => schema),
-			...operations.flatMap((o) => operationSchemaKeys.map((key) => o[key]))
-		],
-		schemaSharing
+	const schemas = shareSchemas(
+		components,
+		operations.flatMap((o) => operationSchemaKeys.map((key) => o[key])),
+		componentReference
 	)
 	const schemaOf = (at: number, key: (typeof operationSchemaKeys)[number]): Json =>
-		rootAt(
-			schemas.roots,
-			components.length + operationSchemaKeys.length * at + operationSchemaKeys.indexOf(key)
+		defined(
+			schemas.roots[operationSchemaKeys.length * at + operationSchemaKeys.indexOf(key)],
+			"a schema for each operation's key"
 		)
 	const operationSchemas = (at: number): OperationSchemas => ({
 		header: schemaOf(at, "header"),
@@ -797,16 +564,7 @@ const openApiDocument = (file: ServedFile): Result.Result<Json, CompileError> =>
 		paths: Object.fromEntries(
 			operations.map((o, at) => [o.path, { post: operationJson(o, operationSchemas(at)) }])
 		),
-		components: Object.fromEntries([
-			[
-				"schemas",
-				componentsByName([
-					...components.map(([name], at) => [name, rootAt(schemas.roots, at)] as const),
-					...schemas.table.map((entry) => [sharedName(entry.node), entry.node] as const)
-				])
-			],
-			...securitySchemes(file)
-		]),
+		components: Object.fromEntries([["schemas", schemas.definitions], ...securitySchemes(file)]),
 		[wireExtension]: {
 			...wireRecord(defined(sharedWire, "the document's wire, one root")),
 			[formatKey]: formatOf.openapi,

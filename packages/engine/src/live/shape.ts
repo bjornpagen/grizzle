@@ -552,6 +552,23 @@ const outcomeSchema = <L>(outcome: WireOutcome<L>, leaf: (l: L) => WireSchema): 
 }
 
 /**
+ * The JSON Schema of what one call of a program answers whole, once, rather than as a stream of events: a read's rows,
+ * `{ rows }`, each one of its record's headings, whatever its liveness or input (a paged read's window answers rows
+ * too); a write's outcome, `{ outcome }`, accepted with its counts or unchanged, each with its read-backs. Each part is
+ * the schema of the event slot that carries it (slotSchemas `row`, `outcome`), so a whole answer and a stream's events
+ * spell one value alike, and its root is an object, as a tool's output schema is.
+ */
+export const answerSchema = <L>(member: MemberShape<L>, leaf: (l: L) => WireSchema): WireSchema => {
+	switch (member.shape) {
+		case "list":
+		case "answeredList":
+			return closedObject([["rows", { type: "array", items: recordSchema(member.record, leaf) }]])
+		case "write":
+			return closedObject([["outcome", outcomeSchema(member.outcome, leaf)]])
+	}
+}
+
+/**
  * The JSON Schema of a refusal's witness: a key of one of the role's relations, a key of one whose fields the database
  * draws besides, each by what draws it (types/changeset DrawnBy), or none reported or reproduced. A fact of the role
  * alone, which every member's slots share (slotSchemas): its holder builds it once for the role.

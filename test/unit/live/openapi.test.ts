@@ -49,7 +49,7 @@
  *   again, 206 s of a 514 s generate of qti-pie's ledger result composition at grizzle 6c5a8bd1 (lane GENPERF); and
  *   each carrier's schema at most once a document, as many builds (live/wire.ts schemaAt) as its leaves' specs each
  *   built once, where each leaf built its spelling's language and printed its pattern again, 9 s of metis's suite
- *   installation's served files (packages/openapi/src/openapi.ts LeafSchemas).
+ *   installation's served files (packages/engine/src/live/schema.ts LeafSchemas).
  *
  * Oracle: the served file the document is read off, its members and their wires, the event model's own table, and the
  * classification's tables.
@@ -306,7 +306,7 @@ export const aLoginsOpenAPIDocumentBuildsOneWitnessSchemaPerRoleAndOneSetOfSlotS
 				why: "Each member builds its role's witness schema again, members times relations times fields: 206 s of a generate."
 			},
 			{
-				file: "packages/openapi/src/openapi.ts",
+				file: "packages/engine/src/live/schema.ts",
 				original:
 					"\t\treturn this.#carriers.getOrInsertComputed(jsonText(spec), () => scalarSchema(spec))",
 				replacement: "\t\treturn scalarSchema(spec)",
