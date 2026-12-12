@@ -179,7 +179,9 @@ export const aReadsPatternParameterAgainstPostgreSQL19MatchesAsECMAScriptUnderIt
  * callOnlySource: lookahead and lookbehind, `\s` `\d` `\w`, POSIX classes, `\B` as a backslash and `\b` as a
  * backspace, lazy quantifiers) is admitted, and the read under each flags delivers exactly the documents whose title
  * PostgreSQL's own `~` (`~*` under i, REG_NLSTOP without s, as jsonpath's like_regex compiles it) finds a match of the
- * source as written in, as upstream ran it: the ARE grizzle prints from its IR reads as the source does.
+ * source as written in, as upstream ran it: the ARE grizzle prints from its IR reads as the source does; and a source
+ * PostgreSQL refuses as an invalid regular expression, a repetition count above RE_DUP_MAX (upstream's `.{0,400}` and
+ * `.{0,4000}`, answered 400), is the call's input refusal.
  *
  * Oracle: PostgreSQL's regex engine over the source as written (rawMatchQuery), which shares no code with grizzle's
  * parser or printer, over ASCII titles, where this server's ctype and en_US.UTF-8 agree.
@@ -187,7 +189,11 @@ export const aReadsPatternParameterAgainstPostgreSQL19MatchesAsECMAScriptUnderIt
 export const aCallsPatternOfTheAREsOwnConstructsMatchesAsPostgreSQLReadsItsSourceAsWritten =
 	property.explore(callOnlyCaseGen, {
 		needs: { fixture: Substrate.fresh(callPatternTemplate) },
-		situations: ["a source admitted", "a title refused"] satisfies ReadonlyArray<Reached<Feature>>,
+		situations: [
+			"a source admitted",
+			"a source refused",
+			"a title refused"
+		] satisfies ReadonlyArray<Reached<Feature>>,
 		check:
 			({ fixture }, c: CaseOf<Feature>) =>
 			(k) =>
@@ -198,8 +204,9 @@ export const aCallsPatternOfTheAREsOwnConstructsMatchesAsPostgreSQLReadsItsSourc
 								...ownerSession(),
 								label: "call-pattern raw oracle"
 							})
-							const answered = yield* raw.values(rawMatchQuery(k.flags), [k.titles, k.source])
-							const expected = Arr.map(answered, (row) => Number(row[0]))
+							const answered = yield* Effect.result(
+								raw.values(rawMatchQuery(k.flags), [k.titles, k.source])
+							)
 							const o = yield* openedIn(
 								Docs,
 								{ Doc: Arr.map(k.titles, (title, i) => ({ id: docId(i), title })) },
@@ -215,6 +222,26 @@ export const aCallsPatternOfTheAREsOwnConstructsMatchesAsPostgreSQLReadsItsSourc
 									.once({ params: { q: k.source }, facts: {} })
 									.pipe(listedRows, Effect.result)
 								const where = `/${k.source}/${k.flags} over ${Formatter.format(k.titles)}`
+								if (Result.isFailure(answered)) {
+									const refusal = answered.failure.reason
+									assert.ok(
+										refusal._tag === "ServerError" && refusal.fields.code === "2201B",
+										`PostgreSQL refuses the source only as an invalid regular expression: ${where}`
+									)
+									c.note("a source refused")
+									if (Result.isSuccess(read)) {
+										return assert.fail(`a source upstream's ARE refuses is refused: ${where}`)
+									}
+									assertVariant(read.failure, "_tag", "input", `refused as input: ${where}`)
+									assertVariant(
+										read.failure.reason,
+										"_tag",
+										"pattern",
+										`a pattern's refusal: ${where}`
+									)
+									return
+								}
+								const expected = Arr.map(answered.success, (row) => Number(row[0]))
 								if (Result.isFailure(read)) {
 									return assert.fail(
 										`a call-only source is admitted and matched: ${read.failure._tag}, ${where}`
@@ -266,6 +293,13 @@ export const aCallsPatternOfTheAREsOwnConstructsMatchesAsPostgreSQLReadsItsSourc
 				original: "\t\t\t\tconst read = digits(2, 16, areMaxHexDigits)",
 				replacement: "\t\t\t\tconst read = digits(2, 16, 2)",
 				why: "\\x reads two hexadecimal digits as ECMAScript does: \\x6b0 matches k0, where an ARE reads U+06B0."
+			},
+			{
+				file: "packages/text/src/regex/parse.ts",
+				original:
+					'\t\tif (this.#grammar.kind === "call" && numeralBelow(String(areMaxRepeat), count)) {',
+				replacement: "\t\tif (false) {",
+				why: "A count above RE_DUP_MAX is admitted: upstream's `.{0,400}`, which PostgreSQL refuses and upstream answered 400, is matched."
 			},
 			{
 				file: "packages/text/src/regex/ctype.ts",

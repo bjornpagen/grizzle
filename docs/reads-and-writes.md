@@ -222,8 +222,8 @@ query(Content).rule((r) => {
   lookahead and lookbehind of either sense (`(?=`, `(?!`, `(?<=`, `(?<!`), POSIX classes in a bracket expression
   (`[[:space:]]`, `[^[:alnum:]_]`), `\s` `\d` `\w` and their complements, `\b` as a backspace and `\B` as a backslash, as
   an ARE spells them, and a lazy quantifier (`*?`, `{1,2}?`) as its greedy one, since whether a match exists reads no
-  preference. Backreferences, possessive quantifiers and an ARE's constraint escapes (`\m`, `\M`, `\y`, `\Y`) are
-  refused.
+  preference. A repetition count above 255 (RE_DUP_MAX) is refused, as an ARE refuses it; so are backreferences,
+  possessive quantifiers and an ARE's constraint escapes (`\m`, `\M`, `\y`, `\Y`).
 - **Its ctype is the upstream server's: glibc 2.26's en_US.UTF-8, read off that server.** Each POSIX class, `\s` as
   `[[:space:]]`, `\d` as `[[:digit:]]` and `\w` as `[[:alnum:]_]` is the set PostgreSQL's regex engine classified
   under it, and under `i` a character outside a bracket expression reads as its lower and upper case there

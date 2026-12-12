@@ -362,9 +362,36 @@ interface CallOnlyCase {
 	readonly flags: MatchFlags
 }
 
+/**
+ * Sources whose repetition count reaches RE_DUP_MAX (255) or passes it, which PostgreSQL refuses past it: upstream's own
+ * (`.{0,400}`, `[\\s\\S]{0,400}`, `.{0,4000}`, each answered 400) and counts at the edge.
+ */
+const countEdge: Gen<string> = weighted<string>([
+	[
+		1,
+		element([
+			"qti-simple-choice.{0,400}<audio",
+			"qti-simple-choice[^>]*>[\\s\\S]{0,400}<img",
+			"<svg[^>]*>.{0,4000}<text"
+		])
+	],
+	[
+		1,
+		(s) => {
+			const n = s.draw(element([254, 255, 256, 1000]))
+			return s.draw(element([`k{${n}}`, `k{0,${n}}`, `k{${n},}`, `(?:ks){0,${n}}`]))
+		}
+	]
+])
+
 export const callOnlyCaseGen: Gen<CallOnlyCase> = (source) => ({
 	titles: source.draw(array(titleGen, { min: 1, max: 8 })),
-	source: source.draw(callOnlySource),
+	source: source.draw(
+		weighted([
+			[6, callOnlySource],
+			[1, countEdge]
+		])
+	),
 	flags: source.draw(element<MatchFlags>(["u", "su", "iu", "isu"]))
 })
 

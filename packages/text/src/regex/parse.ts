@@ -18,6 +18,7 @@ import {
 } from "#text/regex/charset.ts"
 import { allcases, classSet, enUs, isPosixClass, rangeCases, wordSet } from "#text/regex/ctype.ts"
 import * as Ir from "#text/regex/ir.ts"
+import { areMaxRepeat } from "#text/regex/print.ts"
 
 /**
  * The count a repetition's numeral reads as in the IR: its value, exactly, up to 2^53, the least integer past which a
@@ -533,13 +534,30 @@ class Parser {
 			throw this.#malformed(at, "{", "incomplete quantifier")
 		}
 		this.#pos += 1
+		this.#withinAreCount(at, min)
 		if (upper === undefined) {
 			return { min: countOf(min), max: "unbounded" }
 		}
 		if (numeralBelow(upper, min)) {
 			throw this.#malformed(at, this.#text(at, this.#pos), "numbers out of order in the quantifier")
 		}
+		this.#withinAreCount(at, upper)
 		return { min: countOf(min), max: countOf(upper) }
+	}
+
+	/**
+	 * A call's repetition count within an ARE's: PostgreSQL refuses a bound above RE_DUP_MAX (regcomp.c scannum, "invalid
+	 * repetition count(s)"), so a call's pattern does, as upstream's did; a stored pattern's count is its own grammar's
+	 * and prints as pieces within the bound (print.ts areMaxRepeat).
+	 */
+	#withinAreCount(at: number, count: string): void {
+		if (this.#grammar.kind === "call" && numeralBelow(String(areMaxRepeat), count)) {
+			throw this.#malformed(
+				at,
+				this.#text(at, this.#pos),
+				`an ARE's repetition count is at most ${areMaxRepeat} (RE_DUP_MAX), and this one is ${count}`
+			)
+		}
 	}
 
 	/** Decimal digits as written, without their leading zeros (a zero is "0"), or none where no digit comes next. */
