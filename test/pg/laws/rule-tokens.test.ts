@@ -134,8 +134,9 @@ export const aWholeRuleOverATextsTokensReadsTheTokensOfTheUnitsATransactionWrote
 		kills: [
 			{
 				file: "packages/engine/src/analysis/theory/unit.ts",
-				original: '\t\t? unitStep(restrictedBody(r, "bound", cx), r.unit, cx.region)\n',
-				replacement: '\t\t? restrictedBody(r, "bound", cx)\n',
+				original:
+					'\treturn driven ?? unitStep(restrictedBody(r, "bound", cx), r.unit, cx.region)\n',
+				replacement: '\treturn driven ?? restrictedBody(r, "bound", cx)\n',
 				why: "No rule of a whole rule's violation query matches the region of the documents a transaction wrote, so the judge reads every stored document's attributes and splits every list, and a write of one document reads all of them."
 			}
 		]

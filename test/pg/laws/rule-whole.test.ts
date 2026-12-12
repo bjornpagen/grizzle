@@ -142,8 +142,8 @@ export const aUnitLocalRuleIsJudgedWholeOverTheUnitsATransactionWroteAsItsWholeC
 const localityKills: ReadonlyArray<Kill> = [
 	{
 		file: "packages/engine/src/analysis/theory/unit.ts",
-		original: '\t\t? unitStep(restrictedBody(r, "bound", cx), r.unit, cx.region)\n',
-		replacement: '\t\t? restrictedBody(r, "bound", cx)\n',
+		original: '\treturn driven ?? unitStep(restrictedBody(r, "bound", cx), r.unit, cx.region)\n',
+		replacement: '\treturn driven ?? restrictedBody(r, "bound", cx)\n',
 		why: "No rule of a whole rule's violation query matches the region of the units a transaction wrote, so the judge reads every unit stored, and a write of one document reads every document."
 	},
 	{
@@ -154,8 +154,8 @@ const localityKills: ReadonlyArray<Kill> = [
 	},
 	{
 		file: "packages/engine/src/analysis/theory/unit.ts",
-		original: '\t\t? unitStep(restrictedBody(r, "bound", cx), r.unit, cx.region)\n',
-		replacement: "\t\t? unitStep(restrictedBody(r, mode, cx), r.unit, cx.region)\n",
+		original: '\treturn driven ?? unitStep(restrictedBody(r, "bound", cx), r.unit, cx.region)\n',
+		replacement: "\treturn driven ?? unitStep(restrictedBody(r, mode, cx), r.unit, cx.region)\n",
 		why: "A rule read per unit binds no unit for the rules its imports and negations read, so each matches the region again inside the step, once per written unit, or beside it, Rooted's two sides each over a region of its own: a node run once per unit reads every written unit's rows at each run, and the statement's work grows with the square of the units written."
 	},
 	{
@@ -233,8 +233,9 @@ export const twoTransactionsEachWritingAUnitOfItsOwnBothCommitAndNeithersJudgeLo
 		kills: [
 			{
 				file: "packages/engine/src/analysis/theory/unit.ts",
-				original: '\t\t? unitStep(restrictedBody(r, "bound", cx), r.unit, cx.region)\n',
-				replacement: '\t\t? restrictedBody(r, "bound", cx)\n',
+				original:
+					'\treturn driven ?? unitStep(restrictedBody(r, "bound", cx), r.unit, cx.region)\n',
+				replacement: '\treturn driven ?? restrictedBody(r, "bound", cx)\n',
 				why: "No rule of a whole rule's violation query is read per unit of the region the transaction wrote, so each judge reads every document stored, the other transaction's rows' pages among them, and the two transactions read what each other writes: PostgreSQL refuses one with 40001."
 			}
 		]

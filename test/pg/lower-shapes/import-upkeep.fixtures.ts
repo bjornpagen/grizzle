@@ -84,7 +84,8 @@ const Forward = derived(
  * within Node's (the containment), so a node the founding write gave Node opens a fact only beside a name it gave Named:
  * its upkeep reads the places of the names the write wrote, never those of its nodes (analysis/theory/unit.ts
  * `proofsOf`), where it read every node's place, pantry's one-document publish probing Named at each of its 409 nodes
- * and finding none.
+ * and finding none. It matches Node first: its founded upkeep reads the rows of the first match whose holder's side of
+ * news its region reads from that side (unit.ts drivenRule), Named's, a proof's sparing Node's, never Node's.
  */
 const Structure = derived(
 	"Structure",
@@ -92,8 +93,8 @@ const Structure = derived(
 		const { package: pkg, path, start, identifier } = v(Named, "named")
 		const { kind } = v(Node, "node")
 		return r
-			.match(Named, { package: pkg, path, start, identifier })
 			.match(Node, { package: pkg, path, start, kind })
+			.match(Named, { package: pkg, path, start, identifier })
 			.find({ package: pkg, path, start, identifier, kind })
 	})
 )
@@ -158,9 +159,10 @@ const namedOf = (installed: Installed, c: ImportUpkeepCase, from: number, to: nu
  * one INSERT and removes nothing (analysis/theory/unit.ts FoundedForm). Forward's reads at most four times the founded
  * package's nodes, its region of the written package and the closed import of targets read at it: the targets'
  * definition read at the package the founding write wrote, never every package's targets, which grow with the packages
- * beside it. Structure's reads at most twice the founded package's names by at most as many index descents, each name
- * and its node read at the name's place: its region is the places of the names written, never those of the nodes, which
- * outnumber them, and a probe of Named at a node's place that finds nothing is a descent all the same.
+ * beside it. Structure's reads at most twice the founded package's names by at most one index descent a name, each
+ * name's node probed at the name's place: the names are the rows Named's delta holds, read from it and never again from
+ * Named (FoundedForm `fresh`), never the nodes, which outnumber them, and nothing probes Structure, which holds no row at
+ * a unit its founding write is the first to reach.
  */
 export const runImportUpkeep = (
 	installed: Installed,
@@ -176,14 +178,21 @@ export const runImportUpkeep = (
 		const run = (statements: ReadonlyArray<string>) =>
 			Effect.forEach(statements, (sql) => connection.query(sql, []), { discard: true })
 		const bound = 4 * own
-		/** Each statement of `relation`'s upkeep over the founding write's deltas, explained, the upkeep founded: one. */
+		/**
+		 * Each statement of `relation`'s upkeep over the founding write's deltas, explained, the upkeep founded: one. Its
+		 * writes are undone after it (SAVEPOINT the_write), so each relation's measurement runs every upkeep before it
+		 * over the founding write alone, once, as the judge runs it, never again over a stored row an earlier
+		 * measurement wrote.
+		 */
 		const founded = (relation: string) =>
 			Effect.gen(function* () {
+				yield* bare.query("SAVEPOINT the_write", [])
 				const plans: ReadonlyArray<PlanNode> = yield* upkeepRuns(
 					(sql, params) => connection.queryValues(sql, params),
 					installed.installation,
 					relation
 				)
+				yield* bare.query("ROLLBACK TO SAVEPOINT the_write", [])
 				assert.equal(
 					plans.length,
 					1,
@@ -218,8 +227,8 @@ export const runImportUpkeep = (
 				const read = rowsRead(plan)
 				const descents = planDescents(plan)
 				assert.ok(
-					read <= 2 * named && descents <= 2 * named,
-					`${Formatter.format(c)}, with every table ${state}: Structure's upkeep reads ${String(read)} rows by ${String(descents)} index descents, past twice the founded package's ${String(named)} names: it reads the places of the ${String(own)} nodes the write gave Node, which open no fact but beside a name`
+					read <= 2 * named && descents <= named,
+					`${Formatter.format(c)}, with every table ${state}: Structure's upkeep reads ${String(read)} rows by ${String(descents)} index descents, past twice the founded package's ${String(named)} names or one descent a name: it reads the places of the ${String(own)} nodes the write gave Node, which open no fact but beside a name, reads Named again where the write's rows of it are its delta, or probes Structure for rows a founded unit holds none of`
 				)
 			}
 			const plans = yield* founded(Forward.name)

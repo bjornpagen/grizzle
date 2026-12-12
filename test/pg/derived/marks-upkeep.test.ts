@@ -121,8 +121,8 @@ export const aFlagsUpkeepAtAWriteReadsTheRowsOfItsKeyAloneHoweverManyStandBeside
 		kills: [
 			{
 				file: "packages/engine/src/analysis/theory/unit.ts",
-				original: '\tmode === "region" && r.unit !== undefined\n',
-				replacement: '\tmode === "region" && r.unit === undefined\n',
+				original: '\tif (mode !== "region" || r.unit === undefined) {\n',
+				replacement: "\tif (mode === mode) {\n",
 				why: "An upkeep reads its rule per unit of no region: each flag's statements read its definition whole at every write, every child's sittings and markings, the work growing with the children beside the write."
 			}
 		]

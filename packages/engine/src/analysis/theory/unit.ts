@@ -1448,7 +1448,19 @@ const walked = (query: InferredQuery, at: At, w: Walk): Walked | NotLocal => {
 interface Restricting {
 	readonly region: RegionStep
 	readonly definitions: WeakMap<InferredQuery, InferredQuery>
+	readonly units: UnitReads
 }
+
+/**
+ * How an outermost rule that binds a unit reads the rows its holders hold there (`restrictedRule`): `tables`, per unit
+ * of the region, each holder read at the unit's key; `founded`, at units the run's transaction founded and no earlier
+ * run of it derived (FoundedForm), whose holders hold exactly the rows of their sides of news the run reads, a rule of
+ * no import whose matches read one of `drivers`, the holders whose side of news the region reads, from that side alone
+ * (`drivenRule`).
+ */
+type UnitReads =
+	| { readonly kind: "tables" }
+	| { readonly kind: "founded"; readonly drivers: ReadonlySet<string> }
 
 /** A decided query restricted (`Restricting`), itself where nothing in it changes, else a copy recorded as made of it. */
 const restricted = (d: Decided, mode: Restriction, cx: Restricting): InferredQuery => {
@@ -1494,10 +1506,41 @@ const restrictedStage = (s: DecidedStage, mode: Restriction, cx: Restricting): I
  * A decided rule restricted: at the region, one that binds a unit read per unit (`unitStep`), its body with the unit
  * bound; any other its body read as `mode` says (`restrictedBody`).
  */
-const restrictedRule = (r: DecidedRule, mode: Restriction, cx: Restricting): InferredRule =>
-	mode === "region" && r.unit !== undefined
-		? unitStep(restrictedBody(r, "bound", cx), r.unit, cx.region)
-		: restrictedBody(r, mode, cx)
+const restrictedRule = (r: DecidedRule, mode: Restriction, cx: Restricting): InferredRule => {
+	if (mode !== "region" || r.unit === undefined) {
+		return restrictedBody(r, mode, cx)
+	}
+	const driven = cx.units.kind === "founded" ? drivenRule(r, cx.units.drivers) : undefined
+	return driven ?? unitStep(restrictedBody(r, "bound", cx), r.unit, cx.region)
+}
+
+/**
+ * A rule of no import that binds a unit, read at founded units (UnitReads `founded`): its first match of a holder of
+ * `drivers` read from the holder's side of news, every other read as it stands, so the rows it derives are those of
+ * the rows the run wrote there, each read once, where a step per unit read the holder again at each unit's key, one
+ * index range a unit beside the region's own read of the side. At a founded unit the holder holds exactly that side's
+ * rows (FoundedForm), so the rule's facts there are the same; every unit the side touches is founded where the founded
+ * call runs (physical/ddl/rules.ts CallRuns `fresh`), so a unit outside the region yields only facts of a fresh unit.
+ * None where the rule reads an import, which reads the unit at a step's channels (`passedChannels`), or matches no
+ * driver.
+ */
+const drivenRule = (r: DecidedRule, drivers: ReadonlySet<string>): InferredRule | undefined => {
+	const text = r.rule
+	const at = text.matches.findIndex(
+		(m) => m.source.kind === "relation" && drivers.has(m.source.name)
+	)
+	const driver = text.matches[at]
+	if (r.imports.size > 0 || driver?.source.kind !== "relation") {
+		return undefined
+	}
+	const relation = driver.source.name
+	return {
+		...text,
+		matches: text.matches.map((m, i) =>
+			i === at ? { ...m, source: { kind: "delta", side: "added", relation } } : m
+		)
+	}
+}
 
 /**
  * A decided rule's text with each query it reads, by a match, a relational filter or a head existence at any depth, restricted as `mode`
@@ -2479,18 +2522,31 @@ const restrictToUnits = (
 	relations: ReadonlyMap<string, TheoryRelation>,
 	loc: SourceLoc,
 	reading: RegionReading
-): Pick<WholeRule, "judged" | "sides" | "definitionOf"> & { readonly region: InferredQuery } => {
+): Pick<WholeRule, "judged" | "sides" | "definitionOf"> & {
+	readonly region: InferredQuery
+	readonly founded: InferredQuery
+} => {
 	const region = regionOf(found.unit, found.regions, facts, relations, loc, reading)
 	const definitions = new WeakMap<InferredQuery, InferredQuery>()
+	const step: RegionStep = { kind: "step", query: region.query, bind: {} }
 	const judged = restricted(found.decided, "region", {
-		region: { kind: "step", query: region.query, bind: {} },
-		definitions
+		region: step,
+		definitions,
+		units: { kind: "tables" }
+	})
+	const founded = restricted(found.decided, "region", {
+		region: step,
+		definitions,
+		units: {
+			kind: "founded",
+			drivers: new Set(region.sides.flatMap((s) => (s.side === "added" ? [s.relation] : [])))
+		}
 	})
 	const definitionOf = (query: InferredQuery): InferredQuery => {
 		const walkedFrom = definitions.get(query)
 		return walkedFrom === undefined ? query : definitionOf(walkedFrom)
 	}
-	return { judged, sides: region.sides, definitionOf, region: region.query }
+	return { judged, founded, sides: region.sides, definitionOf, region: region.query }
 }
 
 /** What a query unit-local at a width reads (`unitAt`): its unit, every occurrence of a stored relation it reads, every
@@ -4153,7 +4209,8 @@ export interface UnitForm {
  * The founded form of an upkeep (analysis/theory/upkeep.ts), its stored relation's declared unit `unit` sealed
  * (analysis/theory/frozen.ts foundedAt): at the units a judge run touches, where every one is fresh, founded by the
  * run's transaction and touched by no earlier run of it (physical/ddl/seal.ts foundingFresh), its definition read
- * there (`judged`, a unit form's) and inserted, nothing removed, run only where the run's deltas meet its needs
+ * there (`fresh`, each outermost rule of no import read from the side of news of a holder it matches, UnitReads
+ * `founded`, else as a unit form's `judged`) and inserted, nothing removed, run only where the run's deltas meet its needs
  * (`needs`); anywhere else, the unit form over the same region (`region`), its stale rows removed then its rows
  * inserted. A fresh unit's holders hold only the rows its one founding transaction wrote (physical/ddl/seal.ts), every
  * one of them in this run's deltas, since no earlier run of the transaction cleared a delta of it, and the stored
@@ -4171,6 +4228,7 @@ export interface FoundedForm {
 	readonly unit: string
 	readonly region: InferredQuery
 	readonly judged: InferredQuery
+	readonly fresh: InferredQuery
 	readonly definitionOf: (query: InferredQuery) => InferredQuery
 	readonly needs: FoundingNeeds
 	readonly keyed: ReadonlyMap<string, NonEmptyReadonlyArray<string>>
@@ -4397,7 +4455,12 @@ export const storedUpkeep = (
 	loc: SourceLoc,
 	kind: (UnitForm | FoundedForm)["kind"]
 ): StoredUpkeep => {
-	const { reads, form, sides, withdrawing, lineage } = unitForm(admitted, facts, loc, "both")
+	const { reads, form, founded, sides, withdrawing, lineage } = unitForm(
+		admitted,
+		facts,
+		loc,
+		"both"
+	)
 	return Object.freeze({
 		relation,
 		stored: admitted.stored,
@@ -4413,6 +4476,7 @@ export const storedUpkeep = (
 						unit: admitted.stored.declared.unit,
 						region: form.region,
 						judged: form.judged,
+						fresh: founded,
 						definitionOf: form.definitionOf,
 						needs: foundingNeeds(admitted.found, topRules(admitted.definition.stage), sides, loc),
 						keyed: new Map(
@@ -4444,10 +4508,11 @@ export const unitForm = (
 	polarity: "both" | "negative"
 ): HolderReads & {
 	readonly form: UnitForm
+	readonly founded: InferredQuery
 	readonly sides: ReadonlyArray<RegionSide>
 } => {
 	const { reads, withdrawing, lineage } = holderReads(admitted)
-	const { judged, definitionOf, region, sides } = restrictToUnits(
+	const { judged, founded, definitionOf, region, sides } = restrictToUnits(
 		admitted.found,
 		facts,
 		admitted.relations,
@@ -4459,6 +4524,7 @@ export const unitForm = (
 		withdrawing,
 		lineage,
 		sides,
+		founded,
 		form: Object.freeze({ kind: "unit", region, judged, definitionOf })
 	}
 }

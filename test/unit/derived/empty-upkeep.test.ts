@@ -101,15 +101,17 @@ export const aDerivedRelationOverAClosedRelationOfNoRowInstallsNoUpkeepAndNoProb
 			{
 				file: "packages/engine/src/physical/ddl/rules.ts",
 				original:
-					'\t\t\trows.kind === "none" ? [] : [inserting(headed(rows.statement, selections), headingOf(rows))]\n',
-				replacement: "\t\t\t[inserting(headed(rows.statement, selections), headingOf(rows))]\n",
+					'\t\t\trows.kind === "none"\n\t\t\t\t? []\n\t\t\t\t: [inserting(headed(rows.statement, selections), headingOf(rows), units)]\n',
+				replacement:
+					"\t\t\t[inserting(headed(rows.statement, selections), headingOf(rows), units)]\n",
 				why: "A founded upkeep's INSERT of rows provably none emitted, a statement it holds none of, where edullm's QTI installation met an internal invariant at qti-pie's rubric operands over a roster of no rubric use."
 			},
 			{
 				file: "packages/engine/src/physical/ddl/rules.ts",
 				original:
-					'\t\t\t\t\tadditions: gained.kind === "none" ? [] : [inserting(gained.statement, headingOf(gained))]\n',
-				replacement: "\t\t\t\t\tadditions: [inserting(gained.statement, headingOf(gained))]\n",
+					'\t\t\t\t\tadditions:\n\t\t\t\t\t\tgained.kind === "none"\n\t\t\t\t\t\t\t? []\n\t\t\t\t\t\t\t: [inserting(gained.statement, headingOf(gained), "standing")]\n',
+				replacement:
+					'\t\t\t\t\tadditions: [inserting(gained.statement, headingOf(gained), "standing")]\n',
 				why: "A delta form's gain of rows provably none emitted, a statement it holds none of."
 			},
 			{

@@ -54,7 +54,7 @@ export const anUpkeepReadsAClosedImportAtTheUnitsItsWriteWrote = property.explor
 			}),
 	oracle: {
 		kind: "universal",
-		name: "the bound: each founded upkeep is one statement, Forward's reading at most four times the founded package's nodes and Structure's at most twice its names, beside a few packages and a few hundred, under no planner setting"
+		name: "the bound: each founded upkeep is one statement, Forward's reading at most four times the founded package's nodes and Structure's at most twice its names by one index descent a name, beside a few packages and a few hundred, under no planner setting"
 	},
 	kept: [
 		{
@@ -80,6 +80,19 @@ export const anUpkeepReadsAClosedImportAtTheUnitsItsWriteWrote = property.explor
 			replacement:
 				'\t\t\tif (side === "removed" ? closed || withdrawn.has(place) : reading.kind === "rule" && proofs.has(place)) {\n',
 			why: "An upkeep's region reads the units of every occurrence a witness proves: Structure's reads the places of every node the founding write gave Node, Named probed at each, where the names' places alone hold its facts."
+		},
+		{
+			file: "packages/engine/src/physical/ddl/rules.ts",
+			original: '\t\t\t\t\t\tunits === "fresh"\n',
+			replacement: "\t\t\t\t\t\tunits !== units\n",
+			why: "A founded upkeep's INSERT probes its stored relation's key at every row it derives, where a founded unit holds no stored row: one descent of Structure's key a name that finds nothing."
+		},
+		{
+			file: "packages/engine/src/analysis/theory/unit.ts",
+			original:
+				'\tconst driven = cx.units.kind === "founded" ? drivenRule(r, cx.units.drivers) : undefined\n',
+			replacement: "\tconst driven = undefined\n",
+			why: "A founded upkeep reads its definition per unit of its region, each holder again at the unit's key: Named's range at the founded package read beside the names its delta already holds, one descent past a name's."
 		}
 	]
 })

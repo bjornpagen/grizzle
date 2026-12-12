@@ -727,6 +727,13 @@ type CallRuns =
 	| { readonly kind: "settled"; readonly sealed: SealedKeys }
 
 /**
+ * What a stored relation holds at the units an upkeep's INSERT writes: `fresh`, no row, its unit founded by the run's
+ * transaction and derived by no earlier run of it (analysis/theory/unit.ts FoundedForm), so every row the INSERT
+ * derives is new to it; `standing`, any of its rows, so the INSERT withholds each row its key already holds.
+ */
+type UnitsAt = "fresh" | "standing"
+
+/**
  * A sealed unit a founded form keeps (analysis/theory/unit.ts FoundedForm): its name, and each holder's fields that
  * hold its key, by the holder's name (FoundedForm `keyed`).
  */
@@ -1736,9 +1743,14 @@ export const addRules = (
 		 * hash of S whole). So each row it adds is one heap record, with no speculative token, no pre-check of S's key's
 		 * index and no HEAP_CONFIRM (PostgreSQL 19 nodeModifyTable.c ExecInsert, heapam.c heap_finish_speculative), which
 		 * ON CONFLICT DO NOTHING wrote for every row. The definition's rows are a set whose key it proves, so no two of them
-		 * share a key.
+		 * share a key. At units S holds no row of (UnitsAt `fresh`, a founded form's), no row is withheld and no probe is
+		 * written: what a provable check would find is nothing, so it emits nothing.
 		 */
-		const inserting = (rows: OperandSelect, heading: NonEmptyReadonlyArray<string>): Insert => {
+		const inserting = (
+			rows: OperandSelect,
+			heading: NonEmptyReadonlyArray<string>,
+			units: UnitsAt
+		): Insert => {
 			const at = lastNumbered(rows)
 			const rowsAlias = `r${at + 1}`
 			const inner = `r${at + 2}`
@@ -1785,15 +1797,17 @@ export const addRules = (
 							name: { kind: "derived" }
 						})),
 						[derived(namedQuery(rows, columnsAt(heading.length)), rowsAlias, false)],
-						[
-							notExists(writtenSublink, () =>
-								simpleSelect(
-									[{ expr: lit.int(1, types.integer), name: { kind: "derived" } }],
-									[held],
-									[]
-								)
-							)
-						]
+						units === "fresh"
+							? []
+							: [
+									notExists(writtenSublink, () =>
+										simpleSelect(
+											[{ expr: lit.int(1, types.integer), name: { kind: "derived" } }],
+											[held],
+											[]
+										)
+									)
+								]
 					)
 				}
 			}
@@ -1808,8 +1822,10 @@ export const addRules = (
 		}
 		/** The INSERT of `rows`, read from the arrays of the selections of the deltas it reads (deltas.ts headed), none
 		 * where its rows are provably none (Compiled `none`). */
-		const insertingRows = (rows: Compiled): ReadonlyArray<Insert> =>
-			rows.kind === "none" ? [] : [inserting(headed(rows.statement, selections), headingOf(rows))]
+		const insertingRows = (rows: Compiled, units: UnitsAt): ReadonlyArray<Insert> =>
+			rows.kind === "none"
+				? []
+				: [inserting(headed(rows.statement, selections), headingOf(rows), units)]
 		/**
 		 * The removal of S's rows at the tuple ids `tids` selects, its query read as every judged statement reads a delta
 		 * (`headed`), each id once (`unitBody`, `checkedBody`), under `ids`: one DELETE of S at each id,
@@ -1847,13 +1863,13 @@ export const addRules = (
 			references: u.stored.references,
 			display
 		}
-		/** The definition's rows at the units a write wrote (UnitForm and FoundedForm `judged`), lowered as every judged
-		 * read is. */
-		const unitRows = (form: UnitForm | FoundedForm): Compiled =>
+		/** The definition's rows at the units a write wrote as `judged` reads them (UnitForm and FoundedForm `judged`,
+		 * FoundedForm `fresh`), lowered as every judged read is. */
+		const unitRows = (form: UnitForm | FoundedForm, judged: InferredQuery): Compiled =>
 			loweredJudged(
 				b,
 				catalog,
-				form.judged,
+				judged,
 				definedAt(b.columns, form.definitionOf),
 				label,
 				u.loc,
@@ -1889,11 +1905,11 @@ export const addRules = (
 		const foundedBody = (form: FoundedForm): PartStatements => ({
 			by: unitRequester,
 			removals: [],
-			additions: insertingRows(unitRows(form))
+			additions: insertingRows(unitRows(form, form.fresh), "fresh")
 		})
 		const unitBody = (form: UnitForm | FoundedForm): PartStatements => {
 			const units = loweredJudged(b, catalog, form.region, b.columns, label, u.loc, deltas, "units")
-			const rows = unitRows(form)
+			const rows = unitRows(form, form.judged)
 			if (units.kind === "none" || rows.kind === "none") {
 				return { by: unitRequester, removals: [], additions: [] }
 			}
@@ -1952,7 +1968,7 @@ export const addRules = (
 			return {
 				by: unitRequester,
 				removals: [removal(stale, idsAlias)],
-				additions: [inserting(headed(rows.statement, selections), heading)]
+				additions: [inserting(headed(rows.statement, selections), heading, "standing")]
 			}
 		}
 		/** A delta form's requester: its reads are a probe's, led by no unit, each a lookup by the columns bound before it. */
@@ -2091,7 +2107,10 @@ export const addRules = (
 				...partCall("gained", {
 					by: deltaRequester,
 					removals: [],
-					additions: gained.kind === "none" ? [] : [inserting(gained.statement, headingOf(gained))]
+					additions:
+						gained.kind === "none"
+							? []
+							: [inserting(gained.statement, headingOf(gained), "standing")]
 				})
 			]
 		}
@@ -2297,7 +2316,8 @@ export const addRules = (
 							[gt(col("r1", count), lit.int(0, types.bigint))]
 						)
 					),
-					heading
+					heading,
+					"standing"
 				)
 				const inserted = inserting(
 					headed(
@@ -2311,7 +2331,8 @@ export const addRules = (
 						),
 						selections
 					),
-					heading
+					heading,
+					"standing"
 				)
 				return { taken, restored, inserted }
 			}
@@ -2372,7 +2393,7 @@ export const addRules = (
 				removals: [...applied.map((a) => a.taken), ...left.map(emptied)],
 				additions: [
 					...applied.flatMap((a) => [a.restored, a.inserted]),
-					...(zeros === "nonzero" ? [] : insertingRows(zeros))
+					...(zeros === "nonzero" ? [] : insertingRows(zeros, "standing"))
 				]
 			})
 		}

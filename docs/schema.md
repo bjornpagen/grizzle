@@ -1679,7 +1679,10 @@ A read of sealed content at a key no such row reaches is live (`reference`).
 A founding transaction may be judged more than once, at the end of a statement after `SET CONSTRAINTS ALL IMMEDIATE`
 and again at COMMIT. Each row of a sealed unit's founding table records the run of its founding transaction that
 first read its key, so the founded form, its definition's insert alone, runs only in that run, and a later run at the
-key runs the unit form, which also removes the rows the earlier run derived and the later writes withdraw.
+key runs the unit form, which also removes the rows the earlier run derived and the later writes withdraw. The founded
+form's insert probes nothing of the stored relation, which holds no row at a unit no earlier run derived, and each of
+its definition's rules reads the rows its founding wrote of a relation of the unit it matches from the write's delta,
+never again from that relation's table: what the write wrote there is all the relation holds there.
 
 Its upkeep costs what a write's delta bounds, never its whole unit: its declared unit is sealed and its one founding
 write the upkeep's, which the judge calls only where some rule of the definition meets, of each relation of the unit it
