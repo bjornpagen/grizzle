@@ -39,6 +39,7 @@ export const domainZones = [
 	"live-model",
 	"live-served",
 	"live-wire",
+	"mcp-catalogue",
 	"plan-decode",
 	"plan-domain",
 	"plan-runtime",

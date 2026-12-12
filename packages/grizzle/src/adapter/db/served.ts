@@ -66,7 +66,7 @@ const isWorkloadOf = <R, P>(
  * it threw), as every read of a JavaScript caller's value that throws refuses it. An Effect it returns keeps its own
  * semantics: TokenRefused where its verifier refused the token, VerifierUnavailable where none could judge it now.
  */
-const verified = (
+export const verified = (
 	verify: Verify,
 	token: Token
 ): Effect.Effect<unknown, TokenRefused | VerifierUnavailable> =>
@@ -106,13 +106,23 @@ const tokenClaims = (
 			return Effect.succeed(claimsOf(contexts, noFacts, attested, noExpiry))
 		case "token":
 			return Effect.flatMap(verified(token.verify, token.token), (payload) =>
-				tokenFacts(contexts, payload).pipe(
-					Result.map(({ facts, expiry }) => claimsOf(contexts, facts, attested, expiry)),
-					Effect.fromResult
-				)
+				payloadClaims(contexts, payload, attested)
 			)
+		case "verified":
+			return payloadClaims(contexts, token.payload, attested)
 	}
 }
+
+/** A Db's claims from the payload its token's verify returned, decoded through the role's contexts. */
+const payloadClaims = (
+	contexts: ReadonlyArray<TypedContext>,
+	payload: unknown,
+	attested: SourceFacts
+): Effect.Effect<Claims, PayloadRefused | ClaimRefused | ExpiryRefused> =>
+	tokenFacts(contexts, payload).pipe(
+		Result.map(({ facts, expiry }) => claimsOf(contexts, facts, attested, expiry)),
+		Effect.fromResult
+	)
 
 /**
  * What a Db opens with beside its role: the credential it presents, a bearer token parsed as every door parses one
@@ -125,13 +135,15 @@ export interface Opening {
 }
 
 /**
- * A Db's opening matched to its role (roleOpening): the token with the layer's verify for a role that reads one, or
- * none for a tokenless role; and the facts its server attests, which claims.ts attestedFacts holds to the role's
+ * A Db's opening matched to its role (roleOpening): the token with the layer's verify for a role that reads one, the
+ * payload that verify already returned for it (an MCP door's, which verifies a token once, before anything else of its
+ * request is read), or none for a tokenless role; and the facts its server attests, which claims.ts attestedFacts holds to the role's
  * attested contexts, every one it declares and no other.
  */
 export interface RoleOpening {
 	readonly token:
 		| { readonly kind: "token"; readonly verify: Verify; readonly token: Token }
+		| { readonly kind: "verified"; readonly payload: unknown }
 		| { readonly kind: "tokenless" }
 	readonly attested: Readonly<Record<string, unknown>>
 }

@@ -19,6 +19,7 @@
 		"#client/*": "./packages/grizzle/src/client/*",
 		"#cli/*": "./packages/grizzle/src/cli/*",
 		"#http/*": "./packages/grizzle/src/http/*",
+		"#mcp/*": "./packages/grizzle/src/mcp/*",
 		"#index.ts": "./packages/grizzle/src/index.ts",
 		"#pg/*": "./packages/pg/src/*",
 		"#pg.config.ts": "./pg.config.ts",

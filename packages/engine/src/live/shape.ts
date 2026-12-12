@@ -529,11 +529,17 @@ export const inputSchema = <L>(
  * properties of the arguments' object, where its call gives no facts, so the call's facts are `{}`; else the input
  * whole, `{ params, facts }` or a page's `{ params, facts: {}, window }`.
  */
-type ArgumentsForm = "params" | "input"
+export type ArgumentsForm = "params" | "input"
 
 /** The form a program's input takes as a tool's arguments (ArgumentsForm). */
-const argumentsForm = <L>(input: WireInput<L>): ArgumentsForm =>
-	input.kind === "call" && input.facts.length === 0 ? "params" : "input"
+export const argumentsForm = <L>(input: WireInput<L>): ArgumentsForm => {
+	switch (input.kind) {
+		case "call":
+			return input.facts.length === 0 ? "params" : "input"
+		case "window":
+			return "input"
+	}
+}
 
 /**
  * The JSON Schema of a tool's arguments, by its program's input's form (argumentsForm): its parameters' object, or its

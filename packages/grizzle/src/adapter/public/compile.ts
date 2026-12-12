@@ -9,7 +9,7 @@ import {
 	servedEntryOf,
 	snapshotCompiler
 } from "#adapter/served/compile.ts"
-import { builtLogin, ownLoginOver } from "#adapter/served/login.ts"
+import { builtLogin, type LoginSurface, ownLoginOver } from "#adapter/served/login.ts"
 import {
 	type ColdLogin,
 	coldLogin,
@@ -152,6 +152,19 @@ const clockSources: { readonly [C in ServedClock]: ClockSource } = {
 }
 
 /**
+ * The workloads a login's surface serves beside the ones its caller compiles: none for a login served plainly, and a
+ * door's admission read (ParsedMcp `admission`) for a login served through an MCP door, as builtLogin serves it.
+ */
+const servedBeside = (surface: LoginSurface): ReadonlyArray<ParsedWorkload> => {
+	switch (surface.kind) {
+		case "plain":
+			return []
+		case "mcp":
+			return [surface.mcp.admission]
+	}
+}
+
+/**
  * The compiles of `login` under `snapshot` (ServedCompiler): `login` owned over its base once, where its first compile
  * reads it, and a value login(...) did not build refused at each compile, called by the compile's own name.
  */
@@ -165,7 +178,10 @@ export const servedCompiler = <L extends AnyLogin>(
 			? undefined
 			: Engine.map(
 					Engine.flatMap(built.base.content.owned(), (base) => ownLoginOver(built, base)),
-					(owned) => snapshotCompiler({ login: built, owned }, snapshot)
+					(owned) => ({
+						compiler: snapshotCompiler({ login: built, owned }, snapshot),
+						served: servedBeside(built.surface)
+					})
 				)
 	})
 	const compiled = (
@@ -186,7 +202,7 @@ export const servedCompiler = <L extends AnyLogin>(
 			}
 			return fromEngine(over).pipe(
 				Effect.mapError(atLogin),
-				Effect.flatMap((c) => c.compiled(parsed.value, clock))
+				Effect.flatMap((c) => c.compiler.compiled([...parsed.value, ...c.served], clock))
 			)
 		})
 	const servedLogin = <C extends ServedClock>(

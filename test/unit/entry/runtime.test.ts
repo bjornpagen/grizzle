@@ -39,7 +39,7 @@ const isRuntimeZone = (zone: string): boolean => Arr.some(runtimeZones, (z) => z
  */
 export const aProgramOverEachRuntimeEntryLoadsModulesOfTheRuntimeZonesAloneNoCompilerModule =
 	property.exhaust(finite(runtimeProgramGen), {
-		box: "@bjornpagen/grizzle/runtime and @bjornpagen/grizzle/http, each imported alone",
+		box: "@bjornpagen/grizzle/runtime, @bjornpagen/grizzle/http and @bjornpagen/grizzle/mcp, each imported alone",
 		needs: { checkout: Checkout.dir },
 		situations: [],
 		check: (resources) => (program) =>
@@ -189,9 +189,9 @@ export const onlyTheDecodeSitesImportTheReaderOrTheShellsDecodeFacadeByValue = p
 			{
 				file: ".fallowrc.json",
 				original:
-					'"live-wire",\n\t\t\t\t\t"runtime",\n\t\t\t\t\t"scalar",\n\t\t\t\t\t"served",\n\t\t\t\t\t"values"\n\t\t\t\t]\n\t\t\t},\n\t\t\t{\n\t\t\t\t// The OpenAPI facade',
+					'"live-wire",\n\t\t\t\t\t"mcp-catalogue",\n\t\t\t\t\t"runtime",\n\t\t\t\t\t"scalar",\n\t\t\t\t\t"served",\n\t\t\t\t\t"values"\n\t\t\t\t]\n\t\t\t},\n\t\t\t{\n\t\t\t\t// The OpenAPI facade',
 				replacement:
-					'"live-wire",\n\t\t\t\t\t"reader",\n\t\t\t\t\t"runtime",\n\t\t\t\t\t"scalar",\n\t\t\t\t\t"served",\n\t\t\t\t\t"values"\n\t\t\t\t]\n\t\t\t},\n\t\t\t{\n\t\t\t\t// The OpenAPI facade',
+					'"live-wire",\n\t\t\t\t\t"mcp-catalogue",\n\t\t\t\t\t"reader",\n\t\t\t\t\t"runtime",\n\t\t\t\t\t"scalar",\n\t\t\t\t\t"served",\n\t\t\t\t\t"values"\n\t\t\t\t]\n\t\t\t},\n\t\t\t{\n\t\t\t\t// The OpenAPI facade',
 				why: "The runtime facade allows the reader by value again, as it did: plan/runtime.ts may re-export scalarReader, and every runtime module may reach it through it."
 			}
 		]

@@ -202,8 +202,8 @@ export const aDoorsCatalogueStatesExactlyItsDoorAndItsServedFile = property.exha
 			},
 			{
 				file: "packages/engine/src/live/shape.ts",
-				original: '\tinput.kind === "call" && input.facts.length === 0 ? "params" : "input"',
-				replacement: '\t"input"',
+				original: '\t\t\treturn input.facts.length === 0 ? "params" : "input"',
+				replacement: '\t\t\treturn "input"',
 				why: "A read's arguments are its envelope, where its parameters alone are."
 			}
 		]

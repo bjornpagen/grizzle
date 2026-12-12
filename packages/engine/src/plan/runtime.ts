@@ -218,7 +218,22 @@ export {
 } from "#compiler/live/codec.ts"
 export { calledInput } from "#compiler/live/program.ts"
 export { memberWire, type ServedWire, type WireDigest } from "#compiler/live/member.ts"
-export type { MemberShape, MemberWire, WireFault } from "#compiler/live/shape.ts"
+export {
+	type ArgumentsForm,
+	argumentsForm,
+	type MemberShape,
+	type MemberWire,
+	type WireFault
+} from "#compiler/live/shape.ts"
+export {
+	type CatalogueProtected,
+	type CatalogueResource,
+	type CatalogueTool,
+	type McpCatalogue,
+	readMcpCatalogue
+} from "#compiler/live/catalogue.ts"
+export { sha256Hex } from "#compiler/core/sha256.ts"
+export { admissionProgram, readResourceTool } from "#compiler/core/door.ts"
 export type { WireFaultKind, WireJson, WireScalar } from "#compiler/live/wire.ts"
 export { closedTableOf } from "#compiler/runtime/write/fill.ts"
 export {

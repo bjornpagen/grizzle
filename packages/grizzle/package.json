@@ -13,6 +13,7 @@
 		"#client/*": "./src/client/*",
 		"#cli/*": "./src/cli/*",
 		"#http/*": "./src/http/*",
+		"#mcp/*": "./src/mcp/*",
 		"#compiler/*": "@bjornpagen/grizzle-engine/internal/*"
 	},
 	"exports": {
@@ -25,6 +26,7 @@
 		"./dynamic": "./src/dynamic.ts",
 		"./locks": "./src/locks.ts",
 		"./http": "./src/http/index.ts",
+		"./mcp": "./src/mcp/index.ts",
 		"./package.json": "./package.json"
 	},
 	"bin": {

@@ -713,6 +713,12 @@
 				"patterns": ["packages/grizzle/src/http/**"]
 			},
 			{
+				// @bjornpagen/grizzle/mcp: a login's MCP door over HTTP, which loads what the HTTP door does and the MCP
+				// catalogue's reader, and no compiler.
+				"name": "mcp",
+				"patterns": ["packages/grizzle/src/mcp/**"]
+			},
+			{
 				// @bjornpagen/grizzle/client: the browser client, which loads the engine through its client facade alone.
 				"name": "client",
 				"patterns": ["packages/grizzle/src/client/**", "packages/grizzle/src/client.ts"]
@@ -2228,6 +2234,7 @@
 					"live-model",
 					"live-served",
 					"live-wire",
+					"mcp-catalogue",
 					"runtime",
 					"scalar",
 					"served",
@@ -2311,6 +2318,25 @@
 					"dsl-core",
 					"grizzle-text",
 					"http",
+					"live",
+					"live-model",
+					"live-wire",
+					"plan-runtime"
+				],
+				"allowTypeOnly": ["adapter", "committed-adapter", "dsl-adapter", "plan", "served", "types"]
+			},
+
+			{
+				"from": "mcp",
+				"allow": [
+					"adapter-runtime",
+					"browser-core",
+					"core",
+					"dsl-core",
+					"grizzle-text",
+					"http",
+					"mcp",
+					"mcp-catalogue",
 					"live",
 					"live-model",
 					"live-wire",
