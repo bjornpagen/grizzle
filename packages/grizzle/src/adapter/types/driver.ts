@@ -26,14 +26,21 @@ export interface PgDriver {
 }
 
 /**
- * One query as grizzle submits it, in array row mode: a served statement under its name, a one-shot statement as the
- * unnamed statement on the extended protocol, or a transaction control's simple Query (wire/session.ts).
+ * One query as grizzle submits it, in array row mode: a served statement under its name, one planned with every
+ * parameter NULL and never run (wire/session.ts planQueryClass), a one-shot statement as the unnamed statement on the
+ * extended protocol, or a transaction control's simple Query (wire/session.ts).
  */
 export type PgQueryConfig =
 	| {
 			readonly name: string
 			readonly text: string
 			readonly values: Array<string | Uint8Array>
+			readonly rowMode: "array"
+	  }
+	| {
+			readonly name: string
+			readonly text: string
+			readonly values: Array<null>
 			readonly rowMode: "array"
 	  }
 	| {

@@ -1470,6 +1470,31 @@ const copyQueryClass = (driver: PgDriver) =>
 	}
 
 /**
+ * The class of a pipeline's plan of a served statement over `driver`'s own Query (makeSession `planned`): its Parse,
+ * where the connection has not parsed its name, its Bind of every parameter NULL and a Describe of the portal, as pg
+ * 8.23 writes any named statement's (query.js prepare), then Close of the portal and Sync in place of its Execute
+ * (query.js _getRows, which prepare calls last). PostgreSQL builds the statement's generic plan at Bind
+ * (postgres.c exec_bind_message, plancache.c GetCachedPlan under plan_cache_mode force_generic_plan) and reads no row:
+ * a write's portal starts at its Execute, a plain read's executor starts at Bind (pquery.c PortalStart, ExecutorStart:
+ * its permissions checked as the call's role, its nodes made) and runs at none, its portal closed. The statement is
+ * planned where the plan stands, its every later Execute in the session reusing that plan (CheckCachedPlan) while
+ * nothing invalidates it: rows written into a temporary table invalidate nothing. A NULL passes every domain grizzle installs, each of whose checks
+ * holds of NULL, its column's NOT NULL refusing a NULL stored, never the domain.
+ */
+const planQueryClass = (driver: PgDriver) =>
+	class PlanQuery extends driver.Query {
+		constructor(query: PreparedStatement) {
+			super({ ...preparedQuery(query), values: query.params.map(() => null) })
+		}
+
+		/** Close of the portal Bind made, and Sync, where pg would Execute it. */
+		readonly _getRows = (connection: PgSubmitConnection): void => {
+			connection.close({ type: "P", name: "" }, true)
+			connection.sync()
+		}
+	}
+
+/**
  * Where a COPY of a pipeline stands (copyQueryClass): not submitted, pg having refused it or not reached it; pumping its
  * data to `socket`; or its Sync written, or its connection gone, so nothing more of it is written.
  */
@@ -1573,6 +1598,12 @@ const makeSession = (
 	 * (ON COMMIT DELETE ROWS), any other end leaves their rows, which the session's next flight empties first.
 	 */
 	const filled = new Map<EmittedText, StageTexts>()
+	const PlanQuery = planQueryClass(spec.driver)
+	/**
+	 * The names of the served statements the session planned before a COPY (`planned`): each planned once, generically,
+	 * while every stage of the session is empty.
+	 */
+	const plannedNames = new Set<string>()
 	/** The COPY whose data is being written, if any: retiring the session stops it (copyQueryClass). */
 	let pumping: { readonly stopCopy: () => void } | undefined
 	/**
@@ -1671,6 +1702,24 @@ const makeSession = (
 		 * reports whether the next may follow in the same write: false for a COPY whose data waits for the socket, the
 		 * flight then written on from the position after it once that COPY's Sync is written.
 		 */
+		/**
+		 * Plans each served statement after the flight's first COPY that the session has not planned (PlanQuery), before
+		 * that COPY, every stage of the session empty then: the session's steps (`ahead`) empty every stage a flight that
+		 * did not commit filled, and no COPY of the flight has run. An empty stage made by the session and never counted
+		 * is sized at ten pages of its rows' width (tableam.c table_block_relation_estimate_size, reltuples -1), whatever
+		 * the call copies into it, so a statement's generic plan, built once and reused (plancache.c), is the same for a
+		 * first call of one row and one of 850,000. Each plan answers to none of the flight's queries: an error aborts the
+		 * flight's transaction, which its next query answers.
+		 */
+		const planned = (from: number): void => {
+			for (const query of pipeline.slice(from)) {
+				if (query._tag === "prepared" && !plannedNames.has(query.text.name)) {
+					plannedNames.add(query.text.name)
+					submitQuery(client, spec, new PlanQuery(query), keptRows, unread)
+				}
+			}
+		}
+		const firstCopy = pipeline.findIndex((query) => query._tag === "copy")
 		const writeAt = (position: number): boolean => {
 			const step = steps[position]
 			if (step !== undefined) {
@@ -1704,6 +1753,9 @@ const makeSession = (
 					})
 					return true
 				case "copy": {
+					if (index === firstCopy) {
+						planned(index + 1)
+					}
 					const stage = query.step.stage
 					filled.set(stage.create, stage)
 					return copying(
