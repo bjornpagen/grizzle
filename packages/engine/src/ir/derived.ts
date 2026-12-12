@@ -19,7 +19,7 @@ import {
 } from "#compiler/ir/dag.ts"
 import { builtExpr, type LiveArgs, mapArgs, type ScalarExpr, sameArgs } from "#compiler/ir/expr.ts"
 import { Fold } from "#compiler/ir/fold.ts"
-import type { ViewRead } from "#compiler/ir/keys.ts"
+import type { ViewKey, ViewRead } from "#compiler/ir/keys.ts"
 import { unnarrowed } from "#compiler/ir/narrowing.ts"
 import type { LogicalQuery } from "#compiler/ir/products.ts"
 import {
@@ -60,6 +60,9 @@ export interface DerivedRows {
 	/** The stored canonical relations a read may read in place of their forms (CanonicalForms). */
 	readonly forms: CanonicalForms
 	readonly world: WorldRows
+	/** The keys `keys` of the stored derived relation `relation`, each in its table's index's column order
+	 * (analysis/derived/storage.ts indexedKeys): how a read of its table is keyed. */
+	readonly indexed: (relation: string, keys: ReadonlyArray<ViewKey>) => ReadonlyArray<ViewKey>
 }
 
 /**
@@ -504,13 +507,22 @@ export const servedDag = (dag: ValidDag, rows: DerivedRows): ServedDag => {
 			primaryKey: mapNonEmpty(form.read.heading, (c) => c.name),
 			keys: [],
 			relationKind: "derived",
-			view: form.read.keys,
+			view: rows.indexed(form.relation, form.read.keys),
 			determined: form.read.determined,
 			unit: form.read.unit,
 			heading: node.heading,
 			loc: node.loc,
 			meta: conservativeMeta
 		})
+	/** A Base the lowering reads as it stands, a stored derived relation's keyed as its table's indexes are
+	 * (DerivedRows `indexed`), so a read of it is judged on the index that serves it; any other as it is. */
+	const tableBase = (node: NodeOf<"Base">): RelNode => {
+		if (node.relationKind !== "derived") {
+			return node
+		}
+		const view = rows.indexed(node.relation, node.view)
+		return view === node.view ? node : relNode(node.id, { ...node, view, meta: conservativeMeta })
+	}
 	/** Each unit's owner spliced into the DAG's label space once, its root there. */
 	const owners = new Map<string, RelNode>()
 	const ownerRoot = (owner: Owning): RelNode =>
@@ -640,7 +652,7 @@ export const servedDag = (dag: ValidDag, rows: DerivedRows): ServedDag => {
 			return yield definitionOf(node.relation)
 		}
 		if (node.kind === "Base") {
-			return worldBase(node)
+			return worldBase(tableBase(node))
 		}
 		const base = stored.get(node)
 		if (base !== undefined) {

@@ -115,6 +115,23 @@ relative to the repository root; engine paths are under `packages/engine/src/`.
   arity 1 `= ANY(ARRAY(...))`. A later unification adds a semi-join item to `sql/plan.ts`, `sql/advice.ts` and the
   binder's levels through pg_plan_advice's `SEMIJOIN_UNIQUE` / `SEMIJOIN_NON_UNIQUE`, giving the among and the positive
   EXISTS one stated form.
+- **DRIVE-CENSUS.** A semi-join can be read from its left side when no statement value bounds the left side and the
+  statement's values restrict its right side. This is the class qti-pie's TIMEBACK-PERF hit: a stored derived relation
+  read at its kind alone, O(kind), with one EXISTS subplan of a selective owner per row. The predicate is in
+  `lower/optimize/cte-policy`: `restrictedByValues(node.right) && !restrictedByValues(node.left) &&
+  leadOf(node.left) === undefined && semiJoinDriven(node) === undefined`. As a defect in `lower/shapes` `semiJoinShape`'s
+  undriven branch, after the key-order fix (analysis/derived/storage.ts `indexedKeys`), it fired at qti-pie 926e7ddb
+  and metis cacfe84d at the sites below. Each site is the first refusal of its item, so a login may hold more.
+  The ICE (that defect) lands with the last class's fix. The lane that fixes a class keeps a grizzle fixture of it as
+  a plan contract that the fix turns green.
+  - Class 1, a stored derived relation driving at a closed id while value sets or parameters bind its tests: qti-pie
+    timeback `timeback_reader_app` reader `filterCountOf`, `filterCreatedAtAsc`, `filterCreatedAtDesc`,
+    `filterIdentifierAsc`, `filterIdentifierDesc`, `filterTitleAsc`, `filterTitleDesc`, `filterUpdatedAtAsc`,
+    `filterUpdatedAtDesc`, and `timeback_writer_app` writer `feedbackQuestionOf`.
+  - Class 2, an ending write's statement: qti-pie ledger `result_suite` result_runner `answerEnding` and `moveEnding`
+    (and metis's vendored copy of them), and metis database `student_app` student `answerEnding` and `moveEnding`.
+  - Class 3, a login's own items, which name no program: metis analytics-database logins `agent`, `staff`,
+    `students` and `tickets`, and metis database login `ops`.
 - **ANTI-JOIN-PER-ROW.** An anti-join whose left side is read whole probes its right side once per left row, where a
   hash anti-join reads each side once: |L| × h pages against the bound |L| + |R|. Measured on serving's kept case of
   `r.match(Rel0x0, { Bool: v0, tick0: v1 }).where(r.not(Rel1x0, { tick0: v1 }))`, 20,000 rows on each side, with every

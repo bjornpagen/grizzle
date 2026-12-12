@@ -28,6 +28,7 @@ import {
 	type DerivedReaders,
 	derivedHolding,
 	holdersOf,
+	indexedKeys,
 	lawReached,
 	unservedHolding
 } from "#compiler/analysis/derived/storage.ts"
@@ -108,6 +109,7 @@ import type {
 	ContainedDependency,
 	GeneratedRead,
 	GenerationSource,
+	ViewKey,
 	ViewRead
 } from "#compiler/ir/keys.ts"
 import {
@@ -1880,7 +1882,8 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 			serves: () => false,
 			definition: (relation) => this.definition(relation),
 			forms: noForms,
-			world: this.#world()
+			world: this.#world(),
+			indexed: (relation, keys) => this.#indexed(relation, keys)
 		}
 	}
 
@@ -1936,8 +1939,19 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 			serves: (relation) => this.serves(relation, written),
 			definition: (relation) => this.definition(relation),
 			forms: this.#storedForms(),
-			world: this.#world()
+			world: this.#world(),
+			indexed: (relation, keys) => this.#indexed(relation, keys)
 		}
+	}
+
+	/** The keys `keys` of the derived relation `relation`, whose table serves a read of it (ir/derived.ts tableServes),
+	 * each in its table's index's column order (analysis/derived/storage.ts indexedKeys). A relation no table stores
+	 * serves no read, so a read keyed by its table is a defect. */
+	#indexed(relation: string, keys: ReadonlyArray<ViewKey>): ReadonlyArray<ViewKey> {
+		const holding = this.holding(relation)
+		return holding?.kind === "stored"
+			? indexedKeys(keys, holding.analysis)
+			: defect(`the lowering keys ${relation} by its table, which no table stores`)
 	}
 
 	/**

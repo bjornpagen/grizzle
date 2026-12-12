@@ -72,6 +72,7 @@
  * level (analysis/schema.ts CheckedSchema), so a stored relation is one of the relations the levels above it read, and
  * every reader, a query, a rule, an upkeep and a role, reads the one decision.
  */
+import { sameOrder } from "@bjornpagen/grizzle-text/base/array"
 import { defined } from "@bjornpagen/grizzle-text/base/invariant"
 import { mapNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import type * as Result from "@bjornpagen/grizzle-text/base/result"
@@ -95,6 +96,7 @@ import { StoredRelationName } from "#compiler/core/ids.ts"
 import { compareStrings } from "#compiler/core/order.ts"
 import type { InferredQuery, InferredRule, QueryDesc } from "#compiler/ir/desc.ts"
 import { lineageDigests } from "#compiler/ir/digest-lineage.ts"
+import type { ViewKey } from "#compiler/ir/keys.ts"
 import {
 	noDigests,
 	relationKeys,
@@ -552,6 +554,50 @@ const unfitCall =
  * primary key's (analysis/derived/analyze.ts StoredPrimaryKey). */
 export const storedSecondaryKeys = (a: DerivedRelationAnalysis): DerivedRelationAnalysis["keys"] =>
 	a.keys.filter((k) => a.primary.kind !== "proven" || k !== a.primary.key)
+
+/**
+ * The column lists of the unique indexes a stored relation's analysis `a` installs on its proven keys: its primary key's,
+ * led by its unit, where a proven key holds it (analysis/derived/analyze.ts StoredPrimaryKey), and each other proven
+ * key's own (`storedSecondaryKeys`), as physical/derived/objects.ts viewObjects plans them.
+ */
+const provenIndexes = (a: DerivedRelationAnalysis): ReadonlyArray<ReadonlyArray<FieldName>> => {
+	const secondary = storedSecondaryKeys(a).map((k) => k.fields)
+	switch (a.primary.kind) {
+		case "proven":
+			return [a.primary.fields, ...secondary]
+		/** A superkey is no proven key: each proven key keeps a unique index of its own. */
+		case "superkey":
+			return secondary
+	}
+}
+
+/**
+ * The keys `keys` of the stored relation of analysis `a`, each in the column order of the unique index its table
+ * installs on it (`provenIndexes`), the order a read's key prefix is judged in (lower/optimize/cte-policy keyHold); a key
+ * no proven key's index holds, a UNIQUE its laws state, as its index lists it. The definition proves a key in no index's
+ * order: Live over Entry(id, kind, at) proved (at, id, kind) and its table installed (id, kind, at), led by its unit, so
+ * a read of Live at id and kind bound no prefix of it and Live drove at its kind alone, O(kind), where its index reads it
+ * per row of a selective Owner (qti-pie TIMEBACK-PERF). The checker reads the proven order, which names the relation's
+ * canonical form; the lowering reads its table's (ir/derived.ts servedDag). `keys` itself where no key moves.
+ */
+export const indexedKeys = (
+	keys: ReadonlyArray<ViewKey>,
+	a: DerivedRelationAnalysis
+): ReadonlyArray<ViewKey> => {
+	const installed = provenIndexes(a)
+	const orderOf = (k: ViewKey): ReadonlyArray<FieldName> | undefined =>
+		installed.find((fields) => sameFields(fields, k.fields) && !sameOrder(fields, k.fields))
+	return keys.some((k) => orderOf(k) !== undefined)
+		? keys.map((k) => {
+				const fields = orderOf(k)
+				return fields === undefined ? k : { ...k, fields: mapNonEmpty(fields, (f) => f) }
+			})
+		: keys
+}
+
+/** Whether two keys hold the same fields, in any order. */
+const sameFields = (a: ReadonlyArray<FieldName>, b: ReadonlyArray<FieldName>): boolean =>
+	a.length === b.length && a.every((f) => b.includes(f))
 
 /**
  * A stored derived relation as the theory reads it (ir/law.ts StoredDerivedRelation): its analysis `a`'s heading as its
