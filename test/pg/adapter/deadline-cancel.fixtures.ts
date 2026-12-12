@@ -60,8 +60,9 @@ const caseSla: Sla = Result.getOrThrow(Sla.parse(Duration.seconds(1)))
  * `passing`. Then a lawful write on the pool, which takes the same unit's lock.
  *
  * What holds: the call fails as its deadline's (FlightTimedOut), or, its COMMIT in flight, as the server answered
- * COMMIT (CommitRefused, the cancel's 57014) where that answer came before the connection was severed, else of unknown
- * fate (CommitLost `timedOut`), never as nothing committed; the server ended the
+ * COMMIT where that answer came before the connection was severed, the cancel's 57014 read as the deadline's
+ * (FlightTimedOut, nothing committed), never as the server's refusal (CommitRefused), else of unknown fate (CommitLost
+ * `timedOut`); the server ended the
  * statement at the deadline's CancelRequest, so its backend runs nothing and its locks, the unit's advisory lock among
  * them, are released; the lawful write after it, which waits on the unit's lock by its own deadline, commits on the pool;
  * nothing of the stopped call committed, and no backend of the login is left idle in a transaction.
@@ -158,11 +159,10 @@ export const runPassed = (passing: Passing, c: Case<PassingFeature>) =>
 		assert.ok(
 			Option.exists(failure, (f) =>
 				passing === "a write's COMMIT"
-					? (f._tag === "CommitRefused" && f.failure.sqlstate === "57014") ||
-						(f._tag === "CommitLost" && f.why === "timedOut")
+					? f._tag === "FlightTimedOut" || (f._tag === "CommitLost" && f.why === "timedOut")
 					: f._tag === "FlightTimedOut"
 			),
-			`a call its deadline ended before COMMIT fails as the deadline's, nothing committed; one at COMMIT as the server answered COMMIT, if its answer came before the connection was severed, or else of unknown fate, never as nothing committed: ${passing}: ${Exit.isFailure(exit) ? Cause.pretty(exit.cause) : "it succeeded"}`
+			`a call its deadline ended before COMMIT fails as the deadline's, nothing committed; one at COMMIT as the deadline's where the server answered COMMIT with the cancel's 57014, never as the server's refusal, or else of unknown fate: ${passing}: ${Exit.isFailure(exit) ? Cause.pretty(exit.cause) : "it succeeded"}`
 		)
 		if (passing === "a write's COMMIT") {
 			yield* holder.query("SELECT pg_catalog.pg_advisory_unlock($1::bigint)", [gate])

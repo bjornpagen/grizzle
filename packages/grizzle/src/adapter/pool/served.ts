@@ -444,7 +444,8 @@ const makeServedSessions = Effect.fn("makeServedSessions")(function* <L>(
 		startup: login.startup,
 		controls: login.controls,
 		bounds,
-		seal: login.prologue.seal
+		seal: login.prologue.seal,
+		sla: login.sla
 	})
 	const subscriptions = yield* liveSubscriptions<L>(login)
 	return { login, pool, roles, subscriptions }

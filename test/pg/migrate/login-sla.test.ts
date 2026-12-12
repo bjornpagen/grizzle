@@ -303,9 +303,9 @@ export const aLoginsDeclaredSlaIsInstalledAndMigratedAndEndsATransactionWhoseCli
 				why: "A login's role stores neither timeout: pg_db_role_setting holds none, and the silent session holds its lock, or its aborted block, until its client closes."
 			},
 			{
-				file: "packages/engine/src/sql/print.ts",
-				original: "\t\t\treturn setting.sla.millis + 1",
-				replacement: "\t\t\treturn setting.sla.millis",
+				file: "packages/engine/src/core/sla.ts",
+				original: "export const transactionTimeoutMillis = (sla: Sla): number => sla.millis + 1\n",
+				replacement: "export const transactionTimeoutMillis = (sla: Sla): number => sla.millis\n",
 				why: "transaction_timeout is stored at the SLA, equal to idle_in_transaction_session_timeout, so PostgreSQL never arms the idle timeout: the first case's silent client's aborted block is never ended, and its backend never goes."
 			}
 		]

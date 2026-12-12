@@ -618,6 +618,7 @@ const probeSession = (session: Session): ProbeSession => ({
 						resume(Effect.fail(new ConnectionLost({ ended: { by: "transport" } })))
 					}
 				},
+				() => undefined,
 				() => undefined
 			)
 		})
@@ -706,7 +707,7 @@ const observedSession = <S extends Session>(
 	}
 	/** Whether the flight before carried a statement of the program: the attempt's statements, whose COMMIT follows alone. */
 	let programSent = false
-	const send: Session["send"] = (pipeline, onAnswer, onEnd, onCut) => {
+	const send: Session["send"] = (pipeline, onAnswer, onEnd, onCut, onNotice) => {
 		if (beforeCommit.kind === "beforeFlight") {
 			const sent = Arr.flatMap(pipeline, (query): ReadonlyArray<SentProgramStatement> =>
 				query._tag === "prepared" || query._tag === "oneShot"
@@ -716,12 +717,16 @@ const observedSession = <S extends Session>(
 			if (
 				!Arr.some(pipeline, (query) => query._tag === "control" && query.control.kind === "begin")
 			) {
-				return session.send(pipeline, onAnswer, onEnd, onCut)
+				return session.send(pipeline, onAnswer, onEnd, onCut, onNotice)
 			}
 			Effect.runFork(
 				beforeCommit
 					.run(sent)
-					.pipe(Effect.ensuring(Effect.sync(() => session.send(pipeline, onAnswer, onEnd, onCut))))
+					.pipe(
+						Effect.ensuring(
+							Effect.sync(() => session.send(pipeline, onAnswer, onEnd, onCut, onNotice))
+						)
+					)
 			)
 			return
 		}
@@ -744,7 +749,8 @@ const observedSession = <S extends Session>(
 					onAnswer(index, answer)
 				},
 				onEnd,
-				onCut
+				onCut,
+				onNotice
 			)
 		}
 		const ending = (end: "COMMIT" | "ROLLBACK", failure: ServerError | undefined) =>
@@ -757,7 +763,8 @@ const observedSession = <S extends Session>(
 					onAnswer(0, reported)
 				},
 				onEnd,
-				onCut
+				onCut,
+				onNotice
 			)
 		beforeCommit.run(probeSession(session)).pipe(
 			Effect.match({
@@ -1047,7 +1054,7 @@ const explainingSession = <S extends Session>(
 	let explainedBefore = false
 	return {
 		...session,
-		send: (pipeline, onAnswer, onEnd, onCut) => {
+		send: (pipeline, onAnswer, onEnd, onCut, onNotice) => {
 			const explains = Arr.some(
 				pipeline,
 				(query) => query._tag !== "control" && texts.has(parsedText(query))
@@ -1055,7 +1062,7 @@ const explainingSession = <S extends Session>(
 			const rollsBack = explains || explainedBefore
 			explainedBefore = explains
 			if (!rollsBack) {
-				return session.send(pipeline, onAnswer, onEnd, onCut)
+				return session.send(pipeline, onAnswer, onEnd, onCut, onNotice)
 			}
 			const explained = Arr.map(pipeline, (query): WireQuery => {
 				if (query._tag === "control") {
@@ -1096,7 +1103,8 @@ const explainingSession = <S extends Session>(
 					onAnswer(index, answer)
 				},
 				onEnd,
-				onCut
+				onCut,
+				onNotice
 			)
 		}
 	}

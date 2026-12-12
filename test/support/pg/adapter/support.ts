@@ -11,6 +11,7 @@ import { servedSession } from "#compiler/program/session.ts"
 import type { ServedSession } from "#compiler/served/forms.ts"
 import type { EmittedText, RoleSetting } from "#compiler/sql/ast.ts"
 import { printRoleSetting } from "#compiler/sql/print.ts"
+import { testLoginSla } from "#test/support/deadline.ts"
 import type { TlsEndpoint } from "#test/support/memory-tls.ts"
 import { clusterConnection, parsedConnection, runAlone, type SqlError } from "#test/support/pg.ts"
 import { sessionFunctionsSql } from "#test/support/session-seal.ts"
@@ -129,7 +130,8 @@ export const poolFor = (
 			startup: options.session.startup,
 			controls: controlTexts(options.session),
 			bounds: options.pool,
-			seal: options.seal
+			seal: options.seal,
+			sla: testLoginSla
 		})
 	})
 

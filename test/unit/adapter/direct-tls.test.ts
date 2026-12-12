@@ -59,7 +59,7 @@ import { controlTexts } from "#adapter/wire/batch.ts"
 import { makePool } from "#adapter/wire/pool.ts"
 import { connectSession, destroyWire, type Session, sessionClient } from "#adapter/wire/session.ts"
 import { servedSession } from "#compiler/program/session.ts"
-import { leaseOf } from "#test/support/deadline.ts"
+import { leaseOf, testLoginSla } from "#test/support/deadline.ts"
 import { scriptedSeal } from "#test/support/flight/scripted.ts"
 import { policyServer } from "#test/support/memory-tls.ts"
 import { parsedConnection } from "#test/support/pg.ts"
@@ -682,7 +682,8 @@ export const aClosingPoolIsAttachedAndClosesItsIdleSessionsAtItsServersReapWindo
 							startup: servedSession.startup,
 							controls: controlTexts(servedSession),
 							bounds,
-							seal: scriptedSeal
+							seal: scriptedSeal,
+							sla: testLoginSla
 						})
 						assert.equal(server.accepted.length, 0, "nothing connects before a lease")
 						yield* Effect.scoped(leaseOf(pool))

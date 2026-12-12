@@ -5,6 +5,7 @@ import { element, type Gen } from "@bjornpagen/testing/gen"
 import type { Case } from "@bjornpagen/testing/property"
 import { Clock, Duration, Effect, Exit, Fiber, Formatter, Layer, Result } from "effect"
 import { TestClock } from "effect/testing"
+import { transactionTimeoutOf } from "#adapter/deadline.ts"
 import { readServedRole, servedSessions } from "#adapter/pool/served.ts"
 import { Db, Deadline, Sla } from "#adapter/public/db.ts"
 import type { ServedRole } from "#adapter/types/layer.ts"
@@ -49,13 +50,24 @@ export const deadlineTemplate = fixtureTemplate(import.meta, Notes, deadlineInst
  * BEGIN answered, or a write's flight after every statement but its COMMIT answered, COMMIT sent; or a read's flight
  * after its BEGIN answered whose caller's Sla is longer than its login's SLA, which bounds it.
  */
-type Point = "connect" | "read before COMMIT" | "COMMIT sent" | "read past its login's SLA"
+type Point =
+	| "connect"
+	| "read before COMMIT"
+	| "COMMIT sent"
+	| "read past its login's SLA"
+	| "read before COMMIT, its cancel stalled"
 
 export type DeadlineFeature = `held at ${Point}`
 
 export const pointGen: Gen<Point> = (source) =>
 	source.draw(
-		element<Point>(["connect", "read before COMMIT", "COMMIT sent", "read past its login's SLA"])
+		element<Point>([
+			"connect",
+			"read before COMMIT",
+			"COMMIT sent",
+			"read past its login's SLA",
+			"read before COMMIT, its cancel stalled"
+		])
 	)
 
 /**
@@ -109,6 +121,11 @@ const callErrorOf = <A>(exit: Exit.Exit<A, CallError>, point: Point): CallError 
  * - `COMMIT sent`: a write on a warm session, its flight's bytes held after the ReadyForQuery of every query but
  *   COMMIT, which the server ran and answered. The call ends `commitUnknown`, and the note it put stands at the server:
  *   the transaction committed, and nothing read it as retryable.
+ *
+ * - `read before COMMIT, its cancel stalled`: as `read before COMMIT`, every CancelRequest's connection held by the tap
+ *   as a proxy that stalls it would. At its deadline the call stands, its abandon waiting on its request; it ends
+ *   `unavailable`, `timedOut` at its start plus its login's transaction_timeout (adapter/deadline.ts
+ *   transactionTimeoutOf), when the server has ended the transaction itself, and not before.
  *
  * After each: the pool's every permit free (PoolState), and once the tap lets the server's bytes through again, a read
  * of the pool answers on a session of its own.
@@ -234,6 +251,51 @@ export const runHeld = (taken: SubstrateCase<Generated>, point: Point, c: Case<D
 					{ kind: "unavailable", reason: "timedOut" },
 					`a read whose caller's Sla outlasts its login's SLA ends at its start plus the login's SLA, before the server's own timeouts of the login: ${Formatter.format(error)}`
 				)
+				flight.release()
+				break
+			}
+			case "read before COMMIT, its cancel stalled": {
+				yield* run(read(1).pipe(Deadline.provide(testSla)))
+				const flight = tap.flight(role, {
+					kind: "after",
+					count: 1,
+					of: { kind: "type", type: "Z" }
+				})
+				tap.holdCancels()
+				const fiber = yield* Effect.forkChild(run(read(1).pipe(Deadline.provide(heldSla))), {
+					startImmediately: true
+				})
+				yield* flight.holding
+				/** The call's deadline: its Sla, narrowed by its login's SLA (db/context.ts dbCallDeadline). */
+				const deadline = Duration.min(Duration.nanos(heldSla), loginBound)
+				/** The server's own end of the transaction: the login's transaction_timeout from the flight's start. */
+				const serverEnd = Duration.nanos(transactionTimeoutOf(held.sessions.login.sla))
+				yield* clock.adjust(deadline)
+				yield* tap.until(() => tap.cancels() > 0)
+				yield* turns
+				assert.equal(
+					fiber.pollUnsafe(),
+					undefined,
+					"a call whose deadline's CancelRequest is stalled stands at its deadline, its abandon waiting on the request"
+				)
+				yield* clock.adjust(
+					serverEnd.pipe(Duration.subtract(deadline), Duration.subtract(shortOfDeadline))
+				)
+				yield* turns
+				assert.equal(
+					fiber.pollUnsafe(),
+					undefined,
+					"the call stands one millisecond short of its login's transaction_timeout"
+				)
+				yield* clock.adjust(shortOfDeadline)
+				const ended = yield* Fiber.await(fiber)
+				const error = callErrorOf(ended, point)
+				assert.deepEqual(
+					{ kind: error._tag, reason: error._tag === "unavailable" ? error.reason._tag : "" },
+					{ kind: "unavailable", reason: "timedOut" },
+					`a read whose deadline's CancelRequest never ends ends at its login's transaction_timeout, unavailable: ${Formatter.format(error)}`
+				)
+				tap.releaseCancels()
 				flight.release()
 				break
 			}

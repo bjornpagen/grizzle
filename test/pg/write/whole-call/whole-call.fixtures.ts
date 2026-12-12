@@ -314,9 +314,9 @@ export const runAdmitted = (
 					lease: (deadline: Deadline) =>
 						Effect.map(db.ctx.pool.lease(deadline), (session): SealedSession => ({
 							...session,
-							send: (pipeline, onAnswer, onEnd, onCut) => {
+							send: (pipeline, onAnswer, onEnd, onCut, onNotice) => {
 								flights.push(Arr.flatMap(pipeline, (q) => (q._tag === "prepared" ? [q] : [])))
-								session.send(pipeline, onAnswer, onEnd, onCut)
+								session.send(pipeline, onAnswer, onEnd, onCut, onNotice)
 							}
 						}))
 				}

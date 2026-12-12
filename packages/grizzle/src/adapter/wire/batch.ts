@@ -28,7 +28,7 @@ import {
 	type WriteText
 } from "#compiler/plan/runtime.ts"
 
-import { type Deadline, passed, remainingOf } from "#adapter/deadline.ts"
+import { after, type Deadline, passed, remainingOf, type Sla } from "#adapter/deadline.ts"
 import { type ReadError, ReadFailure, StaleSnapshot } from "#adapter/errors/execution.ts"
 
 import {
@@ -427,8 +427,10 @@ export const asReadFailure = (failure: FlightFailure): ReadError => {
 /**
  * A Db flight's failure once its deadline passed first (runFramed, byDeadline), after the flight was abandoned
  * (execute): a write's COMMIT whose connection the abandon severed before it answered, CommitLost `timedOut`; a
- * connection lost under a flight that carried no write's COMMIT, FlightTimedOut, nothing committed; any failure an
- * answer decided, the server's refusal or an unreadable answer, as it is.
+ * connection lost under a flight that carried no write's COMMIT, FlightTimedOut, nothing committed; a query the
+ * server stopped at the deadline's own CancelRequest (57014, query canceled), COMMIT among them, FlightTimedOut, since
+ * a statement or COMMIT that answered an error committed nothing, and a cancel the call sent is never the server's
+ * refusal; any other failure an answer decided, the server's refusal or an unreadable answer, as it is.
  */
 const timedOutFlight = (failure: FlightFailure): FlightFailure => {
 	switch (failure._tag) {
@@ -440,9 +442,10 @@ const timedOutFlight = (failure: FlightFailure): FlightFailure => {
 		case "BeginRefused":
 		case "CommitRefused":
 		case "RollbackRefused":
+		case "PrologueRefused":
+			return failure.failure.sqlstate === sqlstates.queryCanceled ? new FlightTimedOut() : failure
 		case "DriverFailure":
 		case "UnreadableAnswer":
-		case "PrologueRefused":
 		case "StaleSnapshot":
 		case "InputTooLarge":
 		case "StatementTooLarge":
@@ -454,7 +457,10 @@ const timedOutFlight = (failure: FlightFailure): FlightFailure => {
 
 /**
  * A flight's call's deadline as its waits meet it (execute, abandon): `passed`, done once the deadline has passed;
- * `hasPassed`, whether it has now; `timedOut`, the call's failure for it, `T`. A deadline's passing is an interruption
+ * `hasPassed`, whether it has now; `timedOut`, the call's failure for it, `T`; `serverEnds`, done once the server
+ * itself has ended the flight's transaction, its login's transaction_timeout past the flight's start, which bounds the
+ * CancelRequest an abandon sends: a request whose connection has not ended by then (a proxy holding it, a host the
+ * network no longer reaches) is given up, the server having ended the backend itself. A deadline's passing is an interruption
  * of the flight, never an end of its connection: the flight is abandoned as an interrupted one is (abandon), its
  * statement cancelled at the server before its connection is severed, and only then fails `timedOut`. A flight no
  * call's deadline bounds (a migration's, a live listener's) runs `unbounded`, whose deadline never passes.
@@ -463,13 +469,15 @@ export interface FlightExpiry<T> {
 	readonly passed: Effect.Effect<void>
 	readonly hasPassed: () => boolean
 	readonly timedOut: Effect.Effect<never, T>
+	readonly serverEnds: Effect.Effect<void>
 }
 
 /** The expiry of a flight no call's deadline bounds: it never passes. */
 export const unbounded: FlightExpiry<never> = {
 	passed: Effect.never,
 	hasPassed: () => false,
-	timedOut: Effect.never
+	timedOut: Effect.never,
+	serverEnds: Effect.never
 }
 
 /**
@@ -478,11 +486,14 @@ export const unbounded: FlightExpiry<never> = {
  * while the flight runs, and the flight's own waits meet it (execute, abandon): every query still running is cancelled
  * at the server, so its statement ends and its locks, advisory ones included, are released, before its connection is
  * severed, and the flight then fails `timedOut()`, or, a write's COMMIT in flight, as the server's answer to it says.
+ * Its abandon's CancelRequest is bounded by `transactionTimeout`, the session's login's transaction_timeout
+ * (deadline.ts transactionTimeoutOf), from the flight's start: past it the server has ended the transaction itself.
  * The one place a Db's flight meets its deadline: a framed transaction's (runFramed) and a lease's first read and probe
  * (wire/pool.ts).
  */
 export const byDeadline = <A, E, T>(
 	deadline: Deadline,
+	transactionTimeout: Sla,
 	flight: (expiry: FlightExpiry<T>) => Effect.Effect<A, E | T>,
 	timedOut: () => T
 ): Effect.Effect<A, E | T> =>
@@ -492,17 +503,20 @@ export const byDeadline = <A, E, T>(
 				return Effect.failSync(timedOut)
 			case "open": {
 				const struck = Deferred.makeUnsafe<void>()
-				const expiry: FlightExpiry<T> = {
-					passed: Deferred.await(struck),
-					hasPassed: () => Deferred.isDoneUnsafe(struck),
-					timedOut: Effect.failSync(timedOut)
-				}
-				return passed(deadline).pipe(
-					Effect.andThen(Deferred.succeed(struck, undefined)),
-					Effect.forkScoped,
-					Effect.andThen(flight(expiry)),
-					Effect.scoped
-				)
+				return Effect.flatMap(after(transactionTimeout), (serverEnd) => {
+					const expiry: FlightExpiry<T> = {
+						passed: Deferred.await(struck),
+						hasPassed: () => Deferred.isDoneUnsafe(struck),
+						timedOut: Effect.failSync(timedOut),
+						serverEnds: passed(serverEnd)
+					}
+					return passed(deadline).pipe(
+						Effect.andThen(Deferred.succeed(struck, undefined)),
+						Effect.forkScoped,
+						Effect.andThen(flight(expiry)),
+						Effect.scoped
+					)
+				})
 			}
 		}
 	})
@@ -977,14 +991,16 @@ type Abandoning =
 
 /**
  * How a round of `cancelling` ended: the flight drained; its CancelRequest never reached the server; the request was
- * sent and the server has answered another query of the flight since the round began; or the request was sent and the
- * call's deadline has passed (FlightExpiry).
+ * sent and the server has answered another query of the flight since the round began; the request was sent and the
+ * call's deadline has passed (FlightExpiry); or its connection had not ended when the server's transaction_timeout
+ * ended the flight's transaction itself (FlightExpiry `serverEnds`).
  */
 type RoundEnd =
 	| { readonly _tag: "drained" }
 	| { readonly _tag: "unreached" }
 	| { readonly _tag: "answered" }
 	| { readonly _tag: "expired" }
+	| { readonly _tag: "serverEnded" }
 
 const draining: Abandoning = { _tag: "draining" }
 
@@ -997,6 +1013,8 @@ const unreachedRound: RoundEnd = { _tag: "unreached" }
 const answeredRound: RoundEnd = { _tag: "answered" }
 
 const expiredRound: RoundEnd = { _tag: "expired" }
+
+const serverEndedRound: RoundEnd = { _tag: "serverEnded" }
 
 /** How many queries of a flight have answered so far, by its answers as they arrive. */
 const answeredIn = (sent: Sent): number => {
@@ -1023,7 +1041,8 @@ const answeredPast = (sent: Sent, answered: number): Effect.Effect<void> =>
 /**
  * One round: a CancelRequest for the statement the backend runs (Session.cancel), then, once it was sent, the wait for
  * the server's next answer past `answered`, raced by the call's deadline, the whole raced by the flight's drain, which
- * ends the round whenever it comes.
+ * ends the round whenever it comes, and by the server's own end of the transaction (FlightExpiry `serverEnds`), past
+ * which no request is waited for.
  */
 const round = <T>(
 	session: Session,
@@ -1046,12 +1065,14 @@ const round = <T>(
 						return Effect.succeed(unreachedRound)
 				}
 			})
-		)
+		),
+		Effect.raceFirst(Effect.as(expiry.serverEnds, serverEndedRound))
 	)
 
 /**
  * The state after a round: the next round, past every answer so far, while the session stands; or severed, the flight
- * drained after a request, the server unreachable, the call's deadline passed after a request, or the session ended
+ * drained after a request, the server unreachable, the call's deadline passed after a request, the server's own
+ * transaction_timeout passed with the request's connection still open, or the session ended
  * during the round (the server's close or its holder destroyed it), on which no request is sent again.
  */
 const afterRound = (session: Session, sent: Sent, end: RoundEnd): Abandoning => {
@@ -1064,6 +1085,7 @@ const afterRound = (session: Session, sent: Sent, end: RoundEnd): Abandoning => 
 				: { _tag: "cancelling", answered: answeredIn(sent) }
 		case "unreached":
 		case "expired":
+		case "serverEnded":
 			return severed
 	}
 }
@@ -1123,7 +1145,21 @@ interface Sent {
 	 * a wait taken now ends at the first answer after it (abandon's rounds).
 	 */
 	readonly answer: () => Deferred.Deferred<void>
+	/**
+	 * The queries whose COMMIT committed locally while its wait for synchronous replication was cancelled
+	 * (syncRepCancelled): the commit a failover can lose, so of unknown fate however COMMIT then answered.
+	 */
+	readonly unreplicated: ReadonlySet<number>
 }
+
+/**
+ * The WARNING PostgreSQL 19 sends when a CancelRequest ends a COMMIT's wait for synchronous replication, its commit
+ * record already written: the COMMIT then completes as committed, though no standby may hold it (REL_19_0
+ * src/backend/replication/syncrep.c 330-332, `errmsg("canceling wait for synchronous replication due to user
+ * request")`, no sqlstate of its own, so matched by its message as the server prints it in C.UTF-8, which grizzle
+ * hard-assumes of every server, lc_messages included).
+ */
+const syncRepCancelled = "canceling wait for synchronous replication due to user request"
 
 /**
  * Writes `pipeline`, unless a Parse of it is longer than the session's server reads (Session.messageMaxBytes) or its
@@ -1149,6 +1185,7 @@ const send = (
 	const statements = Deferred.makeUnsafe<void>()
 	const drained = Deferred.makeUnsafe<void>()
 	const cut = Deferred.makeUnsafe<void>()
+	const unreplicated = new Set<number>()
 	let next = Deferred.makeUnsafe<void>()
 	session.send(
 		pipeline,
@@ -1167,9 +1204,14 @@ const send = (
 		},
 		() => {
 			Deferred.doneUnsafe(cut, Effect.void)
+		},
+		(index, message) => {
+			if (message === syncRepCancelled) {
+				unreplicated.add(index)
+			}
 		}
 	)
-	return Result.succeed({ answers, statements, drained, cut, answer: () => next })
+	return Result.succeed({ answers, statements, drained, cut, answer: () => next, unreplicated })
 }
 
 /** What onSession hands a flight: the restore of the interruptibility its caller had. */
@@ -1353,7 +1395,9 @@ const drainedThen = <A, E, T>(
 /**
  * A drained flight that carried its transaction's end, settled: the first deciding failure (decide); a committing
  * transaction's COMMIT the server answered with anything but COMMIT, the session retired, as CommitLost, since COMMIT
- * answers ROLLBACK only for a transaction an earlier refusal aborted, which the answers before it found none of; else
+ * answers ROLLBACK only for a transaction an earlier refusal aborted, which the answers before it found none of; so is
+ * one that answered COMMIT with its wait for synchronous replication cancelled (Sent unreplicated), committed locally
+ * but not known replicated; else
  * each statement's outcome or UnreadableAnswer. An end that commits nothing decides nothing of its own.
  */
 const settledEnd = <P, F>(
@@ -1364,10 +1408,12 @@ const settledEnd = <P, F>(
 	Result.flatMap(
 		decide(session, plan, sent, plan.pipeline.length),
 		(decided): Result.Result<ReadonlyArray<BatchOutcome>, BatchFailure | F> => {
-			const answer = sentAnswer(sent.answers, plan.pipeline.length - 1)
+			const endAt = plan.pipeline.length - 1
+			const answer = sentAnswer(sent.answers, endAt)
 			if (
 				committing(plan.transaction) &&
-				!(answer._tag === "result" && answer.outcome.command === "COMMIT")
+				(!(answer._tag === "result" && answer.outcome.command === "COMMIT") ||
+					sent.unreplicated.has(endAt))
 			) {
 				session.retire()
 				return Result.fail(new CommitLost({ why: "lost" }))
@@ -2326,6 +2372,7 @@ export const runFramed = <F extends Frame>(
 		return overrun === undefined
 			? byDeadline(
 					deadline,
+					session.transactionTimeout,
 					(expiry) =>
 						Effect.mapError(
 							runAs(session, asDb(session.secret, frame), statements, frame, expiry),

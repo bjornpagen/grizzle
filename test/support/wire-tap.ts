@@ -1021,6 +1021,13 @@ export interface Tap {
 	readonly cancels: () => number
 	/** The CancelRequest connections that have ended: the server read each request and closed it, or it failed. */
 	readonly cancelsEnded: () => number
+	/**
+	 * Holds every later CancelRequest's connection as a proxy that stalls it would: its TLS is up and its request
+	 * written, but the request never reaches the server and the connection never ends, until releaseCancels.
+	 */
+	readonly holdCancels: () => void
+	/** Ends every CancelRequest connection holdCancels held, and passes later ones to the server again. */
+	readonly releaseCancels: () => void
 	/** The gate on the server's bytes to the recorded session, the first: for a tap that carries one session. */
 	readonly gate: Gate
 	/** The gate on the recorded session's bytes to the server (SentGate). */
@@ -1107,6 +1114,9 @@ const tapThrough = (cluster: BudgetedCluster, router: Router): Tap => {
 		| undefined = undefined
 	let cancels = 0
 	let ended = 0
+	/** The CancelRequest connections held unanswered since holdCancels, until releaseCancels ends them. */
+	const heldCancels: Array<TLSSocket> = []
+	let holdingCancels = false
 	/**
 	 * One connection, its TLS terminated: once its first message says what it is, its plaintext goes to the cluster,
 	 * the first session's recorded and gated, and the server's back to it; either side's end ends the other.
@@ -1132,6 +1142,11 @@ const tapThrough = (cluster: BudgetedCluster, router: Router): Tap => {
 				secure.once("close", () => {
 					ended++
 				})
+				if (holdingCancels) {
+					heldCancels.push(secure)
+					judge()
+					return
+				}
 			}
 			let closed = false
 			const push: Push = (bytes, written) => {
@@ -1274,6 +1289,15 @@ const tapThrough = (cluster: BudgetedCluster, router: Router): Tap => {
 		startups: () => [...startups],
 		cancels: () => cancels,
 		cancelsEnded: () => ended,
+		holdCancels: () => {
+			holdingCancels = true
+		},
+		releaseCancels: () => {
+			holdingCancels = false
+			for (const socket of heldCancels.splice(0)) {
+				socket.destroy()
+			}
+		},
 		gate,
 		sent,
 		sever: (ending) => {
@@ -1393,6 +1417,8 @@ const tappedThrough = (
 				startups: tap.startups,
 				cancels: tap.cancels,
 				cancelsEnded: tap.cancelsEnded,
+				holdCancels: tap.holdCancels,
+				releaseCancels: tap.releaseCancels,
 				gate: tap.gate,
 				sent: tap.sent,
 				unreachable: tap.unreachable,

@@ -588,7 +588,7 @@ export const runtimeSession = Effect.fn("runtimeSession")(function* <S>(
 	const sealed = yield* Effect.orDie(sealSession(session, fixture.installed.schema))
 	const recording: SealedSession = {
 		...sealed,
-		send: (pipeline, onAnswer, onEnd, onCut) => {
+		send: (pipeline, onAnswer, onEnd, onCut, onNotice) => {
 			runtime.flights++
 			appendAll(
 				recorded,
@@ -598,7 +598,7 @@ export const runtimeSession = Effect.fn("runtimeSession")(function* <S>(
 						: Result.failVoid
 				)
 			)
-			session.send(pipeline, onAnswer, onEnd, onCut)
+			session.send(pipeline, onAnswer, onEnd, onCut, onNotice)
 		}
 	}
 	const runtime: Runtime = { session: recording, prologue, recorded, flights: 0 }

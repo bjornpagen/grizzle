@@ -230,6 +230,7 @@ export const flown = (
 			() => {
 				resume(Effect.succeed(answers))
 			},
+			() => undefined,
 			() => undefined
 		)
 	})
@@ -259,6 +260,7 @@ export const flownThenEnded = (
 				ends += 1
 				resume(Effect.succeed({ answers, ends: () => ends }))
 			},
+			() => undefined,
 			() => undefined
 		)
 		end()

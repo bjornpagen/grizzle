@@ -59,6 +59,11 @@ export const sqlstates = {
 	invalidPassword: brand("28P01"),
 	/** A startup the server refused because every connection slot it or the role allows is taken. */
 	tooManyConnections: brand("53300"),
+	/**
+	 * A statement the server stopped at a CancelRequest: grizzle sets no statement_timeout, so in a grizzle flight it
+	 * answers a cancel, its own call's deadline's among them (adapter/wire/batch.ts abandon).
+	 */
+	queryCanceled: brand("57014"),
 	/** The server ended a session or refused a startup because its administrator shut it down. */
 	adminShutdown: brand("57P01"),
 	/** The server ended a session or refused a startup because another of its processes crashed. */

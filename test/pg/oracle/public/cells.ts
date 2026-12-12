@@ -611,12 +611,13 @@ const recordedQuery = (query: WireQuery, record: (run: Recorded) => void): WireQ
 /** `session`, each read statement of every pipeline it sends recorded (recordedQuery). */
 const recordingSession = <S extends Session>(session: S, record: (run: Recorded) => void): S => ({
 	...session,
-	send: (pipeline, onAnswer, onEnd, onCut) => {
+	send: (pipeline, onAnswer, onEnd, onCut, onNotice) => {
 		session.send(
 			Arr.map(pipeline, (query) => recordedQuery(query, record)),
 			onAnswer,
 			onEnd,
-			onCut
+			onCut,
+			onNotice
 		)
 	}
 })

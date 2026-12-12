@@ -26,6 +26,7 @@ import {
 import { flightMaxBytes, messageMaxBytes } from "#compiler/core/wire.ts"
 import { servedSession } from "#compiler/program/session.ts"
 import type { EmittedText } from "#compiler/sql/ast.ts"
+import { testTransactionTimeout } from "#test/support/deadline.ts"
 import { nothingReported, serverError } from "#test/support/server-error.ts"
 import { testSql } from "#test/support/sql.ts"
 import { outputRows } from "#test/support/wire.ts"
@@ -64,9 +65,11 @@ interface Script {
 	readonly begin: () => ServerError | undefined
 	/**
 	 * What COMMIT of a transaction no statement aborted or doomed answers: a refusal (a deferred law's), no answer
-	 * because the connection is lost before it runs, or none (it commits).
+	 * because the connection is lost before it runs, none (it commits), or `unreplicated`: it commits locally, its wait
+	 * for synchronous replication cancelled, and answers COMMIT after the WARNING the server sends for that
+	 * (syncRepCancelledNotice).
 	 */
-	readonly commit: () => ServerError | "lose" | undefined
+	readonly commit: () => ServerError | "lose" | "unreplicated" | undefined
 	/** What ROLLBACK answers: a refusal, after which no transaction runs, or none (it rolls back). */
 	readonly rollback: () => ServerError | undefined
 }
@@ -88,6 +91,13 @@ export const answeringScript: Script = {
 	commit: () => undefined,
 	rollback: () => undefined
 }
+
+/**
+ * The WARNING PostgreSQL 19 sends as a CancelRequest ends a COMMIT's wait for synchronous replication, as a stock
+ * server prints it (REL_19_0 src/backend/replication/syncrep.c 330-332; seen on 19.0 under C.UTF-8: `WARNING: 01000:
+ * canceling wait for synchronous replication due to user request`, then CommandComplete COMMIT).
+ */
+const syncRepCancelledNotice = "canceling wait for synchronous replication due to user request"
 
 /** Answers handed over as they arrive. */
 export const immediateDelivery: ScriptedOptions = { delivery: "immediate" }
@@ -171,7 +181,12 @@ const cancelled: Readonly<ServerError> = serverError({ ...nothingReported, sqlst
  * an ErrorResponse at `from` when the server ended the session with one.
  */
 type Owed =
-	| { readonly _tag: "answer"; readonly index: number; readonly answer: Answer }
+	| {
+			readonly _tag: "answer"
+			readonly index: number
+			readonly answer: Answer
+			readonly notices: ReadonlyArray<string>
+	  }
 	| { readonly _tag: "end"; readonly from: number; readonly fatal: ServerError | undefined }
 
 /**
@@ -203,6 +218,7 @@ interface Running {
 	cancels: number
 	readonly onAnswer: (index: number, answer: Answer) => void
 	readonly onEnd: () => void
+	readonly onNotice: (index: number, message: string) => void
 }
 
 /**
@@ -262,6 +278,8 @@ export const scriptedSession = (script: Script, options: ScriptedOptions): Scrip
 	let doomed = false
 	/** The statements the open transaction ran. */
 	let pending: Array<FramedStatement> = []
+	/** The WARNINGs the query the server just ran sends before its answer. */
+	const warnings: Array<string> = []
 	let running: Running | undefined
 	const statementAnswer = script.statement
 
@@ -308,6 +326,12 @@ export const scriptedSession = (script: Script, options: ScriptedOptions): Scrip
 				return { _tag: "end", fatal: undefined }
 			}
 			tx = "idle"
+			if (answer === "unreplicated") {
+				warnings.push(syncRepCancelledNotice)
+				appendAll(committed, pending)
+				pending = []
+				return { _tag: "answer", answer: completed("COMMIT") }
+			}
 			if (answer !== undefined) {
 				pending = []
 				return { _tag: "answer", answer: refusal(answer) }
@@ -379,7 +403,12 @@ export const scriptedSession = (script: Script, options: ScriptedOptions): Scrip
 				case "answer":
 					flight.next = index + 1
 					flight.made[index] = made.answer
-					flight.owed.push({ _tag: "answer", index, answer: made.answer })
+					flight.owed.push({
+						_tag: "answer",
+						index,
+						answer: made.answer,
+						notices: warnings.splice(0)
+					})
 					break
 				case "end":
 					close()
@@ -433,6 +462,9 @@ export const scriptedSession = (script: Script, options: ScriptedOptions): Scrip
 		}
 		deliveries++
 		if (owed._tag === "answer") {
+			for (const notice of owed.notices) {
+				flight.onNotice(owed.index, notice)
+			}
 			record(flight, owed.index, owed.answer)
 			if (owed.index === flight.pipeline.length - 1) {
 				running = undefined
@@ -464,7 +496,7 @@ export const scriptedSession = (script: Script, options: ScriptedOptions): Scrip
 		}
 	}
 
-	const send: Session["send"] = (pipeline, onAnswer, onEnd) => {
+	const send: Session["send"] = (pipeline, onAnswer, onEnd, _onCut, onNotice) => {
 		const flight: Running = {
 			pipeline,
 			delivered: Array.from({ length: pipeline.length }, (): Delivered | undefined => undefined),
@@ -474,7 +506,8 @@ export const scriptedSession = (script: Script, options: ScriptedOptions): Scrip
 			waiting: undefined,
 			cancels: 0,
 			onAnswer,
-			onEnd
+			onEnd,
+			onNotice
 		}
 		flights.push({ pipeline, delivered: flight.delivered, made: flight.made })
 		running = flight
@@ -537,7 +570,7 @@ export const scriptedSession = (script: Script, options: ScriptedOptions): Scrip
 			tx = "aborted"
 		}
 		flight.made[waiting.index] = answer
-		flight.owed.push({ _tag: "answer", index: waiting.index, answer })
+		flight.owed.push({ _tag: "answer", index: waiting.index, answer, notices: [] })
 		advance(flight)
 		if (delivery === "immediate") {
 			deliverAll()
@@ -573,6 +606,7 @@ export const scriptedSession = (script: Script, options: ScriptedOptions): Scrip
 	return {
 		role: scriptedRole,
 		secret: scriptedSecret,
+		transactionTimeout: testTransactionTimeout,
 		controls: controlTexts(servedSession),
 		flightMaxBytes: flightMaxBytes,
 		messageMaxBytes: messageMaxBytes,

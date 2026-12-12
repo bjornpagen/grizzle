@@ -26,7 +26,7 @@ import { openMigrationSession } from "#adapter/migrate/session.ts"
 import { controlTexts } from "#adapter/wire/batch.ts"
 import { makePool } from "#adapter/wire/pool.ts"
 import { servedSession } from "#compiler/program/session.ts"
-import { leaseOf } from "#test/support/deadline.ts"
+import { leaseOf, testLoginSla } from "#test/support/deadline.ts"
 import { scriptedSeal } from "#test/support/flight/scripted.ts"
 import { noPassword, parsedConnection } from "#test/support/pg.ts"
 import { FakeServer, wallClock } from "#test/unit/adapter/pool.fixtures.ts"
@@ -66,7 +66,8 @@ const attemptOver = (server: FakeServer, path: Path): Effect.Effect<void, string
 				startup: servedSession.startup,
 				controls: controlTexts(servedSession),
 				bounds: { kind: "kept", max: 1 },
-				seal: scriptedSeal
+				seal: scriptedSeal,
+				sla: testLoginSla
 			}).pipe(
 				Effect.flatMap((pool) => Effect.scoped(leaseOf(pool))),
 				Effect.scoped,

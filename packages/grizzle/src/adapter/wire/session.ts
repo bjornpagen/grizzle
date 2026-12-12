@@ -117,6 +117,7 @@ import * as Rec from "effect/Record"
 import * as Redacted from "effect/Redacted"
 import * as Result from "effect/Result"
 import type * as Scope from "effect/Scope"
+import type { Sla } from "#adapter/deadline.ts"
 import type { Runner } from "#adapter/services.ts"
 import {
 	type CopyChunk,
@@ -1080,6 +1081,11 @@ export const sessionSecret = Brand.nominal<SessionSecret>()
  */
 export interface SealedSession extends Session {
 	readonly secret: SessionSecret
+	/**
+	 * Its login's role's transaction_timeout (adapter/deadline.ts transactionTimeoutOf), from the SLA the pool's login
+	 * states: how long after a transaction's start the server itself ends it (wire/batch.ts byDeadline).
+	 */
+	readonly transactionTimeout: Sla
 }
 
 export interface Session {
@@ -1135,13 +1141,16 @@ export interface Session {
 	 * has failed. Its bytes, as pg writes them, are within flightMaxBytes, and each of its Parse and Bind messages within
 	 * messageMaxBytes. `onCut` reports, before any query fails for it,
 	 * a write that failed while its stream stood: the end of the pipeline's last message never left the process
-	 * (flightEnd).
+	 * (flightEnd). `onNotice` reports each NoticeResponse the server sends while the flight runs, a WARNING among them,
+	 * by its message and the index of the query it came with: the next to answer, since the server sends a query's
+	 * notices before the query's own answer.
 	 */
 	readonly send: (
 		pipeline: ReadonlyArray<WireQuery>,
 		onAnswer: (index: number, answer: Answer) => void,
 		onEnd: () => void,
-		onCut: () => void
+		onCut: () => void,
+		onNotice: (index: number, message: string) => void
 	) => void
 }
 
@@ -1640,16 +1649,22 @@ const makeSession = (
 		}
 		return steps
 	}
-	const send: Session["send"] = (pipeline, onAnswer, onEnd, onCut) => {
+	const send: Session["send"] = (pipeline, onAnswer, onEnd, onCut, onNotice) => {
 		const connection = client.connection
 		let answered = 0
 		let drained = false
+		const noticed = (notice: { readonly message: string | undefined }): void => {
+			if (notice.message !== undefined) {
+				onNotice(answered, notice.message)
+			}
+		}
 		const settle = (): void => {
 			if (answered < pipeline.length || !(drained || standing === "ended")) {
 				return
 			}
 			client.off("drain", drain)
 			client.off("end", drain)
+			client.off("notice", noticed)
 			onEnd()
 		}
 		const drain = (): void => {
@@ -1801,6 +1816,7 @@ const makeSession = (
 		}
 		client.on("drain", drain)
 		client.on("end", drain)
+		client.on("notice", noticed)
 		writeFrom(0)
 	}
 	return {

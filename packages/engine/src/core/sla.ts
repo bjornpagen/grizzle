@@ -31,3 +31,11 @@ export type Sla = { readonly millis: number }
  *   verified 2026-12-10
  */
 export const mostSlaMillis = 2_147_483_647 - 1
+
+/**
+ * The milliseconds of the transaction_timeout a login's role stores from its SLA: one millisecond past it (sql/print.ts
+ * slaSettingMillis states why). The instant past a transaction's start at which the server itself ends the backend of
+ * a transaction still running, the one bound a call's abandon has once its deadline passed (grizzle
+ * adapter/wire/batch.ts byDeadline).
+ */
+export const transactionTimeoutMillis = (sla: Sla): number => sla.millis + 1

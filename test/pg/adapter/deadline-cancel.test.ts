@@ -57,6 +57,13 @@ export const aCallWhoseDeadlinePassesHasItsStatementCancelledAndItsLocksReleased
 				original: "\t\t\t\t\t\tEffect.andThen(abandon(session, sent, expiry)),\n",
 				replacement: "\t\t\t\t\t\tEffect.andThen(Effect.sync(() => session.destroy())),\n",
 				why: "A flight its deadline ends has its connection closed with no CancelRequest: the server runs its statement on, holding the unit's lock, and the next call on the pool waits on that lock until its own deadline."
+			},
+			{
+				file: "packages/grizzle/src/adapter/wire/batch.ts",
+				original:
+					"\t\t\treturn failure.failure.sqlstate === sqlstates.queryCanceled ? new FlightTimedOut() : failure\n",
+				replacement: "\t\t\treturn failure\n",
+				why: "A COMMIT the deadline's own CancelRequest stopped reads as the server's refusal, CommitRefused 57014, though nothing committed and the call only timed out."
 			}
 		]
 	})

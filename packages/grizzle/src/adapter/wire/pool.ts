@@ -73,7 +73,7 @@ import {
 	Result
 } from "effect"
 import type { Scope } from "effect"
-import { type Deadline, passed } from "#adapter/deadline.ts"
+import { type Deadline, passed, type Sla, transactionTimeoutOf } from "#adapter/deadline.ts"
 import { AdviceUnloaded } from "#adapter/errors/execution.ts"
 import {
 	type AcquireRefusal,
@@ -120,7 +120,7 @@ import {
 } from "#adapter/wire/session.ts"
 import type { EmittedText, OutputRows } from "#compiler/plan/common.ts"
 import { defect, sqlstates } from "#compiler/plan/runtime.ts"
-import type { ServedSession } from "#compiler/plan/serve.ts"
+import type { Sla as LoginSla, ServedSession } from "#compiler/plan/serve.ts"
 
 /** The moment a lease took a session, on each of the process's clocks (see the header's Reap). */
 interface Taken {
@@ -154,11 +154,13 @@ interface Reaping extends Opened {
  */
 const readWindow = (
 	session: Session,
-	deadline: Deadline
+	deadline: Deadline,
+	transactionTimeout: Sla
 ): Effect.Effect<Option.Option<ReapWindow>, ApartFailure | ServerError | AcquireTimedOut> =>
 	Effect.map(
 		byDeadline(
 			deadline,
+			transactionTimeout,
 			(expiry) => rowsAlone(session, oneShotStatement(session.controls.reapWindow, []), expiry),
 			sealTimedOut
 		),
@@ -201,7 +203,8 @@ export const sealRefused = (failure: ServerError): AdviceUnloaded | ServerError 
 const firstRead = (
 	session: Session,
 	seal: EmittedText,
-	deadline: Deadline
+	deadline: Deadline,
+	transactionTimeout: Sla
 ): Effect.Effect<
 	Option.Option<Opened>,
 	ApartFailure | ServerError | AdviceUnloaded | AcquireTimedOut
@@ -209,6 +212,7 @@ const firstRead = (
 	Effect.flatMap(
 		byDeadline(
 			deadline,
+			transactionTimeout,
 			(expiry) =>
 				runApart(
 					session,
@@ -522,6 +526,11 @@ interface PoolConfig {
 	readonly bounds: SessionBounds
 	/** The seal every session of the pool is sealed by at its first lease (served/forms.ts ServedPrologue seal). */
 	readonly seal: EmittedText
+	/**
+	 * The login's SLA (served/forms.ts ServedFile `sla`), the one its role's transaction_timeout is stored from: each
+	 * leased session carries that timeout (SealedSession transactionTimeout).
+	 */
+	readonly sla: LoginSla
 }
 
 /**
@@ -583,6 +592,8 @@ export interface SessionPool {
 export const makePool = (config: PoolConfig): Effect.Effect<SessionPool, never, Scope.Scope> =>
 	Effect.gen(function* () {
 		const { bounds } = config
+		/** The transaction_timeout of the login's role, from its SLA (deadline.ts transactionTimeoutOf). */
+		const transactionTimeout = transactionTimeoutOf(config.sla)
 		const max = boundOf(bounds)
 		const spec: SessionSpec = {
 			...config.connection,
@@ -971,8 +982,8 @@ export const makePool = (config: PoolConfig): Effect.Effect<SessionPool, never, 
 							: yield* Effect.exit(
 									restore(
 										known === undefined
-											? firstRead(session, config.seal, deadline)
-											: Effect.map(readWindow(session, deadline), (window) =>
+											? firstRead(session, config.seal, deadline, transactionTimeout)
+											: Effect.map(readWindow(session, deadline, transactionTimeout), (window) =>
 													Option.map(window, (w): Opened => ({ window: w, secret: known.secret }))
 												)
 									)
@@ -1016,7 +1027,7 @@ export const makePool = (config: PoolConfig): Effect.Effect<SessionPool, never, 
 					handed.delete(asked)
 					leased.add(client)
 					yield* Effect.addFinalizer(() => release(client, session))
-					return { ...session, secret: opened.value.secret }
+					return { ...session, secret: opened.value.secret, transactionTimeout }
 				})
 			)
 

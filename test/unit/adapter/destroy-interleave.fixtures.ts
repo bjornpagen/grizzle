@@ -37,6 +37,7 @@ import { makePool, type PoolState, type SessionPool } from "#adapter/wire/pool.t
 import type { SealedSession } from "#adapter/wire/session.ts"
 import { servedSession } from "#compiler/program/session.ts"
 import { noAdvice } from "#compiler/sql/advice.ts"
+import { testLoginSla } from "#test/support/deadline.ts"
 import { flightPrologue } from "#test/support/flight/model.ts"
 import { scriptedSeal } from "#test/support/flight/scripted.ts"
 import { parsedConnection } from "#test/support/pg.ts"
@@ -536,7 +537,7 @@ class Probe {
 				log.push("Session.destroy")
 				inner.destroy()
 			},
-			send: (pipeline, onAnswer, onEnd, onCut) => {
+			send: (pipeline, onAnswer, onEnd, onCut, onNotice) => {
 				const sent: Sent = { answers: Arr.map(pipeline, () => 0), ends: 0 }
 				this.sent.push(sent)
 				inner.send(
@@ -549,7 +550,8 @@ class Probe {
 						sent.ends += 1
 						onEnd()
 					},
-					onCut
+					onCut,
+					onNotice
 				)
 			}
 		}
@@ -741,7 +743,8 @@ const runAlong = (interleaving: Interleaving, path: ReadonlyArray<Step>): Effect
 						startup: servedSession.startup,
 						controls: controlTexts(servedSession),
 						bounds: { kind: "kept", max: 1 },
-						seal: scriptedSeal
+						seal: scriptedSeal,
+						sla: testLoginSla
 					})
 					const leaseScope = yield* Scope.make()
 					const leased = yield* Effect.flatMap(after(caseSla), pool.lease).pipe(

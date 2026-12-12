@@ -321,10 +321,10 @@ const plannerSelect = (p: Perturbation): EmittedText => {
  */
 const plannedSession = <S extends Session>(session: S, statement: EmittedText): S => ({
 	...session,
-	send: (pipeline, onAnswer, onEnd, onCut) => {
+	send: (pipeline, onAnswer, onEnd, onCut, onNotice) => {
 		const [begin, ...rest] = pipeline
 		if (begin?._tag !== "control" || begin.control.kind !== "begin") {
-			session.send(pipeline, onAnswer, onEnd, onCut)
+			session.send(pipeline, onAnswer, onEnd, onCut, onNotice)
 			return
 		}
 		session.send(
@@ -335,7 +335,8 @@ const plannedSession = <S extends Session>(session: S, statement: EmittedText): 
 				}
 			},
 			onEnd,
-			onCut
+			onCut,
+			onNotice
 		)
 	}
 })

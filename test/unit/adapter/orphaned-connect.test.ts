@@ -24,7 +24,7 @@ import pgDriver from "pg"
 import { controlTexts } from "#adapter/wire/batch.ts"
 import { makePool } from "#adapter/wire/pool.ts"
 import { servedSession } from "#compiler/program/session.ts"
-import { leaseOf } from "#test/support/deadline.ts"
+import { leaseOf, testLoginSla } from "#test/support/deadline.ts"
 import { scriptedSeal } from "#test/support/flight/scripted.ts"
 import { noPassword, parsedConnection } from "#test/support/pg.ts"
 import { until } from "#test/support/pg/adapter/support.ts"
@@ -65,7 +65,8 @@ export const aLeaseThatLeavesWhileItsAttemptConnectsCutsTheConnectionAndItsPermi
 						startup: servedSession.startup,
 						controls: controlTexts(servedSession),
 						bounds: { kind: "kept", max },
-						seal: scriptedSeal
+						seal: scriptedSeal,
+						sla: testLoginSla
 					})
 					const leases = yield* Effect.forEach(Array.from({ length: max }), () =>
 						Effect.forkChild(leaseOf(pool).pipe(Effect.scoped), { startImmediately: true })
@@ -148,7 +149,8 @@ export const aSessionHandedToALeaseThatLeftIsClosedNeverKeptIdle = property.exha
 					startup: servedSession.startup,
 					controls: controlTexts(servedSession),
 					bounds: kind === "kept" ? { kind, max: 1 } : { kind, attach: () => undefined },
-					seal: scriptedSeal
+					seal: scriptedSeal,
+					sla: testLoginSla
 				})
 				yield* leaseOf(pool).pipe(Effect.scoped)
 				assert.equal(server.open.size, 1, "the released session is idle, open")

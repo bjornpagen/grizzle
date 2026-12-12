@@ -24,6 +24,7 @@
 import { Clock, Context, Data, Duration, Effect, Option, Result, Stream } from "effect"
 import { timerMaxMs } from "#adapter/connection/config.ts"
 import { nominal } from "#compiler/plan/runtime.ts"
+import { transactionTimeoutMillis } from "#compiler/plan/runtime.ts"
 import type { Sla as LoginSla } from "#compiler/plan/serve.ts"
 
 const nanosPerMilli = 1_000_000n
@@ -106,6 +107,15 @@ export interface Deadline {
  * call of the login is narrowed by (db/context.ts dbCallDeadline, dbReadSla).
  */
 export const loginSla = (sla: LoginSla): Sla => slaOf(BigInt(sla.millis) * nanosPerMilli)
+
+/**
+ * A login's role's transaction_timeout (engine sql/print.ts transactionTimeoutMillis, its SLA plus one millisecond) as
+ * an Sla: how long after a transaction's start the server itself ends the backend of a transaction still running,
+ * which bounds a call's abandon once its deadline passed (wire/batch.ts byDeadline). The one source of it is the SLA
+ * the role's default is stored from.
+ */
+export const transactionTimeoutOf = (sla: LoginSla): Sla =>
+	slaOf(BigInt(transactionTimeoutMillis(sla)) * nanosPerMilli)
 
 /** The shorter of two Slas. */
 const shorter = (a: Sla, b: Sla): Sla => (b < a ? b : a)

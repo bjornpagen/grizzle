@@ -35,6 +35,7 @@ export {
 	textParam
 } from "#compiler/codec/scalar.ts"
 export { nominal } from "#compiler/core/brand.ts"
+export { transactionTimeoutMillis } from "#compiler/core/sla.ts"
 export { type PatternRefusal, patternRefusalText } from "#compiler/ir/pattern.ts"
 export { AdmittedCallPattern } from "#compiler/scalar/regex/admit.ts"
 export { callPatternFlags } from "#compiler/ir/scalar.ts"

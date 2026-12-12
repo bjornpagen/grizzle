@@ -26,6 +26,7 @@ import type { LiteralValue, TypeRef } from "#compiler/core/literal.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import { claimSetting } from "#compiler/core/parameters.ts"
 import type { PlaceholderTypes } from "#compiler/core/prepared.ts"
+import { transactionTimeoutMillis } from "#compiler/core/sla.ts"
 import { quoteIdent, quoteString } from "#compiler/core/text.ts"
 import { messageMaxBytes } from "#compiler/core/wire.ts"
 import { forEachAggregateCall } from "#compiler/sql/aggregates.ts"
@@ -733,7 +734,7 @@ const slaSettingMillis = (setting: SlaSetting): number => {
 		case "idle_in_transaction_session_timeout":
 			return setting.sla.millis
 		case "transaction_timeout":
-			return setting.sla.millis + 1
+			return transactionTimeoutMillis(setting.sla)
 	}
 }
 

@@ -31,7 +31,7 @@ import { controlTexts } from "#adapter/wire/batch.ts"
 import { makePool, type LeaseRefusal } from "#adapter/wire/pool.ts"
 import { connectSession, type Session } from "#adapter/wire/session.ts"
 import { servedSession } from "#compiler/program/session.ts"
-import { leaseOf } from "#test/support/deadline.ts"
+import { leaseOf, testLoginSla } from "#test/support/deadline.ts"
 import { scriptedSeal } from "#test/support/flight/scripted.ts"
 import { parsedConnection } from "#test/support/pg.ts"
 import {
@@ -91,7 +91,8 @@ const attemptOver = (
 					startup: servedSession.startup,
 					controls: controlTexts(servedSession),
 					bounds: { kind: "kept", max: 1 },
-					seal: scriptedSeal
+					seal: scriptedSeal,
+					sla: testLoginSla
 				}),
 				(pool) => leaseOf(pool)
 			)

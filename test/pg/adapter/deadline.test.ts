@@ -18,13 +18,16 @@
  *   transaction having committed at the server;
  * - a read before COMMIT whose caller's Sla is twice its login's SLA: the call ends at its start plus the login's SLA
  *   (db/context.ts dbCallDeadline), `unavailable`, `timedOut`, never later, so the server's own timeouts of the login,
- *   armed at the SLA and one millisecond past it, never end the call's session first.
+ *   armed at the SLA and one millisecond past it, never end the call's session first;
+ * - a read before COMMIT whose deadline's CancelRequest a proxy stalls: the call stands at its deadline, its abandon
+ *   waiting on the request, and ends at its start plus its login's transaction_timeout, when the server has ended the
+ *   transaction itself (wire/batch.ts byDeadline, FlightExpiry serverEnds), `unavailable`, `timedOut`.
  *
  * Oracle: the specification, read off the call's CallError, the server's table and the pool's permits (PoolState): the
  * call stands one millisecond short of its deadline and ends at it with its point's error; every permit is free after
  * it; and a call after it answers.
  *
- * Box, exhausted: the four points. Features: each.
+ * Box, exhausted: the five points. Features: each.
  */
 
 import type { Reached } from "@bjornpagen/testing/features"
@@ -47,7 +50,8 @@ export const aCallTheServerStopsAnsweringEndsAtItsDeadlineWithItsPointsErrorAndI
 			"held at connect",
 			"held at read before COMMIT",
 			"held at COMMIT sent",
-			"held at read past its login's SLA"
+			"held at read past its login's SLA",
+			"held at read before COMMIT, its cancel stalled"
 		] satisfies ReadonlyArray<Reached<DeadlineFeature>>,
 		check:
 			({ fixture }, c: Case<DeadlineFeature>) =>
@@ -62,9 +66,15 @@ export const aCallTheServerStopsAnsweringEndsAtItsDeadlineWithItsPointsErrorAndI
 			kind: "specification",
 			name: "the call's CallError at its deadline and not before, the note a held COMMIT put standing, every permit of the pool free after it, and the call after it answering"
 		},
-		box: "the server stopping its answers at a session's startup, after a read's BEGIN, after every statement of a write but its COMMIT, and after the BEGIN of a read whose caller's Sla outlasts its login's SLA",
+		box: "the server stopping its answers at a session's startup, after a read's BEGIN, after every statement of a write but its COMMIT, after the BEGIN of a read whose caller's Sla outlasts its login's SLA, and after a read's BEGIN with every CancelRequest's connection stalled",
 		kept: [],
 		kills: [
+			{
+				file: "packages/grizzle/src/adapter/wire/batch.ts",
+				original: "\t\tEffect.raceFirst(Effect.as(expiry.serverEnds, serverEndedRound))\n",
+				replacement: "\t\tEffect.raceFirst(Effect.as(expiry.passed, serverEndedRound))\n",
+				why: "A deadline's stalled CancelRequest is given up at the deadline itself, so the call ends while the server may still run its statement, never having been asked to stop it."
+			},
 			{
 				file: "packages/grizzle/src/adapter/deadline.ts",
 				original: "\tEffect.zipWith(callDeadline, after(sla), earlier)\n",

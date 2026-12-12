@@ -1,8 +1,3 @@
-/**
- * The session functions of an installation (engine physical/ddl/session.ts), as a test installs them in a schema of its
- * own, beside a bare login no installation holds, so a pool over it seals its sessions at their first lease as a
- * served login's pool does (adapter wire/pool.ts firstRead), and the seal statement such a pool sends.
- */
 import { Array as Arr, Effect, Record as Rec } from "effect"
 import type { ServerError } from "#adapter/errors/failures.ts"
 import { type ApartFailure, oneShotStatement, rowsAlone, unbounded } from "#adapter/wire/batch.ts"
@@ -24,6 +19,12 @@ import {
 } from "#compiler/physical/ddl/session.ts"
 import type { EmittedText } from "#compiler/sql/ast.ts"
 import { printStatement } from "#compiler/sql/print.ts"
+/**
+ * The session functions of an installation (engine physical/ddl/session.ts), as a test installs them in a schema of its
+ * own, beside a bare login no installation holds, so a pool over it seals its sessions at their first lease as a
+ * served login's pool does (adapter wire/pool.ts firstRead), and the seal statement such a pool sends.
+ */
+import { testTransactionTimeout } from "#test/support/deadline.ts"
 
 /**
  * The statements that install the sealed sessions' table and the session functions in `schema`, USAGE on the schema and
@@ -74,7 +75,8 @@ export const sealSession = <S extends Session>(
 ): Effect.Effect<S & SealedSession, ApartFailure | ServerError> =>
 	Effect.map(rowsAlone(session, oneShotStatement(sealText(schema), []), unbounded), (rows) => ({
 		...session,
-		secret: sessionSecret(String(rows[0]?.[0]))
+		secret: sessionSecret(String(rows[0]?.[0])),
+		transactionTimeout: testTransactionTimeout
 	}))
 
 /**

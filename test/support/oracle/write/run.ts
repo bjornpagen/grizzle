@@ -495,7 +495,7 @@ const loggedSession = <S extends Session>(
 	immediate: WriteImmediate
 ): S => ({
 	...session,
-	send: (pipeline, onAnswer, onEnd, onCut) => {
+	send: (pipeline, onAnswer, onEnd, onCut, onNotice) => {
 		const last = pipeline[pipeline.length - 1]
 		const ends = last?._tag === "control" && last.control.kind === "end" ? last.control.end : "kept"
 		const statements = Arr.filter(pipeline, (q) => q._tag !== "control").length
@@ -518,7 +518,8 @@ const loggedSession = <S extends Session>(
 				log.push({ statements, ends, refused, commitRefused, committed })
 				onEnd()
 			},
-			onCut
+			onCut,
+			onNotice
 		)
 	}
 })
