@@ -2602,6 +2602,12 @@ const fewKeyWalkOrder = (
 }
 
 /**
+ * Whether a FROM source is rows the statement's arrays carry (FromSource `arrays`: a relation parameter's columns or a
+ * write's input unnested together), which no stored table holds and no entry of its level binds.
+ */
+const parameterRows = (source: FromSource): boolean => source.kind === "arrays"
+
+/**
  * Whether a page's read of `written`, a level of one read whose rows are its own (OrderIntent `take`, `seekTake`), walks
  * its order's index past a range of a key its walk does not start at (`walksFrom`), every item of its ORDER BY the read's
  * own (`seekOrders`, the read's columns and values its enclosing levels `enclosing` fix). A page is read window after
@@ -6471,6 +6477,8 @@ class Binder {
 	 * first.
 	 */
 	readonly #missed = new Set<string>()
+	/** The rows read after each stored table of a level, by its written alias (`#drivenOrder`, `tableEntry`). */
+	readonly #rowsAfter = new Map<string, ReadonlySet<string>>()
 	constructor(scope: Scope, catalog: ReadCatalog, reads: BinderReads, uncast: Uncast) {
 		this.#scope = scope
 		this.#catalog = catalog
@@ -6707,7 +6715,14 @@ class Binder {
 	 * a CTE's or VALUES. The level's first entry stays first where its ORDER BY states the order of its read
 	 * (OrderIntent), and a
 	 * level read whole (`#whole`) joins by hash, no read driven, so it keeps its FROM's order. One rule of the binding, so
-	 * no generator's FROM order can make a keyed read a whole one.
+	 * no generator's FROM order can make a keyed read a whole one. Before it, a relation parameter's rows (`parameterRows`),
+	 * which read no entry of the level, move to just before the first stored table they bind by equality at a column of
+	 * many values, so the table is a probe of each row at those columns (`tableEntry`, `probeEntry`), its index requested
+	 * there as a parameter's equality requests it, never a whole read the rows hash-join or a nested loop filters by them;
+	 * rows binding only columns of few values (a roster's code, a boolean) leave the table as it stands, a probe there a
+	 * value's share for each row. After it, the rows each stored table is still read before are recorded (`#rowsAfter`),
+	 * which its read judges: one its access reads whole beside an equality of a column of many values with such rows is a
+	 * missed index.
 	 */
 	#drivenOrder(
 		entries: ReadonlyArray<Entry>,
@@ -6734,6 +6749,39 @@ class Binder {
 					.filter((b) => b.op === "=" && fixedBy((a) => from(a) || enclosing(a))(b.value))
 					.map((b) => b.column)
 			)
+		for (let at = order === undefined ? 0 : 1; at < out.length; at += 1) {
+			const entry = defined(out[at], "an entry of its level")
+			const table = tableOf(entry)
+			if (table === undefined || entry.source.kind !== "table") {
+				continue
+			}
+			const written = entry.source.alias
+			const levelAliases = new Set(out.flatMap((e) => writtenOf(e.source) ?? []))
+			const driver = out.findIndex((next, past) => {
+				const nextWritten = writtenOf(next.source)
+				if (
+					past <= at ||
+					!crosswise(next) ||
+					nextWritten === undefined ||
+					!parameterRows(next.source) ||
+					[...namedBy((t) => t.source(next.source)).keys()].some((a) => levelAliases.has(a))
+				) {
+					return false
+				}
+				return btreeBindings(where, written, table).some(
+					(b) =>
+						b.op === "=" &&
+						btreeColumn(table, b.column)?.holds === "many" &&
+						fixedBy((a) => a === nextWritten || enclosing(a))(b.value) &&
+						freeQualifiersOf(b.value).has(nextWritten)
+				)
+			})
+			if (driver > at) {
+				const [rows] = out.splice(driver, 1)
+				out.splice(at, 0, defined(rows, "the rows that drive a stored table"))
+				at += 1
+			}
+		}
 		for (let at = order === undefined ? 0 : 1; at < out.length; at += 1) {
 			const entry = defined(out[at], "an entry of its level")
 			const table = tableOf(entry)
@@ -6770,6 +6818,19 @@ class Binder {
 					at -= 1
 					break
 				}
+			}
+		}
+		for (const [at, entry] of out.entries()) {
+			if (tableOf(entry) !== undefined && entry.source.kind === "table") {
+				this.#rowsAfter.set(
+					entry.source.alias,
+					new Set(
+						out.slice(at + 1).flatMap((e) => {
+							const w = writtenOf(e.source)
+							return w !== undefined && parameterRows(e.source) && crosswise(e) ? [w] : []
+						})
+					)
+				)
 			}
 		}
 		return out
@@ -8191,6 +8252,20 @@ class Binder {
 				? reach(undefined)
 				: ordered
 		this.#ownRows.set(alias, accessRows(shaping))
+		const after = this.#rowsAfter.get(written) ?? new Set<string>()
+		const unboundAfter =
+			table === undefined || shaping.kind !== "whole" || this.#whole
+				? undefined
+				: btreeBindings(untaken, written, table).find(
+						(b) =>
+							b.op === "=" &&
+							btreeColumn(table, b.column)?.holds === "many" &&
+							[...freeQualifiersOf(b.value)].some((a) => after.has(a))
+					)
+		if (table !== undefined && unboundAfter !== undefined) {
+			const unread = `a keyed read of ${table.relation} as ${written} read whole before the rows that bind its ${unboundAfter.column}, beside an equality no index serves: a missed index`
+			this.#missed.add(unread)
+		}
 		for (const p of points.filter((q) => q.outside)) {
 			take(p.conjunct, ...foldedText(true, [p.conjunct]))
 		}
