@@ -358,6 +358,11 @@ interface Scoped {
 	readonly ctes: Ctes
 }
 
+/** A side of an equality a condition states (scopedEqualities): its value (Value), seeing the names the side sees. */
+interface ScopedValue extends Scoped {
+	readonly expr: Value
+}
+
 /** A column a read's conditions bind, and what it is bound to (BoundTo). */
 interface Bound {
 	readonly column: string
@@ -992,10 +997,8 @@ const projectionOf = (source: FromSource): Projection | undefined => {
 	const columns = new Map<string, string>()
 	for (const [i, t] of body.targets.entries()) {
 		const name = names[i]
-		const base =
-			t.expr.kind === "column" && t.expr.table === item.alias
-				? under.column(t.expr.column)
-				: undefined
+		const v = uncast(t.expr)
+		const base = v.kind === "column" && v.table === item.alias ? under.column(v.column) : undefined
 		if (name === undefined || base === undefined) {
 			return undefined
 		}
@@ -1119,7 +1122,7 @@ const pushedInto = (
 		if (!coreFiltered(body)) {
 			return []
 		}
-		const lineage = (e: Expr): Expr | undefined => {
+		const lineage = (e: Value): Expr | undefined => {
 			if (e.kind !== "column" || e.table !== source.alias) {
 				return undefined
 			}
@@ -1677,11 +1680,17 @@ const targetNames = (body: OperandBody): ReadonlyArray<string | undefined> => {
  * existence test or a derived table joined inner finds (foundStated, derivedStated).
  */
 interface Stated {
-	readonly equalities: ReadonlyArray<readonly [Expr, Expr]>
+	readonly equalities: ReadonlyArray<Equality>
 	readonly named: ReadonlyArray<readonly [string, Named]>
 }
 
 const statesNothing: Stated = { equalities: [], named: [] }
+
+/** Two values a conjunct holds equal (Stated `equalities`), each read of its value (Value), never of its spelling. */
+type Equality = readonly [Value, Value]
+
+/** The equality of the values `l` and `r` spell (Equality). */
+const equality = (l: Expr, r: Expr): Equality => [uncast(l), uncast(r)]
 
 /**
  * The column of the rows a membership's `i`-th column is among, as its conditions name it (equalitiesOf,
@@ -1712,7 +1721,7 @@ const equalitiesOf = (e: Expr, ctes: Ctes, scope: Scope, statement: Statement): 
 	if (e.kind === "among") {
 		const among = statement.membership(e.among, ctes, scope)
 		return {
-			equalities: [[e.among.columns[0].expr, col(among.alias, amongElement(0))]],
+			equalities: [equality(e.among.columns[0].expr, col(among.alias, amongElement(0)))],
 			named: [[among.alias, among.rows]]
 		}
 	}
@@ -1721,14 +1730,14 @@ const equalitiesOf = (e: Expr, ctes: Ctes, scope: Scope, statement: Statement): 
 		return among === undefined
 			? statesNothing
 			: {
-					equalities: [[e.expr, col(among.alias, amongElement(0))]],
+					equalities: [equality(e.expr, col(among.alias, amongElement(0)))],
 					named: [[among.alias, among.rows]]
 				}
 	}
 	if (e.kind === "exists") {
 		return e.not ? statesNothing : foundStated(e.query, ctes, scope, statement)
 	}
-	return { equalities: equalPairs(e), named: [] }
+	return { equalities: equalPairs(e).map(([l, r]) => equality(l, r)), named: [] }
 }
 
 /**
@@ -1881,10 +1890,10 @@ const equalPairs = (e: Expr): ReadonlyArray<readonly [Expr, Expr]> => {
 const scopedEqualities = (
 	{ expr, scope, ctes }: Scoped,
 	statement: Statement
-): ReadonlyArray<readonly [Scoped, Scoped]> => {
+): ReadonlyArray<readonly [ScopedValue, ScopedValue]> => {
 	const stated = equalitiesOf(expr, ctes, scope, statement)
 	const seen = statedScope(stated, scope)
-	return stated.equalities.map(([l, r]): readonly [Scoped, Scoped] => [
+	return stated.equalities.map(([l, r]): readonly [ScopedValue, ScopedValue] => [
 		{ expr: l, scope: seen, ctes },
 		{ expr: r, scope: seen, ctes }
 	])
@@ -1900,7 +1909,7 @@ const scopedEqualities = (
 const amongStated = (among: Among, ctes: Ctes, scope: Scope, statement: Statement): Stated => {
 	const own = statement.membership(among, ctes, scope)
 	return {
-		equalities: among.columns.map((c, i) => [c.expr, col(own.alias, amongElement(i))] as const),
+		equalities: among.columns.map((c, i) => equality(c.expr, col(own.alias, amongElement(i)))),
 		named: [[own.alias, own.rows]]
 	}
 }
@@ -1914,8 +1923,16 @@ const amongConditions = (
 ): ReadonlyArray<Scoped> =>
 	among.flatMap((a) => statedConditions(amongStated(a, ctes, scope, statement), scope, ctes))
 
-/** An expression through its casts and collations, which keep the value it is equal to. */
-const uncast = (e: Expr): Expr => (e.kind === "cast" || e.kind === "collate" ? uncast(e.expr) : e)
+/**
+ * The value an expression denotes, as the analysis reads it: the expression through its casts and collations, which keep
+ * the value it is equal to, so no spelling of one value (a placeholder, a cast of it, a cast of that) reads as another.
+ * Only `uncast` makes one, so every binding a statement's value carries (valueBinding, valueOf) is read of the value,
+ * never of its spelling.
+ */
+type Value = Exclude<Expr, { readonly kind: "cast" | "collate" }>
+
+/** The value `e` denotes (Value). */
+const uncast = (e: Expr): Value => (e.kind === "cast" || e.kind === "collate" ? uncast(e.expr) : e)
 
 /** The name a closure joins a column of a source by (equalityClosure): its alias and its name, none for any other
  * expression, through its casts. */
@@ -1935,13 +1952,21 @@ const carriedBinding = (
 	e: Expr,
 	named: ReadonlyMap<string, Named>,
 	slotOf: (n: number) => SlotFill
-): BoundTo | undefined => {
-	const u = uncast(e)
-	return (
-		valueBinding(u, slotOf) ??
-		(u.kind === "column" && u.table !== undefined ? carriedAt(named, u.table, u.column) : undefined)
-	)
-}
+): BoundTo | undefined =>
+	valueOf(uncast(e), slotOf, (table, column) => carriedAt(named, table, column))
+
+/**
+ * The binding the value `v` carries (Value): a value the statement spells (valueBinding); a column of a named source,
+ * what `column` reads of it there; none for any other value. Every reader of what an expression binds reads it here,
+ * of its value, so two spellings of one value bind one binding wherever they stand.
+ */
+const valueOf = (
+	v: Value,
+	slotOf: (n: number) => SlotFill,
+	column: (table: string, column: string) => BoundTo | undefined
+): BoundTo | undefined =>
+	valueBinding(v, slotOf) ??
+	(v.kind === "column" && v.table !== undefined ? column(v.table, v.column) : undefined)
 
 /**
  * What a column of a source in scope carries up into the columns of a query that delivers it, whether the source is
@@ -2352,7 +2377,7 @@ const sameBoundTo = (a: BoundTo, b: BoundTo): boolean => {
  * is bound to one value; or a literal, the constant itself, by a copy of its value and its type, so the facts hold no
  * node of the statement, its literal's value and type objects included. None for a stamp's reading or an array's placeholder, which an arrays source reads (ownColumns).
  */
-const valueBinding = (e: Expr, slotOf: (n: number) => SlotFill): CallBinding | undefined => {
+const valueBinding = (e: Value, slotOf: (n: number) => SlotFill): CallBinding | undefined => {
 	if (e.kind === "param") {
 		const fill = slotOf(e.slot.number)
 		return fill.kind === "param" ? { kind: "param", name: fill.name } : undefined
@@ -4599,22 +4624,16 @@ const bindingsOf = (
 ): ReadonlyArray<Bound> => {
 	const { slotOf } = statement
 	const equalities = conditions.flatMap((c) => scopedEqualities(c, statement))
-	const equatedName = ({ expr }: Scoped): string | undefined =>
-		expr.kind === "column" && expr.table !== undefined
-			? JSON.stringify([expr.table, expr.column])
-			: undefined
+	const equatedName = ({ expr }: ScopedValue): string | undefined => columnName(expr)
+	/** What a side of an equality binds, of its value (valueOf): a column of the read's own source none; else a stored
+	 * generated column's value (computedBinding). */
 	const bindingOf = (t: Scoped): BoundTo | undefined => {
-		const { expr, scope } = t
-		const value = valueBinding(expr, slotOf)
-		if (value !== undefined) {
-			return value
-		}
-		if (expr.kind !== "column") {
-			return computedBinding(expr, generated, (input) => callOf(bindingOf({ ...t, expr: input })))
-		}
-		return expr.table === undefined || expr.table === alias
-			? undefined
-			: ownBinding(scope, expr.table, expr.column)
+		const v = uncast(t.expr)
+		return (
+			valueOf(v, slotOf, (table, column) =>
+				table === alias ? undefined : ownBinding(t.scope, table, column)
+			) ?? computedBinding(v, generated, (input) => callOf(bindingOf({ ...t, expr: input })))
+		)
 	}
 	/** A call binding of a member of a class that names its value: any but an own source's column that carries none
 	 * (ownBinding `own`), the column itself, which only says the value is its row's. */
@@ -4678,13 +4697,13 @@ const bindingsOf = (
  * compared with. None where no generation expression spells `e` so.
  */
 const computedBinding = (
-	e: Expr,
+	e: Value,
 	generated: ReadonlyArray<Generation>,
 	bound: (input: Expr) => CallBinding | undefined
 ): CallBinding | undefined => {
 	const target = levelPreorder(e)
 	for (const g of generated) {
-		const inputs = generationInputs(g.expr, e, target)
+		const inputs = generationInputs(uncast(g.expr), e, target)
 		if (inputs === undefined) {
 			continue
 		}

@@ -187,9 +187,9 @@ export const aUnionsColumnCarriesEachArmsStoredField = property.exhaust(finite(c
 		{
 			file: "packages/engine/src/program/isolation/extract.ts",
 			original:
-				'const uncast = (e: Expr): Expr => (e.kind === "cast" || e.kind === "collate" ? uncast(e.expr) : e)\n',
+				'const uncast = (e: Expr): Value => (e.kind === "cast" || e.kind === "collate" ? uncast(e.expr) : e)\n',
 			replacement:
-				'const uncast = (e: Expr): Expr => (e.kind === "cast" || e.kind === "collate" ? uncast(e.expr) : e.kind === "binary" ? uncast(e.left) : e)\n',
+				'const uncast = (e: Expr): Value => (e.kind === "cast" || e.kind === "collate" ? uncast(e.expr) : e.kind === "binary" ? uncast(e.left) : e)\n',
 			why: "An expression over a column carries the column's binding: the arm s.c_id + 1 binds as s's field, so the arbitration's id is a union of both arms' fields where the model has the proposed c_id, a value computed from a key taken as the key; the property fails."
 		}
 	]

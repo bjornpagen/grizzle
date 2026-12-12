@@ -258,15 +258,15 @@ export const aColumnAmongAnArraysValuesIsBoundAsTheJoinAtThemBindsIt = property.
 			{
 				file: "packages/engine/src/program/isolation/extract.ts",
 				original:
-					"\t\tequalities: among.columns.map((c, i) => [c.expr, col(own.alias, amongElement(i))] as const),\n",
+					"\t\tequalities: among.columns.map((c, i) => equality(c.expr, col(own.alias, amongElement(i)))),\n",
 				replacement: "\t\tequalities: [],\n",
 				why: "A level's membership states no equality: W's a, and b, among a CTE's rows are unbound, the right side an existence test holds at its left side's keys keyed by nothing; the property fails."
 			},
 			{
 				file: "packages/engine/src/program/isolation/extract.ts",
 				original:
-					"\t\tequalities: among.columns.map((c, i) => [c.expr, col(own.alias, amongElement(i))] as const),\n\t\tnamed: [[own.alias, own.rows]]\n",
-				replacement: `\t\tequalities: among.columns.map((c, i) => [c.expr, col(\`\${own.alias}:\${i}\`, amongElement(i))] as const),\n\t\tnamed: among.columns.map((_, i) => [\`\${own.alias}:\${i}\`, own.rows] as const)\n`,
+					"\t\tequalities: among.columns.map((c, i) => equality(c.expr, col(own.alias, amongElement(i)))),\n\t\tnamed: [[own.alias, own.rows]]\n",
+				replacement: `\t\tequalities: among.columns.map((c, i) => equality(c.expr, col(\`\${own.alias}:\${i}\`, amongElement(i)))),\n\t\tnamed: among.columns.map((_, i) => [\`\${own.alias}:\${i}\`, own.rows] as const)\n`,
 				why: "Each column of a membership is among the rows apart, as an `= ANY` of each column states: W's a and b are bound to two rows of them, where the join binds them to one, a cross product of what each admits; the property fails."
 			},
 			{

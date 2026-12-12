@@ -72,8 +72,8 @@ export const anInsertsProbeOfAKeyOverAGeneratedColumnArbitratesThatWholeKey = pr
 			{
 				file: "packages/engine/src/program/isolation/extract.ts",
 				original:
-					"\t\t\treturn computedBinding(expr, generated, (input) => callOf(bindingOf({ ...t, expr: input })))",
-				replacement: "\t\t\treturn undefined",
+					"\t\t\t) ?? computedBinding(v, generated, (input) => callOf(bindingOf({ ...t, expr: input })))\n",
+				replacement: "\t\t\t) ?? undefined\n",
 				why: "The extractor binds no generated column to its generation, as before GREEN4: the probe binds a alone or nothing of its key, arbitrates no whole key, and faults; the property fails."
 			}
 		]

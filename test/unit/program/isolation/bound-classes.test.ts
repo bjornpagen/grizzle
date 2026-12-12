@@ -110,8 +110,10 @@ export const aReadBindsEachColumnByItsClassOfEqualitiesWhateverTheirOrderTheirRo
 			},
 			{
 				file: "packages/engine/src/program/isolation/extract.ts",
-				original: '\t\texpr.kind === "column" && expr.table !== undefined\n',
-				replacement: '\t\texpr.kind === "column" && expr.table === alias\n',
+				original:
+					"\tconst equatedName = ({ expr }: ScopedValue): string | undefined => columnName(expr)\n",
+				replacement:
+					'\tconst equatedName = ({ expr }: ScopedValue): string | undefined =>\n\t\texpr.kind === "column" && expr.table === alias ? columnName(expr) : undefined\n',
 				why: "A read's equalities join no class through another source's column: each column is bound by the value its own equality states, so t.c_a = o.x binds a to o.x, one per row, never to :a, which o.x = $1 states, the first equality's binding winning as the read binding them one by one did."
 			},
 			{
