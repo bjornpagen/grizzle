@@ -227,7 +227,7 @@ const servedArtifacts = (
 ): Result.Result<SchemaArtifacts, CompileError> => {
 	const over = (owned: Owned) =>
 		Result.flatMap(installBasis(owned, codes, fixtureReach(owned)), (basis) =>
-			baseArtifacts(basis, unserved)
+			baseArtifacts(basis, unserved, "pinned")
 		)
 	switch (input.kind) {
 		case "role":
@@ -283,7 +283,7 @@ const allocatedArtifacts = <S extends ParamSource>(
 ): Result.Result<SchemaArtifacts<S>, CompileError> => {
 	const over = (owned: Owned) =>
 		Result.flatMap(installBasis(owned, codes, reach(owned)), (basis) =>
-			baseArtifacts(basis, params)
+			baseArtifacts(basis, params, "pinned")
 		)
 	return input.kind === "role"
 		? Result.flatMap(
@@ -613,7 +613,7 @@ export const servingArtifacts = (
 	params: ReadonlyArray<ParamDecl>
 ): Result.Result<SchemaArtifacts, CompileError> =>
 	Result.flatMap(basisOf(artifacts.laws, artifacts.names.codes), (basis) =>
-		baseArtifacts(basis, { kind: "planned", types: declaredTypes(program, params) })
+		baseArtifacts(basis, { kind: "planned", types: declaredTypes(program, params) }, "pinned")
 	)
 
 /**

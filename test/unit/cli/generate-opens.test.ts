@@ -101,7 +101,7 @@ export const generateAndDbLayerMakeCompileALoginsProgramsAlikeAtTheSelectListsBo
 					Effect.flatMap((reach) =>
 						fromEngine(
 							Engine.flatMap(installBasis(base, codes, reach), (basis) =>
-								artifactsOver(basis, boxParams)
+								artifactsOver(basis, boxParams, "pinned")
 							)
 						)
 					),

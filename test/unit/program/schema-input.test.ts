@@ -113,7 +113,10 @@ export const theArtifactsOfASchemaAreOneValueWhicheverInputReachesTheSchemaUnder
 					Effect.sync(() => {
 						c.note(`${first} and ${second}`)
 						const owned = ownedSubjectOf(s)
-						const options = { codes: firstCodebook(rostersOf(owned)) }
+						const options = {
+							codes: firstCodebook(rostersOf(owned)),
+							planAdvice: "pinned" as const
+						}
 						const artifactsOf = (arm: Arm) =>
 							succeeded(
 								Result.flatMap(parseSchemaInput(inputOf(s, arm)), (input) =>

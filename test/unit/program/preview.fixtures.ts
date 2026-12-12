@@ -200,25 +200,27 @@ export const servedWrite = (
 		return built
 	}
 	const codes = firstCodebook(rostersOf(modelOf(s).owned))
-	return Engine.flatMap(schemaArtifacts(built.value, { codes }), (artifacts) =>
-		Engine.map(
-			compileParsed(
-				artifacts,
-				defined(
-					parseChangeSet(
-						ChangeSet.empty(s).insertAll(
-							Rec.fromEntries(Arr.map(relations, (name) => [name, []] as const))
-						)
+	return Engine.flatMap(
+		schemaArtifacts(built.value, { codes, planAdvice: "pinned" }),
+		(artifacts) =>
+			Engine.map(
+				compileParsed(
+					artifacts,
+					defined(
+						parseChangeSet(
+							ChangeSet.empty(s).insertAll(
+								Rec.fromEntries(Arr.map(relations, (name) => [name, []] as const))
+							)
+						),
+						"insertAll's value, a ChangeSet"
 					),
-					"insertAll's value, a ChangeSet"
+					new Set(),
+					writeLocks(artifacts),
+					noClock,
+					transactionClock
 				),
-				new Set(),
-				writeLocks(artifacts),
-				noClock,
-				transactionClock
-			),
-			({ compiled }) =>
-				previewWriteOf(compiled.frontend, flightOf(servableWrite(compiled), codes, noAdvice))
-		)
+				({ compiled }) =>
+					previewWriteOf(compiled.frontend, flightOf(servableWrite(compiled), codes, noAdvice))
+			)
 	)
 }

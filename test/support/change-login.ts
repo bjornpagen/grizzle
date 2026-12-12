@@ -60,7 +60,7 @@ export const changeLoginOrRefused = (
 		),
 		"the base's basis"
 	)
-	const checking = succeeded(artifactsOver(basis, unserved), "the base's artifacts")
+	const checking = succeeded(artifactsOver(basis, unserved, "pinned"), "the base's artifacts")
 	return Result.map(
 		planWorkload(
 			[{ login: ownedLogin, roles: built.roles, workloads: built.workload, artifacts: checking }],
@@ -71,7 +71,7 @@ export const changeLoginOrRefused = (
 		),
 		(planned) => {
 			const artifacts = succeeded(
-				artifactsOver(basis, { kind: "planned", types: planned.plan.params }),
+				artifactsOver(basis, { kind: "planned", types: planned.plan.params }, "pinned"),
 				"the login's artifacts"
 			)
 			return compilingLogin(

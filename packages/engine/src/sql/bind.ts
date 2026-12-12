@@ -61,6 +61,7 @@ import {
 	mapNonEmpty,
 	type NonEmptyReadonlyArray
 } from "@bjornpagen/grizzle-text/base/nonempty"
+import type { KeyCarrier } from "#compiler/core/advice.ts"
 import { nominal } from "#compiler/core/brand.ts"
 import { int8Max } from "#compiler/core/integers.ts"
 import type { LiteralValue, TypeName, TypeRef } from "#compiler/core/literal.ts"
@@ -178,6 +179,7 @@ import {
 	rewrittenInside,
 	sameTypeRef,
 	select,
+	rowCount,
 	subquery,
 	target,
 	targetAs,
@@ -558,6 +560,12 @@ export interface ReadCatalog {
 	 * columnOf): an equality of a value no index holds is a filter (requests.ts holdsEquality).
 	 */
 	readonly namedBase: (type: TypeName) => TypeRef | undefined
+	/**
+	 * What carries the index of a read bound at a walked row in the statements bound over it (core/advice.ts KeyCarrier,
+	 * Binder `#walkedKey`): a served statement's by its installation's PlanAdvice (servedCarrierUnder), an installed
+	 * one's by installedCarrierUnder.
+	 */
+	readonly keyCarrier: KeyCarrier
 }
 
 declare const boundBrand: unique symbol
@@ -1427,6 +1435,30 @@ const columnsRead = (e: Expr, as: (column: ColumnExpr) => Expr | undefined): Exp
 		expr: (x) => (x.kind === "column" ? (as(x) ?? x) : x)
 	}).expr(e)
 
+/**
+ * The columns of `table` a level reads of its read written `written` (Binder `#keyFenced`): those the statement names of
+ * it, `named`, and those its conjuncts still in its level read, `conjuncts`, at any depth of them, each a column of the
+ * table, in name order.
+ */
+const readOf = (
+	table: BindTable,
+	written: string,
+	named: NonEmptyReadonlyArray<string>,
+	conjuncts: ReadonlyArray<Expr>
+): NonEmptyReadonlyArray<string> => {
+	const read = new Set<string>(named)
+	for (const c of conjuncts) {
+		columnsRead(c, (x) => {
+			if (x.table === written && table.columns.has(x.column)) {
+				read.add(x.column)
+			}
+			return undefined
+		})
+	}
+	const [r0, ...rs] = [...read].toSorted(compareStrings)
+	return r0 === undefined ? defect("a read delivering a column at least") : [r0, ...rs]
+}
+
 /** Every name `query` writes a FROM source under, or reads a column of, at any depth of it. */
 const namesIn = (query: OperandSelect): ReadonlySet<string> => {
 	const names = new Set(namedBy((t) => t.select(query)).keys())
@@ -1564,6 +1596,17 @@ type Binding = SideKey & {
 
 /** A binding of a key by its equality with one value (Binding `=`), what a row equality and a tuple id bind. */
 type Equality = Extract<Binding, { readonly op: "=" }>
+
+/**
+ * The walked equalities of a stored read whose index the statement's shape carries (Binder `#walkedKey`): `key`, each
+ * an equality of a column of its own with a column of a walked row, and `order`, the columns of the table's key they
+ * lead, the order its fence walks that key's index in (Binder `#keyFenced`).
+ */
+interface WalkedKey {
+	readonly table: BindTable
+	readonly key: NonEmptyReadonlyArray<Equality>
+	readonly order: NonEmptyReadonlyArray<string>
+}
 
 /**
  * The values a binding reads (Binding), each a value its key is bound by, so the binding is fixed where each is: an
@@ -6434,6 +6477,11 @@ class Binder {
 	 * levels its body makes (Binder `#world`): the rows a derived table after it is judged by (`#rows`).
 	 */
 	readonly #ownRows = new Map<Alias, EntryRows>()
+	/**
+	 * The rows of a relation parameter bound so far (`parameterRows`), the call's list, by their aliases: what a per-key
+	 * test's equalities at the call's values read (`#walkedKey`).
+	 */
+	readonly #listRows = new Set<Alias>()
 	/** The reads bound as a fenced walk (Binder `tableEntry`), by their aliases. */
 	readonly #walks = new Set<Alias>()
 	/**
@@ -7481,6 +7529,9 @@ class Binder {
 			)
 			bound.push(read)
 			this.#rows.set(alias, this.#ownRows.get(alias) ?? rowsOf(read))
+			if (parameterRows(read.source)) {
+				this.#listRows.add(alias)
+			}
 			if (written !== undefined) {
 				here = this.#declared(
 					here,
@@ -8572,6 +8623,24 @@ class Binder {
 			source: read(levelAccess),
 			scan: { kind: "index", ...asked(search), needs }
 		})
+		/** A seek bound at a walked row whose index the statement's shape carries (`#walkedKey`), fenced at that key. */
+		const walkedKey =
+			table === undefined || access.kind !== "seek"
+				? undefined
+				: this.#walkedKey(table, written, access.eq, here)
+		if (table !== undefined && access.kind === "seek" && walkedKey !== undefined) {
+			return this.#keyFenced(
+				source,
+				walkedKey,
+				{ kind: "index", ...asked(searchOf(table, access)), needs },
+				this.#stepOf(entry, ons, self),
+				here,
+				alias,
+				delivers,
+				pools,
+				take
+			)
+		}
 		const bound = ((): {
 			readonly source: FromSource
 			readonly scan: PlanItem<AccessIndexRequest>["scan"]
@@ -8954,6 +9023,126 @@ class Binder {
 	}
 
 	/**
+	 * The equalities of a stored read of `table`, written `written`, that bind it at a walked row, where the statement's
+	 * shape carries its index (core/advice.ts KeyCarrier `shape`): each `=` of a column of its own with a column of
+	 * another stored read's row, a read the binding bound before it at its level or an enclosing one (`#ownRows`), the
+	 * walked key a per-key test reads at; and the key of the table its columns lead (`order`), whose index the read walks
+	 * (Binder `#keyFenced`). Only where another of its equalities reads the call's list (a relation parameter's rows,
+	 * `#listRows`): a per-key test of the list's values, beside which an index of those values (the one a read driven by
+	 * the list asks) competes; nor where no key of the table is led by a column the walked equalities bind, nor where the
+	 * statement's shape does not carry the index.
+	 */
+	#walkedKey(
+		table: BindTable,
+		written: string,
+		bindings: ReadonlyArray<Binding>,
+		here: Env
+	): WalkedKey | undefined {
+		const walked = (qualifier: string): boolean => {
+			const declared = here.relations.get(qualifier)
+			return qualifier !== written && declared !== undefined && this.#ownRows.has(declared.alias)
+		}
+		const key = bindings.filter(
+			(b): b is Equality =>
+				b.op === "=" &&
+				b.kind === "column" &&
+				b.value.kind === "column" &&
+				b.value.table !== undefined &&
+				walked(b.value.table)
+		)
+		const listed = bindings.some((b) =>
+			valuesOf(b).some((v) =>
+				[...freeQualifiersOf(v)].some((q) => {
+					const declared = here.relations.get(q)
+					return declared !== undefined && this.#listRows.has(declared.alias)
+				})
+			)
+		)
+		const columns = new Set(key.map((b) => b.column))
+		const order = table.keys.find(
+			(k): k is NonEmptyReadonlyArray<string> => k[0] !== undefined && columns.has(k[0])
+		)
+		return this.#catalog.keyCarrier === "shape" && isNonEmpty(key) && listed && order !== undefined
+			? { table, key, order }
+			: undefined
+	}
+
+	/**
+	 * A stored read bound at a walked row whose index the statement's shape carries (`#walkedKey`): a derived table of its
+	 * table under the read's alias, delivering each column of the table its level reads of it under its own name (`readOf`), whose
+	 * conditions are its walked equalities alone, read in the order of the key they lead under a LIMIT whose count
+	 * planning cannot read, every other conjunct of the read its level's still. PostgreSQL pushes no condition past the
+	 * LIMIT (allpaths.c subquery_is_pushdown_safe), so the only indexes its scan can plan on are those the walked key's
+	 * columns are in, and the LIMIT makes it plan the read for a tenth of its rows (planner.c preprocess_limit), so a
+	 * scan in no order pays a Sort of every row before its first where the walk of the key's index pays a descent and a
+	 * tenth of the walked key's rows, whatever the statistics state (as `fewKeyWalkOrder`): the read reads the walked
+	 * key's rows, never another's (core/advice.ts KeyCarrier). Its plan is the read's own, `scan`, as the advice that pins
+	 * it states it where the advice carries it, so the index it requests is the read's whatever carries it.
+	 */
+	#keyFenced(
+		source: Extract<FromSource, { readonly kind: "table" }>,
+		walked: WalkedKey,
+		scan: PlanItem<AccessIndexRequest>["scan"],
+		step: Step,
+		here: Env,
+		alias: Alias,
+		needs: ReadonlyArray<string>,
+		pools: ReadonlyArray<ReadonlyArray<Expr>>,
+		take: (conjunct: Expr) => void
+	): BoundEntry {
+		const inner = this.#alias(source.alias)
+		const inside = withRelation(here, source.alias, inner, here.depth + 1, 0)
+		const enclosing = enclosingIn(here)
+		const [k0, ...ks] = mapNonEmpty(walked.key, (b): SeekBinding => {
+			take(b.conjunct)
+			return { column: b.column, condition: this.expr(b.conjunct, inside) }
+		})
+		const walk: OperandSelect = {
+			...operandSelect(
+				core(
+					readOf(walked.table, source.alias, [k0.column, ...needs], pools.flat()).map((c) =>
+						targetAs(col(inner, c), c)
+					),
+					[
+						{
+							kind: "read",
+							table: source.table,
+							alias: inner,
+							access: { kind: "seek", bound: [k0, ...ks] }
+						}
+					],
+					[]
+				)
+			),
+			orderBy: mapNonEmpty(walked.order, (c) => asc(col(inner, c))),
+			limit: rowCount(
+				subquery(writtenSublink, () =>
+					operandSelect(core([target(lit.int(int8Max, types.bigint))], [], []))
+				)
+			)
+		}
+		this.#levels.push({
+			kind: "joins",
+			name: { kind: "named", name: alias },
+			parallelism: this.#parallelism,
+			problem: { kind: "item", item: { alias: inner, scan } },
+			appended: []
+		})
+		return {
+			source: {
+				kind: "derived",
+				query: walk,
+				alias,
+				lateral: walked.key.some((b) => [...freeQualifiersOf(b.value)].some((q) => !enclosing(q)))
+			},
+			step,
+			item: { alias, scan: { kind: "rows" } },
+			method: "nestedLoop",
+			appended: []
+		}
+	}
+
+	/**
 	 * A stored table an earlier item binds, as a probe: its access the one index search its scan makes per driving row
 	 * (Served, `searchOf`), a join key's seek at its bindings, or, past bindings that hold no unique key whole, the range
 	 * of `range` after them, every conjunct it takes moved into it, a `=` binding's as the probe's column, any other into
@@ -8975,6 +9164,59 @@ class Binder {
 		needs: ReadonlyArray<string>,
 		take: (conjunct: Expr) => void
 	): BoundEntry {
+		/**
+		 * A probe at its bindings alone bound at a walked row whose index the statement's shape carries (`#walkedKey`):
+		 * fenced at that key, the rows of the other bindings' values, which drove it, testing the key's rows above it, so
+		 * the key's rows are read once per walked row, never once per driving row.
+		 */
+		const [w0, ...ws] = bindings
+		const walkedKey =
+			past.kind === "bindings" && entry.join !== "left" && w0 !== undefined
+				? this.#walkedKey(table, source.alias, bindings, here)
+				: undefined
+		if (walkedKey !== undefined && w0 !== undefined) {
+			for (const c of entry.join === "on" ? ons.splice(0) : []) {
+				where.push(c)
+			}
+			const keyed = holdsKey(table, new Set(columnsOf(bindings)))
+			const seek: Served = {
+				kind: "seek",
+				eq: [w0, ...ws],
+				use: lookupUse(bindings, keyed, "join key")
+			}
+			/** The partial index the probe asks, as its advised binding asks it (`held`, `predicate` below). */
+			const sought = searchOf(table, seek)
+			const own = accessConjuncts(seek)
+			const rowHeld =
+				keyed || !this.#planning()
+					? []
+					: rowConjuncts(
+							table,
+							source.alias,
+							where,
+							levelClasses([...own, ...where].flatMap(equalitiesIn), new Set([source.alias]))
+						)
+			const rowPredicate = predicateOf(table, source.alias, rowHeld, this.#catalog)
+			return this.#keyFenced(
+				source,
+				walkedKey,
+				{
+					kind: "index",
+					...sought,
+					index:
+						rowPredicate === undefined
+							? sought.index
+							: { ...sought.index, rows: { kind: "partial", predicate: rowPredicate } },
+					needs
+				},
+				{ join: "cross" },
+				here,
+				alias,
+				needs,
+				[where, ons],
+				take
+			)
+		}
 		const written = source.alias
 		const inner = this.#alias(written)
 		const inside = withRelation(here, written, inner, here.depth + 1, 0)

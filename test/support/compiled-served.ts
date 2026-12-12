@@ -71,7 +71,7 @@ const servedPlan = (
 			installBasis(owned, codes, servedReachOf(owned, loginPrograms({ login, owned: ownedLogin }))),
 			"the base's basis"
 		)
-		const checking = succeeded(artifactsOver(basis, unserved), "the base's artifacts")
+		const checking = succeeded(artifactsOver(basis, unserved, "pinned"), "the base's artifacts")
 		const options = { artifacts: checking }
 		const readers = new RoleReaders()
 		const { plan: workload, frontends } = yield* Effect.mapError(
@@ -94,7 +94,7 @@ const servedPlan = (
 			(refused) => planRefusal({ login, owned: ownedLogin }, refused)
 		)
 		const artifacts = yield* Effect.mapError(
-			fromEngine(artifactsOver(basis, { kind: "planned", types: workload.params })),
+			fromEngine(artifactsOver(basis, { kind: "planned", types: workload.params }, "pinned")),
 			atLogin
 		)
 		const named = yield* Effect.mapError(

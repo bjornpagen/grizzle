@@ -9,6 +9,29 @@ relative to the repository root; engine paths are under `packages/engine/src/`.
 
 ### Slower plans and larger SQL
 
+- **KEY-CARRIER-INSTALLED.** Under no plan advice a served statement's read bound at a walked row is fenced at the
+  walked key (core/advice.ts servedCarrierUnder `shape`), but an installed statement's (a routine's, a view's, a
+  judge's) keeps the advised text (installedCarrierUnder `costs`): its text is DDL, which only a migration replaces,
+  and the switch landed served-only for QTI's T1. Such a read in an installed statement may still take an index led by
+  the call's values under a clamped generic plan. To close: installedCarrierUnder `absent` to `shape`, with the
+  migration generate drafts for every installed statement it reshapes.
+- **KEY-CARRIER-RANGE.** The walked-key fence (sql/bind.ts Binder `#walkedKey`) takes a seek and a probe at their
+  bindings, and only where an equality reads the call's list: a per-key read that ranges a column past its equalities
+  (Timeback's metaAll `ge`/`gt`/`le`/`lt` arms, `value >= <clause value>`) keeps every equality in its fence, and so
+  does one whose list is read inside a sublink of its level (metaMatchAll's `kind = $1 AND identifier = <key> AND
+  EXISTS (<clause rows>)`). Under a generic plan whose rows clamp (counted empty), an index led by the kind may still
+  win there. The bound: every per-key read of a stored table, whatever its access, reaches only an index its walked
+  key leads.
+- **KEY-CARRIER-ONE-SHAPE.** Under no plan advice a stored read bound at a walked row reads the walked key's rows alone
+  in an ordered, LIMIT-fenced derived table, its other equalities the level's filter (core/advice.ts KeyCarrier
+  `shape`, sql/bind.ts Binder `#walkedKey`/`#keyFenced`); under pinned advice the read stays one descent of every
+  equality, the advice pinning its index. Two statement texts, one per PlanAdvice. Open: whether one shape serves both
+  (the fenced key-only read under advice too, its plan re-modelled to bind the walked key alone), which costs pinned
+  installations a read of the key's rows (Timeback MetadataString: max 915, p99 32 a key) instead of one descent and
+  changes the index requests, so DDL. Also open: a drafting law that no index of such a read's table holds a walked
+  key's column past its first, a B-tree skip scan's candidate under a fence at that column; Timeback's drafted indexes
+  hold none at e09f6a89, and nothing refuses one.
+
 - **PER-ROW-CTE-SCAN.** A read of a MATERIALIZED CTE in a sublink PostgreSQL runs per row of an enclosing level, at
   an equality of the CTE's column with that row's value, scans the CTE's rows whole at each row, no index reaching
   them: a missed index the binding does not yet refuse. The check (sql/bind.ts, a CTE read by a level whose conjunct

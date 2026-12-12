@@ -411,7 +411,7 @@ const plannedLogins = Effect.fn("plannedLogins")(function* (
 	 * PlannedFacts): its own artifacts' text domains and library functions, and no served parameter type.
 	 */
 	const { artifacts: configuredArtifacts, facts: unservedFacts } = yield* Effect.mapError(
-		fromEngine(plannedArtifacts(basis, unserved)),
+		fromEngine(plannedArtifacts(basis, unserved, schema.planAdvice)),
 		refusedAt("workload")
 	)
 	const options = { artifacts: configuredArtifacts }
@@ -467,7 +467,11 @@ const plannedLogins = Effect.fn("plannedLogins")(function* (
 			fromEngine(
 				Engine.flatMap(levelBasis, (b) =>
 					Engine.map(
-						artifactsOver(b, { kind: "recorded", installed: unservedFacts.params }),
+						artifactsOver(
+							b,
+							{ kind: "recorded", installed: unservedFacts.params },
+							schema.planAdvice
+						),
 						(planning): { readonly basis: PlanBasis; readonly planning: SchemaArtifacts } => ({
 							basis: b,
 							planning
@@ -520,7 +524,7 @@ const plannedLogins = Effect.fn("plannedLogins")(function* (
 	}
 	const params: InstalledSource = { kind: "planned", types: workload.params }
 	const { artifacts: servedArtifacts, facts } = yield* Effect.mapError(
-		fromEngine(plannedArtifacts(basis, params)),
+		fromEngine(plannedArtifacts(basis, params, schema.planAdvice)),
 		refusedAt("workload")
 	)
 	/**
@@ -534,7 +538,8 @@ const plannedLogins = Effect.fn("plannedLogins")(function* (
 			fromEngine(
 				artifactsOver(
 					{ ...level.basis, textDomains: facts.textDomains, library: facts.library },
-					{ kind: "recorded", installed: facts.params }
+					{ kind: "recorded", installed: facts.params },
+					schema.planAdvice
 				)
 			),
 			{

@@ -256,15 +256,14 @@ export const aDraftCollectsItsInstallationsArtifactObjectsOnceHoweverManyLevelsB
 		kills: [
 			{
 				file: "packages/grizzle/src/cli/generate.ts",
-				original:
-					'\t\t\t\t\t\tartifactsOver(b, { kind: "recorded", installed: unservedFacts.params }),\n',
-				replacement: "\t\t\t\t\t\tartifactsOver(b, unserved),\n",
+				original: '\t\t\t\t\t\t\t{ kind: "recorded", installed: unservedFacts.params },\n',
+				replacement: "\t\t\t\t\t\t\tunserved,\n",
 				why: "The artifacts a level's logins are planned over are planned from the level's own law model's objects, as generate planned each level below the configured schema: each level writes its violation queries again to collect them."
 			},
 			{
 				file: "packages/grizzle/src/cli/generate.ts",
-				original: '\t\t\t\t\t{ kind: "recorded", installed: facts.params }\n',
-				replacement: "\t\t\t\t\tparams\n",
+				original: '\t\t\t\t\t{ kind: "recorded", installed: facts.params },\n',
+				replacement: "\t\t\t\t\tparams,\n",
 				why: "The artifacts a level's logins are served over are planned from the level's own law model's objects, as generate planned each level below the configured schema: each level writes its violation queries again to collect them."
 			},
 			{

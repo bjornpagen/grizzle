@@ -61,6 +61,7 @@ import {
 	type WorldStem,
 	type RoleName
 } from "#compiler/plan/common.ts"
+import type { PlanAdvice } from "#compiler/plan/common.ts"
 import {
 	type CompiledRead,
 	type ReadTemplate,
@@ -183,8 +184,9 @@ export const builtLogin = (value: unknown): BuiltLogin | undefined => {
  */
 export const artifactsOver = <S extends ParamSource>(
 	basis: PlanBasis,
-	params: S
-): Engine.Result<RealityArtifacts<S>, CompileError> => baseArtifacts(basis, params)
+	params: S,
+	planAdvice: PlanAdvice
+): Engine.Result<RealityArtifacts<S>, CompileError> => baseArtifacts(basis, params, planAdvice)
 
 /**
  * The plan's basis of a login's base (physical/install/plan.ts PlanBasis), its law model compiled under the
@@ -246,12 +248,13 @@ export const artifactsUnder = (
 	base: Owned,
 	codes: Codebook,
 	derived: CompileFacts & Pick<PlannedFacts, "params">,
-	reading: RealityReading
+	reading: RealityReading,
+	planAdvice: PlanAdvice
 ): Engine.Result<RealityArtifacts<InstalledSource>, CompileError> =>
 	Engine.flatMap(
 		basisUnder(base, codes, derived, reading),
 		(basis): Engine.Result<RealityArtifacts<InstalledSource>, CompileError> =>
-			artifactsOver(basis, { kind: "recorded", installed: derived.params })
+			artifactsOver(basis, { kind: "recorded", installed: derived.params }, planAdvice)
 	)
 
 /** A login owned over its base's Owned, which its roles are held to (login(...) held a built login's). */

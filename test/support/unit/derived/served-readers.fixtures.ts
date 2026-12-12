@@ -448,7 +448,13 @@ export const holdingsStated = (
 	const generatedBasis = succeeded(installBasis(owned, codes, reach), "generate's basis")
 	const generated = holdingIn(generatedBasis.model.checked)
 	const recorded = succeeded(
-		artifactsUnder(owned, codes, decoded.derived, recordedReading(decoded.derived, reach.imports)),
+		artifactsUnder(
+			owned,
+			codes,
+			decoded.derived,
+			recordedReading(decoded.derived, reach.imports),
+			decoded.planAdvice
+		),
 		"the login's artifacts from the snapshot alone"
 	)
 	assert.deepEqual(

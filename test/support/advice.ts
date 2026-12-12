@@ -63,6 +63,7 @@ import { Array as Arr, Data, Effect, Option, Record as Rec, Result, String as St
 import { fromEngine } from "#adapter/engine.ts"
 import type { PageRuntime } from "#adapter/page/template.ts"
 import { compiledPageTemplateFor, roleLocks } from "#adapter/served/forms.ts"
+import type { RoleContext } from "#adapter/served/role.ts"
 import {
 	admittedText,
 	explain,
@@ -120,7 +121,11 @@ import type { Installed } from "#test/support/install-migrate.ts"
 import { renamed } from "#test/support/installed.ts"
 import type { SqlError } from "#test/support/pg.ts"
 import { lawPlanOf } from "#test/support/planner.ts"
-import { type RoleSetupError, servedRoleContext } from "#test/support/served-role.ts"
+import {
+	type RoleSetupError,
+	servedRoleContext,
+	unadvisedRoleContext
+} from "#test/support/served-role.ts"
 import { beginReadCommitted } from "#test/support/substrate/session.ts"
 import type { CaseConnection } from "#test/support/substrate/substrate.ts"
 import { fullWorld } from "#test/support/worlds.ts"
@@ -1472,8 +1477,16 @@ export const servedRead = (
 	query: unknown,
 	label: string
 ): Effect.Effect<ServedRead, CompileError | RoleSetupError> =>
+	readIn(servedRoleContext(installed, role), query, label)
+
+/** `query` read through the role context `contexted` (`servedRead`), its flight labelled `label`. */
+const readIn = (
+	contexted: Effect.Effect<RoleContext, CompileError | RoleSetupError>,
+	query: unknown,
+	label: string
+): Effect.Effect<ServedRead, CompileError | RoleSetupError> =>
 	Effect.gen(function* () {
-		const context = yield* servedRoleContext(installed, role)
+		const context = yield* contexted
 		const input = yield* fromEngine(queryInput(query))
 		const { compiled } = yield* fromEngine(
 			context.compile(input, {
@@ -1601,8 +1614,28 @@ export const servedPageRead = (
 	query: unknown,
 	label: string
 ): Effect.Effect<ServedPageRead, CompileError | RoleSetupError> =>
+	pageIn(servedRoleContext(installed, role), query, label)
+
+/**
+ * `query`, an ordered query, paged as a served Db of `role` over `installed` pages it where the installation's plan
+ * advice is `absent` (served-role.ts unadvisedRoleContext): each window's statement whose shape alone carries its plan.
+ */
+export const unadvisedPageRead = (
+	installed: Installed,
+	role: AnyLoginRole,
+	query: unknown,
+	label: string
+): Effect.Effect<ServedPageRead, CompileError | RoleSetupError> =>
+	pageIn(unadvisedRoleContext(installed, role), query, label)
+
+/** `query` paged through the role context `contexted` (`servedPageRead`), its flight labelled `label`. */
+const pageIn = (
+	contexted: Effect.Effect<RoleContext, CompileError | RoleSetupError>,
+	query: unknown,
+	label: string
+): Effect.Effect<ServedPageRead, CompileError | RoleSetupError> =>
 	Effect.gen(function* () {
-		const context = yield* servedRoleContext(installed, role)
+		const context = yield* contexted
 		const input = yield* fromEngine(queryInput(query))
 		const { compiled, artifacts } = yield* fromEngine(
 			context.compile(input, {

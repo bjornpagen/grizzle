@@ -334,7 +334,7 @@ export const servedReads = (c: ServedCase): Result.Result<ReadonlyArray<string>,
 		Result.flatMap(
 			installBasis(owned, firstCodebook(rostersOf(owned)), everyDerivedServed(owned, served)),
 			(basis) =>
-				Result.flatMap(baseArtifacts(basis, unserved), (artifacts) =>
+				Result.flatMap(baseArtifacts(basis, unserved, "pinned"), (artifacts) =>
 					c.program === "read"
 						? readOf(schemaValue, program, artifacts)
 						: writeOf(program, artifacts)

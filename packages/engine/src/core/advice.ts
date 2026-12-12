@@ -36,6 +36,12 @@ export const planAdvices = ["pinned", "absent"] as const
 export const parsePlanAdvice = (value: unknown): PlanAdvice | undefined =>
 	planAdvices.find((m) => m === value)
 
+/**
+ * The PlanAdvice a compile that serves no installation states its statements under: a program lowered to be read
+ * (program/describe.ts lowerQuery), never sent, as the installation grizzle assumes, one that loads pg_plan_advice.
+ */
+export const assumedAdvice: PlanAdvice = "pinned"
+
 /** A routine installed under no plan advice, its installation's `absent` (PlanAdvice): it states no SET clause of it. */
 export interface Unadvised {
 	readonly kind: "unadvised"
@@ -61,3 +67,47 @@ export const routineAdviceUnder: { readonly [M in PlanAdvice]: (advice: Advice) 
 		pinned: (advice) => advice,
 		absent: () => unadvised
 	}
+
+/**
+ * What carries the index a read bound at a walked row reads (sql/bind.ts Binder `#walkedKey`): a stored read some of whose
+ * equalities bind it at a column of another stored read's row (the walked key a per-key test reads at, Timeback's
+ * MetadataString at its LiveEntry's identifier) beside equalities at the rows of a list its call passes (a clause row's
+ * column), the per-key test of the list an index of the list's values (one a read the list drives asks) competes with:
+ *
+ * - `advice`: the advice the installation plans every statement under pins the read's index, so its every equality is
+ *   one condition of its scan, the read's one descent;
+ * - `shape`: nothing pins it, and PostgreSQL ranks the indexes its conditions reach by their costs alone. A generic plan
+ *   clamps each index's rows to one wherever its equalities' selectivities multiply below a row (selfuncs.c
+ *   genericcostestimate `numIndexTuples`), and past the clamp an index pays a cpu_operator_cost for each condition it
+ *   binds and a descent for each level of its tree (btcostestimate), so the index that binds fewest of them wins: one
+ *   led by the call's values, the walked key a filter, read at every row of those values for each walked row
+ *   (Timeback's metaAll at e09f6a89: 2,455 keys, 4.2M buffers, 10 s). So the statement's shape carries it: the walked
+ *   equalities alone inside the read's fence, every other its level's filter of the rows the fence delivers, and only
+ *   an index the walked key's columns are in has a condition to plan on: the read reads the walked key's rows, never
+ *   another's. It reads every row at the walked columns, of every value of the columns the call's values bind (every
+ *   kind and change of a Timeback key's strings: 915 at most, 32 at p99, 4 at the median over its 3.64M identifiers on
+ *   2026-12-12), where the advice's one descent reads the matching rows alone;
+ * - `costs`: nothing pins it and its text stays as the advice's binding states it: an installed statement of an
+ *   installation of no advice (a routine's, a view's, a judge's), whose text is the installation's DDL, which only a
+ *   migration replaces, so its shape changes with the migration that carries every installed statement to it
+ *   (KEY-CARRIER-INSTALLED in docs/open-work.md).
+ */
+export type KeyCarrier = "advice" | "shape" | "costs"
+
+/**
+ * The KeyCarrier of a served statement, under each PlanAdvice: the advice where it is `pinned`, the statement's shape
+ * where it is `absent`.
+ */
+export const servedCarrierUnder: { readonly [M in PlanAdvice]: KeyCarrier } = {
+	pinned: "advice",
+	absent: "shape"
+}
+
+/**
+ * The KeyCarrier of an installed statement, under each PlanAdvice: the advice where it is `pinned`, PostgreSQL's costs
+ * where it is `absent`.
+ */
+export const installedCarrierUnder: { readonly [M in PlanAdvice]: KeyCarrier } = {
+	pinned: "advice",
+	absent: "costs"
+}

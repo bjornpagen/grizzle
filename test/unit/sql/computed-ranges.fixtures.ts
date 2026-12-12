@@ -98,7 +98,8 @@ export const catalog: ReadCatalog = {
 	fired: () => undefined,
 	domainContains: () => false,
 	installed: new Set(["app"]),
-	namedBase: () => undefined
+	namedBase: () => undefined,
+	keyCarrier: "advice"
 }
 
 /**

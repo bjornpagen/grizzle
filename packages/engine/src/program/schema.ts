@@ -6,6 +6,7 @@ import {
 	type RealityWorld,
 	type RoleWorld
 } from "#compiler/analysis/schema.ts"
+import { type PlanAdvice, servedCarrierUnder } from "#compiler/core/advice.ts"
 import { catchCompileError, settled } from "#compiler/core/canonical.ts"
 import { CompileError } from "#compiler/core/errors.ts"
 import { type HeldName, identifierOf } from "#compiler/core/identity.ts"
@@ -178,6 +179,11 @@ interface SchemaArtifactOptions {
 	 * literal and bit(n) width the artifacts hold reads them.
 	 */
 	readonly codes: Codebook
+	/**
+	 * The plan advice of the installation its statements are served under (core/advice.ts PlanAdvice), which decides
+	 * what carries a read's index (core/advice.ts servedCarrierUnder).
+	 */
+	readonly planAdvice: PlanAdvice
 }
 
 /**
@@ -286,7 +292,9 @@ export const schemaArtifacts = (
 	options: SchemaArtifactOptions
 ): Result.Result<SchemaArtifacts, CompileError> => {
 	const over = (model: LawModel) =>
-		Result.flatMap(basisOf(model, options.codes), (basis) => baseArtifacts(basis, unserved))
+		Result.flatMap(basisOf(model, options.codes), (basis) =>
+			baseArtifacts(basis, unserved, options.planAdvice)
+		)
 	switch (schema.kind) {
 		case "built":
 			return Result.flatMap(builtLawModel(schema), over)
@@ -330,7 +338,8 @@ export interface PlannedFacts {
  */
 export const plannedArtifacts = <S extends ParamSource>(
 	basis: PlanBasis,
-	params: S
+	params: S,
+	planAdvice: PlanAdvice
 ): Result.Result<
 	{ readonly artifacts: RealityArtifacts<S>; readonly facts: PlannedFacts },
 	CompileError
@@ -349,7 +358,11 @@ export const plannedArtifacts = <S extends ParamSource>(
 			constraintLaws: plan.constraintLaws,
 			theoryLaws: plan.theoryLaws,
 			described: plan.described,
-			catalog: servedCatalog(lawCatalog(basis.model, plan.names), [])
+			catalog: servedCatalog(
+				lawCatalog(basis.model, plan.names),
+				[],
+				servedCarrierUnder[planAdvice]
+			)
 		}
 		return {
 			artifacts,
@@ -365,9 +378,10 @@ export const plannedArtifacts = <S extends ParamSource>(
  * (plannedArtifacts). */
 export const baseArtifacts = <S extends ParamSource>(
 	basis: PlanBasis,
-	params: S
+	params: S,
+	planAdvice: PlanAdvice
 ): Result.Result<RealityArtifacts<S>, CompileError> =>
-	Result.map(plannedArtifacts(basis, params), (planned) => planned.artifacts)
+	Result.map(plannedArtifacts(basis, params, planAdvice), (planned) => planned.artifacts)
 
 const reality: RealityArtifactsWorld = Object.freeze({ kind: "reality" })
 
@@ -407,7 +421,8 @@ export const roleArtifacts = <S extends ParamSource>(
 		world: { kind: "role", named, checked: read.value.checked, names, views: views.value },
 		catalog: servedCatalog(
 			base.catalog.law,
-			views.value.map((v) => v.binding)
+			views.value.map((v) => v.binding),
+			base.catalog.keyCarrier
 		)
 	}
 	return Result.ok(artifacts)

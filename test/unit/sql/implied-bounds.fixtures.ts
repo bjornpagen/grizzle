@@ -71,7 +71,8 @@ export const catalog: ReadCatalog = {
 	fired: () => undefined,
 	domainContains: () => false,
 	installed: new Set(["app"]),
-	namedBase: () => undefined
+	namedBase: () => undefined,
+	keyCarrier: "advice"
 }
 
 /** How the read's conditions bound R's x, each only through the relation read after R. */

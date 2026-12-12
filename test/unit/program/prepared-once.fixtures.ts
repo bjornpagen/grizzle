@@ -156,7 +156,7 @@ export const footprintsLoginOf = (drawn: NonEmptyReadonlyArray<ReadonlyArray<Pro
 	)
 	return {
 		built,
-		artifacts: succeeded(artifactsOver(basis, unserved), "the base's artifacts"),
+		artifacts: succeeded(artifactsOver(basis, unserved, "pinned"), "the base's artifacts"),
 		owned: succeeded(ownLoginOver(built, owned), "the login over its base")
 	}
 }

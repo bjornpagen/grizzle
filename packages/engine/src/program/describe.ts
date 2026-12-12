@@ -1,4 +1,5 @@
 import * as Result from "@bjornpagen/grizzle-text/base/result"
+import { assumedAdvice } from "#compiler/core/advice.ts"
 import { type Json, orThrow } from "#compiler/core/canonical.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
 import { noClock, transactionClock } from "#compiler/ir/clock.ts"
@@ -58,7 +59,8 @@ export const lowerQuery = (query: unknown): Result.Result<LoweredProgram, Compil
 		return owned
 	}
 	const artifacts = schemaArtifacts(choice.value.schema, {
-		codes: firstCodebook(rostersOf(owned.value))
+		codes: firstCodebook(rostersOf(owned.value)),
+		planAdvice: assumedAdvice
 	})
 	if (!artifacts.ok) {
 		return artifacts

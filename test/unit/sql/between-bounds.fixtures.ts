@@ -81,7 +81,8 @@ export const catalog: ReadCatalog = {
 	fired: () => undefined,
 	domainContains: () => false,
 	installed: new Set(["app"]),
-	namedBase: () => undefined
+	namedBase: () => undefined,
+	keyCarrier: "advice"
 }
 
 /** Where each bound of the BETWEEN is read from: a parameter, bound before R is read, or a column of S, read after R. */

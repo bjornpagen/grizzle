@@ -79,7 +79,8 @@ export const artifactsOf = (drawn: DrawnSchema): SchemaArtifacts =>
 		schemaArtifacts(succeeded(parseSchemaInput(drawn.laws.schema)), {
 			codes: drawn.laws.codes(
 				succeeded(own(defined(schemaDescOf(drawn.laws.schema), "the extended schema is built")))
-			)
+			),
+			planAdvice: "pinned"
 		})
 	)
 

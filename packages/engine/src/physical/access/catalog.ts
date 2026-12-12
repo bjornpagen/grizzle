@@ -22,6 +22,7 @@
  */
 import { defect } from "@bjornpagen/grizzle-text/base/invariant"
 import { guarantees } from "#compiler/check/refinement/index.ts"
+import { installedCarrierUnder, type KeyCarrier } from "#compiler/core/advice.ts"
 import type { FieldName } from "#compiler/core/field-name.ts"
 import { identifierOf, identity } from "#compiler/core/identity.ts"
 import { int2Max, int2Min, int4Max, int4Min, int8Max, int8Min } from "#compiler/core/integers.ts"
@@ -461,7 +462,8 @@ const catalogOver = (
 	law: LawCatalog,
 	worlds: ReadonlyArray<WorldBinding>,
 	apart: (key: NameKey, tables: ReadonlyMap<NameKey, BindTable>) => boolean,
-	fired: ReadCatalog["fired"]
+	fired: ReadCatalog["fired"],
+	keyCarrier: KeyCarrier
 ): ReadCatalog => {
 	const world = new Map<NameKey, BindView>(
 		worlds.map((view) => [nameKey(view.name), { kind: "world", view }] as const)
@@ -481,7 +483,8 @@ const catalogOver = (
 			)
 		},
 		installed: law.installed,
-		namedBase: (type) => law.bases.get(typeNameKey(type))
+		namedBase: (type) => law.bases.get(typeNameKey(type)),
+		keyCarrier
 	}
 }
 
@@ -660,7 +663,8 @@ export const installCatalog = (b: InstallBuilder): ReadCatalog => {
 		]),
 		[],
 		(key) => views.has(key),
-		(fn) => fired.get(fn)
+		(fn) => fired.get(fn),
+		installedCarrierUnder[b.settings.planAdvice]
 	)
 }
 
@@ -688,7 +692,8 @@ export interface ServedCatalog extends ReadCatalog {
  */
 export const servedCatalog = (
 	law: LawCatalog,
-	worlds: ReadonlyArray<WorldBinding>
+	worlds: ReadonlyArray<WorldBinding>,
+	keyCarrier: KeyCarrier
 ): ServedCatalog => ({
 	...catalogOver(
 		law,
@@ -697,7 +702,8 @@ export const servedCatalog = (
 			const schema = key.slice(0, key.indexOf("\u0000"))
 			return !tables.has(key) && !noViews.has(schema) && !law.wholeSchemas.has(schema)
 		},
-		() => undefined
+		() => undefined,
+		keyCarrier
 	),
 	law
 })

@@ -66,7 +66,8 @@ export const catalog: ReadCatalog = {
 	fired: () => undefined,
 	domainContains: () => false,
 	installed: new Set(["app"]),
-	namedBase: () => undefined
+	namedBase: () => undefined,
+	keyCarrier: "advice"
 }
 
 /** The comparisons the binding folds of constants (sql/bind.ts Comparison). */

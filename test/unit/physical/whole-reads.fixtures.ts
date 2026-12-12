@@ -161,7 +161,7 @@ export const installedAndRead = (
 	const artifacts = succeeded(
 		Result.flatMap(
 			installBasis(login.base, codes, everyDerivedServed(login.base, levelServed)),
-			(basis) => baseArtifacts(basis, unserved)
+			(basis) => baseArtifacts(basis, unserved, "pinned")
 		),
 		"the level's artifacts"
 	)

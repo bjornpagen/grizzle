@@ -86,6 +86,27 @@ export const servedRoleContext = (
 	installed: Installed,
 	role: AnyLoginRole
 ): Effect.Effect<RoleContext, CompileError | RoleSetupError> =>
+	roleContextOver(role, snapshotValue(installed.snapshot, installed.installation))
+
+/**
+ * `role` as the one compile `grizzle generate` commits reads it (`servedRoleContext`) where the installation's plan
+ * advice is `absent` (core/advice.ts PlanAdvice): the snapshot `installed` reached stating no advice, so every
+ * statement's shape carries its plan (core/advice.ts servedCarrierUnder), as PlanetScale's installations serve it.
+ */
+export const unadvisedRoleContext = (
+	installed: Installed,
+	role: AnyLoginRole
+): Effect.Effect<RoleContext, CompileError | RoleSetupError> =>
+	roleContextOver(
+		role,
+		snapshotValue({ ...installed.snapshot, planAdvice: "absent" }, installed.installation)
+	)
+
+/** `role` compiled as `servedRoleContext` compiles it, over the snapshot.json `snapshot`. */
+const roleContextOver = (
+	role: AnyLoginRole,
+	snapshot: { readonly fingerprint: string }
+): Effect.Effect<RoleContext, CompileError | RoleSetupError> =>
 	Effect.gen(function* () {
 		const login = builtLogin(role.login)
 		if (login === undefined) {
@@ -94,11 +115,7 @@ export const servedRoleContext = (
 		const base = yield* fromEngine(login.base.content.owned())
 		const owned = yield* fromEngine(ownLoginOver(login, base))
 		const compiled = yield* Effect.mapError(
-			snapshotCompiled(
-				{ login: { ...login, workload: [] }, owned },
-				snapshotValue(installed.snapshot, installed.installation),
-				transactionClock
-			),
+			snapshotCompiled({ login: { ...login, workload: [] }, owned }, snapshot, transactionClock),
 			(refused) =>
 				isCompileError(refused.error)
 					? refused.error

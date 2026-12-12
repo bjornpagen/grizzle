@@ -70,7 +70,8 @@ export const aliasCatalog: ReadCatalog = {
 	fired: () => undefined,
 	domainContains: () => false,
 	installed: new Set([aliasSchema]),
-	namedBase: () => undefined
+	namedBase: () => undefined,
+	keyCarrier: "advice"
 }
 
 /** The DDL of the two tables, each keyed by k. */

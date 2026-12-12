@@ -490,7 +490,8 @@ const tablesOnly: ReadCatalog = {
 	domainContains: (sup, sub) =>
 		(sameTypeRef(sub, eDomain) || sameTypeRef(sub, eOther)) && sameTypeRef(sup, sub),
 	installed: new Set(["app"]),
-	namedBase
+	namedBase,
+	keyCarrier: "advice"
 }
 
 /** A world view's definition over T, every row's a and b, and its body bound under its view scope, the first. */
@@ -536,7 +537,8 @@ export const catalog: ReadCatalog = {
 	fired: () => undefined,
 	domainContains: tablesOnly.domainContains,
 	installed: tablesOnly.installed,
-	namedBase
+	namedBase,
+	keyCarrier: tablesOnly.keyCarrier
 }
 
 /** A session's context, one claim `sub` delivered as `c1`, read as `x`, its claims document's row written `m`. */

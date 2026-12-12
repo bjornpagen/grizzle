@@ -192,7 +192,7 @@ export const policedLoginOf = ({ filter, write }: Drawn) => {
 		installBasis(owned, firstCodebook(rostersOf(owned)), noServedReach),
 		"the base's basis"
 	)
-	const checking = succeeded(artifactsOver(basis, unserved), "the base's artifacts")
+	const checking = succeeded(artifactsOver(basis, unserved, "pinned"), "the base's artifacts")
 	const ownedLogin = succeeded(ownLoginOver(built, owned), "the login over its base")
 	const planned = succeeded(
 		planWorkload(
@@ -205,7 +205,7 @@ export const policedLoginOf = ({ filter, write }: Drawn) => {
 		"the login's workload plan"
 	)
 	const artifacts = succeeded(
-		artifactsOver(basis, { kind: "planned", types: planned.plan.params }),
+		artifactsOver(basis, { kind: "planned", types: planned.plan.params }, "pinned"),
 		"the login's artifacts"
 	)
 	return compilingLogin(

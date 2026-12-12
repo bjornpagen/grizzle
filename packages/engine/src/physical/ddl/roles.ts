@@ -23,6 +23,7 @@ import {
 } from "#compiler/analysis/schema.ts"
 import { withGenerationInputs } from "#compiler/analysis/theory/fill.ts"
 import { hnswPolicy } from "#compiler/check/approximate/policy.ts"
+import { installedCarrierUnder } from "#compiler/core/advice.ts"
 import { canonicalEquals, catchRefusal, refuse, unwrap } from "#compiler/core/canonical.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
 import {
@@ -2334,7 +2335,11 @@ export const addWorlds = (
 	const logins = [...checkedLogins].toSorted((x, y) => compareStrings(x.login.name, y.login.name))
 	const cx = worldsContext(b)
 	/** Reality's catalog, which a role's world views not handed over are computed over (`worldViews`), walked once. */
-	const reality = servedCatalog(lawCatalog(b.model, b.names), [])
+	const reality = servedCatalog(
+		lawCatalog(b.model, b.names),
+		[],
+		installedCarrierUnder[b.settings.planAdvice]
+	)
 	const whole = addWholeViews(
 		b,
 		logins.flatMap((l) => l.roles)

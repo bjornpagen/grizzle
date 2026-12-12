@@ -359,7 +359,8 @@ export const snapshotCompiler = (input: ServedInput, snapshot: unknown): Snapsho
 				input.owned.base,
 				served.codes,
 				served.derived,
-				recordedReading(served.derived, imports)
+				recordedReading(served.derived, imports),
+				served.planAdvice
 			),
 			(artifacts) => ({
 				artifacts,

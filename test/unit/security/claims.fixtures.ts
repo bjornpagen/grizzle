@@ -38,7 +38,8 @@ export const memberContexts: ReadonlyArray<TypedContext> = (() => {
 		throw new Error("the member role did not parse as a role")
 	}
 	const artifacts = schemaArtifacts(input.value, {
-		codes: firstCodebook(rostersOf(succeeded(ownInput(input.value), "the member role's base")))
+		codes: firstCodebook(rostersOf(succeeded(ownInput(input.value), "the member role's base"))),
+		planAdvice: "pinned"
 	})
 	if (!artifacts.ok) {
 		throw new Error(`the member role did not compile: ${artifacts.error.message}`)
