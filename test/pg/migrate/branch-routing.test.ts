@@ -42,6 +42,7 @@ import pgDriver from "pg"
 import { startupUserFor } from "#adapter/connection/routing.ts"
 import { migrationSession } from "#adapter/migrate/session.ts"
 import type { LoginSignIn } from "#adapter/types/config.ts"
+import { controlTexts } from "#adapter/wire/batch.ts"
 import { connectSession } from "#adapter/wire/session.ts"
 import type { AnyLogin } from "#compiler/plan/common.ts"
 import { servedSession } from "#compiler/program/session.ts"
@@ -194,7 +195,7 @@ export const aBranchRoutedConnectionNamesItsRoleWithTheBranchInItsStartupAndEver
 								desk.role
 							)
 							const refused = yield* Effect.flip(
-								connectSession({ ...connection, controls: servedSession })
+								connectSession({ ...connection, controls: controlTexts(servedSession) })
 							)
 							assert.ok(
 								refused._tag === "StartupRefused" && refused.error.sqlstate === "28000",

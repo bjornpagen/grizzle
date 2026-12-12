@@ -2,7 +2,12 @@ import { appendAll } from "@bjornpagen/grizzle-text/base/array"
 import { Array as Arr, Effect } from "effect"
 import { Pool } from "pg"
 import type { ServerError } from "#adapter/errors/failures.ts"
-import { type BatchOutcome, type FramedStatement, parsedText } from "#adapter/wire/batch.ts"
+import {
+	type BatchOutcome,
+	type FramedStatement,
+	parsedText,
+	controlTexts
+} from "#adapter/wire/batch.ts"
 import type { SessionPool } from "#adapter/wire/pool.ts"
 import {
 	type Answer,
@@ -568,7 +573,7 @@ export const scriptedSession = (script: Script, options: ScriptedOptions): Scrip
 	return {
 		role: scriptedRole,
 		secret: scriptedSecret,
-		controls: servedSession,
+		controls: controlTexts(servedSession),
 		flightMaxBytes: flightMaxBytes,
 		messageMaxBytes: messageMaxBytes,
 		cancel,

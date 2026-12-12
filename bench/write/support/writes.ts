@@ -22,7 +22,7 @@ import { builtLogin, ownLoginOver } from "#adapter/served/login.ts"
 import type { RoleContext } from "#adapter/served/role.ts"
 import { oneShotStatement, parsedText, transactionFrameClock } from "#adapter/wire/batch.ts"
 import { leaseRefused, type SessionPool } from "#adapter/wire/pool.ts"
-import { type Answer, controlText, type WireQuery, type Session } from "#adapter/wire/session.ts"
+import { type Answer, ofControl, type WireQuery, type Session } from "#adapter/wire/session.ts"
 import { type Summary, summarize } from "#bench/cold/stats.ts"
 import {
 	explain,
@@ -594,7 +594,7 @@ export interface SentProgramStatement {
 
 /** The text a query of `session`'s pipeline sends: a control's, else its statement's (wire/batch.ts parsedText). */
 const textOf = (session: Session, query: WireQuery): string =>
-	query._tag === "control" ? controlText(session.controls, query.control) : parsedText(query)
+	query._tag === "control" ? ofControl(session.controls, query.control).text : parsedText(query)
 
 /**
  * One statement inside the session's open transaction, as a probe sends it: a pipeline of that one unnamed statement,

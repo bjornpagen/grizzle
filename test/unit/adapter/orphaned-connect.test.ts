@@ -21,6 +21,7 @@ import { element, finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Effect, Exit, Fiber, Formatter } from "effect"
 import pgDriver from "pg"
+import { controlTexts } from "#adapter/wire/batch.ts"
 import { makePool } from "#adapter/wire/pool.ts"
 import { servedSession } from "#compiler/program/session.ts"
 import { leaseOf } from "#test/support/deadline.ts"
@@ -61,7 +62,8 @@ export const aLeaseThatLeavesWhileItsAttemptConnectsCutsTheConnectionAndItsPermi
 							},
 							"fake"
 						),
-						session: servedSession,
+						startup: servedSession.startup,
+						controls: controlTexts(servedSession),
 						bounds: { kind: "kept", max },
 						seal: scriptedSeal
 					})
@@ -143,7 +145,8 @@ export const aSessionHandedToALeaseThatLeftIsClosedNeverKeptIdle = property.exha
 						},
 						"fake"
 					),
-					session: servedSession,
+					startup: servedSession.startup,
+					controls: controlTexts(servedSession),
 					bounds: kind === "kept" ? { kind, max: 1 } : { kind, attach: () => undefined },
 					seal: scriptedSeal
 				})

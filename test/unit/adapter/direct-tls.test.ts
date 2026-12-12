@@ -55,6 +55,7 @@ import {
 } from "#adapter/errors/failures.ts"
 import type { AttachedPool, PgSocket } from "#adapter/types/driver.ts"
 import type { ConnectionCredential, DbConnection } from "#adapter/types/layer.ts"
+import { controlTexts } from "#adapter/wire/batch.ts"
 import { makePool } from "#adapter/wire/pool.ts"
 import { connectSession, destroyWire, type Session, sessionClient } from "#adapter/wire/session.ts"
 import { servedSession } from "#compiler/program/session.ts"
@@ -106,7 +107,10 @@ const sessionOver = (
 		database,
 		roleSpace: { kind: "stems" }
 	}
-	return connectSession({ ...parsedConnection(connection, role), controls: servedSession })
+	return connectSession({
+		...parsedConnection(connection, role),
+		controls: controlTexts(servedSession)
+	})
 }
 
 /** The typed failure an exit ended with, or none. */
@@ -224,7 +228,7 @@ export const aConnectionResetDuringItsTlsHandshakeIsRefusedAsTheSocketsFailureNe
 								},
 								role
 							),
-							controls: servedSession
+							controls: controlTexts(servedSession)
 						}).pipe(Effect.scoped, Effect.exit)
 						const failure = failureOf(exit)
 						assert.ok(
@@ -435,7 +439,7 @@ export const aBearerConnectionFetchesItsTokenBeforeItsSocketConnects = property.
 					}
 					const exit = yield* connectSession({
 						...parsedConnection(connection, role),
-						controls: servedSession
+						controls: controlTexts(servedSession)
 					}).pipe(Effect.scoped, Effect.exit)
 					yield* server.allClosed
 					assert.ok(Exit.isSuccess(exit), "the token signs in")
@@ -569,7 +573,7 @@ export const aBearerConnectionsPasswordFunctionThatPgHoldsRefusesAndNeverYieldsI
 					const Client = sessionClient(
 						{
 							...parsedConnection(connection, role),
-							controls: servedSession,
+							controls: controlTexts(servedSession),
 							startup: { kind: "owner" }
 						},
 						{ current: services, own: services },
@@ -675,7 +679,8 @@ export const aClosingPoolIsAttachedAndClosesItsIdleSessionsAtItsServersReapWindo
 								: { kind: "kept" as const, max: 2 }
 						const pool = yield* makePool({
 							connection,
-							session: servedSession,
+							startup: servedSession.startup,
+							controls: controlTexts(servedSession),
 							bounds,
 							seal: scriptedSeal
 						})

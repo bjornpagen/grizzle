@@ -23,6 +23,7 @@ import { type Case, property } from "@bjornpagen/testing/property"
 import { Cause, Effect, Exit, Fiber } from "effect"
 import pgDriver from "pg"
 import { openMigrationSession } from "#adapter/migrate/session.ts"
+import { controlTexts } from "#adapter/wire/batch.ts"
 import { makePool } from "#adapter/wire/pool.ts"
 import { servedSession } from "#compiler/program/session.ts"
 import { leaseOf } from "#test/support/deadline.ts"
@@ -62,7 +63,8 @@ const attemptOver = (server: FakeServer, path: Path): Effect.Effect<void, string
 		case "a Db's lease":
 			return makePool({
 				connection,
-				session: servedSession,
+				startup: servedSession.startup,
+				controls: controlTexts(servedSession),
 				bounds: { kind: "kept", max: 1 },
 				seal: scriptedSeal
 			}).pipe(

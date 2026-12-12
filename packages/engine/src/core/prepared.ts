@@ -12,6 +12,8 @@
  * the database by. It is ASCII and shorter than PostgreSQL's NAMEDATALEN, which a prepared statement's name is keyed
  * by, whole.
  */
+import { utf8Length } from "@bjornpagen/grizzle-text/utf8"
+
 import { nominal } from "#compiler/core/brand.ts"
 import { sha256Base32, sha256Base32Chars } from "#compiler/core/sha256.ts"
 import { wellFormed } from "#compiler/core/text.ts"
@@ -28,10 +30,17 @@ export type StatementName = string & { readonly [statementNameBrand]: true }
  */
 export type PlaceholderTypes = ReadonlyArray<string>
 
-/** A served statement's text, of the type `Text`, its name (see the header), and its placeholders' types. */
+/**
+ * A served statement's text, of the type `Text`, its name (see the header), its placeholders' types, and `sqlBytes`, its
+ * text's UTF-8 length, counted once where it is named, so a flight's Parse is measured at every call without reading
+ * its text (adapter/wire/batch.ts parseLength). `prepared` is its one maker, which derives the name and the length from
+ * the text; a served file holds each as `prepared` made it, a plain object, as every served value is, read back as it
+ * is (the header).
+ */
 export interface Prepared<Text extends string> {
 	readonly name: StatementName
 	readonly sql: Text
+	readonly sqlBytes: number
 	readonly types: PlaceholderTypes
 }
 
@@ -44,7 +53,7 @@ export const statementNameBytes = namePrefix.length + sha256Base32Chars
 
 /**
  * A printed statement's text, the name it is prepared under, `grizzle_` and its SHA-256 in base32 (core/sha256.ts
- * sha256Base32), and its placeholders' types.
+ * sha256Base32), its text's UTF-8 length, and its placeholders' types.
  */
 export const prepared = <Text extends string>(printed: {
 	readonly text: Text
@@ -53,5 +62,6 @@ export const prepared = <Text extends string>(printed: {
 	Object.freeze({
 		name: statementName(`${namePrefix}${sha256Base32(wellFormed(printed.text))}`),
 		sql: printed.text,
+		sqlBytes: utf8Length(printed.text),
 		types: printed.types
 	})

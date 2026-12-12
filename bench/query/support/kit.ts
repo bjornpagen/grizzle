@@ -18,7 +18,7 @@ import { type ReadError, ReadFailure } from "#adapter/errors/execution.ts"
 import type { HostParams } from "#adapter/reader/execution.ts"
 import { executionInputs, paramCodecs } from "#adapter/reader/relations.ts"
 import { programFlight, readProgram } from "#adapter/reader/run.ts"
-import { type FlightFailure, type Prologue, readFrame } from "#adapter/wire/batch.ts"
+import { type FlightFailure, type Prologue, readFrame, controlTexts } from "#adapter/wire/batch.ts"
 import { connectSession, type SealedSession } from "#adapter/wire/session.ts"
 import { type Summary, summarize } from "#bench/cold/stats.ts"
 import type { ExplainOptions, MalformedPlan, PlanMode } from "#bench/harness/explain.ts"
@@ -563,7 +563,7 @@ export const runtimeSession = Effect.fn("runtimeSession")(function* <S>(
 	const session = yield* Effect.mapError(
 		connectSession({
 			...parsedConnection(clusterConnection(s.cluster, s.database, login.password), login.role),
-			controls: servedSession
+			controls: controlTexts(servedSession)
 		}),
 		(failure) =>
 			new SqlError({

@@ -111,6 +111,7 @@ import {
 	type LoginConnection,
 	type SealedSession,
 	type Session,
+	type ControlTexts,
 	type SessionSecret,
 	type SessionSpec,
 	sessionSecret,
@@ -522,11 +523,10 @@ const boundOf = (bounds: SessionBounds): number => {
 interface PoolConfig {
 	/** Where each of the pool's sessions connects. */
 	readonly connection: LoginConnection
-	/**
-	 * What every session of the login sends that no program states: the startup options pinning its role's defaults and
-	 * its transactions' control texts, its served file's (served/forms.ts ServedSession).
-	 */
-	readonly session: ServedSession
+	/** The startup options pinning every session of the login to its role's defaults (served/forms.ts ServedSession). */
+	readonly startup: ServedSession["startup"]
+	/** Its transactions' control texts, its served file's, measured (wire/session.ts ControlTexts). */
+	readonly controls: ControlTexts
 	/** The pool's bounds (SessionBounds). */
 	readonly bounds: SessionBounds
 	/** The seal every session of the pool is sealed by at its first lease (served/forms.ts ServedPrologue seal). */
@@ -595,8 +595,8 @@ export const makePool = (config: PoolConfig): Effect.Effect<SessionPool, never, 
 		const max = boundOf(bounds)
 		const spec: SessionSpec = {
 			...config.connection,
-			startup: { kind: "login", options: config.session.startup },
-			controls: config.session
+			startup: { kind: "login", options: config.startup },
+			controls: config.controls
 		}
 		const own = yield* ownServices()
 		const clock = yield* Clock.Clock

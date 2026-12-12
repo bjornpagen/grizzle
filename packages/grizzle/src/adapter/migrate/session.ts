@@ -25,6 +25,7 @@ import {
 	type ApartFailure,
 	type BatchOutcome,
 	type BatchStatement,
+	controlTexts,
 	runAlongside,
 	runApart,
 	runTransaction,
@@ -43,6 +44,9 @@ import {
 import { type CatalogQuery, catalogRow, catalogRows } from "#adapter/wire/statement.ts"
 import { servedSession } from "#compiler/plan/migrate.ts"
 import type { InstallationNames } from "#compiler/plan/migration.ts"
+
+/** The control texts every migration session sends, generate's own (servedSession), measured once. */
+const migrationControls = controlTexts(servedSession)
 
 /**
  * The migration identity's session.
@@ -254,7 +258,7 @@ const targetOf = (transport: ParsedTransport): ConnectTarget => {
 export const openMigrationSession = (
 	spec: MigrationConnection
 ): Effect.Effect<MigrationSession, MigrateError<ConnectRefused>, Scope.Scope> =>
-	Effect.mapBoth(connectSession({ ...spec, controls: servedSession }), {
+	Effect.mapBoth(connectSession({ ...spec, controls: migrationControls }), {
 		onFailure: (refusal) =>
 			stopped(
 				new ConnectRefused({
@@ -270,5 +274,5 @@ export const openMigrationSession = (
 /** The sign-ins of a migration connection's installation: its `signIn`, and a copying session over it. */
 export const connectionSignIns = (spec: MigrationConnection): InstallationSignIns => ({
 	signIn: spec.signIn,
-	copying: connectCopying({ ...spec, controls: servedSession })
+	copying: connectCopying({ ...spec, controls: migrationControls })
 })

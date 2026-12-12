@@ -156,7 +156,7 @@ export const aLiveAnswerOverTheProtocolsResultsSendsReadyOnlyAfterItsCOMMITAnswe
 					}
 					const context: ServedDbContext = {
 						prologue,
-						wire: { limits: wireLimits, controls: loaded.session, transport: wireTransport },
+						wire: { limits: wireLimits, controls: loaded.controls, transport: wireTransport },
 						sla: loginSla(loaded.sla),
 						claims: new Set(),
 						expiry: { kind: "never" },

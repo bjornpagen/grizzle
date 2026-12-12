@@ -176,6 +176,7 @@ import type {
 import type { RoleSecret } from "#adapter/types/layer.ts"
 import type {
 	BatchOutcome,
+	ControlQuery,
 	CopyStatement,
 	OneShotStatement,
 	PreparedStatement,
@@ -194,20 +195,28 @@ import type {
 import type { ServedSession } from "#compiler/plan/serve.ts"
 
 /**
+ * One value for each transaction control (TxControl): a read's BEGIN, a write's at a snapshot per statement, a write's
+ * at one for the transaction, and its end, COMMIT or ROLLBACK.
+ */
+export interface ByControl<T> {
+	readonly begin: { readonly read: T; readonly write: T; readonly snapshot: T }
+	readonly commit: T
+	readonly rollback: T
+}
+
+/**
  * What a session sends that no program states, each emitted where it was compiled (served/forms.ts ServedSession): a
  * read's BEGIN, a write's at a snapshot per statement, a write's at one for the transaction, and its end, COMMIT or
- * ROLLBACK. A served
- * login's file carries them, and an owner's session takes generate's own.
+ * ROLLBACK, each with the bytes of its simple Query message, measured once where the texts are taken (wire/batch.ts
+ * ControlQuery), so a flight is measured without reading them (wire/batch.ts accountFlight). A served login's file
+ * carries them, and an owner's session takes generate's own.
  */
-export interface ControlTexts {
+export interface ControlTexts extends ByControl<ControlQuery> {
 	/**
 	 * An owner's session's startup options: generic plans, READ COMMITTED as its default level, and row security off
 	 * (physical/ddl/startup.ts ownerStartupOptions).
 	 */
 	readonly ownerStartup: ServedSession["ownerStartup"]
-	readonly begin: ServedSession["begin"]
-	readonly commit: EmittedText
-	readonly rollback: EmittedText
 	/** The read of the session's reap window, also a pool's probe of a session silent past it (wire/pool.ts). */
 	readonly reapWindow: EmittedText
 }
@@ -281,17 +290,17 @@ export type TxControl =
 	| { readonly kind: "begin"; readonly access: "readWrite"; readonly snapshot: TransactionSnapshot }
 	| { readonly kind: "end"; readonly end: Transaction["end"] }
 
-/** The text a control sends, among a session's control texts. */
-export const controlText = (controls: ControlTexts, control: TxControl): EmittedText => {
+/** The value of `control` among `table`'s: its text among a session's control texts, its Query's bytes among theirs. */
+export const ofControl = <T>(table: ByControl<T>, control: TxControl): T => {
 	switch (control.kind) {
 		case "begin":
 			return control.access === "readOnly"
-				? controls.begin.read
+				? table.begin.read
 				: control.snapshot === "statement"
-					? controls.begin.write
-					: controls.begin.snapshot
+					? table.begin.write
+					: table.begin.snapshot
 		case "end":
-			return control.end === "COMMIT" ? controls.commit : controls.rollback
+			return control.end === "COMMIT" ? table.commit : table.rollback
 	}
 }
 
@@ -1176,7 +1185,7 @@ const noRows: OutputRows = outputRows([])
 const queryConfig = (query: WrittenQuery, controls: ControlTexts): PgQueryConfig => {
 	switch (query._tag) {
 		case "control":
-			return controlQuery(controlText(controls, query.control))
+			return controlQuery(ofControl(controls, query.control).text)
 		case "prepared":
 			return preparedQuery(query)
 		case "oneShot":
@@ -2475,9 +2484,9 @@ const copyingOf = (
 		transaction: (steps) =>
 			Effect.forEach(
 				[
-					{ kind: "statement", text: spec.controls.begin.write } satisfies CopyingStep,
+					{ kind: "statement", text: spec.controls.begin.write.text } satisfies CopyingStep,
 					...steps,
-					{ kind: "statement", text: spec.controls.commit } satisfies CopyingStep
+					{ kind: "statement", text: spec.controls.commit.text } satisfies CopyingStep
 				],
 				step,
 				{ discard: true }

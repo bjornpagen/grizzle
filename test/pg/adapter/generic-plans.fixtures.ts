@@ -3,6 +3,7 @@
 import { element, type Gen } from "@bjornpagen/testing/gen"
 import type { Case } from "@bjornpagen/testing/property"
 import { Data, Effect, Formatter } from "effect"
+import { controlTexts } from "#adapter/wire/batch.ts"
 import { connectListener, connectSession, type Session } from "#adapter/wire/session.ts"
 import { servedSession } from "#compiler/plan/common.ts"
 import { leaseOf } from "#test/support/deadline.ts"
@@ -53,7 +54,7 @@ const sessionOf = (kind: GenericPlansFeature) =>
 		const owner = yield* substrateLogin(schema, "owner", [])
 		const connection = {
 			...parsedConnection(clusterConnection(s.cluster, s.database, owner.password), owner.role),
-			controls: servedSession
+			controls: controlTexts(servedSession)
 		}
 		const session: Session =
 			kind === "an owner's session"

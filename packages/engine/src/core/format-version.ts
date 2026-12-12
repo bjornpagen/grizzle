@@ -55,7 +55,7 @@ export const artifactFormat = 14
 export const recordShapes: { readonly [F in FormattedFile]: string } = {
 	snapshot: "c2c4d3aaee35b4626cba45d0ed9a57cc6480747bc650afb30f4d2d7c61a1887c",
 	meta: "63b5fde77202bd8e906d31f65a3b9b12ad4a1e58626a989a6eb3b45091cf6cd5",
-	served: "e3d85046bbdce97c3396a3a48f49a160d9e1c6493bc7e075fb00026780100dcc",
+	served: "e3ebc706f74289225c1615647e53ce9835ee1cebcbb80b24b91ed24d94e860b8",
 	openapi: "3e3e2a4de40437f3af3f9760e66d5049e9b25fdc863fe7eec390bf9be8b99b99"
 }
 

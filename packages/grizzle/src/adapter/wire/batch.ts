@@ -56,9 +56,9 @@ import {
 import {
 	type Answer,
 	type ControlTexts,
-	controlText,
 	keptRows,
 	type TxControl,
+	ofControl,
 	type WireQuery,
 	type SealedSession,
 	type Session,
@@ -75,6 +75,7 @@ import type {
 	SchemaFingerprint,
 	TransactionSnapshot
 } from "#compiler/plan/common.ts"
+import type { ServedSession } from "#compiler/plan/serve.ts"
 
 /** A statement of a reviewed migration file, minted where migrate/input.ts splits a file into its statements. */
 export type MigrationText = string & Brand.Brand<"MigrationText">
@@ -1971,6 +1972,45 @@ const messageHead = messageFields.type + messageFields.length
 const textMessageBytes = (text: string): number =>
 	messageHead + utf8Length(text) + messageFields.end
 
+/**
+ * A transaction control's text and `bytes`, its simple Query message's (textMessageBytes), measured once, where its
+ * session's control texts are taken (controlTexts). Its one door is `of`, which measures the text it holds: no object
+ * literal, and no spread of one with another text, is a ControlQuery, so no length belongs to a text it was not
+ * measured from.
+ */
+export class ControlQuery {
+	/** The brand no object but one `of` made holds, its type's alone. */
+	declare private readonly measured: never
+	readonly text: EmittedText
+	readonly bytes: number
+
+	private constructor(text: EmittedText, bytes: number) {
+		this.text = text
+		this.bytes = bytes
+	}
+
+	/** The control query of `text`, its Query message measured. */
+	static of(text: EmittedText): ControlQuery {
+		const made = new ControlQuery(text, textMessageBytes(text))
+		Object.freeze(made)
+		return made
+	}
+}
+
+/** The control texts of `session`, each control's Query message measured once (ControlQuery). */
+export const controlTexts = (session: ServedSession): ControlTexts =>
+	Object.freeze({
+		ownerStartup: session.ownerStartup,
+		begin: Object.freeze({
+			read: ControlQuery.of(session.begin.read),
+			write: ControlQuery.of(session.begin.write),
+			snapshot: ControlQuery.of(session.begin.snapshot)
+		}),
+		commit: ControlQuery.of(session.commit),
+		rollback: ControlQuery.of(session.rollback),
+		reapWindow: session.reapWindow
+	})
+
 /** What pg writes after every Bind: the unnamed portal's Describe, its Execute of every row, and a Sync. */
 const portalBytes =
 	messageHead +
@@ -1992,14 +2032,30 @@ export const parsedText = (statement: FramedStatement): string => {
 }
 
 /**
+ * The UTF-8 bytes of the text a statement's Parse carries: a served statement's, counted once where its text was named
+ * (core/prepared.ts Prepared `sqlBytes`), so no call reads it; a one-shot's own, a text of its call; a COPY's its
+ * stage's.
+ */
+const parsedTextBytes = (statement: FramedStatement): number => {
+	switch (statement._tag) {
+		case "prepared":
+			return statement.text.sqlBytes
+		case "oneShot":
+			return utf8Length(statement.sql)
+		case "copy":
+			return utf8Length(statement.step.stage.copy)
+	}
+}
+
+/**
  * The length the Parse of `statement`, with no parameter types, declares: its length word, the name it runs under
- * (nameBytes) and its text each ended by a NUL, and its count of parameter types, its type byte not.
+ * (nameBytes) and its text (parsedTextBytes) each ended by a NUL, and its count of parameter types, its type byte not.
  */
 const parseLength = (statement: FramedStatement): number =>
 	messageFields.length +
 	nameBytes(statement) +
 	messageFields.end +
-	utf8Length(parsedText(statement)) +
+	parsedTextBytes(statement) +
 	messageFields.end +
 	messageFields.typeCount
 
@@ -2043,7 +2099,7 @@ const accountFlight = (
 	const named = new Set<StatementName>()
 	for (const query of pipeline) {
 		if (query._tag === "control") {
-			bytes += textMessageBytes(controlText(controls, query.control))
+			bytes += ofControl(controls, query.control).bytes
 			continue
 		}
 		bytes += executionBytes(query)

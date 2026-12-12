@@ -41,6 +41,7 @@ import { element, finite } from "@bjornpagen/testing/gen"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Exit, Fiber, Formatter, Scheduler, Scope } from "effect"
 import pgDriver from "pg"
+import { controlTexts } from "#adapter/wire/batch.ts"
 import { makePool, type PoolState } from "#adapter/wire/pool.ts"
 import { servedSession } from "#compiler/program/session.ts"
 import { leaseOf } from "#test/support/deadline.ts"
@@ -101,7 +102,8 @@ export const theSessionPoolKeepsExactlyTheOpenConnectionsAndRecoversFromEveryInt
 								},
 								"fake"
 							),
-							session: servedSession,
+							startup: servedSession.startup,
+							controls: controlTexts(servedSession),
 							bounds: { kind: "kept", max },
 							seal: scriptedSeal
 						}),
@@ -464,7 +466,8 @@ export const aLeaseThatFindsItsSessionClosedWithNoReplacementLeftIsRefusedWithCo
 								},
 								"fake"
 							),
-							session: servedSession,
+							startup: servedSession.startup,
+							controls: controlTexts(servedSession),
 							bounds: { kind: "kept", max: 1 },
 							seal: scriptedSeal
 						}),

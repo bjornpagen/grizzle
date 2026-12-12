@@ -4,7 +4,7 @@ import { array, element, type Gen, int, oneOf } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect, String as Str } from "effect"
 import pgDriver from "pg"
 import type { PgDriver, PgQueryConfig } from "#adapter/types/driver.ts"
-import { copyStatement } from "#adapter/wire/batch.ts"
+import { copyStatement, controlTexts } from "#adapter/wire/batch.ts"
 import { type Answer, connectSession, type Session, type WireQuery } from "#adapter/wire/session.ts"
 import { type CopyColumn, type CopyRows, columnSend, copyRows } from "#compiler/codec/binary.ts"
 import { carrierSpecOf } from "#compiler/codec/scalar.ts"
@@ -308,7 +308,7 @@ export const stageOwnerSession = (driver: PgDriver) =>
 					{ ...clusterConnection(s.cluster, s.database, s.owner.password), driver },
 					s.owner.role
 				),
-				controls: servedSession
+				controls: controlTexts(servedSession)
 			})
 		)
 	})

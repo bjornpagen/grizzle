@@ -10,7 +10,7 @@ import {
 	slotCheckOf
 } from "#adapter/live/leader.ts"
 import type { ChangeSink, ChangeSource, SourceRefusal } from "#adapter/live/source.ts"
-import { preparedStatement, rowsAlone } from "#adapter/wire/batch.ts"
+import { controlTexts, preparedStatement, rowsAlone } from "#adapter/wire/batch.ts"
 import { connectListener } from "#adapter/wire/session.ts"
 import {
 	type LiveSecret,
@@ -226,7 +226,7 @@ export const fanoutSource = (
 						}
 					}
 					const session = yield* connectListener(
-						{ ...candidate.decoder, controls: candidate.session },
+						{ ...candidate.decoder, controls: controlTexts(candidate.session) },
 						{
 							notified: (payload) => {
 								const current = state.current

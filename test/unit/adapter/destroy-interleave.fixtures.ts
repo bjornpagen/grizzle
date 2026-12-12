@@ -30,7 +30,8 @@ import {
 	oneShotStatement,
 	readFrame,
 	runFramed,
-	writeFrame
+	writeFrame,
+	controlTexts
 } from "#adapter/wire/batch.ts"
 import { makePool, type PoolState, type SessionPool } from "#adapter/wire/pool.ts"
 import type { SealedSession } from "#adapter/wire/session.ts"
@@ -737,7 +738,8 @@ const runAlong = (interleaving: Interleaving, path: ReadonlyArray<Step>): Effect
 							},
 							"interleave_role"
 						),
-						session: servedSession,
+						startup: servedSession.startup,
+						controls: controlTexts(servedSession),
 						bounds: { kind: "kept", max: 1 },
 						seal: scriptedSeal
 					})

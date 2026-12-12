@@ -32,9 +32,10 @@ import {
 	runTransaction,
 	type Transaction,
 	type Uncommitting,
-	writeFrame
+	writeFrame,
+	controlTexts
 } from "#adapter/wire/batch.ts"
-import { connectSession, controlText, type Session, type TxControl } from "#adapter/wire/session.ts"
+import { connectSession, ofControl, type Session, type TxControl } from "#adapter/wire/session.ts"
 import { prepared } from "#compiler/core/prepared.ts"
 import type { Param } from "#compiler/core/wire.ts"
 import { servedSession } from "#compiler/program/session.ts"
@@ -127,12 +128,12 @@ const controls: ReadonlyArray<TxControl> = [
 ]
 
 /**
- * The control a Query message's text is, decoded against the session's own control texts (controlText): a server
+ * The control a Query message's text is, decoded against the session's own control texts (ofControl): a server
  * receives text and nothing else, so a wire fake reads the text it is sent, exactly, never by a prefix of it.
  */
 const controlOf = (text: string): TxControl =>
 	defined(
-		Arr.findFirst(controls, (c) => controlText(servedSession, c) === text).pipe(
+		Arr.findFirst(controls, (c) => ofControl(servedSession, c) === text).pipe(
 			Option.getOrUndefined
 		),
 		`a Query message of no control a session sends: ${text}`
@@ -501,7 +502,7 @@ export const historied: Effect.Effect<
 			},
 			"flight"
 		),
-		controls: servedSession
+		controls: controlTexts(servedSession)
 	})
 	return { session, server, mark: server.read.length }
 })

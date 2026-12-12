@@ -5,6 +5,7 @@ import { element, type Gen } from "@bjornpagen/testing/gen"
 import type { Case } from "@bjornpagen/testing/property"
 import { Cause, Effect, Exit, Fiber, Result } from "effect"
 import { BatchRefused } from "#adapter/errors/failures.ts"
+import { controlTexts } from "#adapter/wire/batch.ts"
 import { makePool } from "#adapter/wire/pool.ts"
 import { connectSession, type Session } from "#adapter/wire/session.ts"
 import { servedSession } from "#compiler/program/session.ts"
@@ -37,12 +38,13 @@ const sessionOver = (path: SocketPath, role: string, schema: string) =>
 		const connection = parsedConnection(clusterSocketConnection(s.cluster, s.database), role)
 		switch (path) {
 			case "an owner's session":
-				return yield* connectSession({ ...connection, controls: servedSession })
+				return yield* connectSession({ ...connection, controls: controlTexts(servedSession) })
 			case "a login's lease":
 				return yield* Effect.flatMap(
 					makePool({
 						connection,
-						session: servedSession,
+						startup: servedSession.startup,
+						controls: controlTexts(servedSession),
 						bounds: { kind: "kept", max: 1 },
 						seal: sealText(schema)
 					}),

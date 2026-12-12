@@ -34,7 +34,7 @@ import { textsOfParams } from "#test/support/wire.ts"
 
 import {
 	type Answer,
-	controlText,
+	ofControl,
 	type SealedSession,
 	type TxControl,
 	type WireQuery
@@ -604,7 +604,7 @@ export const framedOf =
 		const role = roleOf(sent)(query)
 		switch (role?.role) {
 			case "control":
-				return { kind: "text", text: controlText(servedSession, role.control) }
+				return { kind: "text", text: ofControl(servedSession, role.control) }
 			case "statement":
 				return { kind: "statement", label: role.planned.label }
 			case "prologue":

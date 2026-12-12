@@ -27,6 +27,7 @@ import { type Case, property } from "@bjornpagen/testing/property"
 import { Cause, Effect, Exit, Option, Result, type Scope } from "effect"
 import pgDriver from "pg"
 import { PasswordAsked, WebSocketFailed } from "#adapter/errors/failures.ts"
+import { controlTexts } from "#adapter/wire/batch.ts"
 import { makePool, type LeaseRefusal } from "#adapter/wire/pool.ts"
 import { connectSession, type Session } from "#adapter/wire/session.ts"
 import { servedSession } from "#compiler/program/session.ts"
@@ -82,12 +83,13 @@ const attemptOver = (
 	)
 	switch (path) {
 		case "an owner's session":
-			return connectSession({ ...connection, controls: servedSession })
+			return connectSession({ ...connection, controls: controlTexts(servedSession) })
 		case "a Db's lease":
 			return Effect.flatMap(
 				makePool({
 					connection,
-					session: servedSession,
+					startup: servedSession.startup,
+					controls: controlTexts(servedSession),
 					bounds: { kind: "kept", max: 1 },
 					seal: scriptedSeal
 				}),

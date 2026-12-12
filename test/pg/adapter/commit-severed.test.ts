@@ -36,7 +36,12 @@ import { finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Effect, Fiber, Formatter, Result } from "effect"
 import pgDriver from "pg"
-import { nothingImmediate, oneShotStatement, writeFrame } from "#adapter/wire/batch.ts"
+import {
+	nothingImmediate,
+	oneShotStatement,
+	writeFrame,
+	controlTexts
+} from "#adapter/wire/batch.ts"
 import { connectSession } from "#adapter/wire/session.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
 import { servedSession } from "#compiler/program/session.ts"
@@ -97,7 +102,7 @@ export const aRoutersLostLinkAfterCOMMITLeftIsACommitOfUnknownFateAndIts08006AtS
 							owner
 						)
 						const refused = yield* Effect.flip(
-							connectSession({ ...connection, controls: servedSession })
+							connectSession({ ...connection, controls: controlTexts(servedSession) })
 						)
 						assert.ok(
 							refused._tag === "StartupRefused" && refused.error.sqlstate === "08006",

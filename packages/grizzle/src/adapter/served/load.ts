@@ -17,7 +17,8 @@ import { readParams } from "#adapter/reader/params.ts"
 import { type ParamCodecs, paramCodecs } from "#adapter/reader/relations.ts"
 import { type ReadProgram, readProgram } from "#adapter/reader/run.ts"
 import type { DecodedRow } from "#adapter/reader/stream.ts"
-import type { PrologueStatements } from "#adapter/wire/batch.ts"
+import { controlTexts, type PrologueStatements } from "#adapter/wire/batch.ts"
+import type { ControlTexts } from "#adapter/wire/session.ts"
 import { type InstallationWitness, servedWitness } from "#adapter/witness/index.ts"
 import type { ArrayMember, ClosedTable } from "#compiler/plan/change.ts"
 import type {
@@ -211,8 +212,10 @@ export interface LoadedLogin {
 	/** The most any one call of the login may take (engine served/forms.ts ServedFile `sla`), which each call ends at. */
 	readonly sla: Sla
 	readonly prologue: PrologueStatements
-	/** What every session of the login's pool sends that no program states (wire/pool.ts makePool). */
-	readonly session: ServedSession
+	/** The startup options pinning every session of the login's pool to its role's defaults (wire/pool.ts makePool). */
+	readonly startup: ServedSession["startup"]
+	/** The control texts every transaction of the login's sessions sends, measured once here (wire/batch.ts controlTexts). */
+	readonly controls: ControlTexts
 	readonly roles: Arr.NonEmptyReadonlyArray<LoadedRole>
 	/** The installed tables its statements read and write, with their indexes, which its explains name plans by. */
 	readonly tables: ServedTables
@@ -511,7 +514,8 @@ export const loadServed = (
 			connections: file.connections,
 			sla: file.sla,
 			prologue: file.prologue,
-			session: file.session,
+			startup: file.session.startup,
+			controls: controlTexts(file.session),
 			roles: loadedRoles,
 			tables: file.tables,
 			live: file.live

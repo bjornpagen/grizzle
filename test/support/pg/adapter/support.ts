@@ -2,6 +2,7 @@ import { Array as Arr, Effect, type Scope } from "effect"
 import type { BatchRefused } from "#adapter/errors/failures.ts"
 import type { RoleSecret } from "#adapter/types/layer.ts"
 import { type ApartFailure, oneShotStatement } from "#adapter/wire/batch.ts"
+import { controlTexts } from "#adapter/wire/batch.ts"
 import { makePool, type SessionBounds, type SessionPool } from "#adapter/wire/pool.ts"
 import type { Session } from "#adapter/wire/session.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
@@ -125,7 +126,8 @@ export const poolFor = (
 				},
 				credentials.role
 			),
-			session: options.session,
+			startup: options.session.startup,
+			controls: controlTexts(options.session),
 			bounds: options.pool,
 			seal: options.seal
 		})

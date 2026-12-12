@@ -49,7 +49,7 @@ export interface InstalledShape {
 	readonly names: Names
 	readonly shape: Shape
 	readonly changes: ReadonlyMap<string, ReadonlyMap<string, LoadedChange>>
-	readonly writeBegin: LoadedLogin["session"]["begin"]["write"]
+	readonly writeBegin: LoadedLogin["controls"]["begin"]["write"]["text"]
 }
 
 /**
@@ -75,7 +75,7 @@ type ChangeCall = {
  * Each role's ChangeSets in `loaded`, by role and member, and a write's BEGIN text.
  */
 const servedOf = (loaded: LoadedLogin) => ({
-	writeBegin: loaded.session.begin.write,
+	writeBegin: loaded.controls.begin.write.text,
 	changes: new Map(
 		Arr.map(loaded.roles, (r) => [
 			r.name,

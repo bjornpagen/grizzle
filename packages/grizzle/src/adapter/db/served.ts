@@ -262,7 +262,7 @@ export const servedContext = (
 			expiry: claims.expiry,
 			subscriptions: held.sessions.subscriptions,
 			pool: held.sessions.pool,
-			wire: { limits: wireLimits, controls: login.session, transport: wireTransport },
+			wire: { limits: wireLimits, controls: login.controls, transport: wireTransport },
 			sla: loginSla(login.sla),
 			dbClock: clock,
 			domain: held.role.domain

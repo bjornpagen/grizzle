@@ -41,7 +41,8 @@ import {
 	type BatchOutcome,
 	type BatchStatement,
 	runApart,
-	sentAnswer
+	sentAnswer,
+	controlTexts
 } from "#adapter/wire/batch.ts"
 import { connectSession, type Session } from "#adapter/wire/session.ts"
 import { admittedIdentifier } from "#compiler/core/identity.ts"
@@ -931,7 +932,7 @@ export const wireSession = (
 				clusterConnection(cluster, options.database, options.password),
 				options.username
 			),
-			controls: servedSession
+			controls: controlTexts(servedSession)
 		}),
 		(failure) =>
 			new SqlError({

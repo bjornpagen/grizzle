@@ -23,6 +23,7 @@ import {
 } from "#adapter/live/pgoutput.ts"
 import {
 	type ApartFailure,
+	controlTexts,
 	preparedStatement,
 	rowsAlone,
 	runTransaction,
@@ -580,7 +581,7 @@ const streamed = (
 export const candidacy = (running: Candidacy): Effect.Effect<never, LeaderReason> =>
 	Effect.scoped(
 		Effect.gen(function* () {
-			const connection = { ...running.decoder, controls: running.session }
+			const connection = { ...running.decoder, controls: controlTexts(running.session) }
 			const replication = yield* connectReplication(connection)
 			yield* replication.run(running.source.lock)
 			const session = yield* connectSession(connection)

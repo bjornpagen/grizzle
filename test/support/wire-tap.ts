@@ -16,6 +16,7 @@ import pgDriver from "pg"
 import type { ConnectRefusal } from "#adapter/errors/failures.ts"
 import { connectionSignIns, type InstallationSignIns } from "#adapter/migrate/session.ts"
 import type { Routing } from "#adapter/types/layer.ts"
+import { controlTexts } from "#adapter/wire/batch.ts"
 import { connectSession, type Session } from "#adapter/wire/session.ts"
 import { servedSession } from "#compiler/program/session.ts"
 import { pgPin } from "#test/support/env.ts"
@@ -1380,19 +1381,22 @@ const tappedThrough = (
 			options.role,
 			loginSignIn(options.cluster)
 		)
-		return Effect.map(connectSession({ ...connection, controls: servedSession }), (session) => ({
-			session,
-			signIns: connectionSignIns(connection),
-			mark: tap.mark,
-			since: tap.since,
-			sessions: tap.sessions,
-			notifications: tap.notifications,
-			startups: tap.startups,
-			cancels: tap.cancels,
-			cancelsEnded: tap.cancelsEnded,
-			gate: tap.gate,
-			sent: tap.sent,
-			unreachable: tap.unreachable,
-			sever: tap.sever
-		}))
+		return Effect.map(
+			connectSession({ ...connection, controls: controlTexts(servedSession) }),
+			(session) => ({
+				session,
+				signIns: connectionSignIns(connection),
+				mark: tap.mark,
+				since: tap.since,
+				sessions: tap.sessions,
+				notifications: tap.notifications,
+				startups: tap.startups,
+				cancels: tap.cancels,
+				cancelsEnded: tap.cancelsEnded,
+				gate: tap.gate,
+				sent: tap.sent,
+				unreachable: tap.unreachable,
+				sever: tap.sever
+			})
+		)
 	})
