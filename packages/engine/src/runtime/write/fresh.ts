@@ -10,6 +10,7 @@
 
 import { defined } from "@bjornpagen/grizzle-text/base/invariant"
 import { writtenColumn } from "#compiler/codec/facts.ts"
+import { sortPlaces } from "#compiler/core/order.ts"
 import { type ColumnKey, fieldColumnKey } from "#compiler/ir/law.ts"
 import type { ValuesColumn } from "#compiler/ir/products.ts"
 import type { ScalarType } from "#compiler/ir/scalar.ts"
@@ -213,7 +214,7 @@ export const familyGroups = (
 		}
 	}
 	if (!ordered) {
-		order.sort(by)
+		sortPlaces(order, by)
 	}
 	/** A member's group against an owner's, field by field. */
 	const against = (row: number, owner: (at: number) => unknown): number => {

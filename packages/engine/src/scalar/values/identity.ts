@@ -823,9 +823,46 @@ const bigintTextOrder: TextOrder = (a, b) =>
 		? bigDecimalOrder(a, b)
 		: defect("two values of a bigint integer carrier")
 
+/** A bool's values by their texts, false's before true's. */
+const boolTextOrder: TextOrder = (a, b) =>
+	typeof a === "boolean" && typeof b === "boolean"
+		? a === b
+			? 0
+			: a
+				? 1
+				: -1
+		: defect("two values of the bool carrier")
+
+/** A numeric's values by their texts, each its value's own (Numeric `text`), compared and never spelled. */
+const numericTextOrder: TextOrder = (a, b) =>
+	a instanceof Numeric && b instanceof Numeric
+		? compareCodePoints(a.text, b.text)
+		: defect("two values of the numeric carrier")
+
+/**
+ * A digest's values by their texts (core/digest.ts sha256Text): one prefix, then each byte as two lowercase hex
+ * digits, whose code points ascend as the byte does, so the texts' order is the bytes' own, a digest before every
+ * longer one it begins, and no text is spelled.
+ */
+const digestTextOrder: TextOrder = (a, b) => {
+	if (!(a instanceof Uint8Array && b instanceof Uint8Array)) {
+		return defect("two values of the sha256 carrier")
+	}
+	const shared = Math.min(a.length, b.length)
+	for (let at = 0; at < shared; at += 1) {
+		const x = a[at] ?? 0
+		const y = b[at] ?? 0
+		if (x !== y) {
+			return x < y ? -1 : 1
+		}
+	}
+	return a.length === b.length ? 0 : a.length < b.length ? -1 : 1
+}
+
 /**
  * How a carrier's values are put in their canonical texts' order: by an order of the values themselves that is that
- * order, where its values are their own texts or integers (`ordered`), so no text is spelled to compare two; or by their
+ * order, where its values are their own texts, integers, bools, numerics (which hold their texts) or digests (whose texts'
+ * order is their bytes') (`ordered`), so no text is spelled to compare two; or by their
  * texts, spelled once each (`spelled`). One order is one text: every carrier of one `ordered` order spells its values
  * alike, so two values of fields of one order compare by it whatever their carriers (codec/facts.ts).
  */
@@ -836,6 +873,9 @@ export type CarrierOrder =
 const ownText: CarrierOrder = { kind: "ordered", order: ownTextOrder }
 const numberText: CarrierOrder = { kind: "ordered", order: numberTextOrder }
 const bigintText: CarrierOrder = { kind: "ordered", order: bigintTextOrder }
+const boolText: CarrierOrder = { kind: "ordered", order: boolTextOrder }
+const numericText: CarrierOrder = { kind: "ordered", order: numericTextOrder }
+const digestText: CarrierOrder = { kind: "ordered", order: digestTextOrder }
 const spelled: CarrierOrder = { kind: "spelled" }
 
 /** Each carrier's CarrierOrder. */
@@ -850,13 +890,13 @@ const carrierOrders: { readonly [C in Carrier]: CarrierOrder } = {
 	cidr: ownText,
 	text: ownText,
 	tsvector: ownText,
-	bool: spelled,
-	numeric: spelled,
+	bool: boolText,
+	numeric: numericText,
 	float4: spelled,
 	float8: spelled,
 	money: spelled,
 	bytes: spelled,
-	sha256: spelled,
+	sha256: digestText,
 	code: spelled,
 	bits: spelled,
 	range4: spelled,

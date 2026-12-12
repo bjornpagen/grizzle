@@ -23,7 +23,7 @@ import { nominal } from "#compiler/core/brand.ts"
 import type { FamilyName } from "#compiler/core/causes.ts"
 import type { EncodingFailure } from "#compiler/core/errors.ts"
 import type { LawId, ParamId, RoleRelationName, StoredRelationName } from "#compiler/core/ids.ts"
-import { sortInPlace } from "#compiler/core/order.ts"
+import { sortInPlace, sortPlaces } from "#compiler/core/order.ts"
 import { compareTextLists, FactTally } from "#compiler/core/text.ts"
 import type { MeasuredArray } from "#compiler/core/wire.ts"
 import type { Codebook } from "#compiler/ir/codes.ts"
@@ -32,6 +32,7 @@ import type { ExprTable, TypedLiteral } from "#compiler/ir/expr.ts"
 import { fieldColumnKey, type RangeType } from "#compiler/ir/law.ts"
 import {
 	type ValuesColumn,
+	type FactsColumn,
 	type FactsBound,
 	factsBoundAt,
 	type KeyedFacts,
@@ -123,10 +124,10 @@ const keyedFacts = (
 			bytesSend,
 			relation,
 			field.name,
-			((column) =>
-				Array.from({ length: column.length }, (_, row) => hostOf("bytes", column.at(row))))(
-				columnOf(normal, field.name)
-			)
+			((column) => ({
+				length: column.length,
+				at: (row: number) => hostOf("bytes", column.at(row))
+			}))(columnOf(normal, field.name))
 		)
 		if (!array.ok) {
 			return array
@@ -395,10 +396,7 @@ const factReading = (inputs: ReadonlyArray<NormalFacts>): EntryReading<number> =
 		return {
 			value: (place: number): unknown => {
 				const side = sideOf(place)
-				return keyText(
-					spec,
-					defined(defined(texts[side], "an input's texts")[rowOf(place, side)], "a text")
-				)
+				return keyText(spec, defined(texts[side], "an input's texts").at(rowOf(place, side)))
 			},
 			order: (x: unknown, y: unknown) => compareCodePoints(String(x), String(y))
 		}
@@ -722,8 +720,14 @@ export const bindGroup = (group: GroupData, codes: Codebook): BindGroup => {
 }
 
 /** Entries in their canonical order. */
-const sorted = <E>(reading: EntryReading<E>, entries: Iterable<E>): ReadonlyArray<E> =>
-	sortInPlace([...entries], reading.order)
+const sorted = <E>(reading: EntryReading<E>, entries: FactsColumn<E>): FactsColumn<E> => {
+	const list: Array<E> = []
+	for (let k = 0; k < entries.length; k += 1) {
+		list.push(entries.at(k))
+	}
+	const inOrder = sortInPlace(list, reading.order)
+	return { length: inOrder.length, at: (k) => defined(inOrder[k], "an entry") }
+}
 
 /** An admitted range: a nonempty half-open interval of integers, bigints or dates. */
 type HostRange = RangeValue<number> | RangeValue<bigint> | RangeValue<CalendarDate>
@@ -792,13 +796,34 @@ const primaryConflict = <E>(
 /** A stratum's additions of one relation, its puts' and its inserted facts' apart, which a key over a field its insert
  * computes compares each alone (`KeyCompares`). */
 interface Additions<E> {
-	readonly put: ReadonlyArray<E>
-	readonly insert: ReadonlyArray<E>
+	readonly put: FactsColumn<E>
+	readonly insert: FactsColumn<E>
 }
 
-/** The additions a key or range key compares (`KeyCompares`), in the order `additions` holds them. */
-const compared = <E>(compares: KeyCompares, additions: Additions<E>): ReadonlyArray<E> =>
-	compares === "every" ? [...additions.put, ...additions.insert] : additions[compares]
+/** Places `from` up to `to`, each its own value: a stratum's additions by their places among them, held in no array. */
+const placesFrom = (from: number, to: number): FactsColumn<number> => ({
+	length: to - from,
+	at: (k) => from + k
+})
+
+/** The entries of `list` as a column. */
+const listColumn = <E>(list: ReadonlyArray<E>): FactsColumn<E> => ({
+	length: list.length,
+	at: (k) => defined(list[k], "an entry")
+})
+
+/** The additions a key or range key compares (`KeyCompares`), in the order `additions` holds them: every one, the puts'
+ * then the inserted facts', read through the two, or one kind's. */
+const compared = <E>(compares: KeyCompares, additions: Additions<E>): FactsColumn<E> => {
+	if (compares !== "every") {
+		return additions[compares]
+	}
+	const { put, insert } = additions
+	return {
+		length: put.length + insert.length,
+		at: (k) => (k < put.length ? put.at(k) : insert.at(k - put.length))
+	}
+}
 
 /**
  * Each run of `entries` sharing a key under `byKey`, two or more long, as their places in `entries`, ascending: the
@@ -806,10 +831,10 @@ const compared = <E>(compares: KeyCompares, additions: Additions<E>): ReadonlyAr
  * which one scan finds, with no sort.
  */
 const keyRuns = <E>(
-	entries: ReadonlyArray<E>,
+	entries: FactsColumn<E>,
 	byKey: (a: E, b: E) => number
 ): ReadonlyArray<Uint32Array> => {
-	const at = (place: number): E => defined(entries[place], "an entry")
+	const at = (place: number): E => entries.at(place)
 	let ordered = true
 	for (let place = 1; place < entries.length; place += 1) {
 		if (byKey(at(place - 1), at(place)) >= 0) {
@@ -821,7 +846,7 @@ const keyRuns = <E>(
 		return []
 	}
 	const places = Uint32Array.from({ length: entries.length }, (_, place) => place)
-	places.sort((i, j) => byKey(at(i), at(j)) || i - j)
+	sortPlaces(places, (i, j) => byKey(at(i), at(j)) || i - j)
 	const runs: Array<Uint32Array> = []
 	let start = 0
 	for (let k = 1; k <= places.length; k += 1) {
@@ -847,12 +872,12 @@ const keyRuns = <E>(
 const keyConflictIn = <E>(
 	facts: CheckedFacts,
 	reading: EntryReading<E>,
-	inOrder: (compares: KeyCompares) => ReadonlyArray<E>
+	inOrder: (compares: KeyCompares) => FactsColumn<E>
 ): KeyConflict | undefined => {
 	for (const key of facts.host.keys) {
 		const { fields } = key
 		const entries = inOrder(key.compares)
-		const at = (place: number): E => defined(entries[place], "an entry")
+		const at = (place: number): E => entries.at(place)
 		let first: number | undefined
 		for (const run of keyRuns(entries, reading.key(fields))) {
 			const k = run.findIndex(
@@ -890,7 +915,7 @@ const sameKey = <E>(
 		return undefined
 	}
 	/** Each kind of addition's in canonical order, sorted once where a check first compares it. */
-	const ordered = new Map<KeyCompares, ReadonlyArray<E>>()
+	const ordered = new Map<KeyCompares, FactsColumn<E>>()
 	return firstConflict(facts, reading, (compares) =>
 		ordered.getOrInsertComputed(compares, () => sorted(reading, compared(compares, additions)))
 	)
@@ -900,7 +925,7 @@ const sameKey = <E>(
 const firstConflict = <E>(
 	facts: CheckedFacts,
 	reading: EntryReading<E>,
-	inOrder: (compares: KeyCompares) => ReadonlyArray<E>
+	inOrder: (compares: KeyCompares) => FactsColumn<E>
 ): KeyConflict | undefined => {
 	const keyed = keyConflictIn(facts, reading, inOrder)
 	if (keyed !== undefined) {
@@ -915,7 +940,7 @@ const firstConflict = <E>(
 			.toSorted((x, y) => defined(x[0], "a run's first") - defined(y[0], "a run's first"))
 			.map((run) =>
 				Array.from(run, (place) => {
-					const entry = defined(entries[place], "an entry")
+					const entry = entries.at(place)
 					return { entry, range: admitted(range.spec, rangeValue(entry)) }
 				})
 			)
@@ -1429,8 +1454,8 @@ export const settledFacts = (
 		const puts = put.reduce((n, set) => n + set.count, 0)
 		const total = additions.reduce((n, set) => n + set.count, 0)
 		const refused = sameKey(facts, factReading(additions), {
-			put: Array.from({ length: puts }, (_, at) => at),
-			insert: Array.from({ length: total - puts }, (_, at) => puts + at)
+			put: placesFrom(0, puts),
+			insert: placesFrom(puts, total)
 		})
 		if (refused !== undefined) {
 			return Result.ok({ ...refused, stratum })
@@ -1475,8 +1500,8 @@ export const settledFacts = (
 		const held = nestedRowsOf(set)
 		for (const [name, relationRows] of held) {
 			const refused = sameKey(factsOf(name), rowReading(walk.columns(name)), {
-				put: [],
-				insert: relationRows
+				put: listColumn([]),
+				insert: listColumn(relationRows)
 			})
 			if (refused !== undefined) {
 				return Result.ok({ ...refused, stratum })

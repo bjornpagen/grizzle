@@ -127,17 +127,40 @@ export const loadedWriter = defined(
 	"the role writer"
 )
 
-/** A case: how many items one call edits, and how many strings each item's metadata holds. */
+/**
+ * A case: how many items one call edits, how many strings each item's metadata holds, and the order its caller states
+ * them in: by identifier ascending, the facts' canonical order, which admission finds with one scan, or descending,
+ * which it sorts.
+ */
 export type FormingCase = {
 	readonly keys: number
 	readonly strings: number
+	readonly order: "ascending" | "descending"
 }
 
-/** Thousands of items, of one string or of ten, as Timeback's widest metadata holds. */
+/** Thousands of items, of one string or of ten, as Timeback's widest metadata holds, stated in either order. */
 export const formingCaseGen: Gen<FormingCase> = (s) => ({
 	keys: s.draw(element([2000, 4000] as const)),
-	strings: s.draw(element([1, 10] as const))
+	strings: s.draw(element([1, 10] as const)),
+	order: s.draw(element(["ascending", "descending"] as const))
 })
+
+/**
+ * The bytes of one tagged slot of V8's heap, an array's element: 4, as Node 26 builds V8 with pointer compression
+ * (process.config.variables.v8_enable_pointer_compression is 1), each slot a 32-bit offset into the heap's cage.
+ */
+export const taggedSlotBytes = 4
+
+/**
+ * The slots a call of a case's admission holds a value in: each item's Metadata fact's stated fields (identifier, seq,
+ * value) and the count of strings its fill draws (strings), and each of its MString facts' stated fields (identifier,
+ * seq, depth, path, value). Its valueDigest, the one generated field, is a SHA-256 the host fills, held as its 32 bytes
+ * (`digestsOf`), in no slot.
+ */
+export const admittedSlotsOf = (c: FormingCase): number => c.keys * (3 + 1 + 5 * c.strings)
+
+/** The SHA-256 digests a call of a case's admission fills, one of each MString fact's value. */
+export const digestsOf = (c: FormingCase): number => c.keys * c.strings
 
 /** The facts a call of a case states: each item's metadata and each of its strings. */
 export const factsOf = (c: FormingCase): number => c.keys * (1 + c.strings)
@@ -155,7 +178,8 @@ export const callOf = (c: FormingCase) => {
 		value: `value ${String(k)} of an item's metadata`
 	}))
 	const value = jsonText(Rec.fromEntries(Arr.map(strings, (s) => [s.path, s.value] as const)))
-	const items = Arr.map(indices(c.keys), identifierOf)
+	const ascending = Arr.map(indices(c.keys), identifierOf)
+	const items = c.order === "ascending" ? ascending : Arr.reverse(ascending)
 	return {
 		params: { edits: Arr.map(items, (identifier) => ({ identifier, read: 0n })) },
 		facts: {
@@ -177,11 +201,13 @@ export const callOf = (c: FormingCase) => {
 
 /**
  * What the child reports: the bytes the call's forming holds at its widest, its admission and its measured write
- * together, every node of V8's heap reachable only through them, and how many nodes they are; and the bytes of every
- * parameter its flight sends.
+ * together, every node of V8's heap reachable only through them, and how many nodes they are; the bytes of every
+ * parameter its flight sends; and the bytes its admission alone holds, at the case's items and at half of them.
  */
 export type FormingReport = {
 	readonly held: number
 	readonly objects: number
 	readonly encoded: number
+	/** The bytes the admission alone holds of a call of the case, and of a call of half its items. */
+	readonly admitted: { readonly whole: number; readonly half: number }
 }

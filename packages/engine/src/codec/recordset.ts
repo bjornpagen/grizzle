@@ -17,6 +17,8 @@ import { encodeFailure, factPlace, slotPlace } from "#compiler/codec/fault.ts"
 import { countParam, type ScalarCodec, scalarCodec, textParam } from "#compiler/codec/scalar.ts"
 import { nominal } from "#compiler/core/brand.ts"
 import type { CodecFault, EncodingFailure, EncodingPlace } from "#compiler/core/errors.ts"
+import { sortPlaces } from "#compiler/core/order.ts"
+import { isList } from "#compiler/core/record.ts"
 import type { FactTally } from "#compiler/core/text.ts"
 import type { BoundParam, ParamText } from "#compiler/core/wire.ts"
 import type { Codebook } from "#compiler/ir/codes.ts"
@@ -357,7 +359,7 @@ const normalizerOf = (s: BuiltSpec): RelationNormalizer => {
 			return 0
 		}
 		const places = Uint32Array.from({ length: count }, (_, at) => at)
-		places.sort((i, j) => byParts(i, j) || i - j)
+		sortPlaces(places, (i, j) => byParts(i, j) || i - j)
 		let together = 0
 		for (const at of bytesAt) {
 			const column = defined(read[at], "a bytes column")
@@ -373,17 +375,25 @@ const normalizerOf = (s: BuiltSpec): RelationNormalizer => {
 		}
 		return { count, columns: read, together }
 	}
-	/** Empty columns of the heading's entries, one an entry. */
-	const emptyColumns = (): Array<Array<unknown>> => s.plan.entries.map(() => [])
+	/**
+	 * Columns of the heading's entries, one an entry, each of `size` slots: an input's facts' count where it is known
+	 * before they are read, so each column is allocated once at its length, 4 B a slot, and filled where it stands; none
+	 * where they are read off an iterator, each column then growing as V8 grows an array, by half its capacity and 16
+	 * slots (JSArray::NewElementsCapacity), so at most 1.5 slots a value and 16. A size within what the call may still
+	 * state (FactTally `room`, at most hostMapMaxEntries, 2^24) is below V8's longest fast array, 2^25 slots
+	 * (JSArray::kMaxFastArrayLength), so a column is never a dictionary.
+	 */
+	const columnsOf = (size: number): Array<Array<unknown>> =>
+		s.plan.entries.map(() => new Array<unknown>(size))
 	const read = (
 		facts: Iterable<unknown>,
 		stated: FactTally
 	): Result.Result<ReadRelation, EncodingFailure | FactsBound> => {
-		const values = emptyColumns()
-		const put = (at: number, value: unknown): void => {
-			defined(values[at], "a read column").push(value)
-		}
+		const values = columnsOf(isList(facts) ? Math.min(facts.length, stated.room) : 0)
 		let count = 0
+		const put = (at: number, value: unknown): void => {
+			defined(values[at], "a read column")[count] = value
+		}
 		for (const fact of facts) {
 			if (!stated.add(1)) {
 				return Result.err(factsBoundAt(stated.count))
@@ -394,6 +404,9 @@ const normalizerOf = (s: BuiltSpec): RelationNormalizer => {
 			}
 			count += 1
 		}
+		for (const column of values) {
+			column.length = count
+		}
 		return Result.ok(measured(count, values))
 	}
 	const kept = (
@@ -403,14 +416,14 @@ const normalizerOf = (s: BuiltSpec): RelationNormalizer => {
 		if (!stated.add(reads.length)) {
 			return Result.err(factsBoundAt(stated.count))
 		}
-		const values = emptyColumns()
-		for (const one of reads) {
+		const values = columnsOf(reads.length)
+		for (const [row, one] of reads.entries()) {
 			const taken = againFields.length === 0 ? Result.ok(one) : again(one)
 			if (!taken.ok) {
 				return taken
 			}
 			for (const [at, value] of taken.value.values.entries()) {
-				defined(values[at], "a read column").push(value)
+				defined(values[at], "a read column")[row] = value
 			}
 		}
 		return Result.ok(measured(reads.length, values))

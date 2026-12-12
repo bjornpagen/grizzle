@@ -92,3 +92,108 @@ export const sortInPlace = <A>(items: Array<A>, compare: Comparator<A>): Array<A
 	}
 	return items
 }
+
+/**
+ * Below this many places a run is sorted by insertion, which compares fewer pairs than partitioning a run that short.
+ * @limitKind algorithmic: insertion sort's n²/4 expected comparisons fall below quicksort's 2n·ln n at about n = 16, the
+ * crossover every introsort takes (Musser 1997).
+ */
+const insertionRun = 16
+
+/**
+ * `places` sorted in place by `order`, which must be a total order of distinct places (ties broken by place, as `order(i,
+ * j) || i - j` breaks them), so the one ordering it admits is the one every sort leaves, a stable sort's among them: an
+ * introsort (median-of-three quicksort, insertion sort on short runs, heapsort past 2·log₂ n levels), O(n log n)
+ * comparisons, and no memory past its stack of O(log n) frames. Array.prototype.sort with a comparator copies a typed
+ * array into two work arrays of tagged slots first, 8 B a place held while it sorts (V8's TypedArrayPrototypeSort); this
+ * sorts the places where they are.
+ */
+export const sortPlaces = (places: Uint32Array, order: (i: number, j: number) => number): void => {
+	const at = (k: number): number => places[k] ?? 0
+	const swap = (a: number, b: number): void => {
+		const t = at(a)
+		places[a] = at(b)
+		places[b] = t
+	}
+	const insertion = (lo: number, hi: number): void => {
+		for (let i = lo + 1; i < hi; i += 1) {
+			const p = at(i)
+			let j = i
+			while (j > lo && order(at(j - 1), p) > 0) {
+				places[j] = at(j - 1)
+				j -= 1
+			}
+			places[j] = p
+		}
+	}
+	const sift = (lo: number, root: number, size: number): void => {
+		let parent = root
+		for (let child = 2 * parent + 1; child < size; child = 2 * parent + 1) {
+			if (child + 1 < size && order(at(lo + child), at(lo + child + 1)) < 0) {
+				child += 1
+			}
+			if (order(at(lo + parent), at(lo + child)) >= 0) {
+				return
+			}
+			swap(lo + parent, lo + child)
+			parent = child
+		}
+	}
+	const heapsort = (lo: number, hi: number): void => {
+		const size = hi - lo
+		for (let root = (size >>> 1) - 1; root >= 0; root -= 1) {
+			sift(lo, root, size)
+		}
+		for (let end = size - 1; end > 0; end -= 1) {
+			swap(lo, lo + end)
+			sift(lo, 0, end)
+		}
+	}
+	const sorted = (lo: number, end: number, depth: number): void => {
+		let from = lo
+		let hi = end
+		let levels = depth
+		while (hi - from > insertionRun) {
+			if (levels === 0) {
+				heapsort(from, hi)
+				return
+			}
+			levels -= 1
+			const mid = from + ((hi - from) >>> 1)
+			if (order(at(mid), at(from)) < 0) {
+				swap(mid, from)
+			}
+			if (order(at(hi - 1), at(from)) < 0) {
+				swap(hi - 1, from)
+			}
+			if (order(at(hi - 1), at(mid)) < 0) {
+				swap(hi - 1, mid)
+			}
+			const pivot = at(mid)
+			let i = from
+			let j = hi - 1
+			while (i <= j) {
+				while (order(at(i), pivot) < 0) {
+					i += 1
+				}
+				while (order(at(j), pivot) > 0) {
+					j -= 1
+				}
+				if (i <= j) {
+					swap(i, j)
+					i += 1
+					j -= 1
+				}
+			}
+			if (j + 1 - from < hi - i) {
+				sorted(from, j + 1, levels)
+				from = i
+			} else {
+				sorted(i, hi, levels)
+				hi = j + 1
+			}
+		}
+		insertion(from, hi)
+	}
+	sorted(0, places.length, 2 * Math.ceil(Math.log2(places.length + 1)))
+}

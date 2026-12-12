@@ -924,6 +924,13 @@ export default defineConfig(
 				rules: active({ "typescript/no-import-type-side-effects": "error" })
 			},
 			{
+				/** A read's columns are allocated at their facts' count: `new Array(size)`, size a number, is V8's one form that
+				 * allocates an array's backing store once at its length, where Array.from({ length }) grows it as it fills, by
+				 * half again its slots, which a read of millions of facts holds. */
+				files: ["packages/engine/src/codec/recordset.ts"],
+				rules: active({ "unicorn/no-new-array": "off" })
+			},
+			{
 				/** The one decoder of bytes into text reads a fatal decoder's refusal of malformed bytes, a thrown TypeError, the platform's one signal of it. */
 				files: ["packages/text/src/decode.ts"],
 				rules: active({ "devtools/no-try": "off" })

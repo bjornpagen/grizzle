@@ -40,7 +40,7 @@ import { kindCodes } from "#test/support/unit/codec/support.ts"
 /** Each normal fact's identity, its identity fields' canonical texts in order. */
 const identitiesOf = (normal: NormalFacts): ReadonlyArray<ReadonlyArray<string>> =>
 	Array.from({ length: normal.count }, (_, row) =>
-		Arr.map(normal.identity, (c) => c.field.text(c.values[row]))
+		Arr.map(normal.identity, (c) => c.field.text(c.values.at(row)))
 	)
 
 /** A forged carrier instance is refused, or admitted as the PostgreSQL value it holds, so one value is one fact whatever its caller writes later. Its budget is its suite's before it was a property (test/unit/values/forged.test.ts at 4ca3036a): 1500 runs and 3000 steered cases. */

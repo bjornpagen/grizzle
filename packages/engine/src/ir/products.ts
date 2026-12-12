@@ -51,13 +51,17 @@ export type FactRecord = { readonly [field: string]: unknown }
 
 /**
  * A column of facts: each fact's value of one field, fact `i`'s read `at(i)`: an admitted value (scalar/values/identity.ts
- * admitValue), a string, a bigint or any other host value the caller stated shared with the caller, never copied, in an
- * array; or a value the host computed of each fact, held as it is sent (codec/facts.ts DigestColumn).
+ * admitValue), a string, a bigint or any other host value the caller stated shared with the caller, never copied, in
+ * admission's array, read through normal facts' order index (codec/facts.ts PlacedColumn); or a value the host computed
+ * of each fact, held as it is sent (codec/facts.ts DigestColumn).
  */
-export interface ValuesColumn {
+export interface FactsColumn<V> {
 	readonly length: number
-	readonly at: (index: number) => unknown
+	readonly at: (index: number) => V
 }
+
+/** A column of any field's values (`FactsColumn`). */
+export type ValuesColumn = FactsColumn<unknown>
 
 /**
  * A field of a fact's identity (scalar/values/identity.ts AdmittedFact): its name and its values' canonical text
@@ -84,19 +88,20 @@ export type IdentityField =
 export type IdentityColumn =
 	| {
 			readonly field: Extract<IdentityField, { readonly kind: "ordered" }>
-			readonly values: ReadonlyArray<unknown>
+			readonly values: ValuesColumn
 	  }
 	| {
 			readonly field: Extract<IdentityField, { readonly kind: "spelled" }>
-			readonly values: ReadonlyArray<unknown>
-			readonly texts: ReadonlyArray<string>
+			readonly values: ValuesColumn
+			readonly texts: FactsColumn<string>
 	  }
 
 declare const normalFactsBrand: unique symbol
 
 /**
  * Facts in normal form over one heading, held as columns: `count` facts, each field's values in one column by the
- * field's name, fact `i` the values at `i` of every column, and no object of any one fact. The facts are distinct by
+ * field's name, fact `i` the values at `i` of every column, and no object of any one fact; each column a view of
+ * admission's snapshot through one order index (codec/facts.ts), so no value is held twice. The facts are distinct by
  * identity, their `identity` columns' values as admitted (IdentityColumn), and in its order, canonical order; a column
  * beside them (a key generation the host filled, a count a slot carries at its start or its fill drew) is no part of a
  * fact's identity, and an identity column keeps the admitted values whatever a fill writes in the facts' own column. A

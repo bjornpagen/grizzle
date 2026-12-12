@@ -264,9 +264,22 @@ export const relationNormalizationEncodesCanonicallyTheSameSetInAnyOrderGivesByt
 		kills: [
 			{
 				file: "packages/engine/src/codec/facts.ts",
-				original: "\tplaces.sort((i, j) => order(i, j) || i - j)",
+				original: "\tsortPlaces(places, (i, j) => order(i, j) || i - j)",
 				replacement: "",
 				why: "A set is encoded in the order given, not its canonical order; the canonical encoding property fails."
+			},
+			{
+				file: "packages/engine/src/codec/facts.ts",
+				original: "\t\tif (marked(head, sourceBit) || marked(head, doneBit)) {",
+				replacement: "\t\tif (marked(head, doneBit)) {",
+				why: "Ordering the columns where they stand walks a path from a slot another slot still pulls from, so that slot reads a value already overwritten: one fact's value is written twice and another's lost; the canonical encoding property fails."
+			},
+			{
+				file: "packages/engine/src/codec/facts.ts",
+				original:
+					"\t\tfor (const [k, array] of arrays.entries()) {\n\t\t\tarray[at] = held[k]\n\t\t}",
+				replacement: "",
+				why: "Ordering the columns where they stand never puts a cycle's first value back, so its last slot keeps the value of the slot after it; the canonical encoding property fails."
 			},
 			{
 				file: "packages/engine/src/scalar/values/decimal.ts",

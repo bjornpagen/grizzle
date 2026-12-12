@@ -1,17 +1,22 @@
 /**
  * Facts held as columns (ir/products.ts NormalFacts): a relation input's facts as the host normalizes them, each field's
- * values in one column, and no object of any one fact. A call of millions of facts holds each value where its caller
- * stated it, once, plus one slot of a column a field and, a field whose order is its texts', each value's text once:
- * what forming the call costs beyond its caller's own facts and its wire bytes, never a record, an identity or a map
- * entry a fact.
+ * values in one column, and no object of any one fact. Admission's columns are the call's snapshot of its facts, each
+ * value as admission fixed it, once, in the caller's order (codec/recordset.ts read): a slot of 4 B a value, the value
+ * itself shared with the caller where its carrier keeps it as stated. Normal facts read those columns through one order
+ * index, a Uint32Array of their places, 4 B a fact (`PlacedColumn`), and copy no value: a call of millions of facts
+ * holds, past its caller's own facts and its wire bytes, the snapshot's slots, the index, and, a field whose order is
+ * its texts' (ir/products.ts IdentityField `spelled`), each value's text once; never a record, an identity or a map
+ * entry a fact. No reader reads a caller's object again: every column reads what admission fixed.
  *
- * The algebra normalization runs on them, each a pass over columns:
+ * The algebra normalization runs on them, each a pass over the index, never over values:
  * - `normalFacts`, the one mint: admitted columns sorted by identity, canonical order, and each identity kept once, its
- *   first fact's: one scan and no sort where they already stand in order;
+ *   first fact's: one scan and no sort where they already stand in order, otherwise their places sorted where they
+ *   stand (core/order.ts sortPlaces) and the index read off them;
  * - `besides`, columns beside the facts' own or over them, the facts, their identities and their order kept;
  * - `concatenated`, the facts of several normal inputs of one heading as one normal input, the first fact of each
- *   identity kept;
- * - `without`, the facts of one normal input whose identities another does not hold: a merge of the two orders;
+ *   identity kept, read through the inputs appended (`AppendedColumn`);
+ * - `without`, the facts of one normal input whose identities another does not hold: a merge of the two orders, the
+ *   kept facts' index composed with the input's;
  * - `factAt`, one fact as a record, for the few readers that read a fact whole (a refusal's witness, a family's fill).
  *
  * Two facts' identities are compared field by field in field-name order, each by its values' canonical texts' code
@@ -24,7 +29,9 @@ import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
 import { compareCodePoints } from "@bjornpagen/grizzle-text/text"
 import { nominal } from "#compiler/core/brand.ts"
 import { sha256Octets } from "#compiler/core/digest.ts"
+import { sortPlaces } from "#compiler/core/order.ts"
 import type {
+	FactsColumn,
 	ValuesColumn,
 	FactRecord,
 	IdentityColumn,
@@ -157,27 +164,111 @@ interface FactColumns {
 	readonly columns: ReadonlyMap<string, ValuesColumn>
 }
 
-/** Admitted values in arrays, a column of each field by its name: what normalFacts takes. */
-type AdmittedColumns = ReadonlyMap<string, ReadonlyArray<unknown>>
+/**
+ * Admitted values in arrays, a column of each field by its name, each its fact's at its place in the read: what
+ * normalFacts takes, the read's own arrays (codec/recordset.ts read), which no other holder reads, so normalFacts puts
+ * their values in order where they stand.
+ */
+type AdmittedColumns = ReadonlyMap<string, Array<unknown>>
+
+/** Place `k` of `places`, one of its indexes. */
+const placeAt = (places: Uint32Array, k: number): number =>
+	places[k] ?? defect("a place among the order index's")
 
 /**
- * The identity columns of facts admitted as `columns` under the identity `fields`: each field's values its column
- * itself, a `spelled` field's texts each worked out here, once, where the facts are admitted, and read by every
- * comparison of them after.
+ * A column of normal facts read through their order index: value `k` its source's at `places[k]`, the source a read's
+ * admitted column (or several inputs' appended, `AppendedColumn`), so normal facts hold no value of their own, only the
+ * index, 4 B a fact, which every column of one ordering shares.
+ */
+class PlacedColumn<V> implements FactsColumn<V> {
+	readonly source: FactsColumn<V>
+	readonly places: Uint32Array
+	/** `source`'s values at `places`, in their order. */
+	constructor(source: FactsColumn<V>, places: Uint32Array) {
+		this.source = source
+		this.places = places
+	}
+	get length(): number {
+		return this.places.length
+	}
+	at(k: number): V {
+		return this.source.at(placeAt(this.places, k))
+	}
+}
+
+/** Whether `column` is read through an order index already (`PlacedColumn`). */
+const isPlaced = <V>(column: FactsColumn<V>): column is PlacedColumn<V> =>
+	column instanceof PlacedColumn
+
+/**
+ * Several columns read as one, each after the one before (`concatenated`): value `p` the value of the part whose
+ * places it falls among, found by a binary search of the parts' starts, so appending holds no value of its own.
+ */
+class AppendedColumn<V> implements FactsColumn<V> {
+	readonly parts: ReadonlyArray<FactsColumn<V>>
+	/** Each part's first place, then the places of all of them. */
+	readonly starts: Uint32Array
+	/** `parts` appended. */
+	constructor(parts: ReadonlyArray<FactsColumn<V>>) {
+		this.parts = parts
+		this.starts = new Uint32Array(parts.length + 1)
+		for (const [k, part] of parts.entries()) {
+			this.starts[k + 1] = placeAt(this.starts, k) + part.length
+		}
+	}
+	get length(): number {
+		return placeAt(this.starts, this.parts.length)
+	}
+	at(p: number): V {
+		let lo = 0
+		let hi = this.parts.length - 1
+		while (lo < hi) {
+			const mid = (lo + hi + 1) >> 1
+			if (placeAt(this.starts, mid) <= p) {
+				lo = mid
+			} else {
+				hi = mid - 1
+			}
+		}
+		return defined(this.parts[lo], "an appended part").at(p - placeAt(this.starts, lo))
+	}
+}
+
+/** The texts of a spelled identity field as a column, each its fact's at its place, as many as the array holds now. */
+const textsColumn = (texts: ReadonlyArray<string>): FactsColumn<string> => ({
+	get length() {
+		return texts.length
+	},
+	at: (row) => defined(texts[row], "a fact's text")
+})
+
+/**
+ * The identity columns of facts admitted as `columns` under the identity `fields`, and the arrays of texts they spell:
+ * each field's values its column itself, a `spelled` field's texts each worked out here, once, where the facts are
+ * admitted, in an array of its own, and read by every comparison of them after.
  */
 const identityColumns = (
 	fields: ReadonlyArray<IdentityField>,
 	columns: AdmittedColumns
-): ReadonlyArray<IdentityColumn> =>
-	fields.map((field): IdentityColumn => {
+): {
+	readonly identity: ReadonlyArray<IdentityColumn>
+	readonly texts: ReadonlyArray<Array<string>>
+} => {
+	const texts: Array<Array<string>> = []
+	const identity = fields.map((field): IdentityColumn => {
 		const values = defined(columns.get(field.name), `the column of identity field ${field.name}`)
 		switch (field.kind) {
 			case "ordered":
 				return { field, values }
-			case "spelled":
-				return { field, values, texts: values.map(field.text) }
+			case "spelled": {
+				const spelled = values.map(field.text)
+				texts.push(spelled)
+				return { field, values, texts: textsColumn(spelled) }
+			}
 		}
 	})
+	return { identity, texts }
+}
 
 /**
  * How one identity column of a side of a comparison is read: by its values in their own order (`ordered`), where the
@@ -189,7 +280,7 @@ type ColumnSide =
 	| {
 			readonly kind: "ordered"
 			readonly order: (a: unknown, b: unknown) => -1 | 0 | 1
-			readonly values: ReadonlyArray<unknown>
+			readonly values: ValuesColumn
 	  }
 	| { readonly kind: "texts"; readonly text: (row: number) => string }
 
@@ -197,12 +288,12 @@ type ColumnSide =
 const sideOf = (own: IdentityColumn, other: IdentityColumn): ColumnSide => {
 	if ("texts" in own) {
 		const { texts } = own
-		return { kind: "texts", text: (row) => defined(texts[row], "a fact's text") }
+		return { kind: "texts", text: (row) => texts.at(row) }
 	}
 	const { field, values } = own
 	return other.field.kind === "ordered" && other.field.order === field.order
 		? { kind: "ordered", order: field.order, values }
-		: { kind: "texts", text: (row) => field.text(values[row]) }
+		: { kind: "texts", text: (row) => field.text(values.at(row)) }
 }
 
 /** A side's text of fact `row`, which a comparison reads only where the two sides are not of one order. */
@@ -214,12 +305,12 @@ const textOf = (side: ColumnSide, row: number): string =>
 /** Two sides' order of fact `i` of `left` and `j` of `right`: one order's, or their texts' code points. */
 const sidesOrder = (left: ColumnSide, right: ColumnSide, i: number, j: number): -1 | 0 | 1 =>
 	left.kind === "ordered" && right.kind === "ordered"
-		? left.order(left.values[i], right.values[j])
+		? left.order(left.values.at(i), right.values.at(j))
 		: compareCodePoints(textOf(left, i), textOf(right, j))
 
 /**
  * The order of fact `i` of `a` and fact `j` of `b` by identity: column by column, a list before every list it begins.
- * Each pair of columns is read as `sideOf` sides once, so a comparison reads two arrays a field.
+ * Each pair of columns is read as `sideOf` sides once, so a comparison reads two columns a field.
  */
 const rowOrder = (
 	a: ReadonlyArray<IdentityColumn>,
@@ -244,75 +335,174 @@ const rowOrder = (
 }
 
 /**
- * The facts of `facts` at `rows`, in their order: every column, and every identity column's values and texts, gathered
- * once each, an identity column's values that are a column itself gathered with it, as one array.
+ * The facts of `facts` at `rows`, in their order, every column read through one order index and none copied: a column
+ * read through an index already (`PlacedColumn`) through the index composed with `rows`, one array for every column of
+ * one index, any other through `rows` itself; a column the facts hold twice, an identity column's values that are a
+ * column itself, one view.
  */
-const kept = (facts: FactColumns, rows: ArrayLike<number>): NormalFacts => {
-	const gathered = new Map<ValuesColumn, ReadonlyArray<unknown>>()
-	const at = (column: ValuesColumn): ReadonlyArray<unknown> =>
-		gathered.getOrInsertComputed(column, () =>
-			Array.from({ length: rows.length }, (_, k) => column.at(defined(rows[k], "a kept fact")))
-		)
+const kept = (facts: FactColumns, rows: Uint32Array): NormalFacts => {
+	const composed = new Map<Uint32Array, Uint32Array>()
+	const placed = <V>(column: FactsColumn<V>): FactsColumn<V> =>
+		isPlaced(column)
+			? new PlacedColumn<V>(
+					column.source,
+					composed.getOrInsertComputed(column.places, (places) =>
+						rows.map((row) => placeAt(places, row))
+					)
+				)
+			: new PlacedColumn(column, rows)
+	const views = new Map<ValuesColumn, ValuesColumn>()
+	const at = (column: ValuesColumn): ValuesColumn =>
+		views.getOrInsertComputed(column, () => placed(column))
 	return mintNormal(
 		Object.freeze({
 			count: rows.length,
-			identity: facts.identity.map((c): IdentityColumn => {
-				if ("texts" in c) {
-					const { texts } = c
-					return {
-						...c,
-						values: at(c.values),
-						texts: Array.from({ length: rows.length }, (_, k) =>
-							defined(texts[defined(rows[k], "a kept fact")], "a kept fact's text")
-						)
-					}
-				}
-				return { ...c, values: at(c.values) }
-			}),
+			identity: facts.identity.map((c): IdentityColumn =>
+				"texts" in c
+					? { ...c, values: at(c.values), texts: placed(c.texts) }
+					: { ...c, values: at(c.values) }
+			),
 			columns: new Map(Array.from(facts.columns, ([name, column]) => [name, at(column)] as const))
 		})
 	)
 }
 
-/** normalFacts of facts whose identity columns are made already: admitted ones, or several inputs' appended. */
-const normalOf = (facts: FactColumns): NormalFacts => {
-	const order = rowOrder(facts.identity, facts.identity)
-	let ordered = true
-	for (let at = 1; at < facts.count; at += 1) {
+/**
+ * The places of `count` facts in identity order under `order`, each identity's first place only: none where the facts
+ * stand strictly in order already, which one scan finds; otherwise every place sorted where it stands (core/order.ts
+ * sortPlaces), ties by place, and each identity's first moved to the front of the array, `firsts` of them.
+ */
+const firstPlaces = (
+	count: number,
+	order: (i: number, j: number) => -1 | 0 | 1
+):
+	| { readonly kind: "ordered" }
+	| { readonly kind: "sorted"; readonly places: Uint32Array; readonly firsts: number } => {
+	let inOrder = true
+	for (let at = 1; at < count; at += 1) {
 		if (order(at - 1, at) >= 0) {
-			ordered = false
+			inOrder = false
 			break
 		}
 	}
-	if (ordered) {
-		return mintNormal(Object.freeze({ ...facts }))
+	if (inOrder) {
+		return { kind: "ordered" }
 	}
-	const places = new Uint32Array(facts.count)
-	for (let at = 0; at < facts.count; at += 1) {
+	const places = new Uint32Array(count)
+	for (let at = 0; at < count; at += 1) {
 		places[at] = at
 	}
-	places.sort((i, j) => order(i, j) || i - j)
-	const firsts: Array<number> = []
+	sortPlaces(places, (i, j) => order(i, j) || i - j)
+	let firsts = 0
 	for (let at = 0; at < places.length; at += 1) {
-		const place = defined(places[at], "a sorted place")
-		if (at === 0 || order(defined(places[at - 1], "the place before"), place) !== 0) {
-			firsts.push(place)
+		const place = placeAt(places, at)
+		if (firsts === 0 || order(placeAt(places, firsts - 1), place) !== 0) {
+			places[firsts] = place
+			firsts += 1
 		}
 	}
-	return kept(facts, firsts)
+	return { kind: "sorted", places, firsts }
+}
+
+/**
+ * normalFacts of facts whose identity columns are made already and whose columns are views of others' (several
+ * inputs' appended): their first places in identity order (`firstPlaces`), and the facts read through them (`kept`).
+ */
+const normalOf = (facts: FactColumns): NormalFacts => {
+	const firsts = firstPlaces(facts.count, rowOrder(facts.identity, facts.identity))
+	return firsts.kind === "ordered"
+		? mintNormal(Object.freeze({ ...facts }))
+		: kept(facts, firsts.places.subarray(0, firsts.firsts))
+}
+
+/** The bit of a place that marks it some first place's source (`ordered`). */
+const sourceBit = 0x80000000
+/** The bit of a place that marks its slot written (`ordered`). */
+const doneBit = 0x40000000
+/** The bits of a place below its two marks: the place itself, below hostMapMaxEntries (2^24), which a call's facts are
+ * held to (core/text.ts FactTally) before any place is made. */
+const placeBits = 0x3fffffff
+
+/**
+ * `arrays`, each of one value a fact, put in the order `places` names, where they stand: slot `k` below `firsts` takes
+ * the value at `places[k]`, and every array is cut to its first `firsts`, the values no first place names dropped. The
+ * places name each fact at most once, so slots pulling from their places are paths and cycles: each path is walked
+ * from its head, a slot no place names, whose own value no slot pulls, and each cycle from any slot, its first value
+ * held aside, so every value is moved once and none is read after it is overwritten. Each place's two high bits mark it
+ * a source and its slot written, so the walk holds nothing past `places` itself, which the sort held already.
+ */
+const ordered = (
+	arrays: ReadonlyArray<Array<unknown>>,
+	places: Uint32Array,
+	firsts: number
+): void => {
+	const sourceOf = (k: number): number => placeAt(places, k) & placeBits
+	const mark = (k: number, bit: number): void => {
+		places[k] = (placeAt(places, k) | bit) >>> 0
+	}
+	const marked = (k: number, bit: number): boolean => (placeAt(places, k) & bit) !== 0
+	places.fill(0, firsts)
+	for (let k = 0; k < firsts; k += 1) {
+		mark(sourceOf(k), sourceBit)
+	}
+	const move = (to: number, from: number): void => {
+		for (const array of arrays) {
+			array[to] = array[from]
+		}
+	}
+	for (let head = 0; head < firsts; head += 1) {
+		if (marked(head, sourceBit) || marked(head, doneBit)) {
+			continue
+		}
+		for (let at = head; at < firsts && !marked(at, doneBit);) {
+			const from = sourceOf(at)
+			move(at, from)
+			mark(at, doneBit)
+			at = from
+		}
+	}
+	for (let start = 0; start < firsts; start += 1) {
+		if (marked(start, doneBit)) {
+			continue
+		}
+		const held = arrays.map((array) => array[start])
+		let at = start
+		for (let from = sourceOf(at); from !== start; from = sourceOf(at)) {
+			move(at, from)
+			mark(at, doneBit)
+			at = from
+		}
+		for (const [k, array] of arrays.entries()) {
+			array[at] = held[k]
+		}
+		mark(at, doneBit)
+	}
+	for (const array of arrays) {
+		array.length = firsts
+	}
 }
 
 /**
  * The normal facts of `count` facts admitted as `columns`, their identity `fields` (ir/products.ts NormalFacts): in
  * identity order, each identity once, its first fact kept, as a stable sort and a scan of its runs leave them. Facts
- * already strictly in order, as a caller's often are, are found so by one scan and kept as they are, their columns
- * themselves; otherwise the facts' places are sorted, ties by place, and every column gathered once at the places kept.
+ * already strictly in order, as a caller's often are, are found so by one scan and kept as they are; otherwise their
+ * places are sorted where they stand (`firstPlaces`) and every array, each column and each spelled field's texts, put
+ * in that order where it stands (`ordered`), the places dropped after: the facts' columns are the read's own arrays, in
+ * canonical order, and normal facts hold nothing past them.
  */
 export const normalFacts = (
 	count: number,
 	fields: ReadonlyArray<IdentityField>,
 	columns: AdmittedColumns
-): NormalFacts => normalOf({ count, identity: identityColumns(fields, columns), columns })
+): NormalFacts => {
+	const { identity, texts } = identityColumns(fields, columns)
+	const firsts = firstPlaces(count, rowOrder(identity, identity))
+	if (firsts.kind === "ordered") {
+		return mintNormal(Object.freeze({ count, identity, columns }))
+	}
+	ordered([...new Set([...columns.values(), ...texts])], firsts.places, firsts.firsts)
+	return mintNormal(Object.freeze({ count: firsts.firsts, identity, columns }))
+}
 
 /**
  * `normal` with `columns` beside its own or over them, each `normal.count` long: its facts, their identities and their
@@ -339,8 +529,8 @@ export const besides = (
 
 /**
  * The facts of `inputs`, normal inputs of one slot's heading, as one normal input: each identity once, the first input's
- * fact where two hold it. One input is itself. Every array of the inputs is appended, input by input, an array every
- * input holds as one with another appended once, as one.
+ * fact where two hold it. One input is itself. Every column of the inputs is read appended, input by input
+ * (`AppendedColumn`), a column every input holds as one with another appended once, as one, and no value copied.
  */
 export const concatenated = (
 	inputs: readonly [NormalFacts, ...ReadonlyArray<NormalFacts>]
@@ -350,8 +540,8 @@ export const concatenated = (
 		return first
 	}
 	const names = [...first.columns.keys()]
-	/** An input's columns in `names`' order, then each identity column's values and its texts. */
-	const arraysOf = (input: NormalFacts): ReadonlyArray<ValuesColumn> => {
+	/** An input's columns in `names`' order, then each identity column's values. */
+	const columnsOf = (input: NormalFacts): ReadonlyArray<ValuesColumn> => {
 		if (input.columns.size !== names.length || input.identity.length !== first.identity.length) {
 			defect("normal inputs of one slot of different headings")
 		}
@@ -359,40 +549,40 @@ export const concatenated = (
 			...names.map((name) =>
 				defined(input.columns.get(name), `the column ${name} of an input of the slot`)
 			),
-			...input.identity.flatMap((c) => ("texts" in c ? [c.values, c.texts] : [c.values]))
+			...input.identity.map((c) => c.values)
 		]
 	}
-	const each = inputs.map(arraysOf)
-	const firstArrays = defined(each[0], "the first input's arrays")
-	/** The first place of an array every input holds as one with its array at `at`. */
+	const each = inputs.map(columnsOf)
+	const firstColumns = defined(each[0], "the first input's columns")
+	/** The first place of a column every input holds as one with its column at `at`. */
 	const laneOf = (at: number): number =>
-		firstArrays.findIndex((_, k) => each.every((arrays) => arrays[k] === arrays[at]))
-	const lanes = new Map<number, Array<unknown>>()
-	const out = firstArrays.map((_, at) => lanes.getOrInsertComputed(laneOf(at), () => []))
-	for (const arrays of each) {
-		for (const [lane, target] of lanes) {
-			const own = defined(arrays[lane], "an input's array")
-			for (let row = 0; row < own.length; row += 1) {
-				target.push(own.at(row))
-			}
-		}
-	}
-	const array = (at: number): ReadonlyArray<unknown> => defined(out[at], "an appended array")
-	let next = names.length
-	const identity = first.identity.map((c): IdentityColumn => {
-		const values = array(next)
-		next += 1
+		firstColumns.findIndex((_, k) => each.every((columns) => columns[k] === columns[at]))
+	const lanes = new Map<number, ValuesColumn>()
+	const appended = (at: number): ValuesColumn =>
+		lanes.getOrInsertComputed(
+			laneOf(at),
+			(lane) =>
+				new AppendedColumn(each.map((columns) => defined(columns[lane], "an input's column")))
+		)
+	const identity = first.identity.map((c, k): IdentityColumn => {
+		const values = appended(names.length + k)
 		if (!("texts" in c)) {
 			return { ...c, values }
 		}
-		const texts = array(next).map(String)
-		next += 1
+		const texts = new AppendedColumn(
+			inputs.map((input) => {
+				const own = defined(input.identity[k], "an identity column of an input")
+				return "texts" in own
+					? own.texts
+					: defect("normal inputs of one slot of different headings")
+			})
+		)
 		return { ...c, values, texts }
 	})
 	return normalOf({
 		count: inputs.reduce((n, input) => n + input.count, 0),
 		identity,
-		columns: new Map(names.map((name, at) => [name, array(at)] as const))
+		columns: new Map(names.map((name, at) => [name, appended(at)] as const))
 	})
 }
 
@@ -425,10 +615,12 @@ export const without = (left: NormalFacts, rights: ReadonlyArray<NormalFacts>): 
 	if (drops === 0) {
 		return left
 	}
-	const rows: Array<number> = []
+	const rows = new Uint32Array(left.count - drops)
+	let next = 0
 	for (let at = 0; at < left.count; at += 1) {
 		if (dropped[at] === 0) {
-			rows.push(at)
+			rows[next] = at
+			next += 1
 		}
 	}
 	return kept(left, rows)
@@ -442,7 +634,7 @@ export const factOrder = (a: NormalFacts, b: NormalFacts): ((i: number, j: numbe
 export const spelledTextsOf = (
 	normal: NormalFacts,
 	field: string
-): ReadonlyArray<string> | undefined => {
+): FactsColumn<string> | undefined => {
 	const column = normal.identity.find((c) => c.field.name === field)
 	return column !== undefined && "texts" in column ? column.texts : undefined
 }

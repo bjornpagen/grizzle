@@ -504,6 +504,11 @@ export class FactTally {
 		return this.#count
 	}
 
+	/** How many facts more the call may state before it passes hostMapMaxEntries, none once it has. */
+	get room(): number {
+		return Math.max(0, hostMapMaxEntries - this.#count)
+	}
+
 	/** `n` facts more the call states: whether it still states at most hostMapMaxEntries. */
 	add(n: number): boolean {
 		this.#count += n

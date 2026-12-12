@@ -229,10 +229,8 @@ export const relationInputsAgainstPostgreSQLSendsPostgreSQLASetTheEncodersArrays
 			},
 			{
 				file: "packages/engine/src/codec/facts.ts",
-				original:
-					'\t\tif (at === 0 || order(defined(places[at - 1], "the place before"), place) !== 0) {',
-				replacement:
-					'\t\tif (at === 0 || order(defined(places[at - 1], "the place before"), place) !== 2) {',
+				original: "\t\tif (firsts === 0 || order(placeAt(places, firsts - 1), place) !== 0) {",
+				replacement: "\t\tif (firsts === 0 || order(placeAt(places, firsts - 1), place) !== 2) {",
 				why: "The normalizer keeps every fact, so the arrays hold one value twice; the DISTINCT property fails."
 			}
 		]
