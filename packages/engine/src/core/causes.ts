@@ -1955,8 +1955,7 @@ export type EmptyTextCut =
  *   subquery expression;
  * - `feedbackJoin`: an anti-join's negated side or a mark join's marked side reading the feedback (`join`);
  * - `patternOrder`: an existence test matching a relation parameter's patterns where its order cannot hold each pattern
- *   once (`where`): inside a sub-link, which PostgreSQL evaluates again at each outer row; with patterns on both of its
- *   sides; or with a right side that reads its left row;
+ *   once (`where`): with patterns on both of its sides;
  * - `search`: `op`, no full text search operation of the catalogue (`catalogue`) or over a search document
  *   (`document`); `tsvector`: the tsvector operator `op`;
  * - `vector`: `op`, no pgvector operation of the catalogue (`catalogue`), one over `carriers` where vectors stand
@@ -2004,7 +2003,7 @@ export type LoweringGap =
 	| { readonly kind: "feedbackReferences"; readonly recursive: string }
 	| { readonly kind: "feedbackOutside"; readonly recursive: string }
 	| { readonly kind: "feedbackJoin"; readonly join: "anti" | "mark" }
-	| { readonly kind: "patternOrder"; readonly where: "sublink" | "bothSides" | "rightReadsLeft" }
+	| { readonly kind: "patternOrder"; readonly where: "bothSides" }
 	| { readonly kind: "search"; readonly op: string; readonly over: "catalogue" | "document" }
 	| { readonly kind: "tsvector"; readonly op: string }
 	| {
@@ -2031,12 +2030,8 @@ export type LoweringGap =
 const patternOrderText: Readonly<
 	Record<Extract<LoweringGap, { kind: "patternOrder" }>["where"], string>
 > = {
-	sublink:
-		"it stands inside a sub-link, evaluated again at each outer row; read it at the top of its query",
 	bothSides:
-		"both of its sides hold patterns its condition matches; match each list in a test of its own",
-	rightReadsLeft:
-		"its pattern side reads its other side's row; bind the row in the pattern side's match"
+		"both of its sides hold patterns its condition matches; match each list in a test of its own"
 }
 
 const loweringGapText = (g: LoweringGap): string => {

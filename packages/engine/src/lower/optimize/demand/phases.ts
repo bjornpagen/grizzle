@@ -4,6 +4,7 @@ import { eliminatePass } from "#compiler/lower/optimize/eliminate/index.ts"
 import { existencePass, loneFactorPass } from "#compiler/lower/optimize/existence/index.ts"
 import { fusePass } from "#compiler/lower/optimize/fuse/index.ts"
 import { lateFetchPass } from "#compiler/lower/optimize/late-fetch/index.ts"
+import { patternPass } from "#compiler/lower/optimize/pattern/index.ts"
 import { prunePass } from "#compiler/lower/optimize/prune/index.ts"
 import { simplifyPass } from "#compiler/lower/optimize/simplify/index.ts"
 
@@ -39,6 +40,7 @@ export const relationalRewritePasses: ReadonlyArray<FramePass> = [
 	closedPass,
 	existencePass,
 	loneFactorPass,
+	patternPass,
 	simplifyPass,
 	prunePass,
 	lateFetchPass

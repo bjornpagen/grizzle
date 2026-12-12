@@ -294,12 +294,18 @@ The clause's number keeps `orgId~a AND orgId~b` two clauses where their key alon
   its patterns, driving a LATERAL subquery with an OFFSET, which PostgreSQL neither pulls up nor reorders, over the rows
   it meets, the rows, the list and the numbers of the rows some pattern meets each held once (WITH ... MATERIALIZED);
   a match in a join's filter is read on the joined rows in the order of their patterns, behind an OFFSET, the match
-  above the sort. Either is computed once, whole, in the statement's own WITH, wherever it is read: under
-  `r.not` or `r.exists` at any depth, an arm of an OR, a paged member's page, each reads its rows from that set by its
-  own values, never testing a pattern again. One that reads a value of an enclosing row, and so is no set apart from
-  it, is refused at compile (`UnsupportedOperation`, `patternOrder`), as is a test whose condition matches patterns of
-  both its sides. A
-  condition that matches a list's pattern beside 32 or more patterns of its own compiles them again at each row.
+  above the sort, over the sources the match reads alone: a source it reads nothing of, a key's live row, is joined
+  to the matched rows after the match, so only a match probes it.
+- **Read per key, a list is tested at the key, and past 32 patterns each test compiles again.** A test read at each key
+  of a page, of an arm of an OR or of an `r.not` or `r.exists` read per row is lowered at that key, the key's own
+  column tested against the list's rows there, never a set of the stored rows derived whole and scanned per key: a
+  page's walk tests k patterns at each key it reads and stops at its limit, W keys read k tests each, with no other work
+  per key. Its regexes are compiled in PostgreSQL's cache of 32: a list of more than 32 recompiles each pattern at each
+  key, about 7 to 9 µs a test where a cached one costs about 1, still linear in W times k. A read that tests every
+  stored row per row, unpaged (EVERY clause by key over every document), tests n rows times k patterns, which the read
+  itself asks for, at the same constant past 32. A test whose condition
+  matches patterns of both its sides is refused at compile (`UnsupportedOperation`, `patternOrder`). A condition that
+  matches a list's pattern beside 32 or more patterns of its own compiles them again at each row.
 
 ### Parsing text
 

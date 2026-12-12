@@ -63,6 +63,7 @@ type RewriteRule =
 	| "R03.containedEquality"
 	| "R06.lateFetch"
 	| "R07.closedMembership"
+	| "pattern.apart"
 	| "prune.heading"
 	| "propagate.restrict"
 	| "propagate.substitute"

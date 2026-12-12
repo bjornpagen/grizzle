@@ -52,13 +52,7 @@ import {
 	passageOf,
 	unitBound
 } from "#compiler/ir/unit-bound.ts"
-import {
-	conditionColumns,
-	onlyPairsOf,
-	pairsOf,
-	patternColumnsOf,
-	patternSidesOf
-} from "#compiler/logical/join-condition.ts"
+import { conditionColumns, onlyPairsOf, pairsOf } from "#compiler/logical/join-condition.ts"
 import { conjuncts, equalityOperands } from "#compiler/logical/props.ts"
 import { feedbackReadsOf, nodeGraph } from "#compiler/lower/optimize/demand/editor.ts"
 import { roots as regionRoots } from "#compiler/lower/optimize/demand/restriction.ts"
@@ -2420,21 +2414,6 @@ const ctePlan = (
 	const decided: Array<Decided> = []
 	for (const node of d.order) {
 		const references = classes.references(node)
-		const uncorrelated =
-			outerOf(node).length === 0 &&
-			freeVars(labels, scopes.of(node)).length === 0 &&
-			!d.lateral(node)
-		if (testsPatterns(node) && uncorrelated && reads !== "atRow" && !feedback.has(node)) {
-			decided.push({
-				node,
-				decision: {
-					strategy: "materialized",
-					copies: classes.first(node).id,
-					scope: statementScope
-				}
-			})
-			continue
-		}
 		if (references < 2) {
 			continue
 		}
@@ -2487,18 +2466,6 @@ const ctePlan = (
 	}
 	return { decided, evaluations: held }
 }
-
-/**
- * Whether a node tests a relation parameter's patterns: an existence test whose condition matches a list's pattern
- * column (semi-join/exists.ts patternMajor), or a filter that matches its rows' (lower/conservative/filter). The
- * statement computes each once, whole, in its own WITH, however many reads it has and wherever they stand, a page's row
- * or a union's arm read in a sub-link among them, so each pattern compiles once per call: read where it stands, a read
- * per outer row compiled every pattern again at each.
- */
-export const testsPatterns = (node: RelNode): boolean =>
-	((node.kind === "SemiJoin" || node.kind === "AntiJoin" || node.kind === "MarkJoin") &&
-		patternSidesOf(node.on, node.left.id, node.right.id).size > 0) ||
-	(node.kind === "Filter" && patternColumnsOf([node.pred], node.input.id).length > 0)
 
 /** A DAG's classes of copies (copyClasses): each node's class's first node, and the reads of its class. */
 interface CopyClasses {

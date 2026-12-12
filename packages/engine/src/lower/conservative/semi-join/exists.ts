@@ -125,8 +125,13 @@ export const existenceTest = (
 		})
 	}
 	const driver = patternDriver(node)
-	if (driver !== undefined) {
-		return patternMajor(cx, env, node, driver, place)
+	const patternHolding = cx.openCtes<"left" | "right" | "witness">()
+	if (
+		driver !== undefined &&
+		patternHolding.kind === "query" &&
+		!cx.freeRefs(node.right).has(node.left.id)
+	) {
+		return patternMajor(cx, env, node, driver, place, patternHolding.table)
 	}
 	const at = feedback || readsWhole(cx.options.subject) ? undefined : rightAtLeft(node)
 	const holding = cx.openCtes<"left" | "right">()
@@ -255,26 +260,22 @@ const patternDriver = (node: ExistenceTest): "left" | "right" | undefined => {
  * left row, each run a scan of W. The numbers are the left CTE's, fixed once it is derived, so a row's identity needs
  * no equality of its columns.
  *
- * Every set is the query's own (CteHolding `query`): inside a sub-link the test would be derived again at each outer
- * row, each pattern compiled again with it, and is refused (`patternOrder` `sublink`); an enclosing test whose right
- * side holds this one reads it at its left side's keys, as a set (cte-policy holdsAtRow). A right side that reads its
- * left row (ir/rel.ts SemiJoin `right`) is no set apart from it, and is refused (`rightReadsLeft`).
+ * Every set is the query's own (CteHolding `query`), the test evaluated once where it stands. A test inside a sub-link,
+ * evaluated again at each outer row (a page's key, a union's arm read per row), and one whose right side reads its left
+ * row (ir/rel.ts SemiJoin `right`), are no set apart from that row: each is read as any existence test is, at the row,
+ * its left side the row's few rows (a key's own column), so its patterns are tested a row at a time, W rows read k
+ * patterns each, with no set of stored rows derived for them. Past PostgreSQL's 32 cached regexes each of those tests
+ * compiles its pattern again (about 7.4 µs a test where the match is 1.2), linear still in the rows read times k, and
+ * bounded by the page where the matches are dense.
  */
 const patternMajor = (
 	cx: LowerContext,
 	env: Env,
 	node: ExistenceTest,
 	driver: "left" | "right",
-	place: AtLeft
+	place: AtLeft,
+	table: CteTable<"left" | "right" | "witness">
 ): Select => {
-	const holding = cx.openCtes<"left" | "right" | "witness">()
-	if (holding.kind !== "query") {
-		return refuseGap(nodeLabel(node), { kind: "patternOrder", where: "sublink" })
-	}
-	if (cx.freeRefs(node.right).has(node.left.id)) {
-		return refuseGap(nodeLabel(node), { kind: "patternOrder", where: "rightReadsLeft" })
-	}
-	const table = holding.table
 	const origin = { kind: "node", node: node.id } as const
 	const leftHeading = cx.narrowing.heading(node.left)
 	const number = { ...call("row_number", []), over: windowOf([], []) }

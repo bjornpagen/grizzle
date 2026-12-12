@@ -23,7 +23,7 @@ import { element, finite } from "@bjornpagen/testing/gen"
 import { type Case as CaseOf, property, type Resources } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Option, Result, String as Str } from "effect"
 import { Db } from "#adapter/public/db.ts"
-import { planNodes } from "#bench/harness/explain.ts"
+import { planNodes, scannedRows } from "#bench/harness/explain.ts"
 import type { Anchor, CallError, KeyedList } from "#compiler/live/index.ts"
 import type { AnyLoginRole } from "#compiler/types/schema/world.ts"
 import {
@@ -87,12 +87,22 @@ const walk = <Row extends object, E, R>(
 const joinNodes: ReadonlySet<string> = new Set(["Nested Loop", "Hash Join", "Merge Join"])
 
 /**
- * The order law over a set case's read (semi-join/exists.ts patternMajor): its statement run with no advice in force,
- * as an installation of no pg_plan_advice plans it (test/support/advice.ts unadvisedRun), every plan node whose filter
- * matches `~` is a scan, never a join, whose filter would pair each row with every pattern it meets, and runs at most
- * once per row of the call's list (once per distinct row where PostgreSQL memoizes the LATERAL
- * read by its row's values), never once per stored row, so PostgreSQL compiles each pattern once per call whatever the
- * list's length, past the 32 regexes it caches a backend (regexp.c MAX_CACHED_RES).
+ * The order law over a set case's read: its statement run with no advice in force, as an installation of no
+ * pg_plan_advice plans it (test/support/advice.ts unadvisedRun), every plan node whose filter matches `~` is a scan,
+ * never a join, whose filter would pair each row with every pattern it meets; and its work is bounded by where the test
+ * is read.
+ *
+ * - A test evaluated once where it stands (ANY, EVERY, a clause's pairs; semi-join/exists.ts patternMajor) is read
+ *   pattern by pattern: each node matching `~` runs at most once per row of the call's list (once per distinct row
+ *   where PostgreSQL memoizes the LATERAL read by its row's values), never once per stored row, so PostgreSQL compiles
+ *   each pattern once per call whatever the list's length, past the 32 regexes it caches a backend (regexp.c
+ *   MAX_CACHED_RES).
+ * - A test read per row (EVERY clause by key, its `not` of a clause's matches read at each document and clause) is
+ *   lowered at the row: each node matching `~` runs at most once per document and clause it is read at, and tests at
+ *   most each pair of a list row and a stored metadata value, never a set of the stored rows derived whole and scanned
+ *   per row (no CTE scanned more than once). Its n documents times k patterns is the read's own, unpaged; past 32
+ *   patterns each of its tests compiles its pattern again, about 7 µs a test where a cached one costs about 1
+ *   (docs/reads-and-writes.md).
  */
 const patternsOncePerRow = (installed: Installed, role: AnyLoginRole, k: PatternSetCase) =>
 	Effect.gen(function* () {
@@ -105,7 +115,19 @@ const patternsOncePerRow = (installed: Installed, role: AnyLoginRole, k: Pattern
 				)
 			)
 		)
-		for (const n of planNodes(plan)) {
+		const perRow = k.combine === "everyKey"
+		const nodes = [...planNodes(plan)]
+		const rescanned = Arr.filter(nodes, (n) => n.nodeType === "CTE Scan" && n.actualLoops > 1)
+		const tested = Arr.reduce(
+			Arr.filter(nodes, (n) => Option.exists(n.filter, Str.includes(" ~ "))),
+			0,
+			(sum, n) => sum + scannedRows(n)
+		)
+		assert.ok(
+			!perRow || (rescanned.length === 0 && tested <= k.filters.length * k.meta.length),
+			`a test read per row reads each row's own values: ${String(rescanned.length)} CTEs scanned more than once, ${String(tested)} regex tests past the ${String(k.filters.length * k.meta.length)} pairs of a list row and a stored value, ${k.combine} of ${k.filters.length}`
+		)
+		for (const n of nodes) {
 			if (
 				!Option.exists(n.filter, Str.includes(" ~ ")) &&
 				!(n.joinFilter.kind === "filter" && Str.includes(" ~ ")(n.joinFilter.condition))
@@ -118,8 +140,9 @@ const patternsOncePerRow = (installed: Installed, role: AnyLoginRole, k: Pattern
 				`the patterns are matched by a scan of one pattern's rows, never by a join, which pairs each row with every pattern: ${where}`
 			)
 			assert.ok(
-				n.actualLoops <= Math.max(1, k.filters.length),
-				`the node matching the patterns runs at most once per pattern, or once over every row in their order: ${where}`
+				n.actualLoops <=
+					Math.max(1, perRow ? k.titles.length * k.filters.length : k.filters.length),
+				`the node matching the patterns runs at most once per pattern, or once over every row in their order, where it is evaluated once, and once per document and clause it is read at where it is read per row: ${where}`
 			)
 		}
 	})
@@ -276,14 +299,7 @@ export const theCallsPatternSetsWereAcceptedOnMatchAsECMAScript = property.exhau
 		},
 		box: "elpidio's tests list and the AND chains over identifiers, titles and rawXml TimeBack served",
 		kept: [],
-		kills: [
-			{
-				file: "packages/engine/src/lower/shapes/index.ts",
-				original: "\t\tif (restricted && !testsPatterns(node)) {\n",
-				replacement: "\t\tif (restricted) {\n",
-				why: "A test of a list's patterns a page reads per driver row is lowered at the row, inside the page's sub-link, and refused: the paged OR of two lists does not compile."
-			}
-		]
+		kills: []
 	}
 )
 
@@ -313,10 +329,9 @@ export const aReadOverMoreThan32PatternsTestsEachPatternOncePerCallByItsShape = 
 		kills: [
 			{
 				file: "packages/engine/src/lower/conservative/semi-join/exists.ts",
-				original:
-					"\tif (driver !== undefined) {\n\t\treturn patternMajor(cx, env, node, driver, place)\n",
+				original: '\t\tdriver !== undefined &&\n\t\tpatternHolding.kind === "query" &&\n',
 				replacement:
-					"\tif (driver !== undefined && false) {\n\t\treturn patternMajor(cx, env, node, driver, place)\n",
+					'\t\tdriver !== undefined &&\n\t\tfalse &&\n\t\tpatternHolding.kind === "query" &&\n',
 				why: "A test over a list of patterns is read row by row, its patterns tested per stored row: the node matching them runs once per row, 400 times, each pattern compiled again at each past the 32 PostgreSQL caches."
 			},
 			{
