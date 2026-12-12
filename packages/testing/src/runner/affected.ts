@@ -38,7 +38,7 @@ import {
 	type VerdictKey,
 	verdictCacheAt
 } from "#runner/cache.ts"
-import { claimed, released } from "#runner/claims.ts"
+import { claimed, holderOf } from "#runner/claims.ts"
 import {
 	type Closure,
 	closuresOf,
@@ -1280,8 +1280,7 @@ export const notesAt = (home: string) =>
 	})
 
 /**
- * Records the verdict of each weighed property `due` that its run ran (`outcome`, each property's one run found by its
- * identity), under its key: a pass when its run answers for its key (run.ts answersForItsKey) and every read of its trace
+ * Records the verdict of each property `outcome` ran that is weighed in `due` (by its identity), under its key: a pass when its run answers for its key (run.ts answersForItsKey) and every read of its trace
  * stands as its call saw it (traces.ts tracesWritten), its trace written before its record, so a record always has its
  * trace; a failure when its run does not answer for its key, which removes the pass its key held; and nothing where its
  * trace read a path that changed while it ran, which is said: that run answers neither way, so whatever its key held
@@ -1291,16 +1290,15 @@ export const notesAt = (home: string) =>
 const recorded = (
 	weighing: Weighing,
 	notes: Notes,
-	due: ReadonlyArray<Weighed>,
+	due: ReadonlyMap<PropertyId, Weighed>,
 	outcome: RunOutcome,
 	postgres: string
 ) =>
 	Effect.gen(function* () {
-		const runs = new Map(Arr.map(outcome.properties, (ran) => [ran.id, ran] as const))
 		const placed = yield* Effect.forEach(
 			Arr.getSomes(
-				Arr.map(due, (one) =>
-					Option.map(Option.fromUndefinedOr(runs.get(one.found.id)), (ran) => ({ one, ran }))
+				Arr.map(outcome.properties, (ran) =>
+					Option.map(Option.fromUndefinedOr(due.get(ran.id)), (one) => ({ one, ran }))
 				)
 			),
 			({ one, ran }) =>
@@ -1408,26 +1406,20 @@ export type RunKeying =
 export type Pending = Readonly<{ due: Due; claim: string; weighed: Weighed }>
 
 /**
- * How a keyed run shares its due properties' verdicts with the machine's concurrent runs (runner/claims.ts): `claimed`
- * claims each pending property's key it can for the enclosing scope, giving those it claimed (`mine`, to run) and those
- * another run holds (`theirs`), a property known to observe past its key (its conduct, run.ts Conduct) its own without
- * a claim, since no run keeps its verdict for another to answer from; `released` waits until no run holds a property's claim; `reweighed` weighs properties
- * again, through a fresh trace lookup, each answered (`cached`) where a pass now stands for it (standsAt), else due
- * again.
+ * How a keyed run shares a due property's verdict with the machine's concurrent runs (runner/claims.ts), one property
+ * at a time: `claimed` claims its key for the enclosing scope, true where this run took it (the property is its own to
+ * run) and false where another run holds it, a property known to observe past its key (its conduct, run.ts Conduct) its
+ * own without a claim, since no run keeps its verdict for another to answer from; `holder` is the wait for the release
+ * of the claim another run holds on its key, none where no run holds it (nor for such a property); `reweighed` weighs it
+ * again, through a fresh trace lookup, true where a pass now stands for it (standsAt).
  */
 type Sharing = Readonly<{
-	claimed: (
-		pending: ReadonlyArray<Pending>
-	) => Effect.Effect<
-		Readonly<{ mine: ReadonlyArray<Pending>; theirs: ReadonlyArray<Pending> }>,
-		never,
-		Scope.Scope
-	>
-	released: (pending: Pending) => Effect.Effect<void>
+	claimed: (pending: Pending) => Effect.Effect<boolean, never, Scope.Scope>
+	holder: (pending: Pending) => Effect.Effect<Option.Option<Effect.Effect<void>>>
 	reweighed: (
-		pending: ReadonlyArray<Pending>
+		pending: Pending
 	) => Effect.Effect<
-		Readonly<{ cached: ReadonlyArray<Cached>; due: ReadonlyArray<Pending> }>,
+		boolean,
 		VerdictCacheUnusable,
 		FileSystem.FileSystem | ChildProcessSpawner.ChildProcessSpawner
 	>
@@ -1486,48 +1478,23 @@ export const runKeyingAt = (root: string, selected: ReadonlyArray<string>, seedi
 			})
 		)
 		const sharing: Sharing = {
-			claimed: (pending) =>
-				Effect.map(
-					Effect.forEach(pending, (one) =>
-						Effect.map(
-							one.due.conduct === "observing" ? Effect.succeed(true) : claimed(one.claim),
-							(mine) => ({ one, mine })
-						)
-					),
-					(claims) => ({
-						mine: Arr.filterMap(claims, ({ one, mine }) =>
-							mine ? Result.succeed(one) : Result.failVoid
-						),
-						theirs: Arr.filterMap(claims, ({ one, mine }) =>
-							mine ? Result.failVoid : Result.succeed(one)
-						)
-					})
-				),
-			released: (one) => released(one.claim),
-			reweighed: (pending) =>
-				Effect.gen(function* () {
-					const fresh = traceLookupOf(weighed.repository, weighed.verdicts)
-					const again = yield* Effect.forEach(pending, (one) =>
-						Effect.map(standsAt(weighed, fresh, one.weighed), (stands) => ({ one, stands }))
-					)
-					return {
-						cached: Arr.filterMap(again, ({ one, stands }) =>
-							stands
-								? Result.succeed({ id: one.weighed.found.id, key: one.weighed.key })
-								: Result.failVoid
-						),
-						due: Arr.filterMap(again, ({ one, stands }) =>
-							stands ? Result.failVoid : Result.succeed(one)
-						)
-					}
-				}).pipe(Effect.provideService(Digest.Digest, digest))
+			claimed: (one) =>
+				one.due.conduct === "observing" ? Effect.succeed(true) : claimed(one.claim),
+			holder: (one) => (one.due.conduct === "observing" ? Effect.succeedNone : holderOf(one.claim)),
+			reweighed: (one) =>
+				standsAt(weighed, traceLookupOf(weighed.repository, weighed.verdicts), one.weighed).pipe(
+					Effect.provideService(Digest.Digest, digest)
+				)
 		}
+		const byId: ReadonlyMap<PropertyId, Weighed> = new Map(
+			Arr.map(unanswered, (one) => [one.found.id, one] as const)
+		)
 		const record = Arr.isReadonlyArrayNonEmpty(unanswered)
 			? Effect.gen(function* () {
 					yield* verdictsWritable(weighed.verdicts)
 					const postgres = yield* postgresAtStart
 					return (outcome: RunOutcome) =>
-						recorded(weighed, notes, unanswered, outcome, postgres).pipe(
+						recorded(weighed, notes, byId, outcome, postgres).pipe(
 							Effect.provideService(Digest.Digest, digest)
 						)
 				})

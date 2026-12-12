@@ -6,15 +6,19 @@ import {
 	Console,
 	Effect,
 	Exit,
+	Fiber,
 	FileSystem,
 	Formatter,
 	Inspectable,
 	Option,
 	Record as Rec,
+	Ref,
 	Result,
 	Schema,
 	Scope
 } from "effect"
+import type { ChildProcessSpawner } from "effect/process"
+import type { PropertyId } from "#property.ts"
 import { replayOf, replayTokenOf } from "#replay.ts"
 import type { Pending, RunKeying, Seeding } from "#runner/affected.ts"
 import { toolchainTestCache } from "#runner/cache-home.ts"
@@ -27,6 +31,7 @@ import { type LoadKeying, loadCommand } from "#runner/loads.ts"
 import type { PoolFailed } from "#runner/pool.ts"
 import { failureLines, lineOf } from "#runner/report.ts"
 import {
+	type Admission,
 	emptyOutcome,
 	loadPackage,
 	outcomesJoined,
@@ -111,19 +116,129 @@ const keyingOf = (at: string, selected: ReadonlyArray<string>, seeding: Seeding)
 /** A keyed run so far: what its rounds ran, and the properties a concurrent run's verdict answered. */
 type Shared = Readonly<{ outcome: RunOutcome; answered: ReadonlyArray<Readonly<{ id: string }>> }>
 
+/** The keyed run `keying` of the runner at `at`, as runnerRun reads it. */
+type Keyed = Extract<RunKeying, Readonly<{ kind: "keyed" }>>
+
+/** The identities of the properties a round of a keyed run answered from concurrent runs, and of those it lost. */
+type Settled = Readonly<{
+	answered: Ref.Ref<ReadonlyArray<Readonly<{ id: string }>>>
+	lost: Ref.Ref<ReadonlyArray<string>>
+}>
+
+/** What an admission's race of a property's search against its claim gave (admittedBy). */
+type Raced<A> =
+	| Readonly<{ kind: "done"; ran: A }>
+	| Readonly<{ kind: "taken" }>
+	| Readonly<{ kind: "stands" }>
+
 /**
- * A keyed run's `pending` properties run in rounds shared with the machine's concurrent runs (affected.ts Sharing,
- * runner/claims.ts), after what `so` far ran and answered: each round claims every pending key it can, then at once
- * runs the properties it claimed (runPackage), keeps their verdicts and releases their claims, however the run ends;
- * and waits until every key another run held is released, each said (`WAITING`). Each key it waited on is weighed again: a pass that now
- * stands answers its property, said (`CACHED: a concurrent run's verdict`), and every other is pending in the next
- * round. A claim's release never waits on another's, since a round releases its claims once its own run is kept,
- * whatever it waits on, so no two runs wait on each other; and each round runs a property or waits on another run's
- * progress, so the rounds end.
+ * How a keyed run admits each due property's search (run.ts Admission), shared with the machine's concurrent runs one
+ * property at a time (affected.ts Sharing, runner/claims.ts), a claim on a key meaning a run's search of it holds a
+ * worker now. Where another run holds the key's claim as the search would start, it says so (`WAITING`), waits for the
+ * claim's release and weighs the key again, a pass that now stands answering the property (`CACHED: a concurrent run's
+ * verdict`). Else it starts the search, which waits in the run's queue holding no claim, and claims the key once the
+ * pool first sends a unit of it to a worker (`begun`): taken, it weighs the key again, a pass a concurrent run kept since
+ * answering it (its search stopped, the rest of its units unsent), and else runs the search to its end, keeps its
+ * verdict (`keying.record`) and then releases the claim, however the search ends; held by a run whose search began
+ * first, it stops its own search, its unsent units dropped, and waits for that run's verdict as above, a verdict that
+ * does not answer for this run leaving the property due in the run's next round (`lost`). Each answered property is
+ * added to `answered`, each lost one to `lost`. So no run waits on a search queued behind another run's work, only on
+ * one that holds a worker (2026-12-12: a run of grizzle's test/unit/dev waited 25 minutes and more on a full suite that
+ * claimed every key it was due as its round began and released them only when the round ended).
+ */
+const admittedBy = (
+	keying: Keyed,
+	settled: Settled
+): Admission<
+	VerdictCacheUnusable,
+	FileSystem.FileSystem | ChildProcessSpawner.ChildProcessSpawner
+> => {
+	const pending: ReadonlyMap<string, Pending> = new Map(
+		Arr.map(keying.due, (one) => [one.due.id, one] as const)
+	)
+	/** The property answered from a concurrent run's pass at its key, said, nothing run. */
+	const answeredBy = (id: PropertyId) =>
+		Effect.gen(function* () {
+			yield* Console.log(
+				`${id}: CACHED: a concurrent run's verdict at its key holds a pass, which it waited for`
+			)
+			yield* Ref.update(settled.answered, Arr.append({ id }))
+			return { kind: "answered", id } as const
+		})
+	/** Whether a concurrent run's verdict answers `one`: the wait for the claim another run holds, said, then its key weighed again. */
+	const waitedFor = (one: Pending, holder: Effect.Effect<void>) =>
+		Effect.gen(function* () {
+			yield* Console.log(
+				`${one.due.id}: WAITING: a concurrent run holds its key's claim; its verdict is waited for`
+			)
+			yield* holder
+			return yield* keying.sharing.reweighed(one)
+		})
+	const admitted: Admission<
+		VerdictCacheUnusable,
+		FileSystem.FileSystem | ChildProcessSpawner.ChildProcessSpawner
+	> = (id, search, begun) =>
+		Option.match(Option.fromUndefinedOr(pending.get(id)), {
+			onNone: () => Effect.die(`${id} is no property its run is due to run`),
+			onSome: (one) =>
+				Effect.gen(function* () {
+					const before = yield* keying.sharing.holder(one)
+					if (Option.isSome(before) && (yield* waitedFor(one, before.value))) {
+						return yield* answeredBy(id)
+					}
+					const claims = yield* Scope.make()
+					return yield* Effect.gen(function* () {
+						const searching = yield* Effect.forkChild(search)
+						const claim = Effect.gen(function* () {
+							yield* begun
+							if (!(yield* keying.sharing.claimed(one).pipe(Scope.provide(claims)))) {
+								return { kind: "taken" } as const
+							}
+							if (yield* keying.sharing.reweighed(one)) {
+								return { kind: "stands" } as const
+							}
+							return yield* Effect.never
+						})
+						const done = Fiber.join(searching).pipe(
+							Effect.map((ran) => ({ kind: "done", ran }) as const)
+						)
+						const raced: Raced<Effect.Success<typeof search>> = yield* done.pipe(
+							Effect.raceFirst(claim)
+						)
+						if (raced.kind === "done") {
+							yield* keying.record({ ...emptyOutcome, properties: [raced.ran.run] })
+							return { kind: "ran", ran: raced.ran } as const
+						}
+						yield* Fiber.interrupt(searching)
+						if (raced.kind === "stands") {
+							return yield* answeredBy(id)
+						}
+						const holder = yield* keying.sharing.holder(one)
+						if (
+							yield* waitedFor(
+								one,
+								Option.getOrElse(holder, () => Effect.void)
+							)
+						) {
+							return yield* answeredBy(id)
+						}
+						yield* Ref.update(settled.lost, Arr.append(id))
+						return { kind: "lost", id } as const
+					}).pipe(Effect.ensuring(Scope.close(claims, Exit.void)))
+				})
+		})
+	return admitted
+}
+
+/**
+ * A keyed run's `pending` properties run in rounds, after what `so` far ran and answered: each round runs every pending
+ * property at once (runPackage), each search admitted by admittedBy, so each shares its key with the machine's
+ * concurrent runs on its own; a property a round lost (a concurrent run's search of its key began first, and its verdict
+ * does not answer for this run) is pending in the next round, so the rounds end once each is run or answered.
  */
 const sharedRounds = (
 	at: string,
-	keying: Extract<RunKeying, Readonly<{ kind: "keyed" }>>,
+	keying: Keyed,
 	pending: ReadonlyArray<Pending>,
 	so: Shared
 ): Effect.Effect<
@@ -133,57 +248,31 @@ const sharedRounds = (
 > =>
 	Arr.isReadonlyArrayNonEmpty(pending)
 		? Effect.gen(function* () {
-				const claims = yield* Scope.make()
-				const { mine, theirs } = yield* keying.sharing.claimed(pending).pipe(Scope.provide(claims))
-				if (Arr.isReadonlyArrayNonEmpty(theirs)) {
-					yield* Console.log(
-						Arr.join(
-							Arr.map(
-								theirs,
-								(one) =>
-									`${one.due.id}: WAITING: a concurrent run holds its key's claim; its verdict is waited for`
-							),
-							"\n"
-						)
-					)
+				const settled: Settled = {
+					answered: yield* Ref.make<ReadonlyArray<Readonly<{ id: string }>>>([]),
+					lost: yield* Ref.make<ReadonlyArray<string>>([])
 				}
-				const [ran] = yield* Effect.all(
-					[
-						Effect.gen(function* () {
-							const outcome = Arr.isReadonlyArrayNonEmpty(mine)
-								? yield* runPackage({
-										root: at,
-										reach: "full",
-										properties: { kind: "due", due: Arr.map(mine, (one) => one.due) }
-									})
-								: emptyOutcome
-							yield* keying.record(outcome)
-							return outcome
-						}).pipe(Effect.ensuring(Scope.close(claims, Exit.void))),
-						Effect.forEach(theirs, keying.sharing.released, {
-							concurrency: "unbounded",
-							discard: true
-						})
-					],
-					{ concurrency: "unbounded" }
-				)
-				const again = yield* keying.sharing.reweighed(theirs)
-				if (Arr.isReadonlyArrayNonEmpty(again.cached)) {
-					yield* Console.log(
-						Arr.join(
-							Arr.map(
-								again.cached,
-								(one) =>
-									`${one.id}: CACHED: a concurrent run's verdict at its key holds a pass, which it waited for`
-							),
-							"\n"
-						)
-					)
-				}
-				return yield* sharedRounds(at, keying, again.due, {
-					outcome: outcomesJoined(so.outcome, ran),
-					answered: [...so.answered, ...again.cached]
+				const outcome = yield* runPackage({
+					root: at,
+					reach: "full",
+					properties: {
+						kind: "due",
+						due: Arr.map(pending, (one) => one.due),
+						admitted: admittedBy(keying, settled)
+					}
 				})
+				const answered = yield* Ref.get(settled.answered)
+				const lostIds = yield* Ref.get(settled.lost)
+				const lost = new Set(lostIds)
+				return yield* sharedRounds(
+					at,
+					keying,
+					Arr.filter(pending, (one) => lost.has(one.due.id)),
+					{
+						outcome: outcomesJoined(so.outcome, outcome),
+						answered: [...so.answered, ...answered]
+					}
+				)
 			})
 		: Effect.succeed(so)
 

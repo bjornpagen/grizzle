@@ -9,6 +9,7 @@ import {
 	Option,
 	type Path,
 	Record as Rec,
+	Result,
 	Scope,
 	String as Str
 } from "effect"
@@ -145,31 +146,52 @@ export type Conduct = "clean" | "reading" | "spawning" | "observing"
 export type Due = Readonly<{ id: PropertyId; seed: Seed; conduct: Conduct }>
 
 /**
+ * How a keyed run admits each due property's search (runner/affected.ts Sharing, runner/cli.ts admittedBy), given the
+ * property, its search, whose value holds the property's run (`run`), and its `begun`, which ends once the pool first
+ * sends a unit of it to a worker (Pool `begun`). A claim on the property's key means its search holds a worker now: a
+ * search queued behind its run's other work holds none, so no run waits on another's queue. The admission gives the
+ * search's value, its verdict kept and any claim released (`ran`); the property's answer from the pass a concurrent run
+ * kept, nothing run (`answered`); or, where a concurrent run took the key first and its verdict does not answer for this
+ * run, the property as due again, for the run's next round (`lost`).
+ */
+export type Admission<E, AR> = <A extends Readonly<{ run: PropertyRun }>, SE, R>(
+	id: PropertyId,
+	search: Effect.Effect<A, SE, R>,
+	begun: Effect.Effect<void>
+) => Effect.Effect<Admitted<A>, E | SE, R | AR>
+
+/** What an admission gave (Admission): its search's value, the property's answer from a concurrent run's pass, or it due again. */
+type Admitted<A> =
+	| Readonly<{ kind: "ran"; ran: A }>
+	| Readonly<{ kind: "answered"; id: PropertyId }>
+	| Readonly<{ kind: "lost"; id: PropertyId }>
+
+/**
  * Which properties a run runs, each with its seed and conduct: those the arguments `selected` name (every one when
  * they name none; each a module path or a directory of them, a prefix of a module's path, or a property identity,
  * `<module>#<export>`, which names a family's every member too), each on the run's one `seed` and clean, as an unkeyed
- * run runs them; or a keyed run's `due`, each on its own.
+ * run runs them; or a keyed run's `due`, each on its own, each search admitted by `admitted` (Admission).
  */
-type RunProperties =
+type RunProperties<E, AR> =
 	| Readonly<{ kind: "selected"; selected: ReadonlyArray<string>; seed: Seed }>
-	| Readonly<{ kind: "due"; due: Arr.NonEmptyReadonlyArray<Due> }>
+	| Readonly<{ kind: "due"; due: Arr.NonEmptyReadonlyArray<Due>; admitted: Admission<E, AR> }>
 
 /** What to run: the package root, the reach (every phase, or the witnesses alone), its properties (RunProperties). */
-type RunRequest = Readonly<{ root: string; reach: Reach; properties: RunProperties }>
+type RunRequest<E, AR> = Readonly<{ root: string; reach: Reach; properties: RunProperties<E, AR> }>
 
 /** A discovered property as a run runs it: on its seed, in workers of its conduct's kind. */
 type Ran = Readonly<{ found: Discovered; seed: Seed; conduct: Conduct }>
 
 /** The arguments that load `properties` (loadPackage): the selected, or each due property's identity. */
-const argumentsOf = (properties: RunProperties): ReadonlyArray<string> =>
+const argumentsOf = <E, AR>(properties: RunProperties<E, AR>): ReadonlyArray<string> =>
 	properties.kind === "selected" ? properties.selected : Arr.map(properties.due, (one) => one.id)
 
 /**
  * The `discovered` properties `properties` loaded, each as it runs (Ran): a selected one on the run's seed, clean; a
  * due one on its own seed and conduct, found by its identity once; one the due no longer names runs nowhere.
  */
-const ransOf = (
-	properties: RunProperties,
+const ransOf = <E, AR>(
+	properties: RunProperties<E, AR>,
 	discovered: ReadonlyArray<Discovered>
 ): ReadonlyArray<Ran> => {
 	if (properties.kind === "selected") {
@@ -530,8 +552,10 @@ export const collectedAround =
 			: effect
 
 /**
- * Runs a package's properties on the pool, every property's search at once, its cases spread over every worker, and
- * prints each property's verdict line the moment its search ends (a failure's case, failure and replay token under it,
+ * Runs a package's properties on the pool, every property's search at once, each admitted by its run's admission (a
+ * keyed run's shares its key with concurrent runs, Admission; a selected run's runs it), its cases spread over every
+ * worker, and prints each property's verdict line the moment its search ends and its admission gives it back, so in a
+ * keyed run a property's line is said only once its verdict is kept and its claim released (a failure's case, failure and replay token under it,
  * the token judged alone in a fresh process first, runner/alone.ts searchedAlone), with its timeline (runner/usage.ts
  * Timeline), so a run's first failure shows when it lands, never only once the run ends:
  * loads the package's runner config and the test modules the request names, opens once, here, the run needs their
@@ -543,10 +567,14 @@ export const collectedAround =
  * template's clone, an owner's session), so nothing the caller runs next runs beside idle workers that still hold
  * them.
  */
-export const runPackage = (
-	request: RunRequest
-): Effect.Effect<RunOutcome, LoadFailed | PoolFailed, NodeServices> =>
+export const runPackage = <E = never, AR extends NodeServices = never>(
+	request: RunRequest<E, AR>
+): Effect.Effect<RunOutcome, LoadFailed | PoolFailed | E, NodeServices> =>
 	Effect.gen(function* () {
+		const admitted: Admission<E, AR> =
+			request.properties.kind === "due"
+				? request.properties.admitted
+				: (_id, search) => Effect.map(search, (ran) => ({ kind: "ran", ran }) as const)
 		const runTimed = yield* stopwatch
 		const { config, discovered, stackOf } = yield* loadPackage(
 			request.root,
@@ -586,25 +614,26 @@ export const runPackage = (
 						({ found, seed, stack, workers }) => {
 							const kind = labelOfWorkers(workers)
 							const evaluator = pool.evaluatorOf(kind)
-							return Effect.gen(function* () {
-								const label = labelOf(found.id, stack)
-								const [verdict, reruns] = yield* searchedAlone(
-									found.property,
-									{
-										id: label,
-										seed,
-										limits: runnerLimits,
-										evaluator,
-										reach: request.reach
-									},
-									spec,
-									kind,
-									pool.retire(label)
-								)
-								const timeline = yield* pool.timeline(label)
-								const observed = yield* pool.observed(label)
-								yield* Console.log(
-									Arr.join(
+							return admitted(
+								found.id,
+								Effect.gen(function* () {
+									const label = labelOf(found.id, stack)
+									const [verdict, reruns] = yield* searchedAlone(
+										found.property,
+										{
+											id: label,
+											seed,
+											limits: runnerLimits,
+											evaluator,
+											reach: request.reach
+										},
+										spec,
+										kind,
+										pool.retire(label)
+									)
+									const timeline = yield* pool.timeline(label)
+									const observed = yield* pool.observed(label)
+									const said = Arr.join(
 										[
 											`${lineOf(label, found.property.oracle, verdict)}; ${timelineText(timeline)}`,
 											...Option.match(observed.unclean, {
@@ -625,22 +654,33 @@ export const runPackage = (
 										],
 										"\n"
 									)
+									const run: PropertyRun = {
+										id: found.id,
+										stack,
+										module: found.module,
+										kind: found.property.kind,
+										oracle: found.property.oracle,
+										verdict,
+										timeline,
+										observed
+									}
+									return { run, said }
+								}),
+								pool.begun(labelOf(found.id, stack))
+							).pipe(
+								Effect.tap((admittedOne) =>
+									admittedOne.kind === "ran" ? Console.log(admittedOne.ran.said) : Effect.void
 								)
-								return {
-									id: found.id,
-									stack,
-									module: found.module,
-									kind: found.property.kind,
-									oracle: found.property.oracle,
-									verdict,
-									timeline,
-									observed
-								}
-							})
+							)
 						},
 						{ concurrency: "unbounded" }
 					)
-					return { properties: runs, usage: yield* pool.usage }
+					return {
+						properties: Arr.filterMap(runs, (one) =>
+							one.kind === "ran" ? Result.succeed(one.ran.run) : Result.failVoid
+						),
+						usage: yield* pool.usage
+					}
 				})
 			)
 			const pooled = yield* Effect.sync(() => process.cpuUsage(pooling))

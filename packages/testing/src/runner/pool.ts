@@ -4,6 +4,7 @@ import {
 	Deferred,
 	Duration,
 	Effect,
+	Exit,
 	Fiber,
 	Inspectable,
 	Option,
@@ -309,8 +310,9 @@ type Bounding = "summed" | "per case"
  * (protocol.ts Rerun), and each worker releasing the needs only that property held there, giving the report of each
  * worker that ended while it ran it again, the workers it tells those ready when it runs, whenever it was built (a run
  * builds it before its search, runner/alone.ts searchedAlone's `ended`); what its workers measured of their CPU (runner/usage.ts); a property's timeline (runner/usage.ts Timeline) and what it
- * observed (runner/observe.ts), each by its label (Observed);
- * and `cut`, which ends its run's sample (its fuzz budget spent, runner/fuzz.ts): from then on no case of it starts
+ * observed (runner/observe.ts), each by its label (Observed); `begun`, which ends once a unit of a property's search
+ * is first sent to a worker, so its search holds a worker from then on (a keyed run claims its key then, run.ts
+ * Admission); and `cut`, which ends its run's sample (its fuzz budget spent, runner/fuzz.ts): from then on no case of it starts
  * (protocol.ts sampledSeries), as every worker, those forked later too, is told (ToWorker `cut`), so each series of it
  * running stops before its next case, its summary through the cases it ran, and every one it is sent and has not
  * started is answered unstarted (protocol.ts unsampled), its property not readied for it; nothing else stops, so every
@@ -323,6 +325,7 @@ type Pool<K extends string> = Readonly<{
 	usage: Effect.Effect<PoolUsage>
 	timeline: (label: string) => Effect.Effect<Timeline>
 	observed: (label: string) => Effect.Effect<Observed>
+	begun: (label: string) => Effect.Effect<void>
 }>
 
 /**
@@ -832,11 +835,28 @@ export const poolOf = <K extends string>(
 				Option.map(Option.fromUndefinedOr(workers.get(index)), (worker) => worker.of)
 		}
 
+		/** Each property's begin, by its label: done once a unit of it is first sent to a worker (give). */
+		const begins = new Map<string, Deferred.Deferred<void>>()
+
+		/** The begin of the property labelled `label`, made the first time it is asked for. */
+		const beginOf = (label: string): Deferred.Deferred<void> => {
+			const known = begins.get(label)
+			if (known !== undefined) {
+				return known
+			}
+			const made = Deferred.makeUnsafe<void>()
+			begins.set(label, made)
+			return made
+		}
+
 		/**
 		 * Sends a worker units to evaluate, and has the first watched from now, in the readying phase until the worker says
 		 * otherwise (Event "sent").
 		 */
 		const give = (worker: Worker, units: ReadonlyArray<Unit>) => {
+			for (const unit of units) {
+				Deferred.doneUnsafe(beginOf(unit.property), Exit.void)
+			}
 			worker.sent = [...units]
 			worker.occupiedSince = now
 			const sent = Arr.map(units, (unit) => ({ unit: unit.id, work: unit.work }))
@@ -1701,6 +1721,7 @@ export const poolOf = <K extends string>(
 					)
 				),
 			usage: Effect.sync(usageNow),
+			begun: (label) => Deferred.await(beginOf(label)),
 			timeline: (label) => Effect.sync(() => timelineOf(properties.get(label) ?? unused(label))),
 			observed: (label) =>
 				Effect.sync((): Observed => ({
