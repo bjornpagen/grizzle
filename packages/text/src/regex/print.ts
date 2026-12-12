@@ -1,7 +1,13 @@
 import { isAsciiDigit } from "@bjornpagen/grizzle-text/text"
 import { type AreAtom, isAlternation, piecesOf, printableIntervals } from "#text/regex/are.ts"
 import type { CharSet, Interval } from "#text/regex/charset.ts"
-import { folded, type LiveNode, type RegexNode } from "#text/regex/ir.ts"
+import {
+	callOnlyOutsideCall,
+	capturesIn,
+	folded,
+	type LiveNode,
+	type RegexNode
+} from "#text/regex/ir.ts"
 
 /**
  * The one printer of the regex IR, in three dialects: PostgreSQL's ARE (toAre), which a domain's CHECK and a query's
@@ -9,7 +15,8 @@ import { folded, type LiveNode, type RegexNode } from "#text/regex/ir.ts"
  * grammar (printSource), which its parser reads back and a computed text type's language is keyed by.
  *
  * Every dialect reads the IR's structure alike (are.ts piecesOf): a node is an alternation of branches or one branch of
- * quantified atoms, an atom a set, an anchor or a non-capturing group `(?:...)` of branches, and an alternation with
+ * quantified atoms, an atom a set, an anchor or a non-capturing group `(?:...)` of branches (in a call's ARE also a
+ * lookaround, a capture `(...)` and a backreference `(?:\\N)`), and an alternation with
  * the empty string an optional atom, so no empty branch is ever printed; and every dialect writes a piece's quantifier
  * alike, greedy and with its bounds. A dialect is what differs (Dialect): how it spells one code point, a class's run of
  * code points, the intervals it prints a set's class as, and its anchors. None forwards source syntax: every construct
@@ -212,9 +219,36 @@ const quantified = (
 	return `${out}${atom}${quantifier(least, greatest)}`
 }
 
-/** A node's text in a dialect, from the texts of the nodes below it (`of`): its branches, `|` between them. */
+/**
+ * Where the capture of a group stands in the printed ARE: the number PostgreSQL gives it there, the order of its `(`
+ * among the printed captures, or none, where no capture of it is printed (its body matched no text, ir.ts capture).
+ */
+type CaptureNumber =
+	| { readonly kind: "printed"; readonly number: number }
+	| { readonly kind: "unprinted" }
+
+/**
+ * The printed number of each group's capture in `node`: its place among the captures the ARE opens, in the order it
+ * opens them (ir.ts capturesIn).
+ */
+const captureNumbers = (node: LiveNode): ((index: number) => CaptureNumber) => {
+	const numbers = new Map(capturesIn(node).map((c, i) => [c.index, i + 1] as const))
+	return (index) => {
+		const number = numbers.get(index)
+		return number === undefined ? { kind: "unprinted" } : { kind: "printed", number }
+	}
+}
+
+/** A capture or a backreference met by a dialect other than the ARE's: only a call's pattern holds one, printed as an ARE. */
+const noCaptures = (): CaptureNumber => callOnlyOutsideCall()
+
+/**
+ * A node's text in a dialect, from the texts of the nodes below it (`of`): its branches, `|` between them; a capture
+ * `(…)`, and a backreference `(?:\N)` of its capture's printed number (`numberOf`), grouped so no digit after it reads as
+ * one of its own, or the empty language where its capture is unprinted.
+ */
 const printedIn =
-	(dialect: Dialect) =>
+	(dialect: Dialect, numberOf: (index: number) => CaptureNumber) =>
 	(node: LiveNode, of: (child: LiveNode) => string): string => {
 		const atomText = (atom: AreAtom): string => {
 			switch (atom.kind) {
@@ -226,6 +260,12 @@ const printedIn =
 					return `(?:${atom.branches.map(of).join("|")})`
 				case "look":
 					return `(?${atom.direction === "behind" ? "<" : ""}${atom.sense === "holds" ? "=" : "!"}${atom.branches.map(of).join("|")})`
+				case "capture":
+					return `(${atom.branches.map(of).join("|")})`
+				case "backref": {
+					const number = numberOf(atom.index)
+					return number.kind === "printed" ? `(?:\\${number.number})` : "(?!)"
+				}
 			}
 		}
 		const branchText = (branch: LiveNode): string =>
@@ -236,8 +276,11 @@ const printedIn =
 	}
 
 /** A node's text in a dialect, its children folded first (ir.ts folded). */
-const printIn = (dialect: Dialect, node: LiveNode): string =>
-	folded(new Map<RegexNode, string>(), node, printedIn(dialect))
+const printIn = (
+	dialect: Dialect,
+	node: LiveNode,
+	numberOf: (index: number) => CaptureNumber
+): string => folded(new Map<RegexNode, string>(), node, printedIn(dialect, numberOf))
 
 /**
  * The ARE of the empty language: ARE's `\Z` holds only at the value's end, after which no character stands for `.` to
@@ -252,7 +295,7 @@ export const emptyLanguageAre = "\\Z."
  * is {@link emptyLanguageAre}.
  */
 export const toAre = (node: RegexNode): string =>
-	node.kind === "never" ? emptyLanguageAre : printIn(areDialect, node)
+	node.kind === "never" ? emptyLanguageAre : printIn(areDialect, node, captureNumbers(node))
 
 /** Whether every match of a node starts at the value's start: a `^`, or a sequence that begins with one. */
 const startsAtStart = (node: LiveNode): boolean =>
@@ -270,7 +313,7 @@ const startsAtStart = (node: LiveNode): boolean =>
  * startsAtStart.
  */
 export const toEcma = (node: LiveNode): string => {
-	const body = printIn(ecmaDialect, node)
+	const body = printIn(ecmaDialect, node, noCaptures)
 	return startsAtStart(node) ? body : `^[^]*?(?:${body})`
 }
 
@@ -288,7 +331,7 @@ const emptyLanguageSource = "[]"
  * is `[]` (emptyLanguageSource), so every node has its source, an image no text reaches among them.
  */
 export const printSource = (node: RegexNode, setOf: (s: CharSet) => CharSet): string =>
-	node.kind === "never" ? emptyLanguageSource : printIn(sourceDialect(setOf), node)
+	node.kind === "never" ? emptyLanguageSource : printIn(sourceDialect(setOf), node, noCaptures)
 
 /** A set as grizzle's grammar spells it: one code point, or a class of its intervals, each a code point, a pair or a range. */
 export const sourceSet = (s: CharSet): string =>

@@ -4,7 +4,7 @@ import { type CharSet, intersection, size } from "#text/regex/charset.ts"
 import { type CanonicalDfa, type DfaBounded, type DfaLimits, minimalDfa } from "#text/regex/dfa.ts"
 import { alphabetOf, assertsAnywhere, mapSets } from "#text/regex/folds.ts"
 import { included } from "#text/regex/inclusion.ts"
-import { lookOutsideCall } from "#text/regex/ir.ts"
+import { callOnlyOutsideCall } from "#text/regex/ir.ts"
 import {
 	empty,
 	end,
@@ -177,7 +177,9 @@ const tracked = (node: RegexNode, dfa: CanonicalDfa): RegexNode => {
 					new Map([[state, empty]])
 				)
 			case "look":
-				return lookOutsideCall()
+			case "capture":
+			case "backref":
+				return callOnlyOutsideCall()
 			case "repeat": {
 				const body = of(n.body)
 				const once = (from: number): Reads => body[from] ?? none

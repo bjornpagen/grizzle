@@ -1,5 +1,5 @@
 import { type CharSet, union } from "#text/regex/charset.ts"
-import { lookOutsideCall } from "#text/regex/ir.ts"
+import { callOnlyOutsideCall } from "#text/regex/ir.ts"
 import { end, folded, RegexBuilder, type RegexNode, seq, start } from "#text/regex/ir.ts"
 
 /**
@@ -22,7 +22,9 @@ export const mapSets = (node: RegexNode, map: (s: CharSet) => RegexNode): RegexN
 			case "alt":
 				return builder.alt(n.arms.map((arm) => of(arm)))
 			case "look":
-				return lookOutsideCall()
+			case "capture":
+			case "backref":
+				return callOnlyOutsideCall()
 			case "repeat":
 				return builder.repeat(of(n.body), n.min, n.max)
 			case "empty":
@@ -45,7 +47,9 @@ export const alphabetOf = (node: RegexNode): CharSet =>
 			case "alt":
 				return union(n.arms.map((arm) => of(arm)))
 			case "look":
-				return lookOutsideCall()
+			case "capture":
+			case "backref":
+				return callOnlyOutsideCall()
 			case "repeat":
 				return of(n.body)
 			case "empty":
@@ -69,7 +73,9 @@ export const reversed = (node: RegexNode): RegexNode => {
 			case "alt":
 				return builder.alt(n.arms.map((arm) => of(arm)))
 			case "look":
-				return lookOutsideCall()
+			case "capture":
+			case "backref":
+				return callOnlyOutsideCall()
 			case "repeat":
 				return builder.repeat(of(n.body), n.min, n.max)
 			case "start":
@@ -103,7 +109,9 @@ export const assertsAnywhere = (node: RegexNode): boolean =>
 			case "alt":
 				return n.arms.some((arm) => of(arm))
 			case "look":
-				return lookOutsideCall()
+			case "capture":
+			case "backref":
+				return callOnlyOutsideCall()
 			case "repeat":
 				return of(n.body)
 			case "set":

@@ -209,6 +209,11 @@ type Closes =
 			readonly direction: "ahead" | "behind"
 			readonly sense: "holds" | "lacks"
 	  }
+	| {
+			/** A capturing group of an ARE outside every lookaround: its group number, as PostgreSQL counts it (nsubexp). */
+			readonly kind: "group"
+			readonly index: number
+	  }
 
 /**
  * What the scan reads at an atom's position: a node a quantifier may follow; an assertion, which none may follow in
@@ -265,7 +270,7 @@ const withinLook = (open: Disjunction): boolean => {
 		d !== undefined;
 		d = d.of.kind === "group" ? d.of.outer : undefined
 	) {
-		if (d.of.kind === "group" && d.of.closes !== "node" && d.of.closes !== "assertion") {
+		if (d.of.kind === "group" && typeof d.of.closes === "object" && d.of.closes.kind === "look") {
 			return true
 		}
 	}
@@ -303,6 +308,13 @@ class Parser {
 	 * octal escape (#digitEscape).
 	 */
 	#areGroups = 0
+	/**
+	 * Each group of an ARE closed so far, by its number: whether some text can take part in it (`live`) or none can
+	 * (`dead`, its body the empty language), which a backreference of it reads (#backref).
+	 */
+	readonly #closedGroups = new Map<number, "live" | "dead">()
+	/** The groups a backreference read, whose captures the IR holds (Grammar `call`'s `captures`). */
+	readonly #referenced = new Set<number>()
 	readonly #named: Array<{ readonly name: string; readonly path: ArmPath }> = []
 	readonly #references: Array<Reference> = []
 	#disjunctions = 0
@@ -474,6 +486,11 @@ class Parser {
 				open.terms = []
 			} else if (c === cp(")")) {
 				const group = open.of
+				if (group.kind === "pattern" && this.#syntax("extended")) {
+					this.#pos += 1
+					open.terms.push(this.#term({ kind: "node", node: Ir.set(this.#literalSet(c)) }))
+					continue
+				}
 				if (group.kind === "pattern") {
 					throw this.#malformed(this.#pos, ")", "unmatched ')'")
 				}
@@ -486,7 +503,9 @@ class Parser {
 						? this.#term({ kind: "node", node: body })
 						: closes === "assertion"
 							? this.#term({ kind: "assertion" })
-							: this.#lookTerm(Ir.look(closes.direction, closes.sense, body))
+							: closes.kind === "group"
+								? this.#term({ kind: "node", node: this.#groupClosed(closes.index, body) })
+								: this.#lookTerm(Ir.look(closes.direction, closes.sense, body))
 				)
 			} else if (c === cp("^") || c === cp("$")) {
 				open.terms.push(this.#anchor(c))
@@ -840,7 +859,7 @@ class Parser {
 					: { kind: "constraint", node: this.#wordConstraint(constraint) }
 			}
 			case cp("\\"):
-				return this.#escape()
+				return this.#escape(open)
 			case cp("*"):
 			case cp("+"):
 			case cp("?"):
@@ -897,8 +916,9 @@ class Parser {
 		}
 		if (!this.#is("?", 0)) {
 			this.#captures += 1
-			if (!withinLook(open)) {
+			if (this.#grammar.kind === "call" && !withinLook(open)) {
 				this.#areGroups += 1
+				return { kind: "group", at, closes: { kind: "group", index: this.#areGroups } }
 			}
 			return { kind: "group", at, closes: "node" }
 		}
@@ -1103,7 +1123,7 @@ class Parser {
 	}
 
 	/** An escape at the cursor outside a class: a set, a character, an assertion (\b, \B) or a reference. */
-	#escape(): Atom {
+	#escape(open: Disjunction): Atom {
 		const at = this.#pos
 		const next = this.#peek(1)
 		if (next === undefined) {
@@ -1176,8 +1196,7 @@ class Parser {
 					if (read.kind === "char") {
 						return { kind: "node", node: Ir.set(this.#literalSet(read.cp)) }
 					}
-					this.#unsupported(at, this.#text(at, this.#pos), "backreferences are not admitted")
-					return { kind: "node", node: Ir.empty }
+					return { kind: "node", node: this.#backref(at, read.index, open) }
 				}
 				if (next >= cp("1") && next <= cp("9")) {
 					this.#pos += 1
@@ -1195,6 +1214,53 @@ class Parser {
 	}
 
 	/**
+	 * A capturing group of an ARE closed over `body`: its capture (ir.ts capture) where a backreference reads it
+	 * (Grammar `call`'s `captures`), else the body as any group, PostgreSQL's numbering of the groups after it unchanged
+	 * by either, since the printer numbers the captures it prints (ir.ts capturesIn). Recorded as closed, live or not.
+	 */
+	#groupClosed(index: number, body: Ir.RegexNode): Ir.RegexNode {
+		this.#closedGroups.set(index, body.kind === "never" ? "dead" : "live")
+		return this.#grammar.kind === "call" && this.#grammar.captures.has(index)
+			? Ir.capture(index, body)
+			: body
+	}
+
+	/**
+	 * A backreference of group `index` at `at`, in the disjunction `open`, as PostgreSQL's parseqatom admits one: outside
+	 * every lookaround and of a group already closed (REG_ESUBREG); of a group no text takes part in, the empty language.
+	 * Under REG_ICASE PostgreSQL compares a backreference by the case map of the server's ctype (regexec.c cbrdissect),
+	 * never upstream's en_US.UTF-8, so a source read under it holding one is refused.
+	 */
+	#backref(at: number, index: number, open: Disjunction): Ir.RegexNode {
+		const construct = this.#text(at, this.#pos)
+		if (withinLook(open)) {
+			throw this.#malformed(at, construct, "a lookaround constraint holds no backreference")
+		}
+		const closed = this.#closedGroups.get(index)
+		if (closed === undefined) {
+			throw this.#malformed(
+				at,
+				construct,
+				`a backreference to group ${index}, which no group closed before it is`
+			)
+		}
+		if (this.#reading()?.icase === true) {
+			this.#unsupported(
+				at,
+				construct,
+				"a backreference read blind to case compares by the case map of grizzle's server, not upstream's en_US.UTF-8, so a call's pattern read under i holds none"
+			)
+		}
+		this.#referenced.add(index)
+		return closed === "dead" ? Ir.never : Ir.backref(index)
+	}
+
+	/** The groups a backreference read, once the pattern is parsed. */
+	referenced(): ReadonlySet<number> {
+		return this.#referenced
+	}
+
+	/**
 	 * An ARE's backslash before a digit 1 to 9, with the cursor on the backslash, consumed as regc_lex.c lexescape reads
 	 * it: a backreference where one digit follows, or where the digits that follow name a group already opened (at most
 	 * #areGroups); else an octal escape of up to three octal digits from the first, the last dropped where they pass
@@ -1202,7 +1268,9 @@ class Parser {
 	 */
 	#digitEscape(
 		at: number
-	): { readonly kind: "backref" } | { readonly kind: "char"; readonly cp: number } {
+	):
+		| { readonly kind: "backref"; readonly index: number }
+		| { readonly kind: "char"; readonly cp: number } {
 		let digits = 0
 		let value = 0
 		for (
@@ -1215,7 +1283,7 @@ class Parser {
 		}
 		if (digits === 1 || value <= this.#areGroups) {
 			this.#pos += 1 + digits
-			return { kind: "backref" }
+			return { kind: "backref", index: value }
 		}
 		let octal = 0
 		let read = 0
@@ -1744,7 +1812,12 @@ export const parsePattern = (
  */
 export type Grammar =
 	| { readonly kind: "stored"; readonly flags: MatchFlags }
-	| { readonly kind: "call"; readonly reading: AreReading }
+	| {
+			readonly kind: "call"
+			readonly reading: AreReading
+			/** The groups some backreference reads, whose captures the IR holds (Parser groupClosed). */
+			readonly captures: ReadonlySet<number>
+	  }
 
 /**
  * How PostgreSQL reads a call's pattern past its director and embedded options (regc_lex.c prefixes): the compile
@@ -1893,7 +1966,12 @@ export const parseCallPattern = (
 		Result.catchSignal(Failure, () => {
 			const cps = codePoints(source)
 			const { reading, from } = prefixed(cps, flags)
-			return new Parser(cps, { kind: "call", reading }, from).parse()
+			const first = new Parser(cps, { kind: "call", reading, captures: new Set() }, from)
+			const ir = first.parse()
+			const captures = first.referenced()
+			return captures.size === 0
+				? ir
+				: new Parser(cps, { kind: "call", reading, captures }, from).parse()
 		}),
 		(failure) => failure.diagnostic
 	)

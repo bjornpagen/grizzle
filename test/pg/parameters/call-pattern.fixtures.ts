@@ -212,10 +212,10 @@ const readsByFlags = {
 const alphabet = [0x6b, 0x4b, 0x73, 0x53, 0x69, 0x49, 0x0a, 0x20, 0x30, 0x2d, 0x5f] as const
 
 /**
- * Sources a call's grammar refuses: an unbalanced group, a backreference, a letter's escape an ARE names no meaning
- * of, and a possessive quantifier.
+ * Sources a call's grammar refuses: an unbalanced group, a backreference before its group, a letter's escape an ARE
+ * names no meaning of, and a possessive quantifier.
  */
-const refusedSources = ["(abc", "(a)\\1", "a\\q", "a++"] as const
+const refusedSources = ["(abc", "\\1(a)", "a\\q", "a++"] as const
 
 /**
  * A drawn pattern of a stored pattern's grammar spelled as both ECMAScript and an ARE read it alike: each `\\u{H}` and
@@ -442,16 +442,57 @@ const countEdge: Gen<string> = weighted<string>([
 	]
 ])
 
-export const callOnlyCaseGen: Gen<CallOnlyCase> = (source) => ({
-	titles: source.draw(array(titleGen, { min: 1, max: 8 })),
-	source: source.draw(
-		weighted([
-			[6, callOnlySource],
-			[1, countEdge]
-		])
-	),
-	flags: source.draw(element<MatchFlags>(["u", "su", "iu", "isu"]))
-})
+/**
+ * Sources holding a backreference: of a group of one character or a class, of several groups in either order, of a
+ * group in an alternative or repeated, quantified, across alternatives (`(k)|s\\1`, never matching), of a group no
+ * text takes part in, and those PostgreSQL refuses (before its group closes, inside a lookaround). Under `i` only under
+ * `(?c)`, which reads it case-sensitively, or one PostgreSQL refuses: grizzle refuses a backreference read blind to
+ * case, which PostgreSQL compares by its server's case map.
+ */
+const backrefSource = (flags: MatchFlags): Gen<string> => {
+	const cased = [
+		"(k)\\1",
+		"(k|s)\\1",
+		"(?:(k)|s)\\1",
+		"(k)(s)\\2\\1",
+		"(k*)\\1",
+		"(k)\\1*",
+		"(k)\\1{2}",
+		"(\\s)\\1",
+		"([[:alpha:]])\\1",
+		"(k)|s\\1",
+		"(?:(k)|s\\1)+",
+		"k^(s)|(i)\\2",
+		"(?:k^(s)|i)\\1",
+		"(k)(s)(i)(K)(S)(I)(0)(-)(_)(k)\\10",
+		"\\Ak(.)\\1"
+	]
+	const refused = ["\\1(k)", "(k\\1)", "(k)(?=\\1)", "(?=(k))\\1", "(k)\\2"]
+	return flags === "iu" || flags === "isu"
+		? weighted([
+				[3, map(element(cased), (c) => `(?c)${c}`)],
+				[1, element(refused)]
+			])
+		: weighted([
+				[3, element(cased)],
+				[1, element(refused)]
+			])
+}
+
+export const callOnlyCaseGen: Gen<CallOnlyCase> = (source) => {
+	const flags = source.draw(element<MatchFlags>(["u", "su", "iu", "isu"]))
+	return {
+		titles: source.draw(array(titleGen, { min: 1, max: 8 })),
+		source: source.draw(
+			weighted([
+				[6, callOnlySource],
+				[1, countEdge],
+				[1, backrefSource(flags)]
+			])
+		),
+		flags
+	}
+}
 
 /**
  * The statement PostgreSQL answers a call-only case by, the source as written, as upstream ran it: each title's index

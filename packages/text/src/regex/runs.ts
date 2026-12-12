@@ -102,7 +102,10 @@ export const requiredRun = (node: RegexNode, admits: CharSet): number => {
 				case "end":
 				case "look":
 					return { kind: "fixed", length: 0 }
+				case "capture":
+					return of(n.body)
 				case "never":
+				case "backref":
 					return none
 			}
 		})

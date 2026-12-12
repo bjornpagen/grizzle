@@ -1,4 +1,4 @@
-import { lookOutsideCall } from "@bjornpagen/grizzle-text/regex/ir"
+import { callOnlyOutsideCall } from "@bjornpagen/grizzle-text/regex/ir"
 /** What the properties of lowering.test.ts read: its spaces, models and helpers. */
 
 import * as RegexIr from "@bjornpagen/grizzle-text/regex/ir"
@@ -131,7 +131,9 @@ const asserts = (node: RegexIr.RegexNode): boolean => {
 		case "alt":
 			return Arr.some(node.arms, asserts)
 		case "look":
-			return lookOutsideCall()
+		case "capture":
+		case "backref":
+			return callOnlyOutsideCall()
 		case "repeat":
 			return asserts(node.body)
 		case "empty":
@@ -149,7 +151,9 @@ export const loops = (node: RegexIr.RegexNode): boolean => {
 		case "alt":
 			return Arr.some(node.arms, loops)
 		case "look":
-			return lookOutsideCall()
+		case "capture":
+		case "backref":
+			return callOnlyOutsideCall()
 		case "repeat":
 			return (
 				(node.max === "unbounded" && asserts(new RegexIr.RegexBuilder().zeroPart(node.body))) ||

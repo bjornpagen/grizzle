@@ -1,4 +1,4 @@
-import { lookOutsideCall } from "@bjornpagen/grizzle-text/regex/ir"
+import { callOnlyOutsideCall } from "@bjornpagen/grizzle-text/regex/ir"
 /**
  * Patterns under the `i` flag (grizzle-text regex/parse.ts MatchFlags), against ECMAScript's /iu as the development
  * oracle.
@@ -76,7 +76,9 @@ const setsOf = (node: RegexNode): ReadonlyArray<ReadonlyArray<readonly [number, 
 				case "alt":
 					return Arr.flatMap(n.arms, (arm) => of(arm))
 				case "look":
-					return lookOutsideCall()
+				case "capture":
+				case "backref":
+					return callOnlyOutsideCall()
 				case "repeat":
 					return of(n.body)
 				case "empty":

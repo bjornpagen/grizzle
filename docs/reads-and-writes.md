@@ -230,9 +230,11 @@ query(Content).rule((r) => {
   order: `c` and `i` the case, `n` (`m`), `p`, `w` and `s` the newline modes (`n` adds `^` after and `$` before a
   newline), `x` expanded syntax (white space and `#` comments between tokens skipped), `q` a literal, `e` a POSIX ERE
   (a backslash escaping nothing, no `(?` construct, no lazy quantifier). A repetition count above 255 (RE_DUP_MAX) is
-  refused, as an ARE refuses it, and so is an option letter or a collating name PostgreSQL defines no meaning of;
-  backreferences and the option `b` (a POSIX BRE) are refused, which an ARE reads, and possessive quantifiers, which it
-  refuses.
+  refused, as an ARE refuses it, and so is an option letter or a collating name PostgreSQL defines no meaning of. A
+  backreference `\N` (one digit, or digits naming a group opened before it; others are an octal escape) reads the text
+  its group captured, its group closed before it and outside every lookaround, as an ARE requires; read blind to case it
+  is refused, since PostgreSQL compares it by its own server's case map, not upstream's en_US. The option `b` (the rest
+  a POSIX BRE) is refused, which an ARE reads, and so are possessive quantifiers, which it refuses.
 - **Its ctype is the upstream server's: glibc 2.26's en_US.UTF-8, read off that server.** Each POSIX class, `\s` as
   `[[:space:]]`, `\d` as `[[:digit:]]` and `\w` as `[[:alnum:]_]` is the set PostgreSQL's regex engine classified
   under it, and under `i` a character outside a bracket expression reads as its lower and upper case there

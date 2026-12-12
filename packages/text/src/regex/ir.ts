@@ -149,6 +149,24 @@ type Shape =
 			readonly sense: "holds" | "lacks"
 			readonly body: LiveNode
 	  }
+	| {
+			/**
+			 * A capturing group of a call's pattern that a backreference reads (parse.ts digitEscape), its group number in the
+			 * source as PostgreSQL numbers it (regcomp.c parseqatom nsubexp), printed as the ARE's own `(…)`, numbered again by
+			 * the order the printed ARE opens its captures (print.ts). Like a lookaround it stands only in a call's pattern.
+			 */
+			readonly kind: "capture"
+			readonly index: number
+			readonly body: LiveNode
+	  }
+	| {
+			/**
+			 * A backreference of a call's pattern: the text the capture of group `index` last matched, as PostgreSQL's
+			 * cbrdissect reads it (case-blind under REG_ICASE), printed as the ARE's `\N` of that capture's printed number.
+			 */
+			readonly kind: "backref"
+			readonly index: number
+	  }
 
 /**
  * A path's profile is a number of three bits: it consumes a code point (consumes), it passes `^` (passesStart), it
@@ -233,12 +251,12 @@ const liveSet = (s: CharSet): LiveNode =>
 export const set = (s: CharSet): RegexNode => (isEmpty(s) ? never : liveSet(s))
 
 /**
- * A lookaround met by an analysis of a pattern's language: only a call's pattern holds one (parse.ts CallGrammar), and
- * only its printer and its compile-space measure read it.
+ * A lookaround, a capture or a backreference met by an analysis of a pattern's language: only a call's pattern holds
+ * one (parse.ts CallGrammar), and only its printer, its compile-space measure and its required run read it.
  */
-export const lookOutsideCall = (): never =>
+export const callOnlyOutsideCall = (): never =>
 	defect(
-		"a lookaround read by an analysis of a pattern's language, which only a call's pattern holds"
+		"a lookaround, a capture or a backreference read by an analysis of a pattern's language, which only a call's pattern holds"
 	)
 
 /**
@@ -255,6 +273,48 @@ export const look = (
 			? never
 			: empty
 		: Object.freeze({ kind: "look", direction, sense, body, profiles: just(passesNothing) })
+
+/**
+ * A capture of group `index` (Shape `capture`): one whose body no text matches never takes part in a match, and is
+ * never, its backreferences with it (print.ts prints a backreference of no printed capture as the empty language).
+ */
+export const capture = (index: number, body: RegexNode): RegexNode =>
+	body.kind === "never"
+		? never
+		: Object.freeze({ kind: "capture", index, body, profiles: body.profiles })
+
+/**
+ * A backreference of group `index` (Shape `backref`): it consumes the text its group matched, the empty string among
+ * them, and passes no anchor (regcomp.c removeconstraints).
+ */
+export const backref = (index: number): LiveNode =>
+	Object.freeze({ kind: "backref", index, profiles: just(passesNothing) | just(consumes) })
+
+/**
+ * Whether the node holds a capture or a backreference, whose numbers bind the order and the copies of captures
+ * (RegexBuilder messy): PostgreSQL's MESSY subexpressions.
+ */
+const holdsCapture = (node: RegexNode, table: Map<RegexNode, boolean>): boolean =>
+	folded(table, node, (n, of) => {
+		switch (n.kind) {
+			case "capture":
+			case "backref":
+				return true
+			case "seq":
+				return n.items.some((item) => of(item))
+			case "alt":
+				return n.arms.some((arm) => of(arm))
+			case "repeat":
+			case "look":
+				return of(n.body)
+			case "empty":
+			case "never":
+			case "set":
+			case "start":
+			case "end":
+				return false
+		}
+	})
 
 /**
  * The sequence of the items, flattened and normalized: a never item makes it never, and so does an order of anchors no
@@ -309,12 +369,14 @@ const childrenOf = (node: RegexNode): ReadonlyArray<LiveNode> => {
 			return node.arms
 		case "repeat":
 		case "look":
+		case "capture":
 			return [node.body]
 		case "empty":
 		case "end":
 		case "never":
 		case "set":
 		case "start":
+		case "backref":
 			return []
 	}
 }
@@ -395,6 +457,10 @@ const writtenPieces = (node: RegexNode): Pieces => {
 				node.body,
 				"}"
 			]
+		case "capture":
+			return [`{"kind":"capture","index":${node.index},"body":`, node.body, "}"]
+		case "backref":
+			return [`{"kind":"backref","index":${node.index}}`]
 		case "empty":
 		case "end":
 		case "never":
@@ -550,6 +616,16 @@ export class RegexBuilder {
 	readonly #consumings = new Map<RegexNode, RegexNode>()
 	readonly #sizes = new Map<RegexNode, number>()
 	readonly #firsts = new Map<RegexNode, CharSet>()
+	readonly #messies = new Map<RegexNode, boolean>()
+
+	/**
+	 * Whether the node holds a capture or a backreference (holdsCapture): its alternations keep their arms' order and
+	 * copies, and its repetitions write no copy of their body, so every capture prints once, in its source order, and a
+	 * backreference after the capture it reads, as PostgreSQL requires (regcomp.c parseqatom REG_ESUBREG).
+	 */
+	messy(node: RegexNode): boolean {
+		return holdsCapture(node, this.#messies)
+	}
 
 	/**
 	 * The alternation of the arms, flattened, deduplicated and sorted by canonical text (compareCanonical): never arms
@@ -569,6 +645,22 @@ export class RegexBuilder {
 			} else {
 				flat.push(arm)
 			}
+		}
+		if (arms.some((arm) => this.messy(arm))) {
+			const kept = arms.flatMap((arm): ReadonlyArray<LiveNode> =>
+				arm.kind === "never" ? [] : arm.kind === "alt" ? arm.arms : [arm]
+			)
+			const [first] = kept
+			if (first === undefined) {
+				return never
+			}
+			return kept.length === 1
+				? first
+				: Object.freeze({
+						kind: "alt",
+						arms: Object.freeze(kept),
+						profiles: kept.reduce((all, arm) => all | arm.profiles, noProfiles)
+					})
 		}
 		arms.forEach(visit)
 		if (sets.length > 0) {
@@ -604,7 +696,10 @@ export class RegexBuilder {
 				case "look":
 					return true
 				case "set":
+				case "backref":
 					return false
+				case "capture":
+					return of(n.body)
 				case "seq":
 					return n.items.every((item) => of(item))
 				case "alt":
@@ -661,6 +756,7 @@ export class RegexBuilder {
 		}
 		if (
 			max === "unbounded" &&
+			!this.messy(body) &&
 			this.#zeroPathsOf(body).asserted &&
 			this.expandedSize(body) <= regexMaxHeldArcs
 		) {
@@ -687,12 +783,14 @@ export class RegexBuilder {
 				case "repeat":
 					return (n.max === "unbounded" && this.#zeroPathsOf(n.body).asserted) || of(n.body)
 				case "look":
+				case "capture":
 					return of(n.body)
 				case "empty":
 				case "never":
 				case "set":
 				case "start":
 				case "end":
+				case "backref":
 					return false
 			}
 		})
@@ -710,6 +808,9 @@ export class RegexBuilder {
 					return n
 				case "set":
 					return never
+				case "capture":
+				case "backref":
+					return callOnlyOutsideCall()
 				case "seq":
 					return seq(n.items.map((item) => of(item)))
 				case "alt":
@@ -763,6 +864,9 @@ export class RegexBuilder {
 				case "end":
 				case "look":
 					return never
+				case "capture":
+				case "backref":
+					return callOnlyOutsideCall()
 				case "set": {
 					const kept = intersection(n.set, within)
 					return size(kept) === size(n.set) ? n : set(kept)
@@ -822,6 +926,9 @@ export class RegexBuilder {
 				case "end":
 				case "look":
 					return union([])
+				case "capture":
+				case "backref":
+					return callOnlyOutsideCall()
 			}
 		})
 	}
@@ -845,12 +952,14 @@ export class RegexBuilder {
 				case "repeat":
 					return copiesOf(n) * of(n.body)
 				case "look":
+				case "capture":
 					return 1 + of(n.body)
 				case "empty":
 				case "never":
 				case "set":
 				case "start":
 				case "end":
+				case "backref":
 					return 1
 			}
 		})
@@ -876,6 +985,10 @@ export class RegexBuilder {
 				case "never":
 				case "set":
 					return { plain: false, asserted: false }
+				case "backref":
+					return { plain: true, asserted: false }
+				case "capture":
+					return of(n.body)
 				case "seq": {
 					const paths = n.items.map((item) => of(item))
 					const passable = paths.every((p) => p.plain || p.asserted)
@@ -895,6 +1008,37 @@ export class RegexBuilder {
 			}
 		})
 	}
+}
+
+/** A capture node of the IR (Shape `capture`). */
+export type CaptureNode = Extract<LiveNode, { readonly kind: "capture" }>
+
+/**
+ * The captures of `node` in the order its printed ARE opens them, PostgreSQL's group numbers there: a walk of the nodes
+ * that hold one (RegexBuilder messy), children in the order they print, so a pattern of no capture walks nothing. The
+ * builder writes no copy of a node that holds one (RegexBuilder alt and repeat), so each capture stands once, and a
+ * capture met twice is a defect.
+ */
+export const capturesIn = (node: LiveNode): ReadonlyArray<CaptureNode> => {
+	const builder = new RegexBuilder()
+	const out: Array<CaptureNode> = []
+	const seen = new Set<number>()
+	const pending: Array<LiveNode> = builder.messy(node) ? [node] : []
+	for (let n = pending.pop(); n !== undefined; n = pending.pop()) {
+		if (n.kind === "capture") {
+			if (seen.has(n.index)) {
+				defect(`the capture of group ${n.index} standing once in its pattern's IR`)
+			}
+			seen.add(n.index)
+			out.push(n)
+		}
+		for (const child of childrenOf(n).toReversed()) {
+			if (builder.messy(child)) {
+				pending.push(child)
+			}
+		}
+	}
+	return out
 }
 
 /** Whether a repetition of the IR still loops through an assertion (RegexBuilder.loopsThroughAnchor). */

@@ -10,7 +10,12 @@ import {
 } from "@bjornpagen/grizzle-text/regex/are"
 import { domain, type Interval } from "@bjornpagen/grizzle-text/regex/charset"
 import { regexMaxHeldArcs } from "@bjornpagen/grizzle-text/regex/ir"
-import { folded, type LiveNode, type RegexNode } from "@bjornpagen/grizzle-text/regex/ir"
+import {
+	capturesIn,
+	folded,
+	type LiveNode,
+	type RegexNode
+} from "@bjornpagen/grizzle-text/regex/ir"
 import { regexSpaceStates } from "@bjornpagen/grizzle-text/regex/ir"
 import { partitionOf } from "@bjornpagen/grizzle-text/regex/partition"
 import { entry } from "@bjornpagen/grizzle-text/regex/table"
@@ -419,6 +424,7 @@ const alternative = (runs: ReadonlyArray<Run>): Fragment =>
  */
 export const rawSize = (ir: LiveNode, colors: Colors): Fragment => {
 	const runs = new Map<RegexNode, Run>()
+	const captures = new Map(capturesIn(ir).map((c) => [c.index, c] as const))
 	const atomFragment = (atom: AreAtom, of: (node: LiveNode) => Run): Fragment => {
 		switch (atom.kind) {
 			case "set":
@@ -427,12 +433,36 @@ export const rawSize = (ir: LiveNode, colors: Colors): Fragment => {
 				return { states: 0, arcs: anchorArcs, depth: 1 }
 			case "group":
 			case "look":
+			case "capture":
 				return around(alternative(atom.branches.map(of)), scaffold.group)
+			case "backref": {
+				const target = captures.get(atom.index)
+				const copied =
+					target === undefined
+						? { states: 0, arcs: 1, depth: 1 }
+						: around(alternative(branchesOf(target.body).map(of)), scaffold.group)
+				return around(around(copied, scaffold.group), scaffold.group)
+			}
 		}
+	}
+	/**
+	 * A piece's fragment: its atom's, repeated; a capture repeated takes one copy more, which PostgreSQL's parser makes
+	 * for its iteration (regcomp.c parseqatom dupnfa, `x{m-1,n-1}x` or an iteration node).
+	 */
+	const pieceFragment = (piece: ArePiece, of: (node: LiveNode) => Run): Fragment => {
+		const atom = atomFragment(piece.atom, of)
+		const fragment = repeated(atom, piece.min, piece.max)
+		return piece.atom.kind === "capture" && !(piece.min === 1 && piece.max === 1)
+			? {
+					states: fragment.states + atom.states + 1,
+					arcs: fragment.arcs + atom.arcs + 1,
+					depth: fragment.depth + atom.depth
+				}
+			: fragment
 	}
 	const runOf = (node: LiveNode, of: (child: LiveNode) => Run): Run =>
 		piecesOf(node).reduce<Run>((run, piece) => {
-			const fragment = repeated(atomFragment(piece.atom, of), piece.min, piece.max)
+			const fragment = pieceFragment(piece, of)
 			return {
 				pieces: run.pieces + 1,
 				states: run.states + fragment.states,
@@ -502,6 +532,7 @@ export const rawNfa = (ir: LiveNode, colors: Colors): RawNfa => {
 	add(pre, { kind: "frame", to: init, weight: frameArcs })
 	add(final, { kind: "frame", to: post, weight: frameArcs })
 	const tasks: Array<Task> = [{ kind: "branches", from: init, to: final, branches: branchesOf(ir) }]
+	const captures = new Map(capturesIn(ir).map((c) => [c.index, c] as const))
 	/** The chain of `copies` copies of `atom` from `from` to `to`, its states in order, the ends included. */
 	const chain = (
 		from: number,
@@ -578,12 +609,26 @@ export const rawNfa = (ir: LiveNode, colors: Colors): RawNfa => {
 						add(from, { kind: "anchor", anchor: atom.anchor, to })
 						break
 					case "group":
-					case "look": {
+					case "look":
+					case "capture": {
 						const s = fresh()
 						const s2 = fresh()
 						add(from, { kind: "empty", to: s })
 						add(s2, { kind: "empty", to })
 						tasks.push({ kind: "branches", from: s, to: s2, branches: atom.branches })
+						break
+					}
+					case "backref": {
+						const target = captures.get(atom.index)
+						const s = fresh()
+						const s2 = fresh()
+						add(from, { kind: "empty", to: s })
+						add(s2, { kind: "empty", to })
+						if (target === undefined) {
+							add(s, { kind: "empty", to: s2 })
+						} else {
+							tasks.push({ kind: "branches", from: s, to: s2, branches: branchesOf(target.body) })
+						}
 						break
 					}
 				}

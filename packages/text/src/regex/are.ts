@@ -45,6 +45,17 @@ export type AreAtom =
 			readonly sense: "holds" | "lacks"
 			readonly branches: ReadonlyArray<LiveNode>
 	  }
+	| {
+			/** A capture (ir.ts Shape `capture`), its body's branches inside `(…)`. */
+			readonly kind: "capture"
+			readonly index: number
+			readonly branches: ReadonlyArray<LiveNode>
+	  }
+	| {
+			/** A backreference (ir.ts Shape `backref`) of the capture of group `index`. */
+			readonly kind: "backref"
+			readonly index: number
+	  }
 
 /** A quantified atom of a branch: the atom and its counts, 1 and 1 where it has no quantifier. */
 export interface ArePiece {
@@ -66,9 +77,28 @@ export const isAlternation = (node: LiveNode): node is Alt =>
 export const branchesOf = (node: LiveNode): ReadonlyArray<LiveNode> =>
 	isAlternation(node) ? node.arms : [node]
 
-/** The atom a node is read as where a quantifier applies to it: a set as itself, anything else as a group. */
-const atomOf = (node: LiveNode): AreAtom =>
-	node.kind === "set" ? { kind: "set", node } : { kind: "group", branches: branchesOf(node) }
+/**
+ * The atom a node is read as where a quantifier applies to it: a set, a capture and a backreference as themselves,
+ * anything else as a group.
+ */
+const atomOf = (node: LiveNode): AreAtom => {
+	switch (node.kind) {
+		case "set":
+			return { kind: "set", node }
+		case "capture":
+			return { kind: "capture", index: node.index, branches: branchesOf(node.body) }
+		case "backref":
+			return { kind: "backref", index: node.index }
+		case "empty":
+		case "start":
+		case "end":
+		case "seq":
+		case "alt":
+		case "repeat":
+		case "look":
+			return { kind: "group", branches: branchesOf(node) }
+	}
+}
 
 const once = (atom: AreAtom): ArePiece => ({ atom, min: 1, max: 1 })
 
@@ -108,5 +138,8 @@ export const piecesOf = (node: LiveNode): ReadonlyArray<ArePiece> => {
 					branches: branchesOf(node.body)
 				})
 			]
+		case "capture":
+		case "backref":
+			return [once(atomOf(node))]
 	}
 }

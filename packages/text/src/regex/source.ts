@@ -1,5 +1,5 @@
 import { type CharSet, domain, union } from "#text/regex/charset.ts"
-import { lookOutsideCall } from "#text/regex/ir.ts"
+import { callOnlyOutsideCall } from "#text/regex/ir.ts"
 import {
 	end,
 	folded,
@@ -33,7 +33,9 @@ const setsOf = (node: LiveNode): CharSet =>
 			case "alt":
 				return union(n.arms.map(of))
 			case "look":
-				return lookOutsideCall()
+			case "capture":
+			case "backref":
+				return callOnlyOutsideCall()
 			case "repeat":
 				return of(n.body)
 			case "empty":
@@ -78,7 +80,9 @@ const edgesOf = (node: LiveNode, side: "start" | "end"): Edge =>
 				return { set: union(arms.map((a) => a.set)), empty: arms.some((a) => a.empty) }
 			}
 			case "look":
-				return lookOutsideCall()
+			case "capture":
+			case "backref":
+				return callOnlyOutsideCall()
 			case "repeat": {
 				const body = of(n.body)
 				return { set: body.set, empty: n.min === 0 || body.empty }

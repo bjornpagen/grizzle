@@ -1,4 +1,4 @@
-import { lookOutsideCall } from "@bjornpagen/grizzle-text/regex/ir"
+import { callOnlyOutsideCall } from "@bjornpagen/grizzle-text/regex/ir"
 /** What the property of pattern-identity.test.ts reads: its patterns, their spellings, its schema and its snapshots. */
 
 import { folded, type RegexNode } from "@bjornpagen/grizzle-text/regex/ir"
@@ -102,7 +102,9 @@ const fewestCodePoints = (source: string): number => {
 					Math.min(least, of(arm))
 				)
 			case "look":
-				return lookOutsideCall()
+			case "capture":
+			case "backref":
+				return callOnlyOutsideCall()
 			case "repeat":
 				return node.min * of(node.body)
 		}
