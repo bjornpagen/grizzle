@@ -50,7 +50,7 @@ import type { Advice } from "#compiler/core/advice.ts"
 import { nominal } from "#compiler/core/brand.ts"
 import { CompileError } from "#compiler/core/errors.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
-import type { ObjectName } from "#compiler/sql/ast.ts"
+import type { InputTransport, ObjectName } from "#compiler/sql/ast.ts"
 import { type IndexRef, onlyIndex, type PlanResolver } from "#compiler/sql/index-ref.ts"
 import type { Alias } from "#compiler/sql/naming.ts"
 import {
@@ -58,6 +58,7 @@ import {
 	type JoinMethod,
 	type JoinTree,
 	joinPlans,
+	type Parallelism,
 	resolvePlan,
 	scannedItems,
 	type PlanItem,
@@ -149,6 +150,7 @@ const scanAtom = (item: PlanItem<IndexRef>, at: string): ReadonlyArray<string> =
 		case "tid":
 			return [`TID_SCAN(${at})`]
 		case "rows":
+		case "input":
 		case "produced":
 		case "catalog":
 			return []
@@ -162,6 +164,7 @@ const gathers = (scan: PlanScan<IndexRef>): boolean => {
 		case "index":
 		case "bitmap":
 		case "rows":
+		case "input":
 			return true
 		case "tid":
 		case "produced":
@@ -217,8 +220,53 @@ const methodAtoms = (
 	]
 }
 
-/** A level's atoms, in the order the header states. */
-const levelAtoms = (level: PlanLevel<IndexRef>): ReadonlyArray<string> => {
+/**
+ * A staged input's atoms (sql/plan.ts PlanScan `input`): the stage read whole in the level of the input's own name,
+ * `SEQ_SCAN(stage@rN)`, and its NO_GATHER where the input's level is planned in parallel mode; none of an item of any
+ * other scan, nor of an input its call binds, whose arrays its select list unnests.
+ */
+const stagedAtoms = (
+	level: PlanLevel<IndexRef>,
+	item: PlanItem<IndexRef>
+): ReadonlyArray<string> => {
+	switch (item.scan.kind) {
+		case "input": {
+			const at = within(item.scan.stage, item.alias)
+			return [`SEQ_SCAN(${at})`, ...stageGathers[level.parallelism](at)]
+		}
+		case "seq":
+		case "index":
+		case "bitmap":
+		case "tid":
+		case "rows":
+		case "produced":
+		case "catalog":
+			return []
+	}
+}
+
+/** A staged input's NO_GATHER at a level of each parallelism: one where it plans in parallel mode, none in serial. */
+const stageGathers: { readonly [P in Parallelism]: (at: string) => ReadonlyArray<string> } = {
+	parallel: (at) => [`NO_GATHER(${at})`],
+	serial: () => []
+}
+
+/** The atoms a level's items add under each transport: none of a call that binds its inputs, a staged input's own. */
+const transportAtoms: {
+	readonly [T in InputTransport]: (
+		level: PlanLevel<IndexRef>,
+		scanned: ReadonlyArray<PlanItem<IndexRef>>
+	) => ReadonlyArray<string>
+} = {
+	bound: () => [],
+	staged: (level, scanned) => scanned.flatMap((item) => stagedAtoms(level, item))
+}
+
+/** A level's atoms, in the order the header states, under its call's transport: a staged input's own past them. */
+const levelAtoms = (
+	level: PlanLevel<IndexRef>,
+	transport: InputTransport
+): ReadonlyArray<string> => {
 	const scanned = scannedItems(level)
 	const named = (alias: Alias) =>
 		level.name.kind === "top" ? ident(alias) : within(alias, level.name.name)
@@ -229,7 +277,8 @@ const levelAtoms = (level: PlanLevel<IndexRef>): ReadonlyArray<string> => {
 			? [`JOIN_ORDER(${treeOrder(problem.tree, at)})`, ...methodAtoms(problem.tree, at, named)]
 			: []),
 		...scanned.flatMap((item) => scanAtom(item, at(item))),
-		...scanned.flatMap((item) => noGather(level, item, at(item)))
+		...scanned.flatMap((item) => noGather(level, item, at(item))),
+		...transportAtoms[transport](level, scanned)
 	]
 }
 
@@ -243,7 +292,14 @@ export const noAdvice: Advice = mint("")
 
 /** A plan's advice (see the header): `noAdvice` where it holds no level, a statement's that reads no relation. */
 export const printAdvice = (plan: ReadPlan<IndexRef>): Advice =>
-	mint(plan.levels.flatMap(levelAtoms).join(" "))
+	mint(plan.levels.flatMap((level) => levelAtoms(level, "bound")).join(" "))
+
+/**
+ * A plan's advice where its call stages its inputs (`printAdvice`, and each staged input's atoms): the second print of
+ * the one plan, so the advice of either transport names exactly what PostgreSQL plans of that transport's text.
+ */
+export const printStagedAdvice = (plan: ReadPlan<IndexRef>): Advice =>
+	mint(plan.levels.flatMap((level) => levelAtoms(level, "staged")).join(" "))
 
 /**
  * The advice of a transaction that may send the statements of `plans`, every one bound under its one scope (sql/naming.ts
@@ -257,16 +313,33 @@ export const printAdvice = (plan: ReadPlan<IndexRef>): Advice =>
 export const transactionAdvice = (
 	plans: ReadonlyArray<ReadPlan<AccessIndexRequest>>,
 	resolve: PlanResolver
-): Result.Result<Advice, CompileError> =>
-	Result.map(
-		Result.mapError(resolvePlan(joinPlans(plans), resolve), (unserved) =>
-			CompileError.make({
-				_tag: "UninstalledIndex",
-				at: SourceLoc("served compile", []),
-				request: unserved.label,
-				relation: unserved.relation,
-				why: unserved.why
-			})
-		),
-		printAdvice
+): Result.Result<Advice, CompileError> => Result.map(resolvedPlans(plans, resolve), printAdvice)
+
+/**
+ * The advice of a write's transaction under each transport its calls take (`transactionAdvice`): the one plan of its
+ * statements printed for a call that binds its inputs and for one that stages them (`printStagedAdvice`).
+ */
+export const transportAdvice = (
+	plans: ReadonlyArray<ReadPlan<AccessIndexRequest>>,
+	resolve: PlanResolver
+): Result.Result<{ readonly [T in InputTransport]: Advice }, CompileError> =>
+	Result.map(resolvedPlans(plans, resolve), (plan) => ({
+		bound: printAdvice(plan),
+		staged: printStagedAdvice(plan)
+	}))
+
+/** The plans of one transaction joined and resolved (`transactionAdvice`), an unserved read refused as
+ * UninstalledIndex. */
+const resolvedPlans = (
+	plans: ReadonlyArray<ReadPlan<AccessIndexRequest>>,
+	resolve: PlanResolver
+): Result.Result<ReadPlan<IndexRef>, CompileError> =>
+	Result.mapError(resolvePlan(joinPlans(plans), resolve), (unserved) =>
+		CompileError.make({
+			_tag: "UninstalledIndex",
+			at: SourceLoc("served compile", []),
+			request: unserved.label,
+			relation: unserved.relation,
+			why: unserved.why
+		})
 	)

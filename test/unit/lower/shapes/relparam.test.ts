@@ -16,11 +16,11 @@ import { collectInputs } from "#adapter/apply/collect.ts"
 import { bindFrame } from "#adapter/wire/batch.ts"
 import { bindWrite } from "#compiler/runtime/write/bind.ts"
 import { inForce } from "#compiler/runtime/write/transport.ts"
-import { noAdvice } from "#compiler/sql/advice.ts"
 import { changeSetOver as ChangeSet } from "#compiler/write/changeset/value.ts"
-import { flightOf, servableWrite } from "#compiler/write/program/served.ts"
+import { servableWrite } from "#compiler/write/program/served.ts"
 import { paramArrayTexts } from "#test/support/arrays.ts"
 import { succeeded } from "#test/support/assert.ts"
+import { offlineFlight } from "#test/support/offline-flight.ts"
 import { parsedOf } from "#test/support/unit/write/changeset/fixtures.ts"
 import { upTo } from "#test/support/up-to.ts"
 import {
@@ -54,7 +54,7 @@ export const aWritesEnumeratedMembersLowerToArraysAndAnInputOfAnyCountBindsEvery
 				const changes = ChangeSet.empty(Shop).insert(Item, rows)
 				const compiled = program(changes)
 				const members = collectInputs(compiled.binding.groups, parsedOf(changes).inputs)
-				const flight = flightOf(servableWrite(compiled), compiled.frontend.codes, noAdvice)
+				const flight = offlineFlight(servableWrite(compiled), compiled.frontend.codes)
 				const bound = succeeded(
 					bindWrite(flight, { members, params: {}, transport: inForce(bindFrame) })
 				)
@@ -88,9 +88,9 @@ export const aWritesEnumeratedMembersLowerToArraysAndAnInputOfAnyCountBindsEvery
 		kills: [
 			{
 				file: "packages/engine/src/codec/recordset.ts",
-				original: "\t\tmeasuredArray(column.send, input, field, values)",
+				original: "\t\tmeasuredArray(column.send, input, values)",
 				replacement:
-					"\t\tmeasuredArray(column.send, input, field, { length: Math.min(values.length, 65_535), at: (i) => values.at(i) })",
+					"\t\tmeasuredArray(column.send, input, { length: Math.min(values.length, 65_535), at: (i) => values.at(i) })",
 				why: "A member column of more than 65,535 facts carries only its first 65,535, an invented bound; the search fails."
 			}
 		]

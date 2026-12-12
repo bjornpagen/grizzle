@@ -145,7 +145,7 @@ const variantCalls = (variants: ServedVariants): ReadonlyArray<CallStatements> =
 			: [
 					{
 						call: { kind: "change", contexts, locks: borrowedLocks(change) },
-						advice: change.program.advice,
+						advice: change.program.advice.bound,
 						statements: [first, ...rest]
 					}
 				]

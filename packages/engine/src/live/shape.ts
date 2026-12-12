@@ -777,12 +777,6 @@ const inputReasonSchema: WireSchema = {
 							["limit", countOfSchema]
 						]),
 						closedObject([
-							["kind", { const: "input" }],
-							["input", { type: "string" }],
-							["bytes", countOfSchema],
-							["limit", countOfSchema]
-						]),
-						closedObject([
 							["kind", { const: "stage" }],
 							["input", { type: "string" }],
 							["count", countOfSchema],

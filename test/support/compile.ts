@@ -761,11 +761,7 @@ export const paramValues = (
 				return encoded.value
 			}
 			case "relation": {
-				const encoded = slot.encode(relationInput(slot.param), slot.part)
-				if (!encoded.ok) {
-					throw new Error(`encode ${slot.param}: ${encoded.error._tag}`)
-				}
-				return sentParam(encoded.value)
+				return sentParam(slot.encode(relationInput(slot.param), slot.part))
 			}
 			case "member":
 			case "nestedRows":

@@ -40,7 +40,7 @@ export {
 	narrowed,
 	type Transport
 } from "#compiler/runtime/write/transport.ts"
-export type { StageTexts } from "#compiler/sql/ast.ts"
+export type { InputTransport, LockTable, StageTexts } from "#compiler/sql/ast.ts"
 export type { WriteFrontend } from "#compiler/write/frontend/compile.ts"
 export { claimsKeyOf, entryKeyOf, fillContexts } from "#compiler/write/frontend/entry.ts"
 export {
@@ -129,6 +129,7 @@ export {
 	loadWrite,
 	type ServedWrite,
 	type StageStep,
+	type WriteAdvice,
 	type WriteCounts,
 	type WriteImmediate
 } from "#compiler/runtime/write/flight.ts"

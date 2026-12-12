@@ -107,7 +107,7 @@ export const aForgedCarrierInstanceIsRefusedOrAdmittedAsThePostgreSQLValueItHold
 					)
 					assert.equal(normal.count, distinct.size, "one fact per PostgreSQL value")
 					assert.deepEqual<ReadonlySet<string>>(
-						new Set(paramArrayTexts(succeeded(normalArray(relation)(normal, 0)))),
+						new Set(paramArrayTexts(normalArray(relation)(normal, 0))),
 						distinct,
 						"every element carries its value's PostgreSQL text"
 					)
@@ -124,7 +124,7 @@ export const aForgedCarrierInstanceIsRefusedOrAdmittedAsThePostgreSQLValueItHold
 						buffer.fill(7)
 					}
 					assert.deepEqual<ReadonlySet<string>>(
-						new Set(paramArrayTexts(succeeded(normalArray(relation)(normal, 0)))),
+						new Set(paramArrayTexts(normalArray(relation)(normal, 0))),
 						distinct,
 						"the array the facts travel as carries the admitted values"
 					)

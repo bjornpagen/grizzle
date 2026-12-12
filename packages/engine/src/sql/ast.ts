@@ -10,7 +10,7 @@ import type { ClockUnit } from "#compiler/core/clock.ts"
 import type { ConnectionLimit } from "#compiler/core/connections.ts"
 import type { DeclaredLanguage } from "#compiler/core/function.ts"
 import type { IndexMethod } from "#compiler/core/identity.ts"
-import type { BuiltinTypeName, LiteralValue, TypeRef } from "#compiler/core/literal.ts"
+import type { BuiltinTypeName, LiteralValue, TypeRef, TypeSchema } from "#compiler/core/literal.ts"
 import type { Direction } from "#compiler/core/order.ts"
 import type { PlaceholderTypes } from "#compiler/core/prepared.ts"
 import type { Sla } from "#compiler/core/sla.ts"
@@ -869,15 +869,35 @@ export interface ColumnArrays extends InputArrays<ArrayColumn> {
 }
 
 /**
- * One array of a write's relation input (ArraysSource `input`) and the column of the input's stage that holds it
- * (write/program/stages.ts): its name, and whether the stage holds it as its refinement's domain (StageColumn), which
- * the staged read casts to the array's element type, as a Bind array checked by the domain is cast.
+ * One array of a write's relation input (ArraysSource `input`) and how its staged read delivers it from the input's
+ * stage (write/program/stages.ts), each value as the array's element type, the type its Bind form delivers (StagedRead).
  */
 export interface StagedArray {
 	readonly array: ArrayColumn
-	readonly stageColumn: string
-	readonly domain: boolean
+	readonly read: StagedRead
 }
+
+/**
+ * How a staged read delivers one array's values from its stage's columns (sql/print.ts printStaged), each column named
+ * by its place (sql/print.ts stageColumn): one column holding the element type itself (`column`); one holding its
+ * pg_catalog base, cast to the element type, an installation's domain no stage column holds (`cast`, a set's bits
+ * domain over its bit(n)); or a variant's attributes, a column each, built back into the variant's row (`row`).
+ */
+export type StagedRead =
+	| { readonly kind: "column"; readonly column: string }
+	| { readonly kind: "cast"; readonly column: string; readonly type: TypeRef }
+	| {
+			readonly kind: "row"
+			readonly columns: NonEmptyReadonlyArray<string>
+			readonly type: TypeRef
+	  }
+
+/**
+ * How a call delivers its relation inputs (runtime/write/transport.ts transportOf): each by its Bind arrays (`bound`),
+ * or each by the stage its rows are copied into before its statements run (`staged`), so each input hole sends that
+ * fill (sql/print.ts inputHole). One call takes one transport.
+ */
+export type InputTransport = "bound" | "staged"
 
 /** A write's relation input as its Bind arrays deliver it: its arrays, each without its stage column. */
 export const boundArraysOf = (input: InputArrays<StagedArray>): ColumnArrays => ({
@@ -897,20 +917,52 @@ export interface StageTexts {
 	readonly copy: EmittedText
 }
 
-/** A stage of a write's input (write/program/stages.ts): its name, and its columns past its ordinal (StageColumn). */
-export interface Stage {
-	readonly name: string
-	readonly columns: ReadonlyArray<StageColumn>
+/**
+ * The type a column of a stage holds (StageKind): a pg_catalog builtin, its typmod included, never an array; or
+ * pgvector's vector(n), in the extension's own schema, the one type of no pg_catalog a stage column may hold: migrate
+ * never alters or drops the extension's type, and a vector has no pg_catalog type its values travel as. No
+ * installation domain, composite or enum is expressible, so a stage held by an idle session leaves every ALTER DOMAIN,
+ * DROP DOMAIN, DROP TYPE and uninstall CASCADE of the installation free (PostgreSQL 19 refuses each over an object a
+ * live table depends on, 0A000 or 2BP01): a value an installation's type checks is held as its pg_catalog base and
+ * checked as the COPY admits it (StageCheck).
+ */
+export type StageType =
+	| {
+			readonly kind: "catalog"
+			readonly type: Extract<TypeRef, { readonly kind: "builtin" }> & { readonly array: false }
+	  }
+	| { readonly kind: "vector"; readonly schema: TypeSchema; readonly dims: number }
+
+/** A column of a stage past its ordinal (StageCopy): its type and its collation. */
+export interface StageKind {
+	readonly type: StageType
+	readonly collation: Collation | "default"
 }
 
 /**
- * One column of a stage (Stage) past its ordinal, typed as its Bind array's element is received: a refinement's
- * domain, collated as the domain is, where the array is checked by one (ArrayCheck), so a copy checks each value as a
- * Bind checks each element; else the column's type, its typmod and collation included.
+ * A check a stage's COPY admits each row by, each column an index into its copy's columns (StageCopy): a column cast
+ * to the domain its Bind array is cast to (`domain`), or the columns of a variant's flattened row built back into the
+ * variant's type, or its refinement's domain (`row`), which checks it as that cast does.
  */
-export interface StageColumn {
-	readonly type: TypeRef
-	readonly collation: Collation | "default"
+export type StageCheck =
+	| { readonly kind: "domain"; readonly column: number; readonly domain: TypeRef }
+	| {
+			readonly kind: "row"
+			readonly columns: NonEmptyReadonlyArray<number>
+			readonly type: TypeRef
+	  }
+
+/**
+ * A write's relation input's copy into its stage (write/program/stages.ts): the stage, the temporary table of its
+ * ordinal `o` and its columns `c1` to `ck` (sql/print.ts stageOrdinal, stageColumn) by its name in pg_temp, ON COMMIT
+ * DELETE ROWS (sql/catalog.ts StageStatement); its columns past the ordinal, each a pg_catalog kind (StageKind), the
+ * stage's heading, by which, and its rank among the write's inputs of that heading, the stage is named; and the checks
+ * its COPY admits each row by (StageCheck), as a Bind admits each element of its arrays.
+ */
+export interface StageCopy {
+	readonly stage: string
+	readonly columns: NonEmptyReadonlyArray<StageKind>
+	readonly checks: ReadonlyArray<StageCheck>
 }
 
 /**
@@ -935,6 +987,9 @@ export type ArraysSource =
 			readonly kind: "input"
 			readonly stage: string
 			readonly arrays: InputArrays<StagedArray>
+			/** The alias the staged read scans the stage under, inside its planned-apart select (sql/print.ts
+			 * printStaged), which the binding names and its plan's staged advice targets (sql/plan.ts PlanScan `input`). */
+			readonly scan: string
 	  }
 	| { readonly kind: "count"; readonly count: ValuePlaceholder }
 	| { readonly kind: "carried"; readonly columns: NonEmptyReadonlyArray<CarriedColumn> }

@@ -251,7 +251,7 @@ export const explainChange = (
 		 * nothing, each fill run, the rest planned.
 		 */
 		const explainedOf = (): Result.Result<ReadonlyArray<Explained>, ReadFailure> =>
-			Result.mapBoth(writeStatements(inputs.bound.sent), {
+			Result.mapBoth(writeStatements(inputs.bound), {
 				onFailure: (reason) => new ReadFailure({ reason }),
 				onSuccess: (writes) => [
 					...recordedNothing(entry.program),
@@ -263,12 +263,17 @@ export const explainChange = (
 					...Arr.flatMap(backs, (back) => explainedBy(estimate, back))
 				]
 			})
-		return plansOf(ctx, changeFrame, entry.program.advice, explainedOf, (statements, outcomes) =>
-			Result.all(
-				Arr.flatMap(statements, (e, index) =>
-					e.kind === "planned" ? [decodedAt(estimate, installed, e, index, outcomes)] : []
+		return plansOf(
+			ctx,
+			changeFrame,
+			entry.program.advice.bound,
+			explainedOf,
+			(statements, outcomes) =>
+				Result.all(
+					Arr.flatMap(statements, (e, index) =>
+						e.kind === "planned" ? [decodedAt(estimate, installed, e, index, outcomes)] : []
+					)
 				)
-			)
 		)
 	})
 

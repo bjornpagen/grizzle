@@ -3485,6 +3485,7 @@ export const anOrOfAReadsConditionsIsReadThroughItsArmsExactlyWhereOneIndexHolds
 								case "catalog":
 									return [{ kind: item.scan.kind, bound: [] }]
 								case "rows":
+								case "input":
 								case "produced":
 									return []
 							}
@@ -3647,6 +3648,7 @@ export const aSeekWhoseEqualitiesHoldNoKeyReadsItsOrThroughTheOrsArmsItsEqualiti
 								case "catalog":
 									return [{ kind: item.scan.kind, bound: [] }]
 								case "rows":
+								case "input":
 								case "produced":
 									return []
 							}

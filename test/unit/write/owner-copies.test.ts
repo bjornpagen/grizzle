@@ -41,11 +41,11 @@ import { collectInputs } from "#adapter/apply/collect.ts"
 import { bindFrame } from "#adapter/wire/batch.ts"
 import { bindWrite } from "#compiler/runtime/write/bind.ts"
 import { inForce } from "#compiler/runtime/write/transport.ts"
-import { noAdvice } from "#compiler/sql/advice.ts"
 import { compileWrite } from "#compiler/write/program/compile.ts"
-import { flightOf, servableWrite } from "#compiler/write/program/served.ts"
+import { servableWrite } from "#compiler/write/program/served.ts"
 import { refused, succeeded } from "#test/support/assert.ts"
 import { writeOver, testArtifacts, testCompile } from "#test/support/compile.ts"
+import { offlineFlight } from "#test/support/offline-flight.ts"
 import { checking } from "#test/support/policy.ts"
 import { descOf, parsedOf } from "#test/support/unit/write/changeset/fixtures.ts"
 import {
@@ -109,7 +109,7 @@ export const aMembersCopyOfItsOwnersFieldReadsTheOwnersRowsAsItsFamilyStatementH
 					}
 				}
 				const members = collectInputs(program.binding.groups, parsedOf(value).inputs)
-				const flight = flightOf(servableWrite(program), program.frontend.codes, noAdvice)
+				const flight = offlineFlight(servableWrite(program), program.frontend.codes)
 				const bound = succeeded(
 					bindWrite(flight, { members, params: copying.params, transport: inForce(bindFrame) }),
 					"the call binds"

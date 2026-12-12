@@ -90,6 +90,9 @@ export interface IndexSearch<I> {
  *   CTE's, which it may inline, or a stored relation's whose read the binding binds no index of, each a range-table
  *   entry of the level, which PostgreSQL may read through partial paths, so a Gather above it is a choice its advice
  *   closes;
+ * - `input`: a write's relation input (sql/ast.ts ArraysSource `input`), read as `rows` where its call binds its
+ *   arrays, and, where its call stages them, as a planned-apart select of its stage, the level of its own name, which
+ *   scans the stage whole under `stage`, a temporary table no index serves (sql/advice.ts stagedAdvice);
  * - `produced`: rows PostgreSQL makes at the scan itself, a kept CTE's scan, a function's or a transition table's, each a
  *   range-table entry of the level that no scan item names and no partial path reads (allpaths.c
  *   set_function_pathlist, set_cte_pathlist, set_worktable_pathlist and set_namedtuplestore_pathlist add none), so no
@@ -106,6 +109,7 @@ export type PlanScan<I> =
 	| ({ readonly kind: "bitmap"; readonly needs: ReadonlyArray<string> } & IndexSearch<I>)
 	| { readonly kind: "tid" }
 	| { readonly kind: "rows" }
+	| { readonly kind: "input"; readonly stage: Alias }
 	| { readonly kind: "produced" }
 	| { readonly kind: "catalog" }
 
@@ -212,6 +216,7 @@ export const scanIndexes = <I>(scan: PlanScan<I>): ReadonlyArray<I> => {
 		case "seq":
 		case "tid":
 		case "rows":
+		case "input":
 		case "produced":
 		case "catalog":
 			return []
@@ -264,6 +269,7 @@ const resolvedItem = (
 		case "seq":
 		case "tid":
 		case "rows":
+		case "input":
 		case "produced":
 		case "catalog":
 			return Result.ok({ alias: item.alias, scan })

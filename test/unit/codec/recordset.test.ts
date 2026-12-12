@@ -300,7 +300,7 @@ export const relationNormalizationWritesEachArrayOfFactsNormalizedOnTheHostAsThe
 					for (const { encode, write } of statements) {
 						const arrays = succeeded(encode(facts)).arrays
 						assert.deepEqual(
-							Arr.map(arrays, (_, part) => paramArrayTexts(succeeded(write(normal, part)))),
+							Arr.map(arrays, (_, part) => paramArrayTexts(write(normal, part))),
 							Arr.map(arrays, paramArrayTexts)
 						)
 					}

@@ -3452,6 +3452,7 @@ export const scansOf = (plan: ReadPlan<AccessIndexRequest>): ReadonlyArray<strin
 			case "catalog":
 				return [item.scan.kind]
 			case "rows":
+			case "input":
 			case "produced":
 				return []
 		}

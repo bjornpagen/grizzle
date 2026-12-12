@@ -27,7 +27,7 @@ import { Array as Arr, Effect, Stream } from "effect"
 import type { CallParams, FittedWrite, HostRejection, MeasuredWrite } from "#adapter/apply/run.ts"
 import type { ApplyError } from "#adapter/errors/execution.ts"
 import {
-	type Frame,
+	type UnadvisedFrame,
 	type StatementSize,
 	sizedBind,
 	sizedStatementsBytes,
@@ -63,7 +63,7 @@ export interface Packed {
  */
 export interface BoundUnit {
 	readonly kind: "unit"
-	readonly frame: Frame
+	readonly frame: UnadvisedFrame
 	readonly params: CallParams
 	readonly admitted: AdmittedFacts
 	readonly alone: MeasuredWrite

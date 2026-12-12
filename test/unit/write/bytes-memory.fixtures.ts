@@ -19,10 +19,16 @@ export const valueLength = 1024 * 1024
 /**
  * The transport the cases bind under: the one in force (runtime/write/transport.ts inForce) but for its message, which
  * holds sixteen values, so sixteen facts of one column pass it, as sixteen of 64 MiB pass PostgreSQL's longest
- * message. The bound is the transport's, read by every check of a member's bytes (runtime/write/normalize.ts), so a
- * case copies at most one such message, 16 MiB, where at PostgreSQL's own a bound member copied up to 960 MiB.
+ * message. The bound is the transport's, which the call's transport reads (runtime/write/transport.ts transportOf), so a
+ * case binds at most one such message, 16 MiB, where at PostgreSQL's own a bound member copied up to 960 MiB; every
+ * other bound never loosens it (infinite).
  */
-export const transport: Transport = narrowed(inForce(bindFrame), { messageBytes: 16 * valueLength })
+export const transport: Transport = narrowed(inForce(bindFrame), {
+	messageBytes: 16 * valueLength,
+	elements: Number.POSITIVE_INFINITY,
+	heldBytes: Number.POSITIVE_INFINITY,
+	flightBytes: Number.POSITIVE_INFINITY
+})
 
 export const One = relation("One", { id: int4, body: bytea }, ["id"])
 
@@ -41,7 +47,7 @@ export const cases: Gen<Drawn> = (s) => {
 	return { columns, facts: s.draw(int(1, columns === 1 ? 20 : 10)) }
 }
 
-export type Feature = "a member refused from its lengths" | "a member bound" | "two bytes columns"
+export type Feature = "a member staged from its lengths" | "a member bound" | "two bytes columns"
 
 /** The bytes the member's write statement carries at least: its fixed fields, its placeholders, its binary arrays. */
 export const carried = (d: Drawn): number => {
@@ -60,7 +66,7 @@ export const copied = (d: Drawn): number => d.columns * d.facts * valueLength
 export const slack = valueLength
 
 export const notes = (d: Drawn): ReadonlyArray<Feature> => [
-	carried(d) > transport.messageBytes ? "a member refused from its lengths" : "a member bound",
+	carried(d) > transport.messageBytes ? "a member staged from its lengths" : "a member bound",
 	...(d.columns === 2 ? (["two bytes columns"] as const) : [])
 ]
 

@@ -306,8 +306,8 @@ export const measureChange = (
 ): Effect.Effect<CallMeasure, ReadError, CallDeadline> =>
 	Effect.flatMap(boundChange(change, host, ctx.wire.transport), ({ inputs, backs }) => {
 		const program = change.entry.program
-		return measured(ctx, program.advice, () =>
-			Result.mapBoth(writeStatements(inputs.bound.sent), {
+		return measured(ctx, program.advice[inputs.bound.transport], () =>
+			Result.mapBoth(writeStatements(inputs.bound), {
 				onFailure: (reason) => new ReadFailure({ reason }),
 				onSuccess: (writes) => [...writes.statements, ...backs]
 			})

@@ -72,7 +72,7 @@ import type {
 import { measureChange, measureRead } from "#adapter/served/measure.ts"
 import type { CallMeasure, ExecutedStatement, StatementPlan } from "#adapter/types/db.ts"
 import {
-	type Frame,
+	type UnadvisedFrame,
 	type FrameClock,
 	takenRows,
 	transactionFrameClock
@@ -693,13 +693,8 @@ const fitChange = (
 	fitWrite(changeFrame(ctx, change, host), change.entry, host, change.reads, ctx.wire)
 
 /** The frame a change's call of `host` runs in: its Db's, with the instant its parameters state (frameClockOf). */
-const changeFrame = (ctx: ServedDbContext, change: LoadedChange, host: HostCall): Frame =>
-	dbChangeFrame(
-		ctx,
-		change.entry.program.immediate,
-		change.entry.program.advice,
-		frameClockOf(ctx.dbClock, host.params)
-	)
+const changeFrame = (ctx: ServedDbContext, change: LoadedChange, host: HostCall): UnadvisedFrame =>
+	dbChangeFrame(ctx, change.entry.program.immediate, frameClockOf(ctx.dbClock, host.params))
 
 /**
  * How a change member's pack binds (apply/pack.ts Packer), every unit's facts under `params`: a unit read as a call of its
@@ -719,7 +714,7 @@ const changePacker = (ctx: ServedDbContext, change: LoadedChange, params: unknow
 				callParams(change.entry, host, ctx.wire.transport),
 				inputApplyError
 			)
-			const admitted = yield* admittedFacts(change.entry, host.members, ctx.wire.transport).pipe(
+			const admitted = yield* admittedFacts(change.entry, host.members).pipe(
 				Effect.fromResult,
 				Effect.mapError(inputApplyError)
 			)
@@ -731,7 +726,12 @@ const changePacker = (ctx: ServedDbContext, change: LoadedChange, params: unknow
 				return alone
 			}
 			const frame = dbLoaderFrame(changeFrame(ctx, change, host), change.entry.program.counts)
-			const rest = yield* restOfFlight(frame, change.reads, read, ctx.wire)
+			const rest = yield* restOfFlight(
+				{ ...frame, advice: change.entry.program.advice[alone.transport] },
+				change.reads,
+				read,
+				ctx.wire
+			)
 			return {
 				kind: "unit",
 				frame,

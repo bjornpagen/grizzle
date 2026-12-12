@@ -477,8 +477,8 @@ const inputRefusals = [
 		reason: { _tag: "tooLarge", bound: { kind: "flight", bytes: 9, limit: 8 } }
 	},
 	{
-		refusal: new InputTooLarge({ bound: { kind: "input", input: "R", bytes: 9, limit: 8 } }),
-		reason: { _tag: "tooLarge", bound: { kind: "input", input: "R", bytes: 9, limit: 8 } }
+		refusal: new InputTooLarge({ bound: { kind: "stage", input: "R", count: 9, limit: 8 } }),
+		reason: { _tag: "tooLarge", bound: { kind: "stage", input: "R", count: 9, limit: 8 } }
 	},
 	{
 		refusal: new CallInputRefused({ fault: { kind: "envelope" } }),

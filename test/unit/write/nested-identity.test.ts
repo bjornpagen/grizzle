@@ -34,12 +34,12 @@ import { bindFrame } from "#adapter/wire/batch.ts"
 import { bindWrite } from "#compiler/runtime/write/bind.ts"
 import type { MemberFacts } from "#compiler/runtime/write/normalize.ts"
 import { inForce } from "#compiler/runtime/write/transport.ts"
-import { noAdvice } from "#compiler/sql/advice.ts"
 import { changeSetOver as ChangeSet } from "#compiler/write/changeset/value.ts"
-import { flightOf, servableWrite } from "#compiler/write/program/served.ts"
+import { servableWrite } from "#compiler/write/program/served.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { nestedRowsColumn } from "#test/support/compile.ts"
 import { callCounts } from "#test/support/kernel/calls.ts"
+import { offlineFlight } from "#test/support/offline-flight.ts"
 import { parsedOf, uuidOf } from "#test/support/unit/write/changeset/fixtures.ts"
 import {
 	Bodies,
@@ -89,7 +89,7 @@ export const aNestedWritesIdentitiesDedupeItsFactsAndRowsByTheirWholeContentRefu
 				const program = programOf(value)
 				const members: MemberFacts = collectInputs(program.binding.groups, parsedOf(value).inputs)
 				const bound = succeeded(
-					bindWrite(flightOf(servableWrite(program), program.frontend.codes, noAdvice), {
+					bindWrite(offlineFlight(servableWrite(program), program.frontend.codes), {
 						members,
 						params: {},
 						transport: inForce(bindFrame)

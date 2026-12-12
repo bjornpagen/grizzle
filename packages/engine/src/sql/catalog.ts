@@ -5,7 +5,6 @@ import {
 	mapNonEmpty,
 	type NonEmptyReadonlyArray
 } from "@bjornpagen/grizzle-text/base/nonempty"
-import type { ClusterRole } from "#compiler/core/identity.ts"
 import { sha256Hex } from "#compiler/core/sha256.ts"
 import { sqlstates } from "#compiler/core/sqlstate.ts"
 import { quoteIdent, wellFormed } from "#compiler/core/text.ts"
@@ -22,7 +21,7 @@ import type {
 	PlDeclaration,
 	PlStatement,
 	Select,
-	Stage
+	StageCopy
 } from "#compiler/sql/ast.ts"
 import { transitionTables } from "#compiler/sql/ast.ts"
 import {
@@ -516,27 +515,30 @@ export type SignInStatement =
 	  }
 
 /**
- * A statement of a write's COPY stage (sql/ast.ts Stage, write/program/stages.ts), the temporary table a call copies a
- * relation input's rows into: `createStage`, the ledger's fence (deploy/ledger/ledger.ts fenceQuery, LOCK ... IN ACCESS
+ * A statement of a write's COPY stage (sql/ast.ts StageCopy, write/program/stages.ts), the temporary table a call copies
+ * a relation input's rows into: `createStage`, the ledger's fence (deploy/ledger/ledger.ts fenceQuery, LOCK ... IN ACCESS
  * SHARE MODE NOWAIT), which a Db transaction takes before it enters a role, so no stage is made while a migration holds
  * the ledger or after an uninstall dropped it, and an uninstall's end of every session holding an object of its logins
  * misses none (sql/print.ts writeEndHolders); then its CREATE TEMP TABLE IF NOT EXISTS in pg_temp, ON COMMIT DELETE
- * ROWS, so every transaction finds it empty; and then the GRANT of INSERT and SELECT on it to `roles`, each a role the login
- * enters, which every statement of a call runs as after its SET ROLE: the login owns the table, made under the
+ * ROWS, so every transaction finds it empty; and then the GRANT of INSERT and SELECT on it to PUBLIC, so every role
+ * the login enters, which every statement of a call runs as after its SET ROLE, reads and fills it: no other session
+ * reaches a session's temporary tables (PostgreSQL 19 bufmgr.c refuses "cannot access temporary tables of other
+ * sessions"), and a grant to PUBLIC records no dependency on a role (acl.c aclmembers skips ACL_ID_PUBLIC), so no
+ * DROP ROLE of an installation waits on an idle session's stage. The login owns the table, made under the
  * TEMPORARY on the database its sign-in grants it (signInBlock), and an entered role holds USAGE on its session's
  * temporary schema (PostgreSQL 19 aclchk.c pg_namespace_aclmask: a role without TEMPORARY holds USAGE alone on it), so
  * it reads and fills the stage and creates nothing there; and `copyStage`, its COPY ... FROM STDIN (FORMAT binary), the
- * ordinal `o` and then each column `c1` to `ck` (sql/print.ts stageOrdinal, stageColumn). Both are one session's, of
- * its own temporary schema, which no other session reaches.
+ * ordinal `o` and then each column `c1` to `ck` (sql/print.ts stageOrdinal, stageColumn), each of a pg_catalog kind, and
+ * the WHERE that admits each row by its copy's checks (sql/ast.ts StageCheck, sql/print.ts stageWhere). Both are one
+ * session's, of its own temporary schema, which no other session reaches.
  */
 export type StageStatement =
 	| {
 			readonly kind: "createStage"
 			readonly fence: LockTable
-			readonly stage: Stage
-			readonly roles: NonEmptyReadonlyArray<ClusterRole>
+			readonly copy: StageCopy
 	  }
-	| { readonly kind: "copyStage"; readonly stage: Stage }
+	| { readonly kind: "copyStage"; readonly copy: StageCopy }
 
 /** The columns of the sign-in carrier, each text: a login's role, and the SCRAM verifier it signs in by. */
 export const signInColumns = ["role", "verifier"] as const

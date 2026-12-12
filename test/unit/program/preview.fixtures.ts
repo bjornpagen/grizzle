@@ -26,10 +26,10 @@ import { type AnySchema, contained, on, relation, schema } from "#compiler/publi
 import { inForce, type Transport } from "#compiler/runtime/write/transport.ts"
 import { rostersOf } from "#compiler/schema/own.ts"
 import { insertableNamesOf } from "#compiler/schema/world.ts"
-import { noAdvice } from "#compiler/sql/advice.ts"
 import { changeSetOver as ChangeSet, parseChangeSet } from "#compiler/write/changeset/value.ts"
-import { flightOf, servableWrite } from "#compiler/write/program/served.ts"
+import { servableWrite } from "#compiler/write/program/served.ts"
 import { writeLocks } from "#test/support/compile.ts"
+import { offlineFlight } from "#test/support/offline-flight.ts"
 import {
 	drawnCaseGen as previewDrawnCaseGen,
 	type PreviewCase,
@@ -218,7 +218,7 @@ export const servedWrite = (
 				transactionClock
 			),
 			({ compiled }) =>
-				previewWriteOf(compiled.frontend, flightOf(servableWrite(compiled), codes, noAdvice))
+				previewWriteOf(compiled.frontend, offlineFlight(servableWrite(compiled), codes))
 		)
 	)
 }

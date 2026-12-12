@@ -395,12 +395,8 @@ export const runAdmitted = (
 							framedNow(
 								session,
 								{
-									...dbChangeFrame(
-										db.ctx,
-										entry.program.immediate,
-										entry.program.advice,
-										transactionFrameClock
-									),
+									...dbChangeFrame(db.ctx, entry.program.immediate, transactionFrameClock),
+									advice: entry.program.advice.bound,
 									end: "ROLLBACK"
 								},
 								[execution]

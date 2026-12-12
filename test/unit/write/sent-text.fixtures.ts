@@ -8,13 +8,13 @@ import { int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { key, mutable, on, schema, unit } from "#compiler/public/schema.ts"
 import { relationBuilder } from "#compiler/schema/relation.ts"
-import { noAdvice } from "#compiler/sql/advice.ts"
 import { transactionLocks } from "#compiler/write/borrow/function.ts"
 import { changeSetOver as ChangeSet } from "#compiler/write/changeset/value.ts"
 import { compileWrite } from "#compiler/write/program/compile.ts"
-import { flightOf, projectWrite, servableWrite } from "#compiler/write/program/served.ts"
+import { projectWrite, servableWrite } from "#compiler/write/program/served.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { writeOver, testArtifacts, testCompile } from "#test/support/compile.ts"
+import { offlineAdvice, offlineFence, offlineFlight } from "#test/support/offline-flight.ts"
 import { checking } from "#test/support/policy.ts"
 import { descOf } from "#test/support/unit/write/changeset/fixtures.ts"
 import { upTo } from "#test/support/up-to.ts"
@@ -86,8 +86,8 @@ const compiledOf = (w: Written) => {
 	const servable = servableWrite(compiled)
 	return {
 		compiled,
-		served: projectWrite(servable, noAdvice, transactionLocks, "advised"),
-		flight: flightOf(servable, compiled.frontend.codes, noAdvice)
+		served: projectWrite(servable, offlineAdvice, transactionLocks, "advised", offlineFence),
+		flight: offlineFlight(servable, compiled.frontend.codes)
 	}
 }
 

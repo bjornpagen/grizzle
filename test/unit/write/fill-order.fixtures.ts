@@ -19,11 +19,10 @@ import type { Cells } from "#compiler/runtime/write/cells.ts"
 import { normalizeChangeSet } from "#compiler/runtime/write/normalize.ts"
 import { inForce } from "#compiler/runtime/write/transport.ts"
 import { roleBuilder as role, wholeWritesOf } from "#compiler/schema/world.ts"
-import { noAdvice } from "#compiler/sql/advice.ts"
 import type { RoleWrites } from "#compiler/types/schema/world.ts"
 import { changeSetOver as ChangeSet, type ChangeSetValue } from "#compiler/write/changeset/value.ts"
 import { compileWrite } from "#compiler/write/program/compile.ts"
-import { flightOf, servableWrite } from "#compiler/write/program/served.ts"
+import { servableWrite } from "#compiler/write/program/served.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { cellAt } from "#test/support/cells.ts"
 import {
@@ -78,6 +77,7 @@ import {
 } from "#test/support/families/fill.ts"
 import { Id } from "#test/support/ids.ts"
 import { parsedSchemaName } from "#test/support/kernel/naming.ts"
+import { offlineFlight } from "#test/support/offline-flight.ts"
 import { checking, owning } from "#test/support/policy.ts"
 import { descOf, parsedOf } from "#test/support/unit/write/changeset/fixtures.ts"
 
@@ -666,7 +666,7 @@ export const property = (
 			return
 		}
 		const members = collectInputs(program.value.binding.groups, parsedOf(all).inputs)
-		const write = flightOf(servableWrite(program.value), program.value.frontend.codes, noAdvice)
+		const write = offlineFlight(servableWrite(program.value), program.value.frontend.codes)
 		const bound = bindWrite(write, {
 			members,
 			params: {},
@@ -690,8 +690,7 @@ export const property = (
 				write.prepared.groups,
 				{ fill: write.prepared.fill, codes: write.codes, columns: write.prepared.columns },
 				write.prepared.evaluate,
-				members,
-				inForce(bindFrame)
+				members
 			)
 		)
 		if (normalized.kind !== "normalized") {

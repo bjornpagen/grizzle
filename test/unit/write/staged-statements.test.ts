@@ -89,8 +89,9 @@ export const aWritesFlightCopiesEachStageAStatementReadsFirstRightBeforeItAndASt
 				const host = Result.getOrThrow(call.call(factsOf({ facts: 4, body: 8, kind: c.kind }), {}))
 				const inputs = Effect.runSync(encodedInputs(entry, host, wireTransport))
 				assert.ok(inputs.kind === "encoded", "the call is readied for its flight")
-				const bound = inputs.again().sent
-				const plain = Result.getOrThrow(writeStatements(bound))
+				const again = inputs.again()
+				const bound = again.sent
+				const plain = Result.getOrThrow(writeStatements(again))
 				const staged = Arr.map(bound, (one, at) => {
 					const staging = stagingAt(c, at)
 					return {
@@ -105,7 +106,7 @@ export const aWritesFlightCopiesEachStageAStatementReadsFirstRightBeforeItAndASt
 					}
 				})
 				const firstBound = Arr.findFirstIndex(bound, (_, at) => stagingAt(c, at).kind === "bound")
-				const written = writeStatements(staged)
+				const written = writeStatements({ ...again, sent: staged })
 				if (firstBound._tag === "Some") {
 					k.note("a stage bound")
 					assert.ok(
@@ -157,7 +158,8 @@ export const aWritesFlightCopiesEachStageAStatementReadsFirstRightBeforeItAndASt
 			},
 			{
 				file: "packages/grizzle/src/adapter/apply/run.ts",
-				original: "\t\t\treturn Result.fail(stageBound(staged.error))\n",
+				original:
+					'\t\t\treturn Result.fail(\n\t\t\t\tstaged.error._tag === "StageBound" ? stageBound(staged.error) : valuesFailure(staged.error)\n\t\t\t)\n',
 				replacement: "\t\t\tcontinue\n",
 				why: "A statement whose input passes the rows a stage numbers is sent anyway, without its stages."
 			}

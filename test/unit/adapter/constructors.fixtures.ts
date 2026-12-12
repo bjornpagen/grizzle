@@ -21,11 +21,11 @@ import { Array as Arr, Option, String as Str } from "effect"
 import { DatabaseError } from "pg"
 import * as Execution from "#adapter/errors/execution.ts"
 import * as Failures from "#adapter/errors/failures.ts"
-import { literalBound, messageBound } from "#adapter/errors/failures.ts"
+import { literalBound, stageBound } from "#adapter/errors/failures.ts"
 import { type FenceStep } from "#adapter/wire/batch.ts"
 import { serverFailure } from "#adapter/wire/failure.ts"
 import type { ConcurrentChange, WrittenCounts } from "#compiler/plan/change.ts"
-import { type LiteralBound, type MessageBound } from "#compiler/plan/common.ts"
+import { type LiteralBound, type StageBound } from "#compiler/plan/common.ts"
 import { writtenCounts } from "#compiler/plan/runtime.ts"
 import type { ArrayExcess } from "#compiler/public/errors.ts"
 import { CompileError, EncodingFailure, Sqlstate } from "#compiler/public/errors.ts"
@@ -248,7 +248,7 @@ export type Reads = Readonly<Record<string, ReadonlyArray<number>>>
 type Case =
 	| { readonly kind: "report"; readonly report: Report; readonly snapshot: string }
 	| { readonly kind: "transient"; readonly reason: ConcurrentChange }
-	| { readonly kind: "bound"; readonly bound: MessageBound | LiteralBound }
+	| { readonly kind: "bound"; readonly bound: StageBound | LiteralBound }
 	| {
 			readonly kind: "committed"
 			readonly counts: WrittenCounts<string>
@@ -436,12 +436,12 @@ const excessGen: Gen<ArrayExcess> = (source) => {
 	)
 }
 
-const boundGen: Gen<MessageBound | LiteralBound> = (source) => {
+const boundGen: Gen<StageBound | LiteralBound> = (source) => {
 	const input = source.draw(nameGen)
 	const limit = source.draw(int(1, 1 << 30))
 	return source.draw(
-		oneOf<MessageBound | LiteralBound>([
-			map(int(1, 1 << 30), (bytes) => ({ _tag: "MessageBound", input, bytes, limit })),
+		oneOf<StageBound | LiteralBound>([
+			map(int(1, 1 << 30), (count) => ({ _tag: "StageBound", input, count, limit })),
 			(inner): LiteralBound => ({
 				_tag: "LiteralBound",
 				input,
@@ -581,11 +581,11 @@ export const publicReason = (
 }
 
 /** The public InputTooLarge of an engine bound, its facts carried as the README states each bound's. */
-export const publicBound = (bound: MessageBound | LiteralBound): Failures.InputTooLarge => {
+export const publicBound = (bound: StageBound | LiteralBound): Failures.InputTooLarge => {
 	switch (bound._tag) {
-		case "MessageBound":
+		case "StageBound":
 			return new Failures.InputTooLarge({
-				bound: { kind: "input", input: bound.input, bytes: bound.bytes, limit: bound.limit }
+				bound: { kind: "stage", input: bound.input, count: bound.count, limit: bound.limit }
 			})
 		case "LiteralBound": {
 			const { input, column, excess } = bound
@@ -607,10 +607,10 @@ export const publicBound = (bound: MessageBound | LiteralBound): Failures.InputT
 	}
 }
 
-export const adapterBound = (bound: MessageBound | LiteralBound): Failures.InputTooLarge => {
+export const adapterBound = (bound: StageBound | LiteralBound): Failures.InputTooLarge => {
 	switch (bound._tag) {
-		case "MessageBound":
-			return messageBound(bound)
+		case "StageBound":
+			return stageBound(bound)
 		case "LiteralBound":
 			return literalBound(bound)
 	}
@@ -623,7 +623,7 @@ export type Feature =
 	| "report deadlock"
 	| "report stale"
 	| `transient ${ConcurrentChange["_tag"]}`
-	| `bound ${(MessageBound | LiteralBound)["_tag"]}`
+	| `bound ${(StageBound | LiteralBound)["_tag"]}`
 	| "outcome accepted"
 	| "outcome unchanged"
 	| "outcome invariant-rejected"
@@ -638,7 +638,7 @@ export const allFeatures: Arr.NonEmptyReadonlyArray<Feature> = [
 	"report stale",
 	"transient LookupMoved",
 	"transient PutTargetConflict",
-	"bound MessageBound",
+	"bound StageBound",
 	"bound LiteralBound",
 	"outcome accepted",
 	"outcome unchanged",

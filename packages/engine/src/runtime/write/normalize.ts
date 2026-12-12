@@ -36,8 +36,6 @@ import {
 	factsBoundAt,
 	type KeyedFacts,
 	type KeyNormalized,
-	type LiteralBound,
-	type MessageBound,
 	type NormalFacts
 } from "#compiler/ir/products.ts"
 import type { Heading } from "#compiler/ir/rel.ts"
@@ -77,7 +75,6 @@ import {
 } from "#compiler/runtime/write/nesting.ts"
 import { type KeyWitness, keyWitness } from "#compiler/runtime/write/outcome.ts"
 import type { Fact } from "#compiler/runtime/write/rows.ts"
-import type { Transport } from "#compiler/runtime/write/transport.ts"
 import { hostOfLiteral } from "#compiler/scalar/compute/literal.ts"
 import { DigestBook } from "#compiler/scalar/values/bytes.ts"
 import {
@@ -105,35 +102,30 @@ const keyNormalized = nominal<KeyedFacts, KeyNormalized>()
 /**
  * A slot's normal facts with the binary array of each of its bytes columns (ir/products.ts KeyedFacts), each measured
  * once from its facts' values, in their canonical order (codec/binary.ts measuredArray, bytesSend), and written once
- * before its flight: the one copy the write makes of a member's bytes, which every placeholder of the column carries. An
- * array no message carries is its LiteralBound before any SQL is sent, and a value its caller changed since admission
+ * before its flight: the one copy the write makes of a member's bytes, which every placeholder of the column carries,
+ * as one array or as a stage's column, as the call's transport sends it; a value its caller changed since admission is
  * its EncodingFailure as the array is written.
  */
 const keyedFacts = (
 	slot: SlotData,
 	relation: RoleRelationName,
 	normal: NormalFacts
-): Result.Result<KeyedFacts, LiteralBound> => {
+): KeyedFacts => {
 	const binary = new Map<string, MeasuredArray>()
 	for (const field of slot.heading) {
-		if (field.type.carrier !== "bytes") {
-			continue
-		}
-		const array = measuredArray(
-			bytesSend,
-			relation,
-			field.name,
-			((column) =>
-				Array.from({ length: column.length }, (_, row) => hostOf("bytes", column.at(row))))(
-				columnOf(normal, field.name)
+		if (field.type.carrier === "bytes") {
+			const column = columnOf(normal, field.name)
+			binary.set(
+				field.name,
+				measuredArray(
+					bytesSend,
+					relation,
+					Array.from({ length: column.length }, (_, row) => hostOf("bytes", column.at(row)))
+				)
 			)
-		)
-		if (!array.ok) {
-			return array
 		}
-		binary.set(field.name, array.value)
 	}
-	return Result.ok({ ...normal, binary })
+	return { ...normal, binary }
 }
 
 /**
@@ -455,33 +447,21 @@ const rowReading = (columns: Columns): EntryReading<NestedRow> => ({
  * the codec's fault at the member slot. The codec checks no key: normalization refuses a same-key pair itself (step 3).
  * Its facts are read first, none of their bytes read (codec/recordset.ts ReadRelation), or, where `facts` is an array
  * decode admitted, its facts read under an equal heading, taken as decode read them (runtime/write/decoded.ts
- * keptReads); then an input whose arrays no Bind message of `transport` carries, with the statement's own fields and
- * its placeholders, is refused as its MessageBound before any is: before a digest is worked out or a copy made.
+ * keptReads), then admitted: an input of any size, which its call sends by its Bind arrays or by its stage
+ * (transport.ts transportOf).
  *
  * The codec's identities are factIdentity's over the slot heading, the identity this module keys facts by.
  */
 const admit = (
 	normalize: RelationNormalizer,
-	member: string,
 	facts: Iterable<unknown>,
 	book: DigestBook,
-	transport: Transport,
 	stated: FactTally
-): Result.Result<NormalFacts, EncodingFailure | MessageBound | FactsBound> => {
+): Result.Result<NormalFacts, EncodingFailure | FactsBound> => {
 	const kept = keptReads(facts, normalize.plan)
 	const read = kept === undefined ? normalize.read(facts, stated) : normalize.kept(kept, stated)
 	if (!read.ok) {
 		return read
-	}
-	const bytes =
-		transport.frame.statement + normalize.columns * transport.frame.parameter + read.value.together
-	if (bytes > transport.messageBytes) {
-		return Result.err({
-			_tag: "MessageBound",
-			input: member,
-			bytes,
-			limit: transport.messageBytes
-		})
 	}
 	return normalize.admit(read.value, book)
 }
@@ -1023,11 +1003,10 @@ export const normalizeChangeSet = (
 	groups: ReadonlyArray<BindGroup>,
 	walk: NestedWalk,
 	evaluate: HostEvaluator,
-	inputs: MemberFacts,
-	transport: Transport
-): Result.Result<Normalization, EncodingFailure | MessageBound | LiteralBound | FactsBound> =>
-	Result.flatMap(admittedFacts(groups, walk, evaluate, inputs, transport), (admission) =>
-		settledFacts(groups, walk, transport, [admission])
+	inputs: MemberFacts
+): Result.Result<Normalization, EncodingFailure | FactsBound> =>
+	Result.flatMap(admittedFacts(groups, walk, evaluate, inputs), (admission) =>
+		settledFacts(groups, walk, [admission])
 	)
 
 /**
@@ -1077,9 +1056,8 @@ export const admittedFacts = (
 	groups: ReadonlyArray<BindGroup>,
 	walk: NestedWalk,
 	evaluate: HostEvaluator,
-	inputs: MemberFacts,
-	transport: Transport
-): Result.Result<AdmittedFacts, EncodingFailure | MessageBound | FactsBound> => {
+	inputs: MemberFacts
+): Result.Result<AdmittedFacts, EncodingFailure | FactsBound> => {
 	/** The write's bytes values, each the one value of its digest (scalar/values/bytes.ts DigestBook). */
 	const book = new DigestBook()
 	/**
@@ -1097,59 +1075,45 @@ export const admittedFacts = (
 	const singles: Array<ReadonlyArray<AdmittedSingle>> = []
 	const nesteds: Array<ReadonlyArray<AdmittedNested>> = []
 	const admission = filledEach(groups, (group) =>
-		filledEach(
-			group.inputs,
-			(input): Result.Result<void, EncodingFailure | MessageBound | FactsBound> => {
-				switch (input.kind) {
-					case "nested":
-						return Result.map(
-							filledEach(input.members, (member) =>
-								Result.flatMap(givenOf(member.name), (given) =>
+		filledEach(group.inputs, (input): Result.Result<void, EncodingFailure | FactsBound> => {
+			switch (input.kind) {
+				case "nested":
+					return Result.map(
+						filledEach(input.members, (member) =>
+							Result.flatMap(givenOf(member.name), (given) =>
+								Result.map(
+									walkedRoots(input.nesting, input.fills, walk, member.name, given, book, stated),
+									(walked): AdmittedNested => ({ member: member.name, walked })
+								)
+							)
+						),
+						(members) => {
+							nesteds.push(members)
+						}
+					)
+				case "single":
+					return Result.map(
+						filledEach(input.members, (member) =>
+							Result.flatMap(givenOf(member.name), (given) =>
+								Result.flatMap(admit(member.normalize, given, book, stated), (read) =>
 									Result.map(
-										walkedRoots(
-											input.nesting,
-											input.fills,
-											walk,
-											member.name,
-											given,
-											book,
-											transport,
-											stated
-										),
-										(walked): AdmittedNested => ({ member: member.name, walked })
+										filledFacts(input.fill, evaluate, member.name, read),
+										(filled): AdmittedSingle => ({
+											member: member.name,
+											bytes: bytesFields(member.normalize),
+											stated: read,
+											entries: startedFacts(input.starts, filled)
+										})
 									)
 								)
-							),
-							(members) => {
-								nesteds.push(members)
-							}
-						)
-					case "single":
-						return Result.map(
-							filledEach(input.members, (member) =>
-								Result.flatMap(givenOf(member.name), (given) =>
-									Result.flatMap(
-										admit(member.normalize, member.name, given, book, transport, stated),
-										(read) =>
-											Result.map(
-												filledFacts(input.fill, evaluate, member.name, read),
-												(filled): AdmittedSingle => ({
-													member: member.name,
-													bytes: bytesFields(member.normalize),
-													stated: read,
-													entries: startedFacts(input.starts, filled)
-												})
-											)
-									)
-								)
-							),
-							(members) => {
-								singles.push(members)
-							}
-						)
-				}
+							)
+						),
+						(members) => {
+							singles.push(members)
+						}
+					)
 			}
-		)
+		})
 	)
 	return Result.map(admission, () => ({ singles, nesteds, stated: stated.count, book }))
 }
@@ -1334,15 +1298,13 @@ const admittedAt = <A>(of: ReadonlyArray<ReadonlyArray<A>>, at: number, member: 
  * member by member, call by call, which is the order one call of every call's facts concatenated admits them in, so the
  * sets, the nested sets with the order of their rows, and every refusal are the ones that call meets. A bulk loader's
  * run of units settles their admissions so, once each, and a unit alone settles its own. A member admitted by several
- * calls is not measured against the message again: the statement that carries its arrays is (its Bind, wire/batch.ts
- * framedFit), as `admit` assumes of every member it measures.
+ * calls is measured once, by the statements that carry its arrays (transport.ts transportOf).
  */
 export const settledFacts = (
 	groups: ReadonlyArray<BindGroup>,
 	walk: NestedWalk,
-	transport: Transport,
 	calls: NonEmptyReadonlyArray<AdmittedFacts>
-): Result.Result<Normalization, EncodingFailure | MessageBound | LiteralBound | FactsBound> => {
+): Result.Result<Normalization, EncodingFailure | FactsBound> => {
 	const out = new Map<ParamId, NormalizedSlot>()
 	/**
 	 * Each slot's normal facts, distinct by identity over its heading and in identity order, which its encoders take as
@@ -1397,7 +1359,7 @@ export const settledFacts = (
 						const tops = calls.flatMap((call) =>
 							heldRoots(input.nesting, admittedAt(call.nesteds, nestedAt, m).walked.roots, set)
 						)
-						const own = admit(member.normalize, member.name, tops, book, transport, new FactTally())
+						const own = admit(member.normalize, tops, book, new FactTally())
 						if (!own.ok) {
 							return own
 						}
@@ -1485,11 +1447,14 @@ export const settledFacts = (
 		rows.set(stratum, held)
 	}
 	for (const { slot, relation, normal } of normals) {
-		const keyed = keyedFacts(slot, relation, normal)
-		if (!keyed.ok) {
-			return keyed
-		}
-		out.set(slot.slot, Object.freeze({ ...keyNormalized(keyed.value), slot, count: normal.count }))
+		out.set(
+			slot.slot,
+			Object.freeze({
+				...keyNormalized(keyedFacts(slot, relation, normal)),
+				slot,
+				count: normal.count
+			})
+		)
 	}
 	return Result.ok({ kind: "normalized", slots: out, nested: rows })
 }

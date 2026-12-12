@@ -7460,7 +7460,12 @@ class Binder {
 				? { join: entry.join, on: this.expr(entry.on, self) }
 				: { join: "cross" }
 		const rowsAs =
-			(scan: Extract<PlanScan<AccessIndexRequest>, { readonly kind: "rows" | "produced" }>) =>
+			(
+				scan: Extract<
+					PlanScan<AccessIndexRequest>,
+					{ readonly kind: "rows" | "input" | "produced" }
+				>
+			) =>
 			(s: FromSource, method: Joining): BoundEntry => ({
 				source: s,
 				step: step(),
@@ -7547,23 +7552,35 @@ class Binder {
 			case "arrays": {
 				const arrays = source.source
 				const renamer = this.renamer(here)
-				return (arrays.kind === "count" ? produced : rows)(
-					{
-						...source,
-						alias,
-						source:
-							arrays.kind === "carried" || arrays.kind === "setting"
-								? {
-										...arrays,
-										columns: mapNonEmpty(arrays.columns, (c) => ({
-											...c,
-											array: renamer.expr(c.array)
-										}))
-									}
-								: arrays
-					},
-					"nestedLoop"
-				)
+				switch (arrays.kind) {
+					case "count":
+						return produced({ ...source, alias }, "nestedLoop")
+					case "columns":
+						return rows({ ...source, alias }, "nestedLoop")
+					case "input": {
+						const stage = this.#alias(arrays.scan)
+						return rowsAs({ kind: "input", stage })(
+							{ ...source, alias, source: { ...arrays, scan: stage } },
+							"nestedLoop"
+						)
+					}
+					case "carried":
+					case "setting":
+						return rows(
+							{
+								...source,
+								alias,
+								source: {
+									...arrays,
+									columns: mapNonEmpty(arrays.columns, (c) => ({
+										...c,
+										array: renamer.expr(c.array)
+									}))
+								}
+							},
+							"nestedLoop"
+						)
+				}
 			}
 			case "values":
 				return rows(
