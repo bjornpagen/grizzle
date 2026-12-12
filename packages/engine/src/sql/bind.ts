@@ -2089,7 +2089,8 @@ const walkOf = (
 		fixed,
 		leading,
 		order: walked,
-		boundary: walked.find((o) => !unfixing.includes(o.column))?.column
+		boundary: walked.find((o) => !unfixing.includes(o.column))?.column,
+		covered: []
 	}
 }
 
@@ -2120,13 +2121,15 @@ const orderedIndex = (
 
 /**
  * An ordered read's index (`walkOf`): its fixed columns, then its order, its leading columns first, which its
- * statement's ORDER BY states ahead of its own, and its boundary, the first column of its order no `=` binds.
+ * statement's ORDER BY states ahead of its own, its boundary, the first column of its order no `=` binds, and past its
+ * order the columns a page's fenced walk reads from the index alone (`walkCover`), none for any other read.
  */
 interface OrderedIndex {
 	readonly fixed: ReadonlyArray<string>
 	readonly leading: ReadonlyArray<string>
 	readonly order: ReadonlyArray<OrderedColumn>
 	readonly boundary: string | undefined
+	readonly covered: ReadonlyArray<string>
 }
 
 /**
@@ -2140,13 +2143,17 @@ interface OrderedIndex {
  * and sorts the M rows it matches instead, 2 × (h + M) pages, the bound of a scan that returns them, wide or
  * selective. Its ceiling is M, not k, past h + k where the range is wide and the take small: no one index of the read
  * both bounds its range and orders it, so none reaches h + k for both, the walk's pages h + k or the whole index, the
- * seek's h + M. A page's read walks past such a range all the same (`pageWalksPast`), fenced from it: its windows
- * together read each entry of the walk once, where a seek of the range reads its M rows for every window.
+ * seek's h + M. A page's read walks past such a range all the same (`pageWalksPast`), fenced from it, its walk's index
+ * holding the range's column past its order (`walkCover`): its windows together read each entry of the walk once, the
+ * range tested on what the index's entry holds, where a seek of the range reads its M rows for every window.
  */
 const walksFrom = (index: Pick<OrderedIndex, "boundary">, key: RangedKey): boolean =>
 	key.kind !== "suffix" && key.column === index.boundary
 
-/** The request of an ordered read of `table` through `index`, a B-tree's, its fixed columns ascending, then its order. */
+/**
+ * The request of an ordered read of `table` through `index`, a B-tree's, its fixed columns ascending, then its order,
+ * then the columns its walk reads from the index alone (OrderedIndex `covered`) ascending.
+ */
 const orderedRequest = (
 	table: BindTable,
 	index: OrderedIndex,
@@ -2157,15 +2164,107 @@ const orderedRequest = (
 		"btree",
 		{
 			equality: ascending(index.fixed),
-			ordered: index.order.map((o) => ({
-				column: o.column,
-				term: "column" as const,
-				dir: o.dir,
-				opclass: defaultOpclass
-			}))
+			ordered: [
+				...index.order.map((o) => ({
+					column: o.column,
+					term: "column" as const,
+					dir: o.dir,
+					opclass: defaultOpclass
+				})),
+				...ascending(index.covered)
+			]
 		},
 		use
 	)
+
+/**
+ * How a page's fenced walk (Binder `tableEntry` `walk`) of `table`, read under `written` through an index holding
+ * `indexed` (its fixed columns and its order), its own conditions `walked`, reads what its level reads of the read
+ * from that index alone (WalkCover):
+ * - `tested`: the columns its level compares alone (`rangeSideOf`) with a value it fixes (`fixed`) in its conditions
+ *   `conjuncts`, past `indexed`, those a B-tree entry holds (a text of no byte bound none), which its index holds past its
+ *   order, so a filter above the walk's fence tests each comparison on what the entry holds, its row unread: no index of
+ *   the read ranges them (`pageWalksPast`), so no generic plan prices them into another index's range and sorts;
+ * - `between`: those comparisons, and each other of a column `indexed` holds the walk does not state, every comparison
+ *   of its level an entry of the index answers;
+ * - `reread`: where some comparison is `between` and the statement reads a column of the read (`delivers`) the index
+ *   holds no entry of, each such column read again for each row that passes them by a probe at the table's first key
+ *   whose columns a builtin `=` compares (a vector's is pgvector's), its columns held past `tested` in the walk's
+ *   index, so the walk delivers them: the window then reads the row of an entry only once it passes what its index
+ *   holds. None where no comparison is `between`, where every entry the walk passes is read whole as it stands, or
+ *   where the table has no such key.
+ * Its index holds `tested` and, where it reads again, the key's columns past its order (OrderedIndex `covered`), in
+ * name order.
+ */
+const walkCover = (
+	table: BindTable,
+	written: string,
+	conjuncts: ReadonlyArray<Expr>,
+	walked: ReadonlyArray<Expr>,
+	fixed: (e: Expr) => boolean,
+	indexed: ReadonlyArray<string>,
+	delivers: ReadonlyArray<string>
+): WalkCover => {
+	const compared = conjuncts.flatMap((c) => {
+		const r = walked.includes(c) ? undefined : rangeSideOf(c, written, table)
+		return r !== undefined && r.key.kind === "column" && fixed(r.value)
+			? [{ conjunct: c, column: r.key.column }]
+			: []
+	})
+	const tested = [...new Set(compared.map((c) => c.column))].filter((c) => {
+		const held = btreeColumn(table, c)
+		return (
+			!indexed.includes(c) &&
+			held !== undefined &&
+			!(held.kind === "text" && held.bytes === "unbounded")
+		)
+	})
+	const between = compared.flatMap((c) =>
+		indexed.includes(c.column) || tested.includes(c.column) ? [c.conjunct] : []
+	)
+	const past = (covered: ReadonlyArray<string>): ReadonlyArray<string> =>
+		delivers.filter((c) => !indexed.includes(c) && !covered.includes(c))
+	const key = table.keys.find(
+		(k) =>
+			k.length > 0 &&
+			k.every((c) => {
+				const held = btreeColumn(table, c)
+				return held !== undefined && held.kind !== "vector"
+			})
+	)
+	const [k0, ...ks] = key ?? []
+	const rereads = between.length > 0 && past(tested).length > 0 && k0 !== undefined
+	const covered = [
+		...new Set([...tested, ...(rereads ? (key ?? []) : []).filter((c) => !indexed.includes(c))])
+	].toSorted(compareStrings)
+	const [p0, ...ps] = past(covered)
+	return {
+		covered,
+		between,
+		reread:
+			!rereads || p0 === undefined || k0 === undefined
+				? { kind: "none" }
+				: { kind: "key", key: [k0, ...ks], columns: [p0, ...ps] }
+	}
+}
+
+/**
+ * What a page's fenced walk reads from its index alone (`walkCover`): the columns its index holds past its order
+ * (`covered`); the comparisons of its level an entry of the index answers (`between`); and the columns the index does
+ * not hold, which a probe at the table's key reads again for each row that passes those (`reread`), none where the walk
+ * delivers every column its level reads.
+ */
+interface WalkCover {
+	readonly covered: ReadonlyArray<string>
+	readonly between: ReadonlyArray<Expr>
+	readonly reread:
+		| { readonly kind: "none" }
+		| {
+				readonly kind: "key"
+				readonly key: NonEmptyReadonlyArray<string>
+				readonly columns: NonEmptyReadonlyArray<string>
+		  }
+}
 
 /**
  * Whether PostgreSQL pushes the conjunct `c` past a security barrier into the view `written` reads (allpaths.c
@@ -2567,6 +2666,11 @@ interface OrderIntent {
 	 * (`pageWalksPast`, `walksFrom`): a page's, fenced from that range (Binder `tableEntry`).
 	 */
 	readonly walksPast: boolean
+	/**
+	 * The columns past its order the read's index holds so its walk reads them from the index alone (`walkCover`): a
+	 * page's fenced walk's own level's (Binder `#walkTags`), none for any other.
+	 */
+	readonly covered: ReadonlyArray<string>
 }
 
 /**
@@ -2666,9 +2770,10 @@ const parameterRows = (source: FromSource): boolean => source.kind === "arrays"
  * its order's index past a range of a key its walk does not start at (`walksFrom`), every item of its ORDER BY the read's
  * own (`seekOrders`, the read's columns and values its enclosing levels `enclosing` fix). A page is read window after
  * window, each past the last's anchor: walked, the windows of a range of n entries of its order's index read each entry
- * once among them, the range a filter of each, h + n pages for every window together, where a seek of the range reads
- * its M rows and sorts them for every window, M pages each, M²/k for the M rows read k at a time. So the read is a
- * fenced walk (Binder `tableEntry`), its range and its take above the fence, which no other index of the read serves.
+ * once among them, the range tested on each entry, h + n pages for every window together, where a seek of the range
+ * reads its M rows and sorts them for every window, M pages each, M²/k for the M rows read k at a time. So the read is
+ * a fenced walk (Binder `tableEntry`), its range an index condition of the walk on the column its index holds past its
+ * order (`testedOf`), and its take above the fence.
  * A take of k rows is read once, and seeks its range (`walksFrom`).
  */
 const pageWalksPast = (
@@ -3187,7 +3292,7 @@ const walkBounds = (
  * value its enclosing levels fix, which its scan tests on the index's entries as an index condition, past its
  * equalities and bounds, as unfenced; never `apart`, a range of a key the walk does not start at that the fence holds
  * out of every index (`pageWalksPast`). Every other conjunct of its level, an existence test, a pattern of its row, a
- * column no entry of the index holds, is a filter above the fence.
+ * column its walk's order does not hold, is a filter above the fence.
  */
 const walkHeld = (
 	table: BindTable,
@@ -3315,6 +3420,7 @@ type OneAccess =
 			readonly leading: ReadonlyArray<string>
 			readonly order: NonEmptyReadonlyArray<OrderedColumn>
 			readonly boundary: string | undefined
+			readonly covered: ReadonlyArray<string>
 			readonly use: OrderedUse
 	  }
 	| { readonly kind: "nearest"; readonly column: string; readonly cosine: IndexOpclass }
@@ -3438,7 +3544,7 @@ const excludedArm = (arm: ReadonlyArray<Expr>): Expr => not({ kind: "isTrue", ex
  * it reaches times what each row joins, never the whole input sorted. None where the ORDER BY's first key is not such a
  * column, a sort over rows no index of the read orders. A float's zero-sign key (sql/ast.ts OrderItem) is no column's
  * order, so it ends the prefix: the zeros of one value are one tie group, which the Incremental Sort orders by their
- * signs.
+ * signs. A page's fenced walk holds past its order the columns it reads from its index alone (OrderIntent `covered`).
  */
 const orderedOf = (
 	table: BindTable,
@@ -3496,6 +3602,9 @@ const orderedOf = (
 						leading: index.leading,
 						order: [c0, ...cs],
 						boundary: index.boundary,
+						covered: order.covered.filter(
+							(c) => !index.fixed.includes(c) && !index.order.some((o) => o.column === c)
+						),
 						use: order.tag.use
 					}
 		}
@@ -6598,10 +6707,13 @@ class Binder {
 	readonly #ordered = new WeakSet<SelectCore>()
 	/**
 	 * The body of each fenced walk's own level (Binder `tableEntry`), by the index order its reader's LIMIT states of it
-	 * (sql/ast.ts AccessTag): the order its level reads its one read in, which its query states by its ORDER BY alone,
-	 * every row of it read, its LIMIT its reader's.
+	 * (sql/ast.ts AccessTag), the order its level reads its one read in, which its query states by its ORDER BY alone,
+	 * every row of it read, its LIMIT its reader's; and the columns its index holds past that order (`walkCover`).
 	 */
-	readonly #walkTags = new WeakMap<OperandBody, AccessTag>()
+	readonly #walkTags = new WeakMap<
+		OperandBody,
+		{ readonly tag: AccessTag; readonly covered: ReadonlyArray<string> }
+	>()
 	/**
 	 * The type each bound column reference is typed at as written, by its new alias and column (`boundKey`), recorded as
 	 * the renamer reads it (SublinkBinding `renamed`): the statement's typing names its written aliases, and a level's
@@ -7320,13 +7432,17 @@ class Binder {
 		const walked = this.#walkTags.get(b)
 		const access:
 			| { readonly kind: "taken"; readonly tag: AccessTag; readonly take: Expr }
-			| { readonly kind: "walked"; readonly tag: AccessTag }
+			| {
+					readonly kind: "walked"
+					readonly tag: AccessTag
+					readonly covered: ReadonlyArray<string>
+			  }
 			| undefined =
 			limit.kind === "count" && limit.count.kind === "access"
 				? { kind: "taken", tag: limit.count.access, take: limit.count.expr }
 				: walked === undefined
 					? undefined
-					: { kind: "walked", tag: walked }
+					: { kind: "walked", ...walked }
 		const taken =
 			text.kind !== "core"
 				? undefined
@@ -7372,7 +7488,8 @@ class Binder {
 									access.kind === "walked"
 										? undefined
 										: seekTake(folded, access.take, stated.offset),
-								walksPast: false
+								walksPast: false,
+								covered: access.kind === "walked" ? access.covered : []
 							}
 				)
 				const under = tailUnder(bound.env)
@@ -8544,10 +8661,12 @@ class Binder {
 					: undefined
 			/**
 			 * A page's walk of its order's index (`pageWalksPast`), always: a level of its own, a derived table under the
-			 * read's alias whose conditions are the walk's alone, its equalities and the bounds of where it starts
-			 * (`walkBounds`), its rows every one in the level's order, read in it (`#walkTags`) under a barrier fence (OFFSET
-			 * 0, which a level of any scope states here), its level's other conjuncts, a range its walk does not start at, an
-			 * existence test of each key, a filter of its own row, and its LIMIT above it. Unfenced, each of them was a bet
+			 * read's alias whose conditions are the walk's alone, its equalities, the bounds of where it starts
+			 * (`walkBounds`) and each comparison its index's entries answer (`walkHeld`), a range of a column its walk does
+			 * not start at among them, which the index holds past its order (OneAccess `ordered` `tested`), its rows every
+			 * one in the level's order, read in it (`#walkTags`) under a barrier fence (OFFSET 0, which a level of any scope
+			 * states here), its level's other conjuncts, an existence test of each key, a filter of its own row, and its
+			 * LIMIT above it. Unfenced, each of them was a bet
 			 * on the generic plan's price of its share, the walk or a scan of every key filtered and sorted. PostgreSQL pulls no such query up (prepjointree.c is_simple_subquery) and pushes none of them
 			 * past its OFFSET (allpaths.c subquery_is_pushdown_safe), so no index of the range serves the read, and its plan
 			 * asks the share of the walk's rows its reader's LIMIT asks (allpaths.c set_subquery_pathlist), its reader stating no ORDER BY
@@ -8556,13 +8675,15 @@ class Binder {
 			 * stops once k rows pass the range, each entry it passes read by this window alone, the next starting past its
 			 * anchor.
 			 */
-			const walk =
+			const walked =
 				table !== undefined &&
 				intent !== undefined &&
 				shaping.kind === "ordered" &&
 				pageWalksPast(intent, written, enclosing)
 					? {
+							table,
 							order: intent,
+							shaping,
 							conjuncts: [
 								...shaping.eq.map((b) => b.conjunct),
 								...walkHeld(
@@ -8578,6 +8699,22 @@ class Binder {
 							]
 						}
 					: undefined
+			const walk =
+				walked === undefined
+					? undefined
+					: {
+							order: walked.order,
+							conjuncts: walked.conjuncts,
+							cover: walkCover(
+								walked.table,
+								written,
+								stated.flat(),
+								walked.conjuncts,
+								fixed,
+								[...walked.shaping.fixed, ...walked.shaping.order.map((o) => o.column)],
+								delivers
+							)
+						}
 			return { access, shaping, points, split, apart, walk }
 		}
 		/**
@@ -8630,22 +8767,132 @@ class Binder {
 				take(c)
 			}
 			this.#walks.add(alias)
-			const [t0, ...ts] = delivers.map((c) => targetAs(col(written, c), c))
+			const reread = walk.cover.reread
+			/** The columns the walk delivers: what the statement reads of the read, but those read again, and the key. */
+			const walkedColumns =
+				reread.kind === "none"
+					? delivers
+					: [
+							...delivers.filter((c) => !reread.columns.includes(c)),
+							...reread.key.filter((c) => !delivers.includes(c))
+						]
+			const [t0, ...ts] = walkedColumns.map((c) => targetAs(col(written, c), c))
 			const walkCore = core(
 				t0 === undefined ? [targetAs(lit.int(1, types.integer), "one")] : [t0, ...ts],
 				[{ ...source }],
 				walk.conjuncts
 			)
-			this.#walkTags.set(walkCore, walk.order.tag)
+			this.#walkTags.set(walkCore, { tag: walk.order.tag, covered: walk.cover.covered })
+			if (reread.kind === "none") {
+				const walked: OperandSelect = {
+					...operandSelect(walkCore),
+					orderBy: walk.order.orderBy,
+					fence: "barrier"
+				}
+				return {
+					source: {
+						kind: "derived",
+						query: this.query(walked, outer, { kind: "named", name: alias }),
+						alias,
+						lateral: false
+					},
+					step: this.#stepOf(entry, ons, self),
+					item: { alias, scan: { kind: "rows" } },
+					method: "set",
+					appended: []
+				}
+			}
+			/**
+			 * A walk that reads again the columns its index holds no entry of (WalkCover `reread`): a level of its own under
+			 * the read's alias, fenced (OFFSET 0), joining the walk, in a derived table of its own, to a probe of the table at
+			 * its key for each row of it (FromSource `probe` by `key`, LATERAL, so PostgreSQL joins it by a nested loop
+			 * driven by the walk, in the walk's order), the comparisons of its level an entry of the walk's index answers
+			 * (WalkCover `between`) moved from its level into this one, between the walk and the probe: each is a filter of
+			 * the walk's rows, below the probe, so a row is probed only once it passes them, and the window's LIMIT above
+			 * stops the probes once k rows are out where no other condition of its level reads the row, k probes for k rows;
+			 * the walk is an Index Only Scan, reading no heap page where the visibility map proves its entries visible. The walk's own level is ordered under a LIMIT of the largest bigint,
+			 * which no read reaches, stated as a scalar sub-select planning cannot read: PostgreSQL plans a level of a join
+			 * for every row (allpaths.c set_subquery_pathlist), where that LIMIT plans it for a tenth of them
+			 * (planner.c preprocess_limit), so the walk is the cheaper read of that share, as a page's walk of a level of
+			 * its own is under the window's LIMIT.
+			 */
+			const between = walk.cover.between
+			for (const c of between) {
+				take(c)
+			}
+			const walkAlias = this.#alias(written)
 			const walked: OperandSelect = {
 				...operandSelect(walkCore),
 				orderBy: walk.order.orderBy,
-				fence: "barrier"
+				limit: rowCount(
+					subquery(writtenSublink, () =>
+						operandSelect(core([target(lit.int(int8Max, types.bigint))], [], []))
+					)
+				)
 			}
+			const probeAlias = this.#alias(written)
+			const { inner } = this.#driven(
+				source.table,
+				written,
+				reread.key,
+				{ kind: "key" },
+				reread.columns,
+				probeAlias
+			)
+			const entries: NonEmptyReadonlyArray<BoundEntry> = [
+				{
+					source: {
+						kind: "derived",
+						query: this.query(walked, outer, { kind: "named", name: walkAlias }),
+						alias: walkAlias,
+						lateral: false
+					},
+					step: { join: "cross" },
+					item: { alias: walkAlias, scan: { kind: "rows" } },
+					method: "set",
+					appended: []
+				},
+				{
+					source: {
+						kind: "probe",
+						table: source.table,
+						inner,
+						by: {
+							kind: "key",
+							columns: reread.key.map((k): ProbeColumn => ({
+								key: { kind: "column", column: k },
+								value: col(walkAlias, k),
+								schema: undefined
+							}))
+						},
+						filter: [],
+						columns: mapNonEmpty(reread.columns, (c): DrivenColumn => ({ read: c, as: c })),
+						alias: probeAlias
+					},
+					step: { join: "cross" },
+					item: { alias: probeAlias, scan: { kind: "rows" } },
+					method: "nestedLoop",
+					appended: []
+				}
+			]
+			const inside = withRelation(here, written, walkAlias, here.depth + 1, 0)
+			const conditions = between.map((c) => this.expr(c, inside))
+			this.#level({ kind: "named", name: alias }, entries, conditions, [])
 			return {
 				source: {
 					kind: "derived",
-					query: this.query(walked, outer, { kind: "named", name: alias }),
+					query: {
+						...operandSelect(
+							core(
+								delivers.map((c) =>
+									targetAs(col(reread.columns.includes(c) ? probeAlias : walkAlias, c), c)
+								),
+								fromOf(entries),
+								conditions
+							)
+						),
+						fence: "barrier"
+					},
 					alias,
 					lateral: false
 				},
