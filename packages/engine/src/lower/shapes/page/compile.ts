@@ -317,6 +317,11 @@ interface Kit<F extends PageFill, S, P> {
 		originHeading: Heading
 	) => DeliveredOrder
 	/**
+	 * The shortest prefix of `order` total over the rows of `origin`, of heading `heading`: where the facts prove a prefix
+	 * of its keys a key of them, that prefix, so the rows' first k under it are their first k under `order`; else `order`.
+	 */
+	readonly totalPrefix: (order: CompletedOrder, origin: RelNode, heading: Heading) => CompletedOrder
+	/**
 	 * The page's rows of `origin`, of heading `heading`, that its attachments read, which `retained` lowers: at most the
 	 * requested size of them, held once by the statement or computed again in each attachment's own.
 	 */
@@ -382,6 +387,7 @@ const conservativeKit = <F extends PageFill>(
 			)
 		},
 		order: (order, heading) => completedSegments(order, heading),
+		totalPrefix: (order) => order,
 		retained: (retained, heading, origin) => ({
 			rows: statementRows(cx, heading, origin, retained, noRowKeys),
 			part: { kind: "own" }
@@ -453,6 +459,14 @@ const optimizedKit = <F extends PageFill>(
 				{ leading: [], total: orderIsTotal(facts, origin, order, originHeading), fixed: [] },
 				"own"
 			),
+		totalPrefix: (order, origin, heading) => {
+			const length = order.keys.findIndex(
+				(_, at) =>
+					orderIsTotal(facts, origin, { keys: order.keys.slice(0, at + 1) }, heading).kind ===
+					"total"
+			)
+			return length === -1 ? order : { keys: order.keys.slice(0, length + 1) }
+		},
 		retained: (retained, heading, origin) => {
 			const held = delivery.heldRows(retained(), heading, origin)
 			return { rows: held.rows, part: { kind: "held", read: held.read } }
@@ -501,6 +515,14 @@ const pageShapeOf = <F extends PageFill>(
 interface PageSource<S> {
 	/** Its rows, lowered by `cx`, the context of the query that reads them. */
 	readonly rel: (cx: LowerContext) => OperandSelect
+	/**
+	 * Its arms where its rows are a union of one heading group of two arms or more, each lowered by `cx` as `rel` is, a
+	 * window over them bounding each arm by its own order and size (rows.ts pagedRows); none for any other rows.
+	 */
+	readonly arms: ReadonlyArray<{
+		readonly rel: (cx: LowerContext) => OperandSelect
+		readonly node: RelNode
+	}>
 	readonly heading: Heading
 	/** The node whose rows these are, for names and facts, which the order's totality is proved on. */
 	readonly origin: RelNode
@@ -513,6 +535,27 @@ interface PageSource<S> {
 	readonly attachments: (rows: ParentRows) => ReadonlyArray<AttachedTree<S>>
 }
 
+/**
+ * The arms of a page's rows where they are a union of one heading group of two arms or more, each arm's rows lowered
+ * as the page's are (Kit `rows`): a search's rules, each reading its kind's rows by its own term. None for any other rows.
+ */
+const armsOf = <F extends PageFill, S, P>(
+	kit: Kit<F, S, P>,
+	rows: RelNode
+): ReadonlyArray<{ readonly rel: (cx: LowerContext) => OperandSelect; readonly node: RelNode }> => {
+	if (rows.kind !== "Union") {
+		return []
+	}
+	const [group, ...others] = rows.groups
+	const [first, second, ...rest] = group.arms
+	return others.length > 0 || second === undefined
+		? []
+		: [first, second, ...rest].map((arm) => ({
+				rel: (lowering: LowerContext): OperandSelect => kit.rows(lowering, arm),
+				node: arm
+			}))
+}
+
 const sourcesOf = <F extends PageFill, S, P>(
 	kit: Kit<F, S, P>,
 	shape: PageShape
@@ -521,6 +564,7 @@ const sourcesOf = <F extends PageFill, S, P>(
 		return [
 			{
 				rel: (lowering) => kit.rows(lowering, shape.rows),
+				arms: armsOf(kit, shape.rows),
 				heading: shape.heading,
 				origin: shape.rows,
 				orderHeading: shape.heading,
@@ -534,6 +578,7 @@ const sourcesOf = <F extends PageFill, S, P>(
 	const union = plan.union
 	return mapNonEmpty(union.groups, (g, gi) => ({
 		rel: (lowering) => kit.group(lowering, plan, g),
+		arms: [],
 		heading: g.heading,
 		origin: union,
 		orderHeading: union.heading,
@@ -761,8 +806,28 @@ const requestProgram = <F extends PageFill, S, P>(
 					)
 			})
 		}
+		/**
+		 * Each arm's order: the shortest prefix of the window's completed order total over the arm (Kit `totalPrefix`). The
+		 * window's order refines it and it decides every pair of the arm's rows, so the two order the arm alike and its
+		 * first k under either are the same rows, its index the declared order and the arm's own key, never the window's
+		 * every column.
+		 */
+		const armOrder =
+			(arm: RelNode) =>
+			(map: ColumnMap): ReadonlyArray<OrderItem> =>
+				orderItemsIn(
+					kit.order(
+						kit.totalPrefix(shape.order, arm, source.heading),
+						source.heading,
+						arm,
+						source.heading
+					),
+					source.heading,
+					map
+				)
 		return pagedRows(lowering, {
 			rel: source.rel,
+			arms: source.arms.map((arm) => ({ rel: arm.rel, order: armOrder(arm.node) })),
 			heading: source.heading,
 			origin,
 			start,

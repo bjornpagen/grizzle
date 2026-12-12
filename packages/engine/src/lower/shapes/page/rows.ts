@@ -43,6 +43,7 @@ import {
 	provedCore,
 	rowCount,
 	select,
+	setOperation,
 	simpleSelect,
 	subquery,
 	target,
@@ -51,12 +52,27 @@ import {
 } from "#compiler/sql/build.ts"
 import type { NameOrigin } from "#compiler/sql/naming.ts"
 
+/**
+ * An arm of D a window bounds (PagedRowsSpec `arms`): its rows, lowered afresh by `cx`, the set the arm holds; and its
+ * order over its columns as read: the window's order where it is total over the arm, else the window's own.
+ */
+interface PageArm {
+	readonly rel: (cx: LowerContext) => OperandSelect
+	readonly order: (map: ColumnMap) => ReadonlyArray<OrderItem>
+}
+
 interface PagedRowsSpec {
 	/**
 	 * The distinct rows D, already deduplicated unless their uniqueness is proved, lowered afresh at each read, so no name
 	 * is defined twice in the statement: once a seek. Lowered by `cx`, the context of the query that reads them.
 	 */
 	readonly rel: (cx: LowerContext) => OperandSelect
+	/**
+	 * D's arms where D is a union of one heading group of two arms or more, each lowered afresh by `cx` as `rel` is, the
+	 * set its arm holds; none where D is no such union. A window from an edge or an anchor over the arms bounds each by
+	 * the window's own order and size (`pagedRows`).
+	 */
+	readonly arms: ReadonlyArray<PageArm>
 	readonly heading: Heading
 	readonly origin: NameOrigin
 	/** Where the window's rows begin: the order's first row, strictly past an anchor, or past an offset. */
@@ -111,6 +127,33 @@ const unskipped: Offset = { kind: "none" }
  * tuple's predecessors are all counted, and an unkept one has at least k.
  */
 export const pagedRows = (cx: LowerContext, spec: PagedRowsSpec): Select => {
+	const [a0, a1, ...as] = spec.arms
+	if (a0 === undefined || a1 === undefined || spec.start.kind === "offset") {
+		return windowOf(cx, spec, spec.rel)
+	}
+	const limit = spec.limit()
+	const bounded = (arm: PageArm): Select =>
+		windowOf(cx, { ...spec, order: arm.order, limit: () => limit }, arm.rel)
+	const all = cx.wrap(
+		select(setOperation("UNION", [bounded(a0), bounded(a1), ...as.map(bounded)])),
+		spec.heading,
+		spec.origin
+	)
+	return {
+		...select(
+			keyedSet(headingTargets(spec.heading, all.map), [all.item], [], "a page's bounded arms")
+		),
+		orderBy: fetchOrder(spec.direction, spec.order(all.map)),
+		limit: rowCount(limit)
+	}
+}
+
+/** The window of `spec` over the rows `rel` lowers (`pagedRows`): D's, or one arm's of D under the arm's order. */
+const windowOf = (
+	cx: LowerContext,
+	spec: PagedRowsSpec,
+	rel: (cx: LowerContext) => OperandSelect
+): Select => {
 	const ordered = (map: ColumnMap): ReadonlyArray<OrderItem> => {
 		const declared = spec.order(map)
 		return fetchOrder(spec.direction, declared)
@@ -137,7 +180,7 @@ export const pagedRows = (cx: LowerContext, spec: PagedRowsSpec): Select => {
 			offset
 		}
 	}
-	const source = cx.wrap(spec.rel(cx), spec.heading, spec.origin)
+	const source = cx.wrap(rel(cx), spec.heading, spec.origin)
 	const limit = spec.limit()
 	const start = spec.start
 	switch (start.kind) {
@@ -156,7 +199,7 @@ export const pagedRows = (cx: LowerContext, spec: PagedRowsSpec): Select => {
 			const seeks = unionAll("disjoint", [
 				head,
 				...rest.map((range) => {
-					const own = cx.wrap(spec.rel(cx), spec.heading, spec.origin)
+					const own = cx.wrap(rel(cx), spec.heading, spec.origin)
 					const ownKeys = boundaries.seekKeys(own.map, spec.bounds)
 					return take(own, limit, rangePredicate(ownKeys, range, seek, cx.names), unskipped)
 				})
@@ -241,6 +284,7 @@ export const drivenRows = (cx: LowerContext, spec: DrivenRowsSpec): Select => {
 		start.kind === "offset" ? rowCount(start.offset.value()) : unskipped
 	const part = pagedRows(cx, {
 		rel: (within) => spec.driver(within, spec.values.map),
+		arms: [],
 		heading: spec.driverHeading,
 		origin: spec.origin,
 		start: start.kind === "offset" ? edgeStart : start,
