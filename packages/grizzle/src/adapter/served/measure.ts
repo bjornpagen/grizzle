@@ -22,7 +22,7 @@ import {
 } from "#adapter/wire/batch.ts"
 import { leaseRefused } from "#adapter/wire/pool.ts"
 import {
-	type Advice,
+	type InstalledAdvice,
 	deferredFired,
 	measuredCounters,
 	trustedJson
@@ -245,7 +245,7 @@ const fired: BatchStatement = oneShotStatement(deferredFired, [])
  */
 const measured = Effect.fn("measured")(function* (
 	ctx: ServedDbContext,
-	advice: Advice,
+	advice: InstalledAdvice,
 	made: () => Result.Result<ReadonlyArray<FramedStatement>, ReadFailure>
 ): Effect.fn.Return<CallMeasure, ReadError, Scope.Scope | CallDeadline> {
 	const deadline = yield* dbCallDeadline(ctx)

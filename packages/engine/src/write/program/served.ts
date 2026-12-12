@@ -6,8 +6,8 @@
 import { defect } from "@bjornpagen/grizzle-text/base/invariant"
 import { mapNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
 import { isNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
-import type * as Result from "@bjornpagen/grizzle-text/base/result"
-import type { Advice } from "#compiler/core/advice.ts"
+import * as Result from "@bjornpagen/grizzle-text/base/result"
+import { adviceUnder, type InstalledAdvice, type PlanAdvice } from "#compiler/core/advice.ts"
 import { unwrap } from "#compiler/core/canonical.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
 import type { Codebook } from "#compiler/ir/codes.ts"
@@ -282,7 +282,7 @@ export const servableWrite = (compiled: CompiledWrite): ServableWrite => {
  */
 export const projectWrite = (
 	compiled: ServableWrite,
-	advice: Advice,
+	advice: InstalledAdvice,
 	reserve: number,
 	held: CountsHeld
 ): ServedWrite => {
@@ -352,14 +352,20 @@ const countHolds = (counts: WriteCounts): number => {
  */
 export const writeAdvice = (
 	compiled: ServableWrite,
-	resolve: PlanResolver
-): Result.Result<Advice, CompileError> => transactionAdvice([compiled.plan], resolve)
+	resolve: PlanResolver,
+	planAdvice: PlanAdvice
+): Result.Result<InstalledAdvice, CompileError> =>
+	Result.map(transactionAdvice([compiled.plan], resolve), adviceUnder[planAdvice])
 
 /** A write compiled in process as an application runs it: projected at the level it was compiled for, planned under
  * `advice` (`writeAdvice`), and loaded, as a served one is; a write compiled outside the served set, whose borrows no
  * certification bounds, its reserve the server's own locks of a transaction alone (write/borrow/function.ts
  * transactionLocks), and no loader's member, so no loader's call runs anything first (`advised`). */
-export const flightOf = (compiled: ServableWrite, codes: Codebook, advice: Advice): FlightWrite =>
+export const flightOf = (
+	compiled: ServableWrite,
+	codes: Codebook,
+	advice: InstalledAdvice
+): FlightWrite =>
 	loadWrite(
 		projectWrite(compiled, advice, transactionLocks, "advised"),
 		codes,

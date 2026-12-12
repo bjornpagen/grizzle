@@ -4,7 +4,7 @@ import { type ReadError, ReadFailure } from "#adapter/errors/execution.ts"
 import type { DecodedRow, ReadCall } from "#adapter/reader/stream.ts"
 import { asReadFailure, type BatchOutcome, type BatchStatement } from "#adapter/wire/batch.ts"
 import { leaseRefused } from "#adapter/wire/pool.ts"
-import type { Advice } from "#compiler/core/advice.ts"
+import type { InstalledAdvice } from "#compiler/core/advice.ts"
 import { framedNow, leaseOf } from "#test/support/deadline.ts"
 
 /**
@@ -18,7 +18,7 @@ import { framedNow, leaseOf } from "#test/support/deadline.ts"
 export const flown = (
 	ctx: Pick<ServedDbContext, "pool" | "prologue">,
 	statement: BatchStatement,
-	advice: Advice
+	advice: InstalledAdvice
 ): Effect.Effect<ReadonlyArray<BatchOutcome>, ReadError> =>
 	leaseOf(ctx.pool).pipe(
 		Effect.mapError(leaseRefused((reason) => new ReadFailure({ reason }))),
@@ -35,7 +35,7 @@ export const flown = (
  */
 export const readThrough = (
 	call: ReadCall,
-	send: (statement: BatchStatement, advice: Advice) => Effect.Effect<unknown, ReadError>
+	send: (statement: BatchStatement, advice: InstalledAdvice) => Effect.Effect<unknown, ReadError>
 ): Effect.Effect<ReadonlyArray<DecodedRow>, ReadError> =>
 	Effect.gen(function* () {
 		const rows: Array<DecodedRow> = []

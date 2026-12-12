@@ -34,6 +34,7 @@ import {
 	type VariantStatement,
 	type VariantTransaction
 } from "#bench/harness/variant.ts"
+import { assumedAdvice } from "#compiler/core/advice.ts"
 import type { RowDecoder } from "#compiler/core/decoder.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
@@ -687,7 +688,10 @@ export const deliver = Effect.fn("deliver")(
 				readFrame(
 					runtime.prologue,
 					artifact === "optimized"
-						? unwrap(readAdvice(compiled.compiled.template, compiled.resolve), "the read's advice")
+						? unwrap(
+								readAdvice(compiled.compiled.template, compiled.resolve, assumedAdvice),
+								"the read's advice"
+							)
 						: noAdvice
 				),
 				flight.statements

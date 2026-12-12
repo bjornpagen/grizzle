@@ -8,7 +8,7 @@ import {
 import type { TextChunks } from "@bjornpagen/grizzle-text/chunks"
 import { isAsciiDigits } from "@bjornpagen/grizzle-text/text"
 import { utf8Length } from "@bjornpagen/grizzle-text/utf8"
-import type { RoutineAdvice } from "#compiler/core/advice.ts"
+import type { InstalledAdvice } from "#compiler/core/advice.ts"
 import { maxStringLength, unwrap } from "#compiler/core/canonical.ts"
 import { Refusal } from "#compiler/core/canonical.ts"
 import { type ClockUnit, postgresEpochMicros } from "#compiler/core/clock.ts"
@@ -3208,7 +3208,7 @@ const parallelClause = (parallel: CreateFunction["parallel"]): string => {
  * which the authoring entry loads (test/unit/entry/dsl.test.ts), loads none of the planner's modules (sql/advice.ts and
  * the plan it prints, sql/plan.ts).
  */
-const adviceClause = (advice: RoutineAdvice): string =>
+const adviceClause = (advice: InstalledAdvice): string =>
 	typeof advice === "string" ? ` SET ${adviceSettingName} = ${quoteString(advice)}` : ""
 
 /**

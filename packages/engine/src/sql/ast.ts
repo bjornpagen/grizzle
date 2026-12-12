@@ -4,7 +4,7 @@ import {
 	mapNonEmpty,
 	type NonEmptyReadonlyArray
 } from "@bjornpagen/grizzle-text/base/nonempty"
-import type { RoutineAdvice } from "#compiler/core/advice.ts"
+import type { InstalledAdvice } from "#compiler/core/advice.ts"
 import { nominal } from "#compiler/core/brand.ts"
 import type { ClockUnit } from "#compiler/core/clock.ts"
 import type { ConnectionLimit } from "#compiler/core/connections.ts"
@@ -3356,7 +3356,7 @@ export type CreateFunction =
 			readonly parallel: "SAFE" | "RESTRICTED" | "UNSAFE"
 			readonly security: "DEFINER"
 			readonly body: PlBlock
-			readonly advice: RoutineAdvice
+			readonly advice: InstalledAdvice
 			readonly runsUnder: FunctionSettings
 	  } & (
 			| { readonly returns: "trigger"; readonly params: readonly [] }
@@ -3378,7 +3378,7 @@ export type CreateFunction =
 			readonly returns: "boolean"
 			readonly params: ReadonlyArray<FunctionParam>
 			readonly body: Expr
-			readonly advice: RoutineAdvice
+			readonly advice: InstalledAdvice
 	  }
 	| {
 			readonly kind: "createFunction"
@@ -3649,7 +3649,7 @@ export interface CreateDeclaredFunction {
 	readonly namedAlone: ReadonlyArray<TypeRef>
 	readonly body: DeclaredBody
 	/** Its plan advice: the empty advice (noAdvice), or none under an installation whose advice is `absent`. */
-	readonly advice: RoutineAdvice
+	readonly advice: InstalledAdvice
 }
 
 /**

@@ -34,7 +34,7 @@ import type {
 } from "#compiler/plan/common.ts"
 import type { PageVariant } from "#compiler/plan/read.ts"
 import {
-	type Advice,
+	type InstalledAdvice,
 	codeNames,
 	loadWrite,
 	memberFactsOf,
@@ -87,7 +87,7 @@ export interface LoadedRead {
 	readonly key: ServedKey
 	readonly live: ServedReadLive
 	/** What its transaction is planned under (ServedRead `advice`), which every call's prologue sets. */
-	readonly advice: Advice
+	readonly advice: InstalledAdvice
 }
 
 /**
@@ -97,7 +97,7 @@ export interface LoadedRead {
 export interface LoadedPage {
 	readonly runtime: PageRuntime
 	readonly reads: { readonly [V in PageVariant]: (row: Row) => DecodedRow }
-	readonly advice: Advice
+	readonly advice: InstalledAdvice
 }
 
 /**

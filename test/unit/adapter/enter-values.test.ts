@@ -1,43 +1,42 @@
 /**
- * A Db transaction's prologue entry encodes only the values its installation's entry binds (wire/batch.ts enterOf,
- * core/parameters.ts enterValues): under `pinned` the transaction's plan advice among them, under `absent` never. A
- * write's advice is the text of every plan it may send, tens of kilobytes for a large one (23,420 characters for
- * QTI's item PUT), which encoding validates as text on every call's fit and again on its flight, so an `absent`
- * installation that read it paid that on every call for a value it never sends.
+ * A Db transaction's prologue entry binds the advice its transaction is installed under (wire/batch.ts enterOf,
+ * core/parameters.ts enterValues): an advised transaction's (an Advice, its installation's `pinned`) among its values, an
+ * unadvised one's (Unadvised, `absent`) never, and an advised transaction's advice text is encoded once. A write's
+ * advice is the text of every plan it may send, tens of kilobytes for a large one (23,420 characters for QTI's item
+ * PUT), and a served file under `absent` holds none (core/advice.ts adviceUnder), so no entry of it can read one.
  *
- * The box is exhausted: both PlanAdvice values, the entry built for the fixture's login on a write frame whose advice
- * counts its reads.
+ * The box is exhausted: both installed advices, the entry built for the fixture's login on a write frame.
  *
  * Oracle: the specification, core/parameters.ts enterParameters: the values the entry is sent, as many as its
- * installation's parameters, and the advice read once where it is one of them, never where it is not.
+ * installation's parameters, the advice text among them where it is advised, read once.
  */
 import { assert } from "@bjornpagen/testing/assert"
 import { element, finite } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
-import { Effect, Number as Num } from "effect"
+import { Effect } from "effect"
 import { enterOf, nothingImmediate, prologueOf, writeFrame } from "#adapter/wire/batch.ts"
 import { sessionSecret } from "#adapter/wire/session.ts"
+import { adviceUnder, type PlanAdvice } from "#compiler/core/advice.ts"
 import { enterParameters } from "#compiler/core/parameters.ts"
 import { noAdvice } from "#compiler/sql/advice.ts"
 import { unclaimed } from "#test/support/flight/model.ts"
 import { loaded, loadedApp } from "#test/unit/live/flights.fixtures.ts"
 
-/** The prologue entry of a write frame under `planAdvice`, and how many times its advice was read to build it. */
-const entered = (planAdvice: "pinned" | "absent") => {
-	const prologue = prologueOf(
-		{ ...loaded.prologue, planAdvice },
-		loadedApp.installed,
-		unclaimed,
-		loaded.fingerprint
-	)
+/**
+ * The prologue entry of a write frame whose advice is installed under `planAdvice` (adviceUnder), and how many times the
+ * frame's advice was read to build it.
+ */
+const entered = (planAdvice: PlanAdvice) => {
+	const prologue = prologueOf(loaded.prologue, loadedApp.installed, unclaimed, loaded.fingerprint)
+	const advice = adviceUnder[planAdvice](noAdvice)
 	let reads = 0
 	const frame = Object.defineProperty(
-		{ ...writeFrame(prologue, nothingImmediate, noAdvice) },
+		{ ...writeFrame(prologue, nothingImmediate, advice) },
 		"advice",
 		{
 			get: () => {
 				reads += 1
-				return noAdvice
+				return advice
 			}
 		}
 	)
@@ -45,11 +44,11 @@ const entered = (planAdvice: "pinned" | "absent") => {
 	return { values: statement.params.length, reads }
 }
 
-/** A prologue entry encodes its transaction's advice exactly where its installation's entry binds it. */
-export const aPrologueEntryEncodesItsAdviceOnlyWhereItsInstallationBindsIt = property.exhaust(
+/** A prologue entry binds its transaction's advice exactly where the transaction is advised, its text read once. */
+export const aPrologueEntryBindsItsAdviceOnlyWhereItsTransactionIsAdvised = property.exhaust(
 	finite((source) => source.draw(element(["pinned", "absent"] as const))),
 	{
-		box: "both PlanAdvice values, the fixture's login's write frame",
+		box: "both installed advices (Advice under pinned, Unadvised under absent), the fixture's login's write frame",
 		needs: {},
 		situations: [],
 		check: () => (planAdvice) =>
@@ -66,21 +65,21 @@ export const aPrologueEntryEncodesItsAdviceOnlyWhereItsInstallationBindsIt = pro
 				})
 				assert.deepEqual(
 					entered(planAdvice),
-					{ values: bound.length, reads: Num.sumAll(bound) },
-					`under ${planAdvice} the entry is sent its parameters' values and reads the advice only where it binds it`
+					{ values: bound.length, reads: 1 },
+					`a transaction installed under ${planAdvice} is sent its installation's parameters, its advice read once`
 				)
 			}),
 		oracle: {
 			kind: "specification",
-			name: "core/parameters.ts enterParameters: as many values as the installation's entry takes, the advice read once where it binds it and never where it does not"
+			name: "core/parameters.ts enterParameters: as many values as the entry of the transaction's advice takes, that advice read once"
 		},
 		kept: [],
 		kills: [
 			{
-				file: "packages/grizzle/src/adapter/wire/batch.ts",
-				original: "\t\t\tadvice: () => textParam(frame.advice),\n",
-				replacement: "\t\t\tadvice: ((encoded) => () => encoded)(textParam(frame.advice)),\n",
-				why: "The entry encodes the advice whatever its installation binds: an absent installation validates a write's whole plan advice as text on every call, for a value it never sends."
+				file: "packages/engine/src/core/parameters.ts",
+				original: '\ttypeof advice === "string"\n',
+				replacement: "\ttrue\n",
+				why: "An unadvised transaction is bound as an advised one: its entry is sent a value past the absent entry's parameters, and PostgreSQL refuses the bind."
 			}
 		]
 	}

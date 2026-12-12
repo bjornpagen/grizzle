@@ -41,7 +41,7 @@ import {
 } from "#bench/harness/outcome.ts"
 import type { TransactionPlan, TransactionStatement } from "#bench/harness/transaction.ts"
 import { type Fixture, GateSetupError, installFixture } from "#bench/query/support/kit.ts"
-import type { Advice } from "#compiler/core/advice.ts"
+import type { InstalledAdvice } from "#compiler/core/advice.ts"
 import { type CompileError, isCompileError } from "#compiler/core/errors.ts"
 import { isRecord } from "#compiler/core/record.ts"
 import { trusted, trustedJson } from "#compiler/core/trusted.ts"
@@ -948,7 +948,7 @@ const appliedChange = (
 	change: LoadedChange,
 	facts: CallFacts,
 	params: ParamMap,
-	advice: Advice
+	advice: InstalledAdvice
 ): Effect.Effect<WrittenOutcome, ApplyError> =>
 	Effect.gen(function* () {
 		const call = change.call

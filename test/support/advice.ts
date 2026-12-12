@@ -128,6 +128,7 @@ import {
 } from "#test/support/served-role.ts"
 import { beginReadCommitted } from "#test/support/substrate/session.ts"
 import type { CaseConnection } from "#test/support/substrate/substrate.ts"
+import { pinnedAdvice } from "#test/support/unit/sql/advice.fixtures.ts"
 import { fullWorld } from "#test/support/worlds.ts"
 
 /** Advice or a plan PostgreSQL printed that the harness cannot read: a defect of the reader or of the text. */
@@ -1508,7 +1509,9 @@ const readIn = (
 		const [statement, ...others] = template.optimized
 		assert.ok(statement !== undefined && others.length === 0, `${label} is one statement`)
 		const declared = { params: template.params, codes: context.artifacts.names.codes }
-		const advice = yield* fromEngine(readAdvice(template, context.resolve))
+		const advice = pinnedAdvice(
+			yield* fromEngine(readAdvice(template, context.resolve, context.planAdvice))
+		)
 		return {
 			template,
 			statement,
@@ -1658,7 +1661,8 @@ const pageIn = (
 				template: compiled.template,
 				desc: compiled.desc,
 				artifacts,
-				resolve: context.resolve
+				resolve: context.resolve,
+				planAdvice: context.planAdvice
 			})
 		)
 		const { requests } = page.template.artifact
@@ -1676,7 +1680,7 @@ const pageIn = (
 					emittedSent(requests.at.program.statement.sql)
 				],
 				context.resolve,
-				page.runtime.page.advice
+				pinnedAdvice(page.runtime.page.advice)
 			)
 		}
 	})

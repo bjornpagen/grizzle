@@ -56,8 +56,9 @@ import {
 	type ReadTemplate,
 	servedPage,
 	servedSpine,
-	type Advice,
-	type IndexResolver
+	type InstalledAdvice,
+	type IndexResolver,
+	type PlanAdvice
 } from "#compiler/plan/read.ts"
 import type { ServedPage, ServedSpine } from "#compiler/plan/serve.ts"
 
@@ -102,9 +103,10 @@ export const servedPageOf = (
 	page: CompiledPage,
 	desc: QueryDesc,
 	codes: Codebook,
-	resolve: IndexResolver
+	resolve: IndexResolver,
+	planAdvice: PlanAdvice
 ): Result.Result<ServedPage, CompileError> =>
-	Result.map(toResult(pageAdvice(page.template, resolve)), (advice) =>
+	Result.map(toResult(pageAdvice(page.template, resolve, planAdvice)), (advice) =>
 		servedPage(page.template, servedSpine(desc), codes, advice)
 	)
 
@@ -115,6 +117,8 @@ interface PageTemplateInput {
 	readonly artifacts: SchemaArtifacts
 	/** How the installation behind `artifacts` resolves each read's index (served/role.ts RoleContext `resolve`). */
 	readonly resolve: IndexResolver
+	/** Whether that installation plans under advice (served/role.ts RoleContext `planAdvice`). */
+	readonly planAdvice: PlanAdvice
 }
 
 /** A page's runtime beside the page template it was served from, which a bench's variants rewrite. */
@@ -130,13 +134,16 @@ export interface CompiledPageTemplate {
 export const compiledPageTemplateFor = (
 	input: PageTemplateInput
 ): Result.Result<CompiledPageTemplate, CompileError> => {
-	const { template, desc, artifacts, resolve } = input
+	const { template, desc, artifacts, resolve, planAdvice } = input
 	const compiled = { template, desc }
 	return Result.flatMap(toResult(pageOf({ compiled, artifacts })), (page) =>
-		Result.map(pageRuntimeOver(page, compiled, artifacts.names.codes, resolve), (runtime) => ({
-			runtime,
-			template: page
-		}))
+		Result.map(
+			pageRuntimeOver(page, compiled, artifacts.names.codes, resolve, planAdvice),
+			(runtime) => ({
+				runtime,
+				template: page
+			})
+		)
 	)
 }
 
@@ -149,9 +156,10 @@ const pageRuntimeOver = (
 	page: PageTemplate,
 	compiled: CompiledTemplate,
 	codes: Codebook,
-	resolve: IndexResolver
+	resolve: IndexResolver,
+	planAdvice: PlanAdvice
 ): Result.Result<PageRuntime, CompileError> =>
-	Result.map(toResult(pageAdvice(page, resolve)), (advice) =>
+	Result.map(toResult(pageAdvice(page, resolve, planAdvice)), (advice) =>
 		compiledPageRuntime({
 			page,
 			params: compiled.template.params,
@@ -168,7 +176,7 @@ interface CompiledPageParts {
 	readonly codes: Codebook
 	readonly spine: ServedSpine
 	/** What its transaction is planned under (engine program/served.ts pageAdvice). */
-	readonly advice: Advice
+	readonly advice: InstalledAdvice
 }
 
 /**
@@ -204,9 +212,10 @@ export const runtimeEntry = (
 	codes: Codebook,
 	witness: InstallationWitness,
 	bind: BindContext,
-	resolve: IndexResolver
+	resolve: IndexResolver,
+	planAdvice: PlanAdvice
 ): Result.Result<CompiledEntry, CompileError> =>
-	Result.map(toResult(writeAdvice(entry.compiled, resolve)), (advice) =>
+	Result.map(toResult(writeAdvice(entry.compiled, resolve, planAdvice)), (advice) =>
 		installedEntry(
 			{ kind: "compiled", entry },
 			({ entry: { compiled, schema, names, change } }) => ({
@@ -300,7 +309,8 @@ const writeEntry = (
 					role.artifacts.names.codes,
 					role.witness,
 					role.bind,
-					role.resolve
+					role.resolve,
+					role.planAdvice
 				),
 				(runtime) => ({ entry: runtime, program: entry.compiled })
 			)

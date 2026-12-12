@@ -27,7 +27,7 @@ import { keptRows, type Session } from "#adapter/wire/session.ts"
 import type { FlightWrite, Transport } from "#compiler/plan/change.ts"
 import type { OutputRows } from "#compiler/plan/common.ts"
 import {
-	type Advice,
+	type InstalledAdvice,
 	deallocated,
 	estimatedOf,
 	executedOf,
@@ -161,7 +161,7 @@ const decodedAt = <P>(
 const plansOf = Effect.fn("plansOf")(function* <R>(
 	ctx: ServedDbContext,
 	frame: Transaction,
-	advice: Advice,
+	advice: InstalledAdvice,
 	made: (session: Session) => Result.Result<ReadonlyArray<Explained>, ReadFailure>,
 	answer: (
 		statements: ReadonlyArray<Explained>,

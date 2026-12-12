@@ -4,7 +4,7 @@ import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { isAsciiDigit } from "@bjornpagen/grizzle-text/text"
 import { installationOrder } from "#compiler/analysis/isolation/borrows.ts"
 import type { CheckedSchema } from "#compiler/analysis/schema.ts"
-import { type PlanAdvice, routineAdviceUnder } from "#compiler/core/advice.ts"
+import { type PlanAdvice, adviceUnder } from "#compiler/core/advice.ts"
 import { catchRefusal, KeyLedger, unwrap } from "#compiler/core/canonical.ts"
 import type { InstalledWrite, LockOrder } from "#compiler/core/certificate.ts"
 import { type CompileError, malformedDescription } from "#compiler/core/errors.ts"
@@ -682,7 +682,7 @@ export const installationOfPlan = (
 					{
 						fn: {
 							...bound.fn,
-							advice: routineAdviceUnder[settings.planAdvice](printAdvice(resolved))
+							advice: adviceUnder[settings.planAdvice](printAdvice(resolved))
 						},
 						reading: asked.kind === "bound" ? "keyed" : "whole",
 						plan: resolved

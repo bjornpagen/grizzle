@@ -62,6 +62,7 @@ export const roleContextOf = (
 		bind: { names: codeNames(artifacts.names.codes) },
 		clock,
 		resolve: role.resolve,
+		planAdvice: compiled.snapshot.planAdvice,
 		borrows: {
 			login: compiled.login.name,
 			installation: compiled.installation,

@@ -10,7 +10,7 @@
  * graph.ts PlannedGraph), which program/planned.ts bounds.
  */
 import { mapNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
-import type { Advice } from "#compiler/core/advice.ts"
+import type { InstalledAdvice } from "#compiler/core/advice.ts"
 import type { BorrowLock } from "#compiler/core/certificate.ts"
 import { type Prepared, prepared } from "#compiler/core/prepared.ts"
 import { type PageVariant, pageVariants } from "#compiler/lower/shapes/page/seek.ts"
@@ -78,7 +78,7 @@ export interface CallStatements {
 				readonly contexts: ReadonlyArray<HeldContext>
 				readonly locks: ReadonlyArray<BorrowLock>
 		  }
-	readonly advice: Advice
+	readonly advice: InstalledAdvice
 	readonly statements: NonEmptyReadonlyArray<SentStatement>
 }
 

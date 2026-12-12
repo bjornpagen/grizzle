@@ -14,10 +14,9 @@ import * as Function from "effect/Function"
 import * as Option from "effect/Option"
 import * as Result from "effect/Result"
 import {
-	type Advice,
-	type PlanAdvice,
 	defect,
 	enterValues,
+	type InstalledAdvice,
 	type ExplainText,
 	type Prepared,
 	type SettleText,
@@ -250,9 +249,9 @@ const committing = (transaction: Transaction): transaction is Committing =>
  * the header): `fence`, the ledger's ACCESS SHARE lock NOWAIT, and `enter`, the text of the first statement that takes
  * the transaction's snapshot, which calls the snapshot guard with `snapshot`, the fingerprint the Db was admitted at,
  * then takes on `role`, enters the Db's `claims` (its document under the session's secret, and the settings its own
- * statements read them from, PrologueClaims `entered`) and, under an installation whose `planAdvice` is `pinned`, sets the
+ * statements read them from, PrologueClaims `entered`) and, where the transaction is advised (Frame `advice`), sets the
  * transaction's own advice (Frame `advice`), each for the transaction. Built once per Db (prologueOf), at Db.open; its
- * `enter` is bound once per transaction (asDb), by its installation's PlanAdvice (enterOf).
+ * `enter` is bound once per transaction (asDb), by the advice the transaction is installed under (enterOf).
  */
 export interface Prologue {
 	readonly role: string
@@ -260,7 +259,6 @@ export interface Prologue {
 	readonly snapshot: SchemaFingerprint
 	readonly fence: PreparedStatement
 	readonly enter: Prepared<EmittedText>
-	readonly planAdvice: PlanAdvice
 }
 
 /**
@@ -272,8 +270,6 @@ export interface PrologueStatements {
 	readonly seal: EmittedText
 	readonly fence: Prepared<EmittedText>
 	readonly enter: Prepared<EmittedText>
-	/** The installation's PlanAdvice, which `enter`'s parameters are numbered by (served/forms.ts ServedPrologue). */
-	readonly planAdvice: PlanAdvice
 }
 
 /** The prologue of a Db of `role` with `claims`, admitted at `snapshot`, from its pool's prologue statements. */
@@ -287,8 +283,7 @@ export const prologueOf = (
 	claims,
 	snapshot,
 	fence: preparedStatement(statements.fence, []),
-	enter: statements.enter,
-	planAdvice: statements.planAdvice
+	enter: statements.enter
 })
 
 /**
@@ -351,7 +346,7 @@ export type Frame = Transaction & {
 	readonly prologue: Prologue
 	readonly counts: FrameCounts
 	readonly immediate: Immediate
-	readonly advice: Advice
+	readonly advice: InstalledAdvice
 	readonly clock: FrameClock
 }
 
@@ -595,25 +590,28 @@ const asLogin: Principal<never, never> = {
 
 /**
  * The statement of `frame`'s prologue that takes its snapshot (Prologue `enter`), bound for its transaction on the
- * session sealed under `secret` by name under its installation's PlanAdvice (core/parameters.ts enterValues): the Db's
- * snapshot, the secret and the Db's claims, which the entry enters under it, the Db's role, under `pinned` alone the
- * transaction's advice, and the claims the Db's own statements read (PrologueClaims `entered`). Each value is encoded
- * only where its installation's entry binds it: a transaction's advice is the text of every plan it may send (tens of
- * kilobytes for a large write), which an entry under `absent` never reads.
+ * session sealed under `secret` by name under the advice the transaction is installed under (core/parameters.ts
+ * enterValues): the Db's snapshot, the secret and the Db's claims, which the entry enters under it, the Db's role, the
+ * transaction's advice where it is advised, and the claims the Db's own statements read (PrologueClaims `entered`).
+ * Each value is encoded only where the entry binds it: a transaction's advice is the text of every plan it may send
+ * (tens of kilobytes for a large write).
  */
 export const enterOf = (secret: SessionSecret, frame: Frame): PreparedStatement =>
 	preparedStatement(
 		frame.prologue.enter,
-		enterValues<() => Param>(frame.prologue.planAdvice, {
-			snapshot: () => textParam(frame.prologue.snapshot),
-			secret: () => textParam(secret),
-			claims: () => textParam(frame.prologue.claims.text),
-			role: () => textParam(frame.prologue.role),
-			advice: () => textParam(frame.advice),
-			clock: () => textParam(clockText(frame.clock)),
-			claimSettings: () => frame.prologue.claims.entered.settings,
-			claimArrays: () => frame.prologue.claims.entered.arrays
-		}).map((value) => value())
+		enterValues<() => Param>(
+			frame.advice,
+			{
+				snapshot: () => textParam(frame.prologue.snapshot),
+				secret: () => textParam(secret),
+				claims: () => textParam(frame.prologue.claims.text),
+				role: () => textParam(frame.prologue.role),
+				clock: () => textParam(clockText(frame.clock)),
+				claimSettings: () => frame.prologue.claims.entered.settings,
+				claimArrays: () => frame.prologue.claims.entered.arrays
+			},
+			(advice) => () => textParam(advice)
+		).map((value) => value())
 	)
 
 /**
@@ -2043,7 +2041,7 @@ export const runAlongside = <A, E>(
  * A read of a Db: READ COMMITTED READ ONLY, behind the Db's prologue, its one statement (FramedStatements), one
  * snapshot, planned under its program's `advice`.
  */
-export const readFrame = (prologue: Prologue, advice: Advice): ReadFrame => ({
+export const readFrame = (prologue: Prologue, advice: InstalledAdvice): ReadFrame => ({
 	access: "readOnly",
 	end: "COMMIT",
 	prologue,
@@ -2058,7 +2056,11 @@ export const readFrame = (prologue: Prologue, advice: Advice): ReadFrame => ({
  * its prologue, sending `immediate` last before COMMIT, every statement it may send planned under `advice`, its
  * prologue stating the transaction's own clock (a moved Db's change states its call's, db/context.ts dbChangeFrame).
  */
-export const writeFrame = (prologue: Prologue, immediate: Immediate, advice: Advice): Frame => ({
+export const writeFrame = (
+	prologue: Prologue,
+	immediate: Immediate,
+	advice: InstalledAdvice
+): Frame => ({
 	access: "readWrite",
 	snapshot: "statement",
 	end: "COMMIT",

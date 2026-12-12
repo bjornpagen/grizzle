@@ -10,7 +10,7 @@
  */
 import { mapNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
 import type { CopyRows } from "#compiler/codec/binary.ts"
-import type { Advice } from "#compiler/core/advice.ts"
+import type { InstalledAdvice } from "#compiler/core/advice.ts"
 import { type Prepared, prepared } from "#compiler/core/prepared.ts"
 import type { Codebook } from "#compiler/ir/codes.ts"
 import type { NeededInput } from "#compiler/ir/needs.ts"
@@ -161,7 +161,7 @@ export interface ServedWrite {
 	 * send, each form of each, the read-backs' and the admission among them, a single statement's every unit, one
 	 * scope's.
 	 */
-	readonly advice: Advice
+	readonly advice: InstalledAdvice
 }
 
 /**
@@ -258,7 +258,7 @@ export interface FlightWrite {
 	/** What an explain sends before its statements (ServedWrite `nothingRecorded`). */
 	readonly nothingRecorded: NothingRecorded
 	/** What its transaction is planned under (ServedWrite `advice`), which every call's prologue sets. */
-	readonly advice: Advice
+	readonly advice: InstalledAdvice
 	readonly outcome: OutcomeContext
 }
 

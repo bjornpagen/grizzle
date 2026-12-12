@@ -42,7 +42,10 @@ export const parsePlanAdvice = (value: unknown): PlanAdvice | undefined =>
  */
 export const assumedAdvice: PlanAdvice = "pinned"
 
-/** A routine installed under no plan advice, its installation's `absent` (PlanAdvice): it states no SET clause of it. */
+/**
+ * What an installation whose advice is `absent` (PlanAdvice) plans a routine or a served program under: no advice, so a
+ * routine states no SET clause of it and a transaction's prologue sets none.
+ */
 export interface Unadvised {
 	readonly kind: "unadvised"
 }
@@ -51,22 +54,22 @@ export interface Unadvised {
 const unadvised: Unadvised = { kind: "unadvised" }
 
 /**
- * A routine's plan advice, as its CREATE FUNCTION states it: the advice its statements are planned under (Advice), set
- * by its SET clause, under an installation whose advice is `pinned`; or none (Unadvised), under one whose advice is
- * `absent` (physical/install/compile.ts routineUnder).
+ * The plan advice an installation plans a routine or a served program under: the advice its statements are planned
+ * under (Advice), which a routine's SET clause and a transaction's prologue set, under an installation whose advice is
+ * `pinned`; or none (Unadvised), under one whose advice is `absent`, so a served file under `absent` holds no advice.
  */
-export type RoutineAdvice = Advice | Unadvised
+export type InstalledAdvice = Advice | Unadvised
 
 /**
- * A routine's advice under each PlanAdvice of its installation (physical/ddl/context.ts InstallSettings `planAdvice`),
- * the one place an installed routine's advice is decided, from the advice it is planned under: that advice under
- * `pinned`; none (Unadvised) under `absent`, so its CREATE FUNCTION states no SET clause of a library the database lacks.
+ * The advice a routine or a served program is installed under, by its installation's PlanAdvice (physical/ddl/context.ts
+ * InstallSettings `planAdvice`, deploy/snapshot/types.ts SnapshotDerived `planAdvice`), the one place it is decided,
+ * from the advice its plans give: that advice under `pinned`; none (Unadvised) under `absent`, so no CREATE FUNCTION
+ * states a SET clause of a library the database lacks and no served file carries an advice no transaction sets.
  */
-export const routineAdviceUnder: { readonly [M in PlanAdvice]: (advice: Advice) => RoutineAdvice } =
-	{
-		pinned: (advice) => advice,
-		absent: () => unadvised
-	}
+export const adviceUnder: { readonly [M in PlanAdvice]: (advice: Advice) => InstalledAdvice } = {
+	pinned: (advice) => advice,
+	absent: () => unadvised
+}
 
 /**
  * What carries the index a read bound at a walked row reads (sql/bind.ts Binder `#walkedKey`): a stored read some of whose

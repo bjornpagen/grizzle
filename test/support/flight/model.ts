@@ -220,8 +220,7 @@ export const ledgerPrologue = (
 		{
 			seal: ledger.seal.text,
 			fence: prepared(ledger.fence),
-			enter: prepared(enter.value),
-			planAdvice: "pinned"
+			enter: prepared(enter.value)
 		},
 		role,
 		claims,

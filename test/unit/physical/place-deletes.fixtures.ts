@@ -33,6 +33,7 @@ import type { SqlStatement } from "#compiler/sql/ast.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { compiledInstallation, compiledServed } from "#test/support/compiled-served.ts"
 import { statementTexts } from "#test/support/served-reach.ts"
+import { pinnedAdvice } from "#test/support/unit/sql/advice.fixtures.ts"
 
 /** What a case's ChangeSet clears: Session's units, its place ordering a child's sessions by stage and Session owning
  * the ordered family Mark, deleted with their marks; Note's rows, a plain relation of a place; or both, in one call. */
@@ -185,7 +186,7 @@ export const sentOf = (cleared: Cleared): Sent => {
 			)
 		),
 		advice: Arr.join(
-			Arr.map(changes, (change) => change.program.advice),
+			Arr.map(changes, (change) => pinnedAdvice(change.program.advice)),
 			" "
 		)
 	}

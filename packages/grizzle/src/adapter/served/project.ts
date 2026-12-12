@@ -55,14 +55,15 @@ import {
 	writeReserve
 } from "#compiler/plan/migration.ts"
 import {
-	type Advice,
+	type InstalledAdvice,
 	pageKey,
 	type QueryTemplate,
 	readAdvice,
 	servedReadLive,
 	servedRead,
 	templateKey,
-	type IndexResolver
+	type IndexResolver,
+	type PlanAdvice
 } from "#compiler/plan/read.ts"
 import {
 	enterStatement,
@@ -155,10 +156,11 @@ const readOf = (
 	form: RowsForm<unknown>,
 	live: ServedReadLive,
 	key: (template: QueryTemplate) => ServedKey,
-	resolve: IndexResolver
+	resolve: IndexResolver,
+	planAdvice: PlanAdvice
 ): Result.Result<ServedRead, CompileError> => {
 	const { compiled } = form
-	return Result.map(toResult(readAdvice(compiled.template, resolve)), (advice) =>
+	return Result.map(toResult(readAdvice(compiled.template, resolve, planAdvice)), (advice) =>
 		servedRead(compiled, form.decoder(), key(compiled.template), live, advice)
 	)
 }
@@ -173,7 +175,8 @@ const readOf = (
 const variantsOf = (
 	variants: ServableVariants<InstalledSource>,
 	resolve: IndexResolver,
-	projected: (compiled: ServableWrite, advice: Advice) => ServedWrite
+	planAdvice: PlanAdvice,
+	projected: (compiled: ServableWrite, advice: InstalledAdvice) => ServedWrite
 ): Result.Result<ServedVariants, UnservedMember | CompileError> =>
 	toResult(
 		variantsTraverse(variants, ({ entry, decoder }) => {
@@ -183,7 +186,7 @@ const variantsOf = (
 					const members = yield* toResult(
 						servedMembers(compiled.binding.members, entry.change.opaque)
 					)
-					const advice = yield* toResult(writeAdvice(compiled, resolve))
+					const advice = yield* toResult(writeAdvice(compiled, resolve, planAdvice))
 					const change: ServedChange = {
 						program: projected(compiled, advice),
 						readBacks: compiled.readBacks,
@@ -208,7 +211,8 @@ const memberOf = (
 	footprints: ProgramFootprints,
 	names: SchemaArtifacts["names"],
 	resolve: IndexResolver,
-	projected: (compiled: ServableWrite, advice: Advice) => ServedWrite
+	planAdvice: PlanAdvice,
+	projected: (compiled: ServableWrite, advice: InstalledAdvice) => ServedWrite
 ): Result.Result<ServedMemberForm, UnservedMember | CompileError> => {
 	const { name } = member
 	const liveOf = (called: ReadCalled): ServedReadLive => {
@@ -229,12 +233,12 @@ const memberOf = (
 	switch (member.kind) {
 		case "read":
 			return Result.map(
-				readOf(member.read.form, liveOf(member.read.called), templateKey, resolve),
+				readOf(member.read.form, liveOf(member.read.called), templateKey, resolve, planAdvice),
 				(read): ServedMemberForm => ({ name, kind: "read", read })
 			)
 		case "key":
 			return Result.map(
-				readOf(member.read.form, liveOf(member.read.called), templateKey, resolve),
+				readOf(member.read.form, liveOf(member.read.called), templateKey, resolve, planAdvice),
 				(read): ServedMemberForm => ({ name, kind: "key", fields: member.fields, read })
 			)
 		case "paged":
@@ -243,19 +247,21 @@ const memberOf = (
 					member.page,
 					member.read.form.compiled.desc,
 					names.codes,
-					resolve
+					resolve,
+					planAdvice
 				)
 				const read = yield* readOf(
 					member.read.form,
 					liveOf(member.read.called),
 					() => pageKey(page),
-					resolve
+					resolve,
+					planAdvice
 				)
 				return { name, kind: "paged", read, page }
 			})
 		case "change":
 			return Result.map(
-				variantsOf(member.variants, resolve, projected),
+				variantsOf(member.variants, resolve, planAdvice, projected),
 				(variants): ServedMemberForm => ({
 					name,
 					kind: "change",
@@ -409,7 +415,7 @@ const roleOf = (
 			prologue: plannedEntry(schema, snapshot.planAdvice),
 			fence: fenceQuery(schema)
 		}
-		const projected = (compiled: ServableWrite, advice: Advice): ServedWrite =>
+		const projected = (compiled: ServableWrite, advice: InstalledAdvice): ServedWrite =>
 			projectWrite(
 				compiled,
 				advice,
@@ -419,7 +425,14 @@ const roleOf = (
 		const forms = yield* Result.all(
 			Arr.map(role.workload, (member) =>
 				Result.mapError(
-					memberOf(member, footprints, role.artifacts.names, role.resolve, projected),
+					memberOf(
+						member,
+						footprints,
+						role.artifacts.names,
+						role.resolve,
+						snapshot.planAdvice,
+						projected
+					),
 					refusedProgram(name, member.name)
 				)
 			)

@@ -15,7 +15,7 @@ import {
 	type Runtime,
 	sentStatements
 } from "#bench/query/support/kit.ts"
-import type { Advice } from "#compiler/core/advice.ts"
+import { assumedAdvice, type InstalledAdvice } from "#compiler/core/advice.ts"
 import type { Codebook } from "#compiler/ir/codes.ts"
 import type { PageArtifact } from "#compiler/lower/shapes/page/compile.ts"
 import { noAdvice } from "#compiler/sql/advice.ts"
@@ -43,7 +43,7 @@ type BenchPages = PageRuntime & {
 	/** The compiled page artifact the runtime was served from, whose statements a variant rewrites. */
 	readonly compiled: PageArtifact
 	/** What a window's transaction is planned under, whichever variant it sends (program/served.ts pageAdvice). */
-	readonly advice: Advice
+	readonly advice: InstalledAdvice
 }
 
 export const pageRuntime = (compiled: Compiled): BenchPages => {
@@ -51,7 +51,8 @@ export const pageRuntime = (compiled: Compiled): BenchPages => {
 		template: compiled.compiled.template,
 		desc: compiled.desc,
 		artifacts: compiled.artifacts,
-		resolve: compiled.resolve
+		resolve: compiled.resolve,
+		planAdvice: assumedAdvice
 	})
 	if (Result.isFailure(built)) {
 		throw new GateSetupError({ what: `the page template: ${built.failure.message}` })

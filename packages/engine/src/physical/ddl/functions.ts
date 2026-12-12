@@ -1,6 +1,6 @@
 import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
 import { mapNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
-import { routineAdviceUnder } from "#compiler/core/advice.ts"
+import { adviceUnder } from "#compiler/core/advice.ts"
 import type { FunctionNullInput, FunctionVolatility } from "#compiler/core/function.ts"
 import { type Identity, identifierOf, identity } from "#compiler/core/identity.ts"
 import type { TypeRef } from "#compiler/core/literal.ts"
@@ -394,7 +394,7 @@ export const addFunctions = (b: InstallBuilder): ReadonlyMap<string, InstalledFu
 						 * transaction or a routine is in force under names relations by aliases its own scope minted (`r<n>`),
 						 * which a body may spell too, so an inherited item that met a relation the body reads under the same
 						 * alias would constrain the body's plan by a scan grizzle proved of another statement. */
-						advice: routineAdviceUnder[b.settings.planAdvice](noAdvice)
+						advice: adviceUnder[b.settings.planAdvice](noAdvice)
 					},
 					revokedFromPublic(["ALL"], { kind: "FUNCTION", names: [signature] }),
 					{ kind: "handOverFunction", name: signature, owner: ownerRole }

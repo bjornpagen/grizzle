@@ -6,7 +6,7 @@
  * the names the ledger numbers it by (plan/runtime.ts).
  */
 import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
-import type { PlanAdvice } from "#compiler/core/advice.ts"
+import type { Advice, InstalledAdvice } from "#compiler/core/advice.ts"
 import { sha256Base32 } from "#compiler/core/sha256.ts"
 import { wellFormed } from "#compiler/core/text.ts"
 
@@ -68,25 +68,25 @@ export const enterParameters = {
 	])
 } as const
 
-/** The names of a prologue entry's parameters, every one a `pinned` entry takes (enterParameters). */
-export type EnterName = ParameterName<typeof enterParameters.pinned>
-
-/** Each PlanAdvice's binder of a prologue entry's values (enterParameters), from a record of every one by name. */
-const enterBinders: {
-	readonly [M in PlanAdvice]: <V>(values: { readonly [K in EnterName]: V }) => ReadonlyArray<V>
-} = {
-	pinned: (values) => enterParameters.pinned.bind(values),
-	absent: (values) => enterParameters.absent.bind(values)
-}
+/** The names of a prologue entry's parameters but its advice, every one an entry under either PlanAdvice takes. */
+export type EnterName = ParameterName<typeof enterParameters.absent>
 
 /**
- * The values a Db transaction's prologue entry of an installation under `planAdvice` is sent, $1 to $n, from a record
- * of them by name (enterParameters): what the wire binds the served prologue's text by (adapter/wire/batch.ts enterOf).
+ * The values a Db transaction's prologue entry is sent, $1 to $n, from a record of them by name (enterParameters),
+ * under the advice its transaction is installed under (core/advice.ts InstalledAdvice): its Advice, which the entry of
+ * an installation under `pinned` sets, its value `adviceValue`'s of it; or none (Unadvised), which an entry under
+ * `absent` sets nowhere. What the wire binds the served prologue's text by (adapter/wire/batch.ts enterOf); the
+ * transaction's advice and the entry's text are both its installation's (served/forms.ts), so the variant the advice
+ * takes is the entry's PlanAdvice.
  */
 export const enterValues = <V>(
-	planAdvice: PlanAdvice,
-	values: { readonly [K in EnterName]: V }
-): ReadonlyArray<V> => enterBinders[planAdvice](values)
+	advice: InstalledAdvice,
+	values: { readonly [K in EnterName]: V },
+	adviceValue: (advice: Advice) => V
+): ReadonlyArray<V> =>
+	typeof advice === "string"
+		? enterParameters.pinned.bind({ ...values, advice: adviceValue(advice) })
+		: enterParameters.absent.bind(values)
 
 /**
  * What every entered claim's setting starts with, after grizzle's settings' namespace, `grizzle.` (`claimSetting`): no

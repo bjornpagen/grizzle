@@ -1,6 +1,6 @@
 import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import type { Patterns } from "@bjornpagen/grizzle-text/regex/parse"
-import type { Advice, PlanAdvice } from "#compiler/core/advice.ts"
+import type { InstalledAdvice, PlanAdvice } from "#compiler/core/advice.ts"
 import type { SessionsLimit } from "#compiler/core/connections.ts"
 import type { DecoderForm } from "#compiler/core/decoder.ts"
 import type { ParamPlace, HeldName } from "#compiler/core/identity.ts"
@@ -405,7 +405,7 @@ export interface ServedRead {
 	readonly key: ServedKey
 	readonly live: ServedReadLive
 	/** What its transaction is planned under (sql/advice.ts transactionAdvice): its statement's plan, both forms'. */
-	readonly advice: Advice
+	readonly advice: InstalledAdvice
 }
 
 /**
@@ -459,7 +459,7 @@ export interface ServedPage {
 	 * What its transaction is planned under (sql/advice.ts transactionAdvice): every window variant's statement's plan,
 	 * both forms', one scope's, so whichever variant a call sends it holds.
 	 */
-	readonly advice: Advice
+	readonly advice: InstalledAdvice
 }
 
 /**

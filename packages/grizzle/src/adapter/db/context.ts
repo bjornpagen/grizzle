@@ -24,7 +24,7 @@ import {
 import type { SessionPool } from "#adapter/wire/pool.ts"
 import type { InstallationWitness } from "#adapter/witness/index.ts"
 import type { WriteCounts, WriteImmediate } from "#compiler/plan/change.ts"
-import type { Advice } from "#compiler/plan/runtime.ts"
+import type { InstalledAdvice } from "#compiler/plan/runtime.ts"
 
 /**
  * Whose clock a Db's calls read, by the clock its served file is compiled for (types/layer.ts ServedClock):
@@ -105,8 +105,10 @@ export const dbReadSla = (ctx: Pick<ServedDbContext, "sla">): Effect.Effect<Sla,
  * The frame of a read of the Db: READ COMMITTED READ ONLY, its one statement one snapshot (engine served/read.ts
  * ServedProgram), planned under its program's `advice`.
  */
-export const dbReadFrame = (ctx: Pick<ServedDbContext, "prologue">, advice: Advice): Frame =>
-	readFrame(ctx.prologue, advice)
+export const dbReadFrame = (
+	ctx: Pick<ServedDbContext, "prologue">,
+	advice: InstalledAdvice
+): Frame => readFrame(ctx.prologue, advice)
 
 /**
  * The frame of a change of the Db: READ COMMITTED read write, its flight borrow-checked, sending last before COMMIT what
@@ -116,7 +118,7 @@ export const dbReadFrame = (ctx: Pick<ServedDbContext, "prologue">, advice: Advi
 export const dbChangeFrame = (
 	ctx: Pick<ServedDbContext, "prologue">,
 	immediate: WriteImmediate,
-	advice: Advice,
+	advice: InstalledAdvice,
 	clock: FrameClock
 ): Frame => ({
 	...writeFrame(

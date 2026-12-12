@@ -4,7 +4,7 @@
  * compiled for each of its roles, and the resolver and advice a served read is planned under.
  */
 export { parentUse } from "#compiler/check/scan.ts"
-export type { Advice } from "#compiler/core/advice.ts"
+export type { Advice, InstalledAdvice, PlanAdvice } from "#compiler/core/advice.ts"
 export { encodeFailure, factPlace, slotPlace } from "#compiler/codec/fault.ts"
 export {
 	normalArray,

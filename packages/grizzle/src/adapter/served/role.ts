@@ -14,7 +14,8 @@ import type {
 	CompiledTemplate,
 	ExecutionRequest,
 	QueryInput,
-	IndexResolver
+	IndexResolver,
+	PlanAdvice
 } from "#compiler/plan/read.ts"
 
 /**
@@ -66,6 +67,11 @@ export interface RoleContext {
 	 * the role is advised by (engine sql/advice.ts transactionAdvice).
 	 */
 	readonly resolve: IndexResolver
+	/**
+	 * Whether the installation behind its artifacts plans under advice (engine core/advice.ts PlanAdvice): every program
+	 * compiled through the role is installed under that advice, or under none (core/advice.ts adviceUnder).
+	 */
+	readonly planAdvice: PlanAdvice
 	/**
 	 * What a ChangeSet compiled through the role now, a test's that no workload serves, is proved, borrowed and ranked
 	 * by (RoleBorrows): the installation's borrow facts and lock order its login's compile read, and the role's names

@@ -1,7 +1,7 @@
 import { defect } from "@bjornpagen/grizzle-text/base/invariant"
 import { mapNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
-import type * as Result from "@bjornpagen/grizzle-text/base/result"
-import type { Advice } from "#compiler/core/advice.ts"
+import * as Result from "@bjornpagen/grizzle-text/base/result"
+import { adviceUnder, type InstalledAdvice, type PlanAdvice } from "#compiler/core/advice.ts"
 import { type DecoderForm, formRosters, type RowDecoder } from "#compiler/core/decoder.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
 import type { HeldName } from "#compiler/core/identity.ts"
@@ -57,7 +57,7 @@ export const servedRead = (
 	decoder: RowDecoder<unknown>,
 	key: ServedKey,
 	live: ServedReadLive,
-	advice: Advice
+	advice: InstalledAdvice
 ): ServedRead => ({
 	params: template.params,
 	source: servedSource(template.run, servedSpine(desc)),
@@ -93,24 +93,30 @@ export const pagePlans = (page: PageTemplate): ReadonlyArray<ReadPlan<AccessInde
 }
 
 /**
- * What a read of `template` is planned under (served/forms.ts ServedRead `advice`): its statement's plan (`readPlans`),
- * each read resolved by the installation that serves it (`resolve`), refused as UninstalledIndex where it holds no
- * index a read reads through (sql/advice.ts transactionAdvice).
+ * What a read of `template` is planned under (served/forms.ts ServedRead `advice`) by an installation under
+ * `planAdvice` (core/advice.ts adviceUnder): its statement's plan (`readPlans`), each read resolved by the installation
+ * that serves it (`resolve`), refused as UninstalledIndex where it holds no index a read reads through (sql/advice.ts
+ * transactionAdvice) under either; none under `absent`.
  */
 export const readAdvice = (
 	template: QueryTemplate,
-	resolve: PlanResolver
-): Result.Result<Advice, CompileError> => transactionAdvice(readPlans(template), resolve)
+	resolve: PlanResolver,
+	planAdvice: PlanAdvice
+): Result.Result<InstalledAdvice, CompileError> =>
+	Result.map(transactionAdvice(readPlans(template), resolve), adviceUnder[planAdvice])
 
 /**
- * What a page of `page` is planned under (served/forms.ts ServedPage `advice`): every window variant's statement's
- * plan (`pagePlans`), each read resolved by the installation that serves it (`resolve`), refused as UninstalledIndex
- * where it holds no index a read reads through (sql/advice.ts transactionAdvice).
+ * What a page of `page` is planned under (served/forms.ts ServedPage `advice`) by an installation under `planAdvice`
+ * (core/advice.ts adviceUnder): every window variant's statement's plan (`pagePlans`), each read resolved by the
+ * installation that serves it (`resolve`), refused as UninstalledIndex where it holds no index a read reads through
+ * (sql/advice.ts transactionAdvice) under either; none under `absent`.
  */
 export const pageAdvice = (
 	page: PageTemplate,
-	resolve: PlanResolver
-): Result.Result<Advice, CompileError> => transactionAdvice(pagePlans(page), resolve)
+	resolve: PlanResolver,
+	planAdvice: PlanAdvice
+): Result.Result<InstalledAdvice, CompileError> =>
+	Result.map(transactionAdvice(pagePlans(page), resolve), adviceUnder[planAdvice])
 
 /**
  * The key a template's rows are delivered under (served/forms.ts ServedKey): the fields of the completed orders of the
@@ -191,7 +197,7 @@ export const servedPage = (
 	page: PageTemplate,
 	spine: ServedSpine,
 	codes: Codebook,
-	advice: Advice
+	advice: InstalledAdvice
 ): ServedPage => {
 	const { requests } = page.artifact
 	const request = <V extends PageVariant>(

@@ -70,6 +70,7 @@ import { member, openServedDb } from "#test/support/served-db.ts"
 import type { RoleSetupError } from "#test/support/served-role.ts"
 import { testSql } from "#test/support/sql.ts"
 import { Substrate, type SubstrateShape } from "#test/support/substrate/substrate.ts"
+import { pinnedAdvice } from "#test/support/unit/sql/advice.fixtures.ts"
 import { makeTap } from "#test/support/wire-tap.ts"
 import { paramText } from "#test/support/wire.ts"
 
@@ -272,9 +273,9 @@ const observed = (
 				scope: {
 					...compiled.scope,
 					statements: scopeStatements(sent),
-					vehicle: { kind: "flight", advice }
+					vehicle: { kind: "flight", advice: pinnedAdvice(advice) }
 				},
-				advice,
+				advice: pinnedAdvice(advice),
 				nothingRecorded: { kind: "none" }
 			})
 		}
@@ -302,7 +303,7 @@ const observed = (
 				role,
 				b.programs[write.program],
 				write.program,
-				program.advice
+				pinnedAdvice(program.advice)
 			)
 			const { prologue: inPrologue, sent } = pastPrologue(write.program, executed)
 			judged.push({
@@ -312,7 +313,7 @@ const observed = (
 				prologue: inPrologue,
 				sent,
 				scope,
-				advice: program.advice,
+				advice: pinnedAdvice(program.advice),
 				nothingRecorded: program.nothingRecorded
 			})
 		}

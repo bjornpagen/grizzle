@@ -19,6 +19,7 @@ import { workload } from "#compiler/public/workload.ts"
 import { rostersOf } from "#compiler/schema/own.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { compiledInstallation, compiledServed } from "#test/support/compiled-served.ts"
+import { pinnedAdvice } from "#test/support/unit/sql/advice.fixtures.ts"
 
 /** The type of T's key's first column: pgvector's vector of three components, compared through the extension's own
  * operators (lower/conservative/vector), or an int4, compared through PostgreSQL's. */
@@ -109,7 +110,7 @@ export const servedOf = (c: MembershipCase): Served => {
 	const read = defined(reads[0], "the login serves its read")
 	const sql = read.source.statement.spec.text.sql
 	return {
-		advice: read.advice,
+		advice: pinnedAdvice(read.advice),
 		key: t.key,
 		aliases: Arr.flatMap(Arr.fromIterable(Str.matchAll(tableAlias)(sql)), (match) =>
 			match[1] === t.table.schema && match[2] === t.table.name
