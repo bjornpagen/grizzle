@@ -396,11 +396,16 @@ export class KeyAnalysis {
 	}
 
 	/**
-	 * The key set of copies of one sub-query that one computation serves (a share's every copy): the union of each copy's,
-	 * whole where any is.
+	 * The key set of copies of one sub-query that one computation serves (a share's every copy): the union of the key sets
+	 * of the copies some read of which that computation serves (#keyedReaders), whole where any is. A copy every read of
+	 * which is made per row of a driver (rowReading) is lowered at that row's values in place and reads no key set, so it
+	 * adds none: a share one copy of which a region reads at its key set, the other read only by an anti-join per task
+	 * (test/unit/lower/shapes/keys-over), was computed whole for want of a keyed read of that other copy. Whole where no
+	 * copy has such a read: no read reads the computation, each lowered at its row.
 	 */
 	keysOfAll(copies: ReadonlyArray<RelNode>): KeyRestriction {
-		return unionOf(copies.map((c) => this.keysOf(c)))
+		const keyed = copies.filter((c) => isNonEmpty(this.#keyedReaders(c)))
+		return isNonEmpty(keyed) ? unionOf(keyed.map((c) => this.keysOf(c))) : whole
 	}
 
 	/**
@@ -2418,6 +2423,13 @@ const rowReading = (nodes: Iterable<RelNode>, paged: ReadonlyArray<PagedRead>): 
 	}
 	return { readers: out, restricted, held: heldAt }
 }
+
+/**
+ * The reads of `nodes` made per row of a driver (rowReading `readers`), pages' aside: each node with the readers that
+ * read it so, each lowered at that row's values in place, never from a set the statement computes once.
+ */
+export const rowReaders = (nodes: Iterable<RelNode>): ReadonlyMap<RelNode, ReadonlySet<RelNode>> =>
+	rowReading(nodes, noPagedReads).readers
 
 /**
  * Which of `candidates`, each a sub-query computed once (its copies), are computed at their key sets, and the height
