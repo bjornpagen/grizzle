@@ -28,6 +28,7 @@ import type { PhysicalNames } from "#compiler/ir/physical.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"
 import type { InstallExtension } from "#compiler/physical/install/extension.ts"
 import type { AnySchema } from "#compiler/public/schema.ts"
+import type { AnyMcpLogin } from "#compiler/types/db/mcp.ts"
 import type { AnyLogin, AnyRole } from "#compiler/types/schema/world.ts"
 import { defineConfig } from "#index.ts"
 import {
@@ -881,6 +882,8 @@ export const seededTemplate = <E>(spec: {
 export interface Generated {
 	readonly installed: Installed
 	readonly served: ReadonlyMap<string, unknown>
+	/** Each MCP catalogue generate wrote beside a door login's served file (mcp/<login>.json), by its login's declared name. */
+	readonly catalogues: ReadonlyMap<string, unknown>
 }
 
 /**
@@ -889,7 +892,7 @@ export interface Generated {
  */
 export interface Version {
 	readonly schema: AnySchema
-	readonly logins: ReadonlyArray<AnyLogin>
+	readonly logins: ReadonlyArray<AnyLogin | AnyMcpLogin>
 }
 
 /**
@@ -923,6 +926,7 @@ export interface GeneratedDraft {
 	readonly folder: FolderTexts
 	readonly snapshot: DeploySnapshot
 	readonly served: ReadonlyMap<string, unknown>
+	readonly catalogues: ReadonlyMap<string, unknown>
 }
 
 /** Where a generated installation's configuration stands, for its directories alone: nothing is read from it. */
@@ -981,7 +985,12 @@ const draftedCompiled = (
 		return {
 			plan,
 			generated,
-			served: new Map(Arr.map(entries, (e) => [e.login, jsonOf(e.text)] as const))
+			served: new Map(Arr.map(entries, (e) => [e.login, jsonOf(e.text)] as const)),
+			catalogues: new Map(
+				Arr.flatMap(entries, (e) =>
+					e.mcp.kind === "text" ? [[e.login, jsonOf(e.mcp.text)] as const] : []
+				)
+			)
 		}
 	})
 
@@ -1095,7 +1104,7 @@ const generatedAt = (
 			...input
 		})
 		yield* checkInstallation(installed)
-		return { installed, served: drafted.served }
+		return { installed, served: drafted.served, catalogues: drafted.catalogues }
 	})
 
 /**
@@ -1305,7 +1314,8 @@ export const templateGenerated = (
 			},
 			binding
 		),
-		served: last.served
+		served: last.served,
+		catalogues: last.catalogues
 	}
 }
 
