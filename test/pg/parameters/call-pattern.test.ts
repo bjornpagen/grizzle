@@ -10,6 +10,8 @@
  * - admits the source exactly where grizzle's admission does (ir/pattern.ts admitIr), and refuses every source
  *   ECMAScript's Unicode mode refuses, before any SQL, as the call's `input` error naming the parameter
  *   (InputReason `pattern`): no source reaches PostgreSQL unadmitted, so no call meets 2201B;
+ * - answers, under isu, through three imports whose bind maps pass the importer's own pattern parameter through
+ *   (Query.bind({ q: Text.patternParam("q", "isu") })), exactly as the read itself does;
  * - delivers, for an admitted source, exactly the documents whose title ECMAScript's RegExp under the same flags finds
  *   a match in: PostgreSQL's `~` over the ARE the read binds reads each atom's case folding as /iu does, a class negated
  *   after its members are closed, and dot as the flags say.
@@ -21,7 +23,7 @@
 import { assert, assertVariant, unorderedEqual } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
 import { type Case as CaseOf, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Formatter, Result } from "effect"
+import { Array as Arr, Effect, Formatter, Result, String as Str } from "effect"
 import { Db } from "#adapter/public/db.ts"
 import type { CallError } from "#compiler/live/index.ts"
 import {
@@ -55,7 +57,8 @@ export const aReadsPatternParameterAgainstPostgreSQL19MatchesAsECMAScriptUnderIt
 			"a source admitted",
 			"a source refused",
 			"a title matched under i that case-sensitive matching refuses",
-			"a title refused"
+			"a title refused",
+			"a pattern passed through three binds"
 		] satisfies ReadonlyArray<Reached<Feature>>,
 		check:
 			({ fixture }, c: CaseOf<Feature>) =>
@@ -78,6 +81,29 @@ export const aReadsPatternParameterAgainstPostgreSQL19MatchesAsECMAScriptUnderIt
 									.once({ params: { q: k.source }, facts: {} })
 									.pipe(listedRows, Effect.result)
 								const where = `/${k.source}/${k.flags} over ${Formatter.format(k.titles)}`
+								if (k.flags === "isu") {
+									const bound = yield* db.workload.isuBound
+										.once({ params: { q: k.source }, facts: {} })
+										.pipe(listedRows, Effect.result)
+									const outcome = (
+										r: Result.Result<ReadonlyArray<Readonly<Record<string, unknown>>>, CallError>
+									): string =>
+										Result.isSuccess(r)
+											? `rows ${Arr.join(
+													Arr.sort(
+														Arr.map(r.success, (row) => String(row["id"])),
+														Str.Order
+													),
+													","
+												)}`
+											: `refused ${r.failure._tag}`
+									assert.equal(
+										outcome(bound),
+										outcome(read),
+										`the read through three binds that pass q through answers as the read itself: ${where}`
+									)
+									c.note("a pattern passed through three binds")
+								}
 								if (!admitted(k)) {
 									c.note("a source refused")
 									if (Result.isSuccess(read)) {
@@ -123,6 +149,13 @@ export const aReadsPatternParameterAgainstPostgreSQL19MatchesAsECMAScriptUnderIt
 		},
 		kept: [],
 		kills: [
+			{
+				file: "packages/engine/src/check/checker.ts",
+				original:
+					'\t\t\t? this.#used(cell, { kind: "pattern", name: cell.name, flags: term.type.flags, loc })',
+				replacement: "\t\t\t? this.useParam(cell, this.paramType(term, loc), loc)",
+				why: "A bind map's pattern parameter is recorded as a scalar use, refused as no scalar: the read through three binds fails to compile, as every TimeBack member that crossed a bind did at c2f3e2c4."
+			},
 			{
 				file: "packages/engine/src/codec/scalar.ts",
 				original: "		? Result.ok(paramText(value.are))",

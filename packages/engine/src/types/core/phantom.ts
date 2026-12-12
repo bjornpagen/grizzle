@@ -1021,6 +1021,15 @@ export interface ParamType<in out D, out Sql extends SqlTag, out L = D> {
 	readonly language: L
 }
 
+/**
+ * A pattern parameter's entry in a parameter map (Text.patternParam): its call states a source, a string, read under
+ * the flags F, which a bind map's pattern parameter must state alike (query.ts BindingsFor).
+ */
+export interface PatternParamType<out F> {
+	readonly language: string
+	readonly flags: F
+}
+
 /** What a caller passes for a parameter map's entry: a scalar parameter's language, a relation parameter's facts. */
 export type ArgumentOf<X> = X extends { readonly language: infer L } ? L : X
 

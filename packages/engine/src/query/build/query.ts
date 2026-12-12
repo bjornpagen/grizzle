@@ -69,6 +69,7 @@ import {
 	untypedTerm
 } from "#compiler/query/build/terms.ts"
 import { predicateExpr, termExpr } from "#compiler/scalar/compute/term.ts"
+import { isPatternParam, patternParamTyping } from "#compiler/scalar/regex/pattern.ts"
 import type { ScalarEnv, SqlTag } from "#compiler/scalar/registry.ts"
 import { highestLevel, type Level, levelOf } from "#compiler/schema/level.ts"
 import { untypedLiteral } from "#compiler/schema/literal.ts"
@@ -608,7 +609,9 @@ const bindQuery = <S, Head, SP, Hc extends Carriers, Cx, Ev, Rd, Rl>(
 		if (value === undefined) {
 			throw malformed(label, `a binding for ${name}`)
 		}
-		const expr = termExpr(value)
+		const expr = isPatternParam(value)
+			? { kind: "param" as const, name: value.name, type: patternParamTyping(value) }
+			: termExpr(value)
 		if (expr !== undefined) {
 			out[name] = expr
 		} else if (predicateExpr(value) !== undefined || headValueOf(value) !== undefined) {
@@ -712,7 +715,8 @@ const querySchema = (schema: unknown, extra: ReadonlyArray<unknown>): SchemaInfo
  *   take, which makes a Query again. take(k) is a positive literal or the name of an integer
  *   parameter.
  *
- * `bind` closes an imported query's parameters with terms, outer parameters or literals, hygienically: each binding is
+ * `bind` closes an imported query's parameters with terms, outer parameters, pattern parameters (Text.patternParam, a
+ * pattern parameter of the importer, of the imported one's flags) or literals, hygienically: each binding is
  * recorded on the match source that imports it. A relation parameter of the imported query is bound to a
  * relation-valued term (boundRelation): a relation parameter of the importing rule, or the rows of a query or a bound
  * query, the bound import then over the higher of the two levels. Every stage is built from parts the builder checked as it

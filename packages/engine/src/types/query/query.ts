@@ -1,8 +1,10 @@
+import type { MatchFlags } from "@bjornpagen/grizzle-text/regex/parse"
 import type { Stream } from "effect"
 import type { Delivered, Delivery, FieldHost, RowDecoder } from "#compiler/core/decoder.ts"
 import type { Direction } from "#compiler/core/order.ts"
 import type { Built, Delivering, phantom, Phantom } from "#compiler/core/phantom.ts"
 import type { Refused } from "#compiler/core/refusals.ts"
+import type { AnyCallPattern } from "#compiler/types/compute/compute.ts"
 import type { Requires } from "#compiler/types/compute/scalar.ts"
 import type {
 	BindMapParams,
@@ -24,6 +26,7 @@ import type {
 	PhantomOf,
 	ParamsContribution,
 	ParamType,
+	PatternParamType,
 	Refusal,
 	RequireBound,
 	SchemaSource,
@@ -438,15 +441,18 @@ export type WithChild<Head, Name extends string, CH, D extends Delivery> = Simpl
 
 /**
  * What each parameter of a query may be bound to: a scalar parameter to a term that meets its type (Meets), an outer
- * parameter of it among them, or a JavaScript value of its language; a relation parameter to a source of its rows, a
+ * parameter of it among them, or a JavaScript value of its language; a pattern parameter to a pattern parameter of the
+ * importer of its flags (Text.patternParam); a relation parameter to a source of its rows, a
  * relation-valued term (RelationBindings).
  */
 type BindingsFor<P> = {
 	readonly [K in keyof P]: P[K] extends ReadonlyArray<infer Row> | Stream.Stream<infer Row>
 		? Source<Row>
-		: P[K] extends ParamType<infer D, infer Sql, infer L>
-			? Meets<D, Sql> | LiteralOf<L>
-			: never
+		: P[K] extends PatternParamType<infer F extends MatchFlags>
+			? AnyCallPattern<F>
+			: P[K] extends ParamType<infer D, infer Sql, infer L>
+				? Meets<D, Sql> | LiteralOf<L>
+				: never
 }
 
 /**

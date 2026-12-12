@@ -86,6 +86,7 @@ import type {
 	OriginOfTerm,
 	ParamNeeds,
 	ParamOrigin,
+	PatternParamType,
 	ParamsOfEach,
 	ParamsOfTerm,
 	Predicate,
@@ -299,18 +300,21 @@ type GuardOver<X, PA, OA, S extends SqlTag, V, FA extends Facts, L, LX, G> = Gua
 export type CallPattern<N extends string, F extends MatchFlags> = Built &
 	Pick<PatternParam, "name" | "flags"> &
 	Phantom<{
-		readonly needs: ParamNeeds<{ readonly [K in N]: string }>
+		readonly needs: ParamNeeds<{ readonly [K in N]: PatternParamType<F> }>
 		readonly origin: ParamOrigin
 		readonly flags: F
 	}>
 
-/** Any call pattern a match takes, whatever parameter and flags it states (CallPattern; its needs contravariant). */
-type AnyCallPattern = Built &
+/**
+ * Any call pattern of the flags F, whatever parameter it names (CallPattern; its needs contravariant): what a match takes
+ * (F every flags) and what a bind map binds a pattern parameter of the flags F to (types/query/query.ts BindingsFor).
+ */
+export type AnyCallPattern<F extends MatchFlags = MatchFlags> = Built &
 	Pick<PatternParam, "name" | "flags"> &
 	Phantom<{
 		readonly needs: ParamNeeds<never>
 		readonly origin: ParamOrigin
-		readonly flags: MatchFlags
+		readonly flags: F
 	}>
 
 /**

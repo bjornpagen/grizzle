@@ -31,12 +31,36 @@ const matchedUnder = <const F extends MatchFlags>(flags: F) =>
 			.find({ id })
 	})
 
-/** The reads a case calls, one per flags. */
+const matchedIsu = matchedUnder("isu")
+
+/** The documents matchedIsu delivers, read through an import of it that passes the importer's `q` through. */
+const boundOnce = query(Docs).rule((r) => {
+	const inner = matchedIsu.bind({ q: Text.patternParam("q", "isu") })
+	const { id } = v(inner, "once")
+	return r.match(inner, { id }).find({ id })
+})
+
+/** boundOnce's documents through a second import that passes `q` through. */
+const boundTwice = query(Docs).rule((r) => {
+	const inner = boundOnce.bind({ q: Text.patternParam("q", "isu") })
+	const { id } = v(inner, "twice")
+	return r.match(inner, { id }).find({ id })
+})
+
+/** boundTwice's documents through a third import that passes `q` through: three binds deep, as TimeBack's members. */
+const boundThrice = query(Docs).rule((r) => {
+	const inner = boundTwice.bind({ q: Text.patternParam("q", "isu") })
+	const { id } = v(inner, "thrice")
+	return r.match(inner, { id }).find({ id })
+})
+
+/** The reads a case calls, one per flags, and the read under isu again through three binds that pass its pattern through. */
 const readsByFlags = {
 	u: matchedUnder("u"),
 	su: matchedUnder("su"),
 	iu: matchedUnder("iu"),
-	isu: matchedUnder("isu")
+	isu: matchedIsu,
+	isuBound: boundThrice
 } as const
 
 /**
@@ -91,6 +115,7 @@ export type Feature =
 	| "a source refused"
 	| "a title matched under i that case-sensitive matching refuses"
 	| "a title refused"
+	| "a pattern passed through three binds"
 
 /** Whether grizzle admits the source under the flags, inside PostgreSQL's regex compile space. */
 export const admitted = (c: CallPatternCase): boolean => admitIr(c.source, c.flags).ok

@@ -101,6 +101,7 @@ import {
 	type FactsOp,
 	type FieldDesc,
 	functionTypeLabel,
+	isPatternTyping,
 	type LiteralDesc,
 	type NamedDesc,
 	type OrderDesc,
@@ -1449,6 +1450,17 @@ export class Checker {
 	 */
 	useParam(cell: ParamCell, type: ScalarType, loc: SourceLoc): ParamId {
 		return this.#used(cell, { kind: "scalar", name: cell.name, type, loc })
+	}
+
+	/**
+	 * Records the use of `cell` a bind map's parameter term `term` makes of it, by the type the term states: a pattern
+	 * parameter's (Text.patternParam) as a pattern of its flags, whose imported query reads the cell as its pattern under
+	 * those flags (#patternUse), every other as a scalar of its declared type.
+	 */
+	useBound(cell: ParamCell, term: ParamExpr, loc: SourceLoc): ParamId {
+		return isPatternTyping(term.type)
+			? this.#used(cell, { kind: "pattern", name: cell.name, flags: term.type.flags, loc })
+			: this.useParam(cell, this.paramType(term, loc), loc)
 	}
 
 	/** Records a use of `cell` as a relation of `heading` (ParamCell `relationUse`), journaled as `useParam` journals. */
@@ -5026,7 +5038,7 @@ class RuleCheck {
 		if (term.kind === "param") {
 			const resolved = this.cx.resolveParam(term.cell, this.scope, loc)
 			if (resolved.kind === "param") {
-				this.cx.useParam(resolved.cell, this.cx.paramType(term, loc), loc)
+				this.cx.useBound(resolved.cell, term, loc)
 			}
 			return resolved
 		}

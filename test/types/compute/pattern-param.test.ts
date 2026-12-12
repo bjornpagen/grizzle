@@ -12,7 +12,7 @@ import { patternParamProgram } from "#test/types/compute/pattern-param.ts"
 
 /** A read over a pattern its call states needs its source, a string, and the parameter is no text. */
 export const patternParam = boxAgreement(finite(word(patternParamBox)), {
-	box: "a read over Text.patternParam's params, a call stating a string and one stating none, flags of no match, the parameter compared as a text, and a read over flags isu",
+	box: "a read over Text.patternParam's params, binds passing it through under its flags, under other flags and as a string, a call stating a string and one stating none, flags of no match, the parameter compared as a text, and a read over flags isu",
 	situations: [],
 	notes: () => [],
 	program: patternParamProgram,
@@ -23,9 +23,15 @@ export const patternParam = boxAgreement(finite(word(patternParamBox)), {
 	kept: [],
 	kills: [
 		{
-			file: "packages/engine/src/types/compute/compute.ts",
-			original: "		readonly needs: ParamNeeds<{ readonly [K in N]: string }>",
-			replacement: "		readonly needs: ParamNeeds<{ readonly [K in N]: unknown }>",
+			file: "packages/engine/src/types/query/query.ts",
+			original: "\t\t\t? AnyCallPattern<F>\n",
+			replacement: "\t\t\t? AnyCallPattern\n",
+			why: "A bind map binds a pattern parameter to a pattern parameter of any flags, so the other-flags cell typechecks where the checker refuses it (patternFlags); its directive is unused."
+		},
+		{
+			file: "packages/engine/src/types/core/phantom.ts",
+			original: "export interface PatternParamType<out F> {\n\treadonly language: string\n",
+			replacement: "export interface PatternParamType<out F> {\n\treadonly language: unknown\n",
 			why: "A pattern parameter's call states any value, so the read's params take a number as its source, which the engine refuses at the call; the refused cell's directive is unused."
 		}
 	]

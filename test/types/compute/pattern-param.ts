@@ -30,18 +30,26 @@ const readOver = (pattern: string): string =>
 const boxCases: ReadonlyArray<PatternParamCase> = [
 	{
 		what: "a read over a pattern its call states, whose params are the source alone",
-		statement: `((q: ParamsOf<typeof read>): { readonly q: string } => q)`,
+		statement: `((q: ParamArg<ParamsOf<typeof read>>): { readonly q: string } => q)`,
 		verdict: admitted
 	},
 	{
 		what: "a call that states the source as a string",
-		statement: `((): ParamsOf<typeof read> => ({ q: "^[a-z]+$" }))`,
+		statement: `((): ParamArg<ParamsOf<typeof read>> => ({ q: "^[a-z]+$" }))`,
 		verdict: admitted
 	},
 	{
 		what: "a call that states the source as no string",
-		statement: `((): ParamsOf<typeof read> => ({ q: 1 }))`,
+		statement: `((): ParamArg<ParamsOf<typeof read>> => ({ q: 1 }))`,
 		verdict: { kind: "refused", why: "a pattern parameter's value is its source, a string" }
+	},
+	{
+		what: "a call that states no source",
+		statement: `((): ParamArg<ParamsOf<typeof read>> => ({}))`,
+		verdict: {
+			kind: "refused",
+			why: "a pattern parameter's source is required, as a scalar parameter's is"
+		}
 	},
 	{
 		what: "flags of no match",
@@ -54,6 +62,27 @@ const boxCases: ReadonlyArray<PatternParamCase> = [
 		verdict: {
 			kind: "refused",
 			why: "a pattern parameter is no term: only Text.matches' pattern takes it"
+		}
+	},
+	{
+		what: "a bind that passes the pattern parameter through under its flags",
+		statement: `read.bind({ q: Text.patternParam("q", "isu") })`,
+		verdict: admitted
+	},
+	{
+		what: "a bind that passes a pattern parameter of other flags",
+		statement: `read.bind({ q: Text.patternParam("q", "iu") })`,
+		verdict: {
+			kind: "refused",
+			why: "a pattern parameter binds a pattern parameter of its own flags"
+		}
+	},
+	{
+		what: "a bind of a pattern parameter to a string",
+		statement: `read.bind({ q: "^a" })`,
+		verdict: {
+			kind: "refused",
+			why: "a pattern parameter binds a pattern parameter, never a literal"
 		}
 	},
 	{
