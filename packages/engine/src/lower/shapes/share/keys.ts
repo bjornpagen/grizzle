@@ -27,6 +27,7 @@ import { queryInputs, restrictsInside } from "#compiler/lower/conservative/conte
 import {
 	attachmentRead,
 	correlatedSites,
+	perLeftRow,
 	renamedSource,
 	restrictedByValues,
 	rightAtRow,
@@ -2259,7 +2260,10 @@ const commonRestriction = <V>(
 /**
  * The reads of `nodes` made per row of a driver, each node with the readers that read it so: an attachment's read of
  * its child, once per parent key (cte-policy attachmentRead `perKey`), a driven semi-join's read of its left side once
- * per right-side key (cte-policy semiJoinDriven), a correlated region's read of a source at the values its correlation
+ * per right-side key (cte-policy semiJoinDriven), an existence test's read of its right side once per left row at the
+ * values its pairs give it (cte-policy perLeftRow: a NOT EXISTS over a node the statement keyed at every row's keys
+ * scanned that key set's CTE whole for each row, qti-pie's filterOwnerCreatedAtAsc reading the owner's whole key set of
+ * LiveOwner per row of its ordered driver), a correlated region's read of a source at the values its correlation
  * fixes for each outer row (cte-policy correlatedSites), and the row sites of the chain of a region evaluated per outer
  * row (cte-policy evaluatedPerRow), each read per row of the steps before it, a page's read of its rows once per window
  * row at its driver's key (PagedRead, lower/shapes/page/driver.ts), every read the restriction reaches under any of them
@@ -2371,6 +2375,15 @@ const rowReading = (nodes: Iterable<RelNode>, paged: ReadonlyArray<PagedRead>): 
 			walk(
 				node.left,
 				driven.map((p) => ({ column: p.left, value: p.right }))
+			)
+			continue
+		}
+		const tested = perLeftRow(node)
+		if (tested !== undefined) {
+			add(node, tested.right)
+			walk(
+				tested.right,
+				tested.pairs.map((p) => ({ column: p.right, value: p.left }))
 			)
 			continue
 		}

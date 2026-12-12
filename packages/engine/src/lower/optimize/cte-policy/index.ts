@@ -255,7 +255,10 @@ export const provedEmpty = (node: RelNode): boolean =>
  * as the empty array of its rows argument (lower/conservative/call provedEmpty), a CTE of its own would only add to the
  * statement's entries, each one PostgreSQL's planner pays for, and one of no row no plan could prove empty:
  * evaluation-core's empty arguments, each a filter of no row over a region of no occurrence, read by three arguments,
- * and that region's one row read beside them, were two MATERIALIZED CTEs of the statement.
+ * and that region's one row read beside them, were two MATERIALIZED CTEs of the statement. A read made per row of a
+ * driver (share/keys.ts rowReading) is lowered at the row's values in place, inside a step's fence and a DISTINCT
+ * alike, whatever is decided here, as PostgreSQL moves an equality on a DISTINCT column into a DISTINCT subquery
+ * (allpaths.c subquery_is_pushdown_safe).
  */
 export const readWhole = (node: RelNode, realization: (node: RelNode) => Realization): boolean => {
 	const constancy = constancyOf(node)
@@ -1990,6 +1993,33 @@ export const rightAtLeft = (node: ExistenceTest): RightAtLeft | undefined => {
 		return undefined
 	}
 	return { at: holdsAtRow(node.right) ? "keys" : "row", pairs: on }
+}
+
+/**
+ * The pairs an existence test reads its right side at once per left row, and that right side; none where it reads it
+ * otherwise: an anti join, a mark join or a semi-join its right side does not drive (semiJoinDriven), whose condition
+ * pairs columns (pairsOf), its right side read at each left row's values (rightAtLeft `row`) or as it stands, the
+ * test's condition in an EXISTS PostgreSQL runs once per left row (the binding fences a positive one, sql/bind.ts
+ * `#renamerUnder`, and moves the condition into the right side's derived tables where a key of their stored reads takes
+ * it, Binder derivedEntry); never at the left side's keys (rightAtLeft `keys`), derived once at all of them. Such a read
+ * is a row site (share/keys.ts rowReading), read at the row's values, never from a set the statement computes once, as
+ * a CTE or at a key set, which no index reaches. A NOT EXISTS as it stands the binding makes an anti join of its level
+ * (Binder `#anti`) reads its right side once, by a join: docs/open-work.md PERLEFTROW-ANTI.
+ */
+export const perLeftRow = (
+	node: RelNode
+): { readonly right: RelNode; readonly pairs: NonEmptyReadonlyArray<ColumnPair> } | undefined => {
+	if (
+		node.kind !== "AntiJoin" &&
+		node.kind !== "MarkJoin" &&
+		(node.kind !== "SemiJoin" || semiJoinDriven(node) !== undefined)
+	) {
+		return undefined
+	}
+	const on = pairsOf(node.on, node.left.id, node.right.id)
+	return isNonEmpty(on) && rightAtLeft(node)?.at !== "keys"
+		? { right: node.right, pairs: on }
+		: undefined
 }
 
 /**

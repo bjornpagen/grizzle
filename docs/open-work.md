@@ -9,6 +9,27 @@ relative to the repository root; engine paths are under `packages/engine/src/`.
 
 ### Slower plans and larger SQL
 
+- **PER-ROW-CTE-SCAN.** A read of a MATERIALIZED CTE in a sublink PostgreSQL runs per row of an enclosing level, at
+  an equality of the CTE's column with that row's value, scans the CTE's rows whole at each row, no index reaching
+  them: a missed index the binding does not yet refuse. The check (sql/bind.ts, a CTE read by a level whose conjunct
+  equates its column with an enclosing level's value; an anti join's read, `#anti`, exempt) is held until it passes on
+  every consumer. At grizzle 7d32f05c plus lane CTE-DISTINCT-CORR's rowReading fix it still finds, on qti-pie 926e7ddb:
+  checks' currentPassCounts, currentPasses, currentRefusals, currentRefusedCounts, currentRefusedRecordCounts,
+  currentRefusedRecords and currentTestCounts (`store = <CTE column>`); ledger's answerGraded, catAnswerGraded,
+  catEndPartGraded, catOpen, catStart, endPartGraded, endPartUnfinal, itemAnswerGraded, presentGraded,
+  resumeLastTest, resumeTest, startFirstTest and startTest; timeback's feedbackQuestionOf. Each is a per-row scan of a
+  whole CTE, to fix by construction before the check lands.
+- **PERLEFTROW-ANTI.** cte-policy perLeftRow records an anti join whose right side rightAtLeft leaves undefined (read
+  as it stands) as a row read (share/keys.ts rowReading), so the key analysis keys no node under it for that read; the
+  binding makes such a NOT EXISTS an anti join of its level where its derived table takes no condition (Binder
+  `#anti`), reading the right side once by a join, not per row (Neon, research/CTE-DISTINCT-CORR/r2/b2-row). Where the
+  right side is a node the statement keyed at the left side's keys, it is then derived whole for that join. No
+  consumer instance: on qti-pie 926e7ddb and metis's repin every statement the change moved reads fewer CTEs and no
+  more sequential scans. The representation Neon proposes: one closed form of an existence test's lowering (driven, at
+  the left side's keys, per left row, an anti join, a feedback join), computed once and read by both
+  lower/conservative/semi-join/exists.ts existenceTest and rowReading, so no undecided form counts as a row read. Open
+  too, from the same review: a semi-join whose right side reads a recursion's feedback, which existenceTest lowers as a
+  join, is accepted by perLeftRow wherever semiJoinDriven leaves it undriven.
 - **COUNTED-EMPTY-KEY-TIE.** With no plan advice (planAdvice absent), a probe of a relation's primary key planned
   while its table is counted empty (pg_class relpages above 0 and reltuples 0) ties every index holding a column the
   probe binds (each costs a row) and takes the one made last; no index or statement shape a table owner can choose
