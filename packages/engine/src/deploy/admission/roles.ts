@@ -27,10 +27,9 @@ import {
 /**
  * The object families a privilege is held on, each with its privilege types, as PostgreSQL defines them on it, the one
  * roster of both: a column's is a privilege held on it beyond its table's; a database's is the current database's:
- * CONNECT, which each login holds by a grant of its own and no theory role holds, and TEMPORARY, which no installation
- * grants any role (physical/ddl/roles.ts addWorlds: a write's carriers travel in its transaction's settings), both
- * granted or revoked by `grizzle migrate`'s sign-in (sql/catalog.ts signInBlock), which revokes both from PUBLIC;
- * CREATE is the database owner's, which no check judges.
+ * CONNECT and TEMPORARY, which each login holds by a grant of its own and no theory role holds (TEMPORARY for the COPY
+ * stages a login makes as itself, sql/catalog.ts StageStatement), both granted by `grizzle migrate`'s sign-in
+ * (sql/catalog.ts signInBlock), which revokes both from PUBLIC; CREATE is the database owner's, which no check judges.
  */
 export const privilegeFamilies = {
 	schema: ["USAGE", "CREATE"],
@@ -113,8 +112,8 @@ export interface ExpectedPolicy {
  *   (GRANT ... (<columns>)) judged on each column beyond what the role holds on the whole table. An expected privilege
  *   names its object in the SQL the GRANT names it with, which PostgreSQL resolves to the object's OID (to_regclass and
  *   its kin), so the comparison is by catalog identity, never by a spelling of a name. On the current database, the
- *   role's own CONNECT and TEMPORARY grants exactly: a login's CONNECT, which migrate's sign-in grants it, and no
- *   TEMPORARY; PUBLIC's, which the drift check judges once for the database, none.
+ *   role's own CONNECT and TEMPORARY grants exactly: a login's both, which migrate's sign-in grants it, a theory
+ *   role's neither; PUBLIC's, which the drift check judges once for the database, none.
  * - Kind: a login or a theory role (LoginExpectation, TheoryRoleExpectation), each holding only what its kind is judged
  *   by. * - Attributes: a login logs in and inherits nothing; a theory role does not log in; neither is a superuser, creates
  *   databases or roles, replicates or bypasses row security.
@@ -253,8 +252,11 @@ const privilegesOn = (
 	)
 }
 
-/** The CONNECT on the current database every login holds by a grant of its own (privilegeFamilies). */
-const connects: ExpectedPrivilege = { family: "database", privilege: "CONNECT" }
+/** The privileges on the current database every login holds by a grant of its own, and no theory role holds
+ * (privilegeFamilies): each of the family's roster. */
+const loginDatabasePrivileges: ReadonlyArray<ExpectedPrivilege> = privilegeFamilies.database.map(
+	(privilege) => ({ family: "database", privilege })
+)
 
 /** The privileges a grant of `privilege` on the object `on` of `family` gives, each typed by its family. */
 const objectPrivileges = (
@@ -350,7 +352,7 @@ export const roleExpectation = (
 		return {
 			kind: "login",
 			...judged,
-			privileges: [...judged.privileges, connects],
+			privileges: [...judged.privileges, ...loginDatabasePrivileges],
 			replication: decoder.kind === "decoder" && name === decoder.login,
 			connections: connectionLimitValue(role.attributes.connections),
 			settings: new Map(

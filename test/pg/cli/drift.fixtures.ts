@@ -136,7 +136,8 @@ const picked = (
 const column = (row: ReadonlyArray<string>, i: number): string => defined(row[i], "a column read")
 
 /** TEMPORARY on the database, granted to or revoked from `role` (`verb`), under the database lock: no installation grants
- * it any role (deploy/admission/roles.ts privilegeFamilies), so a grant is drift and its revoke undoes it. */
+ * it a theory role, only its logins (deploy/admission/roles.ts privilegeFamilies), so a grant to a role is drift and its
+ * revoke undoes it. */
 const temporary = (n: DriftNames, verb: "GRANT" | "REVOKE", role: string): string =>
 	underDatabaseLock(
 		`${verb} TEMPORARY ON DATABASE ${quoteIdent(n.database)} ${verb === "GRANT" ? "TO" : "FROM"} ${quoteIdent(role)}`
@@ -346,7 +347,7 @@ export const changeOf = (kind: Planted, [first, second, third]: Picks, n: DriftN
 				return change
 			}
 			case "a TEMPORARY grant beyond the snapshot": {
-				const role = pickFrom([n.editor, n.viewer, n.keeper, n.login], first)
+				const role = pickFrom([n.editor, n.viewer, n.keeper], first)
 				const change: Change = {
 					plant: [temporary(n, "GRANT", role)],
 					undo: [temporary(n, "REVOKE", role)],

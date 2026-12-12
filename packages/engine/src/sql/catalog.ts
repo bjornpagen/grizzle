@@ -5,6 +5,7 @@ import {
 	mapNonEmpty,
 	type NonEmptyReadonlyArray
 } from "@bjornpagen/grizzle-text/base/nonempty"
+import type { ClusterRole } from "#compiler/core/identity.ts"
 import { sha256Hex } from "#compiler/core/sha256.ts"
 import { sqlstates } from "#compiler/core/sqlstate.ts"
 import { quoteIdent, wellFormed } from "#compiler/core/text.ts"
@@ -14,12 +15,14 @@ import type {
 	GuardBracket,
 	GuardFiring,
 	GuardScope,
+	LockTable,
 	SwapCaptures,
 	TransitionEvent,
 	ObjectName,
 	PlDeclaration,
 	PlStatement,
-	Select
+	Select,
+	Stage
 } from "#compiler/sql/ast.ts"
 import { transitionTables } from "#compiler/sql/ast.ts"
 import {
@@ -512,6 +515,29 @@ export type SignInStatement =
 			readonly rdsIam: boolean
 	  }
 
+/**
+ * A statement of a write's COPY stage (sql/ast.ts Stage, write/program/stages.ts), the temporary table a call copies a
+ * relation input's rows into: `createStage`, the ledger's fence (deploy/ledger/ledger.ts fenceQuery, LOCK ... IN ACCESS
+ * SHARE MODE NOWAIT), which a Db transaction takes before it enters a role, so no stage is made while a migration holds
+ * the ledger or after an uninstall dropped it, and an uninstall's end of every session holding an object of its logins
+ * misses none (sql/print.ts writeEndHolders); then its CREATE TEMP TABLE IF NOT EXISTS in pg_temp, ON COMMIT DELETE
+ * ROWS, so every transaction finds it empty; and then the GRANT of INSERT and SELECT on it to `roles`, each a role the login
+ * enters, which every statement of a call runs as after its SET ROLE: the login owns the table, made under the
+ * TEMPORARY on the database its sign-in grants it (signInBlock), and an entered role holds USAGE on its session's
+ * temporary schema (PostgreSQL 19 aclchk.c pg_namespace_aclmask: a role without TEMPORARY holds USAGE alone on it), so
+ * it reads and fills the stage and creates nothing there; and `copyStage`, its COPY ... FROM STDIN (FORMAT binary), the
+ * ordinal `o` and then each column `c1` to `ck` (sql/print.ts stageOrdinal, stageColumn). Both are one session's, of
+ * its own temporary schema, which no other session reaches.
+ */
+export type StageStatement =
+	| {
+			readonly kind: "createStage"
+			readonly fence: LockTable
+			readonly stage: Stage
+			readonly roles: NonEmptyReadonlyArray<ClusterRole>
+	  }
+	| { readonly kind: "copyStage"; readonly stage: Stage }
+
 /** The columns of the sign-in carrier, each text: a login's role, and the SCRAM verifier it signs in by. */
 export const signInColumns = ["role", "verifier"] as const
 
@@ -629,8 +655,8 @@ const thisDatabase: Expr = valueCall("current_database", [])
 
 /**
  * The sign-in of one login (SignInStep), concealed (DoStatement `concealing`): a password's verifier read from the
- * carrier and set, or an IAM or peer login's password cleared; its CONNECT on the database granted; then, where the cluster has rds_iam (`rdsIam`), its
- * membership in it as it signs in (rdsIamStatements).
+ * carrier and set, or an IAM or peer login's password cleared; its CONNECT and TEMPORARY on the database granted; then,
+ * where the cluster has rds_iam (`rdsIam`), its membership in it as it signs in (rdsIamStatements).
  */
 const signInOf = (step: SignInStep, rdsIam: boolean): DoStatement => {
 	const role = lit.text(step.role, types.text)
@@ -639,7 +665,7 @@ const signInOf = (step: SignInStep, rdsIam: boolean): DoStatement => {
 		signInStatements[step.by],
 		step.by === "password" ? [role, { kind: "plVar", name: verifierVariable }] : [role]
 	)
-	const connect = formatted("GRANT CONNECT ON DATABASE %I TO %I", [thisDatabase, role])
+	const connect = formatted("GRANT CONNECT, TEMPORARY ON DATABASE %I TO %I", [thisDatabase, role])
 	const body: NonEmptyReadonlyArray<DoStatement> =
 		step.by === "password"
 			? [verifierRead(step.role), set, connect, ...membership]
@@ -652,8 +678,12 @@ const signInOf = (step: SignInStep, rdsIam: boolean): DoStatement => {
  * the transaction of the carrier its passwords' verifiers were copied into; `rdsIam` whether the cluster has Amazon
  * RDS's rds_iam. PUBLIC holds neither CONNECT nor TEMPORARY on the database, which PostgreSQL gives it on every
  * database it makes, so a login reaches only the databases whose installations it is a login of, each by the CONNECT its
- * sign-in grants it there, and no role or login creates a temporary object (deploy/admission/roles.ts
- * privilegeFamilies).
+ * sign-in grants it there. Every login holds TEMPORARY there too, by the same grant, and no theory role does
+ * (deploy/admission/roles.ts privilegeFamilies): a login makes its session's COPY stages, as itself, before a call
+ * enters a role (StageStatement); whether a call stages is decided call by call from its inputs, so every login that
+ * serves a write of a relation input may, and a sign-in reads no program, only its logins. TEMPORARY gives a login
+ * objects of its own session's temporary schema alone, dropped as the session ends (PostgreSQL 19 namespace.c
+ * InitTempTableNamespace, RemoveTempRelationsCallback): nothing another session reads, and no schema object.
  */
 export const signInBlock = (steps: ReadonlyArray<SignInStep>, rdsIam: boolean): DoBlock => ({
 	kind: "do",
@@ -717,6 +747,7 @@ export type CatalogStatement =
 	| UninstallStatement
 	| DatabaseStatement
 	| SignInStatement
+	| StageStatement
 	| Listen
 	| Vacuum
 	| DatabaseStats

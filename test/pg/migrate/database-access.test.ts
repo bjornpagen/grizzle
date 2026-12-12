@@ -1,18 +1,20 @@
 /**
  * `grizzle migrate` closes the database to PUBLIC and lets each login of its installation in (sql/catalog.ts
  * signInBlock): after it, PUBLIC holds neither CONNECT nor TEMPORARY on the database, which PostgreSQL gives it on every
- * database it makes, and each login holds CONNECT by a grant of its own, and the drift check judges both
+ * database it makes, and each login holds CONNECT and TEMPORARY by a grant of its own (TEMPORARY for the COPY stages it
+ * makes, sql/catalog.ts StageStatement), and the drift check judges both
  * (deploy/admission/roles.ts privilegeFamilies, adapter/admission/roles.ts publicDatabaseQuery).
  *
  * A case installs a schema whose login `desk` holds one role, then, by the case, leaves the database as migrate left it,
- * grants PUBLIC TEMPORARY on it again, or revokes desk's CONNECT, each as a superuser; then checks drift, which names
- * exactly the hand change, PUBLIC's TEMPORARY unexpected or desk's CONNECT missing, and nothing as migrate left it; then
+ * grants PUBLIC TEMPORARY on it again, or revokes desk's CONNECT or TEMPORARY, each as a superuser; then checks drift,
+ * which names exactly the hand change, PUBLIC's TEMPORARY unexpected or desk's CONNECT or TEMPORARY missing, and nothing
+ * as migrate left it; then
  * migrates again, nothing pending, after which the database's access is migrate's again and drift names nothing.
  *
  * Oracle: the specification, read off PostgreSQL's pg_database ACL (aclexplode of datacl, PostgreSQL's default where
  * none was ever set).
  *
- * Box, exhausted: the three accesses (database-access.dictionary.ts). Features: each.
+ * Box, exhausted: the four accesses (database-access.dictionary.ts). Features: each.
  */
 
 import { assert } from "@bjornpagen/testing/assert"
@@ -66,6 +68,8 @@ const handChange = (access: Access, database: string, role: string): Option.Opti
 			return Option.some(`GRANT TEMPORARY ON DATABASE ${database} TO PUBLIC`)
 		case "the login's CONNECT revoked":
 			return Option.some(`REVOKE CONNECT ON DATABASE ${database} FROM ${quoteIdent(role)}`)
+		case "the login's TEMPORARY revoked":
+			return Option.some(`REVOKE TEMPORARY ON DATABASE ${database} FROM ${quoteIdent(role)}`)
 	}
 }
 
@@ -78,10 +82,12 @@ const driftOf = (access: Access, role: string): Array<string> => {
 			return ["unexpected PUBLIC TEMPORARY"]
 		case "the login's CONNECT revoked":
 			return [`missing ${role} CONNECT`]
+		case "the login's TEMPORARY revoked":
+			return [`missing ${role} TEMPORARY`]
 	}
 }
 
-/** Migrate closes the database to PUBLIC and grants each login CONNECT; drift judges both. */
+/** Migrate closes the database to PUBLIC and grants each login CONNECT and TEMPORARY; drift judges both. */
 export const migrateClosesTheDatabaseToPublicAndLetsEachLoginInAndDriftJudgesBoth =
 	property.exhaust(finite(word(accesses)), {
 		needs: { substrate: Substrate.fresh(baseSubstrate) },
@@ -109,12 +115,12 @@ export const migrateClosesTheDatabaseToPublicAndLetsEachLoginInAndDriftJudgesBot
 							Arr.map(rows, (row) => String(row[0])),
 							(grant) => grant !== `${owner} CONNECT`
 						)
-					const granted = [`${desk} CONNECT`]
+					const granted = [`${desk} CONNECT`, `${desk} TEMPORARY`]
 					const installed = yield* heldAccess()
 					assert.deepEqual(
 						installation(installed),
 						granted,
-						"migrate leaves PUBLIC neither CONNECT nor TEMPORARY, and the login CONNECT"
+						"migrate leaves PUBLIC neither CONNECT nor TEMPORARY, and the login both"
 					)
 					const change = handChange(access, database, desk)
 					if (Option.isSome(change)) {
@@ -150,9 +156,9 @@ export const migrateClosesTheDatabaseToPublicAndLetsEachLoginInAndDriftJudgesBot
 				),
 		oracle: {
 			kind: "specification",
-			name: "PostgreSQL's pg_database ACL: PUBLIC holds neither CONNECT nor TEMPORARY, each login CONNECT, and drift names a hand change of either"
+			name: "PostgreSQL's pg_database ACL: PUBLIC holds neither CONNECT nor TEMPORARY, each login both, and drift names a hand change of either"
 		},
-		box: "the three accesses: as migrate left it, PUBLIC granted TEMPORARY again, the login's CONNECT revoked",
+		box: "the four accesses: as migrate left it, PUBLIC granted TEMPORARY again, the login's CONNECT revoked, the login's TEMPORARY revoked",
 		kept: [],
 		kills: [
 			{
@@ -169,6 +175,12 @@ export const migrateClosesTheDatabaseToPublicAndLetsEachLoginInAndDriftJudgesBot
 				why: "A password login holds no CONNECT of its own: closed to PUBLIC, the database refuses it."
 			},
 			{
+				file: "packages/engine/src/sql/catalog.ts",
+				original: '"GRANT CONNECT, TEMPORARY ON DATABASE %I TO %I"',
+				replacement: '"GRANT CONNECT ON DATABASE %I TO %I"',
+				why: "A login holds no TEMPORARY: its session's first staged call is refused its stage (42501)."
+			},
+			{
 				file: "packages/grizzle/src/adapter/admission/drift.ts",
 				original: '\t\t\t\t\tout.push(privilegeFact(d, "PUBLIC"))\n',
 				replacement: "",
@@ -176,9 +188,9 @@ export const migrateClosesTheDatabaseToPublicAndLetsEachLoginInAndDriftJudgesBot
 			},
 			{
 				file: "packages/engine/src/deploy/admission/roles.ts",
-				original: "\t\t\tprivileges: [...judged.privileges, connects],\n",
+				original: "\t\t\tprivileges: [...judged.privileges, ...loginDatabasePrivileges],\n",
 				replacement: "\t\t\tprivileges: judged.privileges,\n",
-				why: "Drift never expects a login's CONNECT: a revoked one goes unseen."
+				why: "Drift never expects a login's CONNECT or TEMPORARY: a revoked one goes unseen."
 			}
 		]
 	})

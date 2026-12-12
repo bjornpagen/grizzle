@@ -6,7 +6,7 @@
  * The installation is the worlds fixture (fixture.ts): `editor` reads Doc and inserts into Mine, the notes of the
  * documents its session's subject owns, under row security, through a filter that reads Doc beside Note; `viewer` reads
  * Doc; `keeper` writes Doc through a put whose flight fills a carrier, in its transaction's settings, so no role holds
- * TEMPORARY on the database; all in the login `desk`. It is generated and migrated through the command line once. Each case draws, for
+ * TEMPORARY on the database, which the login `desk` alone holds, for its COPY stages; all in that login. It is generated and migrated through the command line once. Each case draws, for
  * every operator below, whether it plants a change and where, its target picked among what the installed catalog holds,
  * and makes every drawn change at once as the cluster's superuser:
  *
@@ -24,7 +24,7 @@
  * - the login's SLA, its transaction_timeout, is set to another value, reset, or set again in the database alone;
  * - one role becomes a member of the other;
  * - a table is created in a schema of views, a role's or the schema of whole views;
- * - a role or the login is granted TEMPORARY on the database, which no installation grants any role;
+ * - a role is granted TEMPORARY on the database, which no installation grants a theory role;
  * - a column's not-null is made NOT VALID, which leaves its attnotnull as it was.
  *
  * A grant or revoke on the database runs under the lock every installation's does (test/support/substrate/substrate.ts

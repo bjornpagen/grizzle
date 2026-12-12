@@ -112,6 +112,7 @@ import {
 	selectColumns,
 	type SelectCore,
 	type SqlStatement,
+	type Stage,
 	type StageColumn,
 	type StagedArray,
 	type InputArrays,
@@ -156,6 +157,7 @@ import {
 	type DatabaseSource,
 	type DoBlock,
 	type DoStatement,
+	type StageStatement,
 	type TableRows,
 	databaseAccessCopied,
 	databaseLock,
@@ -567,10 +569,14 @@ export const terminationWaitMaxMillis = 2 ** 31 - 1
  * which reads the catalog as it stands too, finds none. A wait that ran out returns false with a warning, and DROP ROLE
  * refuses the role (2BP01): the transaction rolls back whole.
  *
- * No session makes a new one between this read and DROP ROLE: a session makes a role's temporary object only inside a
- * Db transaction, under the role its SET LOCAL ROLE takes on, and a migration's transaction took the ledger's ACCESS
- * EXCLUSIVE lock first (uninstall's DROP SCHEMA of the ledger takes it), which waited for every Db transaction in
- * flight and refuses every new one at its fence (deploy/ledger/ledger.ts). Revoking the role's TEMPORARY in the same
+ * No session of grizzle's makes a new one between this read and DROP ROLE: it makes a temporary object only behind the
+ * ledger's fence (deploy/ledger/ledger.ts fenceQuery), a role's inside a Db transaction, under the role its SET LOCAL
+ * ROLE takes on, and a login's COPY stage in the one simple Query that takes the fence first (sql/catalog.ts
+ * StageStatement); and a migration's transaction took the ledger's ACCESS EXCLUSIVE lock first (uninstall's DROP
+ * SCHEMA of the ledger takes it), which waited for every fenced transaction in flight and refuses every new one at its
+ * fence. A direct client of a login's credentials, which takes no fence, may still make one there under the login's
+ * TEMPORARY; DROP ROLE then refuses the login (2BP01) and the uninstall rolls back whole, to be run again. Revoking the
+ * role's TEMPORARY in the same
  * transaction would not do it: another session reads the database's privileges as committed, and makes its object
  * anyway (PostgreSQL 19, 2026-11-23: a session made a temporary table under a role after the role's DROP OWNED in a
  * transaction still open, and DROP ROLE then refused it, 2BP01).
@@ -1553,7 +1559,7 @@ const printBoundArrays = (source: ColumnArrays, alias: string): string => {
 }
 
 /** The column of a stage that holds its rows' ordinals (sql/ast.ts Stage). */
-const stageOrdinal = "o"
+export const stageOrdinal = "o"
 
 /** The column of a stage that holds the input's array at `index`, from 0 (sql/ast.ts Stage). */
 export const stageColumn = (index: number): string => `c${index + 1}`
@@ -2653,7 +2659,7 @@ const databaseWide: Emitter = (command) => [(out) => writeCommand(out, databaseL
 
 /**
  * Who else writes the catalog rows each statement of the catalog language writes, its one table: a login sign-in
- * (sql/catalog.ts signInBlock) revokes CONNECT and TEMPORARY on the database from PUBLIC and grants each login CONNECT
+ * (sql/catalog.ts signInBlock) revokes CONNECT and TEMPORARY on the database from PUBLIC and grants each login both
  * on it, and an uninstall's DROP OWNED revokes what its roles hold on the database and its shared schemas, each a row
  * every installation in the database writes (`databaseWide`): its commands are the database lock's and then its own
  * (printCatalogCommands). A database copy's grants (sql/catalog.ts databaseAccessCopied) write the ACL of a database
@@ -2679,32 +2685,44 @@ const catalogScopes = {
 	createSignInCarrier: "own",
 	copySignIns: "own",
 	signIn: "databaseWide",
+	createStage: "own",
+	copyStage: "own",
 	listen: "own",
 	vacuum: "own",
 	databaseStats: "own",
 	reindex: "own"
 } as const satisfies { readonly [K in CatalogStatement["kind"]]: "own" | "databaseWide" }
 
-/** A catalog statement that is one command of its own (catalogScopes `own`), which emit.ts emitCatalog prints whole. */
-export type OwnCatalogStatement = Extract<
-	CatalogStatement,
-	{
-		readonly kind: {
-			readonly [K in keyof typeof catalogScopes]: (typeof catalogScopes)[K] extends "own"
-				? K
-				: never
-		}[keyof typeof catalogScopes]
-	}
+/** A catalog statement that is one command of its own (catalogScopes `own`, not of several: ManyCommands), which
+ * emit.ts emitCatalog prints whole. */
+export type OwnCatalogStatement = Exclude<
+	Extract<
+		CatalogStatement,
+		{
+			readonly kind: {
+				readonly [K in keyof typeof catalogScopes]: (typeof catalogScopes)[K] extends "own"
+					? K
+					: never
+			}[keyof typeof catalogScopes]
+		}
+	>,
+	ManyCommands
 >
 
-/** A catalog statement that is one command (writeCatalogStatement): every one but DROP OWNED, which ends its roles'
- * holders first (ownCommands). */
-type OneCommandCatalogStatement = Exclude<CatalogStatement, { readonly kind: "dropOwned" }>
+/**
+ * The catalog statements of several commands (ownCommands): DROP OWNED, which ends its roles' holders first, and a
+ * stage's creation, the ledger's fence, its table and then its grant (sql/catalog.ts StageStatement).
+ */
+type ManyCommands = Extract<CatalogStatement, { readonly kind: "dropOwned" | "createStage" }>
+
+/** A catalog statement that is one command (writeCatalogStatement): every one but those of several (ManyCommands). */
+type OneCommandCatalogStatement = Exclude<CatalogStatement, ManyCommands>
 
 /**
  * A catalog statement's own commands, without the lock: an uninstall's DROP OWNED is two, the end of every session
  * that holds a temporary object of one of its roles and then the drop, which would drop a live session's temporary
- * tables under it; every other statement is one.
+ * tables under it; a stage's creation three, the ledger's fence, its table and its grant (sql/catalog.ts
+ * StageStatement); every other statement is one.
  */
 const ownCommands = (statement: CatalogStatement): NonEmptyReadonlyArray<Command> =>
 	statement.kind === "dropOwned"
@@ -2712,7 +2730,29 @@ const ownCommands = (statement: CatalogStatement): NonEmptyReadonlyArray<Command
 				(out) => writeEndHolders(out, mapNonEmpty(statement.roles, quoteString)),
 				(out) => out.line(`DROP OWNED BY ${statement.roles.map(quoteIdent).join(", ")}`)
 			]
-		: [(out) => writeCatalogStatement(out, statement)]
+		: statement.kind === "createStage"
+			? [
+					(out) => writeCommand(out, statement.fence),
+					(out) =>
+						out.line(
+							`CREATE TEMP TABLE IF NOT EXISTS ${stageTable(statement.stage)} (${printStageColumns(statement.stage.columns)}) ON COMMIT DELETE ROWS`
+						),
+					(out) =>
+						out.line(
+							`GRANT INSERT, SELECT ON ${stageTable(statement.stage)} TO ${statement.roles.map(quoteIdent).join(", ")}`
+						)
+				]
+			: [(out) => writeCatalogStatement(out, statement)]
+
+/** A stage's table, in the session's own temporary schema (sql/catalog.ts StageStatement). */
+const stageTable = (stage: Stage): string =>
+	printObjectName({ schema: "pg_temp", name: stage.name })
+
+/** The columns a stage's COPY fills, its ordinal and then each column in order (printStageColumns). */
+const stageColumnNames = (stage: Stage): ReadonlyArray<string> => [
+	stageOrdinal,
+	...stage.columns.map((_, i) => stageColumn(i))
+]
 
 /** Each scope's commands of a statement's own (catalogScopes): its own alone, or the database lock's first. */
 const scoped: {
@@ -4176,6 +4216,10 @@ const writeCatalogStatement = (out: Lines, statement: OneCommandCatalogStatement
 			)
 		case "signIn":
 			return writeDo(out, signInBlock(statement.steps, statement.rdsIam))
+		case "copyStage":
+			return out.line(
+				`COPY ${stageTable(statement.stage)} (${printIdentList(stageColumnNames(statement.stage))}) FROM STDIN (FORMAT binary)`
+			)
 		case "listen":
 			return out.line(`LISTEN ${quoteIdent(statement.channel)}`)
 		case "vacuum":
@@ -4217,6 +4261,15 @@ export const printCatalogCommands = (statement: CatalogStatement): NonEmptyReado
 	mapNonEmpty(scoped[catalogScopes[statement.kind]](ownCommands(statement)), (command) =>
 		statementText(catalogTextLoc, command)
 	)
+
+/**
+ * A stage's creation (sql/catalog.ts StageStatement `createStage`) as one simple Query's text: its commands in turn,
+ * each but the last terminated, which PostgreSQL runs as one implicit transaction (postgres.c exec_simple_query), so a
+ * session holds the stage granted or not at all.
+ */
+export const printStageCreate = (
+	statement: Extract<StageStatement, { readonly kind: "createStage" }>
+): string => printCatalogCommands(statement).join(";\n")
 
 /**
  * A PL/pgSQL block as a DO statement, dollar-quoted as a function body is, printed as every block is (sql/print-once.ts

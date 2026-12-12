@@ -2298,9 +2298,9 @@ const addRowSecurity = (
  *   holding none cast into a domain, bound a parameter of it, wrote a column of it, called a function of it and read
  *   its arrays, and was refused only a temporary table and a function naming it, 42501), and a role creates no object
  *   of one: a carrier travels in its transaction's settings (write/carriers), no object. TRUNCATE is granted to no
- *   one, and no role holds a privilege on a base table it does not write or own a member of. No login or role is granted
- *   TEMPORARY, and PUBLIC's, which PostgreSQL gives every database, migrate's sign-in revokes (sql/catalog.ts
- *   signInBlock). EXECUTE on the stamp
+ *   one, and no role holds a privilege on a base table it does not write or own a member of. No theory role is granted
+ *   TEMPORARY; each login is, by migrate's sign-in, for the COPY stages it makes as itself, and PUBLIC's, which
+ *   PostgreSQL gives every database, the sign-in revokes (sql/catalog.ts signInBlock). EXECUTE on the stamp
  *   function of each head of a relation it holds INSERT on (physical/ddl/stamps.ts addStamps), which each of its inserts
  *   that stamps the head calls, each function named once; no role holds any privilege on a head's table.
  *

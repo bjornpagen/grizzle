@@ -8,13 +8,17 @@ import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { nominal } from "#compiler/core/brand.ts"
 import { catchRefusal, unwrap } from "#compiler/core/canonical.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
+import type { ClusterRole } from "#compiler/core/identity.ts"
 import type { PlaceholderTypes } from "#compiler/core/prepared.ts"
 import type { RoleGrants } from "#compiler/core/privilege.ts"
 import type {
 	EmittedSql,
 	EmittedText,
+	LockTable,
 	Select,
 	SqlStatement,
+	Stage,
+	StageTexts,
 	StatementText,
 	UnprintedSql
 } from "#compiler/sql/ast.ts"
@@ -36,7 +40,8 @@ import {
 	printCatalogCommands,
 	printCatalogStatement,
 	printCommands,
-	printedStatement
+	printedStatement,
+	printStageCreate
 } from "#compiler/sql/print.ts"
 import { disjointUpdates } from "#compiler/sql/regions.ts"
 
@@ -234,3 +239,18 @@ export const emit = (
 	binding: Emitting
 ): Result.Result<EmittedSql, CompileError> =>
 	catchRefusal(() => emitText(statement, nameMap, binding))
+
+/**
+ * The texts of `stage` as a session runs them (sql/ast.ts StageTexts): its creation, one simple Query run as
+ * the login, the ledger's fence (`fence`, deploy/ledger/ledger.ts fenceQuery), its table and then INSERT and SELECT on
+ * it granted to `roles`, the roles the login enters (sql/print.ts printStageCreate); and its COPY ... FROM STDIN
+ * (FORMAT binary) (sql/catalog.ts StageStatement).
+ */
+export const stageTexts = (
+	stage: Stage,
+	roles: NonEmptyReadonlyArray<ClusterRole>,
+	fence: LockTable
+): StageTexts => ({
+	create: emitted(printStageCreate({ kind: "createStage", fence, stage, roles })),
+	copy: emitCatalog({ kind: "copyStage", stage })
+})

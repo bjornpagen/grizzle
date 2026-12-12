@@ -57,8 +57,8 @@ import type { DeploySnapshot } from "#compiler/plan/serve.ts"
  *   FROM STDIN with each password login's role and verifier, then the database lock (sql/catalog.ts databaseLock), since
  *   the sign-in writes the database's ACL, a row every installation migrating into the database writes, and one DO block
  *   (sql/catalog.ts signInBlock, sent as the catalog statement `signIn`, whose commands are the lock's and its own) that
- *   revokes CONNECT and TEMPORARY on the database from PUBLIC and sets every login's sign-in and grants it CONNECT on
- *   the database, each concealed, then COMMIT.
+ *   revokes CONNECT and TEMPORARY on the database from PUBLIC and sets every login's sign-in and grants it CONNECT and
+ *   TEMPORARY on the database, each concealed, then COMMIT.
  *
  * Why the verifier travels as COPY data, from PostgreSQL 19's source: ALTER ROLE is a utility statement and takes no
  * parameter; a bound parameter of any statement is logged in full beside it under log_statement = all and every
