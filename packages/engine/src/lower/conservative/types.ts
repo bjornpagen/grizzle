@@ -37,6 +37,7 @@ import type {
 	Select,
 	ValuePlaceholder
 } from "#compiler/sql/ast.ts"
+import type { SeekSource } from "#compiler/sql/bind.ts"
 import type { CarrierName, NameSupplyStart } from "#compiler/sql/naming.ts"
 
 /** One field of a delta's heading and the column of its relation (DeltaRelation) that holds it. */
@@ -368,15 +369,18 @@ export interface PatternParamSlot extends ValuePlaceholder {
 }
 
 /**
- * A declared pattern parameter's seek placeholder (sql/bind.ts SeekMint), bool, which a statement's binding allocates
- * beside the pattern's placeholder where it splits a read of the pattern's matches by its seek: true where the call's
- * pattern is Seekable (scalar/regex/admit.ts AdmittedCallPattern `seek`), so the arm that reads the matches through
- * their trigram indexes runs, false where it is Unseekable, so the arm that reads them as filters runs. Its encoder
- * reads the admission's variant, never the caller's value, so no call chooses its arm.
+ * A declared parameter's seek placeholder (sql/bind.ts SeekMint), bool, which a statement's binding allocates beside
+ * the parameter's placeholder where it splits a read of the matches it states by its seek: true where the value it
+ * binds is Seekable, so the arm that reads the matches through their trigram indexes runs, false where it is
+ * Unseekable, so the arm that reads them as filters runs. What the value is (`of`) decides its seek: a pattern
+ * parameter's, its admission's (scalar/regex/admit.ts AdmittedCallPattern `seek`); a text term's, which a containment
+ * test reads (Text.contains), its own characters' (termSeek). Its encoder reads the value bound alone, never a choice of
+ * the caller's, so no call chooses its arm.
  */
 export interface SeekParamSlot extends ValuePlaceholder {
 	readonly kind: "seek"
 	readonly param: ParamId
+	readonly of: SeekSource
 }
 
 /** A declared parameter's placeholder, which every lowering allocates: every placeholder of a query's statement. */

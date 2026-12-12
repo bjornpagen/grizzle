@@ -245,6 +245,12 @@ query(Content).rule((r) => {
   is the pattern's either way. pg_trgm reads the ARE grizzle prints with PostgreSQL's own regex compiler: a
   lookaround is read as satisfied, a class or a graph too large to expand as every entry, so its search finds a
   superset of the matches for every construct the grammar admits, and the recheck makes it exact.
+- **A containment test of a call's term seeks alike.** `Text.contains(x, param("term", …))` of a stored text `x`, read
+  in no order of its own, is gated by the term's seek, Seekable where the term holds a run of three alphanumerics.
+  The Seekable arm states the test as `x LIKE '%' || <term, its \, % and _ escaped> || '%'`, which holds of exactly
+  the texts `strpos(x, term) > 0` does (LIKE compares bytes under every text's deterministic pg_c_utf8, and the escapes
+  read the term's characters as themselves), and which `gin_trgm_ops` serves from the trigrams of the term's words;
+  the Unseekable arm reads `strpos` as a filter.
 - **Else its cost is a filter.** An unanchored match a page reads, or an Unseekable pattern's, is no seek: it reads
   each row the read's keys reach, in time linear in its bytes. Bind the keys the read can (a kind and a key, as above),
   so the scan is at most those keys' live rows. As any match in a query, its subject's bytes are bounded within the

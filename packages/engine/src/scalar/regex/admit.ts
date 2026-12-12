@@ -1,5 +1,6 @@
 import { defect } from "@bjornpagen/grizzle-text/base/invariant"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
+import { has } from "@bjornpagen/grizzle-text/regex/charset"
 import { enUs } from "@bjornpagen/grizzle-text/regex/ctype"
 import {
 	type MatchFlags,
@@ -151,6 +152,26 @@ const trigramLength = 3
  * both arms recheck `~` on every row they return, so the answer is the pattern's either way.
  */
 export type PatternSeek = "seekable" | "unseekable"
+
+/**
+ * Whether a containment test's term is read through the trigram indexes of the texts it is tested on (Text.contains, the
+ * read's seek, sql/bind.ts SeekMint `term`): `seekable` where it holds a run of at least three consecutive alphanumeric
+ * characters (the ctype's alnum, as a pattern's runs read it), a word from which pg_trgm extracts a trigram of the LIKE
+ * pattern its test is read by (trgm_op.c generate_wildcard_trgm), every text holding the term holding it; `unseekable`
+ * else. As a pattern's (PatternSeek), the variant chooses the read's cost alone: both arms recheck the test.
+ */
+export const termSeek = (term: string): PatternSeek => {
+	let run = 0
+	for (const character of term) {
+		run = has(enUs.classes.alnum, character.codePointAt(0) ?? defect("a character's code point"))
+			? run + 1
+			: 0
+		if (run >= trigramLength) {
+			return "seekable"
+		}
+	}
+	return "unseekable"
+}
 
 /**
  * A pattern parameter's source as its read admits it where the call's parameters are read (Text.patternParam): parsed

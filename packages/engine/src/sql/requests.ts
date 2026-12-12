@@ -382,6 +382,7 @@ const predicates: ReadonlySet<BinaryOperator> = new Set<BinaryOperator>([
 	">",
 	">=",
 	"~",
+	"~~",
 	"&&",
 	"@>",
 	"<@",

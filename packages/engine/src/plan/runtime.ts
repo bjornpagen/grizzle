@@ -32,6 +32,7 @@ export {
 	paramEncoder,
 	patternEncoder,
 	seekEncoder,
+	termSeekEncoder,
 	scalarCodec,
 	textParam
 } from "#compiler/codec/scalar.ts"

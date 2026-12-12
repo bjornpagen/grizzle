@@ -27,6 +27,7 @@ import {
 	paramEncoder,
 	patternEncoder,
 	seekEncoder,
+	termSeekEncoder,
 	parameterNormalizer,
 	positionalColumns,
 	slotPlace,
@@ -81,8 +82,9 @@ const normalizerOver = (
 type Normalizer = ReturnType<typeof normalizerOver>
 
 /**
- * The codec of one declared parameter: a scalar parameter's encoder, by its declared type; a pattern parameter's two,
- * its admitted ARE's and its admission's seek's (lower/conservative/types.ts SeekParamSlot); a relation parameter's
+ * The codec of one declared parameter: a scalar parameter's encoder, by its declared type, beside the seek of the term
+ * its value is to a containment test (codec/scalar.ts termSeekEncoder); a pattern parameter's two, its admitted ARE's
+ * and its admission's seek's (lower/conservative/types.ts SeekParamSlot); a relation parameter's
  * normalizer, over its declared heading, with the installation's codes its normal facts are written again under in a
  * statement's own column order.
  */
@@ -229,6 +231,10 @@ export const executionInputs = (
 				const text = encoded(codec.decl, codec.encode, scalars)
 				if (Result.isFailure(text)) {
 					return Result.fail(text.failure)
+				}
+				const seek = encoded(codec.decl, termSeekEncoder, seeks)
+				if (Result.isFailure(seek)) {
+					return Result.fail(seek.failure)
 				}
 				break
 			}

@@ -102,8 +102,11 @@ relative to the repository root; engine paths are under `packages/engine/src/`.
 - **TRGM-PARALLEL** (part 2 of TRGM-INDEX). A count's heap pass is not yet parallel-admissible by construction: the
   functions grizzle drafts are PARALLEL UNSAFE by PostgreSQL's default, where a pure one could state PARALLEL SAFE as a
   declared fact.
-- **TRGM-CONTAINS.** `Text.contains` is strpos, which no GIN index serves (items' `query=`); printed as `LIKE
-  '%'||escaped||'%'`, gin_trgm_ops' strategy 3 would serve it.
+- **TRGM-CONTAINS-ROWS.** A containment test whose term is a relation parameter's column (a `search=` of several
+  terms, each a clause row) is read as a filter: its seek is the term's, one a row, and no one placeholder gates a
+  read by it. qti-pie's `search=` drives by its first term, a scalar (served), and tests each further term, a row of
+  `prompts`, per key. A row's own seek gating a trigram read per row (an n-way intersection of the Seekable rows'
+  candidates, as pending 182 for metaAll) is open.
 
 - **CHAIN-DRIVER-FACT.** lower/optimize/cte-policy extendedChain reads no fan-out beside one it reaches only through a
   later step, so a region of a package's files (one unit's rows) and a text's slots in no unit, each at a head row's

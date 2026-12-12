@@ -721,19 +721,24 @@ export class StatementParams<in out Own extends OwnParamSlot> {
 	 * same at every later one.
 	 */
 	seeks(): SeekMint {
-		const patterns = new Map(
-			[...this.#patterns.values()].map((slot) => [slot.number, slot] as const)
-		)
+		const sources = new Map<number, Pick<SeekParamSlot, "param" | "of">>([
+			...[...this.#patterns.values()].map(
+				(slot) => [slot.number, { param: slot.param, of: "pattern" }] as const
+			),
+			...[...this.#scalars.values()].flatMap((casts) =>
+				casts.map(({ slot }) => [slot.number, { param: slot.param, of: "term" }] as const)
+			)
+		])
 		return {
 			kind: "minting",
-			patterns: new Set(patterns.keys()),
+			patterns: new Map([...sources].map(([number, { of }]) => [number, of] as const)),
 			seekOf: (pattern) =>
 				this.#seeks.getOrInsertComputed(pattern, () => {
 					const slot = this.#allocate((number): SeekParamSlot => ({
 						kind: "seek",
 						placeholder: "value",
 						number,
-						param: defined(patterns.get(pattern), "a seek of a pattern placeholder").param
+						...defined(sources.get(pattern), "a seek of a pattern's or a term's placeholder")
 					}))
 					this.#gated.set(slot.number, pattern)
 					return slot

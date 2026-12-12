@@ -2421,7 +2421,7 @@ const servedOperand: {
 	allen: rangeOpsServes,
 	network: (op) => op === "<<=" || op === "<<" || op === ">>=" || op === ">>" || op === "&&",
 	search: (op, indexed) => op === "@@" && indexed === "first",
-	pattern: (op, indexed) => op === "~" && indexed === "first"
+	pattern: (op, indexed) => (op === "~" || op === "~~") && indexed === "first"
 }
 
 /**
@@ -3375,9 +3375,121 @@ const ginMatchOf = (
 		return fixed(document.value) ? { class: "lexemes", column: document.column } : undefined
 	}
 	const text = matchOf(c, alias, "pattern", table, servedOperand.pattern)
-	return text?.value.kind === "param"
-		? { class: "trigrams", column: text.column, pattern: text.value.slot.number }
+	if (text === undefined || c.kind !== "binary") {
+		return undefined
+	}
+	const placeholder = c.op === "~~" ? containedTerm(text.value) : text.value
+	return placeholder?.kind === "param"
+		? { class: "trigrams", column: text.column, pattern: placeholder.slot.number }
 		: undefined
+}
+
+/** LIKE's escape character, `\`, PostgreSQL's default escape of a pattern no ESCAPE clause names (like.c). */
+const likeEscape = "\\"
+
+/** Each character LIKE reads as other than itself (like_match.c MatchText): its escape, then its two wildcards. */
+const likeSpecials = [likeEscape, "%", "_"] as const
+
+/**
+ * The LIKE pattern of a text's containment test of `term` (Text.contains, scalar/compute/registry.ts textContains):
+ * `'%' || replace(replace(replace(term, '\', '\\'), '%', '\%'), '_', '\_') || '%'`, every character LIKE reads as other
+ * than itself (`likeSpecials`) escaped, its escape first, so the escaped term matches exactly its own characters
+ * (like_match.c MatchText: an escape takes the next character as itself), and the wildcards around it any text before
+ * and after them: `t LIKE` it holds exactly where `strpos(t, term) > 0` does. Under a deterministic collation, as every
+ * text's pg_c_utf8 is, LIKE compares bytes (like.c texlike, MatchText), and a UTF-8 character's bytes hold no other's,
+ * so its matches are the texts holding the term's characters together, strpos's (textContains); the empty term's
+ * pattern `%%` matches every text, as strpos finds the empty term at 1 in each. gin_trgm_ops serves it (LIKE, strategy
+ * 3, contrib/pg_trgm trgm_gin.c gin_extract_query_trgm generate_wildcard_trgm), extracting the trigrams of the term's
+ * words at execution from the value bound, so a read whose term holds a run of three alphanumerics reads its trigram
+ * candidates, each rechecked.
+ */
+const containedPattern = (term: Expr): Expr => {
+	const wildcard = lit.text("%", types.text)
+	const escaped = likeSpecials.reduce(
+		(e, special) =>
+			call("replace", [
+				e,
+				lit.text(special, types.text),
+				lit.text(`${likeEscape}${special}`, types.text)
+			]),
+		term
+	)
+	return binary("||", binary("||", wildcard, escaped), wildcard)
+}
+
+/** The term `pattern` escapes where it is a containment test's LIKE pattern (`containedPattern`), none else. */
+const containedTerm = (pattern: Expr): Expr | undefined => {
+	if (pattern.kind !== "binary" || pattern.op !== "||" || pattern.left.kind !== "binary") {
+		return undefined
+	}
+	let escaped = pattern.left.right
+	for (const special of likeSpecials.toReversed()) {
+		const [inner, from, to] = escaped.kind === "call" ? escaped.args : []
+		if (
+			escaped.kind !== "call" ||
+			escaped.fn.kind !== "builtin" ||
+			escaped.fn.name !== "replace" ||
+			inner === undefined ||
+			!isTextLiteral(from, special) ||
+			!isTextLiteral(to, `${likeEscape}${special}`)
+		) {
+			return undefined
+		}
+		escaped = inner
+	}
+	return isTextLiteral(pattern.right, "%") && isTextLiteral(pattern.left.left, "%")
+		? escaped
+		: undefined
+}
+
+/** Whether `e` is the text literal `text`. */
+const isTextLiteral = (e: Expr | undefined, text: string): boolean =>
+	e?.kind === "literal" && e.value.kind === "text" && e.value.value === text
+
+/**
+ * A text's containment test of `alias`'s text column (Text.contains, lower/conservative/expr/ops.ts textContains),
+ * `strpos(t, term) > 0`, its term reading no column of `alias`: the column, the term, and the test as LIKE states it,
+ * `t ~~ <containedPattern(term)>`, which holds of exactly the same rows and which gin_trgm_ops serves, where strpos is
+ * read by no index; none of any other conjunct.
+ */
+const containsOf = (
+	c: Expr,
+	alias: string,
+	table: BindTable
+): { readonly column: string; readonly term: Expr; readonly like: Expr } | undefined => {
+	if (c.kind !== "binary" || c.op !== ">" || c.left.kind !== "call") {
+		return undefined
+	}
+	const { fn, args } = c.left
+	const [text, term, ...more] = args
+	const ref = text === undefined ? undefined : relabeled(text, alias, table)?.ref
+	return fn.kind === "builtin" &&
+		fn.name === "strpos" &&
+		c.right.kind === "literal" &&
+		c.right.value.kind === "int" &&
+		c.right.value.value === 0n &&
+		more.length === 0 &&
+		text !== undefined &&
+		term !== undefined &&
+		ref !== undefined &&
+		table.columns.get(ref.column)?.kind === "text" &&
+		!qualifiersOf(term).has(alias)
+		? { column: ref.column, term, like: binary("~~", text, containedPattern(term)) }
+		: undefined
+}
+
+/**
+ * `c` with each text containment test of `alias`'s columns it is or ORs (`containsOf`) stated as LIKE, which gin_trgm_ops
+ * serves and which holds of the same rows: the conjunct a read through the tests' trigrams reads (Binder `#seekSplit`).
+ * `c` itself where it holds none.
+ */
+const likedOf = (c: Expr, alias: string, table: BindTable): Expr => {
+	const liked = (arm: Expr): Expr => containsOf(arm, alias, table)?.like ?? arm
+	if (c.kind !== "or") {
+		return liked(c)
+	}
+	const args = mapNonEmpty(c.args, liked)
+	return args.every((a, at) => a === c.args[at]) ? c : { kind: "or", args }
 }
 
 /**
@@ -9047,9 +9159,12 @@ class Binder {
 		const conditions = stated.flat()
 		const own = conditions.filter(ownRead(written, enclosing))
 		const sided = this.#gatesIn(conditions)
+		/** Each condition as the read through its trigrams states it: a text's containment test as LIKE (`likedOf`). */
+		const liked = new Map(conditions.map((c) => [c, likedOf(c, written, table)] as const))
+		const likedAs = (c: Expr): Expr => liked.get(c) ?? c
 		const [ungated] = own
 			.flatMap((c) => {
-				const matches = ginMatchesOf(c, written, table, fixedBy(enclosing), "trigrams")
+				const matches = ginMatchesOf(likedAs(c), written, table, fixedBy(enclosing), "trigrams")
 				const patterns = new Set(
 					(matches ?? []).flatMap((m) => (m.class === "trigrams" ? [m.pattern] : []))
 				)
@@ -9057,10 +9172,10 @@ class Binder {
 				return matches === undefined ||
 					pattern === undefined ||
 					isNonEmpty(others) ||
-					!seeks.patterns.has(pattern) ||
+					seeks.patterns.get(pattern) !== (likedAs(c) === c ? "pattern" : "term") ||
 					sided.has(pattern)
 					? []
-					: [{ conjunct: c, column: matches[0].column, pattern }]
+					: [{ conjunct: likedAs(c), column: matches[0].column, pattern }]
 			})
 			.toSorted((x, y) => compareStrings(x.column, y.column))
 		if (ungated === undefined) {
@@ -9069,7 +9184,7 @@ class Binder {
 		const gated = this.#classified(
 			table,
 			written,
-			stated,
+			stated.map((pool) => pool.map(likedAs)),
 			owned,
 			enclosing,
 			undefined,
@@ -9087,7 +9202,7 @@ class Binder {
 		return {
 			taken: own,
 			seeks: [
-				[gate, ...own],
+				[gate, ...own.map(likedAs)],
 				[not(gate), ...own]
 			],
 			column: ungated.column
@@ -10955,10 +11070,10 @@ export type BoundReads =
 export const keyedReads: BoundReads = { kind: "keyed" }
 
 /**
- * How a statement takes the seek of a call's pattern (Binder `#seekSplit`): `minting`, a lowering's, whose placeholders
- * its binding may add one to, the bool placeholder its call binds to whether the pattern is Seekable
- * (scalar/regex/admit.ts AdmittedCallPattern `seek`, lower/conservative/types.ts SeekParamSlot): `patterns` the numbers
- * of its call patterns' placeholders, `seekOf` the seek's number of the pattern placeholder `pattern`, allocated at its
+ * How a statement takes the seek of a call's pattern or term (Binder `#seekSplit`): `minting`, a lowering's, whose
+ * placeholders its binding may add one to, the bool placeholder its call binds to whether the value is Seekable
+ * (lower/conservative/types.ts SeekParamSlot): `patterns` the numbers of the placeholders a seek may be of, each a call
+ * pattern's, which a read matches by `~`, or a scalar term's, whose containment a read tests (SeekSource), `seekOf` the seek's number of the pattern placeholder `pattern`, allocated at its
  * first use and the same at every later one, and `gated` the pattern each seek allocated so far gates, by the seek's
  * number; or `fixed`, a statement whose placeholders are fixed before it is bound (a write's, a drafted step's, a
  * routine's, a world view's), each of whose reads is read as it is unseeked, a call pattern's match a filter.
@@ -10966,11 +11081,18 @@ export const keyedReads: BoundReads = { kind: "keyed" }
 export type SeekMint =
 	| {
 			readonly kind: "minting"
-			readonly patterns: ReadonlySet<number>
+			readonly patterns: ReadonlyMap<number, SeekSource>
 			readonly seekOf: (pattern: number) => number
 			readonly gated: ReadonlyMap<number, number>
 	  }
 	| { readonly kind: "fixed" }
+
+/**
+ * The value a seek placeholder takes its seek of (SeekMint `patterns`, lower/conservative/types.ts SeekParamSlot `of`):
+ * a pattern parameter's (Text.patternParam), whose matches a read states `~`; or a scalar text term's, whose containment
+ * a read tests (Text.contains).
+ */
+export type SeekSource = "pattern" | "term"
 
 /** The seeks of a statement whose placeholders are fixed (SeekMint `fixed`). */
 export const fixedSeeks: SeekMint = { kind: "fixed" }

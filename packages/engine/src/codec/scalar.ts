@@ -27,7 +27,7 @@ import {
 	type ScalarType,
 	type VariantInfo
 } from "#compiler/ir/scalar.ts"
-import { AdmittedCallPattern } from "#compiler/scalar/regex/admit.ts"
+import { AdmittedCallPattern, termSeek } from "#compiler/scalar/regex/admit.ts"
 import {
 	admitHandles,
 	admitSubsetHandle,
@@ -384,6 +384,15 @@ export const seekEncoder: Encoder = (value) =>
 	AdmittedCallPattern.is(value)
 		? Result.ok(paramText(value.seek === "seekable" ? "true" : "false"))
 		: defect("a pattern parameter's value its read admitted where the call's parameters were read")
+
+/**
+ * A text term's seek encoder (lower/conservative/types.ts SeekParamSlot `term`): whether the term its containment test
+ * reads holds a run of three alphanumerics (scalar/regex/admit.ts termSeek), as a bool's text, so the statement runs the
+ * arm of its seek split that reads the test's rows through their trigram indexes where it does, the other where it does
+ * not. A value of no text the term's own encoder refuses, so its seek reads it as no run.
+ */
+export const termSeekEncoder: Encoder = (value) =>
+	Result.ok(paramText(typeof value === "string" && termSeek(value) === "seekable" ? "true" : "false"))
 
 /**
  * One step of a value's result text (lower/delivery.ts resultCast): a cast to the built-in type numeric or text, or

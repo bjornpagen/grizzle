@@ -131,7 +131,10 @@ export const runStatement = <Slot>(
 export interface ExecutionInputs {
 	readonly params: HostParams
 	readonly scalars: ReadonlyMap<ParamId, Param>
-	/** Each pattern parameter's seek's text (lower/conservative/types.ts SeekParamSlot), by the parameter. */
+	/**
+	 * Each scalar and pattern parameter's seek's text (lower/conservative/types.ts SeekParamSlot), by the parameter: a
+	 * pattern's its admission's, a scalar's its value's as a containment test's term.
+	 */
 	readonly seeks: ReadonlyMap<ParamId, Param>
 	readonly relations: RelationInputs
 }
