@@ -19,9 +19,9 @@
  * restated as a parser here, over the Bind encoder's own element bytes.
  */
 
-import { assert } from "@bjornpagen/testing/assert"
+import { assert, defined } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
-import { array, element, type Gen, int, oneOf } from "@bjornpagen/testing/gen"
+import { array, constant, element, type Gen, int, oneOf } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, String as Str } from "effect"
 import {
@@ -33,10 +33,13 @@ import {
 } from "#compiler/codec/binary.ts"
 import { carrierSpecOf } from "#compiler/codec/scalar.ts"
 import type { ParamBinary, StagedColumn } from "#compiler/core/wire.ts"
-import { type ScalarType, wildcardText } from "#compiler/ir/scalar.ts"
+import { firstCodebook } from "#compiler/ir/codes.ts"
+import { rosterOf, type ScalarType, wildcardText } from "#compiler/ir/scalar.ts"
 import { parseValue } from "#compiler/scalar/values/identity.ts"
 import { binaryCases, type BinaryLabel } from "#test/pg/codec/binary.fixtures.ts"
 import { succeeded } from "#test/support/assert.ts"
+import { f } from "#test/support/fixtures/ir/desc.ts"
+import { scalarOf } from "#test/support/fixtures/ir/scalar.ts"
 import { kindRosterCodes } from "#test/support/pg/codec/scalar.fixtures.ts"
 import { codecTypes } from "#test/support/unit/codec/support.ts"
 
@@ -309,3 +312,138 @@ export const aStagesCopyStreamIsTheSameBytesAtAnyFrameAndEachFieldIsItsBindArray
 			}
 		]
 	})
+
+/** A variant of four arms: none, an int4, a float8 (its zero sign an attribute beside it), and a text and a bigint domain. */
+const variantType = scalarOf(
+	{
+		kind: "variant",
+		name: "Mixed",
+		roster: "MixedKind",
+		arms: [
+			{ handle: "none", fields: [], check: undefined },
+			{ handle: "count", fields: [{ name: "n", desc: f.integer }], check: undefined },
+			{ handle: "score", fields: [{ name: "s", desc: f.pg("float8") }], check: undefined },
+			{
+				handle: "word",
+				fields: [
+					{ name: "w", desc: f.wildcard },
+					{ name: "c", desc: f.domain("Cents", f.bigint, undefined) }
+				],
+				check: undefined
+			}
+		]
+	},
+	{ MixedKind: ["none", "count", "score", "word"] }
+)
+
+/** The codes a fresh installation gives the variant's roster. */
+const variantCodes = firstCodebook([
+	defined(
+		rosterOf(scalarOf(f.closedId("MixedKind"), { MixedKind: ["none", "count", "score", "word"] })),
+		"the variant's roster"
+	)
+])
+
+/** A variant's value of a drawn arm, -0, NaN and long texts among its fields. */
+type MixedTag = "none" | "count" | "score" | "word"
+
+/** A drawn variant value, its tag typed for the case's note. */
+type MixedValue = { readonly tag: MixedTag } & Readonly<Record<string, unknown>>
+
+const variantValueGen: Gen<MixedValue> = oneOf<MixedValue>([
+	constant<MixedValue>({ tag: "none" }),
+	(source) => ({ tag: "count", n: source.draw(int(-2_147_483_648, 2_147_483_647)) }),
+	(source) => ({
+		tag: "score",
+		s: source.draw(element([0, -0, 1.5, -1e308, Number.NaN, Number.POSITIVE_INFINITY]))
+	}),
+	(source) => ({
+		tag: "word",
+		w: source.draw(element(["", "é", "\u{10ffff}", longText(40)])),
+		c: BigInt(source.draw(int(-1_000_000, 1_000_000)))
+	})
+])
+
+/** How many attributes a record of each arm holds, the rest NULL: its tag, its fields, and a float's zero sign. */
+const heldAttributes: Readonly<Record<MixedTag, number>> = { none: 1, count: 2, score: 3, word: 3 }
+
+/** The attributes of each record of a binary array of a composite (record_send's layout), each its bytes or NULL. */
+const recordsOf = (param: ParamBinary): ReadonlyArray<ReadonlyArray<Uint8Array | "null">> =>
+	Arr.map(elementsOf(param), (record) => {
+		const r = new Reader(record)
+		const attributes = r.int32()
+		return Array.from({ length: attributes }, () => {
+			r.int32()
+			const length = r.int32()
+			return length < 0 ? "null" : r.take(length)
+		})
+	})
+
+/**
+ * A variant staged for a COPY is its attributes, one stage column each (codec/binary.ts StagedSends `attributes`), and
+ * every row's columns are the attributes of the record its Bind array's element carries, byte for byte: its tag, each
+ * field of its arm, a float's zero sign beside it, and NULL for every attribute of every other arm.
+ */
+export const aStagedVariantsColumnsAreItsBindRecordsAttributes = property.explore(
+	array(variantValueGen, { min: 1, max: 40 }),
+	{
+		needs: {},
+		situations: ["none", "count", "score", "word"] satisfies ReadonlyArray<
+			Reached<"none" | "count" | "score" | "word">
+		>,
+		check: (_, c: Case<"none" | "count" | "score" | "word">) => (values) =>
+			Effect.sync(() => {
+				const spec = carrierSpecOf(variantType, variantCodes)
+				const admitted = Arr.map(values, (v) => succeeded(parseValue(spec, v)))
+				const send = columnSend(variantType, variantCodes)
+				const columns = measuredArray(send, "Case", admitted).staged
+				const rows = succeeded(copyRows("Case", admitted.length, columns))
+				const bytes = joined(Arr.map(piecesOf(rows, 7), (p) => p.bytes))
+				const records = recordsOf(succeeded(binaryArray(send, "Case", "v", admitted)))
+				const r = new Reader(bytes)
+				r.take(signature.length)
+				r.int32()
+				r.int32()
+				for (const [row, record] of records.entries()) {
+					const tag = defined(values[row], "the row's value").tag
+					assert.equal(
+						Arr.filter(record, (a) => a !== "null").length,
+						heldAttributes[tag],
+						`row ${row}'s record holds its tag and its arm's attributes alone, every other NULL`
+					)
+					assert.equal(
+						r.int16(),
+						1 + record.length,
+						`row ${row}'s fields are the ordinal and each attribute`
+					)
+					r.int32()
+					assert.equal(r.int32(), row + 1, `row ${row}'s ordinal`)
+					for (const [i, attribute] of record.entries()) {
+						const length = r.int32()
+						assert.deepEqual(
+							length < 0 ? "null" : r.take(length),
+							attribute,
+							`row ${row}'s attribute ${i} is its Bind record's`
+						)
+					}
+				}
+				assert.equal(r.int16(), -1, "the trailer")
+				for (const v of values) {
+					c.note(v.tag)
+				}
+			}),
+		oracle: {
+			kind: "specification",
+			name: "record_send's layout of each Bind element, attribute by attribute, against binary COPY's fields"
+		},
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/codec/binary.ts",
+				original: "\t\t\treturn attribute === undefined ? -1 : attributeBytes(v, attribute)",
+				replacement: "\t\t\treturn attribute === undefined ? 0 : attributeBytes(v, attribute)",
+				why: "Another arm's attribute is staged as an empty value, not NULL, so the reader builds a record no Bind delivers."
+			}
+		]
+	}
+)
