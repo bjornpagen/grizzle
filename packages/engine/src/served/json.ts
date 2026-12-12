@@ -36,6 +36,13 @@ import { Numeric } from "#compiler/scalar/values/decimal.ts"
 import { Money } from "#compiler/scalar/values/money.ts"
 import { Vector } from "#compiler/scalar/values/vector.ts"
 import type { ServedFile } from "#compiler/served/forms.ts"
+import {
+	builtText,
+	type InternedTexts,
+	internTexts,
+	type TextsTable,
+	textsTable
+} from "#compiler/served/texts.ts"
 
 /**
  * The served file's text: a ServedFile as canonical JSON (core/canonical.ts writeCanonicalJson, keys in code-unit
@@ -67,13 +74,19 @@ import type { ServedFile } from "#compiler/served/forms.ts"
  * one entry and one object at load whatever the slots that read it. A shape no longer than its reference stays where it
  * stands. The table lists an entry after every entry it references.
  *
+ * Every long text is written once (served/texts.ts): a text, a statement's SQL or an advice, that is no text of its own
+ * file's table of texts, `texts`, is written as it is, escaped where it begins with `~`; one the table holds is its use,
+ * `~t:` and its entry, then each alias filling one of the entry's holes, a space before each, so the composition every
+ * statement of a filter's members prints is one entry whatever the aliases each statement numbered it under, and a load
+ * builds each text back byte for byte.
+ *
  * Nothing else is a served value: a function, a symbol, a class instance of any other kind, a record whose key begins
  * with `~` or holds a symbol is refused, so no member of a form is ever dropped or guessed. A value is read once by the
  * canonical model (core/canonical.ts canonicalOf) and then by the file's own (servedOf), and the writer and the reader
  * each dispatch on that one reading, the reader's tags the writer's (ServedTag).
  *
- * Beside its members the file holds its table, `shared`, and its rosters' codes, `rosters`, which a load reads first
- * and by name. `rosters` is no served value but the codes' own form: each roster's codes under its declared name,
+ * Beside its members the file holds its table, `shared`, its table of texts, `texts`, and its rosters' codes, `rosters`,
+ * which a load reads first and by name. `rosters` is no served value but the codes' own form: each roster's codes under its declared name,
  * a RosterWire, code c at position c, a live code its handle and a hole `false`, so a roster of live codes alone is its
  * handles in code order. A load reads it once (fileRosters) into the codes ServedFile holds.
  */
@@ -87,12 +100,14 @@ const revivedKey = "~"
 /** The members of a served file's JSON form a load reads first, by name: its rosters' codes and its table. */
 const rostersKey = "rosters"
 const sharedKey = "shared"
+const textsKey = "texts"
 
 /** The tags of the canonical values a served form holds, by what the file spells them under. */
 const tags = {
 	bigint: "n",
 	float: "f",
 	shared: "s",
+	text: "t",
 	roster: "roster",
 	unorderedRoster: "unorderedroster",
 	zoneRoster: "zoneroster",
@@ -120,19 +135,21 @@ const unserved = (path: Path, what: string): never => {
 
 /**
  * A value as a served file holds it (servedOf), beside its JSON scalars, which are their own: a scalar a load revives,
- * spelled `~<tag>:<payload>` under its ServedTag; a string beginning with `~`, escaped by a second; an array; a plain
- * record; a Map; a Set; or a value no served form holds, beside what the file holds in its place.
+ * spelled `~<tag>:<payload>` under its ServedTag; an array; a plain record; a Map; a Set; or a value no served form
+ * holds, beside what the file holds in its place.
  */
 type ServedObject =
 	| { readonly kind: "tagged"; readonly tag: ServedTag; readonly payload: string }
-	| { readonly kind: "escaped"; readonly text: string }
 	| { readonly kind: "array"; readonly items: ReadonlyArray<unknown> }
 	| { readonly kind: "record"; readonly record: Readonly<Record<string, unknown>> }
 	| { readonly kind: "map"; readonly map: ReadonlyMap<unknown, unknown> }
 	| { readonly kind: "set"; readonly set: ReadonlySet<unknown> }
 	| { readonly kind: "unserved"; readonly what: string }
 
-/** A value as a served file holds it, by its kind: a JSON scalar written as it is, or a ServedObject. */
+/**
+ * A value as a served file holds it, by its kind: a text, written as the file's table of texts decides (served/texts.ts),
+ * a number or a boolean written as it is, or a ServedObject.
+ */
 type ServedValue = string | number | boolean | ServedObject
 
 const servedTagged = (tag: ServedTag, payload: string): ServedObject => ({
@@ -217,7 +234,7 @@ const servedObject = (read: CanonicalObject | Outside): ServedObject => {
 
 /**
  * The one reading of a value by the served file (ServedValue), over its reading by the canonical model (canonicalOf):
- * well-formed text as it is, or escaped where it begins with `~`; a finite number but -0; a boolean; a bigint, NaN,
+ * well-formed text as it is; a finite number but -0; a boolean; a bigint, NaN,
  * an infinity, -0, a vector and a canonical value of a served class under their tags; a range overload, an
  * array and a plain record; a Map and a Set; and nothing else. No reading is undefined, a function or a symbol, so
  * those cases hold none (never).
@@ -226,7 +243,7 @@ const servedOf = (value: unknown): ServedValue => {
 	const read = canonicalOf(value)
 	switch (typeof read) {
 		case "string":
-			return read.startsWith("~") ? { kind: "escaped", text: `~${read}` } : read
+			return read
 		case "number":
 			return read
 		case "boolean":
@@ -246,12 +263,14 @@ const servedOf = (value: unknown): ServedValue => {
 type JsonRecord = { readonly [key: string]: Json }
 
 /**
- * A served value as the writer reads it into the file's tree, before it is shared and written as JSON: a JSON scalar,
- * a revived scalar's text and an escaped string among them; an array of its items; a record of its members, in key
+ * A served value as the writer reads it into the file's tree, before it is shared and written as JSON: a text, which
+ * the file's table of texts decides the form of (served/texts.ts); a JSON scalar, a revived scalar's text among them;
+ * an array of its items; a record of its members, in key
  * order; a Map of its entries; or a Set of its members. The file's sharing reads this tree (servedSharing), and each
  * node is written once as JSON (`written`), so no node is read back out of the JSON it is written as.
  */
 type WrittenNode =
+	| { readonly kind: "text"; readonly text: string }
 	| string
 	| number
 	| boolean
@@ -286,6 +305,8 @@ class ServedWriter {
 	/** Each object's node by the object, so a form two others hold is read once, as one node. */
 	readonly #written = new Map<object, WrittenNode>()
 	readonly #path: Array<string | number> = []
+	/** Every text the walk met, once at each place it stands, which the file's table of texts is built over. */
+	readonly texts: Array<string> = []
 
 	/** A value's node: an object's read once (#written), any other value's by its served reading (#served). */
 	#value(value: unknown): WrittenNode {
@@ -309,6 +330,8 @@ class ServedWriter {
 		const served = servedOf(value)
 		switch (typeof served) {
 			case "string":
+				this.texts.push(served)
+				return { kind: "text", text: served }
 			case "number":
 			case "boolean":
 				return served
@@ -333,8 +356,6 @@ class ServedWriter {
 		switch (served.kind) {
 			case "tagged":
 				return `~${served.tag}:${served.payload}`
-			case "escaped":
-				return served.text
 			case "array":
 				return this.#array(served.items)
 			case "record":
@@ -437,12 +458,14 @@ const recordForm = (members: ReadonlyArray<readonly [string, Json]>): JsonRecord
  * record's members), its frame what besides them makes it the node it is; each node written once as JSON, an array or
  * a record listing the members its slots hold revived, a reference among them.
  */
-const servedSharing: SharingFormat<WrittenNode> = {
+const servedSharing = (texts: InternedTexts): SharingFormat<WrittenNode> => ({
 	parts: (node): Parts<WrittenNode> | undefined => {
 		if (typeof node !== "object") {
 			return undefined
 		}
 		switch (node.kind) {
+			case "text":
+				return undefined
 			case "array":
 				return { frame: "[", slots: node.items }
 			case "map":
@@ -456,10 +479,23 @@ const servedSharing: SharingFormat<WrittenNode> = {
 				}
 		}
 	},
-	leaf: (node) => (typeof node === "object" ? defect("a leaf of the served file's tree") : node),
-	rebuild: (node, slots) => {
+	leaf: (node) => {
 		if (typeof node !== "object") {
 			return node
+		}
+		if (node.kind !== "text") {
+			return defect("a leaf of the served file's tree")
+		}
+		const form = texts.formOf(node.text)
+		return typeof form === "string"
+			? form.startsWith("~")
+				? `~${form}`
+				: form
+			: `~${tags.text}:${form.use}`
+	},
+	rebuild: (node, slots) => {
+		if (typeof node !== "object" || node.kind === "text") {
+			return defect("a container of the served file's tree")
 		}
 		const slot = (at: number): Json => defined(slots[at], "a node's slot")
 		switch (node.kind) {
@@ -474,7 +510,7 @@ const servedSharing: SharingFormat<WrittenNode> = {
 		}
 	},
 	reference: (_, at) => `~${tags.shared}:${at}`
-}
+})
 
 /**
  * A roster's codes as the served file holds them (see the header): code c at position c, a live code its handle and a
@@ -512,16 +548,20 @@ export const servedText = (file: ServedFile): Result.Result<TextChunks, CompileE
 	Result.flatMap(
 		catchRefusal(() => {
 			const { rosters, ...members } = file
-			const written = shareRepeated([new ServedWriter().record(members)], servedSharing)
+			const writer = new ServedWriter()
+			const root = writer.record(members)
+			const texts = internTexts(writer.texts)
+			const written = shareRepeated([root], servedSharing(texts))
 			const wire: RostersWire = Object.fromEntries(
 				Array.from(rosters, ([roster, codes]) => [roster, rosterWire(codes)])
 			)
-			const [root] = written.roots
+			const [membersJson] = written.roots
 			return {
-				...membersRecord(defined(root, "a served file's members")),
+				...membersRecord(defined(membersJson, "a served file's members")),
 				[formatKey]: formatOf.served,
 				[rostersKey]: wire,
-				[sharedKey]: written.table.map((entry) => entry.node)
+				[sharedKey]: written.table.map((entry) => entry.node),
+				[textsKey]: texts.table
 			}
 		}),
 		writeArtifactJson
@@ -612,13 +652,16 @@ const rosterOf = (
 class ServedReader {
 	readonly #shared: ReadonlyArray<unknown>
 	readonly #handles: ReadonlyMap<HeldName, ReadonlyArray<string>>
+	readonly #texts: TextsTable
 
 	constructor(
 		shared: ReadonlyArray<unknown>,
-		handles: ReadonlyMap<HeldName, ReadonlyArray<string>>
+		handles: ReadonlyMap<HeldName, ReadonlyArray<string>>,
+		texts: TextsTable
 	) {
 		this.#shared = shared
 		this.#handles = handles
+		this.#texts = texts
 	}
 
 	value(json: unknown, within: Path): unknown {
@@ -715,6 +758,12 @@ class ServedReader {
 						`a reference to an entry of the file's table read before it, one of ${this.#shared.length}, not ~${tag}:${payload}`
 					)
 				)
+			case tags.text: {
+				const built = builtText(this.#texts, payload)
+				return typeof built === "string"
+					? built
+					: unread(within, `${built.what}, not ~${tag}:${payload}`)
+			}
 			case tags.roster:
 				return rosterOf(this.#handles, "ordered", payload, within)
 			case tags.unorderedRoster:
@@ -781,6 +830,7 @@ export const servedFile = (json: unknown): Result.Result<ServedFile, CompileErro
 		[formatKey]: _format,
 		[sharedKey]: shared,
 		[rostersKey]: rosters,
+		[textsKey]: textsJson,
 		...members
 	} = formatted.value
 	if (!isList(shared)) {
@@ -792,10 +842,20 @@ export const servedFile = (json: unknown): Result.Result<ServedFile, CompileErro
 			)
 		)
 	}
+	const texts = textsTable(textsJson)
+	if ("what" in texts) {
+		return Result.err(
+			malformedArtifact(
+				"served",
+				texts.entry === "use" ? [textsKey] : [textsKey, texts.entry],
+				`${texts.what}, which grizzle generate writes in every served file: run grizzle generate`
+			)
+		)
+	}
 	return catchRefusal(() => {
 		const { codes, handles } = fileRosters(rosters)
 		const table: Array<unknown> = []
-		const reader = new ServedReader(table, handles)
+		const reader = new ServedReader(table, handles, texts)
 		for (const [at, entry] of shared.entries()) {
 			table.push(reader.value(entry, [sharedKey, at]))
 		}

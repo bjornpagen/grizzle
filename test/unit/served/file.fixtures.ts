@@ -189,8 +189,8 @@ const servedValues = (value: unknown): ReadonlyArray<unknown> => {
 
 /**
  * The canonical texts, cut short, of the values a served file's JSON form holds at two places or more that are longer
- * than a reference to its table's next entry: every value of its members but its rosters and its table, and of each
- * entry of its table.
+ * than a reference to its table's next entry: every value of its members but its rosters, its table and its table of
+ * texts (served/texts.ts, which writes each text once by its own rule), and of each entry of its table.
  */
 const repeatedShapes = (json: unknown): ReadonlyArray<string> => {
 	if (!isRecord(json)) {
@@ -202,7 +202,9 @@ const repeatedShapes = (json: unknown): ReadonlyArray<string> => {
 	const counts = new Map<string, number>()
 	const values = [
 		...Arr.flatMap(Rec.toEntries(json), ([key, member]) =>
-			key === "rosters" || key === "shared" || key === "~" ? [] : servedValues(member)
+			key === "rosters" || key === "shared" || key === "texts" || key === "~"
+				? []
+				: servedValues(member)
 		),
 		...Arr.flatMap(entries, servedValues)
 	]

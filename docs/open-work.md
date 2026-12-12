@@ -614,6 +614,13 @@ relative to the repository root; engine paths are under `packages/engine/src/`.
 
 ### Served files and the live wire
 
+- **ALIAS-NUMBERING (pending-lanes 168).** Every relation and column alias a compile prints (`"r2578"`, `"c413"`) is
+  numbered by one compile-wide counter, so one composition printed into several statements reads differently in each,
+  and the served file's table of texts (`served/texts.ts`) must carry each use's aliases as hole fills: on qti-pie's
+  c2 Timeback reader file 38.1 MB of SQL becomes about 4 MB, where xz of the whole file is 0.55 MB. Numbering each
+  statement's aliases from its own counter, by the place each subtree takes, makes identical compositions identical
+  text, so the table shares them whole and the fills vanish; it moves every statement's bytes and every plan advice
+  naming an alias, so it waits for QTI's switch.
 - **SERVED-CODEGEN.** A login's served file (`served/<login>.json`) holds concrete SQL text (`Prepared<EmittedText>`,
   `CutText` fragments, the prologue, session and live statements, the plan advice) beside every role's runtime IRs
   (`DecoderForm`, `HostFill`, `ExprTable`, `WitnessData`, `ServedRefusals`, `ServedMatchers`, `RoleWire`,

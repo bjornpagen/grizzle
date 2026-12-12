@@ -131,8 +131,9 @@ export const aServedFileReadsBackEveryDrawnLoginsFileAsTheRuntimeReadsItAndNoMem
 			},
 			{
 				file: "packages/engine/src/served/json.ts",
-				original: `\t\t\tconst written = shareRepeated([new ServedWriter().record(members)], servedSharing)\n\t\t\tconst wire: RostersWire = Object.fromEntries(\n\t\t\t\tArray.from(rosters, ([roster, codes]) => [roster, rosterWire(codes)])\n\t\t\t)\n\t\t\tconst [root] = written.roots\n\t\t\treturn {\n\t\t\t\t...membersRecord(defined(root, "a served file's members")),`,
-				replacement: `\t\t\tconst written = shareRepeated([new ServedWriter().record(members)], { ...servedSharing, reference: (node) => node })\n\t\t\tconst wire: RostersWire = Object.fromEntries(\n\t\t\t\tArray.from(rosters, ([roster, codes]) => [roster, rosterWire(codes)])\n\t\t\t)\n\t\t\tconst [root] = written.roots\n\t\t\treturn {\n\t\t\t\t...membersRecord(defined(root, "a served file's members")),`,
+				original: "\t\t\tconst written = shareRepeated([root], servedSharing(texts))",
+				replacement:
+					"\t\t\tconst written = shareRepeated([root], { ...servedSharing(texts), reference: (node) => node })",
 				why: "Every repeated shape stands written at each place it repeats, its table entry referenced by none; each shape once fails."
 			},
 			{
@@ -216,8 +217,9 @@ export const aServedFileReadsBackEveryServedChangeSetAsTheRuntimeReadsItAndNoMem
 			},
 			{
 				file: "packages/engine/src/served/json.ts",
-				original: `\t\t\tconst written = shareRepeated([new ServedWriter().record(members)], servedSharing)\n\t\t\tconst wire: RostersWire = Object.fromEntries(\n\t\t\t\tArray.from(rosters, ([roster, codes]) => [roster, rosterWire(codes)])\n\t\t\t)\n\t\t\tconst [root] = written.roots\n\t\t\treturn {\n\t\t\t\t...membersRecord(defined(root, "a served file's members")),`,
-				replacement: `\t\t\tconst written = shareRepeated([new ServedWriter().record(members)], { ...servedSharing, reference: (node) => node })\n\t\t\tconst wire: RostersWire = Object.fromEntries(\n\t\t\t\tArray.from(rosters, ([roster, codes]) => [roster, rosterWire(codes)])\n\t\t\t)\n\t\t\tconst [root] = written.roots\n\t\t\treturn {\n\t\t\t\t...membersRecord(defined(root, "a served file's members")),`,
+				original: "\t\t\tconst written = shareRepeated([root], servedSharing(texts))",
+				replacement:
+					"\t\t\tconst written = shareRepeated([root], { ...servedSharing(texts), reference: (node) => node })",
 				why: "Every repeated shape stands written at each place it repeats, its table entry referenced by none; each shape once fails."
 			},
 			{
@@ -273,8 +275,9 @@ export const aServedFileReadsBackEveryVectorAServedChangeSetBindsBitForBitAsItWa
 		kills: [
 			{
 				file: "packages/engine/src/served/json.ts",
-				original: `\t\t\tconst written = shareRepeated([new ServedWriter().record(members)], servedSharing)\n\t\t\tconst wire: RostersWire = Object.fromEntries(\n\t\t\t\tArray.from(rosters, ([roster, codes]) => [roster, rosterWire(codes)])\n\t\t\t)\n\t\t\tconst [root] = written.roots\n\t\t\treturn {\n\t\t\t\t...membersRecord(defined(root, "a served file's members")),`,
-				replacement: `\t\t\tconst written = shareRepeated([new ServedWriter().record(members)], { ...servedSharing, reference: (node) => node })\n\t\t\tconst wire: RostersWire = Object.fromEntries(\n\t\t\t\tArray.from(rosters, ([roster, codes]) => [roster, rosterWire(codes)])\n\t\t\t)\n\t\t\tconst [root] = written.roots\n\t\t\treturn {\n\t\t\t\t...membersRecord(defined(root, "a served file's members")),`,
+				original: "\t\t\tconst written = shareRepeated([root], servedSharing(texts))",
+				replacement:
+					"\t\t\tconst written = shareRepeated([root], { ...servedSharing(texts), reference: (node) => node })",
 				why: "Every repeated shape stands written at each place it repeats, its table entry referenced by none; each shape once fails."
 			},
 			{
