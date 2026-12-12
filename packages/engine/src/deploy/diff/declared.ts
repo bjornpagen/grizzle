@@ -2065,7 +2065,7 @@ const withColumns = (
 		case "createConstant":
 		case "handOverFunction":
 		case "createRowType":
-		case "revokeConnect":
+		case "revokeLoginGrants":
 		case "adoptRole":
 		case "createImmutableGuardTrigger":
 		case "createTransitionTrigger":
@@ -2109,7 +2109,7 @@ const withRoles = (s: WholeStatement, roles: ReadonlyMap<string, string>): Whole
 		case "handOverFunction":
 			return { ...s, owner: role(s.owner) }
 		case "adoptRole":
-		case "revokeConnect":
+		case "revokeLoginGrants":
 			return { ...s, role: role(s.role) }
 		case "comment":
 			return s.on.kind === "ROLE" ? { ...s, on: { kind: "ROLE", name: role(s.on.name) } } : s

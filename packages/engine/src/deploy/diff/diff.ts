@@ -4213,12 +4213,12 @@ class Differ {
 		const drop = (kind: Dropped, d: Action): void => {
 			this.removal(dropOrder[kind], order, d)
 		}
-		/** A role's drop: a login's CONNECT on the database revoked (sql/ast.ts RevokeConnect), the end of every session
+		/** A role's drop: a login's grants on the database revoked (sql/ast.ts RevokeLoginGrants), the end of every session
 		 * that holds a temporary object of it, then its DROP ROLE, which PostgreSQL refuses (2BP01) while either stands
 		 * (sql/ast.ts EndHolders). */
 		const dropRole = (kind: Dropped, name: string, attributes: RoleAttributes): void => {
 			if (attributes.kind === "login") {
-				drop(kind, actionOf({ kind: "revokeConnect", role: name }))
+				drop(kind, actionOf({ kind: "revokeLoginGrants", role: name }))
 			}
 			drop(kind, actionOf({ kind: "endHolders", roles: [name] }))
 			drop(kind, actionOf({ kind: "drop", object: "ROLE", name, ifExists: false }))

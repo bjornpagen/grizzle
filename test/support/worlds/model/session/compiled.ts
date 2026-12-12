@@ -564,7 +564,7 @@ const statementRowSteps = (
 			throw new Error(
 				`the worlds model: ${file} declares a function, whose body is the application's text, none of grizzle's`
 			)
-		case "revokeConnect":
+		case "revokeLoginGrants":
 		case "adoptRole":
 		case "alterDefaultPrivileges":
 		case "alterDomain":

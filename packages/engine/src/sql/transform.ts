@@ -1693,7 +1693,7 @@ export class Transform {
 				const add = this.columnDefinition(s.add)
 				return name === s.name && add === s.add ? s : { ...s, name, add }
 			}
-			case "revokeConnect":
+			case "revokeLoginGrants":
 			case "adoptRole":
 			case "endHolders":
 				return s

@@ -176,8 +176,8 @@ export const migrateClosesTheDatabaseToPublicAndLetsEachLoginInAndDriftJudgesBot
 			},
 			{
 				file: "packages/engine/src/sql/catalog.ts",
-				original: '"GRANT CONNECT, TEMPORARY ON DATABASE %I TO %I"',
-				replacement: '"GRANT CONNECT ON DATABASE %I TO %I"',
+				original: 'export const loginDatabaseGrants = ["CONNECT", "TEMPORARY"] as const',
+				replacement: 'export const loginDatabaseGrants = ["CONNECT"] as const',
 				why: "A login holds no TEMPORARY: its session's first staged call is refused its stage (42501)."
 			},
 			{
