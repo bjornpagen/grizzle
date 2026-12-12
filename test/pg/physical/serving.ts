@@ -49,6 +49,7 @@ import type { LawEqualityKey, LawField, TheoryTable } from "#compiler/ir/law.ts"
 import { type IndexRequest } from "#compiler/ir/products.ts"
 import { noLive } from "#compiler/live/notify.ts"
 import type { KeyedTable } from "#compiler/physical/ddl/context.ts"
+import { ledgerRunColumn, ledgerRunTableName } from "#compiler/physical/ddl/ledger.ts"
 import { sessionsColumnIdentities, sessionsTableName } from "#compiler/physical/ddl/session.ts"
 import {
 	type IndexSet,
@@ -406,7 +407,7 @@ export const volumeState = (
 	loads: Arr.NonEmptyReadonlyArray<VolumeLoad>,
 	rows: number
 ): StateLoad => {
-	const every = Arr.append(loads, sessionsLoad)
+	const every = Arr.appendAll(loads, [sessionsLoad, runLoad])
 	return {
 		tables: Arr.map(every, (l) => tableSql(installed, l.relation)),
 		units: rows,
@@ -447,6 +448,16 @@ const sessionsLoad: VolumeLoad = {
 		[identifierOf(sessionsColumnIdentities[1]), "(g)::int8"],
 		[identifierOf(sessionsColumnIdentities[2]), sha256Uuid("'session:' || g")]
 	]
+}
+
+/**
+ * The ledger's run's rows of every load (physical/ddl/ledger.ts runDdl): every installation holds the table, whose key
+ * the snapshot guard probes at a Db's target, so each load fills it with one SHA-256 digest a row, as a run of
+ * compatible migrations does, and its request is probed at volume as every relation's is.
+ */
+const runLoad: VolumeLoad = {
+	relation: ledgerRunTableName,
+	fields: [[ledgerRunColumn, "pg_catalog.sha256(pg_catalog.convert_to('run:' || g, 'UTF8'))"]]
 }
 
 /**
