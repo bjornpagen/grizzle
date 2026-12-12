@@ -305,7 +305,8 @@ const observed = (
 				role,
 				b.programs[write.program],
 				write.program,
-				advice
+				advice,
+				"bound"
 			)
 			const { prologue: inPrologue, sent } = pastPrologue(write.program, executed)
 			judged.push({

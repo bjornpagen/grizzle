@@ -92,9 +92,11 @@ import {
 	type WFacts
 } from "#test/support/oracle/write/facts.ts"
 
+import { readingDifferences, rawState } from "#test/support/oracle/write/readings.ts"
 import {
 	applyWith,
 	draftedAlone,
+	stagingTarget,
 	type GroupState,
 	type OutcomeWitness,
 	type WriteOutcome,
@@ -104,6 +106,14 @@ import {
 	type Statistics,
 	type WriteTarget
 } from "#test/support/oracle/write/run.ts"
+import {
+	censusProblems,
+	emptiedProblems,
+	holdsEveryPair,
+	type InstallationStages,
+	type StagedRun,
+	stageCensus
+} from "#test/support/oracle/write/stages.ts"
 
 import {
 	columnOf,
@@ -267,6 +277,12 @@ export type WriteOracleFeature =
 	| "anchored deletion"
 	| "delete equal by a literal"
 	| "a member slot staged"
+	| "a call's inputs copied into stages"
+	| "a copied call refused"
+	| "a copied call refused for one fault"
+	| "a copied call refused for several faults"
+	| "a copied call on a Db whose last copied call did not commit"
+	| "a session holding a stage of every (heading, rank) pair"
 	| "a staged slot an exact deletion excepts"
 	| "a staged slot beside another slot of its heading"
 	| "two staged slots of one heading"
@@ -844,6 +860,30 @@ export const judgeWrite = (
 	return problems
 }
 
+/**
+ * How many faults a case's expected refusal admits: the laws its refusal may name, a domain's beside them, the
+ * parameters passed outside their fields; none where it applies. A refusal of one fault is one the two transports must
+ * name alike whatever its server's report names; of several, each transport may meet another first.
+ */
+const faultsOf = (expected: Expected): number => {
+	switch (expected.kind) {
+		case "rejected":
+			return expected.refusals.size
+		case "outsideDomain":
+			return expected.refusals.size + 1
+		case "unbound":
+			return expected.params.size
+		case "applied":
+		case "unorderable":
+		case "undigested":
+			return 0
+	}
+}
+
+/** Whether an application committed: an outcome of a flight whose COMMIT committed, accepted or unchanged. */
+const committed = (o: Result.Result<WriteOutcome, unknown>): boolean =>
+	Result.isSuccess(o) && (o.success.kind === "accepted" || o.success.kind === "unchanged")
+
 /** Whether two outcomes' counts agree, relation by relation. */
 const sameCounts = (a: AppliedOutcome["counts"], b: AppliedOutcome["counts"]): boolean =>
 	a.length === b.length &&
@@ -1297,6 +1337,8 @@ export const caseHeader = (rc: SettledCase): string =>
 export const runCase = (
 	t: WriteTarget,
 	rc: SettledCase,
+	stages: InstallationStages,
+	run: StagedRun,
 	note: Case<WriteOracleFeature>["note"]
 ): Effect.Effect<Ran, CaseFailed | CompileError | SqlError | TransactionRolledBack, Substrate> =>
 	Effect.gen(function* () {
@@ -1392,13 +1434,97 @@ export const runCase = (
 				)
 				return {
 					outcome: applied.outcome,
+					copies: applied.copies,
+					temp: applied.temp,
 					problems: Arr.isReadonlyArrayNonEmpty(judged)
 						? [...judged, `${artifact} outcome: ${printOutcome(applied.outcome)}`]
 						: []
 				}
 			})
 		const optimized = yield* applyArtifact("optimized")
+		const bound = yield* rawState(t, group)
+		const afterBound = yield* stageCensus
+		if (committed(optimized.outcome)) {
+			for (const p of emptiedProblems(afterBound)) {
+				problems.push(`optimized, bound: ${p}`)
+			}
+		}
+		yield* resetGroup(t, group, facts)
+		const staged = yield* applyWith(
+			stagingTarget(t),
+			entry.success.entry,
+			changes,
+			params,
+			perturbation
+		)
+		const stagedState = yield* readGroup(t, group)
+		const stagedRaw = yield* rawState(t, group)
+		const after = yield* stageCensus
+		const stagedProblems = [
+			...staged.flightProblems,
+			...judgeWrite(group, c, expected, staged.outcome, stagedState),
+			...readingDifferences(
+				["bound", { outcome: optimized.outcome, state: bound }],
+				["staged", { outcome: staged.outcome, state: stagedRaw }]
+			),
+			...censusProblems(stages, run.ledger, after),
+			...(committed(staged.outcome) ? emptiedProblems(after) : [])
+		]
+		for (const p of stagedProblems) {
+			problems.push(`optimized, staged: ${p}`)
+		}
+		if (stagedProblems.length > 0) {
+			problems.push(`optimized, staged outcome: ${printOutcome(staged.outcome)}`)
+		}
+		noteIf(staged.copies > 0, "a call's inputs copied into stages")
+		if (staged.copies > 0 && !committed(staged.outcome)) {
+			note(
+				faultsOf(expected) === 1
+					? "a copied call refused for one fault"
+					: "a copied call refused for several faults"
+			)
+		}
+		noteIf(
+			staged.copies > 0 && run.uncommitted,
+			"a copied call on a Db whose last copied call did not commit"
+		)
+		run.uncommitted = staged.copies > 0 && !committed(staged.outcome)
+		noteIf(holdsEveryPair(stages, after), "a session holding a stage of every (heading, rank) pair")
+		noteIf(
+			staged.copies > 0 &&
+				Result.isSuccess(staged.outcome) &&
+				staged.outcome.success.kind === "invariant-rejected",
+			"a copied call refused"
+		)
 		const conservative = yield* applyArtifact("conservative")
+		const afterConservative = yield* stageCensus
+		if (committed(conservative.outcome)) {
+			for (const p of emptiedProblems(afterConservative)) {
+				problems.push(`conservative: ${p}`)
+			}
+		}
+		/**
+		 * A flight that stages nothing touches no temporary schema: no COPY, and no statement naming pg_temp, so its
+		 * COMMIT truncates no session's stage (PostgreSQL skips ON COMMIT DELETE ROWS for a transaction that accessed no
+		 * temporary relation, tablecmds.c PreCommit_on_commit_actions).
+		 */
+		const unstaged = [
+			["optimized, bound", optimized],
+			["conservative", conservative]
+		] as const
+		for (const [reading, applied] of unstaged) {
+			if (applied.copies > 0) {
+				problems.push(
+					`${reading}: ${applied.copies} COPYs under the transport in force, which carries the case's inputs as Bind arrays`
+				)
+			}
+			for (const sql of applied.temp) {
+				problems.push(`${reading}: a flight that stages nothing names pg_temp: ${sql}`)
+			}
+		}
+		if (staged.flights > 0 && program.artifact.stages.length > 0 && staged.copies === 0) {
+			problems.push("optimized, staged: a flight of a write that reads a stage sent no COPY")
+		}
 		appendAll(problems, optimized.problems)
 		appendAll(problems, conservative.problems)
 		appendAll(
@@ -1426,6 +1552,14 @@ export const runCase = (
 		]
 		for (const p of againProblems) {
 			problems.push(`${readAgain}: ${p}`)
+		}
+		/** The census again once every reading of the case ran, so no stage a later reading made or dropped goes unseen. */
+		const ended = yield* stageCensus
+		for (const p of [
+			...censusProblems(stages, run.ledger, ended),
+			...(committed(again.outcome) ? emptiedProblems(ended) : [])
+		]) {
+			problems.push(`after every reading: ${p}`)
 		}
 		if (againProblems.length > 0) {
 			problems.push(`${readAgain} outcome: ${printOutcome(again.outcome)}`)

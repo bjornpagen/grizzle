@@ -11,7 +11,11 @@
  * own draws, so they replay and shrink with it, a failing run shrinking its schema and dropping its cases down to the
  * one that fails.
  *
- * - Property: every generated write's outcome, counts, refusal and stored state agree three ways.
+ * - Property: every generated write's outcome, counts, refusal and stored state agree three ways; and the optimized
+ *   program applied again with every relation input copied into its session's stage (runtime/write/transport.ts
+ *   narrowed) gives exactly the Bind reading's outcome, failure and stored cells (harness.ts runCase, readings.ts),
+ *   a flight that stages nothing sends no COPY and names no pg_temp, every session holds a stage of the installation's
+ *   (heading, rank) pairs only, each made once, and no stage holds a byte after a flight that committed (stages.ts).
  * - Oracle: a second implementation, the brute-force add-wins transition, and a differential against the conservative
  *   realization.
  * - Situations: writeSituations (index.ts), each a witness case must reach.
@@ -21,7 +25,8 @@
  *   fact kept in the Z-set (core/zset.ts), which leave a later stratum's removal of an earlier addition, or a fact
  *   removed and re-added in one stratum, added, and two orderings of the scheduler; and
  *   lane CATCH's kill from the mutation tester's old oracle subset: the checker never finding the match of a bind map
- *   whose variables are all bound.
+ *   whose variables are all bound; and lane COPY-PROOF's: a session that never empties the stages of a flight that did
+ *   not commit, inputs of one heading unranked into one stage, and a transport that stages every call.
  *
  * The four old suites were one property under four labels, each a floor stream of its own: the runner's own streams
  * and its budget replace them. Their two kept cases (suite 1's) drew their schemas' resolution mid-case, from tapes
@@ -200,6 +205,24 @@ export const writeOracle = property.explore(perturbedRunGen, {
 		}
 	],
 	kills: [
+		{
+			file: "packages/grizzle/src/adapter/wire/session.ts",
+			original: '\t\t\t\tsteps.push({ _tag: "empty", stage })\n',
+			replacement: "",
+			why: "A session leaves the stages a flight that did not commit filled holding its rows, dead, until a later staged flight commits: the planted scoped merge's bound reading, run on that session after a refused staged call, commits and finds a stage of 8192 bytes, where every committed flight leaves every stage empty (lane COPY-PROOF, stages.ts emptiedProblems)."
+		},
+		{
+			file: "packages/engine/src/write/program/stages.ts",
+			original: "\t\t\tranks.set(heading, k + 1)\n",
+			replacement: "\t\t\tranks.set(heading, k)\n",
+			why: "Inputs of one heading in one write are no longer ranked, so they share one stage name: the census counts the installation's 8 (heading, rank) pairs in 6 names (lane COPY-PROOF, stages.ts censusProblems)."
+		},
+		{
+			file: "packages/engine/src/runtime/write/transport.ts",
+			original: '\t\treturn flight > transport.#flightBytes ? "staged" : "bound"\n',
+			replacement: '\t\treturn "staged"\n',
+			why: "Every call stages its inputs whatever its size, so the Bind reading under the transport in force sends COPYs and statements naming pg_temp, which a flight that stages nothing never does (lane COPY-PROOF, harness.ts runCase)."
+		},
 		{
 			file: "packages/engine/src/sql/build.ts",
 			original: '\tfirstNonNull([arrayAggregate(value, order), lit.text("{}", array)])',
