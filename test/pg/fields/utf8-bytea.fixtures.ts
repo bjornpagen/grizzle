@@ -12,6 +12,7 @@ import { Bytes, Text } from "#compiler/public/compute.ts"
 import { bytea, int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { relation, schema } from "#compiler/public/schema.ts"
+import type { bodyWidths } from "#test/pg/fields/utf8-bytea.dictionary.ts"
 import { fixtureTemplate } from "#test/support/pg/reads/support.ts"
 import { jsMatcher } from "#test/support/regex.ts"
 import { patternOver } from "#test/support/unit/text/generators.ts"
@@ -57,6 +58,94 @@ export const utf8Template = fixtureTemplate(import.meta, Docs, utf8Install)
 
 /** The UTF-8 bytes of a JavaScript string of Unicode scalars. */
 const encoded = (text: string): Uint8Array<ArrayBuffer> => new TextEncoder().encode(text)
+
+/**
+ * The most bytes a Timeback metadata or source body holds, qti-pie's maxBodyBytes (packages/timeback/src/source-bound.ts):
+ * 50 MiB, the largest request body upstream accepted, which qti-pie stores as the UTF-8 bytes the call sent
+ * (bytea.utf8), never as an NFC text, so a body reads back as the bytes it was sent in.
+ */
+export const metadataBodyBytes = 52_428_800
+
+/** A metadata body: its id and its UTF-8 bytes, of at most metadataBodyBytes. */
+export const Body = relation("Body", { id: int4, body: bytea.utf8(metadataBodyBytes) }, ["id"])
+
+export const Bodies = schema("Utf8Bodies", [Body], [])
+
+/** The workload: bodies written with the facts each call gives, every body read back, and the bodies a source matches. */
+const bodiesPrograms = Object.freeze({
+	store: ChangeSet.empty(Bodies).insert(Body, []),
+	bodies: query(Bodies).rule((r) => {
+		const { id, body } = v(Body, "body")
+		return r.match(Body, { id, body }).find({ id, body })
+	}),
+	found: query(Bodies).rule((r) => {
+		const { id, body } = v(Body, "body")
+		return r
+			.match(Body, { id, body })
+			.where(Text.matches(Bytes.utf8Text(body), Text.patternParam("q", "isu")))
+			.find({ id })
+	})
+})
+
+/** How the metadata-bound fixture is installed: its label and the programs its login's workload holds. */
+export const bodiesInstall = Object.freeze({ label: "utf8_bodies", programs: bodiesPrograms })
+
+/** Bodies installed as `grizzle generate` drafts it, once per member: the template every case clones. */
+export const bodiesTemplate = fixtureTemplate(import.meta, Bodies, bodiesInstall)
+
+/**
+ * The letter a body of each width is filled with, of that many UTF-8 bytes, and its upper case, which a source states,
+ * so a match reads the width's bytes decoded and folded: q, e acute, Greek alpha with psili, Deseret long i.
+ */
+const widthLetters: Readonly<
+	Record<BodyWidth, { readonly lower: string; readonly upper: string }>
+> = {
+	"one byte": { lower: "q", upper: "Q" },
+	"two bytes": { lower: "\u00e9", upper: "\u00c9" },
+	"three bytes": { lower: "\u1f00", upper: "\u1f08" },
+	"four bytes": { lower: "\u{10428}", upper: "\u{10400}" }
+}
+
+/** A body's first characters: e and a combining acute, in no NFC, so a body reads back as sent, never normalized. */
+const bodyHead = "e\u0301"
+
+/** The text a full body ends in, in lower case, after the width's letter: the sources match it by case folding alone. */
+const bodyNeedle = "metaend7"
+
+/**
+ * The sources a body of `width` is matched by, each with whether its text holds a match: its last letter and the needle
+ * in upper case (held), the same with the needle's last character changed (not held), and its decomposed head at the
+ * text's start, upper case (held), so a match reads the whole text decoded, from its first byte to its last.
+ */
+export const bodySources = (
+	width: BodyWidth
+): ReadonlyArray<{ readonly source: string; readonly held: boolean }> => [
+	{ source: `${widthLetters[width].upper}METAEND7`, held: true },
+	{ source: `${widthLetters[width].upper}METAEND8`, held: false },
+	{ source: "^E\u0301", held: true }
+]
+
+/**
+ * A body of exactly metadataBodyBytes bytes: its decomposed head, ASCII x up to a whole number of the width's letters,
+ * the letter as often as fits, then the needle, so the needle's match ends at the bound's last byte.
+ */
+export const metadataBody = (width: BodyWidth): Uint8Array<ArrayBuffer> => {
+	const letter = widthLetters[width].lower
+	const letterBytes = encoded(letter).length
+	const room = metadataBodyBytes - encoded(bodyHead).length - bodyNeedle.length
+	const count = Math.floor(room / letterBytes)
+	return encoded(
+		`${bodyHead}${"x".repeat(room - count * letterBytes)}${letter.repeat(count)}${bodyNeedle}`
+	)
+}
+
+/** A body one byte past the bound: the bound's body and one more ASCII byte. */
+export const pastTheBound = (body: Uint8Array): Uint8Array<ArrayBuffer> => {
+	const past = new Uint8Array(body.length + 1)
+	past.set(body, 0)
+	past[body.length] = 0x78
+	return past
+}
 
 /**
  * The scalars where UTF-8 turns: each length's least and greatest (U+0001, U+007F, U+0080, U+07FF, U+0800, U+FFFF,

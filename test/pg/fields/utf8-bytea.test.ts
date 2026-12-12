@@ -14,21 +14,39 @@
  *   Text.patternParam("q", "isu"))` delivers exactly the documents whose text ECMAScript's RegExp under isu finds a
  *   match in, with no guard on the text's bytes: the body's bound proves them within PostgreSQL's regex bound. Oracle:
  *   ECMAScript's RegExp (test/support/regex.ts jsMatcher), over the text TextDecoder reads of the bytes.
+ * - Metadata bound: a body of exactly qti-pie's maxBodyBytes (52,428,800 bytes, 50 MiB), headed by a decomposed e
+ *   acute in no NFC and filled with a letter of each UTF-8 width, is stored through a served write and reads back as the
+ *   bytes sent; the served read Text.matches over its decode matches, under case folding, a source of its last letter
+ *   and the needle ending at its last byte, refuses one it holds no match of, and matches its head at the text's start,
+ *   exactly where PostgreSQL's `convert_from(x, 'UTF8') ~* source` over the stored row does; one byte more is refused
+ *   before any SQL as byteaBound, and by the column's CHECK (23514) from a direct writer. Oracle: PostgreSQL's
+ *   octet_length and sha256 of the stored row against WebCrypto's of the bytes sent, and its ~* over its decode.
  */
 
 import { assert, assertVariant, defined, unorderedEqual } from "@bjornpagen/testing/assert"
+import { word } from "@bjornpagen/testing/dictionary"
 import type { Reached } from "@bjornpagen/testing/features"
+import { finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Formatter, Layer, Result } from "effect"
+import { Array as Arr, Effect, Formatter, Layer, Option, Result } from "effect"
+import { Digest } from "effect/crypto"
 import { Db } from "#adapter/public/db.ts"
 import { identifierOf, identity } from "#compiler/core/identity.ts"
 import { sqlstates } from "#compiler/core/sqlstate.ts"
 import { refinedBytes } from "#compiler/scalar/values/bytes.ts"
+import { firstDifference } from "#test/pg/fields/bytes.fixtures.ts"
+import { bodyWidths } from "#test/pg/fields/utf8-bytea.dictionary.ts"
 import {
 	type AgreementCase,
 	type AgreementFeature,
 	admittedSource,
 	agreementCaseGen,
+	Bodies,
+	Body,
+	type BodyWidth,
+	bodiesInstall,
+	bodiesTemplate,
+	bodySources,
 	bodyBytes,
 	bodyOf,
 	stampBytes,
@@ -38,6 +56,9 @@ import {
 	type MatchFeature,
 	matchCaseGen,
 	matchedTexts,
+	metadataBody,
+	metadataBodyBytes,
+	pastTheBound,
 	utf8Install,
 	utf8Template
 } from "#test/pg/fields/utf8-bytea.fixtures.ts"
@@ -309,6 +330,133 @@ export const aServedReadMatchesTheTextUtf8BytesSpellAsECMAScriptUnderIsuMatchesI
 				original: 'call("convert_from", [x, lit.text("UTF8", types.text)])',
 				replacement: 'call("encode", [x, lit.text("escape", types.text)])',
 				why: "The text is read as the bytes' escape form, not their UTF-8: a text past ASCII spells octal escapes, which the source's letters do not match."
+			}
+		]
+	})
+
+/**
+ * A body of the metadata bound, of each width's letters, stores through a served write and reads back as the bytes sent,
+ * a served match over its decode is PostgreSQL's ~* over the stored row, and one byte more is refused, on the host as
+ * byteaBound and by the column's CHECK.
+ */
+export const aBodyOfTheMetadataBoundStoresReadsBackAndMatchesAsPostgresqlMatchesItsDecode =
+	property.exhaust(finite(word(bodyWidths)), {
+		box: "one body of exactly metadataBodyBytes for each UTF-8 width (utf8-bytea.fixtures.ts metadataBody), and the same body one byte longer",
+		needs: { fixture: Substrate.fresh(bodiesTemplate) },
+		situations: bodyWidths satisfies ReadonlyArray<Reached<BodyWidth>>,
+		check:
+			({ fixture }, c: Case<BodyWidth>) =>
+			(width: BodyWidth) =>
+				Effect.flatMap(fixture, (taken) =>
+					Effect.gen(function* () {
+						const o = yield* openedIn(Bodies, {}, bodiesInstall, taken)
+						const s = yield* Substrate
+						const names = namesOf(o.installed)
+						const owner = yield* s.session({ ...ownerSession(), label: "utf8 body oracle" })
+						const body = metadataBody(width)
+						assert.equal(body.length, metadataBodyBytes, `the ${width} body is the bound's bytes`)
+						const sent = Uint8Array.from(body)
+						const digest = yield* Effect.flatMap(Digest.Digest, (d) =>
+							d.digestHex(Digest.sha256, sent)
+						).pipe(Effect.provide(Digest.layerWebCrypto))
+						const id = names.column(Body, "id")
+						const column = names.column(Body, "body")
+						const matchedBy = (source: string) =>
+							Effect.map(
+								owner.values(
+									`SELECT (pg_catalog.convert_from(${column}, 'UTF8') OPERATOR(pg_catalog.~*) $1)::text FROM ${names.table(Body)} WHERE ${id} = 1`,
+									[source]
+								),
+								(rows) =>
+									defined(defined(rows[0], "the stored body's row")[0], "its verdict") === "true"
+							)
+						yield* Effect.gen(function* () {
+							const db = yield* Db.open(o.served.login.roles.app, {})
+							const written = yield* db.workload.store
+								.once({ params: {}, facts: { insert: { Body: [{ id: 1, body }] } } })
+								.pipe(writeAnswerOf)
+							assert.equal(written._tag, "accepted", `a ${width} body of the bound is written`)
+							const past = yield* db.workload.store
+								.once({
+									params: {},
+									facts: { insert: { Body: [{ id: 2, body: pastTheBound(sent) }] } }
+								})
+								.pipe(writeAnswerOf, Effect.result)
+							if (Result.isSuccess(past)) {
+								return assert.fail(`a ${width} body one byte past the bound is refused`)
+							}
+							assertVariant(past.failure, "_tag", "input", "refused as input")
+							assertVariant(past.failure.reason, "_tag", "encoding", "an encoding's refusal")
+							assert.equal(past.failure.reason.fault, "byteaBound", "past the bound: byteaBound")
+							const read = yield* listedRows(db.workload.bodies.once())
+							assert.equal(read.length, 1, `the one ${width} body stored`)
+							const row = defined(read[0], `the ${width} body read back`)
+							assert.equal(row.id, 1, "the body written")
+							const differs = firstDifference(row.body, sent)
+							assert.ok(
+								Option.isNone(differs),
+								`the ${width} body reads back as the bytes sent: first difference at ${Formatter.format(differs)}`
+							)
+							const stored = yield* owner.values(
+								`SELECT pg_catalog.octet_length(${column})::text, pg_catalog.encode(pg_catalog.sha256(${column}), 'hex') FROM ${names.table(Body)} WHERE ${id} = 1`,
+								[]
+							)
+							assert.deepEqual(
+								stored,
+								[[String(metadataBodyBytes), digest]],
+								`PostgreSQL stores the ${width} body's bytes as sent`
+							)
+							for (const { source, held } of bodySources(width)) {
+								const found = yield* listedRows(
+									db.workload.found.once({ params: { q: source }, facts: {} })
+								)
+								const oracle = yield* matchedBy(source)
+								assert.equal(oracle, held, `PostgreSQL's ~* of /${source}/ over the ${width} body`)
+								unorderedEqual(
+									found,
+									oracle ? [bareRecord({ id: 1 })] : [],
+									`a served match of /${source}/ over the ${width} body is PostgreSQL's`
+								)
+							}
+							const direct = yield* Effect.result(
+								owner.values(
+									`INSERT INTO ${names.table(Body)} (${id}, ${column}) VALUES (3, pg_catalog.decode($1::text, 'hex'))`,
+									[Buffer.from(pastTheBound(sent)).toString("hex")]
+								)
+							)
+							assert.equal(
+								Result.isFailure(direct) ? pgErrorFields(direct.failure)?.code : undefined,
+								sqlstates.checkViolation,
+								`the column's CHECK refuses a direct writer's ${width} body one byte past the bound`
+							)
+							c.note(width)
+						}).pipe(
+							(inner) =>
+								o.served.layer.pipe(
+									Layer.build,
+									Effect.flatMap((context) => Effect.provideContext(inner, context))
+								),
+							Effect.scoped
+						)
+					}).pipe(Effect.scoped, Effect.provideService(Substrate, taken.substrate))
+				).pipe(bounded),
+		oracle: {
+			kind: "postgresql",
+			name: "the stored row's octet_length and sha256, convert_from(x, 'UTF8') ~* source over it, and the column's CHECK"
+		},
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/core/errors.ts",
+				original: "export const utf8ByteaMaxBytes = Math.floor(regexTextMaxBytes / 2)",
+				replacement: "export const utf8ByteaMaxBytes = Math.floor(regexTextMaxBytes / 8)",
+				why: "A UTF-8 bytea's bound is taken a quarter as wide as encode's and ~'s allow: bytea.utf8 of the metadata bound, 52,428,800 bytes, is refused at compile, so qti-pie's body column cannot be declared."
+			},
+			{
+				file: "packages/engine/src/lower/conservative/expr/ops.ts",
+				original: 'call("convert_from", [x, lit.text("UTF8", types.text)])',
+				replacement: 'call("convert_from", [x, lit.text("LATIN1", types.text)])',
+				why: "The body is decoded as Latin-1: each letter past ASCII reads as two to four Latin-1 characters, which the source's upper-case letter does not match."
 			}
 		]
 	})
