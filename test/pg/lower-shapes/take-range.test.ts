@@ -64,9 +64,8 @@ export const aTakeOfARangeItsOrderDoesNotLeadSeeksTheRangeWithinThePageLaw = pro
 		kills: [
 			{
 				file: "packages/engine/src/sql/bind.ts",
-				original:
-					"\t\t\treturn index === undefined || c0 === undefined || !walksFrom(index, ranged)\n",
-				replacement: "\t\t\treturn index === undefined || c0 === undefined\n",
+				original: "\t\t\t\t!(walksFrom(index.boundary, ranged) || order.walksPast)\n",
+				replacement: "\t\t\t\tfalse\n",
 				why: "A take walks its order's index whatever key its range bounds: over an empty range of 2,000 items its Index Only Scan of Item using the (aisle, price, id) index reads 12 pages, past 4, its condition on id a skip scan's past the order's columns, which bounds no start."
 			}
 		]

@@ -2072,8 +2072,8 @@ interface OrderedIndex {
 }
 
 /**
- * Whether a walk through `index` (`orderedIndex`) starts at `ranged`, the key the read ranges (Binder `#oneAccess`):
- * none, or its boundary (OrderedIndex `boundary`), which the range then bounds as an index
+ * Whether a walk whose boundary is `boundary` (OrderedIndex `boundary`) starts at `ranged`, the key the read ranges
+ * (Binder `#oneAccess`): none, or its boundary, which the range then bounds as an index
  * condition, so the walk starts at the range's first entry and stops once k rows are out, 2 × (h + k) pages. A range of
  * any other key bounds no start: PostgreSQL 19 reads it by a skip scan (nbtpreprocesskeys.c, a skip array of each
  * column before it), a descent for each distinct value of those columns until k rows are out, or as a filter of each
@@ -2082,10 +2082,11 @@ interface OrderedIndex {
  * and sorts the M rows it matches instead, 2 × (h + M) pages, the bound of a scan that returns them, wide or
  * selective. Its ceiling is M, not k, past h + k where the range is wide and the take small: no one index of the read
  * both bounds its range and orders it, so none reaches h + k for both, the walk's pages h + k or the whole index, the
- * seek's h + M.
+ * seek's h + M. A page's read walks past such a range all the same (`pageWalksPast`), fenced from it: its windows
+ * together read each entry of the walk once, where a seek of the range reads its M rows for every window.
  */
-const walksFrom = (index: OrderedIndex, ranged: RangedKey | undefined): boolean =>
-	ranged === undefined || (ranged.kind !== "suffix" && ranged.column === index.boundary)
+const walksFrom = (boundary: string | undefined, ranged: RangedKey | undefined): boolean =>
+	ranged === undefined || (ranged.kind !== "suffix" && ranged.column === boundary)
 
 /** The request of an ordered read of `table` through `index`, a B-tree's, its fixed columns ascending, then its order. */
 const orderedRequest = (
@@ -2490,7 +2491,32 @@ interface OrderIntent {
 	readonly leads: boolean
 	/** The count each seek of the read's split takes where the level's rows are the read's alone (`seekTake`). */
 	readonly take: Expr | undefined
+	/**
+	 * Whether the read walks its order's index past a key its conditions range that its walk does not start at
+	 * (`pageWalksPast`, `walksFrom`): a page's, fenced from that range (Binder `tableEntry`).
+	 */
+	readonly walksPast: boolean
 }
+
+/**
+ * Whether a page's read of `written`, a level of one read whose rows are its own (OrderIntent `take`, `seekTake`), walks
+ * its order's index past a range of a key its walk does not start at (`walksFrom`), every item of its ORDER BY the read's
+ * own (`seekOrders`, the read's columns and values its enclosing levels `enclosing` fix). A page is read window after
+ * window, each past the last's anchor: walked, the windows of a range of n entries of its order's index read each entry
+ * once among them, the range a filter of each, h + n pages for every window together, where a seek of the range reads
+ * its M rows and sorts them for every window, M pages each, M²/k for the M rows read k at a time. So the read is a
+ * fenced walk (Binder `tableEntry`), its range and its take above the fence, which no other index of the read serves.
+ * A take of k rows is read once, and seeks its range (`walksFrom`).
+ */
+const pageWalksPast = (
+	order: OrderIntent,
+	written: string,
+	enclosing: (a: string) => boolean
+): boolean =>
+	order.tag.kind === "ordered" &&
+	order.tag.use === "page seek" &&
+	order.take !== undefined &&
+	order.orderBy.every((item) => seekOrders(item, (a) => a === written || enclosing(a)))
 
 /**
  * The count each seek of a level's split read takes (OrderIntent `take`, Binder `tableEntry`): the level's LIMIT
@@ -3188,7 +3214,9 @@ const orderedOf = (
 				order.leads
 			)
 			const [c0, ...cs] = index?.order ?? []
-			return index === undefined || c0 === undefined || !walksFrom(index, ranged)
+			return index === undefined ||
+				c0 === undefined ||
+				!(walksFrom(index.boundary, ranged) || order.walksPast)
 				? undefined
 				: {
 						kind: "ordered",
@@ -6247,6 +6275,14 @@ class Binder {
 	 * levels its body makes (Binder `#world`): the rows a derived table after it is judged by (`#rows`).
 	 */
 	readonly #ownRows = new Map<Alias, EntryRows>()
+	/** The reads bound as a fenced walk (Binder `tableEntry`), by their aliases. */
+	readonly #walks = new Set<Alias>()
+	/**
+	 * The body of each fenced walk's own level (Binder `tableEntry`), by the index order its reader's LIMIT states of it
+	 * (sql/ast.ts AccessTag): the order its level reads its one read in, which its query states by its ORDER BY alone,
+	 * every row of it read, its LIMIT its reader's.
+	 */
+	readonly #walkTags = new WeakMap<OperandBody, AccessTag>()
 	/**
 	 * The type each bound column reference is typed at as written, by its new alias and column (`boundKey`), recorded as
 	 * the renamer reads it (SublinkBinding `renamed`): the statement's typing names its written aliases, and a level's
@@ -6781,12 +6817,22 @@ class Binder {
 		 * (analysis/theory/navigate.ts oneWitness) is such a take: Unmoved's upkeep read every shown item of the session
 		 * once its order was cut away, 23 rows where 7 bound it.
 		 */
-		const access = limit.kind === "count" && limit.count.kind === "access" ? limit.count : undefined
+		const walked = this.#walkTags.get(b)
+		const access: { readonly tag: AccessTag; readonly take: Expr | undefined } | undefined =
+			limit.kind === "count" && limit.count.kind === "access"
+				? { tag: limit.count.access, take: limit.count.expr }
+				: walked === undefined
+					? undefined
+					: { tag: walked, take: undefined }
 		const taken =
 			text.kind !== "core"
 				? undefined
-				: access?.access.kind === "ordered"
-					? takenThrough(text, stated.orderBy, oneRowLimit(access.expr))
+				: access?.tag.kind === "ordered"
+					? takenThrough(
+							text,
+							stated.orderBy,
+							access.take !== undefined && oneRowLimit(access.take)
+						)
 					: limit.kind === "count" && stated.orderBy.length === 0 && oneRowLimit(limit.count)
 						? takenThrough(text, stated.orderBy, true)
 						: undefined
@@ -6794,7 +6840,11 @@ class Binder {
 		const tail: Tail =
 			access === undefined
 				? stated
-				: { ...stated, orderBy, limit: { kind: "count", count: access.expr } }
+				: {
+						...stated,
+						orderBy,
+						limit: access.take === undefined ? stated.limit : { kind: "count", count: access.take }
+					}
 		const tailUnder = (under: Env): Tail => {
 			const rename = this.renamer(under)
 			return {
@@ -6813,16 +6863,23 @@ class Binder {
 					access === undefined
 						? undefined
 						: {
-								tag: access.access,
+								tag: access.tag,
 								orderBy,
 								leads: folded.distinct === false,
-								take: seekTake(folded, access.expr, stated.offset)
+								take:
+									access.take === undefined
+										? undefined
+										: seekTake(folded, access.take, stated.offset),
+								walksPast: false
 							}
 				)
 				const under = tailUnder(bound.env)
 				return {
 					body: bound.core,
-					tail: { ...under, orderBy: [...bound.leading, ...under.orderBy] },
+					tail: {
+						...under,
+						orderBy: bound.walked ? [] : [...bound.leading, ...under.orderBy]
+					},
 					items: bound.items
 				}
 			}
@@ -7050,6 +7107,11 @@ class Binder {
 		readonly items: ReadonlyArray<PlanItem<AccessIndexRequest>>
 		/** The items its ORDER BY states first: its ordered read's leading columns (LevelAccess `ordered`). */
 		readonly leading: ReadonlyArray<OrderItem>
+		/**
+		 * Whether its one entry is a fenced walk (Binder `tableEntry`, `#walks`), which delivers its rows in its ORDER BY's
+		 * order, so the level states none of its own.
+		 */
+		readonly walked: boolean
 	} {
 		const depth = env.depth + 1
 		/**
@@ -7129,6 +7191,7 @@ class Binder {
 		}
 		const items = bound.map((b) => b.item)
 		const first = bound[0]?.source
+		const walked = bound.length === 1 && bound.some((b) => this.#walks.has(b.item.alias))
 		const leading =
 			first?.kind === "read" && first.access.kind === "ordered"
 				? first.access.leading.map((column): OrderItem => asc(col(first.alias, column)))
@@ -7138,7 +7201,8 @@ class Binder {
 				core: { ...frame, distinct: false, rows: c.rows, targets: rename.targets(c.targets) },
 				env: here,
 				items,
-				leading
+				leading,
+				walked
 			}
 		}
 		const [t0, ...ts] = rename.targets(c.targets)
@@ -7146,7 +7210,13 @@ class Binder {
 			return defect("a DISTINCT core of a target at least")
 		}
 		const distinct = c.distinct === true ? true : { on: rename.nonEmptyExprs(c.distinct.on) }
-		return { core: { ...frame, distinct, targets: [t0, ...ts] }, env: here, items, leading }
+		return {
+			core: { ...frame, distinct, targets: [t0, ...ts] },
+			env: here,
+			items,
+			leading,
+			walked
+		}
 	}
 
 	/**
@@ -7924,7 +7994,34 @@ class Binder {
 				stated.flat().some((c) => c !== shaping.conjunct && qualifiersOf(c).has(written))
 					? shaping.conjunct
 					: undefined
-			return { access, shaping, points, split, apart }
+			/**
+			 * A page's walk past a range of a key it does not start at (`pageWalksPast`): a level of its own, a derived
+			 * table under the read's alias whose conditions are the walk's alone, its equalities and the bounds of where it
+			 * starts (`walkBounds`), its rows every one in the level's order, read in it (`#walkTags`) under a barrier fence
+			 * (OFFSET 0, which a level of any scope states here), its level's other conjuncts, the range among them, and its
+			 * LIMIT above it. PostgreSQL pulls no such query up (prepjointree.c is_simple_subquery) and pushes none of them
+			 * past its OFFSET (allpaths.c subquery_is_pushdown_safe), so no index of the range serves the read, and its plan
+			 * asks the share of the walk's rows its reader's LIMIT asks (allpaths.c set_subquery_pathlist), its reader stating no ORDER BY
+			 * of its own (Binder `core` `walked`), which would plan the walk for every row: the walk is the cheaper read of
+			 * that share wherever the index's entries cost less than the heap's pages. Under the level's LIMIT the walk
+			 * stops once k rows pass the range, each entry it passes read by this window alone, the next starting past its
+			 * anchor.
+			 */
+			const walk =
+				table !== undefined &&
+				intent !== undefined &&
+				shaping.kind === "ordered" &&
+				pageWalksPast(intent, written, enclosing) &&
+				!walksFrom(shaping.boundary, ownRange?.key)
+					? {
+							order: intent,
+							conjuncts: [
+								...shaping.eq.map((b) => b.conjunct),
+								...walkBounds(table, written, shaping, stated.flat(), enclosing)
+							]
+						}
+					: undefined
+			return { access, shaping, points, split, apart, walk }
 		}
 		/**
 		 * The read as its level's index order reaches it (`reach`), but where that is a walk no condition of its read
@@ -7941,7 +8038,7 @@ class Binder {
 		 * page's seek walks.
 		 */
 		const ordered = reach(order)
-		const { access, shaping, points, split, apart } =
+		const { access, shaping, points, split, apart, walk } =
 			table !== undefined &&
 			ordered.split === undefined &&
 			unboundedWalk(table, written, ordered.access, pools.flat(), enclosing) &&
@@ -7954,6 +8051,36 @@ class Binder {
 		}
 		if (split !== undefined) {
 			return splitRead(split)
+		}
+		if (walk !== undefined) {
+			for (const c of walk.conjuncts) {
+				take(c)
+			}
+			this.#walks.add(alias)
+			const [t0, ...ts] = delivers.map((c) => targetAs(col(written, c), c))
+			const walkCore = core(
+				t0 === undefined ? [targetAs(lit.int(1, types.integer), "one")] : [t0, ...ts],
+				[{ ...source }],
+				walk.conjuncts
+			)
+			this.#walkTags.set(walkCore, walk.order.tag)
+			const walked: OperandSelect = {
+				...operandSelect(walkCore),
+				orderBy: walk.order.orderBy,
+				fence: "barrier"
+			}
+			return {
+				source: {
+					kind: "derived",
+					query: this.query(walked, outer, { kind: "named", name: alias }),
+					alias,
+					lateral: false
+				},
+				step: this.#stepOf(entry, ons, self),
+				item: { alias, scan: { kind: "rows" } },
+				method: "set",
+				appended: []
+			}
 		}
 		if (apart !== undefined) {
 			take(apart)
@@ -8217,7 +8344,17 @@ class Binder {
 	): OneAccess {
 		return this.#reached(
 			table,
-			this.#oneAccess(table, written, pools, bindings, fixedBy(enclosing), order, offered)
+			this.#oneAccess(
+				table,
+				written,
+				pools,
+				bindings,
+				fixedBy(enclosing),
+				order === undefined
+					? undefined
+					: { ...order, walksPast: pageWalksPast(order, written, enclosing) },
+				offered
+			)
 		)
 	}
 

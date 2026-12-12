@@ -158,6 +158,24 @@ relative to the repository root; engine paths are under `packages/engine/src/`.
   condition reaches where its Allen or network index would read the relation's candidates alone. A nearest search
   (`nearest`) is offered whatever the read ranges. No failing case is known. Fix: one decider of where a walk starts
   over every condition the read's accesses take, so a walk another access reads fewer rows than is refused alike.
+- **PAGE-WALK-PRICED.** A page whose read ranges a column its order's index does not start at walks that index, fenced
+  from the range (`sql/bind.ts` `pageWalksPast`, Binder `tableEntry`): the walk in a derived table of its own under
+  `OFFSET 0`, the range and the window's LIMIT above it, and no ORDER BY of the statement's own. With no advice in
+  force (planAdvice "absent"), PostgreSQL plans the walk for the tenth of its rows a LIMIT of a parameter asks, against
+  a sort of the rows it counts at the walk's equalities. `test/pg/lower-shapes/page-walk.test.ts` proves the walk
+  analyzed and large, and states as a cost, planned as a sort, these states: never vacuumed, where `kind = $1` is priced
+  at half a percent of the rows (selfuncs.c DEFAULT_EQ_SEL; measured, a table walks from some 300,000 rows); skewed;
+  counted empty; and any state under an effective_cache_size below the table, which prices each heap page the walk
+  fetches as a read of its own (Mackert and Lohman). The windows' rows are right in every state. Fix to weigh: an
+  index of the walk that covers the read's columns (INCLUDE, a field of AccessIndexRequest and so a format change), so
+  the walk reads no heap page where the visibility map proves it, measured to hold under a cache below the table once
+  the table is vacuumed; and the planner told a closed roster's share of the rows from the schema, so `kind = $1` is
+  never priced at half a percent of them.
+- **PAGE-AT-OFFSET.** A positioned window (`at`, `lower/shapes/page/rows.ts` `pagedRows`) is PostgreSQL's OFFSET over
+  the window's order, its cost growing with its position: over a fenced walk (PAGE-WALK-PRICED), the walk reads every
+  entry before the position, each a filter's. No consumer pages a positioned window on a hot path: Timeback's exporter
+  walks past an anchor. Fix to weigh: refuse a positioned window of a read its order's index does not range, or serve
+  it by a count of the index's entries before the position.
 - **ALLEN-2D-CELLS.** The Allen table spells 868 masks by key arms, each arm one B-tree's seek from either range, and
   the other 7,324 by a range formula (`allen/table.generated.ts`, `scripts/gen/allen/generate.ts`): each of those holds
   `overlaps`, `during`, `contains` or `overlappedBy` where no arm inside it does, a cell that ranges both endpoints of

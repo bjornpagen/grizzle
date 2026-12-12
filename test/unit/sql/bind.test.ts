@@ -2501,7 +2501,8 @@ export const aTakeFoldsTheFencedProjectionItReads = property.exhaust(
 		kills: [
 			{
 				file: "packages/engine/src/sql/bind.ts",
-				original: "\t\t\t\t\t? takenThrough(text, stated.orderBy, oneRowLimit(access.expr))\n",
+				original:
+					"\t\t\t\t\t? takenThrough(\n\t\t\t\t\t\t\ttext,\n\t\t\t\t\t\t\tstated.orderBy,\n\t\t\t\t\t\t\taccess.take !== undefined && oneRowLimit(access.take)\n\t\t\t\t\t\t)\n",
 				replacement: "\t\t\t\t\t? undefined\n",
 				why: "An ordered take's fenced projection stands between its ORDER BY and T's read: PostgreSQL reads every row of T at f and sorts them for the first k."
 			},
@@ -3824,8 +3825,8 @@ export const aFilteredTakeWalksEachSeekToItsRowsAndReadsInNoOrderWhereNothingBou
 			kills: [
 				{
 					file: "packages/engine/src/sql/bind.ts",
-					original: "\t\t\t\t\t\t\t\ttake: seekTake(folded, access.expr, stated.offset)\n",
-					replacement: "\t\t\t\t\t\t\t\ttake: undefined\n",
+					original: "\t\t\t\t\t\t\t\t\t\t: seekTake(folded, access.take, stated.offset),\n",
+					replacement: "\t\t\t\t\t\t\t\t\t\t: undefined,\n",
 					why: "No seek takes its own rows: the seeks state no ORDER BY and no LIMIT, each a read of every row of its part, which the level then sorts to take $n of them."
 				},
 				{

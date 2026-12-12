@@ -1496,7 +1496,7 @@ const paramsOf = (c: PageCase): Readonly<Record<string, unknown>> => {
  * A window's run: its statement's rows as the wire sends them, part by part, the key of each row its intake delivered,
  * in the window's order, and its SQL and parameters.
  */
-interface Run {
+export interface Run {
 	readonly runs: ReadonlyArray<ReadonlyArray<ReadonlyArray<string>>>
 	readonly keys: ReadonlyArray<RowKey>
 	readonly sql: string
@@ -1504,7 +1504,7 @@ interface Run {
 }
 
 /** A runtime's window from `anchor`, `size` rows, read on `connection` with `params`. */
-const runWindow = (
+export const runWindow = (
 	runtime: PageRuntime,
 	connection: PgConnection,
 	params: Readonly<Record<string, unknown>>,

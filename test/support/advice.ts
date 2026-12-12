@@ -1711,6 +1711,17 @@ export const unadvisedRun = (
 	)
 
 /**
+ * The generic plan of `sql` at `params` with no advice in force (`unadvisedRun`), as an installation whose planAdvice is
+ * "absent" plans it, in the transaction `session` holds open: a page window's statement, which no ServedRead holds.
+ */
+export const unadvisedExplain = (
+	session: HeldTransaction,
+	sql: string,
+	params: ReadonlyArray<string>
+): Effect.Effect<PlanNode, SqlError | MalformedPlan> =>
+	Effect.andThen(holdAdvice(session, ""), advisedExplain(session, sql, params))
+
+/**
  * The role of `fixture`'s full world over `installed` (test/support/worlds.ts fullWorld), declaring `contexts`, those
  * the template that installed it declared: `fixture` rebuilt under the installation's declared name, as a full-world
  * template installs it (test/support/installed.ts fullVersion), and its login's one role, which every program of the
