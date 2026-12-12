@@ -10,6 +10,7 @@ import type { TypeRef } from "#compiler/core/literal.ts"
 import { writeJsonText } from "#compiler/deploy/snapshot/read.ts"
 import { decodeFormat } from "#compiler/ir/format-codec.ts"
 import {
+	boundArraysOf,
 	type ColumnDef,
 	type ColumnGeneration,
 	type CteBody,
@@ -118,8 +119,9 @@ const placeholderTypes = (s: SqlStatement): ReadonlyMap<number, ReadonlySet<stri
 				const source = item.source
 				if (source.kind === "count") {
 					use(source.count.number, printType(builtinType("bigint")))
-				} else if (source.kind === "columns") {
-					for (const c of source.columns) {
+				} else if (source.kind === "columns" || source.kind === "input") {
+					for (const c of (source.kind === "input" ? boundArraysOf(source.arrays) : source)
+						.columns) {
 						use(c.array.number, arrayOf(c.definition.type))
 					}
 				}
