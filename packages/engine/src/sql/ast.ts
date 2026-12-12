@@ -8,6 +8,7 @@ import type { RoutineAdvice } from "#compiler/core/advice.ts"
 import { nominal } from "#compiler/core/brand.ts"
 import type { ClockUnit } from "#compiler/core/clock.ts"
 import type { ConnectionLimit } from "#compiler/core/connections.ts"
+import type { Stem } from "#compiler/core/addressed.ts"
 import type { DeclaredLanguage } from "#compiler/core/function.ts"
 import type { IndexMethod } from "#compiler/core/identity.ts"
 import type { BuiltinTypeName, LiteralValue, TypeRef } from "#compiler/core/literal.ts"
@@ -49,9 +50,33 @@ export const nameKey = (name: ObjectName): NameKey =>
 export const storedColumnKey = (table: NameKey, column: string): StoredColumnKey =>
 	mintStoredColumnKey(`${table}\u0000${column}`)
 
-/** A function as GRANT, REVOKE and DROP name it: its name and its argument types, none for a law function. */
+/**
+ * How a function grizzle installs is named in the catalog (pending-lanes item 172):
+ * - `certified`: under the name its own CREATE FUNCTION certifies (core/addressed.ts), `__<stem>_<SHA-256>`, which the
+ *   installation's CertifiedNames (sql/certified.ts) maps its spec name (ObjectName `name`, the identifier of its
+ *   identity) to; never replaced, a changed definition being a new name beside the old. Every function a statement
+ *   names is one, so a Db compiled at an earlier snapshot calls exactly the function it was compiled with.
+ * - `named`: under its ObjectName as it stands: a trigger function (no SQL statement calls one, PostgreSQL refusing
+ *   it, so it is rebodied in place, its OID and every trigger on it kept), a constant (already named by its content's
+ *   digest) and a declared function (the application's own name, which its bodies call each other by).
+ */
+export type FunctionForm = "certified" | "named"
+
+/** How a certified function is named: its stem, the kind of function it is for a reader (core/addressed.ts Stem). */
+export interface Certified {
+	readonly kind: "certified"
+	readonly stem: Stem
+}
+
+/** A trigger function's naming: under its spec name, rebodied in place (FunctionForm `named`). */
+export interface Slot {
+	readonly kind: "slot"
+}
+
+/** A function as GRANT, REVOKE and DROP name it: its name, its argument types, none for a law function, and its form. */
 export interface FunctionName extends ObjectName {
 	readonly args: ReadonlyArray<TypeRef>
+	readonly form: FunctionForm
 }
 
 /**
@@ -398,9 +423,22 @@ export interface QualifiedFunctionRef {
 	readonly volatility: DeclaredVolatility
 }
 
+/**
+ * A call's reference to a function the installation installs certified (FunctionForm `certified`): its schema and its
+ * spec name, printed as the certified name the printer's naming maps it to (sql/certified.ts), and its volatility as
+ * QualifiedFunctionRef's.
+ */
+export interface CertifiedFunctionRef {
+	readonly kind: "certified"
+	readonly schema: string
+	readonly name: string
+	readonly volatility: DeclaredVolatility
+}
+
 export type FunctionRef =
 	| { readonly kind: "builtin"; readonly name: BuiltinFunctionName }
 	| QualifiedFunctionRef
+	| CertifiedFunctionRef
 	| ArrayAggregateRef
 
 /**
@@ -3359,14 +3397,27 @@ export type CreateFunction =
 			readonly advice: RoutineAdvice
 			readonly runsUnder: FunctionSettings
 	  } & (
-			| { readonly returns: "trigger"; readonly params: readonly [] }
-			| { readonly returns: "boolean"; readonly params: ReadonlyArray<FunctionParam> }
-			| { readonly returns: "void"; readonly params: ReadonlyArray<FunctionParam> }
+			| { readonly returns: "trigger"; readonly params: readonly []; readonly address: Slot }
+			| {
+					readonly returns: "boolean"
+					readonly params: ReadonlyArray<FunctionParam>
+					readonly address: Certified
+			  }
+			| {
+					readonly returns: "void"
+					readonly params: ReadonlyArray<FunctionParam>
+					readonly address: Certified
+			  }
 			| {
 					readonly returns: "uuid" | "text" | "bigint"
 					readonly params: ReadonlyArray<FunctionParam>
+					readonly address: Certified
 			  }
-			| { readonly returns: SetOf | ReturnsTable; readonly params: ReadonlyArray<FunctionParam> }
+			| {
+					readonly returns: SetOf | ReturnsTable
+					readonly params: ReadonlyArray<FunctionParam>
+					readonly address: Certified
+			  }
 	  ))
 	| {
 			readonly kind: "createFunction"
@@ -3379,6 +3430,7 @@ export type CreateFunction =
 			readonly params: ReadonlyArray<FunctionParam>
 			readonly body: Expr
 			readonly advice: RoutineAdvice
+			readonly address: Certified
 	  }
 	| {
 			readonly kind: "createFunction"
@@ -3390,7 +3442,12 @@ export type CreateFunction =
 			readonly returns: "bigint"
 			readonly params: readonly []
 			readonly body: Expr
+			readonly address: Certified
 	  }
+
+/** A trigger function (CreateFunction of `slot` address), and a certified one, every other. */
+export type SlotFunction = Extract<CreateFunction, { readonly address: Slot }>
+export type CertifiedFunction = Exclude<CreateFunction, SlotFunction>
 
 /**
  * The settings a PL/pgSQL function's body runs under, beside its search_path: `closedPath`, that alone; `deltaText`,

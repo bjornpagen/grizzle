@@ -173,6 +173,12 @@ import {
 	signInCarrier,
 	signInColumns
 } from "#compiler/sql/catalog.ts"
+import {
+	certifiedMark,
+	type Naming,
+	type NamedSql,
+	spelledNames
+} from "#compiler/sql/certified.ts"
 import { lineFeedsEscaped } from "#compiler/sql/escape.ts"
 import { printedBlock, printedFunction, printedOnce } from "#compiler/sql/print-once.ts"
 import { assertBlockScoped } from "#compiler/sql/scope.ts"
@@ -292,31 +298,35 @@ const placeholderSpelling = (
 	cut.holes.reduce((out, hole) => `${out}${spell(hole.number, hole.type)}${hole.after}`, cut.head)
 
 /**
- * Lines into `out`, each with its placeholders spelled (`spelledText`), their types recorded in `types`. A view of
- * lines that spell already is that view (`spelledLines`), so a text is spelled once, where its outermost view records it.
+ * Lines into `out`, each with its placeholders spelled (`spelledText`), their types recorded in `types`, and its
+ * certified functions' names spelled under `naming` (sql/certified.ts spelledNames). A view of lines that spell already
+ * is that view (`spelledLines`), so a text is spelled once, where its outermost view records it, under the naming its
+ * outermost print states.
  */
 class SpelledLines implements Lines {
 	readonly #out: Lines
 	readonly #types: SpelledTypes
+	readonly #naming: Naming
 
-	constructor(out: Lines, spelled: SpelledTypes) {
+	constructor(out: Lines, spelled: SpelledTypes, naming: Naming) {
 		this.#out = out
 		this.#types = spelled
+		this.#naming = naming
 	}
 
 	line(text: string): void {
-		this.#out.line(spelledText(text, this.#types))
+		this.#out.line(spelledNames(spelledText(text, this.#types), this.#naming))
 	}
 
 	nested(): Lines {
-		return new SpelledLines(this.#out.nested(), this.#types)
+		return new SpelledLines(this.#out.nested(), this.#types, this.#naming)
 	}
 }
 
-/** `out` spelling its placeholders: itself where it spells already, else a view that spells into it, its types kept by
- * no one. */
-const spelledLines = (out: Lines): Lines =>
-	out instanceof SpelledLines ? out : new SpelledLines(out, new SpelledTypes())
+/** `out` spelling its placeholders and its certified names: itself where it spells already, under its outermost print's
+ * naming, else a view that spells into it under `naming`, its types kept by no one. */
+const spelledLines = (out: Lines, naming: Naming): Lines =>
+	out instanceof SpelledLines ? out : new SpelledLines(out, new SpelledTypes(), naming)
 
 /**
  * A relation input's FROM item as the printer writes it (sql/ast.ts ArraysSource `input`), before any text leaves it: its
@@ -1193,6 +1203,8 @@ const printFunctionName = (fn: FunctionRef): string => {
 			return inCatalog("array_agg")
 		case "qualified":
 			return printObjectName(fn)
+		case "certified":
+			return certifiedMark(fn)
 	}
 }
 
@@ -1404,7 +1416,8 @@ const printWhens = (
 	whens.map((branch) => `WHEN ${exprText(branch.when)} THEN ${exprText(branch.result)}`)
 
 /** An expression's text, as PostgreSQL reads it. */
-export const printExpr = (e: Expr): string => spelledText(exprText(e), new SpelledTypes())
+export const printExpr = <N extends Naming>(e: Expr, naming: N): NamedSql<N> =>
+	spelledNames(spelledText(exprText(e), new SpelledTypes()), naming)
 
 /** A table's CHECK, `CHECK ((<predicate>) IS TRUE)`: a row its predicate leaves false or unknown is refused. */
 const printCheck = (predicate: Expr): string => `CHECK ((${exprText(predicate)}) IS TRUE)`
@@ -2212,10 +2225,15 @@ const withBlock = (out: Lines, w: With): void => {
  */
 export const printCut = (
 	ctes: ReadonlyArray<Cte>,
-	arms: ReadonlyArray<SelectCore>
+	arms: ReadonlyArray<SelectCore>,
+	naming: Naming
 ): { readonly ctes: CutPrint; readonly arms: ReadonlyArray<CutPrint> } => ({
-	ctes: cutAt(ctes.map((cte) => markedText((out) => cteBlock(out, cte, "", ""))).join(",\n")),
-	arms: arms.map((core) => cutAt(markedText((out) => coreClauses(out, core, "SELECT", "named"))))
+	ctes: cutAt(
+		ctes.map((cte) => markedText((out) => cteBlock(out, cte, "", ""), naming)).join(",\n")
+	),
+	arms: arms.map((core) =>
+		cutAt(markedText((out) => coreClauses(out, core, "SELECT", "named"), naming))
+	)
 })
 
 /** The word CREATE TABLE prints a table's persistence by (sql/ast.ts TablePersistence), none for a logged table. */
@@ -2229,12 +2247,13 @@ const persistenceWords: { readonly [P in TablePersistence]: string } = {
  * spells each placeholder of as a reference to its own input (write/program/flight-function.ts), where a text sent alone
  * spells it `$n::type`.
  */
-export const printStatementCut = (statement: Dml): CutPrint =>
-	cutAt(markedText((out) => writeCommand(out, printedOnce(statement))))
+export const printStatementCut = (statement: Dml, naming: Naming): CutPrint =>
+	cutAt(markedText((out) => writeCommand(out, printedOnce(statement)), naming))
 
-/** The text `write` writes, its placeholders marked (`placeholder`), refused as sqlText's is. */
-const markedText = (write: (out: Lines) => void): string =>
-	unwrap(textOf(maxStringLength, sqlUnit, statementTextLoc, write))
+/** The text `write` writes, its placeholders marked (`placeholder`) and its certified names spelled under `naming`,
+ * refused as sqlText's is. */
+const markedText = (write: (out: Lines) => void, naming: Naming): string =>
+	spelledNames(unwrap(textOf(maxStringLength, sqlUnit, statementTextLoc, write)), naming)
 
 /** A query on one line, its rows read by name, or by place where `reader` says so (`CoreReader`). */
 const printSelectInline = (select: OperandSelect, reader: "named" | "placed"): string =>
@@ -2637,7 +2656,7 @@ const printIndexKey = (key: IndexKey): string => {
 
 /** A function by its name and argument types. */
 export const printFunctionSignature = (fn: FunctionName): string =>
-	`${printObjectName(fn)}(${fn.args.map((t) => printType(t)).join(", ")})`
+	`${fn.form === "certified" ? certifiedMark(fn) : printObjectName(fn)}(${fn.args.map((t) => printType(t)).join(", ")})`
 
 const printGrantee = (grantee: Grantee): string =>
 	grantee.kind === "PUBLIC" ? "PUBLIC" : printRole(grantee.name)
@@ -2851,8 +2870,8 @@ const performLine = (out: Lines, query: SelectCore): void =>
  * RETURN QUERY's query; a PERFORM's, the SELECT its keyword replaces (pl_exec.c exec_stmt_perform); a probe's,
  * `SELECT 1 FROM (<query>) AS "found"`; and an expression's, `SELECT <expr>` (exec_eval_expr).
  */
-export const printPlannedQuery = (query: PlannedQuery): string =>
-	spelledText(plannedQuery(query), new SpelledTypes())
+export const printPlannedQuery = <N extends Naming>(query: PlannedQuery, naming: N): NamedSql<N> =>
+	spelledNames(spelledText(plannedQuery(query), new SpelledTypes()), naming)
 
 /** A planned query (printPlannedQuery), its placeholders marked. */
 type PlannedQuery = Parameters<typeof plannedQuery>[0]
@@ -3057,7 +3076,8 @@ const sourceLines = (fn: PlFunction): ReadonlyArray<string> => {
  * and ends it around its body's lines, the very lines its CREATE FUNCTION writes (sourceLines). A drafted file that
  * spells the body as an escape string (deploy/render/filed.ts) spells this value too.
  */
-export const functionSource = (fn: PlFunction): string => `\n${sourceLines(fn).join("\n")}\n`
+export const functionSource = <N extends Naming>(fn: PlFunction, naming: N): NamedSql<N> =>
+	spelledNames(`\n${sourceLines(fn).join("\n")}\n`, naming)
 
 /** `<opener> <tag>`, the block's lines, and the tag: a function's `AS` body or a DO statement. */
 const dollarQuoted = (out: Lines, opener: "AS" | "DO", block: PlBlock): void =>
@@ -3127,10 +3147,13 @@ const constantBlockLines = (definition: Pick<PlConstant, "body">): ReadonlyArray
  * (functionSource), a line feed, its body's lines as its CREATE FUNCTION writes them between its dollar quotes
  * (constantLines), each placeholder spelled, and a line feed.
  */
-export const constantSource = (c: PlConstant): string =>
-	`\n${constantBlockLines(c)
-		.map((line) => spelledText(line, new SpelledTypes()))
-		.join("\n")}\n`
+export const constantSource = <N extends Naming>(c: PlConstant, naming: N): NamedSql<N> =>
+	spelledNames(
+		`\n${constantBlockLines(c)
+			.map((line) => spelledText(line, new SpelledTypes()))
+			.join("\n")}\n`,
+		naming
+	)
 
 /**
  * The definition of an object grizzle names by it (sql/ast.ts NamedDefinition), as its CREATE prints it after every name the
@@ -3138,7 +3161,12 @@ export const constantSource = (c: PlConstant): string =>
  * (constantLines), a row type's after `CREATE TYPE <name>`, and a domain's base, collation and CHECK, each CHECK as its
  * CREATE DOMAIN states it after `CONSTRAINT <name>`. Its lines are joined by line feeds, each placeholder spelled.
  */
-export const printDefinition = (definition: NamedDefinition): string => {
+export const printDefinition = <N extends Naming>(
+	definition: NamedDefinition,
+	naming: N
+): NamedSql<N> => spelledNames(definitionText(definition), naming)
+
+const definitionText = (definition: NamedDefinition): string => {
 	switch (definition.kind) {
 		case "constant":
 			return constantLines(definition.constant)
@@ -3226,9 +3254,19 @@ const settingsClause = (settings: FunctionSettings): string => {
 	}
 }
 
+/**
+ * A function's head, by its address (sql/ast.ts FunctionForm): a trigger function's CREATE OR REPLACE FUNCTION under its
+ * spec name, rebodied in place; every other's CREATE FUNCTION under its certified name, never replaced, a changed
+ * definition being a new name.
+ */
+const functionHead = (fn: CreateFunction): string =>
+	fn.address.kind === "slot"
+		? `CREATE OR REPLACE FUNCTION ${printObjectName(fn.name)}`
+		: `CREATE FUNCTION ${certifiedMark(fn.name)}`
+
 const createFunctionBlock = (out: Lines, fn: CreateFunction): void => {
 	out.line(
-		`CREATE OR REPLACE FUNCTION ${printObjectName(fn.name)}(${fn.params.map((p) => `${quoteIdent(p.name)} ${printType(p.type)}`).join(", ")}) RETURNS ${printReturns(fn.returns)}`
+		`${functionHead(fn)}(${fn.params.map((p) => `${quoteIdent(p.name)} ${printType(p.type)}`).join(", ")}) RETURNS ${printReturns(fn.returns)}`
 	)
 	if (fn.security === "INVOKER") {
 		out.line(
@@ -3786,9 +3824,12 @@ const writeCommand = (out: Lines, statement: SqlStatement): void => {
  * them (writeStatement, deploy/render/sql.ts), meta.json records them (deploy/render/sql.ts recordFile), and a driver
  * sends them (printCommands), so none of the three can split a statement another way.
  */
-export const commandsOf = (given: SqlStatement): NonEmptyReadonlyArray<Command> => {
+export const commandsOf = (
+	given: SqlStatement,
+	naming: Naming
+): NonEmptyReadonlyArray<Command> => {
 	const statement = printedOnce(given)
-	const command: Command = (out) => writeCommand(spelledLines(out), statement)
+	const command: Command = (out) => writeCommand(spelledLines(out, naming), statement)
 	switch (statement.kind) {
 		case "alterDefaultPrivileges":
 		case "createExtension":
@@ -4282,13 +4323,14 @@ export const printStageCreate = (
  * printed, to print once and print pulled up as a function's body is: a migration writes its law's violation check and
  * its zone check as DO blocks past commandsOf (deploy/render/sql.ts spellAction).
  */
-export const writeDoBlock = (out: Lines, block: PlBlock): void => {
+export const writeDoBlock = (out: Lines, block: PlBlock, naming: Naming): void => {
 	assertBlockScoped([], block)
-	dollarQuoted(spelledLines(out), "DO", printedBlock(block))
+	dollarQuoted(spelledLines(out, naming), "DO", printedBlock(block))
 }
 
 /** Lines commented out at the printer's indentation unit, written into `out`. */
-export const commented = (out: Lines): Lines => new CommentedLines(spelledLines(out), sqlUnit, "")
+export const commented = (out: Lines, naming: Naming): Lines =>
+	new CommentedLines(spelledLines(out, naming), sqlUnit, "")
 
 /** The lines `write` writes, the last ending in `;`: each command of a statement of several but its last (writeStatement). */
 const terminated = (out: Lines, write: (out: Lines) => void): void => {
@@ -4300,44 +4342,59 @@ const terminated = (out: Lines, write: (out: Lines) => void): void => {
 }
 
 /** The SQL text `write` writes, refused (ResourceBound, stringLength) past V8's longest string. */
-export const sqlText = (at: SourceLoc, write: (out: Lines) => void): string =>
-	typedSqlText(at, write, new SpelledTypes())
+export const sqlText = <N extends Naming>(
+	at: SourceLoc,
+	write: (out: Lines) => void,
+	naming: N
+): NamedSql<N> => typedSqlText(at, write, new SpelledTypes(), naming)
 
-/** The SQL text `write` writes (sqlText), its placeholders' types recorded in `types`. */
-const typedSqlText = (at: SourceLoc, write: (out: Lines) => void, spelled: SpelledTypes): string =>
-	unwrap(textOf(maxStringLength, sqlUnit, at, (out) => write(new SpelledLines(out, spelled))))
+/** The SQL text `write` writes (sqlText), its placeholders' types recorded in `types`, its names spelled under `naming`. */
+const typedSqlText = <N extends Naming>(
+	at: SourceLoc,
+	write: (out: Lines) => void,
+	spelled: SpelledTypes,
+	naming: N
+): NamedSql<N> =>
+	unwrap(
+		textOf(maxStringLength, sqlUnit, at, (out) => write(new SpelledLines(out, spelled, naming)))
+	) as NamedSql<N>
 
 /**
  * The SQL text `write` writes, a file's, as its chunks (core/lines.ts chunkedTextOf), never joined into one string, so
  * no length bounds it: a drafted migration file (deploy/render/sql.ts renderFile), written a chunk at a time.
  */
-export const sqlChunks = (write: (out: Lines) => void): TextChunks =>
-	chunkedTextOf(sqlUnit, (out) => write(spelledLines(out)))
+export const sqlChunks = (write: (out: Lines) => void, naming: Naming): TextChunks =>
+	chunkedTextOf(sqlUnit, (out) => write(spelledLines(out, naming)))
 
 /**
  * The text of one statement a driver sends, `write`'s (sqlText): refused (ResourceBound, statementBytes) when its UTF-8
  * bytes are more than PostgreSQL's longest message, messageMaxBytes, which no message holding it could fit.
  */
-export const statementText = (at: SourceLoc, write: (out: Lines) => void): string =>
-	typedStatementText(at, write, () => []).text
+export const statementText = <N extends Naming>(
+	at: SourceLoc,
+	write: (out: Lines) => void,
+	naming: N
+): NamedSql<N> => typedStatementText(at, write, () => [], naming).text
 
 /**
  * A statement's text and the type of each of its placeholders in number order, as PostgreSQL parses the statement
- * (SpelledTypes): what a driver sends, and what an explain binds its values as (runtime/explain.ts).
+ * (SpelledTypes): what a driver sends, and what an explain binds its values as (runtime/explain.ts). `S` is its text's
+ * naming (sql/certified.ts): CertifiedSql for every text a driver sends or a file holds.
  */
-export interface PrintedStatement {
-	readonly text: string
+export interface PrintedStatement<S extends string = string> {
+	readonly text: S
 	readonly types: PlaceholderTypes
 }
 
 /** The text of one statement a driver sends (statementText), and its placeholders' types as `typesOf` reads them. */
-const typedStatementText = (
+const typedStatementText = <N extends Naming>(
 	at: SourceLoc,
 	write: (out: Lines) => void,
-	typesOf: (spelled: SpelledTypes) => PlaceholderTypes
-): PrintedStatement => {
+	typesOf: (spelled: SpelledTypes) => PlaceholderTypes,
+	naming: N
+): PrintedStatement<NamedSql<N>> => {
 	const spelled = new SpelledTypes()
-	const text = typedSqlText(at, write, spelled)
+	const text = typedSqlText(at, write, spelled, naming)
 	const bytes = utf8Length(text)
 	if (bytes > messageMaxBytes) {
 		throw new Refusal(
@@ -4367,15 +4424,20 @@ const boundParams = (statement: SqlStatement): number => {
  * terminated (statementText), refused when it binds more parameters than a Bind message counts (boundParams). A
  * statement of one command is what a driver sends; a driver sends any statement as printCommands.
  */
-export const printStatement = (statement: SqlStatement): string => printedStatement(statement).text
+export const printStatement = <N extends Naming>(statement: SqlStatement, naming: N): NamedSql<N> =>
+	printedStatement(statement, naming).text
 
 /** A statement's text (printStatement) and the type of each of its placeholders (PrintedStatement). */
-export const printedStatement = (statement: SqlStatement): PrintedStatement => {
+export const printedStatement = <N extends Naming>(
+	statement: SqlStatement,
+	naming: N
+): PrintedStatement<NamedSql<N>> => {
 	const params = boundParams(statement)
 	return typedStatementText(
 		statementTextLoc,
-		(out) => writeStatement(out, statement),
-		(spelled) => spelled.inOrder(params)
+		(out) => writeStatement(out, statement, naming),
+		(spelled) => spelled.inOrder(params),
+		naming
 	)
 }
 
@@ -4384,7 +4446,12 @@ export const printedStatement = (statement: SqlStatement): PrintedStatement => {
  * each, since an extended-protocol message carries one command (42601, cannot insert multiple commands into a prepared
  * statement). Refused as printStatement is.
  */
-export const printCommands = (statement: SqlStatement): NonEmptyReadonlyArray<string> => {
+export const printCommands = <N extends Naming>(
+	statement: SqlStatement,
+	naming: N
+): NonEmptyReadonlyArray<NamedSql<N>> => {
 	boundParams(statement)
-	return mapNonEmpty(commandsOf(statement), (command) => statementText(statementTextLoc, command))
+	return mapNonEmpty(commandsOf(statement, naming), (command) =>
+		statementText(statementTextLoc, command, naming)
+	)
 }
