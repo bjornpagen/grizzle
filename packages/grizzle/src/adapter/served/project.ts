@@ -12,6 +12,8 @@ import {
 	countsUnder,
 	guardedRelations,
 	projectWrite,
+	type Repeat,
+	repeatOfVariants,
 	type WriteAdvice,
 	type ReadCalled,
 	type ServableVariants,
@@ -279,6 +281,27 @@ const contextsOf = (role: LayerRole): ReadonlyArray<ServedContext> =>
 const variantsWrites = (
 	variants: ServableVariants<InstalledSource>
 ): ReadonlyArray<ServableWrite> => Arr.map(variantsEntries(variants), (entry) => entry.compiled)
+
+/**
+ * What a repeat of a call of each ChangeSet of `roles`' workloads does, by its program's name, over every variant it
+ * compiled to (write/program/repeat.ts repeatOfVariants): what an MCP door, whose login serves one role, states of
+ * each write tool.
+ */
+export const workloadRepeats = (roles: ReadonlyArray<LayerRole>): ReadonlyMap<string, Repeat> =>
+	new Map(
+		Arr.flatMap(
+			Arr.flatMap(roles, (role) => role.workload),
+			(member: WorkloadForm): ReadonlyArray<readonly [string, Repeat]> =>
+				member.kind === "change"
+					? [
+							[
+								member.name,
+								repeatOfVariants(Arr.map(variantsWrites(member.variants), (w) => w.repeat))
+							] as const
+						]
+					: []
+		)
+	)
 
 /**
  * The closed relations a login's served writes evaluate, each once by name (served/forms.ts ServedFile closed): every

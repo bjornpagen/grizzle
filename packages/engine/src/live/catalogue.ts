@@ -25,7 +25,8 @@ import type { WireSchema } from "#compiler/live/wire.ts"
 /**
  * What a tool states of its calls to a person's agent (MCP ToolAnnotations), every hint stated: a read's calls read
  * only and may be repeated; a write's are destructive exactly where its author declares it final (core/effect.ts), and
- * none is stated idempotent; no tool reaches beyond the login's installation.
+ * idempotent exactly where its compile proves a repeat of a call changes nothing (write/program/repeat.ts); no tool
+ * reaches beyond the login's installation.
  */
 export interface ToolAnnotations {
 	readonly readOnlyHint: boolean

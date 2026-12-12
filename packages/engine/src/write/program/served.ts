@@ -8,6 +8,7 @@ import { mapNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-tex
 import { isNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
 import type * as Result from "@bjornpagen/grizzle-text/base/result"
 import { unwrap } from "#compiler/core/canonical.ts"
+import type { Repeat } from "#compiler/core/effect.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
 import type { Codebook } from "#compiler/ir/codes.ts"
 import { type ValueParamDecl, callerParams, type ClockParamDecl } from "#compiler/ir/products.ts"
@@ -60,6 +61,7 @@ import type {
 import type { CompiledWrite, HeldCounts, LockProof } from "#compiler/write/program/compile.ts"
 import { decideBinding } from "#compiler/write/program/decide.ts"
 import { type FlightBody, flightBody } from "#compiler/write/program/flight-function.ts"
+import { repeatOf } from "#compiler/write/program/repeat.ts"
 import { partedOf, wholeOf } from "#compiler/write/program/single.ts"
 
 /** A relation input's column as its encoder reads it: its name and type. */
@@ -180,6 +182,8 @@ export interface ServableWrite {
 	readonly clocked: ReadonlyArray<ClockParamDecl>
 	readonly binding: Binding
 	readonly frontend: Pick<WriteFrontend, "schema" | "written" | "codes">
+	/** What a repeat of its call does (write/program/repeat.ts repeatOf), which an MCP door states of its tool. */
+	readonly repeat: Repeat
 	/**
 	 * The plan of every statement its flight may send, each bound under its transaction's one scope (sql/bind.ts), so no
 	 * two of them share an alias: each statement, the read-backs' own and the admission among them, a single statement's
@@ -285,6 +289,7 @@ export const servableWrite = (compiled: CompiledWrite): ServableWrite => {
 			written: compiled.frontend.written,
 			codes: compiled.frontend.codes
 		}),
+		repeat: repeatOf(compiled),
 		plan: joinPlans(artifact.statements.map((s) => s.spec.plan)),
 		reach: reach.reach(),
 		flight: flightBody(artifact.statements, nothingRecorded),

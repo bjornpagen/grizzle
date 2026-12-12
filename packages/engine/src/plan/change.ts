@@ -168,3 +168,5 @@ export {
 	readLawDetail
 } from "#compiler/runtime/write/refusal.ts"
 export { variantOn, variantsTraverse } from "#compiler/served/variants.ts"
+export type { Repeat } from "#compiler/core/effect.ts"
+export { repeatOfVariants } from "#compiler/write/program/repeat.ts"
