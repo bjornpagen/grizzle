@@ -276,7 +276,14 @@ export const runWalkGate = (
 			[]
 		)
 		const reach = c.position + size
-		const budget = Math.ceil(Math.sqrt(reach * Number(counted?.[0])))
+		/** The keys the drive holds, h: the first equality's (compile.ts walkBudget's share). */
+		const held = Arr.filter(
+			Array.from({ length: keys }, (_, i) => i + 1),
+			(i) => i % subjects[c.share] === 0
+		).length
+		/** The lesser of B and a sixteenth of the drive's rows, counted at most 16 · B (compile.ts walkBudget). */
+		const sqrtBudget = Math.ceil(Math.sqrt(reach * Number(counted?.[0])))
+		const budget = Math.min(sqrtBudget, Math.floor(Math.min(held, 16 * sqrtBudget) / 16))
 		const entry = names.tableIdent(Entry)
 		/**
 		 * The walk: the scans of Entry outside the arms, the order's walk once and D's key probes once a walked row, each
@@ -311,10 +318,7 @@ export const runWalkGate = (
 		const count = yield* servedRead(installed, role, walkGateCount, "the filter's count")
 		const counting = yield* unadvisedRun(session, count, params)
 		const entries = scansOf([...planNodes(counting)], entry)
-		const ranged = Arr.filter(
-			Array.from({ length: keys }, (_, i) => i + 1),
-			(i) => i % subjects[c.share] === 0
-		).length
+		const ranged = held
 		assert.ok(
 			Arr.every(entries, (n) => n.nodeType !== "Seq Scan") &&
 				Arr.reduce(entries, 0, (sum, n) => sum + scannedRows(n)) <= ranged,

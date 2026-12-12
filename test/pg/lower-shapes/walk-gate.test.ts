@@ -14,7 +14,8 @@
  * which its fence holds only where the statistics state the table as it stands (docs/open-work.md, item 166's
  * PAGE-WALK-PRICED-STATES): the law here reads rows and loops, which hold in every state.
  *
- * Oracle: the window's keys at its position and the count's are the filter's; the walk reads at most B of Entry's rows;
+ * Oracle: the window's keys at its position and the count's are the filter's; the walk reads at most the lesser of B
+ * and a sixteenth of the drive's rows (the first equality's keys), so a call reads at most 1 + 1/16 of its drive;
  * exactly one arm reads rows, the walk's where its first B rows hold the window's reach, D's else; the count reads
  * Entry at the first equality's keys alone, never by a Seq Scan.
  *
@@ -62,14 +63,20 @@ export const aGatedPageReadsTheLeastOfTheWalkAndItsEquality = property.exhaust(f
 	kills: [
 		{
 			file: "packages/engine/src/lower/shapes/page/driver.ts",
-			original:
-				"\tconst gated = walks.find(({ o, walk }) => drives(spine, o, classOf, walk, filterFixed))\n",
-			replacement: "\tconst gated = walks.find(() => false)\n",
+			original: "\t\t\tconst drive = driveOf(spine, o, classOf, walk)\n",
+			replacement: "\t\t\tconst drive = undefined\n",
 			why: "No page is gated: the window reads D as it stands, its driven equality sorted whole however dense the filter, and no walk stops at its first rows."
 		},
 		{
 			file: "packages/engine/src/lower/shapes/page/compile.ts",
-			original: "\t\t\t\tbudget: (reach) => walkBudget(lowering, driver.base, reach)\n",
+			original: "const walkShare = 16\n",
+			replacement: "const walkShare = 1\n",
+			why: "The walk may read every row its drive holds, not a sixteenth: a sparse drive's walk reads up to its whole drive before the drive answers, twice the drive's read where a sixteenth more was the bound."
+		},
+		{
+			file: "packages/engine/src/lower/shapes/page/compile.ts",
+			original:
+				"\t\t\t\tbudget: (reach) => walkBudget(lowering, driver.base, window.drive, reach)\n",
 			replacement: '\t\t\t\tbudget: (reach) => binary("*", reach, lit.int(1000, types.bigint))\n',
 			why: "A budget not derived from the table's rows: the walk reads a thousand rows a window row, past B, before the sparse filter's equality answers."
 		}

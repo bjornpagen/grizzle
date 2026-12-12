@@ -670,11 +670,17 @@ export const pageWindowOf = (
 	if (driven !== undefined) {
 		return { kind: "driven", driver: { ...driven, rows, reader } }
 	}
-	const gated = walks.find(({ o, walk }) => drives(spine, o, classOf, walk, filterFixed))
+	const gated = walks
+		.flatMap(({ o, source, walk }) => {
+			const drive = driveOf(spine, o, classOf, walk)
+			return drive === undefined ? [] : [{ o, source, walk, drive }]
+		})
+		.at(0)
 	return gated === undefined
 		? asItStands
 		: {
 				kind: "gated",
+				drive: gated.drive,
 				driver: {
 					base: gated.source,
 					occurrence: gated.o.id,
@@ -910,23 +916,32 @@ const walkAt = (
 }
 
 /**
- * Whether D holds an equality its read may be driven by besides the walk of `o`: a fact of the walk's rows, read at the
- * key's free column (`free`), at a value the call fixes it to and the walk's points do not (Timeback's metadata driver:
- * `MetadataString`'s path and value at `LiveEntry`'s identifier, beside the kind both read). The fact is another stored
- * occurrence of D's region that binds the class of one of the key's free columns, its value a constant of its own or a
- * filter's fixing of its class; or an existence test D passes through whose condition pairs one of those columns, its
- * right side a value set (`testedValues`) that a fixing or a constant of its own holds at such a value (a match whose
- * relation's columns D reads none of, which the existence pass leaves a test). A guard, a context or a permission read at
- * a constant, reads no row's key, and drives nothing. Where such a fact stands, D as it stands reads that equality's rows,
- * so the gate's other arm is no walk too; where none does, D as it stands is the walk, which a gate would read twice.
+ * The read a gated window's drive is (driveOf), as compile.ts walkBudget counts it: the rows of a stored relation `base`
+ * at statement values of its columns (`equal`). Its count, at most B of them, caps the walk's budget, so the walk reads
+ * no more rows than the drive holds and a call reads at most twice the lesser of the walk and the drive.
  */
-const drives = (
+export interface Drive {
+	readonly base: NodeOf<"Base">
+	readonly equal: ReadonlyArray<{ readonly column: FieldName; readonly value: ScalarExpr }>
+}
+
+/**
+ * The read D may be driven by besides the walk of `o` (Drive): a fact of the walk's rows, read at the key's free column
+ * (`free`), at a value the call fixes it to and the walk's points do not (Timeback's metadata driver: `MetadataString`'s
+ * path and value at `LiveEntry`'s identifier, beside the kind both read). The fact is another stored occurrence of D's
+ * region that binds the class of one of the key's free columns, at a constant of its own; or an existence test D passes
+ * through whose condition pairs one of those columns, its right side a value set (`testedValues`) an occurrence of which
+ * holds such a constant (a match whose relation's columns D reads none of, which the existence pass leaves a test). A
+ * guard, a context or a permission read at a constant, reads no row's key, and drives nothing. The drive is the fact's
+ * relation at its constants. None where no such fact stands: D as it stands is then the walk, which a gate would read
+ * twice.
+ */
+const driveOf = (
 	spine: Spine,
 	o: Occurrence,
 	classOf: (v: VarDecl) => VarId,
-	walk: Walk,
-	filterFixed: ReadonlyMap<VarId, ScalarExpr>
-): boolean => {
+	walk: Walk
+): Drive | undefined => {
 	const region = spine.region
 	/** Whether a value is one the walk's points do not fix the walk at. */
 	const own = (value: ScalarExpr) => !walk.points.some((p) => sameValue(p.value, value))
@@ -935,38 +950,36 @@ const drives = (
 		const column = walk.columnOf.get(k)
 		return column !== undefined && walk.free.includes(column)
 	}
-	const fixedOwn = (x: Occurrence) =>
-		x.constants.some((c) => own(c.expr) && !x.bindings.some((b) => b.column === c.column)) ||
-		x.bindings.some((b) => {
-			const value = filterFixed.get(classOf(b.var))
-			return value !== undefined && own(value) && !walk.columnOf.has(classOf(b.var))
-		})
-	const tested = spine.tests.some((t) => {
-		const values = testedValues(t)
-		return (
-			values !== undefined &&
-			values.pairs.some((p) => {
+	/** A stored occurrence's rows at its constants, where one is a value of its own at a column it binds nothing to. */
+	const factOf = (x: Occurrence): Drive | undefined =>
+		x.source.kind === "Base" &&
+		x.constants.every((c) => readsNoRelation(c.expr)) &&
+		x.constants.some((c) => own(c.expr) && !x.bindings.some((b) => b.column === c.column))
+			? { base: x.source, equal: x.constants.map((c) => ({ column: c.column, value: c.expr })) }
+			: undefined
+	/** `factOf` as a list: its one drive, or none. */
+	const factsOf = (x: Occurrence): ReadonlyArray<Drive> => {
+		const d = factOf(x)
+		return d === undefined ? [] : [d]
+	}
+	const fact = region.occurrences
+		.flatMap((x) => (x !== o && x.bindings.some((b) => keyed(classOf(b.var))) ? factsOf(x) : []))
+		.at(0)
+	if (fact !== undefined) {
+		return fact
+	}
+	const tested = spine.tests
+		.flatMap((t) => {
+			const values = testedValues(t)
+			return values?.pairs.some((p) => {
 				const k = classOfColumn(region, classOf, p.region)
 				return k !== undefined && keyed(k)
-			}) &&
-			(values.fixings.some(
-				(f) => own(f.value) && !values.pairs.some((p) => p.right === f.column)
-			) ||
-				values.region.occurrences.some((x) =>
-					x.constants.some((c) => own(c.expr) && !x.bindings.some((b) => b.column === c.column))
-				))
-		)
-	})
-	return (
-		tested ||
-		region.occurrences.some(
-			(x) =>
-				x !== o &&
-				x.source.kind === "Base" &&
-				x.bindings.some((b) => keyed(classOf(b.var))) &&
-				fixedOwn(x)
-		)
-	)
+			}) === true
+				? values.region.occurrences.flatMap((x) => factsOf(x))
+				: []
+		})
+		.at(0)
+	return tested
 }
 
 /** The window's driver at occurrence `o` of `source`, its walk `walk`, where it meets the rest of the rule (see the header). */
@@ -1254,7 +1267,7 @@ export const driverBounds = (driver: WindowDriver): FieldBounds => {
 export type PageWindow =
 	| { readonly kind: "asItStands" }
 	| { readonly kind: "driven"; readonly driver: WindowDriver }
-	| { readonly kind: "gated"; readonly driver: WindowDriver }
+	| { readonly kind: "gated"; readonly driver: WindowDriver; readonly drive: Drive }
 
 /** A window that reads D as it stands: a read that is no page's, or a page no driver drives. */
 export const asItStands: PageWindow = { kind: "asItStands" }

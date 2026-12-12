@@ -8,7 +8,7 @@ import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { approximatePageMisuse, misuseGap } from "#compiler/check/approximate/provenance.ts"
 import { canonicalEquals, catchRefusal, unwrap } from "#compiler/core/canonical.ts"
 import { type CompileError, malformedBy, reportedAt } from "#compiler/core/errors.ts"
-import { statedFieldName } from "#compiler/core/field-name.ts"
+import { type FieldName, statedFieldName } from "#compiler/core/field-name.ts"
 import { childLoc, SourceLoc } from "#compiler/core/loc.ts"
 import { opposite } from "#compiler/core/order.ts"
 import type { QueryDesc } from "#compiler/ir/desc.ts"
@@ -90,6 +90,7 @@ import {
 } from "#compiler/lower/shapes/index.ts"
 import {
 	asItStands,
+	type Drive,
 	driverBounds,
 	type PageWindow,
 	type WindowDriver
@@ -155,13 +156,19 @@ import {
 	call,
 	cast,
 	col,
+	core,
+	countStar,
+	derived,
 	keyedSet,
 	lit,
+	operandSelect,
 	provedCore,
+	rowCount,
 	select,
 	subquery,
 	table,
 	target,
+	targetAs,
 	types,
 	unitRow
 } from "#compiler/sql/build.ts"
@@ -760,36 +767,85 @@ const driverValues = (
 }
 
 /**
- * The rows a gated window's walk reads of its driver for a window reaching `reach` rows of D (rows.ts gatedRows):
- * B = ⌈√(reach · N)⌉, N the driver's table's rows as PostgreSQL last counted them (pg_class `reltuples`, read at the
- * call), none (0) where it never counted them (-1). Where the walk's first B rows fill the window, it reads at most B;
- * where they do not, the filter keeps fewer than reach / B of the driver's rows, so D as it stands reads at most
- * reach · N / B = B rows of its equality's, its share of N: neither arm reads more than about √(reach · N), against the
- * walk's N alone or the equality's N alone. N places the gate and decides no row: the window is exact at every B
- * (gatedRows), 0 and N included.
+ * The share of its drive's rows a gated window's walk may read (walkBudget): one in 16, so a call whose walk falls short
+ * reads at most 1/16 more than its drive answers with alone.
+ *
+ * @limitKind ruled
+ * @owner QTI-service's T1 rule for MasteryTrack's pages (2026-12-12): no page slower than its driven read by more than
+ *   this share
+ * @unit walked rows per row of the drive
+ * @scope every gated window (rows.ts gatedRows)
+ * @evidence a walked key and a row of the drive each pay one keyed probe (qti-pie on Timeback items: 13 and 14.3 blocks),
+ *   so a walk of h/16 rows costs about 1/16 of the drive's h; MasteryTrack's Language and grade 5 page 0 fills at
+ *   ~2.2k walked keys, under 67,253/16 ≈ 4.2k, so the share still lets the first pages fill from the walk
  */
-const walkBudget = (cx: LowerContext, base: NodeOf<"Base">, reach: Expr): Expr =>
-	subquery(cx.inSublink(), () => {
-		const alias = cx.relationAlias({ kind: "node", node: base.id })
-		const counted: Expr = {
-			kind: "greatest",
-			args: [cast(col(alias, "reltuples"), types.double), lit.float(0, types.double)]
-		}
-		const budget = call("ceil", [call("sqrt", [binary("*", cast(reach, types.double), counted)])])
-		return select(
-			provedCore(
-				"keyed",
-				[target(cast(budget, types.bigint))],
-				[table("pg_catalog", "pg_class", alias)],
-				[
-					binary("=", col(alias, "oid"), {
-						kind: "regclass",
-						relation: cx.names.relation(base.relation)
-					})
-				]
+const walkShare = 16
+
+/**
+ * The rows a gated window's walk reads of its driver for a window reaching `reach` rows of D (rows.ts gatedRows): the
+ * lesser of B = ⌈√(reach · N)⌉ and h / 16 (walkShare), h the rows of its drive, D's other read (driver.ts Drive),
+ * counted index-only at most 16 · B of them, never the drive whole; N the driver's table's rows as PostgreSQL last
+ * counted them (pg_class `reltuples`, read at the call), none (0) where it never counted them (-1). Where the walk's
+ * first rows fill the window, it reads at most B, √(reach · N), against the walk's N alone; where they do not, D as it
+ * stands answers after it, its drive h rows, so a call reads at most (1 + 1/16) of what the drive reads alone and its
+ * count. N and h place the gate and decide no row: the window is exact at every budget (gatedRows), 0 and N included.
+ */
+const walkBudget = (cx: LowerContext, base: NodeOf<"Base">, drive: Drive, reach: Expr): Expr => {
+	/** B, read afresh at each place that reads it, so each is a read of its own (rows.ts windowOf). */
+	const sqrtBudget = (): Expr =>
+		subquery(cx.inSublink(), () => {
+			const alias = cx.relationAlias({ kind: "node", node: base.id })
+			const counted: Expr = {
+				kind: "greatest",
+				args: [cast(col(alias, "reltuples"), types.double), lit.float(0, types.double)]
+			}
+			const budget = call("ceil", [call("sqrt", [binary("*", cast(reach, types.double), counted)])])
+			return select(
+				provedCore(
+					"keyed",
+					[target(cast(budget, types.bigint))],
+					[table("pg_catalog", "pg_class", alias)],
+					[
+						binary("=", col(alias, "oid"), {
+							kind: "regclass",
+							relation: cx.names.relation(base.relation)
+						})
+					]
+				)
 			)
+		})
+	return subquery(cx.inSublink(), () => {
+		const origin = { kind: "node", node: drive.base.id } as const
+		const alias = cx.relationAlias(origin)
+		const name = cx.names.relation(drive.base.relation)
+		const column = (c: FieldName): Expr => col(alias, cx.names.column(drive.base.relation, c))
+		const typeOf = (c: FieldName) =>
+			defined(
+				drive.base.heading.find((h) => h.name === c),
+				"a gated window's drive column, its relation's"
+			).type
+		const where = drive.equal.map((e) =>
+			cx.equal(typeOf(e.column), column(e.column), lowerExpr(cx, e.value, emptyEnv))
+		)
+		const rows: OperandSelect = {
+			...operandSelect(
+				core(
+					[targetAs(lit.int(1, types.integer), "one")],
+					[table(name.schema, name.name, alias)],
+					where
+				)
+			),
+			limit: rowCount(binary("*", lit.int(walkShare, types.bigint), sqrtBudget()))
+		}
+		const budget: Expr = {
+			kind: "least",
+			args: [sqrtBudget(), binary("/", countStar(), lit.int(walkShare, types.bigint))]
+		}
+		return select(
+			provedCore("oneRow", [target(budget)], [derived(rows, cx.relationAlias(origin), false)], [])
 		)
 	})
+}
 
 /**
  * One window variant's program, its page placeholders those `slotsOf` allocates into its parameter list: a plain
@@ -875,7 +931,7 @@ const requestProgram = <F extends PageFill, S, P>(
 						{ kind: "node", node: driver.rows.id }
 					),
 				driverSpelled: driver.columns.flatMap((c) => (c.spelled === "driver" ? [c.heading] : [])),
-				budget: (reach) => walkBudget(lowering, driver.base, reach)
+				budget: (reach) => walkBudget(lowering, driver.base, window.drive, reach)
 			})
 		}
 		/**
