@@ -38,6 +38,8 @@ remotes=(hub origin)
 #   after recovery), whose first line is `Status: exhausted` and which names the tests that cover its question, one
 #   `Covered-by: <path>` line each, at least one, every path a *.test.ts file in the commit's tree.
 # A commit that touches no packages/*/src path (docs, tests, formatting) needs no trailer.
+# A tree that changes a packages/*/src path or the toolchain's gitlink over main lands only past its consumers' generate:
+# the consumer leg (legged).
 research="$HOME/.cache/grizzle/research"
 # answered <call.log>: the call it records ended `stop` with an answer.
 answered() {
@@ -181,16 +183,102 @@ judged() {
 	# so no lane lands a lint red by running one package's lint alone (2026-12-11: ca8d8066 landed an engine no-shadow red
 	# that root oxlint does not see), nor a type error past a provisional check (2026-12-11: f5278a42 landed three unused
 	# imports the types daemon's /check passed). Turbo's shared cache answers at once for a tree any run already judged,
-	# and a rebased tree's checks rerun only what main's commits changed. The typecheck alone runs uncached (--force)
-	# until its cache key is proved to hold every file a check reads (TURBO-STALE-PASS, 2026-12-11: a cache hit replayed a
-	# typecheck pass on a rebased tree that failed to typecheck), so it fails closed.
-	if ! "$top/node_modules/.bin/toolchain-turbo" run typecheck --force --filter='./packages/*' --filter=// \
-		--output-logs=errors-only ||
-		! "$top/node_modules/.bin/toolchain-turbo" run oxlint dead-code format --filter='./packages/*' --filter=// \
-			--continue=dependencies-successful --output-logs=errors-only; then
+	# and a rebased tree's checks rerun only what main's commits changed: every task's key holds every file its command
+	# reads, the toolchain and the lockfile's tools among them (turbo.json typecheck's description), so a cache hit is the
+	# pass of this tree under these tools.
+	if ! "$top/node_modules/.bin/toolchain-turbo" run typecheck oxlint dead-code format --filter='./packages/*' --filter=// \
+		--continue=dependencies-successful --output-logs=errors-only; then
 		echo "land-push: typecheck, lint, dead-code or format fails on $(git rev-parse --short "$sha"): fix it, then retry" >&2
 		exit 1
 	fi
+	legged
+}
+# The bytes a consumer leg of qti-pie and metis holds at its peak on the disk of its copies ($XDG_CACHE_HOME, /nvme here):
+# measured, not chosen: the leg of grizzle cbc8f277 over qti-pie 926e7ddb and metis cacfe84d (2026-12-12), its copies and
+# logs summed every 5 s, peaked at 4,035,006,530 bytes. Remeasure it when a consumer's tree or install grows.
+legBytes=4035006530
+# Every scratch path this landing made, deleted however it ends; and the legs running, stopped first.
+scratch=()
+legs=()
+scrub() {
+	local p
+	for p in "${legs[@]}"; do
+		kill -TERM "$p" 2> /dev/null || true
+		wait "$p" 2> /dev/null || true
+	done
+	for p in "${scratch[@]}"; do
+		[ ! -e "$p" ] || rm -r -f -- "$p"
+	done
+}
+trap scrub EXIT
+trap 'exit 143' HUP INT TERM
+# legged: where the tree changes a packages/*/src path or the toolchain's gitlink over main (tip), the consumer leg
+# (scripts/consumer-leg.sh, the tree's own) generates every config of qti-pie at its hub's newest main and metis at its
+# repin with this tree laid over each, and again with main's, the two legs at once: any config this tree's leg refuses or
+# fails refuses the landing (2026-12-11: 4dd7351c landed before its leg, which qti-pie's Timeback and metis's analytics
+# refused, and was reverted); a config main's own leg fails is named and refuses nothing; and each config's generated
+# output is compared with main's, its diff stat printed, never a refusal. Two legs need 2 * legBytes on the copies'
+# disk: less free there refuses the landing as infra (exit 3) before either starts, as does a leg whose disk filled or
+# whose unit never started, so no landing is blamed for the machine. A tree changing neither runs no leg. It reruns on every round, on the tree that
+# round judges.
+legged() {
+	local changed n cache free need dir leg baseLeg shaLeg baseLogs shaLogs out name
+	changed=$(git diff --name-only "$tip" "$sha")
+	n=$(grep -c -E '^(packages/[^/]+/src/|vendor/toolchain$)' <<< "$changed" || true)
+	if [ "$n" = 0 ]; then
+		echo "land-push: $(git rev-parse --short "$sha") changes no packages/*/src path and not the toolchain over main: no consumer leg" >&2
+		return
+	fi
+	cache=${XDG_CACHE_HOME:-$HOME/.cache}
+	mkdir -p "$cache"
+	free=$(df -B1 --output=avail "$cache" | tail -n 1 | tr -d ' ')
+	need=$((2 * legBytes))
+	if ((free < need)); then
+		echo "land-push: INFRA: $cache's disk has $free bytes free, and the consumer legs need $need: free space there (no landing is refused for it), then retry" >&2
+		exit 3
+	fi
+	dir=$(mktemp -d "$cache/land-push-legs.XXXXXX")
+	scratch+=("$dir")
+	echo "land-push: $(git rev-parse --short "$sha") changes packages/*/src or the toolchain: the consumer leg of it and of main ($(git rev-parse --short "$tip")), at once" >&2
+	"$top/scripts/consumer-leg.sh" "$tip" qti-pie@trunk metis@trunk > "$dir/main.out" 2>&1 &
+	legs+=("$!")
+	baseLeg=$!
+	"$top/scripts/consumer-leg.sh" "$sha" qti-pie@trunk metis@trunk > "$dir/tree.out" 2>&1 &
+	legs+=("$!")
+	shaLeg=$!
+	wait "$shaLeg" && leg=0 || leg=$?
+	wait "$baseLeg" && baseLeg=0 || baseLeg=$?
+	legs=()
+	baseLogs=$(sed -n 's/.*, every log in //p' "$dir/main.out" | head -n 1)
+	shaLogs=$(sed -n 's/.*, every log in //p' "$dir/tree.out" | head -n 1)
+	sed 's/^/  /' "$dir/tree.out" >&2
+	if [ "$leg" = 3 ]; then
+		echo "land-push: INFRA: the consumer leg failed for the machine (its disk filled, or a unit never started): see INFRA above, then retry; its logs: $shaLogs" >&2
+		exit 3
+	fi
+	if [ "$leg" != 0 ]; then
+		echo "land-push: the consumer leg refuses $(git rev-parse --short "$sha") (every config above that FAILs): fix it, then retry; its logs: $shaLogs" >&2
+		[ -z "$baseLogs" ] || scratch+=("$baseLogs")
+		exit 1
+	fi
+	if [ "$baseLeg" != 0 ]; then
+		echo "land-push: main's own consumer leg fails (it refuses nothing here):" >&2
+		grep -E '^(FAIL|  INFRA)' "$dir/main.out" | sed 's/^/  /' >&2 || true
+	fi
+	for out in "$shaLogs"/out-*; do
+		[ -d "$out" ] || continue
+		name=$(basename "$out")
+		if [ ! -d "$baseLogs/$name" ]; then
+			echo "land-push: ${name#out-}: main's leg generated none to compare" >&2
+		elif git diff --no-index --quiet "$baseLogs/$name" "$out"; then
+			echo "land-push: ${name#out-}: byte-identical to main's" >&2
+		else
+			echo "land-push: ${name#out-}: moves from main's:" >&2
+			git diff --no-index --stat "$baseLogs/$name" "$out" | sed 's/^/  /' >&2 || true
+		fi
+	done
+	[ -z "$baseLogs" ] || scratch+=("$baseLogs")
+	[ -z "$shaLogs" ] || scratch+=("$shaLogs")
 }
 # pushed: sha pushed to every remote's main in order, fast-forward only, `landed` set to 1. A push refused because that
 # remote's main moved meanwhile (another lane landed between the checks and the push) sets it to 0, for another round;

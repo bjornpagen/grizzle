@@ -1,6 +1,7 @@
 /** What the property of land-push.test.ts reads: its box, the oracle's verdict and the throwaway repository a case lands from. */
 
 import { element, type FiniteSpace, finite } from "@bjornpagen/testing/gen"
+import { regex } from "arkregex"
 import { Array as Arr, Record as Rec, String as Str } from "effect"
 
 /** What the commit under landing changes: a path under packages/*\/src, or only a document. */
@@ -28,8 +29,13 @@ const trailers = [
  */
 const trees = ["commit", "edited", "untracked", "store"] as const
 
-/** Whether the commit's tree typechecks: clean, or holding a type error its typecheck refuses. */
-const typings = ["clean", "typeError"] as const
+/**
+ * Whether the commit's tree typechecks, by the repository's checker (the toolchain's check.sh): clean; holding a type error the commit adds; or holding one behind a warm cache, turbo's
+ * pass of the same package's files kept from the first commit, where the toolchain's checker let it through, the commit
+ * moving the checker to one that refuses it (staleChecker). A key that leaves out the checker its task runs replays the
+ * first commit's pass (TURBO-STALE-PASS).
+ */
+const typings = ["clean", "typeError", "staleChecker"] as const
 
 /**
  * What lands on both remotes' main while land-push checks the commit, before its push: nothing; another lane's commit
@@ -39,8 +45,14 @@ const typings = ["clean", "typeError"] as const
 const races = ["none", "lost", "conflict"] as const
 
 /**
+ * What the tree's consumer leg (scripts/consumer-leg.sh, a stub here) answers for every grizzle commit it is run over:
+ * every config passes, or one refuses.
+ */
+const legs = ["passes", "refuses"] as const
+
+/**
  * One landing: what the commit touches, the trailer it carries, what the working tree holds beside it, whether its
- * tree typechecks, and what lands on main during its checks.
+ * tree typechecks, what lands on main during its checks, and what its consumer leg answers.
  */
 export interface Landing {
 	readonly touches: (typeof touches)[number]
@@ -48,6 +60,7 @@ export interface Landing {
 	readonly tree: (typeof trees)[number]
 	readonly typing: (typeof typings)[number]
 	readonly race: (typeof races)[number]
+	readonly leg: (typeof legs)[number]
 }
 
 /** The review rule's box: every pairing of what the commit touches with the trailer it carries, the tree the commit's. */
@@ -56,7 +69,8 @@ export const reviewed: FiniteSpace<Landing> = finite((source) => ({
 	trailer: source.draw(element(trailers)),
 	tree: "commit",
 	typing: "clean",
-	race: "none"
+	race: "none",
+	leg: "passes"
 }))
 
 /** The tree rule's box: every working tree, beside a commit touching only a document with no trailer. */
@@ -65,17 +79,20 @@ export const treed: FiniteSpace<Landing> = finite((source) => ({
 	trailer: "none",
 	tree: source.draw(element(trees)),
 	typing: "clean",
-	race: "none"
+	race: "none",
+	leg: "passes"
 }))
 
-/** The typecheck rule's box: a tree that typechecks and one holding a type error, beside a commit touching only a
- * document with no trailer, the tree the commit's. */
+/** The typecheck rule's box: every typing (a tree that typechecks, one holding a type error, and one holding a type error
+ * behind a warm cache of the checker it replaced), beside a commit touching only a document with no
+ * trailer, the tree the commit's. */
 export const typed: FiniteSpace<Landing> = finite((source) => ({
 	touches: "docs",
 	trailer: "none",
 	tree: "commit",
 	typing: source.draw(element(typings)),
-	race: "none"
+	race: "none",
+	leg: "passes"
 }))
 
 /** The race's box: every race, beside a commit touching only a document with no trailer, the tree the commit's, clean. */
@@ -84,15 +101,33 @@ export const raced: FiniteSpace<Landing> = finite((source) => ({
 	trailer: "none",
 	tree: "commit",
 	typing: "clean",
-	race: source.draw(element(races))
+	race: source.draw(element(races)),
+	leg: "passes"
 }))
+
+/**
+ * The consumer leg's box: a commit touching a packages/*\/src path (its review answered) or only a document, by what
+ * its leg answers, with no race or one lost to another lane's commit, the tree the commit's and clean.
+ */
+export const legged: FiniteSpace<Landing> = finite((source) => {
+	const touched = source.draw(element(touches))
+	return {
+		touches: touched,
+		trailer: touched === "src" ? "review" : "none",
+		tree: "commit",
+		typing: "clean",
+		race: source.draw(element(["none", "lost"] as const)),
+		leg: source.draw(element(legs))
+	}
+})
 
 /**
  * The specification's verdict (CONTRIBUTING "How changes land"): a commit touching no packages/*\/src path passes the
  * review rule; one touching it passes only by an answered review or an exhausted record naming tests it holds; and a
  * commit lands only when it passes that rule, the working tree is the commit's, a lane's own, never the store
  * checkout its workspaces are linked to, and that tree typechecks; and its rebase onto a main that moved during the
- * checks does not conflict, a lost race landing the commit rebased and judged again.
+ * checks does not conflict, a lost race landing the commit rebased and judged again; and, where the commit touches a
+ * packages/*\/src path, its consumer leg passes.
  */
 export const lands = (l: Landing): boolean =>
 	(l.touches === "docs" ||
@@ -101,7 +136,8 @@ export const lands = (l: Landing): boolean =>
 		l.trailer === "exhausted") &&
 	l.tree === "commit" &&
 	l.typing === "clean" &&
-	l.race !== "conflict"
+	l.race !== "conflict" &&
+	(l.touches === "docs" || l.leg === "passes")
 
 /**
  * The trailers the message carries, each a path relative to the research root, and the files of their slice, each
@@ -159,38 +195,120 @@ const besides: Readonly<Record<Landing["tree"], ReadonlyArray<string>>> = {
 	store: ["git worktree add -q --detach ../lane"]
 }
 
+/** `text` quoted for bash, so the setup writes it byte for byte. */
+const quoted = (text: string): string => `'${Str.replaceAll("'", `'\\''`)(text)}'`
+
 /**
- * The stub toolchain-turbo: it appends the HEAD it judges to $HOME/checked; on its first run, where $HOME/racer exists,
- * it pushes racer's commit to both remotes' main, another lane landing between land-push's checks and its push; and it
- * fails a run naming typecheck where the tree holds type-error.ts.
+ * What the case's repository takes from the checkout: its turbo binary, its turbo.json, whose keys the case's runs are
+ * judged by, the packageManager its package.json names, and the first document of its pnpm-lock.yaml (pnpm's own
+ * environment), so pnpm runs a task's script as it does in the checkout and rewrites no file of the tree.
  */
-const stub = `#!/bin/sh
+export interface Tools {
+	readonly turbo: string
+	readonly turboJson: string
+	readonly packageManager: string
+	readonly lockEnvironment: string
+}
+
+/** A package.json's packageManager member, its value the first group. */
+const packageManagerMember = regex('"packageManager":\\s*"([^"]+)"')
+
+/** The packageManager a package.json names, as pnpm reads it; none where it names none. */
+export const packageManagerOf = (manifest: string): string | undefined =>
+	packageManagerMember.exec(manifest)?.[1]
+
+/**
+ * The toolchain-turbo the case's land-push runs: it appends the HEAD it judges to $HOME/checked; on its first run, where
+ * $HOME/racer exists, it pushes racer's commit to both remotes' main, another lane landing between land-push's checks and
+ * its push; then it runs the checkout's turbo itself, over the case's turbo.json, with the case's own cache.
+ */
+const stubOf = (turbo: string): string => `#!/bin/sh
 git rev-parse HEAD >> "$HOME/checked"
 if [ -d "$HOME/racer" ] && [ ! -e "$HOME/raced" ]; then
 	touch "$HOME/raced"
 	git -C "$HOME/racer" push -q "$HOME/hub.git" HEAD:main && git -C "$HOME/racer" push -q "$HOME/origin.git" HEAD:main || exit 1
 fi
-for task; do [ "$task" = typecheck ] && [ -e type-error.ts ] && exit 1; done
-exit 0
+exec ${quoted(turbo)} "$@"
 `
 
-/** `text` quoted for bash, so the setup writes it byte for byte. */
-const quoted = (text: string): string => `'${Str.replaceAll("'", `'\\''`)(text)}'`
+/**
+ * The tree's consumer leg, a stub of scripts/consumer-leg.sh's interface: it appends the grizzle commit it is run over to
+ * $HOME/legs, writes that commit's tree id as its one config's generated output under its logs, which it names on its
+ * first line as the real one does, and answers as the case's leg does for every commit.
+ */
+const legOf = (leg: Landing["leg"]): string => `#!/bin/sh
+echo "$1" >> "$HOME/legs"
+logs="$HOME/leg-logs-$1"
+mkdir -p "$logs/out-qti-pie-config"
+git rev-parse "$1^{tree}" > "$logs/out-qti-pie-config/manifest"
+echo "consumer leg of grizzle $1 over $*, every log in $logs"
+${leg === "passes" ? 'echo "pass qti-pie config"\nexit 0' : 'echo "FAIL qti-pie config"\nexit 1'}
+`
+
+/**
+ * The toolchain's checker's two forms: lenient, which passes any tree, and strict, which refuses one holding
+ * type-error.ts. It names the path whole, from the package's directory, never relative to it.
+ */
+const checkers = { lenient: "exit 0\n", strict: 'test ! -e "$PWD/type-error.ts"\n' } as const
+
+/** pnpm-lock.yaml: pnpm's own environment, then the workspace's document, which resolves no package. */
+const lockOf = (environment: string): string =>
+	`${environment}---
+lockfileVersion: '9.0'
+
+importers:
+
+  .: {}
+
+  packages/engine: {}
+
+  packages/grizzle: {}
+
+  packages/pg: {}
+`
+
+/** What the first commit and the commit under landing hold of the checker and the type error. */
+const typingTrees: Readonly<
+	Record<
+		Landing["typing"],
+		{
+			readonly first: keyof typeof checkers
+			readonly landing: keyof typeof checkers
+			readonly errorFirst: boolean
+			readonly errorLanding: boolean
+		}
+	>
+> = {
+	clean: { first: "strict", landing: "strict", errorFirst: false, errorLanding: false },
+	typeError: { first: "strict", landing: "strict", errorFirst: false, errorLanding: true },
+	staleChecker: { first: "lenient", landing: "strict", errorFirst: true, errorLanding: true }
+}
+
+/** The bash that writes `text` to `file` under the current directory, its directory made first. */
+const written = (file: string, text: string): string =>
+	`mkdir -p "$(dirname ${file})" && printf %s ${quoted(text)} > ${file}`
+
+/** The bash that sets the toolchain's checker to `checker`. */
+const checkerAt = (checker: keyof typeof checkers): string =>
+	written("vendor/toolchain/packages/devtools/check.sh", checkers[checker])
 
 /**
  * The bash that builds `l`'s landing in the current directory, the home of the run: bare hub.git and origin.git, whose
- * main holds a first commit with test/unit/held.test.ts and a .gitignore of node_modules; work, a clone of it on main
- * with the commit under landing on top, its message carrying the trailer, and what the working tree holds beside it,
- * its toolchain-turbo (node_modules/.bin, ignored) a stub that passes the tree's lint, dead-code and format step and
- * fails a run naming typecheck where the tree holds type-error.ts, a type error's stand-in, which a type-error commit
- * adds, and which appends each HEAD it judges to checked in the home; racer, a clone of hub.git holding another lane's
- * commit over the first, which the stub's first run pushes to both remotes' main where the case races; and the slice's
- * files under .cache/grizzle/research.
+ * main holds a first commit; work, a clone of it on main with the commit under landing on top, its message carrying the
+ * trailer, and what the working tree holds beside it; racer, a clone of hub.git holding another lane's commit over the
+ * first, which the stub's first run pushes to both remotes' main where the case races; and the slice's files under
+ * .cache/grizzle/research. The first commit is a pnpm workspace of grizzle's shape under the checkout's turbo.json:
+ * packages engine and grizzle (the names the root's tasks depend on) and pg, whose typecheck runs the toolchain's checker
+ * (vendor/toolchain/packages/devtools/check.sh); .gitignore naming node_modules and .turbo; scripts/consumer-leg.sh, the stub of the case's leg (legOf); and
+ * test/unit/held.test.ts. Its toolchain-turbo is the stub
+ * (stubOf), turbo itself under the checkout's configuration with the case's own cache. Where the typing is stale, the
+ * first commit's tree is typechecked once, its pass kept in that cache, before the commit under landing moves the tool.
  */
-export const setupOf = (l: Landing): string => {
+export const setupOf = (l: Landing, tools: Tools): string => {
 	const changed = l.touches === "src" ? "packages/engine/src/changed.ts" : "docs/changed.md"
 	const racing = l.race === "lost" ? "docs/racer.md" : changed
 	const slice = slices[l.trailer]
+	const typing = typingTrees[l.typing]
 	const message = `Change.\n\n${Arr.join(
 		Arr.map(slice.paths, (path) => `Neon-review: ${path}\n`),
 		""
@@ -202,13 +320,44 @@ export const setupOf = (l: Landing): string => {
 			"git init -q --bare -b main origin.git",
 			"git init -q -b main work",
 			"cd work",
-			"mkdir -p test/unit && echo held > test/unit/held.test.ts",
-			"echo node_modules > .gitignore",
+			written("test/unit/held.test.ts", "held\n"),
+			written(".gitignore", "node_modules\n.turbo\n"),
+			written("turbo.json", tools.turboJson),
+			written("pnpm-workspace.yaml", "packages:\n  - packages/*\nverifyDepsBeforeRun: false\n"),
+			written(
+				"packages/engine/package.json",
+				'{ "name": "@bjornpagen/grizzle-engine", "private": true }\n'
+			),
+			written(
+				"packages/grizzle/package.json",
+				'{ "name": "@bjornpagen/grizzle", "private": true }\n'
+			),
+			written(
+				"packages/pg/package.json",
+				'{ "name": "@bjornpagen/grizzle-pg", "private": true, "scripts": { "typecheck": "sh ../../vendor/toolchain/packages/devtools/check.sh" } }\n'
+			),
+			written("packages/pg/src.ts", "export {}\n"),
+			written("scripts/consumer-leg.sh", legOf(l.leg)),
+			"chmod +x scripts/consumer-leg.sh",
+			...(typing.errorFirst
+				? [written("packages/pg/type-error.ts", 'const n: number = "x"\n')]
+				: []),
+			written(
+				"package.json",
+				`{ "name": "work", "private": true, "packageManager": "${tools.packageManager}" }\n`
+			),
+			written("pnpm-lock.yaml", lockOf(tools.lockEnvironment)),
+			checkerAt(typing.first),
 			"git add -A && git commit -q -m First.",
-			`mkdir -p node_modules/.bin && printf %s ${quoted(stub)} > node_modules/.bin/toolchain-turbo`,
+			written("node_modules/.bin/toolchain-turbo", stubOf(tools.turbo)),
 			"chmod +x node_modules/.bin/toolchain-turbo",
 			"git remote add hub ../hub.git && git remote add origin ../origin.git",
 			"git push -q hub main && git push -q origin main",
+			...(l.typing === "staleChecker"
+				? [
+						`${quoted(tools.turbo)} run typecheck --filter='./packages/*' --filter=// --output-logs=none`
+					]
+				: []),
 			...(l.race === "none"
 				? []
 				: [
@@ -217,14 +366,16 @@ export const setupOf = (l: Landing): string => {
 						"git -C ../racer add -A && git -C ../racer commit -q -m Racer."
 					]),
 			`mkdir -p "$(dirname ${changed})" && echo changed > ${changed}`,
-			...(l.typing === "typeError" ? ["echo 'const n: number = \"x\"' > type-error.ts"] : []),
+			...(typing.errorLanding && !typing.errorFirst
+				? [written("packages/pg/type-error.ts", 'const n: number = "x"\n')]
+				: []),
+			checkerAt(typing.landing),
 			`git add -A && git commit -q -m ${quoted(message)}`,
 			...besides[l.tree],
 			"cd ..",
-			...Arr.map(Rec.toEntries(slice.files), ([file, text]) => {
-				const at = `.cache/grizzle/research/${file}`
-				return `mkdir -p "$(dirname ${at})" && printf %s ${quoted(text)} > ${at}`
-			})
+			...Arr.map(Rec.toEntries(slice.files), ([file, text]) =>
+				written(`.cache/grizzle/research/${file}`, text)
+			)
 		],
 		"\n"
 	)

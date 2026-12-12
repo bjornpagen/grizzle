@@ -15,15 +15,18 @@
 # off the tree, never a list kept here. Each consumer's copy, install and generates run as one systemd unit of their
 # own in grizzle.slice, grizzle-consumer-leg-<consumer>-<the commit's first 8 hex digits>-<this run's pid>, Type=exec
 # and MemoryMax=24G, the consumers at once; each config's verdict prints as its consumer's unit ends: pass, or FAIL and
-# the end of its log. A consumer's copy is deleted once every config passed and kept for reading when one fails.
+# the end of its log. Every copy and the grizzle tree are this run's own scratch, deleted however the run ends, its units
+# stopped first: only its logs stay.
 # A consumer's copy is restated to the grizzle commit's public API where the consumer's commit predates a change of it,
 # by the one restater scripts/consumer-dump.sh uses (consumer-dump/restate.sh): qti-pie's sources whole, every other
 # consumer's configs' planAdvice, its value named per consumer, never a default. A restate that fails fails its consumer
 # loudly, its first error printed, as a config grizzle refuses does: no consumer's leg passes without every config
 # generated. Each config's generated folders are kept beside its log
 # (out-<consumer>-<config>/), so two legs' outputs diff (`diff -r`).
-# Logs: ${XDG_STATE_HOME:-~/.local/state}/grizzle-consumer-leg/<UTC start>/. Copies and grizzle trees:
-# ${XDG_CACHE_HOME:-~/.cache}/grizzle-consumer-leg, a cache made again when missing. It exits 1 when any config fails.
+# Logs: ${XDG_STATE_HOME:-~/.local/state}/grizzle-consumer-leg/<UTC start>-<pid>/, named on its first line. Copies and
+# the grizzle tree: ${XDG_CACHE_HOME:-~/.cache}/grizzle-consumer-leg/runs/<the logs' name>-<consumer or grizzle>. It
+# exits 1 when any config fails, and 3 when a consumer failed for the machine's fault, not the change's: its disk was
+# full (ENOSPC, "No space left on device" in its logs) or its unit never started.
 set -u
 usage() {
 	echo "usage: scripts/consumer-leg.sh <grizzle commit> <consumer>@<commit or trunk>|<consumer>=<car checkout>..." >&2
@@ -39,20 +42,30 @@ here=$(dirname "$(readlink -f "$0")")
 store=$(git rev-parse --path-format=absolute --git-common-dir)
 hubs="$HOME/.local/var/hub"
 base="${XDG_CACHE_HOME:-$HOME/.cache}/grizzle-consumer-leg"
-logs="${XDG_STATE_HOME:-$HOME/.local/state}/grizzle-consumer-leg/$(date -u +%Y%m%dT%H%M%SZ)"
+logs="${XDG_STATE_HOME:-$HOME/.local/state}/grizzle-consumer-leg/$(date -u +%Y%m%dT%H%M%SZ)-$$"
 mkdir -p "$base/runs" "$logs"
+run="$base/runs/$(basename "$logs")"
 
-# The grizzle commit's tree, once for every consumer and run: made beside its place and renamed into it whole, so a
-# tree cut short is never taken for a made one.
-tree="$base/grizzle-$commit"
-if [ ! -d "$tree" ]; then
-	making="$tree.making-$$"
-	if ! "$here/consumer-copy.sh" "$store" "$commit" "$making" > "$logs/grizzle.log" 2>&1; then
-		echo "consumer-leg: the tree of $commit could not be made: $(tail -3 "$logs/grizzle.log")" >&2
-		[ ! -e "$making" ] || rm -r -- "$making"
-		exit 1
-	fi
-	mv -T "$making" "$tree" 2> /dev/null || rm -r -- "$making"
+# Scratch: the grizzle tree and every consumer's copy, each $run-<name> (scratch), and every unit of this run. However the
+# run ends (an interrupted landing among them), the units are stopped and the scratch deleted, so no copy outlives it
+# (2026-12-11: kept copies filled /nvme).
+units="grizzle-consumer-leg-*-${commit:0:8}-$$"
+scratch=("$run-grizzle")
+scrub() {
+	systemctl --user stop "$units" 2> /dev/null || true
+	local d
+	for d in "${scratch[@]}"; do
+		[ ! -e "$d" ] || rm -r -f -- "$d"
+	done
+}
+trap scrub EXIT
+trap 'exit 143' HUP INT TERM
+
+# The grizzle commit's tree, once for every consumer of this run.
+tree="$run-grizzle"
+if ! "$here/consumer-copy.sh" "$store" "$commit" "$tree" > "$logs/grizzle.log" 2>&1; then
+	echo "consumer-leg: the tree of $commit could not be made: $(tail -3 "$logs/grizzle.log")" >&2
+	exit 1
 fi
 
 # The commit a consumer's trunk names: its hub's HEAD, but metis's, its repin at grizzle 82af85bb (PIN5-1211's metis
@@ -93,7 +106,7 @@ leg() {
 			return 1
 		}
 	fi
-	work="$base/runs/$(basename "$logs")-$consumer"
+	work="$run-$consumer"
 	unit="grizzle-consumer-leg-$consumer-${commit:0:8}-$$"
 	# The script reaches the unit's shell as its text, its arguments as $1 and on; --expand-environment=no, since
 	# systemd would otherwise read each ${...} in it as a variable of its own (an array's "${a[@]}" came out empty).
@@ -173,6 +186,11 @@ leg() {
 		"$(adviceOf "$consumer")" < /dev/null
 	local status=$?
 	local config label
+	# A unit that never started (the account's manager timed out, 2026-12-12) wrote no log: the machine's fault.
+	if [ ! -e "$logs/$consumer.log" ]; then
+		echo "  INFRA: $consumer's unit $unit never started"
+		return 3
+	fi
 	while read -r config; do
 		label=$(echo "$config" | tr / _)
 		if grep -q -F -x "$config: exit 0" "$logs/$consumer.verdicts" 2> /dev/null; then
@@ -182,11 +200,13 @@ leg() {
 			tail -n 15 "$logs/gen-$consumer-$label.log" 2> /dev/null | sed 's/^/    /'
 		fi
 	done < <(cat "$logs/$consumer.configs" 2> /dev/null)
-	if [ "$status" -eq 0 ]; then
-		rm -r -- "$work"
-	else
+	rm -r -f -- "$work"
+	if [ "$status" -ne 0 ]; then
 		tail -n 5 "$logs/$consumer.log" | sed 's/^/  unit: /'
-		echo "  copy kept: $work"
+		if grep -q -s -E 'ENOSPC|No space left on device' "$logs/$consumer.log" "$logs/gen-$consumer-"*.log "$logs/restate-$consumer.log"; then
+			echo "  INFRA: $consumer's disk filled (ENOSPC)"
+			return 3
+		fi
 	fi
 	return "$status"
 }
@@ -199,6 +219,7 @@ for spec in "$@"; do
 	*@*) consumer=${spec%@*} rev=${spec#*@} ;;
 	*) usage ;;
 	esac
+	scratch+=("$run-$consumer")
 	leg "$consumer" "$rev" > "$logs/$consumer.out" &
 	of[$!]=$consumer
 done
@@ -207,6 +228,10 @@ for _ in "$@"; do
 	wait -n -p landed
 	status=$?
 	cat "$logs/${of[$landed]}.out"
-	[ "$status" -eq 0 ] || failed=1
+	if [ "$status" -eq 3 ]; then
+		failed=3
+	elif [ "$status" -ne 0 ] && [ "$failed" -eq 0 ]; then
+		failed=1
+	fi
 done
 exit "$failed"

@@ -15,12 +15,14 @@
  * ended stop, an exhausted record naming a test the commit holds, one naming a test it does not), the tree the commit's;
  * and the tree rule's, every working tree (the commit's, one with an edit beside it, one with an untracked file, the
  * commit's in the store checkout a lane workspace is linked to) beside a commit the review rule lets through; and the
- * typecheck rule's, a tree that typechecks and one holding a type error (its stand-in type-error.ts, which the stub
- * toolchain-turbo fails a typecheck run over); and the race's, no race, one lost to another lane's commit touching
- * another file, which the stub toolchain-turbo pushes to both remotes during land-push's checks, and one lost to a
+ * typecheck rule's, a tree that typechecks, one holding a type error (its stand-in type-error.ts, which the repository's
+ * checker refuses), and one holding a type error behind turbo's warm cache, the pass of the same package's files under
+ * the toolchain's checker the commit replaced (TURBO-STALE-PASS); and the race's, no race, one lost to another lane's commit touching
+ * another file, which the toolchain-turbo stub pushes to both remotes during land-push's checks, and one lost to a
  * commit adding the commit's own file. The real
  * script runs in a throwaway repository with two bare remotes, hub and origin, its HOME the case's own, so its research
- * root is too.
+ * root is too; the repository is a pnpm workspace of grizzle's shape whose checks run the checkout's turbo over the
+ * checkout's turbo.json, with a cache of the case's own.
  *
  * Oracle: the specification, CONTRIBUTING "How changes land".
  */
@@ -41,16 +43,27 @@ import { exitedCleanly, runChild } from "#test/support/unit/dev/consumer.ts"
 import {
 	type Landing,
 	lands,
+	legged,
 	raced,
 	reviewed,
+	packageManagerOf,
 	setupOf,
+	type Tools,
 	treed,
 	typed
 } from "#test/unit/dev/land-push.fixtures.ts"
 
-/** A git run's environment: the case's home and a fixed identity, no configuration of the machine's. */
+/**
+ * A run's environment: the case's home, its caches and state under it, a fixed identity, no configuration of the
+ * machine's, and turbo's cache the case's own, so no pass of another run answers for the case's trees.
+ */
 const gitEnv = (home: string) => ({
 	HOME: home,
+	XDG_CACHE_HOME: `${home}/.cache`,
+	XDG_STATE_HOME: `${home}/.local/state`,
+	TURBO_CACHE_DIR: `${home}/turbo-cache`,
+	TURBO_TELEMETRY_DISABLED: "1",
+	TURBO_NO_UPDATE_NOTIFIER: "1",
 	GIT_CONFIG_GLOBAL: "/dev/null",
 	GIT_CONFIG_NOSYSTEM: "1",
 	GIT_AUTHOR_NAME: "Lane",
@@ -79,7 +92,21 @@ const landed: Check<
 			const path = yield* Path.Path
 			const home = yield* fs.makeTempDirectoryScoped({ prefix: "grizzle-land-push-" })
 			const env = gitEnv(home)
-			const setup = yield* runChild("bash", ["-c", setupOf(l)], home, env)
+			const read = (file: string) => fs.readFileString(path.join(checkout, file))
+			const lock = yield* read("pnpm-lock.yaml")
+			const manifest = yield* read("package.json")
+			const packageManager = packageManagerOf(manifest)
+			assert.ok(
+				packageManager !== undefined,
+				"the checkout's package.json names its packageManager"
+			)
+			const tools: Tools = {
+				turbo: path.join(checkout, "node_modules", ".bin", "turbo"),
+				turboJson: yield* read("turbo.json"),
+				packageManager,
+				lockEnvironment: `${Arr.headNonEmpty(Str.split("\n---\n")(lock))}\n`
+			}
+			const setup = yield* runChild("bash", ["-c", setupOf(l, tools)], home, env)
 			assert.equal(setup.exitCode, exitedCleanly, `the setup:\n${setup.stdout}${setup.stderr}`)
 			const work = path.join(home, "work")
 			const git = (cwd: string, args: ReadonlyArray<string>) =>
@@ -143,6 +170,48 @@ const landed: Check<
 				const rebasing = yield* fs.exists(path.join(work, ".git", "rebase-merge"))
 				assert.equal(rebasing, false, `no rebase is in progress after ${named}`)
 			}
+			const legsRead = yield* fs.exists(path.join(home, "legs"))
+			const legsLog = legsRead ? yield* fs.readFileString(path.join(home, "legs")) : ""
+			const legs = Arr.filter(Str.split(legsLog, "\n"), Str.isNonEmpty)
+			if (l.touches === "docs") {
+				assert.deepEqual(
+					legs,
+					[],
+					`no consumer leg runs for a commit touching no packages/*/src path, ${named}`
+				)
+			}
+			if (expected && l.touches === "src") {
+				assert.ok(
+					Arr.contains(legs, hub),
+					`the consumer leg judged main's tree after ${named}: ${Arr.join(legs, " ")}`
+				)
+				assert.ok(
+					Arr.contains(legs, l.race === "none" ? first : racer),
+					`the consumer leg judged the main it lands on after ${named}: ${Arr.join(legs, " ")}`
+				)
+				if (l.race === "lost") {
+					assert.ok(
+						Arr.contains(legs, head),
+						`the consumer leg judged the commit before its rebase after ${named}: ${Arr.join(legs, " ")}`
+					)
+				}
+			}
+			const homeEntries = yield* fs.readDirectory(home)
+			const leftovers = Arr.filter(homeEntries, (entry) => Str.startsWith("leg-logs-")(entry))
+			const kept =
+				!expected && l.touches === "src" && l.leg === "refuses" && Arr.contains(legs, head)
+					? [`leg-logs-${head}`]
+					: []
+			assert.deepEqual(
+				leftovers,
+				kept,
+				`every leg's logs are deleted but a refusing leg's after ${named}`
+			)
+			const cache = path.join(home, ".cache")
+			const cached = yield* fs.exists(cache)
+			const cacheEntries = cached ? yield* fs.readDirectory(cache) : []
+			const scratch = Arr.filter(cacheEntries, (entry) => Str.startsWith("land-push-legs.")(entry))
+			assert.deepEqual(scratch, [], `no scratch of the legs is left after ${named}`)
 			c.note(expected ? "landed" : "refused")
 		})
 	)
@@ -228,9 +297,12 @@ export const landPushLandsACommitOnlyFromAWorkingTreeThatIsTheCommits = property
 	]
 })
 
-/** land-push lands a commit only where its tree typechecks, judged by the typecheck itself, never a provisional one. */
+/**
+ * land-push lands a commit only where its tree typechecks, judged by the typecheck itself, never a provisional one, and
+ * never by a cached pass of the same files under a checker the commit replaced.
+ */
 export const landPushLandsACommitOnlyWhereItsTreeTypechecks = property.exhaust(typed, {
-	box: "a tree that typechecks and one holding a type error, beside a commit touching only a document with no trailer, the working tree the commit's, landed from a throwaway repository with two bare remotes",
+	box: "a tree that typechecks, one holding a type error, and one holding a type error behind a warm cache of the checker the commit replaced, beside a commit touching only a document with no trailer, the working tree the commit's, landed from a throwaway repository with two bare remotes",
 	needs: { checkout: Checkout.dir },
 	situations: ["landed", "refused"] satisfies ReadonlyArray<Reached<"landed" | "refused">>,
 	check: landed,
@@ -239,9 +311,15 @@ export const landPushLandsACommitOnlyWhereItsTreeTypechecks = property.exhaust(t
 	kills: [
 		{
 			file: "scripts/land-push.sh",
-			original: "run typecheck --force --filter",
-			replacement: "run --filter",
+			original: "run typecheck oxlint dead-code format",
+			replacement: "run oxlint dead-code format",
 			why: "land-push runs no typecheck of the tree it pushes, so a commit whose tree a provisional check passed lands with a type error (2026-12-11: f5278a42's three unused imports)."
+		},
+		{
+			file: "turbo.json",
+			original: '\t\t"vendor/toolchain/packages/**",\n',
+			replacement: "",
+			why: "A typecheck's key leaves out the toolchain's checker, so a commit moving the checker to one that refuses its tree replays the pass the old checker gave the same files (TURBO-STALE-PASS)."
 		}
 	]
 })
@@ -274,3 +352,43 @@ export const landPushRebasesACommitThatLostTheRaceToMainAndJudgesItAgainOrHandsB
 			}
 		]
 	})
+
+/**
+ * land-push lands a commit changing a packages/*\/src path only where its consumer leg passes, run on the tree it judges
+ * every round, and runs none for a commit changing no such path; it leaves no scratch of the legs, but a refusing leg's
+ * logs.
+ */
+export const landPushLandsASourceCommitOnlyWhereItsConsumerLegPasses = property.exhaust(legged, {
+	box: "a commit touching a packages/*/src path or only a document, by what its consumer leg answers, with no race or one lost to another lane's commit, landed from a throwaway repository with two bare remotes",
+	needs: { checkout: Checkout.dir },
+	situations: ["landed", "refused"] satisfies ReadonlyArray<Reached<"landed" | "refused">>,
+	check: landed,
+	oracle: { kind: "specification", name: `CONTRIBUTING "How changes land"` },
+	kept: [],
+	kills: [
+		{
+			file: "scripts/land-push.sh",
+			original: '\tif [ "$leg" != 0 ]; then\n',
+			replacement: "\tif false; then\n",
+			why: "A source commit whose consumer leg refuses a config lands (2026-12-11: 4dd7351c, reverted)."
+		},
+		{
+			file: "scripts/land-push.sh",
+			original: "\tlegged\n}",
+			replacement: "\t:\n}",
+			why: "land-push runs no consumer leg, so a source commit its consumers refuse lands."
+		},
+		{
+			file: "scripts/land-push.sh",
+			original: 'if [ "$n" = 0 ]; then',
+			replacement: "if false; then",
+			why: "A commit touching only a document runs the consumer legs too, minutes of both consumers' generates for nothing."
+		},
+		{
+			file: "scripts/land-push.sh",
+			original: '\t[ -z "$shaLogs" ] || scratch+=("$shaLogs")\n',
+			replacement: "",
+			why: "A passing leg's logs and generated outputs are left behind on every landing."
+		}
+	]
+})
