@@ -9,13 +9,15 @@
  * On PostgreSQL 19, a kind's entries searched by two rules and paged in updatedAt order (page-arms.fixtures.ts), the
  * table in each pg_class state, each window run with no advice in force.
  *
- * Oracle: the windows deliver the kind's entries in the order, each once; outside the states whose plan is a cost (no
- * statistics, a first hundredth's, a table counted empty, page-walk's), each window reads at most each arm's window from
- * each of its seeks.
+ * Oracle: the windows deliver the kind's entries in the order, each once, and the positioned window the entries at its
+ * position; outside the states whose plan is a cost (no statistics, a first hundredth's, a table counted empty,
+ * page-walk's), each window reads at most each arm's window from each of its seeks, a positioned one its position plus
+ * its size.
  *
  * Space: each kind, page size and pg_class state.
  *
- * Features: windows past an anchor; each pg_class state.
+ * Features: windows past an anchor; each pg_class state. Each case also reads the window at the position halfway in, as
+ * a list's LIMIT and OFFSET ask it, its arms each walking the position plus the size.
  */
 import type { Reached } from "@bjornpagen/testing/features"
 import { finite } from "@bjornpagen/testing/gen"

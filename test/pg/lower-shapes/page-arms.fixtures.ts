@@ -146,10 +146,11 @@ const unpaged: Paging = { anchor: { kind: "start" }, runs: [], ended: false }
 /**
  * One case in its one transaction on `clone`, rolled back at its end: the entries stored and stood in the case's
  * pg_class state, and the search paged through from its first row, each window past the last one's last row, at the
- * empty term, which every identifier holds. Its rows are the kind's entries in updatedAt order, each once; and each
- * window's generic plan with no advice in force, outside the priced states (`priced`), reads at most each arm's own
- * window from each of the window's seeks: each arm walks its order's index from the window's start and stops at the
- * window's size, never ranging every row past the anchor and sorting them above the union.
+ * empty term, which every identifier holds, and the window at the position halfway in. Its rows are the kind's entries
+ * in updatedAt order, each once, and the positioned window's the entries there; and each window's generic plan with no
+ * advice in force, outside the priced states (`priced`), reads at most each arm's own window from each of the window's
+ * seeks: each arm walks its order's index from the window's start and stops at the window's size, or at its position
+ * plus its size, never ranging every row of the kind and sorting them above the union.
  */
 export const runArms = (
 	installed: Installed,
@@ -227,8 +228,26 @@ export const runArms = (
 			expected,
 			`${Formatter.format(c)}: the windows deliver the kind's entries in updatedAt order, each once`
 		)
+		const position = Math.floor(expected.length / 2)
+		const positioned = yield* runWindow(
+			page.runtime,
+			connection,
+			params,
+			codes,
+			{ kind: "at", position },
+			c.size
+		)
+		assert.deepEqual(
+			Arr.map(positioned.keys, (key) => `${String(key[0])}|${String(key[1])}@${String(key[2])}`),
+			expected.slice(position, position + c.size),
+			`${Formatter.format(c)}: the window at the position halfway in delivers the entries there`
+		)
 		const unquoted = Str.replaceAll('"', "")(Arr.lastNonEmpty(Str.split(".")(table)))
-		for (const w of [paging.runs[0], paging.runs[1]]) {
+		for (const [w, skipped] of [
+			[paging.runs[0], 0],
+			[paging.runs[1], 0],
+			[positioned, position]
+		] as const) {
 			if (w === undefined) {
 				continue
 			}
@@ -244,10 +263,10 @@ export const runArms = (
 				0,
 				(sum, n) => sum + scannedRows(n)
 			)
-			const bound = 2 * 3 * (c.size + 1)
+			const bound = 2 * 3 * (skipped + c.size + 1)
 			assert.ok(
 				read <= bound,
-				`${Formatter.format(c)}: the window read ${String(read)} entries, past each arm's own window from each seek, ${String(bound)}\n${w.sql}\n${outline(plan, 0)}`
+				`${Formatter.format(c)}: the window ${skipped === 0 ? "" : `at ${String(skipped)} `}read ${String(read)} entries, past each arm's own window from each seek, ${String(bound)}\n${w.sql}\n${outline(plan, 0)}`
 			)
 		}
 		if (paging.runs.length > 1) {

@@ -120,6 +120,12 @@ const unskipped: Offset = { kind: "none" }
  * executor reads and discards those rows, through the same index scan a keyset window's order reads, so its cost grows
  * with its position, where a keyset window's does not.
  *
+ * A window over a union of arms (`arms`) bounds each arm by the window: each arm its own take in its order (PageArm),
+ * past the window's anchor and LIMIT its size, or, positioned, from the order's first row and LIMIT its position plus
+ * its size; the window the UNION's first rows under the window's order, past its OFFSET for a positioned one. Under a
+ * total order the first n of a union lie among each arm's first n, so no arm walks past n rows of its own, n the size
+ * or the position plus the size, where read whole each arm read every row of its kind and the union sorted them.
+ *
  * A window's attachment part reads the rows the window delivers: take(k), as its rows part. Over a heterogeneous union
  * each group's part takes k and the runtime keeps the first k of their merge, so the group rows an attachment reads are
  * the group's first k whose place in the merge is within k (retainedGroupRows): fewer than k tuples of every group's
@@ -128,12 +134,28 @@ const unskipped: Offset = { kind: "none" }
  */
 export const pagedRows = (cx: LowerContext, spec: PagedRowsSpec): Select => {
 	const [a0, a1, ...as] = spec.arms
-	if (a0 === undefined || a1 === undefined || spec.start.kind === "offset") {
+	if (a0 === undefined || a1 === undefined) {
 		return windowOf(cx, spec, spec.rel)
 	}
 	const limit = spec.limit()
+	/**
+	 * Each arm's rows the window may hold: its first `limit` past the window's anchor; a positioned window's, its first
+	 * `offset` + `limit` from the order's first row, the window's own rows among the union's first that many.
+	 */
+	const reach =
+		spec.start.kind === "offset"
+			? {
+					start: edgeStart,
+					limit: binary("+", limit, spec.start.offset.value()),
+					offset: rowCount(spec.start.offset.value())
+				}
+			: { start: spec.start, limit, offset: unskipped }
 	const bounded = (arm: PageArm): Select =>
-		windowOf(cx, { ...spec, order: arm.order, limit: () => limit }, arm.rel)
+		windowOf(
+			cx,
+			{ ...spec, start: reach.start, order: arm.order, limit: () => reach.limit },
+			arm.rel
+		)
 	const all = cx.wrap(
 		select(setOperation("UNION", [bounded(a0), bounded(a1), ...as.map(bounded)])),
 		spec.heading,
@@ -144,7 +166,8 @@ export const pagedRows = (cx: LowerContext, spec: PagedRowsSpec): Select => {
 			keyedSet(headingTargets(spec.heading, all.map), [all.item], [], "a page's bounded arms")
 		),
 		orderBy: fetchOrder(spec.direction, spec.order(all.map)),
-		limit: rowCount(limit)
+		limit: rowCount(limit),
+		offset: reach.offset
 	}
 }
 

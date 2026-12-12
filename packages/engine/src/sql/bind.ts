@@ -3126,6 +3126,46 @@ const walkBounds = (
 }
 
 /**
+ * The conjuncts a page's fenced walk `walk` of `table`'s read under `written` keeps inside its fence (Binder
+ * `tableEntry` `walk`): the bounds of where it starts (`walkBounds`), and each comparison of a column of its index with a
+ * value its enclosing levels fix, which its scan tests on the index's entries as an index condition, past its
+ * equalities and bounds, as unfenced; never `apart`, a range of a key the walk does not start at that the fence holds
+ * out of every index (`pageWalksPast`). Every other conjunct of its level, an existence test, a pattern of its row, a
+ * column no entry of the index holds, is a filter above the fence.
+ */
+const walkHeld = (
+	table: BindTable,
+	written: string,
+	walk: Extract<OneAccess, { readonly kind: "ordered" }>,
+	conjuncts: ReadonlyArray<Expr>,
+	enclosing: (a: string) => boolean,
+	apart: ReadonlyArray<Expr>
+): ReadonlyArray<Expr> => {
+	const fixed = fixedBy(enclosing)
+	const columns = new Set<string>([
+		...walk.eq.map((b) => b.column),
+		...walk.fixed,
+		...walk.leading,
+		...walk.order.map((o) => o.column)
+	])
+	const indexed = (key: RangedKey | undefined, value: Expr): boolean =>
+		key !== undefined && key.kind !== "suffix" && columns.has(key.column) && fixed(value)
+	const bounds = walkBounds(table, written, walk, conjuncts, enclosing)
+	return [
+		...bounds,
+		...conjuncts
+			.filter(ownRead(written, enclosing))
+			.filter(
+				(c) => !bounds.includes(c) && !apart.includes(c) && !walk.eq.some((b) => b.conjunct === c)
+			)
+			.filter((c) => {
+				const r = c.kind === "rowCompare" ? undefined : rangeSideOf(c, written, table)
+				return r !== undefined && indexed(r.key, r.value)
+			})
+	]
+}
+
+/**
  * The column of a read whose points its level excludes split it into seeks (Binder `tableEntry`, `pointSplit`), the
  * bounds its index condition reads the column by (`bounds`), which hold some points out (`outsideRange`), and the
  * conjuncts each seek keeps beside its gap's bounds (`kept`).
@@ -7373,7 +7413,10 @@ class Binder {
 		readonly leading: ReadonlyArray<OrderItem>
 		/**
 		 * Whether its one entry is a fenced walk (Binder `tableEntry`, `#walks`), which delivers its rows in its ORDER BY's
-		 * order, so the level states none of its own.
+		 * order, and the level joins it to nothing, so the level states none of its own: its filters, an existence test
+		 * among them, a SubPlan of each row, keep the walk's order. A NOT EXISTS the level makes an anti join (`#anti`)
+		 * is a join PostgreSQL may run with the walk as its inner side (a Hash Right Anti Join), which emits rows in
+		 * no order of the walk's, so its level keeps its ORDER BY.
 		 */
 		readonly walked: boolean
 	} {
@@ -7465,7 +7508,8 @@ class Binder {
 		}
 		const items = bound.map((b) => b.item)
 		const first = bound[0]?.source
-		const walked = bound.length === 1 && bound.some((b) => this.#walks.has(b.item.alias))
+		const walked =
+			bound.length === 1 && antis.length === 0 && bound.some((b) => this.#walks.has(b.item.alias))
 		const leading =
 			first?.kind === "read" && first.access.kind === "ordered"
 				? first.access.leading.map((column): OrderItem => asc(col(first.alias, column)))
@@ -8277,11 +8321,12 @@ class Binder {
 					? shaping.conjunct
 					: undefined
 			/**
-			 * A page's walk past a range of a key it does not start at (`pageWalksPast`): a level of its own, a derived
-			 * table under the read's alias whose conditions are the walk's alone, its equalities and the bounds of where it
-			 * starts (`walkBounds`), its rows every one in the level's order, read in it (`#walkTags`) under a barrier fence
-			 * (OFFSET 0, which a level of any scope states here), its level's other conjuncts, the range among them, and its
-			 * LIMIT above it. PostgreSQL pulls no such query up (prepjointree.c is_simple_subquery) and pushes none of them
+			 * A page's walk of its order's index (`pageWalksPast`), always: a level of its own, a derived table under the
+			 * read's alias whose conditions are the walk's alone, its equalities and the bounds of where it starts
+			 * (`walkBounds`), its rows every one in the level's order, read in it (`#walkTags`) under a barrier fence (OFFSET
+			 * 0, which a level of any scope states here), its level's other conjuncts, a range its walk does not start at, an
+			 * existence test of each key, a filter of its own row, and its LIMIT above it. Unfenced, each of them was a bet
+			 * on the generic plan's price of its share, the walk or a scan of every key filtered and sorted. PostgreSQL pulls no such query up (prepjointree.c is_simple_subquery) and pushes none of them
 			 * past its OFFSET (allpaths.c subquery_is_pushdown_safe), so no index of the range serves the read, and its plan
 			 * asks the share of the walk's rows its reader's LIMIT asks (allpaths.c set_subquery_pathlist), its reader stating no ORDER BY
 			 * of its own (Binder `core` `walked`), which would plan the walk for every row: the walk is the cheaper read of
@@ -8293,20 +8338,28 @@ class Binder {
 				table !== undefined &&
 				intent !== undefined &&
 				shaping.kind === "ordered" &&
-				pageWalksPast(intent, written, enclosing) &&
-				!(ownRange === undefined || walksFrom(shaping, ownRange.key))
+				pageWalksPast(intent, written, enclosing)
 					? {
 							order: intent,
 							conjuncts: [
 								...shaping.eq.map((b) => b.conjunct),
-								...walkBounds(table, written, shaping, stated.flat(), enclosing)
+								...walkHeld(
+									table,
+									written,
+									shaping,
+									stated.flat(),
+									enclosing,
+									ownRange === undefined || walksFrom(shaping, ownRange.key)
+										? []
+										: ownRange.conjuncts
+								)
 							]
 						}
 					: undefined
 			return { access, shaping, points, split, apart, walk }
 		}
 		/**
-		 * The read as its level's index order reaches it (`reach`), but where that is a walk no condition of its read
+		 * The read as its level's index order reaches it (`reach`), but where that is a take's walk no condition of its read
 		 * bounds (`unboundedWalk`), which no split takes, beside a condition its scan reads as a filter of each entry
 		 * (`#walkFilter`): such a walk reads every entry the filter rejects before k rows are out, as many as its index
 		 * holds, where the page law holds the take's walk to the rows its own conditions admit, the k it returns where its
@@ -8316,12 +8369,14 @@ class Binder {
 		 * reads at most the heap's pages, the bound of a scan asked every row; through its partial index (`predicate`),
 		 * every row it admits and no other; split, each seek through its index (TAKE-WALK-OTHER-BOUNDS in
 		 * docs/open-work.md). A walk its conditions bound keeps its filter: read in no order, the range they bound reads
-		 * each entry the filter rejects as well, and sorts every row it keeps, where the walk stops once k rows are out; a
-		 * page's seek walks.
+		 * each entry the filter rejects as well, and sorts every row it keeps, where the walk stops once k rows are out. A
+		 * page walks, fenced (`walk`): a scan of every row the filter rejects reads each as the walk does, and sorts the
+		 * rest, where the walk stops once k rows are out.
 		 */
 		const ordered = reach(order)
 		const { access, shaping, points, split, apart, walk } =
 			table !== undefined &&
+			ordered.walk === undefined &&
 			ordered.split === undefined &&
 			unboundedWalk(table, written, ordered.access, pools.flat(), enclosing) &&
 			this.#walkFilter(table, written, pools.flat(), stated.flat(), classes, enclosing)

@@ -112,6 +112,14 @@ export const aWindowReadsItsDriversTakeAndEachRowAtItsKey = property.explore(pag
 	kept: [
 		{
 			token: ReplayToken(
+				"test/pg/lower-shapes/page-keys.test.ts#aWindowReadsItsDriversTakeAndEachRowAtItsKey:-:1a.3.5.a.0.2.2.2n.1.10.1"
+			),
+			reason:
+				"NO-ADVICE-LAW-2's rotating case 578, the queue of a kind before an anchor, available up to a time and steps past one, six rows beside 16 learners, every table counted empty: a page's fenced walk (sql/bind.ts Binder `tableEntry` `walk`) kept its equalities and bounds inside its fence and the steps' range above it, a filter the walk's index had tested as an index condition unfenced; the check read its discards as a seek's past its range. The walk keeps inside its fence every comparison of a column of its index (`walkHeld`)",
+			since: "2026-12-12"
+		},
+		{
+			token: ReplayToken(
 				"test/pg/lower-shapes/page-keys.test.ts#aWindowReadsItsDriversTakeAndEachRowAtItsKey:1e1fffffff0000.16:1.5.a.4.1.1.1.1.2c.1"
 			),
 			reason:

@@ -16,6 +16,7 @@ import { executionInputs, paramCodecs } from "#adapter/reader/relations.ts"
 import { keptRows } from "#adapter/wire/session.ts"
 import { type PlanNode, planNodes, readWork, scannedRows } from "#bench/harness/explain.ts"
 import type { BenchSession } from "#bench/harness/session.ts"
+import { outline } from "#bench/query/support/plans.ts"
 import type { Codebook } from "#compiler/ir/codes.ts"
 import { type Anchor, RowKey } from "#compiler/live/index.ts"
 import { fillStatement } from "#compiler/physical/derived/objects.ts"
@@ -1945,7 +1946,7 @@ export const runPage = (clone: RolledBack<Generated>, c: PageCase, k: Case<PageF
 						assert.deepEqual(
 							seeksPastTheirRanges(plan),
 							[],
-							`${Formatter.format(c)}: each seek of the window beside ${String(learners)} learners reads its index range alone\n${read.sql}`
+							`${Formatter.format(c)}: each seek of the window beside ${String(learners)} learners reads its index range alone\n${read.sql}\n${outline(plan, 0)}`
 						)
 					}
 					if (driven) {
