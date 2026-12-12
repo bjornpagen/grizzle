@@ -16,7 +16,8 @@ import type {
 	LiteralBound,
 	MessageBound,
 	RelationIdent,
-	Sqlstate
+	Sqlstate,
+	StageBound
 } from "#compiler/plan/common.ts"
 import {
 	admittedIdentifier,
@@ -1041,6 +1042,8 @@ export class InputTooLarge extends Data.TaggedError("InputTooLarge")<{
 				return `the flight would write ${bound.bytes} bytes, past the ${bound.limit} one write over TLS carries; split the input across calls`
 			case "input":
 				return `the arrays of input ${bound.input} would make a Bind message of at least ${bound.bytes} bytes, past PostgreSQL's limit of ${bound.limit}; split the input across calls`
+			case "stage":
+				return `input ${bound.input} would stage ${bound.count} rows, past the ${bound.limit} its stage's int4 ordinal numbers; split the input across calls`
 		}
 	}
 }
@@ -1070,6 +1073,12 @@ export const messageBound = (bound: MessageBound): InputTooLarge =>
 /** The bound of a call that states more facts than the host holds of one call, as the engine reports it. */
 export const factsBound = (bound: FactsBound): InputTooLarge =>
 	new InputTooLarge({ bound: { kind: "facts", count: bound.count, limit: bound.limit } })
+
+/** The bound of a relation input of more rows than its stage numbers, as the engine reports it (copyRows). */
+export const stageBound = (bound: StageBound): InputTooLarge =>
+	new InputTooLarge({
+		bound: { kind: "stage", input: bound.input, count: bound.count, limit: bound.limit }
+	})
 
 /** The bound of PostgreSQL's a relation input's column's array passes, as the engine reports it. */
 export const literalBound = (bound: LiteralBound): InputTooLarge => {

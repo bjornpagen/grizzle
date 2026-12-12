@@ -8,7 +8,7 @@ import { arrayElementBytes, arrayHeaderBytes } from "#compiler/codec/binary.ts"
 import { isPlainRecord } from "#compiler/core/record.ts"
 import { bytea, int4 } from "#compiler/public/fields.ts"
 import { relation, schema } from "#compiler/public/schema.ts"
-import { inForce, type Transport } from "#compiler/runtime/write/transport.ts"
+import { inForce, narrowed, type Transport } from "#compiler/runtime/write/transport.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { fixtureNeedBudget } from "#test/support/budgets.ts"
 import { writeOver, testArtifacts, testCompile } from "#test/support/compile.ts"
@@ -22,7 +22,7 @@ export const valueLength = 1024 * 1024
  * message. The bound is the transport's, read by every check of a member's bytes (runtime/write/normalize.ts), so a
  * case copies at most one such message, 16 MiB, where at PostgreSQL's own a bound member copied up to 960 MiB.
  */
-export const transport: Transport = { ...inForce(bindFrame), messageBytes: 16 * valueLength }
+export const transport: Transport = narrowed(inForce(bindFrame), { messageBytes: 16 * valueLength })
 
 export const One = relation("One", { id: int4, body: bytea }, ["id"])
 

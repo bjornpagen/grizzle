@@ -15,14 +15,11 @@ import { assert } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
 import { element, finite, type Gen } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Option, Result } from "effect"
-import { encodedInputs, writeStatements } from "#adapter/apply/run.ts"
-import {
-	factsOf,
-	type HeapKind,
-	loadedWriter,
-	memberOf
-} from "#test/unit/write/encoded-heap.fixtures.ts"
+import { Array as Arr, Effect, Result } from "effect"
+import { encodedInputs, writeStatements, wireTransport } from "#adapter/apply/run.ts"
+import { type FramedStatement, parsedText } from "#adapter/wire/batch.ts"
+import { succeeded } from "#test/support/assert.ts"
+import { factsOf, type HeapKind, heapChangeOf } from "#test/unit/write/encoded-heap.fixtures.ts"
 
 /** What a case's caller does to its facts after the fit. */
 type Mutation = "a body changed" | "bytes overwritten" | "a fact added"
@@ -56,21 +53,6 @@ const cases: Gen<SnapshotCase> = (s) => {
 			)
 		)
 	}
-}
-
-/** The change writing facts of `kind`, and how its call reads its input. */
-const changeOf = (kind: HeapKind) => {
-	const member = Option.getOrThrow(
-		Arr.findFirst(loadedWriter.members, (m) => m.name === memberOf(kind))
-	)
-	if (member.kind !== "change" || member.variants.kind !== "change") {
-		throw new Error(`${memberOf(kind)} is a change of one variant`)
-	}
-	const change = member.variants.change
-	if (change.call.kind !== "facts") {
-		throw new Error(`${memberOf(kind)} takes facts`)
-	}
-	return { entry: change.entry, call: change.call }
 }
 
 /** The caller's change of its facts after the fit (`Mutation`), each case's caller writing its own objects. */
@@ -116,6 +98,28 @@ const bytesOf = (param: string | Uint8Array): ReadonlyArray<number> => [
 	...(typeof param === "string" ? new TextEncoder().encode(param) : param)
 ]
 
+/**
+ * What a flight sends of `statement`, by value: a served statement's name and each parameter's bytes, or a COPY's text
+ * and its rows' stream, read whole.
+ */
+const sentOf = (statement: FramedStatement) => {
+	if (statement._tag !== "copy") {
+		return [parsedText(statement), Arr.map(statement.params, bytesOf)] as const
+	}
+	const stream = statement.step.rows.open()
+	const pieces: Array<ReadonlyArray<number>> = []
+	for (;;) {
+		const piece = succeeded(stream.next(copyFrame))
+		pieces.push(bytesOf(piece.bytes))
+		if (piece.last) {
+			return [statement.step.stage.copy, pieces] as const
+		}
+	}
+}
+
+/** A frame the test reads a COPY's stream in: any positive size reads the same bytes (codec/binary.ts copyRows). */
+const copyFrame = 4096
+
 /** A fitted call's witness binds the rows its flight sent, whatever its caller does to its facts after the fit. */
 export const aFittedCallsWitnessBindsTheRowsItsFlightSentWhateverItsCallerDoesToItsFactsAfterTheFit =
 	property.exhaust(finite(cases), {
@@ -126,19 +130,16 @@ export const aFittedCallsWitnessBindsTheRowsItsFlightSentWhateverItsCallerDoesTo
 			Effect.sync(() => {
 				notes.note(`${c.kind} facts`)
 				notes.note(c.mutation)
-				const { entry, call } = changeOf(c.kind)
+				const { entry, call } = heapChangeOf(c.kind)
 				const facts = factsOf({ facts: 64, body: 8, kind: c.kind })
 				const host = Result.getOrThrow(call.call(facts, {}))
-				const inputs = Effect.runSync(encodedInputs(entry, host))
+				const inputs = Effect.runSync(encodedInputs(entry, host, wireTransport))
 				assert.ok(inputs.kind === "encoded", "the call is readied for its flight")
 				mutate(facts, c.mutation)
 				const again = Result.getOrThrow(writeStatements(inputs.again().sent))
 				assert.deepEqual(
-					Arr.map(again.statements, (s) => [s.text.name, Arr.map(s.params, bytesOf)] as const),
-					Arr.map(
-						inputs.written.statements,
-						(s) => [s.text.name, Arr.map(s.params, bytesOf)] as const
-					),
+					Arr.map(again.statements, sentOf),
+					Arr.map(inputs.written.statements, sentOf),
 					`${c.kind} facts, ${c.mutation}: the witness's bind sends what the flight sent`
 				)
 			}),

@@ -715,8 +715,11 @@ const changePacker = (ctx: ServedDbContext, change: LoadedChange, params: unknow
 				changeInput(ctx.dbClock, change, { params, facts: unit }),
 				inputApplyError
 			)
-			const read = yield* Effect.mapError(callParams(change.entry, host), inputApplyError)
-			const admitted = yield* admittedFacts(change.entry, host.members).pipe(
+			const read = yield* Effect.mapError(
+				callParams(change.entry, host, ctx.wire.transport),
+				inputApplyError
+			)
+			const admitted = yield* admittedFacts(change.entry, host.members, ctx.wire.transport).pipe(
 				Effect.fromResult,
 				Effect.mapError(inputApplyError)
 			)

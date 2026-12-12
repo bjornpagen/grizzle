@@ -12,6 +12,7 @@ import {
 	asReadFailure,
 	type BatchOutcome,
 	type BatchStatement,
+	type FramedStatement,
 	noCounts,
 	nothingImmediate,
 	transactionFrameClock,
@@ -245,7 +246,7 @@ const fired: BatchStatement = oneShotStatement(deferredFired, [])
 const measured = Effect.fn("measured")(function* (
 	ctx: ServedDbContext,
 	advice: Advice,
-	made: () => Result.Result<ReadonlyArray<BatchStatement>, ReadFailure>
+	made: () => Result.Result<ReadonlyArray<FramedStatement>, ReadFailure>
 ): Effect.fn.Return<CallMeasure, ReadError, Scope.Scope | CallDeadline> {
 	const deadline = yield* dbCallDeadline(ctx)
 	const session = yield* Effect.mapError(
@@ -303,7 +304,7 @@ export const measureChange = (
 	change: LoadedChange,
 	host: HostCall
 ): Effect.Effect<CallMeasure, ReadError, CallDeadline> =>
-	Effect.flatMap(boundChange(change, host), ({ inputs, backs }) => {
+	Effect.flatMap(boundChange(change, host, ctx.wire.transport), ({ inputs, backs }) => {
 		const program = change.entry.program
 		return measured(ctx, program.advice, () =>
 			Result.mapBoth(writeStatements(inputs.bound.sent), {

@@ -34,7 +34,12 @@ export {
 } from "#compiler/write/changeset/value.ts"
 export { outcomeKind } from "#compiler/runtime/write/net.ts"
 export type { RelationCounts, WrittenCounts } from "#compiler/core/counts.ts"
-export { type BindFrame, inForce, type Transport } from "#compiler/runtime/write/transport.ts"
+export {
+	type BindFrame,
+	inForce,
+	narrowed,
+	type Transport
+} from "#compiler/runtime/write/transport.ts"
 export type { WriteFrontend } from "#compiler/write/frontend/compile.ts"
 export { claimsKeyOf, entryKeyOf, fillContexts } from "#compiler/write/frontend/entry.ts"
 export {

@@ -364,7 +364,7 @@ export const aDisjointPackReadsEachUnitsFactsAsOftenAsOneFitOfItsUnitAlone = pro
 				file: "packages/grizzle/src/adapter/db/handles.ts",
 				original: "\t\t\t\tArr.map(units, (unit) => unit.admitted)\n",
 				replacement:
-					"\t\t\t\tArr.map(units, (unit) =>\n\t\t\t\t\tResult.getOrThrow(admittedFacts(change.entry, unit.members))\n\t\t\t\t)\n",
+					"\t\t\t\tArr.map(units, (unit) =>\n\t\t\t\t\tResult.getOrThrow(admittedFacts(change.entry, unit.members, ctx.wire.transport))\n\t\t\t\t)\n",
 				why: "A run of several units admits its units' facts again from their callers' arrays, so each fact of a call of several units is read twice."
 			}
 		]

@@ -9,7 +9,13 @@
  */
 import { utf8Length } from "@bjornpagen/grizzle-text/utf8"
 import { Array as Arr, Effect, Number as Num, Option, Result } from "effect"
-import { admittedFacts, callParams, type MeasuredWrite, measuredWrite } from "#adapter/apply/run.ts"
+import {
+	admittedFacts,
+	callParams,
+	type MeasuredWrite,
+	measuredWrite,
+	wireTransport
+} from "#adapter/apply/run.ts"
 import { jsonText, trustedJson } from "#compiler/core/trusted.ts"
 import type { AdmittedFacts } from "#compiler/plan/change.ts"
 import { arrayBytes } from "#compiler/plan/runtime.ts"
@@ -52,8 +58,8 @@ const change = (() => {
 const formedCall = (c: FormingCase) => {
 	const input = callOf(c)
 	const host = Result.getOrThrow(change.call.call(input.facts, input.params))
-	const params = Effect.runSync(callParams(change.entry, host))
-	const admitted = Result.getOrThrow(admittedFacts(change.entry, host.members))
+	const params = Effect.runSync(callParams(change.entry, host, wireTransport))
+	const admitted = Result.getOrThrow(admittedFacts(change.entry, host.members, wireTransport))
 	const measured = Result.getOrThrow(measuredWrite(change.entry, params, [admitted]))
 	if (measured.kind !== "measured") {
 		throw new Error("the call's facts pass every law the host checks")

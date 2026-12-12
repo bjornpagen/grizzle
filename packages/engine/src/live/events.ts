@@ -168,7 +168,9 @@ export const transientMembers = {
  *   connection with it, its end unsent;
  * - input: the member `input`'s arrays, or one row of it for a nested write, would make a Bind message of at least
  *   `bytes`, past the longest message PostgreSQL reads, `limit` (ir/products.ts MessageBound), found from its values'
- *   lengths before any of its bytes is read or copied.
+ *   lengths before any of its bytes is read or copied;
+ * - stage: the member `input` stages `count` rows, past the most its stage numbers by its int4 ordinal, `limit`
+ *   (core/integers.ts int4Max), found before any of its rows is written (ir/products.ts StageBound).
  *
  * None bounds a count of rows: a ChangeSet input, a relation parameter or a family of any number of facts travels
  * whenever each row's texts fit and the call's flight fits one write.
@@ -214,6 +216,12 @@ export type InputBound =
 			readonly kind: "input"
 			readonly input: string
 			readonly bytes: number
+			readonly limit: number
+	  }
+	| {
+			readonly kind: "stage"
+			readonly input: string
+			readonly count: number
 			readonly limit: number
 	  }
 

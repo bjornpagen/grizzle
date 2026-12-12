@@ -3,7 +3,7 @@
 import { indices } from "@bjornpagen/grizzle-text/base/array"
 import { defined } from "@bjornpagen/testing/assert"
 import { element, type Gen } from "@bjornpagen/testing/gen"
-import { Array as Arr, String as Str } from "effect"
+import { Array as Arr, Option, String as Str } from "effect"
 import { loadServed } from "#adapter/served/load.ts"
 import { workload } from "#compiler/program/workload/value.ts"
 import { ChangeSet } from "#compiler/public/changeset.ts"
@@ -68,7 +68,7 @@ const server = login(Docs, "server", [writer], {
 })
 
 /** The login's one role, loaded from its served file as a layer loads it. */
-export const loadedWriter = defined(
+const loadedWriter = defined(
 	succeeded(loadServed(compiledServed(server).file, "server", { kind: "stems" })).roles[0],
 	"the role writer"
 )
@@ -87,7 +87,7 @@ export type HeapCase = {
 export type HeapKind = "text" | "bytes" | "nested"
 
 /** The member that writes a case's facts. */
-export const memberOf = (kind: HeapKind): string => {
+const memberOf = (kind: HeapKind): string => {
 	switch (kind) {
 		case "text":
 			return "put"
@@ -96,6 +96,21 @@ export const memberOf = (kind: HeapKind): string => {
 		case "nested":
 			return "putNested"
 	}
+}
+
+/** The change that writes facts of `kind` (memberOf), and how its call reads them. */
+export const heapChangeOf = (kind: HeapKind) => {
+	const member = Option.getOrThrow(
+		Arr.findFirst(loadedWriter.members, (m) => m.name === memberOf(kind))
+	)
+	if (member.kind !== "change" || member.variants.kind !== "change") {
+		throw new Error(`${memberOf(kind)} is a change of one variant`)
+	}
+	const change = member.variants.change
+	if (change.call.kind !== "facts") {
+		throw new Error(`${memberOf(kind)} takes facts`)
+	}
+	return { entry: change.entry, call: change.call }
 }
 
 /**

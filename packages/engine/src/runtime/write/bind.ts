@@ -28,6 +28,7 @@ import {
 	type FilledRows,
 	filledRowsKey,
 	type LiteralBound,
+	type StageBound,
 	type MessageBound,
 	type NormalFacts,
 	type ValuesColumn,
@@ -70,7 +71,12 @@ import {
 	storedComputed,
 	type HostNode
 } from "#compiler/runtime/write/fill.ts"
-import type { FlightForm, FlightStatement, FlightWrite } from "#compiler/runtime/write/flight.ts"
+import type {
+	FlightForm,
+	FlightStatement,
+	FlightWrite,
+	StageStep
+} from "#compiler/runtime/write/flight.ts"
 import {
 	factsSegment,
 	familyGroups,
@@ -192,7 +198,17 @@ export interface BoundStatement {
 	readonly statement: FlightStatement
 	readonly form: FlightForm
 	readonly execution: () => Result.Result<Execution, EncodingFailure | LiteralBound>
+	/**
+	 * The stages this statement is the first of its flight to read, in the order they are copied, each its rows measured
+	 * and none written (codec/binary.ts copyRows), or the StageBound of an input of more rows than a stage numbers: the
+	 * shell sends a COPY of each right before the statement (the shell's apply/run.ts). None while every input travels
+	 * as Bind arrays.
+	 */
+	readonly stages: () => Result.Result<ReadonlyArray<StageStep>, StageBound>
 }
+
+/** The stages of a statement that reads none for the first time (BoundStatement `stages`). */
+const noStages: Result.Result<ReadonlyArray<StageStep>, StageBound> = Result.ok([])
 
 /**
  * A row one stratum's statements insert, whole as the host filled it (BoundWrite `inserted`): `values`, every column
@@ -1041,7 +1057,8 @@ const boundStatements = (flight: FlightWrite, inputs: CallInputs, host: HostRows
 								text: form.text,
 								params,
 								part: partOf(statement.step)
-							}))
+							})),
+						stages: () => noStages
 					}
 				]
 	})

@@ -2,7 +2,7 @@ import { defect } from "@bjornpagen/grizzle-text/base/invariant"
 import { defined } from "@bjornpagen/testing/assert"
 import { regex } from "arkregex"
 import { Array as Arr, Effect, Formatter, String as Str } from "effect"
-import { hostInputs, type InputFailure, valuesFailure } from "#adapter/apply/run.ts"
+import { hostInputs, type InputFailure, valuesFailure, wireTransport } from "#adapter/apply/run.ts"
 import { fromEngine } from "#adapter/engine.ts"
 import type { CallInputRefused } from "#adapter/errors/failures.ts"
 import { type LoadedChange, type LoadedLogin, loadServed } from "#adapter/served/load.ts"
@@ -230,7 +230,7 @@ export const raceCall = (
 								`${call.member} takes ${change.call.kind}, and the race passes ${call.input.kind}`
 							)
 						)
-		const inputs = yield* hostInputs(change.entry, host)
+		const inputs = yield* hostInputs(change.entry, host, wireTransport)
 		if (inputs.kind !== "bound") {
 			return yield* Effect.die(
 				new Error(

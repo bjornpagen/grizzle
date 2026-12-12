@@ -168,6 +168,7 @@ export type {
 	ParamDecl,
 	PhysicalReason,
 	RelationParamDecl,
+	StageBound,
 	StatementSpec,
 	TableConstraintKind
 } from "#compiler/ir/products.ts"

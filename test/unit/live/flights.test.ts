@@ -35,7 +35,7 @@ import { assert, defined, nonEmpty } from "@bjornpagen/testing/assert"
 import { aimed, constant, element, type Gen, int, weighted } from "@bjornpagen/testing/gen"
 import { type Case as CaseOf, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Exit, Formatter, Option } from "effect"
-import { wireLimits } from "#adapter/apply/run.ts"
+import { wireLimits, wireTransport } from "#adapter/apply/run.ts"
 import { transactionDbClock, type ServedDbContext } from "#adapter/db/context.ts"
 import { memberCalls } from "#adapter/db/handles.ts"
 import { loginSla } from "#adapter/deadline.ts"
@@ -156,7 +156,7 @@ export const aLiveAnswerOverTheProtocolsResultsSendsReadyOnlyAfterItsCOMMITAnswe
 					}
 					const context: ServedDbContext = {
 						prologue,
-						wire: { limits: wireLimits, controls: loaded.session },
+						wire: { limits: wireLimits, controls: loaded.session, transport: wireTransport },
 						sla: loginSla(loaded.sla),
 						claims: new Set(),
 						expiry: { kind: "never" },

@@ -34,6 +34,7 @@ import {
 	literalBound,
 	messageBound,
 	type RollbackRefused,
+	stageBound,
 	type ServerError,
 	type StatementTooLarge,
 	UnreadableAnswer
@@ -51,15 +52,16 @@ import type { ExecutionInputs, HostParams } from "#adapter/reader/execution.ts"
 import { type ParamValues, relationStreams } from "#adapter/reader/params.ts"
 import { executionInputs } from "#adapter/reader/relations.ts"
 import {
-	type BatchStatement,
 	bindFrame,
+	copyStatement,
 	type FlightFailure,
 	type Frame,
+	type FramedStatement,
 	type BatchOutcome,
-	type PreparedStatement,
 	type Flight,
 	framedFit,
 	joinFlights,
+	sentAnswer,
 	nothingImmediate,
 	oneShotStatement,
 	preparedStatement,
@@ -80,8 +82,10 @@ import type {
 	FlightStatement,
 	MemberFacts,
 	RefusedLaw,
+	StageStep,
 	StatedRows,
 	StatementAt,
+	Transport,
 	Witness
 } from "#compiler/plan/change.ts"
 import type {
@@ -232,18 +236,16 @@ export interface HostCall {
 	readonly members: MemberFacts
 }
 
-/** What one statement of a call carries: the wire's Bind frame (runtime/write/transport.ts inForce). */
-const callTransport = inForce(bindFrame)
-
 /**
  * One call's facts, `members`, admitted (bind.ts admittedCall): each fact read once, none judged against another yet,
  * what its write is bound over (`measuredWrite`), alone or, a bulk loader's unit, with the units of its call.
  */
 export const admittedFacts = (
 	entry: WriteEntry,
-	members: MemberFacts
+	members: MemberFacts,
+	transport: Transport
 ): Result.Result<AdmittedFacts, InputFailure> => {
-	const admitted = admittedCall(entry.program, members, callTransport)
+	const admitted = admittedCall(entry.program, members, transport)
 	return admitted.ok ? Result.succeed(admitted.value) : Result.fail(valuesFailure(admitted.error))
 }
 
@@ -282,18 +284,21 @@ const boundWrite = (
 export interface CallParams {
 	readonly host: HostParams
 	readonly ready: ExecutionInputs
+	/** What each of its statements carries (WireSession `transport`), which its bind stages its inputs by. */
+	readonly transport: Transport
 }
 
 /** A call's declared parameters read (CallParams), or the refusal of one of their values. */
 export const callParams = (
 	entry: WriteEntry,
-	call: Pick<HostCall, "params" | "bound">
+	call: Pick<HostCall, "params" | "bound">,
+	transport: Transport
 ): Effect.Effect<CallParams, InputFailure> =>
 	Effect.flatMap(declaredParams(entry.program.params, call.params, call.bound), (host) => {
 		const ready = executionInputs(entry.codecs, host)
 		return Result.isFailure(ready)
 			? Effect.fail(ready.failure)
-			: Effect.succeed({ host, ready: ready.success })
+			: Effect.succeed({ host, ready: ready.success, transport })
 	})
 
 /** The write of calls each admitted once (`admittedFacts`), settled as one call of their facts (bind.ts bindSettled). */
@@ -302,16 +307,17 @@ const settledWrite = (
 	params: CallParams,
 	calls: Arr.NonEmptyReadonlyArray<AdmittedFacts>
 ): ReturnType<typeof bindWrite> =>
-	bindSettled(entry.program, { calls, params: params.host, transport: callTransport })
+	bindSettled(entry.program, { calls, params: params.host, transport: params.transport })
 
 /** The first half of an application: everything before any SQL (see the header). */
 export const hostInputs = (
 	entry: WriteEntry,
-	call: HostCall
+	call: HostCall,
+	transport: Transport
 ): Effect.Effect<HostInputs, InputFailure> =>
 	Effect.gen(function* () {
-		const params = yield* callParams(entry, call)
-		const admitted = yield* Effect.fromResult(admittedFacts(entry, call.members))
+		const params = yield* callParams(entry, call, transport)
+		const admitted = yield* Effect.fromResult(admittedFacts(entry, call.members, transport))
 		const bound = yield* Effect.fromResult(
 			boundWrite(entry, settledWrite(entry, params, [admitted]))
 		)
@@ -330,10 +336,14 @@ export interface MeasuredWrite {
 	readonly statements: ReadonlyArray<MeasuredStatement>
 }
 
-/** A statement a call sends, and its one execution, its values measured (runtime/write/executions.ts Execution). */
+/**
+ * A statement a call sends, its one execution, its values measured (runtime/write/executions.ts Execution), and the
+ * stages it is the first to read, each copied right before it (bind.ts BoundStatement `stages`).
+ */
 export interface MeasuredStatement {
 	readonly statement: BoundStatement["statement"]
 	readonly execution: Execution
+	readonly stages: ReadonlyArray<StageStep>
 }
 
 /**
@@ -362,12 +372,16 @@ const measuredStatements = (
 	bound: ReadonlyArray<BoundStatement>
 ): Result.Result<ReadonlyArray<MeasuredStatement>, InputFailure> => {
 	const out: Array<MeasuredStatement> = []
-	for (const { statement, execution } of bound) {
+	for (const { statement, execution, stages } of bound) {
 		const executed = execution()
 		if (!executed.ok) {
 			return Result.fail(valuesFailure(executed.error))
 		}
-		out.push({ statement, execution: executed.value })
+		const staged = stages()
+		if (!staged.ok) {
+			return Result.fail(stageBound(staged.error))
+		}
+		out.push({ statement, execution: executed.value, stages: staged.value })
 	}
 	return Result.succeed(out)
 }
@@ -429,7 +443,7 @@ const boundAgain = (
 	members: Arr.NonEmptyReadonlyArray<MemberFacts>
 ): BoundWrite => {
 	const calls = Arr.map(members, (one) =>
-		Result.getOrElse(admittedFacts(entry, one), () =>
+		Result.getOrElse(admittedFacts(entry, one, params.transport), () =>
 			defect("a call admitted again as its first bind admitted it")
 		)
 	)
@@ -445,11 +459,12 @@ const boundAgain = (
  */
 export const encodedInputs = (
 	entry: WriteEntry,
-	call: HostCall
+	call: HostCall,
+	transport: Transport
 ): Effect.Effect<EncodedInputs | HostRejection, InputFailure> =>
 	Effect.gen(function* () {
-		const params = yield* callParams(entry, call)
-		const admitted = yield* Effect.fromResult(admittedFacts(entry, call.members))
+		const params = yield* callParams(entry, call, transport)
+		const admitted = yield* Effect.fromResult(admittedFacts(entry, call.members, transport))
 		const measured = yield* Effect.fromResult(measuredWrite(entry, params, [admitted]))
 		return measured.kind === "rejected"
 			? measured
@@ -476,13 +491,17 @@ const classifiedFailure = (classified: Classified): Effect.Effect<never, ApplyEr
 }
 
 /**
- * A statement a write sends, by its index in its flight: the `chunk`th execution of an artifact statement (BoundWrite
- * chunks), its `part` what the execution is: the statement itself, or one of its staged carriers' emptying or fills.
+ * A statement a write sends, by its index in its flight: the execution of an artifact statement, its `part` what the
+ * execution is: the statement itself, one of its staged carriers' fills, or the COPY of a stage it is the first to read,
+ * sent right before it (`copy`), whose refusal is its reader's.
  */
 interface SentStatement {
 	readonly statement: FlightStatement
-	readonly part: ExecutionPart
+	readonly part: ExecutionPart | "copy"
 }
+
+/** Whether a sent statement is an execution of its artifact statement, not the COPY of a stage it reads. */
+const executed = (one: SentStatement): boolean => one.part !== "copy"
 
 /**
  * The origin of the write's statement at `index`: the statement sent there, or a read-back, whose statements follow
@@ -603,7 +622,7 @@ const unmatchedWitness = (
 	session: SealedSession,
 	deadline: Deadline,
 	frame: Frame,
-	statements: ReadonlyArray<BatchStatement>,
+	statements: ReadonlyArray<FramedStatement>,
 	unmatched: Unmatched
 ): Effect.Effect<Witness, ApplyError> =>
 	runFramed(session, deadline, { ...frame, immediate: nothingImmediate, end: "ROLLBACK" }, [
@@ -723,7 +742,7 @@ const hiddenAt = (
 	hiddenOccupantAt(
 		failure.failure,
 		statementOrigin(sent, failure.index),
-		Arr.map(Arr.take(sent, failure.index), (one) => one.statement.step)
+		Arr.map(Arr.filter(Arr.take(sent, failure.index), executed), (one) => one.statement.step)
 	)
 
 /** The key a witness query's one row names (write/unmatched.ts), its DETAIL as the installation's encoding reads it. */
@@ -744,24 +763,31 @@ export interface BoundReads<R> {
 	readonly read: (row: Row) => R
 }
 
-/** A write's statements as its flight sends them (`writeStatements`): each statement and what it is, and its prepared
- * statement. */
+/**
+ * A write's statements as its flight sends them (`writeStatements`): each statement and what it is, and what the flight
+ * sends of it, its prepared statement, or a COPY of a stage it reads first.
+ */
 interface WrittenStatements {
 	readonly sent: ReadonlyArray<SentStatement>
-	readonly statements: ReadonlyArray<PreparedStatement>
+	readonly statements: ReadonlyArray<FramedStatement>
 }
 
 /**
  * A call's statements as its flight sends them (WrittenStatements), each its one execution over every fact of the call
  * (SentStatement), its measured values written (core/wire.ts MeasuredArray `write`): a bytes value its caller changed
- * since admission refused as it is written. The read-backs' follow every write.
+ * since admission refused as it is written; each after the COPY of every stage it is the first to read, whose rows
+ * stream as the flight is written (wire/session.ts). The read-backs' follow every write.
  */
 const writtenStatements = (
 	measured: MeasuredWrite
 ): Result.Result<WrittenStatements, InputFailure> => {
 	const sent: Array<SentStatement> = []
-	const statements: Array<PreparedStatement> = []
-	for (const { statement, execution } of measured.statements) {
+	const statements: Array<FramedStatement> = []
+	for (const { statement, execution, stages } of measured.statements) {
+		for (const step of stages) {
+			sent.push({ statement, part: "copy" })
+			statements.push(copyStatement(step))
+		}
 		const params: Array<Param> = []
 		for (const param of execution.params) {
 			const written = writtenParam(param)
@@ -848,8 +874,8 @@ export const fitWrite = <R>(
 	wire: WireSession
 ): Effect.Effect<FittedWrite<R> | HostRejection, ApplyError> =>
 	Effect.gen(function* () {
-		const params = yield* Effect.mapError(callParams(entry, call), inputApplyError)
-		const admitted = yield* admittedFacts(entry, call.members).pipe(
+		const params = yield* Effect.mapError(callParams(entry, call, wire.transport), inputApplyError)
+		const admitted = yield* admittedFacts(entry, call.members, wire.transport).pipe(
 			Effect.fromResult,
 			Effect.mapError(inputApplyError)
 		)
@@ -933,7 +959,15 @@ export const restOfFlight = <R>(
 export interface WireSession {
 	readonly limits: WireLimits
 	readonly controls: ControlTexts
+	/**
+	 * What each statement of its calls carries (runtime/write/transport.ts Transport): the bounds its server holds
+	 * (`wireTransport`), or a test's narrowed from them, never looser, which its binds stage inputs by.
+	 */
+	readonly transport: Transport
 }
+
+/** What each statement of a session's calls carries: the wire's Bind frame under PostgreSQL's bounds (inForce). */
+export const wireTransport: Transport = inForce(bindFrame)
 
 /** A write's read-backs sent behind its statements, and their statements as one flight (`sentReadBacks`). */
 interface SentReadBacks {
@@ -963,13 +997,15 @@ const sentReadBacks = <R>(
 const rowsByStatement = (
 	sent: ReadonlyArray<SentStatement>,
 	outcomes: ReadonlyArray<BatchOutcome>
-): ReadonlyMap<number, OutputRows> =>
-	new Map(
-		Arr.map(
-			Arr.zip(sent, outcomes),
-			([one, outcome]) => [one.statement.index, outcome.rows] as const
-		)
-	)
+): ReadonlyMap<number, OutputRows> => {
+	const rows = new Map<number, OutputRows>()
+	for (const [at, one] of sent.entries()) {
+		if (executed(one)) {
+			rows.set(one.statement.index, sentAnswer(outcomes, at).rows)
+		}
+	}
+	return rows
+}
 
 /**
  * The read-backs' rows from `outcomes`, their flight's, which follow `offset` statements of the write's: a read-back
@@ -1069,7 +1105,7 @@ export const runWrite = <R>(
 			}
 			const ridden = run.riding.statement
 			const at = Option.getOrThrowWith(
-				Arr.findFirstIndex(sent, (one) => one.statement.index === ridden),
+				Arr.findFirstIndex(sent, (one) => executed(one) && one.statement.index === ridden),
 				() => defect(`the write statement ${ridden} the read-back ${run.name} rides`)
 			)
 			return riddenRows(

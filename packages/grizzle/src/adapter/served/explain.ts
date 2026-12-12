@@ -13,6 +13,7 @@ import {
 	asReadFailure,
 	type BatchOutcome,
 	type BatchStatement,
+	type FramedStatement,
 	noCounts,
 	nothingImmediate,
 	transactionFrameClock,
@@ -23,7 +24,7 @@ import {
 } from "#adapter/wire/batch.ts"
 import { leaseRefused } from "#adapter/wire/pool.ts"
 import { keptRows, type Session } from "#adapter/wire/session.ts"
-import type { FlightWrite } from "#compiler/plan/change.ts"
+import type { FlightWrite, Transport } from "#compiler/plan/change.ts"
 import type { OutputRows } from "#compiler/plan/common.ts"
 import {
 	type Advice,
@@ -57,8 +58,11 @@ import type { ServedTables } from "#compiler/plan/serve.ts"
  * carrier's again.
  */
 
-/** One statement an explain sends: planned, for the served statement it names, or run as it is. */
-type Explained = Planned | { readonly kind: "run"; readonly statement: BatchStatement }
+/**
+ * One statement an explain sends: planned, for the served statement it names, or run as it is, a write's fill and its
+ * COPY of a stage among them, so the statements after it read what it leaves.
+ */
+type Explained = Planned | { readonly kind: "run"; readonly statement: FramedStatement }
 
 /** A statement an explain plans, for the served statement it names (Explained `planned`). */
 interface Planned {
@@ -240,7 +244,7 @@ export const explainChange = (
 	change: LoadedChange,
 	host: HostCall
 ): Effect.Effect<ReadonlyArray<StatementPlan>, ReadError, CallDeadline> =>
-	Effect.flatMap(boundChange(change, host), ({ inputs, backs }) => {
+	Effect.flatMap(boundChange(change, host, ctx.wire.transport), ({ inputs, backs }) => {
 		const entry = change.entry
 		/**
 		 * The write's statements as apply sends them (apply/run.ts writeStatements), after what they record is set to
@@ -252,7 +256,7 @@ export const explainChange = (
 				onSuccess: (writes) => [
 					...recordedNothing(entry.program),
 					...Arr.flatMap(writes.statements, (statement, at): ReadonlyArray<Explained> =>
-						writes.sent[at]?.part === "fill"
+						statement._tag !== "prepared" || writes.sent[at]?.part === "fill"
 							? [{ kind: "run", statement }]
 							: explainedBy(estimate, statement)
 					),
@@ -281,11 +285,12 @@ export interface BoundChange {
  */
 export const boundChange = (
 	change: LoadedChange,
-	host: HostCall
+	host: HostCall,
+	transport: Transport
 ): Effect.Effect<BoundChange, ReadError> =>
 	Effect.gen(function* () {
 		const inputs = yield* Effect.mapError(
-			hostInputs(change.entry, host),
+			hostInputs(change.entry, host, transport),
 			(reason) => new ReadFailure({ reason })
 		)
 		if (inputs.kind === "rejected") {
