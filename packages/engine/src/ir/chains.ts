@@ -83,51 +83,6 @@ export const servesReverseProbe =
 		keyedWithin(same)(index, probe) || ledBy(same)(index.keys, [probe])
 
 /**
- * Whether an index of `keys` serves a led probe of `probe`'s columns (ir/law.ts LawIndexKeys `led`), each compared by
- * `same`: one of the probe's columns leads it (physical/indexes/coverage.ts `ledPlacements`). What the law model counts
- * a reverse probe into a target no write changes by without planning one.
- */
-export const leadsLedProbe =
-	<C>(same: (a: C, b: C) => boolean) =>
-	(keys: ReadonlyArray<C>, probe: NonEmptyReadonlyArray<C>): boolean => {
-		const [lead] = keys
-		return lead !== undefined && probe.some((c) => same(c, lead))
-	}
-
-/**
- * The fewest columns that meet every one of `probes`, each a led probe no index serves, compared by `id`: an index led by
- * each serves every probe that holds it (`leadsLedProbe`), so they are the fewest indexes the probes need. Of the sets of
- * that size, the first in the order of the probes' columns, each column first met where a probe states it.
- *
- * **No exact algorithm is polynomial unless P = NP.** The fewest columns meeting every probe are a smallest hitting set
- * of the probes' column sets, which is set cover read the other way (Karp, "Reducibility among combinatorial problems",
- * 1972): every family of sets is the probes of a relation whose columns are its elements. The search tries every set of
- * columns by size, so it is exponential in the columns of a relation's unserved led probes alone, a few each.
- */
-export const fewestLeads =
-	<C>(id: (c: C) => string) =>
-	(probes: ReadonlyArray<NonEmptyReadonlyArray<C>>): ReadonlyArray<C> => {
-		const columns = probes
-			.flat()
-			.filter((c, at, all) => all.findIndex((x) => id(x) === id(c)) === at)
-		const meets = (pick: ReadonlyArray<C>): boolean =>
-			probes.every((probe) => probe.some((c) => pick.some((x) => id(x) === id(c))))
-		const ofSize = (from: number, size: number): ReadonlyArray<ReadonlyArray<C>> =>
-			size === 0
-				? [[]]
-				: columns
-						.slice(from)
-						.flatMap((c, at) => ofSize(from + at + 1, size - 1).map((rest) => [c, ...rest]))
-		for (let size = 0; size <= columns.length; size++) {
-			const found = ofSize(0, size).find(meets)
-			if (found !== undefined) {
-				return found
-			}
-		}
-		return columns
-	}
-
-/**
  * The fewest indexes a relation's chained requests share (physical/indexes/engine.ts `chainsOf`): each request is a
  * chain of sets its index must lead with in order (a lookup's one set; a range's prefix and then its range column; a
  * whole rule's unit and then the rest of its lookup; a seek's fixed columns and then each of its order keys), and the

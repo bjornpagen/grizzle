@@ -305,14 +305,6 @@ relative to the repository root; engine paths are under `packages/engine/src/`.
   `xml_slot fill in xml_slot_reference` through (xml, extractor, start, name) with place a filter, 10,000 rows filtered
   a probe, 31 s (quadratic in the call's references). Analysed, the same probe takes the primary key. The bound: a
   keyed probe reaches its key's index whatever the statistics. Owner: F-LOCKCUT (the no-advice plan law).
-- **LED-PROBE-COVER.** A reverse probe into a closed target (ir/law.ts LawIndexKeys `led`) is served by any index one
-  of its columns leads, and the led probes of a relation no index serves take one B-tree for each of the fewest columns
-  meeting them all (ir/chains.ts fewestLeads), but two cases still plan more than that bound. (1) A range column leads
-  no led placement (physical/indexes/coverage.ts `ledPlacements`): a PERIOD reference's probe compares it by overlap,
-  which a GiST index led by it serves, and a plain reference's by equality. (2) The probe's request holds the
-  reference's bounded run alone (laws/model/plan.ts btreeRun), so an index led by a referencing column past the run is
-  never tried. Each costs an index only a migration's delete of a closed target's rows reads; none reads a whole
-  relation once per row.
 
 - **SHARED-DERIVATION.** A derived relation that only its schema's laws read is live where its upkeep would run at
   served writes (analysis/derived/storage.ts, `unserved`): no table, each law over it judged on its definition at the
@@ -1242,6 +1234,11 @@ relative to the repository root; engine paths are under `packages/engine/src/`.
 
 ### Surviving kills
 
+- **REVERSE-RUN-WITNESS.** `laws/model/plan.ts` plannedReverse's B-tree over the longest leading bounded run that fits,
+  else a hash index (`btreeRun`, `createdDatum`), has no witness: test/unit/laws/model/reverse-index.test.ts drew it
+  over containments into closed targets, which plan no reverse index since ReverseProbe, and a containment into a target
+  a write changes is judged by its probes unless a pred term or a coverage keeps its foreign key. Witness: the property
+  over a pred term's containment into a mutable target, its referencing columns drawn as before.
 - **BYTES-HALF-KILL.** `scalar/regex/inclusion.ts` bytesHalf's measure of the inner language's longest member within its
   bound (bytesWithin) has no witness in `test/unit/compute/transformed-guard.test.ts`'s byte cast property: comparing
   the operand's bound in its place survives, since a text's type now carries the longest member within its bound

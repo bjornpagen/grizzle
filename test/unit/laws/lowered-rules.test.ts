@@ -184,9 +184,9 @@ export const aForeignKeyAStatedContainmentAndALoweredRulesPartBothPlanIsOneConst
 			{
 				file: "packages/engine/src/laws/model/model.ts",
 				original:
-					'\t\tknown.deferrable &&\n\t\tobject.kind === "ForeignKey" &&\n\t\t!object.deferrable\n\t) {\n\t\treturn { ...entry, object: { ...known, deferrable: false } }',
+					'\tentry.object.deferrable &&\n\tobject.kind === "ForeignKey" &&\n\t!object.deferrable\n\t\t? { ...entry, object: { ...entry.object, deferrable: false } }',
 				replacement:
-					'\t\t!known.deferrable &&\n\t\tobject.kind === "ForeignKey" &&\n\t\tobject.deferrable\n\t) {\n\t\treturn { ...entry, object: { ...known, deferrable: true } }',
+					'\t!entry.object.deferrable &&\n\tobject.kind === "ForeignKey" &&\n\tobject.deferrable\n\t\t? { ...entry, object: { ...entry.object, deferrable: true } }',
 				why: "A merged foreign key deferred where any plan of it is (laws/model/model.ts replanned): the rule's part defers the stated containment's immediate one; the shared box fails."
 			}
 		]
