@@ -308,8 +308,9 @@ export const aWindowReadsItsDriversTakeAndEachRowAtItsKey = property.explore(pag
 		},
 		{
 			file: "packages/engine/src/lower/shapes/page/rows.ts",
-			original: "\t\t...spec.driverSpelled.map((c) => [c, columnIn(m.map, c)] as const)\n",
-			replacement: "",
+			original:
+				"\t\tread: new Map([...d.map, ...spelled.map((c) => [c, columnIn(m.map, c)] as const)])\n",
+			replacement: "\t\tread: d.map\n",
 			why: "A driven window reads and orders by D's copies of the driver's columns: PostgreSQL cannot see through the LATERAL's OFFSET that they are m's, and sorts the window's rows above its read of D, rows the merge already delivers in the window's order."
 		},
 		{

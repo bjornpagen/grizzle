@@ -90,6 +90,7 @@ export type CatalogRule = "R26" | "R27" | "R28" | "R29" | "R30" | "R31" | "R41" 
 type ShapeRule =
 	| "share.restricted"
 	| "page.driver"
+	| "page.gate"
 	| "R20.lateral"
 	| "R24.conditionalCount"
 	| "approximateNearest.indexed"

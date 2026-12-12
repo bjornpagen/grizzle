@@ -146,6 +146,36 @@ const tablesOf = (installed: SnapshotTables, readable: ReadonlySet<string>): Ser
 }
 
 /**
+ * The tables of PostgreSQL's catalog the login's statements read (ServedTables), each named as the catalog declares it
+ * with every index PostgreSQL 19 holds on it (src/include/catalog/pg_class.h): pg_class, whose row at a table's oid a
+ * gated page's walk reads its budget from (engine lower/shapes/page/compile.ts walkBudget), where one of the login's
+ * pages is gated (PageWindow `gated`); none else. So an explain names the read like every other, and a catalog relation
+ * no statement reads is no table of the file.
+ */
+const catalogTablesOf = (roles: ReadonlyArray<LayerRole>): ServedTables =>
+	Arr.some(roles, (role) =>
+		Arr.some(
+			role.workload,
+			(member) =>
+				member.kind === "paged" &&
+				member.page.compiled.template.programs.optimized.window.kind === "gated"
+		)
+	)
+		? {
+				pg_catalog: {
+					pg_class: {
+						relation: "pg_class",
+						indexes: [
+							"pg_class_oid_index",
+							"pg_class_relname_nsp_index",
+							"pg_class_tblspc_relfilenode_index"
+						]
+					}
+				}
+			}
+		: {}
+
+/**
  * A rows form's read, served: its compiled template (its template and its Description's spine), its decoder's form, the key its rows are delivered
  * under, its template's own (templateKey) unless a page's is given, and how it is called, `live` (served/forms.ts
  * ServedReadLive), refused as UninstalledIndex where its advice reads through an index the installation `resolve`
@@ -611,10 +641,13 @@ export const servedFileOf = (
 			matchers: servedMatchers(roles),
 			closed: closedOfLogin(compiled.roles),
 			above: servedAbove(lawsAbove(snapshot)),
-			tables: tablesOf(
-				snapshot.derived.tables,
-				readableOver(first.artifacts.checked.canonical, compiled.footprint)
-			),
+			tables: {
+				...tablesOf(
+					snapshot.derived.tables,
+					readableOver(first.artifacts.checked.canonical, compiled.footprint)
+				),
+				...catalogTablesOf(compiled.roles)
+			},
 			roles,
 			records: compiled.records
 		}
