@@ -16,6 +16,7 @@ import {
 	type CommandRefused,
 	type VacuumAnalyzeStopped,
 	type DriftStopped,
+	type PlanStopped,
 	type DiedReport,
 	exitCodes,
 	type MigrateStopped,
@@ -117,6 +118,11 @@ const migrateLines: { readonly [O in MigrateStopped["outcome"]]: string } = {
 	applied: "Every folder applied and the catalog is the snapshot's; its proofs were not recorded."
 }
 
+/** The outcome line of the outcome a refused `grizzle plan` leaves. */
+const planLines: { readonly [O in PlanStopped["outcome"]]: string } = {
+	nothingApplied: "Nothing was applied; plan reads the ledger and writes nothing."
+}
+
 /** The outcome line of each outcome a refused `grizzle drift` can leave. */
 const driftLines: { readonly [O in DriftStopped["outcome"]]: string } = {
 	nothingChecked:
@@ -153,6 +159,8 @@ const uninstallLines: { readonly [O in UninstallStopped["outcome"]]: string } = 
 const renderRefused = (e: CommandRefused): ReadonlyArray<string> => {
 	const stop = e.reason
 	switch (stop._tag) {
+		case "PlanStopped":
+			return renderMigrateError("plan", stop.error, planLines[stop.outcome])
 		case "MigrateStopped":
 			return renderMigrate(stop)
 		case "DriftStopped":

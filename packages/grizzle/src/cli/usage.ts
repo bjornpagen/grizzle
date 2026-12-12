@@ -27,6 +27,8 @@ export const helpText = `Usage:
       the key of the draft generate makes with these options: the SHA-256 of every input it reads
   grizzle check <config> [--phases]
       generated, resolved and untampered? (offline)
+  grizzle plan <config> [--schema <schema>]
+      what migrate would apply, one line a schema ending COMPATIBLE or BREAKING (applies nothing; exit 3 on BREAKING)
   grizzle migrate <config> [--schema <schema>]
       apply pending migrations, then check the database against the snapshot as drift does
   grizzle drift <config> [--schema <schema>]

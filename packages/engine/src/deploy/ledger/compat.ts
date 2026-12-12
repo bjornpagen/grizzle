@@ -569,3 +569,68 @@ export const folderStepText = (step: FolderStep): string => {
 			return `BREAKING at ${step.file} statement ${step.statement} (${step.class}: ${breakingReasons[step.class]})`
 	}
 }
+
+/** A folder of a run as the verdict reads it: its name and its files (StepFile). */
+export interface RunFolder {
+	readonly name: string
+	readonly files: ReadonlyArray<StepFile>
+}
+
+/** What the folders an apply runs are to the snapshot the database is at: compatible, every folder compatible
+ * (FolderStep); or breaking at the first folder that is not, its file, its statement and its class. */
+export type RunStep =
+	| { readonly kind: "compatible" }
+	| {
+			readonly kind: "breaking"
+			readonly folder: string
+			readonly file: string
+			readonly statement: number
+			readonly class: BreakingClass
+	  }
+
+/**
+ * What one schema's apply is, decided before any statement runs: `none`, the database at the committed snapshot
+ * already, by the ledger's own check that its latest complete target is the snapshot's fingerprint, so nothing runs and
+ * nothing a Db reads moves, a records-only crossing's generate among them; or `folders`, the pending folders from the
+ * database's target to the snapshot's, and their step (RunStep).
+ */
+export type RunVerdict =
+	| { readonly kind: "none"; readonly at: string }
+	| {
+			readonly kind: "folders"
+			readonly count: number
+			readonly from: string
+			readonly to: string
+			readonly step: RunStep
+	  }
+
+/** The step of the folders `folders` run in order (RunStep): breaking at the first breaking one's first breaking
+ * statement, else compatible. */
+export const runStep = (folders: ReadonlyArray<RunFolder>): RunStep => {
+	for (const folder of folders) {
+		const step = folderStep(folder.files)
+		if (step.kind === "breaking") {
+			return { ...step, folder: folder.name }
+		}
+	}
+	return { kind: "compatible" }
+}
+
+/** A schema's apply's one verdict line (RunVerdict), ending in COMPATIBLE or in BREAKING and where, whatever its
+ * shape. */
+export const runVerdictText = (schemaName: string, verdict: RunVerdict): string => {
+	switch (verdict.kind) {
+		case "none":
+			return `${schemaName}: nothing to apply, at ${verdict.at}: COMPATIBLE`
+		case "folders": {
+			const head = `${schemaName}: ${verdict.count} folder${verdict.count === 1 ? "" : "s"} ${verdict.from}→${verdict.to}`
+			const step = verdict.step
+			switch (step.kind) {
+				case "compatible":
+					return `${head}: COMPATIBLE`
+				case "breaking":
+					return `${head}: BREAKING at ${step.folder}/${step.file} statement ${step.statement} (${step.class}: ${breakingReasons[step.class]})`
+			}
+		}
+	}
+}

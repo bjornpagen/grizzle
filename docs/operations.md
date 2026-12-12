@@ -243,6 +243,8 @@ grizzle draft-key <config> [generate's options]
     the key of the draft generate makes with these options: the SHA-256 of every input it reads
 grizzle check <config> [--phases]
     generated, resolved and untampered? (offline)
+grizzle plan <config> [--schema <schema>]
+    what migrate would apply, one line a schema ending COMPATIBLE or BREAKING (applies nothing; exit 3 on BREAKING)
 grizzle migrate <config> [--schema <schema>]
     apply pending migrations, then check the database against the snapshot as drift does
 grizzle drift <config> [--schema <schema>]
@@ -793,8 +795,15 @@ flight. From the first file until the last commits, and while a stopped run leav
 fails at once with a `stale` `CallError` (`StaleSnapshot`, reason `Migrating`) before any statement runs. After the migration, a `Db` opened at the old snapshot fails with `stale` (reason `Migrated`),
 and keeps failing: deploy the code that carries the new served files and open new `Db`s with them.
 
-**Compatible migrations are not.** `grizzle migrate` derives each folder's step from its own SQL files, never from a
-declaration, and prints it beside the folder: `COMPATIBLE`, where every statement only adds what a statement of an
+**Compatible migrations are not.** `grizzle plan` states, before anything is applied, one line for every schema,
+whatever is pending: `<schema>: nothing to apply, at <fingerprint>: COMPATIBLE`, the database at the committed snapshot
+by the ledger's own check (a records-only crossing `grizzle generate` made, which keeps the fingerprint, among them);
+or `<schema>: <n> folders <from>→<to>: COMPATIBLE`, or `... BREAKING at <folder>/<file> statement <k> (<class>: <why>)`
+at the first breaking statement. It reads the ledger, takes no apply lock and writes nothing, and exits 3 where any
+schema's line is BREAKING, 0 otherwise, so a deploy's preflight runs it first and refuses a BREAKING release outside a
+breaking window: the database cannot tell whether a previous release's tasks still run, so that decision is the
+deploy's. `grizzle migrate` prints the same lines before its first statement runs. It derives each folder's step from
+its own SQL files, never from a declaration, and prints it beside the folder: `COMPATIBLE`, where every statement only adds what a statement of an
 earlier snapshot can neither name nor observe; or `BREAKING at <file> statement <n> (<class>: <why>)`, at the first
 statement that may (deploy/ledger/compat.ts). The compatible statements are a non-unique `CREATE INDEX [CONCURRENTLY]`,
 the `DROP INDEX IF EXISTS` of an index the same folder builds, `COMMENT ON`, `CREATE STATISTICS`, `CREATE EXTENSION

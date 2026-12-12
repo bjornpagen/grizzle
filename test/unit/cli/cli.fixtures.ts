@@ -113,6 +113,7 @@ interface Spelled {
 /** Each plain command, keyed by the union itself, so a command the command line adds is a compile error here. */
 const plainCommandSet: { readonly [C in PlainCommand]: null } = {
 	check: null,
+	plan: null,
 	migrate: null,
 	drift: null,
 	"vacuum-analyze": null,

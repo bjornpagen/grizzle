@@ -76,6 +76,9 @@ export {
 	type FolderStep,
 	folderStep,
 	folderStepText,
+	type RunVerdict,
+	runStep,
+	runVerdictText,
 	type StepFile
 } from "#compiler/deploy/ledger/compat.ts"
 export { decideFolder } from "#compiler/deploy/ledger/decide.ts"

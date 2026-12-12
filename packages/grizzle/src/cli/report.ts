@@ -15,7 +15,7 @@ import type { CliError } from "#cli/errors.ts"
  * The exit statuses a command line's report carries: 0 when the command succeeded, 1 when it was refused or failed, 2
  * for a usage error. An interrupt (SIGINT) produces no report: the runtime exits 130.
  */
-export const exitCodes = { ok: 0, failed: 1, usage: 2 } as const
+export const exitCodes = { ok: 0, failed: 1, usage: 2, breaking: 3 } as const
 
 /** A report's lines for stdout and stderr, as the bin writes them. */
 interface ReportLines {
@@ -23,10 +23,11 @@ interface ReportLines {
 	readonly stderr: ReadonlyArray<string>
 }
 
-/** The command ran to its end: status 0 when it succeeded, 1 when it reported findings. */
+/** The command ran to its end: status 0 when it succeeded, 1 when it reported findings, 3 when `grizzle plan` found
+ * an apply BREAKING (deploy/ledger/compat.ts RunVerdict). */
 export interface RanReport extends ReportLines {
 	readonly outcome: "ran"
-	readonly code: typeof exitCodes.ok | typeof exitCodes.failed
+	readonly code: typeof exitCodes.ok | typeof exitCodes.failed | typeof exitCodes.breaking
 }
 
 /** The command was refused, by `refusal`: status 2 for a usage error, 1 for any other refusal. */
@@ -167,6 +168,17 @@ export class DriftStopped extends Data.TaggedError("DriftStopped")<{
 	}
 }
 
+/** `grizzle plan` stopped, for one of the reasons it can raise: it applies nothing, whatever the stage. */
+export class PlanStopped extends Data.TaggedError("PlanStopped")<{
+	readonly error: MigrateError<ApplyReason>
+	/** What the database holds now: what it held, plan writing nothing at any stage. */
+	readonly outcome: "nothingApplied"
+}> {
+	override get message(): string {
+		return `grizzle plan: ${this.error.message}`
+	}
+}
+
 /** `grizzle vacuum-analyze` stopped, for one of the reasons it can raise. */
 export class VacuumAnalyzeStopped extends Data.TaggedError("VacuumAnalyzeStopped")<{
 	readonly error: MigrateError<VacuumAnalyzeReason>
@@ -225,6 +237,7 @@ export class UninstallStopped extends Data.TaggedError("UninstallStopped")<{
 
 /** Which connecting command stopped, each holding only the reasons its command can raise. */
 export type CommandStop =
+	| PlanStopped
 	| MigrateStopped
 	| DriftStopped
 	| VacuumAnalyzeStopped
@@ -250,7 +263,7 @@ export const refused = (stop: CommandStop): Effect.Effect<never, CommandRefused>
  */
 export interface Ran {
 	readonly kind: "ran"
-	readonly code: typeof exitCodes.ok | typeof exitCodes.failed
+	readonly code: typeof exitCodes.ok | typeof exitCodes.failed | typeof exitCodes.breaking
 	readonly out: ReadonlyArray<string>
 	readonly err: ReadonlyArray<string>
 }

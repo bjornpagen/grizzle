@@ -321,7 +321,8 @@ Commands: `grizzle generate <config> [--name <name>] [--schema <schema>] [--rena
 [--writes <Relation>(<field>, ...)]...`,
 `grizzle generate <config> --custom --name <name> [--schema <schema>]`, `grizzle draft-key <config> [generate's flags]`
 (the key of the draft generate makes with those flags: the SHA-256 of every input it reads, which a cache of its
-output keys by; CONTRIBUTING "Drafts and their key"), `grizzle check <config>`, `grizzle migrate
+output keys by; CONTRIBUTING "Drafts and their key"), `grizzle check <config>`, `grizzle plan <config>` (one line a schema, COMPATIBLE or BREAKING, before
+anything is applied; exit 3 on BREAKING), `grizzle migrate
 <config>`, `grizzle drift <config>`, `grizzle vacuum-analyze <config>` (VACUUMs and ANALYZEs every table of the installation, an
 immutable relation's rows frozen, once a load's rows have committed), `grizzle reindex <config>` (rebuilds every index of
 the installation's tables, packed, once a bulk load's last phase has committed and before vacuum-analyze, with no other

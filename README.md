@@ -1122,6 +1122,7 @@ grizzle generate <config> [--name <name>] [--schema <schema>] [--rename <old>=<n
 grizzle generate <config> --custom --name <name> [--schema <schema>] [--phases]
 grizzle draft-key <config> [generate's options]
 grizzle check <config> [--phases]
+grizzle plan <config> [--schema <schema>]
 grizzle migrate <config> [--schema <schema>]
 grizzle drift <config> [--schema <schema>]
 grizzle vacuum-analyze <config> [--schema <schema>]

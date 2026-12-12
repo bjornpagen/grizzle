@@ -164,6 +164,8 @@ import {
 	folderLawsOf,
 	type FolderStep,
 	folderStep,
+	type RunVerdict,
+	runStep,
 	ledgerRunTableName,
 	loadedModuleColumns,
 	planAdviceModule,
@@ -1857,6 +1859,16 @@ export const applyOnSession = Effect.fn("applyOnSession")(function* (
 	return yield* applyChecked(session, checked)
 }, Effect.scoped)
 
+/** States every committed target's apply on a session as `grizzle plan` does (planChecked): binds every target
+ * (checkTargets) to the session's installation first, then reads each ledger and plans, running nothing. */
+export const planOnSession = Effect.fn("planOnSession")(function* (
+	session: MigrationSession,
+	targets: ReadonlyArray<CommittedTarget>
+): Effect.fn.Return<ReadonlyArray<SchemaVerdict>, MigrateError<ApplyReason>> {
+	const checked = yield* Effect.fromResult(checkTargets(targets, session.installation))
+	return yield* planChecked(session, checked)
+})
+
 /**
  * Checks every committed target's drift on a session as `grizzle drift` does (driftChecked): binds every target
  * (checkTargets) to the session's installation first, then runs no file and signs no login in.
@@ -1914,6 +1926,53 @@ const applyChecked = Effect.fn("applyChecked")(function* (
 })
 
 /**
+ * One schema's apply as `grizzle plan` and `grizzle migrate` state it before any statement runs (RunVerdict), from its
+ * plan: nothing to apply where no folder runs, the database at the snapshot by the ledger's own check (planApply refuses
+ * a chain that does not end at it); else the folders that run, from the database's latest target to the snapshot's,
+ * each classed whole from its files, a resumed one's among them (deploy/ledger/compat.ts runStep).
+ */
+export interface SchemaVerdict {
+	readonly schemaName: string
+	readonly schema: string
+	readonly verdict: RunVerdict
+}
+
+/** The verdict of `checked`'s plan `plan` (SchemaVerdict). */
+const verdictOf = (checked: Checked, plan: ApplyPlan): SchemaVerdict => {
+	const runs = plan.runs
+	return {
+		schemaName: levelsRoot(checked.snapshot.levels).name,
+		schema: plan.schema,
+		verdict: Arr.isReadonlyArrayNonEmpty(runs)
+			? {
+					kind: "folders",
+					count: runs.length,
+					from: plan.before.latest,
+					to: plan.after,
+					step: runStep(Arr.map(runs, (r) => ({ name: r.folder.name, files: r.folder.files })))
+				}
+			: { kind: "none", at: plan.after }
+	}
+}
+
+/**
+ * Every checked target's verdict (SchemaVerdict), reading each one's ledger and planning its folders, taking no apply
+ * lock and running nothing: what `grizzle plan` prints, before a deploy applies anything.
+ */
+const planChecked = Effect.fn("planChecked")(function* (
+	session: MigrationSession,
+	checked: ReadonlyArray<Checked>
+): Effect.fn.Return<ReadonlyArray<SchemaVerdict>, MigrateError<ApplyReason>> {
+	const verdicts: Array<SchemaVerdict> = []
+	for (const c of checked) {
+		const state = yield* readLedger(session, c.schema, c.statements)
+		const plan = yield* Effect.fromResult(planApply(c, state))
+		verdicts.push(verdictOf(c, plan))
+	}
+	return verdicts
+})
+
+/**
  * Checks every checked target's catalog against its snapshot without applying anything: the drift check of each
  * schema, in order, with no apply lock taken and no file run. The first schema that drifts refuses, as migrate's drift
  * stage does.
@@ -1964,6 +2023,14 @@ export const checkDriftOf = Effect.fn("checkDriftOf")(function* (
 	input: MigrationInput
 ): Effect.fn.Return<void, MigrateError<DriftReason>, Scope.Scope> {
 	return yield* withCheckedSession(input, driftChecked)
+}, Effect.scoped)
+
+/** `grizzle plan`: binds every target, then connects as the migration identity and states each one's apply before
+ * anything runs (planChecked), applying nothing. */
+export const planMigrations = Effect.fn("planMigrations")(function* (
+	input: MigrationInput
+): Effect.fn.Return<ReadonlyArray<SchemaVerdict>, MigrateError<ApplyReason>, Scope.Scope> {
+	return yield* withCheckedSession(input, planChecked)
 }, Effect.scoped)
 
 /** `grizzle migrate`: binds every target, then connects as the migration identity and applies every target. */

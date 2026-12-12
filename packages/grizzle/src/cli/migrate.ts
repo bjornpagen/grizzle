@@ -1,5 +1,11 @@
-import { Array as Arr, Effect, type FileSystem, Path, Result } from "effect"
-import { applyMigrations, checkDriftOf, type SchemaApplyReport } from "#adapter/migrate/apply.ts"
+import { Array as Arr, Console, Effect, type FileSystem, Path, Result } from "effect"
+import {
+	applyMigrations,
+	checkDriftOf,
+	planMigrations,
+	type SchemaApplyReport,
+	type SchemaVerdict
+} from "#adapter/migrate/apply.ts"
 import {
 	type DroppedDatabase,
 	databaseCopied,
@@ -47,6 +53,7 @@ import {
 	VacuumAnalyzeStopped,
 	type CommandRefused,
 	DriftStopped,
+	PlanStopped,
 	exitCodes,
 	MigrateStopped,
 	type Ran,
@@ -56,7 +63,12 @@ import {
 	refused,
 	UninstallStopped
 } from "#cli/report.ts"
-import { folderStepText, parsePlanAdvice, type PlanAdvice } from "#compiler/plan/migrate.ts"
+import {
+	folderStepText,
+	parsePlanAdvice,
+	type PlanAdvice,
+	runVerdictText
+} from "#compiler/plan/migrate.ts"
 
 /**
  * A deployment of an application's committed migrations, the part of its configuration (GrizzleConfig) the commands
@@ -87,6 +99,7 @@ const taken: {
 		chosen: ReadonlyArray<CommittedInstallation>
 	) => Result.Result<ReadonlyArray<CommittedInstallation>, CliError>
 } = {
+	plan: unabandoned,
 	migrate: unabandoned,
 	drift: unabandoned,
 	"vacuum-analyze": unabandoned,
@@ -193,11 +206,42 @@ const checkedMigration = Effect.fn("checkedMigration")(function* (
  * runs that the role owns the schema, that the apply lock is free, that the ledger's chain continues into the folders,
  * that every applied file is still the text that ran, and that no file holds a marker; runs each pending file in its
  * transaction or statement by statement, recording each as it completes, so a rerun resumes at a failed file; sets
- * every login's sign-in; and admits the catalog against the snapshot afterwards, refusing drift. The runner applies
- * exactly the texts checkedMigration read.
+ * every login's sign-in; and admits the catalog against the snapshot afterwards, refusing drift. Before the apply's
+ * session opens it prints each schema's verdict line, as `grizzle plan` does (planMigrations), so the line stands
+ * before any statement runs. The runner applies exactly the texts checkedMigration read.
  */
 const appliedMigration = (checked: CheckedMigration) =>
-	applyMigrations({ connection: checked.connection, targets: checked.targets })
+	Effect.gen(function* () {
+		const input = { connection: checked.connection, targets: checked.targets }
+		const verdicts = yield* planMigrations(input)
+		yield* Effect.forEach(renderVerdicts(verdicts), (line) => Console.log(line), { discard: true })
+		return yield* applyMigrations(input)
+	})
+
+/**
+ * `grizzle plan` over `deployment`'s installation `schema`: its committed files checked (checkedMigration), then each
+ * schema's apply stated before anything runs (adapter/migrate/apply.ts planMigrations), its ledger read and its folders
+ * planned and classed, no apply lock taken and nothing written.
+ */
+export const plan = (
+	deployment: Deployment,
+	schema: string
+): Effect.Effect<
+	ReadonlyArray<SchemaVerdict>,
+	DeploymentError<ApplyReason>,
+	FileSystem.FileSystem | Path.Path
+> =>
+	Effect.flatMap(checkedMigration(deployment, schema), (checked) =>
+		planMigrations({ connection: checked.connection, targets: checked.targets })
+	)
+
+/** Each schema's verdict line (deploy/ledger/compat.ts runVerdictText), one a schema, whatever its apply's shape. */
+const renderVerdicts = (verdicts: ReadonlyArray<SchemaVerdict>): ReadonlyArray<string> =>
+	Arr.map(verdicts, (v) => runVerdictText(v.schemaName, v.verdict))
+
+/** Whether any schema's apply is BREAKING, which `grizzle plan` exits 3 on. */
+const anyBreaking = (verdicts: ReadonlyArray<SchemaVerdict>): boolean =>
+	Arr.some(verdicts, (v) => v.verdict.kind === "folders" && v.verdict.step.kind === "breaking")
 
 /**
  * `grizzle migrate` over `deployment`'s installation `schema`: its committed files checked (checkedMigration), then
@@ -402,6 +446,19 @@ export const deployCommand = Effect.fn("deployCommand")(function* (
 	switch (command.kind) {
 		case "names":
 			return ran(exitCodes.ok, names(chosen), [])
+		case "plan": {
+			const planned = yield* Effect.forEach(schemas, (schema) =>
+				Effect.catchTag(plan(config, schema), "MigrateError", (error) =>
+					refused(new PlanStopped({ error, outcome: "nothingApplied" }))
+				)
+			)
+			const verdicts = Arr.flatten(planned)
+			return ran(
+				anyBreaking(verdicts) ? exitCodes.breaking : exitCodes.ok,
+				renderVerdicts(verdicts),
+				[]
+			)
+		}
 		case "migrate": {
 			const checked = yield* Effect.forEach(schemas, (schema) => checkedMigration(config, schema))
 			const applied = yield* Effect.forEach(checked, (c) =>

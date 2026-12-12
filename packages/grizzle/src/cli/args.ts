@@ -377,6 +377,7 @@ const parsers: {
 	generate: (rest) => parseDrafting("generate", rest),
 	"draft-key": (rest) => parseDrafting("draft-key", rest),
 	check: parseCheck,
+	plan: (rest) => parseDeploy("plan", rest),
 	migrate: (rest) => parseDeploy("migrate", rest),
 	drift: (rest) => parseDeploy("drift", rest),
 	"vacuum-analyze": (rest) => parseDeploy("vacuum-analyze", rest),

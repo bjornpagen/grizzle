@@ -1,6 +1,6 @@
 import { mapNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
 import type { TextChunks } from "@bjornpagen/grizzle-text/chunks"
-import { assert } from "@bjornpagen/testing/assert"
+import { assert, defined } from "@bjornpagen/testing/assert"
 import type { Gen } from "@bjornpagen/testing/gen"
 import {
 	Array as Arr,
@@ -17,7 +17,7 @@ import {
 	type Scope,
 	String as Str
 } from "effect"
-import { applyOnSession, type SchemaApplyReport } from "#adapter/migrate/apply.ts"
+import { applyOnSession, planOnSession, type SchemaApplyReport } from "#adapter/migrate/apply.ts"
 import {
 	type ApplyReason,
 	DriftUnchecked,
@@ -218,6 +218,14 @@ type FurtherAdmission = (
 
 /** No further admission: the runner's own alone. */
 export const noFurther: Option.Option<FurtherAdmission> = Option.none()
+
+/** One schema's verdict on the session before anything runs, as `grizzle plan` states it (planOnSession). */
+export const planned = (session: MigrationSession, t: TextTarget) =>
+	Effect.gen(function* () {
+		const target = yield* Effect.fromResult(committedInput(parsedTarget(t)))
+		const [verdict] = yield* planOnSession(session, [target])
+		return defined(verdict, "the plan states its one schema").verdict
+	})
 
 /** Applies one schema's folders on the session, then the further admission, any problem of which fails the test: no
  * drift fact of the runner's spells a problem only a test's admission finds. */

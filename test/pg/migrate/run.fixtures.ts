@@ -24,7 +24,7 @@ import {
 	parsedMigrationName
 } from "#test/support/migrate/kit.ts"
 import { guardCall } from "#test/support/pg/migrate/ledger-reads.ts"
-import { apply, noFurther, openMigrator } from "#test/support/pg/migrate/support.ts"
+import { apply, noFurther, openMigrator, planned } from "#test/support/pg/migrate/support.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
 
 /**
@@ -105,21 +105,41 @@ export const walk = (c: RunCase, note: (feature: Feature) => void) =>
 				ordinal: draftedAt(1)
 			})
 		)
-		const report = yield* apply(
-			migrator,
+		const withCustom = {
+			snapshot: draft.snapshot,
+			folders: [
+				draft.folder,
+				{
+					name: custom.name,
+					metaText: custom.metaText,
+					files: [{ name: "01-step.sql", text: chunked(text) }]
+				}
+			]
+		}
+		const before = yield* planned(migrator, withCustom).pipe(Effect.orDie)
+		assert.deepEqual(
+			before,
 			{
-				snapshot: draft.snapshot,
-				folders: [
-					draft.folder,
-					{
-						name: custom.name,
-						metaText: custom.metaText,
-						files: [{ name: "01-step.sql", text: chunked(text) }]
-					}
-				]
+				kind: "folders",
+				count: 1,
+				from: a,
+				to: a,
+				step:
+					c.custom === "an index built concurrently"
+						? { kind: "compatible" }
+						: {
+								kind: "breaking",
+								folder: custom.name,
+								file: "01-step.sql",
+								statement: 1,
+								class: "data"
+							}
 			},
-			noFurther
-		).pipe(Effect.orDie)
+			"the plan states the pending folder's step before anything runs"
+		)
+		const report = yield* apply(migrator, withCustom, noFurther).pipe(Effect.orDie)
+		const after = yield* planned(migrator, withCustom).pipe(Effect.orDie)
+		assert.deepEqual(after, { kind: "none", at: a }, "nothing to apply once it ran")
 		const [applied] = report.applied
 		if (c.custom === "an index built concurrently") {
 			assert.deepEqual(applied?.step, { kind: "compatible" }, "an index build is compatible")
@@ -136,6 +156,52 @@ export const walk = (c: RunCase, note: (feature: Feature) => void) =>
 			assert.deepEqual(observed3, [], "a breaking folder empties the run")
 			note("a breaking custom folder emptied the run")
 		}
+		const stopping = succeeded(
+			customMigration({
+				snapshot: draft.snapshot,
+				name: parsedMigrationName("stopping"),
+				ordinal: draftedAt(2)
+			})
+		)
+		const stopped = {
+			...withCustom,
+			folders: [
+				...withCustom.folders,
+				{
+					name: stopping.name,
+					metaText: stopping.metaText,
+					files: [
+						{ name: "01-step.sql", text: chunked("SELECT 1;\n") },
+						{ name: "02-step.sql", text: chunked("SELECT 1 / 0;\n") }
+					]
+				}
+			]
+		}
+		yield* Effect.flip(apply(migrator, stopped, noFurther))
+		const unresolved = yield* Effect.flip(planned(migrator, withCustom))
+		assert.equal(
+			unresolved.reason._tag,
+			"AppliedEdited",
+			"the plan refuses a ledger stopped within a folder the directory no longer holds, never nothing to apply"
+		)
+		yield* apply(
+			migrator,
+			{
+				...stopped,
+				folders: [
+					...withCustom.folders,
+					{
+						name: stopping.name,
+						metaText: stopping.metaText,
+						files: [
+							{ name: "01-step.sql", text: chunked("SELECT 1;\n") },
+							{ name: "02-step.sql", text: chunked("SELECT 2;\n") }
+						]
+					}
+				]
+			},
+			noFurther
+		).pipe(Effect.orDie)
 		/**
 		 * The runner's own statements over folders the ledger states by hand, A to B to C compatible, C to D breaking, D
 		 * to E compatible, then a folder started breaking and redrafted compatible: each transaction the runner sends
