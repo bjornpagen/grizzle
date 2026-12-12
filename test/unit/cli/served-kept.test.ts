@@ -1,6 +1,7 @@
 /**
  * What generate keeps of a login's served compile past it holds its texts alone (adapter/served/compile.ts ServedEntry):
- * its login's name, its served file's text and its OpenAPI document's, each as its chunks, and no part of the served
+ * its login's name, its served file's text and its OpenAPI document's, each as its chunks, its MCP catalogue's, none for
+ * a login served plainly, and no part of the served
  * file's value, which no reader reads past the making of its texts, where each entry held the value beside them until
  * every login's file was written (metis's suite installation: its served round grew by about 730 MiB over its 28
  * logins, the run dying as its write began).
@@ -8,7 +9,7 @@
  * Property, per case: the served-levels box (test/unit/cli/served-levels.fixtures.ts: Reports over Work, a login over
  * each level running a drawn set of ChangeSets) drafted from the empty snapshot as generate drafts it (cli/generate.ts
  * draftSchema, eachServedFile): every object reachable from each login's entry (each object's own properties, a list's
- * elements) is the entry or one of its two texts, each a list of strings. Oracle: specification, what the write reads of
+ * elements) is the entry, its catalogue's file, or one of its texts, each a list of strings. Oracle: specification, what the write reads of
  * a served compile. Kill: the entry keeps the served file's value beside its texts, as it did.
  *
  * Features: a login over each level.
@@ -115,7 +116,7 @@ export const whatGenerateKeepsOfALoginsServedCompileHoldsItsTextsAloneNoPartOfIt
 				for (const entry of entries) {
 					for (const held of reachable(entry)) {
 						assert.ok(
-							held === entry || isChunks(held),
+							held === entry || held === entry.mcp || isChunks(held),
 							`login ${entry.login}: its entry holds its texts alone`
 						)
 					}
@@ -131,8 +132,8 @@ export const whatGenerateKeepsOfALoginsServedCompileHoldsItsTextsAloneNoPartOfIt
 		kills: [
 			{
 				file: "packages/grizzle/src/adapter/served/compile.ts",
-				original: "\treturn { login: compiled.login.name, text, openapi }",
-				replacement: "\treturn { login: compiled.login.name, file, text, openapi }",
+				original: "\treturn { login: compiled.login.name, text, openapi, mcp }",
+				replacement: "\treturn { login: compiled.login.name, file, text, openapi, mcp }",
 				why: "The entry keeps the served file's value beside its texts, as it did, so every login's value lives until the last login's file is written."
 			}
 		]

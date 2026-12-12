@@ -257,14 +257,16 @@ type LoginFilesState = "missing" | "stale"
 /**
  * The finding `grizzle check` names a login's file of each kind by, in each LoginFilesState, none for a file the state
  * leaves as it is: each of the three files of a login's served module, the module, its loader and the loader's
- * declaration, whose texts are its login's name and its configuration's path alone, is never stale.
+ * declaration, whose texts are its login's name and its configuration's path alone, is never stale; and a login served
+ * plainly, as every login of these projects is, has no MCP catalogue to miss or to hold stale.
  */
 const loginFileFinding = {
 	served: { missing: "servedMissing", stale: "servedStale" },
 	module: { missing: "moduleMissing", stale: undefined },
 	loader: { missing: "moduleMissing", stale: undefined },
 	declaration: { missing: "moduleMissing", stale: undefined },
-	openapi: { missing: "documentMissing", stale: "documentStale" }
+	openapi: { missing: "documentMissing", stale: "documentStale" },
+	mcp: { missing: undefined, stale: undefined }
 } as const satisfies {
 	readonly [K in LoginFileKind]: {
 		readonly [S in LoginFilesState]: keyof typeof refusalText | undefined

@@ -21,14 +21,20 @@ import { type LoginFileKind, loginFileKinds, loginFiles } from "#cli/files.ts"
 import { cliOver, configName, workspace } from "#test/support/pg/cli/support.ts"
 import { config, login, schemaDir } from "#test/unit/cli/served.fixtures.ts"
 
+/**
+ * The kinds of file the served shop's login, listed plainly, has: every kind but the MCP catalogue, whose unreadable
+ * case test/unit/cli/mcp-catalogue.test.ts holds.
+ */
+const plainKinds = Arr.filter(loginFileKinds, (kind) => kind !== "mcp")
+
 /** A committed login file that check cannot read fails the check with TreeUnread, never a finding. */
 export const aCommittedLoginFileCheckCannotReadFailsTheCheckWithTreeUnreadNeverAFinding =
 	property.exhaust(
-		finite((source) => Arr.getUnsafe(loginFileKinds, source.pick(0, loginFileKinds.length - 1))),
+		finite((source) => Arr.getUnsafe(plainKinds, source.pick(0, plainKinds.length - 1))),
 		{
 			box: "each kind of the served shop's login's committed files, made unreadable",
 			needs: {},
-			situations: loginFileKinds,
+			situations: plainKinds,
 			check: (_, c: Case<LoginFileKind>) => (kind: LoginFileKind) =>
 				Effect.scoped(
 					Effect.gen(function* () {

@@ -270,7 +270,7 @@ export default g.defineConfig({
    `next: commit snapshot.json and manifest.json, then run grizzle check`. Beside the
    snapshot it writes `served/<login>.json` for every login of the configuration over the schema: the login's
    workload compiled under that snapshot, every program for every role it runs on, which is what the application
-   serves, its served module `served/<login>.ts` with its loader and declaration, and `openapi/<login>.json`, the login's OpenAPI 3.2 document read off that served file. It writes a served
+   serves, its served module `served/<login>.ts` with its loader and declaration, `openapi/<login>.json`, the login's OpenAPI 3.2 document read off that served file, and, for a login the configuration lists through an MCP door (`g.mcp(login, declaration)`), `mcp/<login>.json`, its MCP catalogue. It writes a served
    file or document whose text changed, removes the ones of a login the configuration no longer lists, prints each,
    and prints `next: commit the served files, then run grizzle check` when nothing else changed. A login
    whose workload does not compile refuses generate, naming the login, the role and the program. A name the previous snapshot
@@ -607,6 +607,13 @@ back as PostgreSQL's scanner reads it: whitespace, comments and the case of unqu
   `grizzle-wire` header naming the wire's digest. `check` holds it to the one its served file gives, byte for byte: the
   login's OpenAPI document differs from the one its served file gives (an ungenerated change); run grizzle generate,
   which writes the OpenAPI document again.
+- `mcp/<login>.json`: the MCP catalogue of a login the configuration lists through an MCP door, read off its served
+  file and its door's declaration: its tools (one per program of its one role, then `read_resource` where it serves
+  resources), each with its prose, its input and output schemas and its annotations, each paired with its program's
+  wire digest; its admission read's wire digest, its protected resource and its resources. A login listed plainly has
+  none. `check` holds it to the one generate writes, byte for byte: the login's MCP catalogue differs from the one its
+  served file and its door's declaration give (an ungenerated change); run grizzle generate, which writes the MCP
+  catalogue again.
 - `meta.json`: it records the folder's place in the chain, the renames and drops it was drafted under, every
   drafted statement of every file in its place (by its text, or by the SHA-256 digest of its tokens), its confirmed
   groups and data losses among them, which `check` reads every reviewed file against, the law of each constraint the
@@ -673,6 +680,9 @@ schema or workload that does not compile) are `check`'s alone.
 | the login's OpenAPI document differs from the one its served file gives (an ungenerated change) | run grizzle generate, which writes the OpenAPI document again |
 | the login has no OpenAPI document beside snapshot.json (an ungenerated change) | run grizzle generate, which writes the OpenAPI document |
 | the OpenAPI document is of a login the configuration does not list over the schema | run grizzle generate, which removes the OpenAPI document |
+| the login's MCP catalogue differs from the one its served file and its door's declaration give (an ungenerated change) | run grizzle generate, which writes the MCP catalogue again |
+| the login, served through an MCP door, has no MCP catalogue (an ungenerated change) | run grizzle generate, which writes the MCP catalogue |
+| the MCP catalogue is of a login the configuration does not list over the schema through an MCP door | run grizzle generate, which removes the MCP catalogue |
 | the login's served module differs from the one generate writes beside its served file (an edited or ungenerated module) | run grizzle generate, which writes the served module again; never edit it by hand |
 | the login has no served module beside its served file (an ungenerated change) | run grizzle generate, which writes the served module |
 | the served module is of a login the configuration does not list over the schema | run grizzle generate, which removes the served module |

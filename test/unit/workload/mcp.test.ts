@@ -71,7 +71,11 @@ export const everyDoorDeclarationIsReadOrRefusedByTheFirstRuleItBreaks = propert
 							"/.well-known/oauth-protected-resource/m/mcp",
 							"the metadata path, RFC 9728's"
 						)
-						assert.equal(admission.kind, "query", "the admission read, a query")
+						assert.deepEqual(
+							Arr.map(admission.programs, (program): string => `${program.name} ${program.kind}`),
+							["admission query"],
+							"the admission read, one query named admission"
+						)
 						c.note("valid")
 						return
 					}

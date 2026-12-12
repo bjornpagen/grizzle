@@ -33,8 +33,6 @@ import {
 	type SchemaDesc,
 	parseDeclaredName,
 	type RolePrefixBound,
-	type ParsedMcp,
-	parseMcpLogin,
 	sameLevel,
 	schemaInstallation,
 	SourceLoc,
@@ -67,16 +65,7 @@ export interface LoadedConfig extends ResolvedConfig {
 export interface ConfiguredLogin {
 	readonly index: number
 	readonly login: BuiltLogin
-	readonly surface: LoginSurface
 }
-
-/**
- * How a configured login is served beyond its served file: plainly, or through an MCP door whose declaration
- * (mcp(login, declaration)) the configuration lists in place of the login.
- */
-export type LoginSurface =
-	| { readonly kind: "plain" }
-	| { readonly kind: "mcp"; readonly mcp: ParsedMcp }
 
 /**
  * A configured installation as the commands that compile it read it: the installation (committed.ts Installation), its
@@ -325,8 +314,7 @@ export const loadedWith = (
 	for (const [i, l] of loginValues.entries()) {
 		const refuseLogin = (fault: LoginEntryRefused["fault"]): CliError =>
 			cliError(new LoginEntryRefused({ index: i, fault }))
-		const door = parseMcpLogin(l)
-		const read = builtLogin(door === undefined ? l : door.login)
+		const read = builtLogin(l)
 		if (read === undefined) {
 			return Result.fail(refuseLogin({ kind: "notBuilt" }))
 		}
@@ -381,11 +369,7 @@ export const loadedWith = (
 		if (Option.isSome(tooLong)) {
 			return Result.fail(refuseLogin(tooLong.value))
 		}
-		entry.logins.push({
-			index: i,
-			login: read,
-			surface: door === undefined ? { kind: "plain" } : { kind: "mcp", mcp: door.mcp }
-		})
+		entry.logins.push({ index: i, login: read })
 	}
 	return Result.succeed({ ...config, schemas })
 }

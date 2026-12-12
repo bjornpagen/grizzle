@@ -88,6 +88,20 @@ export const refusalText = {
 		problem: "the OpenAPI document is of a login the configuration does not list over the schema",
 		fix: "run grizzle generate, which removes the OpenAPI document"
 	},
+	catalogueStale: {
+		problem:
+			"the login's MCP catalogue differs from the one its served file and its door's declaration give (an ungenerated change)",
+		fix: "run grizzle generate, which writes the MCP catalogue again"
+	},
+	catalogueMissing: {
+		problem: "the login, served through an MCP door, has no MCP catalogue (an ungenerated change)",
+		fix: "run grizzle generate, which writes the MCP catalogue"
+	},
+	catalogueExtra: {
+		problem:
+			"the MCP catalogue is of a login the configuration does not list over the schema through an MCP door",
+		fix: "run grizzle generate, which removes the MCP catalogue"
+	},
 	compile: {
 		problem: "the schema or a login's workload does not compile",
 		fix: "fix the schema or workload it names, then run grizzle generate"
@@ -323,6 +337,7 @@ export const treeFinding = {
 	strayEntry: "strayEntry",
 	strayServed: "strayEntry",
 	strayDocument: "strayEntry",
+	strayCatalogue: "strayEntry",
 	notAFile: "strayEntry",
 	halfSnapshot: "snapshotFiles",
 	unsnapshotted: "snapshotFiles",

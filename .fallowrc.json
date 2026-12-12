@@ -401,7 +401,7 @@
 				// the compiler's. test/unit/entry/dsl.test.ts holds a program over the entry to these zones.
 				"name": "dsl-core",
 				"patterns": [
-					"packages/engine/src/core/{allen,builder,clock,connections,decoder,effect,field-name,fingerprint,function,hex,identity,ids,lazy,page,phantom,set,sha256,sla,stems,wire,writings}.ts"
+					"packages/engine/src/core/{allen,builder,clock,connections,decoder,door,effect,field-name,fingerprint,function,hex,identity,ids,lazy,page,phantom,set,sha256,sla,stems,wire,writings}.ts"
 				]
 			},
 			{
@@ -596,6 +596,12 @@
 				"patterns": ["packages/engine/src/served/spine.ts"]
 			},
 			{
+				// An MCP catalogue's writer (served/catalogue.ts), read off a served file and its door's declaration, which
+				// generate writes as it writes the OpenAPI document.
+				"name": "served-catalogue",
+				"patterns": ["packages/engine/src/served/catalogue.ts"]
+			},
+			{
 				// A login's served workload as data and its file's JSON form, which generate writes and a layer reads.
 				"name": "served",
 				"patterns": ["packages/engine/src/served/**"]
@@ -631,6 +637,12 @@
 				// (live/schema.ts).
 				"name": "live-served",
 				"patterns": ["packages/engine/src/live/member.ts", "packages/engine/src/live/schema.ts"]
+			},
+			{
+				// An MCP catalogue's types and its one reader (live/catalogue.ts), which a door's handler reads back behind
+				// its format key, loading no compiler.
+				"name": "mcp-catalogue",
+				"patterns": ["packages/engine/src/live/catalogue.ts"]
 			},
 			{
 				// Liveness's one grammar and plan (live/notify.ts): a write's route keys, their payload text and its parser,
@@ -986,6 +998,7 @@
 					"scalar",
 					"schema",
 					"served",
+					"served-catalogue",
 					"sql",
 					"sql-printer",
 					"sql-written",
@@ -1089,6 +1102,7 @@
 					"scalar",
 					"schema",
 					"served",
+					"served-catalogue",
 					"sql",
 					"sql-printer",
 					"types",
@@ -2158,6 +2172,25 @@
 					"scalar",
 					"types"
 				]
+			},
+			{
+				"from": "mcp-catalogue",
+				"allow": ["browser-core", "core", "dsl-core", "grizzle-text"],
+				"allowTypeOnly": ["live-served", "live-wire"]
+			},
+			{
+				"from": "served-catalogue",
+				"allow": [
+					"browser-core",
+					"core",
+					"dsl-core",
+					"dsl-program",
+					"grizzle-text",
+					"live-served",
+					"live-wire",
+					"mcp-catalogue"
+				],
+				"allowTypeOnly": ["served"]
 			},
 			{
 				"from": "live-served",

@@ -524,6 +524,35 @@ export const inputSchema = <L>(
 	}
 }
 
+/**
+ * How a tool's arguments state its program's input (an MCP door's, live/catalogue.ts): its parameters alone, the
+ * properties of the arguments' object, where its call gives no facts, so the call's facts are `{}`; else the input
+ * whole, `{ params, facts }` or a page's `{ params, facts: {}, window }`.
+ */
+type ArgumentsForm = "params" | "input"
+
+/** The form a program's input takes as a tool's arguments (ArgumentsForm). */
+const argumentsForm = <L>(input: WireInput<L>): ArgumentsForm =>
+	input.kind === "call" && input.facts.length === 0 ? "params" : "input"
+
+/**
+ * The JSON Schema of a tool's arguments, by its program's input's form (argumentsForm): its parameters' object, or its
+ * input's (inputSchema), with the schemas it references by name.
+ */
+export const argumentsSchema = <L>(
+	input: WireInput<L>,
+	name: string,
+	leaf: (l: L) => WireSchema,
+	reference: SchemaReference
+): ReferencingSchema => {
+	switch (argumentsForm(input)) {
+		case "params":
+			return { schema: paramsSchema(input.params, leaf), named: [] }
+		case "input":
+			return inputSchema(input, name, leaf, reference)
+	}
+}
+
 /** The spelling of a count a write's outcome states: a natural bigint, in the wire's integer grammar. */
 const countSchema: WireSchema = { type: "string", pattern: patternOf(naturals(0n, int8Max)) }
 

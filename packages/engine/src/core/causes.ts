@@ -821,7 +821,7 @@ export type LoginRule =
  * - `roles`: the login serves `count` roles, where a door serves exactly one, each tool its program alone.
  * - `live`: the program `program` is a live read, where every read a door serves is answered at its call's instant.
  * - `toolName`: the program `program` has a name no tool may take: one outside `[A-Za-z0-9_-]{1,64}`, the name model
- *   APIs accept, or `read_resource`, the door's own tool.
+ *   APIs accept, `read_resource`, the door's own tool, or `admission`, its admission read's.
  * - `toolMissing`: the tools state no entry for the login's program `program`.
  * - `toolExtra`: the tools state an entry `tool` that names no program of the login.
  * - `additive`: the write `program` is declared additive, yet `op`s rows of `relation`, which no additive write does.
@@ -1110,7 +1110,7 @@ const mcpRuleText = (rule: McpRule): string => {
 		case "live":
 			return `reads are answered at their call's instant; ${rule.program} is a live read`
 		case "toolName":
-			return `tools are named by [A-Za-z0-9_-]{1,64}, never read_resource, the door's own; ${rule.program} is not`
+			return `tools are named by [A-Za-z0-9_-]{1,64}, never read_resource or admission, the door's own; ${rule.program} is not`
 		case "toolMissing":
 			return `tools state each program of the login; ${rule.program} has no entry`
 		case "toolExtra":

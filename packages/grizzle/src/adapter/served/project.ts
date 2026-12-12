@@ -3,7 +3,7 @@ import type { WorkloadForm } from "#adapter/db/workload.ts"
 import { toEngine, toResult } from "#adapter/engine.ts"
 import type { RowsForm } from "#adapter/reader/reader.ts"
 import { servedPageOf } from "#adapter/served/forms.ts"
-import type { LayerRole } from "#adapter/served/login.ts"
+import type { LayerRole, LoginSurface } from "#adapter/served/login.ts"
 import { refusalsOf as servedRefusals } from "#adapter/served/refusals.ts"
 import { type LawsAbove, lawsAbove } from "#adapter/witness/keylaw.ts"
 import {
@@ -101,6 +101,8 @@ import {
  */
 export interface CompiledServed {
 	readonly login: LoginDesc
+	/** How the login is served beyond its served file (login.ts LoginSurface), which its catalogue is written for. */
+	readonly surface: LoginSurface
 	readonly snapshot: ServedSnapshot
 	readonly roles: ReadonlyArray<LayerRole>
 	/**

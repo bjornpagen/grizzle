@@ -47,7 +47,11 @@ const liveTools = workload(W.Work, {
 
 const bounds = { connections: 4, sla: { millis: 600_000 } } as const
 
-const agentLogin = login(W.Work, "agent_app", [writer("agent")], { ...bounds, workload: [tools] })
+/** The login of one role whose programs the valid declaration's tools are. */
+export const agentLogin = login(W.Work, "agent_app", [writer("agent")], {
+	...bounds,
+	workload: [tools]
+})
 const twoRoleLogin = login(W.Work, "two_app", [writer("two_one"), writer("two_other")], {
 	...bounds,
 	workload: [tools]
@@ -55,7 +59,7 @@ const twoRoleLogin = login(W.Work, "two_app", [writer("two_one"), writer("two_ot
 const liveLogin = login(W.Work, "live_app", [writer("live")], { ...bounds, workload: [liveTools] })
 
 /** The tools of the valid declaration, in the login's order of its programs. */
-const validTools = {
+export const validTools = {
 	accounts: { title: "Accounts", description: "Every account." },
 	addNote: { title: "Add a note", description: "Adds a note to a task.", effect: "additive" },
 	switchToManual: {

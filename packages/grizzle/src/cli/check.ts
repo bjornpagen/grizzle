@@ -98,6 +98,12 @@ const loginRules = {
 		stale: "documentStale",
 		extra: "documentExtra",
 		parting: () => Effect.succeed(Option.none<string>())
+	},
+	mcp: {
+		missing: "catalogueMissing",
+		stale: "catalogueStale",
+		extra: "catalogueExtra",
+		parting: () => Effect.succeed(Option.none<string>())
 	}
 } as const satisfies {
 	readonly [K in LoginFileKind]: {
@@ -115,7 +121,7 @@ const loginRules = {
  * The finding of a login's committed file of `kind`, at `path` in `committed` where it lies relative to `cwd`
  * (`where`), against the one generate writes under the draft's snapshot, `entry`'s: none for a file whose bytes are its
  * text's, read a block at a time and held to the text as it is read (files.ts matchesFile), one for a file whose bytes
- * part from it, and one for a login with none. A file that cannot be read is no finding: it fails the check
+ * part from it, one for a login with none, and one for a file of a kind the login's compile gives none of. A file that cannot be read is no finding: it fails the check
  * (TreeUnread), as a directory that cannot be read does (checkCommitted).
  */
 const loginFinding = (
@@ -127,7 +133,22 @@ const loginFinding = (
 ): Effect.Effect<ReadonlyArray<CheckFinding>, TreeUnread, FileSystem.FileSystem> => {
 	const rules = loginRules[kind]
 	const path = committed.get(entry.login)
-	const expected = loginText(schema, entry, kind)
+	const file = loginText(schema, entry, kind)
+	if (file.kind === "none") {
+		return Effect.succeed(
+			path === undefined
+				? []
+				: [
+						finding(
+							schema,
+							rules.extra,
+							where(entry.login),
+							`login ${entry.login}: ${refusalText[rules.extra].problem}`
+						)
+					]
+		)
+	}
+	const expected = file.text
 	if (path === undefined) {
 		return Effect.succeed([
 			finding(

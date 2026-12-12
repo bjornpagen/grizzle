@@ -15,6 +15,7 @@ import { type ProtectedResource, parseProtectedResource } from "@bjornpagen/griz
 import { builderOfStatedArity } from "#compiler/core/builder.ts"
 import { orThrow } from "#compiler/core/canonical.ts"
 import type { McpRule } from "#compiler/core/causes.ts"
+import { admissionProgram, readResourceTool } from "#compiler/core/door.ts"
 import { isWriteEffect, type WriteEffect } from "#compiler/core/effect.ts"
 import { CompileError } from "#compiler/core/errors.ts"
 import { hostRead, readCaller } from "#compiler/core/host.ts"
@@ -22,6 +23,7 @@ import type { ProgramName } from "#compiler/core/ids.ts"
 import { hasProperties, isList, isPlainRecord } from "#compiler/core/record.ts"
 import { loginWorkloads } from "#compiler/program/workload/login.ts"
 import {
+	type ParsedWorkload,
 	parseWorkload,
 	readCalled,
 	type WorkloadProgram,
@@ -63,15 +65,16 @@ export type ParsedMcpResources =
 
 /**
  * A door's declaration read (mcp): its title and instructions, the resources it serves, its protected resource, its
- * admission read, one program of the login's role, answered and taking no input, which the door alone runs; and its
- * tools, one per program of the login, in the login's order of them.
+ * admission read, a workload of the login's role of one program, named `admission` (core/door.ts admissionProgram), answered and
+ * taking no input, which the login serves beside its own workloads (adapter/served/login.ts builtLogin) and the door
+ * alone runs; and its tools, one per program of the login's own workloads, in the login's order of them.
  */
 export interface ParsedMcp {
 	readonly title: string
 	readonly instructions: string
 	readonly resources: ParsedMcpResources
 	readonly resource: ProtectedResource
-	readonly admission: WorkloadProgram
+	readonly admission: ParsedWorkload
 	readonly tools: NonEmptyReadonlyArray<ParsedMcpTool>
 }
 
@@ -138,9 +141,6 @@ const isToolName = (name: string): boolean =>
 			c === "_" ||
 			c === "-"
 	)
-
-/** The name of the tool a door reads its resources by, which no program takes. */
-const readResource = "read_resource"
 
 /** A resource's name: `[A-Za-z0-9_.-]`, one or more, never `.` or `..`, a URI's dot segments. */
 const isResourceName = (name: string): boolean =>
@@ -295,17 +295,17 @@ const protectedOf = (
 
 /**
  * The admission read of a door over `role`, the login's one role: answered(...) or clocked(...) of a query or an ordered
- * query over a level of the role, read as a workload over the role reads its one program (value.ts workload), or the
- * reason it is refused: a write, a live read, a page or a key, whose calls take the caller's input.
+ * query over a level of the role, read as a workload over the role of its one program, named admissionProgram (value.ts
+ * workload), or the reason it is refused: a write, a live read, a page or a key, whose calls take the caller's input.
  */
 const admissionOf = (
 	declared: unknown,
 	role: unknown,
 	refused: (rule: McpRule) => CompileError
-): WorkloadProgram => {
-	const parsed = parseWorkload(workload(role, { admission: declared }))
+): ParsedWorkload => {
+	const parsed = parseWorkload(workload(role, { [admissionProgram]: declared }))
 	const [program] = parsed === undefined ? [] : parsed.programs
-	if (program === undefined) {
+	if (parsed === undefined || program === undefined) {
 		throw malformed(
 			label,
 			"admission: answered(read) or clocked(read, binding) of a query or an ordered query"
@@ -322,7 +322,7 @@ const admissionOf = (
 			if (readCalled(program.desc) !== "answered") {
 				throw refused({ kind: "admission", why: "live" })
 			}
-			return program
+			return parsed
 	}
 }
 
@@ -359,7 +359,11 @@ export const readMcpDeclaration = (login: unknown, declaration: unknown): Parsed
 	}
 	const programs = workloads.flatMap((w) => w.programs)
 	for (const program of programs) {
-		if (!isToolName(program.name) || program.name === readResource) {
+		if (
+			!isToolName(program.name) ||
+			program.name === readResourceTool ||
+			program.name === admissionProgram
+		) {
 			throw refused({ kind: "toolName", program: program.name })
 		}
 	}

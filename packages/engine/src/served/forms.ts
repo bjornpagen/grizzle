@@ -314,6 +314,12 @@ export const servedDirectory = "served"
 /** The file of a login's served workload, within its schema's migrations directory. */
 export const servedPath = (login: string): string => `${servedDirectory}/${login}.json`
 
+/** The directory, beside the served files', that holds a schema's MCP catalogues (live/catalogue.ts). */
+export const mcpDirectory = "mcp"
+
+/** The file of a login's MCP catalogue, within its schema's migrations directory. */
+export const mcpPath = (login: string): string => `${mcpDirectory}/${login}.json`
+
 /**
  * One role of a login as its Dbs serve it: its name in the login, its installed PostgreSQL role, the contexts it declares, typed, which a Db's claims are decoded through, the classifier
  * of its refusals, its wire (live/member.ts RoleWire), the witnesses its refusals may name on the wire, once for all its

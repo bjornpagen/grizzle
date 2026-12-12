@@ -45,6 +45,7 @@ import {
 import {
 	loginFootprints,
 	type ProgramFootprints,
+	mcpCatalogueText,
 	servedText,
 	type UnservedMember,
 	type WorkloadPlanRefused
@@ -207,6 +208,7 @@ const compileServed = Effect.fn("compileServed")(function* (
 	const roles = yield* plannedLoginRoles(login.login, changes, reads, resolve)
 	return {
 		login: login.login.desc,
+		surface: login.login.surface,
 		snapshot: served,
 		roles,
 		footprint,
@@ -229,7 +231,20 @@ export interface ServedEntry {
 	/** The served file's text and the OpenAPI document's, each as its chunks (grizzle-text TextChunks), never joined. */
 	readonly text: TextChunks
 	readonly openapi: TextChunks
+	/** The login's MCP catalogue's text, of a login served through a door (login.ts LoginSurface), none of any other. */
+	readonly mcp: LoginFile
 }
+
+/**
+ * A file of a login generate writes (cli/files.ts loginFiles): its text, as its chunks; or none, where the login has
+ * no file of its kind, as a login served plainly has no MCP catalogue.
+ */
+export type LoginFile =
+	| { readonly kind: "none" }
+	| { readonly kind: "text"; readonly text: TextChunks }
+
+/** The file of a login whose text is `text`. */
+export const textFile = (text: TextChunks): LoginFile => ({ kind: "text", text })
 
 /** A refusal of the projection: a refused program's at its program (RefusedProgram), any other at the login. */
 const projectionRefusal = (
@@ -263,12 +278,22 @@ export const projectedFile = (compiled: CompiledServed): Effect.Effect<ServedFil
 		return file
 	})
 
-/** The served file a login's compile projects (`projectedFile`), with its canonical text and its OpenAPI document's. */
+/**
+ * The served file a login's compile projects (`projectedFile`), with its canonical text, its OpenAPI document's and,
+ * for a login served through an MCP door, its catalogue's.
+ */
 export const servedEntryOf = Effect.fn("servedEntryOf")(function* (compiled: CompiledServed) {
 	const file = yield* projectedFile(compiled)
 	const text = yield* Effect.mapError(fromEngine(servedText(file)), atLogin)
 	const openapi = yield* Effect.mapError(fromEngine(openApiText(file)), atLogin)
-	return { login: compiled.login.name, text, openapi }
+	const surface = compiled.surface
+	const mcp: LoginFile =
+		surface.kind === "plain"
+			? { kind: "none" }
+			: yield* fromEngine(mcpCatalogueText(file, surface.mcp)).pipe(
+					Effect.mapBoth({ onSuccess: textFile, onFailure: atLogin })
+				)
+	return { login: compiled.login.name, text, openapi, mcp }
 })
 
 /**

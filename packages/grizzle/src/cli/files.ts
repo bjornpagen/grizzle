@@ -34,6 +34,8 @@ import {
 	laidOut,
 	laidOutFiles,
 	manifestFileName,
+	mcpDirectory,
+	mcpPath,
 	metaFileName,
 	servedDirectory,
 	servedPath,
@@ -50,8 +52,9 @@ import type { SnapshotFiles } from "#compiler/plan/serve.ts"
  * migration, each with its `meta.json` and its `NN-<phase>.sql` files, and two directories of per-login files for each
  * login of the configuration over the schema (loginFiles): `served/`, the login's workload compiled under the snapshot
  * (adapter/served/compile.ts), `<login>.json`, which its application serves, and its served module, `<login>.ts`,
- * which the application imports, and `openapi/`, the login's OpenAPI document, `<login>.json`, read off its served file
- * (packages/openapi/src/openapi.ts). The command line owns this filesystem work; the compiler and the
+ * which the application imports, `openapi/`, the login's OpenAPI document, `<login>.json`, read off its served file
+ * (packages/openapi/src/openapi.ts), and `mcp/`, the MCP catalogue `<login>.json` of a login served through an MCP
+ * door (engine live/catalogue.ts). The command line owns this filesystem work; the compiler and the
  * apply runner only ever see texts, each as its chunks (grizzle-text TextChunks): a file is written a chunk at a time
  * (writeText) and read a block at a time (adapter/boundary/files.ts readText), and a login's file is held to the text
  * the compile gives by its bytes as they are read (matchesFile), never read whole, since one may be longer than any
@@ -109,8 +112,9 @@ const servedModuleExtensions = {
  * servedPath); its served module, three files beside it: `served/<login>.ts`, which an application imports, typed as
  * the configuration's login of its name, the served file's loader `served/<login>.json.mjs`, the one module that
  * imports the file's JSON, and that loader's declaration `served/<login>.json.d.mts`, which TypeScript reads in its
- * place, so no program parses the JSON (cli/generate.ts servedModuleText); and its OpenAPI document
- * (packages/openapi/src/openapi.ts openApiPath). Each is a file `<login><extension>` in its kind's directory, each
+ * place, so no program parses the JSON (cli/generate.ts servedModuleText); its OpenAPI document
+ * (packages/openapi/src/openapi.ts openApiPath); and, of a login served through an MCP door alone, its catalogue
+ * (engine served/forms.ts mcpPath). Each is a file `<login><extension>` in its kind's directory, each
  * refused there as the fault its kind names when that directory holds anything no kind of it names.
  */
 export const loginFiles = {
@@ -143,6 +147,12 @@ export const loginFiles = {
 		extension: ".json",
 		path: openApiPath,
 		stray: "strayDocument"
+	},
+	mcp: {
+		directory: mcpDirectory,
+		extension: ".json",
+		path: mcpPath,
+		stray: "strayCatalogue"
 	}
 } as const
 

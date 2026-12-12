@@ -34,7 +34,8 @@ export const artifactFormat = 14
  * the record's, the derived runtime facts snapshot.json records beside it and the report manifest.json records, all
  * under its seal, a meta.json's the
  * meta it seals (deploy/render/folder.ts MigrationMeta), a served file's served/forms.ts ServedFile, an OpenAPI
- * document's the wire its root carries for a client (live/document.ts DocumentWire), every object, member and
+ * document's the wire its root carries for a client (live/document.ts DocumentWire), an MCP catalogue's
+ * live/catalogue.ts McpCatalogue, every object, member and
  * statement kind it holds resolved, names, comments and order aside (test/support/record-shape.ts recordShapesOf, which
  * the unit test record-shape.test.ts holds these to). A kind of
  * object a snapshot may hold is one of its type's members, so the shape digests the roster of them, and a kind's
@@ -56,7 +57,8 @@ export const recordShapes: { readonly [F in FormattedFile]: string } = {
 	snapshot: "ba4b9a812d7619ee6027fa6b4f054d3c70463c41659d5330e7973ee3c6915e04",
 	meta: "63b5fde77202bd8e906d31f65a3b9b12ad4a1e58626a989a6eb3b45091cf6cd5",
 	served: "7758a4fdfc037255b467c3a99754315fee57af4b497b954acc2f73c551060d1c",
-	openapi: "3e3e2a4de40437f3af3f9760e66d5049e9b25fdc863fe7eec390bf9be8b99b99"
+	openapi: "3e3e2a4de40437f3af3f9760e66d5049e9b25fdc863fe7eec390bf9be8b99b99",
+	mcp: "349980ead415c5304916838276e6e322f7733cf7c80952b2e7c196302b790a91"
 }
 
 /**
@@ -68,5 +70,6 @@ export const formatOf: { readonly [F in FormattedFile]: string } = {
 	snapshot: `${artifactFormat}:${recordShapes.snapshot}`,
 	meta: `${artifactFormat}:${recordShapes.meta}`,
 	served: `${artifactFormat}:${recordShapes.served}`,
-	openapi: `${artifactFormat}:${recordShapes.openapi}`
+	openapi: `${artifactFormat}:${recordShapes.openapi}`,
+	mcp: `${artifactFormat}:${recordShapes.mcp}`
 }

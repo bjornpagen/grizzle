@@ -13,9 +13,9 @@ export const formatKey = "format"
 
 /**
  * The files that record their format: a committed snapshot, by its snapshot.json, a migration folder, by its
- * meta.json, a login's served file, and a login's OpenAPI document, by its root wire.
+ * meta.json, a login's served file, a login's OpenAPI document, by its root wire, and a login's MCP catalogue.
  */
-export const formattedFiles = ["snapshot", "meta", "served", "openapi"] as const
+export const formattedFiles = ["snapshot", "meta", "served", "openapi", "mcp"] as const
 
 /** A file that records its format (formattedFiles). */
 export type FormattedFile = (typeof formattedFiles)[number]
@@ -38,6 +38,10 @@ export const servedFileFix = "run grizzle generate, which writes the served file
 /** How an OpenAPI document of another format is put right: write it again, and import the document written. */
 const openApiFix =
 	"run grizzle generate, which writes the login's OpenAPI document again, and import the document it wrote"
+
+/** How an MCP catalogue of another format is put right: write it again, and import the catalogue written. */
+const mcpFix =
+	"run grizzle generate, which writes the login's MCP catalogue again, and import the catalogue it wrote"
 
 /** What a format this grizzle neither reads nor crosses is: a newer grizzle's, or one before the cutover; and the one
  * remedy for an installation that holds no data. */
@@ -72,6 +76,10 @@ export const formatRefusal: {
 	openapi: {
 		problem: "the OpenAPI document's wire records another format than this grizzle's",
 		fix: openApiFix
+	},
+	mcp: {
+		problem: "the MCP catalogue records another format than this grizzle's",
+		fix: mcpFix
 	}
 }
 

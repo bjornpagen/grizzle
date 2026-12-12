@@ -698,8 +698,8 @@ export class ConnectionFailed extends Data.TaggedError("ConnectionFailed")<{
 
 /**
  * The migrations directory of `schema` holds what no generator writes: `directory`, its directory, is no directory; it
- * holds `entry`, neither a snapshot file, the served directory nor a migration folder; its served directory or its
- * openapi directory, `directory`, holds `entry`, a file of none of the names `named`, those of the login files generate
+ * holds `entry`, neither a snapshot file, the served, openapi or mcp directory nor a migration folder; its served
+ * directory, its openapi directory or its mcp directory, `directory`, holds `entry`, a file of none of the names `named`, those of the login files generate
  * writes there (files.ts loginFiles); it holds one of the snapshot's two files, `present`, without the other,
  * `missing`, which generate writes together; the migration folder at `folder` has no meta.json, or holds `entry`,
  * which is no file; or its file `file` holds bytes that are no UTF-8 (adapter/boundary/files.ts NotUtf8).
@@ -708,7 +708,7 @@ type TreeFault =
 	| { readonly kind: "notDirectory"; readonly directory: string }
 	| { readonly kind: "strayEntry"; readonly directory: string; readonly entry: string }
 	| {
-			readonly kind: "strayServed" | "strayDocument"
+			readonly kind: "strayServed" | "strayDocument" | "strayCatalogue"
 			readonly directory: string
 			readonly entry: string
 			readonly named: ReadonlyArray<string>
@@ -735,11 +735,13 @@ export class TreeRefused extends Data.TaggedError("TreeRefused")<{
 			case "notDirectory":
 				return `${fault.directory} is not a directory; it is schema ${this.declared}'s migrations directory`
 			case "strayEntry":
-				return `${fault.directory} holds ${fault.entry}, which is neither ${snapshotFileName}, ${manifestFileName}, the served directory, the openapi directory nor a migration folder`
+				return `${fault.directory} holds ${fault.entry}, which is neither ${snapshotFileName}, ${manifestFileName}, the served directory, the openapi directory, the mcp directory nor a migration folder`
 			case "strayServed":
 				return `${fault.directory} holds ${fault.entry}, which is no file named ${Arr.join(fault.named, " or ")}; grizzle generate writes one served file and its served module's three files per login`
 			case "strayDocument":
 				return `${fault.directory} holds ${fault.entry}, which is no file named ${Arr.join(fault.named, " or ")}; grizzle generate writes one OpenAPI document per login`
+			case "strayCatalogue":
+				return `${fault.directory} holds ${fault.entry}, which is no file named ${Arr.join(fault.named, " or ")}; grizzle generate writes one MCP catalogue per login served through an MCP door`
 			case "halfSnapshot":
 				return `${fault.directory} holds ${fault.present} without ${fault.missing}; grizzle generate writes the two together`
 			case "unsnapshotted":

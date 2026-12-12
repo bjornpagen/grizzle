@@ -59,7 +59,9 @@ import {
 	SourceLoc,
 	worldStemOf,
 	type WorldStem,
-	type RoleName
+	type RoleName,
+	type ParsedMcp,
+	parseMcpLogin
 } from "#compiler/plan/common.ts"
 import type { PlanAdvice } from "#compiler/plan/common.ts"
 import {
@@ -124,6 +126,8 @@ export interface LoginInput {
 	readonly base: BaseInput
 	readonly roles: ReadonlyArray<ParsedRole>
 	readonly workload: ReadonlyArray<ParsedWorkload>
+	/** How the login is served beyond its served file (LoginSurface). */
+	readonly surface: LoginSurface
 	/**
 	 * The parameter types the login's workload plan serves beside the ones its programs state (physical/ddl/domains.ts
 	 * ServedTypes), which the draft's plan serves as its programs' (cli/generate.ts plannedLogins): none for a login
@@ -133,6 +137,18 @@ export interface LoginInput {
 	 */
 	readonly stated: ServedTypes
 }
+
+/**
+ * How a login is served beyond its served file: plainly, or through an MCP door (mcp(login, declaration)), whose
+ * declaration a configuration lists in place of the login, and whose catalogue generate writes beside its served file
+ * (packages/openapi/src/mcp.ts).
+ */
+export type LoginSurface =
+	| { readonly kind: "plain" }
+	| { readonly kind: "mcp"; readonly mcp: ParsedMcp }
+
+/** The surface of a login read from its Description, or listed as itself: plain. */
+export const plainSurface: LoginSurface = { kind: "plain" }
 
 /**
  * A login of a configured schema, as generate and check compile it: the login read where it was given (LoginInput),
@@ -154,9 +170,15 @@ export interface BuiltLogin extends LoginInput {
 	readonly stems: ReadonlyArray<{ readonly name: string; readonly stem: WorldStem }>
 }
 
-/** The built login a value is, undefined for a value login(...) did not build. */
+/**
+ * The built login a value is: a login(...) value, served plainly, or a door mcp(...) made (program/workload/mcp.ts),
+ * its login served through it, whose workloads are the login's and, after them, the door's admission read
+ * (ParsedMcp `admission`), so its served file serves the admission as a program of its role; undefined for any other
+ * value.
+ */
 export const builtLogin = (value: unknown): BuiltLogin | undefined => {
-	const entry = ownedEntry(value, "login")
+	const door = parseMcpLogin(value)
+	const entry = ownedEntry(door === undefined ? value : door.login, "login")
 	if (entry === undefined) {
 		return undefined
 	}
@@ -171,7 +193,8 @@ export const builtLogin = (value: unknown): BuiltLogin | undefined => {
 				base: base.value,
 				roles: Arr.map(roles, (r) => r.value),
 				stems: Arr.map(listed, ([name, r]) => ({ name, stem: worldStemOf(r.role) })),
-				workload,
+				workload: door === undefined ? workload : [...workload, door.mcp.admission],
+				surface: door === undefined ? plainSurface : { kind: "mcp", mcp: door.mcp },
 				stated: noServedTypes
 			}
 		: undefined

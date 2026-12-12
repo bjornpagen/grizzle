@@ -12,7 +12,13 @@ import {
 } from "effect"
 import { matchesFile } from "#adapter/boundary/files.ts"
 import { fromEngine } from "#adapter/engine.ts"
-import { atPlace, type ServedEntry, servedEntry } from "#adapter/served/compile.ts"
+import {
+	atPlace,
+	type LoginFile,
+	type ServedEntry,
+	servedEntry,
+	textFile
+} from "#adapter/served/compile.ts"
 import { artifactsOver, basisUnder, loginPrograms } from "#adapter/served/login.ts"
 import type { DraftRequest, GenerateMode } from "#cli/args.ts"
 import {
@@ -1241,31 +1247,35 @@ export const servedDeclarationText = (login: string): TextChunks =>
 	)
 
 /**
- * The text of a login's file of each kind its compile gives, of the schema `schema`: its served file's; the three files
- * of its served module, the module's (servedModuleText), its loader's (servedLoaderText) and its loader's declaration's
- * (servedDeclarationText); or its OpenAPI document's.
+ * The file of each kind a login's compile gives, of the schema `schema`: its served file's text; the three files of its
+ * served module, the module's (servedModuleText), its loader's (servedLoaderText) and its loader's declaration's
+ * (servedDeclarationText); its OpenAPI document's; and its MCP catalogue's, of a login served through a door alone.
  */
 const loginTexts: {
-	readonly [K in LoginFileKind]: (schema: ConfiguredSchema, entry: ServedEntry) => TextChunks
+	readonly [K in LoginFileKind]: (schema: ConfiguredSchema, entry: ServedEntry) => LoginFile
 } = {
-	served: (_, entry) => entry.text,
-	module: (schema, entry) => servedModuleText(entry.login, schema.configModule),
-	loader: (_, entry) => servedLoaderText(entry.login),
-	declaration: (_, entry) => servedDeclarationText(entry.login),
-	openapi: (_, entry) => entry.openapi
+	served: (_, entry) => textFile(entry.text),
+	module: (schema, entry) => textFile(servedModuleText(entry.login, schema.configModule)),
+	loader: (_, entry) => textFile(servedLoaderText(entry.login)),
+	declaration: (_, entry) => textFile(servedDeclarationText(entry.login)),
+	openapi: (_, entry) => textFile(entry.openapi),
+	mcp: (_, entry) => entry.mcp
 }
 
-/** The text of a login's file of `kind` its compile gives, of the schema `schema` (loginTexts). */
+/** The login's file of `kind` its compile gives, of the schema `schema` (loginTexts): its text, or none. */
 export const loginText = (
 	schema: ConfiguredSchema,
 	entry: ServedEntry,
 	kind: LoginFileKind
-): TextChunks => loginTexts[kind](schema, entry)
+): LoginFile => loginTexts[kind](schema, entry)
 
-/** What staging one login's files did (stageServed): the login, and whether its file of each kind was staged. */
+/**
+ * What staging one login's files did (stageServed): the login, and of each kind its file staged, its file the one
+ * committed (`same`), or no file, a kind its compile gives none of (`none`).
+ */
 interface LoginStaged {
 	readonly login: string
-	readonly staged: { readonly [K in LoginFileKind]: boolean }
+	readonly staged: { readonly [K in LoginFileKind]: "staged" | "same" | "none" }
 }
 
 /**
@@ -1281,14 +1291,20 @@ const stageServed =
 		Effect.gen(function* () {
 			yield* unsplitWithin(
 				schema.declared,
-				Arr.map(loginFileKinds, (kind) => ({
-					file: loginFiles[kind].path(entry.login),
-					text: loginText(schema, entry, kind)
-				})),
+				Arr.flatMap(loginFileKinds, (kind) => {
+					const file = loginText(schema, entry, kind)
+					return file.kind === "none"
+						? []
+						: [{ file: loginFiles[kind].path(entry.login), text: file.text }]
+				}),
 				generatedFileMaxBytes
 			)
 			const staged = Effect.fn("stagedLoginFile")(function* (kind: LoginFileKind) {
-				const text = loginText(schema, entry, kind)
+				const file = loginText(schema, entry, kind)
+				if (file.kind === "none") {
+					return "none" as const
+				}
+				const text = file.text
 				const path = committed[kind].get(entry.login)
 				const parting =
 					path === undefined
@@ -1303,10 +1319,10 @@ const stageServed =
 								)
 							)
 				if (parting.kind === "same") {
-					return false
+					return "same" as const
 				}
 				yield* stageLoginFile(schema.declared, kind, staging, entry.login, text)
-				return true
+				return "staged" as const
 			})
 			return {
 				login: entry.login,
@@ -1336,11 +1352,13 @@ const stagedServed = Effect.fn("stagedServed")(function* (
 		phases,
 		stageServed(configured, staging, committed)
 	)
-	const listed = new Set(Arr.map(staged, (s) => s.login))
-	const writes = (kind: LoginFileKind): LoginWrites => ({
-		write: Arr.flatMap(staged, (s) => (s.staged[kind] ? [s.login] : [])),
-		remove: Arr.filter(Arr.fromIterable(committed[kind].keys()), (login) => !listed.has(login))
-	})
+	const writes = (kind: LoginFileKind): LoginWrites => {
+		const held = new Set(Arr.flatMap(staged, (s) => (s.staged[kind] === "none" ? [] : [s.login])))
+		return {
+			write: Arr.flatMap(staged, (s) => (s.staged[kind] === "staged" ? [s.login] : [])),
+			remove: Arr.filter(Arr.fromIterable(committed[kind].keys()), (login) => !held.has(login))
+		}
+	}
 	return Rec.map(loginFiles, (_, kind) => writes(kind))
 })
 
