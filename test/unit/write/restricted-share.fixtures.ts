@@ -171,46 +171,50 @@ interface Sent {
 	readonly text: string
 }
 
-/** Each statement the case's write sends. */
-export const statementsOf = (box: Box): ReadonlyArray<Sent> =>
-	Arr.map(
-		succeeded(
-			compileWrite(
-				checking(Restricted),
-				descOf(
-					ChangeSet.empty(Restricted)
-						.insert(Out0, callMember(box))
-						.insert(Out1, openMember)
-						.bind({ sittings: named })
-				),
-				reality
+/** The case's write compiled. */
+const compiledOf = (box: Box) =>
+	succeeded(
+		compileWrite(
+			checking(Restricted),
+			descOf(
+				ChangeSet.empty(Restricted)
+					.insert(Out0, callMember(box))
+					.insert(Out1, openMember)
+					.bind({ sittings: named })
 			),
-			"the case's write compiles"
-		).artifact.statements,
-		(s) => ({ bound: s.bound, text: s.spec.sql })
+			reality
+		),
+		"the case's write compiles"
 	)
 
+/** Each statement of the case's write's flight. */
+export const statementsOf = (box: Box): ReadonlyArray<Sent> =>
+	Arr.map(compiledOf(box).artifact.statements, (s) => ({ bound: s.bound, text: s.spec.sql }))
+
 /**
- * The case's write compiled, counted: the statements it sends; the statements it prints (sql/emit.ts printedOf, the
- * printer's one door, the print of each bound statement, emitText's and emitSelect's alike); and the statements its
- * single statement composes as parts, which nothing prints (unprintedText), every call of the module counted
- * (kernel/calls.ts everyCallCount).
+ * The case's write compiled, counted: the statements it sends, each of its flight's and the call of the count-holding
+ * function over the tables it writes, which a loader's call sends first where its installation holds counts
+ * (write/program/compile.ts HeldCounts `tables`); the statements it prints (sql/emit.ts printedOf, the printer's one
+ * door, the print of each bound statement, emitText's and emitSelect's alike); and the statements its single statement
+ * composes as parts, which nothing prints (unprintedText), every call of the module counted (kernel/calls.ts
+ * everyCallCount).
  */
 export const printsOf = (box: Box) =>
 	Effect.map(
 		everyCallCount(
-			Effect.sync(() => statementsOf(box)),
+			Effect.sync(() => compiledOf(box)),
 			(file) => file === "packages/engine/src/sql/emit.ts"
 		),
-		([statements, counts]) => {
+		([compiled, counts]) => {
 			const callsOf = (name: string): number =>
 				Arr.reduce(
 					Arr.filter([...counts], ([key]) => Str.endsWith(` ${name}`)(key)),
 					0,
 					(n, [, k]) => n + k
 				)
+			const held: number = compiled.counts.kind === "tables" ? 1 : 0
 			return {
-				sent: statements.length,
+				sent: compiled.artifact.statements.length + held,
 				prints: callsOf("printedOf"),
 				composed: callsOf("unprintedText")
 			}

@@ -95,14 +95,15 @@ export const aJoinTheStatementsPartsReadJoinedToACarriedPartIsComputedOnceAtTheK
  * A write's single statement is the one print of its parts: each write it composes is built and never printed apart
  * (write/insert/statement.ts StatementWriting), since a part reads the CTEs the single statement holds, its shared sub-queries'
  * among them, which the single statement alone binds (sql/scope.ts), and its text would be thrown away. So the
- * write's compile prints each statement it sends once and nothing else, where each part printed its own text beside
- * the single statement's.
+ * write's compile prints each statement it sends once, its flight's and the count-holding call a loader's call sends
+ * before them (write/program/compile.ts HeldCounts), and nothing else, where each part printed its own text beside the
+ * single statement's.
  *
  * The count is work, never time: V8's precise coverage counts each call of sql/emit.ts printedOf, the printer's one
  * door, which prints every bound statement, emitText's and emitSelect's, and of the composed statements' text maker,
  * unprintedText (kernel/calls.ts everyCallCount). The box is the property above's, exhausted.
  *
- * Oracle: specification, one print a statement the artifact sends, and one composition a part (the two inserts).
+ * Oracle: specification, one print a statement the write sends, and one composition a part (the two inserts).
  *
  * Features: by the open items; alone.
  */
@@ -124,7 +125,7 @@ export const aWritesSingleStatementIsTheOnePrintOfThePartsItComposes = property.
 			}),
 		oracle: {
 			kind: "specification",
-			name: "one print a statement the artifact sends, one composition a part"
+			name: "one print a statement the write sends, one composition a part"
 		},
 		box: "one, two or four of a call's four arguments reading every item's labels joined to the open items by the item, or alone, a second member carrying the open items",
 		kept: [],
