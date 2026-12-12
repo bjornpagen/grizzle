@@ -13,9 +13,10 @@ const pinnedDistinctKinds: ReadonlyArray<RelKind> = ["Recursive", "Intersect", "
  *   applies no UNION ALL elision to recursive feedback.
  * - INTERSECT and EXCEPT keep their set forms: the SQL grizzle prints has no ALL form of either.
  * - A union starts as set UNION, which absorbs its arms' repeats, so redundant per-arm DISTINCT is omitted.
- *   It becomes UNION ALL only when each arm is unique and the final coerced headings are pairwise
+ *   It becomes UNION ALL when each arm is unique and the final coerced headings are pairwise
  *   disjoint by a retained literal discriminant (R17.unionAll); distinct source identities projected away
- *   never qualify. A root its consumer bounds, a write program's member, starts as UNION ALL: its rows are the
+ *   never qualify. It becomes UNION ALL too where only an existence test reads its repeats (place.ts
+ *   repeatsIgnored), which asks whether a row exists (R02.existence). A root its consumer bounds, a write program's member, starts as UNION ALL: its rows are the
  *   facts the write states, which the write's statement forms into one set by their identity
  *   (write/insert/input.ts inputSet), where a set UNION, under PostgreSQL's equality, would keep one of -0 and +0.
  * - A Group with aggregates observes its input like any other observing consumer: its bound tuple is a key of the

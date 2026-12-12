@@ -24,7 +24,7 @@ import { NodeId } from "#compiler/core/ids.ts"
 import type { Certificate, ElisionRule, MultiplicityRule } from "#compiler/ir/certificate.ts"
 import { nodesByLabel, topoOrder } from "#compiler/ir/dag.ts"
 import { contextAdmits, type EvidenceCatalog, type TemplateContext } from "#compiler/ir/evidence.ts"
-import { callArgs, deliveredInput, type RelDag, type RelNode } from "#compiler/ir/rel.ts"
+import { callArgs, deliveredInput, inputsOf, type RelDag, type RelNode } from "#compiler/ir/rel.ts"
 import { elisionKinds, placementTarget } from "#compiler/lower/optimize/dedup/policy.ts"
 import { problem, type VerificationProblem } from "#test/support/oracle/verify/problems.ts"
 
@@ -116,10 +116,43 @@ const coverage = (
 const keepsSetForm = (node: RelNode): boolean =>
 	node.kind === "Recursive" || node.kind === "Intersect" || node.kind === "Difference"
 
+/**
+ * Whether only an emptiness test reads a node's repeats, as the consumer table states it (observingEdges): every reader
+ * an existence test reading it as its right side, or a projection, a filter, a step or a region whose own repeats only
+ * such a test reads; never a root, which the program's result reads.
+ */
+const ignoredBy = (order: ReadonlyArray<RelNode>, roots: ReadonlyArray<RelNode>) => {
+	const readers = new Map<RelNode, Array<RelNode>>()
+	for (const node of order) {
+		for (const input of inputsOf(node)) {
+			readers.getOrInsertComputed(input, () => []).push(node)
+		}
+	}
+	const ignored = (node: RelNode): boolean => {
+		const of = readers.get(node) ?? []
+		return (
+			!roots.includes(node) &&
+			of.length > 0 &&
+			Arr.every(of, (r) =>
+				r.kind === "SemiJoin" || r.kind === "AntiJoin" || r.kind === "MarkJoin"
+					? r.right === node && r.left !== node
+					: (r.kind === "ProjectSet" ||
+							r.kind === "Filter" ||
+							r.kind === "Step" ||
+							r.kind === "MatchRegion") &&
+						ignored(r)
+			)
+		)
+	}
+	return ignored
+}
+
 const setForms = (
 	a: PhysicalAnalysis,
-	plan: PlanUnderVerification
+	plan: PlanUnderVerification,
+	roots: ReadonlyArray<RelNode>
 ): ReadonlyArray<VerificationProblem> => {
+	const unobserved = ignoredBy(a.order, roots)
 	const out: Array<VerificationProblem> = []
 	for (const node of a.order) {
 		const id = node.id
@@ -144,12 +177,17 @@ const setForms = (
 				)
 			)
 		}
-		if (node.kind === "Union" && r === "plain" && a.of(node).props.uniqueness.kind !== "plain") {
+		if (
+			node.kind === "Union" &&
+			r === "plain" &&
+			a.of(node).props.uniqueness.kind !== "plain" &&
+			!unobserved(node)
+		) {
 			out.push(
 				problem(
 					"unprovedUnionAll",
 					`Union ${id}`,
-					"UNION ALL only over unique arms pairwise disjoint on their final coerced headings"
+					"UNION ALL only over unique arms pairwise disjoint on their final coerced headings, or one whose repeats only an emptiness test reads"
 				)
 			)
 		}
@@ -464,8 +502,8 @@ interface MultiplicityVerification {
  * - recursive closure keeps its recursive UNION and INTERSECT and EXCEPT their set forms;
  * - no node that only delivers another node's rows (an attachment, a law query, an ordered result) is realized
  *   `distinct`: it has no fragment of its own, so no emission could carry that DISTINCT (rel.ts deliveredInput);
- * - a union realized as UNION ALL has a plain form a physical key proves unique: unique arms pairwise disjoint on their
- *   final coerced headings;
+ * - a union realized as UNION ALL has a plain form a physical key proves unique, unique arms pairwise disjoint on their
+ *   final coerced headings, or its repeats only an emptiness test reads (`ignoredBy`), which asks whether a row exists;
  * - every observing edge of the verifier's own consumer table (observingEdges), not the engine's, is discharged by the
  *   input's physical keys: COUNT, SUM, a bound, a page, a window, an attachment or the public result never sees an
  *   input whose repeats nothing proves away (a fold reads its input on the input's whole heading, of which its bound
@@ -502,7 +540,7 @@ export const verifyMultiplicity = (
 		problems: [
 			...context,
 			...covered,
-			...setForms(a, plan),
+			...setForms(a, plan, dag.roots),
 			...obligations(dag, a, env.roots),
 			...certificates(dag, labelled, a, plan, env)
 		]
