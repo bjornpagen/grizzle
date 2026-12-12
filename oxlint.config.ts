@@ -42,6 +42,7 @@ const DICTIONARY_MINTS = [
 	"test/pg/oracle/mutants/invalid.dictionary.ts",
 	"test/types/api/anchor.dictionary.ts",
 	"test/types/api/answered.dictionary.ts",
+	"test/types/api/mcp-tools.dictionary.ts",
 	"test/types/api/builder-returns.dictionary.ts",
 	"test/types/api/client-input.dictionary.ts",
 	"test/types/api/config.dictionary.ts",

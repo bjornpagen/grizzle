@@ -7,7 +7,8 @@
  * the valid declaration states it or spoiled one way (a tool absent, of the other kind's members or a blank title, a
  * changing write declared additive, a tool naming no program, a blank title, resources named twice or `..`, a resources
  * kind read by a getter that answers otherwise on its second read, a list whose own iterator yields items it does not
- * hold, a resource over http, an admission that writes, pages or is live). The valid declaration is read, its tools one
+ * hold, a member beside the declaration's or a resource's own, a resource over http, an admission that writes, pages
+ * or is live). The valid declaration is read, its tools one
  * per program in the login's order, each a read's or a write's by its program, its write's effects as declared, its
  * metadata path RFC 9728's and its admission the answered read; every other is refused by the first rule it breaks in
  * the door's order, or as malformed. Oracle: verdictOf, the door's rules in their order over the parts drawn.
@@ -121,6 +122,18 @@ export const everyDoorDeclarationIsReadOrRefusedByTheFirstRuleItBreaks = propert
 				original: "\tArray.from({ length: list.length }, (_, i) => list[i])",
 				replacement: "\tlist",
 				why: "A list's own iterator, copied with it, is run, so the door holds items the caller's list does not."
+			},
+			{
+				file: "packages/engine/src/program/workload/mcp.ts",
+				original: "\t\t\t\tkeys.length !== declarationMembers.length ||\n",
+				replacement: "",
+				why: "A declaration stating a member beside its own is read, the member silently dropped."
+			},
+			{
+				file: "packages/engine/src/program/workload/mcp.ts",
+				original: " || !exactly(item, resourceMembers)",
+				replacement: "",
+				why: "A resource stating a member beside its own is read, the member silently dropped."
 			}
 		]
 	}

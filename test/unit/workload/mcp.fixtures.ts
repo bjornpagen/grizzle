@@ -1,6 +1,7 @@
 /**
  * What mcp.test.ts reads: a login of one role over Work, and a door's declaration over it drawn part by part, each part
- * as the valid declaration states it or spoiled one way, with the verdict readMcpDeclaration's order of its rules gives.
+ * as the valid declaration states it or spoiled one way, with the verdict readMcpDeclaration's order of its rules
+ * gives.
  */
 
 import { array, constant, element, type Gen, weighted } from "@bjornpagen/testing/gen"
@@ -105,7 +106,14 @@ interface DoorSketch {
 	readonly resources: ResourcesWay
 	readonly uri: "https" | "http"
 	readonly admission: AdmissionWay
+	readonly excess: ExcessWay
 }
+
+/**
+ * A member no declaration states, where it is drawn: none; one beside the declaration's own; or one beside each listed
+ * resource's, which counts only where the resources are listed.
+ */
+type ExcessWay = "none" | "declaration" | "resource item"
 
 /** The valid way at weight 6 beside each spoiled way at weight 1. */
 const mostly = <const A>(valid: A, ...spoiled: ReadonlyArray<A>): Gen<A> =>
@@ -154,7 +162,8 @@ export const doorSketchGen: Gen<DoorSketch> = (source) => ({
 		])
 	),
 	uri: source.draw(mostly<"https" | "http">("https", "http")),
-	admission: source.draw(mostly<AdmissionWay>("answered", "write", "page", "live"))
+	admission: source.draw(mostly<AdmissionWay>("answered", "write", "page", "live")),
+	excess: source.draw(mostly<ExcessWay>("none", "declaration", "resource item"))
 })
 
 /** A resource of `name`, the rest of it as the valid declaration states. */
@@ -185,12 +194,17 @@ export const loginOf = (sketch: DoorSketch): unknown =>
 	sketch.login === "one role" ? agentLogin : sketch.login === "two roles" ? twoRoleLogin : liveLogin
 
 /** The resources a way states, as a JavaScript caller passes them. */
-const resourcesOf = (way: ResourcesWay): unknown => {
+const resourcesOf = (way: ResourcesWay, excess: ExcessWay): unknown => {
 	switch (way.kind) {
 		case "none":
 			return { kind: "none" }
 		case "listed":
-			return { kind: "listed", items: Arr.map(way.names, resourceOf) }
+			return {
+				kind: "listed",
+				items: Arr.map(way.names, (name) =>
+					excess === "resource item" ? { ...resourceOf(name), size: 1 } : resourceOf(name)
+				)
+			}
 		case "own iterator":
 			return {
 				kind: "listed",
@@ -234,14 +248,15 @@ export const declarationOf = (sketch: DoorSketch): unknown => {
 	return {
 		title: sketch.title === "prose" ? "Work agent" : " ",
 		instructions: "Do only what your person asked.",
-		resources: resourcesOf(sketch.resources),
+		resources: resourcesOf(sketch.resources, sketch.excess),
 		resource: {
 			uri: `${sketch.uri}://work.example/m/mcp`,
 			authorizationServers: ["https://clerk.work.example"],
 			scopes: ["profile"]
 		},
 		admission: admissions[sketch.admission],
-		tools
+		tools,
+		...(sketch.excess === "declaration" ? { version: "1" } : {})
 	}
 }
 
@@ -275,14 +290,19 @@ const entryVerdict = (name: ToolName, way: EntryWay, live: boolean): Verdict => 
 
 /**
  * A sketch's verdict, by the rules in the order the door reads them: the login's roles; the declaration copied whole
- * (no getter) and its title; a tool naming no program; each program's entry in the login's order; the resources, read
- * by index, each named once and as a URI's segment may be; the protected resource's URI; and the admission.
+ * (no getter) and of exactly its members, and its title; a tool naming no program; each program's entry in the login's
+ * order; the resources, read by index, each of exactly its members, named once and as a URI's segment may be; the
+ * protected resource's URI; and the admission.
  */
 export const verdictOf = (sketch: DoorSketch): Verdict => {
 	if (sketch.login === "two roles") {
 		return rule("roles")
 	}
-	if (sketch.resources.kind === "getter" || sketch.title === "blank") {
+	if (
+		sketch.resources.kind === "getter" ||
+		sketch.excess === "declaration" ||
+		sketch.title === "blank"
+	) {
 		return malformedVerdict
 	}
 	if (sketch.extraTool) {
@@ -299,6 +319,9 @@ export const verdictOf = (sketch: DoorSketch): Verdict => {
 	}
 	if (sketch.resources.kind === "listed") {
 		const { names } = sketch.resources
+		if (sketch.excess === "resource item") {
+			return malformedVerdict
+		}
 		if (Arr.some(names, (name, at) => name === ".." || names.indexOf(name) !== at)) {
 			return rule("resourceName")
 		}
