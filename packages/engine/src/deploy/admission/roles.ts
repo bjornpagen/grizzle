@@ -17,6 +17,7 @@ import type {
 	Grantee,
 	Privilege
 } from "#compiler/sql/ast.ts"
+import { loginDatabaseGrants } from "#compiler/sql/catalog.ts"
 import {
 	printFunctionSignature,
 	printObjectName,
@@ -252,9 +253,9 @@ const privilegesOn = (
 	)
 }
 
-/** The privileges on the current database every login holds by a grant of its own, and no theory role holds
- * (privilegeFamilies): each of the family's roster. */
-const loginDatabasePrivileges: ReadonlyArray<ExpectedPrivilege> = privilegeFamilies.database.map(
+/** The privileges on the current database every login holds by a grant of its own, and no theory role holds: the
+ * roster the sign-in grants and a login's drop revokes (sql/catalog.ts loginDatabaseGrants). */
+const loginDatabasePrivileges: ReadonlyArray<ExpectedPrivilege> = loginDatabaseGrants.map(
 	(privilege) => ({ family: "database", privilege })
 )
 

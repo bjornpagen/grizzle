@@ -1,8 +1,9 @@
 /**
  * A migration that drops a login leaves every login it keeps able to connect at every point of its run, a run stopped
- * mid-folder included: no statement but a dropped login's own drop revokes a CONNECT (deploy/diff/diff.ts dropRole,
- * sql/ast.ts RevokeConnect), in the transaction of its DROP ROLE, so the dropped login connects exactly until that
- * transaction commits.
+ * mid-folder included: no statement but a dropped login's own drop revokes a login's grants on the database
+ * (deploy/diff/diff.ts dropRole, sql/ast.ts RevokeLoginGrants), in the transaction of its DROP ROLE, so the dropped
+ * login connects exactly until that transaction commits; and the drop revokes every grant the sign-in gave it, CONNECT
+ * and TEMPORARY (sql/catalog.ts loginDatabaseGrants), so its DROP ROLE finds no grant of it standing.
  *
  * A case installs a version whose logins `kept` and `gone` each hold a role of its own, then drafts the version that holds
  * `kept` alone, declaring the drop of `gone` (`--drop @gone`), whose folder drops it. It walks every statement boundary of the folder's files, in order (before a
@@ -203,6 +204,12 @@ export const aLoginTheTargetKeepsConnectsAtEveryPointOfAMigrationThatDropsAnothe
 				replacement:
 					"\tyield* Effect.orDie(session.apart([oneShotStatement(\"DO $$ DECLARE r text; BEGIN FOR r IN SELECT x.grantee::regrole::text FROM pg_catalog.pg_database AS d, pg_catalog.aclexplode(d.datacl) AS x WHERE d.datname = pg_catalog.current_database() AND x.privilege_type = 'CONNECT' AND x.grantee NOT IN (0, d.datdba, SESSION_USER::regrole, CURRENT_USER::regrole) LOOP EXECUTE pg_catalog.format('REVOKE CONNECT ON DATABASE %I FROM %s', pg_catalog.current_database(), r); END LOOP; END $$\", [])]))\n\tconst reports: Array<SchemaApplyReport> = []\n",
 				why: "Migrate revokes every login's CONNECT before the files, as 7040962c did, and the sign-in after them grants it back: while the files run, and after a run stopped mid-folder, the kept login cannot connect."
+			},
+			{
+				file: "packages/engine/src/sql/print.ts",
+				original: `\`REVOKE \${loginDatabaseGrants.join(", ")} ON DATABASE`,
+				replacement: "`REVOKE CONNECT ON DATABASE",
+				why: "A dropped login's drop revokes its CONNECT alone, as 3efc649f left it, and its TEMPORARY, which the sign-in grants every login, stands: its DROP ROLE is refused (2BP01) and the migration rolls back."
 			}
 		]
 	})

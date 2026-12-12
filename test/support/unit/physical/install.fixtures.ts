@@ -411,7 +411,7 @@ const createdNames = (statement: ManifestStatement): ReadonlyArray<ResolvedName>
 		case "adoptRole":
 		case "createPolicy":
 		case "handOverFunction":
-		case "revokeConnect":
+		case "revokeLoginGrants":
 		case "createImmutableGuardTrigger":
 		case "createConstraintTrigger":
 		case "createTransitionTrigger":
@@ -449,7 +449,7 @@ const rolesNamed = (statement: ManifestStatement): ReadonlyArray<string> => {
 			return [statement.role]
 		case "handOverFunction":
 			return [statement.owner]
-		case "revokeConnect":
+		case "revokeLoginGrants":
 		case "adoptRole":
 			return [statement.role]
 		case "alterRole":

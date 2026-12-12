@@ -650,6 +650,16 @@ const verifierRead = (role: string): DoStatement => {
 	}
 }
 
+/**
+ * What every login holds on its installation's database by a grant of its own, the one roster of it: CONNECT, so it
+ * reaches the database, PUBLIC's being revoked (signInBlock), and TEMPORARY, so it makes its session's COPY stages as
+ * itself (StageStatement). The sign-in grants exactly these (signInOf), a dropped login's drop revokes exactly these
+ * before its DROP ROLE (sql/ast.ts RevokeLoginGrants), each a pg_shdepend row DROP ROLE refuses (2BP01) while it
+ * stands, and admission expects exactly these of every login (deploy/admission/roles.ts), so a grant added here is
+ * granted, revoked and judged at once.
+ */
+export const loginDatabaseGrants = ["CONNECT", "TEMPORARY"] as const
+
 /** The database the sign-in's session is in, as its block formats it into a statement (`%I`). */
 const thisDatabase: Expr = valueCall("current_database", [])
 
@@ -665,7 +675,10 @@ const signInOf = (step: SignInStep, rdsIam: boolean): DoStatement => {
 		signInStatements[step.by],
 		step.by === "password" ? [role, { kind: "plVar", name: verifierVariable }] : [role]
 	)
-	const connect = formatted("GRANT CONNECT, TEMPORARY ON DATABASE %I TO %I", [thisDatabase, role])
+	const connect = formatted(`GRANT ${loginDatabaseGrants.join(", ")} ON DATABASE %I TO %I`, [
+		thisDatabase,
+		role
+	])
 	const body: NonEmptyReadonlyArray<DoStatement> =
 		step.by === "password"
 			? [verifierRead(step.role), set, connect, ...membership]

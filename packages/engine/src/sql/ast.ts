@@ -3679,13 +3679,14 @@ export interface AdoptRole {
 }
 
 /**
- * REVOKE CONNECT ON DATABASE :"DBNAME" FROM <role>: the login's own CONNECT on the database, which migrate's sign-in
- * grants every login (sql/catalog.ts signInBlock), a pg_shdepend row that DROP ROLE refuses (2BP01), revoked in the
- * transaction that drops the login, right before its DROP ROLE (deploy/diff/diff.ts dropRole), so exactly the logins a
- * migration drops lose it.
+ * REVOKE <every login's grant> ON DATABASE :"DBNAME" FROM <role>: what migrate's sign-in grants every login on the
+ * database, the one roster of it (sql/catalog.ts loginDatabaseGrants: CONNECT and TEMPORARY), each a pg_shdepend row
+ * that DROP ROLE refuses (2BP01), revoked in the transaction that drops the login, right before its DROP ROLE
+ * (deploy/diff/diff.ts dropRole), so exactly the logins a migration drops lose them, and a grant the roster gains is
+ * revoked as it is granted.
  */
-export interface RevokeConnect {
-	readonly kind: "revokeConnect"
+export interface RevokeLoginGrants {
+	readonly kind: "revokeLoginGrants"
 	readonly role: string
 }
 
@@ -3811,7 +3812,7 @@ export type Ddl =
 	| CreateRowType
 	| AlterRowType
 	| AdoptRole
-	| RevokeConnect
+	| RevokeLoginGrants
 	| EndHolders
 	| PackConstant
 	| CreateConstant
@@ -3893,7 +3894,7 @@ export type ManifestStatement =
 					| "handOverFunction"
 					| "createRowType"
 					| "adoptRole"
-					| "revokeConnect"
+					| "revokeLoginGrants"
 					| "createImmutableGuardTrigger"
 					| "createConstraintTrigger"
 					| "createJudgeMarker"

@@ -1337,7 +1337,7 @@ const learn = (
 			}
 			return []
 		}
-		case "revokeConnect":
+		case "revokeLoginGrants":
 		case "adoptRole":
 		case "endHolders":
 		case "guardBracket":
@@ -2795,7 +2795,7 @@ const lockStatement = (locks: Locks, s: SqlStatement | RecordedStatement): void 
 		case "adoptRole":
 			locks.add([target("role", s.role), owner, catalog("pg_auth_members")])
 			return
-		case "revokeConnect":
+		case "revokeLoginGrants":
 			locks.add([target("role", s.role), catalog("pg_database"), catalog("pg_shdepend")])
 			return
 		case "endHolders":
