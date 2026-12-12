@@ -84,9 +84,9 @@ export interface ScalarReader {
 	 */
 	readonly cellText: (cell: Cell) => string
 	/**
-	 * The text a key compares a cell by (scalar/values/identity.ts keyText): its cell text, but a float's -0 as 0, since
-	 * PostgreSQL's equality holds the two zeros one key, so a parent's key and a child's that PostgreSQL matched are one
-	 * text whichever zero each holds.
+	 * The text a key compares a delivered cell by (scalar/values/identity.ts keyText): its cell text, but a float's -0
+	 * as 0, since PostgreSQL's equality holds the two zeros one key, so a parent's key and a child's that PostgreSQL
+	 * matched are one text whichever zero each holds; and a digest's delivered text undecoded (keyedTextByCarrier).
 	 */
 	readonly keyText: (cell: Cell) => string
 }
@@ -170,11 +170,22 @@ const cellTextByCarrier: {
 	exactMoney: numericCellText
 }
 
-/** The one text of a text carrier's cell: `variant`'s for a variant, its carrier's (cellTextByCarrier) for any other. */
+/**
+ * The text a key groups a text carrier's delivered cells by, before keyText: its one text (cellTextByCarrier), but a
+ * digest's delivered text itself, the base64url of its 32 bytes, which is one text per digest as PostgreSQL's encode
+ * writes it, so two cells PostgreSQL delivered of one digest group as one, and no cell is decoded to group it.
+ */
+const keyedTextByCarrier: typeof cellTextByCarrier = { ...cellTextByCarrier, sha256: itself }
+
+/**
+ * The text of a text carrier's cell in `table` (cellTextByCarrier, keyedTextByCarrier): `variant`'s for a variant, its
+ * carrier's for any other.
+ */
 const cellTextAt = (
+	table: typeof cellTextByCarrier,
 	carrier: TextCarrier,
 	variant: (cell: OutputText) => string
-): ((cell: OutputText) => string) => (carrier === "variant" ? variant : cellTextByCarrier[carrier])
+): ((cell: OutputText) => string) => (carrier === "variant" ? variant : table[carrier])
 
 /** The reader of one text carrier's spec: its conversion read through the spec's own carrier, of a text cell. */
 const textReaderOf = <C extends TextCarrier>(
@@ -184,13 +195,15 @@ const textReaderOf = <C extends TextCarrier>(
 	const own: SpecOf<C> = spec
 	const convertOf: (spec: SpecOf<C>) => Converter<C> = convertByCarrier[own.carrier]
 	const convert = convertOf(own)
-	const text = cellTextAt(own.carrier, (cell) => canonicalText(spec, convert(cell)))
+	const variant = (cell: OutputText) => canonicalText(spec, convert(cell))
+	const text = cellTextAt(cellTextByCarrier, own.carrier, variant)
+	const keyed = cellTextAt(keyedTextByCarrier, own.carrier, variant)
 	return Object.freeze({
 		type,
 		spec,
 		convert: (cell: Cell) => convert(outputTextOf(cell)),
 		cellText: (cell: Cell) => text(outputTextOf(cell)),
-		keyText: (cell: Cell) => keyText(spec, text(outputTextOf(cell)))
+		keyText: (cell: Cell) => keyText(spec, keyed(outputTextOf(cell)))
 	})
 }
 

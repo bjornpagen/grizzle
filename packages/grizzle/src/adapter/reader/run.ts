@@ -1,7 +1,7 @@
 import * as Arr from "effect/Array"
 import * as Effect from "effect/Effect"
 import * as Result from "effect/Result"
-import { type InputTooLarge, UnreadableAnswer } from "#adapter/errors/failures.ts"
+import type { InputTooLarge } from "#adapter/errors/failures.ts"
 import {
 	type ExecutionInputs,
 	encodeForm,
@@ -13,10 +13,11 @@ import {
 	readBinding,
 	recordRowsOf,
 	runOf,
-	rowReading,
 	runStatement,
 	type SentRuns,
-	type StatementRecord
+	type FusedPlan,
+	type StatementRecord,
+	wholeRow
 } from "#adapter/reader/execution.ts"
 import {
 	type BatchOutcome,
@@ -175,7 +176,9 @@ interface DeliveryPlan {
  *   proof orders a UNION ALL's arms; a numbered part's rows are put back in order by their row numbers; a bytes value's
  *   chunks arrive in any order; and merged heading groups are merged on their order.
  */
-type Emission = { readonly kind: "row"; readonly group: HeadingGroup } | { readonly kind: "end" }
+type Emission =
+	| { readonly kind: "row"; readonly group: number; readonly fused: ReadonlyArray<FusedPlan> }
+	| { readonly kind: "end" }
 
 /**
  * A read's program: its statement as it runs, its parts' records in flight order, what the read delivers, the layouts
@@ -328,7 +331,7 @@ const emissionOf = (parts: PartDivision, delivery: DeliveryPlan): Emission => {
 		others.length === 0 &&
 		group.record.delivery.kind === "whole" &&
 		group.record.plan.children.length === 0
-		? { kind: "row", group }
+		? { kind: "row", group: group.group, fused: group.record.plan.fused }
 		: { kind: "end" }
 }
 
@@ -385,11 +388,8 @@ interface Keyed<G> {
 	readonly key: OrderKey
 }
 
-/** The Rows of a heading group in a flight whose sent statements answered `sent`, or the repeat that refuses them. */
-const groupRows = (
-	group: HeadingGroup,
-	sent: SentRuns
-): Result.Result<ReadonlyArray<Row>, UnreadableAnswer> =>
+/** The Rows of a heading group in a flight whose sent statements answered `sent`. */
+const groupRows = (group: HeadingGroup, sent: SentRuns): ReadonlyArray<Row> =>
 	recordRowsOf(group.record, sent, runOf(group.record, sent), group.group)
 
 /**
@@ -415,36 +415,9 @@ const emitKeyed = <T>(keyed: ReadonlyArray<Keyed<HeadingGroup>>, emit: Emit<T>):
 	keyed.map((one) => emit(one.row, one.group))
 
 /**
- * Each kept Row is keyed by its own group's reading of the union's order, and emitted with its group. Every group's
- * Rows are read first, so a group whose answer repeats a row refuses the whole delivery (execution.ts recordRowsOf).
+ * The merge of the groups' Rows, each group's read by `rowsOfGroup`: each kept Row keyed by its own group's reading of the
+ * union's order, and emitted with its group.
  */
-const merged = <T>(
-	merge: MergePlan,
-	groups: Arr.NonEmptyReadonlyArray<HeadingGroup>,
-	sent: SentRuns,
-	params: HostParams,
-	emit: Emit<T>
-): Result.Result<ReadonlyArray<T>, UnreadableAnswer> => {
-	const read: Array<ReadonlyArray<Row>> = []
-	for (const group of groups) {
-		const rows = groupRows(group, sent)
-		if (Result.isFailure(rows)) {
-			return Result.fail(rows.failure)
-		}
-		read.push(rows.success)
-	}
-	return Result.succeed(
-		mergedRows(
-			merge,
-			(group) => defined(read[group.group], `the Rows of heading group ${group.group}`),
-			groups,
-			params,
-			emit
-		)
-	)
-}
-
-/** The merge of the groups' Rows, each group's read by `rowsOfGroup`. */
 const mergedRows = <T>(
 	merge: MergePlan,
 	rowsOfGroup: (group: HeadingGroup) => ReadonlyArray<Row>,
@@ -489,16 +462,19 @@ const mergedRows = <T>(
 
 const asRow: Emit<Row> = (row) => row
 
-/**
- * The delivered Rows of a program in a flight whose sent statements answered `sent`: its heading groups', merged; or
- * UnreadableAnswer at a statement whose answer repeats a row.
- */
+/** The delivered Rows of a program in a flight whose sent statements answered `sent`: its heading groups', merged. */
 export const deliveredRows = (
 	program: Pick<ReadProgram, "delivery">,
 	sent: SentRuns,
 	params: HostParams
-): Result.Result<ReadonlyArray<Row>, UnreadableAnswer> =>
-	merged(program.delivery.merge, program.delivery.groups, sent, params, asRow)
+): ReadonlyArray<Row> =>
+	mergedRows(
+		program.delivery.merge,
+		(group) => groupRows(group, sent),
+		program.delivery.groups,
+		params,
+		asRow
+	)
 
 /** The statement of one execution of a read program (see the header) for `inputs`, its rows going to `intake`. */
 export const programStatement = (
@@ -513,13 +489,12 @@ export const programStatement = (
  * and `end` is called once, after the flight answered whole. Each delivered Row goes to `emit` in delivery order the
  * moment it is whole, as its program's Emission says: a `row` program's as its row arrives, so the first is emitted
  * while the rows after it are on the wire; an `end` program's every Row at `end`, read from the rows taken as a kept
- * answer's are (deliveredRows). A row that repeats one before it, or a part's answer that repeats one, is
- * UnreadableAnswer at `end`, after which nothing more is emitted; Rows emitted before it stand, and the call's error
- * voids them.
+ * answer's are (deliveredRows). A page's intake (page/execute.ts) refuses at `end` an answer its window's checks
+ * refuse; a read's reads its answer as its proof states it and refuses none.
  */
-export interface ReadIntake {
+export interface ReadIntake<E> {
 	readonly take: (row: OutputRows[number]) => void
-	readonly end: () => Result.Result<void, UnreadableAnswer>
+	readonly end: () => Result.Result<void, E>
 }
 
 /** The intake of one call of `program` with host parameters `params`, emitting each delivered Row to `emit`. */
@@ -527,25 +502,16 @@ export const readIntake = (
 	program: ReadProgram,
 	params: HostParams,
 	emit: (row: Row) => void
-): ReadIntake => {
+): ReadIntake<never> => {
 	const emission = program.emission
 	switch (emission.kind) {
 		case "row": {
-			const reading = rowReading(emission.group.record, emission.group.group)
-			let refused: UnreadableAnswer | undefined
+			const rowOf = wholeRow(emission.fused, emission.group)
 			return {
 				take: (row) => {
-					if (refused !== undefined) {
-						return
-					}
-					const read = reading.next(row)
-					if (Result.isFailure(read)) {
-						refused = read.failure
-						return
-					}
-					emit(read.success)
+					emit(rowOf(row))
 				},
-				end: () => (refused === undefined ? Result.void : Result.fail(refused))
+				end: () => Result.void
 			}
 		}
 		case "end": {
@@ -554,15 +520,12 @@ export const readIntake = (
 				take: (row) => {
 					rows.push(row)
 				},
-				end: () =>
-					Result.map(
-						deliveredRows(program, partRuns(program.run.parts, rows), params),
-						(delivered) => {
-							for (const row of delivered) {
-								emit(row)
-							}
-						}
-					)
+				end: () => {
+					for (const row of deliveredRows(program, partRuns(program.run.parts, rows), params)) {
+						emit(row)
+					}
+					return Result.void
+				}
 			}
 		}
 	}
@@ -574,20 +537,17 @@ const answerRuns = (program: ReadProgram, outcomes: ReadonlyArray<BatchOutcome>)
 
 /**
  * The one flight of a read program (see the header), reading its delivered Rows through `read`, the value's decoder
- * bound to the program's layouts. A statement whose answer repeats a row is UnreadableAnswer (deliveredRows).
+ * bound to the program's layouts.
  */
 export const programFlight = <A>(
 	program: ReadProgram,
 	inputs: ExecutionInputs,
 	read: (row: Row) => A
-): Effect.Effect<StatementFlight<ReadonlyArray<A>, UnreadableAnswer>, InputTooLarge> =>
+): Effect.Effect<StatementFlight<ReadonlyArray<A>, never>, InputTooLarge> =>
 	Effect.map(programStatement(program, inputs, keptRows), (statement) => ({
 		statements: [statement],
 		read: (outcomes) =>
-			Effect.suspend(() =>
-				deliveredRows(program, answerRuns(program, outcomes), inputs.params).pipe(
-					Result.map((rows) => rows.map((row) => read(row))),
-					Effect.fromResult
-				)
+			Effect.sync(() =>
+				deliveredRows(program, answerRuns(program, outcomes), inputs.params).map((row) => read(row))
 			)
 	}))

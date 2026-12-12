@@ -6,23 +6,21 @@
  *   second child, or the child a proof requires missing, is the defect UnlawfulDelivery, its fields the attachment and
  *   the children the row held, never the first of several. Oracle: the specification of the deliveries, enumerated in a box of every
  *   delivery, every proof that licenses it and every count of children up to three.
- * - A statement's rows (reader/execution.ts recordRowsOf): every statement grizzle delivers, an attachment's included, is a
- *   set, so its answer holding one row twice, under the column types' equality (1.5 and 1.50 alike), is
- *   UnreadableAnswer at that statement, and an answer that is a set is stitched exactly. Oracle: a model of the delivered
- *   set, the generated rows themselves, which are distinct by construction until the case plants a repeat.
+ * - A statement's rows (reader/execution.ts recordRowsOf): an attachment's rows are stitched under each parent by its
+ *   parent key, each parent owning exactly its children. Every statement grizzle delivers is a set by its compiled
+ *   proof, which the host does not check again. Oracle: the generated tree itself.
  * - A window's rows (page/execute.ts windowIntake): the rows a window fetches strictly increase under its fetch order;
  *   an equal tuple, a step back, or a row past the statement's LIMIT, the window's size, is UnreadableAnswer at the rows
  *   statement. A union's heading groups are each held to the same before they are merged: a group answering past its
  *   LIMIT or out of its fetch order is UnreadableAnswer, never cut by the merge. Oracle: the window's specification,
  *   the first min(size, n) of n increasing rows.
  *
- * Features: each delivery, a defect, a proof that does not license the reader; each statement kind with a repeat
- * planted or none; each way a window's rows fail.
+ * Features: each delivery, a defect, a proof that does not license the reader; a post with no, one or two comments; each way a window's rows fail.
  */
 
 import { assert, defined } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
-import { finite, int, subset } from "@bjornpagen/testing/gen"
+import { finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option, Result } from "effect"
 import { windowIntake } from "#adapter/page/execute.ts"
@@ -33,12 +31,11 @@ import { recordsReader } from "#compiler/runtime/read/record.ts"
 import { bindGroups, named, record } from "#compiler/schema/record.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { codebookFor, firstCodes, schemaInputOf } from "#test/support/compile.ts"
-import { lengthHashedKeyings, longFamily } from "#test/support/kernel/long-keys.ts"
 import { Paging } from "#test/support/unit/page/fixtures.ts"
 import { upTo } from "#test/support/up-to.ts"
 import { outputRows } from "#test/support/wire.ts"
 import {
-	attached,
+	blogs,
 	cellText,
 	childOf,
 	context,
@@ -46,23 +43,16 @@ import {
 	deliveryCases,
 	expected,
 	fieldOf,
+	idsOf,
 	heading,
-	keyCount,
-	numerics,
 	statementHeadingOf,
 	type PageAnswer,
 	pageCases,
 	type PageFeature,
 	parentLayout,
 	parentRow,
-	program,
-	root,
 	type StitchFeature,
 	stitchCases,
-	taggedAttached,
-	taggedKeyCount,
-	taggedProgram,
-	taggedRoot,
 	type UnionFeature,
 	type UnionRefusal,
 	unionCases,
@@ -149,89 +139,62 @@ export const anAttachmentsDeliveryDeliversWhatItsProofAllowsAndIsADefectNamingTh
 	})
 
 /**
- * A statement's rows are a set: a row the answer holds twice, in any spelling, is UnreadableAnswer at its statement.
+ * An attachment's rows are stitched under each parent by its parent key: each post owns exactly its comments, in the
+ * attachment statement's order.
  *
  * Budget: its suite's count before the conversion (unit/adapter/answers-rows: 500 independent cases and 0 steered,
  * Vitest at grizzle 4ca3036a).
  */
-export const aStatementsRowsAreASetARowTheAnswerHoldsTwiceInAnySpellingIsUnreadableAnswerAtItsStatement =
-	property.explore(stitchCases, {
+export const anAttachmentsRowsAreStitchedUnderEachParentByItsParentKey = property.explore(
+	stitchCases,
+	{
 		needs: {},
 		situations: [
 			"stitched",
-			"a repeat refused",
-			"a respelled repeat refused",
 			"a post without comments",
-			"a post with two comments"
+			"a post with two comments",
+			"a digest's key"
 		] satisfies ReadonlyArray<Reached<StitchFeature>>,
 		check:
 			(_, c: Case<StitchFeature>) =>
-			({ posts, comments, numeric, plant }) =>
+			({ key, posts, comments, numeric }) =>
 				Effect.sync(() => {
-					const postId = (p: number) => defined(uuids[p], "a post id")
-					const commentId = (k: number) => defined(uuids[posts + k], "a comment id")
+					const { program: read, root: top, attached: under, keyCount: keyed } = blogs[key]
+					const ids = idsOf[key]
+					if (key === "sha256") {
+						c.note("a digest's key")
+					}
+					const postId = (p: number) => defined(ids[p], "a post id")
+					const commentId = (k: number) => defined(ids[posts + k], "a comment id")
 					const rootRows = upTo(posts, (p) =>
-						Arr.map(statementHeadingOf(root), (col) =>
+						Arr.map(statementHeadingOf(top), (col) =>
 							cellText(col.type, postId(p), defined(numeric[p], "n"), false)
 						)
 					)
 					/** A comment's row: its parent key and its post field the post's id, its own id, and its value. */
 					const childRows = Arr.map(comments, (p, k) =>
-						Arr.map(statementHeadingOf(attached), (col, at) =>
+						Arr.map(statementHeadingOf(under), (col, at) =>
 							cellText(
 								col.type,
-								at < keyCount || col.name === "post" ? postId(p) : commentId(k),
+								at < keyed || col.name === "post" ? postId(p) : commentId(k),
 								defined(numeric[posts + k], "n"),
 								false
 							)
 						)
 					)
-					const planted = (rows: ReadonlyArray<ReadonlyArray<string>>, record: typeof root) => {
-						if (plant.kind === "none") {
-							return rows
-						}
-						const [first] = rows
-						if (first === undefined) {
-							return rows
-						}
-						const again = Arr.map(first, (text, i) => {
-							const type = defined(statementHeadingOf(record)[i], "a column").type
-							const spelled = Option.getOrUndefined(
-								Arr.findFirst(numerics, (pair) => pair[0] === text)
-							)
-							return plant.respelled && type.carrier === "numeric" && spelled !== undefined
-								? spelled[1]
-								: text
-						})
-						return [...rows, again]
-					}
 					const sent: Array<ReadonlyArray<ReadonlyArray<string>>> = []
-					sent[root.answer] =
-						plant.kind === "repeat" && plant.statement === "root"
-							? planted(rootRows, root)
-							: rootRows
-					sent[attached.answer] =
-						plant.kind === "repeat" && plant.statement === "attachment"
-							? planted(childRows, attached)
-							: childRows
+					sent[top.answer] = rootRows
+					sent[under.answer] = childRows
 					const answers: SentRuns = Arr.map(sent, outputRows)
-					const delivered = deliveredRows(program, answers, {})
-					if (plant.kind === "repeat" && (plant.statement === "root" || childRows.length > 0)) {
-						c.note(plant.respelled ? "a respelled repeat refused" : "a repeat refused")
-						assert.ok(Result.isFailure(delivered), "a repeated row was delivered")
-						assert.equal(delivered.failure._tag, "UnreadableAnswer")
-						assert.equal(delivered.failure.index, 0, "at the read's one statement")
-						return
-					}
 					c.note("stitched")
-					const rows = Result.getOrThrow(delivered)
+					const rows = deliveredRows(read, answers, {})
 					assert.equal(rows.length, posts)
 					for (const row of rows) {
 						const kids = defined(row.children[0], "the comments slot")
-						const owner = Arr.findFirst(uuids, (u) => Arr.some(row.cells, (t) => t === u)).pipe(
+						const owner = Arr.findFirst(ids, (u) => Arr.some(row.cells, (t) => t === u)).pipe(
 							Option.getOrUndefined
 						)
-						const p = uuids.indexOf(defined(owner, "the row's post id"))
+						const p = ids.indexOf(defined(owner, "the row's post id"))
 						const owned = Arr.filter(comments, (q) => q === p).length
 						c.note(owned === 0 ? "a post without comments" : "stitched")
 						if (owned >= 2) {
@@ -242,117 +205,22 @@ export const aStatementsRowsAreASetARowTheAnswerHoldsTwiceInAnySpellingIsUnreada
 				}),
 		oracle: {
 			kind: "specification",
-			name: "the delivered set: the generated rows, distinct until the case plants a repeat"
+			name: "the delivered tree: each generated post with exactly the generated comments of its id"
 		},
 		budget: { floor: 125, steered: 0 },
 		kept: [],
 		kills: [
 			{
 				file: "packages/grizzle/src/adapter/reader/execution.ts",
-				original:
-					"\tif (repeats(rows, plan.identity)) {\n\t\treturn Result.fail(repeated())\n\t}\n",
-				replacement: "",
-				why: "A statement's answer holding a row twice is delivered (recordRowsOf checks no repeat); the statements' property fails."
-			}
-		]
-	})
-
-/**
- * A read's rows key no native Map or Set by a text V8 hashes by its length alone: tags each named by one of a family of
- * two to four texts of one length past 16,383 units (kernel/long-keys.ts longFamily), each with up to three notes whose bodies
- * are of the family too, delivered by the read of each tag with its notes' bodies (reader/execution.ts recordRowsOf),
- * are each tag once with exactly its notes, and no native Map or Set was keyed by such a text (kernel/long-keys.ts
- * lengthHashedKeyings): a statement's rows are a set by their identities and an attachment's rows are grouped by their
- * parent key, each a TextsMap (core/text.ts), which hashes them by their digest, where a trie of the row's texts was a
- * native Map per text, one chain of such texts. A parent key is bounded, as every key is, so the texts past the hashed
- * length are the rows' own: a tag's name and a note's body.
- *
- * Budget: 40 independent cases and 0 steered, each a few long texts.
- */
-export const aReadsRowsKeyNoNativeMapByATextV8HashesByItsLength = property.explore(
-	(s) => {
-		const family = longFamily(s.draw(int(2, 4)))
-		const every = upTo(family.length, (n) => n)
-		const tags = s.draw(subset(every, { min: 1, max: family.length }))
-		const notes = Arr.map(tags, () =>
-			s.draw(subset(every, { min: 0, max: Math.min(3, family.length) }))
-		)
-		return { family, tags, notes }
-	},
-	{
-		needs: {},
-		situations: [
-			"a tag without notes",
-			"a tag with two notes",
-			"one body under two tags"
-		] satisfies ReadonlyArray<
-			Reached<"a tag without notes" | "a tag with two notes" | "one body under two tags">
-		>,
-		check:
-			(_, c: Case<"a tag without notes" | "a tag with two notes" | "one body under two tags">) =>
-			({ family, tags, notes }) =>
-				Effect.gen(function* () {
-					const textOf = (at: number): string => defined(family[at], "a text of the family")
-					const sent: Array<ReadonlyArray<ReadonlyArray<string>>> = []
-					sent[taggedRoot.answer] = Arr.map(tags, (tag) =>
-						Arr.map(statementHeadingOf(taggedRoot), (col) =>
-							col.name === "name" ? textOf(tag) : String(tag)
-						)
-					)
-					sent[taggedAttached.answer] = Arr.flatMap(tags, (tag, t) =>
-						Arr.map(defined(notes[t], "a tag's notes"), (body) =>
-							Arr.map(statementHeadingOf(taggedAttached), (col, at) =>
-								at < taggedKeyCount
-									? String(tag)
-									: col.name === "body"
-										? textOf(body)
-										: String(t * family.length + body)
-							)
-						)
-					)
-					const answers: SentRuns = Arr.map(sent, outputRows)
-					const [delivered, keyings] = yield* lengthHashedKeyings(
-						Effect.sync(() => deliveredRows(taggedProgram, answers, {}))
-					)
-					assert.equal(keyings, 0, "no native Map or Set keyed by a text past the hashed length")
-					const rows = Result.getOrThrow(delivered)
-					assert.equal(rows.length, tags.length, "each tag once")
-					for (const row of rows) {
-						const t = Option.getOrThrow(
-							Arr.findFirstIndex(tags, (tag) => Arr.some(row.cells, (cell) => cell === textOf(tag)))
-						)
-						const kids = defined(row.children[0], "the notes slot")
-						const owned = defined(notes[t], "the tag's notes")
-						assert.equal(kids.length, owned.length, "each tag holds exactly its notes")
-						if (owned.length === 0) {
-							c.note("a tag without notes")
-						}
-						if (owned.length >= 2) {
-							c.note("a tag with two notes")
-						}
-					}
-					if (
-						Arr.some(
-							upTo(family.length, (n) => n),
-							(body) => Arr.filter(notes, (owned) => owned.includes(body)).length >= 2
-						)
-					) {
-						c.note("one body under two tags")
-					}
-				}),
-		oracle: {
-			kind: "specification",
-			name: "each tag once with its notes, no native keying by a text"
-		},
-		budget: { floor: 10, steered: 0 },
-		kept: [],
-		kills: [
+				original: "\t\tchildren.push(one.groups.get(keyOf(cells, one.child.parent)) ?? noRows)\n",
+				replacement: "\t\tchildren.push(noRows)\n",
+				why: "A parent row owns none of its attachment's rows (rowOf groups no child under it); the stitch property fails at a post with a comment."
+			},
 			{
-				file: "packages/engine/src/core/text.ts",
-				original: "\treturn mintTextsId({ texts, digest: digest >> 1, belowSurrogates })",
-				replacement:
-					'\treturn mintTextsId({ texts, digest: texts.join("\\u0000"), belowSurrogates })',
-				why: "A TextsMap keys its buckets by an identity's texts joined, a native Map of strings, as the reader's trie of a row's texts did: rows of texts past the hashed length key a native Map by each, one chain."
+				file: "packages/engine/src/codec/read.ts",
+				original: "{ ...cellTextByCarrier, sha256: itself }",
+				replacement: '{ ...cellTextByCarrier, sha256: () => "" }',
+				why: "Every digest's cell groups as one key: every post keyed by a digest owns every comment; the stitch property fails at a digest's key with two posts."
 			}
 		]
 	}

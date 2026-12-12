@@ -21,6 +21,7 @@ import {
 	type FailureOf,
 	type AnsweredListEvent,
 	type KeyFields,
+	KeyedList,
 	keyOf,
 	type RowKey
 } from "#compiler/live/index.ts"
@@ -170,6 +171,27 @@ const runRead = (
 			)
 		})
 	)
+
+/**
+ * One read call's value: its delivered Rows, each decoded as it is whole, keyed by the call's key fields in delivery
+ * order (live/keyed.ts KeyedList.of), by the deadline `deadline` gives as the read starts; or the read's failure. A
+ * call's once, which no consumer watches: it makes no event and folds none, so its value is the one its events would
+ * settle to (readStream, live/fold.ts) at the cost of its rows alone.
+ */
+export const readValue = (
+	ctx: Pick<ServedDbContext, "pool" | "prologue" | "domain">,
+	call: ReadCall,
+	deadline: Effect.Effect<Deadline>
+): Effect.Effect<KeyedList<DecodedRow>, ReadError> =>
+	Effect.suspend(() => {
+		const rows: Array<DecodedRow> = []
+		return Effect.map(
+			runRead(ctx, call, deadline, (row) => {
+				rows.push(call.decode(row))
+			}),
+			() => KeyedList.of(call.fields, rows)
+		)
+	})
 
 /**
  * The sending of a stream's opening event, `reset`: offered at its first call alone, the first row or the ready that

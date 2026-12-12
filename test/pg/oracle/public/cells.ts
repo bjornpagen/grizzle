@@ -450,11 +450,7 @@ const checkRead = (
 	const statements = partsChecked(program.records)
 	const runs = programRuns(program.run.parts, sent)
 	checkCells(answering(statements), runs)
-	const delivered = deliveredRows(program, runs, params)
-	if (Result.isFailure(delivered)) {
-		throw new Error(`the rows PostgreSQL sent are unreadable: ${delivered.failure.message}`)
-	}
-	const rows = delivered.success
+	const rows = deliveredRows(program, runs, params)
 	checkRecords(records, rows, program.layouts, headingsOf(statements))
 	return Arr.map(rows, (row) =>
 		sentRow(row, defined(program.layouts[row.group], `the layout of group ${row.group}`))

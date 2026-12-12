@@ -1,6 +1,5 @@
 import * as Arr from "effect/Array"
 import * as Effect from "effect/Effect"
-import * as Option from "effect/Option"
 import * as Rec from "effect/Record"
 import * as Result from "effect/Result"
 import * as Stream from "effect/Stream"
@@ -1099,26 +1098,18 @@ export const runWrite = <R>(
 		 */
 		const sentRows = yield* readBackRows(backs, outcomes.slice(written), written)
 		const bySent = new Map(Arr.zip(sentBacks, sentRows))
-		const deliveredOf = (run: ReadBackRun): Result.Result<ReadonlyArray<Row>, UnreadableAnswer> => {
+		const deliveredOf = (run: ReadBackRun): ReadonlyArray<Row> => {
 			if (run.kind === "sent") {
-				return Result.succeed(defined(bySent.get(run), `the sent read-back ${run.name}'s Rows`))
+				return defined(bySent.get(run), `the sent read-back ${run.name}'s Rows`)
 			}
 			const ridden = run.riding.statement
-			const at = Option.getOrThrowWith(
-				Arr.findFirstIndex(sent, (one) => executed(one) && one.statement.index === ridden),
-				() => defect(`the write statement ${ridden} the read-back ${run.name} rides`)
-			)
 			return riddenRows(
 				run,
 				defined(raws.get(ridden), `the rows of the statement ${run.name} rides`),
-				inputs.params,
-				at
+				inputs.params
 			)
 		}
-		const delivered = yield* Result.all(Arr.map(reads.runs.runs, deliveredOf)).pipe(
-			Effect.fromResult,
-			Effect.mapError((reason) => new ExecutionFailure({ reason }))
-		)
+		const delivered = Arr.map(reads.runs.runs, deliveredOf)
 		const changes = interpretRows(flight.outcome, flight.statements, (i) => raws.get(i) ?? noRows)
 		return writeOutcome(changes.counts, reads.read(readsRow(delivered)))
 	})

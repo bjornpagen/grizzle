@@ -144,7 +144,7 @@ const sending = <F extends PageFill>(
  * decoders by template, the one bound to that template.
  */
 export interface BoundWindow {
-	readonly intake: (emit: (row: Row) => void) => ReadIntake
+	readonly intake: (emit: (row: Row) => void) => ReadIntake<UnreadableAnswer>
 	readonly statement: (
 		inputs: ExecutionInputs,
 		intake: RowIntake
@@ -293,11 +293,10 @@ const windowEdges = (
 	sent: SentRuns,
 	size: number
 ): Result.Result<ReadonlyArray<Row>, UnreadableAnswer> =>
-	Result.flatMap(fetchOrder(program.delivery, sent, size, program.fetch), (candidates) =>
-		Result.map(fetchedRows(program.delivery, sent, candidates), (fetched) =>
-			program.program.direction === "backward" ? fetched.toReversed() : fetched
-		)
-	)
+	Result.map(fetchOrder(program.delivery, sent, size, program.fetch), (candidates) => {
+		const fetched = fetchedRows(program.delivery, sent, candidates)
+		return program.program.direction === "backward" ? fetched.toReversed() : fetched
+	})
 
 /**
  * The Rows of `candidates`, in fetch order: a rows delivery's its one statement's rows read as Rows together; a union's
@@ -307,7 +306,7 @@ const fetchedRows = (
 	delivery: PageDelivery,
 	sent: SentRuns,
 	candidates: ReadonlyArray<Candidate>
-): Result.Result<ReadonlyArray<Row>, UnreadableAnswer> => {
+): ReadonlyArray<Row> => {
 	switch (delivery.kind) {
 		case "rows":
 			return recordRowsOf(
@@ -326,14 +325,11 @@ const fetchedRows = (
 					Arr.map(mine, ({ c }) => c.cells),
 					group
 				)
-				if (Result.isFailure(read)) {
-					return Result.fail(read.failure)
-				}
-				for (const [{ at }, row] of Arr.zip(mine, read.success)) {
+				for (const [{ at }, row] of Arr.zip(mine, read)) {
 					placed.push({ at, row })
 				}
 			}
-			return Result.succeed(placed.toSorted((a, b) => a.at - b.at).map((p) => p.row))
+			return placed.toSorted((a, b) => a.at - b.at).map((p) => p.row)
 		}
 	}
 }
@@ -347,7 +343,7 @@ export const windowIntake = (
 	program: RunProgram,
 	size: number,
 	emit: (row: Row) => void
-): ReadIntake => {
+): ReadIntake<UnreadableAnswer> => {
 	const rows: Array<OutputRows[number]> = []
 	return {
 		take: (row) => {

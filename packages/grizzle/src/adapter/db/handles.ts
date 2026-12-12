@@ -58,6 +58,7 @@ import {
 	listEvents,
 	type ReadCall,
 	readStream,
+	readValue,
 	type ShapeEvents
 } from "#adapter/reader/stream.ts"
 import { explainChange, explainRead, explainReadAnalyzed } from "#adapter/served/explain.ts"
@@ -87,7 +88,6 @@ import {
 	type KeyedList,
 	type ListEvent,
 	opening,
-	type ReadState,
 	type ShapeFailure,
 	type WriteEvent,
 	type WriteOutcome
@@ -114,8 +114,8 @@ import type { ServedReadLive, ServedTables } from "#compiler/plan/serve.ts"
  * for a member that takes no input. A handle lives as long as the layer that loaded its program.
  *
  * - A read, a key and a paged member read: `watch` is the read's events (reader/stream.ts readStream), reset, an
- *   upsert per row as it decodes, provisional, then ready after its COMMIT; `once` is those events folded to ready
- *   (live/fold.ts), the read's value, or the error that ended them. A key member's parameters are its key's values,
+ *   upsert per row as it decodes, provisional, then ready after its COMMIT; `once` is one run's value, its Rows decoded
+ *   and keyed as its events would settle (reader/stream.ts readValue), or the error that ended it. A key member's parameters are its key's values,
  *   read off its input's params by the key's fields; a paged member's window selects its template and its anchor. An
  *   answered read (served/forms.ts ServedReadLive `answered`), a clocked one among them, has no watch: its answer is one
  *   call's events then `end`, which no change follows, and it registers no subscription.
@@ -391,18 +391,16 @@ const liveAnswer: ShapeAnswer<ListEvent<DecodedRow>> = {
 
 /**
  * How an answered read answers, at its call's instant alone (an answered(...) or a clocked member's), beside how its
- * events are made: its `end`, which follows its ready, and its events folded from before its reset into its value.
+ * events are made: its `end`, which follows its ready.
  */
 interface AnsweredAnswer<E> extends ShapeEvents<E> {
 	readonly end: E
-	readonly settle: (events: ReadonlyArray<E>) => ReadState<DecodedRow, ShapeFailure<"answeredList">>
 }
 
 /** An answered read's answer. */
 const answeredAnswer: AnsweredAnswer<AnsweredListEvent<DecodedRow>> = {
 	...listEvents,
-	end: { _tag: "end" },
-	settle: (events) => fold(opening<DecodedRow, ShapeFailure<"answeredList">>(), events)
+	end: { _tag: "end" }
 }
 
 /** What wakes a live read's watch (served/forms.ts ServedReadLive): every arm but an answered read's, which has none. */
@@ -488,7 +486,7 @@ export const liveRead = (
 
 /**
  * A live read's calls (see the header): its input parsed by `parse`, a refusal of which is its one error event
- * then `end`; once its events settled to ready, the read's value, or the error that ended them. Its watch is live
+ * then `end`; once its one run's value (readOnce), or the error that ended it. Its watch is live
  * (live/subscriptions.ts): registered on the layer's registry under its routing keys (keysOf), a constant read's none,
  * before its first run, then that run's events, then each change of its value after its ready, until the Db's token
  * expires, its source is lost, a migration of the installation among the losses, a run fails, or its consumer stops.
@@ -524,7 +522,7 @@ const readCalls = <E>(
 				}),
 				Stream.unwrap
 			),
-		once: readOnce(callEvents(ctx, answeredAnswer, parse), answeredAnswer.settle)
+		once: readOnce(ctx, parse)
 	}
 }
 
@@ -548,30 +546,22 @@ const callEvents =
 			Stream.unwrap
 		)
 
-/** A read's once: one call's events (`events`) settled to ready by `settle`, the read's value, or the error that ended them. */
+/**
+ * A read's once: its input parsed by `parse`, a refusal of which is its error; else its one run's value (reader/stream.ts
+ * readValue), by the deadline of the call it runs in, or the error that ended it.
+ */
 const readOnce =
-	<E, Failure>(
-		events: (input: unknown) => Stream.Stream<E, never, CallDeadline>,
-		settle: (events: ReadonlyArray<E>) => ReadState<DecodedRow, Failure>
-	) =>
-	(input: unknown): Effect.Effect<KeyedList<DecodedRow>, Failure, CallDeadline> =>
-		Effect.flatMap(events(input).pipe(Stream.runCollect), (collected) => {
-			const state = settle(collected)
-			switch (state._tag) {
-				case "ready":
-					return Effect.succeed(state.value)
-				case "failed":
-					return Effect.fail(state.error)
-				case "opening":
-				case "provisional":
-					return Effect.sync(() => defect("a read's events end at its ready or its error"))
-			}
-		})
+	(ctx: ServedDbContext, parse: (input: unknown) => Effect.Effect<ParsedRead, ReadError>) =>
+	(input: unknown): Effect.Effect<KeyedList<DecodedRow>, FailureOf<"read">, CallDeadline> =>
+		Effect.zip(parse(input), dbCallDeadline(ctx)).pipe(
+			Effect.flatMap(([parsed, deadline]) => readValue(ctx, parsed.call, Effect.succeed(deadline))),
+			Effect.mapError(readCallError)
+		)
 
 /**
  * An answered read's calls, at its call's instant alone (an answered(...) or a clocked member's): its answer, one
  * call's events then `end`, which no change follows, since no change wakes it and time passing is no change; and its
- * once, those events settled to ready. It registers no subscription.
+ * once, its one run's value (readOnce). It registers no subscription.
  */
 const answeredCalls = <E>(
 	ctx: ServedDbContext,
@@ -586,7 +576,7 @@ const answeredCalls = <E>(
 	const events = callEvents(ctx, answer, parse)
 	return {
 		answer: (input) => Stream.concat(events(input), Stream.make(answer.end)),
-		once: readOnce(events, answer.settle)
+		once: readOnce(ctx, parse)
 	}
 }
 

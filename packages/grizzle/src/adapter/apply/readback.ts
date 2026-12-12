@@ -1,7 +1,6 @@
 import * as Arr from "effect/Array"
 import type * as Effect from "effect/Effect"
-import * as Result from "effect/Result"
-import { type InputTooLarge, UnreadableAnswer } from "#adapter/errors/failures.ts"
+import type { InputTooLarge } from "#adapter/errors/failures.ts"
 import {
 	type ExecutionInputs,
 	type HostParams,
@@ -119,31 +118,26 @@ export const readBacks = (served: ReadonlyArray<ServedReadBack>, codes: Codebook
 const delivering = (row: Row): Row => row
 
 /**
- * The flight of one read-back, reading its delivered Rows, which the reads decoder reads under the read-back's slot. A
- * read-back statement whose answer repeats a row is UnreadableAnswer (reader/run.ts programFlight).
+ * The flight of one read-back, reading its delivered Rows, which the reads decoder reads under the read-back's slot.
  */
 export const readBackFlight = (
 	run: Extract<ReadBackRun, { readonly kind: "sent" }>,
 	inputs: ExecutionInputs
-): Effect.Effect<Flight<ReadonlyArray<Row>, UnreadableAnswer>, InputTooLarge> =>
+): Effect.Effect<Flight<ReadonlyArray<Row>, never>, InputTooLarge> =>
 	programFlight(run.program, inputs, delivering)
 
 /**
  * The delivered Rows of a read-back riding the write statement whose rows are `rows`, delivered as its own flight would
  * deliver its statement's answer: its part's rows behind its tag, divided into its own parts' runs (reader/execution.ts
- * taggedRun, partRuns); a repeated row is UnreadableAnswer at `index`, the write statement's place in the flight.
+ * taggedRun, partRuns).
  */
 export const riddenRows = (
 	run: Extract<ReadBackRun, { readonly kind: "riding" }>,
 	rows: OutputRows,
-	params: HostParams,
-	index: number
-): Result.Result<ReadonlyArray<Row>, UnreadableAnswer> =>
-	Result.mapError(
-		deliveredRows(
-			run.program,
-			partRuns(run.program.parts, taggedRun(rows, run.riding.tag, run.riding.part)),
-			params
-		),
-		(unreadable) => new UnreadableAnswer({ index, what: unreadable.what, fate: unreadable.fate })
+	params: HostParams
+): ReadonlyArray<Row> =>
+	deliveredRows(
+		run.program,
+		partRuns(run.program.parts, taggedRun(rows, run.riding.tag, run.riding.part)),
+		params
 	)

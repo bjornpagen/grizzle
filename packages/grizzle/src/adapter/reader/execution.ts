@@ -2,7 +2,7 @@ import * as Arr from "effect/Array"
 import * as Effect from "effect/Effect"
 import * as Order from "effect/Order"
 import * as Result from "effect/Result"
-import { type InputTooLarge, UnreadableAnswer } from "#adapter/errors/failures.ts"
+import type { InputTooLarge } from "#adapter/errors/failures.ts"
 import type { RelationInputs } from "#adapter/reader/relations.ts"
 import { type PreparedStatement, type RowIntake, sentAnswer } from "#adapter/wire/batch.ts"
 import type {
@@ -21,7 +21,6 @@ import {
 	cellKindOf,
 	type Delivery,
 	deliveryOf,
-	sameBytes,
 	scalarReader
 } from "#compiler/plan/decode.ts"
 import type {
@@ -38,7 +37,6 @@ import {
 	partIndex,
 	fusedTexts,
 	keyColumns,
-	outputTextOf,
 	rowCell,
 	type TextsId,
 	TextsMap,
@@ -264,11 +262,9 @@ interface ChildPlan {
  * A fused attachment column of a statement's rows: its position after the heading, and its parse into its children's
  * texts (runtime/lower/fused.ts).
  */
-interface FusedPlan {
+export interface FusedPlan {
 	readonly position: number
 	readonly texts: FusedTexts
-	/** A child's identity, over the child columns its texts hold. */
-	readonly identity: RowIdentity
 }
 
 /**
@@ -276,30 +272,9 @@ interface FusedPlan {
  * under it, then those of its fused attachment columns, the order its layout's attachment slots name.
  */
 interface RowPlan {
-	/** A row's identity, over every output column of the statement. */
-	readonly identity: RowIdentity
 	readonly children: ReadonlyArray<ChildPlan>
 	readonly fused: ReadonlyArray<FusedPlan>
 }
-
-/**
- * A row's identity: each cell's value text under its column's type (codec/read.ts cellText), in column order, as an
- * identity (core/text.ts TextsId), so two rows have one identity exactly when every column holds equal values under its
- * type's equality, 1.0 and 1.00 or -0 and 0 alike, whatever their spellings. It is those texts, never one text joined
- * from them, and a set of identities is a TextsMap, which hashes them by their digest, so it costs its cells' units
- * once, however long and however alike its texts: V8 hashes a text past 16,383 units by its length alone, so a native
- * Map of such texts is one chain.
- */
-type RowIdentity = (cells: ReadonlyArray<Cell>) => TextsId
-
-/** The identity of rows whose cells, position by position, are read by `identities`. */
-const rowIdentity =
-	(identities: ReadonlyArray<(cell: Cell) => string>): RowIdentity =>
-	(cells) =>
-		textsId(identities.map((identity, at) => identity(rowCell(cells, at))))
-
-/** A fused attachment's column text as it is: its children are held to their own identities (FusedPlan). */
-const itself = (cell: Cell): string => outputTextOf(cell)
 
 /**
  * One part of a program as its readers read it: the delivered relation it is, the position of its rows among the runs
@@ -392,9 +367,6 @@ const recordOf = (tree: ServedTree<ServedPart>, under: Under, codes: Codebook): 
 		})
 		return {
 			position: output.fusedAt(j),
-			identity: rowIdentity(
-				Arr.map(f.layout.columns, ({ column }) => scalarReader(column.type, codes).cellText)
-			),
 			texts: fusedTexts(f.layout, (column) => {
 				const at = output.own(columnPosition(statement.heading, column))
 				return (row) => rowText(row, at)
@@ -409,10 +381,6 @@ const recordOf = (tree: ServedTree<ServedPart>, under: Under, codes: Codebook): 
 			...Arr.map(output.fused, () => "text" as const)
 		]),
 		plan: {
-			identity: rowIdentity([
-				...Arr.map(output.heading, (column) => scalarReader(column.type, codes).cellText),
-				...Arr.map(fused, () => itself)
-			]),
 			children: Arr.map(attached, (a) => a.plan),
 			fused
 		},
@@ -475,57 +443,6 @@ export const runOf = (record: StatementRecord, sent: SentRuns): AssembledRows =>
 const noSlots: ReadonlyArray<ReadonlyArray<Row>> = Object.freeze([])
 const noRows: ReadonlyArray<Row> = Object.freeze([])
 
-/**
- * Whether two cells of one identity hold one value: always, but a bytes cell, whose identity is its digest, holds its
- * bytes (scalar/values/bytes.ts sameBytes).
- */
-const sameCells = (a: ReadonlyArray<Cell>, b: ReadonlyArray<Cell>): boolean =>
-	a.every((cell, at) => {
-		const other = b[at]
-		return (
-			typeof cell === "string" ||
-			(other !== undefined && typeof other !== "string" && sameBytes(cell, other))
-		)
-	})
-
-/**
- * The rows of one statement seen so far, for a repeat check one row at a time: `seen(cells)` answers whether a row of
- * one identity (RowIdentity) and the same bytes where a column holds bytes (sameCells) came before, and remembers it,
- * so two rows of one digest that differ are two. A repeat is what no statement grizzle delivers holds, since every
- * delivered statement, an attachment's and a fused child array's included, is a set by its compiled proof.
- */
-const seenRows = (identity: RowIdentity): ((cells: ReadonlyArray<Cell>) => boolean) => {
-	const seen = new TextsMap<Array<ReadonlyArray<Cell>>>()
-	return (cells) => {
-		const one = identity(cells)
-		const held = seen.get(one)
-		if (held === undefined) {
-			seen.set(one, [cells])
-			return false
-		}
-		if (held.some((other) => sameCells(other, cells))) {
-			return true
-		}
-		held.push(cells)
-		return false
-	}
-}
-
-/** Whether two of `rows` are one row (seenRows). */
-const repeats = (rows: AssembledRows, identity: RowIdentity): boolean =>
-	rows.some(seenRows(identity))
-
-/**
- * The server's answer holding a row twice, which its compiled proof says it cannot deliver: UnreadableAnswer at the
- * program's one statement, after the read committed.
- */
-const repeated = (): UnreadableAnswer =>
-	new UnreadableAnswer({
-		index: 0,
-		what: "a row twice, which its proof says it cannot deliver",
-		fate: "committed"
-	})
-
 /** An attachment statement's Rows under a statement's rows, by their parent key (recordRowsOf). */
 interface Grouped {
 	readonly child: ChildPlan
@@ -533,35 +450,30 @@ interface Grouped {
 }
 
 /**
- * The Row of `cells`, a row of a statement of plan `plan` delivered as heading group `group`, with the child Rows of
- * every attachment slot: each attachment statement's Rows `grouped` under the row's parent key, then each fused
- * column's children, whose repeat is UnreadableAnswer.
+ * The Row of `cells`, a row delivered as heading group `group`, with the child Rows of every attachment slot: each
+ * attachment statement's Rows `grouped` under the row's parent key, then each of `fused`'s columns' children.
  */
 const rowOf = (
-	plan: RowPlan,
+	fused: ReadonlyArray<FusedPlan>,
 	grouped: ReadonlyArray<Grouped>,
 	cells: ReadonlyArray<Cell>,
 	group: number
-): Result.Result<Row, UnreadableAnswer> => {
-	if (plan.children.length + plan.fused.length === 0) {
-		return Result.succeed({ group, cells, children: noSlots })
+): Row => {
+	if (grouped.length + fused.length === 0) {
+		return { group, cells, children: noSlots }
 	}
 	const children: Array<ReadonlyArray<Row>> = []
 	for (const one of grouped) {
 		children.push(one.groups.get(keyOf(cells, one.child.parent)) ?? noRows)
 	}
-	for (const f of plan.fused) {
-		const elements = f.texts(rowText(cells, f.position), cells)
-		if (repeats(elements, f.identity)) {
-			return Result.fail(repeated())
-		}
+	for (const f of fused) {
 		const fusedChildren: Array<Row> = []
-		for (const child of elements) {
+		for (const child of f.texts(rowText(cells, f.position), cells)) {
 			fusedChildren.push({ group: 0, cells: child, children: noSlots })
 		}
 		children.push(fusedChildren)
 	}
-	return Result.succeed({ group, cells, children })
+	return { group, cells, children }
 }
 
 /**
@@ -571,58 +483,34 @@ const rowOf = (
  * the statement's row order, then each fused column's children (rowOf). A child Row is heading group 0: an
  * attachment's child is one statement of one layout (programRecords).
  *
- * Every statement's rows are a set, and so is every fused column's children: a repeat (repeats) is UnreadableAnswer,
- * never a row delivered twice. A child statement's rows lead with their parent key, so its rows are distinct exactly
- * when each parent's children are.
+ * Every statement's rows are a set, and so is every fused column's children, by the compiled proof each statement
+ * carries (lower/conservative/deliver.ts), so the host reads them as they are and checks no repeat: a proved fact is
+ * checked by its tests, never at run time.
  */
 export const recordRowsOf = (
 	record: StatementRecord,
 	sent: SentRuns,
 	rows: AssembledRows,
 	group: number
-): Result.Result<ReadonlyArray<Row>, UnreadableAnswer> => {
+): ReadonlyArray<Row> => {
 	const plan = record.plan
-	if (repeats(rows, plan.identity)) {
-		return Result.fail(repeated())
-	}
 	const grouped: Array<Grouped> = []
 	for (const child of plan.children) {
-		const childRows = recordRowsOf(child.record, sent, runOf(child.record, sent), 0)
-		if (Result.isFailure(childRows)) {
-			return childRows
-		}
 		const groups = new TextsMap<Array<Row>>()
-		for (const row of childRows.success) {
-			const key = keyOf(row.cells, child.child)
-			groups.getOrInsertComputed(key, () => []).push(row)
+		for (const row of recordRowsOf(child.record, sent, runOf(child.record, sent), 0)) {
+			groups.getOrInsertComputed(keyOf(row.cells, child.child), () => []).push(row)
 		}
 		grouped.push({ child, groups })
 	}
-	const out: Array<Row> = []
-	for (const cells of rows) {
-		const row = rowOf(plan, grouped, cells, group)
-		if (Result.isFailure(row)) {
-			return Result.fail(row.failure)
-		}
-		out.push(row.success)
-	}
-	return Result.succeed(out)
+	return rows.map((cells) => rowOf(plan.fused, grouped, cells, group))
 }
 
 /**
- * The reading of the rows of a statement whose every row is a whole Row as it arrives, one at a time: a statement of
- * whole delivery and no attachment statement under it, whose fused attachments travel inside each row. `next(cells)`
- * is the Row of `cells` as heading group `group`, or UnreadableAnswer for a row that repeats one before it (seenRows)
- * or whose fused children repeat; it reads rows in arrival order, so the Rows are recordRowsOf's, one by one.
+ * The Row of each row of a statement whose every row is a whole Row as it arrives, as heading group `group`: a statement
+ * of whole delivery and no attachment statement under it, whose fused attachments `fused` travel inside each row, so
+ * the Rows it reads in arrival order are recordRowsOf's, one by one.
  */
-export interface RowReading {
-	readonly next: (cells: ReadonlyArray<Cell>) => Result.Result<Row, UnreadableAnswer>
-}
-
-/** The reading of `record`'s rows one at a time (RowReading), for one statement's answer. */
-export const rowReading = (record: Pick<StatementRecord, "plan">, group: number): RowReading => {
-	const seen = seenRows(record.plan.identity)
-	return {
-		next: (cells) => (seen(cells) ? Result.fail(repeated()) : rowOf(record.plan, [], cells, group))
-	}
-}
+export const wholeRow =
+	(fused: ReadonlyArray<FusedPlan>, group: number) =>
+	(cells: ReadonlyArray<Cell>): Row =>
+		rowOf(fused, [], cells, group)

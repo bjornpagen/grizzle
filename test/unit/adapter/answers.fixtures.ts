@@ -3,6 +3,7 @@
 import { defined } from "@bjornpagen/testing/assert"
 import { array, element, type Gen, int, map } from "@bjornpagen/testing/gen"
 import { Array as Arr, Option } from "effect"
+import type { StatementRecord } from "#adapter/reader/execution.ts"
 import { readProgram } from "#adapter/reader/run.ts"
 import { compiledPageRuntime } from "#adapter/served/forms.ts"
 import {
@@ -17,10 +18,9 @@ import {
 import { codeNames, codeOf } from "#compiler/ir/codes.ts"
 import type { ScalarType } from "#compiler/ir/scalar.ts"
 import { queryInput } from "#compiler/program/input.ts"
-import { int4, numeric } from "#compiler/public/fields.ts"
+import { numeric, sha256 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { contained, on, relation, schema } from "#compiler/public/schema.ts"
-import { str } from "#compiler/public/text.ts"
 import { statementOutput } from "#compiler/runtime/lower/tree.ts"
 import { record } from "#compiler/schema/record.ts"
 import { servedSource } from "#compiler/served/read.ts"
@@ -117,25 +117,61 @@ export const deliveryCases: Gen<DeliveryCase> = (source) => ({
 
 export type DeliveryFeature = "delivered" | "a defect" | "a proof that does not license the reader"
 
-const Post = relation("Post", { id: Id, n: numeric(10, 2) }, ["id"])
-const Comment = relation("Comment", { id: Id, post: Id, n: numeric(10, 2) }, ["id"])
-const Blog = schema("Blog", [Post, Comment], [contained(on(Comment, "post"), on(Post, "id"))])
+/**
+ * The type a post's key is: a uuid, which a post's row delivers as its output text; or a digest, which it delivers as its
+ * bytes' wire text (core/wire.ts bytesWireAlphabet), which the reader groups an attachment's rows by undecoded
+ * (codec/read.ts keyedTextByCarrier).
+ */
+type ParentKey = "uuid" | "sha256"
 
-/** Each post with its comments: a root statement and one attachment statement, its rows led by the parent key. */
-const postsWithComments = query(Blog)
-	.rule((r) => {
-		const { id, n } = v(Post, "post")
-		return r.match(Post, { id, n }).find({ id, n })
-	})
-	.attach(
-		"comments",
-		(post) =>
-			query(Blog).rule((r) => {
-				const { id, n } = v(Comment, "comment")
-				return r.match(Comment, { id, post: post.id, n }).find({ id, n })
-			}),
-		"array"
+/** Each post with its comments, a post keyed by `key`: a root statement and one attachment statement, its rows led by the parent key. */
+const blogOf = (key: ParentKey) => {
+	const Key = key === "uuid" ? Id : sha256
+	const Post = relation("Post", { id: Key, n: numeric(10, 2) }, ["id"])
+	const Comment = relation("Comment", { id: Key, post: Key, n: numeric(10, 2) }, ["id"])
+	const Blog = schema("Blog", [Post, Comment], [contained(on(Comment, "post"), on(Post, "id"))])
+	const postsWithComments = query(Blog)
+		.rule((r) => {
+			const { id, n } = v(Post, "post")
+			return r.match(Post, { id, n }).find({ id, n })
+		})
+		.attach(
+			"comments",
+			(post) =>
+				query(Blog).rule((r) => {
+					const { id, n } = v(Comment, "comment")
+					return r.match(Comment, { id, post: post.id, n }).find({ id, n })
+				}),
+			"array"
+		)
+	const program = readProgram(
+		servedSource(
+			succeeded(compileTemplate(postsWithComments, Blog, testCompile)).runs.conservative,
+			servedSpine(succeeded(queryInput(postsWithComments)).desc)
+		),
+		succeeded(codebookFor(schemaInputOf(Blog), firstCodes))
 	)
+	const root = defined(
+		Arr.findFirst(program.records, (r) => r.part.role.kind !== "attachment").pipe(
+			Option.getOrUndefined
+		),
+		"the root part"
+	)
+	const attached = defined(
+		Arr.findFirst(program.records, (r) => r.part.role.kind === "attachment").pipe(
+			Option.getOrUndefined
+		),
+		"the attachment part"
+	)
+	const role = attached.part.role
+	return {
+		program,
+		root,
+		attached,
+		/** How many columns an attachment part's rows lead with: its parent key's. */
+		keyCount: role.kind === "attachment" ? role.parentKey.length : 0
+	}
+}
 
 export const uuids = [
 	"a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11",
@@ -146,46 +182,40 @@ export const uuids = [
 	"a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a16"
 ] as const
 
+/** Six digests' wire texts, each the base64url of 32 bytes of one value. */
+const digests: ReadonlyArray<string> = upTo(6, (i) =>
+	new Uint8Array(32).fill(i + 1).toBase64({ alphabet: "base64url", omitPadding: true })
+)
+
+/** The ids each key type's rows deliver: six of each, all distinct. */
+export const idsOf: { readonly [K in ParentKey]: ReadonlyArray<string> } = {
+	uuid: uuids,
+	sha256: digests
+}
+
 /** Two spellings of each numeric value, as numeric_out writes it at two display scales. */
-export const numerics: ReadonlyArray<readonly [string, string]> = [
+const numerics: ReadonlyArray<readonly [string, string]> = [
 	["1.5", "1.50"],
 	["2", "2.0"],
 	["-0.25", "-0.250"]
 ]
 
-/** A planted repeat: none, a row of the root statement or of the attachment's, as written or with a numeric respelled. */
-type Plant =
-	| { readonly kind: "none" }
-	| {
-			readonly kind: "repeat"
-			readonly statement: "root" | "attachment"
-			readonly respelled: boolean
-	  }
-
 interface StitchCase {
+	readonly key: ParentKey
 	readonly posts: number
 	/** Each comment's post, by index among the posts. */
 	readonly comments: ReadonlyArray<number>
 	readonly numeric: ReadonlyArray<number>
-	readonly plant: Plant
 }
 
 export const stitchCases: Gen<StitchCase> = (source) => {
 	const posts = source.draw(int(1, 3))
 	const comments = source.draw(array(int(0, posts - 1), { min: 0, max: 3 }))
 	return {
+		key: source.draw(element<ParentKey>(["uuid", "sha256"])),
 		posts,
 		comments,
-		numeric: upTo(posts + comments.length, () => source.draw(int(0, numerics.length - 1))),
-		plant: source.draw(
-			element<Plant>([
-				{ kind: "none" },
-				{ kind: "repeat", statement: "root", respelled: false },
-				{ kind: "repeat", statement: "root", respelled: true },
-				{ kind: "repeat", statement: "attachment", respelled: false },
-				{ kind: "repeat", statement: "attachment", respelled: true }
-			])
-		)
+		numeric: upTo(posts + comments.length, () => source.draw(int(0, numerics.length - 1)))
 	}
 }
 
@@ -202,45 +232,15 @@ export const cellText = (
 
 export type StitchFeature =
 	| "stitched"
-	| "a repeat refused"
-	| "a respelled repeat refused"
 	| "a post without comments"
 	| "a post with two comments"
+	| "a digest's key"
 
-const blogTemplate = succeeded(compileTemplate(postsWithComments, Blog, testCompile))
-
-/** The read of each post with its comments, as the reader runs it: its root part and its attachment's. */
-export const program = readProgram(
-	servedSource(
-		blogTemplate.runs.conservative,
-		servedSpine(succeeded(queryInput(postsWithComments)).desc)
-	),
-	succeeded(codebookFor(schemaInputOf(Blog), firstCodes))
-)
-
-/** The read's root part. */
-export const root = defined(
-	Arr.findFirst(program.records, (r) => r.part.role.kind !== "attachment").pipe(
-		Option.getOrUndefined
-	),
-	"the root part"
-)
-
-/** The read's attachment part. */
-export const attached = defined(
-	Arr.findFirst(program.records, (r) => r.part.role.kind === "attachment").pipe(
-		Option.getOrUndefined
-	),
-	"the attachment part"
-)
-
-const role = attached.part.role
-
-/** How many columns an attachment part's rows lead with: its parent key's. */
-export const keyCount = role.kind === "attachment" ? role.parentKey.length : 0
+/** The read of each post with its comments, under each key type. */
+export const blogs = { uuid: blogOf("uuid"), sha256: blogOf("sha256") } as const
 
 /** The columns a part's statement outputs. */
-export const statementHeadingOf = (record: typeof root) =>
+export const statementHeadingOf = (record: StatementRecord) =>
 	statementOutput(record.part.role, record.part.heading, record.part.fused).heading
 
 /** What a case plants among the fetched rows: nothing, a repeat of the first, the first two swapped, or one row more. */
@@ -354,56 +354,3 @@ export const levelCode = (handle: "High" | "Low"): string =>
 
 /** The columns the window's rows statement outputs. */
 export const heading = statementOutput(rows.part.role, rows.part.heading, rows.part.fused).heading
-
-/**
- * Tag(id, name) and Note(n, tag, body), each keyed by a number and holding a text of a's and b's of any length, which
- * no key holds, since a key's every column is bounded (schema/representability.ts): a read whose rows' identities hold
- * texts past V8's longest hashed text (kernel/long-keys.ts longestHashedText).
- */
-const Tag = relation("Tag", { id: int4, name: str.regex("^[ab]*$") }, ["id"])
-const Note = relation("Note", { n: int4, tag: int4, body: str.regex("^[ab]*$") }, ["n"])
-const Tagged = schema("Tagged", [Tag, Note], [contained(on(Note, "tag"), on(Tag, "id"))])
-
-/** Each tag with its notes' bodies: a root statement and one attachment statement, its rows led by the tag's id. */
-const tagsWithNotes = query(Tagged)
-	.rule((r) => {
-		const { id, name } = v(Tag, "tag")
-		return r.match(Tag, { id, name }).find({ id, name })
-	})
-	.attach(
-		"notes",
-		(tag) =>
-			query(Tagged).rule((r) => {
-				const { n, body } = v(Note, "note")
-				return r.match(Note, { n, tag: tag.id, body }).find({ n, body })
-			}),
-		"array"
-	)
-
-/** The read of each tag with its notes, as the reader runs it: its root part and its attachment's. */
-export const taggedProgram = readProgram(
-	servedSource(
-		succeeded(compileTemplate(tagsWithNotes, Tagged, testCompile)).runs.conservative,
-		servedSpine(succeeded(queryInput(tagsWithNotes)).desc)
-	),
-	succeeded(codebookFor(schemaInputOf(Tagged), firstCodes))
-)
-
-/** The tagged read's root part and its attachment's. */
-export const taggedRoot = defined(
-	Arr.findFirst(taggedProgram.records, (r) => r.part.role.kind !== "attachment").pipe(
-		Option.getOrUndefined
-	),
-	"the tagged read's root part"
-)
-
-export const taggedAttached = defined(
-	Arr.findFirst(taggedProgram.records, (r) => r.part.role.kind === "attachment").pipe(
-		Option.getOrUndefined
-	),
-	"the tagged read's attachment part"
-)
-
-/** How many columns of the tagged attachment's rows lead with its parent's key. */
-export const taggedKeyCount =
-	taggedAttached.part.role.kind === "attachment" ? taggedAttached.part.role.parentKey.length : 0
