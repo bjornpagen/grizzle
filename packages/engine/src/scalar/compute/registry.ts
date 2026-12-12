@@ -192,6 +192,7 @@ type SqlForm =
 				| "lowerAscii"
 				| "utf16Length"
 				| "utf8Text"
+				| "fromBase64"
 				| "epochDay"
 				| "dateOfEpochDay"
 	  }
@@ -302,6 +303,7 @@ export type NativeFn =
 	| "parseNumeric"
 	| "sha256"
 	| "utf8Text"
+	| "fromBase64"
 	| "floatBits"
 	| "cosineDistance"
 	| "searchPart"
@@ -404,6 +406,7 @@ export const nullRules: { readonly [F in NativeFn]: NullRule } = Object.freeze({
 	parseNumeric: "strict",
 	sha256: "strict",
 	utf8Text: "strict",
+	fromBase64: "strict",
 	floatBits: "strict",
 	cosineDistance: "strict",
 	searchPart: "strict",
@@ -508,6 +511,7 @@ export const computeSpecs: { readonly [F in ComputeFn]: ComputeSpec } = deepFree
 	parseNumeric: { arity: 1, check: true, nodes: ["parseNumeric"] },
 	sha256: { arity: 1, check: true, nodes: ["sha256"] },
 	utf8Text: { arity: 1, check: false, nodes: ["utf8Text"] },
+	fromBase64: { arity: 1, check: true, nodes: ["fromBase64"] },
 	floatBits: { arity: 1, check: true, nodes: ["floatBits"] },
 	cosineDistance: { arity: 2, check: false, nodes: ["cosineDistance"] },
 	textDocument: { arity: "variadic", check: true, nodes: ["searchPart", "searchConcat"] },
@@ -581,10 +585,11 @@ interface FixedOverload extends OverloadBase {
 }
 
 /**
- * A fixed result: a registered result carrier; text, which the lowering types as text of no pattern; or a search
- * document, which the typing types by the configuration it is parsed under (typing.ts textDocument).
+ * A fixed result: a registered result carrier; text, which the lowering types as text of no pattern; a search
+ * document, which the typing types by the configuration it is parsed under (typing.ts textDocument); or bytes of no
+ * refinement (scalar/native.ts plainBytes), Bytes.fromBase64's.
  */
-type OverloadResult = ResultCarrier | "text" | "tsvector"
+type OverloadResult = ResultCarrier | "text" | "tsvector" | "bytes"
 
 /**
  * An operation whose result is a value of its first operand's type, which no fixed result carrier holds: LEAST and
@@ -1320,6 +1325,23 @@ const bytesUtf8Text: FixedOverload = frozen({
 })
 
 /**
+ * The bytes a canonical base64 text names (Bytes.fromBase64), PostgreSQL's `decode(x, 'base64')`: it is defined where x
+ * is a member of base64Text's language (the lexical precondition over `base64Text`, which the lowering proves from x's
+ * type or a Text.matches guard), on which b64_decode never raises, and IMMUTABLE in pg_proc, so it stands in a query, a
+ * check and a generated field alike. Its result is bytes of no refinement, at most three quarters of x's bytes.
+ */
+const textFromBase64: FixedOverload = frozen({
+	fn: "fromBase64",
+	operands: positional(["text"]),
+	result: "bytes",
+	sql: { kind: "fromBase64" },
+	catalog: { kind: "construct", uses: [] },
+	volatility: "immutable",
+	totality: requires([lexical("base64Text")]),
+	reads: "value"
+})
+
+/**
  * A float's identity image: float8send's 8 bytes, the bits of its IEEE 754 binary64 encoding most significant first,
  * read as a signed bigint, a real widened exactly to double precision first, NaN's in one form (float.ts
  * canonicalNanBits), as Java's doubleToLongBits reads them: `CASE WHEN x = 'NaN' THEN <NaN's bits> ELSE ('x' ||
@@ -1794,6 +1816,7 @@ const catalogOverloads = {
 	"parseNumeric:text": textParseDecimal,
 	"sha256(bytea)": bytesDigest,
 	"utf8Text:bytea": bytesUtf8Text,
+	"fromBase64:text": textFromBase64,
 	"floatBits:float8": floatBitsOf("float8"),
 	"floatBits:float4": floatBitsOf("float4"),
 	"sha256:text": textSha256,

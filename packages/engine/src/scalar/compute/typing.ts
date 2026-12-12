@@ -198,7 +198,7 @@ import {
 	lexicalTargetOf,
 	numericTextMaxBytes
 } from "#compiler/scalar/lexical.ts"
-import { plainType } from "#compiler/scalar/native.ts"
+import { plainBytes, plainType } from "#compiler/scalar/native.ts"
 import type { MatchAdmission } from "#compiler/scalar/regex/admit.ts"
 import type { PatternAutomata } from "#compiler/scalar/regex/patterns.ts"
 import { type CharMap, charMapOf, imageBytes, imageOf } from "#compiler/scalar/regex/translate.ts"
@@ -2630,7 +2630,9 @@ class Typing<R extends Refs> {
 					? wildcardText
 					: r === "tsvector"
 						? stopTerm(this.env.loc, { kind: "searchDocumentType", fn: op.fn })
-						: plainType(r)
+						: r === "bytes"
+							? plainBytes
+							: plainType(r)
 	}
 
 	lower(desc: ExprDesc<Located, R>, at: SourceLoc): Typed {
@@ -3516,6 +3518,19 @@ class Typing<R extends Refs> {
 		}
 		const op = this.overload("sha256", [x.actual], at)
 		return this.native(op, [x], plainType("sha256"), undefined, at, spelling.sha256)
+	}
+
+	/**
+	 * Bytes.fromBase64(x): the bytes a canonical base64 text names, `decode(x, 'base64')` (registry.ts textFromBase64), x
+	 * any text term, the overload's lexical precondition over base64Text proved by x's type (str.matches(base64Text) or
+	 * a refinement of it) or by the Text.matches guard whose branch it stands in, as Text.parseNumeric's is. Its result is
+	 * bytes of no refinement, which Crypto.sha256 reads whole; IMMUTABLE and total over its admitted operands, it stands
+	 * in a query, a check and a generated field alike.
+	 */
+	fromBase64(subjectDesc: ExprDesc<Located, R>, at: SourceLoc): Typed {
+		const x = this.term(subjectDesc, childLoc(at, 0))
+		const op = this.overload("fromBase64", [x.actual], at)
+		return this.native(op, [x], this.resultType(op, undefined), undefined, at, spelling.fromBase64)
 	}
 
 	/**
@@ -5104,6 +5119,8 @@ class Typing<R extends Refs> {
 				return this.sha256(arg(0), here)
 			case "utf8Text":
 				return this.utf8Text(arg(0), here)
+			case "fromBase64":
+				return this.fromBase64(arg(0), here)
 			case "floatBits":
 				return this.floatBits(arg(0), here)
 			case "textDocument":

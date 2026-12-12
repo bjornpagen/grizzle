@@ -376,6 +376,8 @@ const parseRemedy = (
 			return { kind: "matches", pattern: "float8Text" }
 		case "numericText":
 			return { kind: "matches", pattern: "numericText" }
+		case "base64Text":
+			return { kind: "matches", pattern: "base64Text" }
 	}
 }
 

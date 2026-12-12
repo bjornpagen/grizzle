@@ -80,7 +80,8 @@ const targetsOfKind = (
 	boolean: constant({ kind: "boolean" }),
 	date: constant({ kind: "date" }),
 	float8Text: constant({ kind: "float8Text" }),
-	numericText: constant({ kind: "numericText" })
+	numericText: constant({ kind: "numericText" }),
+	base64Text: constant({ kind: "base64Text" })
 })
 
 /** A target of any kind, each kind alike. */
@@ -91,7 +92,10 @@ export const targetGen = (maxPrecision: number): Gen<LexicalTarget> =>
 const candidateMaxPrecision = 6
 
 /** A target of a type's form, a field's: every kind but a double's text and a decimal text, which are no type's. */
-export type TypeTarget = Exclude<LexicalTarget, { readonly kind: "float8Text" | "numericText" }>
+export type TypeTarget = Exclude<
+	LexicalTarget,
+	{ readonly kind: "float8Text" | "numericText" | "base64Text" }
+>
 
 const candidateTargets = targetsOfKind(candidateMaxPrecision)
 
@@ -124,7 +128,7 @@ export interface Candidate {
 	readonly target: LexicalTarget
 	readonly text: string
 	readonly member: boolean
-	readonly value: bigint | Numeric | number | boolean | string | undefined
+	readonly value: bigint | Numeric | number | boolean | string | Uint8Array<ArrayBuffer> | undefined
 	readonly shape: Shape
 }
 
@@ -147,6 +151,8 @@ export type Shape =
 	| "double text no special"
 	| "decimal text"
 	| "decimal text past bytes"
+	| "base64 text"
+	| "base64 text not canonical"
 	| "corrupted"
 
 export const shapes: Arr.NonEmptyReadonlyArray<Shape> = [
@@ -168,6 +174,8 @@ export const shapes: Arr.NonEmptyReadonlyArray<Shape> = [
 	"double text no special",
 	"decimal text",
 	"decimal text past bytes",
+	"base64 text",
+	"base64 text not canonical",
 	"corrupted"
 ]
 
@@ -683,6 +691,67 @@ const decimalCandidate = (target: LexicalTarget, text: string): Candidate => {
 	}
 }
 
+/**
+ * A base64 text's candidate: the canonical base64 of drawn bytes (Uint8Array toBase64), of every length class mod 3, a
+ * member naming those bytes; or a spelling PostgreSQL's decode may read but the form refuses: a final group's pad bits
+ * set, its pad left off, or a line break inside, none a member.
+ */
+const base64Candidate =
+	(target: LexicalTarget): Gen<Candidate> =>
+	(source) => {
+		const bytes = Uint8Array.from(
+			Array.from({ length: source.draw(int(0, 7)) }, () => source.draw(int(0, 255)))
+		)
+		const text = bytes.toBase64()
+		const spelling = source.draw(
+			weighted<"canonical" | "bits" | "unpadded" | "broken">([
+				[6, constant("canonical")],
+				[1, constant("bits")],
+				[1, constant("unpadded")],
+				[1, constant("broken")]
+			])
+		)
+		const padded = Str.endsWith("=")(text)
+		switch (spelling) {
+			case "canonical":
+				return { target, text, member: true, value: bytes, shape: "base64 text" }
+			case "bits": {
+				const at = text.length - (Str.endsWith("==")(text) ? 3 : 2)
+				const last = text[at] ?? "A"
+				const set = last === "A" ? "B" : last === "Q" ? "R" : last === "g" ? "h" : "x"
+				return padded
+					? {
+							target,
+							text: `${Str.slice(0, at)(text)}${set}${Str.slice(at + 1)(text)}`,
+							member: false,
+							value: undefined,
+							shape: "base64 text not canonical"
+						}
+					: { target, text, member: true, value: bytes, shape: "base64 text" }
+			}
+			case "unpadded":
+				return padded
+					? {
+							target,
+							text: Str.replaceAll("=", "")(text),
+							member: false,
+							value: undefined,
+							shape: "base64 text not canonical"
+						}
+					: { target, text, member: true, value: bytes, shape: "base64 text" }
+			case "broken":
+				return text.length < 4
+					? { target, text, member: true, value: bytes, shape: "base64 text" }
+					: {
+							target,
+							text: `${Str.slice(0, 2)(text)}\n${Str.slice(2)(text)}`,
+							member: false,
+							value: undefined,
+							shape: "base64 text not canonical"
+						}
+		}
+	}
+
 /** One corruption of a member: a space, a doubled sign or point, a letter, or nothing left. */
 const corruptions = [" ", "+-", "..", "x", ""] as const
 
@@ -735,6 +804,8 @@ const candidatesOf = (target: LexicalTarget): Gen<Candidate> => {
 				]),
 				(text) => decimalCandidate(target, text)
 			)
+		case "base64Text":
+			return base64Candidate(target)
 	}
 }
 
@@ -749,7 +820,11 @@ export const candidateOf =
 				[1, element(corruptions)]
 			])
 		)
-		if (corruption === undefined || !base.member) {
+		if (
+			corruption === undefined ||
+			!base.member ||
+			(corruption === "" && target.kind === "base64Text")
+		) {
 			return base
 		}
 		const text = corruption === "" ? "" : `${base.text}${corruption}`
@@ -760,6 +835,13 @@ export const candidateOf =
 export const candidateGen: Gen<Candidate> = (source) =>
 	source.draw(candidateOf(source.draw(targetGen(candidateMaxPrecision))))
 
-/** Two values of a target's host type are one value: a Numeric by equals, a double by Object.is, -0 apart from 0. */
+/**
+ * Two values of a target's host type are one value: a Numeric by equals, bytes by their bytes, a double by Object.is,
+ * -0 apart from 0.
+ */
 export const sameValue = (a: unknown, b: unknown): boolean =>
-	a instanceof Numeric && b instanceof Numeric ? a.equals(b) : Object.is(a, b)
+	a instanceof Numeric && b instanceof Numeric
+		? a.equals(b)
+		: a instanceof Uint8Array && b instanceof Uint8Array
+			? a.length === b.length && a.every((x, i) => x === b[i])
+			: Object.is(a, b)

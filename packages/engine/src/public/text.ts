@@ -102,6 +102,15 @@ export const float8Text: Pattern = Pattern.ofForm({ kind: "float8Text" })
 export const numericText: Pattern = Pattern.ofForm({ kind: "numericText" })
 
 /**
+ * base64Text: the Pattern of every canonical padded base64 text (RFC 4648 section 4), Bytes.fromBase64's operand, under
+ * flags "u": whole groups of four of `[A-Za-z0-9+/]`, then a group of two and `==` or of three and `=` whose pad bits are
+ * zero, so each bytes value has one text. ASCII alone, so every member is in NFC. A text of its language decodes into its
+ * bytes total, `decode(x, 'base64')`, so `str.matches(base64Text)` is a parameter's type Bytes.fromBase64 reads, and
+ * `Text.matches(x, base64Text)` guards the decode of any text.
+ */
+export const base64Text: Pattern = Pattern.ofForm({ kind: "base64Text" })
+
+/**
  * keyTextBytes(fields): the most UTF-8 bytes a text can hold as itself beside `fields` in every index grizzle plans over
  * them and the text, whatever their order and whichever of them is a hidden column that may hold NULL (a key over a longer
  * one is refused, UnrepresentableKey; grizzle holds no key column by a digest of its own, docs/limits.md "Keys and indexes"):

@@ -85,6 +85,7 @@ import {
 } from "#compiler/ir/scalar.ts"
 import type { TextSearchConfiguration } from "#compiler/ir/search.ts"
 import { minted, mintedRefusal, unnamedIdRefusal } from "#compiler/scalar/minted.ts"
+import { plainBytes } from "#compiler/scalar/native.ts"
 import { numericMaxIntegerDigits, numericOwnBound } from "#compiler/scalar/values/fault.ts"
 
 export const hasCapability = (t: ScalarType, capability: Capability): boolean =>
@@ -725,9 +726,7 @@ const scalarAt = (
 		case "uuid":
 			return Result.ok(plainType("uuid"))
 		case "bytea":
-			return Result.ok(
-				Object.freeze({ carrier: "bytes", caps: capabilitiesOf("bytes"), domain: undefined })
-			)
+			return Result.ok(plainBytes)
 		case "refinedBytea":
 			return Result.ok(
 				Object.freeze({

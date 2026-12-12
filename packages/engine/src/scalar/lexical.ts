@@ -158,9 +158,16 @@ export type LexicalTarget =
 	| { readonly kind: "date" }
 	| { readonly kind: "float8Text" }
 	| { readonly kind: "numericText" }
+	| { readonly kind: "base64Text" }
 
 /** The value a member of a lexical form names, as the target's carrier holds it on the host. */
-export type LexicalValue = bigint | Numeric | number | boolean | CalendarDate
+export type LexicalValue =
+	| bigint
+	| Numeric
+	| number
+	| boolean
+	| CalendarDate
+	| Uint8Array<ArrayBuffer>
 
 /**
  * Whether numeric(p, s) has a decimal form: a scale from 0 to the precision, so every value is a numeral of p - s
@@ -181,6 +188,8 @@ export const parseTargetOf = (form: ParseForm, type: ScalarType): LexicalTarget 
 			return { kind: "float8Text" }
 		case "numericText":
 			return { kind: "numericText" }
+		case "base64Text":
+			return { kind: "base64Text" }
 	}
 }
 
@@ -325,6 +334,52 @@ const doubleTextForm = (): string =>
  */
 const decimalTextForm = (): string => "[+-]?(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)"
 
+/** One base64 digit (RFC 4648 section 4, Table 1): its 64 characters, ASCII alone. */
+const base64Digit = "[A-Za-z0-9+/]"
+
+/**
+ * The canonical padded base64 of any bytes (RFC 4648 section 4): whole groups of four digits, then a group of two digits
+ * and `==` or of three and `=`, whose last digit's bits past the bytes are zero (section 3.5, canonical encoding), so each
+ * bytes value has the one text and each text the one value. PostgreSQL's decode(x, 'base64') reads every member and
+ * raises on none (b64_decode: no digit past a pad, no pad but at a group's end, no group cut short).
+ */
+const base64Form = `(?:${base64Digit}{4})*(?:${base64Digit}[AQgw]==|${base64Digit}{2}[AEIMQUYcgkosw048]=)?`
+
+/** The base64 digits, each at its value (RFC 4648 section 4, Table 1). */
+const base64Alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+
+/**
+ * The bytes a canonical base64 text names, or undefined for a text of no canonical base64, read by a scan of its
+ * characters, never its pattern: a length of whole groups of four, a pad of one or two `=` at its end alone, every other
+ * character a digit, and the bits its last digit carries past the bytes all zero.
+ */
+export const base64Bytes = (text: string): Uint8Array<ArrayBuffer> | undefined => {
+	if (text.length % 4 !== 0) {
+		return undefined
+	}
+	const pad = text.endsWith("==") ? 2 : text.endsWith("=") ? 1 : 0
+	const digits = text.length - pad
+	const out = new Uint8Array(Math.floor((digits * 6) / 8))
+	let held = 0
+	let bits = 0
+	let at = 0
+	for (let i = 0; i < digits; i++) {
+		const digit = base64Alphabet.indexOf(text.charAt(i))
+		if (digit < 0) {
+			return undefined
+		}
+		held = (held << 6) | digit
+		bits += 6
+		if (bits >= 8) {
+			bits -= 8
+			out[at] = (held >> bits) & 0xff
+			at += 1
+		}
+		held &= (1 << bits) - 1
+	}
+	return held === 0 ? out : undefined
+}
+
 /** The proleptic Gregorian dates 0001-01-01 to 9999-12-31, leap days by the leap year rule over the year's digits. */
 const dateForm = (): string => {
 	const year = "(?:000[1-9]|00[1-9][0-9]|0[1-9][0-9]{2}|[1-9][0-9]{3})"
@@ -360,6 +415,8 @@ export const formSource = (target: LexicalTarget): string => {
 				return doubleTextForm()
 			case "numericText":
 				return decimalTextForm()
+			case "base64Text":
+				return base64Form
 		}
 	})()
 	return `^(?:${body})$`
@@ -383,6 +440,7 @@ export const formBytes = (target: LexicalTarget): TextBytes => {
 		case "boolean":
 		case "date":
 		case "float8Text":
+		case "base64Text":
 			return unboundedBytes
 	}
 }
@@ -588,7 +646,8 @@ export const decimalOfText = (text: string): Numeric | undefined => {
  * (test/unit/scalar/lexical.test.ts). The value is the one XML Schema's lexical mapping gives the member and
  * PostgreSQL's input function reads from it: an integer exactly, an exact integer's among them; a decimal exactly, which the form leaves unrounded at
  * the typmod; a double rounded once, half to even, from its exact rational value by `round`; a boolean by its literal;
- * a date as its own text; a double's decimal text by doubleOfText; a decimal text by decimalOfText.
+ * a date as its own text; a double's decimal text by doubleOfText; a decimal text by decimalOfText; a base64 text by
+ * the bytes it names.
  */
 export const lexicalValue = (
 	target: LexicalTarget,
@@ -618,5 +677,7 @@ export const lexicalValue = (
 			return doubleOfText(text)
 		case "numericText":
 			return decimalOfText(text)
+		case "base64Text":
+			return base64Bytes(text)
 	}
 }

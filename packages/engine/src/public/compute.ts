@@ -210,9 +210,10 @@ export const Crypto: CryptoApi = Object.freeze<CryptoApi>({
 	sha256: builder<CryptoApi["sha256"]>("Crypto.sha256", [1, 1], (x) => C.sha256(x))
 })
 
-/** Bytes: the text of UTF-8 bytes. */
+/** Bytes: the text of UTF-8 bytes, and the bytes of a base64 text. */
 export const Bytes: BytesApi = Object.freeze<BytesApi>({
-	utf8Text: builder<BytesApi["utf8Text"]>("Bytes.utf8Text", [1, 1], (x) => C.utf8Text(x))
+	utf8Text: builder<BytesApi["utf8Text"]>("Bytes.utf8Text", [1, 1], (x) => C.utf8Text(x)),
+	fromBase64: builder<BytesApi["fromBase64"]>("Bytes.fromBase64", [1, 1], (x) => C.fromBase64(x))
 })
 
 /** Distance: the distance between two vectors. */

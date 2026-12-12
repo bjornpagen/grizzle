@@ -17,6 +17,13 @@ export type PlainCarrier =
 	| "cidr"
 	| "sha256"
 
+/** Bytes of no refinement, frozen: bytea's own type, a plain bytea field's and Bytes.fromBase64's result. */
+export const plainBytes: ScalarType = Object.freeze({
+	carrier: "bytes",
+	caps: capabilitiesOf("bytes"),
+	domain: undefined
+})
+
 /** The plain result type of a carrier, frozen: no domain. */
 export const plainType = (carrier: PlainCarrier): ScalarType =>
 	Object.freeze({ carrier, caps: capabilitiesOf(carrier), domain: undefined })

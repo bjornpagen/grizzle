@@ -77,6 +77,7 @@ export const spelling = {
 	isXsdPattern: "Xml.isPattern",
 	sha256: "Crypto.sha256",
 	utf8Text: "Bytes.utf8Text",
+	fromBase64: "Bytes.fromBase64",
 	cosineDistance: "Distance.cosine",
 	websearchQuery: "Search.websearch",
 	plainQuery: "Search.plain",

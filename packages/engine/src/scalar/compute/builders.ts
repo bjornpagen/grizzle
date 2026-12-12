@@ -6,7 +6,13 @@ import { replaceMap } from "@bjornpagen/grizzle-text/text"
 import { nominal } from "#compiler/core/brand.ts"
 import { orThrow } from "#compiler/core/canonical.ts"
 import type { BuilderFault, TermFault } from "#compiler/core/causes.ts"
-import { bitsColumn, type Column, codeColumn, hostColumn } from "#compiler/core/decoder.ts"
+import {
+	bitsColumn,
+	bytesColumn,
+	type Column,
+	codeColumn,
+	hostColumn
+} from "#compiler/core/decoder.ts"
 import {
 	CompileError,
 	malformedBy,
@@ -647,6 +653,21 @@ const unary =
 		}
 		const x = call.term(a, `${fn}'s operand`)
 		return call.finishPlain(
+			{ kind: "compute", fn, args: [x.real] },
+			{ kind: "compute", fn, args: [x.ph] }
+		)
+	}
+
+/** One operand's operation whose value is bytes, no plain value (Bytes.fromBase64): its checked expression alone. */
+const bytesUnary =
+	(fn: "fromBase64") =>
+	(a: unknown, extra: ReadonlyArray<unknown>): Checked => {
+		const call = new Call(spelling[fn])
+		if (extra.length > 0) {
+			return malformed(call.loc, { kind: "operands", count: "one", fn })
+		}
+		const x = call.term(a, `${fn}'s operand`)
+		return call.finish(
 			{ kind: "compute", fn, args: [x.real] },
 			{ kind: "compute", fn, args: [x.ph] }
 		)
@@ -1508,6 +1529,7 @@ const checks = Object.freeze({
 	parseNumeric: unary("parseNumeric"),
 	sha256: unary("sha256"),
 	utf8Text: unary("utf8Text"),
+	fromBase64: bytesUnary("fromBase64"),
 	floatBits: unary("floatBits"),
 	cosineDistance: binary("cosineDistance", "literal"),
 	websearchQuery: textQueryOf("websearch"),
@@ -1650,6 +1672,10 @@ const predicates = Object.freeze({
 /** A plain result: the plain column of its SQL type. */
 const plain = <S extends PlainSql>(checked: Checked, sql: S): ScalarTerm<PlainHost[S], S> =>
 	scalarTerm(checked.expr, checked.type, { column: plainColumns[sql], sql })
+
+/** A bytes result: bytea's column, a Uint8Array of its own (Bytes.fromBase64). */
+const bytesResult = (checked: Checked): ScalarTerm<Uint8Array<ArrayBuffer>, "bytea"> =>
+	scalarTerm(checked.expr, checked.type, { column: bytesColumn, sql: "bytea" })
 
 /**
  * A range's endpoint, read with its endpoint's column, the one its range's carrier's endpoint converts by (ir/scalar.ts
@@ -1801,6 +1827,7 @@ export const compute = Object.freeze({
 	parseNumeric: (x: unknown) => plain(checks.parseNumeric(x, []), "numeric"),
 	sha256: (x: unknown) => plain(checks.sha256(x, []), "sha256"),
 	utf8Text: (x: unknown) => plain(checks.utf8Text(x, []), "text"),
+	fromBase64: (x: unknown) => bytesResult(checks.fromBase64(x, [])),
 	floatBits: <S extends FloatSql>(x: OfSql<S>) => plain(checks.floatBits(x, []), "int8"),
 	pattern: admittedPattern,
 	patternParam,
@@ -1978,6 +2005,8 @@ export const computeCore = Object.freeze({
 		plainBy(checks.parseNumeric(x, extra)),
 	sha256: (x: unknown, ...extra: ReadonlyArray<unknown>) => plainBy(checks.sha256(x, extra)),
 	utf8Text: (x: unknown, ...extra: ReadonlyArray<unknown>) => plainBy(checks.utf8Text(x, extra)),
+	fromBase64: (x: unknown, ...extra: ReadonlyArray<unknown>) =>
+		bytesResult(checks.fromBase64(x, extra)),
 	floatBits: (x: unknown, ...extra: ReadonlyArray<unknown>) => plainBy(checks.floatBits(x, extra)),
 	pattern: (source: unknown): Pattern =>
 		typeof source === "string"

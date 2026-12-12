@@ -348,6 +348,7 @@ const operationShape = (
 		case "parseFloat8":
 		case "parseNumeric":
 		case "sha256":
+		case "fromBase64":
 		case "floatBits":
 		case "cosineDistance":
 		case "searchPart":

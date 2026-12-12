@@ -57,9 +57,15 @@ import {
 	nullRules,
 	type Undefined
 } from "#compiler/scalar/compute/registry.ts"
-import { decimalOfText, doubleOfText, lexicalTargetOf } from "#compiler/scalar/lexical.ts"
+import {
+	base64Bytes,
+	decimalOfText,
+	doubleOfText,
+	lexicalTargetOf
+} from "#compiler/scalar/lexical.ts"
 import type { PatternReads } from "#compiler/scalar/regex/matcher.ts"
 import { patternMatchers, tablePatterns } from "#compiler/scalar/regex/patterns.ts"
+import { AdmittedBytes } from "#compiler/scalar/values/bytes.ts"
 import { normalizeNumeric } from "#compiler/scalar/values/decimal.ts"
 import {
 	compareValues,
@@ -748,6 +754,14 @@ const applied = (op: NativeOp, argTypes: ReadonlyArray<ScalarType>, type: Scalar
 			return c === "bytes"
 				? (args) => Result.ok(Uint8Array.fromHex(hostOf("bytes", a(args)).digest))
 				: (args) => Result.ok(sha256Digest(wellFormed(hostOf("text", a(args)))))
+		case "fromBase64":
+			return (args) =>
+				Result.ok(
+					new AdmittedBytes(
+						base64Bytes(hostOf("text", a(args))) ??
+							defect("a canonical base64 text, which the decode's lexical precondition proved")
+					)
+				)
 		case "utf8Text":
 			return (args) =>
 				Result.ok(

@@ -12,7 +12,7 @@ import { formBytes, formSource, type LexicalTarget } from "#compiler/scalar/lexi
 import { Numeric } from "#compiler/scalar/values/decimal.ts"
 import { convertDouble } from "#compiler/scalar/values/float.ts"
 import type { Expr } from "#compiler/sql/ast.ts"
-import { binary, cast, lit, numericType, tableCol, types } from "#compiler/sql/build.ts"
+import { binary, call, cast, lit, numericType, tableCol, types } from "#compiler/sql/build.ts"
 import { dateOfText } from "#compiler/sql/lexical.ts"
 import { printExpr } from "#compiler/sql/print.ts"
 import { analyzeText } from "#compiler/text/refinement.ts"
@@ -24,7 +24,7 @@ export const roundDouble = (negative: boolean, num: bigint, den: bigint): number
 
 /** The SQL type a target's cast names, numeric's typmod included. */
 const targetType = (
-	target: Exclude<LexicalTarget, { readonly kind: "date" | "float8Text" }>
+	target: Exclude<LexicalTarget, { readonly kind: "date" | "float8Text" | "base64Text" }>
 ): TypeRef => {
 	switch (target.kind) {
 		case "integer":
@@ -60,6 +60,11 @@ const parsedOf = (target: LexicalTarget, t: Expr): Expr => {
 			)
 		case "float8Text":
 			return parseDoubleForm(t)
+		case "base64Text":
+			return call("encode", [
+				call("decode", [t, lit.text("base64", types.text)]),
+				lit.text("hex", types.text)
+			])
 		case "integer":
 		case "exactInteger":
 		case "decimal":
@@ -92,6 +97,8 @@ export const agrees = (target: LexicalTarget, text: string, value: unknown): boo
 			return sameValue(convertDouble(text), value)
 		case "boolean":
 			return value === (text === "true")
+		case "base64Text":
+			return value instanceof Uint8Array && Buffer.from(value).toString("hex") === text
 		case "date":
 			return (
 				typeof value === "string" && Number(text) === dayNumber(succeeded(toCalendarDate(value)))

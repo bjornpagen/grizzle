@@ -1654,7 +1654,7 @@ export interface CryptoApi {
 	): Admitted<TakesFirst<A, "bytea" | "text">, Term<Sha256, PA, ComputedOrigin<OA>, "sha256">>
 }
 
-/** The Bytes namespace: the text of UTF-8 bytes. */
+/** The Bytes namespace: the text of UTF-8 bytes, and the bytes of a base64 text. */
 export interface BytesApi {
 	/**
 	 * The text a bytea.utf8(n) field's bytes spell, PostgreSQL's `convert_from(x, 'UTF8')`: text of no pattern within n
@@ -1667,6 +1667,17 @@ export interface BytesApi {
 	utf8Text<A extends TermBase | FirstValue, PA, OA>(
 		x: A & WholeTerm<A> & InputTerm<Utf8Bytes, PA, OA, "bytea">
 	): Admitted<TakesFirst<A, "bytea">, Term<string, PA, ComputedOrigin<OA>, "text">>
+	/**
+	 * The bytes a canonical base64 text names, PostgreSQL's `decode(x, 'base64')`: x is a text term, a parameter among
+	 * them, whose language lies inside base64Text's, by its type (`str.matches(base64Text)` or a refinement of it) or by
+	 * a guard, `Logic.when(Text.matches(x, base64Text), (x) => Bytes.fromBase64(x), otherwise)`, or the decode is refused
+	 * as PartialOperation (`lexical`), so decode never raises. Its bytes are stored only, as bytea's are:
+	 * `Crypto.sha256(Bytes.fromBase64(param("sent", str.matches(base64Text))))` is the SHA-256 of the bytes a call sends
+	 * as base64, a text in NFC whatever the bytes. IMMUTABLE, it stands in queries, checks and generated fields.
+	 */
+	fromBase64<A extends TermBase | FirstValue, X, PA, OA>(
+		x: A & FirstTerm<A> & InputTerm<X, PA, OA, "text">
+	): Admitted<TakesFirst<A, "text">, Term<Uint8Array<ArrayBuffer>, PA, ComputedOrigin<OA>, "bytea">>
 }
 
 /** The Distance namespace: the distance between two vectors. */

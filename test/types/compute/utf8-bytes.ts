@@ -4,7 +4,8 @@ import { preludeAt, preludeFrom, preludeModule } from "#test/support/prelude.ts"
 import { batchOwned, caseOwned, type Entry, type Program } from "#test/support/types/batch/batch.ts"
 
 /**
- * The utf8-bytes program: every way a read meets Bytes.utf8Text and the bytes it reads, under the directive the type-test
+ * The utf8-bytes program: every way a read meets Bytes.utf8Text and the bytes it reads, and Bytes.fromBase64 the text
+ * it reads, under the directive the type-test
  * batch disarms exactly where the rule refuses it. The rule, the oracle: Bytes.utf8Text reads a term of a bytea.utf8(n)
  * field alone, whose domain is Utf8Bytes (types/fields/field.ts Utf8ByteaField), and yields text, which Text.matches
  * takes; a plain bytea's term, or a bytea.within(n)'s, is no UTF-8 and is refused, and no bytes term is a match's
@@ -70,6 +71,21 @@ const boxCases: ReadonlyArray<Utf8BytesCase> = [
 		what: "the digest of a UTF-8 field's bytes",
 		statement: readWhere(`Logic.eq(Crypto.sha256(body), Crypto.sha256(raw))`),
 		verdict: admitted
+	},
+	{
+		what: "the digest of the bytes a base64 parameter names",
+		statement: `Crypto.sha256(Bytes.fromBase64(param("sent", str.matches(base64Text))))`,
+		verdict: admitted
+	},
+	{
+		what: "the bytes of an integer parameter as base64",
+		statement: `Bytes.fromBase64(param("n", int4))`,
+		verdict: { kind: "refused", why: "base64 is a text: Bytes.fromBase64 reads a text term" }
+	},
+	{
+		what: "a match whose subject is the bytes a base64 parameter names",
+		statement: `Text.matches(Bytes.fromBase64(param("sent", str.matches(base64Text))), Text.pattern("^a$"))`,
+		verdict: storedOnly
 	}
 ]
 

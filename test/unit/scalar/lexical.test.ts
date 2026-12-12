@@ -164,6 +164,12 @@ export const lexicalFormsEachFormsPatternAndItsScanAgreeOnEveryCandidateAndAMemb
 		kills: [
 			{
 				file: "packages/engine/src/scalar/lexical.ts",
+				original: "\treturn held === 0 ? out : undefined",
+				replacement: "\treturn out",
+				why: "The base64 scan reads a final group whose pad bits are set as the bytes it truncates to, where the form refuses it: a non-canonical spelling is taken for a member."
+			},
+			{
+				file: "packages/engine/src/scalar/lexical.ts",
 				original: '\t\t\t\treturn "true|false|1|0"',
 				replacement: '\t\t\t\treturn "true|false|1|0|yes"',
 				why: 'The boolean form\'s pattern admits "yes", which its scan does not; the second-definition property fails.'

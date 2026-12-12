@@ -1826,6 +1826,14 @@ export const crossings: NonEmptyReadonlyArray<Crossing> = [
 		change:
 			"lane COPY-ENGINE gave a write's relation input its stage (sql/ast.ts ArraysSource `input`, InputArrays, StagedArray, Stage): a FROM item only a write program's statements hold, which no installed object records, so the record's type widened and every recorded statement holds as it stands",
 		step: unchanged
+	},
+	{
+		pin: "2520fefb7a4d44c4beaef28e11f00f54a4d8bc84",
+		from: "14:c2c4d3aaee35b4626cba45d0ed9a57cc6480747bc650afb30f4d2d7c61a1887c",
+		to: "14:8e9f524671dcde0cf45fd3635551276a8f9d595526dabbb00a01ae8fbfb011b5",
+		change:
+			"lane BYTES-UTF8 gave a query the bytes a canonical base64 text names, Bytes.fromBase64, a compute function and a parse form (ir/proof.ts base64Text) the record's Descriptions widened by: members no committed record holds, since no schema before it could state one, so the record is unchanged",
+		step: unchanged
 	}
 ]
 

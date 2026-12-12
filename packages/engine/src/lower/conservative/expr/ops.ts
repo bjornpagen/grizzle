@@ -354,6 +354,8 @@ const registryForm = (
 			return utf16Units(args)
 		case "utf8Text":
 			return ofOne(args, (x) => call("convert_from", [x, lit.text("UTF8", types.text)]))
+		case "fromBase64":
+			return ofOne(args, (x) => call("decode", [x, lit.text("base64", types.text)]))
 		case "library": {
 			const fn = library(sql.fn)
 			return admitsArity(native.operands, args.length) ? qualifiedCall(fn, args) : undefined

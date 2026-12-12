@@ -394,6 +394,7 @@ export type GuardTest =
 	  }
 	| { readonly kind: "matches"; readonly pattern: "float8Text" }
 	| { readonly kind: "matches"; readonly pattern: "numericText" }
+	| { readonly kind: "matches"; readonly pattern: "base64Text" }
 	| { readonly kind: "octets"; readonly bytes: number }
 	| { readonly kind: "integral"; readonly target: string }
 	| { readonly kind: "typed" }
@@ -423,6 +424,8 @@ const matchesText = (
 			return `a text whose type proves a double's decimal text, str.matches(float8Text) or a refinement of it, or ${when(`Text.matches(${operand}, float8Text)`)}`
 		case "numericText":
 			return `a text whose type proves a decimal text, str.matches(numericText) or a refinement of it, or ${when(`Text.matches(${operand}, numericText)`)}`
+		case "base64Text":
+			return `a text whose type proves canonical base64, str.matches(base64Text) or a refinement of it, or ${when(`Text.matches(${operand}, base64Text)`)}`
 	}
 }
 

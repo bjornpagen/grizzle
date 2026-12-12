@@ -107,6 +107,7 @@ const evaluationOf = (op: NativeOp): Evaluation => {
 		case "strpos":
 		case "sha256":
 		case "utf8Text":
+		case "fromBase64":
 		case "searchPart":
 		case "searchConcat":
 		case "websearchMatches":
@@ -959,6 +960,7 @@ const catalogApply = (
 		case "strpos":
 		case "sha256":
 		case "utf8Text":
+		case "fromBase64":
 		case "searchPart":
 		case "searchConcat":
 		case "websearchMatches":
@@ -1033,8 +1035,13 @@ const catalogApply = (
 	}
 }
 
+/** A cast's host value as the model holds it: bytes, a base64 parse's, are PostgreSQL's alone to the query oracle. */
 const converted = (r: Engine.Result<CastValue, string>): CatalogResult =>
-	r.ok ? Result.succeed(r.value) : undefinedAt(r.error)
+	!r.ok
+		? undefinedAt(r.error)
+		: r.value instanceof Uint8Array
+			? unsupported("bytes, PostgreSQL's alone")
+			: Result.succeed(r.value)
 
 /**
  * A registered cast's host conversion of `v`, a value of the cast's source family; a value of another kind is
