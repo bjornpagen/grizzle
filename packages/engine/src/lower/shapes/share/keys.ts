@@ -313,7 +313,7 @@ export class KeyAnalysis {
 	) {
 		this.#fixed = fixed
 		this.#lookups = lookups
-		this.#rowReads = rowReading(nodes, paged).readers
+		this.#rowReads = rowReading(nodes, paged, "no tests").readers
 		for (const copies of once) {
 			for (const copy of copies) {
 				this.#copiesOf.set(copy, copies)
@@ -397,16 +397,11 @@ export class KeyAnalysis {
 	}
 
 	/**
-	 * The key set of copies of one sub-query that one computation serves (a share's every copy): the union of the key sets
-	 * of the copies some read of which that computation serves (#keyedReaders), whole where any is. A copy every read of
-	 * which is made per row of a driver (rowReading) is lowered at that row's values in place and reads no key set, so it
-	 * adds none: a share one copy of which a region reads at its key set, the other read only by an anti-join per task
-	 * (test/unit/lower/shapes/keys-over), was computed whole for want of a keyed read of that other copy. Whole where no
-	 * copy has such a read: no read reads the computation, each lowered at its row.
+	 * The key set of copies of one sub-query that one computation serves (a share's every copy): the union of each copy's,
+	 * whole where any is.
 	 */
 	keysOfAll(copies: ReadonlyArray<RelNode>): KeyRestriction {
-		const keyed = copies.filter((c) => isNonEmpty(this.#keyedReaders(c)))
-		return isNonEmpty(keyed) ? unionOf(keyed.map((c) => this.keysOf(c))) : whole
+		return unionOf(copies.map((c) => this.keysOf(c)))
 	}
 
 	/**
@@ -2270,6 +2265,15 @@ const commonRestriction = <V>(
 	)
 
 /**
+ * Which per-row reads rowReading lists: `tests` every one, an existence test's right side read once per left row
+ * (cte-policy perLeftRow) among them, the fact the CTE policy reads (rowReaders: a node every read of which is per row
+ * is shared by no CTE, cte-policy rule 3a); `no tests` every one but those, the key analysis's, since a node an
+ * existence test reads that the statement does compute once is read from that computation, per row or not, so the
+ * test's keys stay in its key set (test/unit/write/sequential-share-keys, reader-keys).
+ */
+type RowTests = "tests" | "no tests"
+
+/**
  * The reads of `nodes` made per row of a driver, each node with the readers that read it so: an attachment's read of
  * its child, once per parent key (cte-policy attachmentRead `perKey`), a driven semi-join's read of its left side once
  * per right-side key (cte-policy semiJoinDriven), an existence test's read of its right side once per left row at the
@@ -2298,7 +2302,11 @@ interface RowReading {
 	readonly held: ReadonlyMap<RelNode, ReadonlyArray<ReadonlyArray<FieldName>>>
 }
 
-const rowReading = (nodes: Iterable<RelNode>, paged: ReadonlyArray<PagedRead>): RowReading => {
+const rowReading = (
+	nodes: Iterable<RelNode>,
+	paged: ReadonlyArray<PagedRead>,
+	tests: RowTests
+): RowReading => {
 	const statement = [...nodes]
 	/** How many of the statement's nodes read each node (`inputsOf`), each read of one reader counted. */
 	const readCounts = new Map<RelNode, number>()
@@ -2391,7 +2399,7 @@ const rowReading = (nodes: Iterable<RelNode>, paged: ReadonlyArray<PagedRead>): 
 			continue
 		}
 		const tested = perLeftRow(node)
-		if (tested !== undefined) {
+		if (tested !== undefined && tests === "tests") {
 			add(node, tested.right)
 			walk(
 				tested.right,
@@ -2436,7 +2444,7 @@ const rowReading = (nodes: Iterable<RelNode>, paged: ReadonlyArray<PagedRead>): 
  * read it so, each lowered at that row's values in place, never from a set the statement computes once.
  */
 export const rowReaders = (nodes: Iterable<RelNode>): ReadonlyMap<RelNode, ReadonlySet<RelNode>> =>
-	rowReading(nodes, noPagedReads).readers
+	rowReading(nodes, noPagedReads, "tests").readers
 
 /**
  * Which of `candidates`, each a sub-query computed once (its copies), are computed at their key sets, and the height

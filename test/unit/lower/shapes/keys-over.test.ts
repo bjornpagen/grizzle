@@ -14,14 +14,7 @@
  * against the share's other copy, or against a copy of a second sub-query computed once whose other copy reads the
  * share; the tasks one account's, the account a parameter names, or every account's. Oracle: specification, the share
  * computed at its id (keyPlan, through keyedOrder), its key set reading the tasks alone, where the tasks are one
- * account's; computed whole where they are every account's, which restricts nothing; and read by no key set where
- * every read of every copy is an anti-join's right side read per task (lower/shapes/share/keys.ts rowReaders), each
- * lowered at its task in place. In place is proved no worse there: each of the t tasks' reads is one descent of
- * Posting's key at its id, O(t log n) for n postings. Keyed at the tasks' ids, the share costs the same O(t log n) to
- * compute, and then each task reads the computed set, a CTE no index reaches, O(t) rows each, O(t²) in all (the
- * per-row scan of a whole CTE); computed whole, it costs O(n) before any task reads it. So in place is O(t log n)
- * against O(t log n + t²) keyed and O(n + t) whole: no worse than either for one account's tasks (t ≤ n), and within
- * a log factor of the whole share's hash for every account's (t up to n), the per-row seek every keyed read is held to.
+ * account's; computed whole where they are every account's, which restricts nothing.
  *
  * Features: each read at each node over the share, at one account's tasks and at every account's.
  */
@@ -57,26 +50,23 @@ export const aShareReadAtAKeySetReadingANodeOverAnyOfItsCopiesIsComputedAtTheRow
 			Effect.sync(() => {
 				c.note(`${box.via}, ${box.over}, ${box.tasks}`)
 				const keys = shareKeysOf(box)
-				if (keys.kind === "in place") {
-					return
-				}
 				if (box.tasks === "every account's") {
 					assert.ok(
-						keys.kind === "whole",
-						`${Formatter.format(box)}: the share is computed whole, nothing restricting it; it is keyed at ${keys.kind === "keys" ? Arr.join(keys.columns, ", ") : ""}`
+						keys === undefined,
+						`${Formatter.format(box)}: the share is computed whole, nothing restricting it; it is keyed at ${keys === undefined ? "" : Arr.join(keys.columns, ", ")}`
 					)
 					return
 				}
 				assert.ok(
-					keys.kind === "keys" &&
+					keys !== undefined &&
 						Arr.join(keys.columns, ", ") === "id" &&
 						Arr.every(keys.reads, (r) => r === "the tasks"),
-					`${Formatter.format(box)}: the share is computed at its id, reading the tasks alone; it is ${keys.kind === "keys" ? `keyed at ${Arr.join(keys.columns, ", ")}, reading ${Arr.join(keys.reads, ", ")}` : "computed whole"}`
+					`${Formatter.format(box)}: the share is computed at its id, reading the tasks alone; it is ${keys === undefined ? "computed whole" : `keyed at ${Arr.join(keys.columns, ", ")}, reading ${Arr.join(keys.reads, ", ")}`}`
 				)
 			}),
 		oracle: {
 			kind: "specification",
-			name: "the share computed at its id, reading the tasks alone, where they are one account's; whole where every account's; read by no key set where every read of every copy is per row, each in place"
+			name: "the share computed at its id, reading the tasks alone, where they are one account's; whole where every account's"
 		},
 		box: "a copy of the share read at a region's key set, an anti-join's left rows or a filter's key set, each reading an anti-join of the tasks against that copy, its sibling or a copy of a sub-query over the share; the tasks one account's or every account's",
 		kept: [
@@ -90,13 +80,6 @@ export const aShareReadAtAKeySetReadingANodeOverAnyOfItsCopiesIsComputedAtTheRow
 			}
 		],
 		kills: [
-			{
-				file: "packages/engine/src/lower/shapes/share/keys.ts",
-				original:
-					"\t\treturn isNonEmpty(keyed) ? unionOf(keyed.map((c) => this.keysOf(c))) : whole\n",
-				replacement: "\t\treturn unionOf(copies.map((c) => this.keysOf(c)))\n",
-				why: "A copy every read of which is per row adds its key set again, whole for want of a keyed read: the share one copy of which a region reads at its key set, the other read only by an anti-join per task, is computed whole."
-			},
 			{
 				file: "packages/engine/src/lower/shapes/share/keys.ts",
 				original: "\t\tmeet(node)\n",

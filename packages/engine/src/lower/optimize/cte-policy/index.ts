@@ -2376,6 +2376,47 @@ export const valueFixings = (
 const valueEqualities = (filter: NodeOf<"Filter">): ReadonlyArray<FieldName> =>
 	valueFixings(filter.input, filter.pred).map((f) => f.column)
 
+/** Every read of every node read per row: a write filter's membership's, each read at the row it is asked at (rule 2b). */
+const everyRead = (_node: RelNode): boolean => true
+
+/** No read of any node read per row: a lowering that shares no node by the policy (copyClassesOf). */
+const noReadPerRow = (_node: RelNode): boolean => false
+
+/**
+ * Whether every read of a node is made per row of a driver at the row's values (rule 3a, share/keys.ts rowReaders):
+ * an existence test's right side read once per left row (perLeftRow), a region's correlated site, a chain's row site,
+ * an attachment's child per parent key, a driven semi-join's left side per right-side key, and every read a
+ * restriction of one reaches. Each such read is lowered at its row's values in place, an index seek; computed once
+ * instead, a CTE or a carrier at a key set, every read of it would read that computation, a scan no index reaches, at
+ * each row: qti-pie's Timeback filters read LiveEntry's projection behind a DISTINCT in two imports, each per key, as
+ * one MATERIALIZED CTE (rule 3c), and filterOwnerCreatedAtAsc the owner's whole key set of LiveOwner per row of its
+ * driver. A read counts as one input position naming the node (analyzeDemand `references`); a root's is none of these.
+ */
+/**
+ * The reads of a DAG's nodes made per row of a driver, each node with the readers that make them (share/keys.ts
+ * rowReaders, which reads this module's per-row facts, so the pipeline passes it in).
+ */
+export type RowReaders = (nodes: Iterable<RelNode>) => ReadonlyMap<RelNode, ReadonlySet<RelNode>>
+
+const readPerRow = (
+	d: ReturnType<typeof analyzeDemand>,
+	rowReaders: RowReaders
+): ((node: RelNode) => boolean) => {
+	const readers = rowReaders(d.order)
+	const perRow = new Map<RelNode, number>()
+	for (const reader of d.order) {
+		for (const input of inputsOf(reader)) {
+			if (readers.get(input)?.has(reader) === true) {
+				perRow.set(input, (perRow.get(input) ?? 0) + 1)
+			}
+		}
+	}
+	return (node) => {
+		const reads = perRow.get(node) ?? 0
+		return reads > 0 && reads === d.references(node)
+	}
+}
+
 /**
  * The policy's decision for every node of a DAG it computes as a CTE, in topological order: a node read more than
  * once; and the evaluation of each call whose evaluation's query holds one of them (CtePlan `evaluations`). Its sources
@@ -2387,7 +2428,8 @@ const ctePlan = (
 	narrowing: Narrowing,
 	reads: CteSubject,
 	realization: (node: RelNode) => Realization,
-	rows: (node: RelNode) => string
+	rows: (node: RelNode) => string,
+	rowReaders: RowReaders
 ): {
 	readonly decided: ReadonlyArray<Decided>
 	readonly evaluations: Readonly<Record<NodeId, NodeId>>
@@ -2398,7 +2440,8 @@ const ctePlan = (
 	const feedback = feedbackReadsOf(nodeGraph, d.order)
 	const evaluations = evaluationsOf(d.order)
 	const holder = holderOf(d.order, evaluations, new Set(dag.roots), (node) => scopes.of(node).outer)
-	const classes = copyClasses(d, labels, narrowing, scopes, feedback, realization, rows)
+	const perRow = reads === "atRow" ? everyRead : readPerRow(d, rowReaders)
+	const classes = copyClasses(d, labels, narrowing, scopes, feedback, realization, rows, perRow)
 	const decided: Array<Decided> = []
 	for (const node of d.order) {
 		const references = classes.references(node)
@@ -2430,9 +2473,7 @@ const ctePlan = (
 		let decision: CteDecision
 		if (node.kind === "Recursive") {
 			decision = { strategy: "recursive" }
-		} else if (feedback.has(node)) {
-			decision = inline
-		} else if (reads === "atRow") {
+		} else if (feedback.has(node) || perRow(node)) {
 			decision = inline
 		} else if (
 			outerOf(node).length > 0 ||
@@ -2515,12 +2556,14 @@ const copyClasses = (
 	scopes: Fold<RelNode, NodeScope>,
 	feedback: ReadonlySet<RelNode>,
 	realization: (node: RelNode) => Realization,
-	rows: (node: RelNode) => string
+	rows: (node: RelNode) => string,
+	perRow: (node: RelNode) => boolean
 ): CopyClasses => {
 	const outline = shareOutlines(narrowing)
 	const candidates = d.order.filter(
 		(node) =>
 			node.kind !== "Recursive" &&
+			!perRow(node) &&
 			node.kind !== "SelfRef" &&
 			(costClass(node) !== "scan" || readWhole(node, realization)) &&
 			outerOf(node).length === 0 &&
@@ -2590,7 +2633,8 @@ export const copyClassesOf = (
 		nodeScopes(),
 		feedbackReadsOf(nodeGraph, d.order),
 		behindItsBoundary,
-		everyRowsASet
+		everyRowsASet,
+		noReadPerRow
 	).first
 }
 
@@ -2856,8 +2900,8 @@ const holderOf = (
  *
  * 1. A node read once, or never shared, is inlined: an eligible single-use stage folds.
  * 2. A recursive relation is a WITH RECURSIVE: always a CTE, computed once per statement.
- * 2b. A write filter's membership (`atRow`) holds no other CTE: each shared node is inlined at each read, read there at
- *    the values of the row the membership is asked at, the flat probe of one row an existence test whose right side
+ * 2b. A write filter's membership (`atRow`) holds no other CTE: every read is one per row (rule 3a), each shared node
+ *    inlined at each read, read there at the values of the row the membership is asked at, the flat probe of one row an existence test whose right side
  *    holds no set takes (lower/conservative/semi-join/exists.ts existenceTest). Its statement stands in its caller's
  *    sub-link correlated with that row (write/entry/render.ts: a probe's EXISTS over the table it probes, a precheck's
  *    over the rows it writes), a subplan PostgreSQL runs again for each row of the caller, where a WITH would stand in
@@ -2866,6 +2910,11 @@ const holderOf = (
  *    its Tenant's org and its Session's sub where no Doc's owner is that sub, held the Session's claims, which its match
  *    and its negation both read, in a MATERIALIZED CTE inside the NOT EXISTS over its membership
  *    (test/pg/world-model/isolation-writes).
+ * 3a. A node every read of which is made per row of a driver (readPerRow) is inlined, whatever else holds of it: each
+ *    read is lowered at its row's values in place, a seek, where a CTE or a carrier in its place is scanned whole at
+ *    each row, no index reaching its rows (share/keys.ts KeyAnalysis #keyedReaders: every read of a node computed once
+ *    reads the computation). No rule after it asks of such a node: not 3c, whose whole read holds of no such read, nor
+ *    3d, whose copies are classed among the nodes some read of which is not, nor 5b, which it states.
  * 3. A correlated node, a node some expression reads laterally, and a node on a recursive step are inlined: a CTE of
  *    the statement's WITH cannot read an outer row, and a recursive term admits one self-reference.
  * 3b. But a shared correlated node of several sources whose every read is an occurrence of a region is MATERIALIZED in
@@ -2941,12 +2990,20 @@ export const ctePolicyPass = (
 	reads: CteSubject,
 	narrowing: Narrowing,
 	realization: (node: RelNode) => Realization,
-	rows: (node: RelNode) => string
+	rows: (node: RelNode) => string,
+	rowReaders: RowReaders
 ): Pass<LogicalQuery, CtePlannedQuery> => ({
 	name: "ctePolicy",
 	run: (query) =>
 		catchRefusal(() => {
-			const { decided, evaluations } = ctePlan(query.dag, narrowing, reads, realization, rows)
+			const { decided, evaluations } = ctePlan(
+				query.dag,
+				narrowing,
+				reads,
+				realization,
+				rows,
+				rowReaders
+			)
 			const ctes: Record<NodeId, SharedCte> = {}
 			for (const { node, decision } of decided) {
 				if (decision.strategy === "materialized" || decision.strategy === "notMaterialized") {

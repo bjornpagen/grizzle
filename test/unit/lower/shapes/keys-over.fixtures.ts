@@ -10,7 +10,6 @@ import {
 	keyPlan,
 	keySetReads,
 	noPagedReads,
-	rowReaders,
 	whole
 } from "#compiler/lower/shapes/share/keys.ts"
 import {
@@ -66,18 +65,11 @@ export const boxGen: Gen<Box> = element<Box>(
 
 /**
  * What a case's statement computes its share at (keyPlan): its columns and the nodes its key set reads, each the
- * tasks or another by its kind (`keys`); `whole` where it computes the share whole; `in place` where every read of
- * every copy is made per row of a driver (lower/shapes/share/keys.ts rowReaders), an anti-join's right side read at
- * each left row's id, each lowered at that row, so no read reads a computation of the share.
+ * tasks or another by its kind; undefined where it computes the share whole.
  */
 type ShareKeys =
-	| {
-			readonly kind: "keys"
-			readonly columns: ReadonlyArray<string>
-			readonly reads: ReadonlyArray<string>
-	  }
-	| { readonly kind: "whole" }
-	| { readonly kind: "in place" }
+	| { readonly columns: ReadonlyArray<string>; readonly reads: ReadonlyArray<string> }
+	| undefined
 
 /**
  * A case's statement, as metis's showItem: the share, a sub-query the statement computes once at two copies, S1 and
@@ -173,21 +165,10 @@ export const shareKeysOf = (box: Box): ShareKeys => {
 		inputs: inputsOf,
 		height: () => 0
 	})
-	const nodes = topoOrder(dag)
-	const perRow = rowReaders(nodes)
-	const readers = (copy: RelNode) => Arr.filter(nodes, (n) => inputsOf(n).includes(copy))
-	if (
-		Arr.every([s1, s2], (copy) =>
-			Arr.every(readers(copy), (reader) => perRow.get(copy)?.has(reader) === true)
-		)
-	) {
-		return { kind: "in place" }
-	}
 	const keys = defined(plan.once[0], "the share's key set")
 	return keys.kind === "whole"
-		? { kind: "whole" }
+		? undefined
 		: {
-				kind: "keys",
 				columns: keySetColumns(keys),
 				reads: Arr.map(keySetReads(keys), (n) => (n === tasks ? "the tasks" : n.kind))
 			}

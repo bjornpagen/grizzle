@@ -88,6 +88,12 @@ export const aShareOfStatementsRealizedOneAfterAnotherIsHeldAtItsKeysWhereNoStat
 		kept: [],
 		kills: [
 			{
+				file: "packages/engine/src/lower/shapes/share/keys.ts",
+				original: '\t\tthis.#rowReads = rowReading(nodes, paged, "no tests").readers\n',
+				replacement: '\t\tthis.#rowReads = rowReading(nodes, paged, "tests").readers\n',
+				why: "The key analysis counts an existence test's right side read per left row a row read again, dropping it from the share's key set though it reads the share's carrier: the parts RunOut holds none of, read only by a NOT EXISTS per part, are computed whole, their reads of Clock and Budget binding no child, two sites no borrow proves (49eb4cb9's red)."
+			},
+			{
 				file: "packages/engine/src/lower/shapes/share/statements.ts",
 				original:
 					"\t\tconst shares = keyedShares(index, roots, whole, [], fixed, [...computedWhole])\n",
