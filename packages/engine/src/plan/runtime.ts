@@ -13,7 +13,9 @@ export {
 	arrayBytes,
 	arrayExcess,
 	arrayHeaderBytes,
+	type CopyChunk,
 	type CopyRows,
+	type CopyStream,
 	copyRows,
 	noCopyRows,
 	writtenParam

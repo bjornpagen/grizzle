@@ -118,7 +118,9 @@ import * as Result from "effect/Result"
 import type * as Scope from "effect/Scope"
 import type { Runner } from "#adapter/services.ts"
 import {
+	type CopyChunk,
 	type CopyRows,
+	type CopyStream,
 	defect,
 	defined,
 	flightMaxBytes,
@@ -1318,13 +1320,49 @@ const copyDataHead = (bytes: number): Uint8Array => {
 }
 
 /**
+ * Why grizzle's own side stopped a COPY before its data ended: its stream refused a value (`refused`), a bytes value its
+ * caller changed since admission, or its stream threw (`threw`), a defect of the stream's code that no Result carries.
+ * Either ends the COPY by CopyFail and Sync, and answers in place of the server's answer to the CopyFail: the refusal as
+ * the encoding failure it is, a throw as a query grizzle could not send, whose session is never reused.
+ */
+type CopyStop =
+	| { readonly _tag: "refused"; readonly failure: EncodingFailure }
+	| { readonly _tag: "threw" }
+
+/** What a COPY grizzle stopped answers in place of the server's answer to its CopyFail (CopyStop). */
+const stoppedAnswer = (stop: CopyStop): Answer => {
+	switch (stop._tag) {
+		case "refused":
+			return { _tag: "encoding", failure: stop.failure }
+		case "threw":
+			return { _tag: "failed" }
+	}
+}
+
+/**
+ * The next piece of a COPY's stream, read through the pump's one door: its piece, or why the stream stopped the COPY
+ * (CopyStop), a throw of the stream's caught here, so nothing the stream throws leaves the pump, which runs inside the
+ * socket's own 'drain' listener once it has waited, where a throw would end the process.
+ */
+const pieceOf = (stream: CopyStream, frame: number): Result.Result<CopyChunk, CopyStop> => {
+	const read = Result.try(() => stream.next(frame))
+	if (Result.isFailure(read)) {
+		return Result.fail({ _tag: "threw" })
+	}
+	const piece = read.success
+	return piece.ok
+		? Result.succeed(piece.value)
+		: Result.fail({ _tag: "refused", failure: piece.error })
+}
+
+/**
  * How a COPY of a pipeline was written, as its writer reports it to its flight: `synced`, its Sync is written, after
  * its CopyDone or its CopyFail, so the flight's writer submits the query after it; the COPY's answer is the server's,
- * but where grizzle's own stream refused a value (`refused`), which answers in the server's refusal's place.
+ * but where grizzle's own side stopped it (`stopped`, CopyStop), which answers in the server's refusal's place.
  */
 interface CopyWriter {
 	readonly synced: () => void
-	readonly refused: (failure: EncodingFailure) => void
+	readonly stopped: (stop: CopyStop) => void
 }
 
 /**
@@ -1372,15 +1410,15 @@ const copyQueryClass = (driver: PgDriver) =>
 			const stream = this.#rows.open()
 			const pump = (): void => {
 				while (this.#state.kind === "pumping") {
-					const piece = stream.next(frame)
-					if (!piece.ok) {
-						this.#writer.refused(piece.error)
+					const piece = pieceOf(stream, frame)
+					if (Result.isFailure(piece)) {
+						this.#writer.stopped(piece.failure)
 						this.#end([copyFail])
 						return
 					}
-					socket.write(copyDataHead(piece.value.bytes.length))
-					const more = socket.write(piece.value.bytes)
-					if (piece.value.last) {
+					socket.write(copyDataHead(piece.success.bytes.length))
+					const more = socket.write(piece.success.bytes)
+					if (piece.success.last) {
 						this.#end([copyDone])
 						return
 					}
@@ -1604,7 +1642,7 @@ const makeSession = (
 			answer: (answer: Answer) => void,
 			resume: () => void
 		): boolean => {
-			let refusal: EncodingFailure | undefined
+			let stop: CopyStop | undefined
 			const writing = { synced: false, waited: false }
 			const query = new CopyQuery(text, rows, {
 				synced: () => {
@@ -1614,13 +1652,16 @@ const makeSession = (
 						resume()
 					}
 				},
-				refused: (failure) => {
-					refusal = failure
+				stopped: (why) => {
+					stop = why
+					if (why._tag === "threw") {
+						move("retire")
+					}
 				}
 			})
 			pumping = query
 			submitQuery(client, spec, query, keptRows, (heard) => {
-				answer(refusal === undefined ? heard : { _tag: "encoding", failure: refusal })
+				answer(stop === undefined ? heard : stoppedAnswer(stop))
 			})
 			writing.waited = !writing.synced
 			return writing.synced

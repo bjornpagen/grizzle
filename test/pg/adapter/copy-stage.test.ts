@@ -268,8 +268,7 @@ export const aStagedFlightFailingAtACopyAnswersEveryQueryInOrderAndTheSessionEmp
 			},
 			{
 				file: "packages/grizzle/src/adapter/wire/session.ts",
-				original:
-					'\t\t\t\tanswer(refusal === undefined ? heard : { _tag: "encoding", failure: refusal })',
+				original: "\t\t\t\tanswer(stop === undefined ? heard : stoppedAnswer(stop))",
 				replacement: "\t\t\t\tanswer(heard)",
 				why: "A COPY the host's stream refused answers the server's refusal of its CopyFail, so the call reports the server's error, not the encoding failure."
 			}
