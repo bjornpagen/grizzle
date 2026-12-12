@@ -59,7 +59,7 @@ import {
 	windowDriver
 } from "#compiler/lower/shapes/page/driver.ts"
 import { noKeys, queryKeys, type StatementKeys } from "#compiler/lower/shapes/share/keyed.ts"
-import { rowReaders } from "#compiler/lower/shapes/share/keys.ts"
+import { readPerRow } from "#compiler/lower/shapes/share/keys.ts"
 import { type ShapeFacts, shapeFactsFromPlan } from "#compiler/lower/shapes/share/physical.ts"
 import { everyParentTakes } from "#compiler/lower/shapes/take/decorrelate.ts"
 import type { EmittedSql, StatementText, UnprintedSql } from "#compiler/sql/ast.ts"
@@ -378,7 +378,7 @@ const planned = (
 		narrowing,
 		(node) => defined(plan.realization[node.id], "every node's realization, the placement's"),
 		deliveredRowsKey(plan.analysis),
-		rowReaders
+		readPerRow
 	).run(query, ctx)
 	if (!policy.ok) {
 		return policy

@@ -2383,39 +2383,14 @@ const everyRead = (_node: RelNode): boolean => true
 const noReadPerRow = (_node: RelNode): boolean => false
 
 /**
- * Whether every read of a node is made per row of a driver at the row's values (rule 3a, share/keys.ts rowReaders):
- * an existence test's right side read once per left row (perLeftRow), a region's correlated site, a chain's row site,
- * an attachment's child per parent key, a driven semi-join's left side per right-side key, and every read a
- * restriction of one reaches. Each such read is lowered at its row's values in place, an index seek; computed once
- * instead, a CTE or a carrier at a key set, every read of it would read that computation, a scan no index reaches, at
- * each row: qti-pie's Timeback filters read LiveEntry's projection behind a DISTINCT in two imports, each per key, as
- * one MATERIALIZED CTE (rule 3c), and filterOwnerCreatedAtAsc the owner's whole key set of LiveOwner per row of its
- * driver. A read counts as one input position naming the node (analyzeDemand `references`); a root's is none of these.
+ * Whether every read of a node of a DAG is made per row of a driver at the row's values, by each node's reads (rule 3a,
+ * share/keys.ts readPerRow, the key analysis's one fact of it, which reads this module's per-row facts, so the pipeline
+ * passes it in).
  */
-/**
- * The reads of a DAG's nodes made per row of a driver, each node with the readers that make them (share/keys.ts
- * rowReaders, which reads this module's per-row facts, so the pipeline passes it in).
- */
-export type RowReaders = (nodes: Iterable<RelNode>) => ReadonlyMap<RelNode, ReadonlySet<RelNode>>
-
-const readPerRow = (
-	d: ReturnType<typeof analyzeDemand>,
-	rowReaders: RowReaders
-): ((node: RelNode) => boolean) => {
-	const readers = rowReaders(d.order)
-	const perRow = new Map<RelNode, number>()
-	for (const reader of d.order) {
-		for (const input of inputsOf(reader)) {
-			if (readers.get(input)?.has(reader) === true) {
-				perRow.set(input, (perRow.get(input) ?? 0) + 1)
-			}
-		}
-	}
-	return (node) => {
-		const reads = perRow.get(node) ?? 0
-		return reads > 0 && reads === d.references(node)
-	}
-}
+export type ReadPerRow = (
+	nodes: Iterable<RelNode>,
+	references: (node: RelNode) => number
+) => (node: RelNode) => boolean
 
 /**
  * The policy's decision for every node of a DAG it computes as a CTE, in topological order: a node read more than
@@ -2429,7 +2404,7 @@ const ctePlan = (
 	reads: CteSubject,
 	realization: (node: RelNode) => Realization,
 	rows: (node: RelNode) => string,
-	rowReaders: RowReaders
+	readPerRow: ReadPerRow
 ): {
 	readonly decided: ReadonlyArray<Decided>
 	readonly evaluations: Readonly<Record<NodeId, NodeId>>
@@ -2440,7 +2415,7 @@ const ctePlan = (
 	const feedback = feedbackReadsOf(nodeGraph, d.order)
 	const evaluations = evaluationsOf(d.order)
 	const holder = holderOf(d.order, evaluations, new Set(dag.roots), (node) => scopes.of(node).outer)
-	const perRow = reads === "atRow" ? everyRead : readPerRow(d, rowReaders)
+	const perRow = reads === "atRow" ? everyRead : readPerRow(d.order, d.references)
 	const classes = copyClasses(d, labels, narrowing, scopes, feedback, realization, rows, perRow)
 	const decided: Array<Decided> = []
 	for (const node of d.order) {
@@ -2991,7 +2966,7 @@ export const ctePolicyPass = (
 	narrowing: Narrowing,
 	realization: (node: RelNode) => Realization,
 	rows: (node: RelNode) => string,
-	rowReaders: RowReaders
+	readPerRow: ReadPerRow
 ): Pass<LogicalQuery, CtePlannedQuery> => ({
 	name: "ctePolicy",
 	run: (query) =>
@@ -3002,7 +2977,7 @@ export const ctePolicyPass = (
 				reads,
 				realization,
 				rows,
-				rowReaders
+				readPerRow
 			)
 			const ctes: Record<NodeId, SharedCte> = {}
 			for (const { node, decision } of decided) {

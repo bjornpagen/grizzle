@@ -113,8 +113,10 @@ export const isolationWrites = programProperty({
 		},
 		{
 			file: "packages/engine/src/lower/optimize/cte-policy/index.ts",
-			original: '\tconst perRow = reads === "atRow" ? everyRead : readPerRow(d, rowReaders)\n',
-			replacement: "\tconst perRow = reads !== reads ? everyRead : readPerRow(d, rowReaders)\n",
+			original:
+				'\tconst perRow = reads === "atRow" ? everyRead : readPerRow(d.order, d.references)\n',
+			replacement:
+				"\tconst perRow = reads !== reads ? everyRead : readPerRow(d.order, d.references)\n",
 			why: "A membership holds a part it reads twice as a CTE: the fourth kept case's View0 key probe holds the Session claims as a MATERIALIZED CTE inside the NOT EXISTS correlated with the probed Share row, and the plan check refuses the installation."
 		}
 	]

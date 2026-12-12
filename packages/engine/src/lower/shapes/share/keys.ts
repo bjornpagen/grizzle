@@ -2440,11 +2440,35 @@ const rowReading = (
 }
 
 /**
- * The reads of `nodes` made per row of a driver (rowReading `readers`), pages' aside: each node with the readers that
- * read it so, each lowered at that row's values in place, never from a set the statement computes once.
+ * Whether every read of a node of `nodes` is made per row of a driver at the row's values (rowReading `tests`, pages'
+ * aside): an existence test's right side read once per left row (perLeftRow), a region's correlated site, a chain's row
+ * site, an attachment's child per parent key, a driven semi-join's left side per right-side key, and every read a
+ * restriction of one reaches; `references` each node's reads, one an input position naming it (a root's counted too).
+ * Such a node is lowered at each row's values in place, an index seek at the row's key, so the one decision of how it is
+ * read: the CTE policy shares it by no CTE (cte-policy rule 3a) and the key analysis restricts it by no key set
+ * (keyPlan `inPlace`), the row's key its restriction. Computed once instead, or keyed at the set of every row's key in
+ * place, each row would scan that set, no index reaching it: d rows read d times each (95cd1e42 on qti-pie's Timeback
+ * filterMetadataCountOf, its allFails union joined to the driver's key set inside each key's test).
  */
-export const rowReaders = (nodes: Iterable<RelNode>): ReadonlyMap<RelNode, ReadonlySet<RelNode>> =>
-	rowReading(nodes, noPagedReads, "tests").readers
+export const readPerRow = (
+	nodes: Iterable<RelNode>,
+	references: (node: RelNode) => number
+): ((node: RelNode) => boolean) => {
+	const statement = [...nodes]
+	const readers = rowReading(statement, noPagedReads, "tests").readers
+	const perRowReads = new Map<RelNode, number>()
+	for (const reader of statement) {
+		for (const input of inputsOf(reader)) {
+			if (readers.get(input)?.has(reader) === true) {
+				perRowReads.set(input, (perRowReads.get(input) ?? 0) + 1)
+			}
+		}
+	}
+	return (node) => {
+		const reads = perRowReads.get(node) ?? 0
+		return reads > 0 && reads === references(node)
+	}
+}
 
 /**
  * Which of `candidates`, each a sub-query computed once (its copies), are computed at their key sets, and the height
@@ -2623,10 +2647,16 @@ export const keyPlan = (statement: {
 			? computed(node.input)
 			: node.kind === "Union" && unionArms(node.groups).some(computed)
 	}
+	const reads = new Map<RelNode, number>()
+	for (const node of [...statement.roots.keys(), ...statement.nodes.flatMap(inputsOf)]) {
+		reads.set(node, (reads.get(node) ?? 0) + 1)
+	}
+	const atRows = readPerRow(statement.nodes, (node) => reads.get(node) ?? 0)
 	const inPlace = statement.nodes.filter(
 		(node) =>
 			!computedOnce.has(node) &&
 			!statement.roots.has(node) &&
+			!atRows(node) &&
 			(node.kind === "Union" || node.kind === "Group") &&
 			outerOf(node).length === 0
 	)
