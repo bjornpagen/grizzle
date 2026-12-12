@@ -28,7 +28,8 @@ import { factRecords } from "#compiler/codec/facts.ts"
 import { parameterNormalizer, relationNormalizer } from "#compiler/codec/recordset.ts"
 import { scalarCodec } from "#compiler/codec/scalar.ts"
 import { EncodingFailure } from "#compiler/core/errors.ts"
-import { FactTally } from "#compiler/core/text.ts"
+import { compareTextsIds, FactTally } from "#compiler/core/text.ts"
+import { DigestBook } from "#compiler/scalar/values/bytes.ts"
 import { arraysEncoder, paramArrayTexts } from "#test/support/arrays.ts"
 import { failed, succeeded } from "#test/support/assert.ts"
 import { kindCodes, normalizedBy } from "#test/support/unit/codec/support.ts"
@@ -67,8 +68,10 @@ import { asDecimal } from "#test/unit/codec/values.ts"
  * or whose getter throws (factShape), NULL or undefined (nullValue), or a value its carrier refuses (that carrier's
  * fault, as the field's one admission gives it, admitValue); the refusal names the slot and the field, never the value.
  * And each field is read once, exactly where the read reaches it: a getter runs once, or never where the read stops
- * before its field. The box: every way a member is planted as a whole, crossed with every way each of its three fields
- * is planted, the member alone or after a valid one.
+ * before its field. The same rule refuses the member read alone, as a decoded row and a nested write's level read
+ * their facts one at a time (codec/recordset.ts readRow): the same fault at the same field, each getter run once where
+ * the read reaches it. The box: every way a member is planted as a whole, crossed with every way each of its three
+ * fields is planted, the member alone or after a valid one.
  */
 export const aRelationInputsMemberIsRefusedByTheFirstFaultOfItsOneReadByOneRuleEachFieldReadOnce =
 	property.exhaust(finite(plantedMembers), {
@@ -100,6 +103,23 @@ export const aRelationInputsMemberIsRefusedByTheFirstFaultOfItsOneReadByOneRuleE
 						for (const feature of plantFeaturesOf(plant, refusal, reached)) {
 							c.note(feature)
 						}
+						const one = plantedValue(plant)
+						const row = normalize.readRow(one.member)
+						for (const field of fieldsOfReading) {
+							const getter =
+								plant.fields[field] === "its value through a getter" ||
+								plant.fields[field] === "a getter that throws"
+							assert.equal(
+								one.reads[field],
+								getter && reached.has(field) ? 1 : 0,
+								`${field}'s getter runs once where the read of the member alone reaches it`
+							)
+						}
+						assert.deepEqual(
+							row.ok ? "admitted" : [row.error.fault, row.error.field],
+							refusal === undefined ? "admitted" : [refusal.fault, refusal.field],
+							"the member read alone: the rule's first fault, at its field"
+						)
 						if (refusal === undefined) {
 							assert.equal(
 								succeeded(result).count,
@@ -449,8 +469,10 @@ export const theArraysOfEveryFieldTypeCarryEachValuesCanonicalTextWhichArrayInRe
  * box of notes holding one text whose JSON literal passes the bound (`pastTheBound`, U+0001 over and over) in one field
  * or in both, beside a note of short texts, each stated once or twice, normalization admits each distinct note once,
  * in canonical order, the short note before the long one whose first field it begins, since a fact's identity holds its
- * texts and their digest and never one string of them (core/text.ts TextsId). Before IDKEY the identity was the texts'
- * JSON array as one string, and JSON.stringify threw RangeError past the bound.
+ * texts and their digest and never one string of them (core/text.ts TextsId); and each note admitted alone, as a nested
+ * write's level and a decoded row admit their facts one at a time (codec/recordset.ts admitOne), has an identity of its
+ * own, the long note's the same however often it is stated. Before IDKEY the identity was the texts' JSON array as one
+ * string, and JSON.stringify threw RangeError past the bound.
  */
 export const aRelationInputOfFactsPastTheLongestStringIsNormalizedNeverThrowing = property.exhaust(
 	pastTheBoundBox,
@@ -475,6 +497,29 @@ export const aRelationInputOfFactsPastTheLongestStringIsNormalizedNeverThrowing 
 					),
 					[false, true],
 					"the short note first, its first field the long one's prefix"
+				)
+				const normalize = relationNormalizer(notesHeading)
+				const book = new DigestBook()
+				const identities = Arr.map(
+					[long, short, { ...long }],
+					(fact) =>
+						succeeded(
+							Result.flatMap(Result.mapError(normalize.readRow(fact), normalize.place), (read) =>
+								normalize.admitOne(read, book)
+							)
+						).identity
+				)
+				const [longId, shortId, againId] = identities
+				assert.deepEqual(
+					[
+						compareTextsIds(
+							defined(longId, "the long note's"),
+							defined(shortId, "the short note's")
+						),
+						compareTextsIds(defined(longId, "the long note's"), defined(againId, "its copy's"))
+					],
+					[1, 0],
+					"each note admitted alone: the long one after the short, its copy the same"
 				)
 			}),
 		oracle: {
