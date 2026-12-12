@@ -60,6 +60,7 @@ export const shapes = [
 	"listed",
 	"sought",
 	"twice",
+	"gatedLeaf",
 	"inWrite",
 	"unequated",
 	"notIdentical",
@@ -87,7 +88,8 @@ export const folds = (shape: Shape): boolean =>
 	shape === "placeheld" ||
 	shape === "listed" ||
 	shape === "sought" ||
-	shape === "twice"
+	shape === "twice" ||
+	shape === "gatedLeaf"
 
 export type SameRowFeature = `the ${Shape} shape`
 
@@ -138,6 +140,29 @@ const listOf = (): FromItem =>
 		false
 	)
 
+/**
+ * A gate of the test (`gatedLeaf`): the existence of the call's own rows, one of its placeholder behind a fence, reading
+ * no column of the level, so PostgreSQL decides it once, a one-time filter, as qti-pie's `r.exists(<clauses>, {})`.
+ */
+const gate: Expr = exists(writtenSublink, () =>
+	operandSelect(
+		core(
+			[target(one)],
+			[
+				derived(
+					{
+						...operandSelect(core([targetAs(param(2, types.text), "p")], [], [])),
+						fence: "barrier"
+					},
+					"g",
+					false
+				)
+			],
+			[]
+		)
+	)
+)
+
 /** A match of `alias`'s `x` against the list's pattern (`listed`). */
 const matchOn = (alias: string): Expr => binary("~", col(alias, "x"), col("c", "p"))
 
@@ -176,6 +201,7 @@ const unsoughtLeafOf = (shape: Shape, extra: ReadonlyArray<Expr>): SelectCore =>
 			...(shape === "notIdentical" ? [eq(col("a", "f"), col("o", "f"))] : []),
 			...(shape === "keyed" || shape === "listed" ? [eq(col("a", "at"), col("o", "at"))] : []),
 			...(shape === "listed" ? [matchOn("a")] : []),
+			...(shape === "gatedLeaf" ? [gate] : []),
 			...extra
 		]
 	)
@@ -249,6 +275,7 @@ const testQuery = (shape: Shape): OperandSelect => {
 		case "listed":
 		case "sought":
 		case "twice":
+		case "gatedLeaf":
 		case "negatedFact":
 		case "inWrite":
 		case "unequated":
@@ -367,6 +394,8 @@ export const foldedByHand = (shape: Shape): Select => {
 				return exists(writtenSublink, () =>
 					operandSelect(core([targetAs(col("o", "id"), "id")], [listOf()], [matchOn("o"), holds]))
 				)
+			case "gatedLeaf":
+				return { kind: "case", whens: [{ when: gate, result: holds }], else: lit.bool(false) }
 			case "direct":
 			case "sought":
 			case "twice":

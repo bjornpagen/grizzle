@@ -10,7 +10,8 @@
  * UNION ALL arm beside an arm of another table, nested (a test of `a`'s own row inside `a`'s), reading a column no
  * equality ties where the equalities hold a unique key of `t`, a target reading a placeholder (its leaf folded, the
  * test kept a sub-link so the placeholder stays in the text), `a` sought at `o`'s id and kind as the binding binds it
- * (its correlation its seek's, no conjunct of its WHERE), `a` at `o`'s id and at a second item `b`'s (folded, `o.id =
+ * (its correlation its seek's, no conjunct of its WHERE), `a` beside a gate reading no column of the level (folded, the
+ * gate deciding first, CASE WHEN gate THEN test ELSE false), `a` at `o`'s id and at a second item `b`'s (folded, `o.id =
  * b.id` kept), `a` beside a call's list of patterns (its leaf folded to
  * the list alone, `o`'s own column matched against it, qti-pie's per-key `~` rule); and kept for one reason
  * each: a column of `a` no equality ties to `o`, an equality that is not identity (a float's), `a` fixed at another
@@ -66,6 +67,13 @@ export const anExistenceTestOfALevelsOwnRowIsFoldedOntoItExactlyWhereTheLawHolds
 		box: "one level's test of each shape, folded or kept for one reason each",
 		kept: [],
 		kills: [
+			{
+				file: "packages/engine/src/sql/same-row.ts",
+				original:
+					"\t\tconst where = renamed.exprs(without.from.length === 0 ? gated(kept) : kept)\n",
+				replacement: "\t\tconst where = renamed.exprs(kept)\n",
+				why: "A gated leaf folded to no stored read, its gate beside its other tests, each a one-time test of the driver's row, which PostgreSQL orders by cost: a test of the row run where the gate is false (qti-pie's filter families, MetadataFacet read at every walked key)."
+			},
 			{
 				file: "packages/engine/src/sql/same-row.ts",
 				original: "\tfor (const place of placesOf(core.from)) {\n",

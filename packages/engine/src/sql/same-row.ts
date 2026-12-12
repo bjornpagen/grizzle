@@ -16,7 +16,7 @@ import {
 	type SqlStatement,
 	statedSourceAlias
 } from "#compiler/sql/ast.ts"
-import { and, exprText, not, rewrittenInside, targetAs } from "#compiler/sql/build.ts"
+import { and, exprText, lit, not, rewrittenInside, targetAs } from "#compiler/sql/build.ts"
 import type {
 	JoinedMember,
 	JoinMember,
@@ -823,6 +823,61 @@ const foldedLeaf = (core: SelectCore, folding: Folding, reach: Reach): SelectCor
 type Reach = "existence" | "exact"
 
 /**
+ * The conjuncts of a leaf the fold leaves no stored read, each gate (`gating`) deciding before every other: `CASE WHEN
+ * <the gates> THEN <the rest> ELSE false END`, where a gate holds beside a conjunct that is not one. Over a stored read
+ * the gates were a one-time filter above the read, and the rest its filters, run only on the rows it reads, none where
+ * a gate is false; with the read folded every conjunct reads only the driver's row, so PostgreSQL makes each a
+ * one-time test of its own, ordered by its cost (createplan.c order_qual_clauses), and a correlated test may run where
+ * a gate is false: an arm of a clause kind the call sends none of read at every walked key (qti-pie's filter
+ * families, MetadataFacet scanned once a key). A CASE evaluates its THEN only where its WHEN holds
+ * (execExprInterp.c EEOP_JUMP_IF_NOT_TRUE), so the rest runs only where every gate holds, as it did beneath the read;
+ * a NULL of either is no row, as a WHERE reads it.
+ */
+const gated = (conjuncts: ReadonlyArray<Expr>): ReadonlyArray<Expr> => {
+	const gates = conjuncts.filter(gating)
+	const rest = conjuncts.filter((c) => !gating(c))
+	return isNonEmpty(gates) && isNonEmpty(rest)
+		? [
+				{
+					kind: "case",
+					whens: [{ when: and(gates), result: and(rest) }],
+					else: lit.bool(false)
+				}
+			]
+		: conjuncts
+}
+
+/**
+ * Whether a conjunct gates its level: it reads no column of any source it does not declare itself (a test of the
+ * call's own clause rows, `EXISTS (SELECT 1 FROM <clauses>)`), so PostgreSQL decides it once, a one-time filter above
+ * the level's reads, which never run where it is false (createplan.c create_gating_plan).
+ */
+const gating = (conjunct: Expr): boolean => {
+	const declared = new Set<string>()
+	const read = new Set<string>()
+	new Transform({
+		...identityHooks,
+		expr: (e) => {
+			if (e.kind === "column" && e.table !== undefined) {
+				read.add(e.table)
+			}
+			return e
+		},
+		fromSource: (source) => {
+			const alias = statedSourceAlias(source)
+			if (alias !== undefined) {
+				declared.add(alias)
+			}
+			if (source.kind === "probe") {
+				declared.add(source.inner)
+			}
+			return source
+		}
+	}).expr(conjunct)
+	return [...read].every((table) => declared.has(table))
+}
+
+/**
  * Whether a call over rows (an aggregate's or a window's) anywhere in `core` reads `alias`: the level PostgreSQL
  * evaluates an aggregate at is the lowest its arguments read (parse_agg.c check_agg_arguments), so a fold reading
  * `alias`'s columns as an outer driver's would move it to the driver's level, a sum of the leaf's rows becoming one of
@@ -918,7 +973,8 @@ const foldedAt = (
 					? { ...e, table: o.alias, column: o.expose(e.column) }
 					: e
 		})
-		const where = renamed.exprs(conditions.filter((c) => !dropped.has(c)))
+		const kept = conditions.filter((c) => !dropped.has(c))
+		const where = renamed.exprs(without.from.length === 0 ? gated(kept) : kept)
 		const rest = { ...core, from: without.from, where }
 		const folded = renamed.core(rest)
 		return folded.distinct !== false || folded.rows === "operand"
