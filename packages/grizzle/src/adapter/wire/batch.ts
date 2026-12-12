@@ -545,21 +545,23 @@ const asLogin: Principal<never, never> = {
  * The statement of `frame`'s prologue that takes its snapshot (Prologue `enter`), bound for its transaction on the
  * session sealed under `secret` by name under its installation's PlanAdvice (core/parameters.ts enterValues): the Db's
  * snapshot, the secret and the Db's claims, which the entry enters under it, the Db's role, under `pinned` alone the
- * transaction's advice, and the claims the Db's own statements read (PrologueClaims `entered`).
+ * transaction's advice, and the claims the Db's own statements read (PrologueClaims `entered`). Each value is encoded
+ * only where its installation's entry binds it: a transaction's advice is the text of every plan it may send (tens of
+ * kilobytes for a large write), which an entry under `absent` never reads.
  */
 export const enterOf = (secret: SessionSecret, frame: Frame): PreparedStatement =>
 	preparedStatement(
 		frame.prologue.enter,
-		enterValues(frame.prologue.planAdvice, {
-			snapshot: textParam(frame.prologue.snapshot),
-			secret: textParam(secret),
-			claims: textParam(frame.prologue.claims.text),
-			role: textParam(frame.prologue.role),
-			advice: textParam(frame.advice),
-			clock: textParam(clockText(frame.clock)),
-			claimSettings: frame.prologue.claims.entered.settings,
-			claimArrays: frame.prologue.claims.entered.arrays
-		})
+		enterValues<() => Param>(frame.prologue.planAdvice, {
+			snapshot: () => textParam(frame.prologue.snapshot),
+			secret: () => textParam(secret),
+			claims: () => textParam(frame.prologue.claims.text),
+			role: () => textParam(frame.prologue.role),
+			advice: () => textParam(frame.advice),
+			clock: () => textParam(clockText(frame.clock)),
+			claimSettings: () => frame.prologue.claims.entered.settings,
+			claimArrays: () => frame.prologue.claims.entered.arrays
+		}).map((value) => value())
 	)
 
 /**
