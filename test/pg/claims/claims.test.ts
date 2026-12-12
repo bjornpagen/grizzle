@@ -573,16 +573,16 @@ export const aRoleWithAScopeReadsAndWritesItsWorldEveryLawOverEveryRow = propert
 			},
 			{
 				file: "packages/engine/src/write/frontend/compile.ts",
-				original: "\t\t\tprecheckMember(stratum, unit.relation, source, unit.claims)\n",
+				original: "\t\t\tprecheckMember(stratum, unit.relation, source, unit.claims, [])\n",
 				replacement: "",
 				why: "A unit delete is held to nothing: a delete of another child's session, from raw facts or from a class's enrolment, removes it and every row nested under it where it is outsideWorld."
 			},
 			{
 				file: "packages/engine/src/write/frontend/compile.ts",
 				original:
-					'\t\t\t\t\t\t} else {\n\t\t\t\t\t\t\tprecheckMember(stratum, relation, { kind: "slot", input: slot.input }, claims)\n',
+					'\t\t\t\t\t\t} else {\n\t\t\t\t\t\t\tprecheckMember(stratum, relation, { kind: "slot", input: slot.input }, claims, stamps)\n',
 				replacement:
-					'\t\t\t\t\t\t} else if (op !== "delete") {\n\t\t\t\t\t\t\tprecheckMember(stratum, relation, { kind: "slot", input: slot.input }, claims)\n',
+					'\t\t\t\t\t\t} else if (op !== "delete") {\n\t\t\t\t\t\t\tprecheckMember(stratum, relation, { kind: "slot", input: slot.input }, claims, stamps)\n',
 				why: "A family member's delete is held to nothing: another child's item is removed where its delete is outsideWorld."
 			},
 			{

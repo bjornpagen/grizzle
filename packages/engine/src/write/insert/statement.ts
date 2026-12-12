@@ -175,8 +175,10 @@ export type Proposal = "unrepeated" | "unstored"
  *   the key (ir/law.ts Inserts).
  * - `plain`: no ON CONFLICT, one heap record and no pre-check per row: a relation under a unit, which every insertion
  *   borrows exclusively at the key before its first statement (analysis/isolation/borrows.ts), so the statement's
- *   snapshot holds every row a served writer committed there, and a range primary key, whose exclusion constraint no
- *   ON CONFLICT DO SELECT arbitrates. Its insertion withholds each request a visible row holds the key of (`unstored`),
+ *   snapshot holds every row a served writer committed there; a relation with a place, whose every insertion's key
+ *   is its stamp, one past every place its group holds once the stamp holds the group's head (physical/ddl/stamps.ts),
+ *   so no served writer's row is ever at it; and a range primary key, whose exclusion constraint no ON CONFLICT DO
+ *   SELECT arbitrates. Its insertion withholds each request a visible row holds the key of (`unstored`),
  *   so the INSERT meets there only a row a writer outside every borrow committed after the snapshot, an unseen
  *   occupant (InsertResult `unseen`). A raced relation's differing occupant is met, the request left unwritten, never
  *   judged by a CHECK its row would have broken.
@@ -185,7 +187,11 @@ export type Arbitration = "speculative" | "plain"
 
 /** How an insert statement's INSERT into `relation` meets a row no snapshot of it holds (Arbitration). */
 export const arbitrationOf = (relation: RelationInfo): Arbitration =>
-	relation.unit.length > 0 || relation.primary.kind === "range" ? "plain" : "speculative"
+	relation.unit.length > 0 ||
+	relation.primary.kind === "range" ||
+	relation.heading.some((f) => f.writing.kind === "place")
+		? "plain"
+		: "speculative"
 
 /** What an insertion into `relation` withholds (Proposal): each request a stored row holds the key of in a family owner,
  * whose rows carry counts and ends, and in a relation its INSERT arbitrates nothing of (`Arbitration` `plain`); each

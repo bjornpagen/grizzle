@@ -69,7 +69,7 @@ import {
 	type PutPayload,
 	readHeading
 } from "#compiler/write/insert/statement.ts"
-import type { OutsideProbe } from "#compiler/write/insert/unique.ts"
+import { type OutsideProbe, probesBesideStamps } from "#compiler/write/insert/unique.ts"
 
 import {
 	type ChosenAction,
@@ -540,12 +540,14 @@ const precheckOf = (action: ChosenAction): ReadonlyArray<DraftStep> =>
  */
 const checksOf = (action: ChosenAction): ReadonlyArray<DraftCheck> => factsChecks(action.info)
 
-/** The checks of facts written through `entry`, held to `claims`, of `relation` (`checksOf`): an action's, and those a
- * family statement writes (write/frontend/compile.ts MemberCheck). */
+/** The checks of facts written through `entry`, held to `claims`, of `relation`, with the fields its insert `stamps`
+ * (`checksOf`): an action's, and those a family statement writes (write/frontend/compile.ts MemberCheck). A membership
+ * probes no object a head's stamp makes fresh (insert/unique.ts probesBesideStamps). */
 const factsChecks = (facts: {
 	readonly entry: Via
 	readonly claims: ClaimsCheck
 	readonly relation: WrittenRelation
+	readonly stamps: ReadonlyArray<Stamped>
 }): ReadonlyArray<DraftCheck> => {
 	const rows = viaRows(facts.entry)
 	const claims = facts.claims
@@ -556,7 +558,11 @@ const factsChecks = (facts: {
 		case "filtered":
 			return [
 				...claimed,
-				{ kind: "membership", entry: rows.entry, probes: facts.relation.uniques.probes }
+				{
+					kind: "membership",
+					entry: rows.entry,
+					probes: probesBesideStamps(facts.relation.uniques.probes, headStamped(facts.stamps))
+				}
 			]
 	}
 }

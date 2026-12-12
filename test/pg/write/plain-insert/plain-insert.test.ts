@@ -51,9 +51,8 @@ export const anInsertIntoARelationUnderAUnitIsAPlainInsertWritingNoHeapConfirmPe
 		kills: [
 			{
 				file: "packages/engine/src/write/insert/statement.ts",
-				original:
-					'\trelation.unit.length > 0 || relation.primary.kind === "range" ? "plain" : "speculative"\n',
-				replacement: '\trelation.primary.kind === "range" ? "plain" : "speculative"\n',
+				original: "\trelation.unit.length > 0 ||\n",
+				replacement: "\tfalse ||\n",
 				why: "Every scalar-key insert speculative again, as before: ON CONFLICT DO SELECT and a HEAP_CONFIRM for every row inserted under a unit, whose borrow already holds off every served writer at the key."
 			},
 			{

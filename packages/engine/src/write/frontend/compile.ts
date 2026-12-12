@@ -838,6 +838,9 @@ export interface MemberCheck {
 	readonly source: MemberSource
 	readonly entry: Via
 	readonly claims: ClaimsCheck
+	/** The fields its family statement stamps of its facts, which its checks read no value of (schedule/plan.ts
+	 * factsChecks). */
+	readonly stamps: ReadonlyArray<Stamped>
 }
 
 /** A stratum of a write: its actions, each carrying its information, the additions it refuses outright
@@ -1601,7 +1604,7 @@ const compile = (
 				stampsOf(
 					laws.theory.instants,
 					relation,
-					{ op: "insert", writer: { kind: "family" }, computed },
+					{ op: "insert", computed },
 					factHeading(
 						relation.fields.filter(
 							(f) =>
@@ -1779,30 +1782,17 @@ const compile = (
 	 * owner of counted families alone is inserted on the plain path, its counts at 0 and its ends at their starts. */
 	const nests = (name: string): boolean =>
 		families.some((f) => f.owner.name === name && isSequence(f))
-	/** A write of `op` to `relation`, written whole or through a query entry (`target`), as what it stamps reads it
-	 * (write/frontend/instants.ts StampedWrite): an insert's rows written by the statement that writes them, its relation's
-	 * family statement where it is a family's member or nests one, its own otherwise, and an entry's precheck through a
-	 * query entry, with `computed`, the fields the call computes; a put; or a delete, removing `removes` of its place's
-	 * groups. Every writer's stamps are read through this one reading. */
+	/** A write of `op` as what it stamps reads it (write/frontend/instants.ts StampedWrite): an insert, with
+	 * `computed`, the fields the call computes; a put; or a delete, removing `removes` of its place's groups. Every
+	 * writer's stamps are read through this one reading. */
 	const stampedWriteOf = (
 		op: ActionOp["op"],
-		target: Pick<DraftEntry, "kind">,
-		relation: StoredRelationName,
 		computed: ReadonlyArray<Stamped>,
 		removes: Removal
 	): StampedWrite => {
 		switch (op) {
 			case "insert":
-				return {
-					op,
-					writer:
-						target.kind === "whole"
-							? managed(relation) || nests(relation)
-								? { kind: "family" }
-								: { kind: "own" }
-							: { kind: "entry" },
-					computed
-				}
+				return { op, computed }
 			case "put":
 				return { op }
 			case "delete":
@@ -2559,14 +2549,15 @@ const compile = (
 		stratum: StratumAt,
 		relation: WrittenRelation,
 		source: FamilySource,
-		claims: ClaimsCheck
+		claims: ClaimsCheck,
+		stamps: ReadonlyArray<Stamped>
 	): void => {
 		const held = heldClaims(claims, source)
 		if (held.kind === "claimed") {
 			memberChecks.push(
 				Object.freeze({
 					stratum,
-					check: Object.freeze({ relation, source, entry: wholeVia, claims: held })
+					check: Object.freeze({ relation, source, entry: wholeVia, claims: held, stamps })
 				})
 			)
 		}
@@ -2580,6 +2571,7 @@ const compile = (
 		readonly fill: RelNode
 		readonly slot: MemberSlot
 		readonly claims: ClaimsCheck
+		readonly stamps: ReadonlyArray<Stamped>
 	}> = []
 	const draftsByStratum = occupied.map(([stratum, { s, members }]) => {
 		const drafts: Array<Draft> = []
@@ -2879,7 +2871,7 @@ const compile = (
 									stamps: stampsOf(
 										laws.theory.instants,
 										relation,
-										stampedWriteOf(op, target, relation.name, [], removes),
+										stampedWriteOf(op, [], removes),
 										g.heading,
 										g.loc
 									),
@@ -2893,7 +2885,7 @@ const compile = (
 						const stamps = stampsOf(
 							laws.theory.instants,
 							relation,
-							stampedWriteOf(op, target, relation.name, computed, removes),
+							stampedWriteOf(op, computed, removes),
 							stated,
 							loc
 						)
@@ -2937,11 +2929,12 @@ const compile = (
 									entry: target.entry,
 									fill: mergeFill(target.entry, relation, op, slot.heading, loc),
 									slot,
-									claims
+									claims,
+									stamps
 								})
 							)
 						} else {
-							precheckMember(stratum, relation, { kind: "slot", input: slot.input }, claims)
+							precheckMember(stratum, relation, { kind: "slot", input: slot.input }, claims, stamps)
 						}
 					}
 					continue
@@ -3042,7 +3035,13 @@ const compile = (
 												write: { op: "insert", slot: slot.slot, stamps: stamps ?? [] }
 											})
 										)
-										precheckMember(stratum, relation, { kind: "slot", input: slot.input }, claims)
+										precheckMember(
+											stratum,
+											relation,
+											{ kind: "slot", input: slot.input },
+											claims,
+											stamps ?? []
+										)
 									} else {
 										draft(insert, nesting.top, { kind: "enumerated", slot }, [], loc, [])
 									}
@@ -3199,7 +3198,7 @@ const compile = (
 					stamps: stampsOf(
 						laws.theory.instants,
 						relation,
-						stampedWriteOf(act.op, entry, relation.name, computed, removes),
+						stampedWriteOf(act.op, computed, removes),
 						read.heading,
 						loc
 					),
@@ -3256,7 +3255,7 @@ const compile = (
 							kind: "described",
 							node: sourceOf(unit.reads, unit.relation.name, readHeading("delete", unit.heading))
 						}
-			precheckMember(stratum, unit.relation, source, unit.claims)
+			precheckMember(stratum, unit.relation, source, unit.claims, [])
 			const stated = keyFirst(unit.relation).filter((f) =>
 				unit.heading.some((c) => c.name === f.name)
 			)
@@ -3275,30 +3274,33 @@ const compile = (
 	 * (MemberSource `filled`), as an action through the entry reads them: checked against the entry and the role's
 	 * claims, as an action's facts are, and held by a carrier its family statement reads (schedule/plan.ts
 	 * familyStepsOf). */
-	const filledMembers = entryEdits.map(({ stratum, relation, entry, fill, slot, claims }) => {
-		const node = substitute(fill, entryRowsParam, (input) =>
-			glue.conform(glue.inputSet(slot, entry.entry), input)
-		)
-		memberChecks.push(
-			Object.freeze({
-				stratum,
-				check: Object.freeze({
-					relation,
-					source: Object.freeze({ kind: "filled", node, slot: slot.slot }),
-					entry: Object.freeze({ kind: "entry", entry }),
-					claims: heldClaims(claims, { kind: "described", node })
+	const filledMembers = entryEdits.map(
+		({ stratum, relation, entry, fill, slot, claims, stamps }) => {
+			const node = substitute(fill, entryRowsParam, (input) =>
+				glue.conform(glue.inputSet(slot, entry.entry), input)
+			)
+			memberChecks.push(
+				Object.freeze({
+					stratum,
+					check: Object.freeze({
+						relation,
+						source: Object.freeze({ kind: "filled", node, slot: slot.slot }),
+						entry: Object.freeze({ kind: "entry", entry }),
+						claims: heldClaims(claims, { kind: "described", node }),
+						stamps
+					})
 				})
-			})
-		)
-		return node
-	})
+			)
+			return node
+		}
+	)
 	/** Each insert a family statement writes from queries (`queriedEdits`), its source built after every action's: the
 	 * union of its described members at its heading, prechecked as an edit's facts are (`precheckMember`), and the fields
 	 * its facts state, in its relation's order. */
 	const describedEdits = queriedEdits.map(
 		({ stratum, relation, heading, roots, stamps, claims }) => {
 			const node = sourceOf({ kind: "described", roots }, relation.name, heading)
-			precheckMember(stratum, relation, { kind: "described", node }, claims)
+			precheckMember(stratum, relation, { kind: "described", node }, claims, stamps)
 			const stated = relation.fields.filter((f) => heading.some((c) => c.name === f.name))
 			const [first, ...rest] = stated
 			if (first === undefined) {

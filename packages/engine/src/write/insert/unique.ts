@@ -9,6 +9,7 @@ import { type Identity, identifierOf, identity } from "#compiler/core/identity.t
 import type { ConstraintName } from "#compiler/core/ids.ts"
 import * as Order from "#compiler/core/order.ts"
 import { columnReads } from "#compiler/ir/expr.ts"
+import type { HeadStamped } from "#compiler/ir/instant.ts"
 import { fieldNames, generationOf, type LawField, type RelationInfo } from "#compiler/ir/law.ts"
 import {
 	guardsOf,
@@ -99,6 +100,24 @@ export type OutsideProbe =
 export const probeParams = (probe: OutsideProbe): ReadonlyArray<LawField> => [
 	...new Set(readFields(probe.object))
 ]
+
+/**
+ * The probes of `probes` a write's facts may meet a fact outside its entry at: every one but those whose object holds a
+ * field a head stamps (ir/instant.ts HeadStamped) beside every field of that stamp's child. A stamp is above every
+ * value its head's relation holds at its child, a place one past its group's greatest and a clock past every instant
+ * stamped at its scope's key, so no stored fact, inside the entry or outside it, holds such an object at a stamped
+ * fact's values: the probe could only answer false, and the stamp is not known before the insert statement takes it.
+ */
+export const probesBesideStamps = (
+	probes: ReadonlyArray<OutsideProbe>,
+	stamps: ReadonlyArray<HeadStamped>
+): ReadonlyArray<OutsideProbe> =>
+	probes.filter((probe) => {
+		const read = new Set(probeParams(probe).map((f) => f.name))
+		return !stamps.some(
+			(s) => read.has(s.field.name) && s.stamp.child.every((c) => read.has(c.name))
+		)
+	})
 
 /** The identity a role's probe is installed and called by: a key probe by its key's fields in its witness order, a
  * unique probe by its object's installed name. */

@@ -9,9 +9,9 @@
  * - a put states every instant of its rows, a clock never (`clockStated`), and a delete states every instant
  *   (`unstated`), each from a stored instant, which only a query's term of instant's type is (check/member.ts): no host
  *   row carries an instant (frontend/compile.ts carriedOf);
- * - an insert stamps in the one statement that writes its rows (`StampingWriter`): its own, or its relation's family
- *   statement, which stamps every row of its nesting (write/family/additions.ts); never through a query entry's
- *   precheck (`stampedApart`, statements);
+ * - an insert stamps in the one statement that writes its rows: its own, through a query entry too, whose precheck
+ *   probes no key a stamp makes fresh (write/insert/unique.ts probesBesideStamps), or its relation's family statement,
+ *   which stamps every row of its nesting (write/family/additions.ts);
  * - a ChangeSet stamps each clock in one stratum (`stampedApart`, strata), and a reference it stamps beside an insert of
  *   its clock in that stratum (`clockUnstamped`). A later stratum reads the stamped rows back as stored instants. Two
  *   clocks of one scope may stamp in two strata, or two statements: each stamps rows of its own relation, which the
@@ -112,27 +112,11 @@ const refusedApart = (
 		: placeRefused(loc, relation, s.field.name, { kind: "stampedApart", apart })
 
 /**
- * The statement that writes an action's rows, and so stamps them: `own`, its insert's own statement, a part of its
- * stratum's single statement or one of its own; `family`, its relation's family statement, which writes a nesting's
- * every row, a stamped one's root among them (write/family/nesting.ts Nesting `stamps`); or `entry`, its insert's
- * statement through a query entry, whose precheck reads its rows before it, which stamps nothing.
- */
-export type StampingWriter =
-	| { readonly kind: "own" }
-	| { readonly kind: "family" }
-	| { readonly kind: "entry" }
-
-/**
- * A write as what it stamps reads it: an insert, its rows written by `writer`, with `computed`, the fields it computes
- * from the call (ir/instant.ts Computed), each its value; a put; or a delete, with what it `removes` of its relation's
- * place groups (Removal).
+ * A write as what it stamps reads it: an insert, with `computed`, the fields it computes from the call (ir/instant.ts
+ * Computed), each its value; a put; or a delete, with what it `removes` of its relation's place groups (Removal).
  */
 export type StampedWrite =
-	| {
-			readonly op: "insert"
-			readonly writer: StampingWriter
-			readonly computed: ReadonlyArray<Stamped>
-	  }
+	| { readonly op: "insert"; readonly computed: ReadonlyArray<Stamped> }
 	| { readonly op: "put" }
 	| { readonly op: "delete"; readonly removes: Removal }
 
@@ -201,10 +185,6 @@ export const stampsOf = (
 			? refused(loc, relation.name, s.field.name, { kind: "childStamped", stamped: within })
 			: placeRefused(loc, relation.name, s.field.name, { kind: "groupStamped", stamped: within })
 	}
-	const [first] = stamped
-	if (first !== undefined && write.writer.kind === "entry") {
-		return refusedApart(loc, relation.name, first, "statements")
-	}
 	return [...write.computed, ...stamped]
 }
 
@@ -246,7 +226,7 @@ export const refuseStampedStatements = (inserts: ReadonlyArray<StampingInsert>):
 }
 
 /**
- * The statement that stamps an action's rows (StampingWriter): its stratum's `own`, one statement or several, which the
+ * The statement that stamps an action's rows its stratum's `own`, one statement or several, which the
  * plan holds to one where they stamp a head (refuseStampedStatements), or its stratum's `family` statement that stamps
  * the head, which writes every member relation whose rows a nesting or an edit's slot stamps from it, a stamped
  * nesting's root among them, one statement for every head they stamp (write/frontend/compile.ts stampedTogether).
