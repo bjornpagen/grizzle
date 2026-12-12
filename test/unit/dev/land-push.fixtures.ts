@@ -51,6 +51,14 @@ const races = ["none", "lost", "conflict"] as const
 const legs = ["passes", "refuses"] as const
 
 /**
+ * What the lane's change does to a file another lane's commit changed after the change was begun, the change rebased
+ * onto that commit in jj: nothing (the change begun on main, in git alone); undoes it, restoring the file from the change
+ * as it was before the rebase, its message naming nothing; undoes it and names it in an `Undoes:` trailer; or rewrites
+ * the landed line into a new one, which undoes nothing.
+ */
+const undos = ["none", "silent", "named", "rewritten"] as const
+
+/**
  * One landing: what the commit touches, the trailer it carries, what the working tree holds beside it, whether its
  * tree typechecks, what lands on main during its checks, and what its consumer leg answers.
  */
@@ -61,6 +69,7 @@ export interface Landing {
 	readonly typing: (typeof typings)[number]
 	readonly race: (typeof races)[number]
 	readonly leg: (typeof legs)[number]
+	readonly undo: (typeof undos)[number]
 }
 
 /** The review rule's box: every pairing of what the commit touches with the trailer it carries, the tree the commit's. */
@@ -70,7 +79,8 @@ export const reviewed: FiniteSpace<Landing> = finite((source) => ({
 	tree: "commit",
 	typing: "clean",
 	race: "none",
-	leg: "passes"
+	leg: "passes",
+	undo: "none"
 }))
 
 /** The tree rule's box: every working tree, beside a commit touching only a document with no trailer. */
@@ -80,7 +90,8 @@ export const treed: FiniteSpace<Landing> = finite((source) => ({
 	tree: source.draw(element(trees)),
 	typing: "clean",
 	race: "none",
-	leg: "passes"
+	leg: "passes",
+	undo: "none"
 }))
 
 /** The typecheck rule's box: every typing (a tree that typechecks, one holding a type error, and one holding a type error
@@ -92,7 +103,8 @@ export const typed: FiniteSpace<Landing> = finite((source) => ({
 	tree: "commit",
 	typing: source.draw(element(typings)),
 	race: "none",
-	leg: "passes"
+	leg: "passes",
+	undo: "none"
 }))
 
 /** The race's box: every race, beside a commit touching only a document with no trailer, the tree the commit's, clean. */
@@ -102,7 +114,8 @@ export const raced: FiniteSpace<Landing> = finite((source) => ({
 	tree: "commit",
 	typing: "clean",
 	race: source.draw(element(races)),
-	leg: "passes"
+	leg: "passes",
+	undo: "none"
 }))
 
 /**
@@ -117,9 +130,24 @@ export const legged: FiniteSpace<Landing> = finite((source) => {
 		tree: "commit",
 		typing: "clean",
 		race: source.draw(element(["none", "lost"] as const)),
-		leg: source.draw(element(legs))
+		leg: source.draw(element(legs)),
+		undo: "none"
 	}
 })
+
+/**
+ * The undo rule's box: every undo of a landed line, beside a commit touching only a document with no Neon trailer, the
+ * tree the commit's, clean, no race.
+ */
+export const undone: FiniteSpace<Landing> = finite((source) => ({
+	touches: "docs",
+	trailer: "none",
+	tree: "commit",
+	typing: "clean",
+	race: "none",
+	leg: "passes",
+	undo: source.draw(element(undos))
+}))
 
 /**
  * The specification's verdict (CONTRIBUTING "How changes land"): a commit touching no packages/*\/src path passes the
@@ -127,7 +155,8 @@ export const legged: FiniteSpace<Landing> = finite((source) => {
  * commit lands only when it passes that rule, the working tree is the commit's, a lane's own, never the store
  * checkout its workspaces are linked to, and that tree typechecks; and its rebase onto a main that moved during the
  * checks does not conflict, a lost race landing the commit rebased and judged again; and, where the commit touches a
- * packages/*\/src path, its consumer leg passes.
+ * packages/*\/src path, its consumer leg passes; and it undoes no line another lane landed after its change was begun
+ * unless its message names that commit in an `Undoes:` trailer.
  */
 export const lands = (l: Landing): boolean =>
 	(l.touches === "docs" ||
@@ -137,7 +166,8 @@ export const lands = (l: Landing): boolean =>
 	l.tree === "commit" &&
 	l.typing === "clean" &&
 	l.race !== "conflict" &&
-	(l.touches === "docs" || l.leg === "passes")
+	(l.touches === "docs" || l.leg === "passes") &&
+	l.undo !== "silent"
 
 /**
  * The trailers the message carries, each a path relative to the research root, and the files of their slice, each
@@ -293,6 +323,42 @@ const checkerAt = (checker: keyof typeof checkers): string =>
 	written("vendor/toolchain/packages/devtools/check.sh", checkers[checker])
 
 /**
+ * The bash that makes the lane's change in jj where `undo` is not none: the change begun on main (the first commit),
+ * writing `changed` and described by `message`, then an empty change on it, so git's HEAD is the change; another lane's
+ * commit, made in a clone of hub.git, replacing docs/landed.md's line and pushed to both remotes' main; the change
+ * rebased onto it in jj; then the file undone (restored from the change as it was before the rebase), undone and named
+ * in an `Undoes:` trailer, or rewritten to a line of its own.
+ */
+const undoneLane = (
+	undo: Exclude<Landing["undo"], "none">,
+	changed: string,
+	message: string
+): ReadonlyArray<string> => [
+	"jj git init --colocate > /dev/null 2>&1",
+	"jj new main > /dev/null 2>&1",
+	`mkdir -p "$(dirname ${changed})" && echo changed > ${changed}`,
+	`jj describe -m ${quoted(message)} > /dev/null 2>&1`,
+	"jj new > /dev/null 2>&1",
+	"begun=$(jj log -r @- --no-graph -T commit_id)",
+	"git clone -q ../hub.git ../landed",
+	"echo new > ../landed/docs/landed.md",
+	"git -C ../landed commit -q -a -m Landed.",
+	"git -C ../landed push -q ../hub.git HEAD:main && git -C ../landed push -q ../origin.git HEAD:main",
+	"landed=$(git -C ../landed rev-parse HEAD)",
+	"jj git fetch --remote hub > /dev/null 2>&1",
+	"jj rebase -b @ -d main@hub > /dev/null 2>&1",
+	...(undo === "rewritten"
+		? ["echo newer > docs/landed.md", "jj squash > /dev/null 2>&1"]
+		: ['jj restore --from "$begun" --into @- docs/landed.md > /dev/null 2>&1']),
+	...(undo === "named"
+		? [
+				`jj describe -r @- -m "$(printf '%sUndoes: %s\n' ${quoted(message)} "$landed")" > /dev/null 2>&1`
+			]
+		: []),
+	'test "$(git rev-parse HEAD~1)" = "$landed"'
+]
+
+/**
  * The bash that builds `l`'s landing in the current directory, the home of the run: bare hub.git and origin.git, whose
  * main holds a first commit; work, a clone of it on main with the commit under landing on top, its message carrying the
  * trailer, and what the working tree holds beside it; racer, a clone of hub.git holding another lane's commit over the
@@ -321,6 +387,7 @@ export const setupOf = (l: Landing, tools: Tools): string => {
 			"git init -q -b main work",
 			"cd work",
 			written("test/unit/held.test.ts", "held\n"),
+			written("docs/landed.md", "old\n"),
 			written(".gitignore", "node_modules\n.turbo\n"),
 			written("turbo.json", tools.turboJson),
 			written("pnpm-workspace.yaml", "packages:\n  - packages/*\nverifyDepsBeforeRun: false\n"),
@@ -365,12 +432,16 @@ export const setupOf = (l: Landing, tools: Tools): string => {
 						`mkdir -p "$(dirname ../racer/${racing})" && echo racer > ../racer/${racing}`,
 						"git -C ../racer add -A && git -C ../racer commit -q -m Racer."
 					]),
-			`mkdir -p "$(dirname ${changed})" && echo changed > ${changed}`,
-			...(typing.errorLanding && !typing.errorFirst
-				? [written("packages/pg/type-error.ts", 'const n: number = "x"\n')]
-				: []),
-			checkerAt(typing.landing),
-			`git add -A && git commit -q -m ${quoted(message)}`,
+			...(l.undo === "none"
+				? [
+						`mkdir -p "$(dirname ${changed})" && echo changed > ${changed}`,
+						...(typing.errorLanding && !typing.errorFirst
+							? [written("packages/pg/type-error.ts", 'const n: number = "x"\n')]
+							: []),
+						checkerAt(typing.landing),
+						`git add -A && git commit -q -m ${quoted(message)}`
+					]
+				: undoneLane(l.undo, changed, message)),
 			...besides[l.tree],
 			"cd ..",
 			...Arr.map(Rec.toEntries(slice.files), ([file, text]) =>

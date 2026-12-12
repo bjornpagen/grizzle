@@ -50,7 +50,8 @@ import {
 	setupOf,
 	type Tools,
 	treed,
-	typed
+	typed,
+	undone
 } from "#test/unit/dev/land-push.fixtures.ts"
 
 /**
@@ -69,7 +70,10 @@ const gitEnv = (home: string) => ({
 	GIT_AUTHOR_NAME: "Lane",
 	GIT_AUTHOR_EMAIL: "lane@example.com",
 	GIT_COMMITTER_NAME: "Lane",
-	GIT_COMMITTER_EMAIL: "lane@example.com"
+	GIT_COMMITTER_EMAIL: "lane@example.com",
+	JJ_USER: "Lane",
+	JJ_EMAIL: "lane@example.com",
+	JJ_CONFIG: `${home}/jj-config.toml`
 })
 
 /**
@@ -122,7 +126,7 @@ const landed: Check<
 				env
 			)
 			const expected = lands(l)
-			const named = `${l.touches} with trailer ${l.trailer}, its tree ${l.tree}, typing ${l.typing}, race ${l.race}`
+			const named = `${l.touches} with trailer ${l.trailer}, its tree ${l.tree}, typing ${l.typing}, race ${l.race}, undo ${l.undo}`
 			assert.equal(
 				landing.exitCode === exitedCleanly,
 				expected,
@@ -389,6 +393,42 @@ export const landPushLandsASourceCommitOnlyWhereItsConsumerLegPasses = property.
 			original: '\t[ -z "$shaLogs" ] || scratch+=("$shaLogs")\n',
 			replacement: "",
 			why: "A passing leg's logs and generated outputs are left behind on every landing."
+		}
+	]
+})
+
+/**
+ * land-push lands no commit that silently undoes another lane's landed work: a change rebased onto a commit landed after
+ * it was begun, which then puts back what that commit replaced (restored from the change as it was before the rebase),
+ * is refused unless its message names the commit in an `Undoes:` trailer; a rewrite of the landed line into a new one
+ * undoes nothing and lands (2026-12-12: COPY-ENGINE's step 2 undid f1c178e8 and 5c900395 that way).
+ */
+export const landPushLandsNoCommitThatSilentlyUndoesALandedChange = property.exhaust(undone, {
+	box: "a change begun on main in jj, another lane's commit landed on the line it later restores, names, or rewrites, beside a commit touching only a document, landed from a throwaway repository with two bare remotes",
+	needs: { checkout: Checkout.dir },
+	situations: ["landed", "refused"] satisfies ReadonlyArray<Reached<"landed" | "refused">>,
+	check: landed,
+	oracle: { kind: "specification", name: `CONTRIBUTING "How changes land"` },
+	kept: [],
+	kills: [
+		{
+			file: "scripts/land-push.sh",
+			original: "fetched\nunreverted\nwhile :; do",
+			replacement: "fetched\nwhile :; do",
+			why: "land-push lands a commit that undoes a landed change its lane never meant to touch (2026-12-12: step 2's recovery undid f1c178e8's catch door)."
+		},
+		{
+			file: "scripts/land-push.sh",
+			original:
+				'\t\tif (cd "$work/tree" && git apply --check --unsafe-paths "$h" 2> /dev/null); then\n',
+			replacement: "\t\tif false; then\n",
+			why: "No hunk ever reads as undone, so a silent undo lands."
+		},
+		{
+			file: "scripts/land-push.sh",
+			original: '\t\t\t\tif grep -qx "$x" <<< "$stack" || grep -qx "$x" <<< "$named"; then\n',
+			replacement: '\t\t\t\tif grep -qx "$x" <<< "$stack"; then\n',
+			why: "An undo its message names is refused all the same, so a meant undo can never land."
 		}
 	]
 })

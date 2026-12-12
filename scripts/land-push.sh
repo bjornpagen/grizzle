@@ -135,6 +135,109 @@ rebased() {
 		(cd "$top" && pnpm install --frozen-lockfile --offline)
 	fi
 }
+# A rebase can undo a landed change silently: a lane that resolves a conflict by taking its own side, or restores a file
+# from its change as it was before the rebase, puts back what a commit landed since then replaced, and nothing in the
+# diff says so (2026-12-12: COPY-ENGINE's step 2, recovered onto main, undid f1c178e8's catch door in wire/session.ts
+# and deleted its tests, and 5c900395's change to share/keys.ts, in eleven files). So an undo is never silent: a commit
+# that undoes a hunk of a commit landed after the change was begun names it, one `Undoes: <commit>` trailer each, and
+# land-push refuses one that does not.
+#
+# authored <commit>: the commits the change was begun on, the parents of its oldest version in jj's evolution log, read
+# at the repository's current operation without touching the working copy; a commit jj does not know (a repository with
+# no jj, or one git made, such as land-push's own rebase) has its parents, and so nothing landed after them.
+authored() {
+	local oldest
+	if oldest=$(jj -R "$top" --ignore-working-copy --at-operation @ evolog -r "$1" --no-graph \
+		-T 'commit.parents().map(|p| p.commit_id()).join(" ") ++ "\n"' 2> /dev/null | tail -n 1) && [ -n "$oldest" ]; then
+		tr ' ' '\n' <<< "$oldest"
+	else
+		git rev-parse "$1^@"
+	fi
+}
+# undoneHunks <commit> <file> <landed>: `undoneCount`, how many hunks of <landed>'s change to <file> <commit>'s file has
+# undone: each
+# hunk applies forward again to <commit>'s version of <file>, exactly, its context unfuzzed, so <commit> holds what the
+# landed commit replaced and lacks what it put in its place. A rewrite of the landed lines into new ones is no undo. It
+# sets a variable, never prints one, and is never called as a condition, so set -e holds in it and a failure refuses the
+# landing rather than reading as no undo.
+undoneHunks() {
+	local c=$1 f=$2 x=$3 work h
+	undoneCount=0
+	mkdir -p "${XDG_CACHE_HOME:-$HOME/.cache}"
+	work=$(mktemp -d "${XDG_CACHE_HOME:-$HOME/.cache}/land-push-undone.XXXXXX")
+	scratch+=("$work")
+	mkdir -p "$work/tree/$(dirname -- "$f")"
+	git show "$c:$f" > "$work/tree/$f" 2> /dev/null || rm -f -- "$work/tree/$f"
+	git diff --no-renames --no-ext-diff "$x^" "$x" -- "$f" |
+		awk -v dir="$work" '
+			/^diff --git/ { head = $0 "\n"; inhead = 1; n = 0; next }
+			inhead && /^@@/ { inhead = 0 }
+			inhead { head = head $0 "\n"; next }
+			/^@@/ { n++; printf "%s", head > (dir "/h" n) }
+			n > 0 { print >> (dir "/h" n) }'
+	for h in "$work"/h*; do
+		[ -e "$h" ] || continue
+		if (cd "$work/tree" && git apply --check --unsafe-paths "$h" 2> /dev/null); then
+			undoneCount=$((undoneCount + 1))
+		fi
+	done
+	rm -r -- "$work"
+}
+# unrevertedSilently <commit> <stack>: sets `silent` where <commit> undoes a hunk (else leaves it), so it holds when it
+# undoes no hunk of a commit landed after its change was begun (authored)
+# that its message does not name in an `Undoes:` trailer. The candidates are the commits that last wrote a line it removes
+# (git blame of its parent over each removed range), less the lane's own (<stack>, its commits over main) and those the
+# change was begun on or after; of each, only a hunk it undoes exactly (undoneHunks) counts.
+unrevertedSilently() {
+	local c=$1 stack=$2 bases named f s n x b blamed
+	mapfile -t bases < <(authored "$c")
+	named=$(git log -1 --format='%(trailers:key=Undoes,valueonly)' "$c" | while read -r x; do
+		[ -n "$x" ] && git rev-parse --verify -q "$x^{commit}" || true
+	done)
+	declare -A after=() seen=()
+	while IFS=$'\t' read -r f s n; do
+		blamed=$(git blame --porcelain -L "$s,+$n" "$c^" -- "$f" 2> /dev/null | grep -E '^[0-9a-f]{40} ' | cut -d ' ' -f 1 | sort -u || true)
+		for x in $blamed; do
+			if [ -z "${after[$x]:-}" ]; then
+				after[$x]=yes
+				if grep -qx "$x" <<< "$stack" || grep -qx "$x" <<< "$named"; then
+					after[$x]=no
+				else
+					for b in "${bases[@]}"; do
+						if git merge-base --is-ancestor "$x" "$b"; then
+							after[$x]=no
+						fi
+					done
+				fi
+			fi
+			[ "${after[$x]}" = yes ] && [ -z "${seen[$f $x]:-}" ] || continue
+			seen[$f $x]=1
+			undoneHunks "$c" "$f" "$x"
+			if [ "$undoneCount" != 0 ]; then
+				echo "land-push: $(git rev-parse --short "$c") undoes $undoneCount hunk(s) of $(git log -1 --format='%h (%s)' "$x" | cut -c1-100) in $f, landed after its change was begun, and does not name it" >&2
+				silent=1
+			fi
+		done
+	done < <(git diff --no-renames --no-ext-diff -U0 "$c^" "$c" | awk '
+		/^diff --git/ { file = ""; next }
+		/^--- a\// { file = substr($0, 7); next }
+		/^@@/ && file != "" { split($2, a, ","); s = substr(a[1], 2); n = (a[2] == "") ? 1 : a[2]; if (n > 0) print file "\t" s "\t" n }')
+}
+# unreverted: every commit of the landing as the lane made it (landing, before any rebase of land-push's own, which
+# merges and undoes nothing) passes unrevertedSilently; a refusal names each undone hunk's file and landed commit.
+unreverted() {
+	local base stack c
+	silent=0
+	base=$(git merge-base "$tip" "$landing")
+	stack=$(git rev-list "$base..$landing")
+	for c in $stack; do
+		unrevertedSilently "$c" "$stack"
+	done
+	if [ "$silent" != 0 ]; then
+		echo "land-push: a rebase or a restore undid landed work above: put it back (jj restore --from main@origin <file>, then redo your own edit), or, if the undo is meant, add one \`Undoes: <commit>\` trailer per commit named, then retry" >&2
+		exit 1
+	fi
+}
 # judged: every commit between each remote's main and sha carries its message, holds no jj conflict side and, touching
 # packages/*/src, names its Neon review; the working tree is the commit's; and every package's typecheck, every
 # package's lint, the dead-code scan and the format check pass on it. Every remote's main is an ancestor of sha, so the
@@ -302,6 +405,8 @@ pushed() {
 	landed=1
 }
 landing=$sha
+fetched
+unreverted
 while :; do
 	fetched
 	if ! git merge-base --is-ancestor "$tip" "$sha"; then
