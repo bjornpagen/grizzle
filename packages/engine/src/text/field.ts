@@ -1,6 +1,8 @@
 import { isNonEmpty, mapNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
 import {
+	isMatchFlags,
 	isRegexFlags,
+	type MatchFlags,
 	type PatternSource,
 	type Patterns,
 	type RegexFlags
@@ -28,7 +30,7 @@ import {
 	registerTextDescriptor
 } from "#compiler/scalar/registry.ts"
 import { analyzeText, conjoined, withinBytes } from "#compiler/text/refinement.ts"
-import type { PatternField, TextField } from "#compiler/types/fields/field.ts"
+import type { PatternColumnField, PatternField, TextField } from "#compiler/types/fields/field.ts"
 import type {
 	Refused,
 	RegexFlagsValidate,
@@ -307,6 +309,28 @@ const patternDescriptor: PatternField = defineField(
 	SourceLoc("str.pattern", []),
 	bareEnv
 )
+
+/**
+ * Text.patternColumn(flags): a relation parameter's column of Text.matches patterns a call states, each a source in
+ * grizzle's grammar read under `flags` (ir/scalar.ts callPatternType), admitted row by row where the call's parameters
+ * are read and sent as the ARE of each one's IR. A field of a stored relation refuses it, and so does every operator but
+ * a match's pattern (scalar/compute/typing.ts callPatternRefused).
+ */
+export const patternColumnDescriptor = <const F extends MatchFlags>(
+	flags: F
+): PatternColumnField<F> => {
+	if (!isMatchFlags(flags)) {
+		refuse('pattern column flags "u", "su", "iu" or "isu"')
+	}
+	return defineField(
+		{ flags },
+		carrierSql.text,
+		{ kind: "callPattern", flags },
+		{ column: textColumn<string>() },
+		SourceLoc("Text.patternColumn", []),
+		bareEnv
+	)
+}
 
 interface Str {
 	readonly regex: typeof regexConstructor

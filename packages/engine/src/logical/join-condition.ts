@@ -122,3 +122,44 @@ export const conditionColumns = (
 	}
 	return [...columns]
 }
+
+/**
+ * The sides of a condition between `left` and `right` whose columns it matches as patterns: a relation parameter's
+ * Text.patternColumn read as a match's pattern (ir/expr.ts `callMatch` whose pattern operand is a column of the side).
+ */
+export const patternSidesOf = (
+	on: ReadonlyArray<ScalarExpr>,
+	left: NodeId,
+	right: NodeId
+): ReadonlySet<"left" | "right"> =>
+	new Set(
+		exprClosure(on).flatMap((e) => {
+			if (e.kind !== "op" || e.form !== "callMatch") {
+				return []
+			}
+			const pattern = e.args[1]
+			return pattern?.kind !== "column"
+				? []
+				: pattern.column.node === right
+					? (["right"] as const)
+					: pattern.column.node === left
+						? (["left"] as const)
+						: []
+		})
+	)
+
+/** The columns of `node` a condition matches as patterns (patternSidesOf), each once, in the order first matched. */
+export const patternColumnsOf = (
+	on: ReadonlyArray<ScalarExpr>,
+	node: NodeId
+): ReadonlyArray<FieldName> => [
+	...new Set(
+		exprClosure(on).flatMap((e) => {
+			if (e.kind !== "op" || e.form !== "callMatch") {
+				return []
+			}
+			const pattern = e.args[1]
+			return pattern?.kind === "column" && pattern.column.node === node ? [pattern.column.name] : []
+		})
+	)
+]

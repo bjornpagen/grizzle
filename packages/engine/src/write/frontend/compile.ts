@@ -95,7 +95,7 @@ import {
 } from "#compiler/ir/law.ts"
 import type { LogicalQuery, ParamDecl, WriteParamDecl } from "#compiler/ir/products.ts"
 import type { DeltaSide, Heading, HeadingColumn, RelNode, ValidDag } from "#compiler/ir/rel.ts"
-import { sameScalarType } from "#compiler/ir/scalar.ts"
+import { callPatternFlags, sameScalarType } from "#compiler/ir/scalar.ts"
 import { reservedSlot } from "#compiler/ir/slots.ts"
 import { type StratumAt, strataAt } from "#compiler/ir/stratum.ts"
 import type {
@@ -1240,6 +1240,16 @@ const merge = (params: Map<string, WriteParamDecl>, decl: ParamDecl, loc: Source
 			"UnsupportedOperation",
 			loc,
 			`a ChangeSet that declares no pattern parameter: ${decl.name} is a Text.patternParam, which only a read takes`
+		)
+	}
+	if (
+		decl.kind === "relation" &&
+		decl.heading.some((c) => callPatternFlags(c.type) !== undefined)
+	) {
+		refuse(
+			"UnsupportedOperation",
+			loc,
+			`a ChangeSet that declares no pattern column: relation parameter ${decl.name} holds a Text.patternColumn, which only a read takes`
 		)
 	}
 	const prior = params.get(decl.name)

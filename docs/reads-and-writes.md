@@ -111,7 +111,7 @@ PostgreSQL's scalar operators, functions and casts are typed builders of terms, 
 | `Num` | `add`, `sub`, `mul`, `div`, `mod`, `neg`, `quot`, `abs`, `sign`, `round`, `trunc`, `ceil`, `floor`, `gcd`, `lcm`, `power`, `sqrt`, `widthBucket`, `minScale`, `floatBits`, `nonzero`, `nonnegative`, `positive`, `isFinite`, `within` |
 | `Logic` | `cond`, `when`, `not`, `and`, `or`, `eq`, `ne`, `lt`, `le`, `gt`, `ge`, `between`, `in`, `least`, `greatest` |
 | `Range` | `lower`, `upper`, `width` |
-| `Text` | `charLength`, `octetLength`, `utf16Length`, `concat`, `startsWith`, `endsWith`, `contains`, `pattern`, `patternParam`, `matches`, `translate`, `lowerAscii`, `lower`, `replaceWhitespace`, `collapse`, `resolveReference`, `cutBefore`, `cutFrom`, `trim`, `replace`, `parseFloat8`, `parseNumeric` |
+| `Text` | `charLength`, `octetLength`, `utf16Length`, `concat`, `startsWith`, `endsWith`, `contains`, `pattern`, `patternParam`, `patternColumn`, `matches`, `translate`, `lowerAscii`, `lower`, `replaceWhitespace`, `collapse`, `resolveReference`, `cutBefore`, `cutFrom`, `trim`, `replace`, `parseFloat8`, `parseNumeric` |
 | `Xml` | `pattern`, `isPattern` |
 | `Crypto` | `sha256` |
 | `Distance` | `cosine` |
@@ -138,7 +138,8 @@ PostgreSQL's scalar operators, functions and casts are typed builders of terms, 
 ### Text
 
 - **`Text.matches(x, pattern)`** is PostgreSQL's `~`: whether `x` holds a match of a pattern in `str.regex`'s grammar under the flags `"u"`, anchored by `^` and `$`. The pattern is a `Text.pattern(source)`, whose source is type-checked as `str.regex` checks its own and admitted once, where it is written, inside PostgreSQL's regex compile space as a `str.regex` pattern is ([Limits](limits.md#limits)); make it once, as a module constant, and match on it anywhere. A pattern is its language: every law, check and derived relation over it is identified by the language its source spells and never by the spelling, so a source rewritten to spell the same language identifies nothing anew, and one of another language does. `float8Text`, `numericText` and `lexicalForm(T)` are grizzle's own patterns, and `.source` is a pattern's text. Or the pattern is a text term whose every value the schema holds: a closed relation's `str.pattern` field, as in `Text.matches(lexical, ValueDomain.at("pattern", domain))`, or a `Logic.cond` of such terms. A `str.pattern` field holds patterns: each value is admitted once, where the schema compiles, and the relation's constants carry each one's translation into PostgreSQL's ARE beside it, so the match reads the translation by the field's key and translates nothing as it runs. Only a closed relation's own field is a `str.pattern`, and a match reads no other text payload as a pattern. A string is no pattern, and a field, a scalar parameter or a computed text can be any pattern, and is refused as one; a pattern the call states is a `Text.patternParam` ([Pattern parameters](#pattern-parameters)). A match is also a guard: with `const digits = Text.pattern("^[0-9]+$")`, `Logic.when(Text.matches(code, digits), (code) => …, otherwise)` hands its branch the subject as text of its own patterns and the match's together, as `str.and` joins them, so nested matches prove a cast into a conjunction; over a pattern term it is a conditional. In a query, PostgreSQL's regex engine reads at most 268,435,454 bytes of `x` and a read never fails, so `x`'s bytes are proved within them by its type or by a byte guard whose branch the match stands in, `Logic.when(Num.within(Text.octetLength(x), 0, 4096), () => Text.matches(x, digits), false)`: the when is a CASE, so the match is read only where the guard holds, and its answer past the bound is the program's own, here `false`.
-- **`Text.patternParam(name, flags)`** is a pattern the call states, admitted as the read is called ([Pattern
+- **`Text.patternParam(name, flags)`** is a pattern the call states, admitted as the read is called, and
+  **`Text.patternColumn(flags)`** a relation parameter's column of them, a list of any number ([Pattern
   parameters](#pattern-parameters)).
 - **`Text.startsWith(a, b)` and `Text.endsWith(a, b)`** test a prefix and a suffix, by characters. A rule's probe that
   holds the suffix fixed, a policy's row it was written over, reads the texts that end with it by a seek: the
@@ -274,6 +275,69 @@ query(Content).rule((r) => {
   its bytes. Bind the keys the read can (a kind and a key, as above), so the scan is at most those keys' live rows. As
   any match in a query, its subject's bytes are bounded within the 268,435,454 PostgreSQL's regex engine reads, by its
   type or a guard.
+
+A read takes a list of patterns its call states, of any number, as a relation parameter whose column is
+**`Text.patternColumn(flags)`**. Each row's source is admitted exactly as a pattern parameter's is, and a refused one
+fails the read with `PatternRefused` naming its row, `filters[2].pattern`, before any SQL. The read's own structure
+decides how the rows combine, never a flag in the call: a match beside the parameter's match is ANY, the rows some
+match holds, and the negation of the rows a match fails is EVERY.
+
+```ts
+query(Content).rule((r) => {
+	const filters = r.relation("filters", { key: Key, pattern: Text.patternColumn("isu") })
+	const { test, key, value } = v(MetadataString, "m")
+	const { pattern } = v(filters, "f")
+	return r
+		.match(MetadataString, { test, key, value })
+		.match(filters, { key, pattern })
+		.where(Text.matches(value, pattern))
+		.find({ test })
+})
+```
+
+That is `metadata.orgId~a OR metadata.authorId~b`, any number of (key, pattern) rows, the call's params
+`{ filters: ReadonlyArray<{ key: string; pattern: string }> }`. An AND chain, `rawXml~a AND rawXml~b`, is the rows no
+pattern fails: an interior of the documents a pattern fails, `Logic.not(Text.matches(rawXml, pattern))`, and the read
+`r.not(failing, { id })`, which an empty list keeps whole. Over a relation a document may hold none or several values
+of a key in, as metadata, every clause holds where each clause matches some value of its key, a division by the
+clauses: number them, and the document fails where some clause matches none of its values, a document lacking the key
+among them.
+
+```ts
+const matched = query(Content).rule((r) => {
+	const clauses = r.relation("clauses", { clause: Clause, key: Key, pattern: Text.patternColumn("isu") })
+	const { test, key, value } = v(MetadataString, "m")
+	const { clause, pattern } = v(clauses, "c")
+	return r
+		.match(clauses, { clause, key, pattern })
+		.match(MetadataString, { test, key, value })
+		.where(Text.matches(value, pattern))
+		.find({ clause, test })
+})
+// failing: .match(Test, { test }).match(clauses, { clause }).where(r.not(matched.bind({ clauses }), { clause, test }))
+// the read: .match(Test, { test }).where(r.not(failing, { test }))
+```
+
+The clause's number keeps `orgId~a AND orgId~b` two clauses where their key alone would be one.
+
+- **A pattern column is read only as a match's pattern.** Its variable binds no other match (no join), no operator
+  compares it, no head delivers it and no stored relation declares one as a field: its type, a call pattern's under its
+  flags, has no equality and no reader but Text.matches. A ChangeSet declares none.
+- **A match is containment**, as `~` is: `f9f7318b-…` matches any value holding it. Anchor it, `^…$`, to read equality.
+- **Its cost is a filter per row and pattern, each pattern compiled once per call.** PostgreSQL keeps 32 compiled
+  regexes a backend (`regexp.c` `MAX_CACHED_RES`, least recently used out first), so a read that tested each row
+  against the list's patterns in turn would compile each again at every row once the list holds more than 32,
+  TimeBack's largest call holding 79. The read tests each pattern against every row it meets before the next, by the
+  shape of its statement whatever PostgreSQL plans: a match in an existence test is read with the list, in the order of
+  its patterns, driving a LATERAL subquery with an OFFSET, which PostgreSQL neither pulls up nor reorders, over the rows
+  it meets, the rows, the list and the numbers of the rows some pattern meets each held once (WITH ... MATERIALIZED);
+  a match in a join's filter is read on the joined rows in the order of their patterns, behind an OFFSET, the match
+  above the sort. Either is computed once, whole, in the statement's own WITH, wherever it is read: under
+  `r.not` or `r.exists` at any depth, an arm of an OR, a paged member's page, each reads its rows from that set by its
+  own values, never testing a pattern again. One that reads a value of an enclosing row, and so is no set apart from
+  it, is refused at compile (`UnsupportedOperation`, `patternOrder`), as is a test whose condition matches patterns of
+  both its sides. A
+  condition that matches a list's pattern beside 32 or more patterns of its own compiles them again at each row.
 
 ### Parsing text
 

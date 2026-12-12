@@ -67,6 +67,7 @@ import {
 	parseForms
 } from "#compiler/ir/proof.ts"
 import {
+	callPatternTexts,
 	type Capability,
 	type CapabilitySet,
 	type Carrier,
@@ -293,7 +294,7 @@ export const textLanguageShape: S.Shape<TextLanguage> = S.tagged<TextLanguage>()
 
 /** A text type's refinement (ir/scalar.ts TextInfo): the wildcard, or its regex reference. */
 const textInfoShape: S.Shape<TextInfo> = S.unionShape(
-	S.literalsShape(["wildcard", "pattern"]),
+	S.literalsShape(["wildcard", "pattern", ...callPatternTexts]),
 	regexRefShape
 )
 

@@ -35,7 +35,9 @@ import type { NfcProof } from "#compiler/core/text.ts"
 import type { ExprDesc, FieldDesc, LiteralDesc, PgScalarName } from "#compiler/ir/desc.ts"
 import type { Fact } from "#compiler/ir/proof.ts"
 import {
+	callPatternText,
 	baseOf,
+	capabilitySet,
 	capsOf,
 	type Carrier,
 	type ExactValueCarrier,
@@ -460,6 +462,10 @@ export const describes = (t: ScalarType, desc: FieldDesc, env: ScalarEnv, at: st
 		case "pattern":
 			assert.equal(textOf(t), "pattern", at)
 			return
+		case "callPattern":
+			assert.equal(textOf(t), callPatternText(desc.flags), at)
+			assert.deepEqual(capsOf(t), capabilitySet(["patternMatch"]), at)
+			return
 		case "closedId":
 			assert.equal(t.carrier, "code", at)
 			assert.deepEqual(rosterOf(t), envRoster(env, desc.roster), at)
@@ -577,6 +583,8 @@ export const contentOf = (desc: FieldDesc, env: ScalarEnv): Content => {
 			return { kind: "text", text: carriedText(desc.patterns, desc.language) }
 		case "pattern":
 			return { kind: "text", text: "pattern" }
+		case "callPattern":
+			return { kind: "text", text: callPatternText(desc.flags) }
 		case "closedId":
 			return { kind: "closedId", roster: envRoster(env, desc.roster) }
 		case "bit":

@@ -124,6 +124,7 @@ import type {
 	Utf8Bytes,
 	ValueLiteralOf
 } from "#compiler/types/fields/field.ts"
+import type { PatternColumnField } from "#compiler/types/fields/field.ts"
 import type { PatternValidate } from "#compiler/types/fields/regex.ts"
 import type {
 	PredicateContexts,
@@ -1592,6 +1593,14 @@ export interface TextApi {
 		name: N,
 		flags: F
 	): CallPattern<N, F>
+	/**
+	 * A relation parameter's column of Text.matches patterns a call states (r.relation's heading), each row's source in
+	 * grizzle's grammar read under `flags`, admitted where the call's parameters are read as Text.patternParam's is, a
+	 * refused row failing the read with PatternRefused. A variable bound to it is read only as a match's pattern; it is
+	 * never compared, joined, projected or stored, so a call's rows of (field, pattern) are matched by the read's own
+	 * structure: any of them by a match over the rows, every one by the negation of a stage of the rows that fail.
+	 */
+	patternColumn<const F extends MatchFlags>(flags: F): PatternColumnField<F>
 	/**
 	 * Whether the text holds a match of the pattern, PostgreSQL's `~` (textregexeq), as a str.regex refinement holds
 	 * one: the pattern is in grizzle's grammar under the flags "u", and `^` and `$` anchor it. The pattern is a Pattern,

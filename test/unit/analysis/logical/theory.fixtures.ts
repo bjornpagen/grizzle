@@ -113,6 +113,7 @@ export const carrierOf = (desc: FieldDesc): string => {
 		case "uuid":
 		case "text":
 		case "pattern":
+		case "callPattern":
 			return desc.kind
 		case "domain":
 			return carrierOf(desc.base)
@@ -161,6 +162,7 @@ const sided = (sketch: DeclaredSketch, side: string): DeclaredSketch => {
 			case "uuid":
 			case "text":
 			case "pattern":
+			case "callPattern":
 			case "vector":
 			case "search":
 				return desc
@@ -232,6 +234,7 @@ const pairedGen = (a: DeclaredSketch): Gen<readonly [Pairing, DeclaredSketch]> =
 					case "sha256":
 					case "uuid":
 					case "pattern":
+					case "callPattern":
 					case "domain":
 					case "range":
 					case "vector":

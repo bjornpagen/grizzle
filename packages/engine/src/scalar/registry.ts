@@ -78,6 +78,7 @@ import {
 	variantOnly,
 	type VariantType,
 	armFieldsHash,
+	callPatternType,
 	capabilitiesOf,
 	closedIdCapabilities,
 	variantCapabilities,
@@ -749,6 +750,8 @@ const scalarAt = (
 					text: "pattern"
 				})
 			)
+		case "callPattern":
+			return Result.ok(callPatternType(desc.flags))
 		case "text":
 			return Result.ok(
 				Object.freeze({
@@ -1036,6 +1039,8 @@ export const declaredCapabilities = (desc: FieldDesc): ReadonlyArray<DeclaredCap
 		case "text":
 		case "pattern":
 			return declaredOf(capabilitiesOf("text"))
+		case "callPattern":
+			return []
 		case "closedId":
 			return closedIdDeclared
 		case "bit":

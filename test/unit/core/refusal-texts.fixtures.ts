@@ -107,6 +107,7 @@ const termGapKinds: { readonly [K in TermGap["kind"]]: K } = {
 	closedRead: "closedRead",
 	functionCall: "functionCall",
 	storedOnly: "storedOnly",
+	callPattern: "callPattern",
 	widening: "widening",
 	conversion: "conversion",
 	noOperation: "noOperation",
@@ -485,6 +486,7 @@ const schemaKinds: { readonly [K in SchemaFault["kind"]]: K } = {
 	snapshotLevels: "snapshotLevels",
 	extendedDerived: "extendedDerived",
 	patternField: "patternField",
+	patternColumnField: "patternColumnField",
 	unlistedVariant: "unlistedVariant",
 	variantAbove: "variantAbove",
 	undeclaredRead: "undeclaredRead",
@@ -687,6 +689,17 @@ export const refusalTexts: ReadonlyArray<RefusalText> = [
 			what: { kind: "term", fault: { kind: "retype", from: "int4", to: "text" } }
 		},
 		sentence: "a retype within one base carrier: int4 is of another than text"
+	},
+	{
+		reason: {
+			kind: "capability",
+			capability: {
+				kind: "term",
+				gap: { kind: "callPattern", type: "pattern of a call under isu" }
+			}
+		},
+		sentence:
+			"a match's pattern: pattern of a call under isu is read only as Text.matches' pattern, so no operation, comparison, join, head or write reads it"
 	},
 	{
 		reason: {
@@ -4844,6 +4857,14 @@ export const refusalTexts: ReadonlyArray<RefusalText> = [
 		},
 		sentence:
 			"derived relation D declared in an extension of the schema its definition reads, schema.extend"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "schema", fault: { kind: "patternColumnField" } }
+		},
+		sentence:
+			"Text.patternColumn as a relation parameter's column (r.relation): its values are patterns a call states, which no stored, closed or variant field holds"
 	},
 	{
 		reason: { kind: "malformation", what: { kind: "schema", fault: { kind: "patternField" } } },

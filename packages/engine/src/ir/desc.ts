@@ -9,7 +9,11 @@ import {
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { TupleMap } from "@bjornpagen/grizzle-text/base/tuple-map"
 import type { WellFormedText } from "@bjornpagen/grizzle-text/decode"
-import type { MatchFlags, Patterns } from "@bjornpagen/grizzle-text/regex/parse"
+import {
+	type MatchFlags,
+	matchFlagsRoster,
+	type Patterns
+} from "@bjornpagen/grizzle-text/regex/parse"
 import { compareCodePoints } from "@bjornpagen/grizzle-text/text"
 import { allenMaskMax } from "#compiler/core/allen.ts"
 import { nominal } from "#compiler/core/brand.ts"
@@ -184,6 +188,7 @@ export type FieldDesc =
 			readonly language: TextLanguage
 	  }
 	| { readonly kind: "pattern" }
+	| { readonly kind: "callPattern"; readonly flags: MatchFlags }
 	| {
 			readonly kind: "domain"
 			readonly name: string
@@ -267,6 +272,7 @@ const unsignedKinds = [
 	"exact",
 	"computedNumeric",
 	"pattern",
+	"callPattern",
 	"bytea",
 	"refinedBytea",
 	"range",
@@ -1376,6 +1382,7 @@ export const contextFieldAdmits = (desc: FieldDesc): boolean => {
 		case "exact":
 		case "computedNumeric":
 		case "pattern":
+		case "callPattern":
 		case "bytea":
 		case "refinedBytea":
 		case "sha256":
@@ -3826,7 +3833,16 @@ const exprCases = {
 	field: S.struct({ field: name }),
 	value: S.struct({}),
 	parent: S.struct({ column: name }),
-	param: S.struct({ name, type: S.ref("a field descriptor", () => fieldDescShape) }),
+	param: S.struct({
+		name,
+		type: S.unionShape(
+			S.struct({
+				kind: S.literalsShape(["patternParam"]),
+				flags: S.literalsShape(matchFlagsRoster)
+			}),
+			S.ref("a field descriptor", () => fieldDescShape)
+		)
+	}),
 	literal: S.structWith(
 		{ value: literalDescShape },
 		{ type: S.ref("a field descriptor", () => fieldDescShape) }
@@ -4046,6 +4062,7 @@ const fieldDescBody: S.Shape<FieldDesc> = S.tagged<FieldDesc>()("kind", {
 		"a text's byte bound, the one its language enforces"
 	),
 	pattern: S.struct({}),
+	callPattern: S.struct({ flags: S.literalsShape(matchFlagsRoster) }),
 	domain: S.structStated(
 		{
 			name,
@@ -4494,6 +4511,7 @@ const countsFromZero = (desc: FieldDesc): boolean => {
 		case "sha256":
 		case "text":
 		case "pattern":
+		case "callPattern":
 		case "range":
 		case "closedId":
 		case "bit":
@@ -4703,6 +4721,7 @@ const closedFieldAdmits = (desc: FieldDesc): boolean => {
 		case "domain":
 			return desc.name !== "instant" && closedFieldAdmits(desc.base)
 		case "exact":
+		case "callPattern":
 		case "bytea":
 		case "refinedBytea":
 		case "sha256":

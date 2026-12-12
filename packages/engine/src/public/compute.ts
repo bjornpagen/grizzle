@@ -4,6 +4,7 @@ import { logicValue } from "#compiler/query/build/logic.ts"
 import { compute as C } from "#compiler/scalar/compute/builders.ts"
 import { guarded } from "#compiler/scalar/compute/term.ts"
 import type { RangeValue } from "#compiler/scalar/values/range.ts"
+import { patternColumnDescriptor } from "#compiler/text/field.ts"
 import type {
 	BytesApi,
 	CryptoApi,
@@ -167,6 +168,9 @@ export const Text: TextApi = Object.freeze<TextApi>({
 	pattern: builder<TextApi["pattern"]>("Text.pattern", [1, 1], (source) => C.pattern(source)),
 	patternParam: builder<TextApi["patternParam"]>("Text.patternParam", [2, 2], (name, flags) =>
 		C.patternParam(name, flags)
+	),
+	patternColumn: builder<TextApi["patternColumn"]>("Text.patternColumn", [1, 1], (flags) =>
+		patternColumnDescriptor(flags)
 	),
 	matches: builder<TextApi["matches"]>("Text.matches", [2, 2], (subject, pattern) =>
 		C.matches(subject, pattern)

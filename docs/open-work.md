@@ -885,6 +885,17 @@ relative to the repository root; engine paths are under `packages/engine/src/`.
   Deferred past QTI's Sunday switch by QTI-service.
 - **CALL-PATTERN-TRIGRAM.** An unanchored pattern parameter's match is a filter over the rows its read's keys reach; a
   pg_trgm index over the folded text would make it a seek. Deferred past QTI's Sunday switch.
+- **PATTERN-ROW-DOOR.** A relation parameter's pattern column binds each row's ARE as text, admitted where the call's
+  parameters are read (adapter/reader/params.ts admittedColumns) and by nothing in the array's encoder, where a pattern
+  parameter's encoder takes an AdmittedCallPattern alone (codec/scalar.ts patternEncoder). Fix: the relation
+  normalizer's column of a call pattern's type takes the admission itself, so an unadmitted source is a defect there too.
+- **PATTERN-TWO-COLUMNS.** A filter matching two pattern columns of its rows reads them in the order of both
+  (lower/conservative/filter), the second's rows grouped only within each of the first's, so the second compiles once
+  per change of the first. Fix: test each column's match over its own sorted read.
+- **PATTERN-OWN-32.** A condition that matches a list's pattern beside 32 or more patterns of its own (Text.pattern,
+  Text.patternParam) tests them all at each row, so past PostgreSQL's 32 cached regexes its own compile again at every
+  row. Fix: hoist a condition's own patterns into the list's driving set, so a call compiles each distinct pattern once
+  whatever the shape. No read of QTI-service's reaches it: its conditions hold at most a few patterns of their own.
 - **PATTERN-FLAGS-ROSTER.** `Text.pattern(source)` takes no flags, so `i` is a call's pattern's alone; one roster of
   match flags for both (`Text.pattern(source, flags)`, required) is a consumer-API change held until QTI's switch ends.
 

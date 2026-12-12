@@ -235,6 +235,13 @@ export interface TextField<out Host extends string> extends Field<Host, "text", 
  */
 export type PatternField = Field<string, "text"> & Unsigned<"pattern">
 
+/**
+ * Text.patternColumn(flags): a relation parameter's column of sources a call states, each a Text.matches pattern under
+ * the flags F (ir/scalar.ts CallPatternText), its host type the source, a string.
+ */
+export type PatternColumnField<F extends string> = Field<string, "text"> &
+	Unsigned<"callPattern"> & { readonly flags: F }
+
 /** The host type of numeric(p, s) at a scale S (scalar/values/convert.ts). */
 export type { NumericHostOf }
 

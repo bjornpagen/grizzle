@@ -32,6 +32,7 @@ import {
 	restrictedByValues,
 	rightAtRow,
 	semiJoinDriven,
+	testsPatterns,
 	valueFixings
 } from "#compiler/lower/optimize/cte-policy/index.ts"
 import {
@@ -2057,8 +2058,14 @@ export const restrictionWalk = <V>(
 				fenced
 			})
 	}
-	/** `at`'s inputs, each read at what `at` read at `equalities` keeps of it. */
+	/**
+	 * `at`'s inputs, each read at what `at` read at `equalities` keeps of it; none of a node that tests a list's patterns
+	 * (cte-policy testsPatterns), which the statement computes once, whole, and its reader reads at the restriction.
+	 */
 	const into = (at: RelNode, equalities: Equalities): void => {
+		if (testsPatterns(at)) {
+			return
+		}
 		switch (at.kind) {
 			case "ProjectSet": {
 				const input = at.input

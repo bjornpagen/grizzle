@@ -2810,6 +2810,7 @@ const hostOfDesc = (desc: FieldDesc, base: Base, ids: Ids): string => {
 		case "refinedBytea":
 			return "Uint8Array<ArrayBuffer>"
 		case "pattern":
+		case "callPattern":
 			return "string"
 		case "text":
 			return Arr.join(
@@ -6012,6 +6013,7 @@ const valueDescriptorType = (desc: FieldDesc, base: Base, ids: Ids): string => {
 		case "text":
 			return `Tx.RegexText<${hostOfDesc(desc, base, ids)}>`
 		case "pattern":
+		case "callPattern":
 			return "Fi.PatternField"
 		case "domain": {
 			if (builtinDesc(desc)) {
@@ -6068,6 +6070,7 @@ const literalType = (
 		case "uuid":
 		case "text":
 		case "pattern":
+		case "callPattern":
 		case "range":
 		case "closedId":
 		case "search":

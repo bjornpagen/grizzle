@@ -146,6 +146,8 @@ export const declaredAdmits = (desc: FieldDesc, position: Position): boolean => 
 		case "text":
 		case "pattern":
 			return admitsAt("text", position)
+		case "callPattern":
+			return false
 		case "closedId":
 			return admitsAt("code", position)
 		case "bit":

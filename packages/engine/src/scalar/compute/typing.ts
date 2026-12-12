@@ -80,6 +80,8 @@ import {
 	type VariantInfo,
 	armAt,
 	baseOf,
+	callPatternFlags,
+	callPatternType,
 	capsOf,
 	enteredType,
 	byteaRefinementOf,
@@ -435,11 +437,6 @@ type PatternPart<R extends Refs> =
 			readonly branches: ReadonlyArray<"onTrue" | "onFalse">
 	  }
 	| {
-			readonly kind: "call"
-			readonly flags: MatchFlags
-			readonly branches: ReadonlyArray<"onTrue" | "onFalse">
-	  }
-	| {
 			readonly kind: "other"
 			readonly desc: ExprDesc<Located, R>
 			readonly branches: ReadonlyArray<"onTrue" | "onFalse">
@@ -466,14 +463,11 @@ const partsUnder = <R extends Refs>(
 			]
 		case "guarded":
 			return partsUnder(desc.arg, branches)
-		case "param":
-			return isPatternTyping(desc.type)
-				? [{ kind: "call", flags: desc.type.flags, branches }]
-				: [{ kind: "other", desc, branches }]
 		case "var":
 		case "field":
 		case "value":
 		case "parent":
+		case "param":
 		case "compute":
 		case "cast":
 		case "base":
@@ -551,7 +545,14 @@ const derivedLanguages = new WeakMap<RegexCheck, Map<Derivation, Patterns>>()
  */
 const constantLanguages: {
 	readonly [T in Exclude<TextInfo, RegexRef>]: Map<Derivation, Patterns>
-} = { wildcard: new Map(), pattern: new Map() }
+} = {
+	wildcard: new Map(),
+	pattern: new Map(),
+	"call u": new Map(),
+	"call su": new Map(),
+	"call iu": new Map(),
+	"call isu": new Map()
+}
 
 /** The derived languages a text's language holds (derivedLanguages, constantLanguages). */
 const derivationsOf = (text: TextInfo): Map<Derivation, Patterns> => {
@@ -1987,12 +1988,29 @@ const patternRead = <R extends Refs>(part: PatternPart<R>, at: SourceLoc): Patte
 		}
 		case "closedAt":
 			return { kind: "closedAt", relation: part.desc.relation, field: part.desc.field, at }
-		case "call":
-			return { kind: "call", flags: part.flags, at }
 		case "other":
 			return { kind: "other", what: part.desc.kind, at }
 	}
 }
+
+/**
+ * A pattern a call states as a match's pattern reads (PatternRead `call`), by its operand's type: a pattern parameter's
+ * or a relation parameter's pattern column's (ir/scalar.ts callPatternType), whose values the read admits where its
+ * parameters are read; none for any other operand, whose parts the description states (patternReads).
+ */
+const callReads = (pattern: Typed, at: SourceLoc): ReadonlyArray<PatternRead> | undefined => {
+	const flags = callPatternFlags(pattern.nominal)
+	return flags === undefined ? undefined : [{ kind: "call", flags, at }]
+}
+
+/**
+ * A leaf read anywhere but a match's pattern: refused where it is a pattern a call states (callPatternType), which no
+ * operation, comparison, head or write reads, so its admitted ARE never leaks as text.
+ */
+const callPatternRefused = (leaf: Typed, at: SourceLoc): Typed =>
+	callPatternFlags(leaf.nominal) === undefined
+		? leaf
+		: stopGap(at, { kind: "callPattern", type: typeLabel(leaf.nominal) })
 
 class Typing<R extends Refs> {
 	readonly env: TypingEnv<R>
@@ -2434,7 +2452,7 @@ class Typing<R extends Refs> {
 		}
 		const spec = unwrap(params.pattern(param, flags, at))
 		const node = this.record({ kind: "stated", spec: leafSpec(spec) })
-		return this.settle(node, wildcardText, spec.type, undefined, [])
+		return this.settle(node, callPatternType(flags), spec.type, undefined, [])
 	}
 
 	/**
@@ -2442,7 +2460,7 @@ class Typing<R extends Refs> {
 	 * or any other term (term), whose operands an operation reads.
 	 */
 	whole(desc: ExprDesc<Located, R>, at: SourceLoc): Typed {
-		return isReference(desc) ? this.leafRead(desc, at) : this.term(desc, at)
+		return isReference(desc) ? callPatternRefused(this.leafRead(desc, at), at) : this.term(desc, at)
 	}
 
 	/**
@@ -2454,7 +2472,7 @@ class Typing<R extends Refs> {
 		const leaf = this.leafRead(desc, at)
 		return storedOnly(leaf.nominal)
 			? stopGap(at, { kind: "storedOnly", type: typeLabel(leaf.nominal) })
-			: leaf
+			: callPatternRefused(leaf, at)
 	}
 
 	/**
@@ -3117,6 +3135,12 @@ class Typing<R extends Refs> {
 		if (desc.kind === "param" && isPatternTyping(desc.type)) {
 			return this.patternParam(desc, desc.type.flags, here)
 		}
+		if (
+			isReference(desc) &&
+			callPatternFlags(unwrap(this.env.leaf(desc, here)).type) !== undefined
+		) {
+			return this.leafRead(desc, here)
+		}
 		if (desc.kind !== "cond") {
 			return this.textValue("matches", this.operand(desc, subject.nominal, "operand", here), at)
 		}
@@ -3148,7 +3172,7 @@ class Typing<R extends Refs> {
 					volatility: op.volatility
 				},
 				subject,
-				pattern: patternReads(patternDesc, patternAt),
+				pattern: callReads(pattern, patternAt) ?? patternReads(patternDesc, patternAt),
 				at,
 				patternAt
 			},

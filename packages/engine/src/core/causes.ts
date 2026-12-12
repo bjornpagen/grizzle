@@ -1954,6 +1954,9 @@ export type EmptyTextCut =
  * - `feedbackReferences`, `feedbackOutside`: several feedback references in the step of `recursive`, or one outside a
  *   subquery expression;
  * - `feedbackJoin`: an anti-join's negated side or a mark join's marked side reading the feedback (`join`);
+ * - `patternOrder`: an existence test matching a relation parameter's patterns where its order cannot hold each pattern
+ *   once (`where`): inside a sub-link, which PostgreSQL evaluates again at each outer row; with patterns on both of its
+ *   sides; or with a right side that reads its left row;
  * - `search`: `op`, no full text search operation of the catalogue (`catalogue`) or over a search document
  *   (`document`); `tsvector`: the tsvector operator `op`;
  * - `vector`: `op`, no pgvector operation of the catalogue (`catalogue`), one over `carriers` where vectors stand
@@ -2001,6 +2004,7 @@ export type LoweringGap =
 	| { readonly kind: "feedbackReferences"; readonly recursive: string }
 	| { readonly kind: "feedbackOutside"; readonly recursive: string }
 	| { readonly kind: "feedbackJoin"; readonly join: "anti" | "mark" }
+	| { readonly kind: "patternOrder"; readonly where: "sublink" | "bothSides" | "rightReadsLeft" }
 	| { readonly kind: "search"; readonly op: string; readonly over: "catalogue" | "document" }
 	| { readonly kind: "tsvector"; readonly op: string }
 	| {
@@ -2023,6 +2027,18 @@ export type LoweringGap =
 	| { readonly kind: "nativeCast"; readonly from: string; readonly to: string }
 
 /** What a lowering does not emit, as its refusal names it. */
+/** Where a pattern test's order is refused (LoweringGap `patternOrder`), as its refusal states it. */
+const patternOrderText: Readonly<
+	Record<Extract<LoweringGap, { kind: "patternOrder" }>["where"], string>
+> = {
+	sublink:
+		"it stands inside a sub-link, evaluated again at each outer row; read it at the top of its query",
+	bothSides:
+		"both of its sides hold patterns its condition matches; match each list in a test of its own",
+	rightReadsLeft:
+		"its pattern side reads its other side's row; bind the row in the pattern side's match"
+}
+
 const loweringGapText = (g: LoweringGap): string => {
 	switch (g.kind) {
 		case "pageUnion":
@@ -2077,6 +2093,8 @@ const loweringGapText = (g: LoweringGap): string => {
 			return `a feedback reference of ${g.recursive} outside a subquery expression, which PostgreSQL refuses`
 		case "feedbackJoin":
 			return `positive linear feedback: ${g.join === "anti" ? "an anti-join whose negated side" : "a mark join whose marked side"} reads the feedback`
+		case "patternOrder":
+			return `an existence test over a relation parameter's patterns read pattern by pattern, each pattern compiled once per call: ${patternOrderText[g.where]}`
 		case "search":
 			return g.over === "catalogue"
 				? `a full text search operation of the scalar catalogue; ${g.op} is not one`
@@ -2530,6 +2548,7 @@ export type TermGap =
 	  }
 	| { readonly kind: "functionCall"; readonly fn: string; readonly why: NoFunctionsWhy }
 	| { readonly kind: "storedOnly"; readonly type: string }
+	| { readonly kind: "callPattern"; readonly type: string }
 	| { readonly kind: "widening"; readonly from: string; readonly to: string }
 	| { readonly kind: "conversion"; readonly from: string; readonly to: string }
 	| { readonly kind: "noOperation"; readonly fn: string; readonly carriers: ReadonlyArray<string> }
@@ -2600,6 +2619,8 @@ const termGapText = (g: TermGap): string => {
 			return `a call of declared function ${g.fn}: ${noFunctionsWhyText[g.why]}`
 		case "storedOnly":
 			return `storage: ${g.type} is stored only, read whole as a head or a written value, so no scalar operation, rule, selection or filter reads it`
+		case "callPattern":
+			return `a match's pattern: ${g.type} is read only as Text.matches' pattern, so no operation, comparison, join, head or write reads it`
 		case "widening":
 			return `no widening of ${g.from} into ${g.to}`
 		case "conversion":
@@ -4876,6 +4897,7 @@ export type SchemaFault =
 	  }
 	| { readonly kind: "extendedDerived"; readonly relation: string }
 	| { readonly kind: "patternField" }
+	| { readonly kind: "patternColumnField" }
 	| { readonly kind: "unlistedVariant"; readonly variant: string }
 	| { readonly kind: "variantAbove"; readonly variant: string }
 	| { readonly kind: "undeclaredRead"; readonly definition: string; readonly name: string }
@@ -4994,6 +5016,8 @@ const schemaFaultText = (f: SchemaFault): string => {
 			return `derived relation ${f.relation} declared in an extension of the schema its definition reads, schema.extend`
 		case "patternField":
 			return "str.pattern as a closed relation's own field: its values are patterns admitted where the schema compiles, which only a closed relation's rows state"
+		case "patternColumnField":
+			return "Text.patternColumn as a relation parameter's column (r.relation): its values are patterns a call states, which no stored, closed or variant field holds"
 		case "unlistedVariant":
 			return `variant ${f.variant} listed in a level of the schema, as a roster is; no level lists it`
 		case "variantAbove":

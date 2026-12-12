@@ -7,8 +7,8 @@ import {
 	type NonEmptyReadonlyArray
 } from "@bjornpagen/grizzle-text/base/nonempty"
 import type { ScalarExpr } from "#compiler/ir/expr.ts"
-import type { ColumnPair, ExistenceTest, NodeOf, RelNode } from "#compiler/ir/rel.ts"
-import { pairOf } from "#compiler/logical/join-condition.ts"
+import type { ColumnPair, ExistenceTest, Heading, NodeOf, RelNode } from "#compiler/ir/rel.ts"
+import { pairOf, patternColumnsOf, patternSidesOf } from "#compiler/logical/join-condition.ts"
 import { disjuncts } from "#compiler/logical/props.ts"
 import {
 	type AmongRows,
@@ -24,6 +24,7 @@ import {
 	headingTargets,
 	type LowerContext,
 	type SublinkContext,
+	namedAtFirstUse,
 	namedMap,
 	nodeLabel,
 	noRestriction,
@@ -33,19 +34,30 @@ import {
 	withLeading
 } from "#compiler/lower/conservative/context.ts"
 import { lowerExpr } from "#compiler/lower/conservative/expr/index.ts"
-import { headingRead } from "#compiler/lower/conservative/step/index.ts"
+import { fencedRead, headingRead } from "#compiler/lower/conservative/step/index.ts"
 import type { ConservativeOptions } from "#compiler/lower/conservative/types.ts"
 import { rightAtLeft } from "#compiler/lower/optimize/cte-policy/index.ts"
 import { columnType } from "#compiler/runtime/lower/columns.ts"
-import type { Cte, Expr, FromSource, OperandSelect, Select } from "#compiler/sql/ast.ts"
+import type {
+	Cte,
+	Expr,
+	FromSource,
+	OperandSelect,
+	Select,
+	SetCore,
+	Target
+} from "#compiler/sql/ast.ts"
 import {
 	and,
+	asc,
+	call,
 	col,
 	cteRefAs,
 	type DefinedCte,
 	definedRefAs,
 	derived,
 	distinctCore,
+	eq,
 	exists,
 	keyedRead,
 	lit,
@@ -56,7 +68,9 @@ import {
 	simpleSelect,
 	target,
 	targetAs,
-	types
+	setOperation,
+	types,
+	windowOf
 } from "#compiler/sql/build.ts"
 import { withAmong } from "#compiler/sql/identity.ts"
 
@@ -109,6 +123,10 @@ export const existenceTest = (
 			kind: "feedbackJoin",
 			join: node.kind === "AntiJoin" ? "anti" : "mark"
 		})
+	}
+	const driver = patternDriver(node)
+	if (driver !== undefined) {
+		return patternMajor(cx, env, node, driver, place)
 	}
 	const at = feedback || readsWhole(cx.options.subject) ? undefined : rightAtLeft(node)
 	const holding = cx.openCtes<"left" | "right">()
@@ -201,6 +219,217 @@ export const existenceTest = (
 }
 
 /**
+ * The side of an existence test whose rows hold the patterns its condition matches, a relation parameter's
+ * Text.patternColumn read as a match's pattern (ir/expr.ts `callMatch` over a column): `left` or `right`, or none where
+ * no conjunct matches such a column. A condition matching both sides' patterns is refused (`patternOrder`
+ * `bothSides`): no order reads each list's patterns one at a time.
+ */
+const patternDriver = (node: ExistenceTest): "left" | "right" | undefined => {
+	const sides = patternSidesOf(node.on, node.left.id, node.right.id)
+	if (sides.size > 1) {
+		return refuseGap(nodeLabel(node), { kind: "patternOrder", where: "bothSides" })
+	}
+	return sides.has("right") ? "right" : sides.has("left") ? "left" : undefined
+}
+
+/**
+ * An existence test whose condition matches a relation parameter's patterns (patternDriver), read pattern by pattern,
+ * so PostgreSQL compiles each pattern once per call whatever the list's length: three sets, derived once,
+ *
+ *   WITH l AS MATERIALIZED (SELECT <left>, row_number() OVER () AS n FROM <left>),
+ *     r AS MATERIALIZED (<right>),
+ *     w AS MATERIALIZED (SELECT DISTINCT x.n FROM <the patterns' side> AS d,
+ *       LATERAL (SELECT ... FROM <the other side> AS o WHERE <condition> OFFSET 0) AS x)
+ *   SELECT l.* FROM l, w WHERE w.n = l.n                                  -- a semi-join
+ *   SELECT l.* FROM l WHERE NOT EXISTS (SELECT 1 FROM w WHERE w.n = l.n)  -- an anti-join
+ *
+ * the left side's rows numbered, each once, at the restriction a reader placed on the test (as atLeftKeys reads it);
+ * the right side whole; and W, the numbers of the left rows some right row meets under the whole condition, the side
+ * that holds the patterns read first and the other side read per row of it, apart (a LATERAL subquery with an OFFSET,
+ * which PostgreSQL neither pulls up nor reorders), so each pattern is tested against every row it meets before the
+ * next is read. PostgreSQL keeps 32 compiled regexes a backend (src/backend/utils/adt/regexp.c MAX_CACHED_RES, an LRU),
+ * and a test read row by row against a list of more than 32 compiled each again at every row: TimeBack's 79 orgId
+ * patterns over a tests list, about 7.4 µs a test where the match is 1.2. A semi-join joins its left rows to W by
+ * their numbers, each once as W's are DISTINCT; an anti-join keeps the rows W lacks, an anti join PostgreSQL reads
+ * once; a mark join is the two, each row marked true or false. A semi-join's EXISTS over W would be a subplan run per
+ * left row, each run a scan of W. The numbers are the left CTE's, fixed once it is derived, so a row's identity needs
+ * no equality of its columns.
+ *
+ * Every set is the query's own (CteHolding `query`): inside a sub-link the test would be derived again at each outer
+ * row, each pattern compiled again with it, and is refused (`patternOrder` `sublink`); an enclosing test whose right
+ * side holds this one reads it at its left side's keys, as a set (cte-policy holdsAtRow). A right side that reads its
+ * left row (ir/rel.ts SemiJoin `right`) is no set apart from it, and is refused (`rightReadsLeft`).
+ */
+const patternMajor = (
+	cx: LowerContext,
+	env: Env,
+	node: ExistenceTest,
+	driver: "left" | "right",
+	place: AtLeft
+): Select => {
+	const holding = cx.openCtes<"left" | "right" | "witness">()
+	if (holding.kind !== "query") {
+		return refuseGap(nodeLabel(node), { kind: "patternOrder", where: "sublink" })
+	}
+	if (cx.freeRefs(node.right).has(node.left.id)) {
+		return refuseGap(nodeLabel(node), { kind: "patternOrder", where: "rightReadsLeft" })
+	}
+	const table = holding.table
+	const origin = { kind: "node", node: node.id } as const
+	const leftHeading = cx.narrowing.heading(node.left)
+	const number = { ...call("row_number", []), over: windowOf([], []) }
+	const placed = env.restricted.get(node) ?? noRestriction
+	const leftCte = definedAtFirstUse(
+		cx,
+		node.left,
+		table,
+		"left",
+		"MATERIALIZED",
+		() =>
+			isNonEmpty(placed)
+				? heldAt(cx, env, node.left, placed, place, [target(number)])
+				: wholeRead(cx, env, node.left, [target(number)]),
+		["number"]
+	)
+	const numberOf = (alias: string): Expr =>
+		col(
+			alias,
+			defined(
+				leftCte.columns[leftHeading.length],
+				"the left side's CTE carries its number after its heading"
+			)
+		)
+	const rightCte = definedAtFirstUse(
+		cx,
+		node.right,
+		table,
+		"right",
+		"MATERIALIZED",
+		() => wholeRead(cx, env, node.right, []),
+		[]
+	)
+	const witness = namedAtFirstUse(
+		cx,
+		node,
+		table,
+		"witness",
+		"MATERIALIZED",
+		() => {
+			const l =
+				driver === "left"
+					? sortedRead(cx, node.left, leftCte, patternColumnsOf(node.on, node.left.id))
+					: heldRead(cx, node.left, leftCte)
+			const r =
+				driver === "right"
+					? sortedRead(cx, node.right, rightCte, patternColumnsOf(node.on, node.right.id))
+					: heldRead(cx, node.right, rightCte)
+			const condition = conditionAt(cx, env, node, l.map, r.map, node.on, noPair)
+			const [drives, read] = driver === "right" ? [r, l] : [l, r]
+			const apart = cx.relationAlias(origin)
+			const numbered = cx.supply.column(origin)
+			const met = derived(
+				fencedRead(
+					driver === "right"
+						? [targetAs(numberOf(l.alias), numbered)]
+						: [target(lit.int(1, types.integer))],
+					read.item,
+					condition,
+					[]
+				),
+				apart,
+				true
+			)
+			return operandSelect(
+				distinctCore(
+					[targetAs(driver === "right" ? col(apart, numbered) : numberOf(l.alias), numbered)],
+					[drives.item, met],
+					[]
+				)
+			)
+		},
+		["number"]
+	)
+	const read = (): {
+		readonly l: ReturnType<typeof heldRead>
+		readonly met: (alias: string) => Expr
+	} => {
+		const l = heldRead(cx, node.left, leftCte)
+		return {
+			l,
+			met: (alias) =>
+				eq(
+					col(alias, defined(witness.columns[0], "the witness CTE's one column")),
+					numberOf(l.alias)
+				)
+		}
+	}
+	/** The left rows W holds, a join of their numbers to W's, each once, as W's numbers are DISTINCT. */
+	const metRows = (mark: ReadonlyArray<Target>): SetCore => {
+		const { l, met } = read()
+		const alias = cx.relationAlias(origin)
+		return cx.setOf(
+			node,
+			marked(node, l.map, mark),
+			[l.item, definedRefAs(witness, alias)],
+			[met(alias)]
+		)
+	}
+	/** The left rows W lacks, NOT EXISTS of their numbers in it, which PostgreSQL reads as an anti join. */
+	const unmetRows = (mark: ReadonlyArray<Target>): SetCore => {
+		const { l, met } = read()
+		return cx.setOf(
+			node,
+			marked(node, l.map, mark),
+			[l.item],
+			[
+				notExists(cx.inSublink(), (inside) => {
+					const alias = inside.relationAlias(origin)
+					return simpleSelect(one, [definedRefAs(witness, alias)], [met(alias)])
+				})
+			]
+		)
+	}
+	switch (node.kind) {
+		case "SemiJoin":
+			return withLeading(select(metRows([])), table.ctes)
+		case "AntiJoin":
+			return withLeading(select(unmetRows([])), table.ctes)
+		case "MarkJoin":
+			return withLeading(
+				select(
+					setOperation("UNION", [
+						metRows([target(lit.bool(true))]),
+						unmetRows([target(lit.bool(false))])
+					])
+				),
+				table.ctes
+			)
+	}
+}
+
+/**
+ * The targets of an existence test's rows read through `left` (patternMajor): its heading's columns, a mark join's mark
+ * `mark`'s one target, which no other test's heading holds.
+ */
+const marked = (
+	node: ExistenceTest,
+	left: ColumnMap,
+	mark: ReadonlyArray<Target>
+): NonEmptyReadonlyArray<Target> =>
+	node.kind === "MarkJoin"
+		? mapNonEmpty(
+				defined(
+					isNonEmpty(node.heading) ? node.heading : undefined,
+					"a mark join's heading holds its mark"
+				),
+				(c) =>
+					c.name === node.mark
+						? defined(mark[0], "a mark join's rows carry their mark")
+						: target(columnIn(left, c.name))
+			)
+		: headingTargets(node.heading, left)
+
+/**
  * The set an existence test delivers over its left side's rows `from`, read through `left`, its test `test` and the
  * conditions `kept` beside it: a semi- or anti-join keeps the rows its test holds of, the test in its WHERE; a mark join
  * keeps every row and delivers its test as the row's mark, an EXISTS among its targets, false where no right row meets
@@ -278,8 +507,8 @@ const atLeftKeys = (
 	const leftHeading = cx.narrowing.heading(node.left)
 	const placed = env.restricted.get(node) ?? noRestriction
 	const leftRows = isNonEmpty(placed)
-		? heldAt(cx, env, node.left, placed, place)
-		: wholeRead(cx, env, node.left)
+		? heldAt(cx, env, node.left, placed, place, [])
+		: wholeRead(cx, env, node.left, [])
 	const leftCte = definedAtFirstUse(
 		cx,
 		node.left,
@@ -317,7 +546,7 @@ const atLeftKeys = (
 		() =>
 			isNonEmpty(read)
 				? perKey(cx, env, node, pairs, place, { cte: leftCte.name, keyed, key: keyColumn })
-				: heldAt(cx, env, node.right, restriction, place),
+				: heldAt(cx, env, node.right, restriction, place, []),
 		carried
 	)
 	const l = heldRead(cx, node.left, leftCte)
@@ -345,6 +574,20 @@ const atLeftKeys = (
 }
 
 /**
+ * A side's targets, its heading's columns then `carried`: the heading's own where it holds a column, and where it holds
+ * none, `carried` alone, or the one row of no column (headingTargets) where nothing is carried, so a CTE's columns are
+ * its heading's then its carried ones (definedAtFirstUse), a left side of no column numbered by its one carried column.
+ */
+const withCarried = (
+	heading: Heading,
+	map: ColumnMap,
+	carried: ReadonlyArray<Target>
+): ReadonlyArray<Target> =>
+	isNonEmpty(heading) || carried.length === 0
+		? [...headingTargets(heading, map), ...carried]
+		: carried
+
+/**
  * A side of an existence test held at its left side's keys (atLeftKeys) read at `restriction`: L at the restriction a
  * reader placed on the test, the values the level that reads it fixes its columns at (context.ts restrictsInside), and
  * R' at L's DISTINCT key tuples, each right column among L's values of its left column, so R' holds the level's values
@@ -359,7 +602,8 @@ const heldAt = (
 	env: Env,
 	node: RelNode,
 	restriction: NonEmptyReadonlyArray<ColumnEqualities[number]>,
-	place: AtLeft
+	place: AtLeft,
+	carried: ReadonlyArray<Target>
 ): OperandSelect => {
 	const placed = place(cx, node, env, restriction)
 	const rows = cx.source(node, placed.env)
@@ -373,7 +617,7 @@ const heldAt = (
 	return withLeading(
 		operandSelect(
 			withAmong(
-				keyedRead(headingTargets(heading, rows.map), [rows.item], kept.conditions),
+				keyedRead(withCarried(heading, rows.map, carried), [rows.item], kept.conditions),
 				kept.among
 			)
 		),
@@ -381,11 +625,23 @@ const heldAt = (
 	)
 }
 
-/** An existence test's left side held at its keys (atLeftKeys) where no reader restricts the test: its rows in `env`. */
-const wholeRead = (cx: LowerContext, env: Env, node: RelNode): OperandSelect => {
+/**
+ * A side of an existence test held whole where no reader restricts the test (atLeftKeys, patternMajor): its rows in
+ * `env`, each with the targets `carried` after its heading.
+ */
+const wholeRead = (
+	cx: LowerContext,
+	env: Env,
+	node: RelNode,
+	carried: ReadonlyArray<Target>
+): OperandSelect => {
 	const rows = cx.source(node, env)
 	return operandSelect(
-		keyedRead(headingTargets(cx.narrowing.heading(node), rows.map), [rows.item], [])
+		keyedRead(
+			[...headingTargets(cx.narrowing.heading(node), rows.map), ...carried],
+			[rows.item],
+			[]
+		)
 	)
 }
 
@@ -401,6 +657,36 @@ const heldRead = (
 		column: defined(cte.columns[at], "a column of a held CTE for each of its heading's")
 	}))
 	return { item: definedRefAs(cte, alias), alias, map: namedMap(alias, named) }
+}
+
+/**
+ * A CTE an existence test holds for `node` read in the order of its columns `patterns` (patternMajor's driving side),
+ * apart: `(SELECT * FROM cte ORDER BY <patterns> OFFSET 0)` under a fresh alias, its columns the CTE's by name, so the
+ * LATERAL it drives meets the rows of one pattern together, each pattern compiled once however many rows of the list
+ * hold it.
+ */
+const sortedRead = (
+	cx: LowerContext,
+	node: RelNode,
+	cte: DefinedCte,
+	patterns: ReadonlyArray<string>
+): { readonly item: FromSource; readonly alias: string; readonly map: ColumnMap } => {
+	const held = heldRead(cx, node, cte)
+	const alias = cx.relationAlias({ kind: "node", node: node.id })
+	const query: OperandSelect = {
+		...simpleSelect(
+			cte.columns.map((column) => targetAs(col(held.alias, column), column)),
+			[held.item],
+			[]
+		),
+		orderBy: patterns.map((name) => asc(columnIn(held.map, name))),
+		fence: "barrier"
+	}
+	const named = outputNames(cx.narrowing.heading(node)).map((name, at) => ({
+		name,
+		column: defined(cte.columns[at], "a column of a held CTE for each of its heading's")
+	}))
+	return { item: derived(query, alias, false), alias, map: namedMap(alias, named) }
 }
 
 /**

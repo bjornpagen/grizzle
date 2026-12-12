@@ -843,8 +843,8 @@ export const aTestHeldAtItsLeftSidesKeysHoldsItsLeftSideAtTheValuesItsReaderFixe
 				},
 				{
 					file: "packages/engine/src/lower/conservative/semi-join/exists.ts",
-					original: "\t\t? heldAt(cx, env, node.left, placed, place)\n",
-					replacement: "\t\t? wholeRead(cx, env, node.left)\n",
+					original: "\t\t? heldAt(cx, env, node.left, placed, place, [])\n",
+					replacement: "\t\t? wholeRead(cx, env, node.left, [])\n",
 					why: "A test held at its left side's keys reads its left side whole at every restriction a reader places on it: every row of A, whatever the reader fixes, and the property fails."
 				}
 			]

@@ -86,6 +86,26 @@ const boxCases: ReadonlyArray<PatternParamCase> = [
 		}
 	},
 	{
+		what: "a call that states a relation parameter of patterns, each row's source a string",
+		statement: `((): ParamArg<ParamsOf<typeof readSet>> => ({ filters: [{ pattern: "^a" }, { pattern: "b$" }] }))`,
+		verdict: admitted
+	},
+	{
+		what: "a call that states an empty relation parameter of patterns",
+		statement: `((): ParamArg<ParamsOf<typeof readSet>> => ({ filters: [] }))`,
+		verdict: admitted
+	},
+	{
+		what: "a call that states a row of a relation parameter of patterns whose source is no string",
+		statement: `((): ParamArg<ParamsOf<typeof readSet>> => ({ filters: [{ pattern: 1 }] }))`,
+		verdict: { kind: "refused", why: "a pattern column's value is its source, a string" }
+	},
+	{
+		what: "a pattern column of flags of no match",
+		statement: `Text.patternColumn("i")`,
+		verdict: { kind: "refused", why: 'a pattern column\'s flags are "u", "su", "iu" or "isu"' }
+	},
+	{
 		what: "a read over a pattern of each flags",
 		statement: readOver(`Text.patternParam("p", "isu")`),
 		verdict: admitted
@@ -112,10 +132,11 @@ const caseBlock = (c: PatternParamCase, index: number): ReadonlyArray<string> =>
 /** The program's prelude (test/support/programs/pattern-param.ts). */
 const prelude = await Effect.runPromise(preludeAt("test/support/programs/pattern-param.ts"))
 
-/** Doc(id, title), keyed by id, and the read every params cell reads. */
+/** Doc(id, title), keyed by id, and the reads every params cell reads: one over a pattern parameter, one over a relation parameter of patterns. */
 const patternParamHeader = `export const Doc = relation("Doc", { id: Id, title: str.bytes(64) }, ["id"])
 export const Docs = schema("Docs", [Doc], [])
 export const read = ${readOver('Text.patternParam("q", "isu")')}
+export const readSet = query(Docs).rule((r) => { const filters = r.relation("filters", { pattern: Text.patternColumn("isu") }); const { id, title } = v(Doc, "d"); const { pattern } = v(filters, "f"); return r.match(Doc, { id, title }).match(filters, { pattern }).where(Text.matches(title, pattern)).find({ id }) })
 `
 
 /** The program over a batch's cells, its imports read through its prelude as `entry` reaches it. */

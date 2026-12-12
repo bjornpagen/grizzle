@@ -12,7 +12,7 @@ import { patternParamProgram } from "#test/types/compute/pattern-param.ts"
 
 /** A read over a pattern its call states needs its source, a string, and the parameter is no text. */
 export const patternParam = boxAgreement(finite(word(patternParamBox)), {
-	box: "a read over Text.patternParam's params, binds passing it through under its flags, under other flags and as a string, a call stating a string and one stating none, flags of no match, the parameter compared as a text, and a read over flags isu",
+	box: "a read over Text.patternParam's params, binds passing it through under its flags, under other flags and as a string, a call stating a string and one stating none, flags of no match, the parameter compared as a text, a call stating a relation parameter of patterns, an empty one and a row of no string, a pattern column of flags of no match, and a read over flags isu",
 	situations: [],
 	notes: () => [],
 	program: patternParamProgram,
@@ -33,6 +33,12 @@ export const patternParam = boxAgreement(finite(word(patternParamBox)), {
 			original: "export interface PatternParamType<out F> {\n\treadonly language: string\n",
 			replacement: "export interface PatternParamType<out F> {\n\treadonly language: unknown\n",
 			why: "A pattern parameter's call states any value, so the read's params take a number as its source, which the engine refuses at the call; the refused cell's directive is unused."
+		},
+		{
+			file: "packages/engine/src/types/compute/compute.ts",
+			original: "\tpatternColumn<const F extends MatchFlags>(flags: F): PatternColumnField<F>\n",
+			replacement: "\tpatternColumn<const F extends string>(flags: F): PatternColumnField<F>\n",
+			why: "A pattern column takes flags of no match, which the engine refuses (callPatternText reads no such text); the refused cell's directive is unused."
 		}
 	]
 })

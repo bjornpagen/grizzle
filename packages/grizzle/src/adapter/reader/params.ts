@@ -1,3 +1,4 @@
+import type { MatchFlags } from "@bjornpagen/grizzle-text/regex/parse"
 import * as Arr from "effect/Array"
 import * as Effect from "effect/Effect"
 import * as Rec from "effect/Record"
@@ -7,9 +8,10 @@ import { readHost } from "#adapter/engine.ts"
 import { ReadFailure } from "#adapter/errors/execution.ts"
 import { CallInputRefused, PatternRefused } from "#adapter/errors/failures.ts"
 import type { HostParams } from "#adapter/reader/execution.ts"
-import type { CallerParamDecl, EncodingFailure } from "#compiler/plan/common.ts"
+import type { CallerParamDecl, EncodingFailure, EncodingPlace } from "#compiler/plan/common.ts"
 import {
 	AdmittedCallPattern,
+	callPatternFlags,
 	encodeFailure,
 	factPlace,
 	hasProperties,
@@ -128,40 +130,120 @@ const valuesAt = (
 /**
  * The parameters with each pattern parameter's source admitted under its flags (Text.patternParam), its value the
  * admission (AdmittedCallPattern), the one value its placeholder's encoder takes, so no source reaches PostgreSQL
- * unadmitted: a source the admission refuses is the read's PatternRefused, before any SQL; a value that is no string
- * is the codec's refusal, textType, and one left out nullValue, as a text parameter's are.
+ * unadmitted: a source the admission refuses is the read's PatternRefused, before any SQL and before any Stream the call
+ * holds is read; a value that is no string is the codec's refusal, textType, and one left out nullValue, as a text
+ * parameter's are.
  */
-const admittedPatterns = (
+const admittedParams = (
 	declared: ReadonlyArray<CallerParamDecl>,
 	params: ParamValues
 ): Result.Result<ParamValues, PatternRefused | EncodingFailure> => {
-	const admitted: Array<readonly [string, AdmittedCallPattern]> = []
+	const admitted: Array<readonly [string, unknown]> = []
 	for (const decl of declared) {
 		if (decl.kind !== "pattern") {
 			continue
 		}
-		const source = params[decl.name]
-		if (typeof source !== "string") {
-			return Result.fail(
-				encodeFailure(source === undefined ? "nullValue" : "textType", slotPlace(decl.name))
-			)
+		const pattern = admittedSource(decl.name, slotPlace(decl.name), decl.flags, params[decl.name])
+		if (Result.isFailure(pattern)) {
+			return Result.fail(pattern.failure)
 		}
-		const pattern = AdmittedCallPattern.admit(source, decl.flags)
-		if (!pattern.ok) {
-			return Result.fail(
-				new PatternRefused({
-					param: decl.name,
-					source,
-					flags: decl.flags,
-					refusal: pattern.error
-				})
-			)
-		}
-		admitted.push([decl.name, pattern.value])
+		admitted.push([decl.name, pattern.success])
 	}
 	return Result.succeed(
 		admitted.length === 0 ? params : { ...params, ...Rec.fromEntries(admitted) }
 	)
+}
+
+/**
+ * The parameters with each relation parameter's pattern columns admitted (Text.patternColumn, patternFacts), once its
+ * Streams are collected: each row's source under its column's flags, a refused row the read's PatternRefused naming it.
+ */
+const admittedColumns = (
+	declared: ReadonlyArray<CallerParamDecl>,
+	params: ParamValues
+): Result.Result<ParamValues, PatternRefused | EncodingFailure> => {
+	const admitted: Array<readonly [string, unknown]> = []
+	for (const decl of declared) {
+		if (decl.kind !== "relation") {
+			continue
+		}
+		const columns = Arr.flatMap(decl.heading, (c) => {
+			const flags = callPatternFlags(c.type)
+			return flags === undefined ? [] : [{ name: c.name, flags }]
+		})
+		if (!Arr.isArrayNonEmpty(columns)) {
+			continue
+		}
+		const facts = patternFacts(decl.name, columns, params[decl.name])
+		if (Result.isFailure(facts)) {
+			return Result.fail(facts.failure)
+		}
+		admitted.push([decl.name, facts.success])
+	}
+	return Result.succeed(
+		admitted.length === 0 ? params : { ...params, ...Rec.fromEntries(admitted) }
+	)
+}
+
+/**
+ * A pattern's source admitted under `flags` where `param` names it: the admission (AdmittedCallPattern), the read's
+ * PatternRefused where the admission refuses it, or the codec's refusal at `place` of a value that is no string,
+ * textType, and of none, nullValue, as a text parameter's are.
+ */
+const admittedSource = (
+	param: string,
+	place: EncodingPlace,
+	flags: MatchFlags,
+	source: unknown
+): Result.Result<AdmittedCallPattern, PatternRefused | EncodingFailure> => {
+	if (typeof source !== "string") {
+		return Result.fail(
+			encodeFailure(source === undefined || source === null ? "nullValue" : "textType", place)
+		)
+	}
+	const pattern = AdmittedCallPattern.admit(source, flags)
+	return pattern.ok
+		? Result.succeed(pattern.value)
+		: Result.fail(new PatternRefused({ param, source, flags, refusal: pattern.error }))
+}
+
+/**
+ * A relation parameter's facts with each pattern column's source admitted (Text.patternColumn), each row's value its
+ * ARE, the text the column's array carries, so the array the statement binds holds no source the read did not admit;
+ * a refused row fails the read, its place `<parameter>[<row>].<field>`, and a cell that is no string fails as any
+ * column's cell of a relation parameter does, at `<parameter>.<field>` (codec/recordset.ts placeOf). A column's value is the row's own property (ownValue), never one it inherits. A value that is no list of
+ * records is left to the relation's encoder, which refuses its shape.
+ */
+const patternFacts = (
+	name: string,
+	columns: Arr.NonEmptyReadonlyArray<{ readonly name: string; readonly flags: MatchFlags }>,
+	facts: unknown
+): Result.Result<unknown, PatternRefused | EncodingFailure> => {
+	if (!isList(facts)) {
+		return Result.succeed(facts)
+	}
+	const rows: Array<unknown> = []
+	for (const [at, fact] of facts.entries()) {
+		if (typeof fact !== "object" || fact === null || !hasProperties(fact)) {
+			rows.push(fact)
+			continue
+		}
+		const row: Record<string, unknown> = { ...fact }
+		for (const column of columns) {
+			const pattern = admittedSource(
+				`${name}[${at}].${column.name}`,
+				slotPlace(`${name}.${column.name}`),
+				column.flags,
+				ownValue(fact, column.name)
+			)
+			if (Result.isFailure(pattern)) {
+				return Result.fail(pattern.failure)
+			}
+			row[column.name] = pattern.success.are
+		}
+		rows.push(row)
+	}
+	return Result.succeed(rows)
 }
 
 /** A declared relation parameter whose value is a Stream, with its Stream. */
@@ -223,11 +305,11 @@ export const hostParams = (
 	params: unknown
 ): Effect.Effect<HostParams, ReadFailure> =>
 	Effect.suspend(() => {
-		const read = readParams(program, declared, params)
-		if (Result.isFailure(read)) {
-			return Effect.fail(new ReadFailure({ reason: read.failure }))
+		const stated = readParams(program, declared, params)
+		if (Result.isFailure(stated)) {
+			return Effect.fail(new ReadFailure({ reason: stated.failure }))
 		}
-		const given = admittedPatterns(declared, read.success)
+		const given = admittedParams(declared, stated.success)
 		if (Result.isFailure(given)) {
 			return Effect.fail(new ReadFailure({ reason: given.failure }))
 		}
@@ -236,13 +318,19 @@ export const hostParams = (
 			return Effect.fail(new ReadFailure({ reason: found.failure }))
 		}
 		const streams = found.success
-		if (streams.length === 0) {
-			return Effect.succeed(given.success)
-		}
-		return Effect.map(
-			Effect.forEach(streams, ({ decl, stream }) =>
-				Effect.map(collect(decl, stream), (facts) => [decl.name, facts] as const)
-			),
-			(collected) => ({ ...given.success, ...Rec.fromEntries(collected) })
-		)
+		const collected: Effect.Effect<ParamValues, ReadFailure> =
+			streams.length === 0
+				? Effect.succeed(given.success)
+				: Effect.map(
+						Effect.forEach(streams, ({ decl, stream }) =>
+							Effect.map(collect(decl, stream), (facts) => [decl.name, facts] as const)
+						),
+						(read) => ({ ...given.success, ...Rec.fromEntries(read) })
+					)
+		return Effect.flatMap(collected, (values) => {
+			const admitted = admittedColumns(declared, values)
+			return Result.isFailure(admitted)
+				? Effect.fail(new ReadFailure({ reason: admitted.failure }))
+				: Effect.succeed(admitted.success)
+		})
 	})

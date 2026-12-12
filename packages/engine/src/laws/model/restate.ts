@@ -255,6 +255,7 @@ const descHandled = (t: FieldDesc): Handled => {
 		case "sha256":
 		case "text":
 		case "pattern":
+		case "callPattern":
 		case "range":
 		case "vector":
 		case "search":
@@ -490,6 +491,7 @@ const restatedType = (t: FieldDesc, names: Restating): FieldDesc | undefined => 
 		case "sha256":
 		case "text":
 		case "pattern":
+		case "callPattern":
 		case "vector":
 		case "search":
 			return t

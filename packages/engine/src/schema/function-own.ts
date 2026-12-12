@@ -70,6 +70,7 @@ const signatureTakes: {
 	exact: false,
 	computedNumeric: false,
 	pattern: false,
+	callPattern: false,
 	bytea: false,
 	refinedBytea: false,
 	range: false,

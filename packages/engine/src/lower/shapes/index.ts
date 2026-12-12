@@ -30,11 +30,13 @@ import {
 	type CteTable,
 	emptyEnv,
 	type Env,
+	equalitiesOver,
 	type EvaluationHolding,
 	type EvaluationLookup,
 	freshCtes,
 	headingTargets,
 	type LowerContext,
+	noRestriction,
 	type NodeDispatch,
 	type NodeLowerer,
 	restrictedEnv,
@@ -80,7 +82,8 @@ import {
 	type CtePlan,
 	filteredRegion,
 	type SharedCte,
-	semiJoinDriven
+	semiJoinDriven,
+	testsPatterns
 } from "#compiler/lower/optimize/cte-policy/index.ts"
 import {
 	ownNumbered,
@@ -157,7 +160,9 @@ import {
 	cteRead,
 	type DefinedCte,
 	derived,
+	keyedRead,
 	keyedSet,
+	operandSelect,
 	select,
 	target,
 	rowCount
@@ -169,6 +174,7 @@ import {
 	type TextOf,
 	unprintedText
 } from "#compiler/sql/emit.ts"
+import { withAmong } from "#compiler/sql/identity.ts"
 import {
 	freshNames,
 	namedQuery,
@@ -554,7 +560,7 @@ export class ShapeState implements ShapeLog {
 
 	placement(node: RelNode): NodePlacement {
 		const shared = this.cte.ctes[node.id]
-		const decision = this.keys.atValues.has(node.id) ? undefined : shared
+		const decision = this.keys.atValues.has(node.id) && !testsPatterns(node) ? undefined : shared
 		if (decision === undefined) {
 			const keys = this.keys.inPlace.get(node)
 			return keys !== undefined && readAtKeys(node)
@@ -829,10 +835,23 @@ export const optimizedDispatch = (facts: ShapeFacts, state: ShapeLog): Dispatchi
 		 * it, which no index reads.
 		 */
 		const restricted = env.restricted.has(node)
-		if (restricted) {
+		if (restricted && !testsPatterns(node)) {
 			return restrictedRead(cx, node, env, (at, within) => inQuery(node, at, within))
 		}
 		const placement = state.placement(node)
+		/**
+		 * A node that tests a list's patterns the statement holds no CTE of (it reads an enclosing row, or a recursion's
+		 * feedback): the restriction walk stopped at it, so it is lowered free of the restriction, which its read keeps.
+		 */
+		const unheldPatterns = restricted && placement.kind !== "statement"
+		if (unheldPatterns) {
+			return keptWhole(
+				cx,
+				node,
+				inQuery(node, cx, restrictedEnv(env, new Map([[node, noRestriction]]))),
+				env
+			)
+		}
 		if (cx.readsFeedback(node)) {
 			return inQuery(node, cx, env)
 		}
@@ -858,8 +877,13 @@ export const optimizedDispatch = (facts: ShapeFacts, state: ShapeLog): Dispatchi
 						: keyed.body(node, keys, state.keyScope(statement), (at, inside) =>
 								plugIn(node, at, restrictedEnv(within, inside))
 							)
-				return cteAtFirstUse(cx, node, state.log, decision.copies, placement.materialized, () =>
-					region === undefined ? body() : state.withHeldCtes(region.id, emptyEnv, body)
+				return keptWhole(
+					cx,
+					node,
+					cteAtFirstUse(cx, node, state.log, decision.copies, placement.materialized, () =>
+						region === undefined ? body() : state.withHeldCtes(region.id, emptyEnv, body)
+					),
+					env
 				)
 			}
 			case "held": {
@@ -894,6 +918,33 @@ export const optimizedDispatch = (facts: ShapeFacts, state: ShapeLog): Dispatchi
 			: keyed.carried(driving, cx, state.keyScope(cx.atStatementRoot(dispatch)), state.carriers)
 	}
 	return { dispatch, carrying }
+}
+
+/**
+ * A read of the statement's CTE of `node` at the restriction a reader placed on it, every entry of it: a node that tests
+ * a list's patterns (cte-policy testsPatterns) is computed once, whole, in the statement's WITH, wherever it is read, a
+ * page's row or a union's arm among them, so its reader's values select its rows from the CTE and never reach its
+ * lowering, where read per row they compiled every pattern again at each; any other node reaches the CTE unrestricted.
+ */
+const keptWhole = (
+	cx: LowerContext,
+	node: RelNode,
+	query: OperandSelect,
+	env: Env
+): OperandSelect => {
+	const placed = env.restricted.get(node)
+	if (placed === undefined || placed.length === 0) {
+		return query
+	}
+	const heading = cx.narrowing.heading(node)
+	const rows = cx.wrap(query, heading, { kind: "node", node: node.id })
+	const kept = equalitiesOver(cx, heading, rows.map, placed)
+	return operandSelect(
+		withAmong(
+			keyedRead(headingTargets(heading, rows.map), [rows.item], kept.conditions),
+			kept.among
+		)
+	)
 }
 
 /**

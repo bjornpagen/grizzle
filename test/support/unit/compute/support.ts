@@ -166,6 +166,7 @@ const columnOf = (desc: FieldDesc): Column<unknown> => {
 			return plainColumns.uuid
 		case "text":
 		case "pattern":
+		case "callPattern":
 			return plainColumns.text
 		case "closedId": {
 			const roster = defined(rosterOf(scalarOfDesc(desc)), `the roster ${desc.roster}`)

@@ -6,7 +6,7 @@ import {
 	type NonEmptyReadonlyArray
 } from "@bjornpagen/grizzle-text/base/nonempty"
 import { type TextBounds, textBounds } from "@bjornpagen/grizzle-text/regex/dfa"
-import type { Patterns, PatternSource } from "@bjornpagen/grizzle-text/regex/parse"
+import type { MatchFlags, Patterns, PatternSource } from "@bjornpagen/grizzle-text/regex/parse"
 import { nominal } from "#compiler/core/brand.ts"
 import {
 	type Canonicalizable,
@@ -226,6 +226,7 @@ export const capabilities = [
 	"minMax",
 	"netContainment",
 	"ordering",
+	"patternMatch",
 	"rangeEndpoint",
 	"setAlgebra",
 	"storage",
@@ -428,7 +429,7 @@ export const regexReference = (patterns: Patterns, language: Refined<RegexCheck>
  * are every text as far as their language goes.
  */
 export const regexOf = (text: TextInfo): RegexRef | undefined =>
-	text === "wildcard" || text === "pattern" ? undefined : text
+	typeof text === "string" ? undefined : text
 
 /**
  * Whether a stored value of `t` is checked for NFC: a text, a domain's over one among them, whose language the text
@@ -525,7 +526,53 @@ export const octetsCheck = (octets: number, check: PatternCheck | undefined): Re
  * relation is read (check/closed.ts) and translated into the ARE PostgreSQL reads where the relation's constants are
  * planned (physical/ddl/constants.ts), every text as far as its language goes.
  */
-export type TextInfo = RegexRef | "wildcard" | "pattern"
+export type TextInfo = RegexRef | "wildcard" | "pattern" | CallPatternText
+
+/**
+ * The text of a pattern a call states under its flags (Text.patternColumn, a relation parameter's column of them, and
+ * Text.patternParam): its values are sources the read admits where the call's parameters are read and binds as the ARE
+ * of each one's IR, so no operator reads one but a match's pattern, and no stored field, scalar parameter or head holds
+ * one. One text per flags, so a column's flags are its type's and no column mixes two.
+ */
+export const callPatternTexts = ["call u", "call su", "call iu", "call isu"] as const
+export type CallPatternText = (typeof callPatternTexts)[number]
+
+/** The call pattern text of `flags`. */
+export const callPatternText = (flags: MatchFlags): CallPatternText => `call ${flags}`
+
+/** The flags of a call pattern text. */
+const flagsOfCallText: { readonly [T in CallPatternText]: MatchFlags } = {
+	"call u": "u",
+	"call su": "su",
+	"call iu": "iu",
+	"call isu": "isu"
+}
+
+/** Whether a text refinement is a call pattern's (CallPatternText). */
+const isCallPatternText = (text: TextInfo): text is CallPatternText =>
+	typeof text === "string" && Object.hasOwn(flagsOfCallText, text)
+
+/** The flags a type of a call pattern's text reads its sources under; none for any other type. */
+export const callPatternFlags = (t: ScalarType): MatchFlags | undefined =>
+	t.carrier === "text" && t.domain === undefined && isCallPatternText(t.text)
+		? flagsOfCallText[t.text]
+		: undefined
+
+/** The type of a call pattern's text under `flags`. */
+export const callPatternType = (flags: MatchFlags): ScalarType =>
+	Object.freeze({
+		carrier: "text",
+		caps: callPatternCapabilities,
+		domain: undefined,
+		text: callPatternText(flags)
+	})
+
+/**
+ * A call pattern's one capability, patternMatch, a match's pattern: no equality, hashing or ordering, so no join,
+ * correlation, constant comparison, grouping or order reads one (check/checker.ts comparable), and no storage, so no
+ * stored field holds one.
+ */
+const callPatternCapabilities: CapabilitySet = capabilitySet(["patternMatch"])
 
 /**
  * Whether a roster's order means something, which its declaration states: `ordered` (closed.ordered), its handles'
@@ -1941,7 +1988,9 @@ export const typeLabel = (t: ScalarType): string => {
 				? "text"
 				: t.text === "pattern"
 					? "pattern"
-					: refinementText(t.text)
+					: isCallPatternText(t.text)
+						? `pattern of a call under ${flagsOfCallText[t.text]}`
+						: refinementText(t.text)
 		}
 		case "float4":
 		case "float8":

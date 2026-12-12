@@ -38,6 +38,7 @@ export {
 	CompileError,
 	compileReasonText,
 	type EncodingFailure,
+	type EncodingPlace,
 	isCompileError,
 	malformedArtifact,
 	malformedDescription,

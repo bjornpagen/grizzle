@@ -1834,6 +1834,14 @@ export const crossings: NonEmptyReadonlyArray<Crossing> = [
 		change:
 			"lane BYTES-UTF8 gave a query the bytes a canonical base64 text names, Bytes.fromBase64, a compute function and a parse form (ir/proof.ts base64Text) the record's Descriptions widened by: members no committed record holds, since no schema before it could state one, so the record is unchanged",
 		step: unchanged
+	},
+	{
+		pin: "db8b24d59b3617724feb817a3547c7539d3c91c4",
+		from: "14:8e9f524671dcde0cf45fd3635551276a8f9d595526dabbb00a01ae8fbfb011b5",
+		to: "14:f5da21e4971b82cf30113f5c216bd6c3b0ff55434f7b8646c27e034bcb714aa1",
+		change:
+			"lane CALL-PATTERN gave a read a relation parameter of patterns its call states (Text.patternColumn), a field descriptor callPattern, its text a call pattern's under its flags and the capability patternMatch: members the record's Descriptions widened, which no committed record holds, since a pattern column is refused as a stored relation's field and is a read's relation parameter's alone, so the record is unchanged",
+		step: unchanged
 	}
 ]
 

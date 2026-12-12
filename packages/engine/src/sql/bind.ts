@@ -1276,6 +1276,12 @@ interface ExprFacts {
 	readonly free: ReadonlySet<string>
 	readonly sublinked: boolean
 	readonly volatile: boolean
+	/**
+	 * Whether it matches a column as a regex pattern (`x ~ r.c`): a relation parameter's Text.patternColumn, whose rows
+	 * its lowering orders by their patterns before it tests them (lower/conservative/filter, semi-join/exists.ts
+	 * patternMajor), so PostgreSQL compiles each pattern once.
+	 */
+	readonly patternRead: boolean
 }
 
 /** An expression's facts (ExprFacts), read by one plain walk of it and every query it holds (transform.ts visitExpr). */
@@ -1284,6 +1290,7 @@ const walkedFacts = (e: Expr): ExprFacts => {
 	const bound = new Set<string>()
 	let sublinked = false
 	let volatile = false
+	let patternRead = false
 	visitExpr(e, {
 		...inertVisitor,
 		expr: (x) => {
@@ -1293,6 +1300,7 @@ const walkedFacts = (e: Expr): ExprFacts => {
 			sublinked ||=
 				x.kind === "exists" || x.kind === "subquery" || x.kind === "array" || x.kind === "among"
 			volatile ||= x.kind === "call" && !x.star && isVolatileCall(x)
+			patternRead ||= x.kind === "binary" && x.op === "~" && x.right.kind === "column"
 		},
 		fromItem: (item) => {
 			const written = item.kind === "joins" ? undefined : writtenOf(item)
@@ -1307,7 +1315,8 @@ const walkedFacts = (e: Expr): ExprFacts => {
 		qualifiers,
 		free: new Set([...qualifiers].filter((a) => !bound.has(a))),
 		sublinked,
-		volatile
+		volatile,
+		patternRead
 	}
 }
 
@@ -1341,8 +1350,12 @@ const freeQualifiersOf = (e: Expr): ReadonlySet<string> => exprFacts(e).free
 /** Whether an expression holds a sublink. */
 const sublinked = (e: Expr): boolean => exprFacts(e).sublinked
 
-/** Whether an expression holds a sublink or a VOLATILE call, which no binding or pushed conjunct carries. */
-const opaque = (e: Expr): boolean => sublinked(e) || volatile(e)
+/**
+ * Whether an expression holds a sublink, a VOLATILE call or a match of a column as a pattern (ExprFacts `patternRead`),
+ * which no binding or pushed conjunct carries: a pattern's match stays where its lowering wrote it, on rows in the order
+ * of their patterns.
+ */
+const opaque = (e: Expr): boolean => sublinked(e) || volatile(e) || exprFacts(e).patternRead
 
 /** Columns by the alias they are columns of. */
 type ColumnsByAlias = ReadonlyMap<string, ReadonlySet<string>>

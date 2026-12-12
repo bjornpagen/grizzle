@@ -1817,6 +1817,9 @@ class Owner {
 				if (d.kind === "pattern") {
 					refuseSchema(v.loc, { kind: "patternField" })
 				}
+				if (d.kind === "callPattern") {
+					refuseSchema(v.loc, { kind: "patternColumnField" })
+				}
 				if (d.kind === "variant") {
 					this.#variantAt(d, v.level, v.loc)
 				}
@@ -1987,6 +1990,9 @@ class Owner {
 				}
 				if (d.kind === "pattern" && (entry.desc.kind !== "closedRelation" || d !== desc)) {
 					refuseSchema(locOf(field), { kind: "patternField" })
+				}
+				if (d.kind === "callPattern") {
+					refuseSchema(locOf(field), { kind: "patternColumnField" })
 				}
 				if (d.kind === "variant") {
 					this.#variantAt(d, entry.level, locOf(field))

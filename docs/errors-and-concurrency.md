@@ -380,7 +380,7 @@ fails with its `CallError`, by its `_tag`:
   bound }`, the input is past a bound of its transport (`InputTooLarge`'s `bound`, below): split it across calls; `{
   _tag: "refused", fault }`, a part of the input is no shape of its own or names no parameter of its program
   (`CallInputRefused`'s `fault`, below); `{ _tag: "pattern", param, refusal }`, a pattern parameter's source the read
-  refused (`PatternRefused`, below), `refusal` `{ kind: "construct", offset, construct }` for a construct outside
+  refused, or a pattern column's row's, its `param` the row, `filters[2].pattern` (`PatternRefused`, below), `refusal` `{ kind: "construct", offset, construct }` for a construct outside
   grizzle's grammar at its code-point offset in the source, or `{ kind: "compileSpace" }` for a pattern past
   PostgreSQL's regex compile space.
 - **`stale`**: the call ran nothing. Its `reason` is `{ _tag }`, one of: `migrating`, a migration is running or
@@ -583,8 +583,9 @@ member takes, is refused as itself and never binds nothing; `facts`, facts given
 `window`, a paged member's window that is no record of exactly an anchor and a size; `size`, a window's size that is
 no safe integer of at least 1; `anchor`, an anchor that is no start, end, or after or before with one key value per
 column of the page's order, each its column's. **`PatternRefused`** is a read's pattern parameter
-([Pattern parameters](reads-and-writes.md#pattern-parameters)) whose source the read refused where the call's parameters
-are read, before any SQL: `param` the parameter, `source` the call's text, `flags` the flags the read reads it under,
+([Pattern parameters](reads-and-writes.md#pattern-parameters)), or a row of a relation parameter's pattern column, whose
+source the read refused where the call's parameters are read, before any SQL: `param` the parameter, or the first
+refused row's column, `filters[2].pattern`, `source` the call's text, `flags` the flags the read reads it under,
 and `refusal` why, `{ kind: "diagnostic", diagnostic }`, a construct outside grizzle's grammar (its `reason`,
 `offset`, `construct` and `message`), or `{ kind: "compileSpace", measure }`, a pattern past PostgreSQL's regex compile
 space. No source PostgreSQL could refuse reaches the server, so no read meets 2201B. A source that is no string is

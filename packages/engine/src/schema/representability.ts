@@ -856,6 +856,7 @@ const integerFamily = (desc: FieldDesc): "int4" | "int8" | undefined => {
 		case "sha256":
 		case "text":
 		case "pattern":
+		case "callPattern":
 		case "range":
 		case "closedId":
 		case "bit":
@@ -972,6 +973,7 @@ export const datumBound = (desc: FieldDesc): DatumBound | undefined => {
 		case "bytea":
 		case "refinedBytea":
 		case "pattern":
+		case "callPattern":
 		case "search":
 			return undefined
 		case "text":

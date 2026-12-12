@@ -1039,6 +1039,25 @@ export const definedAtFirstUse = <K>(
 	materialized: NonNullable<Cte["materialized"]>,
 	body: () => OperandSelect,
 	carried: ReadonlyArray<string>
+): DefinedCte =>
+	namedAtFirstUse(cx, node, table, key, materialized, body, [
+		...outputNames(cx.narrowing.heading(node)),
+		...carried
+	])
+
+/**
+ * The CTE `table` holds at `key` for a set `node`'s lowering derives, defined at its first use: `body()`, its query,
+ * lowered once, one column of `cx`'s for each of `names`, its outputs in their order, `materialized` as given, entered
+ * last among `table`'s WITH entries.
+ */
+export const namedAtFirstUse = <K>(
+	cx: LowerContext,
+	node: RelNode,
+	table: CteTable<K>,
+	key: K,
+	materialized: NonNullable<Cte["materialized"]>,
+	body: () => OperandSelect,
+	names: ReadonlyArray<string>
 ): DefinedCte => {
 	const known = table.defined.get(key)
 	if (known !== undefined) {
@@ -1047,9 +1066,7 @@ export const definedAtFirstUse = <K>(
 	const origin = { kind: "node", node: node.id } as const
 	const query = body()
 	const name = cx.relationAlias(origin)
-	const columns = cx.supply.columns(
-		[...outputNames(cx.narrowing.heading(node)), ...carried].map(() => origin)
-	)
+	const columns = cx.supply.columns(names.map(() => origin))
 	table.ctes.add({ name, materialized, query: namedQuery(query, columns) })
 	const cte = definedCte(name, columns, query)
 	table.defined.set(key, cte)
