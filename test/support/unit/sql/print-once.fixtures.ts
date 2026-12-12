@@ -115,6 +115,7 @@ const built = (
 		if (keep(i)) {
 			ctes.push({
 				name: nameOf(i),
+				use: "read",
 				materialized:
 					c.kind === "materialized"
 						? "MATERIALIZED"

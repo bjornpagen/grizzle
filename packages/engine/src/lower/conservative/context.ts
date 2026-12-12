@@ -1100,7 +1100,7 @@ export const namedAtFirstUse = <K>(
 	const query = body()
 	const name = cx.relationAlias(origin)
 	const columns = cx.supply.columns(names.map(() => origin))
-	table.ctes.add({ name, materialized, query: namedQuery(query, columns) })
+	table.ctes.add({ name, materialized, use: "read", query: namedQuery(query, columns) })
 	const cte = definedCte(name, columns, query)
 	table.defined.set(key, cte)
 	return cte

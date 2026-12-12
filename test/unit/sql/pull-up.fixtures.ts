@@ -639,6 +639,7 @@ export const twiceStatementOf = (shape: TwiceShape): Select => {
 				{
 					name: "l",
 					materialized: "MATERIALIZED",
+					use: "read",
 					query: operandSelect(core([targetAs(col("v", "k"), "k")], [table("s", "u", "v")], []))
 				}
 			]

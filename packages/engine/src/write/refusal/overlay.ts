@@ -468,13 +468,14 @@ class Overlay {
 		const parts: Array<Part> = []
 		const place = (name: string, body: CteBody, materialized: Cte["materialized"]): void => {
 			if (body.kind === "select") {
-				this.#ctes.push({ name, materialized, query: structuredClone(transform.cteBody(body)) })
+				this.#ctes.push({ name, materialized, use: "read", query: structuredClone(transform.cteBody(body)) })
 				return
 			}
 			const changed = this.#changed(body, transform)
 			this.#ctes.push({
 				name,
 				materialized: "MATERIALIZED",
+				use: "read",
 				query: structuredClone(changed.returning)
 			})
 			appendAll(parts, changed.parts)
@@ -511,6 +512,7 @@ class Overlay {
 				this.#ctes.push({
 					name,
 					materialized: "MATERIALIZED",
+					use: "read",
 					query: unionOf(arms)
 				})
 				return name
@@ -541,6 +543,7 @@ class Overlay {
 			this.#ctes.push({
 				name: state,
 				materialized: "NOT MATERIALIZED",
+				use: "read",
 				query: unionOf(arms)
 			})
 			this.#state.set(key, state)

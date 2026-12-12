@@ -489,13 +489,14 @@ const overlaid = <R>(
 
 /**
  * Where a family statement draws its member relations' rows: its statement's context and CTEs, its slots' facts, and
- * the slots of the stratum that leave a group's recount to its additions (`Deferring`), with their facts.
+ * the slots of the stratum that leave a group's recount to its additions (`Deferring`), each with its facts as the
+ * reader that reads them reads them (`slots`), so no slot's facts are read where no reader reads them.
  */
 export interface DrawIn {
 	readonly w: WriteContext
 	readonly ctes: Array<Cte>
 	readonly slots: SlotReader
-	readonly deferred: ReadonlyArray<Deferring & { readonly facts: Shaped }>
+	readonly deferred: ReadonlyArray<Deferring & { readonly facts: () => Shaped }>
 }
 
 /** Member relations a family statement draws: each one's read (`Read`), its families' redraws (`Redrawn`), and, where
@@ -763,7 +764,7 @@ export const removalsSql = (
 		w,
 		ctes,
 		slots,
-		deferred: deferring.map((d) => ({ ...d, facts: slots(d.relation, d.slot) }))
+		deferred: deferring.map((d) => ({ ...d, facts: () => slots(d.relation, d.slot) }))
 	}
 	/** Each put root's rows as the stratum leaves them (`leftByPut`), by relation. */
 	const putFacts = new Map(
@@ -1292,7 +1293,7 @@ const deferringFacts = (
 	w: WriteContext,
 	member: EditedMember,
 	family: Family,
-	deferred: ReadonlyArray<Deferring & { readonly facts: Shaped }>
+	deferred: ReadonlyArray<Deferring & { readonly facts: () => Shaped }>
 ): ReadonlyArray<DeferringFacts> => {
 	const memberName = member.relation.name
 	const groupFields = [
@@ -1306,20 +1307,22 @@ const deferringFacts = (
 			if (d.relation !== family.owner.name) {
 				return []
 			}
+			const facts = d.facts()
 			const keys = mapNonEmpty(family.group, (g) =>
-				col(x, columnAt(d.facts, fieldColumnKey(g.owner)))
+				col(x, columnAt(facts, fieldColumnKey(g.owner)))
 			)
-			return [{ from: cteRefAs(d.facts.name, x), where: [], keys }]
+			return [{ from: cteRefAs(facts.name, x), where: [], keys }]
 		}
 		if (d.relation !== memberName) {
 			return []
 		}
+		const facts = d.facts()
 		const y = w.cx.supply.relation(internal("deferring stored"))
 		const keyAt = fieldsEq(
 			w,
 			member.relation.primary.fields,
 			(f) => col(y, w.names.column(memberName, f.name)),
-			(f) => col(x, columnAt(d.facts, fieldColumnKey(f)))
+			(f) => col(x, columnAt(facts, fieldColumnKey(f)))
 		)
 		const compared = d.as === "inserts" ? d.slot.heading : groupFields
 		const stored = notExists(writtenSublink, () =>
@@ -1328,12 +1331,12 @@ const deferringFacts = (
 				[tableAs(w, memberName, y)],
 				[
 					keyAt,
-					...keyedAmong(w, memberName, y, d.facts.name, shapedHeld(member.relation, d.facts)),
+					...keyedAmong(w, memberName, y, facts.name, shapedHeld(member.relation, facts)),
 					...compared.map((field) =>
 						typedEq(
 							field.type,
 							col(y, w.names.column(memberName, field.name)),
-							col(x, columnAt(d.facts, fieldColumnKey(field))),
+							col(x, columnAt(facts, fieldColumnKey(field))),
 							w.names
 						)
 					)
@@ -1341,9 +1344,9 @@ const deferringFacts = (
 			)
 		)
 		const keys = mapNonEmpty(family.group, (g) =>
-			col(x, columnAt(d.facts, fieldColumnKey(g.member)))
+			col(x, columnAt(facts, fieldColumnKey(g.member)))
 		)
-		return [{ from: cteRefAs(d.facts.name, x), where: [stored], keys }]
+		return [{ from: cteRefAs(facts.name, x), where: [stored], keys }]
 	})
 }
 
@@ -1380,7 +1383,7 @@ const redraw = (
 	drawnColumns: ReadonlyArray<FillColumn>,
 	start: GroupStart,
 	inputs: ReadonlyArray<LawField>,
-	deferred: ReadonlyArray<Deferring & { readonly facts: Shaped }>,
+	deferred: ReadonlyArray<Deferring & { readonly facts: () => Shaped }>,
 	rootFacts: ReadonlyMap<string, Shaped>
 ): ReadonlyArray<Redrawn> => {
 	const member = read.member

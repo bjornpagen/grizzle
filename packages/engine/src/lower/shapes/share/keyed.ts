@@ -557,7 +557,7 @@ export class KeyedLowering {
 		const query = operandSelect(keyedRead(targets, [rows.item, ...carried.map((a) => a.item)], []))
 		const name = cx.relationAlias(origin)
 		const columns = cx.supply.columns(targets.map(() => origin))
-		scope.ctes.add({ name, materialized: "MATERIALIZED", query: namedQuery(query, columns) })
+		scope.ctes.add({ name, materialized: "MATERIALIZED", use: "read", query: namedQuery(query, columns) })
 		const cte = definedCte(name, columns, query)
 		carriers.set(driving, { kind: "defined", cte })
 		return cte
@@ -694,7 +694,7 @@ export class KeyedLowering {
 		)
 		const name = cx.relationAlias(origin)
 		const columns = cx.supply.columns(keys.columns.map(() => origin))
-		scope.ctes.add({ name, materialized: "MATERIALIZED", query: namedQuery(query, columns) })
+		scope.ctes.add({ name, materialized: "MATERIALIZED", use: "read", query: namedQuery(query, columns) })
 		return { name, columns, rows: "set" }
 	}
 

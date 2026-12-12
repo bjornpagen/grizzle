@@ -363,6 +363,7 @@ const guardedPut = (
 	const verdictCte: Cte = {
 		name: rv,
 		materialized: "MATERIALIZED",
+		use: "read",
 		query: select(verdicts)
 	}
 	const guarded = refusalGuard(w.cx, { schema: w.names.schema, verdicts: rv, arms: arms(rv) })
@@ -1152,6 +1153,7 @@ export const buildHeldCheck = (
 		const verdicts: Cte = {
 			name: rv,
 			materialized: "MATERIALIZED",
+			use: "read",
 			query: simpleSelect(
 				[
 					...pk.map((f) => targetAs(inCol(f), keys.of(f))),

@@ -1564,6 +1564,7 @@ const chainedSelect = (
 			keySet.holding.ctes.add({
 				name: held,
 				materialized: "MATERIALIZED",
+				use: "read",
 				query: namedQuery(heldQuery, heldCte.columns)
 			})
 			/** Each carried column's new place, and every column read through one before it moved on with it. */
@@ -1588,6 +1589,7 @@ const chainedSelect = (
 			keySet.holding.ctes.add({
 				name: keySet.name,
 				materialized: "MATERIALIZED",
+				use: "read",
 				query: namedQuery(
 					select(
 						distinctCore(

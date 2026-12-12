@@ -189,6 +189,7 @@ export const headStampsCte = (
 	return {
 		name: names.name,
 		materialized: "MATERIALIZED",
+		use: "read",
 		query: namedBody(
 			select(
 				provedCore(
@@ -268,6 +269,7 @@ export const callColumn = (values: CallValues, from: string): string =>
 export const callValuesCte = (w: WriteContext, values: CallValues): Cte => ({
 	name: values.name,
 	materialized: "MATERIALIZED",
+	use: "read",
 	query: namedBody(
 		select(
 			provedCore(
@@ -405,6 +407,7 @@ export const stampedInput = (
 	return appendNonEmpty([...calls.map((c) => callValuesCte(w, c)), ...stampCtes], {
 		name: out.name,
 		materialized: "planner",
+		use: "read",
 		query: namedBody(whole, out.columns.columns)
 	})
 }

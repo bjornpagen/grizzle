@@ -135,6 +135,7 @@ export const forwardBranchRuleUpkeep: PlFunction = plFunction("__upkeep_forward_
 					{
 						name: "r1954",
 						materialized: "MATERIALIZED",
+						use: "read",
 						query: operandSelect(
 							core(
 								[target(col("r1956", "c12"))],

@@ -309,6 +309,7 @@ const copiesStatementOf = (shape: CopiesShape): Select => ({
 			{
 				name: "c",
 				materialized: "NOT MATERIALIZED",
+				use: "read",
 				query: operandSelect(core([targetAs(col("x", "a"), "a")], [table("s", "t", "x")], []))
 			}
 		]

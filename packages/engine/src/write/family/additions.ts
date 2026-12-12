@@ -803,7 +803,7 @@ export const additionsSql = (
 		w,
 		ctes,
 		slots,
-		deferred: deferring.map((d) => ({ ...d, facts: slots(d.relation, d.slot) }))
+		deferred: deferring.map((d) => ({ ...d, facts: () => slots(d.relation, d.slot) }))
 	})
 	const rewritten = (relation: StoredRelationName, family: Family): Shaped =>
 		defined(

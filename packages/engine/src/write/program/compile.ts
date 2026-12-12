@@ -1709,7 +1709,7 @@ const optimizedPlacement = (
 						const name = w.cx.relationAlias(origin)
 						const columns = w.cx.supply.columns(heading.map(() => origin))
 						sharing.carry(share, { kind: "enclosing", name, columns })
-						return [{ name, materialized: "MATERIALIZED", query: namedQuery(rows, columns) }]
+						return [{ name, materialized: "MATERIALIZED", use: "read", query: namedQuery(rows, columns) }]
 					})
 				/**
 				 * What fills each carrier: a member's node; a share's copy, which lowers itself rather than reading the carrier

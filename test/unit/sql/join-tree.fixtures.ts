@@ -197,7 +197,7 @@ export const treeStatement = (c: TreeCase): Select => {
 		with: {
 			kind: "ctes",
 			recursive: false,
-			ctes: [{ name: cte.name, materialized: "MATERIALIZED", query: cteQuery }]
+			ctes: [{ name: cte.name, materialized: "MATERIALIZED", use: "read", query: cteQuery }]
 		}
 	}
 }

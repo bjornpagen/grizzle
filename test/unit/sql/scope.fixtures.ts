@@ -93,6 +93,7 @@ const ctes = (n: number): Select => {
 		defined.push({
 			name: `r${i + 2}`,
 			materialized: "MATERIALIZED",
+			use: "read",
 			query: operandSelect(core([targetAs(col(alias, i === 0 ? "a" : "c1"), "c1")], [from], []))
 		})
 	}

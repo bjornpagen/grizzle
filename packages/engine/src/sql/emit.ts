@@ -1,3 +1,4 @@
+import { appendAll } from "@bjornpagen/grizzle-text/base/array"
 import { defect } from "@bjornpagen/grizzle-text/base/invariant"
 import {
 	isNonEmpty,
@@ -10,16 +11,18 @@ import { catchRefusal, unwrap } from "#compiler/core/canonical.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
 import type { PlaceholderTypes } from "#compiler/core/prepared.ts"
 import type { RoleGrants } from "#compiler/core/privilege.ts"
-import type {
-	EmittedSql,
-	EmittedText,
-	LockTable,
-	Select,
-	SqlStatement,
-	StageCopy,
-	StageTexts,
-	StatementText,
-	UnprintedSql
+import {
+	type Cte,
+	type EmittedSql,
+	type EmittedText,
+	isDml,
+	type LockTable,
+	type Select,
+	type SqlStatement,
+	type StageCopy,
+	type StageTexts,
+	type StatementText,
+	type UnprintedSql
 } from "#compiler/sql/ast.ts"
 import {
 	bindSelect,
@@ -45,6 +48,7 @@ import {
 	printStageCreate
 } from "#compiler/sql/print.ts"
 import { disjointUpdates } from "#compiler/sql/regions.ts"
+import { identityHooks, Transform } from "#compiler/sql/transform.ts"
 
 const emitted = nominal<string, EmittedText>()
 
@@ -113,6 +117,7 @@ const emitSeeking = (
 	seeks: SeekMint
 ): EmittedSql => {
 	disjointUpdates(statement)
+	unreadCtes(statement, nameMap)
 	return printedOf(
 		binding.kind === "costChosen"
 			? costChosenStatement(statement)
@@ -123,6 +128,42 @@ const emitSeeking = (
 		nameMap,
 		statement
 	)
+}
+
+/**
+ * A statement's CTEs are each read: a query CTE that no part of its statement reads is one PostgreSQL never plans or runs
+ * (it parses it alone), so whatever made it made dead text, whose plan the statement's advice would carry atoms of no
+ * plan PostgreSQL makes; an internal compiler error, the generator that emitted it the bug. A data-modifying CTE runs
+ * unread, and a call's admission is read by nothing by design (sql/ast.ts Cte `use`), so neither is held to it. Every
+ * name the statement's supply mints is unique within it, so a read names the one CTE it reads.
+ */
+const unreadCtes = (statement: SqlStatement, nameMap: NameMap): void => {
+	if (!isDml(statement)) {
+		return
+	}
+	const defined: Array<Cte> = []
+	const read = new Set<string>()
+	new Transform({
+		...identityHooks,
+		fromSource: (source) => {
+			if (source.kind === "cte") {
+				read.add(source.name)
+			}
+			return source
+		},
+		with: (w) => {
+			appendAll(defined, w.ctes)
+			return w
+		}
+	}).dml(statement)
+	for (const cte of defined) {
+		if (cte.use === "read" && cte.query.kind === "select" && !read.has(cte.name)) {
+			const origin = nameMap.find((e) => e.name === cte.name)?.origin
+			defect(
+				`CTE ${cte.name} (${origin === undefined ? "a name of no origin" : JSON.stringify(origin)}) of a statement no part of it reads`
+			)
+		}
+	}
 }
 
 /**

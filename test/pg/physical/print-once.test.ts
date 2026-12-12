@@ -75,6 +75,7 @@ const statementOf = (k: number): string => {
 		ctes.push({
 			name: plain,
 			materialized: "planner",
+			use: "read",
 			query: operandSelect(
 				core(
 					[targetAs(col(`r${100000 + 2 * i}`, "a"), `c${1000 + 2 * i}`)],
@@ -86,6 +87,7 @@ const statementOf = (k: number): string => {
 		ctes.push({
 			name: fenced,
 			materialized: "MATERIALIZED",
+			use: "read",
 			query: operandSelect(
 				core(
 					[targetAs(col(`r${100001 + 2 * i}`, `c${1000 + 2 * i}`), `c${1001 + 2 * i}`)],

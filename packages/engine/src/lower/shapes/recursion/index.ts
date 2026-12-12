@@ -84,7 +84,8 @@ const recursiveForm = (rec: NodeOf<"Recursive">, cx: LowerContext, env: Env): Se
 						select({ kind: "setOp", op: "UNION", arms: [base, step] }),
 						cte.columns.map((c) => c.column)
 					),
-					materialized: "planner"
+					materialized: "planner",
+					use: "read"
 				}
 			]
 		}

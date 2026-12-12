@@ -512,7 +512,7 @@ const mergeTag = (returning: ReadonlyArray<Target>): Merge => ({
 /** A query of tag's labels under a WITH of the one CTE `r9` (`recursive` as stated), the CTE read as r8. */
 const readingCte = (body: Cte["query"], materialized: Cte["materialized"]): Select => ({
 	...select(provedCore("certified", [targetAs(at("r8", "c1"), "c1")], [cteRefAs("r9", "r8")], [])),
-	with: { kind: "ctes", recursive: false, ctes: [{ name: "r9", materialized, query: body }] }
+	with: { kind: "ctes", recursive: false, ctes: [{ name: "r9", materialized, use: "read", query: body }] }
 })
 
 /** A two-armed set operation of tag's labels and order's texts, each arm a set. */
@@ -550,6 +550,7 @@ const countingCte: Select = {
 			{
 				name: "r1",
 				materialized: "planner",
+				use: "read",
 				query: select({
 					kind: "setOp",
 					op: "UNION",
@@ -574,7 +575,7 @@ const cteOfNoColumn: Select = {
 	with: {
 		kind: "ctes",
 		recursive: false,
-		ctes: [{ name: "r1", materialized: "planner", query: unitQuery }]
+		ctes: [{ name: "r1", materialized: "planner", use: "read", query: unitQuery }]
 	}
 }
 

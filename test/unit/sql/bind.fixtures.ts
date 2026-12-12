@@ -877,6 +877,7 @@ export const statementOf = (c: BindCase): Select => {
 						{
 							name: "t_rows",
 							materialized: "MATERIALIZED",
+							use: "read",
 							query: operandSelect(core([target(col("t", "b"))], [tRead], fixed))
 						}
 					]
@@ -1116,6 +1117,7 @@ export const statementOf = (c: BindCase): Select => {
 								{
 									name: "t_rows",
 									materialized: "MATERIALIZED",
+									use: "read",
 									query: operandSelect(core([target(col("t", "b"))], [tRead], fixed))
 								}
 							]
@@ -2814,6 +2816,7 @@ export const collapsedGuardStatement = (secondKept: boolean): Select => {
 				{
 					name: "w",
 					materialized: "planner",
+					use: "read",
 					query: {
 						...select({
 							kind: "setOp",
@@ -3910,7 +3913,7 @@ export const vectorJoinStatement = (join: VectorJoin): Select => {
 			with: {
 				kind: "ctes",
 				recursive: false,
-				ctes: [{ name: "t_vectors", materialized: "MATERIALIZED", query: vectors }]
+				ctes: [{ name: "t_vectors", materialized: "MATERIALIZED", use: "read", query: vectors }]
 			}
 		}
 	}
@@ -3940,7 +3943,7 @@ export const vectorJoinStatement = (join: VectorJoin): Select => {
 		with: {
 			kind: "ctes",
 			recursive: false,
-			ctes: [{ name: "t_scanned", materialized: "MATERIALIZED", query: scanned }]
+			ctes: [{ name: "t_scanned", materialized: "MATERIALIZED", use: "read", query: scanned }]
 		}
 	}
 }
@@ -4240,6 +4243,7 @@ export const sublinkCteStatement = (aliased: boolean): Select => {
 				{
 					name: "rv",
 					materialized: "MATERIALIZED",
+					use: "read",
 					query: operandSelect(core([target(col("s", "k"))], [table("app", "s", "s")], []))
 				}
 			]

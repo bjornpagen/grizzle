@@ -367,6 +367,7 @@ export const statementOf = (situation: StoredSituation, schema: string): SqlStat
 						{
 							name: "d",
 							materialized: "planner",
+							use: "read",
 							query: {
 								kind: "delete",
 								with: { kind: "none" },

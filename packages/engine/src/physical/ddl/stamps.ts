@@ -473,7 +473,7 @@ const stampFunction = (
 			with: {
 				kind: "ctes",
 				recursive: false,
-				ctes: [{ name: stamped, materialized: "planner", query: last }]
+				ctes: [{ name: stamped, materialized: "planner", use: "read", query: last }]
 			}
 		}
 	})
@@ -529,7 +529,7 @@ const stampFunction = (
 							with: {
 								kind: "ctes",
 								recursive: false,
-								ctes: [{ name: read, materialized: "planner", query: locked }]
+								ctes: [{ name: read, materialized: "planner", use: "read", query: locked }]
 							}
 						}
 					}

@@ -424,6 +424,7 @@ const filledGroups = (
 	ctes.push({
 		name: groupsName,
 		materialized: "MATERIALIZED",
+		use: "read",
 		query: namedQuery(
 			keyedGroup(facts, total.fold, cx, emptyEnv, noRestriction, "whole"),
 			groupColumns
@@ -444,6 +445,7 @@ const filledGroups = (
 	ctes.push({
 		name: missingName,
 		materialized: "MATERIALIZED",
+		use: "read",
 		query: namedQuery(
 			select(
 				provedCore(
@@ -501,6 +503,7 @@ const filledGroups = (
 	ctes.push({
 		name: filledName,
 		materialized: "MATERIALIZED",
+		use: "read",
 		query: namedQuery(select(unionAll("disjoint", [found, missing])), filledColumns)
 	})
 	const alias = cx.relationAlias(origin)
@@ -634,6 +637,7 @@ export const pipelinedAttachment = (
 				ctes.push({
 					name,
 					materialized: "MATERIALIZED",
+					use: "read",
 					query: namedQuery(
 						select(
 							attachedSet(

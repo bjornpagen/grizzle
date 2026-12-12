@@ -818,7 +818,7 @@ const removing = (
 						with: {
 							kind: "ctes",
 							recursive: false,
-							ctes: [{ name: r.cte, materialized: "planner", query: r.statement }]
+							ctes: [{ name: r.cte, materialized: "planner", use: "read", query: r.statement }]
 						}
 					},
 					into: [r.into.name]

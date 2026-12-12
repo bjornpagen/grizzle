@@ -72,6 +72,7 @@ const CARRIER = carrierName(0)
 const q: Cte = {
 	name: "q",
 	materialized: "planner",
+	use: "read",
 	query: operandSelect(
 		core(
 			[targetAs(col("r", "c_a"), "c")],
@@ -85,6 +86,7 @@ const q: Cte = {
 const filling = (d: Drawn): Cte => ({
 	name: "f",
 	materialized: "planner",
+	use: "read",
 	query: operandSelect(
 		core(
 			[
@@ -118,6 +120,7 @@ const filling = (d: Drawn): Cte => ({
 const through: Cte = {
 	name: "g",
 	materialized: "planner",
+	use: "read",
 	query: operandSelect(core([targetAs(lit.int(1, types.integer), "one")], [cteRefAs("f", "f")], []))
 }
 

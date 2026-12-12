@@ -347,6 +347,7 @@ export const buildEntryCheck = (
 		const verdicts: Cte = {
 			name: rv,
 			materialized: "MATERIALIZED",
+			use: "read",
 			query: simpleSelect(
 				[
 					...fields.map((f) => targetAs(typed(f), columns.of(f))),

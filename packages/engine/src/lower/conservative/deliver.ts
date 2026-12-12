@@ -448,6 +448,7 @@ export const checkedAttachment = (
 	const kept: Cte = {
 		name: rv,
 		materialized: "MATERIALIZED",
+		use: "read",
 		query: namedQuery(
 			simpleSelect(
 				[...columns.map((c) => target(col(inner, c.inner))), target(children)],

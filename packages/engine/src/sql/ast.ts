@@ -1781,6 +1781,13 @@ export interface Cte {
 	/** As it is spelled, MATERIALIZED or NOT MATERIALIZED, or `planner`, unspelled, the choice PostgreSQL's planner makes. */
 	readonly materialized: "MATERIALIZED" | "NOT MATERIALIZED" | "planner"
 	readonly query: CteBody
+	/**
+	 * Why the statement holds it: a CTE a later part of the statement reads, or a data-modifying one PostgreSQL runs
+	 * unread (`read`); or a call's admission (lower/conservative/admission.ts admissionCte), which nothing reads by
+	 * design, its placeholders' casts fixing their types as the statement is parsed (`admission`). A query CTE of `read`
+	 * that no part of its statement reads is an internal compiler error (sql/emit.ts unreadCtes).
+	 */
+	readonly use: "read" | "admission"
 }
 
 /** A statement's WITH: none, or its CTEs (WithClause). */

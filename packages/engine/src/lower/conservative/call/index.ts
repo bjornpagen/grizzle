@@ -475,6 +475,7 @@ const definedParentEvaluation = (
 	ctes.add({
 		name,
 		materialized: "MATERIALIZED",
+		use: "read",
 		query: namedQuery(query, columns)
 	})
 	return {
@@ -510,7 +511,7 @@ const definedEvaluation = (
 		defect("a call's row, of at least one field")
 	}
 	const columns: NonEmptyReadonlyArray<string> = [first, ...rest]
-	ctes.add({ name, materialized: "MATERIALIZED", query: namedQuery(query, columns) })
+	ctes.add({ name, materialized: "MATERIALIZED", use: "read", query: namedQuery(query, columns) })
 	return { ...definedCte(name, columns, query), columns }
 }
 

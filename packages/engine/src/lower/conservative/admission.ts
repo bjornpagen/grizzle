@@ -117,6 +117,7 @@ export const admissionCte = (
 	return {
 		name: supply.relation(internal("admission")),
 		materialized: "planner",
+		use: "admission",
 		query: namedQuery(
 			operandSelect(core(targets, [], [])),
 			targets.map(() => supply.column(internal("admitted parameter")))

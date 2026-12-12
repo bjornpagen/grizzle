@@ -173,7 +173,7 @@ const statementOf = (c: Case, joined: boolean): Select => {
 		with: {
 			kind: "ctes",
 			recursive: false,
-			ctes: [{ name: "k", materialized: "MATERIALIZED", query: operandSelect(held) }]
+			ctes: [{ name: "k", materialized: "MATERIALIZED", use: "read", query: operandSelect(held) }]
 		}
 	}
 }

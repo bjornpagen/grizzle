@@ -613,6 +613,7 @@ export const buildInsert = <T extends StatementText>(
 				cte: {
 					name,
 					materialized: "MATERIALIZED",
+					use: "read",
 					query: provedSelect(
 						"keyed",
 						[
@@ -924,6 +925,7 @@ export const buildInsert = <T extends StatementText>(
 		ctes.push({
 			name: rv,
 			materialized: "MATERIALIZED",
+			use: "read",
 			query: select(body)
 		})
 		const verdict = (c: string): Expr => col(rv, c)

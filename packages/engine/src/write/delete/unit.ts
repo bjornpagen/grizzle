@@ -1002,6 +1002,7 @@ export const unitSql = (
 						{
 							name: broken,
 							materialized: "planner",
+							use: "read",
 							query: select(setOperation("UNION", [operandSelect(operandUnionAll(seeds)), step]))
 						}
 					]

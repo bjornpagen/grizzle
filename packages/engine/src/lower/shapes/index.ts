@@ -1063,6 +1063,7 @@ export class OptimizedDelivery<
 		this.state.log.ctes.add({
 			name,
 			materialized: "MATERIALIZED",
+			use: "read",
 			query: namedQuery(query, columns)
 		})
 		return { name, columns }

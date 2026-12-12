@@ -1,3 +1,4 @@
+import { defined } from "@bjornpagen/testing/assert"
 import { array, boolean, element, type Gen, int, map, span } from "@bjornpagen/testing/gen"
 import { type Source } from "@bjornpagen/testing/source"
 import {
@@ -37,8 +38,10 @@ import type {
 	Update,
 	ValuePlaceholder,
 	WindowSpec,
+	With,
 	WithClause
 } from "#compiler/sql/ast.ts"
+import { isDml } from "#compiler/sql/ast.ts"
 
 import {
 	arrays,
@@ -71,6 +74,7 @@ import {
 	types
 } from "#compiler/sql/build.ts"
 
+import { renumberingHooks } from "#compiler/lower/parts.ts"
 import { assignments, ungenerated } from "#compiler/sql/generation.ts"
 import { printObjectName } from "#compiler/sql/print.ts"
 import { ownUpdates } from "#compiler/sql/regions.ts"
@@ -1520,6 +1524,7 @@ const ctesOf = (d: Draw, env: Env, recursive: boolean): Scoped | undefined => {
 		const counter = col(step, "c1")
 		const counting: Cte = {
 			name,
+			use: "read",
 			query: select({
 				kind: "setOp",
 				op: "UNION",
@@ -1543,12 +1548,12 @@ const ctesOf = (d: Draw, env: Env, recursive: boolean): Scoped | undefined => {
 	}
 	const ctes: Array<CteDef> = [...env.ctes]
 	/** One query CTE over the CTEs before it, in scope for the ones after it. */
-	const defined = (): Cte => {
+	const queryCte = (): Cte => {
 		if (d.keep("zero width")) {
 			const query = unitQuery(d, { visible: [], ctes, depth: env.depth + 1 })
 			const name = d.relation()
 			ctes.push({ name, columns: [] })
-			return { name, materialized: "planner", query: query }
+			return { name, materialized: "planner", use: "read", query: query }
 		}
 		const q = nestedQuery(d, { visible: [], ctes, depth: env.depth + 1 }, undefined)
 		const name = d.relation()
@@ -1560,16 +1565,17 @@ const ctesOf = (d: Draw, env: Env, recursive: boolean): Scoped | undefined => {
 		return {
 			name,
 			materialized,
+			use: "read",
 			query: q.select
 		}
 	}
 	const extra = d.count(0, 1)
-	const first = defined()
+	const first = queryCte()
 	return {
 		with: {
 			kind: "ctes",
 			recursive: false,
-			ctes: [first, ...Array.from({ length: extra }, defined)]
+			ctes: [first, ...Array.from({ length: extra }, queryCte)]
 		},
 		ctes,
 		updated: []
@@ -2057,7 +2063,7 @@ const statementWith = (d: Draw, env: Env, kind: "select" | WriteKind): Scoped | 
 		throw new Error("a data-modifying CTE's write drew no RETURNING")
 	}
 	const name = d.relation()
-	const cte: Cte = { name, query: write.statement, materialized: "planner" }
+	const cte: Cte = { name, query: write.statement, materialized: "planner" , use: "read"}
 	const columns = write.returned.columns
 	return {
 		with: {
@@ -2078,14 +2084,86 @@ const statementUnder =
 		return statementAs(d, d.choose<"select" | WriteKind>("select", writeKinds))
 	}
 
-/** The statement of `kind` a draw makes, under its own WITH. */
+/** The statement of `kind` a draw makes, under its own WITH, holding only the CTEs it reads (readCtes). */
 const statementAs = (d: Draw, kind: "select" | WriteKind): SqlStatement => {
 	const env: Env = { visible: [], ctes: [], depth: 0 }
 	const scoped = statementWith(d, env, kind)
-	if (kind === "select") {
-		return queryOf(d, env, undefined, true, scoped).select
+	return densePlaceholders(
+		readCtes(
+			kind === "select"
+				? queryOf(d, env, undefined, true, scoped).select
+				: writeOf(d, kind, env, false, true, scoped).statement
+		)
+	)
+}
+
+/**
+ * `statement` with its placeholders numbered $1 up without a gap, each keeping its order: a CTE readCtes leaves out
+ * takes its placeholders with it, and a printed statement spells every number up to its highest.
+ */
+const densePlaceholders = (statement: SqlStatement): SqlStatement => {
+	const held = new Set<number>()
+	transformStatement(
+		statement,
+		renumberingHooks((n) => {
+			held.add(n)
+			return n
+		})
+	)
+	const dense = new Map([...held].sort((a, b) => a - b).map((n, at) => [n, at + 1] as const))
+	return [...dense].every(([n, to]) => n === to)
+		? statement
+		: transformStatement(
+				statement,
+				renumberingHooks((n) => defined(dense.get(n), "a placeholder the statement holds"))
+			)
+}
+
+/**
+ * `statement` with every query CTE no part of it reads left out, until each it holds is read: a WITH draws its CTEs
+ * before the body that may read them, and a query CTE no part of its statement reads is an internal compiler error at
+ * emission (sql/emit.ts unreadCtes), so the generator states only the CTEs its statement reads, by the same test. A
+ * WITH left of none is no WITH.
+ */
+const readCtes = (statement: SqlStatement): SqlStatement => {
+	const read = new Set<string>()
+	transformStatement(statement, {
+		...identityHooks,
+		fromSource: (source) => {
+			if (source.kind === "cte") {
+				read.add(source.name)
+			}
+			return source
+		}
+	})
+	const leftOut: Array<string> = []
+	const readWith = (w: With): With => {
+		if (w.kind === "none") {
+			return w
+		}
+		const ctes = w.ctes.filter(
+			(c) => c.use !== "read" || c.query.kind !== "select" || read.has(c.name)
+		)
+		if (ctes.length === w.ctes.length) {
+			return w
+		}
+		for (const c of w.ctes) {
+			if (!ctes.includes(c)) {
+				leftOut.push(c.name)
+			}
+		}
+		const held = nonEmpty(ctes)
+		return held === undefined ? { kind: "none" } : { ...w, ctes: held }
 	}
-	return writeOf(d, kind, env, false, true, scoped).statement
+	const inner = transformStatement(statement, {
+		...identityHooks,
+		select: (s) => {
+			const w = readWith(s.with)
+			return w === s.with ? s : { ...s, with: w }
+		}
+	})
+	const pruned: SqlStatement = isDml(inner) ? { ...inner, with: readWith(inner.with) } : inner
+	return leftOut.length > 0 ? readCtes(pruned) : statement
 }
 
 /** A statement's kind: a SELECT, or a write. */

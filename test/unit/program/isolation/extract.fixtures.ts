@@ -2157,6 +2157,7 @@ export const buildStatement = (s: StatementSpec): SqlStatement => {
 							{
 								name,
 								materialized: "planner",
+								use: "read",
 								query: buildOperand(c.query, `${name}q`, [], [])
 							}
 						]
@@ -2165,6 +2166,7 @@ export const buildStatement = (s: StatementSpec): SqlStatement => {
 							{
 								name,
 								materialized: "planner",
+								use: "read",
 								query: buildDml(c.dml, name, { kind: "none" }, [], env)
 							}
 						]
