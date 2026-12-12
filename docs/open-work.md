@@ -55,6 +55,14 @@ relative to the repository root; engine paths are under `packages/engine/src/`.
   data, decides. The law: no index but the one a probe's request chose leads with columns that probe binds, refused at
   compile otherwise; a relation keyed tenant first (every key led by its package or org) meets it at every index.
 
+- **FEW-KEY-READS.** With no plan advice, a read whose equalities bind only few-valued columns (a roster's code, a
+  boolean) is estimated at one value's share whatever the value (selfuncs.c var_eq_non_const), so once its table is
+  analysed with its visibility map unset it may be a sequential scan of every value's rows. A level that aggregates its
+  one read whole walks the value's index range (sql/bind.ts countWalkOrder, test/pg/lower-shapes/few-key-count.test.ts).
+  Other reads of the class are still open: a read feeding a UNION's arm or a DISTINCT CTE in no order (qti-pie Timeback's
+  searchCountOf, search pages and filter CTEs), and a page that orders such a read under a LIMIT, where a walk of the
+  order's index can read more than the range and a sort.
+
 - **CHAIN-DRIVER-FACT.** lower/optimize/cte-policy extendedChain reads no fan-out beside one it reaches only through a
   later step, so a region of a package's files (one unit's rows) and a text's slots in no unit, each at a head row's
   value, the targets joining them, reads the files, then each file's targets, then each target's slot: 2 + files +

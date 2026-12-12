@@ -62,6 +62,7 @@ import {
 	type NonEmptyReadonlyArray
 } from "@bjornpagen/grizzle-text/base/nonempty"
 import { nominal } from "#compiler/core/brand.ts"
+import { int8Max } from "#compiler/core/integers.ts"
 import type { LiteralValue, TypeName, TypeRef } from "#compiler/core/literal.ts"
 import {
 	defaultOpclass,
@@ -115,6 +116,7 @@ import {
 	type OrderedColumn,
 	type OrderedUse,
 	type OrderItem,
+	type OverRows,
 	overRowsOf,
 	type PlBlock,
 	type PlStatement,
@@ -176,6 +178,7 @@ import {
 	rewrittenInside,
 	sameTypeRef,
 	select,
+	subquery,
 	target,
 	targetAs,
 	types
@@ -2496,6 +2499,62 @@ interface OrderIntent {
 	 * (`pageWalksPast`, `walksFrom`): a page's, fenced from that range (Binder `tableEntry`).
 	 */
 	readonly walksPast: boolean
+}
+
+/**
+ * Whether a level aggregates the rows of its one entry whole (Binder `#counted`): no DISTINCT, membership or HAVING, a
+ * GROUP BY of terms that read no relation, and an aggregate among its targets and no window call, so its rows reach no
+ * reader but its aggregates, which read every row in no order.
+ */
+const countedLevel = (c: SelectCore): boolean => {
+	if (
+		c.distinct !== false ||
+		c.among.length > 0 ||
+		c.having.length > 0 ||
+		entriesOf(c.from).length !== 1 ||
+		!c.groupBy.every((e) => freeQualifiersOf(e).size === 0)
+	) {
+		return false
+	}
+	const calls: Array<OverRows> = []
+	for (const t of c.targets) {
+		visitLevelExpr(t.expr, (x) => {
+			const over = overRowsOf(x)
+			if (over !== undefined) {
+				calls.push(over)
+			}
+		})
+	}
+	return calls.includes("aggregate") && !calls.includes("window")
+}
+
+/**
+ * The order a read its level aggregates whole walks its index in (Binder `tableEntry`): where the read's equalities at
+ * values fixed before its scan (`own`) bind only columns of few values (BindColumn `holds`), whose generic estimate is
+ * one value's share whatever the value, and its access is their roster's share alone (`whole`) or a range past them,
+ * the column its range bounds, else its first key's columns past them; none for any other read, or where the key holds
+ * none past them.
+ */
+const countWalkOrder = (
+	table: BindTable,
+	shaping: OneAccess,
+	own: ReadonlyArray<Binding>
+): NonEmptyReadonlyArray<string> | undefined => {
+	const equal = own.filter((b) => b.op === "=")
+	if (!isNonEmpty(equal) || !equal.every((b) => btreeColumn(table, b.column)?.holds === "few")) {
+		return undefined
+	}
+	if (shaping.kind === "range") {
+		return shaping.key.kind === "column" &&
+			shaping.eq.every((b) => equal.some((e) => e.column === b.column))
+			? [shaping.key.column]
+			: undefined
+	}
+	if (shaping.kind !== "whole") {
+		return undefined
+	}
+	const past = (table.keys[0] ?? []).filter((k) => !equal.some((b) => b.column === k))
+	return isNonEmpty(past) ? past : undefined
 }
 
 /**
@@ -6278,6 +6337,12 @@ class Binder {
 	/** The reads bound as a fenced walk (Binder `tableEntry`), by their aliases. */
 	readonly #walks = new Set<Alias>()
 	/**
+	 * The reads a level aggregates whole (`countedLevel`), each the one entry of a level whose rows reach no reader but
+	 * its aggregates: read as a walk of its index's range where a few-valued key leads its seek (Binder `tableEntry`,
+	 * `countWalkOrder`).
+	 */
+	readonly #counted = new Set<Alias>()
+	/**
 	 * The body of each fenced walk's own level (Binder `tableEntry`), by the index order its reader's LIMIT states of it
 	 * (sql/ast.ts AccessTag): the order its level reads its one read in, which its query states by its ORDER BY alone,
 	 * every row of it read, its LIMIT its reader's.
@@ -7152,6 +7217,9 @@ class Binder {
 			const alias =
 				(written === undefined ? undefined : among.minted.get(written)) ??
 				this.#alias(written ?? "source")
+			if (place === 0 && order === undefined && !empty && countedLevel(c)) {
+				this.#counted.add(alias)
+			}
 			const read = this.entry(
 				entry,
 				place,
@@ -8068,6 +8136,58 @@ class Binder {
 				...operandSelect(walkCore),
 				orderBy: walk.order.orderBy,
 				fence: "barrier"
+			}
+			return {
+				source: {
+					kind: "derived",
+					query: this.query(walked, outer, { kind: "named", name: alias }),
+					alias,
+					lateral: false
+				},
+				step: this.#stepOf(entry, ons, self),
+				item: { alias, scan: { kind: "rows" } },
+				method: "set",
+				appended: []
+			}
+		}
+		/**
+		 * A read its level aggregates whole (`#counted`) at a seek led by few-valued keys alone (`countWalkOrder`): its
+		 * index's range walked in the index's order inside a derived table, every condition of the read in it, under a
+		 * LIMIT of the largest bigint, which no read reaches, stated as a scalar sub-select PostgreSQL plans as an
+		 * InitPlan, so planning reads no count. A generic plan estimates the seek's equality at the share of one of the
+		 * key's few values (selfuncs.c var_eq_non_const, 1/n_distinct), the same for every value, so the plain read
+		 * races a sequential scan of every value's rows by that share and the visibility map. The LIMIT whose count
+		 * planning cannot read makes PostgreSQL plan the walk for a tenth of its rows (planner.c preprocess_limit) and
+		 * charge each path its startup and a tenth of its run (pathnode.c adjust_limit_rows_costs): a scan in no order
+		 * pays a Sort of every row it keeps before its first row, its whole cost, where the walk of the index that holds
+		 * the order pays a descent and a tenth of its range, so the range is read whatever the statistics state, and the
+		 * aggregate reads every row of it.
+		 */
+		const countOrder =
+			table === undefined || restricted.length > 0 || !this.#counted.has(alias)
+				? undefined
+				: countWalkOrder(table, shaping, own)
+		if (countOrder !== undefined) {
+			const conjuncts = stated.flat()
+			for (const c of conjuncts) {
+				take(c)
+			}
+			const [t0, ...ts] = delivers.map((c) => targetAs(col(written, c), c))
+			const walked: OperandSelect = {
+				...operandSelect(
+					core(
+						t0 === undefined ? [targetAs(lit.int(1, types.integer), "one")] : [t0, ...ts],
+						[{ ...source }],
+						conjuncts
+					)
+				),
+				orderBy: countOrder.map((c) => asc(col(written, c))),
+				limit: accessed(
+					{ kind: "ordered", use: "take seek" },
+					subquery(writtenSublink, () =>
+						operandSelect(core([target(lit.int(int8Max, types.bigint))], [], []))
+					)
+				)
 			}
 			return {
 				source: {
