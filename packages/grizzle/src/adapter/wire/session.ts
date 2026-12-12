@@ -83,7 +83,8 @@
  *   its server's own answer or failure, as the operating system reports an unreachable host (a refused or timed-out TCP
  *   connect, a reset) and as PostgreSQL ends a startup it does not finish (authentication_timeout), or for its call's
  *   deadline, its caller's (adapter/deadline.ts): a pooled connection's lease (wire/pool.ts) and a Db's flight
- *   (wire/batch.ts byDeadline) end at it, the flight destroying its session.
+ *   (wire/batch.ts byDeadline) end at it, the flight abandoned as an interrupted one is, its CancelRequest sent before
+ *   its session is severed.
  * - State. A session is open, in a transaction, retired or ended (SessionState): its standing moves only as
  *   sessionTransitions says, retired on an interruption with a statement in flight or a failure batch.ts cannot account
  *   for, ended once its connection ends, lost, ended by the server, or destroyed; a standing session is open only while

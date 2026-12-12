@@ -212,8 +212,8 @@ export const aRoutersLostLinkAfterCOMMITLeftIsACommitOfUnknownFateAndIts08006AtS
 			{
 				file: "packages/grizzle/src/adapter/wire/batch.ts",
 				original:
-					"\tcommitting(transaction)\n\t\t? runCommitting(session, principal, statements, transaction)\n\t\t: runEntered(session, principal, statements, transaction)",
-				replacement: "\trunEntered(session, principal, statements, transaction)",
+					"\tcommitting(transaction)\n\t\t? runCommitting(session, principal, statements, transaction, expiry)\n\t\t: runEntered(session, principal, statements, transaction, expiry)",
+				replacement: "\trunEntered(session, principal, statements, transaction, expiry)",
 				why: "A write's COMMIT is written with its statements again, in one flight: the router's 08006 before any answer came finds COMMIT already sent, so the write reads CommitLost where nothing committed, never the known rollback it is."
 			},
 			{

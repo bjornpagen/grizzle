@@ -33,7 +33,8 @@ import {
 	type Transaction,
 	type Uncommitting,
 	writeFrame,
-	controlTexts
+	controlTexts,
+	unbounded
 } from "#adapter/wire/batch.ts"
 import { connectSession, ofControl, type Session, type TxControl } from "#adapter/wire/session.ts"
 import { prepared } from "#compiler/core/prepared.ts"
@@ -455,7 +456,7 @@ export const boundCallOf = (
 ): Effect.Effect<void, FlightFailure | ApartFailure> => {
 	switch (c.runner) {
 		case "apart":
-			return Effect.asVoid(runApart(session, Arr.map(c.first, statementOfSpec)))
+			return Effect.asVoid(runApart(session, Arr.map(c.first, statementOfSpec), unbounded))
 		case "transaction":
 			return Effect.asVoid(runTransaction(session, Arr.map(c.first, statementOfSpec), write))
 		case "alongside":

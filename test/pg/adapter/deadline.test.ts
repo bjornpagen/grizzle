@@ -11,10 +11,11 @@
  *
  * - at connect, the session's startup never answered: the lease's wait ends (wire/pool.ts leaseWith), its connection
  *   cut, `unavailable`, `timedOut`;
- * - a read before COMMIT, its answers stopped after BEGIN: the flight's timer destroys the session
- *   (wire/batch.ts byDeadline), `unavailable`, `timedOut`, since a read commits nothing;
- * - a write whose COMMIT was sent, every statement answered but COMMIT: the same timer, `commitUnknown`, the transaction
- *   having committed at the server;
+ * - a read before COMMIT, its answers stopped after BEGIN: the flight's deadline abandons it (wire/batch.ts
+ *   byDeadline, execute), a CancelRequest sent and the session then severed, `unavailable`, `timedOut`, since a read
+ *   commits nothing;
+ * - a write whose COMMIT was sent, every statement answered but COMMIT: abandoned alike, `commitUnknown`, the
+ *   transaction having committed at the server;
  * - a read before COMMIT whose caller's Sla is twice its login's SLA: the call ends at its start plus the login's SLA
  *   (db/context.ts dbCallDeadline), `unavailable`, `timedOut`, never later, so the server's own timeouts of the login,
  *   armed at the SLA and one millisecond past it, never end the call's session first.
@@ -81,12 +82,6 @@ export const aCallTheServerStopsAnsweringEndsAtItsDeadlineWithItsPointsErrorAndI
 				original: "\t\t\t\treturn passed(deadline).pipe(\n",
 				replacement: "\t\t\t\treturn Effect.never.pipe(\n",
 				why: "A flight's timer never fires: a read or a write whose answers stop holds the call for good, and the case's call never ends."
-			},
-			{
-				file: "packages/grizzle/src/adapter/wire/batch.ts",
-				original: '\t\tcase "ConnectionLost":\n\t\t\treturn new FlightTimedOut()\n',
-				replacement: '\t\tcase "ConnectionLost":\n\t\t\treturn failure\n',
-				why: "A read whose deadline passed reads as the connection's loss, `transport`, not `unavailable`, `timedOut`."
 			},
 			{
 				file: "packages/grizzle/src/adapter/wire/batch.ts",

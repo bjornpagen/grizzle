@@ -56,7 +56,7 @@
 import { assert, defined } from "@bjornpagen/testing/assert"
 import { Array as Arr, Effect, Order, Result, type Scope, String as Str } from "effect"
 import { memberCalls } from "#adapter/db/handles.ts"
-import { oneShotStatement, rowsAlone } from "#adapter/wire/batch.ts"
+import { oneShotStatement, rowsAlone, unbounded } from "#adapter/wire/batch.ts"
 import type { Json } from "#compiler/core/canonical.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
 import { quoteString } from "#compiler/core/text.ts"
@@ -578,7 +578,9 @@ const installedAt = <U>(ext: Extensions, world: HistoryWorld<U>, label: string) 
 		const run = (call: HistoryCall<U>, unit: U) => made(call, unit, true)
 		/** The kept session's pending statistics flushed: it is the session every call of the Db runs on. */
 		const flushed = leaseOf(pool).pipe(
-			Effect.flatMap((session) => rowsAlone(session, oneShotStatement(testSql(flushText), []))),
+			Effect.flatMap((session) =>
+				rowsAlone(session, oneShotStatement(testSql(flushText), []), unbounded)
+			),
 			Effect.scoped,
 			Effect.orDie,
 			Effect.asVoid

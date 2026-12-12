@@ -27,7 +27,8 @@ import {
 	preparedStatement,
 	rowsAlone,
 	runTransaction,
-	type Transaction
+	type Transaction,
+	unbounded
 } from "#adapter/wire/batch.ts"
 import {
 	type LoginConnection,
@@ -479,7 +480,11 @@ const rounds = (
 		const taken = Arr.copy(delivered.transactions)
 		if (Arr.isReadonlyArrayNonEmpty(taken)) {
 			const snapshot = yield* Effect.map(
-				rowsAlone(leading.session, preparedStatement(leading.candidacy.source.snapshot, [])),
+				rowsAlone(
+					leading.session,
+					preparedStatement(leading.candidacy.source.snapshot, []),
+					unbounded
+				),
 				snapshotOf
 			)
 			const sent = Arr.takeWhile(
@@ -557,7 +562,8 @@ const streamed = (
 			Effect.flatMap(
 				rowsAlone(
 					leading.session,
-					preparedStatement(candidacy.source.check, [textParam(candidacy.slot)])
+					preparedStatement(candidacy.source.check, [textParam(candidacy.slot)]),
+					unbounded
 				),
 				(rows) => {
 					const check = slotCheckOf(rows)
@@ -590,10 +596,14 @@ export const candidacy = (running: Candidacy): Effect.Effect<never, LeaderReason
 				deadlineOf
 			)
 			const slot = textParam(running.slot)
-			const checked = yield* rowsAlone(session, preparedStatement(running.source.check, [slot]))
+			const checked = yield* rowsAlone(
+				session,
+				preparedStatement(running.source.check, [slot]),
+				unbounded
+			)
 			const check = slotCheckOf(checked)
 			const secret = yield* Effect.flatMap(
-				rowsAlone(session, preparedStatement(running.source.secret, [])),
+				rowsAlone(session, preparedStatement(running.source.secret, []), unbounded),
 				secretOf
 			)
 			const leading: Leading = { session, candidacy: running, secret }

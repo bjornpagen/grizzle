@@ -895,7 +895,8 @@ export class RollbackRefused extends Data.TaggedError("RollbackRefused")<{
 
 /**
  * Why a write's COMMIT went unanswered (CommitLost): its connection was `lost`, or the call's deadline passed first,
- * `timedOut`, which destroyed the connection (adapter/deadline.ts).
+ * `timedOut`, which abandoned the flight, its connection severed once COMMIT's CancelRequest was sent and before its
+ * answer came (adapter/deadline.ts, wire/batch.ts byDeadline).
  */
 export type CommitLostWhy = "lost" | "timedOut"
 
@@ -920,8 +921,9 @@ export class CommitLost extends Data.TaggedError("CommitLost")<{ readonly why: C
 
 /**
  * The call's deadline (adapter/deadline.ts) passed while a flight that sends no write's COMMIT waited for its answers,
- * or before the flight was written: its connection was destroyed, so the session is never reused, and nothing
- * committed. May pass later.
+ * or before the flight was written: the flight was abandoned, its statement cancelled at the server and its
+ * connection then severed (wire/batch.ts byDeadline), so the session is never reused, and nothing committed. May
+ * pass later.
  */
 export class FlightTimedOut extends Data.TaggedError("FlightTimedOut") {
 	override get message(): string {

@@ -49,8 +49,10 @@ export const aFlightKeepsItsPromiseAtEveryInterruptionPointOfEveryFlightOfOneSta
 			},
 			{
 				file: "packages/grizzle/src/adapter/wire/batch.ts",
-				original: "\t\t\t\t\treturn Effect.as(answeredPast(sent, answered), answeredRound)",
-				replacement: "\t\t\t\t\treturn Effect.succeed(unreachedRound)",
+				original:
+					"\t\t\t\t\t\treturn answeredPast(sent, answered).pipe(\n\t\t\t\t\t\t\tEffect.as(answeredRound),",
+				replacement:
+					"\t\t\t\t\t\treturn Effect.succeed(unreachedRound).pipe(\n\t\t\t\t\t\t\tEffect.as(unreachedRound),",
 				why: "abandon destroys the connection after a CancelRequest that reached the server, so the answers the server made after the request never reach the client; both flight properties fail."
 			},
 			{
@@ -62,22 +64,24 @@ export const aFlightKeepsItsPromiseAtEveryInterruptionPointOfEveryFlightOfOneSta
 			},
 			{
 				file: "packages/grizzle/src/adapter/wire/batch.ts",
-				original: "\t\t\t\t\treturn Effect.as(answeredPast(sent, answered), answeredRound)",
-				replacement: '\t\t\t\t\treturn Effect.as(Effect.sleep("5 seconds"), answeredRound)',
+				original:
+					"\t\t\t\t\t\treturn answeredPast(sent, answered).pipe(\n\t\t\t\t\t\t\tEffect.as(answeredRound),",
+				replacement:
+					'\t\t\t\t\t\treturn Effect.sleep("5 seconds").pipe(\n\t\t\t\t\t\t\tEffect.as(answeredRound),',
 				why: "abandon paces its rounds by a clock, 5 seconds a round, the connect timeout P5 met, instead of the server's answers: the call waits on a clock nothing advances; both flight properties fail."
 			},
 			{
 				file: "packages/grizzle/src/adapter/wire/batch.ts",
-				original: "\t\t\treturn yield* drainedThen(\n\t\t\t\trestore,",
+				original: "\t\t\treturn yield* drainedThen(\n\t\t\t\tsession,\n\t\t\t\trestore,",
 				replacement:
-					"\t\t\treturn yield* drainedThen(\n\t\t\t\t(self) => Effect.onInterrupt(restore(self), () => session.cancel),",
+					"\t\t\treturn yield* drainedThen(\n\t\t\t\tsession,\n\t\t\t\t(self) => Effect.onInterrupt(restore(self), () => session.cancel),",
 				why: "A flight whose answers already decided it sends a CancelRequest when an interruption meets it draining; both flight properties fail."
 			},
 			{
 				file: "packages/grizzle/src/adapter/wire/batch.ts",
-				original: "\t\t\tyield* Deferred.await(ending.success.sent.drained)",
+				original: "\t\t\tyield* drainedBy(session, ending.success.sent, expiry)",
 				replacement:
-					"\t\t\tyield* Effect.interruptible(execute(session, Effect.interruptible, ending.success.sent, ending.success.sent.drained))",
+					"\t\t\tyield* Effect.interruptible(execute(session, Effect.interruptible, ending.success.sent, ending.success.sent.drained, expiry, Effect.void))",
 				why: "An alongside call's end, once its first flight decided it, is cancelled when an interruption meets it, as a flight still in flight is; both flight properties fail."
 			}
 		]
@@ -117,8 +121,10 @@ export const aFlightKeepsItsPromiseAtEveryInterruptionPointOfDrawnFlights = prop
 		kills: [
 			{
 				file: "packages/grizzle/src/adapter/wire/batch.ts",
-				original: "\t\t\t\t\treturn Effect.as(answeredPast(sent, answered), answeredRound)",
-				replacement: "\t\t\t\t\treturn Effect.succeed(unreachedRound)",
+				original:
+					"\t\t\t\t\t\treturn answeredPast(sent, answered).pipe(\n\t\t\t\t\t\t\tEffect.as(answeredRound),",
+				replacement:
+					"\t\t\t\t\t\treturn Effect.succeed(unreachedRound).pipe(\n\t\t\t\t\t\t\tEffect.as(unreachedRound),",
 				why: "abandon destroys the connection after a CancelRequest that reached the server, so the answers the server made after the request never reach the client; both flight properties fail."
 			},
 			{
@@ -130,22 +136,24 @@ export const aFlightKeepsItsPromiseAtEveryInterruptionPointOfDrawnFlights = prop
 			},
 			{
 				file: "packages/grizzle/src/adapter/wire/batch.ts",
-				original: "\t\t\t\t\treturn Effect.as(answeredPast(sent, answered), answeredRound)",
-				replacement: '\t\t\t\t\treturn Effect.as(Effect.sleep("5 seconds"), answeredRound)',
+				original:
+					"\t\t\t\t\t\treturn answeredPast(sent, answered).pipe(\n\t\t\t\t\t\t\tEffect.as(answeredRound),",
+				replacement:
+					'\t\t\t\t\t\treturn Effect.sleep("5 seconds").pipe(\n\t\t\t\t\t\t\tEffect.as(answeredRound),',
 				why: "abandon paces its rounds by a clock, 5 seconds a round, the connect timeout P5 met, instead of the server's answers: the call waits on a clock nothing advances; both flight properties fail."
 			},
 			{
 				file: "packages/grizzle/src/adapter/wire/batch.ts",
-				original: "\t\t\treturn yield* drainedThen(\n\t\t\t\trestore,",
+				original: "\t\t\treturn yield* drainedThen(\n\t\t\t\tsession,\n\t\t\t\trestore,",
 				replacement:
-					"\t\t\treturn yield* drainedThen(\n\t\t\t\t(self) => Effect.onInterrupt(restore(self), () => session.cancel),",
+					"\t\t\treturn yield* drainedThen(\n\t\t\t\tsession,\n\t\t\t\t(self) => Effect.onInterrupt(restore(self), () => session.cancel),",
 				why: "A flight whose answers already decided it sends a CancelRequest when an interruption meets it draining; both flight properties fail."
 			},
 			{
 				file: "packages/grizzle/src/adapter/wire/batch.ts",
-				original: "\t\t\tyield* Deferred.await(ending.success.sent.drained)",
+				original: "\t\t\tyield* drainedBy(session, ending.success.sent, expiry)",
 				replacement:
-					"\t\t\tyield* Effect.interruptible(execute(session, Effect.interruptible, ending.success.sent, ending.success.sent.drained))",
+					"\t\t\tyield* Effect.interruptible(execute(session, Effect.interruptible, ending.success.sent, ending.success.sent.drained, expiry, Effect.void))",
 				why: "An alongside call's end, once its first flight decided it, is cancelled when an interruption meets it, as a flight still in flight is; both flight properties fail."
 			},
 			{

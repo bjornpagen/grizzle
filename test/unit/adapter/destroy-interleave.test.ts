@@ -108,9 +108,9 @@ export const everyDestroySourceAtEveryPointOfAFlightSettlesEveryWaiterOnceAndRet
 				},
 				{
 					file: "packages/grizzle/src/adapter/wire/batch.ts",
-					original: '\t\t\tcase "expired":\n\t\t\t\treturn Effect.failSync(unsent)\n',
+					original: '\t\t\tcase "expired":\n\t\t\t\treturn Effect.failSync(timedOut)\n',
 					replacement:
-						'\t\t\tcase "expired":\n\t\t\t\treturn Effect.andThen(flight, Effect.failSync(unsent))\n',
+						'\t\t\tcase "expired":\n\t\t\t\treturn Effect.andThen(flight(unbounded), Effect.failSync(timedOut))\n',
 					why: "A call whose deadline passed before it started still writes its flight: the server reads its bytes."
 				},
 				{

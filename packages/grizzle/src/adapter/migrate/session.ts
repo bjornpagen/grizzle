@@ -31,7 +31,8 @@ import {
 	runTransaction,
 	type SecondFlight,
 	type Transaction,
-	type Uncommitting
+	type Uncommitting,
+	unbounded
 } from "#adapter/wire/batch.ts"
 
 import type { MigrationConnection, ParsedTransport } from "#adapter/connection/config.ts"
@@ -217,7 +218,7 @@ export const migrationSession = (
 ): MigrationSession => ({
 	installation,
 	signIns,
-	apart: (statements) => runApart(session, statements),
+	apart: (statements) => runApart(session, statements, unbounded),
 	alongside: (apart, first, then, transaction) =>
 		runAlongside(session, apart, first, then, transaction),
 	transaction: (statements) =>

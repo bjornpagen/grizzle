@@ -58,8 +58,8 @@ export const aWriteStoppedBeforeItsCommitWasWrittenCommitsNothingItsSessionIsEvi
 			{
 				file: "packages/grizzle/src/adapter/wire/batch.ts",
 				original:
-					"\tcommitting(transaction)\n\t\t? runCommitting(session, principal, statements, transaction)\n\t\t: runEntered(session, principal, statements, transaction)",
-				replacement: "\trunEntered(session, principal, statements, transaction)",
+					"\tcommitting(transaction)\n\t\t? runCommitting(session, principal, statements, transaction, expiry)\n\t\t: runEntered(session, principal, statements, transaction, expiry)",
+				replacement: "\trunEntered(session, principal, statements, transaction, expiry)",
 				why: "A write's COMMIT is written with its statements again, in one flight: interrupted once its statements answered, the server runs the COMMIT already in its socket and the stopped write commits its rows, and at a statement pg skipped the rest of the flight commits without it."
 			},
 			{

@@ -42,7 +42,8 @@ import {
 	type BatchStatement,
 	runApart,
 	sentAnswer,
-	controlTexts
+	controlTexts,
+	unbounded
 } from "#adapter/wire/batch.ts"
 import { connectSession, type Session } from "#adapter/wire/session.ts"
 import { admittedIdentifier } from "#compiler/core/identity.ts"
@@ -949,7 +950,7 @@ export const runAlone = (
 	session: Session,
 	statement: BatchStatement
 ): Effect.Effect<BatchOutcome, ApartFailure | BatchRefused> =>
-	Effect.flatMap(runApart(session, [statement]), (answers) =>
+	Effect.flatMap(runApart(session, [statement], unbounded), (answers) =>
 		sentAnswer(answers, 0).pipe(
 			Effect.fromResult,
 			Effect.mapError((failure) => new BatchRefused({ index: 0, failure }))

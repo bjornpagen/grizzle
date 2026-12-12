@@ -65,9 +65,9 @@ export const flights = [
 export type FlightKind = (typeof flights)[number]
 
 /**
- * What ends or interrupts a flight from outside its answers: its deadline passing (wire/batch.ts byDeadline's timer,
- * which destroys the session), its caller's interruption (execute's abandon), the server closing the connection, and
- * the session destroyed by its holder (Session.destroy).
+ * What ends or interrupts a flight from outside its answers: its deadline passing (wire/batch.ts byDeadline, which
+ * abandons it as an interruption does, execute), its caller's interruption (execute's abandon), the server closing
+ * the connection, and the session destroyed by its holder (Session.destroy).
  */
 const sources = ["deadline", "interrupt", "peer close", "destroy"] as const
 type Source = (typeof sources)[number]

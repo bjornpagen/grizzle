@@ -142,9 +142,9 @@ export const aMigrationStoppedPartWayThroughInterruptedOrRefusedIsResumedToTheEn
 				{
 					file: "packages/grizzle/src/adapter/wire/batch.ts",
 					original:
-						"\t\t\t\t\t}).pipe(\n\t\t\t\t\t\tEffect.andThen(abandon(session, sent)),\n\t\t\t\t\t\tEffect.andThen(Effect.failCause(waited.cause))\n",
+						"\t\t\t\t\t}).pipe(\n\t\t\t\t\t\tEffect.andThen(abandon(session, sent, expiry)),\n\t\t\t\t\t\tEffect.andThen(Exit.isSuccess(waited) ? expired : Effect.failCause(waited.cause))\n",
 					replacement:
-						"\t\t\t\t\t}).pipe(\n\t\t\t\t\t\tEffect.andThen(Effect.failCause(waited.cause))\n",
+						"\t\t\t\t\t}).pipe(\n\t\t\t\t\t\tEffect.andThen(Exit.isSuccess(waited) ? expired : Effect.failCause(waited.cause))\n",
 					why: "An interrupted flight retires its session and ends at once, never cancelling what it sent: the interrupted apply's statement still waits on the holder's lock once the interruption has ended."
 				},
 				{

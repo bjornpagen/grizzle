@@ -158,24 +158,15 @@ const readWindow = (
 ): Effect.Effect<Option.Option<ReapWindow>, ApartFailure | ServerError | AcquireTimedOut> =>
 	Effect.map(
 		byDeadline(
-			session,
 			deadline,
-			rowsAlone(session, oneShotStatement(session.controls.reapWindow, [])),
-			sealTimedOut,
-			sealExpired
+			(expiry) => rowsAlone(session, oneShotStatement(session.controls.reapWindow, []), expiry),
+			sealTimedOut
 		),
 		windowOf
 	)
 
 /** A lease's deadline passed at its session's first read or probe (AcquireTimedOut `seal`). */
 const sealTimedOut = (): AcquireTimedOut => new AcquireTimedOut({ stage: "seal" })
-
-/**
- * A first read's or a probe's failure once the lease's deadline passed first, its session destroyed for it: the lost
- * connection is the deadline's, AcquireTimedOut `seal`; a failure an answer decided before stands.
- */
-const sealExpired = <E extends { readonly _tag: string }>(failure: E): E | AcquireTimedOut =>
-	failure._tag === "ConnectionLost" ? sealTimedOut() : failure
 
 /** The one row of a read of the reap window as its window, or none (readWindow). */
 const windowOf = (rows: OutputRows): Option.Option<ReapWindow> => {
@@ -217,14 +208,14 @@ const firstRead = (
 > =>
 	Effect.flatMap(
 		byDeadline(
-			session,
 			deadline,
-			runApart(session, [
-				oneShotStatement(session.controls.reapWindow, []),
-				oneShotStatement(seal, [])
-			]),
-			sealTimedOut,
-			sealExpired
+			(expiry) =>
+				runApart(
+					session,
+					[oneShotStatement(session.controls.reapWindow, []), oneShotStatement(seal, [])],
+					expiry
+				),
+			sealTimedOut
 		),
 		(answers) =>
 			Effect.map(

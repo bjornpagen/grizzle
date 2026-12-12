@@ -5,7 +5,7 @@
  */
 import { Array as Arr, Effect, Record as Rec } from "effect"
 import type { ServerError } from "#adapter/errors/failures.ts"
-import { type ApartFailure, oneShotStatement, rowsAlone } from "#adapter/wire/batch.ts"
+import { type ApartFailure, oneShotStatement, rowsAlone, unbounded } from "#adapter/wire/batch.ts"
 import { type SealedSession, type Session, sessionSecret } from "#adapter/wire/session.ts"
 import { textArrayParam } from "#compiler/codec/recordset.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
@@ -72,7 +72,7 @@ export const sealSession = <S extends Session>(
 	session: S,
 	schema: string
 ): Effect.Effect<S & SealedSession, ApartFailure | ServerError> =>
-	Effect.map(rowsAlone(session, oneShotStatement(sealText(schema), [])), (rows) => ({
+	Effect.map(rowsAlone(session, oneShotStatement(sealText(schema), []), unbounded), (rows) => ({
 		...session,
 		secret: sessionSecret(String(rows[0]?.[0]))
 	}))
