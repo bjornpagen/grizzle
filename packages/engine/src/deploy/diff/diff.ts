@@ -710,6 +710,70 @@ const namedBy = (d: Draft): ReadonlyArray<string> => {
 const createdBy = (d: Draft): ReadonlyArray<string> =>
 	draftedStatements(d).flatMap((s) => createdIdents(s).flatMap(nameKeysOf))
 
+/** A name as one key, its schema's and its own: what PostgreSQL holds one relation, or one type, of in a schema. */
+const indexKey = (name: ObjectName): string => `${name.schema}.${name.name}`
+
+/**
+ * A name the previous installation holds that a drafted CREATE may collide with (`uncollidedIndexes`): an index's, on
+ * its table, or a row type's, a hash index's row (physical/indexes/engine.ts hashedRow).
+ */
+type HeldName =
+	| { readonly kind: "index"; readonly name: ObjectName; readonly table: ObjectName }
+	| { readonly kind: "type"; readonly name: ObjectName }
+
+/**
+ * The previous installation's indexes and row types `held` checked against `steps`, in run order: no CREATE INDEX
+ * names an index, and no CREATE TYPE a row type, that stands where it runs. One stands from the start until a step
+ * drops it, by DROP INDEX or DROP TYPE, by the DROP TABLE of an index's table or the DROP SCHEMA of its schema, or
+ * renames an index away; one a step creates or renames to stands from that step. A drafted CREATE of a standing name
+ * is an internal compiler error here, where the migration would fail at it with 42P07 or 42710 (Differ `index`: a
+ * rebuilt stored table's index, built under a temporary name and swapped in once publish drops the standing one; a hash
+ * index's row type follows its previous one by its name, kept or grown in place, never created again while it stands).
+ */
+const uncollidedIndexes = (steps: ReadonlyArray<Step>, held: ReadonlyArray<HeldName>): void => {
+	const standing = new Set(held.map((h) => indexKey(h.name)))
+	const onTable = (table: ObjectName): ReadonlyArray<string> =>
+		held.flatMap((h) =>
+			h.kind === "index" && nameKey(h.table) === nameKey(table) ? [indexKey(h.name)] : []
+		)
+	const inSchema = (schema: string): ReadonlyArray<string> =>
+		held.flatMap((h) => (h.name.schema === schema ? [indexKey(h.name)] : []))
+	/** `name` created by `step`: a defect where it stands, else standing from here. */
+	const created = (name: ObjectName, what: string, step: Step): void => {
+		const key = indexKey(name)
+		if (standing.has(key)) {
+			defect(
+				`a drafted CREATE ${what} of ${key} in ${step.slot}, which one standing where it runs holds`
+			)
+		}
+		standing.add(key)
+	}
+	for (const step of steps) {
+		for (const s of draftedStatements(step.draft)) {
+			if (s.kind === "createIndex") {
+				created(objectName(s.table.schema, s.name), "INDEX", step)
+			} else if (s.kind === "createRowType") {
+				created(s.name, "TYPE", step)
+			} else if (s.kind === "dropIndex") {
+				standing.delete(indexKey(s.name))
+			} else if (s.kind === "drop" && s.object === "TABLE") {
+				for (const key of onTable(s.name)) {
+					standing.delete(key)
+				}
+			} else if (s.kind === "drop" && s.object === "TYPE") {
+				standing.delete(indexKey(s.name))
+			} else if (s.kind === "drop" && s.object === "SCHEMA") {
+				for (const key of inSchema(s.name)) {
+					standing.delete(key)
+				}
+			} else if (s.kind === "rename" && s.object === "INDEX") {
+				standing.delete(indexKey(s.name))
+				standing.add(indexKey(objectName(s.name.schema, s.to)))
+			}
+		}
+	}
+}
+
 /**
  * `steps`, in run order (stepOrder), each after every step that creates what it names (namedBy, createdBy): a law's
  * check over closed relations alone, drafted first in Setup, runs once the constants its query calls stand, and the
@@ -1839,10 +1903,27 @@ class Differ {
 	/** The plan's steps in run order (stepOrder), each after every step that creates what it names, every name the
 	 * previous installation holds standing from the start (namedOrder). */
 	orderedSteps(): ReadonlyArray<Step> {
-		return namedOrder(
+		const ordered = namedOrder(
 			this.drafted().toSorted(stepOrder),
 			new Set([...this.prev.keys()].flatMap(nameKeysOf))
 		)
+		uncollidedIndexes(
+			ordered,
+			[...this.prev.values()].flatMap((o): ReadonlyArray<HeldName> => {
+				const v = installed(o)
+				if (v.kind === "index" || v.kind === "uniqueIndex") {
+					return [
+						{
+							kind: "index",
+							name: objectName(v.create.table.schema, v.create.name),
+							table: v.create.table
+						}
+					]
+				}
+				return v.kind === "rowType" ? [{ kind: "type", name: v.create.name }] : []
+			})
+		)
+		return ordered
 	}
 
 	/** The checks of the laws that read closed relations alone (violation.ts MigrationCheck), first in Setup, each run
@@ -4149,38 +4230,49 @@ class Differ {
 		})
 	}
 
+	/**
+	 * An index of the target: none where the previous one stands as it is; else built, on a relation that may hold rows
+	 * concurrently in its own file (`buildConcurrently`), on one that holds none in its phase's slot. Where a previous
+	 * index of its name stands (Arrival `follows`), on its table or on the stored table the target rebuilds it on, which
+	 * stands until publish drops it, the index is built under a temporary name (`swapName`), never a name a live object
+	 * holds, and swapped in at publish.attach: the previous one dropped, the new one renamed to its name. So no drafted
+	 * CREATE INDEX names an index that stands where it runs: a rebuilt LiveFacet's indexes, drafted under the names its
+	 * standing table's indexes hold, failed the migration with 42P07 (qti-pie REBUILD-NAMES).
+	 */
 	index(v: Installed & { readonly kind: "index" | "uniqueIndex" }, before: Prior): void {
 		const { object: o, create } = v
 		const t = create.table
 		if (before !== "anew" && sameRecord(before, o)) {
 			return
 		}
-		if (!this.mayHoldRows(t)) {
+		const name = before === "anew" ? create.name : this.swapName(t, create.name)
+		if (this.mayHoldRows(t)) {
+			this.buildConcurrently({ ...create, name })
+		} else {
 			this.sql(
 				o.phase === "structure"
 					? this.storedNext(t)
 						? "structure.views"
 						: "structure"
 					: "indexes",
-				o.ddl
+				o.ddl.map((s) => (s.kind === "createIndex" && s.name === create.name ? { ...s, name } : s))
 			)
-			return
 		}
 		if (before === "anew") {
-			this.buildConcurrently(create)
 			return
 		}
-		/** A changed index on a relation that may hold rows: built under a temporary name, then swapped in. */
-		const next = this.swapName(t, create.name)
-		this.buildConcurrently({ ...create, name: next })
+		const prior = installed(before)
+		if (prior.kind !== "index" && prior.kind !== "uniqueIndex") {
+			defect(`the previous object ${before.ident}, an index as the target's of its name is`)
+		}
 		this.sql("publish.attach", [
 			{
 				kind: "dropIndex",
-				name: objectName(t.schema, create.name),
+				name: objectName(prior.create.table.schema, create.name),
 				concurrently: false,
 				ifExists: false
 			},
-			{ kind: "rename", object: "INDEX", name: objectName(t.schema, next), to: create.name }
+			{ kind: "rename", object: "INDEX", name: objectName(t.schema, name), to: create.name }
 		])
 	}
 
