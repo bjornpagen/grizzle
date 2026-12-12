@@ -5,7 +5,7 @@
  * lands a commit only from a working tree that is the commit's, holding no edit or untracked file beside it, in a lane's
  * own workspace, never the store checkout its workspaces are linked to, so every run the lane made of its tree judged
  * what lands; and only where that tree typechecks, by the typecheck land-push runs itself beside lint, dead-code and
- * format. A refusal leaves both remotes as they were; a landing moves both to the commit. A push that loses the race to
+ * format, and holds every repository law (test/unit/dev), by the tree's own runner. A refusal leaves both remotes as they were; a landing moves both to the commit. A push that loses the race to
  * another lane's landing lands anyway: land-push rebases the commit onto the main that moved, judges the rebased tree
  * again and pushes it, or, where the rebase conflicts, stops, naming the conflicting files, the working tree the
  * commit's again.
@@ -19,7 +19,8 @@
  * checker refuses), and one holding a type error behind turbo's warm cache, the pass of the same package's files under
  * the toolchain's checker the commit replaced (TURBO-STALE-PASS); and the race's, no race, one lost to another lane's commit touching
  * another file, which the toolchain-turbo stub pushes to both remotes during land-push's checks, and one lost to a
- * commit adding the commit's own file. The real
+ * commit adding the commit's own file; and the law rule's, a tree holding every repository law and one breaking one,
+ * which the toolchain-test stub refuses. The real
  * script runs in a throwaway repository with two bare remotes, hub and origin, its HOME the case's own, so its research
  * root is too; the repository is a pnpm workspace of grizzle's shape whose checks run the checkout's turbo over the
  * checkout's turbo.json, with a cache of the case's own.
@@ -43,6 +44,7 @@ import { exitedCleanly, runChild } from "#test/support/unit/dev/consumer.ts"
 import {
 	type Landing,
 	lands,
+	lawed,
 	legged,
 	raced,
 	reviewed,
@@ -126,7 +128,7 @@ const landed: Check<
 				env
 			)
 			const expected = lands(l)
-			const named = `${l.touches} with trailer ${l.trailer}, its tree ${l.tree}, typing ${l.typing}, race ${l.race}, undo ${l.undo}`
+			const named = `${l.touches} with trailer ${l.trailer}, its tree ${l.tree}, typing ${l.typing}, race ${l.race}, undo ${l.undo}, laws ${l.law}`
 			assert.equal(
 				landing.exitCode === exitedCleanly,
 				expected,
@@ -429,6 +431,34 @@ export const landPushLandsNoCommitThatSilentlyUndoesALandedChange = property.exh
 			original: '\t\t\t\tif grep -qx "$x" <<< "$stack" || grep -qx "$x" <<< "$named"; then\n',
 			replacement: '\t\t\t\tif grep -qx "$x" <<< "$stack"; then\n',
 			why: "An undo its message names is refused all the same, so a meant undo can never land."
+		}
+	]
+})
+
+/**
+ * land-push lands a commit only where its tree holds every repository law, every property of test/unit/dev run by the
+ * tree's own runner, so a landing that breaks a settled law is refused (2026-12-12: 06ff8e15 and 0824dadf broke the
+ * no-optional law, which ran only in the full suite, and landed).
+ */
+export const landPushLandsACommitOnlyWhereItsTreeHoldsEveryRepositoryLaw = property.exhaust(lawed, {
+	box: "a tree holding every repository law and one breaking one, beside a commit touching only a document with no trailer, the working tree the commit's, landed from a throwaway repository with two bare remotes",
+	needs: { checkout: Checkout.dir },
+	situations: ["landed", "refused"] satisfies ReadonlyArray<Reached<"landed" | "refused">>,
+	check: landed,
+	oracle: { kind: "specification", name: `CONTRIBUTING "How changes land"` },
+	kept: [],
+	kills: [
+		{
+			file: "scripts/land-push.sh",
+			original: '\tif ! (cd "$top" && node_modules/.bin/toolchain-test run test/unit/dev); then\n',
+			replacement: "\tif false; then\n",
+			why: "land-push runs no repository law, so a landing that breaks one lands (2026-12-12: 0824dadf, 336 optional members past the bound of 333)."
+		},
+		{
+			file: "scripts/land-push.sh",
+			original: "toolchain-test run test/unit/dev)",
+			replacement: "toolchain-test run test/unit/dev/optional-members.test.ts)",
+			why: "land-push runs one law of its choosing, not every property of test/unit/dev, so a landing that breaks another lands."
 		}
 	]
 })

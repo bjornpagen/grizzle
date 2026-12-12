@@ -59,8 +59,15 @@ const legs = ["passes", "refuses"] as const
 const undos = ["none", "silent", "named", "rewritten"] as const
 
 /**
+ * Whether the commit's tree holds every repository law (test/unit/dev, judged by the tree's toolchain-test, a stub
+ * here): it does, or the commit breaks one, adding test/unit/dev/broken.law, which the stub refuses.
+ */
+const laws = ["hold", "broken"] as const
+
+/**
  * One landing: what the commit touches, the trailer it carries, what the working tree holds beside it, whether its
- * tree typechecks, what lands on main during its checks, and what its consumer leg answers.
+ * tree typechecks, what lands on main during its checks, what its consumer leg answers, what it undoes, and whether
+ * it holds every repository law.
  */
 export interface Landing {
 	readonly touches: (typeof touches)[number]
@@ -70,6 +77,7 @@ export interface Landing {
 	readonly race: (typeof races)[number]
 	readonly leg: (typeof legs)[number]
 	readonly undo: (typeof undos)[number]
+	readonly law: (typeof laws)[number]
 }
 
 /** The review rule's box: every pairing of what the commit touches with the trailer it carries, the tree the commit's. */
@@ -80,7 +88,8 @@ export const reviewed: FiniteSpace<Landing> = finite((source) => ({
 	typing: "clean",
 	race: "none",
 	leg: "passes",
-	undo: "none"
+	undo: "none",
+	law: "hold"
 }))
 
 /** The tree rule's box: every working tree, beside a commit touching only a document with no trailer. */
@@ -91,7 +100,8 @@ export const treed: FiniteSpace<Landing> = finite((source) => ({
 	typing: "clean",
 	race: "none",
 	leg: "passes",
-	undo: "none"
+	undo: "none",
+	law: "hold"
 }))
 
 /** The typecheck rule's box: every typing (a tree that typechecks, one holding a type error, and one holding a type error
@@ -104,7 +114,8 @@ export const typed: FiniteSpace<Landing> = finite((source) => ({
 	typing: source.draw(element(typings)),
 	race: "none",
 	leg: "passes",
-	undo: "none"
+	undo: "none",
+	law: "hold"
 }))
 
 /** The race's box: every race, beside a commit touching only a document with no trailer, the tree the commit's, clean. */
@@ -115,7 +126,8 @@ export const raced: FiniteSpace<Landing> = finite((source) => ({
 	typing: "clean",
 	race: source.draw(element(races)),
 	leg: "passes",
-	undo: "none"
+	undo: "none",
+	law: "hold"
 }))
 
 /**
@@ -131,7 +143,8 @@ export const legged: FiniteSpace<Landing> = finite((source) => {
 		typing: "clean",
 		race: source.draw(element(["none", "lost"] as const)),
 		leg: source.draw(element(legs)),
-		undo: "none"
+		undo: "none",
+		law: "hold"
 	}
 })
 
@@ -146,7 +159,23 @@ export const undone: FiniteSpace<Landing> = finite((source) => ({
 	typing: "clean",
 	race: "none",
 	leg: "passes",
-	undo: source.draw(element(undos))
+	undo: source.draw(element(undos)),
+	law: "hold"
+}))
+
+/**
+ * The law rule's box: a tree holding every repository law and one breaking one, beside a commit touching only a
+ * document with no trailer, the tree the commit's, clean, no race.
+ */
+export const lawed: FiniteSpace<Landing> = finite((source) => ({
+	touches: "docs",
+	trailer: "none",
+	tree: "commit",
+	typing: "clean",
+	race: "none",
+	leg: "passes",
+	undo: "none",
+	law: source.draw(element(laws))
 }))
 
 /**
@@ -156,7 +185,7 @@ export const undone: FiniteSpace<Landing> = finite((source) => ({
  * checkout its workspaces are linked to, and that tree typechecks; and its rebase onto a main that moved during the
  * checks does not conflict, a lost race landing the commit rebased and judged again; and, where the commit touches a
  * packages/*\/src path, its consumer leg passes; and it undoes no line another lane landed after its change was begun
- * unless its message names that commit in an `Undoes:` trailer.
+ * unless its message names that commit in an `Undoes:` trailer; and its tree holds every repository law.
  */
 export const lands = (l: Landing): boolean =>
 	(l.touches === "docs" ||
@@ -167,7 +196,8 @@ export const lands = (l: Landing): boolean =>
 	l.typing === "clean" &&
 	l.race !== "conflict" &&
 	(l.touches === "docs" || l.leg === "passes") &&
-	l.undo !== "silent"
+	l.undo !== "silent" &&
+	l.law === "hold"
 
 /**
  * The trailers the message carries, each a path relative to the research root, and the files of their slice, each
@@ -259,6 +289,15 @@ if [ -d "$HOME/racer" ] && [ ! -e "$HOME/raced" ]; then
 	git -C "$HOME/racer" push -q "$HOME/hub.git" HEAD:main && git -C "$HOME/racer" push -q "$HOME/origin.git" HEAD:main || exit 1
 fi
 exec ${quoted(turbo)} "$@"
+`
+
+/**
+ * The toolchain-test the case's land-push runs, a stub of the runner's interface: it passes exactly when it is asked to
+ * run every repository law (`run test/unit/dev`), from the tree's root, and the tree holds no broken law
+ * (test/unit/dev/broken.law).
+ */
+const lawsStub = `#!/bin/sh
+[ "$*" = "run test/unit/dev" ] && [ -e .git ] && [ ! -e test/unit/dev/broken.law ]
 `
 
 /**
@@ -367,7 +406,8 @@ const undoneLane = (
  * packages engine and grizzle (the names the root's tasks depend on) and pg, whose typecheck runs the toolchain's checker
  * (vendor/toolchain/packages/devtools/check.sh); .gitignore naming node_modules and .turbo; scripts/consumer-leg.sh, the stub of the case's leg (legOf); and
  * test/unit/held.test.ts. Its toolchain-turbo is the stub
- * (stubOf), turbo itself under the checkout's configuration with the case's own cache. Where the typing is stale, the
+ * (stubOf), turbo itself under the checkout's configuration with the case's own cache, and its toolchain-test the stub
+ * lawsStub. Where the typing is stale, the
  * first commit's tree is typechecked once, its pass kept in that cache, before the commit under landing moves the tool.
  */
 export const setupOf = (l: Landing, tools: Tools): string => {
@@ -418,6 +458,8 @@ export const setupOf = (l: Landing, tools: Tools): string => {
 			"git add -A && git commit -q -m First.",
 			written("node_modules/.bin/toolchain-turbo", stubOf(tools.turbo)),
 			"chmod +x node_modules/.bin/toolchain-turbo",
+			written("node_modules/.bin/toolchain-test", lawsStub),
+			"chmod +x node_modules/.bin/toolchain-test",
 			"git remote add hub ../hub.git && git remote add origin ../origin.git",
 			"git push -q hub main && git push -q origin main",
 			...(l.typing === "staleChecker"
@@ -439,6 +481,7 @@ export const setupOf = (l: Landing, tools: Tools): string => {
 							? [written("packages/pg/type-error.ts", 'const n: number = "x"\n')]
 							: []),
 						checkerAt(typing.landing),
+						...(l.law === "broken" ? [written("test/unit/dev/broken.law", "broken\n")] : []),
 						`git add -A && git commit -q -m ${quoted(message)}`
 					]
 				: undoneLane(l.undo, changed, message)),

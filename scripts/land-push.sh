@@ -240,7 +240,7 @@ unreverted() {
 }
 # judged: every commit between each remote's main and sha carries its message, holds no jj conflict side and, touching
 # packages/*/src, names its Neon review; the working tree is the commit's; and every package's typecheck, every
-# package's lint, the dead-code scan and the format check pass on it. Every remote's main is an ancestor of sha, so the
+# package's lint, the dead-code scan, the format check and every repository law (test/unit/dev) pass on it. Every remote's main is an ancestor of sha, so the
 # push is a fast-forward of what was judged.
 judged() {
 	local remote base commits c message listing n changed touched reviews r
@@ -292,6 +292,15 @@ judged() {
 	if ! "$top/node_modules/.bin/toolchain-turbo" run typecheck oxlint dead-code format --filter='./packages/*' --filter=// \
 		--continue=dependencies-successful --output-logs=errors-only; then
 		echo "land-push: typecheck, lint, dead-code or format fails on $(git rev-parse --short "$sha"): fix it, then retry" >&2
+		exit 1
+	fi
+	# Every repository law judges the tree that lands: every property of test/unit/dev, the laws the settled decisions
+	# hold (no optional member past its bound, no old name, every reference live, the package as a consumer takes it) and
+	# land-push's and gate.sh's own, run by the tree's own runner, which answers a property whose verdict key holds a pass
+	# at once. A law ran only in the full suite until 2026-12-12, so two landings broke the settled no-optional law and
+	# landed (06ff8e15; 0824dadf, 336 optional members past the bound of 333). The runner names each failing property.
+	if ! (cd "$top" && node_modules/.bin/toolchain-test run test/unit/dev); then
+		echo "land-push: a repository law (test/unit/dev) fails on $(git rev-parse --short "$sha"), its property named above: fix it, then retry" >&2
 		exit 1
 	fi
 	legged
