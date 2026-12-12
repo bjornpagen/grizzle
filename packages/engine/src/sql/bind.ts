@@ -1974,7 +1974,7 @@ const holdsKey = (table: BindTable, bound: ReadonlySet<string>): boolean =>
  * reference's or any field's of a type of many values), else `few`. The one judgement of a read's equalities, fixed
  * (Binder `#oneAccess`) or driven by an earlier item's row (`tableEntry`).
  */
-const reachOf = (table: BindTable, bound: ReadonlyArray<string>): Reach =>
+export const reachOf = (table: BindTable, bound: ReadonlyArray<string>): Reach =>
 	readReach(
 		holdsKey(table, new Set(bound)),
 		bound.flatMap((c) => {

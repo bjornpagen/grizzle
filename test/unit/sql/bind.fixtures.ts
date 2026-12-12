@@ -38,6 +38,7 @@ import {
 	type BoundStatement,
 	bindView,
 	type ColumnPgTypes,
+	reachOf,
 	type ReadCatalog
 } from "#compiler/sql/bind.ts"
 import {
@@ -102,6 +103,7 @@ import type {
 } from "#compiler/sql/plan.ts"
 import { levelItems, planRequests, scannedItems } from "#compiler/sql/plan.ts"
 import { printExpr } from "#compiler/sql/print.ts"
+import { reachAbove } from "#compiler/sql/read-reach.ts"
 import { keysInOrder } from "#compiler/sql/requests.ts"
 import { type AccessIndexRequest, keyTermText } from "#compiler/sql/requests.ts"
 import { exprParams, holdsPlaceholder, identityHooks, Transform } from "#compiler/sql/transform.ts"
@@ -1286,8 +1288,21 @@ export const specified = (c: BindCase): SpecifiedRead => {
 	const held = Arr.filter(c.fixed, (f) => f !== "d")
 	const sorted = (columns: ReadonlyArray<string>) => Arr.sort(Arr.dedupe(columns), Order.String)
 	switch (c.place.kind) {
-		case "driven":
-			return { kind: "index", probe: !held.includes("b"), bound: sorted(["b", ...held]) }
+		case "driven": {
+			/**
+			 * Whether T leads the level (sql/bind.ts Binder `#drivenOrder`, by `reachOf` and `reachAbove`): T's literals
+			 * bind it closer than S's are bound, S's k fixed exactly where a literal fixes T's b (the class `t.b = s.k`).
+			 * T leading is read as it is read alone (`top`), S then probed at T's b; else S leads, the FROM's order, and T
+			 * is a probe at b beside its literals, or, a literal fixing its b, read at them alone.
+			 */
+			const tLeads = reachAbove(
+				reachOf(tTable, held),
+				reachOf(sTable, held.includes("b") ? ["k"] : [])
+			)
+			return tLeads
+				? specified({ ...c, place: { kind: "top" } })
+				: { kind: "index", probe: !held.includes("b"), bound: sorted(["b", ...held]) }
+		}
 		case "context":
 		case "hashed":
 		case "ordered":
