@@ -239,8 +239,8 @@ export const landPushLandsACommitOnlyWhereItsTreeTypechecks = property.exhaust(t
 	kills: [
 		{
 			file: "scripts/land-push.sh",
-			original: "run typecheck oxlint dead-code format",
-			replacement: "run oxlint dead-code format",
+			original: "run typecheck --force --filter",
+			replacement: "run --filter",
 			why: "land-push runs no typecheck of the tree it pushes, so a commit whose tree a provisional check passed lands with a type error (2026-12-11: f5278a42's three unused imports)."
 		}
 	]

@@ -181,9 +181,13 @@ judged() {
 	# so no lane lands a lint red by running one package's lint alone (2026-12-11: ca8d8066 landed an engine no-shadow red
 	# that root oxlint does not see), nor a type error past a provisional check (2026-12-11: f5278a42 landed three unused
 	# imports the types daemon's /check passed). Turbo's shared cache answers at once for a tree any run already judged,
-	# and a rebased tree's checks rerun only what main's commits changed.
-	if ! "$top/node_modules/.bin/toolchain-turbo" run typecheck oxlint dead-code format --filter='./packages/*' --filter=// \
-		--continue=dependencies-successful --output-logs=errors-only; then
+	# and a rebased tree's checks rerun only what main's commits changed. The typecheck alone runs uncached (--force)
+	# until its cache key is proved to hold every file a check reads (TURBO-STALE-PASS, 2026-12-11: a cache hit replayed a
+	# typecheck pass on a rebased tree that failed to typecheck), so it fails closed.
+	if ! "$top/node_modules/.bin/toolchain-turbo" run typecheck --force --filter='./packages/*' --filter=// \
+		--output-logs=errors-only ||
+		! "$top/node_modules/.bin/toolchain-turbo" run oxlint dead-code format --filter='./packages/*' --filter=// \
+			--continue=dependencies-successful --output-logs=errors-only; then
 		echo "land-push: typecheck, lint, dead-code or format fails on $(git rev-parse --short "$sha"): fix it, then retry" >&2
 		exit 1
 	fi
