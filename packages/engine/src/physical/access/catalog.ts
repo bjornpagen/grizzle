@@ -50,7 +50,8 @@ import type { KeyedTable, InstallBuilder, TargetField } from "#compiler/physical
 import {
 	type LedgerHeadColumn,
 	ledgerHeadTableName,
-	ledgerHeadType
+	ledgerHeadType,
+	runKeyed
 } from "#compiler/physical/ddl/ledger.ts"
 import type { InstallNames } from "#compiler/physical/ddl/names.ts"
 import { sessionsKeyed } from "#compiler/physical/ddl/session.ts"
@@ -486,8 +487,9 @@ const catalogOver = (
 
 /**
  * The ledger's head of the installation in `schema` as the binding reads it (physical/ddl/ledger.ts
- * ledgerHeadTableName, deploy/ledger/ledger.ts headTable), the one bookkeeping table an installed routine reads: the
- * snapshot guard's one read of its one row, whole. Its columns as every table's are (`columnOf`): its key and whether
+ * ledgerHeadTableName, deploy/ledger/ledger.ts headTable), the one bookkeeping table an installed routine reads, the
+ * ledger's run beside it being the installation's own keyed table (physical/ddl/ledger.ts runKeyed): the snapshot
+ * guard's one read of its one row, whole. Its columns as every table's are (`columnOf`): its key and whether
  * its folder is complete, booleans, each of few values; the folder's name, a text of at most a file name's bytes
  * (deploy/ledger/ledger.ts fileNameDomainDdl); its target, a digest's bytes; each
  * of the types its CREATE TABLE declares it by (physical/ddl/ledger.ts ledgerHeadType), whose equality, a boolean's, a
@@ -653,7 +655,8 @@ export const installCatalog = (b: InstallBuilder): ReadCatalog => {
 	)
 	return catalogOver(
 		lawCatalogOf(b.model, b.names, new Map([...ledgerHead(b.schema), ...bookkeeping(statements)]), [
-			sessionsKeyed(b.schema)
+			sessionsKeyed(b.schema),
+			runKeyed(b.schema)
 		]),
 		[],
 		(key) => views.has(key),

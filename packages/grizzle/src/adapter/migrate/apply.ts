@@ -95,6 +95,9 @@ import {
 	ledgerPresence,
 	ledgerRowsRead,
 	ledgerStateOf,
+	runExistsRead,
+	runPresence,
+	runRecord,
 	statementsFor
 } from "#adapter/migrate/ledger.ts"
 import {
@@ -152,12 +155,16 @@ import {
 	levelsRoot,
 	C,
 	checkpoint,
+	createsTable,
 	dataStepBracket,
 	dataStepRecheckName,
 	draftedWhole,
 	emitCatalog,
 	immutableTriggerName,
 	folderLawsOf,
+	type FolderStep,
+	folderStep,
+	ledgerRunTableName,
 	loadedModuleColumns,
 	planAdviceModule,
 	type PlanAdvice,
@@ -264,6 +271,8 @@ export interface SchemaApplyReport {
 	readonly after: SchemaFingerprint
 	readonly applied: ReadonlyArray<{
 		readonly folder: string
+		/** What the folder is to the snapshots before it (deploy/ledger/compat.ts FolderStep), derived from its files. */
+		readonly step: FolderStep
 		readonly files: ReadonlyArray<string>
 		readonly resumed: boolean
 	}>
@@ -478,6 +487,8 @@ interface Planned {
 	readonly plan: ApplyPlan
 	/** Whether the ledger existed when the apply read it, under its apply lock. */
 	readonly ledger: LedgerTable
+	/** Whether the ledger's run existed when the apply read it (Standing `run`). */
+	readonly run: "absent" | "present"
 	/**
 	 * The proofs it held when the apply read them, under its apply lock, by object (admission/drift.ts heldProofs): none
 	 * where its proofs' table is absent, before its first migration, or empty, after a migration whose drift check never
@@ -563,7 +574,7 @@ const checkTargets = (
  * counted from the schema's first answer, every schema sending each. A ledger's rows and whether the proofs hold one are
  * read in the step after, where each table exists (standingReads).
  */
-const schemaReadOrder = ["owner", "ledger", "proofs"] as const
+const schemaReadOrder = ["owner", "ledger", "proofs", "run"] as const
 type SchemaRead = (typeof schemaReadOrder)[number]
 
 /** The statements of a schema's survey reads, in schemaReadOrder. */
@@ -572,7 +583,8 @@ const schemaReads = (checked: Checked): ReadonlyArray<BatchStatement> => {
 	return [
 		oneShotStatement(schemaOwner.sql, [textParam(schema)]),
 		ledgerExistsRead(schema),
-		proofsExistRead(schema)
+		proofsExistRead(schema),
+		runExistsRead(schema)
 	]
 }
 
@@ -657,10 +669,12 @@ const readAnswer = (
 	read: SchemaRead
 ): ApartAnswer => sentAnswer(answers, at + schemaReadOrder.indexOf(read))
 
-/** What a schema's survey found standing under its apply lock: whether its ledger exists, and its proofs' table. */
+/** What a schema's survey found standing under its apply lock: whether its ledger exists, its proofs' table, and its
+ * ledger's run (ledger/ledger.ts runTable), which an installation an earlier grizzle made holds none of. */
 interface Standing {
 	readonly ledger: LedgerTable
 	readonly proofs: "absent" | "present"
+	readonly run: "absent" | "present"
 }
 
 /**
@@ -692,7 +706,8 @@ const surveySchema = (
 			proofsPresence,
 			Result.mapError((failure) => stopped(new LedgerUnread({ schema, failure })))
 		)
-		return { ledger, proofs }
+		const run = yield* Result.mapError(runPresence(schema, readAnswer(answers, at, "run")), stopped)
+		return { ledger, proofs, run }
 	})
 
 /**
@@ -724,6 +739,7 @@ const standingStatement = (checked: Checked, read: StandingRead): BatchStatement
 const planSchema = (
 	checked: Checked,
 	read: LedgerRead,
+	run: "absent" | "present",
 	proofs: ReadonlyMap<string, ProofRow>,
 	replay: number
 ): Result.Result<Planned, MigrateError<ApplyReason>> =>
@@ -731,6 +747,7 @@ const planSchema = (
 		checked,
 		plan,
 		ledger: read.kind,
+		run,
 		proofs,
 		replay
 	}))
@@ -846,6 +863,7 @@ const surveyAll = Effect.fn("surveyAll")(function* (
 			planSchema(
 				c,
 				read,
+				standing.run,
 				proofs,
 				replayLocks(c.snapshot, (ident) => replayed.has(ident))
 			)
@@ -1036,6 +1054,24 @@ const recordOf = (
 	statement: BatchStatement
 ): FileStatement => ({ stage: { kind: "record", row }, statement })
 
+/**
+ * The ledger's run as a folder's transactions keep it (ledger.ts runRecord): `kept`, by the folder's step, derived from
+ * its files (deploy/ledger/compat.ts folderStep), where the run's table stands before the folder; `unmade`, before the
+ * folder whose Setup creates it, which installs the snapshot guard that reads it in the same file: the guard of every
+ * folder before it reads no run, so there is none to keep, and the run starts empty, every Db at another target refused.
+ */
+type RunRow = { readonly kind: "kept"; readonly step: FolderStep } | { readonly kind: "unmade" }
+
+/** The run's row of a transaction recording a row of a folder, before the head (RunRow). */
+const runRows = (statements: LedgerStatements, run: RunRow): ReadonlyArray<FileStatement> => {
+	switch (run.kind) {
+		case "kept":
+			return [recordOf("run", runRecord(statements, run.step))]
+		case "unmade":
+			return []
+	}
+}
+
 /** A data step's bracket as the runner sends it (physical/ddl/immutable.ts dataStepBracket). */
 type DataStepBracket = ReturnType<typeof dataStepBracket>
 
@@ -1058,6 +1094,7 @@ const runFile = (
 	folder: ParsedFolder,
 	file: ParsedFile,
 	ledger: FolderLedger,
+	run: RunRow,
 	broken: (failure: StatementFailure) => ReadonlyArray<LawId>
 ): Effect.Effect<void, MigrateError<ApplyReason>> => {
 	const at: FilePlace = { kind: "file", folder: folder.name, file: file.name }
@@ -1099,6 +1136,7 @@ const runFile = (
 		...folderRow(held),
 		recordOf("entry", entryRecord(statements, folder, file)),
 		recordOf("file", fileRecord(statements, folder, file)),
+		...runRows(statements, run),
 		recordOf("head", headRecord(statements, folder, filesBefore(folder, file) + 1))
 	]
 	/** What a refusal of a statement of the file's transaction at `stage` is (FileStage). */
@@ -1206,6 +1244,7 @@ const runFile = (
 				entered: [
 					...folderRow(ledger),
 					recordOf("entry", entryRecord(statements, folder, file)),
+					...runRows(statements, run),
 					recordOf("head", headRecord(statements, folder, filesBefore(folder, file)))
 				],
 				recorded: record("open")
@@ -1486,7 +1525,14 @@ const runPlan = Effect.fn("runPlan")(function* (
 	const { statements, snapshot } = planned.checked
 	/** The ledger exists once any transaction of the apply committed: the schema's first file creates it. */
 	let ledger = planned.ledger
+	/** The ledger's run stands once a folder that creates it ran (RunRow). */
+	let runStands = planned.run === "present"
+	const steps: Array<FolderStep> = []
 	for (const r of plan.runs) {
+		const step = folderStep(r.folder.files)
+		steps.push(step)
+		const run: RunRow = runStands ? { kind: "kept", step } : { kind: "unmade" }
+		runStands = runStands || createsTable(r.folder.files, plan.schema, ledgerRunTableName)
 		if (r.folder.files.length === 0) {
 			yield* recordAlone(
 				session,
@@ -1495,6 +1541,7 @@ const runPlan = Effect.fn("runPlan")(function* (
 				{ kind: "folder", folder: r.folder.name },
 				[
 					recordOf("folder", folderRecord(statements, r.folder)),
+					...runRows(statements, run),
 					recordOf("head", headRecord(statements, r.folder, 0))
 				],
 				ledger
@@ -1513,6 +1560,7 @@ const runPlan = Effect.fn("runPlan")(function* (
 				r.folder,
 				f,
 				held,
+				run,
 				broken
 			)
 			held = "open"
@@ -1524,8 +1572,9 @@ const runPlan = Effect.fn("runPlan")(function* (
 		schema: plan.schema,
 		before: plan.before.latest,
 		after: plan.after,
-		applied: Arr.map(plan.runs, (r) => ({
+		applied: Arr.map(Arr.zip(plan.runs, steps), ([r, step]) => ({
 			folder: r.folder.name,
+			step,
 			files: Arr.map(runFiles(r), (f) => f.name),
 			resumed: r.kind !== "start"
 		}))

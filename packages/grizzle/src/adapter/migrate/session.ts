@@ -151,7 +151,7 @@ export type MigrationStage =
 export type FileStage =
 	| { readonly kind: "advice" | "lock" | "bracket" | "laws" }
 	| { readonly kind: "statement"; readonly index: number }
-	| { readonly kind: "record"; readonly row: "folder" | "file" | "head" | "entry" }
+	| { readonly kind: "record"; readonly row: "folder" | "file" | "run" | "head" | "entry" }
 
 /** The stage of the drift check's proofs, cleared and recorded again (MigrationStage `proofs`). */
 export const proofsStage: MigrationStage = { kind: "proofs" }

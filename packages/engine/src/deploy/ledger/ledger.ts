@@ -39,6 +39,8 @@ import {
 	ledgerHeadType,
 	ledgerHeadValueColumns,
 	ledgerPublishedTables,
+	ledgerRunColumn,
+	ledgerRunTableName,
 	ledgerTableName,
 	proofsTableName,
 	snapshotAdmission,
@@ -104,6 +106,8 @@ const filesName = (schema: string): ObjectName => objectName(schema, ledgerFiles
 const proofsName = (schema: string): ObjectName => objectName(schema, proofsTableName)
 
 const headName = (schema: string): ObjectName => objectName(schema, ledgerHeadTableName)
+
+const runName = (schema: string): ObjectName => objectName(schema, ledgerRunTableName)
 
 /** The graph identity in a snapshot manifest of the object `name` of `kind`, read off the name its statement creates it
  * by, as every created object's is (physical/obligations/created.ts createdIdents), so no bookkeeping object's identity
@@ -727,6 +731,14 @@ export interface RunnerStatements<S> {
 	 * (headParameters). Every transaction that records a row of the ledger runs it last.
 	 */
 	readonly recordHead: S
+	/**
+	 * The ledger's run as a compatible folder's transaction leaves it (physical/ddl/ledger.ts runDdl), before the head: the head's target
+	 * added where the head is complete, which it is in the folder's first transaction alone, naming the folder before
+	 * it, so the folder's source; every later one finds the head naming the folder, unfinished.
+	 */
+	readonly extendRun: S
+	/** The ledger's run as a breaking folder's transaction leaves it (physical/ddl/ledger.ts runDdl), before the head: empty. */
+	readonly resetRun: S
 }
 
 /** The parameters of a folder's row's write (LedgerStatements `recordFolder`), its columns in table order. */
@@ -852,6 +864,50 @@ const recordHead = (schema: string): Insert => {
 	}
 }
 
+/** The ledger's run extended by the head's target where the head is complete (LedgerStatements.extendRun), a target it
+ * holds already kept:
+ *
+ *   INSERT INTO "<schema>"."<ledger run>" ("__target")
+ *     SELECT h."target" FROM "<schema>"."<ledger head>" AS h WHERE h."complete"
+ *     ON CONFLICT ("__target") DO NOTHING
+ */
+const extendRun = (schema: string): Insert => {
+	const head = ledgerHeadTableName
+	return {
+		kind: "insert",
+		with: { kind: "none" },
+		table: runName(schema),
+		alias: { kind: "table" },
+		columns: [ledgerRunColumn],
+		source: {
+			kind: "query",
+			query: provedSelect(
+				"keyed",
+				[targetAs(col(head, "target"), ledgerRunColumn)],
+				[table(schema, ledgerHeadTableName, head)],
+				[col(head, "complete")]
+			)
+		},
+		onConflict: {
+			kind: "columns",
+			columns: [ledgerRunColumn],
+			action: { kind: "doNothing" }
+		},
+		returning: []
+	}
+}
+
+/** Every row of the ledger's run deleted (LedgerStatements.resetRun). */
+const resetRun = (schema: string): Delete => ({
+	kind: "delete",
+	with: { kind: "none" },
+	table: runName(schema),
+	alias: ledgerRunTableName,
+	using: [],
+	where: [],
+	returning: []
+})
+
 /** The runner's statements of `schema` (RunnerStatements): the ledger's ACCESS EXCLUSIVE, then the folder's and the
  * file's rows, the folder's row as the file enters (enterFile), and the ledger's head. */
 const runnerAst = (schema: string): RunnerStatements<SqlStatement> => ({
@@ -863,19 +919,22 @@ const runnerAst = (schema: string): RunnerStatements<SqlStatement> => ({
 	}),
 	recordFile: insertRow(filesName(schema), ledgerFileColumns, fileParameters, { kind: "none" }),
 	enterFile: enterUpdate(schema),
-	recordHead: recordHead(schema)
+	recordHead: recordHead(schema),
+	extendRun: extendRun(schema),
+	resetRun: resetRun(schema)
 })
 
 /**
  * A row the apply runner records in a file's transaction (adapter/migrate/apply.ts runFile): the folder's, in the
  * transaction of the first file of a folder the ledger holds no row of, or in one of its own before a no-transaction
  * file's statements run alone; the folder's as the file enters it (enterFile), in every one that records the file or
- * enters it; the file's; and the ledger's head, in every one that records a row.
+ * enters it; the file's; the ledger's run, extended or emptied by the folder's step (deploy/ledger/compat.ts), and the
+ * ledger's head, in every one that records a row, the run before the head, which it reads as it stood.
  */
-export type RunnerRow = "folder" | "entry" | "file" | "head"
+export type RunnerRow = "folder" | "entry" | "file" | "run" | "head"
 
 /** Every row the apply runner may record in a file's transaction (RunnerRow), in the order its locks are counted. */
-export const runnerRows: ReadonlyArray<RunnerRow> = ["folder", "entry", "file", "head"]
+export const runnerRows: ReadonlyArray<RunnerRow> = ["folder", "entry", "file", "run", "head"]
 
 /** The runner's statements as the transaction's locks count them (deploy/locks/demand.ts): the ledger's ACCESS
  * EXCLUSIVE first, then each row it records, by its row (RunnerRow, runnerAst). */
@@ -892,6 +951,9 @@ export const runnerStatements = (
 			folder: runner.recordFolder,
 			entry: runner.enterFile,
 			file: runner.recordFile,
+			/** The run's extension, whose locks hold its emptying's: both write the run's table and its key, the planner
+			 * locking a target's indexes as its executor does, and the extension reads the head's besides. */
+			run: runner.extendRun,
 			head: runner.recordHead
 		}
 	}
@@ -915,7 +977,9 @@ const runnerEmitted = (
 	recordFolder: bound(r.recordFolder, folderParameters),
 	recordFile: bound(r.recordFile, fileParameters),
 	enterFile: bound(r.enterFile, enterFileParameters),
-	recordHead: bound(r.recordHead, headParameters)
+	recordHead: bound(r.recordHead, headParameters),
+	extendRun: emitted(r.extendRun),
+	resetRun: emitted(r.resetRun)
 })
 
 /** Every row of `columns` of the table `name`, each column as its text, c1 to cn in table order, by `by`. */

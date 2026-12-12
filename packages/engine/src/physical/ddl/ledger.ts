@@ -4,14 +4,21 @@
  * the deploy layer's (deploy/ledger/ledger.ts), which reads these.
  */
 import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
+import { orThrow } from "#compiler/core/canonical.ts"
 import { sha256Octets } from "#compiler/core/digest.ts"
 import { identifierOf, identity } from "#compiler/core/identity.ts"
+import type { Identifier } from "#compiler/core/ids.ts"
 import type { TypeRef } from "#compiler/core/literal.ts"
+import { SourceLoc } from "#compiler/core/loc.ts"
 import { type Sqlstate, sqlstates } from "#compiler/core/sqlstate.ts"
+import type { FieldDesc } from "#compiler/ir/desc.ts"
+import type { KeyedTable } from "#compiler/physical/ddl/context.ts"
 import { revokedFromPublic } from "#compiler/physical/ddl/definer.ts"
+import { bareEnv, scalarTypeOf } from "#compiler/scalar/registry.ts"
 import { noAdvice } from "#compiler/sql/advice.ts"
 import type {
 	CreateDomain,
+	CreateTable,
 	Expr,
 	FunctionName,
 	PlFunction,
@@ -24,6 +31,7 @@ import {
 	col,
 	digestOfHex,
 	eq,
+	exists,
 	firstNonNull,
 	lit,
 	namedType,
@@ -108,6 +116,96 @@ export const fileNameType = (schema: string): TypeRef =>
  * (deploy/ledger/ledger.ts headTable, recordHead).
  */
 export const ledgerHeadTableName: string = identifierOf(identity.ledgerHead())
+
+/**
+ * The ledger's run's table, beside the ledger, named by the door (identity.ledgerRun): the earlier targets the head's
+ * folder is compatible with (deploy/ledger/compat.ts FolderStep), one row each, keyed by its target, which the snapshot
+ * guard admits beside the head's own target (snapshotGuardDdl). The apply runner writes it in every transaction that
+ * records a row of the ledger, before the head (deploy/ledger/ledger.ts RunnerStatements `extendRun`, `resetRun`).
+ */
+export const ledgerRunTableName: string = identifierOf(identity.ledgerRun())
+
+/** The ledger's run's primary key, its target. */
+export const ledgerRunKeyName: Identifier<"ledgerRunKey"> = identifierOf(identity.ledgerRunKey())
+
+/** The ledger's run's one column, its key: a target the head's folder is compatible with. */
+export const ledgerRunColumn: Identifier<"ledgerRunTarget"> = identifierOf(
+	identity.ledgerRunTarget()
+)
+
+/** The ledger's run's column's descriptor: a SHA-256 digest, of the installation's digest domain (digestDomainDdl). */
+const runDesc: FieldDesc = { kind: "sha256" }
+
+/**
+ * The ledger's run of `schema` as a read of it is bound and planned (physical/ddl/context.ts KeyedTable), as the sealed
+ * sessions' is: its one column, a digest, and its primary key over it, so the snapshot guard's probe of a Db's target
+ * binds the key, which index planning lands on the table's primary key, the guard's advice naming it.
+ */
+export const runKeyed = (schema: string): KeyedTable => ({
+	relation: ledgerRunTableName,
+	table: { schema, name: ledgerRunTableName },
+	fields: [
+		[
+			ledgerRunColumn,
+			{
+				desc: runDesc,
+				type: orThrow(
+					scalarTypeOf(runDesc, bareEnv, SourceLoc("the ledger's run", [ledgerRunColumn]))
+				)
+			}
+		]
+	],
+	key: [ledgerRunColumn]
+})
+
+/**
+ * The ledger's run `<schema>.<ledger run>` (identity.ledgerRun), beside the ledger: the earlier targets the head's
+ * folder is compatible with (deploy/ledger/compat.ts FolderStep), the contiguous run of compatible folders that ends
+ * at the head, before it, one row each, keyed by its target, its column NOT NULL, PUBLIC's privileges revoked at once:
+ *
+ *   CREATE TABLE "<schema>"."<ledger run>" (
+ *     "__target" "<schema>"."__sha256" NOT NULL,             -- a snapshot the head's folder is compatible with
+ *     CONSTRAINT "<run key>" PRIMARY KEY ("__target")
+ *   )
+ *
+ * The snapshot guard admits a Db at any of its targets, and at the head's own once the head's folder is complete
+ * (snapshotGuardDdl): a Db compiled at an earlier snapshot of the run runs statements the folders after it can neither
+ * break nor change the meaning of, so a blue/green deploy's old tasks keep serving across them, and across a compatible
+ * folder still running (a concurrent index build) at its source. The apply runner writes it in every transaction that
+ * records a row of the ledger, before the head (deploy/ledger/ledger.ts RunnerStatements `extendRun`, `resetRun`): a
+ * compatible folder adds its source, the head it finds complete, in its first transaction and in no later one, the head
+ * then naming the folder itself, unfinished; a breaking folder empties it. So it only shrinks while a folder runs, and
+ * no redraft of a partial folder admits what an earlier draft of it may have broken. Empty, it admits exactly the
+ * head's target, so the migration that creates it, beside the guard that reads it, holds no row to carry. No Db reads it
+ * but through the guard, as its owner, so no login holds a privilege on it. The installation creates it in Setup, after
+ * the digest domain its column is of, a keyed table the guard's probe is planned on (runKeyed).
+ */
+export const runDdl = (schema: string): readonly [CreateTable, Revoke] => {
+	const name = { schema, name: ledgerRunTableName }
+	return [
+		{
+			kind: "createTable",
+			persistence: "logged",
+			table: name,
+			columns: [
+				{
+					name: ledgerRunColumn,
+					type: digestType(schema),
+					collation: "default",
+					compression: "default",
+					generated: { kind: "plain" }
+				}
+			],
+			primaryKey: {
+				kind: "primaryKey",
+				name: ledgerRunKeyName,
+				columns: [{ column: ledgerRunColumn, withoutOverlaps: false }]
+			},
+			secondary: []
+		},
+		revokedFromPublic(["ALL"], { kind: "TABLE", names: [name] })
+	]
+}
 
 /**
  * The ledger's head's columns past its key, in table order: the latest folder the ledger records; that folder's
@@ -287,23 +385,35 @@ export const snapshotAdmission = (schema: string, fingerprint: Expr): Expr => ({
  *   verdict := coalesce((SELECT CASE WHEN NOT h.complete THEN 'migrating'
  *                                     WHEN h.target = decode(fingerprint, 'hex') THEN 'admitted'
  *                                     ELSE 'migrated' END FROM <ledger head> AS h), 'migrated');
+ *   IF verdict = 'admitted' THEN
+ *   ELSE
+ *     IF EXISTS (SELECT true FROM <ledger run> AS r2 WHERE r2.__target = decode(fingerprint, 'hex')) THEN
+ *       verdict := 'admitted';                         -- a target of the run of compatible folders
+ *     END IF;
+ *   END IF;
  *   IF verdict = 'migrating' THEN
  *     RAISE EXCEPTION ... USING ERRCODE = '55Z02';   -- a migration running or stopped part-way
  *   ELSIF verdict <> 'admitted' THEN
  *     RAISE EXCEPTION ... USING ERRCODE = '55Z01';   -- the latest complete target is another, or none
  *   END IF;
  *
- * It is the rule of `ledgerState`, the apply runner's and the drift check's, no folder partial and the latest folder's
+ * A Db is admitted at the latest folder's target once it is complete, and at every target of the ledger's run (runDdl),
+ * the contiguous run of compatible folders before it (deploy/ledger/compat.ts FolderStep), whether the latest folder is
+ * complete or running: a compatible folder changes nothing a statement of an earlier snapshot of the run names or
+ * observes, so a blue/green deploy's old tasks keep serving across it, and a breaking one empties the run. The head's
+ * part is the rule of `ledgerState`, the apply runner's and the drift check's, no folder partial and the latest folder's
  * target the Db's fingerprint, read off the one row the ledger's head is (ledgerHeadTableName): only the latest folder
  * can be partial, since the runner records folders in name order and each whole before the next, and the runner writes
  * the head in the transaction of every row of the ledger it records, so the head is the rule of the rows each
  * transaction commits. Its two conditions are two expressions apart, `=` and `<>`, so PostgreSQL plans each once a
  * session, where one form twice is one statement planned twice (test/pg/adapter/warm-pool). The read is one page
- * whatever the ledger holds, a whole read of a table of one row, bound and
- * advised as every routine's statement is (sql/bind.ts bindRoutine), where the rule read every folder row and counted
- * each one's files in every Db transaction. Every Db transaction (`enter`) reads the rule
- * behind the one fence as one expression (snapshotAdmission), the guard's own rule, and calls the guard only where it
- * fails, so the two cannot disagree: an admitted transaction runs no routine for it, and every refusal is the guard's. The library comes first, under an installation whose advice is
+ * whatever the ledger holds, a whole read of a table of one row, and the run's one probe of its key, read only where the
+ * head does not admit the Db, each bound and advised as every routine's statement is (sql/bind.ts bindRoutine), where
+ * the rule read every folder row and counted each one's files in every Db transaction. Every Db transaction (`enter`)
+ * reads the head's part behind the one fence as one expression (snapshotAdmission), and calls the guard only where it
+ * fails: what the head admits the guard admits, so an admitted transaction at the latest target runs no routine for
+ * it, a Db at an earlier target of the run is admitted by the guard's call, which returns, and every refusal is the
+ * guard's. A Db compiled before the run existed reads the head alike, so the guard admits its target in the run too. The library comes first, under an installation whose advice is
  * `pinned` (core/advice.ts PlanAdvice): a transaction of a session that did not load it runs nothing, and its every
  * statement would be planned, and replanned, by PostgreSQL's costs alone. Under `absent` the guard reads no library
  * (libraryRefusals), the database having none.
@@ -313,6 +423,17 @@ export const snapshotGuardDdl = (schema: string): readonly [PlFunction, Revoke] 
 	const fingerprint: Expr = { kind: "plVar", name: "fingerprint" }
 	const verdict: Expr = { kind: "plVar", name: verdictName }
 	const head = "r1"
+	const run = "r2"
+	/** Whether the ledger's run holds the Db's target (runDdl), probed at its key: a statement of its own, which the
+	 * guard plans and runs only where the head does not admit the Db, so a call at the latest target plans no read of the
+	 * run. */
+	const inRun: Expr = exists(writtenSublink, () =>
+		simpleSelect(
+			[target(lit.bool(true))],
+			[table(schema, ledgerRunTableName, run)],
+			[eq(col(run, ledgerRunColumn), digestOfHex(fingerprint))]
+		)
+	)
 	const read: Expr = firstNonNull([
 		subquery(writtenSublink, () =>
 			simpleSelect(
@@ -351,6 +472,22 @@ export const snapshotGuardDdl = (schema: string): readonly [PlFunction, Revoke] 
 				declare: [{ name: verdictName, type: types.text }],
 				body: [
 					{ kind: "assign", target: verdictName, value: read },
+					{
+						kind: "if",
+						branches: [{ condition: eq(verdict, verdictText("admitted")), body: [] }],
+						else: [
+							{
+								kind: "if",
+								branches: [
+									{
+										condition: inRun,
+										body: [{ kind: "assign", target: verdictName, value: verdictText("admitted") }]
+									}
+								],
+								else: []
+							}
+						]
+					},
 					{
 						kind: "if",
 						branches: [

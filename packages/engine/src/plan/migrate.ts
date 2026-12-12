@@ -71,6 +71,13 @@ export {
 	roleExpectation
 } from "#compiler/deploy/admission/roles.ts"
 export { noDeclarations, renameOf } from "#compiler/deploy/diff/plan.ts"
+export {
+	createsTable,
+	type FolderStep,
+	folderStep,
+	folderStepText,
+	type StepFile
+} from "#compiler/deploy/ledger/compat.ts"
 export { decideFolder } from "#compiler/deploy/ledger/decide.ts"
 export {
 	ledgerState,
@@ -127,6 +134,7 @@ export {
 	truncateTriggerName
 } from "#compiler/physical/ddl/immutable.ts"
 export {
+	ledgerRunTableName,
 	ledgerTableName,
 	loadedModuleColumns,
 	planAdviceModule,

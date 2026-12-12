@@ -156,8 +156,9 @@ export const aMigrationStoppedPartWayThroughInterruptedOrRefusedIsResumedToTheEn
 				{
 					file: "packages/grizzle/src/adapter/migrate/apply.ts",
 					original:
-						'\t\trecordOf("file", fileRecord(statements, folder, file)),\n\t\trecordOf("head", headRecord(statements, folder, filesBefore(folder, file) + 1))\n',
-					replacement: '\t\trecordOf("file", fileRecord(statements, folder, file))\n',
+						'\t\trecordOf("file", fileRecord(statements, folder, file)),\n\t\t...runRows(statements, run),\n\t\trecordOf("head", headRecord(statements, folder, filesBefore(folder, file) + 1))\n',
+					replacement:
+						'\t\trecordOf("file", fileRecord(statements, folder, file)),\n\t\t...runRows(statements, run)\n',
 					why: "A file's transaction records its row and leaves the ledger's head as it stood: a folder's files committed, the guard still reads its head unwritten or the folder before, so it refuses the Db at the target the ledger reached."
 				},
 				{

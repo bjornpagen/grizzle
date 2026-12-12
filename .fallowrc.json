@@ -208,7 +208,7 @@
 					"packages/engine/src/plan/usage.ts",
 					"packages/engine/src/deploy/admission/{manifest,proof}.ts",
 					"packages/engine/src/deploy/diff/{aside,plan}.ts",
-					"packages/engine/src/deploy/ledger/decide.ts",
+					"packages/engine/src/deploy/ledger/{compat,decide}.ts",
 					"packages/engine/src/deploy/locks/**",
 					"packages/engine/src/deploy/render/{folder,markers,parts,variables}.ts",
 					"packages/engine/src/physical/ddl/literal.ts"

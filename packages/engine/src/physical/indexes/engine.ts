@@ -130,7 +130,9 @@ const holdsOf = (type: ScalarType): Holds =>
 
 /** The name of an index another object installs: a key's or an enforcement index's constraint, or a keyed table's
  * primary key (physical/ddl/context.ts KeyedTable). */
-type InstalledName = ConstraintName | Identifier<"headKey" | "unitHeadKey" | "sessionsKey">
+type InstalledName =
+	| ConstraintName
+	| Identifier<"headKey" | "unitHeadKey" | "sessionsKey" | "ledgerRunKey">
 
 export interface PlannedIndex extends KeyedIndex {
 	/** The index's identifier: one the engine created, or a key or enforcement index another object installs, whose order is
@@ -139,7 +141,7 @@ export interface PlannedIndex extends KeyedIndex {
 		| { readonly kind: "created"; readonly name: IndexName }
 		| { readonly kind: "installed"; readonly name: InstalledName }
 	/** The graph object that realizes it. */
-	readonly object: Node<"structure" | "indexes">
+	readonly object: Node<"setup" | "structure" | "indexes">
 	/** The requests it serves, merged provenance. */
 	readonly requests: ReadonlyArray<IndexRequest>
 }
@@ -845,7 +847,8 @@ const planOver = (
 		 * table's primary key, a head's or the sealed sessions', over its key's columns (physical/ddl/context.ts
 		 * KeyedTable). */
 		const installed: ReadonlyArray<
-			Omit<KeyIndex, "columns" | "name" | "skipsNull"> & {
+			Omit<KeyIndex, "columns" | "name" | "skipsNull" | "object"> & {
+				readonly object: Node<"setup" | "structure">
 				readonly name: InstalledName
 				readonly columns: ReadonlyArray<IndexColumn>
 				readonly skipsNull: ReadonlyArray<IndexColumn>

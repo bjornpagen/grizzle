@@ -75,6 +75,7 @@ import {
 } from "#test/support/pg/migrate-gen/support.ts"
 import {
 	expectGuard,
+	runOf,
 	observedLedger,
 	observedState,
 	ranNothing
@@ -1371,7 +1372,8 @@ const customApplied = (
 		yield* expectGuard(
 			w.schema,
 			{ kind: unfinished ? "migrating" : "at", latest: ended.snapshot.fingerprint },
-			another
+			another,
+			runOf(ledger, target.folders)
 		)
 		const gapless = Arr.every(c.ordinals, (n, i) => n === i + 1)
 		if (gapless && !stops) {
@@ -1557,7 +1559,7 @@ export const applyCase = (p: RenamedPath, c: ApplyCase, notes: Case<Feature>) =>
 						{ kind: "complete", latest },
 						"the ledger records the target complete"
 					)
-					yield* expectGuard(schema, { kind: "at", latest }, another)
+					yield* expectGuard(schema, { kind: "at", latest }, another, runOf(ledger, target.folders))
 				})
 			/** Migration `j` applied in order, the directory holding each folder of `held` as it holds it. */
 			const migrated = (j: number, held: ReadonlyArray<FolderTexts>) =>
@@ -1637,7 +1639,8 @@ export const applyCase = (p: RenamedPath, c: ApplyCase, notes: Case<Feature>) =>
 			yield* expectGuard(
 				schema,
 				{ kind: state.kind === "partial" ? "migrating" : "at", latest: before.latest },
-				another
+				another,
+				runOf(after, stopping.folders)
 			)
 			if (state.kind === "partial") {
 				notes.note("the partial folder missing refused")
@@ -1715,7 +1718,7 @@ export const applyCase = (p: RenamedPath, c: ApplyCase, notes: Case<Feature>) =>
 				notes.note("resumed past a recorded file")
 			}
 			assert.deepEqual(
-				report.applied,
+				Arr.map(report.applied, ({ folder, files, resumed }) => ({ folder, files, resumed })),
 				[
 					{
 						folder: folder.name,

@@ -2342,6 +2342,36 @@ export const identity = Object.freeze({
 			"the migrations ledger's head's key",
 			readable("__ledger_head_pk")
 		),
+	/**
+	 * The migrations ledger's run, the earlier targets the head's folder is compatible with, which the snapshot guard
+	 * admits beside the head's own (deploy/ledger/ledger.ts runTable).
+	 */
+	ledgerRun: (): Identity<"ledgerRun"> =>
+		mint(
+			"ledgerRun",
+			[],
+			["ledger", "run"],
+			"the migrations ledger's run",
+			readable("__ledger_run")
+		),
+	/** The migrations ledger's run's one column, its target, which no declared name is. */
+	ledgerRunTarget: (): Identity<"ledgerRunTarget"> =>
+		mint(
+			"ledgerRunTarget",
+			[],
+			["ledger", "run", "target"],
+			"the migrations ledger's run's target",
+			readable("__target")
+		),
+	/** The migrations ledger's run's primary key, its target. */
+	ledgerRunKey: (): Identity<"ledgerRunKey"> =>
+		mint(
+			"ledgerRunKey",
+			[],
+			["ledger", "run", "pk"],
+			"the migrations ledger's run's key",
+			readable("__ledger_run_pk")
+		),
 	/** The sealed sessions' table (physical/ddl/session.ts), one row a backend a seal sealed, keyed by its pid. */
 	sessions: (): Identity<"sessions"> =>
 		mint("sessions", [], ["sessions"], "the sealed sessions", readable("__sessions")),

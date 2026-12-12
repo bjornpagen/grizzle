@@ -57,6 +57,7 @@ import {
 	digestDomainDdl,
 	ledgerHeadTableName,
 	ledgerTableName,
+	runDdl,
 	snapshotGuardDdl,
 	snapshotGuardName
 } from "#compiler/physical/ddl/ledger.ts"
@@ -132,8 +133,8 @@ const frameOf = (name: FrameName, prologue: Prologue): Frame => {
 
 /**
  * The statements that install a framed call's fence in `schema`, run by the server check's administrator: the digest
- * domain the ledger's digest columns are typed by, the file name domain its names are, the ledger, its head and the
- * snapshot guard, as an installation's Setup creates them (physical/ddl/ledger.ts digestDomainDdl,
+ * domain the ledger's digest columns are typed by, the file name domain its names are, the ledger, its head, its run
+ * (physical/ddl/ledger.ts runDdl) and the snapshot guard, as an installation's Setup creates them (physical/ddl/ledger.ts digestDomainDdl,
  * deploy/ledger/ledger.ts fileNameDomainDdl); one complete folder of no file
  * whose target is `flightSnapshot`, recorded by the apply runner's own statements (ledgerStatements recordFolder,
  * recordHead); and what `grantee`,
@@ -162,6 +163,7 @@ export const fenceSql = (schema: string, grantee: string): ReadonlyArray<PgState
 		alone(text(fileNameDomainDdl(schema))),
 		alone(text(ledgerTable(schema))),
 		alone(text(headTable(schema))),
+		...Arr.map(runDdl(schema), (statement) => alone(text(statement))),
 		alone(text(guard)),
 		alone(text(revoke)),
 		{

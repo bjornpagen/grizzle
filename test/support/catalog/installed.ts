@@ -11,6 +11,7 @@ import type { PhysicalKind } from "#compiler/ir/products.ts"
 import {
 	ledgerFilesTableName,
 	ledgerHeadTableName,
+	ledgerRunTableName,
 	ledgerTableName,
 	proofsTableName
 } from "#compiler/physical/ddl/ledger.ts"
@@ -90,14 +91,15 @@ const functionOf = (s: SqlStatement | RecordedStatement): Option.Option<string> 
 
 /**
  * Each table an installation's manifest creates as one of the ledger's (deploy/ledger/ledger.ts bookkeepingTables), as
- * what it is: the ledger's folders, files and head (verify.ts LedgerPart), and the drift check's proofs, which no one
- * but the owner touches. The roster is closed: a table of the ledger's kind outside it is the test's defect.
+ * what it is: the ledger's folders, files and head (verify.ts LedgerPart), and the drift check's proofs and the ledger's
+ * run (physical/ddl/ledger.ts runDdl), which no one but the owner touches. The roster is closed: a table of the ledger's kind outside it is the test's defect.
  */
 const ledgerTables: ReadonlyMap<string, InstalledTable> = new Map<string, InstalledTable>([
 	[ledgerTableName, { kind: "ledger", part: "folders" }],
 	[ledgerFilesTableName, { kind: "ledger", part: "files" }],
 	[ledgerHeadTableName, { kind: "ledger", part: "head" }],
-	[proofsTableName, { kind: "bookkeeping" }]
+	[proofsTableName, { kind: "bookkeeping" }],
+	[ledgerRunTableName, { kind: "bookkeeping" }]
 ])
 
 /** A table of the ledger's kind the roster does not name (ledgerTables). */
@@ -381,13 +383,14 @@ export const installedScope = (
 	const functionsOf = (kind: PhysicalKind, what: InstalledFunction) =>
 		Arr.map([...created(snapshot, kind, functionOf)], (name) => [name, what] as const)
 	/** The bookkeeping tables, each of which the snapshot's ledger objects create (deploy/ledger/ledger.ts
-	 * bookkeepingTables). */
-	const bookkeeping = new Set(Arr.map(bookkeepingTables, (b) => b.name))
+	 * bookkeepingTables), and the ledger's run, the installation's keyed table its guard probes (physical/ddl/ledger.ts
+	 * runDdl), created as a ledger object in Setup. */
+	const bookkeeping = new Set([...Arr.map(bookkeepingTables, (b) => b.name), ledgerRunTableName])
 	const ledgers = created(snapshot, "ledger", tableOf)
 	assert.deepEqual(
 		ledgers,
 		bookkeeping,
-		"the snapshot's ledger objects create the bookkeeping tables"
+		"the snapshot's ledger objects create the bookkeeping tables and the ledger's run"
 	)
 	const scoped = Arr.flatMap(installation.settings.logins, (login) =>
 		Arr.map(login.roles, (r) => {

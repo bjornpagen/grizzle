@@ -27,7 +27,13 @@ import type { KeySet } from "#compiler/ir/rel.ts"
 import { baseOf, type ScalarType } from "#compiler/ir/scalar.ts"
 import type { LawModel, NamedNative } from "#compiler/laws/model/model.ts"
 import { revokedFromPublic } from "#compiler/physical/ddl/definer.ts"
-import { digestDomainDdl, snapshotGuardDdl } from "#compiler/physical/ddl/ledger.ts"
+import {
+	digestDomainDdl,
+	ledgerRunKeyName,
+	runDdl,
+	runKeyed,
+	snapshotGuardDdl
+} from "#compiler/physical/ddl/ledger.ts"
 import type { InstallNames } from "#compiler/physical/ddl/names.ts"
 import {
 	rowCheck,
@@ -150,8 +156,8 @@ export interface KeyedTable {
  * sessions' with the session's functions, which takes index requests as a table does (`target`): the graph object it
  * is, which holds its primary key, and the key's name, which its index takes. */
 interface InstalledKeyed extends KeyedTable {
-	readonly object: Node<"structure">
-	readonly keyName: Identifier<"headKey" | "unitHeadKey" | "sessionsKey">
+	readonly object: Node<"setup" | "structure">
+	readonly keyName: Identifier<"headKey" | "unitHeadKey" | "sessionsKey" | "ledgerRunKey">
 }
 
 /** What a relation's indexes and statistics are built on once every extension has run: a stored relation's table, a
@@ -188,7 +194,9 @@ export interface BuiltTarget {
 	 * its own ALTER TABLE ... ADD COLUMN adds after the table (`lawColumn`), so a replay of the object alone replays what
 	 * creates each column it names (deploy/admission/proof.ts replayedOver).
 	 */
-	readonly after: (columns: ReadonlyArray<IndexColumn>) => ReadonlyArray<Node<"structure">>
+	readonly after: (
+		columns: ReadonlyArray<IndexColumn>
+	) => ReadonlyArray<Node<"setup" | "structure">>
 }
 
 /**
@@ -547,6 +555,23 @@ export class InstallBuilder {
 			},
 			[this.schemaNode]
 		)
+		this.name(identity.ledgerRun())
+		this.name(identity.ledgerRunKey())
+		this.name(identity.ledgerRunTarget())
+		this.addKeyed({
+			...runKeyed(this.schema),
+			object: this.add(
+				{
+					kind: "ledger",
+					ident: this.qualified("table", identity.ledgerRun()),
+					ddl: runDdl(this.schema),
+					reasons: [enforcement(`the run of compatible migrations of schema ${input.owned.name}`)],
+					phase: "setup"
+				},
+				[this.schemaNode, this.digestDomain]
+			),
+			keyName: ledgerRunKeyName
+		})
 	}
 
 	get schema(): Identifier<"schema"> {

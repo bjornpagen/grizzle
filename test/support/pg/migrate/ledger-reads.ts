@@ -3,17 +3,21 @@
  * runner's own reading of them, and the snapshot guard's verdicts as a Db's transaction calls it.
  */
 
+import { ChunkView } from "@bjornpagen/grizzle-text/chunks"
 import { assert, defined } from "@bjornpagen/testing/assert"
 import { regex } from "arkregex"
 import { Array as Arr, Effect, Option, Result, String as Str } from "effect"
 import { readLedger } from "#adapter/migrate/apply.ts"
 import type { MigrateError } from "#adapter/migrate/errors.ts"
+import type { FolderTexts } from "#adapter/migrate/input.ts"
 import { statementsFor } from "#adapter/migrate/ledger.ts"
 import { identifierOf, identity } from "#compiler/core/identity.ts"
 import { SchemaFingerprint } from "#compiler/core/ids.ts"
 import { sqlstates } from "#compiler/core/sqlstate.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
+import { folderStep } from "#compiler/deploy/ledger/compat.ts"
 import type { LedgerFileRow, LedgerFolderRow, LedgerState } from "#compiler/deploy/ledger/ledger.ts"
+import { splitStatements } from "#compiler/deploy/render/markers.ts"
 import {
 	ledgerFilesTableName,
 	ledgerTableName,
@@ -27,12 +31,14 @@ import { Substrate } from "#test/support/substrate/substrate.ts"
 type MigrationSession = Parameters<typeof apply>[0]
 
 /** The relations a call of the snapshot guard may read, each by its name in the schema: the ledger's folders, its
- * files, its head and their keys. */
+ * files, its head, its run and their keys. */
 const guardRelations = [
 	identity.ledger(),
 	identity.ledgerKey(),
 	identity.ledgerFiles(),
 	identity.ledgerFilesKey(),
+	identity.ledgerRun(),
+	identity.ledgerRunKey(),
 	identity.ledgerHead(),
 	identity.ledgerHeadKey()
 ] as const
@@ -44,7 +50,7 @@ const guardRelations = [
  * head holds. The pages are a second call's, its statement planned by the first, so what they count is the read alone,
  * never the planner's look at an index's metapage, as every Db's session calls the guard again under its cached plan.
  */
-const guardCall = (schema: string, fingerprint: string) =>
+export const guardCall = (schema: string, fingerprint: string) =>
 	Effect.scoped(
 		Effect.gen(function* () {
 			const admin = yield* (yield* Substrate).admin.pin
@@ -87,10 +93,52 @@ const guardCall = (schema: string, fingerprint: string) =>
 	)
 
 /** What the snapshot guard of an installation answers: nothing before the first folder records a file (`unwritten`),
- * every Db refused while a folder is unfinished (`migrating`), else a Db admitted at the latest target alone (`at`). */
+ * every Db refused while a folder is unfinished (`migrating`), else a Db admitted at the latest target (`at`); and in
+ * either, a Db admitted at every target of the ledger's run (runOf). */
 type GuardState =
 	| { readonly kind: "unwritten" }
 	| { readonly kind: "migrating" | "at"; readonly latest: string }
+
+/**
+ * The ledger's run the rule states (deploy/ledger/ledger.ts runTable), read off the ledger `ledger` and the folders that
+ * wrote it, `folders`, each classed from its files (deploy/ledger/compat.ts folderStep), as a model apart from the
+ * runner's SQL: each folder in its order, the one left partial last, adds the target of the complete folder before it
+ * where it is compatible, and empties the run where it is breaking, so the run is the targets of the contiguous run of
+ * compatible folders that ends at the latest folder, before it.
+ */
+export const runOf = (
+	ledger: LedgerState,
+	folders: ReadonlyArray<FolderTexts>
+): ReadonlyArray<string> => {
+	const stepOf = (name: string) =>
+		folderStep(
+			Arr.map(
+				Option.getOrThrowWith(
+					Arr.findFirst(folders, (f) => f.name === name),
+					() => new Error(`the folder ${name}`)
+				).files,
+				(f) => ({
+					name: f.name,
+					statements: splitStatements(new ChunkView(f.text))
+				})
+			)
+		)
+	const ran = [...ledger.complete, ...(ledger.kind === "partial" ? [ledger.partial] : [])]
+	const start: { readonly run: ReadonlyArray<string>; readonly before: Option.Option<string> } = {
+		run: [],
+		before: Option.none()
+	}
+	return Arr.reduce(ran, start, ({ run, before }, f) => ({
+		run:
+			stepOf(f.folder).kind === "breaking"
+				? []
+				: Option.match(before, {
+						onNone: () => run,
+						onSome: (t) => (run.includes(t) ? run : [...run, t])
+					}),
+		before: Option.some<string>(f.target)
+	})).run
+}
 
 /**
  * The snapshot guard of `schema` holds `state`, called at its latest target and at `another`, a fingerprint the ledger
@@ -99,19 +147,35 @@ type GuardState =
  * pages than it holds, one where its one row's versions are pruned, whatever the ledger holds: one keyed read of a
  * derived fact, where the ledger's rule read every folder row and counted each one's files in every Db transaction.
  */
-export const expectGuard = (schema: string, state: GuardState, another: string) =>
+export const expectGuard = (
+	schema: string,
+	state: GuardState,
+	another: string,
+	run: ReadonlyArray<string>
+) =>
 	Effect.gen(function* () {
+		for (const t of run) {
+			const atRun = yield* guardCall(schema, t)
+			assert.equal(
+				atRun.kind,
+				"admitted",
+				`the guard admits a Db at ${t}, a target of the ledger's run`
+			)
+		}
+		const inRun = run.includes(state.kind === "unwritten" ? "" : state.latest)
 		switch (state.kind) {
 			case "unwritten":
 				return
 			case "migrating": {
 				const atLatest = yield* guardCall(schema, state.latest)
 				const atAnother = yield* guardCall(schema, another)
-				assert.deepEqual(
-					atLatest,
-					{ kind: "refused", sqlstate: sqlstates.grizzleMigrating },
-					"the guard refuses a Db while a folder is unfinished"
-				)
+				if (!inRun) {
+					assert.deepEqual(
+						atLatest,
+						{ kind: "refused", sqlstate: sqlstates.grizzleMigrating },
+						"the guard refuses a Db while a folder is unfinished, at no target of the run"
+					)
+				}
 				assert.deepEqual(
 					atAnother,
 					{ kind: "refused", sqlstate: sqlstates.grizzleMigrating },
@@ -130,11 +194,11 @@ export const expectGuard = (schema: string, state: GuardState, another: string) 
 				if (atLatest.kind !== "admitted") {
 					return assert.fail(`the guard admits a Db at the latest target, not ${atLatest.sqlstate}`)
 				}
-				const [ledger, ledgerKey, files, filesKey, head, headKey] = atLatest.pages
+				const [ledger, ledgerKey, files, filesKey, runTable, runKey, head, headKey] = atLatest.pages
 				assert.deepEqual(
-					[ledger, ledgerKey, files, filesKey, headKey],
-					[0, 0, 0, 0, 0],
-					`the guard reads no page of the ledger's folders, its files, their keys or the head's key: a call read ${Arr.join(Arr.map(atLatest.pages, String), ", ")} of the folders, their key, the files, their key, the head and the head's key`
+					[ledger, ledgerKey, files, filesKey, runTable, runKey, headKey],
+					[0, 0, 0, 0, 0, 0, 0],
+					`the guard reads no page of the ledger's folders, its files, its run, their keys or the head's key: a call read ${Arr.join(Arr.map(atLatest.pages, String), ", ")} of the folders, their key, the files, their key, the run, its key, the head and the head's key`
 				)
 				assert.ok(
 					head !== undefined && head >= 1 && head <= atLatest.headPages,

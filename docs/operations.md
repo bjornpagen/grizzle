@@ -789,7 +789,24 @@ the database does not install.
 **Migrations are downtime.** Each migration file takes the ledger's exclusive lock, which waits for the transactions in
 flight. From the first file until the last commits, and while a stopped run leaves a folder unfinished, every `Db` call
 fails at once with a `stale` `CallError` (`StaleSnapshot`, reason `Migrating`) before any statement runs. After the migration, a `Db` opened at the old snapshot fails with `stale` (reason `Migrated`),
-and keeps failing: deploy the code that carries the new served files and open new `Db`s with them. A migration that
+and keeps failing: deploy the code that carries the new served files and open new `Db`s with them.
+
+**Compatible migrations are not.** `grizzle migrate` derives each folder's step from its own SQL files, never from a
+declaration, and prints it beside the folder: `COMPATIBLE`, where every statement only adds what a statement of an
+earlier snapshot can neither name nor observe; or `BREAKING at <file> statement <n> (<class>: <why>)`, at the first
+statement that may (deploy/ledger/compat.ts). The compatible statements are a non-unique `CREATE INDEX [CONCURRENTLY]`,
+the `DROP INDEX IF EXISTS` of an index the same folder builds, `COMMENT ON`, `CREATE STATISTICS`, `CREATE EXTENSION
+pg_trgm VERSION '1.6'`, the version PostgreSQL 19.0 ships, whose scripts are proven to add nothing an earlier statement
+resolves to (a statement that names no version installs whatever the server's control file names, and is breaking; the
+proof rests on stock PostgreSQL 19.0, which grizzle assumes and does not check), a new table, type, domain or view (no `OR REPLACE`) that references only what the folder creates, and an `ALTER
+TABLE`, a trigger, a `GRANT` or a `REVOKE` on what the folder creates; every other statement is breaking, a function's
+`CREATE` (a new overload may win an earlier call), a unique index, any change, rename or drop of what stood before (an
+index's among them, since plan advice names indexes), every other extension and every data step among them. A `Db` at
+any target of the run of compatible folders that ends at the latest one stays admitted, while each runs and after it,
+so the tasks of a blue/green deploy that still serve the previous served files keep running across an index build. A
+breaking folder refuses every `Db` while it runs and admits only its own target after it. A release that installs a
+new extension other than pg_trgm, or changes what earlier statements read, is a breaking one: ship it apart from the
+releases that only add indexes. A migration that
 drops a role, a login, the decoder login or the function owner ends, right before its DROP ROLE, every session that
 holds a temporary object of it, and waits for each to exit: grizzle's own transactions make none, since a write's
 carriers travel in its transaction's settings, and no role or login holds `TEMPORARY` on the database, but a session

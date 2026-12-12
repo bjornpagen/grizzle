@@ -56,7 +56,7 @@ import {
 	refused,
 	UninstallStopped
 } from "#cli/report.ts"
-import { parsePlanAdvice, type PlanAdvice } from "#compiler/plan/migrate.ts"
+import { folderStepText, parsePlanAdvice, type PlanAdvice } from "#compiler/plan/migrate.ts"
 
 /**
  * A deployment of an application's committed migrations, the part of its configuration (GrizzleConfig) the commands
@@ -484,7 +484,9 @@ export const deployCommand = Effect.fn("deployCommand")(function* (
 	}
 })
 
-/** What migrate applied, a line per schema, then a line per folder it applied, with its files. */
+/** What migrate applied, a line per schema, then a line per folder it applied, with its files and its step, COMPATIBLE
+ * or BREAKING at its first breaking statement (deploy/ledger/compat.ts folderStepText), which decides whether Dbs at
+ * the targets before it are still admitted. */
 const renderApply = (reports: ReadonlyArray<SchemaApplyReport>): ReadonlyArray<string> =>
 	Arr.flatMap(reports, (r) => [
 		r.applied.length === 0
@@ -493,7 +495,7 @@ const renderApply = (reports: ReadonlyArray<SchemaApplyReport>): ReadonlyArray<s
 		...Arr.map(
 			r.applied,
 			(a) =>
-				`  ${a.folder}${a.resumed ? " (resumed)" : ""}: ${a.files.length === 0 ? "recorded" : Arr.join(a.files, ", ")}`
+				`  ${a.folder}${a.resumed ? " (resumed)" : ""}: ${a.files.length === 0 ? "recorded" : Arr.join(a.files, ", ")}; ${folderStepText(a.step)}`
 		)
 	])
 

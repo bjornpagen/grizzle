@@ -17,7 +17,9 @@ import {
 	countParam,
 	emitCatalog,
 	emptyFingerprint,
+	type FolderStep,
 	ledgerState,
+	ledgerRunTableName,
 	ledgerStatements,
 	ledgerTableName,
 	metaSource,
@@ -229,6 +231,35 @@ export const entryRecord = (
  */
 export const filesBefore = (folder: ParsedFolder, file: ParsedFile): number =>
 	Arr.filter(folder.files, (f) => f.ordinal < file.ordinal).length
+
+/**
+ * The ledger's run as a transaction recording a row of a folder leaves it, by the folder's step (compat.ts FolderStep),
+ * before the head (LedgerStatements `extendRun`, `resetRun`): extended by the head it finds complete, the folder's
+ * source, in its first transaction, where the folder is compatible; emptied where it is breaking.
+ */
+export const runRecord = (statements: LedgerStatements, step: FolderStep): BatchStatement => {
+	switch (step.kind) {
+		case "compatible":
+			return oneShotStatement(statements.extendRun.text, [])
+		case "breaking":
+			return oneShotStatement(statements.resetRun.text, [])
+	}
+}
+
+/** The catalog read of whether a schema's ledger's run exists (ledger/ledger.ts runTable): not before the migration
+ * that creates it, in an installation an earlier grizzle made. */
+export const runExistsRead = (schema: string): BatchStatement =>
+	oneShotStatement(tableExists.sql, [textParam(schema), textParam(ledgerRunTableName)])
+
+/** Whether a schema's ledger's run exists, from its catalog read's answer (runExistsRead). */
+export const runPresence = (
+	schema: string,
+	exists: ApartAnswer
+): Result.Result<"absent" | "present", LedgerUnread> =>
+	Result.mapBoth(apartRow(tableExists, exists), {
+		onFailure: (failure) => new LedgerUnread({ schema, failure }),
+		onSuccess: (present) => (present ? "present" : "absent")
+	})
 
 /**
  * The ledger's head as a transaction recording a row of `folder` leaves it (LedgerStatements `recordHead`): the folder,

@@ -661,7 +661,7 @@ export const runCase = (c: RedraftCase, k: Case<Feature>) =>
 		}
 		const report = yield* apply(m, directory(held), noFurther)
 		assert.deepEqual(
-			report.applied,
+			Arr.map(report.applied, ({ folder, files, resumed }) => ({ folder, files, resumed })),
 			[
 				{
 					folder: held.name,

@@ -501,7 +501,7 @@ export const everyRequestAGeneratedWorkloadPlansIsServedAndEveryIndexItCreatesIs
 			},
 			{
 				file: "packages/engine/src/physical/access/catalog.ts",
-				original: "\t\t\tsessionsKeyed(b.schema)\n",
+				original: "\t\t\tsessionsKeyed(b.schema),\n",
 				replacement: "",
 				why: "The installation's catalog holds no sealed sessions' table: the claims entry's and the reader's probe of the backend's row binds as a read of a table the binding does not know, their routines advised no access path for it, and PostgreSQL plans INDEX_SCAN of the table's key, which grizzle does not carry (Law 1, every case: every installation holds the table)."
 			},
