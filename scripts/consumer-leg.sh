@@ -191,16 +191,34 @@ leg() {
 		echo "  INFRA: $consumer's unit $unit never started"
 		return 3
 	fi
+	# The leg passes only on a verdict for every config, so a lost answer from the manager (systemd-run --wait losing
+	# the bus, 2026-12-12: the unit's configs list or its verdicts never written) is never read as a pass: no config
+	# list, or a config with no verdict at all, is the machine's fault (3); a config judged other than exit 0 fails (1).
+	if [ ! -s "$logs/$consumer.configs" ]; then
+		echo "  INFRA: $consumer's unit wrote no config list (its end was never answered)"
+		rm -r -f -- "$work"
+		return 3
+	fi
+	local unjudged=0 failing=0
 	while read -r config; do
 		label=$(echo "$config" | tr / _)
 		if grep -q -F -x "$config: exit 0" "$logs/$consumer.verdicts" 2> /dev/null; then
 			echo "pass $consumer@${sha:0:12} $config"
-		else
+		elif grep -q -F "$config: " "$logs/$consumer.verdicts" 2> /dev/null; then
 			echo "FAIL $consumer@${sha:0:12} $config"
 			tail -n 15 "$logs/gen-$consumer-$label.log" 2> /dev/null | sed 's/^/    /'
+			failing=1
+		else
+			echo "  INFRA: $consumer@${sha:0:12} $config has no verdict (its unit's end was never answered)"
+			unjudged=1
 		fi
-	done < <(cat "$logs/$consumer.configs" 2> /dev/null)
+	done < "$logs/$consumer.configs"
 	rm -r -f -- "$work"
+	if [ "$failing" -ne 0 ]; then
+		[ "$status" -ne 0 ] || status=1
+	elif [ "$unjudged" -ne 0 ]; then
+		return 3
+	fi
 	if [ "$status" -ne 0 ]; then
 		tail -n 5 "$logs/$consumer.log" | sed 's/^/  unit: /'
 		if grep -q -s -E 'ENOSPC|No space left on device' "$logs/$consumer.log" "$logs/gen-$consumer-"*.log "$logs/restate-$consumer.log"; then
