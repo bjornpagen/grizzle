@@ -4381,6 +4381,17 @@ class Differ {
 			case "index": {
 				const s = v.create
 				const name = objectName(s.table.schema, s.name)
+				if (
+					v.kind === "index" &&
+					this.mayHoldRows(s.table) &&
+					s.keys.every((k) => k.key.kind === "column") &&
+					s.where.length === 0
+				) {
+					this.sql("publish.removed.concurrent", [
+						{ kind: "dropIndex", name, concurrently: true, ifExists: true }
+					])
+					return
+				}
 				drop(v.kind, actionOf({ kind: "dropIndex", name, concurrently: false, ifExists: false }))
 				return
 			}

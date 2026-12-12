@@ -163,13 +163,19 @@ export const noDeclarations: Declarations = Object.freeze({ renames: [], drops: 
  *   indexes swapped in; the foreign keys that reference those keys added NOT VALID; then the installation's validation statements (the refined constants' casts to their domains), the
  *   removed laws' native objects and constraints, the logins and roles, the roles' schemas, the views, world
  *   functions and policies of the roles this migration creates, and row security, the grants and memberships, the
- *   login defaults and PUBLIC revokes, every object the target no longer has, dropped in place: its indexes, roles and schemas of views,
+ *   login defaults and PUBLIC revokes, every object the target no longer has, dropped in place: its indexes (but a plain one on a relation that may hold rows, publish.removed.concurrent's), roles and schemas of views,
  *   views, functions, stored tags, columns, tables and types, in that order; then each domain's VALIDATE
  *   CONSTRAINT, once every column the target no longer has is gone: PostgreSQL validates a domain over every column it
  *   types, and the rows of a column the migration drops do not outlive it (a removed handle's code in a dropped
  *   relation, which no data step converts), while the CHECK, added NOT VALID in Structure, has held every write since:
  *   every statement after Structure that takes ACCESS EXCLUSIVE is here but a changed law trigger's, in one short
  *   transaction that reads no rows but its constants';
+ * - publish.removed.concurrent: DROP INDEX CONCURRENTLY IF EXISTS of each plain index the target no longer has on a
+ *   relation that may hold rows, in a file that runs no statement in a transaction, once the target's code is published
+ *   and nothing it serves reads the index: a plain DROP INDEX in publish.removed took ACCESS EXCLUSIVE on its table and
+ *   waited on every read of it (qti-pie car P's MetadataString index, 21.7M rows). A unique index, which would go on
+ *   refusing writes the target admits, and an index over an expression or of a predicate, which may depend on a type or
+ *   a function publish.removed drops (a hash index's row type), go in place there;
  * - revalidate: VALIDATE CONSTRAINT of the foreign keys publish.references added NOT VALID, in a transaction of its own
  *   that blocks no read, each enforced on every write since its addition. */
 const slotRoster = [
@@ -226,6 +232,12 @@ const slotRoster = [
 			"publish.validate"
 		],
 		comments: "publish.comments"
+	},
+	{
+		phase: "publish",
+		transaction: false,
+		body: ["publish.removed.concurrent"],
+		comments: "publish.removed.concurrent.comments"
 	},
 	{ phase: "validate", transaction: true, body: ["revalidate"], comments: "revalidate.comments" }
 ] as const satisfies NonEmptyReadonlyArray<{
