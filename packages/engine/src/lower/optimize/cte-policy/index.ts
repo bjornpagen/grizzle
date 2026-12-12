@@ -436,9 +436,33 @@ const keyHold = (key: ReadonlyArray<FieldName>, held: HeldFields): KeyHold => {
 			: { kind: "none" }
 }
 
-/** How much of each declared key of a stored relation (its primary key, then each other in order) `held` holds. */
+/** How much of each key of a stored relation, in the order its table indexes it (indexedKeys), `held` holds. */
 const keyHolds = (base: NodeOf<"Base">, held: HeldFields): ReadonlyArray<KeyHold> =>
-	[base.primaryKey, ...base.keys].map((k) => keyHold(k, held))
+	indexedKeys(base).map((k) => keyHold(k, held))
+
+/**
+ * A relation's declared keys in the order its table's unique indexes descend them. An ordinary relation's as declared,
+ * its primary key leading with its unit already. A stored derived relation's table is keyed under its unit
+ * (analysis/derived/analyze.ts StoredPrimaryKey): its primary key is the first proven key, narrowest first, that holds
+ * every unit field, reordered unit first (`proven`), else the unit's fields before its narrowest key (`superkey`), and
+ * every other proven key keeps a unique index of its own. So a read holding the unit key reads one unit's rows by a
+ * prefix of its primary key's index: Timeback's LiveQuestionFeedback, keyed (identifier, ordinal) and stored under its
+ * question, read at a question was read whole for want of a declared key led by it.
+ */
+const indexedKeys = (base: NodeOf<"Base">): ReadonlyArray<ReadonlyArray<FieldName>> => {
+	const declared = [base.primaryKey, ...base.keys]
+	if (base.relationKind !== "derived" || base.unit.length === 0) {
+		return declared
+	}
+	const unitLed = (key: ReadonlyArray<FieldName>): ReadonlyArray<FieldName> => [
+		...base.unit,
+		...key.filter((f) => !base.unit.includes(f))
+	]
+	const holding = declared.findIndex((k) => base.unit.every((f) => k.includes(f)))
+	return holding === -1
+		? [unitLed(base.primaryKey), ...declared]
+		: declared.map((k, at) => (at === holding ? unitLed(k) : k))
+}
 
 /**
  * The length of the longest declared key a read of a stored relation holds wholly or on a prefix (KeyHold), its fields
