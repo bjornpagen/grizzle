@@ -64,6 +64,12 @@ export const sqlstates = {
 	 * answers a cancel, its own call's deadline's among them (adapter/wire/batch.ts abandon).
 	 */
 	queryCanceled: brand("57014"),
+	/**
+	 * A write refused in a read-only transaction: a session whose server took no writes when it started, a node a
+	 * failover left read-only (PlanetScale's demoted primary) or a standby, whose every write it refuses until the session
+	 * ends (adapter/wire/batch.ts demotedServer).
+	 */
+	readOnlySqlTransaction: brand("25006"),
 	/** The server ended a session or refused a startup because its administrator shut it down. */
 	adminShutdown: brand("57P01"),
 	/** The server ended a session or refused a startup because another of its processes crashed. */

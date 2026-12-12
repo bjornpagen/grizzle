@@ -20,6 +20,7 @@ import {
 	enterValues,
 	type ExplainText,
 	type Prepared,
+	type Sqlstate,
 	sqlstateClass,
 	sqlstates,
 	type StatementName,
@@ -792,8 +793,17 @@ const connectionGone = (answer: Unanswered): boolean => {
 }
 
 /**
+ * The refusals that say the session's server takes none of the session's writes for as long as the session lasts: 25006
+ * (read_only_sql_transaction), a node a failover left read-only, or a standby, whose transactions start read-only. Its
+ * session is retired (failureAt), never handed back to its pool, so the next lease opens a session to the writer. The
+ * refused write committed nothing: its transaction aborts at the refusal, and the COMMIT its flight carries answers
+ * ROLLBACK.
+ */
+const demotedServer: ReadonlySet<Sqlstate> = new Set([sqlstates.readOnlySqlTransaction])
+
+/**
  * The flight's failure, from the first query of its transaction the server answered neither with a result nor with an
- * unreadable one: `answer` at `position`. Only a committing transaction's flight, which carries its COMMIT, has a
+ * unreadable one: `answer` at `position`. A refusal by a demoted server (demotedServer) retires the session first. Only a committing transaction's flight, which carries its COMMIT, has a
  * commit to lose: once it left whole (its write not `cut`, Sent.cut), an answer that says the connection is gone
  * (connectionGone) is CommitLost, since the server may have run every statement and the COMMIT behind them, and nothing
  * reads it as retry safe; a refusal the answers came to first aborted the transaction, which the COMMIT then rolled
@@ -809,6 +819,9 @@ const failureAt = <P, F>(
 ): BatchFailure | F => {
 	/** Only a flight that carries a committing transaction's end may leave a commit unknown. */
 	const commits = committing(plan.transaction) && ends(plan.carried)
+	if (answer._tag === "refused" && demotedServer.has(answer.error.sqlstate)) {
+		session.retire()
+	}
 	if (commits && !cut && connectionGone(answer)) {
 		session.retire()
 		return new CommitLost({ why: "lost" })

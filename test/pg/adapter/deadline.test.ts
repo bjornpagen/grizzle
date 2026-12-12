@@ -15,7 +15,8 @@
  *   byDeadline, execute), a CancelRequest sent and the session then severed, `unavailable`, `timedOut`, since a read
  *   commits nothing;
  * - a write whose COMMIT was sent, every statement answered but COMMIT: abandoned alike, `commitUnknown`, the
- *   transaction having committed at the server;
+ *   transaction having committed at the server; its CancelRequest reaches a backend whose COMMIT completed, so the
+ *   session is never reused: the next call runs on a backend of its own, and the held one exits;
  * - a read before COMMIT whose caller's Sla is twice its login's SLA: the call ends at its start plus the login's SLA
  *   (db/context.ts dbCallDeadline), `unavailable`, `timedOut`, never later, so the server's own timeouts of the login,
  *   armed at the SLA and one millisecond past it, never end the call's session first;

@@ -47,7 +47,8 @@
  * - Total and exact: the call error is the oracle table's, its kind and its reason, the table written from
  *   PostgreSQL 19's errcodes.txt (class 28, Invalid Authorization Specification, is the login's refusal and 28P01,
  *   invalid_password, the password's; 53300 too_many_connections; 57P01 admin_shutdown, 57P02 crash_shutdown, 57P03
- *   cannot_connect_now and 08006 connection_failure, a router's failover's (PlanetScale's "no primary available"); any
+ *   cannot_connect_now, 08006 connection_failure, a router's failover's (PlanetScale's "no primary available"), and 25006
+ *   read_only_sql_transaction, a write on a node a failover left read-only; any
  *   other SQLSTATE its own code), a session ended by the server or a statement refused by its
  *   SQLSTATE alike, and from docs/errors-and-concurrency.md "Errors and outcomes" for the socket's codes, a session the transport lost
  *   (`sessionLost`) and every other end; its retry is `never` unless it is `unavailable`; its message is the

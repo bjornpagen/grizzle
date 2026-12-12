@@ -286,7 +286,8 @@ const sqlstateTable: Arr.NonEmptyReadonlyArray<readonly [string, Expected]> = [
 	["57P01", unavailable("serverDown")],
 	["57P02", unavailable("serverDown")],
 	["57P03", unavailable("serverDown")],
-	["08006", unavailable("serverDown")]
+	["08006", unavailable("serverDown")],
+	["25006", unavailable("serverDown")]
 ]
 
 /**

@@ -306,6 +306,12 @@ export const runHeld = (taken: SubstrateCase<Generated>, point: Point, c: Case<D
 				const window = yield* measured.window
 				const queries = queriesSent(window)
 				measured.release()
+				/** The pool's one session's backend, whose last query was the measured write's COMMIT. */
+				const [heldBackend] = yield* substrate.admin.queryValues(
+					"SELECT pid::text FROM pg_catalog.pg_stat_activity WHERE usename = $1 AND query = 'COMMIT'",
+					[role]
+				)
+				const heldPid = String(heldBackend?.[0])
 				const flight = tap.flight(role, {
 					kind: "after",
 					count: queries - 1,
@@ -327,6 +333,20 @@ export const runHeld = (taken: SubstrateCase<Generated>, point: Point, c: Case<D
 				)
 				assert.deepEqual(stood, [["1"]], "the note the write put stands: its transaction committed")
 				flight.release()
+				/**
+				 * The deadline's CancelRequest reached a backend whose COMMIT had completed: a cancel unattached to any
+				 * statement, which could stop the next statement a reused session sent. The session is never reused
+				 * (wire/batch.ts execute retires it, abandon severs it): the next call runs on a backend of its own, and the
+				 * held one exits, a fact that comes within a round trip of the sever.
+				 */
+				const heldGone = substrate.admin
+					.queryValues(
+						"SELECT count(*)::text FROM pg_catalog.pg_stat_activity WHERE pid = $1::int4",
+						[heldPid]
+					)
+					.pipe(Effect.map((rows) => rows[0]?.[0] === "0"))
+				yield* run(read(1).pipe(Deadline.provide(testSla)))
+				yield* until(heldGone)
 				break
 			}
 		}

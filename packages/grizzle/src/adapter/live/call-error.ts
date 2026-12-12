@@ -403,7 +403,8 @@ const credentialRefused = (
 /**
  * The server's refusals of a connection that name a cause, each by its SQLSTATE: shut down by its administrator, after a
  * crash, or accepting no connection now, a router's connection to it failing among them (08006, PlanetScale's "no
- * primary available" during a failover), `serverDown`; every connection slot taken, the server's, its reserved ones' or
+ * primary available" during a failover), or a write refused on a node a failover left read-only (25006, its session
+ * retired so the pool opens one to the writer, wire/batch.ts demotedServer), `serverDown`; every connection slot taken, the server's, its reserved ones' or
  * a database's, `tooManyConnections`. A login's own CONNECTION LIMIT reached at a pooled session's startup never reaches
  * a call: its pool asks again until a session of the login frees (wire/pool.ts, wire/session.ts attemptFailure).
  */
@@ -415,6 +416,7 @@ const serverCauses: ReadonlyArray<{
 	{ sqlstate: sqlstates.crashShutdown, cause: "serverDown" },
 	{ sqlstate: sqlstates.cannotConnectNow, cause: "serverDown" },
 	{ sqlstate: sqlstates.connectionFailure, cause: "serverDown" },
+	{ sqlstate: sqlstates.readOnlySqlTransaction, cause: "serverDown" },
 	{ sqlstate: sqlstates.tooManyConnections, cause: "tooManyConnections" }
 ]
 

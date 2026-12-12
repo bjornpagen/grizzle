@@ -430,7 +430,9 @@ fails with its `CallError`, by its `_tag`:
     failed, closed or sent a text message (`WebSocketFailed`);
   - `serverDown`: 57P01 (admin_shutdown), 57P02 (crash_shutdown), 57P03 (cannot_connect_now: starting, recovering
     or stopping) or 08006 (connection_failure: a router in front of the server reaching none now, as PlanetScale's
-    proxy answers "no primary available" during a failover);
+    proxy answers "no primary available" during a failover) or 25006 (read_only_sql_transaction: a write on a node a
+    failover left read-only, or a standby; the session is retired, so the next call opens one to the writer, and the
+    write committed nothing);
   - `tooManyConnections`: 53300 for every slot taken, the server's `max_connections`, its reserved slots or a
     database's connection limit. The login's own `connections` reached (PostgreSQL's `too many connections for role`)
     is no refusal: the pool asks again until a session of the login frees, and the call waits as long as you let it
