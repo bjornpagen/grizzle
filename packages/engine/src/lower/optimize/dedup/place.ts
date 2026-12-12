@@ -73,6 +73,53 @@ const belowTargets = (
 	return below
 }
 
+/** The kinds that pass a row of their input on as often as it stands there, to a reader of their own. */
+const repeatPassing: ReadonlyArray<RelNode["kind"]> = [
+	"ProjectSet",
+	"Filter",
+	"Step",
+	"MatchRegion"
+]
+
+/**
+ * Whether no reader observes a node's repeats: every reader an existence test reading it as its right side, which asks
+ * only whether a row exists, or a node that passes repeats on (`repeatPassing`) whose own repeats no reader observes;
+ * never a root, which the program's result reads. A set UNION so read is UNION ALL: its DISTINCT is unobservable, and in
+ * the existence test's subplan it sorted or hashed every arm's rows for each left row (qti-pie's Timeback filters,
+ * their failure arms under a NOT EXISTS per key). The verifier's consumer table says the same (test/support/oracle/verify
+ * multiplicity.ts observingEdges: an emptiness test ignores repeats), and the existence test certifies it (R02.existence).
+ */
+const repeatsIgnored = (
+	order: ReadonlyArray<RelNode>,
+	roots: ReadonlySet<RelNode>
+): ((node: RelNode) => boolean) => {
+	const readers = new Map<RelNode, Array<RelNode>>()
+	for (const node of order) {
+		for (const input of inputsOf(node)) {
+			readers.getOrInsertComputed(input, () => []).push(node)
+		}
+	}
+	const known = new Map<RelNode, boolean>()
+	const ignored = (node: RelNode): boolean => {
+		const was = known.get(node)
+		if (was !== undefined) {
+			return was
+		}
+		const of = readers.get(node) ?? []
+		const is =
+			!roots.has(node) &&
+			of.length > 0 &&
+			of.every((r) =>
+				r.kind === "SemiJoin" || r.kind === "AntiJoin" || r.kind === "MarkJoin"
+					? r.right === node && r.left !== node
+					: repeatPassing.includes(r.kind) && ignored(r)
+			)
+		known.set(node, is)
+		return is
+	}
+	return ignored
+}
+
 /**
  * Duplicate-elimination placement.
  *
@@ -120,6 +167,7 @@ export const placeDeduplication = (
 	for (const node of nodes) {
 		realization.set(node.id, initialRealization(node, bounded.has(node)))
 	}
+	const ignored = repeatsIgnored(nodes, new Set(dag.roots))
 	/** Unions a placement made set UNION: never relaxed again, so the worklist terminates. */
 	const pinnedUnions = new Set<RelNode>()
 	const placements: Array<Placement> = []
@@ -132,13 +180,16 @@ export const placeDeduplication = (
 	const analyzed = physicalEnv(realization, env)
 	let a = analyzePhysicalCarrying(dag, env.carried, analyzed)
 	for (;;) {
-		/** 1. Set UNION over unique, pairwise disjoint arms is UNION ALL. */
+		/**
+		 * 1. Set UNION over unique, pairwise disjoint arms is UNION ALL, and so is one whose repeats no reader observes, an
+		 * existence test's right side (repeatsIgnored).
+		 */
 		const relaxed = a.order.filter(
 			(node) =>
 				node.kind === "Union" &&
 				realization.get(node.id) === "distinct" &&
 				!pinnedUnions.has(node) &&
-				a.of(node).props.uniqueness.kind === "plain"
+				(a.of(node).props.uniqueness.kind === "plain" || ignored(node))
 		)
 		for (const node of relaxed) {
 			realization.set(node.id, "plain")
