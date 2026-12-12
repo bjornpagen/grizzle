@@ -1938,6 +1938,9 @@ const reachOf = (table: BindTable, bound: ReadonlyArray<string>): Reach =>
 const leastReach = (a: Reach, b: Reach): Reach =>
 	a === "few" || b === "few" ? "few" : a === "many" || b === "many" ? "many" : "key"
 
+/** Whether the reach `a` binds closer than `b` (Reach): `key` above `many` above `few`. */
+const reachAbove = (a: Reach, b: Reach): boolean => a !== b && leastReach(a, b) === b
+
 /** Whether `reach` reaches at least `at` (Reach): `key` reaches `many`, never the reverse. */
 const reachesAt = (reach: Reach, at: Exclude<Reach, "few">): boolean =>
 	reach === "key" || (reach === "many" && at === "many")
@@ -6715,7 +6718,15 @@ class Binder {
 	 * a CTE's or VALUES. The level's first entry stays first where its ORDER BY states the order of its read
 	 * (OrderIntent), and a
 	 * level read whole (`#whole`) joins by hash, no read driven, so it keeps its FROM's order. One rule of the binding, so
-	 * no generator's FROM order can make a keyed read a whole one. Before it, a relation parameter's rows (`parameterRows`),
+	 * no generator's FROM order can make a keyed read a whole one. First of all, the level's closest read leads: at each
+	 * position, the later stored table of the run of items and cross joins from it whose reach (`reachOf`, its declared
+	 * keys and columns alone) from the entries before the position, the level's fixed values and the run's free rows
+	 * (`freeRows`) that bind it at a value of theirs alone is above the stored table there moves to it, those rows just
+	 * before it, so every binding its reach counted stands before it: the closest of them, the first among equals; so a
+	 * table a literal or a value binds only at a roster's code (`few`) never drives a table those values bind at a column
+	 * of many values or at a key, which it would then probe at each of its rows: Timeback's LiveEntry at its kind `"test"`
+	 * read whole before MetadataFacet at the call's (facet, value). Ties keep the FROM's order, and each position is moved
+	 * to once, by a table of strictly closer reach. Then a relation parameter's rows (`parameterRows`),
 	 * which read no entry of the level, move to just before the first stored table they bind by equality at a column of
 	 * many values, so the table is a probe of each row at those columns (`tableEntry`, `probeEntry`), its index requested
 	 * there as a parameter's equality requests it, never a whole read the rows hash-join or a nested loop filters by them;
@@ -6749,6 +6760,76 @@ class Binder {
 					.filter((b) => b.op === "=" && fixedBy((a) => from(a) || enclosing(a))(b.value))
 					.map((b) => b.column)
 			)
+		/** Whether an entry is rows no stored table holds that read no entry of the level (`parameterRows`): free to lead. */
+		const freeRows = (e: Entry): boolean => {
+			const levelAliases = new Set(out.flatMap((o) => writtenOf(o.source) ?? []))
+			return (
+				crosswise(e) &&
+				parameterRows(e.source) &&
+				![...namedBy((t) => t.source(e.source)).keys()].some((a) => levelAliases.has(a))
+			)
+		}
+		for (let at = order === undefined ? 0 : 1; at < out.length; at += 1) {
+			const entry = defined(out[at], "an entry of its level")
+			const table = tableOf(entry)
+			if (table === undefined || entry.source.kind !== "table") {
+				continue
+			}
+			/** The aliases of the entries before `at`. */
+			const beforeAt = (a: string): boolean =>
+				out.some((e, p) => p < at && writtenOf(e.source) === a)
+			/** The end of the run of items and cross joins from `at`: no entry moves past a join of its own. */
+			const run = out.findIndex((e, p) => p > at && !crosswise(e))
+			const end = run < 0 ? out.length : run
+			/**
+			 * What a stored table reaches bound from the entries before `at`, the level's fixed values and each free rows'
+			 * entry of the run (`freeRows`) that binds a column of it at a value read of those rows alone, beside them; and
+			 * the positions of those rows, which lead with it.
+			 */
+			const lead = (
+				t: BindTable,
+				w: string
+			): { readonly reach: Reach; readonly rows: ReadonlyArray<number> } => {
+				const fixed = boundFrom(t, w, beforeAt)
+				const byRows = out.slice(at + 1, end).flatMap((e, i) => {
+					const r = writtenOf(e.source)
+					const gained =
+						r === undefined || !freeRows(e)
+							? []
+							: [...boundFrom(t, w, (a) => beforeAt(a) || a === r)].filter((c) => !fixed.has(c))
+					return isNonEmpty(gained) ? [{ at: at + 1 + i, gained }] : []
+				})
+				return {
+					reach: reachOf(t, [...fixed, ...byRows.flatMap((b) => b.gained)]),
+					rows: byRows.map((b) => b.at)
+				}
+			}
+			let best = { at, ...lead(table, entry.source.alias) }
+			for (let past = at + 1; past < end; past += 1) {
+				const next = defined(out[past], "an entry of its level")
+				const nextTable = tableOf(next)
+				if (nextTable !== undefined && next.source.kind === "table") {
+					const led = lead(nextTable, next.source.alias)
+					if (reachAbove(led.reach, best.reach)) {
+						best = { at: past, ...led }
+					}
+				}
+			}
+			if (best.at > at) {
+				const moved = [
+					...best.rows.filter((p) => p < best.at),
+					best.at,
+					...best.rows.filter((p) => p > best.at)
+				]
+				const leading = moved.map((p) => defined(out[p], "an entry that leads its level"))
+				for (const p of moved.toSorted((x, y) => y - x)) {
+					out.splice(p, 1)
+				}
+				for (const [i, e] of leading.entries()) {
+					out.splice(at + i, 0, e)
+				}
+			}
+		}
 		for (let at = order === undefined ? 0 : 1; at < out.length; at += 1) {
 			const entry = defined(out[at], "an entry of its level")
 			const table = tableOf(entry)
