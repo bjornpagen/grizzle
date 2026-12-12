@@ -1,8 +1,10 @@
+import { defect } from "@bjornpagen/grizzle-text/base/invariant"
 import { isNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import type { RegexNode } from "@bjornpagen/grizzle-text/regex/ir"
 import { parsePattern } from "@bjornpagen/grizzle-text/regex/parse"
 import { type CompileError, malformedArtifact } from "#compiler/core/errors.ts"
+import { formatOf } from "#compiler/core/format-version.ts"
 import { compareStrings } from "#compiler/core/order.ts"
 import { isList, isPlainRecord } from "#compiler/core/record.ts"
 import { alphabetNfc, type NfcProof } from "#compiler/core/text.ts"
@@ -10,8 +12,10 @@ import { trusted } from "#compiler/core/trusted.ts"
 
 /**
  * The crossings of a committed snapshot from a format an installation holding data was drafted at to the next one,
- * oldest first, the last stepping to this grizzle's own (core/format-version.ts formatOf `snapshot`, which `to` of the
- * last states, the unit test crossing.test.ts holding the roster whole). A change of what snapshot.json or
+ * oldest first, each stepping to another one's format or to this grizzle's own (core/format-version.ts formatOf
+ * `snapshot`). A format starts one crossing at most and this grizzle's none (crossingChains, refused as this module
+ * loads), so a change whose record shape is an earlier format's again, the same type as a revert restores it, reads
+ * that format as current and removes the crossing from it; and the unit test crossing.test.ts holds the roster whole. A change of what snapshot.json or
  * manifest.json holds is a change of their shape (recordShapes `snapshot`), so it adds, in the same change, the
  * crossing from the format it leaves: the one step that reads that format again, run once, by `grizzle generate` alone
  * (deploy/snapshot/read.ts crossSnapshot), and never by any reader of this format. So an installation drafted at an
@@ -29,7 +33,7 @@ export interface Crossing {
 	readonly pin: string
 	/** The format a committed snapshot.json of that pin records (core/format-version.ts formatOf `snapshot` there). */
 	readonly from: string
-	/** The format the step's record is of: the next crossing's `from`, or this grizzle's. */
+	/** The format the step's record is of: another crossing's `from`, or this grizzle's (crossingChains). */
 	readonly to: string
 	/** What changed, in words: the commit that moved the shape, and what the step does about it. */
 	readonly change: string
@@ -1119,34 +1123,6 @@ const clockInlined = everyNode((node) => {
 })
 
 /**
- * Each recorded rule judge's marker as a commit marker (sql/ast.ts CreateCommitMarker): the object kind judgeMarker and
- * its CREATE, CreateJudgeMarker, one fixed column, become a commitMarker whose CREATE states its columns, the judge's
- * one nonce (uuid), so a park of a probes holder is the same object kind. The marker keeps its name and its trigger, so
- * the migration generate drafts from the crossed record leaves it where its CREATE is unchanged.
- */
-const commitMarkers = everyNode((node) => {
-	const isObject = Object.hasOwn(node, "ident") && Object.hasOwn(node, "ddl")
-	switch (node["kind"]) {
-		case "createJudgeMarker":
-			return {
-				kind: "createCommitMarker",
-				table: node["table"],
-				columns: [
-					{
-						name: "nonce",
-						type: { kind: "builtin", name: "uuid", array: false },
-						collation: "default"
-					}
-				]
-			}
-		case "judgeMarker":
-			return isObject ? { ...node, kind: "commitMarker" } : node
-		default:
-			return node
-	}
-})
-
-/**
  * Each recorded commit marker as the rule judge's marker again (sql/ast.ts CreateJudgeMarker): the object kind
  * commitMarker and its CREATE, CreateCommitMarker, become a judgeMarker whose CREATE names its table alone, its one
  * column fixed. The judge's marker keeps its name and its trigger, so the migration generate drafts from the crossed
@@ -1820,14 +1796,6 @@ export const crossings: NonEmptyReadonlyArray<Crossing> = [
 		step: unchanged
 	},
 	{
-		pin: "d28b6fbbfeb6d217cff6c1498741e6daceb1eda0",
-		from: "14:728cbc6d83dda8525e280f99174f7a0d1284610f8326926e546f3eca0d256efc",
-		to: "14:a0f84ba5ee71911072e7d7d5b2375baff17ca973599308c10645b36164906ac7",
-		change:
-			"lane CONTAIN-DISTINCT held a containment into a target no write changes by its probes, one statement probe at each distinct key, its deferred misses parked in a commit marker of its own (sql/ast.ts CreateCommitMarker), so the rule judge's marker (judgeMarker, CreateJudgeMarker) is a commit marker too: each recorded one becomes a commitMarker whose CREATE states its one nonce column, its name and trigger kept, so the drafted migration leaves it",
-		step: commitMarkers
-	},
-	{
 		pin: "7d978a7cbf7c47cd0f200165a4889f68ef0db1d9",
 		from: "14:a0f84ba5ee71911072e7d7d5b2375baff17ca973599308c10645b36164906ac7",
 		to: "14:728cbc6d83dda8525e280f99174f7a0d1284610f8326926e546f3eca0d256efc",
@@ -1845,14 +1813,65 @@ export const crossings: NonEmptyReadonlyArray<Crossing> = [
 	}
 ]
 
+/**
+ * Each format a crossing of `roster` reads, with its chain to `current`, this grizzle's format: the crossing from it
+ * first, then the one from each crossing's `to`, until one steps to `current`. A format is the start of one crossing at
+ * most, and `current` of none, since a record of this grizzle's own format is read as it stands: so a chain is one walk
+ * that ends where it first reaches `current`, and no round trip through `current` can be stated. A roster that is no
+ * such map is refused, its reason given: this grizzle's format a crossing's start, two crossings from one format, a
+ * `to` that is neither `current` nor a crossing's start, or a walk that returns to a format it left.
+ */
+export const crossingChains = (
+	roster: NonEmptyReadonlyArray<Crossing>,
+	current: string
+): Result.Result<ReadonlyMap<string, NonEmptyReadonlyArray<Crossing>>, string> => {
+	const byFrom = new Map<string, Crossing>()
+	for (const c of roster) {
+		if (c.from === current) {
+			return Result.err(
+				`the crossing from ${c.from} starts at this grizzle's own format, whose record is read as it stands`
+			)
+		}
+		if (byFrom.has(c.from)) {
+			return Result.err(`two crossings start at ${c.from}`)
+		}
+		byFrom.set(c.from, c)
+	}
+	const chains = new Map<string, NonEmptyReadonlyArray<Crossing>>()
+	for (const first of roster) {
+		const chain: [Crossing, ...Array<Crossing>] = [first]
+		const left = new Set<string>([first.from])
+		let at = first
+		while (at.to !== current) {
+			const next = byFrom.get(at.to)
+			if (next === undefined) {
+				return Result.err(
+					`the crossing from ${at.from} steps to ${at.to}, neither this grizzle's format nor a crossing's start`
+				)
+			}
+			if (left.has(next.from)) {
+				return Result.err(`the walk from ${first.from} returns to ${next.from}, a format it left`)
+			}
+			left.add(next.from)
+			chain.push(next)
+			at = next
+		}
+		chains.set(first.from, chain)
+	}
+	return Result.ok(chains)
+}
+
+/** Each format a crossing reads, with its chain to this grizzle's format (crossingChains over `crossings`): a roster that
+ * is no such map is a defect of this grizzle, raised as this module loads. */
+const chains = ((built) => (built.ok ? built.value : defect(built.error)))(
+	crossingChains(crossings, formatOf.snapshot)
+)
+
 /** The crossing from the format `format`, what a committed snapshot.json's format member holds, or none: it is this
  * grizzle's, none, or one no installation holding data was drafted at. */
 export const crossingFrom = (format: unknown): CrossingOf => {
-	const at = crossings.findIndex((c) => c.from === format)
-	const first = crossings[at]
-	return first === undefined
-		? { kind: "none" }
-		: { kind: "crossing", chain: [first, ...crossings.slice(at + 1)] }
+	const chain = typeof format === "string" ? chains.get(format) : undefined
+	return chain === undefined ? { kind: "none" } : { kind: "crossing", chain }
 }
 
 /** How a snapshot.json's recorded format is reached: by the chain of crossings from it to this grizzle's, oldest first,

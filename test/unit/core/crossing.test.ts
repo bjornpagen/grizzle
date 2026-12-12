@@ -1,9 +1,10 @@
 /**
- * The crossings of a committed snapshot (core/crossing.ts crossings) are one chain from the oldest format an
- * installation holding data was drafted at to this grizzle's: each crossing steps to the next one's format, the last to
- * this grizzle's (core/format-version.ts formatOf `snapshot`). So a change of what snapshot.json or manifest.json
- * holds, which moves recordShapes `snapshot` (record-shape.test.ts), leaves the last crossing stepping to a format this
- * grizzle no longer writes until the change adds the crossing from the format it leaves. meta.json's format is fixed
+ * The crossings of a committed snapshot (core/crossing.ts crossings) step every format an installation holding data was
+ * drafted at to this grizzle's (core/format-version.ts formatOf `snapshot`), each by one walk: a format starts one
+ * crossing at most and this grizzle's none, so a record of this grizzle's format is read as it stands and no round trip
+ * through it can be stated (crossingChains, which refuses such a roster as the module loads). So a change of what
+ * snapshot.json or manifest.json holds, which moves recordShapes `snapshot` (record-shape.test.ts), leaves a crossing
+ * stepping to a format this grizzle no longer writes until the change adds the crossing from the format it leaves. meta.json's format is fixed
  * (core/crossing.ts metaFormat), since the ledger holds every applied folder by its text's digest: a change of its
  * shape is refused here. `pnpm check` runs this test (its `formats` task), so no landing breaks the chain.
  *
@@ -14,14 +15,24 @@ import { assert } from "@bjornpagen/testing/assert"
 import { element, finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
-import { crossed, crossingFrom, crossings, metaFormat } from "#compiler/core/crossing.ts"
+import {
+	type Crossing,
+	crossed,
+	crossingChains,
+	crossingFrom,
+	crossings,
+	metaFormat
+} from "#compiler/core/crossing.ts"
 import { formatOf } from "#compiler/core/format-version.ts"
 
 /** Each crossing by the format it steps from. */
 const froms = mapNonEmpty(crossings, (c) => c.from)
 
-/** Each crossing steps to the next one's format, the last to this grizzle's, and meta.json's format is the fixed one. */
-export const eachCrossingStepsToTheNextOnesFormatTheLastToThisGrizzlesAndMetaJsonsFormatIsFixed =
+/**
+ * Each crossing's chain starts at it and steps to this grizzle's format, which starts none, and meta.json's format is
+ * the fixed one.
+ */
+export const eachCrossingsChainStepsToThisGrizzlesFormatWhichStartsNoneAndMetaJsonsFormatIsFixed =
 	property.exhaust(
 		finite((source): string => source.draw(element(froms))),
 		{
@@ -30,15 +41,23 @@ export const eachCrossingStepsToTheNextOnesFormatTheLastToThisGrizzlesAndMetaJso
 			check: (_, c: Case<string>) => (from) =>
 				Effect.sync(() => {
 					c.note(from)
-					const at = froms.indexOf(from)
-					const crossing = crossings[at]
-					assert.ok(crossing !== undefined, "a crossing at its place")
+					const read = crossingFrom(from)
+					assert.ok(read.kind === "crossing", `a record at ${from} is crossed`)
+					assert.equal(read.chain[0].from, from, "its chain starts at the crossing from its format")
 					assert.equal(
-						crossing.to,
-						crossings[at + 1]?.from ?? formatOf.snapshot,
-						`the crossing from ${crossing.from} steps to the next crossing's format, the last to this grizzle's: a change of snapshot.json's shape adds the crossing from the format it leaves`
+						read.chain.at(-1)?.to,
+						formatOf.snapshot,
+						`the chain from ${from} steps to this grizzle's format: a change of snapshot.json's shape adds the crossing from the format it leaves`
 					)
-					assert.notEqual(crossing.from, crossing.to, "a crossing moves the format")
+					assert.ok(
+						Arr.every(read.chain, (step) => step.from !== step.to),
+						"a crossing moves the format"
+					)
+					assert.equal(
+						crossingFrom(formatOf.snapshot).kind,
+						"none",
+						"a record of this grizzle's format is read as it stands"
+					)
 					assert.equal(
 						formatOf.meta,
 						metaFormat,
@@ -53,16 +72,86 @@ export const eachCrossingStepsToTheNextOnesFormatTheLastToThisGrizzlesAndMetaJso
 			kept: [],
 			kills: [
 				{
-					file: "packages/engine/src/core/format-version.ts",
-					original: '\tsnapshot: "',
-					replacement: '\tsnapshot: "0',
-					why: "snapshot.json's shape moved with no crossing from the format it leaves: the last crossing steps to a format this grizzle no longer writes, so an installation at it is refused, and its data purged, where a crossing carries it."
+					file: "packages/engine/src/core/crossing.ts",
+					original: '{ kind: "crossing", chain }',
+					replacement: '{ kind: "crossing", chain: [chain[0]] }',
+					why: "A record is stepped by the crossing from its format alone, not the walk to this grizzle's: one of a format two crossings or more from it is left at a format this grizzle no longer writes."
 				},
 				{
 					file: "packages/engine/src/core/format-version.ts",
 					original: '\tmeta: "',
 					replacement: '\tmeta: "0',
 					why: "meta.json's shape moved: every applied folder's meta.json of an installation is refused by its format, and the ledger holds its text's digest, so no command can write it again."
+				}
+			]
+		}
+	)
+
+/** A roster crossingChains refuses, by what it states. */
+interface RefusedRoster {
+	readonly what: string
+	readonly roster: Arr.NonEmptyReadonlyArray<Crossing>
+}
+
+/** The format these rosters' grizzle writes, and two before it. */
+const now = "14:now"
+const older = "14:older"
+const oldest = "14:oldest"
+
+/** A crossing from `from` to `to` that keeps every record as it stands. */
+const step = (from: string, to: string): Crossing => ({
+	pin: "0",
+	from,
+	to,
+	change: "a step of a refused roster",
+	step: (record) => ({ ok: true, value: record })
+})
+
+const refusedRosters: Arr.NonEmptyReadonlyArray<RefusedRoster> = [
+	{
+		what: "a round trip through this grizzle's format, two steps",
+		roster: [step(older, now), step(now, older)]
+	},
+	{ what: "this grizzle's format a crossing's start", roster: [step(now, older)] },
+	{ what: "two crossings from one format", roster: [step(older, now), step(older, now)] },
+	{ what: "a step to no crossing's start", roster: [step(older, oldest)] },
+	{
+		what: "a walk that returns to a format it left",
+		roster: [step(older, oldest), step(oldest, older)]
+	}
+]
+
+/**
+ * crossingChains refuses a roster that is no map from each format a crossing reads to one walk to this grizzle's: a
+ * round trip through this grizzle's format, two steps, which read every record of it as crossed, among them.
+ */
+export const aRosterWithARoundTripThroughThisGrizzlesFormatOrNoOneWalkFromAFormatIsRefused =
+	property.exhaust(
+		finite((source): RefusedRoster => source.draw(element(refusedRosters))),
+		{
+			needs: {},
+			situations: Arr.map(refusedRosters, (r) => r.what),
+			check: (_, c: Case<string>) => (refused) =>
+				Effect.sync(() => {
+					c.note(refused.what)
+					assert.ok(!crossingChains(refused.roster, now).ok, `${refused.what} is refused`)
+					assert.ok(
+						crossingChains([step(oldest, older), step(older, now)], now).ok,
+						"a roster of one walk to this grizzle's format builds"
+					)
+				}),
+			oracle: {
+				kind: "specification",
+				name: "core/crossing.ts Crossing: a format starts one crossing at most and this grizzle's none"
+			},
+			box: "a round trip through this grizzle's format, a crossing from it, two from one format, a step to no crossing's start, and a cycle among older formats",
+			kept: [],
+			kills: [
+				{
+					file: "packages/engine/src/core/crossing.ts",
+					original: "\t\tif (c.from === current) {\n",
+					replacement: "\t\tif (c.from === current && roster.length === 1) {\n",
+					why: "A round trip through this grizzle's format builds: every record of this grizzle's format reads as crossed, through the step from it and the step back, so generate rewrites its files whatever holds and refuses one whose derived facts are no record."
 				}
 			]
 		}
