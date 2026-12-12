@@ -3,7 +3,8 @@
  * `t` as `o` whose EXISTS reads `t` again as `a`, every column of `a` it reads equated to `o`'s same one (directly, or
  * by the value `o`'s level fixes) by an equality that is identity, through derived tables and UNION arms read for
  * existence alone, reads `o`'s row: its leaf is printed of no FROM item, `a` read as `o`, and a test reduced to such a
- * core is its WHERE. Every other test stands as it was built.
+ * core is its WHERE, read as a WHERE reads it (`IS TRUE`, NULL as false) wherever a NULL and a false differ: under a
+ * NOT or an OR, or negated (Neon n2 q1-q3, research/SEMI-JOIN). Every other test stands as it was built.
  *
  * Box: one level, its test of each shape: folded directly, negated, as an OR's arm, through a derived table, as a
  * UNION ALL arm beside an arm of another table, nested (a test of `a`'s own row inside `a`'s), reading a column no
@@ -113,6 +114,13 @@ export const anExistenceTestOfALevelsOwnRowIsFoldedOntoItExactlyWhereTheLawHolds
 					"\t\t\tif (!rowPerRow(body) || body.among.length > 0 || !dropsNoPlaceholder(body)) {\n",
 				replacement: "\t\t\tif (!rowPerRow(body) || body.among.length > 0) {\n",
 				why: "A test collapsed to its WHERE past a target reading a placeholder: the placeholder gone from the statement's text, its block of placeholders broken."
+			},
+			{
+				file: "packages/engine/src/sql/same-row.ts",
+				original:
+					'const truthOf = (e: Expr): Expr => (neverNull(e) ? e : { kind: "isTrue", expr: e })\n',
+				replacement: "const truthOf = (e: Expr): Expr => e\n",
+				why: "A collapsed NOT EXISTS read as NOT of its condition: a condition that is NULL keeps no row of the test, so NOT EXISTS was true, where NOT NULL rejects the driver's row."
 			},
 			{
 				file: "packages/engine/src/sql/same-row.ts",

@@ -212,12 +212,14 @@ export const statementOf = (shape: Shape): Select =>
 /** The statement the fold prints of a shape that folds (`folds`), built by hand. */
 export const foldedByHand = (shape: Shape): Select => {
 	const holds = conditionOn(shape, "o")
+	/** The condition read as a WHERE reads it, NULL as false, where a NULL and a false differ (under OR or NOT). */
+	const truth: Expr = { kind: "isTrue", expr: holds }
 	const test: Expr = (() => {
 		switch (shape) {
 			case "negated":
-				return not(holds)
+				return not(truth)
 			case "orArm":
-				return { kind: "or", args: [holds, eq(col("o", "id"), lit.int(7, types.integer))] }
+				return { kind: "or", args: [truth, eq(col("o", "id"), lit.int(7, types.integer))] }
 			case "unionArm":
 				return exists(writtenSublink, () =>
 					operandSelect(
@@ -232,7 +234,7 @@ export const foldedByHand = (shape: Shape): Select => {
 					)
 				)
 			case "nested":
-				return not(holds)
+				return not(truth)
 			case "placeheld":
 				return exists(writtenSublink, () =>
 					operandSelect(core([targetAs(held, "id")], [], [holds]))

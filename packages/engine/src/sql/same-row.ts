@@ -372,8 +372,37 @@ const collapsed = (q: OperandSelect): ReadonlyArray<Expr> | undefined => {
 	}
 }
 
-/** An existence test of a level of `drivers`, folded (`foldedQuery`), and collapsed to its WHERE where it reduces to one. */
-const foldedTest = (e: Extract<Expr, { readonly kind: "exists" }>, folding: Folding): Expr => {
+/**
+ * Whether an expression is never NULL: an existence test, or a test of truth, and the ANDs, ORs and NOTs of such. A
+ * condition of a level's WHERE that is NULL keeps no row, as a false one, so an existence test of it is false; its
+ * collapse (`foldedTest`) must read the condition so wherever a NULL and a false differ.
+ */
+const neverNull = (e: Expr): boolean =>
+	e.kind === "exists" || e.kind === "isTrue" || e.kind === "isNotNull"
+		? true
+		: e.kind === "not"
+			? neverNull(e.expr)
+			: (e.kind === "and" || e.kind === "or") && e.args.every(neverNull)
+
+/** `e` read as a WHERE reads it, NULL as false: itself where it is never NULL (`neverNull`), else `e IS TRUE`. */
+const truthOf = (e: Expr): Expr => (neverNull(e) ? e : { kind: "isTrue", expr: e })
+
+/**
+ * Where an existence test stands in its level's WHERE: `kept`, a conjunct of it under ANDs alone, where a NULL rejects the
+ * row as a false does; `read`, under an OR or a NOT, where the two differ.
+ */
+type Standing = "kept" | "read"
+
+/**
+ * An existence test of a level of `drivers`, folded (`foldedQuery`), and collapsed to its WHERE where it reduces to one:
+ * EXISTS the WHERE's truth, NOT EXISTS its negation (`truthOf`), the WHERE itself where the test is a conjunct of its
+ * level's (`kept`).
+ */
+const foldedTest = (
+	e: Extract<Expr, { readonly kind: "exists" }>,
+	folding: Folding,
+	standing: Standing
+): Expr => {
 	const query = foldedQuery(e.query, folding)
 	if (query === e.query) {
 		return e
@@ -381,25 +410,27 @@ const foldedTest = (e: Extract<Expr, { readonly kind: "exists" }>, folding: Fold
 	const where = collapsed(query)
 	if (where !== undefined && isNonEmpty(where)) {
 		const holds = and(where)
-		return e.not ? not(holds) : holds
+		return e.not ? not(truthOf(holds)) : standing === "kept" ? holds : truthOf(holds)
 	}
 	return { ...e, query: rewrittenInside(e.query, () => query) }
 }
 
 /**
  * An expression of a level with each existence test standing at the level itself, under its ANDs, ORs and NOTs, folded
- * onto the level's drivers (`foldedTest`); a test inside any other expression is left as it stands.
+ * onto the level's drivers (`foldedTest`), where it stands (Standing); a test inside any other expression is left as it
+ * stands.
  */
-const levelTests = (e: Expr, folding: Folding): Expr => {
+const levelTests = (e: Expr, folding: Folding, standing: Standing): Expr => {
 	if (e.kind === "exists") {
-		return foldedTest(e, folding)
+		return foldedTest(e, folding, standing)
 	}
 	if (e.kind === "not") {
-		const expr = levelTests(e.expr, folding)
+		const expr = levelTests(e.expr, folding, "read")
 		return expr === e.expr ? e : { ...e, expr }
 	}
 	if (e.kind === "and" || e.kind === "or") {
-		const args = mapNonEmpty(e.args, (a) => levelTests(a, folding))
+		const under = e.kind === "and" ? standing : "read"
+		const args = mapNonEmpty(e.args, (a) => levelTests(a, folding, under))
 		return args.every((a, i) => a === e.args[i]) ? e : { ...e, args }
 	}
 	return e
@@ -414,7 +445,7 @@ const levelFolded =
 			return core
 		}
 		const folding = { drivers, identical, keyed }
-		const where = core.where.map((c) => levelTests(c, folding))
+		const where = core.where.map((c) => levelTests(c, folding, "kept"))
 		return where.every((c, i) => c === core.where[i]) ? core : { ...core, where }
 	}
 
