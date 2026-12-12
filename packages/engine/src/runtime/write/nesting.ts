@@ -29,7 +29,7 @@ import {
 import type { Codebook } from "#compiler/ir/codes.ts"
 import type { FillAt } from "#compiler/ir/fill.ts"
 import { type ColumnKey, fieldColumnKey } from "#compiler/ir/law.ts"
-import { type FactsBound, factsBoundAt, type MessageBound } from "#compiler/ir/products.ts"
+import { type FactsBound, factsBoundAt } from "#compiler/ir/products.ts"
 import type { Heading, HeadingColumn } from "#compiler/ir/rel.ts"
 import type { ScalarType } from "#compiler/ir/scalar.ts"
 import {
@@ -61,7 +61,6 @@ import {
 	type StatementFills
 } from "#compiler/runtime/write/fill.ts"
 import type { Fact } from "#compiler/runtime/write/rows.ts"
-import type { Transport } from "#compiler/runtime/write/transport.ts"
 import type { DigestBook } from "#compiler/scalar/values/bytes.ts"
 import type { CarrierSpec } from "#compiler/scalar/values/identity.ts"
 
@@ -258,10 +257,9 @@ export interface Walked {
  * with every row it nests among the facts the call states (`stated`). Every fact is read, split along its sequences and
  * its levels read (`nestedReader`), or, where `facts` is an array decode admitted, its levels read under equal headings,
  * taken as decode read it at these levels re-keyed by decode's families (runtime/write/decoded.ts keptReadings), then
- * its levels measured and admitted, before any is filled, then each is filled and cut into whole rows, the first fact a
- * fill refuses refusing the write (fill.ts filledEach). A level's row whose binary arrays no Bind message of
- * `transport` carries alone, with the row's placeholders, is refused as its MessageBound before any of its bytes is
- * read, since the statement that sends the row carries it whole. A walk reads no set: what it gives is a function of
+ * its levels admitted, before any is filled, then each is filled and cut into whole rows, the first fact a
+ * fill refuses refusing the write (fill.ts filledEach): a row past what one Bind message carries is sent by its stage,
+ * as every input of a call its Bind arrays do not fit (transport.ts transportOf). A walk reads no set: what it gives is a function of
  * the member's facts alone, so a call's walks are the walks of its parts', one after another.
  */
 export const walkedRoots = (
@@ -271,9 +269,8 @@ export const walkedRoots = (
 	member: string,
 	facts: Iterable<unknown>,
 	book: DigestBook,
-	transport: Transport,
 	stated: FactTally
-): Result.Result<Walked, EncodingFailure | MessageBound | FactsBound> => {
+): Result.Result<Walked, EncodingFailure | FactsBound> => {
 	const levelOf = (relation: StoredRelationName, level: ReadLevel): Level => {
 		const columns = walk.columns(relation)
 		return {
@@ -323,16 +320,15 @@ export const walkedRoots = (
 	})
 	const keyColumns = nesting.primary.map(shapedField)
 	const top = nesting.top.map(shapedField)
-	const write = { member, book, transport }
-	/** The host nodes of `items` at `levels`, each read into its reading by `readingOf`, then measured and admitted, one
-	 * after another, or the first refusal of either. */
+	/** The host nodes of `items` at `levels`, each read into its reading by `readingOf`, then admitted, one after
+	 * another, or the first refusal of either. */
 	/** The readings the walk is made of, each as `hostsOf` reads it, in the order of the facts. */
 	const readings: Array<NestedReading<Level>> = []
 	const hostsOf = <A>(
 		levels: NestingLevels<Level>,
 		items: Iterable<A>,
 		readingOf: (item: A) => Result.Result<NestedReading<Level>, EncodingFailure>
-	): Result.Result<ReadonlyArray<HostNode>, EncodingFailure | MessageBound> => {
+	): Result.Result<ReadonlyArray<HostNode>, EncodingFailure> => {
 		const built: Array<HostNode> = []
 		for (const item of items) {
 			const reading = readingOf(item)
@@ -340,7 +336,7 @@ export const walkedRoots = (
 				return reading
 			}
 			readings.push(reading.value)
-			const host = hostNodes(levels, reading.value, write)
+			const host = hostNodes(levels, reading.value, book)
 			if (!host.ok) {
 				return host
 			}
@@ -626,31 +622,22 @@ const readingAgain = (
 }
 
 /**
- * A nested fact's reading as the filler's nesting: each level's read measured and admitted through its normalizer, the
+ * A nested fact's reading as the filler's nesting: each level's read admitted through its normalizer, the
  * fact's own through its own and each member's through its sequence's, and laid out as its level's cells,
  * iteratively, members built before their owners, so any depth converts.
  */
 const hostNodes = (
 	normalizers: NestingLevels<Level>,
 	reading: NestedReading<unknown>,
-	write: {
-		readonly member: string
-		readonly book: DigestBook
-		readonly transport: Transport
-	}
-): Result.Result<HostNode, EncodingFailure | MessageBound> => {
+	book: DigestBook
+): Result.Result<HostNode, EncodingFailure> => {
 	const order = levelOrder(normalizers, reading.shape)
 	const built = new Map<NestedShape, HostNode>()
 	for (let i = order.length - 1; i >= 0; i -= 1) {
 		const { node, level } = defined(order[i], "a nested addition met in pre-order")
 		const { read } = defined(reading.reads[order.length - 1 - i], "a level read of each addition")
 		const normalize = level.normalize
-		const { frame, messageBytes } = write.transport
-		const bytes = frame.statement + normalize.columns * frame.parameter + normalize.alone(read)
-		if (bytes > messageBytes) {
-			return Result.err({ _tag: "MessageBound", input: write.member, bytes, limit: messageBytes })
-		}
-		const admitted = normalize.admitOne(read, write.book)
+		const admitted = normalize.admitOne(read, book)
 		if (!admitted.ok) {
 			return admitted
 		}

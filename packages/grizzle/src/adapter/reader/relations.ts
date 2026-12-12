@@ -20,6 +20,7 @@ import type {
 	RelationSpec
 } from "#compiler/plan/read.ts"
 import {
+	boundArray,
 	defect,
 	encodeFailure,
 	normalArray,
@@ -153,18 +154,26 @@ const prepareInput = (
 	const normal = normalized.value
 	/**
 	 * The input's array at `part` over a statement's column list, of the normal facts above (codec/recordset.ts
-	 * normalArray), not the input: an iterator input is spent by then. A relation parameter holds no bytes column, so no
-	 * value of it is refused as it is written: only its column's bound.
+	 * normalArray), not the input: an iterator input is spent by then. A read binds its arrays whatever their size, so a
+	 * column's array past a bound PostgreSQL receives arrays under is refused as its LiteralBound (codec/binary.ts
+	 * boundArray). A relation parameter holds no bytes column, so no value of it is refused as it is written.
 	 */
 	const array = (
 		columns: ReadonlyArray<RelationColumn>,
 		part: number
 	): Result.Result<Param, InputTooLarge> => {
-		const measured = normalArray(specOver(decl, columns, codec.codes))(normal, part)
-		if (!measured.ok) {
-			return Result.fail(literalBound(measured.error))
+		const param = normalArray(specOver(decl, columns, codec.codes))(normal, part)
+		if (typeof param !== "string") {
+			const bounded = boundArray(
+				param,
+				decl.name,
+				columns[part]?.name ?? defect("a read array's column")
+			)
+			if (!bounded.ok) {
+				return Result.fail(literalBound(bounded.error))
+			}
 		}
-		const written = writtenParam(measured.value)
+		const written = writtenParam(param)
 		return written.ok
 			? Result.succeed(written.value)
 			: defect("a relation parameter's array refuses no value: no parameter is of bytes")

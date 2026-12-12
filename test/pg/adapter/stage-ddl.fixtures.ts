@@ -5,7 +5,7 @@ import { Array as Arr, Effect } from "effect"
 import pgDriver from "pg"
 import { controlTexts } from "#adapter/wire/batch.ts"
 import { connectSession } from "#adapter/wire/session.ts"
-import { type CopyColumn, type CopyRows, columnSend, copyRows } from "#compiler/codec/binary.ts"
+import { type CopyRows, columnSend, copyRows, measuredArray } from "#compiler/codec/binary.ts"
 import { carrierSpecOf } from "#compiler/codec/scalar.ts"
 import { type ClusterRole, roleInSpace } from "#compiler/core/identity.ts"
 import type { TypeRef } from "#compiler/core/literal.ts"
@@ -107,7 +107,11 @@ export const stageCaseGen: Gen<DrawnStage> = (source) => {
 /** The Stage a drawn case states, under `name`. */
 export const stageOfCase = (name: string, drawn: DrawnStage): Stage => ({
 	name,
-	columns: Arr.map(drawn.columns, (c) => ({ type: c.kind.type, collation: c.collation }))
+	columns: Arr.map(drawn.columns, (c) => ({
+		type: c.kind.type,
+		collation: c.collation,
+		check: { kind: "base" }
+	}))
 })
 
 /** The drawn rows as the stage's COPY streams them, ordinal first. */
@@ -116,13 +120,14 @@ export const copiedRowsOf = (drawn: DrawnStage): CopyRows =>
 		copyRows(
 			"Case",
 			drawn.rows,
-			Arr.map(drawn.columns, (c): CopyColumn => {
+			Arr.map(drawn.columns, (c) => {
 				const scalar = scalarOf(c.kind.label).type
 				const spec = carrierSpecOf(scalar, kindRosterCodes)
-				return {
-					send: columnSend(scalar, kindRosterCodes),
-					values: Arr.map(c.values, (v) => succeeded(parseValue(spec, v)))
-				}
+				return measuredArray(
+					columnSend(scalar, kindRosterCodes),
+					"Case",
+					Arr.map(c.values, (v) => succeeded(parseValue(spec, v)))
+				).column
 			})
 		)
 	)

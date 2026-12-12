@@ -32,7 +32,6 @@ import {
 	type InputTooLarge,
 	factsBound,
 	literalBound,
-	messageBound,
 	type RollbackRefused,
 	stageBound,
 	type ServerError,
@@ -56,6 +55,7 @@ import {
 	copyStatement,
 	type FlightFailure,
 	type Frame,
+	type UnadvisedFrame,
 	type FramedStatement,
 	type BatchOutcome,
 	type Flight,
@@ -80,7 +80,9 @@ import type {
 	Execution,
 	ExecutionPart,
 	FlightStatement,
+	InputTransport,
 	MemberFacts,
+	NothingRecorded,
 	RefusedLaw,
 	StageStep,
 	StatedRows,
@@ -89,10 +91,10 @@ import type {
 	Witness
 } from "#compiler/plan/change.ts"
 import type {
+	EmittedText,
 	EncodingFailure,
 	FactsBound,
 	LiteralBound,
-	MessageBound,
 	OutputRows,
 	OutputText,
 	CallerParamDecl,
@@ -163,7 +165,7 @@ export type InputFailure = EncodingFailure | InputTooLarge
  * column whose array no string can hold as the InputTooLarge of its bound.
  */
 export const valuesFailure = (
-	failure: EncodingFailure | LiteralBound | MessageBound | FactsBound
+	failure: EncodingFailure | LiteralBound | FactsBound
 ): InputFailure => {
 	switch (failure._tag) {
 		case "EncodingFailure":
@@ -172,8 +174,6 @@ export const valuesFailure = (
 			return factsBound(failure)
 		case "LiteralBound":
 			return literalBound(failure)
-		case "MessageBound":
-			return messageBound(failure)
 	}
 }
 
@@ -242,10 +242,9 @@ export interface HostCall {
  */
 export const admittedFacts = (
 	entry: WriteEntry,
-	members: MemberFacts,
-	transport: Transport
+	members: MemberFacts
 ): Result.Result<AdmittedFacts, InputFailure> => {
-	const admitted = admittedCall(entry.program, members, transport)
+	const admitted = admittedCall(entry.program, members)
 	return admitted.ok ? Result.succeed(admitted.value) : Result.fail(valuesFailure(admitted.error))
 }
 
@@ -317,7 +316,7 @@ export const hostInputs = (
 ): Effect.Effect<HostInputs, InputFailure> =>
 	Effect.gen(function* () {
 		const params = yield* callParams(entry, call, transport)
-		const admitted = yield* Effect.fromResult(admittedFacts(entry, call.members, transport))
+		const admitted = yield* Effect.fromResult(admittedFacts(entry, call.members))
 		const bound = yield* Effect.fromResult(
 			boundWrite(entry, settledWrite(entry, params, [admitted]))
 		)
@@ -333,6 +332,11 @@ export const hostInputs = (
  */
 export interface MeasuredWrite {
 	readonly kind: "measured"
+	/** How the call delivers its inputs (engine runtime/write/transport.ts transportOf), whose advice its frame sets. */
+	readonly transport: InputTransport
+	/** What a call that stages its inputs sends before its first COPY (engine runtime/write/bind.ts BoundWrite
+	 * `nothingRecorded`). */
+	readonly nothingRecorded: NothingRecorded
 	readonly statements: ReadonlyArray<MeasuredStatement>
 }
 
@@ -363,6 +367,8 @@ export const measuredWrite = (
 				? Result.succeed(bound)
 				: Result.map(measuredStatements(bound.bound.sent), (statements): MeasuredWrite => ({
 						kind: "measured",
+						transport: bound.bound.transport,
+						nothingRecorded: bound.bound.nothingRecorded,
 						statements
 					}))
 	)
@@ -379,7 +385,9 @@ const measuredStatements = (
 		}
 		const staged = stages()
 		if (!staged.ok) {
-			return Result.fail(stageBound(staged.error))
+			return Result.fail(
+				staged.error._tag === "StageBound" ? stageBound(staged.error) : valuesFailure(staged.error)
+			)
 		}
 		out.push({ statement, execution: executed.value, stages: staged.value })
 	}
@@ -443,7 +451,7 @@ const boundAgain = (
 	members: Arr.NonEmptyReadonlyArray<MemberFacts>
 ): BoundWrite => {
 	const calls = Arr.map(members, (one) =>
-		Result.getOrElse(admittedFacts(entry, one, params.transport), () =>
+		Result.getOrElse(admittedFacts(entry, one), () =>
 			defect("a call admitted again as its first bind admitted it")
 		)
 	)
@@ -464,7 +472,7 @@ export const encodedInputs = (
 ): Effect.Effect<EncodedInputs | HostRejection, InputFailure> =>
 	Effect.gen(function* () {
 		const params = yield* callParams(entry, call, transport)
-		const admitted = yield* Effect.fromResult(admittedFacts(entry, call.members, transport))
+		const admitted = yield* Effect.fromResult(admittedFacts(entry, call.members))
 		const measured = yield* Effect.fromResult(measuredWrite(entry, params, [admitted]))
 		return measured.kind === "rejected"
 			? measured
@@ -497,11 +505,15 @@ const classifiedFailure = (classified: Classified): Effect.Effect<never, ApplyEr
  */
 interface SentStatement {
 	readonly statement: FlightStatement
-	readonly part: ExecutionPart | "copy"
+	readonly part: ExecutionPart | "staging"
 }
 
-/** Whether a sent statement is an execution of its artifact statement, not the COPY of a stage it reads. */
-const executed = (one: SentStatement): boolean => one.part !== "copy"
+/**
+ * Whether a sent statement is an execution of its artifact statement, not one of the staging the flight sends before
+ * it: the COPY of a stage it reads first, or, before the flight's first COPY, its settings over nothing
+ * (writtenStatements).
+ */
+const executed = (one: SentStatement): boolean => one.part !== "staging"
 
 /**
  * The origin of the write's statement at `index`: the statement sent there, or a read-back, whose statements follow
@@ -772,20 +784,42 @@ interface WrittenStatements {
 	readonly statements: ReadonlyArray<FramedStatement>
 }
 
+/** The statements of a flight's settings over nothing (NothingRecorded): its one statement, or none. */
+const settingsOverNothing = (recorded: NothingRecorded): ReadonlyArray<EmittedText> => {
+	switch (recorded.kind) {
+		case "none":
+			return []
+		case "set":
+			return [recorded.text]
+	}
+}
+
 /**
  * A call's statements as its flight sends them (WrittenStatements), each its one execution over every fact of the call
  * (SentStatement), its measured values written (core/wire.ts MeasuredArray `write`): a bytes value its caller changed
  * since admission refused as it is written; each after the COPY of every stage it is the first to read, whose rows
- * stream as the flight is written (wire/session.ts). The read-backs' follow every write.
+ * stream as the flight is written (wire/session.ts), the first COPY after the flight's settings over nothing
+ * (NothingRecorded), set before the session plans the statements after that COPY, so none is planned over a setting
+ * no statement has set yet (PostgreSQL evaluates it as it estimates the function scan unnesting it). The read-backs'
+ * follow every write.
  */
 const writtenStatements = (
 	measured: MeasuredWrite
 ): Result.Result<WrittenStatements, InputFailure> => {
 	const sent: Array<SentStatement> = []
 	const statements: Array<FramedStatement> = []
+	/** What the flight still sends before its first COPY: its settings over nothing, where its statements set any. */
+	let beforeCopy = settingsOverNothing(measured.nothingRecorded)
 	for (const { statement, execution, stages } of measured.statements) {
+		if (stages.length > 0) {
+			for (const text of beforeCopy) {
+				sent.push({ statement, part: "staging" })
+				statements.push(oneShotStatement(text, []))
+			}
+			beforeCopy = []
+		}
 		for (const step of stages) {
-			sent.push({ statement, part: "copy" })
+			sent.push({ statement, part: "staging" })
 			statements.push(copyStatement(step))
 		}
 		const params: Array<Param> = []
@@ -804,10 +838,15 @@ const writtenStatements = (
 
 /** The statements a call sends (bind.ts BoundWrite `sent`), measured and written (`writtenStatements`). */
 export const writeStatements = (
-	bound: ReadonlyArray<BoundStatement>
+	bound: BoundWrite
 ): Result.Result<WrittenStatements, InputFailure> =>
-	Result.flatMap(measuredStatements(bound), (statements) =>
-		writtenStatements({ kind: "measured", statements })
+	Result.flatMap(measuredStatements(bound.sent), (statements) =>
+		writtenStatements({
+			kind: "measured",
+			transport: bound.transport,
+			nothingRecorded: bound.nothingRecorded,
+			statements
+		})
 	)
 
 /**
@@ -867,7 +906,7 @@ export const wireLimits: WireLimits = { messageMaxBytes, flightMaxBytes }
  * or StatementTooLarge its flight would meet; or the laws' rejection its host met.
  */
 export const fitWrite = <R>(
-	frame: Frame,
+	frame: UnadvisedFrame,
 	entry: WriteEntry,
 	call: HostCall,
 	reads: BoundReads<R>,
@@ -875,7 +914,7 @@ export const fitWrite = <R>(
 ): Effect.Effect<FittedWrite<R> | HostRejection, ApplyError> =>
 	Effect.gen(function* () {
 		const params = yield* Effect.mapError(callParams(entry, call, wire.transport), inputApplyError)
-		const admitted = yield* admittedFacts(entry, call.members, wire.transport).pipe(
+		const admitted = yield* admittedFacts(entry, call.members).pipe(
 			Effect.fromResult,
 			Effect.mapError(inputApplyError)
 		)
@@ -895,7 +934,7 @@ export const fitWrite = <R>(
  * as the InputTooLarge or StatementTooLarge its flight would meet.
  */
 export const fittedMeasured = <R>(
-	frame: Frame,
+	base: UnadvisedFrame,
 	entry: WriteEntry,
 	params: CallParams,
 	measured: MeasuredWrite,
@@ -904,6 +943,8 @@ export const fittedMeasured = <R>(
 	wire: WireSession
 ): Effect.Effect<FittedWrite<R>, ApplyError> =>
 	Effect.gen(function* () {
+		/** The call's frame planned under its transport's advice (engine runtime/write/flight.ts WriteAdvice). */
+		const frame = { ...base, advice: entry.program.advice[measured.transport] }
 		const inputs = yield* writtenInputs(entry, params, measured, admitted).pipe(
 			Effect.fromResult,
 			Effect.mapError(inputApplyError)

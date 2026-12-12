@@ -253,6 +253,7 @@ const pinnedDemand = (scan: PlanScan<IndexRef>): IndexDemand => {
 			return noIndexes
 		case "bitmap":
 		case "rows":
+		case "input":
 		case "catalog":
 			return allIndexes
 	}

@@ -1,4 +1,5 @@
 import { indices } from "@bjornpagen/grizzle-text/base/array"
+import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import { grizzleFieldName } from "#compiler/core/field-name.ts"
 import type { QueryDesc } from "#compiler/ir/desc.ts"
 import type { StatementSpec } from "#compiler/ir/products.ts"
@@ -21,7 +22,7 @@ import type {
 	WriteStep
 } from "#compiler/runtime/write/steps.ts"
 import { plainType } from "#compiler/scalar/native.ts"
-import type { Dml, Select, SqlStatement, Stage } from "#compiler/sql/ast.ts"
+import type { Dml, Select, SqlStatement, StageCopy } from "#compiler/sql/ast.ts"
 import { emitSelect, emitText, type Emitting } from "#compiler/sql/emit.ts"
 import { freshNames, type NameMap, namesPast, type NameSupplyStart } from "#compiler/sql/naming.ts"
 import type { WriteCarrier } from "#compiler/write/carriers/carriers.ts"
@@ -142,8 +143,28 @@ export interface WriteArtifact {
 	readonly statements: ReadonlyArray<ArtifactStatement>
 	readonly readBacks: ReadonlyArray<ReadBackDelivery>
 	readonly carriers: ReadonlyArray<WriteCarrier>
-	/** The stage of each of its relation inputs its statements read (write/program/stages.ts). */
-	readonly stages: ReadonlyArray<Stage>
+	/** The stage of each of its relation inputs its statements read (write/program/stages.ts StagedInput). */
+	readonly stages: ReadonlyArray<StagedInput>
+}
+
+/**
+ * A relation input of a write and its copy into its stage (write/program/stages.ts): its copy (sql/ast.ts StageCopy),
+ * the input as a refusal names it (`input`: a relation parameter's name, a member slot's or a stratum's filled rows'
+ * relation), and for each field the stage holds, in the copy's order, the placeholder of one statement of the write that
+ * carries that field of the input as an array (`fills`, PlaceholderAt), whose encoder writes the field's columns of the
+ * call's rows, its own or a variant's attributes, whether or not that statement is sent: the placeholder itself, so a
+ * call encodes it once for the statement and the stage alike.
+ */
+export interface StagedInput {
+	readonly copy: StageCopy
+	readonly input: string
+	readonly fills: NonEmptyReadonlyArray<PlaceholderAt>
+}
+
+/** A placeholder of a write's statement: the statement's position among its write's, and the placeholder's, from 0. */
+export interface PlaceholderAt {
+	readonly statement: number
+	readonly param: number
 }
 
 /**
@@ -311,7 +332,7 @@ export const settledArtifact = (
 	flight: ReadonlyArray<PlacedStatement>,
 	carriers: ReadonlyArray<WriteCarrier>,
 	binding: Emitting,
-	stages: ReadonlyArray<Stage>
+	stages: ReadonlyArray<StagedInput>
 ): WriteArtifact => {
 	const settled = flight.map((p, index) => ({
 		placed: p,

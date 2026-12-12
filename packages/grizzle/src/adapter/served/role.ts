@@ -1,5 +1,10 @@
 import type { InstallationWitness } from "#adapter/witness/index.ts"
-import type { BorrowInstallation, ExtractNames, LockOrder } from "#compiler/plan/change.ts"
+import type {
+	BorrowInstallation,
+	ExtractNames,
+	LockOrder,
+	LockTable
+} from "#compiler/plan/change.ts"
 import type {
 	BindContext,
 	ClockSource,
@@ -72,6 +77,9 @@ export interface RoleContext {
 	 * its facts are read back by.
 	 */
 	readonly borrows: RoleBorrows
+	/** The fence over its installation's ledger (deploy/ledger/ledger.ts fenceQuery), which the stages of a ChangeSet
+	 * compiled through the role now are made under (sql/emit.ts stageTexts). */
+	readonly fence: LockTable
 }
 
 /**

@@ -41,7 +41,8 @@ import {
 	placeReadBack,
 	placeStatement
 } from "#compiler/write/program/compile.ts"
-import { flightOf, servableWrite } from "#compiler/write/program/served.ts"
+import { servableWrite } from "#compiler/write/program/served.ts"
+import { offlineFlight } from "#test/support/offline-flight.ts"
 import { type ConservativeWrite, realizeConservative } from "#test/support/oracle/write/realize.ts"
 
 /**
@@ -147,7 +148,7 @@ export const conservativeChange = (
 			return {
 				entry: {
 					...entry,
-					program: flightOf(servable, entry.names.codes, noAdvice),
+					program: offlineFlight(servable, entry.names.codes),
 					compiled: servable,
 					readBacks: readBacks(servable.readBacks, entry.names.codes)
 				},

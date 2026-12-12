@@ -6,9 +6,10 @@ import pgDriver from "pg"
 import type { PgDriver, PgQueryConfig } from "#adapter/types/driver.ts"
 import { copyStatement, controlTexts } from "#adapter/wire/batch.ts"
 import { type Answer, connectSession, type Session, type WireQuery } from "#adapter/wire/session.ts"
-import { type CopyColumn, type CopyRows, columnSend, copyRows } from "#compiler/codec/binary.ts"
+import { type CopyRows, columnSend, copyRows, measuredArray } from "#compiler/codec/binary.ts"
 import { carrierSpecOf } from "#compiler/codec/scalar.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
+import type { StagedColumn } from "#compiler/core/wire.ts"
 import { baseOf, type ScalarType, wildcardText } from "#compiler/ir/scalar.ts"
 import { servedSession } from "#compiler/plan/common.ts"
 import { plainType } from "#compiler/scalar/native.ts"
@@ -141,13 +142,14 @@ export const drawnStage = (name: string, stage: DrawnStage, schemas: StageSchema
 	)
 
 /** Each column's values as admitted, in its element's binary format. */
-const copyColumns = (stage: DrawnStage): ReadonlyArray<CopyColumn> =>
-	Arr.map(stage.columns, (c) => {
+const copyColumns = (stage: DrawnStage): ReadonlyArray<StagedColumn> =>
+	Arr.flatMap(stage.columns, (c) => {
 		const spec = carrierSpecOf(c.type, kindRosterCodes)
-		return {
-			send: columnSend(c.type, kindRosterCodes),
-			values: Arr.map(c.values, (v) => succeeded(parseValue(spec, v)))
-		}
+		return measuredArray(
+			columnSend(c.type, kindRosterCodes),
+			"Case",
+			Arr.map(c.values, (v) => succeeded(parseValue(spec, v)))
+		).staged
 	})
 
 /** The drawn stage's rows as its COPY streams them. */
@@ -321,14 +323,17 @@ export const counted = stageOf("grizzle_s_counted", ["pg_catalog.int4"])
 /** `n` int4 rows, 1 to n, as a stage of counted's shape streams them. */
 export const countedRows = (n: number): CopyRows =>
 	succeeded(
-		copyRows("Case", n, [
-			{
-				send: columnSend(plainType("int4"), kindRosterCodes),
-				values: Array.from({ length: n }, (_, i) =>
+		copyRows(
+			"Case",
+			n,
+			measuredArray(
+				columnSend(plainType("int4"), kindRosterCodes),
+				"Case",
+				Array.from({ length: n }, (_, i) =>
 					succeeded(parseValue(carrierSpecOf(plainType("int4"), kindRosterCodes), i + 1))
 				)
-			}
-		])
+			).staged
+		)
 	)
 
 /** `n` bytea rows, each admitted, the one at `changed` changed by its caller after admission (bytesSend). */
@@ -340,6 +345,10 @@ export const changedBytesRows = (n: number, changed: number): CopyRows => {
 		target[0] = (target[0] ?? 0) ^ 0xff
 	}
 	return succeeded(
-		copyRows("Case", n, [{ send: columnSend(codecTypes.bytes, kindRosterCodes), values: admitted }])
+		copyRows(
+			"Case",
+			n,
+			measuredArray(columnSend(codecTypes.bytes, kindRosterCodes), "Case", admitted).staged
+		)
 	)
 }

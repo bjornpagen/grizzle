@@ -19,7 +19,8 @@ import {
 	type Prologue,
 	preparedStatement,
 	readFrame,
-	writeFrame
+	type UnadvisedFrame,
+	unadvisedWrite
 } from "#adapter/wire/batch.ts"
 import type { SessionPool } from "#adapter/wire/pool.ts"
 import type { InstallationWitness } from "#adapter/witness/index.ts"
@@ -110,21 +111,20 @@ export const dbReadFrame = (ctx: Pick<ServedDbContext, "prologue">, advice: Advi
 
 /**
  * The frame of a change of the Db: READ COMMITTED read write, its flight borrow-checked, sending last before COMMIT what
- * its write states (engine runtime/write/flight.ts WriteImmediate), every statement it may send planned under its
- * program's `advice`, its prologue stating `clock`, the instant its call states under a moved clock.
+ * its write states (engine runtime/write/flight.ts WriteImmediate), its prologue stating `clock`, the instant its call
+ * states under a moved clock; unadvised, its call's transport deciding the advice every statement it may send is
+ * planned under (apply/run.ts fittedMeasured).
  */
 export const dbChangeFrame = (
 	ctx: Pick<ServedDbContext, "prologue">,
 	immediate: WriteImmediate,
-	advice: Advice,
 	clock: FrameClock
-): Frame => ({
-	...writeFrame(
+): UnadvisedFrame => ({
+	...unadvisedWrite(
 		ctx.prologue,
 		immediate.kind === "set"
 			? { kind: "set", statement: preparedStatement(immediate.text, []) }
-			: nothingImmediate,
-		advice
+			: nothingImmediate
 	),
 	clock
 })
@@ -134,7 +134,7 @@ export const dbChangeFrame = (
  * runtime/write/flight.ts WriteCounts) right after its prologue, so no statement of the call is planned while a table it
  * writes is counted empty.
  */
-export const dbLoaderFrame = (change: Frame, counts: WriteCounts): Frame => ({
+export const dbLoaderFrame = (change: UnadvisedFrame, counts: WriteCounts): UnadvisedFrame => ({
 	...change,
 	counts: frameCounts(counts)
 })

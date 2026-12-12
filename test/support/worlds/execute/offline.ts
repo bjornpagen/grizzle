@@ -12,14 +12,14 @@ import { type BindResult, bindWrite } from "#compiler/runtime/write/bind.ts"
 import { memberFactsOf } from "#compiler/runtime/write/members.ts"
 import { inForce } from "#compiler/runtime/write/transport.ts"
 import type { UnservedMember } from "#compiler/served/unserved.ts"
-import { noAdvice } from "#compiler/sql/advice.ts"
 import { type ParsedChangeSet, parseChangeSet } from "#compiler/write/changeset/value.ts"
 import type { EntryClaims } from "#compiler/write/frontend/entry.ts"
 import { type CompiledWrite, compileWrite, type LockPlan } from "#compiler/write/program/compile.ts"
 import { servedMembers } from "#compiler/write/program/served-members.ts"
-import { flightOf, servableWrite } from "#compiler/write/program/served.ts"
+import { servableWrite } from "#compiler/write/program/served.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { locksOver, testArtifacts, testCompile, writeLocks } from "#test/support/compile.ts"
+import { offlineFlight } from "#test/support/offline-flight.ts"
 import type { BuiltRole } from "#test/support/worlds/execute/build.ts"
 
 /** A ChangeSet value as db.apply parses it where it enters: one the builders made always parses. */
@@ -97,11 +97,7 @@ export const withinMessage = (
 		return bound
 	}
 	const failure = bound.error
-	if (
-		failure._tag === "LiteralBound" ||
-		failure._tag === "MessageBound" ||
-		failure._tag === "FactsBound"
-	) {
+	if (failure._tag === "FactsBound") {
 		throw new Error(`a drawn ChangeSet's input refused as too large: ${failure._tag}`)
 	}
 	return Engine.err(failure)
@@ -121,7 +117,7 @@ export const offlineServedBind = (
 	Engine.flatMap(servedMembers(program.binding.members, change.opaque), (members) =>
 		Engine.flatMap(memberFactsOf(facts, members), (read) =>
 			withinMessage(
-				bindWrite(flightOf(servableWrite(program), program.frontend.codes, noAdvice), {
+				bindWrite(offlineFlight(servableWrite(program), program.frontend.codes), {
 					members: read,
 					params: {},
 					transport: inForce(bindFrame)
@@ -141,7 +137,7 @@ export const offlineBind = (
 	Effect.sync(() => {
 		const members = collectInputs(program.binding.groups, change.inputs)
 		return withinMessage(
-			bindWrite(flightOf(servableWrite(program), program.frontend.codes, noAdvice), {
+			bindWrite(offlineFlight(servableWrite(program), program.frontend.codes), {
 				members,
 				params: {},
 				transport: inForce(bindFrame)

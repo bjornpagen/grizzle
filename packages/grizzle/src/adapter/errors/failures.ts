@@ -14,7 +14,6 @@ import type {
 	IdentityKind,
 	FactsBound,
 	LiteralBound,
-	MessageBound,
 	RelationIdent,
 	Sqlstate,
 	StageBound
@@ -1084,8 +1083,6 @@ export class InputTooLarge extends Data.TaggedError("InputTooLarge")<{
 				return `the call states more than ${bound.limit} facts, the most the host deduplicates in one call; split the input across calls`
 			case "flight":
 				return `the flight would write ${bound.bytes} bytes, past the ${bound.limit} one write over TLS carries; split the input across calls`
-			case "input":
-				return `the arrays of input ${bound.input} would make a Bind message of at least ${bound.bytes} bytes, past PostgreSQL's limit of ${bound.limit}; split the input across calls`
 			case "stage":
 				return `input ${bound.input} would stage ${bound.count} rows, past the ${bound.limit} its stage's int4 ordinal numbers; split the input across calls`
 		}
@@ -1107,12 +1104,6 @@ export class StatementTooLarge extends Data.TaggedError("StatementTooLarge")<{
 		return `a statement's Parse message would be ${this.bytes} bytes, past PostgreSQL's limit of ${this.limit}: its text is longer than one message carries`
 	}
 }
-
-/** The bound of a member no statement can carry, as the engine reports it from its values' lengths. */
-export const messageBound = (bound: MessageBound): InputTooLarge =>
-	new InputTooLarge({
-		bound: { kind: "input", input: bound.input, bytes: bound.bytes, limit: bound.limit }
-	})
 
 /** The bound of a call that states more facts than the host holds of one call, as the engine reports it. */
 export const factsBound = (bound: FactsBound): InputTooLarge =>

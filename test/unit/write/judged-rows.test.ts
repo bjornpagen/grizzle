@@ -40,13 +40,13 @@ import { bindWrite, type InsertedRow } from "#compiler/runtime/write/bind.ts"
 import { keyWitness } from "#compiler/runtime/write/outcome.ts"
 import { inForce } from "#compiler/runtime/write/transport.ts"
 import { hostJudgement, type LawCheckData } from "#compiler/runtime/write/witness.ts"
-import { noAdvice } from "#compiler/sql/advice.ts"
 import { changeSetOver as ChangeSet } from "#compiler/write/changeset/value.ts"
 import { compileWrite } from "#compiler/write/program/compile.ts"
-import { flightOf, servableWrite } from "#compiler/write/program/served.ts"
+import { servableWrite } from "#compiler/write/program/served.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { writeOver, testArtifacts, testCompile } from "#test/support/compile.ts"
 import { Id } from "#test/support/ids.ts"
+import { offlineFlight } from "#test/support/offline-flight.ts"
 import { type ModelValue, evaluate } from "#test/support/oracle/evaluate/catalog.ts"
 import { patternMember } from "#test/support/oracle/reference/evaluate.ts"
 import { checking } from "#test/support/policy.ts"
@@ -221,7 +221,7 @@ export const aRefusedNestedOwnerIsNamedBreakingExactlyTheLawsAndItsWitnessIsExac
 					)
 				const program = succeeded(compileWrite(checking(Judged), descOf(value), reality))
 				const members = collectInputs(program.binding.groups, parsedOf(value).inputs)
-				const flight = flightOf(servableWrite(program), program.frontend.codes, noAdvice)
+				const flight = offlineFlight(servableWrite(program), program.frontend.codes)
 				const bound = succeeded(
 					withinMessage(bindWrite(flight, { members, params: {}, transport: inForce(bindFrame) }))
 				)

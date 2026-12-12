@@ -27,11 +27,11 @@ import { collectInputs } from "#adapter/apply/collect.ts"
 import { bindFrame } from "#adapter/wire/batch.ts"
 import { bindWrite } from "#compiler/runtime/write/bind.ts"
 import { inForce } from "#compiler/runtime/write/transport.ts"
-import { noAdvice } from "#compiler/sql/advice.ts"
 import { compileWrite } from "#compiler/write/program/compile.ts"
-import { flightOf, servableWrite } from "#compiler/write/program/served.ts"
+import { servableWrite } from "#compiler/write/program/served.ts"
 import { refused, succeeded } from "#test/support/assert.ts"
 import { testArtifacts, testCompile, writeOver } from "#test/support/compile.ts"
+import { offlineFlight } from "#test/support/offline-flight.ts"
 import { checking } from "#test/support/policy.ts"
 import { descOf, parsedOf } from "#test/support/unit/write/changeset/fixtures.ts"
 import {
@@ -88,7 +88,7 @@ export const anInsertComputingAFieldAKeyGenerationReadsBindsWhereTheCallComputes
 					"the call's record computes h exactly where the insert computes every field h reads"
 				)
 				const bound = succeeded(
-					bindWrite(flightOf(servableWrite(program), program.frontend.codes, noAdvice), {
+					bindWrite(offlineFlight(servableWrite(program), program.frontend.codes), {
 						members: collectInputs(program.binding.groups, parsedOf(value).inputs),
 						params: keyed.params,
 						transport: inForce(bindFrame)

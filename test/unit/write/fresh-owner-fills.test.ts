@@ -33,13 +33,13 @@ import { bindWrite } from "#compiler/runtime/write/bind.ts"
 import type { Cells } from "#compiler/runtime/write/cells.ts"
 import type { FilledNode, Filler } from "#compiler/runtime/write/fill.ts"
 import { inForce } from "#compiler/runtime/write/transport.ts"
-import { noAdvice } from "#compiler/sql/advice.ts"
 import { changeSetOver as ChangeSet } from "#compiler/write/changeset/value.ts"
 import { compileWrite } from "#compiler/write/program/compile.ts"
-import { flightOf, servableWrite } from "#compiler/write/program/served.ts"
+import { servableWrite } from "#compiler/write/program/served.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { writeOver, testArtifacts, testCompile } from "#test/support/compile.ts"
 import { Id } from "#test/support/ids.ts"
+import { offlineFlight } from "#test/support/offline-flight.ts"
 import { checking } from "#test/support/policy.ts"
 import { descOf, parsedOf, uuidOf } from "#test/support/unit/write/changeset/fixtures.ts"
 import { withinMessage } from "#test/support/worlds/execute/offline.ts"
@@ -99,7 +99,7 @@ export const aBindFillsANestedOwnerAgainOnlyWhereItsStratumAppendsAMemberToOneOf
 					)
 				const program = succeeded(compileWrite(checking(Pages), descOf(value), reality))
 				const members = collectInputs(program.binding.groups, parsedOf(value).inputs)
-				const flight = flightOf(servableWrite(program), program.frontend.codes, noAdvice)
+				const flight = offlineFlight(servableWrite(program), program.frontend.codes)
 				/** Each fill call's families' member counts. */
 				const calls: Array<ReadonlyArray<number>> = []
 				/** The cells of every row a fill call returned, its root's and each member's. */

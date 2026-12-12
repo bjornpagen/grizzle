@@ -23,6 +23,7 @@ import {
 	type ParsedChangeSet,
 	type ServableEntry,
 	servableEntry,
+	type LockTable,
 	sweepKeyFault,
 	type WriteNames,
 	writeAdvice,
@@ -197,20 +198,22 @@ export interface CompiledEntry extends CompiledChange {
  * under the installation's codes `codes`: its program as an application runs it, its read-backs and its parameters'
  * codecs, beside the witness decoding of the artifacts it compiled against, which reads a refusal by its parameters'
  * pattern domains as theirs (InstallationWitness.declaring), and the role's bind context; refused as UninstalledIndex
- * where its advice reads through an index the installation `resolve` resolves by does not hold.
+ * where its advice reads through an index the installation `resolve` resolves by does not hold; its stages made under
+ * the ledger's `fence`.
  */
 export const runtimeEntry = (
 	entry: ServableEntry<InstalledSource>,
 	codes: Codebook,
 	witness: InstallationWitness,
 	bind: BindContext,
-	resolve: IndexResolver
+	resolve: IndexResolver,
+	fence: LockTable
 ): Result.Result<CompiledEntry, CompileError> =>
 	Result.map(toResult(writeAdvice(entry.compiled, resolve)), (advice) =>
 		installedEntry(
 			{ kind: "compiled", entry },
 			({ entry: { compiled, schema, names, change } }) => ({
-				program: flightOf(compiled, codes, advice),
+				program: flightOf(compiled, codes, advice, fence),
 				compiled,
 				schema,
 				names,
@@ -300,7 +303,8 @@ const writeEntry = (
 					role.artifacts.names.codes,
 					role.witness,
 					role.bind,
-					role.resolve
+					role.resolve,
+					role.fence
 				),
 				(runtime) => ({ entry: runtime, program: entry.compiled })
 			)

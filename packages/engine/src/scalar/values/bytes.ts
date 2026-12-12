@@ -36,15 +36,21 @@ export class BytesDigest {
  */
 export class AdmittedBytes extends BytesDigest {
 	readonly bytes: Uint8Array
+	/** The value's length as admitted, which every measure of it reads: a write whose array no longer holds it refuses
+	 * the value as changed (codec/binary.ts bytesSend). */
+	readonly length: number
 	constructor(bytes: Uint8Array) {
 		super(sha256Hex(bytes))
 		this.bytes = bytes
+		this.length = bytes.length
 	}
 }
 
 /**
- * The encode-time boundary of a bytes value, which reads its length and nothing else: a value that is no Uint8Array, or
- * one over a detached buffer, which reads as no bytes at all, is byteaType; one longer than
+ * The encode-time boundary of a bytes value, which reads its length and nothing else: a value that is no Uint8Array, one
+ * over a detached buffer, which reads as no bytes at all, or one over a buffer that can change its length (a resizable
+ * ArrayBuffer, a growable SharedArrayBuffer, under which a view may track the length), whose length is no fact of the
+ * value, is byteaType; one longer than
  * byteaMaxLength, which no bytea holds, is byteaLength. A value it passes is the caller's array itself, whose bytes
  * are read only once its input is known to fit its statement (write/normalize/normalize.ts), for its digest
  * (`AdmittedBytes`).
@@ -54,7 +60,10 @@ export const checkBytes = (value: unknown): Result.Result<Uint8Array, ValueFault
 		return Result.err("byteaType")
 	}
 	const buffer: ArrayBufferLike = value.buffer
-	if (buffer instanceof ArrayBuffer && buffer.detached) {
+	if (
+		(buffer instanceof ArrayBuffer && (buffer.detached || buffer.resizable)) ||
+		(buffer instanceof SharedArrayBuffer && buffer.growable)
+	) {
 		return Result.err("byteaType")
 	}
 	if (value.length > byteaMaxLength) {

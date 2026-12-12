@@ -41,7 +41,6 @@ import {
 } from "#bench/harness/outcome.ts"
 import type { TransactionPlan, TransactionStatement } from "#bench/harness/transaction.ts"
 import { type Fixture, GateSetupError, installFixture } from "#bench/query/support/kit.ts"
-import type { Advice } from "#compiler/core/advice.ts"
 import { type CompileError, isCompileError } from "#compiler/core/errors.ts"
 import { isRecord } from "#compiler/core/record.ts"
 import { trusted, trustedJson } from "#compiler/core/trusted.ts"
@@ -940,7 +939,8 @@ const realized = (
  * change reads it (adapter/served/load.ts ChangeCall), `facts` given only where its ChangeSet holds array members; its
  * inputs fitted on the host (apply/run.ts fitWrite), a same-key pair the host already refuses its InvariantRejected
  * before any SQL; else its one transaction (apply/run.ts runWrite) on a session of the Db's pool, its plans made
- * under `advice`, its program's as a served change's are, or none as under an installation whose advice is `absent`.
+ * as `advised`: under its program's advice for its call's transport, as a served change's are (`program`), or none, as
+ * under an installation whose advice is `absent` (`none`).
  * Its failure is the runtime's ApplyError, so a TransientFailure keeps its reason.
  */
 const appliedChange = (
@@ -948,7 +948,7 @@ const appliedChange = (
 	change: LoadedChange,
 	facts: CallFacts,
 	params: ParamMap,
-	advice: Advice
+	advised: "program" | "none"
 ): Effect.Effect<WrittenOutcome, ApplyError> =>
 	Effect.gen(function* () {
 		const call = change.call
@@ -956,16 +956,20 @@ const appliedChange = (
 			Effect.fromResult,
 			Effect.mapError(inputApplyError)
 		)
-		const fitted = yield* fitWrite(
-			dbChangeFrame(ctx, change.entry.program.immediate, advice, transactionFrameClock),
+		const measured = yield* fitWrite(
+			dbChangeFrame(ctx, change.entry.program.immediate, transactionFrameClock),
 			change.entry,
 			host,
 			change.reads,
 			ctx.wire
 		)
-		if (fitted.kind === "rejected") {
-			return yield* hostRejection(fitted)
+		if (measured.kind === "rejected") {
+			return yield* hostRejection(measured)
 		}
+		const fitted =
+			advised === "program"
+				? measured
+				: { ...measured, frame: { ...measured.frame, advice: noAdvice } }
 		return yield* leaseOf(ctx.pool).pipe(
 			Effect.mapError(leaseRefused((reason) => new TransportFailure({ reason }))),
 			Effect.flatMap((session) =>
@@ -1034,7 +1038,7 @@ const observedArtifact = (
 							attempted: attemptedOf(value, failure, labelOf)
 						})
 					}
-					return appliedChange(observed, running, facts, params, running.entry.program.advice).pipe(
+					return appliedChange(observed, running, facts, params, "program").pipe(
 						Effect.map((value): ObservedValue => observedOutcome(value)),
 						applyAnswerOf,
 						Effect.catchTag("TransientFailure", (error) =>
@@ -1199,7 +1203,7 @@ const explainedUnder = (
 				{ ...variantOf(opened.ctx, loaded.variants), entry: compiled.entry },
 				callFactsOf(parsed),
 				params,
-				advised === "program" ? compiled.entry.program.advice : noAdvice
+				advised
 			)
 		}).pipe(Effect.orDie, Effect.exit)
 		const methods = yield* Effect.orDie(indexMethods((yield* Substrate).admin.queryValues))

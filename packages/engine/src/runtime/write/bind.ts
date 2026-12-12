@@ -10,7 +10,7 @@ import {
 	type NonEmptyReadonlyArray
 } from "@bjornpagen/grizzle-text/base/nonempty"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
-import { columnSend } from "#compiler/codec/binary.ts"
+import { columnSend, copyRows } from "#compiler/codec/binary.ts"
 import { factAt, factRecords, writtenColumn } from "#compiler/codec/facts.ts"
 import { encodeFailure, slotPlace } from "#compiler/codec/fault.ts"
 import { carrierSpecOf, paramOfText } from "#compiler/codec/scalar.ts"
@@ -18,7 +18,7 @@ import type { EncodingFailure } from "#compiler/core/errors.ts"
 import type { LawId, ParamId, StoredRelationName } from "#compiler/core/ids.ts"
 import { isIterable } from "#compiler/core/record.ts"
 import { FactTally, type TextsId, TextsMap, textsId } from "#compiler/core/text.ts"
-import type { BoundParam } from "#compiler/core/wire.ts"
+import type { BoundParam, MeasuredArray } from "#compiler/core/wire.ts"
 import type { FillAt } from "#compiler/ir/fill.ts"
 import { familyKey, type FamilyKey, type ColumnKey, fieldColumnKey } from "#compiler/ir/law.ts"
 import type { NeededInput } from "#compiler/ir/needs.ts"
@@ -27,9 +27,7 @@ import {
 	type FactsBound,
 	type FilledRows,
 	filledRowsKey,
-	type LiteralBound,
 	type StageBound,
-	type MessageBound,
 	type NormalFacts,
 	type ValuesColumn,
 	type WriteSlot
@@ -75,6 +73,7 @@ import type {
 	FlightForm,
 	FlightStatement,
 	FlightWrite,
+	NothingRecorded,
 	StageStep
 } from "#compiler/runtime/write/flight.ts"
 import {
@@ -114,7 +113,7 @@ import {
 import { drawnWitness, keyWitness } from "#compiler/runtime/write/outcome.ts"
 import type { Fact } from "#compiler/runtime/write/rows.ts"
 import type { OwnStep } from "#compiler/runtime/write/steps.ts"
-import type { Transport } from "#compiler/runtime/write/transport.ts"
+import { type Transport, transportOf } from "#compiler/runtime/write/transport.ts"
 import {
 	drawnBy,
 	type FilledColumn,
@@ -133,6 +132,7 @@ import {
 	type HostValue,
 	textOrder
 } from "#compiler/scalar/values/identity.ts"
+import type { InputTransport } from "#compiler/sql/ast.ts"
 import type { DrawnBy, KeyHost, Witness } from "#compiler/types/changeset/changeset.ts"
 import type { SingleAct, StatedIn } from "#compiler/write/frontend/compile.ts"
 
@@ -178,6 +178,16 @@ export interface BoundRows {
 }
 
 export interface BoundWrite extends BoundRows {
+	/** How the call delivers its relation inputs (transport.ts transportOf), whose advice its prologue sets
+	 * (FlightWrite `advice`). */
+	readonly transport: InputTransport
+	/**
+	 * The statement setting every setting the flight's statements set for later ones to read to its text over nothing
+	 * (flight.ts NothingRecorded), which a call that stages its inputs sends before its first COPY: the session plans
+	 * each statement after that COPY there (the shell's wire/session.ts), before the statements that set what it reads
+	 * run, so it plans each over nothing, as over its stages, empty then.
+	 */
+	readonly nothingRecorded: NothingRecorded
 	/**
 	 * The statements of the write's flight this application sends, in the flight's order (`BoundStatement`): every one
 	 * but those whose rows need an input that holds no fact, or, of a single statement, whose every part's does
@@ -197,18 +207,15 @@ export interface BoundWrite extends BoundRows {
 export interface BoundStatement {
 	readonly statement: FlightStatement
 	readonly form: FlightForm
-	readonly execution: () => Result.Result<Execution, EncodingFailure | LiteralBound>
+	readonly execution: () => Result.Result<Execution, EncodingFailure>
 	/**
 	 * The stages this statement is the first of its flight to read, in the order they are copied, each its rows measured
 	 * and none written (codec/binary.ts copyRows), or the StageBound of an input of more rows than a stage numbers: the
 	 * shell sends a COPY of each right before the statement (the shell's apply/run.ts). None while every input travels
 	 * as Bind arrays.
 	 */
-	readonly stages: () => Result.Result<ReadonlyArray<StageStep>, StageBound>
+	readonly stages: () => Result.Result<ReadonlyArray<StageStep>, StageBound | EncodingFailure>
 }
-
-/** The stages of a statement that reads none for the first time (BoundStatement `stages`). */
-const noStages: Result.Result<ReadonlyArray<StageStep>, StageBound> = Result.ok([])
 
 /**
  * A row one stratum's statements insert, whole as the host filled it (BoundWrite `inserted`): `values`, every column
@@ -423,10 +430,7 @@ const computedValues = (
 const hostRows = (
 	host: HostBinding,
 	inputs: SettledInputs
-): Result.Result<
-	HostRows | Rejected,
-	EncodingFailure | MessageBound | LiteralBound | FactsBound
-> => {
+): Result.Result<HostRows | Rejected, EncodingFailure | FactsBound> => {
 	const { binding, prepared, codes } = host
 	/** Each relation parameter's input, normalized once for the application: the one set its count and every statement
 	 * that binds it read. */
@@ -477,7 +481,7 @@ const hostRows = (
 		return computedFields
 	}
 	const computed = computedFields.value
-	const normalization = settledFacts(prepared.groups, walkOf(host), inputs.transport, inputs.calls)
+	const normalization = settledFacts(prepared.groups, walkOf(host), inputs.calls)
 	if (!normalization.ok) {
 		return Result.err(normalization.error)
 	}
@@ -862,8 +866,8 @@ const hostRows = (
 export const bindRows = (
 	host: HostBinding,
 	inputs: BindInputs
-): Result.Result<RowsResult, EncodingFailure | MessageBound | LiteralBound | FactsBound> =>
-	Result.flatMap(admittedCall(host, inputs.members, inputs.transport), (admission) =>
+): Result.Result<RowsResult, EncodingFailure | FactsBound> =>
+	Result.flatMap(admittedCall(host, inputs.members), (admission) =>
 		hostRows(host, { calls: [admission], params: inputs.params, transport: inputs.transport })
 	)
 
@@ -881,16 +885,19 @@ const walkOf = (host: HostBinding): NestedWalk => ({
  */
 export const admittedCall = (
 	host: HostBinding,
-	members: MemberFacts,
-	transport: Transport
-): Result.Result<AdmittedFacts, EncodingFailure | MessageBound | FactsBound> =>
-	admittedFacts(host.prepared.groups, walkOf(host), host.prepared.evaluate, members, transport)
+	members: MemberFacts
+): Result.Result<AdmittedFacts, EncodingFailure | FactsBound> =>
+	admittedFacts(host.prepared.groups, walkOf(host), host.prepared.evaluate, members)
 
 /**
  * The statements' half of one application's binding (see `bindWrite`, step 3), over `host`, its rows bound on the host
  * (`hostRows`): the form each statement sends, its placeholder values and its executions.
  */
-const boundStatements = (flight: FlightWrite, inputs: CallInputs, host: HostRows): BoundWrite => {
+const boundStatements = (
+	flight: FlightWrite,
+	inputs: CallInputs,
+	host: HostRows
+): Result.Result<BoundWrite, EncodingFailure> => {
 	const { binding, codes } = flight
 	const { relationInputs, factsOf, sentRows, freshMembersOf } = host
 	/** Whether an input a statement's rows need holds a fact: a relation parameter by its normalized input's count, a
@@ -910,19 +917,19 @@ const boundStatements = (flight: FlightWrite, inputs: CallInputs, host: HostRows
 	}
 	/** A declared parameter's placeholder's text: its host value, by its declared name, or the array at its part of a
 	 * relation parameter's normalized input, which its own encoder writes. */
-	const encodeDeclared = (
-		slot: DeclaredSlot
-	): Result.Result<BoundParam, EncodingFailure | LiteralBound> => {
+	const encodeDeclared = (slot: DeclaredSlot): Result.Result<BoundParam, EncodingFailure> => {
 		switch (slot.kind) {
 			case "scalar":
 				return slot.encode(inputs.params[slot.param])
 			case "relation":
-				return slot.encode(
-					defined(
-						relationInputs.get(slot.param),
-						`the normalized input of relation parameter ${slot.param}`
-					),
-					slot.part
+				return Result.ok(
+					slot.encode(
+						defined(
+							relationInputs.get(slot.param),
+							`the normalized input of relation parameter ${slot.param}`
+						),
+						slot.part
+					)
 				)
 		}
 	}
@@ -935,7 +942,7 @@ const boundStatements = (flight: FlightWrite, inputs: CallInputs, host: HostRows
 	const encodeSlot = (
 		slot: WriteSlot,
 		rows: WriteRows
-	): Result.Result<BoundParam, EncodingFailure | LiteralBound> => {
+	): Result.Result<BoundParam, EncodingFailure> => {
 		switch (slot.kind) {
 			case "scalar":
 			case "relation":
@@ -945,11 +952,10 @@ const boundStatements = (flight: FlightWrite, inputs: CallInputs, host: HostRows
 			case "lock":
 				return Result.ok(slot.text)
 			case "member":
-				return slot.encode(rows.slot(slot.slot), slot.part)
+				return Result.ok(slot.encode(rows.slot(slot.slot), slot.part))
 			case "nestedRows":
-				return defined(
-					sourceOf(slot).columns[slot.part],
-					`column ${slot.part + 1} of a nested source`
+				return Result.ok(
+					defined(sourceOf(slot).columns[slot.part], `column ${slot.part + 1} of a nested source`)
 				)
 		}
 	}
@@ -1015,42 +1021,102 @@ const boundStatements = (flight: FlightWrite, inputs: CallInputs, host: HostRows
 		sources.set(key, source)
 		return source
 	}
-	/** A form's placeholder values, each as its executions send it (`encodeSlot`): the member slots' facts and the
-	 * strata's nested rows as the write sends them (`sentRows`). */
-	const valuesOf = (
-		form: FlightForm
-	): Result.Result<ReadonlyArray<BoundParam>, EncodingFailure | LiteralBound> =>
-		Result.each(form.paramSlots, (slot) => encodeSlot(slot, sentRows))
+	/** Each placeholder's value, encoded and measured once however many forms read it (`encodeSlot`), the member slots'
+	 * facts and the strata's nested rows as the write sends them (`sentRows`): no array is written by encoding it. */
+	const encodings = new Map<WriteSlot, Result.Result<BoundParam, EncodingFailure>>()
+	const encoded = (slot: WriteSlot): Result.Result<BoundParam, EncodingFailure> =>
+		encodings.getOrInsertComputed(slot, () => encodeSlot(slot, sentRows))
+	/** A form's placeholder values (`encoded`). */
+	const valuesOf = (form: FlightForm): Result.Result<ReadonlyArray<BoundParam>, EncodingFailure> =>
+		Result.each(form.paramSlots, encoded)
+	/** The statements the call sends under `transport`, each with its form: its parts' whose needs the call's inputs hold
+	 * (ir/needs.ts), a whole statement's one part where its step sends it (steps.ts sentWhere), assembled. */
+	const formsUnder = (
+		transport: InputTransport
+	): ReadonlyArray<{ readonly statement: FlightStatement; readonly form: FlightForm }> =>
+		flight.statements.flatMap((statement) => {
+			const form = statement.form.sentFor(holdsFact, transport)
+			return form === undefined ? [] : [{ statement, form }]
+		})
+	const bound = formsUnder("bound")
 	/**
-	 * The statements the call sends (`BoundStatement`), each with the form it sends: its parts' whose needs the call's
-	 * inputs hold (ir/needs.ts), a whole statement's one part where its step sends it (steps.ts sentWhere), assembled
-	 * (runtime/write/parted.ts); its one execution, each placeholder of nested rows sending its source as the write built
-	 * it (`sourceOf`).
+	 * The call's transport (transport.ts transportOf), from the values its statements' Bind forms bind, measured and none
+	 * written; a value that fails to encode refuses the call here, before any statement is built.
 	 */
-	const sentStatements = flight.statements.flatMap((statement): ReadonlyArray<BoundStatement> => {
-		const form = statement.form.sentFor(holdsFact, "bound")
-		return form === undefined
-			? []
-			: [
-					{
-						statement,
-						form,
-						execution: () =>
-							Result.map(valuesOf(form), (params) => ({
-								text: form.text,
-								params,
-								part: partOf(statement.step)
-							})),
-						stages: () => noStages
-					}
-				]
+	const measured = Result.each(bound, ({ form }) => valuesOf(form))
+	if (!measured.ok) {
+		return measured
+	}
+	const transport = transportOf(measured.value, inputs.transport)
+	/**
+	 * A stage's step (flight.ts StageStep): its texts, and the call's rows of its input, each column its fill's array
+	 * (FlightStage `fills`) streamed element by element (codec/binary.ts copyRows); refused as StageBound past the rows
+	 * its ordinal numbers.
+	 */
+	const stageStep = (name: string): Result.Result<StageStep, StageBound | EncodingFailure> => {
+		const stage = defined(flight.stages.get(name), `stage ${name} of the write`)
+		const columnOf = (slot: WriteSlot): Result.Result<MeasuredArray, EncodingFailure> =>
+			Result.map(encoded(slot), (value) =>
+				typeof value === "string" ? defect(`a column of stage ${name} is an array`) : value
+			)
+		const [first, ...rest] = stage.fills
+		return Result.flatMap(columnOf(first), (head) =>
+			Result.flatMap(Result.each(rest, columnOf), (tail) =>
+				Result.map(
+					copyRows(
+						stage.input,
+						head.measure.count,
+						[head, ...tail].flatMap((c) => c.staged)
+					),
+					(rows): StageStep => ({ stage: stage.texts, rows })
+				)
+			)
+		)
+	}
+	/** Every stage a statement before the one being sent reads, which the flight copied already. */
+	const copied = new Set<string>()
+	/**
+	 * The statements the call sends (`BoundStatement`), each with the form it sends under the call's transport
+	 * (`formsUnder`); its one execution, each placeholder of nested rows sending its source as the write built it
+	 * (`sourceOf`); and, under "staged", the stages it is the first of the flight to read, in the order its text reads
+	 * them, each copied once a call.
+	 */
+	const sentForms = ((): ReadonlyArray<{
+		readonly statement: FlightStatement
+		readonly form: FlightForm
+	}> => {
+		switch (transport) {
+			case "bound":
+				return bound
+			case "staged":
+				return formsUnder("staged")
+		}
+	})()
+	const sentStatements = sentForms.map(({ statement, form }): BoundStatement => {
+		const first = form.stages.filter((stage) => !copied.has(stage))
+		for (const stage of first) {
+			copied.add(stage)
+		}
+		return {
+			statement,
+			form,
+			execution: () =>
+				Result.map(valuesOf(form), (params) => ({
+					text: form.text,
+					params,
+					part: partOf(statement.step)
+				})),
+			stages: () => Result.each(first, stageStep)
+		}
 	})
-	return {
+	return Result.ok({
 		kind: "bound",
+		transport,
+		nothingRecorded: flight.nothingRecorded,
 		sent: sentStatements,
 		stated: host.stated,
 		inserted: host.inserted
-	}
+	})
 }
 
 /** Binding one application's inputs to a WriteProgram, before any SQL is sent: its inputs normalized and encoded.
@@ -1065,14 +1131,15 @@ const boundStatements = (flight: FlightWrite, inputs: CallInputs, host: HostRows
  * 3. Each statement's placeholder texts, through the statement's own encoders: a member slot's normalized facts as its
  *    arrays, and a declared parameter's value (a ChangeSet.bind value under its private name, or the caller's). A statement whose rows need an input that
  *    holds no fact writes and returns nothing, so it is not sent, nor, of a single statement, a part whose does: the
- *    statement is sent as the units of its other parts (runtime/write/parted.ts), and as none where no part is left. A
- *    column whose array would be longer than one string holds is refused as its LiteralBound, which the shell raises
- *    as InputTooLarge. */
+ *    statement is sent as the units of its other parts (runtime/write/parted.ts), and as none where no part is left.
+ * 4. The call's transport, from its statements' Bind forms' values measured and none written (transport.ts
+ *    transportOf): its inputs by their Bind arrays where every Bind fits, else by their stages, each statement then
+ *    sent in its staged form after the copies of the stages it is the first to read. */
 export const bindWrite = (
 	flight: FlightWrite,
 	inputs: BindInputs
-): Result.Result<BindResult, EncodingFailure | MessageBound | LiteralBound | FactsBound> =>
-	Result.flatMap(admittedCall(flight, inputs.members, inputs.transport), (admission) =>
+): Result.Result<BindResult, EncodingFailure | FactsBound> =>
+	Result.flatMap(admittedCall(flight, inputs.members), (admission) =>
 		bindSettled(flight, { calls: [admission], params: inputs.params, transport: inputs.transport })
 	)
 
@@ -1084,9 +1151,11 @@ export const bindWrite = (
 export const bindSettled = (
 	flight: FlightWrite,
 	inputs: SettledInputs
-): Result.Result<BindResult, EncodingFailure | MessageBound | LiteralBound | FactsBound> =>
-	Result.map(hostRows(flight, inputs), (rows) =>
-		rows.kind === "bound" ? boundStatements(flight, inputs, rows) : rows
+): Result.Result<BindResult, EncodingFailure | FactsBound> =>
+	Result.flatMap(
+		hostRows(flight, inputs),
+		(rows): Result.Result<BindResult, EncodingFailure | FactsBound> =>
+			rows.kind === "bound" ? boundStatements(flight, inputs, rows) : Result.ok(rows)
 	)
 
 /** A row `inserted` keys by its primary key, as it builds it: its cells so far, its first source's own until another adds

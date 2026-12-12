@@ -89,8 +89,9 @@ export const aWritesFlightCopiesEachStageAStatementReadsFirstRightBeforeItAndASt
 				const host = Result.getOrThrow(call.call(factsOf({ facts: 4, body: 8, kind: c.kind }), {}))
 				const inputs = Effect.runSync(encodedInputs(entry, host, wireTransport))
 				assert.ok(inputs.kind === "encoded", "the call is readied for its flight")
-				const bound = inputs.again().sent
-				const plain = Result.getOrThrow(writeStatements(bound))
+				const again = inputs.again()
+				const bound = again.sent
+				const plain = Result.getOrThrow(writeStatements(again))
 				const staged = Arr.map(bound, (one, at) => {
 					const staging = stagingAt(c, at)
 					return {
@@ -105,7 +106,7 @@ export const aWritesFlightCopiesEachStageAStatementReadsFirstRightBeforeItAndASt
 					}
 				})
 				const firstBound = Arr.findFirstIndex(bound, (_, at) => stagingAt(c, at).kind === "bound")
-				const written = writeStatements(staged)
+				const written = writeStatements({ ...again, sent: staged })
 				if (firstBound._tag === "Some") {
 					k.note("a stage bound")
 					assert.ok(
@@ -122,11 +123,16 @@ export const aWritesFlightCopiesEachStageAStatementReadsFirstRightBeforeItAndASt
 					return
 				}
 				assert.ok(Result.isSuccess(written), "a call with no stage bound is written")
+				/** Whether the flight's settings over nothing are still to be sent, before its first COPY. */
+				let unsent = entry.program.nothingRecorded.kind === "set"
 				const expected = Arr.flatMap(bound, (_, at) => {
 					const staging = stagingAt(c, at)
 					const count = staging.kind === "stages" ? staging.count : 0
 					k.note(count === 0 ? "a statement copying no stage" : "a statement copying stages")
+					const settings = unsent && count > 0 ? [`settings ${at}`] : []
+					unsent = unsent && count === 0
 					return [
+						...settings,
 						...Array.from({ length: count }, (_, s) => `copy ${at} ${stageStep(at, s).stage.copy}`),
 						`statement ${at} ${parsedText(Arr.getUnsafe(plain.statements, at))}`
 					]
@@ -137,13 +143,19 @@ export const aWritesFlightCopiesEachStageAStatementReadsFirstRightBeforeItAndASt
 					const place = at._tag === "Some" ? at.value : -1
 					return one._tag === "copy"
 						? `copy ${place} ${one.step.stage.copy}`
-						: `statement ${place} ${parsedText(one)}`
+						: one._tag === "oneShot"
+							? `settings ${place}`
+							: `statement ${place} ${parsedText(one)}`
 				})
-				assert.deepEqual(actual, expected, "each statement's COPYs, in order, then the statement")
 				assert.deepEqual(
-					Arr.map(written.success.sent, (one) => one.part === "copy"),
-					Arr.map(written.success.statements, (one) => one._tag === "copy"),
-					"every COPY is sent as its reader's copy part"
+					actual,
+					expected,
+					"the flight's settings over nothing before its first COPY, then each statement's COPYs, in order, then the statement"
+				)
+				assert.deepEqual(
+					Arr.map(written.success.sent, (one) => one.part === "staging"),
+					Arr.map(written.success.statements, (one) => one._tag !== "prepared"),
+					"every COPY, and the settings over nothing, is sent as its reader's staging part"
 				)
 			}),
 		oracle: { kind: "specification", name: "each statement's stages, in order, right before it" },
@@ -157,7 +169,8 @@ export const aWritesFlightCopiesEachStageAStatementReadsFirstRightBeforeItAndASt
 			},
 			{
 				file: "packages/grizzle/src/adapter/apply/run.ts",
-				original: "\t\t\treturn Result.fail(stageBound(staged.error))\n",
+				original:
+					'\t\t\treturn Result.fail(\n\t\t\t\tstaged.error._tag === "StageBound" ? stageBound(staged.error) : valuesFailure(staged.error)\n\t\t\t)\n',
 				replacement: "\t\t\tcontinue\n",
 				why: "A statement whose input passes the rows a stage numbers is sent anyway, without its stages."
 			}

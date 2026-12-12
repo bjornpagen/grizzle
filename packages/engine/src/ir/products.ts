@@ -160,19 +160,6 @@ export interface StageBound {
 }
 
 /**
- * A relation input no statement can carry, refused before any of its bytes is read: the statement that carries it, its
- * write's whole input or, for a nested write, one row of it, would send a Bind message of at least `bytes` with its
- * placeholders (codec/recordset.ts ReadRelation), past the longest message PostgreSQL reads, `limit` bytes
- * (messageMaxBytes), which the shell raises as InputTooLarge. `input` names the member.
- */
-export interface MessageBound {
-	readonly _tag: "MessageBound"
-	readonly input: string
-	readonly bytes: number
-	readonly limit: number
-}
-
-/**
  * A call that states more facts than the host holds of one call (core/text.ts hostMapMaxEntries, FactTally), refused
  * as the fact that takes it past is read, which the shell raises as InputTooLarge: `count`, the facts it had stated
  * then, past `limit`.
@@ -214,10 +201,7 @@ export type KeyedFacts = NormalFacts & { readonly binary: ReadonlyMap<string, Me
  * placeholders of one input share, the array at `part` alone (codec/recordset.ts normalArray), so each placeholder
  * writes its own array once and no placeholder's encoding is kept for another's.
  */
-type ArrayEncoder<F extends NormalFacts> = (
-	facts: F,
-	part: number
-) => Result.Result<BoundParam, LiteralBound>
+type ArrayEncoder<F extends NormalFacts> = (facts: F, part: number) => BoundParam
 
 /** MemberEncoder: a member slot's key-normalized facts to one of its arrays. */
 export type MemberEncoder = ArrayEncoder<KeyNormalized>

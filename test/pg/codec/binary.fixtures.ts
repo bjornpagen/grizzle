@@ -223,13 +223,10 @@ export const columnArray = (type: ScalarType, values: ReadonlyArray<unknown>): P
 export const columnHeld = (type: ScalarType, values: ReadonlyArray<unknown>): number => {
 	const spec = carrierSpecOf(type, kindRosterCodes)
 	return arrayHeld(
-		succeeded(
-			measuredArray(
-				columnSend(type, kindRosterCodes),
-				"Case",
-				"v",
-				Arr.map(values, (v) => succeeded(parseValue(spec, v)))
-			)
+		measuredArray(
+			columnSend(type, kindRosterCodes),
+			"Case",
+			Arr.map(values, (v) => succeeded(parseValue(spec, v)))
 		).measure
 	)
 }

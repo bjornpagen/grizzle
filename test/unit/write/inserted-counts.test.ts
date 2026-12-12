@@ -23,13 +23,13 @@ import type { OutputText } from "#compiler/core/wire.ts"
 import { int8 } from "#compiler/public/fields.ts"
 import { relation, schema } from "#compiler/public/schema.ts"
 import { interpretRows } from "#compiler/runtime/write/outcome.ts"
-import { noAdvice } from "#compiler/sql/advice.ts"
 import { changeSetOver as ChangeSet } from "#compiler/write/changeset/value.ts"
 import { compileWrite } from "#compiler/write/program/compile.ts"
-import { flightOf, servableWrite } from "#compiler/write/program/served.ts"
+import { servableWrite } from "#compiler/write/program/served.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { writeOver, testArtifacts, testCompile } from "#test/support/compile.ts"
 import { Id } from "#test/support/ids.ts"
+import { offlineFlight } from "#test/support/offline-flight.ts"
 import { checking } from "#test/support/policy.ts"
 import { descOf } from "#test/support/unit/write/changeset/fixtures.ts"
 import { outputText } from "#test/support/wire.ts"
@@ -83,7 +83,7 @@ export const anInsertionOnlyRelationsInsertAnswersItsCountForEachExecutionAndIts
 					),
 					"an insert of Note compiles"
 				)
-				const flight = flightOf(servableWrite(program), program.frontend.codes, noAdvice)
+				const flight = offlineFlight(servableWrite(program), program.frontend.codes)
 				const insert = Arr.findFirst(
 					flight.statements,
 					(s) => s.step.kind === "write" && s.step.relation === StoredRelationName("Note")

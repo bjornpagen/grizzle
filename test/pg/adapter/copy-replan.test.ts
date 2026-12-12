@@ -21,12 +21,12 @@
 import { assert, defined } from "@bjornpagen/testing/assert"
 import { word } from "@bjornpagen/testing/dictionary"
 import type { Reached } from "@bjornpagen/testing/features"
-import { finite } from "@bjornpagen/testing/gen"
+import { element, finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Fiber } from "effect"
 import pgDriver from "pg"
 import { preparedStatement } from "#adapter/wire/batch.ts"
-import { type CopyRows, columnSend, copyRows } from "#compiler/codec/binary.ts"
+import { columnSend, copyRows, type CopyRows, measuredArray } from "#compiler/codec/binary.ts"
 import { carrierSpecOf } from "#compiler/codec/scalar.ts"
 import { prepared } from "#compiler/core/prepared.ts"
 import { wildcardText } from "#compiler/ir/scalar.ts"
@@ -80,18 +80,20 @@ const read = preparedStatement(
 const rows = (n: number): CopyRows =>
 	succeeded(
 		copyRows("Case", n, [
-			{
-				send: columnSend(plainType("int4"), kindRosterCodes),
-				values: Array.from({ length: n }, (_, i) =>
+			...measuredArray(
+				columnSend(plainType("int4"), kindRosterCodes),
+				"Case",
+				Array.from({ length: n }, (_, i) =>
 					succeeded(parseValue(carrierSpecOf(plainType("int4"), kindRosterCodes), i + 1))
 				)
-			},
-			{
-				send: columnSend(wildcardText, kindRosterCodes),
-				values: Array.from({ length: n }, (_, i) =>
+			).staged,
+			...measuredArray(
+				columnSend(wildcardText, kindRosterCodes),
+				"Case",
+				Array.from({ length: n }, (_, i) =>
 					succeeded(parseValue(carrierSpecOf(wildcardText, kindRosterCodes), `row ${i + 1}`))
 				)
-			}
+			).staged
 		])
 	)
 
@@ -170,6 +172,74 @@ export const aWarmStagedCallReplansNothing = property.exhaust(finite(word(replan
 	kept: [],
 	kills: []
 })
+
+/**
+ * A staged read whose planning fails, as a write statement's does where it unnests a setting no statement has set yet
+ * (PostgreSQL evaluates the setting to estimate the scan): a session setting held empty, which no int4 array's text is.
+ */
+const refusedPlan = preparedStatement(
+	prepared({
+		text: testSql(
+			`SELECT pg_catalog.count(*)::pg_catalog.text FROM (SELECT "s"."c1" FROM pg_temp."grizzle_s_planned" AS "s" OFFSET 0) AS "r" CROSS JOIN pg_catalog.unnest(pg_catalog.current_setting('copyhard.empty')::pg_catalog.int4[]) AS "u"`
+		),
+		types: []
+	}),
+	[]
+)
+
+/**
+ * A flight's first refusal is what it answers, though a plan made before its first COPY refused it: the session plans
+ * a statement after that COPY ahead of it (wire/session.ts `planned`), the plan answers no query of its own, and its
+ * refusal aborts the transaction, so the COPY after it answers 25P02; the COPY answers the plan's refusal instead, so
+ * no 25P02 stands in for the refusal that caused it.
+ */
+export const aPlanRefusedBeforeAFlightsFirstCopyIsTheFlightsFirstRefusal = property.exhaust(
+	finite((source) => source.draw(element(["a plan refused before the first COPY"] as const))),
+	{
+		needs: { substrate: Substrate.fresh(baseSubstrate) },
+		situations: ["a plan refused before the first COPY"],
+		check:
+			({ substrate }, c: Case<"a plan refused before the first COPY">) =>
+			(situation) =>
+				Effect.gen(function* () {
+					c.note(situation)
+					const session = yield* stageOwnerSession(pgDriver)
+					const setup = yield* flown(session, [said("SET copyhard.empty = ''")])
+					assert.deepEqual(Arr.map(setup, status), ["SET"], "the session holds the empty setting")
+					const answers = yield* flown(session, [
+						begin,
+						copied(planned, rows(2)),
+						refusedPlan,
+						commit
+					])
+					assert.deepEqual(
+						Arr.map(answers, status),
+						["BEGIN", "refused 22P02", "refused 25P02", "ROLLBACK"],
+						"the COPY answers the refusal of the plan made before it, not the 25P02 that refusal causes"
+					)
+				}).pipe(
+					Effect.scoped,
+					Effect.provideServiceEffect(
+						Substrate,
+						Effect.map(substrate, (taken) => taken.substrate)
+					)
+				),
+		oracle: {
+			kind: "postgresql",
+			name: "the refusal PostgreSQL gives the plan, and the 25P02 every query after it in the aborted transaction gets"
+		},
+		box: "one staged flight whose read, planned ahead of its COPY, unnests a session setting held empty",
+		kept: [],
+		kills: [
+			{
+				file: "packages/grizzle/src/adapter/wire/session.ts",
+				original: '\t\t\t\t\t\t\t\tplanRefused.kind === "refused"\n',
+				replacement: '\t\t\t\t\t\t\t\tplanRefused.kind === "never"\n',
+				why: "A plan's refusal is dropped and the COPY answers the 25P02 it caused, the flight's real refusal lost."
+			}
+		]
+	}
+)
 
 type Lagged = (typeof laggedCommits)[number]
 

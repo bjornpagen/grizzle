@@ -32,15 +32,15 @@ import type { InputData } from "#compiler/runtime/write/normalize.ts"
 import { inForce } from "#compiler/runtime/write/transport.ts"
 import { CompilePatterns } from "#compiler/scalar/regex/patterns.ts"
 import { DigestBook } from "#compiler/scalar/values/bytes.ts"
-import { noAdvice } from "#compiler/sql/advice.ts"
 import { changeSetOver as ChangeSet } from "#compiler/write/changeset/value.ts"
 import { type CompiledWrite, compileWrite } from "#compiler/write/program/compile.ts"
-import { flightOf, servableWrite } from "#compiler/write/program/served.ts"
+import { servableWrite } from "#compiler/write/program/served.ts"
 import { sentExecution } from "#test/support/arrays.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { writeOver, testArtifacts, testCompile } from "#test/support/compile.ts"
 import { Id } from "#test/support/ids.ts"
 import { lawNamesOf } from "#test/support/kernel/naming.ts"
+import { offlineFlight } from "#test/support/offline-flight.ts"
 import { checking } from "#test/support/policy.ts"
 import { descOf, parsedOf, uuidOf } from "#test/support/unit/write/changeset/fixtures.ts"
 
@@ -200,7 +200,6 @@ export const keyedAt = (
 				member,
 				factsOf(facts, length),
 				new DigestBook(),
-				inForce(bindFrame),
 				new FactTally()
 			)
 		).roots,
@@ -327,7 +326,7 @@ export const boundSet = (facts: ReadonlyArray<StatedFact>) =>
 			insertOwners.binding.groups,
 			parsedOf(ChangeSet.empty(Bodies).insert(Owner, factsOf(facts, setLength))).inputs
 		)
-		const flight = flightOf(servableWrite(insertOwners), insertOwners.frontend.codes, noAdvice)
+		const flight = offlineFlight(servableWrite(insertOwners), insertOwners.frontend.codes)
 		const write = succeeded(bindWrite(flight, { members, params: {}, transport: setTransport }))
 		switch (write.kind) {
 			case "bound":

@@ -114,9 +114,11 @@ import {
 	selectColumns,
 	type SelectCore,
 	type SqlStatement,
-	type Stage,
-	type StageColumn,
+	type StageCopy,
 	type StagedArray,
+	type StagedRead,
+	type StageKind,
+	type StageType,
 	type InputArrays,
 	boundArraysOf,
 	type StartupSetting,
@@ -1538,7 +1540,7 @@ const printArrays = (source: ArraysSource, alias: string): string => {
 		case "input":
 			return inputHole(
 				source.stage,
-				printStaged(source.arrays, source.stage, alias),
+				printStaged(source.arrays, source.stage, source.scan, alias),
 				printBoundArrays(boundArraysOf(source.arrays), alias)
 			)
 		case "carried":
@@ -1567,53 +1569,82 @@ export const stageOrdinal = "o"
 /** The column of a stage that holds the input's array at `index`, from 0 (sql/ast.ts Stage). */
 export const stageColumn = (index: number): string => `c${index + 1}`
 
+/** A stage column's type as its CREATE TABLE writes it (sql/ast.ts StageType): its builtin, or the extension's vector. */
+const printStageType = (type: StageType): string => {
+	switch (type.kind) {
+		case "catalog":
+			return printType(type.type)
+		case "vector":
+			return printType({
+				kind: "named",
+				schema: type.schema,
+				name: "vector",
+				typmod: [type.dims],
+				array: false
+			})
+	}
+}
+
+/** A stage column's kind as its CREATE TABLE writes it (sql/ast.ts StageKind): its type, then its collation, if any. */
+const printStageKind = (kind: StageKind): string =>
+	`${printStageType(kind.type)}${kind.collation === "default" ? "" : ` COLLATE ${printObjectName(kind.collation)}`}`
+
 /**
- * A stage's columns as its CREATE TABLE lists them (sql/ast.ts StageColumn): its ordinal `o`, int4 as
- * generate_subscripts delivers a Bind input's, then `c1` to `ck`, each typed and collated as the column states. The
- * text is the stage's heading, by which its name is drawn (write/program/stages.ts).
+ * A stage's heading (sql/ast.ts StageCopy `columns`): each column's kind, in order, as its CREATE TABLE writes it, so a
+ * stage's name, drawn from it (write/program/stages.ts), never depends on how its columns are named.
  */
-export const printStageColumns = (columns: ReadonlyArray<StageColumn>): string =>
+export const printStageHeading = (columns: NonEmptyReadonlyArray<StageKind>): string =>
+	columns.map(printStageKind).join(", ")
+
+/**
+ * A stage's columns as its CREATE TABLE lists them (sql/ast.ts StageCopy): its ordinal `o`, int4 as generate_subscripts
+ * delivers a Bind input's, then `c1` to `ck`, each of its kind (printStageKind).
+ */
+const printStageColumns = (copy: StageCopy): string =>
 	[
 		`${quoteIdent(stageOrdinal)} ${printCatalogType("integer")}`,
-		...columns.map(
-			(c, i) =>
-				`${quoteIdent(stageColumn(i))} ${printType(c.type)}${c.collation === "default" ? "" : ` COLLATE ${printObjectName(c.collation)}`}`
-		)
+		...copy.columns.map((kind, i) => `${quoteIdent(stageColumn(i))} ${printStageKind(kind)}`)
 	].join(", ")
 
 /**
- * A relation input's rows as its stage holds them (sql/ast.ts Stage), planned apart under the alias its Bind form
- * reads (`printBoundArrays`), each column delivered as that form delivers it: a column the stage holds as its
- * refinement's domain (sql/ast.ts StagedArray `domain`) cast to the array's element type, as the Bind form casts its domain array,
- * collated as the column is; any other as the stage holds it, its type, typmod and collation the column's. The ordinal is the stage's `o`, int4 as
- * generate_subscripts delivers it. No placeholder: the call copies the input's rows into the stage before the
- * statement runs.
+ * A relation input's rows as its stage holds them (sql/ast.ts StageCopy), planned apart under the alias its Bind form
+ * reads (`printBoundArrays`), each column delivered as its Bind form delivers it (StagedRead): the stage's column, its
+ * pg_catalog base cast to the element type, or a variant's attributes built back into its row, a refined column's
+ * domain checked as its stage's COPY received it. The ordinal is the stage's `o`, int4 as generate_subscripts delivers
+ * it. No placeholder: the call copies the input's rows into the stage before the statement runs.
  *
- *   (SELECT "s"."c1", "s"."c2"::text COLLATE pg_catalog.pg_c_utf8, "s"."o" FROM pg_temp."grizzle_s_..." AS "s"
- *     OFFSET 0) AS "r1"("c1", "c2", "ord")
+ *   (SELECT "s"."c1", "s"."c2"::schema."bits", "s"."o" FROM pg_temp."grizzle_s_..." AS "s" OFFSET 0)
+ *     AS "r1"("c1", "c2", "ord")
  */
-const printStaged = (source: InputArrays<StagedArray>, stage: string, alias: string): string => {
-	const scan = quoteIdent("s")
-	const targets = source.columns.map(({ array: { definition }, stageColumn: name, domain }) => {
-		const column = `${scan}.${quoteIdent(name)}`
-		if (!domain) {
-			return column
-		}
-		const cast = `${column}::${printType(definition.type)}`
-		return definition.collation === "default"
-			? cast
-			: `${cast} COLLATE ${printObjectName(definition.collation)}`
-	})
+const printStaged = (
+	source: InputArrays<StagedArray>,
+	stage: string,
+	stageAlias: string,
+	alias: string
+): string => {
+	const scan = quoteIdent(stageAlias)
+	const column = (name: string) => `${scan}.${quoteIdent(name)}`
+	const targets = source.columns.map(({ read }) => stagedTarget(read, column))
 	const names = source.columns.map(({ array }) => array.definition.name)
 	const [ordinalTargets, ordinalNames] =
-		source.ordinal === undefined
-			? [[], []]
-			: [[`${scan}.${quoteIdent(stageOrdinal)}`], [source.ordinal]]
+		source.ordinal === undefined ? [[], []] : [[column(stageOrdinal)], [source.ordinal]]
 	return plannedApart(
-		`SELECT ${[...targets, ...ordinalTargets].join(", ")} FROM ${quoteIdent("pg_temp")}.${quoteIdent(stage)} AS ${scan}`,
+		`SELECT ${[...targets, ...ordinalTargets].join(", ")} FROM ${printObjectName({ schema: "pg_temp", name: stage })} AS ${scan}`,
 		alias,
 		[...names, ...ordinalNames]
 	)
+}
+
+/** One array's values as a staged read delivers them (sql/ast.ts StagedRead), each stage column named by `column`. */
+const stagedTarget = (read: StagedRead, column: (name: string) => string): string => {
+	switch (read.kind) {
+		case "column":
+			return column(read.column)
+		case "cast":
+			return `${column(read.column)}::${printType(read.type)}`
+		case "row":
+			return `ROW(${read.columns.map(column).join(", ")})::${printType(read.type)}`
+	}
 }
 
 /**
@@ -2738,24 +2769,64 @@ const ownCommands = (statement: CatalogStatement): NonEmptyReadonlyArray<Command
 					(out) => writeCommand(out, statement.fence),
 					(out) =>
 						out.line(
-							`CREATE TEMP TABLE IF NOT EXISTS ${stageTable(statement.stage)} (${printStageColumns(statement.stage.columns)}) ON COMMIT DELETE ROWS`
+							`CREATE TEMP TABLE IF NOT EXISTS ${stageTable(statement.copy)} (${printStageColumns(statement.copy)}) ON COMMIT DELETE ROWS`
 						),
-					(out) =>
-						out.line(
-							`GRANT INSERT, SELECT ON ${stageTable(statement.stage)} TO ${statement.roles.map(quoteIdent).join(", ")}`
-						)
+					(out) => out.line(`GRANT INSERT, SELECT ON ${stageTable(statement.copy)} TO PUBLIC`)
 				]
 			: [(out) => writeCatalogStatement(out, statement)]
 
 /** A stage's table, in the session's own temporary schema (sql/catalog.ts StageStatement). */
-const stageTable = (stage: Stage): string =>
-	printObjectName({ schema: "pg_temp", name: stage.name })
+const stageTable = (copy: StageCopy): string =>
+	printObjectName({ schema: "pg_temp", name: copy.stage })
 
 /** The columns a stage's COPY fills, its ordinal and then each column in order (printStageColumns). */
-const stageColumnNames = (stage: Stage): ReadonlyArray<string> => [
+const stageColumnNames = (copy: StageCopy): ReadonlyArray<string> => [
 	stageOrdinal,
-	...stage.columns.map((_, i) => stageColumn(i))
+	...copy.columns.map((_, i) => stageColumn(i))
 ]
+
+/**
+ * What a stage's COPY admits each row by (sql/ast.ts StageCheck), as a Bind admits each element of its arrays:
+ * `WHERE pg_catalog.num_nulls(...) >= 0` over every check's cast, a call per funcMaxArgs of them joined by AND, a column to its domain or a variant's columns built
+ * back into its row, true of every row whose casts succeed, so a value a cast refuses refuses the COPY with the
+ * cast's own error, as its Bind's cast would refuse the call; none where it checks nothing.
+ */
+const stageWhere = (copy: StageCopy): string => {
+	const column = (index: number) =>
+		quoteIdent(
+			stageColumn(
+				index < copy.columns.length ? index : defect("a stage check reads a column of its copy")
+			)
+		)
+	const casts = copy.checks.map((check) => {
+		switch (check.kind) {
+			case "domain":
+				return `${column(check.column)}::${printType(check.domain)}`
+			case "row":
+				return `ROW(${check.columns.map(column).join(", ")})::${printType(check.type)}`
+		}
+	})
+	const terms: Array<string> = []
+	for (let at = 0; at < casts.length; at += funcMaxArgs) {
+		terms.push(`${inCatalog("num_nulls")}(${casts.slice(at, at + funcMaxArgs).join(", ")}) >= 0`)
+	}
+	return terms.length === 0 ? "" : ` WHERE ${terms.join(" AND ")}`
+}
+
+/**
+ * The most arguments one call of a function takes, num_nulls's among them, which a stage's checks are cut into calls
+ * of (stageWhere): each call true of every row whose casts succeed, so AND skips none.
+ *
+ * @limitKind published
+ * @owner PostgreSQL 19.0
+ * @unit arguments
+ * @scope one function call
+ * @constraint compile-time constant
+ * @source https://github.com/postgres/postgres/blob/REL_19_0/src/include/pg_config_manual.h#L53
+ * @quote #define FUNC_MAX_ARGS		100
+ * @verified 2026-12-12
+ */
+const funcMaxArgs = 100
 
 /** Each scope's commands of a statement's own (catalogScopes): its own alone, or the database lock's first. */
 const scoped: {
@@ -4223,7 +4294,7 @@ const writeCatalogStatement = (out: Lines, statement: OneCommandCatalogStatement
 			return writeDo(out, signInBlock(statement.steps, statement.rdsIam))
 		case "copyStage":
 			return out.line(
-				`COPY ${stageTable(statement.stage)} (${printIdentList(stageColumnNames(statement.stage))}) FROM STDIN (FORMAT binary)`
+				`COPY ${stageTable(statement.copy)} (${printIdentList(stageColumnNames(statement.copy))}) FROM STDIN (FORMAT binary)${stageWhere(statement.copy)}`
 			)
 		case "listen":
 			return out.line(`LISTEN ${quoteIdent(statement.channel)}`)

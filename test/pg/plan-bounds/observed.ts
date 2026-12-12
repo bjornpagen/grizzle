@@ -297,12 +297,15 @@ const observed = (
 			const immediate = program.immediate.kind === "set" ? program.immediate.text.name : undefined
 			const executedAll = yield* executedBy(call(1).pipe(bounded))
 			const executed = Arr.filter(executedAll, (e) => e.name !== immediate)
+			/** A call of one row binds its inputs (engine runtime/write/transport.ts transportOf), so its advice is
+			 * the bound transport's. */
+			const advice = program.advice.bound
 			const scope = yield* servedWrite(
 				installed,
 				role,
 				b.programs[write.program],
 				write.program,
-				program.advice
+				advice
 			)
 			const { prologue: inPrologue, sent } = pastPrologue(write.program, executed)
 			judged.push({
@@ -312,7 +315,7 @@ const observed = (
 				prologue: inPrologue,
 				sent,
 				scope,
-				advice: program.advice,
+				advice,
 				nothingRecorded: program.nothingRecorded
 			})
 		}

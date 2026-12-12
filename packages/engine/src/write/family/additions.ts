@@ -646,7 +646,7 @@ export const additionsSql = (
 		const ordered = member.families.toSorted(
 			(a, b) => Number(!isSequence(a.family)) - Number(!isSequence(b.family))
 		)
-		for (const { family, drawn: columns, start, fresh } of ordered) {
+		for (const [at, { family, drawn: columns, start, fresh }] of ordered.entries()) {
 			const read = sources.filter((x) => draws(family, x.source))
 			const [first, ...rest] = read
 			if (first === undefined) {
@@ -707,12 +707,15 @@ export const additionsSql = (
 					})
 					break
 			}
+			const later = ordered.slice(at + 1)
 			for (const x of read) {
 				x.scans.push({ family, scan })
-				rows.set(
-					x,
-					withDrawn(w, ctes, member, defined(rows.get(x), "a source's rows"), scan, columns)
-				)
+				if (later.some((next) => draws(next.family, x.source))) {
+					rows.set(
+						x,
+						withDrawn(w, ctes, member, defined(rows.get(x), "a source's rows"), scan, columns)
+					)
+				}
 			}
 		}
 		if (isNonEmpty(memberSeams)) {
@@ -841,7 +844,10 @@ export const additionsSql = (
 	return taggedRows(w, ctes, [firstReturning, ...restReturnings], params)
 }
 
-/** `rows` with every column `scan` drew beside its own, by the member's key: what the next family's scan reads. */
+/**
+ * `rows` with every column `scan` drew beside its own, by the member's key: what the next family's scan reads, made only
+ * where a later family of the member draws the rows' source, so no statement holds drawn rows nothing scans.
+ */
 const withDrawn = (
 	w: WriteContext,
 	ctes: Array<Cte>,
