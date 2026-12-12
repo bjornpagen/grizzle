@@ -138,7 +138,7 @@ const size = 10
 
 /**
  * The keys of both kinds, item (code 0) and test, each live at its last version, `versions` of them, each version's
- * source `b<id>` in the language of its number's parity: at 1,500 keys Src spans past a probe's pages.
+ * source `b<id>` in the language of its number's parity: at 1,500 keys Src holds more pages than a probe reads.
  */
 const loaded = (session: BenchSession, installed: Installed, c: SourceCase): StateLoad => {
 	const names = namesOf(installed)
