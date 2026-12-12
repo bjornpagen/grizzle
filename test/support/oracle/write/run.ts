@@ -1,6 +1,14 @@
 import { defect } from "@bjornpagen/grizzle-text/base/invariant"
 import { TupleMap } from "@bjornpagen/grizzle-text/base/tuple-map"
-import { Array as Arr, Effect, Record as Rec, Result, type Scope } from "effect"
+import {
+	Array as Arr,
+	Effect,
+	Number as Num,
+	Record as Rec,
+	Result,
+	type Scope,
+	String as Str
+} from "effect"
 import type { ServedDbContext } from "#adapter/db/context.ts"
 import type { WrittenOutcome } from "#adapter/db/handles.ts"
 import type { ApplyError, OpenError } from "#adapter/errors/execution.ts"
@@ -12,9 +20,10 @@ import type { CompileError } from "#compiler/core/errors.ts"
 import type { LawId } from "#compiler/core/ids.ts"
 import { isRecord } from "#compiler/core/record.ts"
 import { quoteString } from "#compiler/core/text.ts"
-import type { WriteImmediate } from "#compiler/plan/change.ts"
+import { narrowed, type WriteImmediate } from "#compiler/plan/change.ts"
 import { workload } from "#compiler/program/workload/value.ts"
 import { login, role, wholeEntriesOf, wholeWritesOf } from "#compiler/public/schema.ts"
+import type { TransportBounds } from "#compiler/runtime/write/transport.ts"
 import { factIdentity } from "#compiler/scalar/values/identity.ts"
 import type {
 	DrawnBy,
@@ -492,6 +501,8 @@ const sendsImmediate = (query: WireQuery | undefined, immediate: WriteImmediate)
 const loggedSession = <S extends Session>(
 	session: S,
 	log: Array<Flight>,
+	copied: Array<number>,
+	temp: Array<string>,
 	immediate: WriteImmediate
 ): S => ({
 	...session,
@@ -499,6 +510,13 @@ const loggedSession = <S extends Session>(
 		const last = pipeline[pipeline.length - 1]
 		const ends = last?._tag === "control" && last.control.kind === "end" ? last.control.end : "kept"
 		const statements = Arr.filter(pipeline, (q) => q._tag !== "control").length
+		copied.push(Arr.filter(pipeline, (q) => q._tag === "copy").length)
+		for (const q of pipeline) {
+			const sql = q._tag === "prepared" ? q.text.sql : q._tag === "oneShot" ? q.sql : ""
+			if (Str.includes("pg_temp")(sql)) {
+				temp.push(sql)
+			}
+		}
 		let refused = false
 		let commitRefused = false
 		let committed = false
@@ -528,13 +546,43 @@ const loggedSession = <S extends Session>(
 const loggedContext = (
 	ctx: OracleContext,
 	log: Array<Flight>,
+	copied: Array<number>,
+	temp: Array<string>,
 	immediate: WriteImmediate
 ): OracleContext => ({
 	...ctx,
 	pool: {
 		...ctx.pool,
 		lease: (deadline) =>
-			Effect.map(ctx.pool.lease(deadline), (session) => loggedSession(session, log, immediate))
+			Effect.map(ctx.pool.lease(deadline), (session) =>
+				loggedSession(session, log, copied, temp, immediate)
+			)
+	}
+})
+
+/**
+ * The bounds a test narrows a transport by so every relation input stages (runtime/write/transport.ts transportOf):
+ * Bind messages of no byte, so no statement's Bind fits; every other bound the transport's own (an infinite bound never
+ * tightens one).
+ */
+export const stagingBounds: TransportBounds = {
+	messageBytes: 0,
+	elements: Number.POSITIVE_INFINITY,
+	heldBytes: Number.POSITIVE_INFINITY,
+	flightBytes: Number.POSITIVE_INFINITY
+}
+
+/**
+ * The target whose Db carries every relation input of a call through its session's stage (lane COPY-PROOF): its
+ * transport narrowed to Bind messages of no byte (runtime/write/transport.ts narrowed), so no input fits a Bind and each
+ * is copied, as an input past PostgreSQL's own bound is in production. Narrowing can only tighten the server's bounds,
+ * so the reading runs a call no real server would refuse.
+ */
+export const stagingTarget = (t: WriteTarget): WriteTarget => ({
+	...t,
+	ctx: {
+		...t.ctx,
+		wire: { ...t.ctx.wire, transport: narrowed(t.ctx.wire.transport, stagingBounds) }
 	}
 })
 
@@ -543,6 +591,10 @@ interface Applied {
 	readonly outcome: Result.Result<WriteOutcome, ApplyError>
 	/** The flights the attempt sent, which the two-flight property judged. */
 	readonly flights: number
+	/** The COPYs into a stage its flights sent (adapter/wire/batch.ts CopyStatement). */
+	readonly copies: number
+	/** Each statement its flights sent that names a temporary schema (pg_temp). */
+	readonly temp: ReadonlyArray<string>
 	/** What the two-flight property found wrong with them (batch.ts batchProblems), each a problem of the case. */
 	readonly flightProblems: ReadonlyArray<string>
 }
@@ -566,8 +618,12 @@ export const applyWith = (
 ): Effect.Effect<Applied, never, Substrate> => {
 	const perturbed = perturbedContext(t.ctx, perturbation)
 	const log: Array<Flight> = []
+	/** The COPYs each flight sent, counted as it is sent, so a flight cut before its end counts too. */
+	const copied: Array<number> = []
+	/** The statements its flights sent that name a session's temporary schema: a stage's, its own or any other. */
+	const temp: Array<string> = []
 	return runEntry(
-		loggedContext(perturbed, log, entry.program.immediate),
+		loggedContext(perturbed, log, copied, temp, entry.program.immediate),
 		entry,
 		params,
 		changes.reads
@@ -580,6 +636,8 @@ export const applyWith = (
 					? Result.succeed(outcomeOf(t.ctx.artifacts.described, result.failure))
 					: Result.fail(result.failure),
 			flights: log.length,
+			copies: Num.sumAll(copied),
+			temp,
 			flightProblems: Arr.map(batchProblems(log, result), (p) => `the two-flight property: ${p}`)
 		}))
 	)

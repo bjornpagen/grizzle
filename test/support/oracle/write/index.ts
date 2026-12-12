@@ -2,12 +2,16 @@ import { appendAll } from "@bjornpagen/grizzle-text/base/array"
 import { failureText } from "@bjornpagen/testing/failure"
 import { array, element, followed, type Gen } from "@bjornpagen/testing/gen"
 import type { Case } from "@bjornpagen/testing/property"
-import { Array as Arr, Cause, Effect, Option, type Scope } from "effect"
+import { Array as Arr, Cause, Effect, Option, Result, type Scope } from "effect"
 import type { CompileError } from "#compiler/core/errors.ts"
 import { type AmbientSession, ambientFeatures, ambientSessionGen } from "#test/support/ambient.ts"
 import { type Restorage, restorageGen } from "#test/support/oracle/gen/restorage.ts"
 import { type Perturbation, perturbationGen } from "#test/support/oracle/perturb.ts"
-import { plantedArms, type WChangeSet } from "#test/support/oracle/write/changeset.ts"
+import {
+	buildChangeSet,
+	plantedArms,
+	type WChangeSet
+} from "#test/support/oracle/write/changeset.ts"
 import { compileRefusalOf } from "#test/support/oracle/write/expect.ts"
 import {
 	CaseFailed,
@@ -25,9 +29,11 @@ import {
 	type WriteOracleFeature,
 	writeCaseGen
 } from "#test/support/oracle/write/harness.ts"
+import { canonical } from "#test/support/oracle/write/readings.ts"
 import {
 	installTarget,
 	privilegeProblems,
+	programOf,
 	type Statistics,
 	type WriteInstallation,
 	type WriteTarget,
@@ -43,6 +49,11 @@ import {
 	type WGroup,
 	type WSchema
 } from "#test/support/oracle/write/schema.ts"
+import {
+	freshStagedRun,
+	type InstallationStages,
+	installationStagesOf
+} from "#test/support/oracle/write/stages.ts"
 import type { SqlError } from "#test/support/pg.ts"
 import type { TransactionRolledBack } from "#test/support/substrate/errors.ts"
 import type { Substrate } from "#test/support/substrate/substrate.ts"
@@ -130,7 +141,10 @@ export const settledRun = (run: WriteRun, resolved: ResolvedRun): SettledRun => 
  * second readings over facts stored in another order and with a value respelled, a stratum whose writes the keys order
  * in a cycle refused as it compiles, a deletion where facts meet nowhere left unordered beside an addition, which
  * orders a stratum that would otherwise hold such a cycle, and an addition a later stratum removes, which the change's
- * counts net away, and a field-equality deletion (ChangeSet.deleteWhere), by a literal among them.
+ * counts net away, and a field-equality deletion (ChangeSet.deleteWhere), by a literal among them; and, of the staged
+ * reading (harness.ts runCase), a call whose inputs are copied into stages, one refused, one refused for one fault, one
+ * after a copied call that did not commit on the same Db, and a session holding a stage of every (heading, rank) pair
+ * of its installation.
  */
 export const writeSituations = [
 	"strata:1",
@@ -200,7 +214,12 @@ export const writeSituations = [
 	"an unorderable stratum refused",
 	"an equality on an unbounded text refused",
 	"an addition a later stratum removes",
-	"a deletion meeting nowhere unordered beside an addition"
+	"a deletion meeting nowhere unordered beside an addition",
+	"a call's inputs copied into stages",
+	"a copied call refused",
+	"a copied call refused for one fault",
+	"a copied call on a Db whose last copied call did not commit",
+	"a session holding a stage of every (heading, rank) pair"
 ] as const satisfies ReadonlyArray<WriteOracleFeature>
 
 /**
@@ -289,6 +308,31 @@ export const installRun = (
 	})
 
 /**
+ * The installation's stages (stages.ts InstallationStages): those of every case's program the run compiles, each by its
+ * name and its heading, its columns' kinds as the stage pass states them (sql/ast.ts StageCopy `columns`).
+ */
+const installationStages = (
+	t: WriteTarget,
+	cases: ReadonlyArray<SettledCase>
+): InstallationStages =>
+	installationStagesOf(
+		Arr.flatMap(cases, (rc) =>
+			Result.match(
+				programOf(t, buildChangeSet(t.value, t.built.relations, rc.group, rc.changes).changes),
+				{
+					onFailure: () => [],
+					onSuccess: (compiled) => [
+						Arr.map(compiled.program.artifact.stages, (staged) => ({
+							name: staged.copy.stage,
+							heading: canonical(staged.copy.columns)
+						}))
+					]
+				}
+			)
+		)
+	)
+
+/**
  * A settled run's cases in order on its writer's Db (`t`, run.ts withTarget). Every way a case fails but an interrupt
  * fails it as the case it is, named by its place and its header (harness.ts caseHeader): its own CaseFailed's report
  * already holds the header; a typed error or a defect of its run gets it here, at the case's boundary. An interrupt
@@ -301,9 +345,11 @@ export const runCases = (
 ): Effect.Effect<void, CaseFailed, Substrate> =>
 	Effect.gen(function* () {
 		const cases = settled.cases
+		const stages = installationStages(t, cases)
+		const run = freshStagedRun()
 		const reads: Array<{ readonly group: WGroup; readonly relation: string }> = []
 		for (const [i, rc] of cases.entries()) {
-			const ran = yield* runCase(t, rc, note).pipe(
+			const ran = yield* runCase(t, rc, stages, run, note).pipe(
 				Effect.catchCause((cause) => {
 					if (Cause.hasInterruptsOnly(cause)) {
 						return Effect.interrupt
