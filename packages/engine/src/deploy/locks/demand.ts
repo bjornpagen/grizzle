@@ -3133,6 +3133,8 @@ const draftSteps = (d: Draft): ReadonlyArray<LockedStep> => {
 				case "checks":
 					return d.part.checks.map((c): LockedStep => ({ kind: "check", query: c.query }))
 			}
+		case "reviewerProbe":
+			return [statementStep(d.statement)]
 		case "zones":
 			return []
 		case "loss":

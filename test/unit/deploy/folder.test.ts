@@ -514,7 +514,7 @@ export const generateProvesADraftsRecordRefusingADecisionWrittenAsAnotherStateme
 								mode: "transaction",
 								advice: f.advice,
 								locks: f.locks,
-								rechecks: [],
+								gated: [],
 								checkpointed: []
 							},
 							`${f.name} is recorded as written, its advice over each of its statements, with its locks`
@@ -674,7 +674,7 @@ export const aDraftDraftedAgainRecordsAlikeByteForByteAndItsMetaJsonHoldsEveryFi
 									mode: "transaction",
 									advice: recorded.advice,
 									locks: recorded.locks,
-									rechecks: [],
+									gated: [],
 									checkpointed: []
 								},
 								`${file.name} recorded as written, under its advice, with its locks`

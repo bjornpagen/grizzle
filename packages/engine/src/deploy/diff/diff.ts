@@ -175,6 +175,7 @@ import {
 	type CreatePublication,
 	type CreateStoredTable,
 	type CreateTable,
+	type DropIndex,
 	type Expr,
 	type ForeignKey,
 	type FunctionName,
@@ -183,6 +184,7 @@ import {
 	type GrantColumns,
 	type Grantee,
 	type GrantRole,
+	type IndexKey,
 	type ObjectName,
 	type Revoke,
 	type RoleAttributes,
@@ -658,6 +660,48 @@ interface Target {
 	readonly arrival: Arrival
 }
 
+/** The column an RI probe of a key's index finds its rows by, its first, where the key is a B-tree's: a primary key or
+ * candidate key over no range (a range key's, WITHOUT OVERLAPS, is GiST); none of a CHECK, an exclusion or a foreign
+ * key, which hold no index of theirs. */
+const probeLead = (c: TableConstraint): ReadonlyArray<string> => {
+	switch (c.kind) {
+		case "primaryKey":
+		case "unique":
+			return c.columns.some((k) => k.withoutOverlaps) ? [] : [c.columns[0].column]
+		case "foreignKey":
+		case "check":
+		case "exclude":
+			return []
+	}
+}
+
+/** The column an RI probe of an index finds its rows by: a full B-tree or hash index's first key, where a column. */
+const indexLead = (i: CreateIndex): ReadonlyArray<string> => {
+	const first = i.keys[0].key
+	return (i.method === "btree" || i.method === "hash") && i.where.length === 0 && first.kind === "column"
+		? [first.column]
+		: []
+}
+
+/** A transient probe index of Structure's data steps (Differ.transientProbes): its build, its drop, and which steps
+ * it serves, so whether it runs: `always`, a drafted step's re-keying; `reviewer`, only a reviewer's statement's. */
+interface TransientProbe {
+	readonly runs: "always" | "reviewer"
+	readonly create: CreateIndex
+	readonly drop: DropIndex
+}
+
+/** A transient probe's build or drop as a draft: a statement where it always runs, a reviewer probe (Action
+ * `reviewerProbe`) where only a reviewer's statement needs it. */
+const probeDraft = (runs: TransientProbe["runs"], statement: CreateIndex | DropIndex): Action => {
+	switch (runs) {
+		case "always":
+			return actionOf(statement)
+		case "reviewer":
+			return { kind: "reviewerProbe", statement }
+	}
+}
+
 /** The run order of the steps: by slot, then (the sort being stable) as drafted. */
 const stepOrder: Comparator<Step> = mapInput(compareNumbers, (s: Step) => slots.indexOf(s.slot))
 
@@ -688,6 +732,8 @@ const namedBy = (d: Draft): ReadonlyArray<string> => {
 			return draftedStatements(d).flatMap((s) => (takers.has(s.kind) ? [] : statementNames(s)))
 		case "violation":
 			return queryNameKeys(d.query)
+		case "reviewerProbe":
+			return takers.has(d.statement.kind) ? [] : statementNames(d.statement)
 		case "reviewerRecheck":
 			switch (d.part.kind) {
 				case "refill":
@@ -1079,6 +1125,7 @@ const alteredBy = (
 		case "fill":
 		case "violation":
 		case "reviewerRecheck":
+		case "reviewerProbe":
 		case "zones":
 		case "loss":
 		case "confirm":
@@ -3659,7 +3706,12 @@ class Differ {
 		const tables = [...guarded.values()]
 		if (isNonEmpty(tables)) {
 			const bracket = guardBracket({ kind: "tables", tables }, "dataStep")
+			const probes = this.transientProbes(new Set(guarded.keys()))
 			this.sql("structure", [bracket.unguard])
+			for (const p of probes) {
+				this.push("structure", probeDraft(p.runs, p.create))
+				this.push("structure.constraints", probeDraft(p.runs, p.drop))
+			}
 			this.sql("structure.constraints", [bracket.reguard])
 		}
 		/** The holders of a stored relation's unit the previous installation captures that the target keeps, each
@@ -3681,6 +3733,123 @@ class Differ {
 			this.sql("structure", [swap])
 			this.sql("structure.constraints", [swap])
 		}
+	}
+
+	/**
+	 * The transient probe indexes of Structure's data steps (`unguard`): for each foreign key standing through the steps
+	 * whose referenced table is one the bracket lifts the guard of (`lifted`), a closed relation's, a plain B-tree index
+	 * over its referencing columns but a PERIOD's range, built in `structure` just after the bracket lifts the guards,
+	 * before SET CONSTRAINTS ALL IMMEDIATE and the first data step, and dropped again in structure.constraints, after the
+	 * last, just before the guards stand again; none where an index standing through the steps, or one an earlier
+	 * foreign key took, leads with one of its referencing columns.
+	 *
+	 * A closed relation's foreign keys hold no reverse index in the installation: no served write deletes or re-keys a
+	 * closed row, so PostgreSQL's RI trigger never probes the referencing table, and such an index would cost every insert
+	 * into it. A data step under a lifted guard may delete or re-key one, and each such row's RI probe (ri_triggers.c
+	 * RI_FKey_noaction_del, RI_FKey_noaction_upd) then reads the referencing table by its referencing columns: by an
+	 * index one of them leads, d rows cost d probes of O(log n) and the build O(n log n) once, where a Seq Scan a probe
+	 * cost O(d n). Which steps may do so is typed (`runs`):
+	 * - `always`: the backfill revalues a column the foreign key references on its closed target while the key stands
+	 *   (takenByReplacement keeps a key whose revalued columns lie on one table and whose referenced key stands), so its
+	 *   UPDATE re-keys rows the probe reads for, whatever a reviewer writes;
+	 * - `reviewer`: otherwise no step grizzle drafts deletes a closed row or writes a column a standing foreign key
+	 *   references (a fill writes set-aside columns, a declared write's foreign keys are taken away before the steps), so
+	 *   only a reviewer's statement may, which grizzle cannot read: the probe is a reviewer probe (Action
+	 *   `reviewerProbe`), which `grizzle migrate` runs only where a reviewer's statement stands in the file, as it runs
+	 *   the reviewer re-check, and skips where the file is as drafted.
+	 *
+	 * The build is plain, in Structure's one transaction: CREATE INDEX takes SHARE on the referencing table, which blocks
+	 * its writers for the build alone, beside the ACCESS EXCLUSIVE the bracket already holds on every lifted table; DROP
+	 * INDEX takes ACCESS EXCLUSIVE on it until Structure commits, which no served Db meets, being fenced from the
+	 * installation while a migration runs. So the installation after the migration holds no such index.
+	 *
+	 * A foreign key stands through the steps unless Structure takes it away first (Fate world, view or replaced: a
+	 * declared write's or a replaced column's, added again and validated by one query after the steps): kept, removed,
+	 * swapped or unbound, each dropped, where it is, after Structure. An index or key counts as standing only where it
+	 * is removed after Structure or kept exactly as it was, so no change in Structure moves it from under a probe; a
+	 * partial index, an expression's and a GiST one (a range key's, an exclusion) serve no probe.
+	 */
+	transientProbes(lifted: ReadonlySet<NameKey>): ReadonlyArray<TransientProbe> {
+		const standing = this.previous.flatMap(({ object, fate }) => {
+			switch (fate.kind) {
+				case "world":
+				case "view":
+				case "replaced":
+					return []
+				case "kept":
+				case "removed":
+				case "swapped":
+				case "unbound":
+					return [{ object, fate }]
+			}
+		})
+		const unmoved = standing.flatMap(({ object, fate }) => {
+			const now = this.next.get(object.ident)
+			return fate.kind !== "kept" || (now !== undefined && sameRecord(object, now)) ? [object] : []
+		})
+		const led = new Map<NameKey, Set<string>>()
+		for (const [table, parts] of partsByTable(unmoved, this.prev)) {
+			led.set(
+				table,
+				new Set([
+					...[...parts.constraint.values()].flatMap((c) => probeLead(c.constraint)),
+					...[...parts.index.values()].flatMap((i) => indexLead(i.create))
+				])
+			)
+		}
+		/** Whether the backfill revalues one of `columns` of `table` (ColumnFate `revalued`). */
+		const revalued = (table: ObjectName, columns: ReadonlyArray<string>): boolean => {
+			const kept = this.keptTables.get(tableIdent(table))
+			return kept !== undefined && columns.some((c) => columnFate(kept, c).kind === "revalued")
+		}
+		return standing.flatMap(({ object }): ReadonlyArray<TransientProbe> => {
+			const v = installed(object)
+			if (v.kind !== "foreignKey" || !lifted.has(nameKey(v.constraint.references))) {
+				return []
+			}
+			const columns = v.constraint.columns.flatMap((c) => (c.period ? [] : [c.column]))
+			const leads = led.getOrInsertComputed(nameKey(v.table), () => new Set())
+			if (!isNonEmpty(columns) || columns.some((c) => leads.has(c))) {
+				return []
+			}
+			leads.add(columns[0])
+			const name = this.temporary(identity.transientProbe(`${v.table.name}.${v.name}`))
+			return [
+				{
+					runs: revalued(
+						v.constraint.references,
+						v.constraint.referencedColumns.map((c) => c.column)
+					)
+						? "always"
+						: "reviewer",
+					create: {
+						kind: "createIndex",
+						name,
+						table: v.table,
+						unique: false,
+						concurrently: false,
+						method: "btree",
+						keys: mapNonEmpty(
+							columns,
+							(column): IndexKey => ({
+								key: { kind: "column", column },
+								collation: "default",
+								opclass: "default",
+								direction: "ASC"
+							})
+						),
+						include: [],
+						where: []
+					},
+					drop: {
+						kind: "dropIndex",
+						name: objectName(v.table.schema, name),
+						concurrently: false,
+						ifExists: false
+					}
+				}
+			]
+		})
 	}
 
 	/** The steps of a field's change in place from `b` to `c` (inPlace), its conversion by its cast or its placeholder

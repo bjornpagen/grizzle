@@ -673,6 +673,7 @@ export const rowStepsOf = (steps: ReadonlyArray<Step>): ReadonlyArray<string> =>
 			case "statement":
 			case "alteration":
 			case "confirm":
+			case "reviewerProbe":
 				return []
 			case "fill":
 				return [`a fill of ${nameKey(s.draft.table)}`]

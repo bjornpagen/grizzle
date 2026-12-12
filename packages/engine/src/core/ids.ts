@@ -166,6 +166,7 @@ export type IdentityKind =
 	| "aside"
 	| "roleAside"
 	| "swap"
+	| "transientProbe"
 	| "liveSource"
 	| "liveSecret"
 	| "declaredFunction"

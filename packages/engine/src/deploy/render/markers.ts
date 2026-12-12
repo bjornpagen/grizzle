@@ -22,6 +22,11 @@ export const lossMarker = "-- grizzle: data loss"
  * `grizzle migrate` runs only where a reviewer's statement stands in the file (reviewerRecheck). */
 export const reviewerRecheckMarker = "-- grizzle: reviewer re-check"
 
+/** The line above a drafted Structure file's reviewer probe, a transient index's build or drop (deploy/diff/plan.ts
+ * Action `reviewerProbe`), which `grizzle migrate` runs only where a reviewer's statement stands in the file, as it
+ * runs the reviewer re-check. */
+export const reviewerProbeMarker = "-- grizzle: reviewer probe"
+
 /**
  * The lines of a text, a trailing carriage return dropped from each, each read from the text alone.
  *

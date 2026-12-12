@@ -28,12 +28,15 @@ import {
 	lossMarker,
 	noTransactionMarker,
 	placeholderMarker,
+	reviewerProbeMarker,
 	reviewerRecheckMarker
 } from "#compiler/deploy/render/markers.ts"
 import { partRecheck, type RecheckPart, recheckBlock } from "#compiler/physical/ddl/recheck.ts"
 import type {
 	AlterTableAction,
 	ColumnDef,
+	CreateIndex,
+	DropIndex,
 	ObjectName,
 	PlBlock,
 	SqlStatement
@@ -245,6 +248,16 @@ const rechecked = (part: RecheckPart): string => {
 	}
 }
 
+/** What a reviewer probe's statement does (Action `reviewerProbe`), as its marker's line says. */
+const probeNote = (statement: CreateIndex | DropIndex): string => {
+	switch (statement.kind) {
+		case "createIndex":
+			return `${reviewerProbeMarker}: the index a foreign key's RI probe of ${printObjectName(statement.table)} reads while a statement of your own deletes or re-keys a closed relation's rows, built here and dropped before the guards stand again, which grizzle migrate runs only where a statement of your own stands in this file.`
+		case "dropIndex":
+			return `${reviewerProbeMarker}: the index built for your statements above dropped again, so the installation holds none, which grizzle migrate runs only where a statement of your own stands in this file.`
+	}
+}
+
 /** The statements an action drafts, in order, as the file spells them: every action drafts one at least. */
 const spellAction = (
 	action: Exclude<BoundDraft, { readonly kind: "loss" | "confirm" }>
@@ -278,6 +291,8 @@ const spellAction = (
 					write: (out) => writeDoBlock(out, recheckBlock(partRecheck(action.part)))
 				}
 			]
+		case "reviewerProbe":
+			return spelled([probeNote(action.statement)], action.statement)
 		case "zones":
 			return [
 				{
@@ -311,6 +326,7 @@ const spellDraft = (draft: BoundDraft): SpelledDraft => {
 		case "fill":
 		case "violation":
 		case "reviewerRecheck":
+		case "reviewerProbe":
 		case "zones":
 			return {
 				kind: "spelled",

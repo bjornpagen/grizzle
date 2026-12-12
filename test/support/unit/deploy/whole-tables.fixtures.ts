@@ -97,6 +97,7 @@ const statementsOf = (steps: ReturnType<typeof draftMigration>): ReadonlyArray<S
 		const d = step.draft
 		switch (d.kind) {
 			case "statement":
+			case "reviewerProbe":
 				return [d.statement]
 			case "alteration":
 				return [{ kind: "alterTable", table: d.table, actions: d.actions }]

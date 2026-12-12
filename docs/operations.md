@@ -836,12 +836,21 @@ holds, after them, its reviewer re-check, DO blocks each under a `-- grizzle: re
 such stored relation the migration keeps and its own steps do not refill, among the fills of the stored relations it
 creates, each after every refill or fill of a table its definition reads, and one checking every such rule after them,
 which `grizzle migrate` runs exactly where a statement of yours stands in the file beside the drafted ones, and skips
-where the file is as drafted. Write your step after the file's
+where the file is as drafted. An immutable relation's foreign keys hold no index on their referencing table, since no
+served write deletes or re-keys an immutable row; a data step may, and PostgreSQL's foreign key trigger then reads the
+referencing table once a row. So for each foreign key into a table the bracket lifts the guard of whose referencing
+columns no standing index leads, the draft builds a probe index over them right after the guards lift, before the data
+steps, and drops it right before the guards stand again: each deleted or re-keyed row costs one index descent, never a
+scan of the referencing table, and the installation after the migration holds no such index. The build takes SHARE on
+the referencing table, the drop ACCESS EXCLUSIVE until Structure commits, beside the ACCESS EXCLUSIVE the guards' drop
+holds already. Where the backfill rewrites a column such a key references, the probe is a plain statement; otherwise
+only a statement of yours can need it, so it stands under a `-- grizzle: reviewer probe` line, which `grizzle migrate`
+runs, as the reviewer re-check, exactly where a statement of yours stands in the file. Write your step after the file's
 `SET CONSTRAINTS ALL IMMEDIATE`, beside every drafted statement. `grizzle migrate` sends a `SET CONSTRAINTS ALL
 IMMEDIATE` of its own after each statement from that place on, yours and the drafted ones, so the rule judge runs over each
 statement's rows before the next, and a statement reads every stored relation current as the ones before it left
 their rows. A Structure file holding that place whose drafted
-statements no longer all stand, one deleted, rewritten or moved, the reviewer re-check among them, is refused before
+statements no longer all stand, one deleted, rewritten or moved, the reviewer re-check or a reviewer probe among them, is refused before
 its folder runs. A custom migration's file re-checks everything after its statements. A data step that deletes or rewrites immutable rows against a rule is
 refused before it commits, 23000 with the law as its constraint, and rolled back with its transaction; a stored
 relation over immutable rows equals its definition after it. A custom migration's transactional file does the same

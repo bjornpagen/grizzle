@@ -13,7 +13,9 @@ import type {
 	AlterTable,
 	AlterTableAction,
 	ColumnDef,
+	CreateIndex,
 	CreateStoredTable,
+	DropIndex,
 	ObjectName,
 	OperandSelect,
 	SqlStatement,
@@ -116,7 +118,9 @@ export const noDeclarations: Declarations = Object.freeze({ renames: [], drops: 
  *   it again (structure.rejoin), out of it since structure.drop (diff.ts rejoinPublished); then, when Structure holds a
  *   data step, every immutability guard of a table the previous
  *   installation guards dropped (physical/ddl/immutable.ts guardBracket, diff.ts unguard: DROP TRIGGER, which takes
- *   ACCESS EXCLUSIVE on each such table until the migration commits, where DISABLE TRIGGER took SHARE ROW EXCLUSIVE)
+ *   ACCESS EXCLUSIVE on each such table until the migration commits, where DISABLE TRIGGER took SHARE ROW EXCLUSIVE),
+ *   the transient probe index of each foreign key into one of them no standing index serves (diff.ts transientProbes,
+ *   a statement or a reviewer probe, dropped again in structure.constraints before the guards stand),
  *   and SET CONSTRAINTS ALL IMMEDIATE, after which every data
  *   step runs (diff.ts checkedAtOnce): the reviewer's UPDATE a placeholder column invites, written right after it, then
  *   each table's fill of its set-aside fields (Action fill), once every placeholder column of every table holds its
@@ -142,8 +146,8 @@ export const noDeclarations: Declarations = Object.freeze({ renames: [], drops: 
  *   step that deletes or rewrites a closed relation's rows against a rule is refused in its own transaction, naming
  *   the law;
  *   then each table's one alteration adding the
- *   constraints of tables that may hold rows, NOT VALID, after every value they read is drawn, and each dropped guard
- *   created again as the previous installation created it; and last the roles' changed
+ *   constraints of tables that may hold rows, NOT VALID, after every value they read is drawn, each transient probe
+ *   index dropped, and each dropped guard created again as the previous installation created it; and last the roles' changed
  *   views, world functions and policies created again with their grants, each whose role stands before the migration:
  *   in the one transaction that dropped them, so no committed state lacks one an existing role relies on;
  * - indexes: ordinary CREATE INDEX on relations this migration creates, which hold no row but a new stored table's,
@@ -428,6 +432,11 @@ export const alterationStatements = (
  *   stored table's refill in structure.stored or every rule's check in structure.recheck, one DO block under the
  *   reviewer re-check marker (render/markers.ts reviewerRecheckMarker), which `grizzle migrate` runs only where a
  *   reviewer's statement stands in its file (diff.ts recheck);
+ * - `reviewerProbe`: a transient probe index's build in structure or its drop in structure.constraints, the index a
+ *   PostgreSQL RI probe of a foreign key into a closed relation reads while a reviewer's statement deletes or re-keys
+ *   its rows, one statement under the reviewer probe marker (render/markers.ts reviewerProbeMarker), which `grizzle
+ *   migrate` runs only where a reviewer's statement stands in its file, as the reviewer re-check (diff.ts
+ *   transientProbes);
  */
 export type Action =
 	| { readonly kind: "statement"; readonly statement: Exclude<SqlStatement, AlterTable> }
@@ -444,6 +453,7 @@ export type Action =
 	  }
 	| { readonly kind: "violation"; readonly law: LawId; readonly query: OperandSelect }
 	| { readonly kind: "reviewerRecheck"; readonly part: RecheckPart }
+	| { readonly kind: "reviewerProbe"; readonly statement: CreateIndex | DropIndex }
 	| {
 			readonly kind: "zones"
 			readonly roster: string
@@ -531,8 +541,8 @@ export interface KeptView {
 }
 
 /** The statements a drafted step runs, a loss's among them, which runs once its reviewer writes it in, and an
- * alteration's (alterationStatements); none for a fill, a law's violation report or a roster's zones, which create
- * nothing. */
+ * alteration's (alterationStatements), and a reviewer probe's build or drop, which runs where a reviewer's statement
+ * stands; none for a fill, a law's violation report or a roster's zones, which create nothing. */
 export const draftedStatements = (draft: Draft): ReadonlyArray<SqlStatement> => {
 	switch (draft.kind) {
 		case "statement":
@@ -542,6 +552,8 @@ export const draftedStatements = (draft: Draft): ReadonlyArray<SqlStatement> => 
 			return draft.keep
 		case "alteration":
 			return alterationStatements(draft.table, draft.actions)
+		case "reviewerProbe":
+			return [draft.statement]
 		case "fill":
 		case "violation":
 		case "reviewerRecheck":

@@ -183,11 +183,13 @@ export type InstallFeature =
 	| "a hashed object commented"
 	| "a definition over the installation's names"
 
-/** Each temporary kind's constructor: the names a migration sets an object aside and swaps an index under. */
+/** Each temporary kind's constructor: the names a migration sets an object aside, swaps an index and builds a transient
+ * probe index under. */
 export const temporaryOf: { readonly [K in TemporaryKind]: (of: string) => Identity<K> } = {
 	aside: identity.aside,
 	roleAside: identity.roleAside,
-	swap: identity.swap
+	swap: identity.swap,
+	transientProbe: identity.transientProbe
 }
 
 /** Admits each of `temporaries` in order, each under its own identifier. */
@@ -331,7 +333,7 @@ export const temporariesGen: Gen<{
 	steps: source.draw(
 		array(
 			(step): Step => ({
-				kind: step.draw(element<TemporaryKind>(["aside", "roleAside", "swap"])),
+				kind: step.draw(element<TemporaryKind>(["aside", "roleAside", "swap", "transientProbe"])),
 				of: step.draw(int(0, 0xffff)),
 				again: step.draw(boolean)
 			}),

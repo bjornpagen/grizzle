@@ -444,6 +444,7 @@ const chains: ReadonlyArray<readonly [string, ReadonlyArray<ChainStep>]> = [
 const actionStatements = (a: Action): ReadonlyArray<SqlStatement> => {
 	switch (a.kind) {
 		case "statement":
+		case "reviewerProbe":
 			return [a.statement]
 		case "alteration": {
 			const plain = Arr.filter(a.actions, (sub) => sub.kind !== "addColumnPlaceholder")
@@ -472,6 +473,7 @@ const draftStatements = (d: Draft): ReadonlyArray<SqlStatement> => {
 		case "fill":
 		case "violation":
 		case "reviewerRecheck":
+		case "reviewerProbe":
 		case "zones":
 			return actionStatements(d)
 	}

@@ -11,7 +11,7 @@ import { dataStepRecheckName, identity } from "#compiler/core/identity.ts"
 import type { LawId } from "#compiler/core/ids.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
 import { draftedStatements, slotFile, type Step as PlanStep } from "#compiler/deploy/diff/plan.ts"
-import { isReviewerRecheck, readMeta } from "#compiler/deploy/render/folder.ts"
+import { isReviewerGated, isReviewerRecheck, readMeta } from "#compiler/deploy/render/folder.ts"
 import { splitStatements } from "#compiler/deploy/render/markers.ts"
 import { lawsOfConstraint } from "#compiler/ir/products.ts"
 import { type Installation } from "#compiler/physical/install/compile.ts"
@@ -633,14 +633,22 @@ export const recheckCase = (step: Step) =>
 					const statements = splitStatements(new ChunkView(file.text))
 					const standing = standingOfText(meta, file)
 					assert.ok(standing.kind === "asWritten", `${file.name} stands as drafted`)
-					const rechecks = Arr.flatMap(statements, (st, i) => (isReviewerRecheck(st) ? [i] : []))
-					assert.deepEqual(standing.rechecks, rechecks, "the standing names the reviewer re-check")
+					const gated = Arr.flatMap(statements, (st, i) => (isReviewerGated(st) ? [i] : []))
+					assert.ok(
+						Arr.some(gated, (i) => isReviewerRecheck(defined(statements[i], "a statement"))),
+						"the file's gated statements hold its reviewer re-check"
+					)
+					assert.deepEqual(
+						standing.gated,
+						gated,
+						"the standing names the reviewer re-check and the reviewer probes"
+					)
 					assert.ok(
 						!Arr.some(
 							fileSteps(standing, statements.length),
-							(x) => x.kind === "statement" && rechecks.includes(x.index)
+							(x) => x.kind === "statement" && gated.includes(x.index)
 						),
-						"the runner runs every statement of the file as drafted but its reviewer re-check"
+						"the runner runs every statement of the file as drafted but its reviewer re-check and reviewer probes"
 					)
 				}
 				return { snapshot: next.snapshot, folder, names: next.plan.installation.names }

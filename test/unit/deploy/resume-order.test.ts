@@ -256,7 +256,7 @@ const standingOf = (c: StopCase): RecordedStanding => {
 				mode: c.mode,
 				advice: "",
 				locks: 1,
-				rechecks: [],
+				gated: [],
 				checkpointed: []
 			}
 		case "advised":
@@ -323,7 +323,7 @@ export const aPartialFolderResumesExactlyWhereARerunRunsNothingAPersonWroteTwice
 										mode: "transaction",
 										advice: "",
 										locks: 1,
-										rechecks: [],
+										gated: [],
 										checkpointed: []
 									} as const)
 					}))

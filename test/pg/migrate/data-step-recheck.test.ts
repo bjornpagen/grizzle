@@ -154,7 +154,7 @@ export const aDataStepThatBreaksARuleOverClosedRowsIsRefusedNamingItAndOneThatBr
 			{
 				file: "packages/grizzle/src/adapter/migrate/apply.ts",
 				original:
-					'\tconst skipped = new Set(standing.kind === "asWritten" ? standing.rechecks : [])\n',
+					'\tconst skipped = new Set(standing.kind === "asWritten" ? standing.gated : [])\n',
 				replacement: "\tconst skipped = new Set<number>()\n",
 				why: "The reviewer re-check runs in a file as drafted: a fill's draft no reviewer wrote a step into pays every rule's check over every row."
 			},

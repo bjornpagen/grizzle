@@ -1340,7 +1340,7 @@ export const censused = (census: Census, identifier: string): Censused | undefin
 
 /** The kinds of identity only a migration mints: the temporary names a holder is set aside under, and an index is built
  * under before it is swapped in. */
-export type TemporaryKind = Extract<IdentityKind, "aside" | "roleAside" | "swap">
+export type TemporaryKind = Extract<IdentityKind, "aside" | "roleAside" | "swap" | "transientProbe">
 
 /**
  * A hashed name that stands while a migration runs: one the previous installation or the target installs, by its
@@ -2979,7 +2979,17 @@ export const identity = Object.freeze({
 		mint("roleAside", [role], [asideSegment], `the role ${role} set aside`, hashed),
 	/** The name an index is built under before it is swapped in for `of`. */
 	swap: (of: string): Identity<"swap"> =>
-		mint("swap", [of], ["next", ...nameSegments(of)], `the next ${of}`, hashed)
+		mint("swap", [of], ["next", ...nameSegments(of)], `the next ${of}`, hashed),
+	/** The index a migration builds over the referencing columns of the foreign key `of` (`<table>.<constraint>`) for its
+	 * data steps alone, dropped again before Structure commits (deploy/diff/diff.ts transientProbes). */
+	transientProbe: (of: string): Identity<"transientProbe"> =>
+		mint(
+			"transientProbe",
+			[of],
+			["probe", ...nameSegments(of)],
+			`the transient probe index of ${of}`,
+			hashed
+		)
 })
 
 declare const fittedBrand: unique symbol

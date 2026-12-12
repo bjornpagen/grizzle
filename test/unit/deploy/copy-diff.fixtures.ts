@@ -621,6 +621,7 @@ const statementsOf = (draft: GenerateResult): ReadonlyArray<SqlStatement> =>
 		Arr.flatMap(file.actions, (a): ReadonlyArray<SqlStatement> => {
 			switch (a.kind) {
 				case "statement":
+				case "reviewerProbe":
 					return [a.statement]
 				case "alteration":
 					return [alterationStatement(a.table, a.actions)]

@@ -31,6 +31,7 @@ import {
 	holdsPlaceholder,
 	isWords,
 	recordsDigest,
+	reviewerProbeMarker,
 	reviewerRecheckMarker,
 	type StatementDigest,
 	type StatementToken,
@@ -524,8 +525,8 @@ export type FileMode = "transaction" | "apart"
  * (adapter/migrate/apply.ts fileSteps):
  * - `drafted`: the record's own, under the advice the record states of it;
  * - `slot`: a reviewer's, written at the draft's own data-step slot, after the draft's SET CONSTRAINTS ALL IMMEDIATE
- *   (`dataStepSlot`) and before its reviewer re-check, or anywhere after it where the installation holds no rule or
- *   stored relation over a closed relation and the draft drafts no re-check, inside the bracket the draft itself lifts
+ *   (`dataStepSlot`) and before its first reviewer-gated statement past it (isReviewerGated: its reviewer re-check, or
+ *   its reviewer probes' drops), or anywhere after it where the draft drafts neither, inside the bracket the draft itself lifts
  *   the guards and swaps the captures in (deploy/diff/diff.ts unguard), which its re-check re-checks after the draft's
  *   own fills;
  * - `reviewer`: any other reviewer's, a data step the draft brackets nowhere, which the runner brackets itself, as it
@@ -554,8 +555,9 @@ export type StatementOrigin = "drafted" | "slot" | "reviewer"
  *   folder's record does not name, or one whose recorded statements no longer all stand in order, one deleted,
  *   rewritten or moved. Every statement of it is a reviewer's; it runs under no advice and states no lock demand.
  *
- * Of a file as written, the record's every statement, its reviewer re-check runs only where a reviewer's statement
- * stands beside it: `asWritten` skips it (`rechecks`, by index), and `advised` runs it.
+ * Of a file as written, the record's every statement, its reviewer-gated statements (isReviewerGated: the reviewer
+ * re-check and the reviewer probes) run only where a reviewer's statement stands beside them: `asWritten` skips them
+ * (`gated`, by index), and `advised` runs them.
  *
  * Both state the statements that stand past the draft's data-step slot (`checkpointed`, by index), drafted or a
  * reviewer's: every statement after its SET CONSTRAINTS ALL IMMEDIATE, which stands to the file's end, its reviewer
@@ -571,7 +573,7 @@ export type RecordedStanding =
 			readonly mode: FileMode
 			readonly advice: string
 			readonly locks: number
-			readonly rechecks: ReadonlyArray<number>
+			readonly gated: ReadonlyArray<number>
 			readonly checkpointed: ReadonlyArray<number>
 	  }
 	| {
@@ -636,12 +638,12 @@ const dataStepSlot: StatementDigest = unwrap(
 	statementDigest(statementTokens("SET CONSTRAINTS ALL IMMEDIATE"))
 )
 
-/** Whether a statement of a file, as split (markers.ts splitStatements, which keeps a statement's leading comments), is
- * the reviewer re-check: a line of its leading comments opens with the marker (markers.ts reviewerRecheckMarker). */
-export const isReviewerRecheck = (statement: string): boolean => {
+/** Whether a line of the leading comments of a statement of a file, as split (markers.ts splitStatements, which keeps a
+ * statement's leading comments), opens with one of `markers`. */
+const markedBy = (statement: string, markers: ReadonlyArray<string>): boolean => {
 	for (const line of statement.split("\n")) {
 		const trimmed = line.trimStart()
-		if (trimmed.startsWith(reviewerRecheckMarker)) {
+		if (markers.some((m) => trimmed.startsWith(m))) {
 			return true
 		}
 		if (!trimmed.startsWith("--")) {
@@ -650,6 +652,16 @@ export const isReviewerRecheck = (statement: string): boolean => {
 	}
 	return false
 }
+
+/** Whether a statement of a file is the reviewer re-check: a line of its leading comments opens with its marker
+ * (markers.ts reviewerRecheckMarker). */
+export const isReviewerRecheck = (statement: string): boolean =>
+	markedBy(statement, [reviewerRecheckMarker])
+
+/** Whether a statement of a file runs only where a reviewer's statement stands beside it: the reviewer re-check, or a
+ * reviewer probe's build or drop (markers.ts reviewerProbeMarker, deploy/diff/plan.ts Action `reviewerProbe`). */
+export const isReviewerGated = (statement: string): boolean =>
+	markedBy(statement, [reviewerRecheckMarker, reviewerProbeMarker])
 
 /** The tokens' first `n` words, ASCII upper-cased, or fewer where a token that is no word comes first. */
 const leadingWords = (tokens: ReadonlyArray<StatementToken>, n: number): ReadonlyArray<string> => {
@@ -714,7 +726,7 @@ export const recordedStanding = (
 	const drafted = recorded.steps.flatMap((s, i) => (keeps[i] === true ? stepStatements(s) : []))
 	let next = 0
 	/** Whether the walk stands at the draft's data-step slot: past its SET CONSTRAINTS ALL IMMEDIATE, before the first
-	 * statement of its reviewer re-check, if it drafts one. */
+	 * reviewer-gated statement past it, if it drafts one. */
 	let atSlot = false
 	/** Whether the walk stands past the slot's SET CONSTRAINTS ALL IMMEDIATE, which holds to the file's end. */
 	let pastSlot = false
@@ -729,7 +741,7 @@ export const recordedStanding = (
 			next++
 			const opens = d.kind === "digest" && d.digest === dataStepSlot
 			pastSlot ||= opens
-			atSlot = opens || (atSlot && !isReviewerRecheck(r.text))
+			atSlot = opens || (atSlot && !isReviewerGated(r.text))
 			return "drafted"
 		}
 		return atSlot ? "slot" : "reviewer"
@@ -752,7 +764,7 @@ export const recordedStanding = (
 					mode,
 					advice: recorded.advice,
 					locks: recorded.locks,
-					rechecks: written.flatMap((w, i) => (isReviewerRecheck(w) ? [i] : [])),
+					gated: written.flatMap((w, i) => (isReviewerGated(w) ? [i] : [])),
 					checkpointed
 				}
 			: { kind: "advised", mode, advice: recorded.advice, origins, checkpointed }

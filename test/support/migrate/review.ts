@@ -109,6 +109,7 @@ export const actionPlaceholders = (a: Action): ReadonlyArray<Placeholder> => {
 		case "statement":
 		case "violation":
 		case "reviewerRecheck":
+		case "reviewerProbe":
 		case "zones":
 			return []
 	}
@@ -126,6 +127,7 @@ export const draftActions = (d: Draft): ReadonlyArray<Action> => {
 		case "fill":
 		case "violation":
 		case "reviewerRecheck":
+		case "reviewerProbe":
 		case "zones":
 			return [d]
 	}
@@ -137,6 +139,7 @@ export const draftActions = (d: Draft): ReadonlyArray<Action> => {
 export const reviewedStatements = (a: Action): ReadonlyArray<SqlStatement> => {
 	switch (a.kind) {
 		case "statement":
+		case "reviewerProbe":
 			return [a.statement]
 		case "alteration":
 			return actionPlaceholders(a).length === 0 ? [alterationStatement(a.table, a.actions)] : []
@@ -171,6 +174,7 @@ const reviewPlan = (g: GenerateResult, decide: Decisions["decide"]): ReadonlyArr
 				case "fill":
 				case "violation":
 				case "reviewerRecheck":
+				case "reviewerProbe":
 				case "zones":
 					return draftActions(d)
 			}

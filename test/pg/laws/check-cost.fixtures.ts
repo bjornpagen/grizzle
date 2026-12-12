@@ -484,6 +484,7 @@ const stepFiles = (migrated: Installed): ReadonlyArray<StepFile> => {
 			case "alteration":
 			case "fill":
 			case "reviewerRecheck":
+			case "reviewerProbe":
 			case "zones":
 			case "loss":
 			case "confirm":

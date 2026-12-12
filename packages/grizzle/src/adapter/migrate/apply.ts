@@ -974,7 +974,8 @@ export type FileStep =
  *   migration's file is, inside the advice set off, so a statement that writes a closed relation's rows writes them as
  *   a data step does, wherever it stands: a custom migration's every statement is one run, and a reviewer's statement
  *   written at a draft's data-step slot (`slot`) stands inside the draft's own bracket, which re-checks it;
- * - a reviewer re-check of a file its record holds as written skipped, which re-checks no statement of a person's;
+ * - the reviewer-gated statements of a file its record holds as written skipped (RecordedStanding `gated`): its reviewer
+ * re-check, which re-checks no statement of a person's, and its reviewer probes, which no statement of a person's reads;
  * - each statement past the draft's data-step slot, drafted or a reviewer's (RecordedStanding `checkpointed`), followed by
  *   a checkpoint, SET CONSTRAINTS ALL IMMEDIATE (physical/ddl/immutable.ts checkpoint), at which the rule judge runs
  *   over the rows it wrote, so the next statement reads every stored relation current, a refusal there the statement's
@@ -985,7 +986,7 @@ export const fileSteps = (standing: RecordedStanding, count: number): ReadonlyAr
 	const steps: Array<FileStep> = []
 	let inForce = standing.advice
 	let open = false
-	const skipped = new Set(standing.kind === "asWritten" ? standing.rechecks : [])
+	const skipped = new Set(standing.kind === "asWritten" ? standing.gated : [])
 	const checkpointed = new Set(standing.kind === "unrecorded" ? [] : standing.checkpointed)
 	for (let index = 0; index < count; index++) {
 		if (skipped.has(index)) {

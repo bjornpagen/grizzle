@@ -373,6 +373,7 @@ const observedOf = (draft: Draft): ReadonlyArray<string> => {
 	const statements = (a: Action): ReadonlyArray<string> => {
 		switch (a.kind) {
 			case "statement":
+			case "reviewerProbe":
 				return [statementWord(a.statement)]
 			case "alteration":
 				return Arr.map(a.actions, (sub) =>
@@ -396,6 +397,7 @@ const observedOf = (draft: Draft): ReadonlyArray<string> => {
 		case "fill":
 		case "violation":
 		case "reviewerRecheck":
+		case "reviewerProbe":
 		case "zones":
 			return statements(draft)
 		case "loss":

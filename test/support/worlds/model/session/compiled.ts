@@ -525,6 +525,7 @@ const draftRowSteps = (
 		case "loss":
 		case "confirm":
 		case "zones":
+		case "reviewerProbe":
 			return Arr.flatMap(draftedStatements(draft), (s) => statementRowSteps(s, file, relationOf))
 	}
 }
