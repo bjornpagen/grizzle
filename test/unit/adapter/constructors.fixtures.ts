@@ -129,6 +129,7 @@ const constructors: {
 	OpenError: gRuntime.OpenError,
 	OutsideWorld: Execution.OutsideWorld,
 	ParamRejected: Failures.ParamRejected,
+	PatternRefused: Failures.PatternRefused,
 	PasswordAsked: Failures.PasswordAsked,
 	PayloadRefused: gRuntime.PayloadRefused,
 	BearerUnoffered: Failures.BearerUnoffered,

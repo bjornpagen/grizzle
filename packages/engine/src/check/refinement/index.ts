@@ -8,7 +8,8 @@ import {
 	type PlainType,
 	regexOf,
 	sameScalarType,
-	type ScalarType
+	type ScalarType,
+	wildcardText
 } from "#compiler/ir/scalar.ts"
 
 import {
@@ -17,8 +18,7 @@ import {
 	exactNumericBound,
 	numericHull,
 	sameRegex,
-	sameTextOf,
-	wildcardText
+	sameTextOf
 } from "#compiler/scalar/compute/types.ts"
 import { languageIncludes, languageOf, type PatternDfas } from "#compiler/scalar/regex/inclusion.ts"
 import { numericValue } from "#compiler/scalar/registry.ts"

@@ -379,7 +379,10 @@ fails with its `CallError`, by its `_tag`:
   `{ _tag: "Slot", name }` or `{ _tag: "Fact" }` and `fault` the codec's word, never the value; `{ _tag: "tooLarge",
   bound }`, the input is past a bound of its transport (`InputTooLarge`'s `bound`, below): split it across calls; `{
   _tag: "refused", fault }`, a part of the input is no shape of its own or names no parameter of its program
-  (`CallInputRefused`'s `fault`, below).
+  (`CallInputRefused`'s `fault`, below); `{ _tag: "pattern", param, refusal }`, a pattern parameter's source the read
+  refused (`PatternRefused`, below), `refusal` `{ kind: "construct", offset, construct }` for a construct outside
+  grizzle's grammar at its code-point offset in the source, or `{ kind: "compileSpace" }` for a pattern past
+  PostgreSQL's regex compile space.
 - **`stale`**: the call ran nothing. Its `reason` is `{ _tag }`, one of: `migrating`, a migration is running or
   stopped part-way, so the same call may pass once it completes and the server runs its snapshot; `migrated`, a
   migration to another snapshot completed, a live read's source among those that saw it, so deploy the server with the
@@ -485,7 +488,7 @@ A call's `CallError` is read from the reason that failed it, each reason a class
 | `CredentialUnavailable`; a server's report of a code `unavailable` names; `SocketFailed` of a code it names, a socket that failed under the TLS handshake among them; `ConnectionClosed`; `WebSocketFailed`; `LayerReleased`, a layer whose scope has closed; `AcquireTimedOut`, the call's deadline passed before a session was had, and `FlightTimedOut`, before a flight that sends no write's COMMIT was answered, each `timedOut` | `unavailable`   |
 | `NoCancelKey`                                                                                                                                                                 | `failed`        |
 | `ConnectionLost`, a read's `CommitLost`                                                                                                                                      | `transport`     |
-| `EncodingFailure`; `InputTooLarge`, below; `CallInputRefused`, below                                                                                                         | `input`         |
+| `EncodingFailure`; `InputTooLarge`, below; `CallInputRefused`, below; `PatternRefused`, below                                                                                      | `input`         |
 | `ParamRejected`, a parameter's value outside its pattern, its `param` the `CallError`'s                                                                                      | `paramRejected` |
 | `InvariantRejected`, a write the schema's laws refused, its `refused` and `witness` the `CallError`'s; `LawRejected`, the laws a domain's or a pattern's domain discharges, which refused a value a statement cast to it; `InputRejected`, below                                 | `refused`       |
 | `OutsideWorld`, a fact a write adds outside the written world relation, its `relation` the `CallError`'s | `outsideWorld` |
@@ -579,7 +582,13 @@ parameters, `assignByGradeBypassingGate declares no parameter titles`, so a para
 member takes, is refused as itself and never binds nothing; `facts`, facts given to a member that takes none;
 `window`, a paged member's window that is no record of exactly an anchor and a size; `size`, a window's size that is
 no safe integer of at least 1; `anchor`, an anchor that is no start, end, or after or before with one key value per
-column of the page's order, each its column's.
+column of the page's order, each its column's. **`PatternRefused`** is a read's pattern parameter
+([Pattern parameters](reads-and-writes.md#pattern-parameters)) whose source the read refused where the call's parameters
+are read, before any SQL: `param` the parameter, `source` the call's text, `flags` the flags the read reads it under,
+and `refusal` why, `{ kind: "diagnostic", diagnostic }`, a construct outside grizzle's grammar (its `reason`,
+`offset`, `construct` and `message`), or `{ kind: "compileSpace", measure }`, a pattern past PostgreSQL's regex compile
+space. No source PostgreSQL could refuse reaches the server, so no read meets 2201B. A source that is no string is
+`EncodingFailure` `textType`, and one left out `nullValue`, as a text parameter's are.
 
 </details>
 

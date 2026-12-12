@@ -2743,6 +2743,7 @@ export type BuilderFault =
 	| { readonly kind: "patternSource" }
 	| { readonly kind: "xsdPatternSource" }
 	| { readonly kind: "patternOperand" }
+	| { readonly kind: "patternParam" }
 	| { readonly kind: "translateOperands" }
 	| { readonly kind: "translateStrings" }
 	| { readonly kind: "queryOperand"; readonly parser: string }
@@ -2854,7 +2855,9 @@ const builderFaultText = (f: BuilderFault): string => {
 		case "xsdPatternSource":
 			return "an XML Schema pattern source string"
 		case "patternOperand":
-			return "a Pattern as matches's pattern, Text.pattern(source), or a text term: a string is no pattern"
+			return "a Pattern as matches's pattern, Text.pattern(source), Text.patternParam(name, flags), or a text term: a string is no pattern"
+		case "patternParam":
+			return 'a parameter name and its flags for Text.patternParam: "u", "su", "iu" or "isu"'
 		case "translateOperands":
 			return "three operands for translate: a text term, from and to"
 		case "translateStrings":
@@ -3693,7 +3696,7 @@ const loweringFaultText = (f: LoweringFault): string => {
 }
 
 /** A parameter's other kind, where one of its uses reads it as another (CheckFault `paramKinds`). */
-export type ParamKind = "relation" | "scalar" | "bound"
+export type ParamKind = "relation" | "scalar" | "bound" | "pattern"
 
 /**
  * A query's description malformed as the checker reads it (Malformation `check`, check/), each with the facts its
@@ -3721,8 +3724,9 @@ export type ParamKind = "relation" | "scalar" | "bound"
  *   Ordered query, an order column no arm shares;
  * - `attachmentName`, `attachedTwice`, `parentColumn`, `parentPerKey`, `notParent`, `correlationKey`: an attachment's
  *   name, parent variable or head key malformed;
- * - `channelParam`, `importParam`, `scalarParamRows`, `paramRead`, `bindTerm`, `relationParamTerm`: a parameter bound
- *   or read where its kind refuses it;
+ * - `channelParam`, `patternParam`, `patternFlags`, `importParam`, `scalarParamRows`, `paramRead`, `bindTerm`,
+ *   `relationParamTerm`: a parameter bound or read where its kind refuses it, a pattern parameter under two flags among
+ *   them;
  * - `unwrittenDelta`, `variantArm`, `fieldlessArm`, `sourceColumn` (by SourceColumns), `armConstants`, `negatedColumn`,
  *   `bindMap` (by BindMapOrder): a source's or a match's reading malformed;
  * - `undeclaredFunction`, `functionArguments`, `argumentType`, `argumentValue`, `rowsFunction`, `nestedRows`,
@@ -3759,6 +3763,13 @@ export type CheckFault =
 	| { readonly kind: "rangeEndpoints" }
 	| { readonly kind: "takeBound"; readonly most: number }
 	| { readonly kind: "channelParam"; readonly param: string }
+	| { readonly kind: "patternParam"; readonly param: string }
+	| {
+			readonly kind: "patternFlags"
+			readonly param: string
+			readonly first: string
+			readonly second: string
+	  }
 	| { readonly kind: "orderedPage" }
 	| { readonly kind: "orderedTake" }
 	| { readonly kind: "orderColumn"; readonly column: string }
@@ -3907,6 +3918,10 @@ const checkFaultText = (f: CheckFault): string => {
 			return `a positive integer bound for take, at most ${f.most}`
 		case "channelParam":
 			return `parameter ${f.param} bound to a column: a channel is read as the column its import binds it to`
+		case "patternParam":
+			return `parameter ${f.param} read only as Text.matches' pattern: a pattern parameter is no text and binds to nothing but the call's source`
+		case "patternFlags":
+			return `one flags per pattern parameter ${f.param}: it is read under ${f.first} and under ${f.second}`
 		case "orderedPage":
 			return "an Ordered query for a page: page reads the completed order of an orderBy"
 		case "orderedTake":

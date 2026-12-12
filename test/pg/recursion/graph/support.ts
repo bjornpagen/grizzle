@@ -244,7 +244,7 @@ export const publicCase = (input: {
 	const params: Record<string, GenParam> = {}
 	for (const p of q.value.params) {
 		const value = input.params[p.name]
-		if (value === undefined || p.kind === "relation") {
+		if (value === undefined || p.kind === "relation" || p.kind === "pattern") {
 			throw new Error(`${input.label}: no value for ${p.name}`)
 		}
 		params[p.id] = { kind: "scalar", type: p.type, value }

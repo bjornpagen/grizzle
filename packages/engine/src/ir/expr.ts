@@ -6,6 +6,7 @@ import {
 	sortNonEmpty
 } from "@bjornpagen/grizzle-text/base/nonempty"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
+import type { MatchFlags } from "@bjornpagen/grizzle-text/regex/parse"
 import { compareCodePoints, isAsciiDigit } from "@bjornpagen/grizzle-text/text"
 import { nominal } from "#compiler/core/brand.ts"
 import {
@@ -519,6 +520,20 @@ export type ExprSpecOver<R extends ArgKinds> = { readonly type: ScalarType } & (
 			readonly nonNull: "strict"
 			readonly volatility: Volatility
 			readonly patterns: PatternTable
+	  }
+	| {
+			/**
+			 * Text.matches(text, pattern) over a pattern a call states (Text.patternParam), its operand the parameter's
+			 * placeholder read under `flags`: the read admits the call's source where its parameters are read and binds the ARE
+			 * of its IR, so no value of it is known here and the match proves nothing of its subject.
+			 */
+			readonly kind: "op"
+			readonly form: "callMatch"
+			readonly op: DefinedOp
+			readonly args: ReadonlyArray<R["expr"]>
+			readonly nonNull: "strict"
+			readonly volatility: Volatility
+			readonly flags: MatchFlags
 	  }
 	| {
 			readonly kind: "cast"

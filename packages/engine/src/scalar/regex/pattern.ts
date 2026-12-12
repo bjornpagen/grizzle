@@ -1,4 +1,7 @@
 import { defect } from "@bjornpagen/grizzle-text/base/invariant"
+import type { MatchFlags } from "@bjornpagen/grizzle-text/regex/parse"
+import { builtMark, type Made } from "#compiler/core/phantom.ts"
+import type { PatternTyping } from "#compiler/ir/desc.ts"
 import { admitSpelling, type PatternValue } from "#compiler/ir/pattern.ts"
 import { type TextBytes, unboundedBytes } from "#compiler/ir/scalar.ts"
 import { formBytes, formSource, type LexicalTarget } from "#compiler/scalar/lexical.ts"
@@ -50,3 +53,35 @@ export class Pattern<S extends string = string> {
 		return Object.freeze(new Pattern(source, value.value, formBytes(target)))
 	}
 }
+
+/**
+ * A Text.matches pattern a call states (Text.patternParam): the parameter `name`, whose source the call gives, read
+ * under `flags`, which a read admits where its parameters are read (scalar/regex/admit.ts AdmittedCallPattern) and binds
+ * as the ARE of its IR. It is no term: no scalar operator reads it, and Text.matches reads it as its pattern alone, as
+ * a parameter of the read (ir/desc.ts PatternTyping), so its language is the call's and refines no subject. Its one door
+ * is patternParamOf, so a value is one exactly when that door made it (madePatternParams), never by its shape.
+ */
+export type PatternParam = Made & {
+	readonly name: string
+	readonly flags: MatchFlags
+}
+
+/** Every pattern parameter patternParamOf made. A WeakSet holds nothing alive. */
+const madePatternParams = new WeakSet<object>()
+
+/** The pattern parameter `name` under `flags`. */
+export const patternParamOf = (name: string, flags: MatchFlags): PatternParam => {
+	const made: PatternParam = Object.freeze({ ...builtMark, name, flags })
+	madePatternParams.add(made)
+	return made
+}
+
+/** Whether `value` is a pattern parameter: patternParamOf made it. */
+export const isPatternParam = (value: unknown): value is PatternParam =>
+	typeof value === "object" && value !== null && madePatternParams.has(value)
+
+/** A pattern parameter's type as its reference states it. */
+export const patternParamTyping = (p: PatternParam): PatternTyping => ({
+	kind: "patternParam",
+	flags: p.flags
+})

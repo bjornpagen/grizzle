@@ -199,7 +199,8 @@ export type RegexSpaceMeasure =
 	| { readonly kind: "matchCells"; readonly limit: number; readonly needed: number }
 	| { readonly kind: "anchors"; readonly limit: number; readonly needed: number }
 
-const regexSpaceText = (measure: RegexSpaceMeasure): string => {
+/** What a measure past PostgreSQL's regex compile space says of its pattern, as a clause. */
+export const regexSpaceText = (measure: RegexSpaceMeasure): string => {
 	switch (measure.kind) {
 		case "anchorLoop":
 			return "repeats without bound a body that can match zero-width through an anchor, too large to write as a loop of consuming matches"

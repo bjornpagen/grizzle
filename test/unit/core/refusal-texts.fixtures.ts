@@ -166,6 +166,7 @@ const builderFaultKinds: { readonly [K in BuilderFault["kind"]]: K } = {
 	patternSource: "patternSource",
 	xsdPatternSource: "xsdPatternSource",
 	patternOperand: "patternOperand",
+	patternParam: "patternParam",
 	translateOperands: "translateOperands",
 	translateStrings: "translateStrings",
 	queryOperand: "queryOperand",
@@ -270,6 +271,8 @@ const checkFaultKinds: { readonly [K in CheckFault["kind"]]: K } = {
 	rangeEndpoints: "rangeEndpoints",
 	takeBound: "takeBound",
 	channelParam: "channelParam",
+	patternParam: "patternParam",
+	patternFlags: "patternFlags",
 	orderedPage: "orderedPage",
 	orderedTake: "orderedTake",
 	orderColumn: "orderColumn",
@@ -1775,7 +1778,11 @@ export const refusalTexts: ReadonlyArray<RefusalText> = [
 	{
 		reason: { kind: "malformation", what: { kind: "builder", fault: { kind: "patternOperand" } } },
 		sentence:
-			"a Pattern as matches's pattern, Text.pattern(source), or a text term: a string is no pattern"
+			"a Pattern as matches's pattern, Text.pattern(source), Text.patternParam(name, flags), or a text term: a string is no pattern"
+	},
+	{
+		reason: { kind: "malformation", what: { kind: "builder", fault: { kind: "patternParam" } } },
+		sentence: 'a parameter name and its flags for Text.patternParam: "u", "su", "iu" or "isu"'
 	},
 	{
 		reason: {
@@ -3238,6 +3245,21 @@ export const refusalTexts: ReadonlyArray<RefusalText> = [
 		},
 		sentence:
 			"parameter p bound to a column: a channel is read as the column its import binds it to"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "check", fault: { kind: "patternParam", param: "p" } }
+		},
+		sentence:
+			"parameter p read only as Text.matches' pattern: a pattern parameter is no text and binds to nothing but the call's source"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "check", fault: { kind: "patternFlags", param: "p", first: "u", second: "iu" } }
+		},
+		sentence: "one flags per pattern parameter p: it is read under u and under iu"
 	},
 	{
 		reason: { kind: "malformation", what: { kind: "check", fault: { kind: "orderedPage" } } },

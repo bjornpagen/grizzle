@@ -1,7 +1,7 @@
 import { sameOrder } from "@bjornpagen/grizzle-text/base/array"
 import type * as Result from "@bjornpagen/grizzle-text/base/result"
 import type { TextBounds } from "@bjornpagen/grizzle-text/regex/dfa"
-import type { Patterns } from "@bjornpagen/grizzle-text/regex/parse"
+import { matchFlagsRoster, type Patterns } from "@bjornpagen/grizzle-text/regex/parse"
 import { floatSpecialNames, presentationTag } from "#compiler/core/canonical.ts"
 import { isSha256Text } from "#compiler/core/digest.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
@@ -962,6 +962,14 @@ const statedExprShape: S.Shape<StatedExpr> = S.tagged<StatedExpr>()("kind", {
 				patterns: S.nonEmptyArray(patternValueShape)
 			}),
 			(e) => ({ ...e, op: definedOp(e.op), patterns: patternTableOf(e.patterns) })
+		),
+		callMatch: S.normalized(
+			S.struct({
+				...common(S.array(exprIdShape), strict),
+				op: opIdShape,
+				flags: S.literalsShape(matchFlagsRoster)
+			}),
+			(e) => ({ ...e, op: definedOp(e.op) })
 		)
 	}),
 	cast: S.tagged<CaseFields<StatedExprOf<"cast">>>()("form", {

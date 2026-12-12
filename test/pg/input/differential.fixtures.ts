@@ -214,6 +214,11 @@ export const judgedType = (template: OracleTemplate, lookup: Lookup) => {
 	if (decl.kind === "scalar") {
 		return decl.type
 	}
+	if (decl.kind !== "relation") {
+		throw new Error(
+			`the lookup ${lookup.label}'s parameter ${lookup.param} is a scalar or a relation`
+		)
+	}
 	const field = Option.getOrUndefined(Arr.findFirst(decl.heading, (c) => c.name === "tag"))
 	if (field === undefined) {
 		throw new Error("the relation parameter carries a tag")

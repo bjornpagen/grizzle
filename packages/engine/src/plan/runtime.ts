@@ -28,10 +28,13 @@ export {
 	carrierSpecOf,
 	countParam,
 	paramEncoder,
+	patternEncoder,
 	scalarCodec,
 	textParam
 } from "#compiler/codec/scalar.ts"
 export { nominal } from "#compiler/core/brand.ts"
+export { type PatternRefusal, patternRefusalText } from "#compiler/ir/pattern.ts"
+export { AdmittedCallPattern } from "#compiler/scalar/regex/admit.ts"
 export { mintOf } from "#compiler/core/builder.ts"
 export { canonicalEquals } from "#compiler/core/canonical.ts"
 export { outputTextOf, rowCell, rowText } from "#compiler/core/decoder.ts"

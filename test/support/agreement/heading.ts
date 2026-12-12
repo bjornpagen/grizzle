@@ -246,6 +246,9 @@ const paramEntry = (p: ParamDecl): string => {
 		)
 		return `ReadonlyArray<${row}> | Stream.Stream<${row}>`
 	}
+	if (p.kind === "pattern") {
+		return "string"
+	}
 	const sql = jsonText(carrierSql[p.type.carrier])
 	const host = branded(p.type, carrierHost(p.type))
 	const domain = paramDomain(p.type)

@@ -12,7 +12,7 @@ import {
 	type Steered
 } from "@bjornpagen/testing/gen"
 import { Array as Arr, Option, Record as Rec } from "effect"
-import { baseOf, sameScalarType, type ScalarType } from "#compiler/ir/scalar.ts"
+import { baseOf, sameScalarType, type ScalarType, wildcardText } from "#compiler/ir/scalar.ts"
 import {
 	closedId,
 	Numeric,
@@ -29,7 +29,6 @@ import { str } from "#compiler/public/text.ts"
 import { queryOver, type QueryValue, varsOver } from "#compiler/query/build/query.ts"
 import type { FinishedValue, RuleValue } from "#compiler/query/build/rule.ts"
 import { computeCore } from "#compiler/scalar/compute/builders.ts"
-import { wildcardText } from "#compiler/scalar/compute/types.ts"
 import { checking } from "#test/support/policy.ts"
 
 /**

@@ -13,8 +13,7 @@ import {
 	steeredAtList
 } from "@bjornpagen/testing/gen"
 import { lsw, WILD_KINDS, type WildKind } from "@bjornpagen/testing/lsw"
-import { regex } from "arkregex"
-import { Array as Arr, Option, Result, String as Str } from "effect"
+import { Array as Arr, Option, String as Str } from "effect"
 import { nonStringWildKinds } from "#test/support/unit/values/support.ts"
 
 export const parse = (source: string, flags: RegexFlags) => parsePattern(source, flags)
@@ -26,13 +25,6 @@ export const failure = (source: string, flags: RegexFlags) => {
 	}
 	return result.error
 }
-
-/** Whether ECMAScript compiles the source as a pattern of the u flag, whose unicode flag its RegExp then carries. */
-export const jsValid = (source: string): boolean =>
-	Result.getOrElse(
-		Result.try(() => regex.as(source, "u").unicode),
-		() => false
-	)
 
 /**
  * A construct outside the admitted fragment, planted with the context it needs: valid ECMAScript `lead`, the construct

@@ -1,6 +1,7 @@
 import { defined } from "@bjornpagen/grizzle-text/base/invariant"
 import { mapNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
+import { isMatchFlags } from "@bjornpagen/grizzle-text/regex/parse"
 import { replaceMap } from "@bjornpagen/grizzle-text/text"
 import { nominal } from "#compiler/core/brand.ts"
 import { orThrow } from "#compiler/core/canonical.ts"
@@ -46,7 +47,8 @@ import {
 	rosterOf,
 	typeLabel,
 	isRangeCarrier,
-	unboundedBytes
+	unboundedBytes,
+	wildcardText
 } from "#compiler/ir/scalar.ts"
 import {
 	isTextSearchWeight,
@@ -99,7 +101,6 @@ import {
 	termOf,
 	typedTermOf
 } from "#compiler/scalar/compute/term.ts"
-import { wildcardText } from "#compiler/scalar/compute/types.ts"
 import {
 	adoptedType,
 	type ConstantGuard,
@@ -117,7 +118,13 @@ import { admitMintKey } from "#compiler/scalar/domain.ts"
 import { literalDescFor } from "#compiler/scalar/literal.ts"
 import { plainType } from "#compiler/scalar/native.ts"
 import { admitMatch, matchRefusalAt } from "#compiler/scalar/regex/admit.ts"
-import { Pattern } from "#compiler/scalar/regex/pattern.ts"
+import {
+	isPatternParam,
+	Pattern,
+	type PatternParam,
+	patternParamOf,
+	patternParamTyping
+} from "#compiler/scalar/regex/pattern.ts"
 import {
 	carrierSql,
 	type Described,
@@ -437,6 +444,20 @@ class Call {
 	): { readonly real: OpenExpr; readonly ph: ExprDesc } {
 		const literal: LiteralExpr = { kind: "literal", value }
 		return { real: literal, ph: this.placeholder(anchor) }
+	}
+
+	/**
+	 * A Text.matches pattern a call states opposite a text term of `anchor`: the parameter's reference, typed by its flags
+	 * (ir/desc.ts PatternTyping), which a match alone reads, so its placeholder is a text of anchor's, as a Pattern's is.
+	 */
+	patternParam(
+		value: PatternParam,
+		anchor: ScalarType
+	): { readonly real: OpenExpr; readonly ph: ExprDesc } {
+		return {
+			real: { kind: "param", name: value.name, type: patternParamTyping(value) },
+			ph: this.placeholder(anchor)
+		}
 	}
 
 	field(value: unknown, what: string): DescribedField {
@@ -893,6 +914,15 @@ const within = (subject: unknown, low: unknown, high: unknown): GuardParts => {
  * space is refused where it is written, and every match over the pattern reads its admission; a source no text matches
  * is the empty language, whose match holds of no text.
  */
+/**
+ * Text.patternParam(name, flags): a Text.matches pattern the call states (scalar/regex/pattern.ts PatternParam), its
+ * name a parameter's and its flags one of a match's, "u", "su", "iu" or "isu", else refused where it is written.
+ */
+const patternParam = (name: unknown, flags: unknown): PatternParam =>
+	typeof name === "string" && name.length > 0 && isMatchFlags(flags)
+		? patternParamOf(name, flags)
+		: malformed(captureLoc(spelling.patternParam, []), { kind: "patternParam" })
+
 const admittedPattern = <S extends string>(source: S): Pattern<S> => {
 	refuseNonString(source)
 	const admission = admitMatch(source)
@@ -1008,7 +1038,9 @@ const matches = (subject: unknown, pattern: unknown): GuardParts => {
 					guard: { kind: "matches", pattern: pattern.value, bytes: pattern.bytes }
 				}
 			}
-		: { operand: call.operand(pattern, s.type, "term"), guardTest: { kind: "tests" } }
+		: isPatternParam(pattern)
+			? { operand: call.patternParam(pattern, s.type), guardTest: { kind: "tests" } }
+			: { operand: call.operand(pattern, s.type, "term"), guardTest: { kind: "tests" } }
 	/** The pattern's fault where the subject has none of its own: a subject of no text is the first fault, typing's. */
 	const fault =
 		baseOf(s.type).carrier === "text" ? patternFault(read.operand.real, call.loc) : undefined
@@ -1769,6 +1801,7 @@ export const compute = Object.freeze({
 	sha256: (x: unknown) => plain(checks.sha256(x, []), "sha256"),
 	floatBits: <S extends FloatSql>(x: OfSql<S>) => plain(checks.floatBits(x, []), "int8"),
 	pattern: admittedPattern,
+	patternParam,
 	xsdPattern: xsdAdmittedPattern,
 	matches: <T, S extends SqlTag>(subject: TermCarrier<T, S>, pattern: unknown) =>
 		guardValue(checks.matches(subject, pattern), subject),
@@ -1947,6 +1980,7 @@ export const computeCore = Object.freeze({
 		typeof source === "string"
 			? admittedPattern(source)
 			: malformed(captureLoc(spelling.pattern, []), { kind: "patternSource" }),
+	patternParam,
 	xsdPattern: xsdAdmittedPattern,
 	matches: (subject: unknown, pattern: unknown) => guardBy(checks.matches(subject, pattern)),
 	cosineDistance: (a: unknown, b: unknown) => plainBy(checks.cosineDistance(a, b)),

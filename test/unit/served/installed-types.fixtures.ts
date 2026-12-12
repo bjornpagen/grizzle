@@ -266,8 +266,17 @@ const domainsOf = (type: ScalarType): ReadonlyArray<string> => {
 }
 
 /** The types of the columns a parameter binds: a relation's heading's, a scalar's or a clock reading's one. */
-const paramTypes = (param: ParamDecl): ReadonlyArray<ScalarType> =>
-	param.kind === "relation" ? Arr.map(param.heading, (c) => c.type) : [param.type]
+const paramTypes = (param: ParamDecl): ReadonlyArray<ScalarType> => {
+	switch (param.kind) {
+		case "relation":
+			return Arr.map(param.heading, (c) => c.type)
+		case "pattern":
+			return []
+		case "scalar":
+		case "clock":
+			return [param.type]
+	}
+}
 
 /** The parameter types a set of declarations casts to, in installed terms: pattern domains and outside domains. */
 interface Needed {

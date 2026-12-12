@@ -253,6 +253,7 @@ const readsOf = (program: CompiledWrite): ReadonlyArray<Read> =>
 		Arr.flatMap(placement.sql.params, (param): ReadonlyArray<Read> => {
 			switch (param.kind) {
 				case "scalar":
+				case "pattern":
 				case "relation":
 				case "admission":
 				case "lock":

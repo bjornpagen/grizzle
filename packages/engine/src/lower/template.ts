@@ -5,7 +5,7 @@ import { grizzleFieldName } from "#compiler/core/field-name.ts"
 import type { Codebook } from "#compiler/ir/codes.ts"
 import type { StatementSpec } from "#compiler/ir/products.ts"
 import type { Heading } from "#compiler/ir/rel.ts"
-import { baseOf } from "#compiler/ir/scalar.ts"
+import { baseOf, wildcardText } from "#compiler/ir/scalar.ts"
 import { orderOver } from "#compiler/lower/conservative/take/order.ts"
 import type { ConservativeParamSlot, ProgramDelivery } from "#compiler/lower/conservative/types.ts"
 import {
@@ -34,7 +34,6 @@ import {
 	statementOutput,
 	type StatementRoots
 } from "#compiler/runtime/lower/tree.ts"
-import { wildcardText } from "#compiler/scalar/compute/types.ts"
 import type {
 	Expr,
 	OperandBody,

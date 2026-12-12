@@ -93,7 +93,7 @@ import {
 	type NativeColumn,
 	type RelationInfo
 } from "#compiler/ir/law.ts"
-import type { LogicalQuery, ParamDecl } from "#compiler/ir/products.ts"
+import type { LogicalQuery, ParamDecl, WriteParamDecl } from "#compiler/ir/products.ts"
 import type { DeltaSide, Heading, HeadingColumn, RelNode, ValidDag } from "#compiler/ir/rel.ts"
 import { sameScalarType } from "#compiler/ir/scalar.ts"
 import { reservedSlot } from "#compiler/ir/slots.ts"
@@ -888,8 +888,8 @@ export interface WriteFrontend extends WriteQueries {
 	readonly views: ViewEvidence
 	/** The relations the ChangeSet writes, in code point order. */
 	readonly written: ReadonlyArray<WrittenRelation>
-	/** The parameters the members and read-backs declare, merged by name. */
-	readonly params: ReadonlyArray<ParamDecl>
+	/** The parameters the members and read-backs declare, merged by name, no pattern parameter among them. */
+	readonly params: ReadonlyArray<WriteParamDecl>
 	/** The parameters ChangeSet.bind closed. */
 	readonly bindings: ReadonlyArray<string>
 	/** The enumerated slots, by stratum and relation in code point order. */
@@ -1234,7 +1234,14 @@ const familyWriteAt = (
 	}
 }
 
-const merge = (params: Map<string, ParamDecl>, decl: ParamDecl, loc: SourceLoc): void => {
+const merge = (params: Map<string, WriteParamDecl>, decl: ParamDecl, loc: SourceLoc): void => {
+	if (decl.kind === "pattern") {
+		refuse(
+			"UnsupportedOperation",
+			loc,
+			`a ChangeSet that declares no pattern parameter: ${decl.name} is a Text.patternParam, which only a read takes`
+		)
+	}
 	const prior = params.get(decl.name)
 	if (prior === undefined) {
 		params.set(decl.name, decl)
@@ -1367,7 +1374,7 @@ const compile = (
 	/** Its members' navigation, each query they read navigated once for the ChangeSet (analysis/theory/navigate.ts). */
 	const navigation = new Navigation(laws.theory.regionFacts)
 	const merger = new QueryMerger(session)
-	const params = new Map<string, ParamDecl>()
+	const params = new Map<string, WriteParamDecl>()
 	/** Each stratum's write members of facts, an insert's computed rows an array of their slot, their record read
 	 * apart (`strataComputed`). */
 	const strataWrites = desc.strata.map((stratum) =>

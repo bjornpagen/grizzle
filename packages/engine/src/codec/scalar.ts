@@ -26,6 +26,7 @@ import {
 	type ScalarType,
 	type VariantInfo
 } from "#compiler/ir/scalar.ts"
+import { AdmittedCallPattern } from "#compiler/scalar/regex/admit.ts"
 import {
 	admitHandles,
 	admitSubsetHandle,
@@ -360,6 +361,16 @@ export const paramEncoder = (type: ScalarType, slot: string, codes: Codebook): E
 	}
 	return encoder
 }
+
+/**
+ * A pattern parameter's encoder (Text.patternParam): the ARE of the source its read admitted where the call's
+ * parameters were read (scalar/regex/admit.ts AdmittedCallPattern), as text. The read's boundary hands its placeholder
+ * nothing else (packages/grizzle adapter/reader/params.ts hostParams), so any other value is a defect.
+ */
+export const patternEncoder: Encoder = (value) =>
+	AdmittedCallPattern.is(value)
+		? Result.ok(paramText(value.are))
+		: defect("a pattern parameter's value its read admitted where the call's parameters were read")
 
 /**
  * One step of a value's result text (lower/delivery.ts resultCast): a cast to the built-in type numeric or text, or

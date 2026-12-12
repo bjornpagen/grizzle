@@ -3,6 +3,7 @@ import { grizzleFieldName } from "#compiler/core/field-name.ts"
 import type { QueryDesc } from "#compiler/ir/desc.ts"
 import type { StatementSpec } from "#compiler/ir/products.ts"
 import type { Heading } from "#compiler/ir/rel.ts"
+import { wildcardText } from "#compiler/ir/scalar.ts"
 import type {
 	DeclaredParamSlot,
 	ProgramDelivery,
@@ -19,7 +20,6 @@ import type {
 	WholeStep,
 	WriteStep
 } from "#compiler/runtime/write/steps.ts"
-import { wildcardText } from "#compiler/scalar/compute/types.ts"
 import { plainType } from "#compiler/scalar/native.ts"
 import type { Dml, Select, SqlStatement } from "#compiler/sql/ast.ts"
 import { emitSelect, emitText, type Emitting } from "#compiler/sql/emit.ts"

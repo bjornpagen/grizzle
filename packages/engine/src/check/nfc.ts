@@ -507,7 +507,8 @@ const meet = (a: TextShape, b: TextShape): TextShape =>
  * What a cond's predicate establishes of the texts it matches where it holds (a Logic.when of Text.matches lowers so,
  * its parameter its subject restated): each text subject of a Text.matches the predicate is, or a conjunct of it is, met
  * with its pattern's shape (patternShape), by the value the subject computes (ir/expr.ts ExprValues), which its every
- * restatement in the branch computes too; nothing for any other predicate.
+ * restatement in the branch computes too; nothing for a match of a pattern a call states, whose values no text
+ * analysis knows, nor for any other predicate.
  */
 const matchedShapes = (
 	predicate: ScalarExpr,
@@ -515,7 +516,7 @@ const matchedShapes = (
 	patterns: PatternAutomata,
 	values: ExprValues
 ): ReadonlyMap<ExprValue, TextShape> => {
-	if (predicate.kind !== "op") {
+	if (predicate.kind !== "op" || predicate.form === "callMatch") {
 		return new Map()
 	}
 	if (predicate.form === "match") {

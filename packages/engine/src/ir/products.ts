@@ -1,5 +1,6 @@
 import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import type * as Result from "@bjornpagen/grizzle-text/base/result"
+import type { MatchFlags } from "@bjornpagen/grizzle-text/regex/parse"
 import type { InputKey } from "#compiler/core/certificate.ts"
 
 /** The rows of a filled input as core states them (core/certificate.ts InputKey `filled`), which FilledRows is. */
@@ -26,7 +27,7 @@ import type { SchemaDesc } from "#compiler/ir/desc.ts"
 import type { TemplateContext } from "#compiler/ir/evidence.ts"
 import type { FamilyKey, LawIndexRequest, NormalizedLaw } from "#compiler/ir/law.ts"
 import type { Heading, RootedDag, ValidDag } from "#compiler/ir/rel.ts"
-import type { ScalarType } from "#compiler/ir/scalar.ts"
+import { type ScalarType, wildcardText } from "#compiler/ir/scalar.ts"
 import type { StratumAt } from "#compiler/ir/stratum.ts"
 import type { Comment, EmittedText, ManifestAlterRole, RoleSetting } from "#compiler/sql/ast.ts"
 import type { CarrierName } from "#compiler/sql/naming.ts"
@@ -256,37 +257,64 @@ export interface CheckedTheory {
 }
 
 /**
- * A declared parameter: a relation parameter of a heading, a scalar parameter of a type, or a scalar parameter of an
- * int8 type its served member binds to the database's clock, read in `unit` (ir/clock.ts ClockBinding), whose
+ * A declared parameter: a relation parameter of a heading, a scalar parameter of a type, a pattern parameter of its
+ * flags (Text.patternParam), whose source a call states and the read admits where its parameters are read, bound as the
+ * ARE of its admitted IR, or a scalar parameter of an int8 type its served member binds to the database's clock, read in `unit` (ir/clock.ts ClockBinding), whose
  * placeholder the lowering prints as the reading itself, so no call supplies it.
  */
 export type ParamDecl = { readonly id: ParamId; readonly name: string } & (
 	| { readonly kind: "relation"; readonly heading: Heading }
 	| { readonly kind: "scalar"; readonly type: ScalarType }
+	| { readonly kind: "pattern"; readonly flags: MatchFlags }
 	| { readonly kind: "clock"; readonly type: Int8Type; readonly unit: ClockUnit }
 )
 export type RelationParamDecl = Extract<ParamDecl, { readonly kind: "relation" }>
 
 /** A scalar parameter: one a call supplies, or one its served member binds to the database's clock. */
-export type ScalarParamDecl = Exclude<ParamDecl, { readonly kind: "relation" }>
+export type ScalarParamDecl = Extract<ParamDecl, { readonly kind: "scalar" | "clock" }>
 
-/** A parameter a call supplies: a relation or a scalar parameter, never one its member binds to the clock. */
+/** A parameter a call supplies: a relation, a scalar or a pattern parameter, never one its member binds to the clock. */
 export type CallerParamDecl = Exclude<ParamDecl, { readonly kind: "clock" }>
+
+/** A parameter a call supplies whose value is bound as the call states it: a relation or a scalar parameter. */
+export type ValueParamDecl = Extract<ParamDecl, { readonly kind: "relation" | "scalar" }>
+
+/**
+ * A parameter a ChangeSet declares: any but a pattern parameter, which only a read takes (write/frontend/compile.ts
+ * refuses one where its members' declarations merge).
+ */
+export type WriteParamDecl = Exclude<ParamDecl, { readonly kind: "pattern" }>
 
 /** A parameter its served member binds to the database's clock. */
 export type ClockParamDecl = Extract<ParamDecl, { readonly kind: "clock" }>
 
+/** Whether a parameter is one a call supplies (CallerParamDecl): every one but one its member binds to the clock. */
+const supplied = <P extends ParamDecl>(p: P): p is Exclude<P, ClockParamDecl> => p.kind !== "clock"
+
 /** The parameters of `params` a call supplies (CallerParamDecl), in their order. */
-export const callerParams = (params: ReadonlyArray<ParamDecl>): ReadonlyArray<CallerParamDecl> =>
-	params.flatMap((p) => (p.kind === "clock" ? [] : [p]))
+export const callerParams = <P extends ParamDecl>(
+	params: ReadonlyArray<P>
+): ReadonlyArray<Exclude<P, ClockParamDecl>> => params.filter(supplied)
 
 /** The parameters of `params` their member binds to the database's clock (ClockParamDecl), in their order. */
 export const clockedParams = (params: ReadonlyArray<ParamDecl>): ReadonlyArray<ClockParamDecl> =>
 	params.flatMap((p) => (p.kind === "clock" ? [p] : []))
 
-/** The columns a parameter binds: a relation parameter's heading, a scalar parameter's one column, named by it. */
-export const paramColumns = (p: ParamDecl): Heading =>
-	p.kind === "relation" ? p.heading : [{ name: grizzleFieldName(p.name), type: p.type }]
+/**
+ * The columns a parameter binds: a relation parameter's heading, a scalar parameter's one column, named by it, a pattern
+ * parameter's its ARE's, a text of no refinement.
+ */
+export const paramColumns = (p: ParamDecl): Heading => {
+	switch (p.kind) {
+		case "relation":
+			return p.heading
+		case "pattern":
+			return [{ name: grizzleFieldName(p.name), type: wildcardText }]
+		case "scalar":
+		case "clock":
+			return [{ name: grizzleFieldName(p.name), type: p.type }]
+	}
+}
 
 /**
  * The scoped relational and scalar DAG with exact headings and binding semantics, its root first among its DAG's roots.

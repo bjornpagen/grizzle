@@ -9,7 +9,7 @@ import {
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { TupleMap } from "@bjornpagen/grizzle-text/base/tuple-map"
 import type { WellFormedText } from "@bjornpagen/grizzle-text/decode"
-import type { Patterns } from "@bjornpagen/grizzle-text/regex/parse"
+import type { MatchFlags, Patterns } from "@bjornpagen/grizzle-text/regex/parse"
 import { compareCodePoints } from "@bjornpagen/grizzle-text/text"
 import { allenMaskMax } from "#compiler/core/allen.ts"
 import { nominal } from "#compiler/core/brand.ts"
@@ -437,8 +437,25 @@ export interface ParamsAs<P extends object, T = FieldDesc> extends Refs {
 	readonly nested: ParamsAs<P, T>
 }
 
+/**
+ * A pattern parameter's type (Text.patternParam): the flags its source is read under, a source a call states, which the
+ * read admits where its parameters are read (scalar/regex/admit.ts admitCallPattern), so it is no scalar of any type and
+ * no term reads it but a match's pattern.
+ */
+export interface PatternTyping {
+	readonly kind: "patternParam"
+	readonly flags: MatchFlags
+}
+
+/** Whether a parameter reference's type is a pattern parameter's (PatternTyping), whatever references state types. */
+export const isPatternTyping = (type: unknown): type is PatternTyping =>
+	isRecord(type) && type["kind"] === "patternParam"
+
+/** What a parameter an author writes states of its type: a field descriptor, or a pattern's flags. */
+export type ParamDescriptor = FieldDesc | PatternTyping
+
 /** A Description's references: every reference spelled canonically, a parameter by its name. */
-export type Spelled = ParamsAs<{ readonly name: string }>
+export type Spelled = ParamsAs<{ readonly name: string }, ParamDescriptor>
 
 /**
  * A parameter of an imported query that grizzle writes itself, typed by the column its import's bind map binds it to
@@ -451,8 +468,8 @@ export interface Channel {
 	readonly kind: "channel"
 }
 
-/** What a scalar parameter reference states of its type: a declared field descriptor, or a channel. */
-export type ParamTyping = FieldDesc | Channel
+/** What a scalar parameter reference states of its type: a declared field descriptor or a pattern's flags, or a channel. */
+export type ParamTyping = ParamDescriptor | Channel
 
 /**
  * The references of a Description grizzle writes itself, a rule's query over a derived relation's definition
@@ -3336,7 +3353,7 @@ export const renameQueryParams = (q: QueryDesc, rename: ReadonlyMap<string, stri
  */
 export const rowsParamNames = (rows: RowsDesc): ReadonlySet<string> => {
 	const names = new Set<string>()
-	new ParamReads<FieldDesc>((name) => names.add(name)).bindMap(rows.bind)
+	new ParamReads<ParamDescriptor>((name) => names.add(name)).bindMap(rows.bind)
 	return names
 }
 
@@ -3438,7 +3455,7 @@ export const identityQuery = (
  * a query several imports share stays one value, by which a compile's checks key the imports (check/checker.ts
  * importedKey).
  */
-const unwalkedImports: ImportedWalks<Spelled["param"], FieldDesc> = {
+const unwalkedImports: ImportedWalks<Spelled["param"], ParamDescriptor> = {
 	get: (q) => q,
 	set: () => undefined
 }
@@ -3452,7 +3469,7 @@ const unwalkedImports: ImportedWalks<Spelled["param"], FieldDesc> = {
  * parameter it bound (write/changeset/value.ts bindRows), and the canonical naming of metis's composed programs copied
  * their members' graphs at every union and sequence, millions of frozen parts digested as its modules loaded.
  */
-class SharingWalk extends ParamWalk<Spelled["param"], FieldDesc> {
+class SharingWalk extends ParamWalk<Spelled["param"], ParamDescriptor> {
 	constructor(spelling: ParamSpelling<Spelled["param"]>) {
 		super(spelling, unwalkedImports)
 	}
@@ -3539,7 +3556,7 @@ export const bindRelationParams = (
  * A walk that reads a query's own parameters with what each use states of it (passedThrough): a scalar parameter's
  * declared type, a relation parameter as one, and a take bound to a parameter, whose type no use declares.
  */
-class ParamUses extends ParamWalk<Spelled["param"], FieldDesc> {
+class ParamUses extends ParamWalk<Spelled["param"], ParamDescriptor> {
 	/** Each parameter's first use, as the term that passes it through. */
 	readonly terms = new Map<string, BindTermDesc>()
 	/** The parameters a take is bound to. */
@@ -3586,7 +3603,7 @@ class ParamUses extends ParamWalk<Spelled["param"], FieldDesc> {
  * A walk that reads the parameters a query's own namespace uses as scalars: a parameter term, and a take bound to a
  * parameter (scalarParamNames).
  */
-class ScalarUses extends ParamWalk<Spelled["param"], FieldDesc> {
+class ScalarUses extends ParamWalk<Spelled["param"], ParamDescriptor> {
 	readonly names = new Set<string>()
 
 	constructor() {

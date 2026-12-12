@@ -14,7 +14,7 @@ import type { Advice } from "#compiler/core/advice.ts"
 import { type Prepared, prepared } from "#compiler/core/prepared.ts"
 import type { Codebook } from "#compiler/ir/codes.ts"
 import type { NeededInput } from "#compiler/ir/needs.ts"
-import type { CallerParamDecl, WriteSlot } from "#compiler/ir/products.ts"
+import type { ValueParamDecl, WriteSlot } from "#compiler/ir/products.ts"
 import type { ClosedTable } from "#compiler/ir/rel.ts"
 import type { LockRank, ServedSlot, WriteParamSlot } from "#compiler/lower/conservative/types.ts"
 import { writeSlotOf } from "#compiler/runtime/lower/slots.ts"
@@ -141,7 +141,7 @@ export type NothingRecorded =
  * body holds no statement kind that does (sql/ast.ts PlStatement), so no call of it writes the catalog.
  */
 export interface ServedWrite {
-	readonly params: ReadonlyArray<CallerParamDecl>
+	readonly params: ReadonlyArray<ValueParamDecl>
 	readonly binding: Binding
 	readonly immediate: WriteImmediate
 	/** What a loader's call runs first (WriteCounts). */
@@ -240,7 +240,7 @@ export type FlightStatement =
  * under, its statements with their encoders, and what reads its rows.
  */
 export interface FlightWrite {
-	readonly params: ReadonlyArray<CallerParamDecl>
+	readonly params: ReadonlyArray<ValueParamDecl>
 	/** How one call holds the server's lock table (CallLocks). */
 	readonly locks: CallLocks
 	readonly binding: Binding

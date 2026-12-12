@@ -8,7 +8,7 @@ import {
 	type NonEmptyReadonlyArray
 } from "@bjornpagen/grizzle-text/base/nonempty"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
-import type { Patterns, PatternSource } from "@bjornpagen/grizzle-text/regex/parse"
+import type { MatchFlags, Patterns, PatternSource } from "@bjornpagen/grizzle-text/regex/parse"
 import { asciiFold, unicodeLower } from "@bjornpagen/grizzle-text/text"
 import { utf8Length } from "@bjornpagen/grizzle-text/utf8"
 import {
@@ -46,6 +46,7 @@ import {
 	type FunctionDesc,
 	functionTypeLabel,
 	type GuardDesc,
+	isPatternTyping,
 	type LiteralDesc,
 	type Located,
 	literalPattern,
@@ -104,7 +105,8 @@ import {
 	wildcardPattern,
 	withinOctets,
 	capabilitiesOf,
-	closedHandles
+	closedHandles,
+	wildcardText
 } from "#compiler/ir/scalar.ts"
 import {
 	isTextSearchConfiguration,
@@ -186,7 +188,6 @@ import {
 	sameCarrier,
 	sameTextOf,
 	wideningOf,
-	wildcardText,
 	withoutRangeWidth
 } from "#compiler/scalar/compute/types.ts"
 import { castSpelling } from "#compiler/scalar/domain.ts"
@@ -328,6 +329,15 @@ export type LowerParams<R extends Refs> =
 				{ readonly spec: ExprSpec; readonly type: ScalarType; readonly reading: ParamReading },
 				CompileError
 			>
+			/**
+			 * A pattern parameter read as a match's pattern under `flags` (ir/desc.ts PatternTyping): its placeholder's spec, a
+			 * text, the ARE the read binds.
+			 */
+			readonly pattern: (
+				param: ParamRef<R>,
+				flags: MatchFlags,
+				loc: SourceLoc
+			) => Result.Result<ExprSpec, CompileError>
 	  }
 
 export const noParams: { readonly kind: "none" } = Object.freeze({ kind: "none" })
@@ -424,6 +434,11 @@ type PatternPart<R extends Refs> =
 			readonly branches: ReadonlyArray<"onTrue" | "onFalse">
 	  }
 	| {
+			readonly kind: "call"
+			readonly flags: MatchFlags
+			readonly branches: ReadonlyArray<"onTrue" | "onFalse">
+	  }
+	| {
 			readonly kind: "other"
 			readonly desc: ExprDesc<Located, R>
 			readonly branches: ReadonlyArray<"onTrue" | "onFalse">
@@ -450,11 +465,14 @@ const partsUnder = <R extends Refs>(
 			]
 		case "guarded":
 			return partsUnder(desc.arg, branches)
+		case "param":
+			return isPatternTyping(desc.type)
+				? [{ kind: "call", flags: desc.type.flags, branches }]
+				: [{ kind: "other", desc, branches }]
 		case "var":
 		case "field":
 		case "value":
 		case "parent":
-		case "param":
 		case "compute":
 		case "cast":
 		case "base":
@@ -735,6 +753,7 @@ export type PatternRead =
 			readonly field: string
 			readonly at: SourceLoc
 	  }
+	| { readonly kind: "call"; readonly flags: MatchFlags; readonly at: SourceLoc }
 	| { readonly kind: "other"; readonly what: ExprDesc["kind"]; readonly at: SourceLoc }
 
 /**
@@ -1967,6 +1986,8 @@ const patternRead = <R extends Refs>(part: PatternPart<R>, at: SourceLoc): Patte
 		}
 		case "closedAt":
 			return { kind: "closedAt", relation: part.desc.relation, field: part.desc.field, at }
+		case "call":
+			return { kind: "call", flags: part.flags, at }
 		case "other":
 			return { kind: "other", what: part.desc.kind, at }
 	}
@@ -2399,6 +2420,20 @@ class Typing<R extends Refs> {
 		const { spec, type, reading } = unwrap(params.lower(param, at))
 		const node = this.record({ kind: "stated", spec: leafSpec(spec) })
 		return this.settle(node, type, spec.type, readingProof(type, reading), [])
+	}
+
+	/**
+	 * A pattern parameter as a match's pattern (Text.patternParam): its placeholder, a text of no refinement, the ARE of
+	 * the source the call states, which the read admits where its parameters are read.
+	 */
+	patternParam(param: ParamRef<R>, flags: MatchFlags, at: SourceLoc): Typed {
+		const params = this.env.params
+		if (params.kind === "none") {
+			throw new Refusal(ruleRefused(at, "a schema predicate reads no parameter"))
+		}
+		const spec = unwrap(params.pattern(param, flags, at))
+		const node = this.record({ kind: "stated", spec: leafSpec(spec) })
+		return this.settle(node, wildcardText, spec.type, undefined, [])
 	}
 
 	/**
@@ -3075,6 +3110,9 @@ class Typing<R extends Refs> {
 			desc.kind === "literal" && desc.type === undefined ? literalPattern(desc.value) : undefined
 		if (value !== undefined) {
 			return this.literalNode({ kind: "pattern", value }, wildcardText, undefined)
+		}
+		if (desc.kind === "param" && isPatternTyping(desc.type)) {
+			return this.patternParam(desc, desc.type.flags, here)
 		}
 		if (desc.kind !== "cond") {
 			return this.textValue("matches", this.operand(desc, subject.nominal, "operand", here), at)

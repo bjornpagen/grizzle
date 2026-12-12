@@ -29,8 +29,13 @@ import { element, finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
 import { guarantees, refinedConstants, refinement } from "#compiler/check/refinement/index.ts"
-import { numericBoundOf, numericTypmodOf, sameScalarType } from "#compiler/ir/scalar.ts"
-import { sameTextOf, wildcardText } from "#compiler/scalar/compute/types.ts"
+import {
+	numericBoundOf,
+	numericTypmodOf,
+	sameScalarType,
+	wildcardText
+} from "#compiler/ir/scalar.ts"
+import { sameTextOf } from "#compiler/scalar/compute/types.ts"
 import { CompilePatterns } from "#compiler/scalar/regex/patterns.ts"
 import { refused, succeeded } from "#test/support/assert.ts"
 import { checkAuthored, checking, checkOptions } from "#test/support/policy.ts"

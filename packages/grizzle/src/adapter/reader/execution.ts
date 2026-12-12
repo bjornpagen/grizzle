@@ -163,6 +163,7 @@ export const readBinding = (
 ): Result.Result<Param, InputTooLarge> => {
 	switch (slot.kind) {
 		case "scalar":
+		case "pattern":
 			return Result.succeed(scalarInput(inputs, slot.param))
 		case "relation":
 			return declaredInput(inputs.relations, slot.param).array(slot.columns, partIndex(slot.part))

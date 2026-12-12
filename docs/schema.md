@@ -234,8 +234,10 @@ PostgreSQL's `format_type` does, the names in the table's PostgreSQL column.
   its field, before any SQL. An attachment whose rows hold a bytea field is a statement of its own, so one under rows
   that read `.approximateNearest` is refused: query the nearest rows, then attach to their keys in a second query.
 - **Patterns.** A `str.regex` pattern has flags `"u"` (the default) or `"su"`. The syntax is JavaScript's under
-  `u`, cut to what PostgreSQL matches the same way: characters and escapes, classes and ranges, `\d`, `\w` and their
-  complements, `.`, groups, `|`, `^` and `$` for the start and end of the whole text, and greedy `?`, `*`, `+` and
+  `u`, cut to what PostgreSQL matches the same way: characters and escapes (a backslash before ASCII punctuation, `\-`
+  or `\"`, that character, as an ARE reads it, where JavaScript refuses it outside a class; TypeScript's check of a
+  literal source refuses it, so spell such a character plainly or in a class there), classes and ranges, `\d`, `\w`
+  and their complements, `.`, groups, `|`, `^` and `$` for the start and end of the whole text, and greedy `?`, `*`, `+` and
   `{m,n}`, of any whole-number bounds in order. Refused: lookahead and lookbehind, `\p{…}` and `\P{…}`, `\s`
   and `\S`, `\b` and `\B`, backreferences, named groups, inline modifiers, lazy quantifiers, NUL, a lone surrogate,
   and, as a field's or a domain's type, a pattern no text matches, such as `a^b` or `[]`, which no value could hold.

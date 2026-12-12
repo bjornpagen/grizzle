@@ -15,9 +15,9 @@ import {
 	isRangeCarrier,
 	type NumericTypmod,
 	type ScalarType,
-	typeLabel
+	typeLabel,
+	wildcardText
 } from "#compiler/ir/scalar.ts"
-import { wildcardText } from "#compiler/scalar/compute/types.ts"
 import { plainType } from "#compiler/scalar/native.ts"
 import { numericOwnLimits } from "#compiler/scalar/registry.ts"
 import {

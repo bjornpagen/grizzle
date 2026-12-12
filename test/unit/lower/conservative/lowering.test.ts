@@ -136,9 +136,10 @@ export const theKindTableLowersEveryNodeOfTheEveryKindFixtureAuditedUnlessItRead
 				},
 				{
 					file: "packages/engine/src/lower/conservative/context.ts",
-					original: '\t\tif (p === undefined || p.kind === "relation") {',
+					original:
+						'\t\t\t\treturn this.scalarValue(p, type, this.paramTypeRef(p.type, { kind: "scalar", name: param }))',
 					replacement:
-						'\t\tif (p === undefined || p.kind === "relation" || (p.kind === "scalar" && p.type.carrier === "vector")) {',
+						'\t\t\t\treturn p.type.carrier === "vector" ? refuseFault(at, { kind: "scalarParam", param }) : this.scalarValue(p, type, this.paramTypeRef(p.type, { kind: "scalar", name: param }))',
 					why: "A declared vector parameter is refused as undeclared; the kind table's search fails at its scored projection, whose fixture declares every parameter its nodes read."
 				}
 			]

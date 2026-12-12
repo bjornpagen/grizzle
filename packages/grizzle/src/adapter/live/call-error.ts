@@ -26,6 +26,7 @@ import type {
 	CallInputRefused,
 	ConnectionLost,
 	InputTooLarge,
+	PatternRefused,
 	RollbackRefused,
 	ServerError
 } from "#adapter/errors/failures.ts"
@@ -43,6 +44,7 @@ import type {
 	FailureSource,
 	InputCause,
 	InputReason,
+	PatternInputRefusal,
 	StaleCause,
 	UnavailableCause
 } from "#compiler/live/index.ts"
@@ -217,6 +219,7 @@ const readReading = {
 	InputTooLarge: "input",
 	StatementTooLarge: "failed",
 	CallInputRefused: "input",
+	PatternRefused: "input",
 	StaleSnapshot: "stale",
 	AdviceUnloaded: "failed"
 } as const satisfies Reading<
@@ -671,14 +674,32 @@ const transientOf = (reason: TransientFailure["reason"]): CallErrorOf<"transient
 	}
 }
 
-/** A refusal of a call's input on the host, before any SQL: a codec's, a transport's bound, or its shape's. */
-type InputRefusal = EncodingFailure | InputTooLarge | CallInputRefused
+/**
+ * A refusal of a call's input on the host, before any SQL: a codec's, a transport's bound, its shape's, or a pattern
+ * parameter's source's.
+ */
+type InputRefusal = EncodingFailure | InputTooLarge | CallInputRefused | PatternRefused
 
 /** Whether a read's or a write's reason is a refusal of its input (InputRefusal). */
 const isInputRefusal = (reason: { readonly _tag: string }): reason is InputRefusal =>
 	reason._tag === "EncodingFailure" ||
 	reason._tag === "InputTooLarge" ||
-	reason._tag === "CallInputRefused"
+	reason._tag === "CallInputRefused" ||
+	reason._tag === "PatternRefused"
+
+/** A pattern parameter's refusal as the wire carries it: its construct at its offset, or its compile space. */
+const patternInputRefusal = (refusal: PatternRefused["refusal"]): PatternInputRefusal => {
+	switch (refusal.kind) {
+		case "diagnostic":
+			return {
+				kind: "construct",
+				offset: refusal.diagnostic.offset,
+				construct: refusal.diagnostic.construct
+			}
+		case "compileSpace":
+			return { kind: "compileSpace" }
+	}
+}
 
 /**
  * A refusal of a call's input as the error `input` states it, as data (live/events.ts InputReason): a codec's, where
@@ -695,6 +716,15 @@ const inputCallError = (refusal: InputRefusal, message: string): CallErrorOf<"in
 			return callError("input", { message, reason: { _tag: "tooLarge", bound: refusal.bound } })
 		case "CallInputRefused":
 			return callError("input", { message, reason: { _tag: "refused", fault: refusal.fault } })
+		case "PatternRefused":
+			return callError("input", {
+				message,
+				reason: {
+					_tag: "pattern",
+					param: refusal.param,
+					refusal: patternInputRefusal(refusal.refusal)
+				}
+			})
 	}
 }
 

@@ -32,6 +32,7 @@ import {
 	prepared,
 	raisableOf,
 	readGaps,
+	type ScalarType,
 	type SchemaArtifacts,
 	servedLiveOf,
 	servedSession,
@@ -331,15 +332,28 @@ const refusalsOf = (role: LayerRole): ServedRefusals => {
 			),
 			cast: [
 				...(writes.length === 0 ? [] : claims),
-				...Arr.flatMap(params, (param) =>
-					param.kind === "scalar" ? [param.type] : Arr.map(param.heading, (c) => c.type)
-				),
+				...Arr.flatMap(params, paramTypes),
 				...Arr.map(clocked, (param) => param.type)
 			]
 		}),
 		params,
 		new Set(guardedRelations(Arr.flatMap(writes, (write) => write.locks.borrows)))
 	)
+}
+
+/**
+ * The types a declared parameter's values are cast to as its statements bind them: a scalar's, each field's of a
+ * relation's; none of a pattern parameter's, an ARE of plain text.
+ */
+const paramTypes = (param: CallerParamDecl): ReadonlyArray<ScalarType> => {
+	switch (param.kind) {
+		case "scalar":
+			return [param.type]
+		case "relation":
+			return Arr.map(param.heading, (c) => c.type)
+		case "pattern":
+			return []
+	}
 }
 
 /**

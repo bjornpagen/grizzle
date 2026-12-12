@@ -259,7 +259,8 @@ export type InputCause = (typeof inputCauses)[number]
  * - `encoding`: a codec refused a parameter's or a fact's value, `place` where it sits (core/errors.ts EncodingPlace),
  *   `fault` the codec's word (CodecFault), never the value;
  * - `tooLarge`: the input is past a bound of its transport (InputBound), split it across calls;
- * - `refused`: a part of the input is no shape of its own, or names no parameter of its program (CallInputFault).
+ * - `refused`: a part of the input is no shape of its own, or names no parameter of its program (CallInputFault);
+ * - `pattern`: a pattern parameter's source its read refused, `param` the parameter, `refusal` where or why.
  */
 export type InputReason =
 	| { readonly _tag: InputCause }
@@ -271,6 +272,16 @@ export type InputReason =
 	| { readonly _tag: "encoding"; readonly place: EncodingPlace; readonly fault: CodecFault }
 	| { readonly _tag: "tooLarge"; readonly bound: InputBound }
 	| { readonly _tag: "refused"; readonly fault: CallInputFault }
+	| { readonly _tag: "pattern"; readonly param: string; readonly refusal: PatternInputRefusal }
+
+/**
+ * Why a pattern parameter's source was refused (InputReason `pattern`), as data: a construct outside grizzle's grammar
+ * at its code-point `offset` in the source, or a size past PostgreSQL's regex compile space; the error's message states
+ * the rest.
+ */
+export type PatternInputRefusal =
+	| { readonly kind: "construct"; readonly offset: number; readonly construct: string }
+	| { readonly kind: "compileSpace" }
 
 /**
  * What one member of an event's payload holds, by the slot that types it: reset's key fields; a row; a key; the key a

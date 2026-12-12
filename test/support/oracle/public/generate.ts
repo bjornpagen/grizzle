@@ -21,8 +21,13 @@ import {
 import { SourceLoc } from "#compiler/core/loc.ts"
 import { floatLiteral } from "#compiler/ir/carriers.ts"
 import { nativeEqualityKey, type TypedLiteral } from "#compiler/ir/expr.ts"
-import { baseOf, numericTypmodOf, type ScalarType, sameScalarType } from "#compiler/ir/scalar.ts"
-import { wildcardText } from "#compiler/scalar/compute/types.ts"
+import {
+	baseOf,
+	numericTypmodOf,
+	type ScalarType,
+	sameScalarType,
+	wildcardText
+} from "#compiler/ir/scalar.ts"
 import { plainType } from "#compiler/scalar/native.ts"
 import { noRosters, scalarTypeOf } from "#compiler/scalar/registry.ts"
 import { Numeric } from "#compiler/scalar/values/decimal.ts"

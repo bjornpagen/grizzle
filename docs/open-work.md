@@ -820,6 +820,17 @@ relative to the repository root; engine paths are under `packages/engine/src/`.
 
 ### Consumer asks
 
+- **CALL-PATTERN-GRAMMAR (QTI-service, TimeBack lists).** A read's pattern parameter (`Text.patternParam`) refuses
+  `\s` and `\S`, POSIX bracket classes (`[[:space:]]`) and lookaround, which upstream callers write in about 9% of
+  `rawXml~` calls (135 POSIX classes, 127 `\s`, 82 lookaheads of 2,497 over 86 days; every `orgId~`, `authorId~` and
+  `query=` call is admitted). Fix: `\s` and POSIX classes as explicit sets taken from PostgreSQL 19's builtin ctype
+  tables, held equal on every code point as the fold table is; lookahead needs an automaton construction of its own.
+  Deferred past QTI's Sunday switch by QTI-service.
+- **CALL-PATTERN-TRIGRAM.** An unanchored pattern parameter's match is a filter over the rows its read's keys reach; a
+  pg_trgm index over the folded text would make it a seek. Deferred past QTI's Sunday switch.
+- **PATTERN-FLAGS-ROSTER.** `Text.pattern(source)` takes no flags, so `i` is a call's pattern's alone; one roster of
+  match flags for both (`Text.pattern(source, flags)`, required) is a consumer-API change held until QTI's switch ends.
+
 - **Series sums (metis G-10).** A sum over a derived relation that matches a series is refused as an upkeep
   (`UnsupportedLawFamily`: a series is read only by a unit-local rule). metis asks for a delta form so such a sum is
   stored and upkept, a cast to a natural number grizzle proves (the floor of a never-negative sum), and a public

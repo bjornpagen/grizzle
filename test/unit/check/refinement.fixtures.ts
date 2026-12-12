@@ -9,12 +9,11 @@ import { Array as Arr, Option, Record as Rec } from "effect"
 import type { FieldDesc, LiteralDesc } from "#compiler/ir/desc.ts"
 import type { TypedLiteral } from "#compiler/ir/expr.ts"
 import type { Heading } from "#compiler/ir/rel.ts"
-import { sameScalarType, type ScalarType, textOf } from "#compiler/ir/scalar.ts"
+import { sameScalarType, type ScalarType, textOf, wildcardText } from "#compiler/ir/scalar.ts"
 import { Logic, Text } from "#compiler/public/compute.ts"
 import { closedId, domain, mintOf, int8, numeric } from "#compiler/public/fields.ts"
 import { closed, relation, schema } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
-import { wildcardText } from "#compiler/scalar/compute/types.ts"
 import { plainType } from "#compiler/scalar/native.ts"
 import {
 	charLength,

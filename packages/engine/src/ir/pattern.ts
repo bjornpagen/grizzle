@@ -15,13 +15,14 @@ import {
 import { regexDfaLimits } from "@bjornpagen/grizzle-text/regex/limits"
 import { buildNfa } from "@bjornpagen/grizzle-text/regex/nfa"
 import {
+	type MatchFlags,
 	parsePattern,
 	type RegexDiagnostic,
 	type RegexFlags
 } from "@bjornpagen/grizzle-text/regex/parse"
 import { nominal } from "#compiler/core/brand.ts"
 import { type Presenting, presentationTag } from "#compiler/core/canonical.ts"
-import type { RegexSpaceMeasure } from "#compiler/core/errors.ts"
+import { type RegexSpaceMeasure, regexSpaceText } from "#compiler/core/errors.ts"
 import { compareStrings } from "#compiler/core/order.ts"
 import type { NfcProof } from "#compiler/core/text.ts"
 import { pastCompileSpace } from "#compiler/ir/pattern-space.ts"
@@ -160,9 +161,26 @@ export type PatternRefusal =
 export const diagnosticText = (
 	diagnostic: RegexDiagnostic,
 	source: string,
-	flags: RegexFlags
+	flags: MatchFlags
 ): string =>
 	`${diagnostic.construct} at offset ${diagnostic.offset} of /${source}/${flags}: ${diagnostic.message}`
+
+/**
+ * A refusal of the pattern `/source/flags` as prose: its diagnostic's (diagnosticText), or the measure past PostgreSQL's
+ * regex compile space it compiles to (core/errors.ts regexSpaceText).
+ */
+export const patternRefusalText = (
+	refusal: PatternRefusal,
+	source: string,
+	flags: MatchFlags
+): string => {
+	switch (refusal.kind) {
+		case "diagnostic":
+			return diagnosticText(refusal.diagnostic, source, flags)
+		case "compileSpace":
+			return `/${source}/${flags} ${regexSpaceText(refusal.measure)}, past PostgreSQL's regex compile space`
+	}
+}
 
 /**
  * The one admission of a pattern grizzle hands PostgreSQL, over its parse (parse.ts parsePattern): a str.regex
@@ -193,7 +211,7 @@ export const admitParsed = (
 /** A pattern admitted alone, by its parse (admitParsed). */
 export const admitIr = (
 	source: string,
-	flags: RegexFlags
+	flags: MatchFlags
 ): Result.Result<RegexNode, PatternRefusal> => admitParsed(parsePattern(source, flags))
 
 /**

@@ -357,11 +357,21 @@ export interface PageParamSlot<F extends PageFill = PageFill> extends ValuePlace
 	readonly fill: F
 }
 
+/**
+ * A declared pattern parameter's placeholder (ir/products.ts ParamDecl `pattern`), text: the ARE of the source the call
+ * states, admitted where the call's parameters are read (scalar/regex/admit.ts admitCallPattern), whose encoder takes
+ * only that admission's value, so no source reaches PostgreSQL unadmitted.
+ */
+export interface PatternParamSlot extends ValuePlaceholder {
+	readonly kind: "pattern"
+	readonly param: ParamId
+}
+
 /** A declared parameter's placeholder, which every lowering allocates: every placeholder of a query's statement. */
-export type DeclaredParamSlot = ScalarParamSlot | RelationParamSlot
+export type DeclaredParamSlot = ScalarParamSlot | PatternParamSlot | RelationParamSlot
 
 /** What a declared parameter's placeholder carries, its number aside: a scalar's value, or one array of a relation
- * parameter's. */
+ * parameter's. A pattern parameter's is admitted by its read alone, never by a write's admission, so none is here. */
 export type DeclaredValue =
 	| Omit<ScalarParamSlot, keyof ValuePlaceholder>
 	| Omit<RelationParamSlot, keyof ValuePlaceholder>

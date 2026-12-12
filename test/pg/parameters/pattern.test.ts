@@ -161,8 +161,9 @@ export const aParametersPatternNoStoredFieldDeclaresAgainstPostgreSQL19AParamete
 		kills: [
 			{
 				file: "packages/engine/src/lower/conservative/context.ts",
-				original: '\t\tconst checked = this.paramTypeRef(p.type, { kind: "scalar", name: param })',
-				replacement: "\t\tconst checked = this.baseTypeRef(p.type)",
+				original:
+					'\t\t\t\treturn this.scalarValue(p, type, this.paramTypeRef(p.type, { kind: "scalar", name: param }))',
+				replacement: "\t\t\t\treturn this.scalarValue(p, type, this.baseTypeRef(p.type))",
 				why: "A scalar parameter's placeholder is cast to its base (lower/conservative/context.ts scalarParam), so no domain checks it."
 			},
 			{

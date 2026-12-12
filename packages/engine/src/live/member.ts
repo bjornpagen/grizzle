@@ -35,7 +35,8 @@ import {
 	type DomainInfo,
 	type PlainType,
 	sameScalarType,
-	type ScalarType
+	type ScalarType,
+	wildcardText
 } from "#compiler/ir/scalar.ts"
 import type { Shape } from "#compiler/live/events.ts"
 import {
@@ -493,13 +494,22 @@ const paramsOf = (
 	params: ReadonlyArray<CallerParamDecl>,
 	schema: string
 ): ReadonlyArray<WireParam<ServedLeaf>> =>
-	params.map((p) => ({
-		name: p.name,
-		param:
-			p.kind === "scalar"
-				? { kind: "scalar", scalar: leafOf(p.type, schema) }
-				: { kind: "relation", heading: scalarHeading(p.heading, schema) }
-	}))
+	params.map((p) => ({ name: p.name, param: wireParamOf(p, schema) }))
+
+/**
+ * A declared parameter as the wire carries it: a scalar's leaf, a pattern parameter's source as a text's, the text a
+ * read admits as it is called, and a relation's heading.
+ */
+const wireParamOf = (p: CallerParamDecl, schema: string): WireParam<ServedLeaf>["param"] => {
+	switch (p.kind) {
+		case "scalar":
+			return { kind: "scalar", scalar: leafOf(p.type, schema) }
+		case "pattern":
+			return { kind: "scalar", scalar: leafOf(wildcardText, schema) }
+		case "relation":
+			return { kind: "relation", heading: scalarHeading(p.heading, schema) }
+	}
+}
 
 /**
  * A read's key columns, its key fields' own, read off its record: each a column (a scalar or head literals') of one

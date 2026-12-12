@@ -1,7 +1,7 @@
-import type { RegexFlags } from "@bjornpagen/grizzle-text/regex/parse"
+import type { MatchFlags } from "@bjornpagen/grizzle-text/regex/parse"
 import { defined } from "@bjornpagen/testing/assert"
 import { regex } from "arkregex"
-import { Array as Arr, String as Str } from "effect"
+import { Array as Arr, Number as Num, Option, Result, String as Str } from "effect"
 
 /** RegExp's flags in the order RegExp.prototype.flags spells them. */
 const FLAG_ORDER = "dgimsuvy"
@@ -23,6 +23,43 @@ export const compiledPattern = (source: string, flags: string): RegExp => {
 	}
 	return regex.as(source, ordered)
 }
+
+/**
+ * The source with each identity escape of an ASCII punctuation character, which grizzle's grammar reads as ARE does,
+ * that character itself (`\\-`), spelled as the hex escape ECMAScript's Unicode mode reads as the same character
+ * (`\\x2D`), so the two grammars agree on every other construct: each escape read whole, a letter's or a digit's left
+ * as written.
+ */
+const identityEscapesAsHex = (source: string): string => {
+	const units = Array.from(source)
+	let out = ""
+	for (let i = 0; i < units.length; i += 1) {
+		const unit = units[i] ?? ""
+		const next = units[i + 1]
+		if (unit !== "\\" || next === undefined) {
+			out += unit
+			continue
+		}
+		const c = Option.getOrElse(Str.codePointAt(0)(next), () => 0)
+		const punctuation =
+			Num.between(c, { minimum: 0x21, maximum: 0x7e }) &&
+			!Num.between(c, { minimum: 0x30, maximum: 0x39 }) &&
+			!Num.between(c | 0x20, { minimum: 0x61, maximum: 0x7a })
+		out += punctuation ? `\\x${Str.padStart(2, "0")(c.toString(16))}` : `${unit}${next}`
+		i += 1
+	}
+	return out
+}
+
+/**
+ * Whether ECMAScript compiles the source as a pattern of the u flag, whose unicode flag its RegExp then carries, its
+ * identity escapes of ASCII punctuation, which grizzle's grammar admits as ARE does, read as their hex escapes.
+ */
+export const jsValid = (source: string): boolean =>
+	Result.getOrElse(
+		Result.try(() => regex.as(identityEscapesAsHex(source), "u").unicode),
+		() => false
+	)
 
 /**
  * ECMAScript's own reading of grizzle's patterns, the development oracle every regex property and the reference
@@ -89,11 +126,14 @@ const withoutComplements = (source: string): string => {
  * a rotating seed of the membership suite found as /[^]$/u refusing U+10FFFF. The flags hold neither g nor y, so a
  * test reads no lastIndex and the one RegExp answers every value alike.
  */
-export const jsMatcher = (source: string, flags: RegexFlags): ((value: string) => boolean) => {
-	const compiled = regex.as(`^[\\s\\S]*?(?:${withoutComplements(source)})`, flags)
+export const jsMatcher = (source: string, flags: MatchFlags): ((value: string) => boolean) => {
+	const compiled = regex.as(
+		`^[\\s\\S]*?(?:${withoutComplements(identityEscapesAsHex(source))})`,
+		flags
+	)
 	return (value) => compiled.test(value)
 }
 
 /** Whether ECMAScript's test finds a match of `source` under `flags` in `text` (jsMatcher). */
-export const ecmaMatches = (source: string, flags: RegexFlags, text: string): boolean =>
+export const ecmaMatches = (source: string, flags: MatchFlags, text: string): boolean =>
 	jsMatcher(source, flags)(text)

@@ -5,11 +5,20 @@ import { patternMatchers, typePatterns } from "#compiler/scalar/regex/patterns.t
 import type { ServedMember, ServedRoleForm, ServedVariants } from "#compiler/served/forms.ts"
 import { variantChanges } from "#compiler/served/variants.ts"
 
-/** The patterns a declared parameter's values are judged by: its type's, or each of its heading's column types'. */
-const paramPatterns = (decl: CallerParamDecl): ReadonlyArray<PatternSource> =>
-	decl.kind === "scalar"
-		? typePatterns(decl.type)
-		: decl.heading.flatMap((c) => typePatterns(c.type))
+/**
+ * The patterns a declared parameter's values are judged by: its type's, or each of its heading's column types'; none of a
+ * pattern parameter, whose value is a source the read admits as it is called, never a text judged by a pattern.
+ */
+const paramPatterns = (decl: CallerParamDecl): ReadonlyArray<PatternSource> => {
+	switch (decl.kind) {
+		case "scalar":
+			return typePatterns(decl.type)
+		case "relation":
+			return decl.heading.flatMap((c) => typePatterns(c.type))
+		case "pattern":
+			return []
+	}
+}
 
 /**
  * The patterns a ChangeSet's variants read: each write's declared parameters', which its codecs and its read-backs'

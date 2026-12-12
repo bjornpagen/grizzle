@@ -6,6 +6,7 @@ import {
 } from "@bjornpagen/grizzle-text/base/nonempty"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { regexDfaMaxStates, regexDfaMaxWork } from "@bjornpagen/grizzle-text/regex/limits"
+import type { MatchFlags } from "@bjornpagen/grizzle-text/regex/parse"
 import { catchRefusal, Refusal, refuseWith, unwrap } from "#compiler/core/canonical.ts"
 import { clockReadingRange } from "#compiler/core/clock.ts"
 import { CompileError, type GuardTest, regexTextMaxBytes } from "#compiler/core/errors.ts"
@@ -676,9 +677,9 @@ class Lowering<R extends Refs> {
 			case "domainCast":
 				return this.emit({ ...node.spec, proof: this.domainProof(node) })
 			case "matches": {
-				const patterns = this.patternTable(node.pattern, node.patternAt)
+				const form = this.matchForm(node.pattern, node.patternAt)
 				this.regexReadable(spelling.matches, node.subject, node.at)
-				return this.emit({ ...node.spec, form: "match", patterns })
+				return this.emit({ ...node.spec, ...form })
 			}
 		}
 	}
@@ -922,6 +923,23 @@ class Lowering<R extends Refs> {
 	}
 
 	/**
+	 * A matches node's form by what its pattern can be (ir/expr.ts ScalarExpr `match`, `callMatch`): a pattern
+	 * parameter's flags, where the pattern is one alone (Text.patternParam, which no conditional holds, since it is no
+	 * term); else the table of its values.
+	 */
+	matchForm(
+		reads: ReadonlyArray<PatternRead>,
+		at: SourceLoc
+	):
+		| { readonly form: "callMatch"; readonly flags: MatchFlags }
+		| { readonly form: "match"; readonly patterns: PatternTable } {
+		const [only, ...rest] = reads
+		return only?.kind === "call" && rest.length === 0
+			? { form: "callMatch", flags: only.flags }
+			: { form: "match", patterns: this.patternTable(reads, at) }
+	}
+
+	/**
 	 * The table of the values a matches pattern can take (ir/expr.ts patternTableOf), each admitted once
 	 * (readAdmissions), read in the order the pattern states them, so a refusal names the first refused value it states.
 	 */
@@ -945,6 +963,8 @@ class Lowering<R extends Refs> {
 				return [{ kind: "admitted", source: read.value.spelling, value: read.value }]
 			case "closedAt":
 				return this.payloadAdmissions(read.relation, read.field, read.at)
+			case "call":
+				return stopGap(read.at, { kind: "unseenPattern", what: "param" })
 			case "other":
 				return stopGap(read.at, { kind: "unseenPattern", what: read.what })
 		}

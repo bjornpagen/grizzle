@@ -154,6 +154,7 @@ export const readFailed = (error: ReadError): Effect.Effect<Observation> => {
 			return Effect.succeed({ kind: "compile-refused" })
 		case "EncodingFailure":
 		case "CallInputRefused":
+		case "PatternRefused":
 		case "InputRejected":
 		case "LawRejected":
 		case "ParamRejected":

@@ -60,7 +60,7 @@ import {
 } from "@bjornpagen/grizzle-text/base/nonempty"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { type CharSet, single } from "@bjornpagen/grizzle-text/regex/charset"
-import type { PatternSource } from "@bjornpagen/grizzle-text/regex/parse"
+import type { MatchFlags, PatternSource } from "@bjornpagen/grizzle-text/regex/parse"
 import type { MemberRelation, SchemaReading } from "#compiler/check/schema.ts"
 import type { CheckSession } from "#compiler/check/session.ts"
 import { allenMaskMax } from "#compiler/core/allen.ts"
@@ -191,7 +191,8 @@ import {
 	typeLabel,
 	unboundedBytes,
 	wildcardPattern,
-	withinOctets
+	withinOctets,
+	wildcardText
 } from "#compiler/ir/scalar.ts"
 import {
 	type AggregateOverload,
@@ -227,7 +228,6 @@ import {
 	meetingType,
 	meets,
 	sameCarrier,
-	wildcardText,
 	widening
 } from "#compiler/scalar/compute/types.ts"
 import {
@@ -1274,8 +1274,14 @@ type ParamUse =
 			readonly loc: SourceLoc
 	  }
 	| { readonly kind: "bound"; readonly name: string; readonly loc: SourceLoc }
+	| {
+			readonly kind: "pattern"
+			readonly name: string
+			readonly flags: MatchFlags
+			readonly loc: SourceLoc
+	  }
 
-/** A use of `cell` recorded on it, which types it (ParamCell `use`, `relationUse`, `boundUse`). */
+/** A use of `cell` recorded on it, which types it (ParamCell `use`, `relationUse`, `boundUse`, `patternUse`). */
 const recordedUse = (cell: ParamCell, use: ParamUse): ParamId => {
 	switch (use.kind) {
 		case "scalar":
@@ -1284,6 +1290,8 @@ const recordedUse = (cell: ParamCell, use: ParamUse): ParamId => {
 			return cell.relationUse(use.heading, use.loc)
 		case "bound":
 			return cell.boundUse(use.loc)
+		case "pattern":
+			return cell.patternUse(use.flags, use.loc)
 	}
 }
 
@@ -1594,11 +1602,15 @@ export class Checker {
 
 	/**
 	 * A scalar parameter's declared type (scalar/compute/typing.ts Typing.param). A channel (ir/desc.ts Channel) declares none: its
-	 * import binds it to a column, which every use of it reads, and a channel bound to anything else is refused here.
+	 * import binds it to a column, which every use of it reads, and a channel bound to anything else is refused here; a
+	 * pattern parameter (ir/desc.ts PatternTyping) is no scalar, read only as a match's pattern (Typing.patternParam).
 	 */
 	paramType(param: ParamExpr, loc: SourceLoc): ScalarType {
 		if (param.type.kind === "channel") {
 			return refuseCheck(loc, { kind: "channelParam", param: param.cell.name })
+		}
+		if (param.type.kind === "patternParam") {
+			return refuseCheck(loc, { kind: "patternParam", param: param.cell.name })
 		}
 		return this.fieldType(param.type, loc)
 	}
@@ -3733,7 +3745,8 @@ export class Checker {
 			params: {
 				kind: "scope",
 				lower: (param, at) =>
-					catchRefusal(() => this.#paramUse(param, at, scope, node, paramColumn))
+					catchRefusal(() => this.#paramUse(param, at, scope, node, paramColumn)),
+				pattern: (param, flags, at) => catchRefusal(() => this.#patternUse(param, flags, at, scope))
 			},
 			fieldType: (desc, at) =>
 				catchRefusal(() => this.schema.queryFieldType(desc, at, this.#declarations, this.patterns)),
@@ -3746,6 +3759,20 @@ export class Checker {
 					})
 				)
 		}
+	}
+
+	/**
+	 * A pattern parameter as a match's pattern under `flags` (Text.patternParam): a parameter of the query's own, or one
+	 * an import passes through under its own name, recorded as a pattern use (ParamCell `patternUse`), its placeholder a
+	 * text; one an import's bind map binds to a value or a column is refused, since its source is the call's alone.
+	 */
+	#patternUse(param: ParamExpr, flags: MatchFlags, loc: SourceLoc, scope: Scope): ExprSpec {
+		const resolved = this.#resolveParam(param.cell, scope, loc)
+		if (resolved.kind !== "param") {
+			return refuseCheck(loc, { kind: "patternParam", param: param.cell.name })
+		}
+		const id = this.#used(resolved.cell, { kind: "pattern", name: resolved.cell.name, flags, loc })
+		return paramSpec(id, "compare", wildcardText)
 	}
 
 	/**

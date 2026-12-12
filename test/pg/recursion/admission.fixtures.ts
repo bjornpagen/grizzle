@@ -127,7 +127,7 @@ const caseOf = (
 	const params: Record<string, GenParam> = {}
 	for (const p of checked.value.params) {
 		const value = values[p.name]
-		if (value === undefined || p.kind === "relation") {
+		if (value === undefined || p.kind === "relation" || p.kind === "pattern") {
 			throw new Error(`${label}: no value for ${p.name}`)
 		}
 		params[p.id] = { kind: "scalar", type: p.type, value }

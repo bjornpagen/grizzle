@@ -16,7 +16,13 @@ import type { TypeRef } from "#compiler/core/literal.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import { statedReading } from "#compiler/ir/clock.ts"
 import { type Codebook, codecOf, codeOf, firstCodebook } from "#compiler/ir/codes.ts"
-import type { ExprDesc, FieldDesc, LiteralDesc, Spelled } from "#compiler/ir/desc.ts"
+import {
+	type ExprDesc,
+	type FieldDesc,
+	isPatternTyping,
+	type LiteralDesc,
+	type Spelled
+} from "#compiler/ir/desc.ts"
 import {
 	describeOp,
 	type ExprSpec,
@@ -34,7 +40,8 @@ import {
 	Roster,
 	rosterOf,
 	type RosterOrder,
-	type ScalarType
+	type ScalarType,
+	wildcardText
 } from "#compiler/ir/scalar.ts"
 import { matchOperands } from "#compiler/lower/conservative/expr/index.ts"
 import { defaultOps } from "#compiler/lower/conservative/expr/ops.ts"
@@ -354,6 +361,9 @@ const bindAsBase = ({
 	{ readonly spec: ExprSpec; readonly type: ScalarType },
 	CompileError
 > => {
+	if (isPatternTyping(type)) {
+		return Result.err(malformedDescription(SourceLoc("a test parameter", []), "a scalar parameter"))
+	}
 	const declared = scalarOfDesc(type)
 	return Result.ok({
 		spec: {
@@ -370,7 +380,17 @@ const bindAsBase = ({
 
 export const baseParams: LowerParams<Spelled> = {
 	kind: "scope",
-	lower: (param) => Result.map(bindAsBase(param), (bound) => ({ ...bound, reading: statedReading }))
+	lower: (param) =>
+		Result.map(bindAsBase(param), (bound) => ({ ...bound, reading: statedReading })),
+	pattern: ({ name }) =>
+		Result.ok({
+			kind: "param",
+			param: ParamId(name),
+			role: "compare",
+			args: [],
+			type: wildcardText,
+			nonNull: "codec"
+		})
 }
 
 const env = (

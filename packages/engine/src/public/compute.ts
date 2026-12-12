@@ -164,6 +164,9 @@ export const Text: TextApi = Object.freeze<TextApi>({
 		C.contains(haystack, needle)
 	),
 	pattern: builder<TextApi["pattern"]>("Text.pattern", [1, 1], (source) => C.pattern(source)),
+	patternParam: builder<TextApi["patternParam"]>("Text.patternParam", [2, 2], (name, flags) =>
+		C.patternParam(name, flags)
+	),
 	matches: builder<TextApi["matches"]>("Text.matches", [2, 2], (subject, pattern) =>
 		C.matches(subject, pattern)
 	),

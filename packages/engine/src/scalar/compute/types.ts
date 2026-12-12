@@ -20,7 +20,7 @@ import {
 	textOf,
 	vectorTypmodOf,
 	isRangeCarrier,
-	capabilitiesOf
+	wildcardText
 } from "#compiler/ir/scalar.ts"
 import {
 	binaryCoercion,
@@ -152,14 +152,6 @@ export const familyDigits = (t: ScalarType): number | undefined => {
 			return undefined
 	}
 }
-
-/** The canonical wildcard text type: what a text literal that meets no term has. */
-export const wildcardText: ScalarType = Object.freeze({
-	carrier: "text",
-	caps: capabilitiesOf("text"),
-	domain: undefined,
-	text: "wildcard"
-})
 
 /**
  * A range type with its fixed width dropped: what a value compared with a fixed-width range adopts. A width refines the

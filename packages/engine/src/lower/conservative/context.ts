@@ -63,6 +63,7 @@ import type {
 	LockParamSlot,
 	ReserveParamSlot,
 	RelationColumn,
+	PatternParamSlot,
 	RelationParamSlot,
 	ScalarParamSlot
 } from "#compiler/lower/conservative/types.ts"
@@ -646,6 +647,8 @@ export class StatementParams<in out Own extends OwnParamSlot> {
 		Array<{ readonly type: TypeRef; readonly slot: ScalarParamSlot }>
 	>()
 	readonly #relations = new Map<ParamId, NonEmptyReadonlyArray<RelationParamSlot>>()
+	/** Each pattern parameter's one placeholder, text. */
+	readonly #patterns = new Map<ParamId, PatternParamSlot>()
 
 	get slots(): ReadonlyArray<DeclaredParamSlot | Own> {
 		return this.#slots
@@ -688,6 +691,22 @@ export class StatementParams<in out Own extends OwnParamSlot> {
 		}))
 		casts.push({ type: sqlType, slot })
 		return slotParam(slot, sqlType)
+	}
+
+	/**
+	 * The placeholder of a pattern parameter, the admitted ARE of the call's source, text: every read of it in the
+	 * statement reads the same one.
+	 */
+	pattern(param: ParamId): Expr {
+		const slot = this.#patterns.getOrInsertComputed(param, () =>
+			this.#allocate((number): PatternParamSlot => ({
+				kind: "pattern",
+				placeholder: "value",
+				number,
+				param
+			}))
+		)
+		return slotParam(slot, types.text)
 	}
 
 	/**
@@ -827,6 +846,7 @@ export class WriteParams extends StatementParams<
 export interface Placeholders {
 	readonly slots: ReadonlyArray<ConservativeParamSlot>
 	readonly scalar: (param: ParamId, type: ScalarType, sqlType: TypeRef) => Expr
+	readonly pattern: (param: ParamId) => Expr
 	readonly relation: (
 		param: ParamId,
 		allocate: () => ReadonlyArray<RelationColumn>
@@ -1975,11 +1995,16 @@ export class LowerContext {
 	 */
 	scalarParam(param: ParamId, type: ScalarType, at: string): Expr {
 		const p = this.options.params.find((d) => d.id === param)
-		if (p === undefined || p.kind === "relation") {
-			return refuseFault(at, { kind: "scalarParam", param })
+		switch (p?.kind) {
+			case "scalar":
+			case "clock":
+				return this.scalarValue(p, type, this.paramTypeRef(p.type, { kind: "scalar", name: param }))
+			case "pattern":
+				return this.params.pattern(p.id)
+			case "relation":
+			case undefined:
+				return refuseFault(at, { kind: "scalarParam", param })
 		}
-		const checked = this.paramTypeRef(p.type, { kind: "scalar", name: param })
-		return this.scalarValue(p, type, checked)
 	}
 
 	/**
@@ -2042,6 +2067,7 @@ export class LowerContext {
 			case "clock":
 				return refuseFault("take bound", { kind: "clockTakeBound", param: bound.param })
 			case "relation":
+			case "pattern":
 			case undefined:
 				return refuseFault("take bound", { kind: "scalarParam", param: bound.param })
 		}

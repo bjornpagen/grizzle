@@ -25,6 +25,7 @@ import {
 	normalArray,
 	writtenParam,
 	paramEncoder,
+	patternEncoder,
 	parameterNormalizer,
 	positionalColumns,
 	slotPlace,
@@ -86,7 +87,7 @@ type Normalizer = ReturnType<typeof normalizerOver>
 export type ParamCodec =
 	| {
 			readonly kind: "scalar"
-			readonly decl: Extract<CallerParamDecl, { readonly kind: "scalar" }>
+			readonly decl: Extract<CallerParamDecl, { readonly kind: "scalar" | "pattern" }>
 			readonly encode: Encoder
 	  }
 	| {
@@ -107,16 +108,21 @@ export const paramCodecs = (
 	declared: ReadonlyArray<CallerParamDecl>,
 	codes: Codebook
 ): ParamCodecs =>
-	Arr.map(declared, (decl): ParamCodec =>
-		decl.kind === "relation"
-			? {
+	Arr.map(declared, (decl): ParamCodec => {
+		switch (decl.kind) {
+			case "relation":
+				return {
 					kind: "relation",
 					decl,
 					normalize: normalizerOver(decl, decl.heading, codes),
 					codes
 				}
-			: { kind: "scalar", decl, encode: paramEncoder(decl.type, decl.name, codes) }
-	)
+			case "scalar":
+				return { kind: "scalar", decl, encode: paramEncoder(decl.type, decl.name, codes) }
+			case "pattern":
+				return { kind: "scalar", decl, encode: patternEncoder }
+		}
+	})
 
 /**
  * Normalizes one relation input.

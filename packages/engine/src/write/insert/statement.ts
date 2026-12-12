@@ -14,7 +14,13 @@ import type { Needs } from "#compiler/ir/needs.ts"
 import type { PhysicalNames } from "#compiler/ir/physical.ts"
 import type { ParamDecl, StatementRole } from "#compiler/ir/products.ts"
 import type { Heading, KeySet, ValidDag } from "#compiler/ir/rel.ts"
-import { baseOf, regexOf, type ScalarType, sameScalarType } from "#compiler/ir/scalar.ts"
+import {
+	baseOf,
+	regexOf,
+	type ScalarType,
+	sameScalarType,
+	wildcardText
+} from "#compiler/ir/scalar.ts"
 import {
 	type ColumnMap,
 	type Env,
@@ -32,7 +38,6 @@ import {
 	textItself,
 	textRows
 } from "#compiler/lower/delivery.ts"
-import { wildcardText } from "#compiler/scalar/compute/types.ts"
 import {
 	bodyPositionNames,
 	type UnprintedSql,

@@ -3,7 +3,7 @@ import {
 	mapNonEmpty,
 	type NonEmptyReadonlyArray
 } from "@bjornpagen/grizzle-text/base/nonempty"
-import { type CallerParamDecl, callerParams } from "#compiler/ir/products.ts"
+import { type CallerParamDecl, callerParams, type ValueParamDecl } from "#compiler/ir/products.ts"
 import {
 	arraysSource,
 	type LowerContext,
@@ -51,14 +51,22 @@ import { internal, namedQuery } from "#compiler/sql/naming.ts"
 export const checkedParams = (
 	cx: LowerContext,
 	params: ReadonlyArray<CallerParamDecl>
-): ReadonlyArray<CallerParamDecl> =>
-	params.flatMap((p): ReadonlyArray<CallerParamDecl> => {
-		if (p.kind === "scalar") {
-			const domain = cx.paramTypeRef(p.type, { kind: "scalar", name: p.id })
-			return sameTypeRef(domain, cx.baseTypeRef(p.type)) ? [] : [p]
+): ReadonlyArray<ValueParamDecl> =>
+	params.flatMap((p): ReadonlyArray<ValueParamDecl> => {
+		switch (p.kind) {
+			case "scalar": {
+				const domain = cx.paramTypeRef(p.type, { kind: "scalar", name: p.id })
+				return sameTypeRef(domain, cx.baseTypeRef(p.type)) ? [] : [p]
+			}
+			case "relation": {
+				const heading = p.heading.filter(
+					(c) => cx.arrayCheck(c.type, p.id, c.name).kind === "domain"
+				)
+				return isNonEmpty(heading) ? [{ ...p, heading }] : []
+			}
+			case "pattern":
+				return []
 		}
-		const heading = p.heading.filter((c) => cx.arrayCheck(c.type, p.id, c.name).kind === "domain")
-		return isNonEmpty(heading) ? [{ ...p, heading }] : []
 	})
 
 /**
@@ -67,7 +75,7 @@ export const checkedParams = (
  */
 const admittedTargets = (
 	cx: LowerContext,
-	params: NonEmptyReadonlyArray<CallerParamDecl>,
+	params: NonEmptyReadonlyArray<ValueParamDecl>,
 	at: string
 ): NonEmptyReadonlyArray<Target> => {
 	const supply = cx.supply
@@ -101,7 +109,7 @@ const admittedTargets = (
  */
 export const admissionCte = (
 	cx: LowerContext,
-	params: NonEmptyReadonlyArray<CallerParamDecl>,
+	params: NonEmptyReadonlyArray<ValueParamDecl>,
 	at: string
 ): Cte => {
 	const supply = cx.supply

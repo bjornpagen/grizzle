@@ -22,6 +22,7 @@ export {
 	type InputCause,
 	type InputReason,
 	inputCauses,
+	type PatternInputRefusal,
 	type AnsweredListEvent,
 	type ListChange,
 	type ListEvent,

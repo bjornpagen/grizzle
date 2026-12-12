@@ -1,3 +1,4 @@
+import type { MatchFlags } from "@bjornpagen/grizzle-text/regex/parse"
 import { refuseCheck, refuseCheckGap } from "#compiler/check/fail.ts"
 import type { CheckSession } from "#compiler/check/session.ts"
 import { canonicalTag, type TaggedValue } from "#compiler/core/canonical.ts"
@@ -33,13 +34,14 @@ import { commonType, compatible } from "#compiler/scalar/compute/types.ts"
 import { searchedOnly, storedOnly } from "#compiler/scalar/registry.ts"
 
 /**
- * A parameter is of one kind once a use types it: a scalar of the type its uses declare, a relation of the heading
- * every use declares, or a relation parameter its ChangeSet binds to a query whose one evaluation its uses read
+ * A parameter is of one kind once a use types it: a scalar of the type its uses declare, a Text.matches pattern of the
+ * flags its uses read it under, a relation of the heading every use declares, or a relation parameter its ChangeSet binds to a query whose one evaluation its uses read
  * (`bound`, CheckSession `bound`), which its caller never passes. Until its first use is checked it is untyped.
  */
 type Entry =
 	| { readonly kind: "untyped" }
 	| { readonly kind: "scalar"; readonly type: ScalarType }
+	| { readonly kind: "pattern"; readonly flags: MatchFlags }
 	| { readonly kind: "relation"; readonly heading: Heading }
 	| { readonly kind: "bound" }
 
@@ -101,6 +103,8 @@ export class ParamCell {
 			case "relation":
 			case "bound":
 				return refuseCheck(loc, { kind: "paramKinds", param: this.name, also: "relation" })
+			case "pattern":
+				return refuseCheck(loc, { kind: "paramKinds", param: this.name, also: "pattern" })
 			case "untyped":
 				this.#entry = { kind: "scalar", type }
 				return this.id
@@ -136,6 +140,8 @@ export class ParamCell {
 		switch (prior.kind) {
 			case "scalar":
 				return refuseCheck(loc, { kind: "paramKinds", param: this.name, also: "scalar" })
+			case "pattern":
+				return refuseCheck(loc, { kind: "paramKinds", param: this.name, also: "pattern" })
 			case "bound":
 				return refuseCheck(loc, { kind: "paramKinds", param: this.name, also: "bound" })
 			case "untyped":
@@ -159,11 +165,42 @@ export class ParamCell {
 		switch (prior.kind) {
 			case "scalar":
 				return refuseCheck(loc, { kind: "paramKinds", param: this.name, also: "scalar" })
+			case "pattern":
+				return refuseCheck(loc, { kind: "paramKinds", param: this.name, also: "pattern" })
 			case "relation":
 				return refuseCheck(loc, { kind: "paramKinds", param: this.name, also: "bound" })
 			case "untyped":
 			case "bound":
 				this.#entry = { kind: "bound" }
+				return this.id
+		}
+	}
+
+	/**
+	 * Records a use of the parameter as a Text.matches pattern under `flags` (Text.patternParam): every use of its name reads
+	 * it so, under one flags, and no use reads it as a scalar or a relation.
+	 */
+	patternUse(flags: MatchFlags, loc: SourceLoc): ParamId {
+		const prior = this.#entry
+		switch (prior.kind) {
+			case "scalar":
+				return refuseCheck(loc, { kind: "paramKinds", param: this.name, also: "scalar" })
+			case "relation":
+				return refuseCheck(loc, { kind: "paramKinds", param: this.name, also: "relation" })
+			case "bound":
+				return refuseCheck(loc, { kind: "paramKinds", param: this.name, also: "bound" })
+			case "pattern":
+				if (prior.flags !== flags) {
+					refuseCheck(loc, {
+						kind: "patternFlags",
+						param: this.name,
+						first: prior.flags,
+						second: flags
+					})
+				}
+				return this.id
+			case "untyped":
+				this.#entry = { kind: "pattern", flags }
 				return this.id
 		}
 	}
@@ -174,6 +211,8 @@ export class ParamCell {
 		switch (e.kind) {
 			case "scalar":
 				return [{ id: this.id, name: this.name, kind: "scalar", type: e.type }]
+			case "pattern":
+				return [{ id: this.id, name: this.name, kind: "pattern", flags: e.flags }]
 			case "relation":
 				return [{ id: this.id, name: this.name, kind: "relation", heading: e.heading }]
 			case "bound":

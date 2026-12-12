@@ -19,7 +19,7 @@ import type { MemberDesc } from "#compiler/ir/desc.ts"
 import type { ExprTable, TypedLiteral } from "#compiler/ir/expr.ts"
 import type { FillAt } from "#compiler/ir/fill.ts"
 import type { ColumnKey, FamilyKey } from "#compiler/ir/law.ts"
-import type { CallerParamDecl, Encoder } from "#compiler/ir/products.ts"
+import type { ValueParamDecl, Encoder } from "#compiler/ir/products.ts"
 import type { ClosedTable, HeadingColumn } from "#compiler/ir/rel.ts"
 import type { ScalarType } from "#compiler/ir/scalar.ts"
 import type { StratumAt } from "#compiler/ir/stratum.ts"
@@ -214,18 +214,18 @@ export interface Binding {
 export type AdmittedParam =
 	| {
 			readonly kind: "relation"
-			readonly decl: Extract<CallerParamDecl, { readonly kind: "relation" }>
+			readonly decl: Extract<ValueParamDecl, { readonly kind: "relation" }>
 			readonly normalize: ParameterNormalizer
 	  }
 	| {
 			readonly kind: "scalar"
-			readonly decl: Extract<CallerParamDecl, { readonly kind: "scalar" }>
+			readonly decl: Extract<ValueParamDecl, { readonly kind: "scalar" }>
 			readonly encode: Encoder
 			readonly spec: CarrierSpec
 	  }
 
 /** A declared parameter as an application admits it (`AdmittedParam`), under the installation's codes. */
-const admittedParam = (decl: CallerParamDecl, codes: Codebook): AdmittedParam => {
+const admittedParam = (decl: ValueParamDecl, codes: Codebook): AdmittedParam => {
 	switch (decl.kind) {
 		case "relation":
 			return {
@@ -273,7 +273,7 @@ export interface PreparedBinding {
  */
 export const prepareBinding = (
 	binding: Binding,
-	params: ReadonlyArray<CallerParamDecl>,
+	params: ReadonlyArray<ValueParamDecl>,
 	codes: Codebook,
 	closed: ClosedTable,
 	patterns: PatternReads

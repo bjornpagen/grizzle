@@ -53,11 +53,17 @@ import {
 	type ValidDag,
 	type VarDecl
 } from "#compiler/ir/rel.ts"
-import { baseOf, type Roster, type ScalarType, subsumes } from "#compiler/ir/scalar.ts"
+import {
+	baseOf,
+	type Roster,
+	type ScalarType,
+	subsumes,
+	wildcardText
+} from "#compiler/ir/scalar.ts"
 import { pairConjuncts } from "#compiler/logical/join-condition.ts"
 import { type AggregateName, countOverload, unaryOverload } from "#compiler/scalar/aggregate.ts"
 import { definedIdOf, type FixedFn, overloadOf } from "#compiler/scalar/compute/registry.ts"
-import { familyDigits, wildcardText } from "#compiler/scalar/compute/types.ts"
+import { familyDigits } from "#compiler/scalar/compute/types.ts"
 import { plainType } from "#compiler/scalar/native.ts"
 import { numericOwnLimits, scalarTypeOf, exactType } from "#compiler/scalar/registry.ts"
 import { admitCidr, admitInet } from "#compiler/scalar/values/net.ts"

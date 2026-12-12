@@ -3,6 +3,7 @@
  * compiled program exactly what an application reads, and `flightOf` loads it as an application of a write compiled in
  * process runs it, so every application runs the served form.
  */
+import { defect } from "@bjornpagen/grizzle-text/base/invariant"
 import { mapNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
 import { isNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
 import type * as Result from "@bjornpagen/grizzle-text/base/result"
@@ -11,7 +12,7 @@ import { unwrap } from "#compiler/core/canonical.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
 import { type PlaceholderTypes, prepared } from "#compiler/core/prepared.ts"
 import type { Codebook } from "#compiler/ir/codes.ts"
-import { type CallerParamDecl, callerParams, type ClockParamDecl } from "#compiler/ir/products.ts"
+import { type ValueParamDecl, callerParams, type ClockParamDecl } from "#compiler/ir/products.ts"
 import type { ClosedTable } from "#compiler/ir/rel.ts"
 import type {
 	DeclaredValue,
@@ -81,6 +82,10 @@ const servedWriteSlot = (slot: WriteParamSlot): ServedSlot<WriteParamSlot> => {
 		case "lock":
 		case "reserve":
 			return slot
+		case "pattern":
+			return defect(
+				"a pattern parameter's placeholder in a write, whose ChangeSet declares none (write/frontend/compile.ts merge)"
+			)
 		case "relation":
 		case "member":
 			return Object.freeze({ ...slot, columns: Object.freeze(slot.columns.map(slotColumn)) })
@@ -169,7 +174,7 @@ export interface ServableWrite {
 	/** The statement setting what its flight's statements set for later ones to its text over nothing
 	 * (`nothingRecordedOf`). */
 	readonly nothingRecorded: NothingRecorded
-	readonly params: ReadonlyArray<CallerParamDecl>
+	readonly params: ReadonlyArray<ValueParamDecl>
 	readonly clocked: ReadonlyArray<ClockParamDecl>
 	readonly binding: Binding
 	readonly frontend: Pick<WriteFrontend, "schema" | "written" | "codes">

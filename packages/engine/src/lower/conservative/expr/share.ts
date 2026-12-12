@@ -167,6 +167,7 @@ const ownHazard = (e: ScalarExpr): Hazard => {
 				case "fixed":
 				case "common":
 				case "match":
+				case "callMatch":
 				case "defined":
 					return "total"
 			}
@@ -246,6 +247,7 @@ const ownFieldRoster: { readonly [F in OwnField]: F } = {
 	native: "native",
 	proof: "proof",
 	patterns: "patterns",
+	flags: "flags",
 	cast: "cast",
 	relation: "relation",
 	field: "field",

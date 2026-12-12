@@ -44,7 +44,7 @@ import { type ColumnKey, fieldColumnKey, familyKey, type RelationInfo } from "#c
 import { unnarrowed } from "#compiler/ir/narrowing.ts"
 import { type PhysicalNames, sessionTypeRef } from "#compiler/ir/physical.ts"
 import {
-	type CallerParamDecl,
+	type ValueParamDecl,
 	type ClockParamDecl,
 	callerParams,
 	clockedParams,
@@ -374,7 +374,7 @@ export interface CompiledWrite extends ProgramArtifacts<WriteParamSlot> {
 	 * The parameters the members and read-backs declare that a call supplies, every one but those its member binds to the
 	 * database's clock, and the enumerated member slots binding fills.
 	 */
-	readonly params: ReadonlyArray<CallerParamDecl>
+	readonly params: ReadonlyArray<ValueParamDecl>
 	/** The parameters its member binds to the database's clock, which its statements print as the reading. */
 	readonly clocked: ReadonlyArray<ClockParamDecl>
 	readonly slots: ReadonlyArray<SlotGroup>
@@ -1182,7 +1182,7 @@ export const finish = (
 	b: ArtifactBuilder,
 	carriers: ReadonlyArray<WriteCarrier>,
 	cx: LowerContext,
-	params: ReadonlyArray<CallerParamDecl>,
+	params: ReadonlyArray<ValueParamDecl>,
 	binding: Emitting
 ): WriteArtifact =>
 	settledArtifact(

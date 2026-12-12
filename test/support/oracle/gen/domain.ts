@@ -21,10 +21,10 @@ import {
 	type ScalarType,
 	textOf,
 	textPatterns,
-	vectorTypmodOf
+	vectorTypmodOf,
+	wildcardText
 } from "#compiler/ir/scalar.ts"
 import { refined } from "#compiler/scalar/compute/evaluate.ts"
-import { wildcardText } from "#compiler/scalar/compute/types.ts"
 import { CompilePatterns } from "#compiler/scalar/regex/patterns.ts"
 import { noRosters, scalarTypeOf } from "#compiler/scalar/registry.ts"
 import { Numeric } from "#compiler/scalar/values/decimal.ts"

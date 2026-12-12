@@ -115,6 +115,7 @@ const callReasonTags: { readonly [T in CallReasonTag]: T } = {
 	RollbackRefused: "RollbackRefused",
 	LawRejected: "LawRejected",
 	ParamRejected: "ParamRejected",
+	PatternRefused: "PatternRefused",
 	ConnectionLost: "ConnectionLost",
 	CommitLost: "CommitLost",
 	FlightTimedOut: "FlightTimedOut",

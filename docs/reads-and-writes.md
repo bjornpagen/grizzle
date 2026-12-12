@@ -77,7 +77,7 @@ Rows are typed from the query: `commentsPerAuthor` gives `{ author: string; comm
 | compare ranges | `r.allen` with `ALLEN` masks, `r.pointIn`, `r.intersection`, `r.difference`, `r.pack` |
 | build a range | `r.range(start, end)`: zero or one fact, the range from `start`, included, to `end`, excluded, of the range type over their endpoint type; none where `end` is not after `start` |
 | compute | `Num.add`, `Num.mul`, `Num.round`, `Logic.cond`, `Logic.when` and the rest of the [scalar terms](#scalar-terms) |
-| match text | `Text.matches(x, pattern)`, `Text.startsWith`, `Text.endsWith`, `Text.contains`, `Xml.isPattern`; `Text.concat` in checks, and in queries over bounded texts |
+| match text | `Text.matches(x, pattern)`, a pattern the call states by `Text.patternParam(name, flags)`, `Text.startsWith`, `Text.endsWith`, `Text.contains`, `Xml.isPattern`; `Text.concat` in checks, and in queries over bounded texts |
 | search vectors | `.approximateNearest(...)`, with pgvector, from a parameter's vector or a stored row's ([Nearest rows](#nearest-rows)) |
 | search text | `Search.matches`, `Search.rank`, `Search.rankCd` of a search document and a `Search.websearch` or `Search.plain` ([Full text search](#full-text-search)) |
 
@@ -111,7 +111,7 @@ PostgreSQL's scalar operators, functions and casts are typed builders of terms, 
 | `Num` | `add`, `sub`, `mul`, `div`, `mod`, `neg`, `quot`, `abs`, `sign`, `round`, `trunc`, `ceil`, `floor`, `gcd`, `lcm`, `power`, `sqrt`, `widthBucket`, `minScale`, `floatBits`, `nonzero`, `nonnegative`, `positive`, `isFinite`, `within` |
 | `Logic` | `cond`, `when`, `not`, `and`, `or`, `eq`, `ne`, `lt`, `le`, `gt`, `ge`, `between`, `in`, `least`, `greatest` |
 | `Range` | `lower`, `upper`, `width` |
-| `Text` | `charLength`, `octetLength`, `utf16Length`, `concat`, `startsWith`, `endsWith`, `contains`, `pattern`, `matches`, `translate`, `lowerAscii`, `lower`, `replaceWhitespace`, `collapse`, `resolveReference`, `cutBefore`, `cutFrom`, `trim`, `replace`, `parseFloat8`, `parseNumeric` |
+| `Text` | `charLength`, `octetLength`, `utf16Length`, `concat`, `startsWith`, `endsWith`, `contains`, `pattern`, `patternParam`, `matches`, `translate`, `lowerAscii`, `lower`, `replaceWhitespace`, `collapse`, `resolveReference`, `cutBefore`, `cutFrom`, `trim`, `replace`, `parseFloat8`, `parseNumeric` |
 | `Xml` | `pattern`, `isPattern` |
 | `Crypto` | `sha256` |
 | `Distance` | `cosine` |
@@ -137,7 +137,9 @@ PostgreSQL's scalar operators, functions and casts are typed builders of terms, 
 
 ### Text
 
-- **`Text.matches(x, pattern)`** is PostgreSQL's `~`: whether `x` holds a match of a pattern in `str.regex`'s grammar under the flags `"u"`, anchored by `^` and `$`. The pattern is a `Text.pattern(source)`, whose source is type-checked as `str.regex` checks its own and admitted once, where it is written, inside PostgreSQL's regex compile space as a `str.regex` pattern is ([Limits](limits.md#limits)); make it once, as a module constant, and match on it anywhere. A pattern is its language: every law, check and derived relation over it is identified by the language its source spells and never by the spelling, so a source rewritten to spell the same language identifies nothing anew, and one of another language does. `float8Text`, `numericText` and `lexicalForm(T)` are grizzle's own patterns, and `.source` is a pattern's text. Or the pattern is a text term whose every value the schema holds: a closed relation's `str.pattern` field, as in `Text.matches(lexical, ValueDomain.at("pattern", domain))`, or a `Logic.cond` of such terms. A `str.pattern` field holds patterns: each value is admitted once, where the schema compiles, and the relation's constants carry each one's translation into PostgreSQL's ARE beside it, so the match reads the translation by the field's key and translates nothing as it runs. Only a closed relation's own field is a `str.pattern`, and a match reads no other text payload as a pattern. A string is no pattern, and a field, a parameter or a computed text can be any pattern, and is refused as one. A match is also a guard: with `const digits = Text.pattern("^[0-9]+$")`, `Logic.when(Text.matches(code, digits), (code) => …, otherwise)` hands its branch the subject as text of its own patterns and the match's together, as `str.and` joins them, so nested matches prove a cast into a conjunction; over a pattern term it is a conditional. In a query, PostgreSQL's regex engine reads at most 268,435,454 bytes of `x` and a read never fails, so `x`'s bytes are proved within them by its type or by a byte guard whose branch the match stands in, `Logic.when(Num.within(Text.octetLength(x), 0, 4096), () => Text.matches(x, digits), false)`: the when is a CASE, so the match is read only where the guard holds, and its answer past the bound is the program's own, here `false`.
+- **`Text.matches(x, pattern)`** is PostgreSQL's `~`: whether `x` holds a match of a pattern in `str.regex`'s grammar under the flags `"u"`, anchored by `^` and `$`. The pattern is a `Text.pattern(source)`, whose source is type-checked as `str.regex` checks its own and admitted once, where it is written, inside PostgreSQL's regex compile space as a `str.regex` pattern is ([Limits](limits.md#limits)); make it once, as a module constant, and match on it anywhere. A pattern is its language: every law, check and derived relation over it is identified by the language its source spells and never by the spelling, so a source rewritten to spell the same language identifies nothing anew, and one of another language does. `float8Text`, `numericText` and `lexicalForm(T)` are grizzle's own patterns, and `.source` is a pattern's text. Or the pattern is a text term whose every value the schema holds: a closed relation's `str.pattern` field, as in `Text.matches(lexical, ValueDomain.at("pattern", domain))`, or a `Logic.cond` of such terms. A `str.pattern` field holds patterns: each value is admitted once, where the schema compiles, and the relation's constants carry each one's translation into PostgreSQL's ARE beside it, so the match reads the translation by the field's key and translates nothing as it runs. Only a closed relation's own field is a `str.pattern`, and a match reads no other text payload as a pattern. A string is no pattern, and a field, a scalar parameter or a computed text can be any pattern, and is refused as one; a pattern the call states is a `Text.patternParam` ([Pattern parameters](#pattern-parameters)). A match is also a guard: with `const digits = Text.pattern("^[0-9]+$")`, `Logic.when(Text.matches(code, digits), (code) => …, otherwise)` hands its branch the subject as text of its own patterns and the match's together, as `str.and` joins them, so nested matches prove a cast into a conjunction; over a pattern term it is a conditional. In a query, PostgreSQL's regex engine reads at most 268,435,454 bytes of `x` and a read never fails, so `x`'s bytes are proved within them by its type or by a byte guard whose branch the match stands in, `Logic.when(Num.within(Text.octetLength(x), 0, 4096), () => Text.matches(x, digits), false)`: the when is a CASE, so the match is read only where the guard holds, and its answer past the bound is the program's own, here `false`.
+- **`Text.patternParam(name, flags)`** is a pattern the call states, admitted as the read is called ([Pattern
+  parameters](#pattern-parameters)).
 - **`Text.startsWith(a, b)` and `Text.endsWith(a, b)`** test a prefix and a suffix, by characters. A rule's probe that
   holds the suffix fixed, a policy's row it was written over, reads the texts that end with it by a seek: the
   installation holds a B-tree on the text's suffix key, `chr(1) || reverse(text)`, and the probe tests the key's range
@@ -184,6 +186,92 @@ A translation is text of the image of `x`'s language, every class and character 
 A collapse is text within `x`'s length and byte bounds, since it never lengthens a text, of runs of `x`'s other characters a space apart. That is exactly the image of `x`'s language for a pattern with no white space, which collapse leaves as it is, and for a class repeated freely, `^[...]*$` (the wildcard among them), whose image is every collapsed text over its other characters: `^(?:[^ \t\n\r]+(?: [^ \t\n\r]+)*)?$` for `Prose`. For any other pattern it is more than the image: for one of at most n characters, every text of at most n characters that begins and ends with a character other than white space, two spaces together included, `^(?:[^ \t\n\r](?:[^\t\n\r]{0,n-2}[^ \t\n\r])?)?$` for `^.{0,n}$`; for any other, the collapsed texts over its characters, unbounded. Store a collapse as a translation is stored: `generated(T, Type.cast(Text.collapse(row.title), T))` for a `T` the result lies in. The bound and the language compose through a chain, so a key text normalized from a key text casts back into its type: `generated(Key, Type.cast(Text.lowerAscii(Text.collapse(row.lang)), Key))`, `Key` being `str.bytes(2587)` and `lang` a `Key`.
 
 A digest is a `sha256` value, 32 bytes: bytea behind the installation's digest domain, whose CHECK holds its length, and a `Sha256` on the host, a `Uint8Array` of its bytes. A key, a UNIQUE, a family's axis and a reference's target hold one by its bytes, its entry 32 bytes and a header, so a digest of a text no index entry could hold keys that text. `Logic.eq` compares two, a parameter of the type finds a row by one, and a query's head delivers one as a fresh `Sha256`. A value of another length is refused where it is passed, `sha256Value`, before any statement is sent. No domain is over a digest, and no cast turns one into a text: a URL or a file name that spells one renders its bytes at that boundary, `digest.toHex()`.
+
+### Pattern parameters
+
+A read takes a pattern its call states with **`Text.patternParam(name, flags)`**, as Text.matches' pattern:
+
+```ts
+query(Content).rule((r) => {
+	const { test, value } = v(MetadataString, "m")
+	return r
+		.match(MetadataString, { test, key: "orgId", value })
+		.where(Text.matches(value, Text.patternParam("orgId", "isu")))
+		.find({ test })
+})
+```
+
+- **The call states a source, a string.** The read's params gain `{ orgId: string }`, the source in grizzle's grammar
+  (`str.regex`'s, below). It is no term: no operator but Text.matches' pattern takes it, so it is never compared,
+  delivered or stored, and a parameter of its name is a pattern parameter in every use, under one flags. A ChangeSet
+  declares none.
+- **Its flags are part of its type**, one of `"u"`, `"su"`, `"iu"` and `"isu"`, in ECMAScript's order. `s` makes dot
+  match every character, a newline among them, as an ARE's dot does; `i` reads it blind to case (below). `"isu"` reads
+  a source as an upstream service's `~*` does.
+- **It is admitted where the call's parameters are read**, before any SQL, exactly as `Text.pattern` admits a source:
+  parsed by grizzle's grammar and held inside PostgreSQL's regex compile space ([Limits](limits.md#limits)). A source
+  it refuses fails the read with `PatternRefused` (`input` over HTTP, its reason `{ _tag: "pattern", param, refusal }`,
+  [Errors and outcomes](errors-and-concurrency.md#errors-and-outcomes)), naming the construct and its offset or the
+  compile space, so no source PostgreSQL could refuse reaches it and no read meets 2201B. The placeholder binds the ARE
+  grizzle prints from the admitted IR (`~ $n`), never the source.
+- **The grammar** is `str.regex`'s, JavaScript's under `u` restricted to a regular fragment, with ARE's identity
+  escapes: a backslash before ASCII punctuation is that character (`\-`, `\"`, `\'`), as an ARE reads it. `\s` and
+  `\S`, POSIX classes (`[[:space:]]`), lookaround and backreferences are refused.
+- **Case blindness is folded by grizzle, never by PostgreSQL.** Under `i` each atom reads its set closed under Unicode
+  simple case folding (CaseFolding.txt's C and S mappings), a literal, dot, `\d` and `\w` alike, and a class's members
+  are closed before a `^` negates them, so `[^a]` holds neither `a` nor `A` and `\W` holds neither `ſ` nor the Kelvin
+  sign. That is ECMAScript's `/iu`, whose matches the tests hold the read's to. The match is `~` over the folded ARE:
+  PostgreSQL folds no case, and no collation decides a match; grizzle assumes C.UTF-8 and writes no `COLLATE`. Its
+  classes are Unicode 17.0's, PostgreSQL 19's own: the table equals `casefold()` under `pg_c_utf8` on every code point.
+- **Where it differs from `~*`.** PostgreSQL's `~*` reads a pattern character `c` as the two characters `lower(c)` and
+  `upper(c)` (`regc_locale.c` `allcases`), a range as itself and each member's two, which is no equivalence: the
+  titlecase `ǅ` does not match itself, `İ` matches `i` though `i` does not match `İ`. Under `en_US.utf8` (glibc 2.43,
+  whose simple mappings equal the builtin provider's on every code point) a `~*` pattern and the same pattern under `i`
+  match the same texts except where the pattern names one of these 90 code points, alone, in a class or in a range;
+  every other code point's `~*` set is its class here. `i`, `I`, `İ` (U+0130) and `ı` (U+0131) are four classes of
+  their own under `i` beside the table's (`i` and `I` one), where `~*` reads `İ` as `i` and `İ` and `ı` as `I` and `ı`;
+  a Turkish locale's `~*` would differ further, and grizzle reads none.
+
+| grizzle's class under `i` | each member as a `~*` pattern character under en_US.utf8 reads |
+| --- | --- |
+| U+004B U+006B U+212A | U+004B: U+004B U+006B; U+006B: U+004B U+006B; U+212A: U+006B U+212A |
+| U+0053 U+0073 U+017F | U+0053: U+0053 U+0073; U+0073: U+0053 U+0073; U+017F: U+0053 U+017F |
+| U+00B5 U+039C U+03BC | U+00B5: U+00B5 U+039C; U+039C: U+039C U+03BC; U+03BC: U+039C U+03BC |
+| U+00C5 U+00E5 U+212B | U+00C5: U+00C5 U+00E5; U+00E5: U+00C5 U+00E5; U+212B: U+00E5 U+212B |
+| U+00DF U+1E9E | U+00DF: U+00DF |
+| U+0130 | U+0130: U+0069 U+0130 |
+| U+0131 | U+0131: U+0049 U+0131 |
+| U+01C4 U+01C5 U+01C6 | U+01C4: U+01C4 U+01C6; U+01C5: U+01C4 U+01C6; U+01C6: U+01C4 U+01C6 |
+| U+01C7 U+01C8 U+01C9 | U+01C7: U+01C7 U+01C9; U+01C8: U+01C7 U+01C9; U+01C9: U+01C7 U+01C9 |
+| U+01CA U+01CB U+01CC | U+01CA: U+01CA U+01CC; U+01CB: U+01CA U+01CC; U+01CC: U+01CA U+01CC |
+| U+01F1 U+01F2 U+01F3 | U+01F1: U+01F1 U+01F3; U+01F2: U+01F1 U+01F3; U+01F3: U+01F1 U+01F3 |
+| U+0345 U+0399 U+03B9 U+1FBE | U+0345: U+0345 U+0399; U+0399: U+0399 U+03B9; U+03B9: U+0399 U+03B9; U+1FBE: U+0399 U+1FBE |
+| U+0392 U+03B2 U+03D0 | U+0392: U+0392 U+03B2; U+03B2: U+0392 U+03B2; U+03D0: U+0392 U+03D0 |
+| U+0395 U+03B5 U+03F5 | U+0395: U+0395 U+03B5; U+03B5: U+0395 U+03B5; U+03F5: U+0395 U+03F5 |
+| U+0398 U+03B8 U+03D1 U+03F4 | U+0398: U+0398 U+03B8; U+03B8: U+0398 U+03B8; U+03D1: U+0398 U+03D1; U+03F4: U+03B8 U+03F4 |
+| U+039A U+03BA U+03F0 | U+039A: U+039A U+03BA; U+03BA: U+039A U+03BA; U+03F0: U+039A U+03F0 |
+| U+03A0 U+03C0 U+03D6 | U+03A0: U+03A0 U+03C0; U+03C0: U+03A0 U+03C0; U+03D6: U+03A0 U+03D6 |
+| U+03A1 U+03C1 U+03F1 | U+03A1: U+03A1 U+03C1; U+03C1: U+03A1 U+03C1; U+03F1: U+03A1 U+03F1 |
+| U+03A3 U+03C2 U+03C3 | U+03A3: U+03A3 U+03C3; U+03C2: U+03A3 U+03C2; U+03C3: U+03A3 U+03C3 |
+| U+03A6 U+03C6 U+03D5 | U+03A6: U+03A6 U+03C6; U+03C6: U+03A6 U+03C6; U+03D5: U+03A6 U+03D5 |
+| U+03A9 U+03C9 U+2126 | U+03A9: U+03A9 U+03C9; U+03C9: U+03A9 U+03C9; U+2126: U+03C9 U+2126 |
+| U+0412 U+0432 U+1C80 | U+0412: U+0412 U+0432; U+0432: U+0412 U+0432; U+1C80: U+0412 U+1C80 |
+| U+0414 U+0434 U+1C81 | U+0414: U+0414 U+0434; U+0434: U+0414 U+0434; U+1C81: U+0414 U+1C81 |
+| U+041E U+043E U+1C82 | U+041E: U+041E U+043E; U+043E: U+041E U+043E; U+1C82: U+041E U+1C82 |
+| U+0421 U+0441 U+1C83 | U+0421: U+0421 U+0441; U+0441: U+0421 U+0441; U+1C83: U+0421 U+1C83 |
+| U+0422 U+0442 U+1C84 U+1C85 | U+0422: U+0422 U+0442; U+0442: U+0422 U+0442; U+1C84: U+0422 U+1C84; U+1C85: U+0422 U+1C85 |
+| U+042A U+044A U+1C86 | U+042A: U+042A U+044A; U+044A: U+042A U+044A; U+1C86: U+042A U+1C86 |
+| U+0462 U+0463 U+1C87 | U+0462: U+0462 U+0463; U+0463: U+0462 U+0463; U+1C87: U+0462 U+1C87 |
+| U+1C88 U+A64A U+A64B | U+1C88: U+1C88 U+A64A; U+A64A: U+A64A U+A64B; U+A64B: U+A64A U+A64B |
+| U+1E60 U+1E61 U+1E9B | U+1E60: U+1E60 U+1E61; U+1E61: U+1E60 U+1E61; U+1E9B: U+1E60 U+1E9B |
+| U+0390 U+1FD3 | U+1FD3: U+1FD3 |
+| U+03B0 U+1FE3 | U+1FE3: U+1FE3 |
+| U+FB05 U+FB06 | U+FB05: U+FB05 |
+
+- **Its cost is a filter.** An unanchored match is no seek: it reads each row the read's keys reach, in time linear in
+  its bytes. Bind the keys the read can (a kind and a key, as above), so the scan is at most those keys' live rows. As
+  any match in a query, its subject's bytes are bounded within the 268,435,454 PostgreSQL's regex engine reads, by its
+  type or a guard.
 
 ### Parsing text
 

@@ -2,8 +2,7 @@
 
 import { assert } from "@bjornpagen/testing/assert"
 import type { HeadingColumn } from "#compiler/ir/rel.ts"
-import { numericTypmodOf, sameScalarType, textOf } from "#compiler/ir/scalar.ts"
-import { wildcardText } from "#compiler/scalar/compute/types.ts"
+import { numericTypmodOf, sameScalarType, textOf, wildcardText } from "#compiler/ir/scalar.ts"
 import { plainType } from "#compiler/scalar/native.ts"
 import { isPlainCarrier } from "#test/support/fixtures/ir/scalar.ts"
 

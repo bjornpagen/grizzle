@@ -20,6 +20,7 @@ import {
 	LookupMoved,
 	CallInputRefused,
 	ParamRejected,
+	type PatternRefused,
 	type PayloadRefused,
 	PutTargetConflict,
 	type RollbackRefused,
@@ -148,7 +149,7 @@ export class OpenError extends Data.TaggedError("OpenError")<{
  * server refused a temporary table a change member's explain creates to a role without TEMPORARY on the database; or
  * the host refused its input before any SQL: a codec's refusal, the exact parse's, a ChangeSet's input the host's parse
  * into its keyed sets refuses (a change member's explain, InputRejected), parameters past a bound of their transport,
- * or a call's input (CallInputRefused).
+ * a call's input (CallInputRefused), or a pattern parameter's source (PatternRefused).
  */
 export type ReadReason =
 	| ServerError
@@ -168,6 +169,7 @@ export type ReadReason =
 	| InputTooLarge
 	| StatementTooLarge
 	| CallInputRefused
+	| PatternRefused
 
 /** Where a read failed. */
 export type ReadStage =
@@ -217,6 +219,7 @@ const readStage = (reason: ReadReason): ReadStage => {
 		case "StatementTooLarge":
 			return "resource"
 		case "CallInputRefused":
+		case "PatternRefused":
 			return "input"
 	}
 }

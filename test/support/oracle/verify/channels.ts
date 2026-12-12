@@ -141,6 +141,10 @@ const slotProblem = (
 	at: string
 ): ReadonlyArray<VerificationProblem> => {
 	switch (slot.kind) {
+		case "pattern":
+			return sameType(emitted, builtinType("text"))
+				? []
+				: [problem("paramTypes", at, "a pattern parameter's placeholder cast to text")]
 		case "scalar":
 			return sameType(emitted, slot.sqlType)
 				? []

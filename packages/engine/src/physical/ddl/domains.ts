@@ -411,11 +411,19 @@ const placeUses = (place: ParamPlace, t: ScalarType): ReadonlyArray<ParamDomainU
  * of a relation parameter's facts, by the parameter's id, the name a placeholder of it is lowered under.
  */
 export const paramDomainUses = (params: ReadonlyArray<ParamDecl>): ReadonlyArray<ParamDomainUse> =>
-	params.flatMap((p) =>
-		p.kind === "relation"
-			? p.heading.flatMap((c) => placeUses({ kind: "field", name: p.id, field: c.name }, c.type))
-			: placeUses({ kind: "scalar", name: p.id }, p.type)
-	)
+	params.flatMap((p) => {
+		switch (p.kind) {
+			case "relation":
+				return p.heading.flatMap((c) =>
+					placeUses({ kind: "field", name: p.id, field: c.name }, c.type)
+				)
+			case "pattern":
+				return []
+			case "scalar":
+			case "clock":
+				return placeUses({ kind: "scalar", name: p.id }, p.type)
+		}
+	})
 
 /**
  * A domain an artifact of the installation types a value by where no stored field of the base declares it, with

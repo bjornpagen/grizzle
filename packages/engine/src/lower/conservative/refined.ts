@@ -160,8 +160,8 @@ const suppliedOf = (value: DeclaredValue): Supplied | undefined => {
 }
 
 /** The placeholder a declared parameter's value fills, by its number (Supplied), an admission's the value it admits;
- * none for a placeholder a lowering allocates itself, or a ChangeSet member's, which no bind checks against its
- * refinements. */
+ * none for a placeholder a lowering allocates itself, a ChangeSet member's, which no bind checks against its
+ * refinements, or a pattern parameter's, an ARE of no refinement. */
 const parameterOf = (slot: ConservativeParamSlot): ReadonlyArray<readonly [number, Supplied]> => {
 	const supplied = (value: DeclaredValue): ReadonlyArray<readonly [number, Supplied]> => {
 		const s = suppliedOf(value)
@@ -171,6 +171,8 @@ const parameterOf = (slot: ConservativeParamSlot): ReadonlyArray<readonly [numbe
 		case "scalar":
 		case "relation":
 			return supplied(slot)
+		case "pattern":
+			return []
 		case "admission":
 			return supplied(slot.admits)
 		case "member":

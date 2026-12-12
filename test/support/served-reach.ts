@@ -103,8 +103,17 @@ const headingRosters = (
 ): ReadonlyArray<string> => Arr.flatMap(heading, (column) => typeRosters(column.type))
 
 /** The rosters a parameter's codec encodes: a scalar's type's, a relation parameter's columns'. */
-const paramRosters = (param: ParamDecl): ReadonlyArray<string> =>
-	param.kind === "relation" ? headingRosters(param.heading) : typeRosters(param.type)
+const paramRosters = (param: ParamDecl): ReadonlyArray<string> => {
+	switch (param.kind) {
+		case "relation":
+			return headingRosters(param.heading)
+		case "pattern":
+			return []
+		case "scalar":
+		case "clock":
+			return typeRosters(param.type)
+	}
+}
 
 /** The rosters a decoder's columns read, a closed id's and a set's, through its attachments and unions. */
 const decoderRosters = (form: DecoderForm): ReadonlyArray<string> => {
@@ -310,9 +319,17 @@ export const castBy = (role: ServedRoleForm, compiled: LayerRole): ReadonlyArray
 	...(Arr.some(role.members, (member) => member.kind === "change")
 		? Arr.flatMap(role.contexts, (c) => Arr.map(c.fields, (f) => f.type))
 		: []),
-	...Arr.flatMap(declaredBy(role, compiled), (param): ReadonlyArray<ScalarType> =>
-		param.kind === "relation" ? Arr.map(param.heading, (column) => column.type) : [param.type]
-	)
+	...Arr.flatMap(declaredBy(role, compiled), (param): ReadonlyArray<ScalarType> => {
+		switch (param.kind) {
+			case "relation":
+				return Arr.map(param.heading, (column) => column.type)
+			case "pattern":
+				return []
+			case "scalar":
+			case "clock":
+				return [param.type]
+		}
+	})
 ]
 
 /** The domains of a type's chain, outermost first: its own, then its base's, down to a type of no domain. */

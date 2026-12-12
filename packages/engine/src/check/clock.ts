@@ -10,7 +10,7 @@ import {
 	type Int8Type,
 	isInt8Type
 } from "#compiler/ir/clock.ts"
-import type { ParamDecl } from "#compiler/ir/products.ts"
+import type { ClockParamDecl, ParamDecl } from "#compiler/ir/products.ts"
 import type { ScalarType } from "#compiler/ir/scalar.ts"
 import { plainType } from "#compiler/scalar/native.ts"
 
@@ -33,6 +33,7 @@ const bindsReading = (params: ReadonlyArray<ParamDecl>, name: string): boolean =
 		case "clock":
 			return isReadingType(decl.type)
 		case "relation":
+		case "pattern":
 		case undefined:
 			return false
 	}
@@ -43,11 +44,11 @@ const bindsReading = (params: ReadonlyArray<ParamDecl>, name: string): boolean =
  * their order; or the refusal, at the first name in code point order that binds no reading (bindsReading) under `label`,
  * of the rule the types state of clocked's binding.
  */
-export const clockParams = (
-	params: ReadonlyArray<ParamDecl>,
+export const clockParams = <P extends ParamDecl>(
+	params: ReadonlyArray<P>,
 	binding: ClockBinding,
 	label: string
-): Result.Result<ReadonlyArray<ParamDecl>, CompileError> => {
+): Result.Result<ReadonlyArray<P | ClockParamDecl>, CompileError> => {
 	const unbound = Object.keys(binding)
 		.toSorted(compareStrings)
 		.find((name) => !bindsReading(params, name))
@@ -60,7 +61,7 @@ export const clockParams = (
 		)
 	}
 	return Result.ok(
-		params.map((p): ParamDecl => {
+		params.map((p): P | ClockParamDecl => {
 			const unit = Object.hasOwn(binding, p.name) ? binding[p.name] : undefined
 			return unit !== undefined && p.kind === "scalar" && isReadingType(p.type)
 				? { id: p.id, name: p.name, kind: "clock", type: p.type, unit }
@@ -89,10 +90,10 @@ export const clockInstant: Extract<ParamDecl, { readonly kind: "scalar" }> = Obj
  * The declared parameters of a program that may read the clock, compiled under `source`: its own, and under a moved
  * clock the clock's stated instant after them, which its readings read.
  */
-export const sourcedParams = (
-	params: ReadonlyArray<ParamDecl>,
+export const sourcedParams = <P extends ParamDecl>(
+	params: ReadonlyArray<P>,
 	source: ClockSource
-): ReadonlyArray<ParamDecl> => {
+): ReadonlyArray<P | typeof clockInstant> => {
 	switch (source.kind) {
 		case "transaction":
 			return params

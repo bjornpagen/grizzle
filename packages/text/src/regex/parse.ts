@@ -1,6 +1,7 @@
 import { codePoints, codePointsText, isAsciiDigit } from "@bjornpagen/grizzle-text/text"
 import type { NonEmptyReadonlyArray } from "#text/base/nonempty.ts"
 import * as Result from "#text/base/result.ts"
+import { caseClosure } from "#text/regex/casefold.ts"
 import {
 	type CharSet,
 	charSet,
@@ -47,9 +48,21 @@ export interface PatternSource {
  */
 export type Patterns = NonEmptyReadonlyArray<PatternSource>
 
+/** The flags of a refinement's pattern (str.regex): `u`, and `s` where dot matches every code point. */
 export type RegexFlags = "u" | "su"
 
 export const isRegexFlags = (value: unknown): value is RegexFlags => value === "u" || value === "su"
+
+/**
+ * The flags of a match's pattern: a refinement's, or either with `i`, under which each atom reads its set's closure
+ * under Unicode simple case folding (casefold.ts caseClosure), a class's members closed before a negation complements
+ * them, so the pattern matches as ECMAScript's /iu does.
+ */
+export const matchFlagsRoster = ["u", "su", "iu", "isu"] as const
+export type MatchFlags = (typeof matchFlagsRoster)[number]
+
+export const isMatchFlags = (value: unknown): value is MatchFlags =>
+	matchFlagsRoster.some((flags) => flags === value)
 
 /** A precise diagnostic: where in the source (a code-point offset), which construct, and why. */
 export interface RegexDiagnostic {
@@ -80,7 +93,15 @@ class Failure extends Error {
  */
 const hex4Digits = 4
 
-const syntaxCharacters = "^$\\.*+?()[]{}|"
+/**
+ * Whether `\\c` spells c itself: c is a printable ASCII character that is neither a letter nor a digit (a syntax
+ * character, `/`, `-` or any other punctuation), as PostgreSQL's ARE reads a backslash before a character that is no
+ * alphanumeric (an "identity escape", `\\-`, `\\"`, `\\'`), so a pattern written for an ARE means the same here. A letter
+ * or a digit after a backslash is an escape that names something else in one grammar or the other, refused unless
+ * the table spells it.
+ */
+const isIdentityEscape = (c: number): boolean =>
+	c >= 0x21 && c <= 0x7e && !isAsciiLetter(c) && !isAsciiDigit(c)
 
 /** The code point of a one-unit ASCII literal of the grammar. */
 const cp = (ch: string): number => ch.charCodeAt(0)
@@ -217,6 +238,8 @@ class Parser {
 	readonly #cps: ReadonlyArray<number>
 	/** What dot matches: under the s and u flags, every code point. */
 	readonly #dot: CharSet
+	/** The set an atom reads for the set it spells: its closure under case folding under `i`, else itself. */
+	readonly #cased: (set: CharSet) => CharSet
 	#pos = 0
 	/**
 	 * The first construct outside the fragment, reported once the whole pattern is known to be valid ECMAScript, or
@@ -232,9 +255,11 @@ class Parser {
 	/** The builder of the pattern's IR, whose analyses of its nodes last the parse. */
 	readonly #ir = new Ir.RegexBuilder()
 
-	constructor(cps: ReadonlyArray<number>, flags: RegexFlags) {
+	constructor(cps: ReadonlyArray<number>, flags: MatchFlags) {
 		this.#cps = cps
-		this.#dot = flags === "su" ? domain : dotU
+		const dotAll = flags === "su" || flags === "isu"
+		this.#cased = flags === "iu" || flags === "isu" ? caseClosure : (set) => set
+		this.#dot = this.#cased(dotAll ? domain : dotU)
 	}
 
 	#peek(ahead: number): number | undefined {
@@ -505,7 +530,10 @@ class Parser {
 				)
 			default:
 				this.#pos += 1
-				return { kind: "node", node: Ir.set(single(this.#literal(c, at, this.#text(at, at + 1)))) }
+				return {
+					kind: "node",
+					node: Ir.set(this.#cased(single(this.#literal(c, at, this.#text(at, at + 1)))))
+				}
 		}
 	}
 
@@ -765,7 +793,10 @@ class Parser {
 					this.#unsupported(at, this.#text(at, this.#pos), "backreferences are not admitted")
 					return { kind: "node", node: Ir.empty }
 				}
-				return { kind: "node", node: Ir.set(single(this.#characterEscape(at, next, false))) }
+				return {
+					kind: "node",
+					node: Ir.set(this.#cased(single(this.#characterEscape(at, next, false))))
+				}
 			}
 		}
 	}
@@ -787,22 +818,23 @@ class Parser {
 		this.#pos += 2
 	}
 
+	/** A shorthand's set: \\d and \\w read as the flags read an atom (#cased), \\D and \\W their complements. */
 	#shorthand(name: "d" | "D" | "w" | "W"): CharSet {
 		switch (name) {
 			case "d":
-				return digit
+				return this.#cased(digit)
 			case "D":
-				return complement(digit)
+				return complement(this.#cased(digit))
 			case "w":
-				return word
+				return this.#cased(word)
 			case "W":
-				return complement(word)
+				return complement(this.#cased(word))
 		}
 	}
 
 	/**
 	 * A CharacterEscape (ECMA-262 22.2.1, Unicode mode) at `at`, the backslash; consumes it and returns its code
-	 * point. In a class, \b is backspace and \- is a hyphen.
+	 * point. In a class, \b is backspace; a backslash before ASCII punctuation is that character (isIdentityEscape).
 	 */
 	#characterEscape(at: number, next: number, inClass: boolean): number {
 		const name = String.fromCodePoint(next)
@@ -859,11 +891,7 @@ class Parser {
 					this.#pos += 2
 					return 0x08
 				}
-				if (inClass && name === "-") {
-					this.#pos += 2
-					return 0x2d
-				}
-				if (syntaxCharacters.includes(name) || name === "/") {
+				if (isIdentityEscape(next)) {
 					this.#pos += 2
 					return next
 				}
@@ -956,7 +984,7 @@ class Parser {
 			}
 		}
 		this.#pos += 1
-		const members = union([charSet(ranges), ...parts])
+		const members = this.#cased(union([charSet(ranges), ...parts]))
 		return Ir.set(negated ? complement(members) : members)
 	}
 
@@ -991,16 +1019,17 @@ class Parser {
  * The admitted source grammar, parsed into the checked regex IR.
  *
  * The grammar is ECMAScript's `u`-mode pattern syntax (ECMA-262 22.2.1 with [+UnicodeMode], no Annex B leniency),
- * restricted to the regular fragment this table admits:
+ * with ARE's identity escapes of ASCII punctuation, restricted to the regular fragment this table admits:
  *
  * | Construct                                   | Here                                                            |
  * | ------------------------------------------- | --------------------------------------------------------------- |
  * | literal scalars, supported literal escapes  | \t \n \v \f \r, \cX, \xHH, \uHHHH, \u{H..}, a \u surrogate pair, |
- * |                                             | `\` before a syntax character or `/`; `\b` and `\-` in a class  |
+ * |                                             | `\` before ASCII punctuation, as ARE reads it; `\b` in a class  |
  * | concatenation, alternation, groups          | `|`, `(...)`, `(?:...)`; captures are not outputs               |
  * | classes                                     | `[...]`, `[^...]`, ranges over code points                      |
  * | \d \D \w \W                                 | ECMAScript's ASCII sets and their complements                   |
  * | dot                                         | u: every admitted scalar but LF, CR, U+2028, U+2029; su: all    |
+ * | i (match patterns, MatchFlags)              | each atom's set closed under simple case folding, before `^`    |
  * | ^ $                                         | absolute start and end of the value (no `m` flag)               |
  * | ? * + {m} {m,} {m,n}                        | greedy only, any whole-number bounds in order                   |
  *
@@ -1033,7 +1062,7 @@ class Parser {
  */
 export const parsePattern = (
 	source: string,
-	flags: RegexFlags
+	flags: MatchFlags
 ): Result.Result<Ir.RegexNode, RegexDiagnostic> =>
 	Result.mapError(
 		Result.catchSignal(Failure, () => new Parser(codePoints(source), flags).parse()),

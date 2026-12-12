@@ -59,6 +59,7 @@ export const spelling = {
 	endsWith: "Text.endsWith",
 	contains: "Text.contains",
 	pattern: "Text.pattern",
+	patternParam: "Text.patternParam",
 	matches: "Text.matches",
 	translate: "Text.translate",
 	lowerAscii: "Text.lowerAscii",

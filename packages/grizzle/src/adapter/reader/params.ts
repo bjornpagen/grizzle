@@ -5,10 +5,11 @@ import * as Result from "effect/Result"
 import * as Stream from "effect/Stream"
 import { readHost } from "#adapter/engine.ts"
 import { ReadFailure } from "#adapter/errors/execution.ts"
-import { CallInputRefused } from "#adapter/errors/failures.ts"
+import { CallInputRefused, PatternRefused } from "#adapter/errors/failures.ts"
 import type { HostParams } from "#adapter/reader/execution.ts"
 import type { CallerParamDecl, EncodingFailure } from "#compiler/plan/common.ts"
 import {
+	AdmittedCallPattern,
 	encodeFailure,
 	factPlace,
 	hasProperties,
@@ -124,6 +125,45 @@ const valuesAt = (
 	record: Readonly<Record<string, unknown>>
 ): ParamValues => Rec.fromEntries(Arr.map(names, (name) => [name, ownValue(record, name)] as const))
 
+/**
+ * The parameters with each pattern parameter's source admitted under its flags (Text.patternParam), its value the
+ * admission (AdmittedCallPattern), the one value its placeholder's encoder takes, so no source reaches PostgreSQL
+ * unadmitted: a source the admission refuses is the read's PatternRefused, before any SQL; a value that is no string
+ * is the codec's refusal, textType, and one left out nullValue, as a text parameter's are.
+ */
+const admittedPatterns = (
+	declared: ReadonlyArray<CallerParamDecl>,
+	params: ParamValues
+): Result.Result<ParamValues, PatternRefused | EncodingFailure> => {
+	const admitted: Array<readonly [string, AdmittedCallPattern]> = []
+	for (const decl of declared) {
+		if (decl.kind !== "pattern") {
+			continue
+		}
+		const source = params[decl.name]
+		if (typeof source !== "string") {
+			return Result.fail(
+				encodeFailure(source === undefined ? "nullValue" : "textType", slotPlace(decl.name))
+			)
+		}
+		const pattern = AdmittedCallPattern.admit(source, decl.flags)
+		if (!pattern.ok) {
+			return Result.fail(
+				new PatternRefused({
+					param: decl.name,
+					source,
+					flags: decl.flags,
+					refusal: pattern.error
+				})
+			)
+		}
+		admitted.push([decl.name, pattern.value])
+	}
+	return Result.succeed(
+		admitted.length === 0 ? params : { ...params, ...Rec.fromEntries(admitted) }
+	)
+}
+
 /** A declared relation parameter whose value is a Stream, with its Stream. */
 interface RelationStream {
 	readonly decl: CallerParamDecl
@@ -183,7 +223,11 @@ export const hostParams = (
 	params: unknown
 ): Effect.Effect<HostParams, ReadFailure> =>
 	Effect.suspend(() => {
-		const given = readParams(program, declared, params)
+		const read = readParams(program, declared, params)
+		if (Result.isFailure(read)) {
+			return Effect.fail(new ReadFailure({ reason: read.failure }))
+		}
+		const given = admittedPatterns(declared, read.success)
 		if (Result.isFailure(given)) {
 			return Effect.fail(new ReadFailure({ reason: given.failure }))
 		}

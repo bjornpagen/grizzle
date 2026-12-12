@@ -1722,6 +1722,14 @@ export const sameScalarType = (a: ScalarType, b: ScalarType): boolean =>
 			a.domain.name === b.domain.name &&
 			sameScalarType(a.domain.base, b.domain.base))
 
+/** The canonical wildcard text type: what a text literal that meets no term has. */
+export const wildcardText: ScalarType = Object.freeze({
+	carrier: "text",
+	caps: capabilitiesOf("text"),
+	domain: undefined,
+	text: "wildcard"
+})
+
 /**
  * A type without the refinement its column's domain alone enforces, which the TypeScript type of its values leaves
  * unnamed: a text's pattern and byte bound, leaving the text of every value. Every other part of a type is its values'

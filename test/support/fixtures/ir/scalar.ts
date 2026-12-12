@@ -26,18 +26,15 @@ import {
 	type ScalarType,
 	baseOf,
 	numericBoundOf,
-	sameScalarType
+	sameScalarType,
+	wildcardText
 } from "#compiler/ir/scalar.ts"
-import {
-	exactNumericBound,
-	wildcardText,
-	withoutRangeWidth
-} from "#compiler/scalar/compute/types.ts"
+import { exactNumericBound, withoutRangeWidth } from "#compiler/scalar/compute/types.ts"
 import type { PlainCarrier } from "#compiler/scalar/native.ts"
 import { type ScalarEnv, scalarTypeOf } from "#compiler/scalar/registry.ts"
 import type { Declarations } from "#compiler/schema/field-desc.ts"
 
-export { wildcardText } from "#compiler/scalar/compute/types.ts"
+export { wildcardText } from "#compiler/ir/scalar.ts"
 export { numericOwnLimits } from "#compiler/scalar/registry.ts"
 export { plainType } from "#compiler/scalar/native.ts"
 

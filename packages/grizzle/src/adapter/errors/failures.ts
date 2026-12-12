@@ -1,3 +1,4 @@
+import type { MatchFlags } from "@bjornpagen/grizzle-text/regex/parse"
 import * as Arr from "effect/Array"
 import * as Data from "effect/Data"
 import * as Rec from "effect/Record"
@@ -25,6 +26,8 @@ import {
 	namedLaws,
 	type ParamPlace,
 	paramPlaceText,
+	type PatternRefusal,
+	patternRefusalText,
 	type RolePrefixFault,
 	rolePrefixFaultText
 } from "#compiler/plan/runtime.ts"
@@ -1094,6 +1097,23 @@ const inputShapeTexts: { readonly [F in InputShape]: string } = {
 	size: "the window's size is no safe integer of at least 1",
 	anchor:
 		"the anchor is no start, end, or after or before with one key value per column of the page's order, each its column's"
+}
+
+/**
+ * A pattern parameter's source (Text.patternParam) its read refused where the call's parameters are read, before any
+ * SQL: `param` the parameter, `source` the call's text, `flags` the flags the read reads it under, and `refusal` why, a
+ * construct outside grizzle's grammar at its offset (its diagnostic) or a size past PostgreSQL's regex compile space
+ * (its measure), so no source PostgreSQL could refuse (2201B) reaches the server.
+ */
+export class PatternRefused extends Data.TaggedError("PatternRefused")<{
+	readonly param: string
+	readonly source: string
+	readonly flags: MatchFlags
+	readonly refusal: PatternRefusal
+}> {
+	override get message(): string {
+		return `pattern parameter ${this.param} refused: ${patternRefusalText(this.refusal, this.source, this.flags)}`
+	}
 }
 
 /** A call's input refused for `fault`, before any SQL (CallInputFault). */

@@ -33,11 +33,11 @@ import { Array as Arr, Effect, Option } from "effect"
 import { catchCompileError } from "#compiler/core/canonical.ts"
 import { admitRegex } from "#compiler/text/field.ts"
 import { succeeded } from "#test/support/assert.ts"
+import { jsValid } from "#test/support/regex.ts"
 import {
 	failure,
 	type FlagsFeature,
 	flagsGen,
-	jsValid,
 	lowercase,
 	nested,
 	type Nesting,

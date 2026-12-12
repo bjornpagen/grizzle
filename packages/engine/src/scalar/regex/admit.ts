@@ -1,11 +1,16 @@
 import { defect } from "@bjornpagen/grizzle-text/base/invariant"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
-import { parsePattern, type RegexFlags } from "@bjornpagen/grizzle-text/regex/parse"
+import {
+	type MatchFlags,
+	parsePattern,
+	type RegexFlags
+} from "@bjornpagen/grizzle-text/regex/parse"
 import { toAre } from "@bjornpagen/grizzle-text/regex/print"
 import { CompileError, prose, resourceBound } from "#compiler/core/errors.ts"
 import { childLoc, type SourceLoc } from "#compiler/core/loc.ts"
 import {
 	type AdmittedSpelling,
+	admitIr,
 	admitSpelling,
 	diagnosticText,
 	matchFlags,
@@ -117,3 +122,38 @@ export const matchAre = (source: AdmittedSpelling): string => areOf(source)
  * docs/open-work.md CLOSED-PATTERN-ADMITTED owes the rows' literals the admitted spelling, which makes this matchAre.
  */
 export const closedPayloadAre = (text: string): string => areOf(text)
+
+/**
+ * A pattern parameter's source as its read admits it where the call's parameters are read (Text.patternParam): parsed
+ * under its flags by grizzle's grammar (parse.ts parsePattern, each atom closed under case folding under `i`) and
+ * admitted inside PostgreSQL's regex compile space as every pattern grizzle sends is (ir/pattern.ts admitParsed), with
+ * the ARE its IR prints, which its placeholder binds (codec/scalar.ts patternEncoder). The one door is `admit`, so a
+ * value of this class is an admitted pattern, and no source reaches PostgreSQL unadmitted: an encoder handed anything
+ * else is a defect, since the read's boundary hands it only these.
+ */
+export class AdmittedCallPattern {
+	readonly source: string
+	readonly flags: MatchFlags
+	readonly are: string
+
+	private constructor(source: string, flags: MatchFlags, are: string) {
+		this.source = source
+		this.flags = flags
+		this.are = are
+	}
+
+	/** The source admitted under `flags`, or why its admission refuses it (PatternRefusal). */
+	static admit(
+		source: string,
+		flags: MatchFlags
+	): Result.Result<AdmittedCallPattern, PatternRefusal> {
+		return Result.map(admitIr(source, flags), (ir) =>
+			Object.freeze(new AdmittedCallPattern(source, flags, toAre(ir)))
+		)
+	}
+
+	/** Whether `value` is an admitted pattern: `admit` made it. */
+	static is(value: unknown): value is AdmittedCallPattern {
+		return value instanceof AdmittedCallPattern
+	}
+}

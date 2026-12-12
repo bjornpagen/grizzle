@@ -15,8 +15,7 @@ import {
 import { bigint, double, float, uuid } from "@bjornpagen/testing/values"
 import { Array as Arr, Record as Rec, String as Str } from "effect"
 import { resultTextCasts } from "#compiler/codec/scalar.ts"
-import type { ScalarType } from "#compiler/ir/scalar.ts"
-import { wildcardText } from "#compiler/scalar/compute/types.ts"
+import { type ScalarType, wildcardText } from "#compiler/ir/scalar.ts"
 import { plainType } from "#compiler/scalar/native.ts"
 import { Numeric } from "#compiler/scalar/values/decimal.ts"
 import {

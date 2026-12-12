@@ -686,7 +686,7 @@ const countOfSchema: WireSchema = { type: "integer", minimum: 0 }
 /**
  * The JSON Schema of an input CallError's reason (live/events.ts InputReason): a door's cause alone; the wire's parse
  * fault at its path; a codec's refusal at its place; a transport's bound (InputBound); or a part of the input refused
- * (CallInputFault).
+ * (CallInputFault); or a pattern parameter's source refused (PatternInputRefusal).
  */
 const inputReasonSchema: WireSchema = {
 	oneOf: [
@@ -781,6 +781,23 @@ const inputReasonSchema: WireSchema = {
 							["program", { type: "string" }],
 							["parameter", { type: "string" }]
 						])
+					]
+				}
+			]
+		]),
+		closedObject([
+			[wireTag, { const: "pattern" }],
+			["param", { type: "string" }],
+			[
+				"refusal",
+				{
+					oneOf: [
+						closedObject([
+							["kind", { const: "construct" }],
+							["offset", countOfSchema],
+							["construct", { type: "string" }]
+						]),
+						closedObject([["kind", { const: "compileSpace" }]])
 					]
 				}
 			]

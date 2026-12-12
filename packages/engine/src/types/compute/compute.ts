@@ -1,5 +1,6 @@
+import type { MatchFlags } from "@bjornpagen/grizzle-text/regex/parse"
 import type { Brand } from "effect"
-import type { Proving } from "#compiler/core/phantom.ts"
+import type { Built, Phantom, Proving } from "#compiler/core/phantom.ts"
 import type {
 	ArithmeticSql,
 	DivisorSql,
@@ -55,7 +56,7 @@ import type {
 	WithinFacts
 } from "#compiler/types/compute/scalar.ts"
 
-import type { Pattern } from "#compiler/scalar/regex/pattern.ts"
+import type { Pattern, PatternParam } from "#compiler/scalar/regex/pattern.ts"
 import type {
 	CallArgs,
 	CalledRows,
@@ -83,6 +84,8 @@ import type {
 	NegatesIn,
 	OperandOrigin,
 	OriginOfTerm,
+	ParamNeeds,
+	ParamOrigin,
 	ParamsOfEach,
 	ParamsOfTerm,
 	Predicate,
@@ -287,6 +290,28 @@ type GuardOver<X, PA, OA, S extends SqlTag, V, FA extends Facts, L, LX, G> = Gua
 	PA,
 	ComputedOrigin<OA>
 >
+
+/**
+ * A Text.matches pattern the call states (Text.patternParam): the parameter N, a string a call gives, read under the
+ * flags F, which the read admits where its parameters are read and refuses as the read's PatternRefused, so the read
+ * needs { N: string }. It is no term, so no operator but Text.matches' pattern takes it.
+ */
+export type CallPattern<N extends string, F extends MatchFlags> = Built &
+	Pick<PatternParam, "name" | "flags"> &
+	Phantom<{
+		readonly needs: ParamNeeds<{ readonly [K in N]: string }>
+		readonly origin: ParamOrigin
+		readonly flags: F
+	}>
+
+/** Any call pattern a match takes, whatever parameter and flags it states (CallPattern; its needs contravariant). */
+type AnyCallPattern = Built &
+	Pick<PatternParam, "name" | "flags"> &
+	Phantom<{
+		readonly needs: ParamNeeds<never>
+		readonly origin: ParamOrigin
+		readonly flags: MatchFlags
+	}>
 
 /**
  * What a match proves of its subject inside Logic.when's branch, by the guard the engine builds of its pattern
@@ -1550,6 +1575,19 @@ export interface TextApi {
 	 */
 	pattern<const S extends string>(source: PatternValidate<S>): Pattern<S>
 	/**
+	 * A pattern for Text.matches that a call states: the read's parameter `name`, a string in grizzle's grammar read under
+	 * `flags`, "u", "su", "iu" or "isu" (`s` a dot that matches every character, a newline among them; `i` each atom read
+	 * as its closure under Unicode simple case folding, a class's members closed before it is negated), admitted where the
+	 * read's parameters are read, inside PostgreSQL's regex compile space as Text.pattern admits a source, and bound as the
+	 * ARE of its IR, which `~` matches, so PostgreSQL never folds a case and no collation decides it. A source the
+	 * admission refuses fails the read before any SQL, ReadFailure PatternRefused. A match over it refines nothing of its
+	 * subject, whose bytes are proved within PostgreSQL's regex bound as any match's in a query are.
+	 */
+	patternParam<const N extends string, const F extends MatchFlags>(
+		name: N,
+		flags: F
+	): CallPattern<N, F>
+	/**
 	 * Whether the text holds a match of the pattern, PostgreSQL's `~` (textregexeq), as a str.regex refinement holds
 	 * one: the pattern is in grizzle's grammar under the flags "u", and `^` and `$` anchor it. The pattern is a Pattern,
 	 * Text.pattern(source), admitted where it was made, or a text term that meets the subject's type, a domain's
@@ -1566,9 +1604,9 @@ export interface TextApi {
 	 */
 	matches<A extends TermBase | FirstValue, X, PA, OA, V, FA extends Facts, L, const B>(
 		subject: A & First<A, [B]> & Term<X, PA, OA, "text", V, FA, L>,
-		pattern: Fit<B, NoInfer<Meets<X, "text"> | Pattern>> & NoLiteralPattern<B>
+		pattern: Fit<B, NoInfer<Meets<X, "text"> | Pattern | AnyCallPattern>> & NoLiteralPattern<B>
 	): Admitted<
-		Every<[TakesFirst<A, "text">, Takes<B, Meets<X, "text"> | Pattern>]>,
+		Every<[TakesFirst<A, "text">, Takes<B, Meets<X, "text"> | Pattern | AnyCallPattern>]>,
 		Guard<MatchedSubject<B, X, PA, OA, V, FA, L>, PA & P<B>, ComputedOrigin<OA | O<B>>>
 	>
 }

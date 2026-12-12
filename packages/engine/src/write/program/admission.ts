@@ -37,7 +37,7 @@ import {
 	type NonEmptyReadonlyArray
 } from "@bjornpagen/grizzle-text/base/nonempty"
 import { always, covers, either, needing, type Needs } from "#compiler/ir/needs.ts"
-import type { CallerParamDecl } from "#compiler/ir/products.ts"
+import type { ValueParamDecl } from "#compiler/ir/products.ts"
 import { admissionCte, checkedParams } from "#compiler/lower/conservative/admission.ts"
 import {
 	type LowerContext,
@@ -62,7 +62,7 @@ import { renumberedForm } from "#compiler/write/program/slot-carriers.ts"
  * Where a checked parameter's value may be one its type refuses (see the header): a scalar's in every call, a relation
  * parameter's where it holds a fact; an empty relation parameter holds no value to refuse.
  */
-const exposure = (p: CallerParamDecl): Needs =>
+const exposure = (p: ValueParamDecl): Needs =>
 	p.kind === "scalar" ? always : needing({ kind: "declared", param: p.id })
 
 /**
@@ -139,6 +139,11 @@ const admittedUnits = (units: SingleUnits, ctes: NonEmptyReadonlyArray<Cte>): Si
  * AdmissionParamSlot): what it carries, at its number.
  */
 const admissionSlot = (slot: DeclaredParamSlot): AdmissionParamSlot => {
+	if (slot.kind === "pattern") {
+		return defect(
+			"a pattern parameter's placeholder in an admission, which admits checked parameters alone (lower/conservative/admission.ts checkedParams)"
+		)
+	}
 	const { placeholder, number, ...admits } = slot
 	return Object.freeze({ kind: "admission", placeholder, number, admits })
 }
@@ -151,7 +156,7 @@ const admissionSlot = (slot: DeclaredParamSlot): AdmissionParamSlot => {
 const admittedIn = (
 	p: OwnPlaced,
 	cx: LowerContext,
-	carried: NonEmptyReadonlyArray<CallerParamDecl>
+	carried: NonEmptyReadonlyArray<ValueParamDecl>
 ): OwnPlaced => {
 	const placeholders = new StatementParams<never>()
 	cx.beginStatementWith(namesPastOf(p), placeholders)
@@ -215,7 +220,7 @@ const leadEnd = (flight: ReadonlyArray<PlacedStatement>, exposed: Needs): number
 export const admittedFlight = (
 	placed: ReadonlyArray<PlacedStatement>,
 	cx: LowerContext,
-	params: ReadonlyArray<CallerParamDecl>
+	params: ReadonlyArray<ValueParamDecl>
 ): ReadonlyArray<PlacedStatement> => {
 	const checked = checkedParams(cx, params)
 	if (!isNonEmpty(checked)) {

@@ -17,10 +17,10 @@ import type { PageCall } from "#adapter/page/execute.ts"
 import { windowCall } from "#adapter/page/window.ts"
 import { scalarCodec } from "#compiler/codec/scalar.ts"
 import { emptyCodebook } from "#compiler/ir/codes.ts"
+import { wildcardText } from "#compiler/ir/scalar.ts"
 import type { InputShape } from "#compiler/plan/runtime.ts"
 
 import { relation, schema } from "#compiler/public/schema.ts"
-import { wildcardText } from "#compiler/scalar/compute/types.ts"
 import { Id } from "#test/support/ids.ts"
 
 /**

@@ -873,7 +873,8 @@ const lowerEnv = (heading: Heading, hooks: LowerHooks): LowerEnv => ({
 	},
 	params: {
 		kind: "scope",
-		lower: ({ name }) => Result.ok({ ...hooks.param(name), reading: statedReading })
+		lower: ({ name }) => Result.ok({ ...hooks.param(name), reading: statedReading }),
+		pattern: (_, __, loc) => Result.err(refusal(loc, "no pattern parameter in a generated term"))
 	},
 	fieldType: (desc) => {
 		const t = fieldTypeOf(desc)

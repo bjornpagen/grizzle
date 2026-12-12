@@ -4,14 +4,14 @@
  * holds its placeholders as data (lower/conservative/types.ts ConservativeParamSlot); a template's spec and a loaded
  * write (runtime/write/flight.ts) hold them with these encoders.
  */
-import { defined } from "@bjornpagen/grizzle-text/base/invariant"
+import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
 import {
 	memberArray,
 	normalArray,
 	positionalColumns,
 	type RelationSpec
 } from "#compiler/codec/recordset.ts"
-import { int8Param, paramEncoder } from "#compiler/codec/scalar.ts"
+import { int8Param, paramEncoder, patternEncoder } from "#compiler/codec/scalar.ts"
 import { sameLock } from "#compiler/core/certificate.ts"
 import type { Codebook } from "#compiler/ir/codes.ts"
 import type { DeclaredSlot, ParamSlot, WriteSlot } from "#compiler/ir/products.ts"
@@ -22,11 +22,13 @@ import type {
 	MemberParamSlot,
 	PageParamSlot,
 	PageStatementSlot,
+	PatternParamSlot,
 	LockParamSlot,
 	ServedSlot,
 	SlotColumn,
 	WriteParamSlot
 } from "#compiler/lower/conservative/types.ts"
+import type { ValuePlaceholder } from "#compiler/sql/ast.ts"
 
 /** The position of a placeholder's array among its input's arrays: its column's, or the count's, the only one. */
 export const partIndex = (part: ArrayPart): number => (part.kind === "column" ? part.index : 0)
@@ -44,14 +46,17 @@ const placeholderSpec = (
 	codes
 })
 
+/** What a pattern parameter's placeholder carries, its number aside: the parameter whose admitted ARE it binds. */
+type PatternSlotValue = Omit<PatternParamSlot, keyof ValuePlaceholder>
+
 /**
  * What fills a declared parameter's placeholder under the installation's codes, with its encoder: a scalar's text
- * codec, a relation's array encoder over the placeholder's columns (codec/recordset.ts normalArray), which writes the
+ * codec, a pattern parameter's admitted ARE (codec/scalar.ts patternEncoder), a relation's array encoder over the placeholder's columns (codec/recordset.ts normalArray), which writes the
  * array at its part of the parameter's input, normalized once per execution.
  */
 export const declaredSlotOf =
 	(codes: Codebook) =>
-	(slot: ServedSlot<DeclaredValue>): DeclaredSlot => {
+	(slot: ServedSlot<DeclaredValue> | PatternSlotValue): DeclaredSlot => {
 		switch (slot.kind) {
 			case "scalar":
 				return {
@@ -59,6 +64,8 @@ export const declaredSlotOf =
 					param: slot.param,
 					encode: paramEncoder(slot.type, slot.param, codes)
 				}
+			case "pattern":
+				return { kind: "scalar", param: slot.param, encode: patternEncoder }
 			case "relation":
 				return {
 					kind: "relation",
@@ -136,6 +143,10 @@ export const writeSlotOf =
 			case "scalar":
 			case "relation":
 				return declaredSlotOf(codes)(slot)
+			case "pattern":
+				return defect(
+					"a pattern parameter's placeholder in a write, whose ChangeSet declares none (write/frontend/compile.ts merge)"
+				)
 		}
 	}
 
