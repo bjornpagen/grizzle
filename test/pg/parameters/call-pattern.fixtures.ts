@@ -1,7 +1,9 @@
 /** What the property of call-pattern.test.ts reads: its schema, its reads, its space and its model. */
 
+import { has } from "@bjornpagen/grizzle-text/regex/charset"
+import { enUs } from "@bjornpagen/grizzle-text/regex/ctype"
 import type { MatchFlags } from "@bjornpagen/grizzle-text/regex/parse"
-import { codePointsText } from "@bjornpagen/grizzle-text/text"
+import { codePoints, codePointsText } from "@bjornpagen/grizzle-text/text"
 import { assert, defined } from "@bjornpagen/testing/assert"
 import { array, constant, element, type Gen, int, map, weighted } from "@bjornpagen/testing/gen"
 import { Array as Arr, String as Str } from "effect"
@@ -302,7 +304,10 @@ export const callPatternCaseGen: Gen<CallPatternCase> = (source) => {
  * lookbehind of either sense, `\\s` `\\d` `\\w` and their complements, POSIX classes in and beside a bracket expression
  * (`[[:upper:]k]`, which `i` reads as alpha), `\\B` (a backslash) and `\\b` (a backspace), an ARE's character escapes
  * (`\\x` reading every hexadecimal digit that follows, `\\u` four, `\\U` eight, `\\c`, octal `\\012`, `\\a`, `\\e`),
- * `\\A` and `\\Z`, and lazy quantifiers.
+ * `\\A` and `\\Z`, lazy quantifiers, the word constraints, collating elements and equivalence classes (an unknown name
+ * among them), `{` `}` `]` as themselves and `{` before a bound in expanded syntax, escaped punctuation and space, `#`
+ * (a comment under `(?x)`), `(?#...)` comments, and digits after a backslash that name no group opened before them, an
+ * octal escape (`\\89`, no octal digit, refused).
  */
 const callOnlyAtom: Gen<string> = weighted<string>([
 	[
@@ -338,7 +343,24 @@ const callOnlyAtom: Gen<string> = weighted<string>([
 			"[[:lower:][:digit:]]",
 			"[^[:punct:]s]"
 		])
-	]
+	],
+	[1, element(["\\m", "\\M", "\\y", "\\Y", "[[:<:]]", "[[:>:]]"])],
+	[
+		1,
+		element([
+			"[[.k.]]",
+			"[[=s=]]",
+			"[[.hyphen.]]",
+			"[[.space.]k]",
+			"[^[.low-line.]]",
+			"[[.0.]-[.9.]]",
+			"[[=K=][.newline.]]",
+			"[\\B]",
+			"[[.nonesuch.]]"
+		])
+	],
+	[1, element(["{", "}", "]", "{k", "\\ ", "\\#", "\\_", "\\~", "#", "(?#c)", "{ 1}"])],
+	[1, element(["\\12", "\\113", "\\163", "\\400", "\\18", "[\\113s]", "(k)\\12", "\\89"])]
 ])
 const callOnlyQuantifier = weighted<string>([
 	[3, constant("")],
@@ -352,8 +374,44 @@ const callOnlyTerm: Gen<string> = weighted<string>([
 	[3, callOnlyRun],
 	[2, (s) => `(?${s.draw(element(["=", "!", "<=", "<!"]))}${s.draw(callOnlyRun)})`]
 ])
+/**
+ * A source's director and embedded options as an ARE reads them at its start (regc_lex.c prefixes): none most often,
+ * `***:` and `***=`, each option letter that changes a flag (case, newlines, expanded syntax, a literal, an ERE), a few
+ * in combination, a later letter overriding an earlier, and letters no ARE defines.
+ */
+const callOnlyPrefix: Gen<string> = weighted<string>([
+	[6, constant("")],
+	[
+		3,
+		element([
+			"***:",
+			"***=",
+			"(?i)",
+			"(?c)",
+			"(?n)",
+			"(?m)",
+			"(?w)",
+			"(?p)",
+			"(?s)",
+			"(?x)",
+			"(?t)",
+			"(?q)",
+			"(?e)",
+			"(?ix)",
+			"(?nc)",
+			"(?qi)",
+			"(?eq)",
+			"(?qe)",
+			"***:(?xn)",
+			"(?z)",
+			"(?i",
+			"***?",
+			"***k"
+		])
+	]
+])
 const callOnlySource: Gen<string> = (s) =>
-	`${s.draw(element(["", "^", "\\A"]))}${Arr.join(s.draw(array(callOnlyTerm, { min: 1, max: 3 })), "")}${s.draw(element(["", "$", "\\Z"]))}`
+	`${s.draw(callOnlyPrefix)}${s.draw(element(["", "^", "\\A"]))}${Arr.join(s.draw(array(callOnlyTerm, { min: 1, max: 3 })), "")}${s.draw(element(["", "$", "\\Z"]))}`
 
 /** A call-only case: the titles stored, a source of the call's grammar alone, and the flags of the read it calls. */
 interface CallOnlyCase {
@@ -396,12 +454,13 @@ export const callOnlyCaseGen: Gen<CallOnlyCase> = (source) => ({
 })
 
 /**
- * The statement PostgreSQL answers a call-only case by, the source as written: each title's index whose title its own
- * `~` (`~*` under i) finds a match in, as upstream ran it, without s under the embedded option `(?p)`, REG_NLSTOP, as
- * jsonpath's like_regex compiles a pattern of no s flag; the titles ASCII, where this server's ctype and en_US agree.
+ * The statement PostgreSQL answers a call-only case by, the source as written, as upstream ran it: each title's index
+ * whose title its own `~` (`~*` under i) finds a match in, under s; without s, jsonpath's like_regex (`flag "i"` under
+ * i), which compiles the source with REG_NLSTOP, its director and embedded options read at its start; the titles
+ * ASCII, where this server's ctype and en_US agree.
  */
 export const rawMatchQuery = (flags: MatchFlags): string =>
-	`SELECT (i - 1)::int FROM unnest($1::text[]) WITH ORDINALITY AS t(title, i) WHERE title ${flags === "iu" || flags === "isu" ? "~*" : "~"} (${flags === "su" || flags === "isu" ? "" : "'(?p)' || "}$2::text) ORDER BY i`
+	`SELECT (i - 1)::int FROM unnest($1::text[]) WITH ORDINALITY AS t(title, i) WHERE ${flags === "su" || flags === "isu" ? `title ${flags === "isu" ? "~*" : "~"} $2::text` : `jsonb_path_exists(to_jsonb(title), ('$ ? (@ like_regex ' || to_jsonb($2::text)::text || '${flags === "iu" ? ' flag "i"' : ""})')::jsonpath)`} ORDER BY i`
 
 /** What a case reaches. */
 export type Feature =
@@ -409,7 +468,24 @@ export type Feature =
 	| "a source refused"
 	| "a title matched under i that case-sensitive matching refuses"
 	| "a title refused"
+	| "a seekable source matched"
 	| "a pattern passed through three binds"
+
+/** Whether grizzle admits the source under the flags as a Seekable call pattern (AdmittedCallPattern `seek`). */
+export const seekable = (source: string, flags: MatchFlags): boolean => {
+	const admitted = AdmittedCallPattern.admit(source, flags)
+	return admitted.ok && admitted.value.seek === "seekable"
+}
+
+/** The longest run of the title's characters en_US.UTF-8 classes alnum, as pg_trgm reads a trigram's characters. */
+export const longestAlnumRun = (title: string): number =>
+	codePoints(title).reduce<{ readonly run: number; readonly most: number }>(
+		(acc, c) => {
+			const run = has(enUs.classes.alnum, c) ? acc.run + 1 : 0
+			return { run, most: Math.max(acc.most, run) }
+		},
+		{ run: 0, most: 0 }
+	).most
 
 /** Whether grizzle admits the source under the flags as a call's pattern, inside PostgreSQL's regex compile space. */
 export const admitted = (c: CallPatternCase): boolean =>

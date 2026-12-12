@@ -1,4 +1,5 @@
 import { codePoints, codePointsText, isAsciiDigit } from "@bjornpagen/grizzle-text/text"
+import { defect } from "#text/base/invariant.ts"
 import type { NonEmptyReadonlyArray } from "#text/base/nonempty.ts"
 import * as Result from "#text/base/result.ts"
 import { caseClosure } from "#text/regex/casefold.ts"
@@ -9,6 +10,7 @@ import {
 	digit,
 	domain,
 	dotU,
+	has,
 	type Interval,
 	single,
 	surrogateHi,
@@ -16,6 +18,7 @@ import {
 	union,
 	word
 } from "#text/regex/charset.ts"
+import { collatingNames } from "#text/regex/collating.ts"
 import { allcases, classSet, enUs, isPosixClass, rangeCases, wordSet } from "#text/regex/ctype.ts"
 import * as Ir from "#text/regex/ir.ts"
 import { areMaxRepeat } from "#text/regex/print.ts"
@@ -215,6 +218,7 @@ type Closes =
 type Atom =
 	| { readonly kind: "node"; readonly node: Ir.RegexNode }
 	| { readonly kind: "assertion" }
+	| { readonly kind: "constraint"; readonly node: Ir.RegexNode }
 	| { readonly kind: "group"; readonly at: number; readonly closes: Closes }
 
 /**
@@ -254,6 +258,20 @@ const armPath = (open: Disjunction): ArmPath => {
 	return path.toReversed()
 }
 
+/** Whether `open` is a lookaround's body or lies within one, where an ARE's groups capture nothing. */
+const withinLook = (open: Disjunction): boolean => {
+	for (
+		let d: Disjunction | undefined = open;
+		d !== undefined;
+		d = d.of.kind === "group" ? d.of.outer : undefined
+	) {
+		if (d.of.kind === "group" && d.of.closes !== "node" && d.of.closes !== "assertion") {
+			return true
+		}
+	}
+	return false
+}
+
 class Parser {
 	readonly #cps: ReadonlyArray<number>
 	readonly #grammar: Grammar
@@ -270,7 +288,7 @@ class Parser {
 	readonly #bracketSet: (set: CharSet) => CharSet
 	/** A stored pattern's closure under case folding under `i` (casefold.ts caseClosure), else itself. */
 	readonly #cased: (set: CharSet) => CharSet
-	#pos = 0
+	#pos: number
 	/**
 	 * The first construct outside the fragment, reported once the whole pattern is known to be valid ECMAScript, or
 	 * none met yet.
@@ -279,32 +297,105 @@ class Parser {
 		kind: "none"
 	}
 	#captures = 0
+	/**
+	 * The capturing groups an ARE has opened so far outside every lookaround, PostgreSQL's nsubexp (regcomp.c parseqatom
+	 * counts no group a lookaround constraint holds), by which a backslash before digits reads a backreference or an
+	 * octal escape (#digitEscape).
+	 */
+	#areGroups = 0
 	readonly #named: Array<{ readonly name: string; readonly path: ArmPath }> = []
 	readonly #references: Array<Reference> = []
 	#disjunctions = 0
 	/** The builder of the pattern's IR, whose analyses of its nodes last the parse. */
 	readonly #ir = new Ir.RegexBuilder()
 
-	constructor(cps: ReadonlyArray<number>, grammar: Grammar) {
+	constructor(cps: ReadonlyArray<number>, grammar: Grammar, from: number) {
 		this.#cps = cps
 		this.#grammar = grammar
-		const flags = grammar.flags
-		const dotAll = flags === "su" || flags === "isu"
-		const icase = flags === "iu" || flags === "isu"
-		this.#cased = icase && grammar.kind === "stored" ? caseClosure : (set) => set
+		this.#pos = from
 		switch (grammar.kind) {
-			case "stored":
+			case "stored": {
+				const flags = grammar.flags
+				const dotAll = flags === "su" || flags === "isu"
+				this.#cased = flags === "iu" || flags === "isu" ? caseClosure : (set) => set
 				this.#literalSet = (c) => this.#cased(single(c))
 				this.#bracketSet = this.#cased
 				this.#dot = this.#cased(dotAll ? domain : dotU)
 				this.#negatedStops = charSet([])
 				break
+			}
 			case "call": {
+				const { icase, nlstop } = grammar.reading
+				this.#cased = (set) => set
 				this.#literalSet = icase ? (c) => allcases(enUs, c) : single
 				this.#bracketSet = icase ? (set) => rangeCases(enUs, set) : (set) => set
-				this.#dot = dotAll ? domain : complement(single(0x0a))
-				this.#negatedStops = dotAll ? charSet([]) : single(0x0a)
+				this.#dot = nlstop ? complement(single(0x0a)) : domain
+				this.#negatedStops = nlstop ? single(0x0a) : charSet([])
 				break
+			}
+		}
+	}
+
+	/** The reading of a call's pattern, or none for a stored pattern's. */
+	#reading(): AreReading | undefined {
+		return this.#grammar.kind === "call" ? this.#grammar.reading : undefined
+	}
+
+	/** Whether the pattern is a call's, read under `syntax`. */
+	#syntax(syntax: AreReading["syntax"]): boolean {
+		return this.#reading()?.syntax === syntax
+	}
+
+	/**
+	 * Moves the cursor past what an ARE reads as no token where a token starts (regc_lex.c next): under REG_EXPANDED,
+	 * white space (its ctype's `space`) and a `#` comment to the end of its line (skip); in an ARE, a `(?#...)` comment
+	 * through its `)`, or to the end of the pattern, which no ERE reads.
+	 */
+	#skip(): void {
+		const reading = this.#reading()
+		if (reading === undefined || (reading.syntax !== "advanced" && reading.syntax !== "extended")) {
+			return
+		}
+		for (;;) {
+			const before = this.#pos
+			this.#skipSpace()
+			if (
+				reading.syntax === "advanced" &&
+				this.#is("(", 0) &&
+				this.#is("?", 1) &&
+				this.#is("#", 2)
+			) {
+				this.#pos += 3
+				while (this.#peek(0) !== undefined && !this.#is(")", 0)) {
+					this.#pos += 1
+				}
+				if (this.#peek(0) !== undefined) {
+					this.#pos += 1
+				}
+			}
+			if (this.#pos === before) {
+				return
+			}
+		}
+	}
+
+	/**
+	 * Moves the cursor past white space and `#` comments under REG_EXPANDED (regc_lex.c skip), which PostgreSQL skips
+	 * before each token outside a bracket expression, a bound's among them; nothing otherwise.
+	 */
+	#skipSpace(): void {
+		if (this.#reading()?.expanded !== true) {
+			return
+		}
+		for (let c = this.#peek(0); c !== undefined; c = this.#peek(0)) {
+			if (has(enUs.classes.space, c)) {
+				this.#pos += 1
+			} else if (c === cp("#")) {
+				while (this.#peek(0) !== undefined && !this.#is("\n", 0)) {
+					this.#pos += 1
+				}
+			} else {
+				return
 			}
 		}
 	}
@@ -362,8 +453,21 @@ class Parser {
 	 * alternative being read.
 	 */
 	parse(): Ir.RegexNode {
+		const reading = this.#reading()
+		if (reading?.syntax === "quote") {
+			return this.#quoted()
+		}
+		if (reading?.syntax === "basic") {
+			throw this.#fail(
+				"UnsupportedOperation",
+				this.#pos,
+				this.#text(0, this.#pos),
+				"an embedded b option reads the rest of the pattern as a POSIX basic regular expression, which a call's grammar does not read"
+			)
+		}
 		let open = this.#open({ kind: "pattern" })
-		for (let c = this.#peek(0); c !== undefined; c = this.#peek(0)) {
+		this.#skip()
+		for (let c = this.#peek(0); c !== undefined; this.#skip(), c = this.#peek(0)) {
 			if (c === cp("|")) {
 				this.#pos += 1
 				open.arms.push(Ir.seq(open.terms))
@@ -421,6 +525,23 @@ class Parser {
 		return node
 	}
 
+	/**
+	 * A literal pattern (AreReading `quote`, `***=` or `(?q)`): every code point past its prefix as itself, as PostgreSQL's
+	 * L_Q context reads it, under REG_ICASE its two cases (Reading `literal`).
+	 */
+	#quoted(): Ir.RegexNode {
+		const items: Array<Ir.RegexNode> = []
+		for (let c = this.#peek(0); c !== undefined; c = this.#peek(0)) {
+			const at = this.#pos
+			this.#pos += 1
+			items.push(Ir.set(this.#literalSet(this.#literal(c, at, this.#text(at, at + 1)))))
+		}
+		if (this.#deferred.kind === "met") {
+			throw this.#deferred.failure
+		}
+		return Ir.seq(items)
+	}
+
 	/** A disjunction opened at the cursor, numbered in the order the scan opens them. */
 	#open(of: Disjunction["of"]): Disjunction {
 		this.#disjunctions += 1
@@ -432,18 +553,58 @@ class Parser {
 		return this.#ir.alt([...d.arms, Ir.seq(d.terms)])
 	}
 
-	/** `^` or `$` at the cursor: an assertion, which is not quantifiable in Unicode mode. */
+	/**
+	 * `^` or `$` at the cursor: an assertion, which is not quantifiable in Unicode mode, nor in an ARE, which reads a
+	 * quantifier after it as one with nothing to repeat (regcomp.c parseqatom). Under REG_NLANCH (AreReading `nlanch`)
+	 * `^` also holds right after a newline and `$` right before one (parseqatom's BEHIND and AHEAD arcs of the newline's
+	 * color): the start or end of the text, or a lookaround of a newline.
+	 */
 	#anchor(c: number): Ir.RegexNode {
 		this.#pos += 1
 		if (this.#quantifierAhead()) {
 			throw this.#malformed(this.#pos, this.#text(this.#pos, this.#pos + 1), "nothing to repeat")
 		}
-		return c === cp("^") ? Ir.start : Ir.end
+		const anchor = c === cp("^") ? Ir.start : Ir.end
+		return this.#reading()?.nlanch === true
+			? this.#ir.alt([
+					anchor,
+					Ir.look(c === cp("^") ? "behind" : "ahead", "holds", Ir.set(single(0x0a)))
+				])
+			: anchor
+	}
+
+	/**
+	 * A word constraint of an ARE (regcomp.c parseqatom `<`, `>`, WBDRY, NWBDRY), with the cursor past it: `\m` and
+	 * `[[:<:]]`, a word starts (no word character, or the text's start, behind; a word character ahead); `\M` and
+	 * `[[:>:]]`, a word ends; `\y`, either; `\Y`, neither, a word character on both sides or on neither. A word
+	 * character is the ctype's `\w` (wordchrs, `[[:alnum:]_]`, whatever the case flag), and the text's start and end
+	 * hold none, as nonword's `^` and `$` arcs read them: each a lookaround of that set. No quantifier follows one, as
+	 * parseqatom returns before reading any.
+	 */
+	#wordConstraint(which: "m" | "M" | "y" | "Y"): Ir.RegexNode {
+		if (this.#quantifierAhead()) {
+			throw this.#malformed(this.#pos, this.#text(this.#pos, this.#pos + 1), "nothing to repeat")
+		}
+		const w = Ir.set(wordSet(enUs))
+		const side = (behind: "holds" | "lacks", ahead: "holds" | "lacks"): Ir.RegexNode =>
+			Ir.seq([Ir.look("behind", behind, w), Ir.look("ahead", ahead, w)])
+		switch (which) {
+			case "m":
+				return side("lacks", "holds")
+			case "M":
+				return side("holds", "lacks")
+			case "y":
+				return this.#ir.alt([side("lacks", "holds"), side("holds", "lacks")])
+			case "Y":
+				return this.#ir.alt([side("holds", "holds"), side("lacks", "lacks")])
+		}
 	}
 
 	/** The term an atom makes: a node with the quantifier that follows it, or an assertion, which none may follow. */
 	#term(atom: Exclude<Atom, { readonly kind: "group" }>): Ir.RegexNode {
 		switch (atom.kind) {
+			case "constraint":
+				return atom.node
 			case "assertion":
 				if (this.#quantifierAhead()) {
 					throw this.#malformed(
@@ -470,12 +631,35 @@ class Parser {
 		return node
 	}
 
+	/**
+	 * Whether a quantifier starts at the next token: under a call's grammar a `{` only before a digit (past white space
+	 * under REG_EXPANDED), as an ARE reads any other `{` as itself (regc_lex.c next).
+	 */
 	#quantifierAhead(): boolean {
-		return this.#is("*", 0) || this.#is("+", 0) || this.#is("?", 0) || this.#is("{", 0)
+		this.#skip()
+		return (
+			this.#is("*", 0) ||
+			this.#is("+", 0) ||
+			this.#is("?", 0) ||
+			(this.#is("{", 0) && (this.#grammar.kind === "stored" || this.#boundAhead()))
+		)
+	}
+
+	/** Whether the `{` at the cursor opens an ARE's bound: a digit follows it, past white space under REG_EXPANDED. */
+	#boundAhead(): boolean {
+		const at = this.#pos
+		this.#pos += 1
+		this.#skipSpace()
+		const digit = this.#isAt(isAsciiDigit, 0)
+		this.#pos = at
+		return digit
 	}
 
 	/** The bounds the quantifier at the cursor states, consumed; undefined when no quantifier follows. */
 	#quantifier(): { readonly min: number; readonly max: number | "unbounded" } | undefined {
+		if (!this.#quantifierAhead()) {
+			return undefined
+		}
 		if (this.#is("*", 0)) {
 			this.#pos += 1
 			return { min: 0, max: "unbounded" }
@@ -488,7 +672,61 @@ class Parser {
 			this.#pos += 1
 			return { min: 0, max: 1 }
 		}
-		return this.#is("{", 0) ? this.#braces() : undefined
+		return this.#grammar.kind === "call" ? this.#areBound() : this.#braces()
+	}
+
+	/**
+	 * An ARE's bound `{m}`, `{m,}` or `{m,n}` with the cursor on its `{`, a digit after it (#boundAhead), consumed, as
+	 * regcomp.c parseqatom and scannum read it: each count a run of digits at most RE_DUP_MAX (#withinAreCount), white
+	 * space between its tokens skipped under REG_EXPANDED, the least count no more than the most; a bound unterminated
+	 * at the end of the pattern is REG_EBRACE and any other character in it REG_BADBR.
+	 */
+	#areBound(): { readonly min: number; readonly max: number | "unbounded" } {
+		const at = this.#pos
+		this.#pos += 1
+		const count = (): string | undefined => {
+			const digits: Array<number> = []
+			for (this.#skipSpace(); this.#isAt(isAsciiDigit, 0); this.#skipSpace()) {
+				digits.push(this.#peek(0) ?? 0)
+				this.#pos += 1
+			}
+			if (digits.length === 0) {
+				return undefined
+			}
+			const numeral = codePointsText(digits).replace(/^0+(?=.)/u, "")
+			this.#withinAreCount(at, numeral)
+			return numeral
+		}
+		const close = (): void => {
+			this.#skipSpace()
+			if (this.#peek(0) === undefined) {
+				throw this.#malformed(at, "{", "an ARE's bound is unterminated")
+			}
+			if (!this.#is("}", 0)) {
+				throw this.#malformed(
+					at,
+					this.#text(at, this.#pos + 1),
+					"an ARE's bound holds only digits and a comma"
+				)
+			}
+			this.#pos += 1
+		}
+		const min = count() ?? defect("an ARE's bound opens before a digit")
+		this.#skipSpace()
+		if (!this.#is(",", 0)) {
+			close()
+			return { min: countOf(min), max: countOf(min) }
+		}
+		this.#pos += 1
+		const upper = count()
+		close()
+		if (upper === undefined) {
+			return { min: countOf(min), max: "unbounded" }
+		}
+		if (numeralBelow(upper, min)) {
+			throw this.#malformed(at, this.#text(at, this.#pos), "numbers out of order in the quantifier")
+		}
+		return { min: countOf(min), max: countOf(upper) }
 	}
 
 	#quantified(atom: Ir.RegexNode): Ir.RegexNode {
@@ -498,7 +736,7 @@ class Parser {
 			return atom
 		}
 		const { min, max } = bounds
-		if (this.#is("?", 0)) {
+		if (this.#is("?", 0) && !this.#syntax("extended")) {
 			if (this.#grammar.kind === "stored") {
 				this.#unsupported(
 					at,
@@ -595,8 +833,12 @@ class Parser {
 				return { kind: "node", node: Ir.set(this.#dot) }
 			case cp("("):
 				return this.#group(open)
-			case cp("["):
-				return { kind: "node", node: this.#class() }
+			case cp("["): {
+				const constraint = this.#bracketConstraint()
+				return constraint === undefined
+					? { kind: "node", node: this.#class() }
+					: { kind: "constraint", node: this.#wordConstraint(constraint) }
+			}
 			case cp("\\"):
 				return this.#escape()
 			case cp("*"):
@@ -606,6 +848,13 @@ class Parser {
 			case cp("{"):
 			case cp("}"):
 			case cp("]"):
+				if (this.#grammar.kind === "call") {
+					if (c === cp("{") && this.#boundAhead()) {
+						throw this.#malformed(at, "{", "nothing to repeat")
+					}
+					this.#pos += 1
+					return { kind: "node", node: Ir.set(this.#literalSet(c)) }
+				}
 				throw this.#malformed(
 					at,
 					this.#text(at, at + 1),
@@ -643,8 +892,14 @@ class Parser {
 	#group(open: Disjunction): Extract<Atom, { readonly kind: "group" }> {
 		const at = this.#pos
 		this.#pos += 1
+		if (this.#syntax("extended") && this.#is("?", 0)) {
+			throw this.#malformed(this.#pos, "?", "nothing to repeat: an ERE reads no (? construct")
+		}
 		if (!this.#is("?", 0)) {
 			this.#captures += 1
+			if (!withinLook(open)) {
+				this.#areGroups += 1
+			}
 			return { kind: "group", at, closes: "node" }
 		}
 		if (this.#is(":", 1)) {
@@ -855,6 +1110,20 @@ class Parser {
 			throw this.#malformed(at, "\\", "\\ at end of pattern")
 		}
 		const name = String.fromCodePoint(next)
+		if (this.#syntax("extended")) {
+			this.#pos += 2
+			return {
+				kind: "node",
+				node: Ir.set(this.#literalSet(this.#literal(next, at, this.#text(at, this.#pos))))
+			}
+		}
+		if (
+			this.#grammar.kind === "call" &&
+			(name === "m" || name === "M" || name === "y" || name === "Y")
+		) {
+			this.#pos += 2
+			return { kind: "constraint", node: this.#wordConstraint(name) }
+		}
 		if (this.#grammar.kind === "call" && (name === "A" || name === "Z")) {
 			this.#pos += 2
 			if (this.#quantifierAhead()) {
@@ -902,6 +1171,14 @@ class Parser {
 				this.#refusedClassEscape(at, name)
 				return { kind: "node", node: Ir.set(refusedSet) }
 			default: {
+				if (next >= cp("1") && next <= cp("9") && this.#grammar.kind === "call") {
+					const read = this.#digitEscape(at)
+					if (read.kind === "char") {
+						return { kind: "node", node: Ir.set(this.#literalSet(read.cp)) }
+					}
+					this.#unsupported(at, this.#text(at, this.#pos), "backreferences are not admitted")
+					return { kind: "node", node: Ir.empty }
+				}
 				if (next >= cp("1") && next <= cp("9")) {
 					this.#pos += 1
 					const group = this.#decimalFrom(next).value
@@ -915,6 +1192,54 @@ class Parser {
 				}
 			}
 		}
+	}
+
+	/**
+	 * An ARE's backslash before a digit 1 to 9, with the cursor on the backslash, consumed as regc_lex.c lexescape reads
+	 * it: a backreference where one digit follows, or where the digits that follow name a group already opened (at most
+	 * #areGroups); else an octal escape of up to three octal digits from the first, the last dropped where they pass
+	 * 0xFF, the digits after it the pattern's own.
+	 */
+	#digitEscape(
+		at: number
+	): { readonly kind: "backref" } | { readonly kind: "char"; readonly cp: number } {
+		let digits = 0
+		let value = 0
+		for (
+			let c = this.#peek(1 + digits);
+			c !== undefined && isAsciiDigit(c);
+			c = this.#peek(1 + digits)
+		) {
+			value = Math.min(value * 10 + (c - 0x30), Number.MAX_SAFE_INTEGER)
+			digits += 1
+		}
+		if (digits === 1 || value <= this.#areGroups) {
+			this.#pos += 1 + digits
+			return { kind: "backref" }
+		}
+		let octal = 0
+		let read = 0
+		for (
+			let d = this.#digitAt(1 + read, 8);
+			d !== undefined && read < 3;
+			d = this.#digitAt(1 + read, 8)
+		) {
+			octal = octal * 8 + d
+			read += 1
+		}
+		if (read === 0) {
+			throw this.#malformed(
+				at,
+				this.#text(at, at + 2),
+				"an ARE's octal escape starts with an octal digit"
+			)
+		}
+		if (octal > 0xff) {
+			octal >>= 3
+			read -= 1
+		}
+		this.#pos += 1 + read
+		return { kind: "char", cp: this.#literal(octal, at, this.#text(at, this.#pos)) }
 	}
 
 	/**
@@ -1023,9 +1348,12 @@ class Parser {
 					this.#pos += 2
 					return 0x08
 				}
-				if (isIdentityEscape(next)) {
+				if (
+					isIdentityEscape(next) ||
+					(this.#grammar.kind === "call" && !isAsciiLetter(next) && !isAsciiDigit(next))
+				) {
 					this.#pos += 2
-					return next
+					return this.#literal(next, at, escapeText())
 				}
 				if (inClass && isAsciiDigit(next)) {
 					throw this.#malformed(at, `\\${name}`, "invalid class escape in Unicode mode")
@@ -1164,6 +1492,27 @@ class Parser {
 		return this.#literal(lead, at, this.#text(at, this.#pos))
 	}
 
+	/**
+	 * `[[:<:]]` or `[[:>:]]` at the cursor in a call's pattern, consumed: the word constraints an ARE and an ERE read
+	 * them as, `\\m` and `\\M` (regc_lex.c next), exactly these six characters after the `[`; none otherwise.
+	 */
+	#bracketConstraint(): "m" | "M" | undefined {
+		if (
+			this.#grammar.kind !== "call" ||
+			!this.#is("[", 1) ||
+			!this.#is(":", 2) ||
+			!(this.#is("<", 3) || this.#is(">", 3)) ||
+			!this.#is(":", 4) ||
+			!this.#is("]", 5) ||
+			!this.#is("]", 6)
+		) {
+			return undefined
+		}
+		const which = this.#is("<", 3) ? "m" : "M"
+		this.#pos += 7
+		return which
+	}
+
 	#class(): Ir.RegexNode {
 		const at = this.#pos
 		this.#pos += 1
@@ -1212,7 +1561,7 @@ class Parser {
 	 * A POSIX class `[:name:]` in a call's bracket expression, with the cursor on its `[`: its ctype's set under the
 	 * flags (ctype.ts classSet), consumed through `:]`; a name no ARE defines is malformed, as PostgreSQL refuses it.
 	 */
-	#posixClass(at: number): CharSet {
+	#posixClass(at: number, icase: boolean): CharSet {
 		let i = 2
 		const name: Array<number> = []
 		for (let c = this.#peek(i); c !== cp(":") || !this.#is("]", i + 1); c = this.#peek(i)) {
@@ -1231,15 +1580,60 @@ class Parser {
 			)
 		}
 		this.#pos += i + 2
-		const flags = this.#grammar.flags
-		return classSet(enUs, text, flags === "iu" || flags === "isu")
+		return classSet(enUs, text, icase)
+	}
+
+	/**
+	 * A collating element `[.name.]` or an equivalence class's `[=name=]` in a call's bracket expression, with the cursor
+	 * on its `[`, consumed through its closing `.]` or `=]`: the code point it names, as regc_locale.c element reads it, a
+	 * name of one character that character and a longer one PostgreSQL's table's (collating.ts collatingNames); an empty
+	 * or unknown name, or one left open, is malformed, as PostgreSQL refuses it (REG_ECOLLATE, REG_EBRACK). An
+	 * equivalence class holds that code point alone, its two cases under REG_ICASE (regc_locale.c eclass).
+	 */
+	#collatingElement(at: number, mark: "." | "="): number {
+		let i = 2
+		for (; !(this.#is(mark, i) && this.#is("]", i + 1)); i += 1) {
+			if (this.#peek(i) === undefined) {
+				throw this.#malformed(at, `[${mark}`, "unterminated collating element")
+			}
+		}
+		const name = this.#cps.slice(this.#pos + 2, this.#pos + i)
+		const [only] = name
+		const element =
+			name.length === 1 && only !== undefined ? only : collatingNames.get(codePointsText(name))
+		if (element === undefined) {
+			throw this.#malformed(
+				at,
+				this.#text(at, this.#pos + i + 2),
+				`invalid collating element ${codePointsText(name)}`
+			)
+		}
+		this.#pos += i + 2
+		return this.#literal(element, at, this.#text(at, this.#pos))
 	}
 
 	/** The class atom at the current position, whose code point `c` is. */
 	#classAtom(c: number): ClassAtom {
 		const at = this.#pos
-		if (c === cp("[") && this.#is(":", 1) && this.#grammar.kind === "call") {
-			return { kind: "set", set: this.#posixClass(at) }
+		const reading = this.#reading()
+		if (c === cp("[") && reading !== undefined) {
+			if (this.#is(":", 1)) {
+				return { kind: "set", set: this.#posixClass(at, reading.icase) }
+			}
+			if (this.#is(".", 1)) {
+				return { kind: "char", cp: this.#collatingElement(at, ".") }
+			}
+			if (this.#is("=", 1)) {
+				const element = this.#collatingElement(at, "=")
+				return {
+					kind: "set",
+					set: reading.icase ? allcases(enUs, element) : single(element)
+				}
+			}
+		}
+		if (c === cp("\\") && reading?.syntax === "extended") {
+			this.#pos += 1
+			return { kind: "char", cp: c }
 		}
 		if (c !== cp("\\")) {
 			this.#pos += 1
@@ -1261,6 +1655,21 @@ class Parser {
 		if (name === "s" || name === "S" || name === "p" || name === "P") {
 			this.#refusedClassEscape(at, name)
 			return { kind: "set", set: refusedSet }
+		}
+		if (name === "B" && reading !== undefined) {
+			this.#pos += 2
+			return { kind: "char", cp: 0x5c }
+		}
+		if (reading !== undefined && next >= cp("1") && next <= cp("9")) {
+			const read = this.#digitEscape(at)
+			if (read.kind === "backref") {
+				throw this.#malformed(
+					at,
+					this.#text(at, this.#pos),
+					"a backreference in a bracket expression"
+				)
+			}
+			return { kind: "char", cp: read.cp }
 		}
 		if (name === "k" || name === "B") {
 			throw this.#malformed(at, `\\${name}`, "invalid class escape in Unicode mode")
@@ -1327,23 +1736,173 @@ export const parsePattern = (
  * classes, `\\b` as backspace and `\\B` as a backslash, as an ARE spells them, lazy quantifiers as their greedy
  * ones (a match's existence reads no preference), under `i` each character as its ctype's lower and upper case
  * (regc_locale.c allcases), a bracket expression's ranges as themselves and their cases, and without `s` dot and a
- * negated bracket expression never a newline, REG_NLSTOP, as jsonpath's like_regex compiles a pattern of no s flag.
+ * negated bracket expression never a newline, REG_NLSTOP, as jsonpath's like_regex compiles a pattern of no s flag;
+ * the word constraints `\\m` `\\M` `\\y` `\\Y` `[[:<:]]` `[[:>:]]` as lookarounds of the ctype's `\\w`, collating
+ * elements and equivalence classes, `{` `}` `]` where they are no bound or bracket as themselves, any character but an
+ * ASCII letter or digit after a backslash as itself, digits after a backslash that name no group an octal escape,
+ * `(?#...)` comments, and the director and embedded options its start states (AreReading, prefixed).
  */
 export type Grammar =
 	| { readonly kind: "stored"; readonly flags: MatchFlags }
-	| { readonly kind: "call"; readonly flags: MatchFlags }
+	| { readonly kind: "call"; readonly reading: AreReading }
 
-/** A call's pattern parsed under its flags (Grammar `call`). */
+/**
+ * How PostgreSQL reads a call's pattern past its director and embedded options (regc_lex.c prefixes): the compile
+ * flags of the regex the pattern is, beginning at the flags its match states (MatchFlags: `i` REG_ICASE, no `s`
+ * REG_NLSTOP, as `~*` and jsonpath's like_regex compile it) and changed by them.
+ *
+ * - `syntax`: `advanced`, an ARE; `extended`, a POSIX ERE (`(?e)`), whose backslash escapes nothing and which reads no
+ *   `(?` construct and no lazy quantifier; `quote`, every code point past the prefix as itself (`***=`, `(?q)`);
+ *   `basic`, a POSIX BRE (`(?b)`).
+ * - `icase`, REG_ICASE: each character as its ctype's two cases (`i`, `(?i)`; `(?c)` clears it).
+ * - `nlstop`, REG_NLSTOP: dot and a negated bracket expression never a newline (no `s`, `(?n)` `(?m)` `(?p)`).
+ * - `nlanch`, REG_NLANCH: `^` also after a newline and `$` also before one (`(?n)` `(?m)` `(?w)`).
+ * - `expanded`, REG_EXPANDED: white space and `#` comments between tokens are no part of the pattern (`(?x)`).
+ */
+export interface AreReading {
+	readonly syntax: "advanced" | "extended" | "quote" | "basic"
+	readonly icase: boolean
+	readonly nlstop: boolean
+	readonly nlanch: boolean
+	readonly expanded: boolean
+}
+
+/**
+ * A call's pattern's prefixes read as PostgreSQL reads them (regc_lex.c prefixes): a director `***=` (the rest a
+ * literal) or `***:` (the rest an ARE), then, for an ARE, embedded options `(?xyz)`, each letter changing the flags in
+ * order, so a later letter overrides an earlier one. Its reading and the code-point offset the pattern proper starts
+ * at, or the prefix's refusal: `***?` or `***` before anything else (REG_BADPAT, REG_BADRPT), an option letter no ARE
+ * defines or options that do not end in `)` (REG_BADOPT).
+ */
+const prefixed = (
+	cps: ReadonlyArray<number>,
+	flags: MatchFlags
+): { readonly reading: AreReading; readonly from: number } => {
+	const malformed = (offset: number, construct: string, message: string): Failure =>
+		new Failure({ diagnostic: { reason: "MalformedDescription", offset, construct, message } })
+	let at = 0
+	let quote = false
+	let advf = true
+	let extended = true
+	let icase = flags === "iu" || flags === "isu"
+	let nlstop = !(flags === "su" || flags === "isu")
+	let nlanch = false
+	let expanded = false
+	const reading = (): AreReading => ({
+		syntax: quote ? "quote" : extended ? (advf ? "advanced" : "extended") : "basic",
+		icase,
+		nlstop,
+		nlanch,
+		expanded
+	})
+	if (cps.length >= 4 && cps[0] === cp("*") && cps[1] === cp("*") && cps[2] === cp("*")) {
+		switch (cps[3]) {
+			case cp("="):
+				return {
+					reading: { syntax: "quote", icase, nlstop: false, nlanch: false, expanded: false },
+					from: 4
+				}
+			case cp(":"):
+				at = 4
+				break
+			case cp("?"):
+				throw malformed(0, "***?", "an ARE's director ***? is invalid")
+			default:
+				throw malformed(0, "***", "an ARE's director *** is followed by = or :")
+		}
+	}
+	const alpha = (offset: number): boolean => {
+		const c = cps[offset]
+		return c !== undefined && has(enUs.classes.alpha, c)
+	}
+	if (cps.length - at >= 3 && cps[at] === cp("(") && cps[at + 1] === cp("?") && alpha(at + 2)) {
+		const open = at
+		for (at += 2; alpha(at); at += 1) {
+			switch (cps[at]) {
+				case cp("b"):
+					advf = false
+					extended = false
+					quote = false
+					break
+				case cp("c"):
+					icase = false
+					break
+				case cp("e"):
+					extended = true
+					advf = false
+					quote = false
+					break
+				case cp("i"):
+					icase = true
+					break
+				case cp("m"):
+				case cp("n"):
+					nlstop = true
+					nlanch = true
+					break
+				case cp("p"):
+					nlstop = true
+					nlanch = false
+					break
+				case cp("q"):
+					quote = true
+					advf = false
+					extended = false
+					break
+				case cp("s"):
+					nlstop = false
+					nlanch = false
+					break
+				case cp("t"):
+					expanded = false
+					break
+				case cp("w"):
+					nlstop = false
+					nlanch = true
+					break
+				case cp("x"):
+					expanded = true
+					break
+				default:
+					throw malformed(
+						at,
+						codePointsText(cps.slice(at, at + 1)),
+						"an ARE's embedded options are among b c e i m n p q s t w x"
+					)
+			}
+		}
+		if (cps[at] !== cp(")")) {
+			throw malformed(open, codePointsText(cps.slice(open, at)), "embedded options end in )")
+		}
+		at += 1
+		if (quote) {
+			expanded = false
+			nlstop = false
+			nlanch = false
+		}
+	}
+	return { reading: reading(), from: at }
+}
+
+/** A call's pattern parsed under its flags and its prefixes (Grammar `call`, prefixed). */
 export const parseCallPattern = (
 	source: string,
 	flags: MatchFlags
-): Result.Result<Ir.RegexNode, RegexDiagnostic> => parsedUnder(source, { kind: "call", flags })
+): Result.Result<Ir.RegexNode, RegexDiagnostic> =>
+	Result.mapError(
+		Result.catchSignal(Failure, () => {
+			const cps = codePoints(source)
+			const { reading, from } = prefixed(cps, flags)
+			return new Parser(cps, { kind: "call", reading }, from).parse()
+		}),
+		(failure) => failure.diagnostic
+	)
 
 const parsedUnder = (
 	source: string,
 	grammar: Grammar
 ): Result.Result<Ir.RegexNode, RegexDiagnostic> =>
 	Result.mapError(
-		Result.catchSignal(Failure, () => new Parser(codePoints(source), grammar).parse()),
+		Result.catchSignal(Failure, () => new Parser(codePoints(source), grammar, 0).parse()),
 		(failure) => failure.diagnostic
 	)

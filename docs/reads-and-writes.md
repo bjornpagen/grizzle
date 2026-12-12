@@ -222,8 +222,17 @@ query(Content).rule((r) => {
   lookahead and lookbehind of either sense (`(?=`, `(?!`, `(?<=`, `(?<!`), POSIX classes in a bracket expression
   (`[[:space:]]`, `[^[:alnum:]_]`), `\s` `\d` `\w` and their complements, `\b` as a backspace and `\B` as a backslash, as
   an ARE spells them, and a lazy quantifier (`*?`, `{1,2}?`) as its greedy one, since whether a match exists reads no
-  preference. A repetition count above 255 (RE_DUP_MAX) is refused, as an ARE refuses it; so are backreferences,
-  possessive quantifiers and an ARE's constraint escapes (`\m`, `\M`, `\y`, `\Y`).
+  preference. It reads the word constraints `\m` `\M` `\y` `\Y` `[[:<:]]` `[[:>:]]`, each a lookaround over en_US's `\w`
+  (the text's start and end holding no word character), a collating element `[[.name.]]` and an equivalence class
+  `[[=name=]]` by PostgreSQL's table of names, `{` before anything but a digit and a lone `}` or `]` as themselves, any
+  character but an ASCII letter or digit after a backslash as itself, and `(?#...)` as a comment. At its start it reads
+  a director, `***=` (the rest a literal) or `***:`, and embedded options `(?...)`, each letter changing the flags in
+  order: `c` and `i` the case, `n` (`m`), `p`, `w` and `s` the newline modes (`n` adds `^` after and `$` before a
+  newline), `x` expanded syntax (white space and `#` comments between tokens skipped), `q` a literal, `e` a POSIX ERE
+  (a backslash escaping nothing, no `(?` construct, no lazy quantifier). A repetition count above 255 (RE_DUP_MAX) is
+  refused, as an ARE refuses it, and so is an option letter or a collating name PostgreSQL defines no meaning of;
+  backreferences and the option `b` (a POSIX BRE) are refused, which an ARE reads, and possessive quantifiers, which it
+  refuses.
 - **Its ctype is the upstream server's: glibc 2.26's en_US.UTF-8, read off that server.** Each POSIX class, `\s` as
   `[[:space:]]`, `\d` as `[[:digit:]]` and `\w` as `[[:alnum:]_]` is the set PostgreSQL's regex engine classified
   under it, and under `i` a character outside a bracket expression reads as its lower and upper case there

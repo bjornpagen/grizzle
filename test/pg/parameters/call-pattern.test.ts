@@ -36,8 +36,10 @@ import {
 	docId,
 	Docs,
 	type Feature,
+	longestAlnumRun,
 	matchedTitles,
-	rawMatchQuery
+	rawMatchQuery,
+	seekable
 } from "#test/pg/parameters/call-pattern.fixtures.ts"
 import { bareRecord } from "#test/support/assert.ts"
 import { listedRows } from "#test/support/calls.ts"
@@ -176,12 +178,15 @@ export const aReadsPatternParameterAgainstPostgreSQL19MatchesAsECMAScriptUnderIt
 
 /**
  * A call's pattern of the constructs its grammar reads beyond a stored pattern's (call-pattern.fixtures.ts
- * callOnlySource: lookahead and lookbehind, `\s` `\d` `\w`, POSIX classes, `\B` as a backslash and `\b` as a
- * backspace, lazy quantifiers) is admitted, and the read under each flags delivers exactly the documents whose title
- * PostgreSQL's own `~` (`~*` under i, REG_NLSTOP without s, as jsonpath's like_regex compiles it) finds a match of the
- * source as written in, as upstream ran it: the ARE grizzle prints from its IR reads as the source does; and a source
- * PostgreSQL refuses as an invalid regular expression, a repetition count above RE_DUP_MAX (upstream's `.{0,400}` and
- * `.{0,4000}`, answered 400), is the call's input refusal.
+ * callOnlySource: lookahead and lookbehind, `\\s` `\\d` `\\w`, POSIX classes, `\\B` as a backslash and `\\b` as a
+ * backspace, lazy quantifiers, the word constraints `\\m` `\\M` `\\y` `\\Y` `[[:<:]]` `[[:>:]]`, collating elements
+ * and equivalence classes, `{` `}` `]` as themselves, any non-alphanumeric escaped, `(?#...)` comments, and a director or
+ * embedded options at its start: `***=` `***:`, case, newline, expanded, literal and ERE options) is admitted, and the
+ * read under each flags delivers exactly the documents whose title PostgreSQL itself finds a match of the source as
+ * written in, as upstream ran it: `~` (`~*` under i) under s, jsonpath's like_regex without; the ARE grizzle prints
+ * from its IR reads as the source does; and a source PostgreSQL refuses as an invalid regular expression (a repetition
+ * count above RE_DUP_MAX, upstream's `.{0,400}` and `.{0,4000}`, answered 400; an unknown option or collating element)
+ * is the call's input refusal.
  *
  * Oracle: PostgreSQL's regex engine over the source as written (rawMatchQuery), which shares no code with grizzle's
  * parser or printer, over ASCII titles, where this server's ctype and en_US.UTF-8 agree.
@@ -192,7 +197,8 @@ export const aCallsPatternOfTheAREsOwnConstructsMatchesAsPostgreSQLReadsItsSourc
 		situations: [
 			"a source admitted",
 			"a source refused",
-			"a title refused"
+			"a title refused",
+			"a seekable source matched"
 		] satisfies ReadonlyArray<Reached<Feature>>,
 		check:
 			({ fixture }, c: CaseOf<Feature>) =>
@@ -256,6 +262,15 @@ export const aCallsPatternOfTheAREsOwnConstructsMatchesAsPostgreSQLReadsItsSourc
 								if (expected.length < k.titles.length) {
 									c.note("a title refused")
 								}
+								if (seekable(k.source, k.flags) && expected.length > 0) {
+									c.note("a seekable source matched")
+									for (const i of expected) {
+										assert.ok(
+											longestAlnumRun(k.titles[i] ?? "") >= 3,
+											`a seekable source matches only titles holding three alphanumerics in a row, the trigram pg_trgm seeks: ${where}`
+										)
+									}
+								}
 							}).pipe(Effect.scoped, withLayer(o.served.layer))
 						}).pipe(Effect.scoped),
 						Substrate,
@@ -264,7 +279,7 @@ export const aCallsPatternOfTheAREsOwnConstructsMatchesAsPostgreSQLReadsItsSourc
 				).pipe(bounded),
 		oracle: {
 			kind: "postgresql",
-			name: "PostgreSQL's own `~` and `~*` over the call's source as written, ASCII titles"
+			name: "PostgreSQL's own `~` and `~*`, and jsonpath's like_regex, over the call's source as written, ASCII titles"
 		},
 		kept: [],
 		kills: [
@@ -284,7 +299,7 @@ export const aCallsPatternOfTheAREsOwnConstructsMatchesAsPostgreSQLReadsItsSourc
 			},
 			{
 				file: "packages/text/src/regex/parse.ts",
-				original: "\t\t\t\tthis.#negatedStops = dotAll ? charSet([]) : single(0x0a)",
+				original: "\t\t\t\tthis.#negatedStops = nlstop ? single(0x0a) : charSet([])",
 				replacement: "\t\t\t\tthis.#negatedStops = charSet([])",
 				why: "Without s a negated bracket expression matches a newline, which PostgreSQL's REG_NLSTOP, like_regex's, refuses."
 			},
@@ -314,6 +329,48 @@ export const aCallsPatternOfTheAREsOwnConstructsMatchesAsPostgreSQLReadsItsSourc
 				replacement:
 					'\t\treturn name === "s" ? enUs.classes.digit : complement(enUs.classes.digit)',
 				why: "\\s reads as a digit: a title of a space matches it no more."
+			},
+			{
+				file: "packages/text/src/regex/parse.ts",
+				original: '\t\t\tcase "m":\n\t\t\t\treturn side("lacks", "holds")',
+				replacement: '\t\t\tcase "m":\n\t\t\t\treturn side("holds", "holds")',
+				why: "\\m reads as a word character on both sides: a word at the title's start no longer begins one."
+			},
+			{
+				file: "packages/text/src/regex/parse.ts",
+				original: '\t\t\t\tcase cp("c"):\n\t\t\t\t\ticase = false',
+				replacement: '\t\t\t\tcase cp("c"):\n\t\t\t\t\ticase = true',
+				why: "The embedded option c keeps a case-blind reading: (?c)k under ~* matches a title of K, which PostgreSQL's REG_ICASE cleared refuses."
+			},
+			{
+				file: "packages/text/src/regex/parse.ts",
+				original: 'Ir.look(c === cp("^") ? "behind" : "ahead", "holds", Ir.set(single(0x0a)))',
+				replacement: 'Ir.look(c === cp("^") ? "ahead" : "behind", "holds", Ir.set(single(0x0a)))',
+				why: "Under REG_NLANCH ^ holds before a newline and $ after one: (?n)^k no longer matches a title whose second line starts with k."
+			},
+			{
+				file: "packages/text/src/regex/parse.ts",
+				original: "\t\t\t\t\tset: reading.icase ? allcases(enUs, element) : single(element)",
+				replacement: "\t\t\t\t\tset: single(element)",
+				why: "An equivalence class under i holds its character alone: [[=s=]] under ~* no longer matches a title of S."
+			},
+			{
+				file: "packages/text/src/regex/parse.ts",
+				original: "\t\t\tif (has(enUs.classes.space, c)) {",
+				replacement: "\t\t\tif (false) {",
+				why: "Under (?x) white space is part of the pattern: (?x)k k matches only a title holding a space between them."
+			},
+			{
+				file: "packages/text/src/regex/parse.ts",
+				original: '\t\tif (this.#syntax("extended")) {\n\t\t\tthis.#pos += 2',
+				replacement: "\t\tif (false) {\n\t\t\tthis.#pos += 2",
+				why: "An ERE's backslash escapes as an ARE's: (?e)\\s matches a space, where an ERE reads an s."
+			},
+			{
+				file: "packages/text/src/regex/parse.ts",
+				original: '\t\t\t\treturn {\n\t\t\t\t\treading: { syntax: "quote"',
+				replacement: '\t\t\t\treturn {\n\t\t\t\t\treading: { syntax: "advanced"',
+				why: "***= reads the rest as an ARE: ***=k* matches a title of no star."
 			}
 		]
 	})

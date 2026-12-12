@@ -939,9 +939,12 @@ relative to the repository root; engine paths are under `packages/engine/src/`.
 
 ### Consumer asks
 
-- **CALL-PATTERN-CONSTRAINTS.** A call's grammar refuses an ARE's constraint escapes (`\m`, `\M`, `\y`, `\Y`, word
-  boundaries), which upstream's `~*` read; none is recorded in QTI-service's request logs. Fix: a word boundary as a
-  lookaround over en_US's `\w`.
+- **CALL-PATTERN-BACKREFS.** A call's grammar refuses an ARE's backreferences (`\1` to `\9`, and `\NN` where that many
+  groups opened before it) and the embedded option `b` (the rest a POSIX BRE, `\(`, `\{`, `\<`, `\>` and its own
+  backreferences), which upstream's `~*` read; none is recorded in QTI-service's request logs. Fix: capturing groups and
+  backreferences in the IR, numbered by the printed ARE, which no normalization of the IR may reorder, duplicate or
+  drop; the compile-space measure counts a backreference as the copy of its group's NFA PostgreSQL makes (regcomp.c
+  parseqatom dupnfa), and requiredRun reads one as no literal.
 - **CALL-PATTERN-TRIGRAM.** An unanchored pattern parameter's match is a filter over the rows its read's keys reach; a
   pg_trgm index over the folded text would make it a seek. Deferred past QTI's Sunday switch.
 - **PATTERN-ROW-DOOR.** A relation parameter's pattern column binds each row's ARE as text, admitted where the call's
