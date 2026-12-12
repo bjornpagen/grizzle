@@ -344,9 +344,9 @@ fails with its `CallError`, by its `_tag`:
 | `transient`     | `safe`  | the attempt changed nothing, refused by a concurrent transaction (`reason`)                                     |
 | `credentialRefused` | `never` | no session could be had: its connection was not authenticated, either way (`reason`)                       |
 | `unavailable`   | `safe`  | no session could be had for now: the network, the server, a released layer, `verify`'s verifier, or the call's deadline passed before anything committed (`reason`) |
-| `transport`     | `safe`  | a connection broke before the call's end: a read's, which commits nothing, or a write's before COMMIT was sent |
+| `transport`     | `safe`  | a connection broke before the call's end: a read's, which commits nothing, or a write's whose flight never left the process |
 | `stale`         | `never` | the database is not at the Db's snapshot ([Deploying](operations.md#deploying)), or the call's wire names another form, so the call ran nothing (`reason`) |
-| `commitUnknown` | `never` | a write's COMMIT was sent and no answer said its fate (a lost connection, a FATAL, a router's 08006, the call's deadline passed): it may have committed |
+| `commitUnknown` | `never` | a write's flight, its COMMIT with it, was sent and no answer said its fate (a lost connection, a FATAL, a router's 08006, the call's deadline passed): it may have committed |
 | `failed`        | `never` | the server refused a statement, or answered rows grizzle cannot read                                            |
 | `route`         | `never` | over HTTP, no served member at the path                                                                         |
 
@@ -388,13 +388,15 @@ fails with its `CallError`, by its `_tag`:
   migration to another snapshot completed, a live read's source among those that saw it, so deploy the server with the
   files generate wrote for it; `wireOther`, the call's wire header names another form of its member than the one
   served, so build the client against the served document again.
-- **`commitUnknown`**: COMMIT was sent whole and no answer came that says what the server did, so the change may have
-  committed. A write's COMMIT is written alone, once every answer of its statements came and none refused, so this is
-  a connection that ended after that write: the transport failed, a FATAL report, or a class 08 report such as
-  PlanetScale's proxy's 08006 "no primary available", which a router sends for queries the server may already have
-  run; or the call's deadline passed once COMMIT left, before its answer came ([Deadlines](#deadlines)). Read back
-  before running it again. A write whose connection ended before its COMMIT was written, or whose socket failed before
-  COMMIT's last byte left the process, is `transport` instead: COMMIT never reached the server.
+- **`commitUnknown`**: a write's flight was sent whole, its COMMIT behind its statements, and no answer came that says
+  what the server did, so the change may have committed: the server runs the statements and the COMMIT without waiting
+  on the client, so it may have committed before the loss reached it. This is a connection that ended after that write,
+  before a statement's refusal or COMMIT's answer came: the transport failed, a FATAL report, or a class 08 report such
+  as PlanetScale's proxy's 08006 "no primary available", which a router sends for queries the server may already have
+  run; or the call's deadline passed once the flight left, before those answers came ([Deadlines](#deadlines)). Read
+  back before running it again. A refusal that came first is the call's answer, since it rolled the write back. A write
+  whose socket failed before its flight's last byte left the process is `transport` instead: COMMIT never reached the
+  server.
 - **`credentialRefused`**: no session could be had, and the same call meets the same refusal until the connection's
   configuration changes, so it is never to retry. Its `reason` is `{ _tag }`, one of:
   - `providerRefused`: your `password` or `bearer` Effect refused the role a credential (`CredentialRefused`), so none
@@ -421,7 +423,7 @@ fails with its `CallError`, by its `_tag`:
     ([Deadlines](#deadlines)) before a session was had (`AcquireTimedOut`, at its `stage`: `lease`, waiting for a
     permit of its pool; `cooling`, waiting to ask again after its login's role was full; `connect`, the connection,
     its TLS and its startup; `seal`, the session's first read or its probe), or before a flight that sends no write's
-    COMMIT was answered (`FlightTimedOut`): a read's, which commits nothing, or a write's before its COMMIT was sent.
+    COMMIT was answered (`FlightTimedOut`): a read's, which commits nothing, or a write's before its flight was sent.
     Nothing committed, and the session was destroyed;
   - `connectionClosed`: the connection closed before the session was ready, with no ErrorResponse
     (`ConnectionClosed`), ECONNRESET, EPIPE or ECONNABORTED, a TLS handshake's among them, or a WebSocket's connection
@@ -606,10 +608,11 @@ space. No source PostgreSQL could refuse reaches the server, so no read meets 22
   login's workload can send and proves each site it reads, writes or checks by the borrow rules; a ChangeSet with a
   site no borrow proves is refused, `BorrowRefused`, naming each fault and its fix ([READ COMMITTED
   writes](#read-committed-writes)).
-- **One call, one transaction.** A call sends BEGIN and its statements in one pipelined flight, each statement once,
-  over every fact of the call; a read's end rides that flight, and a write's COMMIT is written alone once every answer
-  of it came and none refused, one round trip more, so a write is never committed past a statement that did not
-  answer, and a connection lost or an interruption before COMMIT is written commits nothing; a write that continues stored values (a family edit of a group already
+- **One call, one transaction, one round trip.** A call sends BEGIN, its statements and its end in one pipelined
+  flight, each statement once, over every fact of the call, a write's COMMIT among them, so the server runs the whole
+  transaction without waiting on the client and holds its locks for its own time alone, however busy the client is. A
+  refused statement aborts the transaction, so the COMMIT behind it rolls it back; a connection lost once the flight
+  left, before a refusal or COMMIT's answer came, is `commitUnknown`; a write that continues stored values (a family edit of a group already
   stored, or a refill of a value a change leaves stale) reads them inside its own statements. There are no interactive transactions: a read that decides a write is a query inside the ChangeSet, and reads that
   must agree are one query with nested results.
 - **No retries.** A refusal from outside the call's inputs is a `transient` `CallError` (a migration's is `stale`)
@@ -625,11 +628,10 @@ space. No source PostgreSQL could refuse reaches the server, so no read meets 22
   statement of the call while it has not ended, the call sends another; a statement a CancelRequest missed runs to its
   own end, whose answer sends the next. The interruption ends only once the server has stopped the statement: its
   locks and snapshot are released, a write's COMMIT has run or never will, and a read after the interruption sees the
-  outcome. The session is never used again, and a write interrupted before its COMMIT was written is rolled back. A CancelRequest that cannot reach the server (refused, reset or timed out,
+  outcome. The session is never used again. A write's COMMIT rides its flight, so a write interrupted while its statements run may still commit: the server may run COMMIT before it reads the CancelRequest. A CancelRequest that cannot reach the server (refused, reset or timed out,
   as the operating system reports it) counts it unreachable: the call destroys the connection and ends, and what the
   server then runs of the statement is unknown. A server that goes silent without the operating system noticing ends
-  the call at its deadline. Treat an interrupted write like `commitUnknown`: one interrupted while its COMMIT was in
-  flight may have committed.
+  the call at its deadline. Treat an interrupted write like `commitUnknown`: it may have committed.
 
 ### Deadlines
 
@@ -655,10 +657,10 @@ write's COMMIT's among them, one timer each, which destroys the session where th
 it ends at once and its permit comes back. Where it passes:
 
 - before a session was had, `unavailable`, `timedOut` (`AcquireTimedOut`, at its `stage`), nothing sent;
-- before a write's COMMIT was sent, or in a read, which commits nothing, `unavailable`, `timedOut` (`FlightTimedOut`),
+- before a write's flight was sent, or in a read, which commits nothing, `unavailable`, `timedOut` (`FlightTimedOut`),
   nothing committed: safe to run again;
-- once a write's COMMIT was sent and before its answer, `commitUnknown`: it may have committed, so read back before
-  running it again.
+- once a write's flight, its COMMIT with it, was sent and before a refusal or COMMIT's answer, `commitUnknown`: it may
+  have committed, so read back before running it again.
 
 `httpHandler`'s `sla` bounds every request it serves: each call, and each read of a live read's watch.
 

@@ -59,7 +59,9 @@ const caseSla: Sla = Result.getOrThrow(Sla.parse(Duration.seconds(1)))
  * runs on a leased session on the case's clock, and the case passes its deadline once the server shows it waiting at
  * `passing`. Then a lawful write on the pool, which takes the same unit's lock.
  *
- * What holds: the call fails as its deadline's (FlightTimedOut), or, its COMMIT in flight, as the server answered
+ * What holds: a read fails as its deadline's (FlightTimedOut); a write, whose COMMIT rides its flight (wire/batch.ts
+ * runEntered), stopped at a statement is of unknown fate (CommitLost `timedOut`), since the deadline severs the
+ * connection right after its CancelRequest, before the server answers it; one stopped at COMMIT as the server answered
  * COMMIT where that answer came before the connection was severed, the cancel's 57014 read as the deadline's
  * (FlightTimedOut, nothing committed), never as the server's refusal (CommitRefused), else of unknown fate (CommitLost
  * `timedOut`); the server ended the
@@ -157,12 +159,17 @@ export const runPassed = (passing: Passing, c: Case<PassingFeature>) =>
 		const exit = yield* Fiber.await(stopped)
 		const failure = Exit.isFailure(exit) ? Cause.findErrorOption(exit.cause) : Option.none()
 		assert.ok(
-			Option.exists(failure, (f) =>
-				passing === "a write's COMMIT"
-					? f._tag === "FlightTimedOut" || (f._tag === "CommitLost" && f.why === "timedOut")
-					: f._tag === "FlightTimedOut"
-			),
-			`a call its deadline ended before COMMIT fails as the deadline's, nothing committed; one at COMMIT as the deadline's where the server answered COMMIT with the cancel's 57014, never as the server's refusal, or else of unknown fate: ${passing}: ${Exit.isFailure(exit) ? Cause.pretty(exit.cause) : "it succeeded"}`
+			Option.exists(failure, (f) => {
+				switch (passing) {
+					case "a read's statement":
+						return f._tag === "FlightTimedOut"
+					case "a write's statement":
+						return f._tag === "CommitLost" && f.why === "timedOut"
+					case "a write's COMMIT":
+						return f._tag === "FlightTimedOut" || (f._tag === "CommitLost" && f.why === "timedOut")
+				}
+			}),
+			`a read its deadline ended fails as the deadline's; a write, whose COMMIT rides its flight, is of unknown fate where the deadline severed it right after its CancelRequest, before the server's answer to it, as a statement's always is, and at COMMIT as the deadline's where the server answered COMMIT with the cancel's 57014, never as the server's refusal, or else of unknown fate; the rows say what the server did: ${passing}: ${Exit.isFailure(exit) ? Cause.pretty(exit.cause) : "it succeeded"}`
 		)
 		if (passing === "a write's COMMIT") {
 			yield* holder.query("SELECT pg_catalog.pg_advisory_unlock($1::bigint)", [gate])

@@ -3,21 +3,21 @@
  * connection the router ends, with PlanetScale's failover report (FATAL 08006 "no primary available"), with that report
  * at ERROR, or with no word, is CommitLost, the transaction's fate unknown, which the apply reads as CommitUnknown
  * (apply/run.ts) and the HTTP door as `commitUnknown`, never retried as `unavailable`: a retry of a commit that landed
- * would apply it twice (wire/batch.ts failureAt connectionGone). A write's COMMIT is written alone, once every answer of
- * its statements came (wire/batch.ts runCommitting), so the router's 08006 before it, its statements' answers held,
- * is a known rollback: ConnectionLost, nothing committed. Before anything reached the server, the router's 08006 at a
- * session's startup is a StartupRefused with 08006, which reads `unavailable`, `serverDown` (live/call-error.ts
- * serverCauses).
+ * would apply it twice (wire/batch.ts failureAt connectionGone). A write's COMMIT rides its statements' flight
+ * (wire/batch.ts runEntered), so the server runs the whole transaction without waiting on its client: with every answer
+ * held from the client, as an event loop too busy to read them holds them, the server has committed, and its backend
+ * idles outside any transaction, holding no lock, never idle in transaction; the router's 08006 then is CommitLost, and
+ * the row stands. Before anything reached the server, the router's 08006 at a session's startup is a StartupRefused
+ * with 08006, which reads `unavailable`, `serverDown` (live/call-error.ts serverCauses).
  *
  * Each case makes a table on the cluster, then, as the owner, connects through a tap (test/support/wire-tap.ts):
  *
- * - after the server committed: the tap lets the answers of the write's first flight (BEGIN, the fence's prologue, an
- *   INSERT) through and holds every byte after them, so the write's COMMIT goes out alone, and once the row stands
- *   committed the tap ends the session with an 08006 report, FATAL or ERROR, or cuts it: the write is CommitLost, and
- *   its row stands;
- * - before COMMIT was written: the tap holds every byte from the server, so the write's first flight is never
- *   answered, and once the server ran its statements, its transaction idle and open, ends the session with FATAL
- *   08006: the write is ConnectionLost, and no row stands;
+ * - after the server committed: the tap lets the answers of the write's statements (BEGIN, the fence's prologue, an
+ *   INSERT) through and holds every byte after them, COMMIT's answer among them, and once the row stands committed the
+ *   tap ends the session with an 08006 report, FATAL or ERROR, or cuts it: the write is CommitLost, and its row stands;
+ * - with every answer held: the tap holds every byte from the server, so the client reads no answer of the write's
+ *   flight, and once the row stands committed with the write's backend outside any transaction, holding no lock of
+ *   the table, ends the session with FATAL 08006: the write is CommitLost, and its row stands;
  * - at startup: the tap's router answers the startup with FATAL 08006 and never reaches the server: StartupRefused
  *   with 08006.
  *
@@ -63,7 +63,7 @@ type Severed = (typeof severances)[number]
 const severanceOf = (severed: Exclude<Severed, "08006 at startup">): Severance => {
 	switch (severed) {
 		case "08006 after the server committed":
-		case "08006 before COMMIT was written":
+		case "08006 with every answer held":
 			return { kind: "report", severity: "FATAL", code: "08006", message: "no primary available" }
 		case "08006 at ERROR after the server committed":
 			return { kind: "report", severity: "ERROR", code: "08006", message: "no primary available" }
@@ -73,10 +73,11 @@ const severanceOf = (severed: Exclude<Severed, "08006 at startup">): Severance =
 }
 
 /**
- * A router's link lost after COMMIT left whole is a commit of unknown fate, and before COMMIT was written a known
- * rollback; its 08006 at startup a refusal that passes.
+ * A write's transaction commits on the server however long its client takes to read the answers, idle in no
+ * transaction meanwhile; a router's link lost once its flight left is a commit of unknown fate; its 08006 at startup a
+ * refusal that passes.
  */
-export const aRoutersLostLinkAfterCOMMITLeftIsACommitOfUnknownFateAndIts08006AtStartupARefusal =
+export const aWriteCommitsWhileItsAnswersAreHeldAndARoutersLostLinkAfterItsFlightLeftIsACommitOfUnknownFate =
 	property.exhaust(finite(word(severances)), {
 		needs: { substrate: Substrate.fresh(baseSubstrate) },
 		situations: severances satisfies ReadonlyArray<Reached<Severed>>,
@@ -136,22 +137,22 @@ export const aRoutersLostLinkAfterCOMMITLeftIsACommitOfUnknownFateAndIts08006AtS
 						)
 					)
 					/**
-					 * Whether the server ran the write's statements: its transaction idles open holding the INSERT's lock on the
-					 * table, which neither BEGIN nor the prologue takes, or it committed.
+					 * The write's backend as the server reports it: its state, whether it holds the INSERT's lock on the table,
+					 * which neither BEGIN nor the prologue takes, and the table's rows.
 					 */
-					const ran = Effect.map(
+					const backendOf = Effect.map(
 						s.admin.queryValues(
-							`SELECT coalesce((SELECT a.state = 'idle in transaction' AND EXISTS (SELECT 1 FROM pg_catalog.pg_locks l WHERE l.pid = a.pid AND l.relation = $2::regclass AND l.mode = 'RowExclusiveLock') FROM pg_catalog.pg_stat_activity a WHERE a.pid = $1::int4), false)::text, (SELECT count(*)::text FROM ${table})`,
+							`SELECT coalesce((SELECT a.state FROM pg_catalog.pg_stat_activity a WHERE a.pid = $1::int4), 'gone'), EXISTS (SELECT 1 FROM pg_catalog.pg_locks l WHERE l.pid = $1::int4 AND l.relation = $2::regclass AND l.mode = 'RowExclusiveLock')::text, (SELECT count(*)::text FROM ${table})`,
 							[String(backend.rows[0]?.[0]), table]
 						),
-						(r) => r[0]?.[0] === "true" || r[0]?.[1] === "1"
+						(r) => ({ state: r[0]?.[0], locked: r[0]?.[1], rows: r[0]?.[2] })
 					)
 					/**
-					 * The ReadyForQuery messages of the write's first flight: BEGIN's, the prologue's two statements' and the
-					 * INSERT's. Past them the next is COMMIT's, written alone once they came.
+					 * The ReadyForQuery messages of the write's statements: BEGIN's, the prologue's two statements' and the
+					 * INSERT's. Past them the next is COMMIT's, written with them.
 					 */
 					const opening = 1 + 2 + 1
-					const before = severed === "08006 before COMMIT was written"
+					const before = severed === "08006 with every answer held"
 					tapped.gate.hold(
 						before ? 0 : opening,
 						before ? { kind: "any" } : { kind: "type", type: "Z" }
@@ -165,15 +166,21 @@ export const aRoutersLostLinkAfterCOMMITLeftIsACommitOfUnknownFateAndIts08006AtS
 						[oneShotStatement(testSql(`INSERT INTO ${table} ("k") VALUES (1)`), [])]
 					).pipe(Effect.result, (call) => Effect.forkChild(call, { startImmediately: true }))
 					if (before) {
-						yield* until(ran)
+						yield* until(backendOf.pipe(Effect.map((seen) => seen.rows === "1")))
+						const seen = yield* backendOf
+						assert.deepEqual(
+							seen,
+							{ state: "idle", locked: "false", rows: "1" },
+							"with every answer held from its client, the write committed and its backend idles outside any transaction, holding no lock"
+						)
 						tapped.sever(severanceOf(severed))
 						const lost = yield* Fiber.join(write)
 						assert.ok(
-							Result.isFailure(lost) && lost.failure._tag === "ConnectionLost",
-							`a link lost before COMMIT was written is a known rollback, not ${Formatter.format(lost)}`
+							Result.isFailure(lost) && lost.failure._tag === "CommitLost",
+							`a link lost once the write's flight left is a commit of unknown fate, not ${Formatter.format(lost)}`
 						)
-						const none = yield* rows
-						assert.equal(none, "0", "nothing of the write committed")
+						const committed = yield* rows
+						assert.equal(committed, "1", "the server's commit stands")
 						assert.notEqual(
 							sealed.state(),
 							"open",
@@ -206,15 +213,16 @@ export const aRoutersLostLinkAfterCOMMITLeftIsACommitOfUnknownFateAndIts08006AtS
 			kind: "specification",
 			name: "a router answers for queries the server may have run: the write's failure and the table's rows"
 		},
-		box: "a router's 08006, FATAL or ERROR, or its cut after the server committed a write, its 08006 before the write's COMMIT was written, and its 08006 at a session's startup",
+		box: "a router's 08006, FATAL or ERROR, or its cut after the server committed a write, its 08006 while every answer of the write's flight is held, and its 08006 at a session's startup",
 		kept: [],
 		kills: [
 			{
 				file: "packages/grizzle/src/adapter/wire/batch.ts",
 				original:
-					"\tcommitting(transaction)\n\t\t? runCommitting(session, principal, statements, transaction, expiry)\n\t\t: runEntered(session, principal, statements, transaction, expiry)",
-				replacement: "\trunEntered(session, principal, statements, transaction, expiry)",
-				why: "A write's COMMIT is written with its statements again, in one flight: the router's 08006 before any answer came finds COMMIT already sent, so the write reads CommitLost where nothing committed, never the known rollback it is."
+					'\t\t\tconst { plan, sent } = yield* sendPlan(\n\t\t\t\tsession,\n\t\t\t\t[],\n\t\t\t\tprincipal,\n\t\t\t\tstatements,\n\t\t\t\ttransaction,\n\t\t\t\t"whole"\n\t\t\t)',
+				replacement:
+					'\t\t\tconst { plan, sent } = yield* sendPlan(\n\t\t\t\tsession,\n\t\t\t\t[],\n\t\t\t\tprincipal,\n\t\t\t\tstatements,\n\t\t\t\ttransaction,\n\t\t\t\t"opening"\n\t\t\t)',
+				why: "A write's flight carries no COMMIT, which waits for its client: with every answer held, its transaction idles open holding its lock and nothing commits, the client's lag held as the server's."
 			},
 			{
 				file: "packages/grizzle/src/adapter/wire/batch.ts",

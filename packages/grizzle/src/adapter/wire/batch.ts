@@ -181,17 +181,17 @@ export interface BatchOutcome {
  * transaction is READ COMMITTED READ ONLY and runs one statement (FramedStatements), one snapshot. A read-write one
  * reads at a snapshot per statement, READ COMMITTED, every Db write's (borrow-checked, engine
  * analysis/isolation/borrows.ts) and every migration file's, or at one for the whole transaction, REPEATABLE READ, the
- * drift check's (engine sql/ast.ts TransactionSnapshot). No transaction runs SERIALIZABLE. Whether its end can commit
- * a write decides its flights: one that commits nothing (Uncommitting) sends its end with its statements, and one that
- * may (Committing) sends its COMMIT alone, once every other answer came (runCommitting).
+ * drift check's (engine sql/ast.ts TransactionSnapshot). No transaction runs SERIALIZABLE. Every transaction is one
+ * flight, its end written with its statements (runEntered); whether its end can commit a write (Committing) decides only
+ * what a lost connection means, nothing committed or a commit unknown (failureAt), and what a deadline's abandon settles
+ * by.
  */
 export type Transaction = Uncommitting | Committing
 
 /**
  * A transaction that commits nothing: read-only, or rolled back. Statements alone run in front of no other
  * (runAlongside), so a lost connection that fails their flight as a whole committed nothing of the transaction behind
- * them: admission's fence reads, and the drift check rolls back. Its end rides its statements' flight (runEntered),
- * since no fate of it is unknown.
+ * them: admission's fence reads, and the drift check rolls back. No fate of it is unknown.
  */
 export type Uncommitting =
 	| { readonly access: "readOnly"; readonly end: "COMMIT" | "ROLLBACK" }
@@ -221,9 +221,11 @@ export interface PrologueClaims {
 
 /**
  * A transaction whose COMMIT may commit a write: every Db write's, every migration file's and the leader's fanout. Its
- * COMMIT is written alone, after every answer of the flight before it came and none refused (runCommitting), so a
- * connection lost or an interruption before that write is a known rollback, and only one lost after it leaves the
- * commit unknown (CommitLost).
+ * COMMIT rides its statements' flight (runEntered), so the server runs BEGIN through COMMIT with no wait on the client
+ * between them, and the transaction holds its locks for its server time alone, whatever the client's event loop does
+ * meanwhile. A refused statement aborts the transaction, so the COMMIT after it answers ROLLBACK and the refusal stands:
+ * a known rollback. Once the flight was written whole, a connection lost before a refusal or COMMIT's answer came leaves
+ * the commit unknown (CommitLost); one whose write was cut before it left the process committed nothing.
  */
 interface Committing {
 	readonly access: "readWrite"
@@ -284,9 +286,8 @@ export const prologueOf = (
 /**
  * What a Db transaction sends last, before COMMIT: nothing, or a write's SET CONSTRAINTS IMMEDIATE of the deferrable
  * foreign keys its rows touch, its text named where generate served it (engine runtime/write/flight.ts WriteImmediate),
- * so their checks run before the rule judge's at COMMIT. It closes the flight that carries the transaction's statements,
- * so a write's COMMIT, written alone after it (runCommitting), follows its answer. A refusal of it is a deferred
- * constraint's, as COMMIT's is.
+ * so their checks run before the rule judge's at COMMIT. It is the last statement before the transaction's end, which
+ * rides the same flight. A refusal of it is a deferred constraint's, as COMMIT's is.
  */
 export type Immediate =
 	| { readonly kind: "none" }
@@ -639,11 +640,10 @@ const countsStep = (
 }
 
 /**
- * What of its transaction a flight carries: all of it, from BEGIN to its end (`whole`), a transaction's that commits
- * nothing (Uncommitting); or one of the two flights of one transaction: BEGIN, the prologue, its statements and what its
- * principal sends last before its end (Immediate), the transaction left open (`opening`), then the statements the
- * answers of the opening made (runAlongside's, the login's, which sends nothing before its end) and its end
- * (`closing`). A committing transaction's closing is its COMMIT alone (runCommitting).
+ * What of its transaction a flight carries: all of it, from BEGIN to its end (`whole`), every transaction runEntered
+ * sends; or one of the two flights of a transaction behind statements alone (runAlongside's, the login's, which commits
+ * nothing): BEGIN, its statements, the transaction left open (`opening`), then the statements the answers of the
+ * opening made and its end (`closing`).
  */
 type Carried = "whole" | "opening" | "closing"
 
@@ -793,10 +793,12 @@ const connectionGone = (answer: Unanswered): boolean => {
 
 /**
  * The flight's failure, from the first query of its transaction the server answered neither with a result nor with an
- * unreadable one: `answer` at `position`. Only a committing transaction's closing flight, its COMMIT alone, carries a
+ * unreadable one: `answer` at `position`. Only a committing transaction's flight, which carries its COMMIT, has a
  * commit to lose: once it left whole (its write not `cut`, Sent.cut), an answer that says the connection is gone
- * (connectionGone) is CommitLost, since the transaction may have committed, and nothing reads it as retry safe. A
- * flight whose write was cut never carried COMMIT to the server, so a connection lost under it committed nothing.
+ * (connectionGone) is CommitLost, since the server may have run every statement and the COMMIT behind them, and nothing
+ * reads it as retry safe; a refusal the answers came to first aborted the transaction, which the COMMIT then rolled
+ * back. A flight whose write was cut never carried COMMIT to the server, so a connection lost under it committed
+ * nothing.
  */
 const failureAt = <P, F>(
 	session: Session,
@@ -805,10 +807,7 @@ const failureAt = <P, F>(
 	answer: Unanswered,
 	cut: boolean
 ): BatchFailure | F => {
-	/**
-	 * Only a committing transaction's closing flight, its COMMIT alone, may leave a commit unknown: every flight before it
-	 * carries no end, and a transaction that commits nothing has no write to lose.
-	 */
+	/** Only a flight that carries a committing transaction's end may leave a commit unknown. */
 	const commits = committing(plan.transaction) && ends(plan.carried)
 	if (commits && !cut && connectionGone(answer)) {
 		session.retire()
@@ -1137,7 +1136,7 @@ interface Sent {
 	readonly drained: Deferred.Deferred<void>
 	/**
 	 * The write failed while its stream stood (session.ts flightEnd), before any query failed for it: its last
-	 * message, a committing transaction's COMMIT where the flight is that COMMIT alone, never reached the server.
+	 * message, the transaction's end, never reached the server.
 	 */
 	readonly cut: Deferred.Deferred<void>
 	/**
@@ -1166,17 +1165,24 @@ const syncRepCancelled = "canceling wait for synchronous replication due to user
  * bytes as pg writes them pass what one write of the session's connection carries (Session.flightMaxBytes), both
  * counted by accountFlight: then nothing is written, and the flight is refused, as StatementTooLarge or InputTooLarge
  * (flight), so no flight is ever
- * cut short by its own length, nor ends its connection at a message the server cannot read. `statements` resolves once
- * the query at `awaited` has answered.
+ * cut short by its own length, nor ends its connection at a message the server cannot read. Nor is a flight written of
+ * which pg would skip a query (detachedParam): pg answers a query whose value it cannot copy into its Bind with the
+ * error and writes every query after it (query.js prepare), a transaction's COMMIT among them, which would commit the
+ * transaction without that statement; such a flight is DriverFailure, nothing of it written, its session retired.
+ * `statements` resolves once the query at `awaited` has answered.
  */
 const send = (
 	session: Session,
 	pipeline: ReadonlyArray<WireQuery>,
 	awaited: number
-): Result.Result<Sent, InputTooLarge | StatementTooLarge> => {
+): Result.Result<Sent, InputTooLarge | StatementTooLarge | DriverFailure> => {
 	const accounted = flightBytes(pipeline, session, session.controls)
 	if (Result.isFailure(accounted)) {
 		return Result.fail(accounted.failure)
+	}
+	if (detachedParam(pipeline)) {
+		session.retire()
+		return Result.fail(new DriverFailure())
 	}
 	const answers: Array<Received> = []
 	for (let index = 0; index < pipeline.length; index++) {
@@ -1435,7 +1441,7 @@ const sendPlan = <P, F>(
 	carried: Carried
 ): Effect.Effect<
 	{ readonly plan: Plan<P, F>; readonly sent: Sent },
-	InputTooLarge | StatementTooLarge
+	InputTooLarge | StatementTooLarge | DriverFailure
 > =>
 	Effect.suspend(() => {
 		const plan = planOf(alone, principal, statements, transaction, carried)
@@ -1471,21 +1477,23 @@ const endAlone = <T>(
 	})
 
 /**
- * Sends `statements`, run as `principal`, in one transaction that commits nothing (Uncommitting) behind its prologue,
- * its end with them, as one flight, and returns each statement's outcome, in order.
+ * Sends `statements`, run as `principal`, in one transaction behind its prologue, its end with them, as one flight, and
+ * returns each statement's outcome, in order: every transaction a Db or the login runs, a write's among them
+ * (Committing). The one place a transaction's flight is sent.
  *
  * COMMIT committed: an unreadable answer is the flight's failure now.
  *
  * Once every statement answered, or the answers decided a failure, the wait for the flight's drain is watched for an
  * interruption, which cancels nothing (drainedThen): the wait goes on to the end's answer, the session keeps what that
- * answer decides, and the interruption then takes effect. `expiry`'s deadline passing while the statements run abandons
- * the flight (execute), which then fails `expiry.timedOut`.
+ * answer decides, and the interruption then takes effect, so an interruption that lands while a write's COMMIT runs
+ * learns its fate before it ends the call. `expiry`'s deadline passing while the statements run abandons the flight
+ * (execute), which then ends as expiredBy says.
  */
 const runEntered = <P, F, T>(
 	session: Session,
 	principal: Principal<P, F>,
 	statements: ReadonlyArray<FramedStatement>,
-	transaction: Uncommitting,
+	transaction: Transaction,
 	expiry: FlightExpiry<T>
 ): Effect.Effect<
 	ReadonlyArray<BatchOutcome>,
@@ -1501,7 +1509,14 @@ const runEntered = <P, F, T>(
 				transaction,
 				"whole"
 			)
-			yield* execute(session, restore, sent, sent.statements, expiry, expiry.timedOut)
+			yield* execute(
+				session,
+				restore,
+				sent,
+				sent.statements,
+				expiry,
+				expiredBy(transaction, expiry)
+			)
 			/**
 			 * Every statement answered, or the answers decided a failure already, settled once the flight has drained: an
 			 * early failure as it is, a frame's end as settledEnd decides it.
@@ -1520,8 +1535,18 @@ const runEntered = <P, F, T>(
 	)
 
 /**
- * A flight of statements in pg's pipeline mode, one round trip. A transaction that commits nothing sends one flight, its
- * end among its statements; one that may commit a write sends two, its COMMIT alone in the second (runCommitting).
+ * How a flight its deadline abandoned while its statements ran ends (execute): a transaction that commits nothing with
+ * the call's timeout; a write, whose COMMIT rides the flight and which the server may run before the CancelRequest
+ * reaches it, by the answers the abandon drained, as a COMMIT in flight is, which runFramed reads as the deadline's
+ * (timedOutFlight): rolled back, FlightTimedOut; severed before COMMIT answered, CommitLost `timedOut`; committed, its
+ * outcome.
+ */
+const expiredBy = <T>(transaction: Transaction, expiry: FlightExpiry<T>): Effect.Effect<void, T> =>
+	committing(transaction) ? Effect.void : expiry.timedOut
+
+/**
+ * A flight of statements in pg's pipeline mode, one round trip. A transaction sends one flight, its end among its
+ * statements, a write's COMMIT too (runEntered).
  *
  * In pipeline mode pg writes each query as Parse (when its name is not parsed yet), Bind, Describe, Execute and a Sync
  * of its own, without waiting for the answers. A flight writes all of its queries at once, corked into one write, and
@@ -1532,10 +1557,11 @@ const runEntered = <P, F, T>(
  * - Framing. A Sync per statement would commit each statement on its own, so the statements of a transaction run
  *   between BEGIN, at the isolation level its Transaction names, and COMMIT or ROLLBACK, both simple Query messages in
  *   the pipeline. After a refused statement the server answers every later one 25P02 without running it, and the
- *   transaction's end, its ROLLBACK alone where its COMMIT would have been written apart, rolls it back, so the
- *   transaction is atomic. A committing transaction's COMMIT is written only once every answer of the flight before it
- *   came and none refused, so a COMMIT the server reads never follows a statement that has not answered. A lone
- *   statement runs as its own implicit transaction, which commits at its Sync, with neither (`runApart`).
+ *   transaction's end, a COMMIT among them, answers ROLLBACK (an aborted transaction block ends rolled back, xact.c
+ *   EndTransactionBlock), so the transaction is atomic. That rests on each statement's own Sync: an error makes the
+ *   server skip every message up to the next Sync (postgres.c ignore_till_sync), so the Sync after the refused
+ *   statement is what lets the server read the COMMIT behind it; no flight writes a Query behind an unsynced statement.
+ *   A lone statement runs as its own implicit transaction, which commits at its Sync, with neither (`runApart`).
  * - Roles. A transaction runs as the session's login itself (runTransaction, runAlongside: a migration's and
  *   admission's), or, framed for a Db (runFramed), as a role of the login behind the Db's prologue (Prologue), two
  *   statements right after BEGIN, both run as the login. The first is the fence's lock,
@@ -1551,12 +1577,12 @@ const runEntered = <P, F, T>(
  *   per statement in order.
  * - Failures. BatchRefused: the first statement the server refused, by its index; the statements before it rolled
  *   back and the ones after it never ran. CommitRefused: a refusal at COMMIT once every statement ran (a deferred constraint, a serialization
- *   failure); nothing committed. CommitLost: once a committing transaction's COMMIT, alone in its flight, was written
- *   whole, its answer says the connection is gone (failureAt connectionGone: the transport failed, a FATAL or PANIC,
- *   or a class 08 report), so the transaction may have committed. ConnectionLost: the session failed with a flight in
- *   flight that carried no COMMIT of a write, every flight before a committing transaction's COMMIT among them, or
- *   COMMIT's whose write failed before it left the process (Sent.cut): a known rollback, nothing committed; a refused
- *   BEGIN is one too, since the statements after it ran outside any transaction.
+ *   failure); nothing committed. CommitLost: once a committing transaction's flight, its COMMIT with it, was written
+ *   whole, an answer before a refusal says the connection is gone (failureAt connectionGone: the transport failed, a
+ *   FATAL or PANIC, or a class 08 report), so the transaction may have committed. ConnectionLost: the session failed
+ *   with a flight in flight that carried no COMMIT of a write, or whose write failed before it left the process
+ *   (Sent.cut): a known rollback, nothing committed; a refused BEGIN is one too, since the statements after it ran
+ *   outside any transaction.
  *   DriverFailure: an answer that does not fit the pipeline, or a query pg would not send. UnreadableAnswer: a statement
  *   answered rows grizzle's SQL cannot deliver; it decides nothing, so a transaction's fate still comes from COMMIT, and
  *   it is the flight's failure only when nothing else decided. A statement alone meets no COMMIT, so it fails as neither
@@ -1590,12 +1616,11 @@ const runEntered = <P, F, T>(
  *   the backend ignored leaves the statement it then reads to run to its own end, whose answer sends the next request.
  *   A Db flight's deadline passing is the same abandon (execute, FlightExpiry): the statement is cancelled, and the
  *   connection severed once the request was sent, never closed while the server still runs the flight unasked. A connection whose CancelRequest could not reach the server, refused, timed out or reset as the
- *   operating system reports it, is destroyed at once, and what the server runs of the flight then is unknown. A committing transaction
- *   (runCommitting) is interrupted as every flight of it is: one that lands before its COMMIT is written, while its
- *   statements run or between their answers and that write, commits nothing, since COMMIT is never written after it,
- *   and the transaction is rolled back; one while COMMIT is in flight cancels COMMIT, which commits or not as the
- *   server answers it. Either way the session is retired, never handed back to the pool. In a flight that commits
- *   nothing, once every statement has answered, the wait for its end's answer cancels nothing and retires nothing: an
+ *   operating system reports it, is destroyed at once, and what the server runs of the flight then is unknown. A committing
+ *   transaction's COMMIT rides the flight, so an interruption while its statements run may lose the race to it: the
+ *   server may read a CancelRequest only after it ran COMMIT, so the transaction commits or not as the server's answers
+ *   say, and the session is retired, never handed back to the pool. Once every statement has answered, the wait for the
+ *   end's answer cancels nothing and retires nothing: an
  *   interruption that arrives meanwhile takes effect once the end has answered or the connection is known lost, which
  *   pg reports as the connection's error or close, so the wait ends however the server behaves; so does the drain
  *   after a failure the statements' answers already decided. The interrupted effect's exit is the interruption
@@ -1605,33 +1630,15 @@ const runEntered = <P, F, T>(
  *   does not reach them, nor does theirs reach it. A flight of statements apart (`runApart`) is statements alone and
  *   nothing else: each answers its outcome or the server's refusal, which reaches no other statement.
  *
- * Sends `statements` in one transaction of the login (runAs) and returns each statement's outcome, in order.
+ * Sends `statements` in one transaction of the login, one flight (runEntered), and returns each statement's outcome, in
+ * order.
  */
 export const runTransaction = (
 	session: Session,
 	statements: ReadonlyArray<BatchStatement>,
 	transaction: Transaction
 ): Effect.Effect<ReadonlyArray<BatchOutcome>, BatchFailure | InputTooLarge | StatementTooLarge> =>
-	runAs(session, asLogin, statements, transaction, unbounded)
-
-/**
- * Sends `statements`, run as `principal`, in `transaction`: one that commits nothing as one flight, its end with its
- * statements (runEntered); one that may commit a write over two, its COMMIT alone once every other answer came
- * (runCommitting). The one place a transaction's flights are chosen, by whether its end can commit a write.
- */
-const runAs = <P, F extends Tagged, T>(
-	session: Session,
-	principal: Principal<P, F>,
-	statements: ReadonlyArray<FramedStatement>,
-	transaction: Transaction,
-	expiry: FlightExpiry<T>
-): Effect.Effect<
-	ReadonlyArray<BatchOutcome>,
-	BatchFailure | F | InputTooLarge | StatementTooLarge | T
-> =>
-	committing(transaction)
-		? runCommitting(session, principal, statements, transaction, expiry)
-		: runEntered(session, principal, statements, transaction, expiry)
+	runEntered(session, asLogin, statements, transaction, unbounded)
 
 /** A failure that names itself: every failure a principal's prologue answers (Principal `refused`). */
 interface Tagged {
@@ -1811,7 +1818,7 @@ const runOpened = <P, F extends Tagged, A, E, T>(
 		alone: ReadonlyArray<ApartAnswer>,
 		first: ReadonlyArray<BatchOutcome>
 	) => Result.Result<SecondFlight<A>, E>,
-	transaction: Transaction,
+	transaction: Uncommitting,
 	expiry: FlightExpiry<T>
 ): Effect.Effect<Alongside<A, E, F>, AlongsideFailure | T> =>
 	onSession(session, (restore) =>
@@ -1903,44 +1910,6 @@ export const runAlongside = <A, E>(
 	transaction: Uncommitting
 ): Effect.Effect<Alongside<A, E>, AlongsideFailure> =>
 	runOpened(session, alone, asLogin, first, then, transaction, unbounded)
-
-/** A committing transaction's second flight: nothing of `then`'s, its COMMIT alone. */
-const commitAlone = (): Result.Result<SecondFlight<undefined>> =>
-	Result.succeed({ statements: [], value: undefined })
-
-/**
- * Sends `statements`, run as `principal`, in a transaction that may commit a write (Committing) over two flights
- * (runOpened): BEGIN, the prologue, every statement and what the principal sends last before its end (Immediate), then,
- * once every answer of that flight came and none refused, its COMMIT alone, in a write of its own; and returns each
- * statement's outcome, in order. A refusal in the first flight is answered after its ROLLBACK alone, as runEntered
- * answers it. A connection lost, or an interruption, before COMMIT is written commits nothing: ConnectionLost, or the
- * interruption, the session retired and the transaction rolled back. Only a connection lost after COMMIT was written
- * whole and before it answered leaves the commit unknown (CommitLost). An interruption while COMMIT is in flight
- * cancels it as every flight's (execute): the session is retired, and the transaction commits or not as the server's
- * answer to COMMIT says, which the interruption's exit does not tell; its deadline's passing then is settled by that
- * answer (runOpened). The cost is one round trip more than a flight that carries its end: the price of a commit that
- * is never unknown before it is written.
- */
-const runCommitting = <P, F extends Tagged, T>(
-	session: Session,
-	principal: Principal<P, F>,
-	statements: ReadonlyArray<FramedStatement>,
-	transaction: Committing,
-	expiry: FlightExpiry<T>
-): Effect.Effect<
-	ReadonlyArray<BatchOutcome>,
-	BatchFailure | F | InputTooLarge | StatementTooLarge | T
-> =>
-	Effect.flatMap(
-		runOpened(session, [], principal, statements, commitAlone, transaction, expiry),
-		(answer) =>
-			answer.framed.pipe(
-				Result.flatMap((opened) =>
-					Result.flatMap(opened.made, (made) => Result.map(made.second, () => opened.first))
-				),
-				Effect.fromResult
-			)
-	)
 
 /**
  * A read of a Db: READ COMMITTED READ ONLY, behind the Db's prologue, its one statement (FramedStatements), one
@@ -2273,6 +2242,18 @@ const flightBytes = (
 			: Result.succeed(bytes)
 	)
 
+/**
+ * Whether a statement of `pipeline` binds binary bytes whose buffer was detached (transferred) since they were encoded:
+ * the one value of grizzle's Param (a text, or bytes it encoded) that pg cannot copy into a Bind (utils.js
+ * prepareValue, Buffer.from of a detached ArrayBuffer), which it would answer by skipping the query and writing the rest.
+ */
+const detachedParam = (pipeline: ReadonlyArray<WireQuery>): boolean =>
+	pipeline.some(
+		(query) =>
+			(query._tag === "prepared" || query._tag === "oneShot") &&
+			query.params.some((param) => typeof param !== "string" && param.buffer.detached)
+	)
+
 /** The two bounds of what one flight writes: the longest message its server reads and the most one write carries. */
 export type WireLimits = Pick<Session, "messageMaxBytes" | "flightMaxBytes">
 
@@ -2313,14 +2294,8 @@ export const framedFit = (
 	if (overrun !== undefined) {
 		return Result.fail(overrun)
 	}
-	/** The flight that carries the statements (runAs): a write's opening, its COMMIT written alone after it. */
-	const plan = planOf(
-		[],
-		asDb(sizingSecret, frame),
-		statements,
-		frame,
-		committing(frame) ? "opening" : "whole"
-	)
+	/** The flight that carries the statements and the transaction's end (runEntered). */
+	const plan = planOf([], asDb(sizingSecret, frame), statements, frame, "whole")
 	return Result.map(flightBytes(plan.pipeline, limits, controls), (bytes) => ({
 		bytes,
 		largestBind: statements.reduce((most, one) => Math.max(most, bindLength(one)), 0)
@@ -2352,8 +2327,8 @@ export const bindOverrun = (
 }
 
 /**
- * Sends a Db call's statements in `frame` (runAs: a read or a rollback as one flight, a write over two, its COMMIT
- * alone in the second), and returns each statement's outcome, in order. Every call
+ * Sends a Db call's statements in `frame`, one flight with the frame's end, a write's COMMIT among them (runEntered),
+ * and returns each statement's outcome, in order. Every call
  * sends its frame, a call of no statement included (an apply whose every member is empty): BEGIN, the prologue's
  * fence and snapshot check, and the frame's end, so a Db the database no longer holds the snapshot of fails with
  * StaleSnapshot whatever the call carries, and its outcome is released only once the end answered. A read sends one
@@ -2375,7 +2350,7 @@ export const runFramed = <F extends Frame>(
 					session.transactionTimeout,
 					(expiry) =>
 						Effect.mapError(
-							runAs(session, asDb(session.secret, frame), statements, frame, expiry),
+							runEntered(session, asDb(session.secret, frame), statements, frame, expiry),
 							(failure) => (expiry.hasPassed() ? timedOutFlight(failure) : failure)
 						),
 					() => new FlightTimedOut()

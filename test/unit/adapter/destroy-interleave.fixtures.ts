@@ -52,10 +52,10 @@ import {
 } from "#test/unit/adapter/pool.fixtures.ts"
 
 /**
- * The flights a case runs (wire/batch.ts runFramed), each behind flightPrologue: a read, its COMMIT in its one flight;
- * a write, its COMMIT alone in a second flight once the first drained (runCommitting); a write whose COMMIT the server
- * refuses (40001), whose last answer comes before its ReadyForQuery, so the flight has every answer and has not drained;
- * and a write whose statement the server refuses (42P01), after which its transaction is rolled back alone (endAlone).
+ * The flights a case runs (wire/batch.ts runFramed), each behind flightPrologue and each one flight, its COMMIT in it: a
+ * read; a write; a write whose COMMIT the server refuses (40001), whose last answer comes before its ReadyForQuery, so
+ * the flight has every answer and has not drained; and a write whose statement the server refuses (42P01), after which
+ * its COMMIT answers ROLLBACK.
  */
 export const flights = [
 	"read",
@@ -885,11 +885,14 @@ const checkEnded = (
 	for (const error of Option.toArray(typed)) {
 		const writes = interleaving.flight !== "read"
 		if (writes && run.server.commitReached && !run.server.commitAnswered()) {
+			/** A refusal the client read before the loss aborted the transaction: the COMMIT behind it only rolled back. */
+			const refusedFirst =
+				interleaving.flight === "write, statement refused" && error._tag === "BatchRefused"
 			assert.ok(
-				error._tag === "CommitLost",
-				`${at}: a COMMIT sent and never answered is of unknown fate, never retryable: ${error._tag}`
+				error._tag === "CommitLost" || refusedFirst,
+				`${at}: a COMMIT sent and never answered, no refusal read before it, is of unknown fate, never retryable: ${error._tag}`
 			)
-			if (deadlineAlone) {
+			if (deadlineAlone && error._tag === "CommitLost") {
 				assert.equal(
 					error.why,
 					"timedOut",

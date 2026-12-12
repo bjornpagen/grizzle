@@ -1,6 +1,6 @@
 /**
- * Every step of `grizzle migrate` is one flight, or two for a transaction that commits, its statements' and its COMMIT
- * alone (adapter/wire/batch.ts runCommitting), counted on the protocol through the tap (test/support/wire-tap.ts).
+ * Every step of `grizzle migrate` is one flight, a transaction that commits among them, its COMMIT with its statements
+ * (adapter/wire/batch.ts runEntered), counted on the protocol through the tap (test/support/wire-tap.ts).
  *
  * A step is a list of statements sent together: an apply sends the survey step (the session's role, each schema's
  * owner, apply lock and whether its ledger exists, read off the catalog), the rows of each ledger that exists in a

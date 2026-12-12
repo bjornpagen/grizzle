@@ -1054,6 +1054,17 @@ relative to the repository root; engine paths are under `packages/engine/src/`.
 
 ### Open soundness questions (no failing case)
 
+- **BEGIN-REFUSED-AUTOCOMMIT.** A transaction's flight pipelines BEGIN, its prologue, its statements and its end, each
+  with a Sync of its own (wire/batch.ts runEntered). Where the server refuses BEGIN itself (a CancelRequest landing on
+  it, 57014; 25006 on a hot standby; out of memory), no transaction block opens, so every later statement of the flight
+  runs as its own implicit transaction at its Sync: the fence's LOCK fails (25P01), the entry's SET LOCAL role and
+  claims only warn and revert at their Sync, and the statements run as the login, each committing alone, and the end
+  answers with a warning. The client answers BeginRefused; what ran is not rolled back. It holds wherever the login
+  role may write a Db's tables; Neon's WRITE-HOLD round (research/WRITE-HOLD) raised it, and it predates the one-flight
+  COMMIT (the two-flight write carried the same BEGIN and statements in its first flight). Fix: make a refused BEGIN
+  unable to run a statement, by construction: the login role holds no privilege on any Db table (only its entry and
+  the ledger's fence), so a statement after a refused BEGIN fails 42501, and the deploy's role check holds it.
+
 - **STORAGE-TOAST-DRIFT.** The drift check reads a table's storage parameters as one fact, `storage <s>.<t>`
   (pg_class.reloptions of the table, adapter/admission/drift.ts), never its TOAST table's: an immutable relation's
   `toast.autovacuum_freeze_min_age = 0` (physical/ddl/fill.ts frozenAtFirstVacuum) reset outside a migration goes unseen,
@@ -1257,6 +1268,21 @@ relative to the repository root; engine paths are under `packages/engine/src/`.
 ## 3. Test gaps
 
 ### Surviving kills
+
+- **DEADLINE-ABANDON-KILL.** deadline-cancel.test.ts's kill of execute's abandon (the connection destroyed with no
+  CancelRequest) survives once a write's COMMIT rides its flight: a write stopped at a statement is CommitLost either
+  way, and the stopped backend still ends before the lawful write's deadline (it notices its client gone), so no case
+  tells a CancelRequest from a bare close. At main before the one-flight COMMIT, the property's other kill (57014 read
+  as the deadline's) survived instead. Witness: a case whose stopped statement can only end at a CancelRequest within
+  the lawful write's deadline, e.g. the lawful write's sla shorter than the server's client-gone check, its exit and
+  the stopped backend's state read at that bound.
+
+- **EXECUTE-RETIRE.** wire/batch.ts execute retires the session when its wait is interrupted, before abandon. Since a
+  write's COMMIT rides its flight, no property tells it apart: abandon destroys the connection of every flight it had to
+  cancel, and one that drained first is idle in no transaction, so handing it back would be sound too.
+  interrupted-write.test.ts's kill of it (a session rolled back alone, between a write's two flights) went with the
+  second flight. Witness or deletion: decide whether a drained, interrupted flight's session goes back to the pool, then
+  state it in the flight model (test/support/flight/model.ts) and delete the other path.
 
 - **REVERSE-RUN-WITNESS.** `laws/model/plan.ts` plannedReverse's B-tree over the longest leading bounded run that fits,
   else a hash index (`btreeRun`, `createdDatum`), has no witness: test/unit/laws/model/reverse-index.test.ts drew it

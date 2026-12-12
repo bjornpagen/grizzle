@@ -19,9 +19,10 @@
  * breaks the call's connection one way: the client's write side shut, so its write fails at once; the server's reset
  * right before the call, which may reach the client before its write or after; or the server's reset once it read the
  * call's COMMIT whole and ran it, so the call, whose COMMIT is never answered, is CommitLost; or the client's write
- * side shut once its first flight was written, so the write of a write's COMMIT alone (wire/batch.ts runCommitting)
- * fails before it leaves, ConnectionLost. The fate is unknown only where COMMIT could have run, as far as the client
- * can tell.
+ * side shut once its first flight was written, so the end of a transaction behind statements alone (wire/batch.ts
+ * runAlongside), written alone after, fails before it leaves, ConnectionLost, while a transaction whose end rode its
+ * statements' flight (runEntered) is answered whole. The fate is unknown only where COMMIT could have run, as far as
+ * the client can tell.
  *
  * Every server is a TCP server on the loopback behind the SSLRequest and verify-full TLS every connection makes, whose
  * certificate authority is the test's own (test/support/memory-tls.ts tlsMaterial), and answers every query as
@@ -211,7 +212,11 @@ export const aFlightWhoseConnectionIsResetIsALostConnectionWhenItsWriteFailedBef
 								assert.equal(ran, 0, "nothing of the call ran")
 								return
 							case "write side shut before the end":
-								assert.equal(ran, 0, "the server read no COMMIT")
+								assert.equal(
+									ran,
+									c.runner === "transaction" || c.runner === "framed" ? 1 : 0,
+									"the server read a COMMIT exactly where the transaction's end rode its statements' flight"
+								)
 								return
 							case "reset after COMMIT ran":
 								assert.equal(

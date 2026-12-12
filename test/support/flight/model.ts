@@ -252,15 +252,11 @@ const frames: { readonly [F in FrameName]: Frame } = {
 /** Whether a frame's transaction can write: its access as the frame begins it, a read's read only. */
 export const frameWrites = (name: FrameName): boolean => frames[name].access === "readWrite"
 
-/** Whether a frame's end may commit a write (wire/batch.ts Committing): a write's COMMIT. */
-const frameCommits = (name: FrameName): boolean =>
-	frameWrites(name) && frames[name].end === "COMMIT"
-
 /**
  * Whether a call's transaction is sent over two flights (wire/batch.ts runOpened): statements alone in front of it
- * (runAlongside), or a write's, whose COMMIT is written alone once the first flight drained (runCommitting).
+ * (runAlongside). Every framed call, a write's among them, is one flight, its end with its statements (runEntered).
  */
-const twoFlights = (call: Call): boolean => call.kind === "alongside" || frameCommits(call.frame)
+const twoFlights = (call: Call): boolean => call.kind === "alongside"
 
 /**
  * How a step of the prologue fails: refused for a reason of no fence's, the fence's refusal (the lock's 55P03 or the
@@ -463,9 +459,9 @@ const framedSlot = (frame: Transaction, end: Transaction["end"], slot: Slot): Fr
 
 /**
  * Each flight of a call as framingOf states it, by whether it sends its transaction's end (sendsEnd) and which end it
- * sends (endOf): a read's or a rollback's one flight; statements alone in front of a transaction (runAlongside) and a
- * write (runCommitting) send theirs and the transaction's BEGIN and statements in a first flight, and its end in a
- * second where it sends it.
+ * sends (endOf): a framed call's one flight, a write's COMMIT among it; statements alone in front of a transaction
+ * (runAlongside) send theirs and the transaction's BEGIN and statements in a first flight, and its end in a second
+ * where it sends it.
  */
 export const framingOf = (
 	call: Call,
@@ -892,9 +888,9 @@ const judgeTransaction = (
 	commitSent: boolean
 ): { readonly result: FramedResult; readonly retired: boolean } => {
 	/**
-	 * Only a write's COMMIT, written alone, may leave its commit unknown (`commitSent`, endOf): a transaction whose end
-	 * its call never sent, the connection lost before it, or whose first flight decided it, which then rolls back alone,
-	 * commits nothing, and a read's or a rollback's end commits no write.
+	 * Only a write's COMMIT may leave its commit unknown (`commitSent`, endOf): it rides the write's one flight, so once
+	 * that flight was sent, any loss before a refusal decided is CommitLost; a read's or a rollback's end commits no
+	 * write.
 	 */
 	const commits = frame.access === "readWrite" && commitSent
 	const failure = (f: Failure, retired: boolean) => ({
@@ -1010,10 +1006,10 @@ const judgeTransaction = (
 
 /**
  * Where an interruption came: none, or before the completed call; while a statement the call waits for was in flight
- * (a statement alone, a read's or a rollback's last statement or BEGIN when it has none, or for a call over two flights,
- * statements alone in front of a transaction or a write, both its flights, or its first alone where that decided the
- * call); while a read awaited COMMIT's answer, every statement answered; or while the flight drained after a refusal
- * decided it.
+ * (a statement alone, a framed call's last statement or BEGIN when it has none, or for a call over two flights,
+ * statements alone in front of a transaction, both its flights, or its first alone where that decided the call); while
+ * a framed call awaited COMMIT's answer, every statement answered; or while the flight drained after a refusal decided
+ * it.
  */
 export type InterruptionPoint = "none" | "in flight" | "awaiting COMMIT" | "draining"
 

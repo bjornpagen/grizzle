@@ -45,7 +45,7 @@ export const aFlightKeepsItsPromiseAtEveryInterruptionPointOfEveryFlightOfOneSta
 				file: "packages/grizzle/src/adapter/wire/batch.ts",
 				original: '\t\tcase "drained":\n\t\t\treturn severed\n',
 				replacement: '\t\tcase "drained":\n\t\t\treturn draining\n',
-				why: "A flight cancelled and drained keeps its connection, and a transaction's ROLLBACK is sent on a backend the CancelRequest may still reach: an alongside call or a write interrupted in its first flight sends its end alone after it; the flight properties fail on the flights' texts."
+				why: "A flight cancelled and drained keeps its connection, and a transaction's ROLLBACK is sent on a backend the CancelRequest may still reach: an alongside call interrupted in its first flight sends its end alone after it; the flight properties fail on the flights' texts."
 			},
 			{
 				file: "packages/grizzle/src/adapter/wire/batch.ts",
@@ -219,8 +219,8 @@ export const joinedFlightsSendEveryPartsStatementsInPartOrderAndHandEachPartExac
 				assert.deepEqual(values, expected)
 				assert.equal(
 					session.flights().length,
-					2,
-					"two flights, its frame sent with no statement too: the statements, then the write's COMMIT alone"
+					1,
+					"one flight, its frame sent with no statement too: the statements and the write's COMMIT"
 				)
 			}),
 		oracle: {

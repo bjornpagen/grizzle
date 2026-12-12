@@ -63,11 +63,8 @@ const driftPhases = [
 /** The steps of a drift check: one round trip per phase (driftPhases), the law of a chain of dependent flights. */
 const driftSteps = driftPhases.length
 
-/**
- * The round trips of a transaction that commits (adapter/wire/batch.ts runCommitting): its statements' flight, then its
- * COMMIT alone, written once every answer of the first came and none refused.
- */
-const committed = 2
+/** The round trips of a transaction that commits (adapter/wire/batch.ts runEntered): one flight, its COMMIT with it. */
+const committed = 1
 
 /** The steps an apply ran, as its report says: the survey step, its ledger's rows where the ledger stood before it,
  * each applied folder's files (a transactional file one committed transaction; a no-transaction file one step per

@@ -848,11 +848,11 @@ export class ReplicationEnded extends Data.TaggedError("ReplicationEnded") {
 
 /**
  * The transport failed (socket error or close), or the server ended the session with a FATAL or PANIC ErrorResponse
- * (pg_terminate_backend's 57P01, a shutdown), after which it closes the connection, before any COMMIT of a write was
- * written: a write's COMMIT is written alone, only once every other answer of its transaction came (wire/batch.ts
- * runCommitting), so a loss before that write, while its statements run or after they answered, is a known rollback.
- * The session is unusable and never reused: retired, or ended with its connection; whether a statement in flight ran is
- * unknown, and nothing committed. A loss after COMMIT was written is CommitLost, never this.
+ * (pg_terminate_backend's 57P01, a shutdown), after which it closes the connection, with no COMMIT of a write on the
+ * wire: a flight that carries no write's COMMIT (a read's, a rollback's), or a write's whose write failed before it
+ * left the process (wire/batch.ts Sent.cut), so a known rollback. The session is unusable and never reused: retired, or
+ * ended with its connection; whether a statement in flight ran is unknown, and nothing committed. A loss once a write's
+ * flight, its COMMIT with it, was written whole is CommitLost, never this.
  *
  * `ended` is how it ended: by the server, with its FATAL or PANIC report, or by the transport, with no report.
  */
@@ -901,12 +901,12 @@ export class RollbackRefused extends Data.TaggedError("RollbackRefused")<{
 export type CommitLostWhy = "lost" | "timedOut"
 
 /**
- * The connection was gone once a write's COMMIT was written whole, before its answer decided the transaction: the
- * transport failed, a FATAL ended the session, or a router in front of the server reported the link behind it lost
- * (class 08, PlanetScale's 08006); or the call's deadline passed with COMMIT's answer still to come (`why`). The
- * transaction may have committed, so it is never retried as unavailable. COMMIT is written alone, once every other
- * answer of its transaction came and none refused (wire/batch.ts runCommitting), so this is the one failure whose
- * commit is unknown, and only a loss of COMMIT's own flight is it.
+ * The connection was gone once a write's flight, its COMMIT with it, was written whole, before a refusal or COMMIT's
+ * answer decided the transaction: the transport failed, a FATAL ended the session, or a router in front of the server
+ * reported the link behind it lost (class 08, PlanetScale's 08006); or the call's deadline passed with those answers
+ * still to come (`why`). The server may have run every statement and the COMMIT behind them (wire/batch.ts
+ * runEntered), so the transaction may have committed, and it is never retried as unavailable: the one failure whose
+ * commit is unknown.
  */
 export class CommitLost extends Data.TaggedError("CommitLost")<{ readonly why: CommitLostWhy }> {
 	override get message(): string {

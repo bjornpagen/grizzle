@@ -354,12 +354,12 @@ export const newConnectionBytesOf = (
 
 /**
  * The flight of a call the bound is drawn by, from `wire`, the server's record of the whole call: statements apart's
- * one flight, or a transaction's first, every message but the second's, the transaction's end alone, one simple Query,
- * which the first, the longer, never outweighs: statements alone in front of a transaction (runAlongside) and a write
- * (runCommitting) send their end in a flight of its own.
+ * one flight, a transaction's one flight, its end among it (runEntered), or, for statements alone in front of a
+ * transaction (runAlongside), the first, every message but the second's, the transaction's end alone, one simple Query,
+ * which the first, the longer, never outweighs.
  */
 export const boundFlightOf = (c: FlightCase, wire: ReadonlyArray<Read>): ReadonlyArray<Read> =>
-	c.runner === "apart" ? wire : wire.slice(0, -1)
+	c.runner === "alongside" ? wire.slice(0, -1) : wire
 
 /** The case's statement text, padded with a trailing comment of `pad`. */
 const textOf = (pad: string): string => `SELECT $1::text AS s -- ${pad}`
@@ -570,8 +570,10 @@ type ResetCase = {
 /**
  * How the call's connection breaks: the client's write side shut, so its write fails before any byte of it leaves; the
  * server's reset right before the call, which reaches the client before its write or after it; the client's write side
- * shut once its transaction's first flight was written whole, so the write of its end alone fails before any byte of
- * it leaves; or the server's reset once it read the call's COMMIT whole and ran it, which it never answers.
+ * shut as the server answers BEGIN, once the flight that carried it was written whole: the end of a transaction behind
+ * statements alone (runAlongside), written alone after, fails before any byte of it leaves, and every other
+ * transaction's end, written with its statements, reached the server already; or the server's reset once it read the
+ * call's COMMIT whole and ran it, which it never answers.
  */
 type Reset =
 	| "write side shut"
@@ -596,9 +598,9 @@ export type Outcome = "answered" | "ConnectionLost" | "CommitLost"
 
 /**
  * The outcomes each break may leave each call, the oracle's: a write that failed before any byte of it left is a lost
- * connection, since nothing ran; so is a reset before the flight, and a write side shut before the end alone, whose
- * write never left the process, since a write's COMMIT is written only once every
- * answer of its first flight came, and a read-only transaction's COMMIT commits no write; and a write's COMMIT that ran
+ * connection, since nothing ran; so is a reset before the flight, and, for statements alone in front of a read-only
+ * transaction, a write side shut before its end alone, whose write never left the process; a transaction's end written
+ * with its statements reached the server before the shut, so the call is answered whole; and a write's COMMIT that ran
  * unanswered is a commit of unknown fate, but for statements apart, which meet none and are answered whole, and
  * statements apart in front of a read-only transaction, whose COMMIT commits no write, so its loss is a lost connection.
  */
@@ -620,8 +622,8 @@ export const outcomes: {
 	"write side shut before the end": {
 		apart: ["answered"],
 		alongside: ["ConnectionLost"],
-		transaction: ["ConnectionLost"],
-		framed: ["ConnectionLost"]
+		transaction: ["answered"],
+		framed: ["answered"]
 	},
 	"reset after COMMIT ran": {
 		apart: ["answered"],

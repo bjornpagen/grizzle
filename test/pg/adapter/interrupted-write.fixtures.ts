@@ -34,10 +34,11 @@ import { freshSchema, Substrate } from "#test/support/substrate/substrate.ts"
 import { paramBinary } from "#test/support/wire.ts"
 
 /**
- * Where a Db write stops (wire/batch.ts runCommitting): interrupted while a statement runs, blocked on a lock; once
- * every statement answered, the interruption coming as the last one's row arrives, before COMMIT is written; while its
- * COMMIT runs, blocked at a deferred trigger's lock; or at a statement whose parameter pg cannot serialize, which pg
- * skips while it sends the rest of the flight (pg 8.23 query.js prepare).
+ * Where a Db write stops (wire/batch.ts runEntered, its COMMIT in its statements' flight): interrupted while a
+ * statement runs, blocked on a lock; once every statement answered, the interruption coming as the last one's row
+ * arrives, its COMMIT already sent; while its COMMIT runs, blocked at a deferred trigger's lock; or at a statement
+ * whose parameter pg cannot serialize, which pg would skip while it sends the rest of the flight (pg 8.23 query.js
+ * prepare), its COMMIT among them.
  */
 type Stop =
 	| "while its statements run"
@@ -74,11 +75,15 @@ const unserializable = (): Param => {
  * `gate`, and a pool of one session of the login. A lease runs a write that stops as `stop` says; the lease ends. Then
  * a second lease, a lawful write of k = 9.
  *
- * What holds: the stopped write's session is not open once its lease ended, so its release evicted it, never handing it
- * back to the pool, and its backend exits; a write stopped before its COMMIT was written commits nothing, and one
- * interrupted while its COMMIT waits on the trigger's lock has COMMIT cancelled, and commits nothing either; one pg skipped a
- * statement of fails with the driver's failure, never CommitLost, and commits nothing; the lawful write commits; and
- * no backend of the login is left idle in a transaction.
+ * What holds: a write interrupted while its flight is in flight is abandoned, its session evicted, never handed back
+ * to the pool, its backend exiting: one interrupted while a statement runs has it cancelled, so its transaction aborts
+ * and the COMMIT behind it rolls back, committing nothing; one interrupted as its last answer arrives may lose the race
+ * to its COMMIT, which the server reads before the CancelRequest, so it committed all of its rows or none, never part;
+ * a write interrupted while its COMMIT waits on the trigger's lock, every statement answered, waits out its COMMIT,
+ * which cancels nothing, then ends as its interruption: it committed, and its session, idle and in no transaction, goes
+ * back to the pool; a write of which pg would skip a statement is refused before any byte of its flight is written, the
+ * driver's failure, never CommitLost, and commits nothing, its session evicted; the lawful write commits; and no
+ * backend of the login is left idle in a transaction.
  */
 export const runInterrupted = (stop: Stop, c: Case<StopFeature>) =>
 	Effect.gen(function* () {
@@ -225,24 +230,62 @@ export const runInterrupted = (stop: Stop, c: Case<StopFeature>) =>
 		} else {
 			assert.ok(Exit.hasInterrupts(exit), `the stopped write ends as its interruption: ${stop}`)
 		}
-		assert.notEqual(
-			first.session.state(),
-			"open",
-			"the stopped write's session is evicted as its lease ends, never handed back to the pool"
-		)
-		const evicted = backendState(first.pid).pipe(Effect.map((b) => b.state === "gone"))
-		yield* until(evicted)
+		/**
+		 * Whether the call handed its session back: it did where the interruption came once every statement had answered,
+		 * so it waited out the COMMIT, cancelling nothing; where it came while the flight was in flight, the call
+		 * abandoned the flight and evicted the session, never handing it back to the pool, and its backend exits. A
+		 * statement it cancelled, or a flight never written, is the second; one stopped while COMMIT waits the first; and
+		 * one stopped as its last answer arrives either, as that answer and the interruption race.
+		 */
+		const kept = first.session.state() === "open"
+		switch (stop) {
+			case "while its statements run":
+			case "at a statement pg cannot bind":
+				assert.ok(
+					!kept,
+					"the stopped write's session is evicted as its lease ends, never handed back to the pool"
+				)
+				break
+			case "while its COMMIT runs":
+				assert.ok(
+					kept,
+					"a write whose interruption waited out its COMMIT hands its session back, idle in no transaction"
+				)
+				break
+			case "once its statements answered":
+				break
+		}
+		if (!kept) {
+			const evicted = backendState(first.pid).pipe(Effect.map((b) => b.state === "gone"))
+			yield* until(evicted)
+		}
 		const idle = yield* s.admin.queryValues(
 			"SELECT count(*)::text FROM pg_catalog.pg_stat_activity WHERE usename = $1 AND state LIKE 'idle in transaction%'",
 			[login.role]
 		)
 		assert.deepEqual(idle, [["0"]], "no backend of the login is left idle in a transaction")
 		const rows = yield* s.admin.queryValues(`SELECT "k"::text FROM ${table} ORDER BY "k"`, [])
-		assert.deepEqual(
-			rows,
-			[],
-			`a write stopped before its COMMIT was written, or whose COMMIT its interruption cancelled, commits nothing: ${stop}`
-		)
+		const whole = [["1"], ["2"]]
+		switch (stop) {
+			case "while its statements run":
+			case "at a statement pg cannot bind":
+				assert.deepEqual(rows, [], `a write stopped before its COMMIT commits nothing: ${stop}`)
+				break
+			case "once its statements answered":
+				assert.ok(
+					(rows.length === 2 && rows[0]?.[0] === "1" && rows[1]?.[0] === "2") ||
+						(!kept && rows.length === 0),
+					`a write whose COMMIT raced its interruption committed all of its rows or none, all where it waited COMMIT out: ${rows.length} rows`
+				)
+				break
+			case "while its COMMIT runs":
+				assert.deepEqual(
+					rows,
+					whole,
+					"a write whose interruption waited out its COMMIT committed it"
+				)
+				break
+		}
 		const lawful = yield* leaseOf(pool).pipe(
 			Effect.flatMap((session) =>
 				Effect.tap(backendPidOf(session), () => framedNow(session, frame, [insert(9, [])]))
@@ -251,8 +294,8 @@ export const runInterrupted = (stop: Stop, c: Case<StopFeature>) =>
 			Effect.exit
 		)
 		assert.ok(
-			Exit.isSuccess(lawful) && lawful.value !== first.pid,
-			`the lawful write after it commits on a session of its own: ${Exit.isFailure(lawful) ? Cause.pretty(lawful.cause) : "the stopped write's backend"}`
+			Exit.isSuccess(lawful) && (lawful.value !== first.pid || kept),
+			`the lawful write after it commits, on a session of its own where the stopped one was evicted: ${Exit.isFailure(lawful) ? Cause.pretty(lawful.cause) : "the stopped write's backend"}`
 		)
 		const after = yield* s.admin.queryValues(`SELECT "k"::text FROM ${table} WHERE "k" = 9`, [])
 		assert.deepEqual(after, [["9"]], "the lawful write's row is stored")
