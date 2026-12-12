@@ -2516,19 +2516,27 @@ interface OrderIntent {
 }
 
 /**
- * Whether a level aggregates the rows of its one entry whole (Binder `#counted`): no DISTINCT, membership or HAVING, a
- * GROUP BY of terms that read no relation, and an aggregate among its targets and no window call, so its rows reach no
- * reader but its aggregates, which read every row in no order.
+ * Whether a level reads its one entry in no order of its own (Binder `#unordered`): no membership, no window call and a
+ * GROUP BY of terms that read no relation, so no target leans on a key's functional dependency, which PostgreSQL
+ * derives of a table and never of a derived one (its columns' grouping, 42803), its rows reaching its reader as a set
+ * however the entry is read, deduplicated or aggregated above it, never
+ * cut by a LIMIT of its own, which a level's order intent states and this level is read under none, nor ordered by an
+ * ORDER BY of its own (Binder `#ordered`), which an index of that order serves.
  */
-const countedLevel = (c: SelectCore): boolean => {
+/**
+ * How a level reads its one entry in no order of its own (`unorderedLevel`): every row of it for its aggregates
+ * (`aggregated`), so a range its seek takes is read whole as well; or as the set of its rows (`set`), an arm's, a
+ * DISTINCT's.
+ */
+type UnorderedLevel = "aggregated" | "set"
+
+const unorderedLevel = (c: SelectCore): UnorderedLevel | undefined => {
 	if (
-		c.distinct !== false ||
 		c.among.length > 0 ||
-		c.having.length > 0 ||
 		entriesOf(c.from).length !== 1 ||
 		!c.groupBy.every((e) => freeQualifiersOf(e).size === 0)
 	) {
-		return false
+		return undefined
 	}
 	const calls: Array<OverRows> = []
 	for (const t of c.targets) {
@@ -2539,27 +2547,49 @@ const countedLevel = (c: SelectCore): boolean => {
 			}
 		})
 	}
-	return calls.includes("aggregate") && !calls.includes("window")
+	return calls.includes("window") ? undefined : calls.includes("aggregate") ? "aggregated" : "set"
 }
 
 /**
- * The order a read its level aggregates whole walks its index in (Binder `tableEntry`): where the read's equalities at
- * values fixed before its scan (`own`) bind only columns of few values (BindColumn `holds`), whose generic estimate is
- * one value's share whatever the value, and its access is their roster's share alone (`whole`) or a range past them,
- * the column its range bounds, else its first key's columns past them; none for any other read, or where the key holds
- * none past them.
+ * Whether a value is unknown where its statement is planned: it reads a parameter or a column, so a generic plan
+ * estimates an equality at it by its column's distinct values alone (selfuncs.c var_eq_non_const), never by the value's
+ * own frequency, which a literal's estimate reads (var_eq_const).
  */
-const countWalkOrder = (
+const unknownAtPlanning = (e: Expr): boolean => {
+	const read: Array<Expr> = []
+	visitLevelExpr(e, (x) => {
+		if (x.kind === "param" || x.kind === "column") {
+			read.push(x)
+		}
+	})
+	return read.length > 0
+}
+
+/**
+ * The order a read its level reads in no order of its own walks its index in (Binder `tableEntry`): where the read's
+ * equalities at values fixed before its scan (`own`) bind only columns of few values (BindColumn `holds`), one at a value
+ * unknown at planning (`unknownAtPlanning`), whose generic estimate is one value's share whatever the value, and its
+ * access is their roster's share alone (`whole`), its first key's columns past them; or, at a level that aggregates it
+ * (`level`), a range past them, the column its range bounds. None for any other read, a range a level reads as a set
+ * among them (a split's seek, already its index range), or where the key holds none past them.
+ */
+const fewKeyWalkOrder = (
 	table: BindTable,
 	shaping: OneAccess,
-	own: ReadonlyArray<Binding>
+	own: ReadonlyArray<Binding>,
+	level: UnorderedLevel
 ): NonEmptyReadonlyArray<string> | undefined => {
-	const equal = own.filter((b) => b.op === "=")
-	if (!isNonEmpty(equal) || !equal.every((b) => btreeColumn(table, b.column)?.holds === "few")) {
+	const equal = own.flatMap((b) => (b.op === "=" ? [b] : []))
+	if (
+		!isNonEmpty(equal) ||
+		!equal.every((b) => btreeColumn(table, b.column)?.holds === "few") ||
+		!equal.some((b) => unknownAtPlanning(b.value))
+	) {
 		return undefined
 	}
 	if (shaping.kind === "range") {
-		return shaping.key.kind === "column" &&
+		return level === "aggregated" &&
+			shaping.key.kind === "column" &&
 			shaping.eq.every((b) => equal.some((e) => e.column === b.column))
 			? [shaping.key.column]
 			: undefined
@@ -6363,11 +6393,15 @@ class Binder {
 	/** The reads bound as a fenced walk (Binder `tableEntry`), by their aliases. */
 	readonly #walks = new Set<Alias>()
 	/**
-	 * The reads a level aggregates whole (`countedLevel`), each the one entry of a level whose rows reach no reader but
-	 * its aggregates: read as a walk of its index's range where a few-valued key leads its seek (Binder `tableEntry`,
-	 * `countWalkOrder`).
+	 * The reads a level reads in no order of its own (`unorderedLevel`), each its one entry: read as a walk of its index's
+	 * range where a few-valued key leads its seek (Binder `tableEntry`, `fewKeyWalkOrder`).
 	 */
-	readonly #counted = new Set<Alias>()
+	readonly #unordered = new Map<Alias, UnorderedLevel>()
+	/**
+	 * The cores whose own level orders their rows (an ORDER BY of their query's), each read in that order where an index
+	 * holds it, never walked in another (`unorderedLevel`).
+	 */
+	readonly #ordered = new WeakSet<SelectCore>()
 	/**
 	 * The body of each fenced walk's own level (Binder `tableEntry`), by the index order its reader's LIMIT states of it
 	 * (sql/ast.ts AccessTag): the order its level reads its one read in, which its query states by its ORDER BY alone,
@@ -6946,6 +6980,9 @@ class Binder {
 		switch (text.kind) {
 			case "core": {
 				const folded = taken?.core ?? readCore(text, tail.orderBy)
+				if (tail.orderBy.length > 0) {
+					this.#ordered.add(folded)
+				}
 				const bound = this.core(
 					folded,
 					env,
@@ -7242,8 +7279,15 @@ class Binder {
 			const alias =
 				(written === undefined ? undefined : among.minted.get(written)) ??
 				this.#alias(written ?? "source")
-			if (place === 0 && order === undefined && !empty && countedLevel(c)) {
-				this.#counted.add(alias)
+			const setRead = unorderedLevel(c)
+			if (
+				place === 0 &&
+				order === undefined &&
+				!empty &&
+				!this.#ordered.has(c) &&
+				setRead !== undefined
+			) {
+				this.#unordered.set(alias, setRead)
 			}
 			const read = this.entry(
 				entry,
@@ -8184,7 +8228,7 @@ class Binder {
 			}
 		}
 		/**
-		 * A read its level aggregates whole (`#counted`) at a seek led by few-valued keys alone (`countWalkOrder`): its
+		 * A read its level reads in no order of its own (`#unordered`) at a seek led by few-valued keys alone (`fewKeyWalkOrder`): its
 		 * index's range walked in the index's order inside a derived table, every condition of the read in it, under a
 		 * LIMIT of the largest bigint, which no read reaches, stated as a scalar sub-select PostgreSQL plans as an
 		 * InitPlan, so planning reads no count. A generic plan estimates the seek's equality at the share of one of the
@@ -8193,28 +8237,33 @@ class Binder {
 		 * planning cannot read makes PostgreSQL plan the walk for a tenth of its rows (planner.c preprocess_limit) and
 		 * charge each path its startup and a tenth of its run (pathnode.c adjust_limit_rows_costs): a scan in no order
 		 * pays a Sort of every row it keeps before its first row, its whole cost, where the walk of the index that holds
-		 * the order pays a descent and a tenth of its range, so the range is read whatever the statistics state, and the
-		 * aggregate reads every row of it.
+		 * the order pays a descent and a tenth of its range, so the range is read whatever the statistics state, and its
+		 * level reads every row of it, as it states them.
 		 */
-		const countOrder =
-			table === undefined || restricted.length > 0 || !this.#counted.has(alias)
+		const setRead = this.#unordered.get(alias)
+		const walkOrder =
+			table === undefined || restricted.length > 0 || setRead === undefined
 				? undefined
-				: countWalkOrder(table, shaping, own)
-		if (countOrder !== undefined) {
+				: fewKeyWalkOrder(table, shaping, own, setRead)
+		if (walkOrder !== undefined) {
 			const conjuncts = stated.flat()
 			for (const c of conjuncts) {
 				take(c)
 			}
-			const [t0, ...ts] = delivers.map((c) => targetAs(col(written, c), c))
+			const [t0, ...ts] = delivers.map((c, at) => targetAs(col(written, c), `c${String(at + 1)}`))
+			this.#delivered.set(alias, {
+				kind: "generated",
+				names: new Map(delivers.map((c, at) => [c, `c${String(at + 1)}`]))
+			})
 			const walked: OperandSelect = {
 				...operandSelect(
 					core(
-						t0 === undefined ? [targetAs(lit.int(1, types.integer), "one")] : [t0, ...ts],
+						t0 === undefined ? [targetAs(lit.int(1, types.integer), "c1")] : [t0, ...ts],
 						[{ ...source }],
 						conjuncts
 					)
 				),
-				orderBy: countOrder.map((c) => asc(col(written, c))),
+				orderBy: walkOrder.map((c) => asc(col(written, c))),
 				limit: accessed(
 					{ kind: "ordered", use: "take seek" },
 					subquery(writtenSublink, () =>

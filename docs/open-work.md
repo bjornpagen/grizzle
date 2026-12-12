@@ -56,12 +56,15 @@ relative to the repository root; engine paths are under `packages/engine/src/`.
   compile otherwise; a relation keyed tenant first (every key led by its package or org) meets it at every index.
 
 - **FEW-KEY-READS.** With no plan advice, a read whose equalities bind only few-valued columns (a roster's code, a
-  boolean) is estimated at one value's share whatever the value (selfuncs.c var_eq_non_const), so once its table is
-  analysed with its visibility map unset it may be a sequential scan of every value's rows. A level that aggregates its
-  one read whole walks the value's index range (sql/bind.ts countWalkOrder, test/pg/lower-shapes/few-key-count.test.ts).
-  Other reads of the class are still open: a read feeding a UNION's arm or a DISTINCT CTE in no order (qti-pie Timeback's
-  searchCountOf, search pages and filter CTEs), and a page that orders such a read under a LIMIT, where a walk of the
-  order's index can read more than the range and a sort.
+  boolean) at a parameter or a column is estimated at one value's share whatever the value (selfuncs.c
+  var_eq_non_const), so once its table is analysed with its visibility map unset it may be a sequential scan of every
+  value's rows. A level that reads its one entry in no order of its own (an aggregate's input, a set operation's arm, a
+  DISTINCT's body) walks the value's index range (sql/bind.ts unorderedLevel, fewKeyWalkOrder,
+  test/pg/lower-shapes/few-key-count.test.ts). Still open: a read its own level orders (a listing's whole read, ORDER BY
+  without LIMIT) or pages (ORDER BY and a LIMIT, where a walk of the order's index can read more than the range and a
+  sort), a range a level reads as a set (a split's seek), and a GROUP BY of a key's columns, which a derived table
+  cannot group by its functional dependency. The search witness reads the kind's index at the test's sizes with or
+  without the walk; the measured flip is at Timeback's 6.3M rows.
 
 - **CHAIN-DRIVER-FACT.** lower/optimize/cte-policy extendedChain reads no fan-out beside one it reaches only through a
   later step, so a region of a package's files (one unit's rows) and a text's slots in no unit, each at a head row's
