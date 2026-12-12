@@ -1,18 +1,23 @@
 import { isNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
+import { keyedBy } from "#compiler/analysis/physical/props.ts"
 import type { VarId } from "#compiler/core/ids.ts"
 import { localCertificate } from "#compiler/ir/certificate.ts"
 import { columnReads, type ScalarExpr } from "#compiler/ir/expr.ts"
 import type { Cell, EditRefs, KindOver, OccurrenceOver, VarDecl } from "#compiler/ir/rel.ts"
+import { baseOf, fewValued } from "#compiler/ir/scalar.ts"
 import { patternColumnsOf } from "#compiler/logical/join-condition.ts"
 import { conjuncts } from "#compiler/logical/props.ts"
 import { DagEditor, derivedMeta } from "#compiler/lower/optimize/demand/editor.ts"
 import {
+	type CellPhysical,
+	overPhysical,
 	type Potential,
 	type RewriteCx,
 	type Rule,
 	rewritePass
 } from "#compiler/lower/optimize/demand/frame.ts"
 import { conjunction } from "#compiler/lower/optimize/simplify/boolean.ts"
+import { readReach } from "#compiler/sql/read-reach.ts"
 
 const patternApartRule = "pattern.apart"
 
@@ -21,18 +26,20 @@ type Filter = KindOver<"Filter", EditRefs>
 type Occurrence = OccurrenceOver<Cell, ScalarExpr, VarDecl>
 
 /**
- * A filter that matches a relation parameter's patterns over a region with occurrences its pattern conjuncts read
- * nothing of (`own`, the region's own sources of the match, and `rest`): the filter's cell, the region's cell, the
- * input the filter reads it through (the region, or mark joins stacked over it, each delivering its left's columns
- * unchanged), and the pattern conjuncts and the other conjuncts of its predicate.
+ * A filter that matches a relation parameter's patterns over a region, its match readable apart (shapedAt): the
+ * filter's cell, the region's cell, the input the filter reads it through (the region, or mark joins stacked over it,
+ * each delivering its left's columns unchanged), the pattern conjuncts and the other conjuncts of its predicate, the one
+ * occurrence that holds the list (`list`, binding every pattern column the conjuncts match) and the region's occurrences
+ * the conjuncts read (`own`, the list among them).
  */
-interface Apart {
+interface Shaped {
 	readonly filter: Cell
 	readonly node: Filter
 	readonly region: Cell
 	readonly shape: Region
 	readonly patterns: ReadonlyArray<ScalarExpr>
 	readonly kept: ReadonlyArray<ScalarExpr>
+	readonly list: Occurrence
 	readonly own: ReadonlyArray<Occurrence>
 }
 
@@ -53,13 +60,13 @@ const regionUnder = (cx: RewriteCx, input: Cell): Cell | undefined => {
 }
 
 /**
- * The pattern filter at `cell` read apart (Apart), where its match reads the region's own sources alone: every variable
- * its pattern conjuncts read is bound by an occurrence of the region, the occurrences binding them (`own`) are fewer
- * than the region's, one of them binds every pattern column the match reads (the list) and the list's rows drive every
- * other (drivenBy), they read nothing of the region (their sources uncorrelated, their constants reading no column),
- * and bind no variable the region correlates with an outer row. None otherwise.
+ * The pattern filter at `cell` whose match may be read apart (Shaped), where it reads the region's own sources alone:
+ * every variable its pattern conjuncts read is bound by an occurrence of the region, one occurrence binds every pattern
+ * column they match (the list), the occurrences they read (`own`) are fewer than the region's, read nothing of it
+ * (their sources uncorrelated, their constants reading no column) and bind no variable it correlates with an outer
+ * row. None otherwise.
  */
-const apartAt = (cx: RewriteCx, cell: Cell): Apart | undefined => {
+const shapedAt = (cx: RewriteCx, cell: Cell): Shaped | undefined => {
 	const node = cell.current
 	if (node.kind !== "Filter") {
 		return undefined
@@ -75,55 +82,80 @@ const apartAt = (cx: RewriteCx, cell: Cell): Apart | undefined => {
 		return undefined
 	}
 	const shape = region.current
-	const read = new Set(
-		columnReads(patterns).flatMap((ref) => (ref.node === input.id ? [ref.name] : []))
-	)
 	if (columnReads(patterns).some((ref) => ref.node !== input.id)) {
 		return undefined
 	}
-	const own = shape.occurrences.filter((o) => o.bindings.some((b) => read.has(b.var.name)))
+	const read = new Set(columnReads(patterns).map((ref) => ref.name))
 	const matched = new Set(patternColumnsOf(patterns, input.id))
+	const own = shape.occurrences.filter((o) => o.bindings.some((b) => read.has(b.var.name)))
 	const [list, ...others] = own.filter((o) => o.bindings.some((b) => matched.has(b.var.name)))
 	const bound = new Set(own.flatMap((o) => o.bindings.map((b) => b.var.name)))
 	const correlated = new Set(shape.correlated.map((c) => c.var.id))
-	return list !== undefined &&
-		others.length === 0 &&
-		drivenBy(list, own).length + 1 === own.length &&
-		own.length < shape.occurrences.length &&
-		[...read].every((name) => bound.has(name)) &&
-		own.every(
+	if (
+		list === undefined ||
+		others.length > 0 ||
+		own.length === shape.occurrences.length ||
+		![...read].every((name) => bound.has(name)) ||
+		!own.every(
 			(o) =>
 				!DagEditor.correlated(o.source) &&
 				columnReads(o.constants.map((c) => c.expr)).length === 0 &&
 				o.bindings.every((b) => !correlated.has(b.var.id))
 		)
-		? {
-				filter: cell,
-				node,
-				region,
-				shape,
-				patterns,
-				kept: parts.filter((c) => !patterns.includes(c)),
-				own
-			}
-		: undefined
+	) {
+		return undefined
+	}
+	return {
+		filter: cell,
+		node,
+		region,
+		shape,
+		patterns,
+		kept: parts.filter((c) => !patterns.includes(c)),
+		list,
+		own
+	}
 }
 
 /**
- * The occurrences of `own` the list's rows drive: those that share a variable with the list (the one occurrence that
- * binds the pattern columns the match reads), and with those, each reached from the list's row through variables bound
- * in `own` alone. An occurrence the match reads that no such chain reaches is bound to its values by the region's
- * other sources (a version's bytes at the key's version, reached through the key's version row): read apart with the
- * list, it is read whole, every row of its source against every row of the list, so a filter whose match reads one is
- * read as it stands, at its region's rows.
+ * Whether the list's rows drive every occurrence but the list that the shaped filter `s`'s match reads (drivenBy), so
+ * its match is read apart; else its match reads a source the key's chain binds, and it is read as it stands.
  */
-const drivenBy = (list: Occurrence, own: ReadonlyArray<Occurrence>): ReadonlyArray<Occurrence> => {
+const drivesOwn = (physical: CellPhysical, s: Shaped): boolean =>
+	drivenBy(physical, s.list, s.own).length + 1 === s.own.length
+
+/**
+ * The occurrences of `own` the list's rows drive: each whose columns the variables reached from the list's row bind,
+ * beside its constants, reach its source at a key or at many values (sql/read-reach.ts Reach, the Binder's judgement of
+ * a read's equalities: a read sought by a unique key or by the range of an index at a column of many values), and with
+ * those, each such occurrence reached through the variables a driven one binds. An occurrence those variables reach at
+ * few values alone (a code, a boolean: a share of its source no index bounds) or not at all is bound to its values by
+ * the region's other sources (a version's bytes at the key's version, reached through the key's version row): read
+ * apart with the list, it would be read whole, every row of its source against every row of the list, so a filter whose
+ * match reads one is read as it stands, at its region's rows, in the key's chain.
+ */
+const drivenBy = (
+	physical: CellPhysical,
+	list: Occurrence,
+	own: ReadonlyArray<Occurrence>
+): ReadonlyArray<Occurrence> => {
 	const reached = new Set(list.bindings.map((b) => b.var.id))
 	const driven = new Set<Occurrence>()
+	const drives = (o: Occurrence): boolean => {
+		const bound = o.bindings.filter((b) => reached.has(b.var.id))
+		const columns = [...bound.map((b) => b.column), ...o.constants.map((c) => c.column)]
+		return (
+			isNonEmpty(bound) &&
+			readReach(
+				keyedBy(physical.props(o.source), columns)?.just.outer.length === 0,
+				bound.map((b) => (fewValued[baseOf(b.var.type).carrier] ? "few" : "many"))
+			) !== "few"
+		)
+	}
 	for (let grew = true; grew;) {
 		grew = false
 		for (const o of own) {
-			if (o === list || driven.has(o) || !o.bindings.some((b) => reached.has(b.var.id))) {
+			if (o === list || driven.has(o) || !drives(o)) {
 				continue
 			}
 			driven.add(o)
@@ -143,7 +175,7 @@ const drivenBy = (list: Occurrence, own: ReadonlyArray<Occurrence>): ReadonlyArr
  * and so its rows: sigma_p(O1 |><| ... |><| Ok) = sigma_p(O1 |><| ... |><| Oj) |><| Oj+1 |><| ... |><| Ok, for p reading
  * the variables O1 ... Oj bind alone.
  */
-const readApart = (cx: RewriteCx, apart: Apart): boolean => {
+const readApart = (cx: RewriteCx, apart: Shaped): boolean => {
 	const ed: DagEditor = cx.editor
 	const { shape } = apart
 	const fresh = new Map<VarId, VarDecl>()
@@ -238,17 +270,21 @@ const readApart = (cx: RewriteCx, apart: Apart): boolean => {
 const patternApart: Rule = {
 	name: patternApartRule,
 	at: (cell, cx) => {
-		const apart = apartAt(cx, cell)
-		return apart === undefined ? false : readApart(cx, apart)
+		const shaped = shapedAt(cx, cell)
+		return shaped === undefined
+			? false
+			: overPhysical(({ physical }) => {
+					return drivesOwn(physical, shaped) && readApart(cx, shaped)
+				})
 	}
 }
 
 /**
- * The pattern filters some rewrite reads apart (apartAt): each rewrite moves one filter's match onto a region of its
- * own sources alone, which reads it apart no more, and leaves the filter none.
+ * The pattern filters whose match may be read apart (shapedAt): each rewrite moves one filter's match onto a region of
+ * its own sources alone, which reads it apart no more, and leaves the filter none.
  */
 const apartPotential: Potential = (cx) =>
-	cx.cells.order.filter((cell) => apartAt(cx, cell) !== undefined).length
+	cx.cells.order.filter((cell) => shapedAt(cx, cell) !== undefined).length
 
 /**
  * The pattern pass (pattern.apart), after the lone factors.

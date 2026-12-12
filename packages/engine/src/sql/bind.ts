@@ -214,6 +214,13 @@ import {
 } from "#compiler/sql/print.ts"
 import { fenced, simpleCore } from "#compiler/sql/pull-up.ts"
 import {
+	leastReach,
+	type Reach,
+	reachAbove,
+	reachesAt,
+	readReach
+} from "#compiler/sql/read-reach.ts"
+import {
 	type AccessIndexRequest,
 	type AccessKeys,
 	type AccessUse,
@@ -1919,31 +1926,19 @@ const holdsKey = (table: BindTable, bound: ReadonlySet<string>): boolean =>
 	holdsKeyOf(table.keys, (c) => bound.has(c))
 
 /**
- * What equalities binding the columns `bound` of `table` reach of its rows, by its declared facts alone, never a
- * measured statistic: one row where they hold a unique key whole (`key`); a share no fact bounds where one of them is a
- * column of many values (`many`, BindColumn `holds`: a key's, a reference's or any field's of a type of many values);
- * else a share of the table as large as one of a roster's codes or a boolean's values selects (`few`, ir/scalar.ts
- * fewValued: a closed id's code or a boolean alone), which bounds no scan, so no read is sought or probed at it. The one
- * judgement of a read's equalities, fixed (Binder `#oneAccess`) or driven by an earlier item's row (`tableEntry`).
+ * What equalities binding the columns `bound` of `table` reach of its rows (sql/read-reach.ts Reach): `key` where they
+ * hold a unique key of it whole, `many` where one of them is a column of many values (BindColumn `holds`: a key's, a
+ * reference's or any field's of a type of many values), else `few`. The one judgement of a read's equalities, fixed
+ * (Binder `#oneAccess`) or driven by an earlier item's row (`tableEntry`).
  */
-type Reach = "key" | "many" | "few"
 const reachOf = (table: BindTable, bound: ReadonlyArray<string>): Reach =>
-	holdsKey(table, new Set(bound))
-		? "key"
-		: bound.some((c) => btreeColumn(table, c)?.holds === "many")
-			? "many"
-			: "few"
-
-/** The lesser of two reaches (Reach): `few` below `many` below `key`. */
-const leastReach = (a: Reach, b: Reach): Reach =>
-	a === "few" || b === "few" ? "few" : a === "many" || b === "many" ? "many" : "key"
-
-/** Whether the reach `a` binds closer than `b` (Reach): `key` above `many` above `few`. */
-const reachAbove = (a: Reach, b: Reach): boolean => a !== b && leastReach(a, b) === b
-
-/** Whether `reach` reaches at least `at` (Reach): `key` reaches `many`, never the reverse. */
-const reachesAt = (reach: Reach, at: Exclude<Reach, "few">): boolean =>
-	reach === "key" || (reach === "many" && at === "many")
+	readReach(
+		holdsKey(table, new Set(bound)),
+		bound.flatMap((c) => {
+			const held = btreeColumn(table, c)
+			return held === undefined ? [] : [held.holds]
+		})
+	)
 
 /** The request of a read of `table` at `bound`, its installed columns, each a key it binds by equality. */
 const requestOf = (

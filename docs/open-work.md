@@ -905,13 +905,12 @@ relative to the repository root; engine paths are under `packages/engine/src/`.
 - **PATTERN-TWO-COLUMNS.** A filter matching two pattern columns of its rows reads them in the order of both
   (lower/conservative/filter), the second's rows grouped only within each of the first's, so the second compiles once
   per change of the first. Fix: test each column's match over its own sorted read.
-- **PATTERN-DRIVEN.** A pattern filter is read apart (lower/optimize/pattern) over the sources its list's row reaches
-  through shared variables (drivenBy), a connectivity rule: a source reached only through a few-valued variable (a
-  code, a boolean), or by a variable a key narrows further, is read apart all the same, at the list's coarse value,
-  where the key's chain would read one row. Fix: reach a source only through a many-valued variable (ir/scalar.ts
-  fewValued), with a kept case of that shape; and a fixture of qti-pie's per-key in-place arm (a union of failures read
-  at each walked key, a source reached from the key through its version), which no fixture builds yet, its law one
-  source row read a walked key.
+- **PATTERN-DRIVEN.** A pattern filter is read apart (lower/optimize/pattern) over the sources its list's rows drive,
+  each at a key or many values of it (drivenBy, sql/read-reach.ts Reach), and a source reached through a code alone
+  stays in the key's chain (test/pg/lower-shapes/pattern-source). No fixture yet builds qti-pie's per-key in-place arm
+  with a source the list binds nothing of (Timeback's rawXml~: a union of failures read at each walked key, SourceBytes
+  reached from the key through its version), red at e09f6a89: grizzle's own shapes of it push the version's source into
+  the match there. Fix: that kept case, its law one source row read a walked key.
 - **PATTERN-OWN-32.** A condition that matches a list's pattern beside 32 or more patterns of its own (Text.pattern,
   Text.patternParam) tests them all at each row, so past PostgreSQL's 32 cached regexes its own compile again at every
   row. Fix: hoist a condition's own patterns into the list's driving set, so a call compiles each distinct pattern once

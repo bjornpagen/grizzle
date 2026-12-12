@@ -11,11 +11,15 @@
  *
  * Oracle: Entry is probed at most once for each pair of a call's row and a string at its path that the row's pattern
  * matches, each pattern an anchored prefix (pattern-apart.fixtures.ts prefixes): its index scans read at most that many
- * rows, and a sequential scan of it runs at most that many loops, a probe's pages each.
+ * rows, and a sequential scan of it runs at most that many loops, a probe's pages each. Str is read once a distinct
+ * path the rows name, its index scans reading at most the strings at those paths, however many rows name each (the
+ * held form, lower/conservative/filter heldRead); and every sort reads at most the call's rows or the matches the read
+ * delivers, never the pairs of a row and a string at its path.
  *
  * Space: the entries, the paths each holds, the call's rows and their patterns, each pg_class state.
  *
- * Features: a string no pattern matches beside the matches; no match; one row and many; each pg_class state.
+ * Features: a string no pattern matches beside the matches; two rows at one path; no match; one row and many; each
+ * pg_class state.
  */
 import type { Reached } from "@bjornpagen/testing/features"
 import { property } from "@bjornpagen/testing/property"
@@ -30,6 +34,7 @@ import { Substrate } from "#test/support/substrate/substrate.ts"
 
 const situations = [
 	"a string at a row's path no pattern matches",
+	"two rows at one path",
 	"no string matches",
 	"many rows",
 	"its tables never vacuumed",
@@ -54,7 +59,7 @@ export const aPatternFiltersMatchRunsBeforeAnyProbeOfATableItReadsNothingOf = pr
 				}),
 		oracle: {
 			kind: "universal",
-			name: "a probe a match: Entry's index scans read at most a row for each pair of a call's row and a string at its path its pattern matches, a sequential scan at most a loop a match, with no advice in force, in any pg_class state"
+			name: "a probe a match, a range a distinct path, a sort of the rows: Entry's index scans read at most a row for each pair of a call's row and a string at its path its pattern matches, Str's at most the strings at the distinct paths the rows name, every sort at most the rows or the matches, with no advice in force, in any pg_class state"
 		},
 		kept: [],
 		kills: [
@@ -63,6 +68,12 @@ export const aPatternFiltersMatchRunsBeforeAnyProbeOfATableItReadsNothingOf = pr
 				original: "\tloneFactorPass,\n\tpatternPass,\n",
 				replacement: "\tloneFactorPass,\n",
 				why: "The match stays over the whole region: every string at a row's path probes Entry before its pattern is tested, so a pattern that matches nothing probes Entry once a string."
+			},
+			{
+				file: "packages/engine/src/lower/conservative/filter/index.ts",
+				original: '\tif (sides !== undefined && holding.kind === "query") {',
+				replacement: "\tif (sides === null) {",
+				why: "The match read apart is lowered in its plain form: each row reads its path's range again, and the pairs of a row and a string at its path are sorted, past the rows."
 			}
 		]
 	}

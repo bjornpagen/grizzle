@@ -1006,8 +1006,8 @@ export const aReadsEqualitiesReachItsRowsByOneJudgementWhetherFixedOrDriven = pr
 			},
 			{
 				file: "packages/engine/src/sql/bind.ts",
-				original: '\tholdsKey(table, new Set(bound))\n\t\t? "key"\n',
-				replacement: '\tfalse\n\t\t? "key"\n',
+				original: "\t\tholdsKey(table, new Set(bound)),\n",
+				replacement: "\t\tfalse,\n",
 				why: "No equalities hold a key: T at its key a and f is a seek of many rows, never a key lookup, and Q at its key c, a code alone, is read whole."
 			},
 			{

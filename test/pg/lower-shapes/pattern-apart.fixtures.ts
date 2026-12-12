@@ -130,6 +130,7 @@ export const apartGen: Gen<ApartCase> = (s) => {
 
 export type ApartFeature =
 	| "a string at a row's path no pattern matches"
+	| "two rows at one path"
 	| "no string matches"
 	| "many rows"
 	| `its tables ${PgClassState}`
@@ -199,6 +200,39 @@ export const runApart = (
 			wide.length === 0 && rows <= matches,
 			`${Formatter.format(c)}: Entry's index scans read ${String(rows)} rows, past the ${String(matches)} matches, or ${String(wide.length)} sequential scans of it ran past a probe a match\n${read.statement.sql}`
 		)
+		const nodes = [...planNodes(plan)]
+		const strings = names.tableIdent(Str)
+		const paths = new Set(Arr.map(c.rows, (row) => row.path)).size
+		const ranges = Arr.filter(
+			nodes,
+			(n) => Option.contains(n.relation, strings) && n.nodeType !== "Bitmap Index Scan"
+		)
+		const ranged = Arr.reduce(
+			Arr.filter(ranges, (n) => n.nodeType !== "Seq Scan"),
+			0,
+			(sum, n) => sum + scannedRows(n)
+		)
+		const wholeStrings = Arr.filter(
+			ranges,
+			(n) =>
+				n.nodeType === "Seq Scan" && (n.actualLoops > paths || pagesOf(n) > onePage * n.actualLoops)
+		)
+		assert.ok(
+			wholeStrings.length === 0 && ranged <= paths * c.entries,
+			`${Formatter.format(c)}: Str's index scans read ${String(ranged)} strings, past the ${String(paths * c.entries)} at the ${String(paths)} distinct paths the rows name, each range read once, or ${String(wholeStrings.length)} sequential scans of it ran past a read a path\n${read.statement.sql}`
+		)
+		const sorted = Arr.filter(
+			nodes,
+			(n) => n.nodeType === "Sort" || n.nodeType === "Incremental Sort"
+		)
+		const bound = Math.max(c.rows.length, matches)
+		assert.ok(
+			Arr.every(sorted, (n) => n.actualRows * n.actualLoops <= bound),
+			`${Formatter.format(c)}: a sort's input is the call's ${String(c.rows.length)} rows (or the ${String(matches)} matches the read delivers), never the pairs of a row and a string at its path\n${read.statement.sql}`
+		)
+		if (paths < c.rows.length) {
+			k.note("two rows at one path")
+		}
 		if (matches < c.rows.length * c.entries) {
 			k.note("a string at a row's path no pattern matches")
 		}
