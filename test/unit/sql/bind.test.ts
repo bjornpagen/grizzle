@@ -2502,7 +2502,7 @@ export const aTakeFoldsTheFencedProjectionItReads = property.exhaust(
 			{
 				file: "packages/engine/src/sql/bind.ts",
 				original:
-					"\t\t\t\t\t? takenThrough(\n\t\t\t\t\t\t\ttext,\n\t\t\t\t\t\t\tstated.orderBy,\n\t\t\t\t\t\t\taccess.take !== undefined && oneRowLimit(access.take)\n\t\t\t\t\t\t)\n",
+					'\t\t\t\t\t? takenThrough(text, stated.orderBy, access.kind === "taken" && oneRowLimit(access.take))\n',
 				replacement: "\t\t\t\t\t? undefined\n",
 				why: "An ordered take's fenced projection stands between its ORDER BY and T's read: PostgreSQL reads every row of T at f and sorts them for the first k."
 			},

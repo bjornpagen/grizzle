@@ -2075,9 +2075,9 @@ interface OrderedIndex {
 }
 
 /**
- * Whether a walk whose boundary is `boundary` (OrderedIndex `boundary`) starts at `ranged`, the key the read ranges
- * (Binder `#oneAccess`): none, or its boundary, which the range then bounds as an index
- * condition, so the walk starts at the range's first entry and stops once k rows are out, 2 × (h + k) pages. A range of
+ * Whether a walk of `index` starts at `key`, the key the read ranges (Binder `#oneAccess`; a read that ranges none
+ * starts its walk at its fixed columns' first entry): its boundary (OrderedIndex `boundary`), which the range then
+ * bounds as an index condition, so the walk starts at the range's first entry and stops once k rows are out, 2 × (h + k) pages. A range of
  * any other key bounds no start: PostgreSQL 19 reads it by a skip scan (nbtpreprocesskeys.c, a skip array of each
  * column before it), a descent for each distinct value of those columns until k rows are out, or as a filter of each
  * entry the walk passes, h + k pages where the range is wide but up to the whole index where it is selective, past the
@@ -2088,8 +2088,8 @@ interface OrderedIndex {
  * seek's h + M. A page's read walks past such a range all the same (`pageWalksPast`), fenced from it: its windows
  * together read each entry of the walk once, where a seek of the range reads its M rows for every window.
  */
-const walksFrom = (boundary: string | undefined, ranged: RangedKey | undefined): boolean =>
-	ranged === undefined || (ranged.kind !== "suffix" && ranged.column === boundary)
+const walksFrom = (index: Pick<OrderedIndex, "boundary">, key: RangedKey): boolean =>
+	key.kind !== "suffix" && key.column === index.boundary
 
 /** The request of an ordered read of `table` through `index`, a B-tree's, its fixed columns ascending, then its order. */
 const orderedRequest = (
@@ -2972,12 +2972,24 @@ const pointSplit = (
 }
 
 /**
+ * The range a driven split of a read keeps (`drivenSplit`): `unranged`, a read its probe ranges by no key; `ranged`, the
+ * one range a probe of the read takes past its bindings (`rangedOf`), by its key and its conjuncts.
+ */
+type SplitRange =
+	| { readonly kind: "unranged" }
+	| ({ readonly kind: "ranged" } & Omit<
+			Extract<OneAccess, { readonly kind: "range" }>,
+			"kind" | "eq"
+	  >)
+
+/**
  * A read of `table` under `written` split around the points an earlier item of its level drives (`drives`, `before`):
  * the column a `<>` of `conjuncts`, the read's own, excludes at a value reading an earlier item (`excludedPoint`), one a
- * B-tree ranges past the equalities `bindings` bind (`rangeSideOf` of its gap, `btreeColumn`): the column of `range`,
- * the one range a probe of the read takes past them (`rangedOf`), where it has one, and else the least such column by
- * name; split at every point `conjuncts` exclude it at that is bound before its scan (`excludedPoints`), each a gap's
- * bound, by `pointSplit`, each seek its bindings, `range`'s bounds and its gap's, so a probe of each gap's B-tree range
+ * B-tree ranges past the equalities `bindings` bind (`rangeSideOf` of its gap, `btreeColumn`): the column of `range`
+ * (SplitRange), the one range a probe of the read takes past them (`rangedOf`), where it has one, and else the least such
+ * column by name; split at every point `conjuncts` exclude it at that is bound before its scan (`excludedPoints`), each a
+ * gap's bound, by `pointSplit`, each seek its bindings, `range`'s bounds and its gap's, so a probe of each gap's B-tree
+ * range
  * for each driving row reads the rows the `<>`s hold of and no other. Every value of a B-tree's type is below, equal to
  * or above any other of it, one of the three (nbtree's strategies), so `x < v` and `x > v` hold of disjoint rows whose
  * union is exactly those `x <> v` holds of, none where `v` or `x` is NULL: O(log m + k) per driving row for its k rows,
@@ -2991,7 +3003,7 @@ const drivenSplit = (
 	written: string,
 	conjuncts: ReadonlyArray<Expr>,
 	bindings: ReadonlyArray<Binding>,
-	range: Omit<Extract<OneAccess, { readonly kind: "range" }>, "kind" | "eq"> | undefined,
+	range: SplitRange,
 	before: (e: Expr) => boolean,
 	drives: (c: Expr) => boolean
 ): Split | undefined => {
@@ -3004,7 +3016,7 @@ const drivenSplit = (
 		!equal.has(column) &&
 		rangeSideOf(binary("<", col(written, column), value), written, table) !== undefined
 	const columns =
-		range === undefined
+		range.kind === "unranged"
 			? [...table.columns.keys()]
 			: range.key.kind === "suffix"
 				? []
@@ -3020,7 +3032,7 @@ const drivenSplit = (
 	if (column === undefined) {
 		return undefined
 	}
-	const bounds = range?.conjuncts ?? []
+	const bounds = range.kind === "unranged" ? [] : range.conjuncts
 	const excluded = excludedPoints(conjuncts, written, column, table, before).filter(
 		(p) => !outsideRange(p.value, bounds, written, column)
 	)
@@ -3275,7 +3287,7 @@ const orderedOf = (
 			const [c0, ...cs] = index?.order ?? []
 			return index === undefined ||
 				c0 === undefined ||
-				!(walksFrom(index.boundary, ranged) || order.walksPast)
+				!(ranged === undefined || walksFrom(index, ranged) || order.walksPast)
 				? undefined
 				: {
 						kind: "ordered",
@@ -6883,21 +6895,20 @@ class Binder {
 		 * once its order was cut away, 23 rows where 7 bound it.
 		 */
 		const walked = this.#walkTags.get(b)
-		const access: { readonly tag: AccessTag; readonly take: Expr | undefined } | undefined =
+		const access:
+			| { readonly kind: "taken"; readonly tag: AccessTag; readonly take: Expr }
+			| { readonly kind: "walked"; readonly tag: AccessTag }
+			| undefined =
 			limit.kind === "count" && limit.count.kind === "access"
-				? { tag: limit.count.access, take: limit.count.expr }
+				? { kind: "taken", tag: limit.count.access, take: limit.count.expr }
 				: walked === undefined
 					? undefined
-					: { tag: walked, take: undefined }
+					: { kind: "walked", tag: walked }
 		const taken =
 			text.kind !== "core"
 				? undefined
 				: access?.tag.kind === "ordered"
-					? takenThrough(
-							text,
-							stated.orderBy,
-							access.take !== undefined && oneRowLimit(access.take)
-						)
+					? takenThrough(text, stated.orderBy, access.kind === "taken" && oneRowLimit(access.take))
 					: limit.kind === "count" && stated.orderBy.length === 0 && oneRowLimit(limit.count)
 						? takenThrough(text, stated.orderBy, true)
 						: undefined
@@ -6908,7 +6919,7 @@ class Binder {
 				: {
 						...stated,
 						orderBy,
-						limit: access.take === undefined ? stated.limit : { kind: "count", count: access.take }
+						limit: access.kind === "walked" ? stated.limit : { kind: "count", count: access.take }
 					}
 		const tailUnder = (under: Env): Tail => {
 			const rename = this.renamer(under)
@@ -6932,7 +6943,7 @@ class Binder {
 								orderBy,
 								leads: folded.distinct === false,
 								take:
-									access.take === undefined
+									access.kind === "walked"
 										? undefined
 										: seekTake(folded, access.take, stated.offset),
 								walksPast: false
@@ -7947,7 +7958,15 @@ class Binder {
 		const driven =
 			table === undefined || isNonEmpty(restricted)
 				? undefined
-				: drivenSplit(table, written, stated.flat(), bindings, ownRange, before, drives)
+				: drivenSplit(
+						table,
+						written,
+						stated.flat(),
+						bindings,
+						ownRange === undefined ? { kind: "unranged" } : { ...ownRange, kind: "ranged" },
+						before,
+						drives
+					)
 		if (driven !== undefined) {
 			this.#ownRows.set(alias, "sought")
 			return splitRead(driven)
@@ -8080,7 +8099,7 @@ class Binder {
 				intent !== undefined &&
 				shaping.kind === "ordered" &&
 				pageWalksPast(intent, written, enclosing) &&
-				!walksFrom(shaping.boundary, ownRange?.key)
+				!(ownRange === undefined || walksFrom(shaping, ownRange.key))
 					? {
 							order: intent,
 							conjuncts: [

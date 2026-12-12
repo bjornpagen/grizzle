@@ -19,10 +19,10 @@ import { sourcePackages } from "#test/unit/dev/optional-members.dictionary.ts"
 import { optionalMembersOf } from "#test/unit/dev/optional-members.fixtures.ts"
 
 /**
- * The members each package still holds, measured at main 9104e81b on 2026-12-11, which the cutover lanes cut to zero.
+ * The members each package still holds, measured on 2026-12-11, which the cutover lanes cut to zero.
  * A bound only ever goes down.
  */
-const remaining: ReadonlyMap<string, number> = new Map([["engine", 337]])
+const remaining: ReadonlyMap<string, number> = new Map([["engine", 333]])
 
 export const noPackageSourceHoldsAnOptionTypedMember = property.exhaust(sourcePackages, {
 	box: "every package with a source, each module of it read whole",

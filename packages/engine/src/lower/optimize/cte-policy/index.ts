@@ -623,7 +623,7 @@ export const chainSteps = (
 		region,
 		occurrences,
 		new Set(columns.flatMap((c) => region.vars.filter((v) => v.name === c).map((v) => classOf(v)))),
-		undefined
+		{ kind: "bound" }
 	)
 }
 
@@ -669,11 +669,7 @@ export const rootChain = (
 		region,
 		occurrences.filter((o) => o !== lead),
 		held,
-		{
-			occurrence: lead,
-			at: [],
-			bound: { rank: "whole", length: noPrefix, derived: lead.source.kind !== "Base" }
-		}
+		{ kind: "root", lead }
 	)
 	return steps.length === occurrences.length && steps.slice(1).every((s) => s.bound.rank === "key")
 		? steps
@@ -702,7 +698,14 @@ const readsChained = (
 }
 
 /**
- * The chain over `occurrences`, those `lead` (rootChain's root, or none) leaves, read at the classes `outside` holds
+ * How a chain over a region's occurrences starts (`extendedChain`): `bound`, at the classes bound from outside alone
+ * (chainSteps); `root`, at `lead`, a root of the region nothing else binds, every row of it read (rootChain).
+ */
+type ChainStart = { readonly kind: "bound" } | { readonly kind: "root"; readonly lead: Occurrence }
+
+/**
+ * The chain over `occurrences`, those its `start` leaves (ChainStart: rootChain's root, read whole, or none for
+ * chainSteps), read at the classes `outside` holds
  * bound from the start (chainSteps' columns, rootChain's correlation), each next one the occurrence that leads (Bound,
  * `leads`) among those bound on a declared-key prefix that the rows before it reach (Reach), as far as one is.
  *
@@ -729,8 +732,19 @@ const extendedChain = (
 	region: NodeOf<"MatchRegion">,
 	occurrences: ReadonlyArray<Occurrence>,
 	outside: ReadonlySet<VarId>,
-	lead: ChainStep | undefined
+	start: ChainStart
 ): ReadonlyArray<ChainStep> => {
+	/** The steps the chain starts with: its root's, a fan-out read whole, where it has one. */
+	const rooted: ReadonlyArray<ChainStep> =
+		start.kind === "bound"
+			? []
+			: [
+					{
+						occurrence: start.lead,
+						at: [],
+						bound: { rank: "whole", length: noPrefix, derived: start.lead.source.kind !== "Base" }
+					}
+				]
 	const classOf = regionVarClasses(region)
 	const none: Bound = { rank: "prefix", length: noPrefix, derived: false }
 	/** How each occurrence is bound once the classes `bound` holds are bound (`boundOf`). */
@@ -870,7 +884,7 @@ const extendedChain = (
 	/** Whether `o`'s correlation reads `q`'s source, a column of a row of `q`. */
 	const correlatedTo = (o: Occurrence, q: Occurrence): boolean =>
 		outerOf(o.source).some((c) => c.node === q.source.id)
-	const all = [...(lead === undefined ? [] : [lead.occurrence]), ...occurrences]
+	const all = [...rooted.map((step) => step.occurrence), ...occurrences]
 	/**
 	 * The chain as the search stands: its steps; the classes bound (`bound`), those that are constants of the read
 	 * (`fixed`, the outside classes and every class a step of rank `key` bound at them), and the fan-outs placed
@@ -990,12 +1004,12 @@ const extendedChain = (
 		}
 		return { end: "apart", steps: s.steps }
 	}
-	const bound = new Set([...outside, ...(lead === undefined ? [] : classesOf(lead.occurrence))])
+	const bound = new Set([...outside, ...rooted.flatMap((step) => classesOf(step.occurrence))])
 	return grow({
-		steps: lead === undefined ? [] : [lead],
+		steps: rooted,
 		bound,
 		fixed: outside,
-		fanned: lead === undefined ? [] : [lead.occurrence],
+		fanned: rooted.map((step) => step.occurrence),
 		pending: occurrences,
 		bounds: new Map()
 	}).steps

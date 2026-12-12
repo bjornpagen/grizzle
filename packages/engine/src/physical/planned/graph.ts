@@ -1574,13 +1574,13 @@ const assignedThrough = (
 }
 
 /**
- * The index a foreign key's check of a referencing row probes of the referenced table `parent`, its key over
- * `columns` (PlannedLock): the one key of `parent` over exactly those columns, the unique index PostgreSQL records as
- * the constraint's (pg_constraint `conindid`, tablecmds.c transformFkeyCheckAttrs); every index where the graph holds no
- * one such key.
+ * The index a foreign key's check of a referencing row probes of the referenced table, its key over `columns`
+ * (PlannedLock): of `parentKeys`, the keys of that table, the one over exactly those columns, the unique index
+ * PostgreSQL records as the constraint's (pg_constraint `conindid`, tablecmds.c transformFkeyCheckAttrs); every index
+ * where it holds no one such key.
  */
-const keyIndex = (parent: TableShape | undefined, columns: ReadonlyArray<string>): IndexDemand => {
-	const keys = (parent?.keys ?? []).filter(
+const keyIndex = (parentKeys: TableShape["keys"], columns: ReadonlyArray<string>): IndexDemand => {
+	const keys = parentKeys.filter(
 		(k) => k.columns.length === columns.length && k.columns.every((c) => columns.includes(c))
 	)
 	const [only, ...more] = keys
@@ -1593,15 +1593,17 @@ const keyIndex = (parent: TableShape | undefined, columns: ReadonlyArray<string>
  * The referential actions PostgreSQL fires for foreign key `fk` of the table `child`, each on the table it fires on
  * (see the header): the check of a written referencing row, a PERIOD key's alone, and the NO ACTION check of a removed
  * or re-keyed referenced row, each with its queries' identities and what it keeps locked of the other end (PlannedTrigger
- * `locks`), the referenced table's key `parentShape` holds probed by the check of a key with no PERIOD.
+ * `locks`), the referenced table's key, of its shape among `tables` where the graph holds one, probed by the check of a
+ * key with no PERIOD.
  */
 const referenceTriggers = (
 	child: string,
 	childShape: TableShape,
 	fk: ForeignKey,
-	parentShape: TableShape | undefined
+	tables: ReadonlyMap<string, TableShape>
 ): ReadonlyArray<{ readonly table: string; readonly trigger: WalkedTrigger }> => {
 	const parent = printObjectName(fk.references)
+	const parentShape = tables.get(parent)
 	const fkColumns = fk.columns.map((c) => c.column)
 	const pkColumns = fk.referencedColumns.map((c) => c.column)
 	const sides = [child, fkColumns, parent, pkColumns]
@@ -1633,14 +1635,13 @@ const referenceTriggers = (
 		cold: allIndexes,
 		warm: allIndexes
 	})
-	const probed = keyIndex(parentShape, pkColumns)
+	const probed = parentShape === undefined ? allIndexes : keyIndex(parentShape.keys, pkColumns)
 	const checkLocks: ReadonlyArray<PlannedLock> = temporal
 		? [queried(parent)]
 		: [{ relation: parent, cold: probed, warm: probed }]
 	const noActionLocks: ReadonlyArray<PlannedLock> = temporal
 		? [queried(child)]
 		: [queried(child), queried(parent)]
-	const parentColumns = parentShape?.columns ?? []
 	return [
 		{
 			table: child,
@@ -1691,7 +1692,7 @@ const referenceTriggers = (
 			table: parent,
 			trigger: {
 				event: "update",
-				columns: assignedThrough(parentColumns, pkColumns),
+				columns: assignedThrough(parentShape?.columns ?? [], pkColumns),
 				fires,
 				capture: false,
 				walked: noAction,
@@ -1829,12 +1830,7 @@ export const plannedGraph = (
 	}
 	for (const [child, shape] of indexed.tables) {
 		for (const fk of shape.references) {
-			for (const { table, trigger } of referenceTriggers(
-				child,
-				shape,
-				fk,
-				indexed.tables.get(printObjectName(fk.references))
-			)) {
+			for (const { table, trigger } of referenceTriggers(child, shape, fk, indexed.tables)) {
 				attach(table, trigger)
 			}
 		}

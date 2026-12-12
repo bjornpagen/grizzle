@@ -225,13 +225,16 @@ const equalAt = (
 	values: (column: string) => Expr
 ): ReadonlyArray<Expr> => columns.map((c) => eq(col(alias, c), values(c)))
 
-/** The carrier setting a literal argument names, none for any other argument (sql/carriers.ts settingCarrier). */
-const carrierSettingOf = (arg: Expr | undefined): string | undefined =>
-	arg?.kind === "literal" &&
-	arg.value.kind === "text" &&
-	settingCarrier(arg.value.value) !== undefined
+/** The carrier setting a call's first argument names as a literal, none for any other call (sql/carriers.ts
+ * settingCarrier). */
+const carrierSettingOf = (args: ReadonlyArray<Expr>): string | undefined => {
+	const arg = args[0]
+	return arg?.kind === "literal" &&
+		arg.value.kind === "text" &&
+		settingCarrier(arg.value.value) !== undefined
 		? arg.value.value
 		: undefined
+}
 
 /** The overlay compiler of one flight (see the header). */
 class Overlay {
@@ -292,8 +295,6 @@ class Overlay {
 	/** The pass's transform of the k-th statement's parts: `top`, its WITH's CTE names, each read as `prefix` names it. */
 	#transform(prefix: string, top: ReadonlySet<string>): Transform {
 		const catalog = this.#catalog
-		const self: { t: Transform | undefined } = { t: undefined }
-		const t = (): Transform => defined(self.t, "the transform")
 		const replaceSource = (source: FromSource): FromSource | undefined => {
 			switch (source.kind) {
 				case "table":
@@ -303,11 +304,15 @@ class Overlay {
 						return this.stateAs(key, source.alias)
 					}
 					const view = catalog.view(key)
-					return view === undefined ? undefined : derived(t().setQuery(view), source.alias, false)
+					return view === undefined
+						? undefined
+						: derived(transform.setQuery(view), source.alias, false)
 				}
 				case "view": {
 					const view = catalog.view(nameKey(source.view))
-					return view === undefined ? undefined : derived(t().setQuery(view), source.alias, false)
+					return view === undefined
+						? undefined
+						: derived(transform.setQuery(view), source.alias, false)
 				}
 				case "probe": {
 					const key = nameKey(source.table)
@@ -318,10 +323,16 @@ class Overlay {
 					const where = [
 						...source.by.columns.map((c): Expr => {
 							const left: Expr =
-								c.key.kind === "column" ? col(inner, c.key.column) : t().expr(c.key.expr)
-							return { kind: "binary", op: "=", left, right: t().expr(c.value), schema: c.schema }
+								c.key.kind === "column" ? col(inner, c.key.column) : transform.expr(c.key.expr)
+							return {
+								kind: "binary",
+								op: "=",
+								left,
+								right: transform.expr(c.value),
+								schema: c.schema
+							}
 						}),
-						...source.filter.map(t().expr)
+						...source.filter.map(transform.expr)
 					]
 					const body = core(
 						source.columns.map((c) => targetAs(col(inner, c.read), c.as)),
@@ -378,8 +389,8 @@ class Overlay {
 			if (fn.kind === "qualified" && fn.name === refusalFunctionName) {
 				return lit.bool(false)
 			}
-			const [setting, value] = e.args
-			const name = carrierSettingOf(setting)
+			const value = e.args[1]
+			const name = carrierSettingOf(e.args)
 			if (fn.kind !== "builtin" || name === undefined) {
 				return e
 			}
@@ -402,7 +413,7 @@ class Overlay {
 				if (e.kind !== "call" || e.fn.kind !== "builtin" || e.fn.name !== "set_config") {
 					return []
 				}
-				const name = carrierSettingOf(e.args[0])
+				const name = carrierSettingOf(e.args)
 				return name === undefined ? [] : [{ name, at }]
 			})
 			if (filled.length === 0) {
@@ -428,14 +439,14 @@ class Overlay {
 			}
 			return c
 		}
-		self.t = new Transform({
+		const transform: Transform = new Transform({
 			...identityHooks,
 			replaceSource,
 			expr,
 			core: coreHook,
 			typeRef: (type: TypeRef) => catalog.base(type)
 		})
-		return self.t
+		return transform
 	}
 
 	/** CTEs a statement's transform made beside its own (carrier fills), placed after its CTEs. */

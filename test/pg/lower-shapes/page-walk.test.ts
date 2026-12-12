@@ -69,8 +69,9 @@ export const aPageWalksItsOrdersIndexFencedFromARangeItDoesNotStartAt = property
 		kills: [
 			{
 				file: "packages/engine/src/sql/bind.ts",
-				original: "\t\t\t\t!(walksFrom(index.boundary, ranged) || order.walksPast)\n",
-				replacement: "\t\t\t\t!walksFrom(index.boundary, ranged)\n",
+				original:
+					"\t\t\t\t!(ranged === undefined || walksFrom(index, ranged) || order.walksPast)\n",
+				replacement: "\t\t\t\t!(ranged === undefined || walksFrom(index, ranged))\n",
 				why: "The page seeks its range of update times and sorts what it matches, as a take does: every window's generic plan ranges the (kind, updatedAt, ...) index and sorts."
 			},
 			{

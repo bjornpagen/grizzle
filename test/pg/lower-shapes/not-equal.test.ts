@@ -70,7 +70,7 @@ export const theMarksAndThePostsAtOtherPlacesAreReadByAProbeOfTheLaterReadForEac
 			{
 				file: "packages/engine/src/sql/bind.ts",
 				original:
-					"\t\t\t\t: drivenSplit(table, written, stated.flat(), bindings, ownRange, before, drives)\n",
+					'\t\t\t\t: drivenSplit(\n\t\t\t\t\t\ttable,\n\t\t\t\t\t\twritten,\n\t\t\t\t\t\tstated.flat(),\n\t\t\t\t\t\tbindings,\n\t\t\t\t\t\townRange === undefined ? { kind: "unranged" } : { ...ownRange, kind: "ranged" },\n\t\t\t\t\t\tbefore,\n\t\t\t\t\t\tdrives\n\t\t\t\t\t)\n',
 				replacement: "\t\t\t\t: undefined\n",
 				why: "A `<>` an earlier item drives splits no read: the later read is whole and PostgreSQL's Nested Loop filters the `<>` after joining, the square of the rows whatever the pairs."
 			},
