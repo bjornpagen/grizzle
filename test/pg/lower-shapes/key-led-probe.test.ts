@@ -10,7 +10,8 @@
  * same `Math` (key-led-probe.fixtures.ts), the tables in each pg_class state (test/support/advice.ts PgClassState), the
  * listing's first window read as a reader of an installation of no plan advice serves it (core/advice.ts KeyCarrier
  * `shape`), its plan with no advice in force: S3, a required `=` clause on the subject; S1, `~` clauses one of which
- * matches every subject.
+ * matches every subject; a range, a `>=` clause the subject meets (metaAll's `ge` arm); and not equal, a `!=` clause
+ * no item's subject equals, the clause rows an existence test of each key's strings (metaAllNe).
  *
  * Oracle: the window holds the first ten ids; every scan of Str is a probe of an index whose leading column is the key's
  * id, the id in its index condition, reading at most the walked id's rows a loop, of every kind and change (a
@@ -65,7 +66,7 @@ export const aKeysTestOfAStoredRelationProbesTheIndexLedByTheKey = property.expl
 		},
 		{
 			file: "packages/engine/src/sql/bind.ts",
-			original: '\t\t\tpast.kind === "bindings" && entry.join !== "left" && w0 !== undefined\n',
+			original: '\t\t\tpast.kind !== "allen" && entry.join !== "left" && w0 !== undefined\n',
 			replacement: "\t\t\tfalse\n",
 			why: "A probe of the key's strings driven by the clause rows keeps them in its fence (e09f6a89's metaMatchAny): it probes once a clause, the kind-led index chosen where its rows clamp, never the key's strings once a key."
 		},
@@ -74,6 +75,18 @@ export const aKeysTestOfAStoredRelationProbesTheIndexLedByTheKey = property.expl
 			original: "\t\t\torderBy: mapNonEmpty(walked.order, (c) => asc(col(inner, c))),\n",
 			replacement: "",
 			why: "A fence at the walked key alone, in no order, is a read whose generic estimate is the key's share by statistics taken over a table's first rows (`skewed`): its sequential scan is the cheaper path, every key's strings read at each key."
+		},
+		{
+			file: "packages/engine/src/sql/bind.ts",
+			original: '\t\t\ttable === undefined || (access.kind !== "seek" && access.kind !== "range")\n',
+			replacement: '\t\t\ttable === undefined || access.kind !== "seek"\n',
+			why: "A per-key read that ranges its value past its equalities keeps every equality in its fence (metaAll's ge arm): where its rows clamp, the kind-led index binds fewest conditions and wins, the key a filter."
+		},
+		{
+			file: "packages/engine/src/sql/bind.ts",
+			original: "\t\t\treadsArrays(e) ||\n",
+			replacement: "",
+			why: "A per-key read whose list is read inside an existence test of its level (metaAllNe) is not seen as a test of the list: its kind beside its key stays in its fence, and where its rows clamp the kind-led index wins."
 		}
 	]
 })

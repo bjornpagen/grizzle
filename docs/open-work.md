@@ -15,13 +15,6 @@ relative to the repository root; engine paths are under `packages/engine/src/`.
   and the switch landed served-only for QTI's T1. Such a read in an installed statement may still take an index led by
   the call's values under a clamped generic plan. To close: installedCarrierUnder `absent` to `shape`, with the
   migration generate drafts for every installed statement it reshapes.
-- **KEY-CARRIER-RANGE.** The walked-key fence (sql/bind.ts Binder `#walkedKey`) takes a seek and a probe at their
-  bindings, and only where an equality reads the call's list: a per-key read that ranges a column past its equalities
-  (Timeback's metaAll `ge`/`gt`/`le`/`lt` arms, `value >= <clause value>`) keeps every equality in its fence, and so
-  does one whose list is read inside a sublink of its level (metaMatchAll's `kind = $1 AND identifier = <key> AND
-  EXISTS (<clause rows>)`). Under a generic plan whose rows clamp (counted empty), an index led by the kind may still
-  win there. The bound: every per-key read of a stored table, whatever its access, reaches only an index its walked
-  key leads.
 - **KEY-CARRIER-ONE-SHAPE.** Under no plan advice a stored read bound at a walked row reads the walked key's rows alone
   in an ordered, LIMIT-fenced derived table, its other equalities the level's filter (core/advice.ts KeyCarrier
   `shape`, sql/bind.ts Binder `#walkedKey`/`#keyFenced`); under pinned advice the read stays one descent of every

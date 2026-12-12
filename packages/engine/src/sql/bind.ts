@@ -1459,6 +1459,22 @@ const readOf = (
 	return r0 === undefined ? defect("a read delivering a column at least") : [r0, ...rs]
 }
 
+/**
+ * Whether `e` reads a relation parameter's rows inside it (FromSource `arrays`, the call's list), at any depth of its
+ * sub-links: a per-key test of the list's rows, an existence test of them among them (Binder `#walkedKey`).
+ */
+const readsArrays = (e: Expr): boolean => {
+	let found = false
+	new Transform({
+		...identityHooks,
+		fromSource: (source) => {
+			found ||= source.kind === "arrays"
+			return source
+		}
+	}).expr(e)
+	return found
+}
+
 /** Every name `query` writes a FROM source under, or reads a column of, at any depth of it. */
 const namesIn = (query: OperandSelect): ReadonlySet<string> => {
 	const names = new Set(namedBy((t) => t.select(query)).keys())
@@ -8804,10 +8820,14 @@ class Binder {
 		})
 		/** A seek bound at a walked row whose index the statement's shape carries (`#walkedKey`), fenced at that key. */
 		const walkedKey =
-			table === undefined || access.kind !== "seek"
+			table === undefined || (access.kind !== "seek" && access.kind !== "range")
 				? undefined
-				: this.#walkedKey(table, written, access.eq, here)
-		if (table !== undefined && access.kind === "seek" && walkedKey !== undefined) {
+				: this.#walkedKey(table, written, access.eq, [...binds, ...pools.flat()], here)
+		if (
+			table !== undefined &&
+			(access.kind === "seek" || access.kind === "range") &&
+			walkedKey !== undefined
+		) {
 			return this.#keyFenced(
 				source,
 				walkedKey,
@@ -9302,15 +9322,18 @@ class Binder {
 	 * shape carries its index (core/advice.ts KeyCarrier `shape`): each `=` of a column of its own with a column of
 	 * another stored read's row, a read the binding bound before it at its level or an enclosing one (`#ownRows`), the
 	 * walked key a per-key test reads at; and the key of the table its columns lead (`order`), whose index the read walks
-	 * (Binder `#keyFenced`). Only where another of its equalities reads the call's list (a relation parameter's rows,
-	 * `#listRows`): a per-key test of the list's values, beside which an index of those values (the one a read driven by
-	 * the list asks) competes; nor where no key of the table is led by a column the walked equalities bind, nor where the
+	 * (Binder `#keyFenced`), its seek or its range past them. Only where another of its conditions, `bindings` or
+	 * `conditions` (its access's and its level's own), reads the call's list (a relation parameter's rows bound before
+	 * it, `#listRows`, or read inside a sub-link of it, `readsArrays`): a per-key test of the list's values, an equality,
+	 * a range or an existence test of them, beside which an index of those values (the one a read driven by the list
+	 * asks) competes; nor where no key of the table is led by a column the walked equalities bind, nor where the
 	 * statement's shape does not carry the index.
 	 */
 	#walkedKey(
 		table: BindTable,
 		written: string,
 		bindings: ReadonlyArray<Binding>,
+		conditions: ReadonlyArray<Expr>,
 		here: Env
 	): WalkedKey | undefined {
 		const walked = (qualifier: string): boolean => {
@@ -9325,14 +9348,16 @@ class Binder {
 				b.value.table !== undefined &&
 				walked(b.value.table)
 		)
-		const listed = bindings.some((b) =>
-			valuesOf(b).some((v) =>
-				[...freeQualifiersOf(v)].some((q) => {
-					const declared = here.relations.get(q)
-					return declared !== undefined && this.#listRows.has(declared.alias)
-				})
-			)
-		)
+		/** Whether a term reads the call's list: a relation parameter's rows bound before it, or read inside it. */
+		const readsList = (e: Expr): boolean =>
+			readsArrays(e) ||
+			[...freeQualifiersOf(e)].some((q) => {
+				const declared = here.relations.get(q)
+				return declared !== undefined && this.#listRows.has(declared.alias)
+			})
+		const listed =
+			bindings.some((b) => valuesOf(b).some(readsList)) ||
+			conditions.some((c) => freeQualifiersOf(c).has(written) && readsList(c))
 		const columns = new Set(key.map((b) => b.column))
 		const order = table.keys.find(
 			(k): k is NonEmptyReadonlyArray<string> => k[0] !== undefined && columns.has(k[0])
@@ -9446,19 +9471,19 @@ class Binder {
 		 */
 		const [w0, ...ws] = bindings
 		const walkedKey =
-			past.kind === "bindings" && entry.join !== "left" && w0 !== undefined
-				? this.#walkedKey(table, source.alias, bindings, here)
+			past.kind !== "allen" && entry.join !== "left" && w0 !== undefined
+				? this.#walkedKey(table, source.alias, bindings, [...where, ...ons], here)
 				: undefined
 		if (walkedKey !== undefined && w0 !== undefined) {
 			for (const c of entry.join === "on" ? ons.splice(0) : []) {
 				where.push(c)
 			}
 			const keyed = holdsKey(table, new Set(columnsOf(bindings)))
-			const seek: Served = {
-				kind: "seek",
-				eq: [w0, ...ws],
-				use: lookupUse(bindings, keyed, "join key")
-			}
+			/** The probe's access as its advised binding reaches it: a seek at its bindings, or its range past them. */
+			const seek: Served =
+				keyed || past.kind !== "range"
+					? { kind: "seek", eq: [w0, ...ws], use: lookupUse(bindings, keyed, "join key") }
+					: { kind: "range", eq: bindings, ...past.range }
 			/** The partial index the probe asks, as its advised binding asks it (`held`, `predicate` below). */
 			const sought = searchOf(table, seek)
 			const own = accessConjuncts(seek)

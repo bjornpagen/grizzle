@@ -147,6 +147,40 @@ const metaHeld = query(Store).rule((r) => {
 })
 
 /**
+ * Each live key of the kind some string of whose current change at a clause's path is at least the clause's value, as
+ * Timeback's metaHolds reads a `ge` clause: a key's test of Str at the key and its change, its value ranged by the
+ * clause's.
+ */
+const metaAtLeast = query(Store).rule((r) => {
+	const clauses = r.relation("clauses", metaClause)
+	const c = v(clauses, "atLeastClause")
+	const { id, seq } = v(Live, "atLeastKey")
+	const { value } = v(Str, "atLeastString")
+	return r
+		.match(clauses, { depth: c.depth, path: c.path, value: c.value })
+		.where(r.exists(clauses, {}))
+		.match(Live, { id, kind, seq })
+		.match(Str, { depth: c.depth, id, kind, path: c.path, seq, value })
+		.where(Logic.ge(value, c.value))
+		.find({ id })
+})
+
+/**
+ * Each live key of the kind some string of whose current change equals a `!=` clause, as Timeback's metaAllNe: a key's
+ * test of Str at the key and its change, the clause rows an existence test of its string.
+ */
+const metaEquals = query(Store).rule((r) => {
+	const clauses = r.relation("clauses", metaClause)
+	const { id, seq } = v(Live, "equalsKey")
+	const { depth, path, value } = v(Str, "equalsString")
+	return r
+		.match(Live, { id, kind, seq })
+		.match(Str, { depth, id, kind, path, seq, value })
+		.where(r.exists(clauses, { depth, path, value }))
+		.find({ id })
+})
+
+/**
  * The live keys of the kind a filter lists, a page at a time in id order, as Timeback's filter<Sort><Dir>: no required
  * clause fails of the key, and an alternative clause holds of it or none was sent. Each test reads Str at the key the
  * walk reads.
@@ -155,15 +189,21 @@ const listing = query(Store)
 	.rule((r) => {
 		const metaAll = r.relation("metaAll", metaClause)
 		const metaMatchAny = r.relation("metaMatchAny", metaMatchClause)
+		const metaGe = r.relation("metaGe", metaClause)
+		const metaNe = r.relation("metaNe", metaClause)
 		const fails = allFails.bind({ kind, metaAll })
 		const held = metaHeld.bind({ kind, metaMatchAny })
+		const atLeast = metaAtLeast.bind({ clauses: metaGe, kind })
+		const equal = metaEquals.bind({ clauses: metaNe, kind })
 		const { id } = v(Live, "listed")
 		return r
 			.match(Live, { id, kind })
 			.where(
 				Logic.and([
 					r.not(fails, { id }),
-					Logic.or([r.exists(held, { id }), Logic.not(r.exists(metaMatchAny, {}))])
+					Logic.or([r.exists(held, { id }), Logic.not(r.exists(metaMatchAny, {}))]),
+					Logic.or([r.exists(atLeast, { id }), Logic.not(r.exists(metaGe, {}))]),
+					r.not(equal, { id })
 				])
 			)
 			.find({ id })
@@ -380,13 +420,37 @@ export const runKeyLed = (
 		 * (core/advice.ts KeyCarrier `shape`), its kind a filter of them beside the clause rows' values.
 		 */
 		const idRows = kindNames.length * changes * c.paths
-		const calls: ReadonlyArray<readonly ["S3" | "S1", Readonly<Record<string, unknown>>]> = [
+		const calls: ReadonlyArray<
+			readonly ["S3" | "S1" | "range" | "not equal", Readonly<Record<string, unknown>>]
+		> = [
 			[
 				"S3",
 				{
 					kind: "item",
 					metaAll: [{ depth: 1, path: subject, value: common }],
-					metaMatchAny: []
+					metaGe: [],
+					metaMatchAny: [],
+					metaNe: []
+				}
+			],
+			[
+				"range",
+				{
+					kind: "item",
+					metaAll: [],
+					metaGe: [{ depth: 1, path: subject, value: "M" }],
+					metaMatchAny: [],
+					metaNe: []
+				}
+			],
+			[
+				"not equal",
+				{
+					kind: "item",
+					metaAll: [],
+					metaGe: [],
+					metaMatchAny: [],
+					metaNe: [{ depth: 1, path: subject, value: "ELA" }]
 				}
 			],
 			[
@@ -394,6 +458,8 @@ export const runKeyLed = (
 				{
 					kind: "item",
 					metaAll: [],
+					metaGe: [],
+					metaNe: [],
 					metaMatchAny: Array.from({ length: c.clauses }, (_, j) => ({
 						clause: String(j),
 						depth: 1,

@@ -71,8 +71,9 @@ export const routineAdviceUnder: { readonly [M in PlanAdvice]: (advice: Advice) 
 /**
  * What carries the index a read bound at a walked row reads (sql/bind.ts Binder `#walkedKey`): a stored read some of whose
  * equalities bind it at a column of another stored read's row (the walked key a per-key test reads at, Timeback's
- * MetadataString at its LiveEntry's identifier) beside equalities at the rows of a list its call passes (a clause row's
- * column), the per-key test of the list an index of the list's values (one a read the list drives asks) competes with:
+ * MetadataString at its LiveEntry's identifier) beside conditions that read a list its call passes (an equality or a
+ * range at a clause row's column, an existence test of the clause rows), the per-key test of the list an index of the
+ * list's values (one a read the list drives asks) competes with:
  *
  * - `advice`: the advice the installation plans every statement under pins the read's index, so its every equality is
  *   one condition of its scan, the read's one descent;
