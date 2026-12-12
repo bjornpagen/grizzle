@@ -4,8 +4,9 @@
  * stored relation stating how it is reached, and the plan (sql/plan.ts ReadPlan) the same pass proved, whose advice
  * (sql/advice.ts) holds PostgreSQL to it. Logical reads, then the logical rewrites (sql/print-once.ts printedOnce, the
  * CTEs PostgreSQL inlines printed in place and the sub-queries it pulls up flattened, and sql/print.ts foldedCore, the
- * pass-through projections folded), then this pass, then codegen: the bound statement (`BoundStatement`) is the only
- * form anything prints or plans from, and no analysis reads a binding back off printed SQL.
+ * pass-through projections folded), then this pass, then the same-row fold of the bound statement and its plan
+ * (sql/same-row.ts sameRowBound), then codegen: the bound statement (`BoundStatement`) is the only form anything prints
+ * or plans from, and no analysis reads a binding back off printed SQL.
  *
  * Level by level, as PostgreSQL plans them, each read of a stored table becomes:
  * - a seek (FromSource `read`, LevelAccess `seek`): bound by equalities to values its level fixes, a parameter, a
@@ -246,7 +247,7 @@ import {
 	unhashedType,
 	unhashedValue
 } from "#compiler/sql/requests.ts"
-import { type Identical, type Keyed, sameRowFolded } from "#compiler/sql/same-row.ts"
+import { type Identical, type Keyed, sameRowBound } from "#compiler/sql/same-row.ts"
 import { apartBlock, apartStatement } from "#compiler/sql/scope.ts"
 import { suffixKeyText } from "#compiler/sql/suffix.ts"
 import {
@@ -10855,17 +10856,6 @@ const keyedIn =
 		catalog.table(table)?.keys.some((key) => key.every((c) => columns.has(c))) === true
 
 /**
- * `statement` after its logical rewrites (sql/print-once.ts printedOnce), every existence test of a level's own row
- * folded onto it (sql/same-row.ts), by the identity of each column's equality `catalog` holds, then rewritten again, so
- * the fold's derived tables and columns are printed once as every other's.
- */
-const foldedOnce = (statement: SqlStatement, catalog: ReadCatalog): SqlStatement => {
-	const once = printedOnce(statement)
-	const folded = sameRowFolded(once, identicalIn(catalog), keyedIn(catalog))
-	return folded === once ? once : printedOnce(folded)
-}
-
-/**
  * A statement no advice holds (sql/emit.ts Emitting `costChosen`), as its logical rewrites leave it, no binding having
  * run over it: every name its builder wrote kept and none minted, so no name of it is one an advice scope mints, and its
  * plan empty, PostgreSQL choosing its plan by cost. No BoundStatement, which the binding alone mints: the printer takes
@@ -10923,23 +10913,16 @@ export const bindSelect = (
 	scope: AdviceScope,
 	catalog: ReadCatalog
 ): BoundStatement<Select> => {
-	const folded = foldedOnce(query, catalog)
-	const uncast = uncastSelect(
-		apartStatement(
-			folded.kind === "select" ? folded : defect("a query printed once a query still")
-		),
-		catalog
-	)
+	const uncast = uncastSelect(apartStatement(selectOnce(query)), catalog)
 	const once = uncast.query
 	const binder = new Binder(scope, catalog, keyedReads, uncast, fixedSeeks)
 	const bound = binder.selectOf(once)
 	return nominal<
 		{ readonly statement: Select; readonly plan: ReadPlan<AccessIndexRequest> },
 		BoundStatement<Select>
-	>()({
-		statement: bound,
-		plan: binder.plan()
-	})
+	>()(
+		sameRowBound({ statement: bound, plan: binder.plan() }, identicalIn(catalog), keyedIn(catalog))
+	)
 }
 
 /**
@@ -11013,11 +10996,13 @@ export const bindStatement = (
 	reads: BoundReads,
 	seeks: SeekMint
 ): BoundStatement => {
-	const uncast = uncastStatement(apartStatement(foldedOnce(statement, catalog)), catalog)
+	const uncast = uncastStatement(apartStatement(printedOnce(statement)), catalog)
 	const binder = new Binder(scope, catalog, reads, uncast, seeks)
 	const bound = binder.statement(uncast.statement)
 	return nominal<
 		{ readonly statement: SqlStatement; readonly plan: ReadPlan<AccessIndexRequest> },
 		BoundStatement
-	>()({ statement: bound, plan: binder.plan() })
+	>()(
+		sameRowBound({ statement: bound, plan: binder.plan() }, identicalIn(catalog), keyedIn(catalog))
+	)
 }

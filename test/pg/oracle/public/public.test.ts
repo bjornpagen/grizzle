@@ -57,6 +57,22 @@ export const agreesWithTheReferenceOnGeneratedProgramsReadThroughEveryPublicForm
 		kept: [
 			{
 				token: ReplayToken(
+					"test/pg/oracle/public/public.test.ts#agreesWithTheReferenceOnGeneratedProgramsReadThroughEveryPublicForm:-:0.2.1.0.1.2.0.1.0.1.2.1.2.0.1.0.0.1.0.1.1.1.2.1.1.1.1.1.1.1.2.1.0.1.1.1.1.1.1.1.2.1.2.1.0.1.0.1.2.1.2.1.0.0.1.0.1.1.0.1.1.0.0.0.0.1.1.0.0.2.0.1b.p8.h9c.gxh.1.tfl.1.1ekc.4sg.jh6.ztp.0.2.1.j7q.14nw.mul.16wf.aft.1b9s.phz.1n.18ui.vth.fle.257.1ho.jln.aky.2x6.4g1.18q.3.13pj.50n.18f4.1ehd.16iu.eyi.1cbo.os1.1dph.tl2.mf6.1j.0.1.17ub.9ch.306.1dyz.9un.165y.12d7.0.0.0.0.0.5cq.vd8.15l2.0.1bjt.1cxi.hry.166k.ue6.blo.1.zx.1487.rdq.lhj.1.4of.wz5.adz.144c.83m.fly.18y7.f2y.eq0.dlt.ze0.fow.18k4.jxj.fhk.oy6.m45.s1o.jaz.mk7.159a.vu9.17gv.18mx.nif.3yn.gyp.1aqm.nsz.1bsc.1eez.0.yo0.gx.z8w.0.46g.42r.12a6.3bm.n9f.56a.1.l1h.w1r.12nb.1ejy.230.h5s.e7o.11xy.ygt.wij.1dbi.2sb.58r.rl4.1bp7.0.uev.ybx.6ar.1dly.0.1dtd.335.zaz.0.18j8.1djj.uhl.m40.hzh.19y5.15q2.14iq.5gv.16rb.wpi.w1n.1.epj.6qu.11nk.12nn.3ci.x3y.lcg.4hf.7.h73.1b7o.h5j.bg7.mug.rz8.uig.nf9.1ccu.1dm.gyh.2js.3dt.1csp.3.kw1.14rj.1ekd.hd3.6zm.sf0.mu9.0.0.0.0.0.0.0.wbz.po4.fgz.0.154o.php.100e.68u.xmn.ox4.1.7pd.yi5.1awe.2.1.hh7.dey.16r4.15mc.8kb.pv0.n7m.1dbo.17qg.gxi.hs1.15b5.axx.mst.1.jg0.myg.1dpu.7sh.dtj.aem.mkx.sv0.y9u.10ky.14tf.12ha.1a68.22f.r38.18bk.0.13hz.6bk.auq.0.25f.11kb.otb.9kk.4fj.ziw.1.7md.ymk.16bm.1dy6.1hv.148t.1h7.4js.13o0.urv.12j7.aul.15mq.1cfk.ik.1dxq.17u9.1cik.iiz.y0e.0.scs.1de8.19n.0.cfy.0.ztb.ai0.xl9.19ca.1kw.10hw.wsw.6s4.tg4.vvr.k4i.16md.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.dd9.19cr.1duu.m6z.omm.0.0.0.1.1.1.0.1.1.1.0.1.1.0.1.1.1.1.0.1.1.0.1.1.0.0.0.1.1.1.1.0.0.0"
+				),
+				reason:
+					"a read keyed at a walked row in a derived table whose query orders by its column: the bound same-row fold renamed the core's columns to the walked row's and left the query's ORDER BY reading the folded read, which the statement no longer binds (print scope, 42P01; red on lane PERKEY-BOUND before sql/same-row.ts foldedBeneath's ordered cores)",
+				since: "2026-12-12"
+			},
+			{
+				token: ReplayToken(
+					"test/pg/oracle/public/public.test.ts#agreesWithTheReferenceOnGeneratedProgramsReadThroughEveryPublicForm:f20000a00860000.23:1.1.1.2.0.0.1.1.1.0.1.1.1.0.1.1.1.0.1.2.1.1.0.1.1.1.0.1.1.1.1.1.2.1.0.1.0.1.2.1.2.0.1.2.1.0.1.1.1.0.1.0.1.0.0.0.1.1.2.r.sf.1eg7.194t.2.3z5.1.15mn.mjg.vr1.m8b.0.i5s.1.f8.tsw.6ap.fg7.0.2.1.56z.lch.jhj.3.12gz.7.13d6.1p7.aqa.tj.119q.bov.xse.11pe.x9k.8t8.1dv5.x9b.jyy.3b9.w4k.104z.pc.vrn.16bc.157k.1002.kb4.3hi.c3g.avr.0.0.0.0.0.0.0.932.1ej3.1cqy.0.185a.rpq.zwv.16gq.10yb.quc.1.dbj.t07.724.i3t.1.126m.8yn.13j.fdx.1c7f.1dr1.15zx.zgo.191f.fa8.dqa.13me.hud.3mr.mz8.fyp.11pp.188n.14a6.9wj.z.9gr.176q.68s.6li.fzd.mv8.ct5.jvr.5.d2q.0.qdp.kmd.4ow.0.3fc.lyu.0.0.1b6j.ain.1.uyn.1ekc.12m7.zl.a2l.12qf.brr.fzb.674.3l.78l.pkl.kn.3by.ip4.13ri.18fb.19u6.17bh.18vg.0.kya.kz1.iw4.0.22.csd.14rg.ago.gy7.mj8.1d61.17kd.m1d.abk.16d3.192c.1.1eit.110j.19pf.1dys.15n0.26.184h.1edn.sb2.16tx.145i.190r.1j.nof.3f.15nx.4wp.lk6.7va.8po.1r7.nq1.xad.u57.sfr.1014.ihl.1amm.bcp.hv8.o65.0.0.1.73k.0.1.ykr.1df8.0.0.0.0.12ga.cfu.h1.0.1au4.1d3o.3oa.52c.5p7.13hu.1.ej1.182x.h4n.1b2q.1.1eja.bok.1b01.13ki.13zb.hrf.195m.1ehd.1e8e.ysv.mdx.mof.14gi.wew.q54.11q9.1cvx.2.jy.2.1czz.47e.vls.pk.o7k.1e85.pj.7xx.eab.312.3dt.0.1ed.t1c.dx7.0.2.ftm.xbc.1e5g.mn0.ok8.1.n9r.zyi.14nt.1b6l.hp8.3rd.gn8.h5l.4c.70z.379.1aw8.3sw.e2x.13nu.1ejy.lou.1ebb.je7.vil.0.6sa.in2.j.0.t5c.12jn.sh4.103p.1ekf.ul2.96i.l36.bsy.1dj7.1a7o.p7u.16rf.2d.10ph.12qj.b0j.10wy.1e0p.8z5.1ekf.92e.l14.5o8.1ekf.pbk.13zh.pr4.sct.x2u.0.c0c.18pk.ktn.8lr.11t5.1e7h.i6d.amx.1eir.yov.uz5.1apm.kmx.vn7.14su.x3j.n22.ufi.ets.km.i0j.bb3.2pu.880.14ik.3nx.17up.7s3.hd.aig.rry.1ek6.acf.6we.1c6b.fpx.0.0.1.1.0.1.1.1.1.0.0.1.1.0.1.0.0.0.0.1.1.1.0.2.3.2.0.1.0.0.0"
+				),
+				reason:
+					"a sum over a stored read keyed at a row its reader walks: the bound same-row fold read the summed column as the walked row's, moving the aggregate to the walk's level, inside a FROM (\"aggregate functions are not allowed in FROM clause of their own query level\"), where the reference reads no row (red on lane PERKEY-BOUND before sql/same-row.ts aggregatesOver)",
+				since: "2026-12-12"
+			},
+			{
+				token: ReplayToken(
 					"test/pg/oracle/public/public.test.ts#agreesWithTheReferenceOnGeneratedProgramsReadThroughEveryPublicForm:-:0.4.1.0.1.0.1.2.1.1.1.1.1.2.1.1.1.0.1.0.1.2.0.1.0.0.1.1.1.2.1.0.1.0.1.1.1.0.1.0.1.1.1.1.1.0.1.0.1.2.0.0.0.0.0.1.1.1.1.3.0.2.0.1.1e.r8.dtd.136i.3.1ekf.3.14ov.12u8.f9a.942.mzm.11n8.10bg.4w2.1ekd.4dq.0.10gj.1.r4j.qef.1e31.vqd.0.8oa.2.12we.ewy.1ejd.19pb.rni.ztt.woy.0.1.2.60.eo0.7ef.9e0.1dk9.16x2.o9v.arb.7z3.xd.17qh.2w5.17lp.wx3.1204.1a3i.lj.f2g.f5y.116y.k8e.b0j.12ct.gey.1.kne.1bhe.mn6.11g6.1dx8.7kn.9y0.txy.465.5ly.bko.ws6.14ko.ucx.um7.7hj.68t.13c7.11nq.1ek6.3y.6om.1e3f.y3f.z86.ejj.pp4.159c.pet.15v2.1c4.18bz.bjf.2ab.1d9z.1dw8.5o2.0.0.0.0.0.0.0.x5s.vrr.1ae5.0.5bn.188r.tfr.h1x.18r.16y2.1.lca.18bd.kso.phb.1.wfx.13av.91p.971.ce8.133r.10ry.c3.42b.iuy.10ch.na.jtl.1120.63d.jkl.nfg.8nf.xor.18ya.l72.15ek.6au.jb7.t5t.l78.aze.f65.12wc.14ev.hjy.0.10i3.1715.16rh.0.105m.jer.1ekf.1063.12pi.rh1.1.c09.ec0.1dhl.ues.1e53.xby.rhn.jy7.3a9.a2h.10x0.17i9.l9p.ekq.f6d.19sb.l08.jst.1auv.8sv.0.e80.rid.24j.0.5q7.1d4q.mu7.e7t.iei.jae.1eiw.vlu.hde.w68.wkp.yr1.1cd3.80n.8.13rw.xqf.l4d.12.3ey.td3.o3f.gcr.nln.1hy.fjw.5fs.eoy.io.13yd.136k.1bny.4ba.128h.1637.15ln.123h.im6.w0g.r35.n5f.zha.13ma.7yl.8gd.1d6n.e12.64l.zsz.ccs.zzd.1695.xyz.0.pdl.1lx.nqk.zbd.ayp.6bh.5ev.10gu.psq.hr7.trs.jls.mva.1.0.1.1.1.0.1.0.0.0.0.2.0.5.4.5.0.4.3.2.2.1.0.2.0.0.0.1.0"
 				),
 				reason:
@@ -183,6 +199,18 @@ export const agreesWithTheReferenceOnGeneratedProgramsReadThroughEveryPublicForm
 			}
 		],
 		kills: [
+			{
+				file: "packages/engine/src/sql/same-row.ts",
+				original: '\t\t\tif (q.orderBy.length > 0 && q.body.kind === "core") {\n',
+				replacement: '\t\t\tif (q.orderBy.length < 0 && q.body.kind === "core") {\n',
+				why: "A core whose query orders by its columns folded: the ORDER BY reads the folded read, which the statement no longer binds."
+			},
+			{
+				file: "packages/engine/src/sql/same-row.ts",
+				original: "\tif (aggregatesOver(core, a)) {\n",
+				replacement: "\tif (core.among.length < 0) {\n",
+				why: "A leaf whose column a sum reads folded onto the walked row: the sum moves to the walk's level, inside a FROM, and the read fails where the reference reads no row."
+			},
 			{
 				file: "packages/engine/src/lower/conservative/group/index.ts",
 				original:

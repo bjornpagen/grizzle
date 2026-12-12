@@ -1,5 +1,5 @@
 /**
- * Print same-row (sql/same-row.ts): an existence test of a level's own row reads no relation for it. A level reading
+ * Print same-row (sql/same-row.ts): an existence test of a bound level's own row reads no relation for it. A level reading
  * `t` as `o` whose EXISTS reads `t` again as `a`, every column of `a` it reads equated to `o`'s same one (directly, or
  * by the value `o`'s level fixes) by an equality that is identity, through derived tables and UNION arms read for
  * existence alone, reads `o`'s row: its leaf is printed of no FROM item, `a` read as `o`, and a test reduced to such a
@@ -9,10 +9,13 @@
  * Box: one level, its test of each shape: folded directly, negated, as an OR's arm, through a derived table, as a
  * UNION ALL arm beside an arm of another table, nested (a test of `a`'s own row inside `a`'s), reading a column no
  * equality ties where the equalities hold a unique key of `t`, a target reading a placeholder (its leaf folded, the
- * test kept a sub-link so the placeholder stays in the text), `a` beside a call's list of patterns (its leaf folded to
+ * test kept a sub-link so the placeholder stays in the text), `a` sought at `o`'s id and kind as the binding binds it
+ * (its correlation its seek's, no conjunct of its WHERE), `a` at `o`'s id and at a second item `b`'s (folded, `o.id =
+ * b.id` kept), `a` beside a call's list of patterns (its leaf folded to
  * the list alone, `o`'s own column matched against it, qti-pie's per-key `~` rule); and kept for one reason
  * each: a column of `a` no equality ties to `o`, an equality that is not identity (a float's), `a` fixed at another
- * value than `o`'s level fixes, `a` tied to `o` by no column, `o` the source of a LEFT JOIN, `a` another table, a
+ * value than `o`'s level fixes, `a` tied to `o` by no column, `a` at `b`'s id where only a NOT EXISTS beside it states
+ * `b.id = o.id` (an equality of its own level's rows, not of the test's), `o` the source of a LEFT JOIN, `a` another table, a
  * wrapper that counts `a`'s rows, a LIMIT, a VOLATILE call, the level read by a write (a DELETE's USING, which
  * EvalPlanQual may re-read with a newer version of `o`'s row than `a`'s scan would see).
  *
@@ -65,8 +68,8 @@ export const anExistenceTestOfALevelsOwnRowIsFoldedOntoItExactlyWhereTheLawHolds
 		kills: [
 			{
 				file: "packages/engine/src/sql/same-row.ts",
-				original: "\tfor (const only of core.from) {\n",
-				replacement: "\tfor (const only of core.from.length === 1 ? core.from : []) {\n",
+				original: "\tfor (const place of placesOf(core.from)) {\n",
+				replacement: "\tfor (const place of core.from.length === 1 ? placesOf(core.from) : []) {\n",
 				why: "A leaf reading its table beside a call's list is not folded: the per-key test reads its key's table again, once a key."
 			},
 			{
@@ -84,9 +87,8 @@ export const anExistenceTestOfALevelsOwnRowIsFoldedOntoItExactlyWhereTheLawHolds
 			},
 			{
 				file: "packages/engine/src/sql/same-row.ts",
-				original:
-					"\t\t\t!([...reads.columns].every((c) => same.has(c)) || folding.keyed(table, same))\n",
-				replacement: "\t\t\t![...reads.columns].every((c) => same.has(c))\n",
+				original: "\t\t\t\tfolding.keyed(table, same)\n",
+				replacement: "\t\t\t\tfalse\n",
 				why: "A unique key the equalities hold ignored: a test reading another column of the driver's own row stays a read of its table per row."
 			},
 			{
@@ -111,8 +113,8 @@ export const anExistenceTestOfALevelsOwnRowIsFoldedOntoItExactlyWhereTheLawHolds
 			{
 				file: "packages/engine/src/sql/same-row.ts",
 				original:
-					"\t\t!rowPerRow(core) ||\n\t\t[...core.where, ...core.targets.map((t) => t.expr)].some(holdsVolatile)\n",
-				replacement: "\t\t!rowPerRow(core)\n",
+					'\t\t(reach === "existence" && !rowPerRow(core)) ||\n\t\t[...core.where, ...core.targets.map((t) => t.expr)].some(holdsVolatile)\n',
+				replacement: '\t\t(reach === "existence" && !rowPerRow(core))\n',
 				why: "A leaf calling a VOLATILE function folded: its call made once per row of the driver where it was made once per row of the table."
 			},
 			{
@@ -135,6 +137,20 @@ export const anExistenceTestOfALevelsOwnRowIsFoldedOntoItExactlyWhereTheLawHolds
 					'const truthOf = (e: Expr): Expr => (neverNull(e) ? e : { kind: "isTrue", expr: e })\n',
 				replacement: "const truthOf = (e: Expr): Expr => e\n",
 				why: "A collapsed NOT EXISTS read as NOT of its condition: a condition that is NULL keeps no row of the test, so NOT EXISTS was true, where NOT NULL rejects the driver's row."
+			},
+			{
+				file: "packages/engine/src/sql/same-row.ts",
+				original:
+					"\tconst conditions = [...readConditions(only), ...without.freed, ...core.where]\n",
+				replacement: "\tconst conditions = [...without.freed, ...core.where]\n",
+				why: "A bound read's own conditions unread: a leaf the binding sought at the driver's row, its correlation in its seek, is no leaf of the driver's."
+			},
+			{
+				file: "packages/engine/src/sql/same-row.ts",
+				original:
+					"\t\t\t\t\t\tscope.pairs.filter(([a, b]) => !a.startsWith(own) && !b.startsWith(own))\n",
+				replacement: "\t\t\t\t\t\tscope.pairs\n",
+				why: "A leaf's own equalities read as classes it may fold by: `a.id = b.id` taken for `o.id = b.id` through a.id's equality with o's, so the fold drops the condition b's row must meet."
 			},
 			{
 				file: "packages/engine/src/sql/same-row.ts",

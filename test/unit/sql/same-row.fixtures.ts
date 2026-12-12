@@ -1,6 +1,9 @@
 /**
- * What same-row.test.ts reads: a level reading `t` as `o` at `o.k = $1`, tested by an EXISTS or NOT EXISTS of one
- * shape each, the statement the fold must print of it (sql/same-row.ts), and whether it folds.
+ * What same-row.test.ts reads: a bound level reading `t` as `o` at `o.k = $1`, tested by an EXISTS or NOT EXISTS of one
+ * shape each, the statement the fold must print of it (sql/same-row.ts), and whether it folds. Every read is bound
+ * (FromSource `read`), as the fold reads a statement after the binding: whole, its conditions its level's WHERE, or
+ * (`sought`) a seek, `o` at its kind and `a` at `o`'s id and kind, its conditions its access's (sql/ast.ts
+ * readConditions).
  *
  * Every shape's test reads `t` again as `a`. A shape folds where its query reads, of `a`, only columns it equates to
  * `o`'s same ones, directly or by the value `o`'s level fixes, each of an identical equality, through derived tables
@@ -11,12 +14,15 @@ import { Array as Arr } from "effect"
 import type {
 	Expr,
 	FromItem,
+	FromSource,
 	OperandSelect,
 	Select,
 	SelectCore,
+	SeekBinding,
 	SqlStatement
 } from "#compiler/sql/ast.ts"
 import {
+	and,
 	binary,
 	call,
 	col,
@@ -28,12 +34,12 @@ import {
 	lit,
 	not,
 	notExists,
+	objectName,
 	operandSelect,
 	operandUnionAll,
 	param,
 	provedCore,
 	select,
-	table,
 	target,
 	targetAs,
 	types
@@ -52,6 +58,8 @@ export const shapes = [
 	"keyed",
 	"placeheld",
 	"listed",
+	"sought",
+	"twice",
 	"inWrite",
 	"unequated",
 	"notIdentical",
@@ -59,6 +67,7 @@ export const shapes = [
 	"fixedOnly",
 	"leftJoined",
 	"otherTable",
+	"negatedFact",
 	"counted",
 	"limited",
 	"volatile"
@@ -76,7 +85,9 @@ export const folds = (shape: Shape): boolean =>
 	shape === "nested" ||
 	shape === "keyed" ||
 	shape === "placeheld" ||
-	shape === "listed"
+	shape === "listed" ||
+	shape === "sought" ||
+	shape === "twice"
 
 export type SameRowFeature = `the ${Shape} shape`
 
@@ -90,6 +101,25 @@ const one = lit.int(1, types.integer)
 const kind = param(1, types.smallint)
 /** A placeholder only the test's target reads (`placeheld`), which no fold may drop from the statement's text. */
 const held = param(2, types.integer)
+
+/** A bound read of every row of `schema.name` as `alias`, its conditions its level's WHERE. */
+const table = (from: string, name: string, alias: string): FromSource => ({
+	kind: "read",
+	table: objectName(from, name),
+	alias,
+	access: { kind: "whole" }
+})
+
+/** A bound read of `t` as `alias` sought at `bound`, its conditions its access's. */
+const sought = (
+	alias: string,
+	bound: readonly [SeekBinding, ...Array<SeekBinding>]
+): FromSource => ({
+	kind: "read",
+	table: objectName(schema, "t"),
+	alias,
+	access: { kind: "seek", bound }
+})
 
 /** The columns of `t` whose equality is identity: every one but `f`, a float's. */
 export const identical: Identical = (_table, column) => column !== "f"
@@ -116,6 +146,21 @@ const matchOn = (alias: string): Expr => binary("~", col(alias, "x"), col("c", "
  * of patterns, `a`'s `x` matched against it (`listed`).
  */
 const leafOf = (shape: Shape, extra: ReadonlyArray<Expr>): SelectCore =>
+	shape === "sought"
+		? core(
+				[targetAs(col("a", "id"), "id")],
+				[
+					sought("a", [
+						{ column: "id", condition: eq(col("a", "id"), col("o", "id")) },
+						{ column: "k", condition: eq(col("a", "k"), kind) }
+					])
+				],
+				extra
+			)
+		: unsoughtLeafOf(shape, extra)
+
+/** `a` read whole, its conditions its level's WHERE (`leafOf`). */
+const unsoughtLeafOf = (shape: Shape, extra: ReadonlyArray<Expr>): SelectCore =>
 	core(
 		[targetAs(shape === "placeheld" ? held : col("a", "id"), "id")],
 		[
@@ -123,7 +168,10 @@ const leafOf = (shape: Shape, extra: ReadonlyArray<Expr>): SelectCore =>
 			...(shape === "listed" ? [listOf()] : [])
 		],
 		[
-			...(shape === "fixedOnly" ? [] : [eq(col("a", "id"), col("o", "id"))]),
+			...(shape === "fixedOnly"
+				? []
+				: [eq(col("a", "id"), col(shape === "negatedFact" ? "b" : "o", "id"))]),
+			...(shape === "twice" ? [eq(col("a", "id"), col("b", "id"))] : []),
 			eq(col("a", "k"), shape === "otherValue" ? param(2, types.smallint) : kind),
 			...(shape === "notIdentical" ? [eq(col("a", "f"), col("o", "f"))] : []),
 			...(shape === "keyed" || shape === "listed" ? [eq(col("a", "at"), col("o", "at"))] : []),
@@ -142,21 +190,25 @@ const conditionOn = (shape: Shape, alias: string): Expr =>
 
 /** The FROM of the level: `o`, or `o` LEFT JOINed to `p` where `o` is the step's source. */
 const levelFrom = (shape: Shape): ReadonlyArray<FromItem> =>
-	shape === "leftJoined"
-		? [
-				{
-					kind: "joins",
-					first: table(schema, "p", "p"),
-					steps: [
+	shape === "twice" || shape === "negatedFact"
+		? [table(schema, "t", "o"), table(schema, "u", "b")]
+		: shape === "sought"
+			? [sought("o", [{ column: "k", condition: eq(col("o", "k"), kind) }])]
+			: shape === "leftJoined"
+				? [
 						{
-							kind: "left",
-							source: table(schema, "t", "o"),
-							on: eq(col("p", "id"), col("o", "id"))
+							kind: "joins",
+							first: table(schema, "p", "p"),
+							steps: [
+								{
+									kind: "left",
+									source: table(schema, "t", "o"),
+									on: eq(col("p", "id"), col("o", "id"))
+								}
+							]
 						}
 					]
-				}
-			]
-		: [table(schema, "t", "o")]
+				: [table(schema, "t", "o")]
 
 /** The test's query, `a`'s leaf under the shape's wrappers. */
 const testQuery = (shape: Shape): OperandSelect => {
@@ -195,6 +247,9 @@ const testQuery = (shape: Shape): OperandSelect => {
 		case "keyed":
 		case "placeheld":
 		case "listed":
+		case "sought":
+		case "twice":
+		case "negatedFact":
 		case "inWrite":
 		case "unequated":
 		case "notIdentical":
@@ -237,10 +292,25 @@ const testOf = (shape: Shape): Expr => {
 const levelOf = (shape: Shape): Select =>
 	select(
 		provedCore("keyed", [targetAs(col("o", "id"), "id")], levelFrom(shape), [
-			eq(col("o", "k"), kind),
+			...levelKind(shape),
 			testOf(shape)
 		])
 	)
+
+/** The level's own `o.k = $1`, a conjunct of its WHERE where `o` is read whole, its access's where it is sought. */
+const levelKind = (shape: Shape): ReadonlyArray<Expr> =>
+	shape === "sought"
+		? []
+		: shape === "negatedFact"
+			? [
+					eq(col("o", "k"), kind),
+					notExists(writtenSublink, () =>
+						operandSelect(
+							core([target(one)], [table(schema, "u", "c")], [eq(col("b", "id"), col("o", "id"))])
+						)
+					)
+				]
+			: [eq(col("o", "k"), kind)]
 
 /**
  * The statement of a shape: its level; or, `inWrite`, a DELETE of `u` whose USING reads the level, a statement
@@ -262,7 +332,10 @@ export const statementOf = (shape: Shape): SqlStatement =>
 
 /** The statement the fold prints of a shape that folds (`folds`), built by hand. */
 export const foldedByHand = (shape: Shape): Select => {
-	const holds = conditionOn(shape, "o")
+	const holds =
+		shape === "twice"
+			? and([eq(col("o", "id"), col("b", "id")), conditionOn(shape, "o")])
+			: conditionOn(shape, "o")
 	/** The condition read as a WHERE reads it, NULL as false, where a NULL and a false differ (under OR or NOT). */
 	const truth: Expr = { kind: "isTrue", expr: holds }
 	const test: Expr = (() => {
@@ -295,6 +368,9 @@ export const foldedByHand = (shape: Shape): Select => {
 					operandSelect(core([targetAs(col("o", "id"), "id")], [listOf()], [matchOn("o"), holds]))
 				)
 			case "direct":
+			case "sought":
+			case "twice":
+			case "negatedFact":
 			case "wrapped":
 			case "keyed":
 			case "unequated":
@@ -312,7 +388,7 @@ export const foldedByHand = (shape: Shape): Select => {
 	})()
 	return select(
 		provedCore("keyed", [targetAs(col("o", "id"), "id")], levelFrom(shape), [
-			eq(col("o", "k"), kind),
+			...levelKind(shape),
 			test
 		])
 	)

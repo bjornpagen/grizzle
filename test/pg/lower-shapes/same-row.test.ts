@@ -12,10 +12,15 @@
  * every key, its plan with no advice in force.
  *
  * Live is keyed by (id, kind) as qti-pie keys LiveEntry by (identifier, kind), so the arm reading a column past the
- * key folds too (title~'s form).
+ * key folds too (title~'s form); and a required owner~ clause every key's owner matches tests each key by allFails'
+ * matchAll arm, a NOT EXISTS of the key's entry whose clause is matched by no row of textMatches' owner rule, which
+ * reads the key's entry again at its id and kind, then its Owner at the entry's `owner` (qti-pie PATTERN-F-2's car P:
+ * 259 scans of LiveEntry a page). The binding states each of those reads' correlation in its seek, and the second only
+ * through a derived table's output, so only a fold of the bound statement, by the classes of its equalities, sees each
+ * as the walked row.
  *
- * Oracle: the window holds the one key no clause fails, and no node of its plan reads a stored relation once for each
- * key: the walk alone reads Live.
+ * Oracle: the window holds the one key no clause fails, and no node of its plan reads Live once for each key: the walk
+ * alone reads it.
  *
  * Features: every table in each pg_class state.
  */
@@ -44,15 +49,15 @@ export const aFilterOfAPagesOwnRowReadsNoRelationPerKey = property.exhaust(finit
 			Effect.flatMap(stored, (clone) => runSameRow(clone.value.installed, clone, drawn, c)),
 	oracle: {
 		kind: "universal",
-		name: "the one key no clause fails; no read of Live per key"
+		name: "the one key no clause fails; no read of Live per key but the walk"
 	},
-	box: "3,000 keys of one kind, one clause only the last passes, in each pg_class state",
+	box: "3,000 keys of one kind, one clause only the last passes and an owner~ clause every key's owner matches, in each pg_class state",
 	kept: [],
 	kills: [
 		{
-			file: "packages/engine/src/sql/bind.ts",
-			original: "\tconst folded = sameRowFolded(once, identicalIn(catalog), keyedIn(catalog))\n",
-			replacement: "\tconst folded = once\n",
+			file: "packages/engine/src/sql/same-row.ts",
+			original: "\tconst statement = sameRowFolded(bound.statement, identical, keyed)\n",
+			replacement: "\tconst statement = bound.statement\n",
 			why: "No test of a level's own row folded: each key's filter reads Live again at its key, twice, a subplan a key."
 		},
 		{
@@ -61,6 +66,19 @@ export const aFilterOfAPagesOwnRowReadsNoRelationPerKey = property.exhaust(finit
 				"\t\tcatalog.table(table)?.keys.some((key) => key.every((c) => columns.has(c))) === true\n",
 			replacement: "\t\tfalse\n",
 			why: "A unique key the test's equalities hold ignored: the creation arm, which reads a column past the key, reads Live again at each key."
+		},
+		{
+			file: "packages/engine/src/sql/same-row.ts",
+			original: "\t\t\t\t\tfolding.equal(a, other, { table: o.alias, column: driven })\n",
+			replacement: "\t\t\t\t\tother.table === o.alias && other.column === driven\n",
+			why: "A leaf equated to the walked row only through a derived table's output taken for another row: the owner arm's entry, read at the matched clause's key, reads Live again at each key."
+		},
+		{
+			file: "packages/engine/src/sql/same-row.ts",
+			original: '\tconst folded = foldedLeaf(core, folding, "exact")\n',
+			replacement:
+				'\tconst folded = core.among.length < 0 ? foldedLeaf(core, folding, "exact") : undefined\n',
+			why: "A leaf keyed at the walked row folded only under a test read for existence: the owner arm's entry, beneath its clause's derived rows, reads Live again at each key."
 		}
 	]
 })

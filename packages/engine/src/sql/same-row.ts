@@ -1,3 +1,4 @@
+import { defect } from "@bjornpagen/grizzle-text/base/invariant"
 import { isNonEmpty, mapNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
 import {
 	type Expr,
@@ -8,12 +9,22 @@ import {
 	type OperandSelect,
 	type SelectCore,
 	overRowsOf,
+	readConditions,
 	returnsSet,
+	selectColumns,
 	type SetOperand,
 	type SqlStatement,
 	statedSourceAlias
 } from "#compiler/sql/ast.ts"
-import { and, exprText, not, rewrittenInside } from "#compiler/sql/build.ts"
+import { and, exprText, not, rewrittenInside, targetAs } from "#compiler/sql/build.ts"
+import type {
+	JoinedMember,
+	JoinMember,
+	PlanItem,
+	PlanLevel,
+	PlanName,
+	ReadPlan
+} from "#compiler/sql/plan.ts"
 import {
 	holdsPlaceholder,
 	holdsVolatile,
@@ -48,6 +59,13 @@ import {
  * derived tables of no condition, is its WHERE itself, `EXISTS (SELECT … WHERE w)` being `w` (`collapsed`), so no
  * subplan is run for it at all.
  *
+ * The fold reads the bound statement (sql/bind.ts bindStatement, `sameRowBound`), the one PostgreSQL is sent, after
+ * every rewrite of the binding: every read is a bound `read`, its conditions its access's bindings and its level's
+ * WHERE alike (sql/ast.ts readConditions), so a leaf the binding sought at `o`'s columns (`a.c = o.c` moved into its
+ * seek, the correlation a logical leaf states only through its reader's restriction) is folded as one that states it,
+ * and no later pass binds the folded read again. Its plan keeps the statement's (`sameRowBound`): the folded read's
+ * item, and each level of a query the fold deleted, gone, and the driver's index read needing what it reads now.
+ *
  * Each level is folded after the levels inside it (a Transform's core hook runs on its core's rebuilt children), so a
  * read correlated to a read that is itself folded is folded at the outer level next, its references renamed by then.
  * The pass changes no result: every rewrite is the equivalence above, under the level's own WHERE.
@@ -65,6 +83,24 @@ interface Driver {
 	readonly alias: string
 	readonly table: NameKey
 	readonly fixed: ReadonlyMap<string, string>
+	/** The column of the driver that holds a column of `T`'s, where one does (a stored read's every column). */
+	readonly column: (column: string) => string | undefined
+	/**
+	 * The column of the driver a fold reads a column of `T`'s at: the one that holds it, or, of a derived table's row
+	 * (DerivedDriver), an output the fold adds for it (`added`).
+	 */
+	readonly expose: (column: string) => string
+}
+
+/**
+ * A derived table every row of which is one row of a stored table (`derivedDriver`): its query one core reading the
+ * table alone (`inner`), of no grouping, DISTINCT, aggregate or window, under clauses that keep or drop its rows (an
+ * ORDER BY, a LIMIT, an OFFSET, a fence), its outputs the columns it delivers, and the outputs a fold adds to it.
+ */
+interface DerivedDriver {
+	readonly source: Extract<FromSource, { readonly kind: "derived" }>
+	readonly inner: string
+	readonly added: Map<string, string>
 }
 
 /**
@@ -85,6 +121,308 @@ interface Folding {
 	readonly drivers: ReadonlyArray<Driver>
 	readonly identical: Identical
 	readonly keyed: Keyed
+	readonly equal: Equal
+}
+
+/** A qualified column of a bound statement. */
+interface Column {
+	readonly table: string
+	readonly column: string
+}
+
+/**
+ * Whether two columns hold one value in every row of the level that declares the source `at` (`equalities`): the
+ * classes of the equalities its level and the levels around it state.
+ */
+type Equal = (at: string, a: Column, b: Column) => boolean
+
+/** The key of a column in a class (Equal): its alias and its name, each alias minted once a statement. */
+const columnKey = (c: Column): string => `${c.table}.${c.column}`
+
+/**
+ * The cores directly beneath a core: each core its expressions, its FROM's derived tables and set operations hold,
+ * not the cores beneath those.
+ */
+class ChildCores extends Transform {
+	readonly found: Array<SelectCore> = []
+
+	constructor() {
+		super(identityHooks)
+	}
+
+	override core(c: SelectCore): SelectCore {
+		this.found.push(c)
+		return c
+	}
+}
+
+/** A union-find of columns (Equal), each level's its enclosing level's and its own equalities. */
+class Classes {
+	readonly #parent: Map<string, string>
+
+	constructor(outer: Classes | undefined, pairs: ReadonlyArray<readonly [string, string]>) {
+		this.#parent = new Map(outer === undefined ? [] : outer.#parent)
+		for (const [a, b] of pairs) {
+			this.union(a, b)
+		}
+	}
+
+	find(k: string): string {
+		const p = this.#parent.get(k)
+		if (p === undefined || p === k) {
+			return k
+		}
+		const root = this.find(p)
+		this.#parent.set(k, root)
+		return root
+	}
+
+	union(a: string, b: string): void {
+		const ra = this.find(a)
+		const rb = this.find(b)
+		if (ra !== rb) {
+			this.#parent.set(ra, rb)
+		}
+	}
+
+	/** Every column of `k`'s class. */
+	classOf(k: string): ReadonlyArray<string> {
+		const root = this.find(k)
+		return [...this.#parent.keys(), k].filter((c) => this.find(c) === root)
+	}
+}
+
+/**
+ * The classes of a bound statement's equalities of identity at each source it declares (Equal). Every alias of a bound
+ * statement is minted once (sql/naming.ts AdviceScope), so a column `x.c` names one column of one source wherever it is
+ * read, and is read only beneath the level that declares `x`. An equality `u = v` a level states of the rows it keeps
+ * (a conjunct of its WHERE, an inner join's ON, an inner read's condition, an inner probe's binding or filter) holds of
+ * each of them; each expression beneath that level is read of a row it keeps or decides that row's fate under the same
+ * AND (its WHERE's other conjuncts, a sub-query, a lateral source joined there, an inner step's ON, a target), so `u`
+ * may stand for `v` anywhere beneath it: the level's classes are its enclosing level's joined by its own equalities,
+ * never another level's. A derived table an inner place of the level reads delivers its core's target at an output, and
+ * an inner probe its read column at each `as`: each output stands for every column of its target's class in the
+ * derived table's own classes, since each row it delivers is one that core keeps. A source of a LEFT JOIN step, whose
+ * row may be absent, states nothing.
+ */
+const equalities = (statement: SqlStatement, identical: Identical): Equal => {
+	const sources = new Map<string, FromSource>()
+	transformStatement(statement, {
+		...identityHooks,
+		fromSource: (s) => {
+			const alias = statedSourceAlias(s)
+			if (alias !== undefined) {
+				sources.set(alias, s)
+			}
+			if (s.kind === "probe") {
+				sources.set(s.inner, {
+					kind: "read",
+					table: s.table,
+					alias: s.inner,
+					access: { kind: "whole" }
+				})
+			}
+			return s
+		}
+	})
+	/** Whether a column's equality is identity: a stored read's by its table, a derived output's or a probe's by what it is. */
+	const identity = (c: Column, depth: number): boolean => {
+		const source = sources.get(c.table)
+		if (source === undefined || depth > sources.size) {
+			return false
+		}
+		switch (source.kind) {
+			case "read":
+				return identical(nameKey(source.table), c.column)
+			case "probe": {
+				const read = source.columns.find((d) => d.as === c.column)?.read
+				return read !== undefined && identical(nameKey(source.table), read)
+			}
+			case "derived": {
+				const target = outputOf(source, c.column)
+				const at = target === undefined ? undefined : qualifiedColumn(target)
+				return at !== undefined && identity(at, depth + 1)
+			}
+			case "table":
+			case "view":
+			case "cte":
+			case "transition":
+			case "enclosing":
+			case "function":
+			case "arrays":
+			case "values":
+			case "context":
+				return false
+		}
+	}
+	/** Each source's level's enclosing classes and own equalities, the classes at it built once asked (`classesAt`). */
+	const at = new Map<
+		string,
+		{
+			readonly outer: Classes | undefined
+			readonly pairs: ReadonlyArray<readonly [string, string]>
+		}
+	>()
+	const visit = (core: SelectCore, outer: Classes | undefined): Classes => {
+		const pairs: Array<readonly [string, string]> = []
+		const joined = (u: Expr, v: Expr): void => {
+			const a = qualifiedColumn(u)
+			const b = qualifiedColumn(v)
+			if (a !== undefined && b !== undefined && identity(a, 0) && identity(b, 0)) {
+				pairs.push([columnKey(a), columnKey(b)])
+			}
+		}
+		const stated = (c: Expr): void => {
+			if (c.kind === "and") {
+				for (const arg of c.args) {
+					stated(arg)
+				}
+			} else if (c.kind === "binary" && c.op === "=" && c.schema === undefined) {
+				joined(c.left, c.right)
+			}
+		}
+		for (const c of core.where) {
+			stated(c)
+		}
+		const inner = innerSources(core.from)
+		for (const item of core.from) {
+			if (item.kind === "joins") {
+				for (const step of item.steps) {
+					if (step.kind === "on") {
+						stated(step.on)
+					}
+				}
+			}
+		}
+		for (const source of inner) {
+			for (const c of readConditions(source)) {
+				stated(c)
+			}
+			if (source.kind === "probe") {
+				for (const c of source.by.columns) {
+					if (c.key.kind === "column" && c.schema === undefined) {
+						joined({ kind: "column", table: source.inner, column: c.key.column }, c.value)
+					}
+				}
+				for (const c of source.filter) {
+					stated(c)
+				}
+				for (const c of source.columns) {
+					joined(
+						{ kind: "column", table: source.alias, column: c.as },
+						{ kind: "column", table: source.inner, column: c.read }
+					)
+				}
+			}
+		}
+		const children = new ChildCores()
+		children.coreChildren(core)
+		const derivedCores = new Map<SelectCore, Extract<FromSource, { readonly kind: "derived" }>>()
+		for (const source of inner) {
+			if (source.kind === "derived") {
+				const body = coreOf(source.query)
+				if (body !== undefined) {
+					derivedCores.set(body, source)
+				}
+			}
+		}
+		for (const [child, derived] of derivedCores) {
+			if (!children.found.includes(child)) {
+				continue
+			}
+			const own = visit(child, new Classes(outer, pairs))
+			for (const name of selectColumns(derived.query)) {
+				const target = outputOf(derived, name)
+				const t = target === undefined ? undefined : qualifiedColumn(target)
+				const output = { table: derived.alias, column: name }
+				if (t !== undefined && identity(output, 0)) {
+					for (const k of own.classOf(columnKey(t))) {
+						pairs.push([columnKey(output), k])
+					}
+				}
+			}
+		}
+		const classes = new Classes(outer, pairs)
+		for (const child of children.found) {
+			if (!derivedCores.has(child)) {
+				visit(child, classes)
+			}
+		}
+		for (const item of core.from) {
+			for (const source of item.kind === "joins"
+				? [item.first, ...item.steps.map((s) => s.source)]
+				: [item]) {
+				const alias = statedSourceAlias(source)
+				if (alias !== undefined) {
+					at.set(alias, { outer, pairs })
+				}
+				if (source.kind === "probe") {
+					at.set(source.inner, { outer, pairs })
+				}
+			}
+		}
+		return classes
+	}
+	const built = new Map<string, Classes | undefined>()
+	/**
+	 * The classes at a source's level without the equalities that read the source itself: the classes a fold of the
+	 * source may read, whose equalities of its own columns it drops (a class joined through the source's column holds
+	 * only of the rows the source's equalities keep, which the fold no longer states).
+	 */
+	const classesAt = (alias: string): Classes | undefined => {
+		if (built.has(alias)) {
+			return built.get(alias)
+		}
+		const scope = at.get(alias)
+		const own = `${alias}.`
+		const classes =
+			scope === undefined
+				? undefined
+				: new Classes(
+						scope.outer,
+						scope.pairs.filter(([a, b]) => !a.startsWith(own) && !b.startsWith(own))
+					)
+		built.set(alias, classes)
+		return classes
+	}
+	topCores(statement).forEach((core) => visit(core, undefined))
+	return (alias, a, b) => {
+		const classes = classesAt(alias)
+		return classes !== undefined && classes.find(columnKey(a)) === classes.find(columnKey(b))
+	}
+}
+
+/** The cores of a statement at no core's depth: each core its statement, its CTEs and set operations hold first. */
+const topCores = (statement: SqlStatement): ReadonlyArray<SelectCore> => {
+	const top = new ChildCores()
+	top.statement(statement)
+	return top.found
+}
+
+/** A query's one core, through queries of one body: none of a set operation's. */
+const coreOf = (q: OperandSelect): SelectCore | undefined => {
+	let body: OperandSelect["body"] = q.body
+	while (body.kind === "select") {
+		body = body.body
+	}
+	return body.kind === "core" ? body : undefined
+}
+
+/**
+ * The expression a derived table delivers as its output `column`: its query's one core's target at that column's
+ * position (sql/ast.ts selectColumns), through queries of no clause but a fence, ORDER BY or OFFSET, which keep each
+ * row's values; none of a set operation's, or of a query that groups (a target of no row it reads).
+ */
+const outputOf = (
+	source: Extract<FromSource, { readonly kind: "derived" }>,
+	column: string
+): Expr | undefined => {
+	const at = selectColumns(source.query).indexOf(column)
+	const body = coreOf(source.query)
+	if (at < 0 || body === undefined || body.groupBy.length > 0 || body.having.length > 0) {
+		return undefined
+	}
+	return body.targets[at]?.expr
 }
 
 /** The sources of a FROM list whose row every row of its level has: each item, and each non-LEFT step of a chain. */
@@ -131,22 +469,130 @@ const equalitySides = (c: Expr): ReadonlyArray<readonly [Expr, Expr]> =>
 		: []
 
 /** The drivers of a core's level (Driver): each plain table its every row reads, with the columns its WHERE fixes. */
-const driversOf = (core: SelectCore): ReadonlyArray<Driver> =>
-	innerSources(core.from).flatMap((s) => {
-		if (s.kind !== "table") {
+const driversOf = (core: SelectCore, derivedOnes: Array<DerivedDriver>): ReadonlyArray<Driver> =>
+	innerSources(core.from).flatMap((s): ReadonlyArray<Driver> => {
+		if (s.kind === "derived") {
+			return derivedDriver(s, derivedOnes)
+		}
+		if (s.kind !== "read") {
 			return []
 		}
-		const fixed = new Map<string, string>()
-		for (const c of core.where) {
-			for (const [side, value] of equalitySides(c)) {
-				const column = qualifiedColumn(side)
-				if (column !== undefined && column.table === s.alias && fixedValue(value)) {
-					fixed.set(column.column, exprText(value))
-				}
+		return [
+			{
+				alias: s.alias,
+				table: nameKey(s.table),
+				fixed: fixedOf(s, core.where),
+				column: (c) => c,
+				expose: (c) => c
+			}
+		]
+	})
+
+/** The columns of a read `read` its conditions and `where` fix at a placeholder or a literal, each by its text. */
+const fixedOf = (
+	read: Extract<FromSource, { readonly kind: "read" }>,
+	where: ReadonlyArray<Expr>
+): ReadonlyMap<string, string> => {
+	const fixed = new Map<string, string>()
+	for (const c of [...readConditions(read), ...where]) {
+		for (const [side, value] of equalitySides(c)) {
+			const column = qualifiedColumn(side)
+			if (column !== undefined && column.table === read.alias && fixedValue(value)) {
+				fixed.set(column.column, exprText(value))
 			}
 		}
-		return [{ alias: s.alias, table: nameKey(s.table), fixed }]
+	}
+	return fixed
+}
+
+/**
+ * A derived table as a driver (DerivedDriver): a page's fenced walk, `(SELECT t.k, ... FROM T AS t WHERE t.f = $1
+ * ORDER BY t.k OFFSET 0) AS w`, each row of which is one row of `T`, the walk's own: its columns of `T` those its
+ * outputs deliver bare, a column a fold reads past them added as an output of its own (`expose`, then
+ * `withAddedOutputs`). None of any other derived table.
+ */
+const derivedDriver = (
+	source: Extract<FromSource, { readonly kind: "derived" }>,
+	derivedOnes: Array<DerivedDriver>
+): ReadonlyArray<Driver> => {
+	const body = coreOf(source.query)
+	const [only, ...more] = body === undefined ? [] : body.from
+	if (
+		body === undefined ||
+		only === undefined ||
+		more.length > 0 ||
+		only.kind !== "read" ||
+		body.distinct !== false ||
+		body.among.length > 0 ||
+		!rowPerRow(body)
+	) {
+		return []
+	}
+	const names = selectColumns(source.query)
+	const outputs = new Map<string, string>()
+	body.targets.forEach((t, i) => {
+		const at = qualifiedColumn(t.expr)
+		const name = names[i]
+		if (
+			at !== undefined &&
+			at.table === only.alias &&
+			name !== undefined &&
+			!outputs.has(at.column)
+		) {
+			outputs.set(at.column, name)
+		}
 	})
+	const driver: DerivedDriver = { source, inner: only.alias, added: new Map() }
+	derivedOnes.push(driver)
+	const taken = new Set(names)
+	return [
+		{
+			alias: source.alias,
+			table: nameKey(only.table),
+			fixed: fixedOf(only, body.where),
+			column: (c) => outputs.get(c) ?? driver.added.get(c),
+			expose: (c) => {
+				const had = outputs.get(c) ?? driver.added.get(c)
+				if (had !== undefined) {
+					return had
+				}
+				let name = c
+				for (let n = 1; taken.has(name); n += 1) {
+					name = `${c}_${String(n)}`
+				}
+				taken.add(name)
+				driver.added.set(c, name)
+				return name
+			}
+		}
+	]
+}
+
+/** A derived driver's query with each output a fold added (DerivedDriver `added`) delivered after its own. */
+const withAddedOutputs = (q: OperandSelect, driver: DerivedDriver): OperandSelect => {
+	const body = q.body
+	switch (body.kind) {
+		case "select":
+			return { ...q, body: withAddedOutputs(body, driver) }
+		case "core":
+			return body.distinct === false
+				? {
+						...q,
+						body: {
+							...body,
+							targets: [
+								...body.targets,
+								...[...driver.added].map(([column, name]) =>
+									targetAs({ kind: "column", table: driver.inner, column }, name)
+								)
+							]
+						}
+					}
+				: q
+		case "setOp":
+			return q
+	}
+}
 
 /** What a query reads of one alias: the columns it reads, and whether it reads the alias unqualified or declares it again. */
 interface Reads {
@@ -184,22 +630,166 @@ const readsOf = (core: SelectCore, alias: string, outer: string): Reads => {
 }
 
 /**
- * The core `core` folded onto one of `drivers` (the module header), or none where no driver's row is the one it reads:
- * one of its FROM items a plain table of a driver's, its WHERE equating every column it reads to that driver's. The
- * other items stay, each row of theirs beside the driver's one row where it stood beside the table's rows at it: a
- * per-key test of a call's list, `FROM T AS a CROSS JOIN (<the list>) AS c WHERE a.k = o.k AND a.x ~ c.pattern`, is
- * `FROM (<the list>) AS c WHERE o.x ~ c.pattern`, the key's own column tested against the list, T read no more.
+ * Where a fold may read a leaf's source (`foldedLeaf`): a FROM item; a chain's first source, its next step no LEFT JOIN,
+ * whose ON then states the level's WHERE; or a chain's inner or cross step, its ON the level's WHERE. A LEFT JOIN's
+ * source is no row of every row of the level, and a chain's first before a LEFT JOIN is the side it preserves, which
+ * no FROM-less chain states.
  */
-const foldedLeaf = (core: SelectCore, folding: Folding): SelectCore | undefined => {
+type Place =
+	| { readonly kind: "item"; readonly at: number }
+	| { readonly kind: "first" | "step"; readonly at: number; readonly step: number }
+
+/** The source at a place of `from` (Place). */
+const sourceAt = (from: ReadonlyArray<FromItem>, place: Place): FromSource | undefined => {
+	const item = from[place.at]
+	if (item === undefined) {
+		return undefined
+	}
+	if (place.kind === "item") {
+		return item.kind === "joins" ? undefined : item
+	}
+	if (item.kind !== "joins") {
+		return undefined
+	}
+	return place.kind === "first" ? item.first : item.steps[place.step]?.source
+}
+
+/** Every place of `from` a fold may read a leaf at (Place). */
+const placesOf = (from: ReadonlyArray<FromItem>): ReadonlyArray<Place> =>
+	from.flatMap((item, at): ReadonlyArray<Place> => {
+		if (item.kind !== "joins") {
+			return [{ kind: "item", at }]
+		}
+		const [next] = item.steps
+		return [
+			...(next.kind === "left" ? [] : [{ kind: "first", at, step: 0 } as const]),
+			...item.steps.flatMap((step, i) =>
+				step.kind === "left" ? [] : [{ kind: "step", at, step: i } as const]
+			)
+		]
+	})
+
+/**
+ * `from` without the source at `place`, and the conditions its removal leaves the level's WHERE: the ON of the step
+ * it stood in or that followed it, which an inner join states of the rows the level keeps as its WHERE does.
+ */
+const withoutPlace = (
+	from: ReadonlyArray<FromItem>,
+	place: Place
+): { readonly from: ReadonlyArray<FromItem>; readonly freed: ReadonlyArray<Expr> } => {
+	const item = from[place.at]
+	if (place.kind === "item" || item?.kind !== "joins") {
+		return { from: from.filter((_, i) => i !== place.at), freed: [] }
+	}
+	const steps = item.steps
+	const removed = place.kind === "first" ? 0 : place.step
+	const step = steps[removed]
+	const freed = step?.kind === "on" ? [step.on] : []
+	const first = place.kind === "first" ? step?.source : item.first
+	const rest = steps.filter((_, i) => i !== removed)
+	const replaced: FromItem | undefined =
+		first === undefined ? undefined : isNonEmpty(rest) ? { ...item, first, steps: rest } : first
+	return {
+		from: from.flatMap((it, i) =>
+			i !== place.at ? [it] : replaced === undefined ? [] : [replaced]
+		),
+		freed
+	}
+}
+
+/**
+ * A key probe of a stored table read as the read it is (FromSource `probe` `key`): `LATERAL (SELECT … FROM T AS inner
+ * WHERE inner.c = v AND … AND filter LIMIT 1) AS p(as…)` reads at most one row, so it is `T AS inner` beside the level,
+ * its bindings and filter conjuncts of the level's WHERE and each `p.as` its `inner.read`, with the same rows. None of a
+ * probe of a computed key or of any other kind.
+ */
+const probeAsRead = (
+	core: SelectCore,
+	place: Place,
+	probe: Extract<FromSource, { readonly kind: "probe" }>
+):
+	| { readonly core: SelectCore; readonly read: Extract<FromSource, { readonly kind: "read" }> }
+	| undefined => {
+	if (probe.by.kind !== "key") {
+		return undefined
+	}
+	const bindings: Array<Expr> = []
+	for (const c of probe.by.columns) {
+		if (c.key.kind !== "column") {
+			return undefined
+		}
+		bindings.push({
+			kind: "binary",
+			op: "=",
+			left: { kind: "column", table: probe.inner, column: c.key.column },
+			right: c.value,
+			schema: c.schema
+		})
+	}
+	const read = {
+		kind: "read",
+		table: probe.table,
+		alias: probe.inner,
+		access: { kind: "whole" }
+	} as const satisfies FromSource
+	const delivered = new Map(probe.columns.map((c) => [c.as, c.read]))
+	const asRead = new Transform({
+		...identityHooks,
+		expr: (e) =>
+			e.kind === "column" && e.table === probe.alias
+				? { ...e, table: probe.inner, column: delivered.get(e.column) ?? e.column }
+				: e
+	})
+	const from = core.from.map((item, i) => {
+		if (i !== place.at) {
+			return item
+		}
+		if (item.kind !== "joins") {
+			return read
+		}
+		return place.kind === "first"
+			? { ...item, first: read }
+			: {
+					...item,
+					steps: mapNonEmpty(item.steps, (step, j) =>
+						j === (place.kind === "step" ? place.step : -1) ? { ...step, source: read } : step
+					)
+				}
+	})
+	const renamed = asRead.core({ ...core, from })
+	return {
+		core: { ...renamed, where: [...renamed.where, ...bindings, ...probe.filter] },
+		read
+	}
+}
+
+/**
+ * The core `core` folded onto one of `drivers` (the module header), or none where no driver's row is the one it reads:
+ * a source at one of its places (Place) a read of a driver's table, or a key probe of it (`probeAsRead`), its
+ * conditions equating every column it reads to that driver's, or (`keyedOnly`, outside a test read for existence alone)
+ * a unique key of it, so its rows are exactly the driver's one. The other sources stay, each row of theirs beside the
+ * driver's one row where it stood beside the table's rows at it: a per-key test of a call's list, `FROM T AS a CROSS
+ * JOIN (<the list>) AS c WHERE a.k = o.k AND a.x ~ c.pattern`, is `FROM (<the list>) AS c WHERE o.x ~ c.pattern`, the
+ * key's own column tested against the list, T read no more.
+ */
+const foldedLeaf = (core: SelectCore, folding: Folding, reach: Reach): SelectCore | undefined => {
 	if (
 		core.among.length > 0 ||
-		!rowPerRow(core) ||
+		(reach === "existence" && !rowPerRow(core)) ||
 		[...core.where, ...core.targets.map((t) => t.expr)].some(holdsVolatile)
 	) {
 		return undefined
 	}
-	for (const only of core.from) {
-		const folded = only.kind === "table" ? foldedAt(core, only, folding) : undefined
+	for (const place of placesOf(core.from)) {
+		const source = sourceAt(core.from, place)
+		const asRead =
+			source?.kind === "read"
+				? { core, read: source }
+				: source?.kind === "probe"
+					? probeAsRead(core, place, source)
+					: undefined
+		const folded =
+			asRead === undefined ? undefined : foldedAt(asRead.core, place, asRead.read, folding, reach)
 		if (folded !== undefined) {
 			return folded
 		}
@@ -207,14 +797,58 @@ const foldedLeaf = (core: SelectCore, folding: Folding): SelectCore | undefined 
 	return undefined
 }
 
-/** `core` folded onto a driver at its FROM item `only`, a plain table (foldedLeaf): none where no driver's row is it. */
+/**
+ * Where a leaf stands: under a test read for existence alone (`existence`), whose row count no reader reads, so a read
+ * equated at every column it reads folds; or anywhere beneath its driver's level (`exact`), where only a read the
+ * equalities key folds, its rows the driver's one row exactly.
+ */
+type Reach = "existence" | "exact"
+
+/**
+ * Whether a call over rows (an aggregate's or a window's) anywhere in `core` reads `alias`: the level PostgreSQL
+ * evaluates an aggregate at is the lowest its arguments read (parse_agg.c check_agg_arguments), so a fold reading
+ * `alias`'s columns as an outer driver's would move it to the driver's level, a sum of the leaf's rows becoming one of
+ * the driver's ("aggregate functions are not allowed in FROM clause of their own query level" where it then stands in
+ * a FROM). No fold stands there.
+ */
+const aggregatesOver = (core: SelectCore, alias: string): boolean => {
+	let found = false
+	const reads = (e: Expr): boolean => {
+		let read = false
+		new Transform({
+			...identityHooks,
+			expr: (x) => {
+				read ||= x.kind === "column" && x.table === alias
+				return x
+			}
+		}).expr(e)
+		return read
+	}
+	new Transform({
+		...identityHooks,
+		expr: (x) => {
+			found ||= overRowsOf(x) !== undefined && reads(x)
+			return x
+		}
+	}).core(core)
+	return found
+}
+
+/** `core` folded onto a driver at the read `only` at `place` (foldedLeaf): none where no driver's row is it. */
 const foldedAt = (
 	core: SelectCore,
-	only: Extract<FromItem, { readonly kind: "table" }>,
-	folding: Folding
+	place: Place,
+	only: Extract<FromSource, { readonly kind: "read" }>,
+	folding: Folding,
+	reach: Reach
 ): SelectCore | undefined => {
 	const a = only.alias
 	const table = nameKey(only.table)
+	if (aggregatesOver(core, a)) {
+		return undefined
+	}
+	const without = withoutPlace(core.from, place)
+	const conditions = [...readConditions(only), ...without.freed, ...core.where]
 	for (const o of folding.drivers) {
 		if (o.table !== table || o.alias === a) {
 			continue
@@ -222,14 +856,20 @@ const foldedAt = (
 		const equated = new Set<string>()
 		const dropped = new Set<Expr>()
 		let correlated = false
-		for (const c of core.where) {
+		for (const c of conditions) {
 			for (const [side, value] of equalitySides(c)) {
 				const column = qualifiedColumn(side)
 				if (column === undefined || column.table !== a) {
 					continue
 				}
 				const other = qualifiedColumn(value)
-				if (other !== undefined && other.table === o.alias && other.column === column.column) {
+				const driven = o.column(column.column)
+				if (
+					other !== undefined &&
+					other.table !== a &&
+					driven !== undefined &&
+					folding.equal(a, other, { table: o.alias, column: driven })
+				) {
 					equated.add(column.column)
 					dropped.add(c)
 					correlated = true
@@ -246,22 +886,60 @@ const foldedAt = (
 		const same = new Set([...equated].filter((c) => folding.identical(table, c)))
 		if (
 			reads.clash ||
-			!([...reads.columns].every((c) => same.has(c)) || folding.keyed(table, same))
+			!(
+				(reach === "existence" && [...reads.columns].every((c) => same.has(c))) ||
+				folding.keyed(table, same)
+			)
 		) {
 			continue
 		}
 		const renamed = new Transform({
 			...identityHooks,
-			expr: (e) => (e.kind === "column" && e.table === a ? { ...e, table: o.alias } : e)
+			expr: (e) =>
+				e.kind === "column" && e.table === a
+					? { ...e, table: o.alias, column: o.expose(e.column) }
+					: e
 		})
-		const where = renamed.exprs(core.where.filter((c) => !dropped.has(c)))
-		const rest = { ...core, from: core.from.filter((item) => item !== only), where }
+		const where = renamed.exprs(conditions.filter((c) => !dropped.has(c)))
+		const rest = { ...core, from: without.from, where }
 		const folded = renamed.core(rest)
 		return folded.distinct !== false || folded.rows === "operand"
 			? folded
 			: { ...folded, rows: rest.from.length === 0 ? "oneRow" : "operand" }
 	}
 	return undefined
+}
+
+/**
+ * Every core beneath a level folded onto the level's drivers where the read it folds is keyed at a driver's row
+ * (`foldedLeaf`, `exact`), wherever it stands: a probe of the driver's row, a derived table's or a lateral join's read
+ * of it, a sub-query's in a target. Each such core's rows are the ones it read, so where it stands decides nothing.
+ */
+const foldedBeneath = (core: SelectCore, folding: Folding): SelectCore => {
+	/**
+	 * The cores whose query reads their columns past the core itself, an ORDER BY of the query that holds the core as
+	 * its body: a fold renames the core's columns alone, so it leaves none there.
+	 */
+	const ordered = new WeakSet<SelectCore>()
+	new Transform({
+		...identityHooks,
+		select: (q) => {
+			if (q.orderBy.length > 0 && q.body.kind === "core") {
+				ordered.add(q.body)
+			}
+			return q
+		}
+	}).coreChildren(core)
+	return new Transform({
+		...identityHooks,
+		core: (c, original) => (ordered.has(original) ? c : foldedExactly(c, folding))
+	}).coreChildren(core)
+}
+
+/** A core with each of its leaves keyed at a driver's row folded (`foldedBeneath`), until none is left. */
+const foldedExactly = (core: SelectCore, folding: Folding): SelectCore => {
+	const folded = foldedLeaf(core, folding, "exact")
+	return folded === undefined ? core : foldedExactly(folded, folding)
 }
 
 /**
@@ -335,7 +1013,7 @@ const foldedOperand = (arm: SetOperand, folding: Folding): SetOperand =>
  * through it, of no grouping, aggregate or window, its query folded in turn.
  */
 const foldedCore = (core: SelectCore, folding: Folding): SelectCore => {
-	const leaf = foldedLeaf(core, folding)
+	const leaf = foldedLeaf(core, folding, "existence")
 	if (leaf !== undefined) {
 		return leaf
 	}
@@ -459,19 +1137,45 @@ const levelTests = (e: Expr, folding: Folding, standing: Standing): Expr => {
 
 /** A level's core with each existence test of its WHERE folded onto its drivers (`levelTests`). */
 const levelFolded =
-	(identical: Identical, keyed: Keyed) =>
+	(identical: Identical, keyed: Keyed, equal: Equal) =>
 	(core: SelectCore): SelectCore => {
-		const drivers = driversOf(core)
-		if (drivers.length === 0 || core.where.length === 0) {
+		const derivedOnes: Array<DerivedDriver> = []
+		const drivers = driversOf(core, derivedOnes)
+		if (drivers.length === 0) {
 			return core
 		}
-		const folding = { drivers, identical, keyed }
+		const folding = { drivers, identical, keyed, equal }
 		const where = core.where.map((c) => levelTests(c, folding, "kept"))
-		return where.every((c, i) => c === core.where[i]) ? core : { ...core, where }
+		const folded = foldedBeneath(
+			where.every((c, i) => c === core.where[i]) ? core : { ...core, where },
+			folding
+		)
+		const grown = derivedOnes.filter((d) => d.added.size > 0)
+		if (grown.length === 0) {
+			return folded
+		}
+		const sourceOf = (source: FromSource): FromSource => {
+			const driver = grown.find((d) => d.source.alias === statedSourceAlias(source))
+			return driver === undefined || source.kind !== "derived"
+				? source
+				: { ...source, query: withAddedOutputs(source.query, driver) }
+		}
+		return {
+			...folded,
+			from: folded.from.map((item) =>
+				item.kind === "joins"
+					? {
+							...item,
+							first: sourceOf(item.first),
+							steps: mapNonEmpty(item.steps, (step) => ({ ...step, source: sourceOf(step.source) }))
+						}
+					: sourceOf(item)
+			)
+		}
 	}
 
 /**
- * A statement with every existence test of a level's own row folded (the module header), by the identity of each
+ * A bound statement with every existence test of a level's own row folded (the module header), by the identity of each
  * column's equality (`identical`) and the tables' unique keys (`keyed`).
  */
 export const sameRowFolded = <S extends SqlStatement>(
@@ -480,8 +1184,156 @@ export const sameRowFolded = <S extends SqlStatement>(
 	keyed: Keyed
 ): S =>
 	readsOnly(statement)
-		? transformStatement(statement, { ...identityHooks, core: levelFolded(identical, keyed) })
+		? transformStatement(statement, {
+				...identityHooks,
+				core: levelFolded(identical, keyed, equalities(statement, identical))
+			})
 		: statement
+
+/**
+ * What a statement states that its plan names (sql/plan.ts): the alias of each source it reads, a probe's inner one
+ * among them, and the columns it reads of each.
+ */
+interface Stated {
+	readonly aliases: ReadonlySet<string>
+	readonly columns: ReadonlyMap<string, ReadonlySet<string>>
+}
+
+/** What `statement` states (Stated). */
+const statedOf = (statement: SqlStatement): Stated => {
+	const aliases = new Set<string>()
+	const columns = new Map<string, Set<string>>()
+	transformStatement(statement, {
+		...identityHooks,
+		expr: (e) => {
+			if (e.kind === "column" && e.table !== undefined) {
+				const read = columns.get(e.table) ?? new Set<string>()
+				read.add(e.column)
+				columns.set(e.table, read)
+			}
+			return e
+		},
+		fromSource: (s) => {
+			const alias = statedSourceAlias(s)
+			if (alias !== undefined) {
+				aliases.add(alias)
+			}
+			if (s.kind === "probe") {
+				aliases.add(s.inner)
+			}
+			return s
+		}
+	})
+	return { aliases, columns }
+}
+
+/**
+ * A bound statement and its plan (sql/bind.ts BoundStatement) with every existence test of a level's own row folded
+ * (`sameRowFolded`), on the statement PostgreSQL is sent, after every rewrite of the binding, so no later pass reads
+ * the folded relation again; and its plan kept the statement's: each item of a read the fold deleted, and each level
+ * of a query it deleted, gone from it (a level left of no item gone with them), and each driver's index read needing
+ * the columns the fold reads of its row now (PlanScan `needs`), so the advice names exactly the reads the statement
+ * makes and an index-only scan is asked only of an index that stores what the read reads.
+ */
+export const sameRowBound = <S extends SqlStatement, I>(
+	bound: { readonly statement: S; readonly plan: ReadPlan<I> },
+	identical: Identical,
+	keyed: Keyed
+): { readonly statement: S; readonly plan: ReadPlan<I> } => {
+	const statement = sameRowFolded(bound.statement, identical, keyed)
+	if (statement === bound.statement) {
+		return bound
+	}
+	const was = statedOf(bound.statement)
+	const is = statedOf(statement)
+	const gone = new Set([...was.aliases].filter((a) => !is.aliases.has(a)))
+	const needs = (alias: string, had: ReadonlyArray<string>): ReadonlyArray<string> => {
+		const now = [...(is.columns.get(alias) ?? [])].filter(
+			(c) => !(was.columns.get(alias)?.has(c) ?? false) && !had.includes(c)
+		)
+		return now.length === 0 ? had : [...had, ...now.sort()]
+	}
+	const item = (i: PlanItem<I>): PlanItem<I> | undefined => {
+		if (gone.has(i.alias)) {
+			return undefined
+		}
+		const scan = i.scan
+		switch (scan.kind) {
+			case "index":
+			case "bitmap": {
+				const grown = needs(i.alias, scan.needs)
+				return grown === scan.needs ? i : { ...i, scan: { ...scan, needs: grown } }
+			}
+			case "seq":
+			case "tid":
+			case "rows":
+			case "produced":
+			case "catalog":
+			case "input":
+				return i
+		}
+	}
+	const joinedKept = (j: JoinedMember<I>): ReadonlyArray<JoinedMember<I>> => {
+		if (j.join === "memoize") {
+			const kept = item(j.member.item)
+			return kept === undefined ? [] : [{ member: { kind: "item", item: kept }, join: "memoize" }]
+		}
+		const kept = member(j.member)
+		return kept === undefined ? [] : [{ member: kept, join: j.join }]
+	}
+	/** A join member, its deleted reads gone: none where none is left, its one member where one is, first joined first. */
+	const member = (m: JoinMember<I>): JoinMember<I> | undefined => {
+		if (m.kind === "item") {
+			const kept = item(m.item)
+			return kept === undefined ? undefined : kept === m.item ? m : { kind: "item", item: kept }
+		}
+		const first = member(m.tree.first)
+		const joined = m.tree.joined.flatMap(joinedKept)
+		const [next, ...after] = joined
+		const head = first ?? next?.member
+		if (head === undefined) {
+			return undefined
+		}
+		const tail = first === undefined ? after : joined
+		const range = m.range.filter((a) => !gone.has(a))
+		if (!isNonEmpty(tail)) {
+			return head
+		}
+		return isNonEmpty(range)
+			? { kind: "tree", tree: { first: head, joined: tail }, range }
+			: defect("a join tree of two members or more whose range holds none")
+	}
+	const levels = bound.plan.levels.flatMap((level): ReadonlyArray<PlanLevel<I>> => {
+		if (level.name.kind === "named" && gone.has(level.name.name)) {
+			return []
+		}
+		switch (level.kind) {
+			case "joins": {
+				const problem = member(level.problem)
+				const appended = level.appended.flatMap((i) => {
+					const kept = item(i)
+					return kept === undefined ? [] : [kept]
+				})
+				return problem === undefined
+					? appended.length === 0
+						? []
+						: defect(`the level ${planNameText(level.name)} appended members of no join problem`)
+					: [{ ...level, problem, appended }]
+			}
+			case "append": {
+				const members = level.members.flatMap((i) => {
+					const kept = item(i)
+					return kept === undefined ? [] : [kept]
+				})
+				return isNonEmpty(members) ? [{ ...level, members }] : []
+			}
+		}
+	})
+	return { statement, plan: { ...bound.plan, levels } }
+}
+
+/** A level's name as a message names it. */
+const planNameText = (name: PlanName): string => (name.kind === "top" ? "top" : name.name)
 
 /**
  * Whether a statement only reads (the module header): a SELECT whose WITH holds no data-modifying statement, which
