@@ -69,8 +69,8 @@ export const aFilterOfAPagesOwnRowReadsNoRelationPerKey = property.exhaust(finit
 		},
 		{
 			file: "packages/engine/src/sql/same-row.ts",
-			original: "\t\t\t\t\tfolding.equal(a, other, { table: o.alias, column: driven })\n",
-			replacement: "\t\t\t\t\tother.table === o.alias && other.column === driven\n",
+			original: "\t\t\t\t\tfolding.equal(a, other, { table: o.alias, column: driven.name })\n",
+			replacement: "\t\t\t\t\tother.table === o.alias && other.column === driven.name\n",
 			why: "A leaf equated to the walked row only through a derived table's output taken for another row: the owner arm's entry, read at the matched clause's key, reads Live again at each key."
 		},
 		{

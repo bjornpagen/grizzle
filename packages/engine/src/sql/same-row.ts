@@ -83,14 +83,20 @@ interface Driver {
 	readonly alias: string
 	readonly table: NameKey
 	readonly fixed: ReadonlyMap<string, string>
-	/** The column of the driver that holds a column of `T`'s, where one does (a stored read's every column). */
-	readonly column: (column: string) => string | undefined
+	/** The column of the driver that holds a column of `T`'s (DriverColumn): a stored read's every column is held. */
+	readonly column: (column: string) => DriverColumn
 	/**
 	 * The column of the driver a fold reads a column of `T`'s at: the one that holds it, or, of a derived table's row
 	 * (DerivedDriver), an output the fold adds for it (`added`).
 	 */
 	readonly expose: (column: string) => string
 }
+
+/**
+ * Whether a driver holds a column of its table (Driver `column`): `held` under its name in the driver, `unheld` where
+ * no output of a derived table's delivers it yet, which no equality of a leaf can name.
+ */
+type DriverColumn = { readonly kind: "held"; readonly name: string } | { readonly kind: "unheld" }
 
 /**
  * A derived table every row of which is one row of a stored table (`derivedDriver`): its query one core reading the
@@ -156,12 +162,21 @@ class ChildCores extends Transform {
 	}
 }
 
+/**
+ * Where a level's classes stand (Classes): the statement's top, of no enclosing level, or a level nested in another,
+ * whose classes it starts from.
+ */
+type Scope = { readonly kind: "top" } | { readonly kind: "nested"; readonly outer: Classes }
+
+/** The statement's top scope (Scope). */
+const topScope: Scope = { kind: "top" }
+
 /** A union-find of columns (Equal), each level's its enclosing level's and its own equalities. */
 class Classes {
 	readonly #parent: Map<string, string>
 
-	constructor(outer: Classes | undefined, pairs: ReadonlyArray<readonly [string, string]>) {
-		this.#parent = new Map(outer === undefined ? [] : outer.#parent)
+	constructor(scope: Scope, pairs: ReadonlyArray<readonly [string, string]>) {
+		this.#parent = new Map(scope.kind === "nested" ? scope.outer.#parent : [])
 		for (const [a, b] of pairs) {
 			this.union(a, b)
 		}
@@ -259,11 +274,11 @@ const equalities = (statement: SqlStatement, identical: Identical): Equal => {
 	const at = new Map<
 		string,
 		{
-			readonly outer: Classes | undefined
+			readonly scope: Scope
 			readonly pairs: ReadonlyArray<readonly [string, string]>
 		}
 	>()
-	const visit = (core: SelectCore, outer: Classes | undefined): Classes => {
+	const visit = (core: SelectCore, scope: Scope): Classes => {
 		const pairs: Array<readonly [string, string]> = []
 		const joined = (u: Expr, v: Expr): void => {
 			const a = qualifiedColumn(u)
@@ -330,7 +345,7 @@ const equalities = (statement: SqlStatement, identical: Identical): Equal => {
 			if (!children.found.includes(child)) {
 				continue
 			}
-			const own = visit(child, new Classes(outer, pairs))
+			const own = visit(child, { kind: "nested", outer: new Classes(scope, pairs) })
 			for (const name of selectColumns(derived.query)) {
 				const target = outputOf(derived, name)
 				const t = target === undefined ? undefined : qualifiedColumn(target)
@@ -342,10 +357,10 @@ const equalities = (statement: SqlStatement, identical: Identical): Equal => {
 				}
 			}
 		}
-		const classes = new Classes(outer, pairs)
+		const classes = new Classes(scope, pairs)
 		for (const child of children.found) {
 			if (!derivedCores.has(child)) {
-				visit(child, classes)
+				visit(child, { kind: "nested", outer: classes })
 			}
 		}
 		for (const item of core.from) {
@@ -354,10 +369,10 @@ const equalities = (statement: SqlStatement, identical: Identical): Equal => {
 				: [item]) {
 				const alias = statedSourceAlias(source)
 				if (alias !== undefined) {
-					at.set(alias, { outer, pairs })
+					at.set(alias, { scope, pairs })
 				}
 				if (source.kind === "probe") {
-					at.set(source.inner, { outer, pairs })
+					at.set(source.inner, { scope, pairs })
 				}
 			}
 		}
@@ -373,19 +388,19 @@ const equalities = (statement: SqlStatement, identical: Identical): Equal => {
 		if (built.has(alias)) {
 			return built.get(alias)
 		}
-		const scope = at.get(alias)
+		const level = at.get(alias)
 		const own = `${alias}.`
 		const classes =
-			scope === undefined
+			level === undefined
 				? undefined
 				: new Classes(
-						scope.outer,
-						scope.pairs.filter(([a, b]) => !a.startsWith(own) && !b.startsWith(own))
+						level.scope,
+						level.pairs.filter(([a, b]) => !a.startsWith(own) && !b.startsWith(own))
 					)
 		built.set(alias, classes)
 		return classes
 	}
-	topCores(statement).forEach((core) => visit(core, undefined))
+	topCores(statement).forEach((core) => visit(core, topScope))
 	return (alias, a, b) => {
 		const classes = classesAt(alias)
 		return classes !== undefined && classes.find(columnKey(a)) === classes.find(columnKey(b))
@@ -482,7 +497,7 @@ const driversOf = (core: SelectCore, derivedOnes: Array<DerivedDriver>): Readonl
 				alias: s.alias,
 				table: nameKey(s.table),
 				fixed: fixedOf(s, core.where),
-				column: (c) => c,
+				column: (name) => ({ kind: "held", name }),
 				expose: (c) => c
 			}
 		]
@@ -550,7 +565,10 @@ const derivedDriver = (
 			alias: source.alias,
 			table: nameKey(only.table),
 			fixed: fixedOf(only, body.where),
-			column: (c) => outputs.get(c) ?? driver.added.get(c),
+			column: (c) => {
+				const name = outputs.get(c) ?? driver.added.get(c)
+				return name === undefined ? { kind: "unheld" } : { kind: "held", name }
+			},
 			expose: (c) => {
 				const had = outputs.get(c) ?? driver.added.get(c)
 				if (had !== undefined) {
@@ -867,8 +885,8 @@ const foldedAt = (
 				if (
 					other !== undefined &&
 					other.table !== a &&
-					driven !== undefined &&
-					folding.equal(a, other, { table: o.alias, column: driven })
+					driven.kind === "held" &&
+					folding.equal(a, other, { table: o.alias, column: driven.name })
 				) {
 					equated.add(column.column)
 					dropped.add(c)

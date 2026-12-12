@@ -148,8 +148,8 @@ export const anExistenceTestOfALevelsOwnRowIsFoldedOntoItExactlyWhereTheLawHolds
 			{
 				file: "packages/engine/src/sql/same-row.ts",
 				original:
-					"\t\t\t\t\t\tscope.pairs.filter(([a, b]) => !a.startsWith(own) && !b.startsWith(own))\n",
-				replacement: "\t\t\t\t\t\tscope.pairs\n",
+					"\t\t\t\t\t\tlevel.pairs.filter(([a, b]) => !a.startsWith(own) && !b.startsWith(own))\n",
+				replacement: "\t\t\t\t\t\tlevel.pairs\n",
 				why: "A leaf's own equalities read as classes it may fold by: `a.id = b.id` taken for `o.id = b.id` through a.id's equality with o's, so the fold drops the condition b's row must meet."
 			},
 			{
