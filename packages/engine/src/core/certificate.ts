@@ -26,12 +26,16 @@ export const arbitrating = (mode: ReadMode): boolean => mode === "probe" || mode
  * declared series lock (`series`) of a relation, one lock for the whole relation, which takes no key; or the derived
  * unit of a relation no declared unit holds (`rows`), keyed by its primary key of scalars, at the keys its sites name,
  * an advisory lock a key as a declared unit's. Such a relation is closed, so its derived unit is borrowed only as the
- * place of a referenced row whose group of referencing rows a served member reads (WrittenBy `grouped`).
+ * place of a referenced row whose group of referencing rows a served member reads (WrittenBy `grouped`); or the lock of a
+ * stored count whose groups lie in another unit than the rows it counts (`count`, ir/unit.ts DeclaredHolding
+ * `counted`), by the count's name, keyed by that unit's key, which the judge alone borrows, exclusively, in one
+ * statement at the count's stratum, ranked after every other kind (analysis/isolation/borrows.ts installationOrder).
  */
 export type BorrowLock =
 	| { readonly kind: "unit"; readonly unit: string }
 	| { readonly kind: "series"; readonly relation: string }
 	| { readonly kind: "rows"; readonly relation: string }
+	| { readonly kind: "count"; readonly relation: string }
 
 /** Whether two locks are one: one kind, of one unit or one relation. */
 export const sameLock = (a: BorrowLock, b: BorrowLock): boolean => {
@@ -40,6 +44,7 @@ export const sameLock = (a: BorrowLock, b: BorrowLock): boolean => {
 			return b.kind === "unit" && a.unit === b.unit
 		case "series":
 		case "rows":
+		case "count":
 			return b.kind === a.kind && a.relation === b.relation
 	}
 }

@@ -3,6 +3,7 @@ import {
 	appendNonEmpty,
 	concatNonEmpty,
 	extendNonEmpty,
+	flatMapNonEmpty,
 	headNonEmpty,
 	isNonEmpty,
 	mapNonEmpty,
@@ -41,7 +42,12 @@ import {
 	type StoredUpkeep,
 	type UnitForm
 } from "#compiler/analysis/theory/unit.ts"
-import type { CheckedLoss, CountedForm, DeltaForm } from "#compiler/analysis/theory/upkeep.ts"
+import {
+	type CheckedLoss,
+	type CountedForm,
+	type DeltaForm,
+	upkeepStrata
+} from "#compiler/analysis/theory/upkeep.ts"
 import { checkQuery } from "#compiler/check/index.ts"
 import { CheckSession } from "#compiler/check/session.ts"
 import { canonicalTextOf, Refusal, unwrap } from "#compiler/core/canonical.ts"
@@ -205,10 +211,11 @@ import { freshNames, NameSupply, namedQuery } from "#compiler/sql/naming.ts"
 import { printObjectName } from "#compiler/sql/print.ts"
 import { type AccessIndexRequest, type IndexKey, keyTermText } from "#compiler/sql/requests.ts"
 import { identityHooks, Transform } from "#compiler/sql/transform.ts"
+import { lockDigestBits } from "#compiler/core/certificate.ts"
 import { installedTypes } from "#compiler/sql/type-schemas.ts"
 import { writtenSublink } from "#compiler/sql/written.ts"
 import { transactionLocks } from "#compiler/write/borrow/function.ts"
-import { classOfId, lockId, lockKey } from "#compiler/write/borrow/lock.ts"
+import { classOfId, kindOfId, lockId, lockKey } from "#compiler/write/borrow/lock.ts"
 import { borrowQuery, bulkLocks, type LockTerms } from "#compiler/write/borrow/statement.ts"
 import { groupBy } from "#compiler/write/defined.ts"
 
@@ -2550,22 +2557,13 @@ export const addRules = (
 		}
 	}
 	/**
-	 * Phase A's blocks, each stored relation's upkeep, each in its stratum: 0 where the upkeep reads no stored relation,
-	 * else one past the stratum of each stored relation it reads, a holder or one it reads by reference (ir/unit.ts
-	 * StoredUnit `references`), which the theory admits before it, a level below (analysis/theory/theory.ts `stored`), so
-	 * its upkeep runs after theirs and reads their tables as this COMMIT leaves them, at the units their upkeeps' writes
-	 * changed. A definition reads only the levels below its own, so no stratum waits on itself.
+	 * Phase A's blocks, each stored relation's upkeep, each in its stratum (analysis/theory/upkeep.ts upkeepStrata), so
+	 * its upkeep runs after those of the stored relations it reads and reads their tables as this COMMIT leaves them, at
+	 * the units their upkeeps' writes changed.
 	 */
-	const stratumOf = new Map<string, number>()
+	const stratumOf = upkeepStrata(b.model.theory.upkeeps)
 	const upkept = b.model.theory.upkeeps.flatMap((u) => {
-		const below = [...u.reads.map((r) => r.relation), ...u.stored.references].flatMap(
-			(relation) => {
-				const at = stratumOf.get(relation)
-				return at === undefined ? [] : [at + 1]
-			}
-		)
-		const stratum = below.reduce((most, at) => Math.max(most, at), 0)
-		stratumOf.set(u.relation, stratum)
+		const stratum = defined(stratumOf.get(u.relation), `the stratum of ${u.relation}'s upkeep`)
 		return upkeepBlock(u).map((block) => ({ stratum, block }))
 	})
 	/**
@@ -2579,7 +2577,7 @@ export const addRules = (
 	const judgeBorrows = [
 		...new Map(
 			b.model.theory.upkeeps.flatMap((u) =>
-				u.reads.flatMap((r) => {
+				(u.stored.declared.kind === "members" ? u.reads : []).flatMap((r) => {
 					if (
 						b.model.theory.relations[r.relation]?.kind === "stored" ||
 						tableOf(r.relation) === undefined
@@ -3864,6 +3862,23 @@ export const addRules = (
 					orderBy: [asc(col("r1", "c1"))]
 				},
 				body: [
+					...passes.strata.flatMap((pass): ReadonlyArray<PlStatement> => {
+						const counts = countsAt(pass.stratum)
+						return isNonEmpty(counts)
+							? [
+									{
+										kind: "if",
+										branches: [
+											{
+												condition: eq(variable(judgeNames.lo), lit.int(pass.lo, types[partType])),
+												body: countBorrow(counts)
+											}
+										],
+										else: []
+									}
+								]
+							: []
+					}),
 					{
 						kind: "forQuery",
 						variables: [judgeNames.part],
@@ -3965,19 +3980,82 @@ export const addRules = (
 		],
 		else: []
 	}
-	const judgeBorrow = ((): ReadonlyArray<PlStatement> => {
-		if (!isNonEmpty(judgeBorrows)) {
-			return []
+	/**
+	 * The count locks each table's capture logs (core/certificate.ts BorrowLock `count`), by the table's relation, each
+	 * at the fields of its rows that hold the count's unit's key: a counted relation's rows (ir/unit.ts DeclaredHolding
+	 * `counted`) at the fields the count's rule binds to that key, and the rows of each ordinary holder of a stored
+	 * relation that reads a count, through stored relations at any depth, at its fields of that unit, so every
+	 * transaction that moves a count's group, or changes a relation over it there, borrows the count there.
+	 */
+	const countLogs = ((): ReadonlyMap<string, ReadonlyArray<CountLog>> => {
+		const upkeepNamed = new Map(b.model.theory.upkeeps.map((u) => [u.relation, u] as const))
+		const countsRead = (u: StoredUpkeep): ReadonlyArray<string> =>
+			u.reads.flatMap((r) => {
+				const v = upkeepNamed.get(r.relation)
+				return v === undefined
+					? []
+					: [...(v.stored.declared.kind === "counted" ? [v.relation] : []), ...countsRead(v)]
+			})
+		const logs = new Map<string, Map<string, CountLog>>()
+		const log = (relation: string, count: string, fields: NonEmptyReadonlyArray<string>): void => {
+			logs.getOrInsertComputed(relation, () => new Map()).set(count, { count, fields })
 		}
-		/** The kinds the judge borrows that may escalate (LockOrder `escalable`), the declared bulk units, each once. */
+		/** The ordinary holders whose rows `u`'s rows are derived from, through the stored relations it reads but the
+		 * counts, whose counted rows lie in other units. */
+		const holdersUnder = (u: StoredUpkeep): ReadonlyArray<string> =>
+			u.reads.flatMap((r) => {
+				const v = upkeepNamed.get(r.relation)
+				return v === undefined
+					? [r.relation]
+					: v.stored.declared.kind === "counted"
+						? []
+						: holdersUnder(v)
+			})
+		for (const u of b.model.theory.upkeeps) {
+			const declared = u.stored.declared
+			if (declared.kind === "counted") {
+				log(declared.counted, u.relation, headNonEmpty(u.stored.unit.holders).fields)
+			}
+			for (const count of countsRead(u)) {
+				const unit = defined(upkeepNamed.get(count), `the upkeep of count ${count}`).stored.declared.unit
+				for (const holder of holdersUnder(u)) {
+					const member = b.owned.unitOf.get(holder)
+					if (member?.unit === unit && tableOf(holder) !== undefined) {
+						log(holder, count, member.fields)
+					}
+				}
+			}
+		}
+		return new Map(
+			[...logs].map(([relation, counts]) => [
+				relation,
+				[...counts.values()].toSorted((x, y) => compareStrings(x.count, y.count))
+			])
+		)
+	})()
+	/** The kind field of each count lock (write/borrow/lock.ts kindOfId), each a count's class with no key bit. */
+	const countKind = (count: string): bigint =>
+		BigInt.asIntN(
+			64,
+			defined(lockFacts(b.order, { kind: "count", relation: count }), `the facts of count ${count}`)
+				.prefix & -(2n ** BigInt(lockDigestBits))
+		)
+	const countKinds = [...new Set([...countLogs.values()].flat().map((l) => l.count))]
+		.toSorted(compareStrings)
+		.map(countKind)
+	/** Whether any capture logs a lock id, so the judge reads the lock ids' setting and clears it. */
+	const logsLocks = isNonEmpty(judgeBorrows) || isNonEmpty(countKinds)
+	/** The kinds a borrow of `locks` may escalate (LockOrder `escalable`), each once. */
+	const escalating = (locks: ReadonlyArray<BorrowLock>): ReadonlyArray<BorrowLock> => {
 		const escalable = new Set(b.order.escalable.map(lockName))
-		const bulk = [
-			...new Map(
-				judgeBorrows
-					.filter((j) => escalable.has(lockName(j.lock)))
-					.map((j) => [lockName(j.lock), j.lock])
-			).values()
-		]
+		return [...new Map(locks.filter((l) => escalable.has(lockName(l))).map((l) => [lockName(l), l])).values()]
+	}
+	/**
+	 * One borrow statement of the judge (see `judgeBorrow`): the lock ids its captures set, read whole from the setting,
+	 * those `chosen` admits, taken by the borrow function in the order of their ids, escalating each kind of `bulk` past
+	 * its budget.
+	 */
+	const borrowed = (chosen: (id: Expr) => ReadonlyArray<Expr>, bulk: ReadonlyArray<BorrowLock>): ReadonlyArray<PlStatement> => {
 		const names = new NameSupply(freshNames)
 		const idAlias = names.relation({ kind: "internal", purpose: "a captured lock id" })
 		const taken = borrowQuery(
@@ -3997,7 +4075,7 @@ export const addRules = (
 								rows: "operand"
 							}
 						],
-						where: [],
+						where: chosen(col(idAlias, "c1")),
 						id: col(idAlias, "c1"),
 						rank: loggedRank(col(idAlias, "c1"))
 					}
@@ -4044,7 +4122,46 @@ export const addRules = (
 				)
 			}
 		]
-	})()
+	}
+	/**
+	 * The judge's opening borrow (described above): every logged id but a count's, which the judge takes at its count's
+	 * stratum (`countBorrow`).
+	 */
+	const judgeBorrow: ReadonlyArray<PlStatement> = isNonEmpty(judgeBorrows)
+		? borrowed(
+				(id) =>
+					isNonEmpty(countKinds)
+						? [notInKinds(kindOfId(id), countKinds)]
+						: [],
+				escalating(judgeBorrows.map((j) => j.lock))
+			)
+		: []
+	/**
+	 * The borrow of the count locks of a stratum's counts, `kinds`, the first statement of its run, the last locks the
+	 * transaction takes before its upkeeps there read anything: the ids every capture logged of those counts, the
+	 * captures of that stratum's counted rows among them, which earlier strata's upkeeps wrote, so every id of each count
+	 * is taken in this one statement, in the order of their ids (analysis/isolation/borrows.ts installationOrder ranks
+	 * the counts after every other kind, by stratum).
+	 */
+	const countBorrow = (counts: NonEmptyReadonlyArray<string>): ReadonlyArray<PlStatement> =>
+		borrowed(
+			(id) => [
+				{
+					kind: "equalsAny",
+					expr: kindOfId(id),
+					array: kindArray(mapNonEmpty(counts, countKind)),
+					schema: undefined
+				}
+			],
+			escalating(counts.map((relation): BorrowLock => ({ kind: "count", relation })))
+		)
+	/** The counts whose upkeeps run in `stratum` (ir/unit.ts DeclaredHolding `counted`), by name. */
+	const countsAt = (stratum: number): ReadonlyArray<string> =>
+		b.model.theory.upkeeps
+			.flatMap((u) =>
+				u.stored.declared.kind === "counted" && stratumOf.get(u.relation) === stratum ? [u.relation] : []
+			)
+			.toSorted(compareStrings)
 	/** Whether the upkeeps of `stratum` write a table the judge holds a side of, whose captures set rows inside it. */
 	const writesJudged = (stratum: number): boolean =>
 		upkept.some((x) => x.stratum === stratum && x.block.writes.length > 0)
@@ -4084,7 +4201,7 @@ export const addRules = (
 		...settingsSet([
 			armedCleared,
 			...runMark.cleared,
-			...(isNonEmpty(judgeBorrows)
+			...(logsLocks
 				? [clearedSetting(settingName(settings, judgeSuffixes.locks))]
 				: [])
 		])
@@ -4109,7 +4226,7 @@ export const addRules = (
 			judgeSecret.node,
 			...parts.map((p) => p.node),
 			...[...nettings.values()].map((n) => n.node),
-			...(isNonEmpty(judgeBorrows) ? [b.borrow] : [])
+			...(logsLocks ? [b.borrow] : [])
 		]
 	)
 	const markerNode = b.add(
@@ -4137,6 +4254,25 @@ export const addRules = (
 	const events = new Set<TransitionEvent>()
 	for (const t of tables) {
 		const j = holderOf.get(t.relation.name)
+		/** The lock key of the row under `alias` at `fields` of its relation, in order. */
+		const keysAt = (alias: string, fields: NonEmptyReadonlyArray<string>) =>
+			mapNonEmpty(fields, (field) => {
+				const f = defined(
+					t.relation.heading.find((h) => h.name === field),
+					`the lock field ${field} of ${t.relation.name}`
+				)
+				return lockKey(col(alias, f.column), f.type, b.names.codes)
+			})
+		const ids = (alias: string): ReadonlyArray<Expr> => [
+			...(j === undefined ? [] : [lockId(lockTerms(j.lock, "prefix"), j.lock.unit, keysAt(alias, j.fields))]),
+			...(countLogs.get(t.relation.name) ?? []).map((l) =>
+				lockId(
+					lockTerms({ kind: "count", relation: l.count }, "prefix"),
+					l.count,
+					keysAt(alias, l.fields)
+				)
+			)
+		]
 		addCapture(
 			b,
 			t,
@@ -4144,24 +4280,15 @@ export const addRules = (
 			marker,
 			{
 				tag: tagNumber(t),
-				locks:
-					j === undefined
-						? noLocks
-						: {
-								kind: "logged",
-								of: (alias) =>
-									lockId(
-										lockTerms(j.lock, "prefix"),
-										j.lock.unit,
-										mapNonEmpty(j.fields, (field) => {
-											const f = defined(
-												t.relation.heading.find((h) => h.name === field),
-												`the unit field ${field} of ${t.relation.name}`
-											)
-											return lockKey(col(alias, f.column), f.type, b.names.codes)
-										})
-									)
+				locks: isNonEmpty(ids("r1"))
+					? {
+							kind: "logged",
+							of: (alias) => {
+								const logged = ids(alias)
+								return isNonEmpty(logged) ? logged : defect("a logged capture's lock ids")
 							}
+						}
+					: noLocks
 			},
 			[markerNode, judgeSecret.node, ...typesOf(t.sides.map((side) => side.delta))],
 			events
@@ -4845,7 +4972,21 @@ interface CaptureOwn {
  */
 type LockLogging =
 	| { readonly kind: "none" }
-	| { readonly kind: "logged"; readonly of: (alias: string) => Expr }
+	| { readonly kind: "logged"; readonly of: (alias: string) => NonEmptyReadonlyArray<Expr> }
+
+/** A count lock a capture logs (`countLogs`): the count, by name, and the fields of the row that hold its unit's key. */
+interface CountLog {
+	readonly count: string
+	readonly fields: NonEmptyReadonlyArray<string>
+}
+
+/** The lock kinds `kinds` (write/borrow/lock.ts kindOfId) as an int8 array literal. */
+const kindArray = (kinds: NonEmptyReadonlyArray<bigint>): Expr =>
+	lit.text(`{${kinds.map(String).join(",")}}`, arrayOf("bigint"))
+
+/** That the lock kind `kind` is none of `kinds`: an id the judge's opening borrow takes, no count's. */
+const notInKinds = (kind: Expr, kinds: NonEmptyReadonlyArray<bigint>): Expr =>
+	not({ kind: "equalsAny", expr: kind, array: kindArray(kinds), schema: undefined })
 
 /** A capture that sets no lock id (LockLogging `none`). */
 const noLocks: LockLogging = { kind: "none" }
@@ -4892,8 +5033,8 @@ const logged = (
 	logging: NonEmptyReadonlyArray<JudgedSide>,
 	set: NonEmptyReadonlyArray<JudgedSide>
 ): PlStatement => {
-	/** The lock ids of the rows of `logging`'s sides, each once: a side's rows read DISTINCT, two sides' by UNION. */
-	const lockIdsOf = (lockOf: (alias: string) => Expr): Select => {
+	/** The lock ids of the rows of `logging`'s sides, each once: one side's one id read DISTINCT, more by UNION. */
+	const lockIdsOf = (locksOf: (alias: string) => NonEmptyReadonlyArray<Expr>): Select => {
 		const from = (side: JudgedSide): FromSource => ({
 			kind: "function",
 			call: call("unnest", [variable(side.delta.name)]),
@@ -4902,12 +5043,13 @@ const logged = (
 			lateral: false,
 			rows: "operand"
 		})
-		const arm = (side: JudgedSide): SetOperand =>
-			core([targetAs(lockOf("r1"), "c1")], [from(side)], [])
-		const [l0, l1, ...ls] = logging
-		return l1 === undefined
-			? select(distinctCore([targetAs(lockOf("r1"), "c1")], [from(l0)], []))
-			: select(setOperation("UNION", [arm(l0), arm(l1), ...ls.map(arm)]))
+		const pairs = flatMapNonEmpty(logging, (side) => mapNonEmpty(locksOf("r1"), (id) => ({ side, id })))
+		const arm = (p: { readonly side: JudgedSide; readonly id: Expr }): SetOperand =>
+			core([targetAs(p.id, "c1")], [from(p.side)], [])
+		const [p0, p1, ...ps] = pairs
+		return p1 === undefined
+			? select(distinctCore([targetAs(p0.id, "c1")], [from(p0.side)], []))
+			: select(setOperation("UNION", [arm(p0), arm(p1), ...ps.map(arm)]))
 	}
 	/** The statements that read the rows' lock ids into `__locks`, and their append to the lock ids' setting. */
 	const lockSet = ((): {

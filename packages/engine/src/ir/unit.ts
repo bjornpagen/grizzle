@@ -29,14 +29,8 @@ export interface StoredUnit {
 	readonly kind: "unit"
 	readonly unit: Unit
 	readonly fields: NonEmptyReadonlyArray<FieldName>
-	/**
-	 * The declared unit its rows sit under (schema/own.ts OwnedUnit), the one its every holder sits in, whose key leads
-	 * `unit`'s, and the fields of the stored relation that carry that unit's key, the first of `fields`: the judge of
-	 * every transaction that wrote a holder's rows borrows that unit exclusively at their keys before its upkeeps read
-	 * anything (physical/ddl/rules.ts judgeBorrow), so grizzle writes the stored rows at COMMIT under that borrow, and a
-	 * write that reads them borrows it shared, as it does to read its holders.
-	 */
-	readonly declared: { readonly unit: string; readonly fields: NonEmptyReadonlyArray<FieldName> }
+	/** The declared unit its rows sit under and how (DeclaredHolding). */
+	readonly declared: DeclaredHolding
 	/**
 	 * The relations of sealed units its definition reads by reference, in name order, none where it reads none
 	 * (analysis/theory/unit.ts storedUnit): each sits under a sealed unit other than `declared`, whose rows at a key never
@@ -60,3 +54,31 @@ export interface FrozenUnit {
 
 /** Where a stored derived relation's rows are kept: by the unit its admission decided, or frozen at the installation. */
 export type StoredHolding = StoredUnit | FrozenUnit
+
+/**
+ * The declared unit a stored relation's rows sit under (schema/own.ts OwnedUnit), whose key leads its unit's, and the
+ * fields of the stored relation that carry that unit's key, the first of its `fields`, and how its rows come to sit there:
+ *
+ * - `members`: every holder sits in it, so the judge of every transaction that wrote a holder's rows borrows that unit
+ *   exclusively at their keys before its upkeeps read anything (physical/ddl/rules.ts judgeBorrow), a borrow every
+ *   served write of them already holds, so grizzle writes the stored rows at COMMIT under it, and a write that reads them
+ *   borrows it shared, as it does to read its holders;
+ * - `counted`: it counts the rows of one relation, `counted`, at the unit's key, which the count's rule binds to fields
+ *   of those rows other than the ones that place them in their own unit (analysis/theory/upkeep.ts countedOf; qti-pie's
+ *   ItemFacet, each item's count of the tests' references to it), so no write of them holds the unit. Every transaction
+ *   that moves a count, or writes a holder of a stored relation above it that reads it, borrows the count's own lock
+ *   (core/certificate.ts BorrowLock `count`) exclusively at the unit's keys it touches, in one statement at the count's
+ *   stratum, the last locks it takes (physical/ddl/rules.ts).
+ */
+export type DeclaredHolding =
+	| {
+			readonly kind: "members"
+			readonly unit: string
+			readonly fields: NonEmptyReadonlyArray<FieldName>
+	  }
+	| {
+			readonly kind: "counted"
+			readonly unit: string
+			readonly fields: NonEmptyReadonlyArray<FieldName>
+			readonly counted: string
+	  }

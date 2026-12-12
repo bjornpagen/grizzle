@@ -80,6 +80,7 @@ import { foundedAt, frozenAt } from "#compiler/analysis/theory/frozen.ts"
 import { renamedColumns } from "#compiler/analysis/theory/leaves.ts"
 import {
 	type Admitted,
+	countedAdmission,
 	type HiddenUnit,
 	storedUnit,
 	type UnitFacts,
@@ -93,7 +94,12 @@ import type { FieldName } from "#compiler/core/field-name.ts"
 import { identifierOf, identity } from "#compiler/core/identity.ts"
 import { StoredRelationName } from "#compiler/core/ids.ts"
 import { compareStrings } from "#compiler/core/order.ts"
-import type { InferredQuery, InferredRule, QueryDesc } from "#compiler/ir/desc.ts"
+import {
+	type InferredQuery,
+	type InferredRule,
+	leadsWithHeading,
+	type QueryDesc
+} from "#compiler/ir/desc.ts"
 import { lineageDigests } from "#compiler/ir/digest-lineage.ts"
 import {
 	noDigests,
@@ -241,12 +247,66 @@ export const derivedHolding = (input: HoldingInput): DerivedHolding => {
 		frozenAt(owned, subject.reads)
 	)
 	if ("condition" in unit) {
-		return live({ kind: "notUnitLocal", lacks: unit })
+		const counted = unit.condition === "aggregate" ? groupCount(input) : undefined
+		return counted === undefined
+			? live({ kind: "notUnitLocal", lacks: unit })
+			: keptHolding(input, counted, input.keys, subject.query, input.analyze)
 	}
 	if (unit.kind === "hidden") {
 		return determinedHolding(input, unit)
 	}
 	return keptHolding(input, unit, input.keys, subject.query, input.analyze)
+}
+
+/**
+ * A count whose groups lie in another declared unit than the rows it counts (qti-pie's ItemFacet, each item's count of
+ * the references the live tests' versions make to it), admitted at that unit (analysis/theory/unit.ts
+ * countedAdmission), where its definition refuses unit-locality for its aggregate alone: a count of one relation's rows
+ * (analysis/theory/upkeep.ts countedOf) whose group head holds, by name and type, the heading of exactly one declared
+ * unit, the count's unit, its key the fields of the counted rows the count's rule binds to those head fields. Each row a
+ * write adds or removes then moves one group's count by one, at a key of that unit, which its own lock holds (ir/unit.ts
+ * DeclaredHolding `counted`); none where no unit's heading, or two units', are its head's, or where its unit is sealed,
+ * whose rows at a key its founding writes once (analysis/theory/frozen.ts foundedAt), as no count moved later is.
+ */
+const groupCount = (input: HoldingInput): Admitted | undefined => {
+	const shape = countedOf(input.definition, input.known, input.keys)
+	const holder = shape === undefined ? undefined : input.known.get(shape.holder)
+	if (shape === undefined || holder === undefined) {
+		return undefined
+	}
+	/** The field of the counted relation the count's rule binds to the group head field `field`, with its type. */
+	const atField = (field: string) => {
+		const h = shape.counting.head[field]
+		const bound =
+			h?.kind === "var"
+				? Object.entries(shape.counting.matches[0]?.bindings ?? {}).find(
+						([, e]) => e.kind === "var" && e.var === h.var
+					)
+				: undefined
+		return bound === undefined ? undefined : holder.fields.find((f) => f.name === bound[0])
+	}
+	const [unit, ...more] = [...input.owned.units.values()].filter(
+		(u) =>
+			!u.sealed &&
+			leadsWithHeading(
+				u.heading,
+				u.heading.map((f) => f.field),
+				(field) => (shape.groups.includes(field) ? atField(field)?.desc : undefined)
+			)
+	)
+	if (unit === undefined || more.length > 0) {
+		return undefined
+	}
+	const at = mapNonEmpty(unit.heading, (f) => defined(atField(f.field), "a counted field at the unit's key"))
+	return countedAdmission(
+		input.definition,
+		Object.freeze({
+			key: mapNonEmpty(at, (f) => f.type),
+			holders: [Object.freeze({ relation: shape.holder, fields: mapNonEmpty(at, (f) => f.name) })]
+		}),
+		{ unit: unit.name, counted: shape.holder },
+		input.known
+	)
 }
 
 /**

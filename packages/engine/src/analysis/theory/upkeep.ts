@@ -1056,3 +1056,32 @@ const countedUpkeep = (u: UpkeepInput, shape: CountedShape): StoredUpkeep => {
 		loc: u.loc
 	})
 }
+
+/**
+ * The stratum of each stored relation's upkeep at COMMIT (physical/ddl/rules.ts, the judge's phase A), by its name, of
+ * `upkeeps` in the order the theory admits them, each read before its readers: 0 where it reads no stored relation, else
+ * one past the stratum of each stored relation it reads, a holder or one it reads by reference (ir/unit.ts StoredUnit
+ * `references`), so it runs after theirs and reads their tables as the COMMIT leaves them. A definition reads only the
+ * levels below its own, so no stratum waits on itself. The judge runs its strata in this order and the lock order ranks
+ * the counts' locks by it (analysis/isolation/borrows.ts installationOrder), so every transaction takes them in one order.
+ */
+export const upkeepStrata = (
+	upkeeps: ReadonlyArray<{
+		readonly relation: string
+		readonly reads: ReadonlyArray<{ readonly relation: string }>
+		readonly stored: { readonly references: ReadonlyArray<string> }
+	}>
+): ReadonlyMap<string, number> => {
+	const stratumOf = new Map<string, number>()
+	for (const u of upkeeps) {
+		const below = [...u.reads.map((r) => r.relation), ...u.stored.references].flatMap((relation) => {
+			const at = stratumOf.get(relation)
+			return at === undefined ? [] : [at + 1]
+		})
+		stratumOf.set(
+			u.relation,
+			below.reduce((most, at) => Math.max(most, at), 0)
+		)
+	}
+	return stratumOf
+}

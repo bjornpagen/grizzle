@@ -158,7 +158,8 @@ import {
 	sealOf
 } from "#compiler/analysis/isolation/seals.ts"
 import type { Witness, WitnessOccurrence } from "#compiler/analysis/theory/query.ts"
-import type { HolderSide, Lineage } from "#compiler/analysis/theory/unit.ts"
+import type { HolderSide, Lineage, StoredUpkeep } from "#compiler/analysis/theory/unit.ts"
+import { upkeepStrata } from "#compiler/analysis/theory/upkeep.ts"
 import { canonicalTextOf } from "#compiler/core/canonical.ts"
 import type {
 	Borrow,
@@ -3624,6 +3625,8 @@ export const lockName = (lock: BorrowLock): string => {
 			return `series ${lock.relation}`
 		case "rows":
 			return `rows ${lock.relation}`
+		case "count":
+			return `count ${lock.relation}`
 	}
 }
 
@@ -4671,12 +4674,36 @@ const wholeOf = <A, B>(
  * of `upkeeps` is kept under (analysis/theory/theory.ts upkeeps), by name, which every write of one of its holders' rows
  * borrows there exclusively.
  */
-const judgeLocks = (
-	upkeeps: ReadonlyArray<{ readonly stored: { readonly declared: { readonly unit: string } } }>
-): ReadonlyArray<BorrowLock> =>
-	[...new Set(upkeeps.map((u) => u.stored.declared.unit))]
+const judgeLocks = (upkeeps: ReadonlyArray<JudgedUpkeep>): ReadonlyArray<BorrowLock> =>
+	[
+		...new Set(
+			upkeeps.flatMap((u) => (u.stored.declared.kind === "members" ? [u.stored.declared.unit] : []))
+		)
+	]
 		.toSorted(compareStrings)
 		.map((unit): BorrowLock => ({ kind: "unit", unit }))
+
+/** What the lock order reads of a stored relation's upkeep (analysis/theory/unit.ts StoredUpkeep). */
+type JudgedUpkeep = Pick<StoredUpkeep, "relation" | "reads"> & {
+	readonly stored: Pick<StoredUpkeep["stored"], "declared" | "references">
+}
+
+/**
+ * The count locks the judge borrows (core/certificate.ts BorrowLock `count`), one for each stored count whose groups lie
+ * in another unit than the rows it counts (ir/unit.ts DeclaredHolding `counted`), in the order its strata run
+ * (analysis/theory/upkeep.ts upkeepStrata), then by name: the judge takes each in one statement at its count's stratum,
+ * the last locks a transaction takes, so ranked after every other kind in that order no transaction waits on one while
+ * holding a lock ranked after it.
+ */
+const countLocks = (upkeeps: ReadonlyArray<JudgedUpkeep>): ReadonlyArray<BorrowLock> => {
+	const strata = upkeepStrata(upkeeps)
+	const stratumOf = (relation: string): number =>
+		defined(strata.get(relation), `the stratum of ${relation}'s upkeep`)
+	return upkeeps
+		.flatMap((u) => (u.stored.declared.kind === "counted" ? [u.relation] : []))
+		.toSorted((a, b) => stratumOf(a) - stratumOf(b) || compareStrings(a, b))
+		.map((relation): BorrowLock => ({ kind: "count", relation }))
+}
 
 /**
  * The classes of the lock kinds `ranked`, in their order's rank order (core/certificate.ts LockOrder `ranked`), drafted
@@ -4759,13 +4786,21 @@ export const ranksByClass = (order: LockOrder): ReadonlyArray<number> => {
  * states or finds.
  */
 export const escalableKinds = (
-	units: ReadonlyMap<string, { readonly borrows: UnitBorrows }>
-): ReadonlyArray<BorrowLock> =>
-	[...units.entries()]
-		.filter(([, u]) => u.borrows === "bulk")
-		.map(([unit]) => unit)
-		.toSorted(compareStrings)
-		.map((unit): BorrowLock => ({ kind: "unit", unit }))
+	units: ReadonlyMap<string, { readonly borrows: UnitBorrows }>,
+	upkeeps: ReadonlyArray<JudgedUpkeep>
+): ReadonlyArray<BorrowLock> => {
+	const bulk = (unit: string): boolean => units.get(unit)?.borrows === "bulk"
+	return [
+		...[...units.keys()]
+			.filter(bulk)
+			.map((unit): BorrowLock => ({ kind: "unit", unit })),
+		...upkeeps.flatMap((u): ReadonlyArray<BorrowLock> =>
+			u.stored.declared.kind === "counted" && bulk(u.stored.declared.unit)
+				? [{ kind: "count", relation: u.relation }]
+				: []
+		)
+	].toSorted((a, b) => compareStrings(lockName(a), lockName(b)))
+}
 
 /**
  * The one order every call of an installation takes its locks in (core/certificate.ts LockOrder): over `members`, every
@@ -4781,11 +4816,7 @@ export const escalableKinds = (
  */
 export const installationOrder = (
 	model: {
-		readonly theory: {
-			readonly upkeeps: ReadonlyArray<{
-				readonly stored: { readonly declared: { readonly unit: string } }
-			}>
-		}
+		readonly theory: { readonly upkeeps: ReadonlyArray<JudgedUpkeep> }
 		readonly owned: {
 			readonly units: ReadonlyMap<string, { readonly borrows: UnitBorrows }>
 			readonly statements: ReadonlyArray<StatedStatement>
@@ -4815,12 +4846,13 @@ export const installationOrder = (
 				...order,
 				...[...declared, ...derived.map((relation): BorrowLock => ({ kind: "rows", relation }))]
 					.filter((lock) => !placed.has(lockName(lock)))
-					.toSorted((a, b) => compareStrings(lockName(a), lockName(b)))
+					.toSorted((a, b) => compareStrings(lockName(a), lockName(b))),
+				...countLocks(model.theory.upkeeps)
 			]
 			return Result.map(lockClasses(history, ranked), (classes) => ({
 				ranked,
 				classes,
-				escalable: escalableKinds(model.owned.units)
+				escalable: escalableKinds(model.owned.units, model.theory.upkeeps)
 			}))
 		}
 	)

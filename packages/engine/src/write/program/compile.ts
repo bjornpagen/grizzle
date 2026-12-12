@@ -2487,7 +2487,7 @@ const compileAt = (write: PreparedWrite, locks: LockPlan): CompiledWrite => {
 	const own: LockOrder = {
 		ranked: ownOrder.value,
 		classes: unwrap(lockClasses(noHistory.locks, ownOrder.value)),
-		escalable: escalableKinds(schema.owned.units)
+		escalable: escalableKinds(schema.owned.units, [])
 	}
 	const program: CompiledWrite = {
 		locks: proof,

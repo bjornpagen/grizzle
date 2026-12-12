@@ -609,10 +609,16 @@ export const borrowFacts = (artifacts: {
 				relation,
 				place: placeIn(owned.units, member.unit, member.fields)
 			})),
-			...upkeeps.map((u) => ({
-				relation: u.relation,
-				place: placeIn(owned.units, u.stored.declared.unit, u.stored.declared.fields)
-			}))
+			...upkeeps.flatMap((u) =>
+				u.stored.declared.kind === "members"
+					? [
+							{
+								relation: u.relation,
+								place: placeIn(owned.units, u.stored.declared.unit, u.stored.declared.fields)
+							}
+						]
+					: []
+			)
 		],
 		stored: upkeeps.map((u) => ({
 			relation: u.relation,

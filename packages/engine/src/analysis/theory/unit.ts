@@ -119,7 +119,7 @@ import {
 	type TheoryRelation
 } from "#compiler/ir/law.ts"
 import { closedHandles, type ScalarType, sameScalarType } from "#compiler/ir/scalar.ts"
-import type { FrozenUnit, StoredUnit, Unit } from "#compiler/ir/unit.ts"
+import type { DeclaredHolding, FrozenUnit, StoredUnit, Unit } from "#compiler/ir/unit.ts"
 import { integerHostOf } from "#compiler/scalar/compute/literal.ts"
 import type { OwnedStatement, StatedStatement } from "#compiler/schema/own.ts"
 
@@ -2631,8 +2631,21 @@ const unitAt = (
 	if (h0 === undefined) {
 		defect("a unit's holders, one per stored relation read")
 	}
-	const held: Unit["holders"] = [h0, ...hs]
-	const unit: Unit = Object.freeze({ key, holders: held })
+	return unitWalk(query, Object.freeze({ key, holders: [h0, ...hs] }), calls, relations)
+}
+
+/**
+ * The walk of a query at `unit`, its holders' fields holding its key, where it is unit-local there, its calls read as
+ * `calls` admits them: every occurrence of a stored relation it reads and how its head delivers the unit; the first
+ * condition it lacks where it is not. Whichever fields of a holder hold the key, the walk reads them alike: its
+ * primary key's first (`unitAt`), or the fields a count's rule groups its rows at (`countedAdmission`).
+ */
+const unitWalk = (
+	query: InferredQuery,
+	unit: Unit,
+	calls: CallAdmission,
+	relations: ReadonlyMap<string, TheoryRelation>
+): UnitFound | NotLocal => {
 	const reads: Array<RelationRead> = []
 	const regions: Array<RegionRead> = []
 	const ruleUnits = new Map<InferredRule, NonEmptyReadonlyArray<string>>()
@@ -3090,7 +3103,8 @@ export const storedUnit = (
 			const fields = mapNonEmpty(delivered.places, (place, j) =>
 				statedFieldName(headNonEmpty(placeOrdered(place, holder[j])))
 			)
-			const declared = Object.freeze({
+			const declared: DeclaredHolding = Object.freeze({
+				kind: "members",
 				unit: member.unit,
 				fields: mapNonEmpty(member.fields, (_, j) =>
 					defined(fields[j], "a head field at each place of the declared unit's key")
@@ -3118,6 +3132,50 @@ export const storedUnit = (
 		}
 	}
 	defect("a stored relation's definition decided at some width from its widest to one")
+}
+
+/**
+ * A count of one relation's rows `counted` whose groups hold the key of the declared unit `declared` at fields of those
+ * rows other than the ones that place them in their own unit (analysis/derived/storage.ts groupCount), admitted at
+ * `unit`, whose one holder is `counted` at those fields: walked there as any definition is (`unitWalk`), so its aggregate
+ * groups by the unit and its head delivers the unit's key, the stored relation's `fields`; none where it does not. Its
+ * declared unit is `counted` (ir/unit.ts DeclaredHolding): no write of `counted`'s rows holds it, so the count's own
+ * lock does (physical/ddl/rules.ts).
+ */
+export const countedAdmission = (
+	definition: InferredQuery,
+	unit: Unit,
+	declared: { readonly unit: string; readonly counted: string },
+	relations: ReadonlyMap<string, TheoryRelation>
+): Admitted | undefined => {
+	const [first, ...rest] = storedReads(definition, relations, new Set())
+	if (first === undefined || rest.length > 0 || first.name !== declared.counted) {
+		return undefined
+	}
+	const found = unitWalk(definition, unit, "stored", relations)
+	if (found instanceof NotLocal) {
+		return undefined
+	}
+	const { delivered } = found
+	if (
+		delivered.kind !== "at" ||
+		!isNonEmpty(delivered.places) ||
+		new Set(delivered.places.flat()).size < delivered.places.flat().length
+	) {
+		return undefined
+	}
+	const holder = headNonEmpty(unit.holders).fields
+	const fields = mapNonEmpty(delivered.places, (place, j) =>
+		statedFieldName(headNonEmpty(placeOrdered(place, holder[j])))
+	)
+	const stored: StoredUnit = Object.freeze({
+		kind: "unit",
+		unit,
+		fields,
+		declared: Object.freeze({ kind: "counted", unit: declared.unit, fields, counted: declared.counted }),
+		references: []
+	})
+	return Object.freeze({ kind: "admitted", definition, stored, relations, found, read: [first] })
 }
 
 /**
@@ -4608,9 +4666,10 @@ const lineageOf = (found: UnitFound, read: ReadonlyArray<HolderRelation>): Linea
 
 /**
  * A stored relation's definition `definition` admitted at `stored` (Admitted), walked once where the theory reads the
- * definition anew (analysis/theory/theory.ts, its upkeep's text read live and typed): unit-local there (`unitAt`), as its
- * admission decided over the same definition (`storedUnit`), over the stored relations it reads apart from those it
- * reads by reference (`storedReads`), every one of which a unit-local definition reads.
+ * definition anew (analysis/theory/theory.ts, its upkeep's text read live and typed): walked at its stored unit's own
+ * holders (`unitWalk`), as its admission decided over the same definition (`storedUnit`, `countedAdmission`), over the
+ * stored relations it reads apart from those it reads by reference (`storedReads`), every one of which a unit-local
+ * definition reads.
  */
 export const admittedUnit = (
 	definition: InferredQuery,
@@ -4622,7 +4681,7 @@ export const admittedUnit = (
 		defect("a stored relation's definition, which reads a stored relation")
 	}
 	const read: NonEmptyReadonlyArray<HolderRelation> = [first, ...rest]
-	const found = unitAt(definition, read, stored.unit.key.length, "stored", relations)
+	const found = unitWalk(definition, stored.unit, "stored", relations)
 	if (found instanceof NotLocal) {
 		defect("a stored relation's definition unit-local at its admitted unit")
 	}
