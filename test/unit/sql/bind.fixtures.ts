@@ -4193,11 +4193,16 @@ export const barrierReaderStatement = (computed: boolean): Select => {
 }
 
 /**
- * A take of T in b's order, `ORDER BY b, a LIMIT $1`, at a comparison of its e with a sublink of the MATERIALIZED CTE
- * `rv` of S's keys at its b, `t.e > (SELECT rv.k FROM rv WHERE rv.k = t.b)`, the sublink's FROM naming the CTE by an
- * alias of its own, `rv AS y`, where `aliased`, else by its name alone.
+ * A take of T in b's order, `ORDER BY b, a LIMIT $1`, at a comparison of its e with a sublink of the CTE `rv` of S's
+ * keys, `materialized` as it says, at T's b where `correlated` (`t.e > (SELECT rv.k FROM rv WHERE rv.k = t.b)`), else at
+ * its own k's least value (`rv.k = 0`), the sublink's FROM naming the CTE by an alias of its own, `rv AS y`, where
+ * `aliased`, else by its name alone.
  */
-export const sublinkCteStatement = (aliased: boolean): Select => {
+export const sublinkCteStatement = (
+	aliased: boolean,
+	materialized: "MATERIALIZED" | "NOT MATERIALIZED",
+	correlated: boolean
+): Select => {
 	const reader = aliased ? "y" : "rv"
 	const orderBy = [asc(col("t", "b")), asc(col("t", "a"))]
 	return {
@@ -4214,7 +4219,7 @@ export const sublinkCteStatement = (aliased: boolean): Select => {
 								core(
 									[target(col(reader, "k"))],
 									[aliased ? cteRefAs("rv", "y") : cteRef("rv")],
-									[eq(col(reader, "k"), col("t", "b"))]
+									[eq(col(reader, "k"), correlated ? col("t", "b") : lit.int(0, types.integer))]
 								)
 							)
 						)
@@ -4231,7 +4236,7 @@ export const sublinkCteStatement = (aliased: boolean): Select => {
 			ctes: [
 				{
 					name: "rv",
-					materialized: "MATERIALIZED",
+					materialized,
 					query: operandSelect(core([target(col("s", "k"))], [table("app", "s", "s")], []))
 				}
 			]

@@ -6471,6 +6471,12 @@ class Binder {
 	 * first.
 	 */
 	readonly #missed = new Set<string>()
+	/**
+	 * Each read of a CTE PostgreSQL scans per row of an enclosing level at an equality (`#scannedPerRow`), by its alias,
+	 * its missed index's text, but where an anti join of its level reads it (`#anti`): a missed index at the binding's
+	 * end (`settle`).
+	 */
+	readonly #scannedCtes = new Map<Alias, string>()
 	constructor(scope: Scope, catalog: ReadCatalog, reads: BinderReads, uncast: Uncast) {
 		this.#scope = scope
 		this.#catalog = catalog
@@ -6530,13 +6536,55 @@ class Binder {
 	}
 
 	/**
+	 * A read of the CTE `name`, written `written`, in a level beside `conjuncts`: an internal compiler error, kept to the
+	 * binding's end (`#missed`, `settle`), where PostgreSQL scans the CTE (`#cteScanned`: a MATERIALIZED one, or one it
+	 * computes once) and one of `conjuncts` equates a column of it with a value an enclosing level fixes
+	 * (`enclosingIn`): the level stands in a sublink PostgreSQL runs again for each row of the level it reads, and each run
+	 * scans the CTE's rows whole from its first (src/backend/executor/nodeCtescan.c), as no index reaches a CTE's rows,
+	 * so the equality is a keyed read without an index covering its bound columns (the missed-index law,
+	 * physical/indexes/coverage.ts) wherever the read stands, kept by the read's alias (`#scannedCtes`). An anti join
+	 * PostgreSQL makes of the NOT EXISTS the read stands in (`#anti`) joins the CTE's rows once, its equality the join's
+	 * clause, and takes it back. A whole binding's reads (`#whole`) are whole by design.
+	 */
+	#scannedPerRow(
+		name: Alias,
+		alias: Alias,
+		written: string | undefined,
+		conjuncts: ReadonlyArray<Expr>,
+		here: Env
+	): void {
+		if (this.#whole || written === undefined || !this.#cteScanned(name)) {
+			return
+		}
+		const enclosing = enclosingIn(here)
+		const own = (e: Expr): boolean =>
+			e.kind === "column" && e.table === written
+		const fixed = (e: Expr): boolean =>
+			!qualifiersOf(e).has(written) && !volatile(e) && [...freeQualifiersOf(e)].every(enclosing) &&
+			freeQualifiersOf(e).size > 0
+		const missed = conjuncts.find(
+			(c) =>
+				c.kind === "binary" &&
+				c.op === "=" &&
+				((own(c.left) && fixed(c.right)) || (own(c.right) && fixed(c.left)))
+		)
+		if (missed !== undefined) {
+			this.#scannedCtes.set(
+				alias,
+				`a read of the CTE ${name} as ${written} per row of an enclosing level beside ${printExpr(missed)}, an equality of its columns with a value that level fixes, which no index of the CTE's rows reaches: a missed index`
+			)
+		}
+	}
+
+	/**
 	 * The binding's end: an internal compiler error naming every missed index it met (`#missed`), each a keyed read
 	 * without an index covering its bound columns (the missed-index law, physical/indexes/coverage.ts); nothing where it
 	 * met none.
 	 */
 	settle(): void {
-		if (this.#missed.size > 0) {
-			defect([...this.#missed].join("; and "))
+		const missed = [...this.#missed, ...this.#scannedCtes.values()]
+		if (missed.length > 0) {
+			defect(missed.join("; and "))
 		}
 	}
 
@@ -7489,6 +7537,7 @@ class Binder {
 			![...namedBy((t) => t.fromItems(body.from)).keys()].some((a) => seen.has(a))
 		) {
 			antis.push({ item, on: conjunctsOf(body.where) })
+			this.#scannedCtes.delete(item.alias)
 		}
 		return { ...c, query: rewrittenInside(c.query, () => bound.query) }
 	}
@@ -7562,12 +7611,14 @@ class Binder {
 				)
 			case "cte": {
 				const name = here.ctes.get(source.name)
-				return name === undefined
-					? defect(`a CTE ${source.name} a WITH in reach binds`)
-					: (this.#cteScanned(name) ? produced : rows)(
-							{ ...source, name, alias: { kind: "as", alias } },
-							"set"
-						)
+				if (name === undefined) {
+					return defect(`a CTE ${source.name} a WITH in reach binds`)
+				}
+				this.#scannedPerRow(name, alias, writtenAlias, [...where, ...onConjuncts(entry)], here)
+				return (this.#cteScanned(name) ? produced : rows)(
+					{ ...source, name, alias: { kind: "as", alias } },
+					"set"
+				)
 			}
 			case "probe":
 				return this.statedProbe(source, here, alias, step())
@@ -7578,6 +7629,7 @@ class Binder {
 				const name =
 					here.ctes.get(source.name) ??
 					defect(`a CTE ${source.name} an enclosing statement's WITH in reach binds`)
+				this.#scannedPerRow(name, alias, writtenAlias, [...where, ...onConjuncts(entry)], here)
 				return (this.#cteScanned(name) ? produced : rows)({ ...source, name, alias }, "nestedLoop")
 			}
 			case "transition":

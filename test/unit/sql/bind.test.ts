@@ -2195,7 +2195,8 @@ export const aWorldReadersQualOverAViewColumnUnderALeakyFunctionStaysAboveTheBar
 
 /**
  * A sublink binds every FROM item it reads by the name the item is written under (sql/bind.ts walkedFacts, writtenOf),
- * an unaliased CTE read by its CTE's name, so its conjunct's free qualifiers are its level's alone however the read is
+ * an unaliased CTE read by its CTE's name (NOT MATERIALIZED, which PostgreSQL may inline at the read: a MATERIALIZED one
+ * read so is a missed index, aReadOfAComputedCtePerRowAtAnEqualityIsAMissedIndex), so its conjunct's free qualifiers are its level's alone however the read is
  * spelled: a take of T at a comparison with a sublink of a CTE at its b is planned the same whether the sublink names
  * the CTE by an alias or by its name.
  */
@@ -2208,8 +2209,13 @@ export const aSublinksCteReadIsBoundByItsWrittenNameHoweverItIsSpelled = propert
 			Effect.sync(() => {
 				c.note(aliased ? "the CTE read under an alias" : "the CTE read by its name")
 				const plan = (spelled: boolean) =>
-					bindSelect(sublinkCteStatement(spelled), new AdviceScope(), catalog).plan
-				assert.deepEqual(plan(aliased), plan(true), printStatement(sublinkCteStatement(aliased)))
+					bindSelect(sublinkCteStatement(spelled, "NOT MATERIALIZED", true), new AdviceScope(), catalog)
+						.plan
+				assert.deepEqual(
+					plan(aliased),
+					plan(true),
+					printStatement(sublinkCteStatement(aliased, "NOT MATERIALIZED", true))
+				)
 			}),
 		oracle: {
 			kind: "universal",
@@ -2224,6 +2230,58 @@ export const aSublinksCteReadIsBoundByItsWrittenNameHoweverItIsSpelled = propert
 				replacement:
 					'\t\t\tconst written = item.kind === "joins" || (item.kind === "cte" && item.alias.kind === "own") ? undefined : writtenOf(item)\n',
 				why: "An unaliased CTE read binds no name in its sublink, so the comparison reads the CTE as a free qualifier: it is no filter of T's walk alone, and the take walks T's (b, a) index past every row the comparison rejects, where the same take spelled with an alias is read in no order."
+			}
+		]
+	}
+)
+
+/**
+ * A read of a CTE PostgreSQL computes once (MATERIALIZED), in a sublink run again for each row of the level around it, at
+ * an equality of the CTE's column with that row's value, is a missed index, the internal compiler error of its binding
+ * (sql/bind.ts `#scannedPerRow`): each run scans the CTE's rows whole from its first, no index reaching them, as qti-pie's
+ * Timeback filters read LiveEntry's shared projection for each key (lower/optimize/cte-policy rule 3a). A NOT
+ * MATERIALIZED CTE, which PostgreSQL may inline at the read and move the equality into, and a read at a value of no
+ * enclosing level's, which the sublink computes once, are none.
+ *
+ * Its budget is the runner's: an exhaustive property over its four cases.
+ */
+export const aReadOfAComputedCtePerRowAtAnEqualityIsAMissedIndex = property.exhaust(
+	finite((source) => [source.draw(boolean), source.draw(boolean)] as const),
+	{
+		needs: {},
+		situations: ["refused", "bound"],
+		check: (_, c: Case<"refused" | "bound">) => ([materialized, correlated]) =>
+			Effect.sync(() => {
+				const statement = sublinkCteStatement(
+					true,
+					materialized ? "MATERIALIZED" : "NOT MATERIALIZED",
+					correlated
+				)
+				const bind = () => bindSelect(statement, new AdviceScope(), catalog)
+				if (materialized && correlated) {
+					assert.throws(
+						bind,
+						(e) => Str.includes("which no index of the CTE's rows reaches: a missed index")(String(e)),
+						`${printStatement(statement)}: a MATERIALIZED CTE read per row at an equality is refused`
+					)
+					c.note("refused")
+					return
+				}
+				bind()
+				c.note("bound")
+			}),
+		oracle: {
+			kind: "specification",
+			name: "a keyed read without an index covering its bound columns is an internal compiler error"
+		},
+		box: "a sublink of the CTE rv, MATERIALIZED or not, at T's b or at a literal",
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/sql/bind.ts",
+				original: "\t\tif (this.#whole || written === undefined || !this.#cteScanned(name)) {\n",
+				replacement: "\t\tif (true) {\n",
+				why: "A MATERIALIZED CTE read per row of an enclosing level at an equality binds silently: each run of the sublink scans the CTE's rows whole, a missed index no compile refuses."
 			}
 		]
 	}
