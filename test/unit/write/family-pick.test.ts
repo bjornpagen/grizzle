@@ -25,9 +25,9 @@ import type { Reached } from "@bjornpagen/testing/features"
 import { finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter } from "effect"
-import { noAdvice } from "#compiler/sql/advice.ts"
 import { transactionLocks } from "#compiler/write/borrow/function.ts"
 import { projectWrite, servableWrite } from "#compiler/write/program/served.ts"
+import { offlineAdvice, offlineFence } from "#test/support/offline-flight.ts"
 import {
 	bindingInKeyOrder,
 	compiledInOrder,
@@ -51,15 +51,17 @@ export const aMemberOfSeveralFamiliesIsLaidOutAndNamedTheSameWhateverOrderTheLaw
 			Effect.sync(() => {
 				const own = projectWrite(
 					servableWrite(compiledInOrder(drawn.shape, stated)),
-					noAdvice,
+					offlineAdvice,
 					transactionLocks,
-					"advised"
+					"advised",
+					offlineFence
 				)
 				const ordered = projectWrite(
 					servableWrite(compiledInOrder(drawn.shape, drawn.order)),
-					noAdvice,
+					offlineAdvice,
 					transactionLocks,
-					"advised"
+					"advised",
+					offlineFence
 				)
 				const order = Formatter.format(Arr.map(drawn.order, (f) => `${f.id.owner}.${f.id.count}`))
 				assert.deepEqual(

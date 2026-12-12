@@ -342,18 +342,24 @@ const clockText = (clock: FrameClock): string => {
 }
 
 /**
- * A Db's transaction: framed as a transaction is, begun by the Db's prologue (see the header), and planned under
- * `advice`, the joined advice of every statement and unit the transaction may send (engine sql/advice.ts), which its
- * prologue sets for the transaction before any of them is planned, so every plan and replan of each is made under it;
- * its prologue states `clock` for the installation's clock.
+ * A Db's transaction before the advice it is planned under: framed as a transaction is, begun by the Db's prologue (see
+ * the header), its prologue stating `clock` for the installation's clock. A change's is this until its call's
+ * transport is measured, which decides its advice (engine runtime/write/flight.ts WriteAdvice, apply/run.ts
+ * fittedMeasured).
  */
-export type Frame = Transaction & {
+export type UnadvisedFrame = Transaction & {
 	readonly prologue: Prologue
 	readonly counts: FrameCounts
 	readonly immediate: Immediate
-	readonly advice: Advice
 	readonly clock: FrameClock
 }
+
+/**
+ * A Db's transaction (UnadvisedFrame), planned under `advice`, the joined advice of every statement and unit the transaction
+ * may send (engine sql/advice.ts), which its prologue sets for the transaction before any of them is planned, so every
+ * plan and replan of each is made under it.
+ */
+export type Frame = UnadvisedFrame & { readonly advice: Advice }
 
 /** A Db's read frame (readFrame): READ ONLY, its flight one statement (FramedStatements). */
 export type ReadFrame = Extract<Frame, { readonly access: "readOnly" }>
@@ -2059,13 +2065,18 @@ export const readFrame = (prologue: Prologue, advice: Advice): ReadFrame => ({
  * prologue stating the transaction's own clock (a moved Db's change states its call's, db/context.ts dbChangeFrame).
  */
 export const writeFrame = (prologue: Prologue, immediate: Immediate, advice: Advice): Frame => ({
+	...unadvisedWrite(prologue, immediate),
+	advice
+})
+
+/** A Db's write before its advice (writeFrame, UnadvisedFrame). */
+export const unadvisedWrite = (prologue: Prologue, immediate: Immediate): UnadvisedFrame => ({
 	access: "readWrite",
 	snapshot: "statement",
 	end: "COMMIT",
 	prologue,
 	counts: noCounts,
 	immediate,
-	advice,
 	clock: transactionFrameClock
 })
 

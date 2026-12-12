@@ -8,18 +8,12 @@ import type { Case } from "@bjornpagen/testing/property"
 import type { Source } from "@bjornpagen/testing/source"
 import { Array as Arr, Effect, Formatter, Option } from "effect"
 import { collectInputs } from "#adapter/apply/collect.ts"
-import { bindFrame } from "#adapter/wire/batch.ts"
 import { factRecords } from "#compiler/codec/facts.ts"
 import { scalarCodec } from "#compiler/codec/scalar.ts"
 import type { EncodingFailure } from "#compiler/core/errors.ts"
 import { hasProperties } from "#compiler/core/record.ts"
 import { columnKey, fieldColumnKey } from "#compiler/ir/law.ts"
-import {
-	callerParams,
-	type FactsBound,
-	type LiteralBound,
-	type MessageBound
-} from "#compiler/ir/products.ts"
+import { callerParams, type FactsBound } from "#compiler/ir/products.ts"
 import { strataAt } from "#compiler/ir/stratum.ts"
 import { Num } from "#compiler/public/compute.ts"
 import { drawn, generated, natural, int4 } from "#compiler/public/fields.ts"
@@ -27,7 +21,6 @@ import { fin, mutable, on, ordered, relation, schema, tree, unit } from "#compil
 import { prepareBinding } from "#compiler/runtime/write/binding.ts"
 import type { Cells } from "#compiler/runtime/write/cells.ts"
 import { type Normalization, normalizeChangeSet } from "#compiler/runtime/write/normalize.ts"
-import { inForce } from "#compiler/runtime/write/transport.ts"
 import { CompilePatterns } from "#compiler/scalar/regex/patterns.ts"
 import { changeSetOver as ChangeSet, type ChangeSetValue } from "#compiler/write/changeset/value.ts"
 import type { EnumeratedInput, MemberSlot } from "#compiler/write/frontend/compile.ts"
@@ -213,7 +206,7 @@ const slotsOf = (
 
 /** A normalization's result, its failure a codec's: no case here is past the message bound. */
 const withinBounds = (
-	result: Engine.Result<Normalization, EncodingFailure | LiteralBound | MessageBound | FactsBound>
+	result: Engine.Result<Normalization, EncodingFailure | FactsBound>
 ): Engine.Result<Normalization, EncodingFailure> => {
 	if (result.ok) {
 		return result
@@ -249,8 +242,7 @@ const normalizedIn = (schemaValue: FixtureSchema, changes: ChangeSetValue) =>
 					prepared.groups,
 					{ fill: prepared.fill, codes: frontend.codes, columns: prepared.columns },
 					prepared.evaluate,
-					facts,
-					inForce(bindFrame)
+					facts
 				)
 			)
 		}

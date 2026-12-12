@@ -1266,6 +1266,7 @@ const planFacts = (
 					]
 				case "seq":
 				case "rows":
+				case "input":
 				case "produced":
 				case "catalog":
 					return []

@@ -13,6 +13,7 @@ export {
 	arrayBytes,
 	arrayExcess,
 	arrayHeaderBytes,
+	boundArray,
 	type CopyChunk,
 	type CopyRows,
 	type CopyStream,

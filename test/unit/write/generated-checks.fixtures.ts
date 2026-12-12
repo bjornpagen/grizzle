@@ -14,13 +14,13 @@ import { prepareBinding } from "#compiler/runtime/write/binding.ts"
 import { inForce } from "#compiler/runtime/write/transport.ts"
 import { type HostJudgement, hostJudgement } from "#compiler/runtime/write/witness.ts"
 import { CompilePatterns } from "#compiler/scalar/regex/patterns.ts"
-import { noAdvice } from "#compiler/sql/advice.ts"
 import { changeSetOver as ChangeSet } from "#compiler/write/changeset/value.ts"
 import { compileWrite } from "#compiler/write/program/compile.ts"
-import { flightOf, servableWrite } from "#compiler/write/program/served.ts"
+import { servableWrite } from "#compiler/write/program/served.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { testArtifacts, testCompile, writeOver } from "#test/support/compile.ts"
 import { Id } from "#test/support/ids.ts"
+import { offlineFlight } from "#test/support/offline-flight.ts"
 import { checking } from "#test/support/policy.ts"
 import { descOf, parsedOf, uuidOf } from "#test/support/unit/write/changeset/fixtures.ts"
 
@@ -146,7 +146,7 @@ export const judgementOf = (c: CheckCase) =>
 		const change = changeOf(c)
 		const reality = writeOver(succeeded(testArtifacts(change.schema, testCompile)))
 		const program = succeeded(compileWrite(checking(change.schema), descOf(change.value), reality))
-		const bound = bindWrite(flightOf(servableWrite(program), program.frontend.codes, noAdvice), {
+		const bound = bindWrite(offlineFlight(servableWrite(program), program.frontend.codes), {
 			members: collectInputs(program.binding.groups, parsedOf(change.value).inputs),
 			params: {},
 			transport: inForce(bindFrame)

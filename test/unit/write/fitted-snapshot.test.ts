@@ -136,7 +136,7 @@ export const aFittedCallsWitnessBindsTheRowsItsFlightSentWhateverItsCallerDoesTo
 				const inputs = Effect.runSync(encodedInputs(entry, host, wireTransport))
 				assert.ok(inputs.kind === "encoded", "the call is readied for its flight")
 				mutate(facts, c.mutation)
-				const again = Result.getOrThrow(writeStatements(inputs.again().sent))
+				const again = Result.getOrThrow(writeStatements(inputs.again()))
 				assert.deepEqual(
 					Arr.map(again.statements, sentOf),
 					Arr.map(inputs.written.statements, sentOf),

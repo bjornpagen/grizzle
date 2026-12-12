@@ -17,11 +17,15 @@ import type { Reached } from "@bjornpagen/testing/features"
 import { element, finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
-import { arrayHeld, bytesSend, columnSend, measuredArray } from "#compiler/codec/binary.ts"
+import {
+	arrayExcess,
+	arrayHeld,
+	boundArray,
+	bytesSend,
+	measuredArray
+} from "#compiler/codec/binary.ts"
 import { maxArrayElements, maxArrayHeldBytes, messageMaxBytes } from "#compiler/core/wire.ts"
-import { emptyCodebook } from "#compiler/ir/codes.ts"
 import { AdmittedBytes } from "#compiler/scalar/values/bytes.ts"
-import { codecTypes } from "#test/support/unit/codec/support.ts"
 
 type Edge =
 	| "booleans one past MaxArraySize"
@@ -65,26 +69,25 @@ export const aColumnsArrayIsRefusedPastMaxArraySizeElementsAndPastMaxAllocSizeHe
 					switch (edge) {
 						case "booleans one past MaxArraySize": {
 							assert.equal(maxArrayElements, 134_217_727, "MaxAllocSize / sizeof(Datum)")
-							/** An array of that length holding no element, so the count alone is read. */
-							const values: Array<boolean> = []
-							values.length = maxArrayElements + 1
-							const measured = measuredArray(
-								columnSend(codecTypes.bool, emptyCodebook),
-								"Case",
-								"v",
-								values
-							)
-							assert.ok(!measured.ok, "refused by its count before any element is read")
-							assert.deepEqual(measured.error, {
-								_tag: "LiteralBound",
-								input: "Case",
-								column: "v",
-								excess: { kind: "elements", count: maxArrayElements + 1, limit: maxArrayElements }
+							/** The measure of an array of that many one-byte elements: its count is its first bound. */
+							const measure = {
+								count: maxArrayElements + 1,
+								elementBytes: 5 * (maxArrayElements + 1),
+								elementHeld: maxArrayElements + 1
+							}
+							assert.deepEqual(arrayExcess(measure), {
+								kind: "elements",
+								count: maxArrayElements + 1,
+								limit: maxArrayElements
 							})
 							return
 						}
 						case "byteas at the held bound": {
-							const measured = measuredArray(bytesSend, "Case", "v", byteas(byteasAtBound))
+							const measured = boundArray(
+								measuredArray(bytesSend, "Case", byteas(byteasAtBound)),
+								"Case",
+								"v"
+							)
 							assert.ok(measured.ok, "admitted")
 							assert.equal(arrayHeld(measured.value.measure), 1_073_740_884)
 							assert.ok(arrayHeld(measured.value.measure) <= maxArrayHeldBytes)
@@ -92,7 +95,7 @@ export const aColumnsArrayIsRefusedPastMaxArraySizeElementsAndPastMaxAllocSizeHe
 						}
 						case "byteas one past the held bound": {
 							const values = byteas(byteasAtBound + 1)
-							const measured = measuredArray(bytesSend, "Case", "v", values)
+							const measured = boundArray(measuredArray(bytesSend, "Case", values), "Case", "v")
 							assert.ok(20 + 1025 * values.length <= messageMaxBytes, "its message fits")
 							assert.ok(!measured.ok, "refused by its held bytes")
 							assert.deepEqual(measured.error, {

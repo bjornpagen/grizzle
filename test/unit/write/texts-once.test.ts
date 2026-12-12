@@ -41,13 +41,13 @@ import {
 } from "#compiler/public/schema.ts"
 import { bindWrite } from "#compiler/runtime/write/bind.ts"
 import { inForce } from "#compiler/runtime/write/transport.ts"
-import { noAdvice } from "#compiler/sql/advice.ts"
 import { changeSetOver as ChangeSet } from "#compiler/write/changeset/value.ts"
 import { compileWrite } from "#compiler/write/program/compile.ts"
-import { flightOf, servableWrite } from "#compiler/write/program/served.ts"
+import { servableWrite } from "#compiler/write/program/served.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { writeOver, testArtifacts, testCompile } from "#test/support/compile.ts"
 import { Id } from "#test/support/ids.ts"
+import { offlineFlight } from "#test/support/offline-flight.ts"
 import { checking } from "#test/support/policy.ts"
 import { descOf, parsedOf, uuidOf } from "#test/support/unit/write/changeset/fixtures.ts"
 import { withinMessage } from "#test/support/worlds/execute/offline.ts"
@@ -156,7 +156,7 @@ export const aWriteWorksOutEachNestedAndFreshValuesCanonicalTextOnceAtItsAdmissi
 				const program = succeeded(compileWrite(checking(Labels), descOf(value), reality))
 				const members = collectInputs(program.binding.groups, parsedOf(value).inputs)
 				const counting = countedCodes(program.frontend.codes)
-				const flight = flightOf(servableWrite(program), counting.codes, noAdvice)
+				const flight = offlineFlight(servableWrite(program), counting.codes)
 				const bound = succeeded(
 					withinMessage(bindWrite(flight, { members, params: {}, transport: inForce(bindFrame) }))
 				)

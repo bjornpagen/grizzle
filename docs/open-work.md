@@ -119,6 +119,24 @@ relative to the repository root; engine paths are under `packages/engine/src/`.
   the components' largest connected joins (test/unit/lower/chain-reach.test.ts's oracle), never by the region's rows;
   reading each component once and crossing their rows needs a shape the chain does not have.
 
+- **NO-ADVICE-LAW-2 (staged inputs' residual plan choices).** A staged call reads each relation input as a
+  planned-apart select of its stage (sql/print.ts printStaged) where its Bind form unnests its arrays, the statement's
+  shape otherwise one for both transports, so what that shape fixes (a probe's nested loop, a LATERAL's driver) it fixes
+  for both. With no plan advice
+  (PlanetScale) three choices stay the planner's, and follow the stage's row estimate at the session's first generic
+  planning, which follows the first call's size (PostgreSQL 19 tableam.c table_block_relation_estimate_size scales the
+  density by the live block count): a Memoize over a LATERAL probe or a plain nested loop, the order of independent
+  sibling LATERALs, and HashAggregate or Sort+GroupAggregate for an outer GROUP BY over stage columns. Witness:
+  COPY-PROOF's staged plan law (test/pg/write/staged-plans/staged-plans.test.ts) at 850,000 rows with advice off,
+  one or two joins between derived items flipping from a hash join to a merge join; with advice on, every staged plan
+  equals its Bind plan node for node. Owned by the chain-shape law (F-LOCKCUT's no-advice law, CHAIN-CROSS-APART),
+  which states those choices by shape.
+- **STAGED-READ-BACK.** A read-back runs as its own program's statement and binds its relation parameters as arrays,
+  so a staged call whose read-back reads a relation parameter past PostgreSQL's array bounds is refused at the Bind
+  (InputTooLarge `message`). No qti-pie served write has one (every read-back of checks, pantry and timeback read
+  through the engine's own served reader: 16 read-backs, none with a relation placeholder, at qti-pie d33476ab); metis
+  is unchecked. The fix is a read-back's relation input read through the write's stage, as its write's statements do.
+
 - **SELECTIVE-ELEMENT-NO-FACT.** test/pg/lower-shapes/read-once.test.ts's kept case of nine items
   (`7f.0:0.0.0.0.0.0.0.0.0`) is red at main. Its terms region (seven elements of Node) is read per term at three
   element values (purpose, source, id), each Node.value, on no declared key (Node's is (pkg, path, at); the derived

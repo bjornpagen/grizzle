@@ -23,6 +23,7 @@ import type { CompileError } from "#compiler/core/errors.ts"
 import { identifierOf, identity } from "#compiler/core/identity.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
 import { projectWrite } from "#compiler/plan/change.ts"
+import { fenceQuery } from "#compiler/plan/migration.ts"
 import { defect } from "#compiler/plan/runtime.ts"
 import type { ServedTables } from "#compiler/plan/serve.ts"
 import { programsOn } from "#compiler/program/workload/roles.ts"
@@ -36,13 +37,13 @@ import type { AnyLogin, AnyLoginRole, AnyRole } from "#compiler/public/schema.ts
 import type { ServedMember, ServedRoleForm, ServedVariants } from "#compiler/served/forms.ts"
 import { servedText } from "#compiler/served/json.ts"
 import type { UnservedMember } from "#compiler/served/unserved.ts"
-import { noAdvice } from "#compiler/sql/advice.ts"
 import type { AnyWorkload } from "#compiler/types/db/workload.ts"
 import { transactionLocks } from "#compiler/write/borrow/function.ts"
 import { jsonOf } from "#test/support/chunked.ts"
 import { conservativeChange } from "#test/support/conservative.ts"
 import type { Generated, Installed } from "#test/support/install-migrate.ts"
 import { type SourcedLayer, sourcedDbLayer } from "#test/support/live-layer.ts"
+import { offlineAdvice } from "#test/support/offline-flight.ts"
 import { clusterConnection } from "#test/support/pg.ts"
 import { type RoleSetupError, servedRoleContext } from "#test/support/served-role.ts"
 import { snapshotValue } from "#test/support/snapshot-json.ts"
@@ -173,9 +174,10 @@ const conservativeVariants = (
 						...variants.change,
 						program: projectWrite(
 							conservative.entry.compiled,
-							noAdvice,
+							offlineAdvice,
 							transactionLocks,
-							"advised"
+							"advised",
+							fenceQuery(role.artifacts.names.schema)
 						),
 						readBacks: conservative.entry.compiled.readBacks
 					}

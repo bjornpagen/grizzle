@@ -23,6 +23,7 @@
  * an array of short elements passes under a message that fits.
  */
 import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
+import { mapNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { utf8Length, writeUtf8 } from "@bjornpagen/grizzle-text/utf8"
 import { encodeFailure, slotPlace } from "#compiler/codec/fault.ts"
@@ -40,7 +41,9 @@ import {
 	type MeasuredArray,
 	messageMaxBytes,
 	type Param,
-	type ParamBinary
+	type ParamBinary,
+	type StagedColumn,
+	type WireOut
 } from "#compiler/core/wire.ts"
 import { int8Exact } from "#compiler/ir/carriers.ts"
 import { type Codebook, codeOf, variantLayout } from "#compiler/ir/codes.ts"
@@ -225,7 +228,7 @@ const placedAttribute = <V>(offset: number, held: Held<V>, value: V, wire: numbe
 }
 
 /** Where an element is written: the array's bytes, a view over them, and the offset the next field takes. */
-class BinaryOut {
+class BinaryOut implements WireOut {
 	readonly bytes: Uint8Array<ArrayBuffer>
 	readonly #view: DataView
 	at = 0
@@ -274,6 +277,9 @@ class BinaryOut {
 /** A write that refused nothing, the one value every element's write but a bytes value's answers. */
 const written: Result.Result<void, CodecFault> = Object.freeze(Result.ok(undefined))
 
+/** A staged element's write that refused nothing (core/wire.ts StagedColumn `write`). */
+const elementWritten: Result.Result<void, EncodingFailure> = Object.freeze(Result.ok(undefined))
+
 /**
  * One element type's binary format: `oid`, the built-in OID of the base type its array's header names (0, InvalidOid,
  * for an extension's type, which has none and whose array array_recv reads by its parameter's element type); `bytes`,
@@ -285,8 +291,21 @@ export interface ElementSend<V> {
 	readonly oid: number
 	readonly bytes: (value: V) => number
 	readonly held: Held<V>
-	readonly write: (value: V, out: BinaryOut) => Result.Result<void, CodecFault>
+	readonly write: (value: V, out: WireOut) => Result.Result<void, CodecFault>
+	readonly stage: StagedSends<V>
 }
+
+/**
+ * How a session's stage holds an element's values (write/program/stages.ts), a column of a pg_catalog type each: the
+ * element's own bytes in one column (`whole`), or a variant's attributes, a column each, NULL where its arm holds none
+ * (`attributes`, variantParts), which the stage's reader builds back into the variant's row.
+ */
+export type StagedSends<V> =
+	| { readonly kind: "whole" }
+	| { readonly kind: "attributes"; readonly attributes: NonEmptyReadonlyArray<AttributeSend<V>> }
+
+/** The stage of an element held whole (StagedSends). */
+const heldWhole = Object.freeze({ kind: "whole" } as const)
 
 /** The element of a type of a fixed length, held as it is sent, whose write refuses nothing. */
 type FixedSend<V> = ElementSend<V> & { readonly held: FixedHeld }
@@ -296,9 +315,10 @@ const fixed = <V>(
 	oid: number,
 	length: number,
 	align: Alignment,
-	write: (value: V, out: BinaryOut) => void
+	write: (value: V, out: WireOut) => void
 ): FixedSend<V> => ({
 	oid,
+	stage: heldWhole,
 	bytes: () => length,
 	held: { kind: "fixed", bytes: length, align },
 	write: (value, out) => {
@@ -377,6 +397,7 @@ const rangeSend = <E>(
 	align: Alignment
 ): ElementSend<RangeValue<E>> => ({
 	oid,
+	stage: heldWhole,
 	bytes: (v) => 1 + int32Bytes + endpoint.bytes(v.start) + int32Bytes + endpoint.bytes(v.end),
 	held: varlenaOf(
 		align,
@@ -481,12 +502,7 @@ const numericHeld = (wire: number, dscale: number, weight: number): number =>
 		: 0)
 
 /** A finite numeric's element (numeric_send): ndigits, weight, sign, dscale `scale`, then its base-NBASE digits. */
-const writeFinite = (
-	negative: boolean,
-	coefficient: bigint,
-	scale: number,
-	out: BinaryOut
-): void => {
+const writeFinite = (negative: boolean, coefficient: bigint, scale: number, out: WireOut): void => {
 	const { weight, digits } = baseDigits(coefficient, scale)
 	out.int16(digits.length)
 	out.int16(weight)
@@ -498,7 +514,7 @@ const writeFinite = (
 }
 
 /** A special numeric's element: no digit, weight 0, its sign word, dscale 0. */
-const writeSpecial = (sign: number, out: BinaryOut): void => {
+const writeSpecial = (sign: number, out: WireOut): void => {
 	out.int16(0)
 	out.int16(0)
 	out.int16(sign)
@@ -512,6 +528,7 @@ const writeSpecial = (sign: number, out: BinaryOut): void => {
  */
 const numericSend = (leastScale: number): ElementSend<Numeric> => ({
 	oid: oids.numeric,
+	stage: heldWhole,
 	bytes: (v) =>
 		numericBytes(
 			v.parts.kind === "finite"
@@ -552,6 +569,7 @@ const numericSend = (leastScale: number): ElementSend<Numeric> => ({
 /** An integer's numeric element, at dscale 0: an integer numeric's, numeric(p, 0), and a wide exact integer's. */
 const integerNumericSend: ElementSend<bigint> = {
 	oid: oids.numeric,
+	stage: heldWhole,
 	bytes: (v) => numericBytes(baseDigits(v < 0n ? -v : v, 0).digits.length),
 	held: {
 		kind: "varlena",
@@ -574,6 +592,7 @@ const moneyScale = 2
 /** An exact money's numeric element: its minor units at dscale 2. */
 const exactMoneySend: ElementSend<Money> = {
 	oid: oids.numeric,
+	stage: heldWhole,
 	bytes: (v) =>
 		numericBytes(
 			baseDigits(v.minorUnits < 0n ? -v.minorUnits : v.minorUnits, moneyScale).digits.length
@@ -615,6 +634,7 @@ const inetHeldMore = varlenaHeader.long + 2 - 4
  */
 const netSend = (carrier: "inet" | "cidr"): ElementSend<string> => ({
 	oid: oids[carrier],
+	stage: heldWhole,
 	bytes: (v) => 4 + netValueOf(v, carrier).address.length,
 	held: wirePlus(4, inetHeldMore),
 	write: (v, out) => {
@@ -631,6 +651,7 @@ const netSend = (carrier: "inet" | "cidr"): ElementSend<string> => ({
 /** A text's element: its UTF-8 bytes (textrecv), written in place by the one UTF-8 encoder (grizzle-text utf8.ts). */
 const textSend: ElementSend<string> = {
 	oid: oids.text,
+	stage: heldWhole,
 	bytes: (v) => utf8Length(v),
 	held: wirePlus(4, varlenaHeader.long),
 	write: (v, out) => {
@@ -651,16 +672,18 @@ const detached = (value: Uint8Array): boolean => {
 /**
  * A bytes value's element (bytearecv): its bytes, copied from its caller's array (scalar/values/bytes.ts
  * AdmittedBytes), the one copy grizzle makes of it, and the copy checked against the value's digest: a value its
- * caller changed since admission, its bytes, its length or its buffer, detached since, is refused as byteaChanged, so
+ * caller changed since admission, its bytes, its length (its admitted one, AdmittedBytes `length`, which every measure
+ * read) or its buffer, detached since, is refused as byteaChanged before a byte is copied, so
  * the bytes sent are the bytes every identity of the write was worked out from.
  */
 export const bytesSend: ElementSend<AdmittedBytes> = {
 	oid: oids.bytea,
-	bytes: (v) => v.bytes.length,
+	stage: heldWhole,
+	bytes: (v) => v.length,
 	held: wirePlus(4, varlenaHeader.long),
 	write: (v, out) => {
 		const at = out.at
-		if (detached(v.bytes)) {
+		if (detached(v.bytes) || v.bytes.length !== v.length) {
 			return Result.err("byteaChanged")
 		}
 		out.raw(v.bytes)
@@ -673,6 +696,7 @@ export const bytesSend: ElementSend<AdmittedBytes> = {
 /** A digest's element: its 32 bytes, a bytea's (bytearecv). */
 const sha256Send: ElementSend<Uint8Array> = {
 	oid: oids.bytea,
+	stage: heldWhole,
 	bytes: (v) => v.length,
 	held: wirePlus(4, varlenaHeader.long),
 	write: (v, out) => {
@@ -684,6 +708,7 @@ const sha256Send: ElementSend<Uint8Array> = {
 /** A vector's element (pgvector vector_recv): its dimensions, an unused 0, then each component's binary32, -0 as 0. */
 const vectorSend: ElementSend<Float32Array> = {
 	oid: oids.extension,
+	stage: heldWhole,
 	bytes: (v) => 2 * int16Bytes + v.length * int32Bytes,
 	held: wirePlus(4, varlenaHeader.long),
 	write: (v, out) => {
@@ -712,6 +737,7 @@ const bitsSend = (spec: SpecOf<"bits">): ElementSend<ReadonlySet<string>> => {
 	const length = int32Bytes + Math.ceil(spec.roster.width / byteBits)
 	return {
 		oid: oids.bit,
+		stage: heldWhole,
 		bytes: () => length,
 		held: varlenaOf(4, length + varlenaHeader.long),
 		write: (v, out) => {
@@ -807,7 +833,25 @@ const sendOf = <C extends Carrier>(
 		oid: send.oid,
 		bytes: (value) => send.bytes(admitted(spec, value)),
 		held: heldOver(send.held, (value) => admitted(spec, value)),
-		write: (value, out) => send.write(admitted(spec, value), out)
+		write: (value, out) => send.write(admitted(spec, value), out),
+		stage: stagedOver(send.stage, (value) => admitted(spec, value))
+	}
+}
+
+/** How values of another host type are staged, each as `stage` stages its admitted value `admit` gives. */
+const stagedOver = <A, V>(stage: StagedSends<A>, admit: (value: V) => A): StagedSends<V> => {
+	switch (stage.kind) {
+		case "whole":
+			return heldWhole
+		case "attributes":
+			return {
+				kind: "attributes",
+				attributes: mapNonEmpty(stage.attributes, (attribute) => ({
+					oid: attribute.oid,
+					bytes: (value) => attribute.bytes(admit(value)),
+					write: (value, out) => attribute.write(admit(value), out)
+				}))
+			}
 	}
 }
 
@@ -856,6 +900,59 @@ const variantSend = (
 	variant: Extract<PlainType, { readonly carrier: "variant" }>["variant"],
 	codes: Codebook
 ): ElementSend<VariantValue> => {
+	const { attributes, tupleBytes } = variantParts(spec, variant, codes)
+	return {
+		oid: oids.record,
+		stage: { kind: "attributes", attributes },
+		held: { kind: "varlena", align: heapTuple.align, bytes: (v) => tupleBytes(v) },
+		bytes: (v) => {
+			let length = int32Bytes
+			for (const attribute of attributes) {
+				length += int32Bytes + int32Bytes + Math.max(attribute.bytes(v), 0)
+			}
+			return length
+		},
+		write: (v, out) => {
+			out.int32(attributes.length)
+			for (const attribute of attributes) {
+				out.int32(attribute.oid)
+				const length = attribute.bytes(v)
+				out.int32(length)
+				if (length >= 0) {
+					const refused = attribute.write(v, out)
+					if (!refused.ok) {
+						return refused
+					}
+				}
+			}
+			return written
+		}
+	}
+}
+
+/**
+ * One attribute of a variant's composite (variantParts): its type's built-in OID, its bytes in a value, -1 where the
+ * value's arm holds none, its NULL, and its write, which writes nothing of a NULL.
+ */
+export interface AttributeSend<V> {
+	readonly oid: number
+	readonly bytes: (value: V) => number
+	readonly write: (value: V, out: WireOut) => Result.Result<void, CodecFault>
+}
+
+/**
+ * A variant's composite as its element writes it (variantSend) and a session's stage holds it, an attribute a column
+ * (write/program/stages.ts): each attribute, the tag's code first, in the composite's order (`attributes`), and the
+ * bytes of the tuple record_recv forms of a value (`tupleBytes`).
+ */
+const variantParts = (
+	spec: SpecOf<"variant">,
+	variant: Extract<PlainType, { readonly carrier: "variant" }>["variant"],
+	codes: Codebook
+): {
+	readonly attributes: NonEmptyReadonlyArray<AttributeSend<VariantValue>>
+	readonly tupleBytes: (value: VariantValue) => number
+} => {
 	const layout = variantLayout(variant.arms, spec.roster.names, (f) => isFloatType(f.type))
 	const attributes: Array<number> = Array.from({ length: spec.attributes }, () => oids.int2)
 	/** Each arm's attributes by position: a field's value, or a float field's zero sign beside it. */
@@ -914,49 +1011,36 @@ const variantSend = (
 		const bitmap = arm.size < attributes.length - 1 ? Math.ceil(attributes.length / byteBits) : 0
 		return aligned(heapTuple.headerBytes + bitmap, heapTuple.align) + data
 	}
-	return {
-		oid: oids.record,
-		held: { kind: "varlena", align: heapTuple.align, bytes: (v) => tupleBytes(v) },
+	/** The attribute at `at`, past the tag: the arm's field or zero sign there, NULL in every other arm. */
+	const attributeAt = (at: number, oid: number): AttributeSend<VariantValue> => ({
+		oid,
 		bytes: (v) => {
-			let length = int32Bytes + attributes.length * 2 * int32Bytes + int16Bytes
-			for (const attribute of armOf(v).values()) {
-				length += attributeBytes(v, attribute)
-			}
-			return length
+			const attribute = armOf(v).get(at)
+			return attribute === undefined ? -1 : attributeBytes(v, attribute)
 		},
 		write: (v, out) => {
-			const arm = armOf(v)
-			out.int32(attributes.length)
-			out.int32(oids.int2)
-			out.int32(int16Bytes)
-			tagSend.write(v.tag, out)
-			for (const [at, oid] of attributes.entries()) {
-				if (at === 0) {
-					continue
-				}
-				out.int32(oid)
-				const attribute = arm.get(at)
-				if (attribute === undefined) {
-					out.int32(-1)
-					continue
-				}
-				out.int32(attributeBytes(v, attribute))
-				const value = v[attribute.field.name]
-				switch (attribute.kind) {
-					case "value": {
-						const refused = attribute.field.send.write(value, out)
-						if (!refused.ok) {
-							return refused
-						}
-						break
-					}
-					case "zero":
-						out.byte(Object.is(value, -0) ? 1 : 0)
-						break
-				}
+			const attribute = armOf(v).get(at)
+			if (attribute === undefined) {
+				return written
 			}
-			return written
+			const value = v[attribute.field.name]
+			switch (attribute.kind) {
+				case "value":
+					return attribute.field.send.write(value, out)
+				case "zero":
+					out.byte(Object.is(value, -0) ? 1 : 0)
+					return written
+			}
 		}
+	})
+	const tag: AttributeSend<VariantValue> = {
+		oid: oids.int2,
+		bytes: () => int16Bytes,
+		write: (v, out) => tagSend.write(v.tag, out)
+	}
+	return {
+		attributes: [tag, ...attributes.slice(1).map((oid, i) => attributeAt(i + 1, oid))],
+		tupleBytes
 	}
 }
 
@@ -982,21 +1066,16 @@ export interface ArrayValues<V> {
 
 /**
  * One column's array of `values`, measured and not yet written (core/wire.ts MeasuredArray): its elements' count, their
- * bytes each with its length, and their bytes as array_recv holds them (`heldElementBytes`); or, before a byte of it is
- * allocated, its bound of `column` of `input`, the first it passes of PostgreSQL's three (see the header,
- * `arrayExcess`): its elements' count, before any is measured; its bytes; and its held bytes. Its `write` writes it once
- * (`writeOnce`).
+ * bytes each with its length, and their bytes as array_recv holds them (`heldElementBytes`), which a call's transport
+ * reads against PostgreSQL's three bounds (`arrayExcess`); its `write`, the whole array once (`writeOnce`); and its
+ * `column`, each element alone, as a stage's COPY carries it (`copyRows`). A bytes value its caller changed since
+ * admission is refused as byteaChanged at `input` when it is written.
  */
 export const measuredArray = <V>(
 	send: ElementSend<V>,
 	input: string,
-	column: string,
 	values: ArrayValues<V>
-): Result.Result<MeasuredArray, LiteralBound> => {
-	const counted = countExcess(values.length)
-	if (counted !== undefined) {
-		return Result.err(literalBound(input, column, counted))
-	}
+): MeasuredArray => {
 	const lengths = new Uint32Array(values.length)
 	let elementBytes = 0
 	let elementHeld = 0
@@ -1008,12 +1087,58 @@ export const measuredArray = <V>(
 		elementHeld += heldElementBytes(send.held, value, n)
 	}
 	const measure: ArrayMeasure = { count: values.length, elementBytes, elementHeld }
-	const excess = arrayExcess(measure)
+	return {
+		measure,
+		write: writeOnce(() => writtenArray(send, input, values, lengths, arrayBytes(measure))),
+		staged: stagedColumns(send, input, values, lengths)
+	}
+}
+
+/**
+ * The columns of a session's stage `values` fill (core/wire.ts MeasuredArray `staged`), as `send` stages them
+ * (StagedSends): one column of each element's bytes, their `lengths` as measuredArray counted them, or a variant's
+ * attributes, a column each, -1 where a value's arm holds none; a bytes value its caller changed since admission is
+ * refused as byteaChanged at `input`.
+ */
+const stagedColumns = <V>(
+	send: ElementSend<V>,
+	input: string,
+	values: ArrayValues<V>,
+	lengths: Uint32Array
+): NonEmptyReadonlyArray<StagedColumn> => {
+	const valueAt = (at: number): V => defined(values.at(at), "a column's value")
+	const refusedAt = (
+		refused: Result.Result<void, CodecFault>
+	): Result.Result<void, EncodingFailure> =>
+		refused.ok ? elementWritten : Result.err(encodeFailure(refused.error, slotPlace(input)))
+	switch (send.stage.kind) {
+		case "whole":
+			return [
+				{
+					length: (at) => defined(lengths[at], "each element's length counted"),
+					write: (at, out) => refusedAt(send.write(valueAt(at), out))
+				}
+			]
+		case "attributes":
+			return mapNonEmpty(send.stage.attributes, (attribute) => ({
+				length: (at) => attribute.bytes(valueAt(at)),
+				write: (at, out) => refusedAt(attribute.write(valueAt(at), out))
+			}))
+	}
+}
+
+/**
+ * A measured array a statement binds as one parameter whatever its call's transport, a read's: the array, or, before
+ * a byte of it is allocated, `column`'s bound of `input`, the first it passes of PostgreSQL's three (`arrayExcess`).
+ */
+export const boundArray = (
+	measured: MeasuredArray,
+	input: string,
+	column: string
+): Result.Result<MeasuredArray, LiteralBound> => {
+	const excess = arrayExcess(measured.measure)
 	return excess === undefined
-		? Result.ok({
-				measure,
-				write: writeOnce(() => writtenArray(send, input, values, lengths, arrayBytes(measure)))
-			})
+		? Result.ok(measured)
 		: Result.err(literalBound(input, column, excess))
 }
 
@@ -1123,7 +1248,7 @@ export const binaryArray = <V>(
 	column: string,
 	values: ReadonlyArray<V>
 ): Result.Result<ParamBinary, LiteralBound | EncodingFailure> => {
-	const measured = measuredArray(send, input, column, values)
+	const measured = boundArray(measuredArray(send, input, values), input, column)
 	return measured.ok ? measured.value.write() : measured
 }
 
@@ -1161,12 +1286,6 @@ const copyHeaderBytes = copySignature.length + int32Bytes + int32Bytes
  */
 const copyTrailer = -1
 
-/** One column of the rows a binary COPY carries: its element's binary format and its values, one per row. */
-export interface CopyColumn {
-	readonly send: ElementSend<unknown>
-	readonly values: ArrayValues<unknown>
-}
-
 /** A piece of a binary COPY stream, in order, and whether it is the stream's last. */
 export interface CopyChunk {
 	readonly bytes: Uint8Array
@@ -1195,28 +1314,25 @@ export interface CopyRows {
  * The binary COPY stream (copyfromparse.c CopyReadBinaryData) of `count` rows of `input`, or, before any byte of it is
  * written, its StageBound where `count` passes the int4 its ordinal is: each row its place among them, from 1, as an
  * int4, the type generate_subscripts gives the ordinal the Bind form reads, then each column's value at that place in
- * its element's binary format, the same bytes its array's element holds (`writtenArray`). The stream's bytes do not
+ * its element's binary format, NULL where a variant's arm holds no attribute there, the same bytes its array's element holds (`writtenArray`). The stream's bytes do not
  * depend on how it is cut: a COPY reads them as one stream, whatever its CopyData messages' bounds (copyfromparse.c
- * CopyGetData). A bytes value its caller changed since admission is refused as byteaChanged at `input`.
+ * CopyGetData). A bytes value its caller changed since admission is refused as its column's write refuses it
+ * (core/wire.ts StagedColumn).
  */
 export const copyRows = (
 	input: string,
 	count: number,
-	columns: ReadonlyArray<CopyColumn>
+	columns: ReadonlyArray<StagedColumn>
 ): Result.Result<CopyRows, StageBound> =>
 	count > int4Max
 		? Result.err({ _tag: "StageBound", input, count, limit: int4Max })
-		: Result.ok({ count, open: () => copyStream(input, count, columns) })
+		: Result.ok({ count, open: () => copyStream(count, columns) })
 
 /** A stage's rows of none: its stream the header and the trailer, which a COPY of any stage reads as no row. */
-export const noCopyRows: CopyRows = { count: 0, open: () => copyStream("", 0, []) }
+export const noCopyRows: CopyRows = { count: 0, open: () => copyStream(0, []) }
 
 /** One reading of copyRows's stream (CopyStream), from its header on. */
-const copyStream = (
-	input: string,
-	count: number,
-	columns: ReadonlyArray<CopyColumn>
-): CopyStream => {
+const copyStream = (count: number, columns: ReadonlyArray<StagedColumn>): CopyStream => {
 	const fields = 1 + columns.length
 	/** Each column's element length at the row being measured, so a row's lengths are counted once. */
 	const lengths = new Int32Array(columns.length)
@@ -1228,24 +1344,25 @@ const copyStream = (
 	const rowBytes = (place: number): number => {
 		let n = int16Bytes + int32Bytes + int32Bytes
 		for (let c = 0; c < columns.length; c += 1) {
-			const column = defined(columns[c], "a stage's column")
-			const length = column.send.bytes(defined(column.values.at(place), "a column's value"))
+			const length = defined(columns[c], "a stage's column").length(place)
 			lengths[c] = length
-			n += int32Bytes + length
+			n += int32Bytes + Math.max(length, 0)
 		}
 		return n
 	}
 	/** Writes the row at `place`, its lengths the ones rowBytes just counted. */
-	const writeRow = (place: number, out: BinaryOut): Result.Result<void, EncodingFailure> => {
+	const writeRow = (place: number, out: WireOut): Result.Result<void, EncodingFailure> => {
 		out.int16(fields)
 		out.int32(int32Bytes)
 		out.int32(place + 1)
 		for (let c = 0; c < columns.length; c += 1) {
-			const column = defined(columns[c], "a stage's column")
-			out.int32(defined(lengths[c], "each element's length counted"))
-			const refused = column.send.write(defined(column.values.at(place), "a column's value"), out)
-			if (!refused.ok) {
-				return Result.err(encodeFailure(refused.error, slotPlace(input)))
+			const length = defined(lengths[c], "each element's length counted")
+			out.int32(length)
+			if (length >= 0) {
+				const refused = defined(columns[c], "a stage's column").write(place, out)
+				if (!refused.ok) {
+					return refused
+				}
 			}
 		}
 		return Result.ok(undefined)

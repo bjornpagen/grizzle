@@ -1,3 +1,4 @@
+import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import type * as Result from "@bjornpagen/grizzle-text/base/result"
 import { type EncodingFailure, maxAllocSize } from "#compiler/core/errors.ts"
 import { int4Max } from "#compiler/core/integers.ts"
@@ -241,14 +242,44 @@ export interface ArrayMeasure {
 }
 
 /**
- * A column's array measured against PostgreSQL's three bounds (`measure`, codec/binary.ts measuredArray) and not yet
- * written: `write` writes it once, every later call answering the same bytes, so the placeholders that share one array
- * share one copy of it. A call is measured as it is bound and written once, before its flight, so a bulk loader's packer
+ * A column's array measured (`measure`, codec/binary.ts measuredArray), which a call's transport reads against
+ * PostgreSQL's three bounds (runtime/write/transport.ts), and not yet written: `write` writes it as one array once,
+ * every later call answering the same bytes, so the placeholders that share one array share one copy of it; `staged`
+ * writes its elements one at a time into a stage's COPY, where the call stages its inputs, a column each, or a
+ * variant's attributes, a column each (codec/binary.ts StagedSends). A call is measured as it is bound and written once, before its flight, so a bulk loader's packer
  * sizes a unit by its measures and writes no unit it does not send.
  */
 export interface MeasuredArray {
 	readonly measure: ArrayMeasure
 	readonly write: () => Result.Result<ParamBinary, EncodingFailure>
+	readonly staged: NonEmptyReadonlyArray<StagedColumn>
+}
+
+/**
+ * A binary writer, as every element's binary format writes into it (codec/binary.ts ElementSend): its bytes, its cursor,
+ * and its writes of PostgreSQL's network-order integers, floats and raw bytes, each at the cursor, moving it.
+ */
+export interface WireOut {
+	readonly bytes: Uint8Array<ArrayBuffer>
+	at: number
+	byte(n: number): void
+	int16(n: number): void
+	int32(n: number): void
+	int64(n: bigint): void
+	float32(n: number): void
+	float64(n: number): void
+	raw(bytes: Uint8Array): void
+}
+
+/**
+ * A column's values as a stage's COPY carries them (codec/binary.ts copyRows), one per row, the same elements its
+ * array holds (MeasuredArray), or one attribute of each of its variants: the length of the value at a row, from 0, -1
+ * for NULL, and its write at `out`'s cursor, which writes nothing of a NULL and refuses only a bytes value its caller
+ * changed since admission.
+ */
+export interface StagedColumn {
+	readonly length: (at: number) => number
+	readonly write: (at: number, out: WireOut) => Result.Result<void, EncodingFailure>
 }
 
 /** What one placeholder carries as its call is bound, before its flight is written: a text, or a measured array. */

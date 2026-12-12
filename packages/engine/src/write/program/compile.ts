@@ -1186,7 +1186,7 @@ export const finish = (
 	params: ReadonlyArray<ValueParamDecl>,
 	binding: Emitting
 ): WriteArtifact => {
-	const staged = stagedFlight(countedFlight(admittedFlight(b.statements, cx, params)))
+	const staged = stagedFlight(countedFlight(admittedFlight(b.statements, cx, params)), cx.names)
 	return settledArtifact(staged.flight, Object.freeze([...carriers]), binding, staged.stages)
 }
 
@@ -1241,7 +1241,7 @@ const optimizedArtifact = (
 	}
 	/** The artifact of a flight, each statement bound once (artifact.ts settledArtifact). */
 	const settled = (f: ReturnType<typeof flight>): WriteArtifact => {
-		const staged = stagedFlight(countedFlight(f.statements))
+		const staged = stagedFlight(countedFlight(f.statements), lowering.w.cx.names)
 		return settledArtifact(staged.flight, f.carriers, lowering.w.binding, staged.stages)
 	}
 	/** The flight with no borrow, whose facts the borrows are proved from: its statements are bound only where it is the

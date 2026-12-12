@@ -68,7 +68,7 @@ const formedCall = (c: FormingCase) => {
 	const input = callOf(c)
 	const host = Result.getOrThrow(change.call.call(input.facts, input.params))
 	const params = Effect.runSync(callParams(change.entry, host, wireTransport))
-	const admitted = Result.getOrThrow(admittedFacts(change.entry, host.members, wireTransport))
+	const admitted = Result.getOrThrow(admittedFacts(change.entry, host.members))
 	const measured = Result.getOrThrow(measuredWrite(change.entry, params, [admitted]))
 	if (measured.kind !== "measured") {
 		throw new Error("the call's facts pass every law the host checks")
@@ -80,7 +80,7 @@ const formedCall = (c: FormingCase) => {
 const admittedCall = (c: FormingCase) => {
 	const input = callOf(c)
 	const host = Result.getOrThrow(change.call.call(input.facts, input.params))
-	const admitted = Result.getOrThrow(admittedFacts(change.entry, host.members, wireTransport))
+	const admitted = Result.getOrThrow(admittedFacts(change.entry, host.members))
 	return { input, host, admitted: new Admitted(admitted) }
 }
 

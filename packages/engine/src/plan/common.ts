@@ -165,7 +165,6 @@ export type {
 	Encoder,
 	FactsBound,
 	LiteralBound,
-	MessageBound,
 	ParamDecl,
 	PhysicalReason,
 	RelationParamDecl,

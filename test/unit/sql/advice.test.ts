@@ -25,13 +25,15 @@
  *
  * Features: a join order, a hash join, an index-only scan, an index scan of a covering index that returns nothing, a
  * sequential scan, a tid scan, a named level, a quoted name, a tag's name, a member joining several items nested, and
- * one on a join's inner side named as its set.
+ * one on a join's inner side named as its set; and, of a staged call's advice (sql/advice.ts printStagedAdvice), a
+ * staged input, of a serial or a parallel level.
  */
 
+import { map } from "@bjornpagen/testing/gen"
 import { assertThat, multisetOf } from "@bjornpagen/testing/matcher"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
-import { printAdvice } from "#compiler/sql/advice.ts"
+import { printAdvice, printStagedAdvice } from "#compiler/sql/advice.ts"
 import { type JoinedMember, type JoinMember, levelItems } from "#compiler/sql/plan.ts"
 import {
 	type AdviceFeature,
@@ -40,7 +42,8 @@ import {
 	parsedAtoms,
 	planGen,
 	readsBare,
-	statedAtoms
+	statedAtoms,
+	withInputs
 } from "#test/support/unit/sql/advice.fixtures.ts"
 
 /** Every member a join tree joins after a join's first, a member's own joins after it. */
@@ -62,7 +65,7 @@ export const aPlansAdviceParsesAsPgPlanAdviceReadsItAndHoldsExactlyTheAtomsThePl
 				const advice = printAdvice(plan)
 				assertThat(
 					Arr.map(parsedAtoms(advice), atomText),
-					multisetOf(Arr.map(statedAtoms(plan), atomText))
+					multisetOf(Arr.map(statedAtoms(plan, "bound"), atomText))
 				)
 				for (const level of plan.levels) {
 					const items = levelItems(level)
@@ -106,6 +109,7 @@ export const aPlansAdviceParsesAsPgPlanAdviceReadsItAndHoldsExactlyTheAtomsThePl
 								c.note("bitmap heap scan")
 								break
 							case "rows":
+							case "input":
 								break
 							case "produced":
 								c.note("rows the scan makes, no NO_GATHER")
@@ -185,17 +189,17 @@ export const aPlansAdviceParsesAsPgPlanAdviceReadsItAndHoldsExactlyTheAtomsThePl
 			{
 				file: "packages/engine/src/sql/advice.ts",
 				original:
-					'\t\tcase "rows":\n\t\t\treturn true\n\t\tcase "tid":\n\t\tcase "produced":\n\t\tcase "catalog":\n\t\t\treturn false',
+					'\t\tcase "rows":\n\t\tcase "input":\n\t\t\treturn true\n\t\tcase "tid":\n\t\tcase "produced":\n\t\tcase "catalog":\n\t\t\treturn false',
 				replacement:
-					'\t\tcase "rows":\n\t\tcase "tid":\n\t\tcase "produced":\n\t\t\treturn true\n\t\tcase "catalog":\n\t\t\treturn false',
+					'\t\tcase "rows":\n\t\tcase "input":\n\t\tcase "tid":\n\t\tcase "produced":\n\t\t\treturn true\n\t\tcase "catalog":\n\t\t\treturn false',
 				why: "Rows the scan makes and a Tid Scan carry a NO_GATHER, an atom of a choice PostgreSQL never has: no partial path reads them."
 			},
 			{
 				file: "packages/engine/src/sql/advice.ts",
 				original:
-					'\t\tcase "rows":\n\t\t\treturn true\n\t\tcase "tid":\n\t\tcase "produced":\n\t\tcase "catalog":\n\t\t\treturn false',
+					'\t\tcase "rows":\n\t\tcase "input":\n\t\t\treturn true\n\t\tcase "tid":\n\t\tcase "produced":\n\t\tcase "catalog":\n\t\t\treturn false',
 				replacement:
-					'\t\tcase "rows":\n\t\tcase "tid":\n\t\tcase "produced":\n\t\tcase "catalog":\n\t\t\treturn true',
+					'\t\tcase "rows":\n\t\tcase "input":\n\t\tcase "tid":\n\t\tcase "produced":\n\t\tcase "catalog":\n\t\t\treturn true',
 				why: "A read of the system catalog carries a NO_GATHER, an atom of a relation PostgreSQL plans by its own costs, which the advice holds none of."
 			},
 			{
@@ -222,6 +226,54 @@ export const aPlansAdviceParsesAsPgPlanAdviceReadsItAndHoldsExactlyTheAtomsThePl
 				original: '\t\tlevel.name.kind === "top" ? ident(alias) : within(alias, level.name.name)',
 				replacement: "\t\tident(alias)",
 				why: "A read inside a named level is targeted at the top, a relation of no level the plan named."
+			}
+		]
+	})
+
+/**
+ * A plan's advice where its call stages its inputs (sql/advice.ts printStagedAdvice) parses as pg_plan_advice reads it
+ * and holds exactly the atoms the plan states under "staged": its Bind advice's, and for each input item the stage's
+ * sequential scan at the level of the item's own alias, with its NO_GATHER where the item's level plans in parallel.
+ */
+export const aPlansStagedAdviceHoldsItsBindAtomsAndEachStagedInputsScanOfItsStage =
+	property.explore(map(planGen, withInputs), {
+		needs: {},
+		situations: ["a staged input", "a staged input of a parallel level"] as const,
+		check: (_, c: Case<"a staged input" | "a staged input of a parallel level">) => (plan) =>
+			Effect.sync(() => {
+				assertThat(
+					Arr.map(parsedAtoms(printStagedAdvice(plan)), atomText),
+					multisetOf(Arr.map(statedAtoms(plan, "staged"), atomText))
+				)
+				for (const level of plan.levels) {
+					const items =
+						level.kind === "joins" ? [...levelItems(level), ...level.appended] : level.members
+					if (Arr.some(items, (item) => item.scan.kind === "input")) {
+						c.note(
+							level.parallelism === "parallel"
+								? "a staged input of a parallel level"
+								: "a staged input"
+						)
+					}
+				}
+			}),
+		oracle: {
+			kind: "specification",
+			name: "the domain's atoms of the plan under a staged call, and pg_plan_advice's reading of the printed text"
+		},
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/sql/advice.ts",
+				original: "\tserial: () => []",
+				replacement: `\tserial: (at) => [\`NO_GATHER(\${at})\`]`,
+				why: "A stage read at a level of a serial planning carries a NO_GATHER, of a choice PostgreSQL never has there."
+			},
+			{
+				file: "packages/engine/src/sql/advice.ts",
+				original: `\t\t\treturn [\`SEQ_SCAN(\${at})\`, ...stageGathers[level.parallelism](at)]`,
+				replacement: "\t\t\treturn [...stageGathers[level.parallelism](at)]",
+				why: "A staged input's stage is advised no scan, so PostgreSQL chooses one over a stage it estimates by its pages."
 			}
 		]
 	})

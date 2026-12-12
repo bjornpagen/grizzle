@@ -24,7 +24,6 @@ import { computeCore } from "#compiler/scalar/compute/builders.ts"
 import { CompilePatterns } from "#compiler/scalar/regex/patterns.ts"
 import { carrierSql } from "#compiler/scalar/registry.ts"
 import { insertableNamesOf } from "#compiler/schema/world.ts"
-import { noAdvice } from "#compiler/sql/advice.ts"
 import {
 	changeSetDesc,
 	changeSetOver,
@@ -34,7 +33,7 @@ import {
 import type { DeltaValue } from "#compiler/write/delta/source.ts"
 import { isCarried } from "#compiler/write/insert/statement.ts"
 import { type CompiledWrite, compileWrite } from "#compiler/write/program/compile.ts"
-import { flightOf, servableWrite } from "#compiler/write/program/served.ts"
+import { servableWrite } from "#compiler/write/program/served.ts"
 import {
 	Bin,
 	Book,
@@ -66,6 +65,7 @@ import {
 } from "#test/support/agreement/changeset-schema.ts"
 import { writeOver, testArtifacts, testCompile } from "#test/support/compile.ts"
 import { messageOf } from "#test/support/message.ts"
+import { offlineFlight } from "#test/support/offline-flight.ts"
 import { refinedMember } from "#test/support/oracle/refinement.ts"
 import { checking } from "#test/support/policy.ts"
 import { preludeAt, preludeFrom, preludeModule } from "#test/support/prelude.ts"
@@ -2643,7 +2643,7 @@ const bound = (
 	}
 	const members = collectInputs(program.binding.groups, parsed.inputs)
 	const params = { ...args, ...Rec.fromEntries([...parsed.values]) }
-	return bindWrite(flightOf(servableWrite(program), program.frontend.codes, noAdvice), {
+	return bindWrite(offlineFlight(servableWrite(program), program.frontend.codes), {
 		members,
 		params,
 		transport: inForce(bindFrame)
@@ -2769,11 +2769,7 @@ const verdictOf = (spec: CaseSpec): Verdict => {
 		if (failure instanceof CompileError) {
 			return refusedAt("change", failure, spec)
 		}
-		if (
-			failure._tag === "LiteralBound" ||
-			failure._tag === "MessageBound" ||
-			failure._tag === "FactsBound"
-		) {
+		if (failure._tag === "FactsBound") {
 			throw new Error(`the engine refuses a drawn ChangeSet's input as too large: ${failure._tag}`)
 		}
 		const place = failure.place

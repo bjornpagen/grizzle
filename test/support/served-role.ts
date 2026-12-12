@@ -16,6 +16,7 @@ import { type CompileError, isCompileError } from "#compiler/core/errors.ts"
 import type { WriteOutcome } from "#compiler/live/index.ts"
 import { type ClockSource, codeNames, defect, Engine } from "#compiler/plan/common.ts"
 import { type RowDecoder, transactionClock } from "#compiler/plan/common.ts"
+import { fenceQuery } from "#compiler/plan/migration.ts"
 import { ownCheck, templateFor } from "#compiler/plan/read.ts"
 import type { AnyLoginRole } from "#compiler/types/schema/world.ts"
 import { leaseOf, testDeadline } from "#test/support/deadline.ts"
@@ -67,7 +68,8 @@ export const roleContextOf = (
 			installation: compiled.installation,
 			order: compiled.snapshot.derived.borrows.order,
 			names: changes.names
-		}
+		},
+		fence: fenceQuery(artifacts.names.schema)
 	}
 }
 
@@ -150,7 +152,7 @@ export const runEntry = <R>(
 			inputApplyError
 		)
 		const fitted = yield* fitWrite(
-			dbChangeFrame(ctx, entry.program.immediate, entry.program.advice, transactionFrameClock),
+			dbChangeFrame(ctx, entry.program.immediate, transactionFrameClock),
 			entry,
 			call,
 			reads.success,

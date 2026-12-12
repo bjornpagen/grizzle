@@ -213,12 +213,6 @@ export type InputBound =
 			readonly limit: number
 	  }
 	| {
-			readonly kind: "input"
-			readonly input: string
-			readonly bytes: number
-			readonly limit: number
-	  }
-	| {
 			readonly kind: "stage"
 			readonly input: string
 			readonly count: number

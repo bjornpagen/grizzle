@@ -10,16 +10,16 @@ import { fin, on, ordered, relation, schema, tree } from "#compiler/public/schem
 import { str } from "#compiler/public/text.ts"
 import { bindWrite } from "#compiler/runtime/write/bind.ts"
 import { inForce } from "#compiler/runtime/write/transport.ts"
-import { noAdvice } from "#compiler/sql/advice.ts"
 import {
 	changeSetDesc,
 	changeSetOver as ChangeSet,
 	parseChangeSet
 } from "#compiler/write/changeset/value.ts"
 import { compileWrite } from "#compiler/write/program/compile.ts"
-import { flightOf, servableWrite } from "#compiler/write/program/served.ts"
+import { servableWrite } from "#compiler/write/program/served.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { writeOver, testArtifacts, testCompile } from "#test/support/compile.ts"
+import { offlineFlight } from "#test/support/offline-flight.ts"
 import { checking } from "#test/support/policy.ts"
 
 /**
@@ -242,7 +242,7 @@ export const insertAllComputedVerdict = (
 	}
 	const program = compiled.value
 	const members = collectInputs(program.binding.groups, parsed.inputs)
-	const bound = bindWrite(flightOf(servableWrite(program), program.frontend.codes, noAdvice), {
+	const bound = bindWrite(offlineFlight(servableWrite(program), program.frontend.codes), {
 		members,
 		params: paramsOf(c),
 		transport: inForce(bindFrame)

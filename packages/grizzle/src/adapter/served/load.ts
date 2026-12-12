@@ -288,20 +288,30 @@ const loadPage = (
 		}
 	})
 
+/**
+ * What every program of a served file loads under, once for the file (rolesOf): the codebook of its own rosters, the
+ * bind context of its codes, its closed relations indexed for the host's reads (fill.ts closedTableOf), and its
+ * pattern matchers.
+ */
+interface Loading {
+	readonly codes: Codebook
+	readonly bind: BindContext
+	readonly closed: ClosedTable
+	readonly patterns: PatternReads
+}
+
 /** A ChangeSet compiled for one set of its fill contexts, loaded: its entry, read by its role's `witness`, its write
  * prepared against the file's closed relations, each call read as the program `name` its workload serves it under. */
 const loadChange = (
 	name: string,
 	change: ServedChange,
 	witness: WriteEntry["witness"],
-	closed: ClosedTable,
-	codes: Codebook,
-	bind: BindContext,
-	patterns: PatternReads
+	loading: Loading
 ): Result.Result<LoadedChange, CompileError> => {
+	const { codes, bind } = loading
 	const program = change.program
 	const entry = installedEntry({ kind: "loaded", change }, (loaded) => ({
-		program: loadWrite(loaded.change.program, codes, closed, patterns),
+		program: loadWrite(loaded.change.program, codes, loading.closed, loading.patterns),
 		witness,
 		readBacks: readBacks(loaded.change.readBacks, codes),
 		codecs: paramCodecs(loaded.change.program.params, codes),
@@ -319,26 +329,19 @@ const loadVariants = (
 	name: string,
 	variants: ServedVariants,
 	witness: WriteEntry["witness"],
-	closed: ClosedTable,
-	codes: Codebook,
-	bind: BindContext,
-	patterns: PatternReads
+	loading: Loading
 ): Result.Result<LoadedVariants, CompileError> =>
 	toResult(
-		variantsTraverse(variants, (change) =>
-			toEngine(loadChange(name, change, witness, closed, codes, bind, patterns))
-		)
+		variantsTraverse(variants, (change) => toEngine(loadChange(name, change, witness, loading)))
 	)
 
 /** One member of a role's workload, loaded. */
 const loadMember = (
 	member: ServedMember,
 	witness: WriteEntry["witness"],
-	closed: ClosedTable,
-	codes: Codebook,
-	bind: BindContext,
-	patterns: PatternReads
+	loading: Loading
 ): Result.Result<LoadedMember, CompileError> => {
+	const { codes, bind } = loading
 	switch (member.kind) {
 		case "read":
 			return Result.map(loadRead(member.read, codes, bind), (read): LoadedMember => ({
@@ -363,7 +366,7 @@ const loadMember = (
 			})
 		case "change":
 			return Result.map(
-				loadVariants(member.name, member.variants, witness, closed, codes, bind, patterns),
+				loadVariants(member.name, member.variants, witness, loading),
 				(variants): LoadedMember => ({
 					name: member.name,
 					wire: member.wire,
@@ -389,20 +392,19 @@ const loadRole = (
 	role: ServedRoleForm,
 	installed: string,
 	file: ServedFile,
-	closed: ClosedTable,
-	codes: Codebook,
-	bind: BindContext,
-	patterns: PatternReads
+	loading: Loading
 ): Result.Result<LoadedRole, UnboundMember> =>
 	Result.gen(function* () {
+		const { codes } = loading
 		const witness = servedWitness(role.refusals, file.above, codes)
 		const members: Array<LoadedMember> = []
 		for (const member of role.members) {
 			members.push(
-				yield* Result.mapError(
-					loadMember(member, witness, closed, codes, bind, patterns),
-					(error): UnboundMember => ({ role: role.name, program: member.name, error })
-				)
+				yield* Result.mapError(loadMember(member, witness, loading), (error): UnboundMember => ({
+					role: role.name,
+					program: member.name,
+					error
+				}))
 			)
 		}
 		return {
@@ -441,8 +443,8 @@ const installedRole = (roles: RoleSpace, stem: string): Result.Result<string, Op
 }
 
 /**
- * Every role of `file`, loaded in its order (loadRole), each installed under `installed`, the codebook of the file's own
- * rosters and the bind context of its codes: a member whose forms do not bind refused by `refused`.
+ * Every role of `file`, loaded in its order (loadRole), each installed under `installed`, under the file's one Loading:
+ * a member whose forms do not bind refused by `refused`.
  */
 const rolesOf = <E>(
 	file: ServedFile,
@@ -451,20 +453,20 @@ const rolesOf = <E>(
 ): Result.Result<Arr.NonEmptyReadonlyArray<LoadedRole>, E> =>
 	Result.gen(function* () {
 		const codes = rosterCodebook(file.rosters)
-		const bind: BindContext = { names: codeNames(codes) }
-		const patterns = MatcherTable.ofServed(file.matchers)
-		/** The file's closed relations indexed for the host's reads, each once for the login (fill.ts closedTableOf). */
-		const closed = closedTableOf(file.closed)
-		const [first, ...rest] = file.roles
+		const loading: Loading = {
+			codes,
+			bind: { names: codeNames(codes) },
+			closed: closedTableOf(file.closed),
+			patterns: MatcherTable.ofServed(file.matchers)
+		}
 		const loaded = (served: ServedRoleForm) =>
 			Result.flatMap(installed(served.installed), (role) =>
-				Result.mapError(loadRole(served, role, file, closed, codes, bind, patterns), refused)
+				Result.mapError(loadRole(served, role, file, loading), refused)
 			)
-		const head = yield* loaded(first)
-		const roles: Arr.NonEmptyArray<LoadedRole> = [head]
+		const [first, ...rest] = file.roles
+		const roles: Arr.NonEmptyArray<LoadedRole> = [yield* loaded(first)]
 		for (const served of rest) {
-			const next = yield* loaded(served)
-			roles.push(next)
+			roles.push(yield* loaded(served))
 		}
 		return roles
 	})

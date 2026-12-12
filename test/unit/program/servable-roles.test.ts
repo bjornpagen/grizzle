@@ -71,6 +71,7 @@ const servableFields = fieldsOf({
 	bulk: true,
 	reach: true,
 	readBacks: true,
+	stages: true,
 	statements: true
 } satisfies Record<keyof ServableWrite, true>)
 

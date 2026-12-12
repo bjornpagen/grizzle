@@ -31,7 +31,7 @@ import { isNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text
 import { nominal } from "#compiler/core/brand.ts"
 import type { PlaceholderTypes } from "#compiler/core/prepared.ts"
 import { holds, type NeededInput, type Needs } from "#compiler/ir/needs.ts"
-import type { EmittedText } from "#compiler/sql/ast.ts"
+import type { EmittedText, InputTransport } from "#compiler/sql/ast.ts"
 
 /**
  * A unit's text with its holes cut out: `head`, then each hole with the text after it. A hole is a placeholder, the
@@ -71,12 +71,6 @@ export type CutTextHole =
 			readonly bound: PlaceholderText
 			readonly after: string
 	  }
-
-/**
- * How a call delivers its relation inputs (runtime/write/transport.ts): each by its Bind arrays (`bound`), or each by
- * the stage its rows are copied into before its statements run (`staged`). One call takes one transport.
- */
-export type InputTransport = "bound" | "staged"
 
 /**
  * One unit of a single statement (see the header): its CTEs' text, its arms and its placeholders, by `Slot`, which the
@@ -141,15 +135,14 @@ const readHoles = (cut: CutText, transport: InputTransport, read: Set<number>): 
 /**
  * A unit's texts under `transport`: the placeholders they read, in index order, each numbered by its rank among them
  * after `before` placeholders of the units before it, so a unit's every placeholder, which its texts read under
- * "bound", is numbered as its index; and the stages its staged input holes read, each once, with the slots of its
- * input's arrays. The type of each placeholder its text casts first is held in `types` at its number.
+ * "bound", is numbered as its index; and the stages its staged input holes read, each once. The type of each placeholder its text casts first is held in `types` at its number.
  */
 class Placing<Slot> {
 	readonly #ranks: ReadonlyMap<number, number>
 	readonly #before: number
 	readonly #types: Map<number, string>
 	readonly #transport: InputTransport
-	readonly #stages: Map<string, ReadonlyArray<Slot>>
+	readonly #stages: Set<string>
 	readonly #params: ReadonlyArray<Slot>
 
 	constructor(
@@ -158,7 +151,7 @@ class Placing<Slot> {
 		before: number,
 		types: Map<number, string>,
 		transport: InputTransport,
-		stages: Map<string, ReadonlyArray<Slot>>
+		stages: Set<string>
 	) {
 		const read = new Set<number>()
 		for (const cut of cuts) {
@@ -195,12 +188,7 @@ class Placing<Slot> {
 							text += `${hole.bound.holes.reduce((out, inner) => `${out}${this.#placeholder(inner)}${inner.after}`, hole.bound.head)}${hole.after}`
 							break
 						case "staged":
-							this.#stages.getOrInsert(
-								hole.stage,
-								hole.bound.holes.map((inner) =>
-									defined(this.#params[inner.hole], "an input's placeholder's slot")
-								)
-							)
+							this.#stages.add(hole.stage)
 							text += `${hole.staged}${hole.after}`
 					}
 			}
@@ -243,7 +231,7 @@ export const sentUnits = <Slot>(
 
 /**
  * The text of `units` under `transport`, their placeholders in order, each placeholder's type (core/prepared.ts
- * PlaceholderTypes) and the stages its staged input holes read, each with the slots of its input's arrays: their CTEs
+ * PlaceholderTypes) and the names of the stages its staged input holes read, each once: their CTEs
  * after one WITH, each unit's placeholders numbered after the units' before it, and their arms joined by UNION ALL, as
  * the printer joins a WITH's CTEs and a set operation's arms (see the header). A unit's CTEs precede its arms in the
  * text, so a placeholder's type is the cast its unit's first text of it holds, as the printer records it.
@@ -255,13 +243,13 @@ export const assembled = <Slot>(
 	readonly text: AssembledText
 	readonly params: ReadonlyArray<Slot>
 	readonly types: PlaceholderTypes
-	readonly stages: ReadonlyArray<{ readonly stage: string; readonly slots: ReadonlyArray<Slot> }>
+	readonly stages: ReadonlyArray<string>
 } => {
 	const ctes: Array<string> = []
 	const arms: Array<string> = []
 	const params: Array<Slot> = []
 	const types = new Map<number, string>()
-	const stages = new Map<string, ReadonlyArray<Slot>>()
+	const stages = new Set<string>()
 	for (const unit of units) {
 		const own = unit.kind === "part" ? [unit.arm] : unit.arms
 		const placing = new Placing(
@@ -288,6 +276,6 @@ export const assembled = <Slot>(
 		types: params.map((_, i) =>
 			defined(types.get(i), `placeholder $${i + 1} of an assembled statement is cast`)
 		),
-		stages: [...stages].map(([stage, slots]) => ({ stage, slots }))
+		stages: [...stages]
 	}
 }

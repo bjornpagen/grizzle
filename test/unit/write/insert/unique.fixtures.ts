@@ -8,12 +8,12 @@ import { range, int4 } from "#compiler/public/fields.ts"
 import { key, on, relation, schema } from "#compiler/public/schema.ts"
 import { bindWrite } from "#compiler/runtime/write/bind.ts"
 import { inForce } from "#compiler/runtime/write/transport.ts"
-import { noAdvice } from "#compiler/sql/advice.ts"
 import { changeSetOver as ChangeSet } from "#compiler/write/changeset/value.ts"
 import { type CompiledWrite, compileWrite } from "#compiler/write/program/compile.ts"
-import { flightOf, servableWrite } from "#compiler/write/program/served.ts"
+import { servableWrite } from "#compiler/write/program/served.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { writeOver, testArtifacts, testCompile } from "#test/support/compile.ts"
+import { offlineFlight } from "#test/support/offline-flight.ts"
 import { checking } from "#test/support/policy.ts"
 import { descOf, parsedOf } from "#test/support/unit/write/changeset/fixtures.ts"
 
@@ -45,7 +45,7 @@ export const bind = (value: ReturnType<typeof ChangeSet.empty>) =>
 		const p = program(value)
 		const members = collectInputs(p.binding.groups, parsedOf(value).inputs)
 		return succeeded(
-			bindWrite(flightOf(servableWrite(p), p.frontend.codes, noAdvice), {
+			bindWrite(offlineFlight(servableWrite(p), p.frontend.codes), {
 				members,
 				params: {},
 				transport: inForce(bindFrame)

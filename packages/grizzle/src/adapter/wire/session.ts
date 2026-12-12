@@ -1803,20 +1803,31 @@ const makeSession = (
 		 * reports whether the next may follow in the same write: false for a COPY whose data waits for the socket, the
 		 * flight then written on from the position after it once that COPY's Sync is written.
 		 */
+		/** The first refusal of the flight's plans (`planned`), or none. */
+		let planRefused:
+			| { readonly kind: "none" }
+			| { readonly kind: "refused"; readonly answer: Answer } = {
+			kind: "none"
+		}
 		/**
 		 * Plans each served statement after the flight's first COPY that the session has not planned (PlanQuery), before
 		 * that COPY, every stage of the session empty then: the session's steps (`ahead`) empty every stage a flight that
 		 * did not commit filled, and no COPY of the flight has run. An empty stage made by the session and never counted
 		 * is sized at ten pages of its rows' width (tableam.c table_block_relation_estimate_size, reltuples -1), whatever
 		 * the call copies into it, so a statement's generic plan, built once and reused (plancache.c), is the same for a
-		 * first call of one row and one of 850,000. Each plan answers to none of the flight's queries: an error aborts the
-		 * flight's transaction, which its next query answers.
+		 * first call of one row and one of 850,000. A plan answers to no query of the flight's own: its refusal is the
+		 * flight's first (`planRefused`), which the COPY written right after the plans answers in place of the 25P02 its
+		 * transaction, aborted by the refusal, gives it.
 		 */
 		const planned = (from: number): void => {
 			for (const query of pipeline.slice(from)) {
 				if (query._tag === "prepared" && !plannedNames.has(query.text.name)) {
 					plannedNames.add(query.text.name)
-					submitQuery(client, spec, new PlanQuery(query), keptRows, unread)
+					submitQuery(client, spec, new PlanQuery(query), keptRows, (answer) => {
+						if (answer._tag !== "result" && planRefused.kind === "none") {
+							planRefused = { kind: "refused", answer }
+						}
+					})
 				}
 			}
 		}
@@ -1865,7 +1876,11 @@ const makeSession = (
 						(answer) => {
 							answerAt(
 								index,
-								answer._tag === "refused" ? (unmade.get(stage.create) ?? answer) : answer
+								planRefused.kind === "refused"
+									? planRefused.answer
+									: answer._tag === "refused"
+										? (unmade.get(stage.create) ?? answer)
+										: answer
 							)
 						},
 						() => {
