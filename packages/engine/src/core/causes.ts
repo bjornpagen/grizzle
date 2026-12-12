@@ -1,4 +1,5 @@
 import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
+import type { ProtectedResourceFault } from "@bjornpagen/grizzle-text/resource"
 import type { AllenRelation } from "#compiler/core/allen.ts"
 import type { CompileReason } from "#compiler/core/errors.ts"
 import type { FunctionVolatility } from "#compiler/core/function.ts"
@@ -805,6 +806,7 @@ export type RoleRule =
  * - `workloadOver`: a workload over `schema`, which is neither the login's `base`, nor a level of it, nor one of its
  *   roles (program/workload/login.ts).
  * - `programTwice`: two programs named `program` across the login's workloads, which a Db reaches by name.
+ * - `mcp`: the login's MCP door (program/workload/mcp.ts) breaks the rule `rule` (McpRule).
  */
 export type LoginRule =
 	| { readonly kind: "roleBase"; readonly role: string; readonly base: string }
@@ -812,6 +814,38 @@ export type LoginRule =
 	| { readonly kind: "roleTwice"; readonly role: string; readonly login: string }
 	| { readonly kind: "workloadOver"; readonly schema: string; readonly base: string }
 	| { readonly kind: "programTwice"; readonly program: string }
+	| { readonly kind: "mcp"; readonly rule: McpRule }
+
+/**
+ * A rule of a login's MCP door a declaration breaks (program/workload/mcp.ts), the rule of a LoginRefused CompileError:
+ * - `roles`: the login serves `count` roles, where a door serves exactly one, each tool its program alone.
+ * - `live`: the program `program` is a live read, where every read a door serves is answered at its call's instant.
+ * - `toolName`: the program `program` has a name no tool may take: one outside `[A-Za-z0-9_-]{1,64}`, the name model
+ *   APIs accept, or `read_resource`, the door's own tool.
+ * - `toolMissing`: the tools state no entry for the login's program `program`.
+ * - `toolExtra`: the tools state an entry `tool` that names no program of the login.
+ * - `additive`: the write `program` is declared additive, yet `op`s rows of `relation`, which no additive write does.
+ * - `admission`: the admission read is no answered read of the login's role: a write, a live read, or a read that
+ *   takes the caller's input (a page's window or a key's values), by `why`.
+ * - `resource`: the protected resource's declaration breaks its rule `fault` (text resource.ts).
+ * - `resourceName`: the resource `name` is no name a door's resource may take: one of `[A-Za-z0-9_.-]`, not `.` or
+ *   `..`, or it is stated twice.
+ */
+export type McpRule =
+	| { readonly kind: "roles"; readonly count: number }
+	| { readonly kind: "live"; readonly program: string }
+	| { readonly kind: "toolName"; readonly program: string }
+	| { readonly kind: "toolMissing"; readonly program: string }
+	| { readonly kind: "toolExtra"; readonly tool: string }
+	| {
+			readonly kind: "additive"
+			readonly program: string
+			readonly op: "put" | "delete" | "update"
+			readonly relation: string
+	  }
+	| { readonly kind: "admission"; readonly why: "write" | "live" | "input" }
+	| { readonly kind: "resource"; readonly fault: ProtectedResourceFault }
+	| { readonly kind: "resourceName"; readonly name: string }
 
 /**
  * A rule of a role's scope a description breaks (schema/scope.ts ownerOf, schema/own.ts ownRole), the rule of a
@@ -1063,6 +1097,59 @@ export const loginRuleText = (rule: LoginRule): string => {
 			return `a workload over the login's base ${rule.base}, a level of it, or one of its roles; one is over ${rule.schema}`
 		case "programTwice":
 			return `programs of distinct names across the login's workloads; two are named ${rule.program}`
+		case "mcp":
+			return `an MCP door's ${mcpRuleText(rule.rule)}`
+	}
+}
+
+/** An MCP door's rule in words (McpRule), after "an MCP door's". */
+const mcpRuleText = (rule: McpRule): string => {
+	switch (rule.kind) {
+		case "roles":
+			return `login serves exactly one role, its tools its programs; this one serves ${rule.count}`
+		case "live":
+			return `reads are answered at their call's instant; ${rule.program} is a live read`
+		case "toolName":
+			return `tools are named by [A-Za-z0-9_-]{1,64}, never read_resource, the door's own; ${rule.program} is not`
+		case "toolMissing":
+			return `tools state each program of the login; ${rule.program} has no entry`
+		case "toolExtra":
+			return `tools name programs of the login; ${rule.tool} names none`
+		case "additive":
+			return `additive writes only insert; ${rule.program} is declared additive and ${rule.op}s rows of ${rule.relation}`
+		case "admission":
+			return `admission is an answered read of the login's role that takes no input; it is ${admissionWords[rule.why]}`
+		case "resource":
+			return `protected resource is canonical (${protectedResourceFaultText(rule.fault)})`
+		case "resourceName":
+			return `resources are named once each by [A-Za-z0-9_.-], never . or ..; ${rule.name} is not`
+	}
+}
+
+/** What an admission read is that no door admits, in words. */
+const admissionWords: {
+	readonly [W in Extract<McpRule, { readonly kind: "admission" }>["why"]]: string
+} = {
+	write: "a write",
+	live: "a live read",
+	input: "a read of the caller's input, a page's window or a key's values"
+}
+
+/** A protected resource's fault in words (text resource.ts ProtectedResourceFault). */
+const protectedResourceFaultText = (fault: ProtectedResourceFault): string => {
+	switch (fault.kind) {
+		case "resource":
+			return `its URI breaks the rule ${fault.fault}`
+		case "wellKnown":
+			return "it is no well-known URI"
+		case "authorizationServer":
+			return `its authorization server ${fault.at} breaks the rule ${fault.fault}`
+		case "authorizationServerTwice":
+			return `it names each authorization server once; ${fault.uri} twice`
+		case "scope":
+			return `its scope ${fault.at} breaks the rule ${fault.fault}`
+		case "scopeTwice":
+			return `it names each scope once; ${fault.scope} twice`
 	}
 }
 

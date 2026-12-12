@@ -957,6 +957,12 @@ relative to the repository root; engine paths are under `packages/engine/src/`.
 
 ### Consumer asks
 
+- **ATTEST-EFFECT (shelved, no consumer).** httpHandler's attest is synchronous, sees only the Request and runs before
+  verify, so a server cannot attest a fact it reads from its own services for the verified person. Built and shelved
+  2026-12-12 when metis moved roles into Clerk's token claims: attest(request, claims) runs after verify and before the
+  body, given the role's token contexts (each held with its fact, or none), returns an Effect whose services
+  httpHandler requires, and fails with AttestationDenied (a refused token, 401) or VerifierUnavailable (503); Db.open's
+  attested facts run through the same order. Land it when a consumer states an attested fact it must read.
 - **CALL-PATTERN-CONSTRAINTS.** A call's grammar refuses an ARE's constraint escapes (`\m`, `\M`, `\y`, `\Y`, word
   boundaries), which upstream's `~*` read; none is recorded in QTI-service's request logs. Fix: a word boundary as a
   lookaround over en_US's `\w`.

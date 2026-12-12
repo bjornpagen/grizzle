@@ -7,12 +7,14 @@ import type { AttachedPool, PgDriver, PgSocket, PgWebSocket } from "#adapter/typ
 import type { ShapeOf } from "#compiler/live/index.ts"
 import type {
 	AnyLogin,
+	AnyMcpLogin,
 	AnyLoginRole,
 	Built,
 	CompileError,
 	Invariant,
 	LoginReadsToken,
 	LoginWorkloadsOf,
+	McpLogin,
 	Phantom,
 	ProgramsOf,
 	Refusal,
@@ -513,10 +515,13 @@ export interface DbLayerConstructor {
 export type ConfiguredLoginOf<C> = C extends {
 	readonly installations: () => Promise<infer I>
 }
-	? I extends { readonly logins: infer Ls extends ReadonlyArray<AnyLogin> }
-		? Ls[number]
+	? I extends { readonly logins: infer Ls extends ReadonlyArray<AnyLogin | AnyMcpLogin> }
+		? LoginOfEntry<Ls[number]>
 		: never
 	: never
+
+/** The login a configuration's entry names: its own, or the login an MCP door serves (mcp(login, declaration)). */
+type LoginOfEntry<E> = E extends McpLogin<infer L> ? L : E
 
 /** The login the configuration C lists under the name N (ConfiguredLoginOf). */
 export type LoginNamed<C, N extends string> = Extract<ConfiguredLoginOf<C>, { readonly name: N }>

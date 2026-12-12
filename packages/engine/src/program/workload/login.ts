@@ -12,6 +12,7 @@ import { isLevelOf, sameRoleLevel } from "#compiler/schema/levels.ts"
 import { builderLoc, malformed, ownedEntry } from "#compiler/schema/protocol.ts"
 import { loginBuilder } from "#compiler/schema/world.ts"
 import type { MembersTyped, Refusal } from "#compiler/types/core/phantom.ts"
+import type { AnyMcpLogin } from "#compiler/types/db/mcp.ts"
 import type { AnyWorkload } from "#compiler/types/db/workload.ts"
 import type { AnySchema } from "#compiler/types/schema/schema.ts"
 import type {
@@ -255,10 +256,12 @@ export const login = builderOfStatedArity(
  * migration's, a live source's decoder login's (whose limit is PostgreSQL's unbounded, one listening session in each
  * process that serves a live read) and the slots PostgreSQL reserves (superuser_reserved_connections and
  * reserved_connections). A pure function of the logins, so an application's test states its budget over the logins its
- * installations list: `loginConnections(logins) + others + reserve <= max_connections`.
+ * installations list: `loginConnections(logins) + others + reserve <= max_connections`, a login an MCP door serves
+ * (mcp(...)) counted as its login.
  */
 export const loginConnections = builder(
 	"loginConnections",
 	[1, 1],
-	(logins: ReadonlyArray<AnyLogin>): number => logins.reduce((sum, l) => sum + l.connections, 0)
+	(logins: ReadonlyArray<AnyLogin | AnyMcpLogin>): number =>
+		logins.reduce((sum, l) => sum + (l.kind === "mcp" ? l.login.connections : l.connections), 0)
 )

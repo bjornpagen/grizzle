@@ -1,7 +1,7 @@
 import type { Effect, FileSystem, Path, Redacted } from "effect"
 import type { CredentialFailure } from "#adapter/errors/credential.ts"
 import type { DbConnection } from "#adapter/types/layer.ts"
-import type { AnyLogin, AnySchema, PlanAdvice } from "#compiler/plan/common.ts"
+import type { AnyLogin, AnyMcpLogin, AnySchema, PlanAdvice } from "#compiler/plan/common.ts"
 
 /**
  * How one login of an installation signs in to its cluster, which `grizzle migrate` sets on the login's role after every
@@ -55,9 +55,10 @@ export interface Installations {
 	readonly schemas: readonly [AnySchema, ...ReadonlyArray<AnySchema>]
 	/**
 	 * The logins installed with them, each over a configured schema; every role a Db opens is in exactly one of them,
-	 * and their workloads plan the schemas' access paths.
+	 * and their workloads plan the schemas' access paths. A login served through an MCP door stands here as its door
+	 * (mcp(login, declaration)), in place of the login.
 	 */
-	readonly logins: ReadonlyArray<AnyLogin>
+	readonly logins: ReadonlyArray<AnyLogin | AnyMcpLogin>
 }
 
 /**

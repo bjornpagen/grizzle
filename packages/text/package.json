@@ -16,6 +16,7 @@
 		"./text": "./src/text.ts",
 		"./nfc": "./src/nfc.ts",
 		"./uri": "./src/uri.ts",
+		"./resource": "./src/resource.ts",
 		"./utf8": "./src/utf8.ts",
 		"./decode": "./src/decode.ts",
 		"./chunks": "./src/chunks.ts",

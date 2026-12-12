@@ -8,6 +8,18 @@ import type {
 } from "#compiler/types/db/workload.ts"
 
 export type { ClockUnit } from "#compiler/core/clock.ts"
+export type { WriteEffect } from "#compiler/core/effect.ts"
+export { mcp } from "#compiler/program/workload/mcp.ts"
+export type {
+	AnyMcpLogin,
+	McpAdmission,
+	McpLogin,
+	McpProtectedResource,
+	McpResource,
+	McpResources,
+	ReadTool,
+	WriteTool
+} from "#compiler/types/db/mcp.ts"
 export type { Answered, Clocked, Paged, Workload } from "#compiler/types/db/workload.ts"
 
 /**
