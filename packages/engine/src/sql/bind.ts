@@ -236,6 +236,7 @@ import {
 	unhashedType,
 	unhashedValue
 } from "#compiler/sql/requests.ts"
+import { type Identical, type Keyed, sameRowFolded } from "#compiler/sql/same-row.ts"
 import { apartBlock, apartStatement } from "#compiler/sql/scope.ts"
 import { suffixKeyText } from "#compiler/sql/suffix.ts"
 import {
@@ -10057,6 +10058,32 @@ const selectOnce = (query: Select): Select => {
 }
 
 /**
+ * Whether the equality of a stored table's column is identity (sql/same-row.ts Identical), as `catalog` holds the
+ * column (ColumnPgTypes `identity`): none of a relation it holds no table of.
+ */
+const identicalIn =
+	(catalog: ReadCatalog): Identical =>
+	(table, column) =>
+		catalog.table(table)?.columns.get(column)?.types.identity === true
+
+/** Whether columns hold a unique key of a stored table (sql/same-row.ts Keyed), as `catalog` holds its keys. */
+const keyedIn =
+	(catalog: ReadCatalog): Keyed =>
+	(table, columns) =>
+		catalog.table(table)?.keys.some((key) => key.every((c) => columns.has(c))) === true
+
+/**
+ * `statement` after its logical rewrites (sql/print-once.ts printedOnce), every existence test of a level's own row
+ * folded onto it (sql/same-row.ts), by the identity of each column's equality `catalog` holds, then rewritten again, so
+ * the fold's derived tables and columns are printed once as every other's.
+ */
+const foldedOnce = (statement: SqlStatement, catalog: ReadCatalog): SqlStatement => {
+	const once = printedOnce(statement)
+	const folded = sameRowFolded(once, identicalIn(catalog), keyedIn(catalog))
+	return folded === once ? once : printedOnce(folded)
+}
+
+/**
  * A statement no advice holds (sql/emit.ts Emitting `costChosen`), as its logical rewrites leave it, no binding having
  * run over it: every name its builder wrote kept and none minted, so no name of it is one an advice scope mints, and its
  * plan empty, PostgreSQL choosing its plan by cost. No BoundStatement, which the binding alone mints: the printer takes
@@ -10114,7 +10141,13 @@ export const bindSelect = (
 	scope: AdviceScope,
 	catalog: ReadCatalog
 ): BoundStatement<Select> => {
-	const uncast = uncastSelect(apartStatement(selectOnce(query)), catalog)
+	const folded = foldedOnce(query, catalog)
+	const uncast = uncastSelect(
+		apartStatement(
+			folded.kind === "select" ? folded : defect("a query printed once a query still")
+		),
+		catalog
+	)
 	const once = uncast.query
 	const binder = new Binder(scope, catalog, keyedReads, uncast)
 	const bound = binder.selectOf(once)
@@ -10176,7 +10209,7 @@ export const bindStatement = (
 	catalog: ReadCatalog,
 	reads: BoundReads
 ): BoundStatement => {
-	const uncast = uncastStatement(apartStatement(printedOnce(statement)), catalog)
+	const uncast = uncastStatement(apartStatement(foldedOnce(statement, catalog)), catalog)
 	const binder = new Binder(scope, catalog, reads, uncast)
 	const bound = binder.statement(uncast.statement)
 	return nominal<

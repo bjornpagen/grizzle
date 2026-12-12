@@ -111,8 +111,8 @@ export const aBoundStatementReadsEachAliasAtTheDeclarationPostgreSQLResolvesItTo
 			{
 				file: "packages/engine/src/sql/bind.ts",
 				original:
-					"\tconst uncast = uncastStatement(apartStatement(printedOnce(statement)), catalog)\n",
-				replacement: "\tconst uncast = uncastStatement(printedOnce(statement), catalog)\n",
+					"\tconst uncast = uncastStatement(apartStatement(foldedOnce(statement, catalog)), catalog)\n",
+				replacement: "\tconst uncast = uncastStatement(foldedOnce(statement, catalog), catalog)\n",
 				why: "A statement bound with its aliases as written: an inner declaration's references are read at the enclosing relation of its name, and a probe delivers every column any place reads of the name, so the bound statement drops rows or reads a column its table lacks (42703)."
 			}
 		]
