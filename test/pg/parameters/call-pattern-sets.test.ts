@@ -43,14 +43,17 @@ import {
 	setParams,
 	refusedRow,
 	type SetFeature,
-	setRows
+	setRows,
+	wideCases,
+	wideOracle
 } from "#test/pg/parameters/call-pattern.fixtures.ts"
 import { heldTransaction, servedRead, unadvisedRun } from "#test/support/advice.ts"
+import { bareRecord } from "#test/support/assert.ts"
 import { listedRows } from "#test/support/calls.ts"
 import { bounded } from "#test/support/deadline.ts"
 import type { Installed } from "#test/support/install-migrate.ts"
 import { openedIn } from "#test/support/pg/reads/support.ts"
-import { Substrate } from "#test/support/substrate/substrate.ts"
+import { ownerSession, Substrate } from "#test/support/substrate/substrate.ts"
 import { withLayer } from "#test/support/with-layer.ts"
 
 /** The needs of the module's properties: a clone of Docs as generate drafts it, per case. */
@@ -356,3 +359,83 @@ export const aReadOverMoreThan32PatternsTestsEachPatternOncePerCallByItsShape = 
 		]
 	}
 )
+
+/**
+ * A call of a thousand pattern rows, EVERY (upstream's `rawXml~a AND rawXml~b ...`) and ANY (`metadata.orgId~a OR
+ * ...`), is admitted and delivers exactly the documents upstream's statement gives, each clause spelled `~*` over its
+ * source as written: a relation of patterns is bounded by no count of its rows, as PostgreSQL bounds no array grizzle
+ * binds by its elements, and each pattern is still tested once per call by the read's shape (patternsOncePerRow).
+ *
+ * Oracle: PostgreSQL's own `~*` over each source as written, the clauses one conjunction or disjunction
+ * (call-pattern.fixtures.ts wideOracle), sharing no code with grizzle's parser or printer.
+ */
+export const aCallOfAThousandPatternRowsMatchesAsUpstreamsConjunctionAndDisjunction =
+	property.exhaust(
+		finite((source): OrderCase => source.draw(element(wideCases))),
+		{
+			needs: setNeeds,
+			situations: ["any matched", "every matched"] satisfies ReadonlyArray<Reached<SetFeature>>,
+			check:
+				({ fixture }, c: CaseOf<SetFeature>) =>
+				({ set: k }) =>
+					Effect.flatMap(fixture, (taken) =>
+						Effect.provideService(
+							Effect.gen(function* () {
+								const raw = yield* taken.substrate.session({
+									...ownerSession(),
+									label: "call-pattern wide oracle"
+								})
+								const oracle = wideOracle(k)
+								const answered = yield* raw.values(oracle.sql, oracle.params)
+								const expected = Arr.map(answered, (row) =>
+									bareRecord({ [k.combine === "any" ? "doc" : "id"]: docId(Number(row[0])) })
+								)
+								const o = yield* openedIn(
+									Docs,
+									{
+										Doc: Arr.map(k.titles, (title, i) => ({ id: docId(i), title })),
+										Meta: Arr.map(k.meta, (m) => ({
+											doc: docId(m.doc),
+											key: m.key,
+											value: m.value
+										}))
+									},
+									callPatternInstall,
+									taken
+								)
+								return yield* Effect.gen(function* () {
+									const db = yield* Db.open(o.served.login.roles.app, {})
+									const params = { params: setParams(k, (source) => source), facts: {} }
+									const read = yield* (
+										k.combine === "any"
+											? db.workload.anyFilter.once(params)
+											: db.workload.everyFilter.once(params)
+									).pipe(listedRows, Effect.result)
+									const where = `${k.combine} of ${k.filters.length} patterns`
+									if (Result.isFailure(read)) {
+										return assert.fail(
+											`a wide list is admitted and matched: ${Formatter.format(read.failure)}, ${where}`
+										)
+									}
+									assert.ok(
+										expected.length > 0,
+										`upstream's statement matches some document: ${where}`
+									)
+									c.note(matchedFeature[k.combine])
+									unorderedEqual(read.success, expected, `the rows upstream's ~* gives: ${where}`)
+									yield* patternsOncePerRow(o.installed, o.server.roles.app, k)
+								}).pipe(Effect.scoped, withLayer(o.served.layer))
+							}).pipe(Effect.scoped),
+							Substrate,
+							taken.substrate
+						)
+					).pipe(bounded),
+			oracle: {
+				kind: "postgresql",
+				name: "PostgreSQL's own `~*` over each source as written, the clauses one conjunction (EVERY) or disjunction (ANY)"
+			},
+			box: "EVERY of 1,000 ARE patterns over 400 titles, ANY of 1,000 UUID patterns over 400 documents' orgIds",
+			kept: [],
+			kills: []
+		}
+	)

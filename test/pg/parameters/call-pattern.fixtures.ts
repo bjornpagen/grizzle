@@ -904,6 +904,64 @@ export const orderCases: Arr.NonEmptyReadonlyArray<OrderCase> = [
 	}
 ]
 
+/**
+ * The clauses of a wide call: more than any count a relation of patterns was ever thought to be bounded by. PostgreSQL
+ * bounds no list grizzle binds by its rows (a relation parameter is one array a column, `MaxAllocSize` its only
+ * limit); upstream bound a filter by none either.
+ */
+const wideClauses = 1000
+
+/**
+ * An EVERY of `count` distinct sources in the ARE's own constructs, upstream's `rawXml~a AND rawXml~b ...`: a POSIX
+ * class, `\s`, a lookahead and an alternative of its own, over orderRows titles of which every other holds an `a`,
+ * every fourth in upper case, so each source matches exactly the titles holding one.
+ */
+const everyAreOf = (count: number): PatternSetCase => ({
+	titles: Arr.makeBy(orderRows, (doc) => (doc % 4 === 0 ? "bAb" : doc % 2 === 0 ? "b ab" : "bcb")),
+	meta: [],
+	filters: Array.from({ length: count }, (_, n) => ({
+		key: "orgId" as const,
+		pattern: `[[:alpha:]]\\s?(?=a)a|z${n}\\S`
+	})),
+	combine: "every"
+})
+
+/** The wide calls: EVERY and ANY of wideClauses patterns, each matched against PostgreSQL's own `~*` (wideOracle). */
+export const wideCases: Arr.NonEmptyReadonlyArray<OrderCase> = [
+	{ name: `EVERY of ${wideClauses} ARE patterns`, set: everyAreOf(wideClauses) },
+	{ name: `ANY of ${wideClauses} patterns`, set: anyOf(wideClauses) }
+]
+
+/**
+ * Upstream's statement over a wide case, its clauses spelled one by one as its SQL spelled them, each source as
+ * written: EVERY, the titles' indexes `title ~* $2 AND title ~* $3 ...` holds of; ANY, the documents some metadata
+ * value of a clause's key holds `value ~* $n` of, `OR` over the clauses. Its params, in order.
+ */
+export const wideOracle = (
+	c: PatternSetCase
+): { readonly sql: string; readonly params: ReadonlyArray<unknown> } => {
+	switch (c.combine) {
+		case "every":
+			return {
+				sql: `SELECT (i - 1)::int FROM unnest($1::text[]) WITH ORDINALITY AS t(title, i) WHERE ${Arr.map(c.filters, (_, at) => `title ~* $${at + 2}::text`).join(" AND ")} ORDER BY i`,
+				params: [c.titles, ...Arr.map(c.filters, (f) => f.pattern)]
+			}
+		case "any":
+			return {
+				sql: `SELECT DISTINCT doc FROM unnest($1::int[], $2::text[], $3::text[]) AS m(doc, key, value) WHERE ${Arr.map(c.filters, (_, at) => `(key = $${2 * at + 4}::text AND value ~* $${2 * at + 5}::text)`).join(" OR ")} ORDER BY doc`,
+				params: [
+					Arr.map(c.meta, (m) => m.doc),
+					Arr.map(c.meta, (m) => m.key),
+					Arr.map(c.meta, (m) => m.value),
+					...Arr.flatMap(c.filters, (f) => [f.key, f.pattern])
+				]
+			}
+		case "everyKey":
+		case "pairs":
+			return assert.fail(`a wide case is EVERY or ANY: ${c.combine}`)
+	}
+}
+
 /** The read an order case calls, its program as the fixture's login serves it. */
 export const orderRead = (c: PatternSetCase): unknown =>
 	({ any: anyFilter, every: everyFilter, everyKey: everyClause, pairs: orgClauses })[c.combine]
