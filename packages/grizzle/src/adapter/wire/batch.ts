@@ -943,7 +943,7 @@ const decide = <P, F>(
 		const answer = sentAnswer(sent.answers, index)
 		if (!queryRan(answer)) {
 			return Result.fail(
-				failureAt(session, plan, position, answer, Deferred.isDoneUnsafe(sent.cut))
+				failureAt(session, plan, position, answer, sent.cut)
 			)
 		}
 		decided.push(answer)
@@ -1051,28 +1051,6 @@ const expiredRound: RoundEnd = { _tag: "expired" }
 
 const serverEndedRound: RoundEnd = { _tag: "serverEnded" }
 
-/** How many queries of a flight have answered so far, by its answers as they arrive. */
-const answeredIn = (sent: Sent): number => {
-	let answered = 0
-	for (const answer of sent.answers) {
-		if (answer._tag !== "unanswered") {
-			answered += 1
-		}
-	}
-	return answered
-}
-
-/** Waits until more than `answered` queries of the flight have answered: at once if they have, else at the next answer. */
-const answeredPast = (sent: Sent, answered: number): Effect.Effect<void> =>
-	Effect.suspend(() =>
-		answeredIn(sent) > answered
-			? Effect.void
-			: sent.answer().pipe(
-					Deferred.await,
-					Effect.flatMap(() => answeredPast(sent, answered))
-				)
-	)
-
 /**
  * One round: a CancelRequest for the statement the backend runs (Session.cancel), then, once it was sent, the wait for
  * the server's next answer past `answered`, raced by the call's deadline, the whole raced by the flight's drain, which
@@ -1085,14 +1063,13 @@ const round = <T>(
 	answered: number,
 	expiry: FlightExpiry<T>
 ): Effect.Effect<RoundEnd> =>
-	sent.drained.pipe(
-		Deferred.await,
+	sent.drain.pipe(
 		Effect.as(drainedRound),
 		Effect.raceFirst(
 			Effect.flatMap(session.cancel, (end): Effect.Effect<RoundEnd> => {
 				switch (end) {
 					case "sent":
-						return answeredPast(sent, answered).pipe(
+						return sent.answeredPast(answered).pipe(
 							Effect.as(answeredRound),
 							Effect.raceFirst(Effect.as(expiry.passed, expiredRound))
 						)
@@ -1117,7 +1094,7 @@ const afterRound = (session: Session, sent: Sent, end: RoundEnd): Abandoning => 
 		case "answered":
 			return session.state() === "ended"
 				? severed
-				: { _tag: "cancelling", answered: answeredIn(sent) }
+				: { _tag: "cancelling", answered: sent.answered }
 		case "unreached":
 		case "expired":
 		case "serverEnded":
@@ -1140,7 +1117,7 @@ const abandon = <T>(session: Session, sent: Sent, expiry: FlightExpiry<T>): Effe
 	const from = (state: Abandoning): Effect.Effect<void> => {
 		switch (state._tag) {
 			case "draining":
-				return Deferred.await(sent.drained)
+				return sent.drain
 			case "cancelling":
 				return Effect.flatMap(round(session, sent, state.answered, expiry), (end) =>
 					from(afterRound(session, sent, end))
@@ -1148,44 +1125,118 @@ const abandon = <T>(session: Session, sent: Sent, expiry: FlightExpiry<T>): Effe
 			case "severed":
 				return Effect.sync(() => {
 					session.destroy()
-				}).pipe(Effect.andThen(Deferred.await(sent.drained)))
+				}).pipe(Effect.andThen(sent.drain))
 		}
 	}
 	return Effect.suspend(() =>
 		from(
-			Deferred.isDoneUnsafe(sent.drained) || session.state() === "ended"
+			sent.drained || session.state() === "ended"
 				? draining
-				: { _tag: "cancelling", answered: answeredIn(sent) }
+				: { _tag: "cancelling", answered: sent.answered }
 		)
 	)
 }
 
 /**
- * A flight as written: its answers by pipeline position as they arrive, when its statements, and then every query,
- * have answered, and whether its write was cut.
+ * A flight as written, as its answers arrive: each query's answer by pipeline position, how many have answered, whether
+ * its write was cut, whether it has drained, and which COMMITs committed unreplicated. Its waits are callbacks a waiter
+ * registers when it waits (reach, answeredPast), woken by the answer or drain that may end them, so an answer no one
+ * waits for wakes nothing and allocates nothing.
  */
-interface Sent {
-	readonly answers: ReadonlyArray<Received>
-	/** The query at the awaited position has answered, or the connection ended first. */
-	readonly statements: Deferred.Deferred<void>
-	/** Every query has answered, and the ReadyForQuery after the last one has been read. */
-	readonly drained: Deferred.Deferred<void>
+class Sent {
+	readonly answers: Array<Received>
+	/** How many queries have answered so far. */
+	answered = 0
 	/**
 	 * The write failed while its stream stood (session.ts flightEnd), before any query failed for it: its last
 	 * message, the transaction's end, never reached the server.
 	 */
-	readonly cut: Deferred.Deferred<void>
-	/**
-	 * Resolves at the flight's next answer: each answer resolves the one it finds and puts a fresh one in its place, so
-	 * a wait taken now ends at the first answer after it (abandon's rounds).
-	 */
-	readonly answer: () => Deferred.Deferred<void>
+	cut = false
+	/** Every query has answered, and the ReadyForQuery after the last one has been read, or the connection ended. */
+	drained = false
 	/**
 	 * The queries whose COMMIT committed locally while its wait for synchronous replication was cancelled
 	 * (syncRepCancelled): the commit a failover can lose, so of unknown fate however COMMIT then answered.
 	 */
-	readonly unreplicated: ReadonlySet<number>
+	readonly unreplicated = new Set<number>()
+	#waiting: Array<() => void> = []
+
+	constructor(queries: number) {
+		this.answers = []
+		for (let index = 0; index < queries; index++) {
+			this.answers.push(unanswered)
+		}
+	}
+
+	/** The query at `index` answered `answer`: every waiter wakes to test its own end. */
+	answer(index: number, answer: Answer): void {
+		if (sentAnswer(this.answers, index)._tag === "unanswered") {
+			this.answered += 1
+		}
+		this.answers[index] = answer
+		this.#wake()
+	}
+
+	/** The flight drained, or its connection ended first: every waiter wakes. */
+	end(): void {
+		this.drained = true
+		this.#wake()
+	}
+
+	#wake(): void {
+		const waiting = this.#waiting
+		this.#waiting = []
+		for (const wake of waiting) {
+			wake()
+		}
+	}
+
+	/** Done once `reached()` holds: at once where it does, else at the answer or drain that makes it hold. */
+	#until(reached: () => boolean): Effect.Effect<void> {
+		return Effect.callback((resume) => {
+			const test = (): void => {
+				if (reached()) {
+					resume(Effect.void)
+				} else {
+					this.#waiting.push(test)
+				}
+			}
+			test()
+			return Effect.sync(() => {
+				this.#waiting = this.#waiting.filter((waiter) => waiter !== test)
+			})
+		})
+	}
+
+	/**
+	 * Whether the query at `position` has answered, or the flight drained; a position past the last query is the
+	 * flight's drain (whole).
+	 */
+	reached(position: number): boolean {
+		return (
+			this.drained ||
+			(position < this.answers.length && sentAnswer(this.answers, position)._tag !== "unanswered")
+		)
+	}
+
+	/** Done once the query at `position` has answered, or the flight drained (reached). */
+	reach(position: number): Effect.Effect<void> {
+		return this.#until(() => this.reached(position))
+	}
+
+	/** Done once the flight has drained. */
+	get drain(): Effect.Effect<void> {
+		return this.reach(this.answers.length)
+	}
+
+	/** Done once more than `answered` queries have answered: at once if they have, else at the answer past them. */
+	answeredPast(answered: number): Effect.Effect<void> {
+		return this.#until(() => this.answered > answered)
+	}
 }
+
+/** The position past a flight's last query, which no answer reaches: its drain (Sent.reached). */
+const whole = (sent: Sent): number => sent.answers.length
 
 /**
  * The WARNING PostgreSQL 19 sends when a CancelRequest ends a COMMIT's wait for synchronous replication, its commit
@@ -1205,12 +1256,10 @@ const syncRepCancelled = "canceling wait for synchronous replication due to user
  * which pg would skip a query (detachedParam): pg answers a query whose value it cannot copy into its Bind with the
  * error and writes every query after it (query.js prepare), a transaction's COMMIT among them, which would commit the
  * transaction without that statement; such a flight is DriverFailure, nothing of it written, its session retired.
- * `statements` resolves once the query at `awaited` has answered.
  */
 const send = (
 	session: Session,
-	pipeline: ReadonlyArray<WireQuery>,
-	awaited: number
+	pipeline: ReadonlyArray<WireQuery>
 ): Result.Result<Sent, InputTooLarge | StatementTooLarge | DriverFailure> => {
 	const accounted = flightBytes(pipeline, session, session.controls)
 	if (Result.isFailure(accounted)) {
@@ -1220,40 +1269,25 @@ const send = (
 		session.retire()
 		return Result.fail(new DriverFailure())
 	}
-	const answers: Array<Received> = []
-	for (let index = 0; index < pipeline.length; index++) {
-		answers.push(unanswered)
-	}
-	const statements = Deferred.makeUnsafe<void>()
-	const drained = Deferred.makeUnsafe<void>()
-	const cut = Deferred.makeUnsafe<void>()
-	const unreplicated = new Set<number>()
-	let next = Deferred.makeUnsafe<void>()
+	const sent = new Sent(pipeline.length)
 	session.send(
 		pipeline,
 		(index, answer) => {
-			answers[index] = answer
-			if (index === awaited) {
-				Deferred.doneUnsafe(statements, Effect.void)
-			}
-			const reached = next
-			next = Deferred.makeUnsafe<void>()
-			Deferred.doneUnsafe(reached, Effect.void)
+			sent.answer(index, answer)
 		},
 		() => {
-			Deferred.doneUnsafe(statements, Effect.void)
-			Deferred.doneUnsafe(drained, Effect.void)
+			sent.end()
 		},
 		() => {
-			Deferred.doneUnsafe(cut, Effect.void)
+			sent.cut = true
 		},
 		(index, message) => {
 			if (message === syncRepCancelled) {
-				unreplicated.add(index)
+				sent.unreplicated.add(index)
 			}
 		}
 	)
-	return Result.succeed({ answers, statements, drained, cut, answer: () => next, unreplicated })
+	return Result.succeed(sent)
 }
 
 /** What onSession hands a flight: the restore of the interruptibility its caller had. */
@@ -1276,7 +1310,7 @@ const onSession = <A, E>(
 	)
 
 /**
- * Waits interruptibly for `answered`, raced by the call's deadline (FlightExpiry). An interruption, or the deadline passing
+ * Waits interruptibly until the query at `position` has answered, or the flight drained (Sent.reached), raced by the call's deadline (FlightExpiry). An interruption, or the deadline passing
  * first, retires the session and abandons the flight (abandon), one path for both: the server's statement is cancelled
  * and the connection severed only after its request, so no flight ends while the server still runs it unasked. The
  * flight then ends with the interruption, or with `expired`, what the deadline's passing ends it with: the call's
@@ -1286,14 +1320,14 @@ const execute = <T, X>(
 	session: Session,
 	restore: Restore,
 	sent: Sent,
-	answered: Deferred.Deferred<void>,
+	position: number,
 	expiry: FlightExpiry<T>,
 	expired: Effect.Effect<void, X>
 ): Effect.Effect<void, X> =>
-	restore(answered.pipe(Deferred.await, Effect.raceFirst(expiry.passed))).pipe(
+	restore(sent.reach(position).pipe(Effect.raceFirst(expiry.passed))).pipe(
 		Effect.exit,
 		Effect.flatMap((waited) =>
-			Exit.isSuccess(waited) && Deferred.isDoneUnsafe(answered)
+			Exit.isSuccess(waited) && sent.reached(position)
 				? Effect.void
 				: Effect.sync(() => {
 						session.retire()
@@ -1357,9 +1391,9 @@ export const runApart = <T>(
 	onSession(session, (restore) =>
 		Effect.gen(function* () {
 			const sent = yield* Effect.suspend(() =>
-				Effect.fromResult(send(session, statements, statements.length - 1))
+				Effect.fromResult(send(session, statements))
 			)
-			yield* execute(session, restore, sent, sent.drained, expiry, expiry.timedOut)
+			yield* execute(session, restore, sent, whole(sent), expiry, expiry.timedOut)
 			const answers: Array<ApartAnswer> = []
 			for (let index = 0; index < statements.length; index++) {
 				const answer = apartAnswer(session, index, sentAnswer(sent.answers, index))
@@ -1391,8 +1425,7 @@ export const rowsAlone = <T>(
  * server behaves and nothing of the flight runs on unasked.
  */
 const drainedBy = <T>(session: Session, sent: Sent, expiry: FlightExpiry<T>): Effect.Effect<void> =>
-	sent.drained.pipe(
-		Deferred.await,
+	sent.drain.pipe(
 		Effect.raceFirst(expiry.passed),
 		Effect.andThen(abandon(session, sent, expiry))
 	)
@@ -1467,7 +1500,7 @@ const settledEnd = <P, F>(
 /** The pipeline position of a transaction's last statement, BEGIN's when it has none. */
 const lastStatement = <P, F>(plan: Plan<P, F>): number => offsetOf(plan) + plan.statements - 1
 
-/** Plans a transaction's flight and writes it (see `send`), its statements answered with its last one, or refuses it unwritten. */
+/** Plans a transaction's flight and writes it (see `send`), or refuses it unwritten. */
 const sendPlan = <P, F>(
 	session: Session,
 	alone: ReadonlyArray<BatchStatement>,
@@ -1481,7 +1514,7 @@ const sendPlan = <P, F>(
 > =>
 	Effect.suspend(() => {
 		const plan = planOf(alone, principal, statements, transaction, carried)
-		return send(session, plan.pipeline, lastStatement(plan)).pipe(
+		return send(session, plan.pipeline).pipe(
 			Result.map((sent) => ({ plan, sent })),
 			Effect.fromResult
 		)
@@ -1550,7 +1583,7 @@ const runEntered = <P, F, T>(
 				session,
 				restore,
 				sent,
-				sent.statements,
+				lastStatement(plan),
 				expiry,
 				expiredBy(transaction, expiry)
 			)
@@ -1954,7 +1987,7 @@ const runOpened = <P, F extends Tagged, A, E, T>(
 			const opening = yield* sendPlan(session, alone, principal, first, transaction, "opening")
 			/** The first flight's run: an abandoned one has drained, and its interruption takes effect once its end has. */
 			const ran = yield* Effect.exit(
-				execute(session, restore, opening.sent, opening.sent.drained, expiry, expiry.timedOut)
+				execute(session, restore, opening.sent, whole(opening.sent), expiry, expiry.timedOut)
 			)
 			const next = nextOf(session, opening, ran, then)
 			/**
@@ -1990,7 +2023,7 @@ const runOpened = <P, F extends Tagged, A, E, T>(
 				"InputTooLarge",
 				(tooLarge) => tooLarge.pipe(Effect.fail, ended)
 			)
-			yield* execute(session, restore, sent, sent.drained, expiry, Effect.void)
+			yield* execute(session, restore, sent, whole(sent), expiry, Effect.void)
 			const closed = settledEnd(session, plan, sent)
 			if (Result.isFailure(closed) && sessionFailed(closed.failure)) {
 				return yield* closed.failure
