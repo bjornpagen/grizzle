@@ -19,6 +19,30 @@ export const defaultOpclass: IndexOpclass = Object.freeze({ kind: "default" })
 /** pgvector's cosine operator class, whose ordering operator is `<=>` (check/approximate/policy.ts hnswPolicy). */
 export const vectorCosineOpclass = "vector_cosine_ops"
 
+/**
+ * pg_trgm's GIN operator class, the class of a GIN key on a text column: PostgreSQL 19 has no default GIN class for
+ * text, so a GIN index on a text column is a trigram index and no other, and its class is derived from the key's
+ * method and type (`ginTextOpclass`), never recorded. It serves `~` and `~*` (strategies 5 and 6 of gin_trgm_ops,
+ * contrib/pg_trgm/pg_trgm--1.3.sql): at execution gin_extract_query_trgm compiles the bound pattern and reads the
+ * trigrams every match must hold (trgm_regexp.c createTrgmNFA), a superset of the matches its heap recheck makes exact.
+ */
+export const trigramOpclass = "gin_trgm_ops"
+
+/** The pg_trgm extension a trigram index requires: its name, and the version its control file defaults to
+ * (contrib/pg_trgm/pg_trgm.control `default_version`, `trusted = true`, so the installation's owner creates it). */
+export const trigramExtension = { name: "pg_trgm", version: "1.6" } as const
+
+/**
+ * The storage parameters a key of `opclass` creates its index with (CREATE INDEX ... WITH): a trigram key's
+ * `fastupdate = off`, so each write puts its trigrams into the entry tree, O(t log E) for t trigrams of the row, and no
+ * scan reads a pending list linearly (ginget.c scanPendingInsert), which would make a read's cost grow with the writes
+ * since the last cleanup rather than with its candidates; every other key's none, PostgreSQL's defaults.
+ */
+export const indexStorage = (
+	opclass: { readonly name: string } | "default"
+): ReadonlyArray<string> =>
+	opclass !== "default" && opclass.name === trigramOpclass ? ["fastupdate = off"] : []
+
 /** Whether two keys' operator classes are one class. */
 export const sameIndexOpclass = (a: IndexOpclass, b: IndexOpclass): boolean =>
 	a.kind === "default" ? b.kind === "default" : b.kind === "vectorCosine" && a.schema === b.schema

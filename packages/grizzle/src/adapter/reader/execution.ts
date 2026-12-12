@@ -131,6 +131,8 @@ export const runStatement = <Slot>(
 export interface ExecutionInputs {
 	readonly params: HostParams
 	readonly scalars: ReadonlyMap<ParamId, Param>
+	/** Each pattern parameter's seek's text (lower/conservative/types.ts SeekParamSlot), by the parameter. */
+	readonly seeks: ReadonlyMap<ParamId, Param>
 	readonly relations: RelationInputs
 }
 
@@ -165,6 +167,8 @@ export const readBinding = (
 		case "scalar":
 		case "pattern":
 			return Result.succeed(scalarInput(inputs, slot.param))
+		case "seek":
+			return Result.succeed(declaredInput(inputs.seeks, slot.param))
 		case "relation":
 			return declaredInput(inputs.relations, slot.param).array(slot.columns, partIndex(slot.part))
 	}

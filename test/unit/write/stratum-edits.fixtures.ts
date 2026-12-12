@@ -254,6 +254,7 @@ const readsOf = (program: CompiledWrite): ReadonlyArray<Read> =>
 			switch (param.kind) {
 				case "scalar":
 				case "pattern":
+				case "seek":
 				case "relation":
 				case "admission":
 				case "lock":

@@ -64,6 +64,7 @@ import type {
 	ReserveParamSlot,
 	RelationColumn,
 	PatternParamSlot,
+	SeekParamSlot,
 	RelationParamSlot,
 	ScalarParamSlot
 } from "#compiler/lower/conservative/types.ts"
@@ -98,6 +99,7 @@ import {
 	ctesBefore,
 	type With
 } from "#compiler/sql/ast.ts"
+import type { SeekMint } from "#compiler/sql/bind.ts"
 import {
 	amongInside as amongOf,
 	baseCheck,
@@ -649,6 +651,10 @@ export class StatementParams<in out Own extends OwnParamSlot> {
 	readonly #relations = new Map<ParamId, NonEmptyReadonlyArray<RelationParamSlot>>()
 	/** Each pattern parameter's one placeholder, text. */
 	readonly #patterns = new Map<ParamId, PatternParamSlot>()
+	/** Each pattern parameter's one seek placeholder, bool, by the pattern's (SeekParamSlot), allocated at its first use. */
+	readonly #seeks = new Map<number, SeekParamSlot>()
+	/** The pattern placeholder each seek placeholder allocated so far gates, by the seek's number (SeekMint `gated`). */
+	readonly #gated = new Map<number, number>()
 
 	get slots(): ReadonlyArray<DeclaredParamSlot | Own> {
 		return this.#slots
@@ -707,6 +713,33 @@ export class StatementParams<in out Own extends OwnParamSlot> {
 			}))
 		)
 		return slotParam(slot, types.text)
+	}
+
+	/**
+	 * How the statement's binding takes the seeks of its pattern placeholders (sql/bind.ts SeekMint): each a bool
+	 * placeholder of its own, allocated past every placeholder its lowering allocated, at the first read split by it, the
+	 * same at every later one.
+	 */
+	seeks(): SeekMint {
+		const patterns = new Map(
+			[...this.#patterns.values()].map((slot) => [slot.number, slot] as const)
+		)
+		return {
+			kind: "minting",
+			patterns: new Set(patterns.keys()),
+			seekOf: (pattern) =>
+				this.#seeks.getOrInsertComputed(pattern, () => {
+					const slot = this.#allocate((number): SeekParamSlot => ({
+						kind: "seek",
+						placeholder: "value",
+						number,
+						param: defined(patterns.get(pattern), "a seek of a pattern placeholder").param
+					}))
+					this.#gated.set(slot.number, pattern)
+					return slot
+				}).number,
+			gated: this.#gated
+		}
 	}
 
 	/**

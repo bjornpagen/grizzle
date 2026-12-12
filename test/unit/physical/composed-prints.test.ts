@@ -51,9 +51,9 @@ export const anInstallationsCompilePrintsNoStatementItComposesIntoAnother = prop
 			{
 				file: "packages/engine/src/sql/emit.ts",
 				original:
-					"export const unprintedText: TextOf<UnprintedSql> = (_statement, nameMap) => ({ nameMap })\n",
+					"export const unprintedText = (_statement: SqlStatement, nameMap: NameMap): UnprintedSql => ({\n\tnameMap\n})\n",
 				replacement:
-					"export const unprintedText: TextOf<UnprintedSql> = (statement, nameMap) => ({\n\tnameMap: emitText(statement, nameMap).nameMap\n})\n",
+					"export const unprintedText = (statement: SqlStatement, nameMap: NameMap): UnprintedSql => ({\n\tnameMap: emitText(statement, nameMap).nameMap\n})\n",
 				why: "A composed statement printed as its lowering builds it, a text nothing sends, which reads names only the statement composing it binds: the scope check refuses a judged query's, and the compile prints."
 			}
 		]

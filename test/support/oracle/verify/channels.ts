@@ -145,6 +145,10 @@ const slotProblem = (
 			return sameType(emitted, builtinType("text"))
 				? []
 				: [problem("paramTypes", at, "a pattern parameter's placeholder cast to text")]
+		case "seek":
+			return sameType(emitted, builtinType("boolean"))
+				? []
+				: [problem("paramTypes", at, "a pattern parameter's seek placeholder cast to boolean")]
 		case "scalar":
 			return sameType(emitted, slot.sqlType)
 				? []

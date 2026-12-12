@@ -233,10 +233,22 @@ query(Content).rule((r) => {
   `python3 -I scripts/gen/ctype/generate.py <dump>` from every code point's classification on that server. The match
   is `~` over the ARE grizzle prints: PostgreSQL folds no case and no collation decides a match, so a pattern matches
   as it did upstream whatever ctype grizzle's own database runs under; grizzle writes no `COLLATE`.
-- **Its cost is a filter.** An unanchored match is no seek: it reads each row the read's keys reach, in time linear in
-  its bytes. Bind the keys the read can (a kind and a key, as above), so the scan is at most those keys' live rows. As
-  any match in a query, its subject's bytes are bounded within the 268,435,454 PostgreSQL's regex engine reads, by its
-  type or a guard.
+- **A read in no order of its own seeks its matches through trigram indexes, where the pattern lets it.** A match of
+  a stored text, or an OR of such matches of one pattern parameter (a title's or an identifier's), read by a level that
+  reads its rows in no order (a count's, an arm's), asks a GIN index under pg_trgm's `gin_trgm_ops` on each text it
+  matches (the [index law](limits.md#keys-and-indexes)), and its statement holds two arms, each gated by the
+  pattern's seek, a bool placeholder grizzle binds from the admission, never the caller: **Seekable**, where every
+  match of the pattern holds a run of at least three alphanumeric characters, each one character up to case, reads
+  the rows the trigram indexes' bitmaps, ORed, find (`BitmapOr` then `Bitmap Heap Scan`), its work bounded by the
+  trigram candidates; **Unseekable** reads them as it reads any filter, below. PostgreSQL tests the gate once, above
+  each arm (a One-Time Filter), so a call runs one arm, and both recheck `~` on every row they return, so the answer
+  is the pattern's either way. pg_trgm reads the ARE grizzle prints with PostgreSQL's own regex compiler: a
+  lookaround is read as satisfied, a class or a graph too large to expand as every entry, so its search finds a
+  superset of the matches for every construct the grammar admits, and the recheck makes it exact.
+- **Else its cost is a filter.** An unanchored match a page reads, or an Unseekable pattern's, is no seek: it reads
+  each row the read's keys reach, in time linear in its bytes. Bind the keys the read can (a kind and a key, as above),
+  so the scan is at most those keys' live rows. As any match in a query, its subject's bytes are bounded within the
+  268,435,454 PostgreSQL's regex engine reads, by its type or a guard.
 
 A read takes a list of patterns its call states, of any number, as a relation parameter whose column is
 **`Text.patternColumn(flags)`**. Each row's source is admitted exactly as a pattern parameter's is, and a refused one

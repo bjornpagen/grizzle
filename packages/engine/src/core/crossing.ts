@@ -88,6 +88,27 @@ const everyNode =
 const unchanged = (record: CrossedRecord): Result.Result<CrossedRecord, CompileError> =>
 	Result.ok(record)
 
+/**
+ * Each recorded CREATE EXTENSION states its version (sql/ast.ts ExtensionVersion): its control file's default, which
+ * every CREATE EXTENSION a format before it left unstated, and each recorded GIN match's access names the columns it
+ * reads (sql/ast.ts LevelAccess `search` `columns`), the one column a search document's match read. A node of this
+ * format, which states them, as it stands.
+ */
+const extensionsVersioned = everyNode((node) => {
+	if (node["kind"] === "createExtension" && !Object.hasOwn(node, "version")) {
+		return { ...node, version: { kind: "controlDefault" } }
+	}
+	if (
+		node["kind"] === "search" &&
+		typeof node["column"] === "string" &&
+		Object.hasOwn(node, "condition")
+	) {
+		const { column, ...search } = node
+		return { ...search, columns: [column] }
+	}
+	return node
+})
+
 /** Each recorded CREATE ROLE states what it makes the role (sql/ast.ts RoleAttributes): a login, where its `login` held
  * true, at the connection limit PostgreSQL gave it, unbounded, since no CREATE ROLE grizzle ran before stated one; a
  * theory role, NOLOGIN, where it held false. The migration generate drafts from the crossed record sets each login's
@@ -1842,6 +1863,14 @@ export const crossings: NonEmptyReadonlyArray<Crossing> = [
 		change:
 			"lane CALL-PATTERN gave a read a relation parameter of patterns its call states (Text.patternColumn), a field descriptor callPattern, its text a call pattern's under its flags and the capability patternMatch: members the record's Descriptions widened, which no committed record holds, since a pattern column is refused as a stored relation's field and is a read's relation parameter's alone, so the record is unchanged",
 		step: unchanged
+	},
+	{
+		pin: "8c23ae08918fa757615d56da372279b25607c224",
+		from: "14:f5da21e4971b82cf30113f5c216bd6c3b0ff55434f7b8646c27e034bcb714aa1",
+		to: "14:ee8aa84e323df65c47b2aace3fe2133728f43204043340217b0d6cdfb7828f23",
+		change:
+			"lane TRGM-INDEX gave a CREATE EXTENSION its version (sql/ast.ts ExtensionVersion, pg_trgm's pinned at 1.6), a GIN match's access its columns, an OR of a call pattern's matches over several (LevelAccess `search` `columns`), and a workload's access the use pattern match: each recorded CREATE EXTENSION its control file's default, as it was created, and each recorded search its one column, by extensionsVersioned; no committed record holds a pattern match",
+		step: extensionsVersioned
 	}
 ]
 

@@ -31,6 +31,7 @@ export {
 	countParam,
 	paramEncoder,
 	patternEncoder,
+	seekEncoder,
 	scalarCodec,
 	textParam
 } from "#compiler/codec/scalar.ts"

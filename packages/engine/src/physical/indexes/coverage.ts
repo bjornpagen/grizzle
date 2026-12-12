@@ -614,6 +614,7 @@ const btreeNeeds: Readonly<
 	"range predicate": "none",
 	"approximate vector retrieval": "none",
 	"text search": "none",
+	"pattern match": "none",
 	"network containment": "none",
 	"row equality": "none",
 	"predicate scan": "order"

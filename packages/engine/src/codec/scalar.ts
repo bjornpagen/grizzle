@@ -375,6 +375,17 @@ export const patternEncoder: Encoder = (value) =>
 		: defect("a pattern parameter's value its read admitted where the call's parameters were read")
 
 /**
+ * A pattern parameter's seek encoder (lower/conservative/types.ts SeekParamSlot): whether the source its read admitted
+ * is Seekable (scalar/regex/admit.ts AdmittedCallPattern `seek`), as a bool's text, so the statement runs the arm of its
+ * seek split that reads the pattern's matches through their trigram indexes where it is, the other where it is not. The
+ * read's boundary hands its placeholder the pattern parameter's admitted value alone, so any other is a defect.
+ */
+export const seekEncoder: Encoder = (value) =>
+	AdmittedCallPattern.is(value)
+		? Result.ok(paramText(value.seek === "seekable" ? "true" : "false"))
+		: defect("a pattern parameter's value its read admitted where the call's parameters were read")
+
+/**
  * One step of a value's result text (lower/delivery.ts resultCast): a cast to the built-in type numeric or text, or
  * `wire`, a bytes value's wire text, the one encoding bytes travel in (core/wire.ts bytesWireAlphabet).
  */

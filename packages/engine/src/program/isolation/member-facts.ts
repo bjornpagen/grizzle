@@ -120,6 +120,7 @@ const slotFill = (slot: WriteParamSlot): SlotFill => {
 		case "nestedRows":
 			return nestedFill(slot)
 		case "pattern":
+		case "seek":
 			return defect(
 				"a pattern parameter's placeholder in a write, whose ChangeSet declares none (write/frontend/compile.ts merge)"
 			)

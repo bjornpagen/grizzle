@@ -1180,15 +1180,18 @@ export class OptimizedDelivery<
 				supply
 			)
 			const nameMap = supply.map()
+			/** The delivered query's placeholders, which no seek its executable text's binding mints is among. */
+			const declared = [...this.params.slots]
+			const sql = this.#text(executable, nameMap, this.params.seeks())
 			const params = [...this.params.slots]
 			return {
-				statement: { ast: executable, sql: this.#text(executable, nameMap), params },
+				statement: { ast: executable, sql, params },
 				parts: {
 					kind: "one",
 					delivered: {
 						ast,
 						sql: unprintedText(ast, nameMap),
-						params,
+						params: declared,
 						role: only.role,
 						heading: only.heading,
 						fused: only.fused,
@@ -1235,8 +1238,9 @@ export class OptimizedDelivery<
 			),
 			supply
 		)
+		const sql = this.#text(ast, supply.map(), this.params.seeks())
 		return {
-			statement: { ast, sql: this.#text(ast, supply.map()), params: [...this.params.slots] },
+			statement: { ast, sql, params: [...this.params.slots] },
 			parts: { kind: "tagged", parts: mapNonEmpty(parts, (p) => p.shape) },
 			roots
 		}

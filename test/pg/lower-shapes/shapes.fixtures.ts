@@ -170,6 +170,7 @@ const runText = (text: string, width: number | Heading, params: ReadonlyArray<st
 const slotValue = (params: Params, slot: ConservativeParamSlot): string => {
 	switch (slot.kind) {
 		case "pattern":
+		case "seek":
 			throw new Error(`no pattern parameter in a shape's statement: ${slot.param}`)
 		case "scalar": {
 			const value = params[slot.param]

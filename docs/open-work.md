@@ -89,6 +89,22 @@ relative to the repository root; engine paths are under `packages/engine/src/`.
   cannot group by its functional dependency. The search witness reads the kind's index at the test's sizes with or
   without the walk; the measured flip is at Timeback's 6.3M rows.
 
+- **KIND-COUNT-HEAP-PAGES** (for NO-ADVICE-LAW-2). A count of one kind's rows (FEW-KEY-READS's walk) reads the kind's
+  index range in its order, about 0.80 buffers a row on Timeback's 1.33M tests, where its bound is one pass over the
+  heap pages that hold the kind's rows in physical order, a Bitmap Heap Scan off the kind-led index (a sequential scan
+  of LiveEntry reads every kind's pages). A trigram count's Unseekable arm reads the kind as that count does
+  (test/pg/lower-shapes/trigram-count.test.ts). Whether the bitmap read can be pinned by construction with no advice
+  is open, with NO-ADVICE-LAW-2.
+- **TRGM-PAGES** (part 2 of TRGM-INDEX). A page of a call pattern's matches reads its order's index and filters each
+  entry by the match (sql/bind.ts Binder `#seekSplit` splits only a read its level reads in no order of its own): a rare Seekable pattern at a deep offset
+  walks every entry before it. Part 2 gates a page by the pattern's seek as a count is gated: a Seekable page sorts
+  its trigram candidates or walks within a budget, an Unseekable one reads the kind's heap pages and a top-N.
+- **TRGM-PARALLEL** (part 2 of TRGM-INDEX). A count's heap pass is not yet parallel-admissible by construction: the
+  functions grizzle drafts are PARALLEL UNSAFE by PostgreSQL's default, where a pure one could state PARALLEL SAFE as a
+  declared fact.
+- **TRGM-CONTAINS.** `Text.contains` is strpos, which no GIN index serves (items' `query=`); printed as `LIKE
+  '%'||escaped||'%'`, gin_trgm_ops' strategy 3 would serve it.
+
 - **CHAIN-DRIVER-FACT.** lower/optimize/cte-policy extendedChain reads no fan-out beside one it reaches only through a
   later step, so a region of a package's files (one unit's rows) and a text's slots in no unit, each at a head row's
   value, the targets joining them, reads the files, then each file's targets, then each target's slot: 2 + files +

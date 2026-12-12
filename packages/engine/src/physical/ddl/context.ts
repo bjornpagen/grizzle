@@ -17,6 +17,7 @@ import { Lazy } from "#compiler/core/lazy.ts"
 import type { LibraryFn } from "#compiler/core/library.ts"
 import type { TypeRef } from "#compiler/core/literal.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
+import { trigramExtension } from "#compiler/core/opclass.ts"
 import { compareStrings } from "#compiler/core/order.ts"
 import { tableMaxColumns } from "#compiler/core/page.ts"
 import type { FieldDesc } from "#compiler/ir/desc.ts"
@@ -68,6 +69,7 @@ import {
 	type ColumnDef,
 	type CreateConstant,
 	type Expr,
+	type ExtensionVersion,
 	type FunctionName,
 	nameKey,
 	type NameKey,
@@ -273,7 +275,7 @@ const evaluatedTable = (statement: SqlStatement): ObjectName | undefined =>
 
 /** An extension an object needs the operator classes or the type of: btree_gist's for the scalar components of a GiST
  * key, pgvector's vector type. */
-export type Capability = "btree_gist" | "vector"
+export type Capability = "btree_gist" | "pg_trgm" | "vector"
 
 /**
  * The relation a statement of the installation creates or adds columns to, and the columns it gives it: a CREATE TABLE's,
@@ -1025,7 +1027,12 @@ export class InstallBuilder {
 				kind: "extension",
 				ident: { kind: "extension", name: capability },
 				ddl: [
-					{ kind: "createExtension", name: capability, schema: this.#providerSchema(capability) }
+					{
+						kind: "createExtension",
+						name: capability,
+						schema: this.#providerSchema(capability),
+						version: providerVersions[capability]
+					}
 				],
 				reasons: [providerReasons[capability]],
 				phase: "setup"
@@ -1039,6 +1046,7 @@ export class InstallBuilder {
 	#providerSchema(capability: Capability): string {
 		switch (capability) {
 			case "btree_gist":
+			case "pg_trgm":
 				return this.settings.extensionSchema
 			case "vector":
 				return this.settings.vectorSchema
@@ -1201,9 +1209,23 @@ export class InstallBuilder {
 	}
 }
 
+/**
+ * The version each extension is created at (sql/ast.ts ExtensionVersion): pg_trgm's pinned, the version whose scripts
+ * gin_trgm_ops and its strategies were read from (core/opclass.ts trigramExtension), so a server lacking it refuses the
+ * install, never installs another; btree_gist's and pgvector's their control files' defaults.
+ */
+const providerVersions: { readonly [C in Capability]: ExtensionVersion } = {
+	btree_gist: { kind: "controlDefault" },
+	pg_trgm: { kind: "pinned", version: trigramExtension.version },
+	vector: { kind: "controlDefault" }
+}
+
 /** Why each extension is installed. */
 const providerReasons = {
 	btree_gist: enforcement("btree_gist operator classes for the scalar components of GiST keys"),
+	pg_trgm: enforcement(
+		`pg_trgm ${trigramExtension.version}: gin_trgm_ops, the GIN class of a text column a call's pattern is matched on`
+	),
 	vector: enforcement(
 		`pgvector ${vectorExtension.version}: the vector type, vector_norm and cosine_distance`
 	)

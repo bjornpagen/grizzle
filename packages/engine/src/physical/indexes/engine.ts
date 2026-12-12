@@ -21,7 +21,7 @@ import {
 } from "#compiler/core/identity.ts"
 import type { ConstraintName, Identifier, IndexName, LawId } from "#compiler/core/ids.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
-import { defaultOpclass, vectorCosineOpclass } from "#compiler/core/opclass.ts"
+import { defaultOpclass, trigramOpclass, vectorCosineOpclass } from "#compiler/core/opclass.ts"
 import {
 	type Comparator,
 	combineAll,
@@ -1455,6 +1455,15 @@ const createIndex = (
 			}
 		}
 	}
+	/**
+	 * Whether a key is a trigram key: a GIN index's key on a text column, which PostgreSQL 19 indexes by no default
+	 * class, so its class is pg_trgm's (core/opclass.ts trigramOpclass), derived from the method and the column's type
+	 * and recorded nowhere: a GIN key's class is its type's, tsvector's its default.
+	 */
+	const trigramKey = (k: IndexKey): boolean =>
+		method === "gin" &&
+		k.column.kind === "field" &&
+		baseOf(targetField(k.column).type).carrier === "text"
 	const [first, ...more] = keys
 	const rowed = method === "hash" && isNonEmpty(more) ? hashedRow([first, ...more]) : undefined
 	const ddl: CreateIndex = {
@@ -1472,7 +1481,9 @@ const createIndex = (
 								: columnKey(o.column(k.column))),
 						opclass:
 							k.opclass.kind === "default"
-								? ("default" as const)
+								? trigramKey(k)
+									? { schema: b.settings.extensionSchema, name: trigramOpclass }
+									: ("default" as const)
 								: { schema: k.opclass.schema, name: vectorCosineOpclass },
 						direction: k.dir === "desc" ? "DESC" : "ASC"
 					}))
@@ -1495,7 +1506,8 @@ const createIndex = (
 			...(rowed === undefined ? [] : [rowed.node]),
 			...(method === "gist" && keys.some((k) => planned.columns.holds(k.column) !== "range")
 				? [b.provider("btree_gist")]
-				: [])
+				: []),
+			...(keys.some(trigramKey) ? [b.provider("pg_trgm")] : [])
 		]
 	)
 	return {

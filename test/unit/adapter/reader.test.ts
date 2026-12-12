@@ -129,8 +129,8 @@ export const everyDeclaredParameterAdmittedAtTheReadBoundaryRefusesAScalarParame
 		kills: [
 			{
 				file: "packages/grizzle/src/adapter/reader/relations.ts",
-				original: "\t\t\t\treturn Result.fail(text.error)",
-				replacement: "\t\t\t\tcontinue",
+				original: "\t\t\treturn Result.fail(text.error)",
+				replacement: "\t\t\treturn Result.succeed(undefined)",
 				why: "A scalar parameter its codec refuses is left out rather than refused."
 			}
 		]

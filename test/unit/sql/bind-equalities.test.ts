@@ -37,7 +37,7 @@
 import { assert } from "@bjornpagen/testing/assert"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Order, String as Str } from "effect"
-import { bindStatement, keyedReads } from "#compiler/sql/bind.ts"
+import { bindStatement, fixedSeeks, keyedReads } from "#compiler/sql/bind.ts"
 import { AdviceScope } from "#compiler/sql/naming.ts"
 import { planRequests } from "#compiler/sql/plan.ts"
 import { printStatement } from "#compiler/sql/print.ts"
@@ -72,7 +72,8 @@ export const everyEqualityOfAStoredTablesColumnsWithDrivingValuesBindsItsReadOrI
 				c.note(`${drawn.form} at ${drawn.place}`)
 				const statement = equalityStatement(drawn)
 				const outcome = caseOutcome(drawn)
-				const bind = () => bindStatement(statement, new AdviceScope(), catalog, keyedReads)
+				const bind = () =>
+					bindStatement(statement, new AdviceScope(), catalog, keyedReads, fixedSeeks)
 				if (outcome.kind === "refused") {
 					assert.throws(
 						bind,
@@ -244,7 +245,14 @@ export const aStatementsEveryMissedIndexIsNamedByItsOneInternalCompilerError = p
 			Effect.sync(() => {
 				c.note("two reads of T, each a missed index")
 				const [{ what }] = throwsDefect(
-					() => bindStatement(missedPairStatement(pair), new AdviceScope(), catalog, keyedReads),
+					() =>
+						bindStatement(
+							missedPairStatement(pair),
+							new AdviceScope(),
+							catalog,
+							keyedReads,
+							fixedSeeks
+						),
 					`${pair.first} at t beside ${pair.second} at t2 is one internal compiler error`
 				)
 				for (const alias of ["t", "t2"]) {

@@ -186,6 +186,7 @@ const fixedOf = (use: AccessUse, keys: number): number => {
 		case "range predicate":
 		case "approximate vector retrieval":
 		case "text search":
+		case "pattern match":
 		case "network containment":
 		case "predicate scan":
 			return 0
@@ -961,10 +962,14 @@ export const pinPlan = (pin: Pin): ReadPlan<AccessIndexRequest> => ({
 					alias: wholeViewAlias({ schema: "app", name: "rack" }),
 					scan: {
 						kind: "bitmap",
-						index: pin.search,
-						bound: Arr.map(keysInOrder(pin.search.keys), (k) => keyTermText(k.column)),
-						loose: [],
-						keyed: false,
+						searches: [
+							{
+								index: pin.search,
+								bound: Arr.map(keysInOrder(pin.search.keys), (k) => keyTermText(k.column)),
+								loose: [],
+								keyed: false
+							}
+						],
 						needs: pin.needs
 					}
 				}

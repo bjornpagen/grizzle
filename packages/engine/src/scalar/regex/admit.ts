@@ -1,5 +1,6 @@
 import { defect } from "@bjornpagen/grizzle-text/base/invariant"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
+import { enUs } from "@bjornpagen/grizzle-text/regex/ctype"
 import {
 	type MatchFlags,
 	parseCallPattern,
@@ -7,6 +8,7 @@ import {
 	type RegexFlags
 } from "@bjornpagen/grizzle-text/regex/parse"
 import { toAre } from "@bjornpagen/grizzle-text/regex/print"
+import { requiredRun } from "@bjornpagen/grizzle-text/regex/runs"
 import { CompileError, prose, resourceBound } from "#compiler/core/errors.ts"
 import { childLoc, type SourceLoc } from "#compiler/core/loc.ts"
 import {
@@ -125,6 +127,32 @@ export const matchAre = (source: AdmittedSpelling): string => areOf(source)
 export const closedPayloadAre = (text: string): string => areOf(text)
 
 /**
+ * The characters of one of pg_trgm's trigrams (contrib/pg_trgm/trgm.h `LPADDING`/`RPADDING` aside, three characters of
+ * a word): a run of fewer alphanumerics than this in every match yields a pattern no trigram every match holds.
+ *
+ * @limitKind published
+ * @owner PostgreSQL 19.0's pg_trgm
+ * @unit characters
+ * @scope one trigram pg_trgm extracts of a word or of a pattern's graph
+ * @constraint compile-time constant
+ * @source https://github.com/postgres/postgres/blob/REL_19_0/contrib/pg_trgm/trgm.h
+ * @quote typedef char trgm[3];
+ * @verified 2026-12-12
+ */
+const trigramLength = 3
+
+/**
+ * Whether a call's pattern is read through the trigram indexes of the texts it is matched on (the read's seek, sql/bind.ts
+ * SeekMint): `seekable` where every match of its language holds a run of at least three alphanumeric literal positions
+ * (text/regex/runs.ts requiredRun), each one character up to case, from which pg_trgm extracts a trigram every match
+ * holds (trgm_regexp.c createTrgmNFA), so the GIN search reads the candidates that hold it; `unseekable` else, where its
+ * extraction may find no trigram and read every entry of the index (trgm_gin.c gin_extract_query_trgm,
+ * GIN_SEARCH_MODE_ALL), so the read reads its rows as it reads any filter. The variant chooses the read's cost alone:
+ * both arms recheck `~` on every row they return, so the answer is the pattern's either way.
+ */
+export type PatternSeek = "seekable" | "unseekable"
+
+/**
  * A pattern parameter's source as its read admits it where the call's parameters are read (Text.patternParam): parsed
  * under its flags as the ARE upstream's PostgreSQL read it under en_US.UTF-8 (parse.ts parseCallPattern: lookaround,
  * POSIX classes and `\\s` `\\d` `\\w` as that ctype's, `\\b` as backspace, each character under `i` as its two cases) and
@@ -137,11 +165,13 @@ export class AdmittedCallPattern {
 	readonly source: string
 	readonly flags: MatchFlags
 	readonly are: string
+	readonly seek: PatternSeek
 
-	private constructor(source: string, flags: MatchFlags, are: string) {
+	private constructor(source: string, flags: MatchFlags, are: string, seek: PatternSeek) {
 		this.source = source
 		this.flags = flags
 		this.are = are
+		this.seek = seek
 	}
 
 	/** The source admitted under `flags`, or why its admission refuses it (PatternRefusal). */
@@ -150,7 +180,14 @@ export class AdmittedCallPattern {
 		flags: MatchFlags
 	): Result.Result<AdmittedCallPattern, PatternRefusal> {
 		return Result.map(admitParsed(parseCallPattern(source, flags)), (ir) =>
-			Object.freeze(new AdmittedCallPattern(source, flags, toAre(ir)))
+			Object.freeze(
+				new AdmittedCallPattern(
+					source,
+					flags,
+					toAre(ir),
+					requiredRun(ir, enUs.classes.alnum) >= trigramLength ? "seekable" : "unseekable"
+				)
+			)
 		)
 	}
 

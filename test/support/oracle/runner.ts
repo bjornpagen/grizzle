@@ -640,6 +640,7 @@ export const slotValue = (
 				? Result.map(caseValue(p.value), (value) => inputText(value, p.type, schemaCodes(c.schema)))
 				: Result.fail(new NoParamValue({ param: slot.param, wanted: "scalar value" }))
 		case "pattern":
+		case "seek":
 			return Result.fail(new NoParamValue({ param: slot.param, wanted: "no pattern parameter" }))
 		case "relation": {
 			if (p?.kind !== "relation") {

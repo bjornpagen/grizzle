@@ -1234,7 +1234,6 @@ const planFacts = (
 			const target = targetAt(level, item.alias)
 			switch (item.scan.kind) {
 				case "index":
-				case "bitmap":
 					return [
 						{
 							alias: item.alias,
@@ -1245,6 +1244,15 @@ const planFacts = (
 							stores: item.scan.index.stores
 						}
 					]
+				case "bitmap":
+					return Arr.map(item.scan.searches, (search) => ({
+						alias: item.alias,
+						target,
+						bound: search.bound,
+						loose: search.loose,
+						keyed: search.keyed,
+						stores: search.index.stores
+					}))
 				case "tid":
 					return [
 						{

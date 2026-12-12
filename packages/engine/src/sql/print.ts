@@ -24,6 +24,7 @@ import {
 } from "#compiler/core/lines.ts"
 import type { LiteralValue, TypeRef } from "#compiler/core/literal.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
+import { indexStorage } from "#compiler/core/opclass.ts"
 import { claimSetting } from "#compiler/core/parameters.ts"
 import type { PlaceholderTypes } from "#compiler/core/prepared.ts"
 import { transactionTimeoutMillis } from "#compiler/core/sla.ts"
@@ -3560,8 +3561,10 @@ const writeCommand = (out: Lines, statement: SqlStatement): void => {
 			const include =
 				statement.include.length > 0 ? ` INCLUDE (${printIdentList(statement.include)})` : ""
 			const where = isNonEmpty(statement.where) ? ` WHERE ${exprText(and(statement.where))}` : ""
+			const storage = [...new Set(statement.keys.flatMap((k) => indexStorage(k.opclass)))]
+			const withText = isNonEmpty(storage) ? ` WITH (${storage.join(", ")})` : ""
 			return out.line(
-				`CREATE ${statement.unique ? "UNIQUE " : ""}INDEX ${statement.concurrently ? "CONCURRENTLY " : ""}${quoteIdent(statement.name)} ON ${printObjectName(statement.table)} USING ${statement.method} (${statement.keys.map(printIndexKey).join(", ")})${include}${where}`
+				`CREATE ${statement.unique ? "UNIQUE " : ""}INDEX ${statement.concurrently ? "CONCURRENTLY " : ""}${quoteIdent(statement.name)} ON ${printObjectName(statement.table)} USING ${statement.method} (${statement.keys.map(printIndexKey).join(", ")})${include}${withText}${where}`
 			)
 		}
 		case "dropIndex":
@@ -3743,7 +3746,7 @@ const writeCommand = (out: Lines, statement: SqlStatement): void => {
 			)
 		case "createExtension":
 			return out.line(
-				`CREATE EXTENSION IF NOT EXISTS ${quoteIdent(statement.name)} SCHEMA ${quoteIdent(statement.schema)}`
+				`CREATE EXTENSION IF NOT EXISTS ${quoteIdent(statement.name)} SCHEMA ${quoteIdent(statement.schema)}${statement.version.kind === "pinned" ? ` VERSION ${quoteIdent(statement.version.version)}` : ""}`
 			)
 		case "comment":
 			return out.line(

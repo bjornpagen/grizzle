@@ -38,7 +38,7 @@ import { assertThat, multisetOf, setOf } from "@bjornpagen/testing/matcher"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { regex } from "arkregex"
 import { Array as Arr, Effect, Formatter, Option, Record as Rec, String as Str } from "effect"
-import { bindBlock, bindSelect, bindStatement, keyedReads } from "#compiler/sql/bind.ts"
+import { bindBlock, bindSelect, bindStatement, fixedSeeks, keyedReads } from "#compiler/sql/bind.ts"
 import { col, keyedSet, select, table, target } from "#compiler/sql/build.ts"
 import { AdviceScope } from "#compiler/sql/naming.ts"
 import { levelItems, planRequests, scannedItems } from "#compiler/sql/plan.ts"
@@ -2398,7 +2398,13 @@ export const aWritesTargetAtATupleIdIsReadByItsTid = property.exhaust(
 		situations: [],
 		check: () => () =>
 			Effect.sync(() => {
-				const bound = bindStatement(tidDeleteStatement, new AdviceScope(), catalog, keyedReads)
+				const bound = bindStatement(
+					tidDeleteStatement,
+					new AdviceScope(),
+					catalog,
+					keyedReads,
+					fixedSeeks
+				)
 				const scans = Arr.flatMap(bound.plan.levels, (level) =>
 					Arr.map(scannedItems(level), (item) => item.scan.kind)
 				)
@@ -3478,8 +3484,12 @@ export const anOrOfAReadsConditionsIsReadThroughItsArmsExactlyWhereOneIndexHolds
 						const reads = Arr.flatMap(items, (item): ReadonlyArray<ArmedRead> => {
 							switch (item.scan.kind) {
 								case "index":
-								case "bitmap":
 									return [{ kind: item.scan.kind, bound: item.scan.bound }]
+								case "bitmap":
+									return Arr.map(item.scan.searches, (search) => ({
+										kind: "bitmap" as const,
+										bound: search.bound
+									}))
 								case "seq":
 								case "tid":
 								case "catalog":
@@ -3640,8 +3650,12 @@ export const aSeekWhoseEqualitiesHoldNoKeyReadsItsOrThroughTheOrsArmsItsEqualiti
 						const reads = Arr.flatMap(items, (item): ReadonlyArray<ArmedRead> => {
 							switch (item.scan.kind) {
 								case "index":
-								case "bitmap":
 									return [{ kind: item.scan.kind, bound: item.scan.bound }]
+								case "bitmap":
+									return Arr.map(item.scan.searches, (search) => ({
+										kind: "bitmap" as const,
+										bound: search.bound
+									}))
 								case "seq":
 								case "tid":
 								case "catalog":

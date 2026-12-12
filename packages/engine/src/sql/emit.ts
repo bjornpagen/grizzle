@@ -29,8 +29,10 @@ import {
 	type CostChosen,
 	costChosenSelect,
 	costChosenStatement,
+	fixedSeeks,
 	keyedReads,
-	type ReadCatalog
+	type ReadCatalog,
+	type SeekMint
 } from "#compiler/sql/bind.ts"
 import type { CatalogStatement } from "#compiler/sql/catalog.ts"
 import { ungrantedColumns } from "#compiler/sql/grants.ts"
@@ -99,12 +101,26 @@ export const emitText = (
 	statement: SqlStatement,
 	nameMap: NameMap,
 	binding: Emitting
+): EmittedSql => emitSeeking(statement, nameMap, binding, fixedSeeks)
+
+/**
+ * `emitText` of a statement whose binding may add a call pattern's seek to its placeholders (sql/bind.ts SeekMint): a
+ * lowering's, whose parameters take it.
+ */
+const emitSeeking = (
+	statement: SqlStatement,
+	nameMap: NameMap,
+	binding: Emitting,
+	seeks: SeekMint
 ): EmittedSql => {
 	disjointUpdates(statement)
 	return printedOf(
 		binding.kind === "costChosen"
 			? costChosenStatement(statement)
-			: granted(binding, bindStatement(statement, binding.scope, binding.catalog, keyedReads)),
+			: granted(
+					binding,
+					bindStatement(statement, binding.scope, binding.catalog, keyedReads, seeks)
+				),
 		nameMap,
 		statement
 	)
@@ -175,20 +191,26 @@ export const emitSelect = (
  * How a builder makes a statement's text of its AST and its generated-name map (StatementText): its print where the
  * statement is sent (emitText), none where another statement composes it (unprintedText).
  */
-export type TextOf<T extends StatementText> = (statement: SqlStatement, nameMap: NameMap) => T
+export type TextOf<T extends StatementText> = (
+	statement: SqlStatement,
+	nameMap: NameMap,
+	seeks: SeekMint
+) => T
 
-/** The text a statement sent alone makes under `binding` (emitText). */
+/** The text a statement sent alone makes under `binding` (emitText), its reads split by the seeks `seeks` mints. */
 export const sentText =
 	(binding: Emitting): TextOf<EmittedSql> =>
-	(statement, nameMap) =>
-		emitText(statement, nameMap, binding)
+	(statement, nameMap, seeks) =>
+		emitSeeking(statement, nameMap, binding, seeks)
 
 /**
  * The text of a statement another statement composes, which nothing prints: its generated-name map alone, the names
  * the composing statement names past. Its names may be bound by that statement alone, so its print apart would read
  * names nothing binds (sql/scope.ts).
  */
-export const unprintedText: TextOf<UnprintedSql> = (_statement, nameMap) => ({ nameMap })
+export const unprintedText = (_statement: SqlStatement, nameMap: NameMap): UnprintedSql => ({
+	nameMap
+})
 
 /**
  * The text of a catalog statement (sql/catalog.ts) that is one command of its own (sql/print.ts OwnCatalogStatement):

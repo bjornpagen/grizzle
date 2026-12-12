@@ -120,7 +120,11 @@ const scanGen: Gen<PlanScan<IndexRef>> = (source) => {
 		case 2:
 			return { kind: "rows" }
 		case 3:
-			return { kind: "bitmap", ...source.draw(searchGen), needs: source.draw(someColumns) }
+			return {
+				kind: "bitmap",
+				searches: [source.draw(searchGen), ...source.draw(array(searchGen, { min: 0, max: 2 }))],
+				needs: source.draw(someColumns)
+			}
 		default:
 			return { kind: "index", ...source.draw(searchGen), needs: source.draw(someColumns) }
 	}

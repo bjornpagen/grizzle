@@ -36,6 +36,8 @@ import { inertVisitor, visitExpr } from "#compiler/sql/transform.ts"
  * - range predicate: A range predicate: one GiST index per range field, scalar prefix through btree_gist.
  * - approximate vector retrieval: ApproximateNearest over a cosine distance: HNSW with the cosine operator class.
  * - text search: A match of a stored search document against a query: GIN under tsvector's default class.
+ * - pattern match: A stored text's `~` of a call's pattern its seek licenses (sql/bind.ts SeekMint): GIN under pg_trgm's
+ *   gin_trgm_ops, the class a GIN key on a text derives (physical/indexes/engine.ts createIndex).
  * - network containment: A stored inet's or cidr's `<<=`, `<<`, `>>=`, `>>` or `&&` against a value the probe knows: GiST under
  *   inet's default class, inet_ops.
  * - write target: The key a ChangeSet's statement matches written facts on: exact deletion, put occupants, the
@@ -58,6 +60,7 @@ const accessUses = [
 	"range predicate",
 	"approximate vector retrieval",
 	"text search",
+	"pattern match",
 	"network containment",
 	"write target",
 	"row equality",

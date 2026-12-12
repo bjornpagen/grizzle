@@ -26,6 +26,7 @@ import {
 	writtenParam,
 	paramEncoder,
 	patternEncoder,
+	seekEncoder,
 	parameterNormalizer,
 	positionalColumns,
 	slotPlace,
@@ -80,15 +81,20 @@ const normalizerOver = (
 type Normalizer = ReturnType<typeof normalizerOver>
 
 /**
- * The codec of one declared parameter: a scalar parameter's encoder, by its declared type; a relation parameter's
+ * The codec of one declared parameter: a scalar parameter's encoder, by its declared type; a pattern parameter's two,
+ * its admitted ARE's and its admission's seek's (lower/conservative/types.ts SeekParamSlot); a relation parameter's
  * normalizer, over its declared heading, with the installation's codes its normal facts are written again under in a
  * statement's own column order.
  */
 export type ParamCodec =
 	| {
 			readonly kind: "scalar"
-			readonly decl: Extract<CallerParamDecl, { readonly kind: "scalar" | "pattern" }>
+			readonly decl: Extract<CallerParamDecl, { readonly kind: "scalar" }>
 			readonly encode: Encoder
+	  }
+	| {
+			readonly kind: "pattern"
+			readonly decl: Extract<CallerParamDecl, { readonly kind: "pattern" }>
 	  }
 	| {
 			readonly kind: "relation"
@@ -120,7 +126,7 @@ export const paramCodecs = (
 			case "scalar":
 				return { kind: "scalar", decl, encode: paramEncoder(decl.type, decl.name, codes) }
 			case "pattern":
-				return { kind: "scalar", decl, encode: patternEncoder }
+				return { kind: "pattern", decl }
 		}
 	})
 
@@ -195,20 +201,49 @@ export const executionInputs = (
 ): Result.Result<ExecutionInputs, EncodingFailure | InputTooLarge> => {
 	const relations = new Map<ParamId, RelationInput>()
 	const scalars = new Map<ParamId, Param>()
+	const seeks = new Map<ParamId, Param>()
+	/** The text `encode` makes of the parameter `decl`'s value, set at its id in `into`, or why it refuses it. */
+	const encoded = (
+		decl: { readonly id: ParamId; readonly name: string },
+		encode: Encoder,
+		into: Map<ParamId, Param>
+	): Result.Result<undefined, EncodingFailure> => {
+		const text = encode(params[decl.name])
+		if (!text.ok) {
+			return Result.fail(text.error)
+		}
+		into.set(decl.id, text.value)
+		return Result.succeed(undefined)
+	}
 	for (const codec of codecs) {
-		if (codec.kind === "relation") {
-			const input = prepareInput(codec, params[codec.decl.name])
-			if (Result.isFailure(input)) {
-				return Result.fail(input.failure)
+		switch (codec.kind) {
+			case "relation": {
+				const input = prepareInput(codec, params[codec.decl.name])
+				if (Result.isFailure(input)) {
+					return Result.fail(input.failure)
+				}
+				relations.set(codec.decl.id, input.success)
+				break
 			}
-			relations.set(codec.decl.id, input.success)
-		} else {
-			const text = codec.encode(params[codec.decl.name])
-			if (!text.ok) {
-				return Result.fail(text.error)
+			case "scalar": {
+				const text = encoded(codec.decl, codec.encode, scalars)
+				if (Result.isFailure(text)) {
+					return Result.fail(text.failure)
+				}
+				break
 			}
-			scalars.set(codec.decl.id, text.value)
+			case "pattern": {
+				const text = encoded(codec.decl, patternEncoder, scalars)
+				if (Result.isFailure(text)) {
+					return Result.fail(text.failure)
+				}
+				const seek = encoded(codec.decl, seekEncoder, seeks)
+				if (Result.isFailure(seek)) {
+					return Result.fail(seek.failure)
+				}
+				break
+			}
 		}
 	}
-	return Result.succeed({ params, scalars, relations })
+	return Result.succeed({ params, scalars, seeks, relations })
 }

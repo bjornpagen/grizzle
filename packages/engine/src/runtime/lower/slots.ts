@@ -11,7 +11,7 @@ import {
 	positionalColumns,
 	type RelationSpec
 } from "#compiler/codec/recordset.ts"
-import { int8Param, paramEncoder, patternEncoder } from "#compiler/codec/scalar.ts"
+import { int8Param, paramEncoder, patternEncoder, seekEncoder } from "#compiler/codec/scalar.ts"
 import { sameLock } from "#compiler/core/certificate.ts"
 import type { Codebook } from "#compiler/ir/codes.ts"
 import type { DeclaredSlot, ParamSlot, WriteSlot } from "#compiler/ir/products.ts"
@@ -24,6 +24,7 @@ import type {
 	PageStatementSlot,
 	PatternParamSlot,
 	LockParamSlot,
+	SeekParamSlot,
 	ServedSlot,
 	SlotColumn,
 	WriteParamSlot
@@ -49,14 +50,17 @@ const placeholderSpec = (
 /** What a pattern parameter's placeholder carries, its number aside: the parameter whose admitted ARE it binds. */
 type PatternSlotValue = Omit<PatternParamSlot, keyof ValuePlaceholder>
 
+/** What a pattern parameter's seek placeholder carries, its number aside: the parameter whose admission's seek it binds. */
+type SeekSlotValue = Omit<SeekParamSlot, keyof ValuePlaceholder>
+
 /**
  * What fills a declared parameter's placeholder under the installation's codes, with its encoder: a scalar's text
- * codec, a pattern parameter's admitted ARE (codec/scalar.ts patternEncoder), a relation's array encoder over the placeholder's columns (codec/recordset.ts normalArray), which writes the
+ * codec, a pattern parameter's admitted ARE (codec/scalar.ts patternEncoder) or its admission's seek (seekEncoder), a relation's array encoder over the placeholder's columns (codec/recordset.ts normalArray), which writes the
  * array at its part of the parameter's input, normalized once per execution.
  */
 export const declaredSlotOf =
 	(codes: Codebook) =>
-	(slot: ServedSlot<DeclaredValue> | PatternSlotValue): DeclaredSlot => {
+	(slot: ServedSlot<DeclaredValue> | PatternSlotValue | SeekSlotValue): DeclaredSlot => {
 		switch (slot.kind) {
 			case "scalar":
 				return {
@@ -66,6 +70,8 @@ export const declaredSlotOf =
 				}
 			case "pattern":
 				return { kind: "scalar", param: slot.param, encode: patternEncoder }
+			case "seek":
+				return { kind: "scalar", param: slot.param, encode: seekEncoder }
 			case "relation":
 				return {
 					kind: "relation",
@@ -144,6 +150,7 @@ export const writeSlotOf =
 			case "relation":
 				return declaredSlotOf(codes)(slot)
 			case "pattern":
+			case "seek":
 				return defect(
 					"a pattern parameter's placeholder in a write, whose ChangeSet declares none (write/frontend/compile.ts merge)"
 				)

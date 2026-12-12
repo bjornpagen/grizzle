@@ -283,8 +283,8 @@ export const atScaleAMatchOfAMarkerWordFewLessonsHoldReadsLessonThroughTheGINInd
 		kills: [
 			{
 				file: "packages/engine/src/sql/bind.ts",
-				original: '\t\tconst search = matched("search")\n',
-				replacement: "\t\tconst search = undefined\n",
+				original: '\t\tconst lexemes = gin("lexemes")\n',
+				replacement: "\t\tconst lexemes = undefined\n",
 				why: "The binding reads no search document's match: the read of Lesson ranges its subject's grades through the B-tree ofSubject earns, the match a filter above it, it asks no GIN index, none is installed, and Lesson is read at every lesson of the subject up to the grade; the plan check fails."
 			},
 			{
@@ -296,10 +296,9 @@ export const atScaleAMatchOfAMarkerWordFewLessonsHoldReadsLessonThroughTheGINInd
 			},
 			{
 				file: "packages/engine/src/sql/bind.ts",
-				original:
-					'\t\tif (search !== undefined) {\n\t\t\treturn { kind: "search", column: search.column, conjunct: search.conjunct }\n',
+				original: "\t\tif (lexemes !== undefined) {\n\t\t\treturn lexemes\n",
 				replacement:
-					'\t\tif (search !== undefined && bindings.length === 0) {\n\t\t\treturn { kind: "search", column: search.column, conjunct: search.conjunct }\n',
+					"\t\tif (lexemes !== undefined && bindings.length === 0) {\n\t\t\treturn lexemes\n",
 				why: "A match drives its read only where no equality stands beside it, as the binding ranked it last (2a0607313f) once the workload asked its indexes of the bound plans alone (a09f5f8376): matching's read of Lesson ranges the subject's grades through ofSubject's B-tree, the match a filter above it, reading every lesson of the subject up to the grade, and asks no GIN index; the plan check fails."
 			}
 		]

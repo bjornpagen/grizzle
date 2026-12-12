@@ -139,7 +139,7 @@ const admittedUnits = (units: SingleUnits, ctes: NonEmptyReadonlyArray<Cte>): Si
  * AdmissionParamSlot): what it carries, at its number.
  */
 const admissionSlot = (slot: DeclaredParamSlot): AdmissionParamSlot => {
-	if (slot.kind === "pattern") {
+	if (slot.kind === "pattern" || slot.kind === "seek") {
 		return defect(
 			"a pattern parameter's placeholder in an admission, which admits checked parameters alone (lower/conservative/admission.ts checkedParams)"
 		)

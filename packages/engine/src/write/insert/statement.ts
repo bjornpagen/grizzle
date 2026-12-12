@@ -52,6 +52,7 @@ import {
 	type Dml,
 	type With
 } from "#compiler/sql/ast.ts"
+import { fixedSeeks } from "#compiler/sql/bind.ts"
 import {
 	call,
 	cast,
@@ -535,7 +536,7 @@ export const buildStatement = <B extends Built<unknown>, T extends StatementText
 		return {
 			built,
 			params: Object.freeze([...placeholders.slots]),
-			sql: w.text(built.ast, w.cx.supply.map())
+			sql: w.text(built.ast, w.cx.supply.map(), fixedSeeks)
 		}
 	}
 	let made: Made<B, T>

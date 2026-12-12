@@ -100,6 +100,7 @@ const inputArray = (params: ReadonlyArray<WriteParamSlot>, number: number): Inpu
 			}
 		case "scalar":
 		case "pattern":
+		case "seek":
 		case "lock":
 		case "reserve":
 			return defect(

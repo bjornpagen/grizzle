@@ -2389,8 +2389,19 @@ const rangedOf = (
 			}
 }
 
-/** The kinds of column an operator other than a B-tree's matches against a value its level fixes (BindColumn). */
-type MatchKind = "allen" | "network" | "search"
+/**
+ * The matches of a column an operator other than a B-tree's makes against a value its level fixes (BindColumn): a
+ * range's Allen relation, a network's containment, a search document's lexemes, a text's call pattern.
+ */
+type MatchKind = "allen" | "network" | "search" | "pattern"
+
+/** The kind of column each match reads (BindColumn `kind`): a call pattern's a text's. */
+const matchedColumn: { readonly [K in MatchKind]: BindColumn["kind"] } = {
+	allen: "allen",
+	network: "network",
+	search: "search",
+	pattern: "text"
+}
 
 /**
  * Whether an index of each kind of column serves the operator `op` with the column its operand `indexed`, against a
@@ -2400,15 +2411,17 @@ type MatchKind = "allen" | "network" | "search"
  * spelling first (core/opclass.ts `rangeOpsServes`, pointIn's `@>` among them), never `&<` or `&>` of a range second;
  * its `=` among them, though an equality like any column's joins its read's bindings first, and the B-tree seek or
  * lookup they ask (range_ops' B-tree class), which no match reads (`#oneAccess`); a network's containments, which
- * inet_ops serves on either side; a search document's match, the document first. Any other operator on such a column
- * is a filter, never an access.
+ * inet_ops serves on either side; a search document's match, the document first; a text's `~` of a pattern, the text
+ * first, which gin_trgm_ops serves (core/opclass.ts trigramOpclass), its pattern a call's alone (`ginMatchesOf`). Any
+ * other operator on such a column is a filter, never an access.
  */
 const servedOperand: {
 	readonly [K in MatchKind]: (op: string, indexed: IndexedOperand) => boolean
 } = {
 	allen: rangeOpsServes,
 	network: (op) => op === "<<=" || op === "<<" || op === ">>=" || op === ">>" || op === "&&",
-	search: (op, indexed) => op === "@@" && indexed === "first"
+	search: (op, indexed) => op === "@@" && indexed === "first",
+	pattern: (op, indexed) => op === "~" && indexed === "first"
 }
 
 /**
@@ -2433,7 +2446,7 @@ const matchOf = (
 		const ref = relabeled(side, alias, table)?.ref
 		if (
 			ref !== undefined &&
-			table.columns.get(ref.column)?.kind === kind &&
+			table.columns.get(ref.column)?.kind === matchedColumn[kind] &&
 			serves(c.op, indexed) &&
 			!qualifiersOf(other).has(alias)
 		) {
@@ -3327,7 +3340,64 @@ type OneAccess =
 			readonly rechecks: ReadonlyArray<Expr>
 	  }
 	| { readonly kind: "network"; readonly column: string; readonly conjunct: Expr }
-	| { readonly kind: "search"; readonly column: string; readonly conjunct: Expr }
+	| {
+			readonly kind: "search"
+			readonly conjunct: Expr
+			readonly matches: NonEmptyReadonlyArray<GinMatch>
+	  }
+
+/**
+ * A GIN index's match of one column (OneAccess `search`), of the class its index holds: a search document's of a
+ * query's lexemes (`lexemes`, tsvector's default class); or a text's of a call's pattern (`trigrams`, gin_trgm_ops,
+ * core/opclass.ts trigramOpclass), `pattern` the number of the pattern's placeholder, which a read reads through the
+ * index only where the pattern's seek gates it (Binder `#seekSplit`). A read's access is one class's matches alone.
+ */
+type GinMatch =
+	| { readonly class: "lexemes"; readonly column: string }
+	| { readonly class: "trigrams"; readonly column: string; readonly pattern: number }
+
+/** The classes of a GIN match (GinMatch). */
+type GinClass = GinMatch["class"]
+
+/**
+ * The GIN match `c` states of `alias`'s column (GinMatch), against a value its level fixes: a search document's match of
+ * a query, or a text's `~` of a call's pattern, its operand that pattern's placeholder; none of a stored or a constant
+ * pattern, a filter of each row.
+ */
+const ginMatchOf = (
+	c: Expr,
+	alias: string,
+	table: BindTable,
+	fixed: (e: Expr) => boolean
+): GinMatch | undefined => {
+	const document = matchOf(c, alias, "search", table, servedOperand.search)
+	if (document !== undefined) {
+		return fixed(document.value) ? { class: "lexemes", column: document.column } : undefined
+	}
+	const text = matchOf(c, alias, "pattern", table, servedOperand.pattern)
+	return text?.value.kind === "param"
+		? { class: "trigrams", column: text.column, pattern: text.value.slot.number }
+		: undefined
+}
+
+/**
+ * The GIN matches of class `cls` a conjunct `c` is (GinMatch): one match, or an OR every arm of which is one, each a
+ * Bitmap Index Scan of its column's GIN index, ORed (indxpath.c generate_bitmap_or_paths), so the read's bitmap holds
+ * every row some arm matches; none where an arm is any other condition.
+ */
+const ginMatchesOf = (
+	c: Expr,
+	alias: string,
+	table: BindTable,
+	fixed: (e: Expr) => boolean,
+	cls: GinClass
+): NonEmptyReadonlyArray<GinMatch> | undefined => {
+	const matches = (c.kind === "or" ? c.args : [c]).map((arm) =>
+		ginMatchOf(arm, alias, table, fixed)
+	)
+	const [m0, ...ms] = matches.flatMap((m) => (m?.class === cls ? [m] : []))
+	return m0 !== undefined && ms.length + 1 === matches.length ? [m0, ...ms] : undefined
+}
 
 /**
  * A read through one index (OneAccess), which makes one index search (`searchOf`), as each arm of an OR read by its
@@ -3539,7 +3609,7 @@ const searchAt = (
  * at no value (`loose`, `looseOf`), which the plan law reads it by; a range's key, an Allen relation's, a network's or a
  * search document's column, which no equality binds, is none of them.
  */
-const searchOf = (table: BindTable, access: Served): IndexSearch<AccessIndexRequest> => {
+const searchOf = (table: BindTable, access: Searched): IndexSearch<AccessIndexRequest> => {
 	switch (access.kind) {
 		case "seek": {
 			const [c0, ...cs] = columnsOf(access.eq)
@@ -3614,14 +3684,35 @@ const searchOf = (table: BindTable, access: Served): IndexSearch<AccessIndexRequ
 				[access.column],
 				[]
 			)
-		case "search":
-			return searchAt(
-				keyedRequest(table, "gin", unbound(ascending([access.column])), "text search"),
-				[access.column],
-				[]
-			)
 	}
 }
+
+/** A read through one index by any access but a GIN match's, whose searches are its matches' (`searchesOf`). */
+type Searched = Exclude<Served, { readonly kind: "search" }>
+
+/**
+ * The index searches of a read through `access` (Served): a GIN match's, one search of each match's column's GIN index
+ * (GinMatch), whose class the index's key derives from the column's type (physical/indexes/engine.ts createIndex), the
+ * bitmaps PostgreSQL ORs; any other's, its one search (`searchOf`).
+ */
+const searchesOf = (
+	table: BindTable,
+	access: Served
+): NonEmptyReadonlyArray<IndexSearch<AccessIndexRequest>> =>
+	access.kind === "search"
+		? mapNonEmpty(access.matches, (m) =>
+				searchAt(
+					keyedRequest(
+						table,
+						"gin",
+						unbound(ascending([m.column])),
+						m.class === "lexemes" ? "text search" : "pattern match"
+					),
+					[m.column],
+					[]
+				)
+			)
+		: [searchOf(table, access)]
 
 /** The conjuncts a read's `access` binds (OneAccess), its index's conditions; none for a whole or a nearest read. */
 const accessConjuncts = (access: OneAccess): ReadonlyArray<Expr> => {
@@ -4111,7 +4202,18 @@ const rowsOf = (read: BoundEntry): EntryRows => {
 		return read.source.by.kind === "key" ? "one" : "sought"
 	}
 	const scan = read.item.scan
-	return scan.kind === "index" || scan.kind === "bitmap" ? (scan.keyed ? "one" : "sought") : "whole"
+	switch (scan.kind) {
+		case "index":
+			return scan.keyed ? "one" : "sought"
+		case "bitmap":
+			return "sought"
+		case "seq":
+		case "tid":
+		case "rows":
+		case "produced":
+		case "catalog":
+			return "whole"
+	}
 }
 
 /** What a stored read reaches through `access` (EntryRows): one row at a key lookup, every row whole, else sought. */
@@ -6565,11 +6667,58 @@ class Binder {
 	readonly #missed = new Set<string>()
 	/** The rows read after each stored table of a level, by its written alias (`#drivenOrder`, `tableEntry`). */
 	readonly #rowsAfter = new Map<string, ReadonlySet<string>>()
-	constructor(scope: Scope, catalog: ReadCatalog, reads: BinderReads, uncast: Uncast) {
+	/** How the statement takes the seek of a call's pattern (SeekMint), which licenses a read through its trigrams. */
+	readonly #seeks: SeekMint
+
+	constructor(
+		scope: Scope,
+		catalog: ReadCatalog,
+		reads: BinderReads,
+		uncast: Uncast,
+		seeks: SeekMint
+	) {
 		this.#scope = scope
 		this.#catalog = catalog
 		this.#reads = reads
 		this.#uncast = uncast
+		this.#seeks = seeks
+	}
+
+	/**
+	 * Each call pattern a conjunct of `conjuncts` gates the read by, by its placeholder's number: the pattern's seek
+	 * (SeekMint), true where its admission found the pattern Seekable, so the read is the arm of its seek split that reads
+	 * the pattern's matches through their trigrams (`#seekSplit`), `seekable`; or its negation, the arm that reads them
+	 * as it reads any filter, `unseekable`.
+	 */
+	#gatesIn(conjuncts: ReadonlyArray<Expr>): ReadonlyMap<number, "seekable" | "unseekable"> {
+		const sides = new Map<number, "seekable" | "unseekable">()
+		if (this.#seeks.kind === "fixed") {
+			return sides
+		}
+		const gated = this.#seeks.gated
+		for (const c of conjuncts) {
+			const [gate, side] =
+				c.kind === "not" ? ([c.expr, "unseekable"] as const) : ([c, "seekable"] as const)
+			const pattern = gate.kind === "param" ? gated.get(gate.slot.number) : undefined
+			if (pattern !== undefined) {
+				sides.set(pattern, side)
+			}
+		}
+		return sides
+	}
+
+	/** The conjuncts of `conjuncts` that gate a read by a call pattern's seek (`#gatesIn`), the seek or its negation. */
+	#gateConjuncts(conjuncts: ReadonlyArray<Expr>): ReadonlyArray<Expr> {
+		return conjuncts.filter((c) => this.#gatesIn([c]).size > 0)
+	}
+
+	/** The call patterns `conjuncts` gate Seekable (`#gatesIn`), whose matches a read may read through their trigrams. */
+	#licensedIn(conjuncts: ReadonlyArray<Expr>): ReadonlySet<number> {
+		return new Set(
+			[...this.#gatesIn(conjuncts)].flatMap(([pattern, side]) =>
+				side === "seekable" ? [pattern] : []
+			)
+		)
 	}
 
 	/**
@@ -6639,7 +6788,8 @@ class Binder {
 	 * `#serves`), else whole, its conjuncts its filters.
 	 */
 	#reached(table: BindTable, access: OneAccess): OneAccess {
-		return access.kind === "whole" || this.#serves(searchOf(table, access).index)
+		return access.kind === "whole" ||
+			searchesOf(table, access).every((search) => this.#serves(search.index))
 			? access
 			: { kind: "whole" }
 	}
@@ -8331,11 +8481,29 @@ class Binder {
 			const access: OneAccess =
 				table === undefined
 					? { kind: "whole" }
-					: this.#classified(table, written, pools, bindings, enclosingIn(here), intent, offered)
+					: this.#classified(
+							table,
+							written,
+							pools,
+							bindings,
+							enclosingIn(here),
+							intent,
+							offered,
+							this.#licensedIn(pools.flat())
+						)
 			const shaping: OneAccess =
 				table === undefined || !isNonEmpty(restricted)
 					? access
-					: this.#classified(table, written, stated, owned, enclosingIn(here), intent, offered)
+					: this.#classified(
+							table,
+							written,
+							stated,
+							owned,
+							enclosingIn(here),
+							intent,
+							offered,
+							this.#licensedIn(stated.flat())
+						)
 			const pointed =
 				table === undefined
 					? undefined
@@ -8353,7 +8521,10 @@ class Binder {
 					? undefined
 					: pointed !== undefined && isNonEmpty(excluded)
 						? pointSplit(pointed.kept, pointed.column, excluded, written)
-						: this.#armed(table, written, stated, enclosingIn(here), shaping)
+						: (this.#armed(table, written, stated, enclosingIn(here), shaping) ??
+							(this.#unordered.has(alias)
+								? this.#seekSplit(table, written, stated, owned, enclosingIn(here), offered)
+								: undefined))
 			/**
 			 * The search document's match the read reads alone where its own conjuncts make it one beside another
 			 * conjunct reading the read (`shaping`, as its installation bound it, so a world view reader's restriction that
@@ -8542,13 +8713,21 @@ class Binder {
 			}
 		}
 		if (apart !== undefined) {
-			take(apart)
+			/**
+			 * The seek gates of the read (`#gateConjuncts`) go with its match: the seek that licensed its trigrams is a
+			 * condition of the fenced level that reads them, so its binding reads the match gated, never split by the seek
+			 * again, and PostgreSQL tests the gate above the bitmap's heap scan.
+			 */
+			const seekGates = this.#gateConjuncts(stated.flat())
+			for (const c of [apart, ...seekGates]) {
+				take(c)
+			}
 			const [t0, ...ts] = delivers.map((c) => targetAs(col(written, c), c))
 			const matchedAlone = operandSelect(
 				core(
 					t0 === undefined ? [targetAs(lit.int(1, types.integer), "one")] : [t0, ...ts],
 					[{ ...source }],
-					[apart]
+					[apart, ...seekGates]
 				)
 			)
 			return {
@@ -8655,7 +8834,7 @@ class Binder {
 			/** The read through the one index search `served` makes (`searchOf`), a search document's match's none. */
 			const through = (
 				levelAccess: Exclude<LevelAccess, { readonly kind: "search" }>,
-				served: Exclude<Served, { readonly kind: "search" }>
+				served: Searched
 			) => indexed(levelAccess, searchOf(table, served))
 			switch (access.kind) {
 				case "whole": {
@@ -8758,12 +8937,12 @@ class Binder {
 					 */
 					const match = read({
 						kind: "search",
-						column: access.column,
+						columns: mapNonEmpty(access.matches, (m) => m.column),
 						condition: moved(access.conjunct)
 					})
 					return {
 						source: match,
-						scan: { kind: "bitmap", ...asked(searchOf(table, access)), needs }
+						scan: { kind: "bitmap", searches: mapNonEmpty(searchesOf(table, access), asked), needs }
 					}
 				}
 			}
@@ -8817,7 +8996,8 @@ class Binder {
 		bindings: ReadonlyArray<Binding>,
 		enclosing: (a: string) => boolean,
 		order: OrderIntent | undefined,
-		offered: ReadonlyArray<Expr>
+		offered: ReadonlyArray<Expr>,
+		licensed: ReadonlySet<number>
 	): OneAccess {
 		return this.#reached(
 			table,
@@ -8830,9 +9010,88 @@ class Binder {
 				order === undefined
 					? undefined
 					: { ...order, walksPast: pageWalksPast(order, written, enclosing) },
-				offered
+				offered,
+				licensed
 			)
 		)
+	}
+
+	/**
+	 * A read of a call pattern's GIN matches split by the pattern's seek (SeekMint), where the read reaches its rows
+	 * through those matches once the seek licenses them (`#oneAccess`, `trigrams`): its first condition, by its first
+	 * match's column, whose matches (`ginMatchesOf`) read a pattern no condition of the read gates (`#gatesIn`), the first
+	 * such pattern's seek minted (SeekMint `seekOf`); two seeks, each stating every condition of the read's own beside
+	 * the gate, the seek's (`seekable`) and its negation (`unseekable`). PostgreSQL tests the gate once, above its seek's
+	 * scan (createplan.c create_gating_plan), so one call runs exactly one seek: a Seekable pattern's, its read a Bitmap
+	 * Heap Scan of the bitmap the trigram indexes' searches OR, its work bounded by the trigram candidates of every match
+	 * (contrib/pg_trgm trgm_regexp.c createTrgmNFA); an Unseekable pattern's, its read the read the pattern's matches
+	 * leave it, unchanged, since such a pattern extracts no trigram and its GIN search reads every entry of its index
+	 * (trgm_gin.c gin_extract_query_trgm, GIN_SEARCH_MODE_ALL). None where the statement's placeholders are fixed
+	 * (SeekMint `fixed`), where every pattern the read matches is gated, or where its seek would not read the read
+	 * through those matches: its level's order, a key lookup or a search document's match reach it first. Its caller asks
+	 * it only of a read its level reads in no order of its own (`#unordered`): an ordered level's read, a page's window
+	 * or its whole read, reads its match as a filter of its walk (docs/open-work.md TRGM-PAGES).
+	 */
+	#seekSplit(
+		table: BindTable,
+		written: string,
+		stated: ReadonlyArray<ReadonlyArray<Expr>>,
+		owned: ReadonlyArray<Binding>,
+		enclosing: (a: string) => boolean,
+		offered: ReadonlyArray<Expr>
+	): Split | undefined {
+		const seeks = this.#seeks
+		if (seeks.kind === "fixed") {
+			return undefined
+		}
+		const conditions = stated.flat()
+		const own = conditions.filter(ownRead(written, enclosing))
+		const sided = this.#gatesIn(conditions)
+		const [ungated] = own
+			.flatMap((c) => {
+				const matches = ginMatchesOf(c, written, table, fixedBy(enclosing), "trigrams")
+				const patterns = new Set(
+					(matches ?? []).flatMap((m) => (m.class === "trigrams" ? [m.pattern] : []))
+				)
+				const [pattern, ...others] = patterns
+				return matches === undefined ||
+					pattern === undefined ||
+					isNonEmpty(others) ||
+					!seeks.patterns.has(pattern) ||
+					sided.has(pattern)
+					? []
+					: [{ conjunct: c, column: matches[0].column, pattern }]
+			})
+			.toSorted((x, y) => compareStrings(x.column, y.column))
+		if (ungated === undefined) {
+			return undefined
+		}
+		const gated = this.#classified(
+			table,
+			written,
+			stated,
+			owned,
+			enclosing,
+			undefined,
+			offered,
+			new Set([...this.#licensedIn(conditions), ungated.pattern])
+		)
+		if (gated.kind !== "search" || gated.conjunct !== ungated.conjunct) {
+			return undefined
+		}
+		const gate: Expr = {
+			kind: "param",
+			slot: { placeholder: "value", number: seeks.seekOf(ungated.pattern) },
+			type: types.boolean
+		}
+		return {
+			taken: own,
+			seeks: [
+				[gate, ...own],
+				[not(gate), ...own]
+			],
+			column: ungated.column
+		}
 	}
 
 	/**
@@ -8881,7 +9140,8 @@ class Binder {
 							btreeBindings(conjuncts, written, table),
 							fixed,
 							undefined,
-							[]
+							[],
+							this.#licensedIn(conjuncts)
 						)
 					)
 				]
@@ -8898,7 +9158,7 @@ class Binder {
 								...served.slice(0, at).map((before) => excludedArm(before.conjuncts))
 							]),
 							column: defined(
-								searchOf(table, served[0].access).bound[0],
+								searchesOf(table, served[0].access)[0].bound[0],
 								"a column the first arm's index condition binds"
 							)
 						}
@@ -8942,7 +9202,8 @@ class Binder {
 		bindings: ReadonlyArray<Binding>,
 		fixed: (e: Expr) => boolean,
 		order: OrderIntent | undefined,
-		offered: ReadonlyArray<Expr>
+		offered: ReadonlyArray<Expr>,
+		licensed: ReadonlySet<number>
 	): OneAccess {
 		const conjuncts = pools.flat()
 		const equal = new Set(bindings.map((b) => b.column))
@@ -8970,17 +9231,27 @@ class Binder {
 		if (reach === "key" && b0 !== undefined) {
 			return { kind: "seek", eq: [b0, ...bs], use: lookupUse(bindings, true, "equality lookup") }
 		}
-		const matched = (kind: MatchKind) =>
-			conjuncts
-				.filter((c) => !bindings.some((b) => b.conjunct === c))
+		const unmatched = conjuncts.filter((c) => !bindings.some((b) => b.conjunct === c))
+		const matched = (kind: "allen" | "network") =>
+			unmatched
 				.flatMap((c) => {
 					const m = matchOf(c, written, kind, table, servedOperand[kind])
 					return m !== undefined && fixed(m.value) ? [{ conjunct: c, column: m.column }] : []
 				})
 				.toSorted((x, y) => compareStrings(x.column, y.column))[0]
-		const search = matched("search")
-		if (search !== undefined) {
-			return { kind: "search", column: search.column, conjunct: search.conjunct }
+		/** The read's GIN matches of `cls` (`ginMatchesOf`), a call pattern's where its seek gates the read (`licensed`). */
+		const gin = (cls: GinClass): OneAccess | undefined =>
+			unmatched
+				.flatMap((c) => {
+					const matches = ginMatchesOf(c, written, table, fixed, cls)
+					return matches?.every((m) => m.class === "lexemes" || licensed.has(m.pattern)) === true
+						? [{ kind: "search" as const, conjunct: c, matches }]
+						: []
+				})
+				.toSorted((x, y) => compareStrings(x.matches[0].column, y.matches[0].column))[0]
+		const lexemes = gin("lexemes")
+		if (lexemes !== undefined) {
+			return lexemes
 		}
 		if (order !== undefined) {
 			const ordered = orderedOf(
@@ -8994,6 +9265,10 @@ class Binder {
 			if (ordered !== undefined) {
 				return ordered.kind === "ordered" ? { ...ordered, eq: bindings } : ordered
 			}
+		}
+		const trigrams = gin("trigrams")
+		if (trigrams !== undefined) {
+			return trigrams
 		}
 		const allen = matched("allen")
 		if (allen !== undefined) {
@@ -9231,11 +9506,11 @@ class Binder {
 			new Set(columns.flatMap((c) => (c.key.kind === "column" ? [c.key.column] : [])))
 		)
 		const [b0, ...bs] = bindings
-		const seek = (): Served =>
+		const seek = (): Searched =>
 			b0 === undefined
 				? defect("a probe binding a column at least, ranging one or relating its range")
 				: { kind: "seek", eq: [b0, ...bs], use: lookupUse(bindings, keyed, "join key") }
-		const access: Served =
+		const access: Searched =
 			keyed || past.kind === "bindings"
 				? seek()
 				: past.kind === "range"
@@ -9395,7 +9670,13 @@ class Binder {
 		/** The levels of the body bound under the view scope of `ordinal`, its minted names its installation's. */
 		const levelsAt = (ordinal: number): ReadonlyArray<PlanLevel<AccessIndexRequest>> => {
 			const scope = new ViewScope(ordinal)
-			const nested = new Binder(scope, this.#catalog, this.#reads, { hooks: identityHooks, typing })
+			const nested = new Binder(
+				scope,
+				this.#catalog,
+				this.#reads,
+				{ hooks: identityHooks, typing },
+				fixedSeeks
+			)
 			nested.#needs = neededBy((t) => {
 				t.select(query)
 				for (const restricting of restrictions.values()) {
@@ -10315,7 +10596,7 @@ const routineBound = (
 	if (once.kind !== "createFunction") {
 		return defect("a routine printed once a routine still")
 	}
-	const binder = new Binder(scope, catalog, reads, uncast)
+	const binder = new Binder(scope, catalog, reads, uncast, fixedSeeks)
 	return { binder, bound: binder.routineOf(once) }
 }
 
@@ -10626,7 +10907,7 @@ export const bindView = (
 		? once
 		: defect("a view's body after its logical rewrites a set still")
 	const scope = new ViewScope(ordinal)
-	const binder = new Binder(scope, catalog, keyedReads, uncast)
+	const binder = new Binder(scope, catalog, keyedReads, uncast, fixedSeeks)
 	const bound = binder.selectOf(prepared)
 	binder.settle()
 	return { prepared, bound, minted: scope.minted() }
@@ -10646,7 +10927,7 @@ export const bindSelect = (
 		catalog
 	)
 	const once = uncast.query
-	const binder = new Binder(scope, catalog, keyedReads, uncast)
+	const binder = new Binder(scope, catalog, keyedReads, uncast, fixedSeeks)
 	const bound = binder.selectOf(once)
 	return nominal<
 		{ readonly statement: Select; readonly plan: ReadPlan<AccessIndexRequest> },
@@ -10674,6 +10955,27 @@ export type BoundReads =
 export const keyedReads: BoundReads = { kind: "keyed" }
 
 /**
+ * How a statement takes the seek of a call's pattern (Binder `#seekSplit`): `minting`, a lowering's, whose placeholders
+ * its binding may add one to, the bool placeholder its call binds to whether the pattern is Seekable
+ * (scalar/regex/admit.ts AdmittedCallPattern `seek`, lower/conservative/types.ts SeekParamSlot): `patterns` the numbers
+ * of its call patterns' placeholders, `seekOf` the seek's number of the pattern placeholder `pattern`, allocated at its
+ * first use and the same at every later one, and `gated` the pattern each seek allocated so far gates, by the seek's
+ * number; or `fixed`, a statement whose placeholders are fixed before it is bound (a write's, a drafted step's, a
+ * routine's, a world view's), each of whose reads is read as it is unseeked, a call pattern's match a filter.
+ */
+export type SeekMint =
+	| {
+			readonly kind: "minting"
+			readonly patterns: ReadonlySet<number>
+			readonly seekOf: (pattern: number) => number
+			readonly gated: ReadonlyMap<number, number>
+	  }
+	| { readonly kind: "fixed" }
+
+/** The seeks of a statement whose placeholders are fixed (SeekMint `fixed`). */
+export const fixedSeeks: SeekMint = { kind: "fixed" }
+
+/**
  * How a binding binds its reads (Binder): a statement's (BoundReads), or `asked`, a routine's whose reads index planning
  * is asked for (bindRoutine): keyed, a block of whole reads left unbound.
  */
@@ -10691,7 +10993,7 @@ export const bindBlock = (
 ): { readonly block: PlBlock; readonly plan: ReadPlan<AccessIndexRequest> } => {
 	const printed = apartBlock(printedBlock(block))
 	const uncast = uncastComparisons(catalog, (h) => new Transform(h).plBlock(printed))
-	const binder = new Binder(scope, catalog, reads, uncast)
+	const binder = new Binder(scope, catalog, reads, uncast, fixedSeeks)
 	const bound = binder.blockOf(new Transform(uncast.hooks).plBlock(printed))
 	return { block: bound, plan: binder.plan() }
 }
@@ -10704,10 +11006,11 @@ export const bindStatement = (
 	statement: SqlStatement,
 	scope: AdviceScope,
 	catalog: ReadCatalog,
-	reads: BoundReads
+	reads: BoundReads,
+	seeks: SeekMint
 ): BoundStatement => {
 	const uncast = uncastStatement(apartStatement(foldedOnce(statement, catalog)), catalog)
-	const binder = new Binder(scope, catalog, reads, uncast)
+	const binder = new Binder(scope, catalog, reads, uncast, seeks)
 	const bound = binder.statement(uncast.statement)
 	return nominal<
 		{ readonly statement: SqlStatement; readonly plan: ReadPlan<AccessIndexRequest> },

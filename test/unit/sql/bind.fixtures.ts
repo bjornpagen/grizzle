@@ -3443,12 +3443,17 @@ export const scansOf = (plan: ReadPlan<AccessIndexRequest>): ReadonlyArray<strin
 	return Arr.flatMap(items, (item): ReadonlyArray<string> => {
 		switch (item.scan.kind) {
 			case "index":
-			case "bitmap":
 				return [
 					Arr.isReadonlyArrayNonEmpty(item.scan.bound)
 						? `${item.scan.kind} at ${Arr.join(item.scan.bound, ",")}`
 						: item.scan.kind
 				]
+			case "bitmap":
+				return Arr.map(item.scan.searches, (search) =>
+					Arr.isReadonlyArrayNonEmpty(search.bound)
+						? `${item.scan.kind} at ${Arr.join(search.bound, ",")}`
+						: item.scan.kind
+				)
 			case "seq":
 			case "tid":
 			case "catalog":

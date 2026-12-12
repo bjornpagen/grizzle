@@ -48,7 +48,7 @@ import {
 	type PlBlock,
 	type SqlStatement
 } from "#compiler/sql/ast.ts"
-import { bindBlock, type BoundReads, bindStatement } from "#compiler/sql/bind.ts"
+import { bindBlock, type BoundReads, bindStatement, fixedSeeks } from "#compiler/sql/bind.ts"
 import type { IndexRef } from "#compiler/sql/index-ref.ts"
 import { AdviceScope, validationAliases } from "#compiler/sql/naming.ts"
 import {
@@ -503,7 +503,13 @@ const boundDraft = (
 			if (!readsRows(draft.statement)) {
 				return draft
 			}
-			const bound = bindStatement(draft.statement, scope, landing.catalog, stepReads(landing))
+			const bound = bindStatement(
+				draft.statement,
+				scope,
+				landing.catalog,
+				stepReads(landing),
+				fixedSeeks
+			)
 			const plan = plannedPlan(bound.plan, landing.resolve)
 			planned(plan)
 			return { kind: "step", statement: bound.statement, plan }

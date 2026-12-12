@@ -139,6 +139,7 @@ const accessShape: Readonly<Record<AccessUse, Shape>> = {
 	"range predicate": "overlap",
 	"approximate vector retrieval": "nearest",
 	"text search": "match",
+	"pattern match": "match",
 	"network containment": "contain",
 	"row equality": "equality",
 	"predicate scan": "predicate"
@@ -200,6 +201,7 @@ const methodOfUse: Readonly<Record<AccessUse, AccessIndexRequest["method"]>> = {
 	"range predicate": "gist",
 	"approximate vector retrieval": "hnsw",
 	"text search": "gin",
+	"pattern match": "gin",
 	"network containment": "gist",
 	"row equality": "btree",
 	"predicate scan": "btree"
@@ -227,6 +229,7 @@ const fixedOfUse = (use: AccessUse, keys: number): number => {
 		case "page seek":
 		case "approximate vector retrieval":
 		case "text search":
+		case "pattern match":
 		case "network containment":
 		case "predicate scan":
 			return 0
@@ -838,14 +841,23 @@ const probeProblems = (judging: Judging, request: IndexRequest, host: IndexRef) 
 						kind: "item",
 						item: {
 							alias,
-							scan: {
-								kind: host.method === "gin" ? "bitmap" : "index",
-								index: host,
-								bound: probe.conditioned,
-								loose: probe.loose,
-								keyed: false,
-								needs: probe.reads
-							}
+							scan:
+								host.method === "gin"
+									? {
+											kind: "bitmap",
+											searches: [
+												{ index: host, bound: probe.conditioned, loose: probe.loose, keyed: false }
+											],
+											needs: probe.reads
+										}
+									: {
+											kind: "index",
+											index: host,
+											bound: probe.conditioned,
+											loose: probe.loose,
+											keyed: false,
+											needs: probe.reads
+										}
 						}
 					},
 					appended: []

@@ -1024,7 +1024,8 @@ export interface OrderedColumn {
  * - `network`: `column`, an inet or cidr, in the containment `condition` states, GiST under inet_ops;
  * - `nearest`: `column`, a vector, read in the order of its distance from the query's, which its level's ORDER BY
  *   states, HNSW, no prefix;
- * - `search`: `column`, a search document, matching `condition`'s query, GIN, a bitmap read, no prefix.
+ * - `search`: `columns`, each a search document or a text, matching `condition`, its match or an OR of its matches, a
+ *   query's lexemes or a call's pattern, each column's GIN index a bitmap of it, ORed, no prefix.
  * Each condition is printed as a conjunct of its level's WHERE, or of the ON of the join step its read is the source
  * of, the bound ones first (`readConditions`); an order stays its level's ORDER BY.
  */
@@ -1069,7 +1070,11 @@ export type LevelAccess =
 			readonly condition: Expr
 	  }
 	| { readonly kind: "nearest"; readonly column: string }
-	| { readonly kind: "search"; readonly column: string; readonly condition: Expr }
+	| {
+			readonly kind: "search"
+			readonly columns: NonEmptyReadonlyArray<string>
+			readonly condition: Expr
+	  }
 
 /**
  * How a derived table reads the items before it in its level: not at all (`false`), derived once; LATERAL (`true`),
@@ -3128,7 +3133,18 @@ export interface CreateExtension {
 	readonly name: string
 	/** The schema the extension's objects live in: the installation names one for every extension it creates. */
 	readonly schema: string
+	readonly version: ExtensionVersion
 }
+
+/**
+ * The version a CREATE EXTENSION creates (CreateExtension): `pinned`, the one it states, `VERSION '<version>'`, so a
+ * server whose control file offers no script of it refuses the install (extension.c get_ext_ver_list), and the
+ * migration's classifier reads a version whose script it proved; or `controlDefault`, its control file's
+ * default_version, which it leaves unstated.
+ */
+export type ExtensionVersion =
+	| { readonly kind: "pinned"; readonly version: string }
+	| { readonly kind: "controlDefault" }
 
 type LockMode = "ACCESS SHARE" | "SHARE" | "SHARE ROW EXCLUSIVE" | "EXCLUSIVE" | "ACCESS EXCLUSIVE"
 

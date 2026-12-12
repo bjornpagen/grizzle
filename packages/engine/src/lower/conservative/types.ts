@@ -367,8 +367,24 @@ export interface PatternParamSlot extends ValuePlaceholder {
 	readonly param: ParamId
 }
 
+/**
+ * A declared pattern parameter's seek placeholder (sql/bind.ts SeekMint), bool, which a statement's binding allocates
+ * beside the pattern's placeholder where it splits a read of the pattern's matches by its seek: true where the call's
+ * pattern is Seekable (scalar/regex/admit.ts AdmittedCallPattern `seek`), so the arm that reads the matches through
+ * their trigram indexes runs, false where it is Unseekable, so the arm that reads them as filters runs. Its encoder
+ * reads the admission's variant, never the caller's value, so no call chooses its arm.
+ */
+export interface SeekParamSlot extends ValuePlaceholder {
+	readonly kind: "seek"
+	readonly param: ParamId
+}
+
 /** A declared parameter's placeholder, which every lowering allocates: every placeholder of a query's statement. */
-export type DeclaredParamSlot = ScalarParamSlot | PatternParamSlot | RelationParamSlot
+export type DeclaredParamSlot =
+	| ScalarParamSlot
+	| PatternParamSlot
+	| SeekParamSlot
+	| RelationParamSlot
 
 /** What a declared parameter's placeholder carries, its number aside: a scalar's value, or one array of a relation
  * parameter's. A pattern parameter's is admitted by its read alone, never by a write's admission, so none is here. */

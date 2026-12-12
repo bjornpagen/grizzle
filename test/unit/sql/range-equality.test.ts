@@ -73,8 +73,9 @@ export const aRangesEqualityIsBoundAsAnEquality = property.exhaust(
 		kills: [
 			{
 				file: "packages/engine/src/sql/bind.ts",
-				original: "\t\t\t\t.filter((c) => !bindings.some((b) => b.conjunct === c))\n",
-				replacement: "",
+				original:
+					"\t\tconst unmatched = conjuncts.filter((c) => !bindings.some((b) => b.conjunct === c))\n",
+				replacement: "\t\tconst unmatched = conjuncts\n",
 				why: "A range's equality matched as an Allen relation again: the read of floor case 7 asks GiST of a vector through btree_gist, which has no class of it, and the range's equality alone a GiST index where a B-tree serves it."
 			},
 			{

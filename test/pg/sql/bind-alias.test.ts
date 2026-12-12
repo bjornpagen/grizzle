@@ -19,7 +19,7 @@
 import { assertThat, multisetOf } from "@bjornpagen/testing/matcher"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter } from "effect"
-import { bindStatement, keyedReads } from "#compiler/sql/bind.ts"
+import { bindStatement, fixedSeeks, keyedReads } from "#compiler/sql/bind.ts"
 import { AdviceScope } from "#compiler/sql/naming.ts"
 import { printStatement } from "#compiler/sql/print.ts"
 import {
@@ -82,7 +82,8 @@ export const aBoundStatementReadsEachAliasAtTheDeclarationPostgreSQLResolvesItTo
 					const written = aliasStatement(drawn)
 					const writtenText = printStatement(written)
 					const boundText = printStatement(
-						bindStatement(written, new AdviceScope(), aliasCatalog, keyedReads).statement
+						bindStatement(written, new AdviceScope(), aliasCatalog, keyedReads, fixedSeeks)
+							.statement
 					)
 					const expected = yield* admin.queryValues(writtenText, [])
 					const got = yield* admin.queryValues(boundText, [])
