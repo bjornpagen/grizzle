@@ -114,6 +114,36 @@ export type DateField = Field<CalendarDate, "date">
  */
 export type ByteaField = Field<Uint8Array<ArrayBuffer>, "bytea"> & Unsigned<"bytea">
 
+/** The phantom of UTF-8 bytes' identity (Utf8Bytes). */
+declare const utf8Bytes: unique symbol
+
+/**
+ * The domain of a UTF-8 bytea's terms (Utf8ByteaField): bytes, each value text of PostgreSQL's UTF8 encoding, the one
+ * domain Bytes.utf8Text reads, so a plain bytea's term, whose domain is bytes alone, is refused there.
+ */
+export type Utf8Bytes = Uint8Array<ArrayBuffer> & { readonly [utf8Bytes]: true }
+
+/**
+ * bytea.within(n): bytea of at most n bytes, its host value a Uint8Array as bytea's is, stored only as bytea is
+ * (scalar/bytes.ts).
+ */
+export type RefinedByteaField = Field<Uint8Array<ArrayBuffer>, "bytea"> & Unsigned<"bytea">
+
+/**
+ * bytea.utf8(n): UTF-8 bytes of at most n bytes, its host value a Uint8Array as bytea's is and its domain Utf8Bytes,
+ * which Bytes.utf8Text reads (scalar/bytes.ts).
+ */
+export type Utf8ByteaField = Field<Uint8Array<ArrayBuffer>, "bytea", Utf8Bytes> & Unsigned<"bytea">
+
+/**
+ * The bytea descriptor, bytea itself (ByteaField), whose members are its refinements: `within(n)`, at most n bytes, and
+ * `utf8(n)`, UTF-8 of at most n bytes, each n a byte count its builder checks.
+ */
+export type ByteaDescriptor = ByteaField & {
+	readonly within: (octets: number) => RefinedByteaField
+	readonly utf8: (octets: number) => Utf8ByteaField
+}
+
 /**
  * exactInteger: an integer of any size, the type integer arithmetic delivers, its host type bigint and its SQL type the
  * exact integer's, so a term of it meets every exact integer and the plain integers as arithmetic's does, and a query's

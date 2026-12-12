@@ -226,6 +226,7 @@ const signatures: { readonly [F in ComputeFn]: Signature } = {
 	parseFloat8: { result: "float", args: ["text"] },
 	parseNumeric: { result: "numeric", args: ["text"] },
 	sha256: { result: "other", args: ["bytes"] },
+	utf8Text: { result: "text", args: ["bytes"] },
 	floatBits: { result: "integer", args: ["float"] },
 	cosineDistance: { result: "float", args: ["other", "other"] },
 	textDocument: { result: "other", args: ["text"] },

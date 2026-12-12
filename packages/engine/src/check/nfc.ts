@@ -263,6 +263,8 @@ const operationShape = (
 				over(args, verdict(false, spelling.lowerAscii))
 			)
 		}
+		case "utf8Text":
+			return anyShape(verdict(false, spelling.utf8Text))
 		case "lowercase":
 			return within(x.alphabet, nfcAlphabet)
 				? shaped(

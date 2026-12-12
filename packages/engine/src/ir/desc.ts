@@ -57,6 +57,7 @@ import { declaredAdmits } from "#compiler/ir/positions.ts"
 import { type Fact, factNames, factsSorted } from "#compiler/ir/proof.ts"
 import { callArgumentNames, type DeltaSide, type TextSplit } from "#compiler/ir/rel.ts"
 import {
+	byteaRefinementShape,
 	calendarDateShape,
 	decimalValueShape,
 	moneyValueShape,
@@ -75,6 +76,7 @@ import {
 	rosterOf,
 	rosterOrders,
 	type ScalarType,
+	type ByteaRefinement,
 	type TextBytes,
 	type TextLanguage,
 	languageOctets,
@@ -167,6 +169,7 @@ export type FieldDesc =
 	| { readonly kind: "computedNumeric"; readonly bound: NumericBound }
 	| { readonly kind: "uuid" }
 	| { readonly kind: "bytea" }
+	| { readonly kind: "refinedBytea"; readonly refinement: ByteaRefinement }
 	| { readonly kind: "sha256" }
 	| {
 			readonly kind: "text"
@@ -230,6 +233,13 @@ export type DomainFieldDesc = Extract<FieldDesc, { readonly kind: "domain" }>
 /** A variant's descriptor, as a field declares it: its name, its roster and its arms, each with its check. */
 export type VariantFieldDesc = Extract<FieldDesc, { readonly kind: "variant" }>
 
+/**
+ * Whether a descriptor is bytea's, plain or refined (g.bytea, bytea.within, bytea.utf8): a value stored only, of no key
+ * and no datum bound an index holds, delivered and written in binary.
+ */
+export const isByteaDesc = (desc: FieldDesc): boolean =>
+	desc.kind === "bytea" || desc.kind === "refinedBytea"
+
 /** Visits every descriptor inside `desc`: itself, then a domain's base's, a range's endpoint's and each variant arm field's, depth first. */
 export const nestedFields = (desc: FieldDesc, visit: (d: FieldDesc) => void): void => {
 	visit(desc)
@@ -258,6 +268,7 @@ const unsignedKinds = [
 	"computedNumeric",
 	"pattern",
 	"bytea",
+	"refinedBytea",
 	"range",
 	"bit",
 	"vector",
@@ -333,6 +344,7 @@ export const computeFns = [
 	"parseFloat8",
 	"parseNumeric",
 	"sha256",
+	"utf8Text",
 	"floatBits",
 	"cosineDistance",
 	"textDocument",
@@ -1364,6 +1376,7 @@ export const contextFieldAdmits = (desc: FieldDesc): boolean => {
 		case "computedNumeric":
 		case "pattern":
 		case "bytea":
+		case "refinedBytea":
 		case "sha256":
 		case "range":
 		case "bit":
@@ -3763,6 +3776,7 @@ const computeCases: {
 	parseFloat8: unscaledCompute,
 	parseNumeric: unscaledCompute,
 	sha256: unscaledCompute,
+	utf8Text: unscaledCompute,
 	floatBits: unscaledCompute,
 	cosineDistance: unscaledCompute,
 	textDocument: unscaledCompute,
@@ -4018,6 +4032,7 @@ const fieldDescBody: S.Shape<FieldDesc> = S.tagged<FieldDesc>()("kind", {
 	),
 	uuid: S.struct({}),
 	bytea: S.struct({}),
+	refinedBytea: S.struct({ refinement: byteaRefinementShape }),
 	sha256: S.struct({}),
 	text: S.refine(
 		S.structStated(
@@ -4473,6 +4488,7 @@ const countsFromZero = (desc: FieldDesc): boolean => {
 		case "computedNumeric":
 		case "uuid":
 		case "bytea":
+		case "refinedBytea":
 		case "sha256":
 		case "text":
 		case "pattern":
@@ -4686,6 +4702,7 @@ const closedFieldAdmits = (desc: FieldDesc): boolean => {
 			return desc.name !== "instant" && closedFieldAdmits(desc.base)
 		case "exact":
 		case "bytea":
+		case "refinedBytea":
 		case "sha256":
 		case "range":
 		case "bit":

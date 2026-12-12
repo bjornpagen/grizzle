@@ -3,7 +3,9 @@ import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { sameBytes } from "#compiler/core/digest.ts"
 import type { ValueFault } from "#compiler/core/errors.ts"
 import { sha256Hex } from "#compiler/core/sha256.ts"
+import type { ByteaContent } from "#compiler/ir/scalar.ts"
 import { byteaMaxLength } from "#compiler/scalar/values/fault.ts"
+import { utf8Fault } from "#compiler/scalar/values/utf8.ts"
 
 /**
  * A bytes host value: a Uint8Array over an ArrayBuffer of its own, PostgreSQL's bytea written and read back whole. Every
@@ -62,15 +64,28 @@ export const checkBytes = (value: unknown): Result.Result<Uint8Array, ValueFault
 }
 
 /**
- * A bytes value checked (`checkBytes`) and admitted with its digest; one admitted already is itself, as every carrier's
- * admission takes its own host value as it is, which a nested write's facts meet twice (write/family/nesting.ts).
+ * Bytes held to what their type's values are (ir/scalar.ts ByteaContent), as their column's CHECK holds them
+ * (physical/bytes/storage.ts byteaRefinement): every bytea any; a bytea.within(n) one of at most n bytes, else
+ * byteaBound; a bytea.utf8(n) one of at most n bytes, else byteaBound, that is text of PostgreSQL's UTF8 encoding, else
+ * byteaUtf8 (values/utf8.ts utf8Fault, the characters the CHECK's pattern is printed from), so the host refuses exactly
+ * the bytes the CHECK does. A UTF-8 value's bytes are read once, here; any other's length alone.
  */
-export const admitBytes = (value: unknown): Result.Result<AdmittedBytes, ValueFault> => {
-	if (value instanceof AdmittedBytes) {
-		return Result.ok(value)
+export const refinedBytes = (
+	bytes: Uint8Array,
+	refinement: ByteaContent
+): Result.Result<void, ValueFault> => {
+	switch (refinement.kind) {
+		case "every":
+			return Result.ok(undefined)
+		case "within":
+			return bytes.length <= refinement.octets ? Result.ok(undefined) : Result.err("byteaBound")
+		case "utf8":
+			return bytes.length > refinement.octets
+				? Result.err("byteaBound")
+				: utf8Fault(bytes) === undefined
+					? Result.ok(undefined)
+					: Result.err("byteaUtf8")
 	}
-	const checked = checkBytes(value)
-	return checked.ok ? Result.ok(new AdmittedBytes(checked.value)) : checked
 }
 
 /** Whether a value is an admitted bytes value (`AdmittedBytes`). */

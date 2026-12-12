@@ -279,6 +279,10 @@ const valueFaults: { readonly [F in ValueFault]: string } = {
 	textBytes: `text of at most ${nfcTextMaxBytes} UTF-8 bytes, the longest PostgreSQL 19 checks for NFC`,
 	byteaType: "bytea: a Uint8Array",
 	byteaLength: `bytes one bytea holds: at most ${byteaMaxLength} bytes`,
+	byteaBound:
+		"bytes within the field's bound: at most the n bytes its bytea.within(n) or bytea.utf8(n) states",
+	byteaUtf8:
+		"bytes that are UTF-8 as PostgreSQL's UTF8 encoding reads it: well-formed UTF-8 (the shortest form of each character, no surrogate, nothing past U+10FFFF) and no NUL byte",
 	byteaChanged:
 		"bytes its caller leaves as they were from their admission to their send: a value changed meanwhile is refused rather than sent unlike the identity the write worked out from it",
 	byteaCollision:

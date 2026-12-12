@@ -756,6 +756,16 @@ relative to the repository root; engine paths are under `packages/engine/src/`.
 
 ### Refusals that say less than they could
 
+- **BYTES-REFINE-SEND.** A refined bytea's host admission (scalar/values/bytes.ts refinedBytes) reads the caller's
+  array where it is, as every bytes admission does, and the one copy grizzle makes is checked at its send against the
+  digest alone (codec/binary.ts bytesSend). A caller that changes its own array between admission and send (a getter on
+  a later field, another worker over a SharedArrayBuffer), or detaches it after an earlier write admitted it, can have
+  bytes the refinement refuses reach the column, where its CHECK refuses them (23514) as an ExecutionFailure rather
+  than the input fault byteaUtf8 or byteaBound. No stored value breaks the law (the database holds it); the refusal says
+  less than the host's would. Fix: hold the copy bytesSend makes to its column's refinement beside the digest, and
+  refuse a SharedArrayBuffer or detached array on the admitted path as checkBytes refuses a fresh one (Neon
+  research/BYTES-UTF8/diff/b-admission, findings 2 and 3).
+
 - **CANON-REFUSAL (pieces 2 and 3).** A refused write names the law PostgreSQL or a guard met first, so the same bad
   facts stated as host rows and as a query name different laws (qti-pie T-LEDGER: a put of `PresenceLatest(n 9)` with
   no window 9 names "Latest window" alone as host rows and "Clock on screen" alone through relation parameters; both

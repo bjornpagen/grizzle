@@ -108,6 +108,7 @@ export const carrierOf = (desc: FieldDesc): string => {
 		case "exact":
 		case "computedNumeric":
 		case "bytea":
+		case "refinedBytea":
 		case "sha256":
 		case "uuid":
 		case "text":
@@ -155,6 +156,7 @@ const sided = (sketch: DeclaredSketch, side: string): DeclaredSketch => {
 			case "exact":
 			case "computedNumeric":
 			case "bytea":
+			case "refinedBytea":
 			case "sha256":
 			case "uuid":
 			case "text":
@@ -226,6 +228,7 @@ const pairedGen = (a: DeclaredSketch): Gen<readonly [Pairing, DeclaredSketch]> =
 					case "exact":
 					case "computedNumeric":
 					case "bytea":
+					case "refinedBytea":
 					case "sha256":
 					case "uuid":
 					case "pattern":

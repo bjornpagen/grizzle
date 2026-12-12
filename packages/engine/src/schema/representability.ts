@@ -28,6 +28,7 @@ import {
 	bareDesc,
 	type ExprDesc,
 	type FieldDesc,
+	isByteaDesc,
 	type VariantFieldDesc
 } from "#compiler/ir/desc.ts"
 import type { ExactValueCarrier, NumericBound, TextLanguage } from "#compiler/ir/scalar.ts"
@@ -851,6 +852,7 @@ const integerFamily = (desc: FieldDesc): "int4" | "int8" | undefined => {
 		case "computedNumeric":
 		case "uuid":
 		case "bytea":
+		case "refinedBytea":
 		case "sha256":
 		case "text":
 		case "pattern":
@@ -968,6 +970,7 @@ export const datumBound = (desc: FieldDesc): DatumBound | undefined => {
 		case "variant":
 			return variantDatum(desc)
 		case "bytea":
+		case "refinedBytea":
 		case "pattern":
 		case "search":
 			return undefined
@@ -1233,7 +1236,7 @@ type DatumFault = Extract<InheritedKeyFault, { readonly kind: "storageOnly" | "u
 const keyDatums = (fields: KeyFields): Result.Result<KeyDatums, DatumFault> => {
 	const out: Array<KeyDatums[number]> = []
 	for (const { field, desc } of fields) {
-		if (desc.kind === "bytea") {
+		if (isByteaDesc(desc)) {
 			return Result.err({ kind: "storageOnly", field })
 		}
 		const bound = datumBound(desc)

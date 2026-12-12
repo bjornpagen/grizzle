@@ -1,5 +1,6 @@
 import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
+import { utf8Text } from "@bjornpagen/grizzle-text/decode"
 import { xsdPattern } from "@bjornpagen/grizzle-text/regex/xsd"
 import {
 	asciiLowered,
@@ -747,6 +748,12 @@ const applied = (op: NativeOp, argTypes: ReadonlyArray<ScalarType>, type: Scalar
 			return c === "bytes"
 				? (args) => Result.ok(Uint8Array.fromHex(hostOf("bytes", a(args)).digest))
 				: (args) => Result.ok(sha256Digest(wellFormed(hostOf("text", a(args)))))
+		case "utf8Text":
+			return (args) =>
+				Result.ok(
+					utf8Text(hostOf("bytes", a(args)).bytes) ??
+						defect("a UTF-8 bytea's value, which its admission held to UTF-8")
+				)
 		case "floatBits": {
 			const carrier =
 				baseOf(defined(argTypes[0], "floatBits's operand")).carrier === "float4"

@@ -17,6 +17,7 @@ import {
 import type { Encoder } from "#compiler/ir/products.ts"
 import {
 	baseOf,
+	byteaRefinementOf,
 	heldBases,
 	type Carrier,
 	isFloatType,
@@ -140,6 +141,8 @@ export const carrierSpecOf = (descriptor: ScalarType, codes: Codebook): CarrierS
 			return { carrier: type.carrier, width: type.range.width }
 		case "variant":
 			return variantSpecOf(type.variant, codes)
+		case "bytes":
+			return { carrier: "bytes", refinement: byteaRefinementOf(type) }
 		case "int2":
 		case "int4":
 		case "int8":
@@ -152,7 +155,6 @@ export const carrierSpecOf = (descriptor: ScalarType, codes: Codebook): CarrierS
 		case "inet":
 		case "cidr":
 		case "text":
-		case "bytes":
 		case "sha256":
 		case "tsvector":
 		case "exactMoney":

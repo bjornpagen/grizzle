@@ -13,6 +13,7 @@ export type ValueCheckIdentity = Identity<
 	| "integerCheck"
 	| "exactCheck"
 	| "boundCheck"
+	| "byteaCheck"
 	| "subsetCheck"
 	| "rangeCheck"
 >

@@ -2105,8 +2105,8 @@ const loweringGapText = (g: LoweringGap): string => {
  * What a term is refused for wanting, as a refusal names it before the type it met (TermFault `wanted`):
  * - `number`, `predicate`, `range`, `count`: a number, a predicate, a range term or an integer count;
  * - `text`, `textOperand`, `numeric`, `query`: a text term, a text operand, a numeric term or a query's text, for `fn`;
- * - `floatBits`, `sha256`, `epochDay`, `wallMillis`, `wallZone`, `epochDays`: the one operand floatBits, sha256,
- *   Time.epochDay, Time.wall (its instant and its zone) and Time.dateOfEpochDay each read;
+ * - `floatBits`, `sha256`, `utf8Bytes`, `epochDay`, `wallMillis`, `wallZone`, `epochDays`: the one operand floatBits,
+ *   sha256, Bytes.utf8Text, Time.epochDay, Time.wall (its instant and its zone) and Time.dateOfEpochDay each read;
  * - `searchPart`: a search document's part's text;
  * - `keyField`, `argument`: a term of the key field `field`'s or the argument `arg`'s type `type`;
  * - `variantValue`: the subject of a variant's `op`;
@@ -2124,6 +2124,7 @@ export type TermWant =
 	| { readonly kind: "query"; readonly fn: string }
 	| { readonly kind: "floatBits" }
 	| { readonly kind: "sha256" }
+	| { readonly kind: "utf8Bytes" }
 	| { readonly kind: "epochDay" }
 	| { readonly kind: "wallMillis" }
 	| { readonly kind: "wallZone" }
@@ -2158,6 +2159,8 @@ const termWantText = (w: TermWant): string => {
 			return "a float4 or float8 term for floatBits"
 		case "sha256":
 			return "a bytea or text term for sha256"
+		case "utf8Bytes":
+			return "a bytea.utf8(n) field for Bytes.utf8Text, whose column holds UTF-8 alone"
 		case "epochDay":
 			return "a date term for Time.epochDay"
 		case "wallMillis":

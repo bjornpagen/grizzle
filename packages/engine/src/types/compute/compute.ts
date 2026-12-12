@@ -121,6 +121,7 @@ import type {
 	NotRoster,
 	NotStoredOnly,
 	NumericTypmodField,
+	Utf8Bytes,
 	ValueLiteralOf
 } from "#compiler/types/fields/field.ts"
 import type { PatternValidate } from "#compiler/types/fields/regex.ts"
@@ -1651,6 +1652,21 @@ export interface CryptoApi {
 	sha256<A extends TermBase | FirstValue, X, PA, OA>(
 		x: A & WholeTerm<A> & InputTerm<X, PA, OA, "bytea" | "text">
 	): Admitted<TakesFirst<A, "bytea" | "text">, Term<Sha256, PA, ComputedOrigin<OA>, "sha256">>
+}
+
+/** The Bytes namespace: the text of UTF-8 bytes. */
+export interface BytesApi {
+	/**
+	 * The text a bytea.utf8(n) field's bytes spell, PostgreSQL's `convert_from(x, 'UTF8')`: text of no pattern within n
+	 * UTF-8 bytes, so Text.matches reads it with no guard, n being within the bytes PostgreSQL's regex engine reads.
+	 * The column's CHECK holds every value text of the server's UTF8 encoding, so the conversion never raises; a plain
+	 * bytea, or a bytea.within(n), is refused, by its domain here and by its type where the term is compiled. STABLE, as
+	 * an encoding conversion is, it stands in a query alone. The text is never stored, so no NFC rule reads it: a match
+	 * reads the text as its bytes spell it.
+	 */
+	utf8Text<A extends TermBase | FirstValue, PA, OA>(
+		x: A & WholeTerm<A> & InputTerm<Utf8Bytes, PA, OA, "bytea">
+	): Admitted<TakesFirst<A, "bytea">, Term<string, PA, ComputedOrigin<OA>, "text">>
 }
 
 /** The Distance namespace: the distance between two vectors. */

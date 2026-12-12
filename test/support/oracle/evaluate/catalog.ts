@@ -106,6 +106,7 @@ const evaluationOf = (op: NativeOp): Evaluation => {
 		case "regexpCount":
 		case "strpos":
 		case "sha256":
+		case "utf8Text":
 		case "searchPart":
 		case "searchConcat":
 		case "websearchMatches":
@@ -957,6 +958,7 @@ const catalogApply = (
 		case "regexpCount":
 		case "strpos":
 		case "sha256":
+		case "utf8Text":
 		case "searchPart":
 		case "searchConcat":
 		case "websearchMatches":

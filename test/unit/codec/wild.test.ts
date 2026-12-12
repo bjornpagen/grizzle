@@ -11,6 +11,7 @@ import { tupleConverter } from "#compiler/codec/row.ts"
 import { carrierSpecOf, paramEncoder, scalarCodec } from "#compiler/codec/scalar.ts"
 import { int4Max } from "#compiler/core/integers.ts"
 import type { OutputText } from "#compiler/core/wire.ts"
+import { everyBytea } from "#compiler/ir/scalar.ts"
 import { digestOf } from "#compiler/scalar/values/bytes.ts"
 import { factIdentity, parseValue } from "#compiler/scalar/values/identity.ts"
 import { kindCodes } from "#test/support/unit/codec/support.ts"
@@ -264,7 +265,7 @@ export const theTupleConverterConvertsEveryRowToAFrozenTupleEachPositionTheValue
 					}
 					const cells = Arr.map(columns, (column, i): RowCell => {
 						if (column.type.carrier === "bytes") {
-							const admitted = parseValue({ carrier: "bytes" }, values[i])
+							const admitted = parseValue({ carrier: "bytes", refinement: everyBytea }, values[i])
 							assert.ok(admitted.ok, `${column.label}: a Live value was refused`)
 							return { kind: "bytes", digest: admitted.value.digest }
 						}

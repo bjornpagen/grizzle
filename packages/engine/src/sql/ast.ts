@@ -309,6 +309,7 @@ export const builtinFunctions = {
 	encode: { reach: "row", volatility: "IMMUTABLE" },
 	decode: { reach: "row", volatility: "IMMUTABLE" },
 	convert_to: { reach: "row", volatility: "STABLE" },
+	convert_from: { reach: "row", volatility: "STABLE" },
 	generate_series: { reach: "set", volatility: "STABLE" },
 	num_nonnulls: { reach: "row", volatility: "IMMUTABLE" },
 	sha256: { reach: "row", volatility: "IMMUTABLE" },

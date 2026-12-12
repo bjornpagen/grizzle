@@ -19,6 +19,7 @@ import { type CalendarDate, toCalendarDate } from "#compiler/ir/date.ts"
 import { type ArmCarrier, admitsAt } from "#compiler/ir/positions.ts"
 import {
 	baseOf,
+	type ByteaContent,
 	type Carrier,
 	integerTypmodOf,
 	isNonIdentity,
@@ -30,10 +31,10 @@ import {
 import { statedRoster } from "#compiler/scalar/values/bits.ts"
 import {
 	AdmittedBytes,
-	admitBytes,
 	checkBytes,
 	compareBytes,
-	isAdmittedBytes
+	isAdmittedBytes,
+	refinedBytes
 } from "#compiler/scalar/values/bytes.ts"
 import {
 	Numeric,
@@ -132,7 +133,11 @@ export interface VariantValue {
  */
 export type CarrierSpec =
 	| { readonly carrier: PlainCarrier }
-	| { readonly carrier: "bytes" }
+	| {
+			readonly carrier: "bytes"
+			/** What its values are: a refined bytea's refinement, which its admission holds them to, or every bytea. */
+			readonly refinement: ByteaContent
+	  }
 	| { readonly carrier: "numeric"; readonly typmod: NumericTypmod }
 	| { readonly carrier: "numeric"; readonly typmod: undefined; readonly bound: NumericBound }
 	| { readonly carrier: "exactInteger"; readonly typmod: NumericTypmod | undefined }
@@ -214,7 +219,7 @@ interface SpecExtras {
 	readonly inet: unknown
 	readonly cidr: unknown
 	readonly text: unknown
-	readonly bytes: unknown
+	readonly bytes: { readonly refinement: ByteaContent }
 	readonly sha256: unknown
 	readonly code: { readonly roster: RosterCodec; readonly only: ReadonlySet<string> | undefined }
 	readonly bits: { readonly roster: RosterCodec }
@@ -473,7 +478,12 @@ const coercions: Admitters = {
 	inet: (value) => admitInet(value),
 	cidr: (value) => admitCidr(value),
 	text: (value) => validateText(value),
-	bytes: (value) => admitBytes(value),
+	bytes: (value, spec) =>
+		value instanceof AdmittedBytes
+			? Result.map(refinedBytes(value.bytes, spec.refinement), () => value)
+			: Result.flatMap(checkBytes(value), (bytes) =>
+					Result.map(refinedBytes(bytes, spec.refinement), () => new AdmittedBytes(bytes))
+				),
 	sha256: (value) => Result.map(toSha256(value), (digest) => Uint8Array.from(digest)),
 	code: (value, spec) => admitSubsetHandle(value, spec.roster, spec.only),
 	bits: (value, spec) => admitHandles(value, spec.roster),
@@ -1421,8 +1431,8 @@ export const readFactInto = (
  * A stated value read as its field's: the one admission of a caller's value of a field, every reader's, a write's facts
  * (readFact), an evaluated row's (program/evaluate.ts admission) and a decoded row's (program/decode.ts): NULL or
  * undefined refused by the null ban (nullValue), a field holding no value; a bytes value checked and kept as it is,
- * its bytes unread (values/bytes.ts checkBytes), or a value admitted already; every other carrier's value its exact
- * parse (parseValue).
+ * its bytes unread but by its refinement (values/bytes.ts checkBytes, refinedBytes), or a value admitted already, held to
+ * its refinement as well; every other carrier's value its exact parse (parseValue).
  */
 export const admitValue = (
 	spec: CarrierSpec,
@@ -1433,8 +1443,10 @@ export const admitValue = (
 		: spec.carrier !== "bytes"
 			? parseValue(spec, value)
 			: value instanceof AdmittedBytes
-				? Result.ok(value)
-				: checkBytes(value)
+				? Result.map(refinedBytes(value.bytes, spec.refinement), () => value)
+				: Result.flatMap(checkBytes(value), (bytes) =>
+						Result.map(refinedBytes(bytes, spec.refinement), () => bytes)
+					)
 
 /**
  * A value admitValue admitted at `carrier`, as a fact and an evaluation hold it: a bytes value, the caller's array,

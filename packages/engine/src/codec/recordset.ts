@@ -38,6 +38,7 @@ import {
 	canonicalText,
 	digestFact,
 	type HeadingField,
+	hostOf,
 	type HeadingPlan,
 	headingPlan,
 	type ReadFact,
@@ -422,7 +423,7 @@ const normalizerOf = (s: BuiltSpec): RelationNormalizer => {
 		const admittedFact = digestFact(s.plan, one)
 		for (const at of bytesAt) {
 			const field = defined(s.plan.entries[at], "a bytea field of the heading").name
-			if (!book.holds(admitted({ carrier: "bytes" }, admittedFact.fact[field]))) {
+			if (!book.holds(hostOf("bytes", admittedFact.fact[field]))) {
 				return Result.err(encodeFailure("byteaCollision", placeOf(s, field)))
 			}
 		}

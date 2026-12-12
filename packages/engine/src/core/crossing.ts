@@ -1810,6 +1810,14 @@ export const crossings: NonEmptyReadonlyArray<Crossing> = [
 		change:
 			"lane CALL-PATTERN gave a read a pattern its call states (Text.patternParam), a parameter reference typed by its flags (ir/desc.ts PatternTyping) beside a field descriptor: a member the record's Descriptions widened, which no committed record holds, since a pattern parameter is a read's alone and no stored Description reads one, so the record is unchanged",
 		step: unchanged
+	},
+	{
+		pin: "c2f3e2c4827529b1af24865db67ae610b1a9b02a",
+		from: "14:da411a949790de778140272f38c9c95280e41d1207089095209608349d2de108",
+		to: "14:de31a2e642bbaf63f336e93803712c00f8ab169d45d6f3c0faf4fb905fb973fa",
+		change:
+			"lane BYTES-UTF8 gave bytea its refinements, bytea.within(n) and bytea.utf8(n), a field descriptor of its own (ir/desc.ts FieldDesc refinedBytea) beside bytea's, and Bytes.utf8Text, a compute function the record's Descriptions widened by: members no committed record holds, since no schema before it could declare one, and a plain bytea's Description is { kind: \"bytea\" } as before, so the record is unchanged",
+		step: unchanged
 	}
 ]
 

@@ -251,6 +251,7 @@ const descHandled = (t: FieldDesc): Handled => {
 		case "computedNumeric":
 		case "uuid":
 		case "bytea":
+		case "refinedBytea":
 		case "sha256":
 		case "text":
 		case "pattern":
@@ -485,6 +486,7 @@ const restatedType = (t: FieldDesc, names: Restating): FieldDesc | undefined => 
 		case "computedNumeric":
 		case "uuid":
 		case "bytea":
+		case "refinedBytea":
 		case "sha256":
 		case "text":
 		case "pattern":

@@ -174,6 +174,7 @@ const columnOf = (desc: FieldDesc): Column<unknown> => {
 		case "bit":
 			return bitsColumn(defined(rosterOf(scalarOfDesc(desc)), `the roster ${desc.roster}`).closed)
 		case "bytea":
+		case "refinedBytea":
 			return bytesColumn
 		case "vector":
 			return vectorColumn(desc.dimensions)

@@ -83,6 +83,7 @@ import { DigestBook } from "#compiler/scalar/values/bytes.ts"
 import {
 	admitted,
 	type CarrierSpec,
+	hostOf,
 	keyOrder,
 	keyText,
 	type TextOrder
@@ -123,9 +124,9 @@ const keyedFacts = (
 			relation,
 			field.name,
 			((column) =>
-				Array.from({ length: column.length }, (_, row) =>
-					admitted({ carrier: "bytes" }, column.at(row))
-				))(columnOf(normal, field.name))
+				Array.from({ length: column.length }, (_, row) => hostOf("bytes", column.at(row))))(
+				columnOf(normal, field.name)
+			)
 		)
 		if (!array.ok) {
 			return array
@@ -1218,7 +1219,7 @@ export const admittedSnapshot = (admission: AdmittedFacts): CallSnapshot => {
 const singleSnapshot = (one: AdmittedSingle): SingleSnapshot => {
 	const bytesColumns = one.bytes.map((field) => columnOf(one.stated, field))
 	const values = Array.from({ length: one.stated.count }, (_, row) =>
-		bytesColumns.map((column) => admitted({ carrier: "bytes" }, column.at(row)).bytes)
+		bytesColumns.map((column) => hostOf("bytes", column.at(row)).bytes)
 	).flat()
 	const ends = new Uint32Array(values.length + 1)
 	const buffer = new Uint8Array(values.reduce((n, v) => n + v.length, 0))

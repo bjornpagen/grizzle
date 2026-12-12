@@ -2,6 +2,7 @@ import * as Result from "@bjornpagen/grizzle-text/base/result"
 import type { Undeclared } from "#compiler/core/causes.ts"
 import type { DomainFieldDesc, FieldDesc, VariantFieldDesc } from "#compiler/ir/desc.ts"
 import {
+	byteaRefinementOf,
 	isNumericValue,
 	languageOctets,
 	languageOfText,
@@ -89,8 +90,12 @@ export const declaredDescOf = (
 			return Result.ok({ kind: "pg", type: "bool" })
 		case "uuid":
 			return Result.ok({ kind: "uuid" })
-		case "bytes":
-			return Result.ok({ kind: "bytea" })
+		case "bytes": {
+			const refinement = byteaRefinementOf(type)
+			return Result.ok(
+				refinement.kind === "every" ? { kind: "bytea" } : { kind: "refinedBytea", refinement }
+			)
+		}
 		case "sha256":
 			return Result.ok({ kind: "sha256" })
 		case "date":

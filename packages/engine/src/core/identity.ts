@@ -2016,6 +2016,15 @@ export const identity = Object.freeze({
 			`numeric bound check of ${relation}.${field}`,
 			hashed
 		),
+	/** A refined bytea column's CHECK, bytea.within's or bytea.utf8's: the values within its refinement. */
+	byteaCheck: (relation: string, field: string): Identity<"byteaCheck"> =>
+		mint(
+			"byteaCheck",
+			[relation, field],
+			[...nameSegments(relation), "bytea", ...nameSegments(field)],
+			`bytea refinement check of ${relation}.${field}`,
+			hashed
+		),
 	/** A closed id column's subset CHECK: the handles of its roster its field's subset holds. */
 	subsetCheck: (relation: string, field: string): Identity<"subsetCheck"> =>
 		mint(

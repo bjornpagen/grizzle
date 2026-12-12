@@ -4,7 +4,7 @@ import type { TextBounds } from "@bjornpagen/grizzle-text/regex/dfa"
 import { matchFlagsRoster, type Patterns } from "@bjornpagen/grizzle-text/regex/parse"
 import { floatSpecialNames, presentationTag } from "#compiler/core/canonical.ts"
 import { isSha256Text } from "#compiler/core/digest.ts"
-import type { CompileError } from "#compiler/core/errors.ts"
+import { type CompileError, utf8ByteaMaxBytes } from "#compiler/core/errors.ts"
 import { decodedFieldName } from "#compiler/core/field-name.ts"
 import { admittedFunctionDigest } from "#compiler/core/fingerprint.ts"
 import { functionVolatilities } from "#compiler/core/function.ts"
@@ -73,6 +73,7 @@ import {
 	type NumericBound,
 	type NumericTypmod,
 	type PatternCheck,
+	type ByteaRefinement,
 	type PlainType,
 	type RegexCheck,
 	RegexKey,
@@ -107,6 +108,7 @@ import { textSearchConfigurations } from "#compiler/ir/search.ts"
 import * as S from "#compiler/ir/shape.ts"
 import { Numeric } from "#compiler/scalar/values/decimal.ts"
 import {
+	byteaMaxLength,
 	numericMaxFractionDigits,
 	numericMaxIntegerDigits,
 	numericMaxPrecision,
@@ -147,6 +149,27 @@ interface WireRange {
 	readonly endpoint: ScalarType
 	readonly width: bigint | undefined
 }
+
+/**
+ * A refined bytea's refinement (ByteaRefinement): a bound below the most one bytea holds, at which it is bytea's own, and
+ * a UTF-8 one's within utf8ByteaMaxBytes.
+ */
+export const byteaRefinementShape: S.Shape<ByteaRefinement> = S.tagged<ByteaRefinement>()("kind", {
+	within: S.struct({
+		octets: S.refine(
+			S.nonNegativeInteger,
+			(n) => n < byteaMaxLength,
+			`below ${byteaMaxLength} bytes`
+		)
+	}),
+	utf8: S.struct({
+		octets: S.refine(
+			S.nonNegativeInteger,
+			(n) => n <= utf8ByteaMaxBytes,
+			`at most ${utf8ByteaMaxBytes} bytes`
+		)
+	})
+})
 
 const capabilityShape: S.Shape<Capability> = S.literalsShape(capabilities)
 
@@ -540,7 +563,21 @@ const plainTypeShape: S.Shape<PlainType> = S.tagged<PlainType>()("carrier", {
 			return typeof caps === "string" ? caps : { caps, domain: undefined, roster: t.roster }
 		}
 	),
-	bytes: bareCase("bytes"),
+	bytes: ruled(
+		S.structStated(
+			{ caps: capabilitySetShape },
+			{ domain: S.nothing, refinement: byteaRefinementShape },
+			{}
+		),
+		(t) => {
+			const caps = derivedCaps(t.caps, capabilitiesOf("bytes"))
+			return typeof caps === "string"
+				? caps
+				: t.refinement === undefined
+					? { caps, domain: undefined }
+					: { caps, domain: undefined, refinement: t.refinement }
+		}
+	),
 	sha256: bareCase("sha256"),
 	range4: rangeCase("range4"),
 	range8: rangeCase("range8"),

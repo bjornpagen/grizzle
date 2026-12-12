@@ -27,7 +27,7 @@ import { isList, isPlainRecord, isRecord } from "#compiler/core/record.ts"
 import { trusted } from "#compiler/core/trusted.ts"
 import { codecOf, firstCodebook, placeWidth, variantLayout } from "#compiler/ir/codes.ts"
 import { type CalendarDate, dateOfDayNumber, dayNumber } from "#compiler/ir/date.ts"
-import { type Carrier, Roster } from "#compiler/ir/scalar.ts"
+import { type Carrier, everyBytea, Roster } from "#compiler/ir/scalar.ts"
 import {
 	encodeScalar,
 	gapsKeyword,
@@ -517,7 +517,7 @@ export const carrierSpecOf = (spec: WireCarrierSpec): CarrierSpec => {
 		case "exactInteger":
 			return { carrier: "exactInteger", typmod: undefined }
 		case "bytes":
-			return { carrier: "bytes" }
+			return { carrier: "bytes", refinement: everyBytea }
 		case "numeric":
 			return spec.numeric.kind === "typmod"
 				? {

@@ -321,6 +321,7 @@ const exactIn = (
 		case "parseFloat8":
 		case "parseNumeric":
 		case "sha256":
+		case "utf8Text":
 		case "floatBits":
 		case "lower":
 		case "upper":

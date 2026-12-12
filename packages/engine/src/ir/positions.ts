@@ -139,6 +139,7 @@ export const declaredAdmits = (desc: FieldDesc, position: Position): boolean => 
 		case "uuid":
 			return admitsAt("uuid", position)
 		case "bytea":
+		case "refinedBytea":
 			return admitsAt("bytes", position)
 		case "sha256":
 			return admitsAt("sha256", position)

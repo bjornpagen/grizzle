@@ -2807,6 +2807,7 @@ const hostOfDesc = (desc: FieldDesc, base: Base, ids: Ids): string => {
 			return "Fi.Uuid"
 		case "sha256":
 		case "bytea":
+		case "refinedBytea":
 			return "Uint8Array<ArrayBuffer>"
 		case "pattern":
 			return "string"
@@ -6006,6 +6007,7 @@ const valueDescriptorType = (desc: FieldDesc, base: Base, ids: Ids): string => {
 			return 'Fi.Field<Fi.Uuid, "uuid">'
 		case "sha256":
 		case "bytea":
+		case "refinedBytea":
 			return "Fi.ByteaField"
 		case "text":
 			return `Tx.RegexText<${hostOfDesc(desc, base, ids)}>`
@@ -6061,6 +6063,7 @@ const literalType = (
 		case "variant":
 		case "exact":
 		case "bytea":
+		case "refinedBytea":
 		case "sha256":
 		case "uuid":
 		case "text":

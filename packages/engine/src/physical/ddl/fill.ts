@@ -37,7 +37,7 @@ import {
 	itemIdBytes,
 	pageHeaderBytes
 } from "#compiler/core/page.ts"
-import type { FieldDesc } from "#compiler/ir/desc.ts"
+import { type FieldDesc, isByteaDesc } from "#compiler/ir/desc.ts"
 import type { LawField } from "#compiler/ir/law.ts"
 import type { InstallBuilder } from "#compiler/physical/ddl/context.ts"
 import { readColumns } from "#compiler/physical/indexes/coverage.ts"
@@ -128,7 +128,7 @@ interface RowColumn {
 
 /** The datum a field's column holds at most: its type's bound, none for bytes or a text of no byte bound. */
 const rowDatum = (desc: FieldDesc): RowDatum => {
-	const bound = desc.kind === "bytea" ? undefined : datumBound(desc)
+	const bound = isByteaDesc(desc) ? undefined : datumBound(desc)
 	return bound === undefined ? { kind: "unbounded" } : { kind: "bounded", bound }
 }
 

@@ -5,6 +5,7 @@ import { generationOf, type TheoryRelation } from "#compiler/ir/law.ts"
 import type { PhysicalReason } from "#compiler/ir/products.ts"
 import type { ScalarType } from "#compiler/ir/scalar.ts"
 import type { ConstraintLaw } from "#compiler/laws/model/model.ts"
+import { byteaRefinement } from "#compiler/physical/bytes/storage.ts"
 import { closedSubset } from "#compiler/physical/closed/storage.ts"
 import { dateRange } from "#compiler/physical/date/storage.ts"
 import type { InstallBuilder } from "#compiler/physical/ddl/context.ts"
@@ -28,8 +29,9 @@ import { tableCol } from "#compiler/sql/build.ts"
 /**
  * The storage forms, in the order a table declares their checks: a vector's cosine domain (physical/vector/storage.ts),
  * a date's days (physical/date/storage.ts), an integer numeric's integers, an exact field's values at its scale and a
- * computed numeric's bound (physical/numeric/storage.ts), a closed id subset's codes (physical/closed/storage.ts), and a
- * range's shape, fixed width and domain endpoints (physical/range/storage.ts).
+ * computed numeric's bound (physical/numeric/storage.ts), a closed id subset's codes (physical/closed/storage.ts), a
+ * range's shape, fixed width and domain endpoints (physical/range/storage.ts), and a refined bytea's bound and UTF-8
+ * (physical/bytes/storage.ts).
  */
 const forms: ReadonlyArray<StorageForm> = [
 	vectorNorm,
@@ -40,7 +42,8 @@ const forms: ReadonlyArray<StorageForm> = [
 	closedSubset,
 	rangeShape,
 	rangeWidth,
-	rangeEndpoints
+	rangeEndpoints,
+	byteaRefinement
 ]
 
 /**

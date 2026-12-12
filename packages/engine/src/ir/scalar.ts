@@ -798,6 +798,16 @@ interface BitsType {
 }
 
 /**
+ * What a refined bytea's values are (g.bytea.within, g.bytea.utf8), beside the 1 GB every bytea is within: `within`, at
+ * most `octets` bytes; `utf8`, text of PostgreSQL's UTF8 encoding (scalar/values/utf8.ts utf8Characters) of at most
+ * `octets` bytes, its bound always stated, since the CHECK that proves it is total only within one and the text it
+ * decodes to (Bytes.utf8Text) is read by `~` only within regexTextMaxBytes.
+ */
+export type ByteaRefinement =
+	| { readonly kind: "within"; readonly octets: number }
+	| { readonly kind: "utf8"; readonly octets: number }
+
+/**
  * bytea: a value written and read back whole, of the storage capability alone (nativeCapabilities),
  * so no key, rule, computation, parameter or filter reads one, and no domain is over one.
  */
@@ -806,6 +816,28 @@ interface BytesType {
 	readonly caps: CapabilitySet
 	readonly domain: undefined
 }
+
+/**
+ * A refined bytea (ByteaRefinement): bytea of its capabilities, every value within its refinement, which its column's
+ * CHECK holds (physical/bytes/storage.ts byteaRefinement) and the host's admission refuses before any SQL. A UTF-8 one
+ * is the one bytes value an operation reads but Crypto.sha256: Bytes.utf8Text, its text.
+ */
+interface RefinedBytesType extends BytesType {
+	readonly refinement: ByteaRefinement
+}
+
+/** Every bytea, a plain bytea's refinement (byteaRefinementOf). */
+export const everyBytea = Object.freeze({ kind: "every" } as const)
+
+/** What a bytes type's values are: a refined bytea's refinement, or every bytea, a plain bytea's. */
+export type ByteaContent = ByteaRefinement | typeof everyBytea
+
+/**
+ * The refinement of a bytes type: a refined one's, every bytea for a plain bytea's, which is also what a type of another
+ * carrier holds of bytes, none of them refined.
+ */
+export const byteaRefinementOf = (t: ScalarType): ByteaContent =>
+	"refinement" in t ? t.refinement : everyBytea
 
 /**
  * sha256: a SHA-256 digest, exactly sha256Octets bytes (core/sha256.ts), stored as bytea under the installation's digest
@@ -935,6 +967,7 @@ export type PlainType =
 	| BareType
 	| TextType
 	| BytesType
+	| RefinedBytesType
 	| DigestType
 	| CodeType
 	| BitsType
@@ -950,7 +983,7 @@ export type PlainType =
  */
 type DomainableType = Exclude<
 	PlainType,
-	ExactType | BitsType | BytesType | DigestType | SearchType | VariantType
+	ExactType | BitsType | BytesType | RefinedBytesType | DigestType | SearchType | VariantType
 >
 
 /** The carriers a domain is over. */
@@ -988,6 +1021,7 @@ export type DeclaredType =
 	| DomainBase
 	| BitsType
 	| BytesType
+	| RefinedBytesType
 	| DigestType
 	| SearchType
 	| ExactType

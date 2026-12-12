@@ -134,6 +134,23 @@ const pgWcharBytes = 4
 export const regexTextMaxBytes = Math.floor(maxAllocSize / pgWcharBytes) - 1
 
 /**
+ * The most bytes a UTF-8 bytea holds (g.bytea.utf8): its column's CHECK reads `encode(VALUE, 'hex')`, two hex digits a
+ * byte, by `~`, which reads at most regexTextMaxBytes, so the bytes are at most half of it; encode's own allocation,
+ * twice the bytes and a varlena header, is within MaxAllocSize then too. Within it the CHECK never raises, and the text
+ * Bytes.utf8Text decodes, at most as many UTF-8 bytes, is a subject `~` reads.
+ *
+ * @limitKind derived
+ * @owner PostgreSQL 19.0
+ * @unit bytes
+ * @scope one value of a UTF-8 bytea column
+ * @derivation hex_enc_len returns "(uint64) srclen << 1" for binary_encode's 'hex'
+ *   (https://github.com/postgres/postgres/blob/REL_19_0/src/backend/utils/adt/encode.c), and ~ reads at most
+ *   regexTextMaxBytes bytes of its subject, so 2n is at most regexTextMaxBytes
+ * @from {@link regexTextMaxBytes}
+ */
+export const utf8ByteaMaxBytes = Math.floor(regexTextMaxBytes / 2)
+
+/**
  * The longest text, in UTF-8 bytes, PostgreSQL 19 checks for NFC: is_normalized(c, 'NFC') answers every text of at most
  * this many bytes and fails some longer one with "invalid memory alloc request size". A stored text past it is refused:
  * by the host before any SQL (core/text.ts validateText, the fault textBytes), and, where PostgreSQL computes it, by its
@@ -1982,6 +1999,8 @@ export const valueFaultWords = [
 	"textBytes",
 	"byteaType",
 	"byteaLength",
+	"byteaBound",
+	"byteaUtf8",
 	"byteaCollision",
 	"byteaChanged",
 	"byteaLiteral",

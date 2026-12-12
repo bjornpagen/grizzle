@@ -82,6 +82,7 @@ import {
 	baseOf,
 	capsOf,
 	enteredType,
+	byteaRefinementOf,
 	integerTypmodOf,
 	isExactValue,
 	isFloat,
@@ -3518,6 +3519,30 @@ class Typing<R extends Refs> {
 	}
 
 	/**
+	 * Bytes.utf8Text(x): the text the bytes of a UTF-8 bytea spell, `convert_from(x, 'UTF8')` (registry.ts
+	 * bytesUtf8Text). x is read whole, as Crypto.sha256 reads bytes: no operation yields bytes, so it is a bytes reference,
+	 * a row's field or a variable, and only one of a bytea.utf8(n) type, whose column's CHECK proves each value text of
+	 * the server's UTF8 encoding, so the conversion never raises; any other bytes are refused (`wanted` utf8Bytes). The
+	 * term is text of no pattern within n bytes, as many as the bytes, so a match reads it by `~` with no guard (n is at
+	 * most utf8ByteaMaxBytes, within regexTextMaxBytes). STABLE, as convert_from is, it stands in a query alone. The
+	 * text is never stored, so no NFC check reads it: a match reads the text as its bytes spell it.
+	 */
+	utf8Text(subjectDesc: ExprDesc<Located, R>, at: SourceLoc): Typed {
+		const x = this.whole(subjectDesc, childLoc(at, 0))
+		const refinement = byteaRefinementOf(baseOf(x.actual))
+		if (refinement.kind !== "utf8") {
+			return stopTerm(at, {
+				kind: "wanted",
+				want: { kind: "utf8Bytes" },
+				got: typeLabel(x.nominal)
+			})
+		}
+		const op = this.overload("utf8Text", [x.actual], at)
+		const node = this.native(op, [x], wildcardText, undefined, at, spelling.utf8Text)
+		return this.restate(node, this.textWithinBytes(refinement.octets, at), node.actual, node.facts)
+	}
+
+	/**
 	 * Time.wall(t, zone): the zone's wall clock at the instant t, both in milliseconds, t's since the Unix epoch and the
 	 * wall clock's since the local epoch, as PostgreSQL's tzdata reads the zone (registry.ts zoneWall). t is a bigint
 	 * term, never an instant, which counts microseconds: its milliseconds are Num.div(Type.base(at),
@@ -5077,6 +5102,8 @@ class Typing<R extends Refs> {
 				return this.parseNumeric(arg(0), here)
 			case "sha256":
 				return this.sha256(arg(0), here)
+			case "utf8Text":
+				return this.utf8Text(arg(0), here)
 			case "floatBits":
 				return this.floatBits(arg(0), here)
 			case "textDocument":

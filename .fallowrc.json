@@ -430,7 +430,7 @@
 					"packages/engine/src/scalar/{aggregate,bytes,closed-id,domain,date,exact,instant,lexical,literal,minted,native,natural,pg,registry,search,sha256,range,uuid,variant-digest,vector}.ts",
 					"packages/engine/src/scalar/compute/{bounds,builders,cast,closed,evaluate,float,literal,native,numeric,registry,spelling,tables,term,types,typing}.ts",
 					"packages/engine/src/scalar/regex/{admit,matcher,pattern,patterns,srcset,stretch,translate,whitespace}.ts",
-					"packages/engine/src/scalar/values/{bits,bytes,convert,identity,integer,record,sha256}.ts"
+					"packages/engine/src/scalar/values/{bits,bytes,convert,identity,integer,record,sha256,utf8}.ts"
 				]
 			},
 			{

@@ -223,6 +223,7 @@ export const lowerVectorOp = (
 		case "collapse":
 		case "lowerAscii":
 		case "parseFloat8":
+		case "utf8Text":
 		case "parseNumeric":
 		case "floatBits":
 		case "utf16Length":

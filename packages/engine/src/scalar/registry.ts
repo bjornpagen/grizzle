@@ -728,6 +728,15 @@ const scalarAt = (
 			return Result.ok(
 				Object.freeze({ carrier: "bytes", caps: capabilitiesOf("bytes"), domain: undefined })
 			)
+		case "refinedBytea":
+			return Result.ok(
+				Object.freeze({
+					carrier: "bytes",
+					caps: capabilitiesOf("bytes"),
+					domain: undefined,
+					refinement: desc.refinement
+				})
+			)
 		case "sha256":
 			return Result.ok(
 				Object.freeze({ carrier: "sha256", caps: capabilitiesOf("sha256"), domain: undefined })
@@ -1021,6 +1030,7 @@ export const declaredCapabilities = (desc: FieldDesc): ReadonlyArray<DeclaredCap
 		case "uuid":
 			return declaredOf(capabilitiesOf("uuid"))
 		case "bytea":
+		case "refinedBytea":
 			return declaredOf(capabilitiesOf("bytes"))
 		case "sha256":
 			return declaredOf(capabilitiesOf("sha256"))

@@ -71,6 +71,7 @@ const signatureTakes: {
 	computedNumeric: false,
 	pattern: false,
 	bytea: false,
+	refinedBytea: false,
 	range: false,
 	bit: false,
 	vector: false,

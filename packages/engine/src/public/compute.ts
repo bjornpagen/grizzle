@@ -5,6 +5,7 @@ import { compute as C } from "#compiler/scalar/compute/builders.ts"
 import { guarded } from "#compiler/scalar/compute/term.ts"
 import type { RangeValue } from "#compiler/scalar/values/range.ts"
 import type {
+	BytesApi,
 	CryptoApi,
 	DistanceApi,
 	FnApi,
@@ -207,6 +208,11 @@ export const Xml: XmlApi = Object.freeze<XmlApi>({
 /** Crypto: a value's SHA-256 digest. */
 export const Crypto: CryptoApi = Object.freeze<CryptoApi>({
 	sha256: builder<CryptoApi["sha256"]>("Crypto.sha256", [1, 1], (x) => C.sha256(x))
+})
+
+/** Bytes: the text of UTF-8 bytes. */
+export const Bytes: BytesApi = Object.freeze<BytesApi>({
+	utf8Text: builder<BytesApi["utf8Text"]>("Bytes.utf8Text", [1, 1], (x) => C.utf8Text(x))
 })
 
 /** Distance: the distance between two vectors. */

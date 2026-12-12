@@ -34,6 +34,7 @@ import {
 	opposite
 } from "#compiler/core/order.ts"
 import { fewestSharingGroups } from "#compiler/ir/chains.ts"
+import { isByteaDesc } from "#compiler/ir/desc.ts"
 import { type LawIndexRequest, reverseColumns } from "#compiler/ir/law.ts"
 import {
 	baseTypeRef,
@@ -159,7 +160,7 @@ const coveredRelationOf = (
 		holds: Object.fromEntries(fields.map(([text, field]) => [text, holdsOf(field.type)] as const)),
 		datums: Object.fromEntries(
 			fields.flatMap(([text, field]) => {
-				const datum = field.desc.kind === "bytea" ? undefined : datumBound(field.desc)
+				const datum = isByteaDesc(field.desc) ? undefined : datumBound(field.desc)
 				return datum === undefined ? [] : [[text, datum] as const]
 			})
 		),
@@ -339,7 +340,7 @@ const refusedUndigested = (
 			const field = k.column.kind === "computed" ? undefined : o.field(readColumn(k.column))
 			return (
 				field !== undefined &&
-				field.desc.kind !== "bytea" &&
+				!isByteaDesc(field.desc) &&
 				baseOf(field.type).carrier === "text" &&
 				keyDatum(stated.relation, k) === undefined
 			)

@@ -142,7 +142,7 @@ const columnOf = (
 	if (carrier === "inet" || carrier === "cidr") {
 		return { kind: "network", column, types: pg, holds, fixesOrder }
 	}
-	if (field.desc.kind === "bytea") {
+	if (carrier === "bytes") {
 		return { kind: "bytes", column, types: pg, holds, fixesOrder }
 	}
 	return carrier === "text"

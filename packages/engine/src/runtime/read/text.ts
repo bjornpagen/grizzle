@@ -16,7 +16,7 @@ import {
 import type { CodecFault } from "#compiler/core/errors.ts"
 import type { HeldName } from "#compiler/core/identity.ts"
 import { isList, isRecord } from "#compiler/core/record.ts"
-import type { Roster } from "#compiler/ir/scalar.ts"
+import { everyBytea, type Roster } from "#compiler/ir/scalar.ts"
 import { conversionSpec } from "#compiler/scalar/values/convert.ts"
 
 /** A text, framed: its length in UTF-16 code units, a colon, then the text, so a reader tells where it ends. */
@@ -64,7 +64,7 @@ const columnText = (column: ColumnForm, rosterOf: (name: HeldName) => Roster): V
 			return (value) => Result.map(text(value), framed)
 		}
 		case "bytes": {
-			const text = specText({ carrier: "bytes" })
+			const text = specText({ carrier: "bytes", refinement: everyBytea })
 			return (value) => Result.map(text(value), framed)
 		}
 		case "code": {

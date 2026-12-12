@@ -95,6 +95,7 @@ export const lowerSearchOp = (
 		case "endsWith":
 		case "contains":
 		case "parseFloat8":
+		case "utf8Text":
 		case "parseNumeric":
 		case "collapse":
 		case "lowerAscii":

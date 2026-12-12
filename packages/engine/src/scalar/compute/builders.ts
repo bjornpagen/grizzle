@@ -1507,6 +1507,7 @@ const checks = Object.freeze({
 	parseFloat8: unary("parseFloat8"),
 	parseNumeric: unary("parseNumeric"),
 	sha256: unary("sha256"),
+	utf8Text: unary("utf8Text"),
 	floatBits: unary("floatBits"),
 	cosineDistance: binary("cosineDistance", "literal"),
 	websearchQuery: textQueryOf("websearch"),
@@ -1799,6 +1800,7 @@ export const compute = Object.freeze({
 	parseFloat8: (x: unknown) => plain(checks.parseFloat8(x, []), "float8"),
 	parseNumeric: (x: unknown) => plain(checks.parseNumeric(x, []), "numeric"),
 	sha256: (x: unknown) => plain(checks.sha256(x, []), "sha256"),
+	utf8Text: (x: unknown) => plain(checks.utf8Text(x, []), "text"),
 	floatBits: <S extends FloatSql>(x: OfSql<S>) => plain(checks.floatBits(x, []), "int8"),
 	pattern: admittedPattern,
 	patternParam,
@@ -1975,6 +1977,7 @@ export const computeCore = Object.freeze({
 	parseNumeric: (x: unknown, ...extra: ReadonlyArray<unknown>) =>
 		plainBy(checks.parseNumeric(x, extra)),
 	sha256: (x: unknown, ...extra: ReadonlyArray<unknown>) => plainBy(checks.sha256(x, extra)),
+	utf8Text: (x: unknown, ...extra: ReadonlyArray<unknown>) => plainBy(checks.utf8Text(x, extra)),
 	floatBits: (x: unknown, ...extra: ReadonlyArray<unknown>) => plainBy(checks.floatBits(x, extra)),
 	pattern: (source: unknown): Pattern =>
 		typeof source === "string"

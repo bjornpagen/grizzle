@@ -53,7 +53,9 @@ import {
 	refinedLanguage,
 	regexReference,
 	textOf,
-	capabilitiesOf
+	capabilitiesOf,
+	byteaRefinementOf,
+	everyBytea
 } from "#compiler/ir/scalar.ts"
 import { str } from "#compiler/public/text.ts"
 import { computeCore } from "#compiler/scalar/compute/builders.ts"
@@ -433,6 +435,12 @@ export const describes = (t: ScalarType, desc: FieldDesc, env: ScalarEnv, at: st
 		case "bytea":
 			assert.equal(t.carrier, "bytes", at)
 			assert.deepEqual(capsOf(t), capabilitiesOf("bytes"), at)
+			assert.deepEqual(byteaRefinementOf(t), everyBytea, at)
+			return
+		case "refinedBytea":
+			assert.equal(t.carrier, "bytes", at)
+			assert.deepEqual(capsOf(t), capabilitiesOf("bytes"), at)
+			assert.deepEqual(byteaRefinementOf(t), desc.refinement, at)
 			return
 		case "exact":
 			assert.equal(t.carrier, desc.carrier, at)
@@ -559,6 +567,7 @@ export const contentOf = (desc: FieldDesc, env: ScalarEnv): Content => {
 		case "computedNumeric":
 			return { kind: "numericValue", bound: { digits: desc.bound.digits, scale: desc.bound.scale } }
 		case "bytea":
+		case "refinedBytea":
 			return { kind: "bytes" }
 		case "sha256":
 			return { kind: "plain", carrier: "sha256" }

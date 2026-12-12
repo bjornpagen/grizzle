@@ -79,7 +79,7 @@ import type {
 	AccumulatedField,
 	Bits as BitsValue,
 	BitField,
-	ByteaField,
+	ByteaDescriptor,
 	ClosedIdField,
 	Domain,
 	DateField,
@@ -146,8 +146,12 @@ export type {
 	AccumulatedField,
 	AnyDomain,
 	BitField,
+	ByteaDescriptor,
 	ByteaField,
 	CalendarDate,
+	RefinedByteaField,
+	Utf8ByteaField,
+	Utf8Bytes,
 	ClosedIdField,
 	ClosedSubset,
 	Domain,
@@ -240,9 +244,10 @@ export const date: DateField = dateDescriptor
 
 /**
  * bytea: PostgreSQL's bytea, its host value a Uint8Array over its own ArrayBuffer, written and read back whole and
- * nothing else (scalar/bytes.ts).
+ * nothing else (scalar/bytes.ts); bytea.within(n), at most n bytes, and bytea.utf8(n), UTF-8 of at most n bytes, which
+ * Bytes.utf8Text reads as text.
  */
-export const bytea: ByteaField = bytesDescriptor
+export const bytea: ByteaDescriptor = bytesDescriptor
 
 /**
  * exactInteger: an integer of any size, a bigint, the type integer arithmetic delivers, stored as numeric under the

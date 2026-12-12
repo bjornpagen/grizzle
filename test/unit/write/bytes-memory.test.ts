@@ -144,7 +144,7 @@ export const aWriteOfLargeBytesValuesRefusesAMemberPastTheMessageFromItsLengthsA
 				file: "packages/engine/src/scalar/values/identity.ts",
 				original: "\treturn new AdmittedBytes(value)",
 				replacement: "\treturn new AdmittedBytes(value.slice())",
-				why: "An admission that copies the caller's array (scalar/values/bytes.ts admitBytes), which the identity check and the allocation bound both refuse."
+				why: "An admission that copies the caller's array (scalar/values/identity.ts coercions), which the identity check and the allocation bound both refuse."
 			}
 		]
 	})

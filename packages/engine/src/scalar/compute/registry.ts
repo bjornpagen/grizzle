@@ -191,6 +191,7 @@ type SqlForm =
 				| "collapse"
 				| "lowerAscii"
 				| "utf16Length"
+				| "utf8Text"
 				| "epochDay"
 				| "dateOfEpochDay"
 	  }
@@ -300,6 +301,7 @@ export type NativeFn =
 	| "parseFloat8"
 	| "parseNumeric"
 	| "sha256"
+	| "utf8Text"
 	| "floatBits"
 	| "cosineDistance"
 	| "searchPart"
@@ -401,6 +403,7 @@ export const nullRules: { readonly [F in NativeFn]: NullRule } = Object.freeze({
 	parseFloat8: "strict",
 	parseNumeric: "strict",
 	sha256: "strict",
+	utf8Text: "strict",
 	floatBits: "strict",
 	cosineDistance: "strict",
 	searchPart: "strict",
@@ -504,6 +507,7 @@ export const computeSpecs: { readonly [F in ComputeFn]: ComputeSpec } = deepFree
 	parseFloat8: { arity: 1, check: true, nodes: ["parseFloat8"] },
 	parseNumeric: { arity: 1, check: true, nodes: ["parseNumeric"] },
 	sha256: { arity: 1, check: true, nodes: ["sha256"] },
+	utf8Text: { arity: 1, check: false, nodes: ["utf8Text"] },
 	floatBits: { arity: 1, check: true, nodes: ["floatBits"] },
 	cosineDistance: { arity: 2, check: false, nodes: ["cosineDistance"] },
 	textDocument: { arity: "variadic", check: true, nodes: ["searchPart", "searchConcat"] },
@@ -1298,6 +1302,24 @@ const bytesDigest: FixedOverload = frozen({
 })
 
 /**
+ * The text a UTF-8 bytea's bytes spell (Bytes.utf8Text), PostgreSQL's `convert_from(x, 'UTF8')`: it reads only a value
+ * of g.bytea.utf8(n), whose column's CHECK holds it text of the server's UTF8 encoding (physical/bytes/storage.ts
+ * byteaRefinement), so pg_convert_from's pg_verify_mbstr passes it and it is defined on every value its operand admits;
+ * the typer refuses any other bytes (typing.ts utf8Text). convert_from is STABLE in pg_proc, as an encoding conversion is,
+ * so it stands in a query alone, never a CHECK or a generated field.
+ */
+const bytesUtf8Text: FixedOverload = frozen({
+	fn: "utf8Text",
+	operands: positional(["bytes"]),
+	result: "text",
+	sql: { kind: "utf8Text" },
+	catalog: { kind: "construct", uses: [] },
+	volatility: "stable",
+	totality: total,
+	reads: "value"
+})
+
+/**
  * A float's identity image: float8send's 8 bytes, the bits of its IEEE 754 binary64 encoding most significant first,
  * read as a signed bigint, a real widened exactly to double precision first, NaN's in one form (float.ts
  * canonicalNanBits), as Java's doubleToLongBits reads them: `CASE WHEN x = 'NaN' THEN <NaN's bits> ELSE ('x' ||
@@ -1771,6 +1793,7 @@ const catalogOverloads = {
 	"parseFloat8:text": textParseDouble,
 	"parseNumeric:text": textParseDecimal,
 	"sha256(bytea)": bytesDigest,
+	"utf8Text:bytea": bytesUtf8Text,
 	"floatBits:float8": floatBitsOf("float8"),
 	"floatBits:float4": floatBitsOf("float4"),
 	"sha256:text": textSha256,

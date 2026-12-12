@@ -115,6 +115,8 @@ schema.
 | `vector(n)`                                        | pgvector's vector(n)                                                | `Vector`, a Float32Array                                               |
 | `searchDocument(configuration, [w, text], ...)`, generated | tsvector, a STORED generated column                            | `SearchDocument`, the text PostgreSQL prints for it                    |
 | `bytea`                                            | bytea, at most 1,073,741,819 bytes                                  | `Uint8Array`, a fresh one over its own buffer                          |
+| `bytea.within(n)`                                  | bytea, with a CHECK of at most `n` bytes                            | `Uint8Array`, as bytea's                                               |
+| `bytea.utf8(n)`                                    | bytea, with a CHECK of UTF-8 of at most `n` bytes                   | `Uint8Array`, as bytea's; `Bytes.utf8Text` reads it as text           |
 
 In your code each type has one name, its pg_type name: `int4`, never `integer`; `float8`, never `double precision` or
 `float(p)`; `numeric`, never `decimal`; `bool`, never `boolean`. The migrations grizzle drafts print each as
@@ -220,7 +222,8 @@ PostgreSQL's `format_type` does, the names in the table's PostgreSQL column.
   over `date`, a positive `bigint` over `int8`. A range of no finite width, empty, unbounded or bounded by `±infinity`,
   is of no fixed width: a direct writer's is refused by a CHECK (23514).
 - **`bytea`** is written and read back whole, nothing more. No key, unique, containment, rule, selection, filter or
-  parameter takes one, no scalar term reads one but `Crypto.sha256`, its digest ([Text](reads-and-writes.md#text)), and no
+  parameter takes one, no scalar term reads one but `Crypto.sha256`, its digest, and `Bytes.utf8Text`, a UTF-8 one's
+  text ([Text](reads-and-writes.md#text)), and no
   domain, generated or accumulated field is of one: each is a type error where the types see it and
   `UnsupportedOperation` when it compiles. A query's head reads one like any field. It is written in binary and read back in chunks of 16 MiB, one result row a chunk, in the same statement and
   round trip, wherever it is delivered: a query's rows, an attachment's, a window's, a family's stored members. grizzle
@@ -233,6 +236,17 @@ PostgreSQL's `format_type` does, the names in the table's PostgreSQL column.
   1,073,741,819 bytes (`byteaMaxLength`), is PostgreSQL's longest bytea: a longer value is an `EncodingFailure` naming
   its field, before any SQL. An attachment whose rows hold a bytea field is a statement of its own, so one under rows
   that read `.approximateNearest` is refused: query the nearest rows, then attach to their keys in a second query.
+- **`bytea.within(n)` and `bytea.utf8(n)`** refine a bytea, stored only as bytea is. `bytea.within(n)` holds a value to at
+  most `n` bytes, `n` below 1,073,741,819, by a column CHECK `octet_length(v) <= n`. `bytea.utf8(n)` holds it to at most
+  `n` bytes, `n` at most 134,217,727 (`utf8ByteaMaxBytes`), that are text of PostgreSQL's UTF8 encoding: well-formed
+  UTF-8, the shortest form of each character, no surrogate and nothing past U+10FFFF, and no NUL byte, since no text
+  holds one. Its CHECK is `CASE WHEN octet_length(v) <= n THEN encode(v, 'hex') ~ '<the characters' pattern>' ELSE false
+  END`: PostgreSQL 19 has no boolean test of an encoding (`convert_from` raises 22021), so the CHECK reads the bytes' hex
+  by an IMMUTABLE pattern of UTF-8's byte ranges, total on every bytea, the bound first, so `encode` and `~` read at
+  most `n` bytes; it costs about 95 ms of a write's CPU a 10 MiB value. The host refuses the same bytes before any SQL,
+  from the same table of byte ranges, as an `EncodingFailure` naming the field: `byteaUtf8` for bytes of no UTF-8,
+  `byteaBound` for more than `n`. Its bound is always stated: it bounds the text `Bytes.utf8Text` reads it as
+  ([Text](reads-and-writes.md#text)), so a match reads that text with no guard.
 - **Patterns.** A `str.regex` pattern has flags `"u"` (the default) or `"su"`. The syntax is JavaScript's under
   `u`, cut to what PostgreSQL matches the same way: characters and escapes (a backslash before ASCII punctuation, `\-`
   or `\"`, that character, as an ARE reads it, where JavaScript refuses it outside a class; TypeScript's check of a
