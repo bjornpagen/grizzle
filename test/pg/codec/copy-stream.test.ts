@@ -26,13 +26,13 @@ import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, String as Str } from "effect"
 import {
 	binaryArray,
-	type CopyColumn,
 	type CopyRows,
 	columnSend,
-	copyRows
+	copyRows,
+	measuredArray
 } from "#compiler/codec/binary.ts"
 import { carrierSpecOf } from "#compiler/codec/scalar.ts"
-import type { ParamBinary } from "#compiler/core/wire.ts"
+import type { ParamBinary, StagedColumn } from "#compiler/core/wire.ts"
 import { type ScalarType, wildcardText } from "#compiler/ir/scalar.ts"
 import { parseValue } from "#compiler/scalar/values/identity.ts"
 import { binaryCases, type BinaryLabel } from "#test/pg/codec/binary.fixtures.ts"
@@ -125,12 +125,16 @@ const admittedOf = (column: DrawnColumn): ReadonlyArray<unknown> =>
 		succeeded(parseValue(carrierSpecOf(column.type, kindRosterCodes), v))
 	)
 
-/** The drawn stream's columns, each its element's send and its admitted values. */
-const copyColumnsOf = (stream: DrawnStream): ReadonlyArray<CopyColumn> =>
-	Arr.map(stream.columns, (c) => ({
-		send: columnSend(c.type, kindRosterCodes),
-		values: admittedOf(c)
-	}))
+/**
+ * The drawn stream's stage columns, each column's values admitted and measured as a call's are, its stage column the
+ * measured array's (codec/binary.ts measuredArray `staged`): one column of each element's bytes, every carrier drawn here
+ * being staged whole.
+ */
+const copyColumnsOf = (stream: DrawnStream): ReadonlyArray<StagedColumn> =>
+	Arr.flatMap(
+		stream.columns,
+		(c) => measuredArray(columnSend(c.type, kindRosterCodes), "Case", admittedOf(c)).staged
+	)
 
 /** The pieces of `rows`' stream read at `frame`, every one until the last. */
 const piecesOf = (
@@ -243,15 +247,10 @@ export const aStagesCopyStreamIsTheSameBytesAtAnyFrameAndEachFieldIsItsBindArray
 						`piece ${i} of ${piece.bytes.length} bytes holds at most ${bound}`
 					)
 				}
-				const elements = Arr.map(drawn.columns, (column, i) =>
+				const elements = Arr.map(drawn.columns, (column) =>
 					elementsOf(
 						succeeded(
-							binaryArray(
-								columns[i]?.send ?? columnSend(column.type, kindRosterCodes),
-								"Case",
-								"v",
-								admittedOf(column)
-							)
+							binaryArray(columnSend(column.type, kindRosterCodes), "Case", "v", admittedOf(column))
 						)
 					)
 				)
