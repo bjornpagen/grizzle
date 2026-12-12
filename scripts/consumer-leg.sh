@@ -186,6 +186,13 @@ leg() {
 		"$(adviceOf "$consumer")" < /dev/null
 	local status=$?
 	local config label
+	# systemd-run --wait returns early when it loses the manager's bus (2026-12-12): the unit still runs, and deleting
+	# its copy or judging its verdicts then would read a half-written leg. Its end is its cgroup emptying, which the
+	# kernel reports in cgroup.events without the manager: wait on that, an event, never a sleep.
+	local cgroup="/sys/fs/cgroup/user.slice/user-$(id -u).slice/user@$(id -u).service/grizzle.slice/$unit.service"
+	while [ -e "$cgroup/cgroup.events" ] && ! grep -q -x 'populated 0' "$cgroup/cgroup.events" 2> /dev/null; do
+		inotifywait -q -q -t 60 -e modify "$cgroup/cgroup.events" 2> /dev/null || true
+	done
 	# A unit that never started (the account's manager timed out, 2026-12-12) wrote no log: the machine's fault.
 	if [ ! -e "$logs/$consumer.log" ]; then
 		echo "  INFRA: $consumer's unit $unit never started"
