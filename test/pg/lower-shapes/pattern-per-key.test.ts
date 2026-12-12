@@ -8,8 +8,9 @@
  * state (test/support/advice.ts PgClassState), every key matching some clause, the first window read as the reader
  * serves it, its plan with no advice in force.
  *
- * Oracle: the window holds the first ten ids; its plan scans no CTE once a key, and its regex tests (the rows each node
- * matching `~` reads) are at most k a key for two windows' keys. Past 32 patterns each test compiles its pattern again,
+ * Oracle: the window holds the first ten ids; its plan scans no CTE once a key, reads Doc by its walk alone (no scan of
+ * it once a key: the key's title is its own row's, sql/same-row.ts), and its regex tests (the rows each node matching
+ * `~` reads) are at most k a key for two windows' keys. Past 32 patterns each test compiles its pattern again,
  * PostgreSQL's regex cache holding 32: the bound counts tests, not compiles.
  *
  * Space: the keys, the patterns (9 to 40), each pg_class state.
@@ -50,7 +51,7 @@ export const aPagesTestOfAListOfPatternsIsReadAtEachKeyItWalksAndStopsAtItsWindo
 				}),
 		oracle: {
 			kind: "universal",
-			name: "per key, page-bounded: no CTE scanned once a key, at most k regex tests a key for two windows' keys, with no advice in force, in any pg_class state"
+			name: "per key, page-bounded: no CTE scanned once a key, Doc read by the walk alone, at most k regex tests a key for two windows' keys, with no advice in force, in any pg_class state"
 		},
 		kept: [],
 		kills: []

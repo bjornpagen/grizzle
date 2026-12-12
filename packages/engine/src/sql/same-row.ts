@@ -51,6 +51,13 @@ import {
  * Each level is folded after the levels inside it (a Transform's core hook runs on its core's rebuilt children), so a
  * read correlated to a read that is itself folded is folded at the outer level next, its references renamed by then.
  * The pass changes no result: every rewrite is the equivalence above, under the level's own WHERE.
+ *
+ * Only a read is folded, a SELECT statement of no data-modifying WITH (`readsOnly`), whose every scan reads the
+ * statement's one snapshot, every table's key
+ * immediate (physical/ddl/tables.ts: no key is deferrable), so `a`'s row at `o`'s key is `o`'s very row. A write
+ * (UPDATE, DELETE, MERGE, an INSERT's ON CONFLICT DO UPDATE) may re-read its rows under EvalPlanQual: a concurrent update
+ * swaps the row's new version into `o` while a scan of `a` would read the snapshot's, so the two differ there and
+ * no fold stands (Neon r14 c). grizzle locks no read (no FOR UPDATE or FOR SHARE).
  */
 
 /** A read of `T` a level's every row has: its alias, its table's key, and the columns its level's WHERE fixes. */
@@ -178,20 +185,34 @@ const readsOf = (core: SelectCore, alias: string, outer: string): Reads => {
 
 /**
  * The core `core` folded onto one of `drivers` (the module header), or none where no driver's row is the one it reads:
- * its one FROM item a plain table of a driver's, its WHERE equating every column it reads to that driver's.
+ * one of its FROM items a plain table of a driver's, its WHERE equating every column it reads to that driver's. The
+ * other items stay, each row of theirs beside the driver's one row where it stood beside the table's rows at it: a
+ * per-key test of a call's list, `FROM T AS a CROSS JOIN (<the list>) AS c WHERE a.k = o.k AND a.x ~ c.pattern`, is
+ * `FROM (<the list>) AS c WHERE o.x ~ c.pattern`, the key's own column tested against the list, T read no more.
  */
 const foldedLeaf = (core: SelectCore, folding: Folding): SelectCore | undefined => {
-	const [only, ...more] = core.from
 	if (
-		only === undefined ||
-		more.length > 0 ||
-		only.kind !== "table" ||
 		core.among.length > 0 ||
 		!rowPerRow(core) ||
 		[...core.where, ...core.targets.map((t) => t.expr)].some(holdsVolatile)
 	) {
 		return undefined
 	}
+	for (const only of core.from) {
+		const folded = only.kind === "table" ? foldedAt(core, only, folding) : undefined
+		if (folded !== undefined) {
+			return folded
+		}
+	}
+	return undefined
+}
+
+/** `core` folded onto a driver at its FROM item `only`, a plain table (foldedLeaf): none where no driver's row is it. */
+const foldedAt = (
+	core: SelectCore,
+	only: Extract<FromItem, { readonly kind: "table" }>,
+	folding: Folding
+): SelectCore | undefined => {
 	const a = only.alias
 	const table = nameKey(only.table)
 	for (const o of folding.drivers) {
@@ -234,11 +255,11 @@ const foldedLeaf = (core: SelectCore, folding: Folding): SelectCore | undefined 
 			expr: (e) => (e.kind === "column" && e.table === a ? { ...e, table: o.alias } : e)
 		})
 		const where = renamed.exprs(core.where.filter((c) => !dropped.has(c)))
-		const rest = { ...core, from: [], where }
+		const rest = { ...core, from: core.from.filter((item) => item !== only), where }
 		const folded = renamed.core(rest)
-		return folded.distinct === false && folded.rows !== "operand"
-			? { ...folded, rows: "oneRow" }
-			: folded
+		return folded.distinct !== false || folded.rows === "operand"
+			? folded
+			: { ...folded, rows: rest.from.length === 0 ? "oneRow" : "operand" }
 	}
 	return undefined
 }
@@ -457,4 +478,15 @@ export const sameRowFolded = <S extends SqlStatement>(
 	statement: S,
 	identical: Identical,
 	keyed: Keyed
-): S => transformStatement(statement, { ...identityHooks, core: levelFolded(identical, keyed) })
+): S =>
+	readsOnly(statement)
+		? transformStatement(statement, { ...identityHooks, core: levelFolded(identical, keyed) })
+		: statement
+
+/**
+ * Whether a statement only reads (the module header): a SELECT whose WITH holds no data-modifying statement, which
+ * PostgreSQL allows only at a statement's top level, so a nested WITH holds none.
+ */
+const readsOnly = (statement: SqlStatement): boolean =>
+	statement.kind === "select" &&
+	(statement.with.kind === "none" || statement.with.ctes.every((c) => c.query.kind === "select"))

@@ -134,8 +134,9 @@ const loaded = (session: BenchSession, installed: Installed, c: PerKey): StateLo
  * One case in its one transaction, which the case's end rolls back: the keys stored, the table stood in the case's
  * pg_class state, then the page's first window read as the reader serves it, every key matching some clause, so the
  * window holds the first ten ids. Its plan with no advice in force scans no CTE once a key, a set of the stored keys
- * derived whole and scanned per key; and its regex tests are bounded by the keys the walk reads times the patterns: at
- * most k tests a key, for at most two windows' keys, never the kind's every key.
+ * derived whole and scanned per key, and reads Doc only by its walk, each key's title its own row's, never read again
+ * inside the key's test (sql/same-row.ts); and its regex tests are bounded by the keys the walk reads times the
+ * patterns: at most k tests a key, for at most two windows' keys, never the kind's every key.
  */
 export const runPerKey = (
 	installed: Installed,
@@ -180,6 +181,12 @@ export const runPerKey = (
 			Arr.filter(nodes, (n) => Option.exists(n.filter, Str.includes(" ~ "))),
 			0,
 			(sum, n) => sum + scannedRows(n)
+		)
+		const docs = namesOf(installed).tableIdent(Doc)
+		const reread = Arr.filter(nodes, (n) => Option.contains(n.relation, docs) && n.actualLoops > 1)
+		assert.ok(
+			reread.length === 0,
+			`${Formatter.format(c)}: Doc read again inside its own per-key test, ${String(reread.length)} scans of it run once a key, where the key's own row holds the title the test matches\n${window.sql}\n${outline(plan, 0)}`
 		)
 		const bound = 2 * size * c.patterns
 		assert.ok(

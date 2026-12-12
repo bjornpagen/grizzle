@@ -294,6 +294,14 @@ const lawCatalogOf = (
 		vectorSchema: names.vectorSchema,
 		namedBase: (type: TypeName) => bases.get(typeNameKey(type))
 	}
+	/**
+	 * The UNIQUE natives of each relation (ir/law.ts NativeBody `Unique`): a key law's index, NULLS DISTINCT, so the rows
+	 * equal at its columns by a strict equality are at most one, as at a declared key's.
+	 */
+	const uniques = Map.groupBy(
+		model.natives.flatMap(({ object }) => (object.kind === "Unique" ? [object] : [])),
+		(u) => u.relation.name
+	)
 	const lawColumns = Map.groupBy(
 		model.natives.flatMap(({ object }) => (object.kind === "LawColumn" ? [object] : [])),
 		(c) => c.relation.name
@@ -326,9 +334,15 @@ const lawCatalogOf = (
 					] as const
 			)
 		])
-		const keys = relationKeys(r).flatMap((k) =>
-			k.kind === "scalar" ? [k.fields.map((f) => names.column(relation, f.name))] : []
-		)
+		/** Its keys: its declared keys' and each UNIQUE a law adds (`uniques`, a key law's index: "Entry live once"). */
+		const keys = [
+			...relationKeys(r).flatMap((k) =>
+				k.kind === "scalar" ? [k.fields.map((f) => names.column(relation, f.name))] : []
+			),
+			...(uniques.get(r.name) ?? []).map((u) =>
+				u.columns.map((c) => (c.kind === "field" ? names.column(relation, c.field.name) : c.column))
+			)
+		]
 		/** A stored derived relation's byte strings, bound together by equality, are read through the hash index the
 		 * installation makes of their row, cast to its type (physical/indexes/engine.ts hashedRow), named here as there. */
 		const byName: ReadonlyMap<string, BindColumn> = columns

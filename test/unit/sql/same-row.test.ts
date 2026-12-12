@@ -9,10 +9,12 @@
  * Box: one level, its test of each shape: folded directly, negated, as an OR's arm, through a derived table, as a
  * UNION ALL arm beside an arm of another table, nested (a test of `a`'s own row inside `a`'s), reading a column no
  * equality ties where the equalities hold a unique key of `t`, a target reading a placeholder (its leaf folded, the
- * test kept a sub-link so the placeholder stays in the text); and kept for one reason
+ * test kept a sub-link so the placeholder stays in the text), `a` beside a call's list of patterns (its leaf folded to
+ * the list alone, `o`'s own column matched against it, qti-pie's per-key `~` rule); and kept for one reason
  * each: a column of `a` no equality ties to `o`, an equality that is not identity (a float's), `a` fixed at another
  * value than `o`'s level fixes, `a` tied to `o` by no column, `o` the source of a LEFT JOIN, `a` another table, a
- * wrapper that counts `a`'s rows, a LIMIT, a VOLATILE call.
+ * wrapper that counts `a`'s rows, a LIMIT, a VOLATILE call, the level read by a write (a DELETE's USING, which
+ * EvalPlanQual may re-read with a newer version of `o`'s row than `a`'s scan would see).
  *
  * Oracle: the statement built a second way, folded by hand where the shape folds, printed; the statement as built
  * where it does not.
@@ -61,6 +63,18 @@ export const anExistenceTestOfALevelsOwnRowIsFoldedOntoItExactlyWhereTheLawHolds
 		box: "one level's test of each shape, folded or kept for one reason each",
 		kept: [],
 		kills: [
+			{
+				file: "packages/engine/src/sql/same-row.ts",
+				original: "\tfor (const only of core.from) {\n",
+				replacement: "\tfor (const only of core.from.length === 1 ? core.from : []) {\n",
+				why: "A leaf reading its table beside a call's list is not folded: the per-key test reads its key's table again, once a key."
+			},
+			{
+				file: "packages/engine/src/sql/same-row.ts",
+				original: "\treadsOnly(statement)\n",
+				replacement: "\ttrue\n",
+				why: "A write's level is folded: under EvalPlanQual a concurrent update swaps the row's new version into o while a's scan reads the snapshot's."
+			},
 			{
 				file: "packages/engine/src/sql/same-row.ts",
 				original:

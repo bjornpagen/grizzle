@@ -8,7 +8,14 @@
  */
 
 import { Array as Arr } from "effect"
-import type { Expr, FromItem, OperandSelect, Select, SelectCore } from "#compiler/sql/ast.ts"
+import type {
+	Expr,
+	FromItem,
+	OperandSelect,
+	Select,
+	SelectCore,
+	SqlStatement
+} from "#compiler/sql/ast.ts"
 import {
 	binary,
 	call,
@@ -44,6 +51,8 @@ export const shapes = [
 	"nested",
 	"keyed",
 	"placeheld",
+	"listed",
+	"inWrite",
 	"unequated",
 	"notIdentical",
 	"otherValue",
@@ -66,7 +75,8 @@ export const folds = (shape: Shape): boolean =>
 	shape === "unionArm" ||
 	shape === "nested" ||
 	shape === "keyed" ||
-	shape === "placeheld"
+	shape === "placeheld" ||
+	shape === "listed"
 
 export type SameRowFeature = `the ${Shape} shape`
 
@@ -87,16 +97,37 @@ export const identical: Identical = (_table, column) => column !== "f"
 /** The unique keys of `t`: `(id, k, at)` alone, so `(id, k)` reads several rows. */
 export const keyed: Keyed = (_table, columns) => Arr.every(["id", "k", "at"], (c) => columns.has(c))
 
-/** `a` reading `t` (or `u`, `otherTable`), at `o.id` and the kind `o`'s level fixes, beside `extra`. */
+/**
+ * A call's list of patterns, one row of its placeholder behind a fence no printer pulls up (`listed`), read beside `a`,
+ * whose `x` the equalities tie to `o` by `t`'s key (`id`, `k`, `at`).
+ */
+const listOf = (): FromItem =>
+	derived(
+		{ ...operandSelect(core([targetAs(param(2, types.text), "p")], [], [])), fence: "barrier" },
+		"c",
+		false
+	)
+
+/** A match of `alias`'s `x` against the list's pattern (`listed`). */
+const matchOn = (alias: string): Expr => binary("~", col(alias, "x"), col("c", "p"))
+
+/**
+ * `a` reading `t` (or `u`, `otherTable`), at `o.id` and the kind `o`'s level fixes, beside `extra`; beside a call's list
+ * of patterns, `a`'s `x` matched against it (`listed`).
+ */
 const leafOf = (shape: Shape, extra: ReadonlyArray<Expr>): SelectCore =>
 	core(
 		[targetAs(shape === "placeheld" ? held : col("a", "id"), "id")],
-		[table(schema, shape === "otherTable" ? "u" : "t", "a")],
+		[
+			table(schema, shape === "otherTable" ? "u" : "t", "a"),
+			...(shape === "listed" ? [listOf()] : [])
+		],
 		[
 			...(shape === "fixedOnly" ? [] : [eq(col("a", "id"), col("o", "id"))]),
 			eq(col("a", "k"), shape === "otherValue" ? param(2, types.smallint) : kind),
 			...(shape === "notIdentical" ? [eq(col("a", "f"), col("o", "f"))] : []),
-			...(shape === "keyed" ? [eq(col("a", "at"), col("o", "at"))] : []),
+			...(shape === "keyed" || shape === "listed" ? [eq(col("a", "at"), col("o", "at"))] : []),
+			...(shape === "listed" ? [matchOn("a")] : []),
 			...extra
 		]
 	)
@@ -163,6 +194,8 @@ const testQuery = (shape: Shape): OperandSelect => {
 		case "nested":
 		case "keyed":
 		case "placeheld":
+		case "listed":
+		case "inWrite":
 		case "unequated":
 		case "notIdentical":
 		case "otherValue":
@@ -200,14 +233,32 @@ const testOf = (shape: Shape): Expr => {
 		: test
 }
 
-/** The statement of a shape: `SELECT o.id FROM t AS o WHERE o.k = $1 AND <test>`. */
-export const statementOf = (shape: Shape): Select =>
+/** The level of a shape: `SELECT o.id FROM t AS o WHERE o.k = $1 AND <test>`. */
+const levelOf = (shape: Shape): Select =>
 	select(
 		provedCore("keyed", [targetAs(col("o", "id"), "id")], levelFrom(shape), [
 			eq(col("o", "k"), kind),
 			testOf(shape)
 		])
 	)
+
+/**
+ * The statement of a shape: its level; or, `inWrite`, a DELETE of `u` whose USING reads the level, a statement
+ * PostgreSQL may re-read under EvalPlanQual, where a concurrent update swaps the new version of a row into `o` while
+ * `a`'s scan reads the snapshot's, so no fold stands there.
+ */
+export const statementOf = (shape: Shape): SqlStatement =>
+	shape === "inWrite"
+		? {
+				kind: "delete",
+				with: { kind: "none" },
+				table: { schema, name: "u" },
+				alias: "w",
+				using: [derived(levelOf("direct"), "l", false)],
+				where: [eq(col("w", "id"), col("l", "id"))],
+				returning: []
+			}
+		: levelOf(shape)
 
 /** The statement the fold prints of a shape that folds (`folds`), built by hand. */
 export const foldedByHand = (shape: Shape): Select => {
@@ -239,6 +290,10 @@ export const foldedByHand = (shape: Shape): Select => {
 				return exists(writtenSublink, () =>
 					operandSelect(core([targetAs(held, "id")], [], [holds]))
 				)
+			case "listed":
+				return exists(writtenSublink, () =>
+					operandSelect(core([targetAs(col("o", "id"), "id")], [listOf()], [matchOn("o"), holds]))
+				)
 			case "direct":
 			case "wrapped":
 			case "keyed":
@@ -251,6 +306,7 @@ export const foldedByHand = (shape: Shape): Select => {
 			case "counted":
 			case "limited":
 			case "volatile":
+			case "inWrite":
 				return holds
 		}
 	})()
