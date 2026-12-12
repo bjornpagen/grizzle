@@ -1,6 +1,6 @@
 import { defined } from "#text/base/invariant.ts"
 import type { CharSet } from "#text/regex/charset.ts"
-import { RegexBuilder, type RegexNode } from "#text/regex/ir.ts"
+import { lookOutsideCall, RegexBuilder, type RegexNode } from "#text/regex/ir.ts"
 import { entry } from "#text/regex/table.ts"
 
 /**
@@ -335,6 +335,8 @@ class Builder {
 					tasks.push({ kind: "build", node: arm, from, to, scope })
 				}
 				return
+			case "look":
+				return lookOutsideCall()
 			case "repeat": {
 				/**
 				 * One fresh state, the copies' chain: entered with its counter at 0, its body built once from it back to it,

@@ -137,6 +137,18 @@ type Shape =
 			readonly min: number
 			readonly max: number | "unbounded"
 	  }
+	| {
+			/**
+			 * A lookaround of a call's pattern (parse.ts CallGrammar): a zero-width test that the text after (`ahead`) or
+			 * before (`behind`) the position holds (`holds`) or lacks (`lacks`) a match of the body there, printed as the
+			 * ARE's own (?=…) (?!…) (?<=…) (?<!…). A stored pattern's grammar admits none, so no analysis of a stored
+			 * pattern's language meets one.
+			 */
+			readonly kind: "look"
+			readonly direction: "ahead" | "behind"
+			readonly sense: "holds" | "lacks"
+			readonly body: LiveNode
+	  }
 
 /**
  * A path's profile is a number of three bits: it consumes a code point (consumes), it passes `^` (passesStart), it
@@ -221,6 +233,30 @@ const liveSet = (s: CharSet): LiveNode =>
 export const set = (s: CharSet): RegexNode => (isEmpty(s) ? never : liveSet(s))
 
 /**
+ * A lookaround met by an analysis of a pattern's language: only a call's pattern holds one (parse.ts CallGrammar), and
+ * only its printer and its compile-space measure read it.
+ */
+export const lookOutsideCall = (): never =>
+	defect(
+		"a lookaround read by an analysis of a pattern's language, which only a call's pattern holds"
+	)
+
+/**
+ * A lookaround of `body` (Shape `look`), zero-width: one that tests for a body of no match is never where it requires
+ * a match and the empty string where it requires none.
+ */
+export const look = (
+	direction: "ahead" | "behind",
+	sense: "holds" | "lacks",
+	body: RegexNode
+): RegexNode =>
+	body.kind === "never"
+		? sense === "holds"
+			? never
+			: empty
+		: Object.freeze({ kind: "look", direction, sense, body, profiles: just(passesNothing) })
+
+/**
  * The sequence of the items, flattened and normalized: a never item makes it never, and so does an order of anchors no
  * path can pass (a code point before a `^`, or after a `$`, on every path); empty items drop, and an assertion right
  * after the same assertion tests the same position again, so `^^` is `^`.
@@ -272,6 +308,7 @@ const childrenOf = (node: RegexNode): ReadonlyArray<LiveNode> => {
 		case "alt":
 			return node.arms
 		case "repeat":
+		case "look":
 			return [node.body]
 		case "empty":
 		case "end":
@@ -352,6 +389,12 @@ const writtenPieces = (node: RegexNode): Pieces => {
 			]
 		case "set":
 			return [`{"kind":"set","set":${JSON.stringify(node.set)}}`]
+		case "look":
+			return [
+				`{"kind":"look","direction":"${node.direction}","sense":"${node.sense}","body":`,
+				node.body,
+				"}"
+			]
 		case "empty":
 		case "end":
 		case "never":
@@ -558,6 +601,7 @@ export class RegexBuilder {
 				case "never":
 				case "start":
 				case "end":
+				case "look":
 					return true
 				case "set":
 					return false
@@ -642,6 +686,8 @@ export class RegexBuilder {
 					return n.arms.some((arm) => of(arm))
 				case "repeat":
 					return (n.max === "unbounded" && this.#zeroPathsOf(n.body).asserted) || of(n.body)
+				case "look":
+					return of(n.body)
 				case "empty":
 				case "never":
 				case "set":
@@ -660,6 +706,7 @@ export class RegexBuilder {
 				case "never":
 				case "start":
 				case "end":
+				case "look":
 					return n
 				case "set":
 					return never
@@ -714,6 +761,7 @@ export class RegexBuilder {
 				case "never":
 				case "start":
 				case "end":
+				case "look":
 					return never
 				case "set": {
 					const kept = intersection(n.set, within)
@@ -772,6 +820,7 @@ export class RegexBuilder {
 				case "never":
 				case "start":
 				case "end":
+				case "look":
 					return union([])
 			}
 		})
@@ -795,6 +844,8 @@ export class RegexBuilder {
 					return n.arms.reduce((total, arm) => (arm.kind === "empty" ? total : total + of(arm)), 0)
 				case "repeat":
 					return copiesOf(n) * of(n.body)
+				case "look":
+					return 1 + of(n.body)
 				case "empty":
 				case "never":
 				case "set":
@@ -820,6 +871,7 @@ export class RegexBuilder {
 					return { plain: true, asserted: false }
 				case "start":
 				case "end":
+				case "look":
 					return { plain: false, asserted: true }
 				case "never":
 				case "set":

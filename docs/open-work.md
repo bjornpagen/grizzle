@@ -880,12 +880,9 @@ relative to the repository root; engine paths are under `packages/engine/src/`.
 
 ### Consumer asks
 
-- **CALL-PATTERN-GRAMMAR (QTI-service, TimeBack lists).** A read's pattern parameter (`Text.patternParam`) refuses
-  `\s` and `\S`, POSIX bracket classes (`[[:space:]]`) and lookaround, which upstream callers write in about 9% of
-  `rawXml~` calls (135 POSIX classes, 127 `\s`, 82 lookaheads of 2,497 over 86 days; every `orgId~`, `authorId~` and
-  `query=` call is admitted). Fix: `\s` and POSIX classes as explicit sets taken from PostgreSQL 19's builtin ctype
-  tables, held equal on every code point as the fold table is; lookahead needs an automaton construction of its own.
-  Deferred past QTI's Sunday switch by QTI-service.
+- **CALL-PATTERN-CONSTRAINTS.** A call's grammar refuses an ARE's constraint escapes (`\m`, `\M`, `\y`, `\Y`, word
+  boundaries), which upstream's `~*` read; none is recorded in QTI-service's request logs. Fix: a word boundary as a
+  lookaround over en_US's `\w`.
 - **CALL-PATTERN-TRIGRAM.** An unanchored pattern parameter's match is a filter over the rows its read's keys reach; a
   pg_trgm index over the folded text would make it a seek. Deferred past QTI's Sunday switch.
 - **PATTERN-ROW-DOOR.** A relation parameter's pattern column binds each row's ARE as text, admitted where the call's

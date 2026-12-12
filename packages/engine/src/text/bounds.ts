@@ -1,6 +1,6 @@
 import { maxUtf8Width } from "@bjornpagen/grizzle-text/regex/charset"
 import { type TextBounds, textBounds } from "@bjornpagen/grizzle-text/regex/dfa"
-import { folded, type RegexNode } from "@bjornpagen/grizzle-text/regex/ir"
+import { folded, lookOutsideCall, type RegexNode } from "@bjornpagen/grizzle-text/regex/ir"
 
 interface Extent {
 	readonly length: number
@@ -71,6 +71,8 @@ const pathsOf = (root: RegexNode): Paths =>
 				return none
 			case "set":
 				return [reach(1, maxUtf8Width(node.set)), noPath, noPath, noPath]
+			case "look":
+				return lookOutsideCall()
 			case "start":
 				return [noPath, empty, noPath, noPath]
 			case "end":

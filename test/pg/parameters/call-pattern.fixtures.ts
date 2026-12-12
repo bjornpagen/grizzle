@@ -1,17 +1,16 @@
 /** What the property of call-pattern.test.ts reads: its schema, its reads, its space and its model. */
 
 import type { MatchFlags } from "@bjornpagen/grizzle-text/regex/parse"
-import { toAre } from "@bjornpagen/grizzle-text/regex/print"
 import { codePointsText } from "@bjornpagen/grizzle-text/text"
 import { assert, defined } from "@bjornpagen/testing/assert"
-import { array, element, type Gen, int, map, weighted } from "@bjornpagen/testing/gen"
+import { array, constant, element, type Gen, int, map, weighted } from "@bjornpagen/testing/gen"
 import { Array as Arr, String as Str } from "effect"
-import { admitIr } from "#compiler/ir/pattern.ts"
 import { Logic, Text } from "#compiler/public/compute.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { relation, schema } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
 import { answered, paged } from "#compiler/public/workload.ts"
+import { AdmittedCallPattern } from "#compiler/scalar/regex/admit.ts"
 import { bareRecord } from "#test/support/assert.ts"
 import { Id } from "#test/support/ids.ts"
 import { fixtureTemplate } from "#test/support/pg/reads/support.ts"
@@ -202,32 +201,77 @@ const readsByFlags = {
 } as const
 
 /**
- * The alphabet of titles and patterns: cased letters whose folding classes hold more than their lower and upper case
- * (k, K and the Kelvin sign; s, S and the long s; the three sigmas; a titlecase digraph), the dotted and dotless i
- * beside i and I, a newline, which dot under u refuses, and characters no case maps.
+ * The alphabet of titles and patterns: ASCII, where the ARE upstream's PostgreSQL read under en_US.UTF-8 (parse.ts
+ * parseCallPattern) and ECMAScript's Unicode mode agree on every construct both spell: letters each of two cases, a
+ * newline, which dot under u refuses, a space, a digit, and characters no case maps. Past ASCII the two part (`\\w` holds
+ * every en_US letter, `i` reads each character's two en_US cases where /iu folds), which the replay of TimeBack's calls
+ * against Aurora's answers holds.
  */
-const alphabet = [
-	0x6b, 0x4b, 0x212a, 0x73, 0x53, 0x17f, 0x3c3, 0x3c2, 0x3a3, 0x1c5, 0x1c6, 0x69, 0x49, 0x130,
-	0x131, 0x0a, 0x30, 0x2d
-] as const
+const alphabet = [0x6b, 0x4b, 0x73, 0x53, 0x69, 0x49, 0x0a, 0x20, 0x30, 0x2d, 0x5f] as const
 
 /**
- * Sources grizzle's grammar refuses, each a construct a TimeBack caller writes: an unbalanced group, a lookahead, a
- * POSIX class, a backreference, `\s`, a letter's escape no table names, and a nested quantifier.
+ * Sources a call's grammar refuses: an unbalanced group, a backreference, a letter's escape an ARE names no meaning
+ * of, and a possessive quantifier.
  */
-const refusedSources = ["(abc", "a(?=b)", "[[:alpha:]]", "(a)\\1", "\\s+", "a\\y", "a++"] as const
+const refusedSources = ["(abc", "(a)\\1", "a\\q", "a++"] as const
 
 /**
- * The alphabet's characters a stored title holds: each but the Kelvin sign, whose NFC is K, so no text in NFC holds it
- * (a pattern may name it, and folds it with k and K).
+ * A drawn pattern of a stored pattern's grammar spelled as both ECMAScript and an ARE read it alike: each `\\u{H}` and
+ * `\\xHH` as `\\u00HH`'s four digits, which both read as one code point, where an ARE reads `\\u{` as no escape and
+ * `\\x` as taking every hexadecimal digit that follows.
  */
-const titleAlphabet = [
-	0x6b, 0x4b, 0x73, 0x53, 0x17f, 0x3c3, 0x3c2, 0x3a3, 0x1c5, 0x1c6, 0x69, 0x49, 0x130, 0x131, 0x0a,
-	0x30, 0x2d
-] as const
+const isHex = (c: string): boolean => Str.includes(c)("0123456789abcdefABCDEF")
+const respelled = (source: string): string => {
+	const cs = Array.from(source)
+	let out = ""
+	for (let i = 0; i < cs.length; i += 1) {
+		const c = cs[i] ?? ""
+		const next = cs[i + 1] ?? ""
+		if (c !== "\\") {
+			out += c
+		} else if (next === "u" && cs[i + 2] === "{") {
+			const close = cs.indexOf("}", i + 3)
+			out += `\\u${Str.padStart(4, "0")(Arr.join(cs.slice(i + 3, close), ""))}`
+			i = close
+		} else if (next === "x" && isHex(cs[i + 2] ?? "") && isHex(cs[i + 3] ?? "")) {
+			out += `\\u00${cs[i + 2] ?? ""}${cs[i + 3] ?? ""}`
+			i += 3
+		} else {
+			out += c + next
+			i += 1
+		}
+	}
+	return out
+}
+const commonPattern: Gen<string> = map(patternOver(alphabet), respelled)
+
+/** The characters a stored title holds: the alphabet and a backslash, which a call's `\\B` names, each in NFC. */
+const titleAlphabet = [...alphabet, 0x5c] as const
 
 /** A title of up to six characters in NFC each, none composing with its neighbour, so the title is in NFC. */
 const titleGen: Gen<string> = map(array(element(titleAlphabet), { min: 0, max: 6 }), codePointsText)
+
+/**
+ * A source of one or two cased letters, which most drawn titles hold in one case or the other: what reaches a title
+ * matched under i that case-sensitive matching refuses, which a drawn pattern, matching most texts whole or none,
+ * rarely does.
+ */
+const casedWord: Gen<string> = map(
+	array(element(["k", "K", "s", "S", "i", "I"]), { min: 1, max: 2 }),
+	(cs) => Arr.join(cs, "")
+)
+
+/**
+ * A title of no newline, which a case without s stores: there a call's grammar reads dot and `[^...]` as PostgreSQL's
+ * REG_NLSTOP does, and ECMAScript's u reads `[^...]` as holding a newline, so the two part only at one.
+ */
+const lineGen: Gen<string> = map(
+	array(element([0x6b, 0x4b, 0x73, 0x53, 0x69, 0x49, 0x20, 0x30, 0x2d, 0x5f, 0x5c] as const), {
+		min: 0,
+		max: 6
+	}),
+	codePointsText
+)
 
 /** A case: the titles stored, the source the call states, and the flags of the read it calls. */
 interface CallPatternCase {
@@ -236,16 +280,101 @@ interface CallPatternCase {
 	readonly flags: MatchFlags
 }
 
-export const callPatternCaseGen: Gen<CallPatternCase> = (source) => ({
-	titles: source.draw(array(titleGen, { min: 0, max: 8 })),
-	source: source.draw(
-		weighted([
-			[2, patternOver(alphabet)],
-			[1, element(refusedSources)]
+export const callPatternCaseGen: Gen<CallPatternCase> = (source) => {
+	const flags = source.draw(element<MatchFlags>(["u", "su", "iu", "isu"]))
+	return {
+		titles: source.draw(
+			array(flags === "su" || flags === "isu" ? titleGen : lineGen, { min: 0, max: 8 })
+		),
+		source: source.draw(
+			weighted([
+				[2, commonPattern],
+				[1, casedWord],
+				[1, element(refusedSources)]
+			])
+		),
+		flags
+	}
+}
+
+/**
+ * A source of the constructs a call's grammar reads beyond a stored pattern's, over the alphabet: lookahead and
+ * lookbehind of either sense, `\\s` `\\d` `\\w` and their complements, POSIX classes in and beside a bracket expression
+ * (`[[:upper:]k]`, which `i` reads as alpha), `\\B` (a backslash) and `\\b` (a backspace), an ARE's character escapes
+ * (`\\x` reading every hexadecimal digit that follows, `\\u` four, `\\U` eight, `\\c`, octal `\\012`, `\\a`, `\\e`),
+ * `\\A` and `\\Z`, and lazy quantifiers.
+ */
+const callOnlyAtom: Gen<string> = weighted<string>([
+	[
+		4,
+		map(element(alphabet), (c) =>
+			c === 0x0a ? "\\n" : c === 0x2d ? "\\-" : String.fromCodePoint(c)
+		)
+	],
+	[1, element([".", "\\s", "\\S", "\\d", "\\D", "\\w", "\\W", "\\B", "\\b"])],
+	[
+		1,
+		element([
+			"\\x6b",
+			"\\x4B",
+			"\\x5f",
+			"\\u0073",
+			"\\U00000053",
+			"\\cJ",
+			"\\012",
+			"\\a",
+			"\\e",
+			"\\x2d"
 		])
-	),
+	],
+	[
+		1,
+		element([
+			"[[:alpha:]]",
+			"[[:digit:]]",
+			"[[:space:]]",
+			"[^[:alnum:]]",
+			"[[:upper:]k]",
+			"[[:lower:][:digit:]]",
+			"[^[:punct:]s]"
+		])
+	]
+])
+const callOnlyQuantifier = weighted<string>([
+	[3, constant("")],
+	[1, element(["*", "+", "?", "*?", "+?", "??", "{1,2}?"])]
+])
+const callOnlyRun: Gen<string> = map(
+	array((s) => s.draw(callOnlyAtom) + s.draw(callOnlyQuantifier), { min: 1, max: 3 }),
+	(pieces) => Arr.join(pieces, "")
+)
+const callOnlyTerm: Gen<string> = weighted<string>([
+	[3, callOnlyRun],
+	[2, (s) => `(?${s.draw(element(["=", "!", "<=", "<!"]))}${s.draw(callOnlyRun)})`]
+])
+const callOnlySource: Gen<string> = (s) =>
+	`${s.draw(element(["", "^", "\\A"]))}${Arr.join(s.draw(array(callOnlyTerm, { min: 1, max: 3 })), "")}${s.draw(element(["", "$", "\\Z"]))}`
+
+/** A call-only case: the titles stored, a source of the call's grammar alone, and the flags of the read it calls. */
+interface CallOnlyCase {
+	readonly titles: ReadonlyArray<string>
+	readonly source: string
+	readonly flags: MatchFlags
+}
+
+export const callOnlyCaseGen: Gen<CallOnlyCase> = (source) => ({
+	titles: source.draw(array(titleGen, { min: 1, max: 8 })),
+	source: source.draw(callOnlySource),
 	flags: source.draw(element<MatchFlags>(["u", "su", "iu", "isu"]))
 })
+
+/**
+ * The statement PostgreSQL answers a call-only case by, the source as written: each title's index whose title its own
+ * `~` (`~*` under i) finds a match in, as upstream ran it, without s under the embedded option `(?p)`, REG_NLSTOP, as
+ * jsonpath's like_regex compiles a pattern of no s flag; the titles ASCII, where this server's ctype and en_US agree.
+ */
+export const rawMatchQuery = (flags: MatchFlags): string =>
+	`SELECT (i - 1)::int FROM unnest($1::text[]) WITH ORDINALITY AS t(title, i) WHERE title ${flags === "iu" || flags === "isu" ? "~*" : "~"} (${flags === "su" || flags === "isu" ? "" : "'(?p)' || "}$2::text) ORDER BY i`
 
 /** What a case reaches. */
 export type Feature =
@@ -255,8 +384,9 @@ export type Feature =
 	| "a title refused"
 	| "a pattern passed through three binds"
 
-/** Whether grizzle admits the source under the flags, inside PostgreSQL's regex compile space. */
-export const admitted = (c: CallPatternCase): boolean => admitIr(c.source, c.flags).ok
+/** Whether grizzle admits the source under the flags as a call's pattern, inside PostgreSQL's regex compile space. */
+export const admitted = (c: CallPatternCase): boolean =>
+	AdmittedCallPattern.admit(c.source, c.flags).ok
 
 /** The titles' indexes whose title ECMAScript's RegExp under the case's flags finds a match in: the model's rows. */
 export const matchedTitles = (c: CallPatternCase): ReadonlyArray<number> => {
@@ -348,12 +478,25 @@ export const patternSetCaseGen: Gen<PatternSetCase> = (source) => {
 			source.draw(element([true, false])) ? [{ doc, key, value: source.draw(titleGen) }] : []
 		)
 	)
-	const admitted = source.draw(
-		array(
-			(s): FilterRow => ({ key: s.draw(element(keys)), pattern: s.draw(patternOver(alphabet)) }),
-			{ min: 0, max: 40 }
-		)
+	/**
+	 * One list in four with each row's pattern followed by its position, so its patterns are distinct: over the
+	 * alphabet's few characters drawn patterns repeat, and a list of more than 32 distinct ones is otherwise rare.
+	 */
+	const numbered = source.draw(
+		weighted([
+			[3, constant(false)],
+			[1, constant(true)]
+		])
 	)
+	const drawn = source.draw(
+		array((s): FilterRow => ({ key: s.draw(element(keys)), pattern: s.draw(commonPattern) }), {
+			min: 0,
+			max: 40
+		})
+	)
+	const admitted = numbered
+		? Arr.map(drawn, (row, i): FilterRow => ({ ...row, pattern: `(?:${row.pattern})${i}` }))
+		: drawn
 	/** One row in seven of a nonempty list replaced by a source grizzle refuses, so a long list is admitted as often. */
 	const refused =
 		admitted.length > 0 &&
@@ -387,7 +530,7 @@ export type SetFeature =
 
 /** The index of the first filter row grizzle refuses under isu, or none. */
 export const refusedRow = (c: PatternSetCase): number | undefined => {
-	const at = Arr.findFirstIndex(c.filters, (f) => !admitIr(f.pattern, "isu").ok)
+	const at = Arr.findFirstIndex(c.filters, (f) => !AdmittedCallPattern.admit(f.pattern, "isu").ok)
 	return at._tag === "Some" ? at.value : undefined
 }
 
@@ -459,8 +602,8 @@ const elpidioAuthor = "ebaee76e-f5d1-489d-ab3e-26d755b6ba2c"
  * metadata.orgId~c OR metadata.authorId~d` over UUIDs and a name, read as containment, a stored value that holds the
  * UUID inside a longer one among its matches; and AND chains of `~` over one field, `identifier~'aplit' AND
  * identifier~'essay'`, `title~'SAT' AND title~'Vocab'`, and rawXml's `rawXml~'tts-audio-title-0' AND
- * rawXml~'<qti-modal-feedback[^>]*>.*</qti-item-body>'`, beside the same chain's third row `^(?!.*<qti-prompt)`, a
- * lookahead, which grizzle's grammar refuses as the call's input.
+ * rawXml~'<qti-modal-feedback[^>]*>.*</qti-item-body>'`, and the same chain's third row `^(?!.*<qti-prompt)`, a
+ * negative lookahead, read as upstream's ARE reads it.
  */
 export const acceptanceCases: Arr.NonEmptyReadonlyArray<AcceptanceCase> = [
 	{
@@ -525,15 +668,34 @@ export const acceptanceCases: Arr.NonEmptyReadonlyArray<AcceptanceCase> = [
 		}
 	},
 	{
-		name: "rawXml's AND chain with its lookahead row, refused",
+		name: "rawXml's AND chain with its lookahead row",
 		set: {
-			titles: ["tts-audio-title-0"],
+			titles: [
+				'<qti-modal-feedback id="f">x</qti-item-body> tts-audio-title-0',
+				"tts-audio-title-0<qti-modal-feedback>x</qti-item-body>",
+				"tts-audio-title-0<qti-prompt><qti-modal-feedback>",
+				"tts-audio-title-0"
+			],
 			meta: [],
 			filters: [
 				{ key: "orgId", pattern: "tts-audio-title-0" },
 				{ key: "orgId", pattern: "<qti-modal-feedback[^>]*>.*</qti-item-body>" },
 				{ key: "orgId", pattern: "^(?!.*<qti-prompt)" }
 			],
+			combine: "every"
+		}
+	},
+	{
+		name: "rawXml's lookahead row alone, across a newline and under i",
+		set: {
+			titles: [
+				"<qti-item-body>x</qti-item-body>",
+				"<qti-item-body><qti-prompt>p</qti-prompt>",
+				"<qti-item-body>\n<QTI-PROMPT>",
+				"<qti-promp"
+			],
+			meta: [],
+			filters: [{ key: "orgId", pattern: "^(?!.*<qti-prompt)" }],
 			combine: "every"
 		}
 	}
@@ -722,6 +884,8 @@ export const orderRead = (c: PatternSetCase): unknown =>
 /** The params an order case's call binds, each source as the ARE its admission binds (AdmittedCallPattern). */
 export const orderParams = (c: PatternSetCase): Readonly<Record<string, unknown>> =>
 	setParams(c, (source) => {
-		const ir = admitIr(source, "isu")
-		return ir.ok ? toAre(ir.value) : assert.fail(`an order case's source is admitted: ${source}`)
+		const admitted = AdmittedCallPattern.admit(source, "isu")
+		return admitted.ok
+			? admitted.value.are
+			: assert.fail(`an order case's source is admitted: ${source}`)
 	})

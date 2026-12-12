@@ -262,15 +262,13 @@ export const aReadsRelationParameterOfPatternsMatchesAnyAndEveryAsECMAScriptAndR
 /**
  * The calls the pattern sets were accepted on, against PostgreSQL 19 (call-pattern.fixtures.ts acceptanceCases):
  * elpidio's ANY of three orgIds and an authorId, UUIDs matched as containment, and AND chains over identifiers, titles
- * and rawXml, each as ECMAScript gives, the chain holding a lookahead refused at its row.
+ * and rawXml, each as ECMAScript gives, the chain holding a negative lookahead among them.
  */
 export const theCallsPatternSetsWereAcceptedOnMatchAsECMAScript = property.exhaust(
 	finite((source): AcceptanceCase => source.draw(element(acceptanceCases))),
 	{
 		needs: setNeeds,
-		situations: ["any matched", "every matched", "a refused row"] satisfies ReadonlyArray<
-			Reached<SetFeature>
-		>,
+		situations: ["any matched", "every matched"] satisfies ReadonlyArray<Reached<SetFeature>>,
 		check: (resources, c: CaseOf<SetFeature>) => (accepted) => checkSet(resources, c)(accepted.set),
 		oracle: {
 			kind: "second-implementation",

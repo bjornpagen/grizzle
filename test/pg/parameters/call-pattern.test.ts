@@ -2,22 +2,23 @@
  * A read's pattern parameter (Text.patternParam), called against PostgreSQL 19.
  *
  * Docs stores documents of a title within 64 bytes and serves one read per flags, "u", "su", "iu" and "isu", each the
- * documents whose title holds a match of the call's source `q`. Over drawn titles of an alphabet of cased letters whose
- * folding classes are more than their lower and upper case, a newline and characters no case maps, and drawn sources
- * of grizzle's grammar over the same alphabet beside sources it refuses (an unbalanced group, a lookahead, a POSIX
- * class, a backreference, `\s`, an unnamed letter escape, a nested quantifier), the served read of the case's flags:
+ * documents whose title holds a match of the call's source `q`, read as the ARE upstream's PostgreSQL read it under
+ * en_US.UTF-8 (parse.ts parseCallPattern). Over drawn titles of an ASCII alphabet, where that ARE and ECMAScript's
+ * Unicode mode agree, of no newline under flags without s, where REG_NLSTOP and ECMAScript's `[^...]` part, and drawn sources of a stored pattern's grammar over the same alphabet beside sources a call's
+ * grammar refuses (an unbalanced group, a backreference, an escape no ARE names, a possessive quantifier), the served
+ * read of the case's flags:
  *
- * - admits the source exactly where grizzle's admission does (ir/pattern.ts admitIr), and refuses every source
- *   ECMAScript's Unicode mode refuses, before any SQL, as the call's `input` error naming the parameter
+ * - admits the source exactly where a call's admission does (scalar/regex/admit.ts AdmittedCallPattern), and refuses
+ *   every source ECMAScript's Unicode mode refuses, before any SQL, as the call's `input` error naming the parameter
  *   (InputReason `pattern`): no source reaches PostgreSQL unadmitted, so no call meets 2201B;
  * - answers, under isu, through three imports whose bind maps pass the importer's own pattern parameter through
  *   (Query.bind({ q: Text.patternParam("q", "isu") })), exactly as the read itself does;
  * - delivers, for an admitted source, exactly the documents whose title ECMAScript's RegExp under the same flags finds
- *   a match in: PostgreSQL's `~` over the ARE the read binds reads each atom's case folding as /iu does, a class negated
- *   after its members are closed, and dot as the flags say.
+ *   a match in: PostgreSQL's `~` over the ARE the read binds reads each letter under i as its two cases, a class
+ *   negated after its members are cased, and dot as the flags say.
  *
- * Oracle: ECMAScript's RegExp (test/support/regex.ts jsMatcher), whose /iu Canonicalize is simple case folding and
- * which shares no code with grizzle's parser, fold table or ARE printer.
+ * Oracle: ECMAScript's RegExp (test/support/regex.ts jsMatcher), which shares no code with grizzle's parser, ctype
+ * table or ARE printer.
  */
 
 import { assert, assertVariant, unorderedEqual } from "@bjornpagen/testing/assert"
@@ -28,20 +29,22 @@ import { Db } from "#adapter/public/db.ts"
 import type { CallError } from "#compiler/live/index.ts"
 import {
 	admitted,
+	callOnlyCaseGen,
 	callPatternCaseGen,
 	callPatternInstall,
 	callPatternTemplate,
 	docId,
 	Docs,
 	type Feature,
-	matchedTitles
+	matchedTitles,
+	rawMatchQuery
 } from "#test/pg/parameters/call-pattern.fixtures.ts"
 import { bareRecord } from "#test/support/assert.ts"
 import { listedRows } from "#test/support/calls.ts"
 import { bounded } from "#test/support/deadline.ts"
 import { openedIn } from "#test/support/pg/reads/support.ts"
 import { jsMatcher, jsValid } from "#test/support/regex.ts"
-import { Substrate } from "#test/support/substrate/substrate.ts"
+import { ownerSession, Substrate } from "#test/support/substrate/substrate.ts"
 import { withLayer } from "#test/support/with-layer.ts"
 
 /**
@@ -164,10 +167,119 @@ export const aReadsPatternParameterAgainstPostgreSQL19MatchesAsECMAScriptUnderIt
 			},
 			{
 				file: "packages/text/src/regex/parse.ts",
+				original: "\t\t\t\tthis.#literalSet = icase ? (c) => allcases(enUs, c) : single",
+				replacement: "\t\t\t\tthis.#literalSet = single",
+				why: "The flag i folds no character of a call's pattern: a source under i matches case-sensitively, which PostgreSQL's ~* does not."
+			}
+		]
+	})
+
+/**
+ * A call's pattern of the constructs its grammar reads beyond a stored pattern's (call-pattern.fixtures.ts
+ * callOnlySource: lookahead and lookbehind, `\s` `\d` `\w`, POSIX classes, `\B` as a backslash and `\b` as a
+ * backspace, lazy quantifiers) is admitted, and the read under each flags delivers exactly the documents whose title
+ * PostgreSQL's own `~` (`~*` under i, REG_NLSTOP without s, as jsonpath's like_regex compiles it) finds a match of the
+ * source as written in, as upstream ran it: the ARE grizzle prints from its IR reads as the source does.
+ *
+ * Oracle: PostgreSQL's regex engine over the source as written (rawMatchQuery), which shares no code with grizzle's
+ * parser or printer, over ASCII titles, where this server's ctype and en_US.UTF-8 agree.
+ */
+export const aCallsPatternOfTheAREsOwnConstructsMatchesAsPostgreSQLReadsItsSourceAsWritten =
+	property.explore(callOnlyCaseGen, {
+		needs: { fixture: Substrate.fresh(callPatternTemplate) },
+		situations: ["a source admitted", "a title refused"] satisfies ReadonlyArray<Reached<Feature>>,
+		check:
+			({ fixture }, c: CaseOf<Feature>) =>
+			(k) =>
+				Effect.flatMap(fixture, (taken) =>
+					Effect.provideService(
+						Effect.gen(function* () {
+							const raw = yield* taken.substrate.session({
+								...ownerSession(),
+								label: "call-pattern raw oracle"
+							})
+							const answered = yield* raw.values(rawMatchQuery(k.flags), [k.titles, k.source])
+							const expected = Arr.map(answered, (row) => Number(row[0]))
+							const o = yield* openedIn(
+								Docs,
+								{ Doc: Arr.map(k.titles, (title, i) => ({ id: docId(i), title })) },
+								callPatternInstall,
+								taken
+							)
+							return yield* Effect.gen(function* () {
+								const db = yield* Db.open(o.served.login.roles.app, {})
+								const read: Result.Result<
+									ReadonlyArray<Readonly<Record<string, unknown>>>,
+									CallError
+								> = yield* db.workload[k.flags]
+									.once({ params: { q: k.source }, facts: {} })
+									.pipe(listedRows, Effect.result)
+								const where = `/${k.source}/${k.flags} over ${Formatter.format(k.titles)}`
+								if (Result.isFailure(read)) {
+									return assert.fail(
+										`a call-only source is admitted and matched: ${read.failure._tag}, ${where}`
+									)
+								}
+								c.note("a source admitted")
+								unorderedEqual(
+									read.success,
+									Arr.map(expected, (i) => bareRecord({ id: docId(i) })),
+									`the documents whose title PostgreSQL's own ARE finds a match in: ${where}`
+								)
+								if (expected.length < k.titles.length) {
+									c.note("a title refused")
+								}
+							}).pipe(Effect.scoped, withLayer(o.served.layer))
+						}).pipe(Effect.scoped),
+						Substrate,
+						taken.substrate
+					)
+				).pipe(bounded),
+		oracle: {
+			kind: "postgresql",
+			name: "PostgreSQL's own `~` and `~*` over the call's source as written, ASCII titles"
+		},
+		kept: [],
+		kills: [
+			{
+				file: "packages/text/src/regex/parse.ts",
 				original:
-					'		this.#cased = flags === "iu" || flags === "isu" ? caseClosure : (set) => set',
-				replacement: "		this.#cased = (set) => set",
-				why: "The flag i folds nothing: a source under i matches case-sensitively, which /iu does not."
+					'					return { kind: "node", node: Ir.set(single(name === "b" ? 0x08 : 0x5c)) }',
+				replacement:
+					'					return { kind: "node", node: Ir.set(single(name === "b" ? 0x5c : 0x08)) }',
+				why: "\\B reads as a backspace and \\b as a backslash: a source naming a backslash matches no title holding one, as PostgreSQL's ARE does."
+			},
+			{
+				file: "packages/text/src/regex/print.ts",
+				original: 'atom.sense === "holds" ? "=" : "!"',
+				replacement: 'atom.sense === "holds" ? "!" : "="',
+				why: "A lookaround is printed in the other sense: a title the source's lookahead admits is refused."
+			},
+			{
+				file: "packages/text/src/regex/parse.ts",
+				original: "\t\t\t\tthis.#negatedStops = dotAll ? charSet([]) : single(0x0a)",
+				replacement: "\t\t\t\tthis.#negatedStops = charSet([])",
+				why: "Without s a negated bracket expression matches a newline, which PostgreSQL's REG_NLSTOP, like_regex's, refuses."
+			},
+			{
+				file: "packages/text/src/regex/parse.ts",
+				original: "\t\t\t\tconst read = digits(2, 16, areMaxHexDigits)",
+				replacement: "\t\t\t\tconst read = digits(2, 16, 2)",
+				why: "\\x reads two hexadecimal digits as ECMAScript does: \\x6b0 matches k0, where an ARE reads U+06B0."
+			},
+			{
+				file: "packages/text/src/regex/ctype.ts",
+				original:
+					'icase && (name === "upper" || name === "lower") ? ctype.classes.alpha : ctype.classes[name]',
+				replacement: "ctype.classes[name]",
+				why: "[[:upper:]] under i reads as upper case alone, where PostgreSQL's cclass reads it as alpha: a lowercase title matches no more."
+			},
+			{
+				file: "packages/text/src/regex/parse.ts",
+				original: '\t\treturn name === "s" ? enUs.classes.space : complement(enUs.classes.space)',
+				replacement:
+					'\t\treturn name === "s" ? enUs.classes.digit : complement(enUs.classes.digit)',
+				why: "\\s reads as a digit: a title of a space matches it no more."
 			}
 		]
 	})

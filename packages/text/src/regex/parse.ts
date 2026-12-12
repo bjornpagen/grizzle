@@ -16,6 +16,7 @@ import {
 	union,
 	word
 } from "#text/regex/charset.ts"
+import { allcases, classSet, enUs, isPosixClass, rangeCases, wordSet } from "#text/regex/ctype.ts"
 import * as Ir from "#text/regex/ir.ts"
 
 /**
@@ -131,6 +132,14 @@ type ClassAtom =
 	| { readonly kind: "char"; readonly cp: number }
 	| { readonly kind: "set"; readonly set: CharSet }
 
+/** The character escapes a call's grammar reads as an ARE does, where ECMAScript reads them otherwise or not at all. */
+const areEscapes = ["x", "u", "U", "a", "e", "c", "0"] as const
+type AreEscape = (typeof areEscapes)[number]
+const isAreEscape = (name: string): name is AreEscape => areEscapes.some((e) => e === name)
+
+/** The most hexadecimal digits an ARE's `\\x` reads (regc_lex.c lexescape, lexdigits(v, 16, 1, 255)). */
+const areMaxHexDigits = 255
+
 /** A backreference, checked against the whole pattern once it is parsed: a group number or a group name. */
 interface Reference {
 	readonly at: number
@@ -184,8 +193,18 @@ const isPropertyValueChar = (c: number): boolean => isPropertyNameChar(c) || isA
  */
 const refusedSet = domain
 
-/** What an open group's body becomes once the group closes: an atom, or, for a lookaround, an assertion. */
-type Closes = "node" | "assertion"
+/**
+ * What an open group's body becomes once the group closes: an atom; for a lookaround a stored pattern's grammar
+ * refuses, an assertion whose IR is discarded; or, for a call's pattern, the lookaround itself (`look`).
+ */
+type Closes =
+	| "node"
+	| "assertion"
+	| {
+			readonly kind: "look"
+			readonly direction: "ahead" | "behind"
+			readonly sense: "holds" | "lacks"
+	  }
 
 /**
  * What the scan reads at an atom's position: a node a quantifier may follow; an assertion, which none may follow in
@@ -236,9 +255,19 @@ const armPath = (open: Disjunction): ArmPath => {
 
 class Parser {
 	readonly #cps: ReadonlyArray<number>
+	readonly #grammar: Grammar
 	/** What dot matches: under the s and u flags, every code point. */
 	readonly #dot: CharSet
-	/** The set an atom reads for the set it spells: its closure under case folding under `i`, else itself. */
+	/**
+	 * What a negated bracket expression never matches beside its members: under a call's grammar without s, a newline,
+	 * as PostgreSQL's REG_NLSTOP reads `[^...]` (regcomp.c cbracket); nothing otherwise.
+	 */
+	readonly #negatedStops: CharSet
+	/** The set a pattern character outside a bracket expression reads (Reading `literal`). */
+	readonly #literalSet: (c: number) => CharSet
+	/** The set a bracket expression's characters and ranges read (Reading `bracket`). */
+	readonly #bracketSet: (set: CharSet) => CharSet
+	/** A stored pattern's closure under case folding under `i` (casefold.ts caseClosure), else itself. */
 	readonly #cased: (set: CharSet) => CharSet
 	#pos = 0
 	/**
@@ -255,11 +284,28 @@ class Parser {
 	/** The builder of the pattern's IR, whose analyses of its nodes last the parse. */
 	readonly #ir = new Ir.RegexBuilder()
 
-	constructor(cps: ReadonlyArray<number>, flags: MatchFlags) {
+	constructor(cps: ReadonlyArray<number>, grammar: Grammar) {
 		this.#cps = cps
+		this.#grammar = grammar
+		const flags = grammar.flags
 		const dotAll = flags === "su" || flags === "isu"
-		this.#cased = flags === "iu" || flags === "isu" ? caseClosure : (set) => set
-		this.#dot = this.#cased(dotAll ? domain : dotU)
+		const icase = flags === "iu" || flags === "isu"
+		this.#cased = icase && grammar.kind === "stored" ? caseClosure : (set) => set
+		switch (grammar.kind) {
+			case "stored":
+				this.#literalSet = (c) => this.#cased(single(c))
+				this.#bracketSet = this.#cased
+				this.#dot = this.#cased(dotAll ? domain : dotU)
+				this.#negatedStops = charSet([])
+				break
+			case "call": {
+				this.#literalSet = icase ? (c) => allcases(enUs, c) : single
+				this.#bracketSet = icase ? (set) => rangeCases(enUs, set) : (set) => set
+				this.#dot = dotAll ? domain : complement(single(0x0a))
+				this.#negatedStops = dotAll ? charSet([]) : single(0x0a)
+				break
+			}
+		}
 	}
 
 	#peek(ahead: number): number | undefined {
@@ -329,8 +375,13 @@ class Parser {
 				this.#pos += 1
 				const body = this.#closed(open)
 				open = group.outer
+				const closes = group.closes
 				open.terms.push(
-					this.#term(group.closes === "node" ? { kind: "node", node: body } : { kind: "assertion" })
+					closes === "node"
+						? this.#term({ kind: "node", node: body })
+						: closes === "assertion"
+							? this.#term({ kind: "assertion" })
+							: this.#lookTerm(Ir.look(closes.direction, closes.sense, body))
 				)
 			} else if (c === cp("^") || c === cp("$")) {
 				open.terms.push(this.#anchor(c))
@@ -406,6 +457,18 @@ class Parser {
 		}
 	}
 
+	/** A call's lookaround, closed: an assertion, which no quantifier may follow, as ECMAScript and an ARE both read it. */
+	#lookTerm(node: Ir.RegexNode): Ir.RegexNode {
+		if (this.#quantifierAhead()) {
+			throw this.#malformed(
+				this.#pos,
+				this.#text(this.#pos, this.#pos + 1),
+				"nothing to repeat: a lookaround is not quantifiable"
+			)
+		}
+		return node
+	}
+
 	#quantifierAhead(): boolean {
 		return this.#is("*", 0) || this.#is("+", 0) || this.#is("?", 0) || this.#is("{", 0)
 	}
@@ -435,11 +498,13 @@ class Parser {
 		}
 		const { min, max } = bounds
 		if (this.#is("?", 0)) {
-			this.#unsupported(
-				at,
-				this.#text(at, this.#pos + 1),
-				"lazy quantifiers are not admitted; membership needs no match preference"
-			)
+			if (this.#grammar.kind === "stored") {
+				this.#unsupported(
+					at,
+					this.#text(at, this.#pos + 1),
+					"lazy quantifiers are not admitted; membership needs no match preference"
+				)
+			}
 			this.#pos += 1
 		}
 		return this.#ir.repeat(atom, min, max)
@@ -532,7 +597,7 @@ class Parser {
 				this.#pos += 1
 				return {
 					kind: "node",
-					node: Ir.set(this.#cased(single(this.#literal(c, at, this.#text(at, at + 1)))))
+					node: Ir.set(this.#literalSet(this.#literal(c, at, this.#text(at, at + 1))))
 				}
 		}
 	}
@@ -569,14 +634,30 @@ class Parser {
 			return { kind: "group", at, closes: "node" }
 		}
 		if (this.#is("=", 1) || this.#is("!", 1)) {
-			this.#unsupported(at, this.#text(at, at + 3), "lookahead assertions are not admitted")
+			const sense = this.#is("=", 1) ? "holds" : "lacks"
+			if (this.#grammar.kind === "stored") {
+				this.#unsupported(at, this.#text(at, at + 3), "lookahead assertions are not admitted")
+			}
 			this.#pos += 2
-			return { kind: "group", at, closes: "assertion" }
+			return {
+				kind: "group",
+				at,
+				closes:
+					this.#grammar.kind === "call" ? { kind: "look", direction: "ahead", sense } : "assertion"
+			}
 		}
 		if (this.#is("<", 1) && (this.#is("=", 2) || this.#is("!", 2))) {
-			this.#unsupported(at, this.#text(at, at + 4), "lookbehind assertions are not admitted")
+			const sense = this.#is("=", 2) ? "holds" : "lacks"
+			if (this.#grammar.kind === "stored") {
+				this.#unsupported(at, this.#text(at, at + 4), "lookbehind assertions are not admitted")
+			}
 			this.#pos += 3
-			return { kind: "group", at, closes: "assertion" }
+			return {
+				kind: "group",
+				at,
+				closes:
+					this.#grammar.kind === "call" ? { kind: "look", direction: "behind", sense } : "assertion"
+			}
 		}
 		if (this.#is("<", 1)) {
 			this.#unsupported(
@@ -756,6 +837,13 @@ class Parser {
 			throw this.#malformed(at, "\\", "\\ at end of pattern")
 		}
 		const name = String.fromCodePoint(next)
+		if (this.#grammar.kind === "call" && (name === "A" || name === "Z")) {
+			this.#pos += 2
+			if (this.#quantifierAhead()) {
+				throw this.#malformed(this.#pos, this.#text(this.#pos, this.#pos + 1), "nothing to repeat")
+			}
+			return { kind: "node", node: name === "A" ? Ir.start : Ir.end }
+		}
 		switch (name) {
 			case "d":
 			case "D":
@@ -766,6 +854,10 @@ class Parser {
 			}
 			case "b":
 			case "B":
+				if (this.#grammar.kind === "call") {
+					this.#pos += 2
+					return { kind: "node", node: Ir.set(single(name === "b" ? 0x08 : 0x5c)) }
+				}
 				this.#unsupported(at, `\\${name}`, "word-boundary assertions are not admitted")
 				this.#pos += 2
 				return { kind: "assertion" }
@@ -781,6 +873,12 @@ class Parser {
 			}
 			case "s":
 			case "S":
+				if (this.#grammar.kind === "call") {
+					this.#pos += 2
+					return { kind: "node", node: Ir.set(this.#spaceShorthand(name)) }
+				}
+				this.#refusedClassEscape(at, name)
+				return { kind: "node", node: Ir.set(refusedSet) }
 			case "p":
 			case "P":
 				this.#refusedClassEscape(at, name)
@@ -795,7 +893,7 @@ class Parser {
 				}
 				return {
 					kind: "node",
-					node: Ir.set(this.#cased(single(this.#characterEscape(at, next, false))))
+					node: Ir.set(this.#literalSet(this.#characterEscape(at, next, false)))
 				}
 			}
 		}
@@ -818,8 +916,21 @@ class Parser {
 		this.#pos += 2
 	}
 
-	/** A shorthand's set: \\d and \\w read as the flags read an atom (#cased), \\D and \\W their complements. */
+	/** A call's \\s or \\S: en_US's `space` class (ctype.ts), or its complement. */
+	#spaceShorthand(name: "s" | "S"): CharSet {
+		return name === "s" ? enUs.classes.space : complement(enUs.classes.space)
+	}
+
+	/**
+	 * A shorthand's set: a stored pattern's \\d and \\w read as the flags read an atom (#cased), \\D and \\W their
+	 * complements; a call's, its ctype's `digit` and `[[:alnum:]_]` classes and their complements, as an ARE reads them
+	 * (no case expansion, regc_locale.c cclass).
+	 */
 	#shorthand(name: "d" | "D" | "w" | "W"): CharSet {
+		if (this.#grammar.kind === "call") {
+			const set = name === "d" || name === "D" ? enUs.classes.digit : wordSet(enUs)
+			return name === "d" || name === "w" ? set : complement(set)
+		}
 		switch (name) {
 			case "d":
 				return this.#cased(digit)
@@ -839,6 +950,9 @@ class Parser {
 	#characterEscape(at: number, next: number, inClass: boolean): number {
 		const name = String.fromCodePoint(next)
 		const escapeText = (): string => this.#text(at, this.#pos)
+		if (this.#grammar.kind === "call" && isAreEscape(name)) {
+			return this.#areCharacterEscape(at, name)
+		}
 		switch (name) {
 			case "t":
 				this.#pos += 2
@@ -901,6 +1015,91 @@ class Parser {
 				throw this.#malformed(at, `\\${name}`, "invalid escape in Unicode mode")
 			}
 		}
+	}
+
+	/**
+	 * A character escape a call's grammar reads as an ARE does where ECMAScript reads it otherwise or not at all
+	 * (regc_lex.c lexescape): `\\x` and as many hexadecimal digits as follow, `\\u` and exactly four, `\\U` and exactly
+	 * eight, `\\a` (alert), `\\e` (escape), `\\c` and any character (its low five bits), `\\0` and up to two more octal
+	 * digits; none of these otherwise, the escapes both read alike.
+	 */
+	#areCharacterEscape(at: number, name: AreEscape): number {
+		const digits = (
+			offset: number,
+			radix: number,
+			most: number
+		): { value: number; count: number } => {
+			let value = 0
+			let count = 0
+			for (
+				let d = this.#digitAt(offset, radix);
+				d !== undefined && count < most;
+				d = this.#digitAt(offset + count, radix)
+			) {
+				value = Math.min(value * radix + d, 0x110000)
+				count += 1
+			}
+			return { value, count }
+		}
+		const exactly = (n: number): number => {
+			const read = digits(2, 16, n)
+			if (read.count !== n || read.value > 0x10ffff) {
+				throw this.#malformed(
+					at,
+					`\\${name}`,
+					`an ARE's \\${name} takes exactly ${n} hexadecimal digits`
+				)
+			}
+			this.#pos += 2 + n
+			return this.#literal(read.value, at, this.#text(at, this.#pos))
+		}
+		switch (name) {
+			case "x": {
+				const read = digits(2, 16, areMaxHexDigits)
+				if (read.count === 0 || read.value > 0x10ffff) {
+					throw this.#malformed(
+						at,
+						"\\x",
+						"an ARE's \\x takes hexadecimal digits naming a code point"
+					)
+				}
+				this.#pos += 2 + read.count
+				return this.#literal(read.value, at, this.#text(at, this.#pos))
+			}
+			case "u":
+				return exactly(4)
+			case "U":
+				return exactly(8)
+			case "a":
+				this.#pos += 2
+				return 0x07
+			case "e":
+				this.#pos += 2
+				return 0x1b
+			case "c": {
+				const c = this.#peek(2)
+				if (c === undefined) {
+					throw this.#malformed(at, "\\c", "\\c at end of pattern")
+				}
+				this.#pos += 3
+				return this.#literal(c & 0x1f, at, this.#text(at, this.#pos))
+			}
+			case "0": {
+				const read = digits(1, 8, 3)
+				this.#pos += 1 + read.count
+				return this.#literal(read.value, at, this.#text(at, this.#pos))
+			}
+		}
+	}
+
+	/** The digit of `radix` at the cursor plus `offset`, or none. */
+	#digitAt(offset: number, radix: number): number | undefined {
+		const c = this.#peek(offset)
+		if (c === undefined) {
+			return undefined
+		}
+		const d = Number.parseInt(String.fromCodePoint(c), radix)
+		return Number.isNaN(d) ? undefined : d
 	}
 
 	#hex4(offset: number): number | undefined {
@@ -984,13 +1183,46 @@ class Parser {
 			}
 		}
 		this.#pos += 1
-		const members = this.#cased(union([charSet(ranges), ...parts]))
-		return Ir.set(negated ? complement(members) : members)
+		const members =
+			this.#grammar.kind === "stored"
+				? this.#cased(union([charSet(ranges), ...parts]))
+				: union([this.#bracketSet(charSet(ranges)), ...parts])
+		return Ir.set(negated ? complement(union([members, this.#negatedStops])) : members)
+	}
+
+	/**
+	 * A POSIX class `[:name:]` in a call's bracket expression, with the cursor on its `[`: its ctype's set under the
+	 * flags (ctype.ts classSet), consumed through `:]`; a name no ARE defines is malformed, as PostgreSQL refuses it.
+	 */
+	#posixClass(at: number): CharSet {
+		let i = 2
+		const name: Array<number> = []
+		for (let c = this.#peek(i); c !== cp(":") || !this.#is("]", i + 1); c = this.#peek(i)) {
+			if (c === undefined) {
+				throw this.#malformed(at, "[:", "unterminated character class name")
+			}
+			name.push(c)
+			i += 1
+		}
+		const text = codePointsText(name)
+		if (!isPosixClass(text)) {
+			throw this.#malformed(
+				at,
+				this.#text(at, this.#pos + i + 2),
+				`invalid character class ${text}`
+			)
+		}
+		this.#pos += i + 2
+		const flags = this.#grammar.flags
+		return classSet(enUs, text, flags === "iu" || flags === "isu")
 	}
 
 	/** The class atom at the current position, whose code point `c` is. */
 	#classAtom(c: number): ClassAtom {
 		const at = this.#pos
+		if (c === cp("[") && this.#is(":", 1) && this.#grammar.kind === "call") {
+			return { kind: "set", set: this.#posixClass(at) }
+		}
 		if (c !== cp("\\")) {
 			this.#pos += 1
 			return { kind: "char", cp: this.#literal(c, at, this.#text(at, at + 1)) }
@@ -1003,6 +1235,10 @@ class Parser {
 		if (name === "d" || name === "D" || name === "w" || name === "W") {
 			this.#pos += 2
 			return { kind: "set", set: this.#shorthand(name) }
+		}
+		if ((name === "s" || name === "S") && this.#grammar.kind === "call") {
+			this.#pos += 2
+			return { kind: "set", set: this.#spaceShorthand(name) }
 		}
 		if (name === "s" || name === "S" || name === "p" || name === "P") {
 			this.#refusedClassEscape(at, name)
@@ -1063,8 +1299,33 @@ class Parser {
 export const parsePattern = (
 	source: string,
 	flags: MatchFlags
+): Result.Result<Ir.RegexNode, RegexDiagnostic> => parsedUnder(source, { kind: "stored", flags })
+
+/**
+ * Which grammar a pattern is read under: a stored pattern's (str.regex, Text.pattern), the fragment parsePattern's
+ * table states, whose language grizzle analyses; or a call's (Text.patternParam, Text.patternColumn), read as the ARE
+ * upstream's PostgreSQL read it under its en_US.UTF-8 ctype (ctype.ts enUs): beside a stored pattern's fragment, lookahead and lookbehind (ir.ts
+ * Shape `look`), POSIX classes `[[:name:]]`, `\\s` `\\S`, `\\d` `\\w` and their complements as the ctype's
+ * classes, `\\b` as backspace and `\\B` as a backslash, as an ARE spells them, lazy quantifiers as their greedy
+ * ones (a match's existence reads no preference), under `i` each character as its ctype's lower and upper case
+ * (regc_locale.c allcases), a bracket expression's ranges as themselves and their cases, and without `s` dot and a
+ * negated bracket expression never a newline, REG_NLSTOP, as jsonpath's like_regex compiles a pattern of no s flag.
+ */
+export type Grammar =
+	| { readonly kind: "stored"; readonly flags: MatchFlags }
+	| { readonly kind: "call"; readonly flags: MatchFlags }
+
+/** A call's pattern parsed under its flags (Grammar `call`). */
+export const parseCallPattern = (
+	source: string,
+	flags: MatchFlags
+): Result.Result<Ir.RegexNode, RegexDiagnostic> => parsedUnder(source, { kind: "call", flags })
+
+const parsedUnder = (
+	source: string,
+	grammar: Grammar
 ): Result.Result<Ir.RegexNode, RegexDiagnostic> =>
 	Result.mapError(
-		Result.catchSignal(Failure, () => new Parser(codePoints(source), flags).parse()),
+		Result.catchSignal(Failure, () => new Parser(codePoints(source), grammar).parse()),
 		(failure) => failure.diagnostic
 	)

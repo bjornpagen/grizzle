@@ -1,3 +1,4 @@
+import { lookOutsideCall } from "@bjornpagen/grizzle-text/regex/ir"
 /**
  * Patterns under the `i` flag (grizzle-text regex/parse.ts MatchFlags), against ECMAScript's /iu as the development
  * oracle.
@@ -74,6 +75,8 @@ const setsOf = (node: RegexNode): ReadonlyArray<ReadonlyArray<readonly [number, 
 					return Arr.flatMap(n.items, (item) => of(item))
 				case "alt":
 					return Arr.flatMap(n.arms, (arm) => of(arm))
+				case "look":
+					return lookOutsideCall()
 				case "repeat":
 					return of(n.body)
 				case "empty":
@@ -139,13 +142,14 @@ export const aPatternUnderIMatchesATextExactlyWhereECMAScriptsIuDoes = property.
 	kills: [
 		{
 			file: "packages/text/src/regex/parse.ts",
-			original: "const members = this.#cased(union([charSet(ranges), ...parts]))",
-			replacement: "const members = union([charSet(ranges), ...parts])",
+			original: "? this.#cased(union([charSet(ranges), ...parts]))",
+			replacement: "? union([charSet(ranges), ...parts])",
 			why: "A class's members are not closed under case folding: [k] under i refuses K and the Kelvin sign, which /iu matches."
 		},
 		{
 			file: "packages/text/src/regex/parse.ts",
-			original: "return Ir.set(negated ? complement(members) : members)",
+			original:
+				"return Ir.set(negated ? complement(union([members, this.#negatedStops])) : members)",
 			replacement:
 				"return Ir.set(negated ? this.#cased(complement(union([charSet(ranges), ...parts]))) : members)",
 			why: "A negated class is complemented before its members are closed: [^k] under i holds K, which /iu refuses."

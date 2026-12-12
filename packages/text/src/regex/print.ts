@@ -224,6 +224,8 @@ const printedIn =
 					return dialect.anchors[atom.anchor]
 				case "group":
 					return `(?:${atom.branches.map(of).join("|")})`
+				case "look":
+					return `(?${atom.direction === "behind" ? "<" : ""}${atom.sense === "holds" ? "=" : "!"}${atom.branches.map(of).join("|")})`
 			}
 		}
 		const branchText = (branch: LiveNode): string =>

@@ -1,4 +1,5 @@
 import { type CharSet, charSet } from "@bjornpagen/grizzle-text/regex/charset"
+import { lookOutsideCall } from "@bjornpagen/grizzle-text/regex/ir"
 import { RegexBuilder, type RegexNode, seq, set } from "@bjornpagen/grizzle-text/regex/ir"
 import { follow, type Nfa } from "@bjornpagen/grizzle-text/regex/nfa"
 import { codePointsText } from "@bjornpagen/grizzle-text/text"
@@ -865,6 +866,8 @@ export const wordOf =
 				return source.draw(
 					wordOf(defined(node.arms[source.draw(int(0, node.arms.length - 1))], "an arm"))
 				)
+			case "look":
+				return lookOutsideCall()
 			case "repeat": {
 				const most = node.max === "unbounded" ? node.min + 2 : node.max
 				const count = source.draw(int(node.min, most))

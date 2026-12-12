@@ -2,6 +2,7 @@ import { defect } from "@bjornpagen/grizzle-text/base/invariant"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import {
 	type MatchFlags,
+	parseCallPattern,
 	parsePattern,
 	type RegexFlags
 } from "@bjornpagen/grizzle-text/regex/parse"
@@ -10,7 +11,7 @@ import { CompileError, prose, resourceBound } from "#compiler/core/errors.ts"
 import { childLoc, type SourceLoc } from "#compiler/core/loc.ts"
 import {
 	type AdmittedSpelling,
-	admitIr,
+	admitParsed,
 	admitSpelling,
 	diagnosticText,
 	matchFlags,
@@ -125,7 +126,8 @@ export const closedPayloadAre = (text: string): string => areOf(text)
 
 /**
  * A pattern parameter's source as its read admits it where the call's parameters are read (Text.patternParam): parsed
- * under its flags by grizzle's grammar (parse.ts parsePattern, each atom closed under case folding under `i`) and
+ * under its flags as the ARE upstream's PostgreSQL read it under en_US.UTF-8 (parse.ts parseCallPattern: lookaround,
+ * POSIX classes and `\\s` `\\d` `\\w` as that ctype's, `\\b` as backspace, each character under `i` as its two cases) and
  * admitted inside PostgreSQL's regex compile space as every pattern grizzle sends is (ir/pattern.ts admitParsed), with
  * the ARE its IR prints, which its placeholder binds (codec/scalar.ts patternEncoder). The one door is `admit`, so a
  * value of this class is an admitted pattern, and no source reaches PostgreSQL unadmitted: an encoder handed anything
@@ -147,7 +149,7 @@ export class AdmittedCallPattern {
 		source: string,
 		flags: MatchFlags
 	): Result.Result<AdmittedCallPattern, PatternRefusal> {
-		return Result.map(admitIr(source, flags), (ir) =>
+		return Result.map(admitParsed(parseCallPattern(source, flags)), (ir) =>
 			Object.freeze(new AdmittedCallPattern(source, flags, toAre(ir)))
 		)
 	}

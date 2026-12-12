@@ -426,6 +426,7 @@ export const rawSize = (ir: LiveNode, colors: Colors): Fragment => {
 			case "anchor":
 				return { states: 0, arcs: anchorArcs, depth: 1 }
 			case "group":
+			case "look":
 				return around(alternative(atom.branches.map(of)), scaffold.group)
 		}
 	}
@@ -576,7 +577,8 @@ export const rawNfa = (ir: LiveNode, colors: Colors): RawNfa => {
 					case "anchor":
 						add(from, { kind: "anchor", anchor: atom.anchor, to })
 						break
-					case "group": {
+					case "group":
+					case "look": {
 						const s = fresh()
 						const s2 = fresh()
 						add(from, { kind: "empty", to: s })

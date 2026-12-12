@@ -18,6 +18,13 @@ export const shapeOf = (node: RegexNode): Json => {
 			return { kind: node.kind, arms: Arr.map(node.arms, shapeOf) }
 		case "repeat":
 			return { kind: node.kind, body: shapeOf(node.body), min: node.min, max: node.max }
+		case "look":
+			return {
+				kind: node.kind,
+				direction: node.direction,
+				sense: node.sense,
+				body: shapeOf(node.body)
+			}
 		case "set":
 			return { kind: node.kind, set: node.set }
 		case "empty":
@@ -42,6 +49,7 @@ export const alternations = (root: RegexNode): ReadonlyArray<Alt> => {
 				appendAll(pending, node.items)
 				break
 			case "repeat":
+			case "look":
 				pending.push(node.body)
 				break
 			case "empty":

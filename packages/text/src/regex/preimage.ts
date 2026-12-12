@@ -11,6 +11,7 @@ import {
 	union
 } from "#text/regex/charset.ts"
 import { assertsAnywhere, lastIn, mapSets } from "#text/regex/folds.ts"
+import { lookOutsideCall } from "#text/regex/ir.ts"
 import {
 	folded,
 	type LiveNode,
@@ -120,6 +121,8 @@ const spacesOf = (node: RegexNode): Spaces =>
 					nullable: arms.some((a) => a.nullable)
 				}
 			}
+			case "look":
+				return lookOutsideCall()
 			case "repeat": {
 				const body = of(n.body)
 				return {
@@ -221,6 +224,8 @@ const mergeSafe = (node: LiveNode): boolean => {
 				return n.items.map((item) => occurrence(item, outside))
 			case "alt":
 				return n.arms.map((arm) => occurrence(arm, o.run))
+			case "look":
+				return lookOutsideCall()
 			case "repeat":
 				return [occurrence(n.body, runOf(o, n))]
 			case "set":
@@ -271,6 +276,8 @@ const mergeSafe = (node: LiveNode): boolean => {
 					unmerged: children.some((c) => c.unmerged)
 				})
 				break
+			case "look":
+				return lookOutsideCall()
 			case "repeat": {
 				const [body] = children
 				if (body === undefined) {
@@ -331,6 +338,8 @@ const spacesToRuns = (node: LiveNode): RegexNode => {
 				return n.items.map((item) => placed(item, false))
 			case "alt":
 				return n.arms.map((arm) => placed(arm, p.inRun))
+			case "look":
+				return lookOutsideCall()
 			case "repeat":
 				return [placed(n.body, true)]
 			case "set":
@@ -370,6 +379,8 @@ const spacesToRuns = (node: LiveNode): RegexNode => {
 			case "alt":
 				written.set(p, builder.alt(children))
 				break
+			case "look":
+				return lookOutsideCall()
 			case "repeat": {
 				const [body] = children
 				if (body === undefined) {

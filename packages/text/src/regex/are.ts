@@ -38,6 +38,13 @@ export type AreAtom =
 	| { readonly kind: "set"; readonly node: SetNode }
 	| { readonly kind: "anchor"; readonly anchor: AreAnchor }
 	| { readonly kind: "group"; readonly branches: ReadonlyArray<LiveNode> }
+	| {
+			/** A lookaround (ir.ts Shape `look`), its body's branches inside `(?=…)` `(?!…)` `(?<=…)` or `(?<!…)`. */
+			readonly kind: "look"
+			readonly direction: "ahead" | "behind"
+			readonly sense: "holds" | "lacks"
+			readonly branches: ReadonlyArray<LiveNode>
+	  }
 
 /** A quantified atom of a branch: the atom and its counts, 1 and 1 where it has no quantifier. */
 export interface ArePiece {
@@ -92,5 +99,14 @@ export const piecesOf = (node: LiveNode): ReadonlyArray<ArePiece> => {
 		}
 		case "repeat":
 			return [{ atom: atomOf(node.body), min: node.min, max: node.max }]
+		case "look":
+			return [
+				once({
+					kind: "look",
+					direction: node.direction,
+					sense: node.sense,
+					branches: branchesOf(node.body)
+				})
+			]
 	}
 }
