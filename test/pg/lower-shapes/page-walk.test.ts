@@ -1,8 +1,8 @@
 /**
  * A page whose order's index bounds no range its read states walks that index from its anchor, fenced from the range
  * (sql/bind.ts Binder `tableEntry`, `pageWalksPast`): the window's statement reads the walk in a derived table of its
- * own, its equalities and anchor its conditions, its rows in the order under OFFSET 0 (Binder `#walkTags`), the range
- * and the window's LIMIT above it, and no ORDER BY of the statement's own. So with no advice in force, as an
+ * own, its equalities and anchor its conditions, its rows in the order under a LIMIT no read reaches (Binder
+ * `unreachedLimit`), the range and the window's ORDER BY and LIMIT above it. So with no advice in force, as an
  * installation whose planAdvice is "absent" runs it (PlanetScale's), PostgreSQL pushes the range into no index of it and
  * plans the walk for the share of its rows the LIMIT asks: each window walks its index from its anchor and stops at its
  * size, each entry of the window's walk read by one window, h + n pages for every window of a range of n entries,
@@ -76,9 +76,9 @@ export const aPageWalksItsOrdersIndexFencedFromARangeItDoesNotStartAt = property
 			},
 			{
 				file: "packages/engine/src/sql/bind.ts",
-				original: "\t\t\t\t\t\torderBy: bound.walked ? [] : [...bound.leading, ...under.orderBy]\n",
-				replacement: "\t\t\t\t\t\torderBy: [...bound.leading, ...under.orderBy]\n",
-				why: "The window states its ORDER BY above the fence: PostgreSQL plans the walk for every row (allpaths.c set_subquery_pathlist), and the never-vacuumed table's window reads its kind by a bitmap and sorts it."
+				original: "\t\t\t\torderBy: walk.order.orderBy,\n\t\t\t\tlimit: unreachedLimit()\n",
+				replacement: '\t\t\t\torderBy: walk.order.orderBy,\n\t\t\t\tfence: "barrier"\n',
+				why: "The walk is fenced by OFFSET 0 alone under its window's ORDER BY: PostgreSQL plans it for every row (allpaths.c set_subquery_pathlist), and the window reads its kind by a bitmap or a scan and sorts it."
 			}
 		]
 	}

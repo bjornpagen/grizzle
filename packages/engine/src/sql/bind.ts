@@ -108,6 +108,7 @@ import {
 	isVolatileCall,
 	type JoinStep,
 	type LevelAccess,
+	type Limit,
 	type Merge,
 	type NameKey,
 	nameKey,
@@ -2620,6 +2621,24 @@ const unknownAtPlanning = (e: Expr): boolean => {
 }
 
 /**
+ * The LIMIT a walk of its order's index states of itself (Binder `tableEntry`: a page's fenced walk, a few-key read's
+ * walk): the largest bigint, which no read reaches, as a scalar sub-select PostgreSQL plans as an InitPlan, so planning
+ * reads no count, its order a take's seek (AccessTag). A LIMIT whose count planning cannot read makes PostgreSQL plan
+ * the walk for a tenth of its rows (planner.c preprocess_limit) and charge each path its startup and a tenth of its run
+ * (pathnode.c adjust_limit_rows_costs), whatever its reader asks of it: a reader's ORDER BY passes the walk no share
+ * (allpaths.c set_subquery_pathlist), and its own LIMIT then plans the walk, where an OFFSET 0 left it to plan every row
+ * and sort them. A LIMIT also fences it as OFFSET 0 does (prepjointree.c is_simple_subquery, allpaths.c
+ * subquery_is_pushdown_safe), so its reader's conditions stay above it.
+ */
+const unreachedLimit = (): Limit =>
+	accessed(
+		{ kind: "ordered", use: "take seek" },
+		subquery(writtenSublink, () =>
+			operandSelect(core([target(lit.int(int8Max, types.bigint))], [], []))
+		)
+	)
+
+/**
  * The order a read its level reads in no order of its own walks its index in (Binder `tableEntry`): where the read's
  * equalities at values fixed before its scan (`own`) bind only columns of few values (BindColumn `holds`), one at a value
  * unknown at planning (`unknownAtPlanning`), whose generic estimate is one value's share whatever the value, and its
@@ -3204,8 +3223,8 @@ const walkHeld = (
 		...walk.leading,
 		...walk.order.map((o) => o.column)
 	])
-	const indexed = (key: RangedKey | undefined, value: Expr): boolean =>
-		key !== undefined && key.kind !== "suffix" && columns.has(key.column) && fixed(value)
+	const indexed = (key: RangedKey, value: Expr): boolean =>
+		key.kind !== "suffix" && columns.has(key.column) && fixed(value)
 	const bounds = walkBounds(table, written, walk, conjuncts, enclosing)
 	return [
 		...bounds,
@@ -6585,8 +6604,6 @@ class Binder {
 	 * test's equalities at the call's values read (`#walkedKey`).
 	 */
 	readonly #listRows = new Set<Alias>()
-	/** The reads bound as a fenced walk (Binder `tableEntry`), by their aliases. */
-	readonly #walks = new Set<Alias>()
 	/**
 	 * The reads a level reads in no order of its own (`unorderedLevel`), each its one entry: read as a walk of its index's
 	 * range where a few-valued key leads its seek (Binder `tableEntry`, `fewKeyWalkOrder`).
@@ -6597,12 +6614,6 @@ class Binder {
 	 * holds it, never walked in another (`unorderedLevel`).
 	 */
 	readonly #ordered = new WeakSet<SelectCore>()
-	/**
-	 * The body of each fenced walk's own level (Binder `tableEntry`), by the index order its reader's LIMIT states of it
-	 * (sql/ast.ts AccessTag): the order its level reads its one read in, which its query states by its ORDER BY alone,
-	 * every row of it read, its LIMIT its reader's.
-	 */
-	readonly #walkTags = new WeakMap<OperandBody, AccessTag>()
 	/**
 	 * The type each bound column reference is typed at as written, by its new alias and column (`boundKey`), recorded as
 	 * the renamer reads it (SublinkBinding `renamed`): the statement's typing names its written aliases, and a level's
@@ -7318,21 +7329,15 @@ class Binder {
 		 * (analysis/theory/navigate.ts oneWitness) is such a take: Unmoved's upkeep read every shown item of the session
 		 * once its order was cut away, 23 rows where 7 bound it.
 		 */
-		const walked = this.#walkTags.get(b)
-		const access:
-			| { readonly kind: "taken"; readonly tag: AccessTag; readonly take: Expr }
-			| { readonly kind: "walked"; readonly tag: AccessTag }
-			| undefined =
+		const access: { readonly tag: AccessTag; readonly take: Expr } | undefined =
 			limit.kind === "count" && limit.count.kind === "access"
-				? { kind: "taken", tag: limit.count.access, take: limit.count.expr }
-				: walked === undefined
-					? undefined
-					: { kind: "walked", tag: walked }
+				? { tag: limit.count.access, take: limit.count.expr }
+				: undefined
 		const taken =
 			text.kind !== "core"
 				? undefined
 				: access?.tag.kind === "ordered"
-					? takenThrough(text, stated.orderBy, access.kind === "taken" && oneRowLimit(access.take))
+					? takenThrough(text, stated.orderBy, oneRowLimit(access.take))
 					: limit.kind === "count" && stated.orderBy.length === 0 && oneRowLimit(limit.count)
 						? takenThrough(text, stated.orderBy, true)
 						: undefined
@@ -7343,7 +7348,7 @@ class Binder {
 				: {
 						...stated,
 						orderBy,
-						limit: access.kind === "walked" ? stated.limit : { kind: "count", count: access.take }
+						limit: { kind: "count", count: access.take }
 					}
 		const tailUnder = (under: Env): Tail => {
 			const rename = this.renamer(under)
@@ -7369,10 +7374,7 @@ class Binder {
 								tag: access.tag,
 								orderBy,
 								leads: folded.distinct === false,
-								take:
-									access.kind === "walked"
-										? undefined
-										: seekTake(folded, access.take, stated.offset),
+								take: seekTake(folded, access.take, stated.offset),
 								walksPast: false
 							}
 				)
@@ -7381,7 +7383,7 @@ class Binder {
 					body: bound.core,
 					tail: {
 						...under,
-						orderBy: bound.walked ? [] : [...bound.leading, ...under.orderBy]
+						orderBy: [...bound.leading, ...under.orderBy]
 					},
 					items: bound.items
 				}
@@ -7610,14 +7612,6 @@ class Binder {
 		readonly items: ReadonlyArray<PlanItem<AccessIndexRequest>>
 		/** The items its ORDER BY states first: its ordered read's leading columns (LevelAccess `ordered`). */
 		readonly leading: ReadonlyArray<OrderItem>
-		/**
-		 * Whether its one entry is a fenced walk (Binder `tableEntry`, `#walks`), which delivers its rows in its ORDER BY's
-		 * order, and the level joins it to nothing, so the level states none of its own: its filters, an existence test
-		 * among them, a SubPlan of each row, keep the walk's order. A NOT EXISTS the level makes an anti join (`#anti`)
-		 * is a join PostgreSQL may run with the walk as its inner side (a Hash Right Anti Join), which emits rows in
-		 * no order of the walk's, so its level keeps its ORDER BY.
-		 */
-		readonly walked: boolean
 	} {
 		const depth = env.depth + 1
 		/**
@@ -7710,8 +7704,6 @@ class Binder {
 		}
 		const items = bound.map((b) => b.item)
 		const first = bound[0]?.source
-		const walked =
-			bound.length === 1 && antis.length === 0 && bound.some((b) => this.#walks.has(b.item.alias))
 		const leading =
 			first?.kind === "read" && first.access.kind === "ordered"
 				? first.access.leading.map((column): OrderItem => asc(col(first.alias, column)))
@@ -7721,8 +7713,7 @@ class Binder {
 				core: { ...frame, distinct: false, rows: c.rows, targets: rename.targets(c.targets) },
 				env: here,
 				items,
-				leading,
-				walked
+				leading
 			}
 		}
 		const [t0, ...ts] = rename.targets(c.targets)
@@ -7734,8 +7725,7 @@ class Binder {
 			core: { ...frame, distinct, targets: [t0, ...ts] },
 			env: here,
 			items,
-			leading,
-			walked
+			leading
 		}
 	}
 
@@ -8562,17 +8552,19 @@ class Binder {
 					: undefined
 			/**
 			 * A page's walk of its order's index (`pageWalksPast`), always: a level of its own, a derived table under the
-			 * read's alias whose conditions are the walk's alone, its equalities and the bounds of where it starts
-			 * (`walkBounds`), its rows every one in the level's order, read in it (`#walkTags`) under a barrier fence (OFFSET
-			 * 0, which a level of any scope states here), its level's other conjuncts, a range its walk does not start at, an
-			 * existence test of each key, a filter of its own row, and its LIMIT above it. Unfenced, each of them was a bet
-			 * on the generic plan's price of its share, the walk or a scan of every key filtered and sorted. PostgreSQL pulls no such query up (prepjointree.c is_simple_subquery) and pushes none of them
-			 * past its OFFSET (allpaths.c subquery_is_pushdown_safe), so no index of the range serves the read, and its plan
-			 * asks the share of the walk's rows its reader's LIMIT asks (allpaths.c set_subquery_pathlist), its reader stating no ORDER BY
-			 * of its own (Binder `core` `walked`), which would plan the walk for every row: the walk is the cheaper read of
-			 * that share wherever the index's entries cost less than the heap's pages. Under the level's LIMIT the walk
-			 * stops once k rows pass the range, each entry it passes read by this window alone, the next starting past its
-			 * anchor.
+			 * read's alias whose conditions are the walk's alone, its equalities, the bounds of where it starts and each
+			 * comparison its index tests (`walkHeld`), its rows every one in the level's order under a LIMIT no read reaches
+			 * (`unreachedLimit`), its level's other conjuncts, a range its walk does not start at, an existence test of each
+			 * key, a filter of its own row, above it with the level's ORDER BY and LIMIT. Unfenced, each of them was a bet on
+			 * the generic plan's price of its share, the walk or a scan of every key filtered and sorted. PostgreSQL pulls no
+			 * such query up (prepjointree.c is_simple_subquery) and pushes no condition past its LIMIT (allpaths.c
+			 * subquery_is_pushdown_safe), so no index of the range serves the read; its own LIMIT, whose count planning cannot
+			 * read, plans it for a tenth of its rows whatever its reader asks, the walk the cheaper read of that share wherever
+			 * the index's entries cost less than the heap's pages. Its level keeps its ORDER BY, which the walk's order
+			 * already holds, so no Sort is planned above it and a reader of the level that orders by its columns reads that
+			 * order (subquery pathkeys, which a level of no ORDER BY drops), and a join the level makes of it (an anti join of
+			 * a NOT EXISTS) is sorted again where it emits rows in another order. Under the level's LIMIT the walk stops once
+			 * k rows pass it, each entry it passes read by this window alone, the next starting past its anchor.
 			 */
 			const walk =
 				table !== undefined &&
@@ -8647,18 +8639,17 @@ class Binder {
 			for (const c of walk.conjuncts) {
 				take(c)
 			}
-			this.#walks.add(alias)
 			const [t0, ...ts] = delivers.map((c) => targetAs(col(written, c), c))
-			const walkCore = core(
-				t0 === undefined ? [targetAs(lit.int(1, types.integer), "one")] : [t0, ...ts],
-				[{ ...source }],
-				walk.conjuncts
-			)
-			this.#walkTags.set(walkCore, walk.order.tag)
 			const walked: OperandSelect = {
-				...operandSelect(walkCore),
+				...operandSelect(
+					core(
+						t0 === undefined ? [targetAs(lit.int(1, types.integer), "one")] : [t0, ...ts],
+						[{ ...source }],
+						walk.conjuncts
+					)
+				),
 				orderBy: walk.order.orderBy,
-				fence: "barrier"
+				limit: unreachedLimit()
 			}
 			return {
 				source: {
@@ -8710,12 +8701,7 @@ class Binder {
 					)
 				),
 				orderBy: walkOrder.map((c) => asc(col(written, c))),
-				limit: accessed(
-					{ kind: "ordered", use: "take seek" },
-					subquery(writtenSublink, () =>
-						operandSelect(core([target(lit.int(int8Max, types.bigint))], [], []))
-					)
-				)
+				limit: unreachedLimit()
 			}
 			return {
 				source: {

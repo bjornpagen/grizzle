@@ -1,8 +1,8 @@
 /**
  * A page whose read is filtered key by key, by a test no range of its order's index states, walks that index from its
  * anchor, fenced from the filter (sql/bind.ts Binder `tableEntry` `walk`, `pageWalksPast`): the window's statement reads
- * the walk in a derived table of its own, its equalities and anchor its conditions, its rows in the order under OFFSET
- * 0, and the filter and the window's LIMIT above it. Before, Timeback's filtered pages (qti-pie filters.ts
+ * the walk in a derived table of its own, its equalities and anchor its conditions, its rows in the order under a LIMIT
+ * no read reaches, and the filter and the window's ORDER BY and LIMIT above it. Before, Timeback's filtered pages (qti-pie filters.ts
  * filterUpdatedAtDesc: one kind's live keys, each tested by an existence test of its clauses or a pattern of its own
  * row) read the kind unfenced, the generic plan's choice between that walk and a scan of every key of the kind, each
  * tested, sorted under the LIMIT.
