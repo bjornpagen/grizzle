@@ -2139,7 +2139,8 @@ const compile = (
 	/**
 	 * Each stratum's counted families whose groups its family statements draw from the rows the database computes
 	 * (`scanned`), and the owners those statements insert (`folded`). A family is scanned where the stratum adds its
-	 * members and a query states rows of its member or of its owner: the host holds no fact of those rows, so its fill
+	 * members and a query states rows of its member or of its owner, or its members' group holds a place reference to
+	 * its owner's place, which the database stamps: the host holds no fact of those rows, so its fill
 	 * draws none of the family's groups, and the family's scan draws every one (write/family/additions.ts), fresh or
 	 * stored, each owner the stratum inserts or puts among them written by that statement with its counts and ends drawn
 	 * from the scan, which its members join in the same statement: an owner inserted by a statement of its own would hold
@@ -2166,11 +2167,22 @@ const compile = (
 				.filter((name) => !managed(name))
 		)
 		const counted = families.filter((f) => !isSequence(f))
+		/** Whether the host holds no fact of a family's groups: a query states rows of its member or its owner, or its
+		 * member's group holds a place reference to its owner's place (ir/instant.ts PlaceReference), which the statement
+		 * that inserts the owner stamps, so the owner's insert and its members' are that one statement. */
+		const unheld = (f: Family): boolean =>
+			queried(f.member.name) ||
+			queried(f.owner.name) ||
+			f.group.some(
+				(g) =>
+					laws.theory.instants.placeReferences.get(f.member.name)?.get(g.member.name)?.place
+						.relation === f.owner.name
+			)
 		const folded: ReadonlySet<string> = new Set(
 			counted.flatMap((f) =>
 				added.has(f.member.name) &&
 				(inserted.has(f.owner.name) || put.has(f.owner.name)) &&
-				(queried(f.member.name) || queried(f.owner.name))
+				unheld(f)
 					? [f.owner.name]
 					: []
 			)
@@ -2179,8 +2191,7 @@ const compile = (
 			folded,
 			scanned: new Set(
 				counted.flatMap((f) =>
-					folded.has(f.owner.name) ||
-					(added.has(f.member.name) && (queried(f.member.name) || queried(f.owner.name)))
+					folded.has(f.owner.name) || (added.has(f.member.name) && unheld(f))
 						? [familyKey(f.id)]
 						: []
 				)

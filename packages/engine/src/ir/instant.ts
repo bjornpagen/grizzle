@@ -272,11 +272,27 @@ export interface HeadStamped {
 export const headStamped = (stamps: ReadonlyArray<Stamped>): ReadonlyArray<HeadStamped> =>
 	stamps.flatMap((s) => (s.stamp.kind === "call" ? [] : [{ field: s.field, stamp: s.stamp }]))
 
-/** The schema's instants, each by its relation's name and its field's (InstantRole), and its places, each by its
- * relation's name, which holds one at most, last in its primary key. */
+/**
+ * A place reference: a field written as a place (ir/desc.ts Writing place) that containments `laws` carry, from every
+ * row of its relation, into another relation's place `place`, each pairing the place's group with the fields `child` of
+ * the reference's row, position for position, as an instant reference is carried into its clock. The insert that adds
+ * its row stamps it with `place`'s stamp at `child`, the one stamp its owner's row of the call takes in the same
+ * statement (write/frontend/instants.ts), so a counted family's members name their owner at the place it is stamped
+ * (write/frontend/compile.ts freshFillOf); no fact states one, as none states a place.
+ */
+export interface PlaceReference {
+	readonly laws: NonEmptyReadonlyArray<LawId>
+	readonly place: PlaceHead
+	readonly child: NonEmptyReadonlyArray<LawField>
+}
+
+/** The schema's instants, each by its relation's name and its field's (InstantRole), its places, each by its
+ * relation's name, which holds one at most, last in its primary key, and its place references (PlaceReference), by
+ * their relation's name and field's. */
 export interface Instants {
 	readonly roles: ReadonlyMap<StoredRelationName, ReadonlyMap<string, InstantRole>>
 	readonly places: ReadonlyMap<StoredRelationName, PlaceHead>
+	readonly placeReferences: ReadonlyMap<StoredRelationName, ReadonlyMap<string, PlaceReference>>
 }
 
 /**

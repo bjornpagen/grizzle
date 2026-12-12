@@ -214,6 +214,9 @@ const indexOfCount = (index: LawField, count: LawField, loc: SourceLoc): LawFiel
  * of two forms: a caller field, a plain copy of the owner's key as it is stored; or the member's own key generation
  * (`sameGeneration`), the member stating its reads itself. A nesting fills either from its owner, and the member's key's
  * CHECK proves a generation over its own reads, so rows equal at those reads hold one digest wherever they stand.
+ *
+ * Over an owner's place the group field is the member's place reference to it (ir/instant.ts PlaceReference), which the
+ * insert of a fresh owner's members stamps with the owner's own stamp (analysis/theory/instants.ts).
  */
 const groupOf = (
 	owner: RelationInfo,
@@ -237,7 +240,11 @@ const groupOf = (
 				key: key.name
 			})
 		}
-		if (g.writing.kind !== "caller" && g.writing.kind !== "keyGenerated") {
+		if (
+			g.writing.kind !== "caller" &&
+			g.writing.kind !== "keyGenerated" &&
+			!(g.writing.kind === "place" && key.writing.kind === "place")
+		) {
 			return refuseAnalysis(loc, {
 				kind: "groupWriting",
 				member: member.name,

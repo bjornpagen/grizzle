@@ -1456,6 +1456,21 @@ and no count for a write to read.
   a fold's step or selection, or a copy, that reads the place or such a field is refused where the write compiles
   (`UnfillableField`, `stamped`). Two owners of one call in one group would take one place, so they meet at the owner's
   primary key, which the host holds at the group, and the call is refused there before any statement.
+- **Through a query entry too.** An insert through a query entry stamps its place in its own insert statement, as an
+  insert of its relation whole does, and the entry's precheck probes no key that holds the place beside its whole
+  group: a fresh stamp is past every row the group holds, inside the entry or outside it. A relation with a place
+  inserts with no `ON CONFLICT`, as one under a unit does, so a row a writer outside grizzle committed at the stamped
+  place after the stamp read its group meets the primary key as an unseen occupant, and the call runs again
+  (`TransientFailure`, `UnseenOccupant`), stamping past it.
+- **Counted members reference it.** A counted member's group field declared `place` that a containment carries into
+  its owner's place is a **place reference**: `relation("VersionFramework", { blueprint, version: place, framework, by
+  }, ["blueprint", "version", "framework"])` contained `(blueprint, version, by)` in `Version(blueprint, version, by)`,
+  `version` Version's place. No row states it: an insert stamps it with its owner's stamp, so one call inserts a version
+  and its frameworks, `[{ blueprint, framework }]`, and files every framework under the version it stamped. The owner's
+  insert and its members' are one family statement, which draws the owner's counts, ends and folds in SQL from the rows
+  it inserts. A field whose containments reach no relation's own place, two, or one at other fields is refused when the
+  schema compiles (`unreached`); a reference stamped in a stratum that inserts no row of its place's relation
+  (`placeUnstamped`), and a put or a delete of its relation, which would state it (`written`), when the write compiles.
 - **Written by inserts, and deleted by whole groups.** A put would state a place, so none writes a relation with a
   place (`written`). A delete removes whole groups, and leaves every group gapless: a delete by a query that matches the
   relation once and only equates fields of the group to parameters or literals, as `deleteWhere({ Claim: { root } })`

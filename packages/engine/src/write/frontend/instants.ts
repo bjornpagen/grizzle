@@ -1,3 +1,4 @@
+import { defined } from "@bjornpagen/grizzle-text/base/invariant"
 /**
  * How a ChangeSet's writes meet the schema's instants (ir/instant.ts): each action's rows, as its source delivers them,
  * state some instant fields and leave the others out, and every refusal of how a write writes an instant is made here,
@@ -17,8 +18,12 @@
  *   clocks of one scope may stamp in two strata, or two statements: each stamps rows of its own relation, which the
  *   other's never meets at its key, and both take the call's one instant of the scope (write/insert/stamp.ts).
  *
- * A place (ir/instant.ts PlaceHead) is stamped as a clock is, by its own head at its group, and refused as PlaceRefused:
- * no put writes its relation, and a delete only where it removes whole groups (`written`, Removal), its group holds no
+ * A place (ir/instant.ts PlaceHead) is stamped as a clock is, by its own head at its group, and a place reference
+ * (PlaceReference) as an instant reference is, by the place it is carried into, at the fields its containments pair
+ * with that place's group, only beside an insert of the place's relation in its stratum (`placeUnstamped`); both are
+ * refused as PlaceRefused:
+ * no put writes its relation, and a delete only where it removes whole groups, a relation of a reference none
+ * (`written`, Removal), its group holds no
  * field the same insert stamps (`groupStamped`), and one call stamps it in one statement (`stampedApart`). No member
  * head holds a place, as none holds a field grizzle writes (check/member.ts), so an insert's rows state none.
  *
@@ -136,6 +141,9 @@ export const stampsOf = (
 ): ReadonlyArray<Stamped> => {
 	const roles = instants.roles.get(relation.name)
 	const place = instants.places.get(relation.name)
+	const placeReferences = instants.placeReferences.get(relation.name)
+	/** The relation's place references (ir/instant.ts PlaceReference), each stamped by an insert as its place is. */
+	const references = relation.fields.filter((f) => placeReferences?.has(f.name) === true)
 	const stated = (f: LawField): boolean => heading.some((c) => c.name === f.name)
 	if (write.op !== "insert") {
 		for (const field of relation.fields) {
@@ -152,6 +160,10 @@ export const stampsOf = (
 		}
 		if (place !== undefined && !(write.op === "delete" && write.removes === "groups")) {
 			return placeRefused(loc, relation.name, place.field.name, { kind: "written", op: write.op })
+		}
+		const [reference] = references
+		if (reference !== undefined) {
+			return placeRefused(loc, relation.name, reference.name, { kind: "written", op: write.op })
 		}
 		return []
 	}
@@ -174,6 +186,13 @@ export const stampsOf = (
 	}
 	if (place !== undefined) {
 		stamped.push({ field: place.field, stamp: { kind: "place", place, child: place.child } })
+	}
+	for (const field of references) {
+		const reference = defined(placeReferences?.get(field.name), "a place reference of the relation")
+		stamped.push({
+			field,
+			stamp: { kind: "place", place: reference.place, child: reference.child }
+		})
 	}
 	for (const s of stamped) {
 		const inChild = s.stamp.child.find((f) => stamped.some((o) => o.field.name === f.name))
@@ -287,10 +306,15 @@ export const refuseStampsApart = (actions: ReadonlyArray<StampingAction>): void 
 	for (const a of actions) {
 		for (const s of headStamped(a.stamps)) {
 			if (clocks.get(clockText(s)) !== a.stratum) {
-				return refused(a.loc, a.relation.name, s.field.name, {
-					kind: "clockUnstamped",
-					clock: clockText(s)
-				})
+				return s.stamp.kind === "clock"
+					? refused(a.loc, a.relation.name, s.field.name, {
+							kind: "clockUnstamped",
+							clock: clockText(s)
+						})
+					: placeRefused(a.loc, a.relation.name, s.field.name, {
+							kind: "placeUnstamped",
+							place: clockText(s)
+						})
 			}
 		}
 	}

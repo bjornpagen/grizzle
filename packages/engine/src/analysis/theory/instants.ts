@@ -52,6 +52,7 @@ import {
 	type Instants,
 	type PlaceHead,
 	type PlaceOrder,
+	type PlaceReference,
 	sameClockStamp
 } from "#compiler/ir/instant.ts"
 import {
@@ -80,11 +81,13 @@ const instantKey = (relation: string, field: string): string => `${relation}\u00
 const isInstant = (field: LawField): boolean => field.writing.kind === "instant"
 
 /**
- * Every containment of `laws` that carries an instant field of an ordinary relation, read from every row of its
- * relation, term for term into an instant field of an ordinary relation, by the carried field (instantKey).
+ * Every containment of `laws` that carries a field of an ordinary relation that `carries` holds of, read from every row
+ * of its relation, term for term into such a field of an ordinary relation, by the carried field (instantKey): an
+ * instant into an instant, or a place into a place.
  */
 const carriersOf = (
-	laws: ReadonlyArray<TheoryLaw>
+	laws: ReadonlyArray<TheoryLaw>,
+	carries: (field: LawField) => boolean
 ): ReadonlyMap<string, NonEmptyReadonlyArray<Carrier>> => {
 	const out = new Map<string, Array<Carrier>>()
 	for (const law of laws) {
@@ -109,8 +112,8 @@ const carriersOf = (
 			if (
 				p.from.kind !== "field" ||
 				p.to.kind !== "field" ||
-				!isInstant(p.from.column) ||
-				!isInstant(p.to.column)
+				!carries(p.from.column) ||
+				!carries(p.to.column)
 			) {
 				continue
 			}
@@ -137,7 +140,7 @@ export const instantRoles = (
 	laws: ReadonlyArray<TheoryLaw>,
 	units: ReadonlyMap<string, UnitMember>
 ): Result.Result<Instants, CompileError> => {
-	const carriers = carriersOf(laws)
+	const carriers = carriersOf(laws, isInstant)
 	const ordinary = Object.values(relations)
 		.flatMap((r): ReadonlyArray<RelationInfo> => (r.kind === "relation" ? [r] : []))
 		.toSorted((a, b) => compareStrings(a.name, b.name))
@@ -289,9 +292,13 @@ export const instantRoles = (
 			roles.set(r.name, own)
 		}
 	}
+	const placeCarriers = carriersOf(laws, isPlace)
 	const places = new Map<StoredRelationName, PlaceHead>()
 	for (const r of ordinary) {
 		for (const field of r.fields) {
+			if (placeCarriers.has(instantKey(r.name, field.name))) {
+				continue
+			}
 			const placed = placeOf(r, field)
 			if (placed === undefined) {
 				continue
@@ -302,7 +309,74 @@ export const instantRoles = (
 			places.set(r.name, placed.value)
 		}
 	}
-	return Result.ok({ roles, places })
+	const placeReferences = new Map<StoredRelationName, Map<string, PlaceReference>>()
+	for (const r of ordinary) {
+		for (const field of r.fields) {
+			const carried = placeCarriers.get(instantKey(r.name, field.name))
+			if (carried === undefined) {
+				continue
+			}
+			const reference = placeReferenceOf(carried, places, r, field)
+			if (!reference.ok) {
+				return reference
+			}
+			placeReferences.getOrInsertComputed(r.name, () => new Map()).set(field.name, reference.value)
+		}
+	}
+	return Result.ok({ roles, places, placeReferences })
+}
+
+/** Whether a field is written as a place (ir/law.ts FieldWriting place): its relation's place, or a place reference. */
+const isPlace = (field: LawField): boolean => field.writing.kind === "place"
+
+/**
+ * The place reference `field` of `r` is, carried by `carried` (ir/instant.ts PlaceReference): the one place every
+ * carrier reaches, a relation's own place (`places`), at the fields of `r` each pairs with its group, every carrier at
+ * the same fields. Refused as PlaceRefused `unreached` where one reaches no place, or pairs some field of its group with
+ * none of `r`'s, or two reach two places or pair them with other fields.
+ */
+const placeReferenceOf = (
+	carried: NonEmptyReadonlyArray<Carrier>,
+	places: ReadonlyMap<StoredRelationName, PlaceHead>,
+	r: RelationInfo,
+	field: LawField
+): Result.Result<PlaceReference, CompileError> => {
+	const through = carried.map((c) => {
+		const place = places.get(c.target)
+		if (place === undefined || place.field.name !== c.field) {
+			return undefined
+		}
+		const child = place.child.flatMap((f) => {
+			const paired = c.pairs.get(f.name)
+			return paired === undefined ? [] : [paired]
+		})
+		return isNonEmpty(child) && child.length === place.child.length ? { place, child } : undefined
+	})
+	const [first, ...rest] = through
+	if (
+		first === undefined ||
+		!rest.every(
+			(t) =>
+				t !== undefined &&
+				t.place.relation === first.place.relation &&
+				t.child.every((f, i) => first.child[i]?.name === f.name)
+		)
+	) {
+		return Result.err(
+			CompileError.make({
+				_tag: "PlaceRefused",
+				at: r.loc,
+				relation: r.name,
+				field: field.name,
+				rule: { kind: "unreached" }
+			})
+		)
+	}
+	return Result.ok({
+		laws: mapNonEmpty(carried, (c) => c.law),
+		place: first.place,
+		child: first.child
+	})
 }
 
 /**
