@@ -55,8 +55,9 @@ const regionUnder = (cx: RewriteCx, input: Cell): Cell | undefined => {
 /**
  * The pattern filter at `cell` read apart (Apart), where its match reads the region's own sources alone: every variable
  * its pattern conjuncts read is bound by an occurrence of the region, the occurrences binding them (`own`) are fewer
- * than the region's, read nothing of it (their sources uncorrelated, their constants reading no column), and bind no
- * variable the region correlates with an outer row. None otherwise.
+ * than the region's, one of them binds every pattern column the match reads (the list) and the list's rows drive every
+ * other (drivenBy), they read nothing of the region (their sources uncorrelated, their constants reading no column),
+ * and bind no variable the region correlates with an outer row. None otherwise.
  */
 const apartAt = (cx: RewriteCx, cell: Cell): Apart | undefined => {
 	const node = cell.current
@@ -81,9 +82,14 @@ const apartAt = (cx: RewriteCx, cell: Cell): Apart | undefined => {
 		return undefined
 	}
 	const own = shape.occurrences.filter((o) => o.bindings.some((b) => read.has(b.var.name)))
+	const matched = new Set(patternColumnsOf(patterns, input.id))
+	const [list, ...others] = own.filter((o) => o.bindings.some((b) => matched.has(b.var.name)))
 	const bound = new Set(own.flatMap((o) => o.bindings.map((b) => b.var.name)))
 	const correlated = new Set(shape.correlated.map((c) => c.var.id))
-	return own.length < shape.occurrences.length &&
+	return list !== undefined &&
+		others.length === 0 &&
+		drivenBy(list, own).length + 1 === own.length &&
+		own.length < shape.occurrences.length &&
 		[...read].every((name) => bound.has(name)) &&
 		own.every(
 			(o) =>
@@ -101,6 +107,33 @@ const apartAt = (cx: RewriteCx, cell: Cell): Apart | undefined => {
 				own
 			}
 		: undefined
+}
+
+/**
+ * The occurrences of `own` the list's rows drive: those that share a variable with the list (the one occurrence that
+ * binds the pattern columns the match reads), and with those, each reached from the list's row through variables bound
+ * in `own` alone. An occurrence the match reads that no such chain reaches is bound to its values by the region's
+ * other sources (a version's bytes at the key's version, reached through the key's version row): read apart with the
+ * list, it is read whole, every row of its source against every row of the list, so a filter whose match reads one is
+ * read as it stands, at its region's rows.
+ */
+const drivenBy = (list: Occurrence, own: ReadonlyArray<Occurrence>): ReadonlyArray<Occurrence> => {
+	const reached = new Set(list.bindings.map((b) => b.var.id))
+	const driven = new Set<Occurrence>()
+	for (let grew = true; grew;) {
+		grew = false
+		for (const o of own) {
+			if (o === list || driven.has(o) || !o.bindings.some((b) => reached.has(b.var.id))) {
+				continue
+			}
+			driven.add(o)
+			for (const b of o.bindings) {
+				reached.add(b.var.id)
+			}
+			grew = true
+		}
+	}
+	return own.filter((o) => driven.has(o))
 }
 
 /**

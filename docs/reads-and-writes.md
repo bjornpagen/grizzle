@@ -294,8 +294,10 @@ The clause's number keeps `orgId~a AND orgId~b` two clauses where their key alon
   its patterns, driving a LATERAL subquery with an OFFSET, which PostgreSQL neither pulls up nor reorders, over the rows
   it meets, the rows, the list and the numbers of the rows some pattern meets each held once (WITH ... MATERIALIZED);
   a match in a join's filter is read on the joined rows in the order of their patterns, behind an OFFSET, the match
-  above the sort, over the sources the match reads alone: a source it reads nothing of, a key's live row, is joined
-  to the matched rows after the match, so only a match probes it.
+  above the sort, over the list and the sources its rows drive alone (each reached from a list row through shared
+  variables): a source the match reads nothing of, a key's live row, is joined to the matched rows after the match, so
+  only a match probes it, and a source the match reads that a key drives instead, a version's raw bytes reached
+  through the key's version row, stays in the key's chain, read at each key, never whole against the list.
 - **Read per key, a list is tested at the key, and past 32 patterns each test compiles again.** A test read at each key
   of a page, of an arm of an OR or of an `r.not` or `r.exists` read per row is lowered at that key, the key's own
   column tested against the list's rows there, never a set of the stored rows derived whole and scanned per key: a
