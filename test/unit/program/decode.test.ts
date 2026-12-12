@@ -390,15 +390,18 @@ export const theInsertOfRowsDecodeAdmittedIsTheInsertOfTheSameRowsUndecodedRefus
 		]
 	})
 
-/** The calls a read of a fact is counted by (scalar/values/identity.ts readFact). */
+/**
+ * The calls a read of a fact is counted by: scalar/values/identity.ts readFactInto, the one read every fact's admission
+ * makes, a relation input's columns' (codec/facts.ts) directly and a record's through readFact.
+ */
 const readSites = Object.freeze({
-	reads: { file: "packages/engine/src/scalar/values/identity.ts", name: "readFact" }
+	reads: { file: "packages/engine/src/scalar/values/identity.ts", name: "readFactInto" }
 })
 
 /**
  * Decode and the insert of what it admitted read each row once in all: over drawn rows of every top-level relation, a
  * flat one and two nested, each admitted, decoding every relation's rows and then binding their insert reads exactly as
- * many facts as binding the insert of a copy of them alone (scalar/values/identity.ts readFact, read off V8's call
+ * many facts as binding the insert of a copy of them alone (scalar/values/identity.ts readFactInto, read off V8's call
  * counts, kernel/calls.ts callCounts), and decode alone reads some.
  */
 export const decodeAndTheInsertOfWhatItAdmittedReadEachRowOnceInAll = property.explore(doubledGen, {
