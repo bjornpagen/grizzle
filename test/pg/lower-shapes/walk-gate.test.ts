@@ -4,10 +4,13 @@
  * B = ⌈√(r · N)⌉ of its rows, each tested at its key, where those rows fill the window; else the keys the first
  * equality's range holds, sorted. MasteryTrack's D-S3 (`metadata.subject='Language' AND grade='5'`, 3,758 of 4.69M
  * items, 0.08%) ran over 110 s at grizzle 22ffa2b2 through the general walk, which visited most items, a probe each;
- * its driven member sorted the dense Math filter's 564,663 keys. The gate's plan is exact with no advice: one call
- * reads the walk's budget once, then exactly one arm.
+ * its driven member sorted the dense Math filter's 564,663 keys. A range of the walk's own instant beside a walk in
+ * identifier order gates alike (qti-pie's filterUpdatedIn*, c9: a 48 h range of 1.5% of the items reads 192k keys of
+ * the walk before its first page fills, past B ≈ 68.5k, so its range answers; a 288 h one of 9.8% fills from 26k). The
+ * gate's plan is exact with no advice: one call reads the walk's budget once, then exactly one arm.
  *
- * On PostgreSQL 19, 2,000 keys, a dense filter (every second key) and a sparse one (one in two hundred, ≪ 1/B), every
+ * On PostgreSQL 19, 2,000 keys, two filters (two equalities of facts, newest first; a range of the instant, by id), each
+ * dense (every second key) and sparse (one in two hundred, ≪ 1/B), every
  * table in each pg_class state (test/support/advice.ts PgClassState): never vacuumed and counted empty give B = 0, so
  * the walk reads nothing and the driven arm answers; analyzed gives the derived B; large (a million counted) gives B
  * past every key, the whole walk. Its plan is read with no advice in force. The walk's own plan is the page walk's,
@@ -37,14 +40,20 @@ import { Substrate } from "#test/support/substrate/substrate.ts"
 /**
  * A gated page answers the filter's window and count exactly and reads the walk's budget, then one arm.
  *
- * Its budget is the runner's: an exhaustive property over its twenty cases.
+ * Its budget is the runner's: an exhaustive property over its forty cases.
  */
 export const aGatedPageReadsTheLeastOfTheWalkAndItsEquality = property.exhaust(finite(gatedGen), {
 	needs: { stored: Substrate.rolledBack(walkGateTemplate) },
 	situations: [
 		...Arr.flatMap(
 			pgClassStates,
-			(s) => [`dense with every table ${s}`, `sparse with every table ${s}`] as const
+			(s) =>
+				[
+					`equalities, dense, with every table ${s}`,
+					`equalities, sparse, with every table ${s}`,
+					`range, dense, with every table ${s}`,
+					`range, sparse, with every table ${s}`
+				] as const
 		),
 		"the walk filled the window",
 		"the walk fell short"
@@ -57,7 +66,7 @@ export const aGatedPageReadsTheLeastOfTheWalkAndItsEquality = property.exhaust(f
 		kind: "universal",
 		name: "the filter's window and count; the walk at most B rows; exactly one arm reads rows; the count never walks"
 	},
-	box: "2,000 keys, a dense and a sparse filter of two equalities, windows at positions 0 and 6, in each pg_class state: MasteryTrack's D-S3 over Timeback items (qti-pie filterMetadata*, >110 s through the general walk at grizzle 22ffa2b2)",
+	box: "2,000 keys, a dense and a sparse filter of two equalities and of a range, windows at positions 0 and 6, in each pg_class state: MasteryTrack's D-S3 over Timeback items (qti-pie filterMetadata*, >110 s through the general walk at grizzle 22ffa2b2) and qti-pie's filterUpdatedIn* (c9)",
 	kept: [],
 	kills: [
 		{
@@ -66,6 +75,12 @@ export const aGatedPageReadsTheLeastOfTheWalkAndItsEquality = property.exhaust(f
 				"\tconst gated = walks.find(({ o, walk }) => drives(spine, o, classOf, walk, filterFixed))\n",
 			replacement: "\tconst gated = walks.find(() => false)\n",
 			why: "No page is gated: the window reads D as it stands, its driven equality sorted whole however dense the filter, and no walk stops at its first rows."
+		},
+		{
+			file: "packages/engine/src/lower/shapes/page/driver.ts",
+			original: "\t\tranged ||\n",
+			replacement: "",
+			why: "A range of the walk's own relation drives nothing: the range's page reads its range whole and sorts it however wide, and no walk stops at its first rows."
 		},
 		{
 			file: "packages/engine/src/lower/shapes/page/compile.ts",

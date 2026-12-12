@@ -917,8 +917,9 @@ const walkAt = (
  * filter's fixing of its class; or an existence test D passes through whose condition pairs one of those columns, its
  * right side a value set (`testedValues`) that a fixing or a constant of its own holds at such a value (a match whose
  * relation's columns D reads none of, which the existence pass leaves a test). A guard, a context or a permission read at
- * a constant, reads no row's key, and drives nothing. Where such a fact stands, D as it stands reads that equality's rows,
- * so the gate's other arm is no walk too; where none does, D as it stands is the walk, which a gate would read twice.
+ * a constant, reads no row's key, and drives nothing. Or a range of the walk's own relation outside its order
+ * (`ranged`). Where such a fact or range stands, D as it stands reads its rows, so the gate's other arm is no walk too;
+ * where none does, D as it stands is the walk, which a gate would read twice.
  */
 const drives = (
 	spine: Spine,
@@ -957,8 +958,19 @@ const drives = (
 				))
 		)
 	})
+	/**
+	 * A comparison of a column of the walk's relation to a statement value, a column its order does not read: a range
+	 * of an index of that column D as it stands reads (Timeback's filterUpdatedIn*, `updated_at` within [from, before)
+	 * beside the walk in identifier order), which the walk, testing it at each key, reads only as its first rows hold.
+	 */
+	const ranged = spine.ranges.some((r) => {
+		const k = classOfColumn(region, classOf, r.column)
+		const column = k === undefined ? undefined : walk.columnOf.get(k)
+		return column !== undefined && !walk.ordered.some((c) => c.column === column)
+	})
 	return (
 		tested ||
+		ranged ||
 		region.occurrences.some(
 			(x) =>
 				x !== o &&
