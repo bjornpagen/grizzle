@@ -671,9 +671,10 @@ const constraintOf = (name: string | undefined): ReportedConstraint =>
 
 /**
  * A session whose flights note their first refused query into `log`, by the program statement it was, and, with a
- * probe, run it in front of the COMMIT of the attempt's own transaction, which follows alone the flight that carries
- * the program's statements, once every one answered and none refused (adapter/wire/batch.ts runCommitting): the probe
- * runs, then COMMIT, or ROLLBACK where the probe was refused, its answer COMMIT's. The session's stand-up of the write
+ * probe, run it in front of the COMMIT of the attempt's own transaction, which rides the flight that carries the
+ * program's statements as its last query (adapter/wire/batch.ts runEntered): the flight is sent without it, and once
+ * every statement answered with its result the probe runs, then COMMIT, or ROLLBACK where the probe was refused, its
+ * answer COMMIT's at the COMMIT's place in the flight; a flight a statement of which was refused commits unprobed. The session's stand-up of the write
  * (adapter/apply/stand-up.ts), a transaction of its own that carries none of the program's statements, runs as it is.
  */
 const observedSession = <S extends Session>(
@@ -705,8 +706,6 @@ const observedSession = <S extends Session>(
 					}
 		)
 	}
-	/** Whether the flight before carried a statement of the program: the attempt's statements, whose COMMIT follows alone. */
-	let programSent = false
 	const send: Session["send"] = (pipeline, onAnswer, onEnd, onCut, onNotice) => {
 		if (beforeCommit.kind === "beforeFlight") {
 			const sent = Arr.flatMap(pipeline, (query): ReadonlyArray<SentProgramStatement> =>
@@ -730,29 +729,29 @@ const observedSession = <S extends Session>(
 			)
 			return
 		}
-		const [commit] = pipeline
-		const commitsAlone =
-			pipeline.length === 1 &&
-			commit?._tag === "control" &&
-			commit.control.kind === "end" &&
-			commit.control.end === "COMMIT"
-		const probing = programSent && commitsAlone
-		programSent = Arr.some(
-			pipeline,
-			(query) => query._tag !== "control" && attribute(query).kind === "label"
-		)
-		if (beforeCommit.kind === "none" || !probing) {
-			return session.send(
-				pipeline,
-				(index, answer) => {
-					note(pipeline[index], answer)
-					onAnswer(index, answer)
-				},
-				onEnd,
-				onCut,
-				onNotice
-			)
+		const noted = (index: number, answer: Answer): void => {
+			note(pipeline[index], answer)
+			onAnswer(index, answer)
 		}
+		/**
+		 * The attempt's COMMIT, which rides the flight of the program's statements (adapter/wire/batch.ts runEntered),
+		 * held back where a probe runs before it: the flight's last query, after a statement of the program.
+		 */
+		const commit = pipeline.at(-1)
+		const head = pipeline.slice(0, -1)
+		if (
+			beforeCommit.kind === "none" ||
+			!(
+				commit?._tag === "control" &&
+				commit.control.kind === "end" &&
+				commit.control.end === "COMMIT"
+			) ||
+			!Arr.some(head, (query) => query._tag !== "control" && attribute(query).kind === "label")
+		) {
+			return session.send(pipeline, noted, onEnd, onCut, onNotice)
+		}
+		const probe = beforeCommit.run
+		const at = head.length
 		const ending = (end: "COMMIT" | "ROLLBACK", failure: ServerError | undefined) =>
 			session.send(
 				[{ _tag: "control", control: { kind: "end", end } }],
@@ -760,24 +759,41 @@ const observedSession = <S extends Session>(
 					const reported: Answer =
 						failure === undefined ? answer : { _tag: "refused", error: failure }
 					note(commit, reported)
-					onAnswer(0, reported)
+					onAnswer(at, reported)
 				},
 				onEnd,
 				onCut,
-				onNotice
+				(...[, message]) => onNotice(at, message)
 			)
-		beforeCommit.run(probeSession(session)).pipe(
-			Effect.match({
-				onSuccess: () => ending("COMMIT", undefined),
-				onFailure: (failure) => {
-					if (failure._tag === "ServerError") {
-						return ending("ROLLBACK", failure)
-					}
-					onAnswer(0, { _tag: "failed" })
-					onEnd()
+		/** Whether a statement of the flight was answered other than by its result: its transaction then commits nothing. */
+		let unanswered = false
+		session.send(
+			head,
+			(index, answer) => {
+				unanswered ||= answer._tag !== "result"
+				noted(index, answer)
+			},
+			() => {
+				if (unanswered) {
+					ending("COMMIT", undefined)
+					return
 				}
-			}),
-			Effect.runFork
+				probe(probeSession(session)).pipe(
+					Effect.match({
+						onSuccess: () => ending("COMMIT", undefined),
+						onFailure: (failure) => {
+							if (failure._tag === "ServerError") {
+								return ending("ROLLBACK", failure)
+							}
+							onAnswer(at, { _tag: "failed" })
+							onEnd()
+						}
+					}),
+					Effect.runFork
+				)
+			},
+			onCut,
+			onNotice
 		)
 	}
 	return { ...session, send }

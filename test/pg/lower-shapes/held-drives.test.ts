@@ -69,6 +69,12 @@ export const aHeldSetsRowsDriveEveryStoredReadTheyBindOnAKey = property.exhaust(
 	kept: [],
 	kills: [
 		{
+			file: "bench/write/support/writes.ts",
+			original: '\t\t\tbeforeCommit.kind === "none" ||\n',
+			replacement: "\t\t\ttrue ||\n",
+			why: "The probe waits for a COMMIT sent alone, which a write whose COMMIT rides its statements' flight (05f5fc74) never sends: the probe never runs, no relation's rows are read, and the case cannot judge the write."
+		},
+		{
 			file: "packages/engine/src/lower/optimize/cte-policy/index.ts",
 			original:
 				'export const heldSet = (node: RelNode): boolean =>\n\tnode.kind === "Closed" || node.kind === "SelfRef" || restrictedByValues(node)\n',
