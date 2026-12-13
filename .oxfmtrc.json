@@ -17,5 +17,11 @@
 		"newlinesBetween": false,
 		"partitionByNewline": true
 	},
-	"ignorePatterns": ["pnpm-lock.yaml", "*.md", "upstream/**", "vendor/**"]
+	"ignorePatterns": [
+		"pnpm-lock.yaml",
+		"*.md",
+		"upstream/**",
+		"vendor/**",
+		"compiler/**/test/golden/**"
+	]
 }
