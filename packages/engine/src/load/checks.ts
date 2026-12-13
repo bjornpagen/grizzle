@@ -1928,8 +1928,8 @@ const visibleTarget = (
 			canonicalKey(
 				o.target,
 				defined(
-					info.primary.fields.find((f) => f.column === o.target),
-					`${what}: the referenced column ${o.target}, a column of ${relation}'s primary key`
+					info.heading.find((f) => f.column === o.target),
+					`${what}: the referenced column ${o.target}, a column of ${relation}`
 				).type,
 				b.names.codes
 			)
