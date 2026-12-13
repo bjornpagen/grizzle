@@ -1,6 +1,7 @@
 /**
  * A write's change decides against jsonb's container bound one way on both paths (core/wire.ts derivedFit): every map
- * within it fits; a map past it with no document's own share past it is cut again; a document whose own share of a map
+ * within it fits; a map past it with no document's own share past it is cut again before the document its running sum
+ * in document order passes it at; a document whose own share of a map
  * passes it is refused, the least such document, at its greatest share. At the bound exactly a map fits.
  *
  * Oracle: the specification, L2's ruling on InputTooLarge `derived`.
@@ -39,7 +40,17 @@ const cases = {
 				{ document: 1, bytes: 1 }
 			]
 		],
-		fit: { kind: "recut" }
+		fit: { kind: "recut", at: 1 }
+	},
+	"a map out of document order": {
+		maps: [
+			[
+				{ document: 2, bytes: 10 },
+				{ document: 0, bytes: limit - 5 },
+				{ document: 1, bytes: 1 }
+			]
+		],
+		fit: { kind: "recut", at: 2 }
 	},
 	"a document past the bound alone": {
 		maps: [
@@ -64,6 +75,7 @@ const situations = [
 	"every map within the bound",
 	"a map at the bound exactly",
 	"a map past the bound by its documents together",
+	"a map out of document order",
 	"a document past the bound alone"
 ] as const satisfies ReadonlyArray<Situation>
 
@@ -93,9 +105,16 @@ export const aWritesChangeFitsIsCutAgainOrRefusesItsLeastDocumentPastJsonbsBound
 			},
 			{
 				file: "packages/engine/src/core/wire.ts",
-				original: '\t\t? { kind: "recut" }\n',
+				original:
+					'\t\t? { kind: "recut", at: passing.reduce((least, at) => Math.min(least, at)) }\n',
 				replacement: '\t\t? { kind: "fits" }\n',
 				why: "An apply whose map passes the bound let through: its map's build fails (54000) at the checks."
+			},
+			{
+				file: "packages/engine/src/core/wire.ts",
+				original: "\t\tfor (const d of map.toSorted((x, y) => x.document - y.document)) {\n",
+				replacement: "\t\tfor (const d of map) {\n",
+				why: "A map's running sum read out of document order: the apply cut at a document before the one its prefix passes the bound at."
 			},
 			{
 				file: "packages/engine/src/core/wire.ts",

@@ -1,4 +1,4 @@
-import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
+import { isNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import type * as Result from "@bjornpagen/grizzle-text/base/result"
 import { type EncodingFailure, maxAllocSize } from "#compiler/core/errors.ts"
 import { int4Max } from "#compiler/core/integers.ts"
@@ -105,12 +105,13 @@ export interface DerivedBytes {
 
 /**
  * What a write's change's maps decide (`derivedFit`): every map fits; or one passes its bound, though no document's
- * share of it does, so its apply is cut again into smaller ones (a load's packer); or one document's own share of a map
- * passes it, which no cut makes fit, refused as InputTooLarge `derived`.
+ * share of it does, so its apply is cut again before `at`, the least document at which a map's running sum in document
+ * order passes it (a load's runner retakes the documents before it); or one document's own share of a map passes it,
+ * which no cut makes fit, refused as InputTooLarge `derived`.
  */
 export type DerivedFit =
 	| { readonly kind: "fits" }
-	| { readonly kind: "recut" }
+	| { readonly kind: "recut"; readonly at: number }
 	| {
 			readonly kind: "refused"
 			readonly document: number
@@ -144,8 +145,20 @@ export const derivedFit = (maps: ReadonlyArray<ReadonlyArray<DerivedBytes>>): De
 			limit: derivedMapMaxBytes
 		}
 	}
-	return maps.some((map) => map.reduce((sum, d) => sum + d.bytes, 0) > derivedMapMaxBytes)
-		? { kind: "recut" }
+	/** The document at which `map`'s running sum in document order first passes the bound, one pass over it. */
+	const passedAt = (map: ReadonlyArray<DerivedBytes>): ReadonlyArray<number> => {
+		let sum = 0
+		for (const d of map.toSorted((x, y) => x.document - y.document)) {
+			sum += d.bytes
+			if (sum > derivedMapMaxBytes) {
+				return [d.document]
+			}
+		}
+		return []
+	}
+	const passing = maps.flatMap(passedAt)
+	return isNonEmpty(passing)
+		? { kind: "recut", at: passing.reduce((least, at) => Math.min(least, at)) }
 		: { kind: "fits" }
 }
 

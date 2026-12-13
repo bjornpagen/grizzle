@@ -50,10 +50,9 @@ import {
 import type { TheoryTable } from "#compiler/ir/law.ts"
 import { sessionTypeRef } from "#compiler/ir/physical.ts"
 import type { DeltaSide } from "#compiler/ir/rel.ts"
-import { baseOf } from "#compiler/ir/scalar.ts"
 import { evidenceCatalog, noViewEvidence } from "#compiler/laws/model/catalog.ts"
 import { type SetRefill, stageOrdinals, type Twin } from "#compiler/load/types.ts"
-import { canonicalKey, entryBytes, type Visible } from "#compiler/load/visible.ts"
+import { entryBytes, type Measured } from "#compiler/load/visible.ts"
 import type { DeltaRelation } from "#compiler/lower/conservative/types.ts"
 import { installedTexts } from "#compiler/physical/ddl/context.ts"
 import {
@@ -732,15 +731,9 @@ const refillAt = (
 	 *   SELECT p.load_document, p.load_side, sum(<entry bytes of p>) FROM <delta> AS p
 	 *     WHERE p.load_side IN ('added', 'removed') GROUP BY p.load_document, p.load_side
 	 */
-	const visible: Visible = {
-		kind: "refilled",
-		relation: u.relation,
-		table: create.name,
-		key: mapNonEmpty(stored.primary.fields, (f) =>
-			canonicalKey(u.relation, f.column, baseOf(f.type).carrier)
-		),
-		heading: mapNonEmpty(sessionColumns, (c) => ({ column: c.name, type: c.type })),
-		delta: deltaTable
+	const measuredChange: Measured = {
+		key: mapNonEmpty(stored.primary.fields, (f) => ({ column: f.column })),
+		heading: mapNonEmpty(sessionColumns, (c) => ({ column: c.name }))
 	}
 	const measured = "load_p"
 	const measure = select(
@@ -749,7 +742,7 @@ const refillAt = (
 				[
 					target(col(measured, documentColumn)),
 					target(col(measured, refillReturning.side)),
-					target(call("sum", [entryBytes(visible, measured)]))
+					target(call("sum", [entryBytes(measuredChange, measured)]))
 				],
 				[{ kind: "table", table: deltaTable, alias: measured }],
 				[

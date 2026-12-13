@@ -399,19 +399,27 @@ const entryOverheadBytes = 64
 /** A row object's bytes of each member past its key's and its value's text: its pair's two JEntries (`entryBytes`). */
 const memberOverheadBytes = 8
 
+/** A relation's change as its maps' measure reads it (`entryBytes`): its key's columns and its heading's. */
+export interface Measured {
+	readonly key: NonEmptyReadonlyArray<{ readonly column: string }>
+	readonly heading: NonEmptyReadonlyArray<{ readonly column: string }>
+}
+
 /**
- * The most bytes the row of `w`'s change read under `alias` takes in any map of its side (`sideMap`), whatever key
- * columns the map is keyed by: its whole key's text (the longest a map's key of it is), each column's name and its
+ * The most bytes the changed row of `m` read under `alias` takes in any map of its side (`sideMap`), whatever key
+ * columns the map is keyed by: its whole key's columns' jsonb text as each is (never shorter than its key text
+ * `keyText` writes: a byte string's `"\\x…"` against its hex, every other carrier's alike), each column's name and its
  * value's text, and a fixed overhead an entry and each member pay (`entryOverheadBytes`, `memberOverheadBytes`), jsonb
  * storing a string's bytes as they are and a member's key and value by two 4-byte JEntries (src/include/utils/jsonb.h):
  *
- *   octet_length(<key text>) + Σ (8 + octet_length('<c>') + octet_length(<alias>.<c>::text)) + 64
+ *   octet_length(jsonb_build_array(<alias>.<k>, …)::text) + Σ (8 + octet_length('<c>') + octet_length(<alias>.<c>::text)) + 64
  *
- * Summed over a side's rows it bounds each map of that side (core/wire.ts derivedFit), which a load's apply and a
- * served write measure their changes by alike.
+ * It reads no carrier, so a served write's upkeep measures a stored relation of any key by it (physical/ddl/rules.ts),
+ * and a load's apply its refill's delta (load/derive.ts): the one measure both paths decide by (core/wire.ts
+ * derivedFit). Summed over a side's rows it bounds each map of that side.
  */
-export const entryBytes = (w: Visible, alias: string): Expr =>
-	w.heading.reduce<Expr>(
+export const entryBytes = (m: Measured, alias: string): Expr =>
+	m.heading.reduce<Expr>(
 		(sum, c) =>
 			binary(
 				"+",
@@ -424,7 +432,18 @@ export const entryBytes = (w: Visible, alias: string): Expr =>
 			),
 		binary(
 			"+",
-			cast(call("octet_length", [keyText(w, (k) => col(alias, k))]), types.bigint),
+			cast(
+				call("octet_length", [
+					cast(
+						call(
+							"jsonb_build_array",
+							m.key.map((k) => col(alias, k.column))
+						),
+						types.text
+					)
+				]),
+				types.bigint
+			),
 			lit.int(entryOverheadBytes, types.bigint)
 		)
 	)

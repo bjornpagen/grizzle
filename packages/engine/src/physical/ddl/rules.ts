@@ -61,6 +61,7 @@ import type { TypeRef } from "#compiler/core/literal.ts"
 import type { SourceLoc } from "#compiler/core/loc.ts"
 import { compareNumbers, compareStrings } from "#compiler/core/order.ts"
 import { sqlstates } from "#compiler/core/sqlstate.ts"
+import { derivedMapMaxBytes } from "#compiler/core/wire.ts"
 import { noClock } from "#compiler/ir/clock.ts"
 import { operatorSchemaOf } from "#compiler/ir/compare.ts"
 import { servedQuery } from "#compiler/ir/derived.ts"
@@ -83,6 +84,7 @@ import type { Unit } from "#compiler/ir/unit.ts"
 import { evidenceCatalog, noViewEvidence } from "#compiler/laws/model/catalog.ts"
 import type { LawModel, RuleTable, RuleTrigger } from "#compiler/laws/model/model.ts"
 import { installedLaw } from "#compiler/laws/model/restate.ts"
+import { entryBytes, type Measured } from "#compiler/load/visible.ts"
 import { loweringEvidence, SharedAnalyses } from "#compiler/logical/annotate.ts"
 import { needsOf } from "#compiler/logical/needs.ts"
 import type { DeltaRelation } from "#compiler/lower/conservative/types.ts"
@@ -151,7 +153,8 @@ import {
 	statedSourceAlias,
 	type TransitionEvent,
 	type TriggerEvent,
-	type TriggerTwin
+	type TriggerTwin,
+	type Target
 } from "#compiler/sql/ast.ts"
 import {
 	judgeMarkerColumn,
@@ -800,41 +803,210 @@ type Removal =
 	  }
 
 /**
- * A removal's statement and the variable it fills: a dropped one's DELETE alone, and a kept one's rows aggregated into
- * its array, the empty array where it deletes none, `WITH <cte> AS (<delete>) SELECT coalesce(array_agg(<alias>.c1),
- * '{}') FROM <cte> AS <alias> INTO <into>`, so no array of the judge is NULL.
+ * A removal's statements and the variables they fill, each measured (`measuredWrite`, `derivedCounted`): a dropped
+ * one's DELETE, its rows' bytes summed; a kept one's rows aggregated into its array, the empty array where it deletes
+ * none, beside its rows' bytes, `WITH <cte> AS (<delete> RETURNING …, <S's columns>) SELECT coalesce(array_agg(<alias>.c1),
+ * '{}'), coalesce(sum(<entry bytes>), 0) FROM <cte> AS <alias> INTO <into>, __derived`, so no array of the judge is NULL.
  */
 const removing = (
+	d: DerivedMeasure,
 	r: Removal
-): { readonly declare: ReadonlyArray<PlDeclaration>; readonly statement: PlStatement } => {
+): {
+	readonly declare: ReadonlyArray<PlDeclaration>
+	readonly statements: ReadonlyArray<PlStatement>
+} => {
 	switch (r.kind) {
 		case "dropped":
-			return { declare: [], statement: { kind: "modify", statement: r.statement } }
+			return {
+				declare: [],
+				statements: measuredWrite(d, "removed", r.statement, "__derived_rows", "__derived_row")
+			}
 		case "kept":
 			return {
 				declare: [r.into],
-				statement: {
-					kind: "into",
-					statement: {
-						...select(
-							provedCore(
-								"oneRow",
-								[targetAs(rowsArray(col(r.alias, "c1"), r.into.type, { kind: "unordered" }), "c1")],
-								[cteRefAs(r.cte, r.alias)],
-								[]
-							)
-						),
-						with: {
-							kind: "ctes",
-							recursive: false,
-							ctes: [{ name: r.cte, materialized: "planner", query: r.statement }]
-						}
+				statements: [
+					{
+						kind: "into",
+						statement: {
+							...select(
+								provedCore(
+									"oneRow",
+									[
+										targetAs(
+											rowsArray(col(r.alias, "c1"), r.into.type, { kind: "unordered" }),
+											"c1"
+										),
+										targetAs(derivedSum(d, r.alias), "c2")
+									],
+									[cteRefAs(r.cte, r.alias)],
+									[]
+								)
+							),
+							with: {
+								kind: "ctes",
+								recursive: false,
+								ctes: [
+									{
+										name: r.cte,
+										materialized: "planner",
+										query: {
+											...r.statement,
+											returning: [...r.statement.returning, ...derivedReturning(d)]
+										}
+									}
+								]
+							}
+						},
+						into: [r.into.name, derivedVariables.bytes]
 					},
-					into: [r.into.name]
-				}
+					...derivedCounted(d, "removed")
+				]
 			}
 	}
 }
+
+/**
+ * What a served write's upkeep measures of a stored relation's change, the one measure a load decides its apply by
+ * (load/visible.ts entryBytes, core/wire.ts derivedFit): each statement of an upkeep part that deletes or inserts rows
+ * of S returns them, their bytes summed into `__derived` (`measuredWrite`), and added to the write's running total of
+ * that side of S (`derivedCounted`), a transaction-local setting each part's call adds to, so a side's rows the parts
+ * write in several statements and calls are measured as one map's.
+ */
+interface DerivedMeasure {
+	readonly measured: Measured
+	/** The installed table of S, which names its running totals' settings and its refusal. */
+	readonly table: ObjectName
+}
+
+/** The variables of a part that measures its writes (`measuredWrite`): one statement's bytes, and its side's total. */
+const derivedVariables = { bytes: "__derived", total: "__derived_total" } as const
+
+const derivedDeclarations = (): ReadonlyArray<PlDeclaration> => [
+	{ name: derivedVariables.bytes, type: types.bigint },
+	{ name: derivedVariables.total, type: types.bigint },
+	prefixDeclaration,
+	setDeclaration
+]
+
+/**
+ * The judge's setting holding the write's running total of `side` of S's change (`derivedCounted`), named as every
+ * setting of the judge's is (`settingName`), under the prefix the part's function reads as it runs (`callNode`),
+ * transaction-local, so each write starts at none.
+ */
+const derivedSetting = (d: DerivedMeasure, side: "added" | "removed"): Expr =>
+	prefixedName(`_derived_${side === "added" ? "a" : "r"}_${d.table.name}`)
+
+/**
+ * `__derived` added to the write's running total of `side` of S's change, refused where the total passes the bound a
+ * map of a load's holds (core/wire.ts derivedMapMaxBytes), with grizzle's own SQLSTATE and the total in its DETAIL,
+ * which the shell reads as InputTooLarge `derived` (adapter/outcomes): the one place a served write decides it.
+ *
+ *   __derived_total := coalesce(nullif(current_setting(<setting>, true), ''), '0')::int8 + __derived;
+ *   __derived_set := set_config(<setting>, __derived_total::text, true);
+ *   IF __derived_total > <bound> THEN RAISE … USING ERRCODE = '54Z01', DETAIL = __derived_total::text; END IF;
+ */
+const derivedCounted = (
+	d: DerivedMeasure,
+	side: "added" | "removed"
+): ReadonlyArray<PlStatement> => {
+	const setting = derivedSetting(d, side)
+	return [
+		{
+			kind: "assign",
+			target: derivedVariables.total,
+			value: binary(
+				"+",
+				cast(
+					firstNonNull([
+						{
+							kind: "nullif",
+							expr: call("current_setting", [setting, lit.bool(true)]),
+							absent: lit.text("", types.text)
+						},
+						lit.text("0", types.text)
+					]),
+					types.bigint
+				),
+				variable(derivedVariables.bytes)
+			)
+		},
+		{
+			kind: "assign",
+			target: settingVariables.set,
+			value: setTo(setting, cast(variable(derivedVariables.total), types.text))
+		},
+		{
+			kind: "if",
+			branches: [
+				{
+					condition: gt(
+						variable(derivedVariables.total),
+						lit.int(derivedMapMaxBytes, types.bigint)
+					),
+					body: [
+						{
+							kind: "raise",
+							message: "a write changes more of a stored relation than one map of its rows holds",
+							using: [
+								{ option: "ERRCODE", value: lit.text(sqlstates.grizzleDerivedBound, types.text) },
+								{ option: "SCHEMA", value: lit.text(d.table.schema, types.text) },
+								{ option: "TABLE", value: lit.text(d.table.name, types.text) },
+								{ option: "DETAIL", value: cast(variable(derivedVariables.total), types.text) }
+							]
+						}
+					]
+				}
+			],
+			else: []
+		}
+	]
+}
+
+/**
+ * The statement `dml`, a part's DELETE or INSERT of S's rows (no RETURNING of its own), run measuring its rows' bytes
+ * into `__derived`, then counted to `side` (`derivedCounted`):
+ *
+ *   WITH <cte> AS (<dml> RETURNING <S's columns>) SELECT coalesce(sum(<entry bytes of a>), 0)::int8 FROM <cte> AS a
+ *     INTO __derived;
+ */
+const measuredWrite = (
+	d: DerivedMeasure,
+	side: "added" | "removed",
+	dml: Delete | Insert,
+	cte: string,
+	alias: string
+): ReadonlyArray<PlStatement> => [
+	{
+		kind: "into",
+		statement: {
+			...select(
+				provedCore("oneRow", [targetAs(derivedSum(d, alias), "c1")], [cteRefAs(cte, alias)], [])
+			),
+			with: {
+				kind: "ctes",
+				recursive: false,
+				ctes: [
+					{ name: cte, materialized: "planner", query: { ...dml, returning: derivedReturning(d) } }
+				]
+			}
+		},
+		into: [derivedVariables.bytes]
+	},
+	...derivedCounted(d, side)
+]
+
+/** Each of S's columns, bare, a measured statement's RETURNING (`measuredWrite`). */
+const derivedReturning = (d: DerivedMeasure): ReadonlyArray<Target> =>
+	d.measured.heading.map((c) =>
+		targetAs({ kind: "column", table: undefined, column: c.column }, c.column)
+	)
+
+/** The bytes of the rows `alias` reads, 0 where none: `coalesce(sum(<entry bytes>), 0)::int8`. */
+const derivedSum = (d: DerivedMeasure, alias: string): Expr =>
+	cast(
+		firstNonNull([call("sum", [entryBytes(d.measured, alias)]), lit.int(0, types.bigint)]),
+		types.bigint
+	)
 
 /** The deltas a block's calls read (`Judged`), each once, in their order (deltas.ts Delta `order`). */
 const readsOf = (j: Judged): NonEmptyReadonlyArray<RuleDelta> => {
@@ -1739,6 +1911,14 @@ export const addRules = (
 			kind: "enforcement",
 			of: kept.name
 		} as const satisfies Requester["justification"]
+		/** S as its upkeep measures the rows it changes (DerivedMeasure): its key's and its heading's columns. */
+		const derivedMeasure: DerivedMeasure = {
+			measured: {
+				key: mapNonEmpty(kept.primary.fields, (f) => ({ column: columnOf(f.name) })),
+				heading: mapNonEmpty(kept.heading, (f) => ({ column: columnOf(f.name) }))
+			},
+			table
+		}
 		/** The generated column a derived table of `n` columns names its i-th, c<i+1>. */
 		const columnsAt = (n: number): ReadonlyArray<string> =>
 			Array.from({ length: n }, (_, i) => `c${i + 1}`)
@@ -2042,17 +2222,19 @@ export const addRules = (
 			statements: PartStatements,
 			runs: CallRuns
 		): ReadonlyArray<JudgedCall> => {
-			const removed = statements.removals.map(removing)
+			const removed = statements.removals.map((r) => removing(derivedMeasure, r))
 			const body = [
-				...removed.map((r) => r.statement),
-				...statements.additions.map((statement): PlStatement => ({ kind: "modify", statement }))
+				...removed.flatMap((r) => r.statements),
+				...statements.additions.flatMap((statement) =>
+					measuredWrite(derivedMeasure, "added", statement, "__derived_rows", "__derived_row")
+				)
 			]
 			if (!isNonEmpty(body)) {
 				return []
 			}
 			const asked: Asked = {
 				by: statements.by,
-				body: { declare: removed.flatMap((r) => r.declare), body }
+				body: { declare: [...removed.flatMap((r) => r.declare), ...derivedDeclarations()], body }
 			}
 			const what = `the ${part} part of the upkeep of stored relation ${u.relation}`
 			const [first, ...rest] = [
@@ -3069,7 +3251,9 @@ export const addRules = (
 			volatility: "VOLATILE",
 			parallel: "UNSAFE",
 			security: "DEFINER",
-			body: judged.body
+			body: judged.body.declare.some((d) => d.name === settingVariables.prefix)
+				? { declare: judged.body.declare, body: [prefixRead(settings), ...judged.body.body] }
+				: judged.body
 		}
 		const ddl: readonly [PlFunction, Revoke] = [
 			running,
@@ -4374,7 +4558,10 @@ const prefixRead = (settings: JudgeSettings): PlStatement => ({
  * (`prefixRead`). Every expression that names one is a simple expression of PL/pgSQL, an assignment or an IF's condition,
  * which it plans generically, never with a variable's value, so no plan holds a setting's name.
  */
-const settingName = (_settings: JudgeSettings, suffix: string): Expr =>
+const settingName = (_settings: JudgeSettings, suffix: string): Expr => prefixedName(suffix)
+
+/** `__prefix || '<suffix>'`: a setting of the judge's by its suffix (`settingName`). */
+const prefixedName = (suffix: string): Expr =>
 	binary("||", variable(settingVariables.prefix), lit.text(suffix, types.text))
 
 /**
