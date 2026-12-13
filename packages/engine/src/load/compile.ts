@@ -57,12 +57,14 @@ import type { InstallBuilder } from "#compiler/physical/ddl/context.ts"
 import type { InstalledLogin } from "#compiler/physical/ddl/roles.ts"
 import { foundingTableOf } from "#compiler/physical/ddl/seal.ts"
 import { tableKeyRef } from "#compiler/physical/indexes/engine.ts"
+import type { ScalarType } from "#compiler/ir/scalar.ts"
 import { transactionAdvice } from "#compiler/sql/advice.ts"
 import {
 	type AddedTable,
 	type Delete,
 	type Dml,
 	type EmittedText,
+	type Expr,
 	isSetQuery,
 	type NameKey,
 	type ObjectName,
@@ -98,7 +100,7 @@ import { emitStaged, emitText, type Emitting } from "#compiler/sql/emit.ts"
 import type { IndexRef, PlanResolver } from "#compiler/sql/index-ref.ts"
 import { AdviceScope, emptyNameMap, type NameMap } from "#compiler/sql/naming.ts"
 import { planRequests, type ReadPlan } from "#compiler/sql/plan.ts"
-import { printObjectName } from "#compiler/sql/print.ts"
+import { printObjectName, printType } from "#compiler/sql/print.ts"
 import { ReachOf } from "#compiler/sql/reach.ts"
 import type { AccessIndexRequest } from "#compiler/sql/requests.ts"
 import { type Variants, variantsMap, variantsTraverse } from "#compiler/served/variants.ts"
@@ -150,6 +152,15 @@ export interface LoadProgram {
 }
 
 /** A statement of a load bound over the installation: its text, its placeholders' types and its plan. */
+/**
+ * How one unit's key reads a stage's rows (LoadStage `cutKeys`): the unit, and the index among the stage's columns of
+ * each field of its key, in the key's order, which a runner reads a document's keys of the unit by.
+ */
+export interface CutKeyRead {
+	readonly unit: string
+	readonly columns: NonEmptyReadonlyArray<number>
+}
+
 export interface LoadStatementText {
 	readonly text: EmittedText
 	readonly types: PlaceholderTypes
@@ -177,6 +188,8 @@ export interface CompiledLoadForm {
 		readonly stage: string
 		readonly input: string
 		readonly copy: StageCopy
+		/** How the cut's keys read the stage's rows (`cutKeysOf`). */
+		readonly cutKeys: ReadonlyArray<CutKeyRead>
 	}>
 	readonly tables: ReadonlyArray<AddedTable>
 	readonly guards: ReadonlyArray<LoadCheckText>
@@ -361,6 +374,92 @@ const cutUnits = (
 	})
 
 /**
+ * One arm of a load's cut (`cutOf`, `cutKeysOf`): an insert reading its stage `stage` and a unit (`unit`) its relation is a
+ * member of but a sealed one (`cutUnits`), each field of the unit's key with its type and its value over the stage's
+ * row, by the insert's row lineage (load/types.ts RowLineage).
+ */
+interface CutArm {
+	readonly stage: ObjectName
+	readonly unit: string
+	readonly fields: NonEmptyReadonlyArray<{ readonly field: string; readonly type: ScalarType; readonly value: Expr }>
+}
+
+/** Every arm of the cut of `inserts` over the installation of builder `b` (CutArm): the one source of its keys. */
+const cutArmsOf = (b: InstallBuilder, inserts: ReadonlyArray<LoadInsert>): ReadonlyArray<CutArm> =>
+	inserts.flatMap((insert) => {
+		const laws = defined(
+			b.model.relations.get(insert.relation),
+			`the laws of ${insert.relation}, a relation a load inserts into`
+		)
+		return cutUnits(b, insert.relation).map(({ unit, member }): CutArm => ({
+			stage: insert.lineage.stage,
+			unit: unit.name,
+			fields: mapNonEmpty(member.fields, (name) => {
+				const field = defined(
+					laws.relation.fields.find((f) => f.name === name),
+					`the field ${insert.relation}.${name} of unit ${unit.name}'s key`
+				)
+				return {
+					field: name,
+					type: field.type,
+					value: defined(
+						insert.lineage.key.find((k) => k.column === field.column),
+						`the lineage of ${insert.relation}.${name}, a key field of unit ${unit.name}`
+					).value
+				}
+			})
+		}))
+	})
+
+/**
+ * How the cut's keys read each stage's rows (LoadStage `cutKeys`), by the stage's name: each arm of the cut reading it
+ * (`cutArmsOf`, the one source the cut's statement prints its keys from), the unit and the stage column each field of
+ * the unit's key is, so a runner compares a document's keys of a unit, from whichever stage, as their encoded bytes. A
+ * field whose value is no stage column (a value computed of the row) is an internal compiler error, as is one field of
+ * a unit read from stage columns of two types, whose bytes differ for one key.
+ */
+const cutKeysOf = (
+	b: InstallBuilder,
+	inserts: ReadonlyArray<LoadInsert>,
+	stages: ReadonlyArray<LoadStage>
+): ReadonlyMap<string, ReadonlyArray<CutKeyRead>> => {
+	const peeled = (e: Expr): Expr => (e.kind === "cast" || e.kind === "collate" ? peeled(e.expr) : e)
+	const typed = new Map<string, string>()
+	const keys = new Map<string, Array<CutKeyRead>>()
+	for (const arm of cutArmsOf(b, inserts)) {
+		const stage = defined(
+			stages.find((s) => s.table.name === arm.stage.name),
+			`the stage ${arm.stage.name} of a cut's arm`
+		)
+		const columns = mapNonEmpty(arm.fields, (f, at) => {
+			const value = peeled(f.value)
+			const column =
+				value.kind === "column" && value.table === lineageAlias
+					? stage.columns.findIndex((c) => c.name === value.column)
+					: -1
+			const read = stage.columns[column]
+			if (read === undefined) {
+				return defect(
+					`the key field ${f.field} of unit ${arm.unit}, which a load's cut reads from stage ${stage.table.name}, is no stage column, so no runner compares its documents' keys by it`
+				)
+			}
+			const type = printType(read.type)
+			const held = typed.getOrInsertComputed(`${arm.unit}\n${String(at)}`, () => type)
+			return held === type
+				? column
+				: defect(
+						`the key field ${f.field} of unit ${arm.unit} is read from stage columns of two types, ${held} and ${type}, whose bytes differ for one key`
+					)
+		})
+		const own = keys.getOrInsertComputed(stage.table.name, () => [])
+		if (!own.some((k) => k.unit === arm.unit && k.columns.every((c, i) => c === columns[i]))) {
+			own.push({ unit: arm.unit, columns })
+		}
+	}
+	return keys
+}
+
+/**
  * The cut of a load's inserts `inserts` over the installation of builder `b` (CompiledLoadForm `cut`): for each insert
  * and each unit its relation is a member of but a sealed one, the lock id (write/borrow/apply.ts rowUnitLockId) of each
  * row its stage states, by the insert's row lineage (load/types.ts RowLineage), as every borrow of that key names it;
@@ -376,46 +475,25 @@ const cutOf = (
 	inserts: ReadonlyArray<LoadInsert>,
 	stages: ReadonlyArray<ObjectName>
 ): { readonly kind: "none" } | { readonly kind: "query"; readonly query: Select } => {
-	const arms = inserts.flatMap((insert) => {
-		const laws = defined(
-			b.model.relations.get(insert.relation),
-			`the laws of ${insert.relation}, a relation a load inserts into`
+	const arms = cutArmsOf(b, inserts).map((arm) =>
+		core(
+			[
+				targetAs(col(lineageAlias, stageOrdinals.document), "d"),
+				targetAs(
+					rowUnitLockId(
+						b.order,
+						b.names.codes,
+						arm.unit,
+						arm.fields,
+						(name) => defined(arm.fields.find((f) => f.field === name), `the key field ${name}`).value
+					),
+					"id"
+				)
+			],
+			[{ kind: "table", table: arm.stage, alias: lineageAlias }],
+			[]
 		)
-		const stage = insert.lineage.stage
-		return cutUnits(b, insert.relation).flatMap(({ unit, member }) => {
-			const fields = mapNonEmpty(member.fields, (name) => {
-				const field = defined(
-					laws.relation.fields.find((f) => f.name === name),
-					`the field ${insert.relation}.${name} of unit ${unit.name}'s key`
-				)
-				return {
-					field: name,
-					type: field.type,
-					value: defined(
-						insert.lineage.key.find((k) => k.column === field.column),
-						`the lineage of ${insert.relation}.${name}, a key field of unit ${unit.name}`
-					).value
-				}
-			})
-			const id = rowUnitLockId(
-				b.order,
-				b.names.codes,
-				unit.name,
-				fields,
-				(name) => defined(fields.find((f) => f.field === name), `the key field ${name}`).value
-			)
-			return [
-				core(
-					[
-						targetAs(col(lineageAlias, stageOrdinals.document), "d"),
-						targetAs(id, "id")
-					],
-					[{ kind: "table", table: stage, alias: lineageAlias }],
-					[]
-				)
-			]
-		})
-	})
+	)
 	if (!isNonEmpty(arms)) {
 		return { kind: "none" }
 	}
@@ -559,7 +637,13 @@ const compiledForm = (
 		return { text: sent.text, types: sent.types, plan: sent.emitted.plan, tables: named(sent.emitted.bound) }
 	}
 	const form = {
-		stages: stages.map((s) => ({ stage: s.table.name, input: s.input, copy: s.copy })),
+		stages: ((cutKeys) =>
+			stages.map((s) => ({
+				stage: s.table.name,
+				input: s.input,
+				copy: s.copy,
+				cutKeys: cutKeys.get(s.table.name) ?? []
+			})))(cutKeysOf(b, inserts, stages)),
 		tables,
 		guards: checked.guards.map((g) => ({
 			...bound(checkQuery(g.query), emptyNameMap),
