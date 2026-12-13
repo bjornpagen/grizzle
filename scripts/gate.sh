@@ -15,11 +15,14 @@ set -euo pipefail
 laneTree gate.sh
 tmp="$HOME/.cache/grizzle/gate-tmp"
 mkdir -p "$tmp"
-# The unit is named by this process and stopped when it ends, however it ends: an interrupted gate leaves no run behind.
-# The client runs in the background and is waited for, so a signal to this process alone ends the wait at once.
-unit="grizzle-gate-$$"
-trap 'systemctl --user stop "$unit" 2> /dev/null || true' EXIT
+# The service is named by this process and stopped when it ends, however it ends: an interrupted gate leaves no run
+# behind. The run is waited for in the background, so a signal to this process alone ends the wait at once. Its status
+# is the one its own shell writes (scripts/service.sh runService), never systemd-run's.
+# shellcheck source=scripts/service.sh
+. "$(dirname -- "$0")/service.sh"
+service="grizzle-gate-$$"
+trap 'systemctl --user stop "$service" 2> /dev/null || true' EXIT
 trap 'exit 143' HUP INT TERM
-systemd-run --user --collect --wait --pipe --quiet --slice=grizzle.slice -u "$unit" -E TMPDIR="$tmp" \
-	--working-directory="$top" "$top/node_modules/.bin/toolchain-test" run "$@" < /dev/null &
+RUN_SERVICE_PROPERTIES=(-E TMPDIR="$tmp")
+runService "$service" grizzle.slice "$top" "$top/node_modules/.bin/toolchain-test" run "$@" &
 wait "$!"
