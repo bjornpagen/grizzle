@@ -44,6 +44,13 @@ const dropped = (area: string, classes: string): Row => ({
 
 /** The register, seeded at F with every dropped red class of item 192 and every deferred NEON-SWEEP area. */
 const register: ReadonlyArray<Row> = [
+	{
+		id: "pool-sessions",
+		origin: "improvement",
+		area: "runtime",
+		why: "v1 holds a row for each pool session it opens (`__grizzle_<root>.__sessions`), so that table's rows follow the pool's concurrency, never the program; v2 has no such table (docs/names.md deletes the concept)",
+		binding: { kind: "bound", holds: [".__sessions "] }
+	},
 	dropped("migrate", "apply, redraft, old-colour-serves, family-renames, role-space"),
 	dropped("write", "fill-order, whole-call, swarm/families, reinsert, oracle"),
 	dropped("isolation", "probes case 4 (item 142), revocation"),

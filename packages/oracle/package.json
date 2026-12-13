@@ -15,6 +15,9 @@
 		"./json": "./src/json.ts",
 		"./pattern": "./src/workload/pattern.ts",
 		"./choice": "./src/choice.ts",
+		"./call": "./src/workload/call.ts",
+		"./databases": "./src/databases.ts",
+		"./explain": "./src/explain.ts",
 		"./package.json": "./package.json"
 	},
 	"bin": {

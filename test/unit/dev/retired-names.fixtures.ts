@@ -259,13 +259,15 @@ const provenance =
 const boundTags =
 	"the @unit and @scope tags of a bound's JSDoc (the indefensible-numbers skill), Effect's Scope, or a systemd unit, never a lock group or a policy"
 const v1Api =
-	"v1's public API and file layout (servedLogin, served/, levelOrder), which the oracle's reference side calls as main's frozen compiler spells it"
+	"v1's public API and file layout (servedLogin, served/, levelOrder, g.relation, ChangeSet, contexts, scope), which the oracle's reference side and its generated programs call as main's frozen compiler spells them"
 const sweepNames =
 	"the names of v1's records the oracle's improvements register cites (item 192's test names, NEON-SWEEP's verdict files)"
 const effectRace = "Effect's raceFirst combinator, never a first-writer-wins key"
 
 /** Every ordinary use of a retired word in the tree, by file and phrase. */
 const allowances: ReadonlyArray<Allowance> = [
+	{ file: "test/unit/oracle/compare.test.ts", phrase: "drawn", why: drawnCase },
+	{ file: "test/unit/oracle/journal.test.ts", phrase: "drawn", why: drawnCase },
 	{ file: "test/unit/oracle/workload.test.ts", phrase: "drawn", why: drawnCase },
 	{ file: "test/unit/oracle/workload.test.ts", phrase: "roster", why: testingWords },
 	{ file: "test/unit/oracle/workload.test.ts", phrase: "unit", why: unitWord },
@@ -335,6 +337,12 @@ const allowances: ReadonlyArray<Allowance> = [
 	{ file: "packages/oracle/src/corpus/fixture.ts", phrase: "level", why: v1Api },
 	{ file: "packages/oracle/src/databases.ts", phrase: "scope", why: boundTags },
 	{ file: "packages/oracle/src/databases.ts", phrase: "unit", why: boundTags },
+	{ file: "packages/oracle/src/corpus/generated.ts", phrase: "ChangeSet", why: v1Api },
+	{ file: "packages/oracle/src/corpus/generated.ts", phrase: "contexts", why: v1Api },
+	{ file: "packages/oracle/src/corpus/generated.ts", phrase: "drawn", why: drawnCase },
+	{ file: "packages/oracle/src/corpus/generated.ts", phrase: "g.relation", why: v1Api },
+	{ file: "packages/oracle/src/corpus/generated.ts", phrase: "scope", why: v1Api },
+	{ file: "packages/oracle/src/corpus/generated.ts", phrase: "unit", why: boundTags },
 	{ file: "packages/oracle/src/db.ts", phrase: "scope", why: boundTags },
 	{ file: "packages/oracle/src/main.ts", phrase: "scope", why: boundTags },
 	{ file: "packages/oracle/src/process.ts", phrase: "scope", why: boundTags },
@@ -342,6 +350,9 @@ const allowances: ReadonlyArray<Allowance> = [
 	{ file: "packages/oracle/src/register.ts", phrase: "served", why: sweepNames },
 	{ file: "packages/oracle/src/register.ts", phrase: "variant", why: sweepNames },
 	{ file: "packages/oracle/src/serve.ts", phrase: "scope", why: boundTags },
+	{ file: "packages/oracle/src/sql.ts", phrase: "drawn", why: drawnCase },
+	{ file: "packages/oracle/src/sql.ts", phrase: "scope", why: boundTags },
+	{ file: "packages/oracle/src/sql.ts", phrase: "unit", why: boundTags },
 	{ file: "packages/oracle/src/tier2.ts", phrase: "drawn", why: drawnCase },
 	{ file: "packages/oracle/src/tier2.ts", phrase: "scope", why: boundTags },
 	{ file: "packages/oracle/src/workload/draw.ts", phrase: "drawn", why: drawnCase },

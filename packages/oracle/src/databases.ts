@@ -257,7 +257,7 @@ rm -rf ${quoted(`${home.user}/.local/var/postgres/${cluster}`)}`,
 
 /**
  * Makes the database a side installs on a held cluster, loading pg_plan_advice in its every session (plan advice On,
- * as PostgreSQL 19 serves it).
+ * as PostgreSQL 19 serves it) and logging every statement, which the plan assertions read back.
  */
 export const createDatabase = Effect.fn("createDatabase")(function* (
 	at: Database,
@@ -270,6 +270,13 @@ export const createDatabase = Effect.fn("createDatabase")(function* (
 		account,
 		"postgres",
 		["-c", `alter database ${databaseName} set session_preload_libraries = 'pg_plan_advice'`],
+		run
+	)
+	yield* psql(
+		at,
+		account,
+		"postgres",
+		["-c", `alter database ${databaseName} set log_statement = 'all'`],
 		run
 	)
 })

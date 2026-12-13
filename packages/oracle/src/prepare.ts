@@ -1,11 +1,12 @@
 import { Array as Arr, Effect, FileSystem, Option, Path, String as Str } from "effect"
 import { storeLine } from "#oracle/checkouts.ts"
-import type { Consumer, Fixture } from "#oracle/corpus.ts"
+import type { Consumer, Fixture, Generated } from "#oracle/corpus.ts"
 import {
 	fixtureConfigText,
 	fixtureInstallationsText,
 	fixtureDirectory
 } from "#oracle/corpus/fixture.ts"
+import { generatedProgramText } from "#oracle/corpus/generated.ts"
 import { OracleError, RunBroken } from "#oracle/errors.ts"
 import type { Home } from "#oracle/home.ts"
 import { hardened, quoted, shell, checked } from "#oracle/process.ts"
@@ -86,11 +87,12 @@ const config = await import(pathToFileURL(process.argv[1]).href)
 process.stdout.write(String(config.default.migrations))`
 
 /**
- * A configuration prepared at `dir/file`, its migrations directory read off the configuration itself (its `migrations`
- * setting, resolved against its directory), so each configuration's outputs are exactly its own, wherever several
+ * A configuration prepared at `dir/file`, its migrations directory read off a v1 configuration itself (its
+ * `migrations` setting, resolved against its directory), a v2 configuration's always `migrations/` beside it, so each configuration's outputs are exactly its own, wherever several
  * share a directory or nest.
  */
 const preparedConfig = Effect.fn("preparedConfig")(function* (
+	side: Side,
 	label: string,
 	dir: string,
 	file: string,
@@ -98,17 +100,20 @@ const preparedConfig = Effect.fn("preparedConfig")(function* (
 	grizzle: string
 ) {
 	const path = yield* Path.Path
-	const ran = yield* checked(
-		`read ${label}'s migrations directory`,
-		"node",
-		[...hardened, "--input-type=module", "-e", migrationsScript, `${dir}/${file}`],
-		{ cwd: dir, env: {} }
-	)
+	const migrations =
+		side.cli === "v1"
+			? (yield* checked(
+					`read ${label}'s migrations directory`,
+					"node",
+					[...hardened, "--input-type=module", "-e", migrationsScript, `${dir}/${file}`],
+					{ cwd: dir, env: {} }
+				)).stdout
+			: "migrations"
 	const config: PreparedConfig = {
 		label,
 		dir,
 		file,
-		migrations: path.resolve(dir, ran.stdout),
+		migrations: path.resolve(dir, migrations),
 		bin,
 		grizzle
 	}
@@ -146,6 +151,7 @@ cp -a --reflink=auto ${quoted(`${referenceCheckout}/${fixture.dir}`)}/. ${quoted
 	)
 	const bin = cliOf(side, work)
 	const config = yield* preparedConfig(
+		side,
 		`${fixtureDirectory(entry)}/grizzle.config.ts`,
 		dir,
 		"grizzle.config.ts",
@@ -154,6 +160,38 @@ cp -a --reflink=auto ${quoted(`${referenceCheckout}/${fixture.dir}`)}/. ${quoted
 	)
 	const prepared: ReadonlyArray<PreparedConfig> = [config]
 	return prepared
+})
+
+/**
+ * A generated corpus prepared for a side: the side's checkout copied into the run, and each seed's program
+ * (corpus/generated.ts) written as a configuration of its own under `test/oracle-corpus/<entry>/seed-<n>/`, so its
+ * `@bjornpagen/grizzle` resolves in the side's checkout.
+ */
+export const prepareGenerated = Effect.fn("prepareGenerated")(function* (
+	run: string,
+	side: Side,
+	entry: string,
+	source: Generated
+) {
+	yield* v1Inputs(side, entry)
+	const fs = yield* FileSystem.FileSystem
+	const work = `${run}/${side.role}/checkout`
+	yield* shell(
+		`prepare ${entry} for the ${side.role}`,
+		`mkdir -p ${quoted(`${run}/${side.role}`)}
+cp -a --reflink=auto ${quoted(side.checkout)} ${quoted(work)}`,
+		{ cwd: run, env: {} }
+	)
+	const bin = cliOf(side, work)
+	return yield* Effect.forEach(source.seeds, (seed) =>
+		Effect.gen(function* () {
+			const label = `${fixtureDirectory(entry)}/seed-${String(seed)}/grizzle.config.ts`
+			const dir = `${work}/${fixtureDirectory(entry)}/seed-${String(seed)}`
+			yield* fs.makeDirectory(dir, { recursive: true })
+			yield* fs.writeFileString(`${dir}/grizzle.config.ts`, generatedProgramText(seed))
+			return yield* preparedConfig(side, label, dir, "grizzle.config.ts", bin, work)
+		})
+	)
 })
 
 /**
@@ -206,12 +244,12 @@ configs=$(find . -name node_modules -prune -o "\${prune[@]}" -type f "(" -name g
 . ${quoted(`${scripts}/scripts/consumer-dump/restate.sh`)}
 G=$(${storeLine(home)})
 case ${quoted(source.consumer)} in
-qti-pie) restate ${quoted(work)} ${side.commit} ${source.commit} >&2 ;;
+qti-pie) (set +eo pipefail; restate ${quoted(work)} ${side.commit} ${source.commit}) >&2 || { echo "RESTATE-FAILED ${source.consumer}" >&2; exit 5; } ;;
 *)
 	advice=${quoted(adviceOf(source.consumer))}
-	if planAdviceSetting ${side.commit}; then
+	if (set +eo pipefail; planAdviceSetting ${side.commit}); then
 		while read -r config; do
-			grep -q "planAdvice:" "$config" || restateAdvice "$config" "$advice" >&2
+			grep -q "planAdvice:" "$config" || (set +eo pipefail; restateAdvice "$config" "$advice") >&2 || { echo "RESTATE-FAILED $config" >&2; exit 5; }
 		done <<< "$configs"
 	fi
 	;;
@@ -238,13 +276,14 @@ echo "$configs"`,
 			const at = Str.lastIndexOf("/")(path)
 			return Option.isSome(at)
 				? preparedConfig(
+						side,
 						path,
 						`${work}/${Str.slice(0, at.value)(path)}`,
 						Str.slice(at.value + 1)(path),
 						bin,
 						vendored
 					)
-				: preparedConfig(path, work, path, bin, vendored)
+				: preparedConfig(side, path, work, path, bin, vendored)
 		}
 	)
 	return prepared

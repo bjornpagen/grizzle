@@ -6,7 +6,11 @@ import { referenceCommit } from "#oracle/reference.ts"
  * candidate whose authoring surface differs reads the same entry through its importer once it has one.
  */
 
-/** A program of grizzle's own tests: a directory of the reference's checkout, run under the corpus's configuration. */
+/**
+ * A program of grizzle's own tests: a directory of the reference's checkout, run under the corpus's configuration. The
+ * README's program is also the shared-database fixture: its configuration installs every installation it declares
+ * (twelve) into one database, each with migrations of its own.
+ */
 export interface Fixture {
 	readonly kind: "fixture"
 	/** The directory of the reference's checkout whose files are the program, copied whole. */
@@ -50,7 +54,16 @@ interface ChainLink {
 	readonly consumer: string
 }
 
-type Source = Fixture | Consumer | Chain | Handover
+/**
+ * Generated schemas, the fuzzing corpus (corpus/generated.ts): one program a seed, each a configuration of its own,
+ * compiled and hosted by both sides like any fixture, so every seed's differences replay from the seed alone.
+ */
+export interface Generated {
+	readonly kind: "generated"
+	readonly seeds: readonly [number, ...ReadonlyArray<number>]
+}
+
+type Source = Fixture | Consumer | Chain | Generated | Handover
 
 /**
  * A corpus entry: its name, its source, the claims its workload's calls carry, each a JSON object's text (each call draws one; a role reading
@@ -129,6 +142,12 @@ export const corpus: ReadonlyArray<Entry> = [
 		seed: 6
 	},
 	{
+		name: "fuzz",
+		source: { kind: "generated", seeds: [1, 2, 3, 4, 5, 6, 7, 8] },
+		claims: ["{}"],
+		seed: 7
+	},
+	{
 		name: "qti-pie-cases",
 		source: {
 			kind: "handover",
@@ -156,6 +175,8 @@ export const describe = (entry: Entry): string => {
 				),
 				" -> "
 			)}`
+		case "generated":
+			return `${entry.name}: ${String(source.seeds.length)} generated schemas, seeds ${Arr.join(Arr.map(source.seeds, String), ", ")}`
 		case "handover":
 			return `${entry.name}: awaiting ${source.awaiting}`
 	}

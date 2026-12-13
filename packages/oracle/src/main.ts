@@ -1,4 +1,13 @@
-import { Array as Arr, Console, DateTime, Effect, FileSystem, Option, String as Str } from "effect"
+import {
+	Array as Arr,
+	Clock,
+	Console,
+	DateTime,
+	Effect,
+	FileSystem,
+	Option,
+	String as Str
+} from "effect"
 import { chainRun, type Link } from "#oracle/chain.ts"
 import { candidateCommit, grizzleCheckout, tools } from "#oracle/checkouts.ts"
 import { type Chain, corpus, describe, type Entry } from "#oracle/corpus.ts"
@@ -11,15 +20,16 @@ import {
 	type PreparedConfig,
 	sideOf,
 	prepareConsumer,
-	prepareFixture
+	prepareFixture,
+	prepareGenerated
 } from "#oracle/prepare.ts"
 import { referenceCommit } from "#oracle/reference.ts"
 import { classify, unbound } from "#oracle/register.ts"
 import { compareRuns, compileConfig, type ConfigVerdict } from "#oracle/tier1.ts"
 import {
-	catalogAndState,
 	crossVerified,
 	openPair,
+	plansAsserted,
 	restoreHistory,
 	workloadRun
 } from "#oracle/tier2.ts"
@@ -89,6 +99,8 @@ const prepareEntry = Effect.fn("prepareEntry")(function* (
 				scripts
 			)
 		}
+		case "generated":
+			return yield* prepareGenerated(run, side, entry.name, source)
 		case "handover":
 			return yield* new OracleError({
 				reason: new EntryAwaiting({ entry: entry.name, awaiting: source.awaiting })
@@ -375,6 +387,7 @@ const tier2 = Effect.fn("tier2")(function* (
 		)
 	const outR = yield* compiled(prepared.reference, prepared.r)
 	const outC = yield* compiled(prepared.candidate, prepared.c)
+	const audits: Array<string> = []
 	const compared = yield* Effect.forEach(outR, (reference, index) =>
 		Effect.scoped(
 			Effect.gen(function* () {
@@ -410,10 +423,17 @@ const tier2 = Effect.fn("tier2")(function* (
 					return { label: reference.config.label, differences: pair.migrated }
 				}
 				const claims = yield* claimsOf(entry)
+				const since = `@${String(Math.floor((yield* Clock.currentTimeMillis) / 1000))}`
 				const work = yield* workloadRun(pair, claims, entry.seed)
-				const state = yield* catalogAndState(pair)
+				const plans = yield* plansAsserted(pair, since)
+				for (const line of [...work.audit, ...plans.audit]) {
+					audits.push(`${reference.config.label}: ${line}`)
+				}
 				const cross = yield* crossVerified(pair)
-				return { label: reference.config.label, differences: [...work, ...state, ...cross] }
+				return {
+					label: reference.config.label,
+					differences: [...work.differences, ...plans.differences, ...cross]
+				}
 			})
 		)
 	)
@@ -422,13 +442,16 @@ const tier2 = Effect.fn("tier2")(function* (
 			? []
 			: [{ label: config.label, differences: ["only the candidate holds this configuration"] }]
 	)
-	return yield* report(
+	const passed = yield* report(
 		run,
 		[
 			`tier2 ${entry.name}: reference ${prepared.reference.commit}, candidate ${prepared.candidate.commit}`
 		],
 		[...compared, ...candidateOnly]
 	)
+	const fs = yield* FileSystem.FileSystem
+	yield* fs.writeFileString(`${run}/audit.txt`, `${Arr.join(audits, "\n")}\n`)
+	return passed
 })
 
 /** The entries a command names: one by its name, or `all`, every entry whose inputs the oracle holds. */

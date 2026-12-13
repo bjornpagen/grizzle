@@ -1,6 +1,7 @@
-import { Array as Arr, Effect, FileSystem, String as Str } from "effect"
+import { Array as Arr, Clock, Effect, FileSystem, String as Str } from "effect"
 import { planClean, type Question } from "#oracle/commands.ts"
 import { faults, schedules, stress } from "#oracle/concurrency.ts"
+import { contracts } from "#oracle/contracts.ts"
 import {
 	askOn,
 	createDatabase,
@@ -15,12 +16,13 @@ import {
 	ownConfig,
 	psql
 } from "#oracle/databases.ts"
+import { planAssertions } from "#oracle/explain.ts"
 import type { Home } from "#oracle/home.ts"
 import type { Json } from "#oracle/json.ts"
 import type { PreparedConfig } from "#oracle/prepare.ts"
 import { quoted, shell } from "#oracle/process.ts"
 import { serve } from "#oracle/serve.ts"
-import { catalogSql, digestStatementsSql } from "#oracle/sql.ts"
+import { catalogSql, digestStatementsSql, stampWindowAround } from "#oracle/sql.ts"
 import { dropMigrations } from "#oracle/tier1.ts"
 import { routesIn } from "#oracle/workload/routes.ts"
 import { runWorkload, workload } from "#oracle/workload/run.ts"
@@ -88,10 +90,12 @@ export const openPair = Effect.fn("openPair")(function* (
  * The two databases' catalogs compared fact by fact, and their whole-database state digests table by table; an install of no
  * relation compares nothing and fails.
  */
-export const catalogAndState = Effect.fn("catalogAndState")(function* (pair: Pair) {
+const catalogAndState = Effect.fn("catalogAndState")(function* (pair: Pair) {
 	const fs = yield* FileSystem.FileSystem
 	const digestFile = `${pair.run}/oracle-digest.sql`
-	yield* fs.writeFileString(digestFile, `${digestStatementsSql}\n`)
+	const millis = yield* Clock.currentTimeMillis
+	const now = BigInt(millis) * 1000n
+	yield* fs.writeFileString(digestFile, `${digestStatementsSql(stampWindowAround(now))}\n`)
 	const read = (database: Database, args: ReadonlyArray<string>) =>
 		psql(database, pair.account, databaseName, args, pair.run)
 	const catalogR = yield* read(pair.r, ["-c", catalogSql])
@@ -138,7 +142,9 @@ export const crossVerified = Effect.fn("crossVerified")(function* (pair: Pair) {
  * reference's routes run call by call on both, every difference between their answers; then its calls in pairs under
  * barrier schedules (answers and queued lock profiles compared), contention stress on each side, a rolling deploy's
  * stress (the reference's and the candidate's runtimes over the reference's database at once), and pool fault
- * injection. The caller compares the two databases' states after them.
+ * injection. The two databases' catalogs and states are compared right after the workload, whose calls run one at a
+ * time in one order on both, so their states must agree; after the concurrent phases they need not (which of two
+ * concurrent writes of one clock-stamped key wins is the scheduler's), so those phases compare their own outcomes.
  */
 export const workloadRun = Effect.fn("workloadRun")(function* (
 	pair: Pair,
@@ -147,8 +153,8 @@ export const workloadRun = Effect.fn("workloadRun")(function* (
 ) {
 	const routes = yield* routesIn(pair.reference.config.migrations)
 	if (routes.length === 0) {
-		const none: ReadonlyArray<string> = []
-		return none
+		const state = yield* catalogAndState(pair)
+		return { differences: state, audit: ["workload: the reference serves no route"] }
 	}
 	const calls = workload(routes, claims, seed)
 	const addresses = {
@@ -187,6 +193,7 @@ export const workloadRun = Effect.fn("workloadRun")(function* (
 			)
 			const hosts = { reference: r, candidate: c }
 			const verdict = yield* runWorkload(calls, r, c)
+			const state = yield* catalogAndState(pair)
 			const ordered = yield* schedules(calls, addresses, hosts)
 			const stressedR = yield* stress("the reference's stress", calls, [r])
 			const stressedC = yield* stress("the candidate's stress", calls, [c])
@@ -195,14 +202,30 @@ export const workloadRun = Effect.fn("workloadRun")(function* (
 				rolling
 			])
 			const injected = yield* faults(calls, addresses, hosts)
-			return [
+			const contract = yield* contracts(
+				routes,
+				pair.reference.config.migrations,
+				claims,
+				seed,
+				r,
+				c
+			)
+			const differences = [
 				...verdict.differences,
+				...state,
 				...ordered,
 				...stressedR,
 				...stressedC,
 				...deploy,
-				...injected
+				...injected,
+				...contract
 			]
+			const fs = yield* FileSystem.FileSystem
+			yield* fs.writeFileString(
+				`${pair.reference.out}/workload.txt`,
+				`${Arr.join(verdict.log, "\n")}\n`
+			)
+			return { differences, audit: verdict.reached }
 		})
 	)
 })
@@ -221,3 +244,33 @@ export const restoreHistory = (config: PreparedConfig, out: string) =>
 fi`,
 		{ cwd: config.dir, env: {} }
 	)
+
+/**
+ * The plan assertions of both databases after the workloads (explain.ts): the candidate's violations are differences;
+ * the reference's, which v1 may hold and v2 need not reproduce, are its audit.
+ */
+export const plansAsserted = Effect.fn("plansAsserted")(function* (pair: Pair, since: string) {
+	const candidate = yield* planAssertions(
+		"candidate",
+		pair.candidate.cluster,
+		pair.c,
+		pair.account,
+		pair.run,
+		since
+	)
+	const reference = yield* planAssertions(
+		"reference",
+		pair.reference.cluster,
+		pair.r,
+		pair.account,
+		pair.run,
+		since
+	)
+	return {
+		differences: candidate.violations,
+		audit: [
+			`plans: the reference's ${String(reference.planned)} statements, the candidate's ${String(candidate.planned)}`,
+			...reference.violations
+		]
+	}
+})

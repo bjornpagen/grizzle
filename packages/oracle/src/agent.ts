@@ -6,8 +6,8 @@ import { literal } from "#oracle/process.ts"
  * runtime serving every login the configuration's migrations directory serves, over the database the configuration file
  * its one argument names connects to, on a local port: v1's HTTP endpoint (`POST /<login>/<role>/<program>`, answered by an event
  * stream) at the root and each MCP endpoint the directory catalogues at `/mcp/<login>`. A call's claims are its
- * `x-oracle-claims` header, which the agent presents to v1 as its bearer token (the claims' JSON in base64url) and
- * `verify` decodes; an attested context reads `x-oracle-attested`. Once it listens it prints
+ * `x-oracle-claims` header, which the agent presents to v1 as its bearer token (the claims' JSON in base64url) where
+ * the call's role reads a token (its OpenAPI document's `bearer`), and `verify` decodes; an attested context reads `x-oracle-attested`. Once it listens it prints
  * `listening <login> <http base> <mcp base>` for each login, then `ready`, and serves until it is stopped. It is a test host: nothing in it
  * is any deployment's.
  */
@@ -71,15 +71,26 @@ const handler = await runtime
 	.runPromise(gHttp.httpHandler(httpConfig))
 	.catch(() => runtime.runPromise(gHttp.httpHandler({ ...httpConfig, attest: attested })))
 const mcp = new Map()
+const mcpLogins = new Set()
 for (const { schema, login, value } of served) {
 	const file = path.join(migrations, schema, "mcp", login + ".json")
 	if (fs.existsSync(file)) {
 		mcp.set(login, await runtime.runPromise(gMcp.mcpHandler({ login: value, catalogue: readJson(file), sla })))
+		mcpLogins.add(login)
 	}
+}
+const bearerRoles = new Set()
+for (const { schema, login } of servedFiles) {
+	const file = path.join(migrations, schema, "openapi", login + ".json")
+	if (!fs.existsSync(file)) continue
+	const roles = readJson(file)["x-grizzle-wire"]?.roles ?? {}
+	for (const [role, wire] of Object.entries(roles)) if (wire.bearer === true) bearerRoles.add(login + "/" + role)
 }
 const presented = (request) => {
 	const claims = request.headers.get("x-oracle-claims")
-	if (claims === null) return request
+	const [, first, second] = new URL(request.url).pathname.split("/")
+	const bearer = first === "mcp" ? mcpLogins.has(second) : bearerRoles.has(first + "/" + second)
+	if (claims === null || !bearer) return request
 	const headers = new Headers(request.headers)
 	headers.set("authorization", "Bearer " + Buffer.from(claims, "utf8").toString("base64url"))
 	return new Request(request, { headers })

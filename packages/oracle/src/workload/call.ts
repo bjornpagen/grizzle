@@ -42,7 +42,7 @@ export interface Answer {
 }
 
 /** Events of an SSE text (the WHATWG event stream format): each block's `event:` and joined `data:` lines. */
-const eventsOf = (text: string): ReadonlyArray<Event> => {
+export const eventsOf = (text: string): ReadonlyArray<Event> => {
 	const out: Array<Event> = []
 	for (const block of Str.split(Str.replaceAll("\r\n", "\n")(text), "\n\n")) {
 		let event = "message"
@@ -88,24 +88,47 @@ const stamped = (value: Json, timestamps: Array<string>): Json => {
 }
 
 /**
- * Makes one call on a side's test host, at the base serving its route's login, reading its answer's event stream line by line to its end:
- * the blank line that closes an `end` or `error` event, or the stream's close, so a host that keeps the stream open
- * after its last event is read whole and an event split across chunks is read whole.
+ * One HTTP request a check sends both sides alike, at a base it names: its path, its headers and its body's text.
  */
-export const send = Effect.fn("send")(function* (hosted: Hosted, call: Call) {
+export interface Request {
+	readonly base: string
+	readonly path: string
+	readonly headers: Readonly<Record<string, string>>
+	readonly body: string
+}
+
+/**
+ * Sends one request and reads its answer: its status, its content type, and, for an event stream, its events line by
+ * line to its end (the blank line that closes an `end` or `error` event, or the stream's close, so a host that keeps
+ * the stream open after its last event is read whole and an event split across chunks is read whole); any other body
+ * is one event, `body`, its JSON canonical. Every timestamp in a JSON value is written `<timestamp>` and counted.
+ */
+export const exchange = Effect.fn("exchange")(function* (sent: Request) {
 	const client = yield* HttpClient.HttpClient
-	const request = HttpClientRequest.post(
-		`${httpFor(hosted, call.route.path)}${call.route.path}`
-	).pipe(
-		HttpClientRequest.setHeaders({
-			"content-type": "application/json",
-			accept: "text/event-stream",
-			"grizzle-wire": call.route.wire,
-			"x-oracle-claims": canonical(call.claims)
-		}),
-		HttpClientRequest.bodyText(canonical(call.body), "application/json")
+	const request = HttpClientRequest.post(`${sent.base}${sent.path}`).pipe(
+		HttpClientRequest.setHeaders(sent.headers),
+		HttpClientRequest.bodyText(sent.body, "application/json")
 	)
 	const response = yield* client.execute(request)
+	const contentType = Option.getOrElse(
+		Option.fromNullishOr(response.headers["content-type"]),
+		() => "-"
+	)
+	const timestamps: Array<string> = []
+	const canonicalOf = (text: string): string => {
+		const parsed = parseJson(text)
+		return Option.isSome(parsed) ? canonical(stamped(parsed.value, timestamps)) : text
+	}
+	if (!Str.startsWith("text/event-stream")(contentType)) {
+		const body = yield* response.text
+		const answer: Answer = {
+			status: response.status,
+			contentType,
+			events: [`body ${canonicalOf(body)}`],
+			timestamps
+		}
+		return answer
+	}
 	let terminal = false
 	const lines = yield* response.stream.pipe(
 		Stream.decodeText,
@@ -120,19 +143,21 @@ export const send = Effect.fn("send")(function* (hosted: Hosted, call: Call) {
 		Stream.runCollect
 	)
 	const text = `${Arr.join(lines, "\n")}\n`
-	const timestamps: Array<string> = []
-	const events = Arr.map(eventsOf(text), (event) => {
-		const parsed = parseJson(event.data)
-		return `${event.event} ${Option.isSome(parsed) ? canonical(stamped(parsed.value, timestamps)) : event.data}`
-	})
-	const answer: Answer = {
-		status: response.status,
-		contentType: Option.getOrElse(
-			Option.fromNullishOr(response.headers["content-type"]),
-			() => "-"
-		),
-		events,
-		timestamps
-	}
+	const events = Arr.map(eventsOf(text), (event) => `${event.event} ${canonicalOf(event.data)}`)
+	const answer: Answer = { status: response.status, contentType, events, timestamps }
 	return answer
 })
+
+/** Makes one call of a workload on a side's test host, at the base serving its route's login. */
+export const send = (hosted: Hosted, call: Call) =>
+	exchange({
+		base: httpFor(hosted, call.route.path),
+		path: call.route.path,
+		headers: {
+			"content-type": "application/json",
+			accept: "text/event-stream",
+			"grizzle-wire": call.route.wire,
+			"x-oracle-claims": canonical(call.claims)
+		},
+		body: canonical(call.body)
+	})

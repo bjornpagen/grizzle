@@ -42,12 +42,42 @@ union all select 'member ' || r.rolname || ' in ' || g.rolname || ' inherit=' ||
 const stampedTypes = `'timestamptz'::regtype, 'timestamp'::regtype, 'tstzrange'::regtype, 'tsrange'::regtype, 'tstzmultirange'::regtype, 'xid'::regtype, 'xid8'::regtype, 'pg_lsn'::regtype`
 
 /**
+ * The window, in microseconds since the epoch, inside which a 64-bit integer column's value is read as a clock's
+ * stamp: v1 holds its transaction-time timestamps as such integers (a domain over bigint), which no type names, so a
+ * value within the run's own hours is read as stamped. A drawn number never falls there: the draws' numbers are small,
+ * int4's edges or the safe integer's, all far outside the present's microseconds.
+ */
+interface StampWindow {
+	readonly lo: bigint
+	readonly hi: bigint
+}
+
+/**
+ * How far either side of the present a stamp of the run may lie: a run's databases live for minutes, and an hour holds
+ * any of them with room to spare.
+ *
+ * @limitKind derived
+ * @owner oracle
+ * @unit microseconds
+ * @scope one database's state digest
+ */
+const stampReach = 3_600_000_000n
+
+/** The stamp window around a moment, in microseconds since the epoch. */
+export const stampWindowAround = (now: bigint): StampWindow => ({
+	lo: now - stampReach,
+	hi: now + stampReach
+})
+
+/**
  * The statements, one a table, that digest every table's state: its schema-qualified name, its row count and the
  * SHA-256 of its rows' texts (each row its columns' texts in column order, tab-separated, a stamped column read as
- * `<stamped>`, a NULL as `<null>`), sorted in code point order and joined by newlines, so two tables holding the same
- * rows digest alike whatever order their pages hold them in. psql runs each with \\gexec.
+ * `<stamped>`: a column of a clock's type, or a 64-bit integer within the stamp window; a NULL as `<null>`), sorted in
+ * code point order and joined by newlines, so two tables holding the same rows digest alike whatever order their pages
+ * hold them in. psql runs each with \\gexec.
  */
-export const digestStatementsSql = `select format('select %L || '' '' || count(*) || '' '' || encode(sha256(convert_to(coalesce(string_agg(x, E''\\n'' order by x collate "C"), ''''), ''UTF8'')), ''hex'') from (select concat_ws(E''\\t'', %s) as x from only %I.%I) r', n.nspname || '.' || c.relname, (select string_agg(case when coalesce(nullif(t.typbasetype, 0), a.atttypid) in (${stampedTypes}) then quote_literal('<stamped>') else format('coalesce(%I::text, %L)', a.attname, '<null>') end, ', ' order by a.attnum) from pg_attribute a join pg_type t on t.oid = a.atttypid where a.attrelid = c.oid and a.attnum > 0 and not a.attisdropped), n.nspname, c.relname) from pg_class c join pg_namespace n on n.oid = c.relnamespace where ${ownSchemas} and c.relkind in ('r', 'p', 'm') order by n.nspname collate "C", c.relname collate "C"
+export const digestStatementsSql = (window: StampWindow): string =>
+	`select format('select %L || '' '' || count(*) || '' '' || encode(sha256(convert_to(coalesce(string_agg(x, E''\\n'' order by x collate "C"), ''''), ''UTF8'')), ''hex'') from (select concat_ws(E''\\t'', %s) as x from only %I.%I) r', n.nspname || '.' || c.relname, (select string_agg(case when coalesce(nullif(t.typbasetype, 0), a.atttypid) in (${stampedTypes}) then quote_literal('<stamped>') when coalesce(nullif(t.typbasetype, 0), a.atttypid) = 'int8'::regtype then format('case when %I between ${String(window.lo)} and ${String(window.hi)} then %L else coalesce(%I::text, %L) end', a.attname, '<stamped>', a.attname, '<null>') else format('coalesce(%I::text, %L)', a.attname, '<null>') end, ', ' order by a.attnum) from pg_attribute a join pg_type t on t.oid = a.atttypid where a.attrelid = c.oid and a.attnum > 0 and not a.attisdropped), n.nspname, c.relname) from pg_class c join pg_namespace n on n.oid = c.relnamespace where ${ownSchemas} and c.relkind in ('r', 'p', 'm') order by n.nspname collate "C", c.relname collate "C"
 \\gexec`
 
 /**

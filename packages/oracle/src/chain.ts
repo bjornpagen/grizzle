@@ -1,4 +1,13 @@
-import { Array as Arr, Duration, Effect, Fiber, Option, Schedule, String as Str } from "effect"
+import {
+	Array as Arr,
+	Clock,
+	Duration,
+	Effect,
+	Fiber,
+	Option,
+	Schedule,
+	String as Str
+} from "effect"
 import { planClean } from "#oracle/commands.ts"
 import {
 	askOn,
@@ -27,6 +36,7 @@ import {
 	catalogSql,
 	copyBeforeSql,
 	digestStatementsSql,
+	stampWindowAround,
 	ownSchemas
 } from "#oracle/sql.ts"
 import { compileConfig, dropMigrations } from "#oracle/tier1.ts"
@@ -278,9 +288,11 @@ export const chainRun = Effect.fn("chainRun")(function* (
 			})
 		)
 	}
+	const millis = yield* Clock.currentTimeMillis
+	const now = BigInt(millis) * 1000n
 	yield* shell(
 		"write the digest statements",
-		`cat > ${quoted(`${run}/oracle-digest.sql`)} <<'SQL'\n${digestStatementsSql}\nSQL`,
+		`cat > ${quoted(`${run}/oracle-digest.sql`)} <<'SQL'\n${digestStatementsSql(stampWindowAround(now))}\nSQL`,
 		{ cwd: run, env: {} }
 	)
 	for (const [at, link] of Arr.drop(links, 1).entries()) {

@@ -1,6 +1,6 @@
-import { Array as Arr, Effect, Option } from "effect"
+import { Array as Arr, Effect, Option, Order, String as Str } from "effect"
 import { choices } from "#oracle/choice.ts"
-import type { Json } from "#oracle/json.ts"
+import { canonical, type Json } from "#oracle/json.ts"
 import type { Hosted } from "#oracle/serve.ts"
 import { type Answer, type Call, send } from "#oracle/workload/call.ts"
 import { draw } from "#oracle/workload/draw.ts"
@@ -31,7 +31,7 @@ export const workload = (
 		Arr.makeBy(callsPerRoute, (): Call => ({
 			route,
 			claims: stream.pick(claims),
-			body: draw(route.document, route.body, stream, 0)
+			body: draw(route.document, route.body, stream, 0, stream.chance(3, 4) ? "valid" : "probe")
 		}))
 	)
 	const shuffled = [...calls]
@@ -48,8 +48,13 @@ export const workload = (
 }
 
 /** What differs between the sides' answers to one call, a line each; none where they agree. */
-const answerDiffs = (index: number, call: Call, r: Answer, c: Answer): ReadonlyArray<string> => {
-	const at = `call ${String(index)} ${call.route.operation}`
+export const answerDiffs = (
+	index: number,
+	what: string,
+	r: Answer,
+	c: Answer
+): ReadonlyArray<string> => {
+	const at = `call ${String(index)} ${what}`
 	const lines: Array<string> = []
 	if (r.status !== c.status) {
 		lines.push(`${at}: status ${String(r.status)} against ${String(c.status)}`)
@@ -79,6 +84,10 @@ const answerDiffs = (index: number, call: Call, r: Answer, c: Answer): ReadonlyA
 interface WorkloadVerdict {
 	readonly calls: number
 	readonly differences: ReadonlyArray<string>
+	/** How the reference answered, by status and first event, a line each with its count: what the workload reached. */
+	readonly reached: ReadonlyArray<string>
+	/** Every call and the reference's answer to it, a line each, for reading a run back. */
+	readonly log: ReadonlyArray<string>
 }
 
 /**
@@ -92,13 +101,33 @@ export const runWorkload = Effect.fn("runWorkload")(function* (
 	candidate: Hosted
 ) {
 	const differences: Array<string> = []
+	const reached = new Map<string, number>()
+	const log: Array<string> = []
 	for (const [index, call] of calls.entries()) {
 		const r = yield* send(reference, call)
 		const c = yield* send(candidate, call)
-		for (const line of answerDiffs(index, call, r, c)) {
+		for (const line of answerDiffs(index, call.route.operation, r, c)) {
 			differences.push(line)
 		}
+		const first = Option.getOrElse(Arr.head(r.events), () => "(no event)")
+		const kind = `${String(r.status)} ${Option.getOrElse(Arr.head(Str.split(first, " ")), () => first)}`
+		reached.set(kind, (reached.get(kind) ?? 0) + 1)
+		log.push(
+			`${String(index)} ${call.route.path} claims ${canonical(call.claims)} body ${canonical(call.body)} -> ${String(r.status)} ${Arr.join(r.events, " | ")}`
+		)
 	}
-	const verdict: WorkloadVerdict = { calls: calls.length, differences }
+	const verdict: WorkloadVerdict = {
+		calls: calls.length,
+		differences,
+		log,
+		reached: Arr.map(
+			Arr.sort(
+				[...reached.entries()],
+				Order.mapInput(Order.String, ([kind]: readonly [string, number]) => kind)
+			),
+			([kind, count]) =>
+				`workload: ${String(count)} of ${String(calls.length)} calls answered ${kind}`
+		)
+	}
 	return verdict
 })
