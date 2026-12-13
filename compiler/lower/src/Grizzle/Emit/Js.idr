@@ -39,12 +39,10 @@ exportedName s = case tsName s of
   ValidTsName n => Done n
   InvalidTsName _ => ice ("Emit.Js: export name " ++ s ++ " is no TypeScript identifier")
 
-||| `{ statement, encode }`: a prepared statement bound by a call (`R.Prepared<I>`); a parameter outside its root is an
-||| ICE naming the program.
-prepared : String -> InputRoot -> Bits64 -> PreparedSpec -> Outcome TsExpr
-prepared prog root maxBytes ps = case preparedEncoder root maxBytes (params ps) of
-  Found enc => Done (EObject [("statement", jsonExpr (statement ps)), ("encode", enc)])
-  Missing => ice ("Emit.Js: a statement of program " ++ prog ++ " binds a page or refresh parameter outside its form")
+||| `{ statement, encode }`: a prepared statement bound by a call (`R.Prepared<I>`), its parameters under its root by
+||| type.
+prepared : {root : InputRoot} -> Bits64 -> PreparedSpec root -> TsExpr
+prepared maxBytes ps = EObject [("statement", jsonExpr (statement ps)), ("encode", preparedEncoder maxBytes (params ps))]
 
 cardinalityText : Cardinality -> String
 cardinalityText One  = "One"
@@ -53,41 +51,34 @@ cardinalityText Many = "Many"
 -- ---------------------------------------------------------------------------------------------------------------
 -- Programs
 
-||| A program's value: its case's members in the contract's order (docs/generated-module.md "The five cases").
+||| A program's value: its case's members in the contract's order (docs/generated-module.md "The five cases"). The
+||| one check left to run is a write's or load's calls against its roles (one call per role).
 export
 programValue : ProgramSpec -> Outcome TsExpr
 programValue p =
+  if length (nub (roles p)) /= length (roles p) then ice ("Emit.Js: program " ++ programName p ++ " names a role twice") else
   case shape p of
     ReadCase card ps =>
-      mapOutcome
-        (\pr => EObject (common "Read" ++
-           [("prepared", pr), ("cardinality", str (cardinalityText card)), ("decode", rowsDecoder card src out)]))
-        (prepared prog WholeInput m ps)
-    PageCase form cursorKey =>
-      andThen (pageForm form) (\f =>
-        mapOutcome (\cursorOf => EObject (common "Page" ++ [("form", f), ("decode", rowDecoder src out), ("cursorOf", cursorOf)]))
-          (pageCursor form cursorKey))
+      Done (EObject (common "Read" ++
+        [("prepared", prepared m ps), ("cardinality", str (cardinalityText card)), ("decode", rowsDecoder card src out)]))
+    PageCase form =>
+      Done (EObject (common "Page" ++ [("form", pageForm form), ("decode", rowDecoder src out), ("cursorOf", pageCursor form)]))
     WriteCase calls refusals =>
-      andThen (byRole calls) (\cs =>
-        mapOutcome (\rs => EObject (common "Write" ++ [("calls", cs), ("outcome", rowsDecoder One src out), ("refusals", EArray rs)]))
-          (gatherAll refusal refusals))
+      mapOutcome (\cs => EObject (common "Write" ++
+          [("calls", cs), ("outcome", rowsDecoder One src out), ("refusals", EArray (map refusal refusals))]))
+        (byRole calls)
     LoadCase copies calls refusals =>
-      andThen (gatherAll copyTable (forget copies)) (\ts =>
-        andThen (byRole calls) (\cs =>
-          mapOutcome
-            (\rs => EObject (common "Load" ++
-               [ ("stagingTables", EArray ts), ("calls", cs), ("outcome", rowsDecoder One src out)
-               , ("refusals", EArray rs) ]))
-            (gatherAll refusal refusals)))
+      mapOutcome
+        (\cs => EObject (common "Load" ++
+           [ ("stagingTables", EArray (map copyTable (forget copies))), ("calls", cs), ("outcome", rowsDecoder One src out)
+           , ("refusals", EArray (map refusal refusals)) ]))
+        (byRole calls)
     WatchCase ps liveKey relation keyPositions refresh =>
-      andThen (prepared prog WholeInput m ps) (\snap =>
-        andThen (prepared prog RefreshInput m refresh) (\re =>
-          mapOutcome
-            (\keyOf => EObject (common "Watch" ++
-               [ ("snapshot", snap), ("decode", rowDecoder src out), ("keyOf", keyOf)
-               , ("live", EObject [ ("relation", str relation)
-                                  , ("key", EArray (map (EInteger . natToInteger) keyPositions)), ("refresh", re) ]) ]))
-            (keyFor LiveKeyForm "live key" liveKey)))
+      Done (EObject (common "Watch" ++
+        [ ("snapshot", prepared m ps), ("decode", rowDecoder src out), ("keyOf", keyEncoder LiveKeyForm liveKey)
+        , ("live", EObject [ ("relation", str relation)
+                           , ("key", EArray (map (EInteger . natToInteger) (forget keyPositions)))
+                           , ("refresh", prepared m refresh) ]) ]))
   where
     prog : String
     prog = programName p
@@ -104,65 +95,44 @@ programValue p =
     common : String -> List (String, TsExpr)
     common tag = [("tag", str tag), ("name", str prog), ("roles", strs (roles p))]
 
-    ||| A key encoder over the row's fields; an empty key, or a member the row does not hold, is an ICE.
-    keyFor : KeyForm -> String -> List String -> Outcome TsExpr
-    keyFor _ what [] = ice ("Emit.Js: the " ++ what ++ " of program " ++ prog ++ " has no member")
-    keyFor form what key = case keyEncoder form out key of
-      Found e => Done e
-      Missing => ice ("Emit.Js: the " ++ what ++ " of program " ++ prog ++ " names a member its row does not hold")
-
-    ||| A keyset page's cursor holds its key; a positioned page's the next position, its one int8 position member.
-    pageCursor : PageSpec -> List String -> Outcome TsExpr
-    pageCursor (PositionedSpec _) [position] = case lookupAssoc position out of
-      Found (Scalar WInt8) => Done (positionCursor position)
-      Found (Domain _ (Scalar WInt8)) => Done (positionCursor position)
-      _ => ice ("Emit.Js: positioned page " ++ prog ++ "'s position " ++ position ++ " is no int8 member of its row")
-    pageCursor (PositionedSpec _) _ = ice ("Emit.Js: positioned page " ++ prog ++ " has other than one position member")
-    pageCursor _ key = keyFor CursorForm "cursor" key
+    ||| A keyset page's cursor holds its key; a positioned page's the next position.
+    pageCursor : PageSpec -> TsExpr
+    pageCursor (KeysetSpec _ _ key) = keyEncoder CursorForm key
+    pageCursor (BidirectionalSpec _ _ _ _ key) = keyEncoder CursorForm key
+    pageCursor (PositionedSpec _ position w isPosition) = positionCursor position w isPosition
 
     ||| `{ tag: "Keyset", first, after }`, the bidirectional form, or `{ tag: "Positioned", at }`.
-    pageForm : PageSpec -> Outcome TsExpr
-    pageForm (KeysetSpec first after) =
-      andThen (prepared prog PageInput m first) (\f =>
-        mapOutcome (\a => EObject [("tag", str "Keyset"), ("first", f), ("after", a)]) (prepared prog PageInput m after))
-    pageForm (BidirectionalSpec first after last before) =
-      andThen (gatherAll (prepared prog PageInput m) [first, after, last, before]) (\ss => case ss of
-        [f, a, l, b] => Done (EObject [("tag", str "Bidirectional"), ("first", f), ("after", a), ("last", l), ("before", b)])
-        _ => ice "Emit.Js: four page statements answered other than four")
-    pageForm (PositionedSpec at) =
-      mapOutcome (\a => EObject [("tag", str "Positioned"), ("at", a)]) (prepared prog PageInput m at)
+    pageForm : PageSpec -> TsExpr
+    pageForm (KeysetSpec first after _) =
+      EObject [("tag", str "Keyset"), ("first", prepared m first), ("after", prepared m after)]
+    pageForm (BidirectionalSpec first after last before _) =
+      EObject [ ("tag", str "Bidirectional"), ("first", prepared m first), ("after", prepared m after)
+              , ("last", prepared m last), ("before", prepared m before) ]
+    pageForm (PositionedSpec at _ _ _) = EObject [("tag", str "Positioned"), ("at", prepared m at)]
 
     ||| Each role's call of its own function, keyed by role (`RoleCalls<I, R>`): its keys are exactly the program's
     ||| roles, each once, or it is an ICE (a role without a call, or a call without a role).
-    byRole : List1 (String, PreparedSpec) -> Outcome TsExpr
+    byRole : List1 (String, PreparedSpec WholeInput) -> Outcome TsExpr
     byRole (c ::: cs) =
       if sort (map fst (c :: cs)) == sort (roles p) && length (nub (map fst (c :: cs))) == length (c :: cs)
-        then mapOutcome EObject
-               (gatherAll (\(r, ps) => mapOutcome (\e => (r, e)) (prepared prog WholeInput m ps)) (c :: cs))
+        then Done (EObject (map (\(r, ps) => (r, prepared m ps)) (c :: cs)))
         else ice ("Emit.Js: the calls of program " ++ prog ++ " are not one per role")
 
     ||| A refusal: `{ sqlstate, constraint, id, violating }`, its violating keys from DETAIL or by a read after the
     ||| rollback under the same principal.
-    refusal : RefusalSpec -> Outcome TsExpr
+    refusal : RefusalSpec -> TsExpr
     refusal r =
-      mapOutcome
-        (\v => EObject [ ("sqlstate", str (sqlstate r)), ("constraint", str (constraintName r))
-                       , ("id", str (constraintId r)), ("violating", v) ])
-        (violatingExpr (violating r))
+      EObject [ ("sqlstate", str (sqlstate r)), ("constraint", str (constraintName r))
+              , ("id", str (constraintId r)), ("violating", violatingExpr (violating r)) ]
       where
-        violatingExpr : ViolatingSpec -> Outcome TsExpr
-        violatingExpr ViolatingFromDetail = Done (EObject [("tag", str "Detail"), ("decode", violatingDetail)])
-        violatingExpr (ViolatingFromRead _ []) =
-          ice ("Emit.Js: a violating-row read of program " ++ prog ++ " reads no key column")
+        violatingExpr : ViolatingSpec -> TsExpr
+        violatingExpr ViolatingFromDetail = EObject [("tag", str "Detail"), ("decode", violatingDetail)]
         violatingExpr (ViolatingFromRead ps key) =
-          mapOutcome (\pr => EObject [("tag", str "Read"), ("prepared", pr), ("decode", violatingRow (length key))])
-            (prepared prog WholeInput m ps)
+          EObject [("tag", str "Read"), ("prepared", prepared m ps), ("decode", violatingRow key)]
 
-    ||| A load's COPY: `{ copy, columns, encode }`; a column COPY cannot write in binary is an ICE.
-    copyTable : CopySpec -> Outcome TsExpr
-    copyTable c = case copyEncoder m (inputPath c) (fields c) of
-      Found enc => Done (EObject [("copy", str (copy c)), ("columns", jsonExpr (columns c)), ("encode", enc)])
-      Missing => ice ("Emit.Js: a COPY of program " ++ prog ++ " has a composite, array or sum column")
+    ||| A load's COPY: `{ copy, columns, encode }`.
+    copyTable : CopySpec -> TsExpr
+    copyTable c = EObject [("copy", str (copy c)), ("columns", jsonExpr (columns c)), ("encode", copyEncoder m (inputPath c) (fields c))]
 
 export
 programDecl : ProgramSpec -> Outcome TsDecl
@@ -190,11 +160,9 @@ verifyCaseValue v =
 ||| cases, and its roles by name, each once (two roles of one name are an ICE).
 ||| A claim's wire is a scalar, a text, bytes, or a refinement type over one: claims are flat token members.
 scalarClaim : Wire -> Bool
-scalarClaim (Domain _ b) = scalarClaim b
-scalarClaim (Record _ _) = False
-scalarClaim (Array _)    = False
-scalarClaim (Sum _)      = False
-scalarClaim _            = True
+scalarClaim w = case readScalar w of
+  IsScalar _  => True
+  NotScalar _ => False
 
 export
 loginValue : LoginSpec -> Outcome TsExpr
@@ -203,6 +171,7 @@ loginValue l =
   if length (nub names) /= length names
     then ice ("Emit.Js: login " ++ loginName l ++ " has two roles of one name")
     else if any (\(k, _) => elem k ["name", "verifier", "roles"]) (loginMembers l)
+            || length (nub (map fst (loginMembers l))) /= length (loginMembers l)
     then ice ("Emit.Js: login " ++ loginName l ++ "'s data members hold one this module prints itself")
     else if any (\r => any (not . scalarClaim . wire) (claims r)) (loginRoles l)
     then ice ("Emit.Js: login " ++ loginName l ++ " has a claim that is no scalar (claims' JSON is canonical only flat)")
@@ -253,21 +222,23 @@ data Binds : Type where
   BindsImport : (alias : String) -> (specifier : String) -> Binds
   BindsType   : String -> Binds
   BindsValue  : String -> Binds
+  BindsLocal  : String -> Binds
 
 bindsOf : TsDecl -> Binds
 bindsOf (DImport a spec)   = BindsImport (tsNameText a) spec
 bindsOf (DTypeAlias n _)   = BindsType (tsNameText n)
 bindsOf (DInterface n _)   = BindsType (tsNameText n)
 bindsOf (DConst n _ _)     = BindsValue (tsNameText n)
-bindsOf (DLocal n _)       = BindsValue (tsNameText n)
+bindsOf (DLocal n _)       = BindsLocal (tsNameText n)
 
 boundName : Binds -> String
 boundName (BindsImport a _) = a
 boundName (BindsType n)     = n
 boundName (BindsValue n)    = n
+boundName (BindsLocal n)    = n
 
-||| One name, one declaration. An import is kept once per (alias, specifier); a type kept once when two installations
-||| declare it equally (one refinement type's alias); anything else declared twice under one name, an import alias
+||| One name, one declaration. An import is kept once per (alias, specifier); a type or a guard kept once when two
+||| installations declare it equally (one refinement type's alias or guard); anything else declared twice under one name, an import alias
 ||| that is also a declared name, or one alias for two specifiers, is an ICE.
 admit : (TotalMap String TsDecl, List TsDecl) -> TsDecl -> Outcome (TotalMap String TsDecl, List TsDecl)
 admit (seen, kept) d =
@@ -281,6 +252,9 @@ admit (seen, kept) d =
       (BindsType _, BindsType _) =>
         if d == e then Done (seen, kept)
         else ice ("Emit.Js: type " ++ n ++ " is declared twice, differently, in one generated module")
+      (BindsLocal _, BindsLocal _) =>
+        if d == e then Done (seen, kept)
+        else ice ("Emit.Js: " ++ n ++ " is declared twice, differently, in one generated module")
       _ => ice ("Emit.Js: " ++ n ++ " is declared twice in one generated module")
 
 isImport : TsDecl -> Bool

@@ -100,7 +100,7 @@ mutual
 public export
 data RouteCase : CaseSpec -> Type where
   RouteRead  : RouteCase (ReadCase c ps)
-  RoutePage  : RouteCase (PageCase f k)
+  RoutePage  : RouteCase (PageCase f)
   RouteWrite : RouteCase (WriteCase cs rs)
 
 ||| One route: a program an endpoint serves, which is a read, a page or a write by type.
@@ -176,14 +176,14 @@ pageRequestDecoder form maxBytes fs =
               [local "j", EArrow [paramFor fs "e", paramFor fs "c"] (EObject (jsonMembers FromBody ["input"] fs))]) ])
   where
     reader : PageSpec -> String
-    reader (BidirectionalSpec _ _ _ _) = "pageBidirectional"
+    reader (BidirectionalSpec _ _ _ _ _) = "pageBidirectional"
     reader _ = "page"
 
 ||| A route's input JSON Schema: the program's input; a page's request around it.
 export
 inputSchemaOf : ProgramSpec -> Json
 inputSchemaOf p = case shape p of
-  PageCase f _ =>
+  PageCase f =>
     obj [ ("type", JString "object")
         , ("properties", obj [ ("input", objectSchema (input p))
                              , ("size", obj [("type", JString "integer"), ("minimum", JInt 1)])
@@ -199,7 +199,7 @@ inputSchemaOf p = case shape p of
     cursor : List (String, Json)
     cursor = [("cursor", obj [("type", JString "string")])]
     fromSchema : PageSpec -> Json
-    fromSchema (BidirectionalSpec _ _ _ _) =
+    fromSchema (BidirectionalSpec _ _ _ _ _) =
       obj [("oneOf", JArray [start "First" [], start "After" cursor, start "Last" [], start "Before" cursor])]
     fromSchema _ = obj [("oneOf", JArray [start "First" [], start "After" cursor])]
 
@@ -209,7 +209,7 @@ outputSchemaOf : ProgramSpec -> Json
 outputSchemaOf p = case shape p of
   ReadCase One _  => objectSchema (output p)
   ReadCase Many _ => obj [("type", JString "array"), ("items", objectSchema (output p))]
-  PageCase _ _    =>
+  PageCase _      =>
     obj [ ("type", JString "object")
         , ("properties", obj [ ("rows", obj [("type", JString "array"), ("items", objectSchema (output p))])
                              , ("before", edgeSchema), ("after", edgeSchema) ])
@@ -245,7 +245,7 @@ authorizeOf l role p routable = go (shape p) routable
       ECall (edgeName ["authorize", "read"])
         [ prog, roleExpr, jsonRecordDecoder (maxInputBytes p) (input p)
         , EArrow [param "o"] (ECall (rt ["json", "array"]) [ECall (EProp (local "o") "map") [rowOut]]) ]
-    go (PageCase f _) RoutePage =
+    go (PageCase f) RoutePage =
       ECall (edgeName ["authorize", "page"])
         [prog, roleExpr, pageRequestDecoder f (maxInputBytes p) (input p), ECall (rt ["json", "page"]) [rowOut]]
     go (WriteCase _ _) RouteWrite =
@@ -257,8 +257,13 @@ authorizeOf l role p routable = go (shape p) routable
 export
 bodyBytesOf : ProgramSpec -> Bits64
 bodyBytesOf p = case shape p of
-  PageCase _ cursorKey => maxBodyBytes (maxInputBytes p) (input p) (pageEnvelopeBytes (output p) cursorKey)
+  PageCase f => maxBodyBytes (maxInputBytes p) (input p) (pageEnvelopeBytes (cursorOf f))
   _ => maxBodyBytes (maxInputBytes p) (input p) 0
+  where
+    cursorOf : PageSpec -> List (String, ScalarWire)
+    cursorOf (KeysetSpec _ _ k) = forget k
+    cursorOf (BidirectionalSpec _ _ _ _ k) = forget k
+    cursorOf (PositionedSpec _ m w _) = [(m, w)]
 
 ||| One route as the edge reads it (`HttpEndpoint<S>`).
 routeValue : LoginSpec -> EndpointRoutes -> Route -> TsExpr

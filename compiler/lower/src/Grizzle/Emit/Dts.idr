@@ -64,13 +64,19 @@ claimsInterfaces l = map claimsInterface (loginRoles l)
 ||| ascending by name, then per program its interfaces, then per login its claims interfaces.
 export
 moduleTypes : List ProgramSpec -> List LoginSpec -> Outcome (List TsDecl)
-moduleTypes ps ls = case moduleRefinements ps ls of
-  NameShared n => Internal (MkIce ("Emit.Dts: two refinement types named " ++ n ++ " in one generated module"))
-  Distinct m =>
-    mapOutcome
-      (\aliases => DImport runtimeAlias runtimeSpecifier :: aliases
-                     ++ concatMap programInterfaces ps ++ concatMap claimsInterfaces ls)
-      (gatherAll (refinementAlias . snd) (mapToList m))
+moduleTypes ps ls =
+  if any (\p => fieldsShadowTag (input p) || fieldsShadowTag (output p)) ps
+    then Internal (MkIce "Emit.Dts: a sum arm has a field named tag, which would overwrite its discriminant")
+    else declared
+  where
+    declared : Outcome (List TsDecl)
+    declared = case moduleRefinements ps ls of
+      NameShared n => Internal (MkIce ("Emit.Dts: two refinement types named " ++ n ++ " in one generated module"))
+      Distinct m =>
+        mapOutcome
+          (\aliases => DImport runtimeAlias runtimeSpecifier :: aliases
+                         ++ concatMap programInterfaces ps ++ concatMap claimsInterfaces ls)
+          (gatherAll (refinementAlias . snd) (mapToList m))
 
 ||| A schema module's programs and logins, by the module the EmitMap names for each, each list in the order given.
 export

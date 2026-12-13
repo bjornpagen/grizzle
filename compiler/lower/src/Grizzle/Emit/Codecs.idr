@@ -338,76 +338,112 @@ rootExpr WholeInput   = local "i"
 rootExpr PageInput    = EProp (local "i") "input"
 rootExpr RefreshInput = EProp (local "i") "input"
 
-||| One `$n`: an input member; a relation input as one composite-array text (`c.rows`; the server resolves its type
-||| from the function's signature); a page's size + 1 (`c.limit`), part k of its cursor (`c.after`) or its start
-||| position (`c.position`); a refresh's changed keys (`c.array`). A page or refresh parameter under another root is
-||| the caller's ICE (`Missing`).
-export
-paramExpr : InputRoot -> ParamSource -> Lookup TsExpr
-paramExpr root (FromField p w)   = Found (writeParam AsParam w (pathOf (rootExpr root) p) (Static p))
-paramExpr root (FromRows p _ fs) =
-  Found (kitCall "rows"
-    [ pathOf (rootExpr root) p, strings p
-    , EArrow [paramFor fs "e", paramFor fs "c", paramFor fs "q"] (EArray (writeFields (Under (param "q") []) fs (local "e"))) ])
-paramExpr PageInput (FromPage LimitPlusOne)       = Found (kitCall "limit" [EProp (local "i") "size"])
-paramExpr PageInput (FromPage (CursorPart k _))   = Found (kitCall "after" [EProp (local "i") "from", natExpr k])
-paramExpr PageInput (FromPage (PositionFrom first)) = Found (kitCall "position" [EProp (local "i") "from", EBigint (cast first)])
-paramExpr RefreshInput (FromLiveKeys _) =
-  Found (kitCall "array" [EProp (local "i") "keys", strings ["keys"], EArrow [param "k"] (local "k")])
-paramExpr _ _ = Missing
+||| A scalar wire: a scalar, a text, bytes, or a refinement type over one. What a key member and a COPY column are by
+||| type, so a composite, array or sum key or column cannot be stated.
+public export
+data ScalarWire : Type where
+  ScalarOf  : WireScalar -> ScalarWire
+  TextOf    : TextFacts -> ScalarWire
+  ByteaOf   : (maxBytes : Bits64) -> ScalarWire
+  DomainOf  : DomainRef -> ScalarWire -> ScalarWire
 
-traverseLookup : (a -> Lookup b) -> List a -> Lookup (List b)
-traverseLookup _ [] = Found []
-traverseLookup f (x :: xs) = case f x of
-  Missing => Missing
-  Found y => mapLookup (y ::) (traverseLookup f xs)
+||| A scalar wire as the wire it is.
+export
+scalarWire : ScalarWire -> Wire
+scalarWire (ScalarOf s)   = Scalar s
+scalarWire (TextOf f)     = Text f
+scalarWire (ByteaOf b)    = Bytea b
+scalarWire (DomainOf d w) = Domain d (scalarWire w)
+
+||| A wire read as a scalar wire, or the kind it is instead (the adapter's one check, naming what it met).
+public export
+data ScalarRead : Type where
+  IsScalar  : ScalarWire -> ScalarRead
+  NotScalar : (kind : String) -> ScalarRead
+
+export
+readScalar : Wire -> ScalarRead
+readScalar (Scalar s)   = IsScalar (ScalarOf s)
+readScalar (Text f)     = IsScalar (TextOf f)
+readScalar (Bytea b)    = IsScalar (ByteaOf b)
+readScalar (Domain d w) = case readScalar w of
+  IsScalar sw => IsScalar (DomainOf d sw)
+  NotScalar k => NotScalar k
+readScalar (Record _ _) = NotScalar "composite"
+readScalar (Array _)    = NotScalar "array"
+readScalar (Sum _)      = NotScalar "sum"
+
+||| One `$n`, indexed by where the statement's input lives, so a page's or a refresh's own parameter cannot be stated
+||| in another statement: an input member; a relation input as one composite-array text; a page's size + 1, part k of
+||| its cursor or its start position; a refresh's changed keys.
+public export
+data RootParam : InputRoot -> Type where
+  Member       : (path : List String) -> Wire -> RootParam root
+  Rows         : (path : List String) -> (compositeType : String) -> List (String, Wire) -> RootParam root
+  LimitPlusOne : RootParam PageInput
+  CursorPart   : Nat -> RootParam PageInput
+  PositionFrom : Int64 -> RootParam PageInput
+  LiveKeys     : RootParam RefreshInput
+
+||| A Contract parameter under a root, or the reason it cannot stand there (the adapter's ICE).
+public export
+data ParamRead : InputRoot -> Type where
+  ParamIs  : RootParam root -> ParamRead root
+  Misplaced : (what : String) -> ParamRead root
+
+export
+readParam : (root : InputRoot) -> ParamSource -> ParamRead root
+readParam _ (FromField p w)   = ParamIs (Member p w)
+readParam _ (FromRows p t fs) = ParamIs (Rows p t fs)
+readParam PageInput (FromPage LimitPlusOne)       = ParamIs LimitPlusOne
+readParam PageInput (FromPage (CursorPart k _))   = ParamIs (CursorPart k)
+readParam PageInput (FromPage (PositionFrom f))   = ParamIs (PositionFrom f)
+readParam RefreshInput (FromLiveKeys _)           = ParamIs LiveKeys
+readParam _ (FromPage _)     = Misplaced "a page's own parameter outside a page statement"
+readParam _ (FromLiveKeys _) = Misplaced "a refresh's changed keys outside a live refresh"
+
+||| One `$n`'s writer (`c.rows`: the server resolves its type from the function's signature; `c.limit`, `c.after`,
+||| `c.position`, `c.array` of the changed keys).
+export
+paramExpr : {root : InputRoot} -> RootParam root -> TsExpr
+paramExpr (Member p w) = writeParam AsParam w (pathOf (rootExpr root) p) (Static p)
+paramExpr (Rows p _ fs) =
+  kitCall "rows"
+    [ pathOf (rootExpr root) p, strings p
+    , EArrow [paramFor fs "e", paramFor fs "c", paramFor fs "q"] (EArray (writeFields (Under (param "q") []) fs (local "e"))) ]
+paramExpr LimitPlusOne     = kitCall "limit" [EProp (local "i") "size"]
+paramExpr (CursorPart k)   = kitCall "after" [EProp (local "i") "from", natExpr k]
+paramExpr (PositionFrom f) = kitCall "position" [EProp (local "i") "from", EBigint (cast f)]
+paramExpr LiveKeys         = kitCall "array" [EProp (local "i") "keys", strings ["keys"], EArrow [param "k"] (local "k")]
 
 ||| A prepared statement's encoder: `(i) => R.kit.encode(max, (c) => [$1, $2, ...])`, refusing with the member's
 ||| path, the input's byte budget held across every writer. A statement with no parameters takes `R.kit.noParams`
-||| (an encoder that reads nothing names no parameter, which `noUnusedParameters` refuses). `Missing` when a parameter
-||| does not belong under the root (a page's cursor in a read): the caller's ICE.
+||| (an encoder that reads nothing names no parameter, which `noUnusedParameters` refuses).
 export
-preparedEncoder : InputRoot -> Bits64 -> List ParamSource -> Lookup TsExpr
-preparedEncoder _    _        [] = Found (kitOf "noParams")
-preparedEncoder root maxBytes ps =
-  mapLookup
-    (\params => EArrow [param "i"] (ECall (kitOf "encode") [bits64Expr maxBytes, EArrow [param "c"] (EArray params)]))
-    (traverseLookup (paramExpr root) ps)
+preparedEncoder : {root : InputRoot} -> Bits64 -> List (RootParam root) -> TsExpr
+preparedEncoder _        [] = kitOf "noParams"
+preparedEncoder maxBytes ps =
+  EArrow [param "i"] (ECall (kitOf "encode") [bits64Expr maxBytes, EArrow [param "c"] (EArray (map paramExpr ps))])
 
-||| A COPY column, written in binary by the COPY checker (`CopyCheck`: Check's names, answering bytes): a
-||| scalar, a text, bytes, or a refinement type over one. A composite, array or sum column is `Missing` (binary COPY
-||| would need each element's type OID, which a COPY of scalars never holds): the caller's ICE.
-copyField : List String -> (String, Wire) -> Lookup TsExpr
-copyField p (k, w) = mapLookup (\f => f (EProp (local "e") k)) (writer w)
-  where
-    writer : Wire -> Lookup (TsExpr -> TsExpr)
-    writer (Domain _ b) = writer b
-    writer (Record _ _) = Missing
-    writer (Array _)    = Missing
-    writer (Sum _)      = Missing
-    writer b            = Found (\v => writeParam AsParam b v (Static (p ++ [k])))
-
-||| A load's COPY encoder: the PGCOPY binary stream of the relation input at `p`, one tuple per row, its fields in the
-||| order of the COPY statement's columns, under the same budget.
+||| A load's COPY encoder: the PGCOPY binary stream of the relation input at `p`, one tuple per row, its columns
+||| (scalar wires by type: PostgreSQL reads binary composites and arrays, but the COPY checker writes scalars only, so
+||| a staging table's columns are scalars) in the order of the COPY statement's, under the same budget.
 export
-copyEncoder : Bits64 -> List String -> List (String, Wire) -> Lookup TsExpr
+copyEncoder : Bits64 -> List String -> List1 (String, ScalarWire) -> TsExpr
 copyEncoder maxBytes p fs =
-  mapLookup
-    (\cells => EArrow [param "i"]
-       (ECall (kitOf "copy") [pathOf (local "i") p, bits64Expr maxBytes, EArrow [paramFor fs "e", param "c"] (EArray cells)]))
-    (traverseLookup (copyField p) fs)
+  EArrow [param "i"]
+    (ECall (kitOf "copy")
+       [ pathOf (local "i") p, bits64Expr maxBytes
+       , EArrow [param "e", param "c"]
+           (EArray (map (\(k, w) => writeParam AsParam (scalarWire w) (EProp (local "e") k) (Static (p ++ [k]))) (forget fs))) ])
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- Keys: page cursors, live keys and violating rows
 
 ||| A key member's parameter text, from its decoded value: `R.kit.keyPart.<tag>(v)` (cursors and live keys are
 ||| computed from rows, outside any encoder).
-keyPart : Wire -> Lookup (TsExpr -> TsExpr)
-keyPart (Domain _ b) = keyPart b
-keyPart (Record _ _) = Missing
-keyPart (Array _)    = Missing
-keyPart (Sum _)      = Missing
-keyPart w            = Found (\v => ECall (rt ["kit", "keyPart", kitTag w]) [v])
+keyPart : ScalarWire -> TsExpr -> TsExpr
+keyPart w v = ECall (rt ["kit", "keyPart", kitTag (scalarWire w)]) [v]
 
 ||| What a key is printed as: a page's cursor (`R.kit.cursor`, opaque and URL-safe) or a live row's key
 ||| (`R.kit.keyText`, the composite literal a refresh binds).
@@ -420,45 +456,39 @@ keyFormFn : KeyForm -> TsExpr
 keyFormFn CursorForm  = kitOf "cursor"
 keyFormFn LiveKeyForm = kitOf "keyText"
 
-||| `cursorOf` and `keyOf`: `(r) => R.kit.cursor([the key members' texts, in key order])`. Keys are scalars or
-||| refinement types over scalars (Check.Schema's `KeyFits`). `Missing` when a key member is not a scalar field of the
-||| row:
-||| the caller's ICE (Emit.Contract's layout named a key the row does not hold).
+||| `cursorOf` and `keyOf`: `(r) => R.kit.cursor([the key members' texts, in key order])`. A key is at least one
+||| member, each named with its scalar wire (Check.Schema's `KeyFits`), so an empty or composite key cannot be stated.
 export
-keyEncoder : KeyForm -> List (String, Wire) -> List String -> Lookup TsExpr
-keyEncoder form fs key = mapLookup keyOf (keyTexts key)
-  where
-    keyOf : List TsExpr -> TsExpr
-    keyOf ks = EArrow [param "r"] (ECall (keyFormFn form) [EArray ks])
+keyEncoder : KeyForm -> List1 (String, ScalarWire) -> TsExpr
+keyEncoder form key =
+  EArrow [param "r"] (ECall (keyFormFn form) [EArray (map (\(k, w) => keyPart w (EProp (local "r") k)) (forget key))])
 
-    keyTexts : List String -> Lookup (List TsExpr)
-    keyTexts [] = Found []
-    keyTexts (k :: ks) =
-      case lookupAssoc k fs of
-        Missing => Missing
-        Found w => case keyPart w of
-          Missing => Missing
-          Found part => mapLookup (part (EProp (local "r") k) ::) (keyTexts ks)
+||| What a positioned page seeks by: an int8 position, or a refinement type over one.
+public export
+data PositionWire : ScalarWire -> Type where
+  Int8Position   : PositionWire (ScalarOf WInt8)
+  DomainPosition : PositionWire w -> PositionWire (DomainOf d w)
 
 ||| A positioned page's cursor: the position after the row's, `R.kit.nextPosition(r.position)` (the cursor names the
-||| next position to read).
+||| next position to read); the member is an int8 position by type.
 export
-positionCursor : String -> TsExpr
-positionCursor member = EArrow [param "r"] (ECall (kitOf "nextPosition") [EProp (local "r") member])
+positionCursor : (member : String) -> (w : ScalarWire) -> (0 _ : PositionWire w) -> TsExpr
+positionCursor member _ _ = EArrow [param "r"] (ECall (kitOf "nextPosition") [EProp (local "r") member])
 
 ||| Violating keys from DETAIL: the keys a checked constraint raised in its error's DETAIL (one array literal).
 export
 violatingDetail : TsExpr
 violatingDetail = kitOf "detailKeys"
 
-||| Violating keys from a read: one key, the composite literal of the violating row's key cells (already their texts).
+||| Violating keys from a read: one key, the composite literal of the violating row's key cells (already their
+||| texts), one per key column, at least one by type.
 export
-violatingRow : Nat -> TsExpr
-violatingRow n = EArrow [param "r"] (ECall (kitOf "keyText") [EArray (go 0 n)])
+violatingRow : List1 a -> TsExpr
+violatingRow (_ ::: cols) = EArrow [param "r"] (ECall (kitOf "keyText") [EArray (go 0 (() :: map (const ()) cols))])
   where
-    go : Nat -> Nat -> List TsExpr
-    go _ Z = []
-    go i (S k) = cellOf (local "r") i :: go (S i) k
+    go : Nat -> List () -> List TsExpr
+    go _ [] = []
+    go i (_ :: rest) = cellOf (local "r") i :: go (S i) rest
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- JSON: claims, and an endpoint's body and answer
@@ -605,19 +635,24 @@ jsonExpr (JObject ms) = EObject (members ms)
     members [] = []
     members ((k, v) :: rest) = (k, jsonExpr v) :: members rest
 
-||| A prepared statement as a program holds it: the statement's JSON (Emit.Contract) and where each `$n` comes from.
+||| A prepared statement as a program holds it: the statement's JSON (Emit.Contract) and where each `$n` comes from,
+||| indexed by where its input lives.
 public export
-record PreparedSpec where
+record PreparedSpec (root : InputRoot) where
   constructor MkPreparedSpec
   statement : Json
-  params : List ParamSource
+  params : List (RootParam root)
 
 ||| A page's statements, one per start (docs/generated-module.md "Page").
+||| Each form with its cursor: a keyset page's key (at least one member, each a scalar wire), a positioned page's one
+||| int8 position member.
 public export
 data PageSpec : Type where
-  KeysetSpec        : (first, after : PreparedSpec) -> PageSpec
-  BidirectionalSpec : (first, after, last, before : PreparedSpec) -> PageSpec
-  PositionedSpec    : (at : PreparedSpec) -> PageSpec
+  KeysetSpec        : (first, after : PreparedSpec PageInput) -> (cursor : List1 (String, ScalarWire)) -> PageSpec
+  BidirectionalSpec : (first, after, last, before : PreparedSpec PageInput) -> (cursor : List1 (String, ScalarWire))
+                   -> PageSpec
+  PositionedSpec    : (at : PreparedSpec PageInput) -> (position : String) -> (w : ScalarWire) -> (0 _ : PositionWire w)
+                   -> PageSpec
 
 ||| One COPY of a load: its statement and columns (JSON), the relation input it streams, its fields.
 public export
@@ -626,13 +661,13 @@ record CopySpec where
   copy : String
   columns : Json
   inputPath : List String
-  fields : List (String, Wire)
+  fields : List1 (String, ScalarWire)
 
 ||| How a refusal's violating keys are learned: from the error's DETAIL, or by a read after the rollback.
 public export
 data ViolatingSpec : Type where
   ViolatingFromDetail : ViolatingSpec
-  ViolatingFromRead   : PreparedSpec -> List (String, Wire) -> ViolatingSpec
+  ViolatingFromRead   : PreparedSpec WholeInput -> (keyColumns : List1 (String, Wire)) -> ViolatingSpec
 
 public export
 record RefusalSpec where
@@ -645,16 +680,16 @@ record RefusalSpec where
 ||| What a program is, by its case, with what each case alone holds.
 public export
 data CaseSpec : Type where
-  ReadCase  : Cardinality -> PreparedSpec -> CaseSpec
-  PageCase  : PageSpec -> (cursorKey : List String) -> CaseSpec
+  ReadCase  : Cardinality -> PreparedSpec WholeInput -> CaseSpec
+  PageCase  : PageSpec -> CaseSpec
   ||| A write: each role's call of its own write function (the role's writer owns it), and its refusals.
-  WriteCase : (calls : List1 (String, PreparedSpec)) -> List RefusalSpec -> CaseSpec
+  WriteCase : (calls : List1 (String, PreparedSpec WholeInput)) -> List RefusalSpec -> CaseSpec
   ||| A load: its COPYs, each role's call of its own apply function, and its refusals.
-  LoadCase  : List1 CopySpec -> (calls : List1 (String, PreparedSpec)) -> List RefusalSpec -> CaseSpec
+  LoadCase  : List1 CopySpec -> (calls : List1 (String, PreparedSpec WholeInput)) -> List RefusalSpec -> CaseSpec
   ||| A watch: its snapshot, the row members of its live key, its relation (`schema.table`), its key columns'
   ||| positions in a pgoutput tuple, and the statement that re-reads rows by changed key.
-  WatchCase : PreparedSpec -> (liveKey : List String) -> (relation : String) -> (keyPositions : List Nat)
-           -> (refresh : PreparedSpec) -> CaseSpec
+  WatchCase : PreparedSpec WholeInput -> (liveKey : List1 (String, ScalarWire)) -> (relation : String)
+           -> (keyPositions : List1 Nat) -> (refresh : PreparedSpec RefreshInput) -> CaseSpec
 
 ||| One program of a generated module: its declaration and (erased) the digest of the IR it was lowered from (the
 ||| access proofs' index), its export name, its program name, the roles that may run it, its input and
@@ -721,7 +756,8 @@ typeNameOf base suffix = tsIdent (capitalized base ++ suffix)
 -- ---------------------------------------------------------------------------------------------------------------
 -- The names and types Emit.Dts declares and Emit.Js's values are typed by
 
-||| `<Prog>Input`, `<Prog>Row`, `<Login><Role>Claims`.
+||| `<Prog>Input`, `<Prog>Row`, `<Login>_<Role>Claims` (the underscore keeps login and role apart, so two pairs never
+||| print one name).
 export
 inputTypeName : ProgramSpec -> TsName
 inputTypeName p = typeNameOf (exportName p) "Input"
@@ -732,7 +768,7 @@ rowTypeName p = typeNameOf (exportName p) "Row"
 
 export
 claimsTypeName : LoginSpec -> RoleSpec -> TsName
-claimsTypeName l r = typeNameOf (loginExport l) (capitalized (roleName r) ++ "Claims")
+claimsTypeName l r = typeNameOf (loginExport l) ("_" ++ capitalized (roleName r) ++ "Claims")
 
 named : TsName -> TsType
 named n = TRef (Local n) []
@@ -755,9 +791,9 @@ programType p =
   in case shape p of
        ReadCase One _         => rtType "Read" [i, row, rs]
        ReadCase Many _        => rtType "Read" [i, TArray row, rs]
-       PageCase (KeysetSpec _ _) _ => rtType "Page" [i, row, TLitString "Keyset", rs]
-       PageCase (BidirectionalSpec _ _ _ _) _ => rtType "Page" [i, row, TLitString "Bidirectional", rs]
-       PageCase (PositionedSpec _) _ => rtType "Page" [i, row, TLitString "Positioned", rs]
+       PageCase (KeysetSpec _ _ _) => rtType "Page" [i, row, TLitString "Keyset", rs]
+       PageCase (BidirectionalSpec _ _ _ _ _) => rtType "Page" [i, row, TLitString "Bidirectional", rs]
+       PageCase (PositionedSpec _ _ _ _) => rtType "Page" [i, row, TLitString "Positioned", rs]
        WriteCase _ refusals   => rtType "Write" [i, row, literals (map constraintId refusals), rs]
        LoadCase _ _ refusals  => rtType "Load" [i, row, literals (map constraintId refusals), rs]
        WatchCase _ _ _ _ _    => rtType "Watch" [i, row, rs]
@@ -849,8 +885,8 @@ mutual
   paramTextBytes (Scalar WFloat4)    = 15
   paramTextBytes (Scalar WFloat8)    = 24
   paramTextBytes (Scalar WNumeric)   = 147457   -- 131072 digits before the point, 16383 after, sign and point
-  paramTextBytes (Scalar WTimestamp) = 26
-  paramTextBytes (Scalar WDate)      = 13
+  paramTextBytes (Scalar WTimestamp) = 32   -- six-digit years and " BC": 294276-12-31 23:59:59.999999 BC
+  paramTextBytes (Scalar WDate)      = 16   -- seven-digit years and " BC": 5874897-12-31 BC
   paramTextBytes (Scalar WUuid)      = 36
   paramTextBytes (Scalar WInet)      = 43
   paramTextBytes (Scalar WCidr)      = 43
@@ -919,8 +955,29 @@ maxBodyBytes maxBytes fs extra =
 ||| A page request's envelope around its input: `{"input":…,"size":<int>,"from":{"tag":"Before","cursor":"…"}}`, the
 ||| cursor base64url of its key parts' array literal (each part quoted, escaped at most twice over, comma-separated).
 export
-pageEnvelopeBytes : List (String, Wire) -> List String -> Nat
-pageEnvelopeBytes output cursorKey =
-  let parts = map (\k => case lookupAssoc k output of { Found w => 3 + 2 * paramTextBytes w; Missing => 0 }) cursorKey
-      literal = 2 + sum parts
+pageEnvelopeBytes : List (String, ScalarWire) -> Nat
+pageEnvelopeBytes cursorKey =
+  let literal = 2 + sum (map (\(_, w) => 3 + 2 * paramTextBytes (scalarWire w)) cursorKey)
   in length "{\"input\":,\"size\":,\"from\":{\"tag\":\"Before\",\"cursor\":\"\"}}" + 20 + 4 * divNatNZ (literal + 2) 3 ItIsSucc
+
+mutual
+  ||| Whether a sum arm anywhere in a wire has a field named `tag`, which would overwrite the arm's discriminant in the
+  ||| generated object (an ICE: Check.Schema refuses it).
+  export
+  armShadowsTag : Wire -> Bool
+  armShadowsTag (Domain _ w)  = armShadowsTag w
+  armShadowsTag (Record _ fs) = fieldsShadowTag fs
+  armShadowsTag (Array w)     = armShadowsTag w
+  armShadowsTag (Sum ((_, fs) ::: as)) = elem "tag" (map fst fs) || fieldsShadowTag fs || armsShadowTag as
+  armShadowsTag (Scalar _)    = False
+  armShadowsTag (Text _)      = False
+  armShadowsTag (Bytea _)     = False
+
+  export
+  fieldsShadowTag : List (String, Wire) -> Bool
+  fieldsShadowTag [] = False
+  fieldsShadowTag ((_, w) :: fs) = armShadowsTag w || fieldsShadowTag fs
+
+  armsShadowTag : List (String, List (String, Wire)) -> Bool
+  armsShadowTag [] = False
+  armsShadowTag ((_, fs) :: as) = elem "tag" (map fst fs) || fieldsShadowTag fs || armsShadowTag as
