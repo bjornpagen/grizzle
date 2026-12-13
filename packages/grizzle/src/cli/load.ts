@@ -1,5 +1,5 @@
 /**
- * A load as a deploying program opens it (@bjornpagen/grizzle/deploy openLoad): a login's load session
+ * A load as a program opens it (@bjornpagen/grizzle/load openLoad): a login's load session
  * (adapter/load/run.ts LoadSession) over one session of the login its Db config names, as its Db layer reads the same
  * config, on the machine this process runs on (cli/machine.ts loadMachine), closed with the scope.
  */
