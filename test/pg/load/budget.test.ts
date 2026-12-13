@@ -102,18 +102,15 @@ export const aWarmLoadPlansNothingAndStaysInsideQtisBar = property.exhaust(finit
 	kills: [
 		{
 			file: "packages/grizzle/src/adapter/load/run.ts",
-			original:
-				'\t\t\tcase "input":\n\t\t\t\treturn { end: { kind: "applied" }, nanos, phases: { apply: nanos, replay: 0n } } satisfies Measured',
+			original: '\t\t\tcase "input":\n\t\t\t\treturn {\n\t\t\t\t\tend: { kind: "applied" },',
 			replacement:
-				'\t\t\tcase "input":\n\t\t\t\tyield* Effect.ignore(calledRefusal(replay, held, loading, first, applied, { began, ended }))\n\t\t\t\treturn { end: { kind: "applied" }, nanos, phases: { apply: nanos, replay: 0n } } satisfies Measured',
+				'\t\t\tcase "input":\n\t\t\t\tyield* Effect.ignore(calledRefusal(replay, held, loading, first, applied, { began, ended }))\n\t\t\t\treturn {\n\t\t\t\t\tend: { kind: "applied" },',
 			why: "An apply that replays its first document's own call though it refused none: the stored path sends the call's ROLLBACK, a transaction a stored apply never needs."
 		},
 		{
 			file: "packages/engine/src/sql/print.ts",
-			original:
-				"\t\t\t\t\t\t`CREATE TEMP TABLE ${addedTable(t.added)} (${printAddedColumns(t.added)}) ${heapAccess} ON COMMIT DELETE ROWS;`\n",
-			replacement:
-				"\t\t\t\t\t\t`CREATE TEMP TABLE ${addedTable(t.added)} (${printAddedColumns(t.added)}) ${heapAccess} ON COMMIT DELETE ROWS; CREATE UNIQUE INDEX ON ${addedTable(t.added)} (${quoteIdent(t.added.document)});`\n",
+			original: `\t\t\t\t\t\t\`CREATE TEMP TABLE \${addedTable(t.added)} (\${printAddedColumns(t.added)}) \${heapAccess} ON COMMIT DELETE ROWS;\`\n`,
+			replacement: `\t\t\t\t\t\t\`CREATE TEMP TABLE \${addedTable(t.added)} (\${printAddedColumns(t.added)}) \${heapAccess} ON COMMIT DELETE ROWS; CREATE UNIQUE INDEX ON \${addedTable(t.added)} (\${quoteIdent(t.added.document)});\`\n`,
 			why: "Each added table of a load (a twin, a refusals' table) indexed: PostgreSQL rebuilds an ON COMMIT DELETE ROWS table's index at each COMMIT, which invalidates every plan over it, so the counted apply plans its statements again, 68 of them."
 		}
 	]

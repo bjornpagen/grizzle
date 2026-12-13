@@ -13,7 +13,7 @@ import { servedFixture } from "#test/support/served-db.ts"
 import { servedConfigOf } from "#test/support/worlds.ts"
 
 /** `login`'s load session over `installed`, on the machine the test runs on. */
-export const loginLoad = <L extends AnyLogin>(installed: Installed, login: L) =>
+export const loginLoad = (installed: Installed, login: AnyLogin) =>
 	Effect.gen(function* () {
 		const served = yield* servedFixture(installed, login)
 		const machine = yield* loadMachine

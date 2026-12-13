@@ -11,10 +11,12 @@ import { assertThat, setOf } from "@bjornpagen/testing/matcher"
 import type { Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option, type Scope, String as Str } from "effect"
 import type { CompileError } from "#compiler/core/errors.ts"
-import { ownerApplySetting } from "#compiler/core/identity.ts"
+import { identifierOf, identity } from "#compiler/core/identity.ts"
 import { sqlstates } from "#compiler/core/sqlstate.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
 import { deltaAdded, deriveSourceOf, stagedAdded } from "#compiler/load/derive.ts"
+import { applyMark } from "#compiler/physical/ddl/definer.ts"
+import { secretColumn } from "#compiler/sql/ast.ts"
 import { addedCommands, costChosen, emitText } from "#compiler/sql/emit.ts"
 import { emptyNameMap } from "#compiler/sql/naming.ts"
 import { printObjectName } from "#compiler/sql/print.ts"
@@ -141,6 +143,23 @@ const insertedColumns = (installed: Installed, name: Inserted): ReadonlyArray<st
 const tableText = (installed: Installed, name: string): string =>
 	printObjectName(installed.names.relation(name))
 
+/**
+ * The statement that sets a load's apply mark in its transaction, as the installation's apply sets it
+ * (physical/ddl/load-apply.ts, physical/ddl/definer.ts applyMark): the public flag, and the setting named by the prefix
+ * off the installation's secret (physical/ddl/secret.ts prefixAt), which only an owner or the apply role reads, so no
+ * capture, guard of a closed relation or judge acts. Run as the owner.
+ */
+const applyMarked = (installed: Installed): string => {
+	const named = identifierOf(identity.judgeSecret())
+	const secret = defined(
+		Arr.findFirst(installed.installation.statements, (st) =>
+			st.kind === "createSecret" && st.table.name === named ? Option.some(st.table) : Option.none()
+		).pipe(Option.getOrUndefined),
+		"the installation's secret"
+	)
+	return `SELECT pg_catalog.set_config('${applyMark.public}', '${applyMark.on}', true), pg_catalog.set_config('grizzle.j' || pg_catalog.encode(pg_catalog.substring(s.${quoteIdent(secretColumn)}, 1, 16), 'hex') || '${applyMark.suffix}', '${applyMark.on}', true) FROM ${printObjectName(secret)} AS s`
+}
+
 /** One INSERT of `rows` of `name`, each row once, a row stored already inserting nothing. */
 const insertOf = (
 	installed: Installed,
@@ -198,8 +217,8 @@ interface Read {
 
 /**
  * The case on its clone: the seed committed by the owner's direct SQL, the judge keeping every stored relation; then the
- * apply in one transaction as a load's runs, as the installation's owner with the owner-apply marker stated
- * (core/identity.ts ownerApplySetting), so no capture, guard of a closed relation or judge acts (physical/ddl/definer.ts):
+ * apply in one transaction as a load's runs, its apply mark stated (`applyMarked`), so no capture, guard of a closed
+ * relation or judge acts (physical/ddl/definer.ts):
  * each document's rows inserted in ordinal order, each inserted key credited to it in its relation's added twin, then
  * each refill, its reads taken before COMMIT and each stored relation read again after it.
  * Oracle: each stored relation holds exactly its definition's rows, after COMMIT as before it (no judge counted the
@@ -251,10 +270,7 @@ export const deriveRun = (
 				yield* session.query("BEGIN", [])
 				const read = yield* Effect.onError(
 					Effect.gen(function* () {
-						yield* session.query("SELECT pg_catalog.set_config($1, $2, true)", [
-							ownerApplySetting.name,
-							ownerApplySetting.value
-						])
+						yield* session.query(applyMarked(installed), [])
 						for (const name of insertedNames) {
 							const pk = Arr.map(insertedColumns(installed, name), (p) => `t.${p}`)
 							yield* session.query(
@@ -498,10 +514,7 @@ export const markerRun = (
 		yield* Effect.ensuring(
 			Effect.gen(function* () {
 				if (c.marked) {
-					yield* session.query("SELECT pg_catalog.set_config($1, $2, true)", [
-						ownerApplySetting.name,
-						ownerApplySetting.value
-					])
+					yield* session.query(applyMarked(installed), [])
 				}
 				if (c.who === "owner" && c.marked) {
 					yield* session.query(write, [])

@@ -245,7 +245,6 @@ export const aRefusedDocumentNamesTheLawItsOwnCallRaises = property.exhaust(fini
 				const outcome = yield* Effect.flatMap(bulk, (side) =>
 					Effect.provideService(
 						Effect.gen(function* () {
-							const s = yield* Substrate
 							const at = lineageAt(side.value.declared)
 							const loads = yield* servedLoadsOf(side.value, at.login, at.login.workload)
 							const load = Option.getOrThrow(Arr.findFirst(loads, (l) => l.member === "load"))
@@ -282,8 +281,9 @@ export const aRefusedDocumentNamesTheLawItsOwnCallRaises = property.exhaust(fini
 		{
 			file: "packages/grizzle/src/adapter/load/run.ts",
 			original:
-				"\t\tfor (let at = 0; at < statements.length + ending.length && refusal === undefined; at += 1) {",
-			replacement: "\t\tfor (let at = 0; at < statements.length + ending.length; at += 1) {",
+				'const refusedAt = Arr.findFirstIndex(answers, (answer) => answer._tag !== "result")',
+			replacement:
+				'const refusedAt = Arr.findLastIndex(answers, (answer) => answer._tag !== "result")',
 			why: "A replay read past its first refused statement names no refusal its call raises: the server answers nothing after it, so the load is lost, where the served call's first refusal is the document's."
 		}
 	]

@@ -14,8 +14,8 @@ import {
 	openLoad as openLoadOn
 } from "#adapter/load/run.ts"
 import type { DbConfigShape } from "#adapter/types/layer.ts"
-import { loadMachine } from "#cli/machine.ts"
 import type { CliError } from "#cli/errors.ts"
+import { loadMachine } from "#cli/machine.ts"
 import type { AnyLogin } from "#compiler/plan/common.ts"
 
 /** A load session of the login `config` names, for the scope. */
