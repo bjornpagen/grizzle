@@ -39,13 +39,16 @@ const generatedNumber = (name: string): number | "named" => {
 		: "named"
 }
 
-/** The name a target delivers its column under: its alias, or a bare column reference's own name. */
-const targetName = (t: Target): string | undefined =>
+/** The name a target delivers its column under: its alias, or a bare column reference's own name; or none, an
+ * expression PostgreSQL names by a rule of its own, which no reader of the statement reads by name. */
+type TargetName = { readonly kind: "named"; readonly name: string } | { readonly kind: "unnamed" }
+
+const targetName = (t: Target): TargetName =>
 	t.name.kind === "as"
-		? t.name.alias
+		? { kind: "named", name: t.name.alias }
 		: t.expr.kind === "column" || t.expr.kind === "excluded" || t.expr.kind === "returning"
-			? t.expr.column
-			: undefined
+			? { kind: "named", name: t.expr.column }
+			: { kind: "unnamed" }
 
 /** Whether a source's columns are a query's own (a derived table, a CTE, a function's rows), which a rename reaches. */
 const ownColumns = (source: FromSource): boolean =>
@@ -73,15 +76,19 @@ export const generatedNames = <S extends Dml>(statement: S): S => {
 			? defect(`a load statement reading ${alias}.${column}, ${alias} the alias of both a query and a stored table`)
 			: true
 	}
-	const named = (name: string | undefined): void => {
-		if (name === undefined) {
-			return
-		}
+	const named = (name: string): void => {
 		const at = generatedNumber(name)
 		if (at === "named") {
 			nested.add(name)
 		} else {
 			past = Math.max(past, at)
+		}
+	}
+	/** The name a target defines, where it defines one. */
+	const definedBy = (t: Target): void => {
+		const name = targetName(t)
+		if (name.kind === "named") {
+			named(name.name)
 		}
 	}
 	new Transform({
@@ -97,7 +104,7 @@ export const generatedNames = <S extends Dml>(statement: S): S => {
 		},
 		core: (core) => {
 			for (const t of core.targets) {
-				named(targetName(t))
+				definedBy(t)
 			}
 			return core
 		},
@@ -105,7 +112,7 @@ export const generatedNames = <S extends Dml>(statement: S): S => {
 			for (const c of w.ctes) {
 				qualifier(c.name, "own")
 				for (const t of returningOf(c.query)) {
-					named(targetName(t))
+					definedBy(t)
 				}
 			}
 			return w
@@ -125,7 +132,9 @@ export const generatedNames = <S extends Dml>(statement: S): S => {
 	/** A target renamed where it is nested: its name, alias or implied, the generated one. */
 	const nestedTarget = (t: Target, before: Target): Target => {
 		const name = targetName(before)
-		return name === undefined || !renamed.has(name) ? t : { ...t, name: { kind: "as", alias: rename(name) } }
+		return name.kind === "unnamed" || !renamed.has(name.name)
+			? t
+			: { ...t, name: { kind: "as", alias: rename(name.name) } }
 	}
 	const returned = (body: CteBody): CteBody =>
 		body.kind === "select"
