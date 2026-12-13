@@ -329,9 +329,8 @@ data RulePrecond : RuleId -> Type where
   ||| `SemijoinGate`: a semijoin (never an antijoin) whose right region has an atom, and this many conjuncts that read
   ||| none of its atoms.
   Gates             : (gates : Nat) -> (0 some : (gates > 0) = True) -> RulePrecond SemijoinGate
-  ||| `DecorrelateIndependent`: the right side's stored mask does not hold the left row, and `strengthenRel` moved it
-  ||| out of the left row's context (a stale mask cannot pass: strengthening re-reads every term).
-  Independent       : (mask : ThinMask) -> (0 clear : maskHas mask 0 = False) -> RulePrecond DecorrelateIndependent
+  ||| `DecorrelateIndependent`: `strengthenRel` moved the right side out of the left row's context.
+  Independent       : RulePrecond DecorrelateIndependent
   ||| `DecorrelateDomain`: the left side has no proved cap, so a correlated evaluation would be a loop over an
   ||| unbounded side (ill-typed by architecture section 2.1); the domain rule evaluates the right side once, given its
   ||| right region has one row per binding.

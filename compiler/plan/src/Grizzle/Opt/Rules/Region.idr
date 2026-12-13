@@ -192,16 +192,24 @@ groupingViews _ _ GroupNil            = []
 groupingViews n s (GroupKey e rest)   = viewTerm n (substExpr s e) :: groupingViews n s rest
 groupingViews n s (GroupAgg _ _ rest) = groupingViews n s rest
 
-||| An aggregate's value over a group of exactly one row, at its attribute's type: count is 1 (an int8), and min, max,
-||| sum and mean are their argument where its type is the attribute's (sum of int4 is int8 and mean of an integer is
-||| numeric, so those, needing a cast, are not read this way).
+||| An argument read at its aggregate's attribute type, where the two agree.
+sameTyped : (tp : ScalarTy) -> AnyExpr out -> Lookup (Expr out tp)
+sameTyped tp arg = case asTyped tp arg of
+  IsTyped e  => Found e
+  NotTyped _ => Missing
+
+||| An aggregate's value over a group of exactly one row, at its attribute's type: count is 1 (an int8), and min, max
+||| and sum are their argument where its type is the attribute's (sum of int4 is int8 and of int8 numeric, so those,
+||| needing a cast, are not read this way). Mean is never read this way: PG19's numeric avg sets its result's scale
+||| (select_div_scale), so the argument's text differs from the mean's.
 oneRowValue : (tp : ScalarTy) -> AggFn -> AnyExpr out -> Lookup (Expr out tp)
 oneRowValue tp AggCount _ = case sameScalarTy TyInt8 tp of
   ScalarTysEqual same => Found (replace {p = Expr out} same (ELit TyInt8 (LitInteger 1)))
   ScalarTysDiffer     => Missing
-oneRowValue tp _ arg = case asTyped tp arg of
-  IsTyped e  => Found e
-  NotTyped _ => Missing
+oneRowValue _ AggMean _ = Missing
+oneRowValue tp AggSum arg = sameTyped tp arg
+oneRowValue tp AggMin arg = sameTyped tp arg
+oneRowValue tp AggMax arg = sameTyped tp arg
 
 ||| The head of the region an aggregation of one row per group becomes: each grouping term, and each aggregate at its
 ||| one row, read over the input region's row context.

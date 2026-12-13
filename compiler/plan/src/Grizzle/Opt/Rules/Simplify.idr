@@ -201,8 +201,8 @@ emptyArm (FacetUnion a b rest m) =
 emptyArm _ = NotApplicable
 
 ||| EmptyDependentJoin: over an empty left side every dependent join is empty; over an empty right side an inner join
-||| and a semijoin are empty and an antijoin is its left side. An exactly-one join's right side holds one row by the
-||| builder's proof, so it is never empty, and the rule leaves it. Measure: the join and a side go.
+||| a semijoin and an exactly-one join pair no row, so they are empty, and an antijoin is its left side. Measure: the
+||| join and a side go.
 export
 emptyDependentJoin : (q : Rel renv cenv h) -> Attempt EmptyDependentJoin q
 emptyDependentJoin (DJoin k left right out m) =
@@ -212,7 +212,7 @@ emptyDependentJoin (DJoin k left right out m) =
     SemiOut      => toEmpty (EmptySideOf (RightEmptyOf DSemi)) (DJoin k left right out m)
     InnerOut _ _ => toEmpty (EmptySideOf (RightEmptyOf DInner)) (DJoin k left right out m)
     AntiOut      => Proposes (MkProposal left (EmptySideOf (RightEmptyOf DAnti)))
-    OneOut _ _   => Inconsistent "an exactly-one dependent join over an empty right side"
+    OneOut _ _   => toEmpty (EmptySideOf (RightEmptyOf DOne)) (DJoin k left right out m)
 emptyDependentJoin _ = NotApplicable
 
 ||| Whether a grouping has a grouping term (with none, an aggregation is one row even over no input).

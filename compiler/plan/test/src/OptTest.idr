@@ -17,6 +17,7 @@ import Grizzle.Opt.Decorrelate
 import Grizzle.Opt.Passes
 import Grizzle.Analysis.Bounds
 import Grizzle.Analysis.Bounds.Term
+import System
 
 %default total
 
@@ -38,6 +39,11 @@ flagF = MkAttribute "flag" TyBool
 public export
 HeadT : Heading
 HeadT = MkHeading (qn "t") [flagF, keyF] Refl
+
+||| The heading of t grouped by k with one aggregate m.
+public export
+HeadG : Heading
+HeadG = MkHeading (qn "g") [MkAttribute "k" TyInt8, MkAttribute "m" TyInt8] Refl
 
 public export
 RefT : RelRef HeadT
@@ -76,6 +82,25 @@ isRegion _                  = False
 atomsOf : Rel renv cenv h -> Nat
 atomsOf (Join _ atoms _ _ _ _) = atomsCount atoms
 atomsOf _                      = 0
+
+isLet : Rel renv cenv h -> Bool
+isLet (Let _ _ _) = True
+isLet _           = False
+
+||| A let whose body is a region of `n` atoms.
+letOfRegion : Nat -> Rel renv cenv h -> Bool
+letOfRegion n (Let _ body _) = isRegion body && atomsOf body == n
+letOfRegion _ _              = False
+
+||| A semijoin whose left side selects `l` conjuncts and whose right side selects `r`.
+semiSelecting : Nat -> Nat -> Rel renv cenv h -> Bool
+semiSelecting l r (DJoin DSemi left right SemiOut _) = selectionOf left == l && selectionOf right == r
+semiSelecting _ _ _                                  = False
+
+||| Two nested lets whose body is a region of two atoms (the independent pair).
+pairOfLets : Rel renv cenv h -> Bool
+pairOfLets (Let _ inner _) = letOfRegion 2 inner
+pairOfLets _               = False
 
 setHeaded : Rel renv cenv h -> Bool
 setHeaded (Join _ _ _ _ SetHead _) = True
@@ -138,7 +163,16 @@ simplifyChecks =
   ++ fires "ConstantRow" Simplify withConstant (constantRow {renv = []} {cenv = []} withConstant) (\r => atomsOf r == 1)
   ++ fires "EmptyArm lone bag arm" Simplify bagAndEmpty (emptyArm bagAndEmpty) setHeaded
   ++ leaves "EmptyArm lone bag non-region" (emptyArm productAndEmpty)
+  ++ fires "EmptyDependentJoin exactly-one" Simplify oneEmpty (emptyDependentJoin oneEmpty) isEmpty
+  ++ fires "KeyedAggregation max" Keys (grouped AggMax) (keyedAggregation (grouped AggMax)) (\r => atomsOf r == 1)
+  ++ leaves "KeyedAggregation mean" (keyedAggregation (grouped AggMean))
   where
+    oneEmpty : Rel [] [] HeadT
+    oneEmpty = mkDJoin DOne (regionT [] BagHead) (emptyOf HeadT) (OneOut HeadT idT)
+    ||| t grouped by k, with an aggregate of k as m.
+    grouped : AggFn -> Rel [] [] HeadG
+    grouped fn = mkGroupBy HeadG (regionT [] BagHead)
+                   (GroupKey key0 (GroupAgg fn (MkAnyExpr TyInt8 key0) GroupNil))
     bagAndEmpty : Rel [] [] HeadT
     bagAndEmpty = mkFacetUnion (regionT [] BagHead) (emptyOf HeadT) []
     productAndEmpty : Rel [] [] HeadT
@@ -161,9 +195,17 @@ existenceChecks =
   ++ fires "SemijoinOverArms" Existence arms (semijoinOverArms arms) (\r => isRegion r && selectionOf r == 1)
   ++ leaves "SemijoinOneRow" (semijoinOneRow readsT)
   ++ leaves "SemijoinOverArms" (semijoinOverArms semi)
-  ++ fires "SemijoinGate" Existence gated (semijoinGate gated) (const True)
+  ++ fires "SemijoinGate" Existence gated (semijoinGate gated) (semiSelecting 1 1)
   ++ leaves "SemijoinGate antijoin" (semijoinGate gatedAnti)
+  ++ leaves "SemijoinOneRow false over a call" (semijoinOneRow callFalse)
+  ++ fires "SemijoinOneRow false" Existence plainFalse (semijoinOneRow plainFalse) isEmpty
   where
+    -- f() semijoin (a region of no atom selecting false): emptying the left side would drop f's error.
+    callFalse : Rel [] [] HeadT
+    callFalse = mkDJoin DSemi (mkJoin HeadT (AtomsSnoc AtomsNil (AtomCall "f" HeadT NamedNil)) [] idT SetHead)
+                  (rowTest [lit False]) SemiOut
+    plainFalse : Rel [] [] HeadT
+    plainFalse = mkDJoin DSemi (regionT [] SetHead) (rowTest [lit False]) SemiOut
     -- t semijoin (t' where t'.flag and the left row's flag): the left row's flag is a gate.
     gatedRight : Rel [] [HeadT] HeadT
     gatedRight = regionT [flag0, outerFlag] SetHead
@@ -203,9 +245,10 @@ decorrelationChecks =
                      (mkJoin HeadT (AtomsSnoc AtomsNil (AtomRel RefT)) [ECol (MkRowIx 1 Refl) (MkColIx 0 TyBool Refl)]
                              idT BagHead)
                      (InnerOut HeadT pairHead)
-  in fires "DecorrelateIndependent" Decorrelation dj (decorrelateIndependent dj) (const True)
+  in fires "DecorrelateIndependent" Decorrelation dj (decorrelateIndependent dj) pairOfLets
   ++ leaves "DecorrelateIndependent" (decorrelateIndependent correlated)
-  ++ fires "DecorrelateDomain" Decorrelation correlated (decorrelateDomain noCalls NoBindings correlated) (const True)
+  ++ fires "DecorrelateDomain" Decorrelation correlated (decorrelateDomain noCalls NoBindings correlated)
+       (letOfRegion 2)
 
 
 --------------------------------------------------------------------------------------------------------------------
@@ -231,3 +274,4 @@ main = case allChecks of
   fs => do
     putStrLn ("OptTest: " ++ show (length fs) ++ " checks failed")
     traverse_ (\f => putStrLn ("  " ++ check f)) fs
+    exitFailure

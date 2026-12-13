@@ -42,20 +42,22 @@ independentPair hd left right p = case (headingOfRel left, headingOfRel right) o
       (mkJoin hd (AtomsSnoc (AtomsSnoc AtomsNil (AtomLet l (MkLetIx 1 Refl))) (AtomLet r (MkLetIx 0 Refl))) [] p
               BagHead))
 
-||| The independent pair, where the right side's stored mask does not hold the left row.
+||| The independent pair, where `strengthenRel` moves the right side out of the left row's context; it re-reads every
+||| term, so it alone decides. A right side whose stored mask does not hold the left row but which reads it is a stale
+||| mask, the builder's error.
 pairIfIndependent : (hd : Heading) -> Rel renv cenv l -> Rel renv (l :: cenv) r
                  -> Proj (r :: l :: cenv) (attributes hd) -> {0 q : Rel renv cenv hd}
                  -> Attempt DecorrelateIndependent q
-pairIfIndependent hd left right p = case checkBool (maskHas (relMask right) 0) of
-  IsTrue _      => NotApplicable
-  IsFalse clear => case strengthenRel (Drop ThinId) right of
-    StrongRel right' => Proposes (MkProposal (independentPair hd left right' p) (Independent (relMask right) clear))
-    RelReadsDropped  => NotApplicable
+pairIfIndependent hd left right p = case strengthenRel (Drop ThinId) right of
+  StrongRel right' => Proposes (MkProposal (independentPair hd left right' p) Independent)
+  RelReadsDropped  =>
+    if maskHas (relMask right) 0 then NotApplicable
+    else Inconsistent "a right side whose mask does not hold the left row reads it"
 
-||| DecorrelateIndependent: an inner or exactly-one dependent join whose right side's stored mask does not hold the left
-||| row is the projected product of the two (`strengthenRel` moves the right side out of the left row's context). A
-||| dependent semijoin or antijoin over an independent right side is left: PostgreSQL evaluates it once, as a one-time
-||| filter.
+||| DecorrelateIndependent: an inner or exactly-one dependent join whose right side reads no left row is the projected
+||| product of the two (`strengthenRel` moves the right side out of the left row's context). A
+||| dependent semijoin or antijoin over an independent right side is left: the lowering prints it as an uncorrelated
+||| EXISTS, which PostgreSQL evaluates once, as a one-time filter (an InitPlan).
 export
 decorrelateIndependent : (q : Rel renv cenv h) -> Attempt DecorrelateIndependent q
 decorrelateIndependent (DJoin DInner left right (InnerOut hd p) _) = pairIfIndependent hd left right p

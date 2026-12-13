@@ -64,15 +64,45 @@ allReduce (a :: as) = case (armPredicate a, allReduce as) of
 --------------------------------------------------------------------------------------------------------------------
 -- Selections of the left side
 
+||| Whether an atom may read a set-returning call: a call is a declared function whose totality the registry does not
+||| state, so a rewrite that stops evaluating it at some row moves its error (Neon r22's "no error moved" holds of
+||| scalars, not of declared calls). A let atom's binding is not in view here, so it counts as one that may.
+atomMayCall : Atom renv cenv h -> Bool
+atomMayCall (AtomRel _)        = False
+atomMayCall (AtomLet _ _)      = True
+atomMayCall (AtomRows _ _)     = False
+atomMayCall (AtomValues _ _)   = False
+atomMayCall (AtomCall _ _ _)   = True
+
+hasCall : Atoms renv cenv out -> Bool
+hasCall AtomsNil          = False
+hasCall (AtomsSnoc rest a) = atomMayCall a || hasCall rest
+
+mutual
+  ||| Whether a relation may read a set-returning call anywhere in it.
+  mayCall : Rel renv cenv h -> Bool
+  mayCall (Join _ atoms _ _ _ _)       = hasCall atoms
+  mayCall (GroupBy _ input _ _)        = mayCall input
+  mayCall (OrderLimit _ input _ _ _)   = mayCall input
+  mayCall (FacetUnion a b rest _)      = mayCall a || mayCall b || armsMayCall rest
+  mayCall (Fix base arm _)             = mayCall base || mayCall arm
+  mayCall (Let bound body _)           = mayCall bound || mayCall body
+  mayCall (DJoin _ left right _ _)     = mayCall left || mayCall right
+
+  armsMayCall : List (Rel renv cenv h) -> Bool
+  armsMayCall []        = False
+  armsMayCall (a :: as) = mayCall a || armsMayCall as
+
 ||| What a test's left side becomes under a predicate of its row: itself where the predicate is the literal true; the
-||| empty relation where it is the literal false; a match region with one more conjunct, read through its head (a
+||| empty relation where it is the literal false and the left side may read no call (whose error emptying it would
+||| drop); a match region with one more conjunct, read through its head (a
 ||| selection of a projection is the projection of the selection, for sets and bags alike). Missing for a left side of
 ||| another form.
 export
 restrict : Rel renv cenv l -> Expr (l :: cenv) TyBool -> Lookup (Rel renv cenv l)
 restrict left pr = case exprConst pr of
   Found True  => Found left
-  Found False => case headingOfRel left of
+  Found False => if mayCall left then Missing else case headingOfRel left of
     MkHeadingOf l => Found (emptyOf l)
   Missing => case left of
     Join hd atoms sel p sb _ => Found (mkJoin hd atoms (sel ++ [substExpr (throughHead atoms p) pr]) p sb)
@@ -117,13 +147,6 @@ semijoinOverArms _ = NotApplicable
 --------------------------------------------------------------------------------------------------------------------
 -- Gates
 
-||| Whether a region reads a set-returning call: a call is a declared function whose totality the registry does not
-||| state, so a test whose gate rejects a row must still run it there, as the original did.
-hasCall : Atoms renv cenv out -> Bool
-hasCall AtomsNil                          = False
-hasCall (AtomsSnoc _ (AtomCall _ _ _))    = True
-hasCall (AtomsSnoc rest _)                = hasCall rest
-
 ||| Whether a conjunct of a region of `n` atoms reads none of them (rows below n are atoms).
 readsNoAtom : (n : Nat) -> Expr out TyBool -> Bool
 readsNoAtom n e = all (\(row, _) => row >= n) (exprCols e)
@@ -133,8 +156,8 @@ readsNoAtom n e = all (\(row, _) => row >= n) (exprCols e)
 ||| them holds one, so they are a selection of the left side (main's gated tests: a sub-plan is never started at a row
 ||| its own one-time condition already rejects). A semijoin keeps or drops each left row, so bags are kept. An antijoin's
 ||| gates are a disjunction with its test, not a selection, and stay. Applies where the region has an atom (with none,
-||| `SemijoinOneRow` takes the whole test) and a gate, and reads no set-returning call (whose evaluation a gate would
-||| then skip at rows it rejects: Neon r22's "no error moved" holds of scalars, not of declared calls).
+||| `SemijoinOneRow` takes the whole test) and a gate, and may read no set-returning call (`hasCall`: a gate would then
+||| skip its evaluation at rows it rejects).
 export
 semijoinGate : (q : Rel renv cenv h) -> Attempt SemijoinGate q
 semijoinGate (DJoin DSemi left (Join r atoms sel p sb _) SemiOut _) =
