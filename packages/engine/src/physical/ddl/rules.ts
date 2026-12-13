@@ -221,6 +221,7 @@ import { classOfId } from "#compiler/write/borrow/lock.ts"
 import { rowUnitLockId } from "#compiler/write/borrow/row.ts"
 import { borrowQuery, type LockTerms } from "#compiler/write/borrow/statement.ts"
 import { groupBy } from "#compiler/write/defined.ts"
+import { refusalRef } from "#compiler/write/refusal.ts"
 
 /**
  * A lowered judged query: its statement, its outputs unaliased, and the names of the columns it delivers in their order.
@@ -804,14 +805,19 @@ type Removal =
 const goneVariable = "__gone"
 
 /**
- * A removal's statements and the variables they fill: the rows of S it removes aggregated into `__gone` (and a kept
- * one's kept rows into its array beside them), the empty array where it removes none, so no array of the judge is
- * NULL; their bytes measured and counted (`derivedCounted`); then S's deleter called over them (physical/ddl/
- * tid-delete.ts), which deletes each where a cursor over its keyed read stands, a Tid Scan at any size of S:
+ * A removal's statements and the variables they fill, two whatever S holds: the rows of S it removes aggregated into
+ * `__gone` (and a kept one's kept rows into its array beside them), the empty array where it removes none, so no array
+ * of the judge is NULL, their bytes measured and counted to S's removed side in the same statement (`totalCounted`); then
+ * S's deleter called once over the whole array (physical/ddl/tid-delete.ts), which deletes each where a cursor over its
+ * keyed read stands, a Tid Scan at any size of S:
  *
- *   SELECT coalesce(array_agg(x.c1), '{}') [, coalesce(array_agg(x.c2), '{}')] FROM (<rows>) AS x INTO [<into>,] __gone;
- *   SELECT coalesce(sum(<entry bytes of g>), 0)::int8 FROM unnest(__gone) AS g INTO __derived; …
+ *   SELECT g.c1 [, g.c2], <counted of m.c1> FROM (SELECT coalesce(array_agg(x.c1), '{}') AS c1 [, coalesce(array_agg(x.c2),
+ *     '{}') AS c2] FROM (<rows>) AS x) AS g, LATERAL (SELECT coalesce(sum(<entry bytes of r>), 0)::int8 AS c1 FROM
+ *     unnest(g.<gone>) AS r) AS m INTO [<into>,] __gone, __set;
  *   PERFORM <deleter>(__gone);
+ *
+ * A removal past the bound refuses its statement before the deleter's call (`totalCounted`), within the write's transaction,
+ * which its refusal aborts whole.
  */
 const removing = (
 	d: DerivedMeasure,
@@ -822,9 +828,8 @@ const removing = (
 } => {
 	const goneType: TypeRef = { ...d.row, array: true }
 	const read = r.kind === "kept" ? r.alias : "__removed"
-	const gathered: PlStatement = {
-		kind: "into",
-		statement: select(
+	const gathered = derived(
+		operandSelect(
 			provedCore(
 				"oneRow",
 				r.kind === "kept"
@@ -837,37 +842,54 @@ const removing = (
 				[]
 			)
 		),
-		into: r.kind === "kept" ? [r.into.name, goneVariable] : [goneVariable]
-	}
+		"__gathered",
+		false
+	)
+	const goneColumn = col("__gathered", r.kind === "kept" ? "c2" : "c1")
+	/** The bytes of the gathered rows (`derivedSum`), a LATERAL read of the array the gathering built. */
+	const measured = derived(
+		operandSelect(
+			provedCore(
+				"oneRow",
+				[targetAs(derivedSum(d, (c) => col("__gone_row", c)), "c1")],
+				[
+					{
+						kind: "function",
+						call: call("unnest", [goneColumn]),
+						alias: "__gone_row",
+						columns: { kind: "named", names: [], ordinality: false },
+						lateral: false,
+						rows: "operand"
+					}
+				],
+				[]
+			)
+		),
+		"__measured",
+		true
+	)
 	return {
 		declare: [...(r.kind === "kept" ? [r.into] : []), { name: goneVariable, type: goneType }],
 		statements: [
-			gathered,
 			{
 				kind: "into",
 				statement: select(
 					provedCore(
 						"oneRow",
-						[targetAs(
-							derivedSum(d, (c) => col("__gone_row", c)),
-							"c1"
-						)],
 						[
-							{
-								kind: "function",
-								call: call("unnest", [variable(goneVariable)]),
-								alias: "__gone_row",
-								columns: { kind: "named", names: [], ordinality: false },
-								lateral: false,
-								rows: "operand"
-							}
+							...(r.kind === "kept" ? [targetAs(col("__gathered", "c1"), "c1")] : []),
+							targetAs(goneColumn, r.kind === "kept" ? "c2" : "c1"),
+							targetAs(totalCounted(d, "removed", col("__measured", "c1")), "c3")
 						],
-						[]
+						[gathered, measured, derivedSecretRead(d).from],
+						[derivedSecretRead(d).where]
 					)
 				),
-				into: [derivedVariables.bytes]
+				into:
+					r.kind === "kept"
+						? [r.into.name, goneVariable, settingVariables.set]
+						: [goneVariable, settingVariables.set]
 			},
-			...derivedCounted(d, "removed"),
 			{
 				kind: "perform",
 				query: core([target(tidDeleted(d.deleter, variable(goneVariable)))], [], [])
@@ -879,7 +901,8 @@ const removing = (
 /**
  * What a served write's upkeep measures of a stored relation's change (physical/ddl/measure.ts entryBytes, core/wire.ts
  * derivedMapMaxBytes): each statement of an upkeep part that deletes or inserts rows of S returns them, their bytes
- * summed into `__derived` (`measuredWrite`), and added to the write's running total of that side of S (`derivedCounted`), a transaction-local setting each part's call adds to, so a side's rows the parts
+ * measured and added to the write's running total of that side of S in that same statement (`totalCounted`), a
+ * transaction-local setting each part's call adds to, so a side's rows the parts
  * write in several statements and calls are measured as one map's.
  */
 interface DerivedMeasure {
@@ -890,100 +913,86 @@ interface DerivedMeasure {
 	readonly row: Extract<TypeRef, { readonly kind: "named" }>
 	/** S's deleter (physical/ddl/tid-delete.ts), which every removal of S's rows calls. */
 	readonly deleter: ObjectName
+	/** The installation's secret (`addJudgeSecret`), whose row a measuring statement reads its settings' prefix off. */
+	readonly secret: ObjectName
 }
 
-/** The variables of a part that measures its writes (`measuredWrite`): one statement's bytes, and its side's total. */
-const derivedVariables = { bytes: "__derived", total: "__derived_total" } as const
-
-const derivedDeclarations = (): ReadonlyArray<PlDeclaration> => [
-	{ name: derivedVariables.bytes, type: types.bigint },
-	{ name: derivedVariables.total, type: types.bigint },
-	prefixDeclaration,
-	setDeclaration
-]
+const derivedDeclarations = (): ReadonlyArray<PlDeclaration> => [setDeclaration]
 
 /**
- * The judge's setting holding the write's running total of `side` of S's change (`derivedCounted`), named as every
+ * The judge's setting holding the write's running total of `side` of S's change (`totalCounted`), named as every
  * setting of the judge's is (`settingName`), under the prefix the part's function reads as it runs (`callNode`),
  * transaction-local, so each write starts at none.
  */
 const derivedSetting = (d: DerivedMeasure, side: "added" | "removed"): Expr =>
-	prefixedName(`_derived_${side === "added" ? "a" : "r"}_${d.table.name}`)
+	binary("||", prefixAt(derivedSecret), lit.text(`_derived_${side === "added" ? "a" : "r"}_${d.table.name}`, types.text))
+
+/** The alias a measuring statement reads the installation's secret under (`derivedSecretRead`). */
+const derivedSecret = "__secret"
+
+/** The installation's secret read at its one row by a measuring statement (`totalCounted`), which names its settings off it,
+ * a value the statement computes as it runs, never a constant of its plan. */
+const derivedSecretRead = (d: DerivedMeasure): { readonly from: FromSource; readonly where: Expr } => ({
+	from: secretRead({ secret: d.secret }, derivedSecret),
+	where: secretRowAt(derivedSecret)
+})
 
 /**
- * `__derived` added to the write's running total of `side` of S's change, refused where the total passes the bound a
- * map of a load's holds (core/wire.ts derivedMapMaxBytes), with grizzle's own SQLSTATE and the total in its DETAIL,
- * which the shell reads as InputTooLarge `derived` (adapter/outcomes): the one place a served write decides it.
+ * `bytes`, a change's measure, added to the write's running total of `side` of S's change, the setting set to the new
+ * total, or the write refused where the total passes the bound a map of a load's holds (core/wire.ts
+ * derivedMapMaxBytes), by the installation's refusal function (write/refusal.ts) with grizzle's own SQLSTATE and the
+ * total as its DETAIL, which the shell reads as InputTooLarge `derived` (adapter/outcomes): the one place a served write
+ * decides it, an expression of the statement that measures the change, so a part plans no statement for it:
  *
- *   __derived_total := coalesce(nullif(current_setting(<setting>, true), ''), '0')::int8 + __derived;
- *   __derived_set := set_config(<setting>, __derived_total::text, true);
- *   IF __derived_total > <bound> THEN RAISE … USING ERRCODE = '54Z01', DETAIL = __derived_total::text; END IF;
+ *   CASE WHEN t > <bound> THEN __refuse('54Z01', '<S>', t::text)::text ELSE set_config(<setting>, t::text, true) END
+ *     WHERE t = coalesce(nullif(current_setting(<setting>, true), ''), '0')::int8 + <bytes>
+ *
  */
-const derivedCounted = (
-	d: DerivedMeasure,
-	side: "added" | "removed"
-): ReadonlyArray<PlStatement> => {
+const totalCounted = (d: DerivedMeasure, side: "added" | "removed", bytes: Expr): Expr => {
 	const setting = derivedSetting(d, side)
-	return [
-		{
-			kind: "assign",
-			target: derivedVariables.total,
-			value: binary(
-				"+",
-				cast(
-					firstNonNull([
-						{
-							kind: "nullif",
-							expr: call("current_setting", [setting, lit.bool(true)]),
-							absent: lit.text("", types.text)
-						},
-						lit.text("0", types.text)
-					]),
-					types.bigint
-				),
-				variable(derivedVariables.bytes)
-			)
-		},
-		{
-			kind: "assign",
-			target: settingVariables.set,
-			value: setTo(setting, cast(variable(derivedVariables.total), types.text))
-		},
-		{
-			kind: "if",
-			branches: [
+	const total = binary(
+		"+",
+		cast(
+			firstNonNull([
 				{
-					condition: gt(
-						variable(derivedVariables.total),
-						lit.int(derivedMapMaxBytes, types.bigint)
-					),
-					body: [
-						{
-							kind: "raise",
-							message: "a write changes more of a stored relation than one map of its rows holds",
-							using: [
-								{ option: "ERRCODE", value: lit.text(sqlstates.grizzleDerivedBound, types.text) },
-								{ option: "SCHEMA", value: lit.text(d.table.schema, types.text) },
-								{ option: "TABLE", value: lit.text(d.table.name, types.text) },
-								{ option: "DETAIL", value: cast(variable(derivedVariables.total), types.text) }
-							]
-						}
-					]
-				}
-			],
-			else: []
-		}
-	]
+					kind: "nullif",
+					expr: call("current_setting", [setting, lit.bool(true)]),
+					absent: lit.text("", types.text)
+				},
+				lit.text("0", types.text)
+			]),
+			types.bigint
+		),
+		bytes
+	)
+	return {
+		kind: "case",
+		whens: [
+			{
+				when: gt(total, lit.int(derivedMapMaxBytes, types.bigint)),
+				result: cast(
+					qualifiedCall(refusalRef(d.table.schema), [
+						lit.text(sqlstates.grizzleDerivedBound, types.text),
+						lit.text(d.table.name, types.text),
+						cast(total, types.text)
+					]),
+					types.text
+				)
+			}
+		],
+		else: setTo(setting, cast(total, types.text))
+	}
 }
 
 /**
- * The statement `dml`, a part's INSERT of S's rows (no RETURNING of its own), run measuring its rows' bytes into
- * `__derived`, then counted to S's added side (`derivedCounted`). Its target is named `AS` its own name (sql/ast.ts insertName),
- * which its RETURNING qualifies each of S's columns by, so no column it returns is unqualified (sql/scope.ts), each
- * returned as a generated c<n> its measure reads (`derivedReturning`, `returnedColumn`):
+ * The statement `dml`, a part's INSERT of S's rows (no RETURNING of its own), its rows' bytes measured and counted to
+ * S's added side (`totalCounted`) in the same statement. Its target is named `AS` its own name (sql/ast.ts insertName), which
+ * its RETURNING qualifies each of S's columns by, so no column it returns is unqualified (sql/scope.ts), each returned as
+ * a generated c<n> its measure reads (`derivedReturning`, `returnedColumn`):
  *
- *   WITH <cte> AS (INSERT INTO <S> AS <name> … RETURNING <name>.<S's column> AS c<n>, …) SELECT coalesce(sum(<entry bytes of a>),
- *     0)::int8 FROM <cte> AS a INTO __derived;
+ *   WITH <cte> AS (INSERT INTO <S> AS <name> … RETURNING <name>.<S's column> AS c<n>, …) SELECT <counted of m.c1>
+ *     FROM (SELECT coalesce(sum(<entry bytes of a>), 0)::int8 AS c1 FROM <cte> AS a) AS m, <secret> AS s
+ *     WHERE s.ctid = '(0,1)' INTO __set;
  */
 const measuredWrite = (
 	d: DerivedMeasure,
@@ -999,9 +1008,23 @@ const measuredWrite = (
 				...select(
 					provedCore(
 						"oneRow",
-						[targetAs(derivedSum(d, returnedColumn(d, alias)), "c1")],
-						[cteRefAs(cte, alias)],
-						[]
+						[targetAs(totalCounted(d, "added", col("__measured", "c1")), "c1")],
+						[
+							derived(
+								operandSelect(
+									provedCore(
+										"oneRow",
+										[targetAs(derivedSum(d, returnedColumn(d, alias)), "c1")],
+										[cteRefAs(cte, alias)],
+										[]
+									)
+								),
+								"__measured",
+								false
+							),
+							derivedSecretRead(d).from
+						],
+						[derivedSecretRead(d).where]
 					)
 				),
 				with: {
@@ -1016,9 +1039,8 @@ const measuredWrite = (
 					]
 				}
 			},
-			into: [derivedVariables.bytes]
-		},
-		...derivedCounted(d, "added")
+			into: [settingVariables.set]
+		}
 	]
 }
 
@@ -1985,7 +2007,8 @@ export const addRules = (
 			},
 			table,
 			row: rowType,
-			deleter
+			deleter,
+			secret: objectName(b.schema, identifierOf(identity.judgeSecret()))
 		}
 		/** The generated column a derived table of `n` columns names its i-th, c<i+1>. */
 		const columnsAt = (n: number): ReadonlyArray<string> =>

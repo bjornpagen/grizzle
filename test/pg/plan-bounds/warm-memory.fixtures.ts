@@ -6,6 +6,7 @@ import { defined } from "@bjornpagen/testing/assert"
 import { Array as Arr, Effect, type Scope } from "effect"
 import { memberCalls } from "#adapter/db/handles.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
+import type { SqlStatement } from "#compiler/sql/ast.ts"
 import {
 	builtPlan,
 	callsOf,
@@ -43,6 +44,13 @@ export const widestPlan: PlanSketch = {
 	generatedKey: false
 }
 
+/** A warmed session's memory (`warmedMemory`) and the statements of the installation it ran against, which what its
+ * plans' count derives from reads. */
+export interface WarmedMemory {
+	readonly contexts: ReadonlyArray<HeldMemory>
+	readonly statements: ReadonlyArray<SqlStatement>
+}
+
 /** What a backend holds that outlives its transactions, by context name: how many contexts, their bytes held and used. */
 interface HeldMemory {
 	readonly name: string
@@ -73,7 +81,7 @@ const passingContexts = [
  */
 export const warmedMemory = (
 	s: PlanSketch
-): Effect.Effect<ReadonlyArray<HeldMemory>, CompileError | SqlError, Substrate | Scope.Scope> =>
+): Effect.Effect<WarmedMemory, CompileError | SqlError, Substrate | Scope.Scope> =>
 	Effect.gen(function* () {
 		const generated = yield* installGenerated(
 			(name) => {
@@ -139,10 +147,13 @@ export const warmedMemory = (
 			'SELECT name, contexts::text, total::text, used::text FROM public.warm_memory ORDER BY name COLLATE "C"',
 			[]
 		)
-		return Arr.map(held, ([name, contexts, total, used]) => ({
-			name: String(name),
-			contexts: Number(contexts),
-			total: Number(total),
-			used: Number(used)
-		}))
+		return {
+			contexts: Arr.map(held, ([name, contexts, total, used]) => ({
+				name: String(name),
+				contexts: Number(contexts),
+				total: Number(total),
+				used: Number(used)
+			})),
+			statements: installed.installation.statements
+		}
 	}).pipe(bounded)
