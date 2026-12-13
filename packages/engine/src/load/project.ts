@@ -18,13 +18,14 @@ import type { BorrowLock, LockOrder } from "#compiler/core/certificate.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
 import type { HeldName } from "#compiler/core/identity.ts"
 import type { SchemaFingerprint } from "#compiler/core/ids.ts"
-import { prepared } from "#compiler/core/prepared.ts"
+import { type Prepared, prepared } from "#compiler/core/prepared.ts"
+import { nominal } from "#compiler/core/brand.ts"
 import type { Sla } from "#compiler/core/sla.ts"
 import { fenceQuery, ownerEntry } from "#compiler/deploy/ledger/ledger.ts"
 import type { RosterCodes } from "#compiler/ir/cells.ts"
 import type { ClosedRows } from "#compiler/ir/rel.ts"
 import type { CompiledLoadForm, InstalledLoad, LoadStatementText } from "#compiler/load/compile.ts"
-import type { ServedLoad, ServedLoadForm, ServedLoadStatement } from "#compiler/load/served.ts"
+import type { ControlText, ServedLoad, ServedLoadForm, ServedLoadStatement } from "#compiler/load/served.ts"
 import { ownerApplySetting } from "#compiler/core/identity.ts"
 import { loginStartupDifference } from "#compiler/physical/ddl/startup.ts"
 import type { PlannedGraph } from "#compiler/physical/planned/graph.ts"
@@ -33,7 +34,7 @@ import type { ArrayMember } from "#compiler/runtime/write/members.ts"
 import type { ServedMatchers } from "#compiler/scalar/regex/matcher.ts"
 import type { ServedContext, ServedPrologue, ServedRefusals } from "#compiler/served/forms.ts"
 import type { Variants } from "#compiler/served/variants.ts"
-import type { EmittedText, Expr, SqlStatement } from "#compiler/sql/ast.ts"
+import type { EmittedText, Expr, SqlStatement, TransactionControl } from "#compiler/sql/ast.ts"
 import { addedCommands, costChosen, emitText, stageTexts } from "#compiler/sql/emit.ts"
 import { call, lit, param, provedSelect, targetAs, types } from "#compiler/sql/build.ts"
 import { emptyNameMap } from "#compiler/sql/naming.ts"
@@ -135,6 +136,18 @@ const enterOf = (): SqlStatement =>
 		...loginStartupDifference.map((s) => ({ parameter: s.parameter, value: lit.text(s.value, types.text) }))
 	])
 
+/** A statement a load sends per apply, which PostgreSQL plans, named (core/prepared.ts) so a session plans it once. */
+const preparedOf = (statement: SqlStatement): Prepared<EmittedText> => {
+	const emitted = emitText(statement, emptyNameMap, costChosen)
+	return prepared({ text: emitted.text, types: emitted.types })
+}
+
+/** A transaction control a load sends, one-shot (load/served.ts ControlText): never planned. */
+const control = (statement: TransactionControl): ControlText =>
+	controlText(emitText(statement, emptyNameMap, costChosen).text)
+
+const controlText = nominal<EmittedText, ControlText>()
+
 /** A statement a runner may send more than once a session, named (core/prepared.ts). */
 const named = (statement: LoadStatementText) =>
 	prepared({ text: statement.text, types: statement.types })
@@ -177,8 +190,6 @@ export const servedLoadOf = (input: LoadFileInput): Result.Result<ServedLoad, Co
 	Result.flatMap(ownerEntry(input.schema, input.planAdvice), (entry) =>
 		catchRefusal((): ServedLoad => {
 			const fence = fenceQuery(input.schema)
-			const sent = (statement: SqlStatement): EmittedText =>
-				emitText(statement, emptyNameMap, costChosen).text
 			const formOf = (form: InstalledForm, served: LoadWriteServed): ServedLoadForm => {
 				const borrow = applyBorrow(
 					input.schema,
@@ -247,18 +258,15 @@ export const servedLoadOf = (input: LoadFileInput): Result.Result<ServedLoad, Co
 				matchers: input.matchers,
 				closed: input.closed,
 				variants: variantsZip(input.installed.variants, input.writes, formOf),
-				mark: sent(markOf()),
-				savepoint: sent({ kind: "savepoint" }),
-				rollback: sent({ kind: "rollbackToSavepoint" }),
+				mark: preparedOf(markOf()),
+				savepoint: control({ kind: "savepoint" }),
+				rollback: control({ kind: "rollbackToSavepoint" }),
 				call: {
-					enter: (() => {
-						const entered = emitText(enterOf(), emptyNameMap, costChosen)
-						return prepared({ text: entered.text, types: entered.types })
-					})(),
+					enter: preparedOf(enterOf()),
 					loginRole: input.installed.role,
 					worldRole: input.worldRole,
 					prologue: input.prologue,
-					immediate: sent({ kind: "setConstraintsImmediate", constraints: "all" })
+					immediate: control({ kind: "setConstraintsImmediate", constraints: "all" })
 				}
 			}
 		})
