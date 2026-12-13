@@ -212,7 +212,7 @@ export const endpointsOver = <S>(runs: Runs<S>): Endpoints<S> => ({
 				],
 				["required", jsonArray(["rows"])]
 			]),
-			maxInputBytes: 64
+			maxBodyBytes: 64
 		},
 		{
 			method: "POST",
@@ -239,7 +239,7 @@ export const endpointsOver = <S>(runs: Runs<S>): Endpoints<S> => ({
 				["required", jsonArray(["inserted"])],
 				["maxProperties", jsonNumber("1")]
 			]),
-			maxInputBytes: 512
+			maxBodyBytes: 512
 		}
 	],
 	mcp: [

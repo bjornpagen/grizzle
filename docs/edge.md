@@ -21,7 +21,12 @@ export default mount(endpoints, {
     tokenLifetimeSeconds: 60,
   },
   kind: "workers",
-  host: { hyperdrive: (env: Env) => env.HYPERDRIVE, deployment: (env: Env) => env.CF_VERSION_METADATA.id },
+  host: {
+    hyperdrive: (env: Env) => env.HYPERDRIVE,
+    deployment: (env: Env) => env.CF_VERSION_METADATA.id,
+    deployToken: (env: Env) => env.GRIZZLE_DEPLOY_TOKEN,
+  },
+  mcpSettings: { MEDIA_ORIGIN: "https://media.example.com" },
 })
 ```
 
@@ -73,7 +78,10 @@ export const POST = mounted.fetch
   could pass an installation that moved. Create the configuration with `--caching-disabled` (or `wrangler hyperdrive
   update <id> --caching-disabled`). `checkHyperdrive` (`@bjornpagen/grizzle-edge/deploy`) refuses a deployment whose
   configuration caches, or connects as another role than the module's login, reading the configuration from the
-  Cloudflare API [cf-api]; the runtime's Cloudflare layer adds its canary once per isolate (docs/generated-module.md 7).
+  Cloudflare API [cf-api], then calls the deployed Worker's cache probe: `POST /.well-known/grizzle/cache-probe` with the
+  Worker's deploy token (`host.deployToken`, a secret), which runs `R.probeCache` (read, bump, read in one pipeline)
+  and answers 204 only when the second read sees the bump; the runtime's Cloudflare layer runs the same probe once per
+  isolate (docs/generated-module.md 7).
 - **Transaction-mode pooling.** Hyperdrive pools in transaction mode, resets session state between transactions,
   supports node-postgres's named prepared statements and transaction advisory locks, and none held across a session
   [hd-pool]. grizzle's programs need nothing else: a write is one function call, a read one statement or one READ ONLY
@@ -138,7 +146,7 @@ A refusal or error carries `{ _tag, ... }`:
 | 401 | `RequestRefused` `tokenExpired` | `exp` passed or `nbf` not come; a fresh token may pass (`WWW-Authenticate: Bearer error="invalid_token"`) |
 | 403 | `RequestRefused` `forbidden` | the session's claims are not the endpoint's role's |
 | 403 | `RequestRefused` `origin` | an MCP request from an Origin that is no authorized party |
-| 413 | `RequestRefused` `inputTooLarge` | the body passes the endpoint's `maxInputBytes`; reading stops there |
+| 413 | `RequestRefused` `inputTooLarge` | the body passes the endpoint's `maxBodyBytes`; reading stops there |
 | 400 | `RequestRefused` `input` | the body is not UTF-8, no JSON text, or holds a key twice in an object |
 | 400 | `InputRefused` | the endpoint's decoder or the program's encoder refused the input, with the member's path |
 | 409 | `Refused` | the write's constraint refused it, with its counterexample |

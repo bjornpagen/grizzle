@@ -42,7 +42,7 @@ export interface HttpEndpoint<S> {
 	readonly description: string
 	readonly inputSchema: JsonObject
 	readonly outputSchema: JsonObject
-	readonly maxInputBytes: number
+	readonly maxBodyBytes: number
 	readonly authorize: (payload: JsonObject) => R.Encoded<EndpointCall<S>>
 }
 

@@ -1287,14 +1287,16 @@ const unreachable = "postgresql://web@127.0.0.1:1/qti"
 /** A request to a mounted host, and the status it must answer. */
 interface HostCase {
 	readonly name: string
-	readonly host: "workers" | "node" | "node over HTTP" | "vercel"
-	readonly token: "valid" | "none"
+	readonly host: "workers" | "node" | "node over HTTP" | "vercel" | "workers' cache probe"
+	readonly token: "valid" | "none" | "another"
 	readonly status: number
 }
 
-export const hostCases: ReadonlyArray<HostCase> = Arr.flatMap(
-	["workers", "node", "node over HTTP", "vercel"] as const,
-	(host) => [
+/** The Worker's deploy token in the host cases. */
+const deployToken = "deploy-token-of-the-test"
+
+export const hostCases: ReadonlyArray<HostCase> = [
+	...Arr.flatMap(["workers", "node", "node over HTTP", "vercel"] as const, (host) => [
 		{ name: `${host}: no token`, host, token: "none" as const, status: 401 },
 		{
 			name: `${host}: a valid session, the database unreachable`,
@@ -1302,8 +1304,26 @@ export const hostCases: ReadonlyArray<HostCase> = Arr.flatMap(
 			token: "valid" as const,
 			status: 503
 		}
-	]
-)
+	]),
+	{
+		name: "the cache probe without the deploy token",
+		host: "workers' cache probe",
+		token: "none",
+		status: 401
+	},
+	{
+		name: "the cache probe with another token",
+		host: "workers' cache probe",
+		token: "another",
+		status: 401
+	},
+	{
+		name: "the cache probe with the deploy token, the database unreachable",
+		host: "workers' cache probe",
+		token: "valid",
+		status: 503
+	}
+]
 
 /**
  * The status a host `mount` built answers a read of Item.list with, its runtime the real one over a database nothing
@@ -1324,8 +1344,10 @@ export const hostAnswer = (
 				tokenLifetimeSeconds: farFuture
 			} as const
 			const token = yield* sessionToken(activeSession, k.current)
+			const credential =
+				c.host === "workers' cache probe" ? (c.token === "valid" ? deployToken : "nope") : token
 			const headers: Record<string, string> =
-				c.token === "valid" ? { authorization: `Bearer ${token}` } : {}
+				c.token === "none" ? {} : { authorization: `Bearer ${credential}` }
 			const request = (origin: string) =>
 				new Request(`${origin}${list}`, {
 					method: "POST",
@@ -1336,18 +1358,27 @@ export const hostAnswer = (
 			const fetched = (mounted: Mounted) =>
 				Effect.acquireRelease(Effect.succeed(mounted), (s) => Effect.promise(() => s.dispose()))
 			switch (c.host) {
-				case "workers": {
+				case "workers":
+				case "workers' cache probe": {
 					const mounted = mount(runtimeEndpoints, {
 						clerk,
 						mcpSettings,
 						kind: "workers",
 						host: {
 							hyperdrive: () => ({ connectionString: unreachable }),
-							deployment: () => "test"
+							deployment: () => "test",
+							deployToken: () => deployToken
 						}
 					})
+					const sent =
+						c.host === "workers"
+							? request("https://edge.example")
+							: new Request("https://edge.example/.well-known/grizzle/cache-probe", {
+									method: "POST",
+									headers
+								})
 					const response = yield* Effect.promise(() =>
-						mounted.fetch(request("https://edge.example"), env, { waitUntil: () => undefined })
+						mounted.fetch(sent, env, { waitUntil: () => undefined })
 					)
 					return { status: response.status, attached }
 				}

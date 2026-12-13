@@ -32,6 +32,19 @@ const toResponse = (answer: Answer): HttpServerResponse.HttpServerResponse =>
 			})
 		: HttpServerResponse.empty({ status: answer.status, headers: answer.headers })
 
+/** An answer as a Web Response, outside any HTTP server's request. */
+export const webResponse = (answer: Answer): Response => {
+	const headers = new Headers()
+	for (const [name, value] of answer.headers) {
+		headers.append(name, value)
+	}
+	if (answer.body.kind === "none") {
+		return new Response(null, { status: answer.status, headers })
+	}
+	headers.set("content-type", "application/json")
+	return new Response(writeJson(answer.body.json), { status: answer.status, headers })
+}
+
 const refused = (kind: RequestRefused["kind"], detail: string): Effect.Effect<Answer> =>
 	new RequestRefused({ kind, detail }).pipe(refusalAnswer, Effect.succeed)
 
@@ -62,7 +75,7 @@ const route = <S>(tables: Tables<S>, serving: Serving<S>, request: Request): Rou
 		return {
 			tag: "mounted",
 			answer: (payload) =>
-				callEndpoint(endpoint, payload, requestJson(request, endpoint.endpoint.maxInputBytes)).pipe(
+				callEndpoint(endpoint, payload, requestJson(request, endpoint.endpoint.maxBodyBytes)).pipe(
 					Effect.map((output): Answer => ({
 						status: 200,
 						headers: [],

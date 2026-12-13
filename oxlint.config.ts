@@ -308,6 +308,7 @@ export default defineConfig(
 				owners: [
 					"packages/edge/src/deploy.ts",
 					"packages/edge/src/mcp.ts",
+					"packages/edge/src/probe.ts",
 					"packages/edge/src/sessions.ts",
 					"packages/edge/test/edge.fixtures.ts"
 				]

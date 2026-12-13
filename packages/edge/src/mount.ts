@@ -5,9 +5,11 @@ import type * as Pg from "pg"
 import type { Query } from "#edge/authorize.ts"
 import { type ClerkConfig, type ClerkKeys, clerkCrypto } from "#edge/clerk.ts"
 import type { Endpoints } from "#edge/generated.ts"
-import { type Handler, handlerOf, providing } from "#edge/host.ts"
+import { type Handler, handlerOf, providing, webResponse } from "#edge/host.ts"
 import { kept } from "#edge/kept.ts"
+import { refusalAnswer } from "#edge/mcp.ts"
 import { listen } from "#edge/node.ts"
+import { answerProbe, deployAdmitted, probePath, probeRefused } from "#edge/probe.ts"
 import type { Hyperdrive, WorkerContext } from "#edge/runtime.ts"
 import { clerkSessions } from "#edge/sessions.ts"
 
@@ -16,7 +18,7 @@ import { clerkSessions } from "#edge/sessions.ts"
  *
  * - `workers`: a Cloudflare Worker, its Hyperdrive binding (a configuration created `--caching-disabled`) and its
  *   deployment's id (the version metadata binding's `id`) read off its `env` per request; a `pg.Client` per request
- *   (R.CloudflareDb).
+ *   (R.CloudflareDb); its deploy token (a Worker secret) admits deploy.ts's cache probe (probe.ts).
  * - `node`: a long-lived Node process, its `env` (process.env) and its database connection; `pg.Pool`s for the
  *   process (R.NodeDb).
  * - `vercel`: a Vercel Fluid function, the same pools, each handed to `attachDatabasePool` as it is made, background
@@ -25,6 +27,7 @@ import { clerkSessions } from "#edge/sessions.ts"
 export interface WorkersHost<Env> {
 	readonly hyperdrive: (env: Env) => Hyperdrive
 	readonly deployment: (env: Env) => string
+	readonly deployToken: (env: Env) => string
 }
 
 export interface NodeHost<Env> {
@@ -88,6 +91,21 @@ const workers = <Env>(
 					waitUntil: (promise) => context.waitUntil(promise)
 				})
 			)
+			if (new URL(request.url).pathname === probePath) {
+				if (!deployAdmitted(request, host.deployToken(env))) {
+					return Promise.resolve(webResponse(probeRefused))
+				}
+				const probed = answerProbe(request, module.login.name).pipe(
+					R.Deadline.within(sla),
+					providing(services)
+				)
+				return Effect.runPromise(
+					probed.pipe(
+						Effect.catch((unavailable) => unavailable.pipe(refusalAnswer, Effect.succeed)),
+						Effect.map(webResponse)
+					)
+				)
+			}
 			return handler(request, {
 				sessions: clerkSessions(clerkKeys(clerk, env)),
 				authorizedParties: clerk.authorizedParties,
