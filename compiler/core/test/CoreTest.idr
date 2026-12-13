@@ -332,6 +332,45 @@ checkCollections t =
    in t10
 
 ------------------------------------------------------------------------------
+-- Scalar type keys: scalarTyFromKey is scalarTyKey's inverse
+------------------------------------------------------------------------------
+
+sampleQual : QualName
+sampleQual = MkQualName (MkSchemaName "a(b),c") "d:)e"
+
+||| Every arm, a nested range, typmods at their bounds and a name whose parts hold the key's own punctuation.
+sampleTys : List ScalarTy
+sampleTys =
+  [ TyBool, TyInt2, TyInt4, TyInt8, TyNatural, TyFloat4, TyFloat8, TyMoney, TyDate, TyTimestamp, TyUuid, TyBytea
+  , TySha256, TyInet, TyCidr, TyNumeric NumericAny, TyNumeric (NumericFixed 1000 (-1000)), TyNumeric (NumericFixed 0 0)
+  , TyText, TyRange TyInt4, TyRange (TyRange (TyNumeric (NumericFixed 12 2))), TyVector 0, TyVector 0xFFFFFFFF
+  , TySearch SearchSimple, TySearch SearchEnglish, TyRefinement sampleQual, TySum (MkQualName (MkSchemaName "") "")
+  , TyEnum sampleQual Ordered, TyEnum sampleQual Unordered, TySet sampleQual, TyRange (TyEnum sampleQual Ordered) ]
+
+roundTrips : ScalarTy -> Bool
+roundTrips t = case scalarTyFromKey (scalarTyKey t) of
+  Found u => scalarTyKey u == scalarTyKey t
+  Missing => False
+
+||| Texts no type spells: unknown words, trailing text, unclosed or wrong punctuation, non-canonical or out-of-range
+||| numbers, a length prefix past the text.
+notKeys : List String
+notKeys =
+  [ "", "boolean", "int4 ", "int4)", "range(int4", "range()", "numeric(", "numeric(05,2)", "numeric(+5,2)"
+  , "numeric(4294967296,0)", "numeric(5,-0)", "vector(-1)", "vector(01)", "search(german)", "sum(1:a1:b"
+  , "sum(9:a1:b)", "enum(1:a1:b)", "set(01:a1:b)", "range(range(text))x" ]
+
+spellsNoType : String -> Bool
+spellsNoType k = case scalarTyFromKey k of
+  Found _ => False
+  Missing => True
+
+checkTypeKeys : Tally -> Tally
+checkTypeKeys t =
+  let t1 = expect "scalarTyFromKey reads back every type's key" (all roundTrips sampleTys) t
+   in expect "scalarTyFromKey refuses texts no type spells" (all spellsNoType notKeys) t1
+
+------------------------------------------------------------------------------
 -- Budgets: the reader and the writer are linear
 ------------------------------------------------------------------------------
 
@@ -395,7 +434,7 @@ main = do
   long <- readOrFail (nist ++ "/SHA256LongMsg.rsp")
   monte <- readOrFail (nist ++ "/SHA256Monte.rsp")
   norm <- readOrFail normTest
-  let t = checkCollections (checkJson (checkEncodings (checkNormalization norm (checkMonte monte (checkMessages "SHA256LongMsg" long (checkMessages "SHA256ShortMsg" short tally))))))
+  let t = checkTypeKeys (checkCollections (checkJson (checkEncodings (checkNormalization norm (checkMonte monte (checkMessages "SHA256LongMsg" long (checkMessages "SHA256ShortMsg" short tally)))))))
   b <- checkBudgets
   let t = MkTally (passed t + passed b) (failures t ++ failures b)
   putStrLn ("Unicode " ++ unicodeVersion ++ ": " ++ show (passed t) ++ " passed, " ++ show (length (failures t)) ++ " failed")

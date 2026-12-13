@@ -6,6 +6,7 @@
 ||| about them live in the modules that decide them.
 module Grizzle.Types
 
+import Data.List
 import Decidable.Equality
 import Grizzle.Base.Prelude
 
@@ -265,6 +266,116 @@ scalarTyKey (TySum q) = "sum(" ++ qualNameKey q ++ ")"
 scalarTyKey (TyEnum q Ordered) = "enum(ordered," ++ qualNameKey q ++ ")"
 scalarTyKey (TyEnum q Unordered) = "enum(unordered," ++ qualNameKey q ++ ")"
 scalarTyKey (TySet q) = "set(" ++ qualNameKey q ++ ")"
+
+||| A scalar type read from the front of a spelling, with the text after it; or no type spelt there.
+data TyRead : Type where
+  ReadTy : ScalarTy -> List Char -> TyRead
+  NoTy : TyRead
+
+||| The text after a word the text starts with.
+afterWord : String -> List Char -> Lookup (List Char)
+afterWord w cs = go (unpack w) cs
+  where
+    go : List Char -> List Char -> Lookup (List Char)
+    go [] rest = Found rest
+    go (x :: xs) (y :: ys) = if x == y then go xs ys else Missing
+    go (_ :: _) [] = Missing
+
+||| A decimal integer at the front of a text (a minus sign allowed), its digits and the text after it. Whether the
+||| digits are the canonical spelling of a value is decided once, by spelling the whole type back.
+spanNumber : List Char -> (List Char, List Char)
+spanNumber ('-' :: cs) = let (ds, rest) = span isDigit cs in ('-' :: ds, rest)
+spanNumber cs = span isDigit cs
+
+numberOf : List Char -> Integer
+numberOf ds = cast (pack ds)
+
+||| A length-prefixed part (`lengthPrefixed`) at the front of a text.
+readPart : List Char -> Lookup (String, List Char)
+readPart cs = case span isDigit cs of
+  (ds@(_ :: _), ':' :: rest) =>
+    let n = integerToNat (numberOf ds)
+        part = take n rest
+     in if length part == n then Found (pack part, drop n rest) else Missing
+  _ => Missing
+
+||| A qualified name's key (`qualNameKey`) at the front of a text, then a closing parenthesis.
+readQualClose : List Char -> Lookup (QualName, List Char)
+readQualClose cs = case readPart cs of
+  Missing => Missing
+  Found (s, r1) => case readPart r1 of
+    Missing => Missing
+    Found (n, ')' :: r2) => Found (MkQualName (MkSchemaName s) n, r2)
+    Found _ => Missing
+
+named : (QualName -> ScalarTy) -> List Char -> TyRead
+named f ('(' :: r) = case readQualClose r of
+  Found (q, rest) => ReadTy (f q) rest
+  Missing => NoTy
+named _ _ = NoTy
+
+||| One scalar type spelt at the front of a text. The fuel is the text's length: each nested type reads a shorter
+||| text.
+readTy : Nat -> List Char -> TyRead
+readTy Z _ = NoTy
+readTy (S f) cs =
+  let (word, rest) = span (\c => if isLower c then True else isDigit c) cs
+   in case pack word of
+        "bool" => ReadTy TyBool rest
+        "int2" => ReadTy TyInt2 rest
+        "int4" => ReadTy TyInt4 rest
+        "int8" => ReadTy TyInt8 rest
+        "natural" => ReadTy TyNatural rest
+        "float4" => ReadTy TyFloat4 rest
+        "float8" => ReadTy TyFloat8 rest
+        "money" => ReadTy TyMoney rest
+        "date" => ReadTy TyDate rest
+        "timestamp" => ReadTy TyTimestamp rest
+        "uuid" => ReadTy TyUuid rest
+        "bytea" => ReadTy TyBytea rest
+        "sha256" => ReadTy TySha256 rest
+        "inet" => ReadTy TyInet rest
+        "cidr" => ReadTy TyCidr rest
+        "text" => ReadTy TyText rest
+        "numeric" => case rest of
+          '(' :: r1 => case spanNumber r1 of
+            (p, ',' :: r2) => case spanNumber r2 of
+              (sc, ')' :: r3) => ReadTy (TyNumeric (NumericFixed (cast (numberOf p)) (cast (numberOf sc)))) r3
+              _ => NoTy
+            _ => NoTy
+          _ => ReadTy (TyNumeric NumericAny) rest
+        "range" => case rest of
+          '(' :: r1 => case readTy f r1 of
+            ReadTy t (')' :: r2) => ReadTy (TyRange t) r2
+            _ => NoTy
+          _ => NoTy
+        "vector" => case rest of
+          '(' :: r1 => case spanNumber r1 of
+            (n, ')' :: r2) => ReadTy (TyVector (cast (numberOf n))) r2
+            _ => NoTy
+          _ => NoTy
+        "search" => case afterWord "(simple)" rest of
+          Found r => ReadTy (TySearch SearchSimple) r
+          Missing => case afterWord "(english)" rest of
+            Found r => ReadTy (TySearch SearchEnglish) r
+            Missing => NoTy
+        "refinement" => named TyRefinement rest
+        "sum" => named TySum rest
+        "set" => named TySet rest
+        "enum" => case afterWord "(ordered," rest of
+          Found r => named (\q => TyEnum q Ordered) ('(' :: r)
+          Missing => case afterWord "(unordered," rest of
+            Found r => named (\q => TyEnum q Unordered) ('(' :: r)
+            Missing => NoTy
+        _ => NoTy
+
+||| The scalar type a spelling is the key of: the inverse of `scalarTyKey`. A text is the key of a type exactly when
+||| it reads as that type and the type spells back to it, so a number out of range, a leading zero or a `+` is no key.
+export
+scalarTyFromKey : String -> Lookup ScalarTy
+scalarTyFromKey k = case readTy (S (length k)) (unpack k) of
+  ReadTy t [] => if scalarTyKey t == k then Found t else Missing
+  _ => Missing
 
 ||| Propositional equality of two scalar types, decided structurally.
 public export
