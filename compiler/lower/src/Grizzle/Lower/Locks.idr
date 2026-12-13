@@ -99,16 +99,17 @@ groupLabel ref = let (kind, parts) = groupFrame ref in kind ++ " " ++ concat (in
 ||| qualified name, a constraint's key by the constraint's id, or a whole relation's name), the kind framed first, so
 ||| two lock groups never share a tag.
 export
-groupTag : LockGroupRef -> Bytes
+groupTag : LockGroupRef -> Digest
 groupTag ref =
   let (kind, parts) = groupFrame ref
-  in digestBytes (sha256Domain (digestDomain "grizzle.lock.v1" Refl)
-       (concatBytesList (map (framedBytes . bytesFromUtf8) (kind :: parts))))
+  in sha256Domain (digestDomain "grizzle.lock.v1" Refl)
+       (concatBytesList (map (framedBytes . bytesFromUtf8) (kind :: parts)))
 
--- The first 8 bytes, as the signed big-endian integer PostgreSQL's bytea-to-int8 cast reads.
-firstInt8 : Bytes -> Integer
-firstInt8 b =
-  let u = foldl (\acc, byte => acc * 256 + cast {to = Integer} byte) 0 (take 8 (bytesToList b))
+-- A digest's first 8 bytes, as the signed big-endian integer PostgreSQL's bytea-to-int8 cast reads. It takes a
+-- Digest, which always holds its 32 bytes, so no input shorter than 8 bytes reaches it.
+firstInt8 : Digest -> Integer
+firstInt8 d =
+  let u = foldl (\acc, byte => acc * 256 + cast {to = Integer} byte) 0 (take 8 (bytesToList (digestBytes d)))
   in if u >= 9223372036854775808 then u - 18446744073709551616 else u
 
 -- Each failure here is the pipeline's defect (Robust named an input, field or claim the signature does not hold, a
@@ -140,7 +141,18 @@ sendBase ty e = case ty of
   TyUuid => Found (FixedWidth (EFnCall (Catalog FnUuidSend) [e]))
   TyDate => Found (FixedWidth (EFnCall (Catalog FnDateSend) [e]))
   TyTimestamp => Found (FixedWidth (EFnCall (Catalog FnTimestamptzSend) [e]))
-  _ => Missing
+  TyFloat4 => Missing
+  TyFloat8 => Missing
+  TyMoney => Missing
+  TyInet => Missing
+  TyCidr => Missing
+  TyRange _ => Missing
+  TyVector _ => Missing
+  TySearch _ => Missing
+  TyRefinement _ => Missing
+  TySum _ => Missing
+  TyEnum _ _ => Missing
+  TySet _ => Missing
 
 ||| A value's binary key form: its type's send function. A refinement type keys by its base type (the signature's
 ||| `refinedBase`); a type with no settings-independent injective send form (money, inet, ranges, vectors, searches,
@@ -157,11 +169,11 @@ framedExpr : KeyBytes -> SqlExpr NotNull
 framedExpr (VarWidth b) = EBinOp OpConcat (EFnCall (Catalog FnInt4Send) [EFnCall (Catalog FnOctetLength) [b]]) b
 framedExpr (FixedWidth b) = b
 
--- `substr(sha256(tag || parts), 1, 8)::int8`
-lockIdExpr : Bytes -> List (SqlExpr NotNull) -> SqlExpr NotNull
+-- `substr(sha256(tag || parts), 1, 8)::int8`, over a binding's terms, which are never empty.
+lockIdExpr : Digest -> NonEmpty (SqlExpr NotNull) -> SqlExpr NotNull
 lockIdExpr tag parts =
   ECast (EFnCall (Catalog FnSubstr)
-           [ EFnCall (Catalog FnSha256) [foldl (EBinOp OpConcat) (ELit (LitBytes tag)) parts]
+           [ EFnCall (Catalog FnSha256) [foldl (EBinOp OpConcat) (ELit (LitBytes (digestBytes tag))) (neToList parts)]
            , ELit (LitInt 1), ELit (LitInt 8) ])
         (TyBuiltin TInt8)
 
@@ -177,7 +189,9 @@ rowsAlias = spell (Alias 0)
 termInput : KeyTerm -> KeyFrom
 termInput (KeyBatchField input _) = RowsOf input
 termInput (KeyFromRead n _) = ReadOf n
-termInput _ = NoRows
+termInput (KeyParam _) = NoRows
+termInput (KeyClaim _) = NoRows
+termInput (KeyConst _ _) = NoRows
 
 joinFrom : LockGroupRef -> KeyFrom -> KeyFrom -> Either Ice KeyFrom
 joinFrom _ NoRows k = Right k
@@ -242,11 +256,13 @@ keyFromItems ref sig (ReadOf n) = case lookupAssoc n sig.reads of
   Missing => Left (lockIce ref ("no read statement " ++ show n ++ " before the lock point"))
 
 -- One binding: `SELECT <id> [FROM <rows>]`.
-bindingCore : LockGroupRef -> Bytes -> Signature -> NonEmpty KeyTerm -> Either Ice SelectCore
+bindingCore : LockGroupRef -> Digest -> Signature -> NonEmpty KeyTerm -> Either Ice SelectCore
 bindingCore ref tag sig terms = do
   let ts = neToList terms
   from <- foldlM (\acc, t => joinFrom ref acc (termInput t)) NoRows ts
-  parts <- traverse (termExpr ref sig) ts
+  p <- termExpr ref sig terms.neHead
+  ps <- traverse (termExpr ref sig) terms.neTail
+  let parts = MkNonEmpty p ps
   (items, filter) <- keyFromItems ref sig from
   Right (MkSelectCore SelectAll (SelectExpr (lockIdExpr tag parts) DerivedLabel ::: []) items filter [] NoHaving)
 
@@ -256,7 +272,6 @@ selectOf body = MkSelectStmt False [] body [] NoLimit NoOffset NoRowLock
 ||| The SELECT answering one take's lock ids: a whole-relation lock's constant id, or one row per key binding (UNION
 ||| ALL), a row per input row for a key over a relation input. A take that cannot be bound under the signature is
 ||| unresolved (Robust's `orderLocks` turns it into `LockUnresolved`, an ICE here).
-export
 takeSql : Signature -> LockTake -> TakeSql
 takeSql sig take = case go take.target of
     Left (MkIce why) => TakeUnresolved why
