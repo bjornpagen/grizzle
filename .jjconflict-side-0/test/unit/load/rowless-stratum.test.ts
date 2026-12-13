@@ -28,6 +28,7 @@ import { printStatement } from "#compiler/sql/print.ts"
 import type { Variants } from "#compiler/served/variants.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { compiledInstallation } from "#test/support/compiled-served.ts"
+import { strataTexts } from "#test/support/load/apply-texts.ts"
 
 const situations = ["lines", "texts"] as const
 type Situation = (typeof situations)[number]
@@ -75,7 +76,7 @@ const strataOf = (situation: Situation): ReadonlyArray<string> => {
 	)
 	return Arr.flatMap(installation.loads, (load) =>
 		Arr.flatMap(changesOf(load.variants), (form) =>
-			Arr.flatMap(form.strata, (stratum) => Arr.map(stratum, (s) => String(s.text)))
+			strataTexts(form)
 		)
 	)
 }

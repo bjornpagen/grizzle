@@ -29,6 +29,7 @@ import { rostersOf } from "#compiler/schema/own.ts"
 import type { Variants } from "#compiler/served/variants.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { compiledInstallation } from "#test/support/compiled-served.ts"
+import { applyTexts, namesSessionTable } from "#test/support/load/apply-texts.ts"
 
 const situations = ["two readers", "three readers"] as const
 type Situation = (typeof situations)[number]
@@ -113,24 +114,14 @@ export const aLoadsCarriersAreSessionTables = property.exhaust(
 				assert.ok(forms.length > 0, "the login compiles a load")
 				for (const form of forms) {
 					assert.ok(form.carriers.length > 0, "the load holds its bound lines in a carrier table")
-					const statements = [
-						...(form.cut.kind === "query" ? [form.cut.query] : []),
-						...form.guards,
-						...form.strata.flat(),
-						...Arr.flatMap(form.refills, (r) => [...r.statements, r.measure]),
-						...form.checks,
-						form.truncate
-					]
-					for (const statement of statements) {
-						const text = String(statement.text)
+					for (const text of applyTexts(form)) {
 						assert.ok(
 							!Str.includes("set_config(")(text) && !Str.includes("current_setting(")(text),
 							`a load's statement neither sets nor reads a setting: ${Str.slice(0, 400)(text)}`
 						)
 					}
-					const strata = form.strata.flat()
 					for (const carrier of form.carriers) {
-						const naming = Arr.filter(strata, (s) => s.tables.includes(carrier.name))
+						const naming = Arr.filter(form.apply.strata, (s) => namesSessionTable(s, carrier.name))
 						assert.ok(
 							naming.length >= 2,
 							`carrier table ${carrier.name} is filled by a stratum and read by a later one`
@@ -155,8 +146,8 @@ export const aLoadsCarriersAreSessionTables = property.exhaust(
 			{
 				file: "packages/engine/src/load/compile.ts",
 				original:
-					"\t\tconst sent = emitStaged(carriersReadIn(carriers, statement), names, binding)\n",
-				replacement: "\t\tconst sent = emitStaged(statement, names, binding)\n",
+					"\tconst read = <S extends Dml>(statement: S): S => carriersReadIn(carriers, statement)\n",
+				replacement: "\tconst read = <S extends Dml>(statement: S): S => statement\n",
 				why: "A stratum reads its carrier from a setting no statement of the load sets any longer (current_setting of an unset parameter), so the apply fails."
 			}
 		]

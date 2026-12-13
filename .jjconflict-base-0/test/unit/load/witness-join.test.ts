@@ -28,6 +28,7 @@ import { rostersOf } from "#compiler/schema/own.ts"
 import type { Variants } from "#compiler/served/variants.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { compiledInstallation } from "#test/support/compiled-served.ts"
+import { applyTexts } from "#test/support/load/apply-texts.ts"
 
 const situations = ["the shelved editions alone", "the shelved editions with their books"] as const
 type Situation = (typeof situations)[number]
@@ -93,15 +94,7 @@ export const aLoadsWitnessJoinCallsNoEntryFunction = property.exhaust(
 				const forms = Arr.flatMap(installation.loads, (load) => changesOf(load.variants))
 				assert.ok(forms.length > 0, "the login compiles a load")
 				for (const form of forms) {
-					const statements = [
-						...(form.cut.kind === "query" ? [form.cut.query] : []),
-						...form.guards,
-						...form.strata.flat(),
-						...Arr.flatMap(form.refills, (r) => [...r.statements, r.measure]),
-						...form.checks
-					]
-					for (const statement of statements) {
-						const text = String(statement.text)
+					for (const text of applyTexts(form)) {
 						for (const m of Str.matchAll(joinCondition)(text)) {
 							const condition = m[1] ?? ""
 							assert.ok(

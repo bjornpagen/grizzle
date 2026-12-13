@@ -225,6 +225,19 @@ export interface CompiledApply
 	}>
 }
 
+/**
+ * Every statement of an apply's parts, in the order its block runs them (load/body.ts applyBlock): its cut, its guards,
+ * its strata, each refill's two statements and its measure, its checks, and its truncate from a document `$1`.
+ */
+export const applyStatements = (apply: CompiledApply): ReadonlyArray<Dml> => [
+	...(apply.cut.kind === "query" ? [apply.cut.query] : []),
+	...apply.guards.map((g) => g.query),
+	...apply.strata,
+	...apply.refills.flatMap((r) => [...r.statements, r.measure]),
+	...apply.checks.map((c) => c.query),
+	apply.truncate(param(1, types.integer))
+]
+
 /** A loaded member compiled by the installation (CompiledLoadForm), by its login and name. */
 export interface CompiledLoad {
 	readonly login: LoginName
@@ -712,14 +725,7 @@ const compiledForm = (
 		truncate: (document) => truncateOf(stageTables, document)
 	}
 	const reach = new ReachOf()
-	for (const statement of [
-		...(apply.cut.kind === "query" ? [apply.cut.query] : []),
-		...apply.guards.map((g) => g.query),
-		...apply.strata,
-		...apply.refills.flatMap((r) => [...r.statements, r.measure]),
-		...apply.checks.map((c) => c.query),
-		apply.truncate(param(1, types.integer))
-	]) {
+	for (const statement of applyStatements(apply)) {
 		reach.statement(statement)
 	}
 	const session = new Set(
