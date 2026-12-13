@@ -18,3 +18,6 @@ modules = Grizzle.Emit.Codecs
         , Grizzle.Emit.Mcp
         , Grizzle.Emit.OpenApi
         , Grizzle.Lower.Locks
+        , Grizzle.Lower.Input
+        , Grizzle.Lower.Change
+        , Grizzle.Lower.Write

@@ -1,0 +1,10 @@
+package grizzle-lower-write-test
+
+-- Lowering's checks: `idris2 --build grizzle-lower-write-test.ipkg && build/exec/grizzle-lower-write-test <desc> <sql-out>` (run
+-- here, in compiler/lower/test).
+depends = grizzle-core, grizzle-ir, grizzle-analysis, grizzle-plan, grizzle-ddl, grizzle-lower
+opts = "--total"
+sourcedir = "src"
+main = WriteTest
+executable = grizzle-lower-write-test
+modules = WriteTest
