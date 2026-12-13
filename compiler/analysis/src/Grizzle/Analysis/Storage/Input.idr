@@ -56,6 +56,8 @@ public export
 record DerivedInput where
   constructor MkDerivedInput
   name : QualName
+  ||| Its node in the description, where maintenance of it is located.
+  at : JsonPath
   definition : OpShape
   ||| Each output column's sources in the definition.
   outputs : Lineage

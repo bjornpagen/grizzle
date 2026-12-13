@@ -55,6 +55,8 @@ record BoundedDeltaPlan where
 public export
 record StoredPlan where
   constructor MkStoredPlan
+  ||| The derived relation's node in the description.
+  at : JsonPath
   benefits : NonEmpty Benefit
   rep : MultiplicityRep
   keys : NonEmpty (NonEmpty Col)
@@ -70,10 +72,42 @@ data Storage : Type where
 public export
 data MaintenanceAction : Type where
   ||| Apply a stored relation's delta by its representation's kernel.
-  Maintain : (rel : QualName) -> MultiplicityRep -> Delta -> (seeks : List SeekNeed) -> MaintenanceAction
+  Maintain : (rel : QualName) -> (at : JsonPath) -> MultiplicityRep -> Delta -> (seeks : List SeekNeed)
+          -> MaintenanceAction
   ||| Check a denial constraint on the delta of its violation query (the shape and its delta): the consolidated rows
   ||| of positive weight are none. Only an incremental check whose every read is a seek is one; any other is refused.
-  CheckDenial : (constraint : DeclPath) -> OpShape -> Delta -> (seeks : List SeekNeed) -> MaintenanceAction
+  CheckDenial : (constraint : DeclPath) -> (at : JsonPath) -> OpShape -> Delta -> (seeks : List SeekNeed)
+             -> MaintenanceAction
+
+||| One statement of a stored relation's kernel, each taking its rows in key order (so two writers of one relation
+||| never wait on each other both ways).
+public export
+data KernelStatement : Type where
+  ||| Keyed: delete the keys whose consolidated delta only removes a row.
+  DeleteRemoved : KernelStatement
+  ||| Keyed: update the keys whose consolidated delta removes one row and adds another (an unchanged row cancels).
+  UpdateChanged : KernelStatement
+  ||| Keyed: insert the keys whose consolidated delta only adds a row.
+  InsertAdded : KernelStatement
+  ||| Counted (group or multiplicity): add each row's weight to its count, under the row's lock.
+  AddWeights : KernelStatement
+  ||| Counted: delete the updated rows whose count reached zero, rechecked.
+  DropZeros : KernelStatement
+  ||| Counted: insert the positive rows no update reached, adding to a concurrent first inserter on conflict.
+  InsertNew : KernelStatement
+
+||| A stored relation's kernel, by its representation, in order.
+export
+kernelOf : MultiplicityRep -> NonEmpty KernelStatement
+kernelOf Keyed = MkNonEmpty DeleteRemoved [UpdateChanged, InsertAdded]
+kernelOf GroupCount = MkNonEmpty AddWeights [DropZeros, InsertNew]
+kernelOf Multiplicity = MkNonEmpty AddWeights [DropZeros, InsertNew]
+
+||| The node of the description an action serves.
+export
+actionAt : MaintenanceAction -> JsonPath
+actionAt (Maintain _ at _ _ _) = at
+actionAt (CheckDenial _ at _ _ _) = at
 
 public export
 MaintenancePlan : Type
@@ -208,7 +242,7 @@ decideOne input d shape =
               AllBounded deltas =>
                 let own = ownSeeks d shape
                     plan = MkBoundedDeltaPlan (map (\x => { seeks $= (own ++) } x) deltas)
-                in Stored (MkStoredPlan (MkNonEmpty b bs) rep d.keys plan)
+                in Stored (MkStoredPlan d.at (MkNonEmpty b bs) rep d.keys plan)
 
 ||| How the definitions after a decision read the relation: its table, its definition inline, or, where it equals
 ||| another relation, however that one is read (a base relation's table, or a derived one's own reading, decided
@@ -297,7 +331,8 @@ maintenanceIn derived input done p = do
   where
     maintainAction : (QualName, Storage) -> MaintenancePlan
     maintainAction (rel, Stored plan) =
-      concatMap (\x => if x.program == p.path then [Maintain rel plan.rep x.delta x.seeks] else []) plan.plan.perProgram
+      concatMap (\x => if x.program == p.path then [Maintain rel plan.at plan.rep x.delta x.seeks] else [])
+                plan.plan.perProgram
     maintainAction _ = []
 
     -- The program as the decisions left it: with every stored relation's delta among its effects (each program is
@@ -317,7 +352,7 @@ maintenanceIn derived input done p = do
       case violationDelta effects shape of
         ImpliedByPolarity => Right ([], [])
         CheckDelta s d => case deltaSeeks NotStored s d of
-          Seeked seeks => Right ([CheckDenial c.path s d seeks], [])
+          Seeked seeks => Right ([CheckDenial c.path c.at s d seeks], [])
           Scans us => case neFromList (concatMap (scanned s) (neToList us)) of
             HasElements rels => refuse c (CheckScans rels)
             EmptyList =>

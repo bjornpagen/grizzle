@@ -214,7 +214,8 @@ data MultiplicityRep : Type where
   ||| row's weight (its row lock serializes writers, EvalPlanQual re-applies the weight to the latest count); DELETE the
   ||| updated rows at zero (rechecked); INSERT the positive rows no update reached, ON CONFLICT adding to the first
   ||| inserter. A zero exists only between the first two statements, under the writer's own row lock, so no committed
-  ||| state holds one and no lock group is needed. Its presence changes are the delta downstream (H).
+  ||| state holds one and no lock group is needed (each statement takes its rows in key order, so two writers never wait
+  ||| on each other both ways). Its presence changes are the delta downstream (H).
   Multiplicity : MultiplicityRep
 
 export

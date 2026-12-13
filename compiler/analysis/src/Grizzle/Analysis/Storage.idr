@@ -85,8 +85,8 @@ maintenanceOf plan path = go plan.maintenance
 
 export
 actionNeeds : MaintenanceAction -> List SeekNeed
-actionNeeds (Maintain _ _ _ seeks) = seeks
-actionNeeds (CheckDenial _ _ _ seeks) = seeks
+actionNeeds (Maintain _ _ _ _ seeks) = seeks
+actionNeeds (CheckDenial _ _ _ _ seeks) = seeks
 
 ||| Every seek the maintenance and the delta checks make, as the index planner's demands, each with the program it
 ||| serves; the planner owes each a cover. (A stored relation's own key is its table's primary key.)
