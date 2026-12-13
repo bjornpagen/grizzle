@@ -552,20 +552,12 @@ record Widths where
   params : Nat
   fnArgs : Nat
   columns : Nat
-  -- how deep SELECTs nest (a SELECT holding no other SELECT is 1)
-  depth : Nat
 
 none : Widths
-none = MkWidths 0 0 0 0
+none = MkWidths 0 0 0
 
 join : Widths -> Widths -> Widths
-join (MkWidths a b c d) (MkWidths x y z w) = MkWidths (max a x) (max b y) (max c z) (max d w)
-
-nested : Widths -> Widths
-nested (MkWidths a b c d) = MkWidths a b c (S d)
-
-widths : Nat -> Nat -> Nat -> Widths
-widths a b c = MkWidths a b c 0
+join (MkWidths a b c) (MkWidths x y z) = MkWidths (max a x) (max b y) (max c z)
 
 listLength1 : List1 a -> Nat
 listLength1 (_ ::: xs) = S (length xs)
@@ -573,7 +565,7 @@ listLength1 (_ ::: xs) = S (length xs)
 mutual
   wExpr : SqlExpr n -> Widths
   wExpr (ELit _) = none
-  wExpr (EParam i) = widths (S i) 0 0
+  wExpr (EParam i) = MkWidths (S i) 0 0
   wExpr (ECol _ _) = none
   wExpr (EUnqualCol _) = none
   wExpr (EVar _) = none
@@ -583,8 +575,8 @@ mutual
   wExpr (EUnOp _ e) = wExpr e
   wExpr (EBinOp _ a b) = join (wExpr a) (wExpr b)
   wExpr (ECast e _) = wExpr e
-  wExpr (EFnCall _ as) = join (widths 0 (length as) 0) (wExprs as)
-  wExpr (ESetConfig _ _ v) = join (widths 0 3 0) (wExpr v)
+  wExpr (EFnCall _ as) = join (MkWidths 0 (length as) 0) (wExprs as)
+  wExpr (ESetConfig _ _ v) = join (MkWidths 0 3 0) (wExpr v)
   wExpr (ECurrentSetting _) = none
   wExpr (ECurrentSettingMissingOk _) = none
   wExpr EAggCountStar = none
@@ -596,7 +588,7 @@ mutual
   wExpr (ECaseSimple x ((c, v) ::: ws) e) =
     join (wExpr x) (join (join (wExpr c) (wExpr v)) (join (wPairs ws) (wExpr e)))
   wExpr (EArray _ es) = wExprs es
-  wExpr (ERow (f ::: fs)) = join (widths 0 0 (S (length fs))) (join (wExpr f) (wExprs fs))
+  wExpr (ERow (f ::: fs)) = join (MkWidths 0 0 (S (length fs))) (join (wExpr f) (wExprs fs))
   wExpr (EArraySubquery q) = wSelect q
   wExpr (EExists q) = wSelect q
   wExpr (ENotExists q) = wSelect q
@@ -618,8 +610,8 @@ mutual
   wOrder (MkOrderItem e _ :: rest) = join (wExpr e) (wOrder rest)
 
   wAgg : AggCall -> Widths
-  wAgg (AggUnary _ _ a os) = join (widths 0 1 0) (join (wExpr a) (wOrder os))
-  wAgg (AggStringCall _ v d os) = join (widths 0 2 0) (join (wExpr v) (join (wExpr d) (wOrder os)))
+  wAgg (AggUnary _ _ a os) = join (MkWidths 0 1 0) (join (wExpr a) (wOrder os))
+  wAgg (AggStringCall _ v d os) = join (MkWidths 0 2 0) (join (wExpr v) (join (wExpr d) (wOrder os)))
 
   wWhere : WhereClause -> Widths
   wWhere NoWhere = none
@@ -635,7 +627,7 @@ mutual
   wItems (i :: rest) = join (wItem i) (wItems rest)
 
   wRow : List1 (SqlExpr NotNull) -> Widths
-  wRow (e ::: es) = join (widths 0 0 (S (length es))) (join (wExpr e) (wExprs es))
+  wRow (e ::: es) = join (MkWidths 0 0 (S (length es))) (join (wExpr e) (wExprs es))
 
   wRows : List (List1 (SqlExpr NotNull)) -> Widths
   wRows [] = none
@@ -645,8 +637,8 @@ mutual
   wFrom (FromTable _ _) = none
   wFrom (FromCte _ _) = none
   wFrom (FromSubquery _ q _) = wSelect q
-  wFrom (FromFn _ _ as _ cs) = join (widths 0 (length as) (length cs)) (wExprs as)
-  wFrom (FromValues (r ::: rs) _ cs) = join (widths 0 0 (listLength1 cs)) (join (wRow r) (wRows rs))
+  wFrom (FromFn _ _ as _ cs) = join (MkWidths 0 (length as) (length cs)) (wExprs as)
+  wFrom (FromValues (r ::: rs) _ cs) = join (MkWidths 0 0 (listLength1 cs)) (join (wRow r) (wRows rs))
   wFrom (FromJoin (InnerJoin on) a b) = join (wExpr on) (join (wFrom a) (wFrom b))
   wFrom (FromJoin CrossJoin a b) = join (wFrom a) (wFrom b)
 
@@ -656,7 +648,7 @@ mutual
 
   wCore : SelectCore -> Widths
   wCore (MkSelectCore d (i ::: is) fr wh gb hv) =
-    join (widths 0 0 (S (length is)))
+    join (MkWidths 0 0 (S (length is)))
       (join (wDistinct d) (join (wItem i) (join (wItems is) (join (wFroms fr) (join (wWhere wh)
         (join (wExprs gb) (wHaving hv)))))))
 
@@ -683,7 +675,7 @@ mutual
 
   wCtes : List Cte -> Widths
   wCtes [] = none
-  wCtes (MkCte _ cols _ b :: cs) = join (widths 0 0 (length cols)) (join (wBody b) (wCtes cs))
+  wCtes (MkCte _ cols _ b :: cs) = join (MkWidths 0 0 (length cols)) (join (wBody b) (wCtes cs))
 
   wBody : SqlBody -> Widths
   wBody (BodySelect q) = wSelect q
@@ -692,18 +684,18 @@ mutual
   wBody (BodyDelete q) = wDelete q
 
   wSelect : SelectStmt -> Widths
-  wSelect (MkSelectStmt _ cs b os l _ _) = nested (join (wCtes cs) (join (wSelectBody b) (join (wOrder os) (wLimit l))))
+  wSelect (MkSelectStmt _ cs b os l _ _) = join (wCtes cs) (join (wSelectBody b) (join (wOrder os) (wLimit l)))
 
   wSets : List SetAssign -> Widths
   wSets [] = none
   wSets (MkSetAssign _ e :: rest) = join (wExpr e) (wSets rest)
 
   wSets1 : List1 SetAssign -> Widths
-  wSets1 (MkSetAssign _ e ::: rest) = join (widths 0 0 (S (length rest))) (join (wExpr e) (wSets rest))
+  wSets1 (MkSetAssign _ e ::: rest) = join (MkWidths 0 0 (S (length rest))) (join (wExpr e) (wSets rest))
 
   wReturning : ReturningClause -> Widths
   wReturning NoReturning = none
-  wReturning (ReturningItems _ (i ::: is)) = join (widths 0 0 (S (length is))) (join (wItem i) (wItems is))
+  wReturning (ReturningItems _ (i ::: is)) = join (MkWidths 0 0 (S (length is))) (join (wItem i) (wItems is))
 
   wConflict : OnConflict -> Widths
   wConflict (ConflictUpdate t ss wh) = join (wTarget t) (join (wSets1 ss) (wWhere wh))
@@ -712,12 +704,12 @@ mutual
   wConflict (ConflictDoSelect t _) = wTarget t
 
   wTarget : ConflictTarget -> Widths
-  wTarget (ConflictCols cs) = widths 0 0 (listLength1 cs)
+  wTarget (ConflictCols cs) = MkWidths 0 0 (listLength1 cs)
   wTarget (ConflictConstraint _) = none
 
   wRowsReturning : RowsReturning -> Widths
   wRowsReturning NoRowsReturned = none
-  wRowsReturning (ReturningRows (i ::: is)) = join (widths 0 0 (S (length is))) (join (wItem i) (wItems is))
+  wRowsReturning (ReturningRows (i ::: is)) = join (MkWidths 0 0 (S (length is))) (join (wItem i) (wItems is))
 
   wDml : DmlWhere -> Widths
   wDml (DmlWhereExpr e) = wExpr e
@@ -726,7 +718,7 @@ mutual
 
   wInsert : InsertStmt -> Widths
   wInsert (MkInsertStmt cs _ _ cols src oc ret) =
-    join (wCtes cs) (join (widths 0 0 (listLength1 cols)) (join (wSource src) (join (wConflict oc) (wRowsReturning ret))))
+    join (wCtes cs) (join (MkWidths 0 0 (listLength1 cols)) (join (wSource src) (join (wConflict oc) (wRowsReturning ret))))
 
   wSource : InsertSource -> Widths
   wSource (InsertValues (r ::: rs)) = join (wRow r) (wRows rs)
@@ -744,10 +736,10 @@ wStmt (StmtSelect q) = wSelect q
 wStmt (StmtInsert q) = wInsert q
 wStmt (StmtUpdate q) = wUpdate q
 wStmt (StmtDelete q) = wDelete q
-wStmt (StmtCopyFromStdin _ cols) = widths 0 0 (listLength1 cols)
-wStmt (StmtPrepare _ ts b) = join (widths (length ts) 0 0) (wBody b)
+wStmt (StmtCopyFromStdin _ cols) = MkWidths 0 0 (listLength1 cols)
+wStmt (StmtPrepare _ ts b) = join (MkWidths (length ts) 0 0) (wBody b)
 -- EXECUTE's arguments are the prepared statement's parameters, bounded by Bind's limit, not FUNC_MAX_ARGS
-wStmt (StmtExplainExecute _ _ as) = widths (length as) 0 0
+wStmt (StmtExplainExecute _ _ as) = MkWidths (length as) 0 0
 wStmt (StmtBegin _ _) = none
 wStmt StmtCommit = none
 wStmt StmtRollback = none
@@ -757,16 +749,6 @@ wStmt (StmtLockTable ts _ _) = none
 
 ||| The statement's Bind parameter count: its producers number parameters densely from `$1`, so the highest index is
 ||| the count. PREPARE and EXECUTE bind none themselves.
-||| How deep SELECTs nest in a SELECT (1 for one holding no other): the printer's bound on its own recursion.
-export
-selectDepth : SelectStmt -> Nat
-selectDepth q = depth (wSelect q)
-
-||| How deep SELECTs nest inside a query or data-changing statement.
-export
-bodyDepth : SqlBody -> Nat
-bodyDepth b = depth (wBody b)
-
 export
 paramCount : SqlStmt -> Nat
 paramCount (StmtPrepare _ _ _) = 0
