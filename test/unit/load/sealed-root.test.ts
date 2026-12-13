@@ -4,12 +4,12 @@
  * into a sealed unit one of whose members no containment holds in the root does not compile, an internal compiler
  * error naming the member and the unit.
  *
- * Each case, a login of one loaded member inserting `Text(text) → body` and its lines `TextLine(text, line)`, the
- * sealed unit Texts: `contained`, each line contained in Text at the text; `uncontained`, no such containment. Compiled
+ * Each case, a login of one loaded member inserting texts, parts and lines of the sealed unit Texts (`loginOf`). Compiled
  * as `grizzle generate` drafts the installation, with no database (test/support/compiled-served.ts
  * compiledInstallation).
  *
- * Oracle: the specification: `contained` compiled; `uncontained` refused at compile, naming TextLine and Texts.
+ * Oracle: the specification: `contained` and `chained` compiled; `uncontained` and `key dropped` refused at compile,
+ * naming TextLine and Texts.
  */
 import { assert, defined } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
@@ -26,33 +26,54 @@ import { rostersOf } from "#compiler/schema/own.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { compiledInstallation } from "#test/support/compiled-served.ts"
 
-const situations = ["contained", "uncontained"] as const
+const situations = ["contained", "uncontained", "chained", "key dropped"] as const
 type Situation = (typeof situations)[number]
 
-/** The login of one loaded member inserting texts and their lines, the lines contained in their text or not. */
+/**
+ * The login of one loaded member inserting texts, their parts and their lines, the sealed unit Texts: a line contained
+ * in its text (`contained`), in nothing (`uncontained`), in its part, which is contained in its text (`chained`, two
+ * hops each carrying the text), or in a part at a field other than its text (`key dropped`).
+ */
 const loginOf = (situation: Situation) => {
 	const Text = relation("Text", { text: int4, body: int4 }, ["text"])
-	const TextLine = relation("TextLine", { text: int4, line: int4 }, ["text", "line"])
+	const TextPart = relation("TextPart", { text: int4, part: int4 }, ["text", "part"])
+	const TextLine = relation("TextLine", { text: int4, part: int4, line: int4, other: int4 }, [
+		"text",
+		"line"
+	])
+	const lineIn =
+		situation === "contained"
+			? [contained(on(TextLine, "text"), on(Text, "text"))]
+			: situation === "chained"
+				? [contained(on(TextLine, "text", "part"), on(TextPart, "text", "part"))]
+				: situation === "key dropped"
+					? [contained(on(TextLine, "other", "part"), on(TextPart, "text", "part"))]
+					: []
 	const base = schema(
-		`sealed_root_${situation}`,
-		[Text, TextLine],
+		`sealed_root_${Str.replace(" ", "_")(situation)}`,
+		[Text, TextPart, TextLine],
 		[
 			unit.sealed("Texts", { text: int4 }),
-			...(situation === "contained" ? [contained(on(TextLine, "text"), on(Text, "text"))] : [])
+			contained(on(TextPart, "text"), on(Text, "text")),
+			...lineIn
 		]
 	)
 	const loader = role(
 		base,
 		"loader",
-		{ Text, TextLine },
-		{ writes: { Text: "insert", TextLine: "insert" }, contexts: [], scope: {} }
+		{ Text, TextPart, TextLine },
+		{
+			writes: { Text: "insert", TextPart: "insert", TextLine: "insert" },
+			contexts: [],
+			scope: {}
+		}
 	)
 	return login(base, "server", [loader], {
 		connections: 1000,
 		sla: { millis: 600_000 },
 		workload: [
 			workload(loader, {
-				load: loaded(ChangeSet.empty(loader).insertAll({ Text: [], TextLine: [] }))
+				load: loaded(ChangeSet.empty(loader).insertAll({ Text: [], TextPart: [], TextLine: [] }))
 			})
 		]
 	})
@@ -78,7 +99,7 @@ export const aLoadReadsASealedUnitsFoundedKeysAtItsRootOrDoesNotCompile = proper
 			Effect.sync(() => {
 				c.note(situation)
 				const defect = compileDefect(situation)
-				if (situation === "contained") {
+				if (situation === "contained" || situation === "chained") {
 					assert.deepEqual(defect, Option.none(), "a unit whose members its root contains compiles")
 					return
 				}
@@ -99,9 +120,17 @@ export const aLoadReadsASealedUnitsFoundedKeysAtItsRootOrDoesNotCompile = proper
 		kills: [
 			{
 				file: "packages/engine/src/load/checks.ts",
-				original: "\t\tif (!held) {\n",
-				replacement: "\t\tif (!held && held) {\n",
-				why: "A member no containment holds in the root is read past: a key another transaction founded by its lines alone, with no text, is admitted, and the load inserts a second founding of it."
+				original: "\tconst uncovered = unit.members.find((m) => !covered.has(m.relation))\n",
+				replacement:
+					"\tconst uncovered = unit.members.find((m) => !covered.has(m.relation) && covered.has(m.relation))\n",
+				why: "A member no chain of containments holds in the root is read past: a key another transaction founded by its lines alone, with no text, is admitted, and the load inserts a second founding of it."
+			},
+			{
+				file: "packages/engine/src/load/checks.ts",
+				original:
+					"\t\t\t\t!covered.has(m.relation) &&\n\t\t\t\tunit.members.some((t) => covered.has(t.relation) && carries(m, t))\n",
+				replacement: "\t\t\t\t!covered.has(m.relation) &&\n\t\t\t\tcarries(m, root)\n",
+				why: "Only a containment straight into the root covers a member, so a unit whose lines reach the root through their part (pantry's AdaptivePoolItem through its section) does not compile."
 			}
 		]
 	}

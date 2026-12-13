@@ -1657,8 +1657,8 @@ const foreignKeyChecks = (
 
 /**
  * The root of the sealed unit `unit`: its member whose primary key is the unit's key, every other member's rows
- * contained in it at the unit key (analysis/theory/theory.ts TheoryEvidence `containments`, a containment from the
- * member into the root pairing each field of the member's unit key with the root's), so a key of the unit is founded
+ * contained in it at the unit key (analysis/theory/theory.ts TheoryEvidence `containments`), directly or through other
+ * members, a chain of containments each pairing the unit key's fields onward, so a key of the unit is founded
  * exactly where the root holds a row at it, whatever member another transaction founded it by, and a load reads the
  * root alone for it. A unit with no such root, or a member no such containment holds in it, is an internal compiler
  * error naming them. Every containment holds of committed rows, immediate or deferred, and a founding another
@@ -1681,24 +1681,39 @@ const rootOf = (b: LoadSource, unit: SealedUnit): UnitMember => {
 	const containments = b.model.theory.evidence.containments.filter(
 		(c) => c.from.selection.length === 0
 	)
-	for (const m of unit.members) {
-		if (m.relation === root.relation) {
-			continue
-		}
-		const held = containments.some(
+	/**
+	 * The members whose rows cannot stand without the root's at their unit key: the root, and each member a containment
+	 * holds in a member already covered, pairing each field of the member's unit key with the covered member's field of
+	 * that place, so the unit key is carried at every hop of a chain to the root. A fixpoint over the unit's members.
+	 */
+	const covered = new Set([root.relation])
+	const carries = (from: UnitMember, to: UnitMember): boolean =>
+		containments.some(
 			(c) =>
-				c.from.relation === m.relation &&
-				c.to.relation === root.relation &&
-				m.fields.every((field, j) => {
-					const at = c.to.fields.indexOf(defined(root.fields[j], "a field of the root's unit key"))
+				c.from.relation === from.relation &&
+				c.to.relation === to.relation &&
+				from.fields.every((field, j) => {
+					const at = c.to.fields.indexOf(defined(to.fields[j], "a field of a member's unit key"))
 					return at >= 0 && c.from.fields[at] === field
 				})
 		)
-		if (!held) {
-			return defect(
-				`the member ${m.relation} of the sealed unit ${unit.name} is contained in its root ${root.relation} at no containment of its unit key, so a load cannot read the root alone for the keys the unit's members found`
-			)
+	for (let grew = true; grew;) {
+		grew = false
+		for (const m of unit.members) {
+			if (
+				!covered.has(m.relation) &&
+				unit.members.some((t) => covered.has(t.relation) && carries(m, t))
+			) {
+				covered.add(m.relation)
+				grew = true
+			}
 		}
+	}
+	const uncovered = unit.members.find((m) => !covered.has(m.relation))
+	if (uncovered !== undefined) {
+		return defect(
+			`the member ${uncovered.relation} of the sealed unit ${unit.name} is contained in its root ${root.relation} by no chain of containments carrying its unit key, so a load cannot read the root alone for the keys the unit's members found`
+		)
 	}
 	return root
 }
