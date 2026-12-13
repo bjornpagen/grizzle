@@ -807,7 +807,7 @@ export const planInstallation = (
 			define: declaredDomainDigest,
 			codes,
 			spellings: installedSpellings(codes.spellings, [owned.relations, owned.statements]),
-			closed: qualifiedClosed(identifierOf(headNonEmpty(settings.levels)), closed),
+			closed: qualifiedClosed(identifierOf(identity.internals(headNonEmpty(settings.levels))), closed),
 			closedRelations: new Map(closedRelationsOf(model).map((r) => [r.name, r] as const)),
 			closedTable: checked.closedTable(),
 			selectionKeys: selectionKeysOf(model.natives),

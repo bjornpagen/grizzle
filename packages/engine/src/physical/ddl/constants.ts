@@ -1446,7 +1446,7 @@ const addBits = (
 	}
 	const value: Expr = { kind: "domainValue" }
 	b.addType(
-		b.names.levelOf(roster),
+		b.names.installation,
 		domainNamed,
 		{
 			ddl: [
@@ -1466,7 +1466,7 @@ const addBits = (
 			],
 			reasons: why
 		},
-		[b.levelNode(roster), live.node]
+		[b.schemaNode, live.node]
 	)
 	return domain
 }

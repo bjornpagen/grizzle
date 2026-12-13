@@ -804,7 +804,7 @@ export const installNames = (input: NamesInput): InstallNames => {
 			name: identifierOf(identity.variantDomain(variant))
 		}),
 		bitsDomain: (roster) => ({
-			schema: installationTypes(levelOf(roster)),
+			schema: types,
 			name: identifierOf(bitsNamed(roster))
 		}),
 		rosterNames: (roster) => ({
