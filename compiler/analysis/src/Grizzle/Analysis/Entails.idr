@@ -113,6 +113,14 @@ declaredConstraints c deps = mapOutcome concat (gatherAll ofRelation (mapKeys de
           Found d => Done [MkDeclaredConstraint path (InclusionConstraint d)]
           Missing => ice ("an inclusion dependency of " ++ q.name ++ " the dependencies do not hold")
         one (InclusionIn _ _ _ _) = Done []
+        -- Checked at commit (a selected side, or a non-key target): read as a denial over both sides' every column, the
+        -- widest reach, declared once, from the child.
+        one (CommitInclusionOf path child parent _ _) =
+          if child == q
+            then andThen (allColumns deps child) (\ccs => mapOutcome (\pcs =>
+                   [MkDeclaredConstraint path (DenialConstraint [MkDenialRead child NonMonotoneRead ccs, MkDenialRead parent NonMonotoneRead pcs])])
+                   (allColumns deps parent))
+            else Done []
         one (DenseSequenceOf path _) = mapOutcome (\cs => [MkDeclaredConstraint path (DenialConstraint [MkDenialRead q NonMonotoneRead cs])]) (allColumns deps q)
         one (TupleOf path) = mapOutcome (\cs => [MkDeclaredConstraint path (TupleConstraint q cs)]) (allColumns deps q)
 

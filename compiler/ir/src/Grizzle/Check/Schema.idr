@@ -429,18 +429,46 @@ keyPermutation as ks = andB (length as == length ks) (andB (noRepeats as) (all (
 sameSet : List String -> List String -> Bool
 sameSet a b = andB (all (\x => elem x b) a) (all (\x => elem x a) b)
 
+||| Which of a side's tuples a constraint speaks about: all of them, or those its conjuncts hold for (docs/desc.md's
+||| `where`, over the side's own attributes).
+public export
+data Selection = WholeRelation | Where (NonEmpty ExprDesc)
+
+mutual
+  ||| A selection conjunct's refusals: the selection language is comparisons, membership, conjunction, disjunction and
+  ||| negation over the side's own attributes and literals. Its typing is the expression elaborator's, where the
+  ||| selection is elaborated into the check that enforces it; this checks its names and its constructs.
+  export
+  selectionRefusals : QualName -> List String -> JsonPath -> ExprDesc -> List Refusal
+  selectionRefusals rel attrs p (ExprField a) = if elem a.text attrs then [] else [refuseAt p (UnknownAttribute rel a.text NoNearest)]
+  selectionRefusals _ _ _ (ExprLiteral _) = []
+  selectionRefusals rel attrs p (ExprCompare _ l r) =
+    selectionRefusals rel attrs (p ++ [AtKey "left"]) l ++ selectionRefusals rel attrs (p ++ [AtKey "right"]) r
+  selectionRefusals rel attrs p (ExprIn a _) = selectionRefusals rel attrs (p ++ [AtKey "arg"]) a
+  selectionRefusals rel attrs p (ExprNot a) = selectionRefusals rel attrs (p ++ [AtKey "arg"]) a
+  selectionRefusals rel attrs p (ExprAnd (MkNonEmpty x xs)) =
+    selectionRefusals rel attrs (p ++ [AtKey "args", AtIndex 0]) x ++ selectionArgs rel attrs p 1 xs
+  selectionRefusals rel attrs p (ExprOr (MkNonEmpty x xs)) =
+    selectionRefusals rel attrs (p ++ [AtKey "args", AtIndex 0]) x ++ selectionArgs rel attrs p 1 xs
+  selectionRefusals _ _ p _ =
+    [refuseAt p (NotImplemented "a selection term other than an attribute, a literal, a comparison, in, and, or or not")]
+
+  selectionArgs : QualName -> List String -> JsonPath -> Nat -> List ExprDesc -> List Refusal
+  selectionArgs _ _ _ _ [] = []
+  selectionArgs rel attrs p i (x :: xs) =
+    selectionRefusals rel attrs (p ++ [AtKey "args", AtIndex i]) x ++ selectionArgs rel attrs p (S i) xs
+
 -- A side's relation, its attributes and their types, or its refusals.
 data SideCheck : Type where
-  ||| The side's relation, each attribute with its heading position and type, in the side's order.
-  SideOk : QualName -> NonEmpty (String, Bits32, TypeDesc) -> RelationDesc -> SideCheck
+  ||| The side's relation, each attribute with its heading position and type, in the side's order, and its selection.
+  SideOk : QualName -> NonEmpty (String, Bits32, TypeDesc) -> Selection -> RelationDesc -> SideCheck
   SideRefused : List Refusal -> SideCheck
 
 sideCheck : List (Nat, SchemaDesc) -> JsonPath -> SideDesc -> SideCheck
 sideCheck layers p s = case relationIn layers s.relation.text of
   Missing => SideRefused [refuseAt (p ++ [AtKey "relation"]) (UnknownDeclaration DeclRelation s.relation.text NoNearest)]
   Found (rel, r) =>
-    if not (null s.whereConjuncts) then SideRefused [refuseAt (p ++ [AtKey "where"]) (NotImplemented "a constraint side's selection")]
-    else case sideAttributes s of
+    case sideAttributes s of
       Missing => SideRefused [refuseAt (p ++ [AtKey "terms"]) (NotImplemented "a temporal (overlap) term")]
       Found as =>
         let heading = headingIn r
@@ -448,8 +476,13 @@ sideCheck layers p s = case relationIn layers s.relation.text of
             unknown = concatMap (\(j, (a, t)) => case t of
                         Found _ => []
                         Missing => [refuseAt (p ++ [AtKey "terms", AtIndex j]) (UnknownAttribute rel a NoNearest)]) (indexed typed)
+                      ++ concatMap (\(j, a) => if elem a (take j as) then [refuseAt (p ++ [AtKey "terms", AtIndex j]) (DuplicateAttribute rel a)] else [])
+                           (indexed as)
+                      ++ concatMap (\(j, e) => selectionRefusals rel (map fst heading) (p ++ [AtKey "where", AtIndex j]) e)
+                           (indexed s.whereConjuncts)
+            selection = case s.whereConjuncts of { [] => WholeRelation; (e :: es) => Where (MkNonEmpty e es) }
         in case concatMap (\(a, t) => case t of { Found (j, x) => [(a, j, x)]; Missing => [] }) typed of
-             (c :: cs) => if null unknown then SideOk rel (MkNonEmpty c cs) r else SideRefused unknown
+             (c :: cs) => if null unknown then SideOk rel (MkNonEmpty c cs) selection r else SideRefused unknown
              [] => SideRefused unknown
 
 -- An attribute a tuple constraint's predicate reads: one its row holds.
@@ -612,8 +645,13 @@ record ResolvedInclusion where
   pairs : NonEmpty (Bits32, Bits32)
   ||| The same pairs by attribute name, as the error channel and the DDL print them.
   columns : NonEmpty (String, String)
+  ||| The child tuples the dependency holds, and the parent tuples they land in.
+  childSelection : Selection
+  parentSelection : Selection
   enforcement : InclusionEnforcement
   action : InclusionAction
+  ||| The constraint's rule in the description, where a refusal of what enforces it stands.
+  at : JsonPath
 
 -- Pairs two sides of the same length (checked before), the shorter's length otherwise.
 zipNe : NonEmpty a -> NonEmpty b -> NonEmpty (a, b)
@@ -655,9 +693,9 @@ checkConstraint layers l p k =
   case k.rule of
     RuleKey s => case sideCheck layers (rp ++ [AtKey "side"]) s of
       SideRefused rs => ConstraintRefused rs
-      SideOk _ _ _ => ConstraintRefused [refuseAt rp (NotImplemented "a declared key beside the primary key")]
+      SideOk _ _ _ _ => ConstraintRefused [refuseAt rp (NotImplemented "a declared key beside the primary key")]
     RuleInclusion f t => case (sideCheck layers (rp ++ [AtKey "from"]) f, sideCheck layers (rp ++ [AtKey "to"]) t) of
-      (SideOk fr fcols frel, SideOk tr tcols trel) =>
+      (SideOk fr fcols fsel frel, SideOk tr tcols tsel trel) =>
         let fas = map (\(a, _, _) => a) (neToList fcols)
             fts = map (\(_, _, t) => t) (neToList fcols)
             tas = map (\(a, _, _) => a) (neToList tcols)
@@ -675,7 +713,7 @@ checkConstraint layers l p k =
           [] => InclusionAdmitted (MkResolvedInclusion (MkDeclPath DeclConstraint (MkQualName l k.name.text)) fr tr
                                      (zipNe (neMap (\(_, j, _) => j) fcols) (neMap (\(_, j, _) => j) tcols))
                                      (zipNe (neMap (\(a, _, _) => a) fcols) (neMap (\(a, _, _) => a) tcols))
-                                     (if onKey then Immediate else AtCommit) RestrictChildren)
+                                     fsel tsel (enforcement onKey fsel tsel) RestrictChildren rp)
           rs => ConstraintRefused rs
       (x, y) => ConstraintRefused (sideRefusals x ++ sideRefusals y)
     RuleTuple r pr => case relationIn layers r.text of
@@ -693,6 +731,11 @@ checkConstraint layers l p k =
   where
     refs : List RefinementDesc
     refs = concatMap (\(_, s) => s.refinements) layers
+
+    -- A native FOREIGN KEY holds every child tuple to a parent key: only an unselected dependency onto the key is one.
+    enforcement : Bool -> Selection -> Selection -> InclusionEnforcement
+    enforcement True WholeRelation WholeRelation = Immediate
+    enforcement _ _ _ = AtCommit
 
     sideRefusals : SideCheck -> List Refusal
     sideRefusals (SideRefused rs) = rs
@@ -846,6 +889,10 @@ data SchemaConstraint : Type where
   InclusionIn : (constraint : DeclPath) -> (child : QualName) -> (pairs : List (String, String)) -> InclusionAction -> SchemaConstraint
   DenseSequenceOf : (constraint : DeclPath) -> (groupCols : List String) -> SchemaConstraint
   TupleOf : (constraint : DeclPath) -> SchemaConstraint
+  ||| An inclusion dependency no native FOREIGN KEY states (a selected side, or a target that is not the parent's key):
+  ||| a check at commit does, probing an index that leads with the target's attributes.
+  CommitInclusionOf : (constraint : DeclPath) -> (child : QualName) -> (parent : QualName)
+                     -> (pairs : List (String, String)) -> (at : JsonPath) -> SchemaConstraint
 
 ||| Every admitted inclusion dependency, its sides resolved, in declaration order.
 export
@@ -873,8 +920,11 @@ relationConstraints c q = case relationOf c q of
   Missing => []
   where
     side : ResolvedInclusion -> List SchemaConstraint
-    side i = (if i.child == q then [InclusionOut i.path i.parent (neToList i.columns)] else [])
-             ++ (if i.parent == q then [InclusionIn i.path i.child (map (\(a, b) => (b, a)) (neToList i.columns)) i.action] else [])
+    side i = case i.enforcement of
+      Immediate =>
+        (if i.child == q then [InclusionOut i.path i.parent (neToList i.columns)] else [])
+        ++ (if i.parent == q then [InclusionIn i.path i.child (map (\(a, b) => (b, a)) (neToList i.columns)) i.action] else [])
+      _ => if orB (i.child == q) (i.parent == q) then [CommitInclusionOf i.path i.child i.parent (neToList i.columns) i.at] else []
 
 ||| Whether a computed attribute is SHA-256 over injectively framed columns (this slice proves none).
 public export

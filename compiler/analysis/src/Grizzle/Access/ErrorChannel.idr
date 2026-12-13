@@ -164,6 +164,13 @@ itemsOf cs c = conflictKeyItems ++ concatMap one (relationConstraints cs rel)
       InsertOrSelectSite _ _ => []
       _ => item k (RowsOf child (map snd pairs) [])
     one (DenseSequenceOf k group) = item k (GroupRows rel group pins)
+    -- An inclusion dependency checked at commit names the other side's rows from either side; pairs are (child, parent).
+    one (CommitInclusionOf k child parent pairs _) =
+      if rel == child
+        then (case site of
+                DeleteSite _ _ => []
+                _ => item k (RowsOf parent (map snd pairs) (throughPairs pairs pins)))
+        else item k (RowsOf child (map fst pairs) [])
     one (TupleOf k) = case site of
       DeleteSite _ _ => []
       _ => item k OwnRowOnly
