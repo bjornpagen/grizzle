@@ -21,4 +21,7 @@ modules = Grizzle.Name,
           Grizzle.Logical.Expr,
           Grizzle.Logical.Rel,
           Grizzle.Logical.Write,
-          Grizzle.Logical.Sql
+          Grizzle.Logical.Sql,
+          Grizzle.Ddl.Role,
+          Grizzle.Ddl.Function,
+          Grizzle.Ddl.Object

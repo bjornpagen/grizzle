@@ -1,0 +1,328 @@
+module Grizzle.Ddl.Print
+
+-- The DDL printer: one DbObject to the PostgreSQL 19 statements that create it, in order. It is the only producer
+-- of DDL text; expressions, types, identifiers, queries, literals and PL/pgSQL bodies go through Sql.Print. Fixed
+-- forms are printed here once: every table USING heap, every NOT NULL named, every SECURITY DEFINER function with
+-- its one proconfig and its owner, PUBLIC's EXECUTE revoked from every function, EXECUTE granted to its callers.
+
+import Data.List
+import Data.List1
+import Data.String
+import Grizzle.Base.Prelude
+import Grizzle.Types
+import Grizzle.Name
+import Grizzle.Sql.Ast
+import Grizzle.Sql.PlPgSql
+import Grizzle.Sql.Print
+import Grizzle.Ddl.Role
+import Grizzle.Ddl.Function
+import Grizzle.Ddl.Object
+
+%default total
+
+commaSep : List String -> String
+commaSep = joinBy ", "
+
+identList : List SqlIdent -> String
+identList xs = commaSep (map printIdent xs)
+
+parens : String -> String
+parens s = "(" ++ s ++ ")"
+
+-- Roles -------------------------------------------------------------------------------------------------------------
+
+roleAttributes : RoleKind -> String
+roleAttributes LoginRole = "LOGIN NOINHERIT NOBYPASSRLS"
+roleAttributes _         = "NOLOGIN NOINHERIT NOBYPASSRLS"
+
+-- A login's prepared reads plan generically (the approved setting); every other role runs only inside a
+-- transaction its login opened, so the login's session setting is the one that holds.
+printRole : RoleObj -> NonEmpty String
+printRole (MkRoleObj n LoginRole) =
+  MkNonEmpty ("CREATE ROLE " ++ printIdent n ++ " " ++ roleAttributes LoginRole)
+    ["ALTER ROLE " ++ printIdent n ++ " SET plan_cache_mode = force_generic_plan"]
+printRole (MkRoleObj n k) = neSingleton ("CREATE ROLE " ++ printIdent n ++ " " ++ roleAttributes k)
+
+printMembership : MembershipObj -> String
+printMembership m =
+  "GRANT " ++ printIdent (roleIdent m.readRole) ++ " TO " ++ printIdent (roleIdent m.login) ++ " WITH INHERIT FALSE, SET TRUE"
+
+-- Checks, domains and composite types ---------------------------------------------------------------------------
+
+-- A refinement check's predicate with VALUE read as the given subject (the column, in a table CHECK). A CHECK holds
+-- no subquery (PostgreSQL refuses one), so subquery nodes are returned as they are.
+mutual
+  substValue : SqlExpr NotNull -> SqlExpr n -> SqlExpr n
+  substValue v EDomainValue           = v
+  substValue v (EFieldAccess e f)     = EFieldAccess (substValue v e) f
+  substValue v (EUnOp o e)            = EUnOp o (substValue v e)
+  substValue v (EBinOp o a b)         = EBinOp o (substValue v a) (substValue v b)
+  substValue v (ECast e t)            = ECast (substValue v e) t
+  substValue v (EFnCall f as)         = EFnCall f (substAll v as)
+  substValue v (ECoalesce a b)        = ECoalesce (substValue v a) (substValue v b)
+  substValue v (EEqAny a b)           = EEqAny (substValue v a) (substValue v b)
+  substValue v (EInList a (b ::: bs)) = EInList (substValue v a) (substValue v b ::: substAll v bs)
+  substValue v (EBetween a b c)       = EBetween (substValue v a) (substValue v b) (substValue v c)
+  substValue v (EIsNfc e)             = EIsNfc (substValue v e)
+  substValue v (ECase (w ::: ws) e)   = ECase (substWhen v w ::: substWhens v ws) (substValue v e)
+  substValue v (ECaseSimple x (w ::: ws) e) =
+    ECaseSimple (substValue v x) (substWhen v w ::: substWhens v ws) (substValue v e)
+  substValue _ e                      = e
+
+  substAll : SqlExpr NotNull -> List (SqlExpr NotNull) -> List (SqlExpr NotNull)
+  substAll _ []        = []
+  substAll v (e :: es) = substValue v e :: substAll v es
+
+  substWhen : SqlExpr NotNull -> (SqlExpr NotNull, SqlExpr NotNull) -> (SqlExpr NotNull, SqlExpr NotNull)
+  substWhen v (c, x) = (substValue v c, substValue v x)
+
+  substWhens : SqlExpr NotNull -> List (SqlExpr NotNull, SqlExpr NotNull) -> List (SqlExpr NotNull, SqlExpr NotNull)
+  substWhens _ []        = []
+  substWhens v (w :: ws) = substWhen v w :: substWhens v ws
+
+-- A check's predicate over a subject: VALUE in a domain, the column in a table CHECK, so one check prints the same
+-- predicate in both. A pattern is Regex.Ir's ARE under PostgreSQL's ~ (a search, as a pattern means).
+checkExpr : SqlExpr NotNull -> CheckPred -> SqlExpr NotNull
+checkExpr v (PatternCheck are ok) = EBinOp OpRegexMatch v (ELit (LitText are ok))
+checkExpr v (ByteBoundCheck b)    = EBinOp OpLte (EFnCall (Catalog FnOctetLength) [v]) (ELit (LitInt (natToInteger b)))
+checkExpr v NfcCheck              = EIsNfc v
+checkExpr v (PredCheck e)         = substValue v e
+
+namedCheck : SqlIdent -> SqlExpr NotNull -> CheckPred -> String
+namedCheck n v p = "CONSTRAINT " ++ printIdent n ++ " CHECK " ++ parens (printExpr (checkExpr v p))
+
+||| A domain's check, as CREATE DOMAIN states it.
+export
+printDomainCheck : NamedCheck -> String
+printDomainCheck c = namedCheck c.name EDomainValue c.pred
+
+printDomain : DomainObj -> String
+printDomain d =
+  unwords (["CREATE DOMAIN", printQual d.name, "AS", printType d.base, "NOT NULL"] ++ map printDomainCheck d.checks)
+
+compositeField : CompositeField -> String
+compositeField f = printIdent f.name ++ " " ++ printType f.type
+
+printComposite : CompositeObj -> String
+printComposite c =
+  "CREATE TYPE " ++ printQual c.name ++ " AS " ++ parens (commaSep (map compositeField (neToList c.fields)))
+
+-- Tables ------------------------------------------------------------------------------------------------------------
+
+||| A column's definition, as CREATE TABLE and ADD COLUMN state it.
+export
+printColumnDef : ColumnObj -> String
+printColumnDef (StoredColumn n t nn Supplied) =
+  printIdent n ++ " " ++ printType t ++ " CONSTRAINT " ++ printIdent nn ++ " NOT NULL"
+printColumnDef (StoredColumn n t nn (GeneratedStored e)) =
+  printIdent n ++ " " ++ printType t ++ " CONSTRAINT " ++ printIdent nn ++ " NOT NULL GENERATED ALWAYS AS "
+    ++ parens (printExpr e) ++ " STORED"
+printColumnDef (XactColumn n nn) =
+  printIdent n ++ " xid8 CONSTRAINT " ++ printIdent nn ++ " NOT NULL DEFAULT pg_catalog.pg_current_xact_id()"
+
+keyColumns : KeyShape -> String
+keyColumns (PlainKey cs _)          = identList (neToList cs)
+keyColumns (TemporalKey cs period _) = commaSep (map printIdent cs ++ [printIdent period ++ " WITHOUT OVERLAPS"])
+
+||| A table's primary key, as CREATE TABLE states it.
+export
+printPrimaryKey : (SqlIdent, KeyShape) -> String
+printPrimaryKey (n, k) = "CONSTRAINT " ++ printIdent n ++ " PRIMARY KEY " ++ parens (keyColumns k)
+
+||| A table constraint, as CREATE TABLE and ADD CONSTRAINT state it.
+export
+printTableConstraint : TableConstraint -> String
+printTableConstraint (UniqueKey n k)             = "CONSTRAINT " ++ printIdent n ++ " UNIQUE " ++ parens (keyColumns k)
+printTableConstraint (RowCheck n e)              = "CONSTRAINT " ++ printIdent n ++ " CHECK " ++ parens (printExpr e)
+printTableConstraint (RefinementCheck n col _ p) = namedCheck n (EUnqualCol col) p
+
+printTable : TableObj -> String
+printTable t =
+  (case t.persistence of { Logged => "CREATE TABLE "; Unlogged => "CREATE UNLOGGED TABLE " })
+    ++ printQual t.name ++ " "
+    ++ parens (commaSep (map printColumnDef (neToList t.columns) ++ printPrimaryKey t.primaryKey
+                         :: map printTableConstraint t.constraints))
+    ++ " USING heap"
+
+refColumns : RefShape -> (String, String, String)
+refColumns (PlainRef ps _ act) =
+  ( identList (map fst (neToList ps)), identList (map snd (neToList ps))
+  , case act of { NoAction => ""; Cascade => " ON DELETE CASCADE" } )
+refColumns (PeriodRef ps p tp _) =
+  ( commaSep (map (printIdent . fst) ps ++ ["PERIOD " ++ printIdent p])
+  , commaSep (map (printIdent . snd) ps ++ ["PERIOD " ++ printIdent tp]), "" )
+
+printForeignKey : ForeignKeyObj -> String
+printForeignKey fk =
+  let (cs, ts, act) = refColumns fk.shape in
+  "ALTER TABLE " ++ printQual fk.table ++ " ADD CONSTRAINT " ++ printIdent fk.name ++ " FOREIGN KEY " ++ parens cs
+    ++ " REFERENCES " ++ printQual fk.target ++ " " ++ parens ts ++ act
+    ++ (case fk.deferral of { NotDeferrable => ""; InitiallyDeferred => " DEFERRABLE INITIALLY DEFERRED" })
+
+-- Indexes and views -------------------------------------------------------------------------------------------------
+
+indexKey : IndexKey -> String
+indexKey (KeyColumn c o) = printIdent c ++ opClass o
+  where
+    opClass : OpClass -> String
+    opClass DefaultOpClass   = ""
+    opClass (NamedOpClass q) = " " ++ printQual q
+indexKey (KeyExpr e o) = parens (printExpr e) ++ opClass o
+  where
+    opClass : OpClass -> String
+    opClass DefaultOpClass   = ""
+    opClass (NamedOpClass q) = " " ++ printQual q
+
+includeWords : List SqlIdent -> String
+includeWords [] = ""
+includeWords cs = " INCLUDE " ++ parens (identList cs)
+
+keysWords : NonEmpty IndexKey -> String
+keysWords ks = parens (commaSep (map indexKey (neToList ks)))
+
+printIndex : IndexObj -> String
+printIndex i =
+  let on = printIdent i.name ++ " ON " ++ printQual i.table
+      rows = case i.rows of { AllRows => ""; Partial e => " WHERE " ++ printExpr e } in
+  case i.spec of
+    BtreeIndex u ks inc _ =>
+      (case u of { UniqueIndex => "CREATE UNIQUE INDEX "; NonUniqueIndex => "CREATE INDEX " })
+        ++ on ++ " USING btree " ++ keysWords ks ++ includeWords inc ++ rows
+    HashIndex k => "CREATE INDEX " ++ on ++ " USING hash " ++ parens (indexKey k) ++ rows
+    GistIndex ks inc _ => "CREATE INDEX " ++ on ++ " USING gist " ++ keysWords ks ++ includeWords inc ++ rows
+    GinIndex ks _ => "CREATE INDEX " ++ on ++ " USING gin " ++ keysWords ks ++ rows
+
+printView : ViewObj -> String
+printView v =
+  "CREATE VIEW " ++ printQual v.name ++ " WITH (security_invoker = true, security_barrier = true) AS " ++ printSelect v.query
+
+-- Functions ---------------------------------------------------------------------------------------------------------
+
+volatilityWord : Volatility -> String
+volatilityWord Volatile  = "VOLATILE"
+volatilityWord Stable    = "STABLE"
+volatilityWord Immutable = "IMMUTABLE"
+
+-- The one proconfig of every SECURITY DEFINER function, and nothing else: callees never inherit a caller's
+-- search_path, advice or claims, RLS stays on, statements plan generically.
+definerConfig : String
+definerConfig =
+  "SECURITY DEFINER SET search_path = pg_catalog SET row_security = on SET plan_cache_mode = force_generic_plan"
+    ++ " SET pg_plan_advice.advice = '' SET grizzle_w.claims = ''"
+
+paramDef : FnParam -> String
+paramDef p = printIdent p.name ++ " " ++ printType p.type
+
+resultWords : FnResult -> String
+resultWords ResultVoid       = "RETURNS void"
+resultWords (ResultType t)   = "RETURNS " ++ printType t
+resultWords (ResultSetOf q)  = "RETURNS SETOF " ++ printQual q
+resultWords (ResultTable fs) = "RETURNS TABLE " ++ parens (commaSep (map compositeField (neToList fs)))
+
+returnsWords : FnReturns -> String
+returnsWords ReturnsVoid      = "RETURNS void"
+returnsWords (Returns t)      = "RETURNS " ++ printType t
+returnsWords (ReturnsSetOf q) = "RETURNS SETOF " ++ printQual q
+
+signatureOf : QualIdent -> List FnParam -> String
+signatureOf n ps = printQual n ++ parens (commaSep (map (\p => printType p.type) ps))
+
+-- CREATE, the owner, PUBLIC's EXECUTE revoked, then EXECUTE to each caller: one function, one parameter list.
+functionStatements : (create : String) -> (sig : String) -> (owner : List SqlIdent) -> (callers : List SqlIdent)
+                  -> NonEmpty String
+functionStatements create sig owner callers =
+  MkNonEmpty create
+    (map (\o => "ALTER FUNCTION " ++ sig ++ " OWNER TO " ++ printIdent o) owner
+      ++ ("REVOKE ALL ON FUNCTION " ++ sig ++ " FROM PUBLIC")
+      :: map (\r => "GRANT EXECUTE ON FUNCTION " ++ sig ++ " TO " ++ printIdent r) callers)
+
+sourceWords : FnSource -> (String, String)
+sourceWords (SqlSource b)                      = ("sql", printBody b)
+sourceWords (DeclaredBody PlPgSqlLanguage t _) = ("plpgsql", t)
+sourceWords (DeclaredBody SqlLanguage t _)     = ("sql", t)
+
+securityWords : FnSecurity -> (String, List SqlIdent)
+securityWords (DefinerOwnedBy o) = (definerConfig, [o])
+securityWords Invoker            = ("SECURITY INVOKER", [])
+
+printFunction : FunctionObj -> NonEmpty String
+printFunction f =
+  let sig = signatureOf (fnName f) (fnParams f)
+      (lang, text) = sourceWords (fnSource f)
+      (sec, owner) = securityWords (fnSecurity f)
+      create = unwords
+        [ "CREATE FUNCTION " ++ printQual (fnName f) ++ parens (commaSep (map paramDef (fnParams f)))
+        , resultWords (fnResult f), "LANGUAGE", lang, volatilityWord (fnVolatility f), sec, "AS", printTextLiteral text ]
+   in functionStatements create sig owner (fnCallers f)
+
+printWriteFunction : WriteFunctionObj lockEv -> NonEmpty String
+printWriteFunction w =
+  let sp = writeSpec w
+      create = unwords
+        [ "CREATE FUNCTION " ++ printQual sp.name ++ parens (commaSep (map paramDef sp.params))
+        , returnsWords (fnReturns sp.body), "LANGUAGE plpgsql VOLATILE", definerConfig, "AS"
+        , printTextLiteral (printFnBody sp.body) ]
+   in functionStatements create (signatureOf sp.name sp.params) [writeOwner w] [writeCaller w]
+
+placeholders : Nat -> List FnParam -> List String
+placeholders _ []        = []
+placeholders i (_ :: ps) = ("$" ++ show i) :: placeholders (S i) ps
+
+||| The call reference a program sends: the function's rows, its arguments $1.. in signature order.
+export
+printCall : WriteFunctionObj lockEv -> String
+printCall w =
+  let sp = writeSpec w in "SELECT * FROM " ++ printQual sp.name ++ parens (commaSep (placeholders 1 sp.params))
+
+-- Grants and RLS ----------------------------------------------------------------------------------------------------
+
+columnGrant : String -> QualIdent -> NonEmpty SqlIdent -> SqlIdent -> String
+columnGrant priv t cs r =
+  "GRANT " ++ priv ++ " " ++ parens (identList (neToList cs)) ++ " ON TABLE " ++ printQual t ++ " TO " ++ printIdent r
+
+printGrant : GrantObj k -> String
+printGrant (GrantUsage s r)                 = "GRANT USAGE ON SCHEMA " ++ printIdent s ++ " TO " ++ printIdent (roleIdent r)
+printGrant (GrantSelect t cs r)             = columnGrant "SELECT" t cs (roleIdent r)
+printGrant (GrantStagingTableInsert t cs r) = columnGrant "INSERT" t cs (roleIdent r)
+printGrant (GrantInsert _ t cs r)           = columnGrant "INSERT" t cs (roleIdent r)
+printGrant (GrantUpdate _ t cs r)           = columnGrant "UPDATE" t cs (roleIdent r)
+printGrant (GrantDelete _ t r)              = "GRANT DELETE ON TABLE " ++ printQual t ++ " TO " ++ printIdent (roleIdent r)
+
+commandWord : PolicyCommand -> String
+commandWord ForSelect = "SELECT"
+commandWord ForInsert = "INSERT"
+commandWord ForUpdate = "UPDATE"
+commandWord ForDelete = "DELETE"
+
+clauseWords : RlsClauses c -> String
+clauseWords (SelectUsing u)        = "USING " ++ parens (printExpr u)
+clauseWords (InsertCheck c)        = "WITH CHECK " ++ parens (printExpr c)
+clauseWords (UpdateUsingCheck u c) = "USING " ++ parens (printExpr u) ++ " WITH CHECK " ++ parens (printExpr c)
+clauseWords (DeleteUsing u)        = "USING " ++ parens (printExpr u)
+
+printPolicy : RlsPolicyObj -> String
+printPolicy (MkRlsPolicyObj n t c _ _ r cl) =
+  "CREATE POLICY " ++ printIdent n ++ " ON " ++ printQual t ++ " AS PERMISSIVE FOR " ++ commandWord c
+    ++ " TO " ++ printIdent (roleIdent r) ++ " " ++ clauseWords cl
+
+-- The printer -------------------------------------------------------------------------------------------------------
+
+||| The statements creating one object, in the order they run, without terminators (Migrate.Print joins them).
+export
+printDdl : DbObject lockEv -> NonEmpty String
+printDdl (DbSchema s)        = neSingleton ("CREATE SCHEMA " ++ printIdent s)
+printDdl (DbRole r)          = printRole r
+printDdl (DbMembership m)    = neSingleton (printMembership m)
+printDdl (DbDomain d)        = neSingleton (printDomain d)
+printDdl (DbComposite c)     = neSingleton (printComposite c)
+printDdl (DbTable t)         = neSingleton (printTable t)
+printDdl (DbForeignKey fk)   = neSingleton (printForeignKey fk)
+printDdl (DbIndex i)         = neSingleton (printIndex i)
+printDdl (DbView v)          = neSingleton (printView v)
+printDdl (DbFunction f)      = printFunction f
+printDdl (DbWriteFunction w) = printWriteFunction w
+printDdl (DbGrant _ g)       = neSingleton (printGrant g)
+printDdl (DbRlsEnable t)     = neSingleton ("ALTER TABLE " ++ printQual t ++ " ENABLE ROW LEVEL SECURITY")
+printDdl (DbRlsPolicy p)     = neSingleton (printPolicy p)
+printDdl (DbPublication p)   =
+  neSingleton ("CREATE PUBLICATION " ++ printIdent p.name ++ " FOR TABLE " ++ commaSep (map printQual (neToList p.tables)))
