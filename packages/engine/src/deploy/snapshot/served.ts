@@ -8,6 +8,7 @@ import { formattedValue } from "#compiler/core/formatted.ts"
 import type { HeldName } from "#compiler/core/identity.ts"
 import type { Identifier, SchemaFingerprint } from "#compiler/core/ids.ts"
 import type { LibraryFn } from "#compiler/core/library.ts"
+import { identityEncoding, type NameLedger } from "#compiler/core/naming.ts"
 import { isList, isRecord } from "#compiler/core/record.ts"
 import { trusted } from "#compiler/core/trusted.ts"
 import type {
@@ -50,7 +51,7 @@ interface LevelJson {
  * runtime facts, which a snapshot.json generate did not write may not hold whole (servedDerived). */
 type ServedJson = Pick<
 	{ readonly [K in keyof SnapshotJson]: unknown },
-	"fingerprint" | "constraintToLaw" | "derived" | "levels" | "rosters" | "planAdvice"
+	"fingerprint" | "constraintToLaw" | "derived" | "levels" | "rosters" | "planAdvice" | "names"
 > & {
 	readonly levels: ReadonlyArray<LevelJson>
 	readonly rosters: Readonly<Record<string, unknown>>
@@ -213,6 +214,10 @@ export const decodedSnapshot = (json: unknown): Result.Result<DecodedSnapshot, C
 			)
 		)
 	}
+	const names = servedNames(served.names)
+	if (!names.ok) {
+		return names
+	}
 	const rosters: Array<readonly [HeldName, RosterCodes]> = []
 	for (const [name, recorded] of Object.entries(served.rosters)) {
 		const codes = revived(recorded, ["rosters", name])
@@ -227,8 +232,33 @@ export const decodedSnapshot = (json: unknown): Result.Result<DecodedSnapshot, C
 		constraintToLaw: trusted<ConstraintLaws>(constraintToLaw.value),
 		codes: rosterCodebook(rosters),
 		derived: derived.value,
-		planAdvice
+		planAdvice,
+		names: names.value
 	})
+}
+
+/**
+ * snapshot.json's name ledger (SnapshotMembers `names`) as read: a ledger under this grizzle's identity encoding
+ * (core/naming.ts identityEncoding), its live names a record and its retired ones a list, each name as generate wrote
+ * it, under the seal the snapshot's format holds.
+ */
+const servedNames = (json: unknown): Result.Result<NameLedger, CompileError> => {
+	const ledger: Readonly<Record<string, unknown>> =
+		typeof json === "object" && json !== null
+			? trusted<Readonly<Record<string, unknown>>>(json)
+			: {}
+	return ledger["encoding"] === identityEncoding &&
+		typeof ledger["live"] === "object" &&
+		ledger["live"] !== null &&
+		Array.isArray(ledger["retired"])
+		? Result.ok(trusted<NameLedger>(ledger))
+		: Result.err(
+				malformedArtifact(
+					"snapshot",
+					["names"],
+					`a snapshot.json whose names is a name ledger of identity encoding ${identityEncoding}`
+				)
+			)
 }
 
 /**
@@ -292,7 +322,8 @@ export const servedAt = (
 		constraintToLaw: decoded.constraintToLaw,
 		codes: decoded.codes,
 		derived: decoded.derived,
-		planAdvice: decoded.planAdvice
+		planAdvice: decoded.planAdvice,
+		names: decoded.names
 	})
 }
 

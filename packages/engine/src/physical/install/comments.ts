@@ -1,6 +1,5 @@
 import { appendAll } from "@bjornpagen/grizzle-text/base/array"
-import { defect } from "@bjornpagen/grizzle-text/base/invariant"
-import { type Census, type Censused, censused, displayOf } from "#compiler/core/identity.ts"
+import { type Census, type CommentCatalog, censused, displayOf } from "#compiler/core/identity.ts"
 import {
 	type AlterTableAction,
 	type ColumnDef,
@@ -14,17 +13,30 @@ import {
 } from "#compiler/sql/ast.ts"
 import { functionNameOf } from "#compiler/sql/build.ts"
 
-/**
- * What an identifier a statement names is in the installation's census. The one site of the fact that the naming door
- * minted every identifier the installation's statements spell, so its census holds it: the identifier is text read back
- * from a statement, which no type ties to the census, so a miss is a defect.
- */
-const mintedName = (census: Census, identifier: string): Censused => {
-	const named = censused(census, identifier)
-	if (named === undefined) {
-		defect(`the naming door minted the identifier ${identifier}`)
+/** What a COMMENT on `on` reaches its object by (core/identity.ts CommentCatalog). */
+const catalogOf = (on: CommentTarget): CommentCatalog => {
+	switch (on.kind) {
+		case "FUNCTION":
+			return { kind: "function" }
+		case "TABLE":
+		case "VIEW":
+		case "DOMAIN":
+		case "TYPE":
+		case "INDEX":
+		case "SCHEMA":
+		case "ROLE":
+			return { kind: "relation" }
+		case "CONSTRAINT":
+			return { kind: "bound", catalog: "constraint", owner: on.on.name }
+		case "DOMAIN CONSTRAINT":
+			return { kind: "bound", catalog: "constraint", owner: on.domain.name }
+		case "TRIGGER":
+			return { kind: "bound", catalog: "trigger", owner: on.on.name }
+		case "POLICY":
+			return { kind: "bound", catalog: "policy", owner: on.on.name }
+		case "COLUMN":
+			return { kind: "bound", catalog: "column", owner: on.relation.name }
 	}
-	return named
 }
 
 /** One object a statement creates, under the identifier the naming door minted it. */
@@ -332,8 +344,8 @@ export const commentsOf = (
 	census: Census
 ): ReadonlyArray<Comment> =>
 	commentsBy(statements, (c) => {
-		const named = mintedName(census, c.identifier)
-		return named.form === "hashed"
+		const named = censused(census, catalogOf(c.on), c.identifier)
+		return named.form === "ledgered"
 			? [{ kind: "comment", on: c.on, text: displayOf(named.identity) }]
 			: []
 	})

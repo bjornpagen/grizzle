@@ -14,8 +14,7 @@ import {
 	canonicalEquals,
 	canonicalTextOf,
 	catchRefusal,
-	Refusal,
-	unwrap
+	Refusal
 } from "#compiler/core/canonical.ts"
 import type { DraftRefusal } from "#compiler/core/causes.ts"
 import { CompileError, unsupportedMigration } from "#compiler/core/errors.ts"
@@ -24,7 +23,6 @@ import {
 	type Identity,
 	identifierOf,
 	identity,
-	type TemporaryCensus,
 	type TemporaryKind
 } from "#compiler/core/identity.ts"
 import type { LawId } from "#compiler/core/ids.ts"
@@ -233,9 +231,6 @@ interface DiffInput {
 	readonly renames: ReadonlyArray<SqlStatement>
 	/** The holders `previous` already has set aside, whose renames the plan drafts first. */
 	readonly asides: ReadonlyArray<Aside>
-	/** The census of this migration's temporaries, which set the holders aside and admits every other temporary the
-	 * diff mints: an index's swap name. */
-	readonly temporaries: TemporaryCensus
 	/** The schemas the migrations directory holds that the configuration no longer lists, when `previous` is the empty
 	 * snapshot: the schema's creation then leaves their rows behind (`Loss`). */
 	readonly abandoned: ReadonlyArray<AbandonedSchema>
@@ -1791,11 +1786,11 @@ class Differ {
 		this.removals.push({ rank, order, draft })
 	}
 
-	/** The identifier of a temporary this migration mints, as its census admits it (core/identity.ts TemporaryCensus):
-	 * never a name an object standing while the migration runs has, nor another temporary's, so no statement under it
-	 * creates, renames or drops an object that stands; a collision is refused as DigestCollision. */
+	/** The identifier of a temporary this migration mints, as the bound Naming gives it (core/naming.ts): never a name
+	 * the ledger holds, live or retired, nor another temporary's, so no statement under it creates, renames or drops an
+	 * object that stands. */
 	temporary<K extends TemporaryKind>(t: Identity<K>): string {
-		return unwrap(this.input.temporaries.admit(t))
+		return identifierOf(t)
 	}
 
 	/** The temporary name an index, or a key's index, is built under on `table` before it is swapped in for `name`: the

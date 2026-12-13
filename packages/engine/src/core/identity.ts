@@ -1,7 +1,8 @@
+import { defect } from "@bjornpagen/grizzle-text/base/invariant"
 import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { isWellFormedText } from "@bjornpagen/grizzle-text/decode"
-import { isAsciiDigit } from "@bjornpagen/grizzle-text/text"
+import { isAsciiDigit, isAsciiDigits } from "@bjornpagen/grizzle-text/text"
 import { utf8Length } from "@bjornpagen/grizzle-text/utf8"
 import { nominal } from "#compiler/core/brand.ts"
 import { Refusal } from "#compiler/core/canonical.ts"
@@ -9,6 +10,16 @@ import { CompileError, malformedDescription } from "#compiler/core/errors.ts"
 import type { ConstantDigest, DefinitionDigest } from "#compiler/core/fingerprint.ts"
 import type { Identifier, IdentityKind } from "#compiler/core/ids.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
+import {
+	type BoundCatalog,
+	type FixedName,
+	type LedgerPlace,
+	type Namespace,
+	type NameRequest,
+	type Naming,
+	boundNaming,
+	namespace
+} from "#compiler/core/naming.ts"
 import { type Comparator, compareStrings, type Direction } from "#compiler/core/order.ts"
 import { base32Alphabet, sha256Base32 } from "#compiler/core/sha256.ts"
 import { wellFormed } from "#compiler/core/text.ts"
@@ -117,123 +128,64 @@ export const maxIdentifierBytes = namedatalen - 1
  * The naming door: every PostgreSQL identifier grizzle installs, declared or derived, is minted here from the object's
  * structured identity, its kind and the parts that define it, and nowhere else.
  *
- * Each kind renders by one rule: readable exactly when its identity maps one-to-one into PostgreSQL's
- * maxIdentifierBytes inside the namespace PostgreSQL puts the object in, otherwise hashed, and a name never changes form for its
- * length or a collision.
+ * Each kind renders by one rule: readable, or ledgered.
  *
  * - Readable: a declared name's conversion (its segments, lowercased, joined by single underscores: the schema, tables,
- *   derived relations, rosters' domains, columns, row checks, a relation's whole view and a role's query views), a
- *   closed id's decoded column `<field>_name` beside it in a view, a login's or role's
- *   `<schema>__<name>` (a role's schema and policies take its role's), or a name grizzle fixes (`check` for a domain's
- *   CHECK, the per-schema singletons `__ledger` with its key and check, its files `__ledger_files` with their key,
- *   check and foreign key, its head `__ledger_head` with its key, check and foreign key,
- *   `__refuse`, `__borrow`, `__borrow_escalating`, `__borrow_counts`, `__now`, `__now_moved` and
- *   `__snapshot_guard`). The declaration rules make each one-to-one in its
- *   namespace: declared names are compared by their conversions (`DeclaredNamespace`, every namespace of declared
- *   names: the schema's relations, rosters and domains, each relation's or view's columns, each table's row checks,
- *   each role's views), none starts with `_`, and one whose conversion is over maxIdentifierBytes is refused; a schema's
- *   conversion is not `pg` and does not start with `pg_`. A name a library derives (DerivedName) is compared in the same
- *   namespace by its conversion, at any length, and names no readable object. A readable constructor takes the name
- *   parsed (`DeclaredName`, minted by `parseDeclaredName`; `SchemaName`, by `parseSchemaName`), so no readable identity
- *   has a name the rule refuses; a login's or role's name is refused when it does not fit with its schema's
- *   (physical/ddl/names.ts).
- * - Hashed: `__`, a readable stem cut to `stemBudget` bytes at a segment boundary, `_` and a digest of the identity's
- *   canonical encoding, the first `5 * digestChars` bits of its SHA-256 as `digestChars` characters of lowercase RFC
- *   4648 base32: keys, foreign keys, range, norm and law checks, indexes, declared dependencies, domain and
- *   text-pattern domains, named by their definitions, constants, sets' domains, law and arm tag columns, laws and their functions and triggers, filter functions, key and unique probes,
- *   a migration's temporaries, a query view's instances past its first, a level's schema of its relations' whole views,
- *   by the level's schema, and the table and whole view of a relation, and
- *   the domain and whole view of a roster,
- *   whose name a library derives, each named by that name, which its schema's namespace keeps unique (derivedTable,
- *   derivedWholeView, derivedRosterDomain).
- *   Every name grizzle derives starts with `__`, so no declared name meets
- *   one; two distinct hashed identities meet only where their stems and their digests do, which the installation's
- *   census refuses as DigestCollision (`censusOf`), and a migration's census (`TemporaryCensus`) where a temporary
- *   meets a name standing while the migration runs or another temporary.
+ *   rosters' domains, columns, row checks, a relation's whole view and a role's query views), a closed id's decoded
+ *   column `<field>_name` beside it in a view, a login's or role's `<schema>__<name>` (a role's schema and policies take
+ *   its role's), the installation's internals schema `grizzle_<root>`, a level's schema of whole views `__<level>`, the
+ *   roles grizzle makes for a level `<level>___live` and `<level>___owner`, or a name grizzle fixes (core/naming.ts
+ *   fixedNames: `check` for a domain's CHECK, the internals singletons `ledger`, `borrow`, `now`, ..., and the
+ *   `__`-led objects of a fixed name bound to every table they guard). The declaration rules make each one-to-one in
+ *   its namespace: declared names are compared by their conversions (`DeclaredNamespace`), none starts with `_`, and
+ *   one whose conversion is over maxIdentifierBytes is refused; a schema's conversion is not `pg`, `grizzle` or led by
+ *   either and `_`. A name a library derives (DerivedName) is compared in the same namespace by its conversion, at any
+ *   length, and names no readable object.
+ * - Ledgered: every other name grizzle derives, the installation's name ledger's (core/naming.ts): its identity's
+ *   spelling, led by `__` where it stands beside declared names, cut at a segment boundary to its namespace's bound
+ *   (62 bytes for a name PostgreSQL makes a type of), and `_<n>` where the spelling is taken in its namespace. No
+ *   digest: an identity keeps its name for its object's life, a name is never reused, and two identities never hold
+ *   one name in one namespace, by the ledger's allocation. The identifier is had from the Naming bound where it is read.
  *
  * Every identifier is quoted wherever it is printed, so a readable one that spells a keyword is still a name.
  *
  * The canonical encoding is injective and built once, at the identity's construction: the kind, then each part, a text
- * as its length and itself, a list bracketed, a nested identity by its own canonical encoding. The stem and the display
- * (what a hashed object's COMMENT holds: the identity spelled out) are read off the same parts, and are presentation
- * only.
+ * as its length and itself, a list bracketed, a nested identity by its own canonical encoding: the ledger's key
+ * (core/naming.ts identityEncoding). The spelling and the display (what a ledgered object's COMMENT holds: the identity
+ * spelled out) are read off the same parts.
  *
- * Identities are ordered by their kinds and parts (`compareIdentities`), never by their identifiers: a digest is no
- * order, and an installation-scoped identifier's digest differs from one installation to the next.
+ * Identities are ordered by their kinds and parts (`compareIdentities`), never by their identifiers: a ledgered name's
+ * ordinal is its installation's history's.
  */
 
-/** A hashed name's lead, `__`, which no declared name has. */
-const hashedLead = "__"
-/** The separator of a hashed name's stem and its digest. */
-const digestSeparator = "_"
-/** The first segment of the stem of a name a migration sets an object or a role aside under (identity.aside,
- * identity.roleAside). */
-const asideSegment = "aside"
-/** The first segment of the stem of an installation's live source's name (identity.liveSource). */
-const liveSegment = "live"
-/** The first segment of the stem of an installation's function owner's name (identity.functionOwner). */
-const ownerSegment = "owner"
 /** The separator of a role prefix and the name of the role it leads, `<prefix>__<name>` (roleInSpace). */
 const roleSeparator = "__"
+/** What separates a level's schema from the word of a role grizzle makes for it, `<level>___live` (grizzleRoleOf): its
+ * `__` and a `_` no declared login's or role's conversion starts with, so it never meets one. */
+const grizzleRoleSeparator = "___"
+/** The words of the roles grizzle makes for a level (identity.liveSource, identity.functionOwner) and of a role a
+ * migration sets aside (identity.roleAside). */
+const liveWord = "live"
+const ownerWord = "owner"
+const asideWord = "aside"
+
+/** The role grizzle makes for the level whose schema is `level`, `<level>___<word>`: at most schemaNameMaxBytes, `___`
+ * and a word of at most five bytes, so within maxIdentifierBytes at its stem. */
+const grizzleRoleOf = (level: string, word: string): string =>
+	`${level}${grizzleRoleSeparator}${word}`
 
 /**
- * The width of a hashed name's digest, in base32 characters of five bits each: a format constant of the naming door,
- * whose change renames every hashed object.
- *
- * Collision arithmetic: two distinct hashed identities share an identifier only where their stems agree and the first
- * 5 * digestChars = 50 bits of their canonical encodings' SHA-256 do. Over n hashed identities of one installation
- * the chance of any shared digest is at most n(n - 1) / 2 / 2^50: below 4.5 * 10^-8 for n = 10^4 and 4.5 * 10^-6 for
- * n = 10^5, one half only near n = 2^25. One that happens is detected and refused, never installed: `censusOf` checks
- * every hashed identifier an installation mints, and `TemporaryCensus` every temporary a migration mints, and each
- * refuses two identities of one as DigestCollision, which a rename of either one's declaration resolves.
- *
- * @formatConstant the base32 characters of a hashed name's digest
- */
-const digestChars = 10
-
-/**
- * The lead PostgreSQL gives a type's array type, which it names `_` and the type's name cut on the right to fit
- * maxIdentifierBytes: "array type names are made by prepending an underscore to the base type name ... (1) truncate the
- * base name on the right as needed" (makeArrayTypeName,
- * https://github.com/postgres/postgres/blob/REL_19_0/src/backend/catalog/pg_type.c#L851-L865, verified 2026-12-08).
- */
-const arrayTypeLead = "_"
-
-/**
- * The bytes a hashed name's stem may take: the longest identifier (maxIdentifierBytes) less the lead of a type's array
- * type (arrayTypeLead), the hashed name's lead, its separator and its digest. So every hashed name is at most
- * maxIdentifierBytes - 1 bytes, and a hashed type's array type is `_` and the whole name, its digest's every character
- * spelt: no installed name is a hashed name clipped. No limit of its own: PostgreSQL's identifier length and its array
- * types' lead read against the hashed name's format, whose widths are the format's.
- */
-const stemBudget: number =
-	maxIdentifierBytes -
-	arrayTypeLead.length -
-	hashedLead.length -
-	digestSeparator.length -
-	digestChars
-
-/**
- * The bytes an installation's role prefix may take: what the longest identifier leaves of `<prefix>__<name>` once the
- * longest hashed name the naming door mints for a cluster role has its bytes: the installation's decoder login's,
- * `__live_<digest>` (identity.liveSource), or a role's set aside while logins are renamed, `__aside_<digest>`
- * (identity.roleAside). Their stems are their lead words alone and their digests are of the whole identity, which
- * tells one installation's or one role's from another's, so their length is the same whatever the names they are of,
- * and the budget a constant. So every prefix within it leads the installation's decoder login and every
- * role set aside within maxIdentifierBytes, whatever the installation's names: a prefix too long for them is refused
- * where it is parsed (parseRolePrefix), before any connection or statement, never by a migration's statement. A
- * login's or a role's own name, which its declared names lengthen, is held to maxIdentifierBytes under the longest
- * prefix its configuration declares (RolePrefixBound) before generate writes anything, and with the prefix itself
- * where the role is named (roleInSpace). No limit of its own: maxIdentifierBytes less `<prefix>__<name>`'s separator
- * and the longest hashed role name, `__aside_<digest>`, each a width of the naming door's format.
+ * The bytes an installation's role prefix may take: what the longest identifier leaves of `<prefix>__<role>` once the
+ * shortest role grizzle makes for a level has its bytes, a level's schema of one byte, `___` and the longest word of
+ * one (`owner`, `aside`). A role's own name, which its level's and its declared names lengthen, is held to
+ * maxIdentifierBytes under the prefix where it is named (roleInSpace) and under the longest prefix a configuration
+ * declares (RolePrefixBound) before generate writes anything. No limit of its own: maxIdentifierBytes read against the
+ * role names' forms.
  */
 export const maxRolePrefixBytes: number =
 	maxIdentifierBytes -
 	roleSeparator.length -
-	(hashedLead.length +
-		Math.max(liveSegment.length, asideSegment.length, ownerSegment.length) +
-		digestSeparator.length +
-		digestChars)
+	(1 + grizzleRoleSeparator.length + Math.max(liveWord.length, ownerWord.length, asideWord.length))
 
 /** One part of an identity: a text, a list of parts, or a nested identity. */
 export type Part = string | ReadonlyArray<Part> | Identity<IdentityKind>
@@ -264,16 +216,19 @@ const rulePartParts = (part: RulePart): ReadonlyArray<string> =>
 const rulePartDisplay = (part: RulePart): string =>
 	part.kind === "law" ? "" : `, its ${part.axis} axis`
 
-/** How a kind spells its identifier: readable, or hashed (`__<stem>_<digest>`). */
-type Form = "readable" | "hashed"
+/** How a kind spells its identifier: readable (a declared name's conversion or a name grizzle fixes), or ledgered (the
+ * name ledger's, core/naming.ts). */
+type Form = "readable" | "ledgered"
 
-/** An identity, minted by its kind's constructor below: the parts that define it, its canonical encoding, its stem's
- * segments and the stem they join to, display, the form its kind renders in, and its identifier. */
+/** An identity, minted by its kind's constructor below: the parts that define it, its canonical encoding, its spelling's
+ * segments and the stem they join to, display, the form its kind renders in, and its identifier: a ledgered one's is
+ * had from the Naming bound where it was minted (core/naming.ts withNaming) on its first read. */
 export interface Identity<K extends IdentityKind> {
 	readonly kind: K
 	readonly parts: ReadonlyArray<Part>
 	readonly canonical: string
-	/** The stem's segments, as cut to the stem's budget: what an identity named for this one extends its stem by. */
+	/** The spelling's segments, uncut: what an identity named for this one extends its spelling by. The ledger cuts a
+	 * name to its namespace's bound (core/naming.ts cutSpelling). */
 	readonly segments: ReadonlyArray<string>
 	readonly stem: string
 	readonly display: string
@@ -281,11 +236,14 @@ export interface Identity<K extends IdentityKind> {
 	readonly identifier: Identifier<K>
 }
 
-/** A kind's rendering: readable as `text`, or hashed. */
-type Rendering = { readonly form: "readable"; readonly text: string } | { readonly form: "hashed" }
+/** How a kind's identifier is had: readable as `text`, or from the name ledger (core/naming.ts LedgerPlace). */
+type Rendering = { readonly form: "readable"; readonly text: string } | LedgerPlace
 
 const readable = (text: string): Rendering => ({ form: "readable", text })
-const hashed: Rendering = { form: "hashed" }
+/** The name grizzle fixes, `name`, reserved in its namespace (core/naming.ts fixedNames). */
+const fixed = (name: FixedName): Rendering => ({ form: "readable", text: name })
+const ledgered = (namespace: Namespace): Rendering => ({ form: "ledgered", namespace })
+const temporary = (namespace: Namespace): Rendering => ({ form: "temporary", namespace })
 
 const isIdentity = (part: Part): part is Identity<IdentityKind> =>
 	typeof part !== "string" && !Array.isArray(part) && Object.hasOwn(part, "canonical")
@@ -299,13 +257,6 @@ const encodePart = (part: Part): string => {
 	}
 	return `[${part.map(encodePart).join("")}]`
 }
-
-/**
- * The first 5 * digestChars bits of the canonical encoding's SHA-256, digestChars characters of lowercase base32: the
- * first digestChars characters of its whole digest's (core/sha256.ts sha256Base32), most significant bits first.
- */
-const digestOf = (canonical: string): string =>
-	sha256Base32(wellFormed(canonical)).slice(0, digestChars)
 
 const isUpper = (ch: string): boolean => ch >= "A" && ch <= "Z"
 const isLower = (ch: string): boolean => ch >= "a" && ch <= "z"
@@ -374,7 +325,7 @@ export type DeclaredName = string & { readonly [declaredNameBrand]: true }
 /**
  * A name a library derives for a relation or roster (ir/desc.ts RelationNaming and RosterNaming `derived`: the package
  * root's derivedName, and records' own, program/records.ts), minted only by `parseDerivedName`: a declared name's
- * characters at any length, since no identifier is its conversion. The door names the objects it installs hashed over
+ * characters at any length, since no identifier is its conversion. The door names the objects it installs ledgered over
  * it (identity.derivedTable, identity.derivedWholeView, identity.derivedRosterDomain), so no readable constructor takes
  * one.
  */
@@ -512,7 +463,11 @@ export const nameFaultText = (fault: SchemaNameFault): string => {
  * IdentifierTooLong, naming the identifier PostgreSQL would cut short and its bytes, for a conversion past
  * maxIdentifierBytes; MalformedDescription, the rule's statement of it, for any other.
  */
-const faultRefusal = (fault: SchemaNameFault, declaration: string, loc: SourceLoc): CompileError => {
+const faultRefusal = (
+	fault: SchemaNameFault,
+	declaration: string,
+	loc: SourceLoc
+): CompileError => {
 	switch (fault.kind) {
 		case "length":
 		case "internalsTooLong":
@@ -631,7 +586,7 @@ const rolePrefixOf = nominal<string, RolePrefix>()
 
 /**
  * Why a text is no role prefix: not a string; empty; a character outside lowercase ASCII letters, digits and `_`; a
- * first character that is no letter, a digit or a `_`, which would lead `<prefix>__<stem>` as a hashed name's `__` does;
+ * first character that is no letter, a digit or a `_`, which would lead `<prefix>__<stem>` as a ledgered name's `__` does;
  * an `_` at `at` that stands between no two letters or digits, a `__` or a last `_`, either of which moves the first
  * `__` of `<prefix>__<stem>` off the prefix's end, so the role would read as another prefix's; `pg` or `pg_` first, which
  * leads its roles with `pg_`, PostgreSQL's own (reservedLead); or longer than maxRolePrefixBytes, past which the decoder
@@ -690,7 +645,7 @@ const isPrefixUnit = (code: number): boolean =>
  * The rule a role prefix keeps, used verbatim, never converted: words of lowercase ASCII letters and digits joined by
  * single `_`s, led by a letter, `[a-z][a-z0-9]*(_[a-z0-9]+)*`, so its last character is no `_` and it holds no `__`, and
  * `<prefix>__<stem>` parts at its first `__`, the prefix's end; leading no role with `pg_` (reservedLead); and within
- * maxRolePrefixBytes, so the hashed role names fit under it. Each role it leads is held to maxIdentifierBytes with its
+ * maxRolePrefixBytes, so grizzle's roles of a short level fit under it. Each role it leads is held to maxIdentifierBytes with its
  * name (roleInSpace). The prefix, as given, or the fault it breaks the rule by.
  */
 export const parseRolePrefix = (prefix: string): Result.Result<RolePrefix, RolePrefixFault> => {
@@ -752,8 +707,7 @@ declare const clusterRoleBrand: unique symbol
 
 /**
  * A role in the cluster an installation of one role space creates or logs in as: the name the naming door mints under
- * the space, minted only by roleInSpace, which refuses one past maxIdentifierBytes, and hashedRoleInSpace, whose
- * names fit by construction.
+ * the space, minted only by roleInSpace, which refuses one past maxIdentifierBytes, and grizzleRoleInSpace.
  */
 export type ClusterRole = string & { readonly [clusterRoleBrand]: true }
 
@@ -779,19 +733,25 @@ export const roleInSpace = (
 		: Result.ok(clusterRoleOf(role))
 }
 
-/** The kinds of identity the naming door mints a cluster role of hashed, its stem its lead word alone. */
-export type HashedRoleKind = "liveSource" | "functionOwner" | "roleAside"
+/** The kinds of identity the naming door mints a cluster role of grizzle's own, `<level>___<word>` (grizzleRoleOf). */
+export type GrizzleRoleKind = "liveSource" | "functionOwner" | "roleAside"
 
 /**
- * The PostgreSQL role the installation of role space `space` installs for the hashed role `role`, its decoder login
- * (identity.liveSource), its function owner (identity.functionOwner) or a role set aside (identity.roleAside): whose
- * stem is its lead word alone, so its length is one whatever it names, and every prefix within maxRolePrefixBytes
- * leads it within maxIdentifierBytes, so it has no refusal.
+ * The PostgreSQL role the installation of role space `space` installs for grizzle's role `role`, its decoder login
+ * (identity.liveSource), its function owner (identity.functionOwner) or a role set aside (identity.roleAside): a level's
+ * schema of at most schemaNameMaxBytes, `___` and a word, within maxIdentifierBytes at its stem, and under a prefix
+ * within the configuration's RolePrefixBound, which generate holds every role to; past maxIdentifierBytes is a defect.
  */
-export const hashedRoleInSpace = (
+export const grizzleRoleInSpace = (
 	space: RoleSpace,
-	role: Identifier<HashedRoleKind>
-): ClusterRole => clusterRoleOf(spaced(space, role))
+	role: Identifier<GrizzleRoleKind>
+): ClusterRole => {
+	const named = roleInSpace(space, role)
+	if (!named.ok) {
+		return defect(`grizzle's role ${named.error.role} within ${maxIdentifierBytes} bytes`)
+	}
+	return named.value
+}
 
 declare const rolePrefixBoundBrand: unique symbol
 
@@ -837,38 +797,28 @@ const isConversion = (text: string): boolean => parsedName(text).ok && conversio
 /**
  * The forms a drafted statement names a role of the installation in, each the identifier the naming door mints: a
  * login's or role's stem, `<schema>__<name>`, two conversions joined by their one `__` (loginIdentity, roleIdentity);
- * the name a migration sets a role aside under while it renames logins (identity.roleAside), hashed, `__aside_<digest>`;
- * the installation's live source's, its decoder login's (identity.liveSource), hashed, `__live_<digest>`; or the
- * installation's function owner's (identity.functionOwner), hashed, `__owner_<digest>`. A hashed
- * role name's stem is its lead word alone (maxRolePrefixBytes), so its form is read by its lead and its digest, with no
- * segment of any name to read back.
- *
- * These are the forms every committed folder holds: a folder is history, its files' digests in the installation's
- * ledger, and migrate reads all of them (adapter/migrate/input.ts), and no folder names a role in any other.
+ * the name a migration sets a role aside under while it renames logins (identity.roleAside), `<level>___aside` with
+ * the ledger's ordinal; the installation's live source's, its decoder login's (identity.liveSource), `<level>___live`;
+ * or the installation's function owner's (identity.functionOwner), `<level>___owner`. A conversion never starts with
+ * `_`, so `___` tells grizzle's roles from every stem.
  */
 export type RoleNameForm = "stem" | "aside" | "liveSource" | "functionOwner"
 
-/** Whether `text` is a hashed name's digest: digestChars characters of lowercase base32. */
-const isDigest = (text: string): boolean =>
-	text.length === digestChars && Array.from(text).every((ch) => base32Alphabet.includes(ch))
-
-/** The stem of a hashed name, read off it by the inverse of mint's rendering (`__<stem>_<digest>` less its lead, its
- * separator and its digest), or undefined for a name of no hashed name's shape. */
-const hashedStem = (name: string): string | undefined => {
-	const digestAt = name.length - digestChars
-	return name.startsWith(hashedLead) &&
-		utf8Length(name) <= maxIdentifierBytes &&
-		name.slice(digestAt - digestSeparator.length, digestAt) === digestSeparator &&
-		isDigest(name.slice(digestAt))
-		? name.slice(hashedLead.length, digestAt - digestSeparator.length)
+/** The level's schema and the word of grizzle's role `<level>___<word>[_<n>]`, or undefined for no such name. */
+const grizzleRoleParts = (
+	name: string
+): { readonly level: string; readonly word: string } | undefined => {
+	const at = name.indexOf(grizzleRoleSeparator)
+	if (at <= 0 || !isConversion(name.slice(0, at))) {
+		return undefined
+	}
+	const [word, ordinal, ...rest] = name.slice(at + grizzleRoleSeparator.length).split("_")
+	return word !== undefined &&
+		rest.length === 0 &&
+		(ordinal === undefined || (ordinal.length > 0 && isAsciiDigits(ordinal, 0, ordinal.length)))
+		? { level: name.slice(0, at), word }
 		: undefined
 }
-
-/**
- * What an installed identifier says it is: a hashed one's stem (hashedStem), and a readable one whole, which is its
- * conversion or a name the naming door spells readably under the lead (`__instant`), of no hashed name's shape.
- */
-export const stemOf = (identifier: string): string => hashedStem(identifier) ?? identifier
 
 /** The form `name` names a role of the installation in, or undefined for any other text. */
 export const roleNameForm = (name: string): RoleNameForm | undefined => {
@@ -876,17 +826,17 @@ export const roleNameForm = (name: string): RoleNameForm | undefined => {
 	if (at > 0 && isConversion(name.slice(0, at)) && isConversion(name.slice(at + 2))) {
 		return "stem"
 	}
-	const lead = hashedStem(name)
-	if (lead === undefined) {
-		return undefined
+	const parts = grizzleRoleParts(name)
+	switch (parts?.word) {
+		case asideWord:
+			return "aside"
+		case ownerWord:
+			return "functionOwner"
+		case liveWord:
+			return "liveSource"
+		default:
+			return undefined
 	}
-	if (lead === asideSegment) {
-		return "aside"
-	}
-	if (lead === ownerSegment) {
-		return "functionOwner"
-	}
-	return lead === liveSegment ? "liveSource" : undefined
 }
 
 /**
@@ -925,7 +875,7 @@ export type InstallationRole =
  * The one reading of the roles an installation of role space `space` creates in the cluster, whose levels' PostgreSQL
  * schemas are `levels`: a classifier of a cluster role as one of them (InstallationRole), or undefined for every other
  * role, another installation's, another space's or none's. Every role an installation's migrations create is a stem
- * under the space, `<level>__<conversion>`, or one of the hashed roles minted from a level's schema, its live source's
+ * under the space, `<level>__<conversion>`, or one of grizzle's roles named after a level's schema, its live source's
  * decoder login and its function owner, under the space (roleInSpace); a migration's renames set a role aside only
  * inside the migration's transaction (identity.roleAside), so no role aside outlives one. What collects an
  * installation's roles, uninstall's and a test template's sweep, reads it, and nothing else names them.
@@ -934,18 +884,18 @@ export const installationRoleOf = (
 	space: RoleSpace,
 	levels: ReadonlySet<Identifier<"schema">>
 ): ((role: string) => InstallationRole | undefined) => {
-	const hashedRoles = new Map<string, InstallationRole>()
+	const grizzleRoles = new Map<string, InstallationRole>()
 	for (const level of levels) {
 		for (const [kind, minted] of [
 			["liveSource", identity.liveSource(level)],
 			["functionOwner", identity.functionOwner(level)]
 		] as const) {
-			hashedRoles.set(hashedRoleInSpace(space, identifierOf(minted)), { kind, level })
+			grizzleRoles.set(grizzleRoleInSpace(space, identifierOf(minted)), { kind, level })
 		}
 	}
 	return (role) => {
 		const stem = namespaceStem(space, levels, role)
-		return stem === undefined ? hashedRoles.get(role) : { kind: "stem", stem }
+		return stem === undefined ? grizzleRoles.get(role) : { kind: "stem", stem }
 	}
 }
 
@@ -1134,37 +1084,37 @@ export class DeclaredNamespace {
 }
 
 /**
- * The segments of an identity's stem: the segments of its names and words, led by the kind's words unless a letter
- * leads, up to the last whose join by single underscores fits the budget (the first cut to the budget itself when it is
- * longer). A segment is ASCII letters or digits (nameSegments), one byte a character.
+ * The segments of an identity's spelling: the segments of its names and words, led by the kind's words unless a letter
+ * leads, uncut: the name ledger cuts a name to its namespace's bound (core/naming.ts cutSpelling).
  */
-const stemSegments = (
+const spellingSegments = (
 	kind: IdentityKind,
 	segments: ReadonlyArray<string>
-): ReadonlyArray<string> => {
-	const led = isLower(segments[0]?.charAt(0) ?? "")
-		? segments
-		: [...nameSegments(kind), ...segments]
-	const stem: Array<string> = []
-	let bytes = 0
-	for (const segment of led) {
-		const next = stem.length === 0 ? segment.length : bytes + 1 + segment.length
-		if (next > stemBudget) {
-			return stem.length === 0 ? [segment.slice(0, stemBudget)] : stem
-		}
-		stem.push(segment)
-		bytes = next
-	}
-	return stem
-}
+): ReadonlyArray<string> =>
+	isLower(segments[0]?.charAt(0) ?? "") ? segments : [...nameSegments(kind), ...segments]
 
 const brand = <K extends IdentityKind>(text: string): Identifier<K> =>
 	nominal<string, Identifier<K>>()(text)
 
+/** What each ledgered identity asks the bound Naming for (core/naming.ts NameRequest). */
+const namedUnder = new WeakMap<Identity<IdentityKind>, NameRequest>()
+
+/** The Naming bound now, which a ledgered identifier is read under; reading one outside every binding is a defect. */
+const namingNow = (display: string): Naming => {
+	const naming = boundNaming()
+	if (naming === undefined) {
+		return defect(`${display} named under a Naming (core/naming.ts withNaming)`)
+	}
+	return naming
+}
+
 /**
- * The one minter of an identifier: an identity of `kind` over `parts`, stemmed from `stem`, the segments of the names and
- * words that stem it, each name split once by its constructor (a nested identity's are its own `segments`), shown as
- * `display`, and spelled as its kind renders.
+ * The one minter of an identifier: an identity of `kind` over `parts`, spelled from `stem`, the segments of the names
+ * and words that spell it, each name split once by its constructor (a nested identity's are its own `segments`), shown
+ * as `display`, and named as its kind renders: readable at once, or by the Naming bound where its identifier is read
+ * (core/naming.ts withNaming), which gives one identity one name for its life, so an identity that is only a part of
+ * another never takes a name and one minted once (a schema's ownership, compiled once) is named by each compile's
+ * ledger alike.
  */
 const mint = <K extends IdentityKind>(
 	kind: K,
@@ -1174,22 +1124,39 @@ const mint = <K extends IdentityKind>(
 	rendering: Rendering
 ): Identity<K> => {
 	const canonical = `${kind}(${parts.map(encodePart).join("")})`
-	const segments = stemSegments(kind, stem)
-	const stemText = joined(segments)
-	return Object.freeze({
-		kind,
-		parts,
-		canonical,
-		segments,
-		stem: stemText,
-		display,
-		form: rendering.form,
-		identifier: brand<K>(
-			rendering.form === "readable"
-				? rendering.text
-				: `${hashedLead}${stemText}${digestSeparator}${digestOf(canonical)}`
-		)
+	const segments = spellingSegments(kind, stem)
+	const base = { kind, parts, canonical, segments, stem: joined(segments), display }
+	if (rendering.form === "readable") {
+		return Object.freeze({ ...base, form: "readable", identifier: brand<K>(rendering.text) })
+	}
+	const request: NameRequest = { canonical, segments, display, place: rendering }
+	const minted: Identity<K> = Object.freeze({
+		...base,
+		form: "ledgered",
+		get identifier(): Identifier<K> {
+			return brand<K>(namingNow(display).nameOf(request))
+		}
 	})
+	namedUnder.set(minted, request)
+	return minted
+}
+
+/**
+ * The identifier of the addressed function `fn` (core/naming.ts Naming version, D6) at the definition whose digest is
+ * `definition`, under the Naming bound now: its live version's name, or its next version's; `signature` the argument
+ * types a DROP of a superseded one names. The one door of a versioned identity's identifier: reading it first is a
+ * defect where the Naming allocates.
+ */
+export const versionOf = <K extends IdentityKind>(
+	fn: Identity<K>,
+	definition: string,
+	signature: string
+): Identifier<K> => {
+	const request = namedUnder.get(fn)
+	if (request === undefined || request.place.form !== "versioned") {
+		return defect(`${fn.display} minted versioned`)
+	}
+	return brand<K>(namingNow(fn.display).version(request, definition, signature))
 }
 
 /**
@@ -1197,37 +1164,54 @@ const mint = <K extends IdentityKind>(
  * which a custom migration's data step finds every one the catalog holds where it runs (adapter/migrate/apply.ts
  * installedRechecks).
  */
-export const dataStepRecheckName = "__recheck"
+export const dataStepRecheckName = "recheck"
 
 export const identifierOf = <K extends IdentityKind>(identity: Identity<K>): Identifier<K> =>
 	identity.identifier
 
+/** What every live slot's name begins with (liveSlotOf). */
+export const liveSlotLead = "grizzle_live_"
+
 /**
- * The replication slot of a live source in database `database`: the source's identifier `stem` (identity.liveSource,
- * served/forms.ts ServedLive stem), `_`, and the digest of the database's name, `__live_<digest>_<digest>`, 28 bytes. A
- * slot's name is the cluster's and a logical slot is its database's, so two databases holding one installation on one
- * cluster (two clones of one template, staging beside production) each make their own, where a slot named by the
- * installation alone was one name for both and a database's leader met the other's slot (42710, TESTRESET4,
- * 2026-11-23, test/pg/net/network.test.ts on clones of one template). No role space leads it: within its database the
- * stem alone names the installation, whose root schema is the database's one of that name. Every drop of a database's
- * slot of the source finds it by the stem and `_` in that database (physical/ddl/live.ts dropLiveSlot,
- * adapter/migrate/uninstall.ts), which no other source's slot begins with, its stem of a length of its own.
+ * The replication slot of the live source of a level in a database: `grizzle_live_<database>_<level>`, the oid of the
+ * database and of the level's schema in it. A slot's name is the cluster's and a logical slot is its database's; an
+ * oid names one database in its cluster and one schema in its database, so two databases holding one installation on
+ * one cluster (two clones of one template, staging beside production) each make their own (42710, TESTRESET4,
+ * 2026-11-23), and two installations in one database each theirs, by construction, and readably. Every reader of a
+ * slot reads both oids where the level's schema stands (physical/ddl/live.ts dropLiveSlot, adapter/pool/live.ts,
+ * adapter/migrate/uninstall.ts).
  */
-export const liveSlotOf = (stem: Identifier<"liveSource">, database: string): string =>
-	`${liveSlotLead(stem)}${digestOf(`database(${encodePart(database)})`)}`
+export const liveSlotOf = (database: number, level: number): string =>
+	`${liveSlotLead}${database}_${level}`
 
-/** What the slot of the live source `stem` begins with in every database (liveSlotOf): the stem and `_`. */
-export const liveSlotLead = (stem: Identifier<"liveSource">): string => `${stem}${digestSeparator}`
+/** The level's schema whose live source's role is `stem`, `<level>___live` (identity.liveSource). */
+export const liveSourceLevel = (stem: Identifier<"liveSource">): Identifier<"schema"> => {
+	const parts = grizzleRoleParts(stem)
+	if (parts === undefined || parts.word !== liveWord) {
+		return defect(`a live source's role <level>${grizzleRoleSeparator}${liveWord}; it is ${stem}`)
+	}
+	return brand<"schema">(parts.level)
+}
 
 /**
- * The rule judge's tag of the judged relation `relation` (physical/ddl/rules.ts JudgeSettings): its digest
- * (`digestOf`), by its conversion as its captures are named, read as the number its base32 characters spell, below
- * 2^50. So a relation's tag is its own: the same whatever other relations the judge holds, and a capture, a netting and
- * a part of it print as they did where a migration adds or drops another judged relation. Two judged relations of one
- * tag are refused where the judge is drafted, at the odds of the hashed names' collision arithmetic (`digestChars`).
+ * The width of a judge's tag (judgeTagOf), in base32 characters of five bits each: 50 bits, below 2^53, so a tag is
+ * exact as a JavaScript number and fits PostgreSQL's bigint. An explicit SHA-256 digest of a data key, never a name.
+ *
+ * @formatConstant the base32 characters of a judge's tag
+ */
+const judgeTagChars = 10
+
+/**
+ * The rule judge's tag of the judged relation `relation` (physical/ddl/rules.ts JudgeSettings): the first
+ * judgeTagChars characters of the base32 SHA-256 of its conversion, read as the number they spell, below 2^50. So a
+ * relation's tag is its own: the same whatever other relations the judge holds. Two judged relations of one tag are
+ * refused where the judge is drafted.
  */
 export const judgeTagOf = (relation: string): number => {
-	const digest = digestOf(`judgeTag(${encodePart(conversionOf(relation))})`)
+	const digest = sha256Base32(wellFormed(`judgeTag(${encodePart(conversionOf(relation))})`)).slice(
+		0,
+		judgeTagChars
+	)
 	let tag = 0
 	for (let at = 0; at < digest.length; at++) {
 		tag = tag * base32Alphabet.length + base32Alphabet.indexOf(digest.charAt(at))
@@ -1235,7 +1219,7 @@ export const judgeTagOf = (relation: string): number => {
 	return tag
 }
 
-/** What a hashed object's COMMENT holds: its identity spelled out. */
+/** What a ledgered object's COMMENT holds: its identity spelled out. */
 export const displayOf = (identity: Identity<IdentityKind>): string => identity.display
 
 /**
@@ -1287,165 +1271,123 @@ export const compareIdentities: Comparator<Identity<IdentityKind>> = (a, b) => {
 	return kind === 0 ? compareLists(a.parts, b.parts) : kind
 }
 
-/** The refusal of two distinct objects, `display` and `otherDisplay`, whose hashed names are both `identifier`. */
-const digestCollision = (identifier: string, display: string, otherDisplay: string): CompileError =>
-	CompileError.make({
-		_tag: "DigestCollision",
-		at: SourceLoc("the naming door", []),
-		identifier,
-		display,
-		otherDisplay
-	})
+/**
+ * The key of a content, `canonical` its canonical text: its whole SHA-256 as lowercase base32, an explicit digest of a
+ * data key (physical/planned/graph.ts PlannedReachKey, laws/model/fillers.ts lawDigest), never a name, whose 256 bits
+ * hold two contents apart without a census.
+ */
+export const contentDigest = (canonical: string): string => sha256Base32(wellFormed(canonical))
 
 /**
- * The first two distinct contents of one identifier among `named`, in their order, when there are two: what a digest
- * collision is, since every hashed identifier is its identity's stem and digest, and every content-addressed key its
- * content's digest.
+ * What a COMMENT reaches an object by: a schema's relation (a table, view, type, domain or index) or function by its
+ * name, or a table's or domain's own constraint, trigger, policy or column by its name and its owner's (PostgreSQL's
+ * COMMENT ON CONSTRAINT n ON t).
  */
-const firstCollision = <N extends { readonly identifier: string; readonly canonical: string }>(
-	named: Iterable<N>
-): readonly [N, N] | undefined => {
-	const seen = new Map<string, N>()
-	for (const i of named) {
-		const prior = seen.get(i.identifier)
-		if (prior !== undefined && prior.canonical !== i.canonical) {
-			return [prior, i]
-		}
-		seen.set(i.identifier, i)
+export type CommentCatalog =
+	| { readonly kind: "relation" | "function" }
+	| { readonly kind: "bound"; readonly catalog: BoundCatalog; readonly owner: string }
+
+/** The classes of catalog a ledgered name may be commented under, each a list of the keys its namespace answers to. */
+const commentKeysOf = (ns: Namespace): ReadonlyArray<string> => {
+	switch (ns.kind) {
+		case "internals":
+		case "client":
+			return [ns.catalog]
+		case "index":
+			return ["relation"]
+		case "key":
+			return ["relation", "constraint"]
+		case "bound":
+			return [ns.catalog]
+		case "role":
+		case "law":
+		case "variable":
+			return []
 	}
-	return undefined
 }
 
 /**
- * The digest of a content, `canonical` its canonical text, as a hashed name ends in its identity's: digestChars
- * characters of lowercase base32, the first 5 * digestChars bits of its SHA-256 (digestOf). The one rendering of a
- * digest grizzle names a thing by, a hashed object's and a content-addressed key's alike (physical/planned/graph.ts
- * PlannedReachKey), whose table's keys `contentCensus` holds apart.
- */
-export const contentDigest = (canonical: string): string => digestOf(canonical)
-
-/** A content a key of one table names: its key (contentDigest of `canonical`), its canonical text, and its display. */
-export interface ContentKey {
-	readonly key: string
-	readonly canonical: string
-	readonly display: string
-}
-
-/**
- * The census of one table's content-addressed keys, or its refusal: two distinct contents of one key, which the digest's
- * width makes rare, never impossible, refused as DigestCollision naming both, as censusOf refuses two hashed identities
- * of one identifier.
- */
-export const contentCensus = (
-	keys: ReadonlyArray<ContentKey>
-): Result.Result<void, CompileError> => {
-	const collision = firstCollision(keys.map((k) => ({ ...k, identifier: k.key })))
-	if (collision !== undefined) {
-		const [first, second] = collision
-		return Result.err(digestCollision(first.key, first.display, second.display))
-	}
-	return Result.ok(undefined)
-}
-
-/**
- * The census of one installation: each hashed identifier it minted, to the identity it minted it from, and every
- * readable identifier it minted. A readable identifier spells its identity and names an object only within its
- * namespace, so one text may name many (a column of each table, every domain's `check`); a hashed one names one object
- * in the whole installation.
+ * The census of one installation: each ledgered identity by the catalog class a COMMENT reaches it in and its
+ * identifier, every one of that identifier and class, and every readable identifier it minted. A schema's relations
+ * and functions hold one identity a name (the ledger's pools); a table's own objects repeat names across tables, so a
+ * comment reaches one by its owner too (censused).
  */
 export interface Census {
-	readonly hashed: ReadonlyMap<string, Identity<IdentityKind>>
+	readonly ledgered: ReadonlyMap<string, ReadonlyArray<Identity<IdentityKind>>>
 	readonly readable: ReadonlySet<string>
 }
 
-/**
- * The census of every identity an installation minted, or its refusal. The one site of the fact that distinct hashed
- * identities have distinct identifiers: two of one identifier share a stem and a digest of digestChars characters
- * (`firstCollision`), which no type rules out and the digest's width makes rare, never impossible, so it is refused as
- * DigestCollision, naming both, before anything is installed.
- */
-export const censusOf = (
-	identities: ReadonlyArray<Identity<IdentityKind>>
-): Result.Result<Census, CompileError> => {
-	const hashedOnes = identities.filter((i) => i.form === "hashed")
-	const collision = firstCollision(hashedOnes)
-	if (collision !== undefined) {
-		const [first, second] = collision
-		return Result.err(digestCollision(first.identifier, first.display, second.display))
+const censusKey = (catalog: string, identifier: string): string => `${catalog}:${identifier}`
+
+/** The census of every identity an installation minted (Census). */
+export const censusOf = (identities: ReadonlyArray<Identity<IdentityKind>>): Census => {
+	const ledgered = new Map<string, Array<Identity<IdentityKind>>>()
+	const readable = new Set<string>()
+	const seen = new Set<string>()
+	for (const i of identities) {
+		const request = namedUnder.get(i)
+		if (request === undefined) {
+			readable.add(i.identifier)
+		} else if (!seen.has(i.canonical)) {
+			seen.add(i.canonical)
+			for (const catalog of commentKeysOf(request.place.namespace)) {
+				const key = censusKey(catalog, i.identifier)
+				const held = ledgered.get(key)
+				if (held === undefined) {
+					ledgered.set(key, [i])
+				} else {
+					held.push(i)
+				}
+			}
+		}
 	}
-	return Result.ok({
-		hashed: new Map(hashedOnes.map((i) => [i.identifier, i] as const)),
-		readable: new Set(identities.filter((i) => i.form === "readable").map((i) => i.identifier))
-	})
+	return { ledgered, readable }
 }
 
-/** What an identifier the installation minted is: a hashed one with the identity it was minted from, or a readable one,
- * which spells its identity. */
+/** What an identifier the installation minted is: a ledgered one with the identity it was minted from, whose COMMENT
+ * spells it out, or a readable one, which spells its identity itself. */
 export type Censused =
-	| { readonly form: "hashed"; readonly identity: Identity<IdentityKind> }
+	| { readonly form: "ledgered"; readonly identity: Identity<IdentityKind> }
 	| { readonly form: "readable" }
 
-/** What `identifier` is in the census, or undefined when the installation minted no such identifier. */
-export const censused = (census: Census, identifier: string): Censused | undefined => {
-	const named = census.hashed.get(identifier)
-	if (named !== undefined) {
-		return { form: "hashed", identity: named }
+/** The owner text a bound identity is scoped by (core/naming.ts Namespace `on`), its conversion as its table is named. */
+const ownerOf = (i: Identity<IdentityKind>): string | undefined => {
+	const ns = namedUnder.get(i)?.place.namespace
+	return ns !== undefined && (ns.kind === "bound" || ns.kind === "key") ? ns.on : undefined
+}
+
+/**
+ * What `identifier`, an object a COMMENT reaches in `catalog`, is in the census: the one ledgered identity of the name
+ * in that class, or, of several a table's own objects share, the one whose owner its table is (its owner's
+ * conversion); a readable one; a defect where the installation minted no such name, or two owners' objects of one
+ * name and one owner.
+ */
+export const censused = (census: Census, catalog: CommentCatalog, identifier: string): Censused => {
+	const held =
+		census.ledgered.get(
+			censusKey(catalog.kind === "bound" ? catalog.catalog : catalog.kind, identifier)
+		) ?? []
+	const [only, ...more] =
+		catalog.kind === "bound" && held.length > 1
+			? held.filter((i) => {
+					const owner = ownerOf(i)
+					return owner !== undefined && conversionOf(owner) === catalog.owner
+				})
+			: held
+	if (only !== undefined && more.length === 0) {
+		return { form: "ledgered", identity: only }
 	}
-	return census.readable.has(identifier) ? { form: "readable" } : undefined
+	if (only === undefined && census.readable.has(identifier)) {
+		return { form: "readable" }
+	}
+	return defect(
+		`one identity the naming door minted named ${identifier}${catalog.kind === "bound" ? ` on ${catalog.owner}` : ""}: ${held.length === 0 ? "none" : held.map((i) => i.display).join(", ")}`
+	)
 }
 
 /** The kinds of identity only a migration mints: the temporary names a holder is set aside under, and an index is built
  * under before it is swapped in. */
 export type TemporaryKind = Extract<IdentityKind, "aside" | "roleAside" | "swap">
-
-/**
- * A hashed name that stands while a migration runs: one the previous installation or the target installs, by its
- * identifier and the identity its COMMENT spells out (physical/install/comments.ts hashedNames).
- */
-export interface StandingName {
-	readonly identifier: string
-	readonly display: string
-}
-
-/**
- * The census of one migration's temporaries: every hashed name standing while it runs, the previous installation's and
- * the target's, and each temporary minted so far. The one site of the fact that a temporary names no object but its
- * own: no installation mints a temporary's kind, so a temporary whose identifier a standing name has, or another
- * temporary of another identity, shares its stem and its digest, which no type rules out and the digest's width makes
- * rare, never impossible. It is refused as DigestCollision where the temporary is minted, before any statement drafts
- * it, so no statement of a migration creates, renames into or drops under a temporary name an object that stands.
- *
- * A readable name never meets a temporary: a declared name does not start with `_`, and no name grizzle fixes ends, as
- * a hashed one does, in `_` and digestChars characters of base32.
- */
-export class TemporaryCensus {
-	readonly #standing: ReadonlyMap<string, string>
-	readonly #minted = new Map<string, Identity<TemporaryKind>>()
-
-	constructor(standing: Iterable<StandingName>) {
-		this.#standing = new Map(Array.from(standing, (n) => [n.identifier, n.display] as const))
-	}
-
-	/**
-	 * `temporary` admitted to the census, as its identifier, or its refusal: DigestCollision naming it and the standing
-	 * name or the other temporary that has its identifier. A temporary minted again is the same name.
-	 */
-	admit<K extends TemporaryKind>(
-		temporary: Identity<K>
-	): Result.Result<Identifier<K>, CompileError> {
-		const { identifier } = temporary
-		const standing = this.#standing.get(identifier)
-		if (standing !== undefined) {
-			return Result.err(digestCollision(identifier, standing, temporary.display))
-		}
-		const prior = this.#minted.get(identifier)
-		if (prior !== undefined && prior.canonical !== temporary.canonical) {
-			return Result.err(digestCollision(identifier, prior.display, temporary.display))
-		}
-		this.#minted.set(identifier, temporary)
-		return Result.ok(identifier)
-	}
-}
 
 /**
  * A literal as an identity takes it: its canonical text, the one part two literals share exactly when they are one
@@ -1612,17 +1554,24 @@ const readableAs = <K extends IdentityKind>(
 }
 
 /**
- * An identity of a kind hashed over a derived name, `name`, which its schema's namespace keeps unique, so two derived
- * relations or rosters are two identities whatever they are spelled after: `spelling`, the words its digest's readable
- * stem is spelled from, each split once, is its part beside the name, so no declared name's identity of the kind, its
- * one name, has its parts.
+ * An identity of a kind ledgered over a derived name, `name`, which its schema's namespace keeps unique, so two derived
+ * relations or rosters are two identities whatever they are spelled after: `spelling`, the words its ledgered name is
+ * spelled from, each split once, is its part beside the name, so no declared name's identity of the kind, its one name,
+ * has its parts.
  */
 const derivedAs = <K extends IdentityKind>(
 	kind: K,
 	name: DerivedName,
 	spelling: ReadonlyArray<string>,
 	display: string
-): Identity<K> => mint(kind, [name, spelling], spelling.flatMap(nameSegments), display, hashed)
+): Identity<K> =>
+	mint(
+		kind,
+		[name, spelling],
+		spelling.flatMap(nameSegments),
+		display,
+		ledgered(namespace.clientRelation)
+	)
 
 /** One constructor per kind: nothing else mints an identity. */
 export const identity = Object.freeze({
@@ -1678,7 +1627,7 @@ export const identity = Object.freeze({
 			[roster, digest],
 			[...nameSegments(roster), "names"],
 			`names of roster ${roster} (${digest})`,
-			hashed
+			ledgered(namespace.internalsFunction)
 		),
 	/**
 	 * A roster's live codes as a bit string at a set's width, one bit per code, set where its names constant names a
@@ -1691,7 +1640,7 @@ export const identity = Object.freeze({
 			[roster, digest],
 			[...nameSegments(roster), "live"],
 			`live codes of roster ${roster} (${digest})`,
-			hashed
+			ledgered(namespace.internalsFunction)
 		),
 	/**
 	 * The domain of a set over a roster, bit(width) with width every code the roster has minted rounded up to whole hex
@@ -1704,14 +1653,14 @@ export const identity = Object.freeze({
 			[roster, `${width}`],
 			[...nameSegments(roster), "bits", ...nameSegments(`${width}`)],
 			`sets over roster ${roster} of ${width} bits`,
-			hashed
+			ledgered(namespace.internalsRelation)
 		),
 	/**
 	 * The installation's digest domain, bytea of exactly 32 bytes, which every SHA-256 digest column is typed by: one per
 	 * installation, its definition fixed by SHA-256's length.
 	 */
 	digestDomain: (): Identity<"digestDomain"> =>
-		mint("digestDomain", [], ["sha256"], "the SHA-256 digest domain", readable("__sha256")),
+		mint("digestDomain", [], ["sha256"], "the SHA-256 digest domain", fixed("sha256")),
 	/**
 	 * A variant's composite (ir/scalar.ts VariantType): its tag's code, then every arm's fields, one attribute each, in
 	 * arm order. Named by the variant's declared name, so an arm appended to it adds attributes to this one type in place,
@@ -1723,7 +1672,7 @@ export const identity = Object.freeze({
 			[variant],
 			[...nameSegments(variant), "row"],
 			`the composite of variant ${variant}`,
-			hashed
+			ledgered(namespace.internalsRelation)
 		),
 	/**
 	 * A variant's domain over its composite, whose one CHECK holds every attribute of the arm its tag names present and
@@ -1747,14 +1696,20 @@ export const identity = Object.freeze({
 			[String(code), field, part],
 			[`a${code}`, ...nameSegments(field), ...(part === "zero" ? ["zero"] : [])],
 			`${part === "zero" ? "the zero sign of " : ""}field ${field} of the arm of code ${code}`,
-			hashed
+			ledgered(namespace.bound("column", "variant attributes"))
 		),
 	/**
 	 * A closed relation's or a side's constant, named by the digest of its content alone: two of equal content are one
 	 * function, and a changed one is a new function.
 	 */
 	closedConstant: (digest: ConstantDigest<"closed-constant">): Identity<"closedConstant"> =>
-		mint("closedConstant", [digest], ["constant"], `closed constant ${digest}`, hashed),
+		mint(
+			"closedConstant",
+			[digest],
+			["constant"],
+			`closed constant ${digest}`,
+			ledgered(namespace.internalsFunction)
+		),
 	/**
 	 * A function of grizzle's library (core/library.ts LibraryFn), by its name and the digest of its printed definition
 	 * (sql/definition.ts definitionDigest): a library that changes a function's definition names a new function, which every
@@ -1766,7 +1721,7 @@ export const identity = Object.freeze({
 			[fn, digest],
 			nameSegments(fn),
 			`library function ${fn} (${digest})`,
-			hashed
+			ledgered(namespace.internalsFunction)
 		),
 	/**
 	 * A table CHECK's or stored generation's expression over its row, installed as a function of the columns it reads
@@ -1776,14 +1731,26 @@ export const identity = Object.freeze({
 	 * changed constant is a new constant.
 	 */
 	rowFunction: (digest: DefinitionDigest): Identity<"rowFunction"> =>
-		mint("rowFunction", [digest], ["row"], `row function ${digest}`, hashed),
+		mint(
+			"rowFunction",
+			[digest],
+			["row"],
+			`row function ${digest}`,
+			ledgered(namespace.internalsFunction)
+		),
 	/**
 	 * A canonical relation's stored table (analysis/derived/canonical.ts), named by the digest of its canonical form alone:
 	 * every derived relation's definition and every closed import of one built alike, named or not, is one table, and a
 	 * changed definition is a new one.
 	 */
 	view: (digest: string): Identity<"view"> =>
-		mint("view", [digest], ["stored"], `stored canonical relation ${digest}`, hashed),
+		mint(
+			"view",
+			[digest],
+			["stored"],
+			`stored canonical relation ${digest}`,
+			ledgered(namespace.internalsRelation)
+		),
 	/** A field's column, in whatever table or view holds it: its name alone, so renaming a relation renames no column. */
 	column: (field: DeclaredName): Identity<"column"> =>
 		readableAs("column", field, `field ${field}`),
@@ -1812,7 +1779,7 @@ export const identity = Object.freeze({
 					["constant", column.target, column.field, column.value.part],
 					["tag", ...nameSegments(column.field), ...nameSegments(column.value.stem)],
 					`tag ${column.target}.${column.field} = ${column.value.display}`,
-					hashed
+					ledgered(namespace.bound("column", "law columns"))
 				)
 			case "term": {
 				const { term, selection, displays } = column
@@ -1822,7 +1789,7 @@ export const identity = Object.freeze({
 					["term", [term.kind, term.field], selection],
 					term.kind === "pred" ? ["pred", ...nameSegments(term.field)] : nameSegments(term.field),
 					`${spelled}${displays.length === 0 ? "" : ` where ${displays.join(" and ")}`}`,
-					hashed
+					ledgered(namespace.bound("column", "law columns"))
 				)
 			}
 			case "next":
@@ -1833,7 +1800,7 @@ export const identity = Object.freeze({
 					[column.kind, column.family],
 					[column.kind, ...nameSegments(column.count)],
 					`${drawnWords[column.kind]} of the family ${column.owner}.${column.count}`,
-					hashed
+					ledgered(namespace.bound("column", "law columns"))
 				)
 			case "before":
 			case "after":
@@ -1842,7 +1809,7 @@ export const identity = Object.freeze({
 					[column.kind, column.family, column.fold, `${column.plane}`],
 					[column.kind, ...nameSegments(column.count), `${column.plane}`],
 					`the accumulator ${column.kind} plane ${column.plane} of the fold ${identifierOf(column.fold)} over the family ${column.owner}.${column.count}`,
-					hashed
+					ledgered(namespace.bound("column", "law columns"))
 				)
 		}
 	},
@@ -1852,10 +1819,22 @@ export const identity = Object.freeze({
 	 * of stays its type's brand.
 	 */
 	domain: (definition: DefinitionDigest): Identity<"domain"> =>
-		mint("domain", [definition], ["domain"], `domain of definition ${definition}`, hashed),
+		mint(
+			"domain",
+			[definition],
+			["domain"],
+			`domain of definition ${definition}`,
+			ledgered(namespace.internalsRelation)
+		),
 	/** A structural text domain, by the digest of its printed definition alone: equal definitions share it. */
 	textDomain: (definition: DefinitionDigest): Identity<"textDomain"> =>
-		mint("textDomain", [definition], ["text"], `text domain of definition ${definition}`, hashed),
+		mint(
+			"textDomain",
+			[definition],
+			["text"],
+			`text domain of definition ${definition}`,
+			ledgered(namespace.internalsRelation)
+		),
 	/**
 	 * The pattern domain of a declared parameter, by the parameter's place, its name and, for a relation parameter's
 	 * field, the field's, and the digest of the domain's whole definition, its base, the pattern's structural text
@@ -1872,7 +1851,7 @@ export const identity = Object.freeze({
 				? ["param", ...nameSegments(place.name)]
 				: ["param", ...nameSegments(place.name), ...nameSegments(place.field)],
 			`pattern domain of parameter ${paramPlaceText(place)} of definition ${definition}`,
-			hashed
+			ledgered(namespace.internalsRelation)
 		),
 	/**
 	 * The head table of a place, or of a clock no unit holds (ir/instant.ts Head), by its relation and its field: each
@@ -1884,7 +1863,7 @@ export const identity = Object.freeze({
 			[relation, field],
 			["head", ...nameSegments(relation), ...nameSegments(field)],
 			`head table of ${relation}.${field}`,
-			hashed
+			ledgered(namespace.internalsRelation)
 		),
 	/** The primary key of a head table, its child's fields, by the head's relation and field. */
 	headKey: (relation: string, field: string): Identity<"headKey"> =>
@@ -1893,7 +1872,7 @@ export const identity = Object.freeze({
 			[relation, field],
 			["head", ...nameSegments(relation), ...nameSegments(field), "pk"],
 			`primary key of the head table of ${relation}.${field}`,
-			hashed
+			ledgered(namespace.key(`head ${relation}.${field}`))
 		),
 	/** The stamp function of a place, or of a clock no unit holds, by its relation and its field, which advances each
 	 * child's head and returns it (physical/ddl/stamps.ts). */
@@ -1903,7 +1882,7 @@ export const identity = Object.freeze({
 			[relation, field],
 			["stamp", ...nameSegments(relation), ...nameSegments(field)],
 			`stamp function of ${relation}.${field}`,
-			hashed
+			ledgered(namespace.internalsFunction)
 		),
 	/**
 	 * The head table of the unit `unit`'s clocks (ir/instant.ts ClockScope `unit`), in the installation's root schema:
@@ -1911,7 +1890,13 @@ export const identity = Object.freeze({
 	 * advances (physical/ddl/stamps.ts).
 	 */
 	unitHead: (unit: string): Identity<"unitHead"> =>
-		mint("unitHead", [unit], [...nameSegments(unit), "head"], `head table of unit ${unit}`, hashed),
+		mint(
+			"unitHead",
+			[unit],
+			[...nameSegments(unit), "head"],
+			`head table of unit ${unit}`,
+			ledgered(namespace.internalsRelation)
+		),
 	/** The primary key of the unit `unit`'s head table, over the unit's key. */
 	unitHeadKey: (unit: string): Identity<"unitHeadKey"> =>
 		mint(
@@ -1919,7 +1904,7 @@ export const identity = Object.freeze({
 			[unit],
 			[...nameSegments(unit), "head", "pk"],
 			`primary key of the head table of unit ${unit}`,
-			hashed
+			ledgered(namespace.key(`unit head ${unit}`))
 		),
 	/** The stamp function of the unit `unit`'s clocks, which advances each key's head and returns it
 	 * (physical/ddl/stamps.ts). */
@@ -1929,21 +1914,15 @@ export const identity = Object.freeze({
 			[unit],
 			["stamp", ...nameSegments(unit)],
 			`stamp function of unit ${unit}`,
-			hashed
+			ledgered(namespace.internalsFunction)
 		),
 	/** Every clock head table's column of each key's last instant (physical/ddl/stamps.ts), which no declared name is. */
 	headInstant: (): Identity<"headInstant"> =>
-		mint("headInstant", [], ["instant"], "the last instant stamped", readable("__instant")),
+		mint("headInstant", [], ["instant"], "the last instant stamped", fixed("instant")),
 	/** Every head table's column of the transaction that last stamped each key, by its 64-bit id (xid8), which no
 	 * declared name is (physical/ddl/stamps.ts). */
 	headStamper: (): Identity<"headStamper"> =>
-		mint(
-			"headStamper",
-			[],
-			["stamper"],
-			"the transaction that last stamped",
-			readable("__stamper")
-		),
+		mint("headStamper", [], ["stamper"], "the transaction that last stamped", fixed("stamper")),
 	/** The guard of the clocks of `relation` (physical/ddl/clocked.ts): each row a statement inserts holds its
 	 * transaction's stamp of each of its clocks at its scope's key. */
 	clockGuard: (relation: string): Identity<"clockGuard"> =>
@@ -1952,7 +1931,7 @@ export const identity = Object.freeze({
 			[relation],
 			["clocked", ...nameSegments(relation)],
 			`clock guard of ${relation}`,
-			hashed
+			ledgered(namespace.internalsFunction)
 		),
 	/** The guard of the clocks of `relation` against an UPDATE that moves one (physical/ddl/clocked.ts): each row whose
 	 * clock or scope key it changes holds its transaction's stamp there. */
@@ -1962,12 +1941,12 @@ export const identity = Object.freeze({
 			[relation],
 			["clock", "moved", ...nameSegments(relation)],
 			`clock move guard of ${relation}`,
-			hashed
+			ledgered(namespace.internalsFunction)
 		),
 	/** Every clock relation's insert guard's trigger: one name, which PostgreSQL scopes to its table's triggers, and the
 	 * constraint a refusal of either clock guard reports. */
 	clockTrigger: (): Identity<"clockTrigger"> =>
-		mint("clockTrigger", [], ["clocked"], "the clock trigger", readable("__clocked")),
+		mint("clockTrigger", [], ["clocked"], "the clock trigger", fixed("__clocked")),
 	/** Every clock relation's move guard's trigger, beside its insert guard's. */
 	clockMoveTrigger: (): Identity<"clockMoveTrigger"> =>
 		mint(
@@ -1975,7 +1954,7 @@ export const identity = Object.freeze({
 			[],
 			["clock", "moved"],
 			"the clock move trigger",
-			readable("__clock_moved")
+			fixed("__clock_moved")
 		),
 	/**
 	 * A stored relation's primary key, by its relation alone: a relation has exactly one, so a migration that moves it
@@ -1987,7 +1966,7 @@ export const identity = Object.freeze({
 			[relation],
 			[...nameSegments(relation), "pk"],
 			`primary key of ${relation}`,
-			hashed
+			ledgered(namespace.key(relation))
 		),
 	/** A candidate key or a generated unique, a range key's range field among its fields. */
 	key: (relation: string, fields: ReadonlyArray<KeyColumnName>): Identity<"key"> =>
@@ -1996,7 +1975,7 @@ export const identity = Object.freeze({
 			[relation, fields],
 			[...nameSegments(relation), "key", ...fields.flatMap(columnSegments)],
 			`key ${fieldsOf(relation, fields)}`,
-			hashed
+			ledgered(namespace.key(relation))
 		),
 	/** A declared row check, by its declared name, in its table's constraint namespace. */
 	check: (relation: string, name: DeclaredName): Identity<"check"> => {
@@ -2016,7 +1995,7 @@ export const identity = Object.freeze({
 			[relation, law],
 			[...nameSegments(relation), "check", ...law.segments],
 			`check of ${relation} for law ${law.display}`,
-			hashed
+			ledgered(namespace.bound("constraint", relation))
 		),
 	rangeCheck: (relation: string, field: string, check: RangeCheck): Identity<"rangeCheck"> =>
 		mint(
@@ -2030,7 +2009,7 @@ export const identity = Object.freeze({
 					: [check.kind === "shape" ? "range" : "width"])
 			],
 			`range ${check.kind === "endpoint" ? `endpoint ${check.domain}` : check.kind} check of ${relation}.${field}`,
-			hashed
+			ledgered(namespace.bound("constraint", relation))
 		),
 	normCheck: (relation: string, field: string): Identity<"normCheck"> =>
 		mint(
@@ -2038,7 +2017,7 @@ export const identity = Object.freeze({
 			[relation, field],
 			[...nameSegments(relation), "norm", ...nameSegments(field)],
 			`cosine norm check of ${relation}.${field}`,
-			hashed
+			ledgered(namespace.bound("constraint", relation))
 		),
 	/** A text column's NFC CHECK: every value in Unicode Normalization Form C (physical/text/storage.ts nfcText). */
 	nfcCheck: (relation: string, field: string): Identity<"nfcCheck"> =>
@@ -2047,7 +2026,7 @@ export const identity = Object.freeze({
 			[relation, field],
 			[...nameSegments(relation), "nfc", ...nameSegments(field)],
 			`NFC check of ${relation}.${field}`,
-			hashed
+			ledgered(namespace.bound("constraint", relation))
 		),
 	/** A date column's range CHECK: the days a CalendarDate spells. */
 	dateCheck: (relation: string, field: string): Identity<"dateCheck"> =>
@@ -2056,7 +2035,7 @@ export const identity = Object.freeze({
 			[relation, field],
 			[...nameSegments(relation), "range", ...nameSegments(field)],
 			`date range check of ${relation}.${field}`,
-			hashed
+			ledgered(namespace.bound("constraint", relation))
 		),
 	/** An integer numeric column's CHECK, numeric(p, 0)'s: the integers a bigint spells, no NaN. */
 	integerCheck: (relation: string, field: string): Identity<"integerCheck"> =>
@@ -2065,7 +2044,7 @@ export const identity = Object.freeze({
 			[relation, field],
 			[...nameSegments(relation), "integer", ...nameSegments(field)],
 			`integer check of ${relation}.${field}`,
-			hashed
+			ledgered(namespace.bound("constraint", relation))
 		),
 	/** An exact field's column CHECK: the values its host spells, numeric at its carrier's one scale, never NaN or an infinity. */
 	exactCheck: (relation: string, field: string): Identity<"exactCheck"> =>
@@ -2074,7 +2053,7 @@ export const identity = Object.freeze({
 			[relation, field],
 			[...nameSegments(relation), "exact", ...nameSegments(field)],
 			`exact value check of ${relation}.${field}`,
-			hashed
+			ledgered(namespace.bound("constraint", relation))
 		),
 	/** A computed numeric column's bound CHECK, numeric.within's: the values within its bound. */
 	boundCheck: (relation: string, field: string): Identity<"boundCheck"> =>
@@ -2083,7 +2062,7 @@ export const identity = Object.freeze({
 			[relation, field],
 			[...nameSegments(relation), "bound", ...nameSegments(field)],
 			`numeric bound check of ${relation}.${field}`,
-			hashed
+			ledgered(namespace.bound("constraint", relation))
 		),
 	/** A refined bytea column's CHECK, bytea.within's or bytea.utf8's: the values within its refinement. */
 	byteaCheck: (relation: string, field: string): Identity<"byteaCheck"> =>
@@ -2092,7 +2071,7 @@ export const identity = Object.freeze({
 			[relation, field],
 			[...nameSegments(relation), "bytea", ...nameSegments(field)],
 			`bytea refinement check of ${relation}.${field}`,
-			hashed
+			ledgered(namespace.bound("constraint", relation))
 		),
 	/** A closed id column's subset CHECK: the handles of its roster its field's subset holds. */
 	subsetCheck: (relation: string, field: string): Identity<"subsetCheck"> =>
@@ -2101,7 +2080,7 @@ export const identity = Object.freeze({
 			[relation, field],
 			[...nameSegments(relation), "subset", ...nameSegments(field)],
 			`closed id subset check of ${relation}.${field}`,
-			hashed
+			ledgered(namespace.bound("constraint", relation))
 		),
 	/**
 	 * A domain's, text domain's, roster's, set's, digest domain's or the ledger's file name domain's CHECK, `check` in its
@@ -2133,7 +2112,7 @@ export const identity = Object.freeze({
 			[from.relation, from.fields, to.relation, to.fields, form],
 			[...nameSegments(from.relation), "fk", ...from.fields.flatMap(columnSegments)],
 			`${form === "period" ? "PERIOD " : ""}foreign key ${sideDisplay(from)} to ${sideDisplay(to)}`,
-			hashed
+			ledgered(namespace.bound("constraint", from.relation))
 		),
 	/**
 	 * An index the engine creates: its relation, method and keys, and the columns its requests bind that its entry leaves
@@ -2160,7 +2139,7 @@ export const identity = Object.freeze({
 			],
 			[...nameSegments(relation), "ix", ...keys.flatMap((k) => nameSegments(k.field))],
 			`${method} index ${relation}(${keys.map((k) => `${k.field}${k.dir === "desc" ? " desc" : ""}${k.opclass === "default" ? "" : ` ${k.opclass}`}`).join(", ")})${rows.kind === "partial" ? ` where ${rows.predicate}` : ""}${filtered.length === 0 ? "" : `, ${filtered.join(", ")} filtered beside it, not indexed: no byte bound fits the entry`}`,
-			hashed
+			ledgered(namespace.index)
 		),
 	/**
 	 * The composite type a hash index over several columns of `relation` holds the row of (physical/indexes/engine.ts
@@ -2173,7 +2152,7 @@ export const identity = Object.freeze({
 			[relation, fields],
 			[...nameSegments(relation), "hr", ...fields.flatMap((f) => nameSegments(f))],
 			`hash row ${relation}(${fields.join(", ")})`,
-			hashed
+			ledgered(namespace.index)
 		),
 	/**
 	 * A derived relation's unique index on a key its definition proves, in the stored table `table` holds its rows in
@@ -2190,11 +2169,11 @@ export const identity = Object.freeze({
 			[table, fields],
 			[...nameSegments(view), "key", ...fields.flatMap(nameSegments)],
 			`key ${fieldsOf(view, fields)}`,
-			hashed
+			ledgered(namespace.key(view))
 		),
 	/** A law of the theory, as analysis/theory/theory.ts states it. */
 	law: (law: LawStatement): Identity<"law"> =>
-		mint("law", law.parts, law.stem.flatMap(nameSegments), law.display, hashed),
+		mint("law", law.parts, law.stem.flatMap(nameSegments), law.display, ledgered(namespace.law)),
 	/** The law of one stored field's text refinement, checked by its structural text domain's CHECK, which every field
 	 * of one pattern shares: one law per field, so the field names it. */
 	patternLaw: (
@@ -2207,7 +2186,7 @@ export const identity = Object.freeze({
 			[domain, relation, field],
 			[...nameSegments(relation), "pattern", ...nameSegments(field)],
 			`pattern law of ${relation}.${field} under ${domain.display}`,
-			hashed
+			ledgered(namespace.law)
 		),
 	/** The law of one stored field's variant, that its value is a value of the variant, checked by the variant's domain's
 	 * CHECK and the domains of its arms' fields, which every field of one variant shares: one law per field, so the
@@ -2222,7 +2201,7 @@ export const identity = Object.freeze({
 			[domain, relation, field],
 			[...nameSegments(relation), "variant", ...nameSegments(field)],
 			`variant law of ${relation}.${field} under ${domain.display}`,
-			hashed
+			ledgered(namespace.law)
 		),
 	/** A role's own schema of views, its role's name, which fits as its role does (roleIdentity). */
 	roleSchema: (role: Fitted<"role">): Identity<"roleSchema"> =>
@@ -2257,7 +2236,7 @@ export const identity = Object.freeze({
 			[view, `${k}`],
 			[...view.segments, `${k}`],
 			`instance ${k} of ${view.display}`,
-			hashed
+			ledgered(namespace.clientRelation)
 		),
 	/**
 	 * A level's schema of the whole views of its relations, minted from the level's PostgreSQL schema, `level`, its
@@ -2267,7 +2246,13 @@ export const identity = Object.freeze({
 	 * views' schema.
 	 */
 	wholeSchema: (level: Identifier<"schema">): Identity<"wholeSchema"> =>
-		mint("wholeSchema", [level], nameSegments(level), `whole views of schema ${level}`, hashed),
+		mint(
+			"wholeSchema",
+			[level],
+			nameSegments(level),
+			`whole views of schema ${level}`,
+			readable(`__${level}`)
+		),
 	/** A relation's whole view, in its level's schema of whole views (`wholeSchema`), by the relation's declared name,
 	 * its table's. */
 	wholeView: (relation: DeclaredName): Identity<"wholeView"> =>
@@ -2289,7 +2274,7 @@ export const identity = Object.freeze({
 			[role, entry],
 			[...role.segments, ...nameSegments(entry), "filter"],
 			`filter function of ${entry} of ${role.display}`,
-			hashed
+			ledgered(namespace.internalsFunction)
 		),
 	/** A writable query entry's key probe over one key of the relation it writes. */
 	keyProbe: (
@@ -2302,7 +2287,7 @@ export const identity = Object.freeze({
 			[role, entry, key],
 			[...role.segments, ...nameSegments(entry), "key", ...key.flatMap(nameSegments)],
 			`key probe (${key.join(", ")}) of ${entry} of ${role.display}`,
-			hashed
+			ledgered(namespace.internalsFunction)
 		),
 	/** A writable query entry's unique probe over one unique object of the relation it writes that no key subsumes, by
 	 * the object's identity. */
@@ -2316,7 +2301,7 @@ export const identity = Object.freeze({
 			[role, entry, object],
 			[...role.segments, ...nameSegments(entry), "unique"],
 			`unique probe of ${object.display} of ${entry} of ${role.display}`,
-			hashed
+			ledgered(namespace.internalsFunction)
 		),
 	/** A role's row security policy on a table it writes, its role's name: a role writes a table through at most one
 	 * entry. */
@@ -2336,14 +2321,14 @@ export const identity = Object.freeze({
 			[role, relation, "read"],
 			[...role.segments, "read"],
 			`read policy of ${role.display} on ${relation}`,
-			hashed
+			ledgered(namespace.bound("policy", relation))
 		),
 	/** The migrations ledger, its folders. */
 	ledger: (): Identity<"ledger"> =>
-		mint("ledger", [], ["ledger"], "the migrations ledger", readable("__ledger")),
+		mint("ledger", [], ["ledger"], "the migrations ledger", fixed("ledger")),
 	/** The migrations ledger's primary key. */
 	ledgerKey: (): Identity<"ledgerKey"> =>
-		mint("ledgerKey", [], ["ledger", "pk"], "the migrations ledger's key", readable("__ledger_pk")),
+		mint("ledgerKey", [], ["ledger", "pk"], "the migrations ledger's key", fixed("ledger_pk")),
 	/** One of the migrations ledger's CHECKs, by the column it bounds. */
 	ledgerCheck: (column: string): Identity<"ledgerCheck"> => {
 		const segments = nameSegments(column)
@@ -2352,7 +2337,7 @@ export const identity = Object.freeze({
 			[column],
 			["ledger", ...segments, "check"],
 			`the migrations ledger's check of ${column}`,
-			readable(`__ledger_${joined(segments)}_check`)
+			readable(`ledger_${joined(segments)}_check`)
 		)
 	},
 	/** The migrations ledger's files, beside its folders (deploy/ledger/ledger.ts filesTable). */
@@ -2362,7 +2347,7 @@ export const identity = Object.freeze({
 			[],
 			["ledger", "files"],
 			"the migrations ledger's files",
-			readable("__ledger_files")
+			fixed("ledger_files")
 		),
 	/** The migrations ledger's files' primary key. */
 	ledgerFilesKey: (): Identity<"ledgerFilesKey"> =>
@@ -2371,7 +2356,7 @@ export const identity = Object.freeze({
 			[],
 			["ledger", "files", "pk"],
 			"the migrations ledger's files' key",
-			readable("__ledger_files_pk")
+			fixed("ledger_files_pk")
 		),
 	/** One of the migrations ledger's files' CHECKs, by the column it bounds. */
 	ledgerFilesCheck: (column: string): Identity<"ledgerFilesCheck"> => {
@@ -2381,7 +2366,7 @@ export const identity = Object.freeze({
 			[column],
 			["ledger", "files", ...segments, "check"],
 			`the migrations ledger's files' check of ${column}`,
-			readable(`__ledger_files_${joined(segments)}_check`)
+			readable(`ledger_files_${joined(segments)}_check`)
 		)
 	},
 	/** The migrations ledger's files' foreign key: each file's folder is a folder of the ledger. */
@@ -2391,7 +2376,7 @@ export const identity = Object.freeze({
 			[],
 			["ledger", "files", "folder", "fk"],
 			"the migrations ledger's files' folder",
-			readable("__ledger_files_folder_fk")
+			fixed("ledger_files_folder_fk")
 		),
 	/** The migrations ledger's head, the one row the snapshot guard reads (deploy/ledger/ledger.ts headTable). */
 	ledgerHead: (): Identity<"ledgerHead"> =>
@@ -2400,7 +2385,7 @@ export const identity = Object.freeze({
 			[],
 			["ledger", "head"],
 			"the migrations ledger's head",
-			readable("__ledger_head")
+			fixed("ledger_head")
 		),
 	/** The migrations ledger's head's primary key. */
 	ledgerHeadKey: (): Identity<"ledgerHeadKey"> =>
@@ -2409,20 +2394,14 @@ export const identity = Object.freeze({
 			[],
 			["ledger", "head", "pk"],
 			"the migrations ledger's head's key",
-			readable("__ledger_head_pk")
+			fixed("ledger_head_pk")
 		),
 	/**
 	 * The migrations ledger's run, the earlier targets the head's folder is compatible with, which the snapshot guard
 	 * admits beside the head's own (deploy/ledger/ledger.ts runTable).
 	 */
 	ledgerRun: (): Identity<"ledgerRun"> =>
-		mint(
-			"ledgerRun",
-			[],
-			["ledger", "run"],
-			"the migrations ledger's run",
-			readable("__ledger_run")
-		),
+		mint("ledgerRun", [], ["ledger", "run"], "the migrations ledger's run", fixed("ledger_run")),
 	/** The migrations ledger's run's one column, its target, which no declared name is. */
 	ledgerRunTarget: (): Identity<"ledgerRunTarget"> =>
 		mint(
@@ -2430,7 +2409,7 @@ export const identity = Object.freeze({
 			[],
 			["ledger", "run", "target"],
 			"the migrations ledger's run's target",
-			readable("__target")
+			fixed("target")
 		),
 	/** The migrations ledger's run's primary key, its target. */
 	ledgerRunKey: (): Identity<"ledgerRunKey"> =>
@@ -2439,20 +2418,14 @@ export const identity = Object.freeze({
 			[],
 			["ledger", "run", "pk"],
 			"the migrations ledger's run's key",
-			readable("__ledger_run_pk")
+			fixed("ledger_run_pk")
 		),
 	/** The sealed sessions' table (physical/ddl/session.ts), one row a backend a seal sealed, keyed by its pid. */
 	sessions: (): Identity<"sessions"> =>
-		mint("sessions", [], ["sessions"], "the sealed sessions", readable("__sessions")),
+		mint("sessions", [], ["sessions"], "the sealed sessions", fixed("sessions")),
 	/** The sealed sessions' table's primary key. */
 	sessionsKey: (): Identity<"sessionsKey"> =>
-		mint(
-			"sessionsKey",
-			[],
-			["sessions", "pk"],
-			"the sealed sessions' key",
-			readable("__sessions_pk")
-		),
+		mint("sessionsKey", [], ["sessions", "pk"], "the sealed sessions' key", fixed("sessions_pk")),
 	/** A column of the sealed sessions' table (physical/ddl/session.ts): a backend's pid, its start or its secret, which
 	 * no declared name is. */
 	sessionsColumn: (column: "pid" | "started" | "secret"): Identity<"sessionsColumn"> =>
@@ -2461,7 +2434,7 @@ export const identity = Object.freeze({
 			[column],
 			["sessions", column],
 			`the sealed sessions' ${column}`,
-			readable(`__${column}`)
+			fixed(column)
 		),
 	/** The migrations ledger's head's CHECK, which holds it to its one row. */
 	ledgerHeadCheck: (): Identity<"ledgerHeadCheck"> =>
@@ -2470,7 +2443,7 @@ export const identity = Object.freeze({
 			[],
 			["ledger", "head", "row", "check"],
 			"the migrations ledger's head's check of its one row",
-			readable("__ledger_head_row_check")
+			fixed("ledger_head_row_check")
 		),
 	/** The migrations ledger's head's foreign key: its folder is a folder of the ledger. */
 	ledgerHeadFolder: (): Identity<"ledgerHeadFolder"> =>
@@ -2479,7 +2452,7 @@ export const identity = Object.freeze({
 			[],
 			["ledger", "head", "folder", "fk"],
 			"the migrations ledger's head's folder",
-			readable("__ledger_head_folder_fk")
+			fixed("ledger_head_folder_fk")
 		),
 	/**
 	 * The migrations ledger's file name domain, text of at most a file name's bytes, which every folder's and file's
@@ -2491,11 +2464,11 @@ export const identity = Object.freeze({
 			[],
 			["ledger", "file", "name"],
 			"the migrations ledger's file name domain",
-			readable("__ledger_file_name")
+			fixed("ledger_file_name")
 		),
 	/** The drift check's proofs, beside the migrations ledger (deploy/ledger/ledger.ts proofsTable). */
 	proofs: (): Identity<"proofs"> =>
-		mint("proofs", [], ["drift", "proofs"], "the drift check's proofs", readable("__drift_proofs")),
+		mint("proofs", [], ["drift", "proofs"], "the drift check's proofs", fixed("drift_proofs")),
 	/** The drift check's proofs' primary key. */
 	proofsKey: (): Identity<"proofsKey"> =>
 		mint(
@@ -2503,7 +2476,7 @@ export const identity = Object.freeze({
 			[],
 			["drift", "proofs", "pk"],
 			"the drift check's proofs' key",
-			readable("__drift_proofs_pk")
+			fixed("drift_proofs_pk")
 		),
 	/**
 	 * The immutability guard of the immutable relation `relation` (physical/ddl/immutable.ts): the function its table's
@@ -2517,7 +2490,7 @@ export const identity = Object.freeze({
 			[conversionOf(relation)],
 			["immutable", ...nameSegments(relation)],
 			`immutability guard of ${relation}`,
-			hashed
+			ledgered(namespace.internalsFunction)
 		),
 	/** Every immutable relation's table's guard trigger of its rows: one name, which PostgreSQL scopes to its table's
 	 * triggers. */
@@ -2527,27 +2500,27 @@ export const identity = Object.freeze({
 			[],
 			["immutable"],
 			"the immutability guard trigger",
-			readable("__immutable")
+			fixed("__immutable")
 		),
 	/** The function every relation's and stored relation's table's TRUNCATE guard runs (physical/ddl/immutable.ts
 	 * addTruncateGuards), which refuses the TRUNCATE: one a schema. */
 	truncateGuard: (): Identity<"truncateGuard"> =>
-		mint(
-			"truncateGuard",
-			[],
-			["truncate", "guard"],
-			"the TRUNCATE guard",
-			readable("__truncate_guard")
-		),
+		mint("truncateGuard", [], ["truncate", "guard"], "the TRUNCATE guard", fixed("truncate_guard")),
 	/** Every relation's and stored relation's table's trigger of a TRUNCATE: one name, scoped to its table's triggers. */
 	truncateTrigger: (): Identity<"truncateTrigger"> =>
-		mint("truncateTrigger", [], ["truncate"], "the TRUNCATE guard trigger", readable("__truncate")),
+		mint("truncateTrigger", [], ["truncate"], "the TRUNCATE guard trigger", fixed("__truncate")),
 	/**
 	 * The law of the sealed unit `unit` (physical/ddl/seal.ts): every row of every relation under it at a key is inserted
 	 * by one transaction, the one that founds it there. One law a unit, which every member's seal guard raises.
 	 */
 	sealLaw: (unit: string): Identity<"sealLaw"> =>
-		mint("sealLaw", [unit], [...nameSegments(unit), "sealed"], `seal of unit ${unit}`, hashed),
+		mint(
+			"sealLaw",
+			[unit],
+			[...nameSegments(unit), "sealed"],
+			`seal of unit ${unit}`,
+			ledgered(namespace.law)
+		),
 	/**
 	 * The seal guard of `relation`, a member of the sealed unit `unit` (physical/ddl/seal.ts): the function its seal
 	 * trigger runs at the end of every statement that inserts into it, which founds each key the statement inserted at
@@ -2560,12 +2533,12 @@ export const identity = Object.freeze({
 			[unit, relation],
 			["sealed", ...nameSegments(relation)],
 			`seal guard of ${relation} under unit ${unit}`,
-			hashed
+			ledgered(namespace.internalsFunction)
 		),
 	/** Every sealed unit's member's seal trigger: one name, which PostgreSQL scopes to its table's triggers, and the
 	 * constraint a seal guard's refusal reports. */
 	sealTrigger: (): Identity<"sealTrigger"> =>
-		mint("sealTrigger", [], ["sealed"], "the seal trigger", readable("__sealed")),
+		mint("sealTrigger", [], ["sealed"], "the seal trigger", fixed("__sealed")),
 	/**
 	 * The founding table of the sealed unit `unit` (physical/ddl/seal.ts): each key the unit is founded at, with the
 	 * transaction that founded it there, which its members' seal guards write and read.
@@ -2576,7 +2549,7 @@ export const identity = Object.freeze({
 			[unit],
 			[...nameSegments(unit), "founding"],
 			`founding of unit ${unit}`,
-			hashed
+			ledgered(namespace.internalsRelation)
 		),
 	/** The primary key of the founding table of the sealed unit `unit`, over the unit's key. */
 	foundingKey: (unit: string): Identity<"foundingKey"> =>
@@ -2585,11 +2558,11 @@ export const identity = Object.freeze({
 			[unit],
 			[...nameSegments(unit), "founding", "pk"],
 			`key of the founding of unit ${unit}`,
-			hashed
+			ledgered(namespace.key(`founding ${unit}`))
 		),
 	/** Every founding table's column of the transaction that founded each key, by its 64-bit id (xid8). */
 	founder: (): Identity<"founder"> =>
-		mint("founder", [], ["founder"], "the founding transaction", readable("__founder")),
+		mint("founder", [], ["founder"], "the founding transaction", fixed("founder")),
 	/**
 	 * Every founding table's column of the judge run of its founding transaction that read each key's founded rows
 	 * (physical/ddl/seal.ts), a UUID: none yet, a run's, or a migration's fill's.
@@ -2600,7 +2573,7 @@ export const identity = Object.freeze({
 			[],
 			["judged"],
 			"the judge run that read the founding",
-			readable("__judged")
+			fixed("__judged")
 		),
 	/**
 	 * The test of the sealed unit `unit`'s keys a judge run touched, whether each is fresh: founded by the run's
@@ -2612,7 +2585,7 @@ export const identity = Object.freeze({
 			[unit],
 			[...nameSegments(unit), "founding", "fresh"],
 			`fresh founding of unit ${unit}`,
-			hashed
+			ledgered(namespace.internalsFunction)
 		),
 	/**
 	 * The mark of the sealed unit `unit`'s keys a judge run touched, each its transaction founded, as read by the run
@@ -2624,7 +2597,7 @@ export const identity = Object.freeze({
 			[unit],
 			[...nameSegments(unit), "founding", "judged"],
 			`judged founding of unit ${unit}`,
-			hashed
+			ledgered(namespace.internalsFunction)
 		),
 	/**
 	 * The live change source of the installation whose root level's PostgreSQL schema is `root`: one name for its
@@ -2635,10 +2608,16 @@ export const identity = Object.freeze({
 	 * root's (maxRolePrefixBytes) and every role prefix within maxRolePrefixBytes leads it within maxIdentifierBytes.
 	 */
 	liveSource: (root: Identifier<"schema">): Identity<"liveSource"> =>
-		mint("liveSource", [root], [liveSegment], `live source of ${root}`, hashed),
+		mint(
+			"liveSource",
+			[root],
+			[liveWord],
+			`live source of ${root}`,
+			readable(grizzleRoleOf(root, liveWord))
+		),
 	/** The table of a schema's live secret, which only the installation's decoder login reads. */
 	liveSecret: (): Identity<"liveSecret"> =>
-		mint("liveSecret", [], ["live", "secret"], "the live secret", readable("__live_secret")),
+		mint("liveSecret", [], ["live", "secret"], "the live secret", fixed("live_secret")),
 	/** A declared function, its declared name's conversion, in the PostgreSQL schema of the level that declares it. */
 	declaredFunction: (name: DeclaredName): Identity<"declaredFunction"> =>
 		readableAs("declaredFunction", name, `function ${name}`),
@@ -2648,7 +2627,13 @@ export const identity = Object.freeze({
 	 * its functions take in its place.
 	 */
 	rowType: (definition: DefinitionDigest): Identity<"rowType"> =>
-		mint("rowType", [definition], ["rows"], `row type of definition ${definition}`, hashed),
+		mint(
+			"rowType",
+			[definition],
+			["rows"],
+			`row type of definition ${definition}`,
+			ledgered(namespace.internalsRelation)
+		),
 	/**
 	 * The function owner of the installation whose root level's PostgreSQL schema is `root`: the role that owns every
 	 * declared function and holds no privilege on any table, so a declared function, which runs as its owner, reads no
@@ -2658,12 +2643,18 @@ export const identity = Object.freeze({
 	 * lead word alone, so its length is one whatever the root's (maxRolePrefixBytes).
 	 */
 	functionOwner: (root: Identifier<"schema">): Identity<"functionOwner"> =>
-		mint("functionOwner", [root], [ownerSegment], `function owner of ${root}`, hashed),
+		mint(
+			"functionOwner",
+			[root],
+			[ownerWord],
+			`function owner of ${root}`,
+			readable(grizzleRoleOf(root, ownerWord))
+		),
 	refusal: (): Identity<"refusal"> =>
-		mint("refusal", [], ["refuse"], "the refusal function", readable("__refuse")),
+		mint("refusal", [], ["refuse"], "the refusal function", fixed("refuse")),
 	/** The function a call's borrows take their locks by, in the order it is handed them (write/borrow/function.ts). */
 	borrow: (): Identity<"borrow"> =>
-		mint("borrow", [], ["borrow"], "the borrow function", readable("__borrow")),
+		mint("borrow", [], ["borrow"], "the borrow function", fixed("borrow")),
 	/**
 	 * The function a call that borrows an escalating kind takes its locks by, a kind's own lock in place of its keys past
 	 * the call's budget (write/borrow/function.ts).
@@ -2674,7 +2665,7 @@ export const identity = Object.freeze({
 			[],
 			["borrow", "escalating"],
 			"the escalating borrow function",
-			readable("__borrow_escalating")
+			fixed("borrow_escalating")
 		),
 	/**
 	 * The function a loader's call holds the counts of the tables it writes by under no plan advice, so no VACUUM or
@@ -2687,31 +2678,30 @@ export const identity = Object.freeze({
 			[],
 			["borrow", "counts"],
 			"the count-holding function",
-			readable("__borrow_counts")
+			fixed("borrow_counts")
 		),
 	/**
 	 * The one reading of the database's clock every stamp and every clock's guard reads, moved only for a session whose
 	 * login holds EXECUTE on it, which only the owner grants (physical/ddl/clock.ts).
 	 */
-	clockNow: (): Identity<"clockNow"> =>
-		mint("clockNow", [], ["now"], "the clock", readable("__now")),
+	clockNow: (): Identity<"clockNow"> => mint("clockNow", [], ["now"], "the clock", fixed("now")),
 	/**
 	 * The installation's lock protocol, the digest of its lock order (core/certificate.ts LockOrder: every lock kind's
 	 * rank, its class and whether it escalates) as the body of one function no statement calls
 	 * (physical/ddl/lock-protocol.ts): a migration that moves the protocol replaces it, so its folder is breaking.
 	 */
 	lockProtocol: (): Identity<"lockProtocol"> =>
-		mint("lockProtocol", [], ["lock", "protocol"], "the lock protocol", readable("__lock_protocol")),
+		mint("lockProtocol", [], ["lock", "protocol"], "the lock protocol", fixed("lock_protocol")),
 	/** The clock's reading where a session states a moved clock, which honours it for a mover alone (physical/ddl/clock.ts). */
 	clockMoved: (): Identity<"clockMoved"> =>
-		mint("clockMoved", [], ["now", "moved"], "the moved clock", readable("__now_moved")),
+		mint("clockMoved", [], ["now", "moved"], "the moved clock", fixed("now_moved")),
 	snapshotGuard: (): Identity<"snapshotGuard"> =>
 		mint(
 			"snapshotGuard",
 			[],
 			["snapshot", "guard"],
 			"the snapshot guard function",
-			readable("__snapshot_guard")
+			fixed("snapshot_guard")
 		),
 	/**
 	 * The function a session is sealed by, once, at its pool's first lease of it (physical/ddl/session.ts): the session's
@@ -2723,7 +2713,7 @@ export const identity = Object.freeze({
 			[],
 			["seal", "session"],
 			"the session seal function",
-			readable("__seal_session")
+			fixed("seal_session")
 		),
 	/** The function a transaction's claims are entered by, under its session's secret (physical/ddl/session.ts). */
 	claimsEntry: (): Identity<"claimsEntry"> =>
@@ -2732,11 +2722,11 @@ export const identity = Object.freeze({
 			[],
 			["enter", "claims"],
 			"the claims entry function",
-			readable("__enter_claims")
+			fixed("enter_claims")
 		),
 	/** The function every statement reads its transaction's entered claims through (physical/ddl/session.ts). */
 	claimsReader: (): Identity<"claimsReader"> =>
-		mint("claimsReader", [], ["claims"], "the claims reader function", readable("__claims")),
+		mint("claimsReader", [], ["claims"], "the claims reader function", fixed("claims")),
 	/**
 	 * The deferred constraint trigger a rule of a law is held by on every table it reads, `part` the part of the law it
 	 * judges: one name for the rule, which PostgreSQL scopes to each table's triggers and constraints.
@@ -2747,7 +2737,7 @@ export const identity = Object.freeze({
 			[law, rulePartParts(part)],
 			["rule", ...law.segments, ...rulePartParts(part)],
 			`trigger of rule ${law.display}${rulePartDisplay(part)}`,
-			hashed
+			ledgered(namespace.bound("trigger", ""))
 		),
 	/**
 	 * The function a rule of a law, the law's part `part`, runs on `relation`'s table, which reads the relations `reads`:
@@ -2765,7 +2755,7 @@ export const identity = Object.freeze({
 			[relation, law, rulePartParts(part), reads],
 			["rule", ...nameSegments(relation), ...law.segments, ...rulePartParts(part)],
 			`function of rule ${law.display}${rulePartDisplay(part)} on ${relation}`,
-			hashed
+			ledgered(namespace.internalsFunction)
 		),
 	/**
 	 * The function a table's rule capture of `event` runs (physical/ddl/rules.ts addCapture), which appends the rows each
@@ -2780,7 +2770,7 @@ export const identity = Object.freeze({
 			[conversionOf(relation), event],
 			["capture", ...nameSegments(relation), event],
 			`rule capture of each ${event} of ${relation}`,
-			hashed
+			ledgered(namespace.internalsFunction)
 		),
 	/**
 	 * The twin of a holder's rule capture of `event` (physical/ddl/rules.ts addCapture, sql/ast.ts TriggerTwin): the same
@@ -2793,7 +2783,7 @@ export const identity = Object.freeze({
 			[conversionOf(relation), event],
 			["held", ...nameSegments(relation), event],
 			`held rule capture of each ${event} of ${relation}`,
-			hashed
+			ledgered(namespace.internalsFunction)
 		),
 	/**
 	 * A function of the rule judge's upkeep of stored derived relation `relation` (physical/ddl/rules.ts upkeepBlock,
@@ -2816,7 +2806,7 @@ export const identity = Object.freeze({
 				: [conversionOf(relation), part, ...selections],
 			["upkeep", ...nameSegments(relation)],
 			`the rule judge's upkeep of stored relation ${relation}${upkeepPartDisplay[part]}`,
-			hashed
+			ledgered(namespace.internalsFunction)
 		),
 	/**
 	 * A table's rule capture of one statement event (sql/ast.ts CreateTransitionTrigger): one name per event, which
@@ -2834,7 +2824,7 @@ export const identity = Object.freeze({
 			[conversionOf(relation)],
 			["probe", ...nameSegments(relation)],
 			`row probe of ${relation}`,
-			hashed
+			ledgered(namespace.internalsFunction)
 		),
 	/**
 	 * The function of one rule's probes of one side of `relation` its row probe calls (physical/ddl/rules.ts
@@ -2854,7 +2844,7 @@ export const identity = Object.freeze({
 			[rule, conversionOf(relation), side, ...selections],
 			["probe", ...law.segments],
 			`the row probe of rule ${law.display} over the rows ${side === "added" ? "a write adds to" : "a write removes from"} ${relation}`,
-			hashed
+			ledgered(namespace.internalsFunction)
 		),
 	/**
 	 * A table's row probe trigger (sql/ast.ts CreateConstraintTrigger): one name, which PostgreSQL scopes to each table's
@@ -2866,7 +2856,7 @@ export const identity = Object.freeze({
 			[],
 			["probe", "rows"],
 			"the row probe of each written row",
-			readable("__row_probe")
+			fixed("__row_probe")
 		),
 	captureTrigger: (event: "insert" | "update" | "delete"): Identity<"captureTrigger"> =>
 		mint(
@@ -2874,7 +2864,7 @@ export const identity = Object.freeze({
 			[event],
 			["capture", event],
 			`the rule capture of each ${event}`,
-			readable(`__capture_${event}`)
+			fixed(`__capture_${event}`)
 		),
 	/**
 	 * The installation's rule judge (physical/ddl/rules.ts addRules): the one function the arm's deferred trigger runs, so
@@ -2882,7 +2872,7 @@ export const identity = Object.freeze({
 	 * it in place, and PostgreSQL refuses to drop a function a trigger runs.
 	 */
 	ruleJudge: (): Identity<"ruleJudge"> =>
-		mint("ruleJudge", [], ["judge"], "the rule judge", readable("__judge")),
+		mint("ruleJudge", [], ["judge"], "the rule judge", fixed("judge")),
 	/**
 	 * The installation's re-check of a data step (physical/ddl/recheck.ts): the function a custom migration's data step
 	 * calls after its statements, inside its bracket (physical/ddl/immutable.ts dataStepBracket), which finds it by this
@@ -2895,7 +2885,7 @@ export const identity = Object.freeze({
 			[],
 			["recheck"],
 			"the re-check of a data step",
-			readable(dataStepRecheckName)
+			fixed(dataStepRecheckName)
 		),
 	/**
 	 * A part of the rule judge (physical/ddl/rules.ts addRules): the function that judges every rule whose statements
@@ -2916,7 +2906,7 @@ export const identity = Object.freeze({
 			pass.kind === "rules"
 				? `the rule judge of the deltas of ${relation} and the relations its rules join it to`
 				: `the upkeep of stratum ${String(pass.stratum)} of the stored relations over the deltas of ${relation} and the relations they read beside it`,
-			hashed
+			ledgered(namespace.internalsFunction)
 		),
 	/**
 	 * The netting of a judged table's deltas (physical/ddl/rules.ts addRules): the function that claims the sides of
@@ -2933,7 +2923,7 @@ export const identity = Object.freeze({
 			deltas,
 			["judge", "net", ...nameSegments(relation)],
 			`the netting of the deltas of ${relation} the rule judge's parts read`,
-			hashed
+			ledgered(namespace.internalsFunction)
 		),
 	/**
 	 * The row a judged table's netting returns to the one part that reads its deltas (physical/ddl/rules.ts addRules,
@@ -2949,7 +2939,7 @@ export const identity = Object.freeze({
 			deltas,
 			["judge", "netted", ...nameSegments(relation)],
 			`the netted deltas of ${relation} its netting returns to the one rule judge part that reads them`,
-			hashed
+			ledgered(namespace.internalsRelation)
 		),
 	/**
 	 * A block of the rule judge (physical/ddl/rules.ts addRules): the function that runs one rule's statement over what
@@ -2976,7 +2966,7 @@ export const identity = Object.freeze({
 			region.kind === "probe"
 				? `the rule judge's block of rule ${law.display} over the rows ${region.side === "added" ? "a write adds to" : "a write removes from"} ${region.relation}`
 				: `the rule judge's block of rule ${law.display} over its units`,
-			hashed
+			ledgered(namespace.internalsFunction)
 		),
 	/**
 	 * A delta of `relation`'s writes on one side of the rules that read it (physical/ddl/deltas.ts Delta): its row type
@@ -2996,7 +2986,7 @@ export const identity = Object.freeze({
 			[installation, conversionOf(relation), side, declaration],
 			["delta", side, ...nameSegments(relation)],
 			`delta of ${side} of ${relation}`,
-			hashed
+			ledgered(namespace.clientRelation)
 		),
 	/**
 	 * A selection of a delta `delta` of `relation`'s writes on one side (physical/ddl/deltas.ts DeltaSelections): the
@@ -3015,7 +3005,7 @@ export const identity = Object.freeze({
 			[delta, selection],
 			["selection", side, ...nameSegments(relation)],
 			`a selection of the delta of ${side} of ${relation}`,
-			hashed
+			ledgered(namespace.variable)
 		),
 	/**
 	 * The rule judge's marker of an installation (physical/ddl/rules.ts addRules, sql/ast.ts CreateJudgeMarker): the
@@ -3023,28 +3013,22 @@ export const identity = Object.freeze({
 	 * judge. Its shape is fixed, one nonce, so one name serves every installation of the root.
 	 */
 	judgeMarker: (): Identity<"judgeMarker"> =>
-		mint(
-			"judgeMarker",
-			[],
-			["judge", "marker"],
-			"the rule judge's marker",
-			readable("__judge_marker")
-		),
+		mint("judgeMarker", [], ["judge", "marker"], "the rule judge's marker", fixed("judge_marker")),
 	/**
 	 * The rule judge's secret (sql/ast.ts CreateSecret): the table of its one draw, which only the installation's owner
 	 * reads, from which the names of the judge's settings derive (physical/ddl/rules.ts prefixAt).
 	 */
 	judgeSecret: (): Identity<"judgeSecret"> =>
-		mint(
-			"judgeSecret",
-			[],
-			["judge", "secret"],
-			"the rule judge's secret",
-			readable("__judge_secret")
-		),
+		mint("judgeSecret", [], ["judge", "secret"], "the rule judge's secret", fixed("judge_secret")),
 	/** The name a migration sets a held object aside under. */
 	aside: (of: string): Identity<"aside"> =>
-		mint("aside", [of], [asideSegment, ...nameSegments(of)], `${of} set aside`, hashed),
+		mint(
+			"aside",
+			[of],
+			[asideWord, ...nameSegments(of)],
+			`${of} set aside`,
+			temporary(namespace.clientRelation)
+		),
 	/**
 	 * The name a migration sets the cluster role `role` aside under while it renames logins (deploy/diff/declared.ts
 	 * loginRenamed), `__aside_<digest>`: its stem the lead word alone, so its length is one whatever the role's
@@ -3052,10 +3036,16 @@ export const identity = Object.freeze({
 	 * aside name (identity.aside) takes no prefix, so it keeps its readable stem.
 	 */
 	roleAside: (role: string): Identity<"roleAside"> =>
-		mint("roleAside", [role], [asideSegment], `the role ${role} set aside`, hashed),
+		mint(
+			"roleAside",
+			[role],
+			[asideWord],
+			`the role ${role} set aside`,
+			temporary(namespace.role(role.slice(0, Math.max(0, role.indexOf(roleSeparator)))))
+		),
 	/** The name an index is built under before it is swapped in for `of`. */
 	swap: (of: string): Identity<"swap"> =>
-		mint("swap", [of], ["next", ...nameSegments(of)], `the next ${of}`, hashed)
+		mint("swap", [of], ["next", ...nameSegments(of)], `the next ${of}`, temporary(namespace.index))
 })
 
 declare const fittedBrand: unique symbol

@@ -1,4 +1,4 @@
-import { identifierOf, identity } from "#compiler/core/identity.ts"
+import { identifierOf, identity, liveSlotLead } from "#compiler/core/identity.ts"
 import type { Identifier } from "#compiler/core/ids.ts"
 import { compareStrings } from "#compiler/core/order.ts"
 import { prepared } from "#compiler/core/prepared.ts"
@@ -23,12 +23,12 @@ import {
 	caseWhen,
 	cast,
 	coalesce,
+	crossJoin,
 	eq,
 	from,
 	fromFunction,
 	fromObject,
 	literal,
-	param,
 	query,
 	scalar,
 	text
@@ -45,11 +45,31 @@ const positionText = (lsn: CatalogExpr): CatalogExpr =>
 	asText(catalogCall("pg_wal_lsn_diff", [lsn, cast(text("0/0"), "pg_lsn")]))
 
 /**
- * The state of the slot of `$1::name` in the current database (served/forms.ts ServedLive `check`), read from
- * pg_replication_slots, which PUBLIC reads, as every catalog view: the position it stands at where it is not
+ * The name of the live source's slot in the current database (core/identity.ts liveSlotOf), `grizzle_live_<database>_<level>`,
+ * the oids of the current database and of the level's schema `level`, read where both stand: what the leader makes,
+ * alters, drops and streams the slot by, and what every check of it reads.
+ */
+const slotName = (level: Identifier<"schema">): CatalogExpr => {
+	const d = from("pg_database", "d")
+	const n = from("pg_namespace", "n")
+	return scalar(
+		query(
+			[catalogCall("format", [text(`${liveSlotLead}%s_%s`), d.col("oid"), n.col("oid")])],
+			[crossJoin(d.item, n.item)],
+			[
+				eq(d.col("datname"), catalogCall("current_database", [])),
+				eq(n.col("nspname"), text(level))
+			]
+		)
+	)
+}
+
+/**
+ * The state of the live source's slot (slotName) in the current database (served/forms.ts ServedLive `check`), read
+ * from pg_replication_slots, which PUBLIC reads, as every catalog view: the position it stands at where it is not
  * invalidated, its confirmed_flush_lsn (positionText), else `invalidated`; no row where none stands.
  */
-const slotState = (): CatalogSelect => {
+const slotState = (level: Identifier<"schema">): CatalogSelect => {
 	const slot = from("pg_replication_slots", "r")
 	return query(
 		[
@@ -65,7 +85,7 @@ const slotState = (): CatalogSelect => {
 		],
 		[slot.item],
 		[
-			eq(slot.col("slot_name"), param(1, "name")),
+			eq(asText(slot.col("slot_name")), slotName(level)),
 			eq(slot.col("database"), catalogCall("current_database", []))
 		]
 	)
@@ -147,8 +167,9 @@ export const servedLiveOf = (
 		check: preparedRead(
 			query(
 				[
-					coalesce([scalar(slotState()), text(slotStateWords.absent)]),
-					positionText(catalogCall("pg_current_wal_lsn", []))
+					coalesce([scalar(slotState(root)), text(slotStateWords.absent)]),
+					positionText(catalogCall("pg_current_wal_lsn", [])),
+					slotName(root)
 				],
 				[],
 				[]

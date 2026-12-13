@@ -41,7 +41,7 @@ export {
 	paramPlaceText,
 	parseDeclaredName,
 	parseHandle,
-	hashedRoleInSpace,
+	grizzleRoleInSpace,
 	parseRolePrefixBound,
 	prefixPastBound,
 	roleInSpace,

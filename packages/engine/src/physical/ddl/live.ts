@@ -1,6 +1,6 @@
 import { defect } from "@bjornpagen/grizzle-text/base/invariant"
 import { mapNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
-import { identifierOf, identity, liveSlotLead } from "#compiler/core/identity.ts"
+import { identifierOf, identity, liveSlotLead, liveSourceLevel } from "#compiler/core/identity.ts"
 import type { Identifier } from "#compiler/core/ids.ts"
 import type { LivePlan, LiveTable } from "#compiler/live/notify.ts"
 import type { InstallBuilder } from "#compiler/physical/ddl/context.ts"
@@ -207,24 +207,32 @@ export const addLiveSource = (b: InstallBuilder, plan: LivePlan): void => {
 }
 
 /**
- * SELECT pg_drop_replication_slot(slot_name) FROM pg_replication_slots WHERE database = current_database() AND
- * left(slot_name, <length of its lead>) = <stem>_: the drop of the slot the installation's leader created in the
- * database, where it stands, named by the live source's stem `stem` and the database (core/identity.ts liveSlotOf), whose
- * lead only its own slot in the database begins with. PostgreSQL refuses it while a leader streams from the slot
- * (55006), so a migration that removes the live source fails closed until its leaders stop.
+ * SELECT pg_drop_replication_slot(s.slot_name) FROM pg_replication_slots s, pg_namespace n WHERE s.database =
+ * current_database() AND n.nspname = <level> AND format('%s', s.slot_name) = format('grizzle_live_%s_%s', s.datoid,
+ * n.oid):
+ * the drop of the slot the installation's leader created in the database for the live source whose role is `stem`,
+ * where it stands, named by the database's oid and its level's schema's (core/identity.ts liveSlotOf), which stands
+ * while this migration runs. PostgreSQL refuses it while a leader streams from the slot (55006), so a migration that
+ * removes the live source fails closed until its leaders stop.
  */
-export const dropLiveSlot = (stem: Identifier<"liveSource">): Select => {
-	const lead = liveSlotLead(stem)
-	return provedSelect(
+export const dropLiveSlot = (stem: Identifier<"liveSource">): Select =>
+	provedSelect(
 		"keyed",
 		[target(call("pg_drop_replication_slot", [col("s", "slot_name")]))],
-		[fromTable("pg_catalog", "pg_replication_slots", "s")],
+		[
+			fromTable("pg_catalog", "pg_replication_slots", "s"),
+			fromTable("pg_catalog", "pg_namespace", "n")
+		],
 		[
 			eq(col("s", "database"), call("current_database", [])),
+			eq(col("n", "nspname"), lit.text(liveSourceLevel(stem), types.text)),
 			eq(
-				call("left", [col("s", "slot_name"), lit.int(BigInt(lead.length), types.integer)]),
-				lit.text(lead, types.text)
+				call("format", [lit.text("%s", types.text), col("s", "slot_name")]),
+				call("format", [
+					lit.text(`${liveSlotLead}%s_%s`, types.text),
+					col("s", "datoid"),
+					col("n", "oid")
+				])
 			)
 		]
 	)
-}

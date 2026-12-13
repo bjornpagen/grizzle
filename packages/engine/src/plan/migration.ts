@@ -5,6 +5,8 @@
  * the footprint and the basis, is plan/serve.ts's.
  */
 export type { ManifestStatement } from "#compiler/sql/ast.ts"
+export { type NameLedger, Naming, namedEffect, withNaming } from "#compiler/core/naming.ts"
+export { ledgerOf } from "#compiler/deploy/snapshot/read.ts"
 export {
 	type InstalledStatements,
 	manifestStatements,

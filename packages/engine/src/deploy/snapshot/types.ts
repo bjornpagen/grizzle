@@ -15,6 +15,7 @@ import type {
 	SchemaFingerprint
 } from "#compiler/core/ids.ts"
 import type { LibraryFn } from "#compiler/core/library.ts"
+import type { NameLedger } from "#compiler/core/naming.ts"
 import type { RecordedManifest } from "#compiler/deploy/snapshot/recorded.ts"
 import type { RosterCodes } from "#compiler/ir/cells.ts"
 import type { Codebook } from "#compiler/ir/codes.ts"
@@ -276,6 +277,14 @@ interface SnapshotMembers<M> {
 	 * it, under the fingerprint.
 	 */
 	readonly planAdvice: PlanAdvice
+	/**
+	 * The installation's name ledger (core/naming.ts NameLedger): every name grizzle derives for an object it installs,
+	 * by the identity it names, and every name it retired, which no allocation takes again. Generate reads it from the
+	 * committed snapshot alone and writes the one its compile leaves (Installation `naming`); a served compile names
+	 * under it frozen. snapshot.json holds it, under the fingerprint: what the installation's objects are named is part
+	 * of what it is.
+	 */
+	readonly names: NameLedger
 }
 
 /**
@@ -390,6 +399,7 @@ export interface SnapshotJson {
 	readonly constraintToLaw: ConstraintLaws
 	readonly live: LivePlan
 	readonly planAdvice: PlanAdvice
+	readonly names: NameLedger
 	readonly rosters: Readonly<Record<string, RosterCodes>>
 	readonly derived: FileForm<SnapshotDerived>
 }
@@ -469,6 +479,8 @@ export interface ServedSnapshot {
 	readonly derived: SnapshotDerived
 	/** Whether its database has pg_plan_advice (SnapshotMembers `planAdvice`): what its logins' prologues enter by. */
 	readonly planAdvice: PlanAdvice
+	/** The installation's name ledger (SnapshotMembers `names`), which a served compile names under frozen. */
+	readonly names: NameLedger
 }
 
 /**

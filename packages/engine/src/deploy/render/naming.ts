@@ -1,7 +1,6 @@
 import { appendAll } from "@bjornpagen/grizzle-text/base/array"
 import { isNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
 import { canonicalTextOf } from "#compiler/core/canonical.ts"
-import { stemOf } from "#compiler/core/identity.ts"
 import {
 	type Comparator,
 	combineAll,
@@ -118,7 +117,6 @@ const wordsOf = (ident: GraphIdent): ReadonlyArray<string> => {
 const label = (ident: GraphIdent): string =>
 	wordsOf(ident)
 		.flatMap((word) => word.split("."))
-		.map(stemOf)
 		.join(".")
 
 /** Whether `inner` is an object of the relation `relation` of the schema `schema`: a column, constraint, trigger or policy of it. */

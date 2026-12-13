@@ -361,12 +361,12 @@ export const identText = (ident: NodeIdent): string => {
  * and so orders the objects of any installation alike.
  */
 type OrderedName =
-	| { readonly kind: "hashed"; readonly identity: Minted }
+	| { readonly kind: "ledgered"; readonly identity: Minted }
 	| { readonly kind: "readable"; readonly name: string }
 
 const ordered = (name: Minted): OrderedName =>
-	name.form === "hashed"
-		? { kind: "hashed", identity: name }
+	name.form === "ledgered"
+		? { kind: "ledgered", identity: name }
 		: { kind: "readable", name: identifierOf(name) }
 
 /** An object's place among the objects of its phase and kind: its graph identity's kind, then its names. */
@@ -410,11 +410,11 @@ const keyOf = (ident: NodeIdent): ObjectKey => {
 }
 
 const compareOrderedNames = (a: OrderedName, b: OrderedName): number =>
-	a.kind === "hashed"
-		? b.kind === "hashed"
+	a.kind === "ledgered"
+		? b.kind === "ledgered"
 			? compareIdentities(a.identity, b.identity)
 			: 1
-		: b.kind === "hashed"
+		: b.kind === "ledgered"
 			? -1
 			: compareStrings(a.name, b.name)
 

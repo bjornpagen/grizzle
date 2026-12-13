@@ -38,6 +38,7 @@ import {
 import type { LibraryFn } from "#compiler/core/library.ts"
 import { chunkedTextOf, type Lines } from "#compiler/core/lines.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
+import type { LiveName, NameLedger, Namespace, Retired } from "#compiler/core/naming.ts"
 import { type Comparator, compareStrings, mapInput } from "#compiler/core/order.ts"
 import type { CodeSlot } from "#compiler/core/slots.ts"
 import { trusted } from "#compiler/core/trusted.ts"
@@ -1104,7 +1105,8 @@ export const targetState = (input: TargetInput): Result.Result<SnapshotContent, 
 			),
 			workload: served.access,
 			live: installation.live,
-			planAdvice: installation.settings.planAdvice
+			planAdvice: installation.settings.planAdvice,
+			names: installation.naming.ledger()
 		}
 	})
 
@@ -1908,7 +1910,14 @@ const levelsForm = <S>(levels: ReadonlyArray<SnapshotLevel>, units: Units<S>): F
 	}))
 
 /** The members of a snapshot snapshot.json holds (runtimeForm); manifest.json holds every other (migrationForm). */
-type RuntimeMember = "kind" | "fingerprint" | "levels" | "constraintToLaw" | "live" | "planAdvice"
+type RuntimeMember =
+	| "kind"
+	| "fingerprint"
+	| "levels"
+	| "constraintToLaw"
+	| "live"
+	| "planAdvice"
+	| "names"
 
 /** The members manifest.json holds besides the manifest (RuntimeMember). */
 type Member = Exclude<keyof SnapshotContent, RuntimeMember | "manifest">
@@ -1945,7 +1954,8 @@ const contentForm = <S>(
 	levels: levelsForm(c.levels, units),
 	constraintToLaw: c.constraintToLaw,
 	live: liveForm(c.live),
-	planAdvice: c.planAdvice
+	planAdvice: c.planAdvice,
+	names: namesForm(c.names)
 })
 
 /** The JSON form of a committed snapshot whole, both its files' members joined, its fingerprint included and its
@@ -1959,6 +1969,7 @@ const recordForm = <S>(
 	constraintToLaw: s.constraintToLaw,
 	live: liveForm(s.live),
 	planAdvice: s.planAdvice,
+	names: namesForm(s.names),
 	fingerprint: s.fingerprint
 })
 
@@ -1973,6 +1984,42 @@ const laidOutForm = <S>(
 ): FormRecord<Omit<ManifestJson, "seal">, S> => ({
 	...migrationForm(file.snapshot, units, laidOutRelationForm),
 	report: reportForm(file.report)
+})
+
+/** The JSON form of a namespace (core/naming.ts Namespace): its members as they are. */
+const namespaceForm = (ns: Namespace): SnapshotForm => ({ ...ns })
+
+/** The JSON form of a live name of the ledger. */
+const liveNameForm = (live: LiveName): SnapshotForm =>
+	live.kind === "named"
+		? { kind: live.kind, name: live.name, namespace: namespaceForm(live.namespace) }
+		: {
+				kind: live.kind,
+				name: live.name,
+				namespace: namespaceForm(live.namespace),
+				base: live.base,
+				version: live.version,
+				definition: live.definition
+			}
+
+/** The JSON form of a retired name of the ledger. */
+const retiredForm = (r: Retired): SnapshotForm =>
+	r.kind === "gone"
+		? { kind: r.kind, name: r.name, namespace: namespaceForm(r.namespace) }
+		: {
+				kind: r.kind,
+				name: r.name,
+				namespace: namespaceForm(r.namespace),
+				signature: r.signature,
+				state: r.state
+			}
+
+/** The JSON form of the name ledger (SnapshotMembers `names`): its encoding, each live identity's name by its key, and
+ * every retired name in the order it was retired. */
+const namesForm = (n: NameLedger): SnapshotForm => ({
+	encoding: n.encoding,
+	live: Object.fromEntries(Object.entries(n.live).map(([k, v]) => [k, liveNameForm(v)] as const)),
+	retired: n.retired.map(retiredForm)
 })
 
 /**
@@ -2001,6 +2048,7 @@ const runtimeForm = <S>(
 	constraintToLaw: s.constraintToLaw,
 	live: liveForm(s.live),
 	planAdvice: s.planAdvice,
+	names: namesForm(s.names),
 	rosters: rostersForm(s.theory),
 	derived: derivedForm(derived, units)
 })
