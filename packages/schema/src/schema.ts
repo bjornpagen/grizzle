@@ -7,6 +7,7 @@
 
 import type * as D from "#schema/desc.ts"
 import {
+	type CallableOf,
 	type ClaimsOf,
 	type ExprOf,
 	paramsOf,
@@ -317,6 +318,15 @@ export interface SchemaToken<S extends string> extends Decl {
 		volatility: D.Fn["volatility"],
 		body: string
 	) => Program<S>
+	readonly relationFn: <A extends Heading, H extends Heading>(
+		name: string,
+		args: A,
+		returns: H,
+		rows: D.RowBound,
+		language: D.Fn["language"],
+		volatility: D.Fn["volatility"],
+		body: string
+	) => CallableOf<S, A, H>
 	readonly claims: <C extends Heading>(
 		name: string,
 		attributes: C,
@@ -779,6 +789,50 @@ const builtSchema = <S extends string>(name: S, info: SchemaInfo): SchemaToken<S
 							span
 						)
 					}))
+				)
+			}
+		},
+		relationFn: (n, args, returns, rows, language, volatility, body) => {
+			const span = here()
+			const h = headingOf(returns, span, `function ${n}'s result`)
+			const refusals = [
+				...Object.values(args).flatMap((t) => t.refusals),
+				...h.refusals,
+				...refusedWhen(
+					rows.kind === "atMost" && (!Number.isSafeInteger(rows.rows) || rows.rows < 1),
+					"GZ0103",
+					span,
+					`function ${n}'s row bound is no whole number of at least 1`
+				)
+			]
+			return {
+				name: n,
+				args,
+				heading: returns,
+				schema: name,
+				decl: declInfo(
+					"function",
+					info,
+					n,
+					span,
+					refusals,
+					h.entries.kind === "nonEmpty"
+						? ((items: HeadingOf) =>
+								lowers((l) => ({
+									kind: "function",
+									node: l.spanned(
+										{
+											name: n,
+											args: Object.entries(args).map(([a, t]) => ({ name: a, type: t.type(l) })),
+											returns: { kind: "relation", heading: attributesOf(items, l), rows },
+											language,
+											volatility,
+											body
+										},
+										span
+									)
+								})))(h.entries.items)
+						: refusedLowering
 				)
 			}
 		},

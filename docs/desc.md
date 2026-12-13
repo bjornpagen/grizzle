@@ -149,7 +149,8 @@ never stated here. Keys beyond `key` are `key` constraints.
 | `Constraint` | `name`, `disclosure: "hidden" \| "disclosed"` (whether a write it refuses may disclose that a tuple its caller cannot read exists: `disclosed` is the author's declaration; `hidden` the engine proves of every write), `rule: ConstraintRule` |
 | `ConstraintRule` | `{kind:"key", side}` \| `{kind:"inclusion", from: Side, to: Side}` (an inclusion dependency) \| `{kind:"tuple", relation, predicate: Expr}` (a tuple constraint; leaves: `field`) \| `{kind:"denial", violations: RelationExpr}` (a denial constraint: its violations are empty) \| `{kind:"firstWriterWinsKey", relation}` \| `{kind:"denseSequence", relation, attribute}` \| `{kind:"sequence", member: Side, slots: Slots}` \| `{kind:"hierarchy", member: Side, slots: Slots, root: string[]+ seq}` |
 | `LockGroup` | `name`, `key: Attribute[]+` **seq** (the attributes every member relation's key leads with), `firstInsert: "writeOnce" \| "any"`, `locking: "keyed" \| "bulk"` |
-| `Fn` | `name`, `args: Attribute[]` **seq**, `returns: {kind:"scalar", type} \| {kind:"relation", heading: Attribute[]+ seq}`, `language: "sql" \| "plpgsql"`, `volatility: "immutable" \| "stable" \| "volatile"`, `body: string` |
+| `Fn` | `name`, `args: Attribute[]` **seq**, `returns: {kind:"scalar", type} \| {kind:"relation", heading: Attribute[]+ seq, rows: RowBound}`, `language: "sql" \| "plpgsql"`, `volatility: "immutable" \| "stable" \| "volatile"`, `body: string` |
+| `RowBound` | `{kind:"atMost", rows: int}` (`rows` is at least 1, and one call returns between none and `rows` tuples; the optimizer keeps a correlated call under a proved outer cap by it, and a call that returns more is an error at run time) \| `{kind:"unbounded"}` (the author declares no bound) |
 
 ### 2.5 Expressions
 
@@ -197,9 +198,11 @@ translate lowerAscii lowercase collapse resolveReference cutBefore cutFrom trim 
 parseNumeric sha256 utf8Text fromBase64 floatBits cosineDistance textDocument websearchMatches plainMatches
 websearchRank plainRank websearchRankCd plainRankCd union intersection difference cardinality subset disjoint singleton
 netWithin netStrictlyWithin netContains netStrictlyContains netOverlaps wall epochDay dateOfEpochDay pointIn allen
-plusMillis utcHour framedSha256` (`plusMillis(timestamp, int8)` a timestamp that many milliseconds later;
+plusMillis utcHour framedSha256 shard` (`plusMillis(timestamp, int8)` a timestamp that many milliseconds later;
 `utcHour(timestamp)` its UTC hour, an `int4`; `framedSha256(a1, ..., an)` the SHA-256 of its arguments in order, each
-its canonical text framed by its length, a `sha256`: an explicit digest the schema states, never one the engine derives).
+its canonical text framed by its length, a `sha256`: an explicit digest the schema states, never one the engine derives; `shard(s, a1, ..., an)` the `int4` in `[0, s)`
+that is the first eight bytes of `framedSha256(a1, ..., an)`, read big-endian and unsigned, modulo `s`, an `int4`
+literal of at least 1: a shard the schema declares, its count stated).
 Each takes its arguments positionally; `round` and `trunc` take the scale as their second argument (an `int4`
 literal); `allen` takes its mask as its second argument (an `int4` literal) between its two ranges.
 

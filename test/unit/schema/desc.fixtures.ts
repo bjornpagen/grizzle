@@ -122,6 +122,7 @@ export type SpanCase =
 	| "a query's atom"
 	| "a key naming no field"
 	| "a binding naming no field"
+	| "a call missing an argument"
 
 export const spanCases: Gen<SpanCase> = (s) =>
 	s.draw(
@@ -129,7 +130,8 @@ export const spanCases: Gen<SpanCase> = (s) =>
 			"a relation",
 			"a query's atom",
 			"a key naming no field",
-			"a binding naming no field"
+			"a binding naming no field",
+			"a call missing an argument"
 		] as const)
 	)
 
@@ -137,6 +139,15 @@ const S = g.schema("SpanProbe")
 const Thing = S.relation("Thing", { id: g.int8, note: g.str.bytes(10) }, ["id"])
 const wide: Readonly<Record<string, g.FieldType<readonly ["prim", "int8"]>>> = { id: g.int8 }
 const Wide = S.relation("Wide", wide, ["id"])
+const spread = S.relationFn(
+	"spread",
+	wide,
+	{ id: g.int8 },
+	{ kind: "unbounded" },
+	"sql",
+	"immutable",
+	"select id"
+)
 
 const builds: Readonly<Record<SpanCase, () => unknown>> = {
 	"a relation": () => Thing,
@@ -150,6 +161,11 @@ const builds: Readonly<Record<SpanCase, () => unknown>> = {
 		S.query("bad", (q) => {
 			q.atomOn(Wide, (m) => m.on("nope", g.integer(1n)))
 			return { one: g.integer(1n) }
+		}),
+	"a call missing an argument": () =>
+		S.query("bad", (q) => {
+			const t = q.callAtom(spread, {})
+			return { id: t.id }
 		})
 }
 
@@ -158,13 +174,15 @@ const marks: Readonly<Record<SpanCase, string>> = {
 	"a relation": 'S.relation("Thing"',
 	"a query's atom": "q.atom(Thing)",
 	"a key naming no field": 'S.relation("Bad"',
-	"a binding naming no field": 'm.on("nope"'
+	"a binding naming no field": 'm.on("nope"',
+	"a call missing an argument": "q.callAtom(spread"
 }
 
 const probes: ReadonlyArray<ModuleExport> = [
 	{ module: here, export: "S", value: S },
 	{ module: here, export: "Thing", value: Thing },
-	{ module: here, export: "Wide", value: Wide }
+	{ module: here, export: "Wide", value: Wide },
+	{ module: here, export: "spread", value: spread }
 ]
 
 /** A value's span is the line of the call that built it; a malformed value is refused there, with its code. */
@@ -199,7 +217,8 @@ export const spansAreTheCallsLines = (kind: SpanCase, c: Case<SpanCase>) =>
 				return
 			}
 			case "a key naming no field":
-			case "a binding naming no field": {
+			case "a binding naming no field":
+			case "a call missing an argument": {
 				const described = descOf(
 					repoRoot,
 					Arr.append(probes, { module: here, export: "bad", value: built })

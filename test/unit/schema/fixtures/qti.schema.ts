@@ -46,6 +46,41 @@ export const itemsByStandard = Qti.query("itemsByStandard", (q) => {
 	return { id: i.id, title: i.title }
 })
 
+/** A prompt's text; its trigrams, declared as a set-returning function; the postings and sharded counts they route by. */
+export const Prompt = Qti.relation("Prompt", { id: ItemId, text: g.str.bytes(2000) }, ["id"])
+export const trigrams = Qti.relationFn(
+	"trigrams",
+	{ text: g.str.bytes(2000) },
+	{ trigram: g.str.bytes(12) },
+	{ kind: "atMost", rows: 1998 },
+	"sql",
+	"immutable",
+	"select distinct unnest(show_trgm(text))"
+)
+export const TrigramPosting = Qti.derived(
+	"TrigramPosting",
+	{ trigram: g.str.bytes(12), prompt: ItemId },
+	["trigram", "prompt"],
+	(d) => {
+		const p = d.atom(Prompt)
+		const t = d.callAtom(trigrams, { text: p.text })
+		return { trigram: t.trigram, prompt: p.id }
+	}
+)
+export const TrigramCount = Qti.derived(
+	"TrigramCount",
+	{ trigram: g.str.bytes(12), shard: g.int4, prompts: g.int8 },
+	["trigram", "shard"],
+	(d) => {
+		const t = d.atom(TrigramPosting)
+		return {
+			trigram: t.trigram,
+			shard: g.compute("shard", g.integer(16n), t.trigram, t.prompt),
+			prompts: d.count()
+		}
+	}
+)
+
 export const Session = Qti.claims("Session", { sub: UserId }, g.claimsFrom.token)
 
 /** An author aligns their own item to a standard. */

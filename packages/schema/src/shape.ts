@@ -268,7 +268,10 @@ const schema = rec({
 		rec({
 			name: str,
 			args: seq(attribute),
-			returns: sum({ scalar: { type }, relation: { heading: seq1(attribute) } }),
+			returns: sum({
+				scalar: { type },
+				relation: { heading: seq1(attribute), rows: sum({ atMost: { rows: int }, unbounded: {} }) }
+			}),
 			language: oneOf(["sql", "plpgsql"]),
 			volatility: oneOf(["immutable", "stable", "volatile"]),
 			body: str

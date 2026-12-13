@@ -200,6 +200,11 @@ export interface RuleBuilder<S extends string> extends Lookups<S> {
 		r: Readable<S, H>,
 		filter: (f: Filter<H>) => Filter<H>
 	) => Row<H>
+	/** An atom reading the tuples a set-returning function returns for `args`, each argument a term. */
+	readonly callAtom: <A extends Heading, H extends Heading>(
+		f: CallableOf<S, A, H>,
+		args: { readonly [K in keyof A]: Expr<A[K]["ty"]> | Expr<Free> }
+	) => Row<H>
 	/** A conjunct of the rule's selection. */
 	readonly select: (predicate: Expr<Bool>) => void
 	/** A scalar parameter of the program, by name. */
@@ -225,8 +230,16 @@ export interface RuleBuilder<S extends string> extends Lookups<S> {
 
 interface AtomState {
 	readonly span: SourceSpan
-	readonly source: Decl
+	readonly source: (l: Lower) => D.Source
 	readonly bindings: ReadonlyArray<Binding>
+}
+
+/** A set-returning function as a rule reads it: its name, its arguments' heading, its result's heading. */
+export interface CallableOf<S extends string, A extends Heading, H extends Heading> extends Decl {
+	readonly name: string
+	readonly args: A
+	readonly heading: H
+	readonly schema: S
 }
 
 /** A relational expression's lowering and the refusals met building it. */
@@ -258,7 +271,11 @@ export const ruleExpr = <S extends string>(
 	const refusals: Array<Refusal> = []
 	const atomOf = <H extends Heading>(r: Readable<S, H>, filter: Filter<H>): Row<H> => {
 		const index = atoms.length
-		atoms.push({ span: here(), source: r, bindings: filter.bindings })
+		atoms.push({
+			span: here(),
+			source: (l) => ({ kind: "relation", name: l.ref(r) }),
+			bindings: filter.bindings
+		})
 		appendAll(refusals, filter.refusals)
 		return rowOfHeading(r.heading, (attribute) => ({ kind: "attribute", atom: index, attribute }))
 	}
@@ -273,6 +290,41 @@ export const ruleExpr = <S extends string>(
 	const q: RuleBuilder<S> = {
 		...lookupsOf<S>(),
 		atom: (r) => atomOf(r, filterOf(r.heading, [], [])),
+		callAtom: (f, args) => {
+			const at = here()
+			const index = atoms.length
+			const terms: Readonly<Record<string, Expr<Ty> | Expr<Free>>> = args
+			const given = Object.entries(terms)
+			atoms.push({
+				span: at,
+				source: (l) => ({
+					kind: "call",
+					function: l.ref(f),
+					args: given.map(([name, v]) => ({ name, value: v.expr(l) }))
+				}),
+				bindings: []
+			})
+			appendAll(refusals, [
+				...given.flatMap(([, v]) => v.refusals),
+				...Object.keys(f.args).flatMap((a) =>
+					refusedWhen(
+						!Object.hasOwn(args, a),
+						"GZ0103",
+						at,
+						`a call of ${f.name} gives no ${JSON.stringify(a)}`
+					)
+				),
+				...given.flatMap(([a]) =>
+					refusedWhen(
+						!Object.hasOwn(f.args, a),
+						"GZ0103",
+						at,
+						`${f.name} takes no argument ${JSON.stringify(a)}`
+					)
+				)
+			])
+			return rowOfHeading(f.heading, (attribute) => ({ kind: "attribute", atom: index, attribute }))
+		},
 		atomOn: (r, filter) => atomOf(r, filtered(r.heading, filter)),
 		select: (predicate) => {
 			selection.push({ span: here(), predicate })
@@ -344,7 +396,7 @@ export const ruleExpr = <S extends string>(
 						atoms: atoms.map((a) =>
 							l.spanned(
 								{
-									source: { kind: "relation" as const, name: l.ref(a.source) },
+									source: a.source(l),
 									bindings: a.bindings.map(([attribute, v]) => ({ attribute, value: v.expr(l) }))
 								},
 								a.span
