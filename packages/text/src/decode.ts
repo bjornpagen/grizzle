@@ -14,8 +14,8 @@ declare const wellFormedBrand: unique symbol
 /**
  * A text of Unicode scalar values alone, no lone surrogate: a text UTF-8 writes (utf8.ts `writeUtf8`) and every text a
  * decode of UTF-8 reads (`utf8Text`). Checked by `isWellFormedText` alone, which a boundary that admits a text, or holds
- * one TypeScript cannot prove, reads; and minted unchecked by `proved` alone, where the making of a text is its proof: the strict decoder's every text here, and utf8.ts's JSON.stringify's (`jsonText`) and
- * text written of well-formed pieces (`WellFormedWriter`).
+ * one TypeScript cannot prove, reads; and minted unchecked by `proved` alone, where the making of a text is its proof:
+ * the strict decoder's every text here, and utf8.ts's JSON.stringify's (`jsonText`).
  */
 export type WellFormedText = string & { readonly [wellFormedBrand]: true }
 

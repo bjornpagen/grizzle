@@ -48,6 +48,5 @@
 				"test.config.ts"
 			]
 		}
-	},
-	"ignoreExports": [{ "file": "packages/text/src/base/invariant.ts", "exports": ["defined"] }]
+	}
 }

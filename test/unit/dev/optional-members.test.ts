@@ -46,24 +46,24 @@ export const noPackageSourceHoldsAnOptionTypedMember = property.exhaust(sourcePa
 	kept: [],
 	kills: [
 		{
-			file: "packages/text/src/base/nonempty.ts",
-			original: "export type NonEmptyReadonlyArray<A> = readonly [A, ...Array<A>]",
+			file: "packages/text/src/codepoints.ts",
+			original: "export type CodePointSet = ReadonlyArray<Interval>",
 			replacement:
-				"export type NonEmptyReadonlyArray<A> = readonly [A, ...Array<A>]\nexport type Presented = string | undefined",
+				"export type CodePointSet = ReadonlyArray<Interval>\nexport type Presented = string | undefined",
 			why: "A type alias names a value that may be absent (`| undefined`), so any field typed by it holds one under another name."
 		},
 		{
-			file: "packages/text/src/base/nonempty.ts",
-			original: "export type NonEmptyReadonlyArray<A> = readonly [A, ...Array<A>]",
+			file: "packages/text/src/codepoints.ts",
+			original: "export type CodePointSet = ReadonlyArray<Interval>",
 			replacement:
-				"export type NonEmptyReadonlyArray<A> = readonly [A, ...Array<A>]\nexport interface Presented {\n\treadonly token?: string\n}",
+				"export type CodePointSet = ReadonlyArray<Interval>\nexport interface Presented {\n\treadonly token?: string\n}",
 			why: "A field a caller may leave out (`?`): a reader branches on a maybe the domain names no state for."
 		},
 		{
-			file: "packages/text/src/base/nonempty.ts",
-			original: "export type NonEmptyReadonlyArray<A> = readonly [A, ...Array<A>]",
+			file: "packages/text/src/codepoints.ts",
+			original: "export type CodePointSet = ReadonlyArray<Interval>",
 			replacement:
-				'export type NonEmptyReadonlyArray<A> = readonly [A, ...Array<A>]\nexport const presented = (token: import("effect").Option.Option<string>): boolean => token._tag === "Some"',
+				'export type CodePointSet = ReadonlyArray<Interval>\nexport const presented = (token: import("effect").Option.Option<string>): boolean => token._tag === "Some"',
 			why: "A parameter takes an Option: its caller hands on a maybe instead of the variant of what it holds."
 		}
 	]

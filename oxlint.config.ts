@@ -180,8 +180,7 @@ const TEXT_IMPORTS: Restriction["restrictedImports"] = {
 		{
 			name: "effect",
 			allowTypeImports: true,
-			message:
-				"grizzle-text loads no Effect at run time: use its native forms (@bjornpagen/grizzle-text/base/result) and import Effect's types with `import type`."
+			message: "grizzle-text loads no Effect at run time: import Effect's types with `import type`."
 		},
 		SCHEMA_IMPORTS.path
 	],
@@ -277,7 +276,7 @@ const NAME_MARKERS = [
 const HOOK_FREE_NAME = "^(?:[^u]|u$|u[^s]|us$|us[^e]|use$|use[^A-Z0-9])"
 
 const ASSERTIONS_MESSAGE =
-	"Import assertions from @bjornpagen/testing/assert (grizzle's own from #test/support/assert.ts): its equalities type the expected value by the actual one."
+	"Import assertions from @bjornpagen/testing/assert: its equalities type the expected value by the actual one."
 
 /** grizzle's lists for the shared standard; everything else comes from the dev tools' preset. */
 export default defineConfig(
@@ -378,21 +377,6 @@ export default defineConfig(
 				/** A package's entry point is its public surface, the modules it re-exports. */
 				files: ["packages/*/src/index.ts"],
 				rules: active({ "oxc/no-barrel-file": "off" })
-			},
-			{
-				files: ["packages/text/src/base/invariant.ts"],
-				rules: active({ "devtools/no-new-error": "off" })
-			},
-			{
-				files: ["packages/text/src/base/result.ts"],
-				rules: active({ "devtools/no-try": "off" })
-			},
-			{
-				files: ["test/support/assert.ts"],
-				rules: active({
-					/** A defect is an Error raised by grizzle's invariants (throwsDefect), which no typeof check sees. */
-					"unicorn/no-instanceof-builtins": "off"
-				})
 			},
 			{
 				files: ["test/**"],
