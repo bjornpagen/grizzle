@@ -9,7 +9,7 @@
  * their text, inserting texts alone (`texts`) or texts and lines (`lines`).
  *
  * Oracle: the specification: each stratum inserting into a member of Texts builds the founded keys' set
- * (jsonb_object_agg) and probes it (`?`), and states no CTE or derived table of the founded keys beside its rows.
+ * (jsonb_object_agg of each key's text to true) and probes it (`?`), and states no CTE or derived table of the founded keys beside its rows.
  */
 import { assert, defined } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
@@ -90,7 +90,7 @@ export const aSealedMembersInsertProbesTheFoundedKeysSetBuiltOnce = property.exh
 				assert.ok(inserting.length > 0, "a load inserts")
 				for (const text of inserting) {
 					assert.ok(
-						Str.includes("jsonb_object_agg")(text) && Str.includes(" ? ")(text),
+						Str.includes('::"pg_catalog"."text", true) FROM')(text) && Str.includes(" ? ")(text),
 						`a sealed member's insert builds and probes the founded keys' set: ${Str.slice(0, 600)(text)}`
 					)
 					assert.ok(

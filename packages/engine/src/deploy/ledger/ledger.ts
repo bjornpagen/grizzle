@@ -27,7 +27,7 @@ import {
 } from "#compiler/deploy/ledger/ordinal.ts"
 import type { Installed } from "#compiler/deploy/snapshot/objects.ts"
 import type { PhysicalObject } from "#compiler/ir/products.ts"
-import { revokedFromPublic } from "#compiler/physical/ddl/definer.ts"
+import { revokedFromPublic } from "#compiler/physical/ddl/revoke.ts"
 import {
 	digestType,
 	fileNameType,

@@ -38,7 +38,7 @@ import { identifierOf, identity } from "#compiler/core/identity.ts"
 import { int8Max } from "#compiler/core/integers.ts"
 import { clocksOf } from "#compiler/ir/instant.ts"
 import type { InstallBuilder } from "#compiler/physical/ddl/context.ts"
-import { revokeExecute } from "#compiler/physical/ddl/definer.ts"
+import { revokeExecute } from "#compiler/physical/ddl/revoke.ts"
 import { enforcement, type Node } from "#compiler/physical/obligations/graph.ts"
 import { noAdvice } from "#compiler/sql/advice.ts"
 import type {

@@ -17,7 +17,7 @@ import type { Gen } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, String as Str } from "effect"
 import { type BorrowLock, classPrefix, type LockOrder } from "#compiler/core/certificate.ts"
-import { lit, types } from "#compiler/sql/build.ts"
+import { lit, provedSelect, target, types } from "#compiler/sql/build.ts"
 import { printStatement } from "#compiler/sql/print.ts"
 import { applyBorrow, borrowedUnits } from "#compiler/write/borrow/apply.ts"
 
@@ -112,7 +112,7 @@ export const aLoadApplyBorrowsEachUnitOnceItsOwnLockWrittenExclusiveReadSharedBy
 					lit.int(given.reserve, types.bigint)
 				)
 				const { ids, modes } = specified(given)
-				const text = printStatement(borrow.statement)
+				const text = printStatement(provedSelect("oneRow", [target(borrow.call)], [], []))
 				assert.ok(
 					Str.includes(`'{${ids}}'`)(text) && Str.includes(`'{${modes}}'`)(text),
 					`the apply hands the borrow function '{${ids}}' and '{${modes}}': ${text}`

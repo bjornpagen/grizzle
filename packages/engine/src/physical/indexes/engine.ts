@@ -51,7 +51,7 @@ import {
 } from "#compiler/ir/products.ts"
 import { baseOf, fewValued, type ScalarType, rangeOf } from "#compiler/ir/scalar.ts"
 import type { BuiltTarget, InstallBuilder, TargetField } from "#compiler/physical/ddl/context.ts"
-import { revokedFromPublic } from "#compiler/physical/ddl/definer.ts"
+import { revokedFromPublic } from "#compiler/physical/ddl/revoke.ts"
 import type { KeyIndex } from "#compiler/physical/ddl/tables.ts"
 import {
 	type Block,

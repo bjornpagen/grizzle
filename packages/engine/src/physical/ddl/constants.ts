@@ -73,7 +73,7 @@ import {
 import type { LawModel } from "#compiler/laws/model/model.ts"
 import { literalKey } from "#compiler/laws/model/names.ts"
 import type { InstallBuilder } from "#compiler/physical/ddl/context.ts"
-import { revokedFromPublic } from "#compiler/physical/ddl/definer.ts"
+import { revokedFromPublic } from "#compiler/physical/ddl/revoke.ts"
 import { persistentText } from "#compiler/physical/ddl/expr.ts"
 import { enforcement, lawReasons, type Node } from "#compiler/physical/obligations/graph.ts"
 import { closedPayloadAre } from "#compiler/scalar/regex/admit.ts"

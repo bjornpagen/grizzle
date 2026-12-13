@@ -56,9 +56,9 @@ export const aPackagesPublishKeepsEveryStoredRelationAtItsOwnRowsHoweverManyPack
 		kills: [
 			{
 				file: "packages/engine/src/physical/install/compile.ts",
-				original: "\t\t\t\t\t\t? [[s, bindRoutine(s, new AdviceScope(), catalog)] as const]\n",
+				original: "\t\t\t\t\t\t? [[s, bindRoutine(s, new AdviceScope(), routineCatalog(s))] as const]\n",
 				replacement:
-					'\t\t\t\t\t\t? [[s, { kind: "bound" as const, routine: bindWholeRoutine(s, new AdviceScope(), catalog, () => false) }] as const]\n',
+					'\t\t\t\t\t\t? [[s, { kind: "bound" as const, routine: bindWholeRoutine(s, new AdviceScope(), routineCatalog(s), () => false) }] as const]\n',
 				why: "The judge's routines are bound as a data step is, every read of a stored relation whole: each upkeep reads every package's rows of the relations it joins at each publish, its work growing with the packages beside it, the per-write cost of grizzle 26760a21's upkeeps that COLD measured."
 			}
 		]

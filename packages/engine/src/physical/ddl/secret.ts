@@ -20,7 +20,7 @@
  */
 import { identity } from "#compiler/core/identity.ts"
 import type { InstallBuilder } from "#compiler/physical/ddl/context.ts"
-import { revokedFromPublic } from "#compiler/physical/ddl/definer.ts"
+import { revokedFromPublic } from "#compiler/physical/ddl/revoke.ts"
 import { enforcement, type Node } from "#compiler/physical/obligations/graph.ts"
 import { type Expr, type FromSource, type ObjectName, secretColumn } from "#compiler/sql/ast.ts"
 import { binary, call, col, eq, lit, objectName, secretCreated, types } from "#compiler/sql/build.ts"

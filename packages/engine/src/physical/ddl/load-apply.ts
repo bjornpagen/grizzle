@@ -37,29 +37,33 @@ import type { RoutineAdvice } from "#compiler/core/advice.ts"
 import { identifierOf, identity } from "#compiler/core/identity.ts"
 import type { TypeRef } from "#compiler/core/literal.ts"
 import { compareStrings } from "#compiler/core/order.ts"
-import type { RoleGrants, TableHeld, TablePrivilege } from "#compiler/core/privilege.ts"
+import type { TableHeld, TablePrivilege } from "#compiler/core/privilege.ts"
 import { sqlstates } from "#compiler/core/sqlstate.ts"
 import { derivedMapMaxBytes } from "#compiler/core/wire.ts"
 import { type ApplyParts, applyBlock, applyVariables, type RefillBody } from "#compiler/load/body.ts"
-import { type CompiledLoad, type CompiledLoadForm, withTemporary } from "#compiler/load/compile.ts"
+import {
+	type CompiledLoad,
+	type CompiledLoadForm,
+	loadVariants,
+	withTemporary
+} from "#compiler/load/compile.ts"
 import type { InstallBuilder } from "#compiler/physical/ddl/context.ts"
-import { applyMark, revokeExecute } from "#compiler/physical/ddl/definer.ts"
-import { grantStatement, type TableGrant } from "#compiler/physical/ddl/roles.ts"
+import { applyMark } from "#compiler/physical/ddl/definer.ts"
+import { revokeExecute } from "#compiler/physical/ddl/revoke.ts"
 import { prefixAt, secretRead, secretRowAt } from "#compiler/physical/ddl/secret.ts"
 import { enforcement, type Node } from "#compiler/physical/obligations/graph.ts"
 import { noAdvice } from "#compiler/sql/advice.ts"
-import { type HeldContext, variantPaths } from "#compiler/served/variants.ts"
 import {
 	type Expr,
 	type Grant,
+	type GrantColumns,
 	type NameKey,
 	nameKey,
 	type ObjectName,
 	type PlFunction,
 	type PlStatement,
 	type Select,
-	type SessionTable,
-	type SqlStatement
+	type LoadSessionTable,
 } from "#compiler/sql/ast.ts"
 import type { ReadCatalog } from "#compiler/sql/bind.ts"
 import type { IndexRef, PlanResolver } from "#compiler/sql/index-ref.ts"
@@ -83,15 +87,12 @@ import {
 	types
 } from "#compiler/sql/build.ts"
 import { applyDatabaseGrants } from "#compiler/sql/catalog.ts"
-import { statementNeeds } from "#compiler/sql/grants.ts"
+import { type StatementNeeds, statementNeeds } from "#compiler/sql/grants.ts"
 import { installedTypes } from "#compiler/sql/type-schemas.ts"
 
-/** A variant's path as its open's and apply's names digest it (identity.loadOpen, identity.loadApply). */
-export const variantKey = (contexts: ReadonlyArray<HeldContext>): string =>
-	JSON.stringify(contexts.map((c) => [c.context, c.holding]))
 
 /** The installation's apply role: its name, and the object every function of it is created after. */
-export interface ApplyRole {
+interface ApplyRole {
 	readonly role: string
 	readonly node: Node<"setup">
 }
@@ -100,7 +101,7 @@ export interface ApplyRole {
  * The installation's apply role (the module's doc), created and adopted, with USAGE on each level's schema and the
  * installation's, and TEMPORARY on the database (sql/ast.ts DatabaseGrant), so its open makes the session's tables.
  */
-export const addApplyRole = (b: InstallBuilder): ApplyRole => {
+const addApplyRole = (b: InstallBuilder): ApplyRole => {
 	const named = identity.applyRole(identifierOf(b.settings.levels[0]))
 	const role = b.name(named)
 	const node = b.add(
@@ -127,10 +128,10 @@ export const addApplyRole = (b: InstallBuilder): ApplyRole => {
 }
 
 /** The ends of a load's apply (load/body.ts ApplyTerms `end`), the values of its type (`addLoadEnd`). */
-export const loadEnds = ["input", "cut", "refused", "recut"] as const
+const loadEnds = ["input", "cut", "refused", "recut"] as const
 
 /** A load's apply's end type: its type, and the object every apply is created after. */
-export interface LoadEnd {
+interface LoadEnd {
 	readonly type: TypeRef
 	readonly node: Node<"setup">
 }
@@ -139,7 +140,7 @@ export interface LoadEnd {
  * The type a load's apply ends by (identity.loadEnd): a domain of text whose CHECK admits exactly `loadEnds`, so the
  * row an apply returns holds no other end, and the runner decodes it once at the wire (an end outside them a defect).
  */
-export const addLoadEnd = (b: InstallBuilder): LoadEnd => {
+const addLoadEnd = (b: InstallBuilder): LoadEnd => {
 	const named = identity.loadEnd()
 	b.name(named)
 	b.name(identity.domainCheck(named))
@@ -234,8 +235,8 @@ const stageOwned = (name: string): ReadonlyArray<PlStatement> => [
 	{ kind: "if", branches: [{ condition: not(ownedByUs), body: [notOurs(name)] }], else: [] }
 ]
 
-/** A session table's name in pg_temp (sql/ast.ts SessionTable). */
-export const sessionTableName = (t: SessionTable): string => {
+/** A session table's name in pg_temp (sql/ast.ts LoadSessionTable). */
+const sessionTableName = (t: LoadSessionTable): string => {
 	switch (t.kind) {
 		case "stage":
 			return t.copy.stage
@@ -251,9 +252,9 @@ export const sessionTableName = (t: SessionTable): string => {
  * stands, created (sql/ast.ts PlStatement `createSessionTable`); where the apply role's stands, left; where any other
  * stands, 42501, so a table a login made under its name is never taken for the open's.
  */
-export const openFunction = (
+const openFunction = (
 	name: ObjectName,
-	tables: ReadonlyArray<SessionTable>,
+	tables: ReadonlyArray<LoadSessionTable>,
 	inserters: NonEmptyReadonlyArray<string>
 ): PlFunction => ({
 	kind: "createFunction",
@@ -289,7 +290,7 @@ export const openFunction = (
 })
 
 /** The probe of every session table of `tables` (`stageOwned`), in their order. */
-export const stagesOwned = (tables: ReadonlyArray<string>): ReadonlyArray<PlStatement> =>
+const stagesOwned = (tables: ReadonlyArray<string>): ReadonlyArray<PlStatement> =>
 	tables.flatMap(stageOwned)
 
 /** `__set := set_config(<name>, <value>, true)`: the transaction-local setting `name` stated `value`. */
@@ -336,7 +337,7 @@ const markCleared: ReadonlyArray<PlStatement> = [
  * the documents before it next, and where that document is the apply's first, its share alone passes the bound and it
  * is refused as InputTooLarge `derived`.
  */
-export const measured = (measure: Select, end: TypeRef): ReadonlyArray<PlStatement> => {
+const measured = (measure: Select, end: TypeRef): ReadonlyArray<PlStatement> => {
 	const v = wrapperVariables
 	return [
 		{ kind: "assign", target: v.sum, value: lit.int(0, types.bigint) },
@@ -404,7 +405,7 @@ export const measured = (measure: Select, end: TypeRef): ReadonlyArray<PlStateme
 }
 
 /** What a variant's apply is made of: its parts but the refills' measures, each refill's measure rows, and its tables. */
-export interface ApplyBody {
+interface ApplyBody {
 	readonly parts: Omit<ApplyParts, "refills" | "documents">
 	readonly refills: ReadonlyArray<{ readonly statements: RefillBody["statements"]; readonly measure: Select }>
 	/** Every session table the body names, by its name in pg_temp: its stages and its added tables. */
@@ -419,16 +420,16 @@ export interface ApplyBody {
  * borrow's reserve (write/borrow/apply.ts applyBorrow), which the planned graph of the finished installation states
  * and its load file carries.
  */
-export const applyParams = { documents: "documents", fingerprint: "fingerprint", reserve: "reserve" } as const
+const applyParams = { documents: "documents", fingerprint: "fingerprint", reserve: "reserve" } as const
 
 /** The types of the apply's parameters, in order (`applyParams`). */
-export const applyArgs: ReadonlyArray<TypeRef> = [types.integer, types.text, types.bigint]
+const applyArgs: ReadonlyArray<TypeRef> = [types.integer, types.text, types.bigint]
 
 /**
  * The apply of a variant (the module's doc) named `name`, of `body`, its end of the type `end` (identity.loadEnd), the
  * mark named under the installation's `secret`.
  */
-export const applyFunction = (
+const applyFunction = (
 	name: ObjectName,
 	body: ApplyBody,
 	end: TypeRef,
@@ -509,18 +510,16 @@ export const applyFunction = (
 }
 
 /**
- * The grants of the apply role (the module's doc): what every statement of `bodies` needs of each stored table its
- * catalog binds (an apply's the installation's with its session's tables, `withTemporary`, which are none of the role's) (sql/grants.ts statementNeeds), unioned, a table's privilege where any needs the table's, else the
- * columns each needs; nothing else.
+ * The needs of the apply role (the module's doc): what every statement of `bodies` needs of each stored table its
+ * catalog binds (sql/grants.ts statementNeeds), unioned: a table's privilege where any needs the table's, else the
+ * columns each needs. A session's table is none of them (statementNeeds), the open that makes it the apply role's own.
  */
-export const applyNeeds = (
-	bodies: ReadonlyArray<{ readonly statement: SqlStatement; readonly catalog: ReadCatalog }>
-): RoleGrants => {
-	const out = new Map<string, Map<TablePrivilege, TableHeld>>()
+export const applyNeeds = (bodies: ReadonlyArray<ApplyBodyRead>): StatementNeeds => {
+	const out = new Map<string, { readonly table: ObjectName; readonly held: Map<TablePrivilege, TableHeld> }>()
 	for (const { statement, catalog } of bodies) {
 		for (const [relation, needed] of statementNeeds(statement, catalog)) {
-			const held = out.getOrInsertComputed(relation, () => new Map())
-			for (const [privilege, need] of needed) {
+			const held = out.getOrInsertComputed(relation, () => ({ table: needed.table, held: new Map() })).held
+			for (const [privilege, need] of needed.held) {
 				const now = held.get(privilege)
 				held.set(
 					privilege,
@@ -537,27 +536,33 @@ export const applyNeeds = (
 }
 
 /**
- * The grants of `needs` (`applyNeeds`) as roles.ts states a role's (TableGrant): a table's privileges where a need is
- * the table's, DELETE always, and each column privilege on exactly its columns; printed to the apply role by roles.ts
- * grantStatement, the one printer of a role's grants.
+ * The GRANTs of `needs` (`applyNeeds`) to the apply role `role`, each on the table as its bodies name it, in relation
+ * order: a table's privilege where a need is the table's, DELETE always; a column privilege on exactly its columns.
  */
-export const applyGrants = (needs: RoleGrants): ReadonlyArray<TableGrant> =>
+const applyGrants = (needs: StatementNeeds, role: string): ReadonlyArray<Grant | GrantColumns> =>
 	[...needs]
 		.toSorted(([x], [y]) => compareStrings(x, y))
-		.flatMap(([relation, held]) =>
-			[...held].flatMap(([privilege, h]): ReadonlyArray<TableGrant> => {
+		.flatMap(([, { table, held }]) =>
+			[...held].flatMap(([privilege, h]): ReadonlyArray<Grant | GrantColumns> => {
 				if (h.kind === "table" || privilege === "DELETE") {
-					return [{ kind: "table", relation, privileges: [privilege] }]
+					return [
+						{
+							kind: "grant",
+							privileges: [privilege],
+							on: { kind: "TABLE", names: [table] },
+							to: [{ kind: "role", name: role }]
+						}
+					]
 				}
 				const [c0, ...cs] = [...h.columns].toSorted(compareStrings)
 				return c0 === undefined
 					? []
-					: [{ kind: "columns", relation, privilege, columns: [c0, ...cs] }]
+					: [{ kind: "grantColumns", privilege, table, columns: [c0, ...cs], to: role }]
 			})
 		)
 
 /** The EXECUTE grant of a variant's open or apply `fn` to the world role `role` (its REVOKE from PUBLIC precedes it). */
-export const callable = (fn: ObjectName, args: ReadonlyArray<TypeRef>, role: string): ReadonlyArray<Grant> => [
+const callable = (fn: ObjectName, args: ReadonlyArray<TypeRef>, role: string): ReadonlyArray<Grant> => [
 	{
 		kind: "grant",
 		privileges: ["EXECUTE"],
@@ -596,18 +601,35 @@ export const appliedResolver = (applied: AppliedRoutine, resolve: PlanResolver):
 	pinned: (request, needs) => applied.unplanned.has(request.relation) || resolve.pinned(request, needs)
 })
 
+/** A body the apply role runs, an open or an apply, with the catalog it binds over: what its needs are read under
+ * (`applyNeeds`). */
+export interface ApplyBodyRead {
+	readonly statement: PlFunction
+	readonly catalog: ReadCatalog
+}
+
+/**
+ * The installation's loads as `addLoadApplies` installs them: each apply as the routine binding reads it, by its name,
+ * and every body the apply role runs with its catalog, which its grants are exactly the needs of (`applyNeeds`): what a
+ * test of the role's privileges reads them by (physical/install/compile.ts Installation `applyBodies`).
+ */
+export interface InstalledApplies {
+	readonly routines: ReadonlyMap<NameKey, AppliedRoutine>
+	readonly bodies: ReadonlyArray<ApplyBodyRead>
+}
+
 /** What a variant's apply opens with, which the load's compile states of its form (load/body.ts ApplyParts): its
  * snapshot's admission and its borrow. */
 export interface ApplyEntry {
 	readonly admit: Expr
-	readonly borrow: Select
+	readonly borrow: Expr
 }
 
 /**
  * Every loaded member of `loads`, installed (the module's doc): the apply role and the end type once, where any member
  * is loaded, then each variant's open and apply, created as the owner, handed to the apply role (sql/ast.ts
  * HandOverFunction) and callable by the member's loading role alone; then the apply role's grants, exactly what every
- * body needs (`applyNeeds`, `applyGrants`, printed by roles.ts grantStatement). Each variant's entry is `entryOf`'s. The
+ * body needs (`applyNeeds`, `applyGrants`). Each variant's entry is `entryOf`'s. The
  * catalog each apply binds over, by its name, the installation's with the session's tables its form binds
  * (load/compile.ts withTemporary), which the installation's routine binding reads it by.
  */
@@ -619,11 +641,11 @@ export const addLoadApplies = (
 		form: CompiledLoadForm,
 		args: { readonly fingerprint: Expr; readonly reserve: Expr }
 	) => ApplyEntry
-): ReadonlyMap<NameKey, AppliedRoutine> => {
+): InstalledApplies => {
 	const bound = new Map<NameKey, AppliedRoutine>()
 	const [first] = loads
 	if (first === undefined) {
-		return bound
+		return { routines: bound, bodies: [] }
 	}
 	const role = addApplyRole(b)
 	const end = addLoadEnd(b)
@@ -642,12 +664,11 @@ export const addLoadApplies = (
 			world !== undefined && more.length === 0
 				? [world]
 				: defect(`login ${load.login}, which loads ${load.member}, enters one role, not ${1 + more.length}`)
-		for (const { change: form, contexts } of variantPaths(load.variants)) {
-			const key = variantKey(contexts)
-			const tables: ReadonlyArray<SessionTable> = [
-				...form.stages.map((s): SessionTable => ({ kind: "stage", copy: s.copy })),
-				...form.tables.map((added): SessionTable => ({ kind: "added", added })),
-				...form.carriers.map((carrier): SessionTable => ({ kind: "carrier", carrier }))
+		for (const { form, key } of loadVariants(load)) {
+			const tables: ReadonlyArray<LoadSessionTable> = [
+				...form.stages.map((s): LoadSessionTable => ({ kind: "stage", copy: s.copy })),
+				...form.tables.map((added): LoadSessionTable => ({ kind: "added", added })),
+				...form.carriers.map((carrier): LoadSessionTable => ({ kind: "carrier", carrier }))
 			]
 			const openNamed = identity.loadOpen(load.member, key)
 			const applyNamed = identity.loadApply(load.member, key)
@@ -686,7 +707,7 @@ export const addLoadApplies = (
 								fn,
 								revokeExecute(fn.name, args),
 								{ kind: "handOverFunction", name: { ...fn.name, args }, owner: role.role },
-								...worlds.flatMap((world) => callable(fn.name, args, world))
+								...worlds.flatMap((loading) => callable(fn.name, args, loading))
 							],
 							reasons: [enforcement(`the load of ${load.member} by login ${load.login}`)],
 							phase: "validate"
@@ -697,11 +718,11 @@ export const addLoadApplies = (
 			}
 		}
 	}
-	const grants = applyGrants(
-		applyNeeds(
-			bodies.map((fn) => ({ statement: fn, catalog: bound.get(nameKey(fn.name))?.catalog ?? catalog }))
-		)
-	).map(grantStatement(b, role.role))
+	const read: ReadonlyArray<ApplyBodyRead> = bodies.map((fn) => ({
+		statement: fn,
+		catalog: bound.get(nameKey(fn.name))?.catalog ?? catalog
+	}))
+	const grants = applyGrants(applyNeeds(read), role.role)
 	const [g0, ...gs] = grants
 	if (g0 !== undefined) {
 		b.add(
@@ -724,5 +745,5 @@ export const addLoadApplies = (
 			[role.node, secret.node, ...functions]
 		)
 	}
-	return bound
+	return { routines: bound, bodies: read }
 }

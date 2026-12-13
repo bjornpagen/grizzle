@@ -69,7 +69,11 @@ import { addImmutableGuards, addTruncateGuards } from "#compiler/physical/ddl/im
 import { addLibrary } from "#compiler/physical/ddl/library.ts"
 import { addLiveSource } from "#compiler/physical/ddl/live.ts"
 import { addLockProtocol } from "#compiler/physical/ddl/lock-protocol.ts"
-import { addLoadApplies, appliedResolver } from "#compiler/physical/ddl/load-apply.ts"
+import {
+	addLoadApplies,
+	type ApplyBodyRead,
+	appliedResolver
+} from "#compiler/physical/ddl/load-apply.ts"
 import type { InstallNames } from "#compiler/physical/ddl/names.ts"
 import { addDataStepRecheck, type InstalledRecheck } from "#compiler/physical/ddl/recheck.ts"
 import { addWorlds, type InstalledLogin } from "#compiler/physical/ddl/roles.ts"
@@ -245,6 +249,12 @@ export interface Installation extends InstallPlan {
 	 * installation installs as routines (physical/ddl/load-apply.ts), which generate prints into the member's load file.
 	 */
 	readonly loads: ReadonlyArray<CompiledLoad>
+	/**
+	 * Every body the installation's apply role runs, each loaded variant's open and apply, with the catalog it binds over
+	 * (physical/ddl/load-apply.ts ApplyBodyRead): the role is granted exactly their needs (load-apply.ts applyNeeds), which
+	 * a test reads the role's privileges against.
+	 */
+	readonly applyBodies: ReadonlyArray<ApplyBodyRead>
 	/** Its served programs' access as the snapshot records it, read once off `programAccess` (servedAccess). */
 	readonly served: {
 		readonly access: WorkloadAccess
@@ -636,18 +646,21 @@ export const installationOfPlan = (
 		/** Each loaded member's open and apply, installed as the apply role's (physical/ddl/load-apply.ts), before the
 		 * installation's routines are bound, so each is bound and advised as every routine is. */
 		const applied = addLoadApplies(b, loads, catalog, (form, args) => applyEntryOf(b, form, args))
+		/** The catalog a routine binds over: an apply's own (load-apply.ts AppliedRoutine), every other the installation's. */
+		const routineCatalog = (fn: { readonly name: ObjectName }) =>
+			applied.routines.get(nameKey(fn.name))?.catalog ?? catalog
 		const routines = new Map(
 			b.graph
 				.statements()
 				.flatMap((s) =>
 					s.kind === "createFunction"
-						? [[s, bindRoutine(s, new AdviceScope(), applied.get(nameKey(s.name))?.catalog ?? catalog)] as const]
+						? [[s, bindRoutine(s, new AdviceScope(), routineCatalog(s))] as const]
 						: []
 				)
 		)
 		const routineAsks = [...routines].flatMap(([fn, bound]) => {
 			const by = rules.requesters.get(nameKey(fn.name))
-			const unplanned = applied.get(nameKey(fn.name))?.unplanned
+			const unplanned = applied.routines.get(nameKey(fn.name))?.unplanned
 			const asked = planRequests(bound.kind === "bound" ? bound.routine.plan : bound.plan).filter(
 				(r) => unplanned === undefined || !unplanned.has(r.relation)
 			)
@@ -661,20 +674,16 @@ export const installationOfPlan = (
 		/** Each served program's requests and their paths, every read its bound statements make (write/program/served.ts
 		 * ServableWrite). */
 		const stored = new Set(b.indexedViews().map((v) => v.relation))
-		const programAccess = [
-			...programs.map((p) => ({
+		const programAccess = programs.map((p) => {
+			const asked = p.plans.flatMap(planRequests)
+			return {
 				login: p.login,
 				program: p.program,
 				desc: p.desc,
-				asked: p.plans.flatMap(planRequests)
-			})),
-		].map(({ login, program, desc, asked }) => ({
-			login,
-			program,
-			desc,
-			paths: asked.map((r) => pathOf(r, stored.has(r.relation))),
-			requests: asked
-		}))
+				paths: asked.map((r) => pathOf(r, stored.has(r.relation))),
+				requests: asked
+			}
+		})
 		const requests = [
 			...reverseRequests(b),
 			...extensionRequests,
@@ -725,7 +734,7 @@ export const installationOfPlan = (
 					index: (r, needs) => resolve.index(resolvedAs(r), needs),
 					pinned: (r, needs) => resolve.pinned(resolvedAs(r), needs)
 				}
-				const apply = applied.get(nameKey(fn.name))
+				const apply = applied.routines.get(nameKey(fn.name))
 				const resolved = plannedPlan(
 					bound.plan,
 					apply === undefined ? installed : appliedResolver(apply, installed)
@@ -805,6 +814,7 @@ export const installationOfPlan = (
 			programAccess: programAccess.map(({ desc: _desc, ...access }) => access),
 			served: servedAccess({ worlds: worlds.worlds, programAccess }),
 			loads,
+			applyBodies: applied.bodies,
 			recheck
 		}
 	})
