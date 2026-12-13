@@ -2,6 +2,7 @@ import { leadingReason } from "#compiler/analysis/certificates/reasons.ts"
 import {
 	atMost,
 	type Cardinality,
+	keyCardinality,
 	leastCardinality,
 	productCardinality,
 	sumCardinality,
@@ -1308,10 +1309,27 @@ const baseProps = (node: NodeOf<"Base">, cx: RuleContext): PhysicalProps => {
 	return finish(node, cx, {
 		fds,
 		fixed: new Map(),
-		maxCard: unbounded,
+		maxCard:
+			node.relationKind === "world"
+				? unbounded
+				: leastCardinality(
+						declared.map((k) =>
+							keyCardinality(
+								k.map((c) => typeIn(node, c)),
+								ownPremise(node)
+							)
+						)
+					),
 		dedup: placed
 	})
 }
+
+/** The type of the column `name` of `node`'s heading. */
+const typeIn = (node: NodeOf<"Base">, name: FieldName): ScalarType =>
+	defined(
+		node.heading.find((c) => c.name === name),
+		`the key column ${name} of ${node.relation}, a column of its heading`
+	).type
 
 /**
  * The key `k` of a stored relation `node` reads, a Base's or a Delta's, declared where the catalog holds its constraint,

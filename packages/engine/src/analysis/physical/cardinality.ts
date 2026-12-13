@@ -1,4 +1,5 @@
 import { type Justification, joinJustifications } from "#compiler/analysis/physical/fds.ts"
+import { baseOf, type ScalarType } from "#compiler/ir/scalar.ts"
 
 /**
  * An upper bound on how many rows a relation has: at most `rows`, on what proves it (`just`: a take's or a filter's
@@ -60,3 +61,26 @@ export const productCardinality = (bounds: ReadonlyArray<Cardinality>): Cardinal
 	}
 	return open ? unbounded : atMost(rows, joinJustifications(justs))
 }
+
+/**
+ * How many values a column of type `t` holds, on `just`: a boolean's two, a closed id's codes (the subset it names, or
+ * its roster's every live handle), each through its domains to their base; no bound for a type of any other carrier,
+ * whose values no declaration counts.
+ */
+export const domainCardinality = (t: ScalarType, just: Justification): Cardinality => {
+	const base = baseOf(t)
+	return base.carrier === "bool"
+		? atMost(2n, just)
+		: base.carrier === "code"
+			? atMost(BigInt((base.only ?? base.roster.handles).length), just)
+			: unbounded
+}
+
+/**
+ * The rows a key of columns of `types` lets a relation hold, on `just`: the product of their domains (a key holds each
+ * combination of its columns' values at most once), unbounded where a column's domain is; one row for the empty key.
+ */
+export const keyCardinality = (
+	types: ReadonlyArray<ScalarType>,
+	just: Justification
+): Cardinality => productCardinality(types.map((t) => domainCardinality(t, just)))

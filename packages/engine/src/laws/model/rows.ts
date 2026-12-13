@@ -1,3 +1,5 @@
+import { keyCardinality, leastCardinality } from "#compiler/analysis/physical/cardinality.ts"
+import { justify } from "#compiler/analysis/physical/fds.ts"
 import type { LawCapability } from "#compiler/core/causes.ts"
 import {
 	blockSize,
@@ -6,6 +8,7 @@ import {
 	pageHeaderBytes
 } from "#compiler/core/page.ts"
 import type { FieldDesc } from "#compiler/ir/desc.ts"
+import type { TheoryRelation } from "#compiler/ir/law.ts"
 import { alignUp, bitsPerByte, maxAlign } from "#compiler/schema/representability.ts"
 import { datumBound, isFixedWidth } from "#compiler/schema/representability.ts"
 
@@ -117,3 +120,45 @@ export const wideRow = (
 	const bytes = rowBytes(columns)
 	return bytes > limit ? { kind: "wideRow", relation, limit, bytes } : undefined
 }
+
+/**
+ * A stored table whose rows its keys bound (analysis/physical/cardinality.ts keyCardinality): its relation, the most
+ * rows its keys' finite domains let it hold, and the most bytes a row takes (`rowBytes`), so the bytes it holds are at
+ * most their product, which a reader prices a read of the whole table by.
+ */
+export interface HeapBound {
+	readonly relation: string
+	readonly rows: bigint
+	readonly rowBytes: number
+}
+
+/**
+ * Each stored table of `relations` (an ordinary relation's or a stored derived one's) a key of which bounds its rows:
+ * the least bound any of its keys' domains gives (keyCardinality), with its heading's row bytes, each field at the most
+ * it takes; a table no key bounds is none of them.
+ */
+export const heapBoundsOf = (
+	relations: Readonly<Record<string, TheoryRelation>>
+): ReadonlyArray<HeapBound> =>
+	Object.values(relations).flatMap((r): ReadonlyArray<HeapBound> => {
+		if (r.kind === "closed") {
+			return []
+		}
+		const bound = leastCardinality(
+			[r.primary, ...r.candidates].map((k) =>
+				keyCardinality(
+					k.fields.map((f) => f.type),
+					justify({})
+				)
+			)
+		)
+		return bound.kind === "unbounded"
+			? []
+			: [
+					{
+						relation: r.name,
+						rows: bound.rows,
+						rowBytes: rowBytes(r.heading.map((f) => rowColumn(f.desc, false)))
+					}
+				]
+	})

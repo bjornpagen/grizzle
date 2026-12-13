@@ -50,6 +50,7 @@ import {
 	cursorBreaksOf,
 	deleteTargetReadsOf,
 	type Read,
+	onePageTables,
 	refusedReadsOf,
 	removalBreaksOf,
 	seekBreaksOf
@@ -142,9 +143,13 @@ const lawOver = (load: ServedLoad, installed: Installed, store: Store) =>
 			routinesOf(installed.installation)
 		)
 		const keys = yield* uniqueKeysOf(explainer)
+		const onePage = onePageTables(
+			installed.installation.heapBounds,
+			(relation) => installed.installation.names.relation(relation).name
+		)
 		return {
 			refused: Arr.flatMap(plans, ({ text, plan }) => {
-				const probes = refusedReadsOf(plan)
+				const probes = refusedReadsOf(plan, onePage)
 				return probes.length === 0
 					? []
 					: [`${Arr.join(probes, "; ")} in ${Str.slice(0, 240)(text)}`]
@@ -342,6 +347,12 @@ export const aDrawnSchemasLoadReadsItsSessionTablesWholeNeverOnceARow = property
 		],
 		kills: [
 			{
+				file: "packages/engine/src/analysis/physical/cardinality.ts",
+				original: "\t\t? atMost(2n, just)\n",
+				replacement: "\t\t? unbounded\n",
+				why: "A key of booleans whose domain no bound counts leaves its relation unbounded, so the whole read of a table of at most four rows its probe makes is refused: the one-page bound of a key of finite domains is what the law admits such a read by."
+			},
+			{
 				file: "packages/engine/src/load/checks.ts",
 				original:
 					'\t\t\t\t\t\tfirst: { kind: "table", table: w.twin, alias: twin },\n\t\t\t\t\t\tsteps: [\n\t\t\t\t\t\t\t{\n\t\t\t\t\t\t\t\tkind: "on",\n\t\t\t\t\t\t\t\tsource: { kind: "table", table: w.table, alias: row },',
@@ -408,7 +419,7 @@ export const aProbeIsASessionTablesScanThatRunsOnceARowOfAnotherRelation = prope
 				if (Arr.some(model, (r) => !Str.startsWith("grizzle_")(r) && !Str.startsWith("CTE ")(r))) {
 					c.note("a stored relation read whole")
 				}
-				assertThat(Arr.map(refusedReadsOf(plan), relationOfRead), multisetOf(model))
+				assertThat(Arr.map(refusedReadsOf(plan, new Set()), relationOfRead), multisetOf(model))
 			}),
 		oracle: {
 			kind: "second-implementation",

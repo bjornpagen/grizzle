@@ -15,6 +15,8 @@
  */
 import { regex } from "arkregex"
 import { Array as Arr, Option, String as Str } from "effect"
+import { blockSize, itemIdBytes, pageHeaderBytes } from "#compiler/core/page.ts"
+import type { HeapBound } from "#compiler/laws/model/rows.ts"
 import { type PlanNode, sessional } from "#test/support/load/explain.ts"
 
 /** The conditions EXPLAIN (FORMAT JSON) states beside a node, each a text over the aliases its relations are scanned as. */
@@ -202,27 +204,33 @@ const catalogs: ReadonlySet<string> = new Set(["pg_catalog", "information_schema
 
 /**
  * Every whole read of a stored relation in a plan: a Seq Scan of a relation that is neither a session table nor the
- * server's catalog (a Hash over one included), named by its relation. A load reads the store by its keys, each an index
- * probe; a read of a whole stored relation costs the relation's size, not the load's (L2's ruling: strict, no read
- * whole by design until the load file states one).
+ * server's catalog (a Hash over one included), named by its relation, but of one of `onePage`. A load reads the store
+ * by its keys, each an index probe; a read of a whole stored relation costs the relation's size, not the load's. A
+ * relation of `onePage` holds, by its keys' finite domains, at most rows whose bytes fit one heap page
+ * (physical/install/compile.ts Installation `heapBounds`, `onePageTables`): its whole read reads one page, no more than
+ * an index descent, so it costs a constant.
  */
-export const wholeReadsOf = (node: Read): ReadonlyArray<string> => {
+export const wholeReadsOf = (node: Read, onePage: ReadonlySet<string>): ReadonlyArray<string> => {
 	const relation = node["Relation Name"]
 	const schema = node.Schema
 	const own =
 		node["Node Type"] === "Seq Scan" &&
 		relation !== undefined &&
 		!sessional(relation) &&
-		!(schema !== undefined && catalogs.has(schema))
+		!(schema !== undefined && catalogs.has(schema)) &&
+		!onePage.has(relation)
 			? [`whole read of ${relation}`]
 			: []
-	return [...own, ...Arr.flatMap(node.Plans ?? [], wholeReadsOf)]
+	return [...own, ...Arr.flatMap(node.Plans ?? [], (child) => wholeReadsOf(child, onePage))]
 }
 
-/** A plan's reads the load laws refuse: its probes into session tables and its whole reads of stored relations. */
-export const refusedReadsOf = (node: Read): ReadonlyArray<string> => [
+/**
+ * A plan's reads the load laws refuse: its probes into session tables and its whole reads of stored relations, but of
+ * a relation of `onePage` (wholeReadsOf).
+ */
+export const refusedReadsOf = (node: Read, onePage: ReadonlySet<string>): ReadonlyArray<string> => [
 	...probesOf(node),
-	...wholeReadsOf(node)
+	...wholeReadsOf(node, onePage)
 ]
 
 /**
@@ -394,3 +402,20 @@ export const removalBreaksOf = (plan: Read, text: string): ReadonlyArray<string>
 	}),
 	...Arr.filter(deleteTargetReadsOf(plan), (read) => !Str.startsWith("Tid Scan of ")(read))
 ]
+
+/**
+ * The tables of an installation whose every row fits one heap page by its keys' finite domains (Installation
+ * `heapBounds`), by their table's name: those whose most rows, each at its most bytes and its line pointer, fill no more
+ * than a page after its header (core/page.ts blockSize, PostgreSQL's BLCKSZ), so a whole read of one reads one page.
+ */
+export const onePageTables = (
+	bounds: ReadonlyArray<HeapBound>,
+	tableOf: (relation: string) => string
+): ReadonlySet<string> =>
+	new Set(
+		Arr.flatMap(bounds, (b) =>
+			b.rows * BigInt(b.rowBytes + itemIdBytes) + BigInt(pageHeaderBytes) <= BigInt(blockSize)
+				? [tableOf(b.relation)]
+				: []
+		)
+	)

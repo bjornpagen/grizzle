@@ -25,14 +25,6 @@ import { installedLocks, type RelationLocks } from "#compiler/deploy/locks/deman
 import { type Codebook, firstCodebook } from "#compiler/ir/codes.ts"
 import { programAt } from "#compiler/ir/desc.ts"
 import {
-	advisedLoads,
-	compiledLoads,
-	type InstalledLoad,
-	type LoadProgram,
-	loadRequests
-} from "#compiler/load/compile.ts"
-import { deriveSourceOf } from "#compiler/load/derive.ts"
-import {
 	type AccessPath,
 	type AskedIndexRequest,
 	type IndexRequest,
@@ -42,7 +34,16 @@ import {
 } from "#compiler/ir/products.ts"
 import type { RegexRef } from "#compiler/ir/scalar.ts"
 import type { LawModel } from "#compiler/laws/model/model.ts"
+import { type HeapBound, heapBoundsOf } from "#compiler/laws/model/rows.ts"
 import type { LivePlan } from "#compiler/live/notify.ts"
+import {
+	advisedLoads,
+	compiledLoads,
+	type InstalledLoad,
+	type LoadProgram,
+	loadRequests
+} from "#compiler/load/compile.ts"
+import { deriveSourceOf } from "#compiler/load/derive.ts"
 import { installCatalog } from "#compiler/physical/access/catalog.ts"
 import { pathOf, uniquePaths, uniqueRequests } from "#compiler/physical/access/paths.ts"
 import { addClock } from "#compiler/physical/ddl/clock.ts"
@@ -182,6 +183,11 @@ export interface Installation extends InstallPlan {
 	/** Every keyed table it creates (physical/ddl/context.ts KeyedTable), a head's and the sealed sessions', by the name
 	 * its requests read it by: the table a request on one of them reads, which no relation's installed name is. */
 	readonly keyedTables: ReadonlyArray<KeyedTable>
+	/**
+	 * Each stored table whose keys' finite domains bound its rows, with the most bytes a row takes (laws/model/rows.ts
+	 * heapBoundsOf): what a reader prices a whole read of such a table by, at most its rows times its row bytes.
+	 */
+	readonly heapBounds: ReadonlyArray<HeapBound>
 	/** What its planned graph decides the rule judge's and its captures' tests by (physical/ddl/rules.ts addRules
 	 * `judge`, physical/planned/graph.ts PlannedJudge). */
 	readonly judge: PlannedJudge
@@ -772,6 +778,7 @@ export const installationOfPlan = (
 			]),
 			resolve,
 			serving,
+			heapBounds: heapBoundsOf(model.theory.relations),
 			keyedTables: b.keyedTables().map((k) => ({
 				relation: k.relation,
 				table: k.table,
