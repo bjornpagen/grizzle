@@ -3764,9 +3764,13 @@ export interface EndHolders {
  */
 export type TransactionSnapshot = "statement" | "transaction"
 
+/** The name of the one savepoint grizzle sets (TransactionControl `savepoint`): a load apply's (load/apply.ts). */
+export const loadSavepoint = "grizzle_load"
+
 /**
  * Transaction control: BEGIN, read only or read write, at the level its snapshots name (TransactionSnapshot); COMMIT,
- * ROLLBACK, and SET CONSTRAINTS IMMEDIATE, of every constraint (`all`) or of the named ones, each by its table's schema
+ * ROLLBACK; SAVEPOINT and ROLLBACK TO SAVEPOINT of the one savepoint grizzle sets (loadSavepoint), a load's, which its
+ * prefix pass rolls back to (load/apply.ts); and SET CONSTRAINTS IMMEDIATE, of every constraint (`all`) or of the named ones, each by its table's schema
  * and its name, under which each such deferrable constraint's pending checks run at once and every later one at the end
  * of its statement, so no such trigger event waits for the commit.
  */
@@ -3778,6 +3782,8 @@ export type TransactionControl =
 	  }
 	| { readonly kind: "commit" }
 	| { readonly kind: "rollback" }
+	| { readonly kind: "savepoint" }
+	| { readonly kind: "rollbackToSavepoint" }
 	| {
 			readonly kind: "setConstraintsImmediate"
 			readonly constraints: "all" | NonEmptyReadonlyArray<ObjectName>

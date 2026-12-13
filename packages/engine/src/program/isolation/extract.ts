@@ -4930,6 +4930,8 @@ const statementColumns = (
 		case "revoke":
 		case "revokeRole":
 		case "rollback":
+		case "savepoint":
+		case "rollbackToSavepoint":
 		case "setConstraintsImmediate":
 		case "stubConstant":
 			break

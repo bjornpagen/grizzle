@@ -1700,6 +1700,8 @@ class ScopeWalk {
 			case "begin":
 			case "commit":
 			case "rollback":
+			case "savepoint":
+			case "rollbackToSavepoint":
 			case "setConstraintsImmediate":
 				return
 		}
@@ -1839,6 +1841,8 @@ const headOf = (subject: Walked): string => {
 		case "begin":
 		case "commit":
 		case "rollback":
+		case "savepoint":
+		case "rollbackToSavepoint":
 		case "setConstraintsImmediate":
 			return s.kind
 	}
