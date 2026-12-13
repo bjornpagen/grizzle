@@ -43,6 +43,7 @@ export const seatsAt = (name: string) => {
 export const claimsTemplate = migratedOnceTemplate({
 	declaredIn: import.meta,
 	name: "absent claims",
+	stored: [],
 	options: {
 		label: "claims",
 		first: (name) => {

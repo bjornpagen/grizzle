@@ -69,6 +69,7 @@ export const armsAt = (name: string) => {
 export const armsTemplate = migratedOnceTemplate({
 	declaredIn: import.meta,
 	name: "arm grants",
+	stored: [],
 	options: {
 		label: "arms",
 		first: (name) => {

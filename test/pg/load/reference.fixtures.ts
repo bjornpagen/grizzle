@@ -70,6 +70,7 @@ export const lineageAt = (name: string) => {
 export const lineageTemplate = migratedOnceTemplate({
 	declaredIn: import.meta,
 	name: "load reference",
+	stored: [],
 	options: {
 		label: "lineage",
 		first: (name) => {

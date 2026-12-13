@@ -245,6 +245,7 @@ export const shelfAt = (name: string) => {
 export const shelfTemplate = migratedOnceTemplate({
 	declaredIn: import.meta,
 	name: "load apply",
+	stored: ["Head", "Read", "Uses"],
 	options: {
 		label: "shelf",
 		first: (name) => {

@@ -179,6 +179,12 @@ export const aLoadsStatementsReadItsSessionTablesWholeNeverOnceARow = property.e
 		kept: [],
 		kills: [
 			{
+				file: "test/pg/load/shelf.fixtures.ts",
+				original: "\t\t\treturn { schema: s.schema, logins: [s.login, s.readers] }\n",
+				replacement: "\t\t\treturn { schema: s.schema, logins: [s.login] }\n",
+				why: "A Shelf installed without the login that reads Head leaves Head live, no table, no upkeep, no deleter and no refill in the load file: the template refuses it at planning by name (load/claims.ts), before a case can pass over a load that never touches it."
+			},
+			{
 				file: "packages/engine/src/physical/ddl/tid-delete.ts",
 				original: "\t\t\t\t[and(mapNonEmpty(key, (k) => eq(col(stored, k), col(given, k))))]\n",
 				replacement: "\t\t\t\t[]\n",

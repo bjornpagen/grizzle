@@ -100,6 +100,7 @@ export const sittingsAt = (name: string) => {
 export const sittingsTemplate = migratedOnceTemplate({
 	declaredIn: import.meta,
 	name: "role contexts",
+	stored: [],
 	options: {
 		label: "sittings",
 		first: (name) => {

@@ -90,6 +90,7 @@ export const gatesAt = (name: string) => {
 export const gatesTemplate = migratedOnceTemplate({
 	declaredIn: import.meta,
 	name: "context imports",
+	stored: [],
 	options: {
 		label: "gates",
 		first: (name) => {

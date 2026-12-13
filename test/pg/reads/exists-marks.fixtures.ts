@@ -162,6 +162,7 @@ export const marksAt = (name: string) => {
 export const marksTemplate = migratedOnceTemplate({
 	declaredIn: import.meta,
 	name: "exists marks",
+	stored: [],
 	options: {
 		label: "marks",
 		first: (name) => {
