@@ -106,6 +106,19 @@ const encoding = (failure: EncodingFailure): LoadBindRefusal => ({
 	place: failure.place
 })
 
+/**
+ * `bound`, or its refusal (`keys`) where its keys would take more than `limit` bytes of its apply's credit maps
+ * (BoundDocument `mapBytes`): its one caller, bindLoadDocument, passes creditMapMostBytes, the bytes one jsonb object
+ * holds.
+ */
+export const keysWithin = (
+	bound: BoundDocument,
+	limit: number
+): Result.Result<BoundDocument, LoadBindRefusal> =>
+	bound.mapBytes > limit
+		? Result.fail({ kind: "keys", document: bound.document, bytes: bound.mapBytes, bound: limit })
+		: Result.succeed(bound)
+
 /** The document `text` at `document` bound under `loaded` (the module's doc), or why its binding refused it. */
 export const bindLoadDocument = (
 	loaded: LoadForm,
@@ -139,9 +152,7 @@ export const bindLoadDocument = (
 		)
 	)
 	if (Result.isSuccess(bound)) {
-		return bound.success.mapBytes > creditMapMostBytes
-			? Result.fail({ kind: "keys", document, bytes: bound.success.mapBytes, bound: creditMapMostBytes })
-			: Result.succeed(bound.success)
+		return keysWithin(bound.success, creditMapMostBytes)
 	}
 	const refusal = bound.failure
 	return Result.fail(
