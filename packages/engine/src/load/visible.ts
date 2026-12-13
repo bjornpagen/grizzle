@@ -1,8 +1,7 @@
 /**
  * A written relation as it stands at each document of an apply, read whole-set (lane BULK-C, the P2 of BULK-B's
  * whole-set rule checks, load/checks.ts): every row of a relation the apply writes, each with the documents it stands at
- * (`spanned`), whether a row stands at a document (`standsAt`), and an aggregate of the relation at each document a
- * check asks (`aggregateAt`).
+ * (`spanned`), and whether a row stands at a document (`standsAt`).
  *
  * A row's span is one int4range of documents (`spanColumn`), never NULL: '[0,)' for a row the apply leaves as it found
  * it, [d,) for a row document d writes, [0,d) for a row document d withdraws (empty at 0: it stands at no document of the
@@ -14,34 +13,28 @@
  * Every read is whole-set: each arm a plain core over the relation, its twin or its refill's delta, joined by its key's
  * equalities, so a read placed where a statement read the relation pulls the UNION ALL up as an appendrel and pushes
  * its key's equalities into each arm, a probe of the relation's index. No arm holds a sub-link but the anti-join on the
- * key's equalities alone, which PostgreSQL plans as a join; no read is correlated with a document, so nothing runs per
- * document.
+ * key's equalities alone, a session table's read whole and hashed (sql/bind.ts), which PostgreSQL plans as a hash
+ * anti-join; no read is correlated with a document, so nothing runs per document.
  *
  * @module
  */
 import { mapNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import { stageOrdinals } from "#compiler/load/types.ts"
-import type { Cte, Expr, FromItem, ObjectName, OperandSelect } from "#compiler/sql/ast.ts"
+import type { Expr, ObjectName, OperandSelect } from "#compiler/sql/ast.ts"
 import {
 	and,
-	asc,
 	binary,
 	call,
 	col,
-	cteRefAs,
-	derived,
 	eq,
-	exists,
 	lit,
-	not,
 	notExists,
 	operandSelect,
 	operandUnionAll,
 	simpleSelect,
 	target,
 	targetAs,
-	types,
-	withOf
+	types
 } from "#compiler/sql/build.ts"
 import { namedQuery } from "#compiler/sql/naming.ts"
 import { writtenSublink } from "#compiler/sql/written.ts"
@@ -49,14 +42,11 @@ import { writtenSublink } from "#compiler/sql/written.ts"
 /** The column of a spanned row holding the documents it stands at: an int4range, never NULL. */
 export const spanColumn = "load_span"
 
-/** The column of a twin, a refill's delta and a check's asked documents holding a document's ordinal. */
+/** The column of a twin and of a refill's delta holding a document's ordinal. */
 const documentColumn = stageOrdinals.document
 
 /** The column of a refill delta's row holding its side (load/derive.ts). */
 const sideColumn = "load_side"
-
-/** The column of `aggregateAt`'s rows holding the aggregate. */
-export const aggregateColumn = "load_count"
 
 /**
  * A relation the apply writes, as `spanned` reads it (load/checks.ts Written): its heading's columns, its table, its
@@ -78,8 +68,7 @@ interface SpannedTable {
 const everyDocument = (): Expr => lit.text("[0,)", types.int4range)
 
 /** The documents before `document`: [0, document). */
-const before = (document: Expr): Expr =>
-	call("int4range", [lit.int(0, types.integer), document])
+const before = (document: Expr): Expr => call("int4range", [lit.int(0, types.integer), document])
 
 /** The documents from `document` on: '[0,)' - [0, document). */
 const from = (document: Expr): Expr => binary("-", everyDocument(), before(document))
@@ -177,144 +166,3 @@ const sideIs = (alias: string, side: "added" | "removed"): Expr =>
 /** Whether the spanned row under `alias` (`spanned`) stands at `document`: `<alias>.load_span @> document`. */
 export const standsAt = (alias: string, document: Expr): Expr =>
 	binary("@>", col(alias, spanColumn), document)
-
-/**
- * The aggregate `aggregate` of the spanned rows `spannedRows` (`spanned`, or any read of it keeping `spanColumn` and the
- * columns of `groupBy`) grouped by `groupBy`, at each document `documents` asks (its columns `load_document` then
- * `groupBy`'s): rows (load_document, <groupBy>…, load_count), load_count the number of the group's rows standing at the
- * document. Only a count is stated; an aggregate no check reads yet is no member of the type.
- *
- * One window over the events of the asked groups' rows, in document order, never a read per document:
- *
- *   WITH load_asked AS (<documents>),
- *     load_rows AS (SELECT r.<g>, …, r.load_span FROM (<spannedRows>) AS r WHERE NOT isempty(r.load_span) AND
- *       EXISTS (SELECT FROM load_asked AS q WHERE q.<g> = r.<g> AND …))
- *   SELECT e.load_document, e.<g>, …, e.load_count FROM (
- *     SELECT v.load_document, v.<g>, …, v.load_phase,
- *       sum(v.load_step) OVER (PARTITION BY v.<g>, … ORDER BY v.load_document) AS load_count
- *     FROM (SELECT lower(r.load_span), r.<g>, …, 1, 0 FROM load_rows AS r
- *       UNION ALL SELECT upper(r.load_span), r.<g>, …, -1, 0 FROM load_rows AS r WHERE NOT upper_inf(r.load_span)
- *       UNION ALL SELECT q.load_document, q.<g>, …, 0, 1 FROM load_asked AS q) AS v) AS e
- *   WHERE e.load_phase = 1
- *
- * A row stands at d iff lower ≤ d < upper, so its +1 at lower and its −1 at upper sum, over every event at or before an
- * ask's document (the window's default frame, through the ask's peers, every event at its document among them), to the
- * rows standing at the ask; `load_phase` marks the asks, whose step is 0. O(n log n) in the asked groups' rows and asks.
- * A span is empty only where a row is withdrawn at document 0 (`spanned`), which no document sees, and an upper bound
- * is infinite where no document withdraws the row: neither is an event, so no endpoint read is NULL.
- */
-export const aggregateAt = (
-	spannedRows: OperandSelect,
-	groupBy: NonEmptyReadonlyArray<string>,
-	_aggregate: "count",
-	documents: OperandSelect
-): OperandSelect => {
-	const asked = "load_asked"
-	const rows = "load_rows"
-	const r = "load_r"
-	const q = "load_q"
-	const v = "load_v"
-	const e = "load_e"
-	const step = "load_step"
-	const phase = "load_phase"
-	const span = col(r, spanColumn)
-	const int = (value: number): Expr => lit.int(value, types.integer)
-	const rowsCte: Cte = {
-		name: rows,
-		materialized: "planner",
-		query: namedQuery(
-			simpleSelect(
-				[...groupBy.map((g) => target(col(r, g))), target(span)],
-				[derived(spannedRows, r, false)],
-				[
-					not(call("isempty", [span])),
-					exists(writtenSublink, () =>
-						simpleSelect(
-							[],
-							[cteRefAs(asked, q)],
-							groupBy.map((g) => eq(col(q, g), col(r, g)))
-						)
-					)
-				]
-			),
-			[...groupBy, spanColumn]
-		)
-	}
-	const event = (
-		at: Expr,
-		source: FromItem,
-		alias: string,
-		stepOf: number,
-		phaseOf: number,
-		where: ReadonlyArray<Expr>
-	): OperandSelect =>
-		simpleSelect(
-			[
-				targetAs(at, documentColumn),
-				...groupBy.map((g) => target(col(alias, g))),
-				targetAs(int(stepOf), step),
-				targetAs(int(phaseOf), phase)
-			],
-			[source],
-			where
-		)
-	const events = namedQuery(
-		operandSelect(
-			operandUnionAll([
-				event(call("lower", [span]), cteRefAs(rows, r), r, 1, 0, []),
-				event(call("upper", [span]), cteRefAs(rows, r), r, -1, 0, [
-					not(call("upper_inf", [span]))
-				]),
-				event(col(q, documentColumn), cteRefAs(asked, q), q, 0, 1, [])
-			])
-		),
-		[documentColumn, ...groupBy, step, phase]
-	)
-	const counted = namedQuery(
-		simpleSelect(
-			[
-				target(col(v, documentColumn)),
-				...groupBy.map((g) => target(col(v, g))),
-				target(col(v, phase)),
-				targetAs(
-					{
-						kind: "call",
-						fn: { kind: "builtin", name: "sum" },
-						args: [col(v, step)],
-						star: false,
-						distinct: false,
-						orderBy: [],
-						withinGroup: [],
-						over: {
-							partitionBy: groupBy.map((g) => col(v, g)),
-							orderBy: [asc(col(v, documentColumn))],
-							frame: undefined
-						}
-					},
-					aggregateColumn
-				)
-			],
-			[derived(events, v, false)],
-			[]
-		),
-		[documentColumn, ...groupBy, phase, aggregateColumn]
-	)
-	return {
-		...namedQuery(
-			simpleSelect(
-				[
-					target(col(e, documentColumn)),
-					...groupBy.map((g) => target(col(e, g))),
-					target(col(e, aggregateColumn))
-				],
-				[derived(counted, e, false)],
-				[eq(col(e, phase), int(1))]
-			),
-			[documentColumn, ...groupBy, aggregateColumn]
-		),
-		with: withOf([
-			{ name: asked, materialized: "planner", query: namedQuery(documents, [documentColumn, ...groupBy]) },
-			rowsCte
-		])
-	}
-}
