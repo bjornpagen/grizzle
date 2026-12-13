@@ -16,7 +16,7 @@ import { Array as Arr, Effect, Record as Rec, String as Str } from "effect"
 import type { TypeRef } from "#compiler/core/literal.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
 import type { Carrier } from "#compiler/ir/scalar.ts"
-import { canonicalKey, rowAt, standsAt, type Visible } from "#compiler/load/visible.ts"
+import { canonicalKey, rowsAt, standsAt, type Visible } from "#compiler/load/visible.ts"
 import type { Expr, FromSource, ObjectName } from "#compiler/sql/ast.ts"
 import {
 	and,
@@ -248,9 +248,9 @@ const values = (rows: ReadonlyArray<ReadonlyArray<string>>): string =>
  * The case's tables built in its schema, then each read of load/visible.ts against the per-call model:
  *
  * - every (document, key) pair probed: the table's row of the key standing at the document (`standsAt`), and of a
- *   relation its change's withdrawn row (`rowAt` removed) withdrawn past the document, each read at the key, are
+ *   relation its change's withdrawn row (`rowsAt` removed) withdrawn past the document, each read at the key, are
  *   together the key's state at that document (`stateAt`), never two rows of one key;
- * - each key's change's written row (`rowAt` added) is the row the change wrote, credited to the document that wrote it;
+ * - each key's change's written row (`rowsAt` added) is the row the change wrote, credited to the document that wrote it;
  * - the plan reads the change once, in an InitPlan, and by no join or sub-plan beside the table's read.
  */
 export const visibleRun = (
@@ -398,7 +398,7 @@ export const visibleRun = (
 			standsAt(w, "t", { alias: "p", column: "load_document" })
 		])
 		const sided = (side: "added" | "removed", stands: ReadonlyArray<Expr>): string =>
-			probed(derived(rowAt(w, side, boundKey), "r", true), "r", lit.bool(true), stands)
+			probed(derived(rowsAt(w, side, boundKey), "r", true), "r", lit.bool(true), stands)
 		const reads = [
 			standing,
 			sided("removed", [gt(col("r", "load_document"), col("p", "load_document"))])

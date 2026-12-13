@@ -47,7 +47,7 @@ import {
 	type LevelColumn,
 	type Visible,
 	standsAt,
-	rowAt
+	rowsAt
 } from "#compiler/load/visible.ts"
 import {
 	type Expr,
@@ -303,7 +303,7 @@ class Carrier {
 		}> = []
 		const refilled: Array<{ readonly alias: string; readonly w: Written }> = []
 		/**
-		 * The reads this level makes by one lookup of a change's map at the key its conditions bind (`rowAt`), each in
+		 * The reads this level makes by one lookup of a change's map at the key its conditions bind (`rowsAt`), each in
 		 * place of a read of a session table: every delta it reads but the one that drives it, at the delta's side, and
 		 * a refilled relation's withdrawn rows, its delta's `removed` side, which stand at the documents before the one
 		 * withdrawing them.
@@ -421,19 +421,19 @@ class Carrier {
 			...conditions,
 			...from.flatMap((item) => (item.kind === "joins" ? item.steps.flatMap(onOf) : []))
 		].flatMap(conjunctsOf)
-		/** Each lookup's read, the map's row at the key its conditions bind, LATERAL beside the items it reads. */
+		/** Each lookup's read, the map's rows at the key columns its conditions bind, LATERAL beside the items it reads. */
 		const lookedUp = new Map(
 			lookups.map((l): readonly [string, FromSource] => {
 				const [k0, ...ks] = keyBound(conjuncts, l.alias, l.w)
 				return [
 					l.alias,
 					derived(
-						rowAt(
+						rowsAt(
 							visibleOf(this.#c.names, l.w),
 							l.side,
 							k0 === undefined
 								? defect(
-										`${this.#c.law}'s statement reads ${l.w.table.name}'s change at a level whose conditions bind no key of it, so it would be read whole for each row before it`
+										`${this.#c.law}'s statement reads ${l.w.table.name}'s change at a level whose conditions bind no column of its key, so it would be read whole for each row before it`
 									)
 								: [k0, ...ks]
 						),
@@ -721,8 +721,8 @@ const conjunctsOf = (e: Expr): ReadonlyArray<Expr> =>
 	e.kind === "and" ? e.args.flatMap(conjunctsOf) : [e]
 
 /**
- * The key of `w`'s read under `alias` as `conjuncts` bind it: each key column with the value an equality states of it
- * that reads no column of the read itself; none where a key column is bound by none.
+ * The key columns of `w`'s read under `alias` that `conjuncts` bind: each with the value an equality states of it that
+ * reads no column of the read itself, a whole key or any part of one (`rowsAt` reads the change's rows at them).
  */
 const keyBound = (
 	conjuncts: ReadonlyArray<Expr>,
@@ -747,9 +747,7 @@ const keyBound = (
 		})
 		return { column, equals: equals[0] }
 	})
-	return bound.every((b) => b.equals !== undefined)
-		? bound.flatMap((b) => (b.equals === undefined ? [] : [{ column: b.column, equals: b.equals }]))
-		: []
+	return bound.flatMap((b) => (b.equals === undefined ? [] : [{ column: b.column, equals: b.equals }]))
 }
 
 /** Whether `e` reads a column of `alias`. */

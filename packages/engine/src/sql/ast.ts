@@ -214,6 +214,7 @@ export const builtinFunctions = {
 	jsonb_agg: { reach: "rows", volatility: "STABLE" },
 	jsonb_object_agg: { reach: "rows", volatility: "STABLE" },
 	jsonb_object_agg_unique: { reach: "rows", volatility: "STABLE" },
+	jsonb_array_elements: { reach: "set", volatility: "IMMUTABLE" },
 	row_number: { reach: "rows", volatility: "IMMUTABLE" },
 	rank: { reach: "rows", volatility: "IMMUTABLE" },
 	dense_rank: { reach: "rows", volatility: "IMMUTABLE" },
