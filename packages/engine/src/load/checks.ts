@@ -101,7 +101,7 @@ import {
 	type StagedRead,
 	type TableConstraint
 } from "#compiler/sql/ast.ts"
-import type { BindColumn, BindTable, ReadCatalog } from "#compiler/sql/bind.ts"
+import type { BindColumn, BindTable, ReadCatalog, SessionTable } from "#compiler/sql/bind.ts"
 import {
 	and,
 	asc,
@@ -2027,7 +2027,7 @@ export const temporaryTables = (
 		readonly table: ObjectName
 		readonly columns: ReadonlyArray<StageColumn>
 	}>
-): ReadonlyMap<NameKey, BindTable> => {
+): ReadonlyMap<NameKey, SessionTable> => {
 	const own = (relation: string): BindTable =>
 		defined(
 			catalog.table(nameKey(b.names.relation(relation))),
@@ -2044,13 +2044,13 @@ export const temporaryTables = (
 	const temporary = (
 		name: ObjectName,
 		columns: ReadonlyArray<readonly [string, BindColumn]>
-	): readonly [NameKey, BindTable] => [
+	): readonly [NameKey, SessionTable] => [
 		nameKey(name),
 		{
+			kind: "session",
 			relation: name.name,
 			columns: new Map(columns),
 			computed: new Map(),
-			keys: [],
 			hashRow: { kind: "none" },
 			owed: new Map(),
 			namedFamilies: new Map()
