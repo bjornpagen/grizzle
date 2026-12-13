@@ -35,6 +35,9 @@ import {
 	headSizingOf,
 	pageNeverAnalysed,
 	pagePastCrossover,
+	pageAnalysed,
+	pageAnalysedOf,
+	pagePrefixPastOneRow,
 	pageSizingOf,
 	shelfAt,
 	shelfTemplate
@@ -72,21 +75,40 @@ type Situation = (typeof loadStores)[number]
  * Seq Scan of a deleter's cursor probe over either is this construction's red, not PostgreSQL's costing. Each store
  * asserts its premises in the planning transaction (shelf.fixtures.ts headNeverAnalysed, headPastCrossover), so a plan
  * is never judged over a store its premise does not hold of.
+ *
+ * The never-analysed stores hold only the laws that hold at every size: the DELETE's Tid Scan target, no stored Seq
+ * Scan, no session table read once a row, the cursor's shape. The seek law (probes.ts seekBreaksOf) is held only over
+ * the analysed store: a never-analysed relation estimates a prefix of a unique key at under one row, raised to one
+ * (selfuncs.c 7505-7509), as cheap as the whole key's unique index, and add_path keeps whichever it built first
+ * (pathnode.c add_path), so a whole-key read may seek a prefix by PostgreSQL's costing (docs/limits.md). The analysed
+ * store's premises rule that out by name: Page analysed, and the planner's estimate of its rows at one (book, n) above
+ * one row, so the whole key's index is the cheaper.
  */
-const storeOf = (situation: Situation, installed: Installed): Store =>
-	situation === "Shelf's load file over Head and Page sized past the crossover"
-		? {
+const storeOf = (situation: Situation, installed: Installed): Store => {
+	switch (situation) {
+		case "Shelf's load file over an empty store":
+			return { sizing: [], premises: [headNeverAnalysed(installed)], seeks: "unjudged" }
+		case "Shelf's load file over Head and Page sized past the crossover":
+			return {
 				sizing: [headSizingOf(installed), pageSizingOf(installed)],
 				premises: [
 					headNeverAnalysed(installed),
 					headPastCrossover(installed),
 					pageNeverAnalysed(installed),
 					pagePastCrossover(installed)
-				]
+				],
+				seeks: "unjudged"
 			}
-		: situation === "Shelf's load file over an empty store"
-			? { sizing: [], premises: [headNeverAnalysed(installed)] }
-			: { sizing: [], premises: [] }
+		case "Shelf's load file over Head and Page sized and analysed":
+			return {
+				sizing: [headSizingOf(installed), pageSizingOf(installed), pageAnalysedOf(installed)],
+				premises: [pageAnalysed(installed), pagePrefixPastOneRow(installed)],
+				seeks: "judged"
+			}
+		case "Lineage's load file over an empty store":
+			return { sizing: [], premises: [], seeks: "unjudged" }
+	}
+}
 
 /** Whether a situation's load file is Shelf's. */
 const shelved = (situation: Situation): boolean =>
@@ -127,7 +149,7 @@ const lawOver = (load: ServedLoad, installed: Installed, store: Store) =>
 					: [`${Arr.join(probes, "; ")} in ${Str.slice(0, 240)(text)}`]
 			}),
 			deletes: Arr.flatMap(plans, ({ plan }) => deleteTargetReadsOf(plan)),
-			seeks: Arr.flatMap(plans, ({ text, plan }) =>
+			seeks: Arr.flatMap(store.seeks === "judged" ? plans : [], ({ text, plan }) =>
 				Arr.map(seekBreaksOf(plan, keys), (b) => `${b} in ${Str.slice(0, 240)(text)}`)
 			),
 			cursors: Arr.flatMap(plans, (p) =>
@@ -196,6 +218,13 @@ export const aLoadsStatementsReadItsSessionTablesWholeNeverOnceARow = property.e
 		},
 		kept: [],
 		kills: [
+			{
+				file: "test/pg/load/plans.test.ts",
+				original: '\t\t\t\t\tpagePastCrossover(installed)\n\t\t\t\t],\n\t\t\t\tseeks: "unjudged"\n',
+				replacement:
+					'\t\t\t\t\tpagePastCrossover(installed)\n\t\t\t\t],\n\t\t\t\tseeks: "judged"\n',
+				why: "The seek law held over the never-analysed sized store goes red on Page's tie, a whole-key read seeking the prefix its unique indexes share, which PostgreSQL's clamp and add_path order make there (docs/limits.md): the analysed store's premise is what the law holds by."
+			},
 			{
 				file: "test/pg/load/shelf.fixtures.ts",
 				original: "\t\t\treturn { schema: s.schema, logins: [s.login, s.readers] }\n",
@@ -279,7 +308,8 @@ export const aDrawnSchemasLoadReadsItsSessionTablesWholeNeverOnceARow = property
 						const served = Option.getOrThrow(Arr.head(loads))
 						return yield* lawOver({ ...served, advise: { kind: "absent" } }, installed, {
 							sizing: [],
-							premises: []
+							premises: [],
+							seeks: "unjudged"
 						})
 					}).pipe(Effect.provideService(Substrate, side.substrate), Effect.scoped, bounded)
 					assertLaw(found)

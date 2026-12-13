@@ -730,7 +730,7 @@ export const aLoadPlansEachStatementOnceASessionAndLoopsOverNoTwoSessionTables =
 							const plans = yield* loadPlans(
 								explainer,
 								loadForm(load, new Set()).form,
-								{ sizing: [], premises: [] },
+								{ sizing: [], premises: [], seeks: "unjudged" },
 								deletersOf(installed.installation)
 							)
 							const loops = Arr.flatMap(plans, ({ text, plan }) => {

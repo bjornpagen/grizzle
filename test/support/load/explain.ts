@@ -95,6 +95,12 @@ export interface Premise {
 export interface Store {
 	readonly sizing: ReadonlyArray<string>
 	readonly premises: ReadonlyArray<Premise>
+	/**
+	 * Whether the store's plans are held to the seek law (probes.ts seekBreaksOf): `judged` where its premises rule out
+	 * the never-analysed tie between unique indexes sharing a prefix (docs/limits.md), `unjudged` where they do not, its
+	 * plans held to the laws that hold at every size alone.
+	 */
+	readonly seeks: "judged" | "unjudged"
 }
 
 /** The generic plan of `sql` on `session`, its parameters bound NULL on the extended protocol (`parameters` of them). */

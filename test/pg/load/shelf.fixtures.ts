@@ -356,3 +356,31 @@ export const pagePastCrossover = (installed: Installed): Premise => {
 		sql: `SELECT pg_catalog.pg_relation_size('${page}'::pg_catalog.regclass) >= ${pastCrossover}`
 	}
 }
+
+/** The owner's ANALYZE of Page, its statistics as autoanalyze would gather them, in the planning transaction. */
+export const pageAnalysedOf = (installed: Installed): string =>
+	`ANALYZE ${namesOf(installed).table(shelfAt(installed.declared).Page)}`
+
+/** Page analysed: its pg_class.reltuples above zero. */
+export const pageAnalysed = (installed: Installed): Premise => {
+	const page = namesOf(installed).table(shelfAt(installed.declared).Page)
+	return {
+		name: "Page's store is analysed (reltuples > 0)",
+		sql: `SELECT c.reltuples > 0 FROM pg_catalog.pg_class AS c WHERE c.oid = '${page}'::pg_catalog.regclass`
+	}
+}
+
+/**
+ * The planner's estimate of Page's rows at one (book, n) above one row: its rows over the distinct values of book times
+ * those of n (pg_stats n_distinct, a negative one a fraction of the rows), the estimate a generic plan's two equalities
+ * give, so the prefix's index prices above the whole key's unique one (selfuncs.c 8042-8048 against 7505-7509).
+ */
+export const pagePrefixPastOneRow = (installed: Installed): Premise => {
+	const page = namesOf(installed).table(shelfAt(installed.declared).Page)
+	const distinct = (column: string) =>
+		`(SELECT CASE WHEN t.n_distinct < 0 THEN -t.n_distinct * c.reltuples ELSE t.n_distinct END FROM pg_catalog.pg_stats AS t WHERE t.schemaname = n.nspname AND t.tablename = c.relname AND t.attname = '${column}')`
+	return {
+		name: "the planner estimates more than one of Page's rows at one (book, n)",
+		sql: `SELECT c.reltuples / (${distinct("book")} * ${distinct("n")}) > 1 FROM pg_catalog.pg_class AS c JOIN pg_catalog.pg_namespace AS n ON n.oid = c.relnamespace WHERE c.oid = '${page}'::pg_catalog.regclass`
+	}
+}

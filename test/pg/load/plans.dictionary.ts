@@ -9,5 +9,6 @@ import { dictionary } from "@bjornpagen/testing/dictionary"
 export const loadStores = dictionary([
 	"Shelf's load file over an empty store",
 	"Shelf's load file over Head and Page sized past the crossover",
+	"Shelf's load file over Head and Page sized and analysed",
 	"Lineage's load file over an empty store"
 ] as const)
