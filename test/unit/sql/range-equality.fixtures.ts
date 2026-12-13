@@ -35,6 +35,7 @@ const vector = namedType(vectorTypes("vector_ext"), "vector", [])
  * (physical/access/catalog.ts columnOf).
  */
 const rTable: BindTable = {
+	kind: "stored",
 	relation: "R",
 	columns: new Map([
 		[

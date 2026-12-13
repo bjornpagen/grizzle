@@ -2,7 +2,7 @@ import { defect } from "@bjornpagen/grizzle-text/base/invariant"
 /**
  * A written relation as it stands at a document of an apply (lane BULK-C, the P2 of BULK-B's whole-set rule checks,
  * load/checks.ts): whether a row of its table stands at a document (`standsAt`), and the row its change wrote or withdrew
- * at a key (`rowAt`).
+ * at its key columns (`rowsAt`).
  *
  * The table stays an ordinary FROM item of the statement that reads it, so the read's key equalities bind to it and
  * probe its index. The apply's change, its twin or its refill's delta, a session table, is read by no join beside it:
@@ -155,22 +155,29 @@ const keyValue = (k: KeyColumn, value: Expr): Expr => {
 const keyTextColumns = 100
 
 /**
- * The text of the key of `w` its columns `column` read hold: `jsonb_build_array(<v>, …)::text` of each column's value
- * (`keyValue`). A key of more columns than a function takes is an internal compiler error naming the relation (a key
- * that wide passes the B-tree's entry width long before).
+ * The text of the key columns `at` of `w` that `column` reads hold: `jsonb_build_array(<v>, …)::text` of each
+ * column's value (`keyValue`). More columns than a function takes is an internal compiler error naming the relation (a
+ * key that wide passes the B-tree's entry width long before).
  */
-const keyText = (w: Visible, column: (name: string) => Expr): Expr =>
-	w.key.length > keyTextColumns
+const columnsText = (
+	w: Visible,
+	at: NonEmptyReadonlyArray<KeyColumn>,
+	column: (name: string) => Expr
+): Expr =>
+	at.length > keyTextColumns
 		? defect(
-				`the key of ${w.relation} has ${w.key.length} columns, more than the ${keyTextColumns} arguments jsonb_build_array takes, so a load reads no map of its change`
+				`the key of ${w.relation} has ${at.length} columns, more than the ${keyTextColumns} arguments jsonb_build_array takes, so a load reads no map of its change`
 			)
 		: cast(
 				call(
 					"jsonb_build_array",
-					w.key.map((k) => keyValue(k, column(k.column)))
+					at.map((k) => keyValue(k, column(k.column)))
 				),
 				types.text
 			)
+
+/** The text of `w`'s whole key as `column` reads it (`columnsText`). */
+const keyText = (w: Visible, column: (name: string) => Expr): Expr => columnsText(w, w.key, column)
 
 /**
  * The map of `w`'s change, built once per statement (an uncorrelated scalar sub-query, PostgreSQL's InitPlan): each key
@@ -245,7 +252,7 @@ export const standsAt = (w: Visible, alias: string, document: LevelColumn): Expr
 		])
 	)
 
-/** The side of a relation's change a row read reads (`rowAt`): the rows its change wrote, or those it withdrew. */
+/** The side of a relation's change a row read reads (`rowsAt`): the rows its change wrote, or those it withdrew. */
 export type Side = "added" | "removed"
 
 /** The member of a change map's entry holding the document its row is credited to. */
@@ -254,7 +261,7 @@ const entryDocument = "d"
 /** The member of a change map's entry holding its row. */
 const entryRow = "row"
 
-/** A row's columns as a change map's entry holds them, each as its type's text (`rowAt`). */
+/** A row's columns as a change map's entry holds them, each as its type's text (`rowsAt`). */
 const rowObject = (w: Visible, alias: string): Expr =>
 	call(
 		"jsonb_build_object",
@@ -265,31 +272,34 @@ const rowObject = (w: Visible, alias: string): Expr =>
 	)
 
 /**
- * The map of `w`'s change at `side`, built once per statement (an uncorrelated scalar sub-query, PostgreSQL's InitPlan):
- * each key the side holds, as its text (`keyText`), to an entry of the document the side credits it to (`d`) and its
- * row (`row`, each column as its type's text, which PostgreSQL's type I/O reads back as the same value); '{}' where it
- * holds none:
+ * The map of `w`'s change at `side` by its key columns `at`, built once per statement (an uncorrelated scalar
+ * sub-query, PostgreSQL's InitPlan): each value of `at` the side holds, as its text (`columnsText`), to the array of
+ * its entries, each the document the side credits a row to (`d`) and the row (`row`, each column as its type's text,
+ * which PostgreSQL's type I/O reads back as the same value); '{}' where it holds none:
  *
  * - a refilled relation's side, its delta's rows of that side:
  *
- *     COALESCE((SELECT jsonb_object_agg_unique(<key text of p>, jsonb_build_object('d', p.load_document, 'row', …))
- *       FROM <delta> AS p WHERE p.load_side = <side>), '{}'::jsonb)
+ *     COALESCE((SELECT jsonb_object_agg(g.t, g.es) FROM (SELECT <text of p at> AS t,
+ *       jsonb_agg(jsonb_build_object('d', p.load_document, 'row', …)) AS es FROM <delta> AS p
+ *       WHERE p.load_side = <side> GROUP BY <text of p at>) AS g), '{}'::jsonb)
  *
  *   At most one row a key: a refill's keyed MERGE reads one source row a key and writes each key once (physical/ddl/
  *   refill.ts keyedSource, MERGE refusing a second touch, 21000), so it logs at most one `added` row and one `removed`
- *   row a key (the old image of an update); its dropped DELETE removes only keys no derived row holds (refill.ts
- *   `unheld`), none of which the MERGE writes. jsonb_object_agg_unique refuses a second entry (22030) where that proof
- *   failed, never keeping one silently;
+ *   row a key (the old image of an update), and an entry array at the whole key holds one row;
  * - an inserted relation's added side, its table's rows at its twin's keys, each credited to the greatest document its
  *   twin credits it to, as `standsAt` reads it, a key once by its GROUP BY:
  *
- *     COALESCE((SELECT jsonb_object_agg_unique(<key text of r>, jsonb_build_object('d', a.d, 'row', …)) FROM (SELECT
- *       h.<k>, …, max(h.load_document) AS d FROM <twin> AS h GROUP BY h.<k>, …) AS a JOIN <T> AS r ON r.<k> = a.<k>
- *       AND …), '{}'::jsonb)
+ *     COALESCE((SELECT jsonb_object_agg(g.t, g.es) FROM (SELECT <text of r at> AS t,
+ *       jsonb_agg(jsonb_build_object('d', a.d, 'row', …)) AS es FROM (SELECT h.<k>, …, max(h.load_document) AS d
+ *       FROM <twin> AS h GROUP BY h.<k>, …) AS a JOIN <T> AS r ON r.<k> = a.<k> AND … GROUP BY <text of r at>) AS g),
+ *       '{}'::jsonb)
  *
  * - an inserted relation's removed side: '{}', a load inserting into it and withdrawing nothing.
+ *
+ * Each `at` a statement reads by is a map of its own, so a read binding the whole key reads arrays of one row and one
+ * binding a key's leading columns reads every row under them, as an index on the key serves either.
  */
-const sideMap = (w: Visible, side: Side): Expr => {
+const sideMap = (w: Visible, side: Side, at: NonEmptyReadonlyArray<KeyColumn>): Expr => {
 	const empty = lit.text("{}", types.jsonb)
 	const entry = (document: Expr, row: string): Expr =>
 		call("jsonb_build_object", [
@@ -298,25 +308,48 @@ const sideMap = (w: Visible, side: Side): Expr => {
 			lit.text(entryRow, types.text),
 			rowObject(w, row)
 		])
-	if (w.kind === "refilled") {
-		const change = "load_p"
+	const groups = "load_g"
+	/** The map of the entries `from` holds where `where`, each `entryOf` its row `row`, grouped by `at` of `row`. */
+	const mapOf = (
+		row: string,
+		entryOf: Expr,
+		from: Parameters<typeof simpleSelect>[1],
+		where: Parameters<typeof simpleSelect>[2]
+	): Expr => {
+		const text = columnsText(w, at, (k) => col(row, k))
 		return firstNonNull([
 			subquery(writtenSublink, () =>
 				simpleSelect(
+					[target(call("jsonb_object_agg", [col(groups, "t"), col(groups, "es")]))],
 					[
-						target(
-							call("jsonb_object_agg_unique", [
-								keyText(w, (k) => col(change, k)),
-								entry(col(change, documentColumn), change)
-							])
+						derived(
+							namedQuery(
+								select(
+									grouped(
+										core([target(text), target(call("jsonb_agg", [entryOf]))], from, where),
+										[text]
+									)
+								),
+								["t", "es"]
+							),
+							groups,
+							false
 						)
 					],
-					[{ kind: "table", table: w.delta, alias: change }],
-					[sideIs(change, side)]
+					[]
 				)
 			),
 			empty
 		])
+	}
+	if (w.kind === "refilled") {
+		const change = "load_p"
+		return mapOf(
+			change,
+			entry(col(change, documentColumn), change),
+			[{ kind: "table", table: w.delta, alias: change }],
+			[sideIs(change, side)]
+		)
 	}
 	if (side === "removed") {
 		return empty
@@ -338,64 +371,61 @@ const sideMap = (w: Visible, side: Side): Expr => {
 		),
 		[...w.key.map((k) => k.column), entryDocument]
 	)
-	return firstNonNull([
-		subquery(writtenSublink, () =>
-			simpleSelect(
-				[
-					target(
-						call("jsonb_object_agg_unique", [
-							keyText(w, (k) => col(row, k)),
-							entry(col(credited, entryDocument), row)
-						])
-					)
-				],
-				[
+	return mapOf(
+		row,
+		entry(col(credited, entryDocument), row),
+		[
+			{
+				kind: "joins",
+				first: derived(credits, credited, false),
+				steps: [
 					{
-						kind: "joins",
-						first: derived(credits, credited, false),
-						steps: [
-							{
-								kind: "on",
-								source: { kind: "table", table: w.table, alias: row },
-								on: and(mapNonEmpty(w.key, (k) => eq(col(row, k.column), col(credited, k.column))))
-							}
-						]
+						kind: "on",
+						source: { kind: "table", table: w.table, alias: row },
+						on: and(mapNonEmpty(w.key, (k) => eq(col(row, k.column), col(credited, k.column))))
 					}
-				],
-				[]
-			)
-		),
-		empty
-	])
+				]
+			}
+		],
+		[]
+	)
 }
 
 /**
- * The row of `w`'s change at `side` at the key `key` binds (each key column the value it equals, a column of the
- * reading level or any value of an enclosing one: it is a lookup, no scan it parameterizes), its heading's columns at
- * their types then `load_document`, the document the side credits it to: at most one row (`sideMap`), one lookup of a
- * map the statement builds once, so no read of the change stands beside the reader's:
+ * The rows of `w`'s change at `side` whose key columns `bound` binds equal its values (each a column of the reading
+ * level or any value of an enclosing one: it is a lookup, no scan it parameterizes), their heading's columns at their
+ * types then `load_document`, the document the side credits each to: one lookup of the map of those columns
+ * (`sideMap`) the statement builds once, so no read of the change stands beside the reader's, its array's elements the
+ * rows:
  *
  *   SELECT (m.e -> 'row' ->> '<c>')::<type>, …, (m.e ->> 'd')::int4 AS load_document
- *     FROM (SELECT <map> -> <key text of the bound values> AS e) AS m WHERE COALESCE(m.e ? 'd', false)
+ *     FROM jsonb_array_elements(COALESCE(<map> -> <text of the bound values>, '[]'::jsonb)) AS m(e)
  *
- * A key the map does not hold has no entry, its lookup's missing value false at once, so no row and no NULL leaves it.
- * The reader states which documents it reads the row at (a withdrawn row stood before its document: `load_document >
- * d`).
+ * A value the map does not hold has no entry, its lookup's missing array empty at once, so no row and no NULL leaves it.
+ * `bound` names key columns only, each once (a column of no key is an internal compiler error). The reader states
+ * which documents it reads the rows at (a withdrawn row stood before its document: `load_document > d`) and keeps its
+ * own equalities, which the rows meet.
  */
-export const rowAt = (
+export const rowsAt = (
 	w: Visible,
 	side: Side,
-	key: NonEmptyReadonlyArray<{ readonly column: string; readonly equals: Expr }>
+	bound: NonEmptyReadonlyArray<{ readonly column: string; readonly equals: Expr }>
 ): OperandSelect => {
 	const entry = "load_m"
 	const e = col(entry, "e")
 	const text = (value: string): Expr => lit.text(value, types.text)
-	const bound = (name: string): Expr => {
-		const equal = key.find((k) => k.column === name)
-		return equal === undefined
-			? defect(`the read of ${w.relation}'s ${side} rows binds no value of its key column ${name}`)
-			: equal.equals
+	for (const b of bound) {
+		if (!w.key.some((k) => k.column === b.column)) {
+			defect(`the read of ${w.relation}'s ${side} rows binds ${b.column}, a column of no key of it`)
+		}
 	}
+	/** The bound key columns in the key's own order, so every read binding them reads one map. */
+	const [k0, ...ks] = w.key.filter((k) => bound.some((b) => b.column === k.column))
+	const at: NonEmptyReadonlyArray<KeyColumn> =
+		k0 === undefined ? defect(`the read of ${w.relation}'s ${side} rows binds no key column`) : [k0, ...ks]
+	const value = (name: string): Expr =>
+		bound.find((b) => b.column === name)?.equals ??
+		defect(`the read of ${w.relation}'s ${side} rows binds no value of ${name}`)
 	return namedQuery(
 		simpleSelect(
 			[
@@ -405,16 +435,21 @@ export const rowAt = (
 				target(cast(binary("->>", e, text(entryDocument)), types.integer))
 			],
 			[
-				derived(
-					namedQuery(
-						simpleSelect([target(binary("->", sideMap(w, side), keyText(w, bound)))], [], []),
-						["e"]
-					),
-					entry,
-					false
-				)
+				{
+					kind: "function",
+					call: call("jsonb_array_elements", [
+						firstNonNull([
+							binary("->", sideMap(w, side, at), columnsText(w, at, value)),
+							lit.text("[]", types.jsonb)
+						])
+					]),
+					alias: entry,
+					columns: { kind: "named", names: ["e"], ordinality: false },
+					lateral: false,
+					rows: "operand"
+				}
 			],
-			[firstNonNull([binary("?", e, text(entryDocument)), lit.bool(false)])]
+			[]
 		),
 		[...w.heading.map((c) => c.column), documentColumn]
 	)
