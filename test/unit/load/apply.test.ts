@@ -1,0 +1,160 @@
+/**
+ * A load's apply sends its passes in the one order load/types.ts proves equal to the per-call path (load/apply.ts): over
+ * every box of parts (stages, pre-insert checks, strata, refills and checks, each none, one or two) and a refused
+ * document,
+ *
+ * - **the opening** is BEGIN, the borrow, every stage's COPY in order, the guards' lift, the cut, then every pre-insert check in order,
+ *   and nothing that writes;
+ * - **the writing** over every document is a savepoint, every stratum in order, every refill in order, then every
+ *   check in order; over the documents before a refused one, the same after the stages' rows of it and after are
+ *   dropped;
+ * - **the prefix** after a check refused a document is the rollback to that savepoint, the stages' rows of it and after
+ *   dropped, then exactly the writing's writes, and no check, since every document before it passed its checks;
+ * - **the close** is the guards back, then COMMIT.
+ */
+import { assert } from "@bjornpagen/testing/assert"
+import type { Reached } from "@bjornpagen/testing/features"
+import { finite, int, type Space } from "@bjornpagen/testing/gen"
+import { type Case, property } from "@bjornpagen/testing/property"
+import { Array as Arr, Effect } from "effect"
+import {
+	type ApplyStep,
+	closing,
+	opening,
+	type Parts,
+	prefix,
+	writing
+} from "#compiler/load/apply.ts"
+import { docOrdinal } from "#compiler/load/types.ts"
+
+/** A part named by its kind and its place, so an order is read back as names. */
+type Named = string
+
+/** A box: how many of each kind of part, and the refused document. */
+interface Box {
+	readonly stages: number
+	readonly guards: number
+	readonly strata: number
+	readonly refills: number
+	readonly checks: number
+	readonly refused: number
+}
+
+/** The parts of a box: its count of each kind, named by kind and place. */
+const partsOf = (n: Box): Parts<Named, Named, Named, Named, Named> => {
+	const named = (kind: string, count: number) => Arr.makeBy(count, (i) => `${kind}${i}`)
+	return {
+		stages: named("stage", n.stages),
+		guards: named("guard", n.guards),
+		strata: named("stratum", n.strata),
+		refills: named("refill", n.refills),
+		checks: named("check", n.checks)
+	}
+}
+
+/** A step as a name: its kind, and the part it carries or the document it drops from. */
+const nameOf = (step: ApplyStep<Named, Named, Named, Named, Named>): string => {
+	switch (step.kind) {
+		case "copy":
+			return `copy ${step.stage}`
+		case "guard":
+			return `guard ${step.guard}`
+		case "check":
+			return `check ${step.check}`
+		case "stratum":
+			return `stratum ${step.stratum}`
+		case "refill":
+			return `refill ${step.refill}`
+		case "truncate":
+			return `truncate ${step.from}`
+		case "begin":
+		case "borrow":
+		case "lift":
+		case "cut":
+		case "savepoint":
+		case "rollback":
+		case "reguard":
+		case "commit":
+			return step.kind
+	}
+}
+
+const names = (steps: ReadonlyArray<ApplyStep<Named, Named, Named, Named, Named>>) =>
+	Arr.map(steps, nameOf)
+
+/**
+ * The boxes: none, one or two of each kind of part, at least one stratum (a load writes), and a refused document, 0
+ * or 1.
+ */
+const boxes: Space<Box> = (source) => ({
+	stages: int(0, 2)(source),
+	guards: int(0, 2)(source),
+	strata: int(1, 2)(source),
+	refills: int(0, 2)(source),
+	checks: int(0, 2)(source),
+	refused: int(0, 1)(source)
+})
+
+type Situation = "no guard" | "no check" | "no refill" | "every kind twice"
+
+export const anApplySendsItsPassesInTheOneOrderTheDesignProves = property.exhaust(finite(boxes), {
+	needs: {},
+	situations: ["no guard", "no check", "no refill", "every kind twice"] satisfies ReadonlyArray<
+		Reached<Situation>
+	>,
+	check: (_, c: Case<Situation>) => (box) =>
+		Effect.sync(() => {
+			if (box.guards === 0) c.note("no guard")
+			if (box.checks === 0) c.note("no check")
+			if (box.refills === 0) c.note("no refill")
+			if (
+				Arr.every([box.stages, box.guards, box.strata, box.refills, box.checks], (n) => n === 2)
+			) {
+				c.note("every kind twice")
+			}
+			const parts = partsOf(box)
+			const refused = docOrdinal(box.refused)
+			const writes = [
+				...Arr.map(parts.strata, (s) => `stratum ${s}`),
+				...Arr.map(parts.refills, (r) => `refill ${r}`)
+			]
+			assert.deepEqual(names(opening(parts)), [
+				"begin",
+				"borrow",
+				...Arr.map(parts.stages, (s) => `copy ${s}`),
+				"lift",
+				"cut",
+				...Arr.map(parts.guards, (g) => `guard ${g}`)
+			])
+			const checks = Arr.map(parts.checks, (k) => `check ${k}`)
+			assert.deepEqual(names(writing(parts, { kind: "all" })), ["savepoint", ...writes, ...checks])
+			assert.deepEqual(names(writing(parts, { kind: "before", refused })), [
+				`truncate ${box.refused}`,
+				"savepoint",
+				...writes,
+				...checks
+			])
+			assert.deepEqual(names(prefix(parts, refused)), [
+				"rollback",
+				`truncate ${box.refused}`,
+				...writes
+			])
+			assert.deepEqual(names(closing()), ["reguard", "commit"])
+		}),
+	oracle: {
+		kind: "specification",
+		name: "load/types.ts's module doc: the apply's steps 1-8 and the passes load/apply.ts states"
+	},
+	box: "0-2 stages, guards, refills and checks, 1-2 strata, a refused document 0 or 1",
+	kept: [],
+	kills: [
+		{
+			file: "packages/engine/src/load/apply.ts",
+			original:
+				'\t{ kind: "rollback" },\n\t{ kind: "truncate", from: refused },\n\t...writes(load)\n]',
+			replacement:
+				'\t{ kind: "rollback" },\n\t{ kind: "truncate", from: refused },\n\t...writes(load),\n\t...load.checks.map((check): ApplyStep<St, Gd, Sr, Rf, Ck> => ({ kind: "check", check }))\n]',
+			why: "A prefix pass that runs the checks again, though every document before the refused one passed them against its prefix."
+		}
+	]
+})
