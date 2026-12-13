@@ -135,7 +135,7 @@ const assertLaw = (found: Effect.Success<ReturnType<typeof lawOver>>): void => {
 	assert.deepEqual(
 		found.cursors,
 		[],
-		"every deleter's cursor locks the rows an index read of its relation reaches, nothing between them but its join and its fence"
+		"every deleter's cursor locks each row of its relation an index read reaches, the LockRows directly over the read"
 	)
 	assert.deepEqual(
 		found.refused,
