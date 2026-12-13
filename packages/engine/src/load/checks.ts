@@ -118,6 +118,7 @@ import {
 	domainPredicate,
 	eq,
 	exists,
+	firstNonNull,
 	gt,
 	imageDiffers,
 	lit,
@@ -816,17 +817,18 @@ const typeRefusers = (installed: Installed, staged: StagedValue, type: TypeRef):
 			...typeRefusers(installed, staged, domain.base),
 			...domain.constraints.map((c): Refuser => ({
 				state: sqlstates.checkViolation,
+				/** As PostgreSQL judges a domain's CHECK: refused where its predicate is false, never where it is unknown (a
+				 * value its row leaves NULL, a variant's attribute of an arm it is not), so no test of NULL is stated. */
 				when: () =>
-					and([
-						{ kind: "isNotNull", expr: value },
-						not({
-							kind: "isTrue",
-							expr: new Transform({
+					not(
+						firstNonNull([
+							new Transform({
 								...identityHooks,
 								expr: (e) => (e.kind === "domainValue" ? value : e)
-							}).expr(domainPredicate(c))
-						})
-					]),
+							}).expr(domainPredicate(c)),
+							lit.bool(true)
+						])
+					),
 				owner: type.name,
 				constraint: c.name
 			}))
@@ -1481,10 +1483,10 @@ const standsChecks = (
  * map, built once a statement, per row it finds, no read of the target beyond its referenced rows and no sort:
  *
  *   SELECT c.load_document, … FROM <twin> AS c JOIN <R> AS r ON r.<k> = c.<k> AND …
- *     WHERE r.<f> IS NOT NULL AND … AND NOT EXISTS (SELECT FROM <U> AS t WHERE t.<g> = r.<f> AND …
+ *     WHERE [<guards of r's partially generated <f>> AND] NOT EXISTS (SELECT FROM <U> AS t WHERE t.<g> = r.<f> AND …
  *       [AND NOT COALESCE((<U's credit map> ->> <key text of t>)::int4 > c.load_document, false)])
  *
- * A row null in a referencing column references nothing (MATCH SIMPLE). Each foreign key is checked here whatever its
+ * A row null in a referencing column, a partial generation's outside its guards, references nothing (MATCH SIMPLE). Each foreign key is checked here whatever its
  * deferral: a deferred one holds at COMMIT only of the documents the apply keeps, and an immediate one meets no row its
  * target lacks, the insert reading only rows whose target stands (lane BULK-A), so this check alone refuses the
  * document, as the per-call path's 23503 does, naming the key and its table.
@@ -1496,6 +1498,7 @@ const foreignKeyChecks = (
 	w: InsertedRelation
 ): ReadonlyArray<SetCheck> => {
 	const byTable = new Map([...inserted.values()].map((x) => [nameKey(x.table), x] as const))
+	const columns = installed.columns(w.table)
 	const credited = "load_c"
 	const row = "load_r"
 	const at = "load_t"
@@ -1511,6 +1514,23 @@ const foreignKeyChecks = (
 			to: defined(c.referencedColumns[i], "a referenced column").column
 		}))
 		const targetTwin = byTable.get(nameKey(c.references))
+		/**
+		 * Where the row references anything (MATCH SIMPLE): where every referencing column holds a value, which a column
+		 * of no partial generation always does (no column of grizzle's is NULL), and a partially generated one does
+		 * exactly where its generation's guards hold (`generatedOver`), so the guards are stated, never a test of NULL.
+		 */
+		const referencing = (ps: ReadonlyArray<{ readonly from: string }>): ReadonlyArray<Expr> => {
+			const generated = generatedOver(columns, (name) =>
+				isGenerated(columns, name) ? undefined : col(row, name)
+			)
+			return ps.flatMap(
+				(p) =>
+					defined(
+						generated.guarded(p.from),
+						`the referencing column ${p.from} of ${w.table.name}, over its table's columns`
+					).when
+			)
+		}
 		/** The target row at the referencing row's values, which stands at its document where the apply inserted it. */
 		const stands = notExists(writtenSublink, () =>
 			simpleSelect(
@@ -1551,7 +1571,7 @@ const foreignKeyChecks = (
 								]
 							}
 						],
-						[...pairs.map((p): Expr => ({ kind: "isNotNull", expr: col(row, p.from) })), stands]
+						[...referencing(pairs), stands]
 					)
 			}
 		]
