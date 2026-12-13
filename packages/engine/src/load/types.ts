@@ -17,7 +17,7 @@
  * 5. a SAVEPOINT, then its strata (`LoadStratum`), the per-call program's own insert statements over the stages, an
  *    exact repeat of a stored row or of an earlier document's (a sealed unit's among them) inserting nothing, each
  *    inserted row's key recorded in its relation's added twin and credited to the least document stating it, by its
- *    key's lineage to its stage (`KeyLineage`);
+ *    key's lineage to its stage (`RowLineage`);
  * 6. its refills (`SetRefill`): each stored relation the program's relations reach made its definition's rows at the
  *    keys the apply touched (physical/ddl/refill.ts refillOf, restricted), in the judge's upkeep order, each changed key
  *    credited to the least document deriving it;
@@ -37,9 +37,19 @@
  */
 import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import { nominal } from "#compiler/core/brand.ts"
+import type { InputKey } from "#compiler/core/certificate.ts"
 import type { ProgramName } from "#compiler/core/ids.ts"
 import type { TypeRef } from "#compiler/core/literal.ts"
-import type { Dml, Expr, Insert, ObjectName, OperandSelect } from "#compiler/sql/ast.ts"
+import type {
+	Dml,
+	Expr,
+	Insert,
+	ObjectName,
+	OperandSelect,
+	StageCheck,
+	StageCopy,
+	StagedRead
+} from "#compiler/sql/ast.ts"
 
 declare const docOrdinalBrand: unique symbol
 
@@ -79,22 +89,46 @@ export interface Stage {
 }
 
 /**
- * Where each column of a relation's primary key comes from in one stage (LoadInsert `lineage`): the stage (`stage`, its
- * input's label) and, per key column, its value as an expression over that stage's row, aliased `s` (a stage column, or
- * a deterministic expression over the row's columns, a key generation's digest among them). A check reads which
- * documents state a key by it: the least load_document among the stage's rows whose values equal the key's. A load whose
- * some relation's key reaches no stage, or two, does not compile (an internal error naming the relation and column).
+ * What a stage column holds (LoadStage `fields`): a field of the input's relation, by its name (`field`), or a column
+ * grizzle draws for a law of it that no field states, a counted family's index among them, by its column's name
+ * (`lawColumn`), which no field lookup names.
  */
-export interface KeyLineage {
+export type StageField =
+	| { readonly kind: "field"; readonly field: string }
+	| { readonly kind: "lawColumn"; readonly column: string }
+
+/**
+ * A load's stage of one input as its compile reads it (Stage, with what its checks read): the input it stages (`of`),
+ * each column of it, a field or a law's drawn column (StageField), with its staged read (`fields`), the checks a call's COPY admits each row by (`checks`),
+ * which a load's pre-insert guards hold its documents to instead, and its COPY (`copy`), which admits every row.
+ */
+export interface LoadStage extends Stage {
+	readonly of: InputKey
+	readonly fields: NonEmptyReadonlyArray<{ readonly of: StageField; readonly read: StagedRead }>
+	readonly checks: ReadonlyArray<StageCheck>
+	readonly copy: StageCopy
+}
+
+/**
+ * Where a row an insert writes comes from in one stage (LoadInsert `lineage`): the stage's table (`stage`) and, per
+ * column, its value as an expression over that stage's row, aliased `s` (a stage column, a constant, or a deterministic
+ * expression over the row's columns, a key generation's digest among them): each primary key column (`key`, the apply's
+ * instant out of it), and each other column the insert writes that traces to the same row (`columns`; one that does
+ * not is absent). A check reads which documents state a key by it, the least load_document among the stage's rows whose
+ * values equal the key's, and judges a row's CHECKs over the stage by `columns`. A load some relation's key of which
+ * reaches no stage, or two, does not compile (an internal error naming the relation and column).
+ */
+export interface RowLineage {
 	readonly relation: string
-	readonly stage: string
+	readonly stage: ObjectName
 	readonly key: NonEmptyReadonlyArray<{ readonly column: string; readonly value: Expr }>
+	readonly columns: ReadonlyArray<{ readonly column: string; readonly value: Expr }>
 }
 
 /**
  * A relation's added twin (LoadInsert `added`): a temporary table of the session, emptied at COMMIT, one row per key an
  * apply inserted into the relation: `load_document` (stageOrdinals `document`), the least document stating it, by its
- * insert's KeyLineage, then the key (`key`, its columns as the relation stores them, generated ones among them), its
+ * insert's RowLineage, then the key (`key`, its columns as the relation stores them, generated ones among them), its
  * primary key, beside an index on load_document. The load statement that inserts the rows fills it.
  */
 export interface Twin {
@@ -109,7 +143,7 @@ export interface Twin {
 export interface LoadInsert {
 	readonly relation: string
 	readonly added: Twin
-	readonly lineage: KeyLineage
+	readonly lineage: RowLineage
 }
 
 /**

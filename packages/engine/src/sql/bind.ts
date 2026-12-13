@@ -10221,20 +10221,26 @@ class Binder {
 	 * WHEN NOT MATCHED could insert it. Its target is read whole, first, and its source, the level's one other item,
 	 * bound with no conjunct of the ON, is joined to it by a hash. The one MERGE grizzle sends, a data step's refill
 	 * (physical/ddl/recheck.ts), has a WHEN NOT MATCHED BY SOURCE, which PostgreSQL plans as a FULL join, reading every
-	 * row of the target whatever reads it, so that is its plan. A keyed MERGE of a stored table without one joins its target to its source alone,
-	 * which an outer probe of it at the ON's key would read at the tuple id it finds; no MERGE needs that form, so none
-	 * is bound: it is an internal compiler error, never a whole read where a probe stands.
+	 * row of the target whatever reads it, so that is its plan. A keyed MERGE of a stored table without one, a load's refill at
+	 * the keys its apply touched (physical/ddl/refill.ts Restriction `keys`), reads its target at each source row alone,
+	 * which PostgreSQL plans as the source outer to the target: its source first, the target the inner of a nested loop
+	 * through the index its ON's equalities to the source's columns lead (the stored table's primary key), each an index
+	 * condition of its scan, as a write's target is read through the items beside it (`written`), so the MERGE reads the
+	 * touched keys and no other row; an ON that binds no index is refused there, a missed index, never a whole read. In a
+	 * whole block, whose reads are joined by hash, no MERGE takes that form: it is an internal compiler error.
 	 */
 	merge(s: Merge, env: Env, name: PlanName): Merge {
 		const catalogTable = this.#catalog.table(nameKey(s.table))
 		if (
 			catalogTable !== undefined &&
-			!this.#whole &&
 			!s.whens.some((when) => when.match === "NOT MATCHED BY SOURCE")
 		) {
-			return defect(
-				`a keyed MERGE of ${catalogTable.relation} without WHEN NOT MATCHED BY SOURCE, whose target an outer tid probe at its ON's key would read, a form no MERGE needs and none is bound in`
-			)
+			if (this.#whole) {
+				return defect(
+					`a keyed MERGE of ${catalogTable.relation} in a whole block, whose reads are joined by hash, a form no MERGE there takes`
+				)
+			}
+			return this.#keyedMerge(s, env, name)
 		}
 		const { with: w, env: inner } = this.with(s.with, env)
 		const depth = inner.depth + 1
@@ -10281,6 +10287,34 @@ class Binder {
 			alias,
 			using,
 			on: rename.expr(s.on),
+			whens: mapWhens(s.whens, (when) => rename.mergeWhen(when)),
+			returning: rename.targets(s.returning)
+		}
+	}
+
+	/**
+	 * A keyed MERGE (`merge`): its source the one item its target is read beside, the target through the index its ON's
+	 * equalities lead, driven by the source's columns (`written`), the ON its conjuncts as `written` leaves them, each
+	 * WHEN and its RETURNING read under the target's alias.
+	 */
+	#keyedMerge(s: Merge, env: Env, name: PlanName): Merge {
+		const { with: w, env: inner } = this.with(s.with, env)
+		const t = this.written(s.table, s.alias, [s.using], [s.on], inner, name)
+		const [using, ...others] = t.items
+		const [first, ...rest] = t.where
+		if (using === undefined || others.length > 0 || using.kind === "joins") {
+			return defect("a keyed MERGE's one source, bound as one item")
+		}
+		if (first === undefined) {
+			return defect("a keyed MERGE's ON, a conjunct at least")
+		}
+		const rename = this.renamer(t.env)
+		return {
+			...s,
+			with: w,
+			alias: t.alias,
+			using,
+			on: and([first, ...rest]),
 			whens: mapWhens(s.whens, (when) => rename.mergeWhen(when)),
 			returning: rename.targets(s.returning)
 		}

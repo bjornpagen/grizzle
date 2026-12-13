@@ -290,7 +290,8 @@ export const addImmutableGuards = (b: InstallBuilder): void => {
 							} as const satisfies PlStatement
 						]
 					: [])
-			]
+			],
+			"yields"
 		)
 		const reasons = [enforcement(`the immutability of relation ${relation.name}`)]
 		const table = b.table(relation.name)
@@ -394,7 +395,8 @@ export const addTruncateGuards = (b: InstallBuilder): void => {
 					"a TRUNCATE of a table removes its rows past every law and stored relation over them",
 				hint: "delete its rows: a DELETE is judged"
 			})
-		]
+		],
+		"yields"
 	)
 	const reasons = [enforcement("every law and stored relation over a relation's rows")]
 	const fnNode = b.add(

@@ -21,7 +21,8 @@ import type {
 	PlDeclaration,
 	PlStatement,
 	Select,
-	StageCopy
+	StageCopy,
+	AddedTable
 } from "#compiler/sql/ast.ts"
 import { transitionTables } from "#compiler/sql/ast.ts"
 import {
@@ -539,6 +540,14 @@ export type StageStatement =
 			readonly copy: StageCopy
 	  }
 	| { readonly kind: "copyStage"; readonly copy: StageCopy }
+	| {
+			/** A load's added table (sql/ast.ts AddedTable): the fence, its CREATE TEMP TABLE IF NOT EXISTS ... ON COMMIT
+			 * DELETE ROWS keyed by its key, its index on load_document, and INSERT and SELECT on it granted to PUBLIC, as a
+			 * stage's. */
+			readonly kind: "createAdded"
+			readonly fence: LockTable
+			readonly added: AddedTable
+	  }
 
 /** The columns of the sign-in carrier, each text: a login's role, and the SCRAM verifier it signs in by. */
 export const signInColumns = ["role", "verifier"] as const

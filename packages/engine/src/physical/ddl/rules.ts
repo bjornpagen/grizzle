@@ -217,7 +217,7 @@ import { groupBy } from "#compiler/write/defined.ts"
  * What it reads by index its routine's bound plan states (sql/bind.ts bindRoutine), which the installation asks for
  * (`routineRequests`).
  */
-interface Rows {
+export interface Rows {
 	readonly kind: "rows"
 	readonly statement: OperandSelect
 	readonly heading: ReadonlyArray<string>
@@ -231,7 +231,7 @@ interface Rows {
  * probe, a rule's block or an upkeep's statement over it cannot be stated, and every reader of the judge's and of the
  * upkeeps' queries reads this one fact.
  */
-type Compiled = Rows | { readonly kind: "none" }
+export type Compiled = Rows | { readonly kind: "none" }
 
 /** The n of a generated relation name r<n>, none for any other name. */
 const generatedNumber = (name: string): number | undefined => {
@@ -276,7 +276,7 @@ export const lastNumbered = (statement: OperandSelect): number => {
  * shifted to r<n + by>: a judged query embedded in a statement of the judge's own, which names its relations from r1
  * as every lowered statement does, so that no name is defined twice in the statement that holds it.
  */
-const shifted = (statement: OperandSelect, by: number): OperandSelect => {
+export const shifted = (statement: OperandSelect, by: number): OperandSelect => {
 	if (by === 0) {
 		return statement
 	}
@@ -426,7 +426,7 @@ const compileProbe = (
  * `definitionOf`).
  */
 const lowerJudged = (
-	b: InstallBuilder,
+	b: JudgedSource,
 	catalog: ReturnType<typeof evidenceCatalog>,
 	query: InferredQuery,
 	columns: QueryColumns,
@@ -492,8 +492,12 @@ const lowerJudged = (
 	}
 }
 
+/** What a judged query's lowering reads of an installation (`lowerJudged`): its checked schema, its law model, its
+ * names and its suffix keys, which an install builder holds and a load's compile hands it (load/derive.ts). */
+export type JudgedSource = Pick<InstallBuilder, "checked" | "model" | "names" | "texts">
+
 /** A judged query lowered (`lowerJudged`), its rows `none` where they need what never holds (Compiled). */
-const loweredJudged = (...args: Parameters<typeof lowerJudged>): Compiled => {
+export const loweredJudged = (...args: Parameters<typeof lowerJudged>): Compiled => {
 	const { rows, needs } = lowerJudged(...args)
 	return needs.length === 0 ? { kind: "none" } : rows
 }
@@ -2954,7 +2958,8 @@ export const addRules = (
 					],
 					else: []
 				}))
-			]
+			],
+			"yields"
 		)
 		const why = distinctReasons(held.flatMap((h) => lawReasonOf(h.rule)))
 		const fnNode = b.add(
@@ -4750,7 +4755,7 @@ const addJudge = (
 	after: ReadonlyArray<Node<"setup" | "structure" | "validate">>
 ): Node<"validate"> => {
 	const judge = objectName(b.schema, b.name(identity.ruleJudge()))
-	const ddl: readonly [PlFunction, Revoke] = definerTrigger(judge, declare, judging)
+	const ddl: readonly [PlFunction, Revoke] = definerTrigger(judge, declare, judging, "yields")
 	return b.add(
 		{
 			kind: "ruleJudge",
@@ -5195,7 +5200,8 @@ const addCapture = (
 					setDeclaration,
 					...lockVariables(logging.locks)
 				],
-				body(logging)
+				body(logging),
+				"yields"
 			)
 			const ddl: readonly [PlFunction, Revoke] = [
 				{ ...created, runsUnder: deltaTextRunsUnder(sides.map((s) => s.delta)) },

@@ -966,6 +966,22 @@ export interface StageCopy {
 }
 
 /**
+ * A load's added table of one relation (load/stage.ts, load/types.ts Twin): the temporary table, ON COMMIT DELETE ROWS,
+ * its `name` in pg_temp, that the load's insert into the relation fills with the primary key of each row it inserted,
+ * each key column by its name in the relation's table and its kind, a pg_catalog base as a stage's (StageKind), so a
+ * session holding it holds no installation type, after `load_document`, the least document stating the key; its
+ * primary key the key's columns, and an index on load_document.
+ */
+export interface AddedTable {
+	readonly name: string
+	/** Its leading column's name, each row's document's ordinal: a twin's `load_document`, the refusals' `document`. */
+	readonly document: string
+	readonly columns: NonEmptyReadonlyArray<{ readonly name: string; readonly kind: StageKind }>
+	/** Its primary key's columns, by name, each one of `columns` (or `document`): a twin's its relation's key. */
+	readonly key: NonEmptyReadonlyArray<string>
+}
+
+/**
  * Rows as arrays, one array per column, all of one length, read in lockstep, one row per index: a relation input's,
  * each array a value placeholder its caller binds (`columns`), or, for an input of no column, which PostgreSQL holds as
  * rows of no column, the count of its facts; or the rows a row of the statement carries (`carried`), each array a

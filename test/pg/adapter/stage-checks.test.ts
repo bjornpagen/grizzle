@@ -149,7 +149,12 @@ export const aStagesCopyAdmitsAVariantRowExactlyWhereItsDomainDoes = property.ex
 					const session = yield* stageOwnerSession(pgDriver)
 					const answers = yield* flown(session, [
 						begin,
-						copied(stage, succeeded(copyRows("Case", 1, columnsOf(drawnOf(row))))),
+						copied(
+							stage,
+							succeeded(
+								copyRows("Case", [{ document: 0, count: 1, columns: columnsOf(drawnOf(row)) }])
+							)
+						),
 						said(`SELECT pg_catalog.count(*)::pg_catalog.text FROM pg_temp."grizzle_s_reply"`),
 						commit
 					])
@@ -231,7 +236,15 @@ export const aSessionsStageHoldsNoInstallationTypeAMigrationAltersOrDrops = prop
 						begin,
 						copied(
 							stage,
-							succeeded(copyRows("Case", 1, columnsOf(drawnOf("another arm's domain field NULL"))))
+							succeeded(
+								copyRows("Case", [
+									{
+										document: 0,
+										count: 1,
+										columns: columnsOf(drawnOf("another arm's domain field NULL"))
+									}
+								])
+							)
 						),
 						commit
 					])

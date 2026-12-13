@@ -170,8 +170,9 @@ export const addDataStepRecheck = (
 			{
 				statement: refillOf(
 					create,
-					b.storedPrimaryKey(u.relation).map((f) => b.names.column(u.relation, f))
-				),
+					b.storedPrimaryKey(u.relation).map((f) => b.names.column(u.relation, f)),
+					{ kind: "whole" }
+				).merge,
 				object: stored.text,
 				reads: new Set([
 					...u.reads.flatMap((read) => read.columns.map((f) => columnKeyOf(read.relation, f))),

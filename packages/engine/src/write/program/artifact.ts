@@ -22,7 +22,8 @@ import type {
 	WriteStep
 } from "#compiler/runtime/write/steps.ts"
 import { plainType } from "#compiler/scalar/native.ts"
-import type { Dml, Select, SqlStatement, StageCopy } from "#compiler/sql/ast.ts"
+import type { InputKey } from "#compiler/core/certificate.ts"
+import type { Dml, Select, SqlStatement, StageCopy, StagedRead } from "#compiler/sql/ast.ts"
 import { emitSelect, emitText, type Emitting } from "#compiler/sql/emit.ts"
 import { freshNames, type NameMap, namesPast, type NameSupplyStart } from "#compiler/sql/naming.ts"
 import type { WriteCarrier } from "#compiler/write/carriers/carriers.ts"
@@ -157,6 +158,10 @@ export interface WriteArtifact {
  */
 export interface StagedInput {
 	readonly copy: StageCopy
+	/** The input it stages (core/certificate.ts InputKey), and each of its fields the stage holds, in the copy's order,
+	 * with its staged read over the stage's columns. */
+	readonly of: InputKey
+	readonly fields: NonEmptyReadonlyArray<{ readonly field: string; readonly read: StagedRead }>
 	readonly input: string
 	readonly fills: NonEmptyReadonlyArray<PlaceholderAt>
 }
