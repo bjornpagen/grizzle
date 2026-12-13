@@ -1,0 +1,83 @@
+/** The architecture's example schema (architecture.md section 2.8), in the TypeScript API: a fixture of the description tests. */
+
+import * as g from "@bjornpagen/grizzle-schema"
+import { regex } from "arkregex"
+
+export const Qti = g.schema("Qti")
+
+export const UserId = Qti.refinement("UserId", g.str.matching(regex("^user_[0-9A-Za-z]{1,32}$")))
+export const ItemId = Qti.refinement("ItemId", g.str.matching(regex("^i_[0-9a-z]{1,32}$")))
+export const StandardId = Qti.refinement(
+	"StandardId",
+	g.str.matching(regex("^[A-Z0-9.]{1,64}$", "u"))
+)
+
+/** The standards the fixture's constant relation fixes, its literals checked against StandardId's pattern by tsc. */
+export const Featured = Qti.constant(
+	"Featured",
+	{ standard: StandardId },
+	["standard"],
+	[{ standard: StandardId.of("CCSS.MATH.1") }, { standard: StandardId.of("NGSS.2") }]
+)
+
+/** An item, keyed by its id; an item's alignment to a standard, keyed by both. */
+export const Item = Qti.relation("Item", { id: ItemId, title: g.str.bytes(200), author: UserId }, [
+	"id"
+])
+export const Alignment = Qti.relation("Alignment", { item: ItemId, standard: StandardId }, [
+	"item",
+	"standard"
+])
+export const alignedItem = Qti.inclusion(
+	"alignedItem",
+	"hidden",
+	g.cols(Alignment, "item"),
+	g.cols(Item, "id")
+)
+
+/** The items aligned to one standard. */
+export const itemsByStandard = Qti.query("itemsByStandard", (q) => {
+	const a = q.atom(Alignment)
+	const i = q.atomOn(Item, (m) => m.on("id", a.item))
+	q.select(g.eq(a.standard, q.param("standard", StandardId)))
+	return { id: i.id, title: i.title }
+})
+
+export const Session = Qti.claims("Session", { sub: UserId }, g.claimsFrom.token)
+
+/** An author aligns their own item to a standard. */
+export const align = Qti.updateProgram("align", "call", (u) => [
+	u
+		.insert(Alignment)
+		.fromInput("tuples")
+		.where((t, s) =>
+			s.semijoin(Item, (m) => m.on("id", t.item).on("author", s.claim(Session, "sub")))
+		)
+])
+
+export const Author = Qti.principal("author", Session, [itemsByStandard], [align], [], [])
+export const authorReadsItems = Qti.readPolicy(Author, Item, ["id", "title"], g.allTuples)
+export const authorReadsAlignments = Qti.readPolicy(
+	Author,
+	Alignment,
+	["item", "standard"],
+	g.allTuples
+)
+export const authorAligns = Qti.insertPolicy(
+	Author,
+	Alignment,
+	g.tuplesWhere((t, p) =>
+		p.semijoin(Item, (m) => m.on("id", t.item).on("author", p.claim(Session, "sub")))
+	)
+)
+export const Web = Qti.loginRole("web", [Author], 20, 2_000)
+
+export const QtiMcp = Qti.mcp(
+	"qti",
+	Web,
+	Author,
+	"Find QTI items by standard and align your own items.",
+	"readsAndWrites",
+	[g.tool(itemsByStandard, g.noView), g.tool(align, g.noView)],
+	[]
+)

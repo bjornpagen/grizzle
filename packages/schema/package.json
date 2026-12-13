@@ -8,13 +8,25 @@
 	"engines": {
 		"node": ">=26"
 	},
+	"imports": {
+		"#schema/*": "./src/*"
+	},
 	"exports": {
+		".": "./src/index.ts",
+		"./flow": "./src/flow.ts",
 		"./desc": "./src/desc.ts",
+		"./wire": "./src/wire.ts",
+		"./shape": "./src/shape.ts",
+		"./desc-of": "./src/desc-of.ts",
 		"./package.json": "./package.json"
 	},
 	"sideEffects": false,
 	"scripts": {
 		"typecheck": "rm -rf types && toolchain-typecheck -p tsconfig.json",
 		"oxlint": "toolchain-oxlint"
+	},
+	"dependencies": {
+		"@bjornpagen/grizzle-text": "workspace:*",
+		"arkregex": "catalog:"
 	}
 }

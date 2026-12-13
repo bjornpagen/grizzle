@@ -68,6 +68,8 @@ introduces it.
 | borrow; borrows; `&mut`; `&` | — (the semantic guarantee is robustness, below) | **advisory lock** / **lock set** / exclusive / shared (`pg_advisory_xact_lock`, `..._shared`) | PostgreSQL docs §13.3.5 |
 | borrow checker | **robustness proof against READ COMMITTED** (`RobustRC`: no dangerous cycle in the summary graph) | **lock plan** and its **lock order** (`LockOrder`) | Vandevoort et al. PVLDB 2021; Fekete et al. 2005 |
 | role; scope; contexts; writable entries | **policy** (an authorization view per relation and operation) over **claims** | group role, login role, claim parameters | Rizvi et al. SIGMOD 2004 |
+| step (a den flow's) | **task** (a den flow's piece of work, its input and output typed) | its tuples in the flow's relations | — (plain; workflow systems' word) |
+| scope (a den flow's) | **task group** (it starts tasks and is finished when all its children are) | its tuples in the flow's relations | — (plain; workflow systems' word) |
 | login | — | **login role** | PostgreSQL docs §21.1 |
 | ChangeSet; strata | **update program**; **strata** | write function; statement order | AHV ch. 15, 22 |
 | fragment; level | **schema module**; **schema layer** | schema library; a PostgreSQL schema | Pierce 2002 (modules) |

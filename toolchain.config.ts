@@ -124,5 +124,6 @@ export default toolchain({
 	],
 	effectFree: ["packages/schema", "packages/text"],
 	packs: { grizzle: true },
-	bannedPackages: []
+	bannedPackages: [],
+	assertionModules: ["packages/schema/src/claim.ts"]
 })

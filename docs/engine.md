@@ -100,7 +100,7 @@ project (nothing the runtime or the edge imports reaches them):
 
 One package holds every target, so a lockfile written on one platform installs the engine for every other, with no
 optional dependency, and the lockfile's integrity of the package is in every Turbo key of a consumer. In grizzle's own
-tree the key holds the engine's sources, `compiler/**`.
+repository the key holds the engine's sources, `compiler/**`.
 
 `targets/<target>/` holds the artifact and its manifest, `engine.json`, one canonical JSON text:
 `{digest, entry, format: "grizzle.engine.manifest", target, version: 1}`. `entry` is the executable, a `/`-separated

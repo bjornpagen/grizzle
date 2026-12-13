@@ -45,6 +45,7 @@
 	"devDependencies": {
 		"@bjornpagen/devtools": "link:vendor/toolchain/packages/devtools",
 		"@bjornpagen/grizzle-run": "link:packages/run",
+		"@bjornpagen/grizzle-schema": "link:packages/schema",
 		"@bjornpagen/grizzle-text": "link:packages/text",
 		"@bjornpagen/testing": "link:vendor/toolchain/packages/testing",
 		"@effect/language-service": "catalog:",

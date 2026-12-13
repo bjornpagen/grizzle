@@ -22,6 +22,7 @@
 		"*.md",
 		"upstream/**",
 		"vendor/**",
-		"compiler/**/test/golden/**"
+		"compiler/**/test/golden/**",
+		"test/fixtures/e2e-v1/request.json"
 	]
 }

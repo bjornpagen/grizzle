@@ -1,38 +1,41 @@
 /**
- * Desc: the description of one installation, the one input of grizzle's engine and the contract between the two APIs
- * (TypeScript, Idris) and the engine. docs/desc.md is its normative specification; these types are that
- * specification's TypeScript form, member for member. Nothing here is optional and nothing is null: every absence is
- * an arm of a sum that names it (`{ kind: "none" }`), or an empty array where an array may be empty. Desc itself holds
- * no span, path or module, so one schema written in TypeScript and in Idris is one text and one digest; where each
- * node was built rides beside it (CompileInput's SpanTable).
+ * The schema description: the description of one installation, the one input of grizzle's engine and the contract
+ * between the two APIs (TypeScript, Idris) and the engine. docs/desc.md is its normative specification; these types
+ * are that specification's TypeScript form, member for member, in the semantic vocabulary of architecture 1.4 (base
+ * and derived relations, inclusion dependencies, refinement, sum and enumerated types, atoms, selections and
+ * projections, semijoins and antijoins, update programs, principals and policies over claims). Nothing here is
+ * optional and nothing is null: every absence is an arm of a sum that names it, or an empty array where an array may
+ * be empty. The semantic description holds no span, path or module, so one schema written in TypeScript and in Idris
+ * is one text and one digest; where each node was built rides beside it (CompileInput's SpanTable).
  *
- * Arrays are of two kinds, which docs/desc.md "2. The nodes" marks member by member: sets, which the canonical
- * form sorts by each element's canonical text and holds without duplicates, and sequences, whose order is
- * meaning (a key's fields, a rule's matches, a call's arguments). A NonEmpty array holds at least one element.
+ * Arrays are of two kinds, which docs/desc.md "2. The nodes" marks member by member: sets, which the canonical form
+ * sorts by each element's canonical text and holds without duplicates, and sequences, whose order is meaning (a key's
+ * attributes, a rule's atoms, a call's arguments). A NonEmpty array holds at least one element.
  */
 
 /** The format's name and version. A change to any shape below is a new version, stated in docs/desc.md. */
 export const descFormat = "grizzle.desc"
-export const descVersion = 1
+export const descVersion = 2
 
 export type NonEmpty<T> = readonly [T, ...Array<T>]
 
 /**
- * The compile input `grizzle generate` hands the engine for one installation: the semantic Desc, which alone is hashed
- * and snapshotted, and two sidecars, never hashed: where each spanned node of `desc` was built (SpanTable), and which
- * schema module exports each declaration (EmitMap). Its canonical JSON text is the wire form (docs/desc.md section 1).
+ * The compile input the command line hands the engine for one installation: the semantic description, which alone is
+ * hashed and snapshotted, and two sidecars, never hashed: where each spanned node of it was built (SpanTable), and
+ * which schema module exports each declaration (EmitMap). Its canonical JSON text is the wire form.
  */
 export interface CompileInput {
 	readonly format: typeof descFormat
 	readonly version: typeof descVersion
-	readonly desc: Desc
+	readonly description: SemanticDesc
 	readonly spans: SpanTable
 	readonly emit: EmitMap
 }
 
 /**
- * The spans of `desc`'s spanned nodes: `files`, every file a span names (a set), and `spans`, one per spanned node by
- * its preorder index (the index of its `{` among every object's in `desc`'s canonical text), in that order.
+ * The spans of the description's spanned nodes: `files`, every file a span names (a set), and `spans`, one per spanned
+ * node by its preorder index (the index of its `{` among every object's in the description's canonical text), in that
+ * order.
  */
 export interface SpanTable {
 	readonly files: ReadonlyArray<string>
@@ -63,35 +66,35 @@ export interface Export {
 
 export const declKinds = [
 	"schema",
-	"domain",
-	"roster",
-	"variant",
+	"refinement",
+	"enumeration",
+	"sum",
 	"relation",
 	"lockGroup",
 	"function",
 	"claims",
 	"query",
-	"write",
-	"role",
-	"login",
+	"updateProgram",
+	"principal",
+	"loginRole",
 	"endpoint",
 	"flow"
 ] as const
 export type DeclKind = (typeof declKinds)[number]
 
-/** One installation: its root schema and every layer below it, root last. Hashed: no span, no path, no module. */
-export interface Desc {
+/** One installation: its root schema layer and every layer below it, root last. Hashed: no span, path or module. */
+export interface SemanticDesc {
 	readonly root: string
 	readonly schemas: NonEmpty<Schema>
 }
 
+/** A schema layer: its name, the layers it extends (a set, by name), and its declarations (each a set). */
 export interface Schema {
 	readonly name: string
-	/** The layers this one extends, by name: none for a root layer. A set. */
 	readonly bases: ReadonlyArray<string>
-	readonly domains: ReadonlyArray<Domain>
-	readonly rosters: ReadonlyArray<Roster>
-	readonly variants: ReadonlyArray<Variant>
+	readonly refinements: ReadonlyArray<Refinement>
+	readonly enumerations: ReadonlyArray<Enumeration>
+	readonly sums: ReadonlyArray<SumType>
 	readonly relations: ReadonlyArray<Relation>
 	readonly constraints: ReadonlyArray<Constraint>
 	readonly lockGroups: ReadonlyArray<LockGroup>
@@ -99,25 +102,25 @@ export interface Schema {
 	readonly claims: ReadonlyArray<Claims>
 	readonly policies: ReadonlyArray<Policy>
 	readonly queries: ReadonlyArray<Query>
-	readonly writes: ReadonlyArray<Write>
-	readonly roles: ReadonlyArray<Role>
-	readonly logins: ReadonlyArray<Login>
+	readonly updatePrograms: ReadonlyArray<UpdateProgram>
+	readonly principals: ReadonlyArray<Principal>
+	readonly loginRoles: ReadonlyArray<LoginRole>
 	readonly endpoints: ReadonlyArray<Endpoint>
 	readonly flows: ReadonlyArray<Flow>
 }
 
-/** The types a field, a parameter or a literal has. Named types (domain, variant, roster, set) refer by name. */
+/** The types an attribute, a parameter or a literal has. Named types (refinement, sum, enum, set) refer by name. */
 export type Type =
 	| { readonly kind: ScalarKind }
 	| { readonly kind: "numeric"; readonly precision: NumericPrecision }
-	| { readonly kind: "text"; readonly patterns: ReadonlyArray<string>; readonly bytes: ByteBound }
+	| { readonly kind: "text"; readonly patterns: ReadonlyArray<Pattern>; readonly bytes: ByteBound }
 	| { readonly kind: "range"; readonly endpoint: Type }
 	| { readonly kind: "vector"; readonly dimensions: number }
 	| { readonly kind: "search"; readonly configuration: SearchConfiguration }
-	| { readonly kind: "domain"; readonly name: string }
-	| { readonly kind: "variant"; readonly name: string }
-	| { readonly kind: "roster"; readonly name: string; readonly only: RosterSubset }
-	| { readonly kind: "set"; readonly roster: string }
+	| { readonly kind: "refinement"; readonly name: string }
+	| { readonly kind: "sum"; readonly name: string }
+	| { readonly kind: "enum"; readonly name: string; readonly only: EnumSubset }
+	| { readonly kind: "set"; readonly enumeration: string }
 
 export const scalarKinds = [
 	"bool",
@@ -129,7 +132,7 @@ export const scalarKinds = [
 	"float8",
 	"money",
 	"date",
-	"instant",
+	"timestamp",
 	"uuid",
 	"bytea",
 	"sha256",
@@ -143,6 +146,20 @@ export type NumericPrecision =
 	| { readonly kind: "any" }
 	| { readonly kind: "fixed"; readonly precision: number; readonly scale: number }
 
+/**
+ * A pattern a text matches: its source and its flags (a set of `i`, `m`, `s`, `u`, `v`), as the TypeScript API takes
+ * it from an arkregex pattern. The engine refuses a construct whose meaning PostgreSQL's ARE does not share (a
+ * back-reference, a lookaround, a flag of another meaning), naming it, so the type checker's, the compiler's and the
+ * database's readings of a pattern agree.
+ */
+export interface Pattern {
+	readonly source: string
+	readonly flags: ReadonlyArray<PatternFlag>
+}
+
+export const patternFlags = ["i", "m", "s", "u", "v"] as const
+export type PatternFlag = (typeof patternFlags)[number]
+
 /** The most UTF-8 bytes a text holds: none but its patterns', or a stated bound. */
 export type ByteBound =
 	| { readonly kind: "unbounded" }
@@ -151,53 +168,54 @@ export type ByteBound =
 export const searchConfigurations = ["simple", "english"] as const
 export type SearchConfiguration = (typeof searchConfigurations)[number]
 
-/** Which handles of a roster a value is one of: every handle, or the listed ones (a set). */
-export type RosterSubset =
+/** Which values of an enumerated type a value is one of: every one, or the listed ones (a set). */
+export type EnumSubset =
 	| { readonly kind: "every" }
-	| { readonly kind: "some"; readonly handles: NonEmpty<string> }
+	| { readonly kind: "some"; readonly values: NonEmpty<string> }
 
-export interface Column {
+/** An attribute of a heading: its name and type. */
+export interface Attribute {
 	readonly name: string
 	readonly type: Type
 }
 
-/** A check on a value: none, or a predicate whose leaves read the checked value (`value`) or its fields (`field`). */
+/** A check on a value: none, or a predicate whose leaves read the checked value (`value`) or its attributes (`field`). */
 export type Check = { readonly kind: "none" } | { readonly kind: "check"; readonly predicate: Expr }
 
-export interface Domain {
+/** A refinement type `{ x : base | check }`. */
+export interface Refinement {
 	readonly name: string
 	readonly base: Type
 	readonly check: Check
 }
 
-/** A closed set of handles: in declared order (their comparison order, a sequence), or unordered (a set). */
-export interface Roster {
+/** An enumerated type: its values in declared order (their comparison order, a sequence), or unordered (a set). */
+export interface Enumeration {
 	readonly name: string
-	readonly handles: RosterHandles
+	readonly values: EnumValues
 }
 
-export type RosterHandles =
-	| { readonly kind: "declared"; readonly handles: NonEmpty<string> }
-	| { readonly kind: "unordered"; readonly handles: NonEmpty<string> }
+export type EnumValues =
+	| { readonly kind: "ordered"; readonly values: NonEmpty<string> }
+	| { readonly kind: "unordered"; readonly values: NonEmpty<string> }
 
-/** A typed sum: its arms, each tagged by a handle (the variant's own roster, in arm order), with its fields. */
-export interface Variant {
+/** A sum type: its arms (a sequence, the order of its tags), each tagged and with its attributes. */
+export interface SumType {
 	readonly name: string
-	readonly arms: NonEmpty<VariantArm>
+	readonly arms: NonEmpty<SumArm>
 }
 
-export interface VariantArm {
-	readonly handle: string
-	readonly fields: ReadonlyArray<Column>
+export interface SumArm {
+	readonly tag: string
+	readonly attributes: ReadonlyArray<Attribute>
 	readonly check: Check
 }
 
 /**
- * A relation, base or derived alike: one concept, with its heading and its key. Its definition is Written (rows its
- * callers write: its fields, each with how it is written, and whether it is insert-only or updatable within a lock
- * group) or a Query (its rows are the query's: a derived relation, or a constant one, whose body is a `values` stage).
- * Whether a Query relation is computed, stored and maintained incrementally, or elided is the engine's decision with
- * evidence, never the author's; keys beyond `key` are `unique` constraints.
+ * A relation, base or derived alike, with its key. A base relation's tuples are written by update programs: its
+ * attributes, each with how it is written, and its write mode, insert-only or mutable within a lock group. A derived
+ * relation's tuples are its body's (a constant relation's body is a `values` expression); whether it is computed,
+ * stored or elided is the engine's decision with proof, never the author's. Keys beyond `key` are `key` constraints.
  */
 export interface Relation {
 	readonly name: string
@@ -206,97 +224,95 @@ export interface Relation {
 }
 
 export type Definition =
-	| { readonly kind: "written"; readonly mutability: Mutability; readonly fields: NonEmpty<Field> }
-	| { readonly kind: "query"; readonly heading: NonEmpty<Column>; readonly body: Stage }
+	| {
+			readonly kind: "base"
+			readonly writeMode: WriteMode
+			readonly attributes: NonEmpty<BaseAttribute>
+	  }
+	| { readonly kind: "derived"; readonly heading: NonEmpty<Attribute>; readonly body: RelationExpr }
 
-/** An insert-only table, or a table updatable within its lock group (whose key its primary key leads with). */
-export type Mutability =
+/** Insert-only, or mutable within its lock group (whose key the relation's key leads with). */
+export type WriteMode =
 	| { readonly kind: "insertOnly" }
-	| { readonly kind: "updatable"; readonly lockGroup: string }
+	| { readonly kind: "mutable"; readonly lockGroup: string }
 
-export interface Field {
+export interface BaseAttribute {
 	readonly name: string
 	readonly type: Type
 	readonly writing: Writing
 }
 
 /**
- * How a field is written: by its caller; by the database at commit (a commit timestamp); generated from the row's
- * own fields; a maintained column (a child set's slot, a hierarchy's interval); a maintained aggregate, from its
- * start value; or a position, stamped one past its group's greatest by the insert that adds its row.
+ * How a base attribute is written: by the update program's caller; as the transaction-time timestamp; computed from the
+ * tuple's own attributes; or as a position, one past its group's greatest, by the insert that adds the tuple.
  */
 export type Writing =
 	| { readonly kind: "caller" }
-	| { readonly kind: "commitTimestamp" }
-	| { readonly kind: "generated"; readonly expr: Expr }
-	| { readonly kind: "maintained" }
-	| { readonly kind: "maintainedAggregate"; readonly start: Value }
+	| { readonly kind: "transactionTime" }
+	| { readonly kind: "computed"; readonly expr: Expr }
 	| { readonly kind: "position"; readonly order: PositionOrder }
 
-/** How a migration that adds a position numbers the rows it finds: none may share a group, or by a field. */
+/** How a migration that adds a position numbers the tuples it finds: none may share a group, or by an attribute. */
 export type PositionOrder =
 	| { readonly kind: "unordered" }
-	| { readonly kind: "by"; readonly field: string }
+	| { readonly kind: "by"; readonly attribute: string }
 
-/** One side of a key or containment: a relation's terms, over its rows that meet every `where` conjunct. */
+/** One side of a key or inclusion dependency: a relation's terms, over its tuples meeting every `where` conjunct. */
 export interface Side {
 	readonly relation: string
 	readonly terms: NonEmpty<Term>
 	readonly where: ReadonlyArray<Expr>
 }
 
-/** A side's term: a field, or a range field read for overlap (a key WITHOUT OVERLAPS). */
+/** A side's term: an attribute, or a range attribute read for overlap (a temporal key or dependency). */
 export type Term =
-	| { readonly kind: "field"; readonly field: string }
-	| { readonly kind: "overlap"; readonly field: string }
+	| { readonly kind: "attribute"; readonly attribute: string }
+	| { readonly kind: "overlap"; readonly attribute: string }
 
-/** A child set's slots: the owner relation, and the owner's field that counts its members. */
+/** A sequence's or hierarchy's owner: the owner relation, and its attribute holding the members' count. */
 export interface Slots {
 	readonly owner: string
 	readonly count: string
 }
 
-export const monoids = ["count", "sum", "or", "twos", "max", "concat"] as const
-export type Monoid = (typeof monoids)[number]
+/**
+ * An integrity constraint: its name, whether a write refused by it may disclose that a tuple the caller cannot read
+ * exists (`disclosed`, which its author declares) or may not (`hidden`, which the engine proves of every write it
+ * compiles), and its rule.
+ */
+export interface Constraint {
+	readonly name: string
+	readonly disclosure: "hidden" | "disclosed"
+	readonly rule: ConstraintRule
+}
 
-export type Constraint =
-	| { readonly kind: "unique"; readonly side: Side }
-	| { readonly kind: "contained"; readonly from: Side; readonly to: Side }
-	| {
-			readonly kind: "check"
-			readonly name: string
-			readonly relation: string
-			readonly predicate: Expr
-	  }
-	| { readonly kind: "firstWriterWins"; readonly relation: string }
-	| { readonly kind: "gaplessCounter"; readonly relation: string; readonly field: string }
-	| {
-			readonly kind: "childSet"
-			readonly order: "ordered" | "counted"
-			readonly member: Side
-			readonly slots: Slots
-	  }
+/**
+ * A constraint's rule: a key; an inclusion dependency; a tuple constraint; a denial constraint (its violations, a
+ * relational expression, are empty); a first-writer-wins key; a dense sequence (an attribute numbering 0, 1, 2, ...
+ * with no gap); a sequence (each owner's members at positions 0 ... n-1); a hierarchy.
+ */
+export type ConstraintRule =
+	| { readonly kind: "key"; readonly side: Side }
+	| { readonly kind: "inclusion"; readonly from: Side; readonly to: Side }
+	| { readonly kind: "tuple"; readonly relation: string; readonly predicate: Expr }
+	| { readonly kind: "denial"; readonly violations: RelationExpr }
+	| { readonly kind: "firstWriterWinsKey"; readonly relation: string }
+	| { readonly kind: "denseSequence"; readonly relation: string; readonly attribute: string }
+	| { readonly kind: "sequence"; readonly member: Side; readonly slots: Slots }
 	| {
 			readonly kind: "hierarchy"
 			readonly member: Side
 			readonly slots: Slots
 			readonly root: NonEmpty<string>
 	  }
-	| {
-			readonly kind: "maintainedAggregate"
-			readonly childSet: Slots
-			readonly monoid: Monoid
-			readonly step: Side
-			readonly end: Side
-	  }
 
 /**
- * A lock group: the rows of every table whose primary key leads with `key`'s fields, guarded by one advisory lock per
- * key value. A table is updatable only within one (Mutability `updatable`).
+ * A lock group: the tuples of every relation whose key leads with `key`'s attributes, taken as one per key value. A
+ * relation is mutable only within one (WriteMode `mutable`).
  */
 export interface LockGroup {
 	readonly name: string
-	readonly key: NonEmpty<Column>
+	readonly key: NonEmpty<Attribute>
 	readonly firstInsert: "writeOnce" | "any"
 	readonly locking: "keyed" | "bulk"
 }
@@ -304,10 +320,10 @@ export interface LockGroup {
 /** A declared PostgreSQL function: its typed signature, volatility and body, the author's trusted text. */
 export interface Fn {
 	readonly name: string
-	readonly args: ReadonlyArray<Column>
+	readonly args: ReadonlyArray<Attribute>
 	readonly returns:
 		| { readonly kind: "scalar"; readonly type: Type }
-		| { readonly kind: "rows"; readonly heading: NonEmpty<Column> }
+		| { readonly kind: "relation"; readonly heading: NonEmpty<Attribute> }
 	readonly language: "sql" | "plpgsql"
 	readonly volatility: "immutable" | "stable" | "volatile"
 	readonly body: string
@@ -398,26 +414,35 @@ export const computeFns = [
 	"epochDay",
 	"dateOfEpochDay",
 	"pointIn",
-	"allen"
+	"allen",
+	"plusMillis",
+	"utcHour",
+	"framedSha256"
 ] as const
 export type ComputeFn = (typeof computeFns)[number]
 
 /**
- * A term or predicate. Leaves name what a context binds: `column`, a field of a rule's match by its index; `parent`,
- * a column of the enclosing query's result (inside an attachment); `param`, a query's or write's parameter; `claim`, a
- * claim of the caller's token; `value` and `field`, the checked value and its relation's fields (checks, generated
- * fields, sides); `row`, a field of the row a write member writes; `input` and `output`, a den step's payloads.
+ * A term or predicate. Leaves name what a context binds: `attribute`, an attribute of a rule's atom by its index;
+ * `outer`, an attribute of the enclosing query's projection (inside a nested relation); `param`, a program's parameter;
+ * `claim`, an attribute of the caller's claims; `value` and `field`, the checked value and its relation's attributes
+ * (checks, computed attributes, sides, policies); `row`, an attribute of the tuple a change writes; `input` and
+ * `output`, a den context's payload attributes; `element` and `elementAttribute`, the sequence element an `each` spawn
+ * reads (a value, or an attribute of a tuple); `transactionTime`, the writing transaction's timestamp (the database's
+ * clock, never a host's).
  */
 export type Expr =
-	| { readonly kind: "column"; readonly match: number; readonly field: string }
-	| { readonly kind: "parent"; readonly column: string }
+	| { readonly kind: "attribute"; readonly atom: number; readonly attribute: string }
+	| { readonly kind: "outer"; readonly attribute: string }
 	| { readonly kind: "param"; readonly name: string }
-	| { readonly kind: "claim"; readonly claims: string; readonly field: string }
+	| { readonly kind: "claim"; readonly claims: string; readonly attribute: string }
 	| { readonly kind: "value" }
-	| { readonly kind: "field"; readonly field: string }
-	| { readonly kind: "row"; readonly field: string }
-	| { readonly kind: "input"; readonly field: string }
-	| { readonly kind: "output"; readonly field: string }
+	| { readonly kind: "field"; readonly attribute: string }
+	| { readonly kind: "row"; readonly attribute: string }
+	| { readonly kind: "input"; readonly attribute: string }
+	| { readonly kind: "output"; readonly attribute: string }
+	| { readonly kind: "element" }
+	| { readonly kind: "elementAttribute"; readonly attribute: string }
+	| { readonly kind: "transactionTime" }
 	| { readonly kind: "literal"; readonly value: Value }
 	| { readonly kind: "compute"; readonly fn: ComputeFn; readonly args: ReadonlyArray<Expr> }
 	| { readonly kind: "compare"; readonly op: CompareOp; readonly left: Expr; readonly right: Expr }
@@ -433,51 +458,59 @@ export type Expr =
 	| { readonly kind: "between"; readonly arg: Expr; readonly low: Expr; readonly high: Expr }
 	| { readonly kind: "in"; readonly arg: Expr; readonly values: NonEmpty<Value> }
 	| { readonly kind: "cast"; readonly to: Type; readonly arg: Expr }
-	| { readonly kind: "exists"; readonly source: Source; readonly bindings: ReadonlyArray<Binding> }
-	| { readonly kind: "absent"; readonly source: Source; readonly bindings: ReadonlyArray<Binding> }
+	| {
+			readonly kind: "semijoin"
+			readonly source: Source
+			readonly bindings: ReadonlyArray<Binding>
+	  }
+	| {
+			readonly kind: "antijoin"
+			readonly source: Source
+			readonly bindings: ReadonlyArray<Binding>
+	  }
 	| { readonly kind: "call"; readonly function: string; readonly args: ReadonlyArray<Argument> }
 	| {
 			readonly kind: "constantAt"
 			readonly relation: string
-			readonly field: string
+			readonly attribute: string
 			readonly key: NonEmpty<Expr>
 	  }
 	| { readonly kind: "constantHas"; readonly relation: string; readonly key: NonEmpty<Expr> }
-	| { readonly kind: "variantTag"; readonly arg: Expr }
+	| { readonly kind: "sumTag"; readonly arg: Expr }
 	| {
-			readonly kind: "variantField"
+			readonly kind: "sumAttribute"
 			readonly arg: Expr
-			readonly handle: string
-			readonly field: string
+			readonly tag: string
+			readonly attribute: string
 	  }
 	| {
-			readonly kind: "variantMake"
-			readonly variant: string
-			readonly handle: string
-			readonly fields: ReadonlyArray<Argument>
+			readonly kind: "sumMake"
+			readonly sum: string
+			readonly tag: string
+			readonly attributes: ReadonlyArray<Argument>
 	  }
 	| { readonly kind: "cases"; readonly subject: Expr; readonly arms: NonEmpty<CaseArm> }
 
-/** A field of a source equated to a term. A set, by field. */
+/** An attribute of a source equated to a term. A set, by attribute. */
 export interface Binding {
-	readonly field: string
+	readonly attribute: string
 	readonly value: Expr
 }
 
-/** A named argument of a call or a field of a made value. A set, by name. */
+/** A named argument of a call, or an attribute of a made value. A set, by name. */
 export interface Argument {
 	readonly name: string
 	readonly value: Expr
 }
 
 export interface CaseArm {
-	readonly handle: string
+	readonly tag: string
 	readonly value: Expr
 }
 
 export type ParamType =
 	| { readonly kind: "scalar"; readonly type: Type }
-	| { readonly kind: "rows"; readonly heading: NonEmpty<Column> }
+	| { readonly kind: "relation"; readonly heading: NonEmpty<Attribute> }
 	| { readonly kind: "pattern" }
 
 export interface Param {
@@ -485,15 +518,16 @@ export interface Param {
 	readonly type: ParamType
 }
 
-/** What a match reads: a relation, a named query with its parameters bound, a rows parameter, the recursion's own rows, or a function's rows. */
+/** What an atom reads: a relation, a query with its parameters bound, a relation parameter, the recursion's own tuples, or a function's. */
 export type Source =
 	| { readonly kind: "relation"; readonly name: string }
 	| { readonly kind: "query"; readonly name: string; readonly bind: ReadonlyArray<Argument> }
-	| { readonly kind: "rowsParam"; readonly name: string }
+	| { readonly kind: "relationParam"; readonly name: string }
 	| { readonly kind: "self" }
 	| { readonly kind: "call"; readonly function: string; readonly args: ReadonlyArray<Argument> }
 
-export interface Match {
+/** An atom of a rule: its source, and its attributes equated to terms. */
+export interface Atom {
 	readonly source: Source
 	readonly bindings: ReadonlyArray<Binding>
 }
@@ -501,22 +535,22 @@ export interface Match {
 export const aggregateFns = ["sum", "mean", "min", "max"] as const
 export type AggregateFn = (typeof aggregateFns)[number]
 
-/** A result column's value: a term (a group key where the rule aggregates), or an aggregate over the rule's rows. */
+/** A projected attribute's value: a term (a grouping term where the rule aggregates), or an aggregate. */
 export type Head =
 	| { readonly kind: "term"; readonly value: Expr }
 	| { readonly kind: "count" }
 	| { readonly kind: "aggregate"; readonly fn: AggregateFn; readonly arg: Expr }
 
-export interface HeadColumn {
+export interface Projected {
 	readonly name: string
 	readonly head: Head
 }
 
-/** One rule: its matches (a sequence; `column` leaves index it), its filter conjuncts, and its result columns (a set). */
+/** A Datalog rule: its atoms (a sequence; `attribute` leaves index it), its selection (conjuncts), its projection. */
 export interface Rule {
-	readonly matches: ReadonlyArray<Match>
-	readonly where: ReadonlyArray<Expr>
-	readonly head: NonEmpty<HeadColumn>
+	readonly atoms: ReadonlyArray<Atom>
+	readonly selection: ReadonlyArray<Expr>
+	readonly projection: NonEmpty<Projected>
 }
 
 export type Count =
@@ -524,146 +558,166 @@ export type Count =
 	| { readonly kind: "param"; readonly name: string }
 
 export interface Ordering {
-	readonly column: string
+	readonly attribute: string
 	readonly direction: "asc" | "desc"
 }
 
 /**
- * A query's body, innermost stage first: rules (a union of their arms), a recursion, or fixed rows (`values`, a set,
- * each row a value per column in `heading`'s order); then attachments, order, take, nearest, page.
+ * A relational expression, innermost first: a union of rules, fixed tuples (`values`, a set, each a value per heading
+ * attribute in the heading's canonical order), or a recursive rule (its least fixpoint); then nested relations, order,
+ * take, nearest, page.
  */
-export type Stage =
+export type RelationExpr =
 	| { readonly kind: "rules"; readonly arms: NonEmpty<Rule> }
 	| {
 			readonly kind: "values"
-			readonly heading: NonEmpty<Column>
-			readonly rows: ReadonlyArray<ReadonlyArray<Value>>
+			readonly heading: NonEmpty<Attribute>
+			readonly tuples: ReadonlyArray<ReadonlyArray<Value>>
 	  }
 	| {
 			readonly kind: "recursive"
-			readonly row: NonEmpty<Column>
+			readonly heading: NonEmpty<Attribute>
 			readonly base: NonEmpty<Rule>
-			readonly step: NonEmpty<Rule>
+			readonly inductive: NonEmpty<Rule>
 	  }
 	| {
-			readonly kind: "attach"
-			readonly input: Stage
+			readonly kind: "nest"
+			readonly input: RelationExpr
 			readonly name: string
 			readonly cardinality: "many" | "one"
-			readonly child: Stage
+			readonly child: RelationExpr
 	  }
-	| { readonly kind: "order"; readonly input: Stage; readonly by: NonEmpty<Ordering> }
-	| { readonly kind: "take"; readonly input: Stage; readonly count: Count }
+	| { readonly kind: "order"; readonly input: RelationExpr; readonly by: NonEmpty<Ordering> }
+	| { readonly kind: "take"; readonly input: RelationExpr; readonly count: Count }
 	| {
 			readonly kind: "nearest"
-			readonly input: Stage
+			readonly input: RelationExpr
 			readonly by: string
 			readonly count: Count
 	  }
 	| {
 			readonly kind: "page"
-			readonly input: Stage
+			readonly input: RelationExpr
 			readonly by: NonEmpty<Ordering>
 			readonly form: "keyset" | "bidirectional" | "positioned"
 	  }
 
-/** A read: `many` rows, or exactly `one` (a call that finds none is refused NotFound unless the engine proves one exists). */
+/** A query: `many` tuples, or exactly `one` (a call finding none is refused NotFound unless the engine proves one exists). */
 export interface Query {
 	readonly name: string
 	readonly cardinality: "many" | "one"
 	readonly params: ReadonlyArray<Param>
-	readonly body: Stage
+	readonly body: RelationExpr
 }
 
-/** A member's rows: a rows parameter of the write, or a query's rows. */
-export type Rows =
+/** A change's tuples: a relation parameter of the update program, or a relational expression's. */
+export type Tuples =
 	| { readonly kind: "param"; readonly name: string }
-	| { readonly kind: "query"; readonly body: Stage }
+	| { readonly kind: "expr"; readonly body: RelationExpr }
 
-export type WriteOp = "insert" | "put" | "update" | "delete"
+export type ChangeOp = "insert" | "put" | "update" | "delete"
 
 /**
- * One effect of a write: its operation on a relation, its rows, and its guards over each `row` (the call is refused
- * unless every guard holds of every row). A write's members are a set: the engine orders their statements inside
- * the write's one function, and refuses two members that touch one relation's key.
+ * One change of an update program: its operation on a relation, its tuples, and its guards over each `row` (the call
+ * is refused unless every guard holds of every tuple). An update program's changes are a set: the engine orders their
+ * statements inside its one function, and refuses two changes over one relation's key.
  */
-export interface Member {
-	readonly op: WriteOp
+export interface Change {
+	readonly op: ChangeOp
 	readonly relation: string
-	readonly rows: Rows
+	readonly tuples: Tuples
 	readonly guards: ReadonlyArray<Expr>
 }
 
 export interface ReadBack {
 	readonly name: string
-	readonly body: Stage
+	readonly body: RelationExpr
 }
 
 /**
- * A write: one program, installed as one SECURITY DEFINER function and called once (`call`), or loaded through its
- * staging tables and one apply call (`load`). Its parameters, members and read-backs are sets.
+ * An update program: one installed function, called once (`call`), or loaded by COPY into tables of its own and then
+ * one apply call (`load`). Its parameters, changes and read-backs are sets.
  */
-export interface Write {
+export interface UpdateProgram {
 	readonly name: string
 	readonly mode: "call" | "load"
 	readonly params: ReadonlyArray<Param>
-	readonly members: NonEmpty<Member>
+	readonly changes: NonEmpty<Change>
 	readonly reads: ReadonlyArray<ReadBack>
 }
 
-/** Where a claims record's facts come from: a verified Clerk token (its top level, or one claim's object), or the server's attestation. */
+/** Where a claims record's facts come from: a verified Clerk token (its whole payload, or one claim's object), or the server's attestation. */
 export type ClaimsSource =
 	| {
 			readonly kind: "token"
-			readonly at:
-				| { readonly kind: "topLevel" }
-				| { readonly kind: "claim"; readonly claim: string }
+			readonly at: { readonly kind: "payload" } | { readonly kind: "claim"; readonly claim: string }
 	  }
 	| { readonly kind: "attested" }
 
-/** A principal's typed claims: one row, its fields typed. `claim` leaves read them by field name. */
+/** A principal's typed claims: one tuple, its attributes typed. `claim` leaves read them. */
 export interface Claims {
 	readonly name: string
-	readonly fields: NonEmpty<Column>
+	readonly attributes: NonEmpty<Attribute>
 	readonly source: ClaimsSource
 }
 
-/** An operation a policy admits on a relation; `update` names the columns it may change (a set). */
-export type Op =
-	| { readonly kind: "read" }
-	| { readonly kind: "insert" }
-	| { readonly kind: "update"; readonly columns: NonEmpty<string> }
-	| { readonly kind: "delete" }
+/** The tuples a policy rule admits: every tuple, or those meeting a predicate (leaves: `field`, `claim`; joins by semijoins). */
+export type PolicyTuples =
+	| { readonly kind: "all" }
+	| { readonly kind: "where"; readonly predicate: Expr }
 
 /**
- * A policy: for one role, relation and operation, the rows the operation may reach: every row, or those meeting
- * `predicate`, whose leaves read the row (`field`) and the role's claims (`claim`), joining by `exists`. A
- * (role, relation, operation) no policy names is no access. A set, by role, relation and operation.
+ * A policy rule for one operation: read reaches the tuples `using` admits and sees only `attributes` (a set); delete
+ * reaches the tuples `using` admits; insert writes only tuples `check` admits; update reaches the tuples `using`
+ * admits, changes only `attributes` (a set), and leaves tuples `check` admits.
+ */
+export type PolicyRule =
+	| { readonly kind: "read"; readonly attributes: NonEmpty<string>; readonly using: PolicyTuples }
+	| { readonly kind: "insert"; readonly check: PolicyTuples }
+	| {
+			readonly kind: "update"
+			readonly attributes: NonEmpty<string>
+			readonly using: PolicyTuples
+			readonly check: PolicyTuples
+	  }
+	| { readonly kind: "delete"; readonly using: PolicyTuples }
+
+/**
+ * A policy, an authorization view: for one principal and relation, one operation's rule. A (principal, relation,
+ * operation) no policy names is no access. A set.
  */
 export interface Policy {
-	readonly role: string
+	readonly principal: string
 	readonly relation: string
-	readonly op: Op
-	readonly rows: { readonly kind: "all" } | { readonly kind: "where"; readonly predicate: Expr }
+	readonly rule: PolicyRule
 }
 
 /**
- * A group role: the claims its callers bring (none for an anonymous role), its policies (in Schema.policies), and
- * the programs it may call, each proved inside its policies. Sets.
+ * A principal: the claims its callers bring (none for an anonymous one), the programs it may call, each proved inside
+ * its policies, its releases of derived relations, and its hidden reads. Sets.
  */
-export interface Role {
+export interface Principal {
 	readonly name: string
 	readonly claims:
 		| { readonly kind: "anonymous" }
 		| { readonly kind: "token"; readonly claims: string }
 	readonly reads: ReadonlyArray<string>
-	readonly writes: ReadonlyArray<string>
+	readonly updates: ReadonlyArray<string>
+	/** The derived relations it may read beyond its policies' views, each released guarded or interactive. */
+	readonly releases: ReadonlyArray<Release>
+	/** The relations its policies read outside its own read policies (through the policy reader's lookups). */
+	readonly hiddenReads: ReadonlyArray<string>
 }
 
-/** A login role: the group roles it is granted (a set), its most connections, and its calls' deadline. */
-export interface Login {
+export interface Release {
+	readonly relation: string
+	readonly kind: "guarded" | "interactive"
+}
+
+/** A login role: the principals it serves (a set), its most connections, and its calls' deadline. */
+export interface LoginRole {
 	readonly name: string
-	readonly roles: NonEmpty<string>
+	readonly principals: NonEmpty<string>
 	readonly connections: number
 	readonly slaMillis: number
 }
@@ -672,21 +726,22 @@ export type Endpoint =
 	| {
 			readonly kind: "mcp"
 			readonly name: string
-			readonly login: string
-			readonly role: string
+			readonly loginRole: string
+			readonly principal: string
 			readonly description: string
+			readonly apps: "reads" | "readsAndWrites"
 			readonly tools: NonEmpty<Tool>
-			readonly resources: ReadonlyArray<Resource>
+			readonly resources: ReadonlyArray<McpResource>
 	  }
 	| {
 			readonly kind: "http"
 			readonly name: string
-			readonly login: string
-			readonly role: string
+			readonly loginRole: string
+			readonly principal: string
 			readonly routes: NonEmpty<Route>
 	  }
 
-/** An MCP tool: a program of the endpoint's role, and the view it shows (an MCP App resource), or none. A set, by program. */
+/** An MCP tool: a program of the endpoint's principal, and the view it shows (an MCP App resource), or none. A set. */
 export interface Tool {
 	readonly program: string
 	readonly ui:
@@ -699,7 +754,7 @@ export interface Tool {
 export type Visibility = "model" | "app" | "both"
 
 /** An MCP resource: a text, or an MCP App view (SEP-1865), its HTML document and its content security policy. */
-export type Resource =
+export type McpResource =
 	| { readonly kind: "text"; readonly name: string; readonly text: string }
 	| {
 			readonly kind: "app"
@@ -717,71 +772,196 @@ export interface Csp {
 	readonly baseUri: ReadonlyArray<string>
 }
 
-/** An HTTP route: its method and path, and the program it calls. A set, by method and path. */
+/** An HTTP route: its method and path, and the program it calls. A set. */
 export interface Route {
 	readonly method: "GET" | "POST"
 	readonly path: string
 	readonly program: string
 }
 
-/** A step's or scope's payload: a heading, or a variant by name. */
-export type Payload =
-	| { readonly kind: "heading"; readonly heading: NonEmpty<Column> }
-	| { readonly kind: "variant"; readonly name: string }
+/** A den flow attribute's type: a type of the description, or a literal union of values (den derives its enumeration). */
+export type FlowType =
+	| { readonly kind: "type"; readonly type: Type }
+	| { readonly kind: "values"; readonly values: NonEmpty<string> }
 
-export type Retry =
-	| { readonly kind: "untilSettled" }
-	| { readonly kind: "attempts"; readonly attempts: number }
-
-/** A spawned step: its kind and its input, a term per input field over the spawning context's `input`/`output`. */
-export interface Spawn {
-	readonly step: string
-	readonly input: NonEmpty<Argument>
+export interface FlowAttribute {
+	readonly name: string
+	readonly type: FlowType
 }
 
-/** What an edge spawns from a finished step: always the same spawns, or per arm of a variant output. */
-export type Spawns =
-	| { readonly kind: "always"; readonly spawns: ReadonlyArray<Spawn> }
+/** A payload attribute: a flat one, an ordered sequence (positions from 0), or a tagged one of arms. */
+export type PayloadAttribute =
+	| { readonly kind: "flat"; readonly name: string; readonly type: FlowType }
 	| {
-			readonly kind: "byArm"
-			readonly arms: NonEmpty<{ readonly handle: string; readonly spawns: ReadonlyArray<Spawn> }>
+			readonly kind: "sequence"
+			readonly name: string
+			readonly element:
+				| { readonly kind: "value"; readonly type: FlowType }
+				| { readonly kind: "tuple"; readonly attributes: NonEmpty<FlowAttribute> }
+	  }
+	| { readonly kind: "tagged"; readonly name: string; readonly arms: NonEmpty<TaggedArm> }
+
+export interface TaggedArm {
+	readonly tag: string
+	readonly attributes: ReadonlyArray<FlowAttribute>
+}
+
+/** A task's or task group's payload: its attributes (a set; none is the empty tuple). */
+export interface Payload {
+	readonly attributes: ReadonlyArray<PayloadAttribute>
+}
+
+export type ErrorPayload =
+	| { readonly kind: "never" }
+	| { readonly kind: "payload"; readonly payload: Payload }
+
+/** Whether a failed or waiting task runs again until it settles, or once. */
+export type Again = { readonly kind: "untilSettled" } | { readonly kind: "once" }
+
+/** When a task is due: when spawned, a fixed time after, or at a timestamp attribute of its input. */
+export type Due =
+	| { readonly kind: "spawned" }
+	| { readonly kind: "after"; readonly millis: number }
+	| { readonly kind: "at"; readonly attribute: string }
+
+/** What a task's ending commits: nothing, or a call of an update program of the flow's writer, its clock parameters stated. */
+export type Commit =
+	| { readonly kind: "nothing" }
+	| {
+			readonly kind: "through"
+			readonly updateProgram: string
+			readonly clock: ReadonlyArray<ClockEntry>
 	  }
 
-export interface Step {
-	readonly name: string
-	readonly input: NonEmpty<Column>
-	readonly output: Payload
-	readonly retry: Retry
+export interface ClockEntry {
+	readonly param: string
+	readonly resolution: "millis" | "micros"
 }
 
-export interface Scope {
+/** A declared read of a task: a query, its parameters bound from the task's `input`. */
+export interface FlowRead {
 	readonly name: string
-	readonly input: NonEmpty<Column>
+	readonly query: string
+	readonly bind: ReadonlyArray<Argument>
+}
+
+/** A fact a task awaits: a relation's tuple at a key, each key attribute bound from the task's input. */
+export interface Await {
+	readonly relation: string
+	readonly key: NonEmpty<Binding>
+}
+
+export interface Task {
+	readonly name: string
+	readonly input: Payload
+	readonly output: Payload
+	readonly error: ErrorPayload
+	readonly reads: ReadonlyArray<FlowRead>
+	readonly awaits: ReadonlyArray<Await>
+	/** The resources and pause handles it takes, in the order it takes them. */
+	readonly uses: ReadonlyArray<string>
+	readonly retry: Again
+	readonly waits: Again
+	readonly due: Due
+	readonly commit: Commit
+}
+
+/** How a task group or root finishes, once all its children have: what it reads, outputs, and commits. */
+export interface Finish {
+	readonly reads: ReadonlyArray<string>
+	readonly output: Payload
+	readonly error: ErrorPayload
+	readonly uses: ReadonlyArray<string>
+	readonly retry: Again
+	readonly waits: Again
+	readonly commit: Commit
+}
+
+export interface TaskGroup {
+	readonly name: string
+	readonly input: Payload
 	readonly start: ReadonlyArray<Spawn>
-	readonly finish: "all"
+	readonly finish: Finish
+}
+
+/** A cron field (UTC): every value, or the listed ones (the writer expands every range and stride). */
+export type CronField =
+	| { readonly kind: "every" }
+	| { readonly kind: "at"; readonly values: NonEmpty<number> }
+
+export interface Cron {
+	readonly minute: CronField
+	readonly hour: CronField
+	readonly dayOfMonth: CronField
+	readonly month: CronField
+	readonly dayOfWeek: CronField
 }
 
 export type Trigger =
-	| { readonly kind: "schedule"; readonly cron: string }
-	| { readonly kind: "call" }
+	| { readonly kind: "schedule"; readonly cron: Cron; readonly members: NonEmpty<string> }
+	| { readonly kind: "operator" }
+	| { readonly kind: "app" }
 
 export interface Root {
 	readonly name: string
 	readonly trigger: Trigger
+	readonly source:
+		| { readonly kind: "given" }
+		| { readonly kind: "derived"; readonly key: NonEmpty<FlowAttribute>; readonly query: string }
+	readonly input: Payload
 	readonly start: ReadonlyArray<Spawn>
+	readonly finish: Finish
+	readonly exclusive:
+		| { readonly kind: "shared" }
+		| { readonly kind: "exclusive"; readonly key: Expr; readonly contended: "skip" | "wait" }
+	readonly window:
+		| { readonly kind: "always" }
+		| { readonly kind: "utcHours"; readonly opens: number; readonly closes: number }
+	readonly precondition:
+		| { readonly kind: "none" }
+		| { readonly kind: "idle"; readonly flows: NonEmpty<string> }
 }
+
+/**
+ * A spawn: one task or task group, one per element of a sequence attribute of the context's input or output, or per
+ * arm of a tagged output attribute. `target` names the spawned task or task group.
+ */
+export type Spawn =
+	| { readonly kind: "one"; readonly target: string; readonly input: ReadonlyArray<Argument> }
+	| {
+			readonly kind: "each"
+			readonly of: "input" | "output"
+			readonly sequence: string
+			readonly target: string
+			readonly input: ReadonlyArray<Argument>
+	  }
+	| {
+			readonly kind: "byArm"
+			readonly attribute: string
+			readonly arms: NonEmpty<{ readonly tag: string; readonly spawns: ReadonlyArray<Spawn> }>
+	  }
 
 export interface Edge {
+	readonly name: string
 	readonly from: string
 	readonly to: string
-	readonly spawns: Spawns
+	readonly spawns: ReadonlyArray<Spawn>
 }
 
-/** A den flow: its step, scope and root kinds (sets, by name) and its edges (a set, by span-free text). */
+/** A resource of a flow: a pool of seats, each held by one task at a time. */
+export interface FlowResource {
+	readonly name: string
+	readonly seats: number
+}
+
+/** A den flow: its writer principal, its task, task group and root kinds, edges, resources and pause handles (sets). */
 export interface Flow {
 	readonly name: string
-	readonly steps: ReadonlyArray<Step>
-	readonly scopes: ReadonlyArray<Scope>
+	readonly writer: string
+	readonly tasks: ReadonlyArray<Task>
+	readonly groups: ReadonlyArray<TaskGroup>
 	readonly roots: ReadonlyArray<Root>
 	readonly edges: ReadonlyArray<Edge>
+	readonly resources: ReadonlyArray<FlowResource>
+	readonly pauseHandles: ReadonlyArray<string>
 }

@@ -1,15 +1,18 @@
-# Desc: the description of an installation (format `grizzle.desc`, version 1)
+# The schema description (format `grizzle.desc`, version 2)
 
-This is the normative specification of Desc, the one input of grizzle's engine (`grizzle-compile`) and the contract
-between the two APIs that write it (the TypeScript API, `@bjornpagen/grizzle/schema`, and the Idris API,
-`grizzle-edsl`) and the engine that reads it (`Grizzle.Desc.Codec`). Its TypeScript form is
-`packages/schema/src/desc.ts`, member for member; where the two differ, this document is right and the code is a bug.
+This is the normative specification of the schema description (`SemanticDesc`), the one input of grizzle's engine
+(`grizzle-compile`) and the contract between the two APIs that write it (the TypeScript API,
+`@bjornpagen/grizzle/schema`, and the Idris API, `grizzle-edsl`) and the engine that reads it
+(`Grizzle.Desc.Decode.decodeDesc`; `Grizzle.Desc.Encode.encodeDesc` and `descDigest` write it back and hash it). Its TypeScript form is `packages/schema/src/desc.ts`, member for member; where the two differ,
+this document is right and the code is a bug. Its names are the semantic vocabulary of architecture 1.4: base and
+derived relations, keys, inclusion dependencies, tuple and denial constraints, refinement, sum and enumerated types,
+Datalog rules of atoms, selections and projections, semijoins and antijoins, nested relations, update programs,
+principals and policies over claims.
 
-A Desc describes one installation: its root schema and every layer below it, with every declaration that names them:
-domains, rosters, variants, relations, constraints, lock groups, functions, claims, access policies, queries, writes,
-roles, logins, endpoints and den flows. It holds no span, file path or module: one schema written in TypeScript and in
-Idris is one text and one digest. Where each node was built, and which module exports each declaration, ride beside it
-in the compile input's two sidecars, so every refusal of the engine still names a line of the author's code.
+A schema description describes one installation: its root schema layer and every layer below it, with every
+declaration that names them. It holds no span, file path or module: one schema written in TypeScript and in Idris is
+one text and one digest. Where each node was built, and which module exports each declaration, ride beside it in the
+compile input's two sidecars, so every refusal of the engine still names a line of the author's code.
 
 ## 1. The wire form
 
@@ -17,15 +20,15 @@ The engine reads one **compile input** per installation:
 
 | Node | Members |
 |---|---|
-| `CompileInput` | `format: "grizzle.desc"`, `version: 1`, `desc: Desc`, `spans: SpanTable`, `emit: EmitMap` |
+| `CompileInput` | `format: "grizzle.desc"`, `version: 2`, `description: SemanticDesc`, `spans: SpanTable`, `emit: EmitMap` |
 | `SpanTable` | `files: string[]` **set** (every file a span names, by its path from the project root), `spans: NodeSpan[]` **seq** (ascending by `node`, each node once) |
-| `NodeSpan` | `node: int` (a node's preorder index in `desc`, section 1.10), `file: int` (an index into `files`), `line: int`, `column: int` (1-based) |
+| `NodeSpan` | `node: int` (a node's preorder index in `description`, item 10), `file: int` (an index into `files`), `line: int`, `column: int` (1-based) |
 | `EmitMap` | `exports: Export[]` **set** |
 | `Export` | `kind: DeclKind`, `name` (the declaration's name), `module` (the schema module, by its path from the project root), `export` (its identifier there) |
 
-`DeclKind` is one of `schema domain roster variant relation lockGroup function claims query write role login endpoint
-flow`. A path is `/`-separated, from the directory of `grizzle.config.ts`, with no `.` segment and `..` segments only
-first.
+`DeclKind` is one of `schema refinement enumeration sum relation lockGroup function claims query updateProgram principal
+loginRole endpoint flow`. A path is `/`-separated, from the directory of `grizzle.config.ts`, with no `.` segment and
+`..` segments only first.
 
 Its one wire format is **canonical JSON**, UTF-8, with no byte order mark and no trailing newline:
 
@@ -45,49 +48,48 @@ Its one wire format is **canonical JSON**, UTF-8, with no byte order mark and no
    is written in its order, which is meaning. A set is written sorted ascending by the bytes of each element's
    canonical text, and holds no two equal elements.
 8. **Digest.** An installation's identity is `descDigest`, the lowercase hexadecimal SHA-256 of the bytes
-   `grizzle.desc.v1`, one 0x00 byte, then the canonical text of `desc`. The sidecars are never hashed: a Desc moved
-   to other lines, files or modules has the same digest, and a Desc whose sets were built in another order has the same
-   text and the same digest.
+   `grizzle.desc.v2`, one 0x00 byte, then the canonical text of `description`. The sidecars are never hashed: a
+   description moved to other lines, files or modules has the same digest, and one whose sets were built in another
+   order has the same text and the same digest.
 9. **JCS.** Every member name is ASCII and every number an integer in the safe range, so the canonical text is the
    JCS (RFC 8785) text of the same value: any JCS writer writes it.
-10. **Preorder index.** The nodes of `desc` are its JSON objects, numbered 0, 1, 2, ... in the order their `{` occurs
-    in the canonical text of `desc` (`desc` itself is 0). A `NodeSpan` names a node by that number; a node with no
+10. **Preorder index.** The nodes of `description` are its JSON objects, numbered 0, 1, 2, ... in the order their `{`
+    occurs in its canonical text (`description` itself is 0). A `NodeSpan` names a node by that number; a node with no
     span is located by its nearest spanned ancestor and its path from it.
 
-**Reading.** A reader (`decodeDesc`) accepts a text exactly when it is the canonical text of a CompileInput of this
+**Reading.** A reader (`decodeInput`) accepts a text exactly when it is the canonical text of a compile input of this
 version: it parses the JSON, checks every node against sections 1 and 2, writes the canonical text of what it read,
 and requires that to be byte-identical to its input (`GZ0001`, non-canonical input). It refuses, naming the JSON path
-of the first offending node, a text that is not JSON; an unknown `format` or `version` (`GZ0002`); a missing, extra or
-mistyped member; an unknown `kind`; an empty NonEmpty array; a set out of order or holding a duplicate; members out of
-order; whitespace; a string not NFC; a `NodeSpan` naming no node of `desc` or no file. Every such refusal is a writer's
-bug, never the author's: an author's mistakes are refused by the writers and by the engine's checker, at the author's
-span.
+of the first offending node, a text that is not JSON of this form; an unknown `format` or `version` (`GZ0002`); a
+missing, extra or mistyped member; an unknown `kind`; an empty NonEmpty array; a set out of order or holding a
+duplicate; members out of order; whitespace; a string not NFC; a `NodeSpan` naming no node of `description` or no
+file. Every such refusal is a writer's bug, never the author's: an author's mistakes are refused by the writers and by
+the engine's checker, at the author's span.
 
 **Version.** Any change to a node of this document (a member, an arm, a set or sequence ruling) is a new version,
 stated here in the same change; a reader reads exactly its own version.
 
-**What the TypeScript writer spans.** Every declaration (schema, domain, roster, variant, relation, field, constraint,
-lock group, function, claims, policy, query, write, role, login, endpoint, resource, flow, step, scope, root), every
-rule, match and `where` conjunct of a query, every member and read-back of a write, and every edge and spawn of a flow:
-the calls an author writes. An expression inside them is located by its spanned ancestor and its path. The Idris
-writer spans declarations alone.
+**What the TypeScript writer spans.** Every declaration (schema layer, refinement, enumerated and sum type, relation,
+constraint, lock group, function, claims, policy, query, update program, principal, login role, endpoint, flow, task,
+task group, root), every rule, atom and selection conjunct of a query, every change and read-back of an update program, and
+every edge and spawn of a flow: the calls an author writes. An expression inside them is located by its spanned
+ancestor and its path. The Idris writer spans declarations alone.
 
 ## 2. The nodes
 
-Notation: `T[]` is an array, `T[]+` a NonEmpty array (at least one element), each marked **set** or **seq**. A
-name is a non-empty string; its admissible spelling (an identifier PostgreSQL holds) is the checker's to refuse, at
-the node's span.
+Notation: `T[]` is an array, `T[]+` a NonEmpty array (at least one element), each marked **set** or **seq**. A name is
+a non-empty string; its admissible spelling (an identifier PostgreSQL holds) is the checker's to refuse, at the node's
+span.
 
-### 2.1 Desc and Schema
+### 2.1 The description and its schema layers
 
 | Node | Members |
 |---|---|
-| `Desc` | `root: string` (the root schema's name), `schemas: Schema[]+` **seq** (every layer the root reaches, each once, each after all its bases, the root last; among layers that may come next, the least name first) |
-| `Schema` | `name`, `bases: string[]` **set** (the layers it extends, by name; none for a root layer), `domains: Domain[]` **set**, `rosters: Roster[]` **set**, `variants: Variant[]` **set**, `relations: Relation[]` **set**, `constraints: Constraint[]` **set**, `lockGroups: LockGroup[]` **set**, `functions: Fn[]` **set**, `claims: Claims[]` **set**, `policies: Policy[]` **set**, `queries: Query[]` **set**, `writes: Write[]` **set**, `roles: Role[]` **set**, `logins: Login[]` **set**, `endpoints: Endpoint[]` **set**, `flows: Flow[]` **set** |
+| `SemanticDesc` | `root: string` (the root layer's name), `schemas: Schema[]+` **seq** (every layer the root reaches, each once, each after all its bases, the root last; among layers that may come next, the least name first) |
+| `Schema` | `name`, `bases: string[]` **set** (the layers it extends, by name; none for a root layer), `refinements: Refinement[]` **set**, `enumerations: Enumeration[]` **set**, `sums: SumType[]` **set**, `relations: Relation[]` **set**, `constraints: Constraint[]` **set**, `lockGroups: LockGroup[]` **set**, `functions: Fn[]` **set**, `claims: Claims[]` **set**, `policies: Policy[]` **set**, `queries: Query[]` **set**, `updatePrograms: UpdateProgram[]` **set**, `principals: Principal[]` **set**, `loginRoles: LoginRole[]` **set**, `endpoints: Endpoint[]` **set**, `flows: Flow[]` **set** |
 
-A declaration belongs to the layer its author declared it on. Names are unique per kind across the whole Desc (two
-relations of one name in two layers are refused); relations, queries and writes share one namespace of programs and
-relations (a role names each by name).
+A declaration belongs to the layer its author declared it on. Names are unique per kind across the whole
+description; relations, queries and update programs share one namespace (a principal names each by name).
 
 ### 2.2 Types
 
@@ -95,28 +97,29 @@ relations (a role names each by name).
 
 | kind | Members | Meaning |
 |---|---|---|
-| `bool`, `int2`, `int4`, `int8`, `natural`, `float4`, `float8`, `money`, `date`, `instant`, `uuid`, `bytea`, `sha256`, `inet`, `cidr` | none | PostgreSQL's type of that name; `natural` is an `int8` at least 0; `instant` a database-stamped `timestamptz` in microseconds; `sha256` a 32-byte digest |
+| `bool`, `int2`, `int4`, `int8`, `natural`, `float4`, `float8`, `money`, `date`, `timestamp`, `uuid`, `bytea`, `sha256`, `inet`, `cidr` | none | PostgreSQL's type of that name; `natural` is an `int8` at least 0; `timestamp` a `timestamptz` in microseconds; `sha256` a 32-byte digest |
 | `numeric` | `precision: NumericPrecision` | `numeric` |
-| `text` | `patterns: string[]` **set**, `bytes: ByteBound` | text matching every pattern (grizzle's regex grammar), at most `bytes` UTF-8 bytes; NFC always |
+| `text` | `patterns: Pattern[]` **set**, `bytes: ByteBound` | text matching every pattern, at most `bytes` UTF-8 bytes; NFC always |
 | `range` | `endpoint: Type` | a range over `endpoint` |
 | `vector` | `dimensions: int` | `vector(dimensions)` |
 | `search` | `configuration: "simple" \| "english"` | a text search document |
-| `domain` | `name` | the schema's domain of that name |
-| `variant` | `name` | the schema's variant of that name |
-| `roster` | `name`, `only: RosterSubset` | one handle of the roster |
-| `set` | `roster: string` | a set of the roster's handles |
+| `refinement` | `name` | the refinement type of that name |
+| `sum` | `name` | the sum type of that name |
+| `enum` | `name`, `only: EnumSubset` | one value of the enumerated type |
+| `set` | `enumeration: string` | a set of the enumerated type's values |
 
 | Node | Arms / members |
 |---|---|
 | `NumericPrecision` | `{kind:"any"}` (no typmod, every numeric value) \| `{kind:"fixed", precision: int, scale: int}` |
+| `Pattern` | `source: string`, `flags: ("i" \| "m" \| "s" \| "u" \| "v")[]` **set** (an arkregex pattern's source and flags; the engine refuses a construct PostgreSQL's ARE reads otherwise, naming it, and at run time PostgreSQL's domain CHECK alone checks values) |
 | `ByteBound` | `{kind:"unbounded"}` (its patterns' bound, if any) \| `{kind:"atMost", bytes: int}` |
-| `RosterSubset` | `{kind:"every"}` \| `{kind:"some", handles: string[]+ set}` |
-| `Column` | `name`, `type: Type` |
-| `Check` | `{kind:"none"}` \| `{kind:"check", predicate: Expr}` (leaves: `value`, and in a variant arm `field`) |
-| `Domain` | `name`, `base: Type`, `check: Check` |
-| `Roster` | `name`, `handles: {kind:"declared", handles: string[]+ seq}` (their comparison order) \| `{kind:"unordered", handles: string[]+ set}` |
-| `Variant` | `name`, `arms: VariantArm[]+` **seq** (the order of its tags) |
-| `VariantArm` | `handle`, `fields: Column[]` **set**, `check: Check` |
+| `EnumSubset` | `{kind:"every"}` \| `{kind:"some", values: string[]+ set}` |
+| `Attribute` | `name`, `type: Type` |
+| `Check` | `{kind:"none"}` \| `{kind:"check", predicate: Expr}` (leaves: `value`, and in a sum arm `field`) |
+| `Refinement` | `name`, `base: Type`, `check: Check` (the refinement type `{ x : base \| check }`) |
+| `Enumeration` | `name`, `values: {kind:"ordered", values: string[]+ seq}` (their comparison order) \| `{kind:"unordered", values: string[]+ set}` |
+| `SumType` | `name`, `arms: SumArm[]+` **seq** (the order of its tags) |
+| `SumArm` | `tag`, `attributes: Attribute[]` **set**, `check: Check` |
 
 ### 2.3 Relations
 
@@ -124,27 +127,29 @@ One concept for base and derived relations.
 
 | Node | Arms / members |
 |---|---|
-| `Relation` | `name`, `key: string[]+` **seq** (its primary key), `definition: Definition` |
-| `Definition` | `{kind:"written", mutability: Mutability, fields: Field[]+ set}` \| `{kind:"query", heading: Column[]+ set, body: Stage}` |
-| `Mutability` | `{kind:"insertOnly"}` \| `{kind:"updatable", lockGroup}` (updatable within the lock group, whose key `key` leads with) |
-| `Field` | `name`, `type: Type`, `writing: Writing` |
-| `Writing` | `{kind:"caller"}` \| `{kind:"commitTimestamp"}` \| `{kind:"generated", expr: Expr}` (leaves: `field`) \| `{kind:"maintained"}` \| `{kind:"maintainedAggregate", start: Value}` \| `{kind:"position", order: PositionOrder}` |
-| `PositionOrder` | `{kind:"unordered"}` \| `{kind:"by", field: string}` |
+| `Relation` | `name`, `key: string[]+` **seq**, `definition: Definition` |
+| `Definition` | `{kind:"base", writeMode: WriteMode, attributes: BaseAttribute[]+ set}` \| `{kind:"derived", heading: Attribute[]+ set, body: RelationExpr}` |
+| `WriteMode` | `{kind:"insertOnly"}` \| `{kind:"mutable", lockGroup}` (mutable within the lock group, whose key `key` leads with) |
+| `BaseAttribute` | `name`, `type: Type`, `writing: Writing` |
+| `Writing` | `{kind:"caller"}` \| `{kind:"transactionTime"}` \| `{kind:"computed", expr: Expr}` (leaves: `field`) \| `{kind:"position", order: PositionOrder}` |
+| `PositionOrder` | `{kind:"unordered"}` \| `{kind:"by", attribute}` |
 
-A `query` relation's rows are its body's: a derived relation, or a constant table (a `values` body); its heading
-states its columns' types, which the engine checks against the body. Its storage (computed, stored and maintained
-incrementally, or elided) is the engine's decision, never stated here. Keys beyond `key` are `unique` constraints.
+A derived relation's tuples are its body's: a derived relation proper, an aggregate over others (aggregation in its
+rules), or a constant relation (a `values` body). Its heading states its attributes' types, which the engine checks
+against the body. Its storage (computed, stored and maintained by delta rules, or elided) is the engine's decision,
+never stated here. Keys beyond `key` are `key` constraints.
 
 ### 2.4 Constraints, lock groups, functions
 
 | Node | Arms / members |
 |---|---|
 | `Side` | `relation`, `terms: Term[]+` **seq**, `where: Expr[]` **set** (conjuncts; leaves: `field`) |
-| `Term` | `{kind:"field", field}` \| `{kind:"overlap", field}` (a range field, WITHOUT OVERLAPS) |
-| `Slots` | `owner: string` (the owner relation), `count: string` (its field counting members) |
-| `Constraint` | `{kind:"unique", side}` \| `{kind:"contained", from: Side, to: Side}` \| `{kind:"check", name, relation, predicate: Expr}` (leaves: `field`) \| `{kind:"firstWriterWins", relation}` \| `{kind:"gaplessCounter", relation, field}` \| `{kind:"childSet", order: "ordered" \| "counted", member: Side, slots: Slots}` \| `{kind:"hierarchy", member: Side, slots: Slots, root: string[]+ seq}` \| `{kind:"maintainedAggregate", childSet: Slots, monoid: "count" \| "sum" \| "or" \| "twos" \| "max" \| "concat", step: Side, end: Side}` |
-| `LockGroup` | `name`, `key: Column[]+` **seq** (the fields every member table's primary key leads with), `firstInsert: "writeOnce" \| "any"`, `locking: "keyed" \| "bulk"` |
-| `Fn` | `name`, `args: Column[]` **seq**, `returns: {kind:"scalar", type} \| {kind:"rows", heading: Column[]+ seq}`, `language: "sql" \| "plpgsql"`, `volatility: "immutable" \| "stable" \| "volatile"`, `body: string` |
+| `Term` | `{kind:"attribute", attribute}` \| `{kind:"overlap", attribute}` (a range attribute: a temporal key or dependency) |
+| `Slots` | `owner: string` (the owner relation), `count: string` (its attribute counting members) |
+| `Constraint` | `name`, `disclosure: "hidden" \| "disclosed"` (whether a write it refuses may disclose that a tuple its caller cannot read exists: `disclosed` is the author's declaration; `hidden` the engine proves of every write), `rule: ConstraintRule` |
+| `ConstraintRule` | `{kind:"key", side}` \| `{kind:"inclusion", from: Side, to: Side}` (an inclusion dependency) \| `{kind:"tuple", relation, predicate: Expr}` (a tuple constraint; leaves: `field`) \| `{kind:"denial", violations: RelationExpr}` (a denial constraint: its violations are empty) \| `{kind:"firstWriterWinsKey", relation}` \| `{kind:"denseSequence", relation, attribute}` \| `{kind:"sequence", member: Side, slots: Slots}` \| `{kind:"hierarchy", member: Side, slots: Slots, root: string[]+ seq}` |
+| `LockGroup` | `name`, `key: Attribute[]+` **seq** (the attributes every member relation's key leads with), `firstInsert: "writeOnce" \| "any"`, `locking: "keyed" \| "bulk"` |
+| `Fn` | `name`, `args: Attribute[]` **seq**, `returns: {kind:"scalar", type} \| {kind:"relation", heading: Attribute[]+ seq}`, `language: "sql" \| "plpgsql"`, `volatility: "immutable" \| "stable" \| "volatile"`, `body: string` |
 
 ### 2.5 Expressions
 
@@ -157,14 +162,17 @@ negative one, no leading zero) \| `{kind:"decimal", decimal}` (`-`? digits `.` d
 
 | kind | Members | Where it may stand |
 |---|---|---|
-| `column` | `match: int`, `field` | a rule: field `field` of the rule's match at index `match` (0-based) |
-| `parent` | `column` | an attachment's child: a result column of the enclosing query |
-| `param` | `name` | a query or write: its parameter |
-| `claim` | `claims`, `field` | a query, write or policy: a field of the caller's claims of that name |
+| `attribute` | `atom: int`, `attribute` | a rule: the attribute of the rule's atom at index `atom` (0-based) |
+| `outer` | `attribute` | a nested relation's rule: an attribute of the enclosing query's projection |
+| `param` | `name` | a query or update program: its parameter |
+| `claim` | `claims`, `attribute` | a query, update program or policy: an attribute of the caller's claims of that name |
 | `value` | none | a check: the checked value |
-| `field` | `field` | a check, a generated field, a side, a policy: the row's field |
-| `row` | `field` | a write member's guard: the field of the row it writes |
-| `input`, `output` | `field` | a den spawn: the spawning step's or scope's input, the finished step's output |
+| `field` | `attribute` | a check, a computed attribute, a side, a policy: the tuple's attribute |
+| `row` | `attribute` | a change's guard: the attribute of the tuple it writes |
+| `input`, `output` | `attribute` | a den spawn: an attribute of the spawning context's input, or of the finished task's output |
+| `element` | none | an `each` spawn: the sequence's element, a value |
+| `elementAttribute` | `attribute` | an `each` spawn: an attribute of the sequence's element, a tuple |
+| `transactionTime` | none | anywhere: the writing transaction's timestamp, a `timestamp` (the database's clock, never a host's) |
 | `literal` | `value: Value` | anywhere |
 | `compute` | `fn: ComputeFn`, `args: Expr[]` **seq** | anywhere |
 | `compare` | `op: "eq" \| "ne" \| "lt" \| "le" \| "gt" \| "ge"`, `left`, `right` | anywhere |
@@ -174,13 +182,13 @@ negative one, no leading zero) \| `{kind:"decimal", decimal}` (`-`? digits `.` d
 | `between` | `arg`, `low`, `high` | anywhere |
 | `in` | `arg`, `values: Value[]+` **set** | anywhere |
 | `cast` | `to: Type`, `arg` | anywhere |
-| `exists`, `absent` | `source: Source`, `bindings: Binding[]` **set** | queries, writes, policies, constraints' `where` |
-| `call` | `function`, `args: Argument[]` **set** | queries, writes |
-| `constantAt` | `relation`, `field`, `key: Expr[]+` **seq** | anywhere: the field of a constant relation's row at a key |
+| `semijoin`, `antijoin` | `source: Source`, `bindings: Binding[]` **set** | queries, update programs, policies, sides' `where` |
+| `call` | `function`, `args: Argument[]` **set** | queries, update programs |
+| `constantAt` | `relation`, `attribute`, `key: Expr[]+` **seq** | anywhere: the attribute of a constant relation's tuple at a key |
 | `constantHas` | `relation`, `key: Expr[]+` **seq** | anywhere: whether a constant relation holds the key |
-| `variantTag` | `arg` | anywhere |
-| `variantField` | `arg`, `handle`, `field` | inside the `cases` arm of `handle` |
-| `variantMake` | `variant`, `handle`, `fields: Argument[]` **set** | anywhere |
+| `sumTag` | `arg` | anywhere |
+| `sumAttribute` | `arg`, `tag`, `attribute` | inside the `cases` arm of `tag` |
+| `sumMake` | `sum`, `tag`, `attributes: Argument[]` **set** | anywhere |
 | `cases` | `subject`, `arms: CaseArm[]+` **set** | anywhere |
 
 `ComputeFn` is one of: `add sub mul div mod neg quot abs sign round trunc ceil floor gcd lcm power sqrt least greatest
@@ -188,70 +196,79 @@ widthBucket minScale lower upper width charLength octetLength utf16Length concat
 translate lowerAscii lowercase collapse resolveReference cutBefore cutFrom trim replace isXsdPattern parseFloat8
 parseNumeric sha256 utf8Text fromBase64 floatBits cosineDistance textDocument websearchMatches plainMatches
 websearchRank plainRank websearchRankCd plainRankCd union intersection difference cardinality subset disjoint singleton
-netWithin netStrictlyWithin netContains netStrictlyContains netOverlaps wall epochDay dateOfEpochDay pointIn allen`.
+netWithin netStrictlyWithin netContains netStrictlyContains netOverlaps wall epochDay dateOfEpochDay pointIn allen
+plusMillis utcHour framedSha256` (`plusMillis(timestamp, int8)` a timestamp that many milliseconds later;
+`utcHour(timestamp)` its UTC hour, an `int4`; `framedSha256(a1, ..., an)` the SHA-256 of its arguments in order, each
+its canonical text framed by its length, a `sha256`: an explicit digest the schema states, never one the engine derives).
 Each takes its arguments positionally; `round` and `trunc` take the scale as their second argument (an `int4`
 literal); `allen` takes its mask as its second argument (an `int4` literal) between its two ranges.
 
 | Node | Members |
 |---|---|
-| `Binding` | `field`, `value: Expr` |
+| `Binding` | `attribute`, `value: Expr` |
 | `Argument` | `name`, `value: Expr` |
-| `CaseArm` | `handle`, `value: Expr` |
+| `CaseArm` | `tag`, `value: Expr` |
 
 ### 2.6 Queries
 
 | Node | Arms / members |
 |---|---|
-| `Query` | `name`, `cardinality: "many" \| "one"`, `params: Param[]` **set**, `body: Stage` (`one`: exactly one row; a call finding none is refused `NotFound` unless the engine proves one exists) |
+| `Query` | `name`, `cardinality: "many" \| "one"`, `params: Param[]` **set**, `body: RelationExpr` (`one`: exactly one tuple; a call finding none is refused `NotFound` unless the engine proves one exists) |
 | `Param` | `name`, `type: ParamType` |
-| `ParamType` | `{kind:"scalar", type: Type}` \| `{kind:"rows", heading: Column[]+ set}` \| `{kind:"pattern"}` (a regex a caller states, judged at the boundary) |
-| `Source` | `{kind:"relation", name}` \| `{kind:"query", name, bind: Argument[] set}` (a named query, its params bound) \| `{kind:"rowsParam", name}` \| `{kind:"self"}` (a recursion's own rows) \| `{kind:"call", function, args: Argument[] set}` |
-| `Match` | `source: Source`, `bindings: Binding[]` **set** (each a field of the source equated to a term) |
-| `Head` | `{kind:"term", value: Expr}` (a group key where the rule aggregates) \| `{kind:"count"}` \| `{kind:"aggregate", fn: "sum" \| "mean" \| "min" \| "max", arg: Expr}` |
-| `HeadColumn` | `name`, `head: Head` |
-| `Rule` | `matches: Match[]` **seq**, `where: Expr[]` **set**, `head: HeadColumn[]+` **set** |
-| `Ordering` | `column`, `direction: "asc" \| "desc"` |
+| `ParamType` | `{kind:"scalar", type: Type}` \| `{kind:"relation", heading: Attribute[]+ set}` \| `{kind:"pattern"}` (a regex a caller states, checked at the boundary) |
+| `Source` | `{kind:"relation", name}` \| `{kind:"query", name, bind: Argument[] set}` (a query, its parameters bound) \| `{kind:"relationParam", name}` \| `{kind:"self"}` (a recursive rule's own tuples) \| `{kind:"call", function, args: Argument[] set}` |
+| `Atom` | `source: Source`, `bindings: Binding[]` **set** (each an attribute of the source equated to a term) |
+| `Head` | `{kind:"term", value: Expr}` (a grouping term where the rule aggregates) \| `{kind:"count"}` \| `{kind:"aggregate", fn: "sum" \| "mean" \| "min" \| "max", arg: Expr}` |
+| `Projected` | `name`, `head: Head` |
+| `Rule` | `atoms: Atom[]` **seq**, `selection: Expr[]` **set** (conjuncts), `projection: Projected[]+` **set** |
+| `Ordering` | `attribute`, `direction: "asc" \| "desc"` |
 | `Count` | `{kind:"literal", count: int}` \| `{kind:"param", name}` |
-| `Stage` | `{kind:"rules", arms: Rule[]+ set}` (the union of its arms) \| `{kind:"values", heading: Column[]+ set, rows: Value[][] set}` (each row a value per heading column, in the heading's canonical order) \| `{kind:"recursive", row: Column[]+ set, base: Rule[]+ set, step: Rule[]+ set}` \| `{kind:"attach", input: Stage, name, cardinality: "many" \| "one", child: Stage}` \| `{kind:"order", input: Stage, by: Ordering[]+ seq}` \| `{kind:"take", input: Stage, count: Count}` \| `{kind:"nearest", input: Stage, by: string, count: Count}` \| `{kind:"page", input: Stage, by: Ordering[]+ seq, form: "keyset" \| "bidirectional" \| "positioned"}` |
+| `RelationExpr` | `{kind:"rules", arms: Rule[]+ set}` (the union of its rules) \| `{kind:"values", heading: Attribute[]+ set, tuples: Value[][] set}` (each tuple a value per heading attribute, in the heading's canonical order) \| `{kind:"recursive", heading: Attribute[]+ set, base: Rule[]+ set, inductive: Rule[]+ set}` (the least fixpoint) \| `{kind:"nest", input: RelationExpr, name, cardinality: "many" \| "one", child: RelationExpr}` (a nested relation) \| `{kind:"order", input, by: Ordering[]+ seq}` \| `{kind:"take", input, count: Count}` \| `{kind:"nearest", input, by: string, count: Count}` \| `{kind:"page", input, by: Ordering[]+ seq, form: "keyset" \| "bidirectional" \| "positioned"}` |
 
-A result leaving the database is ordered by its result key ascending unless an `order` or `page` stage states
-otherwise (the canonical result order); a query states no order it does not need.
+A result leaving the database is ordered by its key ascending unless an `order` or `page` expression states otherwise
+(the canonical result order); a query states no order it does not need.
 
-### 2.7 Writes
+### 2.7 Update programs
 
 | Node | Arms / members |
 |---|---|
-| `Write` | `name`, `mode: "call" \| "load"`, `params: Param[]` **set**, `members: Member[]+` **set**, `reads: ReadBack[]` **set** |
-| `Member` | `op: "insert" \| "put" \| "update" \| "delete"`, `relation`, `rows: Rows`, `guards: Expr[]` **set** (leaves: `row`, `param`, `claim`; the call is refused unless every guard holds of every row) |
-| `Rows` | `{kind:"param", name}` (a `rows` parameter) \| `{kind:"query", body: Stage}` |
-| `ReadBack` | `name`, `body: Stage` |
+| `UpdateProgram` | `name`, `mode: "call" \| "load"`, `params: Param[]` **set**, `changes` (a NonEmpty **set** of `Change`), `reads: ReadBack[]` **set** |
+| `Change` | `op: "insert" \| "put" \| "update" \| "delete"`, `relation`, `tuples: Tuples`, `guards: Expr[]` **set** (leaves: `row`, `param`, `claim`; the call is refused unless every guard holds of every tuple) |
+| `Tuples` | `{kind:"param", name}` (a relation parameter) \| `{kind:"expr", body: RelationExpr}` |
+| `ReadBack` | `name`, `body: RelationExpr` |
 
-A write is one program: `call` installs it as one `SECURITY DEFINER` PL/pgSQL function called once; `load` stages its
-rows parameters by COPY and applies them in one call. Its members are a set: the engine orders their statements, and
-refuses two members over one relation's key.
+An update program is one program: `call` installs it as one `SECURITY DEFINER` PL/pgSQL function called once; `load`
+copies its relation parameters into tables of its own by COPY and applies them in one call. Its changes are a set: the engine orders their
+statements, and refuses two changes over one relation's key.
 
 ### 2.8 Access
 
 | Node | Arms / members |
 |---|---|
-| `Claims` | `name`, `fields: Column[]+` **set**, `source: {kind:"token", at: {kind:"topLevel"} \| {kind:"claim", claim}} \| {kind:"attested"}` |
-| `Op` | `{kind:"read"}` \| `{kind:"insert"}` \| `{kind:"update", columns: string[]+ set}` \| `{kind:"delete"}` |
-| `Policy` | `role`, `relation`, `op: Op`, `rows: {kind:"all"} \| {kind:"where", predicate: Expr}` (leaves: `field`, `claim`; joins by `exists`) |
-| `Role` | `name`, `claims: {kind:"anonymous"} \| {kind:"token", claims: string}`, `reads: string[]` **set** (queries and relations), `writes: string[]` **set** |
-| `Login` | `name`, `roles: string[]+` **set**, `connections: int`, `slaMillis: int` |
+| `Claims` | `name`, `attributes: Attribute[]+` **set**, `source: {kind:"token", at: {kind:"payload"} \| {kind:"claim", claim}} \| {kind:"attested"}` (a verified Clerk token, its whole payload or one claim's object; or the server's attestation) |
+| `PolicyTuples` | `{kind:"all"}` \| `{kind:"where", predicate: Expr}` (leaves: `field`, `claim`; joins by semijoins) |
+| `PolicyRule` | `{kind:"read", attributes: string[]+ set, using: PolicyTuples}` \| `{kind:"insert", check: PolicyTuples}` \| `{kind:"update", attributes: string[]+ set, using: PolicyTuples, check: PolicyTuples}` \| `{kind:"delete", using: PolicyTuples}` |
+| `Policy` | `principal`, `relation`, `rule: PolicyRule` |
+| `Principal` | `name`, `claims: {kind:"anonymous"} \| {kind:"token", claims: string}`, `reads: string[]` **set** (queries and relations), `updates: string[]` **set** (update programs), `releases: Release[]` **set**, `hiddenReads: string[]` **set** (relations its policies read outside its own read policies, through the policy reader's lookups) |
+| `Release` | `relation` (a derived relation it may read beyond its policies' views), `kind: "guarded" \| "interactive"` |
+| `LoginRole` | `name`, `principals: string[]+` **set**, `connections: int`, `slaMillis: int` |
 
-A (role, relation, operation) that no policy names is no access. The engine proves every program a role names, and
-every endpoint serving it, inside the role's policies (reads determined by its policy views, writes inside each
-operation's policy, no escalation, the error channel included), and emits RLS and grants from the same policies.
+A policy is an authorization view: read reaches the tuples `using` admits and sees only `attributes`; delete reaches
+the tuples `using` admits; insert writes only tuples `check` admits; update reaches the tuples `using` admits, changes
+only `attributes`, and leaves tuples `check` admits. A (principal, relation, operation) that no policy names is no
+access. The engine
+proves every program a principal names, and every endpoint serving it, inside the principal's policies (reads
+determined by its policy views, update programs inside each operation's policy, no escalation, the error channel
+included), and emits RLS and grants from the same policies.
 
 ### 2.9 Endpoints
 
 | Node | Arms / members |
 |---|---|
-| `Endpoint` | `{kind:"mcp", name, login, role, description, tools: Tool[]+ set, resources: Resource[] set}` \| `{kind:"http", name, login, role, routes: Route[]+ set}` |
+| `Endpoint` | `{kind:"mcp", name, loginRole, principal, description, apps: "reads" \| "readsAndWrites", tools: Tool[]+ set, resources: McpResource[] set}` (under `reads`, an app-visible tool whose program writes is refused) \| `{kind:"http", name, loginRole, principal, routes: Route[]+ set}` |
 | `Tool` | `program`, `ui: {kind:"none"} \| {kind:"app", resource, visibility: Visibility} \| {kind:"viewless", visibility: Visibility}` |
 | `Visibility` | `"model"` \| `"app"` \| `"both"` |
-| `Resource` | `{kind:"text", name, text}` \| `{kind:"app", name, html, csp: Csp, border: "prefers" \| "none"}` (an MCP App view, SEP-1865) |
+| `McpResource` | `{kind:"text", name, text}` \| `{kind:"app", name, html, csp: Csp, border: "prefers" \| "none"}` (an MCP App view, SEP-1865) |
 | `Csp` | `connect: string[]` **set**, `resource: string[]` **set**, `frame: string[]` **set**, `baseUri: string[]` **set** (origins) |
 | `Route` | `method: "GET" \| "POST"`, `path`, `program` |
 
@@ -259,31 +276,55 @@ operation's policy, no escalation, the error channel included), and emits RLS an
 
 | Node | Arms / members |
 |---|---|
-| `Flow` | `name`, `steps: Step[]` **set**, `scopes: Scope[]` **set**, `roots: Root[]` **set**, `edges: Edge[]` **set** |
-| `Step` | `name`, `input: Column[]+` **set**, `output: Payload`, `retry: {kind:"untilSettled"} \| {kind:"attempts", attempts: int}` |
-| `Payload` | `{kind:"heading", heading: Column[]+ set}` \| `{kind:"variant", name}` |
-| `Scope` | `name`, `input: Column[]+` **set**, `start: Spawn[]` **set**, `finish: "all"` |
-| `Root` | `name`, `trigger: {kind:"schedule", cron} \| {kind:"call"}`, `start: Spawn[]` **set** |
-| `Edge` | `from`, `to`, `spawns: {kind:"always", spawns: Spawn[] set} \| {kind:"byArm", arms: {handle, spawns: Spawn[] set}[]+ set}` |
-| `Spawn` | `step`, `input: Argument[]+` **set** (leaves: `input`, `output`, literals and `compute`) |
+| `Flow` | `name`, `writer` (the principal its commits run as), `tasks: Task[]` **set**, `groups: TaskGroup[]` **set**, `roots: Root[]` **set**, `edges: Edge[]` **set**, `resources: FlowResource[]` **set**, `pauseHandles: string[]` **set** |
+| `FlowResource` | `name`, `seats: int` (at least 1) |
+| `Payload` | `attributes: PayloadAttribute[]` **set** (none is the empty tuple) |
+| `PayloadAttribute` | `{kind:"flat", name, type: FlowType}` \| `{kind:"sequence", name, element: {kind:"value", type: FlowType} \| {kind:"tuple", attributes: FlowAttribute[]+ set}}` (ordered, positions from 0) \| `{kind:"tagged", name, arms: {tag, attributes: FlowAttribute[] set}[]+ seq}` |
+| `FlowAttribute` | `name`, `type: FlowType` |
+| `FlowType` | `{kind:"type", type: Type}` \| `{kind:"values", values: string[]+ seq}` (a literal union; den derives its enumeration) |
+| `ErrorPayload` | `{kind:"never"}` \| `{kind:"payload", payload: Payload}` |
+| `Again` | `{kind:"untilSettled"}` \| `{kind:"once"}` |
+| `Due` | `{kind:"spawned"}` \| `{kind:"after", millis: int}` \| `{kind:"at", attribute}` (a `timestamp` flat attribute of the input) |
+| `Commit` | `{kind:"nothing"}` \| `{kind:"through", updateProgram: string (of the writer principal), clock: {param, resolution: "millis" \| "micros"}[] set}` |
+| `FlowRead` | `name`, `query: string`, `bind: Argument[]` **set** (leaves: `input`) |
+| `Await` | `relation`, `key: Binding[]+` **set** (each key attribute of `relation` bound to an `input` leaf) |
+| `Task` | `name`, `input: Payload`, `output: Payload`, `error: ErrorPayload`, `reads: FlowRead[]` **set**, `awaits: Await[]` **set**, `uses: string[]` **seq** (resources and pause handles, in the order it takes them), `retry: Again`, `waits: Again`, `due: Due`, `commit: Commit` |
+| `Finish` | `reads: string[]` **set** (the child kinds whose endings it reads), `output: Payload`, `error: ErrorPayload`, `uses: string[]` **seq**, `retry: Again`, `waits: Again`, `commit: Commit` |
+| `TaskGroup` | `name`, `input: Payload`, `start: Spawn[]` **seq**, `finish: Finish` (once all its children are finished) |
+| `Root` | `name`, `trigger: Trigger`, `source: {kind:"given"} \| {kind:"derived", key: FlowAttribute[]+ set, query: string}`, `input: Payload`, `start: Spawn[]` **seq**, `finish: Finish`, `exclusive: {kind:"shared"} \| {kind:"exclusive", key: Expr (leaves: input), contended: "skip" \| "wait"}`, `window: {kind:"always"} \| {kind:"utcHours", opens: int, closes: int}`, `precondition: {kind:"none"} \| {kind:"idle", flows: string[]+ set}` |
+| `Trigger` | `{kind:"schedule", cron: Cron, members: string[]+ set}` \| `{kind:"operator"}` \| `{kind:"app"}` |
+| `Cron` | `minute`, `hour`, `dayOfMonth`, `month`, `dayOfWeek`: each `{kind:"every"} \| {kind:"at", values: int[]+ set}` (UTC; the writer expands every range and stride) |
+| `Edge` | `name`, `from` (a task or task group kind), `to` (a task or task group kind, never a root), `spawns: Spawn[]` **seq** |
+| `Spawn` | `{kind:"one", target, input: Argument[] set}` \| `{kind:"each", of: "input" \| "output", sequence (a sequence attribute of the context's input or output), target, input: Argument[] set}` \| `{kind:"byArm", attribute (a tagged output attribute), arms: {tag, spawns: Spawn[] seq}[]+ set}` (leaves: `input`, `output`, `element`, `elementAttribute`, literals, `compute`) |
+
+`target` names the spawned task or task group. A start's context is its task group's or root's input; an edge's the
+`from` kind's input and output.
 
 ## 3. Example
 
-A schema module (`src/qti.schema.ts`). Its compile input, as `grizzle generate` writes it, is added here with the
-TypeScript writer, held equal to the writer's output by a test that reads this section.
+A schema module (`src/qti.schema.ts`):
 
-```ts example:module
+```ts
 import * as g from "@bjornpagen/grizzle/schema"
+import { regex } from "arkregex"
 
 export const Qti = g.schema("Qti")
-export const ItemId = Qti.domain("ItemId", g.str.regex("^i_[0-9a-z]{1,32}$"))
+export const ItemId = Qti.refinement("ItemId", g.str.matching(regex("^i_[0-9a-z]{1,32}$")))
 export const Item = Qti.relation("Item", { id: ItemId, title: g.str.bytes(200) }, ["id"])
+```
+
+Its compile input, as the TypeScript writer writes it (its canonical text is this, on one line, with no whitespace):
+
+```json
+{"description":{"root":"Qti","schemas":[{"bases":[],"claims":[],"constraints":[],"endpoints":[],"enumerations":[],"flows":[],"functions":[],"lockGroups":[],"loginRoles":[],"name":"Qti","policies":[],"principals":[],"queries":[],"refinements":[{"base":{"bytes":{"kind":"unbounded"},"kind":"text","patterns":[{"flags":[],"source":"^i_[0-9a-z]{1,32}$"}]},"check":{"kind":"none"},"name":"ItemId"}],"relations":[{"definition":{"attributes":[{"name":"id","type":{"kind":"refinement","name":"ItemId"},"writing":{"kind":"caller"}},{"name":"title","type":{"bytes":{"bytes":200,"kind":"atMost"},"kind":"text","patterns":[]},"writing":{"kind":"caller"}}],"kind":"base","writeMode":{"kind":"insertOnly"}},"key":["id"],"name":"Item"}],"sums":[],"updatePrograms":[]}]},"emit":{"exports":[{"export":"Item","kind":"relation","module":"src/qti.schema.ts","name":"Item"},{"export":"ItemId","kind":"refinement","module":"src/qti.schema.ts","name":"ItemId"},{"export":"Qti","kind":"schema","module":"src/qti.schema.ts","name":"Qti"}]},"format":"grizzle.desc","spans":{"files":["src/qti.schema.ts"],"spans":[{"column":22,"file":0,"line":4,"node":1},{"column":27,"file":0,"line":5,"node":2},{"column":25,"file":0,"line":6,"node":7}]},"version":2}
 ```
 
 ## 4. Who writes and reads it
 
-- **Writers.** `grizzle generate` runs each schema module named by `grizzle.config.ts`, collects what they export, and
-  writes one Desc per installation (`packages/schema/src/generate.ts`, `descOf` and `encodeDesc`). The Idris API's
-  `emitDesc` writes the same text for the same declarations (C-EDSL's acceptance).
-- **Reader.** `grizzle-compile` reads it (`Grizzle.Desc.Codec.decodeDesc`). Its acceptance (C-DESC) is this
-  document: every corpus Desc read and written back byte-identical; permuted sets, one text and one digest.
+- **Writers.** The command line (`grizzle generate`, packages/cli) runs each schema module the configuration names,
+  collects what they export, and writes one compile input per installation through the TypeScript API's `descOf` and
+  `encodeInput` (packages/schema). The Idris API's `emitDesc` writes the same description text for
+  the same declarations (C-EDSL's acceptance).
+- **Reader.** `grizzle-compile` reads it (`Grizzle.Desc.Decode.decodeDesc`; `Grizzle.Desc.Encode.encodeDesc` and
+  `descDigest` write it back and hash it). Its acceptance (C-DESC) is this document:
+  every corpus compile input read and written back byte-identical; permuted sets, one text and one digest.

@@ -1,0 +1,400 @@
+/**
+ * The rule builder every read uses (queries, derived relations, read-backs, a change's tuples, a nested relation): its
+ * atoms, selection, parameters, claims, semijoins and antijoins, aggregates, order and take, collected while the
+ * author's callback runs, with every refusal met, and lowered to one relational expression.
+ */
+
+import type * as D from "#schema/desc.ts"
+import type { SourceSpan } from "#schema/span.ts"
+import {
+	appendAll,
+	type Bool,
+	type Decl,
+	type Expr,
+	expr,
+	type FieldType,
+	type Free,
+	freeLeaf,
+	type Heading,
+	here,
+	leaf,
+	type Lower,
+	nonEmptyOf,
+	type Refusal,
+	refusedWhen,
+	type Row,
+	rowOfHeading,
+	type Ty
+} from "#schema/value.ts"
+
+/** A relation as a rule reads it: its name, its heading, its schema layer's name, and the declaration it is. */
+export interface Readable<S extends string, H extends Heading> extends Decl {
+	readonly name: string
+	readonly heading: H
+	readonly schema: S
+}
+
+/** A claims record as a rule reads it. */
+export interface ClaimsOf<S extends string, C extends Heading> extends Decl {
+	readonly name: string
+	readonly attributes: C
+	readonly schema: S
+}
+
+type Binding = readonly [string, Expr<Ty>]
+
+/** Equalities binding an atom's attributes, chained one attribute at a time. */
+export interface Filter<H extends Heading> {
+	readonly on: <K extends keyof H & string>(
+		attribute: K,
+		value: Expr<H[K]["ty"]> | Expr<Free>
+	) => Filter<H>
+	readonly bindings: ReadonlyArray<Binding>
+	readonly refusals: ReadonlyArray<Refusal>
+}
+
+const filterOf = <H extends Heading>(
+	heading: H,
+	bindings: ReadonlyArray<Binding>,
+	refusals: ReadonlyArray<Refusal>
+): Filter<H> => ({
+	bindings,
+	refusals,
+	on: (attribute, value) => {
+		const span = here()
+		return filterOf(
+			heading,
+			[...bindings, [attribute, value]],
+			[
+				...refusals,
+				...value.refusals,
+				...refusedWhen(
+					!Object.hasOwn(heading, attribute),
+					"GZ0103",
+					span,
+					`no attribute ${JSON.stringify(attribute)} to bind`
+				),
+				...refusedWhen(
+					bindings.some(([a]) => a === attribute),
+					"GZ0104",
+					span,
+					`attribute ${JSON.stringify(attribute)} is bound twice`
+				)
+			]
+		)
+	}
+})
+
+const filtered = <H extends Heading>(heading: H, filter: (f: Filter<H>) => Filter<H>): Filter<H> =>
+	filter(filterOf(heading, [], []))
+
+/** An aggregate over a rule's tuples, a projected attribute's value. */
+export interface Aggregate {
+	readonly aggregate: (l: Lower) => D.Head
+	readonly refusals: ReadonlyArray<Refusal>
+}
+
+export type HeadValue = Expr<Ty> | Aggregate
+export type Projection = Readonly<Record<string, HeadValue>>
+
+const isAggregate = (v: HeadValue): v is Aggregate => "aggregate" in v
+
+/** Parameters a program declares, by name: one type each. */
+export interface Params {
+	readonly add: (name: string, type: (l: Lower) => D.ParamType, span: SourceSpan) => void
+	readonly lower: (l: Lower) => ReadonlyArray<D.Param>
+	readonly refusals: () => ReadonlyArray<Refusal>
+}
+
+/** A program's parameters; `admits` says whether it takes any (a derived relation takes none). */
+export const paramsOf = (admits: "parameters" | "none"): Params => {
+	const declared = new Map<
+		string,
+		{ readonly type: (l: Lower) => D.ParamType; readonly span: SourceSpan }
+	>()
+	const refusals: Array<Refusal> = []
+	return {
+		add: (name, type, span) => {
+			appendAll(refusals, [
+				...refusedWhen(
+					declared.has(name),
+					"GZ0104",
+					span,
+					`parameter ${JSON.stringify(name)} is declared twice`
+				),
+				...refusedWhen(
+					admits === "none",
+					"GZ0102",
+					span,
+					`a derived relation takes no parameter (${JSON.stringify(name)})`
+				)
+			])
+			declared.set(name, { type, span })
+		},
+		lower: (l) => [...declared].map(([name, p]) => l.spanned({ name, type: p.type(l) }, p.span)),
+		refusals: () => refusals
+	}
+}
+
+const bool: Bool = ["prim", "bool"]
+
+const joined = (
+	kind: "semijoin" | "antijoin",
+	source: Decl,
+	filter: { readonly bindings: ReadonlyArray<Binding>; readonly refusals: ReadonlyArray<Refusal> }
+): Expr<Bool> =>
+	expr(
+		bool,
+		(l) => ({
+			kind,
+			source: { kind: "relation", name: l.ref(source) },
+			bindings: filter.bindings.map(([attribute, v]) => ({ attribute, value: v.expr(l) }))
+		}),
+		[filter],
+		[]
+	)
+
+/** What every builder that reads claims and joins relations offers. */
+export interface Lookups<S extends string> {
+	readonly claim: <C extends Heading, K extends keyof C & string>(
+		claims: ClaimsOf<S, C>,
+		attribute: K
+	) => Expr<C[K]["ty"]>
+	readonly semijoin: <H extends Heading>(
+		r: Readable<S, H>,
+		filter: (f: Filter<H>) => Filter<H>
+	) => Expr<Bool>
+	readonly antijoin: <H extends Heading>(
+		r: Readable<S, H>,
+		filter: (f: Filter<H>) => Filter<H>
+	) => Expr<Bool>
+}
+
+const claimOf = <S extends string, C extends Heading, K extends keyof C & string>(
+	claims: ClaimsOf<S, C>,
+	attribute: K
+): Expr<C[K]["ty"]> =>
+	expr(
+		claims.attributes[attribute]?.ty ?? ["free"],
+		(l) => ({ kind: "claim", claims: l.ref(claims), attribute }),
+		[],
+		refusedWhen(
+			!Object.hasOwn(claims.attributes, attribute),
+			"GZ0103",
+			here(),
+			`claims ${claims.name} have no attribute ${JSON.stringify(attribute)}`
+		)
+	)
+
+export const lookupsOf = <S extends string>(): Lookups<S> => ({
+	claim: claimOf,
+	semijoin: (r, filter) => joined("semijoin", r, filtered(r.heading, filter)),
+	antijoin: (r, filter) => joined("antijoin", r, filtered(r.heading, filter))
+})
+
+export interface RuleBuilder<S extends string> extends Lookups<S> {
+	/** An atom reading every tuple of `r`. */
+	readonly atom: <H extends Heading>(r: Readable<S, H>) => Row<H>
+	/** An atom reading the tuples of `r` meeting the filter's equalities. */
+	readonly atomOn: <H extends Heading>(
+		r: Readable<S, H>,
+		filter: (f: Filter<H>) => Filter<H>
+	) => Row<H>
+	/** A conjunct of the rule's selection. */
+	readonly select: (predicate: Expr<Bool>) => void
+	/** A scalar parameter of the program, by name. */
+	readonly param: <T extends Ty>(name: string, type: FieldType<T>) => Expr<T>
+	readonly count: () => Aggregate
+	readonly sum: (arg: Expr<Ty>) => Aggregate
+	readonly mean: (arg: Expr<Ty>) => Aggregate
+	readonly min: (arg: Expr<Ty>) => Aggregate
+	readonly max: (arg: Expr<Ty>) => Aggregate
+	/** Orders the result by one of its attributes; called again, by the next one. */
+	readonly orderBy: (attribute: string, direction: "asc" | "desc") => void
+	/** Keeps the first `count` tuples (a literal) of the ordered result. */
+	readonly take: (count: number) => void
+	/** Keeps the first tuples of the ordered result, as many as the parameter `name` says. */
+	readonly takeParam: (name: string) => void
+	/** A nested relation `name`: the child rule's tuples (`many`), or exactly one (`one`), reading the `outer` projection. */
+	readonly nest: (
+		name: string,
+		cardinality: "many" | "one",
+		child: (c: RuleBuilder<S>, outer: (attribute: string) => Expr<Free>) => Projection
+	) => void
+}
+
+interface AtomState {
+	readonly span: SourceSpan
+	readonly source: Decl
+	readonly bindings: ReadonlyArray<Binding>
+}
+
+/** A relational expression's lowering and the refusals met building it. */
+export interface ExprOf {
+	readonly refusals: ReadonlyArray<Refusal>
+	readonly lowering:
+		| { readonly kind: "lowers"; readonly lower: (l: Lower) => D.RelationExpr }
+		| { readonly kind: "refused" }
+}
+
+const outerOf = (attribute: string): Expr<Free> => freeLeaf({ kind: "outer", attribute })
+
+/** Runs a rule callback, returning how its relational expression lowers. `params` collects the program's parameters. */
+export const ruleExpr = <S extends string>(
+	span: SourceSpan,
+	params: Params,
+	body: (q: RuleBuilder<S>) => Projection
+): ExprOf => {
+	const atoms: Array<AtomState> = []
+	const selection: Array<{ readonly span: SourceSpan; readonly predicate: Expr<Bool> }> = []
+	const nested: Array<{
+		readonly span: SourceSpan
+		readonly name: string
+		readonly cardinality: "many" | "one"
+		readonly child: ExprOf
+	}> = []
+	const ordering: Array<D.Ordering & { readonly span: SourceSpan }> = []
+	const takes: Array<{ readonly span: SourceSpan; readonly count: D.Count }> = []
+	const refusals: Array<Refusal> = []
+	const atomOf = <H extends Heading>(r: Readable<S, H>, filter: Filter<H>): Row<H> => {
+		const index = atoms.length
+		atoms.push({ span: here(), source: r, bindings: filter.bindings })
+		appendAll(refusals, filter.refusals)
+		return rowOfHeading(r.heading, (attribute) => ({ kind: "attribute", atom: index, attribute }))
+	}
+	const aggregate = (fn: D.AggregateFn, arg: Expr<Ty>): Aggregate => ({
+		aggregate: (l) => ({ kind: "aggregate", fn, arg: arg.expr(l) }),
+		refusals: arg.refusals
+	})
+	const take = (count: D.Count, s: SourceSpan): void => {
+		appendAll(refusals, refusedWhen(takes.length > 0, "GZ0104", s, "take is stated twice"))
+		takes.push({ span: s, count })
+	}
+	const q: RuleBuilder<S> = {
+		...lookupsOf<S>(),
+		atom: (r) => atomOf(r, filterOf(r.heading, [], [])),
+		atomOn: (r, filter) => atomOf(r, filtered(r.heading, filter)),
+		select: (predicate) => {
+			selection.push({ span: here(), predicate })
+			appendAll(refusals, predicate.refusals)
+		},
+		param: (name, type) => {
+			params.add(name, (l) => ({ kind: "scalar", type: type.type(l) }), here())
+			appendAll(refusals, type.refusals)
+			return leaf(type.ty, { kind: "param", name })
+		},
+		count: () => ({ aggregate: () => ({ kind: "count" }), refusals: [] }),
+		sum: (arg) => aggregate("sum", arg),
+		mean: (arg) => aggregate("mean", arg),
+		min: (arg) => aggregate("min", arg),
+		max: (arg) => aggregate("max", arg),
+		orderBy: (attribute, direction) => {
+			ordering.push({ attribute, direction, span: here() })
+		},
+		take: (count) => {
+			const s = here()
+			appendAll(
+				refusals,
+				refusedWhen(
+					!Number.isSafeInteger(count) || count < 1,
+					"GZ0102",
+					s,
+					"take keeps at least one tuple"
+				)
+			)
+			take({ kind: "literal", count }, s)
+		},
+		takeParam: (name) => {
+			const s = here()
+			params.add(name, () => ({ kind: "scalar", type: { kind: "natural" } }), s)
+			take({ kind: "param", name }, s)
+		},
+		nest: (name, cardinality, child) => {
+			const s = here()
+			const c = ruleExpr<S>(s, params, (b) => child(b, outerOf))
+			nested.push({ span: s, name, cardinality, child: c })
+			appendAll(refusals, c.refusals)
+		}
+	}
+	const projection = nonEmptyOf(Object.entries(body(q)))
+	appendAll(refusals, [
+		...(projection.kind === "nonEmpty" ? projection.items.flatMap(([, v]) => v.refusals) : []),
+		...refusedWhen(
+			projection.kind === "empty",
+			"GZ0101",
+			span,
+			"a rule's projection needs at least one attribute"
+		)
+	])
+	if (projection.kind === "empty" || refusals.length > 0) {
+		return { refusals, lowering: { kind: "refused" } }
+	}
+	const [[firstName, firstValue], ...restProjected] = projection.items
+	const projected = (name: string, v: HeadValue, l: Lower): D.Projected => ({
+		name,
+		head: isAggregate(v) ? v.aggregate(l) : { kind: "term", value: v.expr(l) }
+	})
+	return {
+		refusals,
+		lowering: {
+			kind: "lowers",
+			lower: (l) => {
+				const rule: D.Rule = l.spanned(
+					{
+						atoms: atoms.map((a) =>
+							l.spanned(
+								{
+									source: { kind: "relation" as const, name: l.ref(a.source) },
+									bindings: a.bindings.map(([attribute, v]) => ({ attribute, value: v.expr(l) }))
+								},
+								a.span
+							)
+						),
+						selection: selection.map((s) => l.spanned(s.predicate.expr(l), s.span)),
+						projection: [
+							projected(firstName, firstValue, l),
+							...restProjected.map(([name, v]) => projected(name, v, l))
+						]
+					},
+					span
+				)
+				const rules: D.RelationExpr = { kind: "rules", arms: [rule] }
+				const withNested = nested.reduce<D.RelationExpr>(
+					(input, n) =>
+						n.child.lowering.kind === "lowers"
+							? l.spanned(
+									{
+										kind: "nest",
+										input,
+										name: n.name,
+										cardinality: n.cardinality,
+										child: n.child.lowering.lower(l)
+									},
+									n.span
+								)
+							: input,
+					rules
+				)
+				const [first, ...rest] = ordering
+				const ordered: D.RelationExpr =
+					first === undefined
+						? withNested
+						: l.spanned(
+								{
+									kind: "order",
+									input: withNested,
+									by: [
+										{ attribute: first.attribute, direction: first.direction },
+										...rest.map((o) => ({ attribute: o.attribute, direction: o.direction }))
+									]
+								},
+								first.span
+							)
+				const [t] = takes
+				return t === undefined
+					? ordered
+					: l.spanned({ kind: "take", input: ordered, count: t.count }, t.span)
+			}
+		}
+	}
+}
