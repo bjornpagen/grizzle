@@ -132,9 +132,9 @@ export const anApplySendsItsPassesInTheOneOrderTheDesignProves = property.exhaus
 			]
 			assert.deepEqual(names(opening(parts)), [
 				"begin",
-				"borrow",
-				"mark",
 				...Arr.map(parts.stages, (s) => `copy ${s}`),
+				"mark",
+				"borrow",
 				"cut",
 				...Arr.map(parts.guards, (g) => `guard ${g}`)
 			])

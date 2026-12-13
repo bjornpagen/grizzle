@@ -12,7 +12,7 @@
  *   cut finds two of its documents writing one key of a mutable or upkeep unit (ApplyOutcome `ended`), the rest the
  *   next apply's.
  * - Flights. An apply is the passes of load/apply.ts, each a flight of one write, the session's own tables made once
- *   before its first: `opening` (BEGIN, the admission, the borrow, the claims, the owner-apply mark, the COPYs, the cut,
+ *   before its first: `opening` (BEGIN, the admission, the COPYs, the owner-apply mark, the borrow, the claims, the cut,
  *   which deletes the stages' rows of the documents from the one it answers on, and the guards); `writing` over the
  *   documents before the least a guard answered (a savepoint, the strata, the refills, the checks); where a check
  *   answers a document, `prefix` (back to the savepoint, the documents from it dropped, the writes again); then
