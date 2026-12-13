@@ -15,7 +15,7 @@ export const blueprintRequirements: ReadonlyArray<Requirement> = [
 		coverage: {
 			kind: "open",
 			status:
-				"missing: no producer constructs an Access.Endpoint EndpointProof (BOUNDARY, ACCESS), and grizzle-compile has no src at next cbc2bb6ffc, so no generated module exists to mount; edge holds a hand-written module only"
+				"missing: a request line declaring endpoint blueprint over login role blueprint_app and principal builder decodes (request line test/fixtures/consumers/blueprint/release.request.json at next 5bc8ee7570, held to the writer's output of standards.schema.ts by test/unit/schema/blueprint.test.ts; observed on the request line with Desc.Decode and Check.Schema, Check.Access not reached, no PostgreSQL); Check.Schema refuses a claims declaration (GZ0090, C-CHECK); the remainder of Check.Schema, Check.Access, the pipeline (C-MAIN), Emit.Mcp (C-EMIT) and the runtime are not yet reached or observed"
 		}
 	},
 	{
@@ -41,7 +41,7 @@ export const blueprintRequirements: ReadonlyArray<Requirement> = [
 		coverage: {
 			kind: "open",
 			status:
-				"missing: packages/edge/src/clerk.ts verifies Clerk session JWTs by azp only; no OAuth grant, audience, permission list or protected-resource metadata in Desc Endpoint or edge"
+				"partial at next 14428c43eb (EDGE-OAUTH): an MCP endpoint admits a Clerk opaque grant verified by the Backend API on every call, audience its declared resource URI, its granted permissions, RFC 9728 metadata and Bearer challenges, a Clerk outage 503, over a hand-written module and a model of Clerk (packages/edge/test/oauth.test.ts); missing: an engine-emitted endpoint and a call against Clerk itself"
 		}
 	},
 	{
@@ -54,7 +54,7 @@ export const blueprintRequirements: ReadonlyArray<Requirement> = [
 		coverage: {
 			kind: "open",
 			status:
-				"missing: the schema API names a set of claims declarations per principal (next 35c66abf35) and the fixture states Session (token) and ClerkRole (attested); the Idris reader (C-DESC batch 2), Check.Schema's claims declaration (C-CHECK) and the attested producer (EDGE-OAUTH) are not on next"
+				"partial at next 14428c43eb: the edge attests the person's Clerk organization memberships every call, never from the grant ({token, attested: {memberships}}), and the schema API names a set of claims declarations (35c66abf35); missing: the Idris reader of the set (C-DESC batch 2), Check.Schema's claims declaration (C-CHECK) and the claims decoder mapping a membership to ClerkRole (BLUEPRINT-028)"
 		}
 	},
 	{
@@ -93,7 +93,7 @@ export const blueprintRequirements: ReadonlyArray<Requirement> = [
 		coverage: {
 			kind: "open",
 			status:
-				"missing: grizzle-compile at next 589d2a9e0a is the stub pipeline (a fixed module pair for every input); Check.Access proof not exercised on a real endpoint"
+				"missing: the request line decodes an endpoint with apps reads and one tool carrying no view (request line test/fixtures/consumers/blueprint/release.request.json at next 5bc8ee7570, held to the writer's output of standards.schema.ts by test/unit/schema/blueprint.test.ts; observed on the request line with Desc.Decode and Check.Schema, Check.Access not reached, no PostgreSQL); Check.Access is not reached because Check.Schema refuses a claims declaration first (GZ0090, C-CHECK); whether Check.Access proves apps reads, and whether the tool is emitted viewless for the model, is not yet observed"
 		}
 	},
 	{
@@ -327,7 +327,7 @@ export const blueprintRequirements: ReadonlyArray<Requirement> = [
 		coverage: {
 			kind: "open",
 			status:
-				"importer gap: packages/oracle/src/import/desc.ts carries schemas only (policies, principals, loginRoles, endpoints all empty)"
+				"importer gap at next 8fd1160341: logins and programs import, but the dumper writes metis's MCP door (v1 g.mcp(login, declaration), listed instead of its login) as an undefined login, so blueprint_app, its role, myRole, the admission and the door are left out; standards_admin's claim-gated queries are left out (a context source, a rule of no head)"
 		}
 	},
 	{
@@ -340,7 +340,7 @@ export const blueprintRequirements: ReadonlyArray<Requirement> = [
 		coverage: {
 			kind: "open",
 			status:
-				"GZ0090 a claims declaration (Check.Schema at next cbc2bb6ffc, the v2 fixture's AdminSession); C-CHECK's change queued behind the idris2 rebuild; v2 fixture test/fixtures/consumers/blueprint/standards.schema.ts (next 95b3b670e2) is described by the writer (test/unit/schema/blueprint.test.ts#theWriterDescribesMetissLearningCommonsSchema) and refused by Check.Schema"
+				"open: GZ0090 a claims declaration, observed at next 92cd5b1f68 on the currentRelease request (Session, ClerkRole); C-CHECK's change is queued"
 		}
 	},
 	{
@@ -353,7 +353,7 @@ export const blueprintRequirements: ReadonlyArray<Requirement> = [
 		coverage: {
 			kind: "open",
 			status:
-				"missing, observed by running Desc.Decode at next 830fd8d86a on release.request.json without PostgreSQL: the decoder refuses the principal's set of claims declarations (C-DESC batch 2); then not yet observed: Check.Schema's claims declaration (C-CHECK), the attested producer (EDGE-OAUTH), the pipeline past Check (C-MAIN) and the PostgreSQL 19 call"
+				"missing, observed by running Desc.Decode, Check.Schema and Check.Access at next 92cd5b1f68 on release.request.json without PostgreSQL: it decodes, and Check.Schema's two refusals are GZ0090 a claims declaration (Session, ClerkRole; C-CHECK); not yet observed: the claims decoder mapping the attested membership (BLUEPRINT-028), the pipeline past Check (C-MAIN) and the PostgreSQL 19 call"
 		}
 	},
 	{
@@ -362,11 +362,24 @@ export const blueprintRequirements: ReadonlyArray<Requirement> = [
 		need: "The staff role the server attests arrives as Clerk's membership role key verbatim (org:member, org:admin) and the claims declaration maps it to the person's role (editor, admin), so a person of no staff membership holds no tuple and the endpoint refuses them.",
 		caller:
 			"metis@c8c86650f+doors-wc(~/.cache/metis/BP-REVIVE-1211-doors-ws):packages/schema/src/session.ts:23 ClerkRole",
-		owner: "C-EMIT",
+		owner: "C-DESC",
 		coverage: {
 			kind: "open",
 			status:
-				"missing: no claims decoder maps an attested text to an enumeration value (C-EMIT, C-DESC); EDGE-OAUTH attests memberships verbatim"
+				"missing at next 3e699450b0: an attested claims declaration is read as one tuple while the edge attests a memberships list; C-DESC accepted the design (ClaimsSource membership {organization setting, roles: {key, value} set})"
+		}
+	},
+	{
+		id: "BLUEPRINT-029",
+		consumer: "blueprint",
+		need: "myRole: the caller's Clerk user and staff role, one row while they hold editor or admin and none otherwise, a query over claims alone, the first tool an agent calls.",
+		caller:
+			"metis@c8c86650f+doors-wc(~/.cache/metis/BP-REVIVE-1211-doors-ws):packages/blueprint/src/door.ts:48 myRole",
+		owner: "C-CHECK",
+		coverage: {
+			kind: "open",
+			status:
+				"missing: a request line declaring a query reading Session and ClerkRole with no atom decodes (request line test/fixtures/consumers/blueprint/release.request.json at next 5bc8ee7570, held to the writer's output of standards.schema.ts by test/unit/schema/blueprint.test.ts; observed on the request line with Desc.Decode and Check.Schema, Check.Access not reached, no PostgreSQL); Check.Schema refuses its claims declarations (GZ0090, C-CHECK); whether a query of no atom is admitted is not yet observed"
 		}
 	}
 ]
