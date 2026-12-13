@@ -10,3 +10,6 @@ depends = grizzle-core
 sourcedir = "src"
 modules = Grizzle.Migrate.Auth
         , Grizzle.Migrate.Kinds
+        , Grizzle.Migrate.Locks
+        , Grizzle.Migrate.Axioms
+        , Grizzle.Migrate.Probes
