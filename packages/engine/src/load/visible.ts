@@ -22,7 +22,7 @@ import { defect } from "@bjornpagen/grizzle-text/base/invariant"
 import { mapNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import type { TypeRef } from "#compiler/core/literal.ts"
 import { stageOrdinals } from "#compiler/load/types.ts"
-import { type KeyColumn, keyText } from "#compiler/physical/ddl/measure.ts"
+import { type KeyImage, imagedKeyText } from "#compiler/physical/ddl/measure.ts"
 import type { Expr, ObjectName, OperandSelect } from "#compiler/sql/ast.ts"
 import {
 	and,
@@ -65,7 +65,7 @@ export type Visible = Inserted | Refilled
 interface VisibleTable {
 	readonly relation: string
 	readonly table: ObjectName
-	readonly key: NonEmptyReadonlyArray<KeyColumn>
+	readonly key: NonEmptyReadonlyArray<KeyImage>
 	/** The table's columns, each at the type its change holds it at (ir/physical.ts sessionTypeRef). */
 	readonly heading: NonEmptyReadonlyArray<{ readonly column: string; readonly type: TypeRef }>
 }
@@ -94,8 +94,8 @@ export interface LevelColumn {
 const sideIs = (alias: string, side: Side): Expr =>
 	eq(col(alias, sideColumn), lit.text(side, types.text))
 
-/** The text of `w`'s whole key as `column` reads it (physical/ddl/measure.ts keyText). */
-const wholeKeyText = (w: Visible, column: (name: string) => Expr): Expr => keyText(w.relation, w.key, column)
+/** The text of `w`'s whole key as `column` reads it (physical/ddl/measure.ts imagedKeyText). */
+const wholeKeyText = (w: Visible, column: (name: string) => Expr): Expr => imagedKeyText(w.relation, w.key, column)
 
 /**
  * The map of `w`'s change, built once per statement (an uncorrelated scalar sub-query, PostgreSQL's InitPlan): each key
@@ -141,12 +141,12 @@ const changeMap = (w: Visible): Expr => {
 
 /**
  * A set of key values of `relation` built once per statement (`keySet`): its key columns and its map, each value's key
- * text (physical/ddl/measure.ts keyText) to `true`, or to its value (`keyValues`). Made by `keySet` and `keyValues` alone and read by
+ * text (physical/ddl/measure.ts imagedKeyText) to `true`, or to its value (`keyValues`). Made by `keySet` and `keyValues` alone and read by
  * `inKeySet` and `valueAt` alone.
  */
 export interface KeySet {
 	readonly relation: string
-	readonly keys: NonEmptyReadonlyArray<KeyColumn>
+	readonly keys: NonEmptyReadonlyArray<KeyImage>
 	/** Its map, built anew at each read of it: a statement prints each sub-query at one place (sql/print-once.ts). */
 	readonly map: () => Expr
 }
@@ -169,7 +169,7 @@ export interface KeySet {
  */
 export const keySet = (
 	relation: string,
-	keys: NonEmptyReadonlyArray<KeyColumn>,
+	keys: NonEmptyReadonlyArray<KeyImage>,
 	rows: () => OperandSelect
 ): KeySet => ({
 	relation,
@@ -198,7 +198,7 @@ export interface KeyValues extends KeySet {
  */
 export const keyValues = (
 	relation: string,
-	keys: NonEmptyReadonlyArray<KeyColumn>,
+	keys: NonEmptyReadonlyArray<KeyImage>,
 	rows: () => OperandSelect,
 	type: TypeRef
 ): KeyValues => ({
@@ -217,17 +217,17 @@ const keyValueColumn = "load_v"
  * holds the key: a reader reads it under `inKeySet` of the same values, so it never reads a key the map lacks.
  */
 export const valueAt = (map: KeyValues, value: (column: string) => Expr): Expr =>
-	cast(binary("->>", map.map(), keyText(map.relation, map.keys, value)), map.type)
+	cast(binary("->>", map.map(), imagedKeyText(map.relation, map.keys, value)), map.type)
 
 /**
  * The jsonb object of the rows `rows` builds, anew at each build (sql/print-once.ts), read under one alias whose outputs are `keys`' columns and then `past`, each
- * row's key text (physical/ddl/measure.ts keyText) to the value `value` reads of it, '{}' where `rows` holds none (an ungrouped
+ * row's key text (physical/ddl/measure.ts imagedKeyText) to the value `value` reads of it, '{}' where `rows` holds none (an ungrouped
  * aggregate's empty answer, as `changeMap` states one): an uncorrelated scalar sub-query, PostgreSQL's InitPlan, so a
  * statement builds it once (`keySet`, `keyValues`).
  */
 const keyedObject = (
 	relation: string,
-	keys: NonEmptyReadonlyArray<KeyColumn>,
+	keys: NonEmptyReadonlyArray<KeyImage>,
 	rows: () => OperandSelect,
 	past: ReadonlyArray<string>,
 	value: (row: string) => Expr
@@ -238,7 +238,7 @@ const keyedObject = (
 			simpleSelect(
 				[
 					target(
-						call("jsonb_object_agg", [keyText(relation, keys, (k) => col(row, k)), value(row)])
+						call("jsonb_object_agg", [imagedKeyText(relation, keys, (k) => col(row, k)), value(row)])
 					)
 				],
 				[derived(namedQuery(rows(), [...keys.map((k) => k.column), ...past]), row, false)],
@@ -255,7 +255,7 @@ const keyedObject = (
  * never NULL where its values are not).
  */
 export const inKeySet = (set: KeySet, value: (column: string) => Expr): Expr =>
-	binary("?", set.map(), keyText(set.relation, set.keys, value))
+	binary("?", set.map(), imagedKeyText(set.relation, set.keys, value))
 
 /**
  * Whether the row of `w`'s table read under `alias` stands at `document`: no key of its change's map (`changeMap`) is
@@ -309,7 +309,7 @@ const rowObject = (w: Visible, alias: string): Expr =>
 
 /**
  * The map of `w`'s change at `side` by its key columns `at`, built once per statement (an uncorrelated scalar
- * sub-query, PostgreSQL's InitPlan): each value of `at` the side holds, as its text (physical/ddl/measure.ts keyText), to the array of
+ * sub-query, PostgreSQL's InitPlan): each value of `at` the side holds, as its text (physical/ddl/measure.ts imagedKeyText), to the array of
  * its entries, each the document the side credits a row to (`d`) and the row (`row`, each column as its type's text,
  * which PostgreSQL's type I/O reads back as the same value); '{}' where it holds none:
  *
@@ -335,7 +335,7 @@ const rowObject = (w: Visible, alias: string): Expr =>
  * Each `at` a statement reads by is a map of its own, so a read binding the whole key reads arrays of one row and one
  * binding a key's leading columns reads every row under them, as an index on the key serves either.
  */
-export const sideMap = (w: Visible, side: Side, at: NonEmptyReadonlyArray<KeyColumn>): Expr => {
+export const sideMap = (w: Visible, side: Side, at: NonEmptyReadonlyArray<KeyImage>): Expr => {
 	const empty = lit.text("{}", types.jsonb)
 	const entry = (document: Expr, row: string): Expr =>
 		call("jsonb_build_object", [
@@ -352,7 +352,7 @@ export const sideMap = (w: Visible, side: Side, at: NonEmptyReadonlyArray<KeyCol
 		from: Parameters<typeof simpleSelect>[1],
 		where: Parameters<typeof simpleSelect>[2]
 	): Expr => {
-		const text = keyText(w.relation, at, (k) => col(row, k))
+		const text = imagedKeyText(w.relation, at, (k) => col(row, k))
 		return firstNonNull([
 			subquery(writtenSublink, () =>
 				simpleSelect(
@@ -457,7 +457,7 @@ export const rowsAt = (
 	}
 	/** The bound key columns in the key's own order, so every read binding them reads one map. */
 	const [k0, ...ks] = w.key.filter((k) => bound.some((b) => b.column === k.column))
-	const at: NonEmptyReadonlyArray<KeyColumn> =
+	const at: NonEmptyReadonlyArray<KeyImage> =
 		k0 === undefined
 			? defect(`the read of ${w.relation}'s ${side} rows binds no key column`)
 			: [k0, ...ks]
@@ -477,7 +477,7 @@ export const rowsAt = (
 					kind: "function",
 					call: call("jsonb_array_elements", [
 						firstNonNull([
-							binary("->", sideMap(w, side, at), keyText(w.relation, at, value)),
+							binary("->", sideMap(w, side, at), imagedKeyText(w.relation, at, value)),
 							lit.text("[]", types.jsonb)
 						])
 					]),

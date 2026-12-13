@@ -63,7 +63,7 @@ export const aWrittenRelationReadAtEveryDocumentIsTheRelationAsThePerCallPathLea
 		kills: [
 			{
 				file: "packages/engine/src/physical/ddl/measure.ts",
-				original: '\t\t\tcast(call("octet_length", [keyText(m.relation, m.key, read)]), types.bigint),\n',
+				original: '\t\t\tcast(call("octet_length", [imagedKeyText(m.relation, m.key, read)]), types.bigint),\n',
 				replacement:
 					'\t\t\tcast(call("octet_length", [cast(call("jsonb_build_array", m.key.map((k) => read(k.column))), types.text)]), types.bigint),\n',
 				why: "The measure counts a key by its values' text, not the images its maps hold: a float's bits, a date's or a money's sent bytes outgrow it, and a map passes the bound its measure said it fit."
