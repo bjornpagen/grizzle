@@ -1,6 +1,7 @@
 module Grizzle.Scalar.Registry
 
 import Data.Vect
+import Data.List1
 import Data.String
 import Grizzle.Base.Prelude
 import Grizzle.Types
@@ -77,7 +78,7 @@ endpointTy EndTimestamp = TyTimestamp
 
 ||| Time: a timestamptz's wall-clock reading in UTC, days since 1970-01-01, and back.
 public export
-data TimeOp = Wall | EpochDay | DateOfEpochDay
+data TimeOp = Wall | EpochDay | DateOfEpochDay | PlusMillis | UtcHour
 
 ||| A scalar function, resolved to its argument types (typmods included).
 public export
@@ -98,6 +99,11 @@ data ScalarFn : Type where
   ||| pgvector's cosine distance of two vectors of one dimension count.
   FnCosineDistance : (dimensions : Bits32) -> ScalarFn
   FnCast : (from : ScalarTy) -> (to : ScalarTy) -> ScalarFn
+  ||| The SHA-256 of its arguments in order, each its canonical text framed by its byte length (docs/desc.md 2.5).
+  FnFramedSha256 : (args : List1 ScalarTy) -> ScalarFn
+  ||| The int4 in [0, count) that is the first eight bytes of the arguments' framed SHA-256, big-endian and
+  ||| unsigned, modulo count.
+  FnShard : (count : Bits32) -> (args : List1 ScalarTy) -> ScalarFn
 
 ------------------------------------------------------------------------------------------------------------------------
 -- Where PostgreSQL defines each function
@@ -192,6 +198,8 @@ fnDefined (FnGreatest t) = isOrderedTy t
 fnDefined (FnArith op t) = arithDefined op t
 fnDefined (FnRange Width EndTimestamp) = False
 fnDefined (FnCosineDistance d) = andB (1 <= d) (d <= pgVectorMaxDimensions)
+-- an int4 count of at least 1
+fnDefined (FnShard n _) = andB (1 <= n) (n <= 2147483647)
 fnDefined _ = True
 
 ------------------------------------------------------------------------------------------------------------------------
@@ -269,10 +277,13 @@ fnArity (FnSet op _) = setArity op
 fnArity (FnSingleton _ _) = 1
 fnArity (FnNet _ _ _) = 2
 fnArity (FnRange op _) = rangeArity op
+fnArity (FnTime PlusMillis) = 2
 fnArity (FnTime _) = 1
 fnArity FnFloatBits = 1
 fnArity (FnCosineDistance _) = 2
 fnArity (FnCast _ _) = 1
+fnArity (FnFramedSha256 args) = length (forget args)
+fnArity (FnShard _ args) = length (forget args)
 
 ||| The type PostgreSQL answers: numeric arithmetic drops the typmod (no operation keeps a precision and scale), a
 ||| natural's difference and negation are int8, money divided by money is float8.
@@ -387,9 +398,13 @@ scalarSig (FnRange op e) = rangeSig op e
 scalarSig (FnTime Wall) = MkScalarSig [TyTimestamp] TyTimestamp
 scalarSig (FnTime EpochDay) = MkScalarSig [TyDate] TyInt4
 scalarSig (FnTime DateOfEpochDay) = MkScalarSig [TyInt4] TyDate
+scalarSig (FnTime PlusMillis) = MkScalarSig [TyTimestamp, TyInt8] TyTimestamp
+scalarSig (FnTime UtcHour) = MkScalarSig [TyTimestamp] TyInt4
 scalarSig FnFloatBits = MkScalarSig [TyFloat8] TyBytea
 scalarSig (FnCosineDistance d) = MkScalarSig [TyVector d, TyVector d] TyFloat8
 scalarSig (FnCast from to) = MkScalarSig [from] to
+scalarSig (FnFramedSha256 args) = MkScalarSig (fromList (forget args)) TySha256
+scalarSig (FnShard _ args) = MkScalarSig (fromList (forget args)) TyInt4
 
 ------------------------------------------------------------------------------------------------------------------------
 -- Preconditions: what an argument must satisfy for the function to answer a non-NULL value without an error
@@ -483,6 +498,7 @@ fnPreconditions (FnArith op t) = arithPre op t
 fnPreconditions (FnText op) = textPre op
 fnPreconditions (FnRange op e) = rangePre op e
 fnPreconditions (FnTime DateOfEpochDay) = [EpochDayInRange 0]
+fnPreconditions (FnTime PlusMillis) = [NoOverflow TyTimestamp]
 fnPreconditions (FnCosineDistance _) = [NonZeroVectors, NoOverflow TyFloat8]
 fnPreconditions (FnCast from to) = [CastTotal from to]
 fnPreconditions _ = []
@@ -601,6 +617,9 @@ fnCongruence (FnCast from TyText) = observesOn from
 fnCongruence (FnArith Div t) = observesOn t
 fnCongruence (FnArith Power t) = observesOn t
 fnCongruence (FnArith Sqrt t) = observesOn t
+-- an argument's text is what the digest reads
+fnCongruence (FnFramedSha256 args) = if any coarseEq (forget args) then ObservesRepresentation else Congruent
+fnCongruence (FnShard _ args) = if any coarseEq (forget args) then ObservesRepresentation else Congruent
 fnCongruence _ = Congruent
 
 public export
@@ -762,6 +781,8 @@ timeKey : TimeOp -> String
 timeKey Wall = "wall"
 timeKey EpochDay = "epochDay"
 timeKey DateOfEpochDay = "dateOfEpochDay"
+timeKey PlusMillis = "plusMillis"
+timeKey UtcHour = "utcHour"
 
 qualKey : QualName -> String
 qualKey (MkQualName (MkSchemaName s) n) = framed s ++ framed n
@@ -784,3 +805,5 @@ fnKey (FnTime op) = "time." ++ timeKey op
 fnKey FnFloatBits = "float.bits"
 fnKey (FnCosineDistance d) = "vector.cosineDistance(" ++ show d ++ ")"
 fnKey (FnCast from to) = "cast(" ++ tyKey from ++ tyKey to ++ ")"
+fnKey (FnFramedSha256 args) = "framedSha256(" ++ concatMap tyKey (forget args) ++ ")"
+fnKey (FnShard n args) = "shard(" ++ show n ++ ":" ++ concatMap tyKey (forget args) ++ ")"

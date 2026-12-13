@@ -6,6 +6,7 @@
 module IrTest
 
 import Data.List
+import Data.Vect
 import Data.List1
 import Data.String
 import System
@@ -23,6 +24,7 @@ import Grizzle.Sql.Print
 import Grizzle.Program
 import Grizzle.Emit.Contract
 import Grizzle.Scalar.Registry
+import Grizzle.Scalar.Sql
 
 %default covering
 
@@ -60,7 +62,7 @@ generatedObjs =
                        ReplicationSlot u]) users
   ++ concatMap (\u => [LoginRole (user "qti") u, ReadRole (user "qti") u, WriterRole (user "Q2") u]) users
   ++ concatMap (\k => map (\s => Content k (content k s)) ["", "a", "align", "items"])
-       [WriteFn, ApplyFn, CompositeType, StagingTable, StoredTable, Statement, VerifyPrepared]
+       (the (List ContentKind) [WriteFn, ApplyFn, CompositeType, StagingTable, StoredTable, Statement, VerifyPrepared])
   ++ concatMap (\n => [Alias n, SubplanName n, Variable n, ParamName n, FenceColumn n, LowerAlias n, DeltaOf DeltaMinus n,
                        DeltaOf DeltaPlus n]) edgeNumbers
   ++ [ Derived PrimaryKeyName (OnUser (user "Item") []), Derived UniqueName (OnUser (user "Item") [user "standard", user "x"])
@@ -104,9 +106,18 @@ col a c = ECol (spell (Alias a)) (spell (UserColumn (user c)))
 p : Nat -> SqlExpr NotNull
 p = EParam
 
+qtiNames : SqlNames
+qtiNames = MkSqlNames (user "qti") (\_ => spellIn (UserSchema (user "qti")) (UserRelation (user "Item")))
+
 printerGoldens : List (String, String, String)
 printerGoldens =
-  [ ("OR under AND", printExpr (EBinOp OpAnd (EBinOp OpOr (col 0 "a1") (col 0 "x")) (col 0 "ZZ")), "(g_0.\"a1\" OR g_0.\"x\") AND g_0.\"ZZ\"")
+  [ ("a shard frames each argument and reads its digest",
+      printExpr (scalarSql qtiNames (FnShard 4 (TyText ::: [TyInt4])) [ELit (LitText "a" Refl), ELit (LitInt 7)]),
+      "\"__grizzle_qti\".shard_of(4, sha256(\"__grizzle_qti\".frame(E'a') || \"__grizzle_qti\".frame(7)))")
+  , ("a text digest reads the UTF-8 bytes through the installed helper",
+      printExpr (scalarSql qtiNames (FnText Sha256Text) (the (Vect 1 (SqlExpr NotNull)) [ELit (LitText "a" Refl)])),
+      "sha256(\"__grizzle_qti\".utf8_bytes(E'a'))")
+  , ("OR under AND", printExpr (EBinOp OpAnd (EBinOp OpOr (col 0 "a1") (col 0 "x")) (col 0 "ZZ")), "(g_0.\"a1\" OR g_0.\"x\") AND g_0.\"ZZ\"")
   , ("AND under OR", printExpr (EBinOp OpOr (EBinOp OpAnd (col 0 "a1") (col 0 "x")) (col 0 "ZZ")), "g_0.\"a1\" AND g_0.\"x\" OR g_0.\"ZZ\"")
   , ("right subtraction", printExpr (EBinOp OpSub (p 0) (EBinOp OpSub (p 1) (p 2))), "$1 - ($2 - $3)")
   , ("left subtraction", printExpr (EBinOp OpSub (EBinOp OpSub (p 0) (p 1)) (p 2)), "$1 - $2 - $3")
@@ -264,13 +275,8 @@ loadItems =
 itemsLive : Program (MkDeclPath DeclQuery (MkQualName (MkSchemaName "qti") "itemsLive")) testIr CapWatch
 itemsLive =
   WatchProgram (meta "itemsLive")
-    (mkStmt
-      (select (SelectExpr (ECast (EArraySubquery (select (SelectExpr (ERow (itemCol "id" ::: [itemCol "title"])) DerivedLabel ::: [])
-                                    [FromTable (table "Item") g0] NoWhere [MkOrderItem (itemCol "id") SortAsc] NoLimit)) text)
-                 (Labelled (spell (FenceColumn 0)))
-               ::: [SelectExpr (ECast (EFnCall (Catalog FnPgCurrentSnapshot) []) text) (Labelled (spell (FenceColumn 1)))])
-         [] NoWhere [] NoLimit)
-      noAdvice [] [MkColumn "c_0" text, MkColumn "c_1" text])
+    (mkStmt (select (item "id" ::: [item "title"]) [FromTable (table "Item") g0] NoWhere [MkOrderItem (itemCol "id") SortAsc] NoLimit)
+      noAdvice [] [MkColumn "id" (domainType "ItemId"), MkColumn "title" text])
     (MkLiveSpec (table "Item") [0]
       (mkStmt (select (item "id" ::: [item "title"]) [FromTable (table "Item") g0]
                  (WhereExpr (EEqAny (itemCol "id") (ECast (p 0) (TyArray (domainType "ItemId")))))

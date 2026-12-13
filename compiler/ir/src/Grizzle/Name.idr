@@ -352,7 +352,7 @@ data FixedObj
   | MigrationHistoryTable | FenceConstraint | XactColumn | MultiplicityColumn | WeightColumn | CacheProbeCount
   | HelperCollapse | HelperResolveReference | HelperIsXsdPattern | HelperUtf16Length | HelperCutBefore
   | HelperCutFrom | HelperAllen | HelperWall | HelperSetUnion | HelperSetIntersection | HelperSetDifference
-  | HelperUtf8Bytes | HelperUtf8Text
+  | HelperUtf8Bytes | HelperUtf8Text | HelperFrame | HelperShardOf | HelperPlusMillis | HelperUtcHour
 
 export
 fixedText : FixedObj -> String
@@ -386,6 +386,10 @@ fixedText HelperSetIntersection = "set_intersection"
 fixedText HelperSetDifference = "set_difference"
 fixedText HelperUtf8Bytes = "utf8_bytes"
 fixedText HelperUtf8Text = "utf8_text"
+fixedText HelperFrame = "frame"
+fixedText HelperShardOf = "shard_of"
+fixedText HelperPlusMillis = "plus_millis"
+fixedText HelperUtcHour = "utc_hour"
 
 allFixed : List FixedObj
 allFixed =
@@ -393,7 +397,8 @@ allFixed =
   , CacheProbeTable, BindingLeaseTable, PlanVerdictTable, BindingManifestTable, MigrationHistoryTable
   , FenceConstraint, XactColumn, MultiplicityColumn, WeightColumn, CacheProbeCount, HelperCollapse
   , HelperResolveReference, HelperIsXsdPattern, HelperUtf16Length, HelperCutBefore, HelperCutFrom, HelperAllen
-  , HelperWall, HelperSetUnion, HelperSetIntersection, HelperSetDifference, HelperUtf8Bytes, HelperUtf8Text ]
+  , HelperWall, HelperSetUnion, HelperSetIntersection, HelperSetDifference, HelperUtf8Bytes, HelperUtf8Text, HelperFrame, HelperShardOf, HelperPlusMillis
+  , HelperUtcHour ]
 
 fixedTag : FixedObj -> Nat
 fixedTag FenceFn = 0
@@ -426,6 +431,10 @@ fixedTag HelperSetIntersection = 26
 fixedTag HelperSetDifference = 27
 fixedTag HelperUtf8Bytes = 28
 fixedTag HelperUtf8Text = 29
+fixedTag HelperFrame = 30
+fixedTag HelperShardOf = 31
+fixedTag HelperPlusMillis = 32
+fixedTag HelperUtcHour = 33
 
 export
 Eq FixedObj where
@@ -656,6 +665,10 @@ fixedSpace HelperSetIntersection = InternalFunctionSpace
 fixedSpace HelperSetDifference = InternalFunctionSpace
 fixedSpace HelperUtf8Bytes = InternalFunctionSpace
 fixedSpace HelperUtf8Text = InternalFunctionSpace
+fixedSpace HelperFrame = InternalFunctionSpace
+fixedSpace HelperShardOf = InternalFunctionSpace
+fixedSpace HelperPlusMillis = InternalFunctionSpace
+fixedSpace HelperUtcHour = InternalFunctionSpace
 
 contentSpace : ContentKind -> Space
 contentSpace WriteFn = InternalFunctionSpace
@@ -886,22 +899,10 @@ derivedIn sp segs = case reverse segs of
   -- the one two-segment suffix; no other suffix is `null`, so the reading is unambiguous
   ("null" :: "not" :: revFront) =>
     if sp == ConstraintSpace then mapLookup (Derived NotNullName) (derivedOn (reverse revFront)) else Missing
-  _ => oneSegmentSuffix
-  where
-    init' : List String -> Lookup (List String)
-    init' [] = Missing
-    init' (x :: xs) = Found (initOf x xs)
-      where
-        initOf : String -> List String -> List String
-        initOf _ [] = []
-        initOf y (z :: zs) = y :: initOf z zs
-
-    oneSegmentSuffix : Lookup Obj
-    oneSegmentSuffix = case (init' segs, lastLookup segs) of
-      (Found front, Found suffix) => case kindOfSuffix suffix of
-        Found k => if derivedSpace k == sp then mapLookup (Derived k) (derivedOn front) else Missing
-        Missing => Missing
-      _ => Missing
+  (suffix :: revFront) => case kindOfSuffix suffix of
+    Found k => if derivedSpace k == sp then mapLookup (Derived k) (derivedOn (reverse revFront)) else Missing
+    Missing => Missing
+  [] => Missing
 
 fixedIn : Space -> String -> Lookup Obj
 fixedIn sp t = mapLookup Fixed (findFirst (\f => andB (fixedText f == t) (fixedSpace f == sp)) allFixed)

@@ -67,6 +67,19 @@ cat f = EFnCall (Catalog f)
 help : SqlNames -> FixedObj -> List (SqlExpr NotNull) -> SqlExpr NotNull
 help ns h = EFnCall (Installed (spellIn (InternalsSchema (root ns)) (Fixed h)))
 
+-- sha256 of the arguments' frames in order (frame: the installed IMMUTABLE helper over one argument's canonical
+-- text under the fixed DateStyle, IntervalStyle, TimeZone, extra_float_digits and bytea_output docs/desc.md 2.5
+-- states: its byte length as int8send, then its UTF-8 bytes).
+framedDigest : SqlNames -> SqlExpr NotNull -> List (SqlExpr NotNull) -> SqlExpr NotNull
+framedDigest ns a as = cat FnSha256 [go (frame a) as]
+  where
+    frame : SqlExpr NotNull -> SqlExpr NotNull
+    frame x = help ns HelperFrame [x]
+
+    go : SqlExpr NotNull -> List (SqlExpr NotNull) -> SqlExpr NotNull
+    go acc [] = acc
+    go acc (x :: xs) = go (EBinOp OpConcat acc (frame x)) xs
+
 text : (s : String) -> {auto 0 noNul : hasNul s = False} -> SqlExpr NotNull
 text s = ELit (LitText s noNul)
 
@@ -200,6 +213,11 @@ scalarSql ns (FnRange op _) args = rangeSql ns op args
 scalarSql ns (FnTime Wall) [a] = help ns HelperWall [a]
 scalarSql _ (FnTime EpochDay) [a] = EBinOp OpSub a epoch
 scalarSql _ (FnTime DateOfEpochDay) [a] = EBinOp OpAdd epoch a
+scalarSql ns (FnTime PlusMillis) [a, b] = help ns HelperPlusMillis [a, b]
+scalarSql ns (FnTime UtcHour) [a] = help ns HelperUtcHour [a]
 scalarSql _ FnFloatBits [a] = cat FnFloat8Send [a]
 scalarSql _ (FnCosineDistance _) [a, b] = EBinOp OpCosineDistance a b
 scalarSql ns (FnCast _ to) [a] = ECast a (sqlTypeOf ns to)
+scalarSql ns (FnFramedSha256 (_ ::: _)) (a :: as) = framedDigest ns a (toList as)
+scalarSql ns (FnShard n (_ ::: _)) (a :: as) =
+  help ns HelperShardOf [ELit (LitInt (cast n)), framedDigest ns a (toList as)]
