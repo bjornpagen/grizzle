@@ -251,7 +251,7 @@ const measured = Effect.fn("measured")(function* (
 	const deadline = yield* dbCallDeadline(ctx)
 	const session = yield* Effect.mapError(
 		ctx.pool.lease(deadline),
-		leaseRefused((reason) => new ReadFailure({ reason }))
+		leaseRefused(ctx.prologue.snapshot, (reason) => new ReadFailure({ reason }))
 	)
 	const call = yield* Effect.fromResult(made())
 	const sent = [counters, ...call, fired, counters]

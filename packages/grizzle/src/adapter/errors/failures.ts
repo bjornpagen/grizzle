@@ -1274,8 +1274,31 @@ export class Migrated extends Data.TaggedError("Migrated") {
 	}
 }
 
-/** Why the fence refused a Db's transaction (physical/ddl/ledger.ts snapshotGuardDdl). */
-export type StaleReason = Migrating | Migrated
+/**
+ * The installation holds no internals schema where the Db's snapshot places it (core/identity.ts internalsSchema), as
+ * the session's seal reads it (3F000, SealBehind): an installation not yet migrated to the snapshot's layout, such as
+ * one before the crossing that moves its internals into their own schema, which the Db serves once a migration places
+ * them; nothing of the call ran. A Db pointed at a database that holds no installation of its root reads the same.
+ */
+export class Behind extends Data.TaggedError("Behind") {
+	override get message(): string {
+		return "the installation holds no internals where this snapshot places them: it is not yet migrated to it"
+	}
+}
+
+/**
+ * A session's seal refused where the installation holds no internals schema where the served file places it (3F000),
+ * as Behind reads it. The lease's refusal (wire/pool.ts sealRefused), which every call surfaces as StaleSnapshot whose
+ * reason is Behind, its Db's snapshot named (wire/pool.ts leaseRefused).
+ */
+export class SealBehind extends Data.TaggedError("SealBehind")<{ readonly error: ServerError }> {
+	override get message(): string {
+		return `the session's seal found no internals where the served file places them: ${this.error.message}`
+	}
+}
+
+/** Why the fence or the session's seal refused a Db's transaction (physical/ddl/ledger.ts snapshotGuardDdl). */
+export type StaleReason = Migrating | Migrated | Behind
 
 /** Statement `index` was refused, and nothing committed: the server rejected it and skipped the statements after it. */
 export class BatchRefused extends Data.TaggedError("BatchRefused")<{

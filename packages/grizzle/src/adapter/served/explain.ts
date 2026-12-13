@@ -171,7 +171,7 @@ const plansOf = Effect.fn("plansOf")(function* <R>(
 	const deadline = yield* dbCallDeadline(ctx)
 	const session = yield* Effect.mapError(
 		ctx.pool.lease(deadline),
-		leaseRefused((reason) => new ReadFailure({ reason }))
+		leaseRefused(ctx.prologue.snapshot, (reason) => new ReadFailure({ reason }))
 	)
 	const statements = yield* Effect.fromResult(made(session))
 	const outcomes = yield* runFramed(

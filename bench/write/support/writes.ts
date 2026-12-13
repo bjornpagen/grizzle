@@ -971,7 +971,9 @@ const appliedChange = (
 				? measured
 				: { ...measured, frame: { ...measured.frame, advice: noAdvice } }
 		return yield* leaseOf(ctx.pool).pipe(
-			Effect.mapError(leaseRefused((reason) => new TransportFailure({ reason }))),
+			Effect.mapError(
+				leaseRefused(ctx.prologue.snapshot, (reason) => new TransportFailure({ reason }))
+			),
 			Effect.flatMap((session) =>
 				Effect.flatMap(testDeadline, (deadline) => runWrite(session, deadline, fitted))
 			),

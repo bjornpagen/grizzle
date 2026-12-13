@@ -402,7 +402,8 @@ export type FenceStep = "lock" | "guard"
 /**
  * Why the fence refused, from the server's refusal of its `step`, or none for any other refusal: the lock refused at once
  * (55P03) while a migration holds or awaits it; the guard's 55Z02, a folder unfinished, and 55Z01, another latest
- * target. The one reading of a fence's refusal, every Db transaction's (asDb).
+ * target. The one reading of a fence's refusal, every Db transaction's (asDb). A session reaches the fence only past its
+ * seal (wire/pool.ts sealRefused), which found the internals schema, so the fence's ledger absent is no Behind.
  */
 export const fenceReason = (step: FenceStep, failure: ServerError): Option.Option<StaleReason> => {
 	switch (step) {

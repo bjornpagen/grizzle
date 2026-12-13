@@ -173,7 +173,9 @@ export const lockedCalls = (
 									const parsed = yield* Effect.orDie(parse.value(call.input))
 									const opened = yield* Effect.orDie(parsed.call.open(() => undefined))
 									const outcomes = yield* leaseOf(ctx.pool).pipe(
-										Effect.mapError(leaseRefused((reason) => new ReadFailure({ reason }))),
+										Effect.mapError(
+											leaseRefused(ctx.prologue.snapshot, (reason) => new ReadFailure({ reason }))
+										),
 										Effect.flatMap((session) =>
 											Effect.mapError(
 												framedNow(session, dbReadFrame(ctx, parsed.call.advice), [

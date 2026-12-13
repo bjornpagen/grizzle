@@ -63,9 +63,8 @@ export const aSessionWithoutPlanAdviceRunsNothing = property.exhaust(finite(advi
 		},
 		{
 			file: "packages/grizzle/src/adapter/wire/pool.ts",
-			original:
-				"\tfailure.sqlstate === sqlstates.grizzleAdviceUnloaded ? new AdviceUnloaded() : failure\n",
-			replacement: "\tfailure.sqlstate === sqlstates.grizzleAdviceUnloaded ? failure : failure\n",
+			original: "\t\t? new AdviceUnloaded()\n",
+			replacement: "\t\t? failure\n",
 			why: "A seal's refusal of a session without pg_plan_advice reaches the caller as the server's error, not AdviceUnloaded: the read and write on such a session end in a defect where the property expects AdviceUnloaded."
 		},
 		{

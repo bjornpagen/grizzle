@@ -787,7 +787,7 @@ const runFitted = (
 		: Effect.flatMap(dbCallDeadline(ctx), (deadline) =>
 				Effect.mapError(
 					ctx.pool.lease(deadline),
-					leaseRefused((reason) => new TransportFailure({ reason }))
+					leaseRefused(ctx.prologue.snapshot, (reason) => new TransportFailure({ reason }))
 				).pipe(
 					Effect.flatMap((session) => runWrite(session, deadline, fitted)),
 					Effect.scoped

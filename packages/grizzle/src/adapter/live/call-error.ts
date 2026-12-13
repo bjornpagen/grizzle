@@ -653,11 +653,20 @@ export const readCallError = (error: ReadError): FailureOf<"read"> => {
 }
 
 /**
- * The fence's refusal of a read's or a write's transaction (StaleSnapshot), by its reason: a migration running or
- * stopped part-way, `migrating`; one to another snapshot completed, `migrated`.
+ * Each reason the fence or the seal refuses a transaction by (StaleReason), as the wire's stale cause names it: a
+ * migration running or stopped part-way, and an installation not yet migrated to the served file's layout, which a
+ * migration places it in (Behind), `migrating`, the same call passing once it completes; one to another snapshot
+ * completed, `migrated`.
  */
+const staleCauseOf: { readonly [T in StaleSnapshot["reason"]["_tag"]]: StaleCause } = {
+	Migrating: "migrating",
+	Behind: "migrating",
+	Migrated: "migrated"
+}
+
+/** The fence's or the seal's refusal of a read's or a write's transaction (StaleSnapshot), by its reason (staleCauseOf). */
 const staleCallError = (error: StaleSnapshot): CallErrorOf<"stale"> =>
-	causedErrors.stale(error.reason._tag === "Migrating" ? "migrating" : "migrated", error.message)
+	causedErrors.stale(staleCauseOf[error.reason._tag], error.message)
 
 /**
  * A transient refusal's reason as the wire carries it (engine core/errors.ts TransientReason): its tag and what its arm

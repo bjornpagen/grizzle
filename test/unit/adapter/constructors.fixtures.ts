@@ -96,6 +96,7 @@ const constructors: {
 	AdviceUnloaded: Execution.AdviceUnloaded,
 	AttestationRefused: gRuntime.AttestationRefused,
 	BeginRefused: Failures.BeginRefused,
+	Behind: Failures.Behind,
 	CallInputRefused: Failures.CallInputRefused,
 	ClaimRefused: gRuntime.ClaimRefused,
 	CommitLost: Failures.CommitLost,
@@ -199,6 +200,14 @@ const migrating = "55Z02"
 
 const migrated = "55Z01"
 
+/** The seal's refusal of a function whose schema is absent: the installation behind (wire/pool.ts sealRefused). */
+export const invalidSchemaName = "3F000"
+
+const undefinedTable = "42P01"
+
+/** The seal's refusal of a backend without pg_plan_advice under pinned advice (wire/pool.ts sealRefused). */
+export const adviceUnloaded = "55Z04"
+
 /** A field of the report as the constructor takes it: given, even empty, or unsaid where it is absent. */
 const saidOf = (text: string | undefined): Failures.ReportedText =>
 	text === undefined ? Failures.unsaid : { _tag: "Said", text }
@@ -209,7 +218,15 @@ const said = (text: string | undefined): string | undefined => (text === "" ? un
 const capital = characterOf(Str.split("0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ", ""))
 
 const codeGen: Gen<string> = oneOf([
-	element([deadlock, lockNotAvailable, migrating, migrated]),
+	element([
+		deadlock,
+		lockNotAvailable,
+		migrating,
+		migrated,
+		invalidSchemaName,
+		undefinedTable,
+		adviceUnloaded
+	]),
 	string(capital, { min: 5, max: 5 })
 ])
 
@@ -622,6 +639,7 @@ export type Feature =
 	| "report field given"
 	| "report deadlock"
 	| "report stale"
+	| "report behind at the seal"
 	| `transient ${ConcurrentChange["_tag"]}`
 	| `bound ${(StageBound | LiteralBound)["_tag"]}`
 	| "outcome accepted"
@@ -636,6 +654,7 @@ export const allFeatures: Arr.NonEmptyReadonlyArray<Feature> = [
 	"report field given",
 	"report deadlock",
 	"report stale",
+	"report behind at the seal",
 	"transient LookupMoved",
 	"transient PutTargetConflict",
 	"bound StageBound",
@@ -648,9 +667,11 @@ export const allFeatures: Arr.NonEmptyReadonlyArray<Feature> = [
 ]
 
 /**
- * Every case, aimed at a report the fence reads as stale (the lock's 55P03, the guard's 55Z02 or 55Z01), which a report
- * of a drawn SQLSTATE seldom is.
+ * Every case, aimed at a report the fence reads as stale (the lock's 55P03, the guard's 55Z02 or 55Z01), and at one the
+ * seal reads as the installation behind (3F000) beside one it does not (42P01), which a report of a drawn SQLSTATE
+ * seldom is.
  */
 export const constructorCases = steeredAt(caseGen, {
-	"report stale": reportCaseOf(element([lockNotAvailable, migrating, migrated]))
+	"report stale": reportCaseOf(element([lockNotAvailable, migrating, migrated])),
+	"report behind at the seal": reportCaseOf(element([invalidSchemaName, undefinedTable]))
 } satisfies { readonly [S in Feature]?: Space<Case> })

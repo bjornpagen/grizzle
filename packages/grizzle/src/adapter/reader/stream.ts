@@ -154,7 +154,7 @@ const runRead = (
 			const until = yield* deadline
 			const session = yield* Effect.mapError(
 				ctx.pool.lease(until),
-				leaseRefused((reason) => new ReadFailure({ reason }))
+				leaseRefused(ctx.prologue.snapshot, (reason) => new ReadFailure({ reason }))
 			)
 			const opened = yield* Effect.mapError(
 				call.open(emit),

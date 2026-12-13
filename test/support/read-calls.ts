@@ -21,7 +21,7 @@ export const flown = (
 	advice: Advice
 ): Effect.Effect<ReadonlyArray<BatchOutcome>, ReadError> =>
 	leaseOf(ctx.pool).pipe(
-		Effect.mapError(leaseRefused((reason) => new ReadFailure({ reason }))),
+		Effect.mapError(leaseRefused(ctx.prologue.snapshot, (reason) => new ReadFailure({ reason }))),
 		Effect.flatMap((session) =>
 			Effect.mapError(framedNow(session, dbReadFrame(ctx, advice), [statement]), asReadFailure)
 		),
