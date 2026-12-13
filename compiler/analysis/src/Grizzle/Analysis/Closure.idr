@@ -1,17 +1,16 @@
-||| Region facts: the congruence closure of one match region, with key repair.
+||| Region facts: the closure of one match region's equalities under key repair.
 |||
 ||| A match region is the conjunctive core of a rule body: its atoms (occurrences of relations, each column a slot), the
-||| equalities its selection states, and the constants, parameters, outer (correlated) columns and immutable scalar
-||| applications they mention. `closeRegion` computes the least equivalence over those terms that holds the stated
-||| equalities and is closed under
-|||
-|||   - congruence: two applications of one immutable function to equal arguments are equal, and
-|||   - key repair: two atoms of one relation whose columns of one key are equal are one row, so every column is equal
-|||     (the key is a functional dependency onto the whole heading).
+||| equalities its selection states, and the constants, parameters, claims, outer (correlated) columns and opaque terms they
+||| mention. `closeRegion` computes the least equivalence over those terms that holds the stated equalities and is closed
+||| under key repair: two atoms of one relation whose columns of one key are equal are one row, so every column is
+||| equal (the key is a functional dependency onto the whole heading). A function application is an opaque term, never
+||| congruent: PostgreSQL's `=` is not identity (numeric 1.0 = 1.00, yet their text and scale differ), so equal
+||| arguments do not make equal values.
 |||
 ||| The algorithm is Downey, Sethi and Tarjan's (JACM 1980) over the one `DisjointSet` of `Base.Collections`, with a
-||| signature table: each user (an application, or one key of one atom) is filed under its signature, its function or
-||| key and the labels of its arguments' classes. A class keeps the label of the side with more users when two merge,
+||| signature table: each user (one key of one atom) is filed under its signature, its relation and key and the labels
+||| of its columns' classes. A class keeps the label of the side with more users when two merge,
 ||| so only the users of the smaller side are filed again: O(n log n) signature updates, each O(log n) in the ordered
 ||| maps, O(n log^2 n) in all, for n the region's terms and users.
 |||
@@ -62,8 +61,7 @@ record Slot where
 
 ||| A term of the region. `TParam name tyKey` is a program parameter (by its name and type key), `TClaim claims field` a
 ||| claim, `TOuter row col` column `col` of the correlated outer row `row`: each fixed for one evaluation of the region.
-||| `TApp fn args` applies an immutable scalar function, named by its canonical key (Scalar.Registry's `fnKey`).
-||| `TOpaque key` is any other term (a stable call, a term the analyses do not read), by its expression key: equal keys
+||| `TOpaque key` is any other term (a function application, a term the analyses do not read), by its expression key: equal keys
 ||| are one term, and nothing binds it.
 public export
 data Term : Type where
@@ -73,7 +71,6 @@ data Term : Type where
   TClaim : (claims : String) -> (field : String) -> Term
   TOuter : (row : Bits32) -> (col : Bits32) -> Term
   TOpaque : (key : String) -> Term
-  TApp : (fn : String) -> (args : List Term) -> Term
 
 ||| An atom's position in its region.
 public export
@@ -186,66 +183,63 @@ Ord ClassId where
 -- ---------------------------------------------------------------------------------------------------------------
 -- Node keys: terms interned to dense Bits32 node ids
 
-||| The identity of a node: a slot, a constant (its key), a parameter, an outer column, or an application to argument
-||| nodes (hash-consed, so one term is one node).
-data NodeKey : Type where
-  KSlot : Bits32 -> Bits32 -> NodeKey
-  KConst : Nat -> String -> NodeKey
-  KParam : String -> String -> NodeKey
-  KClaim : String -> String -> NodeKey
-  KOuter : Bits32 -> Bits32 -> NodeKey
-  KOpaque : String -> NodeKey
-  KApp : String -> List Bits32 -> NodeKey
-
-keyTag : NodeKey -> Bits8
-keyTag (KSlot _ _) = 0
-keyTag (KConst _ _) = 1
-keyTag (KParam _ _) = 2
-keyTag (KClaim _ _) = 3
-keyTag (KOuter _ _) = 4
-keyTag (KApp _ _) = 5
-keyTag (KOpaque _) = 6
+-- Terms are interned by their own order, so one term is one node.
+termTag : Term -> Bits8
+termTag (TSlot _) = 0
+termTag (TConst _) = 1
+termTag (TParam _ _) = 2
+termTag (TClaim _ _) = 3
+termTag (TOuter _ _) = 4
+termTag (TOpaque _) = 5
 
 thenCompare : Ordering -> Lazy Ordering -> Ordering
 thenCompare EQ o = o
 thenCompare o _ = o
 
-compareKey : NodeKey -> NodeKey -> Ordering
-compareKey (KSlot a b) (KSlot c d) = thenCompare (compare a c) (compare b d)
-compareKey (KConst a b) (KConst c d) = thenCompare (compare a c) (compare b d)
-compareKey (KParam a b) (KParam c d) = thenCompare (compare a c) (compare b d)
-compareKey (KClaim a b) (KClaim c d) = thenCompare (compare a c) (compare b d)
-compareKey (KOpaque a) (KOpaque b) = compare a b
-compareKey (KOuter a b) (KOuter c d) = thenCompare (compare a c) (compare b d)
-compareKey (KApp f xs) (KApp g ys) = thenCompare (compare f g) (compare xs ys)
-compareKey x y = compare (keyTag x) (keyTag y)
+compareTerm : Term -> Term -> Ordering
+compareTerm (TSlot a) (TSlot b) = thenCompare (compare a.slotAtom b.slotAtom) (compare a.slotCol b.slotCol)
+compareTerm (TConst a) (TConst b) = thenCompare (compare (constTag a) (constTag b)) (compare (constText a) (constText b))
+compareTerm (TParam a b) (TParam c d) = thenCompare (compare a c) (compare b d)
+compareTerm (TClaim a b) (TClaim c d) = thenCompare (compare a c) (compare b d)
+compareTerm (TOuter a b) (TOuter c d) = thenCompare (compare a c) (compare b d)
+compareTerm (TOpaque a) (TOpaque b) = compare a b
+compareTerm x y = compare (termTag x) (termTag y)
 
-Eq NodeKey where
-  x == y = compareKey x y == EQ
+Eq Term where
+  x == y = compareTerm x y == EQ
 
-Ord NodeKey where
-  compare = compareKey
+Ord Term where
+  compare = compareTerm
+
+||| An atom as the closure keeps it: its relation, its first slot's node id and its keys.
+record AtomInfo where
+  constructor MkAtomInfo
+  atomPos : Bits32
+  infoRel : String
+  offset : Bits32
+  infoArity : Bits32
+  infoKeys : List (List Bits32)
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- Users and signatures
 
-||| What depends on a class's label: an application node, or key `keyCols` of atom `atom`.
-data User : Type where
-  UApp : (node : Bits32) -> User
-  UKey : (atom : Bits32) -> (keyCols : List Bits32) -> User
+||| What depends on a class's label: key `keyCols` of the atom `userAtom` describes.
+record User where
+  constructor UKey
+  userAtom : AtomInfo
+  keyCols : List Bits32
 
-||| A user's signature: its function or (relation, key) and the labels of its arguments' classes. Two users with one
-||| signature denote one value (an application) or one row (an atom key).
-data Sig : Type where
-  SApp : String -> List Bits32 -> Sig
-  SKey : String -> List Bits32 -> List Bits32 -> Sig
+||| A user's signature: its relation, key and the labels of its columns' classes. Two users with one signature are one
+||| row.
+record Sig where
+  constructor SKey
+  sigRel : String
+  sigKey : List Bits32
+  sigLabels : List Bits32
 
 compareSig : Sig -> Sig -> Ordering
-compareSig (SApp f xs) (SApp g ys) = thenCompare (compare f g) (compare xs ys)
 compareSig (SKey r k xs) (SKey s l ys) =
   thenCompare (compare r s) (thenCompare (compare k l) (compare xs ys))
-compareSig (SApp _ _) (SKey _ _ _) = LT
-compareSig (SKey _ _ _) (SApp _ _) = GT
 
 Eq Sig where
   x == y = compareSig x y == EQ
@@ -269,20 +263,10 @@ distinct xs = mapKeys (mapFromList (map (\x => (x, ())) xs))
 -- ---------------------------------------------------------------------------------------------------------------
 -- Interning
 
-||| An atom as the closure keeps it: its relation, its first slot's node id and its keys.
-record AtomInfo where
-  constructor MkAtomInfo
-  atomPos : Bits32
-  infoRel : String
-  offset : Bits32
-  infoArity : Bits32
-  infoKeys : List (List Bits32)
-
 record Interner where
   constructor MkInterner
   nextNode : Bits32
-  nodeOf : TotalMap NodeKey Bits32
-  keyAt : TotalMap Bits32 NodeKey
+  nodeOf : TotalMap Term Bits32
 
 data Interned : Type where
   InternedAt : Bits32 -> Interner -> Interned
@@ -292,60 +276,35 @@ data InternedAll : Type where
   InternedNodes : List Bits32 -> Interner -> InternedAll
   BadSlotIn : Slot -> InternedAll
 
-fresh : NodeKey -> Interner -> (Bits32, Interner)
+fresh : Term -> Interner -> (Bits32, Interner)
 fresh k it =
   case mapGet k it.nodeOf of
     Found n => (n, it)
     Missing =>
       let n = it.nextNode
-       in (n, MkInterner (n + 1) (insertMap k n it.nodeOf) (insertMap n k it.keyAt))
+       in (n, MkInterner (n + 1) (insertMap k n it.nodeOf))
 
-mutual
-  intern : Term -> Interner -> Interned
-  intern (TSlot s) it =
-    case mapGet (KSlot s.slotAtom s.slotCol) it.nodeOf of
-      Found n => InternedAt n it
-      Missing => BadSlotAt s
-  intern (TConst l) it = let (n, it') = fresh (KConst (constTag l) (constText l)) it in InternedAt n it'
-  intern (TParam p t) it = let (n, it') = fresh (KParam p t) it in InternedAt n it'
-  intern (TClaim c f) it = let (n, it') = fresh (KClaim c f) it in InternedAt n it'
-  intern (TOuter s c) it = let (n, it') = fresh (KOuter s c) it in InternedAt n it'
-  intern (TOpaque k) it = let (n, it') = fresh (KOpaque k) it in InternedAt n it'
-  intern (TApp fn args) it =
-    case internAll args it of
-      BadSlotIn s => BadSlotAt s
-      InternedNodes ns it' => let (n, it'') = fresh (KApp fn ns) it' in InternedAt n it''
+-- A slot is interned with its atom; any other term on first sight.
+intern : Term -> Interner -> Interned
+intern (TSlot s) it =
+  case mapGet (TSlot s) it.nodeOf of
+    Found n => InternedAt n it
+    Missing => BadSlotAt s
+intern t it = let (n, it') = fresh t it in InternedAt n it'
 
-  internAll : List Term -> Interner -> InternedAll
-  internAll [] it = InternedNodes [] it
-  internAll (t :: ts) it =
-    case intern t it of
-      BadSlotAt s => BadSlotIn s
-      InternedAt n it' =>
-        case internAll ts it' of
-          BadSlotIn s => BadSlotIn s
-          InternedNodes ns it'' => InternedNodes (n :: ns) it''
+internAll : List Term -> Interner -> InternedAll
+internAll [] it = InternedNodes [] it
+internAll (t :: ts) it =
+  case intern t it of
+    BadSlotAt s => BadSlotIn s
+    InternedAt n it' =>
+      case internAll ts it' of
+        BadSlotIn s => BadSlotIn s
+        InternedNodes ns it'' => InternedNodes (n :: ns) it''
 
 -- The node of a term already interned, without interning anything.
-mutual
-  nodeOfTerm : TotalMap NodeKey Bits32 -> Term -> Lookup Bits32
-  nodeOfTerm m (TSlot s) = mapGet (KSlot s.slotAtom s.slotCol) m
-  nodeOfTerm m (TConst l) = mapGet (KConst (constTag l) (constText l)) m
-  nodeOfTerm m (TParam p t) = mapGet (KParam p t) m
-  nodeOfTerm m (TClaim c f) = mapGet (KClaim c f) m
-  nodeOfTerm m (TOuter s c) = mapGet (KOuter s c) m
-  nodeOfTerm m (TOpaque k) = mapGet (KOpaque k) m
-  nodeOfTerm m (TApp fn args) =
-    case nodesOfTerms m args of
-      Found ns => mapGet (KApp fn ns) m
-      Missing => Missing
-
-  nodesOfTerms : TotalMap NodeKey Bits32 -> List Term -> Lookup (List Bits32)
-  nodesOfTerms _ [] = Found []
-  nodesOfTerms m (t :: ts) =
-    case nodeOfTerm m t of
-      Missing => Missing
-      Found n => mapLookup (n ::) (nodesOfTerms m ts)
+nodeOfTerm : TotalMap Term Bits32 -> Term -> Lookup Bits32
+nodeOfTerm m t = mapGet t m
 
 -- Slots first: atom i's columns are nodes offset_i .. offset_i + arity_i - 1.
 range32 : Bits32 -> Bits32 -> List Bits32
@@ -356,11 +315,11 @@ range32 from count = go (cast count) from
     go (S k) x = x :: go k (x + 1)
 
 internAtoms : List RegionAtom -> (List AtomInfo, Interner)
-internAtoms atoms = go 0 atoms [] (MkInterner 0 emptyMap emptyMap)
+internAtoms atoms = go 0 atoms [] (MkInterner 0 emptyMap)
   where
     addSlots : Bits32 -> List Bits32 -> Interner -> Interner
     addSlots _ [] it = it
-    addSlots a (c :: cs) it = addSlots a cs (snd (fresh (KSlot a c) it))
+    addSlots a (c :: cs) it = addSlots a cs (snd (fresh (TSlot (MkSlot a c)) it))
 
     go : Bits32 -> List RegionAtom -> List AtomInfo -> Interner -> (List AtomInfo, Interner)
     go _ [] acc it = (reverse acc, it)
@@ -406,45 +365,29 @@ rootOf cc n = forestRoot cc.forest n
 labelOf : Cc -> Bits32 -> Bits32
 labelOf cc n = let r = rootOf cc n in mapGetOr r r cc.labelOfRoot
 
-atomInfoAt : List AtomInfo -> Bits32 -> Lookup AtomInfo
-atomInfoAt infos a = indexList (cast a) infos
+sigOf : Cc -> User -> Sig
+sigOf cc (UKey info cols) = SKey info.infoRel cols (map (\c => labelOf cc (info.offset + c)) cols)
 
-sigOf : TotalMap Bits32 NodeKey -> List AtomInfo -> Cc -> User -> Lookup Sig
-sigOf keys _ cc (UApp n) =
-  case mapGet n keys of
-    Found (KApp fn args) => Found (SApp fn (map (labelOf cc) args))
-    _ => Missing
-sigOf _ infos cc (UKey a cols) =
-  case atomInfoAt infos a of
-    Found info => Found (SKey info.infoRel cols (map (\c => labelOf cc (info.offset + c)) cols))
-    Missing => Missing
-
-||| The pairs of nodes two users with one signature make equal.
-congruent : List AtomInfo -> User -> User -> List (Bits32, Bits32)
-congruent _ (UApp a) (UApp b) = [(a, b)]
-congruent infos (UKey a _) (UKey b _) =
-  case (atomInfoAt infos a, atomInfoAt infos b) of
-    (Found ia, Found ib) => map (\c => (ia.offset + c, ib.offset + c)) (range32 0 ia.infoArity)
-    _ => []
-congruent _ _ _ = []
+||| The pairs of nodes two users with one signature make equal: two atoms of one relation, so of one column count.
+congruent : User -> User -> List (Bits32, Bits32)
+congruent (UKey ia _) (UKey ib _) =
+  if ia.atomPos == ib.atomPos then [] else map (\c => (ia.offset + c, ib.offset + c)) (range32 0 ia.infoArity)
 
 ||| Files users under their signatures, collecting the pairs each collision makes equal.
-file : TotalMap Bits32 NodeKey -> List AtomInfo -> List User -> Cc -> (Cc, List (Bits32, Bits32))
-file keys infos us cc0 = go us cc0 []
+file : List User -> Cc -> (Cc, List (Bits32, Bits32))
+file us cc0 = go us cc0 []
   where
     go : List User -> Cc -> List (Bits32, Bits32) -> (Cc, List (Bits32, Bits32))
     go [] cc acc = (cc, acc)
     go (u :: rest) cc acc =
-      case sigOf keys infos cc u of
-        Missing => go rest cc acc
-        Found s =>
-          case mapGet s cc.table of
-            Found other => go rest cc (congruent infos u other ++ acc)
-            Missing => go rest ({ table $= insertMap s u } cc) acc
+      let s = sigOf cc u in
+      case mapGet s cc.table of
+        Found other => go rest cc (congruent u other ++ acc)
+        Missing => go rest ({ table $= insertMap s u } cc) acc
 
 ||| Merges two roots: the surviving class keeps the label with more users, and the losing label's users are filed again.
-merge : TotalMap Bits32 NodeKey -> List AtomInfo -> Bits32 -> Bits32 -> Cc -> (Cc, List (Bits32, Bits32))
-merge keys infos ra rb cc =
+merge : Bits32 -> Bits32 -> Cc -> (Cc, List (Bits32, Bits32))
+merge ra rb cc =
   let la = mapGetOr ra ra cc.labelOfRoot
       lb = mapGetOr rb rb cc.labelOfRoot
       usersA = mapGetOr (the Nat 0, the (List User) []) la cc.usersOf
@@ -460,39 +403,34 @@ merge keys infos ra rb cc =
                      (insertMap newRoot keep (deleteMap ra (deleteMap rb cc.labelOfRoot)))
                      (insertMap keep (keptN + lostN, lostU ++ keptU) (deleteMap lose cc.usersOf))
                      cc.table
-       in file keys infos lostU cc'
+       in file lostU cc'
 
 mutual
   ||| Processes pending equalities. `budget` bounds the merges still possible (each merge removes a class); a merge is
   ||| never needed past it, and the state reached is sound in any case (it holds fewer equalities, never false ones).
-  propagate : TotalMap Bits32 NodeKey -> List AtomInfo -> (budget : Nat) -> List (Bits32, Bits32) -> Cc -> Cc
-  propagate _ _ _ [] cc = cc
-  propagate keys infos budget ((a, b) :: rest) cc =
+  propagate : (budget : Nat) -> List (Bits32, Bits32) -> Cc -> Cc
+  propagate _ [] cc = cc
+  propagate budget ((a, b) :: rest) cc =
     let ra = rootOf cc a
         rb = rootOf cc b
      in if ra == rb
-          then propagate keys infos budget rest cc
-          else mergeWithin keys infos budget ra rb rest cc
+          then propagate budget rest cc
+          else mergeWithin budget ra rb rest cc
 
-  mergeWithin : TotalMap Bits32 NodeKey -> List AtomInfo -> Nat -> Bits32 -> Bits32 -> List (Bits32, Bits32) -> Cc -> Cc
-  mergeWithin _ _ Z _ _ _ cc = cc
-  mergeWithin keys infos (S budget) ra rb rest cc =
-    let (cc', new) = merge keys infos ra rb cc
-     in propagate keys infos budget (rest ++ new) cc'
+  mergeWithin : Nat -> Bits32 -> Bits32 -> List (Bits32, Bits32) -> Cc -> Cc
+  mergeWithin Z _ _ _ cc = cc
+  mergeWithin (S budget) ra rb rest cc =
+    let (cc', new) = merge ra rb cc
+     in propagate budget (new ++ rest) cc'
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- Region facts
 
-||| How a determination rule holds: an immutable application is computed from its arguments (its value is available
-||| once theirs are), and a key of an atom fixes the atom's row (its columns are determined, but read only with the row).
-data RuleKind : Type where
-  ByApplication : RuleKind
-  ByKey : (atom : Bits32) -> RuleKind
-
-||| A determination rule over classes: when every class of `deps` is determined, every class of `yields` is.
+||| A determination rule over classes: a key of atom `ruleAtom` fixes the atom's row, so when every class of `ruleDeps` is
+||| determined, every class of `ruleYields` (the atom's columns) is.
 record Rule where
   constructor MkRule
-  ruleKind : RuleKind
+  ruleAtom : Bits32
   ruleDeps : List Bits32
   ruleYields : List Bits32
 
@@ -500,7 +438,7 @@ record Rule where
 record RegionFacts where
   constructor MkRegionFacts
   region : Region
-  nodeIndex : TotalMap NodeKey Bits32
+  nodeIndex : TotalMap Term Bits32
   atomInfos : List AtomInfo
   closed : Forest
   nodeCount : Bits32
@@ -526,22 +464,21 @@ data BoundsOutcome : Type where
   BoundsOk : TotalMap Bits32 Bound -> BoundsOutcome
   BoundsClash : Constant -> Constant -> BoundsOutcome
 
-boundOfKey : NodeKey -> Bound
-boundOfKey (KConst 0 k) = Const (Canonical k)
-boundOfKey (KConst _ k) = Const (Syntactic k)
-boundOfKey (KParam p t) = Param p t
-boundOfKey (KClaim c f) = Claim c f
-boundOfKey (KOuter r c) = Outer r c
-boundOfKey _ = Free
+boundOfTerm : Term -> Bound
+boundOfTerm (TConst k) = Const k
+boundOfTerm (TParam p t) = Param p t
+boundOfTerm (TClaim c f) = Claim c f
+boundOfTerm (TOuter r c) = Outer r c
+boundOfTerm _ = Free
 
 ||| Each class's binding, from its constant, parameter and outer nodes.
-classBounds : (Bits32 -> Bits32) -> List (Bits32, NodeKey) -> BoundsOutcome
+classBounds : (Bits32 -> Bits32) -> List (Bits32, Term) -> BoundsOutcome
 classBounds root nodes = go nodes emptyMap
   where
-    go : List (Bits32, NodeKey) -> TotalMap Bits32 Bound -> BoundsOutcome
+    go : List (Bits32, Term) -> TotalMap Bits32 Bound -> BoundsOutcome
     go [] acc = BoundsOk acc
     go ((n, k) :: rest) acc =
-      let b = boundOfKey k
+      let b = boundOfTerm k
           r = root n
        in case (b, mapGetOr Free r acc) of
             (Free, _) => go rest acc
@@ -550,19 +487,14 @@ classBounds root nodes = go nodes emptyMap
             (Const (Canonical k), Const (Syntactic _)) => go rest (insertMap r b acc)
             (new, old) => go rest (if boundRank new > boundRank old then insertMap r new acc else acc)
 
-||| The determination rules: an application is determined by its arguments, and an atom's every column by any key.
-rulesOf : (Bits32 -> Bits32) -> List (Bits32, NodeKey) -> List AtomInfo -> List Rule
-rulesOf root nodes infos = appRules nodes ++ concatMap keyRules infos
+||| The determination rules: an atom's every column by any of its keys.
+rulesOf : (Bits32 -> Bits32) -> List AtomInfo -> List Rule
+rulesOf root infos = concatMap keyRules infos
   where
-    appRules : List (Bits32, NodeKey) -> List Rule
-    appRules [] = []
-    appRules ((n, KApp _ args) :: rest) = MkRule ByApplication (distinct (map root args)) [root n] :: appRules rest
-    appRules (_ :: rest) = appRules rest
-
     keyRules : AtomInfo -> List Rule
     keyRules info =
       let cols = distinct (map (\c => root (info.offset + c)) (range32 0 info.infoArity))
-       in map (\k => MkRule (ByKey info.atomPos) (distinct (map (\c => root (info.offset + c)) k)) cols) info.infoKeys
+       in map (\k => MkRule info.atomPos (distinct (map (\c => root (info.offset + c)) k)) cols) info.infoKeys
 
 indexRules : List Rule -> (TotalMap Nat Rule, TotalMap Bits32 (List Nat))
 indexRules rs = go 0 rs emptyMap emptyMap
@@ -592,16 +524,16 @@ internPairs ((l, r) :: rest) it =
             BadPairs s => BadPairs s
             Pairs ps itN => Pairs ((a, b) :: ps) itN
 
-||| Each node's users: an application uses each of its distinct arguments, and a key of an atom each of its columns.
-usersOfNodes : List (Bits32, NodeKey) -> List AtomInfo -> TotalMap Bits32 (Nat, List User)
-usersOfNodes nodes infos = foldl add emptyMap (concatMap appUses nodes ++ concatMap keyUses (zip (range32 0 (cast (length infos))) infos))
-  where
-    appUses : (Bits32, NodeKey) -> List (Bits32, User)
-    appUses (n, KApp _ args) = map (\a => (a, UApp n)) (distinct args)
-    appUses _ = []
+||| Every key of every atom, once.
+keyUsers : List AtomInfo -> List User
+keyUsers infos = concatMap (\info => map (UKey info) info.infoKeys) infos
 
-    keyUses : (Bits32, AtomInfo) -> List (Bits32, User)
-    keyUses (ix, info) = concatMap (\k => map (\c => (info.offset + c, UKey ix k)) k) info.infoKeys
+||| Each node's users: a key of an atom uses each of its distinct columns.
+usersOfNodes : List User -> TotalMap Bits32 (Nat, List User)
+usersOfNodes us = foldl add emptyMap (concatMap keyUses us)
+  where
+    keyUses : User -> List (Bits32, User)
+    keyUses u = map (\c => (u.userAtom.offset + c, u)) (distinct u.keyCols)
 
     add : TotalMap Bits32 (Nat, List User) -> (Bits32, User) -> TotalMap Bits32 (Nat, List User)
     add m (n, u) = let (c, us) = mapGetOr (0, []) n m in insertMap n (S c, u :: us) m
@@ -609,17 +541,16 @@ usersOfNodes nodes infos = foldl add emptyMap (concatMap appUses nodes ++ concat
 ||| Closes interned pairs over the interned region.
 closeInterned : Region -> List AtomInfo -> List (Bits32, Bits32) -> Interner -> Closed
 closeInterned reg infos pairs it =
-  let nodes = mapToList it.keyAt
-      uses = usersOfNodes nodes infos
-      users = concatMap (\(_, (_, us)) => us) (mapToList uses)
-      cc0 = MkCc (newForest it.nextNode) emptyMap uses emptyMap
-      (cc1, congruences) = file it.keyAt infos users cc0
-      cc = propagate it.keyAt infos (cast it.nextNode) (congruences ++ pairs) cc1
+  let nodes = map (\(t, n) => (n, t)) (mapToList it.nodeOf)
+      users = keyUsers infos
+      cc0 = MkCc (newForest it.nextNode) emptyMap (usersOfNodes users) emptyMap
+      (cc1, congruences) = file users cc0
+      cc = propagate (cast it.nextNode) (congruences ++ pairs) cc1
       root = rootOf cc
    in case classBounds root nodes of
         BoundsClash l r => ClosedEmpty l r
         BoundsOk bs =>
-          let (byIx, on) = indexRules (rulesOf root nodes infos)
+          let (byIx, on) = indexRules (rulesOf root infos)
            in ClosedFacts (MkRegionFacts reg it.nodeOf infos cc.forest it.nextNode bs byIx on)
 
 ||| Closes a region (see the module header).
@@ -681,18 +612,14 @@ record DState where
   known : TotalMap Bits32 ()
   waiting : TotalMap Nat Nat
 
-||| Which rules a closure fires: every rule (what the classes determine), or applications alone (what can be computed
-||| from them before any further row is read).
+||| Which rules a closure fires: every atom's keys, or the keys of the given atoms alone.
 data Firing : Type where
   AllRules : Firing
-  ApplicationsOnly : Firing
   KeysOf : TotalMap Bits32 () -> Firing
 
-fires : Firing -> RuleKind -> Bool
+fires : Firing -> Rule -> Bool
 fires AllRules _ = True
-fires _ ByApplication = True
-fires ApplicationsOnly (ByKey _) = False
-fires (KeysOf atoms) (ByKey a) = memberMap a atoms
+fires (KeysOf atoms) r = memberMap r.ruleAtom atoms
 
 mutual
   -- `remaining` bounds the classes not yet known. A pass that learns classes spends one of it, so it never runs out
@@ -725,7 +652,7 @@ mutual
             let s' = { waiting $= insertMap r 0 } s
              in case mapGet r f.rules of
                   Found rule =>
-                    if fires which rule.ruleKind
+                    if fires which rule
                       then let (s'', acc') = learn rule.ruleYields s' acc in fire rs s'' acc'
                       else fire rs s' acc
                   Missing => fire rs s' acc
@@ -740,7 +667,7 @@ data Seed : Type where
 
 closeOverFrom : Seed -> RegionFacts -> Firing -> List ClassId -> ClassSet
 closeOverFrom seedMode f which start =
-  let rules = filter (\(_, r) => fires which r.ruleKind) (mapToList f.rules)
+  let rules = filter (\(_, r) => fires which r) (mapToList f.rules)
       bound = case seedMode of
                 WithBound => boundClasses f
                 GivenOnly => []
@@ -755,21 +682,22 @@ closeOverFrom seedMode f which start =
 closeOver : RegionFacts -> Firing -> List ClassId -> ClassSet
 closeOver = closeOverFrom WithBound
 
-||| Every class the given classes determine, with the bound classes, under the region's keys and applications: the
+||| Every class the given classes determine, with the bound classes, under the region's keys: the
 ||| functional-dependency closure (Beeri and Bernstein's counters, linear in the rules' sizes).
 determined : RegionFacts -> List ClassId -> ClassSet
 determined f start = closeOver f AllRules start
 
-||| Every class the given classes (and, `WithBound`, the bound ones) determine in the join of the atoms `within` alone: applications, and the keys of
-||| those atoms only (a key of an atom outside the join constrains none of its rows). Bounds of sub-joins read it.
+||| Every class the given classes (and, `WithBound`, the bound ones) determine in the join of the atoms `within` alone:
+||| the keys of those atoms only (a key of an atom outside the join constrains none of its rows). Bounds of sub-joins read it.
 determinedWithin : Seed -> RegionFacts -> (within : List AtomId) -> List ClassId -> ClassSet
 determinedWithin seedMode f within start =
   closeOverFrom seedMode f (KeysOf (mapFromList (map (\a => (a.atomIx, ())) within))) start
 
-||| Every class whose value is available from the given classes and the bound ones: closed under applications only, so
-||| a class another atom's key determines counts only once that atom's row is read. An index seek reads it.
+||| Every class whose value is available from the given classes and the bound ones before a further row is read: those
+||| classes alone (a class another atom's key determines counts only once that atom's row is read). An index seek
+||| reads it.
 available : RegionFacts -> List ClassId -> ClassSet
-available f start = closeOver f ApplicationsOnly start
+available f start = classSetFromList (start ++ boundClasses f)
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- Logical.Rel's regions
