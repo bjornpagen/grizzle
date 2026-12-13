@@ -711,8 +711,10 @@ const heldResolved = (race: BorrowRace, idOf: (at: number) => bigint): BorrowRac
 	}
 	const [first, second, ...rest] = race.calls
 	const waiter = defined(second, "the second call of a race held at its greatest pair")
-	const at = Arr.reduce(Arr.range(0, waiter.borrows.length - 1), 0, (most, i) =>
-		idOf(i) > idOf(most) ? i : most
+	const at = Arr.reduce(
+		Array.from({ length: waiter.borrows.length }, (_, i) => i),
+		0,
+		(most, i) => (idOf(i) > idOf(most) ? i : most)
 	)
 	const greatest = defined(waiter.borrows[at], "a pair the waiter borrows")
 	return {
