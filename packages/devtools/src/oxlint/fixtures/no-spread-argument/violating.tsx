@@ -54,6 +54,8 @@ export const reflected = Reflect.apply(join, undefined, parts) // violation
 
 export const called = Function.prototype.call.apply(join, [undefined, ...parts]) // violation
 
+export const forwarded = (f: (...given: Array<string>) => string): string => f.apply(undefined, parts) // violation
+
 export const built = new Chunk(...lines) // violation
 
 export const constructed = Reflect.construct(Chunk, lines) // violation

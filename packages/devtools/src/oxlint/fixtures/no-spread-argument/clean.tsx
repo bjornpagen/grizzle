@@ -48,6 +48,11 @@ export const applied = join.apply(undefined, ["a", "b"])
 
 export const reflected = Reflect.apply(join, undefined, ["a", "b"])
 
+/** An object's own method named `apply`, whose second argument is a value, not a list of arguments. */
+const steps = { apply: (run: ReadonlyArray<string>, first: number): number => run.length + first }
+
+export const stepped = steps.apply(lines, Math.max(0, 1))
+
 out.push(...["a", "b"])
 
 out.push(...LETTERS)

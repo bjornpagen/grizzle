@@ -280,9 +280,67 @@ const applyListOf = (context: Context, call: NodeOf<"CallExpression">): Option.O
 	}
 	return callee.property.type === "Identifier" &&
 		callee.property.name === "apply" &&
-		written.length === 2
+		written.length === 2 &&
+		isFunctionValue(context, callee.object)
 		? at(1)
 		: Option.none()
+}
+
+/**
+ * Whether an expression is a function by what the file proves, so `.apply` on it is Function.prototype.apply: a
+ * function or arrow written there; a name scope analysis finds declaring one (a function declaration, or a binding
+ * whose written type is a function type or whose value is a function or arrow); or the `call` or `apply` of such a
+ * function or of the global `Function.prototype` (`Function.prototype.call.apply`). An import, a parameter without a
+ * written function type, or an object's member is a function only by its type, which this rule cannot read, so a call
+ * of its `apply` is not judged here: an object's own method named `apply` (`steps.apply(run, first)`) spreads nothing.
+ */
+const isFunctionValue = (context: Context, node: AnyNode): boolean => {
+	const value = bare(node)
+	if (value.type === "FunctionExpression" || value.type === "ArrowFunctionExpression") {
+		return true
+	}
+	if (value.type === "MemberExpression") {
+		return (
+			!value.computed &&
+			value.property.type === "Identifier" &&
+			(value.property.name === "call" || value.property.name === "apply") &&
+			(isFunctionPrototype(context, value.object) || isFunctionValue(context, value.object))
+		)
+	}
+	return (
+		value.type === "Identifier" &&
+		Option.exists(resolve(context, value), (variable) =>
+			Arr.every(
+				variable.defs,
+				(definition) =>
+					definition.type === "FunctionName" ||
+					((definition.type === "Variable" || definition.type === "Parameter") &&
+						(Option.exists(
+							writtenTypeOf(definition.name),
+							(type) => type.type === "TSFunctionType"
+						) ||
+							(definition.type === "Variable" &&
+								definition.node.type === "VariableDeclarator" &&
+								definition.node.init !== null &&
+								(bare(definition.node.init).type === "ArrowFunctionExpression" ||
+									bare(definition.node.init).type === "FunctionExpression"))))
+			)
+		)
+	)
+}
+
+/** `Function.prototype`, named where no binding of the file shadows `Function`. */
+const isFunctionPrototype = (context: Context, node: AnyNode): boolean => {
+	const value = bare(node)
+	return (
+		value.type === "MemberExpression" &&
+		!value.computed &&
+		value.object.type === "Identifier" &&
+		value.object.name === "Function" &&
+		context.sourceCode.isGlobalReference(value.object) &&
+		value.property.type === "Identifier" &&
+		value.property.name === "prototype"
+	)
 }
 
 /**
