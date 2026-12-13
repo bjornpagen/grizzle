@@ -7,7 +7,7 @@
  *   would be (engine load/ingest.ts bindDocument): a document its binding refuses (a same-key conflict among its facts,
  *   a value its types refuse, parameters it does not declare) is refused at its ordinal before any SQL, as a call of it
  *   would be.
- * - Cut. The documents before the least host-refused one are cut into applies by bytes (size.ts `cut`), each the longest
+ * - Cut. The documents bound and not refused are cut into applies by bytes (size.ts `cut`), each the longest
  *   run the login's SLA carries at the pace the session's last apply measured; an apply ends early where the server's
  *   cut finds two of its documents writing one key of a mutable or upkeep unit (ApplyOutcome `ended`), the rest the
  *   next apply's.
@@ -19,17 +19,31 @@
  *   `closing` (COMMIT), or, where a guard or check answered a document, `refusedClosing` (COMMIT of the documents
  *   before it). The apply runs as the installation's owner logged in as itself (openLoad), the mark's setting local to
  *   its transaction.
- * - Outcome. Every document applied; or the least document refused, by the host or by a guard or check, every
- *   document before it stored and none after it. A set check's refusal is decided by the document's own call, a
- *   transaction of its own after the documents before it committed (calledRefusal), its first refused statement
- *   classified as the served call's.
+ * - Outcome. Each document's verdict (LoadOutcome): stored; refused, by the host or by a guard or check; or skipped,
+ *   where it writes a key of a mutable or upkeep unit a document refused before it writes (loop.ts), as the per-call
+ *   loader leaves a refused unit's later documents. A refusal ends no load: the apply that refused a document commits
+ *   the documents of it before it, and the documents after it are the next apply's. A set check's refusal is decided
+ *   by the document's own call, a transaction of its own after the documents before it committed (calledRefusal), its
+ *   first refused statement classified as the served call's. Each apply is reported (LoadApplyReport): its documents,
+ *   how it ended, and its phases' milliseconds.
  * - Failure. A statement the server refuses inside an apply (a native constraint the guards did not hold, a lock, a
  *   timeout) fails the apply whole (LoadFailed), its transaction rolled back; a session lost mid-apply fails it
- *   (LoadLost), a COMMIT in flight's fate unknown. Either way no document of that apply is reported stored.
+ *   (LoadLost), a COMMIT in flight's fate unknown. Either way no document of that apply is reported stored, and the
+ *   failure carries the outcome answered before it (`answered`).
  *
  * @module
  */
-import { Array as Arr, Brand, Clock, Data, Effect, Ref, Result, type Scope, String as Str } from "effect"
+import {
+	Array as Arr,
+	Brand,
+	Clock,
+	Data,
+	Effect,
+	Ref,
+	Result,
+	type Scope,
+	String as Str
+} from "effect"
 import { installedEntry, type WriteEntry } from "#adapter/apply/entry.ts"
 import { readBacks } from "#adapter/apply/readback.ts"
 import {
@@ -42,21 +56,7 @@ import {
 	witnessContext,
 	wireTransport
 } from "#adapter/apply/run.ts"
-import { type ApplyError } from "#adapter/errors/execution.ts"
-import { paramCodecs } from "#adapter/reader/relations.ts"
-import { readParams } from "#adapter/reader/params.ts"
-import { toResult } from "#adapter/engine.ts"
-import {
-	type FactsOf,
-	type IngestStart,
-	type LoadBindRefusal,
-	type LoadForm,
-	loadForm
-} from "#adapter/load/bind.ts"
-import { type IngestExit, type IngestPool, ingestPool } from "#adapter/load/ingest-pool.ts"
-import { loadLoop } from "#adapter/load/loop.ts"
-import { servedWitness } from "#adapter/witness/index.ts"
-import { type KeyLaws, noLevelAbove } from "#adapter/witness/keylaw.ts"
+import type { MigrationConnection } from "#adapter/connection/config.ts"
 import {
 	attestedFacts,
 	type Claims,
@@ -65,6 +65,8 @@ import {
 	noExpiry,
 	noFacts
 } from "#adapter/db/claims.ts"
+import { toResult } from "#adapter/engine.ts"
+import { type ApplyError } from "#adapter/errors/execution.ts"
 import {
 	type AttestationRefused,
 	CallInputRefused,
@@ -74,10 +76,15 @@ import {
 	type ServerError,
 	stageBound
 } from "#adapter/errors/failures.ts"
-import { connectMigration } from "#adapter/migrate/session.ts"
-import { installedRoleOf } from "#adapter/served/load.ts"
-import type { ConnectRefused, MigrateError } from "#adapter/migrate/errors.ts"
-import type { MigrationConnection } from "#adapter/connection/config.ts"
+import {
+	type FactsOf,
+	type IngestStart,
+	type LoadBindRefusal,
+	type LoadForm,
+	loadForm
+} from "#adapter/load/bind.ts"
+import { type IngestExit, type IngestPool, ingestPool } from "#adapter/load/ingest-pool.ts"
+import { loadLoop, type Verdict } from "#adapter/load/loop.ts"
 import {
 	applyBytes,
 	type ApplyBudget,
@@ -88,6 +95,11 @@ import {
 	paceOf,
 	unmeasured
 } from "#adapter/load/size.ts"
+import type { ConnectRefused, MigrateError } from "#adapter/migrate/errors.ts"
+import { connectMigration } from "#adapter/migrate/session.ts"
+import { readParams } from "#adapter/reader/params.ts"
+import { paramCodecs } from "#adapter/reader/relations.ts"
+import { installedRoleOf } from "#adapter/served/load.ts"
 import {
 	copyStatement,
 	enterOf,
@@ -107,10 +119,14 @@ import {
 	sessionSecret,
 	type WireQuery
 } from "#adapter/wire/session.ts"
+import { servedWitness } from "#adapter/witness/index.ts"
+import { type KeyLaws, noLevelAbove } from "#adapter/witness/keylaw.ts"
+import type { OutputRows } from "#compiler/plan/common.ts"
 import {
 	type ApplyStep,
 	type BoundDocument,
 	closing,
+	type CutKey,
 	copyStages,
 	type DocOrdinal,
 	docOrdinal,
@@ -129,10 +145,7 @@ import {
 	type ServedLoadStatement,
 	writing
 } from "#compiler/plan/load.ts"
-import {
-	C,
-	emitCatalog
-} from "#compiler/plan/migrate.ts"
+import { C, emitCatalog } from "#compiler/plan/migrate.ts"
 import {
 	defect,
 	defined,
@@ -144,7 +157,6 @@ import {
 	sqlstates,
 	textParam
 } from "#compiler/plan/runtime.ts"
-import type { OutputRows } from "#compiler/plan/common.ts"
 
 /**
  * The installation's owner's session a load runs on (`openLoad`): the migration identity's own connection, logged in as
@@ -193,7 +205,10 @@ type HeldPool =
 
 /** What tells two starts of a pool apart: the load file's fingerprint and member, the contexts, the facts module. */
 const startKey = (start: IngestStart): string =>
-	Arr.join([start.load.fingerprint, start.load.member, Arr.join(start.present, ","), start.facts], "\n")
+	Arr.join(
+		[start.load.fingerprint, start.load.member, Arr.join(start.present, ","), start.facts],
+		"\n"
+	)
 
 /**
  * The machine a load's ingest runs on, its caller's to state (cli/machine.ts loadMachine reads it, as the command line
@@ -213,48 +228,49 @@ const loadSession = Brand.nominal<LoadSession>()
 const states = new WeakMap<LoadSession, LoadState>()
 
 /** The state of a LoadSession `openLoad` opened. */
-const stateOf = (handle: LoadSession): LoadState => defined(states.get(handle), "a LoadSession openLoad opened")
+const stateOf = (handle: LoadSession): LoadState =>
+	defined(states.get(handle), "a LoadSession openLoad opened")
 
 /**
  * Why a load stopped with an apply in flight: `failed`, the server refused a statement of it (`step`, the pass step it
  * was, and its refusal), the apply's transaction rolled back; `lost`, the session failed with the apply in flight, a
- * COMMIT it carried committed or not. Documents of earlier applies are stored (`applied`, how many).
+ * COMMIT it carried committed or not. `answered`, what the load answered before the apply (LoadOutcome).
  */
 export class LoadFailed extends Data.TaggedError("LoadFailed")<{
-	readonly applied: number
+	readonly answered: LoadOutcome
 	readonly step: Sent["step"]
 	readonly error: ServerError
 }> {
 	override get message(): string {
-		return `a load's apply failed at its ${this.step} (${this.error.message}): it rolled back, and the ${this.applied} documents before it are stored`
+		return `a load's apply failed at its ${this.step} (${this.error.message}): it rolled back, and the ${this.answered.verdicts.length} documents before it are answered`
 	}
 }
 
 /**
  * A load file compiled under another snapshot than its installation is at: the apply's admission (ServedLoad `admit`)
- * refused it before anything of it ran. Documents of earlier applies are stored (`applied`, how many).
+ * refused it before anything of it ran. `answered`, what the load answered before the apply (LoadOutcome).
  */
 export class LoadStale extends Data.TaggedError("LoadStale")<{
-	readonly applied: number
+	readonly answered: LoadOutcome
 	readonly error: ServerError
 }> {
 	override get message(): string {
-		return `a load file compiled under another snapshot than its installation is at (${this.error.message}): run grizzle generate, then load again; the ${this.applied} documents before it are stored`
+		return `a load file compiled under another snapshot than its installation is at (${this.error.message}): run grizzle generate, then load again; the ${this.answered.verdicts.length} documents before it are answered`
 	}
 }
 
 /**
  * A child process of the load's ingest pool ended while it bound documents (ingest-pool.ts IngestDied: its exit code, or
  * the signal that ended it, an out-of-memory kill among them): the load ends at once, no child replaced and no run
- * retried. Documents of earlier applies are stored (`applied`, how many, the first document the load had yet to store).
+ * retried. `answered`, what the load answered before the first document it had yet to answer (LoadOutcome).
  */
 export class LoadIngestDied extends Data.TaggedError("LoadIngestDied")<{
-	readonly applied: number
+	readonly answered: LoadOutcome
 	readonly exit: IngestExit
 }> {
 	override get message(): string {
 		const how = this.exit.kind === "code" ? `with code ${this.exit.code}` : `by ${this.exit.signal}`
-		return `a child process of the load's ingest ended ${how} while it bound documents: the load stopped, and the ${this.applied} documents before them are stored`
+		return `a child process of the load's ingest ended ${how} while it bound documents: the load stopped, and the ${this.answered.verdicts.length} documents before them are answered`
 	}
 }
 
@@ -315,38 +331,85 @@ const statementName = (query: WireQuery): string => {
 export const refusedStatement = (
 	sent: Sent,
 	error: ServerError,
-	applied: number
+	answered: LoadOutcome
 ): LoadFailed | LoadStale | LoadDefect =>
 	Arr.contains(brokenInvariants, error.sqlstate)
 		? new LoadDefect({
-				reason: { kind: "broken", step: sent.step, statement: statementName(sent.query), sqlstate: error.sqlstate }
+				reason: {
+					kind: "broken",
+					step: sent.step,
+					statement: statementName(sent.query),
+					sqlstate: error.sqlstate
+				}
 			})
 		: sent.step === "admit"
-			? new LoadStale({ applied, error })
-			: new LoadFailed({ applied, step: sent.step, error })
+			? new LoadStale({ answered, error })
+			: new LoadFailed({ answered, step: sent.step, error })
 
 /** The load's session failed with an apply in flight (LoadFailed's doc). */
 export class LoadLost extends Data.TaggedError("LoadLost")<{
-	readonly applied: number
+	readonly answered: LoadOutcome
 	readonly committing: boolean
 }> {
 	override get message(): string {
 		return this.committing
-			? `a load's session was lost while its apply's COMMIT was in flight: the ${this.applied} documents before it are stored, and whether it committed is unknown`
-			: `a load's session was lost mid-apply: it rolled back, and the ${this.applied} documents before it are stored`
+			? `a load's session was lost while its apply's COMMIT was in flight: the ${this.answered.verdicts.length} documents before it are answered, and whether it committed is unknown`
+			: `a load's session was lost mid-apply: it rolled back, and the ${this.answered.verdicts.length} documents before it are answered`
 	}
 }
 
 /**
- * What a load did: `applied`, every document stored (`documents`, how many); or `refused`, its least document refused
- * (`document`, its index), every document before it stored and none from it on, `refusal` the very error a served
- * call of it fails with (apply/run.ts ApplyError): its binding's refusal of its input or its facts' same-key conflict, or
- * the server's refusal of its own call, replayed inside the apply and classified by the served path's classifier.
+ * What a load answers of one document (loop.ts Verdict): stored; refused, `refusal` the very error a served call of it
+ * fails with (apply/run.ts ApplyError), its binding's refusal of its input or its facts' same-key conflict, or the
+ * server's refusal of its own call, replayed and classified by the served path's classifier; or skipped, never applied,
+ * because it writes a key of a mutable or upkeep unit that a document refused before it writes (`by`, that document), as
+ * the per-call loader leaves a refused unit's later documents.
  */
-export type LoadOutcome =
-	| { readonly kind: "applied"; readonly documents: number }
-	| { readonly kind: "refused"; readonly document: DocOrdinal; readonly refusal: ApplyError }
+export type LoadVerdict =
+	| { readonly kind: "stored" }
+	| { readonly kind: "refused"; readonly refusal: ApplyError }
+	| { readonly kind: "skipped"; readonly by: DocOrdinal }
 
+/**
+ * How one apply ended: its run held the input's last document (`input`); the server's cut ended it before `at`, the
+ * next apply's first (`cut`); its bytes cut it (`sized`); or it refused `at`, the documents of it before `at` stored
+ * (`refused`).
+ */
+export type LoadApplyEnd =
+	| { readonly kind: "input" }
+	| { readonly kind: "cut"; readonly at: DocOrdinal }
+	| { readonly kind: "sized" }
+	| { readonly kind: "refused"; readonly at: DocOrdinal }
+
+/**
+ * One apply of a load: its first document, how many documents its run held, how it ended, and its milliseconds: binding
+ * its documents on the ingest pool since the apply before it (`bind`), its opening, its writing, its COMMIT (the
+ * prefix's, where it refused one) and, where it refused one, that document's own call replayed (`replay`).
+ */
+export interface LoadApplyReport {
+	readonly first: DocOrdinal
+	readonly documents: number
+	readonly end: LoadApplyEnd
+	readonly millis: {
+		readonly bind: number
+		readonly opening: number
+		readonly writing: number
+		readonly commit: number
+		readonly replay: number
+	}
+}
+
+/**
+ * What a load did: every document's verdict, in order (`verdicts`), and each apply it ran (`applies`). A refusal ends no
+ * load: the documents after it are applied, but those writing a refused document's unit skipped.
+ */
+export interface LoadOutcome {
+	readonly verdicts: ReadonlyArray<LoadVerdict>
+	readonly applies: ReadonlyArray<LoadApplyReport>
+}
+
+/** What a load answered before its first document: nothing, the outcome a failure before any apply reports. */
+const noneAnswered: LoadOutcome = { verdicts: [], applies: [] }
 
 /** The server's max_locks_per_transaction, read once at a load session's open. */
 const maxLocksRead = emitCatalog(
@@ -413,7 +476,7 @@ const flight = (session: Session, queries: ReadonlyArray<WireQuery>): Effect.Eff
 const flightRows = (
 	sent: ReadonlyArray<Sent>,
 	answered: Answered,
-	applied: number
+	outcome: LoadOutcome
 ): Effect.Effect<ReadonlyArray<OutputRows>, LoadFailed | LoadStale | LoadLost | LoadDefect> => {
 	const rows: Array<OutputRows> = []
 	for (const [index, s] of sent.entries()) {
@@ -423,13 +486,16 @@ const flightRows = (
 				rows.push(answer.outcome.rows)
 				break
 			case "refused":
-				return Effect.fail(refusedStatement(s, answer.error, applied))
+				return Effect.fail(refusedStatement(s, answer.error, outcome))
 			case "terminated":
 			case "failed":
 			case "unreadable":
 			case "encoding":
 				return Effect.fail(
-					new LoadLost({ applied, committing: Arr.some(sent, (q) => q.step === "commit") })
+					new LoadLost({
+						answered: outcome,
+						committing: Arr.some(sent, (q) => q.step === "commit")
+					})
 				)
 		}
 	}
@@ -452,7 +518,9 @@ const refusalsOf = (answers: Answers, rows: OutputRows): ReadonlyArray<AnsweredR
 	Arr.map(rows, (row): AnsweredRefusal => {
 		const columns = refusalColumns[answers]
 		if (row.length !== columns.length) {
-			return defect(`a load's ${answers} check answered ${row.length} columns, not ${columns.length}`)
+			return defect(
+				`a load's ${answers} check answered ${row.length} columns, not ${columns.length}`
+			)
 		}
 		const cell = (at: number): string => defined(row[at], "a refusal's cell")
 		switch (answers) {
@@ -535,7 +603,7 @@ const sentOf =
 						query: preparedStatement(load.claims, [claims.settings, claims.arrays]),
 						step: step.kind,
 						read: unread
-					},
+					}
 				]
 			case "copy": {
 				const copy = copies.get(step.stage.texts.copy)
@@ -552,11 +620,17 @@ const sentOf =
 			case "rollback":
 				return [oneShot(load.rollback)]
 			case "call":
-				return defect("a load's call of its refused document is sent by calledRefusal, never as a step")
+				return defect(
+					"a load's call of its refused document is sent by calledRefusal, never as a step"
+				)
 			case "truncate":
 				return [
 					{
-						query: sessionStatement(form.truncate.text, [textParam(String(step.from))], form.truncate.tables),
+						query: sessionStatement(
+							form.truncate.text,
+							[textParam(String(step.from))],
+							form.truncate.tables
+						),
 						step: step.kind,
 						read: unread
 					}
@@ -602,7 +676,11 @@ const tablesOf = (form: ServedLoadForm): ReadonlyArray<SessionTable> =>
 	)
 
 /** Under an installation that pins plan advice, the statement setting the form's advice as the transaction's. */
-const adviseOf = (load: ServedLoad, form: ServedLoadForm, step: Sent["step"]): ReadonlyArray<Sent> => {
+const adviseOf = (
+	load: ServedLoad,
+	form: ServedLoadForm,
+	step: Sent["step"]
+): ReadonlyArray<Sent> => {
 	switch (load.advise.kind) {
 		case "absent":
 			return []
@@ -643,7 +721,7 @@ const beginQuery = (tables: ReadonlyArray<SessionTable>): WireQuery => ({
 const runFlight = (
 	session: Session,
 	sent: ReadonlyArray<Sent>,
-	applied: number,
+	outcome: LoadOutcome,
 	ended: () => void
 ): Effect.Effect<
 	{
@@ -653,55 +731,60 @@ const runFlight = (
 	},
 	LoadFailed | LoadStale | LoadLost | LoadDefect
 > =>
-	Effect.flatMap(flight(session, Arr.map(sent, (s) => s.query)), (answered) =>
-		flightRows(sent, answered, applied).pipe(
-			Effect.tapError((failure) =>
-				failure._tag !== "LoadLost"
-					? Effect.map(flight(session, [rollbackQuery]), (rolledBack) => {
-							if (rolledBack.answers[0]?._tag === "result") {
-								ended()
-							}
-						})
-					: Effect.void
-			),
-			Effect.map((rows) => {
-				if (Arr.some(sent, (q) => q.step === "commit")) {
-					ended()
-				}
-				let cutAt: DocOrdinal | undefined
-				let secret: SessionSecret | undefined
-				const refusals: Array<AnsweredRefusal> = []
-				for (const [index, s] of sent.entries()) {
-					if (s.read.kind === "none") {
-						continue
+	Effect.flatMap(
+		flight(
+			session,
+			Arr.map(sent, (s) => s.query)
+		),
+		(answered) =>
+			flightRows(sent, answered, outcome).pipe(
+				Effect.tapError((failure) =>
+					failure._tag !== "LoadLost"
+						? Effect.map(flight(session, [rollbackQuery]), (rolledBack) => {
+								if (rolledBack.answers[0]?._tag === "result") {
+									ended()
+								}
+							})
+						: Effect.void
+				),
+				Effect.map((rows) => {
+					if (Arr.some(sent, (q) => q.step === "commit")) {
+						ended()
 					}
-					const answer = defined(rows[index], "each query's rows")
-					if (s.read.kind === "secret") {
-						const [row, ...more] = answer
-						const text = row?.[0]
-						secret =
-							row?.length === 1 && more.length === 0 && text !== undefined && text !== ""
-								? sessionSecret(text)
-								: defect(`a load's seal answered ${answer.length} rows, not its secret`)
-						continue
-					}
-					if (s.read.kind === "cut") {
-						for (const row of answer) {
-							if (row.length !== 1) {
-								return defect(`a load's cut answered ${row.length} columns, not one`)
-							}
-							const at = documentOf(row[0])
-							cutAt = cutAt === undefined || at < cutAt ? at : cutAt
+					let cutAt: DocOrdinal | undefined
+					let secret: SessionSecret | undefined
+					const refusals: Array<AnsweredRefusal> = []
+					for (const [index, s] of sent.entries()) {
+						if (s.read.kind === "none") {
+							continue
 						}
-					} else {
-						for (const refusal of refusalsOf(s.read.answers, answer)) {
-							refusals.push(refusal)
+						const answer = defined(rows[index], "each query's rows")
+						if (s.read.kind === "secret") {
+							const [row, ...more] = answer
+							const text = row?.[0]
+							secret =
+								row?.length === 1 && more.length === 0 && text !== undefined && text !== ""
+									? sessionSecret(text)
+									: defect(`a load's seal answered ${answer.length} rows, not its secret`)
+							continue
+						}
+						if (s.read.kind === "cut") {
+							for (const row of answer) {
+								if (row.length !== 1) {
+									return defect(`a load's cut answered ${row.length} columns, not one`)
+								}
+								const at = documentOf(row[0])
+								cutAt = cutAt === undefined || at < cutAt ? at : cutAt
+							}
+						} else {
+							for (const refusal of refusalsOf(s.read.answers, answer)) {
+								refusals.push(refusal)
+							}
 						}
 					}
-				}
-				return { cut: cutAt, refused: leastRefusals(refusals), secret }
-			})
-		)
+					return { cut: cutAt, refused: leastRefusals(refusals), secret }
+				})
+			)
 	)
 
 /** What one apply did (engine load/types.ts ApplyOutcome), its refusal classified, its bytes and time measured. */
@@ -720,7 +803,7 @@ const applyBatch = (
 	held: Claims,
 	replay: Replay,
 	batch: Arr.NonEmptyReadonlyArray<BoundDocument>,
-	applied: number
+	outcomeTo: (at: DocOrdinal) => LoadOutcome
 ): Effect.Effect<Measured, LoadFailed | LoadStale | LoadLost | LoadDefect | InputTooLarge> => {
 	const claims = held.entered
 	/** Whether the apply's transaction ended as the server answered it, COMMIT or ROLLBACK: else the session is destroyed
@@ -745,20 +828,28 @@ const applyBatch = (
 		/** The COPY of each stage the batch has rows for (copyStages), by its COPY's text; a stage of none is copied into by none,
 		 * its table, which a statement names, made by its session as every session table is (wire/session.ts `ahead`). */
 		const copies = new Map(
-			Arr.map(steps, (step): readonly [EmittedText, WireQuery] => [step.stage.copy, copyStatement(step)])
+			Arr.map(steps, (step): readonly [EmittedText, WireQuery] => [
+				step.stage.copy,
+				copyStatement(step)
+			])
 		)
 		const send = sentOf(load, form, claims, copies)
 		const first = batch[0].document
-		const past = first + batch.length
+		/** What the load answered before the apply, which a failure of it reports. */
+		const applied = outcomeTo(first)
+		const ordinals = new Set(Arr.map(batch, (d) => d.document))
 		/** A document an answer names, held to the batch: an answer naming another is a defect of its statement. */
 		const within = (at: DocOrdinal, what: string): DocOrdinal =>
-			at >= first && at < past
+			ordinals.has(at)
 				? at
-				: defect(`a load's ${what} answered the document ${at}, outside its apply's ${first} to ${past - 1}`)
+				: defect(`a load's ${what} answered the document ${at}, no document of its apply`)
 		const started = yield* Clock.currentTimeNanos
 		const opened = yield* runFlight(session, Arr.flatMap(opening(form), send), applied, ended)
+		const openedAt = yield* Clock.currentTimeNanos
 		if (opened.cut !== undefined && opened.cut <= first) {
-			return defect(`a load's cut answered the apply's first document ${opened.cut}, which no earlier document precedes`)
+			return defect(
+				`a load's cut answered the apply's first document ${opened.cut}, which no earlier document precedes`
+			)
 		}
 		/**
 		 * The cut deletes, server-side, every stage's rows of the documents from the one it answers on (ServedLoadForm
@@ -766,37 +857,61 @@ const applyBatch = (
 		 * before; else the writes run over what the stages hold, the cut's documents gone already.
 		 */
 		const guard = opened.refused?.[0]
-		if (guard !== undefined && opened.cut !== undefined && within(guard.document, "guard") >= opened.cut) {
-			return defect(`a load's guard answered ${guard.document}, at or past its cut ${opened.cut}, whose rows the cut deleted`)
+		if (
+			guard !== undefined &&
+			opened.cut !== undefined &&
+			within(guard.document, "guard") >= opened.cut
+		) {
+			return defect(
+				`a load's guard answered ${guard.document}, at or past its cut ${opened.cut}, whose rows the cut deleted`
+			)
 		}
 		const guarded =
 			opened.refused !== undefined && guard !== undefined
-				? { kind: "refused" as const, at: within(guard.document, "guard"), refusals: opened.refused }
+				? {
+						kind: "refused" as const,
+						at: within(guard.document, "guard"),
+						refusals: opened.refused
+					}
 				: opened.cut !== undefined
 					? { kind: "ended" as const, at: within(opened.cut, "cut") }
 					: { kind: "all" as const }
 		const wrote = yield* runFlight(
 			session,
 			Arr.flatMap(
-				writing(form, guarded.kind === "refused" ? { kind: "before", refused: guarded.at } : { kind: "all" }),
+				writing(
+					form,
+					guarded.kind === "refused" ? { kind: "before", refused: guarded.at } : { kind: "all" }
+				),
 				send
 			),
 			applied,
 			ended
 		)
+		const wroteAt = yield* Clock.currentTimeNanos
 		const checked = wrote.refused
 		if (checked !== undefined) {
 			within(checked[0].document, "check")
 		}
-		const closingSteps = Arr.flatMap(closing<ServedLoadStage, ServedCheck, Statements, ServedLoadStatement, ServedCheck>(), send)
+		const closingSteps = Arr.flatMap(
+			closing<ServedLoadStage, ServedCheck, Statements, ServedLoadStatement, ServedCheck>(),
+			send
+		)
 		/** The least document a set check refused (a check of the writes, else a guard), whose own call decides its refusal. */
 		const refused = checked?.[0].document ?? (guarded.kind === "refused" ? guarded.at : undefined)
 		if (refused === undefined) {
 			yield* runFlight(session, closingSteps, applied, ended)
 			const done = yield* Clock.currentTimeNanos
 			return {
-				end: guarded.kind === "ended" ? { kind: "ended", applied: guarded.at } : { kind: "applied" },
-				nanos: done - started
+				end:
+					guarded.kind === "ended" ? { kind: "ended", applied: guarded.at } : { kind: "applied" },
+				nanos: done - started,
+				phases: {
+					opening: openedAt - started,
+					writing: wroteAt - openedAt,
+					commit: done - wroteAt,
+					replay: 0n
+				}
 			} satisfies Measured
 		}
 		/** The documents before the refused one written and committed (load/apply.ts prefix, or, where a guard refused it
@@ -804,7 +919,13 @@ const applyBatch = (
 		 * transaction of its own. */
 		const stored =
 			checked === undefined
-				? refusedClosing<ServedLoadStage, ServedCheck, Statements, ServedLoadStatement, ServedCheck>(refused)
+				? refusedClosing<
+						ServedLoadStage,
+						ServedCheck,
+						Statements,
+						ServedLoadStatement,
+						ServedCheck
+					>(refused)
 				: prefix(form, refused)
 		yield* runFlight(
 			session,
@@ -815,9 +936,22 @@ const applyBatch = (
 			applied,
 			ended
 		)
-		const refusal = yield* calledRefusal(replay, held, session, refused, { began, ended })
+		const committed = yield* Clock.currentTimeNanos
+		const refusal = yield* calledRefusal(replay, held, session, refused, outcomeTo(refused), {
+			began,
+			ended
+		})
 		const done = yield* Clock.currentTimeNanos
-		return { end: { kind: "refused", document: refused, refusal }, nanos: done - started } satisfies Measured
+		return {
+			end: { kind: "refused", document: refused, refusal },
+			nanos: committed - started,
+			phases: {
+				opening: openedAt - started,
+				writing: wroteAt - openedAt,
+				commit: committed - wroteAt,
+				replay: done - committed
+			}
+		} satisfies Measured
 	}).pipe(
 		Effect.onExit(() =>
 			Effect.sync(() => {
@@ -859,19 +993,20 @@ const calledRefusal = (
 	held: Claims,
 	session: Session,
 	document: DocOrdinal,
+	applied: LoadOutcome,
 	transaction: { readonly began: () => void; readonly ended: () => void }
 ): Effect.Effect<ApplyError, LoadFailed | LoadStale | LoadLost | LoadDefect> =>
 	Effect.gen(function* () {
 		const { loaded, entry } = replay
 		const { load, form } = loaded
 		const call = load.call
-		/** Every document before this one is stored: its apply committed them before its call began. */
-		const applied = document
 		const input = replay.factsOf(defined(replay.documents[document], "the refused document"))
 		const read = readParams(load.member, form.write.params, input.params)
 		const members = toResult(memberFactsOf(input.facts, form.members))
 		if (Result.isFailure(read) || Result.isFailure(members)) {
-			return defect(`a load's document ${document}, which its binding admitted, refused as a call's input`)
+			return defect(
+				`a load's document ${document}, which its binding admitted, refused as a call's input`
+			)
 		}
 		const inputs = yield* encodedInputs(
 			entry,
@@ -879,7 +1014,9 @@ const calledRefusal = (
 			wireTransport
 		).pipe(
 			Effect.catch((failure) =>
-				Effect.die(`a load's document ${document}, which its binding admitted, refused as a call's: ${failure.message}`)
+				Effect.die(
+					`a load's document ${document}, which its binding admitted, refused as a call's: ${failure.message}`
+				)
 			)
 		)
 		if (inputs.kind === "rejected") {
@@ -890,7 +1027,11 @@ const calledRefusal = (
 			session,
 			[
 				{ query: beginQuery([]), step: "call", read: unread },
-				{ query: preparedStatement(call.enter, [textParam(replay.installed.login)]), step: "call", read: unread },
+				{
+					query: preparedStatement(call.enter, [textParam(replay.installed.login)]),
+					step: "call",
+					read: unread
+				},
 				{ query: oneShotStatement(call.prologue.seal, []), step: "call", read: { kind: "secret" } }
 			],
 			applied,
@@ -898,7 +1039,12 @@ const calledRefusal = (
 		)
 		const secret = defined(opened.secret, "the seal's secret, which its flight reads")
 		const frame = writeFrame(
-			prologueOf(call.prologue, replay.installed.world, { text: held.text, entered: held.entered }, load.fingerprint),
+			prologueOf(
+				call.prologue,
+				replay.installed.world,
+				{ text: held.text, entered: held.entered },
+				load.fingerprint
+			),
 			writeImmediate(loaded.write.immediate),
 			form.write.advice[inputs.transport]
 		)
@@ -910,7 +1056,10 @@ const calledRefusal = (
 		 * COMMIT fires it (PostgreSQL 19, trigger.c AfterTriggerFireDeferred, AfterTriggerSetState): each refused as the
 		 * served call's COMMIT is.
 		 */
-		const ending: ReadonlyArray<WireQuery> = [...immediateQueries(frame.immediate), oneShotStatement(call.immediate, [])]
+		const ending: ReadonlyArray<WireQuery> = [
+			...immediateQueries(frame.immediate),
+			oneShotStatement(call.immediate, [])
+		]
 		const queries: ReadonlyArray<WireQuery> = [
 			preparedStatement(call.prologue.fence, []),
 			enterOf(secret, frame),
@@ -919,14 +1068,15 @@ const calledRefusal = (
 			rollbackQuery
 		]
 		const answered = yield* flight(session, queries)
-		const answerAt = (index: number): Answer => defined(answered.answers[index], "an answer of each query")
-		const lost = (): LoadLost => new LoadLost({ applied, committing: false })
+		const answerAt = (index: number): Answer =>
+			defined(answered.answers[index], "an answer of each query")
+		const lost = (): LoadLost => new LoadLost({ answered: applied, committing: false })
 		/** The entry's two statements' positions, the fence's and the admission's, which run as the login before the call's. */
 		const entered = [0, 1] as const
 		for (const at of entered) {
 			const answer = answerAt(at)
 			if (answer._tag === "refused") {
-				return yield* new LoadFailed({ applied, step: "call", error: answer.error })
+				return yield* new LoadFailed({ answered: applied, step: "call", error: answer.error })
 			}
 			if (answer._tag !== "result") {
 				return yield* lost()
@@ -949,7 +1099,7 @@ const calledRefusal = (
 		/** The call's ROLLBACK, whatever it met: its transaction, and everything it wrote, gone. */
 		const rolledBack = answerAt(queries.length - 1)
 		if (rolledBack._tag === "refused") {
-			return yield* new LoadFailed({ applied, step: "call", error: rolledBack.error })
+			return yield* new LoadFailed({ answered: applied, step: "call", error: rolledBack.error })
 		}
 		if (rolledBack._tag !== "result") {
 			return yield* lost()
@@ -958,10 +1108,19 @@ const calledRefusal = (
 		return refusal ?? (yield* new LoadDefect({ reason: { kind: "unrefused", document } }))
 	})
 
-/** An apply's end, and its round trip in nanoseconds, from its opening's write to its COMMIT's answer. */
+/**
+ * An apply's end; its round trip in nanoseconds, from its opening's write to its COMMIT's answer, the session's pace
+ * (`nanos`); and each phase's nanoseconds (LoadApplyReport `millis`).
+ */
 interface Measured {
 	readonly end: ApplyEnd
 	readonly nanos: bigint
+	readonly phases: {
+		readonly opening: bigint
+		readonly writing: bigint
+		readonly commit: bigint
+		readonly replay: bigint
+	}
 }
 
 /**
@@ -981,7 +1140,7 @@ export const openLoad = (
 		const session = yield* connectMigration(connection)
 		const read: Sent = { query: oneShotStatement(maxLocksRead, []), step: "open", read: unread }
 		const answered = yield* flight(session, [read.query])
-		const [rows] = yield* flightRows([read], answered, 0)
+		const [rows] = yield* flightRows([read], answered, noneAnswered)
 		const cell = rows?.[0]?.[0]
 		const maxLocksPerTransaction = Number(cell)
 		if (cell === undefined || !Number.isSafeInteger(maxLocksPerTransaction)) {
@@ -991,7 +1150,14 @@ export const openLoad = (
 		const pool = yield* Ref.make<HeldPool>({ kind: "none" })
 		yield* Effect.addFinalizer(() => Ref.get(pool).pipe(Effect.flatMap(closeHeld)))
 		const handle = loadSession(Object.freeze({}))
-		states.set(handle, { session, maxLocksPerTransaction, pace, roles: connection.roles, machine, pool })
+		states.set(handle, {
+			session,
+			maxLocksPerTransaction,
+			pace,
+			roles: connection.roles,
+			machine,
+			pool
+		})
 		return handle
 	})
 
@@ -1020,7 +1186,8 @@ const toBind =
 	}
 
 /** Ends a held pool's children; none held, nothing. */
-const closeHeld = (held: HeldPool): Effect.Effect<void> => (held.kind === "held" ? held.pool.close : Effect.void)
+const closeHeld = (held: HeldPool): Effect.Effect<void> =>
+	held.kind === "held" ? held.pool.close : Effect.void
 
 /** A session's pool dropped where a child of it died: its next apply starts a pool of its own. */
 const dropPool = (loading: LoadState): Effect.Effect<void> =>
@@ -1031,7 +1198,10 @@ const dropPool = (loading: LoadState): Effect.Effect<void> =>
  * the one it held ended and one started for `start`, its children as many as the machine's processors take and its
  * memory the machine's (ingest-pool.ts IngestRoom), held until the session ends.
  */
-const sessionPool = (loading: LoadState, start: IngestStart): Effect.Effect<IngestPool<LoadBindRefusal>> =>
+const sessionPool = (
+	loading: LoadState,
+	start: IngestStart
+): Effect.Effect<IngestPool<LoadBindRefusal>> =>
 	Effect.gen(function* () {
 		const key = startKey(start)
 		const held = yield* Ref.get(loading.pool)
@@ -1040,11 +1210,15 @@ const sessionPool = (loading: LoadState, start: IngestStart): Effect.Effect<Inge
 		}
 		yield* closeHeld(held)
 		const machine = loading.machine
-		const pool = yield* ingestPool<LoadBindRefusal>(new URL("./ingest-worker.ts", import.meta.url), start, {
-			processors: machine.processors,
-			bytes: machine.memoryBytes,
-			execArgv: machine.execArgv
-		})
+		const pool = yield* ingestPool<LoadBindRefusal>(
+			new URL("./ingest-worker.ts", import.meta.url),
+			start,
+			{
+				processors: machine.processors,
+				bytes: machine.memoryBytes,
+				execArgv: machine.execArgv
+			}
+		)
 		yield* Ref.set(loading.pool, { kind: "held", start: key, pool })
 		return pool
 	})
@@ -1063,11 +1237,18 @@ const boundRefusal = (laws: KeyLaws, refusal: LoadBindRefusal): ApplyError => {
 		case "encoding":
 			return inputApplyError(EncodingFailure.make({ reason: refusal.reason, place: refusal.place }))
 		case "facts":
-			return inputApplyError(factsBound({ _tag: "FactsBound", count: refusal.count, limit: refusal.limit }))
+			return inputApplyError(
+				factsBound({ _tag: "FactsBound", count: refusal.count, limit: refusal.limit })
+			)
 		case "keys":
 			return inputApplyError(
 				new InputTooLarge({
-					bound: { kind: "keys", document: refusal.document, bytes: refusal.bytes, limit: refusal.bound }
+					bound: {
+						kind: "keys",
+						document: refusal.document,
+						bytes: refusal.bytes,
+						limit: refusal.bound
+					}
 				})
 			)
 	}
@@ -1088,8 +1269,8 @@ type RoundFailure = LoadFailed | LoadStale | LoadLost | LoadDefect | LoadIngestD
 
 /**
  * Applies `input`'s documents, calls of the loaded member `load`, in order, on `loading`, under `claims`, its role's
- * contexts' facts, each context's by its name (the module's doc): every document stored, or the least refused and every
- * one before it stored. Its documents are bound by an ingest pool (ingest-pool.ts) for the call, the next apply's while
+ * contexts' facts, each context's by its name (the module's doc): each document's verdict, stored, refused or skipped
+ * behind a refused unit, and each apply's report. Its documents are bound by an ingest pool (ingest-pool.ts) for the call, the next apply's while
  * the last runs. A load whose apply holds more of the lock table than the server gives one transaction is refused
  * before any document (size.ts LoadLocksShort).
  */
@@ -1144,25 +1325,87 @@ export const apply = (
 		const start: IngestStart = { load, present: [...held.present], facts: input.facts.specifier }
 		const pool = yield* sessionPool(loading, start)
 		const budget: ApplyBudget = { slaNanos: BigInt(load.sla.millis) * 1_000_000n }
-		const ended = yield* loadLoop({
+		/** The nanoseconds binding took since the last apply, which the next apply's report states. */
+		let binding = 0n
+		const applies: Array<LoadApplyReport> = []
+		const millis = (nanos: bigint): number => Number(nanos) / 1e6
+		/** What the load answered of the documents `verdicts` holds, and the applies so far. */
+		const outcomeOf = (
+			verdicts: ReadonlyArray<Verdict<LoadBindRefusal, ApplyError>>
+		): LoadOutcome => ({
+			verdicts: Arr.map(verdicts, (verdict): LoadVerdict => {
+				switch (verdict.kind) {
+					case "stored":
+					case "skipped":
+					case "refused":
+						return verdict
+					case "bound":
+						return { kind: "refused", refusal: boundRefusal(laws, verdict.refusal) }
+				}
+			}),
+			applies: [...applies]
+		})
+		const verdicts = yield* loadLoop<
+			BoundDocument,
+			CutKey,
+			LoadBindRefusal,
+			ApplyError,
+			RoundFailure
+		>({
 			count: documents.length,
 			bytes: loading.pace.pipe(
 				Ref.get,
 				Effect.map((pace) => applyBytes(budget, pace))
 			),
 			toBind: toBind(documents),
-			bind: (from, count) =>
-				pool.bind(from, documents.slice(from, from + count)).pipe(
-					Effect.tapError(() => dropPool(loading)),
-					Effect.mapError((died): RoundFailure => new LoadIngestDied({ applied: from, exit: died.exit }))
-				),
-			apply: (run, first) =>
+			bind: (from, count, answered) =>
 				Effect.gen(function* () {
-					const { end, nanos } = yield* applyBatch(loaded, loading, held, replay, run, first)
+					const began = yield* Clock.currentTimeNanos
+					const bound = yield* pool.bind(from, documents.slice(from, from + count)).pipe(
+						Effect.tapError(() => dropPool(loading)),
+						Effect.mapError(
+							(died): RoundFailure =>
+								new LoadIngestDied({ answered: outcomeOf(answered), exit: died.exit })
+						)
+					)
+					binding += (yield* Clock.currentTimeNanos) - began
+					return bound
+				}),
+			ordinalOf: (d) => d.document,
+			keysOf: (d) => d.cutKeys,
+			apply: (run, reach, answeredTo) =>
+				Effect.gen(function* () {
+					const first = run[0].document
+					const { end, nanos, phases } = yield* applyBatch(
+						loaded,
+						loading,
+						held,
+						replay,
+						run,
+						(at) => outcomeOf(answeredTo(at))
+					)
 					const sent = Arr.reduce(run, 0, (n, d) => n + d.bytes)
 					if (sent > 0) {
 						yield* Ref.set(loading.pace, paceOf({ bytes: sent, nanos }))
 					}
+					applies.push({
+						first,
+						documents: run.length,
+						end:
+							end.kind === "applied"
+								? { kind: reach }
+								: end.kind === "ended"
+									? { kind: "cut", at: end.applied }
+									: { kind: "refused", at: end.document },
+						millis: {
+							bind: millis(binding),
+							opening: millis(phases.opening),
+							writing: millis(phases.writing),
+							commit: millis(phases.commit),
+							replay: millis(phases.replay)
+						}
+					})
+					binding = 0n
 					switch (end.kind) {
 						case "applied":
 							return { kind: "applied" } as const
@@ -1173,12 +1416,5 @@ export const apply = (
 					}
 				})
 		})
-		switch (ended.kind) {
-			case "applied":
-				return { kind: "applied", documents: documents.length } satisfies LoadOutcome
-			case "bound":
-				return { kind: "refused", document: ended.at, refusal: boundRefusal(laws, ended.refusal) } satisfies LoadOutcome
-			case "refused":
-				return { kind: "refused", document: ended.at, refusal: ended.refusal } satisfies LoadOutcome
-		}
+		return outcomeOf(verdicts)
 	}).pipe(Effect.scoped)

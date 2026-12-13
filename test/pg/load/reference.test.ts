@@ -100,7 +100,8 @@ export const aLoadStoresAChildWhoseParentItsOwnStatementInserts = property.exhau
 								Arr.some(
 									stratum,
 									(statement) =>
-										Str.includes(parent)(statement.text.sql) && Str.includes(child)(statement.text.sql)
+										Str.includes(parent)(statement.text.sql) &&
+										Str.includes(child)(statement.text.sql)
 								)
 							)
 						)
@@ -120,7 +121,11 @@ export const aLoadStoresAChildWhoseParentItsOwnStatementInserts = property.exhau
 								{}
 							)
 						}).pipe(Effect.scoped, withLayer(NodeFileSystem.layer))
-						assert.deepEqual(outcome, { kind: "applied", documents: documents.length })
+						assert.ok(
+							Arr.every(outcome.verdicts, (v) => v.kind === "stored") &&
+								outcome.verdicts.length === documents.length,
+							"the load stores every document"
+						)
 						const owner = yield* s.session({ ...ownerSession(), label: "the store's reader" })
 						const rows = yield* owner.values(
 							`SELECT ${names.column(at.Child, "parent")}::text || '/' || ${names.column(at.Child, "child")}::text FROM ${names.table(at.Child)} ORDER BY 1`,
@@ -259,9 +264,11 @@ export const aRefusedDocumentNamesTheLawItsOwnCallRaises = property.exhaust(fini
 					)
 				)
 				assert.deepEqual(
-					outcome.kind === "refused"
-						? Option.some({ document: Number(outcome.document), laws: lawsOf(outcome.refusal) })
-						: Option.none(),
+					Arr.findFirst(outcome.verdicts, (v, i) =>
+						v.kind === "refused"
+							? Option.some({ document: i, laws: lawsOf(v.refusal) })
+							: Option.none()
+					),
 					expected,
 					"the load refuses the document the serial path refuses, by the laws its own call names"
 				)
@@ -274,8 +281,9 @@ export const aRefusedDocumentNamesTheLawItsOwnCallRaises = property.exhaust(fini
 	kills: [
 		{
 			file: "packages/grizzle/src/adapter/load/run.ts",
-			original: "\t\tfor (let at = 0; at <= statements.length && refusal === undefined; at += 1) {",
-			replacement: "\t\tfor (let at = 0; at <= statements.length; at += 1) {",
+			original:
+				"\t\tfor (let at = 0; at < statements.length + ending.length && refusal === undefined; at += 1) {",
+			replacement: "\t\tfor (let at = 0; at < statements.length + ending.length; at += 1) {",
 			why: "A replay read past its first refused statement names no refusal its call raises: the server answers nothing after it, so the load is lost, where the served call's first refusal is the document's."
 		}
 	]

@@ -29,8 +29,8 @@ import { isRefusal } from "#test/support/calls.ts"
 import { bounded } from "#test/support/deadline.ts"
 import type { Installed } from "#test/support/install-migrate.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
-import type { PgConnection, SqlError } from "#test/support/pg.ts"
 import { ownerLoad } from "#test/support/load/open.ts"
+import type { PgConnection, SqlError } from "#test/support/pg.ts"
 import { servedFixture } from "#test/support/served-db.ts"
 import { servedLoadsOf } from "#test/support/served-load.ts"
 import type { RawSession } from "#test/support/substrate/session.ts"
@@ -252,12 +252,12 @@ export type Race = "founded while it waited" | "done first" | "stored before"
  * The bulk load: the batch's documents in its serial order, each packed run one call of the runner (adapter/load/run.ts
  * apply) on the installation owner's load session, through Shelf's loaded member `load` (its load file the login's
  * served compile's), each document's text its Document's JSON (shelf.facts.ts); a refused document's book's later
- * documents skipped, the documents after it sent next. A call that starts at a killable document (`killable`) is first
- * run against the owner's uncommitted row of its book and its backend terminated while it waits on it, the store read
- * before and after, then run again on a new session, as a driver resumes a part whose session was lost, while a second
- * owner session founds the text its first document states and commits it once the call waits on it (`racedBy`).
- * Answers each document's verdict, the call it was sent in (none for a skipped one), each kill with the tables it
- * changed, and each race.
+ * documents skipped, by the runner within its call (its refused unit's keys) and by the driver in the calls after it.
+ * A call that starts at a killable document (`killable`) is first run against the owner's uncommitted row of its book
+ * and its backend terminated while it waits on it, the store read before and after, then run again on a new session,
+ * as a driver resumes a part whose session was lost, while a second owner session founds the text its first document
+ * states and commits it once the call waits on it (`racedBy`). Answers each document's verdict, the call that
+ * answered it (none for a skipped one), each kill with the tables it changed, and each race.
  */
 export const appliedPath = (installed: Installed, batch: ReadonlyArray<Drawn>) =>
 	Effect.gen(function* () {
@@ -310,9 +310,6 @@ export const appliedPath = (installed: Installed, batch: ReadonlyArray<Drawn>) =
 					continue
 				}
 			}
-			Arr.forEach(run, (i) => {
-				applies[i] = at
-			})
 			const racing = killed.has(first) && !raced.has(first)
 			if (racing) {
 				raced.add(first)
@@ -323,22 +320,27 @@ export const appliedPath = (installed: Installed, batch: ReadonlyArray<Drawn>) =
 						return outcome
 					})
 				: yield* call(run)
-			const stored = outcome.kind === "applied" ? run.length : outcome.document
-			Arr.forEach(Arr.take(run, stored), (i) => {
-				verdicts[i] = { kind: "stored" }
+			Arr.forEach(run, (i, j) => {
+				const verdict = outcome.verdicts[j]!
+				switch (verdict.kind) {
+					case "stored":
+						verdicts[i] = { kind: "stored" }
+						applies[i] = at
+						break
+					case "refused": {
+						refusedBooks.add(batch[i]!.book)
+						/** The refusal as the served call answers it, the one reading both paths' verdicts take. */
+						const answered = applyCallError(verdict.refusal)
+						verdicts[i] = { kind: "refused", laws: lawsOf(answered) }
+						applies[i] = at
+						break
+					}
+					case "skipped":
+						verdicts[i] = { kind: "skipped" }
+						break
+				}
 			})
-			Arr.forEach(Arr.drop(run, stored + 1), (i) => {
-				applies[i] = -1
-			})
-			if (outcome.kind === "refused") {
-				const i = run[stored]!
-				refusedBooks.add(batch[i]!.book)
-				/** The refusal as the served call answers it, the one reading both paths' verdicts take. */
-				const answered = applyCallError(outcome.refusal)
-				verdicts[i] = { kind: "refused", laws: lawsOf(answered) }
-			}
-			const done = outcome.kind === "refused" ? stored + 1 : stored
-			pending = Arr.filter(Arr.drop(pending, done), (i) => !refusedBooks.has(batch[i]!.book))
+			pending = Arr.filter(Arr.drop(pending, run.length), (i) => !refusedBooks.has(batch[i]!.book))
 			at += 1
 		}
 		return { verdicts, applies, kills, races }

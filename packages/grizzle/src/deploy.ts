@@ -51,10 +51,13 @@ export {
 	LoadIngestDied,
 	LoadFailed,
 	LoadLost,
+	type LoadApplyEnd,
+	type LoadApplyReport,
 	type LoadMachine,
 	type LoadOutcome,
 	LoadStale,
-	type LoadSession
+	type LoadSession,
+	type LoadVerdict
 } from "#adapter/load/run.ts"
 export { LoadLocksShort } from "#adapter/load/size.ts"
 export type { FactsOf, LoadBindRefusal } from "#adapter/load/bind.ts"

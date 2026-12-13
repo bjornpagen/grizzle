@@ -48,7 +48,7 @@ export const aLoadStatementsBrokenInvariantIsADefectNamingItNeverARefusal = prop
 				const failed = refusedStatement(
 					sent,
 					serverError({ ...nothingReported, sqlstate: refused.sqlstate }),
-					3
+					{ verdicts: [], applies: [] }
 				)
 				if (refused.sqlstate === sqlstates.duplicateJsonObjectKeyValue) {
 					c.note("a broken invariant")

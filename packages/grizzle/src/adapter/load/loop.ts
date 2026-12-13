@@ -1,13 +1,15 @@
 /**
  * The loop of a load (adapter/load/run.ts apply): its documents bound ahead of each apply, cut into applies by bytes
- * (size.ts cut), each apply run, and the load's cursor moved by what the apply answered, until every document is
- * stored or the least refused one is found.
+ * (size.ts cut), each apply run, and each document answered once: stored, refused by its binding or by an apply, or
+ * skipped, where it writes a key of the cut's units that a document refused before it writes, so a refused unit's later
+ * documents are left as the per-call loader leaves them; a refusal ends no load, the documents after it the next
+ * apply's.
  *
- * Progress is the loop's invariant, held by construction (`advanced`): every round either moves the cursor past at
- * least one document, its apply's every document stored (`applied`) or the documents before the one its server's cut
- * answered (`ended`, a document after the apply's first), or ends the load at a refused document within the apply; a
- * cut of no document, an `ended` at or before the apply's first, or an answer naming a document outside the apply is a
- * defect, so no load repeats an apply. So a load of n documents ends within n applies.
+ * Progress is the loop's invariant, held by construction (`advanced`): every round answers at least one document of its
+ * apply, every one stored (`applied`), those before the one its server's cut answered (`ended`, a document after the
+ * apply's first), or those before the one it refused and that one; a cut of no document, an `ended` at the apply's first
+ * or an answer naming a document outside the apply is a defect, so no load repeats an apply. So a load of n documents
+ * ends within n applies.
  *
  * @module
  */
@@ -32,27 +34,51 @@ export type Round<A> =
 	| { readonly kind: "ended"; readonly at: DocOrdinal }
 	| { readonly kind: "refused"; readonly at: DocOrdinal; readonly refusal: A }
 
-/** How a load ends: every document stored, or the least refused, by its binding (`bound`) or by an apply. */
-export type LoopEnd<B, A> =
-	| { readonly kind: "applied" }
-	| { readonly kind: "bound"; readonly at: DocOrdinal; readonly refusal: B }
-	| { readonly kind: "refused"; readonly at: DocOrdinal; readonly refusal: A }
+/**
+ * What a load answers of one document (the module's doc): stored; refused by its binding (`bound`, B why) or by an
+ * apply (`refused`, A why); or skipped, never applied, because it writes a key of a unit, the cut's (a mutable or upkeep
+ * unit), that a document refused before it writes (`by`, that document), as each document of a refused unit after it
+ * is left as the per-call loader leaves it.
+ */
+export type Verdict<B, A> =
+	| { readonly kind: "stored" }
+	| { readonly kind: "bound"; readonly refusal: B }
+	| { readonly kind: "refused"; readonly refusal: A }
+	| { readonly kind: "skipped"; readonly by: DocOrdinal }
 
 /**
  * What the loop runs: `count` documents; `bytes`, the next apply's bytes (size.ts applyBytes at the session's pace);
  * `toBind`, how many documents from `from` to bind next, at least one, given the bytes already bound ahead; `bind`, a
- * run of documents bound, in order; and `apply`, one apply of a run, the first's ordinal `first`.
+ * run of documents bound, in order, `answered` the verdicts of every document before the first the loop has yet to
+ * answer, which a failure of it reports; `ordinalOf`, a bound document's ordinal; `keysOf`, the keys of the cut's units a
+ * bound document writes (ingest's cutKeys), which a refusal of it marks for the rest of the load; and `apply`, one apply
+ * of a run of bound documents, ascending, not necessarily consecutive, `reach` whether the run holds every document the
+ * load has left (`input`) or its bytes cut it (`sized`), and `answeredTo(at)` the verdicts of every document before
+ * `at`, a document of the run, those of the run before it stored, which a failure of the apply from `at` on reports.
  */
-export interface LoopParts<D extends DocumentSize, B, A, E> {
+export interface LoopParts<D extends DocumentSize, K, B, A, E> {
 	readonly count: number
 	readonly bytes: Effect.Effect<ApplyBytes, E>
 	readonly toBind: (bytes: ApplyBytes, ahead: number, from: number) => number
-	readonly bind: (from: DocOrdinal, count: number) => Effect.Effect<ReadonlyArray<Binding<D, B>>, E>
+	readonly bind: (
+		from: DocOrdinal,
+		count: number,
+		answered: ReadonlyArray<Verdict<B, A>>
+	) => Effect.Effect<ReadonlyArray<Binding<D, B>>, E>
+	readonly ordinalOf: (document: D) => DocOrdinal
+	readonly keysOf: (document: D) => ReadonlyArray<K>
 	readonly apply: (
 		run: Arr.NonEmptyReadonlyArray<D>,
-		first: DocOrdinal
+		reach: Reach,
+		answeredTo: (at: DocOrdinal) => ReadonlyArray<Verdict<B, A>>
 	) => Effect.Effect<Round<A>, E>
 }
+
+/** How far an apply's run reaches: to the input's end (`input`), or to where its bytes cut it (`sized`). */
+export type Reach = "input" | "sized"
+
+/** A document's verdict where its apply stored it. */
+const stored_ = { kind: "stored" } as const
 
 /** Whether `bound`'s bytes or map bytes reach past the cut's, so the cut ends inside them (size.ts cut reads one past
  * it). */
@@ -76,79 +102,137 @@ const enough = (bytes: ApplyBytes, bound: ReadonlyArray<DocumentSize>): boolean 
 }
 
 /**
- * The cursor after a round of an apply of `taken` documents from `next` (the module's doc): past the apply, or at the
- * document its server's cut answered, which lies after its first and within it; a refusal ends the load, its document
- * within the apply. Any other answer is a defect, so every round moves the cursor or ends the load.
+ * How many documents of a run of `taken` an apply answered for (the module's doc): every one (`applied`); those before
+ * the one its server's cut answered (`ended`), at a place after the first within the run; or those before the one it
+ * refused and that one (`refused`), within the run. Any other answer is a defect, so every round answers at least one
+ * document.
  */
-export const advanced = <A>(
-	next: number,
-	taken: number,
+export const advanced = <D, A>(
+	run: Arr.NonEmptyReadonlyArray<D>,
+	ordinalOf: (document: D) => DocOrdinal,
 	round: Round<A>
 ):
-	| { readonly kind: "next"; readonly next: number }
-	| { readonly kind: "refused"; readonly at: DocOrdinal; readonly refusal: A } => {
-	if (taken < 1) {
-		return defect(`a load's apply took ${taken} documents`)
-	}
+	| { readonly kind: "stored"; readonly stored: number }
+	| { readonly kind: "refused"; readonly stored: number; readonly refusal: A } => {
+	const placeOf = (at: DocOrdinal): number =>
+		Arr.findFirstIndex(run, (d) => ordinalOf(d) === at).pipe((found) =>
+			found._tag === "Some" ? found.value : -1
+		)
 	switch (round.kind) {
 		case "applied":
-			return { kind: "next", next: next + taken }
-		case "ended":
-			return round.at > next && round.at < next + taken
-				? { kind: "next", next: round.at }
+			return { kind: "stored", stored: run.length }
+		case "ended": {
+			const at = placeOf(round.at)
+			return at > 0
+				? { kind: "stored", stored: at }
 				: defect(
-						`a load's cut answered ${round.at}, not a document after its apply's first ${next} within its ${taken}`
+						`a load's cut answered ${round.at}, not a document of its apply after its first ${ordinalOf(run[0])}`
 					)
-		case "refused":
-			return round.at >= next && round.at < next + taken
-				? { kind: "refused", at: round.at, refusal: round.refusal }
-				: defect(
-						`a load's apply refused ${round.at}, outside its documents ${next} to ${next + taken - 1}`
-					)
+		}
+		case "refused": {
+			const at = placeOf(round.at)
+			return at >= 0
+				? { kind: "refused", stored: at, refusal: round.refusal }
+				: defect(`a load's apply refused ${round.at}, no document of its apply`)
+		}
 	}
 }
 
-/** The load the parts state (the module's doc). */
-export const loadLoop = <D extends DocumentSize, B, A, E>(
-	parts: LoopParts<D, B, A, E>
-): Effect.Effect<LoopEnd<B, A>, E> =>
+/**
+ * The load the parts state (the module's doc): every document's verdict, in order. Every round answers at least one
+ * document of its apply (`advanced`), and every document is answered once, by its binding, a skip or an apply, so a
+ * load of n documents ends within n applies.
+ */
+export const loadLoop = <D extends DocumentSize, K, B, A, E>(
+	parts: LoopParts<D, K, B, A, E>
+): Effect.Effect<ReadonlyArray<Verdict<B, A>>, E> =>
 	Effect.gen(function* () {
-		const bound: Array<D> = []
-		let refused: { readonly at: DocOrdinal; readonly refusal: B } | undefined
+		const verdicts = new Map<DocOrdinal, Verdict<B, A>>()
+		/** Each key of a refused document's, with the document that marked it. */
+		const marked = new Map<K, DocOrdinal>()
+		/** A bound document's verdict where a key it writes is marked: skipped by the refused document that marked it. */
+		const skippedBy = (document: D): DocOrdinal | undefined =>
+			Arr.findFirst(parts.keysOf(document), (key) => marked.has(key)).pipe((found) =>
+				found._tag === "Some" ? marked.get(found.value) : undefined
+			)
+		let queue: Array<D> = []
 		let bindAt = 0
-		let next = 0
-		while (next < parts.count) {
+		/** The verdicts of every document before `at`, each answered or, where `stored` holds it, stored. */
+		const answeredTo = (
+			at: number,
+			stored: ReadonlySet<DocOrdinal>
+		): ReadonlyArray<Verdict<B, A>> =>
+			Array.from({ length: at }, (_, before) => {
+				const ordinal = docOrdinal(before)
+				return (
+					verdicts.get(ordinal) ??
+					(stored.has(ordinal)
+						? stored_
+						: defect(`a load reported no verdict of document ${before}, before ${at}`))
+				)
+			})
+		const none: ReadonlySet<DocOrdinal> = new Set()
+		while (verdicts.size < parts.count) {
 			const bytes = yield* parts.bytes
-			while (refused === undefined && bindAt < parts.count && !enough(bytes, bound)) {
-				const ahead = Arr.reduce(bound, 0, (n, d) => n + d.bytes)
-				const bindings = yield* parts.bind(docOrdinal(bindAt), parts.toBind(bytes, ahead, bindAt))
+			while (bindAt < parts.count && !enough(bytes, queue)) {
+				const ahead = Arr.reduce(queue, 0, (n, d) => n + d.bytes)
+				const bindings = yield* parts.bind(
+					docOrdinal(bindAt),
+					parts.toBind(bytes, ahead, bindAt),
+					answeredTo(queue[0] === undefined ? bindAt : parts.ordinalOf(queue[0]), none)
+				)
 				for (const binding of bindings) {
-					if (refused !== undefined) {
-						break
-					}
+					bindAt += 1
 					if (binding.kind === "refused") {
-						refused = { at: binding.document, refusal: binding.refusal }
+						verdicts.set(binding.document, { kind: "bound", refusal: binding.refusal })
+						continue
+					}
+					const by = skippedBy(binding.document)
+					if (by === undefined) {
+						queue.push(binding.document)
 					} else {
-						bound.push(binding.document)
-						bindAt += 1
+						verdicts.set(parts.ordinalOf(binding.document), { kind: "skipped", by })
 					}
 				}
 			}
-			const run = bound.slice(0, cut(bytes, bound))
+			const run = queue.slice(0, cut(bytes, queue))
 			if (!Arr.isReadonlyArrayNonEmpty(run)) {
-				if (bound.length > 0) {
+				if (queue.length > 0 || bindAt < parts.count) {
 					return defect("a load's cut took no document of those bound")
 				}
-				const r = refused ?? defect("a load bound no document and refused none")
-				return { kind: "bound", at: r.at, refusal: r.refusal }
+				continue
 			}
-			const round = yield* parts.apply(run, docOrdinal(next))
-			const moved = advanced(next, run.length, round)
-			if (moved.kind === "refused") {
-				return moved
+			const inRun = new Set(Arr.map(run, parts.ordinalOf))
+			const round = yield* parts.apply(
+				run,
+				run.length === queue.length && bindAt === parts.count ? "input" : "sized",
+				(at) => answeredTo(at, inRun)
+			)
+			const answered = advanced(run, parts.ordinalOf, round)
+			for (const document of Arr.take(run, answered.stored)) {
+				verdicts.set(parts.ordinalOf(document), stored_)
 			}
-			bound.splice(0, moved.next - next)
-			next = moved.next
+			queue = queue.slice(answered.stored)
+			if (answered.kind === "refused") {
+				const [held, ...rest] = queue
+				const refusedDocument = held ?? defect("a load's refused document, which its apply held")
+				const at = parts.ordinalOf(refusedDocument)
+				verdicts.set(at, { kind: "refused", refusal: answered.refusal })
+				for (const key of parts.keysOf(refusedDocument)) {
+					marked.set(key, at)
+				}
+				queue = Arr.filter(rest, (document) => {
+					const by = skippedBy(document)
+					if (by !== undefined) {
+						verdicts.set(parts.ordinalOf(document), { kind: "skipped", by })
+					}
+					return by === undefined
+				})
+			}
 		}
-		return { kind: "applied" }
+		return Array.from(
+			{ length: parts.count },
+			(_, at) =>
+				verdicts.get(docOrdinal(at)) ?? defect(`a load answered no verdict of document ${at}`)
+		)
 	})

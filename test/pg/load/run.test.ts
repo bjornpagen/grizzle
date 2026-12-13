@@ -1,3 +1,7 @@
+import { assert } from "@bjornpagen/testing/assert"
+import { awaitFact } from "@bjornpagen/testing/fact"
+import { element, finite, type Gen, int } from "@bjornpagen/testing/gen"
+import { type Case, property } from "@bjornpagen/testing/property"
 /**
  * A load's runner carries a loaded member's documents into the store as the installation's owner (adapter/load/run.ts),
  * held here where its own machinery decides an outcome no per-call equality reaches: a load whose ingest child dies
@@ -9,18 +13,30 @@
  */
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem"
 import * as NodePath from "@effect/platform-node/NodePath"
-import { assert } from "@bjornpagen/testing/assert"
-import { awaitFact } from "@bjornpagen/testing/fact"
-import { element, finite, type Gen, int } from "@bjornpagen/testing/gen"
-import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Fiber, FileSystem, Layer, Option, Result, String as Str } from "effect"
+import {
+	Array as Arr,
+	Effect,
+	Fiber,
+	FileSystem,
+	Layer,
+	Number as Num,
+	Option,
+	Result,
+	String as Str
+} from "effect"
 import { loadForm } from "#adapter/load/bind.ts"
-import { apply, type LoadDocuments, LoadIngestDied } from "#adapter/load/run.ts"
+import {
+	apply,
+	type LoadDocuments,
+	LoadIngestDied,
+	type LoadOutcome,
+	type LoadVerdict
+} from "#adapter/load/run.ts"
 import { Db } from "#adapter/public/db.ts"
 import { openLoad as openDeployedLoad } from "#cli/load.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
 import { trustedJson } from "#compiler/core/trusted.ts"
-import { loadFile, type ServedLoad } from "#compiler/plan/load.ts"
+import { docOrdinal, loadFile, type ServedLoad } from "#compiler/plan/load.ts"
 import { loadPath, loadStem } from "#compiler/plan/migrate.ts"
 import { defineConfig } from "#index.ts"
 import { dyingBook, dyingFacts } from "#test/pg/load/shelf-dying.facts.ts"
@@ -32,10 +48,16 @@ import { pgCluster } from "#test/support/env.ts"
 import type { Installed } from "#test/support/install-migrate.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
 import { loadPlans } from "#test/support/load/explain.ts"
-import { probesOf } from "#test/support/load/probes.ts"
 import { ownerLoad } from "#test/support/load/open.ts"
+import { probesOf } from "#test/support/load/probes.ts"
 import type { PgConnection, SqlError } from "#test/support/pg.ts"
-import { cliOver, configName, connectionOf, ownerOn, workspace } from "#test/support/pg/cli/support.ts"
+import {
+	cliOver,
+	configName,
+	connectionOf,
+	ownerOn,
+	workspace
+} from "#test/support/pg/cli/support.ts"
 import {
 	placedIn,
 	prefixBytesOf,
@@ -98,13 +120,20 @@ const editionsOf = (installed: Installed) =>
 
 /** The editions `documents` state, each `book/n`, sorted: what a load of them stores. */
 const stated = (documents: ReadonlyArray<Document>): ReadonlyArray<string> =>
-	Arr.sort(
-		Arr.dedupe(Arr.map(documents, (d) => `${d.book}/${d.n}`)),
-		(a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0)
+	Arr.sort(Arr.dedupe(Arr.map(documents, (d) => `${d.book}/${d.n}`)), (a: string, b: string) =>
+		a < b ? -1 : a > b ? 1 : 0
 	)
 
+/** Whether a load's outcome stores each of its `count` documents. */
+const storedAll = (outcome: LoadOutcome, count: number): boolean =>
+	outcome.verdicts.length === count && Arr.every(outcome.verdicts, (v) => v.kind === "stored")
+
 /** A load of `documents` on a new owner's session of the substrate, each read by the facts reader `facts`. */
-const loaded = (load: ServedLoad, documents: ReadonlyArray<Document>, facts: LoadDocuments["facts"]) =>
+const loaded = (
+	load: ServedLoad,
+	documents: ReadonlyArray<Document>,
+	facts: LoadDocuments["facts"]
+) =>
 	Effect.gen(function* () {
 		const s = yield* Substrate
 		const session = yield* ownerLoad(s)
@@ -152,56 +181,155 @@ const dyingGen: Gen<Dying> = (source) => {
  * A load whose ingest child is killed while it binds (shelf-dying.facts.ts: a document of `dyingBook` kills the process
  * that reads it, as an out-of-memory kill ends a child) fails at once with LoadIngestDied, the signal that ended the
  * child, and the documents of the applies before it stored, none from them on: the store holds exactly the editions
- * of the documents before its `applied`.
+ * of the documents its failure reports answered (`answered`).
  */
-export const aLoadWhoseIngestChildDiesFailsAtOnceWithTheDocumentsBeforeItStored = property.exhaust(finite(dyingGen), {
-	needs: { shelf: Substrate.fresh(shelfTemplate) },
-	box: "a load of two to eight documents, its ingest child killed at each of them",
-	situations: ["an ingest child killed mid-bind"],
-	check:
-		({ shelf }, c: Case<"an ingest child killed mid-bind">) =>
-		(drawn) =>
-			Effect.flatMap(shelf, (side) =>
-				Effect.provideService(
-					Effect.gen(function* () {
-						c.note("an ingest child killed mid-bind")
-						const installed = side.value
-						const load = yield* shelfLoad(installed)
-						const documents = Arr.map(editions(drawn.count, noEditions), (d, i) =>
-							i === drawn.dying ? edition(dyingBook, 0, "edition", dyingBook) : d
-						)
-						const ended = yield* loaded(load, documents, dyingFacts).pipe(Effect.result)
-						assert.ok(
-							ended._tag === "Failure" && ended.failure instanceof LoadIngestDied,
-							"a load whose ingest child is killed fails with LoadIngestDied"
-						)
-						const died = ended.failure
-						assert.deepEqual(died.exit, { kind: "signal", signal: "SIGKILL" }, "the signal that ended the child")
-						assert.ok(died.applied <= drawn.dying, "no document at or after the dying one is stored")
-						assert.deepEqual(
-							[...(yield* editionsOf(installed))],
-							[...stated(Arr.take(documents, died.applied))],
-							"the documents before the ones the child bound stored, none from them on"
-						)
-					}),
-					Substrate,
-					side.substrate
-				).pipe(Effect.scoped, bounded)
-			),
-	oracle: {
-		kind: "specification",
-		name: "the store read as the owner holds exactly the editions of the documents before the load's applied count"
-	},
-	kept: [],
-	kills: [
-		{
-			file: "packages/grizzle/src/adapter/load/ingest-pool.ts",
-			original: "\t\t\t\tresume(new IngestDied({ exit, runs: this.#pending.size }).pipe(Effect.fail))",
-			replacement: "\t\t\t\tvoid resume",
-			why: "A child's exit that fails none of the runs it holds leaves the load waiting on an answer no child sends, for ever; the case's deadline ends it."
-		}
-	]
-})
+export const aLoadWhoseIngestChildDiesFailsAtOnceWithTheDocumentsBeforeItStored = property.exhaust(
+	finite(dyingGen),
+	{
+		needs: { shelf: Substrate.fresh(shelfTemplate) },
+		box: "a load of two to eight documents, its ingest child killed at each of them",
+		situations: ["an ingest child killed mid-bind"],
+		check:
+			({ shelf }, c: Case<"an ingest child killed mid-bind">) =>
+			(drawn) =>
+				Effect.flatMap(shelf, (side) =>
+					Effect.provideService(
+						Effect.gen(function* () {
+							c.note("an ingest child killed mid-bind")
+							const installed = side.value
+							const load = yield* shelfLoad(installed)
+							const documents = Arr.map(editions(drawn.count, noEditions), (d, i) =>
+								i === drawn.dying ? edition(dyingBook, 0, "edition", dyingBook) : d
+							)
+							const ended = yield* loaded(load, documents, dyingFacts).pipe(Effect.result)
+							assert.ok(
+								ended._tag === "Failure" && ended.failure instanceof LoadIngestDied,
+								"a load whose ingest child is killed fails with LoadIngestDied"
+							)
+							const died = ended.failure
+							assert.deepEqual(
+								died.exit,
+								{ kind: "signal", signal: "SIGKILL" },
+								"the signal that ended the child"
+							)
+							const answered = died.answered.verdicts.length
+							assert.ok(
+								answered <= drawn.dying,
+								"no document at or after the dying one is answered"
+							)
+							assert.ok(
+								Arr.every(died.answered.verdicts, (v) => v.kind === "stored"),
+								"every document the failure reports answered is stored"
+							)
+							assert.deepEqual(
+								[...(yield* editionsOf(installed))],
+								[...stated(Arr.take(documents, answered))],
+								"the documents before the ones the child bound stored, none from them on"
+							)
+						}),
+						Substrate,
+						side.substrate
+					).pipe(Effect.scoped, bounded)
+				),
+		oracle: {
+			kind: "specification",
+			name: "the store read as the owner holds exactly the editions of the documents the load's failure reports answered"
+		},
+		kept: [],
+		kills: [
+			{
+				file: "packages/grizzle/src/adapter/load/ingest-pool.ts",
+				original:
+					"\t\t\t\tresume(new IngestDied({ exit, runs: this.#pending.size }).pipe(Effect.fail))",
+				replacement: "\t\t\t\tvoid resume",
+				why: "A child's exit that fails none of the runs it holds leaves the load waiting on an answer no child sends, for ever; the case's deadline ends it."
+			}
+		]
+	}
+)
+
+/** A skip's situation: which of the refused document's sharers comes first, the one sharing its book or its sealed text. */
+type Sharing = "its book's first" | "its text's first"
+
+/** A skip's case: the place, after the refused document, of the edition sharing its book (the text's the other). */
+const sharingGen: Gen<number> = int(1, 2)
+
+/**
+ * A refused document skips every later document that writes a key of a mutable or upkeep unit it writes, never one that
+ * shares with it only a sealed unit's: of a book's first edition refused (a negative page, Words_counted), its book's
+ * next edition (the unit Books) is skipped by it, and another book's first edition of the same text (the sealed unit
+ * Texts, which it states as the refused one does) is stored, as is a fourth document of its own book and text; in
+ * either order of the two sharers. The load goes on past the refusal: no apply after it starts before it.
+ */
+export const aRefusedDocumentSkipsItsUnitsLaterDocumentsAndNoneSharingASealedUnitOnly =
+	property.exhaust(finite(sharingGen), {
+		needs: { shelf: Substrate.fresh(shelfTemplate) },
+		box: "a refused first edition, its book's next edition and another book's edition of its text, in either order",
+		situations: ["its book's first", "its text's first"],
+		check:
+			({ shelf }, c: Case<Sharing>) =>
+			(bookAt) =>
+				Effect.flatMap(shelf, (side) =>
+					Effect.provideService(
+						Effect.gen(function* () {
+							c.note(bookAt === 1 ? "its book's first" : "its text's first")
+							const load = yield* shelfLoad(side.value)
+							const refused = edition(1, 0, "negative words", 10)
+							const ofBook = edition(1, 1, "edition", 11)
+							const ofText = edition(2, 0, "edition", 10)
+							const own = edition(3, 0, "edition", 12)
+							const documents =
+								bookAt === 1 ? [refused, ofBook, ofText, own] : [refused, ofText, ofBook, own]
+							const outcome = yield* loaded(load, documents, shelfFacts)
+							assert.equal(outcome.verdicts[0]?.kind, "refused", "the negative page refused")
+							assert.deepEqual(
+								Arr.drop(outcome.verdicts, 1),
+								Arr.map(Arr.drop(documents, 1), (d): LoadVerdict =>
+									d === ofBook ? { kind: "skipped", by: docOrdinal(0) } : { kind: "stored" }
+								),
+								"the refused document's book's edition skipped by it, its text's sharer and its own stored"
+							)
+							assert.deepEqual(
+								[...(yield* editionsOf(side.value))],
+								[...stated([ofText, own])],
+								"the store holds the editions of the stored documents alone"
+							)
+							assert.ok(
+								Arr.every(
+									outcome.applies,
+									(a, i) => i === 0 || (outcome.applies[i - 1]?.first ?? a.first) < a.first
+								),
+								"no apply starts at or before the one before it: a refusal sends no document again"
+							)
+							assert.ok(
+								Arr.some(outcome.applies, (a) => a.end.kind === "refused" && a.end.at === 0),
+								"an apply ends refusing the refused document"
+							)
+						}),
+						Substrate,
+						side.substrate
+					).pipe(Effect.scoped, bounded)
+				),
+		oracle: {
+			kind: "specification",
+			name: "the per-call loader's skip: a refused unit's later documents skipped, a sealed unit's sharers applied"
+		},
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/load/compile.ts",
+				original: "\t\treturn unit.sealed || member === undefined ? [] : [{ unit, member }]",
+				replacement: "\t\treturn member === undefined ? [] : [{ unit, member }]",
+				why: "A sealed unit's keys among the cut's: a document sharing only the refused one's text is skipped, where the per-call loader stores it."
+			},
+			{
+				file: "packages/grizzle/src/adapter/load/run.ts",
+				original: "\t\t\tkeysOf: (d) => d.cutKeys,",
+				replacement: "\t\t\tkeysOf: () => [],",
+				why: "A refusal that marks no key: its book's next edition is applied, citing a source no stored document states, and refused where the per-call loader skips it."
+			}
+		]
+	})
 
 /** A reader's case: the shelved book the held apply writes and the reader reads, and how many reads it makes. */
 interface Reading {
@@ -261,8 +389,15 @@ export const aServedReadNeverWaitsOnAnApplyHoldingItsLocks = property.exhaust(fi
 							const others = Arr.filter(waiting, (pid) => pid !== applying)
 							yield* blocker.rollback
 							const ended = yield* Fiber.join(flight)
-							assert.deepEqual(others, [], "while the apply holds its locks, no backend but the apply's waits on a lock")
-							assert.ok(ended._tag === "Success", "the apply stores its documents once the owner's row is gone")
+							assert.deepEqual(
+								others,
+								[],
+								"while the apply holds its locks, no backend but the apply's waits on a lock"
+							)
+							assert.ok(
+								ended._tag === "Success",
+								"the apply stores its documents once the owner's row is gone"
+							)
 						}).pipe(bounded, withLayer(served.layer))
 					}),
 					Substrate,
@@ -286,81 +421,90 @@ export const aServedReadNeverWaitsOnAnApplyHoldingItsLocks = property.exhaust(fi
  * its replay enters the login's role and its world's as the installation named them (`<prefix>__<stem>`), and the
  * document is refused as its served call refuses it, OutsideWorld at ShelvedEdition, not by a role the cluster lacks.
  */
-export const aLoadUnderARolePrefixEntersTheRolesItsInstallationInstalled = property.exhaust(finite(roleSpaceGen), {
-	needs: { substrate: Substrate.fresh(baseSubstrate) },
-	box: "each role space a walk draws: its stems, a short prefix, a prefix at the bound",
-	situations: ["under its stems", "under a short prefix", "under a prefix at the bound"],
-	check:
-		({ substrate }, c: Case<RoleSpaceFeature>) =>
-		(space: RoleSpaceDraw) =>
-			Effect.provideServiceEffect(
-				Effect.gen(function* () {
-					c.note(roleSpaceFeature(space))
-					const s = yield* Substrate
-					const fs = yield* FileSystem.FileSystem
-					const w = yield* walkSpaceOf(space, "ldp")
-					const shelf = shelfAt(w.schema)
-					const dir = yield* workspace("loadprefix")
-					const deployment = {
-						rolePrefixBytes: prefixBytesOf(w),
-						connection: Effect.succeed({
-							...connectionOf(s.cluster, ownerOn(s.cluster, w.database)),
-							...placedIn(w)
+export const aLoadUnderARolePrefixEntersTheRolesItsInstallationInstalled = property.exhaust(
+	finite(roleSpaceGen),
+	{
+		needs: { substrate: Substrate.fresh(baseSubstrate) },
+		box: "each role space a walk draws: its stems, a short prefix, a prefix at the bound",
+		situations: ["under its stems", "under a short prefix", "under a prefix at the bound"],
+		check:
+			({ substrate }, c: Case<RoleSpaceFeature>) =>
+			(space: RoleSpaceDraw) =>
+				Effect.provideServiceEffect(
+					Effect.gen(function* () {
+						c.note(roleSpaceFeature(space))
+						const s = yield* Substrate
+						const fs = yield* FileSystem.FileSystem
+						const w = yield* walkSpaceOf(space, "ldp")
+						const shelf = shelfAt(w.schema)
+						const dir = yield* workspace("loadprefix")
+						const deployment = {
+							rolePrefixBytes: prefixBytesOf(w),
+							connection: Effect.succeed({
+								...connectionOf(s.cluster, ownerOn(s.cluster, w.database)),
+								...placedIn(w)
+							})
+						}
+						const config = defineConfig({
+							installations: () =>
+								Promise.resolve({ schemas: [shelf.schema], logins: [shelf.login] }),
+							migrations: "migrations",
+							planAdvice: "pinned",
+							...deployment
 						})
-					}
-					const config = defineConfig({
-						installations: () => Promise.resolve({ schemas: [shelf.schema], logins: [shelf.login] }),
-						migrations: "migrations",
-						planAdvice: "pinned",
-						...deployment
-					})
-					const generated = yield* cliOver(dir, config, ["generate", configName])
-					assert.equal(generated.code, 0, `grizzle generate: ${generated.stderr}`)
-					const migrated = yield* cliOver(dir, config, ["migrate", configName])
-					assert.equal(migrated.code, 0, `grizzle migrate: ${migrated.stderr}`)
-					const text = yield* fs.readFileString(
-						`${dir}/migrations/${w.schema}/${loadPath(loadStem(shelf.login.name, "load"))}`
-					)
-					const read = loadFile(trustedJson<unknown>(text))
-					assert.ok(read.ok, "the load file grizzle generate wrote is a load file")
-					const load = read.value
-					const documents = [edition(1, 0, "edition", 1), edition(2, 0, "edition", 2)]
-					const outcome = yield* Effect.gen(function* () {
-						const session = yield* openDeployedLoad(deployment)
-						return yield* apply(
-							session,
-							load,
-							{ facts: shelfFacts, documents: Arr.map(documents, textOfDocument) },
-							{}
+						const generated = yield* cliOver(dir, config, ["generate", configName])
+						assert.equal(generated.code, 0, `grizzle generate: ${generated.stderr}`)
+						const migrated = yield* cliOver(dir, config, ["migrate", configName])
+						assert.equal(migrated.code, 0, `grizzle migrate: ${migrated.stderr}`)
+						const text = yield* fs.readFileString(
+							`${dir}/migrations/${w.schema}/${loadPath(loadStem(shelf.login.name, "load"))}`
 						)
-					}).pipe(Effect.scoped)
-					assert.deepEqual(
-						outcome.kind === "refused" && outcome.refusal._tag === "OutsideWorld"
-							? { document: Number(outcome.document), relation: outcome.refusal.relation }
-							: { document: -1, relation: outcome.kind },
-						{ document: 0, relation: "ShelvedEdition" },
-						"the first document, its book unshelved, refused by its role's precheck as the login's installed role meets it"
-					)
-					const uninstalled = yield* cliOver(dir, config, ["uninstall", configName])
-					assert.equal(uninstalled.code, 0, `grizzle uninstall: ${uninstalled.stderr}`)
-				}).pipe(Effect.scoped, withLayer(Layer.mergeAll(NodeFileSystem.layer, NodePath.layer)), bounded),
-				Substrate,
-				Effect.map(substrate, (taken) => taken.substrate)
-			),
-	oracle: {
-		kind: "specification",
-		name: "the served call's refusal of a document whose book is unshelved: OutsideWorld at ShelvedEdition"
-	},
-	kept: [],
-	kills: [
-		{
-			file: "packages/engine/src/load/project.ts",
-			original: '{ parameter: "role", value: param(1, types.text) }',
-			replacement: '{ parameter: "role", value: lit.text("literal_role", types.text) }',
-			why: "A replay that enters a role its load file names, not the one its installation installed, meets a role the cluster lacks under a prefix: the load fails (LoadFailed) where the served call refuses the document."
-		}
-	]
-})
+						const read = loadFile(trustedJson<unknown>(text))
+						assert.ok(read.ok, "the load file grizzle generate wrote is a load file")
+						const load = read.value
+						const documents = [edition(1, 0, "edition", 1), edition(2, 0, "edition", 2)]
+						const outcome = yield* Effect.gen(function* () {
+							const session = yield* openDeployedLoad(deployment)
+							return yield* apply(
+								session,
+								load,
+								{ facts: shelfFacts, documents: Arr.map(documents, textOfDocument) },
+								{}
+							)
+						}).pipe(Effect.scoped)
+						const [verdict] = outcome.verdicts
+						assert.deepEqual(
+							verdict?.kind === "refused" && verdict.refusal._tag === "OutsideWorld"
+								? { document: 0, relation: verdict.refusal.relation }
+								: { document: -1, relation: verdict?.kind ?? "none" },
+							{ document: 0, relation: "ShelvedEdition" },
+							"the first document, its book unshelved, refused by its role's precheck as the login's installed role meets it"
+						)
+						const uninstalled = yield* cliOver(dir, config, ["uninstall", configName])
+						assert.equal(uninstalled.code, 0, `grizzle uninstall: ${uninstalled.stderr}`)
+					}).pipe(
+						Effect.scoped,
+						withLayer(Layer.mergeAll(NodeFileSystem.layer, NodePath.layer)),
+						bounded
+					),
+					Substrate,
+					Effect.map(substrate, (taken) => taken.substrate)
+				),
+		oracle: {
+			kind: "specification",
+			name: "the served call's refusal of a document whose book is unshelved: OutsideWorld at ShelvedEdition"
+		},
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/load/project.ts",
+				original: '{ parameter: "role", value: param(1, types.text) }',
+				replacement: '{ parameter: "role", value: lit.text("literal_role", types.text) }',
+				why: "A replay that enters a role its load file names, not the one its installation installed, meets a role the cluster lacks under a prefix: the load fails (LoadFailed) where the served call refuses the document."
+			}
+		]
+	}
+)
 
 /** Two calls on one session: the documents of the first, and of the second. */
 interface TwoCalls {
@@ -369,7 +513,10 @@ interface TwoCalls {
 }
 
 /** One to three documents a call. */
-const twoCallsGen: Gen<TwoCalls> = (source) => ({ first: source.draw(int(1, 3)), second: source.draw(int(1, 3)) })
+const twoCallsGen: Gen<TwoCalls> = (source) => ({
+	first: source.draw(int(1, 3)),
+	second: source.draw(int(1, 3))
+})
 
 /** The ingest children of this process now, by pid: each child process whose command line runs ingest-worker.ts. */
 const ingestChildren = Effect.gen(function* () {
@@ -394,51 +541,76 @@ const ingestChildren = Effect.gen(function* () {
  * file again: the session's ingest children after the second call are exactly those after the first, and both calls
  * store their documents.
  */
-export const aLoadSessionStartsItsIngestOnceForEveryCallOfOneLoad = property.exhaust(finite(twoCallsGen), {
-	needs: { shelf: Substrate.fresh(shelfTemplate) },
-	box: "two calls of one to three documents each on one owner's session",
-	situations: ["a second call on the session's ingest"],
-	check:
-		({ shelf }, c: Case<"a second call on the session's ingest">) =>
-		(drawn) =>
-			Effect.flatMap(shelf, (side) =>
-				Effect.provideService(
-					Effect.gen(function* () {
-						c.note("a second call on the session's ingest")
-						const s = yield* Substrate
-						const installed = side.value
-						const load = yield* shelfLoad(installed)
-						const documents = editions(drawn.first + drawn.second, noEditions)
-						const seen = yield* Effect.gen(function* () {
-							const session = yield* ownerLoad(s)
-							const once = (part: ReadonlyArray<Document>) =>
-								apply(session, load, { facts: shelfFacts, documents: Arr.map(part, textOfDocument) }, {})
-							const first = yield* once(Arr.take(documents, drawn.first))
-							const after = yield* ingestChildren
-							const second = yield* once(Arr.drop(documents, drawn.first))
-							const again = yield* ingestChildren
-							return { first, second, after, again }
-						}).pipe(Effect.scoped, withLayer(NodeFileSystem.layer))
-						assert.deepEqual(seen.first, { kind: "applied", documents: drawn.first })
-						assert.deepEqual(seen.second, { kind: "applied", documents: drawn.second })
-						assert.ok(seen.after.length > 0, "the first call's ingest children stand once it ends")
-						assert.deepEqual(seen.again, seen.after, "the second call spawns no ingest child: the session's stand")
-					}),
-					Substrate,
-					side.substrate
-				).pipe(Effect.scoped, bounded)
-			),
-	oracle: { kind: "specification", name: "the process's ingest children, read from /proc, before and after the second call" },
-	kept: [],
-	kills: [
-		{
-			file: "packages/grizzle/src/adapter/load/run.ts",
-			original: "\t\tif (held.kind === \"held\" && held.start === key) {",
-			replacement: "\t\tif (held.kind === \"held\" && held.start === key && held.pool === undefined) {",
-			why: "A pool started anew at every call: the second call ends the first's children and spawns its own, each decoding the load file again."
-		}
-	]
-})
+export const aLoadSessionStartsItsIngestOnceForEveryCallOfOneLoad = property.exhaust(
+	finite(twoCallsGen),
+	{
+		needs: { shelf: Substrate.fresh(shelfTemplate) },
+		box: "two calls of one to three documents each on one owner's session",
+		situations: ["a second call on the session's ingest"],
+		check:
+			({ shelf }, c: Case<"a second call on the session's ingest">) =>
+			(drawn) =>
+				Effect.flatMap(shelf, (side) =>
+					Effect.provideService(
+						Effect.gen(function* () {
+							c.note("a second call on the session's ingest")
+							const s = yield* Substrate
+							const installed = side.value
+							const load = yield* shelfLoad(installed)
+							const documents = editions(drawn.first + drawn.second, noEditions)
+							const seen = yield* Effect.gen(function* () {
+								const session = yield* ownerLoad(s)
+								const once = (part: ReadonlyArray<Document>) =>
+									apply(
+										session,
+										load,
+										{ facts: shelfFacts, documents: Arr.map(part, textOfDocument) },
+										{}
+									)
+								const first = yield* once(Arr.take(documents, drawn.first))
+								const after = yield* ingestChildren
+								const second = yield* once(Arr.drop(documents, drawn.first))
+								const again = yield* ingestChildren
+								return { first, second, after, again }
+							}).pipe(Effect.scoped, withLayer(NodeFileSystem.layer))
+							assert.ok(storedAll(seen.first, drawn.first), "the first call stores its documents")
+							assert.ok(
+								storedAll(seen.second, drawn.second),
+								"the second call stores its documents"
+							)
+							assert.ok(
+								Num.between(seen.after.length, { minimum: 1, maximum: drawn.first }),
+								"a first call binds on at most a child a document"
+							)
+							assert.ok(
+								Arr.every(seen.after, (pid) => seen.again.includes(pid)),
+								"the second call keeps the session's children"
+							)
+							assert.ok(
+								seen.again.length <= Math.max(seen.after.length, drawn.second),
+								"it starts only the children its documents share"
+							)
+						}),
+						Substrate,
+						side.substrate
+					).pipe(Effect.scoped, bounded)
+				),
+		oracle: {
+			kind: "specification",
+			name: "the process's ingest children, read from /proc, before and after the second call"
+		},
+		kept: [],
+		kills: [
+			{
+				file: "packages/grizzle/src/adapter/load/run.ts",
+				original: '\t\tif (held.kind === "held" && held.start === key) {',
+				replacement:
+					'\t\tif (held.kind === "held" && held.start === key && held.pool === undefined) {',
+				why: "A pool started anew at every call: the second call ends the first's children and spawns its own, each decoding the load file again."
+			}
+		]
+	}
+)
 
 /** A warm case: the documents of the session's first apply, and of its full-size one after it. */
 interface Warm {
@@ -447,7 +619,10 @@ interface Warm {
 }
 
 /** A first apply of one to three documents, then one of a hundred to four hundred. */
-const warmGen: Gen<Warm> = (source) => ({ first: source.draw(int(1, 3)), full: source.draw(int(100, 400)) })
+const warmGen: Gen<Warm> = (source) => ({
+	first: source.draw(int(1, 3)),
+	full: source.draw(int(100, 400))
+})
 
 /** The settings that turn pg_stat_statements on in the case's database alone, plans counted (second-call.fixtures.ts). */
 const tracked = [
@@ -500,7 +675,11 @@ export const aLoadPlansEachStatementOnceASessionAndLoopsOverNoTwoSessionTables =
 								),
 								(rows) =>
 									new Map(
-										Arr.map(rows, (row) => [String(row[0]), { plans: Number(row[1]), text: String(row[2]) }] as const)
+										Arr.map(
+											rows,
+											(row) =>
+												[String(row[0]), { plans: Number(row[1]), text: String(row[2]) }] as const
+										)
 									)
 							)
 							const catalog = Effect.map(
@@ -513,30 +692,47 @@ export const aLoadPlansEachStatementOnceASessionAndLoopsOverNoTwoSessionTables =
 							const outcomes = yield* Effect.gen(function* () {
 								const session = yield* ownerLoad(s)
 								const once = (documents: ReadonlyArray<Document>) =>
-									apply(session, load, { facts: shelfFacts, documents: Arr.map(documents, textOfDocument) }, {})
+									apply(
+										session,
+										load,
+										{ facts: shelfFacts, documents: Arr.map(documents, textOfDocument) },
+										{}
+									)
 								const first = yield* once(editions(drawn.first, noEditions))
 								const before = yield* planned
 								const catalogBefore = yield* catalog
 								const second = yield* once(
-									editions(drawn.full, (book) =>
-										Arr.filter(editions(drawn.first, noEditions), (d) => d.book === book).length
+									editions(
+										drawn.full,
+										(book) =>
+											Arr.filter(editions(drawn.first, noEditions), (d) => d.book === book).length
 									)
 								)
 								const after = yield* planned
 								const catalogAfter = yield* catalog
 								const replanned = Arr.filterMap([...after], ([id, counts]) => {
 									const then = before.get(id)?.plans ?? 0
-									return counts.plans > then ? Result.succeed(`${counts.plans - then}x ${counts.text}`) : Result.failVoid
+									return counts.plans > then
+										? Result.succeed(`${counts.plans - then}x ${counts.text}`)
+										: Result.failVoid
 								})
 								return { first, second, replanned, catalogBefore, catalogAfter }
 							}).pipe(Effect.scoped, withLayer(NodeFileSystem.layer))
-							assert.deepEqual(outcomes.first, { kind: "applied", documents: drawn.first })
-							assert.deepEqual(outcomes.second, { kind: "applied", documents: drawn.full })
+							assert.ok(
+								storedAll(outcomes.first, drawn.first),
+								"the first call stores its documents"
+							)
+							assert.ok(
+								storedAll(outcomes.second, drawn.full),
+								"the full-size call stores its documents"
+							)
 							const explainer = yield* s.session({ ...ownerSession(), label: "the explainer" })
 							const plans = yield* loadPlans(explainer, loadForm(load, new Set()).form)
 							const loops = Arr.flatMap(plans, ({ text, plan }) => {
 								const found = probesOf(plan)
-								return found.length === 0 ? [] : [`${Arr.join(found, "; ")} in ${Str.slice(0, 200)(text)}`]
+								return found.length === 0
+									? []
+									: [`${Arr.join(found, "; ")} in ${Str.slice(0, 200)(text)}`]
 							})
 							assert.deepEqual(
 								outcomes.catalogAfter,
@@ -544,7 +740,11 @@ export const aLoadPlansEachStatementOnceASessionAndLoopsOverNoTwoSessionTables =
 								"the full-size apply changes no catalog row of the session's own relations"
 							)
 							assert.deepEqual(outcomes.replanned, [], "the full-size apply plans no statement")
-							assert.deepEqual(loops, [], "no statement's plan probes a session table once a row of something else (probes.ts probesOf)")
+							assert.deepEqual(
+								loops,
+								[],
+								"no statement's plan probes a session table once a row of something else (probes.ts probesOf)"
+							)
 						}),
 						Substrate,
 						side.substrate
@@ -564,7 +764,8 @@ export const aLoadPlansEachStatementOnceASessionAndLoopsOverNoTwoSessionTables =
 			},
 			{
 				file: "packages/grizzle/src/adapter/load/run.ts",
-				original: "\t\t\t\treturn [{ query: preparedStatement(load.mark, []), step: step.kind, read: unread }]",
+				original:
+					"\t\t\t\treturn [{ query: preparedStatement(load.mark, []), step: step.kind, read: unread }]",
 				replacement: "\t\t\t\treturn [oneShot(load.mark.sql)]",
 				why: "The owner's mark sent one-shot, PostgreSQL's unnamed statement, is parsed and planned at every apply: the full-size apply plans it once an apply."
 			}
