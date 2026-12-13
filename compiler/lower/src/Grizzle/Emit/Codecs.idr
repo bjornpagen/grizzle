@@ -49,21 +49,21 @@ edgeAlias = tsIdent "E"
 
 ||| A codec's parameter: `r` a row, `rows` every row, `e` an element, `a` a sum arm, `c` the kit, `i` an input,
 ||| `p` a payload, `k` claims. Fixed identifiers (`tsIdent` is total and leaves a valid identifier unchanged).
-export
+public export
 param : String -> TsName
 param = tsIdent
 
-export
+public export
 local : String -> TsExpr
 local s = EName (Local (param s))
 
 ||| `R.<path...>`: a member of the runtime's namespace import.
-export
+public export
 rt : List String -> TsExpr
 rt = foldl EProp (EName (Local runtimeAlias))
 
 ||| `R.kit.<name>`: the runtime's codec kit (packages/run/src/kit.ts).
-export
+public export
 kitOf : String -> TsExpr
 kitOf n = rt ["kit", n]
 
@@ -84,25 +84,29 @@ export
 rtType : String -> List TsType -> TsType
 rtType n = TRef (Member runtimeAlias (tsIdent n))
 
+public export
 strings : List String -> TsExpr
 strings ss = EArray (map EString ss)
 
+public export
 natExpr : Nat -> TsExpr
 natExpr n = EInteger (natToInteger n)
 
-export
+public export
 bits64Expr : Bits64 -> TsExpr
 bits64Expr b = EInteger (cast b)
 
+public export
 kit : TsExpr
 kit = local "c"
 
 ||| `c.<method>(args)`: a call of the encode or JSON kit passed to a codec.
+public export
 kitCall : String -> List TsExpr -> TsExpr
 kitCall m = ECall (EProp kit m)
 
 ||| The expression an input path names under `root` (`i.a.b`).
-export
+public export
 pathOf : TsExpr -> List String -> TsExpr
 pathOf = foldl EProp
 
@@ -162,7 +166,7 @@ mutual
 
 ||| The kit's one name for a wire type's text, key and JSON forms (`c.int8`, `R.wire.keyText("int8", v)`,
 ||| `R.json.of.int8`). A domain uses its base's.
-export
+public export
 kitTag : Wire -> String
 kitTag (Scalar WBool)      = "bool"
 kitTag (Scalar WInt2)      = "int2"
@@ -193,7 +197,7 @@ cellOf row i = ECall (kitOf "at") [row, natExpr i]
 
 ||| A parameter that may go unread: an arrow over fields that may be none (a sum arm with no field, an empty heading) names its
 ||| parameter `_x` when it reads nothing, which `noUnusedParameters` admits.
-export
+public export
 paramFor : List a -> String -> TsName
 paramFor [] s = param ("_" ++ s)
 paramFor _  s = param s
@@ -280,12 +284,14 @@ data MemberPath : Type where
   Static : List String -> MemberPath
   Under  : TsName -> List String -> MemberPath
 
+public export
 pathExpr : MemberPath -> TsExpr
 pathExpr (Static p)  = strings p
 pathExpr (Under q p) = case p of
   [] => EName (Local q)
   _  => ECall (EProp (EName (Local q)) "concat") [strings p]
 
+public export
 child : MemberPath -> String -> MemberPath
 child (Static p)  k = Static (p ++ [k])
 child (Under q p) k = Under q (p ++ [k])
@@ -296,7 +302,7 @@ mutual
   ||| Every byte a writer emits counts toward the input's budget, which `R.kit.encode` holds. A composite is the
   ||| literal of its fields' texts, an array of its elements' (`c.array` gives each element its path), a sum of its
   ||| tag and its arm's fields (`c.sumOf` dispatches on the value's tag). Every refusal carries the member's path.
-  export
+  public export
   writeParam : ValueSite -> Wire -> TsExpr -> MemberPath -> TsExpr
   writeParam _ (Text (MkTextFacts bytes CheckNfc))  v p = kitCall "text" [v, bits64Expr bytes, pathExpr p]
   writeParam _ (Text (MkTextFacts bytes ProvedNfc)) v p = kitCall "textNfc" [v, bits64Expr bytes, pathExpr p]
@@ -313,14 +319,16 @@ mutual
   writeParam _ (Sum (a ::: as)) v p = kitCall "sumOf" [v, EObject (armWriter p a :: armWriters p as)]
 
   ||| A composite's fields, each in a literal, its path the composite's and the field's name.
-  export
+  public export
   writeFields : MemberPath -> List (String, Wire) -> TsExpr -> List TsExpr
   writeFields _ [] _ = []
   writeFields p ((k, w) :: fs) v = writeParam InLiteral w (EProp v k) (child p k) :: writeFields p fs v
 
+  public export
   armWriter : MemberPath -> (String, List (String, Wire)) -> (String, TsExpr)
   armWriter p (tag, fs) = (tag, EArrow [paramFor fs "a", paramFor fs "c"] (EArray (writeFields p fs (local "a"))))
 
+  public export
   armWriters : MemberPath -> List (String, List (String, Wire)) -> List (String, TsExpr)
   armWriters _ [] = []
   armWriters p (a :: as) = armWriter p a :: armWriters p as
