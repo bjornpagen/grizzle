@@ -128,6 +128,9 @@ const oneLine = (text: string): string =>
 		" | "
 	)
 
+/** The version scripts/pack.ts stamps on every @bjornpagen/* package the run packs: a prerelease no registry holds. */
+const packVersion = "0.0.0-e2e"
+
 /** The child's environment: the run's PATH and HOME and the database it owns, and nothing of the repository's. */
 const envOf = (run: Run): Readonly<Record<string, string>> => ({
 	PATH: run.path,
@@ -644,7 +647,11 @@ const phasesOf = (run: Run, target: string): Readonly<Record<PhaseName, Phase>> 
 						"scripts/pack.ts is not in this checkout: no packer builds the published packages (dist JS and d.ts, a version, workspace:* rewritten)"
 					)
 				}
-				const ran = yield* succeed(run, "pack", repository, "node", [packer, run.packs])
+				const ran = yield* succeed(run, "pack", repository, "node", [
+					packer,
+					run.packs,
+					packVersion
+				])
 				const tarballs = Arr.filter(Arr.map(Str.split("\n")(ran.stdout), Str.trim), (l) =>
 					Str.endsWith(".tgz")(l)
 				)
