@@ -109,6 +109,7 @@ export const memberEntryTemplate = migratedOnceTemplate({
 	declaredIn: import.meta,
 	name: "member entry",
 	stored: [],
+	live: [],
 	options: {
 		label: "member entry",
 		first: (name) => {

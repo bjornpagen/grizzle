@@ -47,6 +47,7 @@ export const ordersTemplate = migratedOnceTemplate({
 	declaredIn: import.meta,
 	name: "clock order",
 	stored: [],
+	live: [],
 	options: {
 		label: "orders",
 		first: (name) => {

@@ -101,6 +101,7 @@ export const sittingsTemplate = migratedOnceTemplate({
 	declaredIn: import.meta,
 	name: "role contexts",
 	stored: [],
+	live: [],
 	options: {
 		label: "sittings",
 		first: (name) => {

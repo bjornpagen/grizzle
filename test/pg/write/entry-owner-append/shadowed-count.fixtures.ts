@@ -70,6 +70,7 @@ export const shadowTemplate = migratedOnceTemplate({
 	declaredIn: import.meta,
 	name: "entry shadowed count",
 	stored: [],
+	live: [],
 	options: {
 		label: "shadow",
 		first: (name) => {

@@ -45,7 +45,7 @@ import {
 	type Version
 } from "#test/support/install-migrate.ts"
 import { parsedSchemaName } from "#test/support/kernel/naming.ts"
-import { assertExercises } from "#test/support/load/claims.ts"
+import { assertExercises, type LiveClaim } from "#test/support/load/claims.ts"
 import { fromEmpty, fromSnapshot, type Previous } from "#test/support/migrate/kit.ts"
 import type { RealInstallPlan } from "#test/support/oracle/install/real.ts"
 import type { SqlError } from "#test/support/pg.ts"
@@ -451,6 +451,8 @@ export const migratedOnceTemplate = (spec: {
 	readonly options: MigratedDraft
 	/** Each derived relation the fixture claims its installation stores (load/claims.ts), held as the template is planned. */
 	readonly stored: ReadonlyArray<string>
+	/** Each derived relation the fixture claims its installation keeps live, and why (load/claims.ts LiveClaim). */
+	readonly live: ReadonlyArray<LiveClaim>
 }): SubstrateTemplate<Installed> =>
 	installTemplate({
 		budget: templateNeedBudget,
@@ -461,7 +463,8 @@ export const migratedOnceTemplate = (spec: {
 			Effect.map(migratedHistory(spec.options, names.schema), (steps) => {
 				assertExercises(Arr.lastNonEmpty(steps).plan.installation, {
 					fixture: spec.options.label,
-					stored: spec.stored
+					stored: spec.stored,
+					live: spec.live
 				})
 				return { names, steps }
 			}),

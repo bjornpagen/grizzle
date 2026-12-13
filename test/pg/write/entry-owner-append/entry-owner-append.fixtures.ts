@@ -121,6 +121,7 @@ export const appendsTemplate = migratedOnceTemplate({
 	declaredIn: import.meta,
 	name: "entry owner append",
 	stored: [],
+	live: [],
 	options: {
 		label: "appends",
 		first: (name) => {

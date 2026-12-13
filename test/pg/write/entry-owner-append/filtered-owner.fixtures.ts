@@ -95,6 +95,7 @@ export const filteredTemplate = migratedOnceTemplate({
 	declaredIn: import.meta,
 	name: "entry owner filtered",
 	stored: [],
+	live: [],
 	options: {
 		label: "filtered",
 		first: (name) => {

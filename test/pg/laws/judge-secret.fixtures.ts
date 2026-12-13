@@ -70,6 +70,7 @@ export const secretTemplate = migratedOnceTemplate({
 	declaredIn: import.meta,
 	name: "judge secret",
 	stored: [],
+	live: [],
 	options: {
 		label: "judge_secret",
 		first: (name) => {

@@ -1043,6 +1043,7 @@ const historyTemplate = (shape: Shape, history: History): SubstrateTemplate<Inst
 		declaredIn: import.meta,
 		name: `lowering ${shape} ${history}`,
 		stored: [],
+		live: [],
 		options: {
 			label: `lowering_${history}`,
 			first: (name) => ({ described: succeeded(schemaDescIn(firstVersion(history, shape, name))) }),
@@ -1062,6 +1063,7 @@ export const loweringTemplatesOf = (shape: Shape) => ({
 		declaredIn: import.meta,
 		name: `lowering ${shape} fresh`,
 		stored: [],
+		live: [],
 		options: {
 			label: "lowering",
 			first: (name) => lastOf(shape, name),

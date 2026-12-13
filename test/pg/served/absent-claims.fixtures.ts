@@ -44,6 +44,7 @@ export const claimsTemplate = migratedOnceTemplate({
 	declaredIn: import.meta,
 	name: "absent claims",
 	stored: [],
+	live: [],
 	options: {
 		label: "claims",
 		first: (name) => {

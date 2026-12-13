@@ -55,6 +55,7 @@ export const visitsTemplate = migratedOnceTemplate({
 	declaredIn: import.meta,
 	name: "clock reach",
 	stored: [],
+	live: [],
 	options: {
 		label: "visits",
 		first: (name) => {

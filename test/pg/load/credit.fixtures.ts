@@ -20,13 +20,16 @@ import { loaded, workload } from "#compiler/public/workload.ts"
  *
  * - `negated`: each edition of a text with no line, its containment into Text stated;
  * - `selection-restricted`: each flagged edition's lines, its containment into Text stated of the flagged editions alone;
- * - `through a stored relation`: each book's texts (BookTexts, stored, a holder of Lines' unit) and their lines;
- * - `through an imported query`: the same, BookTexts a query Lines' definition imports.
+ * - `through a stored relation`: each book's texts (BookTexts, stored) and their lines, Lines kept live;
+ * - `through an imported query`: the same, BookTexts a query Lines' definition imports, Lines kept live.
  *
  * A login `credit` serves one loader writing Edition, Text and TextLine, its loaded member `load` and the same ChangeSet
  * per call, `once`; a login `serving` reads Lines (test/support/serving.ts readerLogin), which keeps it stored
- * (analysis/derived/storage.ts), each template claiming it stored (load/claims.ts), BookTexts beside it where the shape
- * stores it.
+ * (analysis/derived/storage.ts) under the negated and selection-restricted shapes, each template claiming it stored
+ * (load/claims.ts). Through a stored relation or an imported query, storage keeps Lines live, its upkeep's delta
+ * unbounded at its unit by the open relation it reads (core/causes.ts LiveReason `unboundedUpkeep`), which those
+ * templates claim exactly, BookTexts claimed stored beside it where the shape stores it; Text's lines are contained in
+ * Text, as its sealed unit requires of a member.
  *
  * @module
  */
@@ -53,6 +56,7 @@ const baseOf = (name: string, shape: CreditShape) =>
 		[
 			unit("Books", { book: int4 }),
 			unit.sealed("Texts", { text: int4 }),
+			contained(on(TextLine, "text"), on(Text, "text")),
 			shape === "selection-restricted"
 				? contained(
 						on(
@@ -88,7 +92,8 @@ const linesOf = (name: string, shape: CreditShape) => {
 					],
 					[]
 				),
-				stored: ["Lines"]
+				stored: ["Lines"],
+				live: []
 			}
 		case "selection-restricted":
 			return {
@@ -110,7 +115,8 @@ const linesOf = (name: string, shape: CreditShape) => {
 					],
 					[]
 				),
-				stored: ["Lines"]
+				stored: ["Lines"],
+				live: []
 			}
 		case "through a stored relation":
 		case "through an imported query": {
@@ -143,7 +149,24 @@ const linesOf = (name: string, shape: CreditShape) => {
 					],
 					[]
 				),
-				stored: shape === "through a stored relation" ? ["BookTexts", "Lines"] : ["Lines"]
+				stored: shape === "through a stored relation" ? ["BookTexts"] : [],
+				live: [
+					{
+						relation: "Lines",
+						why: {
+							kind: "unboundedUpkeep",
+							unit: "Books",
+							fields: ["book"],
+							delta: {
+								reason: "open",
+								relation:
+									shape === "through a stored relation"
+										? "BookTexts"
+										: "__canonical_69de7d93e5518c49"
+							}
+						}
+					}
+				]
 			}
 		}
 	}
@@ -151,7 +174,7 @@ const linesOf = (name: string, shape: CreditShape) => {
 
 /** A credit fixture of `shape` named `name`: its schema, its relations, its loader's login and its reader's. */
 export const creditAt = (name: string, shape: CreditShape) => {
-	const { top, stored } = linesOf(name, shape)
+	const { top, stored, live } = linesOf(name, shape)
 	const loader = role(
 		top,
 		"loader",
@@ -165,6 +188,7 @@ export const creditAt = (name: string, shape: CreditShape) => {
 		Text,
 		TextLine,
 		stored,
+		live,
 		login: login(top, "credit", [loader], {
 			connections: 1000,
 			sla: { millis: 600_000 },
@@ -180,6 +204,7 @@ const creditTemplate = (shape: CreditShape, label: string) =>
 		declaredIn: import.meta,
 		name: `credit ${shape}`,
 		stored: linesOf("credit", shape).stored,
+		live: linesOf("credit", shape).live,
 		options: {
 			label,
 			first: (name) => {

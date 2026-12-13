@@ -70,6 +70,7 @@ export const armsTemplate = migratedOnceTemplate({
 	declaredIn: import.meta,
 	name: "arm grants",
 	stored: [],
+	live: [],
 	options: {
 		label: "arms",
 		first: (name) => {

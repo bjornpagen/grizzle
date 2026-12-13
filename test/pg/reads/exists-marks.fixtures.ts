@@ -163,6 +163,7 @@ export const marksTemplate = migratedOnceTemplate({
 	declaredIn: import.meta,
 	name: "exists marks",
 	stored: ["Stretch"],
+	live: [],
 	options: {
 		label: "marks",
 		first: (name) => {

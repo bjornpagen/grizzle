@@ -54,6 +54,7 @@ export const notesTemplate = migratedOnceTemplate({
 	declaredIn: import.meta,
 	name: "entry grants",
 	stored: [],
+	live: [],
 	options: {
 		label: "notes",
 		first: (name) => {
