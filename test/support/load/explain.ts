@@ -5,7 +5,9 @@
  * EXPLAIN (GENERIC_PLAN, FORMAT JSON) of each guard, its parameters bound NULL on the extended protocol (a generic plan
  * reads none of them), its json answer parsed by the driver,, stratum, refill and check, the cut and the truncate: each
  * statement's parameters left unbound, as a generic plan leaves them. A load whose installation pins no advice
- * (ServedLoad `advise` absent) plans them so; the caller asserts its law over each tree.
+ * (ServedLoad `advise` absent) plans them so; the caller asserts its law over each tree. `sizing`, the owner's statements
+ * that fill the store to the size a case plans at (none for an empty store), runs first in the planning transaction,
+ * rolled back with it.
  */
 import { defined } from "@bjornpagen/testing/assert"
 import { Array as Arr, Effect, String as Str } from "effect"
@@ -71,7 +73,8 @@ const commandsOf = (text: string): ReadonlyArray<string> => Str.split(text, ";\n
 /** The generic plan of every statement of `form`, on `session`, which makes the form's session tables first. */
 export const loadPlans = (
 	session: RawSession,
-	form: ServedLoadForm
+	form: ServedLoadForm,
+	sizing: ReadonlyArray<string>
 ): Effect.Effect<ReadonlyArray<LoadPlan>, SqlError> =>
 	Effect.gen(function* () {
 		const statements = loadStatements(form)
@@ -87,6 +90,9 @@ export const loadPlans = (
 		}
 		yield* Effect.orDie(session.commit)
 		yield* session.begin
+		for (const statement of sizing) {
+			yield* session.query(statement, [])
+		}
 		for (const carrier of Arr.dedupe(
 			Arr.flatMap(statements, (statement) => carriersOf(statement.text.sql))
 		)) {

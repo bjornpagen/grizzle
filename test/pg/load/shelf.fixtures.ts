@@ -213,6 +213,7 @@ export const shelfAt = (name: string) => {
 		Source,
 		Citation,
 		Shelved,
+		Head,
 		loader,
 		login: login(full, "shelf", [loader], {
 			connections: 1000,
@@ -246,4 +247,23 @@ export const shelvingOf = (installed: Installed): string => {
 		Arr.map(shelvedBooks, (b) => `(${b})`),
 		", "
 	)}`
+}
+
+/**
+ * The owner's statement that grows Head's store past PostgreSQL's crossover with advice absent, where a DELETE of its
+ * rows by a join would read it whole (~10 * random_page_cost pages, L2's ruling, 13 Dec; item 206): rows of negative
+ * books, which no document names, each its own head, added one at a time until the store holds twice that many pages, as its server measures pages
+ * (block_size) and prices a random one (random_page_cost). Run in the planning transaction and rolled back with it, so a
+ * plan of the load file meets a store of a real installation's size, never analysed, its pages its estimate.
+ */
+export const headSizingOf = (installed: Installed): string => {
+	const names = namesOf(installed)
+	const s = shelfAt(installed.declared)
+	const head = names.table(s.Head)
+	const [book, n, ordinal] = [
+		names.column(s.Head, "book"),
+		names.column(s.Head, "n"),
+		names.column(s.Head, "ordinal")
+	]
+	return `DO $sizing$ DECLARE b int4 := 0; BEGIN WHILE pg_catalog.pg_relation_size('${head}'::pg_catalog.regclass) < 2 * pg_catalog.ceil(10 * pg_catalog.current_setting('random_page_cost')::float8) * pg_catalog.current_setting('block_size')::int8 LOOP b := b - 1; INSERT INTO ${head} (${book}, ${n}, ${ordinal}) VALUES (b, 0, b); END LOOP; END $sizing$`
 }

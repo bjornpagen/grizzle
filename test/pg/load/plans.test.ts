@@ -20,46 +20,70 @@ import { loadForm } from "#adapter/load/bind.ts"
 import type { ServedLoad } from "#compiler/plan/load.ts"
 import { lawPlans, modelRefusedOf, planGen, relationOfRead } from "#test/pg/load/plans.fixtures.ts"
 import { lineageAt, lineageTemplate } from "#test/pg/load/reference.fixtures.ts"
-import { shelfAt, shelfTemplate } from "#test/pg/load/shelf.fixtures.ts"
+import { headSizingOf, shelfAt, shelfTemplate } from "#test/pg/load/shelf.fixtures.ts"
 import { bounded } from "#test/support/deadline.ts"
 import type { Installed } from "#test/support/install-migrate.ts"
 import { loadPlans } from "#test/support/load/explain.ts"
-import { type Read, refusedReadsOf } from "#test/support/load/probes.ts"
+import { deleteTargetReadsOf, type Read, refusedReadsOf } from "#test/support/load/probes.ts"
 import { servedLoadsOf } from "#test/support/served-load.ts"
 import { ownerSession, Substrate, type SubstrateCase } from "#test/support/substrate/substrate.ts"
 
-/** The load files the law is held over: each test schema's loaded member. */
-type Situation = "Shelf's load file" | "Lineage's load file"
+/**
+ * The load files the law is held over, each test schema's loaded member, and the store each plans over: Shelf's over an
+ * empty store and over Head's store sized past PostgreSQL's crossover (shelf.fixtures.ts headSizingOf, item 206), where a
+ * DELETE of Head's dropped rows by a join reads it whole; Lineage's, which stores no derivation, over an empty one.
+ */
+const situations = [
+	"Shelf's load file over an empty store",
+	"Shelf's load file over Head sized past the crossover",
+	"Lineage's load file over an empty store"
+] as const
+type Situation = (typeof situations)[number]
 
-const situationGen: Gen<Situation> = element(["Shelf's load file", "Lineage's load file"] as const)
+const situationGen: Gen<Situation> = element(situations)
+
+/** Whether a situation's load file is Shelf's. */
+const shelved = (situation: Situation): boolean =>
+	situation !== "Lineage's load file over an empty store"
 
 /** The loaded member of `installed`'s login: Shelf's `load`, Lineage's one loaded member. */
 const loadOf = (situation: Situation, installed: Installed) =>
 	Effect.gen(function* () {
-		const login =
-			situation === "Shelf's load file"
-				? shelfAt(installed.declared).login
-				: lineageAt(installed.declared).login
+		const login = shelved(situation)
+			? shelfAt(installed.declared).login
+			: lineageAt(installed.declared).login
 		const loads = yield* servedLoadsOf(installed, login, login.workload)
 		const served = Option.getOrThrow(Arr.head(loads))
 		const load: ServedLoad = { ...served, advise: { kind: "absent" } }
 		return load
 	})
 
-/** The law over one installation's load file: every statement's probes, by its text. */
+/**
+ * The law over one installation's load file, at the situation's store: every statement's refused reads, by its text,
+ * and how each DELETE of a stored relation reads its target.
+ */
 const probedIn = (situation: Situation, side: SubstrateCase<Installed>) =>
 	Effect.provideService(
 		Effect.gen(function* () {
 			const s = yield* Substrate
 			const load = yield* loadOf(situation, side.value)
 			const explainer = yield* s.session({ ...ownerSession(), label: "the explainer" })
-			const plans = yield* loadPlans(explainer, loadForm(load, new Set()).form)
-			return Arr.flatMap(plans, ({ text, plan }) => {
-				const probes = refusedReadsOf(plan)
-				return probes.length === 0
-					? []
-					: [`${Arr.join(probes, "; ")} in ${Str.slice(0, 240)(text)}`]
-			})
+			const plans = yield* loadPlans(
+				explainer,
+				loadForm(load, new Set()).form,
+				situation === "Shelf's load file over Head sized past the crossover"
+					? [headSizingOf(side.value)]
+					: []
+			)
+			return {
+				refused: Arr.flatMap(plans, ({ text, plan }) => {
+					const probes = refusedReadsOf(plan)
+					return probes.length === 0
+						? []
+						: [`${Arr.join(probes, "; ")} in ${Str.slice(0, 240)(text)}`]
+				}),
+				deletes: Arr.flatMap(plans, ({ plan }) => deleteTargetReadsOf(plan))
+			}
 		}),
 		Substrate,
 		side.substrate
@@ -69,19 +93,28 @@ export const aLoadsStatementsReadItsSessionTablesWholeNeverOnceARow = property.e
 	finite(situationGen),
 	{
 		needs: { shelf: Substrate.fresh(shelfTemplate), lineage: Substrate.fresh(lineageTemplate) },
-		box: "the generic plan of every statement of each test schema's load file, no plan advice",
-		situations: ["Shelf's load file", "Lineage's load file"],
+		box: "the generic plan of every statement of each test schema's load file, no plan advice, over an empty store and Shelf's over Head sized past the crossover",
+		situations: [...situations],
 		check:
 			({ shelf, lineage }, c: Case<Situation>) =>
 			(situation) =>
 				Effect.gen(function* () {
 					c.note(situation)
-					const side = yield* situation === "Shelf's load file" ? shelf : lineage
-					const probes = yield* probedIn(situation, side)
+					const side = yield* shelved(situation) ? shelf : lineage
+					const { refused, deletes } = yield* probedIn(situation, side)
 					assert.deepEqual(
-						probes,
+						refused,
 						[],
-						"no statement probes a session table once a row of another relation"
+						"no statement probes a session table once a row of another relation or reads a stored relation whole"
+					)
+					assert.deepEqual(
+						Arr.filter(deletes, (read) => !Str.startsWith("Tid Scan of ")(read)),
+						[],
+						"every DELETE of a stored relation reads its target by tuple id"
+					)
+					assert.ok(
+						!shelved(situation) || Arr.isReadonlyArrayNonEmpty(deletes),
+						"Shelf's load file deletes Head's dropped rows by tuple id"
 					)
 				}),
 		oracle: {

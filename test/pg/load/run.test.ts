@@ -727,7 +727,7 @@ export const aLoadPlansEachStatementOnceASessionAndLoopsOverNoTwoSessionTables =
 								"the full-size call stores its documents"
 							)
 							const explainer = yield* s.session({ ...ownerSession(), label: "the explainer" })
-							const plans = yield* loadPlans(explainer, loadForm(load, new Set()).form)
+							const plans = yield* loadPlans(explainer, loadForm(load, new Set()).form, [])
 							const loops = Arr.flatMap(plans, ({ text, plan }) => {
 								const found = probesOf(plan)
 								return found.length === 0

@@ -30,7 +30,7 @@ const conditionKeys = [
 
 /**
  * A node of EXPLAIN (FORMAT JSON)'s plan as the probe law reads it: the fields explain.ts reads (PlanNode, which every
- * node of a loadPlans tree is), its alias, strategy, group key, CTE name and conditions, and its children as nodes of the
+ * node of a loadPlans tree is), its alias, strategy, group key, CTE name, operation and conditions, and its children as nodes of the
  * same reading.
  */
 export interface Read extends Omit<PlanNode, "Plans"> {
@@ -39,6 +39,7 @@ export interface Read extends Omit<PlanNode, "Plans"> {
 	readonly Strategy?: string
 	readonly "Group Key"?: ReadonlyArray<string>
 	readonly "CTE Name"?: string
+	readonly Operation?: string
 	readonly Filter?: string
 	readonly "Index Cond"?: string
 	readonly "Recheck Cond"?: string
@@ -223,3 +224,24 @@ export const refusedReadsOf = (node: Read): ReadonlyArray<string> => [
 	...probesOf(node),
 	...wholeReadsOf(node)
 ]
+
+/**
+ * How each DELETE of a stored relation in a plan reads its target, by relation: the node type of the scan under it of
+ * its own target as its own alias (`Tid Scan` where it deletes by tuple id, as C's refill and a served upkeep do).
+ */
+export const deleteTargetReadsOf = (plan: Read): ReadonlyArray<string> =>
+	Arr.flatMap(nodesOf(plan), (node) => {
+		const target = node["Relation Name"]
+		return node["Node Type"] === "ModifyTable" &&
+			node.Operation === "Delete" &&
+			target !== undefined &&
+			!sessional(target)
+			? Arr.map(
+					Arr.filter(
+						Arr.drop(nodesOf(node), 1),
+						(n) => scans(n) && n["Relation Name"] === target && n.Alias === node.Alias
+					),
+					(n) => `${n["Node Type"]} of ${target}`
+				)
+			: []
+	})
