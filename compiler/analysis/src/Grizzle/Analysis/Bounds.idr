@@ -447,12 +447,12 @@ both : (CardBound -> CardBound -> CardBound) -> TermBound -> TermBound -> TermBo
 both f (Bounded x) (Bounded y) = Bounded (f x y)
 both _ _ _ = NotBounded
 
-||| A relation binding enclosing a term: a let's, bounded by its bound relation's bound; or a recursive rule's rows so
-||| far, which no bound holds (the rule can compute values no table holds).
+||| A relation binding enclosing a term: one bounded by a bound, or one no bound holds (a recursive rule's rows so far,
+||| which can be values no table holds; a let whose bound relation has no bound).
 public export
 data Binding : Type where
   BoundedBy : CardBound -> Binding
-  RecursiveRows : Binding
+  NoBound : Binding
 
 -- The binding at an environment position (innermost first), when it is bounded.
 letsIn : List Binding -> Nat -> Lookup CardBound
@@ -488,7 +488,7 @@ mutual
   boundIn _ _ (Fix _ _ _) = NotBounded
   boundIn calls env (Let def body _) = case boundIn calls env def of
                                          Bounded b => boundIn calls (BoundedBy b :: env) body
-                                         NotBounded => NotBounded
+                                         NotBounded => boundIn calls (NoBound :: env) body
   boundIn calls env (DJoin DSemi l _ _ _) = boundIn calls env l
   boundIn calls env (DJoin DAnti l _ _ _) = boundIn calls env l
   boundIn calls env (DJoin DOne l _ _ _) = boundIn calls env l
@@ -498,8 +498,8 @@ mutual
   boundsIn _ _ [] = []
   boundsIn calls env (r :: rs) = boundIn calls env r :: boundsIn calls env rs
 
-||| A worst-case bound on a term's rows under its enclosing relation bindings (`lets`, innermost first: a let's bound,
-||| or a recursive rule's rows; reading a recursive rule's rows or a binding past the list leaves the term unbounded),
+||| A worst-case bound on a term's rows under its enclosing relation bindings (`lets`, innermost first; reading a
+||| binding no bound holds, or one past the list, leaves the term unbounded),
 ||| or none: a match region's AGM bound (each let binding's atom sized by
 ||| its bound relation's bound, each call's by `calls`, its declared row bound); a grouping's its input's plus one (a
 ||| grouping by no term is one row even over no input); an order's its input's, capped by a literal limit; a union's
@@ -508,6 +508,12 @@ mutual
 export
 relBound : (calls : String -> String -> CardBound) -> (lets : List Binding) -> Rel renv cenv h -> TermBound
 relBound = boundIn
+
+||| The binding a let's bound relation makes, from that relation's bound.
+export
+bindingOf : TermBound -> Binding
+bindingOf (Bounded b) = BoundedBy b
+bindingOf NotBounded = NoBound
 
 ||| Whether a term has a constant cap (a bound independent of every table and array): a dependent join stays correlated
 ||| only under one (Opt.Decorrelate).
