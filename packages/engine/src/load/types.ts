@@ -37,9 +37,19 @@
  */
 import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import { nominal } from "#compiler/core/brand.ts"
+import type { InputKey } from "#compiler/core/certificate.ts"
 import type { ProgramName } from "#compiler/core/ids.ts"
 import type { TypeRef } from "#compiler/core/literal.ts"
-import type { Dml, Expr, Insert, ObjectName, OperandSelect } from "#compiler/sql/ast.ts"
+import type {
+	Dml,
+	Expr,
+	Insert,
+	ObjectName,
+	OperandSelect,
+	StageCheck,
+	StageCopy,
+	StagedRead
+} from "#compiler/sql/ast.ts"
 
 declare const docOrdinalBrand: unique symbol
 
@@ -76,6 +86,18 @@ export interface Stage {
 	readonly input: string
 	readonly table: ObjectName
 	readonly columns: NonEmptyReadonlyArray<StageColumn>
+}
+
+/**
+ * A load's stage of one input as its compile reads it (Stage, with what its checks read): the input it stages (`of`),
+ * each field of it with its column's staged read (`fields`), the checks a call's COPY admits each row by (`checks`),
+ * which a load's pre-insert guards hold its documents to instead, and its COPY (`copy`), which admits every row.
+ */
+export interface LoadStage extends Stage {
+	readonly of: InputKey
+	readonly fields: NonEmptyReadonlyArray<{ readonly field: string; readonly read: StagedRead }>
+	readonly checks: ReadonlyArray<StageCheck>
+	readonly copy: StageCopy
 }
 
 /**
