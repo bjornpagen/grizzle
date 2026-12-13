@@ -305,7 +305,8 @@ shapes r so si =
         [] => if isNil conn then [] else [MkShaped ShapeInner applied noRels]
         [e] =>
           let ps = edgePreds e.pred ++ applied
-              uniqueOk = andB (e.kind == JoinSemi) (andB e.keysOnly (andB (not (isNil e.keys)) (orB e.hashable e.mergeable)))
+              uniqueOk = andB (e.kind == JoinSemi) (andB e.keysOnly (andB (not (isNil e.keys)) (andB (orB e.hashable e.mergeable)
+                           (isNil applied))))
               direct = if andB (e.right == si) (subsetOf e.left so)
                          then [MkShaped (if e.kind == JoinSemi then ShapeSemi else ShapeAnti) ps e.right]
                               ++ (if uniqueOk then [MkShaped ShapeSemiUniqueInner ps e.right] else [])
@@ -560,11 +561,7 @@ buildFence r cs k nm c =
                      (\s, p => r.rowsOf (lift s) (union (lift p) providers))
                      rels
                      (map (reEdge into intoSet) within)
-                     innerLocals
-                     []
-                     []
-                     AllRows
-                     BagRows
+                     innerLocals [] [] AllRows BagRows
           exposes = concatMap exposedOf rels
           kind = if lateral then LateralOffsetZero else MaterializedCte
           scan = MkAccess (FencedScan k) FenceOk WholeRows (landSet n cs providers) (r.rowsOf c providers) []
@@ -675,9 +672,7 @@ fenceRound firstName r done =
                      (map (apart . reEdge (landing n cs) (landSet n cs)) kept ++ laid.lateral)
                      (map (\l => { rel := landing n cs l.rel } l) (filter singletonLocal r.locals))
                      r.constants
-                     (map (reKey (landing n cs)) r.want)
-                     r.limit
-                     r.rowsKind
+                     (map (reKey (landing n cs)) r.want) r.limit r.rowsKind
        in Right (parent, done ++ laid.fences)
   where
     n : Nat

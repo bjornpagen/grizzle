@@ -40,6 +40,7 @@ data Projection = Projected SelectStmt Advice | ProjectionFailed ProjectionFault
 -- ---------------------------------------------------------------------------------------------------------------
 -- A small result monad over faults.
 
+public export
 Out : Type -> Type
 Out a = Either ProjectionFault a
 
@@ -64,9 +65,11 @@ append1 (x ::: xs) (y ::: ys) = x ::: (xs ++ (y :: ys))
 -- ---------------------------------------------------------------------------------------------------------------
 -- Names.
 
+export
 fenceIdent : Bits32 -> SqlIdent
 fenceIdent n = spell (SubplanName n)
 
+export
 aliasIdent : Bits32 -> SqlIdent
 aliasIdent o = spell (Alias o)
 
@@ -128,6 +131,7 @@ colExpr fps r c =
 trueExpr : SqlExpr NotNull
 trueExpr = ELit (LitBool True)
 
+export
 conj : List (SqlExpr NotNull) -> SqlExpr NotNull
 conj [] = trueExpr
 conj (e :: es) = foldl (\acc, x => EBinOp OpAnd acc x) e es
@@ -261,6 +265,7 @@ armCore (nm, pp) =
       (i :: is) => Right (MkSelectCore SelectAll (i ::: is) [FromSubquery False q (fenceIdent nm)] NoWhere [] NoHaving)
 
 ||| The statement: its one problem's, or the UNION ALL of its arms ordered by the wanted output labels.
+export
 statementOf : OffsetClause -> PlanEntry h -> Out SelectStmt
 statementOf offset e = case e.node of
   OneProblem pp => problemStatement pp offset
@@ -357,6 +362,7 @@ problemAdvice fps po rp =
 
 ||| A plan's advice items, its outermost problem planned under `outer` (Outermost for a statement of its own, the
 ||| source's plan name when it is an UPDATE's or DELETE's fenced source).
+export
 adviceUnder : PlanOf -> PlanEntry h -> Out (List AdviceItem)
 adviceUnder outer e =
   case traverseOut problemItems (problemsOf e.node) of
@@ -374,6 +380,7 @@ adviceUnder outer e =
             (Left why, _) => Left why
             (_, Left why) => Left why
 
+export
 adviceOf : PlanEntry h -> Out Advice
 adviceOf e = map MkAdvice (adviceUnder Outermost e)
 
@@ -384,140 +391,3 @@ projectPlan e = case (statementOf NoOffset e, adviceOf e) of
   (Right s, Right a) => Projected s a
   (Left why, _) => ProjectionFailed why
   (_, Left why) => ProjectionFailed why
-
--- ---------------------------------------------------------------------------------------------------------------
--- Data-changing statements.
-
-public export
-data DmlProjection = DmlProjected SqlStmt Advice | DmlFailed ProjectionFault
-
-||| The target and fenced source of an UPDATE or DELETE, joined on the key: the WHERE (key equalities, then the
-||| lowering's guard) and the outermost problem's advice (the source drives, the target is the plain nested loop's inner
-||| side, sought by its key index).
-keyedJoin : Bits32 -> Bits32 -> QualIdent -> List1 (SqlIdent, SqlIdent) -> List (SqlExpr NotNull) ->
-            (DmlWhere, List AdviceItem)
-keyedJoin targetOcc sourceName keyIndexIdent key guard =
-  let ta = aliasIdent targetOcc
-      sa = fenceIdent sourceName
-      eqs = map (\ks => EBinOp OpEq (ECol ta (fst ks)) (ECol sa (snd ks))) (forget key)
-      tgt = MkAdviceTarget ta Outermost
-      src = MkAdviceTarget sa Outermost
-   in ( DmlWhereExpr (conj (eqs ++ guard))
-      , [ JoinOrder (OrderRel src ::: [OrderRel tgt])
-        , JoinMethodItem NestedLoopPlainTag (InnerRel tgt)
-        , IndexScanItem tgt keyIndexIdent
-        , NoGatherItem src
-        , NoGatherItem tgt ] )
-
-||| A data-changing statement fed by a planned query, and its complete advice: an INSERT reads the query directly (its
-||| advice the query's); an UPDATE or DELETE reads it as the fenced source `(... OFFSET 0) AS q_<sourceName>`, its
-||| advice under that plan name, beside the outermost join of the source and the target.
-export
-projectDml : DmlShape -> PlanEntry h -> DmlProjection
-projectDml (DmlInsert target occ cols conflict returning) e =
-  case (statementOf NoOffset e, adviceUnder Outermost e) of
-    (Right q, Right items) =>
-      DmlProjected (StmtInsert (MkInsertStmt [] target (aliasIdent occ) cols (InsertSelect q) (conflictOf conflict) returning))
-                   (MkAdvice items)
-    (Left why, _) => DmlFailed why
-    (_, Left why) => DmlFailed why
-  where
-    conflictOf : InsertConflict -> OnConflict
-    conflictOf RefuseConflict = NoConflict
-    conflictOf (SkipConflict cols') = ConflictNothing (ConflictCols cols')
-projectDml (DmlUpdate target occ _ keyIdent _ key sets guard srcName returning) e =
-  case (statementOf OffsetFence e, adviceUnder (Subplan (fenceIdent srcName)) e) of
-    (Right q, Right items) =>
-      let (wh, outer) = keyedJoin occ srcName keyIdent key guard
-       in DmlProjected (StmtUpdate (MkUpdateStmt [] target (aliasIdent occ) sets
-                                     [FromSubquery False q (fenceIdent srcName)] wh returning))
-                       (MkAdvice (items ++ outer))
-    (Left why, _) => DmlFailed why
-    (_, Left why) => DmlFailed why
-projectDml (DmlDelete target occ _ keyIdent _ key guard srcName returning) e =
-  case (statementOf OffsetFence e, adviceUnder (Subplan (fenceIdent srcName)) e) of
-    (Right q, Right items) =>
-      let (wh, outer) = keyedJoin occ srcName keyIdent key guard
-       in DmlProjected (StmtDelete (MkDeleteStmt [] target (aliasIdent occ)
-                                     [FromSubquery False q (fenceIdent srcName)] wh returning))
-                       (MkAdvice (items ++ outer))
-    (Left why, _) => DmlFailed why
-    (_, Left why) => DmlFailed why
-
--- ---------------------------------------------------------------------------------------------------------------
--- The plan report's view.
-
-||| What the plan report prints of a statement's plan: its class and the rest of its cost, its worst-case bound, one
-||| line per plan node (indented, PostgreSQL's node names) and its advice text.
-public export
-record PlanSummary where
-  constructor MkPlanSummary
-  growth : String
-  cost : String
-  bound : String
-  nodes : List String
-  advice : String
-
-growthText : Growth -> String
-growthText OConst = "O(1)"
-growthText OLogSeek = "O(log n) per key seek"
-growthText OOutputSeek = "output-sensitive: O(log n) per row"
-growthText OFullScan = "full scan: O(n)"
-growthText ONLogN = "O(n log n)"
-growthText OSuperLinear = "super-linear"
-
-boundText : CardBound -> String
-boundText b =
-  show b.factor
-    ++ concatMap (\a => " * |" ++ a ++ "|") b.arrays
-    ++ (if b.tables.num == 0 then "" else " * N^(" ++ show b.tables.num ++ "/" ++ show b.tables.den ++ ")")
-
-methodText : JoinMethod -> String
-methodText HashJoin = "Hash Join"
-methodText NestedLoopPlain = "Nested Loop"
-methodText NestedLoopMaterialize = "Nested Loop (inner Materialize)"
-methodText NestedLoopMemoize = "Nested Loop (inner Memoize)"
-methodText MergeJoinPlain = "Merge Join"
-methodText MergeJoinMaterialize = "Merge Join (inner Materialize)"
-
-shapeText : JoinShape -> String
-shapeText ShapeInner = ""
-shapeText ShapeAnti = " Anti"
-shapeText ShapeSemi = " Semi"
-shapeText ShapeSemiUniqueInner = " (inner side made unique)"
-shapeText ShapeSemiUniqueOuter = " (outer side made unique)"
-
-scanText : ScanMethod -> String
-scanText (IndexScan _ q _) = "Index Scan using " ++ identText q.schema ++ "." ++ identText q.name
-scanText ValuesScan = "Function Scan on unnest"
-scanText (FencedScan _) = "Subquery or CTE Scan"
-
-planLines : JoinRegion -> String -> JoinPlan -> List String
-planLines r pad (Scan k ak) = case accessOf r k ak of
-  Found a => [pad ++ scanText a.method ++ " (relation " ++ show k ++ ")"]
-  Missing => [pad ++ "(relation " ++ show k ++ ": access " ++ show ak ++ " not planned)"]
-planLines r pad (Join m sh _ o i) =
-  (pad ++ methodText m ++ shapeText sh) :: (planLines r (pad ++ "  ") o ++ planLines r (pad ++ "  ") i)
-
-costText : PlanCost -> String
-costText c =
-  "unbounded passes " ++ show c.unboundedPasses ++ ", capped work " ++ show c.cappedWork
-    ++ ", heap fetches " ++ show c.heapFetches ++ ", materializations " ++ show c.materializations
-
-export
-planSummary : PlanEntry h -> PlanSummary
-planSummary e =
-  let lines = concatMap problemLines (problemsOf e.node)
-   in MkPlanSummary (growthText e.cost.growth) (costText e.cost) (boundText e.bound) lines
-        (case adviceOf e of
-           Right a => printAdvice a
-           Left _ => "")
-  where
-    problemLines : (ArmName, ProblemPlan h) -> List String
-    problemLines (arm, pp) =
-      let head = case arm of
-                   NoArm => []
-                   ArmNamed nm => ["Append arm q_" ++ show nm ++ ":"]
-          fenceLines = concatMap (\fp => ("q_" ++ show fp.fence.name ++ ":") :: planLines fp.chosen.region "  " fp.chosen.plan)
-                                 pp.fences
-       in head ++ fenceLines ++ planLines pp.top.region "" pp.top.plan

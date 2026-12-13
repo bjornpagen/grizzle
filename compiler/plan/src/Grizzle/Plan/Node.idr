@@ -386,31 +386,6 @@ record LocalPred where
   pred : Nat
   rel : Nat
 
-||| How an INSERT meets a key conflict: refused (the key's 23505, mapped by the program), or skipped on the arbiter
-||| index of the listed columns.
-public export
-data InsertConflict = RefuseConflict | SkipConflict (List1 SqlIdent)
-
-||| The data-changing statement a planned query feeds. An INSERT reads the planned query directly (pg_plan_advice has no
-||| item for ModifyTable, so its target is not planned). An UPDATE's or DELETE's source is the planned query as a fenced
-||| subquery `(... OFFSET 0) AS q_<sourceName>`, joined to the target `g_<targetOccurrence>` on the target's key by a
-||| plain nested loop whose inner side is the key index's seek (Analysis.Index's planned seek, at quantity 0), every
-||| node advised; `guard` are the lowering's conditions over both aliases (a multiplicity kernel's `__cnt + __w`),
-||| checked at that join. RETURNING is the lowering's.
-public export
-data DmlShape : Type where
-  DmlInsert :
-    (target : QualIdent) -> (targetOccurrence : Bits32) -> (cols : List1 SqlIdent) -> (conflict : InsertConflict) ->
-    (returning : RowsReturning) -> DmlShape
-  DmlUpdate :
-    (target : QualIdent) -> (targetOccurrence : Bits32) -> (keyIndex : Index) -> (keyIndexIdent : QualIdent) ->
-    (0 seek : SeekProof keyIndex) -> (key : List1 (SqlIdent, SqlIdent)) -> (sets : List1 SetAssign) ->
-    (guard : List (SqlExpr NotNull)) -> (sourceName : Bits32) -> (returning : ReturningClause) -> DmlShape
-  DmlDelete :
-    (target : QualIdent) -> (targetOccurrence : Bits32) -> (keyIndex : Index) -> (keyIndexIdent : QualIdent) ->
-    (0 seek : SeekProof keyIndex) -> (key : List1 (SqlIdent, SqlIdent)) ->
-    (guard : List (SqlExpr NotNull)) -> (sourceName : Bits32) -> (returning : RowsReturning) -> DmlShape
-
 ||| How many of a region's rows the statement keeps: all, or the first rows of its wanted order up to an int8 term (a
 ||| literal or a parameter, as the lowering spells it).
 public export
@@ -697,6 +672,27 @@ outputRels (Join _ ShapeInner _ o i) = union (outputRels o) (outputRels i)
 outputRels (Join _ ShapeSemiUniqueOuter _ _ i) = outputRels i
 outputRels (Join _ _ _ o _) = outputRels o
 
+||| The order a valid join plan delivers: its outer-most scan's access order, kept through nested loops and merge
+||| joins (both preserve their outer side's order), lost at a hash join and above an outer side made unique.
+export
+deliveredOrder : JoinRegion -> JoinPlan -> List SortKey
+deliveredOrder r (Scan rel k) = case accessOf r rel k of
+  Found a => a.order
+  Missing => []
+deliveredOrder r (Join m sh _ o _) =
+  case (m, sh) of
+    (HashJoin, _) => []
+    (_, ShapeSemiUniqueOuter) => []
+    _ => deliveredOrder r o
+
+||| Whether both sides of a merge join deliver the order of an edge's keys (outer side by its columns, inner by its),
+||| so PostgreSQL sorts neither (a sort would change the outer side's delivered order).
+inKeyOrderOf : JoinRegion -> JoinPlan -> JoinPlan -> RelSet -> Edge -> Bool
+inKeyOrderOf r o i so e =
+  let ks = if subsetOf e.left so then e.keys else map (\kv => (snd kv, fst kv)) e.keys
+   in andB (isOrderPrefix (map (\c => MkSortKey c SortAsc) (map fst ks)) (deliveredOrder r o))
+           (isOrderPrefix (map (\c => MkSortKey c SortAsc) (map snd ks)) (deliveredOrder r i))
+
 ||| The viability of a method: a probed inner side only below a plain or memoizing nested loop (Memoize only with a
 ||| hashable key, every parameter from the outer side, and no made-unique inner side, which PostgreSQL never
 ||| parameterizes); a hash join only with a hashable equi-join key; a merge join only with a mergeable one; a plain merge
@@ -706,14 +702,15 @@ methodViable r m sh probed o i =
   let across = edgesAcross r (relsOf o) (relsOf i)
       hashOk = any (\e => andB e.hashable (not (isNil e.keys))) across
       mergeOk = any (\e => andB e.mergeable (not (isNil e.keys))) across
+      ordered = any (inKeyOrderOf r o i (relsOf o)) (filter (\e => andB e.mergeable (not (isNil e.keys))) across)
    in case m of
         NestedLoopPlain => True
         NestedLoopMemoize =>
           andB probed (andB hashOk (andB (subsetOf (needsOf r i) (outputRels o)) (not (sh == ShapeSemiUniqueInner))))
         NestedLoopMaterialize => not probed
         HashJoin => andB (not probed) hashOk
-        MergeJoinMaterialize => andB (not probed) mergeOk
-        MergeJoinPlain => andB (not probed) (andB mergeOk (restorableInner r i))
+        MergeJoinMaterialize => andB (not probed) (andB mergeOk ordered)
+        MergeJoinPlain => andB (not probed) (andB mergeOk (andB ordered (restorableInner r i)))
 
 ||| A join's shape is one its edges admit: a semijoin or antijoin shape only where such an edge applies, an inner
 ||| shape only where none does.
@@ -774,19 +771,6 @@ planMismatches r p =
 public export
 ValidLowering : JoinRegion -> JoinPlan -> Type
 ValidLowering r p = isNil (planMismatches r p) = True
-
-||| The order a valid join plan delivers: its outer-most scan's access order, kept through nested loops and merge
-||| joins (both preserve their outer side's order), lost at a hash join and above an outer side made unique.
-export
-deliveredOrder : JoinRegion -> JoinPlan -> List SortKey
-deliveredOrder r (Scan rel k) = case accessOf r rel k of
-  Found a => a.order
-  Missing => []
-deliveredOrder r (Join m sh _ o _) =
-  case (m, sh) of
-    (HashJoin, _) => []
-    (_, ShapeSemiUniqueOuter) => []
-    _ => deliveredOrder r o
 
 ||| One region's chosen plan: the plan, valid for its region at quantity 0, what runs above it, its worst-case rows,
 ||| the order it delivers and its cost.
