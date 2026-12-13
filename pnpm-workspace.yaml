@@ -6,6 +6,7 @@ packages:
   - packages/openapi
   - packages/pg
   - packages/text
+  - packages/run
   # The CLI generator: OpenAPI documents, grizzle's or any other, to standalone Effect CLIs. Nothing imports it.
   - packages/cli-generator
   - "packages/experiments/*"
