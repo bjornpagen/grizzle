@@ -37,8 +37,9 @@
 			{ "from": "grizzle-pg", "allow": [] },
 			{ "from": "run", "allow": ["grizzle-text"] },
 			{ "from": "schema", "allow": ["grizzle-text"] },
-			// The oracle runs each side's grizzle as a child process of the side's own tree, so it imports no zone.
-			{ "from": "oracle", "allow": [] },
+			// The oracle runs each side's grizzle as a child process of the side's own tree, reads JSON through grizzle-text,
+			// and hosts the candidate's endpoints through the edge's test host.
+			{ "from": "oracle", "allow": ["grizzle-text", "edge", "run"] },
 			{ "from": "edge", "allow": ["run", "grizzle-text"] }
 		],
 		"coverage": {

@@ -1,9 +1,9 @@
 /**
- * The catalog and state reads tier 2 runs on each twin through psql, as text: every line a fact, sorted, so two
+ * The catalog and state reads tier 2 runs on each database through psql, as text: every line a fact, sorted, so two
  * installations compare line by line. The schemas read are every one but PostgreSQL's own.
  */
 
-const ownSchemas = `n.nspname not in ('pg_catalog', 'information_schema', 'pg_toast') and n.nspname not like 'pg_temp_%' and n.nspname not like 'pg_toast_temp_%'`
+export const ownSchemas = `n.nspname not in ('pg_catalog', 'information_schema', 'pg_toast', 'oracle_before') and n.nspname not like 'pg_temp_%' and n.nspname not like 'pg_toast_temp_%'`
 
 /** An ACL's entries as one text, sorted, so the same privileges granted in another order read alike. */
 const acl = (column: string): string =>
@@ -36,8 +36,8 @@ union all select 'member ' || r.rolname || ' in ' || g.rolname || ' inherit=' ||
 
 /**
  * The types whose values the database stamps (its clock, its transaction ids, its WAL positions), and ranges of them,
- * read through any domain over them: a twin's state digest reads such a column as the word `<stamped>`, so two twins
- * installed at different instants digest alike, and every other column as its text.
+ * read through any domain over them: a database's state digest reads such a column as the word `<stamped>`, so two databases
+ * installed at different timestamps digest alike, and every other column as its text.
  */
 const stampedTypes = `'timestamptz'::regtype, 'timestamp'::regtype, 'tstzrange'::regtype, 'tsrange'::regtype, 'tstzmultirange'::regtype, 'xid'::regtype, 'xid8'::regtype, 'pg_lsn'::regtype`
 
@@ -49,3 +49,33 @@ const stampedTypes = `'timestamptz'::regtype, 'timestamp'::regtype, 'tstzrange':
  */
 export const digestStatementsSql = `select format('select %L || '' '' || count(*) || '' '' || encode(sha256(convert_to(coalesce(string_agg(x, E''\\n'' order by x collate "C"), ''''), ''UTF8'')), ''hex'') from (select concat_ws(E''\\t'', %s) as x from only %I.%I) r', n.nspname || '.' || c.relname, (select string_agg(case when coalesce(nullif(t.typbasetype, 0), a.atttypid) in (${stampedTypes}) then quote_literal('<stamped>') else format('coalesce(%I::text, %L)', a.attname, '<null>') end, ', ' order by a.attnum) from pg_attribute a join pg_type t on t.oid = a.atttypid where a.attrelid = c.oid and a.attnum > 0 and not a.attisdropped), n.nspname, c.relname) from pg_class c join pg_namespace n on n.oid = c.relnamespace where ${ownSchemas} and c.relkind in ('r', 'p', 'm') order by n.nspname collate "C", c.relname collate "C"
 \\gexec`
+
+/**
+ * The statements that copy every table of the installation, whole, into the schema `oracle_before` (each named by its
+ * schema-qualified name), so a migration's bijection reads the rows each table held before it. psql runs each with
+ * \\gexec.
+ */
+export const copyBeforeSql = `create schema oracle_before;
+select format('create table oracle_before.%I as table only %I.%I', n.nspname || '.' || c.relname, n.nspname, c.relname) from pg_class c join pg_namespace n on n.oid = c.relnamespace where ${ownSchemas} and c.relkind in ('r', 'p')
+\\gexec`
+
+/**
+ * The statements that digest, for every table copied before a migration that the migration kept, its rows then and
+ * now over the columns it has kept (by name, in the copy's column order): one line each, `<table> before|after <rows>
+ * <sha256>`, so a kept table's two lines agree exactly when the migration kept every row's kept values. psql runs
+ * each with \\gexec, then the copy is dropped.
+ */
+export const bijectionSql = `with kept as (
+	select b.relname as copy, n.nspname as schema_name, c.relname as table_name, string_agg(format('coalesce(%I::text, %L)', ba.attname, '<null>'), ', ' order by ba.attnum) as columns
+	from pg_class b
+	join pg_namespace bn on bn.oid = b.relnamespace and bn.nspname = 'oracle_before'
+	join pg_namespace n on n.nspname || '.' = left(b.relname, length(n.nspname) + 1)
+	join pg_class c on c.relnamespace = n.oid and n.nspname || '.' || c.relname = b.relname and c.relkind in ('r', 'p')
+	join pg_attribute ba on ba.attrelid = b.oid and ba.attnum > 0 and not ba.attisdropped
+	join pg_attribute ca on ca.attrelid = c.oid and ca.attname = ba.attname and not ca.attisdropped
+	group by b.relname, n.nspname, c.relname
+)
+select format('select %L || '' before '' || count(*) || '' '' || encode(sha256(convert_to(coalesce(string_agg(x, E''\\n'' order by x collate "C"), ''''), ''UTF8'')), ''hex'') from (select concat_ws(E''\\t'', %s) as x from oracle_before.%I) r union all select %L || '' after '' || count(*) || '' '' || encode(sha256(convert_to(coalesce(string_agg(x, E''\\n'' order by x collate "C"), ''''), ''UTF8'')), ''hex'') from (select concat_ws(E''\\t'', %s) as x from only %I.%I) r', copy, columns, copy, copy, columns, schema_name, table_name) from kept order by copy collate "C"
+\\gexec
+select 'dropped ' || b.relname || ' ' || (xpath('/row/n/text()', query_to_xml(format('select count(*) as n from oracle_before.%I', b.relname), false, true, '')))[1]::text from pg_class b join pg_namespace bn on bn.oid = b.relnamespace and bn.nspname = 'oracle_before' where not exists (select from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname || '.' || c.relname = b.relname and c.relkind in ('r', 'p'));
+drop schema oracle_before cascade;`

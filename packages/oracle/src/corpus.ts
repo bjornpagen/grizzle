@@ -1,12 +1,15 @@
+import { Array as Arr, String as Str } from "effect"
+import { referenceCommit } from "#oracle/reference.ts"
+
 /**
  * The oracle's corpus: every input both sides compile. Each entry's inputs are the reference's (F's public API): a
  * candidate whose authoring surface differs reads the same entry through its importer once it has one.
  */
 
-/** A program of grizzle's own tests: a directory of the reference's tree, run under the corpus's configuration. */
+/** A program of grizzle's own tests: a directory of the reference's checkout, run under the corpus's configuration. */
 export interface Fixture {
 	readonly kind: "fixture"
-	/** The directory of the reference's tree whose files are the program, copied whole. */
+	/** The directory of the reference's checkout whose files are the program, copied whole. */
 	readonly dir: string
 	/** The program's module in that directory, whose exports are its schemas and logins. */
 	readonly program: string
@@ -29,17 +32,49 @@ interface Handover {
 	readonly awaiting: string
 }
 
-type Source = Fixture | Consumer | Handover
+/**
+ * A historical chain: a consumer's installation as production migrated it, link by link, each link a grizzle commit
+ * and the consumer's commit that pinned it, the last link the reference with the consumer's commit at its repin. Tier
+ * 2 installs the first link, populates it, migrates it link by link (each migrate audited), and checks the result
+ * against the candidate and against a fresh install; tier 1 compares the sides at the last link.
+ */
+export interface Chain {
+	readonly kind: "chain"
+	readonly consumer: Consumer["consumer"]
+	readonly links: readonly [ChainLink, ...ReadonlyArray<ChainLink>]
+}
 
+/** One link of a chain: a grizzle commit and the consumer's commit at it. */
+interface ChainLink {
+	readonly grizzle: string
+	readonly consumer: string
+}
+
+type Source = Fixture | Consumer | Chain | Handover
+
+/**
+ * A corpus entry: its name, its source, the claims its workload's calls carry, each a JSON object's text (each call draws one; a role reading
+ * no claims ignores them, and one reading claims the entry does not state is refused alike by both sides), and the
+ * seed of its choice stream, so a run replays.
+ */
 export interface Entry {
 	readonly name: string
 	readonly source: Source
+	readonly claims: readonly [string, ...ReadonlyArray<string>]
+	readonly seed: number
 }
 
 export const corpus: ReadonlyArray<Entry> = [
 	{
 		name: "readme",
-		source: { kind: "fixture", dir: "test/types/examples/fixtures", program: "readme.ts" }
+		source: { kind: "fixture", dir: "test/types/examples/fixtures", program: "readme.ts" },
+		claims: [
+			"{}",
+			'{"sub":"user_a","o":{"id":"org_a"}}',
+			'{"sub":"user_b","o":{"id":"org_a"}}',
+			'{"sub":"user_c","o":{"id":"org_b"}}'
+		],
+		seed: 1
 	},
 	{
 		name: "qti-pie",
@@ -47,7 +82,9 @@ export const corpus: ReadonlyArray<Entry> = [
 			kind: "consumer",
 			consumer: "qti-pie",
 			commit: "1e9f4c6ac03583cbfaaf6af1da0ddd2fb3675941"
-		}
+		},
+		claims: ["{}"],
+		seed: 2
 	},
 	{
 		name: "metis",
@@ -55,15 +92,51 @@ export const corpus: ReadonlyArray<Entry> = [
 			kind: "consumer",
 			consumer: "metis",
 			commit: "2d2ed40e02244f78a7a488c1d5d5b7fb32f1a69d"
-		}
+		},
+		claims: ["{}"],
+		seed: 3
+	},
+	{
+		name: "qti-ps1280",
+		source: {
+			kind: "chain",
+			consumer: "qti-pie",
+			links: [
+				{
+					grizzle: "2248ec0478533597a0b77370a3ed01324da669e2",
+					consumer: "1e9f4c6ac03583cbfaaf6af1da0ddd2fb3675941"
+				},
+				{ grizzle: referenceCommit, consumer: "1e9f4c6ac03583cbfaaf6af1da0ddd2fb3675941" }
+			]
+		},
+		claims: ["{}"],
+		seed: 5
+	},
+	{
+		name: "metis-production",
+		source: {
+			kind: "chain",
+			consumer: "metis",
+			links: [
+				{
+					grizzle: "95f9bdfba08bf98724f6552aa61c47d051d5f42b",
+					consumer: "9a150269f512af39ab011a1b57ece1a8bbb68087"
+				},
+				{ grizzle: referenceCommit, consumer: "2d2ed40e02244f78a7a488c1d5d5b7fb32f1a69d" }
+			]
+		},
+		claims: ["{}"],
+		seed: 6
 	},
 	{
 		name: "qti-pie-cases",
 		source: {
 			kind: "handover",
 			awaiting:
-				"qti-pie's grizzle-guarding cases (the Timeback plan-law files and COUNT-LIVE's closed-key race test): its archive path, sha and file list"
-		}
+				"qti-pie's grizzle-guarding cases (the Timeback plan-assertion files and COUNT-LIVE's closed-key concurrency test): its archive path, sha and file list"
+		},
+		claims: ["{}"],
+		seed: 4
 	}
 ]
 
@@ -75,6 +148,14 @@ export const describe = (entry: Entry): string => {
 			return `${entry.name}: grizzle fixture ${source.dir}/${source.program}`
 		case "consumer":
 			return `${entry.name}: ${source.consumer} at ${source.commit}`
+		case "chain":
+			return `${entry.name}: ${source.consumer}'s chain ${Arr.join(
+				Arr.map(
+					source.links,
+					(link) => `${Str.slice(0, 8)(link.grizzle)}@${Str.slice(0, 8)(link.consumer)}`
+				),
+				" -> "
+			)}`
 		case "handover":
 			return `${entry.name}: awaiting ${source.awaiting}`
 	}

@@ -44,6 +44,7 @@
 	},
 	"devDependencies": {
 		"@bjornpagen/devtools": "link:vendor/toolchain/packages/devtools",
+		"@bjornpagen/grizzle-oracle": "link:packages/oracle",
 		"@bjornpagen/grizzle-run": "link:packages/run",
 		"@bjornpagen/grizzle-schema": "link:packages/schema",
 		"@bjornpagen/grizzle-text": "link:packages/text",

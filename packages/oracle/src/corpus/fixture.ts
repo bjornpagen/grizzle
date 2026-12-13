@@ -1,39 +1,39 @@
 /**
- * The two modules a fixture's stage adds beside the program it copies (corpus.ts Fixture), as text: the configuration
+ * The two modules a fixture's preparation adds beside the program it copies (corpus.ts Fixture), as text: the configuration
  * every side's `grizzle generate` reads, and the installations module it imports. Both are written into the side's
- * tree under `test/oracle-corpus/<entry>/`, so the program's `#test/*` and `@bjornpagen/grizzle` imports resolve in the
- * side's own tree, as they do in the tests that hold the program.
+ * checkout under `test/oracle-corpus/<entry>/`, so the program's `#test/*` and `@bjornpagen/grizzle` imports resolve in the
+ * side's own checkout, as they do in the tests that hold the program.
  */
 
-/** The directory of the side's tree a fixture is staged in. */
-export const fixtureStage = (entry: string): string => `test/oracle-corpus/${entry}`
+/** The directory of the side's checkout a fixture is prepared in. */
+export const fixtureDirectory = (entry: string): string => `test/oracle-corpus/${entry}`
 
 /**
  * The configuration: the program's own default export (its settings and connection), its installations every login
- * the program exports and the top level each of their bases stands in, its migrations directory `migrations` beside it.
+ * the program exports and the outermost installation each of their bases stands in, its migrations directory `migrations` beside it.
  */
 export const fixtureConfigText = (
 	entry: string,
 	program: string
 ): string => `import * as g from "@bjornpagen/grizzle"
-import program from "#${fixtureStage(entry)}/${program}"
+import program from "#${fixtureDirectory(entry)}/${program}"
 
 export default g.defineConfig({
 	...program,
-	installations: () => import("#${fixtureStage(entry)}/installations.ts"),
+	installations: () => import("#${fixtureDirectory(entry)}/installations.ts"),
 	migrations: "migrations"
 })
 `
 
 /**
- * The installations: every login the program exports, and each installation they stand in, by its top level (a login's
+ * The installations: every login the program exports, and each installation they stand in, by its outermost schema (a login's
  * base no other login's base stands above), once each, as the README's own generate test derives them, so no list a
  * person keeps decides what is compiled.
  */
 export const fixtureInstallationsText = (
 	entry: string,
 	program: string
-): string => `import * as exported from "#${fixtureStage(entry)}/${program}"
+): string => `import * as exported from "#${fixtureDirectory(entry)}/${program}"
 import { levelOrder } from "#compiler/ir/desc.ts"
 import { schemaDescOf } from "#compiler/schema/schema.ts"
 import { loginDescOf } from "#compiler/schema/world.ts"

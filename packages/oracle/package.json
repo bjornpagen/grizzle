@@ -1,7 +1,7 @@
 {
 	"name": "@bjornpagen/grizzle-oracle",
 	"private": true,
-	"description": "The two-tier oracle that proves grizzle v2 right: tier 1 holds every kept output byte-identical between the reference (main's frozen TypeScript compiler, built from a pinned commit) and the candidate (this tree's grizzle generate); tier 2 compares twin PostgreSQL 19 databases, one served by each, by rows, state digests, refusals, catalog and plans",
+	"description": "The two-tier oracle that proves grizzle v2 right: tier 1 holds every kept output byte-identical between the reference (main's frozen TypeScript compiler, built from a pinned commit) and the candidate (this checkout's grizzle generate); tier 2 compares a reference and a candidate PostgreSQL 19 database, one installed and hosted by each side, by rows, state digests, refusals, catalog and plans",
 	"license": "0BSD",
 	"author": "Bjorn Pagen <11238136+bjornpagen@users.noreply.github.com>",
 	"type": "module",
@@ -11,18 +11,28 @@
 	"imports": {
 		"#oracle/*": "./src/*"
 	},
+	"exports": {
+		"./json": "./src/json.ts",
+		"./pattern": "./src/workload/pattern.ts",
+		"./choice": "./src/choice.ts",
+		"./package.json": "./package.json"
+	},
 	"bin": {
 		"oracle": "./src/bin.ts"
 	},
 	"scripts": {
 		"typecheck": "toolchain-typecheck -p tsconfig.json",
 		"oxlint": "toolchain-oxlint",
-		"oracle": "node --disable-proto=delete --disable-sigusr1 src/bin.ts tier1 all",
-		"oracle-tier2": "node --disable-proto=delete --disable-sigusr1 src/bin.ts tier2 all"
+		"oracle": "node --disable-proto=delete --disable-sigusr1 src/bin.ts tier1 all HEAD",
+		"oracle-tier2": "node --disable-proto=delete --disable-sigusr1 src/bin.ts tier2 all HEAD"
 	},
 	"dependencies": {
+		"@bjornpagen/grizzle-text": "workspace:*",
 		"@effect/platform-node": "catalog:",
 		"@types/node": "catalog:",
+		"arkregex": "catalog:",
+		"pg": "catalog:",
+		"@types/pg": "catalog:",
 		"effect": "catalog:"
 	}
 }

@@ -1,10 +1,10 @@
 /**
  * Where the oracle keeps what it lays out and what it reports, all under the account's cache (~/.cache/grizzle/oracle),
  * each made again from its commit when the cache is wiped:
- * - `tools/<commit>/` the reference commit's own scripts (consumer-copy.sh and the restater), the one way any tree is
+ * - `tools/<commit>/` the reference commit's own scripts (consumer-copy.sh and the restater), the one way any checkout is
  *   laid out;
- * - `trees/<commit>/` a grizzle commit's tree with its toolchain, installed at its own lockfile;
- * - `runs/<UTC stamp>-<tier>-<entry>/` one run's stages, outputs and report.
+ * - `checkouts/<commit>/` a grizzle commit's checkout with its toolchain, installed at its own lockfile;
+ * - `runs/<UTC stamp>-<tier>-<entry>/` one run's preparations, outputs and report.
  */
 export interface Home {
 	/** The account's home directory. */
@@ -21,7 +21,7 @@ export interface Home {
 
 export const toolsOf = (home: Home, commit: string): string => `${home.root}/tools/${commit}`
 
-export const treeOf = (home: Home, commit: string): string => `${home.root}/trees/${commit}`
+export const checkoutOf = (home: Home, commit: string): string => `${home.root}/checkouts/${commit}`
 
 export const runOf = (home: Home, stamp: string, tier: string, entry: string): string =>
 	`${home.root}/runs/${stamp}-${tier}-${entry}`

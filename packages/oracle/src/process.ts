@@ -1,6 +1,6 @@
 import { Array as Arr, Effect, FileSystem, Record, Stream, String as Str } from "effect"
 import { ChildProcess } from "effect/process"
-import { OracleError, StepFailed } from "#oracle/errors.ts"
+import { OracleError, CommandFailed } from "#oracle/errors.ts"
 
 /** What a child run to completion did: its exit status and its output. */
 interface Ran {
@@ -13,7 +13,7 @@ interface Ran {
 export const hardened = ["--disable-proto=delete", "--disable-sigusr1"] as const
 
 /** Where a child runs and what its environment adds to the oracle's. */
-interface Place {
+interface Spawn {
 	readonly cwd: string
 	readonly env: Readonly<Record<string, string>>
 }
@@ -23,10 +23,10 @@ interface Place {
  * is empty. A child that cannot be spawned or read is a defect of the run.
  */
 export const run = Effect.fn("run")(
-	function* (command: string, args: ReadonlyArray<string>, place: Place) {
+	function* (command: string, args: ReadonlyArray<string>, spawn: Spawn) {
 		const handle = yield* ChildProcess.make(command, args, {
-			cwd: place.cwd,
-			env: { ...place.env },
+			cwd: spawn.cwd,
+			env: { ...spawn.env },
 			extendEnv: true,
 			stdin: "ignore"
 		})
@@ -45,32 +45,32 @@ export const run = Effect.fn("run")(
 	Effect.orDie
 )
 
-/** The last lines of a step's output, which a failure names. */
+/** The last lines of a command's output, which a failure names. */
 const tailOf = (ran: Ran): string => {
 	const lines = Str.split(Str.trimEnd(`${ran.stdout}\n${ran.stderr}`), "\n")
 	return Arr.join(Arr.takeRight(lines, tailLines), "\n")
 }
 
 /**
- * How many lines of a failed step's output its failure carries.
+ * How many lines of a failed command's output its failure carries.
  *
  * @limitKind provisional
  * @owner oracle
  * @unit lines
- * @scope one failed step's report
+ * @scope one failed command's report
  */
 const tailLines = 40
 
-/** Runs a step the oracle's own work needs: one exiting other than 0 fails the command, naming it. */
-export const step = (name: string, command: string, args: ReadonlyArray<string>, place: Place) =>
-	run(command, args, place).pipe(
+/** Runs a command the oracle's own work needs: one exiting other than 0 fails the command, naming it. */
+export const checked = (name: string, command: string, args: ReadonlyArray<string>, spawn: Spawn) =>
+	run(command, args, spawn).pipe(
 		Effect.filterOrFail(
 			(ran) => ran.status === 0,
 			(ran) =>
 				new OracleError({
-					reason: new StepFailed({
-						step: name,
-						cwd: place.cwd,
+					reason: new CommandFailed({
+						command: name,
+						cwd: spawn.cwd,
 						status: ran.status,
 						tail: tailOf(ran)
 					})
@@ -78,9 +78,9 @@ export const step = (name: string, command: string, args: ReadonlyArray<string>,
 		)
 	)
 
-/** A shell line run as a step, for the pipes and redirections the oracle's staging uses. */
-export const shell = (name: string, line: string, place: Place) =>
-	step(name, "/bin/bash", ["-c", `set -euo pipefail\n${line}`], place)
+/** A shell line run as a command, for the pipes and redirections the oracle's preparation uses. */
+export const shell = (name: string, line: string, spawn: Spawn) =>
+	checked(name, "/bin/bash", ["-c", `set -euo pipefail\n${line}`], spawn)
 
 /** A text quoted for the shell: one word, whatever it holds. */
 export const quoted = (text: string): string => `'${Str.replaceAll("'", "'\\''")(text)}'`

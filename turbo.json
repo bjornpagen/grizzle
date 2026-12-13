@@ -68,7 +68,7 @@
 			"cache": false
 		},
 		"oracle-tier2": {
-			"description": "The two-tier oracle's tier 2 over every corpus entry (packages/oracle, `oracle tier2 all`): a PostgreSQL 19 cluster of its own per side and configuration, one installed by each side, compared by catalog and whole-database state digest, and each side's drift and plan over the other's twin. It holds clusters and reads stores outside the repository, so it never caches; it runs by hand, outside pnpm check.",
+			"description": "The two-tier oracle's tier 2 over every corpus entry (packages/oracle, `oracle tier2 all`): a PostgreSQL 19 cluster of its own per side and configuration, one installed by each side, compared by catalog and whole-database state digest, and each side's drift and plan over the other's database. It holds clusters and reads stores outside the repository, so it never caches; it runs by hand, outside pnpm check.",
 			"cache": false
 		},
 		"//#typecheck": {

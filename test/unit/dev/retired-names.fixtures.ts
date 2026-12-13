@@ -262,9 +262,20 @@ const moduleLevel =
 const provenance =
 	"a bound's measured provenance, which names the v1 test files it was measured on (test/pg/laws)"
 
+const boundTags =
+	"the @unit and @scope tags of a bound's JSDoc (the indefensible-numbers skill), Effect's Scope, or a systemd unit, never a lock group or a policy"
+const v1Api =
+	"v1's public API and file layout (servedLogin, served/, levelOrder), which the oracle's reference side calls as main's frozen compiler spells it"
+const sweepNames =
+	"the names of v1's records the oracle's improvements register cites (item 192's test names, NEON-SWEEP's verdict files)"
+const effectRace = "Effect's raceFirst combinator, never a first-writer-wins key"
+
 /** Every ordinary use of a retired word in the tree, by file and phrase. */
 const allowances: ReadonlyArray<Allowance> = [
 	{ file: "packages/text/src/json.ts", phrase: "step", why: stepWord },
+	{ file: "test/unit/oracle/workload.test.ts", phrase: "drawn", why: drawnCase },
+	{ file: "test/unit/oracle/workload.test.ts", phrase: "roster", why: testingWords },
+	{ file: "test/unit/oracle/workload.test.ts", phrase: "unit", why: unitWord },
 	{ file: "packages/text/src/json.ts", phrase: "unit", why: unitWord },
 	{ file: "packages/run/src/live/leader.ts", phrase: "scope", why: scopeWord },
 	{ file: "test/unit/run/kit.test.ts", phrase: "drawn", why: drawnCase },
@@ -315,6 +326,35 @@ const allowances: ReadonlyArray<Allowance> = [
 	{ file: "oxlint.config.ts", phrase: "scope", why: scopeWord },
 	{ file: "oxlint.config.ts", phrase: "unit", why: unitWord },
 	{ file: "package.json", phrase: "unit", why: unitWord },
+	{ file: "packages/oracle/src/agent.ts", phrase: "scope", why: boundTags },
+	{ file: "packages/oracle/src/agent.ts", phrase: "served", why: v1Api },
+	{ file: "packages/oracle/src/chain.ts", phrase: "race", why: effectRace },
+	{ file: "packages/oracle/src/chain.ts", phrase: "scope", why: boundTags },
+	{ file: "packages/oracle/src/chain.ts", phrase: "unit", why: boundTags },
+	{ file: "packages/oracle/src/concurrency.ts", phrase: "race", why: effectRace },
+	{ file: "packages/oracle/src/concurrency.ts", phrase: "scope", why: boundTags },
+	{ file: "packages/oracle/src/concurrency.ts", phrase: "unit", why: boundTags },
+	{ file: "packages/oracle/src/corpus/fixture.ts", phrase: "level", why: v1Api },
+	{ file: "packages/oracle/src/databases.ts", phrase: "scope", why: boundTags },
+	{ file: "packages/oracle/src/databases.ts", phrase: "unit", why: boundTags },
+	{ file: "packages/oracle/src/db.ts", phrase: "scope", why: boundTags },
+	{ file: "packages/oracle/src/main.ts", phrase: "scope", why: boundTags },
+	{ file: "packages/oracle/src/process.ts", phrase: "scope", why: boundTags },
+	{ file: "packages/oracle/src/process.ts", phrase: "unit", why: boundTags },
+	{ file: "packages/oracle/src/register.ts", phrase: "served", why: sweepNames },
+	{ file: "packages/oracle/src/register.ts", phrase: "variant", why: sweepNames },
+	{ file: "packages/oracle/src/serve.ts", phrase: "scope", why: boundTags },
+	{ file: "packages/oracle/src/tier2.ts", phrase: "drawn", why: drawnCase },
+	{ file: "packages/oracle/src/tier2.ts", phrase: "scope", why: boundTags },
+	{ file: "packages/oracle/src/workload/draw.ts", phrase: "drawn", why: drawnCase },
+	{ file: "packages/oracle/src/workload/draw.ts", phrase: "scope", why: boundTags },
+	{ file: "packages/oracle/src/workload/draw.ts", phrase: "unit", why: boundTags },
+	{ file: "packages/oracle/src/workload/pattern.ts", phrase: "drawn", why: drawnCase },
+	{ file: "packages/oracle/src/workload/pattern.ts", phrase: "scope", why: boundTags },
+	{ file: "packages/oracle/src/workload/pattern.ts", phrase: "unit", why: boundTags },
+	{ file: "packages/oracle/src/workload/run.ts", phrase: "drawn", why: drawnCase },
+	{ file: "packages/oracle/src/workload/run.ts", phrase: "scope", why: boundTags },
+	{ file: "packages/oracle/src/workload/run.ts", phrase: "unit", why: boundTags },
 	{ file: "packages/pg/bin/grizzle-pg.sh", phrase: "tree", why: gitTree },
 	{ file: "packages/pg/src/foreign-postmasters.ts", phrase: "tree", why: gitTree },
 	{ file: "packages/pg/src/pin.ts", phrase: "tree", why: gitTree },

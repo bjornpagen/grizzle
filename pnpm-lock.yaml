@@ -264,6 +264,9 @@ importers:
       '@bjornpagen/devtools':
         specifier: link:vendor/toolchain/packages/devtools
         version: link:vendor/toolchain/packages/devtools
+      '@bjornpagen/grizzle-oracle':
+        specifier: link:packages/oracle
+        version: link:packages/oracle
       '@bjornpagen/grizzle-run':
         specifier: link:packages/run
         version: link:packages/run
@@ -331,15 +334,27 @@ importers:
 
   packages/oracle:
     dependencies:
+      '@bjornpagen/grizzle-text':
+        specifier: workspace:*
+        version: link:../text
       '@effect/platform-node':
         specifier: 'catalog:'
         version: 4.1.7(effect@4.1.7)(redis@6.3.1)
       '@types/node':
         specifier: '>=26.6.11'
         version: 26.6.11
+      '@types/pg':
+        specifier: 'catalog:'
+        version: 8.23.1
+      arkregex:
+        specifier: 'catalog:'
+        version: 0.0.21(patch_hash=9afab86a59716bc2aa6fb05b0f8030bb8b0db2931a173246f4b1a0e60f4e7a8c)
       effect:
         specifier: 'catalog:'
         version: 4.1.7
+      pg:
+        specifier: 'catalog:'
+        version: 8.23.1
 
   packages/pg:
     dependencies:

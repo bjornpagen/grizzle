@@ -1,4 +1,5 @@
 #!/usr/bin/env -S node --disable-proto=delete --disable-sigusr1
+import * as NodeHttpClient from "@effect/platform-node/NodeHttpClient"
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime"
 import * as NodeServices from "@effect/platform-node/NodeServices"
 import { Config, Console, Effect } from "effect"
@@ -33,4 +34,4 @@ const main = Effect.gen(function* () {
 	)
 )
 
-NodeRuntime.runMain(main.pipe(Effect.provide(NodeServices.layer)))
+NodeRuntime.runMain(main.pipe(Effect.provide([NodeServices.layer, NodeHttpClient.layerUndici])))
