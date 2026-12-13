@@ -12,7 +12,7 @@ import { json } from "@bjornpagen/grizzle-run"
 import { readJson, writeJson, type Json } from "@bjornpagen/grizzle-text/json"
 import { assert } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
-import { array, boolean, element, type Gen, int } from "@bjornpagen/testing/gen"
+import { array, boolean, constant, element, type Gen, int, weighted } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
 
@@ -40,7 +40,7 @@ interface Input {
 
 const bigGen: Gen<bigint> = (source) =>
 	BigInt(source.draw(int(-2_000_000_000, 2_000_000_000))) *
-	BigInt(source.draw(element([1, 1_000_000_000, 9_000_000_000] as const)))
+	BigInt(source.draw(element([1, 1_000_000_000, 4_000_000_000] as const)))
 
 const inputGen: Gen<Input> = (source) => ({
 	name: Arr.join(
@@ -57,7 +57,12 @@ const inputGen: Gen<Input> = (source) => ({
 	plan: source.draw(boolean)
 		? { tag: "paid", cents: BigInt(source.draw(int(0, 99_999))) }
 		: { tag: "free" },
-	broken: source.draw(element([false, false, false, true] as const))
+	broken: source.draw(
+		weighted([
+			[3, constant(false)],
+			[1, constant(true)]
+		])
+	)
 })
 
 const written = (i: Input): Json =>
@@ -67,7 +72,7 @@ const written = (i: Input): Json =>
 		["active", json.of.bool(i.active)],
 		["at", json.of.timestamp(i.at)],
 		["blob", json.of.bytea(i.blob)],
-		["scores", json.array(Arr.map(i.scores, json.of.int4))],
+		["scores", json.list(Arr.map(i.scores, json.of.int4))],
 		[
 			"plan",
 			i.plan.tag === "paid"

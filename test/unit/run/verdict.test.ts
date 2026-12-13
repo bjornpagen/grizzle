@@ -12,11 +12,16 @@ import { kit } from "@bjornpagen/grizzle-run"
 import { jsonArray, jsonObject, type Json, writeJson } from "@bjornpagen/grizzle-text/json"
 import { assert } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
-import { boolean, element, type Gen } from "@bjornpagen/testing/gen"
+import { boolean, element, finite, type Gen } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
 
-type Feature = "an agreeing plan" | "more than expected" | "a changed index" | "a missing node" | "mode On"
+type Feature =
+	| "an agreeing plan"
+	| "more than expected"
+	| "a changed index"
+	| "a missing node"
+	| "mode On"
 
 interface Drawn {
 	readonly index: "items_pkey" | "items_standard"
@@ -44,38 +49,47 @@ const scan = (index: string, extra: boolean): Json =>
 	])
 
 /** A plan agrees with the expected plan exactly when every member the expected tree states stands in it. */
-export const aPlanAgreesWithTheExpectedPlanExactlyWhenEveryMemberItStatesStandsInIt = property.explore(drawnGen, {
-	needs: {},
-	situations: ["an agreeing plan", "more than expected", "a changed index", "a missing node", "mode On"] satisfies ReadonlyArray<
-		Reached<Feature>
-	>,
-	check: (_, c: Case<Feature>) => (d) =>
-		Effect.sync(() => {
-			const expected = jsonObject([
-				["Node Type", "Limit"],
-				["Plans", jsonArray([scan(d.index, false)])]
-			])
-			const actual = jsonObject([
-				["Node Type", "Limit"],
-				["Plans", jsonArray(d.child ? [scan(d.actualIndex, d.extra)] : [])]
-			])
-			const explain = writeJson(jsonArray([jsonObject([["Plan", actual]])]))
-			const agrees = d.child && d.index === d.actualIndex
-			const verdict = kit.verdictOf(expected)(d.on ? "On" : "Off", explain)
-			assert.equal(
-				verdict.tag,
-				agrees ? (d.on ? "Matched" : "Agrees") : d.on ? "NotMatched" : "Differs",
-				"the verdict"
-			)
-			c.note(agrees ? "an agreeing plan" : d.child ? "a changed index" : "a missing node")
-			if (agrees && d.extra) {
-				c.note("more than expected")
-			}
-			if (d.on) {
-				c.note("mode On")
-			}
-		}),
-	oracle: { kind: "second-implementation", name: "the expected tree's leaves compared one by one" },
-	kept: [],
-	kills: []
-})
+export const aPlanAgreesWithTheExpectedPlanExactlyWhenEveryMemberItStatesStandsInIt =
+	property.exhaust(finite(drawnGen), {
+		needs: {},
+		situations: [
+			"an agreeing plan",
+			"more than expected",
+			"a changed index",
+			"a missing node",
+			"mode On"
+		] satisfies ReadonlyArray<Reached<Feature>>,
+		check: (_, c: Case<Feature>) => (d) =>
+			Effect.sync(() => {
+				const expected = jsonObject([
+					["Node Type", "Limit"],
+					["Plans", jsonArray([scan(d.index, false)])]
+				])
+				const actual = jsonObject([
+					["Node Type", "Limit"],
+					["Plans", jsonArray(d.child ? [scan(d.actualIndex, d.extra)] : [])]
+				])
+				const explain = writeJson(jsonArray([jsonObject([["Plan", actual]])]))
+				const agrees = d.child && d.index === d.actualIndex
+				const verdict = kit.verdictOf(expected)(d.on ? "On" : "Off", explain)
+				assert.equal(
+					verdict.tag,
+					agrees ? (d.on ? "Matched" : "Agrees") : d.on ? "NotMatched" : "Differs",
+					"the verdict"
+				)
+				c.note(agrees ? "an agreeing plan" : d.child ? "a changed index" : "a missing node")
+				if (agrees && d.extra) {
+					c.note("more than expected")
+				}
+				if (d.on) {
+					c.note("mode On")
+				}
+			}),
+		oracle: {
+			kind: "second-implementation",
+			name: "the expected tree's leaves compared one by one"
+		},
+		box: "every expected index, actual index, extra member, child and mode: the 32 cases",
+		kept: [],
+		kills: []
+	})

@@ -77,10 +77,6 @@ export const sum = <A>(
 	return arm(fields)
 }
 
-/** A composite cell parsed once, its fields' texts handed to `read`. */
-export const record = <A>(cell: string, read: (fields: ReadonlyArray<string>) => A): A =>
-	read(wire.record(cell))
-
 /** A SHA-256 digest's `bytea` text: exactly 32 bytes. */
 export const sha256 = (cell: string): Uint8Array => {
 	const bytes = wire.bytea(cell)

@@ -15,7 +15,18 @@ import type {
  * the outcome the contract's "Errors" table states for each.
  */
 import { constant, element, type Gen, weighted } from "@bjornpagen/testing/gen"
-import { Array as Arr, Cause, Duration, Effect, Exit, Option, String as Str } from "effect"
+import {
+	Array as Arr,
+	Cause,
+	Clock,
+	Duration,
+	Effect,
+	Exit,
+	Fiber,
+	Option,
+	String as Str
+} from "effect"
+import { TestClock } from "effect/testing"
 import { type Answer, StatementFailed } from "#run/pg.ts"
 import type { Lease, Session } from "#run/session.ts"
 
@@ -219,9 +230,13 @@ const promised = (reply: Reply): Promise<Answer> => {
 	}
 }
 
-/** What a scripted run recorded: every message sent, each release, each cancellation, each background task. */
+/**
+ * What a scripted run recorded: every message sent, each silent reply handed out, each release, each cancellation,
+ * each background task.
+ */
 interface Trace {
 	readonly sent: Array<Sent>
+	readonly silences: Array<Sent>
 	readonly releases: Array<"clean" | "destroy">
 	readonly cancels: Array<number>
 	readonly background: Array<string>
@@ -229,18 +244,18 @@ interface Trace {
 
 /** A Session over a fake transport whose server answers by `script`. */
 const scripted = (script: (sent: Sent) => Reply, record: Trace): Session => {
+	const answer = (sent: Sent): Promise<Answer> => {
+		record.sent.push(sent)
+		const reply = script(sent)
+		if (reply.tag === "Silent") {
+			record.silences.push(sent)
+		}
+		return promised(reply)
+	}
 	const lease: Lease = {
 		connection: {
-			statement: (name, t) => {
-				const sent = { name, text: t }
-				record.sent.push(sent)
-				return promised(script(sent))
-			},
-			utility: (t) => {
-				const sent = { name: "", text: t }
-				record.sent.push(sent)
-				return promised(script(sent))
-			},
+			statement: (name, t) => answer({ name, text: t }),
+			utility: (t) => answer({ name: "", text: t }),
 			copyIn: () => Effect.void,
 			backend: 7
 		},
@@ -266,14 +281,18 @@ type Outcome =
 	| { readonly tag: "Value"; readonly value: unknown }
 	| { readonly tag: "Error"; readonly error: string; readonly detail: string }
 
-/** Runs `call` under a fresh record against `script`, with a deadline of `deadlineMillis`. */
+/**
+ * Runs `call` under a fresh record against `script`, with a deadline of `deadlineMillis`, on a test clock: time stands
+ * still until a silent reply is handed out, so no case's outcome depends on how fast its worker ran, and then moves on
+ * past the deadline and the grace after it until the call ends.
+ */
 export const runScripted = (
 	call: Call,
 	script: (sent: Sent) => Reply,
 	deadlineMillis: number
 ): Effect.Effect<{ readonly outcome: Outcome; readonly record: Trace }> =>
 	Effect.gen(function* () {
-		const record: Trace = { sent: [], releases: [], cancels: [], background: [] }
+		const record: Trace = { sent: [], silences: [], releases: [], cancels: [], background: [] }
 		const session = scripted(script, record)
 		const who = principal(author, { sub: "user_1" })
 		const effect: Effect.Effect<
@@ -283,11 +302,19 @@ export const runScripted = (
 		> = call === "read"
 			? read(titles, { standard: "S.1" }, who)
 			: write(align, { item: "i_1" }, who)
-		const exit = yield* effect.pipe(
+		const fiber = yield* effect.pipe(
 			Deadline.within(Duration.millis(deadlineMillis)),
 			Effect.provideService(QueryDb, session),
-			Effect.exit
+			Effect.forkChild
 		)
+		const exit = yield* Effect.whileLoop({
+			while: () => fiber.pollUnsafe() === undefined,
+			body: () =>
+				record.silences.length > 0
+					? TestClock.adjust(Duration.millis(deadlineMillis))
+					: Effect.yieldNow,
+			step: () => undefined
+		}).pipe(Effect.andThen(Fiber.await(fiber)))
 		const outcome: Outcome = Exit.match(exit, {
 			onSuccess: (value): Outcome => ({ tag: "Value", value }),
 			onFailure: (cause): Outcome =>
@@ -304,7 +331,7 @@ export const runScripted = (
 				)
 		})
 		return { outcome, record }
-	})
+	}).pipe(Effect.provideServiceEffect(Clock.Clock, TestClock.make()), Effect.scoped)
 
 const violatingText = (violating: ViolatingRows): string =>
 	violating.tag === "Confirmed" ? `Confirmed ${Arr.join(violating.keys, ",")}` : "ConcurrentChange"

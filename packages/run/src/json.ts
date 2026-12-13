@@ -215,8 +215,8 @@ export const of = Object.freeze({
 /** An object of its entries, in order. */
 export const object = (entries: ReadonlyArray<readonly [string, Json]>): Json => jsonObject(entries)
 
-/** An array of its items. */
-export const array = (items: ReadonlyArray<Json>): Json => jsonArray(items)
+/** A JSON array of its items. */
+export const list = (items: ReadonlyArray<Json>): Json => jsonArray(items)
 
 const edgeJson = (edge: Edge): Json =>
 	edge.tag === "End"

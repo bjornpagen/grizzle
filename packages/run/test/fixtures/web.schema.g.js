@@ -52,27 +52,99 @@ export const web = Object.freeze({
 	fence: Object.freeze({
 		sqlstate: "GZ001",
 		constraint: "grizzle_fence",
-		diagnose: { name: "s_n5d447kugnbokm32ypngbfxuf7ymkmd3uvsaly7uqwdz4q57yoaa", text: "SELECT \"__grizzle_qti\".diagnose($1)", advice: "", params: ["text"], columns: [{"name":"diagnose","type":"text"}] }
+		diagnose: {
+			name: "s_n5d447kugnbokm32ypngbfxuf7ymkmd3uvsaly7uqwdz4q57yoaa",
+			text: 'SELECT "__grizzle_qti".diagnose($1)',
+			advice: "",
+			params: ["text"],
+			columns: [{ name: "diagnose", type: "text" }]
+		}
 	}),
 	domains: Object.freeze([
 		{ constraint: "ItemId_check", domain: "ItemId" },
 		{ constraint: "StandardId_check", domain: "StandardId" }
 	]),
-	prologue: Object.freeze({ name: "s_ubejrpqpjnrt6bppmbcwimzo3rlpg2i5atqtjgzez2j6bylvhwea", text: "SELECT set_config(E'role', $1, true), set_config(E'statement_timeout', $2, true), set_config(E'transaction_timeout', $2, true), set_config(E'lock_timeout', $2, true), set_config(E'grizzle_r.claims', $3, true), set_config(E'pg_plan_advice.advice', $4, true), \"__grizzle_qti\".fence($5)", advice: "", params: ["text","text","text","text","text"], columns: [{"name":"set_config","type":"text"},{"name":"set_config","type":"text"},{"name":"set_config","type":"text"},{"name":"set_config","type":"text"},{"name":"set_config","type":"text"},{"name":"set_config","type":"text"},{"name":"fence","type":"bool"}] }),
-	handshake: Object.freeze({ name: "s_dcrn7o6hamnxyvbgmzchhxvtqeoqzzexjolwmzr3c4oqvbhdegkq", text: "SELECT * FROM \"__grizzle_qti\".handshake() AS g_0", advice: "", params: [], columns: [{"name":"mode","type":"text"},{"name":"recorded","type":"text"},{"name":"server_version_num","type":"int4"},{"name":"plan_cache_mode","type":"text"},{"name":"jit","type":"bool"},{"name":"geqo","type":"bool"},{"name":"geqo_threshold","type":"int4"},{"name":"join_collapse_limit","type":"int4"},{"name":"from_collapse_limit","type":"int4"},{"name":"stash","type":"text"}] }),
+	prologue: Object.freeze({
+		name: "s_ubejrpqpjnrt6bppmbcwimzo3rlpg2i5atqtjgzez2j6bylvhwea",
+		text: "SELECT set_config(E'role', $1, true), set_config(E'statement_timeout', $2, true), set_config(E'transaction_timeout', $2, true), set_config(E'lock_timeout', $2, true), set_config(E'grizzle_r.claims', $3, true), set_config(E'pg_plan_advice.advice', $4, true), \"__grizzle_qti\".fence($5)",
+		advice: "",
+		params: ["text", "text", "text", "text", "text"],
+		columns: [
+			{ name: "set_config", type: "text" },
+			{ name: "set_config", type: "text" },
+			{ name: "set_config", type: "text" },
+			{ name: "set_config", type: "text" },
+			{ name: "set_config", type: "text" },
+			{ name: "set_config", type: "text" },
+			{ name: "fence", type: "bool" }
+		]
+	}),
+	handshake: Object.freeze({
+		name: "s_dcrn7o6hamnxyvbgmzchhxvtqeoqzzexjolwmzr3c4oqvbhdegkq",
+		text: 'SELECT * FROM "__grizzle_qti".handshake() AS g_0',
+		advice: "",
+		params: [],
+		columns: [
+			{ name: "mode", type: "text" },
+			{ name: "recorded", type: "text" },
+			{ name: "server_version_num", type: "int4" },
+			{ name: "plan_cache_mode", type: "text" },
+			{ name: "jit", type: "bool" },
+			{ name: "geqo", type: "bool" },
+			{ name: "geqo_threshold", type: "int4" },
+			{ name: "join_collapse_limit", type: "int4" },
+			{ name: "from_collapse_limit", type: "int4" },
+			{ name: "stash", type: "text" }
+		]
+	}),
 	cacheProbe: Object.freeze({
-		read: { name: "s_47zexgmyrgmdx7yg5onhau5rfy2ru3rh4wgoy76hga6sjmjjemta", text: "SELECT g_0.n FROM \"__grizzle_qti\".cache_probe AS g_0", advice: "", params: [], columns: [{"name":"n","type":"int8"}] },
-		bump: { name: "s_7cynf2tvitydkirnqjop4g6eeb4d7fbj3agsis6ljqfazvmlki6q", text: "SELECT \"__grizzle_qti\".cache_probe_bump()", advice: "", params: [], columns: [{"name":"cache_probe_bump","type":"int8"}] }
+		read: {
+			name: "s_47zexgmyrgmdx7yg5onhau5rfy2ru3rh4wgoy76hga6sjmjjemta",
+			text: 'SELECT g_0.n FROM "__grizzle_qti".cache_probe AS g_0',
+			advice: "",
+			params: [],
+			columns: [{ name: "n", type: "int8" }]
+		},
+		bump: {
+			name: "s_7cynf2tvitydkirnqjop4g6eeb4d7fbj3agsis6ljqfazvmlki6q",
+			text: 'SELECT "__grizzle_qti".cache_probe_bump()',
+			advice: "",
+			params: [],
+			columns: [{ name: "cache_probe_bump", type: "int8" }]
+		}
 	}),
 	lease: Object.freeze({
-		statement: { name: "s_7weg3iguotj6u4yozu6vtqcjtuuncpzrdr3rsars4jee7mwqfyuq", text: "SELECT \"__grizzle_qti\".lease_binding($1, $2)", advice: "", params: ["text","text"], columns: [{"name":"lease_binding","type":"bool"}] },
+		statement: {
+			name: "s_7weg3iguotj6u4yozu6vtqcjtuuncpzrdr3rsars4jee7mwqfyuq",
+			text: 'SELECT "__grizzle_qti".lease_binding($1, $2)',
+			advice: "",
+			params: ["text", "text"],
+			columns: [{ name: "lease_binding", type: "bool" }]
+		},
 		ttlMillis: 86400000
 	}),
 	live: Object.freeze({ slot: "grizzle_qti", publication: "grizzle_qti" }),
 	verifier: Object.freeze({
 		lockKey: "7368",
-		record: Object.freeze({ name: "s_puq5m4xhhdl6awacgy7v7b7kvlb37lfpah2t5pbvss5ausxyximq", text: "SELECT \"__grizzle_qti\".record_plan_verdict($1, $2, $3, $4::text[])", advice: "", params: ["text","text","text","text[]"], columns: [{"name":"record_plan_verdict","type":"bool"}] }),
-		cases: Object.freeze([{"explain":{"Off":"EXPLAIN (COSTS OFF, FORMAT JSON) EXECUTE v_h5b2ac4eizfonkkiyhjq7neqedgjt5q4gfeohnhax6mdh4p2ghoa(E'S.1')","On":"EXPLAIN (COSTS OFF, FORMAT JSON, PLAN_ADVICE) EXECUTE v_h5b2ac4eizfonkkiyhjq7neqedgjt5q4gfeohnhax6mdh4p2ghoa(E'S.1')"},"prepare":"PREPARE v_h5b2ac4eizfonkkiyhjq7neqedgjt5q4gfeohnhax6mdh4p2ghoa(\"qti\".\"StandardId\") AS SELECT g_0.\"title\" FROM \"qti\".\"Item\" AS g_0 WHERE g_0.\"standard\" = $1::\"qti\".\"StandardId\" ORDER BY g_0.\"id\"","statement":"s_h5b2ac4eizfonkkiyhjq7neqedgjt5q4gfeohnhax6mdh4p2ghoa", verdictOf: titlesVerdict }])
+		record: Object.freeze({
+			name: "s_puq5m4xhhdl6awacgy7v7b7kvlb37lfpah2t5pbvss5ausxyximq",
+			text: 'SELECT "__grizzle_qti".record_plan_verdict($1, $2, $3, $4::text[])',
+			advice: "",
+			params: ["text", "text", "text", "text[]"],
+			columns: [{ name: "record_plan_verdict", type: "bool" }]
+		}),
+		cases: Object.freeze([
+			{
+				explain: {
+					Off: "EXPLAIN (COSTS OFF, FORMAT JSON) EXECUTE v_h5b2ac4eizfonkkiyhjq7neqedgjt5q4gfeohnhax6mdh4p2ghoa(E'S.1')",
+					On: "EXPLAIN (COSTS OFF, FORMAT JSON, PLAN_ADVICE) EXECUTE v_h5b2ac4eizfonkkiyhjq7neqedgjt5q4gfeohnhax6mdh4p2ghoa(E'S.1')"
+				},
+				prepare:
+					'PREPARE v_h5b2ac4eizfonkkiyhjq7neqedgjt5q4gfeohnhax6mdh4p2ghoa("qti"."StandardId") AS SELECT g_0."title" FROM "qti"."Item" AS g_0 WHERE g_0."standard" = $1::"qti"."StandardId" ORDER BY g_0."id"',
+				statement: "s_h5b2ac4eizfonkkiyhjq7neqedgjt5q4gfeohnhax6mdh4p2ghoa",
+				verdictOf: titlesVerdict
+			}
+		])
 	}),
 	roles: Object.freeze({ author })
 })
@@ -83,7 +155,13 @@ export const titles = Object.freeze({
 	name: "titles",
 	roles: Object.freeze(["author"]),
 	prepared: Object.freeze({
-		statement: Object.freeze({ name: "s_h5b2ac4eizfonkkiyhjq7neqedgjt5q4gfeohnhax6mdh4p2ghoa", text: "SELECT g_0.\"title\" FROM \"qti\".\"Item\" AS g_0 WHERE g_0.\"standard\" = $1::\"qti\".\"StandardId\" ORDER BY g_0.\"id\"", advice: "NO_GATHER(g_0)", params: ["\"qti\".\"StandardId\""], columns: [{"name":"title","type":"text"}] }),
+		statement: Object.freeze({
+			name: "s_h5b2ac4eizfonkkiyhjq7neqedgjt5q4gfeohnhax6mdh4p2ghoa",
+			text: 'SELECT g_0."title" FROM "qti"."Item" AS g_0 WHERE g_0."standard" = $1::"qti"."StandardId" ORDER BY g_0."id"',
+			advice: "NO_GATHER(g_0)",
+			params: ['"qti"."StandardId"'],
+			columns: [{ name: "title", type: "text" }]
+		}),
 		encode: (input) => encoded([input.standard])
 	}),
 	cardinality: "Many",
@@ -97,7 +175,16 @@ export const align = Object.freeze({
 	roles: Object.freeze(["author"]),
 	calls: Object.freeze({
 		author: Object.freeze({
-			statement: Object.freeze({ name: "s_p5v266tbli2xtnh6iy67nwvgfwpzo45qbo2wgturf25dx5jqqera", text: "SELECT * FROM \"__grizzle_qti\".w_tharyyryh23o4bvfubqzqwlmizpd4fwd57jbfhcyt2kg7roleacq($1::\"__grizzle_qti\".t_hvy3da7nh7xtljr6iimtdzqniogl3easqnuugx2psfycg2h5xufa[]) AS g_0", advice: "", params: ["\"__grizzle_qti\".\"t_hvy3da7nh7xtljr6iimtdzqniogl3easqnuugx2psfycg2h5xufa\"[]"], columns: [{"name":"item","type":"\"qti\".\"ItemId\""},{"name":"standard","type":"\"qti\".\"StandardId\""}] }),
+			statement: Object.freeze({
+				name: "s_p5v266tbli2xtnh6iy67nwvgfwpzo45qbo2wgturf25dx5jqqera",
+				text: 'SELECT * FROM "__grizzle_qti".w_tharyyryh23o4bvfubqzqwlmizpd4fwd57jbfhcyt2kg7roleacq($1::"__grizzle_qti".t_hvy3da7nh7xtljr6iimtdzqniogl3easqnuugx2psfycg2h5xufa[]) AS g_0',
+				advice: "",
+				params: ['"__grizzle_qti"."t_hvy3da7nh7xtljr6iimtdzqniogl3easqnuugx2psfycg2h5xufa"[]'],
+				columns: [
+					{ name: "item", type: '"qti"."ItemId"' },
+					{ name: "standard", type: '"qti"."StandardId"' }
+				]
+			}),
 			encode: (input) => encoded([wire.arrayLiteral([wire.recordLiteral([input.item, "S.1"])])])
 		})
 	}),
@@ -116,7 +203,13 @@ export const align = Object.freeze({
 			violating: Object.freeze({
 				tag: "Read",
 				prepared: Object.freeze({
-					statement: Object.freeze({ name: "s_y2cagt53476cbmiho37uoqfwb6t4rhrg55jzfugog4dvrg52qwlq", text: "SELECT g_0.\"item\" FROM \"qti\".\"Alignment\" AS g_0 WHERE g_0.\"item\" = $1::\"qti\".\"ItemId\"", advice: "", params: ["\"qti\".\"ItemId\""], columns: [{"name":"item","type":"\"qti\".\"ItemId\""}] }),
+					statement: Object.freeze({
+						name: "s_y2cagt53476cbmiho37uoqfwb6t4rhrg55jzfugog4dvrg52qwlq",
+						text: 'SELECT g_0."item" FROM "qti"."Alignment" AS g_0 WHERE g_0."item" = $1::"qti"."ItemId"',
+						advice: "",
+						params: ['"qti"."ItemId"'],
+						columns: [{ name: "item", type: '"qti"."ItemId"' }]
+					}),
 					encode: (input) => encoded([input.item])
 				}),
 				decode: (cells) => text(cells[0])
@@ -133,11 +226,29 @@ export const itemsPage = Object.freeze({
 	form: Object.freeze({
 		tag: "Keyset",
 		first: Object.freeze({
-			statement: Object.freeze({ name: "s_yc2o25bi6jo3eaztpwiymh7w3qowe5qio3o2w72gws4a2umrgq3q", text: "SELECT g_0.\"id\", g_0.\"title\" FROM \"qti\".\"Item\" AS g_0 ORDER BY g_0.\"id\" LIMIT $1::int8", advice: "NO_GATHER(g_0)", params: ["int8"], columns: [{"name":"id","type":"\"qti\".\"ItemId\""},{"name":"title","type":"text"}] }),
+			statement: Object.freeze({
+				name: "s_yc2o25bi6jo3eaztpwiymh7w3qowe5qio3o2w72gws4a2umrgq3q",
+				text: 'SELECT g_0."id", g_0."title" FROM "qti"."Item" AS g_0 ORDER BY g_0."id" LIMIT $1::int8',
+				advice: "NO_GATHER(g_0)",
+				params: ["int8"],
+				columns: [
+					{ name: "id", type: '"qti"."ItemId"' },
+					{ name: "title", type: "text" }
+				]
+			}),
 			encode: (call) => encoded([String(call.size + 1)])
 		}),
 		after: Object.freeze({
-			statement: Object.freeze({ name: "s_augbaizixptdimgzacluabrd6pzmkk6kcbe2olqpolvt3qkbqpiq", text: "SELECT g_0.\"id\", g_0.\"title\" FROM \"qti\".\"Item\" AS g_0 WHERE g_0.\"id\" > $1::\"qti\".\"ItemId\" ORDER BY g_0.\"id\" LIMIT $2::int8", advice: "NO_GATHER(g_0)", params: ["\"qti\".\"ItemId\"","int8"], columns: [{"name":"id","type":"\"qti\".\"ItemId\""},{"name":"title","type":"text"}] }),
+			statement: Object.freeze({
+				name: "s_augbaizixptdimgzacluabrd6pzmkk6kcbe2olqpolvt3qkbqpiq",
+				text: 'SELECT g_0."id", g_0."title" FROM "qti"."Item" AS g_0 WHERE g_0."id" > $1::"qti"."ItemId" ORDER BY g_0."id" LIMIT $2::int8',
+				advice: "NO_GATHER(g_0)",
+				params: ['"qti"."ItemId"', "int8"],
+				columns: [
+					{ name: "id", type: '"qti"."ItemId"' },
+					{ name: "title", type: "text" }
+				]
+			}),
 			encode: (call) =>
 				encoded([call.from.tag === "After" ? call.from.cursor : "", String(call.size + 1)])
 		})
@@ -153,7 +264,7 @@ export const loadItems = Object.freeze({
 	roles: Object.freeze(["author"]),
 	stagingTables: Object.freeze([
 		Object.freeze({
-			copy: "COPY \"__grizzle_qti\".st_o4cv34qchbslqvtcwbbmweiyzakytc5pnhfhpr5ywtrunq54todq (\"id\", \"title\", \"standard\") FROM STDIN (FORMAT binary)",
+			copy: 'COPY "__grizzle_qti".st_o4cv34qchbslqvtcwbbmweiyzakytc5pnhfhpr5ywtrunq54todq ("id", "title", "standard") FROM STDIN (FORMAT binary)',
 			columns: Object.freeze([
 				{ name: "id", type: "text" },
 				{ name: "title", type: "text" },
@@ -171,7 +282,13 @@ export const loadItems = Object.freeze({
 	]),
 	calls: Object.freeze({
 		author: Object.freeze({
-			statement: Object.freeze({ name: "s_d6hj7xycisyqkizbplstbhrzl7b4gsez5peaupusmjusho53yoma", text: "SELECT \"__grizzle_qti\".a_zsennbd4ygji7qztwfgskty6nam3zbsx7felibh4cd2g2jd5cvoq()", advice: "", params: [], columns: [{"name":"a_zsennbd4ygji7qztwfgskty6nam3zbsx7felibh4cd2g2jd5cvoq","type":"int8"}] }),
+			statement: Object.freeze({
+				name: "s_d6hj7xycisyqkizbplstbhrzl7b4gsez5peaupusmjusho53yoma",
+				text: 'SELECT "__grizzle_qti".a_zsennbd4ygji7qztwfgskty6nam3zbsx7felibh4cd2g2jd5cvoq()',
+				advice: "",
+				params: [],
+				columns: [{ name: "a_zsennbd4ygji7qztwfgskty6nam3zbsx7felibh4cd2g2jd5cvoq", type: "int8" }]
+			}),
 			encode: () => encoded([])
 		})
 	}),
@@ -192,7 +309,16 @@ export const itemsLive = Object.freeze({
 	name: "itemsLive",
 	roles: Object.freeze(["author"]),
 	snapshot: Object.freeze({
-		statement: Object.freeze({ name: "s_utwbwrlso2znbygixgox4y62ezzy2wcqf7sfgpb4fhbun5ttqlqa", text: "SELECT ARRAY(SELECT ROW(g_0.\"id\", g_0.\"title\") FROM \"qti\".\"Item\" AS g_0 ORDER BY g_0.\"id\")::text AS c_0, pg_current_snapshot()::text AS c_1", advice: "", params: [], columns: [{"name":"c_0","type":"text"},{"name":"c_1","type":"text"}] }),
+		statement: Object.freeze({
+			name: "s_utwbwrlso2znbygixgox4y62ezzy2wcqf7sfgpb4fhbun5ttqlqa",
+			text: 'SELECT ARRAY(SELECT ROW(g_0."id", g_0."title") FROM "qti"."Item" AS g_0 ORDER BY g_0."id")::text AS c_0, pg_current_snapshot()::text AS c_1',
+			advice: "",
+			params: [],
+			columns: [
+				{ name: "c_0", type: "text" },
+				{ name: "c_1", type: "text" }
+			]
+		}),
 		encode: () => encoded([])
 	}),
 	decode: (cells) => Object.freeze({ id: text(cells[0]), title: text(cells[1]) }),
@@ -201,7 +327,16 @@ export const itemsLive = Object.freeze({
 		relation: "qti.Item",
 		key: Object.freeze([0]),
 		refresh: Object.freeze({
-			statement: Object.freeze({ name: "s_hp3sqg25hbtnypndykfd53gfmg5ytku7v4l23tgpb4qqv4amc6bq", text: "SELECT g_0.\"id\", g_0.\"title\" FROM \"qti\".\"Item\" AS g_0 WHERE g_0.\"id\" = ANY ($1::\"qti\".\"ItemId\"[]) ORDER BY g_0.\"id\"", advice: "", params: ["\"qti\".\"ItemId\"[]"], columns: [{"name":"id","type":"\"qti\".\"ItemId\""},{"name":"title","type":"text"}] }),
+			statement: Object.freeze({
+				name: "s_hp3sqg25hbtnypndykfd53gfmg5ytku7v4l23tgpb4qqv4amc6bq",
+				text: 'SELECT g_0."id", g_0."title" FROM "qti"."Item" AS g_0 WHERE g_0."id" = ANY ($1::"qti"."ItemId"[]) ORDER BY g_0."id"',
+				advice: "",
+				params: ['"qti"."ItemId"[]'],
+				columns: [
+					{ name: "id", type: '"qti"."ItemId"' },
+					{ name: "title", type: "text" }
+				]
+			}),
 			encode: (call) =>
 				encoded([wire.arrayLiteral(call.keys.map((key) => wire.record(key)[0] ?? ""))])
 		})
