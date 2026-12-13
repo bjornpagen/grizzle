@@ -284,7 +284,8 @@ const programPlan = (
 				}
 			})
 		}
-		case "changeSet": {
+		case "changeSet":
+		case "loaded": {
 			const world = reads.world
 			return Result.map(
 				changeSetIr(
@@ -862,6 +863,7 @@ const programFootprint = (
 			])
 		case "answered":
 		case "changeSet":
+		case "loaded":
 			return Result.ok([])
 		case "clocked":
 			return programFootprint(program.program, reads, program.clock)

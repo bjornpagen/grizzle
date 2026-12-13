@@ -26,6 +26,7 @@ import type {
 	AttestedFactsOf,
 	Invariant,
 	LawNameOf,
+	Loaded,
 	Phantom,
 	ReadsAttested,
 	ReadsToken
@@ -113,10 +114,14 @@ export interface DbOf<R, P> {
 
 /**
  * A Db's workload handles: each program of P under its name, for R (MemberHandle), so a handle of one Db's program is
- * no handle of another schema's.
+ * no handle of another schema's; a loaded member (workload Loaded) has none, since only the installation's owner runs a
+ * load (@bjornpagen/grizzle/deploy apply), so no served login's Db can.
  */
 export type WorkloadHandles<R, P> = {
-	readonly [K in keyof P]: MemberHandle<P[K], LawNamesOfRole<R>> &
+	readonly [K in keyof P as P[K] extends Loaded<unknown> ? never : K]: MemberHandle<
+		P[K],
+		LawNamesOfRole<R>
+	> &
 		Phantom<{ readonly schema: Invariant<R> }>
 }
 

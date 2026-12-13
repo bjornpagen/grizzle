@@ -2837,14 +2837,16 @@ export interface PlannedChangeSetDesc<L = Located> {
 /**
  * A program of a workload as its member serves it: a query or ordered query read live (`query`), its watch woken by
  * each change of what it reads; one answered at its call's instant alone and never live (`answered`, workload
- * answered), since no change wakes it; a ChangeSet; or one of an answered read and a ChangeSet with parameters bound
- * to the database's clock (`clocked`), so a clocked read is an answered one with its clock, time passing being no
+ * answered), since no change wakes it; a ChangeSet; a ChangeSet applied as a load (`loaded`, workload loaded: many
+ * documents' facts in one set-based apply, load/types.ts); or one of an answered read and a ChangeSet with parameters
+ * bound to the database's clock (`clocked`), so a clocked read is an answered one with its clock, time passing being no
  * change.
  */
 export type ProgramDesc<L = Located> =
 	| { readonly kind: "query"; readonly query: QueryDesc<L> }
 	| { readonly kind: "answered"; readonly query: QueryDesc<L> }
 	| { readonly kind: "changeSet"; readonly changeSet: ChangeSetDesc<L> }
+	| { readonly kind: "loaded"; readonly changeSet: ChangeSetDesc<L> }
 	| {
 			readonly kind: "clocked"
 			readonly clock: ClockBinding
@@ -2882,7 +2884,8 @@ export const programAt = (program: ProgramDesc): SourceLoc => {
 		case "query":
 		case "answered":
 			return stageAt(of.query.stage)
-		case "changeSet": {
+		case "changeSet":
+		case "loaded": {
 			const [member] = of.changeSet.strata.flatMap((s) => s.members)
 			if (member !== undefined) {
 				return member.loc
@@ -5428,6 +5431,7 @@ const workloadDescShape: S.Shape<WorkloadDesc> = S.struct({
 			query: S.struct({ query: queryDescShape }),
 			answered: S.struct({ query: queryDescShape }),
 			changeSet: S.struct({ changeSet: changeSetDescShape }),
+			loaded: S.struct({ changeSet: changeSetDescShape }),
 			clocked: S.struct({ clock: clockBindingShape, program: clockedProgramShape })
 		}),
 		name
